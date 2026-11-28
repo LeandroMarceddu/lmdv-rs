@@ -632,7 +632,7 @@
 3. OI-201 tracks wheel-tick view rebuilds (~27-47 ms p95) separately from the met 8 ms incremental-glide budget.
 4. P7 packaging: Authenticode/AppImage signatures and reproducible builds; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done. Windows runtime is implemented but needs the manual checklist in OI-155.
 
-**Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. It now changes disk while the first save is in flight and before the second toggle; 12/12 stress runs and the full gate pass.
+**Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. CI run 46199366571 (v0.12.1) showed the remaining race: `pending()` did not stop a fast worker. A path-scoped test gate now holds the save worker until the test has changed disk; 12/12 stress runs and the full gate pass.
 
 **Known-failing:** none in the workspace gate. Outside it, the vendored `rune-text` suite fails `rtl_mirrors_positive_and_negative_indent_to_inline_start_edge` on a pristine pinned vendor tree too, and an unrelated macOS Rune smoothing test fails on Linux.
 

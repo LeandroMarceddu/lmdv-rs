@@ -805,14 +805,16 @@ fn a_conflict_with_a_queued_tick_reverts_every_optimistic_byte() {
     let second = task(&state, &block, "second");
     let doc = state.active_tab().and_then(Tab::document).cloned().expect("document");
 
+    // Hold the save worker until the disk has changed underneath it. Checking
+    // `pending()` alone is a race: on a loaded runner the worker can finish the
+    // save before the next statement writes the file.
+    let gate = crate::jobs::save_gate::hold(path.clone());
     state.toggle_task(&first);
     assert_eq!(state.tasks.pending(), 1, "the first save is in flight");
-    // Change disk while that save is provably in flight, before the queued
-    // tick is added. Otherwise the save can finish first and no conflict
-    // happens (the race this test used to flake on).
     std::fs::write(&path, "- [ ] theirs\n").unwrap();
     state.toggle_task(&second);
     assert_eq!(state.tasks.queued(doc.id), 1, "the second tick was queued");
+    gate.release();
     poll_until(&mut state, "the task conflict", |state| matches!(state.prompt(), Some(Prompt::TaskConflict { .. })));
     assert_eq!(doc.text().text(), original, "neither optimistic byte is left behind");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "- [ ] theirs\n", "the disk version wins");

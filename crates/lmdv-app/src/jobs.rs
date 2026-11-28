@@ -301,6 +301,59 @@ impl GenerationTracker {
     }
 }
 
+/// Test-only gate that holds a save worker until a test has changed the file
+/// underneath it. Path-scoped so parallel tests never block one another.
+#[cfg(test)]
+pub(crate) mod save_gate {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Condvar, Mutex};
+
+    pub(crate) struct Gate {
+        ready: Mutex<bool>,
+        wake: Condvar,
+    }
+
+    impl Gate {
+        fn new() -> Self {
+            Self { ready: Mutex::new(false), wake: Condvar::new() }
+        }
+        pub(crate) fn wait(&self) {
+            let mut ready = self.ready.lock().unwrap();
+            while !*ready {
+                ready = self.wake.wait(ready).unwrap();
+            }
+        }
+        pub(crate) fn release(&self) {
+            *self.ready.lock().unwrap() = true;
+            self.wake.notify_all();
+        }
+    }
+
+    struct Held {
+        path: PathBuf,
+        gate: Arc<Gate>,
+    }
+
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
+
+    /// Holds the next save of `path` until the returned gate is released.
+    pub(crate) fn hold(path: PathBuf) -> Arc<Gate> {
+        let gate = Arc::new(Gate::new());
+        *HELD.lock().unwrap() = Some(Held { path, gate: gate.clone() });
+        gate
+    }
+
+    /// Called on the worker; waits only for the one path the test is holding.
+    pub(crate) fn wait_for(path: &Path) {
+        let held = HELD.lock().unwrap();
+        let gate = held.as_ref().filter(|held| held.path == path).map(|held| held.gate.clone());
+        drop(held);
+        if let Some(gate) = gate {
+            gate.wait();
+        }
+    }
+}
+
 /// Starts background jobs and posts their completions.
 ///
 /// Cloning shares the job counter. The hub itself is `Send + Sync`; it holds no
@@ -408,7 +461,11 @@ impl JobHub {
         let job = self.allocate();
         let worker_mailbox = mailbox.clone();
         let worker_path = path.clone();
+        #[cfg(test)]
+        let gate_path = path.clone();
         let spawned = rune::task::spawn("lmdv-save", move || {
+            #[cfg(test)]
+            save_gate::wait_for(&gate_path);
             let result = save_document(&worker_path, &text, eol, expected, create);
             worker_mailbox.post(JobMsg::Saved { job, doc, generation, result });
         });
