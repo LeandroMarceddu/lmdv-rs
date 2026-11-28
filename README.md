@@ -5,7 +5,7 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.12.0** ·
+**Latest release: v0.12.1** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
@@ -40,20 +40,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.12.0-x86_64.AppImage` or the raw `lmdv-0.12.0-x86_64` binary |
-| Windows | `lmdv-0.12.0-installer.exe` or the raw `lmdv-0.12.0-windows-x86_64.exe` |
-| macOS | `lmdv-0.12.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.12.0-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.12.1-x86_64.AppImage` or the raw `lmdv-0.12.1-x86_64` binary |
+| Windows | `lmdv-0.12.1-installer.exe` or the raw `lmdv-0.12.1-windows-x86_64.exe` |
+| macOS | `lmdv-0.12.1-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.12.1-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.12.0-x86_64.AppImage
-./lmdv-0.12.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.12.1-x86_64.AppImage
+./lmdv-0.12.1-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.12.0-macos-aarch64.tar.gz
+tar -xzf lmdv-0.12.1-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 
