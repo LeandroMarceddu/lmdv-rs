@@ -212,6 +212,8 @@ target/perf/lmdv --snap /tmp/opencode/perf.png --scene viewer-large
 
 GUI-only tests require `RUNE_GUI_TESTS=1` and a desktop session; headless tests are the default gate.
 
+**macOS compile probe (not a gate, no Apple SDK needed):** add the Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`, then use Zig's C compiler for the target's build scripts (`psm`, `blake3`). Drop `--target=*` and `-mmacosx-version-min=*` args from the cc crate and add `-target aarch64-macos-none` (or `x86_64-macos-none`), set `CC_aarch64_apple_darwin`/`CC_x86_64_apple_darwin` to that wrapper and `AR_*` to `zig ar`, then run `cargo check --workspace --all-targets --target <target>`. This checks compilation only: linking a `.app` and running it still need an Apple SDK and a Mac.
+
 **Headless determinism exception:** `--snap`, `--tree` and `--script` parse the document inline and wait for image decoding (`Image::wait`) so a one-frame gate shows the finished article. Interactive windows always parse/decode on workers and show a placeholder until ready. This is intentional; do not “fix” the headless path to use asynchronous jobs without updating the golden methodology.
 
 ## 12. Failure policy

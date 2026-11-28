@@ -727,7 +727,28 @@ where
     let _ = write_message(&mut stream, &ack);
 }
 
-#[cfg(unix)]
+// macOS names the peer credential `xucred`/`LOCAL_PEERCRED` and returns the
+// effective uid as `cr_uid`; Linux uses `ucred`/`SO_PEERCRED` and `uid`.
+#[cfg(target_os = "macos")]
+fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    let mut credentials = std::mem::MaybeUninit::<libc::xucred>::uninit();
+    let mut length = std::mem::size_of::<libc::xucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::LOCAL_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { credentials.assume_init() }.cr_uid)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
     let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;

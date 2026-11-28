@@ -12,6 +12,7 @@
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. Vendor patch proof tests are separate (`scripts/test-rune-patches.sh`, after a vendor bump or patch edit) so the gate does not rebuild `vendor/rune/target` every time.
+- macOS is compile-checked with the Zig `cc` probe (docs/TESTING.md): `cargo check --workspace --all-targets` passes for both `aarch64-apple-darwin` and `x86_64-apple-darwin`. `lmdv-io::instance` uses `xucred`/`LOCAL_PEERCRED` on macOS, `ucred`/`SO_PEERCRED` elsewhere. Linking and runtime still need a Mac.
 - User-level handler scripts tested end-to-end in a temporary HOME: install, MIME default, wrapper launching the real binary, uninstall restore.
 - Proof snapshots: `/tmp/opencode/lmdv-p0.png`, `/tmp/opencode/lmdv-p0-math.png`.
 
@@ -576,7 +577,7 @@
   documented substitute; roving focus stays OI-131's activedescendant model.
 - **Input:** C-01 closed (IME chords suppressed); O-14's Alt+arrows half
   closed via a window-root `on_key_preview`. BrowserBack/BrowserForward keys
-  remain upstream-blocked.
+  are wired from upstream #2744 (OI-150 closed); focused fields keep their keys.
 - **Reader:** OI-182 closed — pinch was already wired and now has a test;
   inline pictures carry a localized hover help on their own link.
 - **Tasks/editor:** OI-058/059/074/093/094/096/097/111/112 closed. The block
