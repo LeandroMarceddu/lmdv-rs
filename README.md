@@ -29,7 +29,10 @@ neither is claimed as fully supported yet.
 - Exports self-contained HTML, DOCX and PDF, prints, and copies rich text.
 - Speaks six interface languages, exposes an accessible tree, and ships four
   themes: light, sepia, dark and black.
-- Works offline. No account, ads, telemetry or runtime network calls.
+- Checks once a day for a newer release and shows a popup with a link; it never
+  downloads, installs or restarts anything.
+- Works offline. No account, ads or telemetry; the only automatic network
+  request is that one read-only release check.
 
 ## Install
 
@@ -39,6 +42,7 @@ Download the latest release:
 |---|---|
 | Linux | `lmdv-0.12.0-x86_64.AppImage` or the raw `lmdv-0.12.0-x86_64` binary |
 | Windows | `lmdv-0.12.0-installer.exe` or the raw `lmdv-0.12.0-windows-x86_64.exe` |
+| macOS | `lmdv-0.12.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.12.0-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
 chmod +x lmdv-0.12.0-x86_64.AppImage
