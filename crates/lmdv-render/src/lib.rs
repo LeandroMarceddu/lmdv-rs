@@ -539,7 +539,7 @@ impl DetailsState for AllClosed {
 ///
 /// The renderer has no cache of its own: it asks the store for a diagram's
 /// source, and only when the store misses does it call
-/// `rune_kit::mermaid::render`. The app keys the store by the document's
+/// `rune_kit::mermaid::try_render` (M-14). The app keys the store by the document's
 /// appearance and clears it when that changes, so typing prose between two
 /// diagrams neither rebuilds them nor makes them flash.
 pub trait MermaidCache {

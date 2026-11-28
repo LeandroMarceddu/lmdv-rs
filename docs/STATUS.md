@@ -7,7 +7,7 @@
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`86df731b`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
+- Full pinned Rune vendored at `vendor/rune/` (`39a8c3fb`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
 - Rune `86df731b` provides the #2743 features plus #2744 core APIs (browser keys, clipboard ack, field menu, multi-caret) and #2745 kit hooks. No local patches remain; `vendor/rune/patches/` is empty.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
@@ -594,7 +594,7 @@
 
 ## Final adoption batch — Rune 86df731b (unreleased)
 
-- Pin moved to `86df731b` (3 commits): upstream merged #2745 (kit shell hooks)
+- Pin moved to `39a8c3fb` (7 commits): upstream merged #2745 (kit shell hooks)
   and #2744 (browser keys, copy ack, field-menu hook, multi-caret).
 - Linux CSD shipped (ADR-028): `App::titlebar(Titlebar::new(48))` on Linux only,
   insets reserved in the toolbar, native frame preserved elsewhere. Focusable

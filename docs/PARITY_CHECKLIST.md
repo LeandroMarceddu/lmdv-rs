@@ -43,7 +43,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
 | Tabs and windows | 35 | 28 | 5 | 2 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
-| Markdown rendering | 34 | 31 | 3 | 0 | 0 | 0 |
+| Markdown rendering | 34 | 32 | 2 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
@@ -55,9 +55,9 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Drag and drop | 8 | 6 | 1 | 1 | 0 | 0 |
 | Help, start page, notices, rating | 13 | 12 | 0 | 0 | 0 | 1 |
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
-| Internationalization | 11 | 7 | 3 | 0 | 0 | 1 |
+| Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **274** | **46** | **4** | **0** | **18** |
+| **All** | **342** | **276** | **44** | **4** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -188,7 +188,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **M-11** Footnotes (P1 · F-FOOTNOTE) — done
 - [x] **M-12** YAML front matter (P1 · F-FRONT) — done
 - [x] **M-13** Syntax highlighting (P0 · F-CODE) — done
-- [x] **M-14** Mermaid (P0 · F-MERMAID) — substitute
+- [x] **M-14** Mermaid (P0 · F-MERMAID) — done
 - [x] **M-15** Inline math $…$ (P0 · F-MATH) — done
 - [x] **M-16** Display $$ blocks (P0 · F-MATH) — done
 - [x] **M-17** Inline display $$…$$ in a sentence (P0 · F-MATH) — done
@@ -418,7 +418,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 ## I — Internationalization (11)
 
 - [x] **I-01** Six languages (P0 · Every language file compiles; no missing key.) — done
-- [x] **I-02** Auto selection (P0 · Windows list [fr-FR,en-US] → French.) — substitute
+- [x] **I-02** Auto selection (P0 · Windows list [fr-FR,en-US] → French.) — done
 - [x] **I-03** Override (P0 · Pick Deutsch: UI reloads German; Auto returns system.) — substitute
 - [x] **I-04** Reload carries tabs (P1 · Switch language dirty: tab/edits survive.) — substitute
 - [x] **I-05** WebView2 language mirror (P2 · Change language, restart: spellcheck dictionary changes.) — n/a

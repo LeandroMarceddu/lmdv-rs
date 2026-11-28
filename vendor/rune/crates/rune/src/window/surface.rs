@@ -20,6 +20,8 @@ pub(in crate::window) mod loop_frame;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) mod native;
 pub(in crate::window) mod pacing;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod poll_pace;
 pub(in crate::window) mod presented;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) mod redraw;
@@ -53,7 +55,7 @@ pub(crate) use pacing::{
     timer_wants_frame_core,
 };
 pub(crate) use pacing::{Missed, TIMER_FRAME};
-#[cfg(target_os = "windows")]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pacing::{motion_wake_wall_core, poll_wake_wall_core};
 pub(crate) use presented::Presented;
 #[cfg(test)]

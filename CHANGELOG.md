@@ -23,6 +23,7 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   buffer-only ticks.
 - Exact stuck-table suppression from the measured header height (O-09) and
   plain vertical wheel scrolling over the tab strip (T-17).
+- Mermaid error banners now carry the exact parser reason, and Windows language auto-detection uses the OS preferred-language list.
 - Session schema gains find/filter/pane state, frame clamping, restore flag,
   activation tokens, tear-out follow and dirty-state wake-ups.
 

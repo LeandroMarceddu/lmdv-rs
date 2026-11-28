@@ -1,10 +1,10 @@
 # Rune pin
 
 - Repository: https://github.com/anomalyco/rune
-- Snapshot commit: `86df731b7171f52c9918f288784dda6ed0327289`
+- Snapshot commit: `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
 - Branch: `dev`
 - Snapshot date: 2026-11-28
-- Upstream head checked 2026-11-28: `86df731b7171f52c9918f288784dda6ed0327289`
+- Upstream head checked 2026-11-28: `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
   (same as the pin; includes the #2745 kit hooks and #2744 core input/
   clipboard/field-menu/multi-caret APIs)
 - License: MIT

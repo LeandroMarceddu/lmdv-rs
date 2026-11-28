@@ -51,6 +51,7 @@ pub struct DocLabels {
     /// A `[TOC]` navigation's accessible name (M-20).
     pub toc: String,
     /// The notice above a Mermaid source that could not be drawn (M-14).
+    /// `{err}` is filled with the parser's reason at render time.
     pub invalid_mermaid: String,
     /// The options menu's “copy” action on a code block (M-13).
     pub copy: String,
@@ -88,7 +89,7 @@ impl DocLabels {
         Self {
             front_matter: "Front matter".into(),
             toc: "Table of contents".into(),
-            invalid_mermaid: "Invalid Mermaid diagram".into(),
+            invalid_mermaid: "Invalid Mermaid diagram: {err}".into(),
             copy: "Copy".into(),
             callouts: ["Note", "Tip", "Important", "Warning", "Caution"].map(str::to_owned),
             footnote_back: "↩".into(),
@@ -119,8 +120,9 @@ impl DocLabels {
         let mut labels = Self::english();
         labels.front_matter = text_in(locale, FRONT_MATTER).to_owned();
         labels.toc = text_in(locale, TOC).to_owned();
-        labels.invalid_mermaid =
-            lmdv_i18n::format_in(locale, INVALID_MERMAID, &[("err", &"")]).trim().trim_end_matches(':').to_owned();
+        // Keep the catalog's `{err}` placeholder: the renderer fills it with
+        // the exact `MermaidError` reason (M-14), in every locale.
+        labels.invalid_mermaid = text_in(locale, INVALID_MERMAID).to_owned();
         labels.copy = text_in(locale, COPY).to_owned();
         labels.callouts = CALLOUTS.map(|key| text_in(locale, key).to_owned());
         labels.image = text_in(locale, IMAGE).to_owned();
@@ -478,8 +480,12 @@ mod tests {
             assert!(!labels.mermaid.is_empty(), "locale {locale}");
             assert!(!labels.details.is_empty(), "locale {locale}");
             assert!(!labels.table.is_empty(), "locale {locale}");
+            // M-14: the reason is substituted at render time, so the catalog
+            // template must keep its `{err}` placeholder in every locale.
+            assert!(labels.invalid_mermaid.contains("{err}"), "locale {locale}");
         }
         let english = DocLabels::english();
+        assert_eq!(english.invalid_mermaid, "Invalid Mermaid diagram: {err}");
         assert_eq!(english.footnote, "Footnote {n}");
         assert_eq!(english.math, "Math: {tex}");
         assert_eq!(english.open_externally, "Open externally");

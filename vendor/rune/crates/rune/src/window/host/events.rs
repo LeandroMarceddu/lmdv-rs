@@ -490,7 +490,10 @@ impl Host {
             w.timer_frame.no_longer_quiet();
             w.loop_frame.touched();
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(
+            target_os = "windows",
+            all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))
+        ))]
         if matches!(event, WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. })
             && let Some(w) = &mut self.win
         {
@@ -1177,7 +1180,10 @@ impl Host {
             );
             rt.set_system_text_scale(crate::platform::text_scale::cached());
             #[cfg(target_os = "windows")]
-            rt.sync_windows_tablet_mode_if_changed();
+            {
+                rt.sync_windows_tablet_mode_if_changed();
+                rt.sync_windows_languages_if_changed();
+            }
             #[cfg(target_os = "linux")]
             {
                 rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());

@@ -57,7 +57,7 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-042 | P2-03 renderer | A `<details>` body after a blank line is a separate top-level block; the card only owns HTML inside one block | Fixed: unclosed `<details>` block absorbs its body through `</details>` (64 KiB bound). Markdown syntax inside a blank-line body still shows verbatim. | P2/P6 | fixed |
 | OI-043 | P2-03 renderer | No paint-only highlight API for find/`--line`; needs source-range → rendered-range mapping through `Inline::source_map` | P6-R `RenderOptions::highlights` + `HighlightKind::{Line,Find,Current}` + `highlight_key`, paint-only and memo-safe | P6 | fixed |
 | OI-044 | P2-03 renderer | Table action bar, copy-as-table and pinned scrollbar are app/UI affordances not in the renderer | Preview scroller now has pinned, always-visible kit scroll bars with rect stability proof. Remaining: the document-level proxy bar that sticks to the pane bottom while a wide article table is in sight (BEHAVIOR_SPEC.md:876-880). Proof `/tmp/opencode/table-gates/`. | P6 | open |
-| OI-045 | P2-03 renderer | Invalid-Mermaid banner shows the localized generic notice, not the exact parser error | `rune_kit::mermaid` returns `Option<El>` without the error | P6 | accepted-gap |
+| OI-045 | P2-03 renderer | Invalid-Mermaid banner shows the localized generic notice, not the exact parser error | Fixed: `try_render`/`MermaidError` puts the exact parser reason in the localized banner (`Invalid Mermaid diagram: {err}`), with the source block preserved and successful diagrams cached. Proof `/tmp/opencode/m14/`. | P6 | fixed |
 | OI-046 | P2-03 renderer | Video/audio are placeholder cards; playback continuity and `<track>` subtitles remain gaps | Rune has no Linux media backend | P5/P6 | accepted-gap |
 | OI-047 | P2-03 renderer | Image loading/`Image::wait` polish and broken-image behavior need app integration | Per-window `ImageCache` + policy + missing placeholder wired | P2 | fixed |
 
@@ -274,7 +274,7 @@ Derived from the register rows above. Behavior-level status is in `docs/PARITY_A
 
 - **Open (4):** 044, 054, 155, 190
 - **Scheduled (4):** OI-003, 023, 027, 050
-- **Accepted (29):** OI-022, 029, 038, 039, 040, 045, 046, 062, 063, 065, 066, 070, 072, 107, 131, 133, 134, 136, 139, 141, 150, 154, 157, 161, 163, 166, 175, 177, 200
+- **Accepted (28):** OI-022, 029, 038, 039, 040, 046, 062, 063, 065, 066, 070, 072, 107, 131, 133, 134, 136, 139, 141, 150, 154, 157, 161, 163, 166, 175, 177, 200
 - **Fixed (104):** kept for history.
 
 P3, P4 (with substitutes) and P5 are closed; P6 polish and P7 audit remain. Accepted gaps are re-checked at the next gate.

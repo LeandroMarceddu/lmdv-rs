@@ -379,9 +379,58 @@ fn mermaid_draws_or_falls_back_to_its_source() {
     assert!(tree.has_key("diagram"), "the diagram itself is drawn");
     let diagram = tree.by_key("diagram").expect("diagram");
     assert_eq!(diagram.role, "figure");
-    // The invalid one keeps its source and a notice.
+    // The invalid one keeps its source and a notice that now names the reason.
     assert!(tree.has_text("This is not valid") || tree.has_text("this is not valid mermaid {{{"));
     assert!(tree.has_text("flowchart LR"), "the invalid source stays visible");
+    let banner = tree
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("Invalid Mermaid diagram:"))
+        .expect("the fallback banner");
+    assert!(banner.len() > "Invalid Mermaid diagram:".len(), "the banner carries the reason: {banner}");
+}
+
+#[test]
+fn an_unknown_mermaid_header_shows_its_reason_in_the_banner() {
+    // M-14: an unsupported header is reported verbatim, with the source below.
+    let scene = Scene::new("```mermaid\nkanban\n  todo[Task]\n```\n");
+    let tree = scene.render();
+    let banner = tree
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("Invalid Mermaid diagram:"))
+        .expect("the fallback banner");
+    assert!(banner.contains("unsupported diagram type"), "banner: {banner}");
+    assert!(banner.contains("kanban"), "the unsupported header is named: {banner}");
+    assert!(tree.has_text("todo[Task]"), "the source code block stays beneath the banner");
+    assert!(!tree.has_key("diagram"), "no diagram was drawn");
+}
+
+#[test]
+fn an_empty_mermaid_fence_shows_its_reason_in_the_banner() {
+    // M-14: an empty fence is a local fallback with an explanatory reason.
+    let scene = Scene::new("```mermaid\n```\n");
+    let tree = scene.render();
+    let banner = tree
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("Invalid Mermaid diagram:"))
+        .expect("the fallback banner");
+    assert!(banner.contains("diagram source is empty"), "banner: {banner}");
+    assert!(!tree.has_key("diagram"), "no diagram was drawn");
+}
+
+#[test]
+fn a_diagram_with_skipped_statements_still_draws() {
+    // M-14: `try_render` is only an error when nothing draws; a diagram with
+    // skipped statements still succeeds and must not show a fallback banner.
+    let scene = Scene::new("```mermaid\nflowchart LR\n  this line is skipped\n  A[Start] --> B[End]\n```\n");
+    let tree = scene.render();
+    assert!(tree.has_key("diagram"), "the lenient diagram still draws");
+    assert!(
+        !tree.texts().iter().any(|text| text.starts_with("Invalid Mermaid diagram:")),
+        "no fallback banner when a diagram drew"
+    );
 }
 
 #[test]

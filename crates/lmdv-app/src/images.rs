@@ -388,11 +388,16 @@ pub fn quiet_waker() -> Waker {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     use tempfile::TempDir;
 
     use super::*;
+
+    // Probe answers arrive on one process-wide channel; keep these tests from
+    // draining one another's answer.
+    static PROBE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn state() -> ImageCacheState {
         ImageCacheState::new(quiet_waker(), false)
@@ -550,6 +555,7 @@ mod tests {
 
     #[test]
     fn a_worker_probe_answers_off_the_view_and_is_reused_then_invalidated() {
+        let _probe_guard = PROBE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let temp = TempDir::new().unwrap();
         let picture = temp.path().join("a.png");
         fs::write(&picture, PNG).unwrap();
@@ -583,6 +589,7 @@ mod tests {
 
     #[test]
     fn a_worker_probe_keeps_the_path_policy() {
+        let _probe_guard = PROBE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let temp = TempDir::new().unwrap();
         let root = temp.path().join("docs");
         fs::create_dir_all(&root).unwrap();

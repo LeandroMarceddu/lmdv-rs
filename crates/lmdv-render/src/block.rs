@@ -456,26 +456,30 @@ impl<'a> Renderer<'a> {
         chip
     }
 
-    /// A diagram through `rune-mermaid`; an unsupported one falls back to its
-    /// source with a notice (M-14, ADR-014).
+    /// A diagram through `rune-mermaid`; one it cannot draw falls back to its
+    /// source with a notice naming the parser's reason (M-14, ADR-014).
     ///
     /// E-06: a card the app's cache already holds for `source` is reused as-is;
-    /// only a miss renders the diagram and stores the card.
+    /// only a miss renders the diagram and stores a successful card. A failed
+    /// source is never cached, so the reason is recomputed for each build.
     fn mermaid(&self, source: &str) -> El {
         let holder = col().key("mermaid").w_full();
-        let render = || rune_kit::mermaid::render(source, self.opts.style);
+        let render = || rune_kit::mermaid::try_render(source, self.opts.style);
         let diagram = match self.opts.mermaid {
-            Some(cache) => cache.get(source).or_else(|| {
-                let diagram = render();
-                if let Some(card) = diagram.as_ref() {
-                    cache.put(source, card.clone());
+            Some(cache) => match cache.get(source) {
+                Some(card) => Ok(card),
+                None => {
+                    let diagram = render();
+                    if let Ok(card) = &diagram {
+                        cache.put(source, card.clone());
+                    }
+                    diagram
                 }
-                diagram
-            }),
+            },
             None => render(),
         };
         match diagram {
-            Some(diagram) => {
+            Ok(diagram) => {
                 let holder =
                     holder.role("image").label(self.theme.labels.mermaid.clone()).child(diagram.key("diagram"));
                 // V-01: a supported diagram is zoomable. The drawing is laid
@@ -488,18 +492,19 @@ impl<'a> Renderer<'a> {
                 let reference = self.media_ref(MediaKind::Diagram, source, "", 0.0, 0.0);
                 wire(holder, &reference)
             }
-            None => holder.child(
-                col()
-                    .key("fallback")
-                    .w_full()
-                    .child(
-                        text(self.theme.labels.invalid_mermaid.clone())
-                            .font(self.theme.small)
-                            .color(self.theme.callouts[3].accent)
-                            .pb(6.0),
-                    )
-                    .child(self.code_block(Some("mermaid"), source, "source", None)),
-            ),
+            Err(error) => {
+                // M-14: the exact reason, not just the generic notice. The
+                // catalog keeps `{err}`; `Display` is the human-readable form
+                // (e.g. "unsupported diagram type `kanban`").
+                let banner = lmdv_i18n::render(&self.theme.labels.invalid_mermaid, &[("err", &error)]);
+                holder.child(
+                    col()
+                        .key("fallback")
+                        .w_full()
+                        .child(text(banner).font(self.theme.small).color(self.theme.callouts[3].accent).pb(6.0))
+                        .child(self.code_block(Some("mermaid"), source, "source", None)),
+                )
+            }
         }
     }
 

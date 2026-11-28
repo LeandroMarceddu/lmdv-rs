@@ -135,6 +135,8 @@ pub(crate) use state::{Rest, RestEffect, RestEvent};
 use surface::acquire;
 #[cfg(target_os = "macos")]
 pub(crate) use surface::native::Prime;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use surface::poll_pace;
 #[cfg(any(target_vendor = "apple", target_os = "android"))]
 pub(crate) use surface::surface_config;
 #[cfg(not(target_arch = "wasm32"))]
@@ -153,8 +155,6 @@ pub(crate) use surface::{HiddenDrawable, HiddenDrawableEffect, HiddenDrawableEve
 pub(crate) use surface::{Missed, Presented, TIMER_FRAME, rebuild_renderer_core};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use surface::{configure_then, damage};
-#[cfg(target_os = "windows")]
-pub(crate) use win32::poll_pace;
 #[cfg(target_os = "windows")]
 pub(crate) use win32::resize_sync::valid_rects as win32_valid_rects;
 #[cfg(target_os = "windows")]

@@ -1333,7 +1333,7 @@ fn typing_parses_the_preview_after_the_debounce_and_keeps_the_last_good_model_me
 }
 
 #[test]
-fn an_invalid_mermaid_block_is_a_local_fallback_and_never_a_parse_error() {
+fn an_invalid_mermaid_block_shows_the_parser_reason_in_its_local_fallback() {
     let temp = TempDir::new().unwrap();
     let mut state = window(&temp);
     state.open_synthetic("Diagram", "# First\n");
@@ -1355,6 +1355,17 @@ fn an_invalid_mermaid_block_is_a_local_fallback_and_never_a_parse_error() {
         "the fence is still a diagram block whose source the renderer can fall back to"
     );
     assert!(state.ui.notice.is_none(), "no preview-error notice for a block that renders its own fallback");
+
+    // M-14: the exact reason lives in the article's banner, not in a notice or
+    // a failed document parse. The preview still draws the source underneath.
+    let elements = render(state, (1100.0, 760.0));
+    let banner = elements
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .find(|text| text.starts_with("Invalid Mermaid diagram:"))
+        .expect("the preview's fallback banner");
+    assert!(banner.contains("unsupported diagram type"), "the reason is shown: {banner}");
+    assert!(elements.iter().any(|element| element.text.as_deref() == Some("not a diagram ->")));
 }
 
 #[test]

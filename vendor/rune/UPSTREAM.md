@@ -1,8 +1,8 @@
 # Vendored Rune
 
 - Repository: https://github.com/anomalyco/rune
-- Pinned rev: `86df731b7171f52c9918f288784dda6ed0327289`
-- Vendored: 2026-11-28T12:39:20Z
+- Pinned rev: `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
+- Vendored: 2026-11-28T16:27:43Z
 - Toolchain: 1.99.1
 - Source: `/tmp/opencode/rune-delta-port`
 
