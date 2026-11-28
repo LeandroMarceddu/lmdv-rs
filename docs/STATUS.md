@@ -1,14 +1,14 @@
 # Status
 
 **Updated:** 2026-11-25
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (274 done, 46 substitutes, 4 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.11.0 is released. Remaining: 4 P0 partials (kit patches or a small Rune patch), the OI-190 kit gaps, OI-044/OI-054 residuals, the Windows manual checklist (OI-155), reproducible builds/platform signatures and the held/blocked items.
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.11.0 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
 
 - Git repo and baseline commits.
 - Full pinned Rune vendored at `vendor/rune/` (`39a8c3fb`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `86df731b` provides the #2743 features plus #2744 core APIs (browser keys, clipboard ack, field menu, multi-caret) and #2745 kit hooks. No local patches remain; `vendor/rune/patches/` is empty.
+- Rune `39a8c3fb` provides the #2743/#2744/#2745 APIs plus #2748 (Windows preferred languages) and #2761 (`MermaidError`/`try_render`). Seven small local rune-kit patches restore T-01/T-03/D-04; `scripts/apply-rune-patches.sh --check` reports them applied.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. Vendor patch proof tests are separate (`scripts/test-rune-patches.sh`, after a vendor bump or patch edit) so the gate does not rebuild `vendor/rune/target` every time.
@@ -527,7 +527,7 @@
 - Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked only. OI-155 remains open for the manual Windows checklist.
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **274 done, 46 substitute, 4 partial, 0 missing, 18 n/a; 4 P0 gaps**; 4 open OIs. v0.11.0.
+- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.11.0.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -613,8 +613,8 @@
 **Next when work resumes:**
 
 1. Optional: Rune-side commit/paint cost or a virtualized article for 60 FPS on very large documents (the app-side view is now 1.9 ms). No FPS setting is planned.
-2. Close or accept the 4 remaining P0 rows: T-01/T-03/D-04 are rune-kit gaps (OI-190); L-11's middle-drag link release and tab-per-document semantics need a small Rune patch plus app decisions. C-01, O-14, I-10 and E-29 are done or adopted.
-3. Take the remaining four OIs in bounded slices: OI-044 document-level proxy scrollbar, OI-054 incremental-scroll budget, OI-155 Windows manual checks, OI-190 kit gaps.
+2. Run the OI-155 Windows runtime manual checklist when Windows hardware is available.
+3. OI-201 tracks wheel-tick view rebuilds (~27-47 ms p95) separately from the met 8 ms incremental-glide budget.
 4. P7 packaging: Authenticode/AppImage signatures and reproducible builds; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done. Windows runtime is implemented but needs the manual checklist in OI-155.
 
 **Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. It now changes disk while the first save is in flight and before the second toggle; 12/12 stress runs and the full gate pass.

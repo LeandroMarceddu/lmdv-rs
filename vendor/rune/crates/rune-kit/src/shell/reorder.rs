@@ -3,7 +3,7 @@
 use crate::grip::Grip;
 
 /// Points the pointer travels before a press on a row becomes a drag.
-const SLOP: f32 = 4.0;
+const SLOP: f32 = 5.0;
 
 /// How a dragged row's pointer offset chooses its landing slot.
 ///
@@ -238,6 +238,15 @@ mod tests {
         assert_eq!(r.shift(0), 0.0);
         r.follow(2, 5, 0.0, 60.0, 45.0);
         assert_eq!(r.end(true), None, "a cancel moves nothing");
+    }
+
+    #[test]
+    fn a_five_point_travel_starts_the_drag() {
+        let mut r = Reorder::new().gap(2.0);
+        r.follow(1, 5, 0.0, 4.0, 45.0);
+        assert_eq!(r.dragging(), None, "four points are still inside the 5 pt slop");
+        r.follow(1, 5, 0.0, 5.0, 45.0);
+        assert_eq!(r.dragging(), Some(1), "five points start the row's drag");
     }
 
     #[test]

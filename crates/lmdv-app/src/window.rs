@@ -451,6 +451,11 @@ impl DropState {
 enum OpenPlace {
     /// The normal open: in front, replacing a front start page (T-13).
     Front,
+    /// L-11's plain link click: the current tab navigates to the new document
+    /// instead of a tab being appended (the user chose spec semantics). The
+    /// tab keeps its strip slot with a fresh id; its view, history, reading
+    /// state and place start over with the new document.
+    ReplaceCurrent,
     /// T-14's background open: behind the front tab, and after the last
     /// background tab already queued from it.
     Background,
@@ -465,7 +470,7 @@ impl OpenPlace {
     fn index(self) -> Option<usize> {
         match self {
             Self::At(index) | Self::AtBackground(index) => Some(index),
-            Self::Front | Self::Background => None,
+            Self::Front | Self::ReplaceCurrent | Self::Background => None,
         }
     }
 
@@ -789,20 +794,33 @@ impl WindowState {
         self.id
     }
 
-    /// Applies a launch in this window: open the file and its pending line.
+    /// Applies a launch in this window: open the file with its pending line and
+    /// `#section` fragment.
     ///
     /// A launch without a file only brings the window forward; the start page
     /// stays as it is. An export can leave the new tab in the background
-    /// (OI-105), so the line target goes to the tab that was opened rather than
-    /// to whichever tab is in front.
+    /// (OI-105), so the landing targets go to the tab that was opened rather
+    /// than to whichever tab is in front. The fragment is applied through the
+    /// same pending-restore path as a `file.md#section` link, so it waits for
+    /// the document to parse (L-11/O-12).
     pub fn open_launch(&mut self, launch: &Launch) {
         let Some(path) = launch.path.clone() else { return };
         let tab = self.open_path(path);
+        let front = self.active_tab().map(|active| active.id) == Some(tab);
         if let Some(line) = launch.line {
-            if self.active_tab().map(|active| active.id) == Some(tab) {
+            if front {
                 self.set_pending_line(line);
             } else if let Some(tab) = self.tabs.iter_mut().find(|candidate| candidate.id == tab) {
                 tab.view.line = Some(line.max(1));
+            }
+        }
+        if let Some(fragment) = launch.fragment.clone() {
+            if front {
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.view.fragment = Some(fragment);
+                }
+            } else if let Some(tab) = self.tabs.iter_mut().find(|candidate| candidate.id == tab) {
+                tab.view.fragment = Some(fragment);
             }
         }
     }
@@ -1058,6 +1076,17 @@ impl WindowState {
         self.open_path_placed(path, OpenPlace::Front).0
     }
 
+    /// Navigates the current tab to `path` (L-11's plain link click).
+    ///
+    /// Unlike [`Self::open_path`] the tab is reused instead of a new one being
+    /// appended, so the tab count stays the same. A target already open in this
+    /// window keeps its single tab (T-11) and simply comes forward. The place
+    /// left goes on this tab's Back list, exactly as any cross-document open
+    /// does (O-12); its Forward list is cleared by that record.
+    pub(crate) fn open_path_replacing_current(&mut self, path: PathBuf) -> TabId {
+        self.open_path_placed(path, OpenPlace::ReplaceCurrent).0
+    }
+
     /// Opens `path` behind the front tab (T-13/T-14): a start page or a pasted
     /// tab in front keeps its place, and the new tab joins the strip without
     /// taking the keyboard.
@@ -1114,9 +1143,12 @@ impl WindowState {
         let needs_load = !matches!(*doc.status.borrow(), DocStatus::Ready);
         let index = match place {
             OpenPlace::Background => Some(self.background_insert_index()),
+            // A plain link click navigates the tab the link was clicked in,
+            // keeping its strip place, instead of appending another tab.
+            OpenPlace::ReplaceCurrent => Some(self.active),
             _ => place.index(),
         };
-        let tab = self.attach_document_placed(doc.clone(), index, None, place.background());
+        let tab = self.attach_document_placed(doc.clone(), index, None, place.background(), place);
         if place == OpenPlace::Background {
             self.background_queue = Some(tab);
         }
@@ -1217,18 +1249,41 @@ impl WindowState {
         index: Option<usize>,
         anchor: Option<ScrollAnchor>,
     ) -> TabId {
-        self.attach_document_placed(doc, index, anchor, false)
+        self.attach_document_placed(doc, index, anchor, false, OpenPlace::Front)
     }
 
-    /// [`Self::attach_document_at`] with D-02's background placement: the tab
-    /// joins the strip and the front tab stays where it is.
+    /// [`Self::attach_document_at`] with the caller's strip placement: a
+    /// background tab joins the strip without taking the keyboard, and a
+    /// `ReplaceCurrent` open swaps the front tab's document in place.
     fn attach_document_placed(
         &mut self,
         doc: Rc<Document>,
         index: Option<usize>,
         anchor: Option<ScrollAnchor>,
         background: bool,
+        place: OpenPlace,
     ) -> TabId {
+        let replacing = matches!(place, OpenPlace::ReplaceCurrent) && !background && !self.restoring_tabs;
+        if replacing {
+            let at = index.unwrap_or(self.active).min(self.tabs.len().saturating_sub(1));
+            // The old document's draft and reading position are flushed while
+            // its tab is still in front: replacing the view must not lose edits.
+            self.flush_active_draft();
+            self.capture_active_position();
+            self.save_outline_filter();
+            self.stash_active_notice();
+            self.close_tab_list();
+            let previous = self.tabs.remove(at);
+            self.cancel_travel_for(previous.id);
+            self.tables.preview = None;
+            self.tables.target = None;
+            self.lightbox = None;
+            self.release_tab(previous);
+            self.active = at;
+        }
+        // A replacement takes the old tab's strip slot with a fresh id, so its
+        // view, history and scroll start over; `open_path_placed` records the
+        // place left on the new tab's Back list immediately afterwards.
         let mut tab = Tab::for_document(self.allocate_tab(), doc.clone());
         self.adopt_cached_parse(&mut tab, &doc);
         if let Some(anchor) = anchor {
@@ -3679,6 +3734,30 @@ mod tests {
         let tab = state.active_tab().expect("the launch opened a tab");
         assert_eq!(tab.full_title(), "launch.md");
         assert_eq!(tab.view.line, Some(2), "the forwarded --line survives the handoff");
+    }
+
+    #[test]
+    fn a_launch_fragment_waits_for_the_heading() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("target.md");
+        std::fs::write(&path, "# Target\n\n## Part\n\ntext\n").unwrap();
+        let mut state = window(&temp);
+        let launch = Launch { path: Some(path), fragment: Some("part".to_owned()), ..Launch::default() };
+        state.open_launch(&launch);
+
+        assert_eq!(
+            state.active_tab().and_then(|tab| tab.view.fragment.as_deref()),
+            Some("part"),
+            "L-11: the fragment travels with the launch"
+        );
+        let mut tx = Tx::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !state.active_tab().is_some_and(|tab| tab.view.reader.is_some() && tab.view.fragment.is_none()) {
+            assert!(std::time::Instant::now() < deadline, "the fragment never landed");
+            state.poll(0.0, &mut tx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(state.reading.landing.is_some(), "the landing flash is armed for the heading");
     }
 
     #[test]

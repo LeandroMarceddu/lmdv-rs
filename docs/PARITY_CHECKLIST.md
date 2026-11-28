@@ -41,7 +41,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
-| Tabs and windows | 35 | 28 | 5 | 2 | 0 | 0 |
+| Tabs and windows | 35 | 30 | 5 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
 | Markdown rendering | 34 | 32 | 2 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
@@ -49,15 +49,15 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
 | Outline, section line and history | 15 | 14 | 1 | 0 | 0 | 0 |
 | Command palette | 13 | 12 | 1 | 0 | 0 | 0 |
-| Links and media | 15 | 13 | 0 | 1 | 0 | 1 |
+| Links and media | 15 | 14 | 0 | 0 | 0 | 1 |
 | System, CLI and file integration | 27 | 14 | 6 | 0 | 0 | 7 |
 | Window chrome | 10 | 6 | 0 | 0 | 0 | 4 |
-| Drag and drop | 8 | 6 | 1 | 1 | 0 | 0 |
+| Drag and drop | 8 | 7 | 1 | 0 | 0 | 0 |
 | Help, start page, notices, rating | 13 | 12 | 0 | 0 | 0 | 1 |
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **276** | **44** | **4** | **0** | **18** |
+| **All** | **342** | **280** | **44** | **0** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -94,9 +94,9 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 
 ## T — Tabs and windows (35)
 
-- [~] **T-01** Tab strip (P0 · F-BASIC) — partial
+- [x] **T-01** Tab strip (P0 · F-BASIC) — done
 - [x] **T-02** Tab names (P0 · F-PASTE) — done
-- [~] **T-03** Dirty indicator (P0 · F-EDIT) — partial
+- [x] **T-03** Dirty indicator (P0 · F-EDIT) — done
 - [x] **T-04** New tab (P0 · F-BASIC) — done
 - [x] **T-05** Close tab (P0 · F-TABS) — done
 - [x] **T-06** Close begin page/window (P0 · F-TABS) — done
@@ -321,7 +321,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **L-08** Unresolved link (P0 · F-ERRORS) — done
 - [x] **L-09** Pasted text links (P0 · F-PASTE) — done
 - [x] **L-10** Network links/media (P0 · F-SECURITY) — done
-- [~] **L-11** Link click placement (P0 · F-LINKS) — partial
+- [x] **L-11** Link click placement (P0 · F-LINKS) — done
 - [x] **L-12** Image maps and SVG links (P2 · F-HTML) — done
 - [x] **L-13** Old anchors (P1 · F-HEADINGS) — done
 - [x] **L-14** URL safety (P0 · F-SECURITY) — n/a
@@ -375,7 +375,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **D-01** Drop overlay (P1 · Drag file over window: overlay.) — done
 - [x] **D-02** File drop (P0 · Drop 3 files on tab 2: tabs inserted there.) — done
 - [x] **D-03** Image drop in editor (P1 · Drop PNG while editing inserts image.) — done
-- [~] **D-04** Tab drag (P0 · Reorder and tear-off.) — partial
+- [x] **D-04** Tab drag (P0 · Reorder and tear-off.) — done
 - [x] **D-05** Cross-window ghost (P1 · Ghost follows pointer over other window.) — substitute
 - [x] **D-06** Drag-to-scroll (P1 · Middle-drag scrolls.) — done
 - [x] **D-07** Window drag by sole tab (P2 · Sole tab drag moves window.) — done

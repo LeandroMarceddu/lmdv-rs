@@ -14,14 +14,17 @@
 //! Views stay pure: the only side effects are the scroll [`Cell`] and the
 //! viewport anchor [`Cell`] that `poll` observes for positions.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
 use lmdv_md::{Block, HtmlChild, HtmlNode, HtmlTag, Inline, InlineObjectKind, MdDoc};
-use lmdv_render::{DocTheme, Highlight, ImageResolver, MathResolver, RenderOptions, RenderWires, heading_key, render};
-use rune::{Color, Cursor, Cx, Drag, El, KeyEvent, Phase, PointerButton, ScrollSpec, Tx, col};
+use lmdv_render::{
+    DocTheme, Highlight, ImageResolver, MathResolver, RenderOptions, RenderWires, TableRef, heading_key, render,
+};
+use rune::{Color, Cursor, Cx, Drag, El, KeyEvent, Live, Phase, PointerButton, ScrollPos, ScrollSpec, Tx, col, el};
 use rune_kit::markdown::MarkdownStyle;
 
 use crate::window::WindowState;
@@ -53,6 +56,20 @@ pub const PARSE_MAX_LINES: usize = 200_000;
 /// (O-03). In the last viewport of the document the line slides down, so the
 /// trailing headings — which can never reach the top — still become active.
 pub const HEADING_ACTIVATION: f32 = 90.0;
+/// The document-level proxy bar's key: one pinned strip at the reading pane's
+/// bottom, shown only while a table wider than the column is in sight (OI-044).
+pub const TABLE_PROXY_KEY: &str = "table-proxy-bar";
+/// The bar's track and thumb keys, so headless trees can assert them.
+pub const TABLE_PROXY_TRACK_KEY: &str = "table-proxy-track";
+pub const TABLE_PROXY_THUMB_KEY: &str = "table-proxy-thumb";
+/// The strip's height, its thumb's height, and the thumb's gap at each end.
+const TABLE_PROXY_H: f32 = 12.0;
+const TABLE_PROXY_THUMB_H: f32 = 6.0;
+const TABLE_PROXY_INSET: f32 = 2.0;
+const TABLE_PROXY_MIN_THUMB: f32 = 24.0;
+/// How many per-document proxy bars survive between frames before the oldest
+/// are dropped (the same bound the kit keeps for its own scroll bars).
+const TABLE_PROXY_KEPT: usize = 16;
 
 /// What one `on_scroll_offset` report says beyond the position (R-06/O-04).
 ///
@@ -401,6 +418,223 @@ pub fn column_padding(width: f32) -> (f32, f32) {
     } else {
         (READER_PAD_X, READER_PAD_TOP)
     }
+}
+
+/// One drawn table's contribution to the document-level proxy bar (OI-044).
+///
+/// The renderer gives a table wider than the reading column its own
+/// `scroll_x()` viewport. Its scroll reports are the only honest source of
+/// "wide" — width planning has to guess text metrics before layout, while the
+/// viewport knows its real overflow — so the reader listens to them and keeps
+/// the unbounded table width floors exactly as the renderer drew them.
+#[derive(Clone, Debug, Default)]
+struct ProxyTable {
+    visible: bool,
+    wide: bool,
+    offset: f32,
+    max: f32,
+    viewport: f32,
+    /// The scroller's full tree path, resolved when the article is built, so a
+    /// press on the proxy can drive exactly that table's x offset with `Tx`.
+    path: Option<String>,
+}
+
+/// The shared state behind one reading pane's pinned proxy bar.
+///
+/// Rune memoises the article, so the handlers installed on a table scroller
+/// must keep pointing at the *same* live values across frames. The map below
+/// hands every `(runtime, document, revision)` one of these, like the kit's
+/// own scroll-bar cache; the bound keeps a long editing session from growing
+/// it without limit.
+struct ProxyScroll {
+    tables: RefCell<HashMap<usize, ProxyTable>>,
+    active: Cell<Option<usize>>,
+    /// The article viewport's last report, for the bar's vertical placement.
+    article: Cell<ScrollSnapshot>,
+    opacity: Live<f32>,
+    /// The bar follows the article's scroll with a live offset, so it stays
+    /// pinned without becoming a sibling of the viewport (which would remount
+    /// it and lose the reading position every time the table came into view).
+    offset: Live<[f32; 2]>,
+    thumb: Live<[f32; 4]>,
+}
+
+impl ProxyScroll {
+    fn new() -> Self {
+        Self {
+            tables: RefCell::new(HashMap::new()),
+            active: Cell::new(None),
+            article: Cell::new(ScrollSnapshot::default()),
+            opacity: Live::new(0.0),
+            offset: Live::new([0.0, -10_000.0]),
+            thumb: Live::new([0.0, 0.0, 0.0, 0.0]),
+        }
+    }
+
+    /// The article's own scroll moves the pinned bar by the same amount in the
+    /// opposite direction, so it never has to leave the viewport's subtree.
+    fn note_article(&self, at: ScrollPos, width: f32) {
+        self.article.set(ScrollSnapshot::from_pos(at));
+        self.repaint(width);
+    }
+
+    /// The topmost visible wide table, in document order.
+    fn active_index(&self) -> Option<usize> {
+        self.tables.borrow().iter().filter(|(_, table)| table.visible && table.wide).map(|(index, _)| *index).min()
+    }
+
+    fn set_path(&self, index: usize, path: String) {
+        self.tables.borrow_mut().entry(index).or_default().path = Some(path);
+    }
+
+    /// A scroll of one table's own sideways viewport: update its geometry and
+    /// the thumb, without changing what the view renders.
+    fn note_scroll(&self, index: usize, at: ScrollPos, width: f32) {
+        {
+            let mut tables = self.tables.borrow_mut();
+            let table = tables.entry(index).or_default();
+            table.offset = at.offset[0].max(0.0);
+            table.max = at.max[0].max(0.0);
+            table.viewport = at.viewport[0].max(0.0);
+            table.wide = table.max > 0.5;
+        }
+        self.repaint(width);
+    }
+
+    /// A table entering or leaving the window. This is the one rare moment the
+    /// bar's presence changes, so it may commit a view; every other scroll
+    /// frame only moves live values.
+    fn note_visible(&self, index: usize, visible: bool, width: f32, tx: &mut Tx) {
+        self.tables.borrow_mut().entry(index).or_default().visible = visible;
+        let next = self.active_index();
+        if next == self.active.get() {
+            tx.live_only();
+        } else {
+            self.active.set(next);
+        }
+        self.repaint(width);
+    }
+
+    /// Publishes the bar's opacity and thumb rect from the active table.
+    fn repaint(&self, width: f32) {
+        let table = self
+            .active
+            .get()
+            .and_then(|index| self.tables.borrow().get(&index).cloned())
+            .filter(|table| table.visible && table.wide);
+        let Some(table) = table else {
+            self.opacity.set(0.0);
+            // Park the whole strip off-screen while it is idle: its transparent
+            // band must never take a click from the text underneath.
+            self.offset.set([0.0, -10_000.0]);
+            self.thumb.set([0.0, 0.0, 0.0, 0.0]);
+            return;
+        };
+        let span = (width - 2.0 * TABLE_PROXY_INSET).max(1.0);
+        let length = if table.max > 0.5 {
+            (table.viewport / (table.viewport + table.max) * span).clamp(TABLE_PROXY_MIN_THUMB, span)
+        } else {
+            span
+        };
+        let travelled = (table.offset / table.max.max(0.001)).clamp(0.0, 1.0);
+        let x = TABLE_PROXY_INSET + travelled * (span - length);
+        let at = self.article.get();
+        self.opacity.set(1.0);
+        self.offset.set([0.0, at.offset + at.viewport - TABLE_PROXY_H]);
+        self.thumb.set([x, (TABLE_PROXY_H - TABLE_PROXY_THUMB_H) * 0.5, length, TABLE_PROXY_THUMB_H]);
+    }
+
+    /// The table a press on the proxy should move: its scroller path, content
+    /// overflow and viewport width.
+    fn active_scroll(&self) -> Option<(String, f32, f32)> {
+        let index = self.active.get()?;
+        let table = self.tables.borrow().get(&index).cloned()?;
+        Some((table.path?, table.max, table.viewport))
+    }
+
+    /// Dragging the proxy scrolls the table it stands for. A press remembers
+    /// where inside the thumb it landed, so the thumb does not jump.
+    fn on_drag(&self, drag: &mut Drag, tx: &mut Tx) {
+        let Some((path, max, viewport)) = self.active_scroll() else { return };
+        if max <= 0.5 || drag.w <= 0.0 {
+            return;
+        }
+        let span = (drag.w - 2.0 * TABLE_PROXY_INSET).max(1.0);
+        let length = (viewport / (viewport + max) * span).clamp(TABLE_PROXY_MIN_THUMB, span);
+        let room = (span - length).max(0.0);
+        let thumb_x = self.thumb.get()[0];
+        let target = match drag.phase {
+            Phase::Down => {
+                // A press on the thumb keeps the grab point; a press on bare
+                // track pages to where it landed, as a native bar does.
+                if drag.x >= thumb_x && drag.x <= thumb_x + length {
+                    drag.data = drag.x - thumb_x - length * 0.5;
+                    thumb_x
+                } else {
+                    drag.data = length * 0.5;
+                    drag.x - drag.data
+                }
+            }
+            _ => drag.x - drag.data,
+        };
+        let fraction = if room > 0.0 { ((target - TABLE_PROXY_INSET) / room).clamp(0.0, 1.0) } else { 0.0 };
+        tx.scroll_to_x(path, fraction * max);
+    }
+}
+
+type ProxyKey = (u64, usize, u64);
+type ProxyCache = (HashMap<ProxyKey, Rc<ProxyScroll>>, std::collections::VecDeque<ProxyKey>);
+
+thread_local! {
+    /// The map plus its insertion order, so an old document is evicted before
+    /// a recently viewed one when the cache fills.
+    static TABLE_PROXIES: RefCell<ProxyCache> =
+        RefCell::new((HashMap::new(), std::collections::VecDeque::new()));
+}
+
+/// The one proxy state object for this document in this runtime.
+fn proxy_scroll(doc: &MdDoc) -> Rc<ProxyScroll> {
+    let id = (rune::current_runtime_id(), doc as *const MdDoc as usize, doc.revision);
+    TABLE_PROXIES.with(|all| {
+        let (map, order) = &mut *all.borrow_mut();
+        if let Some(proxy) = map.get(&id) {
+            return Rc::clone(proxy);
+        }
+        while order.len() >= TABLE_PROXY_KEPT {
+            let Some(old) = order.pop_front() else { break };
+            map.remove(&old);
+        }
+        let proxy = Rc::new(ProxyScroll::new());
+        map.insert(id, Rc::clone(&proxy));
+        order.push_back(id);
+        proxy
+    })
+}
+
+/// The pinned strip: a plain, out-of-flow layer with no focus or a11y node and
+/// no presence in the tab order. A live offset cancels the article's scroll,
+/// so it stays over the pane's bottom edge instead of scrolling with the text;
+/// while idle it is parked off-screen, where it cannot take a click.
+fn table_proxy_bar(proxy: &Rc<ProxyScroll>, theme: &DocTheme) -> El {
+    let dragged = Rc::clone(proxy);
+    el().key(TABLE_PROXY_KEY)
+        .pin(Some(0.0), Some(0.0), None, None)
+        .h(TABLE_PROXY_H)
+        .w_full()
+        .live_offset(&proxy.offset)
+        .a11y_hidden()
+        .live_opacity(&proxy.opacity)
+        .on_drag_any(move |drag: &mut Drag, tx: &mut Tx| dragged.on_drag(drag, tx))
+        .child(
+            el().key(TABLE_PROXY_TRACK_KEY).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(theme.rule.alpha(0.7)),
+        )
+        .child(
+            el().key(TABLE_PROXY_THUMB_KEY)
+                .absolute(0.0, 0.0)
+                .live_rect(&proxy.thumb)
+                .radius(TABLE_PROXY_THUMB_H * 0.5)
+                .fill(theme.accent),
+        )
 }
 
 /// The gesture a drag-to-scroll press is in (D-06/R-28).
@@ -806,12 +1040,47 @@ impl<'a> ReaderView<'a> {
         // A document that draws a picture or a diagram is never kept (see `draws_live_media`).
         let memo = self.memo.filter(|_| !draws_live_media(self.doc));
         let highlights_version = memo.is_some().then(|| highlights_hash(&self.highlights));
+        // OI-044: the proxy bar belongs to the reader, not to the renderer's
+        // table. The viewer marks itself with both live task controls and media
+        // wires; the editor's preview has neither and never grows a bar. Each
+        // top-level table's own `scroll_x` viewport reports its real overflow
+        // and offset, so the unbounded column floors are left untouched.
+        let viewer = self.wires.task_control.is_some() && self.wires.media.is_some();
+        let proxy = proxy_scroll(self.doc);
+        let top_tables: std::collections::HashSet<usize> = self
+            .doc
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| matches!(block, Block::Table(_)))
+            .map(|(index, _)| index)
+            .collect();
+        let mut wires = self.wires.clone();
+        if viewer && let Some(table) = wires.table.take() {
+            let wired = Rc::clone(&proxy);
+            wires.table = Some(Rc::new(move |drawn: El, reference: &TableRef| {
+                let index = reference.index;
+                let drawn = if top_tables.contains(&index) {
+                    let scroll = Rc::clone(&wired);
+                    let visible = Rc::clone(&wired);
+                    let path = Rc::clone(&wired);
+                    let pane = self.width;
+                    drawn
+                        .on_scroll_offset(move |at: ScrollPos| scroll.note_scroll(index, at, pane))
+                        .on_visible_any(move |on, tx: &mut Tx| visible.note_visible(index, on, pane, tx))
+                        .bind_path(move |at, _| path.set_path(index, at.to_owned()))
+                } else {
+                    drawn
+                };
+                table(drawn, reference)
+            }));
+        }
         let opts = RenderOptions {
             width: content_width,
             style: self.style,
             math: self.math,
             images: self.images,
-            wires: self.wires,
+            wires,
             mermaid: self.mermaid,
             details: self.details,
             selectable: true,
@@ -854,8 +1123,10 @@ impl<'a> ReaderView<'a> {
             );
         let scroll = Rc::clone(&self.scroll);
         let signal = self.signal.clone();
+        let article_proxy = Rc::clone(&proxy);
+        let pane_width = self.width;
 
-        col()
+        let mut scroll = col()
             .key(ARTICLE_SCROLL_KEY)
             .w_full()
             .h_full()
@@ -884,7 +1155,9 @@ impl<'a> ReaderView<'a> {
             // size, never the panels'.
             .on_magnify(|state: &mut WindowState, event, _: &mut Tx| state.reader_magnify(event.delta))
             .on_scroll_offset(move |at| {
-                scroll.set(ScrollSnapshot::from_pos(at));
+                let snapshot = ScrollSnapshot::from_pos(at);
+                article_proxy.note_article(at, pane_width);
+                scroll.set(snapshot);
                 if let Some(signal) = &signal {
                     // Rune's own verdict on what moved the viewport: a wheel,
                     // a drag or an instant request, but not a glide (O-04).
@@ -893,7 +1166,15 @@ impl<'a> ReaderView<'a> {
                     signal.set(ScrollSignal { report: seen.report.wrapping_add(1), by_hand });
                 }
             })
-            .child(col().key("article-row").w_full().center_y().child(column))
+            .child(col().key("article-row").w_full().center_y().child(column));
+        // OI-044: the strip lives inside the viewport but out of its content
+        // flow. A live offset cancels the article's scroll, so it rides the
+        // pane's bottom edge without remounting the viewport or resetting the
+        // reading position when the table enters and leaves the screen.
+        if viewer && proxy.active.get().is_some() {
+            scroll = scroll.child(table_proxy_bar(&proxy, self.theme));
+        }
+        scroll
     }
 }
 
@@ -1339,6 +1620,100 @@ Closing paragraph.
         assert!(offset(&runtime) > 20.0, "past the threshold the article follows: {}", offset(&runtime));
         runtime.pointer_up(x, y - 40.0);
         runtime.frame(0.0);
+    }
+
+    /// A document with a table far wider than the reading column, plus enough
+    /// filler to scroll it out of sight (OI-044).
+    fn wide_table_runtime(temp: &TempDir, width: f32) -> Runtime<WindowState> {
+        let columns = (0..20).map(|column| format!("Column {column}")).collect::<Vec<_>>().join(" | ");
+        let rule = vec!["---"; 20].join(" | ");
+        let cells = (0..20).map(|column| format!("cell {column} with a long value")).collect::<Vec<_>>().join(" | ");
+        let filler = (0..80).map(|line| format!("Filler paragraph {line}.")).collect::<Vec<_>>().join("\n\n");
+        let markdown = format!("# Wide\n\n| {columns} |\n| {rule} |\n| {cells} |\n\n{filler}\n");
+        let mut state = WindowState::new(test_support::shared(temp));
+        state.open_synthetic("Wide", &markdown);
+        state.left.set_open(false);
+        state.right.set_open(false);
+        if let Some(tab) = state.active_tab_mut() {
+            tab.view.outline_hidden = true;
+        }
+        state.sync_outline();
+        let mut runtime = Runtime::new(state, crate::view::view, (width, 760.0), rune::Env::new(true, 1.0));
+        for _ in 0..24 {
+            runtime.frame(1.0 / 60.0);
+        }
+        runtime
+    }
+
+    fn element(runtime: &Runtime<WindowState>, key: &str) -> Option<rune::ElementInfo> {
+        runtime.elements().into_iter().find(|element| element.key.as_deref() == Some(key))
+    }
+
+    #[test]
+    fn the_proxy_bar_pins_to_the_pane_bottom_only_for_a_wide_table() {
+        let temp = TempDir::new().unwrap();
+        let runtime = wide_table_runtime(&temp, 1100.0);
+        let bar = element(&runtime, TABLE_PROXY_KEY).expect("a wide table shows the proxy");
+        assert!((bar.opacity - 1.0).abs() < 0.05, "the bar is visible: {}", bar.opacity);
+        assert!(!bar.focusable, "the bar is not a tab stop");
+        let scroll = rect(&runtime, ARTICLE_SCROLL_KEY);
+        assert!(
+            (bar.rect[1] + bar.rect[3] - scroll[1] - scroll[3]).abs() < 1.0,
+            "the bar sticks to the viewport's bottom: {:?} vs {:?}",
+            bar.rect,
+            scroll
+        );
+        let thumb = element(&runtime, TABLE_PROXY_THUMB_KEY).expect("a thumb");
+        assert!(thumb.rect[2] > TABLE_PROXY_MIN_THUMB - 1.0, "the thumb sized from the table: {:?}", thumb.rect);
+
+        let mut state = WindowState::new(test_support::shared(&temp));
+        state.open_synthetic("Narrow", "# Narrow\n\n| A | B |\n| --- | --- |\n| one | two |\n");
+        let mut narrow = Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+        for _ in 0..6 {
+            narrow.frame(1.0 / 60.0);
+        }
+        assert!(element(&narrow, TABLE_PROXY_KEY).is_none(), "a fitting table has no proxy bar");
+    }
+
+    #[test]
+    fn the_proxy_bar_leaves_when_the_wide_table_leaves_the_viewport() {
+        let temp = TempDir::new().unwrap();
+        let mut runtime = wide_table_runtime(&temp, 1100.0);
+        assert!(element(&runtime, TABLE_PROXY_KEY).is_some(), "the table is in sight");
+        runtime.update(|_: &mut WindowState, tx: &mut Tx| tx.scroll_to_y(ARTICLE_SCROLL_KEY, 6000.0));
+        for _ in 0..40 {
+            runtime.frame(1.0 / 60.0);
+        }
+        assert!(offset(&runtime) > 1000.0, "the article scrolled past the table: {}", offset(&runtime));
+        let gone = element(&runtime, TABLE_PROXY_KEY);
+        assert!(gone.as_ref().is_none_or(|bar| bar.opacity < 0.05), "the bar hides with the table: {gone:?}");
+    }
+
+    #[test]
+    fn dragging_the_proxy_bar_scrolls_its_table_and_not_the_article() {
+        let temp = TempDir::new().unwrap();
+        let mut runtime = wide_table_runtime(&temp, 1100.0);
+        let before_y = offset(&runtime);
+        let bar = element(&runtime, TABLE_PROXY_KEY).expect("the bar").rect;
+        let last = element(&runtime, "c19").expect("the last column");
+        let before_x = last.rect[0];
+        let y = bar[1] + bar[3] * 0.5;
+        let from = bar[0] + bar[2] * 0.85;
+        let to = bar[0] + bar[2] * 0.15;
+        runtime.pointer_move(from, y);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_down(from, y);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_move(to, y);
+        runtime.frame(1.0 / 60.0);
+        runtime.frame(1.0 / 60.0);
+        runtime.pointer_up(to, y);
+        for _ in 0..10 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let after = element(&runtime, "c19").expect("the last column after the drag");
+        assert!((after.rect[0] - before_x).abs() > 20.0, "the table followed the bar: {before_x} -> {}", after.rect[0]);
+        assert!((offset(&runtime) - before_y).abs() < 1.0, "the article did not scroll");
     }
 
     #[test]

@@ -1,0 +1,86 @@
+--- a/crates/rune-kit/src/shell/toolbar.rs
++++ b/crates/rune-kit/src/shell/toolbar.rs
+@@ -11,12 +11,13 @@
+ const PAD: f32 = 12.0;
+ 
+ /// A toolbar: `Toolbar::new().leading(..).title("..").trailing(..).build(&kit)`. The band is a
+-/// window drag region (buttons in it keep their presses) and its centre slot sits in the
+-/// middle of the band whatever the sides hold.
++/// window drag region (buttons in it keep their presses) and its centre slot flexes between the
++/// sides: it takes what they leave and truncates rather than pushing a control off the band.
+ pub struct Toolbar {
+     leading: Vec<El>,
+     center: Option<El>,
+     title: Option<String>,
++    label: Option<String>,
+     trailing: Vec<El>,
+     pad: Option<f32>,
+     material: Option<SystemMaterial>,
+@@ -24,7 +25,15 @@
+ 
+ impl Toolbar {
+     pub fn new() -> Toolbar {
+-        Toolbar { leading: Vec::new(), center: None, title: None, trailing: Vec::new(), pad: None, material: None }
++        Toolbar {
++            leading: Vec::new(),
++            center: None,
++            title: None,
++            label: None,
++            trailing: Vec::new(),
++            pad: None,
++            material: None,
++        }
+     }
+     pub fn leading(mut self, e: El) -> Self {
+         self.leading.push(e);
+@@ -46,6 +55,11 @@
+         self.center = None;
+         self
+     }
++    /// The band's accessible name, when its centre is a custom element rather than [`Self::title`].
++    pub fn label(mut self, label: impl Into<String>) -> Self {
++        self.label = Some(label.into());
++        self
++    }
+     /// Backs the band with a system material (macOS blurs what's behind a transparent
+     /// window). Elsewhere, and headless, the kit's base background draws instead.
+     pub fn material(mut self, m: SystemMaterial) -> Self {
+@@ -72,27 +86,27 @@
+             .gap(8.0)
+             .center_y()
+             .window_drag();
+-        if let Some(t) = &self.title {
++        if let Some(t) = self.title.as_ref().or(self.label.as_ref()) {
+             band = band.label(t.clone());
+         }
++        // Leading first: the app's order is kept and it gives way before the centre.
++        band = band.child(row().key("leading").gap(4.0).center_y().shrink().min_w(0.0).children(self.leading));
+         let center = match (self.center, self.title) {
+             (Some(e), _) => Some(e),
+             (None, Some(t)) => Some(text(t).key("title").font(k.ty.ui_medium).color(c.text_base).truncate()),
+             _ => None,
+         };
+         if let Some(center) = center {
+-            // Across the whole band and centred in it, so the sides can differ in width. First,
+-            // so the side slots draw and take presses above it.
+-            band = band.child(
+-                row().key("center").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().px(96.0).child(center),
+-            );
++            // A flex child between the sides, not an overlay pinned across the band. It takes
++            // only the room the leading and trailing controls leave, and shrinks to nothing
++            // under pressure, so a long title truncates instead of pushing a control off the
++            // band. `center` keeps the words in the middle of what's left.
++            band = band
++                .child(row().key("center").grow(1.0).shrink().min_w(0.0).center().child(center.shrink().min_w(0.0)));
+         }
+         band = band
+-            // The leading slot gives way first, so a long title truncates instead of pushing the
+-            // trailing controls off the band.
+-            .child(row().key("leading").gap(4.0).center_y().shrink().min_w(0.0).children(self.leading))
+-            .child(row().key("spacer").grow(1.0).a11y_hidden())
+-            .child(row().key("trailing").gap(4.0).center_y().children(self.trailing));
++            // The trailing slot shrinks too, so every control stays inside the band.
++            .child(row().key("trailing").gap(4.0).center_y().shrink().min_w(0.0).children(self.trailing));
+         if let Some(m) = self.material {
+             band = band.system_material(m).fill(c.bg_base);
+         }

@@ -668,8 +668,11 @@ fn restored_pasted_document(shared: &AppShared, id: u64, title: &str, draft: &Dr
 /// orchestrator applies it, this helper is intentionally unused (OI-124).
 #[allow(dead_code)]
 pub(crate) fn open_launch_in_restored(state: &mut WindowState, launch: &Launch) -> bool {
-    let Some(path) = launch.path.as_ref() else { return false };
-    state.open_path(path.clone());
+    if launch.path.is_none() {
+        return false;
+    }
+    // Use the full launch so --line and file.md#section survive restore too.
+    state.open_launch(launch);
     state.sync_registry();
     let _ = state.publish_session();
     true

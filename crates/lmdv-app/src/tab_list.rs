@@ -3,9 +3,10 @@
 //! The kit strip scrolls with a linear fade at each edge and keeps its own
 //! wheel axis, but it does not say whether it overflowed. The app predicts
 //! overflow before the new tab has a laid-out width (from the strip width and
-//! the kit's shrink-then-scroll rule) and also measures the two rows the kit
-//! lays out — the horizontal scroll viewport (`tabs-scroll`) and the tabs
-//! inside it (`tabs-list`) — so the ⌄ is present on the first eligible frame.
+//! the kit's shrink-then-scroll floor, which still holds with measured names)
+//! and also measures the two rows the kit lays out — the horizontal scroll
+//! viewport (`tabs-scroll`) and the tabs inside it (`tabs-list`) — so the ⌄ is
+//! present on the first eligible frame.
 //!
 //! A plain vertical wheel over the strip is translated to horizontal scroll
 //! (T-17): the handler consumes the delta and asks `Tx::scroll_to_x` to move
@@ -44,10 +45,12 @@ pub const TAB_MIN_WIDTH: f32 = 28.0;
 pub const TAB_TRAILING_WIDTH: f32 = 28.0;
 
 /// Predicts strip overflow from the tab count and the strip's width, using the
-/// kit's `ShrinkThenScroll` rule: each tab takes an equal share down to 28 pt,
-/// and the strip scrolls once even that minimum cannot fit. The width comes
-/// from the last layout (the view cannot read the frame it is building), but
-/// it does not change when a tab is added, so a ⌄ becomes visible on that
+/// kit's `ShrinkThenScroll` floor: every tab is at least 28 pt, so the strip
+/// certainly scrolls once even those minima cannot fit. T-01's measured names
+/// only make tabs wider, so this stays a conservative first-frame prediction;
+/// the laid-out rows confirm any earlier overflow the next frame. The width
+/// comes from the last layout (the view cannot read the frame it is building),
+/// but it does not change when a tab is added, so a ⌄ becomes visible on that
 /// first frame rather than one frame late.
 pub(crate) fn strip_will_overflow(strip_width: Option<f32>, tab_count: usize) -> bool {
     let Some(strip_width) = strip_width else {
@@ -63,11 +66,12 @@ pub(crate) fn strip_will_overflow(strip_width: Option<f32>, tab_count: usize) ->
 /// Whether the tabs overflow their strip, from the laid-out widths of the
 /// previous frame (T-17).
 ///
-/// T-01 gives the kit the measured strip width, so tabs shrink from their
-/// widest (224 points) to the kit's 28-point minimum. The strip scrolls only
-/// once even the minimum widths do not fit; overflow therefore means the
-/// list's measured width is wider than the scroll viewport's. Both widths
-/// include the reading time a tab shows and the actions after the last tab.
+/// T-01 gives the kit the measured strip width and a per-name width policy, so
+/// tabs start at their titles' widths (224 points at most) and give way
+/// together to the kit's 28-point minimum. The strip scrolls only once even the
+/// minimum widths do not fit; overflow therefore means the list's measured
+/// width is wider than the scroll viewport's. Both widths include the reading
+/// time a tab shows and the actions after the last tab.
 pub fn strip_overflows(scroll: Option<[f32; 2]>, list: Option<[f32; 2]>) -> bool {
     match (scroll, list) {
         (Some(scroll), Some(list)) => list[0] > scroll[0] + STRIP_OVERFLOW_SLACK,
@@ -361,7 +365,9 @@ mod tests {
         std::fs::write(&path, "# One\n").unwrap();
         let mut state = window(&temp);
         state.open_path(path);
-        for index in 1..=6 {
+        // T-01: measured tabs fit seven names comfortably; use enough tabs that
+        // the strip really overflows and the ⌄ list is built.
+        for index in 1..=24 {
             state.open_synthetic(&format!("Note {index}"), &format!("# Note {index}\n\nBody.\n"));
         }
         state.activate_index(0);

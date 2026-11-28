@@ -428,9 +428,14 @@ struct SlotLook {
 fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit) -> Option<El> {
     let SlotLook { status, active, vertical, icon_only, hover_overlay, closable, composite, h, width, touch } = look;
     let busy = status == Some(TabItemStatus::Busy);
-    // An icon-only tab carries its dots on the avatar; only a busy ring takes the slot.
+    let saved = status == Some(TabItemStatus::Saved);
+    // An icon-only tab carries its dots on the avatar; a busy ring or a saved check takes the
+    // close slot whatever the density, since the check is the fact that replaced the dirty dot.
     let mark = match status {
         Some(TabItemStatus::Busy) => Some((st.busy)(k)),
+        Some(TabItemStatus::Saved) => {
+            Some(icon(k.glyph.check, 12.0).key(format!("tab-saved-{id}")).color(k.c.success.fg).a11y_hidden())
+        }
         Some(s) if !icon_only => Some(el().size(DOT, DOT).radius(DOT / 2.0).fill(dot_color(Some(s), k))),
         _ => None,
     };
@@ -444,7 +449,7 @@ fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit
     // The slot paints the tab under it so a long title never shows through.
     // A vertical tab's slot is clear unless the pointer or a status is on it.
     // Under the pointer it's always painted, in the hover's overlay where the tab has none.
-    let painted = touch || ((status.is_some() || (active && !vertical)) && !(icon_only && !busy));
+    let painted = touch || ((status.is_some() || (active && !vertical)) && !(icon_only && !busy && !saved));
     let top = (h - SLOT) / 2.0;
     let mut slot = row().key("status").size(SLOT, SLOT).center();
     let ground = |key: &'static str, fill: Color| {
@@ -465,8 +470,8 @@ fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit
         (true, Some(w)) => slot.absolute((w - SLOT) / 2.0, top),
         _ => slot.pin(None, Some(top), Some(SLOT_END), None),
     };
-    // An icon-only tab's slot shows only under the pointer, or while it spins.
-    if icon_only && !busy {
+    // An icon-only tab's slot shows only under the pointer, while it spins or while it says saved.
+    if icon_only && !busy && !saved {
         slot = hidden(slot.group_opacity(0.0, 1.0));
     }
     if let Some(m) = mark {
@@ -595,6 +600,7 @@ fn dot_color(status: Option<TabItemStatus>, k: &Kit) -> Color {
     match status {
         Some(TabItemStatus::Attention) => k.c.warning.fg,
         Some(TabItemStatus::Failed) => k.c.danger.fg,
+        Some(TabItemStatus::Saved) => k.c.success.fg,
         _ => k.c.bg_accent,
     }
 }
@@ -607,6 +613,7 @@ fn status_words(w: super::TabWords, status: TabItemStatus) -> String {
     let defaults = super::TabWords::default();
     match status {
         TabItemStatus::Busy => tab_word(w.busy, defaults.busy, rune::Label::Working),
+        TabItemStatus::Saved => w.saved.to_owned(),
         TabItemStatus::Attention => tab_word(w.attention, defaults.attention, rune::Label::NeedsAttention),
         TabItemStatus::Unread => tab_word(w.unread, defaults.unread, rune::Label::Unread),
         TabItemStatus::Failed => tab_word(w.failed, defaults.failed, rune::Label::Failed),

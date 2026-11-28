@@ -78,29 +78,6 @@
                                 "children": [
                                   {
                                     "bounds": [
-                                      8.0,
-                                      8.0,
-                                      1032.0,
-                                      48.0
-                                    ],
-                                    "children": [
-                                      {
-                                        "bounds": [
-                                          474.9,
-                                          22.0,
-                                          98.1,
-                                          20.0
-                                        ],
-                                        "key": "title",
-                                        "name": "The quiet page",
-                                        "role": "label"
-                                      }
-                                    ],
-                                    "key": "center",
-                                    "role": "group"
-                                  },
-                                  {
-                                    "bounds": [
                                       84.0,
                                       23.3,
                                       38.5,
@@ -119,6 +96,29 @@
                                       }
                                     ],
                                     "key": "leading",
+                                    "role": "group"
+                                  },
+                                  {
+                                    "bounds": [
+                                      130.5,
+                                      23.3,
+                                      554.7,
+                                      17.5
+                                    ],
+                                    "children": [
+                                      {
+                                        "bounds": [
+                                          348.5,
+                                          23.3,
+                                          118.7,
+                                          17.5
+                                        ],
+                                        "key": "title",
+                                        "name": "The quiet page",
+                                        "role": "label"
+                                      }
+                                    ],
+                                    "key": "center",
                                     "role": "group"
                                   },
                                   {
@@ -3723,62 +3723,6 @@
       "focusable": false,
       "focused": false,
       "inert": false,
-      "key": "center",
-      "layerOpacity": 1.0,
-      "loopPhase": null,
-      "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
-      "radius": 0.0,
-      "rect": [
-        8.0,
-        8.0,
-        1032.0,
-        48.0
-      ],
-      "role": "group",
-      "scale": 1.0
-    },
-    {
-      "backdropBlur": 0.0,
-      "blur": 0.0,
-      "color": "#1a1c1fff",
-      "fill": "#00000000",
-      "focusVisible": false,
-      "focusable": false,
-      "focused": false,
-      "inert": false,
-      "key": "title",
-      "layerOpacity": 1.0,
-      "loopPhase": null,
-      "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
-      "radius": 0.0,
-      "rect": [
-        474.95,
-        22.0,
-        98.11,
-        20.0
-      ],
-      "role": "text",
-      "scale": 1.0,
-      "text": "The quiet page",
-      "textStyle": {
-        "family": "DejaVu Sans",
-        "italic": false,
-        "lineHeight": 20.0,
-        "size": 13.0,
-        "tracking": 0.0,
-        "weight": 500.0
-      }
-    },
-    {
-      "backdropBlur": 0.0,
-      "blur": 0.0,
-      "fill": "#00000000",
-      "focusVisible": false,
-      "focusable": false,
-      "focused": false,
-      "inert": false,
       "key": "leading",
       "layerOpacity": 1.0,
       "loopPhase": null,
@@ -3834,20 +3778,54 @@
       "focusable": false,
       "focused": false,
       "inert": false,
-      "key": "spacer",
+      "key": "center",
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/spacer",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
       "radius": 0.0,
       "rect": [
         130.54,
-        32.0,
+        23.25,
         554.69,
-        0.0
+        17.5
       ],
       "role": "group",
       "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "title",
+      "label": "The quiet page",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
+      "radius": 0.0,
+      "rect": [
+        348.52,
+        23.25,
+        118.73,
+        17.5
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "The quiet page",
+      "textStyle": {
+        "family": "DejaVu Sans",
+        "italic": false,
+        "lineHeight": 17.5,
+        "size": 14.0,
+        "tracking": 0.0,
+        "weight": 600.0
+      }
     },
     {
       "backdropBlur": 0.0,
@@ -4723,7 +4701,7 @@
       ],
       "role": "text",
       "scale": 1.0,
-      "text": "The quie…  2 min read",
+      "text": "The quiet page  2 min read",
       "textStyle": {
         "family": "DejaVu Sans",
         "italic": false,

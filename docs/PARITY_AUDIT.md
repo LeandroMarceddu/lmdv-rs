@@ -18,12 +18,12 @@ matches this audit.
 
 ## Totals
 
-**342 rows:** 276 done, 44 substitute, 4 partial, 0 missing, 18 n/a.
+**342 rows:** 280 done, 44 substitute, 0 partial, 0 missing, 18 n/a.
 
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
-| Tabs and windows | 35 | 28 | 5 | 2 | 0 | 0 |
+| Tabs and windows | 35 | 30 | 5 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
 | Markdown rendering | 34 | 32 | 2 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
@@ -31,33 +31,20 @@ matches this audit.
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
 | Outline, section line and history | 15 | 14 | 1 | 0 | 0 | 0 |
 | Command palette | 13 | 12 | 1 | 0 | 0 | 0 |
-| Links and media | 15 | 13 | 0 | 1 | 0 | 1 |
+| Links and media | 15 | 14 | 0 | 0 | 0 | 1 |
 | System, CLI and file integration | 27 | 14 | 6 | 0 | 0 | 7 |
 | Window chrome | 10 | 6 | 0 | 0 | 0 | 4 |
-| Drag and drop | 8 | 6 | 1 | 1 | 0 | 0 |
+| Drag and drop | 8 | 7 | 1 | 0 | 0 | 0 |
 | Help, start page, notices, rating | 13 | 12 | 0 | 0 | 0 | 1 |
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **276** | **44** | **4** | **0** | **18** |
+| **All** | **342** | **280** | **44** | **0** | **0** | **18** |
 
-## P0 gaps (4)
+## P0 gaps (0)
 
 Priority-0 rows that are not yet done. The full evidence and the precise missing
 clause are in the area files.
-
-### T — Tabs and windows (2)
-
-- **T-01** (partial) — The strip now passes the measured `viewport_width`, so tabs shrink toward the kit's 28 pt minimum before scrolling (`view.rs`, `tab_list` tests; `--tree` proof). Still partial: the kit has no…
-- **T-03** (partial) — Dirty shows the orange Attention dot; after a save the tab's leading slot becomes a check in the success colour for the existing 1.4 s flash (`window.rs`…
-
-### L — Links and media (1)
-
-- **L-11** (partial) — `LinkPlacement` + `WindowSpec::on_modifiers`: plain foreground, Ctrl background, Ctrl+Shift foreground, Shift new window, middle background (`links::`/`nav_tests` tests). Named gaps: plain opens a…
-
-### D — Drag and drop (1)
-
-- **D-04** (partial) — Tab drag exists through the kit and the T-22 transfer path, but see T-19: no reorder test, 4 pt slop, and the export pin refuses the drop rather than the gesture.
 
 ## How this is maintained
 

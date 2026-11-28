@@ -1,0 +1,69 @@
+--- a/crates/rune-kit/src/shell/tab_strip.rs
++++ b/crates/rune-kit/src/shell/tab_strip.rs
+@@ -49,9 +49,10 @@
+ pub enum TabOverflow {
+     /// Horizontal tabs share the strip equally, from `max_width` down to `min_width`, then the
+     /// strip scrolls sideways with a `fade_width` linear fade at each edge while anything is
+-    /// past it (Desktop's `titlebar-tabs-fade-*`). Pinned tabs keep `pinned_width`. When
+-    /// `min_width` exceeds `max_width` (or `max_width` is NaN), `min_width` wins; a NaN
+-    /// `min_width` leaves the lower bound open while still capping at `max_width`.
++    /// past it (Desktop's `titlebar-tabs-fade-*`). Pinned tabs keep `pinned_width`. With
++    /// [`TabStrip::intrinsic_width`], tabs start at their measured title width instead of an
++    /// equal share. When `min_width` exceeds `max_width` (or `max_width` is NaN), `min_width`
++    /// wins; a NaN `min_width` leaves the lower bound open while still capping at `max_width`.
+     ShrinkThenScroll { min_width: f32, max_width: f32, pinned_width: f32, fade_width: f32 },
+     /// Full-width rows that scroll, the top and bottom feathering by as much as is left to scroll
+     /// past them, up to `fade_width` (Desktop's `--vertical-tabs-fade-*`).
+@@ -102,6 +103,9 @@
+ pub enum TabItemStatus {
+     /// Working: the busy indicator ([`TabStrip::busy_indicator`]), shown on the active tab too.
+     Busy,
++    /// A save just landed: a success check in the close slot while there are no edits. The
++    /// check gives way to the close button under the pointer.
++    Saved,
+     /// Waiting on the user: a warning dot.
+     Attention,
+     /// Something new: an accent dot.
+@@ -168,6 +172,8 @@
+ pub struct TabWords {
+     pub close: &'static str,
+     pub busy: &'static str,
++    /// Said after a tab's title when it shows [`TabItemStatus::Saved`].
++    pub saved: &'static str,
+     pub attention: &'static str,
+     pub unread: &'static str,
+     pub failed: &'static str,
+@@ -178,6 +184,7 @@
+         TabWords {
+             close: "Close tab",
+             busy: "Working",
++            saved: "Saved",
+             attention: "Needs attention",
+             unread: "Unread",
+             failed: "Failed",
+@@ -456,7 +463,7 @@
+ ///
+ /// A press selects a tab as the button goes down, so a drag carries the selected tab and the
+ /// release draws nothing ([`Self::select_on_drag_start`]); a press on the selected tab and a
+-/// press on a close button select nothing. Dragging 4 points along
++/// press on a close button select nothing. Dragging 5 points along
+ /// the strip reorders, Escape puts the tab back, and with [`Self::tear_out`] dragging it off
+ /// the strip tears it out. A middle click closes a tab.
+ ///
+@@ -515,6 +522,16 @@
+         self.core.viewport = width;
+         self
+     }
++    /// Sizes horizontal tabs from their titles instead of equal shares (default `false`): each
++    /// unpinned tab starts at its measured width plus the pill's furniture, clamped to
++    /// [`TabOverflow::ShrinkThenScroll`]'s bounds, then loses width in proportion to how much it
++    /// has above the minimum until they all fit, scrolling past that minimum. Pinned tabs keep
++    /// `pinned_width`; without [`Self::viewport_width`] each tab takes its measured width.
++    /// Lazy strips (`Self::lazy_tabs`) have no titles to measure and keep equal shares.
++    pub fn intrinsic_width(mut self, on: bool) -> Self {
++        self.core.intrinsic_width = on;
++        self
++    }
+     /// The overflow policy (default [`TabOverflow::HORIZONTAL_DEFAULT`] or
+     /// [`TabOverflow::VERTICAL_DEFAULT`]).
+     pub fn overflow(mut self, policy: TabOverflow) -> Self {

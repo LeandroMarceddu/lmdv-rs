@@ -78,29 +78,6 @@
                                 "children": [
                                   {
                                     "bounds": [
-                                      8.0,
-                                      8.0,
-                                      1264.0,
-                                      48.0
-                                    ],
-                                    "children": [
-                                      {
-                                        "bounds": [
-                                          597.3,
-                                          22.0,
-                                          85.5,
-                                          20.0
-                                        ],
-                                        "key": "title",
-                                        "name": "Editing notes",
-                                        "role": "label"
-                                      }
-                                    ],
-                                    "key": "center",
-                                    "role": "group"
-                                  },
-                                  {
-                                    "bounds": [
                                       84.0,
                                       23.3,
                                       38.5,
@@ -119,6 +96,29 @@
                                       }
                                     ],
                                     "key": "leading",
+                                    "role": "group"
+                                  },
+                                  {
+                                    "bounds": [
+                                      130.5,
+                                      23.3,
+                                      758.7,
+                                      17.5
+                                    ],
+                                    "children": [
+                                      {
+                                        "bounds": [
+                                          457.5,
+                                          23.3,
+                                          104.8,
+                                          17.5
+                                        ],
+                                        "key": "title",
+                                        "name": "Editing notes",
+                                        "role": "label"
+                                      }
+                                    ],
+                                    "key": "center",
                                     "role": "group"
                                   },
                                   {
@@ -396,7 +396,7 @@
                                             "bounds": [
                                               16.0,
                                               62.0,
-                                              224.0,
+                                              143.5,
                                               28.0
                                             ],
                                             "children": [
@@ -407,7 +407,7 @@
                                                 "bounds": [
                                                   16.0,
                                                   62.0,
-                                                  224.0,
+                                                  143.5,
                                                   28.0
                                                 ],
                                                 "children": [
@@ -421,7 +421,7 @@
                                                     "bounds": [
                                                       16.0,
                                                       62.0,
-                                                      224.0,
+                                                      143.5,
                                                       28.0
                                                     ],
                                                     "children": [
@@ -431,7 +431,7 @@
                                                           "scroll-into-view"
                                                         ],
                                                         "bounds": [
-                                                          216.0,
+                                                          135.5,
                                                           66.0,
                                                           20.0,
                                                           20.0
@@ -476,7 +476,7 @@
                                               "focus"
                                             ],
                                             "bounds": [
-                                              246.0,
+                                              165.5,
                                               64.0,
                                               24.0,
                                               24.0
@@ -2964,62 +2964,6 @@
       "focusable": false,
       "focused": false,
       "inert": false,
-      "key": "center",
-      "layerOpacity": 1.0,
-      "loopPhase": null,
-      "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
-      "radius": 0.0,
-      "rect": [
-        8.0,
-        8.0,
-        1264.0,
-        48.0
-      ],
-      "role": "group",
-      "scale": 1.0
-    },
-    {
-      "backdropBlur": 0.0,
-      "blur": 0.0,
-      "color": "#1a1c1fff",
-      "fill": "#00000000",
-      "focusVisible": false,
-      "focusable": false,
-      "focused": false,
-      "inert": false,
-      "key": "title",
-      "layerOpacity": 1.0,
-      "loopPhase": null,
-      "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
-      "radius": 0.0,
-      "rect": [
-        597.27,
-        22.0,
-        85.48,
-        20.0
-      ],
-      "role": "text",
-      "scale": 1.0,
-      "text": "Editing notes",
-      "textStyle": {
-        "family": "DejaVu Sans",
-        "italic": false,
-        "lineHeight": 20.0,
-        "size": 13.0,
-        "tracking": 0.0,
-        "weight": 500.0
-      }
-    },
-    {
-      "backdropBlur": 0.0,
-      "blur": 0.0,
-      "fill": "#00000000",
-      "focusVisible": false,
-      "focusable": false,
-      "focused": false,
-      "inert": false,
       "key": "leading",
       "layerOpacity": 1.0,
       "loopPhase": null,
@@ -3075,20 +3019,54 @@
       "focusable": false,
       "focused": false,
       "inert": false,
-      "key": "spacer",
+      "key": "center",
       "layerOpacity": 1.0,
       "loopPhase": null,
       "opacity": 1.0,
-      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/spacer",
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center",
       "radius": 0.0,
       "rect": [
         130.54,
-        32.0,
+        23.25,
         758.69,
-        0.0
+        17.5
       ],
       "role": "group",
       "scale": 1.0
+    },
+    {
+      "backdropBlur": 0.0,
+      "blur": 0.0,
+      "color": "#1a1c1fff",
+      "fill": "#00000000",
+      "focusVisible": false,
+      "focusable": false,
+      "focused": false,
+      "inert": false,
+      "key": "title",
+      "label": "Editing notes",
+      "layerOpacity": 1.0,
+      "loopPhase": null,
+      "opacity": 1.0,
+      "path": "kit-root/shell/split/main-column/main-row/main-pane/toolbar/center/title",
+      "radius": 0.0,
+      "rect": [
+        457.46,
+        23.25,
+        104.84,
+        17.5
+      ],
+      "role": "text",
+      "scale": 1.0,
+      "text": "Editing notes",
+      "textStyle": {
+        "family": "DejaVu Sans",
+        "italic": false,
+        "lineHeight": 17.5,
+        "size": 14.0,
+        "tracking": 0.0,
+        "weight": 600.0
+      }
     },
     {
       "backdropBlur": 0.0,
@@ -3842,7 +3820,7 @@
       "rect": [
         16.0,
         62.0,
-        224.0,
+        143.48,
         28.0
       ],
       "role": "group",
@@ -3866,7 +3844,7 @@
       "rect": [
         16.0,
         62.0,
-        224.0,
+        143.48,
         28.0
       ],
       "role": "tablist",
@@ -3893,7 +3871,7 @@
       "rect": [
         16.0,
         62.0,
-        224.0,
+        143.48,
         28.0
       ],
       "role": "tab",
@@ -3916,7 +3894,7 @@
       "rect": [
         16.0,
         62.0,
-        224.0,
+        143.48,
         28.0
       ],
       "role": "group",
@@ -3986,7 +3964,7 @@
       "rect": [
         44.0,
         68.0,
-        166.0,
+        85.48,
         16.0
       ],
       "role": "group",
@@ -4010,7 +3988,7 @@
       "rect": [
         44.0,
         68.0,
-        166.0,
+        85.48,
         16.0
       ],
       "role": "text",
@@ -4040,7 +4018,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status",
       "radius": 0.0,
       "rect": [
-        216.0,
+        135.48,
         66.0,
         20.0,
         20.0
@@ -4063,7 +4041,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/ground",
       "radius": 0.0,
       "rect": [
-        216.0,
+        135.48,
         66.0,
         20.0,
         20.0
@@ -4086,7 +4064,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close",
       "radius": 0.0,
       "rect": [
-        216.0,
+        135.48,
         66.0,
         20.0,
         20.0
@@ -4109,7 +4087,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0",
       "radius": 4.0,
       "rect": [
-        216.0,
+        135.48,
         66.0,
         20.0,
         20.0
@@ -4133,7 +4111,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/tabs-scroll/tabs-list/t-tab-3/pill/status/close/#0/icon",
       "radius": 0.0,
       "rect": [
-        218.0,
+        137.48,
         68.0,
         16.0,
         16.0
@@ -4159,7 +4137,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/new-tab",
       "radius": 6.0,
       "rect": [
-        246.0,
+        165.48,
         64.0,
         24.0,
         24.0
@@ -4183,7 +4161,7 @@
       "path": "kit-root/shell/split/main-column/main-row/main-pane/window-body/tab-band/tabs/new-tab/icon",
       "radius": 0.0,
       "rect": [
-        250.0,
+        169.48,
         68.0,
         16.0,
         16.0

@@ -635,11 +635,18 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
 
     // W-10's order, tabs in their own band (OI-003): tree, Open, Edit, Save,
     // separator, Share, Aa, Pin, separator, Help, Outline. Settings keeps its
-    // Ctrl+, place after the outline. T-34: the centred document title is a
-    // fixed-width slot pinned across the band (the kit has no flexible middle),
-    // so a narrow window drops it rather than let it run under the controls;
-    // the native frame still names the document (W-09).
-    let mut bar = Toolbar::new();
+    // Ctrl+, place after the outline. T-01: the kit's centre slot flexes between
+    // the sides, so the document title stays in the band at every width and
+    // truncates instead of running under a control; the band keeps its a11y name.
+    let center_title = text(title.clone())
+        .key("title")
+        .label(title.clone())
+        .font(TextStyle::new(14.0, 600.0))
+        .color(c.text_base)
+        .truncate()
+        .shrink()
+        .min_w(0.0);
+    let mut bar = Toolbar::new().label(title.clone()).center(center_title);
     // A desktop `button-layout` that puts Close/Max/Min on the left needs room
     // at the band's leading edge, keeping the tree button and centred title
     // clear of the caption cluster. 4 pt is the leading row's gap.
@@ -648,9 +655,6 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
             bar.leading(el().key("csd-leading-inset").w((insets.leading - lights - 4.0).max(0.0)).h(1.0).a11y_hidden());
     }
     bar = bar.leading(text("lmdv").font(TextStyle::new(14.0, 600.0)).color(c.text_muted));
-    if separators {
-        bar = bar.title(title);
-    }
     let mut bar = bar.trailing(browser);
     if core {
         bar = bar.trailing(open);
@@ -734,9 +738,9 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             });
             let font = TextStyle { weight: kit.ty.ui_medium.weight, ..kit.ty.ui_compact };
             let meta = inline.map(|stats| if one_tab { stats.full() } else { stats.short() });
-            let strip_fits = meta.as_deref().is_some_and(|meta| {
-                let meta_width = rune::text::measure(meta, &[], font, None).0 + TAB_META_GAP;
-                let on = tab.view.reading_meta.get();
+            let meta_width = meta.as_deref().map(|meta| rune::text::measure(meta, &[], font, None).0 + TAB_META_GAP);
+            let on = tab.view.reading_meta.get();
+            let strip_fits = meta_width.is_some_and(|meta_width| {
                 match (cx.layout_size("tabs"), cx.layout_size("tabs-list")) {
                     (Some(strip), Some(list)) => {
                         crate::reading_meta::tab_meta_fits(strip[0], list[0], TAB_META_TRAILING, meta_width, on)
@@ -750,6 +754,12 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
                 (Some(meta), true) => {
                     let title = tab.title();
                     let space = cx.layout_size(&format!("t-{}/pill/title", tab_key(tab.id))).map(|size| size[0]);
+                    // T-01: with measured tab widths the last frame's title slot
+                    // was sized for a shorter label (no time, or a name cut for
+                    // it). Predict the room the label with its time will get, or
+                    // a tab shrinks as soon as the time comes in and the next
+                    // frame hides it again.
+                    let space = space.map(|space| space + meta_width.unwrap_or(0.0));
                     let label = match space {
                         Some(space) => crate::reading_meta::fit_tab_label(&title, &meta, space, font),
                         // No layout yet: the time comes with the next frame's width.
@@ -769,10 +779,14 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             };
             // T-15: a tab opened behind carries the kit's Unread dot and one
             // ring for a short interval; activating it clears the mark. Unsaved
-            // work is the stronger fact and keeps the Attention dot.
+            // work is the stronger fact and keeps the Attention dot; a just-saved
+            // tab (T-03) instead shows the kit's Saved check in the close slot.
             let pulse = tab.view.pulse.filter(|_| !is_active && !tab.view.dirty);
+            let saved = state.tab_shows_saved_check(tab);
             let item = TabItem::new(id.clone(), drawn).closable(true).status(if tab.view.dirty {
                 Some(TabItemStatus::Attention)
+            } else if saved {
+                Some(TabItemStatus::Saved)
             } else if pulse.is_some() {
                 Some(TabItemStatus::Unread)
             } else {
@@ -786,32 +800,23 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             let item =
                 item.window_drag(one_tab && tab.view.mode == Mode::Viewer && state.export_pinned_document().is_none());
             let item = if let Some(pulse) = pulse { item.pulse(pulse.seq) } else { item };
-            // T-03: after a save the tab's leading mark is a check for the
-            // flash's 1.4 s; typing takes it away at once (the dirty dot). The
-            // kit has no Saved status and keeps the close button in the status
-            // slot, so the check stands where the tab's kind icon does.
-            let item = if state.tab_shows_saved_check(tab) {
-                item.avatar(
-                    icon(&icons::CHECK, 16.0).key(format!("tab-saved-{}", tab_key(tab.id))).color(kit.c.success.fg),
-                )
-            } else {
-                match &tab.source {
-                    TabSource::Start => item.icon(&icons::HOME),
-                    TabSource::Document(doc) => {
-                        if matches!(*doc.key.borrow(), DocumentKey::Untitled(_)) {
-                            // T-02: pasted text has the clipboard glyph, not the
-                            // document one; the kind stays pasted in edit mode.
-                            let tint = if is_active { kit.c.icon_base } else { kit.c.icon_muted };
-                            item.avatar(
-                                icon(&icons::CLIPBOARD, 16.0)
-                                    .key(format!("tab-clipboard-{}", tab_key(tab.id)))
-                                    .color(tint),
-                            )
-                        } else if tab.view.mode == Mode::Editor {
-                            item.icon(&icons::PENCIL)
-                        } else {
-                            item.icon(&icons::DOCUMENT)
-                        }
+            // T-03: the flash check is the tab's Saved status above, drawn by
+            // the kit in the close slot; the leading mark stays the tab's kind
+            // so the strip does not jump when the check comes and goes.
+            let item = match &tab.source {
+                TabSource::Start => item.icon(&icons::HOME),
+                TabSource::Document(doc) => {
+                    if matches!(*doc.key.borrow(), DocumentKey::Untitled(_)) {
+                        // T-02: pasted text has the clipboard glyph, not the
+                        // document one; the kind stays pasted in edit mode.
+                        let tint = if is_active { kit.c.icon_base } else { kit.c.icon_muted };
+                        item.avatar(
+                            icon(&icons::CLIPBOARD, 16.0).key(format!("tab-clipboard-{}", tab_key(tab.id))).color(tint),
+                        )
+                    } else if tab.view.mode == Mode::Editor {
+                        item.icon(&icons::PENCIL)
+                    } else {
+                        item.icon(&icons::DOCUMENT)
                     }
                 }
             };
@@ -873,16 +878,17 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
         (false, None) => el().size(0.0, 0.0).a11y_hidden(),
     };
 
-    // T-01/T-19: the measured strip width lets the kit size tabs from their
-    // widest down to its 28-point minimum (the kit shares the width equally; it
-    // has no per-name intrinsic width). While an export pins a document, the
-    // strip gets no drag state at all, so a reorder or tear-out cannot start —
-    // not only the drop is refused (OI-105).
+    // T-01/T-19: the measured strip width and the kit's per-name width policy
+    // size each tab from its own title (bounded by 28…224 pt) and scroll only
+    // after every tab has given up what it can. While an export pins a document,
+    // the strip gets no drag state at all, so a reorder or tear-out cannot start
+    // — not only the drop is refused (OI-105).
     let dragging = state.export_pinned_document().is_none();
     let mut strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .tabs(items)
         .active(active.as_deref())
         .viewport_width(cx.layout_size("tabs").map(|size| size[0]))
+        .intrinsic_width(true)
         .close_icon(kit.glyph.close)
         .trailing_action(trailing)
         .label(lmdv_i18n::t!("tab.list"))
@@ -4426,9 +4432,16 @@ mod tests {
         assert!(!has_key(&mid, "toolbar-separator-2"));
         assert!(has_key(&mid, "open-file-toolbar"), "Open stays above 640");
         assert!(has_key(&mid, "help"));
+        let title = mid
+            .iter()
+            .find(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title"))
+            .expect("the flexing centre keeps the title at 700 pt");
+        let trailing = by_key(&mid, "toggle-browser").rect[0];
+        assert!(title.rect[0] >= 0.0, "the title stays inside the band: {:?}", title.rect);
         assert!(
-            !mid.iter().any(|element| element.path.contains("/toolbar/") && element.key.as_deref() == Some("title")),
-            "the narrow band drops the centred title instead of overlapping"
+            title.rect[0] + title.rect[2] <= trailing + 1.0,
+            "it flexes clear of the trailing controls: {:?} before {trailing}",
+            title.rect
         );
 
         // Under 640 Open and Help go; Save and Aa stay.
@@ -4447,6 +4460,69 @@ mod tests {
         let mut tx = Tx::default();
         assert!(state.run_command("file.new-tab", &mut tx), "Ctrl+T still works");
         assert_eq!(state.tabs().len(), before + 1);
+    }
+
+    /// Headless proof for T-01/T-03/D-04: the toolbar title flexes between the
+    /// sides, tab widths follow their names, and the saved check occupies the
+    /// front tab's close slot. The JSON carries the drawn rects and a11y tree.
+    #[test]
+    fn the_kit_parity_proof_records_the_title_measured_widths_and_saved_check() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_tabs(&mut state);
+        let saved_key = format!("tab-saved-{}", tab_key(state.active_tab().expect("a front tab").id));
+        let mut runtime = rune::Runtime::new(state, view, (1280.0, 900.0), rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+        for _ in 0..40 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let elements = runtime.elements();
+        let describe =
+            |e: &ElementInfo| serde_json::json!({ "key": e.key, "role": e.role, "label": e.label, "rect": e.rect });
+        let pick = |key: &str| {
+            elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key}"))
+        };
+        let (title, leading, trailing, saved) = (pick("title"), pick("leading"), pick("trailing"), pick(&saved_key));
+        let tabs: Vec<serde_json::Value> = elements
+            .iter()
+            .filter(|e| e.key.as_deref().is_some_and(|key| key.starts_with("t-tab-")))
+            .map(describe)
+            .collect();
+        let widths: Vec<f32> = tabs.iter().map(|tab| tab["rect"][2].as_f64().unwrap_or(0.0) as f32).collect();
+        assert!(
+            widths.iter().copied().fold(0.0, f32::max) - widths.iter().copied().fold(f32::INFINITY, f32::min) > 10.0,
+            "the names give different widths: {widths:?}"
+        );
+        assert!(title.rect[0] >= leading.rect[0] + leading.rect[2], "the title starts after the leading controls");
+        assert!(
+            title.rect[0] + title.rect[2] <= trailing.rect[0] + 1.0,
+            "the title ends before the trailing controls: {:?} / {:?}",
+            title.rect,
+            trailing.rect
+        );
+        let front_key = format!("t-{}", tab_key(runtime.state.active_tab().expect("a front tab").id));
+        let front = pick(&front_key).rect;
+        assert!(saved.rect[0] > front[0] + front[2] - 32.0, "the check is at the tab's close slot: {:?}", saved.rect);
+        let dir = std::path::Path::new("/tmp/opencode/kit-parity");
+        std::fs::create_dir_all(dir).unwrap();
+        let proof = serde_json::json!({
+            "title": describe(title),
+            "leading": describe(leading),
+            "trailing": describe(trailing),
+            "tabs": tabs,
+            "saved": describe(saved),
+            "front": front,
+            "a11y": runtime.accessibility_json(),
+        });
+        let mut file = std::fs::File::create(dir.join("elements.json")).unwrap();
+        serde_json::to_writer_pretty(&mut file, &proof).unwrap();
+        let _ = file.flush();
+        let mut note = std::fs::File::create(dir.join("PROOF.md")).unwrap();
+        writeln!(note, "# rune-kit parity proof").unwrap();
+        writeln!(note, "- title: {:?}", title.rect).unwrap();
+        writeln!(note, "- measured tab widths: {widths:?}").unwrap();
+        writeln!(note, "- saved check: {:?} inside {:?}", saved.rect, front).unwrap();
+        note.flush().unwrap();
     }
 
     // ---- T-15: a tab opened behind says so in the tree ---------------------

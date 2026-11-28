@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Color, El, Icon, ScrollFade, ScrollSpec, Spring, col, el, row};
+use rune::{Color, El, Icon, ScrollFade, ScrollSpec, Spring, TextStyle, col, el, row};
 
 use super::drag::{Lane, TabDragState, TearOutSpec};
 use super::{BAND_PAST, TabDensity, TabItemStatus, TabOrientation, TabOverflow, TabSlot, TabWords, auto_scroll, tab};
@@ -114,6 +114,10 @@ fn busy_ring(k: &Kit) -> El {
     Spinner::new().size(14.0).color(if k.dark { k.c.icon_base } else { k.c.icon_muted }).build(k)
 }
 
+/// Room beside a tab's name for its 16 pt lead, the 6 pt gaps, its 6 pt side padding and its
+/// 20 pt close slot (`tab::build`'s furniture), so a measured title fits its pill.
+const NAME_CHROME: f32 = 58.0;
+
 pub(super) struct TabStripCore<'a> {
     pub key: String,
     pub orientation: TabOrientation,
@@ -122,6 +126,8 @@ pub(super) struct TabStripCore<'a> {
     pub breaks: Vec<TabBreakCore>,
     pub active: Option<&'a str>,
     pub viewport: Option<f32>,
+    /// Measure tab titles instead of sharing the strip equally.
+    pub intrinsic_width: bool,
     pub overflow: Option<TabOverflow>,
     pub gap: Option<f32>,
     pub row_height: f32,
@@ -151,6 +157,7 @@ impl<'a> TabStripCore<'a> {
             breaks: Vec::new(),
             active: None,
             viewport: None,
+            intrinsic_width: false,
             overflow: None,
             gap: None,
             row_height: 28.0,
@@ -179,6 +186,9 @@ impl<'a> TabStripCore<'a> {
             TabOverflow::HORIZONTAL_DEFAULT
         });
         let gap = self.gap.unwrap_or(if vertical { 3.0 } else { 6.0 });
+        // T-01: keep the titles before `self.items` moves into the lazy builder; an intrinsic
+        // width is measured from each tab's own name, not an equal share of the strip.
+        let titles = self.intrinsic_width.then(|| self.items.iter().map(|t| t.title.to_string()).collect::<Vec<_>>());
         // Tabs given whole take the lazy path too: each is built once, in order.
         let (slots, mut build): (Vec<TabSlot<'a>>, Build<'a>) = match self.lazy.take() {
             Some(lazy) => lazy,
@@ -237,29 +247,80 @@ impl<'a> TabStripCore<'a> {
         let taken = trailing + room.iter().sum::<f32>();
         // A tab coming in from another strip takes its share already, so it lands in its gap as is.
         let incoming = usize::from(drag.incoming().is_some());
+        let bounds = match overflow {
+            TabOverflow::ShrinkThenScroll { min_width, max_width, .. } => Some((min_width, max_width)),
+            TabOverflow::Scroll { .. } => None,
+        };
         let (tab_w, pinned_w) = match overflow {
             TabOverflow::ShrinkThenScroll { max_width, pinned_width, min_width, .. } => {
                 let w = self.viewport.map_or(max_width.max(min_width), |v| {
                     overflow.tab_width(v - taken, count - pinned + incoming, pinned, gap)
                 });
-                (drag.width_lock.map_or(w, |l| l.max(min_width)), pinned_width)
+                (w, pinned_width)
             }
             TabOverflow::Scroll { .. } => (f32::INFINITY, f32::INFINITY),
         };
-        // Each tab's length along the strip with the gap after it: its width across, its row down.
+        // T-01: each unpinned tab starts at the width its own title measures (clamped to the
+        // policy), then every tab gives up the same fraction of what it has above the minimum
+        // until they fit; past that minimum the strip scrolls. A pointer close's width lock
+        // still holds every unpinned slot steady while the next close button stays put.
+        let mut widths: Vec<f32> = vec![tab_w; count];
+        if let (Some(titles), Some((min_width, max_width))) = (titles.as_ref(), bounds)
+            && !vertical
+        {
+            let hi = max_width.max(min_width);
+            let floor = if min_width.is_finite() { min_width.min(hi).max(0.0) } else { 0.0 };
+            let font = TextStyle { weight: k.ty.ui_medium.weight, tracking: 0.0, ..k.ty.ui_compact };
+            for (i, (w, slot)) in widths.iter_mut().zip(&slots).enumerate() {
+                if slot.pinned {
+                    *w = pinned_w;
+                    continue;
+                }
+                let measured = rune::text::measure(&titles[i], &[], font, None).0 + NAME_CHROME;
+                *w = measured.max(min_width).min(hi);
+                if !w.is_finite() {
+                    *w = tab_w;
+                }
+            }
+            let unpinned = count - pinned;
+            if let (true, Some(viewport)) = (unpinned > 0, self.viewport) {
+                let room = viewport - taken - pinned as f32 * pinned_w - count.saturating_sub(1) as f32 * gap;
+                let total: f32 = widths.iter().zip(&slots).filter(|(_, s)| !s.pinned).map(|(w, _)| *w).sum();
+                if total > room {
+                    let base = floor * unpinned as f32;
+                    let scale = if total > base { ((room - base) / (total - base)).clamp(0.0, 1.0) } else { 0.0 };
+                    for (w, slot) in widths.iter_mut().zip(&slots) {
+                        if !slot.pinned {
+                            *w = floor + (*w - floor) * scale;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(lock) = drag.width_lock {
+            let floor = bounds.map_or(0.0, |(min, _)| if min.is_finite() { min.max(0.0) } else { 0.0 });
+            for (w, slot) in widths.iter_mut().zip(&slots) {
+                if !slot.pinned {
+                    *w = lock.max(floor);
+                }
+            }
+        }
+        // One tab's length along the strip with its gap after it: names differ, so a band's
+        // step and an incoming tab's gap use their mean rather than the equal-share width.
+        let mean_w = if widths.is_empty() { tab_w } else { widths.iter().sum::<f32>() / widths.len() as f32 };
         let two_line_height = 45.0;
-        let pitch = |pin: bool, two_line: bool| match (vertical, pin) {
+        let pitch = |i: usize, pin: bool, two_line: bool| match (vertical, pin) {
             (false, true) => pinned_w + gap,
-            (false, false) => tab_w + gap,
+            (false, false) => widths.get(i).copied().unwrap_or(tab_w) + gap,
             (true, _) => (if two_line { two_line_height } else { self.row_height }) + gap,
         };
-        let pitches: Vec<f32> = slots.iter().map(|t| pitch(t.pinned, t.two_line)).collect();
+        let pitches: Vec<f32> = slots.iter().enumerate().map(|(i, t)| pitch(i, t.pinned, t.two_line)).collect();
         let auto = auto_scroll::view(&format!("{}-scroll", self.key));
         let mut landing = None;
         if let Some(point) = drag.incoming() {
             let slot = landing_slot(&pitches, &room, pinned, point, &auto, vertical);
             landing = Some(slot);
-            drag.open_gap(slot, pitch(false, false));
+            drag.open_gap(slot, mean_w + gap);
         }
         let st = Strip {
             base: self.fill.unwrap_or(k.c.bg_deep),
@@ -291,7 +352,7 @@ impl<'a> TabStripCore<'a> {
         // Which tabs are built: past `BAND_PAST`, those near what the strip shows, and the ones a
         // gesture, a key or a menu is on wherever they are.
         let shown = (count > BAND_PAST).then(|| {
-            let along = if vertical { (self.row_height + gap) * 6.0 } else { (tab_w + gap) * 4.0 };
+            let along = if vertical { (self.row_height + gap) * 6.0 } else { (mean_w + gap) * 4.0 };
             let fallback = if vertical { 1200.0 } else { self.viewport.unwrap_or(2000.0) };
             let (lo, hi) = band(&st.list_key, &st.scroll_key, vertical, along.max(64.0), fallback);
             let mut start = 0.0;
@@ -367,7 +428,7 @@ impl<'a> TabStripCore<'a> {
             space(&mut tabs, &mut run, i);
             let item = build(i);
             let pin = slots[i].pinned;
-            let width = (!vertical).then_some(if pin { pinned_w } else { tab_w });
+            let width = (!vertical).then_some(widths[i]);
             let (lo, hi) = if pin { (0, pinned) } else { (pinned, count) };
             // A drag stops at a break: the tab's lane is the tabs between the breaks around it.
             let lo = (lo..=i).rev().find(|&j| broken[j]).unwrap_or(lo);

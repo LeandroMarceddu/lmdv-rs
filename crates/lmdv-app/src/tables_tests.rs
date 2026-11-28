@@ -1082,3 +1082,105 @@ fn scroll_2000_blocks_bench() {
     }
     report_bench("scroll frame, 2k blocks", &mut samples, 8.0);
 }
+
+// ---- incremental scroll frame (OI-054) ------------------------------------
+
+/// Two scroll costs on 2k blocks, timed on this thread's CPU clock.
+///
+/// `scroll_2000_blocks_bench` above times a whole headless `Runtime::frame`;
+/// its first frame after a change includes view rebuild + commit + layout +
+/// text, so it is an upper bound, not the 8 ms incremental-scroll budget in
+/// `docs/TESTING.md`. Here the tree is warmed first and every sample is timed
+/// on `CLOCK_THREAD_CPUTIME_ID` (Rune's `thread_cpu_mark`/`thread_cpu_since`,
+/// the clock `thread_cpu_ms` uses under `frame-profile`, which lmdv does not
+/// enable). `Runtime::stats.commits` proves whether the view rebuilt:
+///
+/// * the wheel-tick frame runs `article_wheel`, which mutates reading state
+///   (`note_scroll`) and starts a glide, so Rune re-runs the view; it is a
+///   state-changing frame, not the incremental path;
+/// * the glide-only frame follows a wheel with no further input. The scroll
+///   offset moves as a runtime live value, so no app state changes and the
+///   view is not rebuilt — this is the incremental scroll frame.
+///
+/// Headless timing excludes GPU upload and presentation from both.
+#[test]
+#[ignore = "bench: cargo test -p lmdv-app --profile perf tables_tests::scroll_incremental_2000_blocks_bench -- --ignored --nocapture"]
+fn scroll_incremental_2000_blocks_bench() {
+    let mut source = String::with_capacity(2000 * 80);
+    for index in 0..2000 {
+        use std::fmt::Write;
+        let _ = writeln!(source, "## Block {index}\n\nParagraph {index} with **bold** and `code`.\n");
+    }
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("2k blocks", &source);
+    let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 2.0));
+
+    // Build the retained tree, hover the article, then settle timers/animations
+    // so no first-frame work lands in a sample. Release check_live_only so a
+    // debug build cannot inject its self-check commit into the counts.
+    runtime.frame(0.0);
+    runtime.check_live_only(false);
+    runtime.pointer_move(320.0, 400.0);
+    for _ in 0..12 {
+        runtime.frame(1.0 / 60.0);
+    }
+    let start_offset = runtime.state.reading.scroll.get().offset;
+
+    println!(
+        "scroll methodology: thread CPU per frame (CLOCK_THREAD_CPUTIME_ID via \
+         rune::thread_cpu_mark/since), view rebuilds counted via Runtime::stats.commits; \
+         headless, so GPU upload and presentation are excluded"
+    );
+
+    // Phase A: a wheel notch per frame. The handler mutates reading state, so
+    // these frames re-run the view — they are the state-changing upper bound.
+    const FRAMES: usize = 120;
+    let mut wheel_samples = Vec::with_capacity(FRAMES);
+    let mut wheel_rebuilds = 0usize;
+    let mut max_offset = start_offset;
+    for index in 0..FRAMES {
+        let dy = if index < FRAMES / 2 { -120.0 } else { 120.0 };
+        let commits = runtime.stats.commits;
+        let mark = rune::thread_cpu_mark().expect("a thread CPU clock on Linux");
+        runtime.wheel(320.0, 400.0, dy);
+        runtime.frame(1.0 / 60.0);
+        let cpu = rune::thread_cpu_since(mark).expect("a thread CPU clock on Linux") / 1e6;
+        if runtime.stats.commits != commits {
+            wheel_rebuilds += 1;
+        }
+        wheel_samples.push(cpu);
+        max_offset = max_offset.max(runtime.state.reading.scroll.get().offset);
+    }
+    assert!(
+        max_offset > start_offset + 100.0,
+        "the wheel actually scrolled the article: {start_offset} -> {max_offset}"
+    );
+    report_bench("wheel tick + frame, 2k blocks (thread CPU)", &mut wheel_samples, 8.0);
+    println!("wheel-tick frames that rebuilt the view: {wheel_rebuilds}/{FRAMES}");
+
+    // Phase B: one wheel, then frames with no further app state change. The
+    // glide's scroll offset is a runtime live value, so these are the true
+    // incremental scroll frames. Alternate direction so the glide never parks
+    // at an edge; only frames after the handler are timed.
+    const GLIDE: usize = 16;
+    const CYCLES: usize = 8;
+    let mut glide_samples = Vec::with_capacity(GLIDE * CYCLES);
+    let mut glide_rebuilds = 0usize;
+    for cycle in 0..CYCLES {
+        runtime.wheel(320.0, 400.0, if cycle % 2 == 0 { -120.0 } else { 120.0 });
+        runtime.frame(1.0 / 60.0); // dispatch the handler; not measured
+        for _ in 0..GLIDE {
+            let commits = runtime.stats.commits;
+            let mark = rune::thread_cpu_mark().expect("a thread CPU clock on Linux");
+            runtime.frame(1.0 / 60.0);
+            let cpu = rune::thread_cpu_since(mark).expect("a thread CPU clock on Linux") / 1e6;
+            if runtime.stats.commits != commits {
+                glide_rebuilds += 1;
+            }
+            glide_samples.push(cpu);
+        }
+    }
+    report_bench("glide-only scroll frame, 2k blocks (thread CPU)", &mut glide_samples, 8.0);
+    println!("glide-only frames that rebuilt the view: {glide_rebuilds}/{}", glide_samples.len());
+}

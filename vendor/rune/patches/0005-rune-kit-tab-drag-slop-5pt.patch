@@ -1,0 +1,11 @@
+--- a/crates/rune-kit/src/shell/tab_strip/drag.rs
++++ b/crates/rune-kit/src/shell/tab_strip/drag.rs
+@@ -9,7 +9,7 @@
+ 
+ /// Points the pointer travels before a press becomes a reorder (a finger's 8 points are the
+ /// runtime's touch slop, which holds its moves back until then, as dnd-kit's touch constraint).
+-const SLOP: f32 = 4.0;
++const SLOP: f32 = 5.0;
+ 
+ /// The gestures of one [`TabStrip`](super::TabStrip), owned by the app (`TabDragState::default()`)
+ /// and passed to [`TabStrip::drag_state`](super::TabStrip::drag_state). One instance can serve a

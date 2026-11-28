@@ -346,8 +346,8 @@ fn dragging_a_tab_past_its_neighbour_midpoint_reorders_it() {
     runtime.frame(0.0);
     runtime.frame(1.0 / 60.0);
 
-    // The kit's slop is 4 points (the spec says 5): a 3-point move is still a
-    // press; the next move starts the drag.
+    // D-04: the kit's slop is 5 points now; a 3-point move is still a press and
+    // the next move starts the drag.
     let (x, y) = runtime.find(&format!("t-{}", tab_key(one))).expect("the tab");
     runtime.pointer_move(x, y);
     runtime.frame(0.0);
@@ -357,19 +357,21 @@ fn dragging_a_tab_past_its_neighbour_midpoint_reorders_it() {
     runtime.frame(0.0);
     assert!(
         !matches!(runtime.state.drag.phase(), rune_kit::shell::TabDragPhase::Dragging(_)),
-        "3 points is inside the kit's 4-point slop"
+        "3 points is inside the kit's 5-point slop"
     );
-    runtime.pointer_move(x + 140.0, y);
+    // T-01: tabs now take their measured widths, so the neighbour's midpoint
+    // is closer than an equal share; a short drag crosses just one of them.
+    runtime.pointer_move(x + 60.0, y);
     runtime.frame(0.0);
     assert!(
         matches!(
             runtime.state.drag.phase(),
             rune_kit::shell::TabDragPhase::Dragging(rune_kit::shell::TabDragMode::Reorder { from: 0, to: 1, .. })
         ),
-        "140 points passes the second tab's midpoint: {:?}",
+        "60 points passes the second tab's midpoint: {:?}",
         runtime.state.drag.phase()
     );
-    runtime.pointer_up(x + 140.0, y);
+    runtime.pointer_up(x + 60.0, y);
     runtime.frame(1.0 / 60.0);
 
     assert_eq!(titles(&runtime.state), ["Two", "One", "Three"], "the drop reordered the strip");

@@ -1,5 +1,7 @@
-//! The original command-line grammar: `lmdv [--new-window] [file] [--line N]`,
-//! plus the session extension `--restore-session`.
+//! The original command-line grammar: `lmdv [--new-window] [file[#section]]
+//! [--line N]`, plus the session extension `--restore-session`. A `#section`
+//! suffix is a landing fragment (L-11/L-03), kept beside the resolved path so a
+//! forwarded launch can open the heading in the other window.
 //!
 //! The parser is deliberately small and does not validate that a file exists:
 //! a missing file still gets a full path so the window can show “Not found”
@@ -23,6 +25,13 @@ pub struct Launch {
     pub path: Option<PathBuf>,
     /// 1-based source line to show at the top.
     pub line: Option<usize>,
+    /// A `#section` the launch should land on, without the leading `#`.
+    ///
+    /// A link opened in a new window (Shift+click, L-11) carries its fragment
+    /// here so the new window's tab lands on the heading once it is parsed.
+    /// The CLI grammar accepts `file.md#section` as well; a fragment naming no
+    /// heading is ignored by the reader, like an in-page anchor (L-01).
+    pub fragment: Option<String>,
     /// `--new-window`: a window of its own, whatever other windows hold.
     pub new_window: bool,
     /// `--restore-session`: restore the stored windows even when this launch
@@ -92,13 +101,30 @@ where
             }
             value if !positional_only && value.starts_with('-') => {}
             value if launch.path.is_none() => {
-                launch.path = Some(resolve_path(Path::new(value), &cwd));
+                // After `--` the rest is a literal file name: a `#` in it is
+                // not a fragment separator (K-10's end-of-options rule).
+                let (path, fragment) = if positional_only { (value, None) } else { split_fragment(value) };
+                launch.path = Some(resolve_path(Path::new(path), &cwd));
+                launch.fragment = fragment;
             }
             _ => {}
         }
     }
 
     launch
+}
+
+/// Splits a `file.md#section` argument into its path and fragment.
+///
+/// The first `#` separates the fragment, so a literal `#` in a file name is
+/// written `%23`, exactly as in a Markdown link destination (L-15). An empty
+/// fragment is dropped, like `file.md#` in a link.
+fn split_fragment(value: &str) -> (&str, Option<String>) {
+    match value.split_once('#') {
+        Some((path, fragment)) if !fragment.is_empty() => (path, Some(fragment.to_owned())),
+        Some((path, _)) => (path, None),
+        None => (value, None),
+    }
 }
 
 /// Lexically absolutizes `path` against `cwd` and folds `.`/`..`, without
@@ -222,6 +248,30 @@ mod tests {
     }
 
     #[test]
+    fn a_fragment_suffix_travels_beside_the_path_and_not_inside_it() {
+        let launch = parse(&["notes/section.md#part-two", "--line=3"]);
+        assert_eq!(launch.path.as_deref(), Some(Path::new("/home/user/notes/notes/section.md")));
+        assert_eq!(launch.fragment.as_deref(), Some("part-two"));
+        assert_eq!(launch.line, Some(3));
+
+        // The fragment is split before lexical `..` folding, so a
+        // percent-encoded id survives and the path still folds. (A `?query`
+        // belongs to the link grammar, not to this CLI path grammar.)
+        let launch = parse(&["a/../b.md#r%C3%A9sum%C3%A9"]);
+        assert_eq!(launch.path.as_deref(), Some(Path::new("/home/user/notes/b.md")));
+        assert_eq!(launch.fragment.as_deref(), Some("r%C3%A9sum%C3%A9"));
+
+        // An empty fragment is no fragment, and `#` after `--` is a file name.
+        let launch = parse(&["b.md#"]);
+        assert_eq!(launch.path.as_deref(), Some(Path::new("/home/user/notes/b.md")));
+        assert_eq!(launch.fragment, None);
+        let launch = parse(&["--", "b.md#part"]);
+        assert_eq!(launch.path.as_deref(), Some(Path::new("/home/user/notes/b.md#part")));
+        assert_eq!(launch.fragment, None);
+        assert_eq!(parse(&[]).fragment, None);
+    }
+
+    #[test]
     fn new_window_is_taken_anywhere_before_the_end_of_the_options() {
         let launch = parse(&["--new-window", "x.md"]);
         assert!(launch.new_window);
@@ -321,6 +371,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["newWindow"], serde_json::json!(true));
         assert_eq!(value["line"], serde_json::json!(9));
+        assert!(value["fragment"].is_null());
     }
 
     #[test]
@@ -333,11 +384,16 @@ mod tests {
 
         let mut launch = launch;
         launch.activation_token = Some("wayland-token".to_owned());
-        let parsed: Launch = serde_json::from_str(&serde_json::to_string(&launch).unwrap()).unwrap();
+        launch.fragment = Some("part-two".to_owned());
+        let json = serde_json::to_string(&launch).unwrap();
+        let parsed: Launch = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, launch);
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["fragment"], serde_json::json!("part-two"));
         // An older peer's JSON leaves the extension fields at their default.
         let old: Launch = serde_json::from_str(r#"{"path":"/a.md","line":3,"newWindow":false,"cwd":"/"}"#).unwrap();
         assert!(!old.restore_session);
         assert_eq!(old.activation_token, None);
+        assert_eq!(old.fragment, None);
     }
 }

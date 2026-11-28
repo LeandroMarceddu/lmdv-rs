@@ -86,8 +86,8 @@ pub struct LinkMenu {
 /// How a link click places the document it opens (T-12/L-11).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkPlacement {
-    /// The normal foreground open: the current window, in front. This is the
-    /// app's existing plain-click behavior.
+    /// L-11's plain click: the current tab navigates to the target document
+    /// (the user's chosen spec semantics), keeping one tab per document.
     #[default]
     Current,
     /// Ctrl+click or a middle click: a tab behind the one in front.
@@ -462,9 +462,11 @@ impl WindowState {
             return;
         }
         match placement {
-            LinkPlacement::Current | LinkPlacement::ForegroundTab => {
-                self.open_linked_document(path, fragment, tx);
-            }
+            // L-11 (user's spec choice): a plain click navigates the current
+            // tab rather than appending another one; Ctrl+Shift still opens a
+            // new tab in front.
+            LinkPlacement::Current => self.open_linked_document(path, fragment, tx, true),
+            LinkPlacement::ForegroundTab => self.open_linked_document(path, fragment, tx, false),
             LinkPlacement::BackgroundTab => {
                 let previous = self.active_tab().map(|tab| tab.id);
                 let opened = self.open_path(path);
@@ -482,7 +484,7 @@ impl WindowState {
                 }
                 self.apply_pending_scroll(tx);
             }
-            LinkPlacement::NewWindow => self.open_link_in_new_window(path),
+            LinkPlacement::NewWindow => self.open_link_in_new_window(path, fragment),
         }
     }
 
@@ -500,7 +502,7 @@ impl WindowState {
             LinkPlacement::BackgroundTab => {
                 self.open_path_background(path);
             }
-            LinkPlacement::NewWindow => self.open_link_in_new_window(path),
+            LinkPlacement::NewWindow => self.open_link_in_new_window(path, None),
         }
         // The new tab must draw at its own place on this frame, not at the
         // offset the shared article viewport still carries.
@@ -509,12 +511,12 @@ impl WindowState {
 
     /// Opens a link target in a window of its own (Shift+click, L-11).
     ///
-    /// A `#section` cannot travel: [`Launch`] carries the path and line only, so
-    /// a new window opens the document at its remembered/first place.
-    fn open_link_in_new_window(&mut self, path: PathBuf) {
+    /// The `#section` travels with the path through [`Launch`], so the new
+    /// window lands on the heading once its document is parsed (O-12).
+    fn open_link_in_new_window(&mut self, path: PathBuf, fragment: Option<String>) {
         let position = self.shared.cascade_position(self.id());
         let request = WindowOpenRequest {
-            launch: Launch { path: Some(path), ..Launch::default() },
+            launch: Launch { path: Some(path), fragment, ..Launch::default() },
             kind: WindowKind::Normal,
             position,
         };
@@ -524,11 +526,12 @@ impl WindowState {
     }
 
     /// Opens a Markdown link's document in front, at its `#section` when it
-    /// names one. The same-document move already happened in
+    /// names one. With `replace` the current tab navigates instead of a new tab
+    /// being appended (L-11). The same-document move already happened in
     /// [`Self::place_linked_document`].
-    fn open_linked_document(&mut self, path: PathBuf, fragment: Option<String>, tx: &mut Tx) {
+    fn open_linked_document(&mut self, path: PathBuf, fragment: Option<String>, tx: &mut Tx, replace: bool) {
         let path = lmdv_io::absolute_lexical(&path);
-        let tab = self.open_path(path);
+        let tab = if replace { self.open_path_replacing_current(path) } else { self.open_path(path) };
         if let Some(fragment) = fragment
             && let Some(tab) = self.tabs.iter_mut().find(|candidate| candidate.id == tab)
         {
@@ -838,23 +841,26 @@ mod tests {
         let readme = write(&temp, "guide/README.md");
         let mut state = window(&temp);
         open_file(&mut state, index);
-        let index_tab = state.active_tab().expect("the index tab").id;
 
         let mut tx = Tx::default();
         state.open_link("note", &mut tx);
         poll_until(&mut state, "`note` resolving to `note.md`", |state| {
             state.active_path().as_deref() == Some(canonical(&note).as_path())
         });
+        // L-11: a plain click navigates the tab in place (same strip slot,
+        // fresh tab id), so the folder it resolves from is still the root.
+        let root_tab = state.active_tab().expect("the tab that followed `note`").id;
 
-        state.activate_tab(index_tab);
-        state.open_link("nested/deeper", &mut tx);
+        // Ctrl+Shift keeps `root_tab` where it is: the folder link below must
+        // resolve from a document in the fixture root, not from `nested/`.
+        state.open_link_placed("nested/deeper", LinkPlacement::ForegroundTab, &mut tx);
         poll_until(&mut state, "`nested/deeper` resolving to `deeper.md`", |state| {
             state.active_path().as_deref() == Some(canonical(&deeper).as_path())
         });
 
-        // Links resolve from the document that holds them, so go back to the
-        // root document before following the folder spelling.
-        state.activate_tab(index_tab);
+        // Links resolve from the document that holds them, so go back to a
+        // document in the fixture root before following the folder spelling.
+        state.activate_tab(root_tab);
         state.open_link("guide/", &mut tx);
         poll_until(&mut state, "`guide/` resolving to its README", |state| {
             state.active_path().as_deref() == Some(canonical(&readme).as_path())
@@ -940,6 +946,82 @@ mod tests {
         assert_eq!(opened[0].launch.path.as_deref(), Some(canonical(&e).as_path()));
         assert_eq!(state.active_path().as_deref(), Some(canonical(&d).as_path()), "Shift+click leaves this window");
         assert!(!shows(&state, &e), "the new window does not also open a tab here");
+    }
+
+    #[test]
+    fn a_plain_link_navigates_the_current_tab_and_keeps_its_place_trail() {
+        let temp = TempDir::new().unwrap();
+        let a = write(&temp, "a.md");
+        let b = write(&temp, "b.md");
+        std::fs::write(&b, "# B\n\n## part\n\ntext\n").unwrap();
+        let mut state = window(&temp);
+        open_file(&mut state, a.clone());
+        let tab = state.active_tab().expect("the first tab").id;
+        let mut tx = Tx::default();
+
+        state.open_link("b.md#part", &mut tx);
+        poll_until(&mut state, "the plain target", |state| {
+            state.active_path().as_deref() == Some(canonical(&b).as_path())
+        });
+        assert_eq!(state.tabs().len(), 1, "L-11: no tab is appended on a plain click");
+        let navigated = state.active_tab().expect("the tab").id;
+        assert_ne!(navigated, tab, "the slot gets a fresh tab id");
+        assert_eq!(state.tabs().first().map(|tab| tab.id), Some(navigated), "the tab's strip slot is unchanged");
+        assert!(shows(&state, &b) && !shows(&state, &a), "the old document no longer has a tab here");
+
+        let back = state.active_tab().expect("the tab").view.nav.back.clone();
+        assert_eq!(back.len(), 1, "the place left is on this tab's Back list (O-12)");
+        assert_eq!(back[0].path, canonical(&a).to_string_lossy());
+        assert!(state.active_tab().expect("the tab").view.nav.forward.is_empty(), "Forward is cleared");
+
+        // The destination's fragment applies through the ordinary pending
+        // restore; Back still returns to the document that was replaced.
+        poll_until(&mut state, "the fragment landing", |state| {
+            state.active_tab().is_some_and(|tab| tab.view.reader.is_some() && tab.view.fragment.is_none())
+        });
+        state.nav_back(&mut tx);
+        poll_until(&mut state, "the Back move", |state| {
+            state.active_path().as_deref() == Some(canonical(&a).as_path())
+        });
+        // Back follows O-13's window rule: the place left is on this tab's
+        // trail, and the document it names is opened in its own tab because
+        // replacing the tab released the old document's view.
+        assert!(shows(&state, &a), "Back reaches the document that was replaced");
+    }
+
+    #[test]
+    fn a_shift_link_carries_its_fragment_into_the_new_window() {
+        let temp = TempDir::new().unwrap();
+        let index = write(&temp, "index.md");
+        let target = write(&temp, "target.md");
+        std::fs::write(&target, "# Target\n\n## Part\n\ntext\n").unwrap();
+        let mut state = window(&temp);
+        open_file(&mut state, index);
+
+        state.shared().set_window_opener(recording_opener);
+        OPENED.with(|opened| opened.borrow_mut().clear());
+        let mut tx = Tx::default();
+        state.set_link_modifiers(Mods { shift: true, ..Mods::default() });
+        state.open_link("target.md#part", &mut tx);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while OPENED.with(|opened| opened.borrow().is_empty()) {
+            assert!(Instant::now() < deadline, "the new-window open never happened");
+            state.poll(0.0, &mut tx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let opened = OPENED.with(|opened| opened.borrow().clone());
+        assert_eq!(opened.len(), 1);
+        assert_eq!(opened[0].launch.path.as_deref(), Some(canonical(&target).as_path()));
+        assert_eq!(opened[0].launch.fragment.as_deref(), Some("part"), "L-11: the fragment crosses windows");
+
+        // The receiving window applies the fragment through the same pending
+        // restore as a `file.md#section` link, so it lands after the parse.
+        let mut next_window = window(&temp);
+        next_window.open_launch(&opened[0].launch);
+        poll_until(&mut next_window, "the new window's fragment landing", |state| {
+            state.active_tab().is_some_and(|tab| tab.view.reader.is_some() && tab.view.fragment.is_none())
+        });
+        assert!(next_window.reading.landing.is_some(), "the heading flash is armed");
     }
 
     #[test]
@@ -1601,6 +1683,35 @@ mod tests {
         poll_until(&mut runtime.state, "the background link tab", |state| shows(state, &next));
         assert_eq!(runtime.state.active_tab().map(|tab| tab.id), front, "a middle click opens behind");
         assert_eq!(runtime.state.reading.scroll.get().offset, 0.0, "a middle click is not a pan");
+    }
+
+    #[test]
+    fn a_middle_drag_over_a_link_does_not_follow_it() {
+        // L-11: only a middle *click* opens behind. Rune latches `moved` past
+        // its 4 pt click slop and drops the queued `on_link` on release, so no
+        // app-side flag or vendor patch is needed for this suppression.
+        let temp = TempDir::new().unwrap();
+        let (mut runtime, (x, y), next) = link_runtime(&temp);
+        runtime.pointer_move(x, y);
+        runtime.frame(0.0);
+        runtime.button_down(x, y, PointerButton::Middle);
+        runtime.frame(0.0);
+        runtime.pointer_move(x, y - 40.0);
+        runtime.frame(0.0);
+        runtime.button_up(x, y - 40.0, PointerButton::Middle);
+        runtime.frame(0.0);
+        assert!(!shows(&runtime.state, &next), "a middle drag never follows the link");
+        assert_eq!(runtime.state.tabs().len(), 1, "no tab was opened by the drag");
+
+        // The same link still opens on a still middle click.
+        let (mut runtime, (x, y), next) = link_runtime(&temp);
+        runtime.pointer_move(x, y);
+        runtime.frame(0.0);
+        runtime.button_down(x, y, PointerButton::Middle);
+        runtime.frame(0.0);
+        runtime.button_up(x, y, PointerButton::Middle);
+        runtime.frame(0.0);
+        poll_until(&mut runtime.state, "the middle click's background tab", |state| shows(state, &next));
     }
 
     #[test]

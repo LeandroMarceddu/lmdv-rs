@@ -1,0 +1,65 @@
+--- a/crates/rune-kit/src/shell/tab_strip/tests.rs
++++ b/crates/rune-kit/src/shell/tab_strip/tests.rs
+@@ -651,3 +651,62 @@
+     rt.frame(1.0 / 60.0);
+     assert_eq!(rt.state.doubled, ["tab1"], "normal tab still fires on_double_click");
+ }
++
++#[test]
++fn a_five_point_travel_starts_the_tab_reorder() {
++    let lane = super::drag::Lane { index: 0, lo: 0, hi: 2, pitch: 100.0, pinned: false, tear: None };
++    let mut drag = TabDragState::new();
++    drag.press(&lane, [10.0, 10.0], 0.0);
++    assert!(!drag.follow(&lane, 4.0, 0.0, [4.0, 0.0]), "four points stay a press");
++    assert!(drag.follow(&lane, 5.0, 0.0, [5.0, 0.0]), "five points reorder");
++}
++
++#[test]
++fn named_tabs_take_their_measured_width_not_an_equal_share() {
++    struct S;
++    fn view(_: &S, _: &mut rune::Cx<S>) -> El {
++        let k = Kit::neutral(true);
++        TabStrip::<S>::new("tabs", TabOrientation::Horizontal)
++            .tabs([TabItem::new("short", "A"), TabItem::new("long", "A considerably longer document name")])
++            .viewport_width(Some(600.0))
++            .intrinsic_width(true)
++            .build(&k)
++    }
++    let mut rt = rune::Runtime::new(S, view, (600.0, 120.0), rune::Env::new(true, 1.0));
++    for _ in 0..20 {
++        rt.frame(1.0 / 60.0);
++    }
++    let width = |key: &str| {
++        rt.elements()
++            .into_iter()
++            .find(|e| e.key.as_deref() == Some(key))
++            .unwrap_or_else(|| panic!("{key} is in the strip"))
++            .rect[2]
++    };
++    let (short, long) = (width("t-short"), width("t-long"));
++    assert!(long > short + 20.0, "the longer name is wider: {short} against {long}");
++    assert!(long <= 224.0 && short >= 28.0, "the policy's bounds hold: {short}, {long}");
++    let list = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tabs-list")).expect("list").rect;
++    assert!(list[2] <= 600.0 + 1.0, "two named tabs still fit the viewport: {list:?}");
++}
++
++#[test]
++fn the_saved_check_sits_in_the_close_slot_and_is_named() {
++    struct S;
++    fn view(_: &S, _: &mut rune::Cx<S>) -> El {
++        let k = Kit::neutral(true);
++        TabStrip::<S>::new("tabs", TabOrientation::Horizontal)
++            .tabs([TabItem::new("a", "Alpha").status(Some(TabItemStatus::Saved)).closable(true)])
++            .build(&k)
++    }
++    let mut rt = rune::Runtime::new(S, view, (600.0, 120.0), rune::Env::new(true, 1.0));
++    for _ in 0..20 {
++        rt.frame(1.0 / 60.0);
++    }
++    let tab = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t-a")).expect("tab").rect;
++    let check =
++        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tab-saved-a")).expect("the saved check").rect;
++    assert!(check[0] > tab[0] + tab[2] - 32.0, "the check is at the tab's trailing edge: {check:?} in {tab:?}");
++    assert!(check[0] + check[2] <= tab[0] + tab[2] + 1.0, "it stays inside the tab");
++    assert!(rt.a11y_json().contains("Saved"), "the tab says what the check means");
++}
