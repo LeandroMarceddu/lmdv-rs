@@ -361,3 +361,23 @@ X11, KDE, Sway, Hyprland and `RUNE_LINUX_FRAME=0` keep the native frame as a
 documented substitute. Headless Linux reports zero insets and needs a one-time
 leading-pad golden rebaseline. Rune's Linux frame currently has no shadow and
 square corners. No new close path or duplicate caption UI in app code.
+
+## ADR-029 — Update notice, no updater
+
+**Status:** Accepted · 2026-11-28
+
+**Context:** The user wants to know when a newer lmdv exists, but does not want
+the app downloading, installing or restarting anything. Constraint 8 previously
+allowed no automatic runtime network calls at all.
+
+**Decision:** On startup the app performs at most one read-only `GET` to
+`https://api.github.com/repos/LeandroMarceddu/lmdv-rs/releases/latest` per day,
+recorded in preferences. If the returned tag is newer than the running version,
+show one popup naming the version with a link that opens the release page. No
+download, no install, no restart, no telemetry, no analytics, and no other
+network calls are added. Offline or failed checks are silent.
+
+**Consequences:** Constraint 8 gains this narrow exception. The check must run
+off the UI thread, use a short timeout and be cached so a daily launch costs one
+request. The link is opened only when the user activates it. Windows and macOS
+builds get the same behaviour.

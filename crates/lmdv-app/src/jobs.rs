@@ -59,6 +59,9 @@ pub enum JobMsg {
     RichCopied { job: JobId, doc: DocumentId, result: Result<crate::share::RichCopy, String> },
     /// A user-initiated external open (Show in folder, Print…'s viewer).
     Opened { job: JobId, path: PathBuf, result: Result<(), String> },
+    /// ADR-029's one daily release check finished. The tuple, when present, is
+    /// `(tag_name, html_url)`; an error or `None` is a silent no-op in the UI.
+    UpdateChecked { job: JobId, result: Result<Option<(String, String)>, String> },
     /// A store flush finished (close/quit).
     Stored { job: JobId, ok: bool },
     /// A file-browser folder listing finished (F-03–F-06).
@@ -589,6 +592,28 @@ impl JobHub {
         job
     }
 
+    /// Performs the process's one daily read-only release check on a worker
+    /// and posts [`JobMsg::UpdateChecked`] to `mailbox` (ADR-029).
+    ///
+    /// The worker only reads GitHub's `releases/latest` JSON. It never
+    /// downloads an asset, opens a URL or touches the preferences; the caller
+    /// stamps the day before dispatch and the UI decides whether to ask.
+    pub fn check_latest_release(&self, mailbox: Arc<WorkerMailbox>, current_version: String) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let spawned = rune::task::spawn("lmdv-update-check", move || {
+            let result = lmdv_io::update::check_latest(&current_version);
+            worker_mailbox.post(JobMsg::UpdateChecked { job, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::UpdateChecked {
+                job,
+                result: Err(format!("the release-check worker could not start: {error}")),
+            });
+        }
+        job
+    }
+
     /// Reveals a path in the desktop's file manager on a worker and posts
     /// [`JobMsg::Opened`]. The file manager selects the file where it can
     /// (X-05, OI-104); the handler never spawns a process.
@@ -982,5 +1007,31 @@ mod tests {
         }));
         mailbox.post(JobMsg::Stored { job: 1, ok: true });
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_update_completion_reaches_the_mailbox_without_a_network_call() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let mailbox = WorkerMailbox::new(WindowId(1));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counter = wakes.clone();
+        mailbox.attach(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        mailbox.post(JobMsg::UpdateChecked {
+            job: 7,
+            result: Ok(Some(("v1.2.3".into(), "https://example.invalid/release".into()))),
+        });
+        assert_eq!(wakes.load(Ordering::SeqCst), 1, "the worker wakes the app exactly once");
+
+        let drained = mailbox.drain();
+        assert!(mailbox.is_empty());
+        let JobMsg::UpdateChecked { job, result } = &drained[0] else { panic!("the update completion") };
+        assert_eq!(*job, 7);
+        assert_eq!(
+            result.as_ref().unwrap().as_ref().unwrap(),
+            &("v1.2.3".to_owned(), "https://example.invalid/release".to_owned())
+        );
     }
 }

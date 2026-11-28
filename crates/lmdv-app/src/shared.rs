@@ -71,6 +71,31 @@ pub const APP_ID: &str = "lmdv";
 /// while the start page is in front, so two seconds is generous and cheap.
 pub const RECENTS_SWEEP_MS: u64 = 2_000;
 
+/// The process-wide state of ADR-029's one daily release check.
+///
+/// Only the launch router advances it, so a second window can never schedule a
+/// second `GET`. `Done` also covers "already stamped today", which keeps a
+/// later window from re-deciding after the router has closed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum UpdateCheck {
+    /// No window has looked at the stamp yet.
+    Idle,
+    /// The router armed its first-poll timer for this clock time.
+    Armed(f64),
+    /// The check was dispatched, or today is already stamped.
+    Done,
+}
+
+/// The UTC day number for a Unix timestamp, used for the release-check stamp.
+pub(crate) fn utc_day_from_secs(unix_secs: u64) -> u64 {
+    unix_secs / 86_400
+}
+
+/// The current UTC day number.
+pub(crate) fn utc_day() -> u64 {
+    utc_day_from_secs(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs())
+}
+
 /// State every window reads and writes through `Rc`.
 ///
 /// Created once on the UI thread by [`AppShared::start`]. Workers only ever see
@@ -166,6 +191,12 @@ pub struct AppShared {
     large_warned: RefCell<BTreeSet<DocumentId>>,
     /// The Linux spellchecker's dictionary choice and loaded engine (ADR-008).
     spell: RefCell<SpellRuntime>,
+    /// ADR-029's once-per-process release-check guard.
+    update_check: Cell<UpdateCheck>,
+    /// Unit tests poll with virtual clocks far past the two-second timer. They
+    /// must never send a request; the scheduling tests opt in explicitly.
+    #[cfg(test)]
+    update_check_test_allow: Cell<bool>,
 }
 
 /// What the process knows about the Linux spellchecker (ADR-008, E-SPELL).
@@ -287,6 +318,9 @@ impl AppShared {
             watch_error_shown: Cell::new(false),
             large_warned: RefCell::new(BTreeSet::new()),
             spell: RefCell::new(SpellRuntime::default()),
+            update_check: Cell::new(UpdateCheck::Idle),
+            #[cfg(test)]
+            update_check_test_allow: Cell::new(false),
         })
     }
 
@@ -337,6 +371,55 @@ impl AppShared {
     /// Whether this is a headless tooling run.
     pub fn is_headless(&self) -> bool {
         self.headless.get()
+    }
+
+    /// The process-wide release-check guard (ADR-029).
+    pub(crate) fn update_check(&self) -> UpdateCheck {
+        self.update_check.get()
+    }
+
+    /// Advances the process-wide release-check guard.
+    pub(crate) fn set_update_check(&self, state: UpdateCheck) {
+        self.update_check.set(state);
+    }
+
+    /// Whether this process may actually dispatch the startup GET.
+    ///
+    /// A unit test builds a non-headless window and advances its virtual clock
+    /// past the timer, so the default in `cfg(test)` is a hard no. Only the
+    /// tests that exercise the timer opt in.
+    pub(crate) fn update_check_enabled(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.update_check_test_allow.get()
+        }
+        #[cfg(not(test))]
+        {
+            true
+        }
+    }
+
+    /// Opts a unit test into ADR-029's scheduling (never into the network).
+    #[cfg(test)]
+    pub(crate) fn allow_update_check(&self, allowed: bool) {
+        self.update_check_test_allow.set(allowed);
+    }
+
+    /// Stamps `day` in preferences and persists it through the store writer.
+    ///
+    /// Called when the check is dispatched, so a failed or offline check is
+    /// cached just like a successful one. Returns `false` when the day was
+    /// already stamped, which keeps the write to exactly one per check.
+    pub(crate) fn mark_update_checked(&self, day: u64) -> bool {
+        if self.prefs.borrow().last_update_check_day == Some(day) {
+            return false;
+        }
+        let mut prefs = self.prefs.borrow().clone();
+        prefs.last_update_check_day = Some(day);
+        // The temporary read guards end with their statements, so `set_prefs`
+        // can borrow the same cell without a nested-borrow panic.
+        self.set_prefs(prefs);
+        true
     }
 
     /// Whether this process exposes global window positions (X11), so a
@@ -1866,6 +1949,32 @@ mod tests {
 
     use super::*;
     use crate::test_support;
+
+    #[test]
+    fn utc_days_count_from_the_epoch_and_roll_over_at_midnight() {
+        assert_eq!(utc_day_from_secs(0), 0);
+        assert_eq!(utc_day_from_secs(86_399), 0);
+        assert_eq!(utc_day_from_secs(86_400), 1);
+        assert_eq!(utc_day_from_secs(20_765 * 86_400 + 12), 20_765);
+    }
+
+    #[test]
+    fn the_update_stamp_is_persisted_once_per_check() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        let day = utc_day();
+        assert_eq!(shared.prefs().last_update_check_day, None);
+        assert_eq!(shared.update_check(), UpdateCheck::Idle);
+
+        assert!(shared.mark_update_checked(day));
+        assert_eq!(shared.prefs().last_update_check_day, Some(day));
+        assert!(!shared.mark_update_checked(day), "a second attempt the same day writes nothing");
+
+        assert!(shared.flush_store(Duration::from_secs(2)));
+        let saved = std::fs::read_to_string(shared.dirs().prefs_path()).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(parsed["data"]["last_update_check_day"], serde_json::json!(day));
+    }
 
     #[test]
     fn the_window_registry_posts_and_forgets() {

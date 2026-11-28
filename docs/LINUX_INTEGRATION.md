@@ -1154,7 +1154,7 @@ Rules:
 | AppImage | manual or AppImageUpdate (zsync) |
 | portable | manual |
 
-Do not add a network self-updater: the project is offline-first, and a viewer that phones home on launch contradicts the product rules. A "check for updates" menu item that opens the releases page is acceptable.
+Do not add a network self-updater: the project is offline-first and the user handles every download and install. ADR-029 allows one read-only check of GitHub's `releases/latest` per day, which shows a popup with a link to the release page; it never downloads or installs anything and is silent when offline.
 
 ### 7.7 Uninstall
 

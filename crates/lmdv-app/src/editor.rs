@@ -103,6 +103,9 @@ pub enum Prompt {
     /// Scripts and programs never reach this prompt — they keep a reveal-only
     /// notice, so untrusted Markdown cannot run one.
     OpenExternal { path: PathBuf },
+    /// ADR-029: one daily release notice. The link opens only when the user
+    /// presses the primary button; nothing is downloaded, installed or started.
+    UpdateAvailable { version: String, url: String },
 }
 
 impl Prompt {
@@ -120,6 +123,7 @@ impl Prompt {
             Self::LeaseHeld { .. } => lmdv_i18n::t!("prompt.leaseTitle"),
             Self::Quit => lmdv_i18n::t!("prompt.quitTitle"),
             Self::OpenExternal { .. } => lmdv_i18n::t!("render.openExternally"),
+            Self::UpdateAvailable { .. } => lmdv_i18n::t!("prompt.updateTitle"),
         }
     }
 }
@@ -2538,6 +2542,15 @@ impl WindowState {
                 // path instead of a process spawn.
                 self.shared.open_external(self.worker().clone(), path);
             }
+            Prompt::UpdateAvailable { url, .. } => {
+                self.editor.prompt = None;
+                // ADR-029: the release page opens only on this explicit press,
+                // through the same host URL path as the Help links. There is no
+                // download, install or restart and no second network call.
+                if let Err(error) = tx.open_url(&url) {
+                    self.notice(lmdv_i18n::t!("msg.openFailed", "name" => url, "err" => error));
+                }
+            }
         }
     }
 
@@ -2600,6 +2613,10 @@ impl WindowState {
                 // L-07's honest notice (with its own Open/reveal action).
                 self.editor.prompt = None;
                 self.non_markdown_notice(&path);
+            }
+            Prompt::UpdateAvailable { .. } => {
+                // Declining the notice changes nothing: no page opens.
+                self.editor.prompt = None;
             }
         }
     }

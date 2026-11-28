@@ -80,6 +80,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("tab-notice", scene_tab_notice),
     ("version", scene_version),
     ("external-open", view::scene_external_open),
+    ("update-notice", view::scene_update_notice),
 ];
 
 /// T-26: two documents, the second in front, while the first keeps its own

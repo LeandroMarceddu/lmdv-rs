@@ -279,6 +279,10 @@ pub struct Prefs {
     /// Session restore is an intentional extension and on by default.
     pub restore_session: bool,
     pub editor: EditorPrefs,
+    /// UTC day (days since the Unix epoch) of the last ADR-029 release check.
+    /// `None` means no check has ever been recorded. A failed check stamps the
+    /// day too, so a daily launch costs at most one request.
+    pub last_update_check_day: Option<u64>,
 }
 
 impl Default for Prefs {
@@ -292,6 +296,7 @@ impl Default for Prefs {
             locale: None,
             restore_session: true,
             editor: EditorPrefs::default(),
+            last_update_check_day: None,
         }
     }
 }
@@ -337,6 +342,7 @@ mod tests {
         assert!(!prefs.print_break_h1);
         assert_eq!(prefs.locale, None);
         assert!(prefs.restore_session);
+        assert_eq!(prefs.last_update_check_day, None);
         assert!(prefs.editor.spellcheck);
         assert_eq!(prefs.editor.large_file_mode, LargeFileMode::Auto);
         assert!(prefs.editor.format_bar);
@@ -440,6 +446,18 @@ mod tests {
         panels.sanitize();
         assert_eq!(panels.left_width, LEFT_WIDTH_DEFAULT);
         assert_eq!(panels.right_width, RIGHT_WIDTH_MAX);
+    }
+
+    #[test]
+    fn the_update_stamp_defaults_to_never_and_round_trips() {
+        let parsed: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(parsed.last_update_check_day, None, "an older prefs.json needs no schema bump");
+
+        let prefs = Prefs { last_update_check_day: Some(20_765), ..Prefs::default() };
+        let text = serde_json::to_string(&prefs).unwrap();
+        let parsed: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.last_update_check_day, Some(20_765));
+        assert_eq!(parsed, prefs);
     }
 
     #[test]

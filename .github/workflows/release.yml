@@ -1,8 +1,9 @@
 name: Release
 
-# Cutting a `v*` tag publishes the Linux AppImage + raw binary and the Windows
-# installer + raw binary. Windows remains compile-checked in CI; the installer is
-# built here but runtime support is not claimed (see OI-155).
+# Cutting a `v*` tag publishes the Linux AppImage + raw binary, the Windows
+# installer + raw binary, and macOS tarballs for Apple silicon and Intel. The
+# macOS binaries are built on GitHub's Mac runners; Windows remains compile-checked
+# in CI and OI-155 still tracks its manual runtime checklist.
 on:
   push:
     tags:
@@ -145,9 +146,53 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
+  macos:
+    name: macOS release (Apple silicon + Intel)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: aarch64
+          - os: macos-13
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.99.1
+        uses: dtolnay/rust-toolchain@1.99.1
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.arch }}-release
+
+      - name: Build release binary
+        run: cargo build --release -p lmdv --locked
+
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/staging
+          install -m755 target/release/lmdv dist/staging/lmdv
+          cp LICENSE README.md "docs/releases/${GITHUB_REF_NAME}.md" dist/staging/
+          tar -czf "dist/lmdv-${version}-macos-${{ matrix.arch }}.tar.gz" -C dist/staging .
+          rm -rf dist/staging
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}-release
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub release
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

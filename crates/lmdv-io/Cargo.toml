@@ -16,6 +16,9 @@ walkdir = "2"
 dirs = "6"
 fs2 = "0.4"
 blake3 = "1"
+# ADR-029: the one read-only latest-release GET. Default features include the
+# bundled rustls TLS stack, so no system TLS library or browser is involved.
+ureq = "2"
 
 # Unix-only: errno codes, `O_NONBLOCK`/`O_NOFOLLOW`, `geteuid` and `SO_PEERCRED`
 # for the single-instance socket. Windows builds use the portable fallbacks in

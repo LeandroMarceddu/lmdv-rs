@@ -95,6 +95,8 @@ plan.
 
 ## Limits
 
+- macOS tarballs for Apple silicon and Intel are published beside the Linux and
+  Windows assets; macOS has no manual runtime checklist yet.
 - Windows runtime checks (single instance, default handler, open/reveal,
   install/uninstall) are still manual; the build is compile-checked and
   installer-built, not yet claimed as fully verified.

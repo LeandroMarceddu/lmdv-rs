@@ -17,7 +17,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 5. **The behavior spec is the contract.** Cite `docs/BEHAVIOR_SPEC.md` rows and the `file:line` references they record. README/CHANGELOG state intent; the implementation states edge cases.
 6. **Rune is pinned and vendored.** Rev in `docs/RUNE_PIN.md`; the full workspace lives in `vendor/rune/`. There are currently no local patches; upstream #2743 provides the formerly patched features.
 7. **Do not set `CARGO_TARGET_DIR`.** Build in the repository `target/`.
-8. **No telemetry, no runtime network calls** except user-initiated external links/opens.
+8. **No telemetry.** The only automatic runtime network call is the read-only GitHub `releases/latest` check for the update notice (ADR-029); all other network access is user-initiated links/opens.
 9. **Never delete/rewrite user files outside the repository.** No “cleanup” of unrelated files.
 10. **No destructive git operations.** No force-push, no history rewrite, unless the user explicitly asks for one.
 

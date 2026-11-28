@@ -28,6 +28,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - Mermaid error banners now carry the exact parser reason, and Windows language auto-detection uses the OS preferred-language list.
 - Local rune-kit patches restore a flexing toolbar centre, per-name tab widths, the Saved tab check and 5 pt drag slop; plain link clicks now replace the current tab and carry `#section`.
 - A pinned, non-focusable proxy scrollbar follows wide article tables; incremental scroll glide frames stay under 8 ms.
+- A daily read-only check of GitHub's latest release shows a popup with a link; no download, install or updater (ADR-029).
+- macOS release tarballs for Apple silicon and Intel are built on GitHub Mac runners.
 - Session schema gains find/filter/pane state, frame clamping, restore flag,
   activation tokens, tear-out follow and dirty-state wake-ups.
 

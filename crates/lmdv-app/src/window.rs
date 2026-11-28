@@ -23,12 +23,17 @@ use crate::jobs::{GenerationTracker, JobMsg, WorkerMailbox};
 use crate::math::MathCache;
 use crate::reader;
 use crate::reading::ReadingState;
-use crate::shared::{AppShared, UiMailbox, UiMsg, unix_millis};
+use crate::shared::{AppShared, UiMailbox, UiMsg, UpdateCheck, unix_millis, utc_day};
 use crate::transfer::TransferState;
 use crate::windows::{CloseDoc, WindowKind, WindowOpenRequest, WindowSnapshot, close_title};
 
 /// How long a status notice stays visible, in virtual clock seconds.
 pub const NOTICE_SECONDS: f64 = 4.0;
+
+/// ADR-029: the first poll's delay before the single daily release check. The
+/// GET runs on a worker after the opening frame, so startup never waits on the
+/// network even when the machine is offline.
+pub const UPDATE_CHECK_DELAY: f64 = 2.0;
 
 /// How long a tab opened behind keeps its Unread mark (T-15), in seconds. The
 /// kit rings it once for 900 ms; the dot stays a little longer so a glance away
@@ -2033,6 +2038,7 @@ impl WindowState {
                 changed |= self.route_launch(request.launch);
             }
         }
+        changed |= self.poll_update_check(now, tx);
         changed |= self.reap_transfers();
         changed |= self.pump_timers(now);
         // H-02: the start page drops recents whose file is gone when it is
@@ -2145,6 +2151,52 @@ impl WindowState {
             changed = true;
         }
         changed
+    }
+
+    /// ADR-029's startup scheduling: one router, one armed timer, one check.
+    ///
+    /// Headless tooling never schedules a request, and a day already stamped in
+    /// preferences (even by a failed check in an earlier process) skips it
+    /// without a job. The stamp is written when the timer fires, before the
+    /// worker starts, so a crash in the worker still counts as this day's check.
+    fn poll_update_check(&mut self, now: f64, tx: &mut Tx) -> bool {
+        if !self.shared.is_router(self.id) || self.shared.is_headless() || !self.shared.update_check_enabled() {
+            return false;
+        }
+        match self.shared.update_check() {
+            UpdateCheck::Done => false,
+            UpdateCheck::Armed(due) if now >= due => {
+                self.shared.set_update_check(UpdateCheck::Done);
+                self.shared.mark_update_checked(utc_day());
+                let version = env!("CARGO_PKG_VERSION").to_owned();
+                self.shared.jobs().check_latest_release(self.worker.clone(), version);
+                false
+            }
+            UpdateCheck::Armed(_) => false,
+            UpdateCheck::Idle => {
+                if self.shared.prefs().last_update_check_day == Some(utc_day()) {
+                    self.shared.set_update_check(UpdateCheck::Done);
+                    return false;
+                }
+                let due = now + UPDATE_CHECK_DELAY;
+                self.shared.set_update_check(UpdateCheck::Armed(due));
+                tx.wake_at(due);
+                false
+            }
+        }
+    }
+
+    /// Applies a finished release check, from a worker or a headless scene.
+    ///
+    /// Only a valid `Some((tag, page))` becomes a dialog, and an open dialog is
+    /// never replaced. Offline/failed checks and older tags are silent.
+    pub(crate) fn apply_update_checked(&mut self, result: Result<Option<(String, String)>, String>) -> bool {
+        let Some((version, url)) = result.ok().flatten() else { return false };
+        if self.editor.prompt.is_some() {
+            return false;
+        }
+        self.editor.prompt = Some(crate::editor::Prompt::UpdateAvailable { version, url });
+        true
     }
 
     fn handle_job(&mut self, job: JobMsg, tx: &mut Tx) -> bool {
@@ -2326,6 +2378,7 @@ impl WindowState {
             JobMsg::Exported { job, doc, format, result } => self.handle_exported(job, doc, format, result),
             JobMsg::RichCopied { job, doc, result } => self.handle_rich_copied(job, doc, result, tx),
             JobMsg::Opened { path, result, .. } => self.handle_opened(path, result),
+            JobMsg::UpdateChecked { result, .. } => self.apply_update_checked(result),
             JobMsg::TreeListed { generation, root, result, .. } => self.finish_tree_listing(generation, root, result),
             JobMsg::Searched { generation, root, query, result, .. } => {
                 self.finish_search(generation, root, query, result)
@@ -3072,6 +3125,98 @@ mod tests {
         let doc = Rc::new(Document::ready(id, key, title_for_path(Path::new(path)), SourceBuffer::new(text)));
         shared.docs_mut().insert_ready(doc.clone());
         doc
+    }
+
+    #[test]
+    fn an_update_completion_shows_one_prompt_without_a_network_call() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let url = "https://github.com/LeandroMarceddu/lmdv-rs/releases/tag/v1.2.3".to_owned();
+
+        assert!(!state.apply_update_checked(Err("offline".to_owned())), "a failed check is silent");
+        assert!(!state.apply_update_checked(Ok(None)), "no release is silent");
+        assert!(state.prompt().is_none());
+
+        state.worker().post(JobMsg::UpdateChecked { job: 1, result: Ok(Some(("v1.2.3".to_owned(), url.clone()))) });
+        let mut tx = Tx::default();
+        state.poll(0.0, &mut tx);
+        assert!(
+            matches!(state.prompt(), Some(crate::editor::Prompt::UpdateAvailable { version, url: page }) if version == "v1.2.3" && page == &url),
+            "the worker's message reaches the dialog"
+        );
+
+        // A duplicate completion cannot stack another dialog over the first.
+        state.worker().post(JobMsg::UpdateChecked {
+            job: 2,
+            result: Ok(Some(("v9.9.9".to_owned(), "https://example.invalid".to_owned()))),
+        });
+        state.poll(0.0, &mut tx);
+        assert!(
+            matches!(state.prompt(), Some(crate::editor::Prompt::UpdateAvailable { version, .. }) if version == "v1.2.3"),
+            "one question at a time"
+        );
+    }
+
+    #[test]
+    fn a_stamped_day_skips_the_update_check_entirely() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        shared.allow_update_check(true);
+        let mut prefs = shared.prefs().clone();
+        prefs.last_update_check_day = Some(utc_day());
+        shared.set_prefs(prefs);
+
+        let mut state = WindowState::new(shared.clone());
+        let mut tx = Tx::default();
+        state.poll(0.0, &mut tx);
+        assert_eq!(shared.update_check(), UpdateCheck::Done);
+        assert!(state.worker().is_empty(), "no timer, no request");
+
+        state.poll(UPDATE_CHECK_DELAY + 1.0, &mut tx);
+        assert!(state.worker().is_empty(), "a stamped day never dispatches a check");
+    }
+
+    #[test]
+    fn headless_never_schedules_an_update_check() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        shared.allow_update_check(true);
+        shared.set_headless();
+
+        let mut state = WindowState::new(shared.clone());
+        let mut tx = Tx::default();
+        state.poll(0.0, &mut tx);
+        assert_eq!(shared.update_check(), UpdateCheck::Idle, "a gate leaves the guard untouched");
+        assert!(state.worker().is_empty(), "no request from a headless run");
+    }
+
+    #[test]
+    fn a_unit_test_never_dispatches_the_startup_get() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        let mut state = WindowState::new(shared.clone());
+        let mut tx = Tx::default();
+
+        state.poll(0.0, &mut tx);
+        state.poll(UPDATE_CHECK_DELAY + 30.0, &mut tx);
+        assert_eq!(shared.update_check(), UpdateCheck::Idle, "no timer is armed in a unit test");
+        assert!(state.worker().is_empty(), "no release-check job, so no network");
+    }
+
+    #[test]
+    fn only_the_router_arms_the_update_check() {
+        let temp = TempDir::new().unwrap();
+        let shared = test_support::shared(&temp);
+        shared.allow_update_check(true);
+        let mut first = WindowState::new(shared.clone());
+        let mut second = WindowState::new(shared.clone());
+        let mut tx = Tx::default();
+
+        second.poll(0.0, &mut tx);
+        assert_eq!(shared.update_check(), UpdateCheck::Idle, "a second window does not decide");
+        first.poll(0.0, &mut tx);
+        assert_eq!(shared.update_check(), UpdateCheck::Armed(UPDATE_CHECK_DELAY));
+        assert!(first.worker().is_empty(), "arming only sets a timer; it starts no job");
     }
 
     #[test]

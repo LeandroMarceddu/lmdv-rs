@@ -608,6 +608,21 @@
   Windows `--all-targets` check are green.
 
 
+## Update notice — complete (ADR-029)
+
+- One read-only `GET` to GitHub `releases/latest` per UTC day, armed on the
+  router window's first poll and skipped in headless runs and tests. The day is
+  stamped in `prefs.json` when the job is dispatched, so offline failures also
+  count and a failed request never nags.
+- A newer tag opens one localized popup with an "Open release page" button that
+  calls `Tx::open_url`; nothing downloads, installs or restarts. Older/equal
+  tags and unparsable bodies are silent.
+- `lmdv-io::update` owns the whole network surface (`ureq`, 4 s timeout);
+  `JobMsg::UpdateChecked` carries `(tag, html_url)` back to the window.
+- Headless proof: `/tmp/opencode/update-notice/tree.json` and `snap.png` via
+  `--scene update-notice` (fake result, no network). Full gate, Windows and
+  macOS `aarch64` checks green.
+
 ## Next up
 
 **Next when work resumes:**

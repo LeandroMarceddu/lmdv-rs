@@ -16,6 +16,7 @@
 //! * [`tree`] — Markdown folder listings and folder-wide search.
 //! * [`instance`] — the single-instance protocol: a `flock` + Unix socket on
 //!   Unix, a named mutex + named pipe on Windows.
+//! * [`update`] — ADR-029's single read-only latest-release `GET`; no download.
 //! * [`assoc`] — making lmdv the default Markdown handler: the Windows
 //!   registry registration with the Default apps hand-off, and the Linux XDG
 //!   desktop entry plus `mimeapps.list` defaults.
@@ -30,6 +31,7 @@ pub mod path_policy;
 pub mod read;
 pub mod store;
 pub mod tree;
+pub mod update;
 pub mod watch;
 pub mod write;
 

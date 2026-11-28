@@ -105,8 +105,17 @@
           <a class="text-link" data-asset="windows" href="https://github.com/LeandroMarceddu/lmdv-rs/releases/latest" rel="noopener">raw binary</a>
         </div>
       </article>
+      <article class="download-card">
+        <p class="platform">macOS</p>
+        <h3>Tarball</h3>
+        <p>A raw binary for Apple silicon or Intel, with the license and notes. Unpack and run it from the terminal.</p>
+        <div class="actions">
+          <a class="button button-primary" data-asset="macos-arm" href="https://github.com/LeandroMarceddu/lmdv-rs/releases/latest" rel="noopener">Apple silicon</a>
+          <a class="text-link" data-asset="macos-intel" href="https://github.com/LeandroMarceddu/lmdv-rs/releases/latest" rel="noopener">Intel</a>
+        </div>
+      </article>
     </div>
-    <p class="fineprint">Windows and macOS are compile-checked; runtime support on both is still being verified. Linux is the validated primary target.</p>
+    <p class="fineprint">Linux is the validated primary target. Windows and macOS binaries are shipped; Windows runtime checks remain manual (OI-155) and macOS is new in this release.</p>
   </section>
 
   <section class="section shots" aria-labelledby="shots-title">
@@ -160,6 +169,8 @@
         linux: pick(assets, (name) => /-x86_64$/.test(name)),
         installer: pick(assets, (name) => name.endsWith("-installer.exe")),
         windows: pick(assets, (name) => name.endsWith("-windows-x86_64.exe")),
+        "macos-arm": pick(assets, (name) => name.endsWith("-macos-aarch64.tar.gz")),
+        "macos-intel": pick(assets, (name) => name.endsWith("-macos-x86_64.tar.gz")),
         checksums: pick(assets, (name) => name.endsWith("SHA256SUMS.asc")),
       };
       for (const [key, asset] of Object.entries(links)) {

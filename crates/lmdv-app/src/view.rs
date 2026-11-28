@@ -2152,6 +2152,11 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
         crate::editor::Prompt::OpenExternal { path } => {
             crate::links::external_open_question(&path.display().to_string())
         }
+        // ADR-029: the only automatic network result, shown as a read-only
+        // question. The version comes from the release tag, never from a file.
+        crate::editor::Prompt::UpdateAvailable { version, .. } => {
+            lmdv_i18n::t!("prompt.updateBody", "version" => version.clone())
+        }
     };
     let mut actions = row().key("prompt-actions").w_full().gap(8.0).justify_end();
     match prompt {
@@ -2290,6 +2295,16 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             // backdrop all run `prompt_cancel` and leave the file untouched.
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("msg.openFile"))
+                    .variant(ButtonVariant::Contrast)
+                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                    .build(kit)
+                    .key("prompt-primary"),
+            );
+        }
+        crate::editor::Prompt::UpdateAvailable { .. } => {
+            // No auto-open: the page is reached only through this button.
+            actions = actions.child(
+                Button::new(lmdv_i18n::t!("prompt.updateOpen"))
                     .variant(ButtonVariant::Contrast)
                     .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                     .build(kit)
@@ -3137,6 +3152,19 @@ pub fn scene_external_open(state: &mut WindowState) {
     scene_reader(state);
     state.editor.prompt =
         Some(crate::editor::Prompt::OpenExternal { path: std::path::PathBuf::from("/home/you/Documents/manual.pdf") });
+}
+
+/// ADR-029's release notice for the headless tree gate.
+///
+/// The result is the same `UpdateChecked` completion a worker would post; it is
+/// injected through the window's handler, so no request leaves the process and
+/// a `--tree` proof shows the real dialog.
+pub fn scene_update_notice(state: &mut WindowState) {
+    scene_reader(state);
+    let _ = state.apply_update_checked(Ok(Some((
+        "v1.2.3".to_owned(),
+        "https://github.com/LeandroMarceddu/lmdv-rs/releases/tag/v1.2.3".to_owned(),
+    ))));
 }
 
 /// The reader in the sepia palette (J-01): the scheme reaches the chrome, the
@@ -4731,5 +4759,33 @@ mod tests {
         runtime.pointer_up(x, y);
         runtime.frame(0.0);
         assert!(runtime.state.prompt().is_none(), "Cancel closes the ask without a hand-off");
+    }
+
+    #[test]
+    fn the_update_notice_only_opens_on_the_explicit_button() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_update_notice(&mut state);
+        let expected = match state.prompt().expect("the release prompt") {
+            crate::editor::Prompt::UpdateAvailable { url, .. } => url.clone(),
+            other => panic!("expected the update prompt, got {other:?}"),
+        };
+
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+        runtime.frame(0.0);
+        let tree = runtime.accessibility_json();
+        let dialog = a11y(&tree, "editor-dialog").expect("the modal dialog");
+        assert_eq!(dialog["name"].as_str(), Some("A newer lmdv is available"));
+        assert_eq!(a11y(&tree, "prompt-primary").and_then(|node| node["name"].as_str()), Some("Open release page"));
+        assert_eq!(runtime.take_url_requests(), Vec::<String>::new(), "the notice never auto-opens");
+
+        let (x, y) = runtime.find("prompt-primary").expect("the Open release page button");
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        runtime.pointer_up(x, y);
+        runtime.frame(0.0);
+        assert_eq!(runtime.take_url_requests(), vec![expected], "only the press opens the page");
+        assert!(runtime.state.prompt().is_none(), "the dialog closes after the choice");
     }
 }
