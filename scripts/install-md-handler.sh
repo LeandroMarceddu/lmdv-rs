@@ -679,6 +679,8 @@ if ((DO_MIME)); then
     <glob pattern="*.mkd" weight="57"/>
     <glob pattern="*.mkdn" weight="57"/>
     <glob pattern="*.mdwn" weight="57"/>
+    <glob pattern="*.markdn" weight="57"/>
+    <glob pattern="*.mdtxt" weight="57"/>
     <alias type="text/x-markdown"/>
     <alias type="application/x-markdown"/>
   </mime-type>

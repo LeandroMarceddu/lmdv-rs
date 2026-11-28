@@ -7,8 +7,8 @@
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`07bf8c5d3`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `07bf8c5d3` provides fractional inline-image metrics, `rise`, `label`, a11y label substitution, inline-image highlight boxes and Mermaid SVG (upstream #2743). All four local patches are retired; `vendor/rune/patches/` is empty.
+- Full pinned Rune vendored at `vendor/rune/` (`86df731b`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
+- Rune `86df731b` provides the #2743 features plus #2744 core APIs (browser keys, clipboard ack, field menu, multi-caret) and #2745 kit hooks. No local patches remain; `vendor/rune/patches/` is empty.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. Vendor patch proof tests are separate (`scripts/test-rune-patches.sh`, after a vendor bump or patch edit) so the gate does not rebuild `vendor/rune/target` every time.
