@@ -18,7 +18,7 @@ matches this audit.
 
 ## Totals
 
-**342 rows:** 270 done, 48 substitute, 6 partial, 0 missing, 18 n/a.
+**342 rows:** 272 done, 48 substitute, 4 partial, 0 missing, 18 n/a.
 
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
@@ -29,7 +29,7 @@ matches this audit.
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
-| Outline, section line and history | 15 | 12 | 2 | 1 | 0 | 0 |
+| Outline, section line and history | 15 | 13 | 2 | 0 | 0 | 0 |
 | Command palette | 13 | 12 | 1 | 0 | 0 | 0 |
 | Links and media | 15 | 13 | 0 | 1 | 0 | 1 |
 | System, CLI and file integration | 27 | 14 | 6 | 0 | 0 | 7 |
@@ -37,11 +37,11 @@ matches this audit.
 | Drag and drop | 8 | 6 | 1 | 1 | 0 | 0 |
 | Help, start page, notices, rating | 13 | 12 | 0 | 0 | 0 | 1 |
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
-| Internationalization | 11 | 6 | 3 | 1 | 0 | 1 |
+| Internationalization | 11 | 7 | 3 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **270** | **48** | **6** | **0** | **18** |
+| **All** | **342** | **272** | **48** | **4** | **0** | **18** |
 
-## P0 gaps (6)
+## P0 gaps (4)
 
 Priority-0 rows that are not yet done. The full evidence and the precise missing
 clause are in the area files.
@@ -51,10 +51,6 @@ clause are in the area files.
 - **T-01** (partial) — The strip now passes the measured `viewport_width`, so tabs shrink toward the kit's 28 pt minimum before scrolling (`view.rs`, `tab_list` tests; `--tree` proof). Still partial: the kit has no…
 - **T-03** (partial) — Dirty shows the orange Attention dot; after a save the tab's leading slot becomes a check in the success colour for the existing 1.4 s flash (`window.rs`…
 
-### O — Outline, section line and history (1)
-
-- **O-14** (partial) — Alt+←/→ now dispatch from a window-root `on_key_preview` before a focused field can word-move; side buttons, tab menu and palette work with script evidence. **Gap:** pinned Rune still has no…
-
 ### L — Links and media (1)
 
 - **L-11** (partial) — `LinkPlacement` + `WindowSpec::on_modifiers`: plain foreground, Ctrl background, Ctrl+Shift foreground, Shift new window, middle background (`links::`/`nav_tests` tests). Named gaps: plain opens a…
@@ -62,10 +58,6 @@ clause are in the area files.
 ### D — Drag and drop (1)
 
 - **D-04** (partial) — Tab drag exists through the kit and the T-22 transfer path, but see T-19: no reorder test, 4 pt slop, and the export pin refuses the drop rather than the gesture.
-
-### I — Internationalization (1)
-
-- **I-10** (partial) — App dialogs/menus/notices and key caps are localized. rune-kit hardcodes “Resize sidebar”/“Resize inspector” and has no label override, so the pane grips stay English (OI-190).
 
 ## How this is maintained
 

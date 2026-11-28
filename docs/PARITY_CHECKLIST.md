@@ -47,7 +47,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
-| Outline, section line and history | 15 | 12 | 2 | 1 | 0 | 0 |
+| Outline, section line and history | 15 | 13 | 2 | 0 | 0 | 0 |
 | Command palette | 13 | 12 | 1 | 0 | 0 | 0 |
 | Links and media | 15 | 13 | 0 | 1 | 0 | 1 |
 | System, CLI and file integration | 27 | 14 | 6 | 0 | 0 | 7 |
@@ -55,9 +55,9 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Drag and drop | 8 | 6 | 1 | 1 | 0 | 0 |
 | Help, start page, notices, rating | 13 | 12 | 0 | 0 | 0 | 1 |
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
-| Internationalization | 11 | 6 | 3 | 1 | 0 | 1 |
+| Internationalization | 11 | 7 | 3 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **270** | **48** | **6** | **0** | **18** |
+| **All** | **342** | **272** | **48** | **4** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -290,7 +290,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **O-11** Section line reservation (P2 · F-SECTION) — done
 - [x] **O-12** Back/Forward triggers (P0 · F-HISTORY) — done
 - [x] **O-13** History semantics (P0 · F-HISTORY) — done
-- [~] **O-14** History inputs (P0 · F-HISTORY) — partial
+- [x] **O-14** History inputs (P0 · F-HISTORY) — done
 - [x] **O-15** History persistence (P1 · F-HISTORY) — substitute
 
 ## C — Command palette (13)
@@ -426,7 +426,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **I-07** Key names localized (P1 · German shows “Strg+Umschalt+E”.) — done
 - [x] **I-08** English command names as keywords (P1 · Italian UI: typing “print” finds “Stampa”.) — done
 - [x] **I-09** Help and export language (P1 · German help and `lang="de"` export.) — done
-- [~] **I-10** Localized dialogs and menus (P0 · German close prompt says “Speichern/Nicht speichern/Abbrechen”.) — partial
+- [x] **I-10** Localized dialogs and menus (P0 · German close prompt says “Speichern/Nicht speichern/Abbrechen”.) — done
 - [x] **I-11** Seven locale artifacts (P2 · Each artifact exists and is non-empty.) — done
 
 ## P — Persistence (20)
