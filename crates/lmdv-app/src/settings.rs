@@ -13,6 +13,7 @@
 
 use lmdv_core::{
     ColumnWidth, DEFAULT_READER_SIZE, LargeFileMode, LineHeight, Prefs, ReaderFont, SIZE_STEPS, SideSize, ThemePref,
+    ToolbarButtonSize,
 };
 use lmdv_io::assoc::{AssociationError, Confirmation};
 use rune::{Key, KeyEvent, TextStyle, Tx};
@@ -62,6 +63,8 @@ pub const SETTINGS_SPACING: &str = "settings-spacing";
 pub const SETTINGS_WIDTH: &str = "settings-width";
 /// The side-panel size choice's key prefix.
 pub const SETTINGS_PANELS: &str = "settings-panels";
+/// The toolbar button-size choice's key prefix.
+pub const SETTINGS_TOOLBAR_SIZE: &str = "settings-toolbar-size";
 /// The large-file mode choice's key prefix.
 pub const SETTINGS_LARGE_FILE: &str = "settings-large-file";
 /// The format bar switch.
@@ -96,6 +99,9 @@ pub const COLUMN_WIDTHS: [ColumnWidth; 4] =
     [ColumnWidth::Narrow, ColumnWidth::Normal, ColumnWidth::Wide, ColumnWidth::Full];
 /// The side-panel text-size choices.
 pub const SIDE_SIZES: [SideSize; 3] = [SideSize::Small, SideSize::Normal, SideSize::Large];
+/// The toolbar button-size choices; Small keeps the classic look.
+pub const TOOLBAR_BUTTON_SIZES: [ToolbarButtonSize; 3] =
+    [ToolbarButtonSize::Small, ToolbarButtonSize::Regular, ToolbarButtonSize::Large];
 /// The large-file mode choices.
 pub const LARGE_FILE_MODES: [LargeFileMode; 2] = [LargeFileMode::Auto, LargeFileMode::Block];
 
@@ -143,6 +149,15 @@ pub fn side_size_label(size: SideSize) -> &'static str {
         SideSize::Small => lmdv_i18n::t!("rs.small"),
         SideSize::Normal => lmdv_i18n::t!("rs.normal"),
         SideSize::Large => lmdv_i18n::t!("rs.large"),
+    }
+}
+
+/// The toolbar button-size's label.
+pub fn toolbar_button_size_label(size: ToolbarButtonSize) -> &'static str {
+    match size {
+        ToolbarButtonSize::Small => lmdv_i18n::t!("rs.buttonSmall"),
+        ToolbarButtonSize::Regular => lmdv_i18n::t!("rs.buttonRegular"),
+        ToolbarButtonSize::Large => lmdv_i18n::t!("rs.buttonLarge"),
     }
 }
 
@@ -438,6 +453,14 @@ impl WindowState {
             self.set_side_size(size);
             return true;
         }
+        if let Some(rest) = key.strip_prefix("settings-toolbar-size-") {
+            let Some(size) = rest.parse::<usize>().ok().and_then(|index| TOOLBAR_BUTTON_SIZES.get(index)).copied()
+            else {
+                return false;
+            };
+            self.set_toolbar_button_size(size);
+            return true;
+        }
         if let Some(rest) = key.strip_prefix("settings-large-file-") {
             let Some(mode) = rest.parse::<usize>().ok().and_then(|index| LARGE_FILE_MODES.get(index)).copied() else {
                 return false;
@@ -632,6 +655,11 @@ impl WindowState {
         self.patch_prefs(|prefs| prefs.reader.side_size = size);
     }
 
+    /// Sets the size of the toolbar's right-side buttons.
+    pub fn set_toolbar_button_size(&mut self, size: ToolbarButtonSize) {
+        self.patch_prefs(|prefs| prefs.toolbar_buttons = size);
+    }
+
     /// Sets the large-file editor mode (chosen when an edit session starts).
     pub fn set_large_file_mode(&mut self, mode: LargeFileMode) {
         self.patch_prefs(|prefs| prefs.editor.large_file_mode = mode);
@@ -744,5 +772,40 @@ impl WindowState {
         let prefs = Prefs { print_break_h1: keep_break_h1, ..Prefs::default() };
         self.shared().set_prefs(prefs);
         self.invalidate_appearance();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn the_toolbar_size_action_updates_every_window_through_the_prefs_broadcast() {
+        let shared = crate::test_support::shared(&TempDir::new().unwrap());
+        let mut first = WindowState::new(shared.clone());
+        let mut second = WindowState::new(shared.clone());
+        second.ui_inbox().drain();
+
+        first.set_toolbar_button_size(ToolbarButtonSize::Large);
+        assert_eq!(first.shared().prefs().toolbar_buttons, ToolbarButtonSize::Large);
+        assert_eq!(second.shared().prefs().toolbar_buttons, ToolbarButtonSize::Large);
+        assert!(matches!(second.ui_inbox().drain().as_slice(), [crate::shared::UiMsg::PrefsChanged]));
+        let mut tx = Tx::default();
+        assert!(second.poll(0.0, &mut tx), "the broadcast asks the other window for a frame");
+
+        // A no-op control neither stores nor broadcasts.
+        first.set_toolbar_button_size(ToolbarButtonSize::Large);
+        assert!(second.ui_inbox().is_empty());
+
+        // The segmented control's key reaches the same action.
+        assert!(first.settings_activate("settings-toolbar-size-1"));
+        assert_eq!(first.shared().prefs().toolbar_buttons, ToolbarButtonSize::Regular);
+        assert!(!first.settings_activate("settings-toolbar-size-9"));
+
+        // Reset restores the classic Small look.
+        first.reset_settings();
+        assert_eq!(first.shared().prefs().toolbar_buttons, ToolbarButtonSize::Small);
     }
 }

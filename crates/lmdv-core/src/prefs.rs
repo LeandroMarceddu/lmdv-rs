@@ -102,6 +102,16 @@ pref_enum! {
 }
 
 pref_enum! {
+    /// Size of the toolbar's right-side buttons. `Small` keeps the classic look.
+    pub enum ToolbarButtonSize {
+        #[default]
+        Small => "small",
+        Regular => "regular",
+        Large => "large",
+    }
+}
+
+pref_enum! {
     /// Which editor layout to use, independent of the measured threshold.
     pub enum LargeFileMode {
         /// Switch to block mode only above the measured size threshold.
@@ -278,6 +288,8 @@ pub struct Prefs {
     pub locale: Option<String>,
     /// Session restore is an intentional extension and on by default.
     pub restore_session: bool,
+    /// Size of the toolbar's right-side buttons.
+    pub toolbar_buttons: ToolbarButtonSize,
     pub editor: EditorPrefs,
     /// UTC day (days since the Unix epoch) of the last ADR-029 release check.
     /// `None` means no check has ever been recorded. A failed check stamps the
@@ -295,6 +307,7 @@ impl Default for Prefs {
             print_break_h1: false,
             locale: None,
             restore_session: true,
+            toolbar_buttons: ToolbarButtonSize::Small,
             editor: EditorPrefs::default(),
             last_update_check_day: None,
         }
@@ -342,6 +355,7 @@ mod tests {
         assert!(!prefs.print_break_h1);
         assert_eq!(prefs.locale, None);
         assert!(prefs.restore_session);
+        assert_eq!(prefs.toolbar_buttons, ToolbarButtonSize::Small);
         assert_eq!(prefs.last_update_check_day, None);
         assert!(prefs.editor.spellcheck);
         assert_eq!(prefs.editor.large_file_mode, LargeFileMode::Auto);
@@ -369,6 +383,7 @@ mod tests {
             print_break_h1: true,
             locale: Some("it".into()),
             restore_session: false,
+            toolbar_buttons: ToolbarButtonSize::Large,
             editor: EditorPrefs { spellcheck: false, format_bar: false, ..EditorPrefs::default() },
             ..Prefs::default()
         };
@@ -381,7 +396,22 @@ mod tests {
         assert_eq!(value["schema"], json!(PREFS_SCHEMA));
         assert_eq!(value["theme"], json!("sepia"));
         assert_eq!(value["reader"]["size"], json!(20));
+        assert_eq!(value["toolbar_buttons"], json!("large"));
         assert_eq!(value["editor"]["large_file_mode"], json!("auto"));
+    }
+
+    #[test]
+    fn old_json_without_toolbar_buttons_keeps_the_classic_size() {
+        let prefs: Prefs = serde_json::from_str(r#"{"theme":"light","reader":{"size":20}}"#).unwrap();
+        assert_eq!(prefs.theme, ThemePref::Light);
+        assert_eq!(prefs.reader.size, 20);
+        assert_eq!(
+            prefs.toolbar_buttons,
+            ToolbarButtonSize::Small,
+            "an older prefs.json stays valid without a schema bump"
+        );
+        let round_trip: Prefs = serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(round_trip, prefs);
     }
 
     #[test]
@@ -389,10 +419,12 @@ mod tests {
         let prefs: Prefs = serde_json::from_str(
             r#"{
                 "theme": "neon",
-                "reader": {"font": "cursive", "line_height": "airy", "width": "enormous", "side_size": "huge"}
+                "reader": {"font": "cursive", "line_height": "airy", "width": "enormous", "side_size": "huge"},
+                "toolbar_buttons": "huge"
             }"#,
         )
         .unwrap();
+        assert_eq!(prefs.toolbar_buttons, ToolbarButtonSize::Small);
         assert_eq!(prefs.theme, ThemePref::System);
         assert_eq!(prefs.reader.font, ReaderFont::Sans);
         assert_eq!(prefs.reader.line_height, LineHeight::Normal);
@@ -502,5 +534,11 @@ mod tests {
         }
         assert_eq!(ThemePref::from_wire("neon"), None);
         assert_eq!(ThemePref::default().as_str(), "system");
+
+        for size in [ToolbarButtonSize::Small, ToolbarButtonSize::Regular, ToolbarButtonSize::Large] {
+            assert_eq!(ToolbarButtonSize::from_wire(size.as_str()), Some(size));
+        }
+        assert_eq!(ToolbarButtonSize::from_wire("huge"), None);
+        assert_eq!(ToolbarButtonSize::default().as_str(), "small");
     }
 }

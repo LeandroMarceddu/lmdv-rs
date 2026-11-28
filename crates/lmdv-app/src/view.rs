@@ -4,7 +4,7 @@
 //! Views are pure: they only read state and return elements. Every button's
 //! handler dispatches a command or mutates [`WindowState`] for the next frame.
 
-use lmdv_core::{DocStatus, Document, DocumentKey, ScrollAnchor, ThemePref};
+use lmdv_core::{DocStatus, Document, DocumentKey, ScrollAnchor, ThemePref, ToolbarButtonSize};
 use lmdv_render::{DetailsState, RenderWires};
 use rune::{
     Align, Color, Cursor, Cx, El, GrowthSpec, LiveRegion, Phase, PointerButton, PointerPress, ScrollSpec, TextStyle,
@@ -449,8 +449,10 @@ fn main_body(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &m
 /// The Share menu under its toolbar button (X-01, X-06).
 fn share_menu(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) -> El {
     let icon = if state.share.flashing() { &icons::CHECK } else { &icons::SHARE };
+    let button_size = toolbar_control_size(state.shared().prefs().toolbar_buttons);
     let button = IconButton::new(icon)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(state.share.menu_open)
         .disabled(state.active_document_id().is_none())
         .label(lmdv_i18n::t!("toolbar.share"))
@@ -490,8 +492,21 @@ fn share_menu(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) -> El {
     menu.build(kit, layer)
 }
 
+/// The kit size for the toolbar's right-side buttons.
+///
+/// Small keeps today's look — the kit's default `Regular` for both icon and
+/// text buttons — while Regular and Large step up to `Large` and `ExtraLarge`.
+fn toolbar_control_size(size: ToolbarButtonSize) -> ControlSize {
+    match size {
+        ToolbarButtonSize::Small => ControlSize::Regular,
+        ToolbarButtonSize::Regular => ControlSize::Large,
+        ToolbarButtonSize::Large => ControlSize::ExtraLarge,
+    }
+}
+
 fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> Toolbar {
     let c = &kit.c;
+    let button_size = toolbar_control_size(state.shared().prefs().toolbar_buttons);
     // CSD (ADR-028): Rune draws the caption buttons over this band on
     // GNOME/Wayland. Both fields are zero where the native frame stays and in
     // headless Linux, so this reserves nothing there and keeps today's content
@@ -502,6 +517,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     let title = state.active_tab().map(Tab::full_title).unwrap_or_else(|| "lmdv".to_owned());
     let open = IconButton::new(&icons::FOLDER)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.open")))
         .help(lmdv_i18n::t!("toolbar.openHint"))
         .shortcut("Ctrl+O")
@@ -512,6 +528,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .key("open-file-toolbar");
     let browser = IconButton::new(&rune_kit::shell::SIDEBAR)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(state.left.is_open())
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.tree")))
         .help(lmdv_i18n::t!("toolbar.treeHint"))
@@ -523,6 +540,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .key("toggle-browser");
     let outline = IconButton::new(&rune_kit::shell::INSPECTOR)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(state.right.is_open())
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.toc")))
         .help(lmdv_i18n::t!("toolbar.tocHint"))
@@ -534,6 +552,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .key("toggle-outline");
     let help = IconButton::new(&icons::HELP)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.help")))
         .help(lmdv_i18n::t!("cmd.keys"))
         .shortcut("F1")
@@ -544,6 +563,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .key("help");
     let settings = IconButton::new(&icons::SETTINGS)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(state.settings_is_open())
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.settings")))
         .help(lmdv_i18n::t!("toolbar.settingsHint"))
@@ -556,6 +576,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     let editing = state.active_tab().is_some_and(|tab| tab.view.mode == Mode::Editor);
     let edit = IconButton::new(if editing { &icons::BOOK } else { &icons::PENCIL })
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(editing)
         // A-03: the chord lives in the shortcut hint, not in the name.
         .label(crate::commands::strip_trailing_keys(if editing {
@@ -572,6 +593,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .key("edit-toggle");
     let preview = IconButton::new(&icons::PREVIEW)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .expanded(state.editor.preview_visible)
         .label(lmdv_i18n::t!("toolbar.preview"))
         .help(lmdv_i18n::t!("toolbar.previewHint"))
@@ -586,7 +608,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     let save_label = crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.save")).to_owned();
     let save = Button::new(save_label.clone())
         .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
+        .control_size(button_size)
         .disabled(state.active_document_id().is_none())
         .help(save_label)
         .shortcut("Ctrl+S")
@@ -601,7 +623,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     let reading = lmdv_i18n::t!("toolbar.reading").to_owned();
     let reading_settings = Button::new(reading.clone())
         .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
+        .control_size(button_size)
         .label_with(|font, ink| text("Aa").font(font).color(ink))
         .help(reading)
         .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
@@ -613,6 +635,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
     // W-07: the same per-window fact the palette's `view.pin` check reads.
     let pin = IconButton::new(&icons::PIN)
         .variant(IconButtonVariant::GhostMuted)
+        .control_size(button_size)
         .state(if state.pinned { State::Pressed } else { State::Rest })
         .expanded(state.pinned)
         .label(lmdv_i18n::t!("toolbar.pin"))
@@ -4378,6 +4401,83 @@ mod tests {
     }
 
     // ---- W-10/T-34: toolbar order, controls and breakpoints ----------------
+
+    #[test]
+    fn toolbar_button_size_changes_rects_but_not_labels_or_order() {
+        const BUTTONS: [&str; 10] = [
+            "toggle-browser",
+            "open-file-toolbar",
+            "edit-toggle",
+            "save-toolbar",
+            crate::share::TOOLBAR_KEY,
+            "reading-settings-toolbar",
+            "pin-toggle",
+            "help",
+            "toggle-outline",
+            crate::settings::SETTINGS_TOOLBAR,
+        ];
+        /// One setting's rects, accessible names and x positions, in button order.
+        struct Look {
+            rects: Vec<[f32; 4]>,
+            names: Vec<String>,
+            positions: Vec<f32>,
+        }
+        let temp = TempDir::new().unwrap();
+        let mut seen: Vec<Look> = Vec::new();
+        for (size, height) in
+            [(ToolbarButtonSize::Small, 24.0), (ToolbarButtonSize::Regular, 28.0), (ToolbarButtonSize::Large, 36.0)]
+        {
+            let mut state = window(&temp);
+            scene_reader(&mut state);
+            state.set_toolbar_button_size(size);
+            let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+            runtime.frame(0.0);
+            runtime.frame(0.0);
+            runtime.frame(0.0);
+            let elements = runtime.elements();
+            let tree = runtime.accessibility_json();
+            assert_eq!(by_key(&elements, "toggle-browser").rect[3], height, "browser button at {size:?}");
+            assert_eq!(by_key(&elements, "save-toolbar").rect[3], height, "Save at {size:?}");
+            let rects = BUTTONS.iter().map(|key| by_key(&elements, key).rect).collect();
+            let names = BUTTONS
+                .iter()
+                .map(|key| {
+                    a11y(&tree, key)
+                        .and_then(|node| node.get("name"))
+                        .and_then(|name| name.as_str())
+                        .unwrap_or_else(|| panic!("no accessible name for {key}"))
+                        .to_owned()
+                })
+                .collect();
+            let positions = BUTTONS.iter().map(|key| by_key(&elements, key).rect[0]).collect();
+            seen.push(Look { rects, names, positions });
+        }
+        let (small, regular, large) = (&seen[0], &seen[1], &seen[2]);
+        assert_ne!(small.rects, regular.rects, "Small and Regular measure differently");
+        assert_ne!(regular.rects, large.rects, "Regular and Large measure differently");
+        assert_ne!(small.rects, large.rects, "Small and Large measure differently");
+        assert_eq!(small.names, regular.names, "resizing never renames a button");
+        assert_eq!(regular.names, large.names, "resizing never renames a button");
+        assert!(
+            small.positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "the reader toolbar order: {:?}",
+            small.positions
+        );
+        assert_eq!(small.positions.len(), regular.positions.len());
+        assert_eq!(regular.positions.len(), large.positions.len());
+        assert_eq!(small.names[3], "Save", "the text button keeps its name");
+        assert_eq!(small.names[5], "Reading settings", "Aa keeps its accessible name");
+
+        let mut state = window(&temp);
+        scene_editor(&mut state);
+        state.set_toolbar_button_size(ToolbarButtonSize::Large);
+        let elements = render(state);
+        assert_eq!(
+            by_key(&elements, crate::edit_ui::PREVIEW_TOGGLE_KEY).rect[3],
+            36.0,
+            "the editor-only Preview button follows the setting too"
+        );
+    }
 
     fn toolbar_elements(temp: &TempDir, scene: fn(&mut WindowState), width: f32) -> Vec<ElementInfo> {
         let mut state = window(temp);

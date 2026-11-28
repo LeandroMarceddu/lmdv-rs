@@ -1,0 +1,11 @@
+[
+  {"t": 0.2, "type": "mark", "name": "small"},
+  {"t": 0.4, "type": "key", "name": ",", "cmd": true},
+  {"t": 0.8, "type": "tap", "key": "settings-toolbar-size-1"},
+  {"t": 1.0, "type": "key", "name": "Escape"},
+  {"t": 1.2, "type": "mark", "name": "regular"},
+  {"t": 1.4, "type": "key", "name": ",", "cmd": true},
+  {"t": 1.8, "type": "tap", "key": "settings-toolbar-size-2"},
+  {"t": 2.0, "type": "key", "name": "Escape"},
+  {"t": 2.2, "type": "mark", "name": "large"}
+]

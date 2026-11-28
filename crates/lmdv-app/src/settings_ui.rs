@@ -18,9 +18,9 @@ use crate::settings::{
     SETTINGS_FONT, SETTINGS_FORMAT_BAR, SETTINGS_GENERAL, SETTINGS_KEY, SETTINGS_LANGUAGE, SETTINGS_LANGUAGE_TRIGGER,
     SETTINGS_LARGE_FILE, SETTINGS_PANEL, SETTINGS_PANELS, SETTINGS_RESET, SETTINGS_RESET_CANCEL,
     SETTINGS_RESET_CONFIRM, SETTINGS_RESTORE, SETTINGS_SCRIM, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK,
-    SETTINGS_THEME, SETTINGS_TITLE, SETTINGS_WIDTH, SIDE_SIZES, THEMES, column_width_label, default_markdown_detail,
-    default_markdown_supported, font_label, large_file_label, line_height_label, side_size_label, theme_index,
-    theme_label,
+    SETTINGS_THEME, SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, THEMES, TOOLBAR_BUTTON_SIZES,
+    column_width_label, default_markdown_detail, default_markdown_supported, font_label, large_file_label,
+    line_height_label, side_size_label, theme_index, theme_label, toolbar_button_size_label,
 };
 use crate::window::WindowState;
 
@@ -146,8 +146,8 @@ fn section_header(key: &str, title: &str, kit: &Kit) -> El {
         .pb(2.0)
 }
 
-/// The Appearance section: theme, text size, font, spacing, column width and
-/// side-panel size (P-01/R-02).
+/// The Appearance section: theme, text size, toolbar button size, font,
+/// spacing, column width and side-panel size (P-01/R-02).
 fn appearance_rows(state: &WindowState, kit: &Kit) -> El {
     let prefs = state.shared().prefs();
     let theme_labels: Vec<String> = THEMES.iter().copied().map(theme_label).map(str::to_owned).collect();
@@ -252,16 +252,23 @@ fn appearance_rows(state: &WindowState, kit: &Kit) -> El {
         |state: &mut WindowState, index: usize| state.set_side_size(SIDE_SIZES[index]),
     );
 
+    let toolbar_labels: Vec<String> =
+        TOOLBAR_BUTTON_SIZES.iter().copied().map(toolbar_button_size_label).map(str::to_owned).collect();
+    let toolbar_size = segmented(
+        kit,
+        SETTINGS_TOOLBAR_SIZE,
+        lmdv_i18n::t!("set.toolbarButtons"),
+        &toolbar_labels,
+        TOOLBAR_BUTTON_SIZES.iter().position(|size| *size == prefs.toolbar_buttons).unwrap_or(0),
+        false,
+        |state: &mut WindowState, index: usize| state.set_toolbar_button_size(TOOLBAR_BUTTON_SIZES[index]),
+    );
+
     col()
         .w_full()
         .child(setting_row("settings-row-theme", lmdv_i18n::t!("rs.theme"), None, theme, kit))
-        .child(setting_row(
-            "settings-row-size",
-            lmdv_i18n::t!("keys.textSize"),
-            Some(lmdv_i18n::t!("set.sizeDetail")),
-            size,
-            kit,
-        ))
+        .child(setting_row("settings-row-size", lmdv_i18n::t!("keys.textSize"), None, size, kit))
+        .child(setting_row("settings-row-toolbar-size", lmdv_i18n::t!("set.toolbarButtons"), None, toolbar_size, kit))
         .child(setting_row("settings-row-font", lmdv_i18n::t!("rs.font"), None, font, kit))
         .child(setting_row("settings-row-spacing", lmdv_i18n::t!("rs.spacing"), None, spacing, kit))
         .child(setting_row(
@@ -606,5 +613,46 @@ mod tests {
         assert!(state.settings_is_open());
         assert!(state.active_document_id().is_some(), "the tabs scene leaves a document in front");
         assert!(!state.left.is_open() && !state.right.is_open());
+    }
+
+    fn node<'a>(root: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        if root.get("key").and_then(|value| value.as_str()) == Some(key) {
+            return Some(root);
+        }
+        root.get("children")?.as_array()?.iter().find_map(|child| node(child, key))
+    }
+
+    #[test]
+    fn the_text_size_row_has_no_detail_and_the_toolbar_size_row_has_three_choices() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        scene_settings(&mut state);
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+        runtime.frame(0.0);
+        let tree = runtime.accessibility_json();
+
+        let size_row = node(&tree, "settings-row-size").expect("the text size row");
+        assert!(node(size_row, "settings-detail").is_none(), "only the size row's description was removed");
+        let width_row = node(&tree, "settings-row-width").expect("the width row");
+        assert!(node(width_row, "settings-detail").is_some(), "the width description stays");
+        let panels_row = node(&tree, "settings-row-panels").expect("the panels row");
+        assert!(node(panels_row, "settings-detail").is_some(), "the panels description stays");
+
+        let row = node(&tree, "settings-row-toolbar-size").expect("the toolbar size row");
+        assert!(node(row, "settings-detail").is_none(), "the new row has no subtext");
+        for (index, label) in ["Small", "Regular", "Large"].into_iter().enumerate() {
+            let key = format!("{SETTINGS_TOOLBAR_SIZE}-{index}");
+            let segment = node(&tree, &key).unwrap_or_else(|| panic!("missing {key}"));
+            assert_eq!(segment.get("role").and_then(|value| value.as_str()), Some("radio-button"));
+            assert_eq!(segment.get("name").and_then(|value| value.as_str()), Some(label));
+        }
+        assert_eq!(
+            node(&tree, &format!("{SETTINGS_TOOLBAR_SIZE}-0"))
+                .and_then(|first| first.get("states"))
+                .and_then(|states| states.as_array())
+                .map(|states| states.iter().any(|state| state.as_str() == Some("checked"))),
+            Some(true),
+            "Small is the default choice"
+        );
     }
 }
