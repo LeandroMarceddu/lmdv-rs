@@ -154,7 +154,8 @@ jobs:
         include:
           - os: macos-latest
             arch: aarch64
-          - os: macos-13
+          # macos-13 was retired; macos-15-intel is the supported x86_64 label.
+          - os: macos-15-intel
             arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
