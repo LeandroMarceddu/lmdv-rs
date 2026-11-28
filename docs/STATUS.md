@@ -613,8 +613,8 @@
 **Next when work resumes:**
 
 1. Optional: Rune-side commit/paint cost or a virtualized article for 60 FPS on very large documents (the app-side view is now 1.9 ms). No FPS setting is planned.
-2. Close or accept the 6 remaining P0 rows: T-01/T-03/D-04/I-10 need rune-kit patches (OI-190); O-14's browser-key half and L-11's middle-drag release need small Rune patches. C-01, O-14 Alt+arrows, L-12, A-05/A-06, V-02 and D-08 are done; E-29 stays a large Rune patch or an accepted gap.
-3. Decide the two shared residuals: OI-061 needs a live bounded syntax-tree source for format-bar/slash state, and OI-102 needs an owned layout callback after virtual remount. Then take the remaining 12 OIs in bounded slices.
+2. Close or accept the 4 remaining P0 rows: T-01/T-03/D-04 are rune-kit gaps (OI-190); L-11's middle-drag link release and tab-per-document semantics need a small Rune patch plus app decisions. C-01, O-14, I-10 and E-29 are done or adopted.
+3. Take the remaining four OIs in bounded slices: OI-044 document-level proxy scrollbar, OI-054 incremental-scroll budget, OI-155 Windows manual checks, OI-190 kit gaps.
 4. P7 packaging: Authenticode/AppImage signatures and reproducible builds; rDNS, homepage, installer icon, LICENSE and signed SHA256SUMS are done. Windows runtime is implemented but needs the manual checklist in OI-155.
 
 **Fixed flake (task queue):** `tasks_tests::a_conflict_with_a_queued_tick_reverts_every_optimistic_byte` used to change disk after both toggles, so the save could finish first and no conflict occurred. It now changes disk while the first save is in flight and before the second toggle; 12/12 stress runs and the full gate pass.
