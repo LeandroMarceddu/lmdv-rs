@@ -49,6 +49,18 @@ chmod +x lmdv-0.12.0-x86_64.AppImage
 ./lmdv-0.12.0-x86_64.AppImage path/to/file.md
 ```
 
+On macOS, unpack the tarball for your chip and run the binary (Apple silicon
+shown; use the `x86_64` tarball on Intel):
+
+```bash
+tar -xzf lmdv-0.12.0-macos-aarch64.tar.gz
+./lmdv path/to/file.md
+```
+
+If Gatekeeper blocks an unpacked binary, clear its quarantine with
+`xattr -d com.apple.quarantine lmdv`. The Windows installer is per-user and
+adds a Start Menu entry; the raw `.exe` needs no install.
+
 Every release publishes `SHA256SUMS`, a detached `SHA256SUMS.asc` signature
 and the public key. Verify a download with:
 
