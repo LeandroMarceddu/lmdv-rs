@@ -1,17 +1,18 @@
 # lmdv
 
-A native, Linux-first Markdown viewer and editor written in Rust with
+A native, cross-platform Markdown viewer and editor written in Rust with
 [Rune](https://github.com/anomalyco/rune). GPU-rendered, with no webview.
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.11.0** ·
+**Latest release: v0.12.0** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
-Linux is the primary, daily-use target: Wayland and X11, with the native
-window frame. Windows builds and ships an installer; its runtime integration is still
-checked by hand each release. macOS is not supported yet.
+Linux is the validated daily-use target: Wayland and X11, with the native
+window frame. Windows builds and ships an installer, and macOS compiles for both
+Apple silicon and Intel; runtime verification on either is still manual, so
+neither is claimed as fully supported yet.
 
 ## What it does
 
@@ -36,12 +37,12 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.11.0-x86_64.AppImage` or the raw `lmdv-0.11.0-x86_64` binary |
-| Windows | `lmdv-0.11.0-installer.exe` or the raw `lmdv-0.11.0-windows-x86_64.exe` |
+| Linux | `lmdv-0.12.0-x86_64.AppImage` or the raw `lmdv-0.12.0-x86_64` binary |
+| Windows | `lmdv-0.12.0-installer.exe` or the raw `lmdv-0.12.0-windows-x86_64.exe` |
 
 ```bash
-chmod +x lmdv-0.11.0-x86_64.AppImage
-./lmdv-0.11.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.12.0-x86_64.AppImage
+./lmdv-0.12.0-x86_64.AppImage path/to/file.md
 ```
 
 Every release publishes `SHA256SUMS`, a detached `SHA256SUMS.asc` signature
@@ -98,10 +99,10 @@ plan.
   install/uninstall) are still manual; the build is compile-checked and
   installer-built, not yet claimed as fully verified.
 - Multi-cursor is not implemented; `Ctrl+D` selects the next occurrence.
-- Inline SVG is parsed and its links work, but vector shapes are not drawn
-  yet.
-- A few Rune-kit accessibility and localization gaps remain around pane
-  grips and the tab strip.
+- Inline SVG draws vector shapes; advanced SVG features (`defs`/`use`,
+  gradients, CSS, `clip-path`, dasharray) still fall back to their source.
+- Wheel-tick frames on large documents rebuild the view (~27–47 ms p95);
+  incremental glide frames meet the 8 ms budget (OI-201).
 - Rune keeps a closed document's layout memory resident for up to about
   10 seconds after the last frame (or immediately when the window is hidden),
   then releases it and trims the allocator. The active peak is unchanged.
@@ -118,7 +119,9 @@ plan.
 - Agent/contributor rules: [`AGENTS.md`](AGENTS.md)
 
 CI runs the full workspace gate on Linux for every push to `main` and every
-pull request; Windows is compile-checked on `windows-latest`. Releases are
+pull request; Windows is compile-checked on `windows-latest`. macOS is
+compile-checked locally with Zig `cc` for both architectures (see
+`docs/TESTING.md`); there is no macOS CI runner yet. Releases are
 tag-driven through
 [`.github/workflows/release.yml`](.github/workflows/release.yml).
 

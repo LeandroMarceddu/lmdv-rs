@@ -3,7 +3,9 @@
 Notable changes, newest first. Detailed notes live in `docs/releases/` where a
 release has them. "Unreleased" is on `main` but not yet tagged.
 
-## [Unreleased] — 2026-11-28
+## [Unreleased]
+
+## [0.12.0] — 2026-11-28
 
 ### Added
 

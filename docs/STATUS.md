@@ -1,7 +1,7 @@
 # Status
 
 **Updated:** 2026-11-25
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.11.0 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.12.0 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
@@ -375,12 +375,12 @@
 - `.github/workflows/release.yml` builds a Linux AppImage + raw binary and a Windows NSIS installer on `v*` tags; **v0.5.0**, **v0.5.5**, **v0.6.0**, **v0.7.0**, **v0.8.0** and **v0.9.0** were published from it; **v0.10.0** is the first with signed `SHA256SUMS`.
 - Validation: shellcheck, desktop-file-validate, xmllint, JSON; AppStream expected warnings; no signed or reproducible release yet (OI-153).
 
-## Cross-platform compile — complete (Linux-tested, Windows compile-checked)
+## Cross-platform compile — complete (Linux-tested, Windows/macOS compile-checked)
 
 - `lmdv-io` Unix-only code is now `#[cfg(unix)]` with Windows branches: plain OpenOptions/transient retry, no POSIX modes, dirs fallbacks, Windows path-prefix policy, compile-only single-instance stubs, Unix test helpers gated.
 - `libc` is a Unix-only target dependency; Linux behavior and tests unchanged (io 81, app 665, full gate OK).
-- Windows compilation is verified by the user (`cargo check --workspace --all-targets`), and `.github/workflows/ci.yml` repeats that compile check on `windows-latest` for pushes to `main` and pull requests. Windows is compile-checked only; the runtime gaps stay open in OI-155.
-- CI: `ubuntu-latest` installs the winit/wgpu/fontconfig packages plus `poppler-utils`/`qpdf` so the PDF tests assert instead of skip, then runs `scripts/run-gates.sh` (parity checklist, vendor check, fmt, workspace check/test, clippy); `windows-latest` runs the compile check. Superseded runs are cancelled; Linux caches only the Cargo registry.
+- Windows compilation is verified by the user (`cargo check --workspace --all-targets`), and `.github/workflows/ci.yml` repeats that compile check on `windows-latest` for pushes to `main` and pull requests. Windows is compile-checked only; the runtime gaps stay open in OI-155. macOS is compile-checked locally with the Zig `cc` probe for both `aarch64-apple-darwin` and `x86_64-apple-darwin`; no macOS runtime is claimed.
+- CI: `ubuntu-latest` installs the winit/wgpu/fontconfig packages plus `poppler-utils`/`qpdf` so the PDF tests assert instead of skip, then runs `scripts/run-gates.sh` (parity checklist, vendor check, fmt, workspace check/test, clippy); `windows-latest` runs the compile check. macOS is probed locally, not in CI. Superseded runs are cancelled; Linux caches only the Cargo registry.
 
 ## P6-SAFE batch 4 — complete
 
@@ -528,7 +528,7 @@
 - Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked only. OI-155 remains open for the manual Windows checklist.
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.11.0.
+- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.12.0.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -550,7 +550,7 @@
   pristine `f4ec14e`; it is outside the workspace gate.
 - Version 0.11.0; release notes in `docs/releases/v0.11.0.md`.
 
-## Rune 07bf8c5d3 — patches retired (unreleased)
+## Rune 07bf8c5d3 — patches retired (shipped in v0.12.0)
 
 - Pin moved from `af6b1fdd` to `07bf8c5d3` (8 commits). Upstream #2743
   implemented exactly the four behaviors we carried as patches: fractional
@@ -564,8 +564,7 @@
 - Full gate, Windows `--all-targets` check and the headless proof-math/tree
   evidence are green. The retained memory fix from `af6b1fdd` remains.
 - Residual: Sub/Sup no longer shifts the baseline vertically (only font size);
-  recorded as OI-200, an accepted substitute. No tag for this bump; version
-  remains 0.11.0.
+  recorded as OI-200, an accepted substitute.
 
 ## Worker batch — parity and polish — complete
 
@@ -583,17 +582,17 @@
 - **Tasks/editor:** OI-058/059/074/093/094/096/097/111/112 closed. The block
   journal is capped at 256 KiB per field with an exact-undo barrier;
   identical nested task keys carry source ranges; the block wire no longer
-  clones drawn text per frame. OI-061 and OI-102 remain partial with exact
-  shared-design reasons recorded in OPEN_ITEMS.
+  clones drawn text per frame. OI-061 and OI-102 were closed later.
 - **Multi-open:** OI-002/T-32 closed with `Tx::pick_files` — first picked file in front, rest in background in selection order; headless proof with three files.
 - **Session:** OI-117/120/121/122/123/124/125 closed; OI-126 keeps its menu
   substitute. OI-125's torn window follows the pointer and adopts the tab on
   release (no mid-drag ghost).
-- Applying the four Rune patches still reproduces `vendor/rune` from pristine.
-  Full gate green; no tag for this batch.
+- OI-061 and OI-102 closed later with a bounded revision-keyed context and an
+  owned virtual-row layout callback. Seven local rune-kit patches now regenerate
+  from the pristine pin; full gate and patch proof are green.
 
 
-## Final adoption batch — Rune 86df731b (unreleased)
+## Final adoption batch — Rune 86df731b → 39a8c3fb (shipped in v0.12.0)
 
 - Pin moved to `39a8c3fb` (7 commits): upstream merged #2745 (kit shell hooks)
   and #2744 (browser keys, copy ack, field-menu hook, multi-caret).
@@ -606,7 +605,7 @@
   built-in field menu; OI-179 is fixed; E-29 multi-caret uses upstream
   `TextEdit` carets.
 - Golden corpus regenerated for the +9 pt headless inset shift; full gate and
-  Windows `--all-targets` check are green. No tag for this batch.
+  Windows `--all-targets` check are green.
 
 
 ## Next up

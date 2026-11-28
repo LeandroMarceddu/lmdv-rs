@@ -1,8 +1,8 @@
 # Rune capability map for lmdv (native Markdown viewer)
 
 **Audited source:** Rune rev `d6d04d3e64180ba34ed4a976bb5fec9ff6769ad0` (2026-11-12),
-`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `f4ec14ed32256ae0c36e73476825f9245437de5b`
-(2026-11-25). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a research
+`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
+(2026-11-28). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a research
 snapshot from the audited rev; re-check rows touched by the bump (text metrics, focus, a11y, wheel)
 before relying on them. `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` are the current design.
 
@@ -633,8 +633,8 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `f4ec14ed32256ae0c36e73476825f9245437de5b`
-  (2026-11-25), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
+- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
+  (2026-11-28), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
 - Rune's workspace patches eight crates: `wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`,
   `accesskit_windows`, `accesskit_atspi_common`, `accesskit_macos` (with `vendor/*.patch`). **A
   dependency's `[patch]` does not apply to the dependent workspace**, so lmdv vendors those dirs and
@@ -644,9 +644,10 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 - Keep the `Cargo.lock`; Rune depends on pre-release-ish ranges: `wgpu ~30.0.1`, `winit 0.30.13`, `taffy 0.15`,
   `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
   `crates/rune-kit/Cargo.toml:16`).
-- Patching Rune itself: no local patches remain as of `86df731b`. All four
-  behaviors (span images, a11y labels, highlight boxes, Mermaid SVG) are
-  upstream (#2743); `scripts/apply-rune-patches.sh` is a no-op and
+- Patching Rune itself: the four core patches are retired upstream (#2743), but
+  seven small rune-kit patches are carried locally at `39a8c3fb` for T-01/T-03/D-04
+  (flex toolbar centre, measured tab widths, Saved status, 5 pt slop).
+  `scripts/apply-rune-patches.sh --check` verifies them and
   `scripts/test-rune-patches.sh` runs the upstream feature tests.
 - **Do not** `[patch]` `rune` to a local copy and also consume it from crates.io; pick one source for all four
   Rune crates (git rev) and patch with path overrides in the same table.
@@ -655,7 +656,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "f4ec14ed32256ae0c36e73476825f9245437de5b",
+rune = { git = "https://github.com/anomalyco/rune", rev = "39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }

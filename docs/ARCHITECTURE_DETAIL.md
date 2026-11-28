@@ -1786,7 +1786,7 @@ Do not touch: shared files, other crates, vendor/rune except the assigned patch,
 vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev f4ec14e…; no webview; Linux first; no CARGO_TARGET_DIR.
+- Rune pinned rev 39a8c3fb…; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.
 - Keep the public API exactly as frozen; if it must change, stop and report.

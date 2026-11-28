@@ -1,6 +1,6 @@
 name: CI
 
-# Linux is the primary target and runs the full workspace gate.
+# Linux is the validated primary target and runs the full workspace gate.
 # Windows is compile-checked only: it must keep building, but runtime
 # integration (single-instance routing, identity, external open) is not
 # claimed yet. See docs/OPEN_ITEMS.md OI-155.

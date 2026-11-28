@@ -84,18 +84,19 @@ Rules:
 | `Gpu::headless`, `Renderer`, `Offscreen`, `write_png` are public. | PNG export/diagram capture can run in an export worker. |
 | `rune::task::spawn`, `Waker` are public. | Use plain threads/jobs; the waker is the UI wake path. |
 | Headless `--snap/--tree/--script/--trace/--desktop` + virtual clock. | Visual, structural and interaction tests are first-class gates. |
-| Custom titlebar is macOS/Windows only; no Linux edge-resize API. | Native frame v1; CSD is a deferred patch. |
+| Linux CSD is available through `App::titlebar` where the compositor draws no frame (ADR-028); native frame elsewhere. | Keep insets reserved; GNOME/Wayland visual verification still due. |
 | Wayland has no window positions or `screen_point`; always-on-top is a no-op. | Tear-out placement/cross-window drop/always-on-top are X11-only or substitutes. |
 | Rune's single instance forwards `scheme://` links, not bare paths/cwd. | Own Unix socket with cwd + `--line` + activation token. |
 
 ### Rune patch set
 
-No local Rune patches remain. Rune `07bf8c5d3` (#2743) provides
+The four core patches are retired upstream: Rune `07bf8c5d3` (#2743) provides
 `InlineImage::{rise,label}` with fractional point metrics, a11y label
 substitution, inline-image highlight boxes in `range_boxes(..., false)`, and
 static Mermaid SVG (`render_svg`, `Drawing::to_svg`, `rune_kit::mermaid::svg`).
-lmdv attaches images with `El::inline_image` and exposes `MathImage`; the
-upstream feature tests replace the old patch-proof suite.
+lmdv attaches images with `El::inline_image` and exposes `MathImage`. Seven small
+local rune-kit patches at `39a8c3fb` carry T-01/T-03/D-04; upstream feature tests
+and the patch proof both run.
 
 Root `[patch.crates-io]` must repeat Rune's eight vendored crates:
 

@@ -91,11 +91,11 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 
 **Build:** document registry shared across windows, launch routing, tab state, close guards, reopen stack, cross-window moves.
 
-**Linux limits found in Rune (must be product decisions):**
+**Platform limits in Rune (planning table from before ADR-028; current behaviour is in README.md and STATUS.md):**
 
 | Behavior | Rune reality | Plan |
 |---|---|---|
-| Custom themed titlebar | Custom frame is macOS/Windows only (`window/chrome.rs:52-58`); Linux keeps the system frame. Borderless has no interactive edge resize. | **Substitute** for v1: native frame + themed toolbar. Optional Rune patch/CSD spike later. W-01/02/03/05/06 are `substitute`/`accepted-gap` on Linux. |
+| Custom themed titlebar | Rune now draws its own frame on Linux where the compositor has none (ADR-028); native frame stays elsewhere. | **Done** on the CSD path; native-frame substitutes remain accepted for compositors with server decorations. W-01/02/03/05/06 are `substitute`/`accepted-gap` on Linux. |
 | Tear-out under pointer | `TabTearOut::screen_point` is `None` on Wayland; winit cannot position windows there. X11 works. | T-20: **P4-02c** release-only X11 (window appears on release), cross-window drop via the in-process transfer; Wayland/headless disable the gesture and use the tab menu (substitute). Live follow and native placement validation remain OI-125. |
 | Cross-window tab drop | Needs pointer across windows; no cross-window capture. `TabTearMove` + window placements can hit-test on X11; Wayland has no window positions. | T-22: **P4-02b/c** in-process transfer with clean-merge/dirty-refuse, hover slot and X11 hit-test; Wayland uses Move tab to window…/Move to new window (substitute). |
 | Always-on-top | `always_on_top` is a no-op on Wayland. | W-07: X11 works; Wayland `accepted-gap`. |

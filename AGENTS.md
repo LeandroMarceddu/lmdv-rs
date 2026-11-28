@@ -2,7 +2,7 @@
 
 This is the first file every agent (and every future, context-pruned orchestrator) reads. It is the durable contract for planning, delegation, validation and handoff.
 
-**Project:** a native Linux-first Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
+**Project:** a native, cross-platform Markdown viewer/editor — working name `lmdv` — in Rust with [Rune](https://github.com/anomalyco/rune).
 
 **Status:** implementation in progress: P0–P5 complete; P6/P7 in progress. Do not start a new phase without the user's explicit go-ahead. See `docs/STATUS.md`.
 
@@ -11,7 +11,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 ## 1. Non-negotiable constraints
 
 1. **Native, not a webview.** Rune's renderer/text/layout. No HTML/JS application shell. Math/PDF may use offline Rust engines; they must not become a browser dependency.
-2. **Linux first, not Linux only.** Wayland and X11 on CachyOS/Arch are the primary target. Windows must keep compiling and launching cleanly; macOS may follow later. Full Windows/macOS parity is not required for v1.
+2. **Linux is the validated primary target.** Wayland and X11 on CachyOS/Arch are the daily-use platform. Windows and macOS must keep compiling on their current architectures; their runtime integration is still being verified and is not claimed. Full cross-platform parity is not required for v1.
 3. **Completeness over shortcuts.** Do not silently drop a behavior. Every row in `docs/BEHAVIOR_SPEC.md` is in scope; a substitute/gap needs the user's explicit acceptance and a row in `docs/FEATURE_PARITY.md`.
 4. **Personal project; licensing is not a constraint.** Port/copy freely; keep Rune provenance in `vendor/rune/`.
 5. **The behavior spec is the contract.** Cite `docs/BEHAVIOR_SPEC.md` rows and the `file:line` references they record. README/CHANGELOG state intent; the implementation states edge cases.
@@ -158,7 +158,7 @@ Owned files: <exact paths/globs. Nothing else may be edited.>
 Do not touch: shared files, other crates, vendor/rune except the assigned patch, user files outside the repo.
 
 Constraints:
-- Rune pinned rev cca5df6; no webview; Linux first; no CARGO_TARGET_DIR.
+- Rune pinned rev 39a8c3fb; no webview; Linux primary, Windows/macOS compile-checked; no CARGO_TARGET_DIR.
 - No file I/O in handlers/views; no unwrap in UI paths; no TODO without a parity ID.
 - Run targeted tests only; never the workspace suite, a whole-crate suite, or `scripts/run-gates.sh`.
 - Follow docs/ARCHITECTURE.md ownership and handler rules.

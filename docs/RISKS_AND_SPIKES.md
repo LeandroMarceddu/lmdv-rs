@@ -8,9 +8,9 @@ Reviewed at every phase gate. A risk with no owner is not managed.
 
 | ID | Risk | L | I | Mitigation | Trigger / early warning | Status |
 |---|---|---|---|---|---|---|
-| RK-01 | **Inline math needs a Rune text patch**; no `Span::image` at the pinned rev, only a square `InlineIcon`. | H | H | P0 patch 0001 (`Span::image` + `Span::rise` + inline-box geometry); baseline test at 1×/2×; fallback is block-only with a documented gap, never a square formula. | Formula sits >0.5 pt off, wrong aspect, wraps badly | open |
+| RK-01 | Inline math needed a Rune text patch; upstream `InlineImage` now supplies it. | H | H | Use `El::inline_image`/`MathImage`; keep 1×/2× baseline tests. | Formula sits >0.5 pt off, wrong aspect, wraps badly | mitigated |
 | RK-02 | **Whole-document editing is slow**: ~12 ms/keystroke at 50 KB, ~46 ms at 200 KB. | H | H | Two-mode editor (single field ≤64 KiB/1500 lines, block mode above); measured threshold; global undo journal; typing p95 gate. | Typing p95 >16 ms at 64 KB or 1 MB | open |
-| RK-03 | **Rune is pre-release and vendored**; a rev bump can break APIs. | H | M | Pin rev; no local patches as of `07bf8c5d3`; vendor checksum; bump runbook; goldens on every bump. | API break on bump | open |
+| RK-03 | **Rune is pre-release and vendored**; a rev bump can break APIs. | H | M | Pin rev (`39a8c3fb`); regenerate the seven local kit patches on bump; vendor checksum; bump runbook; goldens on every bump. | API break on bump | open |
 | RK-04 | **Shared document buffers across windows** create lease/undo/close races. | M | H | One canonical `Rc<Document>`; lease state machine; explicit takeover; close prompts; race tests. | Lost edit or stale view in a two-window script | open |
 | RK-05 | **Markdown fork drifts** from upstream and accumulates bugs. | M | H | Fork only the module; provenance/diff log; reference fixtures; one owner (`lmdv-md`); fuzz no panic. | Fixture regression with no upstream change | open |
 | RK-06 | **Native close has no veto**; unsaved-close confirmation impossible unpatched. | M | H | Upstream `on_close_request -> CloseResponse` since Rune `f4ec14e` (no local patch); programmatic close stays force-close; test Alt+F4/WM close. | Dirty window closes without prompt | mitigated |
