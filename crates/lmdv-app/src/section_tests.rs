@@ -9,7 +9,10 @@ use lmdv_core::ScrollAnchor;
 use rune::{ElementInfo, Key, Runtime};
 use tempfile::TempDir;
 
-use crate::section::{PROGRESS_FILL_KEY, PROGRESS_KEY, SECTION_LINE_KEY, SECTION_SEGMENT_PREFIX, SECTION_SHIELD_KEY};
+use crate::reader::ARTICLE_SCROLL_KEY;
+use crate::section::{
+    PROGRESS_FILL_KEY, PROGRESS_KEY, SECTION_LINE_HEIGHT, SECTION_LINE_KEY, SECTION_SEGMENT_PREFIX, SECTION_SHIELD_KEY,
+};
 use crate::test_support;
 use crate::view::{READER_MARKDOWN, scene_reader, scene_reader_progress, scene_reader_section, scene_tabs, view};
 use crate::window::{Mode, WindowState};
@@ -240,6 +243,55 @@ fn a_heading_jump_holds_the_line_and_flashes_the_heading_once_it_lands() {
     assert!(
         !runtime.elements().iter().any(|element| element.role == "mark" && element.fill == ink),
         "the landing band expired"
+    );
+}
+
+#[test]
+fn the_table_band_starts_at_the_measured_header_and_focus_still_hides_the_line() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    scene_reader_section(&mut state);
+    let mut runtime = open(state);
+    settle(&mut runtime, 40);
+
+    let elements = runtime.elements();
+    let article = element(&elements, ARTICLE_SCROLL_KEY).expect("the article viewport").rect;
+    let table = element(&elements, "b15").expect("the table block").rect;
+    let header =
+        elements.iter().find(|element| element.path.ends_with("/table/head")).expect("the drawn sticky header").rect[3];
+    assert!(header > 0.0, "the header is measured");
+    let offset = runtime.state.reading.scroll.get().offset;
+    let top = table[1] - article[1];
+
+    // The band starts at the header's bottom. Put that 10 points below the
+    // line's lower edge: although the block top is above the edge, the line
+    // may show (OI-141's remaining half, now closed).
+    let clear = offset + top - (SECTION_LINE_HEIGHT + 10.0 - header);
+    runtime.update(move |_, tx| tx.scroll_to_y(ARTICLE_SCROLL_KEY, clear));
+    settle(&mut runtime, 40);
+    assert!(has_key(&runtime.elements(), SECTION_LINE_KEY), "the band is clear of the line's edge");
+
+    // Two points past the edge: the same measured header now puts the band
+    // under the line, which hides. Focus tracking is untouched (OI-141's
+    // accepted substitute): a focus-visible block under the line still hides
+    // it even while the table band is clear.
+    let crossing = offset + top - (SECTION_LINE_HEIGHT - 2.0 - header);
+    runtime.update(move |_, tx| tx.scroll_to_y(ARTICLE_SCROLL_KEY, crossing));
+    settle(&mut runtime, 40);
+    assert!(!has_key(&runtime.elements(), SECTION_LINE_KEY), "the band covers the line's edge");
+
+    runtime.update(move |_, tx| tx.scroll_to_y(ARTICLE_SCROLL_KEY, clear));
+    settle(&mut runtime, 40);
+    let index = runtime.state.reading.reader_block.get().expect("the block at the viewport top");
+    let block = runtime.state.active_reader().and_then(|doc| doc.block_key(index).map(str::to_owned));
+    let block = block.expect("a block key");
+    runtime.key(Key::Tab.into());
+    runtime.frame(1.0 / 60.0);
+    runtime.update(move |_, tx| tx.focus(block, true));
+    settle(&mut runtime, 20);
+    assert!(
+        !runtime.elements().iter().any(|element| element.key.as_deref() == Some(SECTION_LINE_KEY) && !element.exiting),
+        "a focus ring under the line still hides it"
     );
 }
 

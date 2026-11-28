@@ -690,6 +690,10 @@ fn toolbar_separator(kit: &Kit, key: &'static str) -> El {
 }
 
 fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) -> El {
+    // T-17: the live x is the viewport's actual offset, including scrolls the
+    // kit owns (reveals, drag auto-scroll), so a translated wheel starts from
+    // where the strip really is rather than where our last wheel left it.
+    state.sync_strip_x(cx);
     let ids: Vec<String> = state.tabs().iter().map(|tab| tab_key(tab.id)).collect();
     let one_tab = state.tabs().len() == 1;
     let active = state.active_tab().map(|tab| tab_key(tab.id));
@@ -849,13 +853,17 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             .key("new-tab")
     });
     // T-17: the ⌄ list follows the last tab once the tabs pass the strip's
-    // viewport, measured from the rows the kit laid out last frame. Its menu is
-    // part of the trailing action so it anchors under the button; the plus
-    // stays after it and keeps its place.
-    let overflow = crate::tab_list::strip_overflows(
+    // viewport. The count and the strip's width predict overflow on the very
+    // frame a tab is added; the laid-out rows confirm it once they exist. Its
+    // menu is part of the trailing action so it anchors under the button; the
+    // plus stays after it and keeps its place.
+    let measured = crate::tab_list::strip_overflows(
         cx.layout_size(crate::tab_list::TAB_STRIP_SCROLL_KEY),
         cx.layout_size(crate::tab_list::TAB_STRIP_LIST_KEY),
     );
+    let predicted =
+        crate::tab_list::strip_will_overflow(cx.layout_size("tabs").map(|size| size[0]), state.tabs().len());
+    let overflow = measured || predicted;
     let trailing = match (overflow, plus) {
         (true, Some(plus)) => {
             row().key("tab-strip-actions").gap(6.0).center_y().child(tab_list_button(state, kit, layer)).child(plus)
@@ -912,6 +920,11 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
     // A torn tab leaves the 28-point strip band, which the strip's scroll
     // viewport clips; the layered ghost floats over the window instead.
     let strip = strip.build_layered(kit, layer);
+    // T-17: a plain vertical wheel translates to horizontal scroll; every
+    // other wheel stays with the kit, so its fades, horizontal/Shift wheels
+    // and momentum are untouched. The tab's own click/reorder/tear/close
+    // handlers are on the kit's children and are not changed here.
+    let strip = strip.on_wheel(|state: &mut WindowState, event, tx| state.strip_wheel(event, tx));
 
     // D-02: the last frame's tab band and tab rects turn a file drop's x into
     // the index its files are inserted at. The kit keys every built tab slot

@@ -41,13 +41,13 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
-| Tabs and windows | 35 | 27 | 6 | 2 | 0 | 0 |
+| Tabs and windows | 35 | 28 | 5 | 2 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
 | Markdown rendering | 34 | 31 | 3 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
-| Outline, section line and history | 15 | 13 | 2 | 0 | 0 | 0 |
+| Outline, section line and history | 15 | 14 | 1 | 0 | 0 | 0 |
 | Command palette | 13 | 12 | 1 | 0 | 0 | 0 |
 | Links and media | 15 | 13 | 0 | 1 | 0 | 1 |
 | System, CLI and file integration | 27 | 14 | 6 | 0 | 0 | 7 |
@@ -57,7 +57,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 7 | 3 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **272** | **48** | **4** | **0** | **18** |
+| **All** | **342** | **274** | **46** | **4** | **0** | **18** |
 
 ## R — Reading and viewer (30)
 
@@ -110,7 +110,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **T-14** Background insertion order (P1 · F-TABS) — done
 - [x] **T-15** Background tab pulse (P2 · F-TABS) — done
 - [x] **T-16** Tab hover card (P1 · F-TABS) — done
-- [x] **T-17** Overflow tab list (P1 · F-TABS) — substitute
+- [x] **T-17** Overflow tab list (P1 · F-TABS) — done
 - [x] **T-18** Tab context menu (P1 · F-TABS) — done
 - [x] **T-19** Tab drag reorder (P0 · F-DRAG) — done
 - [x] **T-20** Tab tear-off (P1 · F-DRAG) — substitute
@@ -285,7 +285,7 @@ update the audit, then regenerate. Evidence is cited per row in the audit.
 - [x] **O-06** Outline visibility (P0 · F-EDIT) — done
 - [x] **O-07** Section line conditions (P1 · F-SECTION) — done
 - [x] **O-08** Section path (P1 · F-HEADINGS) — done
-- [x] **O-09** Section line suppression (P1 · F-SECTION) — substitute
+- [x] **O-09** Section line suppression (P1 · F-SECTION) — done
 - [x] **O-10** Section line interaction (P2 · F-SECTION) — done
 - [x] **O-11** Section line reservation (P2 · F-SECTION) — done
 - [x] **O-12** Back/Forward triggers (P0 · F-HISTORY) — done

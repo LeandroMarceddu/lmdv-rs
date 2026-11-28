@@ -3,5 +3,11 @@
   {"t": 1.0, "type": "mark", "name": "line-shown"},
   {"t": 1.3, "type": "tap", "key": "section-seg-0"},
   {"t": 1.7, "type": "mark", "name": "jumped"},
-  {"t": 2.4, "type": "mark", "name": "landed"}
+  {"t": 2.4, "type": "mark", "name": "landed"},
+  {"t": 2.6, "type": "scroll", "x": 640, "y": 400, "dy": -1050, "dur": 0.8},
+  {"t": 3.8, "type": "mark", "name": "header-below-line"},
+  {"t": 4.0, "type": "scroll", "x": 640, "y": 400, "dy": -27, "dur": 0.1},
+  {"t": 4.5, "type": "mark", "name": "band-below-edge"},
+  {"t": 4.7, "type": "scroll", "x": 640, "y": 400, "dy": -14, "dur": 0.1},
+  {"t": 5.2, "type": "mark", "name": "band-at-edge"}
 ]

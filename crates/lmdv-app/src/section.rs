@@ -16,12 +16,13 @@
 //! (O-10).
 //!
 //! Suppression (O-09): no line while a heading reaches into the top 56 points,
-//! while a table header holds the top, while the page runs faster than 2.4
-//! points a millisecond, for 120 ms after the last fast frame, or for 250 ms
-//! after an outline jump. A new path waits for the page to settle before it is
-//! shown. Two rules of the original are approximated and reported as open
-//! items: the keyboard's focus ring under the line (Rune has no focus query for
-//! the view) and a table whose header is only *about* to stick.
+//! while a table body holds the top under its measured sticky header, while the
+//! page runs faster than 2.4 points a millisecond, for 120 ms after the last
+//! fast frame, or for 250 ms after an outline jump. A new path waits for the
+//! page to settle before it is shown. One rule of the original is approximated
+//! and reported as an open item: the keyboard's focus ring under the line
+//! (Rune has no per-frame focus query for the view; OI-141's accepted
+//! substitute).
 //!
 //! Geometry is measured once a frame from the window's last layout: every drawn
 //! h1–h6 heading's top and bottom relative to the article viewport, and every
@@ -514,15 +515,16 @@ pub fn heading_in_band(headings: &[MeasuredHeading]) -> bool {
     headings.iter().any(|heading| heading.top < SECTION_LINE_BAND && heading.bottom > SECTION_LINE_GONE)
 }
 
-/// Whether a table header holds the top under the line, or is about to (O-09).
+/// Whether a table holds the top under the line (O-09).
 ///
-/// The original asks whether a table spans the line's lower edge (`edge =
-/// SECTION_LINE_HEIGHT - off`) and its header would cover that edge. A table's
-/// top band is its header, so a table whose top is at or above the line's lower
-/// edge while its bottom is below it owns the line — the exact header height is
-/// not measured (OI-141's remaining approximation).
+/// A table's header sticks to the viewport's top, so the table's own band starts
+/// at the header's lower edge, `top + header` — not at the block's whole top.
+/// The line's lower edge is [`SECTION_LINE_HEIGHT`]; when a table's band starts
+/// at or above that edge while its bottom is still below it, the table owns the
+/// line and it hides. An unmeasured header (`0.0`) keeps the old top band, so a
+/// table still holds the line before its header is first drawn (OI-101/OI-141).
 pub fn table_holds_top(tables: &[MeasuredTable]) -> bool {
-    tables.iter().any(|table| table.top <= SECTION_LINE_HEIGHT && table.bottom > SECTION_LINE_HEIGHT)
+    tables.iter().any(|table| table.top + table.header <= SECTION_LINE_HEIGHT && table.bottom > SECTION_LINE_HEIGHT)
 }
 
 /// The path to show, before the settle timer decides whether it may appear.
@@ -746,16 +748,46 @@ mod tests {
 
     #[test]
     fn a_table_about_to_stick_also_hides_the_line() {
-        // OI-141: the original hides the line while a table spans its lower
-        // edge, not only once its top has passed the viewport's top.
+        // An unmeasured header keeps the top band (OI-101): before the first
+        // drawn frame a table still spans the line's edge from its block top.
         let about = [MeasuredTable { top: 18.0, bottom: 300.0, header: 0.0 }];
-        assert!(table_holds_top(&about), "the table's header reaches the line's lower edge");
+        assert!(table_holds_top(&about), "the block's top reaches the line's lower edge");
         let past = [MeasuredTable { top: -2.0, bottom: 300.0, header: 0.0 }];
         assert!(table_holds_top(&past));
         let below = [MeasuredTable { top: SECTION_LINE_HEIGHT + 1.0, bottom: 300.0, header: 0.0 }];
         assert!(!table_holds_top(&below), "clear of the line's edge");
         let gone = [MeasuredTable { top: -300.0, bottom: SECTION_LINE_HEIGHT, header: 0.0 }];
         assert!(!table_holds_top(&gone), "a table scrolled past does not hide it");
+    }
+
+    #[test]
+    fn the_table_band_starts_at_the_measured_header_bottom_and_focus_is_unchanged() {
+        let doc = lmdv_md::parse("# Title\n\n## A\n\nText\n\n| H | I |\n| --- | --- |\n| x | y |\n");
+        let heads = measured(&[(0, -500.0, -470.0), (1, -120.0, -90.0)]);
+        // A 25-point header holds the top; the band begins at `top + header`.
+        // At top 10 the block top would hide the line (the old approximation),
+        // but its header bottom (35) is still below the line's edge (30).
+        let low = [MeasuredTable { top: 10.0, bottom: 300.0, header: 25.0 }];
+        assert!(!table_holds_top(&low), "the block's whole top is not the band");
+        assert_eq!(wanted(&doc, &heads, &low), Some(vec![1]), "the line may show above the header");
+        // Once the header bottom reaches the edge, the body owns the line.
+        let crossing = [MeasuredTable { top: 5.0, bottom: 300.0, header: 25.0 }];
+        assert!(table_holds_top(&crossing), "the band starts at the header bottom");
+        assert_eq!(wanted(&doc, &heads, &crossing), None);
+        // A stuck header keeps the top even though its block top is far above.
+        let stuck = [MeasuredTable { top: -40.0, bottom: 300.0, header: 25.0 }];
+        assert!(table_holds_top(&stuck), "the sticky table still holds the top");
+        let gone = [MeasuredTable { top: -300.0, bottom: 20.0, header: 25.0 }];
+        assert!(!table_holds_top(&gone), "a table scrolled past does not hide it");
+
+        // The focus ring's band is independent of the table rule: the same
+        // rects still count as under the line (OI-141's accepted substitute).
+        let viewport = [100.0, 40.0, 760.0, 700.0];
+        assert!(focus_rect_hits([180.0, 30.0, 300.0, 24.0], viewport));
+        assert!(!focus_rect_hits([180.0, 8.0, 300.0, 20.0], viewport));
+        assert!(!focus_rect_hits([1000.0, 40.0, 300.0, 24.0], viewport));
+        // `wanted` itself does not look at focus; `compute` still filters it.
+        assert_eq!(wanted(&doc, &heads, &[]), Some(vec![1]));
     }
 
     #[test]

@@ -21,6 +21,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - Bounded 256 KiB block journal with exact-undo barrier, open-fence canonical
   rescan, stable nested task keys, and a task save queue with Undo for
   buffer-only ticks.
+- Exact stuck-table suppression from the measured header height (O-09) and
+  plain vertical wheel scrolling over the tab strip (T-17).
 - Session schema gains find/filter/pane state, frame clamping, restore flag,
   activation tokens, tear-out follow and dirty-state wake-ups.
 
