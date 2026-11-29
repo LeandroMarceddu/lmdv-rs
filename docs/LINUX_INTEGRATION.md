@@ -1080,7 +1080,7 @@ gio launch ~/.local/share/applications/lmdv.desktop "$PWD/note.md"
 
 ### 7.2 Dev install
 
-Exactly what `scripts/install-md-handler.sh` does. The binary stays in `target/`; the wrapper is the stable entry point. `cargo clean` removes the binary but not the registration; the next launch shows the "No lmdv binary found" dialog until you rebuild.
+Exactly what `scripts/install-md-handler.sh` does. The binary stays in `target/`; the wrapper is the stable entry point. `cargo clean` removes the binary but not the registration; the next launch shows the "No lmdv binary found" dialog until you rebuild or press **Set as default app** from a current binary. `assoc::linux::apply` detects a generated wrapper whose `LMDV_BIN`, `LMDV_FIXED_BIN` and both `target/` candidates are gone, and replaces it with the running executable. A live wrapper and a packaged entry are still reused byte-for-byte.
 
 ### 7.3 `cargo install --path`
 

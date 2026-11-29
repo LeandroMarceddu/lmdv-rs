@@ -5,6 +5,12 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- Setting the default Markdown app from a moved Linux binary now replaces a
+  stale generated wrapper with the running executable instead of reusing an
+  entry whose target was removed by `cargo clean`.
+
 ## [0.12.1] — 2026-11-28
 
 ### Added

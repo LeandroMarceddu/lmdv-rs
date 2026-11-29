@@ -623,6 +623,15 @@
   `--scene update-notice` (fake result, no network). Full gate, Windows and
   macOS `aarch64` checks green.
 
+## Linux default handler — stale wrapper fixed
+
+- Pressing **Set as default app** from a binary outside `target/` now replaces a
+  generated `~/.local/bin/lmdv` launcher that can no longer pick a binary
+  (no `LMDV_BIN`, no fixed binary, no debug/release build). The running
+  executable becomes the `.desktop` `Exec`.
+- A launcher with a live target, and a packaged entry in the XDG data dirs, are
+  still reused byte-for-byte. 22 `assoc::linux` tests cover all three paths.
+
 ## Next up
 
 **Next when work resumes:**
