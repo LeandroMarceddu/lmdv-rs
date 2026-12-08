@@ -36,30 +36,32 @@ fn shown_elements<S>(rt: &Runtime<S>) -> Vec<(String, [i32; 4], Option<String>)>
 fn plain_workspace(tick: &u32, _: &mut Cx<u32>) -> El {
     VIEWS.set(VIEWS.get() + 1);
     SIDES.set(SIDES.get() + 1);
-    let side = col()
-        .key("side")
-        .w(180.0)
-        .h_full()
-        .gap(4.0)
-        .children((0..24).map(|i| text(format!("Side {i}: {tick}")).key(format!("s{i}")).h(18.0)));
+    let side = col().key("side").w(180.0).h_full().gap(4.0).children(
+        (0..24).map(|i| text(format!("Side {i}: {tick}")).key(format!("s{i}")).h(18.0)),
+    );
     let list = col().key("rows").w_full().px(8.0).growth(GrowthSpec::default()).virtual_rows(
         500,
         36.0,
         |_: &u32, i| Cow::Owned(format!("r{i}")),
         |t: &u32, i| {
             BUILT_ROWS.with_borrow_mut(|b| b.push(i));
-            row()
-                .w_full()
-                .h(36.0)
-                .gap(6.0)
-                .children([text(format!("Row {i}")).key("title").grow(1.0), text(format!("v{t}")).key("ver")])
+            row().w_full().h(36.0).gap(6.0).children([
+                text(format!("Row {i}")).key("title").grow(1.0),
+                text(format!("v{t}")).key("ver"),
+            ])
         },
     );
     let footer = text(format!("Footer {tick}")).key("footer").h(28.0);
     row().w_full().h_full().children([
         side,
         col().key("main").grow(1.0).h_full().children([
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list),
             footer,
         ]),
     ])
@@ -137,15 +139,22 @@ fn virtual_remount_reruns_view_when_a_layout_read_of_a_culled_row_changes() {
         );
         col().w_full().h_full().children([
             text(format!("r0={r0_mounted}")).key("status").h(24.0),
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list),
         ])
     }
 
     let mut rt = Runtime::new((), view, (300.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
     while rt.frame(1.0 / 120.0) {}
-    let status =
-        |rt: &Runtime<()>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("status")).and_then(|e| e.text);
+    let status = |rt: &Runtime<()>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("status")).and_then(|e| e.text)
+    };
     assert_eq!(status(&rt).as_deref(), Some("r0=true"));
 
     // Scroll far enough down that `r0` leaves the mounted window; `settle_layout_reads` sees
@@ -159,14 +168,25 @@ fn virtual_remount_reruns_view_when_a_layout_read_of_a_culled_row_changes() {
 fn virtual_remount_preserves_text_selection_across_scrolled_out_rows() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         VIEWS.set(VIEWS.get() + 1);
-        let list = col().key("rows").w_full().selection_group(true).growth(GrowthSpec::default()).virtual_rows(
-            200,
-            32.0,
-            |_: &(), i| Cow::Owned(format!("r{i}")),
-            |_: &(), i| text(format!("Line {i}")).key("txt").selectable(true).h(32.0),
-        );
+        let list = col()
+            .key("rows")
+            .w_full()
+            .selection_group(true)
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                200,
+                32.0,
+                |_: &(), i| Cow::Owned(format!("r{i}")),
+                |_: &(), i| text(format!("Line {i}")).key("txt").selectable(true).h(32.0),
+            );
         col().w_full().h_full().child(
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list),
         )
     }
 
@@ -217,16 +237,26 @@ fn virtual_remount_keeps_view_and_mounted_row_memos_and_evicts_culled_ones() {
             |s: &S, i| {
                 memo(format!("m{i}"), 0u32, || {
                     ROW_MEMO_BUILDS.with_borrow_mut(|b| b.push(i));
-                    row().w_full().h(32.0).on_press(move |s: &mut S| s.clicked = Some(i)).children([
-                        text(format!("Row {i}")).grow(1.0),
-                        crate::text_input(&s.edit, crate::TextStyle::new(13.0, 400.0)).w(60.0),
-                    ])
+                    row()
+                        .w_full()
+                        .h(32.0)
+                        .on_press(move |s: &mut S| s.clicked = Some(i))
+                        .children([
+                            text(format!("Row {i}")).grow(1.0),
+                            crate::text_input(&s.edit, crate::TextStyle::new(13.0, 400.0)).w(60.0),
+                        ])
                 })
             },
         );
         col().w_full().h_full().children([
             header,
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list),
         ])
     }
 
@@ -256,13 +286,25 @@ fn virtual_remount_keeps_view_and_mounted_row_memos_and_evicts_culled_ones() {
     rt.update(|s, _| s.tick += 1);
     rt.frame(1.0 / 120.0);
     assert_eq!(HEADER_BUILDS.get(), 1, "view-level memo survived partial commits");
-    let rebuilt: Vec<usize> =
-        ROW_MEMO_BUILDS.with_borrow_mut(std::mem::take).into_iter().filter(|i| mounted.contains(i)).collect();
+    let rebuilt: Vec<usize> = ROW_MEMO_BUILDS
+        .with_borrow_mut(std::mem::take)
+        .into_iter()
+        .filter(|i| mounted.contains(i))
+        .collect();
     assert!(rebuilt.is_empty(), "mounted row memos survived partial commits, got {rebuilt:?}");
-    // And culled early rows (`0..mounted.start`) were evicted rather than accumulating in MemoCache.
+    // Culled early rows (`0..mounted.start`) are no longer live after partial remounts, and
+    // `rest()` flushes every cold grace-window entry so they never accumulate in MemoCache.
+    let expected_max = rt.commit.virtuals["#0/scroll/rows"].range.len() + 2;
     assert!(
-        rt.commit.memo_len() <= rt.commit.virtuals["#0/scroll/rows"].range.len() + 2,
-        "culled row memos evicted: memo len {}, mounted {:?}",
+        rt.commit.memo_live_len() <= expected_max,
+        "culled row memos left live: live len {}, mounted {:?}",
+        rt.commit.memo_live_len(),
+        rt.commit.virtuals["#0/scroll/rows"].range
+    );
+    rt.rest();
+    assert!(
+        rt.commit.memo_len() <= expected_max,
+        "culled cold row memos flushed on rest: memo len {}, mounted {:?}",
         rt.commit.memo_len(),
         rt.commit.virtuals["#0/scroll/rows"].range
     );
@@ -305,17 +347,25 @@ fn virtual_remount_keeps_live_text_bound_without_running_view() {
             },
         );
         col().w_full().h_full().children([
-            row()
-                .key("bar")
+            row().key("bar").w_full().h(28.0).gap(8.0).children([
+                text("00:00").key("clock").live_text(&s.clock),
+                text(format!("v{}", s.tick)).key("ver"),
+            ]),
+            col()
+                .key("scroll")
                 .w_full()
-                .h(28.0)
-                .gap(8.0)
-                .children([text("00:00").key("clock").live_text(&s.clock), text(format!("v{}", s.tick)).key("ver")]),
-            col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list),
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list),
         ])
     }
 
-    let make = || State { tick: 0, clock: crate::LiveText::new("00:00"), row_badge: crate::LiveText::new("00") };
+    let make = || State {
+        tick: 0,
+        clock: crate::LiveText::new("00:00"),
+        row_badge: crate::LiveText::new("00"),
+    };
     let mut rt = Runtime::new(make(), view, (420.0, 260.0), Env::new(true, 2.0));
     let mut full = Runtime::new(make(), view, (420.0, 260.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -323,8 +373,9 @@ fn virtual_remount_keeps_live_text_bound_without_running_view() {
     while rt.frame(1.0 / 120.0) {}
     while full.frame(1.0 / 120.0) {}
 
-    let clock_info =
-        |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clock")).expect("clock");
+    let clock_info = |rt: &Runtime<State>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("clock")).expect("clock")
+    };
     let initial_clock_rect = clock_info(&rt).rect;
 
     // Publish before scrolling so both staying live_text nodes already carry latched content.
@@ -332,9 +383,7 @@ fn virtual_remount_keeps_live_text_bound_without_running_view() {
         s.clock.set("00:01");
         s.row_badge.set("b1");
     }
-    let (views_ran, _) = take_views(|| {
-        rt.frame(1.0 / 120.0);
-    });
+    let (views_ran, _) = take_views(|| { rt.frame(1.0 / 120.0); });
     assert_eq!(views_ran, 0);
     full.frame(1.0 / 120.0);
     assert_eq!(clock_info(&rt).text.as_deref(), Some("00:01"));
@@ -372,9 +421,7 @@ fn virtual_remount_keeps_live_text_bound_without_running_view() {
         s.row_badge.set("b3");
     }
     assert!(rt.live_pending(), "live_text subscription survived remounts");
-    let (views_ran, _) = take_views(|| {
-        rt.frame(1.0 / 120.0);
-    });
+    let (views_ran, _) = take_views(|| { rt.frame(1.0 / 120.0); });
     assert_eq!(views_ran, 0);
     full.frame(1.0 / 120.0);
     assert_eq!(clock_info(&rt).text.as_deref(), Some("09:59"));
@@ -382,9 +429,7 @@ fn virtual_remount_keeps_live_text_bound_without_running_view() {
 
     // A state mutation still runs view once and stays in sync.
     rt.update(|s, _| s.tick = 1);
-    let (views_ran, _) = take_views(|| {
-        rt.frame(1.0 / 120.0);
-    });
+    let (views_ran, _) = take_views(|| { rt.frame(1.0 / 120.0); });
     assert_eq!(views_ran, 1);
     full.update(|s, _| s.tick = 1);
     full.frame(1.0 / 120.0);
@@ -433,6 +478,7 @@ fn scroll_requests_past_mounted_rows_remount_once_without_running_view() {
 
     let step = 1250.0f32;
     let steps = 10usize;
+    #[allow(clippy::type_complexity)]
     let run = |mut ask: Box<dyn FnMut(&mut Runtime<S>, usize)>| {
         #[cfg(debug_assertions)]
         let _ = crate::tooling::perf_warn::take_log();
@@ -450,17 +496,20 @@ fn scroll_requests_past_mounted_rows_remount_once_without_running_view() {
         }
         let settle_views = rt.state.views.get() - v_before_settle;
         #[cfg(debug_assertions)]
-        let warnings: Vec<_> =
-            crate::tooling::perf_warn::take_log().into_iter().filter(|l| l.contains("an instant scroll")).collect();
+        let warnings: Vec<_> = crate::tooling::perf_warn::take_log()
+            .into_iter()
+            .filter(|l| l.contains("an instant scroll"))
+            .collect();
         #[cfg(not(debug_assertions))]
         let warnings: Vec<String> = Vec::new();
         (counts, settle_views, offset(&rt), top_row(&rt), shown_elements(&rt), warnings)
     };
 
-    let (wheel_counts, wheel_settle_views, wheel_off, wheel_top, wheel_shown, _) = run(Box::new(move |rt, _| {
-        rt.pointer_move(150.0, 200.0);
-        rt.wheel(150.0, 200.0, -step);
-    }));
+    let (wheel_counts, wheel_settle_views, wheel_off, wheel_top, wheel_shown, _) =
+        run(Box::new(move |rt, _| {
+            rt.pointer_move(150.0, 200.0);
+            rt.wheel(150.0, 200.0, -step);
+        }));
     let (inst_counts, inst_settle_views, inst_off, inst_top, inst_shown, inst_warnings) =
         run(Box::new(move |rt, i| {
             rt.update_if(|_, tx| {
@@ -468,12 +517,13 @@ fn scroll_requests_past_mounted_rows_remount_once_without_running_view() {
                 false
             });
         }));
-    let (glide_counts, glide_settle_views, glide_off, glide_top, glide_shown, _) = run(Box::new(move |rt, i| {
-        rt.update_if(|_, tx| {
-            tx.scroll_to_with("vp", 0.0, step * (i + 1) as f32, crate::Spring::new(0.18, 0.0));
-            false
-        });
-    }));
+    let (glide_counts, glide_settle_views, glide_off, glide_top, glide_shown, _) =
+        run(Box::new(move |rt, i| {
+            rt.update_if(|_, tx| {
+                tx.scroll_to_with("vp", 0.0, step * (i + 1) as f32, crate::Spring::new(0.18, 0.0));
+                false
+            });
+        }));
 
     let expected_counts = vec![(1, 0); steps];
     assert_eq!(wheel_counts, expected_counts, "wheel baseline");
@@ -506,13 +556,7 @@ fn scroll_requests_on_variable_height_virtual_list_land_exact_without_running_vi
                     20.0,
                     |_: &S, i| Cow::Owned(format!("r{i}")),
                     |_: &S, i| {
-                        let h = if i >= 950 {
-                            60.0
-                        } else if i % 5 == 0 {
-                            34.0
-                        } else {
-                            20.0
-                        };
+                        let h = if i >= 950 { 60.0 } else if i % 5 == 0 { 34.0 } else { 20.0 };
                         el().w_full().h(h)
                     },
                 ),
@@ -533,15 +577,9 @@ fn scroll_requests_on_variable_height_virtual_list_land_exact_without_running_vi
     let (mut rt, mut full) = (make(), make());
     full.commit.set_reuse_scale(f32::NAN);
     let v0 = rt.state.views.get();
-    rt.update_if(|_, tx| {
-        tx.scroll_key_to("r500", 40.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_key_to("r500", 40.0); false });
     rt.frame(0.016);
-    full.update_if(|_, tx| {
-        tx.scroll_key_to("r500", 40.0);
-        false
-    });
+    full.update_if(|_, tx| { tx.scroll_key_to("r500", 40.0); false });
     full.frame(0.016);
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_key_to must not run view");
     assert_eq!(offset(&rt), offset(&full), "scroll_key_to lands at the exact same offset");
@@ -552,15 +590,9 @@ fn scroll_requests_on_variable_height_virtual_list_land_exact_without_running_vi
     let (mut rt, mut full) = (make(), make());
     full.commit.set_reuse_scale(f32::NAN);
     let v0 = rt.state.views.get();
-    rt.update_if(|_, tx| {
-        tx.scroll_to_instant("vp", 0.0, 99_999.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_to_instant("vp", 0.0, 99_999.0); false });
     rt.frame(0.016);
-    full.update_if(|_, tx| {
-        tx.scroll_to_instant("vp", 0.0, 99_999.0);
-        false
-    });
+    full.update_if(|_, tx| { tx.scroll_to_instant("vp", 0.0, 99_999.0); false });
     full.frame(0.016);
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_to_instant to end must not run view");
     assert_eq!(offset(&rt), offset(&full), "scroll_to_instant lands at the exact measured bottom");
@@ -571,15 +603,9 @@ fn scroll_requests_on_variable_height_virtual_list_land_exact_without_running_vi
     let (mut rt, mut full) = (make(), make());
     full.commit.set_reuse_scale(f32::NAN);
     let v0 = rt.state.views.get();
-    rt.update_if(|_, tx| {
-        tx.scroll_to_bottom_instant("vp");
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_to_bottom_instant("vp"); false });
     rt.frame(0.016);
-    full.update_if(|_, tx| {
-        tx.scroll_to_bottom_instant("vp");
-        false
-    });
+    full.update_if(|_, tx| { tx.scroll_to_bottom_instant("vp"); false });
     full.frame(0.016);
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_to_bottom_instant must not run view");
     assert_eq!(offset(&rt), offset(&full), "scroll_to_bottom_instant lands at the exact measured bottom");
@@ -611,7 +637,10 @@ fn two_scoped_virtual_lists() -> Runtime<ScopedListsState> {
     }
     fn view(s: &ScopedListsState, _: &mut Cx<ScopedListsState>) -> El {
         s.views.set(s.views.get() + 1);
-        row().w_full().h_full().children([pane("pane-a", "scroll-a", "list-a"), pane("pane-b", "scroll-b", "list-b")])
+        row().w_full().h_full().children([
+            pane("pane-a", "scroll-a", "list-a"),
+            pane("pane-b", "scroll-b", "list-b"),
+        ])
     }
     let mut rt = Runtime::new(ScopedListsState::default(), view, (400.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -634,10 +663,7 @@ fn scroll_key_to_scoped_unmounted_virtual_row_mounts_target_list_without_running
     let _ = crate::tooling::perf_warn::take_log();
     let mut rt = two_scoped_virtual_lists();
     let (c0, v0) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_key_to("list-b/row-500", 40.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_key_to("list-b/row-500", 40.0); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c0, 1, "scroll_key_to must remount once");
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_key_to must not run view");
@@ -647,10 +673,7 @@ fn scroll_key_to_scoped_unmounted_virtual_row_mounts_target_list_without_running
     assert!((row.rect[1] - 40.0).abs() < 0.01, "row-500 anchored at y=40: {:?}", row.rect);
 
     let (c1, v1) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_key_to("list-b/row-750/mark", 40.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_key_to("list-b/row-750/mark", 40.0); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c1, 1, "scroll_key_to scope/row/mark must remount once");
     assert_eq!(rt.state.views.get() - v1, 0, "scroll_key_to scope/row/mark must not run view");
@@ -682,10 +705,7 @@ fn scroll_key_center_at_scoped_unmounted_virtual_row_mounts_target_list_without_
     let _ = crate::tooling::perf_warn::take_log();
     let mut rt = two_scoped_virtual_lists();
     let (c0, v0) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_key_center_at("list-b/row-500", 100.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_key_center_at("list-b/row-500", 100.0); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c0, 1, "scroll_key_center_at must remount once");
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_key_center_at must not run view");
@@ -695,10 +715,7 @@ fn scroll_key_center_at_scoped_unmounted_virtual_row_mounts_target_list_without_
     assert!((mid - 100.0).abs() < 0.5, "row-500 midpoint at y=100: {:?}", row.rect);
 
     let (c1, v1) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_key_center_at("list-b/row-750/mark", 100.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_key_center_at("list-b/row-750/mark", 100.0); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c1, 1, "scroll_key_center_at scope/row/mark must remount once");
     assert_eq!(rt.state.views.get() - v1, 0, "scroll_key_center_at scope/row/mark must not run view");
@@ -717,10 +734,7 @@ fn scroll_key_center_at_scoped_unmounted_virtual_row_mounts_target_list_without_
 fn scroll_into_view_scoped_unmounted_virtual_row_mark_mounts_target_list_without_running_view() {
     let mut rt = two_scoped_virtual_lists();
     let (c0, v0) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_into_view("list-b/row-500/mark");
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_into_view("list-b/row-500/mark"); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c0, 1, "scroll_into_view must remount once");
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_into_view must not run view");
@@ -733,10 +747,7 @@ fn scroll_into_view_scoped_unmounted_virtual_row_mark_mounts_target_list_without
 fn scroll_into_view_in_scoped_unmounted_virtual_row_mark_mounts_target_list_without_running_view() {
     let mut rt = two_scoped_virtual_lists();
     let (c0, v0) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_into_view_in("pane-b", "list-b/row-500/mark");
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_into_view_in("pane-b", "list-b/row-500/mark"); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c0, 1, "scroll_into_view_in must remount once");
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_into_view_in must not run view");
@@ -749,15 +760,8 @@ fn scroll_into_view_in_scoped_unmounted_virtual_row_mark_mounts_target_list_with
 fn scroll_center_scoped_unmounted_virtual_row_mark_mounts_target_list_without_running_view() {
     let mut rt = two_scoped_virtual_lists();
     let v0 = rt.state.views.get();
-    rt.update_if(|_, tx| {
-        tx.scroll_center("list-b/row-500/mark");
-        false
-    });
-    for _ in 0..600 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
-    }
+    rt.update_if(|_, tx| { tx.scroll_center("list-b/row-500/mark"); false });
+    for _ in 0..600 { if !rt.frame(1.0 / 60.0) { break; } }
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_center must not run view");
     assert_eq!(scroll_offset_of(&rt, "scroll-a"), 0.0, "list-a must stay at top");
     let mark = element_with_suffix(&rt, "list-b/row-500/mark").expect("list-b/row-500/mark mounted");
@@ -769,15 +773,8 @@ fn scroll_center_scoped_unmounted_virtual_row_mark_mounts_target_list_without_ru
 fn scroll_center_in_scoped_unmounted_virtual_row_mark_mounts_target_list_without_running_view() {
     let mut rt = two_scoped_virtual_lists();
     let v0 = rt.state.views.get();
-    rt.update_if(|_, tx| {
-        tx.scroll_center_in("pane-b", "list-b/row-500/mark");
-        false
-    });
-    for _ in 0..600 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
-    }
+    rt.update_if(|_, tx| { tx.scroll_center_in("pane-b", "list-b/row-500/mark"); false });
+    for _ in 0..600 { if !rt.frame(1.0 / 60.0) { break; } }
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_center_in must not run view");
     assert_eq!(scroll_offset_of(&rt, "scroll-a"), 0.0, "list-a must stay at top");
     let mark = element_with_suffix(&rt, "list-b/row-500/mark").expect("list-b/row-500/mark mounted");
@@ -789,10 +786,7 @@ fn scroll_center_in_scoped_unmounted_virtual_row_mark_mounts_target_list_without
 fn scroll_center_in_instant_scoped_unmounted_virtual_row_mark_mounts_target_list_without_running_view() {
     let mut rt = two_scoped_virtual_lists();
     let (c0, v0) = (rt.stats.commits, rt.state.views.get());
-    rt.update_if(|_, tx| {
-        tx.scroll_center_in_instant("pane-b", "list-b/row-500/mark");
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_center_in_instant("pane-b", "list-b/row-500/mark"); false });
     rt.frame(0.016);
     assert_eq!(rt.stats.commits - c0, 1, "scroll_center_in_instant must remount once");
     assert_eq!(rt.state.views.get() - v0, 0, "scroll_center_in_instant must not run view");

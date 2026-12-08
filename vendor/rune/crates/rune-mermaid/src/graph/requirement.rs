@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use rune::Color;
 
 use crate::canvas::Scene;
-use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::draw::{Dir, DrawNode, Edge, Head, Line, class_box, draw_layered};
+use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::layered::Spacing;
 use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle, StyleSheet, clean_quoted, parse_style_props, word};
 
@@ -161,13 +161,8 @@ fn title_case(s: &str) -> String {
 const SPACING: Spacing = Spacing { node: 40.0, rank: 56.0, cluster: 16.0 };
 
 pub(crate) fn draw(d: &Requirements, paint: &DiagramStyle, hover: Option<(Hover, Color)>) -> Option<Scene> {
-    let nodes: Vec<DrawNode> = d
-        .nodes
-        .iter()
-        .map(|r| {
-            class_box((!r.kind.is_empty()).then_some(r.kind.as_str()), &r.name, &r.fields, &[], None, r.style, paint)
-        })
-        .collect();
+    let nodes: Vec<DrawNode> =
+        d.nodes.iter().map(|r| class_box((!r.kind.is_empty()).then_some(r.kind.as_str()), &r.name, &r.fields, &[], None, r.style, paint)).collect();
     draw_layered(d.dir, &nodes, &d.edges, &[], &SPACING, paint, hover)
 }
 

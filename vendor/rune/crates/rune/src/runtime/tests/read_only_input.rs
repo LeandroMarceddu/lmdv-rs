@@ -4,8 +4,8 @@
 use accesskit::{Action as Ak, ActionData, TextPosition, TextSelection};
 
 use crate::{
-    Block, ClipboardContent, Color, Cx, El, Env, Ime, Key, KeyEvent, Mods, PopupEntry, Runtime, TextEdit, TextStyle,
-    col, row, text_input,
+    Block, ClipboardContent, Color, Cx, El, Env, Ime, Key, KeyEvent, Mods, PopupEntry, Runtime,
+    TextEdit, TextStyle, col, row, text_input,
 };
 
 fn style() -> TextStyle {
@@ -25,10 +25,7 @@ fn cmd(c: char) -> KeyEvent {
 }
 
 fn cmd_shift(c: char) -> KeyEvent {
-    KeyEvent {
-        key: Key::Command(c),
-        mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), shift: true, ..Mods::default() },
-    }
+    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), shift: true, ..Mods::default() } }
 }
 
 fn click_key<S: 'static>(rt: &mut Runtime<S>, key: &str) {
@@ -98,10 +95,8 @@ fn read_only_field_has_caret_navigation_selection_and_copy_while_refusing_edits_
     let mut ro = TextEdit::new("Read-only").rich();
     // Seed undo history so Cmd/Ctrl+Z would mutate if unblocked.
     ro.set_caret(ro.text.len());
-    ro.insert(
-        "
-second line",
-    );
+    ro.insert("
+second line");
     ro.set_caret(0);
 
     let board = crate::clipboard::memory();
@@ -261,7 +256,12 @@ fn read_only_field_in_code_block_tabs_focus_instead_of_inserting_tab() {
     code.set_block(Block::Code);
     code.set_caret(code.text.len());
     code.focused = true;
-    let mut rt = Runtime::new(State { code, after: TextEdit::new("") }, view, (320.0, 140.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        State { code, after: TextEdit::new("") },
+        view,
+        (320.0, 140.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
 
     // Right at end of trailing code block must not append a paragraph.
@@ -303,7 +303,12 @@ fn read_only_field_menu_disables_cut_and_paste_omits_spellcheck_and_keeps_copy()
     let mut ro = TextEdit::new("teh value");
     ro.focused = true;
     ro.set_selection(0, 3);
-    let mut rt = Runtime::new(State { ro, spellcheck: true }, view, (300.0, 100.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        State { ro, spellcheck: true },
+        view,
+        (300.0, 100.0),
+        Env::new(true, 1.0),
+    );
     rt.use_clipboard(&board);
     rt.frame(0.0);
 
@@ -360,14 +365,20 @@ fn read_only_a11y_node_and_actions_allow_focus_and_selection_but_block_value_edi
                     .on_edit(|s: &mut State| &mut s.direct),
             )
             .child(
-                row().key("wrap").role("textbox").read_only(true).w(260.0).h(30.0).child(
-                    text_input(&s.wrapped, style())
-                        .key("wrapped")
-                        .label("Wrapped read-only")
-                        .w(240.0)
-                        .h(30.0)
-                        .on_edit(|s: &mut State| &mut s.wrapped),
-                ),
+                row()
+                    .key("wrap")
+                    .role("textbox")
+                    .read_only(true)
+                    .w(260.0)
+                    .h(30.0)
+                    .child(
+                        text_input(&s.wrapped, style())
+                            .key("wrapped")
+                            .label("Wrapped read-only")
+                            .w(240.0)
+                            .h(30.0)
+                            .on_edit(|s: &mut State| &mut s.wrapped),
+                    ),
             )
             .child(
                 text_input(&s.disabled_ro, style())
@@ -446,7 +457,12 @@ fn read_only_field_keeps_web_editing_proxy_inactive_and_rejects_web_edits() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         col().w_full().h_full().child(
-            text_input(&s.ro, style()).key("ro").w(240.0).h(32.0).read_only(true).on_edit(|s: &mut State| &mut s.ro),
+            text_input(&s.ro, style())
+                .key("ro")
+                .w(240.0)
+                .h(32.0)
+                .read_only(true)
+                .on_edit(|s: &mut State| &mut s.ro),
         )
     }
 
@@ -513,7 +529,10 @@ fn read_only_field_supports_pointer_drag_double_click_empty_edge_and_zero_commit
     }
 
     let mut rt = Runtime::new(
-        State { ro: TextEdit::new("alpha beta gamma"), empty: TextEdit::new("") },
+        State {
+            ro: TextEdit::new("alpha beta gamma"),
+            empty: TextEdit::new(""),
+        },
         view,
         (300.0, 120.0),
         Env::new(true, 1.0),

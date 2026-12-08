@@ -64,12 +64,12 @@ impl BenchCanvas {
             .fill(Color { r: 0.14, g: 0.16, b: 0.20, a: 1.0 })
             .border(1.0, Color { r: 0.28, g: 0.32, b: 0.38, a: 1.0 })
             .child(text(&node.title).font(TextStyle::new(12.0, 600.0)).color(Color::WHITE))
-            .child(text("").live_text(&node.progress).font(TextStyle::new(11.0, 400.0)).color(Color {
-                r: 0.7,
-                g: 0.8,
-                b: 0.9,
-                a: 1.0,
-            }))
+            .child(
+                text("")
+                    .live_text(&node.progress)
+                    .font(TextStyle::new(11.0, 400.0))
+                    .color(Color { r: 0.7, g: 0.8, b: 0.9, a: 1.0 }),
+            )
     }
 }
 
@@ -183,6 +183,10 @@ fn main() {
         println!(
             "  full view rebuild:     p50={fp50:.3} ms (runs {f_p50:.3?})  p95={fp95:.3} ms  view_runs={f_views}  item_builds={f_builds}"
         );
-        println!("  speedup: {:.2}x (p50), {:.2}x (p95)", fp50 / rp50.max(1e-9), fp95 / rp95.max(1e-9),);
+        println!(
+            "  speedup: {:.2}x (p50), {:.2}x (p95)",
+            fp50 / rp50.max(1e-9),
+            fp95 / rp95.max(1e-9),
+        );
     }
 }

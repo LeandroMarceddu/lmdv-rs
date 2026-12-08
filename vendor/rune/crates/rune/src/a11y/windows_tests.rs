@@ -6,14 +6,15 @@ use std::sync::Arc;
 use accesskit::{Action as Ak, ActionRequest, TreeId};
 use accesskit_windows::{LPARAM, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    OBJID_CLIENT, WA_ACTIVE, WA_CLICKACTIVE, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_KILLFOCUS, WM_SETFOCUS,
+    OBJID_CLIENT, WA_ACTIVE, WA_CLICKACTIVE, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_KILLFOCUS,
+    WM_SETFOCUS,
 };
 
 use super::{
-    FocusEffect, FocusEvent, HostFocus, NativeFocus, SharedState, flush_pending_focus, focus_event_for_message,
-    handle_focus_message, step, update_with,
+    FocusEffect, FocusEvent, HostFocus, NativeFocus, SharedState, flush_pending_focus,
+    focus_event_for_message, handle_focus_message, step, update_with,
 };
-use crate::a11y::{AccessibilityLink, Actions, Activation};
+use crate::a11y::{Actions, Activation, AccessibilityLink};
 use crate::machine::Effects;
 use crate::{Cx, El, Env, Runtime, TextEdit, col, row, text, text_input};
 
@@ -24,25 +25,9 @@ struct Form {
 }
 
 fn form_view(s: &Form, _: &mut Cx<Form>) -> El {
-    col()
-        .w_full()
-        .gap(8.0)
-        .child(
-            row()
-                .key("save")
-                .role("button")
-                .focusable(true)
-                .on_press(|s: &mut Form| s.presses += 1)
-                .child(text("Save")),
-        )
-        .child(
-            text_input(&s.name, crate::tok::type_::BODY)
-                .key("name")
-                .label("Name")
-                .single_line()
-                .w(200.0)
-                .on_edit(|s: &mut Form| &mut s.name),
-        )
+    col().w_full().gap(8.0)
+        .child(row().key("save").role("button").focusable(true).on_press(|s: &mut Form| s.presses += 1).child(text("Save")))
+        .child(text_input(&s.name, crate::tok::type_::BODY).key("name").label("Name").single_line().w(200.0).on_edit(|s: &mut Form| &mut s.name))
 }
 
 fn form_rt() -> Runtime<Form> {
@@ -77,13 +62,7 @@ fn make_shared(hwnd: isize, native: NativeFocus) -> (SharedState, AccessibilityL
     (shared, link)
 }
 
-fn activate_tree(
-    shared: &SharedState,
-    hwnd: isize,
-    link: &mut AccessibilityLink,
-    rt: &mut Runtime<Form>,
-    sample: &impl Fn(isize) -> NativeFocus,
-) -> usize {
+fn activate_tree(shared: &SharedState, hwnd: isize, link: &mut AccessibilityLink, rt: &mut Runtime<Form>, sample: &impl Fn(isize) -> NativeFocus) -> usize {
     // Transition AccessKit from Inactive -> Placeholder as WM_GETOBJECT does, without calling
     // UiaReturnRawElementProvider on a synthetic HWND.
     let result = {

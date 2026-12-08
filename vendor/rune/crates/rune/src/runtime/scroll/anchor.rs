@@ -10,16 +10,9 @@ impl requests::ScrollTables {
     /// revealing one.
     pub(super) fn anchor_holds(&self, nodes: &[Node], s: usize) -> bool {
         let path = &nodes[s].path;
-        if self.requests.owns(path) {
-            return false;
-        }
+        if self.requests.owns(path) { return false; }
         self.scrolls.get(&nodes[s].id).is_some_and(|st| {
-            st.offset > 0.5
-                && !st.pinned()
-                && !st.scrolling()
-                && !st.direct()
-                && st.coast() == 0.0
-                && st.glide().is_none()
+            st.offset > 0.5 && !st.pinned() && !st.scrolling() && !st.direct() && st.coast() == 0.0 && st.glide().is_none()
         })
     }
 }
@@ -43,18 +36,12 @@ impl RuntimeCore {
     /// element stays put when content above it changes. Explicit `Tx::keep_on_screen` entries
     /// arrive right after in `capture_keeps` and replace these on the same viewport.
     pub(in crate::runtime) fn capture_anchor_keeps(&mut self) {
-        if !self.tree.built || self.paint.drawn.len() != self.tree.nodes.len() {
-            return;
-        }
+        if !self.tree.built || self.paint.drawn.len() != self.tree.nodes.len() { return; }
         let mut keeps = Vec::new();
         for s in 0..self.tree.nodes.len() {
             let n = &self.tree.nodes[s];
-            if !n.scroll_edges.anchor || n.scroll_edges.no_anchor || !n.scroll_axes.y() {
-                continue;
-            }
-            if !self.scroll.anchor_holds(&self.tree.nodes, s) {
-                continue;
-            }
+            if !n.scroll_edges.anchor || n.scroll_edges.no_anchor || !n.scroll_axes.y() { continue; }
+            if !self.scroll.anchor_holds(&self.tree.nodes, s) { continue; }
             let candidates = self.anchor_candidates(s);
             let Some((&first, rest)) = candidates.split_first() else { continue };
             let fallbacks = rest.iter().map(|&i| self.build_keep_candidate(i, s)).collect();
@@ -110,12 +97,8 @@ impl RuntimeCore {
             while j < self.tree.nodes.len() && self.tree.nodes[j].parent.is_some_and(|p| p >= child) {
                 j += 1;
             }
-            if self.tree.nodes[child].parent != Some(parent) {
-                continue;
-            }
-            if !self.anchor_candidate_ok(child, top, bottom) {
-                continue;
-            }
+            if self.tree.nodes[child].parent != Some(parent) { continue; }
+            if !self.anchor_candidate_ok(child, top, bottom) { continue; }
 
             let is_virtual = self.commit.virtuals.contains_key(&self.tree.nodes[child].path);
             let inner_scroller = self.tree.nodes[child].scroll.is_some() && self.tree.nodes[child].scroll_axes.y();
@@ -125,8 +108,9 @@ impl RuntimeCore {
             if is_virtual {
                 if starts_above && has_children {
                     let before = out.len();
-                    let owned_by_virtual =
-                        self.collect_anchor_candidates(child, top, bottom, VirtualDepth::InList, depth_left - 1, out);
+                    let owned_by_virtual = self.collect_anchor_candidates(
+                        child, top, bottom, VirtualDepth::InList, depth_left - 1, out,
+                    );
                     if out.len() > before {
                         return false;
                     }
@@ -142,7 +126,9 @@ impl RuntimeCore {
             if depth == VirtualDepth::InList {
                 if starts_above && has_children {
                     let before = out.len();
-                    self.collect_anchor_candidates(child, top, bottom, VirtualDepth::InsideRow, depth_left - 1, out);
+                    self.collect_anchor_candidates(
+                        child, top, bottom, VirtualDepth::InsideRow, depth_left - 1, out,
+                    );
                     if out.len() > before {
                         return false;
                     }
@@ -152,7 +138,9 @@ impl RuntimeCore {
 
             if starts_above && has_children {
                 let before = out.len();
-                let owned_by_virtual = self.collect_anchor_candidates(child, top, bottom, depth, depth_left - 1, out);
+                let owned_by_virtual = self.collect_anchor_candidates(
+                    child, top, bottom, depth, depth_left - 1, out,
+                );
                 if owned_by_virtual && out.len() == before {
                     return true;
                 }

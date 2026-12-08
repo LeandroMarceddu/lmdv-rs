@@ -4,6 +4,8 @@
 use rune::{Align, Cx, El, Env, Runtime, Side, col, el};
 use rune_kit::{Kit, PopupItem, PopupList, root};
 
+use crate::support::settle;
+
 struct S {
     ids: Vec<String>,
     padding: Option<f32>,
@@ -42,16 +44,9 @@ fn settled(items: &[&str]) -> Runtime<S> {
 }
 
 fn settled_with(items: &[&str], animate: bool) -> Runtime<S> {
-    let mut rt = Runtime::new(
-        S { ids: ids(items), padding: None, row_radius: None, animate },
-        view,
-        (600.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { ids: ids(items), padding: None, row_radius: None, animate }, view, (600.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    settle(&mut rt, 1.0 / 120.0, 60);
     rt
 }
 
@@ -76,13 +71,7 @@ fn grows_without_overshoot(rt: &mut Runtime<S>) {
         let lowest = track.iter().copied().fold(f32::MAX, f32::min);
         let end = *track.last().unwrap();
         for (f, pair) in track.windows(2).enumerate() {
-            assert!(
-                pair[1] <= pair[0] + 0.05,
-                "{key} sank {:.2} -> {:.2} at frame {}: {track:?}",
-                pair[0],
-                pair[1],
-                f + 1
-            );
+            assert!(pair[1] <= pair[0] + 0.05, "{key} sank {:.2} -> {:.2} at frame {}: {track:?}", pair[0], pair[1], f + 1);
         }
         assert!(end - lowest < 0.05, "{key} rose {:.1} pt past its slot", end - lowest);
     }
@@ -111,9 +100,7 @@ fn rows_rise_to_their_slots_while_filtered_out_rows_still_leave() {
 fn rows_rise_to_their_slots_when_nothing_is_leaving() {
     let mut rt = settled(&SIX);
     rt.update(|s, _| s.ids = ids(&["a1"]));
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    settle(&mut rt, 1.0 / 120.0, 120);
     assert!(rt.presented("p-option-a2").is_none());
     grows_without_overshoot(&mut rt);
 }
@@ -133,9 +120,7 @@ fn swaps_rows_and_height_at_once(animate: bool) {
     let mut rt = settled_with(&SIX, animate);
     rt.update(|s, tx| {
         s.ids = ids(&["a1"]);
-        if animate {
-            tx.instant();
-        }
+        if animate { tx.instant(); }
     });
     rt.frame(1.0 / 120.0);
     for id in ["a0", "a2", "a3", "a4", "a5"] {
@@ -147,9 +132,7 @@ fn swaps_rows_and_height_at_once(animate: bool) {
 
     rt.update(|s, tx| {
         s.ids = ids(&TEN);
-        if animate {
-            tx.instant();
-        }
+        if animate { tx.instant(); }
     });
     rt.frame(1.0 / 120.0);
     assert!((y(&rt, "p-content") - 104.0).abs() < 0.05, "popover top {}", y(&rt, "p-content"));
@@ -169,12 +152,7 @@ fn padding_and_row_radius_default_to_4_and_follow_their_builders() {
     assert!((r.rect[0] - c[0] - 4.0).abs() < 0.05 && (r.rect[1] - c[1] - 4.0).abs() < 0.05);
     assert!((c[3] - (6.0 * 28.0 + 8.0)).abs() < 0.05);
 
-    let mut rt = Runtime::new(
-        S { ids: ids(&SIX), padding: Some(6.0), row_radius: Some(6.0), animate: false },
-        view,
-        (600.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { ids: ids(&SIX), padding: Some(6.0), row_radius: Some(6.0), animate: false }, view, (600.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let (c, r) = (content(&rt), row(&rt));
     assert_eq!(r.radius, 6.0);
@@ -188,16 +166,9 @@ fn padding_and_row_radius_default_to_4_and_follow_their_builders() {
 /// clipped away.
 fn settled_long() -> Runtime<S> {
     let ids = (0..60).map(|i| format!("a{i}")).collect();
-    let mut rt = Runtime::new(
-        S { ids, padding: None, row_radius: None, animate: true },
-        view,
-        (600.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { ids, padding: None, row_radius: None, animate: true }, view, (600.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    settle(&mut rt, 1.0 / 120.0, 60);
     rt
 }
 
@@ -223,8 +194,6 @@ fn rows_a_filter_brings_into_view_fade_in() {
     rt.frame(1.0 / 120.0);
     let (_, opacity) = rt.presented("p-option-a50").expect("the filter brings it into view");
     assert!(opacity < 0.9, "it enters as its leaving neighbours exit, not at full opacity: {opacity}");
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    settle(&mut rt, 1.0 / 120.0, 60);
     assert!(rt.presented("p-option-a50").unwrap().1 > 0.99);
 }

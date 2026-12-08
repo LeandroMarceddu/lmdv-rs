@@ -3,6 +3,32 @@ use zeroize::Zeroize;
 
 use crate::{Mods, PhysicalKeyCode};
 
+/// A pending platform menu or window fallback action that Rune will run if no handler consumes
+/// the current key press.
+///
+/// Returned by [`Tx::key_fallback`](crate::Tx::key_fallback) inside
+/// [`El::on_physical_input`](crate::El::on_physical_input) and key handlers
+/// (`App::on_key_capture`, `El::on_key_preview`, `El::on_key`, `El::on_input_key`, `App::on_key`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum KeyFallback {
+    /// Standard window close (macOS `Window › Close` / `⌘W` under
+    /// [`App::standard_menus`](crate::App::standard_menus), including clicks on the menu item
+    /// and System Settings shortcut remaps; Windows `Alt+F4` when the close button is enabled).
+    /// Only fires on the initial press, not repeats.
+    Close,
+    /// Standard window minimize (`Window › Minimize`, macOS `⌘M` under
+    /// [`App::standard_menus`](crate::App::standard_menus)), including clicks on the menu item
+    /// and System Settings shortcut remaps. Only fires on the initial press, not repeats.
+    Minimize,
+    /// An app menu item marked [`MenuItem::keys_first`](crate::MenuItem::keys_first) (macOS and
+    /// Windows). Fires on repeats too when the host repeats the menu item.
+    Menu,
+    /// The platform window system menu (`Alt+Space` on Windows and Linux when supported). Only
+    /// fires on the initial press, not repeats.
+    WindowMenu,
+}
+
 /// A hardware key, a modifier change, or the window losing focus.
 #[derive(Clone, Debug)]
 pub enum PhysicalInput {
@@ -29,9 +55,7 @@ pub enum PhysicalInput {
 
 impl Drop for PhysicalInput {
     fn drop(&mut self) {
-        if let Self::Key { text: Some(text), .. } = self {
-            text.zeroize();
-        }
+        if let Self::Key { text: Some(text), .. } = self { text.zeroize(); }
     }
 }
 
@@ -41,12 +65,18 @@ pub(crate) type FocusLostFn = std::rc::Rc<dyn Fn(crate::states::States<'_>, &mut
 impl crate::El {
     /// Receives physical keys before logical editing, app shortcuts and focus navigation.
     /// Return true to consume the event. FocusLost also arrives on window deactivation.
-    pub fn on_physical_input<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, &PhysicalInput, &mut crate::Tx) -> bool + 'static,
-    ) -> Self {
-        self.cold_mut().focus.physical =
-            Some(std::rc::Rc::new(move |state, event, tx| state.cast::<S>().is_some_and(|s| f(s, event, tx))));
+    ///
+    /// Returning `true` also intercepts keys Rune is handing over for a pending window or menu
+    /// fallback action (macOS `App::standard_menus` Close/Minimize including menu clicks and
+    /// System Settings remaps, Windows `Alt+F4` Close, `MenuItem::keys_first` shortcuts, and
+    /// `Alt+Space` window menu).
+    /// Check [`Tx::key_fallback`](crate::Tx::key_fallback) and return `false` to let those
+    /// actions fall through while still consuming ordinary keys.
+    pub fn on_physical_input<S: 'static>(mut self,
+        f: impl Fn(&mut S, &PhysicalInput, &mut crate::Tx) -> bool + 'static) -> Self {
+        self.cold_mut().focus.physical = Some(std::rc::Rc::new(move |state, event, tx| {
+            state.cast::<S>().is_some_and(|s| f(s, event, tx))
+        }));
         self
     }
     /// Called when this element has focus and loses it: the window deactivating (another app,
@@ -64,9 +94,7 @@ impl crate::El {
     /// ```
     pub fn on_focus_lost<S: 'static>(mut self, f: impl Fn(&mut S, &mut crate::Tx) + 'static) -> Self {
         self.cold_mut().focus.focus_lost = Some(std::rc::Rc::new(move |state, tx| {
-            if let Some(s) = state.cast::<S>() {
-                f(s, tx);
-            }
+            if let Some(s) = state.cast::<S>() { f(s, tx); }
         }));
         self
     }

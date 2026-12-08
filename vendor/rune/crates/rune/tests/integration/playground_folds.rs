@@ -27,9 +27,7 @@ fn playground() -> Playground<Real> {
 }
 
 fn runtime(playground: Playground<Real>) -> Runtime<Real> {
-    App::new(AppSpec::new("folds", (800.0, 500.0), Real::default, real))
-        .playground(playground)
-        .headless_runtime((800.0, 500.0), Env::new(false, 1.0))
+    App::new(AppSpec::new("folds", (800.0, 500.0), Real::default, real)).playground(playground).headless_runtime((800.0, 500.0), Env::new(false, 1.0))
 }
 
 /// Whether the list shows a row keyed `key`.
@@ -82,17 +80,9 @@ fn folds_loads_once_and_saves_each_change() {
     assert!(!shown(&rt, "playground-item-0") && shown(&rt, "playground-item-2"), "Cards loads folded");
     tap(&mut rt, "playground-group-2");
     tap(&mut rt, "playground-group-0");
-    assert_eq!(
-        *saved.borrow(),
-        [vec!["Cards".to_owned(), "Lists".to_owned()], vec!["Lists".to_owned()]],
-        "a group it doesn't have is dropped"
-    );
+    assert_eq!(*saved.borrow(), [vec!["Cards".to_owned(), "Lists".to_owned()], vec!["Lists".to_owned()]], "a group it doesn't have is dropped");
     reopen(&mut rt);
     assert_eq!(*loads.borrow(), 1, "loaded once");
     rt.open_playground("Lists/Short", None);
-    assert_eq!(
-        saved.borrow().last().map(Vec::len),
-        Some(0),
-        "opening a story in a folded group unfolds it, and saves that"
-    );
+    assert_eq!(saved.borrow().last().map(Vec::len), Some(0), "opening a story in a folded group unfolds it, and saves that");
 }

@@ -5,6 +5,17 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-08
+
+### Added
+
+- Rune moved to `f22ab04` (1,169 commits) with all seven local rune-kit patches
+  rebased. R-19 find reveal now centres from the painted highlight boxes via
+  `Tx::read_highlights_after_layout`, including exact horizontal centring of a
+  wide table's inner scroller on the find path.
+- `x11` is explicitly enabled in the root manifest: newer Rune gates X11 behind
+  a feature that is off with `default-features = false`.
+
 ### Fixed
 
 - Setting the default Markdown app from a moved Linux binary now replaces a

@@ -1,5 +1,5 @@
-use super::touch_machine::{Contact, MIN_SPAN, PinchChannel, SPAN_SLOP, TouchState};
 use super::*;
+use super::touch_machine::{Contact, MIN_SPAN, PinchChannel, SPAN_SLOP, TouchState};
 use crate::{GesturePhase, Live, MagnifyEvent, Phase, ScrollSpec, col, el, row};
 
 struct ChartState {
@@ -56,16 +56,25 @@ fn chart_view(s: &ChartState, _: &mut Cx<ChartState>) -> El {
             });
         if s.inert_chart { e.inert() } else { e }
     });
-    let sibling = el().key("sibling").absolute(270.0, 50.0).size(100.0, 200.0).on_magnify(
-        |s: &mut ChartState, ev: MagnifyEvent, _| {
+    let sibling = el()
+        .key("sibling")
+        .absolute(270.0, 50.0)
+        .size(100.0, 200.0)
+        .on_magnify(|s: &mut ChartState, ev: MagnifyEvent, _| {
             s.sibling_magnifies.push(ev);
             true
-        },
-    );
+        });
     let body = el().key("body").w_full().h(1200.0).children(chart).child(sibling);
-    let list = col().key("list").size(400.0, 400.0).scroll(ScrollSpec { stick_bottom: false }).child(body);
+    let list = col()
+        .key("list")
+        .size(400.0, 400.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(body);
     let modal = s.modal_open.then(|| {
-        el().key("sheet").absolute(10.0, 10.0).size(80.0, 80.0).modal(true, |s: &mut ChartState| s.modal_open = false)
+        el().key("sheet")
+            .absolute(10.0, 10.0)
+            .size(80.0, 80.0)
+            .modal(true, |s: &mut ChartState| s.modal_open = false)
     });
     el().w_full().h_full().child(list).children(modal)
 }
@@ -115,11 +124,7 @@ fn two_finger_pinch_emits_began_moved_ended_after_span_slop_with_slop_subtracted
     assert_eq!(first_move.phase, GesturePhase::Moved);
     assert!(!first_move.wheel);
     let expected_first = 126.0 / 116.0 - 1.0;
-    assert!(
-        approx(first_move.delta, expected_first),
-        "slop subtracted: got {}, want {expected_first}",
-        first_move.delta
-    );
+    assert!(approx(first_move.delta, expected_first), "slop subtracted: got {}, want {expected_first}", first_move.delta);
     assert!(approx(first_move.x, 113.0) && approx(first_move.y, 100.0));
 
     // Spread finger 1 left to x=0 -> span 226, midpoint (113, 150) -> local (63, 100).
@@ -200,11 +205,7 @@ fn pinch_owner_locks_across_bounds_and_sibling_handlers_and_same_frame_queue() {
     assert_eq!(rt.state.magnifies.len(), 4, "locked chart owner receives both moves over sibling");
     assert!(rt.state.sibling_magnifies.is_empty(), "sibling must not steal active pinch");
     // Midpoint (320, 150) in chart's local points (chart starts at x=50) -> x = 270.
-    assert!(
-        approx(rt.state.magnifies[3].x, 270.0),
-        "local coords stay relative to Began owner: {:?}",
-        rt.state.magnifies[3]
-    );
+    assert!(approx(rt.state.magnifies[3].x, 270.0), "local coords stay relative to Began owner: {:?}", rt.state.magnifies[3]);
 
     // End outside every element (midpoint 395, 395).
     rt.touch(1, TouchPhase::Moved, 390.0, 395.0, 0.05);
@@ -230,7 +231,7 @@ fn pinch_owner_locks_across_bounds_and_sibling_handlers_and_same_frame_queue() {
     rt.touch(12, TouchPhase::Started, 290.0, 150.0, 0.27);
     rt.touch(13, TouchPhase::Started, 340.0, 150.0, 0.28);
     rt.touch(13, TouchPhase::Moved, 370.0, 150.0, 0.29); // span 50 -> 80 (> 16 slop)
-    rt.touch(12, TouchPhase::Moved, 10.0, 150.0, 0.30); // drifts off sibling
+    rt.touch(12, TouchPhase::Moved, 10.0, 150.0, 0.30);  // drifts off sibling
     rt.touch(13, TouchPhase::Ended, 370.0, 150.0, 0.31);
     rt.touch(12, TouchPhase::Ended, 10.0, 150.0, 0.32);
     rt.frame(1.0 / 60.0);
@@ -256,11 +257,7 @@ fn pinch_started_near_edge_still_locks_initial_target_when_midpoint_crosses_edge
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.magnifies.len(), 3, "chart receives Began, Moved, Ended despite mid crossing edge during slop");
     assert_eq!(rt.state.magnifies[0].phase, GesturePhase::Began);
-    assert!(
-        approx(rt.state.magnifies[0].x, 205.0),
-        "delivers live mid in chart local coords: {:?}",
-        rt.state.magnifies[0]
-    );
+    assert!(approx(rt.state.magnifies[0].x, 205.0), "delivers live mid in chart local coords: {:?}", rt.state.magnifies[0]);
     assert!(rt.state.sibling_magnifies.is_empty());
 }
 
@@ -313,19 +310,13 @@ fn pinch_cancels_pending_press_hold_timer_active_drag_and_touch_pan_without_clic
     // 3. Active touch pan on scrollable list containing an on_magnify-only element (no on_drag):
     //    second finger landing stops pan with zero fling, and two-finger movement scrolls nothing.
     #[derive(Default)]
-    struct ScrollChart {
-        magnifies: Vec<MagnifyEvent>,
-        taps: usize,
-    }
+    struct ScrollChart { magnifies: Vec<MagnifyEvent>, taps: usize }
     fn scroll_chart_view(_: &ScrollChart, _: &mut Cx<ScrollChart>) -> El {
         col().key("list").size(400.0, 400.0).scroll(ScrollSpec { stick_bottom: false }).child(
             col().w_full().h(1200.0).child(
-                el().key("chart").size(400.0, 400.0).on_press(|s: &mut ScrollChart| s.taps += 1).on_magnify(
-                    |s: &mut ScrollChart, ev, _| {
-                        s.magnifies.push(ev);
-                        true
-                    },
-                ),
+                el().key("chart").size(400.0, 400.0)
+                    .on_press(|s: &mut ScrollChart| s.taps += 1)
+                    .on_magnify(|s: &mut ScrollChart, ev, _| { s.magnifies.push(ev); true }),
             ),
         )
     }
@@ -379,7 +370,7 @@ fn post_pinch_keeps_touching_emits_no_tap_or_second_ended_and_supports_ratchetin
 
     // Ratcheting: a new second finger lands while finger 1 is in PostPinch -> fresh pinch!
     rt.touch(3, TouchPhase::Started, 190.0, 150.0, 0.05); // initial_span = 60 from updated pos (130, 150)
-    rt.touch(3, TouchPhase::Moved, 220.0, 150.0, 0.06); // span 90 (diff 30 > 16 slop) -> Began + Moved
+    rt.touch(3, TouchPhase::Moved, 220.0, 150.0, 0.06);   // span 90 (diff 30 > 16 slop) -> Began + Moved
     rt.touch(3, TouchPhase::Ended, 220.0, 150.0, 0.07);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.magnifies.len(), 6, "second pinch emits fresh Began + Moved + Ended");
@@ -484,9 +475,7 @@ fn no_magnify_handler_or_inert_or_behind_modal_ignores_second_finger() {
     assert!(rt.pointer.touch.single().is_some(), "second finger without on_magnify stays in Single");
     rt.touch(1, TouchPhase::Ended, 100.0, 275.0, 0.068);
     let lifted = list_offset(&rt);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert!(list_offset(&rt) > lifted + 20.0, "single-finger pan and fling stay uninterrupted");
     assert!(rt.state.magnifies.is_empty());
 
@@ -530,14 +519,10 @@ fn window_dragging_and_long_press_menu_ignore_second_finger() {
 
     // 2. Mode::WindowDragging ignores second finger over an ancestor on_magnify.
     #[derive(Default)]
-    struct BarPinch {
-        magnifies: Vec<MagnifyEvent>,
-    }
+    struct BarPinch { magnifies: Vec<MagnifyEvent> }
     fn bar_pinch_view(_: &BarPinch, _: &mut Cx<BarPinch>) -> El {
-        row().size(300.0, 100.0).window_drag().on_magnify(|s: &mut BarPinch, ev, _| {
-            s.magnifies.push(ev);
-            true
-        })
+        row().size(300.0, 100.0).window_drag()
+            .on_magnify(|s: &mut BarPinch, ev, _| { s.magnifies.push(ev); true })
     }
     let mut rt_bar = Runtime::new(BarPinch::default(), bar_pinch_view, (300.0, 100.0), Env::default());
     rt_bar.frame(0.0);
@@ -556,29 +541,14 @@ fn window_dragging_and_long_press_menu_ignore_second_finger() {
 fn declining_unmounting_owner_live_only_and_cancel_pointer() {
     // 1. Nested bubbling: inner declines Began -> outer accepts and owns Moved/Ended even outside both.
     #[derive(Default)]
-    struct Nested {
-        inner: Vec<MagnifyEvent>,
-        outer: Vec<MagnifyEvent>,
-        outer_takes: bool,
-    }
+    struct Nested { inner: Vec<MagnifyEvent>, outer: Vec<MagnifyEvent>, outer_takes: bool }
     fn nested_view(_: &Nested, _: &mut Cx<Nested>) -> El {
-        el().key("outer")
-            .size(200.0, 200.0)
-            .on_magnify(|s: &mut Nested, ev, _| {
-                s.outer.push(ev);
-                s.outer_takes
-            })
-            .child(el().key("inner").size(100.0, 100.0).on_magnify(|s: &mut Nested, ev, _| {
-                s.inner.push(ev);
-                false
-            }))
+        el().key("outer").size(200.0, 200.0)
+            .on_magnify(|s: &mut Nested, ev, _| { s.outer.push(ev); s.outer_takes })
+            .child(el().key("inner").size(100.0, 100.0)
+                .on_magnify(|s: &mut Nested, ev, _| { s.inner.push(ev); false }))
     }
-    let mut rt = Runtime::new(
-        Nested { outer_takes: true, ..Nested::default() },
-        nested_view,
-        (300.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(Nested { outer_takes: true, ..Nested::default() }, nested_view, (300.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.touch(1, TouchPhase::Started, 20.0, 50.0, 0.0);
     rt.touch(2, TouchPhase::Started, 70.0, 50.0, 0.01);
@@ -647,7 +617,7 @@ fn trackpad_phased_pinch_locks_owner_while_ctrl_wheel_and_unphased_magnify_stay_
     rt.magnify_event(MagnifyEvent::new(0.0).at(100.0, 100.0).phase(GesturePhase::Began));
     rt.frame(1.0 / 60.0);
     rt.magnify_event(MagnifyEvent::new(0.25).at(320.0, 100.0).phase(GesturePhase::Moved)); // over sibling
-    rt.magnify_event(MagnifyEvent::new(0.0).at(395.0, 395.0).phase(GesturePhase::Ended)); // outside all
+    rt.magnify_event(MagnifyEvent::new(0.0).at(395.0, 395.0).phase(GesturePhase::Ended));  // outside all
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.magnifies.len(), 3);
     assert!(rt.state.sibling_magnifies.is_empty(), "phased trackpad pinch stays locked to Began owner");
@@ -689,9 +659,7 @@ fn pinch_channel_disabled_emits_nothing_on_move_or_end() {
     assert_eq!(tf.pinch, PinchChannel::Disabled);
     let mut state = TouchState::TwoFinger(tf);
     assert!(step_touch(&mut state, TouchInput::Move { id: 2, pos: (260.0, 100.0), time: 0.02, slop: None }).is_empty());
-    assert!(
-        step_touch(&mut state, TouchInput::End { id: 2, pos: (260.0, 100.0), time: 0.03, cancelled: false }).is_empty()
-    );
+    assert!(step_touch(&mut state, TouchInput::End { id: 2, pos: (260.0, 100.0), time: 0.03, cancelled: false }).is_empty());
     assert_eq!(state, TouchState::PostPinch(Contact { id: 1, pos: (100.0, 100.0) }));
 }
 

@@ -7,6 +7,14 @@ use crate::Kit;
 /// The toolbar band's height, macOS 26's unified toolbar. The traffic lights centre in it when
 /// the window places them at y = (48 - 14) / 2 = 17.
 pub const TOOLBAR_HEIGHT: f32 = 48.0;
+
+const CONTROL: f32 = 28.0;
+
+/// The toolbar band's height under `k`: [`TOOLBAR_HEIGHT`] at the theme's text size, growing
+/// by as much as a regular control grows with [`Kit::text_scale`].
+pub fn toolbar_height(k: &Kit) -> f32 {
+    TOOLBAR_HEIGHT + k.text_size(CONTROL) - CONTROL
+}
 /// Padding at the band's ends.
 const PAD: f32 = 12.0;
 
@@ -76,16 +84,8 @@ impl Toolbar {
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
         let pl = self.pad.unwrap_or(PAD);
-        let mut band = row()
-            .key("toolbar")
-            .role("toolbar")
-            .w_full()
-            .h(TOOLBAR_HEIGHT)
-            .pl(pl)
-            .pr(PAD)
-            .gap(8.0)
-            .center_y()
-            .window_drag();
+        let mut band =
+            row().key("toolbar").role("toolbar").w_full().h(toolbar_height(k)).pl(pl).pr(PAD).gap(8.0).center_y().window_drag();
         if let Some(t) = self.title.as_ref().or(self.label.as_ref()) {
             band = band.label(t.clone());
         }
@@ -101,8 +101,7 @@ impl Toolbar {
             // only the room the leading and trailing controls leave, and shrinks to nothing
             // under pressure, so a long title truncates instead of pushing a control off the
             // band. `center` keeps the words in the middle of what's left.
-            band = band
-                .child(row().key("center").grow(1.0).shrink().min_w(0.0).center().child(center.shrink().min_w(0.0)));
+            band = band.child(row().key("center").grow(1.0).shrink().min_w(0.0).center().child(center.shrink().min_w(0.0)));
         }
         band = band
             // The trailing slot shrinks too, so every control stays inside the band.

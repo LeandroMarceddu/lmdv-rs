@@ -4,21 +4,15 @@
 use super::*;
 use crate::{App, AppSpec, el};
 
-fn app(title: &'static str) -> App<u32> {
-    App::new(AppSpec::new(title, (10.0, 10.0), || 0, |_: &u32, _| el()))
-}
+fn app(title: &'static str) -> App<u32> { App::new(AppSpec::new(title, (10.0, 10.0), || 0, |_: &u32, _| el())) }
 
-fn chord(text: &str) -> Shortcut {
-    text.parse().unwrap()
-}
+fn chord(text: &str) -> Shortcut { text.parse().unwrap() }
 
 /// Runs every queued update as `host` would, and returns how far the handlers moved the count.
 fn deliver(app: &App<u32>, host: Option<&Guard>) -> u32 {
     let mut state = 0;
     let _receiving = host.map(Guard::receiving);
-    for f in app.shared.take().updates {
-        f(&mut state, &mut Tx::default());
-    }
+    for f in app.shared.take().updates { f(&mut state, &mut Tx::default()); }
     state
 }
 

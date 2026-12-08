@@ -5,7 +5,8 @@
 //! Headless trace and motion audit (`scripts/motion-audit/run.sh` records both):
 //!   cargo run -p rune --example one_snap -- --script scripts/motion-audit/scenarios/one-snap.json --trace t.jsonl --trace-all
 use rune::{
-    Align, AppSpec, Color, Cx, El, Icon, Shape, Side, Spring, TextStyle, canvas, col, el, icon, oklch, row, text,
+    Align, AppSpec, Color, Cx, El, Icon, Shape, Side, Spring, TextStyle, canvas, col, el, icon,
+    oklch, row, text,
 };
 
 static RING_ICON: Icon = Icon {
@@ -14,8 +15,11 @@ static RING_ICON: Icon = Icon {
     body: r#"<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
 };
 
-static DISC_ICON: Icon =
-    Icon { name: "disc", view: 16.0, body: r#"<circle cx="8" cy="8" r="4" fill="currentColor"/>"# };
+static DISC_ICON: Icon = Icon {
+    name: "disc",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="4" fill="currentColor"/>"#,
+};
 
 struct State {
     zoomed: bool,
@@ -85,9 +89,18 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         )
         .anchored("anchor", Side::Bottom, Align::Start, 4.1);
 
-    col().w_full().h_full().fill(oklch(0.18, 0.01, 250.0)).children([stage, hud])
+    col()
+        .w_full()
+        .h_full()
+        .fill(oklch(0.18, 0.01, 250.0))
+        .children([stage, hud])
 }
 
 fn main() {
-    rune::run(AppSpec::new("One snap", (360.0, 240.0), || State { zoomed: false, swapped: false }, view));
+    rune::run(AppSpec::new(
+        "One snap",
+        (360.0, 240.0),
+        || State { zoomed: false, swapped: false },
+        view,
+    ));
 }

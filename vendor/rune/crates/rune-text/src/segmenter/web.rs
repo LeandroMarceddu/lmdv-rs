@@ -25,9 +25,7 @@ fn dictionary_words(text: &str, language: &str, out: &mut Vec<usize>) {
 /// ending with `text.len()` (as ICU4X's segmenter gives them, past the leading 0).
 pub(crate) fn words(text: &str) -> Vec<usize> {
     let mut out: Vec<usize> = bytes(text, &word_bounds(text, "und")).collect();
-    if out.last() != Some(&text.len()) {
-        out.push(text.len());
-    }
+    if out.last() != Some(&text.len()) { out.push(text.len()); }
     out
 }
 

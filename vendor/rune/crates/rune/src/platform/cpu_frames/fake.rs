@@ -17,19 +17,10 @@ pub(crate) struct Frames {
 }
 
 impl Frames {
+    #[allow(clippy::new_ret_no_self)]
     pub(crate) fn new(explicit_sync: bool) -> (super::Frames, Arc<AtomicUsize>) {
         let sent = Arc::new(AtomicUsize::new(0));
-        (
-            super::Frames::Fake(Frames {
-                sent: sent.clone(),
-                explicit_sync,
-                alpha: false,
-                buffer: Vec::new(),
-                size: (0, 0),
-                painted: false,
-            }),
-            sent,
-        )
+        (super::Frames::Fake(Frames { sent: sent.clone(), explicit_sync, alpha: false, buffer: Vec::new(), size: (0, 0), painted: false }), sent)
     }
 
     pub(super) fn begin(&mut self, size: (u32, u32)) -> Option<Canvas<'_>> {
@@ -43,16 +34,12 @@ impl Frames {
 
     pub(super) fn present(&mut self, put: Put<'_>) -> bool {
         self.painted = true;
-        if matches!(put, Put::Rects([])) {
-            return false;
-        }
+        if matches!(put, Put::Rects([])) { return false; }
         self.sent.fetch_add(1, Ordering::Relaxed);
         true
     }
 
-    pub(super) fn forget(&mut self) {
-        self.painted = false;
-    }
+    pub(super) fn forget(&mut self) { self.painted = false; }
 
     pub(super) fn last(&self) -> Option<(Vec<u8>, (u32, u32))> {
         self.painted.then(|| (self.buffer.clone(), self.size))

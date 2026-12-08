@@ -28,18 +28,15 @@ impl HapticsDemo {
     }
 }
 
-fn trigger_button(key: &'static str, label: &'static str, haptic: Haptic, t: &tok::Theme) -> El {
-    row()
-        .key(key)
-        .h(30.0)
-        .px(10.0)
-        .center()
-        .radius(radius::SM)
-        .fill(t.control_track)
-        .hover(t.hover)
-        .role("button")
-        .label(label)
-        .focusable(true)
+fn trigger_button(
+    key: &'static str,
+    label: &'static str,
+    haptic: Haptic,
+    t: &tok::Theme,
+) -> El {
+    row().key(key).h(30.0).px(10.0).center().radius(radius::SM)
+        .fill(t.control_track).hover(t.hover)
+        .role("button").label(label).focusable(true)
         .on_press_tx(move |s: &mut HapticsDemo, tx: &mut Tx| s.record(label, haptic, tx))
         .child(text(label).font(type_::LABEL).color(t.text))
 }
@@ -50,18 +47,10 @@ fn view(s: &HapticsDemo, cx: &mut Cx<HapticsDemo>) -> El {
 
     let stops = row().key("detent-stops").gap(6.0).children(STOPS.iter().enumerate().map(|(i, name)| {
         let active = s.stop == i;
-        row()
-            .key(format!("stop-{i}"))
-            .h(28.0)
-            .px(10.0)
-            .center()
-            .radius(radius::SM)
+        row().key(format!("stop-{i}")).h(28.0).px(10.0).center().radius(radius::SM)
             .fill(if active { accent } else { t.control_track })
             .hover(if active { accent } else { t.hover })
-            .role("radio")
-            .label(*name)
-            .checked(active)
-            .focusable(true)
+            .role("radio").label(*name).checked(active).focusable(true)
             .on_press_tx(move |s: &mut HapticsDemo, tx: &mut Tx| {
                 if s.stop != i {
                     s.stop = i;
@@ -71,18 +60,14 @@ fn view(s: &HapticsDemo, cx: &mut Cx<HapticsDemo>) -> El {
             .child(text(*name).font(type_::LABEL).color(if active { Color::WHITE } else { t.text }))
     }));
 
-    let impacts = row()
-        .key("impact-buttons")
-        .gap(6.0)
+    let impacts = row().key("impact-buttons").gap(6.0)
         .child(trigger_button("impact-light", "Light", Haptic::Impact(ImpactStrength::Light), &t))
         .child(trigger_button("impact-medium", "Medium", Haptic::Impact(ImpactStrength::Medium), &t))
         .child(trigger_button("impact-heavy", "Heavy", Haptic::Impact(ImpactStrength::Heavy), &t))
         .child(trigger_button("impact-soft", "Soft", Haptic::Impact(ImpactStrength::Soft), &t))
         .child(trigger_button("impact-rigid", "Rigid", Haptic::Impact(ImpactStrength::Rigid), &t));
 
-    let outcomes = row()
-        .key("notify-buttons")
-        .gap(6.0)
+    let outcomes = row().key("notify-buttons").gap(6.0)
         .child(trigger_button("notify-success", "Success", Haptic::Notify(HapticOutcome::Success), &t))
         .child(trigger_button("notify-warning", "Warning", Haptic::Notify(HapticOutcome::Warning), &t))
         .child(trigger_button("notify-error", "Error", Haptic::Notify(HapticOutcome::Error), &t));
@@ -111,9 +96,7 @@ pub(crate) fn story() -> Story<HapticsDemo> {
         .trigger('n', "Next stop (Selection)", |s, _| {
             s.stop = (s.stop + 1) % STOPS.len();
             s.log.push("Selection");
-            if s.log.len() > 6 {
-                s.log.remove(0);
-            }
+            if s.log.len() > 6 { s.log.remove(0); }
         })
         .variant("Default", |_| {})
         .variant("Full stop", |s| {

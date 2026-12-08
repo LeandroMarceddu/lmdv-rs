@@ -79,9 +79,7 @@ fn host_wake<S: 'static>(rt: &mut Runtime<S>, shell: impl FnOnce(&mut Runtime<S>
 
 /// A timer wake with nothing between it and its frame. Returns whether it drew.
 fn timer_wake<S: 'static>(rt: &mut Runtime<S>) -> bool {
-    if !host_wake(rt, |_| true) {
-        return false;
-    }
+    if !host_wake(rt, |_| true) { return false; }
     rt.frame(crate::frame::clock::RESUME_STEP);
     true
 }
@@ -91,9 +89,7 @@ fn a_resting_window_s_timer_draws_only_for_a_poll_that_changed_something() {
     let mut rt = runtime(App::default());
     let (commits, polls) = (rt.stats.commits, rt.state.polls);
     rt.state.change_at = polls + 9;
-    for _ in 0..8 {
-        assert!(!timer_wake(&mut rt), "a poll that returns false builds and draws nothing");
-    }
+    for _ in 0..8 { assert!(!timer_wake(&mut rt), "a poll that returns false builds and draws nothing"); }
     assert_eq!(rt.state.polls, polls + 8, "each timer still polls");
     assert_eq!(rt.stats.commits, commits, "and runs no view");
     let deadline = rt.wake_deadline().unwrap();
@@ -109,28 +105,16 @@ fn a_resting_window_s_timer_draws_only_for_a_poll_that_changed_something() {
 fn a_poll_stepping_every_frame_still_draws_every_frame() {
     let mut rt = runtime(App { step: true, ..App::default() });
     let polls = rt.state.polls;
-    for _ in 0..10 {
-        assert!(timer_wake(&mut rt), "`wake_after(ZERO)` steps on frames");
-    }
+    for _ in 0..10 { assert!(timer_wake(&mut rt), "`wake_after(ZERO)` steps on frames"); }
     assert_eq!(rt.state.polls - polls, 10, "the frames poll; the wakes don't poll first");
     // Steps reported as no change still take their frames, as before.
-    rt.poll = Some(|s, _, tx| {
-        s.polls += 1;
-        tx.wake_after(Duration::ZERO);
-        false
-    });
+    rt.poll = Some(|s, _, tx| { s.polls += 1; tx.wake_after(Duration::ZERO); false });
     rt.frame(crate::frame::clock::RESUME_STEP);
-    for _ in 0..5 {
-        assert!(timer_wake(&mut rt));
-    }
+    for _ in 0..5 { assert!(timer_wake(&mut rt)); }
     // A resting window's poll that starts stepping takes the next frame.
     let mut rt = runtime(App::default());
     assert!(!timer_wake(&mut rt));
-    rt.poll = Some(|s, _, tx| {
-        s.polls += 1;
-        tx.wake_after(Duration::ZERO);
-        false
-    });
+    rt.poll = Some(|s, _, tx| { s.polls += 1; tx.wake_after(Duration::ZERO); false });
     let polls = rt.state.polls;
     assert!(timer_wake(&mut rt), "its first step draws");
     assert!(timer_wake(&mut rt), "and so does every one after");
@@ -173,11 +157,7 @@ fn a_timer_due_between_the_poll_and_its_frame_gets_the_frame_s_poll() {
     advance(&mut rt, 0.005);
     rt.frame(crate::frame::clock::RESUME_STEP);
     assert_eq!(rt.state.polls, polls + 2, "the later timer polls");
-    assert!(
-        rt.frame.wake_deadlines().iter().all(|t| *t > rt.clock),
-        "nothing due is left behind: {:?}",
-        rt.frame.wake_deadlines()
-    );
+    assert!(rt.frame.wake_deadlines().iter().all(|t| *t > rt.clock), "nothing due is left behind: {:?}", rt.frame.wake_deadlines());
     assert!(rt.resting_wake().is_some(), "and the window rests again");
 }
 
@@ -194,10 +174,7 @@ fn the_timer_s_frame_keeps_the_poll_s_time() {
     assert!(rt.clock > polled);
     assert_eq!(rt.polled_at(), polled, "timers pace from the poll, not the frame");
     let next = rt.wake_deadline().unwrap();
-    assert!(
-        (next - (rt.clock + PERIOD.as_secs_f64())).abs() < 1e-9,
-        "the poll's timer counts from the frame that took it"
-    );
+    assert!((next - (rt.clock + PERIOD.as_secs_f64())).abs() < 1e-9, "the poll's timer counts from the frame that took it");
 }
 
 #[test]
@@ -205,10 +182,7 @@ fn a_timer_poll_that_leaves_work_for_the_frame_is_its_only_poll() {
     let mut rt = runtime(App::default());
     let polls = rt.state.polls;
     // The poll changes nothing, but a command the host runs after it does.
-    assert!(host_wake(&mut rt, |rt| {
-        rt.update(|s, _| s.width = 4.0);
-        true
-    }));
+    assert!(host_wake(&mut rt, |rt| { rt.update(|s, _| s.width = 4.0); true }));
     rt.frame(crate::frame::clock::RESUME_STEP);
     assert_eq!(rt.state.polls, polls + 1, "the frame doesn't poll a second time");
 }
@@ -220,10 +194,7 @@ fn a_timer_poll_that_hides_the_window_asks_no_frame() {
     rt.state.change_at = polls + 1;
     assert!(!host_wake(&mut rt, |_| false), "a keep-running window the poll closed");
     let polled = rt.clock;
-    assert!(
-        (rt.wake_deadline().unwrap() - (polled + PERIOD.as_secs_f64())).abs() < 1e-9,
-        "its timer still runs, hidden"
-    );
+    assert!((rt.wake_deadline().unwrap() - (polled + PERIOD.as_secs_f64())).abs() < 1e-9, "its timer still runs, hidden");
     rt.frame(crate::frame::clock::RESUME_STEP);
     assert_eq!(rt.state.polls, polls + 2, "the frame that shows it polls");
 
@@ -250,10 +221,7 @@ fn a_timer_frame_that_runs_covered_does_not_poll_again() {
     let polled = rt.clock;
     assert!(rt.hidden_wake(), "the poll's change is still to draw");
     assert_eq!(rt.state.polls, polls + 1, "one poll for the wake");
-    assert!(
-        (rt.wake_deadline().unwrap() - (polled + PERIOD.as_secs_f64())).abs() < 1e-9,
-        "its timer counts from the poll"
-    );
+    assert!((rt.wake_deadline().unwrap() - (polled + PERIOD.as_secs_f64())).abs() < 1e-9, "its timer counts from the poll");
     rt.frame(crate::frame::clock::RESUME_STEP);
     assert_eq!(rt.state.polls, polls + 2, "the frame that draws next polls");
 
@@ -278,7 +246,9 @@ struct StoryClock {
 }
 
 fn story_clock_view(s: &StoryClock, _: &mut Cx<StoryClock>) -> El {
-    crate::col().children([crate::text(format!("polls {} steps {}", s.polls, s.steps))])
+    crate::col().children([
+        crate::text(format!("polls {} steps {}", s.polls, s.steps)),
+    ])
 }
 
 fn story_clock_poll(s: &mut StoryClock, _: f64, tx: &mut Tx) -> bool {
@@ -289,9 +259,8 @@ fn story_clock_poll(s: &mut StoryClock, _: f64, tx: &mut Tx) -> bool {
 
 #[test]
 fn a_resting_window_polls_an_open_playground_story_and_draws_only_on_change() {
-    let story =
-        crate::Story::new("Repro/Clock", || StoryClock { change_at: 4, ..StoryClock::default() }, story_clock_view)
-            .poll(story_clock_poll);
+    let story = crate::Story::new("Repro/Clock", || StoryClock { change_at: 4, ..StoryClock::default() }, story_clock_view)
+        .poll(story_clock_poll);
     let spec = crate::AppSpec::new("story_timer", (800.0, 400.0), App::default, view);
     let mut rt = crate::App::new(spec)
         .playground(crate::Playground::new().enabled(true).story(story))
@@ -314,11 +283,7 @@ fn a_resting_window_polls_an_open_playground_story_and_draws_only_on_change() {
 
     // Next wake (poll 4 == change_at): returns true, draws one frame, and does not double-poll.
     assert!(timer_wake(&mut rt), "a changing story poll draws one frame");
-    assert_eq!(
-        rt.playground_state::<StoryClock>().unwrap().polls,
-        polls + 2,
-        "one poll for the wake, not a second on the frame"
-    );
+    assert_eq!(rt.playground_state::<StoryClock>().unwrap().polls, polls + 2, "one poll for the wake, not a second on the frame");
     assert_eq!(rt.stats.commits, commits + 1, "one view commit ran");
     assert!(rt.wake_deadline().is_some_and(|d| d > rt.clock), "the story's next timer is armed");
 
@@ -330,6 +295,7 @@ fn a_resting_window_polls_an_open_playground_story_and_draws_only_on_change() {
 
 #[test]
 fn a_resting_window_runs_playground_play_after_steps_and_queues_pressed_keys() {
+    #[allow(clippy::type_complexity)]
     static SCENES: &[(&str, fn(&mut StoryClock))] = &[("Repro/Steps", |_| {})];
     let mut spec = crate::AppSpec::new("story_steps", (800.0, 400.0), StoryClock::default, story_clock_view);
     spec.scenes = SCENES;
@@ -337,15 +303,19 @@ fn a_resting_window_runs_playground_play_after_steps_and_queues_pressed_keys() {
         s.keys.push(ev.key.clone());
         true
     });
-    let playground = crate::Playground::new().enabled(true).trigger("Repro/Steps", 'r', "Three steps", |_, play| {
-        play.after(5.0, |s: &mut StoryClock, _| s.steps += 1);
-        play.after(10.0, |s: &mut StoryClock, play| {
-            s.steps += 1;
-            play.press(crate::Key::Down);
+    let playground = crate::Playground::new()
+        .enabled(true)
+        .trigger("Repro/Steps", 'r', "Three steps", |_, play| {
+            play.after(5.0, |s: &mut StoryClock, _| s.steps += 1);
+            play.after(10.0, |s: &mut StoryClock, play| {
+                s.steps += 1;
+                play.press(crate::Key::Down);
+            });
+            play.after(15.0, |s: &mut StoryClock, _| s.steps += 1);
         });
-        play.after(15.0, |s: &mut StoryClock, _| s.steps += 1);
-    });
-    let mut rt = crate::App::new(spec).playground(playground).headless_runtime((800.0, 400.0), Env::default());
+    let mut rt = crate::App::new(spec)
+        .playground(playground)
+        .headless_runtime((800.0, 400.0), Env::default());
     install_clock(&mut rt);
     rt.frame(0.0);
     rt.open_playground("Repro/Steps", None);
@@ -372,8 +342,8 @@ fn a_resting_window_runs_playground_play_after_steps_and_queues_pressed_keys() {
 
 #[test]
 fn an_earlier_app_timer_does_not_draw_before_a_play_after_step_is_due() {
-    let story =
-        crate::Story::new("Repro/Delayed", StoryClock::default, story_clock_view).trigger('r', "Delayed", |_, play| {
+    let story = crate::Story::new("Repro/Delayed", StoryClock::default, story_clock_view)
+        .trigger('r', "Delayed", |_, play| {
             play.after(12.0, |s: &mut StoryClock, _| s.steps += 1);
         });
     let mut spec = crate::AppSpec::new("story_mixed", (800.0, 400.0), App::default, view);
@@ -421,16 +391,20 @@ struct HandlerClockApp {
 
 fn handler_clock_view(_: &HandlerClockApp, _: &mut Cx<HandlerClockApp>) -> El {
     let button = |key: &'static str| {
-        crate::el().key(key).role("button").label(key).focusable(true).size(60.0, 24.0).on_focus_change(
-            move |s: &mut HandlerClockApp, focused, tx: &mut Tx| {
+        crate::el()
+            .key(key)
+            .role("button")
+            .label(key)
+            .focusable(true)
+            .size(60.0, 24.0)
+            .on_focus_change(move |s: &mut HandlerClockApp, focused, tx: &mut Tx| {
                 if focused {
                     s.focuses.push((key, tx.clock()));
                     if let Some(delay) = s.handler_wake_at.take() {
                         tx.wake_at(tx.clock() + delay);
                     }
                 }
-            },
-        )
+            })
     };
     crate::col().children([button("one"), button("two"), button("three")])
 }
@@ -472,11 +446,7 @@ fn handlers_in_a_resting_timer_s_frame_see_the_poll_s_clock() {
     rt.frame(crate::frame::clock::RESUME_STEP);
     // Zero initial re-poll before handlers, plus one same-frame follow-up poll at `polled`
     // after the non-live_only focus handler ran.
-    assert_eq!(
-        rt.state.polls[polls_before..],
-        [polled, polled],
-        "resting frame keeps the poll's clock on follow-up poll"
-    );
+    assert_eq!(rt.state.polls[polls_before..], [polled, polled], "resting frame keeps the poll's clock on follow-up poll");
     assert!(rt.clock > polled, "the runtime clock advanced to the frame's wall time");
     assert_eq!(
         rt.state.focuses,
@@ -523,11 +493,7 @@ fn an_update_after_resting_wake_cancels_the_timer_frame_so_clock_never_goes_back
     advance(&mut rt, 0.002);
     rt.frame(crate::frame::clock::RESUME_STEP);
     let frame_poll = *rt.state.polls.last().unwrap();
-    assert_eq!(
-        rt.state.polls[polls_before..],
-        [polled, frame_poll, frame_poll],
-        "an intervening update requires a fresh poll"
-    );
+    assert_eq!(rt.state.polls[polls_before..], [polled, frame_poll, frame_poll], "an intervening update requires a fresh poll");
     assert!(frame_poll >= update_clock, "frame poll clock {frame_poll} must not go backwards past {update_clock}");
     assert_eq!(rt.state.focuses, [("one", frame_poll)]);
     // The resting poll's own timer was scheduled from `polled` when the timer frame was cancelled.
@@ -540,13 +506,15 @@ fn playground_play_press_in_a_resting_timer_s_frame_sees_the_poll_s_clock() {
     static SCENES: &[Scene] = &[("Repro/Clock", |_| {})];
     let mut spec = crate::AppSpec::new("play_clock", (800.0, 400.0), HandlerClockApp::default, handler_clock_view);
     spec.scenes = SCENES;
-    let playground = crate::Playground::new().enabled(true).trigger("Repro/Clock", 'r', "Press Tab", |_, play| {
-        play.focus("one", true);
-        play.after(5.0, |s: &mut HandlerClockApp, play| {
-            s.polls.push(play.clock());
-            play.press(crate::Key::Tab);
+    let playground = crate::Playground::new()
+        .enabled(true)
+        .trigger("Repro/Clock", 'r', "Press Tab", |_, play| {
+            play.focus("one", true);
+            play.after(5.0, |s: &mut HandlerClockApp, play| {
+                s.polls.push(play.clock());
+                play.press(crate::Key::Tab);
+            });
         });
-    });
     let mut rt = crate::App::new(spec)
         .tab_visits_controls(true)
         .playground(playground)
@@ -602,12 +570,14 @@ fn resting_wake_with_queued_input_refuses_to_rest_until_delivered() {
     static SCENES: &[Scene] = &[("Repro/Guard", |_| {})];
     let mut spec = crate::AppSpec::new("play_guard", (800.0, 400.0), HandlerClockApp::default, handler_clock_view);
     spec.scenes = SCENES;
-    let playground = crate::Playground::new().enabled(true).trigger("Repro/Guard", 'r', "Press Tab", |_, play| {
-        play.focus("one", true);
-        play.after(5.0, |_: &mut HandlerClockApp, play| {
-            play.press(crate::Key::Tab);
+    let playground = crate::Playground::new()
+        .enabled(true)
+        .trigger("Repro/Guard", 'r', "Press Tab", |_, play| {
+            play.focus("one", true);
+            play.after(5.0, |_: &mut HandlerClockApp, play| {
+                play.press(crate::Key::Tab);
+            });
         });
-    });
     let mut pg = crate::App::new(spec)
         .tab_visits_controls(true)
         .playground(playground)

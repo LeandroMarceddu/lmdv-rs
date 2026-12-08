@@ -3,6 +3,7 @@
 //! machine, and the shared host-to-runtime pointer dispatch seam.
 
 use super::*;
+use crate::window::DriverBridge;
 use crate::input::host_events;
 use crate::machine::Effects;
 use crate::{Mods, PointerButton, PointerInput, WheelDelta};
@@ -30,9 +31,7 @@ impl PointerQueue {
     /// Queues `event` if finite, coalescing consecutive `Move`s in place. Returns `true` when
     /// the queue transitioned from empty to non-empty so the caller wakes the event loop once.
     pub(super) fn push(&mut self, event: PointerInput) -> bool {
-        if !event.is_finite() {
-            return false;
-        }
+        if !event.is_finite() { return false; }
         let was_empty = self.len == 0;
         if matches!(event, PointerInput::Move { .. }) && self.len > 0 {
             let tail = (self.head + self.len - 1) % MAX_QUEUED;
@@ -71,9 +70,7 @@ impl PointerQueue {
     /// Drains all queued events into a stack array with zero heap allocation. Returns `None`
     /// immediately when empty.
     pub(super) fn drain_to_array(&mut self) -> Option<([PointerInput; MAX_QUEUED], usize)> {
-        if self.len == 0 {
-            return None;
-        }
+        if self.len == 0 { return None; }
         let mut out = [PointerInput::Leave; MAX_QUEUED];
         let count = self.len;
         for slot in out.iter_mut().take(count) {
@@ -91,9 +88,7 @@ impl PointerQueue {
     }
 
     #[cfg(test)]
-    pub(super) fn len(&self) -> usize {
-        self.len
-    }
+    pub(super) fn len(&self) -> usize { self.len }
 }
 
 /// Which input path produced a pointer event.
@@ -125,23 +120,14 @@ pub(super) enum PointerOwnership {
     #[default]
     Idle,
     Hovering(InputSource),
-    Captured {
-        owner: InputSource,
-        buttons: u8,
-    },
+    Captured { owner: InputSource, buttons: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OwnershipEvent {
     Move(InputSource),
-    Down {
-        source: InputSource,
-        button: PointerButton,
-    },
-    Up {
-        source: InputSource,
-        button: PointerButton,
-    },
+    Down { source: InputSource, button: PointerButton },
+    Up { source: InputSource, button: PointerButton },
     Wheel(InputSource),
     Leave(InputSource),
     Cancel(InputSource),
@@ -168,9 +154,7 @@ impl PointerOwnership {
                 *self = Self::Hovering(source);
                 Effects::one(OwnershipEffect::Dispatch)
             }
-            (Self::Captured { owner, .. }, OwnershipEvent::Move(source) | OwnershipEvent::Wheel(source))
-                if owner == source =>
-            {
+            (Self::Captured { owner, .. }, OwnershipEvent::Move(source) | OwnershipEvent::Wheel(source)) if owner == source => {
                 Effects::one(OwnershipEffect::Dispatch)
             }
             (Self::Captured { .. }, OwnershipEvent::Move(_) | OwnershipEvent::Wheel(_)) => Effects::none(),
@@ -185,8 +169,7 @@ impl PointerOwnership {
             (Self::Captured { .. }, OwnershipEvent::Down { .. }) => Effects::none(),
             (Self::Captured { owner, buttons }, OwnershipEvent::Up { source, button }) if owner == source => {
                 let remaining = buttons & !button_mask(button);
-                *self =
-                    if remaining == 0 { Self::Hovering(source) } else { Self::Captured { owner, buttons: remaining } };
+                *self = if remaining == 0 { Self::Hovering(source) } else { Self::Captured { owner, buttons: remaining } };
                 Effects::one(OwnershipEffect::Dispatch)
             }
             (Self::Captured { .. }, OwnershipEvent::Up { .. }) => Effects::none(),
@@ -205,9 +188,7 @@ impl PointerOwnership {
             }
             (Self::Captured { .. }, OwnershipEvent::Leave(_)) => Effects::none(),
             (Self::Idle, OwnershipEvent::Cancel(_)) => Effects::one(OwnershipEffect::CancelCapture),
-            (Self::Hovering(owner) | Self::Captured { owner, .. }, OwnershipEvent::Cancel(source))
-                if owner == source =>
-            {
+            (Self::Hovering(owner) | Self::Captured { owner, .. }, OwnershipEvent::Cancel(source)) if owner == source => {
                 *self = Self::Idle;
                 Effects::one(OwnershipEffect::CancelCapture)
             }
@@ -222,10 +203,7 @@ impl PointerOwnership {
     }
 
     /// True while an injected press holds capture.
-    #[cfg_attr(
-        not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(x11), allow(dead_code))]
     pub(super) fn captured_by_injected(self) -> bool {
         matches!(self, Self::Captured { owner: InputSource::Injected, .. })
     }
@@ -235,9 +213,7 @@ impl PointerOwnership {
 /// published `(origin_px, backing_scale)` snapshot. Pure math, zero OS calls.
 pub(super) fn screen_to_local(transform: Option<((i32, i32), f32)>, screen_px: (i32, i32)) -> Option<(f32, f32)> {
     let (origin, scale) = transform?;
-    if !scale.is_finite() || scale <= 0.0 {
-        return None;
-    }
+    if !scale.is_finite() || scale <= 0.0 { return None; }
     let dx = (f64::from(screen_px.0) - f64::from(origin.0)) / f64::from(scale);
     let dy = (f64::from(screen_px.1) - f64::from(origin.1)) / f64::from(scale);
     let (x, y) = (dx as f32, dy as f32);
@@ -252,9 +228,7 @@ impl OverlayCore {
         let transform = if self.presence.shown() {
             self.live_window().and_then(|w| {
                 let scale = self.live_scale().unwrap_or_else(|| crate::window::backing_scale(w));
-                if !scale.is_finite() || scale <= 0.0 {
-                    return None;
-                }
+                if !scale.is_finite() || scale <= 0.0 { return None; }
                 #[cfg(target_os = "macos")]
                 let origin = crate::platform::macos::content_origin(w).map(|(x, y)| {
                     ((f64::from(x) * f64::from(scale)).round() as i32, (f64::from(y) * f64::from(scale)).round() as i32)
@@ -292,9 +266,7 @@ impl OverlayCore {
             self.drop_injected_pointers();
             return;
         }
-        let Some((batch, count)) =
-            self.shared.pointers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain_to_array()
-        else {
+        let Some((batch, count)) = self.shared.pointers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain_to_array() else {
             return;
         };
         let _input = crate::input::time::arrived_now();
@@ -307,9 +279,7 @@ impl OverlayCore {
     /// app-injected `OverlayHandle::send_pointer` events. Coordinates in `event` are
     /// overlay-local logical points (divided by `rt.zoom()` here).
     pub(super) fn dispatch_pointer(&mut self, app: &mut dyn OverlayApp, source: InputSource, event: PointerInput) {
-        if !event.is_finite() {
-            return;
-        }
+        if !event.is_finite() { return; }
         let ow_event = match event {
             PointerInput::Move { .. } => OwnershipEvent::Move(source),
             PointerInput::Down { button, .. } => OwnershipEvent::Down { source, button },
@@ -319,14 +289,18 @@ impl OverlayCore {
             PointerInput::Cancel => OwnershipEvent::Cancel(source),
         };
         let effects = self.pointer_owner.step(ow_event);
-        if effects.is_empty() {
-            return;
-        }
+        if effects.is_empty() { return; }
         for effect in effects {
             match effect {
                 OwnershipEffect::CancelCapture => {
                     app.rt_mut().cancel_pointer();
                     self.dirty = true;
+                    let handled = if source == InputSource::Injected {
+                        self.dispatch_immediate_injected_pointer(app)
+                    } else {
+                        self.dispatch_immediate_pointer(app)
+                    };
+                    if !handled { self.release_frame_hold(); }
                 }
                 OwnershipEffect::Dispatch => self.dispatch_pointer_inner(app, source, event),
             }
@@ -341,7 +315,10 @@ impl OverlayCore {
             PointerInput::Move { x, y } => {
                 if app.rt().pointer_captured() || in_bounds(x, y) {
                     let (vx, vy) = to_view(x, y);
-                    self.dirty |= app.observe_pointer(vx, vy);
+                    if app.observe_pointer(vx, vy) {
+                        self.dirty = true;
+                        self.release_frame_hold();
+                    }
                     if source == InputSource::Native {
                         self.take_titlebar_action(app);
                         self.begin_drag_out(app.rt_mut());
@@ -351,15 +328,28 @@ impl OverlayCore {
                 } else if app.rt().pointer().is_some() {
                     app.rt_mut().pointer_leave();
                     self.dirty = true;
+                    self.release_frame_hold();
                 }
             }
             PointerInput::Down { x, y, button, mods } => {
                 let (vx, vy) = to_view(x, y);
                 self.dispatch_button(app, source, button, true, Some((vx, vy)), mods);
+                let handled = if source == InputSource::Injected {
+                    self.dispatch_immediate_injected_pointer(app)
+                } else {
+                    self.dispatch_immediate_pointer(app)
+                };
+                if !handled { self.release_frame_hold(); }
             }
             PointerInput::Up { x, y, button, mods } => {
                 let (vx, vy) = to_view(x, y);
                 self.dispatch_button(app, source, button, false, Some((vx, vy)), mods);
+                let handled = if source == InputSource::Injected {
+                    self.dispatch_immediate_injected_pointer(app)
+                } else {
+                    self.dispatch_immediate_pointer(app)
+                };
+                if !handled { self.release_frame_hold(); }
             }
             PointerInput::Wheel { x, y, delta, mods, phase } => {
                 let (vx, vy) = to_view(x, y);
@@ -376,15 +366,23 @@ impl OverlayCore {
                     != host_events::WheelOutcome::Ignored
                 {
                     self.dirty = true;
+                    self.release_frame_hold();
                 }
             }
             PointerInput::Leave => {
                 app.rt_mut().pointer_leave();
                 self.dirty = true;
+                self.release_frame_hold();
             }
             PointerInput::Cancel => {
                 app.rt_mut().cancel_pointer();
                 self.dirty = true;
+                let handled = if source == InputSource::Injected {
+                    self.dispatch_immediate_injected_pointer(app)
+                } else {
+                    self.dispatch_immediate_pointer(app)
+                };
+                if !handled { self.release_frame_hold(); }
             }
         }
     }
@@ -403,9 +401,7 @@ impl OverlayCore {
         match button {
             PointerButton::Primary => {
                 if pressed {
-                    if let Some((vx, vy)) = point
-                        && app.rt().pointer() != Some((vx, vy))
-                    {
+                    if let Some((vx, vy)) = point && app.rt().pointer() != Some((vx, vy)) {
                         app.pointer_move(vx, vy);
                     }
                     if let Some((vx, vy)) = app.rt().pointer() {
@@ -434,31 +430,19 @@ impl OverlayCore {
                 }
             }
             PointerButton::Secondary => {
-                if let Some((vx, vy)) = point
-                    && app.rt().pointer() != Some((vx, vy))
-                {
+                if let Some((vx, vy)) = point && app.rt().pointer() != Some((vx, vy)) {
                     app.pointer_move(vx, vy);
                 }
                 if let Some((vx, vy)) = app.rt().pointer() {
-                    if pressed {
-                        app.rt_mut().secondary_down(vx, vy);
-                    } else {
-                        app.secondary_up(vx, vy);
-                    }
+                    if pressed { app.rt_mut().secondary_down(vx, vy); } else { app.secondary_up(vx, vy); }
                 }
             }
             other => {
-                if let Some((vx, vy)) = point
-                    && app.rt().pointer() != Some((vx, vy))
-                {
+                if let Some((vx, vy)) = point && app.rt().pointer() != Some((vx, vy)) {
                     app.pointer_move(vx, vy);
                 }
                 if let Some((vx, vy)) = app.rt().pointer() {
-                    if pressed {
-                        app.button_down(vx, vy, other);
-                    } else {
-                        app.button_up(vx, vy, other);
-                    }
+                    if pressed { app.button_down(vx, vy, other); } else { app.button_up(vx, vy, other); }
                 }
             }
         }
@@ -476,11 +460,10 @@ impl OverlayCore {
 
     /// Native `CursorLeft` / Wayland `Input::Leave` routed through `PointerOwnership`.
     pub(super) fn native_pointer_leave(&mut self, app: &mut dyn OverlayApp) {
-        if self.pointer_owner.step(OwnershipEvent::Leave(InputSource::Native)).is_empty() {
-            return;
-        }
+        if self.pointer_owner.step(OwnershipEvent::Leave(InputSource::Native)).is_empty() { return; }
         app.rt_mut().pointer_leave();
         self.dirty = true;
+        self.release_frame_hold();
     }
 
     /// Native non-primary button routed through `PointerOwnership` and the shared button seam.
@@ -490,9 +473,7 @@ impl OverlayCore {
         } else {
             OwnershipEvent::Up { source: InputSource::Native, button }
         };
-        if self.pointer_owner.step(ev).is_empty() {
-            return;
-        }
+        if self.pointer_owner.step(ev).is_empty() { return; }
         self.dispatch_button(app, InputSource::Native, button, pressed, None, crate::window::map_mods(self.mods));
     }
 
@@ -503,20 +484,17 @@ impl OverlayCore {
         delta: winit::event::MouseScrollDelta,
         phase: winit::event::TouchPhase,
     ) {
-        if self.pointer_owner.step(OwnershipEvent::Wheel(InputSource::Native)).is_empty() {
-            return;
-        }
+        if self.pointer_owner.step(OwnershipEvent::Wheel(InputSource::Native)).is_empty() { return; }
         let scale = self.live_scale().unwrap_or(1.0);
         host_events::wheel(app.rt_mut(), delta, host_events::gesture_phase(phase), scale, self.mods);
         self.dirty = true;
+        self.release_frame_hold();
     }
 
     /// Wayland/XWayland `Input::Wheel` routed through `PointerOwnership` and `wheel_core`.
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     pub(super) fn native_surface_wheel(&mut self, app: &mut dyn OverlayApp, wheel: host_events::WheelInput) -> bool {
-        if self.pointer_owner.step(OwnershipEvent::Wheel(InputSource::Native)).is_empty() {
-            return false;
-        }
+        if self.pointer_owner.step(OwnershipEvent::Wheel(InputSource::Native)).is_empty() { return false; }
         let wheel = crate::platform::layer_shell_machine::pointer::apply_wheel_line(wheel, app.rt().wheel_line());
         host_events::wheel_core(app.rt_mut(), wheel) != host_events::WheelOutcome::Ignored
     }
@@ -524,19 +502,24 @@ impl OverlayCore {
     /// Wayland/XWayland `Input::Move` routed through `PointerOwnership`.
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     pub(super) fn native_surface_move(&mut self, app: &mut dyn OverlayApp, x: f32, y: f32) {
-        if self.pointer_owner.step(OwnershipEvent::Move(InputSource::Native)).is_empty() {
-            return;
-        }
+        if self.pointer_owner.step(OwnershipEvent::Move(InputSource::Native)).is_empty() { return; }
         let zoom = app.rt().zoom();
-        self.dirty |= app.observe_pointer(x / zoom, y / zoom);
+        if app.observe_pointer(x / zoom, y / zoom) {
+            self.dirty = true;
+            self.release_frame_hold();
+        }
+        self.begin_drag_out(app.rt_mut());
     }
 
     /// Test helper: publishes an explicit `(origin_px, scale)` snapshot when `presence.shown()`,
     /// or `None` while hidden/fading, matching `publish_screen_transform` without a real window.
     #[cfg(test)]
     pub(super) fn set_test_screen_transform(&self, origin: Option<(i32, i32)>, scale: f32) {
-        let transform =
-            if self.presence.shown() && scale.is_finite() && scale > 0.0 { origin.map(|o| (o, scale)) } else { None };
+        let transform = if self.presence.shown() && scale.is_finite() && scale > 0.0 {
+            origin.map(|o| (o, scale))
+        } else {
+            None
+        };
         *self.shared.screen_transform.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = transform;
     }
 }

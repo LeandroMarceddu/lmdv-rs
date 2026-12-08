@@ -17,13 +17,9 @@ fn drain<S: 'static>(app: &App<S>, s: &mut S) {
 
 #[test]
 fn title_and_id_dispatch_on_the_state_thread_with_reentrant_menu_updates() {
-    let app = app().menu_item(item("quick")).menu_item(
-        MenuItem::new("Dock", |s: &mut Vec<u32>, tx| {
-            s.push(2);
-            tx.quit();
-        })
-        .dock(),
-    );
+    let app = app()
+        .menu_item(item("quick"))
+        .menu_item(MenuItem::new("Dock", |s: &mut Vec<u32>, tx| { s.push(2); tx.quit(); }).dock());
     let _guard = MenuGuard::attach(&app.shared, true);
     let handle = app.handle();
     let shared = app.shared.clone();
@@ -92,9 +88,7 @@ fn separators_need_no_ids_and_never_fire() {
     let mut state = Vec::new();
     drain(&app, &mut state);
     assert_eq!(state, [3]);
-    app.handle()
-        .set_menu([file("New"), MenuItem::separator().menu("File"), MenuItem::separator().menu("File")])
-        .unwrap();
+    app.handle().set_menu([file("New"), MenuItem::separator().menu("File"), MenuItem::separator().menu("File")]).unwrap();
     assert!(matches!(app.shared.menus.core.state.lock().unwrap().descriptions[1].kind, EntryKind::Separator));
     assert!(matches!(app.handle().set_menu([MenuItem::separator().menu(" ")]), Err(MenuError::Invalid(_))));
 }
@@ -194,16 +188,16 @@ fn with_action_captures_per_item_data_clones_and_supports_non_send_state() {
     // Re-entrant set_menu from inside a with_action closure does not deadlock and replaces items.
     let handle = app.handle();
     let handle_for_cb = handle.clone();
-    handle
-        .set_menu([MenuItem::with_action("Swap", move |s: &mut LocalState, _| {
+    handle.set_menu([
+        MenuItem::with_action("Swap", move |s: &mut LocalState, _| {
             s.picked.push("swapped".into());
-            handle_for_cb
-                .set_menu([MenuItem::with_action("After Swap", |s: &mut LocalState, _| {
+            handle_for_cb.set_menu([
+                MenuItem::with_action("After Swap", |s: &mut LocalState, _| {
                     s.picked.push("after".into());
-                })])
-                .unwrap();
-        })])
-        .unwrap();
+                }),
+            ]).unwrap();
+        }),
+    ]).unwrap();
     fire(&app.shared, "Swap").unwrap();
     drain(&app, &mut state);
     assert_eq!(state.picked, ["staging", "prod", "dev", "swapped"]);
@@ -222,30 +216,35 @@ fn submenu_nesting_lookup_disabled_ancestors_and_validation() {
     };
     let app = app
         .menu_item(
-            MenuItem::submenu(
-                "Attach",
-                [
-                    MenuItem::submenu(
-                        "prod",
-                        [leaf("main", "prod:main"), MenuItem::separator(), leaf("logs", "prod:logs").enabled(false)],
-                    ),
-                    MenuItem::submenu("staging", [leaf("main", "staging:main"), leaf("api", "staging:api")]),
-                    MenuItem::submenu(
-                        "offline",
-                        [
-                            MenuItem::submenu("deep", [leaf("unreachable", "offline:deep:unreachable")]),
-                            leaf("ping", "offline:ping"),
-                        ],
-                    )
-                    .enabled(false),
-                    MenuItem::submenu("Empty", []),
-                ],
-            )
+            MenuItem::submenu("Attach", [
+                MenuItem::submenu("prod", [
+                    leaf("main", "prod:main"),
+                    MenuItem::separator(),
+                    leaf("logs", "prod:logs").enabled(false),
+                ]),
+                MenuItem::submenu("staging", [
+                    leaf("main", "staging:main"),
+                    leaf("api", "staging:api"),
+                ]),
+                MenuItem::submenu("offline", [
+                    MenuItem::submenu("deep", [
+                        leaf("unreachable", "offline:deep:unreachable"),
+                    ]),
+                    leaf("ping", "offline:ping"),
+                ])
+                .enabled(false),
+                MenuItem::submenu("Empty", []),
+            ])
             .id("attach-sub")
             .menu("Session"),
         )
         .menu_item(leaf("Detach", "detach").menu("Session").after("attach-sub"))
-        .menu_item(MenuItem::submenu("Dock Hosts", [leaf("local", "dock:local")]).dock());
+        .menu_item(
+            MenuItem::submenu("Dock Hosts", [
+                leaf("local", "dock:local"),
+            ])
+            .dock(),
+        );
     let _guard = MenuGuard::attach(&app.shared, true);
     assert!(app.handle().take_menu_errors().is_empty());
 
@@ -277,16 +276,21 @@ fn submenu_nesting_lookup_disabled_ancestors_and_validation() {
         fire(&app.shared, "offline:deep:unreachable"),
         Err(MenuError::Disabled("offline:deep:unreachable".into())),
     );
-    assert_eq!(fire(&app.shared, "unreachable"), Err(MenuError::Disabled("unreachable".into())),);
+    assert_eq!(
+        fire(&app.shared, "unreachable"),
+        Err(MenuError::Disabled("unreachable".into())),
+    );
 
     // Same submenu title under different parents is valid as long as leaf ids are unique.
     let handle = app.handle();
-    handle
-        .set_menu([
-            MenuItem::submenu("Host A", [MenuItem::submenu("Windows", [leaf("0", "a:0")])]).menu("Session"),
-            MenuItem::submenu("Host B", [MenuItem::submenu("Windows", [leaf("0", "b:0")])]).menu("Session"),
-        ])
-        .unwrap();
+    handle.set_menu([
+        MenuItem::submenu("Host A", [
+            MenuItem::submenu("Windows", [leaf("0", "a:0")]),
+        ]).menu("Session"),
+        MenuItem::submenu("Host B", [
+            MenuItem::submenu("Windows", [leaf("0", "b:0")]),
+        ]).menu("Session"),
+    ]).unwrap();
     fire(&app.shared, "b:0").unwrap();
     drain(&app, &mut state);
     assert_eq!(state.last().map(String::as_str), Some("b:0"));
@@ -329,14 +333,12 @@ fn submenu_nesting_lookup_disabled_ancestors_and_validation() {
 fn submenu_replacement_and_disabling_cancel_stale_queued_actions() {
     let app = App::new(AppSpec::new("stale-sub", (100.0, 100.0), Vec::<String>::new, |_, _| el()));
     let make = |enabled: bool, tag: &'static str| {
-        vec![
-            MenuItem::submenu(
-                "Hosts",
-                [MenuItem::with_action("prod", move |s: &mut Vec<String>, _| s.push(tag.into())).id("host-prod")],
-            )
-            .enabled(enabled)
-            .menu("Session"),
-        ]
+        vec![MenuItem::submenu("Hosts", [
+            MenuItem::with_action("prod", move |s: &mut Vec<String>, _| s.push(tag.into()))
+                .id("host-prod"),
+        ])
+        .enabled(enabled)
+        .menu("Session")]
     };
     let app = make(true, "v1").into_iter().fold(app, App::menu_item);
     let _guard = MenuGuard::attach(&app.shared, true);
@@ -381,7 +383,7 @@ fn large_dynamic_submenu_tree_validates_and_dispatches_exact_leaf() {
     assert_eq!(state, [0, 137, 199]);
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[test]
 fn unsupported_native_platform_is_a_noop_but_headless_works() {
     let app = app().menu_item(item("quick"));
@@ -393,13 +395,14 @@ fn unsupported_native_platform_is_a_noop_but_headless_works() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_native_submenus_build_fire_and_clear() { crate::testing::on_main(); }
+
+/// AppKit menus require the main thread; `on_main` runs this body on it.
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_native_submenus_build_fire_and_clear() {
-    use objc2::MainThreadMarker;
+fn macos_native_submenus_build_fire_and_clear_on_main(mtm: objc2::MainThreadMarker) {
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 
-    // AppKit menus require the main thread (run with --test-threads=1 to execute this test).
-    let Some(mtm) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     app.setMainMenu(None);
@@ -411,31 +414,29 @@ fn macos_native_submenus_build_fire_and_clear() {
     });
 
     let items: Vec<MenuItem<()>> = vec![
-        MenuItem::submenu(
-            "Attach",
-            [
-                MenuItem::submenu(
-                    "prod",
-                    [
-                        MenuItem::with_action("main", |_, _| {}).id("prod:main").checked(true),
-                        MenuItem::separator(),
-                        MenuItem::with_action("logs", |_, _| {}).id("prod:logs").enabled(false),
-                    ],
-                ),
-                MenuItem::submenu(
-                    "offline",
-                    [MenuItem::with_action("unreachable", |_, _| {}).id("offline:unreachable")],
-                )
-                .enabled(false),
-                MenuItem::submenu("Empty", []),
-            ],
-        )
+        MenuItem::submenu("Attach", [
+            MenuItem::submenu("prod", [
+                MenuItem::with_action("main", |_, _| {}).id("prod:main").checked(true),
+                MenuItem::separator(),
+                MenuItem::with_action("logs", |_, _| {}).id("prod:logs").enabled(false),
+            ]),
+            MenuItem::submenu("offline", [
+                MenuItem::with_action("unreachable", |_, _| {}).id("offline:unreachable"),
+            ])
+            .enabled(false),
+            MenuItem::submenu("Empty", []),
+        ])
         .id("attach-sub")
         .menu("Session"),
-        MenuItem::with_action("Detach", |_, _| {}).id("detach").menu("Session").after("attach-sub"),
-        MenuItem::submenu("Disabled Top", [MenuItem::with_action("Nope", |_, _| {}).id("disabled-top:nope")])
-            .enabled(false)
-            .menu("Session"),
+        MenuItem::with_action("Detach", |_, _| {})
+            .id("detach")
+            .menu("Session")
+            .after("attach-sub"),
+        MenuItem::submenu("Disabled Top", [
+            MenuItem::with_action("Nope", |_, _| {}).id("disabled-top:nope"),
+        ])
+        .enabled(false)
+        .menu("Session"),
     ];
 
     let mut actions = Vec::new();
@@ -505,9 +506,323 @@ fn macos_native_submenus_build_fire_and_clear() {
         assert!(main_item.target().is_none(), "nested leaf target must be cleared on teardown");
         assert!(main_item.action().is_none(), "nested leaf action must be cleared on teardown");
         assert!(unreachable_item.target().is_none(), "disabled nested leaf target must be cleared");
-        let still_has_session =
-            (0..root.numberOfItems()).filter_map(|i| root.itemAtIndex(i)).any(|i| default_macos::name(&i) == "Session");
+        let still_has_session = (0..root.numberOfItems())
+            .filter_map(|i| root.itemAtIndex(i))
+            .any(|i| default_macos::name(&i) == "Session");
         assert!(!still_has_session, "empty custom top-level menu should be removed on teardown");
         app.setMainMenu(None);
     }
+}
+
+#[test]
+fn menu_guard_drop_and_hub_recover_when_mutexes_are_poisoned_during_unwind() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let app = App::new(AppSpec::new("PoisonMenu", (320.0, 200.0), || 0u32, |_, _| crate::el()))
+        .menu_item(MenuItem::new("Increment", |s: &mut u32, _| *s += 1).id("inc"));
+    let handle = app.handle();
+    let shared = app.shared.clone();
+
+    // Unwinding while holding `core.state` and `actions` poisons both mutexes AND drops
+    // `MenuGuard` mid-unwind; `MenuGuard::drop` must not double-panic / abort the process.
+    let unwound = catch_unwind(AssertUnwindSafe(|| {
+        let _guard = MenuGuard::attach(&shared, true);
+        let _state_lock = shared.menus.core.state.lock().unwrap();
+        let _actions_lock = shared.menus.actions.lock().unwrap();
+        panic!("simulated panic while holding menu locks");
+    }));
+    assert!(unwound.is_err());
+    assert!(shared.menus.core.state.is_poisoned());
+    assert!(shared.menus.actions.is_poisoned());
+
+    // After unwind drop, `MenuGuard::drop` cleared descriptions and marked presence `Absent`,
+    // and subsequent Hub / MenuGuard operations still work without panicking on PoisonError.
+    assert!(crate::sync::lock_unpoisoned(&shared.menus.core.state).descriptions.is_empty());
+    assert!(!crate::sync::lock_unpoisoned(&shared.menus.core.state).presence.running());
+    assert!(handle.take_menu_errors().is_empty());
+
+    let _guard2 = MenuGuard::attach(&shared, true);
+    handle
+        .set_menu([MenuItem::new("Recovered", |s: &mut u32, _| *s += 10).id("rec")])
+        .expect("set_menu works after mutex poison");
+    assert_eq!(fire(&shared, "rec"), Ok(()));
+}
+
+fn motion_view(open: &bool, _: &mut crate::Cx<bool>) -> crate::El {
+    crate::col()
+        .size(200.0, 200.0)
+        .children(open.then(|| {
+            el().key("tab")
+                .size(100.0, 40.0)
+                .transition(rune_motion::Transition::opacity())
+        }))
+        .child(el().key("row").size(100.0, 40.0))
+}
+
+fn motion_runtime(initial: bool) -> crate::Runtime<bool> {
+    let mut rt = crate::Runtime::new(
+        initial,
+        motion_view,
+        (200.0, 200.0),
+        crate::Env::new(true, 1.0),
+    );
+    rt.motion.enable_motion_needs_cause();
+    rt.frame.enable_trace_channels(true);
+    let _first_animating = rt.frame(0.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("unprompted"));
+    rt
+}
+
+fn motion_app() -> App<bool> {
+    App::new(AppSpec::new("motion-menu", (200.0, 200.0), || true, motion_view))
+}
+
+fn drain_into_runtime(app: &App<bool>, rt: &mut crate::Runtime<bool>) -> bool {
+    let mut updated = false;
+    for update in app.shared.take().updates {
+        updated |= rt.update_if(update);
+    }
+    updated
+}
+
+fn element(rt: &crate::Runtime<bool>, key: &str) -> Option<crate::ElementInfo> {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))
+}
+
+#[test]
+fn dispatch_typed_commits_as_animated_for_exit_and_enter() {
+    let app = motion_app()
+        .menu_item(
+            MenuItem::with_action("Close", |open: &mut bool, _| *open = false)
+                .id("close")
+                .menu("File")
+                .key_equivalent("mod+w".parse().unwrap()),
+        )
+        .menu_item(MenuItem::new("Open", |open: &mut bool, _| *open = true).id("open").menu("File"))
+        .menu_item(
+            MenuItem::submenu(
+                "Tabs",
+                [MenuItem::with_action("Close Nested", |open: &mut bool, _| *open = false)
+                    .id("close-nested")],
+            )
+            .menu("File"),
+        );
+    let _guard = MenuGuard::attach(&app.shared, true);
+    let mut rt = motion_runtime(true);
+    assert_eq!(element(&rt, "tab").unwrap().opacity, 1.0);
+
+    // Closing a tab via an app-defined menu item animates out instead of snapping unprompted.
+    fire(&app.shared, "close").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("animate"));
+    assert!(animating, "menu close should keep animating through exit transition");
+    let exiting = element(&rt, "tab").expect("tab stays mounted during exit fade");
+    assert!(
+        exiting.opacity > 0.0 && exiting.opacity < 1.0,
+        "expected mid-fade exit opacity, got {}",
+        exiting.opacity
+    );
+
+    // Advance until settled so the tab unmounts and the sibling row lands at y = 0.
+    for _ in 0..240 {
+        if !rt.frame(1.0 / 60.0) {
+            break;
+        }
+    }
+    assert!(element(&rt, "tab").is_none(), "tab should unmount once exit completes");
+    assert_eq!(element(&rt, "row").unwrap().rect[1], 0.0);
+
+    // Opening via `MenuItem::new` animates both opacity entrance and sibling layout spring.
+    fire(&app.shared, "open").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("animate"));
+    assert!(animating, "menu open should animate entrance and sibling reflow");
+    let entering = element(&rt, "tab").expect("tab mounted");
+    assert!(entering.opacity < 1.0, "expected entrance fade, got {}", entering.opacity);
+    let row = element(&rt, "row").unwrap();
+    assert!(
+        row.rect[1] < row.target[1] - 1.0,
+        "expected sibling layout spring behind target: rect={:?} target={:?}",
+        row.rect,
+        row.target
+    );
+
+    // Settle and verify nested submenu leaves also animate.
+    for _ in 0..240 {
+        if !rt.frame(1.0 / 60.0) {
+            break;
+        }
+    }
+    fire(&app.shared, "close-nested").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    assert!(rt.frame(1.0 / 120.0));
+    assert_eq!(rt.commit.take_commit_kind(), Some("animate"));
+    let nested_exit = element(&rt, "tab").expect("submenu close should animate exit");
+    assert!(nested_exit.opacity > 0.0 && nested_exit.opacity < 1.0);
+}
+
+#[test]
+fn dispatch_typed_respects_explicit_instant_and_settle_opt_out() {
+    let app = motion_app()
+        .menu_item(
+            MenuItem::with_action("Close Instant", |open: &mut bool, tx| {
+                *open = false;
+                tx.instant();
+            })
+            .id("close-instant"),
+        )
+        .menu_item(
+            MenuItem::with_action("Open Then Animate", |open: &mut bool, tx| {
+                *open = true;
+                tx.instant();
+                tx.animated();
+            })
+            .id("open-reanimated"),
+        )
+        .menu_item(
+            MenuItem::with_action("Close Settle", |open: &mut bool, tx| {
+                *open = false;
+                tx.settle();
+            })
+            .id("close-settle"),
+        )
+        .menu_item(MenuItem::new("Open Normal", |open: &mut bool, _| *open = true).id("open-normal"));
+    let _guard = MenuGuard::attach(&app.shared, true);
+    let mut rt = motion_runtime(true);
+
+    // Explicit `tx.instant()` inside a menu handler snaps opacity and layout immediately.
+    fire(&app.shared, "close-instant").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("instant"));
+    assert!(!animating, "explicit tx.instant() must snap immediately");
+    assert!(element(&rt, "tab").is_none_or(|t| t.opacity == 0.0));
+    let row = element(&rt, "row").unwrap();
+    assert_eq!(row.rect[1], row.target[1]);
+    assert_eq!(row.rect[1], 0.0);
+
+    // Last call wins: `tx.instant()` followed by `tx.animated()` animates again.
+    fire(&app.shared, "open-reanimated").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    assert!(rt.frame(1.0 / 120.0));
+    assert_eq!(rt.commit.take_commit_kind(), Some("animate"));
+    assert!(element(&rt, "tab").unwrap().opacity < 1.0);
+
+    // Explicit `tx.settle()` mid-animation snaps and lands running motion.
+    fire(&app.shared, "close-settle").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("settle"));
+    assert!(!animating, "explicit tx.settle() must land all running motion");
+    assert!(element(&rt, "tab").is_none_or(|t| t.opacity == 0.0));
+    assert_eq!(element(&rt, "row").unwrap().rect[1], 0.0);
+
+    // Co-draining an explicit `tx.instant()` handler with a normal menu pick still snaps.
+    app.handle().update(|_, tx| tx.instant());
+    fire(&app.shared, "open-normal").unwrap();
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("instant"));
+    assert!(!animating, "another handler's tx.instant() in the same frame still wins");
+    assert_eq!(element(&rt, "tab").unwrap().opacity, 1.0);
+    assert_eq!(element(&rt, "row").unwrap().rect[1], 40.0);
+}
+
+#[test]
+fn background_app_handle_update_remains_unprompted_unless_animated() {
+    let app = motion_app();
+    let _guard = MenuGuard::attach(&app.shared, true);
+    let handle = app.handle();
+    let mut rt = motion_runtime(true);
+
+    // Plain background `AppHandle::update` remains unprompted and snaps.
+    handle.update(|open, _| *open = false);
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("unprompted"));
+    assert!(!animating, "background update without tx.animated() must remain unprompted");
+    assert!(element(&rt, "tab").is_none_or(|t| t.opacity == 0.0));
+    assert_eq!(element(&rt, "row").unwrap().rect[1], 0.0);
+
+    // Opting in with `tx.animated()` on `AppHandle::update` still animates.
+    handle.update(|open, tx| {
+        *open = true;
+        tx.animated();
+    });
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("animate"));
+    assert!(animating);
+    assert!(element(&rt, "tab").unwrap().opacity < 1.0);
+    let row = element(&rt, "row").unwrap();
+    assert!(row.rect[1] < row.target[1] - 1.0);
+}
+
+#[test]
+fn stale_menu_dispatch_does_not_animate_co_drained_background_update() {
+    let app = motion_app().menu_item(
+        MenuItem::new("Close", |open: &mut bool, _| *open = false).id("close"),
+    );
+    let _guard = MenuGuard::attach(&app.shared, true);
+    let handle = app.handle();
+    let mut rt = motion_runtime(true);
+
+    // Queue a menu pick, then replace the menu before drain so the queued pick is stale.
+    fire(&app.shared, "close").unwrap();
+    handle
+        .set_menu([MenuItem::new("Other", |_, _| {}).id("other")])
+        .unwrap();
+    // Queue an unprompted background update in the same turn.
+    handle.update(|open, _| *open = false);
+
+    assert!(drain_into_runtime(&app, &mut rt));
+    let animating = rt.frame(1.0 / 120.0);
+    assert_eq!(rt.commit.take_commit_kind(), Some("unprompted"));
+    assert!(
+        !animating,
+        "stale menu dispatch must not call tx.animated() or animate a co-drained background update"
+    );
+    assert!(element(&rt, "tab").is_none_or(|t| t.opacity == 0.0));
+    assert_eq!(element(&rt, "row").unwrap().rect[1], 0.0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacing_the_jump_menu_detaches_the_old_menus_items() { crate::testing::on_main(); }
+
+#[cfg(target_os = "macos")]
+fn macos_replacing_the_jump_menu_detaches_the_old_menus_items_on_main(mtm: objc2::MainThreadMarker) {
+    use crate::jump_list::{JumpItem, JumpList};
+    use objc2::sel;
+
+    let list = |argument: &str| {
+        JumpList::new()
+            .task(JumpItem::new("New Window", argument))
+            .category("Recent", vec![JumpItem::new("Project", format!("{argument}/project"))])
+    };
+    macos::install_jump_menu(mtm, &list("first"));
+    // The Dock may keep the menu it was given after the app replaces it.
+    let first = macos::answered_dock_menu().expect("jump list answers as the Dock menu");
+    let actions: Vec<_> = (0..first.numberOfItems()).filter_map(|i| first.itemAtIndex(i)).filter(|i| i.target().is_some()).collect();
+    assert_eq!(actions.len(), 2, "each entry has a target");
+    assert!(actions.iter().all(|i| i.action() == Some(sel!(runeMenuAction:))));
+
+    macos::install_jump_menu(mtm, &list("second"));
+    let second = macos::answered_dock_menu().expect("replacement answers as the Dock menu");
+    assert!(!std::ptr::eq(&*first, &*second));
+    for item in (0..first.numberOfItems()).filter_map(|i| first.itemAtIndex(i)) {
+        assert!(item.target().is_none(), "a replaced jump menu's item keeps no released target");
+        assert!(item.action().is_none(), "a replaced jump menu's item sends nothing");
+    }
+    let live = second.itemAtIndex(0).expect("first task");
+    assert!(live.target().is_some());
+    assert_eq!(live.action(), Some(sel!(runeMenuAction:)));
+}
+
+#[cfg(target_os = "macos")]
+crate::testing::register_main_thread_tests! {
+    macos_native_submenus_build_fire_and_clear => macos_native_submenus_build_fire_and_clear_on_main,
+    macos_replacing_the_jump_menu_detaches_the_old_menus_items => macos_replacing_the_jump_menu_detaches_the_old_menus_items_on_main,
 }

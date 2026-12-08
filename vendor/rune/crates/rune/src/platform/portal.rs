@@ -24,7 +24,10 @@ pub(crate) fn next_token(prefix: &str) -> String {
 /// characters outside `[A-Za-z0-9_]` after sanitizing the sender name.
 pub(crate) fn request_path(unique_name: &str, token: &str) -> Option<String> {
     let sender = unique_name.trim_start_matches(':');
-    if sender.is_empty() || token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+    if sender.is_empty()
+        || token.is_empty()
+        || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
         return None;
     }
     let sender = sender.replace('.', "_");
@@ -111,7 +114,10 @@ mod dbus {
     pub(crate) async fn register_app_id(conn: &Connection) {
         let Some(app_id) = registry_app_id(crate::tooling::app_id()) else { return };
         let options: HashMap<&str, Value<'_>> = HashMap::new();
-        conn.call_method(Some(DEST), PATH, Some(REGISTRY_INTERFACE), REGISTRY_METHOD, &(app_id, options)).await.ok();
+        conn
+            .call_method(Some(DEST), PATH, Some(REGISTRY_INTERFACE), REGISTRY_METHOD, &(app_id, options))
+            .await
+            .ok();
     }
 
     /// Whether `e` indicates that the XDG desktop portal service or interface is absent or
@@ -203,9 +209,10 @@ mod dbus {
 
         let wait = or_cancel(cancel.as_mut(), async {
             match responses.next().await {
-                Some(message) => {
-                    message.body().deserialize::<(u32, HashMap<String, OwnedValue>)>().map_err(RequestError::Dbus)
-                }
+                Some(message) => message
+                    .body()
+                    .deserialize::<(u32, HashMap<String, OwnedValue>)>()
+                    .map_err(RequestError::Dbus),
                 None => Err(RequestError::Disconnected),
             }
         });

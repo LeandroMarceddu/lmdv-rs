@@ -1,7 +1,7 @@
-#[cfg(target_os = "macos")]
-use crate::Player;
 use crate::native_surface::Format;
 use crate::{PlayerState, Video};
+#[cfg(target_os = "macos")]
+use crate::Player;
 #[cfg(target_os = "macos")]
 use std::sync::Arc;
 
@@ -22,8 +22,7 @@ fn view(v: &Video, _: &mut crate::Cx<Video>) -> crate::El {
 /// The clip at the top of a list that scrolls it out of sight.
 fn scrolled(v: &Video, _: &mut crate::Cx<Video>) -> crate::El {
     crate::col().key("list").w(32.0).h(18.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-        crate::col()
-            .w_full()
+        crate::col().w_full()
             .child(crate::el().key("clip").w(32.0).h(18.0).video(v, crate::SurfaceFit::Fit))
             .child(crate::el().w_full().h(200.0)),
     )
@@ -148,7 +147,11 @@ fn thumbnails_reexport_paints_via_pixels_fit_and_keeps_idle_window_still() {
         strip.clone(),
         |s: &crate::Thumbnails, _| {
             crate::row().children(s.frames().iter().enumerate().map(|(i, t)| {
-                crate::el().key(format!("thumb-{i}")).w(32.0).h(18.0).pixels_fit(t.pixels(), crate::SurfaceFit::Fill)
+                crate::el()
+                    .key(format!("thumb-{i}"))
+                    .w(32.0)
+                    .h(18.0)
+                    .pixels_fit(t.pixels(), crate::SurfaceFit::Fill)
             }))
         },
         (80.0, 24.0),
@@ -288,18 +291,12 @@ fn serve_with_auth(body: Vec<u8>, content_type: &'static str) -> (String, Arc<st
                 loop {
                     let (mut authorized, mut range) = (false, None);
                     let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 { return; }
                     loop {
                         let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                            return;
-                        }
+                        if reader.read_line(&mut header).unwrap_or(0) == 0 { return; }
                         let header = header.trim_end();
-                        if header.is_empty() {
-                            break;
-                        }
+                        if header.is_empty() { break; }
                         let (name, value) = header.split_once(':').unwrap_or((header, ""));
                         match name.trim().to_ascii_lowercase().as_str() {
                             "authorization" => authorized = value.trim() == "Bearer let-me-in",
@@ -313,21 +310,17 @@ fn serve_with_auth(body: Vec<u8>, content_type: &'static str) -> (String, Arc<st
                         continue;
                     }
                     let len = body.len();
-                    let (start, end) = range
-                        .and_then(|r| {
-                            let (a, b) = r.split_once('-')?;
-                            let a: usize = a.parse().ok()?;
-                            let b = b.parse::<usize>().map_or(len - 1, |b| b.min(len - 1));
-                            Some((a, b))
-                        })
-                        .unwrap_or((0, len - 1));
+                    let (start, end) = range.and_then(|r| {
+                        let (a, b) = r.split_once('-')?;
+                        let a: usize = a.parse().ok()?;
+                        let b = b.parse::<usize>().map_or(len - 1, |b| b.min(len - 1));
+                        Some((a, b))
+                    }).unwrap_or((0, len - 1));
                     let head = format!(
                         "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{len}\r\nContent-Length: {}\r\n\r\n",
                         end + 1 - start
                     );
-                    if stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&body[start..=end])).is_err() {
-                        return;
-                    }
+                    if stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&body[start..=end])).is_err() { return; }
                 }
             });
         }
@@ -341,9 +334,7 @@ fn serve_with_auth(body: Vec<u8>, content_type: &'static str) -> (String, Arc<st
 #[cfg(all(target_os = "macos", feature = "ogg-audio"))]
 #[test]
 fn headless_ogg_and_webm_audio_open_and_follow_the_clock() {
-    let near = |a: &Player, what: &str| {
-        assert!((a.duration().unwrap_or(0.0) - 0.5).abs() < 0.03, "{what}: {:?} {:?}", a.state(), a.duration())
-    };
+    let near = |a: &Player, what: &str| assert!((a.duration().unwrap_or(0.0) - 0.5).abs() < 0.03, "{what}: {:?} {:?}", a.state(), a.duration());
     for name in ["sine-vorbis.ogg", "sine-opus.ogg", "sine-opus.webm"] {
         let a = Player::audio(sound(name));
         assert_eq!(a.state(), PlayerState::Ready, "{name}");
@@ -357,12 +348,7 @@ fn headless_ogg_and_webm_audio_open_and_follow_the_clock() {
     assert_eq!(refused.load(std::sync::atomic::Ordering::SeqCst), 0, "every request carried the header");
 
     let a = Player::audio(sound("sine-vorbis.ogg"));
-    let mut rt = crate::Runtime::new(
-        (),
-        |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0),
-        (10.0, 10.0),
-        crate::Env::new(true, 2.0),
-    );
+    let mut rt = crate::Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0), (10.0, 10.0), crate::Env::new(true, 2.0));
     a.play();
     rt.frame(0.0);
     rt.frame(0.2);
@@ -393,12 +379,7 @@ fn headless_audio_time_follows_the_virtual_clock() {
             heard.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }));
-    let mut rt = crate::Runtime::new(
-        (),
-        |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0),
-        (10.0, 10.0),
-        crate::Env::new(true, 2.0),
-    );
+    let mut rt = crate::Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0), (10.0, 10.0), crate::Env::new(true, 2.0));
     let near = |t: f64, want: f64, what: &str| assert!((t - want).abs() < 1e-6, "{what}: {t}, want {want}");
     a.play();
     rt.frame(0.0);

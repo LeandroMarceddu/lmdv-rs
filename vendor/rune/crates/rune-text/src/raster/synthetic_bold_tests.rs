@@ -24,8 +24,10 @@ fn assert_matches_reference(ranges: &[Range<usize>], spans: &[Span], got: &[(Ran
             covered.push((at, *ink));
         }
     }
-    let expected: Vec<(usize, u32)> =
-        ranges.iter().flat_map(|r| r.clone().map(|at| (at, reference_ink_at(spans, at)))).collect();
+    let expected: Vec<(usize, u32)> = ranges
+        .iter()
+        .flat_map(|r| r.clone().map(|at| (at, reference_ink_at(spans, at))))
+        .collect();
     assert_eq!(covered, expected, "covered bytes and brushes must match reference exactly");
 }
 
@@ -36,7 +38,7 @@ fn synthetic_bold_inks_match_reference_on_overlapping_and_unsorted_spans() {
         Span::new(0, 14).color(Color::WHITE), // colour-only: not a layout span
         Span::new(2, 16).underline(Color::BLACK),
         Span::new(6, 12).mono(),
-        Span::new(8, 8).italic(),               // empty: ignored
+        Span::new(8, 8).italic(), // empty: ignored
         Span::new(0, 20).bg(Color::BLACK, 2.0), // shadows earlier layout spans
         Span::new(18, 25).italic(),
     ];
@@ -50,7 +52,7 @@ fn synthetic_bold_inks_match_reference_on_overlapping_and_unsorted_spans() {
     assert_matches_reference(&unsorted_ranges, &spans, &got_unsorted);
 
     // No spans and no ranges edge cases.
-    assert_eq!(inks(&[3..9], &[]), vec![(3..9, SYNTHETIC_BOLD)]);
+    assert_eq!(inks(std::slice::from_ref(&(3..9)), &[]), vec![(3..9, SYNTHETIC_BOLD)]);
     assert!(inks(&[], &spans).is_empty());
 }
 
@@ -68,8 +70,14 @@ fn synthetic_bold_inks_scale_linearly_with_overlapping_spans() {
 
     let s200 = measure(200);
     let s400 = measure(400);
-    assert!(s400 <= 400 * 16, "expected linear scan steps for 400 overlapping spans, got {s400} (s200={s200})");
-    assert!(s400 * 10 <= s200 * 25, "doubling overlapping spans should scale ~2x, not ~4x (s200={s200}, s400={s400})");
+    assert!(
+        s400 <= 400 * 16,
+        "expected linear scan steps for 400 overlapping spans, got {s400} (s200={s200})"
+    );
+    assert!(
+        s400 * 10 <= s200 * 25,
+        "doubling overlapping spans should scale ~2x, not ~4x (s200={s200}, s400={s400})"
+    );
 
     // One wide range over many overlapping spans also scales linearly.
     let wide = |n: usize| -> usize {
@@ -84,8 +92,5 @@ fn synthetic_bold_inks_scale_linearly_with_overlapping_spans() {
     let w200 = wide(200);
     let w400 = wide(400);
     assert!(w400 <= 400 * 16, "expected linear steps for one wide range, got {w400} (w200={w200})");
-    assert!(
-        w400 * 10 <= w200 * 25,
-        "doubling overlapping spans under one range should scale ~2x (w200={w200}, w400={w400})"
-    );
+    assert!(w400 * 10 <= w200 * 25, "doubling overlapping spans under one range should scale ~2x (w200={w200}, w400={w400})");
 }

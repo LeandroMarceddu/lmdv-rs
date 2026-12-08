@@ -3,15 +3,11 @@
 //! `alt`, `shift` and `super` name keys. Both sides of a match resolve to the keys held on
 //! the platform, so "mod+b" and "ctrl+b" are the same chord on Windows and Linux, and
 //! different ones (⌘B and ⌃B) on macOS. `Keybind` adds alternatives and per-platform chords.
-use std::{
-    fmt,
-    hash::{Hash, Hasher},
-    str::FromStr,
-};
+use std::{fmt, hash::{Hash, Hasher}, str::FromStr};
 
 use super::key_table::{char_named, chord_key_from_key, chord_key_named, modifier_named, parse_function_key};
 pub use crate::edit::KeyPlatform;
-use crate::edit::{ALT, CTRL, PRIMARY, SHIFT, SUPER, fold, held};
+use crate::edit::{ALT, CTRL, HYPER, PRIMARY, SHIFT, SUPER, fold, held};
 use crate::{Key, KeyEvent, MediaKey, PhysicalKeyCode};
 
 /// One modifier as a chord names it.
@@ -26,6 +22,10 @@ pub enum ChordMod {
     Shift,
     /// "super": the logo key (Windows key, Super); ⌘ on macOS, where it equals `Primary`.
     Super,
+    /// "hyper": the Hyper modifier (Linux XKB `Hyper` on `Mod3`/`Mod4`, distinct from `Super`,
+    /// or browser DOM `"Hyper"`). Match with [`Chord::matches_tx`] so Rune reads
+    /// [`Tx::key_modifier_state`](crate::Tx::key_modifier_state).
+    Hyper,
 }
 
 impl ChordMod {
@@ -36,6 +36,7 @@ impl ChordMod {
             Self::Alt => ALT,
             Self::Shift => SHIFT,
             Self::Super => SUPER,
+            Self::Hyper => HYPER,
         }
     }
 }
@@ -64,7 +65,11 @@ pub enum ChordKey {
     Function(u8),
     ContextMenu,
     PrintScreen,
+    CapsLock,
+    NumLock,
     ScrollLock,
+    ModeChange,
+    GroupNext,
     Pause,
     /// A hardware media transport key (`mediaplaypause`/`playpause`, `mediaplay`,
     /// `mediapause`, `mediatracknext`/`medianext`, `mediatrackprevious`/`mediaprev`,
@@ -78,13 +83,13 @@ pub enum ChordKey {
 
 /// A key with modifiers, as an app binds it: `Chord::parse("mod+shift+t")`. Parsing is
 /// case-insensitive and ignores spaces around each "+"; modifiers are `mod` (alias `primary`),
-/// `ctrl` (`control`), `alt` (`option`, `opt`), `shift` and `super` (`cmd`, `command`, `meta`,
+/// `ctrl` (`control`), `alt` (`option`, `opt`), `shift`, `super` (`cmd`, `command`, `meta`,
 /// `win`, `logo`: the literal ⌘ or logo key, which is rarely what a cross-platform binding
-/// wants). Keys are a character or a name: `enter` (`return`), `tab`, `escape` (`esc`),
+/// wants), and `hyper` (Linux XKB `Hyper` / DOM `"Hyper"`; match via `matches_tx`). Keys are a character or a name: `enter` (`return`), `tab`, `escape` (`esc`),
 /// `backspace`, `delete` (`del`), `insert`, `home`, `end`, `pageup`, `pagedown`,
 /// `left`/`right`/`up`/`down` (`arrowleft`, …), `space`, `plus` (or a trailing "+":
 /// "mod++"), `comma`, the punctuation names (`minus`, `bracketleft`, …), `f1`–`f24`,
-/// `contextmenu` (`menu`), `printscreen`, `scrolllock`, `pause`, `browserback`, `browserforward`, and the hardware media keys (`mediaplaypause`/`playpause`, `mediaplay`, `mediapause`, `mediatracknext`/`medianext`, `mediatrackprevious`/`mediaprev`, `mediastop`, `mediafastforward`/`fastforward`, `mediarewind`/`rewind`). "{" and "}" read as Shift
+/// `contextmenu` (`menu`), `printscreen`, `capslock`, `numlock`, `scrolllock`, `modechange`, `groupnext`, `pause`, `browserback`, `browserforward`, and the hardware media keys (`mediaplaypause`/`playpause`, `mediaplay`, `mediapause`, `mediatracknext`/`medianext`, `mediatrackprevious`/`mediaprev`, `mediastop`, `mediafastforward`/`fastforward`, `mediarewind`/`rewind`). "{" and "}" read as Shift
 /// with "[" and "]", the keys that type them on a US layout. `Display` writes the canonical
 /// form back ("mod+shift+t"), for settings files.
 #[derive(Clone, Copy, Debug)]
@@ -98,9 +103,7 @@ pub struct Chord {
 pub struct ChordError(String);
 
 impl fmt::Display for ChordError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid key chord: {}", self.0)
-    }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "invalid key chord: {}", self.0) }
 }
 
 impl std::error::Error for ChordError {}
@@ -119,69 +122,48 @@ impl Chord {
             ChordKey::Char('\u{8}') => (0, ChordKey::Backspace),
             ChordKey::Char('\u{7f}') => (0, ChordKey::Delete),
             ChordKey::Char(c) => (0, ChordKey::Char(c.to_ascii_lowercase())),
-            ChordKey::Function(n) => (
-                0,
-                ChordKey::Function(if n < 1 {
-                    1
-                } else if n > 24 {
-                    24
-                } else {
-                    n
-                }),
-            ),
+            ChordKey::Function(n) => (0, ChordKey::Function(if n < 1 { 1 } else if n > 24 { 24 } else { n })),
             key => (0, key),
         };
         Self { mods, key }
     }
 
     /// This chord with `m` held too.
-    pub const fn with(self, m: ChordMod) -> Self {
-        Self { mods: self.mods | m.bit(), key: self.key }
-    }
+    pub const fn with(self, m: ChordMod) -> Self { Self { mods: self.mods | m.bit(), key: self.key } }
 
-    pub fn parse(s: &str) -> Result<Self, ChordError> {
-        s.parse()
-    }
+    pub fn parse(s: &str) -> Result<Self, ChordError> { s.parse() }
 
     /// The key, a character lowercased.
     pub fn key(&self) -> ChordKey {
-        match self.key {
-            ChordKey::Char(c) => ChordKey::Char(lower(c)),
-            key => key,
-        }
+        match self.key { ChordKey::Char(c) => ChordKey::Char(lower(c)), key => key }
     }
 
     /// Whether the chord names `m`, as written (before platform resolution).
-    pub fn has(&self, m: ChordMod) -> bool {
-        self.mods & m.bit() != 0
-    }
+    pub fn has(&self, m: ChordMod) -> bool { self.mods & m.bit() != 0 }
 
     /// Whether `ev` is this chord on this platform: the same keys held, no more and no fewer,
     /// and the same key. Letters match either case. A shifted character also matches the key
     /// that types it unshifted on a US layout ('{' for "shift+["); use `matches_tx` in a key
     /// handler to follow the user's layout instead.
-    pub fn matches(&self, ev: &KeyEvent) -> bool {
-        self.matches_on(ev, KeyPlatform::current())
-    }
+    pub fn matches(&self, ev: &KeyEvent) -> bool { self.matches_on(ev, KeyPlatform::current()) }
 
     /// `matches`, also comparing a character chord with `tx.key_base()`, the character the
     /// key types with no modifiers under the current layout (⌥B types "∫" on a Mac, ⇧[ types
     /// "{"), so the binding follows the layout as the menu bar's does. Where neither that
     /// character nor the typed one is ASCII (a Cyrillic or Greek layout, "ü" on German) an
     /// ASCII chord falls back to `tx.physical_key()`, the key in that place on a US layout.
-    pub fn matches_tx(&self, ev: &KeyEvent, tx: &crate::Tx) -> bool {
-        self.matches_tx_on(ev, tx, KeyPlatform::current())
-    }
+    pub fn matches_tx(&self, ev: &KeyEvent, tx: &crate::Tx) -> bool { self.matches_tx_on(ev, tx, KeyPlatform::current()) }
 
     /// `matches`, resolving the chord with `platform`'s conventions: for tests, or an app that
-    /// lets the user pick a keymap. `ev.mods` reads as this build reports them.
+    /// lets the user pick a keymap. `ev.mods` reads as this build reports them. Chords that name
+    /// `hyper` require [`Self::matches_tx`] / [`Self::matches_tx_on`] and return `false` here.
     pub fn matches_on(&self, ev: &KeyEvent, platform: KeyPlatform) -> bool {
-        self.matches_with(ev, None, None, platform)
+        self.matches_with(ev, None, None, None, platform)
     }
 
     /// `matches_tx` with `platform`'s conventions; see `matches_on`.
     pub fn matches_tx_on(&self, ev: &KeyEvent, tx: &crate::Tx, platform: KeyPlatform) -> bool {
-        self.matches_with(ev, tx.key_base(), tx.physical_key(), platform)
+        self.matches_with(ev, tx.key_base(), tx.physical_key(), Some(tx.key_modifier_state()), platform)
     }
 
     /// Whether `self` and `other` are the same keys on `platform`: "mod+b" and "ctrl+b" are
@@ -190,14 +172,15 @@ impl Chord {
         self.key() == other.key() && fold(self.mods, platform) == fold(other.mods, platform)
     }
 
-    /// The modifiers this chord needs on `platform`, in label order: ⌃⌥⇧⌘ on macOS, where
-    /// `Super` folds into `Primary`; Ctrl, Alt, Shift, Super elsewhere, where `Ctrl` does.
+    /// The modifiers this chord needs on `platform`, in label order: ⌃⌥⇧⌘ (plus Hyper) on macOS,
+    /// where `Super` folds into `Primary`; Ctrl, Alt, Shift, Super, Hyper elsewhere, where `Ctrl`
+    /// does.
     pub fn mods_on(&self, platform: KeyPlatform) -> Vec<ChordMod> {
         let bits = fold(self.mods, platform);
         let order = if platform == KeyPlatform::Mac {
-            [ChordMod::Ctrl, ChordMod::Alt, ChordMod::Shift, ChordMod::Primary]
+            [ChordMod::Ctrl, ChordMod::Alt, ChordMod::Shift, ChordMod::Primary, ChordMod::Hyper]
         } else {
-            [ChordMod::Primary, ChordMod::Alt, ChordMod::Shift, ChordMod::Super]
+            [ChordMod::Primary, ChordMod::Alt, ChordMod::Shift, ChordMod::Super, ChordMod::Hyper]
         };
         order.into_iter().filter(|m| bits & m.bit() != 0).collect()
     }
@@ -207,12 +190,16 @@ impl Chord {
         ev: &KeyEvent,
         base: Option<char>,
         physical: Option<PhysicalKeyCode>,
+        ext: Option<crate::KeyModifierState>,
         platform: KeyPlatform,
     ) -> bool {
-        let (want, held) = (fold(self.mods, platform), held(ev.mods, platform));
-        let ChordKey::Char(c) = self.key() else {
-            return want == held && chord_key_from_key(&ev.key) == Some(self.key);
-        };
+        let ext = ext.unwrap_or_default();
+        if ext.xkb_meta() {
+            return false;
+        }
+        let want = fold(self.mods, platform);
+        let held = held(ev.mods, platform) | if ext.hyper() { HYPER } else { 0 };
+        let ChordKey::Char(c) = self.key() else { return want == held && chord_key_from_key(&ev.key) == Some(self.key) };
         let Some(typed) = typed(&ev.key) else { return false };
         let base = base.map(lower);
         // Past the typed character, the key's own: its unmodified character when the layout
@@ -220,11 +207,10 @@ impl Chord {
         // the US key in its place, as browsers' shortcut handling falls back to `code`.
         let us = || c.is_ascii() && !typed.is_ascii() && physical.and_then(crate::shortcuts::us_char) == Some(c);
         if want == held {
-            return typed == c
-                || match base {
-                    Some(b) => b == c || (!b.is_ascii() && us()),
-                    None => (ev.mods.shift && us_unshifted(typed) == Some(c)) || us(),
-                };
+            return typed == c || match base {
+                Some(b) => b == c || (!b.is_ascii() && us()),
+                None => (ev.mods.shift && us_unshifted(typed) == Some(c)) || us(),
+            };
         }
         // A chord on a shifted character ("mod+plus") is that character with or without the
         // Shift that types it: Ctrl+Shift+= on a US layout, Ctrl++ on a German one.
@@ -233,9 +219,7 @@ impl Chord {
 }
 
 impl PartialEq for Chord {
-    fn eq(&self, other: &Self) -> bool {
-        self.mods == other.mods && self.key() == other.key()
-    }
+    fn eq(&self, other: &Self) -> bool { self.mods == other.mods && self.key() == other.key() }
 }
 
 impl Eq for Chord {}
@@ -256,24 +240,18 @@ impl FromStr for Chord {
         let plus = parts.len() >= 2 && parts[parts.len() - 2..].iter().all(|p| p.is_empty());
         if plus {
             parts.truncate(parts.len() - 2);
-            if parts == [""] {
-                parts.clear();
-            }
+            if parts == [""] { parts.clear(); }
         }
         let mut mods = 0;
         let mut key = None;
         for part in parts {
             let part = part.to_lowercase();
             if let Some(m) = modifier_named(&part) {
-                if key.is_some() || mods & m.bit() != 0 {
-                    return Err(invalid());
-                }
+                if key.is_some() || mods & m.bit() != 0 { return Err(invalid()); }
                 mods |= m.bit();
                 continue;
             }
-            if key.is_some() || plus {
-                return Err(invalid());
-            }
+            if key.is_some() || plus { return Err(invalid()); }
             key = Some(key_named(&part).ok_or_else(invalid)?);
         }
         let key = if plus { ChordKey::Char('+') } else { key.ok_or_else(invalid)? };
@@ -318,19 +296,13 @@ impl Keybind {
     }
 
     /// The chords that apply here.
-    pub fn chords(&self) -> &[Chord] {
-        self.chords_on(KeyPlatform::current())
-    }
+    pub fn chords(&self) -> &[Chord] { self.chords_on(KeyPlatform::current()) }
 
     /// Whether `ev` is any of this platform's chords; see `Chord::matches`.
-    pub fn matches(&self, ev: &KeyEvent) -> bool {
-        self.matches_on(ev, KeyPlatform::current())
-    }
+    pub fn matches(&self, ev: &KeyEvent) -> bool { self.matches_on(ev, KeyPlatform::current()) }
 
     /// Whether `ev` is any of this platform's chords; see `Chord::matches_tx`.
-    pub fn matches_tx(&self, ev: &KeyEvent, tx: &crate::Tx) -> bool {
-        self.matches_tx_on(ev, tx, KeyPlatform::current())
-    }
+    pub fn matches_tx(&self, ev: &KeyEvent, tx: &crate::Tx) -> bool { self.matches_tx_on(ev, tx, KeyPlatform::current()) }
 
     /// Whether `ev` is any of `platform`'s chords; see `Chord::matches_on`.
     pub fn matches_on(&self, ev: &KeyEvent, platform: KeyPlatform) -> bool {
@@ -343,9 +315,7 @@ impl Keybind {
     }
 
     /// The first chord's label here ("⇧⌘T", "Ctrl+Shift+T"), or "" when nothing is bound.
-    pub fn label(&self) -> String {
-        self.label_on(KeyPlatform::current())
-    }
+    pub fn label(&self) -> String { self.label_on(KeyPlatform::current()) }
 
     /// The first chord's label on `platform`, or "" when nothing is bound there.
     pub fn label_on(&self, platform: KeyPlatform) -> String {
@@ -355,23 +325,17 @@ impl Keybind {
     /// The string `parse` reads back as `platform`'s chords: "mod+t, mod+n", or "none".
     pub fn spec_on(&self, platform: KeyPlatform) -> String {
         let chords = self.chords_on(platform);
-        if chords.is_empty() {
-            return "none".into();
-        }
+        if chords.is_empty() { return "none".into(); }
         chords.iter().map(Chord::to_string).collect::<Vec<_>>().join(", ")
     }
 }
 
 impl From<Chord> for Keybind {
-    fn from(chord: Chord) -> Self {
-        Self { chords: vec![chord], platforms: Vec::new() }
-    }
+    fn from(chord: Chord) -> Self { Self { chords: vec![chord], platforms: Vec::new() } }
 }
 
 impl From<&[Chord]> for Keybind {
-    fn from(chords: &[Chord]) -> Self {
-        Self { chords: chords.to_vec(), platforms: Vec::new() }
-    }
+    fn from(chords: &[Chord]) -> Self { Self { chords: chords.to_vec(), platforms: Vec::new() } }
 }
 
 impl FromStr for Keybind {
@@ -384,34 +348,21 @@ impl FromStr for Keybind {
 /// The chords that apply here, comma-separated (`spec_on` the current platform), so a
 /// settings file written here reads back as what this platform binds.
 impl fmt::Display for Keybind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.spec_on(KeyPlatform::current()))
-    }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.spec_on(KeyPlatform::current())) }
 }
 
 fn parse_list(spec: &str) -> Result<Vec<Chord>, ChordError> {
     let spec = spec.trim();
-    if spec.is_empty() || spec.eq_ignore_ascii_case("none") {
-        return Ok(Vec::new());
-    }
+    if spec.is_empty() || spec.eq_ignore_ascii_case("none") { return Ok(Vec::new()); }
     spec.split(',').map(str::parse).collect()
 }
 
 fn key_named(name: &str) -> Option<ChordKey> {
-    if let Some(key) = chord_key_named(name) {
-        return Some(key);
-    }
-    if let Some(c) = char_named(name) {
-        return Some(ChordKey::Char(c));
-    }
-    if let Some(n) = parse_function_key(name, 'f') {
-        return Some(ChordKey::Function(n));
-    }
+    if let Some(key) = chord_key_named(name) { return Some(key); }
+    if let Some(c) = char_named(name) { return Some(ChordKey::Char(c)); }
+    if let Some(n) = parse_function_key(name, 'f') { return Some(ChordKey::Function(n)); }
     let mut chars = name.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => Some(ChordKey::Char(lower(c))),
-        _ => None,
-    }
+    match (chars.next(), chars.next()) { (Some(c), None) => Some(ChordKey::Char(lower(c))), _ => None }
 }
 
 /// The one character `key` types, lowercased.
@@ -420,10 +371,7 @@ fn typed(key: &Key) -> Option<char> {
         Key::Command(c) => Some(lower(*c)),
         Key::Text(t) => {
             let mut chars = t.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) => Some(lower(c)),
-                _ => None,
-            }
+            match (chars.next(), chars.next()) { (Some(c), None) => Some(lower(c)), _ => None }
         }
         _ => None,
     }
@@ -432,10 +380,7 @@ fn typed(key: &Key) -> Option<char> {
 /// `c` lowercased when that is one character.
 pub(crate) fn lower(c: char) -> char {
     let mut l = c.to_lowercase();
-    match (l.next(), l.next()) {
-        (Some(l), None) => l,
-        _ => c,
-    }
+    match (l.next(), l.next()) { (Some(l), None) => l, _ => c }
 }
 
 /// The key that types `c` with Shift on a US layout.

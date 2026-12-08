@@ -31,14 +31,8 @@ pub struct Snippet {
     end: End,
 }
 
-pub const HELLO_VIEW: Snippet =
-    Snippet { file: "examples/hello/src/main.rs", source: HELLO, from: "fn view(", end: End::Until("fn main()") };
-pub const HELLO_TEST: Snippet = Snippet {
-    file: "examples/hello/src/main.rs",
-    source: HELLO,
-    from: "    fn a_tap_flips_the_switch",
-    end: End::Brace,
-};
+pub const HELLO_VIEW: Snippet = Snippet { file: "examples/hello/src/main.rs", source: HELLO, from: "fn view(", end: End::Until("fn main()") };
+pub const HELLO_TEST: Snippet = Snippet { file: "examples/hello/src/main.rs", source: HELLO, from: "    fn a_tap_flips_the_switch", end: End::Brace };
 pub const RETARGET: Snippet = Snippet {
     file: "crates/rune-motion/tests/integration/spring.rs",
     source: SPRING_TESTS,
@@ -125,39 +119,14 @@ pub fn block(key: &str, s: &Snippet) -> El {
     let href = format!("{REPO}/blob/dev/{}#L{}-L{}", s.file, cut.start, cut.end);
     let file = format!("{}:{}–{}", s.file, cut.start, cut.end);
     let lines_from = s.file.len();
-    let head = row()
-        .key("head")
-        .w_full()
-        .justify_between()
-        .gap(16.0)
-        .px(16.0)
-        .py(8.0)
-        .child(
-            row().key("source").href(href).shrink().hover_group().child(
-                rich(
-                    file.clone(),
-                    vec![Span::new(0, lines_from).color(fg2()), Span::new(lines_from, file.len()).color(fg3())],
-                )
-                .font(MONO_12)
-                .color(fg2())
-                .wrap_anywhere()
-                .shrink()
-                .group_color(fg()),
-            ),
-        )
+    let head = row().key("head").w_full().justify_between().gap(16.0).px(16.0).py(8.0)
+        .child(row().key("source").href(href).shrink().hover_group()
+            .child(rich(file.clone(), vec![Span::new(0, lines_from).color(fg2()), Span::new(lines_from, file.len()).color(fg3())])
+                .font(MONO_12).color(fg2()).wrap_anywhere().shrink().group_color(fg())))
         .child(text("Rust").font(MONO_12).color(fg3()));
-    let body = col().key("scroll").w_full().scroll_x().child(
-        rich(cut.code.clone(), colored(&cut.code)).key("code").font(CODE).color(fg()).selectable(true).padding(16.0),
-    );
-    col()
-        .key(key)
-        .role("figure")
-        .w_full()
-        .min_w(0.0)
-        .radius(R2)
-        .fill(surface1())
-        .border(1.0, line())
-        .clip_rounded(R2)
+    let body = col().key("scroll").w_full().scroll_x()
+        .child(rich(cut.code.clone(), colored(&cut.code)).key("code").font(CODE).color(fg()).selectable(true).padding(16.0));
+    col().key(key).role("figure").w_full().min_w(0.0).radius(R2).fill(surface1()).border(1.0, line()).clip_rounded(R2)
         .child(head)
         .child(hairline("rule"))
         .child(body)

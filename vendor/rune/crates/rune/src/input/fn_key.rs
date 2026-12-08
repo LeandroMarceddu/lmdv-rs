@@ -47,16 +47,12 @@ impl FnKey {
         Some(Self { token: token?, changes })
     }
 
-    pub(crate) fn take(&self) -> Vec<bool> {
-        std::mem::take(&mut *self.changes.borrow_mut())
-    }
+    pub(crate) fn take(&self) -> Vec<bool> { std::mem::take(&mut *self.changes.borrow_mut()) }
 }
 
 impl Drop for FnKey {
     fn drop(&mut self) {
         // SAFETY: the token came from addLocalMonitorForEventsMatchingMask.
-        unsafe {
-            let _: () = msg_send![NSEvent::class(), removeMonitor: &*self.token];
-        }
+        unsafe { let _: () = msg_send![NSEvent::class(), removeMonitor: &*self.token]; }
     }
 }

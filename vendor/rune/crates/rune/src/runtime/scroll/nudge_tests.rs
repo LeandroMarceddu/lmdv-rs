@@ -45,11 +45,7 @@ fn walk(acts: &[Act]) {
             Act::Arm => {
                 let effects = nudge.arm(now);
                 dev.arm();
-                assert_eq!(
-                    effects,
-                    Effects::one(Effect::WakeAt(now + NUDGE_HOLD)),
-                    "{acts:?} at {at}: the arm asks for its due time"
-                );
+                assert_eq!(effects, Effects::one(Effect::WakeAt(now + NUDGE_HOLD)), "{acts:?} at {at}: the arm asks for its due time");
             }
             Act::Frame => {
                 now += FRAME;
@@ -118,10 +114,7 @@ fn the_hold_ends_a_fixed_time_after_the_land() {
             }
         }
         let freed = freed.unwrap_or_else(|| panic!("{rate} fps: the hold ends"));
-        assert!(
-            freed >= NUDGE_HOLD - 1e-9 && freed < NUDGE_HOLD + 1.0 / rate + 1e-9,
-            "{rate} fps: held {freed} seconds"
-        );
+        assert!(freed >= NUDGE_HOLD - 1e-9 && freed < NUDGE_HOLD + 1.0 / rate + 1e-9, "{rate} fps: held {freed} seconds");
     }
 }
 

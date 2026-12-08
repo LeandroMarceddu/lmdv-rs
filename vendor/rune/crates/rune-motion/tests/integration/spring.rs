@@ -23,11 +23,11 @@ fn integrate(s: Spring, x0: f64, v0: f64, target: f64, t_end: f64) -> (f64, f64)
 #[test]
 fn closed_form_matches_ode_integration_in_every_regime() {
     let springs = [
-        Spring::new(0.3, 0.0),      // critical (Kit's default)
-        Spring::new(0.5, 0.3),      // under (SwiftUI .bouncy)
-        Spring::new(0.4, 0.7),      // very bouncy
-        Spring::new(0.35, -0.5),    // over
-        Spring::new(0.6, 0.0005),   // near-critical, under
+        Spring::new(0.3, 0.0),   // critical (Kit's default)
+        Spring::new(0.5, 0.3),   // under (SwiftUI .bouncy)
+        Spring::new(0.4, 0.7),   // very bouncy
+        Spring::new(0.35, -0.5), // over
+        Spring::new(0.6, 0.0005), // near-critical, under
         Spring::new(0.25, -0.0005), // near-critical, over
     ];
     let starts = [(0.0f32, 0.0f32), (0.0, 25.0), (0.7, -8.0)];
@@ -197,13 +197,7 @@ fn animated_retarget_golden() {
     let close = |got: f32, want: f32| (got - want).abs() <= 2e-6 + 1e-6 * want.abs();
 
     let tween = Curve::Tween { duration: 0.3, easing: Easing::EASE_OUT };
-    let curves = [
-        Curve::Spring(motion::GLIDE),
-        Curve::Spring(Spring::new(0.5, 0.3)),
-        tween,
-        Curve::Decay(Decay::IOS_NORMAL),
-        Curve::Instant,
-    ];
+    let curves = [Curve::Spring(motion::GLIDE), Curve::Spring(Spring::new(0.5, 0.3)), tween, Curve::Decay(Decay::IOS_NORMAL), Curve::Instant];
     for (n, &c) in curves.iter().enumerate() {
         let mut a = Animated::new(Vec2::new(0.0, 10.0));
         a.animate_to(Vec2::new(100.0, -40.0), Anim::new(Curve::Spring(motion::SNAP)), 0.0);
@@ -219,11 +213,7 @@ fn animated_retarget_golden() {
             }
         }
         let tg = a.target();
-        assert!(
-            close(tg.x, TARGETS[n][0]) && close(tg.y, TARGETS[n][1]),
-            "curve {n} target: {tg:?} vs {:?}",
-            TARGETS[n]
-        );
+        assert!(close(tg.x, TARGETS[n][0]) && close(tg.y, TARGETS[n][1]), "curve {n} target: {tg:?} vs {:?}", TARGETS[n]);
     }
 }
 

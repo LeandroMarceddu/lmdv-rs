@@ -7,8 +7,8 @@
 //!   monotonic `ShaderId`), turns deferred linking back off, polls `COMPLETION_STATUS_KHR` across
 //!   browser turns through `gl_links::GlLinkState`, and hands the verified `Renderer` to `gpu_side`.
 
-use crate::render::Renderer;
 use wasm_bindgen::prelude::*;
+use crate::render::Renderer;
 
 #[wasm_bindgen(module = "/src/platform/web/pipelines.js")]
 extern "C" {
@@ -29,20 +29,22 @@ pub(super) struct Warmed {
 
 /// Whether this browser's WebGPU compiles pipelines asynchronously, so asking for the GPU early
 /// doesn't hold the page's frames.
-pub(super) fn browser_compiles_async() -> bool {
-    compiles_async()
-}
+pub(super) fn browser_compiles_async() -> bool { compiles_async() }
 
 /// A renderer for `format` made with the device's pipeline creation diverted, once the browser
 /// has compiled every pipeline it asked for. None where it can't (WebGL2, no async compile).
 pub(super) async fn warm(device: &wgpu::Device, format: wgpu::TextureFormat) -> Option<Warmed> {
     let js: &JsValue = device.as_webgpu()?.as_ref();
-    if !can_divert(js) {
-        return None;
-    }
+    if !can_divert(js) { return None; }
     let diverted = divert(js);
-    let renderer = Renderer::try_new(device, format).ok()?;
-    let pipelines = wasm_bindgen_futures::JsFuture::from(settle(&diverted)).await.ok()?;
+    // `divert` returns a throwaway unlabeled `rgba8unorm` stand-in pipeline for every
+    // `createRenderPipeline` call; bypass the per-device pipeline cache so those stand-ins
+    // cannot poison the real renderer (or shared-device web islands) built after `settle`.
+    let built = crate::render::without_pipeline_cache(|| Renderer::try_new(device, format));
+    // Always settle synchronously so `device.createRenderPipeline` is deleted even if `try_new` failed.
+    let settled = settle(&diverted);
+    let renderer = built.ok()?;
+    let pipelines = wasm_bindgen_futures::JsFuture::from(settled).await.ok()?;
     Some(Warmed { _renderer: renderer, _pipelines: pipelines })
 }
 
@@ -63,7 +65,11 @@ pub(super) enum WebGlWarm {
 #[allow(unsafe_code)]
 fn supports_parallel_compile(device: &wgpu::Device) -> bool {
     // SAFETY: `as_hal` borrows the underlying GLES HAL device without modifying ownership.
-    unsafe { device.as_hal::<wgpu::hal::api::Gles>().is_some_and(|hal| hal.supports_parallel_shader_compile()) }
+    unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Gles>()
+            .is_some_and(|hal| hal.supports_parallel_shader_compile())
+    }
 }
 
 #[cfg(feature = "webgl")]
@@ -81,15 +87,23 @@ fn set_defer_links(device: &wgpu::Device, defer: bool) {
 #[allow(unsafe_code)]
 fn pending_links(device: &wgpu::Device) -> usize {
     // SAFETY: reads the count of pending deferred links without issuing GL queries.
-    unsafe { device.as_hal::<wgpu::hal::api::Gles>().map_or(0, |hal| hal.pending_deferred_links()) }
+    unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Gles>()
+            .map_or(0, |hal| hal.pending_deferred_links())
+    }
 }
 
 #[cfg(feature = "webgl")]
 #[allow(unsafe_code)]
 fn poll_links(device: &wgpu::Device) -> super::super::gl_links::LinkPollOutcome {
     // SAFETY: non-blocking `COMPLETION_STATUS_KHR` poll on the current thread's GLES device.
-    let status =
-        unsafe { device.as_hal::<wgpu::hal::api::Gles>().map(|hal| hal.poll_deferred_links()).unwrap_or_default() };
+    let status = unsafe {
+        device
+            .as_hal::<wgpu::hal::api::Gles>()
+            .map(|hal| hal.poll_deferred_links())
+            .unwrap_or_default()
+    };
     super::super::gl_links::LinkPollOutcome {
         pending: status.pending,
         error: status.error,
@@ -111,7 +125,11 @@ fn build_deferred(
     }
     set_defer_links(device, true);
     let guard = DeferGuard(device);
-    let built = if classic { Renderer::try_new_classic(device, format) } else { Renderer::try_new(device, format) };
+    let built = if classic {
+        Renderer::try_new_classic(device, format)
+    } else {
+        Renderer::try_new(device, format)
+    };
     drop(guard);
     match built {
         Ok(renderer) => Ok((renderer, pending_links(device))),
@@ -127,9 +145,9 @@ pub(super) async fn warm_webgl2(
     format: wgpu::TextureFormat,
     quitting: &std::sync::atomic::AtomicBool,
 ) -> WebGlWarm {
+    use std::sync::atomic::Ordering;
     use crate::platform::gl_links::{GlLinkEffect, GlLinkEvent, GlLinkState, LinkPhase};
     use crate::time::Instant;
-    use std::sync::atomic::Ordering;
 
     if !supports_parallel_compile(device) {
         return WebGlWarm::Unsupported;
@@ -146,11 +164,18 @@ pub(super) async fn warm_webgl2(
 
     let first_event = match build_deferred(device, format, false) {
         Ok((built, pending)) => {
-            let phase = if built.is_windfoil() { LinkPhase::Windfoil } else { LinkPhase::Classic };
+            let phase = if built.is_windfoil() {
+                LinkPhase::Windfoil
+            } else {
+                LinkPhase::Classic
+            };
             renderer = Some(built);
             GlLinkEvent::Submitted { phase, pending, now: Instant::now() }
         }
-        Err(reason) => GlLinkEvent::SubmitFailed { phase: LinkPhase::Classic, reason },
+        Err(reason) => GlLinkEvent::SubmitFailed {
+            phase: LinkPhase::Classic,
+            reason,
+        },
     };
     let mut effects = state.step(&mut seq, first_event);
 
@@ -165,10 +190,16 @@ pub(super) async fn warm_webgl2(
                         break;
                     }
                     let outcome = poll_links(device);
-                    next_event = Some(GlLinkEvent::PollDue { attempt, now: Instant::now(), outcome });
+                    next_event = Some(GlLinkEvent::PollDue {
+                        attempt,
+                        now: Instant::now(),
+                        outcome,
+                    });
                 }
                 GlLinkEffect::BuildClassic => {
-                    web_sys::console::warn_1(&"rune: WebGL2 rejected Windfoil shader; falling back to Classic".into());
+                    web_sys::console::warn_1(
+                        &"rune: WebGL2 rejected Windfoil shader; falling back to Classic".into(),
+                    );
                     renderer = None;
                     if quitting.load(Ordering::Acquire) {
                         next_event = Some(GlLinkEvent::Quit);
@@ -177,9 +208,16 @@ pub(super) async fn warm_webgl2(
                     next_event = Some(match build_deferred(device, format, true) {
                         Ok((built, pending)) => {
                             renderer = Some(built);
-                            GlLinkEvent::Submitted { phase: LinkPhase::Classic, pending, now: Instant::now() }
+                            GlLinkEvent::Submitted {
+                                phase: LinkPhase::Classic,
+                                pending,
+                                now: Instant::now(),
+                            }
                         }
-                        Err(reason) => GlLinkEvent::SubmitFailed { phase: LinkPhase::Classic, reason },
+                        Err(reason) => GlLinkEvent::SubmitFailed {
+                            phase: LinkPhase::Classic,
+                            reason,
+                        },
                     });
                 }
                 GlLinkEffect::Deliver => {

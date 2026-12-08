@@ -7,7 +7,7 @@ use rune::Icon;
 use rune::text::icon_coverage;
 use rune_kit::glyphs;
 
-const ALL: [&Icon; 31] = [
+const ALL: [&Icon; 35] = [
     &glyphs::CHECK,
     &glyphs::CHECK_SMALL,
     &glyphs::CHEVRON_DOWN,
@@ -39,6 +39,10 @@ const ALL: [&Icon; 31] = [
     &glyphs::STAR_FILLED,
     &glyphs::MINUS,
     &glyphs::PLUS,
+    &glyphs::FIT,
+    &glyphs::INFO,
+    &glyphs::WARNING,
+    &glyphs::CIRCLE_CHECK,
 ];
 
 /// Glyph sizes in points (a password manager's 16–20 pt plus a large one) at 1× and 2×.
@@ -121,9 +125,7 @@ fn built_in_glyphs_match_a_reference_rasteriser() {
                         _ => None,
                     };
                     if let Some(expected) = golden {
-                        let hash = ours
-                            .iter()
-                            .fold(0xcbf2_9ce4_8422_2325u64, |h, &a| (h ^ u64::from(a)).wrapping_mul(0x100_0000_01b3));
+                        let hash = ours.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &a| (h ^ u64::from(a)).wrapping_mul(0x100_0000_01b3));
                         assert_eq!(hash, expected, "{} at {px}px", icon.name);
                     } else if m > 0.12 {
                         failures.push(format!("{} at {pt}pt @{scale}x: {m:.3}", icon.name));
@@ -203,14 +205,7 @@ fn write_sheet(path: &std::path::Path, rows: &[Row]) {
 
 #[test]
 fn extra_glyphs_rasterize_with_ink() {
-    for icon in [
-        &glyphs::MIC,
-        &glyphs::EYEDROPPER,
-        &glyphs::KEYBOARD,
-        &glyphs::CURSOR_TEXT,
-        &glyphs::ARROW_RIGHT,
-        &glyphs::SPARKLE,
-    ] {
+    for icon in [&glyphs::MIC, &glyphs::EYEDROPPER, &glyphs::KEYBOARD, &glyphs::CURSOR_TEXT, &glyphs::ARROW_RIGHT, &glyphs::SPARKLE] {
         let ink: u32 = icon_coverage(icon, 32).iter().map(|&a| a as u32).sum();
         assert!(ink > 2000, "{} has no ink", icon.name);
     }

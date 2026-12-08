@@ -102,9 +102,9 @@ impl<T: Animatable> Keyframe<T> {
     }
     pub fn duration(&self) -> f32 {
         match *self {
-            Keyframe::Linear { duration, .. }
-            | Keyframe::Spring { duration, .. }
-            | Keyframe::Cubic { duration, .. } => duration.max(0.0),
+            Keyframe::Linear { duration, .. } | Keyframe::Spring { duration, .. } | Keyframe::Cubic { duration, .. } => {
+                duration.max(0.0)
+            }
             Keyframe::Move { .. } => 0.0,
         }
     }
@@ -114,12 +114,7 @@ impl AnimationStore {
     /// Plays `keyframes` on a property from its current value (cancels anything scheduled on it).
     /// Returns `None` without creating or modifying a track when `kf` is empty.
     /// Under Reduce Motion, spatial tracks jump to the final value and fades take the short fade.
-    pub fn play_keyframes<T: Animatable>(
-        &mut self,
-        node: crate::NodeId,
-        prop: Prop<T>,
-        kf: &Keyframes<T>,
-    ) -> Option<TrackId> {
+    pub fn play_keyframes<T: Animatable>(&mut self, node: crate::NodeId, prop: Prop<T>, kf: &Keyframes<T>) -> Option<TrackId> {
         let last = kf.last_value()?;
         let first = kf.frames[0].value();
         let start = if self.has(node, prop) { self.sample(node, prop).unwrap() } else { first };
@@ -128,19 +123,14 @@ impl AnimationStore {
         let n = T::LANES;
         if self.reduced_motion() && prop.class.reduce(Curve::Spring(Spring::SMOOTH)) != Curve::Spring(Spring::SMOOTH) {
             let target = lanes(&last);
-            let has_spring =
-                kf.frames.iter().any(|f| matches!(*f, Keyframe::Spring { spring, .. } if spring != Spring::NONE));
+            let has_spring = kf.frames.iter().any(|f| matches!(*f, Keyframe::Spring { spring, .. } if spring != Spring::NONE));
             let curve = if has_spring {
                 Curve::Spring(Spring::SMOOTH)
             } else {
-                let timed: f32 = kf
-                    .frames
-                    .iter()
-                    .map(|f| match *f {
-                        Keyframe::Linear { duration, .. } | Keyframe::Cubic { duration, .. } => duration.max(0.0),
-                        Keyframe::Spring { .. } | Keyframe::Move { .. } => 0.0,
-                    })
-                    .sum();
+                let timed: f32 = kf.frames.iter().map(|f| match *f {
+                    Keyframe::Linear { duration, .. } | Keyframe::Cubic { duration, .. } => duration.max(0.0),
+                    Keyframe::Spring { .. } | Keyframe::Move { .. } => 0.0,
+                }).sum();
                 let total = timed * kf.repeat as f32;
                 if total > 0.0 { Curve::ease_in_out(total) } else { Curve::Instant }
             };

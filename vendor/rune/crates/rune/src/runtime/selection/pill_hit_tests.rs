@@ -37,7 +37,11 @@ fn pill_doc_view(s: &PillDoc, _: &mut Cx<PillDoc>) -> El {
             s.menus.push(id.to_owned());
             true
         });
-    field = if s.single_line { field.single_line().size(180.0, 28.0) } else { field.w_full().h(500.0) };
+    field = if s.single_line {
+        field.single_line().size(180.0, 28.0)
+    } else {
+        field.w_full().h(500.0)
+    };
     col().w(180.0).h(520.0).child(field)
 }
 
@@ -57,17 +61,12 @@ fn field_node_index(rt: &Runtime<PillDoc>) -> usize {
 fn reference_input_pill_at(core: &RuntimeCore, i: usize, x: f32, y: f32) -> Option<String> {
     let n = &core.tree.nodes[i];
     let input = n.input.as_deref()?;
-    if input.edit.is_secure() || input.edit.preedit().is_some() {
-        return None;
-    }
+    if input.edit.is_secure() || input.edit.preedit().is_some() { return None; }
     let pills = input.edit.display_pills();
-    if pills.is_empty() {
-        return None;
-    }
+    if pills.is_empty() { return None; }
     let (rect, ux, uy) = core.unturned_box_and_point(i, x, y);
     let z = core.paint.drawn_scale.get(i).copied().unwrap_or(1.0);
-    let scroll_x =
-        if input.single_line { core.edit.input_scroll.get(&n.path).copied().unwrap_or(0.0) * z } else { 0.0 };
+    let scroll_x = if input.single_line { core.edit.input_scroll.get(&n.path).copied().unwrap_or(0.0) * z } else { 0.0 };
     core.span_boxes(n, rect, z, pills.iter().map(|&(s, e, _)| (s, e)))
         .into_iter()
         .find(|(_, r)| contains([r[0] - scroll_x, r[1], r[2] - scroll_x, r[3]], ux, uy))
@@ -79,8 +78,7 @@ fn all_pill_boxes(core: &RuntimeCore, i: usize) -> Vec<(usize, [f32; 4])> {
     let input = n.input.as_deref().unwrap();
     let pills = input.edit.display_pills();
     let z = core.paint.drawn_scale.get(i).copied().unwrap_or(1.0);
-    let scroll_x =
-        if input.single_line { core.edit.input_scroll.get(&n.path).copied().unwrap_or(0.0) * z } else { 0.0 };
+    let scroll_x = if input.single_line { core.edit.input_scroll.get(&n.path).copied().unwrap_or(0.0) * z } else { 0.0 };
     core.span_boxes(n, core.drawn_box(i), z, pills.iter().map(|&(s, e, _)| (s, e)))
         .into_iter()
         .map(|(k, r)| (k, [r[0] - scroll_x, r[1], r[2] - scroll_x, r[3]]))
@@ -95,8 +93,9 @@ fn input_pill_at_lays_out_only_candidate_pill_and_matches_full_scan() {
 
     let i = field_node_index(&rt);
     let drawn_boxes = all_pill_boxes(rt.core(), i);
-    let pill_boxes_of =
-        |k: usize| -> Vec<[f32; 4]> { drawn_boxes.iter().filter(|(j, _)| *j == k).map(|&(_, r)| r).collect() };
+    let pill_boxes_of = |k: usize| -> Vec<[f32; 4]> {
+        drawn_boxes.iter().filter(|(j, _)| *j == k).map(|&(_, r)| r).collect()
+    };
     let mid = |r: [f32; 4]| ((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);
 
     let wrapped_rects = pill_boxes_of(15);
@@ -136,7 +135,14 @@ fn input_pill_at_lays_out_only_candidate_pill_and_matches_full_scan() {
     for &(k, r) in &drawn_boxes {
         let cy = (r[1] + r[3]) * 0.5;
         let cx = (r[0] + r[2]) * 0.5;
-        for (px, py) in [(cx, cy), (r[0], r[1]), (r[0] - 0.1, cy), (r[2] - 0.01, r[3] - 0.01), (r[2], cy), (cx, r[3])] {
+        for (px, py) in [
+            (cx, cy),
+            (r[0], r[1]),
+            (r[0] - 0.1, cy),
+            (r[2] - 0.01, r[3] - 0.01),
+            (r[2], cy),
+            (cx, r[3]),
+        ] {
             let want = reference_input_pill_at(rt.core(), i, px, py);
             let (got, queries) = count_span_box_queries(|| rt.core().input_pill_at(i, px, py));
             assert_eq!(got, want, "pill {k} point ({px}, {py}) diverged from full scan");

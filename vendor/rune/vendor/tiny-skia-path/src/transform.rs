@@ -29,7 +29,14 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { sx: 1.0, kx: 0.0, ky: 0.0, sy: 1.0, tx: 0.0, ty: 0.0 }
+        Transform {
+            sx: 1.0,
+            kx: 0.0,
+            ky: 0.0,
+            sy: 1.0,
+            tx: 0.0,
+            ty: 0.0,
+        }
     }
 }
 
@@ -43,7 +50,14 @@ impl Transform {
     ///
     /// We are using column-major-column-vector matrix notation, therefore it's ky-kx, not kx-ky.
     pub fn from_row(sx: f32, ky: f32, kx: f32, sy: f32, tx: f32, ty: f32) -> Self {
-        Transform { sx, ky, kx, sy, tx, ty }
+        Transform {
+            sx,
+            ky,
+            kx,
+            sy,
+            tx,
+            ty,
+        }
     }
 
     /// Creates a new translating `Transform`.
@@ -104,7 +118,8 @@ impl Transform {
     pub fn is_valid(&self) -> bool {
         if self.is_finite() {
             let (sx, sy) = self.get_scale();
-            !(sx.is_nearly_zero_within_tolerance(f32::EPSILON) || sy.is_nearly_zero_within_tolerance(f32::EPSILON))
+            !(sx.is_nearly_zero_within_tolerance(f32::EPSILON)
+                || sy.is_nearly_zero_within_tolerance(f32::EPSILON))
         } else {
             false
         }
@@ -295,7 +310,14 @@ fn invert(ts: &Transform) -> Option<Transform> {
         if ts.has_scale() {
             let inv_x = ts.sx.invert();
             let inv_y = ts.sy.invert();
-            Some(Transform::from_row(inv_x, 0.0, 0.0, inv_y, -ts.tx * inv_x, -ts.ty * inv_y))
+            Some(Transform::from_row(
+                inv_x,
+                0.0,
+                0.0,
+                inv_y,
+                -ts.tx * inv_x,
+                -ts.ty * inv_y,
+            ))
         } else {
             // translate only
             Some(Transform::from_translate(-ts.tx, -ts.ty))
@@ -352,7 +374,14 @@ fn concat(a: Transform, b: Transform) -> Transform {
         a
     } else if !a.has_skew() && !b.has_skew() {
         // just scale and translate
-        Transform::from_row(a.sx * b.sx, 0.0, 0.0, a.sy * b.sy, a.sx * b.tx + a.tx, a.sy * b.ty + a.ty)
+        Transform::from_row(
+            a.sx * b.sx,
+            0.0,
+            0.0,
+            a.sy * b.sy,
+            a.sx * b.tx + a.tx,
+            a.sy * b.ty + a.ty,
+        )
     } else {
         Transform::from_row(
             mul_add_mul(a.sx, b.sx, a.kx, b.ky),
@@ -375,13 +404,25 @@ mod tests {
 
     #[test]
     fn transform() {
-        assert_eq!(Transform::identity(), Transform::from_row(1.0, 0.0, 0.0, 1.0, 0.0, 0.0));
+        assert_eq!(
+            Transform::identity(),
+            Transform::from_row(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        );
 
-        assert_eq!(Transform::from_scale(1.0, 2.0), Transform::from_row(1.0, 0.0, 0.0, 2.0, 0.0, 0.0));
+        assert_eq!(
+            Transform::from_scale(1.0, 2.0),
+            Transform::from_row(1.0, 0.0, 0.0, 2.0, 0.0, 0.0)
+        );
 
-        assert_eq!(Transform::from_skew(2.0, 3.0), Transform::from_row(1.0, 3.0, 2.0, 1.0, 0.0, 0.0));
+        assert_eq!(
+            Transform::from_skew(2.0, 3.0),
+            Transform::from_row(1.0, 3.0, 2.0, 1.0, 0.0, 0.0)
+        );
 
-        assert_eq!(Transform::from_translate(5.0, 6.0), Transform::from_row(1.0, 0.0, 0.0, 1.0, 5.0, 6.0));
+        assert_eq!(
+            Transform::from_translate(5.0, 6.0),
+            Transform::from_row(1.0, 0.0, 0.0, 1.0, 5.0, 6.0)
+        );
 
         let ts = Transform::identity();
         assert_eq!(ts.is_identity(), true);

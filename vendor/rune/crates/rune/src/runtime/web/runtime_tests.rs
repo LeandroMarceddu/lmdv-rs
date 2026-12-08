@@ -4,8 +4,7 @@ use serde_json::json;
 #[test]
 fn utf16_replacement_preserves_callbacks_and_rejects_stale_context() {
     fn view(state: &(crate::TextEdit, usize), _: &mut Cx<(crate::TextEdit, usize)>) -> El {
-        crate::text_input(&state.0, crate::tok::type_::BODY)
-            .key("input")
+        crate::text_input(&state.0, crate::tok::type_::BODY).key("input")
             .on_edit(|s: &mut (crate::TextEdit, usize)| &mut s.0)
             .on_input_change(|s: &mut (crate::TextEdit, usize), _| s.1 += 1)
     }
@@ -31,17 +30,14 @@ fn context_is_bounded_at_unicode_boundaries_and_keeps_the_selection() {
     let boundaries: Vec<_> = edit.text.char_indices().map(|(i, _)| i).chain([edit.text.len()]).collect();
     for &a in boundaries.iter().step_by(157) {
         for &f in boundaries.iter().step_by(271) {
-            edit.anchor = a;
-            edit.focus = f;
+            edit.anchor = a; edit.focus = f;
             let (base, text, anchor, focus) = context_window(&edit);
             assert_eq!(base + byte_at(text, anchor as usize).unwrap(), a);
             assert_eq!(base + byte_at(text, focus as usize).unwrap(), f);
             let before = edit.text[base..a.min(f)].encode_utf16().count();
             let after = edit.text[a.max(f)..base + text.len()].encode_utf16().count();
             assert!(before <= 512 && after <= 512);
-            if base > 0 {
-                assert!(before + edit.text[..base].chars().next_back().unwrap().len_utf16() > 512);
-            }
+            if base > 0 { assert!(before + edit.text[..base].chars().next_back().unwrap().len_utf16() > 512); }
             if base + text.len() < edit.text.len() {
                 assert!(after + edit.text[base + text.len()..].chars().next().unwrap().len_utf16() > 512);
             }
@@ -56,9 +52,7 @@ fn mirror_skips_unchanged_frames_and_never_caches_secure_text() {
     assert!(mirror.update("field", Some(&edit)));
     assert_eq!(mirror.text.encode_utf16().count(), 512);
     let allocation = mirror.text.as_ptr();
-    for _ in 0..120 {
-        assert!(!mirror.update("field", Some(&edit)));
-    }
+    for _ in 0..120 { assert!(!mirror.update("field", Some(&edit))); }
     assert_eq!(mirror.text.as_ptr(), allocation);
     edit.anchor -= 4;
     assert!(mirror.update("field", Some(&edit)), "selection-only changes sync");
@@ -95,8 +89,7 @@ fn recomposition_replaces_its_range_without_changing_committed_text() {
     assert_eq!(rt.state.text, "🦀 hello ");
     assert_eq!(rt.state.display().0, "🦀 hello", "preedit replaces the word, not appends");
     event["text"] = json!("help");
-    event["anchor"] = json!(4);
-    event["focus"] = json!(4);
+    event["anchor"] = json!(4); event["focus"] = json!(4);
     rt.web_edit(&event, &mut mirror);
     assert_eq!(rt.state.display().0, "🦀 help");
     event["kind"] = json!("edit");
@@ -125,8 +118,7 @@ fn replacement_offsets_are_local_utf16_and_cannot_escape_the_snapshot() {
         "start":1, "end":2, "text":"x", "anchor":1, "focus":1});
     rt.web_edit(&event, &mut mirror);
     assert_eq!(rt.state.text, "é🦀 tail", "mid-surrogate offsets rejected");
-    event["start"] = json!(0);
-    event["end"] = json!(4);
+    event["start"] = json!(0); event["end"] = json!(4);
     rt.web_edit(&event, &mut mirror);
     assert_eq!(rt.state.text, "é🦀 tail", "replacement must stay inside expected context");
     event["end"] = json!(2);
@@ -138,84 +130,87 @@ fn replacement_offsets_are_local_utf16_and_cannot_escape_the_snapshot() {
 #[test]
 fn web_key_forwards_dom_code_for_digits_letters_and_punctuation() {
     type Seen = Vec<(crate::Key, Option<crate::PhysicalKeyCode>, bool)>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        crate::el()
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, tx| {
-        s.push((ev.key.clone(), tx.physical_key(), tx.key_repeat()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.push((ev.key.clone(), tx.physical_key(), tx.key_repeat())); true });
     rt.frame(0.0);
-    for (key, code, repeat) in
-        [("/", "Digit7", false), ("/", "Slash", true), (":", "Period", false), ("k", "KeyK", false)]
-    {
+    for (key, code, repeat) in [("/", "Digit7", false), ("/", "Slash", true), (":", "Period", false), ("k", "KeyK", false)] {
         rt.web_key(&json!({"kind":"key", "key":key, "code":code, "meta":true, "shift":true, "repeat":repeat}));
         rt.frame(0.0);
     }
     use crate::PhysicalKeyCode::*;
-    assert_eq!(
-        rt.state,
-        [
-            (crate::Key::Command('/'), Some(Digit7), false),
-            (crate::Key::Command('/'), Some(Slash), true),
-            (crate::Key::Command(':'), Some(Period), false),
-            (crate::Key::Command('k'), Some(KeyK), false),
-        ]
-    );
+    assert_eq!(rt.state, [
+        (crate::Key::Command('/'), Some(Digit7), false),
+        (crate::Key::Command('/'), Some(Slash), true),
+        (crate::Key::Command(':'), Some(Period), false),
+        (crate::Key::Command('k'), Some(KeyK), false),
+    ]);
+}
+
+#[test]
+fn web_key_forwards_dom_code_for_numpad_intl_and_lock_keys() {
+    type Seen = Vec<(crate::Key, Option<crate::PhysicalKeyCode>)>;
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
+    let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
+    rt.on_key = Some(|s, ev, tx| { s.push((ev.key.clone(), tx.physical_key())); true });
+    rt.frame(0.0);
+    for (key, code) in [
+        ("Enter", "NumpadEnter"),
+        ("0", "Numpad0"),
+        ("<", "IntlBackslash"),
+        ("CapsLock", "CapsLock"),
+        ("BrowserBack", "BrowserBack"),
+    ] {
+        rt.web_key(&json!({"kind":"key", "key":key, "code":code}));
+        rt.frame(0.0);
+    }
+    use crate::PhysicalKeyCode::*;
+    assert_eq!(rt.state, [
+        (crate::Key::Enter, Some(NumpadEnter)),
+        (crate::Key::Text("0".into()), Some(Numpad0)),
+        (crate::Key::Text("<".into()), Some(IntlBackslash)),
+        (crate::Key::CapsLock, Some(CapsLock)),
+        (crate::Key::BrowserBack, Some(BrowserBack)),
+    ]);
 }
 
 #[test]
 fn web_key_forwards_function_keys_f1_through_f24() {
     type Seen = Vec<(crate::Key, Option<crate::PhysicalKeyCode>)>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        crate::el()
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, tx| {
-        s.push((ev.key.clone(), tx.physical_key()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.push((ev.key.clone(), tx.physical_key())); true });
     rt.frame(0.0);
     for (key, code) in [("F1", "F1"), ("F12", "F12"), ("F24", "F24"), ("F0", ""), ("F01", ""), ("F25", "")] {
         rt.web_key(&json!({"kind":"key", "key":key, "code":code}));
         rt.frame(0.0);
     }
     use crate::PhysicalKeyCode::*;
-    assert_eq!(
-        rt.state,
-        [
-            (crate::Key::Function(1), Some(F1)),
-            (crate::Key::Function(12), Some(F12)),
-            (crate::Key::Function(24), Some(F24)),
-        ]
-    );
+    assert_eq!(rt.state, [
+        (crate::Key::Function(1), Some(F1)),
+        (crate::Key::Function(12), Some(F12)),
+        (crate::Key::Function(24), Some(F24)),
+    ]);
 }
 
 #[test]
 fn web_key_delivers_unmodified_function_key_to_focused_input() {
     #[derive(Default)]
-    struct S {
-        edit: crate::TextEdit,
-        fallback: Vec<crate::Key>,
-    }
+    struct S { edit: crate::TextEdit, fallback: Vec<crate::Key> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::text_input(&s.edit, crate::tok::type_::BODY).key("input").on_edit(|s: &mut S| &mut s.edit).on_input_key(
-            |s: &mut S, ev, _| {
+        crate::text_input(&s.edit, crate::tok::type_::BODY).key("input")
+            .on_edit(|s: &mut S| &mut s.edit)
+            .on_input_key(|s: &mut S, ev, _| {
                 if ev.key == crate::Key::Function(8) {
                     s.edit.insert("[F8]");
                     true
                 } else {
                     false
                 }
-            },
-        )
+            })
     }
     let mut rt = Runtime::new(S::default(), view, (300.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, _| {
-        s.fallback.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.fallback.push(ev.key.clone()); true });
     rt.frame(0.0);
     let key = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("input")).unwrap().path.clone();
     rt.set_focus(Some(key), true);
@@ -235,14 +230,9 @@ fn web_key_delivers_unmodified_function_key_to_focused_input() {
 #[test]
 fn web_key_keeps_cmd_space_as_text_and_normalizes_non_ascii_chords() {
     type Seen = Vec<(crate::Key, Option<crate::PhysicalKeyCode>, Option<char>)>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        crate::el()
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, tx| {
-        s.push((ev.key.clone(), tx.physical_key(), tx.key_base()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.push((ev.key.clone(), tx.physical_key(), tx.key_base())); true });
     rt.frame(0.0);
     rt.web_key(&json!({"kind":"key", "key":" ", "code":"Space", "ctrl":true}));
     rt.frame(0.0);
@@ -254,28 +244,20 @@ fn web_key_keeps_cmd_space_as_text_and_normalizes_non_ascii_chords() {
     rt.frame(0.0);
     rt.web_key(&json!({"kind":"key", "key":"Dead", "code":"Equal", "ctrl":true}));
     rt.frame(0.0);
-    assert_eq!(
-        rt.state,
-        [
-            (crate::Key::Text(" ".into()), Some(crate::PhysicalKeyCode::Space), Some(' ')),
-            (crate::Key::Command('v'), Some(crate::PhysicalKeyCode::KeyV), Some('м')),
-            (crate::Key::Command(';'), Some(crate::PhysicalKeyCode::Semicolon), Some('ö')),
-            (crate::Key::Command('+'), Some(crate::PhysicalKeyCode::Equal), None),
-        ]
-    );
+    assert_eq!(rt.state, [
+        (crate::Key::Text(" ".into()), Some(crate::PhysicalKeyCode::Space), Some(' ')),
+        (crate::Key::Command('v'), Some(crate::PhysicalKeyCode::KeyV), Some('м')),
+        (crate::Key::Command(';'), Some(crate::PhysicalKeyCode::Semicolon), Some('ö')),
+        (crate::Key::Command('+'), Some(crate::PhysicalKeyCode::Equal), None),
+    ]);
 }
 
 #[test]
 fn web_key_gates_media_keys_on_opt_in_and_maps_all_w3c_media_names() {
     type Seen = Vec<crate::Key>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        crate::el()
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, _| {
-        s.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.push(ev.key.clone()); true });
     rt.frame(0.0);
 
     // Off by default: DOM media keys do not reach handlers.
@@ -306,17 +288,15 @@ fn web_key_gates_media_keys_on_opt_in_and_maps_all_w3c_media_names() {
 #[test]
 fn web_key_maps_browser_back_and_forward_without_opt_in() {
     type Seen = Vec<crate::Key>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        crate::el()
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { crate::el() }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::default());
-    rt.on_key = Some(|s, ev, _| {
-        s.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.push(ev.key.clone()); true });
     rt.frame(0.0);
 
-    for (dom, expected) in [("BrowserBack", crate::Key::BrowserBack), ("BrowserForward", crate::Key::BrowserForward)] {
+    for (dom, expected) in [
+        ("BrowserBack", crate::Key::BrowserBack),
+        ("BrowserForward", crate::Key::BrowserForward),
+    ] {
         rt.web_key(&json!({"kind":"key", "key":dom, "code":dom}));
         rt.frame(0.0);
         assert_eq!(rt.state.last(), Some(&expected), "{dom}");
@@ -327,27 +307,16 @@ fn web_key_maps_browser_back_and_forward_without_opt_in() {
 #[test]
 fn clearing_text_in_on_input_change_resyncs_mirror_after_each_dom_edit() {
     #[derive(Default)]
-    struct S {
-        edit: crate::TextEdit,
-        sent: Vec<String>,
-        copy: bool,
-        blur: bool,
-    }
+    struct S { edit: crate::TextEdit, sent: Vec<String>, copy: bool, blur: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::text_input(&s.edit, crate::tok::type_::BODY)
-            .key("input")
-            .label("Input")
+        crate::text_input(&s.edit, crate::tok::type_::BODY).key("input").label("Input")
             .on_edit(|s: &mut S| &mut s.edit)
             .on_input_change(|s: &mut S, tx| {
                 let typed = std::mem::take(&mut s.edit.text);
                 s.edit.clear();
                 s.sent.push(typed);
-                if s.copy {
-                    tx.copy("copied");
-                }
-                if s.blur {
-                    tx.blur();
-                }
+                if s.copy { tx.copy("copied"); }
+                if s.blur { tx.blur(); }
             })
     }
     let mut rt = Runtime::new(S::default(), view, (300.0, 100.0), Env::default());
@@ -407,31 +376,16 @@ fn web_secure_replace_replaces_typed_text_clears_and_leaks_nothing() {
         changes: usize,
     }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
-        crate::col()
-            .size(300.0, 120.0)
-            .child(
-                crate::text_input(&s.pw, crate::tok::type_::BODY)
-                    .single_line()
-                    .key("pw")
-                    .label("Password")
-                    .w(200.0)
-                    .on_edit(|s: &mut Form| &mut s.pw)
-                    .on_input_change(|s: &mut Form, _| s.changes += 1),
-            )
-            .child(
-                crate::text_input(&s.plain, crate::tok::type_::BODY)
-                    .single_line()
-                    .key("plain")
-                    .label("User")
-                    .w(200.0)
-                    .on_edit(|s: &mut Form| &mut s.plain),
-            )
+        crate::col().size(300.0, 120.0)
+            .child(crate::text_input(&s.pw, crate::tok::type_::BODY).single_line().key("pw").label("Password").w(200.0)
+                .on_edit(|s: &mut Form| &mut s.pw)
+                .on_input_change(|s: &mut Form, _| s.changes += 1))
+            .child(crate::text_input(&s.plain, crate::tok::type_::BODY).single_line().key("plain").label("User").w(200.0)
+                .on_edit(|s: &mut Form| &mut s.plain))
     }
     let mut rt = Runtime::new(
         Form { pw: crate::TextEdit::new("").secure(), plain: crate::TextEdit::new("ada"), changes: 0 },
-        view,
-        (300.0, 120.0),
-        Env::default(),
+        view, (300.0, 120.0), Env::default(),
     );
     rt.frame(0.0);
     let pw_path = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("pw")).unwrap().path.clone();
@@ -518,37 +472,17 @@ fn web_field_blur_clears_matching_focused_input_fires_on_focus_change_and_ignore
         blurs: Vec<&'static str>,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        crate::col()
-            .w_full()
-            .h_full()
-            .child(
-                crate::text_input(&s.a, crate::tok::type_::BODY)
-                    .key("a")
-                    .size(200.0, 36.0)
-                    .on_edit(|s: &mut State| &mut s.a)
-                    .on_focus_change(|s: &mut State, focused, _| {
-                        if !focused {
-                            s.blurs.push("a");
-                        }
-                    }),
-            )
-            .child(
-                crate::text_input(&s.b, crate::tok::type_::BODY)
-                    .key("b")
-                    .size(200.0, 36.0)
-                    .on_edit(|s: &mut State| &mut s.b)
-                    .on_focus_change(|s: &mut State, focused, _| {
-                        if !focused {
-                            s.blurs.push("b");
-                        }
-                    }),
-            )
+        crate::col().w_full().h_full()
+            .child(crate::text_input(&s.a, crate::tok::type_::BODY).key("a").size(200.0, 36.0)
+                .on_edit(|s: &mut State| &mut s.a)
+                .on_focus_change(|s: &mut State, focused, _| if !focused { s.blurs.push("a"); }))
+            .child(crate::text_input(&s.b, crate::tok::type_::BODY).key("b").size(200.0, 36.0)
+                .on_edit(|s: &mut State| &mut s.b)
+                .on_focus_change(|s: &mut State, focused, _| if !focused { s.blurs.push("b"); }))
     }
     let mut rt = Runtime::new(
         State { a: crate::TextEdit::new("one").secure(), b: crate::TextEdit::new("two"), blurs: Vec::new() },
-        view,
-        (300.0, 120.0),
-        Env::default(),
+        view, (300.0, 120.0), Env::default(),
     );
     rt.frame(0.0);
     let a_path = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("a")).unwrap().path.clone();
@@ -589,9 +523,7 @@ fn input_mode_and_autofill_sync_to_web_mirror_with_unchanged_defaults() {
     }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         crate::col()
-            .child(
-                crate::text_input(&s.plain, crate::tok::type_::BODY).key("plain").on_edit(|s: &mut Form| &mut s.plain),
-            )
+            .child(crate::text_input(&s.plain, crate::tok::type_::BODY).key("plain").on_edit(|s: &mut Form| &mut s.plain))
             .child(
                 crate::text_input(&s.email, crate::tok::type_::BODY)
                     .key("email")
@@ -629,8 +561,9 @@ fn input_mode_and_autofill_sync_to_web_mirror_with_unchanged_defaults() {
         Env::default(),
     );
     rt.frame(0.0);
-    let path_of =
-        |rt: &Runtime<Form>, k: &str| rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap().path.clone();
+    let path_of = |rt: &Runtime<Form>, k: &str| {
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap().path.clone()
+    };
     let mut mirror = Mirror::default();
 
     // Default plain field: InputMode::Text, autofill None, single_line false, peer None.
@@ -740,8 +673,9 @@ fn credential_peer_pairs_within_form_and_web_autofill_updates_unfocused_sibling(
         Env::default(),
     );
     rt.frame(0.0);
-    let path_of =
-        |rt: &Runtime<Login>, k: &str| rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap().path.clone();
+    let path_of = |rt: &Runtime<Login>, k: &str| {
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap().path.clone()
+    };
     let email_path = path_of(&rt, "email");
     let pw_path = path_of(&rt, "pw");
     let other_pw_path = path_of(&rt, "other-pw");
@@ -782,7 +716,12 @@ fn credential_peer_pairs_within_form_and_web_autofill_updates_unfocused_sibling(
     assert!(rt.web_context(&mut mirror));
     assert_eq!(
         mirror.peer,
-        Some(CredentialPeer { key: email_path.clone(), secure: false, autofill: "username", html_type: "email" }),
+        Some(CredentialPeer {
+            key: email_path.clone(),
+            secure: false,
+            autofill: "username",
+            html_type: "email",
+        }),
     );
     rt.web_autofill(&email_path, "ada@example.com".into(), false);
     rt.frame(0.0);
@@ -851,13 +790,10 @@ fn web_key_delivers_space_and_printable_keys_to_focused_controls_after_text_focu
     assert!(!rt.web_key(&json!({"kind":"key", "key":"Unidentified", "code":"KeyA"})));
     assert!(!rt.web_key(&json!({"kind":"key", "key":"\x03", "code":"KeyC"})));
     rt.frame(0.0);
-    assert_eq!(
-        rt.state.keys,
-        [
-            (crate::Key::Text("j".into()), Some(crate::PhysicalKeyCode::KeyJ), Some('j')),
-            (crate::Key::Text("A".into()), Some(crate::PhysicalKeyCode::KeyA), Some('a')),
-        ]
-    );
+    assert_eq!(rt.state.keys, [
+        (crate::Key::Text("j".into()), Some(crate::PhysicalKeyCode::KeyJ), Some('j')),
+        (crate::Key::Text("A".into()), Some(crate::PhysicalKeyCode::KeyA), Some('a')),
+    ]);
 }
 
 #[test]
@@ -870,13 +806,17 @@ fn web_key_reports_consumed_for_editing_and_app_handled_chords_but_not_unhandled
         mods_seen: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::text_input(&s.edit, crate::tok::type_::BODY).key("input").on_edit(|s: &mut S| &mut s.edit)
+        crate::text_input(&s.edit, crate::tok::type_::BODY)
+            .key("input")
+            .on_edit(|s: &mut S| &mut s.edit)
     }
-    let mut rt =
-        Runtime::new(S { edit: crate::TextEdit::new("hello"), ..S::default() }, view, (300.0, 100.0), Env::default());
-    rt.hooks.on_mods = Some(|s, _, _| {
-        s.mods_seen += 1;
-    });
+    let mut rt = Runtime::new(
+        S { edit: crate::TextEdit::new("hello"), ..S::default() },
+        view,
+        (300.0, 100.0),
+        Env::default(),
+    );
+    rt.hooks.on_mods = Some(|s, _, _| { s.mods_seen += 1; });
     rt.on_key = Some(|s, ev, _| {
         s.seen.push(ev.key.clone());
         s.consume_find && ev.is_command('f')
@@ -889,7 +829,9 @@ fn web_key_reports_consumed_for_editing_and_app_handled_chords_but_not_unhandled
     // Match the host platform's primary shortcut modifier (Cmd/meta on macOS, Ctrl elsewhere)
     // because `KeyEvent::edit_command` evaluates against `KeyPlatform::current()`.
     let mac = cfg!(target_os = "macos");
-    let primary = |key: &str, code: &str, shift: bool, alt: bool| json!({"kind":"key", "key":key, "code":code, "ctrl":!mac, "meta":mac, "shift":shift, "alt":alt});
+    let primary = |key: &str, code: &str, shift: bool, alt: bool| {
+        json!({"kind":"key", "key":key, "code":code, "ctrl":!mac, "meta":mac, "shift":shift, "alt":alt})
+    };
 
     // Unhandled browser shortcuts while a text input is focused must report consumed = false
     // (even when on_modifiers runs), letting bridge.js leave them to the browser.

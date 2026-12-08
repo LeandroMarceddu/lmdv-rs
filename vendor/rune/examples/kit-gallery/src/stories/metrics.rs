@@ -109,13 +109,7 @@ fn sample_column(s: &G, title: &str, prefix: &'static str, k: &Kit) -> El {
         )
         .child(Progress::new(Some(0.65)).label("Build").show_value().build(k))
         .child(Divider::horizontal().build(k))
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(Keybind::new(&["⌘", "K"]).build(k))
-                .child(Keybind::new(&["Shift", "P"]).build(k)),
-        )
+        .child(row().gap(8.0).center_y().child(Keybind::new(&["⌘", "K"]).build(k)).child(Keybind::new(&["Shift", "P"]).build(k)))
         .child(
             Collapsible::new("Details", s.is(&col_key))
                 .on_toggle(move |s: &mut G| s.flip(&col_key_cb))
@@ -170,13 +164,7 @@ pub(super) fn switch_flat(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
         ..SwitchLook::flat(k)
     });
 
-    let states = [
-        ("Rest", State::Rest),
-        ("Hover", State::Hover),
-        ("Pressed", State::Pressed),
-        ("Focus", State::Focus),
-        ("Disabled", State::Disabled),
-    ];
+    let states = [("Rest", State::Rest), ("Hover", State::Hover), ("Pressed", State::Pressed), ("Focus", State::Focus), ("Disabled", State::Disabled)];
     let band = |name: &str, kit: &Kit, web: bool, per_instance_flat: bool| {
         let mut r = row().gap(12.0).center_y().child(caption(k, name).w(128.0));
         for (st_name, st) in states {
@@ -205,18 +193,8 @@ pub(super) fn switch_flat(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
                 .center_y()
                 .child(Switch::new(!s.is("sf-raised")).label("Raised").on_toggle(flip("sf-raised")).build(k))
                 .child(Switch::new(!s.is("sf-flat")).flat().label("Switch::flat()").on_toggle(flip("sf-flat")).build(k))
-                .child(
-                    Switch::new(!s.is("sf-border"))
-                        .label("Flat + off border")
-                        .on_toggle(flip("sf-border"))
-                        .build(&flat_bordered),
-                )
-                .child(
-                    Switch::new(!s.is("sf-both"))
-                        .label("Flat + both borders")
-                        .on_toggle(flip("sf-both"))
-                        .build(&both_bordered),
-                ),
+                .child(Switch::new(!s.is("sf-border")).label("Flat + off border").on_toggle(flip("sf-border")).build(&flat_bordered))
+                .child(Switch::new(!s.is("sf-both")).label("Flat + both borders").on_toggle(flip("sf-both")).build(&both_bordered)),
         )
         .child(band("Raised compact", k, false, false))
         .child(band("Flat compact", k, false, true))

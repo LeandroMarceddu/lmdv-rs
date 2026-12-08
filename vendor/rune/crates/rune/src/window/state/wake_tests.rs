@@ -12,21 +12,11 @@ use crate::runtime::Runtime;
 /// Every sequence of `alphabet` up to `len` long that `allowed` lets be extended, prefixes first.
 fn walk<E: Copy>(alphabet: &[E], len: usize, mut allowed: impl FnMut(&[E], E) -> bool, mut run: impl FnMut(&[E])) {
     let mut seq = Vec::new();
-    fn go<E: Copy>(
-        alphabet: &[E],
-        len: usize,
-        seq: &mut Vec<E>,
-        allowed: &mut impl FnMut(&[E], E) -> bool,
-        run: &mut impl FnMut(&[E]),
-    ) {
+    fn go<E: Copy>(alphabet: &[E], len: usize, seq: &mut Vec<E>, allowed: &mut impl FnMut(&[E], E) -> bool, run: &mut impl FnMut(&[E])) {
         run(seq);
-        if seq.len() == len {
-            return;
-        }
+        if seq.len() == len { return; }
         for &e in alphabet {
-            if !allowed(seq, e) {
-                continue;
-            }
+            if !allowed(seq, e) { continue; }
             seq.push(e);
             go(alphabet, len, seq, allowed, run);
             seq.pop();
@@ -38,27 +28,11 @@ fn walk<E: Copy>(alphabet: &[E], len: usize, mut allowed: impl FnMut(&[E], E) ->
 /// `drain_frame` and the `match` it filtered, as dev had them: a hidden launcher draws a change
 /// into its cached frame, a shown window draws unless only a quiet turn woke it, and a window
 /// that can't draw — covered, or minimised — runs its turn without one.
-fn dev_work(
-    launcher: bool,
-    visible: bool,
-    was_shown: bool,
-    changed: bool,
-    quiet: bool,
-    covered: bool,
-    minimized: bool,
-    window: bool,
-) -> WakeWork {
-    let framed = if launcher && !visible {
-        changed
-    } else {
-        !quiet && if launcher { changed || was_shown && visible } else { visible }
-    };
-    if !window || !framed {
-        return WakeWork::Nothing;
-    }
-    if launcher && !visible {
-        return WakeWork::HiddenFrame;
-    }
+#[allow(clippy::too_many_arguments)]
+fn dev_work(launcher: bool, visible: bool, was_shown: bool, changed: bool, quiet: bool, covered: bool, minimized: bool, window: bool) -> WakeWork {
+    let framed = if launcher && !visible { changed } else { !quiet && if launcher { changed || was_shown && visible } else { visible } };
+    if !window || !framed { return WakeWork::Nothing; }
+    if launcher && !visible { return WakeWork::HiddenFrame; }
     if (!launcher && covered) || minimized { WakeWork::CoveredFrame } else { WakeWork::Paint }
 }
 
@@ -69,13 +43,8 @@ fn a_drain_asks_the_window_for_the_same_work_as_dev_for_every_fact() {
         let fact = |n: u32| bits & (1 << n) != 0;
         let (launcher, visible, was_shown, changed, quiet, covered, minimized, window) =
             (fact(0), fact(1), fact(2), fact(3), fact(4), fact(5), fact(6), fact(7));
-        let work =
-            WakeWork::of(WakeFacts { window, launcher, visible, was_shown, changed, quiet, covered }, || minimized);
-        assert_eq!(
-            work,
-            dev_work(launcher, visible, was_shown, changed, quiet, covered, minimized, window),
-            "{bits:#010b}"
-        );
+        let work = WakeWork::of(WakeFacts { window, launcher, visible, was_shown, changed, quiet, covered }, || minimized);
+        assert_eq!(work, dev_work(launcher, visible, was_shown, changed, quiet, covered, minimized, window), "{bits:#010b}");
         cases += 1;
     }
     assert_eq!(cases, 256, "every combination of the facts");
@@ -138,14 +107,10 @@ impl DevMinimize {
     }
 
     /// The ask waiting: in the field, or in the local this poll took out of it.
-    fn latched(&self) -> bool {
-        self.latch || self.saved.unwrap_or(false)
-    }
+    fn latched(&self) -> bool { self.latch || self.saved.unwrap_or(false) }
 
     /// What a shell would take now.
-    fn field(&self) -> bool {
-        self.latch
-    }
+    fn field(&self) -> bool { self.latch }
 }
 
 fn apply_event(state: &mut Minimize, event: MinimizeEvent) -> bool {
@@ -216,9 +181,7 @@ fn a_hidden_polls_minimize_survives_its_popup_callback_asking_again() {
     // wiring, so a shell that drops the return loses the final minimize here.
     let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| crate::el(), (100.0, 100.0), crate::Env::default());
     rt.poll = Some(|asked: &mut u32, _, tx: &mut Tx| {
-        if *asked > 0 {
-            return false;
-        }
+        if *asked > 0 { return false; }
         *asked += 1;
         tx.minimize();
         tx.popup_menu(
@@ -241,9 +204,7 @@ fn a_hidden_polls_minimize_survives_its_popup_callback_asking_again() {
     loop {
         took.push(shell_take(&mut rt));
         let opened = popup.open(&mut rt, None, false);
-        if !opened && !rt.host.minimize.field() {
-            break;
-        }
+        if !opened && !rt.host.minimize.field() { break; }
     }
     // The show happens, and the shell after it takes what the poll held.
     poll.leave(&mut rt);

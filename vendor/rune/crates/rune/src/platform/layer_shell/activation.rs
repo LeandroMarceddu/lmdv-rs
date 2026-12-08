@@ -8,11 +8,11 @@
 
 use std::sync::Arc;
 
-#[cfg(test)]
-use wayland_client::Proxy;
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
+#[cfg(test)]
+use wayland_client::Proxy;
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_token_v1::{self, XdgActivationTokenV1};
 use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
 
@@ -25,14 +25,7 @@ use super::globals::SharedGlobals;
 struct Answer(Option<String>);
 
 impl Dispatch<XdgActivationTokenV1, ()> for Answer {
-    fn event(
-        answer: &mut Self,
-        _: &XdgActivationTokenV1,
-        event: xdg_activation_token_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(answer: &mut Self, _: &XdgActivationTokenV1, event: xdg_activation_token_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let xdg_activation_token_v1::Event::Done { token } = event {
             answer.0 = Some(token);
         }
@@ -77,7 +70,11 @@ impl Wire for StartWire<'_> {
     fn flush_start(&mut self) -> StartFlush {
         let flush_err = self.queue.flush().err();
         let (kind, _) = classify_turn_error(None, flush_err, self.globals.conn().backend().last_error());
-        if kind.is_some_and(connection::is_fatal) { StartFlush::Fatal } else { StartFlush::Sent }
+        if kind.is_some_and(connection::is_fatal) {
+            StartFlush::Fatal
+        } else {
+            StartFlush::Sent
+        }
     }
 
     fn destroy_token(&mut self) {
@@ -92,7 +89,7 @@ impl Wire for StartWire<'_> {
     }
 
     fn drain_pending(&mut self) {
-        let _ = self.globals.dispatch_inner_queue();
+        self.globals.dispatch_inner_queue().ok();
         while matches!(self.queue.dispatch_pending(&mut self.state), Ok(n) if n > 0) {}
     }
 
@@ -109,7 +106,6 @@ pub(crate) struct PendingActivationToken {
     state: Answer,
     token: Option<XdgActivationTokenV1>,
     seen_drain_gen: u64,
-    done: bool,
     globals: Option<Arc<SharedGlobals>>,
 }
 
@@ -123,9 +119,7 @@ impl PendingActivationToken {
         seat: Option<(&WlSeat, u32)>,
         closed: bool,
     ) -> Option<Self> {
-        if closed {
-            return None;
-        }
+        if closed { return None; }
         let (kind, _) = classify_turn_error(None, None, globals.conn().backend().last_error());
         if kind.is_some_and(connection::is_fatal) {
             return None;
@@ -153,34 +147,28 @@ impl PendingActivationToken {
             state: wire.state,
             token: wire.token,
             seen_drain_gen: globals.inner_drain_gen(),
-            done: false,
             globals: Some(globals.clone()),
         })
     }
 
     /// True while still waiting for `xdg_activation_token_v1.done` on a healthy display.
     pub(crate) fn is_live(&self) -> bool {
-        !self.done
+        self.globals.is_some()
     }
 
     /// True when this token's private queue already holds unread events in libwayland memory
     /// (syscall-free check via `prepare_read`) or a sibling queue drained the shared inner queue.
     pub(crate) fn has_pending_events(&self) -> bool {
         self.is_live()
-            && self
-                .globals
-                .as_ref()
-                .is_some_and(|g| g.has_pending_events(self.seen_drain_gen, self.queue.prepare_read().is_none()))
+            && self.globals.as_ref().is_some_and(|g| {
+                g.has_pending_events(self.seen_drain_gen, self.queue.prepare_read().is_none())
+            })
     }
 
     /// Dispatches any queued events without reading the socket (winit reads the socket) and
     /// reports whether the token arrived, is still pending, or failed on a dead display.
     pub(crate) fn dispatch(&mut self) -> TokenPoll {
-        if self.done {
-            return TokenPoll::Done(None);
-        }
         let Some(globals) = self.globals.clone() else {
-            self.done = true;
             return TokenPoll::Done(None);
         };
         let inner_err = globals.dispatch_inner_queue().err().map(wayland_client::DispatchError::Backend);
@@ -188,14 +176,12 @@ impl PendingActivationToken {
         self.seen_drain_gen = globals.inner_drain_gen();
         if let Some(raw) = self.state.0.take() {
             self.teardown();
-            self.done = true;
             return TokenPoll::Done((!raw.is_empty()).then_some(raw));
         }
         let flush_err = self.queue.flush().err();
         let (kind, _) = classify_turn_error(dispatch_err, flush_err, globals.conn().backend().last_error());
         if kind.is_some_and(connection::is_fatal) {
             self.teardown();
-            self.done = true;
             return TokenPoll::Done(None);
         }
         TokenPoll::Pending
@@ -207,17 +193,22 @@ impl PendingActivationToken {
     }
 
     fn teardown(&mut self) {
+        if self.globals.as_ref().is_some_and(|globals| globals.is_dead()) {
+            std::mem::forget(self.token.take());
+            self.globals = None;
+            return;
+        }
         // Drain before and after destroying every proxy so `EventQueueInner` retains no queued
         // events (each holds a `QueueHandle` cycle) when this queue drops, then flush best-effort.
         if let Some(globals) = &self.globals {
-            let _ = globals.dispatch_inner_queue();
+            globals.dispatch_inner_queue().ok();
         }
         while matches!(self.queue.dispatch_pending(&mut self.state), Ok(n) if n > 0) {}
         if let Some(token) = self.token.take() {
             token.destroy();
         }
         if let Some(globals) = &self.globals {
-            let _ = globals.dispatch_inner_queue();
+            globals.dispatch_inner_queue().ok();
         }
         while matches!(self.queue.dispatch_pending(&mut self.state), Ok(n) if n > 0) {}
         self.queue.flush().ok();

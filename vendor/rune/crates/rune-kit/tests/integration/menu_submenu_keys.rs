@@ -1,9 +1,7 @@
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
 use rune_kit::{Button, Kit, Menu, MenuEntry, MenuItem, Placement, root};
 
-fn find<S>(rt: &Runtime<S>, key: &str) -> Option<rune::runtime::ElementInfo> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))
-}
+use crate::support::find_key as find;
 
 #[derive(Default)]
 struct SubmenuState {
@@ -28,7 +26,10 @@ fn submenu_view(s: &SubmenuState, _: &mut Cx<SubmenuState>) -> El {
     if let Some(w) = s.min_width {
         sub_item = sub_item.submenu_min_width(w);
     }
-    let mut menu = Menu::new("versions").trigger(Button::new("HTTP version").build(&k)).item(sub_item).open(true);
+    let mut menu = Menu::new("versions")
+        .trigger(Button::new("HTTP version").build(&k))
+        .item(sub_item)
+        .open(true);
     if let Some(p) = s.menu_placement {
         menu = menu.placement(p);
     }
@@ -65,7 +66,11 @@ fn default_submenu_opens_right_at_160_pt_floor() {
         sub.target,
         item.target,
     );
-    assert!(sub.target[2] >= 160.0 - 0.5, "default submenu keeps 160 pt min_width, got {}", sub.target[2],);
+    assert!(
+        sub.target[2] >= 160.0 - 0.5,
+        "default submenu keeps 160 pt min_width, got {}",
+        sub.target[2],
+    );
 }
 
 #[test]
@@ -167,7 +172,10 @@ struct KeyFocusState {
 fn key_focus_view(s: &KeyFocusState, _: &mut Cx<KeyFocusState>) -> El {
     let k = Kit::neutral(true);
     let mut layer = Vec::new();
-    let mut menu = Menu::new("file").label("File actions").trigger(Button::new("File").build(&k)).open(true);
+    let mut menu = Menu::new("file")
+        .label("File actions")
+        .trigger(Button::new("File").build(&k))
+        .open(true);
     for i in 0..s.prepend {
         menu = menu.item(
             MenuItem::new(format!("Inserted {i}"))
@@ -176,12 +184,23 @@ fn key_focus_view(s: &KeyFocusState, _: &mut Cx<KeyFocusState>) -> El {
         );
     }
     menu = menu
-        .item(MenuItem::new("New").key("new").on_select(|s: &mut KeyFocusState| s.chosen.push("new")))
-        .item(MenuItem::new("Save").key("save").on_select(|s: &mut KeyFocusState| s.chosen.push("save")))
+        .item(
+            MenuItem::new("New")
+                .key("new")
+                .on_select(|s: &mut KeyFocusState| s.chosen.push("new")),
+        )
+        .item(
+            MenuItem::new("Save")
+                .key("save")
+                .on_select(|s: &mut KeyFocusState| s.chosen.push("save")),
+        )
         .item(
             MenuItem::new("Export")
                 .key("export")
-                .submenu(vec![MenuEntry::item(MenuItem::new("PDF").key("export-pdf"))], s.sub_open)
+                .submenu(
+                    vec![MenuEntry::item(MenuItem::new("PDF").key("export-pdf"))],
+                    s.sub_open,
+                )
                 .submenu_placement(Placement::RightStart),
         )
         .item(MenuItem::new("Fallback").key("   "));
@@ -236,7 +255,11 @@ fn menu_item_a11y_label_separates_accessible_name_from_drawn_text_and_drives_typ
             .label("Breadcrumb path")
             .trigger(Button::new("Path").build(&k))
             .item(MenuItem::new("Alpha").key("alpha"))
-            .item(MenuItem::new("…/appearance_panel.rs").key("panel").a11y_label("crates/rune-kit/appearance_panel.rs"))
+            .item(
+                MenuItem::new("…/appearance_panel.rs")
+                    .key("panel")
+                    .a11y_label("crates/rune-kit/appearance_panel.rs"),
+            )
             .item(MenuItem::new("Fallback visible").key("blank-a11y").a11y_label("   "))
             .open(true)
             .build(&k, &mut layer);

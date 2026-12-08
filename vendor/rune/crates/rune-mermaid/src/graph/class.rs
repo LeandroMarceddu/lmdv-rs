@@ -6,10 +6,10 @@ use rune::Color;
 
 use super::lenient::{Lenient, Reader};
 use crate::canvas::Scene;
-use crate::error::{ParseFail, SourceLine};
 use crate::layout::draw::{ClusterSpec, Dir, DrawNode, Edge, Head, Line, class_box, draw_layered};
+use crate::error::{ParseFail, SourceLine};
 use crate::layout::layered::Spacing;
-use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle, StyleSheet, clean, clean_quoted, statements};
+use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle, StyleSheet, clean, clean_quoted, keyword, parse_title_rest, statements};
 
 #[derive(Debug)]
 pub(crate) struct ClassNode {
@@ -57,11 +57,7 @@ const RELS: &[(&str, Head, Head, Line)] = &[
     ("..", Head::None, Head::None, Line::Dotted),
 ];
 
-pub(crate) fn parse(
-    header: SourceLine<'_>,
-    body: &[SourceLine<'_>],
-    max_items: usize,
-) -> Result<ClassDiagram, ParseFail> {
+pub(crate) fn parse(header: SourceLine<'_>, body: &[SourceLine<'_>], max_items: usize) -> Result<ClassDiagram, ParseFail> {
     let mut p = Parser {
         d: ClassDiagram { title: None, dir: Dir::Down, classes: Vec::new(), edges: Vec::new(), namespaces: Vec::new() },
         ids: HashMap::new(),
@@ -119,8 +115,7 @@ impl Lenient for Parser {
 
 impl Parser {
     fn budget(&mut self) -> Option<()> {
-        if self.limit.is_none() && self.d.classes.len() + self.d.edges.len() + self.d.namespaces.len() >= self.max_items
-        {
+        if self.limit.is_none() && self.d.classes.len() + self.d.edges.len() + self.d.namespaces.len() >= self.max_items {
             self.limit = Some(ParseFail::ItemLimit { limit: self.max_items, kind: "items" });
         }
         self.limit.is_none().then_some(())
@@ -139,11 +134,10 @@ impl Parser {
             self.active_ns.take()?;
             return Some(());
         }
-        let word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+        let word = keyword(s);
         match word {
             "title" => {
-                let t = clean_quoted(s["title".len()..].trim());
-                if !t.is_empty() {
+                if let Some(t) = parse_title_rest(s) {
                     self.d.title = Some(t);
                 }
             }
@@ -299,23 +293,18 @@ impl Parser {
         } else {
             (from, to, start_h, end_h)
         };
-        self.d.edges.push(Edge {
-            from,
-            to,
-            label,
-            line,
-            start,
-            end,
-            minlen: 1,
-            style: EdgeStyle::default(),
-            on_cluster: [None; 2],
-        });
+        self.d.edges.push(Edge { from, to, label, line, start, end, minlen: 1, style: EdgeStyle::default(), on_cluster: [None; 2] });
         Some(())
     }
 
     fn ensure_class(&mut self, raw: &str) -> Option<usize> {
         let (id, generic) = match raw.find('~') {
-            Some(at) if raw.ends_with('~') && at > 0 => (&raw[..at], Some(&raw[at + 1..raw.len() - 1])),
+            // `A~` ends in a tilde with nothing after the first one: the slice `at + 1..len - 1`
+            // would run backwards, and there is no generic to read either way, so the name is no
+            // name. (`A~~` keeps its empty generic, as it always read.)
+            Some(at) if raw.ends_with('~') && at > 0 && at + 1 < raw.len() => {
+                (&raw[..at], Some(&raw[at + 1..raw.len() - 1]))
+            }
             _ => (raw, None),
         };
         let id = id.trim().trim_matches('`');
@@ -375,18 +364,17 @@ fn find_colon_outside_quotes(s: &str) -> Option<usize> {
     for (i, ch) in s.char_indices() {
         if ch == '"' {
             quoted = !quoted;
-        } else if ch == ':'
-            && !quoted
-            && s.as_bytes().get(i + 1) != Some(&b':')
-            && i.checked_sub(1).and_then(|p| s.as_bytes().get(p)) != Some(&b':')
-        {
+        } else if ch == ':' && !quoted && s.as_bytes().get(i + 1) != Some(&b':') && i.checked_sub(1).and_then(|p| s.as_bytes().get(p)) != Some(&b':') {
             return Some(i);
         }
     }
     None
 }
 
-fn find_rel(s: &str) -> Option<(usize, &'static (&'static str, Head, Head, Line))> {
+/// Where `s` starts a relation, and its entry in the grouped relation table.
+type Relation = (usize, &'static (&'static str, Head, Head, Line));
+
+fn find_rel(s: &str) -> Option<Relation> {
     let mut quoted = false;
     for (i, ch) in s.char_indices() {
         if ch == '"' {
@@ -432,13 +420,8 @@ fn parse_side(s: &str, left: bool) -> Option<(String, Option<String>)> {
 const SPACING: Spacing = Spacing { node: 38.0, rank: 48.0, cluster: 16.0 };
 
 pub(crate) fn draw(d: &ClassDiagram, paint: &DiagramStyle, hover: Option<(Hover, Color)>) -> Option<Scene> {
-    let nodes: Vec<DrawNode> = d
-        .classes
-        .iter()
-        .map(|c| class_box(c.stereo.as_deref(), &c.label, &c.fields, &c.methods, c.namespace, c.style, paint))
-        .collect();
-    let clusters: Vec<ClusterSpec> =
-        d.namespaces.iter().map(|n| ClusterSpec { title: n.title.clone(), parent: None }).collect();
+    let nodes: Vec<DrawNode> = d.classes.iter().map(|c| class_box(c.stereo.as_deref(), &c.label, &c.fields, &c.methods, c.namespace, c.style, paint)).collect();
+    let clusters: Vec<ClusterSpec> = d.namespaces.iter().map(|n| ClusterSpec { title: n.title.clone(), parent: None }).collect();
     draw_layered(d.dir, &nodes, &d.edges, &clusters, &SPACING, paint, hover)
 }
 

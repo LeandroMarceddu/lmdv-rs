@@ -115,7 +115,9 @@ pub(super) fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
         (Phase::WaitingSync, Event::Hidden { uses_sync: true, surface_destroyed: true }) => {
             Effects::one(Effect::StartSync)
         }
-        (Phase::WaitingSync, Event::Hidden { uses_sync: true, surface_destroyed: false }) => Effects::none(),
+        (Phase::WaitingSync, Event::Hidden { uses_sync: true, surface_destroyed: false }) => {
+            Effects::none()
+        }
         (Phase::WaitingSync, Event::Hidden { uses_sync: false, .. }) => {
             *phase = Phase::WaitingNextTurn;
             Effects::two(Effect::CancelSync, Effect::Wake)
@@ -194,18 +196,52 @@ impl OverlayCore {
     pub(super) fn record_wayland_display(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         {
-            if self.after_hidden.display.is_some() || !crate::window::is_wayland(event_loop) {
+            if !crate::window::is_wayland(event_loop) {
+                let mut native = crate::sync::lock_unpoisoned(&self.shared.native);
+                if native.1.outside == OverlaySupport::Unknown {
+                    native.1.outside = OverlaySupport::Unsupported;
+                }
                 return;
             }
-            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-            if let Ok(display) = event_loop.display_handle()
-                && let RawDisplayHandle::Wayland(handle) = display.as_raw()
-            {
-                self.after_hidden.display = Some(handle);
+            if self.after_hidden.display.is_none() {
+                use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+                if let Ok(display) = event_loop.display_handle()
+                    && let RawDisplayHandle::Wayland(handle) = display.as_raw()
+                {
+                    self.after_hidden.display = Some(handle);
+                }
+            }
+            if crate::sync::lock_unpoisoned(&self.shared.native).1.outside == OverlaySupport::Unknown {
+                let support = if self.outside_namespace.is_none() {
+                    OverlaySupport::Unsupported
+                } else if let Some(handle) = self.after_hidden.display {
+                    match crate::platform::layer_shell::SharedGlobals::acquire_display(handle) {
+                        Some(globals) => {
+                            if self.wayland_globals.is_none() {
+                                self.wayland_globals = Some(globals.handle());
+                            }
+                            if globals.supports_outside_catcher() {
+                                OverlaySupport::Supported
+                            } else {
+                                OverlaySupport::Unsupported
+                            }
+                        }
+                        None => OverlaySupport::Unsupported,
+                    }
+                } else {
+                    OverlaySupport::Unsupported
+                };
+                crate::sync::lock_unpoisoned(&self.shared.native).1.outside = support;
             }
         }
         #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-        let _ = event_loop;
+        {
+            let _ = event_loop;
+            let mut native = crate::sync::lock_unpoisoned(&self.shared.native);
+            if native.1.outside == OverlaySupport::Unknown {
+                native.1.outside = OverlaySupport::Unsupported;
+            }
+        }
     }
 
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
@@ -215,11 +251,17 @@ impl OverlayCore {
 
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     pub(super) fn has_pending_wayland_hide_sync_events(&self) -> bool {
-        self.after_hidden.sync.as_ref().is_some_and(crate::platform::layer_shell::HideSync::has_pending_events)
+        self.after_hidden
+            .sync
+            .as_ref()
+            .is_some_and(crate::platform::layer_shell::HideSync::has_pending_events)
     }
 
     pub(super) fn after_hidden_queued(&mut self, app: &mut dyn OverlayApp) {
-        let event = Event::Queued { hidden: !self.presence.drawing(), uses_sync: self.after_hidden.uses_sync() };
+        let event = Event::Queued {
+            hidden: !self.presence.drawing(),
+            uses_sync: self.after_hidden.uses_sync(),
+        };
         let effects = step(&mut self.after_hidden.phase, event);
         self.apply_after_hidden(app, effects);
     }
@@ -230,7 +272,10 @@ impl OverlayCore {
     }
 
     pub(super) fn after_hidden_did_hide(&mut self, app: &mut dyn OverlayApp, surface_destroyed: bool) {
-        let event = Event::Hidden { uses_sync: self.after_hidden.uses_sync(), surface_destroyed };
+        let event = Event::Hidden {
+            uses_sync: self.after_hidden.uses_sync(),
+            surface_destroyed,
+        };
         let effects = step(&mut self.after_hidden.phase, event);
         self.apply_after_hidden(app, effects);
     }
@@ -284,7 +329,10 @@ impl OverlayCore {
                     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
                     {
                         self.after_hidden.sync = None;
-                        let sync = self.after_hidden.display.and_then(crate::platform::layer_shell::HideSync::new);
+                        let sync = self
+                            .after_hidden
+                            .display
+                            .and_then(crate::platform::layer_shell::HideSync::new);
                         if let Some(sync) = sync {
                             self.after_hidden.sync = Some(sync);
                         } else {

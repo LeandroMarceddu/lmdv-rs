@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    Cx, Env, OpenUrlError, Runtime,
-    el::{El, el},
-};
+use crate::{Cx, Env, OpenUrlError, Runtime, el::{El, el}};
 
 #[test]
 fn validates_path_syntax_without_touching_filesystem() {
@@ -35,13 +32,22 @@ fn error_display_messages_are_clear() {
 
 #[test]
 fn file_uri_encoding_handles_reserved_chars_unicode_and_raw_bytes() {
-    assert_eq!(file_uri_from_bytes(b"/home/me/notes.txt").as_deref(), Some("file:///home/me/notes.txt"),);
+    assert_eq!(
+        file_uri_from_bytes(b"/home/me/notes.txt").as_deref(),
+        Some("file:///home/me/notes.txt"),
+    );
     assert_eq!(
         file_uri_from_bytes(b"/home/me/My File #1 (100%)?a=b[0].txt").as_deref(),
         Some("file:///home/me/My%20File%20%231%20%28100%25%29%3Fa%3Db%5B0%5D.txt"),
     );
-    assert_eq!(file_uri_from_bytes("/home/me/café.txt".as_bytes()).as_deref(), Some("file:///home/me/caf%C3%A9.txt"),);
-    assert_eq!(file_uri_from_bytes(b"/tmp/\xff\xfe").as_deref(), Some("file:///tmp/%FF%FE"),);
+    assert_eq!(
+        file_uri_from_bytes("/home/me/café.txt".as_bytes()).as_deref(),
+        Some("file:///home/me/caf%C3%A9.txt"),
+    );
+    assert_eq!(
+        file_uri_from_bytes(b"/tmp/\xff\xfe").as_deref(),
+        Some("file:///tmp/%FF%FE"),
+    );
     assert_eq!(file_uri_from_bytes(b""), None);
     assert_eq!(file_uri_from_bytes(b"relative/path"), None);
     assert_eq!(file_uri_from_bytes(b"/tmp/a\0b"), None);
@@ -83,9 +89,7 @@ fn windows_shell_wide_strips_verbatim_prefixes_and_normalizes_slashes() {
 #[test]
 fn headless_runtime_records_open_and_reveal_requests_and_keeps_open_url_strict() {
     fn view(_: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
-        crate::row()
-            .key("row")
-            .size(40.0, 20.0)
+        crate::row().key("row").size(40.0, 20.0)
             .child(el().key("open").size(20.0, 20.0).on_press_tx(|seen: &mut Vec<&'static str>, tx| {
                 seen.push("open");
                 tx.open_path("/nonexistent/clicked.txt").unwrap();
@@ -136,9 +140,7 @@ fn headless_runtime_records_open_and_reveal_requests_and_keeps_open_url_strict()
 
 #[test]
 fn idle_app_without_path_requests_stays_idle_and_empty() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(20.0, 20.0)
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el().size(20.0, 20.0) }
     let mut rt = Runtime::new((), view, (20.0, 20.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(!rt.frame(1.0 / 60.0), "idle runtime should not request frames");
@@ -176,6 +178,9 @@ fn macos_file_url_sets_directory_flag_without_stat() {
             "file:///nonexistent/path/with%20space/file.txt",
         );
         let dir = build_macos_file_url("/nonexistent/path/folder", true);
-        assert_eq!(dir.absoluteString().expect("absoluteString").to_string(), "file:///nonexistent/path/folder/",);
+        assert_eq!(
+            dir.absoluteString().expect("absoluteString").to_string(),
+            "file:///nonexistent/path/folder/",
+        );
     });
 }

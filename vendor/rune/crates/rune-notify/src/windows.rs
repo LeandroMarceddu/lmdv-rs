@@ -15,25 +15,19 @@ use std::sync::Mutex;
 
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
-use windows::UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager};
+use windows::UI::Notifications::{NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager};
 use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::System::Com::{
-    CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject, IClassFactory,
-    IClassFactory_Impl, REGCLS_MULTIPLEUSE,
-};
+use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoInitializeEx, CoRegisterClassObject, IClassFactory, IClassFactory_Impl, REGCLS_MULTIPLEUSE};
+use windows::Win32::UI::Notifications::{INotificationActivationCallback, INotificationActivationCallback_Impl, NOTIFICATION_USER_INPUT_DATA};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId};
-use windows::Win32::UI::Notifications::{
-    INotificationActivationCallback, INotificationActivationCallback_Impl, NOTIFICATION_USER_INPUT_DATA,
-};
 use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
-    WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, HSTRING, IInspectable, Interface, Ref};
 
-use super::{Click, Identity, Notification};
+use super::{Click, Identity, Notification, Permission};
 
 /// Every toast this process posts goes in one group, so `remove` finds it by its tag.
 const GROUP: &str = "rune";
@@ -67,6 +61,30 @@ pub(super) fn registered() -> bool {
     app_id().is_some()
 }
 
+pub(super) fn permission() -> Permission {
+    let Some(app) = app_id() else {
+        return Permission::Unavailable;
+    };
+    let Ok(notifier) = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(&app)) else {
+        return Permission::Unavailable;
+    };
+    match notifier.Setting() {
+        Ok(setting) => permission_from_setting(setting),
+        Err(_) => Permission::Unavailable,
+    }
+}
+
+pub(super) fn permission_from_setting(setting: NotificationSetting) -> Permission {
+    match setting {
+        NotificationSetting::Enabled => Permission::Allowed,
+        NotificationSetting::DisabledForApplication
+        | NotificationSetting::DisabledForUser
+        | NotificationSetting::DisabledByGroupPolicy
+        | NotificationSetting::DisabledByManifest => Permission::Denied,
+        _ => Permission::Unavailable,
+    }
+}
+
 pub(super) fn register(identity: &Identity) -> Result<(), String> {
     check_id(&identity.id)?;
     let key = windows_registry::CURRENT_USER
@@ -93,8 +111,7 @@ pub(super) fn adopt(identity: &Identity) -> Result<(), String> {
     let scheme = identity.scheme.as_deref().map(valid_scheme).transpose()?;
     if app_id().as_deref() != Some(identity.id.as_str()) {
         // SAFETY: the HSTRING outlives the call, which copies it.
-        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&identity.id)) }
-            .map_err(|e| format!("SetCurrentProcessExplicitAppUserModelID: {e}"))?;
+        unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(&identity.id)) }.map_err(|e| format!("SetCurrentProcessExplicitAppUserModelID: {e}"))?;
     }
     *SCHEME.lock().unwrap_or_else(|e| e.into_inner()) = scheme;
     *APP_ID.lock().unwrap_or_else(|e| e.into_inner()) = Some(identity.id.clone());
@@ -124,9 +141,7 @@ fn register_scheme(scheme: &str, name: &str) -> Result<(), String> {
     let scheme = valid_scheme(scheme)?;
     let exe = std::env::current_exe().map_err(|e| format!("current exe: {e}"))?;
     let exe = exe.to_string_lossy();
-    let classes = windows_registry::CURRENT_USER
-        .create(format!("Software\\Classes\\{scheme}"))
-        .map_err(|e| format!("{scheme} key: {e}"))?;
+    let classes = windows_registry::CURRENT_USER.create(format!("Software\\Classes\\{scheme}")).map_err(|e| format!("{scheme} key: {e}"))?;
     classes.set_string("", format!("URL:{name}")).map_err(|e| format!("{scheme}: {e}"))?;
     classes.set_string("URL Protocol", "").map_err(|e| format!("{scheme} URL Protocol: {e}"))?;
     let set = |path: &str, value: String| {
@@ -181,21 +196,18 @@ fn show(app: &str, n: &Notification, tag: &str) -> windows::core::Result<ToastNo
     // the install's activator takes it (`serve`).
     let links = scheme.is_some();
     toast.Activated(&TypedEventHandler::new(move |sender: Ref<ToastNotification>, args: Ref<IInspectable>| {
-        let tag = sender.ok()?.Tag()?.to_string_lossy();
-        let args = args.ok()?.cast::<ToastActivatedEventArgs>()?;
-        let mut info = decode(&args.Arguments()?.to_string_lossy());
-        if links && !info.iter().any(|(k, _)| k == super::ACTION) {
-            return Ok(());
-        }
-        info.extend(typed(&args));
-        let id = POSTED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .find(|p| p.tag == tag)
-            .map_or(tag, |p| p.id.clone());
-        super::deliver(Click { id, info });
-        Ok(())
+        // A WinRT event runs on COM's thread: a panic must not unwind through it, so it is logged
+        // and this one click is dropped.
+        super::caught("a toast click", Ok(()), || -> windows::core::Result<()> {
+            let tag = sender.ok()?.Tag()?.to_string_lossy();
+            let args = args.ok()?.cast::<ToastActivatedEventArgs>()?;
+            let mut info = decode(&args.Arguments()?.to_string_lossy());
+            if links && !info.iter().any(|(k, _)| k == super::ACTION) { return Ok(()); }
+            info.extend(typed(&args));
+            let id = POSTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.tag == tag).map_or(tag, |p| p.id.clone());
+            super::deliver(Click { id, info });
+            Ok(())
+        })
     }))?;
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app))?.Show(&toast)?;
     Ok(toast)
@@ -213,9 +225,7 @@ fn typed(args: &ToastActivatedEventArgs) -> Vec<(String, String)> {
         {
             out.push((format!("{}{}", super::INPUT, key.to_string_lossy()), text.to_string_lossy()));
         }
-        if !all.MoveNext().unwrap_or(false) {
-            break;
-        }
+        if !all.MoveNext().unwrap_or(false) { break; }
     }
     out
 }
@@ -224,17 +234,10 @@ fn typed(args: &ToastActivatedEventArgs) -> Vec<(String, String)> {
 /// `AppUserModelId` key), read once, on the first toast.
 fn activator() -> Option<String> {
     static FOUND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            let app = app_id()?;
-            windows_registry::CURRENT_USER
-                .open(format!("Software\\Classes\\AppUserModelId\\{app}"))
-                .ok()?
-                .get_string("CustomActivator")
-                .ok()
-                .filter(|c| !c.is_empty())
-        })
-        .clone()
+    FOUND.get_or_init(|| {
+        let app = app_id()?;
+        windows_registry::CURRENT_USER.open(format!("Software\\Classes\\AppUserModelId\\{app}")).ok()?.get_string("CustomActivator").ok().filter(|c| !c.is_empty())
+    }).clone()
 }
 
 /// The activator's class: each object it makes takes one toast activation.
@@ -245,23 +248,14 @@ struct Factory {
 }
 
 impl IClassFactory_Impl for Factory_Impl {
-    fn CreateInstance(
-        &self,
-        outer: Ref<windows::core::IUnknown>,
-        iid: *const windows::core::GUID,
-        out: *mut *mut std::ffi::c_void,
-    ) -> windows::core::Result<()> {
-        if outer.is_some() {
-            return Err(windows::Win32::Foundation::CLASS_E_NOAGGREGATION.into());
-        }
+    fn CreateInstance(&self, outer: Ref<windows::core::IUnknown>, iid: *const windows::core::GUID, out: *mut *mut std::ffi::c_void) -> windows::core::Result<()> {
+        if outer.is_some() { return Err(windows::Win32::Foundation::CLASS_E_NOAGGREGATION.into()); }
         let callback: INotificationActivationCallback = Callback { once: self.once.clone() }.into();
         // SAFETY: COM's out parameter for the interface `iid` names.
         unsafe { callback.query(iid, out).ok() }
     }
 
-    fn LockServer(&self, _: BOOL) -> windows::core::Result<()> {
-        Ok(())
-    }
+    fn LockServer(&self, _: BOOL) -> windows::core::Result<()> { Ok(()) }
 }
 
 #[windows::core::implement(INotificationActivationCallback)]
@@ -270,69 +264,51 @@ struct Callback {
 }
 
 impl INotificationActivationCallback_Impl for Callback_Impl {
-    fn Activate(
-        &self,
-        _: &windows::core::PCWSTR,
-        args: &windows::core::PCWSTR,
-        data: *const NOTIFICATION_USER_INPUT_DATA,
-        count: u32,
-    ) -> windows::core::Result<()> {
-        // SAFETY: COM hands a NUL-terminated string and `count` key/value pairs, alive for the call.
-        let (args, inputs) = unsafe {
-            let args = if args.is_null() { String::new() } else { args.to_string().unwrap_or_default() };
-            let inputs: Vec<(String, String)> = if data.is_null() {
-                Vec::new()
-            } else {
-                std::slice::from_raw_parts(data, count as usize)
-                    .iter()
-                    .map(|d| {
-                        (
-                            format!("{}{}", super::INPUT, d.Key.to_string().unwrap_or_default()),
-                            d.Value.to_string().unwrap_or_default(),
-                        )
-                    })
-                    .collect()
+    fn Activate(&self, _: &windows::core::PCWSTR, args: &windows::core::PCWSTR, data: *const NOTIFICATION_USER_INPUT_DATA, count: u32) -> windows::core::Result<()> {
+        // COM calls this from its own threads: a panic must not unwind through this
+        // `extern "system"` frame, and dropping one activation beats aborting the process.
+        super::caught("a toast activation", Ok(()), || -> windows::core::Result<()> {
+            // SAFETY: COM hands a NUL-terminated string and `count` key/value pairs, alive for the call.
+            let (args, inputs) = unsafe {
+                let args = if args.is_null() { String::new() } else { args.to_string().unwrap_or_default() };
+                let inputs: Vec<(String, String)> = if data.is_null() { Vec::new() } else {
+                    std::slice::from_raw_parts(data, count as usize).iter()
+                        .map(|d| (format!("{}{}", super::INPUT, d.Key.to_string().unwrap_or_default()), d.Value.to_string().unwrap_or_default()))
+                        .collect()
+                };
+                (args, inputs)
             };
-            (args, inputs)
-        };
-        let mut info = decode(&args);
-        info.extend(inputs);
-        let id = info.iter().find(|(k, _)| k == ID).map(|(_, v)| v.clone()).unwrap_or_default();
-        let click = Click { id, info };
-        match &self.once {
-            Some(once) => {
-                once.send(click).ok();
+            let mut info = decode(&args);
+            info.extend(inputs);
+            let id = info.iter().find(|(k, _)| k == ID).map(|(_, v)| v.clone()).unwrap_or_default();
+            let click = Click { id, info };
+            match &self.once {
+                Some(once) => { once.send(click).ok(); }
+                None => super::deliver(click),
             }
-            None => super::deliver(click),
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 
 /// Registers the activator's class `clsid` on a thread of its own, in the multithreaded
 /// apartment, so its calls arrive on COM's threads and nothing has to pump messages for them.
 pub(super) fn serve(clsid: &str, once: Option<std::sync::mpsc::Sender<Click>>) -> Result<(), String> {
-    let clsid = windows::core::GUID::try_from(clsid.trim_matches(|c| c == '{' || c == '}'))
-        .map_err(|_| format!("not a CLSID: {clsid}"))?;
+    let clsid = windows::core::GUID::try_from(clsid.trim_matches(|c| c == '{' || c == '}')).map_err(|_| format!("not a CLSID: {clsid}"))?;
     let (ready, done) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("rune-toast-activator".into())
-        .spawn(move || {
-            // SAFETY: this thread joins the multithreaded apartment and registers a class object it
-            // keeps for the life of the process (or of the wait).
-            let registered = unsafe {
-                CoInitializeEx(None, COINIT_MULTITHREADED).ok().and_then(|()| {
-                    let factory: IClassFactory = Factory { once }.into();
-                    CoRegisterClassObject(&clsid, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)
-                })
-            };
-            ready.send(registered.map(|_| ()).map_err(|e| e.to_string())).ok();
-            // The registration lasts while this thread's apartment does: park it.
-            loop {
-                std::thread::park();
-            }
-        })
-        .map_err(|e| e.to_string())?;
+    std::thread::Builder::new().name("rune-toast-activator".into()).spawn(move || {
+        // SAFETY: this thread joins the multithreaded apartment and registers a class object it
+        // keeps for the life of the process (or of the wait).
+        let registered = unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok().and_then(|()| {
+                let factory: IClassFactory = Factory { once }.into();
+                CoRegisterClassObject(&clsid, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE)
+            })
+        };
+        ready.send(registered.map(|_| ()).map_err(|e| e.to_string())).ok();
+        // The registration lasts while this thread's apartment does: park it.
+        loop { std::thread::park(); }
+    }).map_err(|e| e.to_string())?;
     done.recv().map_err(|e| e.to_string())?
 }
 
@@ -447,13 +423,8 @@ pub(super) fn xml(n: &Notification, scheme: Option<&str>) -> String {
         ),
     }).collect();
     // Inputs come before buttons in the schema.
-    let (inputs, buttons): (Vec<&str>, Vec<&str>) =
-        actions.split_inclusive("/>").partition(|part| part.starts_with("<input"));
-    let actions = if actions.is_empty() {
-        String::new()
-    } else {
-        format!("<actions>{}{}</actions>", inputs.concat(), buttons.concat())
-    };
+    let (inputs, buttons): (Vec<&str>, Vec<&str>) = actions.split_inclusive("/>").partition(|part| part.starts_with("<input"));
+    let actions = if actions.is_empty() { String::new() } else { format!("<actions>{}{}</actions>", inputs.concat(), buttons.concat()) };
     let audio = if n.sound { "" } else { "<audio silent=\"true\"/>" };
     format!(
         "<toast {launch}><visual><binding template=\"ToastGeneric\"><text>{}</text>{body}</binding></visual>{actions}{audio}</toast>",
@@ -462,9 +433,9 @@ pub(super) fn xml(n: &Notification, scheme: Option<&str>) -> String {
 }
 
 fn escape(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).fold(
-        String::with_capacity(s.len()),
-        |mut out, c| {
+    s.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .fold(String::with_capacity(s.len()), |mut out, c| {
             match c {
                 '&' => out.push_str("&amp;"),
                 '<' => out.push_str("&lt;"),
@@ -474,8 +445,7 @@ fn escape(s: &str) -> String {
                 c => out.push(c),
             }
             out
-        },
-    )
+        })
 }
 
 /// User info as `key=value&key=value`, each part percent-encoded.
@@ -498,13 +468,7 @@ pub(super) fn decode(args: &str) -> Vec<(String, String)> {
 
 fn percent(s: &str) -> String {
     s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
+        .map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
 }
 
@@ -513,9 +477,7 @@ fn unpercent(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let hex = (b[i] == b'%' && i + 2 < b.len())
-            .then(|| std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()))
-            .flatten();
+        let hex = (b[i] == b'%' && i + 2 < b.len()).then(|| std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
         match hex {
             Some(v) => {
                 out.push(v);

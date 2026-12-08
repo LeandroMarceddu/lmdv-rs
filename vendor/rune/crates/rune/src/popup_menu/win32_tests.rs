@@ -1,15 +1,12 @@
 #![allow(unsafe_code)]
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RegisterClassW,
-    WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+    RegisterClassW, WNDCLASSW,
 };
 
 use super::{hands_back, start, turn, turns, wide};
@@ -32,18 +29,8 @@ fn message_window() -> HWND {
         };
         RegisterClassW(&wc);
         let hwnd = CreateWindowExW(
-            0,
-            class.as_ptr(),
-            std::ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            HWND_MESSAGE,
-            std::ptr::null_mut(),
-            instance,
-            std::ptr::null(),
+            0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0,
+            HWND_MESSAGE, std::ptr::null_mut(), instance, std::ptr::null(),
         );
         assert!(!hwnd.is_null(), "CreateWindowExW failed");
         hwnd
@@ -64,23 +51,17 @@ fn modal_turn_trampoline_blocks_reentrancy_and_keeps_outer_timer_alive() {
         if n == 0 {
             // Simulate a nested WM_TIMER firing `turn` while the first turn is still running.
             // SAFETY: invoking the Win32 TIMERPROC with benign test arguments on this thread.
-            unsafe {
-                turn(raw_hwnd as HWND, 0, 0, 0);
-            }
+            unsafe { turn(raw_hwnd as HWND, 0, 0, 0); }
         }
     }));
     // SAFETY: invoking the Win32 TIMERPROC on this thread.
-    unsafe {
-        turn(hwnd, 0, 0, 0);
-    }
+    unsafe { turn(hwnd, 0, 0, 0); }
     assert_eq!(calls.load(Ordering::SeqCst), 1, "re-entrant timer trampoline must not nest");
 
     // 2. Nested `Turns` on the same HWND: dropping the inner guard must not kill the outer timer.
     let fired = Arc::new(AtomicUsize::new(0));
     let fired_inner = fired.clone();
-    start(Arc::new(move || {
-        fired_inner.fetch_add(1, Ordering::SeqCst);
-    }));
+    start(Arc::new(move || { fired_inner.fetch_add(1, Ordering::SeqCst); }));
     let outer = turns(hwnd);
     let inner = turns(hwnd);
     assert_ne!(outer.id, inner.id, "nested Turns guards must use distinct timer ids");
@@ -99,9 +80,7 @@ fn modal_turn_trampoline_blocks_reentrancy_and_keeps_outer_timer_alive() {
     let count = fired.load(Ordering::SeqCst);
     drop(outer);
     // SAFETY: destroys the message-only window created in this test.
-    unsafe {
-        DestroyWindow(hwnd);
-    }
+    unsafe { DestroyWindow(hwnd); }
     assert!(count > 0, "dropping an inner Turns guard must not kill the outer modal timer");
 }
 
@@ -118,9 +97,7 @@ fn modal_menu_guard_prevents_reentrant_menu_loops_and_turns_handles_destroyed_hw
     // Destroy the window while the modal timer guard is still alive; dropping must not fail or
     // touch a dead window handle.
     // SAFETY: destroys the message-only window created above.
-    unsafe {
-        DestroyWindow(hwnd);
-    }
+    unsafe { DestroyWindow(hwnd); }
     drop(guard);
 }
 
@@ -128,8 +105,7 @@ fn modal_menu_guard_prevents_reentrant_menu_loops_and_turns_handles_destroyed_hw
 /// `KeyPolicy`: the decision reads only whether the owner is an overlay, not its styles.
 #[test]
 fn an_overlay_menu_hands_the_foreground_back() {
-    let (owner, other, third): (HWND, HWND, HWND) =
-        (std::ptr::without_provenance_mut(1), std::ptr::without_provenance_mut(2), std::ptr::without_provenance_mut(3));
+    let (owner, other, third): (HWND, HWND, HWND) = (std::ptr::without_provenance_mut(1), std::ptr::without_provenance_mut(2), std::ptr::without_provenance_mut(3));
     assert!(hands_back(true, other, owner, owner), "took it for the menu");
     assert!(!hands_back(false, other, owner, owner), "an ordinary window keeps what it took");
     assert!(!hands_back(true, owner, owner, owner), "had it before the menu (an OnDemand overlay the user clicked)");

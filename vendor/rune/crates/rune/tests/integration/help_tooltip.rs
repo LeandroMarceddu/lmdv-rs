@@ -2,31 +2,19 @@
 //! `help_delay` shows its tooltip under it; a press, scroll or key hides it until the pointer
 //! leaves; leaving hides it; it follows its element; and it takes no hover or press.
 
-use crate::support::{self, find};
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
+use crate::support::{self, find};
 
 #[derive(Default)]
-struct S {
-    presses: u32,
-    hovered: bool,
-    inset: f32,
-}
+struct S { presses: u32, hovered: bool, inset: f32 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(20.0)
-        .gap(10.0)
-        .child(
-            row().pl(s.inset).child(
-                el().key("copy")
-                    .size(28.0, 28.0)
-                    .help("Copy the command")
-                    .on_press(|s: &mut S| s.presses += 1)
-                    .on_hover_change(|s: &mut S, on, _| s.hovered = on),
-            ),
-        )
+    col().w_full().h_full().padding(20.0).gap(10.0)
+        .child(row().pl(s.inset)
+            .child(el().key("copy").size(28.0, 28.0)
+                .help("Copy the command")
+                .on_press(|s: &mut S| s.presses += 1)
+                .on_hover_change(|s: &mut S, on, _| s.hovered = on)))
         .child(el().key("plain").size(100.0, 28.0))
         // Help at the window's bottom edge flips its tooltip above it.
         .child(el().w_full().grow(1.0))
@@ -49,9 +37,7 @@ fn hover(rt: &mut Runtime<S>, key: &str) {
     rt.frame(1.0 / 60.0);
 }
 
-fn tip(rt: &Runtime<S>) -> Option<String> {
-    rt.help_tooltip().map(|(t, _)| t.to_owned())
-}
+fn tip(rt: &Runtime<S>) -> Option<String> { rt.help_tooltip().map(|(t, _)| t.to_owned()) }
 
 #[test]
 fn shows_after_the_delay_and_hides_on_exit() {
@@ -105,10 +91,7 @@ fn press_scroll_and_key_hide_it_until_the_pointer_leaves() {
         assert!(tip(&rt).is_some(), "shown ({hide})");
         let (x, y) = centre(&rt, "copy");
         match hide {
-            0 => {
-                rt.pointer_down(x, y);
-                rt.pointer_up(x, y);
-            }
+            0 => { rt.pointer_down(x, y); rt.pointer_up(x, y); }
             1 => rt.wheel(x, y, 10.0),
             _ => rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }),
         }

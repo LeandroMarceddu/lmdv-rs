@@ -39,7 +39,12 @@ fn tabular_live_text_500_cell_grid_drops_per_tick_shaping_to_zero_with_bit_ident
                 } else {
                     crate::text("000.00 bar").live_text(&s.cells[i])
                 };
-                line = line.child(crate::col().w(70.0).h(18.0).child(v.key(format!("c{i}")).font(style)));
+                line = line.child(
+                    crate::col()
+                        .w(70.0)
+                        .h(18.0)
+                        .child(v.key(format!("c{i}")).font(style)),
+                );
             }
             grid = grid.child(line);
         }
@@ -67,7 +72,8 @@ fn tabular_live_text_500_cell_grid_drops_per_tick_shaping_to_zero_with_bit_ident
         live_rt.frame(k as f64 / 60.0);
         if k >= 2 {
             assert_eq!(
-                live_rt.stats.shaped, 0,
+                live_rt.stats.shaped,
+                0,
                 "tick {k}: verified tabular LiveText grid must shape 0 times for {N} updated cells"
             );
         }
@@ -136,10 +142,21 @@ fn tabular_live_text_handles_fallback_transitions_selectable_a11y_and_font_switc
     fn view(s: &State, _: &mut crate::Cx<State>) -> crate::El {
         let tnum = crate::TextStyle::new(13.0, 400.0).features("'tnum' 1");
         let prop = crate::TextStyle::new(13.0, 400.0);
-        let a = if s.rebuild { crate::text(s.plain_val.clone()) } else { crate::text("000.00 bar").live_text(&s.val) };
-        let b = if s.rebuild { crate::text(s.plain_sel.clone()) } else { crate::text("00:00").live_text(&s.sel) };
-        let c =
-            if s.rebuild { crate::text(s.plain_prop.clone()) } else { crate::text("000.00 bar").live_text(&s.prop) };
+        let a = if s.rebuild {
+            crate::text(s.plain_val.clone())
+        } else {
+            crate::text("000.00 bar").live_text(&s.val)
+        };
+        let b = if s.rebuild {
+            crate::text(s.plain_sel.clone())
+        } else {
+            crate::text("00:00").live_text(&s.sel)
+        };
+        let c = if s.rebuild {
+            crate::text(s.plain_prop.clone())
+        } else {
+            crate::text("000.00 bar").live_text(&s.prop)
+        };
         crate::col()
             .size(320.0, 160.0)
             .gap(6.0)
@@ -181,21 +198,13 @@ fn tabular_live_text_handles_fallback_transitions_selectable_a11y_and_font_switc
         rt.state.prop.set(pv);
         rt.frame((step + 1) as f64 / 60.0);
 
-        let val_has_tab = rt
-            .core()
-            .tree
-            .nodes
-            .iter()
+        let val_has_tab = rt.core().tree.nodes.iter()
             .find(|n| n.key.as_deref() == Some("val"))
             .unwrap()
             .cold
             .get()
             .is_some_and(|c| c.tabular_layout.is_some());
-        let prop_has_tab = rt
-            .core()
-            .tree
-            .nodes
-            .iter()
+        let prop_has_tab = rt.core().tree.nodes.iter()
             .find(|n| n.key.as_deref() == Some("prop"))
             .unwrap()
             .cold
@@ -259,14 +268,14 @@ fn tabular_live_text_survives_memo_reuse_across_commits_without_reshaping() {
             crate::memo("grid", s.cells.len(), || {
                 let mut g = crate::col().gap(2.0);
                 for (i, c) in s.cells.iter().enumerate() {
-                    g = g
-                        .child(crate::text("000.00 bar").live_text(c).key(format!("c{i}")).w(80.0).h(18.0).font(style));
+                    g = g.child(crate::text("000.00 bar").live_text(c).key(format!("c{i}")).w(80.0).h(18.0).font(style));
                 }
                 g
             })
         };
-        let status = (0..s.dots)
-            .fold(crate::row().gap(4.0), |r, _| r.child(crate::el().size(6.0, 6.0).fill(crate::Color::WHITE)));
+        let status = (0..s.dots).fold(crate::row().gap(4.0), |r, _| {
+            r.child(crate::el().size(6.0, 6.0).fill(crate::Color::WHITE))
+        });
         crate::col().w_full().h_full().padding(8.0).child(status).child(grid)
     }
 
@@ -322,5 +331,83 @@ fn tabular_live_text_survives_memo_reuse_across_commits_without_reshaping() {
         glyph_rects_bits(&rt.instances),
         glyph_rects_bits(&ref_t2.instances),
         "memo-reused + updated tabular LiveText must match full shaping bit-for-bit"
+    );
+}
+
+#[test]
+fn live_text_preserves_dynamic_element_font_features_across_ticks() {
+    struct State {
+        live: crate::LiveText,
+        plain: String,
+        rebuild: bool,
+    }
+    fn view(s: &State, _: &mut crate::Cx<State>) -> crate::El {
+        let base = crate::TextStyle::new(14.0, 400.0);
+        let label = if s.rebuild {
+            crate::text(s.plain.clone()).font(base.features("'tnum' 1"))
+        } else {
+            crate::text("000.00 bar")
+                .font(base)
+                .font_features([(*b"tnum", 1)])
+                .live_text(&s.live)
+        };
+        crate::col()
+            .size(240.0, 40.0)
+            .child(label.key("readout").size(200.0, 24.0))
+    }
+
+    let mut rt = crate::Runtime::new(
+        State {
+            live: crate::LiveText::new("000.00 bar"),
+            plain: "000.00 bar".into(),
+            rebuild: false,
+        },
+        view,
+        (240.0, 40.0),
+        crate::Env::new(true, 2.0),
+    );
+    rt.frame(0.0);
+
+    let span_right = |instances: &[crate::render::Instance]| -> f32 {
+        instances
+            .iter()
+            .filter(|inst| inst.params[1] == crate::render::KIND_GLYPH)
+            .map(|inst| inst.rect[0] + inst.rect[2])
+            .fold(0.0_f32, f32::max)
+    };
+
+    let mut right_111 = 0.0;
+    let mut right_888 = 0.0;
+    for (step, sample) in ["111.11 bar", "888.88 bar", "456.78 bar"].into_iter().enumerate() {
+        rt.state.live.set(sample);
+        rt.frame((step + 1) as f64 / 60.0);
+        if sample.starts_with("111") {
+            right_111 = span_right(&rt.instances);
+        } else if sample.starts_with("888") {
+            right_888 = span_right(&rt.instances);
+        }
+
+        let mut fresh = crate::Runtime::new(
+            State {
+                live: crate::LiveText::new(""),
+                plain: sample.into(),
+                rebuild: true,
+            },
+            view,
+            (240.0, 40.0),
+            crate::Env::new(true, 2.0),
+        );
+        fresh.frame(0.0);
+        assert_eq!(
+            glyph_rects_bits(&rt.instances),
+            glyph_rects_bits(&fresh.instances),
+            "tick {step} ({sample}): El::font_features must stay active across single-line live_text updates"
+        );
+    }
+    // Under tabular figures (`tnum`), "111.11 bar" and "888.88 bar" advance the trailing 'r' to
+    // the exact same x position (whereas proportional digits would differ substantially).
+    assert!(
+        (right_111 - right_888).abs() < 0.01,
+        "tnum must keep '111.11 bar' ({right_111}) and '888.88 bar' ({right_888}) equal-width"
     );
 }

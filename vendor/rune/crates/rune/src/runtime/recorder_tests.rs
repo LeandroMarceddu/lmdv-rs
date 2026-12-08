@@ -21,12 +21,7 @@ impl Drop for Scratch {
 }
 
 fn runtime() -> crate::Runtime<()> {
-    crate::Runtime::new(
-        (),
-        |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0),
-        (10.0, 10.0),
-        crate::Env::new(true, 2.0),
-    )
+    crate::Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el().size(10.0, 10.0), (10.0, 10.0), crate::Env::new(true, 2.0))
 }
 
 #[track_caller]

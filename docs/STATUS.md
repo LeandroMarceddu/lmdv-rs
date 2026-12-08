@@ -1,14 +1,14 @@
 # Status
 
 **Updated:** 2026-11-25
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.12.1 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.13.0 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`39a8c3fb`, 2026-11-28, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `39a8c3fb` provides the #2743/#2744/#2745 APIs plus #2748 (Windows preferred languages) and #2761 (`MermaidError`/`try_render`). Seven small local rune-kit patches restore T-01/T-03/D-04; `scripts/apply-rune-patches.sh --check` reports them applied.
+- Full pinned Rune vendored at `vendor/rune/` (`f22ab04`, 2026-12-08, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
+- Rune `f22ab04` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764). The root manifest enables Rune's new `x11` feature. Seven local rune-kit patches are rebased onto this pin for T-01/T-03/D-04; `scripts/apply-rune-patches.sh --check` reports them applied.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. Vendor patch proof tests are separate (`scripts/test-rune-patches.sh`, after a vendor bump or patch edit) so the gate does not rebuild `vendor/rune/target` every time.
@@ -528,7 +528,7 @@
 - Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked only. OI-155 remains open for the manual Windows checklist.
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.12.1.
+- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.13.0.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -631,6 +631,24 @@
   executable becomes the `.desktop` `Exec`.
 - A launcher with a live target, and a packaged entry in the XDG data dirs, are
   still reused byte-for-byte. 22 `assoc::linux` tests cover all three paths.
+
+## Rune f22ab04 bump — shipped in v0.13.0
+
+- Pin moved from `39a8c3fb` to `f22ab04` (1,169 commits). `scripts/vendor-rune.sh`
+  now formats only rune-kit: formatting the whole workspace makes rustfmt fail
+  on upstream's test-only Win32 module aliases on Linux.
+- Mandatory build fix: Rune gates X11 behind a new `x11` feature, off with
+  `default-features = false`; the root manifest enables it, so X11 windows,
+  placement, global shortcuts, XWayland overlays and tear-out keep working.
+- No public API removals in symbols the app uses. Silent changes to gate:
+  standalone `Runtime::new` tests now blend off-screen sRGB differently
+  (`--snap`/`--tree` via `App` unchanged), phased trackpad momentum and wheel
+  easing, Shift scroll axis, Escape surface order, native Tab order, and a11y
+  list-item reads. Goldens need a careful comparison, not a blind rebless.
+- New APIs: `Tx::read_highlights_after_layout[_with]` and
+  `HighlightLayout{Batch,Query}` (upstream #3764/#3598) make R-19's exact
+  painted-highlight centring possible; the static landing flash stays a
+  separate accepted substitute.
 
 ## Next up
 

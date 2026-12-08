@@ -8,19 +8,10 @@ impl types::TreeState {
 
     pub(crate) fn hot_motion(&self, scene: &Scene) -> Vec<(String, [f32; 4], [f32; 4])> {
         let store = scene.store();
-        self.nodes
-            .iter()
-            .filter_map(|n| {
-                if !store.is_animating(n.id, prop::FRAME) {
-                    return None;
-                }
-                Some((
-                    n.path.clone(),
-                    store.sample(n.id, prop::FRAME)?.edges(),
-                    store.sample_velocity(n.id, prop::FRAME)?.edges(),
-                ))
-            })
-            .collect()
+        self.nodes.iter().filter_map(|n| {
+            if !store.is_animating(n.id, prop::FRAME) { return None; }
+            Some((n.path.clone(), store.sample(n.id, prop::FRAME)?.edges(), store.sample_velocity(n.id, prop::FRAME)?.edges()))
+        }).collect()
     }
 }
 

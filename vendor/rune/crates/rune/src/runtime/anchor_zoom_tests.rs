@@ -24,23 +24,11 @@ enum Mode {
 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let page = col()
-        .key("page")
-        .size(800.0, 600.0)
-        .scale(s.zoom)
-        .origin(0.0, 0.0)
+    let page = col().key("page").size(800.0, 600.0).scale(s.zoom).origin(0.0, 0.0)
         .child(el().key("target").absolute(100.0, s.top).size(80.0, 20.0));
-    let pop = col()
-        .key("pop")
-        .w(120.0)
-        .h(60.0)
-        .padding(10.0)
-        .child(
-            el().key("btn")
-                .size(100.0, 30.0)
-                .on_press(|s: &mut S| s.presses += 1)
-                .child(text("Rename").key("label").font(TextStyle::new(13.0, 400.0))),
-        )
+    let pop = col().key("pop").w(120.0).h(60.0).padding(10.0)
+        .child(el().key("btn").size(100.0, 30.0).on_press(|s: &mut S| s.presses += 1)
+            .child(text("Rename").key("label").font(TextStyle::new(13.0, 400.0))))
         .anchored("target", Side::Bottom, Align::Start, 5.0);
     let pop = match s.mode {
         Mode::Inherit => pop,
@@ -53,15 +41,11 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
 fn run(s: S) -> Runtime<S> {
     let mut rt = Runtime::new(s, view, (800.0, 600.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     rt
 }
 
-fn rect(rt: &Runtime<S>, key: &str) -> [f32; 4] {
-    rt.presented(key).unwrap().0
-}
+fn rect(rt: &Runtime<S>, key: &str) -> [f32; 4] { rt.presented(key).unwrap().0 }
 
 #[test]
 fn at_zoom_one_the_overlay_sits_below_its_anchor_at_its_own_size() {
@@ -121,32 +105,21 @@ fn an_unscaled_overlay_stays_at_window_scale_beside_the_drawn_anchor() {
 fn long_list(zoom: &f32, _: &mut Cx<f32>) -> El {
     let rows = col().key("rows").children((0..40).map(|i| el().key(format!("row{i}")).w(100.0).h(20.0)));
     let list = col().key("scroll").shrink().min_h(0.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(rows);
-    let page = col()
-        .size(800.0, 600.0)
-        .scale(*zoom)
-        .origin(0.0, 0.0)
+    let page = col().size(800.0, 600.0).scale(*zoom).origin(0.0, 0.0)
         .child(el().key("target").absolute(100.0, 100.0).size(80.0, 20.0));
-    col().size(800.0, 600.0).child(page).child(col().key("menu").w(100.0).child(list).anchored_fit(
-        "target",
-        Side::Bottom,
-        Align::Start,
-        5.0,
-    ))
+    col().size(800.0, 600.0).child(page)
+        .child(col().key("menu").w(100.0).child(list).anchored_fit("target", Side::Bottom, Align::Start, 5.0))
 }
 
 #[test]
 fn at_zoom_one_point_six_a_fitted_list_fits_the_room_it_draws_in() {
     let mut rt = Runtime::new(1.6, long_list, (800.0, 600.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     // The anchor draws down to 192 and the gap is 8, so 600 - 8 - 200 = 392 points are left.
     let r = rect_of(&rt, "menu");
     assert_eq!(r[1], 200.0);
     assert!(r[3] <= 392.0 && r[3] > 390.0, "drawn within the room below: {r:?}");
 }
 
-fn rect_of<T>(rt: &Runtime<T>, key: &str) -> [f32; 4] {
-    rt.presented(key).unwrap().0
-}
+fn rect_of<T>(rt: &Runtime<T>, key: &str) -> [f32; 4] { rt.presented(key).unwrap().0 }

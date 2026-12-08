@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::{
-    Cx, El, Env, FileDialogKind, Image, ImageCache, ImageMenu, Key, KeyEvent, Label, Mods, PopupEntry, Runtime,
-    SurfaceFit, TouchPhase, col, el,
+    Cx, El, Env, FileDialogKind, Image, ImageCache, ImageMenu, Key, KeyEvent, Label, Mods,
+    PopupEntry, Runtime, SurfaceFit, TouchPhase, col, el,
 };
 
 fn item_summary(menu: &crate::PopupMenu) -> Vec<(&str, &str, bool)> {
@@ -36,16 +36,12 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: true, ready: true, copy_enabled: true, has_address: true }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", true),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // 2. Broken / pending image: Save and Copy Image disabled, Copy Image Address still enabled.
     let m = build_context_menu(ContextMenuTarget {
@@ -54,16 +50,12 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: true, ready: false, copy_enabled: false, has_address: true }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [
-            ("save-image-as", "Save Image As…", false),
-            ("copy-image", "Copy Image", false),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("save-image-as", "Save Image As…", false),
+        ("copy-image", "Copy Image", false),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // 3. Ready image exceeding 64 MP: Save enabled, Copy Image disabled, Address enabled.
     let m = build_context_menu(ContextMenuTarget {
@@ -72,16 +64,12 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: true, ready: true, copy_enabled: false, has_address: true }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", false),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", false),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // 4. wasm32 (has_save = false) omits Save Image As… even when image is ready.
     let m = build_context_menu(ContextMenuTarget {
@@ -90,12 +78,11 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: false, ready: true, copy_enabled: true, has_address: true }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [("copy-image", "Copy Image", true), ("copy-image-address", "Copy Image Address", true),]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // 5. Image with no save and no address: Copy Image only.
     let m = build_context_menu(ContextMenuTarget {
@@ -104,8 +91,7 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: false, ready: true, copy_enabled: true, has_address: false }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
+    }).unwrap();
     assert_eq!(item_summary(&m), [("copy-image", "Copy Image", true)]);
 
     // 6. Image inside a link (linked image): link items, separator, image items.
@@ -115,19 +101,15 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: true, ready: true, copy_enabled: true, has_address: true }),
         selectable: false,
         copy_enabled: false,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [
-            ("open-link", "Open Link", true),
-            ("copy-link", "Copy Link", true),
-            ("---", "", false),
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", true),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("open-link", "Open Link", true),
+        ("copy-link", "Copy Link", true),
+        ("---", "", false),
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // 7. Link + image + selectable text: link items, separator, image items, separator, Copy.
     let m = build_context_menu(ContextMenuTarget {
@@ -136,18 +118,14 @@ fn build_context_menu_covers_image_combinations_and_linked_images() {
         image: Some(ImageMenuTarget { has_save: false, ready: true, copy_enabled: true, has_address: false }),
         selectable: true,
         copy_enabled: true,
-    })
-    .unwrap();
-    assert_eq!(
-        item_summary(&m),
-        [
-            ("copy-link", "Copy Link", true),
-            ("---", "", false),
-            ("copy-image", "Copy Image", true),
-            ("---", "", false),
-            ("copy", "Copy", true),
-        ]
-    );
+    }).unwrap();
+    assert_eq!(item_summary(&m), [
+        ("copy-link", "Copy Link", true),
+        ("---", "", false),
+        ("copy-image", "Copy Image", true),
+        ("---", "", false),
+        ("copy", "Copy", true),
+    ]);
 }
 
 #[test]
@@ -160,6 +138,11 @@ fn filename_sanitization_and_magic_byte_inference_cover_all_formats() {
     assert_eq!(infer_image_ext(b"GIF89a..."), "gif");
     assert_eq!(infer_image_ext(b"\x00\x00\x00\x1cftypavif\x00\x00"), "avif");
     assert_eq!(infer_image_ext(b"\x00\x00\x00\x1cftypavis\x00\x00"), "avif");
+    assert_eq!(infer_image_ext(&[0xFF, 0x0A, 0x08, 0x10]), "jxl");
+    assert_eq!(
+        infer_image_ext(&[0x00, 0x00, 0x00, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A]),
+        "jxl"
+    );
     assert_eq!(infer_image_ext(b"\x1F\x8B\x08\x00"), "svgz");
     assert_eq!(infer_image_ext(b"  <svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"), "svg");
     assert_eq!(infer_image_ext(b"<?xml version=\"1.0\"?><svg></svg>"), "svg");
@@ -180,22 +163,10 @@ fn filename_sanitization_and_magic_byte_inference_cover_all_formats() {
     let svg_bytes = SaveSource::Bytes(Arc::from(&b"<svg></svg>"[..]));
     let gif_bytes = SaveSource::Bytes(Arc::from(&b"GIF89a..."[..]));
     let path_src = SaveSource::Path(PathBuf::from("/assets/anim.webp"));
-    assert_eq!(
-        suggested_file_name(Some("custom.svg"), Some(&path_src), Some("https://example.com/x.png")),
-        ("custom.svg".into(), "svg")
-    );
-    assert_eq!(
-        suggested_file_name(None, Some(&path_src), Some("https://example.com/x.png")),
-        ("anim.webp".into(), "webp")
-    );
-    assert_eq!(
-        suggested_file_name(None, Some(&svg_bytes), Some("https://example.com/dir/pic.avif?v=2#top")),
-        ("pic.avif".into(), "avif")
-    );
-    assert_eq!(
-        suggested_file_name(None, Some(&svg_bytes), Some("https://example.com/api/image/42")),
-        ("image.svg".into(), "svg")
-    );
+    assert_eq!(suggested_file_name(Some("custom.svg"), Some(&path_src), Some("https://example.com/x.png")), ("custom.svg".into(), "svg"));
+    assert_eq!(suggested_file_name(None, Some(&path_src), Some("https://example.com/x.png")), ("anim.webp".into(), "webp"));
+    assert_eq!(suggested_file_name(None, Some(&svg_bytes), Some("https://example.com/dir/pic.avif?v=2#top")), ("pic.avif".into(), "avif"));
+    assert_eq!(suggested_file_name(None, Some(&svg_bytes), Some("https://example.com/api/image/42")), ("image.svg".into(), "svg"));
     assert_eq!(suggested_file_name(None, Some(&gif_bytes), None), ("image.gif".into(), "gif"));
     assert_eq!(save_filter("svg"), ("SVG Image", &["svg"][..]));
     assert_eq!(save_filter("jpg"), ("JPEG Image", &["jpg", "jpeg"][..]));
@@ -215,11 +186,7 @@ fn filename_sanitization_and_magic_byte_inference_cover_all_formats() {
     // Refusing a non-regular path (directory) without writing to disk.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let err = write_saved_image_sync(
-            &SaveSource::Path(std::env::temp_dir()),
-            &std::env::temp_dir().join("rune-unused.png"),
-        )
-        .unwrap_err();
+        let err = write_saved_image_sync(&SaveSource::Path(std::env::temp_dir()), &std::env::temp_dir().join("rune-unused.png")).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
@@ -280,7 +247,9 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     let saved_clone = saved.clone();
     let _save_guard = intercept_saves(move |src, dest| saved_clone.lock().unwrap().push((src, dest)));
 
-    let menu = ImageMenu::new(&img).save_bytes(raw_svg.clone()).address("https://example.com/assets/chart.svg");
+    let menu = ImageMenu::new(&img)
+        .save_bytes(raw_svg.clone())
+        .address("https://example.com/assets/chart.svg");
     let mut rt = Runtime::new(
         Scene {
             image: img.clone(),
@@ -312,14 +281,11 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     rt.secondary_up(x, y);
     rt.frame(0.0);
     assert_eq!(rt.state.ancestor_hits, 0);
-    assert_eq!(
-        item_summary(rt.popup_menu().expect("image menu")),
-        [
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", true),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    assert_eq!(item_summary(rt.popup_menu().expect("image menu")), [
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
 
     // Copy Image copies the decoded image as PNG via off-thread copy_image path.
     rt.resolve_popup(Some("copy-image")).unwrap();
@@ -349,10 +315,7 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     assert_eq!(opts.filters, [("SVG Image".to_owned(), vec!["svg".to_owned()])]);
     rt.resolve_file_dialog(Some(PathBuf::from("/exports/chart.svg"))).unwrap();
     rt.frame(0.0);
-    assert_eq!(
-        saved.lock().unwrap().as_slice(),
-        [(SaveSource::Bytes(raw_svg.clone()), PathBuf::from("/exports/chart.svg"))]
-    );
+    assert_eq!(saved.lock().unwrap().as_slice(), [(SaveSource::Bytes(raw_svg.clone()), PathBuf::from("/exports/chart.svg"))]);
 
     // Cancelling the Save dialog writes nothing.
     rt.secondary_down(x, y);
@@ -377,32 +340,27 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     let tree = rt.accessibility_tree();
     assert!(
         tree.nodes.iter().any(|(_, n)| {
-            n.live() == Some(accesskit::Live::Assertive) && n.label().is_some_and(|v| v.contains("Couldn't copy image"))
+            n.live() == Some(accesskit::Live::Assertive)
+                && n.label().is_some_and(|v| v.contains("Couldn't copy image"))
         }),
         "copy image failure must be announced rather than silent",
     );
     clip.fail_writes(None);
 
     // 5. Image inside El::href link shows link items, separator, then image items.
-    rt.update(|s, tx| {
-        s.wrap_href = Some("https://example.com/post".into());
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.wrap_href = Some("https://example.com/post".into()); tx.instant(); });
     rt.frame(0.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.frame(0.0);
-    assert_eq!(
-        item_summary(rt.popup_menu().expect("linked image menu")),
-        [
-            ("open-link", "Open Link", true),
-            ("copy-link", "Copy Link", true),
-            ("---", "", false),
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", true),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    assert_eq!(item_summary(rt.popup_menu().expect("linked image menu")), [
+        ("open-link", "Open Link", true),
+        ("copy-link", "Copy Link", true),
+        ("---", "", false),
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
     rt.resolve_popup(Some("open-link")).unwrap();
     rt.frame(0.0);
     assert_eq!(rt.take_url_requests(), ["https://example.com/post"]);
@@ -415,11 +373,7 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     assert_eq!(clip.text().as_deref().map(String::as_str), Some("https://example.com/post"));
 
     // 6. Element's own on_secondary_press always wins over El::image_menu.
-    rt.update(|s, tx| {
-        s.wrap_href = None;
-        s.self_secondary = true;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.wrap_href = None; s.self_secondary = true; tx.instant(); });
     rt.frame(0.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -428,10 +382,7 @@ fn runtime_image_menu_copy_save_address_linked_and_overrides() {
     assert!(rt.popup_menu().is_none());
 
     // 7. Plain image without image_menu gets no default image menu (falls through to ancestor).
-    rt.update(|s, _| {
-        s.self_secondary = false;
-        s.menu = None;
-    });
+    rt.update(|s, _| { s.self_secondary = false; s.menu = None; });
     rt.frame(0.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -448,7 +399,9 @@ fn broken_image_disabled_inert_keyboard_touch_accesskit_and_labels() {
     let bad = cache.load(b"not an image".as_slice());
     assert!(bad.wait().is_err());
 
-    let menu = ImageMenu::new(&bad).save_path("/tmp/broken.png").address("https://example.com/broken.png");
+    let menu = ImageMenu::new(&bad)
+        .save_path("/tmp/broken.png")
+        .address("https://example.com/broken.png");
     let mut rt = Runtime::new(
         Scene {
             image: bad,
@@ -476,14 +429,11 @@ fn broken_image_disabled_inert_keyboard_touch_accesskit_and_labels() {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.frame(0.0);
-    assert_eq!(
-        item_summary(rt.popup_menu().expect("broken image menu")),
-        [
-            ("save-image-as", "Save Image As…", false),
-            ("copy-image", "Copy Image", false),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    assert_eq!(item_summary(rt.popup_menu().expect("broken image menu")), [
+        ("save-image-as", "Save Image As…", false),
+        ("copy-image", "Copy Image", false),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
     rt.resolve_popup(Some("copy-image-address")).unwrap();
     rt.frame(0.0);
     assert_eq!(clip.text().as_deref().map(String::as_str), Some("https://example.com/broken.png"));
@@ -538,14 +488,11 @@ fn broken_image_disabled_inert_keyboard_touch_accesskit_and_labels() {
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     rt.frame(0.0);
-    assert_eq!(
-        item_summary(rt.popup_menu().expect("localised image menu")),
-        [
-            ("save-image-as", "Enregistrer l'image…", false),
-            ("copy-image", "Copier l'image", false),
-            ("copy-image-address", "Copier l'adresse", true),
-        ]
-    );
+    assert_eq!(item_summary(rt.popup_menu().expect("localised image menu")), [
+        ("save-image-as", "Enregistrer l'image…", false),
+        ("copy-image", "Copier l'image", false),
+        ("copy-image-address", "Copier l'adresse", true),
+    ]);
     rt.resolve_popup(None).unwrap();
     rt.frame(0.0);
 
@@ -557,10 +504,7 @@ fn broken_image_disabled_inert_keyboard_touch_accesskit_and_labels() {
     rt.frame(0.0);
     assert!(rt.popup_menu().is_none(), "disabled image must not open menu");
 
-    rt.update(|s, _| {
-        s.disabled = false;
-        s.inert = true;
-    });
+    rt.update(|s, _| { s.disabled = false; s.inert = true; });
     rt.frame(0.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -592,15 +536,24 @@ fn save_path_active_descendant_64mp_limit_and_linux_popup_fallback() {
         src_path: PathBuf,
     }
     fn list_view(s: &ListScene, _: &mut Cx<ListScene>) -> El {
-        col().key("list").size(240.0, 160.0).role("listbox").focusable(true).active_descendant("item-0").child(
-            el().key("item-0")
-                .role("option")
-                .size(160.0, 80.0)
-                .pixels_fit(s.image.pixels(), SurfaceFit::Fit)
-                .image_menu(
-                    ImageMenu::new(&s.image).save_path(s.src_path.clone()).address("https://example.com/animated.webp"),
-                ),
-        )
+        col()
+            .key("list")
+            .size(240.0, 160.0)
+            .role("listbox")
+            .focusable(true)
+            .active_descendant("item-0")
+            .child(
+                el()
+                    .key("item-0")
+                    .role("option")
+                    .size(160.0, 80.0)
+                    .pixels_fit(s.image.pixels(), SurfaceFit::Fit)
+                    .image_menu(
+                        ImageMenu::new(&s.image)
+                            .save_path(s.src_path.clone())
+                            .address("https://example.com/animated.webp"),
+                    ),
+            )
     }
     let mut rt = Runtime::new(
         ListScene { image: img.clone(), src_path: src_path.clone() },
@@ -615,14 +568,11 @@ fn save_path_active_descendant_64mp_limit_and_linux_popup_fallback() {
 
     rt.key(KeyEvent { key: Key::ContextMenu, mods: Mods::default() });
     rt.frame(0.0);
-    assert_eq!(
-        item_summary(rt.popup_menu().expect("active descendant image menu")),
-        [
-            ("save-image-as", "Save Image As…", true),
-            ("copy-image", "Copy Image", true),
-            ("copy-image-address", "Copy Image Address", true),
-        ]
-    );
+    assert_eq!(item_summary(rt.popup_menu().expect("active descendant image menu")), [
+        ("save-image-as", "Save Image As…", true),
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
     rt.resolve_popup(Some("save-image-as")).unwrap();
     rt.frame(0.0);
     let (kind, opts) = rt.file_dialog().expect("save dialog for save_path");
@@ -642,7 +592,8 @@ fn save_path_active_descendant_64mp_limit_and_linux_popup_fallback() {
         popup: Option<crate::PopupMenuRequest>,
     }
     fn fallback_view(s: &FallbackScene, _: &mut Cx<FallbackScene>) -> El {
-        el().key("pic")
+        el()
+            .key("pic")
             .size(160.0, 100.0)
             .pixels_fit(s.image.pixels(), SurfaceFit::Fit)
             .image_menu(ImageMenu::new(&s.image).address("https://example.com/fallback.png"))
@@ -652,11 +603,16 @@ fn save_path_active_descendant_64mp_limit_and_linux_popup_fallback() {
         let (image, _) = ready_image(&cache);
         FallbackScene { image, popup: None }
     }
-    let mut fb = crate::App::new(crate::AppSpec::new("image-fallback", (200.0, 140.0), init_fallback, fallback_view))
-        .on_popup_menu(|s: &mut FallbackScene, req: crate::PopupMenuRequest, _| {
-            s.popup = Some(req);
-        })
-        .headless_runtime((200.0, 140.0), Env::new(true, 1.0));
+    let mut fb = crate::App::new(crate::AppSpec::new(
+        "image-fallback",
+        (200.0, 140.0),
+        init_fallback,
+        fallback_view,
+    ))
+    .on_popup_menu(|s: &mut FallbackScene, req: crate::PopupMenuRequest, _| {
+        s.popup = Some(req);
+    })
+    .headless_runtime((200.0, 140.0), Env::new(true, 1.0));
     fb.use_clipboard(&clip);
     fb.core_mut().host.force_popup_menu_fallback = true;
     fb.frame(0.0);
@@ -666,10 +622,10 @@ fn save_path_active_descendant_64mp_limit_and_linux_popup_fallback() {
     fb.secondary_up(x, y);
     fb.frame(0.0);
     let req = fb.state.popup.take().expect("image menu delivered to on_popup_menu");
-    assert_eq!(
-        item_summary(req.menu()),
-        [("copy-image", "Copy Image", true), ("copy-image-address", "Copy Image Address", true),]
-    );
+    assert_eq!(item_summary(req.menu()), [
+        ("copy-image", "Copy Image", true),
+        ("copy-image-address", "Copy Image Address", true),
+    ]);
     fb.update(|_, tx| tx.resolve_popup_menu(Some("copy-image")));
     fb.frame(0.0);
     let copied = clip.content().unwrap().image().cloned().expect("copied PNG via fallback");

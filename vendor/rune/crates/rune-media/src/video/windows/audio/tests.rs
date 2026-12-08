@@ -102,7 +102,7 @@ fn heard_wait_uses_audio_clock_with_qpc_extrapolation_and_falls_back_when_invali
     // Running with IAudioClock: played = 0.905 s, QPC age = 2 ms -> wait = 1.0 - 0.905 - 0.002 = 0.093 s.
     let qpc_freq = 10_000_000i64;
     let qpc_100ns = 100_000_000u64; // 10.000 s in 100 ns units
-    let qpc_now = 100_020_000i64; // 10.002 s at 10 MHz (age = 2 ms)
+    let qpc_now = 100_020_000i64;   // 10.002 s at 10 MHz (age = 2 ms)
     let reading = Some((905, 1_000, qpc_100ns));
     let wait = heard_wait(latency, padding, rate, 0.0, written, reading, Some((qpc_now, qpc_freq)));
     assert!((wait - 0.093).abs() < 1e-9, "{wait}");
@@ -114,20 +114,11 @@ fn heard_wait_uses_audio_clock_with_qpc_extrapolation_and_falls_back_when_invali
     assert!((wait_3m - 0.093).abs() < 1e-9, "{wait_3m}");
 
     // Negative wait (e.g. stale QPC far in the past) falls back to buffer estimate.
-    let neg = heard_wait(
-        latency,
-        padding,
-        rate,
-        0.0,
-        written,
-        Some((999, 1_000, qpc_100ns)),
-        Some((qpc_now + 5_000_000, qpc_freq)),
-    );
+    let neg = heard_wait(latency, padding, rate, 0.0, written, Some((999, 1_000, qpc_100ns)), Some((qpc_now + 5_000_000, qpc_freq)));
     assert!((neg - 0.090).abs() < 1e-9, "{neg}");
 
     // Wait exceeding buffered + POSITION_SLACK (0.09 + 0.50 = 0.59 s) falls back to buffer estimate.
-    let stuck =
-        heard_wait(latency, padding, rate, 0.0, written, Some((0, 1_000, qpc_100ns)), Some((qpc_now, qpc_freq)));
+    let stuck = heard_wait(latency, padding, rate, 0.0, written, Some((0, 1_000, qpc_100ns)), Some((qpc_now, qpc_freq)));
     assert!((stuck - 0.090).abs() < 1e-9, "{stuck}");
 
     // Negative bias never yields a negative fallback wait.

@@ -16,10 +16,7 @@ fn blocks_fields_and_relationships() {
     let names: Vec<&str> = d.nodes.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names, ["test_req", "Fast start", "test_entity", "other"]);
     assert_eq!(d.nodes[0].fields, ["ID: 1", "Text: the test text.", "Risk: High", "Verification: Test"]);
-    assert_eq!(
-        (d.nodes[1].kind.as_str(), d.nodes[1].fields.as_slice()),
-        ("Functional Requirement", &["ID: 1.1".to_owned(), "Risk: Low".to_owned()][..])
-    );
+    assert_eq!((d.nodes[1].kind.as_str(), d.nodes[1].fields.as_slice()), ("Functional Requirement", &["ID: 1.1".to_owned(), "Risk: Low".to_owned()][..]));
     assert_eq!(d.nodes[2].fields, ["Type: simulation", "Doc Ref: reqs/test_entity"]);
     assert_eq!(d.nodes[3].kind, "", "a name only related is a bare box");
     assert!(d.nodes[1].style.fill.is_some());
@@ -32,12 +29,7 @@ fn blocks_fields_and_relationships() {
 
 #[test]
 fn draws_each_box_with_its_fields() {
-    let s = crate::scene(
-        "requirementDiagram\nrequirement r {\nid: 7\n}\nelement e {\ntype: code\n}\ne - verifies -> r",
-        &DiagramStyle::neutral(false),
-        None,
-    )
-    .unwrap();
+    let s = crate::scene("requirementDiagram\nrequirement r {\nid: 7\n}\nelement e {\ntype: code\n}\ne - verifies -> r", &DiagramStyle::neutral(false), None).unwrap();
     for t in ["«Requirement»", "r", "ID: 7", "«Element»", "Type: code", "«verifies»"] {
         assert!(s.labels.iter().any(|l| l.text == t), "{t}");
     }

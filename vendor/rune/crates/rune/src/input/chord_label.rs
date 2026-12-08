@@ -7,9 +7,7 @@ use super::key_table;
 
 impl Chord {
     /// How the chord reads here: "⇧⌘T" on macOS, "Ctrl+Shift+T" on Windows and Linux.
-    pub fn label(&self) -> String {
-        self.label_on(KeyPlatform::current())
-    }
+    pub fn label(&self) -> String { self.label_on(KeyPlatform::current()) }
 
     /// How the chord reads on `platform`: macOS glyphs run together in Apple's order
     /// (⌃⌥⇧⌘), elsewhere words join with "+" in Ctrl, Alt, Shift, Win (Super) order.
@@ -19,8 +17,9 @@ impl Chord {
 
     /// One label per key, modifiers first, for drawing each as a keycap.
     pub fn keycaps_on(&self, platform: KeyPlatform) -> Vec<String> {
-        let mut caps: Vec<String> =
-            self.mods_on(platform).into_iter().map(|m| key_table::modifier_label(m, platform).to_owned()).collect();
+        let mut caps: Vec<String> = self.mods_on(platform).into_iter()
+            .map(|m| key_table::modifier_label(m, platform).to_owned())
+            .collect();
         caps.push(match self.key() {
             ChordKey::Char(' ') => "Space".into(),
             ChordKey::Char(c) => key_table::capital_keycap(&c.to_string()),
@@ -36,9 +35,7 @@ impl Chord {
 impl fmt::Display for Chord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for m in key_table::MODS {
-            if self.has(m.chord) {
-                write!(f, "{}+", m.aliases[0])?;
-            }
+            if self.has(m.chord) { write!(f, "{}+", m.aliases[0])?; }
         }
         match self.key() {
             ChordKey::Char(c @ (' ' | '+' | ',')) => f.write_str(key_table::char_name(c).unwrap_or("")),

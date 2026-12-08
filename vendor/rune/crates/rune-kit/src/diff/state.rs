@@ -3,17 +3,20 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use super::copy::CopySide;
 use super::model::{FileDiff, Side};
 use crate::line_selection::{Column, LineEvent, LinePoint, LineSelection, Lines};
 use crate::syntax::Highlighter;
 
+mod chunks;
 mod layout;
+mod measure;
 mod nav;
 
-use layout::{Chunk, gaps};
+use chunks::ChunkCache;
+use layout::gaps;
+pub(crate) use measure::mono_advance;
 
 /// How a diff lays out its two sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -138,12 +141,7 @@ pub(crate) enum Row {
 impl Row {
     pub(crate) fn file(self) -> usize {
         match self {
-            Row::File(f)
-            | Row::Note(f)
-            | Row::Gap { f, .. }
-            | Row::Ctx { f, .. }
-            | Row::Line { f, .. }
-            | Row::Pair { f, .. } => f as usize,
+            Row::File(f) | Row::Note(f) | Row::Gap { f, .. } | Row::Ctx { f, .. } | Row::Line { f, .. } | Row::Pair { f, .. } => f as usize,
         }
     }
 }
@@ -167,6 +165,7 @@ pub(crate) struct Gap {
 /// A diff and everything about how it is shown: the app keeps one in its state and
 /// [`DiffView`](super::DiffView) draws it.
 pub struct DiffState {
+    text_scale: std::cell::Cell<f32>,
     files: Vec<FileDiff>,
     ui: Vec<FileUi>,
     mode: DiffMode,
@@ -178,7 +177,7 @@ pub struct DiffState {
     /// The side text selection copies, which follows the pointer.
     copy: CopySide,
     highlighter: Highlighter,
-    chunks: RefCell<HashMap<(u32, Side, u32), Rc<Chunk>>>,
+    chunks: RefCell<ChunkCache>,
     /// Per file, per hunk, per side: the index in the hunk of each of its lines on that side.
     side_lines: Vec<Vec<[Vec<u32>; 2]>>,
     /// Per file, per side: whether hunks are sorted, disjoint, and match their line counts.
@@ -186,8 +185,11 @@ pub struct DiffState {
     gaps: Vec<Vec<Gap>>,
     /// Per file, the digits its line numbers take (at least three).
     digits: Vec<u32>,
-    /// The widest line of any file, in columns.
-    columns: u32,
+    /// Per file, widest rendered unwrapped code line in points, cached per `(font, font_epoch)`.
+    file_widths: RefCell<Option<measure::MeasuredWidths>>,
+    /// Horizontal code shift `[-scroll_x, 0]` for unwrapped split mode, updated live from the
+    /// viewport's `on_scroll_offset` with zero view commits.
+    split_scroll_x: rune::Live<[f32; 2]>,
     pub(crate) rows: Vec<Row>,
     pub(crate) keys: Vec<String>,
     row_of: HashMap<(u32, Side, u32), u32>,
@@ -201,19 +203,25 @@ pub struct DiffState {
     view_w: std::cell::Cell<f32>,
     /// The height the view draws a code line at (its code font's line height).
     line_h: std::cell::Cell<f32>,
+    /// Explicit file header height override from the last built view, or `None` for `HEADER_H * text_scale`.
+    header_h: std::cell::Cell<Option<f32>>,
+    /// Last built view's root key and virtual rows path prefix, for scoping `DiffState::key`.
+    view_scope: RefCell<ViewScope>,
     visible: usize,
     /// The visible file last reported to the app.
     reported: Option<usize>,
     nav: Option<u32>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct ViewScope {
+    pub(super) root: String,
+    pub(super) rows: String,
+}
+
 impl std::fmt::Debug for DiffState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DiffState")
-            .field("files", &self.files.len())
-            .field("rows", &self.rows.len())
-            .field("mode", &self.mode)
-            .finish()
+        f.debug_struct("DiffState").field("files", &self.files.len()).field("rows", &self.rows.len()).field("mode", &self.mode).finish()
     }
 }
 
@@ -235,12 +243,13 @@ impl DiffState {
             lines: LineSelection::default(),
             copy: CopySide::default(),
             highlighter: Highlighter::builtin(),
-            chunks: RefCell::new(HashMap::new()),
+            chunks: RefCell::new(ChunkCache::default()),
             side_lines: Vec::new(),
             hunks_ordered: Vec::new(),
             gaps: Vec::new(),
             digits: Vec::new(),
-            columns: 0,
+            file_widths: RefCell::new(None),
+            split_scroll_x: rune::Live::new([0.0, 0.0]),
             rows: Vec::new(),
             keys: Vec::new(),
             row_of: HashMap::new(),
@@ -251,6 +260,9 @@ impl DiffState {
             visible_rows: 0..0,
             view_w: std::cell::Cell::new(0.0),
             line_h: std::cell::Cell::new(LINE_H),
+            header_h: std::cell::Cell::new(None),
+            text_scale: std::cell::Cell::new(1.0),
+            view_scope: RefCell::new(ViewScope::default()),
             visible: 0,
             reported: None,
             nav: None,
@@ -262,17 +274,14 @@ impl DiffState {
     /// Show `files` instead, every range collapsed again and the selection cleared.
     /// Annotations stay; drop or remap them with [`DiffState::set_annotations`].
     pub fn set_files(&mut self, files: Vec<FileDiff>) {
-        self.ui =
-            files.iter().map(|f| FileUi { collapsed: false, revealed: vec![(0, 0); f.hunks.len() + 1] }).collect();
+        self.ui = files.iter().map(|f| FileUi { collapsed: false, revealed: vec![(0, 0); f.hunks.len() + 1] }).collect();
         self.side_lines = files
             .iter()
             .map(|f| {
                 f.hunks
                     .iter()
                     .map(|h| {
-                        let on = |side: Side| {
-                            (0..h.lines.len() as u32).filter(|&i| h.lines[i as usize].number(side).is_some()).collect()
-                        };
+                        let on = |side: Side| (0..h.lines.len() as u32).filter(|&i| h.lines[i as usize].number(side).is_some()).collect();
                         [on(Side::Old), on(Side::New)]
                     })
                     .collect()
@@ -294,7 +303,7 @@ impl DiffState {
             .collect();
         self.gaps = files.iter().map(gaps).collect();
         self.digits = files.iter().map(|f| f.last_line().max(1).ilog10() + 1).map(|d| d.max(3)).collect();
-        self.columns = files.iter().map(FileDiff::columns).max().unwrap_or(0);
+        *self.file_widths.borrow_mut() = None;
         self.files = files;
         self.set_selection(None);
         self.chunks.borrow_mut().clear();
@@ -312,6 +321,12 @@ impl DiffState {
     /// The index of the file at `path` (its new path, or old for a deleted file).
     pub fn file_index(&self, path: &str) -> Option<usize> {
         self.files.iter().position(|f| f.path() == path || f.old_path.as_deref() == Some(path))
+    }
+
+    /// The raw (unexpanded) text of `file`'s line `at` (`1`-based), from its stored whole text,
+    /// its hunks, or an unchanged range.
+    pub fn line_text(&self, file: usize, at: LineRef) -> Option<&str> {
+        self.side_line(file, at.side, at.line)
     }
 
     pub fn mode(&self) -> DiffMode {
@@ -342,13 +357,13 @@ impl DiffState {
         self.wrap
     }
 
-    /// Whether long lines wrap as drawn: split always wraps, each side half the width.
+    /// Whether long lines wrap as drawn.
     pub(crate) fn wraps(&self) -> bool {
-        self.wrap || self.mode == DiffMode::Split
+        self.wrap
     }
 
-    /// Wrap long lines (rows grow), or keep them on one line and scroll sideways (the default).
-    /// Split wraps either way, as side-by-side review does, so both sides stay in view.
+    /// Wrap long lines (rows grow), or keep them on one line and scroll sideways (the default),
+    /// in both [`DiffMode::Unified`] and [`DiffMode::Split`].
     pub fn set_wrap(&mut self, wrap: bool) {
         if self.wrap != wrap {
             self.wrap = wrap;
@@ -395,11 +410,7 @@ impl DiffState {
             // Nothing below the first range and nothing above the last to grow from.
             Expand::All => r.0 = r.0.saturating_add(hidden),
             Expand::Up if gap > 0 || last => {
-                if last {
-                    r.0 = r.0.saturating_add(hidden.min(EXPAND_STEP))
-                } else {
-                    r.1 = r.1.saturating_add(hidden.min(EXPAND_STEP))
-                }
+                if last { r.0 = r.0.saturating_add(hidden.min(EXPAND_STEP)) } else { r.1 = r.1.saturating_add(hidden.min(EXPAND_STEP)) }
             }
             Expand::Up => r.1 = r.1.saturating_add(hidden.min(EXPAND_STEP)),
             Expand::Down if last => r.0 = r.0.saturating_add(hidden.min(EXPAND_STEP)),
@@ -521,11 +532,13 @@ impl DiffState {
         self.digits.get(file).copied().unwrap_or(3)
     }
 
-    /// The widest line of any file, in columns.
-    pub(crate) fn columns(&self) -> u32 {
-        self.columns
+    /// Live horizontal offset `[-scroll_x, 0]` shared by unwrapped split code cells.
+    pub(crate) fn split_scroll_x(&self) -> &rune::Live<[f32; 2]> {
+        &self.split_scroll_x
     }
 }
 
+#[cfg(test)]
+mod key_tests;
 #[cfg(test)]
 mod tests;

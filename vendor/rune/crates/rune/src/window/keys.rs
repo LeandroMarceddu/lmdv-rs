@@ -63,9 +63,7 @@ fn unidentified(event: &winit::event::KeyEvent, m: ModifiersState) -> Option<Key
     if event.physical_key == winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Pause) {
         return Some(KeyEvent { key: Key::Pause, mods });
     }
-    if !(mods.cmd || mods.ctrl) {
-        return None;
-    }
+    if !(mods.cmd || mods.ctrl) { return None; }
     let c = key_base(event, m).filter(|c| !c.is_control() && *c != ' ')?;
     let key = if mods.cmd { Key::Command(c.to_ascii_lowercase()) } else { Key::Text(c.to_string()) };
     Some(KeyEvent { key, mods })
@@ -82,7 +80,9 @@ const NO_KEY: PhysicalKey = PhysicalKey::Unidentified(NativeKeyCode::Unidentifie
 /// to `text` so Ctrl+letter chords (whose supplement is a control byte such as `"\x01"`) keep the
 /// key they name.
 pub(crate) fn pick_typed_text<'a>(with_all_mods: Option<&'a str>, text: Option<&'a str>) -> Option<&'a str> {
-    with_all_mods.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)).or(text)
+    with_all_mods
+        .filter(|t| !t.is_empty() && !t.chars().any(char::is_control))
+        .or(text)
 }
 
 /// The text `event`'s key typed under the current layout and modifiers.
@@ -91,7 +91,7 @@ pub(crate) fn pick_typed_text<'a>(with_all_mods: Option<&'a str>, text: Option<&
 /// layout produced: a key winit names from its keycode reports the name's character. Shift+Space
 /// on a Persian layout types ZWNJ (U+200C), while `text` stays `" "` and AppKit's character sits
 /// in `text_with_all_modifiers()`.
-fn typed_text(event: &winit::event::KeyEvent) -> Option<&str> {
+pub(crate) fn typed_text(event: &winit::event::KeyEvent) -> Option<&str> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let with_all_mods = {
         use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -112,24 +112,11 @@ fn typed_text(event: &winit::event::KeyEvent) -> Option<&str> {
 ///   different non-control text (such as ZWNJ U+200C for Shift+Space on a Persian layout, or
 ///   NBSP U+00A0 for Option+Space on macOS), keep the typed text instead of the named key's
 ///   default character.
-fn map_parts(
-    windows: bool,
-    physical: PhysicalKey,
-    logical: &WKey,
-    text: Option<&str>,
-    m: ModifiersState,
-) -> Option<KeyEvent> {
+fn map_parts(windows: bool, physical: PhysicalKey, logical: &WKey, text: Option<&str>, m: ModifiersState) -> Option<KeyEvent> {
     map_parts_with_mods(windows, physical, logical, text, map_mods(m), m.super_key())
 }
 
-fn map_parts_with_mods(
-    windows: bool,
-    physical: PhysicalKey,
-    logical: &WKey,
-    text: Option<&str>,
-    mods: Mods,
-    super_key: bool,
-) -> Option<KeyEvent> {
+fn map_parts_with_mods(windows: bool, physical: PhysicalKey, logical: &WKey, text: Option<&str>, mods: Mods, super_key: bool) -> Option<KeyEvent> {
     let text = text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
     if windows
         && physical == NO_KEY
@@ -163,9 +150,7 @@ fn map_parts_with_mods(
 /// `" "`), `None` when it is empty and for a release. A Ctrl chord keeps the key's own text
 /// (`"c"` for Ctrl+C, not `"\x03"`); Enter's `"\r"` and other keys' control text stay.
 pub(crate) fn platform_text(event: &winit::event::KeyEvent) -> Option<String> {
-    if event.state != winit::event::ElementState::Pressed {
-        return None;
-    }
+    if event.state != winit::event::ElementState::Pressed { return None; }
     typed_text(event).filter(|t| !t.is_empty()).map(str::to_owned)
 }
 
@@ -218,10 +203,7 @@ pub(crate) fn key_base(event: &winit::event::KeyEvent, m: ModifiersState) -> Opt
         use winit::keyboard::NamedKey;
         use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
         match event.key_without_modifiers() {
-            WKey::Character(s) => {
-                let mut c = s.chars();
-                c.next().filter(|_| c.next().is_none())
-            }
+            WKey::Character(s) => { let mut c = s.chars(); c.next().filter(|_| c.next().is_none()) }
             WKey::Named(NamedKey::Space) => Some(' '),
             _ => None,
         }
@@ -315,11 +297,8 @@ mod tests {
     #[test]
     fn keys_that_type_nothing_reach_handlers() {
         for (named, key) in [
-            (NamedKey::ScrollLock, Key::ScrollLock),
-            (NamedKey::Pause, Key::Pause),
-            (NamedKey::ContextMenu, Key::ContextMenu),
-            (NamedKey::PrintScreen, Key::PrintScreen),
-            (NamedKey::Insert, Key::Insert),
+            (NamedKey::CapsLock, Key::CapsLock), (NamedKey::NumLock, Key::NumLock), (NamedKey::ScrollLock, Key::ScrollLock), (NamedKey::ModeChange, Key::ModeChange), (NamedKey::GroupNext, Key::GroupNext), (NamedKey::Pause, Key::Pause), (NamedKey::ContextMenu, Key::ContextMenu),
+            (NamedKey::PrintScreen, Key::PrintScreen), (NamedKey::Insert, Key::Insert),
             (NamedKey::MediaPlayPause, Key::Media(crate::MediaKey::PlayPause)),
             (NamedKey::MediaPlay, Key::Media(crate::MediaKey::Play)),
             (NamedKey::MediaPause, Key::Media(crate::MediaKey::Pause)),
@@ -346,12 +325,7 @@ mod tests {
     #[test]
     fn text_with_no_key_types_itself_without_modifiers() {
         for text in ["a", "é", "日本", "😀", "e\u{301}"] {
-            for m in [
-                ModifiersState::empty(),
-                ModifiersState::CONTROL,
-                ModifiersState::ALT,
-                ModifiersState::CONTROL | ModifiersState::SHIFT,
-            ] {
+            for m in [ModifiersState::empty(), ModifiersState::CONTROL, ModifiersState::ALT, ModifiersState::CONTROL | ModifiersState::SHIFT] {
                 let ev = map_parts(true, NO_KEY, &ch(text), Some(text), m);
                 assert_eq!(ev, Some(KeyEvent { key: Key::Text(text.into()), mods: Mods::default() }), "{text:?} {m:?}");
             }
@@ -365,18 +339,11 @@ mod tests {
         for text in ["\u{8}", "\t", "\n", "\r", "\u{1b}", "\u{7f}", "\u{85}", "a\r"] {
             for logical in [WKey::Unidentified(winit::keyboard::NativeKey::Windows(0xe7)), ch(text)] {
                 for m in [ModifiersState::empty(), ModifiersState::CONTROL] {
-                    assert_eq!(
-                        map_parts(true, NO_KEY, &logical, Some(text), m),
-                        map_key(&logical, m),
-                        "{text:?} {logical:?} {m:?}"
-                    );
+                    assert_eq!(map_parts(true, NO_KEY, &logical, Some(text), m), map_key(&logical, m), "{text:?} {logical:?} {m:?}");
                 }
             }
         }
-        assert_eq!(
-            map_parts(true, NO_KEY, &ch("a"), None, ModifiersState::empty()),
-            map_key(&ch("a"), ModifiersState::empty())
-        );
+        assert_eq!(map_parts(true, NO_KEY, &ch("a"), None, ModifiersState::empty()), map_key(&ch("a"), ModifiersState::empty()));
     }
 
     #[test]

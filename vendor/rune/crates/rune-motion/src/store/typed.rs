@@ -27,34 +27,28 @@ impl AnimationStore {
     /// Track `t` is settled exactly on `v`: nothing running, scheduled or stacked on any lane.
     fn at_rest_on(&self, t: usize, v: &[f32]) -> bool {
         let l0 = self.t_lane0[t] as usize;
-        self.t_slot[t] == NONE
-            && self.t_meta[t].token == 0
-            && v.iter().enumerate().all(|(i, &x)| {
-                let l = l0 + i;
-                self.l_target[l] == x
-                    && self.l_value[l] == x
-                    && self.l_vel[l] == 0.0
-                    && self.l_pending[l] == NONE
-                    && self.l_more[l] == NONE
-                    && self.l_layer[l].kind == Kind::Rest
-            })
+        self.t_slot[t] == NONE && self.t_meta[t].token == 0 && v.iter().enumerate().all(|(i, &x)| {
+            let l = l0 + i;
+            self.l_target[l] == x && self.l_value[l] == x && self.l_vel[l] == 0.0
+                && self.l_pending[l] == NONE && self.l_more[l] == NONE && self.l_layer[l].kind == Kind::Rest
+        })
     }
 
     /// Animates a property to `target`. Retargets from the exact current position and velocity.
     /// The first time a property is seen it is *set* instead: nothing animates on first mount.
     /// An unchanged target is a no-op (the running trajectory is kept).
-    pub fn animate<T: Animatable>(&mut self, node: NodeId, prop: Prop<T>, target: T, anim: impl Into<Anim>) -> TrackId {
-        self.animate_changed(node, prop, target, anim.into()).0
-    }
-
-    /// [`animate`](Self::animate), and whether it changed anything (an unchanged target doesn't).
-    pub(crate) fn animate_changed<T: Animatable>(
+    pub fn animate<T: Animatable>(
         &mut self,
         node: NodeId,
         prop: Prop<T>,
         target: T,
-        anim: Anim,
-    ) -> (TrackId, bool) {
+        anim: impl Into<Anim>,
+    ) -> TrackId {
+        self.animate_changed(node, prop, target, anim.into()).0
+    }
+
+    /// [`animate`](Self::animate), and whether it changed anything (an unchanged target doesn't).
+    pub(crate) fn animate_changed<T: Animatable>(&mut self, node: NodeId, prop: Prop<T>, target: T, anim: Anim) -> (TrackId, bool) {
         match self.index.get(&(node.0, prop.id.0)).copied() {
             None => self.set_changed(node, prop, target),
             Some(t) => {
@@ -106,35 +100,27 @@ impl AnimationStore {
                 for i in 0..n {
                     let l = l0 + i;
                     let (x, v) = (cur[i], vel[i]);
+                    // Bounds given the wrong way round still mean the range between them.
+                    let (lo, hi) = (lo[i].min(hi[i]), lo[i].max(hi[i]));
                     self.cancel_pending(l);
-                    if x < lo[i] || x > hi[i] {
-                        let bound = x.clamp(lo[i], hi[i]);
+                    if x < lo || x > hi {
+                        let bound = x.max(lo).min(hi);
                         self.start_lane(l, now, bound, Curve::Spring(spring), Blend::Merge, Some(v), eps);
                         continue;
                     }
                     let proj = x + v / k;
                     self.start_lane(l, now, x, Curve::Decay(decay), Blend::Merge, Some(v), eps);
-                    let bound = if proj > hi[i] {
-                        Some(hi[i])
-                    } else if proj < lo[i] {
-                        Some(lo[i])
-                    } else {
-                        None
-                    };
+                    let bound = if proj > hi { Some(hi) } else if proj < lo { Some(lo) } else { None };
                     if let Some(b) = bound {
-                        // x + (v/k)(1 − e^{−kτ}) = b  →  τ = −ln(1 − (b − x)k/v) / k
-                        let tau = -((1.0 - (b - x) * k / v) as f64).ln() / k as f64;
-                        self.push_pending(
-                            l,
-                            Pending {
-                                at: now + tau.max(0.0),
-                                target: b,
-                                velocity: f32::NAN,
-                                curve: Curve::Spring(spring),
-                                blend: Blend::Merge,
-                                next: NONE,
-                            },
-                        );
+                        let tau = decay_reaches(x, v, b, k, eps.pos);
+                        self.push_pending(l, Pending {
+                            at: now + tau,
+                            target: b,
+                            velocity: f32::NAN,
+                            curve: Curve::Spring(spring),
+                            blend: Blend::Merge,
+                            next: NONE,
+                        });
                     }
                 }
                 self.commit_scheduled(t, now, 0);
@@ -156,6 +142,42 @@ impl AnimationStore {
         let l0 = self.t_lane0[t] as usize;
         Some(T::read_lanes(&self.l_vel[l0..l0 + T::LANES]))
     }
+
+    /// Samples `prop` on `node` at future store time `store_now` (on the track's own clock)
+    /// without mutating the store, returning `None` when absent, inactive, frozen, waiting on a
+    /// delayed segment, due for a delayed segment at or before `next_now`, or settling at or
+    /// before `next_now`. Matches `tick`'s exact lane-summation order bit-for-bit.
+    pub fn sample_if_moving_at<T: Animatable>(&self, node: NodeId, prop: Prop<T>, store_now: f64) -> Option<T> {
+        let t = *self.index.get(&(node.0, prop.id.0))? as usize;
+        if self.t_slot[t] == NONE || self.frozen(t) { return None; }
+        let c = self.t_clock[t];
+        let next_now = if c == 0 { store_now } else { self.time_of(t) + (store_now - self.now) * f64::from(self.clock_scale(c)) };
+        if !next_now.is_finite() || self.t_next_due[t] <= next_now || next_now >= self.t_settle_at[t] {
+            return None;
+        }
+        let mut out = [0.0; MAX_LANES];
+        let l0 = self.t_lane0[t] as usize;
+        for (i, slot) in out.iter_mut().enumerate().take(T::LANES) {
+            let l = l0 + i;
+            let mut val = self.l_target[l] + self.l_layer[l].sample(next_now).0;
+            let mut m = self.l_more[l];
+            if m != NONE {
+                let mut o2 = 0.0f32;
+                while m != NONE {
+                    let e = &self.extra[m as usize];
+                    if next_now < e.layer.end { o2 += e.layer.sample(next_now).0; }
+                    m = e.next;
+                }
+                val += o2;
+            }
+            *slot = val;
+        }
+        Some(T::read_lanes(&out[..T::LANES]))
+    }
+
+    /// True when `set` touched at least one track that the next `tick` has not yet drained.
+    #[inline]
+    pub fn has_pending_sets(&self) -> bool { !self.set_touched.is_empty() }
 
     /// The exact value at the current `now()` (may be between ticks).
     pub fn sample<T: Animatable>(&self, node: NodeId, prop: Prop<T>) -> Option<T> {
@@ -279,13 +301,7 @@ impl AnimationStore {
             }
             let rem = at - self.time_of(t);
             let scale = self.clocks[self.t_clock[t] as usize].scale as f64;
-            if rem <= 0.0 {
-                self.now + rem
-            } else if scale == 0.0 {
-                f64::INFINITY
-            } else {
-                self.now + rem / scale
-            }
+            if rem <= 0.0 { self.now + rem } else if scale == 0.0 { f64::INFINITY } else { self.now + rem / scale }
         })
     }
 
@@ -339,4 +355,17 @@ impl AnimationStore {
             }
         }
     }
+}
+
+/// When a decay from `x` at `v` (rate `k`) reaches `b`, short of where it stops:
+/// x + (v/k)(1 − e^{−kτ}) = b, so τ = −ln(1 − (b − x)k/v) / k. With `b` within rounding of the stop,
+/// f32 can leave the log nothing finite or a remainder of noise; the decay hands over by the time
+/// it settles within `eps` of the stop, ln(|v| / (k·eps)) / k, which is then within `eps` of `b`.
+/// Always finite and not negative.
+fn decay_reaches(x: f32, v: f32, b: f32, k: f32, eps: f32) -> f64 {
+    let settles = (v.abs() as f64 / (k as f64 * eps as f64)).ln() / k as f64;
+    let arg = 1.0 - (b - x) * k / v;
+    let reaches = if arg > 0.0 && arg.is_finite() { -(arg as f64).ln() / k as f64 } else { f64::INFINITY };
+    let tau = reaches.min(settles);
+    if tau.is_finite() { tau.max(0.0) } else { 0.0 }
 }

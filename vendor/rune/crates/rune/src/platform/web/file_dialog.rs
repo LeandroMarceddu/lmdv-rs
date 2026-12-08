@@ -10,12 +10,24 @@ use crate::runtime::RuntimeCore;
 #[wasm_bindgen(module = "/src/platform/web/bridge.js")]
 extern "C" {
     #[wasm_bindgen(js_name = openFilePicker)]
-    fn open_file_picker(handle: &JsValue, id: f64, kind: &str, multiple: bool, filters_json: &str, file_name: &str);
+    fn open_file_picker(
+        handle: &JsValue,
+        id: f64,
+        kind: &str,
+        multiple: bool,
+        filters_json: &str,
+        file_name: &str,
+        title: &str,
+    );
 }
 
 /// Presents a pending handle-based file dialog through the browser picker, or refuses path/folder
 /// dialogs that require local filesystem paths.
 pub(super) fn flush(rt: &mut RuntimeCore, bridge_handle: &JsValue) {
+    if let Some((id, _)) = rt.take_photo_picker() {
+        rt.answer_file_dialog(id, Ok(DialogAnswer::Unsupported));
+        return;
+    }
     let Some((kind, _)) = rt.file_dialog() else { return };
     if !rt.file_dialog_handles() || kind == FileDialogKind::Folder {
         rt.refuse_file_dialog("native file dialogs are unsupported on web");
@@ -40,6 +52,7 @@ pub(super) fn flush(rt: &mut RuntimeCore, bridge_handle: &JsValue) {
         multiple,
         &filters_json,
         options.file_name.as_deref().unwrap_or(""),
+        &options.title,
     );
 }
 
@@ -66,7 +79,9 @@ pub(super) fn handle_event(rt: &mut RuntimeCore, event: &serde_json::Value) -> b
                 return None;
             }
             let name = f["name"].as_str().unwrap_or_default().to_owned();
-            Some(FileHandle::from_web(file_id, name))
+            let mime = f["type"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+            let size = f["size"].as_u64();
+            Some(FileHandle::from_web(file_id, name, mime, size))
         })
         .collect();
     rt.answer_file_dialog(id, Ok(DialogAnswer::Handles(Some(handles))));

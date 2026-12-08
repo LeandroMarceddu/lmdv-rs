@@ -24,53 +24,27 @@ struct Board {
 
 fn card(s: &Board, k: usize) -> El {
     let selected = k == s.selected;
-    row()
-        .key(format!("card-{k}"))
-        .w_full()
-        .h(CARD)
-        .px(14.0)
-        .items_center()
-        .radius(10.0)
+    row().key(format!("card-{k}")).w_full().h(CARD).px(14.0).items_center().radius(10.0)
         .fill(if selected { oklch(0.42, 0.09, 250.0) } else { oklch(0.26, 0.015, 250.0) })
         .hover(Color::WHITE.alpha(0.06))
         .child(text(format!("Card {k:03}")).font(TextStyle::new(13.0, 500.0)).color(Color::WHITE))
 }
 
 fn bar_button(key: &'static str, label: &'static str, on_press: impl Fn(&mut Board, &mut Tx) + 'static) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .h(26.0)
-        .px(10.0)
-        .items_center()
-        .radius(6.0)
-        .fill(oklch(0.28, 0.015, 250.0))
-        .hover(Color::WHITE.alpha(0.08))
+    row().key(key).role("button").label(label).focusable(true).hit()
+        .h(26.0).px(10.0).items_center().radius(6.0)
+        .fill(oklch(0.28, 0.015, 250.0)).hover(Color::WHITE.alpha(0.08))
         .on_press_tx(on_press)
         .child(text(label).font(TextStyle::new(12.0, 500.0)).color(Color::WHITE))
 }
 
 fn view(s: &Board, _: &mut Cx<Board>) -> El {
     let cards = col().key("cards").w_full().padding(PAD).gap(GAP).children((0..CARDS).map(|k| card(s, k)));
-    let bar = row()
-        .key("bar")
-        .w_full()
-        .h(40.0)
-        .px(14.0)
-        .gap(8.0)
-        .items_center()
-        .child(
-            text("↑ ↓ to move · Esc stop").font(TextStyle::new(12.0, 500.0)).color(oklch(0.7, 0.01, 250.0)).grow(1.0),
-        )
+    let bar = row().key("bar").w_full().h(40.0).px(14.0).gap(8.0).items_center()
+        .child(text("↑ ↓ to move · Esc stop").font(TextStyle::new(12.0, 500.0)).color(oklch(0.7, 0.01, 250.0)).grow(1.0))
         .child(bar_button("to-end", "Glide to end", |_, tx| tx.scroll_to_bottom("board")))
         .child(bar_button("stop", "Stop", |_, tx| tx.stop_scroll("board")));
-    col()
-        .w_full()
-        .h_full()
-        .fill(oklch(0.18, 0.01, 250.0))
+    col().w_full().h_full().fill(oklch(0.18, 0.01, 250.0))
         .child(bar)
         .child(col().key("board").w_full().h(VIEW).scroll(ScrollSpec::default()).child(cards))
 }
@@ -88,13 +62,7 @@ fn on_key(s: &mut Board, e: &KeyEvent, tx: &mut Tx) -> bool {
     // Scroll just far enough that the selected card shows whole, with the list's padding.
     let top = PAD + s.selected as f32 * (CARD + GAP) - PAD;
     let bottom = top + CARD + 2.0 * PAD;
-    let to = if top < s.top {
-        top
-    } else if bottom > s.top + VIEW {
-        bottom - VIEW
-    } else {
-        s.top
-    };
+    let to = if top < s.top { top } else if bottom > s.top + VIEW { bottom - VIEW } else { s.top };
     if to != s.top {
         s.top = to;
         tx.scroll_to_with("board", 0.0, to, SPRING);
@@ -103,8 +71,5 @@ fn on_key(s: &mut Board, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn main() {
-    rune::run(AppSpec {
-        on_key: Some(on_key),
-        ..AppSpec::new("Scroll with the keys", (420.0, 400.0), || Board { selected: 4, top: 0.0 }, view)
-    });
+    rune::run(AppSpec { on_key: Some(on_key), ..AppSpec::new("Scroll with the keys", (420.0, 400.0), || Board { selected: 4, top: 0.0 }, view) });
 }

@@ -78,7 +78,12 @@ mod bridge {
         }
 
         /// Runs a scheduled scroll-pacing wake for `attempt`.
-        pub(crate) fn sync_on_wake(&mut self, rt: &mut RuntimeCore, attempt: Attempt, now: Instant) -> SyncOutcome {
+        pub(crate) fn sync_on_wake(
+            &mut self,
+            rt: &mut RuntimeCore,
+            attempt: Attempt,
+            now: Instant,
+        ) -> SyncOutcome {
             let scrolling = rt.a11y_scroll_active();
             self.apply_throttle(rt, Event::Wake { attempt, now, scrolling })
         }
@@ -89,7 +94,10 @@ mod bridge {
         }
 
         fn apply_throttle(&mut self, rt: &mut RuntimeCore, event: Event) -> SyncOutcome {
-            let mut outcome = SyncOutcome { events: None, wake_after: None };
+            let mut outcome = SyncOutcome {
+                events: None,
+                wake_after: None,
+            };
             for effect in throttle::step(&mut self.seq, &mut self.throttle, event) {
                 match effect {
                     Effect::SyncNow => {
@@ -112,7 +120,12 @@ mod bridge {
             host: &JObject,
             virtual_view_id: jint,
         ) -> JObject<'local> {
-            self.inner.create_accessibility_node_info(&mut self.activation, env, host, virtual_view_id)
+            self.inner.create_accessibility_node_info(
+                &mut self.activation,
+                env,
+                host,
+                virtual_view_id,
+            )
         }
 
         pub(crate) fn find_focus<'local>(
@@ -137,7 +150,12 @@ mod bridge {
             self.inner.perform_action(&mut self.actions, virtual_view_id, action)
         }
 
-        pub(crate) fn on_hover_event(&mut self, action: jint, x: jfloat, y: jfloat) -> Option<QueuedEvents> {
+        pub(crate) fn on_hover_event(
+            &mut self,
+            action: jint,
+            x: jfloat,
+            y: jfloat,
+        ) -> Option<QueuedEvents> {
             self.inner.on_hover_event(&mut self.activation, action, x, y)
         }
 

@@ -46,18 +46,7 @@ fn pens_floor_to_coregraphics_steps() {
 
 #[test]
 fn quantisation_steps_follow_coregraphics_boundaries() {
-    for (ppem, steps) in [
-        (6.0, 5.0),
-        (8.25, 5.0),
-        (8.5, 4.0),
-        (11.0, 4.0),
-        (11.25, 3.0),
-        (16.5, 3.0),
-        (16.75, 2.0),
-        (33.25, 2.0),
-        (33.5, 1.0),
-        (80.0, 1.0),
-    ] {
+    for (ppem, steps) in [(6.0, 5.0), (8.25, 5.0), (8.5, 4.0), (11.0, 4.0), (11.25, 3.0), (16.5, 3.0), (16.75, 2.0), (33.25, 2.0), (33.5, 1.0), (80.0, 1.0)] {
         assert_eq!(quantisation_steps(ppem), steps, "{ppem} ppem");
     }
 }
@@ -77,19 +66,16 @@ fn each_mode_keys_its_own_glyphs_and_changes_the_pixels() {
         text.set_font_smoothing(mode);
         let before = text.atlas.rasterized();
         let q = quads(text, 10.3);
-        let sum: u64 = q
-            .iter()
-            .map(|q| {
-                let (uv, page) = (q.atlas_uv(), text.atlas.page_data(q.atlas_page()).unwrap());
-                let mut s = 0u64;
-                for y in 0..q.rect[3] as u32 {
-                    for x in 0..q.rect[2] as u32 {
-                        s += page[((uv[1] as u32 + y) * crate::ATLAS_SIZE + uv[0] as u32 + x) as usize] as u64;
-                    }
+        let sum: u64 = q.iter().map(|q| {
+            let (uv, page) = (q.atlas_uv(), text.atlas.page_data(q.atlas_page()).unwrap());
+            let mut s = 0u64;
+            for y in 0..q.rect[3] as u32 {
+                for x in 0..q.rect[2] as u32 {
+                    s += page[((uv[1] as u32 + y) * crate::ATLAS_SIZE + uv[0] as u32 + x) as usize] as u64;
                 }
-                s
-            })
-            .sum();
+            }
+            s
+        }).sum();
         (text.atlas.rasterized() - before, sum, q.iter().map(|q| q.rect[0]).collect::<Vec<_>>())
     };
     let (new_on, ink_on, x_on) = coverage(&mut text, FontSmoothing::On);
@@ -99,10 +85,7 @@ fn each_mode_keys_its_own_glyphs_and_changes_the_pixels() {
     assert_eq!(again, 0, "switching back reuses the mode's glyphs");
     assert!(ink_off < ink_on, "Off has no dilation: {ink_off} < {ink_on}");
     // Same CoreGraphics pen steps; On's dilation can widen a glyph's box by a pixel to the left.
-    assert!(
-        x_on.iter().zip(&x_off).all(|(a, b)| (a - b).abs() <= 1.0),
-        "both modes floor pens to the same CoreGraphics steps: {x_on:?} {x_off:?}"
-    );
+    assert!(x_on.iter().zip(&x_off).all(|(a, b)| (a - b).abs() <= 1.0), "both modes floor pens to the same CoreGraphics steps: {x_on:?} {x_off:?}");
 }
 
 /// On macOS and iOS every mode draws coverage as is, as CoreText with smoothing off and
@@ -110,13 +93,7 @@ fn each_mode_keys_its_own_glyphs_and_changes_the_pixels() {
 /// text gamma, heavier for light ink and a little lighter for dark.
 #[test]
 fn off_draws_coverage_as_is_on_apple_platforms() {
-    let inks = [
-        [0.0, 0.0, 0.0, 1.0],
-        [0.11, 0.12, 0.13, 1.0],
-        [0.9, 0.9, 0.9, 1.0],
-        [1.0, 1.0, 1.0, 1.0],
-        [0.4, 0.4, 0.4, 0.5],
-    ];
+    let inks = [[0.0, 0.0, 0.0, 1.0], [0.11, 0.12, 0.13, 1.0], [0.9, 0.9, 0.9, 1.0], [1.0, 1.0, 1.0, 1.0], [0.4, 0.4, 0.4, 0.5]];
     for mode in [FontSmoothing::On, FontSmoothing::Off, FontSmoothing::DirectWrite, FontSmoothing::Windfoil] {
         for fill in inks {
             assert_eq!(coverage_exponent(mode, fill, true, false), 1.0, "{mode:?} {fill:?} on macOS");
@@ -125,11 +102,7 @@ fn off_draws_coverage_as_is_on_apple_platforms() {
     let off = |fill| coverage_exponent(FontSmoothing::Off, fill, false, false);
     assert!(off([0.0, 0.0, 0.0, 1.0]) > 1.0 && off([1.0, 1.0, 1.0, 1.0]) < 1.0, "Off elsewhere takes the gamma");
     assert_eq!(coverage_exponent(FontSmoothing::On, [1.0; 4], false, false), 1.0);
-    assert_eq!(
-        coverage_exponent(FontSmoothing::DirectWrite, [1.0; 4], false, true),
-        1.0,
-        "DirectWrite masks carry their own gamma"
-    );
+    assert_eq!(coverage_exponent(FontSmoothing::DirectWrite, [1.0; 4], false, true), 1.0, "DirectWrite masks carry their own gamma");
     if cfg!(any(target_os = "macos", target_os = "ios")) {
         let mut text = TextSystem::default();
         text.set_font_smoothing(FontSmoothing::Off);
@@ -166,6 +139,36 @@ fn ignoring_user_font_smoothing_keeps_on_smoothed_and_off_unsmoothed() {
 }
 
 #[test]
+fn on_pipeline_defers_user_preference_until_first_raster_and_never_defers_when_disabled() {
+    let mut text = TextSystem::empty();
+    assert_eq!(text.apple_pipeline_deferred(), cfg!(target_os = "macos"));
+
+    // Selecting On while respecting user smoothing stays deferred rather than querying eagerly.
+    text.set_font_smoothing(FontSmoothing::On);
+    assert!(text.apple_pipeline_deferred(), "On with respect_user_smoothing=true must stay deferred");
+
+    // Non-On modes resolve immediately without needing the host preference.
+    for mode in [FontSmoothing::Off, FontSmoothing::Windfoil, FontSmoothing::WindfoilChromium] {
+        text.set_font_smoothing(mode);
+        assert!(!text.apple_pipeline_deferred(), "{mode:?} must not defer on AppleFontSmoothing");
+    }
+
+    // Disabling user smoothing resolves On immediately to SMOOTHED without deferring.
+    text.set_font_smoothing(FontSmoothing::On);
+    assert!(text.apple_pipeline_deferred());
+    text.set_respect_user_font_smoothing(false);
+    assert!(!text.apple_pipeline_deferred(), "disabling user preference resolves On immediately");
+    assert_eq!(text.apple_pipeline(), ApplePipeline::SMOOTHED);
+
+    // Re-enabling user smoothing on On returns to deferred until glyph rasterization resolves it once.
+    let mut live = TextSystem::default();
+    live.set_font_smoothing(FontSmoothing::On);
+    assert!(live.apple_pipeline_deferred());
+    let _ = quads(&mut live, 0.0);
+    assert!(!live.apple_pipeline_deferred(), "first glyph rasterization resolves and caches pipeline");
+}
+
+#[test]
 fn linux_grayscale_and_outline_modes_take_linux_gamma_while_windows_and_apple_keep_theirs() {
     let black = [0.0, 0.0, 0.0, 1.0];
     let mid_grey = [92.0 / 255.0, 92.0 / 255.0, 92.0 / 255.0, 1.0];
@@ -180,8 +183,9 @@ fn linux_grayscale_and_outline_modes_take_linux_gamma_while_windows_and_apple_ke
     ];
 
     // Linux (neither apple nor windows): Off and every Chromium-weight outline mode take LINUX_GAMMA.
-    for mode in
-        [FontSmoothing::Off, FontSmoothing::DirectWrite, FontSmoothing::ClearType].into_iter().chain(chromium_outline)
+    for mode in [FontSmoothing::Off, FontSmoothing::DirectWrite, FontSmoothing::ClearType]
+        .into_iter()
+        .chain(chromium_outline)
     {
         assert!((coverage_exponent(mode, black, false, false) - LINUX_GAMMA[0]).abs() < 1e-6, "Linux black {mode:?}");
         assert!((coverage_exponent(mode, white, false, false) - LINUX_GAMMA[1]).abs() < 1e-6, "Linux white {mode:?}");
@@ -195,14 +199,8 @@ fn linux_grayscale_and_outline_modes_take_linux_gamma_while_windows_and_apple_ke
 
     // Windows keeps WINDOWS_GAMMA + windows_correction for Off and outline modes; DirectWrite/ClearType carry their own.
     for mode in [FontSmoothing::Off].into_iter().chain(chromium_outline) {
-        assert!(
-            (coverage_exponent(mode, black, false, true) - WINDOWS_GAMMA[0]).abs() < 1e-6,
-            "Windows black {mode:?}"
-        );
-        assert!(
-            (coverage_exponent(mode, white, false, true) - WINDOWS_GAMMA[1]).abs() < 1e-6,
-            "Windows white {mode:?}"
-        );
+        assert!((coverage_exponent(mode, black, false, true) - WINDOWS_GAMMA[0]).abs() < 1e-6, "Windows black {mode:?}");
+        assert!((coverage_exponent(mode, white, false, true) - WINDOWS_GAMMA[1]).abs() < 1e-6, "Windows white {mode:?}");
         let mid = coverage_exponent(mode, mid_grey, false, true);
         let linear = WINDOWS_GAMMA[0] + (WINDOWS_GAMMA[1] - WINDOWS_GAMMA[0]) * (92.0 / 255.0);
         assert!(mid > linear + 0.1, "Windows mid-grey keeps windows_correction for {mode:?}: {mid} vs {linear}");
@@ -212,13 +210,7 @@ fn linux_grayscale_and_outline_modes_take_linux_gamma_while_windows_and_apple_ke
     }
 
     // Apple keeps 1.0 for non-Chromium modes and WINDOWS_GAMMA (without windows_correction) for Chromium-weight outline modes.
-    for mode in [
-        FontSmoothing::On,
-        FontSmoothing::Off,
-        FontSmoothing::DirectWrite,
-        FontSmoothing::ClearType,
-        FontSmoothing::Windfoil,
-    ] {
+    for mode in [FontSmoothing::On, FontSmoothing::Off, FontSmoothing::DirectWrite, FontSmoothing::ClearType, FontSmoothing::Windfoil] {
         assert_eq!(coverage_exponent(mode, white, true, false), 1.0, "Apple {mode:?}");
     }
     for mode in chromium_outline {

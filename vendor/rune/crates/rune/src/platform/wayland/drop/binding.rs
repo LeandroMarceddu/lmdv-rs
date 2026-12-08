@@ -38,7 +38,11 @@ pub(crate) enum State {
     Bound { last_sync: Option<SyncKey> },
     /// Last drop handler unmounted; waiting `TEARDOWN_GRACE` before unregistering and tearing
     /// down so brief modal/screen switches do not churn threads or Wayland globals.
-    TearingDown { last_sync: Option<SyncKey>, attempt: Attempt, due: Instant },
+    TearingDown {
+        last_sync: Option<SyncKey>,
+        attempt: Attempt,
+        due: Instant,
+    },
     /// Compositor lacks `wl_data_device_manager` or the display connection was lost; never retry.
     Unavailable,
 }
@@ -124,10 +128,7 @@ pub(crate) fn step(seq: &mut Seq, state: &mut State, event: Event) -> Effects<Ef
             Effects::one(Effect::Bind)
         }
         (_, Event::WindowReady) => Effects::none(),
-        (
-            State::Unbound { last_sync } | State::PendingBind { last_sync },
-            Event::TreeSynced { key, has_targets, .. },
-        ) => {
+        (State::Unbound { last_sync } | State::PendingBind { last_sync }, Event::TreeSynced { key, has_targets, .. }) => {
             if last_sync == Some(key) {
                 return Effects::none();
             }

@@ -8,6 +8,7 @@ use crate::CliError;
 use crate::config::ResolvedDevConfig;
 use crate::dev::mirror::discover_layout;
 use crate::dev::proc::ChildGuard;
+use crate::dev::state::DevStateHandoff;
 use crate::watch::{FileCache, diff_snapshots, scan_sources};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(150);
@@ -44,7 +45,10 @@ pub fn run_restart(cfg: &ResolvedDevConfig) -> Result<(), CliError> {
 
 /// Runs watch-and-restart mode, reloading `ResolvedDevConfig` on each restart so edits to
 /// `Cargo.toml` or `rune.toml` take effect immediately.
-pub fn run_restart_with_reloader<F>(mut cfg: ResolvedDevConfig, mut reload_cfg: F) -> Result<(), CliError>
+pub fn run_restart_with_reloader<F>(
+    mut cfg: ResolvedDevConfig,
+    mut reload_cfg: F,
+) -> Result<(), CliError>
 where
     F: FnMut() -> Result<ResolvedDevConfig, CliError>,
 {
@@ -52,13 +56,17 @@ where
 
     let mut cache = FileCache::default();
     let mut first_run = true;
+    let handoff = DevStateHandoff::from_env().ok();
 
     loop {
         if !first_run {
             match reload_cfg() {
                 Ok(updated) => cfg = updated,
                 Err(err) => {
-                    eprintln!("rune dev: keeping previous config after reload error: {}", err.message);
+                    eprintln!(
+                        "rune dev: keeping previous config after reload error: {}",
+                        err.message
+                    );
                 }
             }
         }
@@ -66,8 +74,9 @@ where
 
         let layout = discover_layout(&cfg.meta.manifest_path)?;
         let sources = layout.source_entries();
-        let baseline = scan_sources(&mut cache, &sources)
-            .map_err(|err| CliError::new(format!("failed to scan project files: {err}")))?;
+        let baseline = scan_sources(&mut cache, &sources).map_err(|err| {
+            CliError::new(format!("failed to scan project files: {err}"))
+        })?;
 
         let cargo_args = build_cargo_run_args(&cfg);
         let mut cmd = Command::new("cargo");
@@ -75,16 +84,20 @@ where
         if let Some(target_dir) = &cfg.target_dir {
             cmd.env("CARGO_TARGET_DIR", target_dir);
         }
+        if let Some(h) = &handoff {
+            h.apply_env(&mut cmd);
+        }
 
-        let mut child =
-            ChildGuard::spawn(&mut cmd).map_err(|err| CliError::new(format!("failed to invoke cargo run: {err}")))?;
+        let mut child = ChildGuard::spawn(&mut cmd)
+            .map_err(|err| CliError::new(format!("failed to invoke cargo run: {err}")))?;
 
         let mut waiting_after_error = false;
 
         loop {
             if !waiting_after_error
-                && let Some(status) =
-                    child.try_wait().map_err(|err| CliError::new(format!("failed waiting on cargo run: {err}")))?
+                && let Some(status) = child
+                    .try_wait()
+                    .map_err(|err| CliError::new(format!("failed waiting on cargo run: {err}")))?
             {
                 if status.success() {
                     return Ok(());
@@ -108,9 +121,16 @@ where
                 let preview = if changed.len() <= 3 {
                     changed.join(", ")
                 } else {
-                    format!("{} (+{} more)", changed[..3].join(", "), changed.len() - 3)
+                    format!(
+                        "{} (+{} more)",
+                        changed[..3].join(", "),
+                        changed.len() - 3
+                    )
                 };
                 println!("rune dev: changed {preview}; rebuilding...");
+                if let Some(h) = &handoff {
+                    h.request_save();
+                }
                 child.stop();
                 break;
             }

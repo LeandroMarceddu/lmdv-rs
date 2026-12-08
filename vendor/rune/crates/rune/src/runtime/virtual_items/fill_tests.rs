@@ -15,10 +15,7 @@ fn steady_budgeted_drain_finishes_without_pausing_past_stagnant_limit() {
     // 30 frames of monotonic draining (exceeding STAGNANT_LIMIT = 12) never backs off.
     let mut t = 0.0;
     for remaining in (1..=30).rev() {
-        let fx: Vec<_> = fill
-            .step(FillEvent::Frame { now: t, wanted: true, missing: remaining, version_changed: false })
-            .into_iter()
-            .collect();
+        let fx: Vec<_> = fill.step(FillEvent::Frame { now: t, wanted: true, missing: remaining, version_changed: false }).into_iter().collect();
         assert_eq!(fx, vec![FillEffect::Draw], "frame at remaining={remaining}");
         assert!(matches!(fill.state(), State::Filling { .. }));
         t += 1.0 / 60.0;
@@ -38,10 +35,7 @@ fn runaway_version_churn_backs_off_then_stalls_and_resets_when_settled() {
             let fx: Vec<_> = fill.step(FillEvent::Due { attempt, now: t }).into_iter().collect();
             assert_eq!(fx, vec![FillEffect::Draw]);
         }
-        let fx: Vec<_> = fill
-            .step(FillEvent::Frame { now: t, wanted: true, missing: 20, version_changed: true })
-            .into_iter()
-            .collect();
+        let fx: Vec<_> = fill.step(FillEvent::Frame { now: t, wanted: true, missing: 20, version_changed: true }).into_iter().collect();
         if let Some(FillEffect::WakeAt(due)) = fx.first().copied() {
             waits.push(due - t);
             t = due;
@@ -73,10 +67,7 @@ fn stale_attempt_never_restarts_a_retired_wait() {
     let mut t = 0.0;
     let mut armed_due = None;
     for _ in 0..20 {
-        let fx: Vec<_> = fill
-            .step(FillEvent::Frame { now: t, wanted: true, missing: 10, version_changed: true })
-            .into_iter()
-            .collect();
+        let fx: Vec<_> = fill.step(FillEvent::Frame { now: t, wanted: true, missing: 10, version_changed: true }).into_iter().collect();
         if let Some(FillEffect::WakeAt(due)) = fx.first().copied() {
             armed_due = Some(due);
             break;

@@ -2,20 +2,32 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::machine::{
-    self, DND_ACTION_ASK, DND_ACTION_COPY, DND_ACTION_MOVE, DND_ACTION_NONE, DROP_READ_TIMEOUT, ENTER_READ_TIMEOUT,
-    Effect, Event, MAX_PENDING_OFFERS, MAX_URI_LIST_BYTES, OfferInfo, OfferSet, ReadOutcome, ReadPhase, SelectedAction,
-    State, WindowMap, parse_uri_list, pipe_read,
+    self, DND_ACTION_ASK, DND_ACTION_COPY, DND_ACTION_MOVE, DND_ACTION_NONE, DROP_READ_TIMEOUT,
+    ENTER_READ_TIMEOUT, Effect, Event, MAX_PENDING_OFFERS, MAX_URI_LIST_BYTES, OfferInfo,
+    OfferSet, ReadOutcome, ReadPhase, SelectedAction, State, WindowMap, parse_uri_list, pipe_read,
 };
 use crate::machine::{Attempt, Seq};
 use crate::time::Instant;
 use crate::window::FileStep;
 
+use crate::drag_out::{DragOperation, DragOperations};
+use crate::Mods;
+
+use std::borrow::Cow;
+
+#[path = "pipe_tests.rs"]
+mod pipe;
+#[path = "action_tests.rs"]
+mod actions;
+#[path = "text_tests.rs"]
+mod text;
+
 fn uri_offer(id: u32, version: u32) -> OfferInfo {
-    OfferInfo { id, version, has_uri_list: true, selected_action: SelectedAction::None }
+    OfferInfo { id, version, has_uri_list: true, text_mime: None, source_actions: None, selected_action: SelectedAction::None }
 }
 
 fn non_uri_offer(id: u32, version: u32) -> OfferInfo {
-    OfferInfo { id, version, has_uri_list: false, selected_action: SelectedAction::None }
+    OfferInfo { id, version, has_uri_list: false, text_mime: None, source_actions: None, selected_action: SelectedAction::None }
 }
 
 fn step_vec(seq: &mut Seq, state: &mut State, event: Event) -> Vec<Effect> {
@@ -26,84 +38,101 @@ fn step_vec(seq: &mut Seq, state: &mut State, event: Event) -> Vec<Effect> {
 fn enter_accepts_uri_list_copy_only_and_starts_eager_read() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let effects = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 7, surface: 10, target: Some(1), x: 42.5, y: 18.0, offer: Some(uri_offer(99, 3)) },
-    );
-    assert_eq!(
-        effects,
-        vec![
-            Effect::AcceptOffer { offer: 99, serial: 7, mime: Some("text/uri-list") },
-            Effect::SetActions { offer: 99, copy: true },
-            Effect::StartRead { offer: 99, attempt: Attempt(1), phase: ReadPhase::Enter },
-            Effect::Flush,
-        ]
-    );
+    let effects = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 7,
+        surface: 10,
+        target: Some(1),
+        x: 42.5,
+        y: 18.0,
+        offer: Some(uri_offer(99, 3)),
+    });
+    assert_eq!(effects, vec![
+        Effect::AcceptOffer { offer: 99, serial: 7, mime: Some(Cow::Borrowed("text/uri-list")) },
+        Effect::SetActions { offer: 99, actions: DND_ACTION_COPY, preferred: DND_ACTION_COPY },
+        Effect::StartRead { offer: 99, mime: Cow::Borrowed("text/uri-list"), max_bytes: MAX_URI_LIST_BYTES, attempt: Attempt(1), phase: ReadPhase::Enter },
+        Effect::Flush,
+    ]);
     assert!(matches!(state, State::Fetching { offer: 99, pos: (42.5, 18.0), attempt: Attempt(1), .. }));
 
     // On protocol v2, set_actions is not sent.
     let mut state_v2 = State::Idle;
-    let effects_v2 = step_vec(
-        &mut seq,
-        &mut state_v2,
-        Event::Enter { serial: 8, surface: 10, target: Some(1), x: 5.0, y: 6.0, offer: Some(uri_offer(100, 2)) },
-    );
-    assert_eq!(
-        effects_v2,
-        vec![
-            Effect::AcceptOffer { offer: 100, serial: 8, mime: Some("text/uri-list") },
-            Effect::StartRead { offer: 100, attempt: Attempt(2), phase: ReadPhase::Enter },
-            Effect::Flush,
-        ]
-    );
+    let effects_v2 = step_vec(&mut seq, &mut state_v2, Event::Enter {
+        serial: 8,
+        surface: 10,
+        target: Some(1),
+        x: 5.0,
+        y: 6.0,
+        offer: Some(uri_offer(100, 2)),
+    });
+    assert_eq!(effects_v2, vec![
+        Effect::AcceptOffer { offer: 100, serial: 8, mime: Some(Cow::Borrowed("text/uri-list")) },
+        Effect::StartRead { offer: 100, mime: Cow::Borrowed("text/uri-list"), max_bytes: MAX_URI_LIST_BYTES, attempt: Attempt(2), phase: ReadPhase::Enter },
+        Effect::Flush,
+    ]);
 }
 
 #[test]
 fn enter_motion_drop_delivers_latest_position_and_finishes_v3_offer() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 10.0, y: 20.0, offer: Some(uri_offer(50, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 10.0,
+        y: 20.0,
+        offer: Some(uri_offer(50, 3)),
+    });
     // Action arrives asynchronously after set_actions.
     assert!(step_vec(&mut seq, &mut state, Event::OfferAction { offer: 50, action: SelectedAction::Copy }).is_empty());
     // Motion during fetch updates the point without emitting Move before Enter.
     assert!(step_vec(&mut seq, &mut state, Event::Motion { x: 30.0, y: 40.0 }).is_empty());
 
-    let effects = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/photo.png\r\n".to_vec()) },
-    );
-    assert_eq!(
-        effects,
-        vec![Effect::EnqueueStep {
-            surface: 10,
-            token: 1,
-            step: FileStep::Enter(vec![PathBuf::from("/tmp/photo.png")], Some((30.0, 40.0))),
-        }]
-    );
+    let effects = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/photo.png\r\n".to_vec()),
+    });
+    assert_eq!(effects, vec![Effect::EnqueueStep {
+        surface: 10,
+        token: 1,
+        step: FileStep::EnterWith {
+            paths: vec![PathBuf::from("/tmp/photo.png")],
+            at: (30.0, 40.0),
+            mods: Mods::default(),
+            allowed: DragOperations::COPY,
+            operation: Some(DragOperation::Copy),
+        },
+    }]);
 
     let effects = step_vec(&mut seq, &mut state, Event::Motion { x: 64.0, y: 72.0 });
-    assert_eq!(effects, vec![Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Move((64.0, 72.0)) }]);
+    assert_eq!(effects, vec![Effect::EnqueueStep {
+        surface: 10,
+        token: 1,
+        step: FileStep::MoveWith {
+            at: (64.0, 72.0),
+            mods: Mods::default(),
+            allowed: DragOperations::COPY,
+            operation: Some(DragOperation::Copy),
+        },
+    }]);
 
     let effects = step_vec(&mut seq, &mut state, Event::Drop);
-    assert_eq!(
-        effects,
-        vec![
-            Effect::EnqueueStep {
-                surface: 10,
-                token: 1,
-                step: FileStep::Drop(vec![PathBuf::from("/tmp/photo.png")], Some((64.0, 72.0))),
+    assert_eq!(effects, vec![
+        Effect::EnqueueStep {
+            surface: 10,
+            token: 1,
+            step: FileStep::DropWith {
+                paths: vec![PathBuf::from("/tmp/photo.png")],
+                at: (64.0, 72.0),
+                mods: Mods::default(),
+                allowed: DragOperations::COPY,
+                operation: Some(DragOperation::Copy),
             },
-            Effect::FinishOffer(50),
-            Effect::DestroyOffer(50),
-            Effect::Flush,
-        ]
-    );
+        },
+        Effect::FinishOffer(50),
+        Effect::DestroyOffer(50),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 
     // Immediate post-drop leave must not emit a spurious FileStep::Leave.
@@ -122,52 +151,47 @@ fn ask_action_on_drop_never_sends_finish_and_dismisses_cleanly() {
     // Hovering + Ask -> Drop must clear hover (Leave) and destroy without FinishOffer.
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(51, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(51, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 51, action: ask });
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/a.txt\n".to_vec()) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/a.txt\n".to_vec()),
+    });
     let effects = step_vec(&mut seq, &mut state, Event::Drop);
-    assert_eq!(
-        effects,
-        vec![
-            Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Leave },
-            Effect::DestroyOffer(51),
-            Effect::Flush,
-        ]
-    );
+    assert_eq!(effects, vec![
+        Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Leave },
+        Effect::DestroyOffer(51),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 
     // Fetching + Ask -> Drop cancels in-flight read and destroys without FinishOffer.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 2, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(52, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 2, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(52, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 52, action: ask });
     let attempt = seq.current();
-    assert_eq!(
-        step_vec(&mut seq, &mut state, Event::Drop),
-        vec![Effect::CancelRead(attempt), Effect::DestroyOffer(52), Effect::Flush,]
-    );
+    assert_eq!(step_vec(&mut seq, &mut state, Event::Drop), vec![
+        Effect::CancelRead(attempt),
+        Effect::DestroyOffer(52),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 
     // Deferred + Ask -> Drop destroys immediately without a fallback read or FinishOffer.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 3, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(53, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 3, surface: 10, target: Some(1), x: 1.0, y: 2.0, offer: Some(uri_offer(53, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 53, action: ask });
     let attempt = seq.current();
-    assert!(step_vec(&mut seq, &mut state, Event::ReadComplete { attempt, outcome: ReadOutcome::TimedOut }).is_empty());
-    assert_eq!(step_vec(&mut seq, &mut state, Event::Drop), vec![Effect::DestroyOffer(53), Effect::Flush,]);
+    assert!(step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt, outcome: ReadOutcome::TimedOut,
+    }).is_empty());
+    assert_eq!(step_vec(&mut seq, &mut state, Event::Drop), vec![
+        Effect::DestroyOffer(53),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 }
 
@@ -189,8 +213,9 @@ fn protocol_version_and_action_matrix_table() {
         assert_eq!(action.allows_copy_finish(), copy_ok, "allows_copy_finish {mask:#x}");
     }
 
+    type ActionCase = (u32, Option<SelectedAction>, Option<SelectedAction>, bool, bool);
     // Protocol version x action x mid-drag action change between last motion and drop.
-    let cases: &[(u32, Option<SelectedAction>, Option<SelectedAction>, bool, bool)] = &[
+    let cases: &[ActionCase] = &[
         // (version, initial_action, after_motion_action, expect_drop, expect_finish)
         (1, None, None, true, false),
         (2, None, None, true, false),
@@ -212,38 +237,40 @@ fn protocol_version_and_action_matrix_table() {
         let mut seq = Seq::default();
         let mut state = State::Idle;
         let offer = 200 + idx as u32;
-        let enter_eff = step_vec(
-            &mut seq,
-            &mut state,
-            Event::Enter {
-                serial: 1,
-                surface: 10,
-                target: Some(1),
-                x: 5.0,
-                y: 6.0,
-                offer: Some(uri_offer(offer, version)),
-            },
+        let enter_eff = step_vec(&mut seq, &mut state, Event::Enter {
+            serial: 1, surface: 10, target: Some(1), x: 5.0, y: 6.0, offer: Some(uri_offer(offer, version)),
+        });
+        assert_eq!(
+            enter_eff.iter().any(|e| matches!(e, Effect::SetActions { actions: DND_ACTION_COPY, preferred: DND_ACTION_COPY, .. })),
+            version >= 3,
         );
-        assert_eq!(enter_eff.iter().any(|e| matches!(e, Effect::SetActions { copy: true, .. })), version >= 3);
         if let Some(action) = first {
             assert!(step_vec(&mut seq, &mut state, Event::OfferAction { offer, action }).is_empty());
         }
-        let _ = step_vec(
-            &mut seq,
-            &mut state,
-            Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/t.txt\n".to_vec()) },
-        );
+        let _ = step_vec(&mut seq, &mut state, Event::ReadComplete {
+            attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/t.txt\n".to_vec()),
+        });
         let _ = step_vec(&mut seq, &mut state, Event::Motion { x: 22.0, y: 33.0 });
         if let Some(action) = after_motion {
-            assert!(step_vec(&mut seq, &mut state, Event::OfferAction { offer, action }).is_empty());
+            let eff = step_vec(&mut seq, &mut state, Event::OfferAction { offer, action });
+            if first != Some(action) {
+                assert_eq!(eff.len(), 1, "case #{idx}: mid-hover action change emits MoveWith");
+            }
         }
+        let final_action = after_motion.or(first).unwrap_or(SelectedAction::None);
         let effects = step_vec(&mut seq, &mut state, Event::Drop);
         let mut expected = Vec::new();
         if expect_drop {
             expected.push(Effect::EnqueueStep {
                 surface: 10,
                 token: 1,
-                step: FileStep::Drop(vec![PathBuf::from("/tmp/t.txt")], Some((22.0, 33.0))),
+                step: FileStep::DropWith {
+                    paths: vec![PathBuf::from("/tmp/t.txt")],
+                    at: (22.0, 33.0),
+                    mods: Mods::default(),
+                    allowed: DragOperations::COPY,
+                    operation: (version >= 3).then(|| final_action.to_drag_operation()).flatten(),
+                },
             });
         } else {
             expected.push(Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Leave });
@@ -262,26 +289,25 @@ fn protocol_version_and_action_matrix_table() {
 fn leave_while_hovering_emits_leave_and_destroys_without_finish() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 10.0, y: 10.0, offer: Some(uri_offer(60, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 10.0,
+        y: 10.0,
+        offer: Some(uri_offer(60, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 60, action: SelectedAction::Copy });
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/doc.pdf\n".to_vec()) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/doc.pdf\n".to_vec()),
+    });
     let effects = step_vec(&mut seq, &mut state, Event::Leave);
-    assert_eq!(
-        effects,
-        vec![
-            Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Leave },
-            Effect::DestroyOffer(60),
-            Effect::Flush,
-        ]
-    );
+    assert_eq!(effects, vec![
+        Effect::EnqueueStep { surface: 10, token: 1, step: FileStep::Leave },
+        Effect::DestroyOffer(60),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 }
 
@@ -289,21 +315,27 @@ fn leave_while_hovering_emits_leave_and_destroys_without_finish() {
 fn leave_while_fetching_cancels_read_and_discards_stale_reply() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 10.0, y: 10.0, offer: Some(uri_offer(61, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 10.0,
+        y: 10.0,
+        offer: Some(uri_offer(61, 3)),
+    });
     let leave = step_vec(&mut seq, &mut state, Event::Leave);
-    assert_eq!(leave, vec![Effect::CancelRead(Attempt(1)), Effect::DestroyOffer(61), Effect::Flush,]);
+    assert_eq!(leave, vec![
+        Effect::CancelRead(Attempt(1)),
+        Effect::DestroyOffer(61),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 
     // Late worker reply from cancelled read is silently discarded.
-    let stale = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(b"file:///tmp/late.txt\n".to_vec()) },
-    );
+    let stale = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/late.txt\n".to_vec()),
+    });
     assert!(stale.is_empty());
     assert_eq!(state, State::Idle);
 }
@@ -312,67 +344,68 @@ fn leave_while_fetching_cancels_read_and_discards_stale_reply() {
 fn reenter_invalidates_previous_attempt_and_discards_stale_reply() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 10.0, y: 10.0, offer: Some(uri_offer(70, 3)) },
-    );
-    let effects = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 2, surface: 20, target: Some(2), x: 50.0, y: 60.0, offer: Some(uri_offer(71, 3)) },
-    );
-    assert_eq!(
-        effects,
-        vec![
-            Effect::CancelRead(Attempt(1)),
-            Effect::DestroyOffer(70),
-            Effect::Flush,
-            Effect::AcceptOffer { offer: 71, serial: 2, mime: Some("text/uri-list") },
-            Effect::SetActions { offer: 71, copy: true },
-            Effect::StartRead { offer: 71, attempt: Attempt(2), phase: ReadPhase::Enter },
-            Effect::Flush,
-        ]
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 10.0,
+        y: 10.0,
+        offer: Some(uri_offer(70, 3)),
+    });
+    let effects = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 2,
+        surface: 20,
+        target: Some(2),
+        x: 50.0,
+        y: 60.0,
+        offer: Some(uri_offer(71, 3)),
+    });
+    assert_eq!(effects, vec![
+        Effect::CancelRead(Attempt(1)),
+        Effect::DestroyOffer(70),
+        Effect::Flush,
+        Effect::AcceptOffer { offer: 71, serial: 2, mime: Some(Cow::Borrowed("text/uri-list")) },
+        Effect::SetActions { offer: 71, actions: DND_ACTION_COPY, preferred: DND_ACTION_COPY },
+        Effect::StartRead { offer: 71, mime: Cow::Borrowed("text/uri-list"), max_bytes: MAX_URI_LIST_BYTES, attempt: Attempt(2), phase: ReadPhase::Enter },
+        Effect::Flush,
+    ]);
 
     // Stale reply for Attempt(1) does not disturb Attempt(2).
-    assert!(
-        step_vec(
-            &mut seq,
-            &mut state,
-            Event::ReadComplete {
-                attempt: Attempt(1),
-                outcome: ReadOutcome::Bytes(b"file:///tmp/stale.txt\n".to_vec()),
-            }
-        )
-        .is_empty()
-    );
+    assert!(step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/stale.txt\n".to_vec()),
+    }).is_empty());
 
     // Real reply for Attempt(2) lands on surface 20 / token 2.
-    let active = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: Attempt(2), outcome: ReadOutcome::Bytes(b"file:///tmp/fresh.txt\n".to_vec()) },
-    );
-    assert_eq!(
-        active,
-        vec![Effect::EnqueueStep {
-            surface: 20,
-            token: 2,
-            step: FileStep::Enter(vec![PathBuf::from("/tmp/fresh.txt")], Some((50.0, 60.0))),
-        }]
-    );
+    let active = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(2),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/fresh.txt\n".to_vec()),
+    });
+    assert_eq!(active, vec![Effect::EnqueueStep {
+        surface: 20,
+        token: 2,
+        step: FileStep::EnterWith {
+            paths: vec![PathBuf::from("/tmp/fresh.txt")],
+            at: (50.0, 60.0),
+            mods: Mods::default(),
+            allowed: DragOperations::COPY,
+            operation: None,
+        },
+    }]);
 }
 
 #[test]
 fn drop_while_fetching_waits_ignores_post_drop_leave_and_delivers() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 15.0, y: 25.0, offer: Some(uri_offer(80, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 15.0,
+        y: 25.0,
+        offer: Some(uri_offer(80, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 80, action: SelectedAction::Copy });
     let _ = step_vec(&mut seq, &mut state, Event::Motion { x: 88.0, y: 99.0 });
 
@@ -381,27 +414,26 @@ fn drop_while_fetching_waits_ignores_post_drop_leave_and_delivers() {
     assert!(step_vec(&mut seq, &mut state, Event::Leave).is_empty());
     assert!(matches!(state, State::Dropping { offer: 80, attempt: Attempt(1), fallback_available: true, .. }));
 
-    let effects = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete {
-            attempt: Attempt(1),
-            outcome: ReadOutcome::Bytes(b"file:///tmp/fast-drop.txt\n".to_vec()),
-        },
-    );
-    assert_eq!(
-        effects,
-        vec![
-            Effect::EnqueueStep {
-                surface: 10,
-                token: 1,
-                step: FileStep::Drop(vec![PathBuf::from("/tmp/fast-drop.txt")], Some((88.0, 99.0))),
+    let effects = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/fast-drop.txt\n".to_vec()),
+    });
+    assert_eq!(effects, vec![
+        Effect::EnqueueStep {
+            surface: 10,
+            token: 1,
+            step: FileStep::DropWith {
+                paths: vec![PathBuf::from("/tmp/fast-drop.txt")],
+                at: (88.0, 99.0),
+                mods: Mods::default(),
+                allowed: DragOperations::COPY,
+                operation: Some(DragOperation::Copy),
             },
-            Effect::FinishOffer(80),
-            Effect::DestroyOffer(80),
-            Effect::Flush,
-        ]
-    );
+        },
+        Effect::FinishOffer(80),
+        Effect::DestroyOffer(80),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 }
 
@@ -409,25 +441,32 @@ fn drop_while_fetching_waits_ignores_post_drop_leave_and_delivers() {
 fn drop_while_fetching_runs_one_fallback_receive_then_gives_up_on_second_timeout() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 10.0, y: 20.0, offer: Some(uri_offer(81, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 10.0,
+        y: 20.0,
+        offer: Some(uri_offer(81, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 81, action: SelectedAction::Copy });
     assert!(step_vec(&mut seq, &mut state, Event::Drop).is_empty());
 
     // Enter-read timed out: triggers one post-drop fallback receive.
-    let fallback =
-        step_vec(&mut seq, &mut state, Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::TimedOut });
-    assert_eq!(
-        fallback,
-        vec![Effect::StartRead { offer: 81, attempt: Attempt(2), phase: ReadPhase::Drop }, Effect::Flush,]
-    );
+    let fallback = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::TimedOut,
+    });
+    assert_eq!(fallback, vec![
+        Effect::StartRead { offer: 81, mime: Cow::Borrowed("text/uri-list"), max_bytes: MAX_URI_LIST_BYTES, attempt: Attempt(2), phase: ReadPhase::Drop },
+        Effect::Flush,
+    ]);
 
     // If the fallback also times out, tear down cleanly without retrying forever or calling finish.
-    let done =
-        step_vec(&mut seq, &mut state, Event::ReadComplete { attempt: Attempt(2), outcome: ReadOutcome::TimedOut });
+    let done = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(2),
+        outcome: ReadOutcome::TimedOut,
+    });
     assert_eq!(done, vec![Effect::DestroyOffer(81), Effect::Flush]);
     assert_eq!(state, State::Idle);
 }
@@ -436,54 +475,52 @@ fn drop_while_fetching_runs_one_fallback_receive_then_gives_up_on_second_timeout
 fn deferred_source_runs_post_drop_fallback_and_delivers() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(1), x: 5.0, y: 5.0, offer: Some(uri_offer(82, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(1),
+        x: 5.0,
+        y: 5.0,
+        offer: Some(uri_offer(82, 3)),
+    });
     let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 82, action: SelectedAction::Copy });
 
     // Source deferred writing on enter (0 bytes / timeout).
-    assert!(
-        step_vec(
-            &mut seq,
-            &mut state,
-            Event::ReadComplete { attempt: Attempt(1), outcome: ReadOutcome::Bytes(Vec::new()) }
-        )
-        .is_empty()
-    );
+    assert!(step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(1),
+        outcome: ReadOutcome::Bytes(Vec::new()),
+    }).is_empty());
     assert!(matches!(state, State::Deferred { offer: 82, .. }));
 
     // Motion updates stored drop point without emitting Move.
     assert!(step_vec(&mut seq, &mut state, Event::Motion { x: 120.0, y: 80.0 }).is_empty());
 
     let drop_effects = step_vec(&mut seq, &mut state, Event::Drop);
-    assert_eq!(
-        drop_effects,
-        vec![Effect::StartRead { offer: 82, attempt: Attempt(2), phase: ReadPhase::Drop }, Effect::Flush,]
-    );
+    assert_eq!(drop_effects, vec![
+        Effect::StartRead { offer: 82, mime: Cow::Borrowed("text/uri-list"), max_bytes: MAX_URI_LIST_BYTES, attempt: Attempt(2), phase: ReadPhase::Drop },
+        Effect::Flush,
+    ]);
 
-    let done = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete {
-            attempt: Attempt(2),
-            outcome: ReadOutcome::Bytes(b"file:///tmp/deferred.txt\r\n".to_vec()),
-        },
-    );
-    assert_eq!(
-        done,
-        vec![
-            Effect::EnqueueStep {
-                surface: 10,
-                token: 1,
-                step: FileStep::Drop(vec![PathBuf::from("/tmp/deferred.txt")], Some((120.0, 80.0))),
+    let done = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: Attempt(2),
+        outcome: ReadOutcome::Bytes(b"file:///tmp/deferred.txt\r\n".to_vec()),
+    });
+    assert_eq!(done, vec![
+        Effect::EnqueueStep {
+            surface: 10,
+            token: 1,
+            step: FileStep::DropWith {
+                paths: vec![PathBuf::from("/tmp/deferred.txt")],
+                at: (120.0, 80.0),
+                mods: Mods::default(),
+                allowed: DragOperations::COPY,
+                operation: Some(DragOperation::Copy),
             },
-            Effect::FinishOffer(82),
-            Effect::DestroyOffer(82),
-            Effect::Flush,
-        ]
-    );
+        },
+        Effect::FinishOffer(82),
+        Effect::DestroyOffer(82),
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Idle);
 }
 
@@ -493,79 +530,78 @@ fn rejects_non_uri_list_unregistered_surface_non_file_uris_and_oversized_payload
 
     // Missing text/uri-list MIME type.
     let mut state = State::Idle;
-    let eff = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 3, surface: 10, target: Some(1), x: 0.0, y: 0.0, offer: Some(non_uri_offer(90, 3)) },
-    );
-    assert_eq!(
-        eff,
-        vec![
-            Effect::AcceptOffer { offer: 90, serial: 3, mime: None },
-            Effect::SetActions { offer: 90, copy: false },
-            Effect::Flush,
-        ]
-    );
+    let eff = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 3,
+        surface: 10,
+        target: Some(1),
+        x: 0.0,
+        y: 0.0,
+        offer: Some(non_uri_offer(90, 3)),
+    });
+    assert_eq!(eff, vec![
+        Effect::AcceptOffer { offer: 90, serial: 3, mime: None },
+        Effect::SetActions { offer: 90, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Rejected { offer: 90 });
     assert_eq!(step_vec(&mut seq, &mut state, Event::Leave), vec![Effect::DestroyOffer(90), Effect::Flush]);
 
-    // Unregistered surface.
-    let eff = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 4, surface: 999, target: None, x: 0.0, y: 0.0, offer: Some(uri_offer(91, 3)) },
-    );
-    assert_eq!(
-        eff,
-        vec![
-            Effect::AcceptOffer { offer: 91, serial: 4, mime: None },
-            Effect::SetActions { offer: 91, copy: false },
-            Effect::Flush,
-        ]
-    );
+    // Owned surface muted by an outgoing `!within_app` drag (explicit reject).
+    let eff = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 4,
+        surface: 999,
+        target: None,
+        x: 0.0,
+        y: 0.0,
+        offer: Some(uri_offer(91, 3)),
+    });
+    assert_eq!(eff, vec![
+        Effect::AcceptOffer { offer: 91, serial: 4, mime: None },
+        Effect::SetActions { offer: 91, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
+        Effect::Flush,
+    ]);
     assert_eq!(step_vec(&mut seq, &mut state, Event::Leave), vec![Effect::DestroyOffer(91), Effect::Flush]);
 
     // Payload with only non-file URIs rejects the offer.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 5, surface: 10, target: Some(1), x: 0.0, y: 0.0, offer: Some(uri_offer(92, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 5,
+        surface: 10,
+        target: Some(1),
+        x: 0.0,
+        y: 0.0,
+        offer: Some(uri_offer(92, 3)),
+    });
     let cur = seq.current();
-    let eff = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete {
-            attempt: cur,
-            outcome: ReadOutcome::Bytes(b"https://example.com/file.png\r\nfile://remote.example/a.txt\r\n".to_vec()),
-        },
-    );
-    assert_eq!(
-        eff,
-        vec![
-            Effect::AcceptOffer { offer: 92, serial: 5, mime: None },
-            Effect::SetActions { offer: 92, copy: false },
-            Effect::Flush,
-        ]
-    );
+    let eff = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: cur,
+        outcome: ReadOutcome::Bytes(b"https://example.com/file.png\r\nfile://remote.example/a.txt\r\n".to_vec()),
+    });
+    assert_eq!(eff, vec![
+        Effect::AcceptOffer { offer: 92, serial: 5, mime: None },
+        Effect::SetActions { offer: 92, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Rejected { offer: 92 });
 
     // Oversized payload rejects the offer.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 6, surface: 10, target: Some(1), x: 0.0, y: 0.0, offer: Some(uri_offer(93, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 6,
+        surface: 10,
+        target: Some(1),
+        x: 0.0,
+        y: 0.0,
+        offer: Some(uri_offer(93, 3)),
+    });
     let cur = seq.current();
-    let eff = step_vec(&mut seq, &mut state, Event::ReadComplete { attempt: cur, outcome: ReadOutcome::TooLarge });
-    assert_eq!(
-        eff,
-        vec![
-            Effect::AcceptOffer { offer: 93, serial: 6, mime: None },
-            Effect::SetActions { offer: 93, copy: false },
-            Effect::Flush,
-        ]
-    );
+    let eff = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: cur,
+        outcome: ReadOutcome::TooLarge,
+    });
+    assert_eq!(eff, vec![
+        Effect::AcceptOffer { offer: 93, serial: 6, mime: None },
+        Effect::SetActions { offer: 93, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
+        Effect::Flush,
+    ]);
     assert_eq!(state, State::Rejected { offer: 93 });
 }
 
@@ -573,11 +609,14 @@ fn rejects_non_uri_list_unregistered_surface_non_file_uris_and_oversized_payload
 fn unregister_window_cancels_matching_drag_only() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface: 10, target: Some(2), x: 10.0, y: 10.0, offer: Some(uri_offer(95, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1,
+        surface: 10,
+        target: Some(2),
+        x: 10.0,
+        y: 10.0,
+        offer: Some(uri_offer(95, 3)),
+    });
     // Old token on same surface ID does nothing.
     assert!(step_vec(&mut seq, &mut state, Event::UnregisterWindow { surface: 10, token: 1 }).is_empty());
     // Other surface does nothing.
@@ -589,7 +628,7 @@ fn unregister_window_cancels_matching_drag_only() {
         vec![
             Effect::CancelRead(Attempt(1)),
             Effect::AcceptOffer { offer: 95, serial: 1, mime: None },
-            Effect::SetActions { offer: 95, copy: false },
+            Effect::SetActions { offer: 95, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
             Effect::Flush,
         ],
     );
@@ -598,22 +637,18 @@ fn unregister_window_cancels_matching_drag_only() {
     assert_eq!(state, State::Idle);
 
     // Matching (surface, token) while Hovering rejects and defers DestroyOffer to Leave.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 11, surface: 10, target: Some(2), x: 1.0, y: 2.0, offer: Some(uri_offer(97, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 11, surface: 10, target: Some(2), x: 1.0, y: 2.0, offer: Some(uri_offer(97, 3)),
+    });
     let cur = seq.current();
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::ReadComplete { attempt: cur, outcome: ReadOutcome::Bytes(b"file:///tmp/a.txt\n".to_vec()) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt: cur, outcome: ReadOutcome::Bytes(b"file:///tmp/a.txt\n".to_vec()),
+    });
     assert_eq!(
         step_vec(&mut seq, &mut state, Event::UnregisterWindow { surface: 10, token: 2 }),
         vec![
             Effect::AcceptOffer { offer: 97, serial: 11, mime: None },
-            Effect::SetActions { offer: 97, copy: false },
+            Effect::SetActions { offer: 97, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
             Effect::Flush,
         ],
     );
@@ -621,11 +656,14 @@ fn unregister_window_cancels_matching_drag_only() {
     assert_eq!(step_vec(&mut seq, &mut state, Event::Leave), vec![Effect::DestroyOffer(97), Effect::Flush]);
 
     // Seat/controller teardown (Gone) cancels reads and destroys active offers without Leave.
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 2, surface: 10, target: Some(2), x: 1.0, y: 2.0, offer: Some(uri_offer(96, 3)) },
-    );
+    let _ = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 2,
+        surface: 10,
+        target: Some(2),
+        x: 1.0,
+        y: 2.0,
+        offer: Some(uri_offer(96, 3)),
+    });
     assert_eq!(
         step_vec(&mut seq, &mut state, Event::Gone),
         vec![Effect::CancelRead(Attempt(3)), Effect::DestroyOffer(96), Effect::Flush],
@@ -642,10 +680,7 @@ fn offer_set_bounds_pending_offers() {
     assert_eq!(set.insert(999, 3), Some(1));
     set.add_mime(999, "text/uri-list");
     set.set_action(999, SelectedAction::Copy);
-    assert_eq!(
-        set.take(999),
-        Some(OfferInfo { id: 999, version: 3, has_uri_list: true, selected_action: SelectedAction::Copy })
-    );
+    assert_eq!(set.take(999), Some(OfferInfo { id: 999, version: 3, has_uri_list: true, text_mime: None, source_actions: None, selected_action: SelectedAction::Copy }));
     assert_eq!(set.drain_ids().len(), MAX_PENDING_OFFERS - 1);
     assert!(set.drain_ids().is_empty());
     assert_eq!(ReadPhase::Enter.timeout(), ENTER_READ_TIMEOUT);
@@ -667,10 +702,10 @@ fn window_map_routes_per_surface_coalesces_moves_and_guards_tokens() {
     assert!(map.push(10, t1, FileStep::Move((9.0, 12.0))));
     assert!(map.push(20, t2, FileStep::Leave));
 
-    assert_eq!(
-        map.take(10),
-        vec![FileStep::Enter(vec![PathBuf::from("/a")], Some((1.0, 2.0))), FileStep::Move((9.0, 12.0)),]
-    );
+    assert_eq!(map.take(10), vec![
+        FileStep::Enter(vec![PathBuf::from("/a")], Some((1.0, 2.0))),
+        FileStep::Move((9.0, 12.0)),
+    ]);
     assert_eq!(map.take(20), vec![FileStep::Leave]);
 
     // Reusing surface ID 10 issues a new token; the old token cannot push or unregister it.
@@ -701,247 +736,160 @@ fn parse_uri_list_handles_rfc2483_encoding_and_rejects_invalid_entries() {
         "file:///tmp/nul%00byte.txt\r\n",
         "\0\0"
     );
-    assert_eq!(
-        parse_uri_list(payload.as_bytes()),
-        vec![PathBuf::from("/tmp/hello world.txt"), PathBuf::from("/tmp/café#1.png"), PathBuf::from("/tmp/query.rs"),]
-    );
-}
-
-struct MockPipe {
-    now: Instant,
-    cancelled: bool,
-    polls: std::collections::VecDeque<(Duration, pipe_read::Poll)>,
-    reads: std::collections::VecDeque<Result<Vec<u8>, pipe_read::Read>>,
-}
-
-impl pipe_read::Driver for MockPipe {
-    fn now(&mut self) -> Instant {
-        self.now
-    }
-
-    fn cancelled(&self) -> bool {
-        self.cancelled
-    }
-
-    fn poll(&mut self, timeout_ms: i32) -> pipe_read::Poll {
-        assert!(timeout_ms > 0);
-        match self.polls.pop_front() {
-            Some((advance, poll)) => {
-                self.now += advance;
-                poll
-            }
-            None => pipe_read::Poll::TimedOut,
-        }
-    }
-
-    fn read(&mut self, buf: &mut [u8]) -> pipe_read::Read {
-        match self.reads.pop_front() {
-            Some(Ok(bytes)) => {
-                let n = bytes.len().min(buf.len());
-                buf[..n].copy_from_slice(&bytes[..n]);
-                if n < bytes.len() {
-                    self.reads.push_front(Ok(bytes[n..].to_vec()));
-                }
-                pipe_read::Read::Bytes(n)
-            }
-            Some(Err(kind)) => kind,
-            None => pipe_read::Read::Eof,
-        }
-    }
+    assert_eq!(parse_uri_list(payload.as_bytes()), vec![
+        PathBuf::from("/tmp/hello world.txt"),
+        PathBuf::from("/tmp/café#1.png"),
+        PathBuf::from("/tmp/query.rs"),
+    ]);
 }
 
 #[test]
-fn pipe_read_timeout_ms_rounds_up_submillisecond_and_clamps() {
-    assert_eq!(pipe_read::timeout_ms(Duration::from_nanos(1)), 1);
-    assert_eq!(pipe_read::timeout_ms(Duration::from_nanos(999_999)), 1);
-    assert_eq!(pipe_read::timeout_ms(Duration::from_millis(1)), 1);
-    assert_eq!(pipe_read::timeout_ms(Duration::from_nanos(1_000_001)), 2);
-    assert_eq!(pipe_read::timeout_ms(Duration::from_secs(2)), 2_000);
-    assert_eq!(pipe_read::timeout_ms(Duration::MAX), i32::MAX);
-}
-
-#[test]
-fn pipe_read_chunked_with_eintr_and_wouldblock() {
-    let mut driver = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [
-            (Duration::from_millis(5), pipe_read::Poll::Interrupted),
-            (Duration::from_millis(5), pipe_read::Poll::Readable),
-            (Duration::from_millis(10), pipe_read::Poll::Readable),
-        ]
-        .into(),
-        reads: [
-            Err(pipe_read::Read::Interrupted),
-            Ok(b"file:///a".to_vec()),
-            Err(pipe_read::Read::WouldBlock),
-            Ok(b"/b.txt\n".to_vec()),
-            Err(pipe_read::Read::Eof),
-        ]
-        .into(),
-    };
-    let out = pipe_read::read_bounded(&mut driver, 64, Duration::from_millis(500));
-    assert_eq!(out, Some(ReadOutcome::Bytes(b"file:///a/b.txt\n".to_vec())));
-}
-
-#[test]
-fn pipe_read_times_out_silent_peer_and_bounds_size_and_cancels() {
-    // Silent peer never writes: stops at deadline.
-    let mut silent = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(500), pipe_read::Poll::TimedOut)].into(),
-        reads: Default::default(),
-    };
-    assert_eq!(pipe_read::read_bounded(&mut silent, 64, Duration::from_millis(500)), Some(ReadOutcome::TimedOut),);
-
-    // Exact bound succeeds; 1 byte over returns TooLarge.
-    let mut exact = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(1), pipe_read::Poll::Readable)].into(),
-        reads: [Ok(vec![b'x'; 16]), Err(pipe_read::Read::Eof)].into(),
-    };
-    assert_eq!(
-        pipe_read::read_bounded(&mut exact, 16, Duration::from_millis(500)),
-        Some(ReadOutcome::Bytes(vec![b'x'; 16])),
-    );
-
-    let mut overflow = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(1), pipe_read::Poll::Readable)].into(),
-        reads: [Ok(vec![b'x'; 16]), Ok(vec![b'y'; 1])].into(),
-    };
-    assert_eq!(pipe_read::read_bounded(&mut overflow, 16, Duration::from_millis(500)), Some(ReadOutcome::TooLarge),);
-
-    // Cancellation aborts immediately with None.
-    let mut cancelled = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(1), pipe_read::Poll::Cancelled)].into(),
-        reads: Default::default(),
-    };
-    assert_eq!(pipe_read::read_bounded(&mut cancelled, 64, Duration::from_millis(500)), None);
-
-    // Poll and read errors propagate as ReadOutcome::Error.
-    let mut poll_err = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(1), pipe_read::Poll::Error)].into(),
-        reads: Default::default(),
-    };
-    assert_eq!(pipe_read::read_bounded(&mut poll_err, 64, Duration::from_millis(500)), Some(ReadOutcome::Error),);
-    let mut read_err = MockPipe {
-        now: crate::time::now(),
-        cancelled: false,
-        polls: [(Duration::from_millis(1), pipe_read::Poll::Readable)].into(),
-        reads: [Err(pipe_read::Read::Error)].into(),
-    };
-    assert_eq!(pipe_read::read_bounded(&mut read_err, 64, Duration::from_millis(500)), Some(ReadOutcome::Error),);
-}
-
-#[test]
-fn wayland_file_steps_drive_nested_targets_drop_move_and_drop_point() {
-    use crate::{Cx, El, Env, Runtime, col, el};
-
-    #[derive(Default)]
-    struct App {
-        hovered: Vec<(&'static str, bool)>,
-        moves: Vec<(f32, f32)>,
-        dropped: Vec<(&'static str, Vec<PathBuf>, Option<(f32, f32)>)>,
-    }
-
-    fn view(_: &App, _: &mut Cx<App>) -> El {
-        col().size(300.0, 200.0).child(
-            el().key("outer")
-                .size(300.0, 200.0)
-                .on_drop_hover(|s: &mut App, over, _| s.hovered.push(("outer", over)))
-                .on_drop_files(|s: &mut App, files, tx| {
-                    s.dropped.push(("outer", files.to_vec(), tx.drop_point().map(|p| (p.x, p.y))));
-                })
-                .child(
-                    el().key("inner")
-                        .absolute(20.0, 30.0)
-                        .size(100.0, 80.0)
-                        .on_drop_hover(|s: &mut App, over, _| s.hovered.push(("inner", over)))
-                        .on_drop_move(|s: &mut App, p, _| s.moves.push((p.x, p.y)))
-                        .on_drop_files(|s: &mut App, files, tx| {
-                            s.dropped.push(("inner", files.to_vec(), tx.drop_point().map(|p| (p.x, p.y))));
-                        }),
-                ),
-        )
-    }
-
-    let mut rt = Runtime::new(App::default(), view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.frame(0.016);
-
+fn foreign_enter_never_rejects_destroys_on_leave_and_keeps_offer_past_drop_until_next_enter() {
     let mut seq = Seq::default();
     let mut state = State::Idle;
-    let mut windows = WindowMap::default();
-    let surface = 42;
-    let token = windows.register(surface);
 
-    let apply = |windows: &mut WindowMap, effects: Vec<Effect>| {
-        for e in effects {
-            if let Effect::EnqueueStep { surface, token, step } = e {
-                windows.push(surface, token, step);
-            }
-        }
-    };
-    let flush = |rt: &mut Runtime<App>, windows: &mut WindowMap| {
-        for step in windows.take(surface) {
-            match step {
-                FileStep::Enter(paths, at) => rt.drag_files(paths, at),
-                FileStep::EnterWith { paths, at, mods, allowed } => rt.drag_files_with(paths, Some(at), mods, allowed),
-                FileStep::Move(at) => {
-                    let _ = rt.drag_files_to(Some(at));
-                }
-                FileStep::MoveWith { at, mods, allowed } => {
-                    let _ = rt.drag_files_to_with(Some(at), mods, allowed);
-                }
-                FileStep::Drop(paths, at) => rt.drop_files(paths, at),
-                FileStep::DropWith { paths, at, mods, allowed, operation } => {
-                    rt.drop_files_with(paths, Some(at), mods, allowed, operation)
-                }
-                FileStep::Leave => rt.drag_files_leave(),
-            }
-        }
-        rt.frame(0.016);
-    };
+    // Entering an unowned surface emits zero accept / set_actions / flush effects (#4240).
+    assert!(step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(200) }).is_empty());
+    assert_eq!(state, State::Foreign { offer: 200, dropped: false });
 
-    // Enter over nested inner target (20..120, 30..110) at window point (50, 70) -> local (30, 40).
-    let _ = step_vec(
-        &mut seq,
-        &mut state,
-        Event::Enter { serial: 1, surface, target: Some(token), x: 50.0, y: 70.0, offer: Some(uri_offer(1, 3)) },
+    // Motion, action updates, feedback, and unrelated window unregister are no-ops on foreign drags.
+    assert!(step_vec(&mut seq, &mut state, Event::Motion { x: 42.0, y: 18.0 }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::OfferSourceActions { offer: 200, actions: DragOperations::COPY }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::OfferAction { offer: 200, action: SelectedAction::Copy }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::SetFeedback { surface: 10, token: 1, accepted: false, actions: 0, preferred: 0 }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::FinishAsk { surface: 10, token: 1, action: None }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::UnregisterWindow { surface: 10, token: 1 }).is_empty());
+    assert_eq!(state, State::Foreign { offer: 200, dropped: false });
+
+    // Leaving before drop destroys the foreign offer cleanly without leaking.
+    assert_eq!(step_vec(&mut seq, &mut state, Event::Leave), vec![Effect::DestroyOffer(200), Effect::Flush]);
+    assert_eq!(state, State::Idle);
+
+    // Dropping on a foreign surface keeps the offer alive across Drop and the post-drop Leave
+    // so wlroots does not cancel the sibling wl_data_device's active transfer.
+    assert!(step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(201) }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::Drop).is_empty());
+    assert_eq!(state, State::Foreign { offer: 201, dropped: true });
+    assert!(step_vec(&mut seq, &mut state, Event::Drop).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::Leave).is_empty());
+    assert_eq!(state, State::Foreign { offer: 201, dropped: true });
+
+    // Next foreign enter destroys the previous dropped offer and tracks the new one without rejecting.
+    assert_eq!(
+        step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(202) }),
+        vec![Effect::DestroyOffer(201), Effect::Flush],
     );
-    let _ = step_vec(&mut seq, &mut state, Event::OfferAction { offer: 1, action: SelectedAction::Copy });
-    apply(
-        &mut windows,
-        step_vec(
-            &mut seq,
-            &mut state,
-            Event::ReadComplete {
-                attempt: Attempt(1),
-                outcome: ReadOutcome::Bytes(b"file:///tmp/nested%20file.txt\r\n".to_vec()),
-            },
-        ),
+    assert_eq!(state, State::Foreign { offer: 202, dropped: false });
+
+    // Entering a registered window replaces and destroys the foreign offer, then accepts normally.
+    let enter_own = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 9, surface: 10, target: Some(1), x: 5.0, y: 6.0, offer: Some(uri_offer(203, 3)),
+    });
+    assert_eq!(enter_own[0], Effect::DestroyOffer(202));
+    assert_eq!(enter_own[1], Effect::Flush);
+    assert!(enter_own.iter().any(|e| matches!(e, Effect::AcceptOffer { offer: 203, mime: Some(_), .. })));
+
+    // Dropping onto a foreign surface followed by seat/controller teardown destroys the offer.
+    let to_foreign = step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(204) });
+    assert!(to_foreign.iter().any(|e| matches!(e, Effect::DestroyOffer(203))));
+    assert!(!to_foreign.iter().any(|e| matches!(e, Effect::AcceptOffer { offer: 204, .. } | Effect::SetActions { offer: 204, .. })));
+    assert!(step_vec(&mut seq, &mut state, Event::Drop).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::Leave).is_empty());
+    assert_eq!(step_vec(&mut seq, &mut state, Event::Gone), vec![Effect::DestroyOffer(204), Effect::Flush]);
+    assert_eq!(state, State::Idle);
+
+    // Foreign enter with offer: None stays Idle (and cleans up any prior dropped foreign offer).
+    assert!(step_vec(&mut seq, &mut state, Event::EnterForeign { offer: None }).is_empty());
+    assert_eq!(state, State::Idle);
+    assert!(step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(205) }).is_empty());
+    assert!(step_vec(&mut seq, &mut state, Event::Drop).is_empty());
+    assert_eq!(
+        step_vec(&mut seq, &mut state, Event::EnterForeign { offer: None }),
+        vec![Effect::DestroyOffer(205), Effect::Flush],
     );
-    flush(&mut rt, &mut windows);
+    assert_eq!(state, State::Idle);
+}
 
-    // Move within inner to (70, 90) -> local (50, 60).
-    apply(&mut windows, step_vec(&mut seq, &mut state, Event::Motion { x: 60.0, y: 80.0 }));
-    apply(&mut windows, step_vec(&mut seq, &mut state, Event::Motion { x: 70.0, y: 90.0 }));
-    flush(&mut rt, &mut windows);
+#[test]
+fn foreign_enter_ends_registered_window_hover_and_keeps_registered_rejection_and_clipboard_pending() {
+    let mut seq = Seq::default();
+    let mut state = State::Idle;
+    let mut offers = OfferSet::default();
 
-    // Drop on inner at (70, 90) -> local (50, 60).
-    apply(&mut windows, step_vec(&mut seq, &mut state, Event::Drop));
-    flush(&mut rt, &mut windows);
+    // Pending clipboard selection offer announced on the same device must stay intact when a drag
+    // offer is claimed for a foreign surface.
+    assert_eq!(offers.insert(500, 3), None);
+    offers.add_mime(500, "text/plain;charset=utf-8");
+    assert_eq!(offers.insert(300, 3), None);
+    offers.add_mime(300, "text/uri-list");
+    let hover_info = offers.take(300).expect("drag offer 300");
 
-    assert_eq!(rt.state.hovered, vec![("inner", true), ("inner", false)]);
-    assert_eq!(rt.state.moves, vec![(30.0, 40.0), (50.0, 60.0)]);
-    assert_eq!(rt.state.dropped, vec![("inner", vec![PathBuf::from("/tmp/nested file.txt")], Some((50.0, 60.0)),)]);
+    // Mixed window + overlay app: drag hovers registered window first.
+    let enter_eff = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 1, surface: 10, target: Some(7), x: 1.0, y: 2.0, offer: Some(hover_info),
+    });
+    assert!(enter_eff.iter().any(|e| matches!(e, Effect::StartRead { offer: 300, .. })));
+    let attempt = seq.current();
+    let read_eff = step_vec(&mut seq, &mut state, Event::ReadComplete {
+        attempt, outcome: ReadOutcome::Bytes(b"file:///tmp/demo.txt\n".to_vec()),
+    });
+    assert!(read_eff.iter().any(|e| matches!(e, Effect::EnqueueStep { surface: 10, token: 7, step: FileStep::EnterWith { .. } })));
+
+    // Drag moves from registered window onto unowned layer-shell overlay: ends window hover and
+    // destroys the old window offer without sending accept/set_actions for the foreign offer.
+    assert_eq!(offers.insert(301, 3), None);
+    offers.add_mime(301, "text/plain");
+    let foreign_id = offers.take(301).expect("foreign offer 301").id;
+    let cross_eff = step_vec(&mut seq, &mut state, Event::EnterForeign { offer: Some(foreign_id) });
+    assert_eq!(cross_eff, vec![
+        Effect::EnqueueStep { surface: 10, token: 7, step: FileStep::Leave },
+        Effect::DestroyOffer(300),
+        Effect::Flush,
+    ]);
+    assert_eq!(state, State::Foreign { offer: 301, dropped: false });
+
+    // Clipboard selection offer 500 is still intact in OfferSet.
+    let selection = offers.take(500).expect("clipboard offer 500 preserved");
+    assert!(selection.text_mime.is_some());
+
+    // Drag returns to registered window with an unsupported MIME -> still explicitly rejected.
+    let rej_eff = step_vec(&mut seq, &mut state, Event::Enter {
+        serial: 2, surface: 10, target: Some(7), x: 3.0, y: 4.0, offer: Some(non_uri_offer(302, 3)),
+    });
+    assert_eq!(rej_eff, vec![
+        Effect::DestroyOffer(301),
+        Effect::Flush,
+        Effect::AcceptOffer { offer: 302, serial: 2, mime: None },
+        Effect::SetActions { offer: 302, actions: DND_ACTION_NONE, preferred: DND_ACTION_NONE },
+        Effect::Flush,
+    ]);
+    assert_eq!(state, State::Rejected { offer: 302 });
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[test]
+fn watch_drop_joins_the_reader_thread_so_a_foreign_display_can_close() -> std::io::Result<()> {
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
+
+    use wayland_client::Connection;
+
+    use super::watch::{WakePool, WaylandWatch};
+
+    // A socketpair stands in for winit's foreign `wl_display`, the socket the watch reads. The
+    // waker holds the probe and the spawned watch owns the pool, so the count falls to 1 only
+    // once the reader thread has been joined: a detached reader would still hold its driver,
+    // and `wl_display_disconnect` would then free what it is polling.
+    let (client, _server) = UnixStream::pair()?;
+    let conn = Connection::from_socket(client).expect("socket connection");
+    let probe = Arc::new(());
+    let held = probe.clone();
+    let pool = WakePool::default();
+    pool.add(1, Arc::new(move || { let _keep = &held; }));
+    let watch = WaylandWatch::spawn(conn, pool).expect("watch thread");
+    drop(watch);
+    assert_eq!(Arc::strong_count(&probe), 1, "the reader thread must be joined before WaylandWatch::drop returns");
+    Ok(())
 }
 
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
@@ -952,11 +900,9 @@ mod unix_pipe_tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::super::machine::{ReadOutcome, SelectedAction};
-    use crate::platform::wayland::pipe::unix::{
-        CancelToken, DoneFlag, SignalOnDrop, THREAD_JOIN_BOUND, join_bounded, read_fd_bounded,
-    };
     use wayland_client::protocol::wl_data_device_manager::DndAction;
+    use super::super::machine::{ReadOutcome, SelectedAction};
+    use crate::platform::wayland::pipe::unix::{CancelToken, DoneFlag, SignalOnDrop, THREAD_JOIN_BOUND, join_bounded, read_fd_bounded};
 
     fn nonblocking_pair() -> (OwnedFd, UnixStream) {
         let (rx, tx) = UnixStream::pair().expect("UnixStream::pair");

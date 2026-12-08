@@ -39,12 +39,7 @@ fn header(k: &Kit, s: &State, name: &str, trailing_cost: bool, leads: bool) -> E
     let usage = usage
         .child(el().size(14.0, 14.0).radius(7.0).border(2.0, k.c.border_base))
         .child(label(format!("{name}-ctx"), tokens_short(s.tokens), s.tokens as f64, true))
-        .child(label(
-            format!("{name}-cost"),
-            format!("${}.{:02}", s.cents / 100, s.cents % 100),
-            s.cents as f64,
-            trailing_cost,
-        ));
+        .child(label(format!("{name}-cost"), format!("${}.{:02}", s.cents / 100, s.cents % 100), s.cents as f64, trailing_cost));
     row()
         .key(name.to_owned())
         .w(300.0)
@@ -53,13 +48,7 @@ fn header(k: &Kit, s: &State, name: &str, trailing_cost: bool, leads: bool) -> E
         .gap(8.0)
         .center_y()
         .fill(k.c.bg_deep)
-        .child(
-            row().key(format!("{name}-crumbs")).center_y().shrink().child(
-                text("Refactor the session list so pinned rows keep their place")
-                    .font(TextStyle::new(13.0, 530.0))
-                    .truncate(),
-            ),
-        )
+        .child(row().key(format!("{name}-crumbs")).center_y().shrink().child(text("Refactor the session list so pinned rows keep their place").font(TextStyle::new(13.0, 530.0)).truncate()))
         .child(spacer())
         .child(usage)
 }

@@ -106,13 +106,7 @@ impl Pipeline {
         for (i, h) in heat.iter_mut().enumerate() {
             let since = t - passes(i);
             let tau = if i == STEPS.len() - 1 { TAU * 2.5 } else { TAU };
-            let v = if since < 0.0 {
-                0.0
-            } else if since < RISE {
-                since / RISE
-            } else {
-                (-(since - RISE) / tau).exp()
-            };
+            let v = if since < 0.0 { 0.0 } else if since < RISE { since / RISE } else { (-(since - RISE) / tau).exp() };
             *h = if v > 0.004 { v as f32 } else { 0.0 };
         }
         Light { heat, head: smootherstep(t / TRAVEL) as f32, comet: if comet > 0.004 { comet } else { 0.0 } }
@@ -166,22 +160,10 @@ fn step(i: usize, heat: f32, stacked: bool) -> El {
     let (name, note) = STEPS[i];
     let body = if stacked { row().justify_between().gap(16.0) } else { col().gap(4.0).min_h(96.0).w(0.0).grow(1.0) };
     let glow = ink().alpha(0.35);
-    body.key(format!("pl-{}", name.to_lowercase()))
-        .role("listitem")
-        .padding(12.0)
-        .radius(R2)
-        .fill(rune::oklch(0.15, 0.004, 265.0))
-        .border(1.0, line())
-        .child(
-            el().key("heat")
-                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .radius(R2)
-                .fill(ink().alpha(0.18))
-                .border(1.0, ink().alpha(0.7))
-                .shadow(0.0, 24.0, glow)
-                .opacity(heat)
-                .a11y_hidden(),
-        )
+    body.key(format!("pl-{}", name.to_lowercase())).role("listitem").padding(12.0).radius(R2).fill(rune::oklch(0.15, 0.004, 265.0)).border(1.0, line())
+        .child(el().key("heat").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(R2)
+            .fill(ink().alpha(0.18)).border(1.0, ink().alpha(0.7)).shadow(0.0, 24.0, glow)
+            .opacity(heat).a11y_hidden())
         .child(text(name).key("name").font(TEXT_14_MEDIUM).color(fg()))
         .child(text(note).key("note").font(MONO_12).color(fg3()).wrap())
 }
@@ -194,23 +176,17 @@ pub fn pipeline(p: &Pipeline, size: Option<[f32; 2]>, bp: Bp, reduced: bool) -> 
     let (a, b) = (c[0], c[STEPS.len() - 1]);
     let wire = if stacked { el().size(1.0, b[1] - a[1]) } else { el().size(b[0] - a[0], 1.0) };
     let head = along(&c, light.head);
-    let comet = el()
-        .key("comet")
-        .size(COMET, COMET)
-        .radius(COMET / 2.0)
+    let comet = el().key("comet").size(COMET, COMET).radius(COMET / 2.0)
         .radial_gradient([0.5, 0.5], COMET / 2.0, [(0.0, glint()), (0.2, ink().alpha(0.6)), (1.0, Color::TRANSPARENT)])
         .absolute(head[0] - COMET / 2.0, head[1] - COMET / 2.0)
-        .opacity(light.comet)
-        .a11y_hidden();
+        .opacity(light.comet).a11y_hidden();
     let body = if stacked { col().gap(GAP_COL) } else { row().gap(GAP_ROW) };
     let mut steps = body.key("pl").role("list").label("One frame, step by step").w_full();
     for i in 0..STEPS.len() {
         steps = steps.child(step(i, light.heat[i], stacked));
     }
     // The wire and the light run behind the steps, outside the list so it holds only steps.
-    let diagram = col()
-        .key("pl-box")
-        .w_full()
+    let diagram = col().key("pl-box").w_full()
         .on_press(move |s: &mut State| {
             let now = s.clock_now();
             s.pipeline.play(now, reduced);
@@ -222,15 +198,9 @@ pub fn pipeline(p: &Pipeline, size: Option<[f32; 2]>, bp: Bp, reduced: bool) -> 
         .child(wire.key("wire").fill(line2()).absolute(a[0], a[1]).a11y_hidden())
         .child(comet)
         .child(steps);
-    col().key("pipeline").role("figure").w_full().mt(32.0).child(diagram).child(
-        text("Click the diagram to run the frame again.")
-            .key("caption")
-            .font(TEXT_13)
-            .color(fg3())
-            .wrap()
-            .max_w(MEASURE)
-            .mt(12.0),
-    )
+    col().key("pipeline").role("figure").w_full().mt(32.0)
+        .child(diagram)
+        .child(text("Click the diagram to run the frame again.").key("caption").font(TEXT_13).color(fg3()).wrap().max_w(MEASURE).mt(12.0))
 }
 
 #[cfg(test)]

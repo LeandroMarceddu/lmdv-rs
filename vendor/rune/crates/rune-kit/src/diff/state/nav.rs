@@ -86,7 +86,7 @@ impl DiffState {
         let mut r = self.visible_rows.start;
         if self.sticky().is_some() {
             let mut room = 0.0;
-            while r + 1 < self.rows.len() && room < HEADER_H {
+            while r + 1 < self.rows.len() && room < self.header_h() {
                 room += self.estimate(r);
                 r += 1;
             }
@@ -96,10 +96,14 @@ impl DiffState {
 
     /// Handle a key for the diff: `j`/`k` next and previous hunk, `]`/`[` next and previous
     /// file, Escape clears the line selection, and Cmd-C copies it. Call it from the app's
-    /// `on_key`; it returns whether it took the key.
+    /// window `on_key` or from an element's `on_key` wrapping [`DiffView`](crate::diff::DiffView); it
+    /// returns whether it took the key.
+    ///
+    /// Navigation and Escape are ignored while an editable text field has focus, while focus sits
+    /// inside an annotation widget, or when an unrelated control outside this diff has focus.
     pub fn key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         match &ev.key {
-            _ if tx.focused().is_some() && !ev.is_command('c') => false,
+            _ if !ev.is_command('c') && !self.allows_key(tx) => false,
             Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => match t.as_str() {
                 "j" => self.next_hunk(true, tx),
                 "k" => self.next_hunk(false, tx),
@@ -122,6 +126,37 @@ impl DiffState {
         }
     }
 
+    fn allows_key(&self, tx: &Tx) -> bool {
+        if tx.text_focused() {
+            return false;
+        }
+        if tx.focused().is_none() || tx.key_on_focused() {
+            return true;
+        }
+        let scope = self.view_scope.borrow();
+        if scope.root.is_empty() || !tx.focus_within(&scope.root) {
+            return false;
+        }
+        self.annotations.is_empty() || !self.focus_in_annotation(tx, &scope.rows)
+    }
+
+    fn focus_in_annotation(&self, tx: &Tx, rows_prefix: &str) -> bool {
+        let mut selector = String::new();
+        for key in self.by_line.keys() {
+            let Some(&row) = self.row_of.get(key) else { continue };
+            let Some(row_key) = self.keys.get(row as usize) else { continue };
+            selector.clear();
+            selector.push_str(rows_prefix);
+            selector.push('/');
+            selector.push_str(row_key);
+            selector.push_str("/notes");
+            if tx.focus_within(&selector) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The scroll viewport's rect.
     pub(crate) fn set_viewport(&self, r: [f32; 4]) {
         self.view_w.set(r[2]);
@@ -130,6 +165,37 @@ impl DiffState {
     /// The height the view draws a code line at, so row estimates match what it lays out.
     pub(crate) fn set_line_height(&self, h: f32) {
         self.line_h.set(if h > 0.0 { h } else { LINE_H });
+    }
+
+    /// Explicit file header band height from the view, or `None` to use `HEADER_H * text_scale`.
+    pub(crate) fn set_header_height(&self, h: Option<f32>) {
+        self.header_h.set(h.and_then(|v| v.is_finite().then(|| if v > 0.0 { v } else { 0.0 })));
+    }
+
+    pub(crate) fn set_text_scale(&self, s: f32) {
+        self.text_scale.set(s);
+    }
+
+    pub(crate) fn set_view_scope(&self, root: &str, scroll_path: &str) {
+        let mut scope = self.view_scope.borrow_mut();
+        if scope.root != root {
+            scope.root.clear();
+            scope.root.push_str(root);
+        }
+        let want_rows_len = scroll_path.len() + "/rows".len();
+        if scope.rows.len() != want_rows_len
+            || !scope.rows.starts_with(scroll_path)
+            || !scope.rows.ends_with("/rows")
+        {
+            scope.rows.clear();
+            scope.rows.reserve(want_rows_len);
+            scope.rows.push_str(scroll_path);
+            scope.rows.push_str("/rows");
+        }
+    }
+
+    pub(crate) fn header_h(&self) -> f32 {
+        self.header_h.get().unwrap_or_else(|| HEADER_H * self.text_scale.get())
     }
 
     pub(crate) fn view_width(&self) -> f32 {
@@ -171,7 +237,7 @@ impl DiffState {
     /// The visible file's header has scrolled above the viewport's top, so a copy of it sticks
     /// there.
     pub(crate) fn sticky(&self) -> Option<usize> {
-        if self.files.is_empty() || self.visible_rows.is_empty() {
+        if self.files.is_empty() || self.visible_rows.is_empty() || self.header_h() <= 0.0 {
             return None;
         }
         let f = self.visible;
@@ -196,7 +262,7 @@ impl DiffState {
             return;
         }
         let mut room = 0.0;
-        while top > 0 && room < HEADER_H {
+        while top > 0 && room < self.header_h() {
             if matches!(self.rows[top], Row::File(_)) {
                 break;
             }
@@ -208,9 +274,9 @@ impl DiffState {
 
     fn estimate(&self, r: usize) -> f32 {
         match self.rows[r] {
-            Row::File(_) => HEADER_H,
-            Row::Note(_) => NOTE_H,
-            Row::Gap { .. } => GAP_H,
+            Row::File(_) => self.header_h(),
+            Row::Note(_) => NOTE_H * self.text_scale.get(),
+            Row::Gap { .. } => GAP_H * self.text_scale.get(),
             _ => self.line_h.get(),
         }
     }

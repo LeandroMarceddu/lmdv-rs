@@ -8,6 +8,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Folds {
     load: Option<Box<dyn FnOnce() -> Vec<String>>>,
+    #[allow(clippy::type_complexity)]
     save: Option<Box<dyn Fn(&[String])>>,
     pub(super) start: bool,
 }
@@ -60,9 +61,7 @@ impl LiveCore {
     pub(super) fn refold(&mut self, change: impl FnOnce(&mut Vec<&'static str>)) {
         let before = self.folded.clone();
         change(&mut self.folded);
-        if self.folded == before {
-            return;
-        }
+        if self.folded == before { return; }
         let Some(save) = &self.folds.save else { return };
         let names: Vec<String> = match self.folds.start {
             true => self.all_groups().into_iter().filter(|g| !self.folded.contains(g)).map(str::to_owned).collect(),

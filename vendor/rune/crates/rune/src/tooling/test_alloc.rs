@@ -28,26 +28,21 @@ fn track(allocs: usize, bytes: isize) {
     LIVE.try_with(|live| {
         live.set(live.get() + bytes);
         PEAK.try_with(|peak| peak.set(peak.get().max(live.get()))).ok();
-    })
-    .ok();
+    }).ok();
 }
 /// Checks whether `p` is the watched buffer on this thread and records if its watched prefix is all
 /// zero before the allocation is freed or reallocated.
 ///
 /// SAFETY: `p` must be live and initialized for at least `WATCH_LEN.min(l.size())` bytes.
 unsafe fn check_watch(p: *mut u8, l: Layout) {
-    WATCH_PTR
-        .try_with(|w| {
-            if w.get() == 0 || w.get() != p as usize {
-                return;
-            }
-            w.set(0);
-            let len = WATCH_LEN.try_with(Cell::get).unwrap_or(0).min(l.size());
-            // SAFETY: caller upholds `p..p+len` is live and initialized before dealloc/realloc.
-            let zeroed = unsafe { std::slice::from_raw_parts(p, len) }.iter().all(|&b| b == 0);
-            WATCH_RESULT.try_with(|r| r.set(if zeroed { ReleaseCheck::Zeroed } else { ReleaseCheck::Dirty })).ok();
-        })
-        .ok();
+    WATCH_PTR.try_with(|w| {
+        if w.get() == 0 || w.get() != p as usize { return; }
+        w.set(0);
+        let len = WATCH_LEN.try_with(Cell::get).unwrap_or(0).min(l.size());
+        // SAFETY: caller upholds `p..p+len` is live and initialized before dealloc/realloc.
+        let zeroed = unsafe { std::slice::from_raw_parts(p, len) }.iter().all(|&b| b == 0);
+        WATCH_RESULT.try_with(|r| r.set(if zeroed { ReleaseCheck::Zeroed } else { ReleaseCheck::Dirty })).ok();
+    }).ok();
 }
 // SAFETY: forwards to the system allocator, counting calls and bytes on this thread.
 unsafe impl GlobalAlloc for Counting {
@@ -58,18 +53,14 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         // SAFETY: `p` is live for `l.size()` bytes until `System.dealloc` runs.
-        unsafe {
-            check_watch(p, l);
-        }
+        unsafe { check_watch(p, l); }
         track(0, -(l.size() as isize));
         // SAFETY: caller upholds `GlobalAlloc::dealloc` preconditions (`p` came from `alloc` with `l`).
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         // SAFETY: `p` is live for `l.size()` bytes until `System.realloc` runs.
-        unsafe {
-            check_watch(p, l);
-        }
+        unsafe { check_watch(p, l); }
         track(1, n as isize - l.size() as isize);
         // SAFETY: caller upholds `GlobalAlloc::realloc` preconditions (`p`/`l` live, `n` non-zero).
         unsafe { System.realloc(p, l, n) }
@@ -79,9 +70,7 @@ unsafe impl GlobalAlloc for Counting {
 static COUNTING: Counting = Counting;
 
 /// Allocations made on this thread so far.
-pub(crate) fn allocs() -> usize {
-    ALLOCS.with(Cell::get)
-}
+pub(crate) fn allocs() -> usize { ALLOCS.with(Cell::get) }
 
 /// Watches a live heap allocation (`ptr..ptr+len`, all initialized bytes) on this thread while `f`
 /// runs, returning whether those bytes were zero immediately before `dealloc` or `realloc`.
@@ -99,14 +88,4 @@ pub(crate) fn watch_release<T>(ptr: *const u8, len: usize, f: impl FnOnce() -> T
     let _reset = Reset;
     let out = f();
     (out, WATCH_RESULT.with(Cell::get))
-}
-
-/// Runs `f`, returning its result and the most bytes it held allocated at once on this thread
-/// beyond what was live when it started.
-#[allow(dead_code)]
-pub(crate) fn peak<T>(f: impl FnOnce() -> T) -> (T, usize) {
-    let start = LIVE.with(Cell::get);
-    PEAK.with(|p| p.set(start));
-    let out = f();
-    (out, (PEAK.with(Cell::get) - start).max(0) as usize)
 }

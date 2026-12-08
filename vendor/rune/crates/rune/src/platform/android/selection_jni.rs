@@ -5,31 +5,42 @@
 use std::ffi::{CStr, c_void};
 use std::sync::{Arc, Mutex};
 
-use jni_sys::{JNI_FALSE, JNI_TRUE, JNIEnv, JNINativeMethod, jboolean, jfloat, jint, jmethodID, jobject, jvalue};
+use jni_sys::{
+    JNI_FALSE, JNI_TRUE, JNIEnv, JNINativeMethod, jboolean, jfloat, jint, jmethodID, jobject,
+    jvalue,
+};
 
-use super::bridge::jni_clear_exception;
+use super::bridge::{jni_clear_exception, jni_guard, jni_method};
 use super::host::{self, ViewBridge};
 use super::selection::{HandleKind, HandlePose, Presentation};
 
 /// JNI method signature for `RuneView.updateSelectionUi`.
 pub(super) const UPDATE_SELECTION_UI_SIG: &CStr = c"(ZFFFZFFFZFFFZFFIFFFF)V";
 
-fn jni_method(name: &'static CStr, sig: &'static CStr, fn_ptr: *mut c_void) -> JNINativeMethod {
-    JNINativeMethod { name: name.as_ptr().cast_mut(), signature: sig.as_ptr().cast_mut(), fnPtr: fn_ptr }
-}
-
 /// Returns the native JNI methods on `dev.rune.RuneView` for touch text-selection handles and
 /// floating toolbar actions.
 pub(super) fn native_methods() -> [JNINativeMethod; 5] {
     [
-        jni_method(c"nativeSelectionHandleGrab", c"(IFF)V", native_selection_handle_grab as *const () as *mut c_void),
-        jni_method(c"nativeSelectionHandleMove", c"(FF)V", native_selection_handle_move as *const () as *mut c_void),
+        jni_method(
+            c"nativeSelectionHandleGrab",
+            c"(IFF)V",
+            native_selection_handle_grab as *const () as *mut c_void,
+        ),
+        jni_method(
+            c"nativeSelectionHandleMove",
+            c"(FF)V",
+            native_selection_handle_move as *const () as *mut c_void,
+        ),
         jni_method(
             c"nativeSelectionHandleRelease",
             c"()V",
             native_selection_handle_release as *const () as *mut c_void,
         ),
-        jni_method(c"nativeSelectionCaretTap", c"()V", native_selection_caret_tap as *const () as *mut c_void),
+        jni_method(
+            c"nativeSelectionCaretTap",
+            c"()V",
+            native_selection_caret_tap as *const () as *mut c_void,
+        ),
         jni_method(
             c"nativeSelectionToolbarAction",
             c"(I)V",
@@ -137,22 +148,41 @@ unsafe extern "system" fn native_selection_handle_grab(
     x_px: jfloat,
     y_px: jfloat,
 ) {
-    let Some(handle) = HandleKind::from_jni(kind) else { return };
-    host::handle_selection_grab(env, handle, x_px, y_px);
+    jni_guard((), || {
+        let Some(handle) = HandleKind::from_jni(kind) else { return };
+        host::handle_selection_grab(env, handle, x_px, y_px);
+    })
 }
 
-unsafe extern "system" fn native_selection_handle_move(env: *mut JNIEnv, _this: jobject, x_px: jfloat, y_px: jfloat) {
-    host::handle_selection_move(env, x_px, y_px);
+unsafe extern "system" fn native_selection_handle_move(
+    env: *mut JNIEnv,
+    _this: jobject,
+    x_px: jfloat,
+    y_px: jfloat,
+) {
+    jni_guard((), || {
+        host::handle_selection_move(env, x_px, y_px);
+    })
 }
 
 unsafe extern "system" fn native_selection_handle_release(env: *mut JNIEnv, _this: jobject) {
-    host::handle_selection_release(env);
+    jni_guard((), || {
+        host::handle_selection_release(env);
+    })
 }
 
 unsafe extern "system" fn native_selection_caret_tap(env: *mut JNIEnv, _this: jobject) {
-    host::handle_selection_caret_tap(env);
+    jni_guard((), || {
+        host::handle_selection_caret_tap(env);
+    })
 }
 
-unsafe extern "system" fn native_selection_toolbar_action(env: *mut JNIEnv, _this: jobject, action: jint) {
-    host::handle_selection_toolbar_action(env, action);
+unsafe extern "system" fn native_selection_toolbar_action(
+    env: *mut JNIEnv,
+    _this: jobject,
+    action: jint,
+) {
+    jni_guard((), || {
+        host::handle_selection_toolbar_action(env, action);
+    })
 }

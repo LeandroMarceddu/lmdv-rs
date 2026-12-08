@@ -3,14 +3,15 @@
 
 use std::collections::HashMap;
 
-use rune::{Color, TextStyle};
+use rune::Color;
 
 use super::lenient::{Lenient, Reader};
 use crate::canvas::{Measured, Scene, measure_wrap};
-use crate::error::{ParseFail, SourceLine};
+use crate::chart::{bold, small};
 use crate::layout::draw::{Dir, DrawNode, ENTITY_PAD, Edge, Head, Line, draw_layered, entity_row_h};
+use crate::error::{ParseFail, SourceLine};
 use crate::layout::layered::Spacing;
-use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle, StyleSheet, clean, clean_quoted, statements};
+use crate::{DiagramStyle, EdgeStyle, Hover, NodeStyle, StyleSheet, clean, clean_quoted, keyword, parse_title_rest, statements};
 
 #[derive(Debug)]
 pub(crate) struct Entity {
@@ -117,11 +118,10 @@ impl Parser {
             self.d.entities[idx].attrs.push(attr);
             return Some(());
         }
-        let word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+        let word = keyword(s);
         match word {
             "title" => {
-                let t = clean_quoted(s["title".len()..].trim());
-                if !t.is_empty() {
+                if let Some(t) = parse_title_rest(s) {
                     self.d.title = Some(t);
                 }
                 return Some(());
@@ -184,17 +184,7 @@ impl Parser {
         let to = self.entity(b)?;
         self.budget()?;
         let label = label.filter(|l| !l.is_empty());
-        self.d.edges.push(Edge {
-            from,
-            to,
-            label,
-            line,
-            start,
-            end,
-            minlen: 1,
-            style: EdgeStyle::default(),
-            on_cluster: [None; 2],
-        });
+        self.d.edges.push(Edge { from, to, label, line, start, end, minlen: 1, style: EdgeStyle::default(), on_cluster: [None; 2] });
         Some(())
     }
 
@@ -204,9 +194,7 @@ impl Parser {
             None => (raw.trim(), None),
         };
         let (id, alias) = match raw.find('[') {
-            Some(at) if raw.ends_with(']') && at > 0 => {
-                (raw[..at].trim(), Some(clean_quoted(&raw[at + 1..raw.len() - 1])))
-            }
+            Some(at) if raw.ends_with(']') && at > 0 => (raw[..at].trim(), Some(clean_quoted(&raw[at + 1..raw.len() - 1]))),
             _ => (raw, None),
         };
         let id = match id.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
@@ -221,12 +209,7 @@ impl Parser {
             Some(&i) => i,
             None => {
                 self.budget()?;
-                self.d.entities.push(Entity {
-                    id: id.to_owned(),
-                    label: clean(id),
-                    attrs: Vec::new(),
-                    style: NodeStyle::default(),
-                });
+                self.d.entities.push(Entity { id: id.to_owned(), label: clean(id), attrs: Vec::new(), style: NodeStyle::default() });
                 self.ids.insert(id.to_owned(), self.d.entities.len() - 1);
                 self.d.entities.len() - 1
             }
@@ -314,7 +297,8 @@ fn last_token(s: &str) -> Option<(&str, &str)> {
         let start = rest.rfind('"')?;
         return Some((&s[..start], &s[start..]));
     }
-    let start = s.rfind(char::is_whitespace)? + 1;
+    let (at, ws) = s.char_indices().rev().find(|(_, c)| c.is_whitespace())?;
+    let start = at + ws.len_utf8();
     Some((&s[..start], &s[start..]))
 }
 
@@ -366,8 +350,8 @@ fn generics(s: &str) -> String {
 const SPACING: Spacing = Spacing { node: 40.0, rank: 52.0, cluster: 16.0 };
 
 pub(crate) fn draw(d: &ErDiagram, paint: &DiagramStyle, hover: Option<(Hover, Color)>) -> Option<Scene> {
-    let head_font = TextStyle { weight: 600.0, ..paint.font };
-    let row_font = TextStyle { size: paint.font.size - 1.0, line_height: paint.font.line_height - 2.0, ..paint.font };
+    let head_font = bold(paint.font);
+    let row_font = small(paint);
     let nodes: Vec<DrawNode> = d
         .entities
         .iter()
@@ -376,9 +360,7 @@ pub(crate) fn draw(d: &ErDiagram, paint: &DiagramStyle, hover: Option<(Hover, Co
             let rows: Vec<Vec<Measured>> = e
                 .attrs
                 .iter()
-                .map(|a| {
-                    [&a.ty, &a.name, &a.keys, &a.comment].iter().map(|t| measure_wrap(t, row_font, 180.0)).collect()
-                })
+                .map(|a| [&a.ty, &a.name, &a.keys, &a.comment].iter().map(|t| measure_wrap(t, row_font, 180.0)).collect())
                 .collect();
             // A column nobody fills takes no room.
             let mut cols = vec![0.0f32; 4];

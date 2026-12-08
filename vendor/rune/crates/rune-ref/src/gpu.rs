@@ -22,9 +22,7 @@ impl Primitive {
             uv: p.uv,
             clip: p.clip,
             fade,
-            fade_origin: Some(std::array::from_fn(|e| {
-                p.clip[e] + offset[e] * fade[e].abs() * if e < 2 { -1.0 } else { 1.0 }
-            })),
+            fade_origin: Some(std::array::from_fn(|e| p.clip[e] + offset[e] * fade[e].abs() * if e < 2 { -1.0 } else { 1.0 })),
             turn: (p.params[1] == 8.0 && p.border[1] != 0.0).then_some([p.border[1], p.border[2], p.border[3]]),
             clip_radii: (p.params[1] != 8.0 && p.fade[3] != 0).then(|| rune::render::unpack_clip_radii(p.fade[3])),
         }
@@ -71,7 +69,8 @@ pub const DEFAULT_TOLERANCE: u8 = 2;
 /// draws into `Rgba8UnormSrgb` accumulate up to 3 LSB against the CPU oracle, whereas AMD Radeon
 /// DX12, WARP DX12, and Apple M4 Pro / Metal stay within 2 LSB. Single draws stay within 2 LSB on
 /// every measured adapter. NVIDIA under Vulkan is not measured and stays at 2 until measured.
-const MEASURED_COMPOSITE_TOLERANCE: [(wgpu::Backend, u32, u8); 1] = [(wgpu::Backend::Dx12, 0x10DE, 3)];
+const MEASURED_COMPOSITE_TOLERANCE: [(wgpu::Backend, u32, u8); 1] =
+    [(wgpu::Backend::Dx12, 0x10DE, 3)];
 
 /// Composite per-channel tolerance for `info`: 3 for NVIDIA under DX12 (vendor `0x10DE`), and 2
 /// everywhere else. Single-primitive checks always stay at [`DEFAULT_TOLERANCE`] (2).
@@ -102,7 +101,11 @@ impl GpuRenderer {
         );
         let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT_LINEAR);
         renderer.set_srgb_blend(false);
-        Self { gpu, renderer, text: TextSystem::default() }
+        Self {
+            gpu,
+            renderer,
+            text: TextSystem::default(),
+        }
     }
 
     /// Creates a GPU reference renderer, returning an error instead of panicking when no GPU
@@ -137,7 +140,11 @@ impl GpuRenderer {
     /// Tolerance for `scene`: [`DEFAULT_TOLERANCE`] (2) for a single draw, and
     /// [`Self::composite_tolerance`] when several draws can blend into a pixel.
     pub fn scene_tolerance(&self, scene: &Scene) -> u8 {
-        if scene.primitives.len() > 1 { self.composite_tolerance() } else { DEFAULT_TOLERANCE }
+        if scene.primitives.len() > 1 {
+            self.composite_tolerance()
+        } else {
+            DEFAULT_TOLERANCE
+        }
     }
 
     pub fn render(&mut self, scene: &Scene) -> Vec<u8> {
@@ -152,7 +159,13 @@ impl GpuRenderer {
         }
         atlas.dirty = Some((0, ATLAS_SIZE));
         let instances: Vec<Instance> = scene.primitives.iter().map(Instance::from).collect();
-        self.renderer.prepare(&self.gpu.device, &self.gpu.queue, atlas, &instances, (scene.width, scene.height));
+        self.renderer.prepare(
+            &self.gpu.device,
+            &self.gpu.queue,
+            atlas,
+            &instances,
+            (scene.width, scene.height),
+        );
         let target = Offscreen::with_format(&self.gpu.device, scene.width, scene.height, OFFSCREEN_FORMAT_LINEAR);
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.renderer.draw(&mut encoder, &target.view, scene.clear);
@@ -168,7 +181,13 @@ pub fn text_run(scene: &mut Scene, seed: u64) {
     let mut text = TextSystem::default();
     let strings = ["Rune ffi", "Ág jW", "012345", "a\u{301} test"];
     let style = rune::tok::TextStyle::new(9.0 + (seed % 15) as f32, 400.0);
-    let layout = text.layout_rich(strings[seed as usize % strings.len()], &[], style, 1.0, Some(60.0));
+    let layout = text.layout_rich(
+        strings[seed as usize % strings.len()],
+        &[],
+        style,
+        1.0,
+        Some(60.0),
+    );
     let mut quads = Vec::new();
     text.glyphs_for_layout(&layout, 1.0, [2.0, 2.0], true, &mut quads);
     // Keep synthetic atlas texels used by earlier generated glyphs in a separate region.
@@ -186,8 +205,9 @@ pub fn text_run(scene: &mut Scene, seed: u64) {
     for y in 0..copy_rows {
         let n = scene.atlas.width.min(32) as usize;
         let start = (y + 960) * ATLAS_SIZE as usize + 960;
-        text.atlas.data[start..start + n]
-            .copy_from_slice(&scene.atlas.data[y * scene.atlas.width as usize..y * scene.atlas.width as usize + n]);
+        text.atlas.data[start..start + n].copy_from_slice(
+            &scene.atlas.data[y * scene.atlas.width as usize..y * scene.atlas.width as usize + n],
+        );
     }
     let first = scene.primitives.len() as u32 + 1;
     for (n, q) in quads.iter().enumerate() {
@@ -208,5 +228,9 @@ pub fn text_run(scene: &mut Scene, seed: u64) {
         });
     }
     let atlas_height = (text.atlas.data.len() / ATLAS_SIZE as usize) as u32;
-    scene.atlas = crate::Atlas { width: ATLAS_SIZE, height: atlas_height, data: text.atlas.data };
+    scene.atlas = crate::Atlas {
+        width: ATLAS_SIZE,
+        height: atlas_height,
+        data: text.atlas.data,
+    };
 }

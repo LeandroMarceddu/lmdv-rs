@@ -5,7 +5,8 @@
 
 use crate::runtime::ElementInfo;
 use crate::{
-    Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, Span, TextEdit, TextStyle, col, el, text, text_input,
+    Cx, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, Span, TextEdit, TextStyle, col, el,
+    text, text_input,
 };
 
 fn style() -> TextStyle {
@@ -37,7 +38,10 @@ fn line_shift(end: bool) -> KeyEvent {
             mods: Mods { cmd: true, shift: true, ..Mods::default() },
         }
     } else {
-        KeyEvent { key: if end { Key::End } else { Key::Home }, mods: Mods { shift: true, ..Mods::default() } }
+        KeyEvent {
+            key: if end { Key::End } else { Key::Home },
+            mods: Mods { shift: true, ..Mods::default() },
+        }
     }
 }
 
@@ -77,7 +81,13 @@ fn shift_arrows_extend_shrink_repeat_and_cross_anchor_on_plain_selectable_text()
             .on_selection_change(|s: &mut State, change, _| {
                 s.selection_events.push(change.selection().map(|sel| sel.text().to_owned()));
             })
-            .child(text("hello world foo").key("t").font(style()).w(260.0).selectable(true))
+            .child(
+                text("hello world foo")
+                    .key("t")
+                    .font(style())
+                    .w(260.0)
+                    .selectable(true),
+            )
             .child(el().key("blank").w(260.0).h(40.0))
     }
 
@@ -391,18 +401,13 @@ fn shift_down_scrolls_viewport_and_crosses_unmounted_virtual_rows_without_caret_
                         .w_full()
                         .growth(crate::GrowthSpec::default())
                         .virtual_overscan(0.0, 0.0)
-                        .virtual_rows(
-                            30,
-                            24.0,
-                            |_: &State, i| format!("r{i}").into(),
-                            |_: &State, i| {
-                                text(format!("row {i:02} content"))
-                                    .key(format!("t{i}"))
-                                    .font(style())
-                                    .h(24.0)
-                                    .selectable(true)
-                            },
-                        ),
+                        .virtual_rows(30, 24.0, |_: &State, i| format!("r{i}").into(), |_: &State, i| {
+                            text(format!("row {i:02} content"))
+                                .key(format!("t{i}"))
+                                .font(style())
+                                .h(24.0)
+                                .selectable(true)
+                        }),
                 ),
         )
     }

@@ -50,21 +50,14 @@ impl LightRenderer {
         let field = texture(device, "field", fsz.0, fsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
         let arr = |label| {
             let t = texture(device, label, fsz.0, fsz.1, 2, Tf::Rgba16Float, st);
-            let v = t.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            });
+            let v = t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
             (t, v)
         };
         let (vis_tex, vis) = arr("vis");
         let (_, air) = arr("air");
         let smp = wgpu::BindingResource::Sampler(sampler);
         let field_bg = bind(device, field_bgl, [frame.as_entire_binding(), prims.as_entire_binding(), tv(&field)]);
-        let shadow_bg = bind(
-            device,
-            shadow_bgl,
-            [frame.as_entire_binding(), lights.as_entire_binding(), tv(&field), smp, tv(&gb0), tv(&vis), tv(&air)],
-        );
+        let shadow_bg = bind(device, shadow_bgl, [frame.as_entire_binding(), lights.as_entire_binding(), tv(&field), smp, tv(&gb0), tv(&vis), tv(&air)]);
         Targets { vis_tex, gb0, gb1, field, vis, air, field_bg, shadow_bg, gi: None }
     }
 
@@ -74,16 +67,11 @@ impl LightRenderer {
             return;
         }
         use wgpu::TextureFormat as Tf;
-        let st =
-            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let st = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let gsz = self.gi_size;
-        let scene_emit =
-            texture(device, "gi emit", gsz.0, gsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
-        let scene_occ =
-            texture(device, "gi occ", gsz.0, gsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
-        let level = |label| {
-            texture(device, label, gsz.0 * 2, gsz.1 * 2, 1, Tf::Rgba16Float, st).create_view(&Default::default())
-        };
+        let scene_emit = texture(device, "gi emit", gsz.0, gsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
+        let scene_occ = texture(device, "gi occ", gsz.0, gsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
+        let level = |label| texture(device, label, gsz.0 * 2, gsz.1 * 2, 1, Tf::Rgba16Float, st).create_view(&Default::default());
         let levels: Vec<wgpu::TextureView> = (0..CASCADES).map(|_| level("cascade")).collect();
         let fluence = texture(device, "fluence", gsz.0, gsz.1, 1, Tf::Rgba16Float, st).create_view(&Default::default());
         let (t, black) = (&self.t, &self.black);
@@ -96,45 +84,22 @@ impl LightRenderer {
                 bind(
                     device,
                     &self.cascade_bgl,
-                    [
-                        self.cascade_u[n].as_entire_binding(),
-                        tv(&scene_emit),
-                        tv(&scene_occ),
-                        tv(&t.field),
-                        smp.clone(),
-                        tv(upper),
-                        tv(&levels[n]),
-                        tv(&t.gb0),
-                    ],
+                    [self.cascade_u[n].as_entire_binding(), tv(&scene_emit), tv(&scene_occ), tv(&t.field), smp.clone(), tv(upper), tv(&levels[n]), tv(&t.gb0)],
                 )
             })
             .collect();
         let fluence_bg = bind(device, &self.fluence_bgl, [tv(&levels[0]), tv(&fluence)]);
         let own = vec![black.clone(); CASCADES as usize];
-        self.t.gi = Some(GiTargets {
-            scene_emit,
-            scene_occ,
-            levels,
-            own,
-            fluence,
-            cascade_bgs,
-            own_bgs: Vec::new(),
-            fluence_bg,
-        });
+        self.t.gi = Some(GiTargets { scene_emit, scene_occ, levels, own, fluence, cascade_bgs, own_bgs: Vec::new(), fluence_bg });
     }
 
     /// The per-level textures for `inspect`, made the first time it's on with GI.
     pub(crate) fn own_targets(&mut self, device: &wgpu::Device) {
         let Some(g) = self.t.gi.as_ref().filter(|g| g.own_bgs.is_empty()) else { return };
-        let st =
-            wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+        let st = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let (gw, gh) = (self.gi_size.0 * 2, self.gi_size.1 * 2);
-        let own: Vec<wgpu::TextureView> = (0..CASCADES)
-            .map(|_| {
-                texture(device, "cascade own", gw, gh, 1, wgpu::TextureFormat::Rgba16Float, st)
-                    .create_view(&Default::default())
-            })
-            .collect();
+        let own: Vec<wgpu::TextureView> =
+            (0..CASCADES).map(|_| texture(device, "cascade own", gw, gh, 1, wgpu::TextureFormat::Rgba16Float, st).create_view(&Default::default())).collect();
         let t = &self.t;
         let smp = wgpu::BindingResource::Sampler(&self.sampler);
         let own_bgs = (0..CASCADES as usize)
@@ -143,16 +108,7 @@ impl LightRenderer {
                 bind(
                     device,
                     &self.cascade_bgl,
-                    [
-                        self.own_u[n].as_entire_binding(),
-                        tv(&g.scene_emit),
-                        tv(&g.scene_occ),
-                        tv(&t.field),
-                        smp.clone(),
-                        tv(&self.black),
-                        tv(&own[n]),
-                        tv(&t.gb0),
-                    ],
+                    [self.own_u[n].as_entire_binding(), tv(&g.scene_emit), tv(&g.scene_occ), tv(&t.field), smp.clone(), tv(&self.black), tv(&own[n]), tv(&t.gb0)],
                 )
             })
             .collect();
@@ -165,10 +121,6 @@ impl LightRenderer {
     /// After `prims` was reallocated: rebuild only the bind groups that bind it.
     pub(crate) fn rebind_prims(&mut self, device: &wgpu::Device) {
         self.gbuf_bg = bind(device, &self.gbuf_bgl, [self.frame.as_entire_binding(), self.prims.as_entire_binding()]);
-        self.t.field_bg = bind(
-            device,
-            &self.field_bgl,
-            [self.frame.as_entire_binding(), self.prims.as_entire_binding(), tv(&self.t.field)],
-        );
+        self.t.field_bg = bind(device, &self.field_bgl, [self.frame.as_entire_binding(), self.prims.as_entire_binding(), tv(&self.t.field)]);
     }
 }

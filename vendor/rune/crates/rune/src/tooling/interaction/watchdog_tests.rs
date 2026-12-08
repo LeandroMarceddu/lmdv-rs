@@ -10,9 +10,7 @@ const REST_NS: u64 = REST.as_nanos() as u64;
 const AFTER_US: u32 = AFTER_MS * 1000;
 const HURRY_US: u32 = HURRY_MS * 1000;
 
-fn running(seq: u64, start: u64) -> Option<Running> {
-    Some(Running { seq, start, after_us: AFTER_US })
-}
+fn running(seq: u64, start: u64) -> Option<Running> { Some(Running { seq, start, after_us: AFTER_US }) }
 
 fn look(watch: &mut Watch, frame: Option<Running>, now: u64) -> Effect {
     match step(watch, Event::Look { frame, now }) {
@@ -21,30 +19,20 @@ fn look(watch: &mut Watch, frame: Option<Running>, now: u64) -> Effect {
     }
 }
 
-fn taken(watch: &mut Watch, seq: u64, now: u64) {
-    assert!(step(watch, Event::Taken { seq, now }).is_empty());
-}
+fn taken(watch: &mut Watch, seq: u64, now: u64) { assert!(step(watch, Event::Taken { seq, now }).is_empty()); }
 
-fn sampling(seq: u64, taken: usize, due: u64) -> Watch {
-    Watch::Sampling(Progress { seq, taken, due })
-}
+fn sampling(seq: u64, taken: usize, due: u64) -> Watch { Watch::Sampling(Progress { seq, taken, due }) }
 
 #[test]
 fn a_frame_is_sampled_once_old_enough_and_then_every_few_ms() {
     let mut watch = Watch::Unarmed;
     assert_eq!(look(&mut watch, running(1, 100 * MS), 103 * MS), Effect::Sleep(Duration::from_millis(9)));
     assert_eq!(watch, Watch::Waiting { seq: 1, due: 112 * MS });
-    assert_eq!(
-        look(&mut watch, running(1, 100 * MS), 112 * MS),
-        Effect::Sample { seq: 1, start: 100 * MS, at: 112 * MS }
-    );
+    assert_eq!(look(&mut watch, running(1, 100 * MS), 112 * MS), Effect::Sample { seq: 1, start: 100 * MS, at: 112 * MS });
     taken(&mut watch, 1, 113 * MS);
     assert_eq!(watch, sampling(1, 1, 113 * MS + EVERY_NS));
     assert_eq!(look(&mut watch, running(1, 100 * MS), 114 * MS), Effect::Sleep(Duration::from_millis(3)));
-    assert_eq!(
-        look(&mut watch, running(1, 100 * MS), 117 * MS),
-        Effect::Sample { seq: 1, start: 100 * MS, at: 117 * MS }
-    );
+    assert_eq!(look(&mut watch, running(1, 100 * MS), 117 * MS), Effect::Sample { seq: 1, start: 100 * MS, at: 117 * MS });
 }
 
 #[test]
@@ -54,20 +42,13 @@ fn hurry_brings_a_waiting_frame_forward_but_not_a_sampling_one() {
     look(&mut watch, running(1, 100 * MS), 101 * MS);
     assert_eq!(look(&mut watch, hurried, 104 * MS), Effect::Sample { seq: 1, start: 100 * MS, at: 104 * MS });
     taken(&mut watch, 1, 104 * MS);
-    assert_eq!(
-        look(&mut watch, hurried, 105 * MS),
-        Effect::Sleep(Duration::from_millis(3)),
-        "sampling keeps its own pace"
-    );
+    assert_eq!(look(&mut watch, hurried, 105 * MS), Effect::Sleep(Duration::from_millis(3)), "sampling keeps its own pace");
 }
 
 #[test]
 fn a_frame_armed_while_sampling_waits_its_own_age() {
     let mut watch = Watch::Unarmed;
-    assert_eq!(
-        look(&mut watch, running(1, 100 * MS), 120 * MS),
-        Effect::Sample { seq: 1, start: 100 * MS, at: 120 * MS }
-    );
+    assert_eq!(look(&mut watch, running(1, 100 * MS), 120 * MS), Effect::Sample { seq: 1, start: 100 * MS, at: 120 * MS });
     // Frame 2 starts while frame 1's sample is in flight; the sample still lands on frame 1.
     taken(&mut watch, 1, 121 * MS);
     assert_eq!(look(&mut watch, running(2, 121 * MS), 122 * MS), Effect::Sleep(Duration::from_millis(11)));
@@ -76,13 +57,7 @@ fn a_frame_armed_while_sampling_waits_its_own_age() {
 
 #[test]
 fn a_sample_answering_an_older_frame_changes_nothing() {
-    for mut watch in [
-        Watch::Unarmed,
-        Watch::Waiting { seq: 3, due: 9 },
-        sampling(3, 2, 9),
-        Watch::Quiet { since: 9, left: None },
-        Watch::Parked { left: None },
-    ] {
+    for mut watch in [Watch::Unarmed, Watch::Waiting { seq: 3, due: 9 }, sampling(3, 2, 9), Watch::Quiet { since: 9, left: None }, Watch::Parked { left: None }] {
         let before = watch;
         taken(&mut watch, 1, 100 * MS);
         assert_eq!(watch, before);
@@ -147,27 +122,15 @@ fn a_frame_change_between_reads_never_sleeps_on_the_older_frames_cap() {
 fn a_frame_replaced_mid_look_is_sampled_at_17_ms_of_a_20_ms_stall() {
     let mut watch = sampling(1, 3, 0);
     refused_at_13_ms(&mut watch);
-    assert_eq!(
-        look(&mut watch, running(2, B), B + 13 * MS),
-        Effect::Sleep(Duration::from_millis(4)),
-        "not the 8 ms idle poll, to 21 ms"
-    );
-    assert_eq!(
-        look(&mut watch, running(2, B), B + 17 * MS),
-        Effect::Sample { seq: 2, start: B, at: B + 17 * MS },
-        "before the stall ends at 20 ms"
-    );
+    assert_eq!(look(&mut watch, running(2, B), B + 13 * MS), Effect::Sleep(Duration::from_millis(4)), "not the 8 ms idle poll, to 21 ms");
+    assert_eq!(look(&mut watch, running(2, B), B + 17 * MS), Effect::Sample { seq: 2, start: B, at: B + 17 * MS }, "before the stall ends at 20 ms");
 }
 
 #[test]
 fn a_sample_taken_while_the_ui_stalls_in_arm_is_filed_under_the_new_frame() {
     // `arm` has moved `SEQ` to 2 and stalled before storing `START`: `still` holds for A's start.
     let mut watch = sampling(1, 3, 0);
-    assert_eq!(
-        look(&mut watch, running(2, A), B + 17 * MS),
-        Effect::Sample { seq: 2, start: A, at: B + 17 * MS },
-        "under the number `disarm` will collect"
-    );
+    assert_eq!(look(&mut watch, running(2, A), B + 17 * MS), Effect::Sample { seq: 2, start: A, at: B + 17 * MS }, "under the number `disarm` will collect");
     taken(&mut watch, 2, B + 17 * MS);
     // `arm` finishes at 19 ms; the frame ends at 20 ms and collects sequence 2.
     assert_eq!(look(&mut watch, running(2, B + 19 * MS), B + 19 * MS), Effect::Sleep(Duration::from_millis(2)));
@@ -180,11 +143,7 @@ fn a_number_read_before_its_start_lands_keeps_its_progress_through_a_quiet_look(
     let mut watch = sampling(1, 3, 0);
     refused_at_13_ms(&mut watch);
     assert_eq!(look(&mut watch, None, B + 13 * MS), Effect::Sleep(IDLE_POLL));
-    assert_eq!(
-        look(&mut watch, running(2, B + 14 * MS), B + 21 * MS),
-        Effect::Sample { seq: 2, start: B + 14 * MS, at: B + 21 * MS },
-        "the 4 ms retry is already due"
-    );
+    assert_eq!(look(&mut watch, running(2, B + 14 * MS), B + 21 * MS), Effect::Sample { seq: 2, start: B + 14 * MS, at: B + 21 * MS }, "the 4 ms retry is already due");
 }
 
 /// The loop on `dev` before the machine, line for line, given the values it read.
@@ -203,12 +162,8 @@ impl Dev {
             return if now - quiet < REST_NS { Effect::Sleep(IDLE_POLL) } else { Effect::Park };
         }
         self.quiet_since = None;
-        if seq != self.seen {
-            (self.seen, self.taken) = (seq, 0);
-        }
-        if self.taken == 0 {
-            self.next = start + u64::from(after_us) * 1000;
-        }
+        if seq != self.seen { (self.seen, self.taken) = (seq, 0); }
+        if self.taken == 0 { self.next = start + u64::from(after_us) * 1000; }
         if now < self.next || self.taken >= MOST {
             return Effect::Sleep(if self.taken >= MOST { IDLE_POLL } else { Duration::from_nanos(self.next - now) });
         }
@@ -224,11 +179,7 @@ impl Dev {
 #[derive(Clone, Copy, Debug)]
 enum Letter {
     /// A look read these values, in any combination two frames could leave. No frame is 0.
-    See {
-        start: u64,
-        seq: u64,
-        after_us: u32,
-    },
+    See { start: u64, seq: u64, after_us: u32 },
     Pass(u64),
     /// The sample in flight ended.
     Finish,
@@ -275,20 +226,11 @@ struct World {
 }
 
 impl World {
-    fn new() -> Self {
-        Self {
-            watch: Watch::Unarmed,
-            dev: Dev { seen: 0, taken: 0, next: 0, quiet_since: None },
-            now: 1000,
-            in_flight: None,
-        }
-    }
+    fn new() -> Self { Self { watch: Watch::Unarmed, dev: Dev { seen: 0, taken: 0, next: 0, quiet_since: None }, now: 1000, in_flight: None } }
 
     fn after(letters: &[Letter]) -> Self {
         let mut world = Self::new();
-        for &letter in letters {
-            world.apply(letter, letters, &mut Reached::default());
-        }
+        for &letter in letters { world.apply(letter, letters, &mut Reached::default()); }
         world
     }
 
@@ -304,25 +246,14 @@ impl World {
         }
         let progress = self.watch.progress(self.dev.seen);
         assert_eq!(progress.map_or(0, |p| p.taken), self.dev.taken, "taken differs after {path:?}");
-        if let Some(progress) = progress {
-            assert_eq!(progress.due, self.dev.next, "next differs after {path:?}");
-        }
+        if let Some(progress) = progress { assert_eq!(progress.due, self.dev.next, "next differs after {path:?}"); }
     }
 
     fn see(&mut self, start: u64, seq: u64, after_us: u32, path: &[Letter], reached: &mut Reached) {
         let frame = (start != 0).then_some(Running { seq, start, after_us });
-        if frame.is_some()
-            && matches!(self.watch, Watch::Quiet { .. } | Watch::Parked { .. })
-            && self.watch.progress(seq).is_some()
-        {
-            reached.resumed = true;
-        }
+        if frame.is_some() && matches!(self.watch, Watch::Quiet { .. } | Watch::Parked { .. }) && self.watch.progress(seq).is_some() { reached.resumed = true; }
         let effect = look(&mut self.watch, frame, self.now);
-        assert_eq!(
-            effect,
-            self.dev.look(start, seq, after_us, self.now),
-            "the old loop decided otherwise after {path:?}"
-        );
+        assert_eq!(effect, self.dev.look(start, seq, after_us, self.now), "the old loop decided otherwise after {path:?}");
         match effect {
             Effect::Sample { seq, .. } => {
                 assert!(frame.is_some(), "sampled with no frame after {path:?}");
@@ -332,9 +263,7 @@ impl World {
             Effect::Park => assert!(frame.is_none(), "parked through a running frame after {path:?}"),
             Effect::Sleep(wait) => {
                 assert!(wait > Duration::ZERO, "a zero sleep spins, after {path:?}");
-                if self.dev.taken >= MOST {
-                    reached.full = true;
-                }
+                if self.dev.taken >= MOST { reached.full = true; }
             }
         }
         assert!(self.dev.taken <= MOST, "too many samples after {path:?}");
@@ -362,15 +291,11 @@ fn walk(world: World, depth: usize, path: &mut Vec<Letter>, reached: &mut Reache
             Letter::See { .. } => world.in_flight.is_none(),
             Letter::Pass(_) => true,
         };
-        if !allowed {
-            continue;
-        }
+        if !allowed { continue; }
         path.push(letter);
         let mut next = world;
         next.apply(letter, path, reached);
-        if depth > 1 {
-            walk(next, depth - 1, path, reached);
-        }
+        if depth > 1 { walk(next, depth - 1, path, reached); }
         path.pop();
     }
 }
@@ -379,9 +304,7 @@ fn walk(world: World, depth: usize, path: &mut Vec<Letter>, reached: &mut Reache
 fn every_short_sequence_of_reads_matches_the_old_loop() {
     let mut reached = Reached::default();
     walk(World::new(), 7, &mut Vec::new(), &mut reached);
-    assert!(
-        reached.waiting && reached.sampling && reached.quiet && reached.parked && reached.sampled && reached.resumed
-    );
+    assert!(reached.waiting && reached.sampling && reached.quiet && reached.parked && reached.sampled && reached.resumed);
 }
 
 #[test]
@@ -405,9 +328,7 @@ fn every_sequence_from_a_sample_in_flight_matches_the_old_loop() {
 #[test]
 fn every_sequence_from_a_nearly_full_frame_matches_the_old_loop() {
     let mut letters = vec![Letter::Pass(13 * MS)];
-    for _ in 0..MOST - 1 {
-        letters.extend([SEE_1, Letter::Finish, Letter::Pass(5 * MS)]);
-    }
+    for _ in 0..MOST - 1 { letters.extend([SEE_1, Letter::Finish, Letter::Pass(5 * MS)]); }
     let world = World::after(&letters);
     assert!(matches!(world.watch, Watch::Sampling(Progress { taken, .. }) if taken == MOST - 1));
     let mut reached = Reached::default();
@@ -447,24 +368,12 @@ impl Memory {
 struct Recorder(RefCell<Vec<Write>>);
 
 impl Frames for Recorder {
-    fn start(&self) -> u64 {
-        unreachable!("begin only writes")
-    }
-    fn seq(&self) -> u64 {
-        unreachable!("begin only writes")
-    }
-    fn after_us(&self) -> u32 {
-        unreachable!("begin only writes")
-    }
-    fn next_seq(&self) {
-        self.0.borrow_mut().push(Write::NextSeq);
-    }
-    fn set_after_us(&self, us: u32) {
-        self.0.borrow_mut().push(Write::AfterUs(us));
-    }
-    fn set_start(&self, ns: u64) {
-        self.0.borrow_mut().push(Write::Start(ns));
-    }
+    fn start(&self) -> u64 { unreachable!("begin only writes") }
+    fn seq(&self) -> u64 { unreachable!("begin only writes") }
+    fn after_us(&self) -> u32 { unreachable!("begin only writes") }
+    fn next_seq(&self) { self.0.borrow_mut().push(Write::NextSeq); }
+    fn set_after_us(&self, us: u32) { self.0.borrow_mut().push(Write::AfterUs(us)); }
+    fn set_start(&self, ns: u64) { self.0.borrow_mut().push(Write::Start(ns)); }
 }
 
 /// Memory where the writes scheduled before each read land as that read happens.
@@ -480,9 +389,7 @@ impl Scripted<'_> {
     fn read(&self) -> Memory {
         let mut memory = self.memory.get();
         let upto = self.landed_by[self.reads.get()];
-        for &write in &self.writes[self.landed.get()..upto] {
-            memory.apply(write);
-        }
+        for &write in &self.writes[self.landed.get()..upto] { memory.apply(write); }
         self.landed.set(upto);
         self.reads.set(self.reads.get() + 1);
         self.memory.set(memory);
@@ -491,45 +398,27 @@ impl Scripted<'_> {
 }
 
 impl Frames for Scripted<'_> {
-    fn start(&self) -> u64 {
-        self.read().start
-    }
-    fn seq(&self) -> u64 {
-        self.read().seq
-    }
-    fn after_us(&self) -> u32 {
-        self.read().after_us
-    }
-    fn next_seq(&self) {
-        unreachable!("a look only reads")
-    }
-    fn set_after_us(&self, _: u32) {
-        unreachable!("a look only reads")
-    }
-    fn set_start(&self, _: u64) {
-        unreachable!("a look only reads")
-    }
+    fn start(&self) -> u64 { self.read().start }
+    fn seq(&self) -> u64 { self.read().seq }
+    fn after_us(&self) -> u32 { self.read().after_us }
+    fn next_seq(&self) { unreachable!("a look only reads") }
+    fn set_after_us(&self, _: u32) { unreachable!("a look only reads") }
+    fn set_start(&self, _: u64) { unreachable!("a look only reads") }
 }
 
 /// `arm`'s stores on `dev`, in its order.
-fn dev_arm(now: u64) -> [Write; 3] {
-    [Write::NextSeq, Write::AfterUs(AFTER_US), Write::Start(now)]
-}
+fn dev_arm(now: u64) -> [Write; 3] { [Write::NextSeq, Write::AfterUs(AFTER_US), Write::Start(now)] }
 
 /// The loop's reads on `dev`, in its order, each after the writes scheduled before it.
 fn dev_reads(mut memory: Memory, writes: &[Write], landed_by: [usize; 3]) -> (u64, u64, u32) {
     let mut landed = 0;
     let mut land = |memory: &mut Memory, upto: usize| {
-        for &write in &writes[landed..upto] {
-            memory.apply(write);
-        }
+        for &write in &writes[landed..upto] { memory.apply(write); }
         landed = upto;
     };
     land(&mut memory, landed_by[0]);
     let start = memory.start;
-    if start == 0 {
-        return (0, 0, 0);
-    }
+    if start == 0 { return (0, 0, 0); }
     land(&mut memory, landed_by[1]);
     let seq = memory.seq;
     land(&mut memory, landed_by[2]);
@@ -544,14 +433,11 @@ enum Program {
 }
 
 fn writes_of(program: &[Program], arm: &[Write]) -> Vec<Write> {
-    program
-        .iter()
-        .flat_map(|step| match step {
-            Program::Arm => arm.to_vec(),
-            Program::Disarm => vec![Write::Start(0)],
-            Program::Hurry => vec![Write::Hurry],
-        })
-        .collect()
+    program.iter().flat_map(|step| match step {
+        Program::Arm => arm.to_vec(),
+        Program::Disarm => vec![Write::Start(0)],
+        Program::Hurry => vec![Write::Hurry],
+    }).collect()
 }
 
 #[test]
@@ -568,11 +454,7 @@ fn every_write_landing_between_a_looks_reads_matches_the_old_reads() {
         &[Program::Arm, Program::Disarm],
         &[Program::Arm, Program::Hurry],
     ];
-    let memories = [
-        Memory { seq: 1, start: OLD, after_us: AFTER_US },
-        Memory { seq: 1, start: OLD, after_us: HURRY_US },
-        Memory { seq: 1, start: 0, after_us: AFTER_US },
-    ];
+    let memories = [Memory { seq: 1, start: OLD, after_us: AFTER_US }, Memory { seq: 1, start: OLD, after_us: HURRY_US }, Memory { seq: 1, start: 0, after_us: AFTER_US }];
     let now = NEW + 13 * MS;
     let seeds = [
         (Watch::Unarmed, Dev { seen: 0, taken: 0, next: 0, quiet_since: None }),
@@ -589,30 +471,14 @@ fn every_write_landing_between_a_looks_reads_matches_the_old_reads() {
                 for second in first..=real.len() {
                     for third in second..=real.len() {
                         let landed_by = [first, second, third];
-                        let scripted = Scripted {
-                            memory: Cell::new(memory),
-                            writes: &real,
-                            landed_by,
-                            landed: Cell::new(0),
-                            reads: Cell::new(0),
-                        };
+                        let scripted = Scripted { memory: Cell::new(memory), writes: &real, landed_by, landed: Cell::new(0), reads: Cell::new(0) };
                         let frame = super::look(&scripted);
                         let (start, seq, after_us) = dev_reads(memory, &reference, landed_by);
                         let context = format!("{memory:?} {program:?} {landed_by:?}");
-                        assert_eq!(
-                            frame,
-                            (start != 0).then_some(Running { seq, start, after_us }),
-                            "the reads differ: {context}"
-                        );
-                        if start == OLD && seq == 2 {
-                            mixed = true;
-                        }
+                        assert_eq!(frame, (start != 0).then_some(Running { seq, start, after_us }), "the reads differ: {context}");
+                        if start == OLD && seq == 2 { mixed = true; }
                         for (mut watch, mut dev) in seeds {
-                            assert_eq!(
-                                look(&mut watch, frame, now),
-                                dev.look(start, seq, after_us, now),
-                                "the decision differs: {context}"
-                            );
+                            assert_eq!(look(&mut watch, frame, now), dev.look(start, seq, after_us, now), "the decision differs: {context}");
                         }
                     }
                 }
@@ -629,13 +495,9 @@ fn raw(id: u64) -> Raw {
     Raw { pcs, len: 1, waiting: false, cpu_us: id, images: 0 }
 }
 
-fn ids(stacks: &Stacks) -> Vec<u64> {
-    stacks.raw.iter().map(|r| r.cpu_us).collect()
-}
+fn ids(stacks: &Stacks) -> Vec<u64> { stacks.raw.iter().map(|r| r.cpu_us).collect() }
 
-fn was_taken(taken: &AtomicBool) -> bool {
-    taken.load(Ordering::Acquire)
-}
+fn was_taken(taken: &AtomicBool) -> bool { taken.load(Ordering::Acquire) }
 
 /// The real capture path, over a stop that finds `sample`.
 fn captured(caught: &Caught, taken: &AtomicBool, seq: u64, at: u64, sample: Raw) {
@@ -671,22 +533,14 @@ fn a_real_thread_ending_its_frame_as_it_resumes_finds_the_stack() {
     std::thread::scope(|scope| {
         scope.spawn(move || {
             ready.send(Target::current().unwrap()).unwrap();
-            while !end.load(Ordering::Acquire) {
-                std::hint::spin_loop();
-            }
+            while !end.load(Ordering::Acquire) { std::hint::spin_loop(); }
             finished.send(collected(caught, taken, || 7).as_ref().map(ids)).unwrap();
         });
         let target: Target = got.recv().unwrap();
         let mut found = None;
         capture(caught, taken, 7, 1, |stopped| {
             // `end` is set while the thread is stopped, so it ends the frame the moment it resumes.
-            let sample = target.sample(
-                || {
-                    end.store(true, Ordering::Release);
-                    true
-                },
-                stopped,
-            );
+            let sample = target.sample(|| { end.store(true, Ordering::Release); true }, stopped);
             found = Some(on_finished.recv_timeout(Duration::from_secs(30)).expect("the thread ended its frame"));
             sample
         });
@@ -722,44 +576,22 @@ fn a_disarm_finishes_while_naming_is_paused() {
         // Released before any assert, so a failure fails rather than hangs.
         release.send(()).unwrap();
         let names = namer.join().unwrap();
-        assert_eq!(
-            finished.expect("disarm waited on naming"),
-            Some(vec![33]),
-            "the raw sample belongs to its own frame"
-        );
+        assert_eq!(finished.expect("disarm waited on naming"), Some(vec![33]), "the raw sample belongs to its own frame");
         assert_eq!(names.stack.first().map(|n| &**n), Some("app::11"));
     });
 }
 
-fn frame_named(name: &str) -> Frame {
-    Frame { name: name.into(), app: true }
-}
+fn frame_named(name: &str) -> Frame { Frame { name: name.into(), app: true } }
 
-fn names_of(frames: &[Frame]) -> Vec<&str> {
-    frames.iter().map(|f| &*f.name).collect()
-}
+fn names_of(frames: &[Frame]) -> Vec<&str> { frames.iter().map(|f| &*f.name).collect() }
 
 #[test]
 fn a_sample_is_named_while_its_images_are_still_loaded() {
     let mut symbols = Symbols::default();
     let mut lookups = 0;
-    let frames = symbols.frames(
-        &raw(0x40),
-        || 0,
-        |_| {
-            lookups += 1;
-            frame_named("app::work")
-        },
-    );
+    let frames = symbols.frames(&raw(0x40), || 0, |_| { lookups += 1; frame_named("app::work") });
     assert_eq!(names_of(&frames), ["app::work"]);
-    let frames = symbols.frames(
-        &raw(0x40),
-        || 0,
-        |_| {
-            lookups += 1;
-            frame_named("app::work")
-        },
-    );
+    let frames = symbols.frames(&raw(0x40), || 0, |_| { lookups += 1; frame_named("app::work") });
     assert_eq!((names_of(&frames), lookups), (vec!["app::work"], 1), "remembered");
 }
 
@@ -776,14 +608,7 @@ fn an_address_whose_image_was_unloaded_since_the_sample_stays_unresolved() {
 #[test]
 fn an_unload_during_the_lookups_leaves_the_sample_unresolved() {
     let (mut symbols, generation) = (Symbols::default(), Cell::new(0));
-    let frames = symbols.frames(
-        &raw(0x40),
-        || generation.get(),
-        |_| {
-            generation.set(1);
-            frame_named("app::replaced")
-        },
-    );
+    let frames = symbols.frames(&raw(0x40), || generation.get(), |_| { generation.set(1); frame_named("app::replaced") });
     assert_eq!(names_of(&frames), ["0x40"]);
 }
 
@@ -800,9 +625,7 @@ fn an_unload_forgets_remembered_names() {
 #[test]
 fn a_frame_keeps_every_sample_up_to_the_cap_and_a_new_frame_replaces_them() {
     let (caught, taken) = (Caught::new(), AtomicBool::new(false));
-    for id in 0..MOST as u64 + 1 {
-        captured(&caught, &taken, 1, id, raw(id));
-    }
+    for id in 0..MOST as u64 + 1 { captured(&caught, &taken, 1, id, raw(id)); }
     assert_eq!(ids(&caught.collect(1).unwrap()), (0..MOST as u64).collect::<Vec<_>>());
     captured(&caught, &taken, 2, 9, raw(9));
     assert_eq!(ids(&caught.collect(2).unwrap()), [9]);
@@ -816,10 +639,7 @@ fn a_sample_round_trips_through_the_store() {
     pcs[..3].copy_from_slice(&[10, 20, 30]);
     captured(&caught, &taken, 1, 77, Raw { pcs, len: 3, waiting: true, cpu_us: 5, images: 4 });
     let stacks = caught.collect(1).unwrap();
-    assert_eq!(
-        (stacks.raw[0].pcs, stacks.raw[0].len, stacks.raw[0].waiting, stacks.raw[0].cpu_us, stacks.raw[0].images),
-        (pcs, 3, true, 5, 4)
-    );
+    assert_eq!((stacks.raw[0].pcs, stacks.raw[0].len, stacks.raw[0].waiting, stacks.raw[0].cpu_us, stacks.raw[0].images), (pcs, 3, true, 5, 4));
     captured(&caught, &taken, 1, 90_077, raw(6));
     assert_eq!(caught.collect(1).unwrap().cpu_share, Some(1.0 / 90.0), "stamped with each look's clock");
     assert!(was_taken(&taken));
@@ -842,9 +662,7 @@ impl DevSamples {
     }
 
     fn disarm(&mut self, seq: u64) -> Option<Vec<u64>> {
-        if !std::mem::take(&mut self.taken) {
-            return None;
-        }
+        if !std::mem::take(&mut self.taken) { return None; }
         let samples: Vec<u64> = self.samples.drain(..).filter(|(s, _)| *s == seq).map(|(_, s)| s).collect();
         (!samples.is_empty()).then_some(samples)
     }
@@ -853,11 +671,7 @@ impl DevSamples {
 #[test]
 fn every_short_run_of_frames_collects_what_the_old_store_did() {
     #[derive(Clone, Copy, Debug)]
-    enum Move {
-        Arm,
-        Capture,
-        Disarm,
-    }
+    enum Move { Arm, Capture, Disarm }
     const MOVES: [Move; 3] = [Move::Arm, Move::Capture, Move::Disarm];
     let (mut kept, mut empty) = (false, false);
     for length in 1..=8u32 {

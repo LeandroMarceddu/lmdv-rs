@@ -38,6 +38,7 @@ impl Hasher for PtrHasher {
 #[derive(Default)]
 pub(super) struct Dirs(HashMap<usize, Option<Direction>, BuildHasherDefault<PtrHasher>>);
 
+#[cfg(test)]
 enum DirWork<'a> {
     Enter(&'a [Block]),
     Visit(&'a Block),
@@ -46,6 +47,7 @@ enum DirWork<'a> {
 }
 
 impl Dirs {
+    #[cfg(test)]
     pub(super) fn new(blocks: &[Block]) -> Self {
         let mut map: HashMap<usize, Option<Direction>, BuildHasherDefault<PtrHasher>> =
             HashMap::with_capacity_and_hasher(blocks.len() * 2, BuildHasherDefault::default());
@@ -98,6 +100,7 @@ impl Dirs {
         self.0.get(&(std::ptr::from_ref(b) as usize)).copied().flatten()
     }
 
+    #[cfg(test)]
     #[inline]
     pub(super) fn of_slice(&self, blocks: &[Block]) -> Option<Direction> {
         blocks.iter().find_map(|b| self.of(b))
@@ -110,7 +113,7 @@ pub(super) fn inline_dir(inl: &Inline) -> Option<Direction> {
         return None;
     }
     let mut at = 0;
-    for r in units(inl).into_iter().chain([inl.text.len()..inl.text.len()]) {
+    for r in units(inl).into_iter().chain(std::iter::once(inl.text.len()..inl.text.len())) {
         if let Some(d) = inl.text.get(at..r.start).and_then(Direction::of) {
             return Some(d);
         }
@@ -149,12 +152,7 @@ pub(super) fn shows_address(inl: &Inline, a: usize, b: usize, url: &str) -> bool
 /// link whose text is its address.
 fn units(inl: &Inline) -> Vec<Range<usize>> {
     let mut out: Vec<Range<usize>> = Vec::new();
-    let mut code: Vec<Range<usize>> = inl
-        .spans
-        .iter()
-        .filter(|s| matches!(s.2, Style::Code | Style::CodePad | Style::Math))
-        .map(|s| s.0..s.1)
-        .collect();
+    let mut code: Vec<Range<usize>> = inl.spans.iter().filter(|s| matches!(s.2, Style::Code | Style::CodePad | Style::Math)).map(|s| s.0..s.1).collect();
     code.sort_by_key(|r| r.start);
     for r in code {
         match out.last_mut() {

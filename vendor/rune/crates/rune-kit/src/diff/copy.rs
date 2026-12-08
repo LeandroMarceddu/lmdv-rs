@@ -10,16 +10,11 @@ use super::model::Side;
 pub(super) enum CopySide {
     Idle(Side),
     /// The cells whose code the pointer is over now (never empty), and the side they copy.
-    Hovering {
-        cells: Vec<(Side, String)>,
-        side: Side,
-    },
+    Hovering { cells: Vec<(Side, String)>, side: Side },
 }
 
 impl Default for CopySide {
-    fn default() -> Self {
-        CopySide::Idle(Side::New)
-    }
+    fn default() -> Self { CopySide::Idle(Side::New) }
 }
 
 impl CopySide {

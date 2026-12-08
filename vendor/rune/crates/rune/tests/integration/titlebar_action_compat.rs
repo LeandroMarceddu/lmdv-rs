@@ -12,8 +12,7 @@ fn classify_titlebar_action(action: TitlebarAction) -> &'static str {
 #[test]
 fn titlebar_action_exhaustive_match_compiles_and_resize_uses_separate_accessor() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .child(el().key("bar").size(200.0, 40.0).window_drag())
             .child(el().key("edge").size(200.0, 40.0).window_resize(ResizeEdge::SouthEast))
     }

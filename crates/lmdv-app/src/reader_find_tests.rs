@@ -521,6 +521,183 @@ fn a_selection_that_trims_to_nothing_opens_an_empty_query() {
     assert!(query.focused, "the field keeps the keyboard");
 }
 
+// ---- R-19: painted-box reveal --------------------------------------------
+
+fn capture_hit_batch(source: &str, query: &str) -> (Runtime<WindowState>, u32, String, rune::HighlightLayoutBatch) {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Painted", source);
+    let tab_id = active_tab(&state).id;
+    state.show_reader_find(query);
+    let key = active_tab(&state).view.reader_find.matches.len();
+    let key = highlight_key(key);
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let reader = slot.clone();
+    let query_key = key.clone();
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    runtime.update(move |_: &mut WindowState, tx| {
+        tx.read_highlights_after_layout(
+            crate::reader::ARTICLE_SCROLL_KEY,
+            [query_key],
+            move |_: &mut WindowState, batch, tx| {
+                *reader.borrow_mut() = Some(batch);
+                tx.live_only();
+            },
+        );
+    });
+    runtime.frame(0.0);
+    let batch = slot.borrow_mut().take().expect("the post-layout batch");
+    (runtime, tab_id, key, batch)
+}
+
+#[test]
+fn a_wrapped_match_centres_from_the_union_of_its_painted_lines() {
+    let query = "ALPHA BETA GAMMA DELTA EPSILON ZETA ETA THETA IOTA KAPPA LAMBDA MU NU XI OMICRON PI RHO SIGMA TAU";
+    let filler = "filler line for scrolling\n\n";
+    let source = format!(
+        "{}## Target\n\nleading words before the match {query} trailing words after it.\n{}",
+        filler.repeat(80),
+        filler.repeat(40)
+    );
+    let (mut runtime, _, _, batch) = capture_hit_batch(&source, query);
+    let hit = batch.highlights[0].as_ref().expect("the wrapped hit is painted");
+    let first = hit.lines[0];
+    let first_centre = first[1] + first[3] / 2.0;
+    let union_centre = (hit.top() + hit.bottom()) / 2.0;
+    assert!(hit.lines.len() >= 2, "the query wraps: {:#?}", hit.lines);
+    assert!(
+        (union_centre - first_centre).abs() > 1.0,
+        "the union is not the first line: {union_centre} vs {first_centre}"
+    );
+
+    runtime.update(|state, tx| state.reader_find_changed(tx));
+    settle(&mut runtime, 150);
+    let elements = runtime.elements();
+    let viewport = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some(crate::reader::ARTICLE_SCROLL_KEY))
+        .expect("the article viewport")
+        .rect;
+    let mark = elements.iter().find(|element| element.key.as_deref() == Some("hl-1")).expect("the current paint");
+    let centre = mark.rect[1] + mark.rect[3] / 2.0;
+    assert!(
+        (centre - (viewport[1] + viewport[3] / 2.0)).abs() < 1.0,
+        "the union of lines is centred: {centre}, first-line centre would be {first_centre}"
+    );
+}
+
+#[test]
+fn a_wide_tables_far_right_hit_centres_its_inner_scroller_only_on_the_find_path() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Wide", crate::table_ui::TABLE_SCENE_MARKDOWN);
+    state.show_reader_find("REF-2026-0001");
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    runtime.update(|state, tx| state.reader_find_changed(tx));
+    settle(&mut runtime, 20);
+
+    let elements = runtime.elements();
+    let scroll = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("scroll") && element.path.contains("/table-block-"))
+        .expect("the wide table's inner scroller");
+    let mark = elements.iter().find(|element| element.key.as_deref() == Some("hl-1")).expect("the current paint");
+    assert!(
+        ((mark.rect[0] + mark.rect[2] / 2.0) - (scroll.rect[0] + scroll.rect[2] / 2.0)).abs() < 1.0,
+        "R-19 centres the painted box in bN/scroll, not just past its 40 pt margin"
+    );
+
+    // A non-find reveal of the same far-right text keeps the renderer's 40 pt
+    // reveal margin: the find path does not change any other reveal path.
+    assert_eq!(lmdv_render::HORIZONTAL_REVEAL_MARGIN, 40.0);
+    let far = elements
+        .iter()
+        .find(|element| {
+            element.path.contains("/c5/") && element.key.as_deref().is_some_and(|key| key.starts_with("b2-text-"))
+        })
+        .expect("the far-right cell's text")
+        .key
+        .clone()
+        .expect("a key");
+    let mut plain = rune::Runtime::new(
+        WindowState::new(test_support::shared(&temp)),
+        view,
+        (1100.0, 760.0),
+        rune::Env::new(false, 2.0),
+    );
+    plain.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+    plain.state.open_synthetic("Plain", crate::table_ui::TABLE_SCENE_MARKDOWN);
+    plain.frame(0.0);
+    let scroll_key = plain
+        .elements()
+        .iter()
+        .find(|element| element.key.as_deref() == Some("scroll") && element.path.contains("/table-block-"))
+        .expect("the plain table's scroller")
+        .path
+        .clone();
+    plain.update(move |_, tx: &mut Tx| tx.scroll_into_view(far));
+    settle(&mut plain, 20);
+    let elements = plain.elements();
+    let scroller = elements.iter().find(|element| element.path == scroll_key).expect("the scroller");
+    let text = elements
+        .iter()
+        .find(|element| {
+            element.path.contains("/c5/") && element.key.as_deref().is_some_and(|key| key.starts_with("b2-text-"))
+        })
+        .expect("the revealed text");
+    let right_gap = scroller.rect[0] + scroller.rect[2] - (text.rect[0] + text.rect[2]);
+    assert!((right_gap - 40.0).abs() < 1.5, "a non-find reveal leaves HORIZONTAL_REVEAL_MARGIN: right gap {right_gap}");
+}
+
+#[test]
+fn a_first_frame_without_a_painted_hit_keeps_the_block_proxy_fallback() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Long", READER_MARKDOWN);
+    state.show_reader_find("Seven point one");
+    let tab_id = active_tab(&state).id;
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let reader = slot.clone();
+    let mut runtime = runtime(state);
+    runtime.frame(0.0);
+    // A key nothing paints yields the same `None` batch a first frame gets.
+    runtime.update(move |_: &mut WindowState, tx| {
+        tx.read_highlights_after_layout(
+            crate::reader::ARTICLE_SCROLL_KEY,
+            ["hl-999"],
+            move |_: &mut WindowState, batch, tx| {
+                *reader.borrow_mut() = Some(batch);
+                tx.live_only();
+            },
+        );
+    });
+    runtime.frame(0.0);
+    let batch = slot.borrow_mut().take().expect("the post-layout batch");
+    assert!(batch.highlights[0].is_none(), "no hit mounted yet");
+    assert!(active_tab(&runtime.state).view.reader_find.band.get().is_some(), "the block proxy was published");
+
+    let seq = active_tab(&runtime.state).view.reader_find.reveal_seq;
+    runtime.update(move |state, tx| state.apply_find_hit(tab_id, seq, "hl-1".to_owned(), batch, true, tx));
+    let probe = active_tab(&runtime.state).view.reader_find.probe.clone().expect("the fallback armed one probe");
+    assert_eq!(probe.wait, 1, "upstream's extra frame before the answer");
+    runtime.frame(1.0 / 60.0);
+    settle(&mut runtime, 150);
+    assert!(active_tab(&runtime.state).view.reader_find.probe.is_none(), "the probe was answered");
+    let elements = runtime.elements();
+    let viewport = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some(crate::reader::ARTICLE_SCROLL_KEY))
+        .expect("the article viewport")
+        .rect;
+    let mark = elements.iter().find(|element| element.key.as_deref() == Some("hl-1")).expect("the current paint");
+    assert!(
+        ((mark.rect[1] + mark.rect[3] / 2.0) - (viewport[1] + viewport[3] / 2.0)).abs() < 1.0,
+        "the probe's painted box centres the hit"
+    );
+}
+
 // ---- R-17: the block menu's Find in document -----------------------------
 
 #[test]
@@ -627,8 +804,8 @@ fn a_revealed_hit_near_the_bottom_edge_is_centred() {
     let centre = mark.rect[1] + mark.rect[3] / 2.0;
     let view_centre = viewport[1] + viewport[3] / 2.0;
     assert!(
-        (centre - view_centre).abs() < 40.0,
-        "R-19 centres a hit near an edge: paint centre {centre}, viewport centre {view_centre}"
+        (centre - view_centre).abs() < 1.0,
+        "R-19 centres the painted box near an edge: paint centre {centre}, viewport centre {view_centre}"
     );
 }
 

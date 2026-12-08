@@ -4,6 +4,60 @@
 
 #![allow(unsafe_code)]
 
+mod transparency;
+#[cfg(any(test, target_os = "windows"))]
+mod windows_dark;
+
+pub(crate) use transparency::reduced_transparency_preset;
+#[cfg(target_os = "windows")]
+pub(crate) use windows_dark::{follow as follow_windows_dark, on_setting_change as on_windows_setting_change};
+#[cfg(test)]
+pub(crate) use windows_dark::{WindowsSystemDarkCache, apps_use_light_theme_is_dark};
+#[cfg(any(test, target_os = "android"))]
+pub(crate) use transparency::android_cross_window_blur_is_reduced;
+#[cfg(target_os = "android")]
+pub(crate) use transparency::set_android_reduced_transparency;
+#[cfg(test)]
+pub(crate) use transparency::parse_kwinrc_reduced_transparency;
+#[cfg(all(target_os = "linux", any(feature = "dbus", test)))]
+pub(crate) use transparency::read_reduced_transparency_fallback;
+#[cfg(test)]
+pub(crate) use transparency::windows_enable_transparency_is_reduced;
+
+#[cfg(any(test, target_os = "linux"))]
+static LEAVE_TO_APP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells Rune to leave desktop appearance and accessibility preferences to the app instead of
+/// reading them from the desktop environment. Call once at startup, before `App::run` or the
+/// first window or overlay.
+///
+/// On Linux without `dbus`, Rune spawns no preference-reader threads and never loads
+/// `libgio-2.0.so.0` (GSettings); `dark()` stays unknown (`None`), `Cx::system_reduced_motion()`
+/// and `Cx::system_increased_contrast()` stay `false`, `Cx::system_text_scale()` stays `1.0`,
+/// the double-click interval stays `0.5` s, caret blink stays `0.5` s on / `0.5` s off, and `system_scroll_bars()` stays `ScrollBars::WhenScrolling`.
+///
+/// On Linux with `dbus`, this also skips starting the XDG Settings portal worker at launch (no
+/// D-Bus session connection and no GSettings fallback); the worker starts lazily only if the app
+/// explicitly calls [`desktop_setting`](crate::desktop_setting), and then only reads and forwards
+/// those app-watched keys without reading Rune's own preference keys or running fallbacks.
+///
+/// Per-view overrides such as [`Cx::reduced_motion`](crate::Cx::reduced_motion) continue to work
+/// as usual. On non-Linux platforms this is a safe no-op.
+pub fn leave_preferences_to_app() {
+    #[cfg(any(test, target_os = "linux"))]
+    LEAVE_TO_APP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the app called [`leave_preferences_to_app`] (or set the thread-local test override).
+#[cfg(any(test, target_os = "linux"))]
+pub(crate) fn left_to_app() -> bool {
+    #[cfg(test)]
+    if let Some(v) = test_overrides::left_to_app() {
+        return v;
+    }
+    LEAVE_TO_APP.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn reduced_motion() -> bool {
     use objc2::{class, msg_send};
@@ -18,13 +72,10 @@ pub(crate) fn reduced_motion() -> bool {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn reduced_motion() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION};
     let mut animations: i32 = 1;
     // SAFETY: this SPI writes one BOOL to a valid, aligned local variable.
-    unsafe {
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut animations as *mut i32).cast(), 0) != 0
-            && animations == 0
-    }
+    unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&mut animations as *mut i32).cast(), 0) != 0 && animations == 0 }
 }
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
@@ -52,6 +103,9 @@ static FALLBACK_WINDOWS: std::sync::Mutex<Vec<std::sync::Weak<winit::window::Win
 /// non-default value after launch already fell back to the default.
 #[cfg(all(target_os = "linux", not(feature = "dbus")))]
 pub(crate) fn follow_fallback(window: &std::sync::Arc<winit::window::Window>) {
+    if left_to_app() {
+        return;
+    }
     let mut windows = FALLBACK_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
     windows.retain(|w| w.strong_count() > 0);
     windows.push(std::sync::Arc::downgrade(window));
@@ -61,13 +115,17 @@ pub(crate) fn follow_fallback(window: &std::sync::Arc<winit::window::Window>) {
         || CACHED_INCREASED_CONTRAST.late_changed()
         || CACHED_DARK.late_changed()
         || crate::platform::text_scale::linux_fallback_late_changed()
+        || crate::platform::caret_blink::linux_fallback_late_changed()
+        || crate::platform::scroll_bars::linux_fallback_late_changed()
+        || crate::titlebar::linux::fallback_late_changed()
+        || transparency::linux_fallback_late_changed()
     {
         window.request_redraw();
     }
 }
 
 #[cfg(all(target_os = "linux", not(feature = "dbus")))]
-pub(super) fn redraw_fallback_windows() {
+pub(crate) fn redraw_fallback_windows() {
     let live: Vec<_> = {
         let mut windows = FALLBACK_WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         windows.retain(|w| w.strong_count() > 0);
@@ -132,7 +190,7 @@ enum CacheState<T> {
 /// spawns one short-lived worker thread per process, waits at most `FIRST_ANSWER` so launch does
 /// not stall, and notifies open windows if a non-default answer arrives after that wait expires.
 #[cfg(any(test, all(target_os = "linux", not(feature = "dbus"))))]
-pub(super) struct CachedPref<T: Copy + Eq + Send + Sync + 'static> {
+pub(crate) struct CachedPref<T: Copy + Eq + Send + Sync + 'static> {
     default: T,
     state: std::sync::Mutex<CacheState<T>>,
     ready: std::sync::Condvar,
@@ -140,19 +198,26 @@ pub(super) struct CachedPref<T: Copy + Eq + Send + Sync + 'static> {
 
 #[cfg(any(test, all(target_os = "linux", not(feature = "dbus"))))]
 impl<T: Copy + Eq + Send + Sync + 'static> CachedPref<T> {
-    pub(super) const FIRST_ANSWER: std::time::Duration = std::time::Duration::from_millis(100);
+    pub(crate) const FIRST_ANSWER: std::time::Duration = std::time::Duration::from_millis(100);
 
-    pub(super) const fn new(default: T) -> Self {
-        Self { default, state: std::sync::Mutex::new(CacheState::Unstarted), ready: std::sync::Condvar::new() }
+    pub(crate) const fn new(default: T) -> Self {
+        Self {
+            default,
+            state: std::sync::Mutex::new(CacheState::Unstarted),
+            ready: std::sync::Condvar::new(),
+        }
     }
 
-    pub(super) fn get_or_init_with(
+    pub(crate) fn get_or_init_with(
         &'static self,
         name: &'static str,
         wait: std::time::Duration,
         read: impl FnOnce() -> T + Send + 'static,
         on_late: impl FnOnce() + Send + 'static,
     ) -> T {
+        if left_to_app() {
+            return self.default;
+        }
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         match *state {
             CacheState::Ready { value, .. } => return value,
@@ -195,8 +260,16 @@ impl<T: Copy + Eq + Send + Sync + 'static> CachedPref<T> {
         }
     }
 
-    pub(super) fn late_changed(&self) -> bool {
-        matches!(*self.state.lock().unwrap_or_else(|e| e.into_inner()), CacheState::Ready { late_changed: true, .. })
+    pub(crate) fn late_changed(&self) -> bool {
+        matches!(
+            *self.state.lock().unwrap_or_else(|e| e.into_inner()),
+            CacheState::Ready { late_changed: true, .. }
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_unstarted(&self) -> bool {
+        matches!(*self.state.lock().unwrap_or_else(|e| e.into_inner()), CacheState::Unstarted)
     }
 
     #[cfg(test)]
@@ -241,6 +314,11 @@ impl CachedReducedMotion {
         on_late: impl FnOnce() + Send + 'static,
     ) -> bool {
         self.0.get_or_init_with("rune-reduced-motion", wait, read, on_late)
+    }
+
+    #[cfg(test)]
+    fn is_unstarted(&self) -> bool {
+        self.0.is_unstarted()
     }
 
     #[cfg(test)]
@@ -297,6 +375,11 @@ impl CachedDoubleClick {
     }
 
     #[cfg(test)]
+    fn is_unstarted(&self) -> bool {
+        self.0.is_unstarted()
+    }
+
+    #[cfg(test)]
     fn wait_ready(&self) {
         self.0.wait_ready();
     }
@@ -304,8 +387,7 @@ impl CachedDoubleClick {
 
 #[cfg(any(test, target_os = "linux"))]
 fn parse_kdeglobals_reduced_motion(contents: &str) -> Option<bool> {
-    contents
-        .lines()
+    contents.lines()
         .filter_map(|line| line.trim().split_once('='))
         .find_map(|(k, v)| (k.trim() == "AnimationDurationFactor").then(|| v.trim().parse::<f64>().ok()).flatten())
         .map(|factor| factor == 0.0)
@@ -323,16 +405,12 @@ fn parse_kdeglobals_double_click_ms(contents: &str) -> Option<u32> {
             in_kde = section.trim() == "KDE";
             continue;
         }
-        if !in_kde {
-            continue;
-        }
+        if !in_kde { continue; }
         if let Some((k, v)) = line.split_once('=')
             && k.trim() == "DoubleClickInterval"
         {
             let ms = v.trim().parse::<i64>().ok()?;
-            if ms <= 0 {
-                return None;
-            }
+            if ms <= 0 { return None; }
             return clamp_double_click_ms(ms.min(i64::from(u32::MAX)) as u32);
         }
     }
@@ -349,16 +427,14 @@ fn resolve_double_click_fallback(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn is_kde_desktop() -> bool {
+pub(crate) fn is_kde_desktop() -> bool {
     rune_core::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').any(|d| d.eq_ignore_ascii_case("KDE"))
 }
 
 #[cfg(target_os = "linux")]
 pub(super) fn read_kdeglobals() -> Option<String> {
-    let config =
-        std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).or_else(|| {
-            std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| std::path::PathBuf::from(h).join(".config"))
-        })?;
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").filter(|v| !v.is_empty()).map(|h| std::path::PathBuf::from(h).join(".config")))?;
     std::fs::read_to_string(config.join("kdeglobals")).ok()
 }
 
@@ -368,13 +444,14 @@ pub(super) fn read_kdeglobals() -> Option<String> {
 /// on a background worker thread.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_reduced_motion_fallback() -> bool {
+    if left_to_app() {
+        return false;
+    }
     // KDE exposes animation duration in kdeglobals; zero disables animation.
     if is_kde_desktop()
         && let Some(contents) = read_kdeglobals()
         && let Some(reduced) = parse_kdeglobals_reduced_motion(&contents)
-    {
-        return reduced;
-    }
+    { return reduced; }
     // Optional GNOME GSettings, with schema lookup before constructing settings (missing
     // schemas otherwise abort GLib). No subprocess or required GNOME dependency.
     // SAFETY: `gnome_animations` dynamically resolves GIO symbols, checks every pointer for null,
@@ -387,6 +464,9 @@ pub(crate) fn read_reduced_motion_fallback() -> bool {
 /// `dbus` feature. Called at most once per process, on a background worker thread.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_double_click_fallback() -> Option<u32> {
+    if left_to_app() {
+        return None;
+    }
     resolve_double_click_fallback(
         is_kde_desktop(),
         || read_kdeglobals().as_deref().and_then(parse_kdeglobals_double_click_ms),
@@ -397,11 +477,14 @@ pub(crate) fn read_double_click_fallback() -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) unsafe fn with_gsettings<T>(
+pub(crate) unsafe fn with_gsettings<T>(
     schema_id: &std::ffi::CStr,
     key: &std::ffi::CStr,
     read: impl FnOnce(&libloading::Library, *mut std::ffi::c_void, *const std::ffi::c_char) -> Option<T>,
 ) -> Option<T> {
+    if left_to_app() {
+        return None;
+    }
     use std::ffi::{c_char, c_void};
     type Ptr = *mut c_void;
     // SAFETY: signatures match GIO/GLib's public C API; every reference is released while
@@ -410,31 +493,19 @@ pub(super) unsafe fn with_gsettings<T>(
         static GIO: std::sync::OnceLock<Option<libloading::Library>> = std::sync::OnceLock::new();
         let gio = GIO.get_or_init(|| libloading::Library::new("libgio-2.0.so.0").ok()).as_ref()?;
         let default = gio.get::<unsafe extern "C" fn() -> Ptr>(b"g_settings_schema_source_get_default\0").ok()?;
-        let lookup = gio
-            .get::<unsafe extern "C" fn(Ptr, *const c_char, i32) -> Ptr>(b"g_settings_schema_source_lookup\0")
-            .ok()?;
-        let has_key =
-            gio.get::<unsafe extern "C" fn(Ptr, *const c_char) -> i32>(b"g_settings_schema_has_key\0").ok()?;
+        let lookup = gio.get::<unsafe extern "C" fn(Ptr, *const c_char, i32) -> Ptr>(b"g_settings_schema_source_lookup\0").ok()?;
+        let has_key = gio.get::<unsafe extern "C" fn(Ptr, *const c_char) -> i32>(b"g_settings_schema_has_key\0").ok()?;
         let new = gio.get::<unsafe extern "C" fn(Ptr, Ptr, *const c_char) -> Ptr>(b"g_settings_new_full\0").ok()?;
         let schema_unref = gio.get::<unsafe extern "C" fn(Ptr)>(b"g_settings_schema_unref\0").ok()?;
         let unref = gio.get::<unsafe extern "C" fn(Ptr)>(b"g_object_unref\0").ok()?;
         let source = default();
-        if source.is_null() {
-            return None;
-        }
+        if source.is_null() { return None; }
         let schema = lookup(source, schema_id.as_ptr(), 1);
-        if schema.is_null() {
-            return None;
-        }
-        if has_key(schema, key.as_ptr()) == 0 {
-            schema_unref(schema);
-            return None;
-        }
+        if schema.is_null() { return None; }
+        if has_key(schema, key.as_ptr()) == 0 { schema_unref(schema); return None; }
         let settings = new(schema, std::ptr::null_mut(), std::ptr::null());
         schema_unref(schema);
-        if settings.is_null() {
-            return None;
-        }
+        if settings.is_null() { return None; }
         let value = read(gio, settings, key.as_ptr());
         unref(settings);
         // The static library stays loaded for GLib's retained backend callbacks.
@@ -448,8 +519,7 @@ unsafe fn gnome_animations() -> Option<bool> {
     // SAFETY: `g_settings_get_boolean` matches GIO's C ABI and `settings` is valid for the closure.
     unsafe {
         with_gsettings(c"org.gnome.desktop.interface", c"enable-animations", |gio, settings, key| {
-            let get =
-                gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_boolean\0").ok()?;
+            let get = gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_boolean\0").ok()?;
             Some(get(settings, key) != 0)
         })
     }
@@ -461,8 +531,7 @@ unsafe fn gnome_double_click_ms() -> Option<u32> {
     // SAFETY: `g_settings_get_int` matches GIO's C ABI and `settings` is valid for the closure.
     unsafe {
         with_gsettings(c"org.gnome.desktop.peripherals.mouse", c"double-click", |gio, settings, key| {
-            let get =
-                gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_int\0").ok()?;
+            let get = gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_int\0").ok()?;
             let ms = get(settings, key);
             u32::try_from(ms).ok().and_then(clamp_double_click_ms)
         })
@@ -475,8 +544,7 @@ unsafe fn gnome_high_contrast() -> Option<bool> {
     // SAFETY: `g_settings_get_boolean` matches GIO's C ABI and `settings` is valid for the closure.
     unsafe {
         with_gsettings(c"org.gnome.desktop.a11y.interface", c"high-contrast", |gio, settings, key| {
-            let get =
-                gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_boolean\0").ok()?;
+            let get = gio.get::<unsafe extern "C" fn(*mut c_void, *const c_char) -> i32>(b"g_settings_get_boolean\0").ok()?;
             Some(get(settings, key) != 0)
         })
     }
@@ -487,6 +555,9 @@ unsafe fn gnome_high_contrast() -> Option<bool> {
 /// most once per process, on a background worker thread.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_increased_contrast_fallback() -> bool {
+    if left_to_app() {
+        return false;
+    }
     // Optional GNOME GSettings, with schema lookup before constructing settings (missing
     // schemas otherwise abort GLib). No subprocess or required GNOME dependency.
     // SAFETY: `gnome_high_contrast` dynamically resolves GIO symbols, checks every pointer for
@@ -494,33 +565,41 @@ pub(crate) fn read_increased_contrast_fallback() -> bool {
     unsafe { gnome_high_contrast().unwrap_or(false) }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub(crate) fn reduced_motion() -> bool {
-    false
+#[cfg(target_os = "ios")]
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    fn UIAccessibilityIsReduceMotionEnabled() -> objc2::runtime::Bool;
+    fn UIAccessibilityDarkerSystemColorsEnabled() -> objc2::runtime::Bool;
+    fn UIAccessibilityIsReduceTransparencyEnabled() -> objc2::runtime::Bool;
 }
+
+#[cfg(target_os = "ios")]
+pub(crate) fn reduced_motion() -> bool {
+    // SAFETY: `UIAccessibilityIsReduceMotionEnabled` is a standard UIKit C function taking no arguments.
+    unsafe { UIAccessibilityIsReduceMotionEnabled().as_bool() }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "ios")))]
+pub(crate) fn reduced_motion() -> bool { false }
 
 /// `RUNE_INCREASE_CONTRAST=1`: [`increased_contrast_with`] on, for captures and checks.
 pub(crate) fn increased_contrast_preset() -> bool {
     std::env::var_os("RUNE_INCREASE_CONTRAST").is_some_and(|v| v == "1")
 }
 
-/// Whether the system asks apps for more contrast: macOS's Increase Contrast (Accessibility >
+/// Whether the system asks apps for more contrast: macOS/iOS Increase Contrast (Accessibility >
 /// Display), a Windows contrast theme, or Linux's XDG desktop portal `org.freedesktop.appearance`
 /// `contrast` setting (falling back to GNOME's `high-contrast` GSettings key when the portal
 /// does not answer). `RUNE_INCREASE_CONTRAST=1` reports it on, for captures and checks, without
-/// turning it on for the whole machine. Read as [`reduced_motion`] is, on macOS again when the
-/// display options change (`a11y/macos.rs`), and on Linux on redraws requested by the portal.
+/// turning it on for the whole machine. Read as [`reduced_motion`] is, on macOS/iOS again when
+/// display options change (`a11y/macos.rs`, `ios/view/lifecycle.rs`), and on Linux portal redraws.
 ///
 /// Reuses an already-sampled `contrast().is_some()` on Windows so callers that read both avoid
 /// querying `SPI_GETHIGHCONTRAST` twice and always see a consistent pair.
 pub(crate) fn increased_contrast_with(has_contrast: bool) -> bool {
     #[cfg(test)]
-    if let Some(v) = test_overrides::increased_contrast() {
-        return v;
-    }
-    if increased_contrast_preset() {
-        return true;
-    }
+    if let Some(v) = test_overrides::increased_contrast() { return v; }
+    if increased_contrast_preset() { return true; }
     #[cfg(target_os = "macos")]
     {
         let _ = has_contrast;
@@ -534,9 +613,7 @@ pub(crate) fn increased_contrast_with(has_contrast: bool) -> bool {
         }
     }
     #[cfg(target_os = "windows")]
-    {
-        has_contrast
-    }
+    { has_contrast }
     #[cfg(all(target_os = "linux", feature = "dbus"))]
     {
         let _ = has_contrast;
@@ -552,53 +629,28 @@ pub(crate) fn increased_contrast_with(has_contrast: bool) -> bool {
             redraw_fallback_windows,
         )
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "ios")]
+    {
+        let _ = has_contrast;
+        // SAFETY: `UIAccessibilityDarkerSystemColorsEnabled` is a standard UIKit C function taking no arguments.
+        unsafe { UIAccessibilityDarkerSystemColorsEnabled().as_bool() }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "ios")))]
     {
         let _ = has_contrast;
         false
     }
 }
 
-/// `RUNE_REDUCE_TRANSPARENCY=1`: [`reduced_transparency`] on, for captures and checks.
-pub(crate) fn reduced_transparency_preset() -> bool {
-    std::env::var_os("RUNE_REDUCE_TRANSPARENCY").is_some_and(|v| v == "1")
-}
-
-/// Decodes Windows' `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-/// `EnableTransparency` DWORD: `0` means transparency effects are off (reduce transparency);
-/// `1` or a missing value means transparency effects are on.
-#[cfg(any(test, target_os = "windows"))]
-pub(crate) fn windows_enable_transparency_is_reduced(value: Option<u32>) -> bool {
-    value == Some(0)
-}
-
-#[cfg(target_os = "windows")]
-fn read_windows_reduced_transparency() -> bool {
-    #[cfg(feature = "windows-system-material")]
-    if let Some(enabled) = crate::system_material::windows::advanced_effects_if_started() {
-        return !enabled;
-    }
-    let val = windows_registry::CURRENT_USER
-        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        .and_then(|key| key.get_u32("EnableTransparency"))
-        .ok();
-    windows_enable_transparency_is_reduced(val)
-}
-
-/// Whether the system asks apps to reduce transparency: macOS's Reduce Transparency
-/// (Accessibility > Display), or Windows' Transparency effects turned off (Personalization >
-/// Colors / Accessibility > Visual effects). `RUNE_REDUCE_TRANSPARENCY=1` reports it on, for
-/// captures and checks, without turning it on for the whole machine. Read at window/overlay
-/// creation, on focus changes, and on live system-setting notifications (`a11y/macos.rs`,
-/// `a11y/windows.rs`, and Windows' material policy watcher).
+/// Whether the system asks apps to reduce transparency: macOS/iOS Reduce Transparency
+/// (Accessibility > Display), Windows' Transparency effects turned off, Linux's XDG Settings
+/// portal `org.freedesktop.appearance` `reduced-transparency` (with off-portal KDE `kwinrc`
+/// `[Plugins] blurEnabled=false` fallback), or Android's `WindowManager.isCrossWindowBlurEnabled`
+/// (API 31+). `RUNE_REDUCE_TRANSPARENCY=1` reports it on, for captures and checks.
 pub(crate) fn reduced_transparency() -> bool {
     #[cfg(test)]
-    if let Some(v) = test_overrides::reduced_transparency() {
-        return v;
-    }
-    if reduced_transparency_preset() {
-        return true;
-    }
+    if let Some(v) = test_overrides::reduced_transparency() { return v; }
+    if reduced_transparency_preset() { return true; }
     #[cfg(target_os = "macos")]
     {
         use objc2::{class, msg_send};
@@ -611,13 +663,20 @@ pub(crate) fn reduced_transparency() -> bool {
         }
     }
     #[cfg(target_os = "windows")]
+    { transparency::read_windows() }
+    #[cfg(target_os = "ios")]
     {
-        read_windows_reduced_transparency()
+        // SAFETY: `UIAccessibilityIsReduceTransparencyEnabled` is a standard UIKit C function taking no arguments.
+        unsafe { UIAccessibilityIsReduceTransparencyEnabled().as_bool() }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        false
-    }
+    #[cfg(all(target_os = "linux", feature = "dbus"))]
+    { crate::platform::portal_appearance::reduced_transparency() }
+    #[cfg(all(target_os = "linux", not(feature = "dbus")))]
+    { transparency::read_linux_no_dbus() }
+    #[cfg(target_os = "android")]
+    { transparency::read_android() }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios", target_os = "linux", target_os = "android")))]
+    { false }
 }
 
 /// The colours a system contrast theme asks every app to paint with (Windows' Contrast themes,
@@ -646,27 +705,15 @@ pub struct SystemContrast {
 #[cfg(target_os = "windows")]
 pub(crate) fn contrast() -> Option<SystemContrast> {
     #[cfg(test)]
-    if let Some(v) = test_overrides::contrast() {
-        return v;
-    }
-    if let Some(preset) = contrast_preset() {
-        return Some(preset);
-    }
+    if let Some(v) = test_overrides::contrast() { return v; }
+    if let Some(preset) = contrast_preset() { return Some(preset); }
     use windows_sys::Win32::Graphics::Gdi::GetSysColor;
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
-    let mut hc = HIGHCONTRASTW {
-        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
-        dwFlags: 0,
-        lpszDefaultScheme: std::ptr::null_mut(),
-    };
+    let mut hc = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, dwFlags: 0, lpszDefaultScheme: std::ptr::null_mut() };
     // SAFETY: SPI_GETHIGHCONTRAST fills a HIGHCONTRASTW whose size it is told.
-    let read =
-        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, (&mut hc as *mut HIGHCONTRASTW).cast(), 0) }
-            != 0;
-    if !read || hc.dwFlags & HCF_HIGHCONTRASTON == 0 {
-        return None;
-    }
+    let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, (&mut hc as *mut HIGHCONTRASTW).cast(), 0) } != 0;
+    if !read || hc.dwFlags & HCF_HIGHCONTRASTON == 0 { return None; }
     let sys = |index: i32| {
         // SAFETY: `GetSysColor` is a read-only Win32 query; callers pass standard `COLOR_*` indices.
         let c = unsafe { GetSysColor(index) };
@@ -675,24 +722,13 @@ pub(crate) fn contrast() -> Option<SystemContrast> {
     };
     // COLOR_WINDOW 5, WINDOWTEXT 8, HIGHLIGHT 13, HIGHLIGHTTEXT 14, BTNFACE 15, GRAYTEXT 17,
     // BTNTEXT 18, HOTLIGHT 26.
-    Some(SystemContrast {
-        window: sys(5),
-        text: sys(8),
-        highlight: sys(13),
-        highlight_text: sys(14),
-        disabled: sys(17),
-        button: sys(15),
-        button_text: sys(18),
-        link: sys(26),
-    })
+    Some(SystemContrast { window: sys(5), text: sys(8), highlight: sys(13), highlight_text: sys(14), disabled: sys(17), button: sys(15), button_text: sys(18), link: sys(26) })
 }
 
 #[cfg(not(target_os = "windows"))]
 pub(crate) fn contrast() -> Option<SystemContrast> {
     #[cfg(test)]
-    if let Some(v) = test_overrides::contrast() {
-        return v;
-    }
+    if let Some(v) = test_overrides::contrast() { return v; }
     contrast_preset()
 }
 
@@ -707,8 +743,7 @@ pub(crate) fn contrast_preset() -> Option<SystemContrast> {
         "dusk" => ["#2d3236", "#ffffff", "#a1bfde", "#212d3b", "#a6a6a6", "#70ebde"],
         "night-sky" | "nightsky" => ["#000000", "#ffffff", "#d6b4fd", "#2b2b2b", "#a6a6a6", "#8080ff"],
         _ => return None,
-    }
-    .map(|h| crate::color::hex(h).unwrap_or(crate::Color::BLACK));
+    }.map(|h| crate::color::hex(h).unwrap_or(crate::Color::BLACK));
     Some(SystemContrast { window, text, highlight, highlight_text, disabled, button: window, button_text: text, link })
 }
 /// The desktop's appearance as an app keeps it from one run to the next (`last_appearance`):
@@ -741,9 +776,7 @@ pub fn last_appearance(last: Option<Appearance>, keep: impl FnMut(Appearance) + 
 /// portal's `color-scheme`, falling back off the UI thread to GSettings, GTK `settings.ini`,
 /// or `kdeglobals`). None leaves the host's own default.
 #[cfg(all(target_os = "linux", feature = "dbus"))]
-pub(crate) fn dark() -> Option<bool> {
-    crate::platform::portal_appearance::dark()
-}
+pub(crate) fn dark() -> Option<bool> { crate::platform::portal_appearance::dark() }
 
 #[cfg(all(target_os = "linux", not(feature = "dbus")))]
 pub(crate) fn dark() -> Option<bool> {
@@ -755,65 +788,60 @@ pub(crate) fn dark() -> Option<bool> {
     )
 }
 
-#[cfg(not(any(target_os = "linux", target_arch = "wasm32")))]
-pub(crate) fn dark() -> Option<bool> {
-    None
+#[cfg(target_os = "macos")]
+pub(crate) fn dark() -> Option<bool> { Some(crate::platform::macos::appearance::system_dark()) }
+#[cfg(target_os = "windows")]
+pub(crate) fn dark() -> Option<bool> { windows_dark::current() }
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows", target_arch = "wasm32")))]
+pub(crate) fn dark() -> Option<bool> { None }
+
+/// Re-samples the OS light/dark preference on macOS/Windows, or returns [`dark`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn reread_dark() -> Option<bool> {
+    #[cfg(target_os = "macos")] { Some(crate::platform::macos::appearance::reread_system_dark()) }
+    #[cfg(target_os = "windows")] { windows_dark::reread() }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))] { dark() }
 }
 
-/// Resolves the Linux desktop's dark preference from an optional `--theme` override and the
-/// sampled portal/fallback preference, defaulting to dark (`true`) when unknown.
+/// Resolves Linux's dark preference from `--theme` and the sampled portal/fallback value.
 #[cfg(any(test, target_os = "linux"))]
 pub(crate) fn resolve_linux_dark(theme_arg: Option<&str>, desktop_dark: Option<bool>) -> bool {
-    match theme_arg {
-        Some("light") => false,
-        Some("dark") => true,
-        _ => desktop_dark.unwrap_or(true),
-    }
+    crate::window::resolve_window_dark(theme_arg, desktop_dark, None)
 }
-
 #[cfg(target_os = "linux")]
-pub(crate) fn resolved_linux_dark(theme_arg: Option<&str>) -> bool {
-    resolve_linux_dark(theme_arg, dark())
-}
+pub(crate) fn resolved_linux_dark(theme_arg: Option<&str>) -> bool { resolve_linux_dark(theme_arg, dark()) }
 
-/// [`dark`] for a window whose platform winit gives no OS theme; None leaves the window's
-/// appearance as it is. On Linux, winit's `Window::theme` on Wayland only echoes the CSD theme
-/// Rune passed to `with_theme` / `set_theme` (and on X11 is always `None`), so `dark()` always
-/// drives `Cx::system_dark()` regardless of `window.theme()`.
+/// [`dark`] for platforms tracked independently of `Window::theme` (Linux, macOS, Windows).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn desktop_dark(window: &winit::window::Window) -> Option<bool> {
-    #[cfg(target_os = "linux")]
-    {
-        let _ = window;
-        dark()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        dark().filter(|_| window.theme().is_none())
-    }
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))] { let _ = window; dark() }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))] { dark().filter(|_| window.theme().is_none()) }
 }
 
 /// A new window's appearance: `--theme` when given, else the platform's OS theme ([`dark`] on
-/// Linux; winit's `Window::theme` on macOS and Windows), else dark. On Linux a change of the
-/// desktop's preference redraws the window, which rereads it.
+/// Linux, macOS, and Windows, decoupled from `ColorScheme` overrides; falling back to
+/// `Window::theme` when unavailable), else dark.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn window_dark(window: &std::sync::Arc<winit::window::Window>, theme: Option<&str>) -> bool {
     #[cfg(all(target_os = "linux", feature = "dbus"))]
     crate::platform::portal_appearance::follow(window);
     #[cfg(all(target_os = "linux", not(feature = "dbus")))]
     follow_fallback(window);
+    #[cfg(target_os = "macos")]
+    crate::platform::macos::appearance::follow_system_dark(window);
+    #[cfg(target_os = "windows")]
+    windows_dark::follow(window);
     crate::platform::text_scale::follow(window);
+    crate::platform::accent::follow(window);
+    crate::platform::scroll_bars::follow(window);
     #[cfg(target_os = "linux")]
-    {
-        let _ = window;
-        resolved_linux_dark(theme)
-    }
-    #[cfg(not(target_os = "linux"))]
-    match theme {
-        Some("light") => false,
-        Some("dark") => true,
-        _ => window.theme().map_or_else(|| desktop_dark(window).unwrap_or(true), |t| t == winit::window::Theme::Dark),
-    }
+    { resolved_linux_dark(theme) }
+    #[cfg(target_os = "macos")]
+    { crate::window::resolve_window_dark(theme, Some(crate::platform::macos::appearance::reread_system_dark()), None) }
+    #[cfg(target_os = "windows")]
+    { crate::window::resolve_window_dark(theme, windows_dark::reread(), window.theme()) }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    { crate::window::resolve_window_dark(theme, desktop_dark(window), window.theme()) }
 }
 
 /// macOS "Keyboard navigation" (Full Keyboard Access): when off, Tab visits only text fields
@@ -831,30 +859,24 @@ pub(crate) fn full_keyboard_access() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn full_keyboard_access() -> bool {
-    true
-}
+pub(crate) fn full_keyboard_access() -> bool { true }
 
 #[cfg(test)]
 pub(crate) mod test_overrides {
-    use super::SystemContrast;
     use std::cell::Cell;
+    use super::SystemContrast;
 
     thread_local! {
         static CONTRAST: Cell<Option<Option<SystemContrast>>> = const { Cell::new(None) };
         static INCREASED_CONTRAST: Cell<Option<bool>> = const { Cell::new(None) };
         static REDUCED_TRANSPARENCY: Cell<Option<bool>> = const { Cell::new(None) };
+        static LEFT_TO_APP: Cell<Option<bool>> = const { Cell::new(None) };
     }
 
-    pub(super) fn contrast() -> Option<Option<SystemContrast>> {
-        CONTRAST.with(Cell::get)
-    }
-    pub(super) fn increased_contrast() -> Option<bool> {
-        INCREASED_CONTRAST.with(Cell::get)
-    }
-    pub(super) fn reduced_transparency() -> Option<bool> {
-        REDUCED_TRANSPARENCY.with(Cell::get)
-    }
+    pub(super) fn contrast() -> Option<Option<SystemContrast>> { CONTRAST.with(Cell::get) }
+    pub(super) fn increased_contrast() -> Option<bool> { INCREASED_CONTRAST.with(Cell::get) }
+    pub(super) fn reduced_transparency() -> Option<bool> { REDUCED_TRANSPARENCY.with(Cell::get) }
+    pub(super) fn left_to_app() -> Option<bool> { LEFT_TO_APP.with(Cell::get) }
 
     pub(crate) struct Guard {
         prev_contrast: Option<Option<SystemContrast>>,
@@ -887,6 +909,21 @@ pub(crate) mod test_overrides {
     pub(crate) fn set_reduced_transparency(reduced: bool) -> ReducedTransparencyGuard {
         let prev = REDUCED_TRANSPARENCY.with(|c| c.replace(Some(reduced)));
         ReducedTransparencyGuard { prev }
+    }
+
+    pub(crate) struct LeftToAppGuard {
+        prev: Option<bool>,
+    }
+
+    impl Drop for LeftToAppGuard {
+        fn drop(&mut self) {
+            LEFT_TO_APP.with(|c| c.set(self.prev));
+        }
+    }
+
+    pub(crate) fn set_left_to_app(leave: bool) -> LeftToAppGuard {
+        let prev = LEFT_TO_APP.with(|c| c.replace(Some(leave)));
+        LeftToAppGuard { prev }
     }
 }
 

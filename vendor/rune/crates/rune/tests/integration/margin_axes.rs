@@ -4,10 +4,7 @@ use rune::{Cx, El, Env, Runtime, col, el, row};
 struct S;
 
 fn view(_: &S, _: &mut Cx<S>) -> El {
-    col()
-        .w(200.0)
-        .h(200.0)
-        .items_start()
+    col().w(200.0).h(200.0).items_start()
         .child(row().child(el().key("x").size(20.0, 10.0).mx(7.0)).child(el().key("after_x").size(10.0, 10.0)))
         .child(el().key("y").size(20.0, 10.0).my(5.0))
         .child(el().key("after_y").size(10.0, 10.0))

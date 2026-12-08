@@ -9,12 +9,13 @@ use wgpu::naga::{
 };
 
 fn resolve_overrides(wgsl: &str, stage: naga::ShaderStage, entry: &str, constants: &[(&str, f64)]) {
-    let module =
-        naga::front::wgsl::parse_str(wgsl).unwrap_or_else(|e| panic!("WGSL parse failed:\n{}", e.emit_to_string(wgsl)));
+    let module = naga::front::wgsl::parse_str(wgsl)
+        .unwrap_or_else(|e| panic!("WGSL parse failed:\n{}", e.emit_to_string(wgsl)));
     let info = Validator::new(ValidationFlags::all(), Capabilities::all())
         .validate(&module)
         .unwrap_or_else(|e| panic!("WGSL validation failed:\n{}", e.emit_to_string(wgsl)));
-    let map: naga::back::PipelineConstants = constants.iter().map(|&(k, v)| (k.to_string(), v)).collect();
+    let map: naga::back::PipelineConstants =
+        constants.iter().map(|&(k, v)| (k.to_string(), v)).collect();
     let (resolved, resolved_info) = process_overrides(&module, &info, Some((stage, entry)), &map)
         .unwrap_or_else(|e| panic!("process_overrides failed for {entry} ({constants:?}): {e:?}"));
     // Re-validate the resolved module independently to confirm Emit ranges, scopes and
@@ -144,7 +145,12 @@ fn helper(p: vec2f, bias: f32) -> vec2f {
 }
 "#;
     resolve_overrides(wgsl, naga::ShaderStage::Fragment, "fs", &[]);
-    resolve_overrides(wgsl, naga::ShaderStage::Fragment, "fs", &[("scale", 3.5), ("count", 2.0), ("flip", 1.0)]);
+    resolve_overrides(
+        wgsl,
+        naga::ShaderStage::Fragment,
+        "fs",
+        &[("scale", 3.5), ("count", 2.0), ("flip", 1.0)],
+    );
 }
 
 #[test]
@@ -153,6 +159,11 @@ fn rune_layer_blur_overrides_pass_across_all_modes() {
     resolve_overrides(wgsl, naga::ShaderStage::Vertex, "vs", &[]);
     resolve_overrides(wgsl, naga::ShaderStage::Fragment, "fs", &[]);
     for &(mode, additive) in &[(0.0, 0.0), (0.0, 1.0), (2.0, 0.0), (2.0, 1.0), (3.0, 0.0)] {
-        resolve_overrides(wgsl, naga::ShaderStage::Fragment, "fs", &[("MODE", mode), ("ADDITIVE", additive)]);
+        resolve_overrides(
+            wgsl,
+            naga::ShaderStage::Fragment,
+            "fs",
+            &[("MODE", mode), ("ADDITIVE", additive)],
+        );
     }
 }

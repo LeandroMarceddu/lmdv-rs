@@ -9,6 +9,7 @@ use crate::runtime::selectable::virtual_selection::EndRef;
 use crate::text::TextLayout;
 
 impl RuntimeCore {
+
     /// Plain Left/Right collapse of a non-empty selection to its start or end edge.
     pub(super) fn collapse_caret_selection(
         &self,
@@ -35,13 +36,7 @@ impl RuntimeCore {
                     e.content(crate::edit::collapse_edge(Some(l), da, db, df, right)).min(content.len())
                 }
                 (l, None) => crate::edit::collapse_edge(l, a, b, focus_byte, right),
-                (None, Some(_)) => {
-                    if right {
-                        b
-                    } else {
-                        a
-                    }
-                }
+                (None, Some(_)) => if right { b } else { a },
             };
             return StepOut::Mounted(focus_node, to, parley::Affinity::Downstream);
         }
@@ -54,21 +49,13 @@ impl RuntimeCore {
             match anchor_end {
                 EndRef::Mounted(ai) => {
                     let content = self.content_of(ai);
-                    StepOut::Mounted(
-                        ai,
-                        content.floor_char_boundary(sel.anchor.min(content.len())),
-                        parley::Affinity::Downstream,
-                    )
+                    StepOut::Mounted(ai, content.floor_char_boundary(sel.anchor.min(content.len())), parley::Affinity::Downstream)
                 }
                 EndRef::Offscreen(vi, ti) => {
                     if let Some(target) = self.virtual_offscreen_collapse_target(host, vi, ti, sel.anchor) {
                         StepOut::Seek(target)
                     } else {
-                        StepOut::Mounted(
-                            focus_node,
-                            if forward { self.content_of(focus_node).len() } else { 0 },
-                            parley::Affinity::Downstream,
-                        )
+                        StepOut::Mounted(focus_node, if forward { self.content_of(focus_node).len() } else { 0 }, parley::Affinity::Downstream)
                     }
                 }
             }
@@ -108,11 +95,10 @@ impl RuntimeCore {
             if let Some((landing, dir)) = crate::edit::visual_in(flow, drawn, affinity, arrow, false) {
                 match landing {
                     CaretLanding::At(mut j, mut side) => {
-                        if word && !cfg!(target_os = "macos") {
+                        if word && !cfg!(any(target_os = "macos", target_os = "ios")) {
                             let step = if right { CaretArrow::Right } else { CaretArrow::Left };
                             while crate::edit::space_ahead(flow, j, side, right)
-                                && let Some((CaretLanding::At(k, s), _)) =
-                                    crate::edit::visual_in(flow, j, side, step, false)
+                                && let Some((CaretLanding::At(k, s), _)) = crate::edit::visual_in(flow, j, side, step, false)
                             {
                                 (j, side) = (k, s);
                             }
@@ -166,8 +152,7 @@ impl RuntimeCore {
             }
             if focus_pos + 1 < texts.len() {
                 let next_node = texts[focus_pos + 1];
-                let next_byte = if word
-                    && cfg!(target_os = "macos")
+                let next_byte = if word && cfg!(any(target_os = "macos", target_os = "ios"))
                     && let Some(next_spec) = self.tree.nodes[next_node].text.as_ref()
                 {
                     let next_pills = pill_ranges(next_spec);
@@ -188,8 +173,7 @@ impl RuntimeCore {
             let prev = snap_out_of_pill(pills, prev, false);
             return StepOut::Mounted(i, prev, parley::Affinity::Downstream);
         }
-        let prev_same_row =
-            focus_pos.checked_sub(1).and_then(|p| texts.get(p).copied()).is_some_and(|p| self.same_virtual_row(i, p));
+        let prev_same_row = focus_pos.checked_sub(1).and_then(|p| texts.get(p).copied()).is_some_and(|p| self.same_virtual_row(i, p));
         if !prev_same_row {
             let mov = if word { CaretMove::WordLeft } else { CaretMove::Left };
             if let Some(target) = self.virtual_boundary_target(host, texts, focus_pos, i, mov, shift, None) {
@@ -214,13 +198,7 @@ impl RuntimeCore {
     }
 
     /// Visual line start or end inside `i`, preserving soft-wrapped end affinity.
-    pub(super) fn step_line_edge(
-        &self,
-        i: usize,
-        byte: usize,
-        affinity: parley::Affinity,
-        end: bool,
-    ) -> (usize, parley::Affinity) {
+    pub(super) fn step_line_edge(&self, i: usize, byte: usize, affinity: parley::Affinity, end: bool) -> (usize, parley::Affinity) {
         let n = &self.tree.nodes[i];
         let content = self.content_of(i);
         if let Some(pt) = n.text.as_deref().and_then(crate::el::TextSpec::positioned) {
@@ -300,9 +278,7 @@ impl RuntimeCore {
         if let (Some(laid), Some([ox, _])) = (n.text_layout.as_ref(), self.text_unscrolled_origin(i)) {
             let s = self.env.scale;
             let drawn = n.elided.map_or(focus_byte, |e| e.range(focus_byte, focus_byte).0);
-            if let Some((next_drawn, next_aff, _)) =
-                laid.view().move_line_strict(drawn, affinity, down, Some((goal_x - ox) * s))
-            {
+            if let Some((next_drawn, next_aff, _)) = laid.view().move_line_strict(drawn, affinity, down, Some((goal_x - ox) * s)) {
                 let mapped = n.elided.map_or(next_drawn, |e| e.content(next_drawn)).min(content.len());
                 let byte = content.floor_char_boundary(mapped);
                 let pills = n.text.as_deref().map(pill_ranges).unwrap_or_default();
@@ -374,23 +350,19 @@ impl RuntimeCore {
         let chosen = if !covering.is_empty() {
             nearest_x(covering, i)
         } else if down {
-            let below: Vec<usize> =
-                texts.iter().copied().filter(|&j| self.tree.nodes[j].target[1] > target_y).collect();
+            let below: Vec<usize> = texts.iter().copied().filter(|&j| self.tree.nodes[j].target[1] > target_y).collect();
             if let Some(&first_below) = below.first() {
                 let top = self.tree.nodes[first_below].target[1];
-                let band: Vec<usize> =
-                    below.into_iter().filter(|&j| self.tree.nodes[j].target[1] < top + 2.0).collect();
+                let band: Vec<usize> = below.into_iter().filter(|&j| self.tree.nodes[j].target[1] < top + 2.0).collect();
                 nearest_x(band, first_below)
             } else {
                 last_text
             }
         } else {
-            let above: Vec<usize> =
-                texts.iter().copied().filter(|&j| self.tree.nodes[j].target[3] < target_y).collect();
+            let above: Vec<usize> = texts.iter().copied().filter(|&j| self.tree.nodes[j].target[3] < target_y).collect();
             if let Some(&last_above) = above.last() {
                 let bottom = self.tree.nodes[last_above].target[3];
-                let band: Vec<usize> =
-                    above.into_iter().filter(|&j| self.tree.nodes[j].target[3] > bottom - 2.0).collect();
+                let band: Vec<usize> = above.into_iter().filter(|&j| self.tree.nodes[j].target[3] > bottom - 2.0).collect();
                 nearest_x(band, last_above)
             } else {
                 texts[0]

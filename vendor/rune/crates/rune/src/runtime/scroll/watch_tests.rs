@@ -1,6 +1,6 @@
-use super::{Effect, Event, Watch, step};
 use crate::*;
 use std::rc::{Rc, Weak};
+use super::{step, Effect, Event, Watch};
 
 thread_local! { static TOLD: std::cell::Cell<ScrollPos> = std::cell::Cell::new(ScrollPos::default()); }
 
@@ -12,20 +12,10 @@ struct S {
 /// A marker outside the viewport that moves up as far as the content scrolls.
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let (follow, told) = (s.follow.clone(), s.told.clone());
-    col()
-        .size(300.0, 300.0)
-        .child(
-            col()
-                .key("scroll")
-                .size(300.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .on_scroll_offset(move |at: ScrollPos| {
-                    TOLD.with(|t| t.set(at));
-                    told.set(told.get() + 1);
-                    follow.set([0.0, -at.offset[1]]);
-                })
-                .child(el().key("content").w_full().h(1000.0)),
-        )
+    col().size(300.0, 300.0)
+        .child(col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+            .on_scroll_offset(move |at: ScrollPos| { TOLD.with(|t| t.set(at)); told.set(told.get() + 1); follow.set([0.0, -at.offset[1]]); })
+            .child(el().key("content").w_full().h(1000.0)))
         .child(el().key("marker").size(10.0, 10.0).live_offset(&s.follow))
 }
 
@@ -35,8 +25,7 @@ fn y(rt: &Runtime<S>, key: &str) -> f32 {
 
 fn rig() -> (Runtime<S>, std::rc::Rc<std::cell::Cell<usize>>) {
     let told = std::rc::Rc::new(std::cell::Cell::new(0));
-    let mut rt =
-        Runtime::new(S { follow: Live::new([0.0, 0.0]), told: told.clone() }, view, (300.0, 300.0), Env::default());
+    let mut rt = Runtime::new(S { follow: Live::new([0.0, 0.0]), told: told.clone() }, view, (300.0, 300.0), Env::default());
     rt.set_live_waker(std::sync::Arc::new(|| {}));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
@@ -75,25 +64,13 @@ fn it_is_told_at_first_then_only_when_the_offset_moves() {
     let (mut rt, told) = rig();
     let first = told.get();
     assert!(first >= 1, "told where it starts");
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..10 { rt.frame(1.0 / 60.0); }
     assert_eq!(told.get(), first, "not again while nothing scrolls or rebuilds");
     rt.wheel(100.0, 100.0, -10.0);
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(told.get(), first + 1);
-    assert_eq!(
-        TOLD.with(|t| t.get()),
-        ScrollPos {
-            offset: [0.0, 10.0],
-            max: [0.0, 800.0],
-            viewport: [300.0, 200.0],
-            drawn: [300.0, 200.0],
-            direction: Direction::Ltr,
-            source: ScrollSource::Direct
-        }
-    );
+    assert_eq!(TOLD.with(|t| t.get()), ScrollPos { offset: [0.0, 10.0], max: [0.0, 800.0], viewport: [300.0, 200.0], drawn: [300.0, 200.0], direction: Direction::Ltr, source: ScrollSource::Direct });
 }
 
 #[test]
@@ -112,24 +89,15 @@ fn a_rebuilt_handler_hears_where_the_viewport_stands() {
 
 #[test]
 fn a_live_rect_set_from_the_offset_lands_in_the_frame_that_mounts_it() {
-    struct On {
-        on: bool,
-        bar: Live<[f32; 4]>,
-    }
+    struct On { on: bool, bar: Live<[f32; 4]> }
     fn view(s: &On, _: &mut Cx<On>) -> El {
         let mut root = col().size(200.0, 100.0);
         if s.on {
             let bar = s.bar.clone();
             root = root
-                .child(
-                    col()
-                        .size(200.0, 100.0)
-                        .scroll(ScrollSpec { stick_bottom: false })
-                        .on_scroll_offset(move |at: ScrollPos| {
-                            bar.set([10.0, 5.0, 6.0, at.max[1] / 10.0]);
-                        })
-                        .child(el().w_full().h(400.0)),
-                )
+                .child(col().size(200.0, 100.0).scroll(ScrollSpec { stick_bottom: false })
+                    .on_scroll_offset(move |at: ScrollPos| { bar.set([10.0, 5.0, 6.0, at.max[1] / 10.0]); })
+                    .child(el().w_full().h(400.0)))
                 .child(el().key("bar").absolute(0.0, 0.0).live_rect(&s.bar).fill(Color::WHITE));
         }
         root
@@ -137,10 +105,7 @@ fn a_live_rect_set_from_the_offset_lands_in_the_frame_that_mounts_it() {
     let mut rt = Runtime::new(On { on: false, bar: Live::new([0.0; 4]) }, view, (200.0, 100.0), Env::default());
     rt.set_live_waker(std::sync::Arc::new(|| {}));
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        s.on = true;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.on = true; tx.instant(); });
     rt.frame(1.0 / 120.0);
     let bar = info(&rt, "bar");
     assert_eq!(bar.rect, [10.0, 5.0, 6.0, 30.0]);
@@ -169,14 +134,10 @@ fn what_a_glide_carries_knows_how_far() {
 fn what_a_pinned_end_carries_knows_how_far() {
     // Content growing under a stuck bottom carries the rows up without a glide.
     fn view(h: &f32, _: &mut Cx<f32>) -> El {
-        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: true }).child(
-            col()
-                .key("stack")
-                .w_full()
-                .growth(GrowthSpec::default())
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: true })
+            .child(col().key("stack").w_full().growth(GrowthSpec::default())
                 .child(el().key("lead").w_full().h(400.0))
-                .child(el().key("grow").w_full().h(*h)),
-        )
+                .child(el().key("grow").w_full().h(*h)))
     }
     let mut rt = Runtime::new(37.0, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
@@ -187,9 +148,7 @@ fn what_a_pinned_end_carries_knows_how_far() {
         let lead = info(&rt, "lead");
         assert!((lead.rect[1] + lead.scrolled[1]).abs() < 0.01, "{lead:?}");
         assert!(!lead.scrolling);
-        if seen.last() != Some(&lead.scrolled[1]) {
-            seen.push(lead.scrolled[1]);
-        }
+        if seen.last() != Some(&lead.scrolled[1]) { seen.push(lead.scrolled[1]); }
     }
     assert!(seen.len() > 5, "the end followed over several frames: {seen:?}");
 }
@@ -216,23 +175,15 @@ impl Dev {
         if !changed && !new_handler {
             return None;
         }
-        let scrolled = by_hand
-            && prev.is_some_and(|old| {
-                (old.offset[0] - at.offset[0]).abs() > 0.01 || (old.offset[1] - at.offset[1]).abs() > 0.01
-            });
+        let scrolled = by_hand && prev.is_some_and(|old| {
+            (old.offset[0] - at.offset[0]).abs() > 0.01 || (old.offset[1] - at.offset[1]).abs() > 0.01
+        });
         Some((at, scrolled))
     }
 }
 
 fn pos(y: f32) -> ScrollPos {
-    ScrollPos {
-        offset: [0.0, y],
-        max: [0.0, 800.0],
-        viewport: [300.0, 200.0],
-        drawn: [300.0, 200.0],
-        direction: Direction::Ltr,
-        source: ScrollSource::None,
-    }
+    ScrollPos { offset: [0.0, y], max: [0.0, 800.0], viewport: [300.0, 200.0], drawn: [300.0, 200.0], direction: Direction::Ltr, source: ScrollSource::None }
 }
 
 /// Two handlers built separately, whose allocations stay alive for the walk.
@@ -263,8 +214,7 @@ fn walk(acts: &[Act]) {
     let handlers = handlers();
     for (i, act) in acts.iter().enumerate() {
         let handler = (act.handler != 0).then(|| &handlers[act.handler - 1]);
-        let effects: Vec<Effect> =
-            step(&mut watch, Event::Seen { at: pos(act.y), handler, by_hand: act.by_hand }).into_iter().collect();
+        let effects: Vec<Effect> = step(&mut watch, Event::Seen { at: pos(act.y), handler, by_hand: act.by_hand }).into_iter().collect();
         let expected = dev.seen(act.y, handler, act.by_hand);
         match expected {
             Some((at, scrolled)) => assert_eq!(effects, [Effect::Tell { at, scrolled }], "{acts:?}, event {i}"),
@@ -288,23 +238,14 @@ fn two_handlers_at_the_same_offset_each_hear_the_first_time() {
     };
     assert_eq!(told(&mut watch, first), [Effect::Tell { at, scrolled: false }]);
     assert_eq!(told(&mut watch, first), [], "the same handler hears it once");
-    assert_eq!(
-        told(&mut watch, second),
-        [Effect::Tell { at, scrolled: false }],
-        "a second handler is new, even with the same value"
-    );
+    assert_eq!(told(&mut watch, second), [Effect::Tell { at, scrolled: false }], "a second handler is new, even with the same value");
 }
 
 #[test]
 fn the_watcher_matches_devs_told_offset_and_handler_over_every_order() {
-    let acts: Vec<Act> = [0.0, 12.0]
-        .into_iter()
-        .flat_map(|y| {
-            [0, 1, 2]
-                .into_iter()
-                .flat_map(move |handler| [false, true].into_iter().map(move |by_hand| Act { y, handler, by_hand }))
-        })
-        .collect();
+    let acts: Vec<Act> = [0.0, 12.0].into_iter().flat_map(|y| [0, 1, 2].into_iter().flat_map(move |handler| {
+        [false, true].into_iter().map(move |by_hand| Act { y, handler, by_hand })
+    })).collect();
     for len in 0..=5 {
         for_each_walk(&acts, len, &mut Vec::new());
     }
@@ -343,11 +284,7 @@ fn scroll_watch_state_uses_runtime_clock_after_idle_gap() {
     crate::frame::clock::advance_by(&mut rt, 5.0);
     rt.wheel(100.0, 100.0, -40.0);
     crate::frame::clock::advance_by(&mut rt, 1.0 / 60.0);
-    assert!(
-        seen.get() >= 5.0,
-        "scroll_watch_state clock {} must track unscaled runtime clock after 5 s idle",
-        seen.get()
-    );
+    assert!(seen.get() >= 5.0, "scroll_watch_state clock {} must track unscaled runtime clock after 5 s idle", seen.get());
 }
 
 #[test]
@@ -374,8 +311,8 @@ fn touch_overscroll_release_and_mid_rebound_reversal_distinguish_direct_from_edg
     use std::cell::RefCell;
 
     let log: Rc<RefCell<Vec<(f32, ScrollSource, bool)>>> = Rc::new(RefCell::new(Vec::new()));
-    let view = |log: &Rc<RefCell<Vec<(f32, ScrollSource, bool)>>>,
-                _: &mut Cx<Rc<RefCell<Vec<(f32, ScrollSource, bool)>>>>| {
+    #[allow(clippy::type_complexity)]
+    let view = |log: &Rc<RefCell<Vec<(f32, ScrollSource, bool)>>>, _: &mut Cx<Rc<RefCell<Vec<(f32, ScrollSource, bool)>>>>| {
         let log = log.clone();
         col()
             .key("list")
@@ -402,10 +339,7 @@ fn touch_overscroll_release_and_mid_rebound_reversal_distinguish_direct_from_edg
     }
     let drag_events = log.borrow().clone();
     assert!(!drag_events.is_empty(), "drag must report scroll observations");
-    assert!(
-        drag_events.iter().all(|&(y, src, _)| y < 0.0 && src == ScrollSource::Direct),
-        "drag frames must be Direct: {drag_events:?}"
-    );
+    assert!(drag_events.iter().all(|&(y, src, _)| y < 0.0 && src == ScrollSource::Direct), "drag frames must be Direct: {drag_events:?}");
     let peak_overscroll = drag_events.last().unwrap().0;
     log.borrow_mut().clear();
 
@@ -468,6 +402,7 @@ fn touch_fling_wheel_keys_and_programmatic_scrolls_report_expected_sources() {
     use std::cell::RefCell;
 
     let log: Rc<RefCell<Vec<(f32, ScrollSource)>>> = Rc::new(RefCell::new(Vec::new()));
+    #[allow(clippy::type_complexity)]
     let view = |log: &Rc<RefCell<Vec<(f32, ScrollSource)>>>, _: &mut Cx<Rc<RefCell<Vec<(f32, ScrollSource)>>>>| {
         let log = log.clone();
         col()
@@ -491,11 +426,7 @@ fn touch_fling_wheel_keys_and_programmatic_scrolls_report_expected_sources() {
         rt.touch(1, TouchPhase::Moved, 120.0, 300.0 - 30.0 * i as f32, f64::from(i) * 0.016);
         rt.frame(0.016);
     }
-    assert!(
-        log.borrow().iter().all(|&(_, s)| s == ScrollSource::Direct),
-        "in-bounds drag is Direct: {:?}",
-        log.borrow()
-    );
+    assert!(log.borrow().iter().all(|&(_, s)| s == ScrollSource::Direct), "in-bounds drag is Direct: {:?}", log.borrow());
     log.borrow_mut().clear();
     rt.touch(1, TouchPhase::Ended, 120.0, 180.0, 0.080);
     for _ in 0..10 {
@@ -534,11 +465,7 @@ fn touch_fling_wheel_keys_and_programmatic_scrolls_report_expected_sources() {
     log.borrow_mut().clear();
     rt.wheel_event(WheelEvent::new(0.0, -15.0).at(120.0, 200.0).phase(GesturePhase::Began));
     rt.frame(0.016);
-    assert_eq!(
-        log.borrow().last().map(|&(_, s)| s),
-        Some(ScrollSource::Momentum),
-        "phased trackpad momentum is Momentum"
-    );
+    assert_eq!(log.borrow().last().map(|&(_, s)| s), Some(ScrollSource::Momentum), "phased trackpad momentum is Momentum");
     rt.wheel_event(WheelEvent::new(0.0, 0.0).at(120.0, 200.0).phase(GesturePhase::Ended));
 
     // Keyboard PageDown -> Direct.
@@ -582,9 +509,10 @@ fn touch_fling_wheel_keys_and_programmatic_scrolls_report_expected_sources() {
 fn horizontal_touch_rebound_on_scroll_xy_reports_edge_return_and_stick_bottom_reports_programmatic() {
     use std::cell::RefCell;
 
+    #[allow(clippy::type_complexity)]
     let log: Rc<RefCell<Vec<([f32; 2], ScrollSource)>>> = Rc::new(RefCell::new(Vec::new()));
-    let view = |log: &Rc<RefCell<Vec<([f32; 2], ScrollSource)>>>,
-                _: &mut Cx<Rc<RefCell<Vec<([f32; 2], ScrollSource)>>>>| {
+    #[allow(clippy::type_complexity)]
+    let view = |log: &Rc<RefCell<Vec<([f32; 2], ScrollSource)>>>, _: &mut Cx<Rc<RefCell<Vec<([f32; 2], ScrollSource)>>>>| {
         let log = log.clone();
         col()
             .key("xy")
@@ -607,11 +535,7 @@ fn horizontal_touch_rebound_on_scroll_xy_reports_edge_return_and_stick_bottom_re
         rt.touch(1, TouchPhase::Moved, 100.0 + 30.0 * i as f32, 150.0, f64::from(i) * 0.016);
         rt.frame(0.016);
     }
-    assert!(
-        log.borrow().iter().all(|&(o, s)| o[0] < 0.0 && s == ScrollSource::Direct),
-        "horizontal overscroll drag is Direct: {:?}",
-        log.borrow()
-    );
+    assert!(log.borrow().iter().all(|&(o, s)| o[0] < 0.0 && s == ScrollSource::Direct), "horizontal overscroll drag is Direct: {:?}", log.borrow());
     log.borrow_mut().clear();
 
     // Release: horizontal rebound must stay EdgeReturn (never clobbered by vertical ModeEvent::Step).
@@ -641,15 +565,10 @@ fn horizontal_touch_rebound_on_scroll_xy_reports_edge_return_and_stick_bottom_re
             .child(el().w_full().h(s.h))
     }
     let slog = Rc::new(RefCell::new(Vec::new()));
-    let mut srt =
-        Runtime::new(StickyState { h: 800.0, log: slog.clone() }, sticky_view, (300.0, 300.0), Env::new(false, 1.0));
+    let mut srt = Runtime::new(StickyState { h: 800.0, log: slog.clone() }, sticky_view, (300.0, 300.0), Env::new(false, 1.0));
     srt.frame(0.0);
     slog.borrow_mut().clear();
     srt.update(|s, _| s.h = 1000.0);
     srt.frame(0.016);
-    assert_eq!(
-        slog.borrow().last(),
-        Some(&(700.0, ScrollSource::Programmatic)),
-        "stick_bottom growth follow must report Programmatic"
-    );
+    assert_eq!(slog.borrow().last(), Some(&(700.0, ScrollSource::Programmatic)), "stick_bottom growth follow must report Programmatic");
 }

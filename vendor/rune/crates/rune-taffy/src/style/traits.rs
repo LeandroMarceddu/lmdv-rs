@@ -40,7 +40,10 @@ impl CoreStyle for CompactStyle {
 
     #[inline(always)]
     fn overflow(&self) -> Point<Overflow> {
-        Point { x: decode_overflow(self.box_flags >> 4), y: decode_overflow(self.box_flags >> 6) }
+        Point {
+            x: decode_overflow(self.box_flags >> 4),
+            y: decode_overflow(self.box_flags >> 6),
+        }
     }
 
     #[inline(always)]
@@ -200,7 +203,11 @@ impl FlexboxItemStyle for CompactStyle {
         if let Some(s) = &self.extra {
             return s.flex_basis;
         }
-        if (self.mode_flags & MODE_BASIS_ZERO) != 0 { Dimension::ZERO } else { Dimension::AUTO }
+        if (self.mode_flags & MODE_BASIS_ZERO) != 0 {
+            Dimension::ZERO
+        } else {
+            Dimension::AUTO
+        }
     }
 
     #[inline(always)]

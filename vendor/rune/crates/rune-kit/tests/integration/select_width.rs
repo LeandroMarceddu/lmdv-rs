@@ -75,10 +75,17 @@ fn view(spec: &Spec, _: &mut Cx<Spec>) -> El {
         Container::Column(w) => col().key("host").w(w).child(select),
         Container::UnstretchedColumn(w) => col().key("host").w(w).items_start().child(select),
         Container::PaddedColumn { w, pad } => col().key("host").w(w).padding(pad).child(select),
-        Container::RowWithLabel { w, label_w, gap } => {
-            row().key("host").w(w).gap(gap).center_y().child(text("Theme").w(label_w)).child(select)
-        }
-        Container::FormField(w) => col().key("host").w(w).child(Field::new().label("Theme").control(select).build(&k)),
+        Container::RowWithLabel { w, label_w, gap } => row()
+            .key("host")
+            .w(w)
+            .gap(gap)
+            .center_y()
+            .child(text("Theme").w(label_w))
+            .child(select),
+        Container::FormField(w) => col()
+            .key("host")
+            .w(w)
+            .child(Field::new().label("Theme").control(select).build(&k)),
         Container::Pinned { x, y, w } => col().key("host").absolute(x, y).w(w).child(select),
     };
     root(rune::el().w_full().h_full().child(body), layer)
@@ -116,8 +123,7 @@ fn fill_sizes_to_column_padding_row_and_truncates_without_overflow() {
     let col_rt = run(Spec { fill: true, container: Container::Column(420.0), ..Spec::default() });
     assert_eq!(rect(&col_rt, "choice-trigger")[2], 420.0);
 
-    let pad_rt =
-        run(Spec { fill: true, container: Container::PaddedColumn { w: 420.0, pad: 16.0 }, ..Spec::default() });
+    let pad_rt = run(Spec { fill: true, container: Container::PaddedColumn { w: 420.0, pad: 16.0 }, ..Spec::default() });
     assert_eq!(rect(&pad_rt, "choice-trigger")[2], 388.0);
 
     let field_rt = run(Spec { fill: true, container: Container::FormField(320.0), ..Spec::default() });
@@ -133,8 +139,12 @@ fn fill_sizes_to_column_padding_row_and_truncates_without_overflow() {
     assert_eq!(trig[2], 268.0, "trigger takes the row's remaining width: {trig:?}");
     assert!(trig[0] + trig[2] <= host[0] + host[2] + 0.5, "trigger {trig:?} overflows row {host:?}");
 
-    let narrow_rt =
-        run(Spec { fill: true, long_current: true, container: Container::Column(140.0), ..Spec::default() });
+    let narrow_rt = run(Spec {
+        fill: true,
+        long_current: true,
+        container: Container::Column(140.0),
+        ..Spec::default()
+    });
     let trig = rect(&narrow_rt, "choice-trigger");
     let val = rect(&narrow_rt, "value");
     let chev = rect(&narrow_rt, "chevron");
@@ -158,10 +168,7 @@ fn menu_width_sets_listbox_width_and_preserves_clamping_alignment_and_flip() {
     let clamped_rt = run(Spec { menu_width: Some(1200.0), window: (500.0, 400.0), ..Spec::default() });
     let clamped = rect(&clamped_rt, "choice-content");
     assert_eq!(clamped[2], 484.0, "listbox wider than window clamps to viewport minus 16pt margins: {clamped:?}");
-    assert!(
-        clamped[0] >= 8.0 && clamped[0] + clamped[2] <= 492.0 + 0.5,
-        "clamped listbox stays in window: {clamped:?}"
-    );
+    assert!(clamped[0] >= 8.0 && clamped[0] + clamped[2] <= 492.0 + 0.5, "clamped listbox stays in window: {clamped:?}");
 
     let aligned_rt = run(Spec {
         fill: true,
@@ -226,22 +233,20 @@ fn select_listbox_keeps_160_min_width_regardless_of_min_w_and_shrink_order() {
     assert!(rect(&select_rt, "choice-content")[2] >= 160.0);
 
     // Both builder orders on a listbox-shaped column produce the exact same 160 pt minimum width.
-    let mut rt =
-        Runtime::new(
-            (),
-            |_: &(), _: &mut Cx<()>| {
-                col()
-                    .size(400.0, 200.0)
-                    .child(row().w(80.0).child(
-                        col().key("min_then_shrink").min_h(0.0).min_w(160.0).max_w(368.0).shrink().child(text("A")),
-                    ))
-                    .child(row().w(80.0).child(
-                        col().key("shrink_then_min").min_h(0.0).shrink().min_w(160.0).max_w(368.0).child(text("A")),
-                    ))
-            },
-            (400.0, 200.0),
-            Env::new(true, 1.0),
-        );
+    let mut rt = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| {
+            col().size(400.0, 200.0)
+                .child(row().w(80.0).child(
+                    col().key("min_then_shrink").min_h(0.0).min_w(160.0).max_w(368.0).shrink().child(text("A")),
+                ))
+                .child(row().w(80.0).child(
+                    col().key("shrink_then_min").min_h(0.0).shrink().min_w(160.0).max_w(368.0).child(text("A")),
+                ))
+        },
+        (400.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     assert_eq!(rt.presented("min_then_shrink").unwrap().0[2], 160.0);
     assert_eq!(rt.presented("shrink_then_min").unwrap().0[2], 160.0);

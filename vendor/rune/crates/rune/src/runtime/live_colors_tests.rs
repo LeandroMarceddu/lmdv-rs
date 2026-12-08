@@ -14,18 +14,15 @@ struct State {
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     s.views.set(s.views.get() + 1);
-    let card = el()
-        .key("card")
-        .size(80.0, 40.0)
-        .fill(Color::BLACK)
-        .border(1.0, Color::BLACK)
-        .shadow(2.0, 6.0, Color::BLACK)
-        .gradient(Color::BLACK, Color::BLACK);
-    let card =
-        if s.smooth { card.live_border(s.edge.smooth(Spring::new(0.25, 0.0))) } else { card.live_border(&s.edge) };
+    let card = el().key("card").size(80.0, 40.0).fill(Color::BLACK)
+        .border(1.0, Color::BLACK).shadow(2.0, 6.0, Color::BLACK).gradient(Color::BLACK, Color::BLACK);
+    let card = if s.smooth {
+        card.live_border(s.edge.smooth(Spring::new(0.25, 0.0)))
+    } else {
+        card.live_border(&s.edge)
+    };
     el().size(200.0, 200.0).child(
-        card.live_shadow(&s.glow)
-            .live_gradient(&s.top, &s.bottom)
+        card.live_shadow(&s.glow).live_gradient(&s.top, &s.bottom)
             .child(text("hi").key("ink").color(Color::BLACK).live_text_color(&s.ink)),
     )
 }
@@ -92,9 +89,7 @@ fn a_smoothed_border_colour_springs_then_lands_exactly() {
     rt.frame(0.03);
     let mid = paint(&rt, "card").colors[C_BORDER];
     assert!(mid.r > 0.0 && mid.r < 1.0 && mid.b == 1.0, "moving: {mid:?}");
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     assert_eq!(paint(&rt, "card").colors[C_BORDER], BLUE);
     assert!(!rt.animating);
 }

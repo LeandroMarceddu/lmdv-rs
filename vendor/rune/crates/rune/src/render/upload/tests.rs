@@ -10,8 +10,7 @@ fn square(x: f32, y: f32) -> Instance {
 
 /// A moving square over a still grid of small ones.
 fn scene(frame: usize) -> Vec<Instance> {
-    let grid = (0..48)
-        .map(|i| Instance { rect: [(i % 16) as f32 * 4.0, (i / 16) as f32 * 4.0, 1.0, 1.0], ..square(0.0, 0.0) });
+    let grid = (0..48).map(|i| Instance { rect: [(i % 16) as f32 * 4.0, (i / 16) as f32 * 4.0, 1.0, 1.0], ..square(0.0, 0.0) });
     std::iter::once(square(frame as f32, 20.0)).chain(grid).collect()
 }
 
@@ -35,30 +34,22 @@ fn a_steady_animating_frame_creates_no_buffers_and_skips_unchanged_globals() {
     let target = Offscreen::new(device, SIZE.0, SIZE.1);
     let mut pixels = Vec::new();
     for frame in 0..24 {
-        let (buffers, globals, stats) =
-            (live_buffers(device), renderer.uploads.globals_writes, renderer.uploads.stats());
+        let (buffers, globals, stats) = (live_buffers(device), renderer.uploads.globals_writes, renderer.uploads.stats());
         renderer.prepare(device, queue, &mut text.atlas, &scene(frame), SIZE);
         let mut encoder = device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &target.view, [0.0; 4]);
         // Before the submit, while a queue write's staging buffer would still be alive.
         let created = live_buffers(device) - buffers;
-        if frame == 23 {
-            target.copy(&mut encoder);
-        }
+        if frame == 23 { target.copy(&mut encoder); }
         renderer.submit(queue, encoder);
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        if frame < 4 {
-            continue;
-        }
+        if frame < 4 { continue; }
         let now = renderer.uploads.stats();
         assert_eq!(created, 0, "frame {frame} created buffers");
         assert_eq!(now.chunks, stats.chunks, "frame {frame} made a staging chunk");
         assert_eq!(renderer.uploads.globals_writes, globals, "frame {frame} rewrote unchanged globals");
-        assert_eq!(
-            (now.writes - stats.writes, now.bytes - stats.bytes),
-            (1, size_of::<Instance>() as u64),
-            "frame {frame} writes only the instance that moved"
-        );
+        assert_eq!((now.writes - stats.writes, now.bytes - stats.bytes), (1, size_of::<Instance>() as u64),
+            "frame {frame} writes only the instance that moved");
         // Written in place where the backend can (`rune_staging::set_direct`), else staged.
         let staged = u64::from(now.direct == stats.direct);
         assert_eq!((now.flushes - stats.flushes, now.submits - stats.submits), (staged, 0), "recorded into the frame");
@@ -95,16 +86,12 @@ fn instances_are_written_in_the_spans_that_changed() {
     (instances[3], instances[far], instances[last]) = (square(0.0, 0.0), square(20.0, 0.0), square(40.0, 0.0));
     let (written, pixels) = frame(&instances);
     assert_eq!(written, (3, 3), "three far apart instances, written alone");
-    for x in [4, 24, 44] {
-        assert_eq!(pixel(&pixels, x, 4), RED, "the square at {x} landed");
-    }
+    for x in [4, 24, 44] { assert_eq!(pixel(&pixels, x, 4), RED, "the square at {x} landed"); }
     (instances[far], instances[far + 10], instances[far + 25]) = (hidden, square(20.0, 20.0), square(40.0, 20.0));
     let (written, pixels) = frame(&instances);
     assert_eq!(written, (1, 26), "close together, one span from the first to the last");
     assert_eq!(pixel(&pixels, 24, 4), CLEAR, "the square that left");
-    for x in [24, 44] {
-        assert_eq!(pixel(&pixels, x, 24), RED, "the square at {x}, 24 landed");
-    }
+    for x in [24, 44] { assert_eq!(pixel(&pixels, x, 24), RED, "the square at {x}, 24 landed"); }
     instances.extend([square(56.0, 0.0), hidden]);
     let (written, pixels) = frame(&instances);
     assert_eq!(written, (1, 2), "added instances");
@@ -129,18 +116,10 @@ fn uploads_land_before_a_draw_into_a_callers_pass() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    view: &target.view, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
             renderer.draw_range(&mut pass, OFFSCREEN_FORMAT, 0..1);
         }
@@ -182,16 +161,10 @@ fn compositor_buffer_writes_land_in_order_and_reuse_staging() {
     let (device, queue) = (&gpu.device, &gpu.queue);
     let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
     let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 16,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
+        label: None, size: 16, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false,
     });
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 32,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
+        label: None, size: 32, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false,
     });
     for frame in 0..12u32 {
         let buffers = live_buffers(device);
@@ -211,11 +184,7 @@ fn compositor_buffer_writes_land_in_order_and_reuse_staging() {
         device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
         let words: Vec<u32> = bytemuck::cast_slice(&slice.get_mapped_range().unwrap()).to_vec();
         readback.unmap();
-        assert_eq!(
-            words,
-            [[frame; 4], [frame + 100; 4]].concat(),
-            "frame {frame}: each write before the copy after it"
-        );
+        assert_eq!(words, [[frame; 4], [frame + 100; 4]].concat(), "frame {frame}: each write before the copy after it");
         let stats = renderer.uploads.frame_write_stats();
         let staged = u64::from(stats.direct == 0);
         assert_eq!(stats.chunks, staged, "frame {frame}: the writes share one chunk, reused once the GPU is done");
@@ -235,10 +204,7 @@ fn a_frame_with_nothing_to_upload_never_touches_the_staging() {
     renderer.upload_images(device, queue, &mut ImageAtlas::default());
     assert!(renderer.uploads.staging.is_none(), "no images, no staging");
     let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 16,
-        usage: wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
+        label: None, size: 16, usage: wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
     renderer.write_buffer(device, queue, &mut encoder, &uniforms, 0, bytemuck::cast_slice(&[1u32; 4]));
@@ -258,23 +224,17 @@ fn a_frame_with_nothing_to_upload_never_touches_the_staging() {
 fn a_device_asked_for_immediates_draws_with_them() {
     let Some(gpu) = Gpu::test_with_features(wgpu::Features::IMMEDIATES) else { return };
     let device = &gpu.device;
-    if !device.features().contains(wgpu::Features::IMMEDIATES) {
-        return;
-    }
+    if !device.features().contains(wgpu::Features::IMMEDIATES) { return; }
     assert!(device.limits().max_immediate_size >= 16, "the limit came with the feature");
     let Some(plain) = Gpu::test_headless() else { return };
     if crate::gpu::backend::native(&plain.device) {
-        assert!(
-            plain.device.features().contains(wgpu::Features::IMMEDIATES),
-            "free on the native backend, so always there"
-        );
+        assert!(plain.device.features().contains(wgpu::Features::IMMEDIATES), "free on the native backend, so always there");
     } else {
         assert_eq!(plain.device.limits().max_immediate_size, 0, "only when asked");
     }
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
-        source: wgpu::ShaderSource::Wgsl(
-            "
+        source: wgpu::ShaderSource::Wgsl("
             // A struct: naga's HLSL output has no immediates of other types (wgpu#5683).
             struct Fill { colour: vec4<f32> }
             var<immediate> fill: Fill;
@@ -282,35 +242,17 @@ fn a_device_asked_for_immediates_draws_with_them() {
                 return vec4<f32>(vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0);
             }
             @fragment fn fs() -> @location(0) vec4<f32> { return fill.colour; }
-        "
-            .into(),
-        ),
+        ".into()),
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[],
-        immediate_size: 16,
-    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[], immediate_size: 16 });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: None,
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
+        label: None, layout: Some(&layout),
+        vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
+            module: &shader, entry_point: Some("fs"), compilation_options: Default::default(),
             targets: &[Some(OFFSCREEN_FORMAT.into())],
         }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
+        primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
     });
     let target = Offscreen::new(device, SIZE.0, SIZE.1);
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -318,13 +260,8 @@ fn a_device_asked_for_immediates_draws_with_them() {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
+                view: &target.view, resolve_target: None, depth_slice: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
             })],
             ..Default::default()
         });
@@ -376,30 +313,14 @@ fn batches_break_only_where_the_bound_page_changes() {
     let with = |kind: f32, page: f32| Instance { params: [page, kind, 0.0, 0.0], ..square(0.0, 0.0) };
     let glyph = |page: f32| Instance { params: [0.0, KIND_GLYPH, page, 0.0], ..square(0.0, 0.0) };
     let instances = [
-        square(0.0, 0.0),
-        with(KIND_IMAGE, 1.0),
-        square(0.0, 0.0),
-        with(KIND_SHADOW, 0.0),
-        glyph(2.0),
-        with(KIND_GRADIENT, 0.0),
-        glyph(0.0),
-        square(0.0, 0.0),
-        with(KIND_IMAGE, 1.0),
+        square(0.0, 0.0), with(KIND_IMAGE, 1.0), square(0.0, 0.0), with(KIND_SHADOW, 0.0),
+        glyph(2.0), with(KIND_GRADIENT, 0.0), glyph(0.0), square(0.0, 0.0), with(KIND_IMAGE, 1.0),
     ];
     renderer.prepare(device, queue, &mut text.atlas, &instances, SIZE);
-    let batches: Vec<_> = renderer
-        .image_batches
-        .iter()
-        .map(|(range, bind)| {
-            (
-                range.clone(),
-                match bind {
-                    BatchBind::Image(page) => ('i', *page),
-                    BatchBind::Glyph(page) => ('g', *page),
-                },
-            )
-        })
-        .collect();
+    let batches: Vec<_> = renderer.image_batches.iter().map(|(range, bind)| (range.clone(), match bind {
+        BatchBind::Image(page) => ('i', *page),
+        BatchBind::Glyph(page) => ('g', *page),
+    })).collect();
     assert_eq!(batches, [(0..1, ('i', 0)), (1..4, ('i', 1)), (4..6, ('g', 1)), (6..8, ('i', 0)), (8..9, ('i', 1))]);
 }
 
@@ -412,40 +333,119 @@ fn only_a_changed_params_or_length_batches_again() {
     let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
     let mut text = crate::text::TextSystem::new(&[], ("Inter", "Inter"));
     let frame = |x: f32, page: f32, extra: usize| {
-        let mut list = vec![
-            square(x, 0.0),
-            Instance { params: [page, KIND_IMAGE, 0.0, 0.0], ..square(x, 8.0) },
-            Instance { params: [0.0, KIND_EFFECT, 0.0, 0.0], ..square(x, 16.0) },
-        ];
+        let mut list = vec![square(x, 0.0), Instance { params: [page, KIND_IMAGE, 0.0, 0.0], ..square(x, 8.0) },
+            Instance { params: [0.0, KIND_EFFECT, 0.0, 0.0], ..square(x, 16.0) }];
         list.extend((0..extra).map(|i| square(i as f32, 24.0)));
         list
     };
     let mut prepare = |renderer: &mut Renderer, list: &[Instance]| {
         let runs = renderer.uploads.batch_runs;
         renderer.prepare(device, queue, &mut text.atlas, list, SIZE);
-        let pages: Vec<_> =
-            renderer.image_batches.iter().map(|(r, b)| (r.clone(), matches!(b, BatchBind::Image(1)))).collect();
-        (
-            renderer.uploads.batch_runs - runs,
-            pages,
-            renderer.effects.iter().map(|(at, i)| (*at, i.rect[0])).collect::<Vec<_>>(),
-        )
+        let pages: Vec<_> = renderer.image_batches.iter().map(|(r, b)| (r.clone(), matches!(b, BatchBind::Image(1)))).collect();
+        (renderer.uploads.batch_runs - runs, pages, renderer.effects.iter().map(|(at, i)| (*at, i.rect[0])).collect::<Vec<_>>())
     };
     assert_eq!(prepare(&mut renderer, &frame(0.0, 1.0, 0)), (1, vec![(0..1, false), (1..3, true)], vec![(2, 0.0)]));
-    assert_eq!(
-        prepare(&mut renderer, &frame(5.0, 1.0, 0)),
-        (0, vec![(0..1, false), (1..3, true)], vec![(2, 5.0)]),
-        "moved only"
-    );
-    assert_eq!(
-        prepare(&mut renderer, &frame(5.0, 0.0, 0)),
-        (1, vec![(0..3, false)], vec![(2, 5.0)]),
-        "image page changed"
-    );
+    assert_eq!(prepare(&mut renderer, &frame(5.0, 1.0, 0)), (0, vec![(0..1, false), (1..3, true)], vec![(2, 5.0)]), "moved only");
+    assert_eq!(prepare(&mut renderer, &frame(5.0, 0.0, 0)), (1, vec![(0..3, false)], vec![(2, 5.0)]), "image page changed");
     assert_eq!(prepare(&mut renderer, &frame(5.0, 0.0, 2)).0, 1, "longer");
     renderer.uploads.forget_instances();
     assert_eq!(prepare(&mut renderer, &frame(5.0, 0.0, 2)).0, 1, "forgotten");
     assert_eq!(prepare(&mut renderer, &[]), (1, vec![], vec![]), "emptied");
+}
+
+/// Patching a rotating glyph's angle (`params[0]`) on a loop-only step keeps existing batches.
+#[test]
+fn patched_glyph_rotation_keeps_batches() {
+    let Some(gpu) = Gpu::test_headless_or_noop() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
+    let mut text = crate::text::TextSystem::new(&[], ("Inter", "Inter"));
+    let mut instances = vec![
+        square(0.0, 0.0),
+        Instance { params: [0.0, KIND_GLYPH, 0.0, 1.0], uv: [0.0, 0.0, 18.0, 18.0], ..square(8.0, 8.0) },
+    ];
+    renderer.next_instances(1, None);
+    renderer.prepare(device, queue, &mut text.atlas, &instances, SIZE);
+    let runs_before = renderer.uploads.batch_runs;
+
+    instances[1].params[0] = 1.25;
+    renderer.next_instances(1, Some(vec![1]));
+    renderer.prepare(device, queue, &mut text.atlas, &instances, SIZE);
+    assert_eq!(renderer.uploads.batch_runs, runs_before, "rotation angle change must not rebatch");
+
+    instances[1].params[2] = 1.0;
+    renderer.next_instances(1, Some(vec![1]));
+    renderer.prepare(device, queue, &mut text.atlas, &instances, SIZE);
+    assert_eq!(renderer.uploads.batch_runs, runs_before + 1, "glyph atlas page change must rebatch");
+}
+
+/// Patching a rotating glyph's angle inside an open opacity layer marks that layer reached,
+/// re-plans the layer's bounds for the turned quad without rebatching, and completes a partial
+/// `arm_loop` draw.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn arm_loop_replans_rotating_glyph_inside_open_opacity_layer() {
+    let Some(gpu) = Gpu::test_headless_or_noop() else { return };
+    let (device, queue) = (&gpu.device, &gpu.queue);
+    let size = (64u32, 64u32);
+    let clear = [0.0, 0.0, 0.0, 1.0];
+    let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
+    let mut text = crate::text::TextSystem::new(&[], ("Inter", "Inter"));
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("arm-loop-layer-target"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: OFFSCREEN_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let mut instances = vec![
+        Instance::begin_layer([20.0, 20.0, 16.0, 16.0], NO_CLIP, LayerSpec { opacity: 0.5, ..Default::default() }),
+        Instance { rect: [20.0, 20.0, 16.0, 16.0], fill: [0.2, 0.2, 0.2, 1.0], clip: NO_CLIP, ..Zeroable::zeroed() },
+        Instance {
+            rect: [20.0, 20.0, 16.0, 16.0],
+            fill: [1.0, 1.0, 1.0, 1.0],
+            params: [0.0, KIND_GLYPH, 0.0, 1.0],
+            uv: [0.0, 0.0, 16.0, 16.0],
+            clip: NO_CLIP,
+            ..Zeroable::zeroed()
+        },
+        Instance::end_layer(),
+    ];
+
+    // Frame 0: establish kept frame and held instances for paint 1.
+    renderer.next_instances(1, None);
+    renderer.arm_damage(device, queue, &[[0, 0, size.0, size.1]], clear, size, OFFSCREEN_FORMAT, true);
+    renderer.prepare(device, queue, &mut text.atlas, &instances, size);
+    let mut enc = device.create_command_encoder(&Default::default());
+    assert!(renderer.draw_armed(&mut enc, &view));
+    renderer.submit(queue, enc);
+    assert_eq!(renderer.damage_drawn(), Ok(damaged::KeptDraw::Whole));
+    let runs_before = renderer.uploads.batch_runs;
+    let edges_upright = renderer.layers.plan_edges(0);
+
+    // Frame 1: rotate glyph to 45 deg inside the open opacity layer via arm_loop.
+    instances[2].params[0] = std::f32::consts::FRAC_PI_4;
+    renderer.next_instances(1, Some(vec![2]));
+    let rects = renderer
+        .arm_loop(device, queue, 1, &instances, &[2], clear, size, OFFSCREEN_FORMAT, true)
+        .expect("opacity layer with rotating glyph must arm partial loop draw");
+    assert!(!rects.is_empty());
+    assert!(!renderer.cycle_leaves_layers(), "patched glyph inside layer must re-plan layers");
+    renderer.prepare(device, queue, &mut text.atlas, &instances, size);
+    assert_eq!(renderer.uploads.batch_runs, runs_before, "rotation angle patch must not rebatch");
+    let edges_turned = renderer.layers.plan_edges(0);
+    assert!(
+        edges_turned[0] < edges_upright[0] && edges_turned[2] > edges_upright[2],
+        "layer bounds must expand for rotated glyph: upright={edges_upright:?} turned={edges_turned:?}",
+    );
+    let mut enc = device.create_command_encoder(&Default::default());
+    assert!(renderer.draw_armed(&mut enc, &view));
+    renderer.submit(queue, enc);
+    assert_eq!(renderer.damage_drawn(), Ok(damaged::KeptDraw::Partial));
 }
 
 /// Idle rest (`give_back(false)`) drops GPU textures (and layer image bind groups) for image
@@ -454,11 +454,11 @@ fn only_a_changed_params_or_length_batches_again() {
 /// recreates and uploads them with pixel-exact output.
 #[test]
 fn give_back_drops_freed_image_pages_at_rest_and_all_pages_when_hidden_and_wakes_cleanly() {
+    use std::sync::Arc;
     use crate::el::{El, el};
     use crate::image::ImageCache;
     use crate::pixels::Pixels;
     use crate::runtime::{Cx, Env, Runtime};
-    use std::sync::Arc;
 
     struct State {
         small: Pixels,
@@ -511,8 +511,8 @@ fn give_back_drops_freed_image_pages_at_rest_and_all_pages_when_hidden_and_wakes
         target.read(&gpu.device)
     };
 
-    // Frame 1: small image on shelf page 0 (1024x128 = 524,288 B) + large standalone page 1 (1025x64 = 262,400 B).
-    let page0_bytes = 1024u64 * 128 * 4;
+    // Frame 1: small image on shelf page 0 (1024xIMAGE_PAGE_START_ROWS) + large standalone page 1 (1025x64 = 262,400 B).
+    let page0_bytes = 1024u64 * u64::from(crate::pixels::IMAGE_PAGE_START_ROWS) * 4;
     let page1_bytes = 1025u64 * 64 * 4;
     rt.frame(0.0);
     let _ = draw_read(&mut rt, &mut renderer);
@@ -619,8 +619,8 @@ fn give_back_truncates_trailing_empty_image_pages_at_rest() {
         gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
     };
 
-    // Frame 1: shelf page 0 uploaded (1024x128 = 524,288 B).
-    let page0_bytes = 1024u64 * 128 * 4;
+    // Frame 1: shelf page 0 uploaded (1024xIMAGE_PAGE_START_ROWS).
+    let page0_bytes = 1024u64 * u64::from(crate::pixels::IMAGE_PAGE_START_ROWS) * 4;
     rt.frame(0.0);
     draw_once(&mut rt, &mut renderer);
     assert_eq!(renderer.image_texture_count(), 1);
@@ -761,10 +761,10 @@ fn steady_overflow_image_atlas_uploads_zero_pages_per_frame() {
 /// still paints accurately on demand.
 #[test]
 fn gpu_upload_drops_cpu_page_buffers_and_survives_growth_device_loss_and_cpu_paint() {
+    use std::sync::Arc;
     use crate::image::ImageCache;
     use crate::pixels::{Backing, ImageAtlas, Pixels};
     use crate::render::cpu_boot::{Scene, Target, paint};
-    use std::sync::Arc;
 
     let Some(gpu) = Gpu::test_headless() else { return };
     let (device, queue) = (&gpu.device, &gpu.queue);
@@ -881,14 +881,69 @@ fn gpu_upload_drops_cpu_page_buffers_and_survives_growth_device_loss_and_cpu_pai
     let cpu_near = |x: usize, want_rgba: [u8; 4], label: &str| {
         let off = (4 * 32 + x) * 4;
         let got_rgba = [cpu_buf[off + 2], cpu_buf[off + 1], cpu_buf[off], cpu_buf[off + 3]];
-        assert!(
-            got_rgba.iter().zip(want_rgba).all(|(a, b)| a.abs_diff(b) <= 2),
-            "{label}: got {got_rgba:?}, want {want_rgba:?}"
-        );
+        assert!(got_rgba.iter().zip(want_rgba).all(|(a, b)| a.abs_diff(b) <= 2), "{label}: got {got_rgba:?}, want {want_rgba:?}");
     };
     cpu_near(4, [180, 20, 210, 255], "CPU paint left");
     cpu_near(12, [30, 210, 60, 255], "CPU paint right");
     cpu_near(20, [40, 80, 230, 255], "CPU paint mip");
     cpu_near(28, [230, 190, 20, 255], "CPU paint standalone");
     assert_eq!(images.cpu_bytes(), 0, "on-demand CPU paint does not retain page buffers on the atlas");
+}
+
+#[test]
+fn write_rows_handles_multi_aspect_format_without_panicking() {
+    let Some(gpu) = Gpu::test_headless_or_noop() else { return };
+    assert_eq!(wgpu::TextureFormat::Depth24PlusStencil8.block_copy_size(None), None);
+    let staging = Staging::new(&gpu.device, &gpu.queue);
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("depth-stencil-write-rows-test"),
+        size: wgpu::Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth24PlusStencil8,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let data = [0u8; 64];
+    Renderer::write_rows(&staging, &texture, &data, (0, 2));
+
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    let mut atlas = Atlas::new();
+    let a = [square(0.0, 0.0), square(8.0, 0.0)];
+    let b = [square(16.0, 0.0)];
+    assert_eq!(renderer.prepare_lists(&gpu.device, &gpu.queue, &mut atlas, &[&a, &b], SIZE), vec![0..2, 2..3]);
+    let ptr = renderer.uploads.lists.as_ptr();
+    let cap = renderer.uploads.lists.capacity();
+    assert!(cap >= 3);
+    assert_eq!(renderer.prepare_lists(&gpu.device, &gpu.queue, &mut atlas, &[&b, &a], SIZE), vec![0..1, 1..3]);
+    assert_eq!(renderer.uploads.lists.as_ptr(), ptr, "prepare_lists reuses concatenated scratch allocation");
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        renderer.uploads.give_back_rect();
+        assert_eq!(renderer.uploads.lists.capacity(), 0);
+    }
+}
+
+#[test]
+fn upload_images_reads_shared_pixels_arc_with_zero_cpu_atlas_copy() {
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let shared: std::sync::Arc<[u8]> = std::sync::Arc::from([200u8, 40, 20, 255].repeat(16 * 16));
+    let px = crate::Pixels::from_shared(16, 16, std::sync::Arc::clone(&shared));
+    let mut images = crate::pixels::ImageAtlas::default();
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    images.set_backing(crate::pixels::Backing::Gpu);
+    assert!(images.place(&px, [16.0, 16.0]).is_some());
+    assert_eq!(images.cpu_bytes(), 0);
+    renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
+    assert_eq!(images.cpu_bytes(), 0);
+    assert_eq!(std::sync::Arc::strong_count(&shared), 2, "renderer retains no extra Arc clone after GPU upload");
+    // Swapping to a new shared buffer drops the old one and uploads without CPU shadow pages.
+    let next: std::sync::Arc<[u8]> = std::sync::Arc::from([10u8, 220, 30, 255].repeat(16 * 16));
+    px.set_shared(16, 16, std::sync::Arc::clone(&next));
+    assert_eq!(std::sync::Arc::strong_count(&shared), 1);
+    assert!(images.place(&px, [16.0, 16.0]).is_some());
+    renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
+    assert_eq!(images.cpu_bytes(), 0);
+    assert_eq!(std::sync::Arc::strong_count(&next), 2);
 }

@@ -5,8 +5,9 @@ use std::hash::{Hash, Hasher};
 
 use accesskit::{Action as Ak, Affine, Live, Node as AkNode, Role, Toggled};
 
+use super::key_index::Relations;
 use super::roles::{self, RoleCtx};
-use super::tree::{Walk, element_id, hash_str, mix, rect};
+use super::tree::{Walk, element_id, mix, rect};
 use crate::el::Checked;
 use crate::runtime::RuntimeCore;
 
@@ -40,9 +41,7 @@ impl RuntimeCore {
         // A group that takes its own keys and no press (a game's surface: arrows, Space) is
         // no button even when it steers by drag: Return or Space doesn't press it. As the web
         // mirror has it, a labelled one stays a group.
-        let owns_keys = n.role == "group"
-            && n.focus.key.is_some()
-            && handlers.is_none_or(|h| h.on_press.is_none() && h.on_double_press.is_none());
+        let owns_keys = n.role == "group" && n.focus.key.is_some() && handlers.is_none_or(|h| h.on_press.is_none() && h.on_double_press.is_none());
         let cx = RoleCtx {
             pressable: handlers.is_some_and(|h| h.has_primary()) && !owns_keys,
             focusable: self.takes_focus(n),
@@ -57,20 +56,17 @@ impl RuntimeCore {
             has_text: text.is_some_and(|t| !super::text::spoken_text(t).trim().is_empty() || t.redacted),
             image: n.vis.pixels.is_some() || n.vis.surface.is_some(),
         };
-        // A control the keyboard reaches (or that declares custom accessibility actions) is always
-        // in the tree, whatever its role says; an explicit `role("group")` with a role description
-        // also enters the tree as a group.
-        let has_custom_actions =
-            handlers.is_some_and(|h| h.custom_a11y_actions.as_deref().is_some_and(|a| !a.is_empty()));
+        // A control the keyboard reaches, declares custom accessibility actions, is an explicit
+        // `role("group")` with a role description, or clips/scrolls as an AccessKit proxy viewport
+        // (`El::a11y_clip`, `El::a11y_scroll_y`) always enters the tree.
+        let has_custom_actions = handlers.is_some_and(|h| h.custom_a11y_actions.as_deref().is_some_and(|a| !a.is_empty()));
         roles::map(n.role, &cx).or_else(|| {
+            let more = n.a11y.more.as_deref();
             let explicit_group_rd = n.role == "group"
                 && n.a11y.explicit_group
-                && n.a11y
-                    .more
-                    .as_deref()
-                    .and_then(|m| m.role_description.as_deref())
-                    .is_some_and(|s| !s.trim().is_empty());
-            (input.is_some() || self.can_focus(i) || explicit_group_rd || has_custom_actions).then_some(Role::Group)
+                && more.and_then(|m| m.role_description.as_deref()).is_some_and(|s| !s.trim().is_empty());
+            let viewport = n.role == "group" && more.is_some_and(|m| m.proxy.clip || m.proxy.scroll_y.is_some());
+            (input.is_some() || self.can_focus(i) || explicit_group_rd || has_custom_actions || viewport).then_some(Role::Group)
         })
     }
 
@@ -97,7 +93,7 @@ impl RuntimeCore {
 
     /// A hash of everything [`Self::a11y_node`] and its text's lines and links read of node
     /// `i`, besides its children and the text inside it ([`Self::a11y_content_prints`]).
-    pub(super) fn a11y_print(&self, i: usize, role: Role, w: &Walk) -> u64 {
+    pub(super) fn a11y_print(&self, i: usize, role: Role, w: &Walk, rels: &Relations<'_>) -> u64 {
         let n = &self.tree.nodes[i];
         let mut h = rustc_hash::FxHasher::default();
         (role as u8).hash(&mut h);
@@ -105,6 +101,8 @@ impl RuntimeCore {
         n.key.hash(&mut h);
         n.label.hash(&mut h);
         n.help.hash(&mut h);
+        n.help_cut.hash(&mut h);
+        self.node_help_text(i).hash(&mut h);
         n.a11y.level.hash(&mut h);
         n.a11y.expanded.hash(&mut h);
         n.a11y.checked.hash(&mut h);
@@ -113,70 +111,40 @@ impl RuntimeCore {
         n.a11y.live.hash(&mut h);
         n.a11y.explicit_group.hash(&mut h);
         if let Some(m) = n.a11y.more.as_deref() {
-            (
-                &m.description,
-                &m.value,
-                &m.set,
-                &m.shortcut,
-                m.invalid,
-                m.read_only,
-                m.sorted,
-                m.busy,
-                m.row_count,
-                m.column_count,
-                m.row_index,
-                m.column_index,
-            )
-                .hash(&mut h);
-            (
-                &m.role_description,
-                m.multiselectable,
-                m.required,
-                m.has_popup,
-                m.orientation,
-                m.auto_complete,
-                m.current,
-                m.list_start,
-            )
-                .hash(&mut h);
-            [m.labelled_by.as_deref(), m.described_by.as_deref()]
-                .map(|k| k.and_then(|k| self.a11y_keyed(i, k)).map(|j| self.a11y_words(j)))
-                .hash(&mut h);
-            if let Some(r) = m.range {
-                [r.value, r.min, r.max, r.step.unwrap_or(f64::NAN)].map(f64::to_bits).hash(&mut h);
-            }
-            self.a11y_active_descendant(i).map(|j| self.tree.nodes[j].id.0).hash(&mut h);
-            m.controls
-                .as_deref()
-                .and_then(|k| self.a11y_related_target(i, k))
-                .map(|j| self.tree.nodes[j].id.0)
-                .hash(&mut h);
-            m.owns
-                .as_deref()
-                .and_then(|k| self.a11y_related_target(i, k))
-                .map(|j| self.tree.nodes[j].id.0)
-                .hash(&mut h);
+            (&m.description, &m.value, &m.set, &m.shortcut, m.invalid, m.read_only, m.sorted, m.busy,
+                m.row_count, m.column_count, m.row_index, m.column_index).hash(&mut h);
+            (m.row_span, m.column_span).hash(&mut h);
+            (&m.role_description, m.multiselectable, m.required, m.has_popup, m.orientation, m.auto_complete, m.current, m.list_start).hash(&mut h);
+            [m.labelled_by.as_deref(), m.described_by.as_deref()].map(|k| k.and_then(|k| rels.keyed(self, i, k)).map(|j| self.a11y_words(j))).hash(&mut h);
+            (m.proxy.clip, m.proxy.scroll_y.map(|v| v.map(f64::to_bits)), m.proxy.selected,
+                m.proxy.actions, m.proxy.omit_bounds, m.proxy.modal, m.proxy.actions.is_some() && w.delegated_a11y).hash(&mut h);
+            if let Some(r) = m.range { [r.value, r.min, r.max, r.step.unwrap_or(f64::NAN)].map(f64::to_bits).hash(&mut h); }
+            m.controls.as_deref().and_then(|k| rels.related_target(self, i, k)).map(|j| self.tree.nodes[j].id.0).hash(&mut h);
+            m.owns.as_deref().and_then(|k| rels.related_target(self, i, k)).map(|j| self.tree.nodes[j].id.0).hash(&mut h);
         }
+        rels.active_descendant(self, i).map(|j| self.tree.nodes[j].id.0).hash(&mut h);
         n.text_cut(self.env.scale).hash(&mut h);
         let secure = n.is_secure();
         let long_field = self.a11y_uses_long_field(i);
         (secure, long_field).hash(&mut h);
-        let long_key = long_field
-            .then(|| {
-                n.text
-                    .as_deref()
-                    .and_then(|t| t.shape.map(|(_, k)| k))
-                    .or_else(|| n.text_layout.as_ref().and_then(crate::text::TextLayout::content_key))
-            })
-            .flatten();
+        let long_key = long_field.then(|| {
+            n.text.as_deref().and_then(|t| t.shape().map(|(_, k)| k))
+                .or_else(|| n.text_layout.as_ref().and_then(crate::text::TextLayout::content_key))
+        }).flatten();
         if let Some(t) = n.text.as_deref() {
             if !secure {
-                match long_key {
-                    Some(k) => (k, t.content.len()).hash(&mut h),
-                    None => {
-                        t.content.hash(&mut h);
-                        if t.source.is_some() {
-                            t.source_text().hash(&mut h);
+                if let Some(pt) = t.positioned() {
+                    (
+                        pt.id(),
+                        pt.view_box_size().map(|[w, h]| [w.to_bits(), h.to_bits()]),
+                        n.inset.map(f32::to_bits),
+                    ).hash(&mut h);
+                } else {
+                    match long_key {
+                        Some(k) => (k, t.content.len()).hash(&mut h),
+                        None => {
+                            t.content.hash(&mut h);
+                            if t.cold.source.is_some() { t.source_text().hash(&mut h); }
                         }
                     }
                 }
@@ -189,15 +157,18 @@ impl RuntimeCore {
                 t.cold.on_link_secondary.is_some(),
                 !t.cold.links.is_empty() && self.ancestor_has_secondary_press(i),
                 t.cold.links.len(),
-            )
-                .hash(&mut h);
-            for l in &t.cold.links {
-                (l.start, l.end, &l.id, &l.href, l.role, &l.label).hash(&mut h);
-            }
+            ).hash(&mut h);
+            for l in &t.cold.links { (l.start, l.end, &l.id, &l.href, l.role, &l.label).hash(&mut h); }
             for p in &t.cold.pills {
-                if let Some(b) = p.bare.as_deref().filter(|b| b.label.is_some()) {
-                    (p.start, p.end, b.replace.is_some(), &b.label, &b.help).hash(&mut h);
-                }
+                if let Some(b) = p.bare.as_deref().filter(|b| b.label.is_some()) { (p.start, p.end, b.replace.is_some(), &b.label, &b.help).hash(&mut h); }
+            }
+            if !secure {
+                t.cold.uncopied.hash(&mut h);
+                t.cold.source_uncopied.hash(&mut h);
+                (&t.cold.a11y_replacements, &t.cold.source_a11y_replacements).hash(&mut h);
+                t.cold.blocks.hash(&mut h);
+                t.cold.soft_breaks.hash(&mut h);
+                crate::text::mix_line_layouts(0, &t.cold.line_layouts).hash(&mut h);
             }
         }
         // A text's lines come from its layout and where it scrolled; a long field's drawn lines
@@ -206,7 +177,7 @@ impl RuntimeCore {
             n.text_layout.as_ref().map(crate::text::TextLayout::address).hash(&mut h);
         }
         if !secure {
-            n.elided.map(|e| (e.head, e.tail)).hash(&mut h);
+            n.elided.map(|e| (e.head, e.tail, e.ellipsis_len)).hash(&mut h);
         }
         if let Some(input) = n.input.as_deref() {
             let e = &input.edit;
@@ -221,21 +192,17 @@ impl RuntimeCore {
                     }
                 }
                 (e.anchor, e.focus, e.preedit().map(|p| (p.0.len(), p.1))).hash(&mut h);
+                if e.has_concealed() { e.concealed().hash(&mut h); }
+                if e.has_replacements() { e.replacements().hash(&mut h); }
                 if !long_field {
                     self.edit.input_scroll.get(&n.path).map(|v| v.to_bits()).hash(&mut h);
                 }
             }
-            (e.focused, &input.placeholder, input.single_line, input.access.is_some(), self.is_node_read_only(i))
-                .hash(&mut h);
+            (e.focused, &input.placeholder, input.single_line, input.access.is_some(), self.is_node_read_only(i)).hash(&mut h);
         }
         let handlers = n.handlers.get();
-        (
-            handlers.is_some_and(|h| h.on_press.is_some()),
-            handlers.is_some_and(|h| h.on_secondary_press.is_some()),
-            handlers.is_some_and(|h| h.modal.is_some()),
-            handlers.is_some_and(|h| h.has_primary()),
-        )
-            .hash(&mut h);
+        (handlers.is_some_and(|h| h.on_press.is_some()), handlers.is_some_and(|h| h.on_secondary_press.is_some()),
+            handlers.is_some_and(|h| h.modal.is_some()), self.is_scoped_modal(i), handlers.is_some_and(|h| h.has_primary())).hash(&mut h);
         if let Some(actions) = handlers.and_then(|h| h.custom_a11y_actions.as_deref()) {
             actions.len().hash(&mut h);
             for action in actions {
@@ -244,15 +211,11 @@ impl RuntimeCore {
         } else {
             0usize.hash(&mut h);
         }
-        (
-            n.focus.selected,
-            n.focus.step.is_some(),
-            n.focus.set_value.is_some(),
-            n.focus.default,
-            n.focus.caret_browsing,
-            self.focus_group(i).is_some(),
-        )
-            .hash(&mut h);
+        (n.focus.selected, n.focus.step.is_some(), n.focus.set_value.is_some(), n.focus.default, n.focus.caret_browsing, n.focus.caret_row_stops, n.focus.opt_out, self.focus_group(i).is_some()).hash(&mut h);
+        // Selection scope and group host: `Node::selection_group` is private to `runtime`, so hash
+        // the host flag it decides (`is_caret_browsing_node`, the one thing in this print the flag
+        // changes) alongside the scope that turns it off.
+        (n.selection_off, self.is_caret_browsing_node(n)).hash(&mut h);
         if n.input.is_none() && self.is_caret_browsing_node(n) {
             self.a11y_caret_selection(i)
                 .map(|s| (s.anchor.node.0, s.anchor.character_index, s.focus.node.0, s.focus.character_index))
@@ -262,10 +225,14 @@ impl RuntimeCore {
         if let Some(st) = self.scroll.scrolls.get(&n.id).filter(|_| n.scroll.is_some()) {
             [st.offset.to_bits(), st.max.to_bits(), st.x.offset.to_bits(), st.x.max.to_bits()].hash(&mut h);
             [st.drawn_x, st.drawn.y()].map(f32::to_bits).hash(&mut h);
+            if w.clip.is_some() {
+                self.content_to_window(i, [st.drawn_x, st.drawn.y()]).map(f32::to_bits).hash(&mut h);
+            }
         }
         // Its box in its viewport's content space, which scrolling leaves alone.
         let r = rect(self.paint.drawn[i], w.shift);
         [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits).hash(&mut h);
+        w.hash_clip(&mut h);
         w.scrolled.hash(&mut h);
         self.env.scale.to_bits().hash(&mut h);
         self.paint.drawn_scale.get(i).map(|v| v.to_bits()).hash(&mut h);
@@ -280,12 +247,10 @@ impl RuntimeCore {
 
     /// Signature of a live region's spoken content and politeness (`Polite` or `Assertive`),
     /// independent of layout geometry. `None` when the element is not an active live root.
-    pub(super) fn a11y_live_sig(&self, i: usize, content_print: u64) -> Option<u64> {
+    pub(super) fn a11y_live_sig(&self, i: usize, content_print: u64, rels: &Relations<'_>) -> Option<u64> {
         let n = &self.tree.nodes[i];
         let live = n.a11y.live.or_else(|| roles::default_live(n.role))?;
-        if live == crate::LiveRegion::Off {
-            return None;
-        }
+        if live == crate::LiveRegion::Off { return None; }
         let mut h = rustc_hash::FxHasher::default();
         live.hash(&mut h);
         let secure = n.is_secure();
@@ -293,10 +258,8 @@ impl RuntimeCore {
         n.label.hash(&mut h);
         if let Some(m) = n.a11y.more.as_deref() {
             m.value.hash(&mut h);
-            m.labelled_by.as_deref().and_then(|k| self.a11y_keyed(i, k)).map(|j| self.a11y_words(j)).hash(&mut h);
-            if let Some(r) = m.range {
-                r.value.to_bits().hash(&mut h);
-            }
+            m.labelled_by.as_deref().and_then(|k| rels.keyed(self, i, k)).map(|j| self.a11y_words(j)).hash(&mut h);
+            if let Some(r) = m.range { r.value.to_bits().hash(&mut h); }
         }
         if !secure {
             if let Some(input) = n.input.as_deref() {
@@ -316,23 +279,14 @@ impl RuntimeCore {
         let mut sub = vec![0u64; self.tree.nodes.len()];
         for j in (0..self.tree.nodes.len()).rev() {
             let n = &self.tree.nodes[j];
-            let own = if n.a11y.hidden || n.role == "list-marker" || n.vis.opacity <= 0.01 || n.is_secure() {
-                0
-            } else if let Some(l) = n.label.as_deref() {
-                hash_str(l)
-            } else {
-                n.text.as_deref().filter(|_| n.input.is_none()).map_or(0, |t| hash_str(&super::text::spoken_text(t)))
-            };
-            sub[j] = mix(sub[j], own);
-            if let Some(p) = n.parent {
-                sub[p] = mix(sub[p], sub[j]);
-            }
+            sub[j] = mix(sub[j], super::tree::own_content_print(n));
+            if let Some(p) = n.parent { sub[p] = mix(sub[p], sub[j]); }
         }
         sub
     }
 
     /// Node `i` as an AccessKit node of `role`, without its children.
-    pub(super) fn a11y_node(&self, i: usize, role: Role, w: &Walk) -> AkNode {
+    pub(super) fn a11y_node(&self, i: usize, role: Role, w: &Walk, rels: &Relations<'_>) -> AkNode {
         let n = &self.tree.nodes[i];
         let handlers = n.handlers.get();
         let input = n.input.as_deref();
@@ -346,43 +300,51 @@ impl RuntimeCore {
         // open modal isn't. Actions go only where input may.
         let enabled = !self.node_disabled(i) && !n.inert;
         let actionable = enabled && self.allowed(i);
-        if let Some(key) = &n.key {
-            node.set_author_id(key.as_str());
-        }
+        if let Some(key) = &n.key { node.set_author_id(key.as_str()); }
         let more = n.a11y.more.as_deref();
         // `El::labelled_by` and `El::described_by` read the words of the element they name, so
         // the relation holds wherever that element is, in or out of the tree sent.
-        let related = |k: Option<&str>| {
-            k.and_then(|k| self.a11y_keyed(i, k)).map(|j| self.a11y_words(j)).filter(|w| !w.is_empty())
-        };
+        let related = |k: Option<&str>| k.and_then(|k| rels.keyed(self, i, k)).map(|j| self.a11y_words(j)).filter(|w| !w.is_empty());
         let labelled = related(more.and_then(|m| m.labelled_by.as_deref()));
         let label = n.label.as_deref().filter(|l| !l.trim().is_empty()).or(labelled.as_deref());
-        if let Some(label) = label {
-            node.set_label(label);
-        }
+        if let Some(label) = label { node.set_label(label); }
         let spoken = text.filter(|_| !secure).map(super::text::spoken_text);
+        let spoken_non_blank = spoken.as_deref().filter(|s| !s.trim().is_empty());
         // A secret's text never reaches the tree; its label must describe it instead.
         match (spoken.as_deref(), role) {
             (Some(s), Role::Label) => node.set_value(s),
             (Some(s), _) if label.is_none() => node.set_label(s),
             _ => {}
         }
-        if label.is_none() && text.is_none() && roles::named_from_content(role) {
-            let named = self.a11y_content_name(i);
-            if !named.is_empty() {
-                node.set_label(named);
-            }
+        let content_name = (label.is_none()
+            && text.is_none()
+            && (roles::named_from_content(role) || roles::named_by_accesskit(role)))
+            .then(|| self.a11y_content_name(i))
+            .filter(|s| !s.is_empty());
+        // A list item nothing lands on (a document's list) is read through its children, as ARIA
+        // names a listitem from its author alone: named from them too, a reader hears each item
+        // twice. One that takes focus or is the selected one (a sidebar's row) is named.
+        let read_through = role == Role::ListItem && !focusable && !n.focus.selected;
+        if let Some(named) = content_name.as_deref().filter(|_| roles::named_from_content(role) && !read_through) {
+            node.set_label(named);
         }
+        let name = label.or(spoken_non_blank).or(content_name.as_deref());
+        // Following HTML's `title` / AccName 1.2: an element with no accessible name yet takes
+        // its non-blank tooltip (unless truncation-only) as its name instead of its description.
+        let help_as_name = if name.is_none() {
+            if let Some(words) = self.a11y_help_name(i) {
+                node.set_label(words.as_ref());
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
         let described = related(more.and_then(|m| m.described_by.as_deref()));
-        // A tooltip describes the element unless it only repeats its name, or shows only while
-        // the text is cut short and it isn't.
-        let name = label.or(spoken.as_deref());
-        let help = n
-            .help
-            .as_deref()
-            .filter(|_| !n.help_cut || n.text_cut(self.env.scale))
-            .filter(|h| name.is_none_or(|name| !h.trim().starts_with(name.trim())))
-            .map(crate::el::help_words);
+        // A tooltip describes the element unless it already supplied its name, only repeats its
+        // name, or shows only while the text is cut short and it isn't.
+        let help = (!help_as_name).then(|| self.a11y_help_description(i, name)).flatten();
         match more.and_then(|m| m.description.as_deref()).or(described.as_deref()).or(help.as_deref()) {
             Some(d) if !d.is_empty() => node.set_description(d),
             _ => {}
@@ -391,29 +353,16 @@ impl RuntimeCore {
             node.set_role_description(rd);
         }
         if let Some(m) = more {
-            if m.invalid {
-                node.set_invalid(accesskit::Invalid::True);
-            }
-            if m.read_only {
-                node.set_read_only();
-            }
+            if m.invalid { node.set_invalid(accesskit::Invalid::True); }
+            if m.read_only { node.set_read_only(); }
             match m.sorted {
                 Some(true) => node.set_sort_direction(accesskit::SortDirection::Ascending),
                 Some(false) => node.set_sort_direction(accesskit::SortDirection::Descending),
                 None => {}
             }
-            if let Some(j) = self.a11y_active_descendant(i) {
-                node.set_active_descendant(element_id(self.tree.nodes[j].id));
-            }
-            if m.busy {
-                node.set_busy();
-            }
-            if m.multiselectable {
-                node.set_multiselectable();
-            }
-            if m.required {
-                node.set_required();
-            }
+            if m.busy { node.set_busy(); }
+            if m.multiselectable { node.set_multiselectable(); }
+            if m.required { node.set_required(); }
             if let Some(hp) = m.has_popup {
                 node.set_has_popup(match hp {
                     crate::HasPopup::Menu => accesskit::HasPopup::Menu,
@@ -446,72 +395,54 @@ impl RuntimeCore {
                     crate::Current::True => accesskit::AriaCurrent::True,
                 });
             }
-            if let Some(j) = m.controls.as_deref().and_then(|k| self.a11y_related_target(i, k)) {
+            if let Some(j) = m.controls.as_deref().and_then(|k| rels.related_target(self, i, k)) {
                 node.set_controls(vec![element_id(self.tree.nodes[j].id)]);
             }
-            if let Some(j) = m.owns.as_deref().and_then(|k| self.a11y_related_target(i, k)) {
+            if let Some(j) = m.owns.as_deref().and_then(|k| rels.related_target(self, i, k)) {
                 node.set_owns(vec![element_id(self.tree.nodes[j].id)]);
             }
         }
-        if let Some(v) = more.and_then(|m| m.value.as_deref()) {
-            node.set_value(v);
-        }
+        if let Some(v) = more.and_then(|m| m.value.as_deref()) { node.set_value(v); }
         if let Some(r) = more.and_then(|m| m.range) {
-            node.set_numeric_value(r.value);
+            if r.value.is_finite() { node.set_numeric_value(r.value); }
             node.set_min_numeric_value(r.min);
             node.set_max_numeric_value(r.max);
-            if let Some(step) = r.step {
-                node.set_numeric_value_step(step);
-            }
+            if let Some(step) = r.step { node.set_numeric_value_step(step); }
         }
-        if let Some(keys) = more.and_then(|m| m.shortcut.as_deref()) {
-            node.set_keyboard_shortcut(keys);
-        }
-        if let Some((pos, _)) = more.and_then(|m| m.set) {
-            node.set_position_in_set(pos.saturating_sub(1));
-        }
+        if let Some(keys) = more.and_then(|m| m.shortcut.as_deref()) { node.set_keyboard_shortcut(keys); }
+        if let Some((pos, _)) = more.and_then(|m| m.set) { node.set_position_in_set(pos.saturating_sub(1)); }
         if let Some(m) = more {
-            if let Some(rows) = m.row_count {
-                node.set_row_count(rows);
-            }
-            if let Some(cols) = m.column_count {
-                node.set_column_count(cols);
-            }
-            if let Some(r) = m.row_index {
-                node.set_row_index(r.saturating_sub(1));
-            }
-            if let Some(c) = m.column_index {
-                node.set_column_index(c.saturating_sub(1));
-            }
+            if let Some(rows) = m.row_count { node.set_row_count(rows); }
+            if let Some(cols) = m.column_count { node.set_column_count(cols); }
+            if let Some(r) = m.row_index { node.set_row_index(r.saturating_sub(1)); }
+            if let Some(c) = m.column_index { node.set_column_index(c.saturating_sub(1)); }
+            if let Some(r) = m.row_span { node.set_row_span(r); }
+            if let Some(c) = m.column_span { node.set_column_span(c); }
         }
-        if let Some(level) = n.a11y.level {
-            node.set_level(level.saturating_sub(1) as usize);
-        }
-        if let Some(open) = n.a11y.expanded {
-            node.set_expanded(open);
-        }
-        let checked = n.a11y.checked.or_else(|| {
-            (role == Role::RadioButton).then(|| if n.focus.selected { Checked::True } else { Checked::False })
-        });
-        if let Some(c) = checked {
-            node.set_toggled(match c {
-                Checked::False => Toggled::False,
-                Checked::True => Toggled::True,
-                Checked::Mixed => Toggled::Mixed,
-            });
-        }
+        if let Some(level) = n.a11y.level { node.set_level(level.saturating_sub(1) as usize); }
+        if let Some(open) = n.a11y.expanded { node.set_expanded(open); }
+        let checked = n.a11y.checked.or_else(|| (role == Role::RadioButton).then(|| if n.focus.selected { Checked::True } else { Checked::False }));
         // An item of a group reports whether it's the selected one; elsewhere only a selected
-        // item says so (a tree whose container keeps focus).
-        if roles::selectable_item(role) && (n.focus.selected || self.focus_group(i).is_some()) {
-            node.set_selected(n.focus.selected);
+        // item says so (a tree whose container keeps focus). `El::a11y_selected` overrides both
+        // without changing focus groups, and also reaches buttons.
+        let selectable = roles::selectable_item(role);
+        let mut selected = more.and_then(|m| m.proxy.selected)
+            .filter(|_| selectable || matches!(role, Role::Button | Role::DefaultButton))
+            .or_else(|| (selectable && (n.focus.selected || self.focus_group(i).is_some())).then_some(n.focus.selected));
+        if let Some(c) = checked {
+            if roles::checked_as_selected(role) {
+                selected = Some(c == Checked::True);
+            } else {
+                node.set_toggled(match c { Checked::False => Toggled::False, Checked::True => Toggled::True, Checked::Mixed => Toggled::Mixed });
+            }
+        }
+        if let Some(sel) = selected {
+            node.set_selected(sel);
         }
         let live = n.a11y.live.or_else(|| roles::default_live(n.role));
         match live {
             Some(crate::LiveRegion::Polite | crate::LiveRegion::Assertive)
-                if self.a11y_live_muted(element_id(n.id)) =>
-            {
-                node.set_live(Live::Off)
-            }
+                if self.a11y_live_muted(element_id(n.id)) => node.set_live(Live::Off),
             Some(crate::LiveRegion::Polite) => node.set_live(Live::Polite),
             Some(crate::LiveRegion::Assertive) => node.set_live(Live::Assertive),
             Some(crate::LiveRegion::Off) => node.set_live(Live::Off),
@@ -519,30 +450,59 @@ impl RuntimeCore {
         }
         // Per WAI-ARIA 1.2 and Chromium Blink (`AXObject::IsModal`), only `dialog` and
         // `alertdialog` carry the modal state; popup widgets (`menu`, `listbox`, `tree`,
-        // `grid`, `treegrid`) do not.
-        if modal && matches!(role, Role::Dialog | Role::AlertDialog) {
+        // `grid`, `treegrid`) do not. `El::a11y_modal` marks a caller-owned modal outright.
+        if (modal && !self.is_scoped_modal(i) && matches!(role, Role::Dialog | Role::AlertDialog))
+            || more.is_some_and(|m| m.proxy.modal)
+        {
             node.set_modal();
         }
-        if !enabled {
-            node.set_disabled();
-        }
+        if !enabled { node.set_disabled(); }
         // Bounds: a scroll viewport's own box sits in the space its offset moves.
         let mut shift = w.shift;
         if let Some(st) = scroll {
             let [x, y] = self.content_to_window(i, [st.drawn_x, st.drawn.y()]);
             shift = [shift[0] + x, shift[1] + y];
             node.set_transform(Affine::translate((-f64::from(x), -f64::from(y))));
-            node.set_clips_children();
-            node.set_scroll_y(st.offset);
-            node.set_scroll_y_min(0.0);
-            node.set_scroll_y_max(st.max.max(0.0));
             if st.x.max > 0.0 {
                 node.set_scroll_x(st.x.offset);
                 node.set_scroll_x_min(0.0);
                 node.set_scroll_x_max(st.x.max);
             }
         }
-        node.set_bounds(rect(self.paint.drawn[i], shift));
+        if scroll.is_some() || more.is_some_and(|m| m.proxy.clip) { node.set_clips_children(); }
+        if let Some([offset, min, max]) = scroll.map(|st| [st.offset, 0.0, st.max.max(0.0)])
+            .or_else(|| more.and_then(|m| m.proxy.scroll_y))
+        {
+            node.set_scroll_y(offset);
+            node.set_scroll_y_min(min);
+            node.set_scroll_y_max(max);
+        }
+        if !more.is_some_and(|m| m.proxy.omit_bounds)
+            && let Some(bounds) = w.clip_bounds(rect(self.paint.drawn[i], shift), shift)
+        {
+            node.set_bounds(bounds);
+        }
+        if let Some(j) = rels.active_descendant(self, i) { node.set_active_descendant(element_id(self.tree.nodes[j].id)); }
+        if let Some(input) = input {
+            self.a11y_input(i, input, &mut node);
+        } else if self.is_caret_browsing_node(n) {
+            node.set_read_only();
+            if !secure && let Some(sel) = self.a11y_caret_selection(i) {
+                node.set_text_selection(sel);
+            }
+        }
+        // `El::a11y_actions` replaces every default action; `El::a11y_action` custom actions stay.
+        if let Some(bits) = more.and_then(|m| m.proxy.actions) {
+            if actionable {
+                if w.delegated_a11y {
+                    for (action, on) in super::actions::EXPLICIT.into_iter().zip(bits) {
+                        if on { node.add_action(action); }
+                    }
+                }
+                super::actions::push_custom_actions(handlers, &mut node);
+            }
+            return node;
+        }
         // A disabled-but-focusable control (`El::aria_disabled`) can still take assistive focus
         // while activation actions stay gated behind `actionable`.
         if focusable && !n.inert && self.allowed(i) {
@@ -550,35 +510,16 @@ impl RuntimeCore {
         }
         // What a pointer or keyboard user can do to it, routed to the same handlers.
         if actionable {
-            if handlers.is_some_and(|h| h.on_press.is_some())
-                || input.is_some()
-                || (w.delegated_a11y && roles::composite_item(role))
-            {
-                node.add_action(Ak::Click);
-            }
-            if handlers.is_some_and(|h| h.on_secondary_press.is_some()) || self.has_image_menu(i) {
-                node.add_action(Ak::ShowContextMenu);
-            }
-            if let Some(actions) = handlers.and_then(|h| h.custom_a11y_actions.as_deref()).filter(|a| !a.is_empty()) {
-                let ids = super::actions::resolve_custom_action_ids(actions);
-                node.add_action(Ak::CustomAction);
-                node.set_custom_actions(
-                    actions
-                        .iter()
-                        .zip(ids)
-                        .map(|(a, id)| accesskit::CustomAction { id, description: a.label.clone() })
-                        .collect::<Vec<_>>(),
-                );
-            }
+            if handlers.is_some_and(|h| h.on_press.is_some()) || input.is_some() || (w.delegated_a11y && roles::composite_item(role)) { node.add_action(Ak::Click); }
+            if handlers.is_some_and(|h| h.on_secondary_press.is_some()) || self.has_image_menu(i) { node.add_action(Ak::ShowContextMenu); }
+            super::actions::push_custom_actions(handlers, &mut node);
             if n.a11y.expanded.is_some() && handlers.is_some_and(|h| h.on_press.is_some()) {
                 node.add_action(if n.a11y.expanded == Some(true) { Ak::Collapse } else { Ak::Expand });
             }
             if n.focus.step.is_some() {
                 node.add_action(Ak::Increment);
                 node.add_action(Ak::Decrement);
-                if more.and_then(|m| m.range).is_some_and(|r| r.usable_step().is_some()) {
-                    node.add_action(Ak::SetValue);
-                }
+                if more.and_then(|m| m.range).is_some_and(|r| r.usable_step().is_some()) { node.add_action(Ak::SetValue); }
             }
             if n.focus.set_value.is_some() && more.and_then(|m| m.range).is_none_or(|r| r.usable_bounds().is_some()) {
                 node.add_action(Ak::SetValue);
@@ -588,9 +529,7 @@ impl RuntimeCore {
                     node.add_action(Ak::SetValue);
                     node.add_action(Ak::ReplaceSelectedText);
                 }
-                if !secure {
-                    node.add_action(Ak::SetTextSelection);
-                }
+                if !secure { node.add_action(Ak::SetTextSelection); }
             } else if self.is_caret_browsing_node(n) && !secure {
                 node.add_action(Ak::SetTextSelection);
             }
@@ -604,27 +543,17 @@ impl RuntimeCore {
                 }
             }
         }
-        if w.scrolled && self.allowed(i) {
-            node.add_action(Ak::ScrollIntoView);
-        }
-        if let Some(input) = input {
-            self.a11y_input(i, input, &mut node);
-        } else if self.is_caret_browsing_node(n) {
-            node.set_read_only();
-            if !secure && let Some(sel) = self.a11y_caret_selection(i) {
-                node.set_text_selection(sel);
-            }
-        }
+        if w.scrolled && self.allowed(i) { node.add_action(Ak::ScrollIntoView); }
         node
     }
 
     /// The element node `i`'s `El::active_descendant` names, if it is in the tree.
     pub(crate) fn a11y_active_descendant(&self, i: usize) -> Option<usize> {
-        let key = self.tree.nodes[i].a11y.more.as_deref()?.active.as_deref()?;
-        // Its own rows first: a row id may also key something elsewhere.
-        let inside = |j: &usize| {
-            std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == i)
+        let Some(key) = self.tree.nodes[i].a11y.more.as_deref().and_then(|m| m.active.as_deref()) else {
+            return self.a11y_caret_active_descendant(i);
         };
+        // Its own rows first: a row id may also key something elsewhere.
+        let inside = |j: &usize| std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == i);
         let own = (i + 1..self.tree.nodes.len())
             .take_while(inside)
             .find(|&j| self.tree.nodes[j].named(key) && !self.subtree_exiting(j));
@@ -636,17 +565,14 @@ impl RuntimeCore {
     /// overlays and keyed paths via `live_named`. Never resolves to `i` itself or to a node
     /// omitted from the accessibility tree.
     pub(crate) fn a11y_related_target(&self, i: usize, key: &str) -> Option<usize> {
-        if key.is_empty() {
-            return None;
-        }
+        if key.is_empty() { return None; }
         let usable = |j: usize| j != i && !self.subtree_exiting(j) && self.a11y_in_tree(j);
         let mut scope = Some(i);
         while let Some(s) = scope {
-            let inside = |j: &usize| {
-                std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == s)
-            };
-            if let Some(j) =
-                (s + 1..self.tree.nodes.len()).take_while(inside).find(|&j| self.tree.nodes[j].named(key) && usable(j))
+            let inside = |j: &usize| std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == s);
+            if let Some(j) = (s + 1..self.tree.nodes.len())
+                .take_while(inside)
+                .find(|&j| self.tree.nodes[j].named(key) && usable(j))
             {
                 return Some(j);
             }
@@ -666,12 +592,15 @@ impl RuntimeCore {
     /// (`menu`, `listbox`, `tree`, `grid`, `treegrid`) also keep their anchor trigger subtree
     /// and any enclosing outer modal readable (inert to actions).
     pub(crate) fn a11y_modal_mask(&self) -> Option<A11yModalMask> {
-        let active = self.active_modal()?;
+        let modals = self.active_modals();
+        if modals.is_empty() { return None; }
         let n_nodes = self.tree.nodes.len();
         let mut included = (0..n_nodes).map(|i| self.modal_member(i)).collect::<Vec<_>>();
         let mut outer_modal = vec![false; n_nodes];
-        if self.is_anchored_popup_modal(active) {
-            let mut queue = vec![active];
+        let mut queue: Vec<usize> = modals.into_iter()
+            .filter(|&i| self.is_anchored_popup_modal(i))
+            .collect();
+        if !queue.is_empty() {
             let mut followed = vec![false; n_nodes];
             let mut steps = 0usize;
             while let Some(overlay) = queue.pop() {
@@ -692,7 +621,10 @@ impl RuntimeCore {
                     if is_modal && !self.modal_member(a) {
                         outer_modal[a] = true;
                     }
-                    if self.has_anchor(a) && !followed[a] && (!is_modal || self.is_anchored_popup_modal(a)) {
+                    if self.has_anchor(a)
+                        && !followed[a]
+                        && (!is_modal || self.is_anchored_popup_modal(a))
+                    {
                         queue.push(a);
                     }
                     p = an.parent;
@@ -701,9 +633,7 @@ impl RuntimeCore {
         }
         let mut ancestor = vec![false; n_nodes];
         for (i, &inc) in included.iter().enumerate() {
-            if !inc {
-                continue;
-            }
+            if !inc { continue; }
             let mut p = self.tree.nodes[i].parent;
             while let Some(j) = p.filter(|&j| !ancestor[j]) {
                 ancestor[j] = true;
@@ -713,31 +643,28 @@ impl RuntimeCore {
         Some(A11yModalMask { included, outer_modal, ancestor })
     }
 
-    /// Whether node `j` appears in the accessibility tree (not hidden, exiting, unmounted,
-    /// transparent, inside a secure ancestor, occluded by a modal, or role-omitted).
-    pub(super) fn a11y_in_tree(&self, j: usize) -> bool {
+    /// Whether node `j` and its ancestors pass non-modal accessibility visibility checks.
+    pub(super) fn a11y_in_tree_visible(&self, j: usize) -> bool {
         let n = &self.tree.nodes[j];
-        if n.is_moved_stub()
-            || n.a11y.hidden
-            || n.vis.opacity <= 0.01
-            || self.is_exiting(n.id)
-            || !self.scene.contains(n.id)
-        {
+        if n.is_moved_stub() || n.a11y.hidden || n.vis.opacity <= 0.01 || self.is_exiting(n.id) || !self.scene.contains(n.id) {
             return false;
         }
         let mut p = n.parent;
         while let Some(a) = p {
             let an = &self.tree.nodes[a];
-            if an.is_moved_stub()
-                || an.a11y.hidden
-                || an.vis.opacity <= 0.01
-                || an.is_secure()
-                || self.is_exiting(an.id)
-                || !self.scene.contains(an.id)
-            {
+            if an.is_moved_stub() || an.a11y.hidden || an.vis.opacity <= 0.01 || an.is_secure() || self.is_exiting(an.id) || !self.scene.contains(an.id) {
                 return false;
             }
             p = an.parent;
+        }
+        true
+    }
+
+    /// Whether node `j` appears in the accessibility tree (not hidden, exiting, unmounted,
+    /// transparent, inside a secure ancestor, occluded by a modal, or role-omitted).
+    pub(super) fn a11y_in_tree(&self, j: usize) -> bool {
+        if !self.a11y_in_tree_visible(j) {
+            return false;
         }
         if self.active_modal().is_some()
             && !self.modal_member(j)
@@ -756,52 +683,24 @@ impl RuntimeCore {
     /// `RUNE_A11Y_WARN=0` silences it.
     #[cfg(debug_assertions)]
     pub(crate) fn a11y_warn_nameless(&self) {
-        use std::{
-            collections::HashSet,
-            sync::{Mutex, OnceLock},
-        };
+        use std::{collections::HashSet, sync::{Mutex, OnceLock}};
         static ON: OnceLock<bool> = OnceLock::new();
         static WARNED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-        if !*ON.get_or_init(|| std::env::var_os("RUNE_A11Y_WARN").is_none_or(|v| v != "0")) {
-            return;
-        }
+        if !*ON.get_or_init(|| std::env::var_os("RUNE_A11Y_WARN").is_none_or(|v| v != "0")) { return; }
+        let rels = Relations::lazy();
         for i in 0..self.tree.nodes.len() {
             let n = &self.tree.nodes[i];
             let field = n.input.is_some();
-            if n.path.is_empty()
-                || n.a11y.hidden
-                || n.inert
-                || !(field || roles::warn_nameless(n.role))
-                || !self.can_focus(i)
-            {
-                continue;
-            }
-            if n.label.as_deref().is_some_and(|l| !l.trim().is_empty()) {
-                continue;
-            }
+            if n.path.is_empty() || n.a11y.hidden || n.inert || !(field || roles::warn_nameless(n.role)) || !self.can_focus(i) { continue; }
+            if n.label.as_deref().is_some_and(|l| !l.trim().is_empty()) { continue; }
             let more = n.a11y.more.as_deref();
-            if more
-                .and_then(|m| m.labelled_by.as_deref())
-                .and_then(|k| self.a11y_keyed(i, k))
-                .is_some_and(|j| !self.a11y_words(j).is_empty())
-            {
-                continue;
-            }
-            if !field
-                && (n.text.as_deref().is_some_and(|t| !super::text::spoken_text(t).trim().is_empty())
-                    || !self.a11y_content_name(i).is_empty())
-            {
-                continue;
-            }
+            if more.and_then(|m| m.labelled_by.as_deref()).and_then(|k| rels.keyed(self, i, k)).is_some_and(|j| !self.a11y_words(j).is_empty()) { continue; }
+            if !field && (n.text.as_deref().is_some_and(|t| !super::text::spoken_text(t).trim().is_empty()) || !self.a11y_content_name(i).is_empty()) { continue; }
+            if self.a11y_help_name(i).is_some() { continue; }
             let site: String = n.path.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
-            if !WARNED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(site) {
-                continue;
-            }
+            if !WARNED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(site) { continue; }
             let what = if field { "text field" } else { n.role };
-            eprintln!(
-                "rune: a focusable {what} has no name a screen reader can say (give it El::label or El::labelled_by): {} (debug builds only; RUNE_A11Y_WARN=0 silences)",
-                n.path
-            );
+            eprintln!("rune: a focusable {what} has no name a screen reader can say (give it El::label or El::labelled_by): {} (debug builds only; RUNE_A11Y_WARN=0 silences)", n.path);
         }
     }
     /// The element keyed `key` nearest node `i`, which isn't leaving: the first inside its
@@ -810,9 +709,7 @@ impl RuntimeCore {
     pub(crate) fn a11y_keyed(&self, i: usize, key: &str) -> Option<usize> {
         let mut scope = self.tree.nodes[i].parent;
         while let Some(s) = scope {
-            let inside = |j: &usize| {
-                std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == s)
-            };
+            let inside = |j: &usize| std::iter::successors(self.tree.nodes[*j].parent, |&p| self.tree.nodes[p].parent).any(|p| p == s);
             if let Some(j) = (s + 1..self.tree.nodes.len())
                 .take_while(inside)
                 .find(|&j| j != i && self.tree.nodes[j].named(key) && !self.subtree_exiting(j))
@@ -827,21 +724,34 @@ impl RuntimeCore {
     /// Node `j`'s words as a name: its label, else its text, else the text inside it.
     pub(crate) fn a11y_words(&self, j: usize) -> String {
         let n = &self.tree.nodes[j];
-        if n.is_secure() {
-            return String::new();
-        }
-        n.label
-            .as_deref()
-            .filter(|l| !l.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                n.text.as_deref().filter(|_| n.input.is_none()).map(|t| super::text::spoken_text(t).trim().to_owned())
-            })
+        if n.is_secure() { return String::new(); }
+        n.label.as_deref().filter(|l| !l.trim().is_empty()).map(str::to_owned)
+            .or_else(|| n.text.as_deref().filter(|_| n.input.is_none()).map(|t| super::text::spoken_text(t).trim().to_owned()))
             .unwrap_or_else(|| self.a11y_content_name(j))
     }
 
+    /// Tooltip words that can serve as node `i`'s fallback accessible name (HTML `title` /
+    /// AccName 1.2): non-blank `help_words(help)` when `help_cut` is not set.
+    pub(crate) fn a11y_help_name(&self, i: usize) -> Option<std::borrow::Cow<'_, str>> {
+        let n = &self.tree.nodes[i];
+        if n.help_cut { return None; }
+        let words = crate::el::help_words(n.help.as_deref()?);
+        (!words.trim().is_empty()).then_some(words)
+    }
+
+    /// Tooltip words that describe node `i`, omitted when blank, truncation-only while not
+    /// cut, or starting with the element's accessible `name`.
+    pub(crate) fn a11y_help_description(&self, i: usize, name: Option<&str>) -> Option<std::borrow::Cow<'_, str>> {
+        let words = crate::el::help_words(self.node_help_text(i)?);
+        let trimmed = words.trim();
+        if trimmed.is_empty() || name.is_some_and(|name| trimmed.starts_with(name.trim())) {
+            return None;
+        }
+        Some(words)
+    }
+
     /// The text inside node `i`, labels first, for a role a reader names from its content.
-    fn a11y_content_name(&self, i: usize) -> String {
+    pub(super) fn a11y_content_name(&self, i: usize) -> String {
         let mut out = String::new();
         let mut j = i + 1;
         let mut skip: Option<usize> = None;
@@ -849,18 +759,11 @@ impl RuntimeCore {
         let mut inside = vec![i];
         while j < self.tree.nodes.len() {
             let Some(p) = self.tree.nodes[j].parent else { break };
-            while inside.last().is_some_and(|&a| a != p) {
-                inside.pop();
-            }
-            if inside.is_empty() {
-                break;
-            }
+            while inside.last().is_some_and(|&a| a != p) { inside.pop(); }
+            if inside.is_empty() { break; }
             inside.push(j);
             let n = &self.tree.nodes[j];
-            if skip.is_some_and(|s| inside.contains(&s)) {
-                j += 1;
-                continue;
-            }
+            if skip.is_some_and(|s| inside.contains(&s)) { j += 1; continue; }
             skip = None;
             if n.a11y.hidden || n.role == "list-marker" || n.vis.opacity <= 0.01 || n.is_secure() {
                 skip = Some(j);
@@ -870,9 +773,7 @@ impl RuntimeCore {
             } else if let Some(t) = n.text.as_deref().filter(|_| n.input.is_none()) {
                 push_words(&mut out, &super::text::spoken_text(t));
             }
-            if out.len() >= NAME_MAX {
-                break;
-            }
+            if out.len() >= NAME_MAX { break; }
             j += 1;
         }
         out
@@ -881,16 +782,10 @@ impl RuntimeCore {
 
 fn push_words(out: &mut String, text: &str) {
     let text = text.trim();
-    if text.is_empty() {
-        return;
-    }
-    if !out.is_empty() {
-        out.push(' ');
-    }
+    if text.is_empty() { return; }
+    if !out.is_empty() { out.push(' '); }
     let room = NAME_MAX.saturating_sub(out.len());
     let mut end = text.len().min(room);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    while !text.is_char_boundary(end) { end -= 1; }
     out.push_str(&text[..end]);
 }

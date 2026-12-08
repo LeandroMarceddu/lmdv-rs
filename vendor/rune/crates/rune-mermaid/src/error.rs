@@ -78,7 +78,10 @@ impl fmt::Display for MermaidError {
                 )
             }
             Self::NoItems { diagram, line: None, statement: Some(stmt) } => {
-                write!(f, "{diagram} diagram has no valid items (first unrecognized statement: `{stmt}`)")
+                write!(
+                    f,
+                    "{diagram} diagram has no valid items (first unrecognized statement: `{stmt}`)"
+                )
             }
             Self::NoItems { diagram, .. } => {
                 write!(f, "{diagram} diagram has no valid items")
@@ -148,7 +151,11 @@ impl Skipped {
 fn truncate_stmt(s: &str, max_chars: usize) -> String {
     let mut chars = s.chars();
     let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() { format!("{prefix}…") } else { prefix }
+    if chars.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
 }
 
 #[cfg(test)]

@@ -25,18 +25,19 @@ const CLAIM_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 /// is quitting either way.
 pub(crate) fn spawn() {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Err(e) = start(crate::tooling::without_relaunch_drops(std::env::args_os().skip(1).collect()), AFTER, None) {
+    if let Err(e) = start(crate::tooling::without_relaunch_drops(std::env::args_os().skip(1).collect()), None, AFTER, None) {
         eprintln!("rune: couldn't start the app again: {e}");
     }
 }
 
-/// Starts this app with another launch's arguments: a launch that reached this process while it
-/// quits (`single_instance`). The new process claims the instance as soon as this one lets go of
-/// it (`release_instance`), and starts meanwhile. The launch's activation token (Linux) goes to
-/// it as `XDG_ACTIVATION_TOKEN`, so its first window takes the focus the launch asked for.
+/// Starts this app with another launch's arguments and optional working directory: a launch that
+/// reached this process while it quits (`single_instance`). The new process claims the instance as
+/// soon as this one lets go of it (`release_instance`), and starts meanwhile. The launch's
+/// activation token (Linux) goes to it as `XDG_ACTIVATION_TOKEN`, so its first window takes the
+/// focus the launch asked for.
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
-pub(crate) fn spawn_with(args: Vec<String>, token: Option<String>) {
-    if let Err(e) = start(args.into_iter().map(Into::into).collect(), HANDED, token.as_deref()) {
+pub(crate) fn spawn_with(args: Vec<std::ffi::OsString>, cwd: Option<std::path::PathBuf>, token: Option<String>) {
+    if let Err(e) = start(args, cwd, HANDED, token.as_deref()) {
         eprintln!("rune: couldn't start the app for a launch that came while it quit: {e}");
     }
 }
@@ -44,31 +45,18 @@ pub(crate) fn spawn_with(args: Vec<String>, token: Option<String>) {
 /// The quitting process that handed this launch on (`spawn_with`), once.
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub(crate) fn handed_from() -> Option<u32> {
-    std::env::var_os(HANDED)
-        .and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok()))
-        .filter(|pid| *pid != std::process::id())
+    std::env::var_os(HANDED).and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok())).filter(|pid| *pid != std::process::id())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn start(args: Vec<std::ffi::OsString>, wait_var: &str, token: Option<&str>) -> std::io::Result<()> {
+fn start(args: Vec<std::ffi::OsString>, cwd: Option<std::path::PathBuf>, wait_var: &str, token: Option<&str>) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe()?;
     let pid = std::process::id().to_string();
     #[cfg(target_os = "macos")]
-    if let Some(bundle) = bundle_of(&exe) {
-        let status = Command::new("/usr/bin/open")
-            .arg("-n")
-            .arg(&bundle)
-            .arg("--env")
-            .arg(format!("{wait_var}={pid}"))
-            .arg("--args")
-            .args(&args)
-            .status()?;
-        return if status.success() {
-            Ok(())
-        } else {
-            Err(std::io::Error::other(format!("open -n exited with {status}")))
-        };
+    if let Some(bundle) = crate::platform::macos::launch_policy::bundle_of(&exe) {
+        let status = Command::new("/usr/bin/open").arg("-n").arg(&bundle).arg("--env").arg(format!("{wait_var}={pid}")).arg("--args").args(&args).status()?;
+        return if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("open -n exited with {status}"))) };
     }
     let mut cmd = Command::new(&exe);
     // Only this launch's wait goes to the new process, not one this process was started with.
@@ -76,12 +64,8 @@ fn start(args: Vec<std::ffi::OsString>, wait_var: &str, token: Option<&str>) -> 
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     cmd.env_remove(HANDED);
     cmd.env(wait_var, &pid).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    if let Some(token) = token {
-        cmd.env("XDG_ACTIVATION_TOKEN", token).env_remove("DESKTOP_STARTUP_ID");
-    }
-    if let Ok(dir) = std::env::current_dir() {
-        cmd.current_dir(dir);
-    }
+    if let Some(token) = token { cmd.env("XDG_ACTIVATION_TOKEN", token).env_remove("DESKTOP_STARTUP_ID"); }
+    if let Some(dir) = cwd.or_else(|| std::env::current_dir().ok()) { cmd.current_dir(dir); }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -91,20 +75,10 @@ fn start(args: Vec<std::ffi::OsString>, wait_var: &str, token: Option<&str>) -> 
         // Out of any job this process runs in, so the new one outlives it; a job that refuses
         // the breakaway still starts it inside.
         let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
-        if cmd.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn().is_ok() {
-            return Ok(());
-        }
+        if cmd.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn().is_ok() { return Ok(()); }
         cmd.creation_flags(flags);
     }
     cmd.spawn().map(drop)
-}
-
-/// The `.app` an executable in `Contents/MacOS` belongs to.
-#[cfg(target_os = "macos")]
-fn bundle_of(exe: &std::path::Path) -> Option<std::path::PathBuf> {
-    let macos = exe.parent().filter(|p| p.file_name().is_some_and(|n| n == "MacOS"))?;
-    let bundle = macos.parent().filter(|p| p.file_name().is_some_and(|n| n == "Contents"))?.parent()?;
-    bundle.extension().is_some_and(|e| e == "app").then(|| bundle.to_path_buf())
 }
 
 /// Whether this process runs from an app bundle (`<name>.app/Contents/MacOS`), so Launch Services
@@ -112,7 +86,11 @@ fn bundle_of(exe: &std::path::Path) -> Option<std::path::PathBuf> {
 #[cfg(target_os = "macos")]
 pub(crate) fn bundled() -> bool {
     static BUNDLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *BUNDLED.get_or_init(|| std::env::current_exe().ok().is_some_and(|exe| bundle_of(&exe).is_some()))
+    *BUNDLED.get_or_init(|| {
+        std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| crate::platform::macos::launch_policy::bundle_of(&exe).is_some())
+    })
 }
 
 /// A relaunched process waits here, once, for the process that started it to exit, for at most
@@ -124,9 +102,7 @@ pub(crate) fn wait_for_previous() {
 /// The process this one was relaunched after (`Tx::relaunch`), if it isn't this one.
 #[cfg(target_os = "windows")]
 pub(crate) fn relaunched_after() -> Option<u32> {
-    std::env::var_os(AFTER)
-        .and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok()))
-        .filter(|pid| *pid != std::process::id())
+    std::env::var_os(AFTER).and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok())).filter(|pid| *pid != std::process::id())
 }
 
 /// [`wait_for_previous`] from the single-instance claim (Windows): the previous process lets go
@@ -143,9 +119,7 @@ fn wait_once(_claim: bool) {
     {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
-            let Some(pid) = std::env::var_os(AFTER).and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok())) else {
-                return;
-            };
+            let Some(pid) = std::env::var_os(AFTER).and_then(|v| v.to_str().and_then(|v| v.parse::<u32>().ok())) else { return };
             if pid == std::process::id() {
                 return;
             }
@@ -167,9 +141,7 @@ fn wait(pid: u32, claim: bool) {
     // closed once.
     unsafe {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-        if handle.is_null() {
-            return;
-        }
+        if handle.is_null() { return; }
         loop {
             let left = until.saturating_duration_since(crate::time::now());
             // From the claim, looks for the release every 2 ms; else one wait for the exit.
@@ -207,9 +179,7 @@ pub(crate) fn ending(pid: u32) -> bool {
 #[allow(unsafe_code)]
 fn process(pid: u32) -> Option<(bool, bool)> {
     use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject};
     // SAFETY: a plain handle request; a process that already exited answers null. The handle is
     // closed once; the exit code is written into `code`.
     unsafe {

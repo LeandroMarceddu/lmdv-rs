@@ -1,3 +1,6 @@
+// The arguments are written as they would be passed by reference; the extra `&` is noise.
+#![allow(clippy::needless_borrow)]
+
 use super::*;
 
 /// Called by `scripts/precompile-metal-shaders.sh` (`--ignored --exact --nocapture`) to emit
@@ -21,10 +24,7 @@ fn dump_uber_msl() {
     #[cfg(feature = "metal-backend")]
     {
         let native = native_uber_msl(&wgsl);
-        println!(
-            "---BEGIN_NATIVE_MSL_BLAKE3---\n{}\n---END_NATIVE_MSL_BLAKE3---",
-            native_uber_msl_hash(&native).to_hex()
-        );
+        println!("---BEGIN_NATIVE_MSL_BLAKE3---\n{}\n---END_NATIVE_MSL_BLAKE3---", native_uber_msl_hash(&native).to_hex());
         println!("---BEGIN_NATIVE_METAL_FLAGS---\n{NATIVE_METAL_COMPILE_FLAGS}\n---END_NATIVE_METAL_FLAGS---");
         println!("---BEGIN_NATIVE_VS_MSL---\n{}---END_NATIVE_VS_MSL---", native[0]);
         println!("---BEGIN_NATIVE_FS_MSL---\n{}---END_NATIVE_FS_MSL---", native[1]);
@@ -32,16 +32,9 @@ fn dump_uber_msl() {
     // The Windfoil variant (render/variant.rs), for uber_windfoil{,_native}.metallib.
     let windfoil = super::super::variant::windfoil_wgsl();
     let entries = super::super::variant::windfoil_bind_entries();
-    let (vs_msl, fs_msl, _) =
-        uber_msl_with(&windfoil, &entries, &UBER_VERTEX_ATTRS, std::mem::size_of::<super::super::Instance>() as u32);
-    println!(
-        "---BEGIN_WINDFOIL_WGSL_BLAKE3---\n{}\n---END_WINDFOIL_WGSL_BLAKE3---",
-        uber_wgsl_hash(&windfoil).to_hex()
-    );
-    println!(
-        "---BEGIN_WINDFOIL_ABI_FNV64---\n{:016x}\n---END_WINDFOIL_ABI_FNV64---",
-        super::super::variant::windfoil_abi_hash()
-    );
+    let (vs_msl, fs_msl, _) = uber_msl_with(&windfoil, &entries, &UBER_VERTEX_ATTRS, std::mem::size_of::<super::super::Instance>() as u32);
+    println!("---BEGIN_WINDFOIL_WGSL_BLAKE3---\n{}\n---END_WINDFOIL_WGSL_BLAKE3---", uber_wgsl_hash(&windfoil).to_hex());
+    println!("---BEGIN_WINDFOIL_ABI_FNV64---\n{:016x}\n---END_WINDFOIL_ABI_FNV64---", super::super::variant::windfoil_abi_hash());
     println!("---BEGIN_WINDFOIL_VS_MSL---\n{vs_msl}---END_WINDFOIL_VS_MSL---");
     println!("---BEGIN_WINDFOIL_FS_MSL---\n{fs_msl}---END_WINDFOIL_FS_MSL---");
     #[cfg(feature = "metal-backend")]
@@ -82,16 +75,13 @@ fn precompiled_uber_metallib_is_fresh() {
         );
 
         let wgsl_hash = uber_wgsl_hash(&wgsl).to_hex().to_string();
-        assert!(
-            uber_abi_hash() == UBER_ABI_FNV64
-                && options_hash == UBER_MSL_OPTIONS_FNV64
-                && wgsl_hash == UBER_WGSL_BLAKE3,
+        assert!(uber_abi_hash() == UBER_ABI_FNV64
+            && options_hash == UBER_MSL_OPTIONS_FNV64
+            && wgsl_hash == UBER_WGSL_BLAKE3,
             "MSL is byte-identical; no Xcode or metallib regeneration needed. Paste these lines into crates/rune/src/render/uber/metallib_hash.rs:\n\
 pub(super) const UBER_ABI_FNV64: u64 = 0x{:016x};\n\
 pub(super) const UBER_MSL_OPTIONS_FNV64: u64 = 0x{options_hash:016x};\n\
-pub(super) const UBER_WGSL_BLAKE3: &str = \"{wgsl_hash}\";",
-            uber_abi_hash()
-        );
+pub(super) const UBER_WGSL_BLAKE3: &str = \"{wgsl_hash}\";", uber_abi_hash());
 
         // Perturbing WGSL or vertex layout must change the hash so staleness cannot hide.
         let mut altered_wgsl = wgsl.to_owned();
@@ -100,28 +90,22 @@ pub(super) const UBER_WGSL_BLAKE3: &str = \"{wgsl_hash}\";",
 
         let (vs_stride_changed, _, changed_options) = uber_msl(&wgsl, &UBER_VERTEX_ATTRS, stride + 16);
         assert_ne!(changed_options, options_hash);
-        assert_ne!(uber_msl_hash(&vs_stride_changed, &fs_msl).to_hex().as_str(), UBER_MSL_BLAKE3);
+        assert_ne!(
+            uber_msl_hash(&vs_stride_changed, &fs_msl).to_hex().as_str(),
+            UBER_MSL_BLAKE3
+        );
     }
     #[cfg(all(target_os = "macos", feature = "metal-backend"))]
     {
         assert!(UBER_NATIVE_METALLIB.starts_with(b"MTLB") && UBER_NATIVE_METALLIB.len() > 1024);
-        assert_eq!(
-            fnv1a64(UBER_NATIVE_METALLIB),
-            UBER_NATIVE_METALLIB_FNV64,
-            "crates/rune/src/shaders/uber_native.metallib does not match recorded hash; run scripts/precompile-metal-shaders.sh"
-        );
-        assert_eq!(
-            native_uber_msl_hash(&native_uber_msl(&wgsl)).to_hex().as_str(),
-            UBER_NATIVE_MSL_BLAKE3,
-            "the Metal backend's MSL or its compile flags changed; run scripts/precompile-metal-shaders.sh"
-        );
+        assert_eq!(fnv1a64(UBER_NATIVE_METALLIB), UBER_NATIVE_METALLIB_FNV64,
+            "crates/rune/src/shaders/uber_native.metallib does not match recorded hash; run scripts/precompile-metal-shaders.sh");
+        assert_eq!(native_uber_msl_hash(&native_uber_msl(&wgsl)).to_hex().as_str(), UBER_NATIVE_MSL_BLAKE3,
+            "the Metal backend's MSL or its compile flags changed; run scripts/precompile-metal-shaders.sh");
     }
     #[cfg(not(target_os = "macos"))]
-    assert_eq!(
-        uber_abi_hash(),
-        UBER_ABI_FNV64,
-        "descriptor fingerprint changed; run this test on macOS for exact replacement hash lines (no Xcode if MSL is unchanged)"
-    );
+    assert_eq!(uber_abi_hash(), UBER_ABI_FNV64,
+        "descriptor fingerprint changed; run this test on macOS for exact replacement hash lines (no Xcode if MSL is unchanged)");
 }
 
 #[test]
@@ -138,8 +122,11 @@ fn precompiled_builtin_and_windfoil_metallibs_match_rune_wgsl() {
     );
 
     let table = include_str!("../../../rune-gpu/src/metal/builtin_table.rs");
-    let sources_block =
-        table.split("const SOURCES:").nth(1).and_then(|s| s.split("];").next()).expect("builtin_table.rs SOURCES");
+    let sources_block = table
+        .split("const SOURCES:")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("builtin_table.rs SOURCES");
     let recorded: Vec<&str> = sources_block.split('"').skip(1).step_by(2).collect();
     assert!(!recorded.is_empty(), "builtin_table.rs SOURCES must not be empty");
 
@@ -196,15 +183,9 @@ fn semantic_fingerprint_tracks_descriptors_not_source_text() {
     let groups = [None, None];
     let mut layout = uber_pipeline_layout(&groups, false);
     layout.immediate_size = 16;
-    assert_ne!(
-        descriptor_hash(&entries, &vertex, primitive, layout.bind_group_layouts.len(), layout.immediate_size),
-        baseline
-    );
+    assert_ne!(descriptor_hash(&entries, &vertex, primitive, layout.bind_group_layouts.len(), layout.immediate_size), baseline);
     let layout = uber_pipeline_layout(&groups, true);
-    assert_ne!(
-        descriptor_hash(&entries, &vertex, primitive, layout.bind_group_layouts.len(), layout.immediate_size),
-        baseline
-    );
+    assert_ne!(descriptor_hash(&entries, &vertex, primitive, layout.bind_group_layouts.len(), layout.immediate_size), baseline);
     // Labels, comments, and unrelated Rust source are deliberately not inputs.
     assert_eq!(layout_hash(&entries, &vertex, primitive), baseline);
     #[cfg(target_os = "macos")]
@@ -251,14 +232,16 @@ fn uber_shader_loads_precompiled_metallib_and_falls_back_cleanly() {
     );
 
     // Device created without PASSTHROUGH_SHADERS must fall back cleanly to WGSL.
-    let (no_pt_device, _no_pt_queue) = pollster::block_on(gpu.adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("no-passthrough"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
-        experimental_features: Default::default(),
-        memory_hints: wgpu::MemoryHints::Performance,
-        trace: Default::default(),
-    }))
+    let (no_pt_device, _no_pt_queue) = pollster::block_on(gpu.adapter.request_device(
+        &wgpu::DeviceDescriptor {
+            label: Some("no-passthrough"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            experimental_features: Default::default(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: Default::default(),
+        },
+    ))
     .expect("device without passthrough");
     assert!(
         try_uber_metallib(&no_pt_device, UBER_METALLIB, UBER_WGSL_BLAKE3, |_| ()).is_none(),
@@ -278,17 +261,11 @@ fn native_backend_loads_its_metallib_and_falls_back_cleanly() {
     let _on = with_metallib_enabled(true, || Renderer::new(&gpu.device, OFFSCREEN_FORMAT));
     assert_eq!(METALLIB_LOADS.with(std::cell::Cell::get), before + 1, "Renderer::new must load uber_native.metallib");
 
-    assert!(
-        try_uber_metallib(&gpu.device, UBER_METALLIB, UBER_WGSL_BLAKE3, |_| ()).is_none(),
-        "wgpu-hal's vertex-pulling library must not load on Rune's backend"
-    );
+    assert!(try_uber_metallib(&gpu.device, UBER_METALLIB, UBER_WGSL_BLAKE3, |_| ()).is_none(),
+        "wgpu-hal's vertex-pulling library must not load on Rune's backend");
     let module = |bytes: &'static [u8], names: &'static [&'static str]| {
-        let entry_points: Vec<_> = names
-            .iter()
-            .map(|n| wgpu::PassthroughShaderEntryPoint {
-                name: std::borrow::Cow::Borrowed(*n),
-                workgroup_size: (0, 0, 0),
-            })
+        let entry_points: Vec<_> = names.iter()
+            .map(|n| wgpu::PassthroughShaderEntryPoint { name: std::borrow::Cow::Borrowed(*n), workgroup_size: (0, 0, 0) })
             .collect();
         // SAFETY: the backend only hands the bytes to Metal, which checks them.
         let module = unsafe {
@@ -321,30 +298,29 @@ fn pipeline_linkage_failure_retries_wgsl_without_uncaptured_error() {
             // load_shader at pipeline creation. The default uncaptured handler panics
             // if the pipeline is outside the fallback's error scopes.
             let entry = if attempts == 1 { "missing_vertex_entry" } else { "vs" };
-            Renderer::pipeline(&gpu.device, &renderer.layout, shader, OFFSCREEN_FORMAT, entry, Blend::SourceOver)
+            Renderer::pipeline(&gpu.device, &renderer.layout, shader, OFFSCREEN_FORMAT,
+                entry, Blend::SourceOver)
         })
         .expect("WGSL fallback succeeds")
     });
     assert_eq!(attempts, 2, "a loaded library can still fail at pipeline creation");
-    assert_eq!(
-        METALLIB_LOADS.with(std::cell::Cell::get),
-        before,
-        "a failed pipeline must not retain the passthrough shader"
-    );
+    assert_eq!(METALLIB_LOADS.with(std::cell::Cell::get), before,
+        "a failed pipeline must not retain the passthrough shader");
 }
 
 /// The precompiled uber shader (a metallib on macOS, DXBC on Windows) and WGSL draw the same pixels.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn metallib_and_wgsl_render_identical_pixels() {
+    #[cfg(target_os = "macos")]
+    use super::with_metallib_enabled as with_precompiled;
     #[cfg(target_os = "windows")]
     use super::super::dxbc::with_dxbc_enabled as with_precompiled;
     use super::super::{
-        Blend, Gpu, Instance, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_INSET, KIND_RECT, KIND_SEGMENT, KIND_SHADOW,
-        KIND_TRIANGLE, LayerSpec, NO_CLIP, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer, pack_fade,
+        Blend, Gpu, Instance, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_INSET, KIND_RADIAL,
+        KIND_RECT, KIND_SEGMENT, KIND_SHADOW, KIND_TRIANGLE, LayerSpec, NO_CLIP,
+        OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer, pack_fade,
     };
-    #[cfg(target_os = "macos")]
-    use super::with_metallib_enabled as with_precompiled;
     use crate::{
         pixels::ImageAtlas,
         text::{ATLAS_SIZE, TextSystem},
@@ -365,14 +341,21 @@ fn metallib_and_wgsl_render_identical_pixels() {
             text.atlas.data.resize((ATLAS_SIZE * ATLAS_SIZE) as usize, 0);
             for y in 0..16u32 {
                 for x in 0..16u32 {
-                    text.atlas.data[(y * ATLAS_SIZE + x) as usize] = ((x * 15 + y * 9) & 0xff) as u8;
+                    text.atlas.data[(y * ATLAS_SIZE + x) as usize] =
+                        ((x * 15 + y * 9) & 0xff) as u8;
                 }
             }
             text.atlas.dirty = Some((0, 16));
 
             let mut images = ImageAtlas::default();
             let px = crate::pixels::Pixels::new();
-            px.set(4, 4, (0..16).flat_map(|i| [200u8, (i * 12) as u8, 90, 255]).collect());
+            px.set(
+                4,
+                4,
+                (0..16)
+                    .flat_map(|i| [200u8, (i * 12) as u8, 90, 255])
+                    .collect(),
+            );
             let placed = images.place(&px, [24.0, 24.0]).expect("place test pixels");
             renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
 
@@ -444,6 +427,17 @@ fn metallib_and_wgsl_render_identical_pixels() {
                     clip: NO_CLIP,
                     ..Instance::zeroed()
                 },
+                // Conic gradient
+                Instance {
+                    rect: [8.0, 82.0, 24.0, 24.0],
+                    radii: [6.0; 4],
+                    fill: [0.9, 0.2, 0.3, 1.0],
+                    border: [0.2, 0.4, 0.95, 1.0],
+                    params: [0.0, KIND_RADIAL, 0.0, 1.0],
+                    uv: [12.0, 12.0, -1.0, 0.4],
+                    clip: NO_CLIP,
+                    ..Instance::zeroed()
+                },
                 // Glyph + image
                 Instance {
                     rect: [12.0, 86.0, 16.0, 16.0],
@@ -468,7 +462,12 @@ fn metallib_and_wgsl_render_identical_pixels() {
             instances.push(Instance::begin_layer(
                 [70.0, 82.0, 76.0, 30.0],
                 [70.0, 82.0, 146.0, 112.0],
-                LayerSpec { opacity: 0.8, blend: Blend::PlusLighter, blur: 0.0, clip_radius: 6.0 },
+                LayerSpec {
+                    opacity: 0.8,
+                    blend: Blend::PlusLighter,
+                    blur: 0.0,
+                    clip_radius: 6.0,
+                },
             ));
             instances.push(Instance {
                 rect: [74.0, 86.0, 40.0, 22.0],

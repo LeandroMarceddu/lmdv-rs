@@ -63,9 +63,6 @@ fn a_link_opens_then_replays_in_one_handler() {
 #[test]
 fn closed_it_does_nothing() {
     let mut rt = runtime();
-    handler(&mut rt, |tx| {
-        tx.replay_playground();
-        tx.playground_trigger('s');
-    });
+    handler(&mut rt, |tx| { tx.replay_playground(); tx.playground_trigger('s'); });
     assert_eq!(n(&rt), None);
 }

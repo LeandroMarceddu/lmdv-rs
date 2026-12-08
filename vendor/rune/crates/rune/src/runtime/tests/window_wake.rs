@@ -1,5 +1,6 @@
 use super::*;
 
+
 #[test]
 fn window_frame_requests_take_the_change_spring() {
     let mut rt = Runtime::new((), |_: &(), _: &mut Cx<()>| el(), (100.0, 100.0), Env::new(true, 1.0));
@@ -8,28 +9,13 @@ fn window_frame_requests_take_the_change_spring() {
         rt.host.window_frame.take().unwrap().spring
     };
     assert_eq!(spring(&mut rt, |tx| tx.resize_window((1.0, 2.0))), Some(crate::tok::motion::DEFAULT));
-    assert_eq!(
-        spring(&mut rt, |tx| {
-            tx.motion(crate::tok::motion::SNAP);
-            tx.resize_window((1.0, 2.0))
-        }),
-        Some(crate::tok::motion::SNAP)
-    );
-    assert_eq!(
-        spring(&mut rt, |tx| {
-            tx.instant();
-            tx.resize_window((1.0, 2.0))
-        }),
-        None
-    );
+    assert_eq!(spring(&mut rt, |tx| { tx.motion(crate::tok::motion::SNAP); tx.resize_window((1.0, 2.0)) }), Some(crate::tok::motion::SNAP));
+    assert_eq!(spring(&mut rt, |tx| { tx.instant(); tx.resize_window((1.0, 2.0)) }), None);
     assert_eq!(spring(&mut rt, |tx| tx.resize_window_instant((1.0, 2.0))), None);
     rt.set_system_reduced_motion(true);
     rt.frame(0.0);
     assert_eq!(spring(&mut rt, |tx| tx.resize_window((1.0, 2.0))), None);
-    rt.update(|_, tx| {
-        tx.resize_window((1.0, 2.0));
-        tx.center_window();
-    });
+    rt.update(|_, tx| { tx.resize_window((1.0, 2.0)); tx.center_window(); });
     let request = rt.host.window_frame.take().unwrap();
     assert_eq!((request.size, request.center), (Some((1.0, 2.0)), true));
 }
@@ -39,35 +25,20 @@ fn a_window_resize_step_keeps_springs_and_flights_going() {
     fn view(grown: &bool, _: &mut Cx<bool>) -> El {
         let tile = || el().key("tile").matched("tile").size(40.0, 40.0).fill(Color::WHITE);
         let (mut left, mut right) = (el().key("left").size(100.0, 60.0), el().key("right").size(100.0, 60.0).ml(150.0));
-        if *grown {
-            right = right.child(tile())
-        } else {
-            left = left.child(tile())
-        }
-        col()
-            .key("root")
-            .w_full()
-            .h_full()
+        if *grown { right = right.child(tile()) } else { left = left.child(tile()) }
+        col().key("root").w_full().h_full()
             .child(el().key("box").size(50.0, if *grown { 150.0 } else { 50.0 }).fill(Color::WHITE))
-            .child(left)
-            .child(right)
+            .child(left).child(right)
             .child(crate::el::spacer())
             .child(el().key("bar").w_full().h(20.0).fill(Color::WHITE))
     }
     let resize = |user: bool| {
         let mut rt = Runtime::new(false, view, (300.0, 400.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        rt.update(|grown, tx| {
-            *grown = true;
-            tx.resize_window((300.0, 600.0))
-        });
+        rt.update(|grown, tx| { *grown = true; tx.resize_window((300.0, 600.0)) });
         rt.frame(1.0 / 60.0);
         rt.host.window_frame.take();
-        if user {
-            rt.set_viewport((300.0, 450.0), 1.0)
-        } else {
-            rt.step_viewport((300.0, 450.0), 1.0)
-        }
+        if user { rt.set_viewport((300.0, 450.0), 1.0) } else { rt.step_viewport((300.0, 450.0), 1.0) }
         rt.frame(1.0 / 60.0);
         rt
     };
@@ -84,9 +55,7 @@ fn a_window_resize_step_keeps_springs_and_flights_going() {
 
 #[test]
 fn a_window_that_fits_its_content_refits_after_a_user_resize() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().key("root").w_full().child(el().size(100.0, 90.0))
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { col().key("root").w_full().child(el().size(100.0, 90.0)) }
     let mut rt = Runtime::new((), view, (300.0, 400.0), Env::new(true, 1.0));
     rt.host.set_fit_height(true);
     let height = rt.content_height();
@@ -118,9 +87,7 @@ fn a_hidden_window_that_fits_its_content_learns_its_height_before_it_shows() {
     rt.host.window_frame.take();
     assert!(!rt.build_for_show(), "unchanged, the last frame still shows it");
     rt.poll = Some(|s: &mut (usize, bool), _, _: &mut Tx| {
-        if !std::mem::take(&mut s.1) {
-            return false;
-        }
+        if !std::mem::take(&mut s.1) { return false; }
         s.0 += 1;
         true
     });
@@ -177,9 +144,7 @@ fn wakes_a_poll_keeps_asking_for_collapse_to_one_poll_a_frame() {
     // A wake every frame, a wake that lands between frames, a save timer that rearms on
     // every poll, and one that lands just past a frame boundary.
     for delay in [0.0, 1.0 / 60.0, 1.0 / 120.0, 0.505, 0.5] {
-        fn view(_: &(usize, f64), _: &mut Cx<(usize, f64)>) -> El {
-            el()
-        }
+        fn view(_: &(usize, f64), _: &mut Cx<(usize, f64)>) -> El { el() }
         let mut rt = Runtime::new((0, delay), view, (100.0, 100.0), Env::new(true, 1.0));
         rt.poll = Some(poll);
         for frame in 0..1000 {
@@ -187,11 +152,7 @@ fn wakes_a_poll_keeps_asking_for_collapse_to_one_poll_a_frame() {
             rt.frame(1.0 / 60.0);
             assert_eq!(rt.state.0, 1, "delay {delay}: frame {frame} polled {} times", rt.state.0);
         }
-        assert!(
-            rt.frame.wake_deadlines().len() <= 32,
-            "delay {delay}: {} deadlines pending",
-            rt.frame.wake_deadlines().len()
-        );
+        assert!(rt.frame.wake_deadlines().len() <= 32, "delay {delay}: {} deadlines pending", rt.frame.wake_deadlines().len());
     }
 }
 
@@ -206,9 +167,7 @@ fn a_zero_wake_does_not_hide_a_later_wake_in_a_coarse_frame() {
         }
         false
     }
-    fn view(_: &Vec<f64>, _: &mut Cx<Vec<f64>>) -> El {
-        el()
-    }
+    fn view(_: &Vec<f64>, _: &mut Cx<Vec<f64>>) -> El { el() }
     let mut rt = Runtime::new(Vec::new(), view, (100.0, 100.0), Env::new(true, 1.0));
     rt.poll = Some(poll);
     rt.frame(0.0);
@@ -236,10 +195,7 @@ fn timed_wakes_from_handlers_survive_transaction_merging() {
 #[test]
 fn a_titlebar_inset_change_rebuilds_the_view() {
     fn view(_: &(), cx: &mut Cx<()>) -> El {
-        crate::row()
-            .size(300.0, 40.0)
-            .child(el().key("leading").w(cx.titlebar_inset()))
-            .child(el().key("title").size(50.0, 20.0))
+        crate::row().size(300.0, 40.0).child(el().key("leading").w(cx.titlebar_inset())).child(el().key("title").size(50.0, 20.0))
     }
     let x = |rt: &Runtime<()>| rt.presented("title").unwrap().0[0];
     let mut rt = Runtime::new((), view, (300.0, 40.0), Env::new(true, 1.0));
@@ -262,11 +218,9 @@ fn a_new_system_accent_rebuilds_the_view_and_its_memos() {
     // Widths stand in for colours: the view draws what it read.
     fn view(_: &(), cx: &mut Cx<()>) -> El {
         let (accent, focus) = (cx.accent(), cx.focus_color());
-        crate::row().size(300.0, 40.0).child(el().key("accent").size(accent.g * 100.0, 10.0)).child(crate::memo(
-            "ring",
-            0,
-            || el().key("ring").size(focus.a * 100.0, 10.0),
-        ))
+        crate::row().size(300.0, 40.0)
+            .child(el().key("accent").size(accent.g * 100.0, 10.0))
+            .child(crate::memo("ring", 0, || el().key("ring").size(focus.a * 100.0, 10.0)))
     }
     let mut rt = Runtime::new((), view, (300.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -283,12 +237,12 @@ fn a_new_system_accent_rebuilds_the_view_and_its_memos() {
 fn a_new_system_scroll_bar_setting_rebuilds_the_view_and_its_memos() {
     fn view(_: &(), cx: &mut Cx<()>) -> El {
         let overlay = cx.overlay_scroll_bars();
-        crate::row().size(300.0, 40.0).child(el().key("cx").size(if overlay { 20.0 } else { 80.0 }, 10.0)).child(
-            crate::memo("memo", 0, || {
+        crate::row().size(300.0, 40.0)
+            .child(el().key("cx").size(if overlay { 20.0 } else { 80.0 }, 10.0))
+            .child(crate::memo("memo", 0, || {
                 let scoped = crate::system_scroll_bars().is_overlay(crate::system_scroller_overlay());
                 el().size(if scoped { 30.0 } else { 90.0 }, 10.0)
-            }),
-        )
+            }))
     }
     let mut rt = Runtime::new((), view, (300.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -366,8 +320,7 @@ fn maximized_and_full_screen_state_rebuilds_view_and_memos_only_on_confirmed_cha
         c.cleared_maximized.set(sub.is_maximized());
         c.cleared_full_screen.set(sub.is_full_screen());
         let memo_builds = c.memo_builds.clone();
-        crate::row()
-            .size(300.0, 40.0)
+        crate::row().size(300.0, 40.0)
             .child(el().key("max").size(if max { 80.0 } else { 20.0 }, 10.0))
             .child(el().key("full").size(if full { 90.0 } else { 30.0 }, 10.0))
             .child(crate::memo("memo-state", 0, move || {
@@ -461,14 +414,12 @@ fn full_screen_transition_and_failed_revert_keep_inset_and_memo_in_sync() {
         let full = cx.is_full_screen();
         let inset = cx.titlebar_inset();
         let memo_builds = s.memo_builds.clone();
-        crate::row().size(300.0, 40.0).child(el().key("inset").size(inset.max(1.0), 10.0)).child(crate::memo(
-            "titlebar",
-            0,
-            move || {
+        crate::row().size(300.0, 40.0)
+            .child(el().key("inset").size(inset.max(1.0), 10.0))
+            .child(crate::memo("titlebar", 0, move || {
                 memo_builds.set(memo_builds.get() + 1);
                 el().size(if full { 120.0 } else { 40.0 } + inset, 10.0)
-            },
-        ))
+            }))
     }
 
     let builds = Rc::new(Cell::new(0));
@@ -507,19 +458,112 @@ fn full_screen_transition_and_failed_revert_keep_inset_and_memo_in_sync() {
 }
 
 #[test]
+fn full_screen_top_inset_defaults_zero_rebuilds_view_and_memos_and_scales_with_zoom() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct State {
+        builds: Rc<Cell<usize>>,
+        memo_builds: Rc<Cell<usize>>,
+        seen_method: Rc<Cell<f32>>,
+        seen_field: Rc<Cell<f32>>,
+        zoom: f32,
+    }
+
+    fn view(s: &State, cx: &mut Cx<State>) -> El {
+        cx.zoom(s.zoom);
+        s.builds.set(s.builds.get() + 1);
+        let top = cx.full_screen_top_inset();
+        s.seen_method.set(top);
+        s.seen_field.set(cx.chrome_insets().top);
+        let memo_builds = s.memo_builds.clone();
+        crate::col().size(300.0, 200.0).pt(top)
+            .child(crate::memo("header", 0, move || {
+                memo_builds.set(memo_builds.get() + 1);
+                el().size(300.0, 32.0 + top)
+            }))
+    }
+
+    let builds = Rc::new(Cell::new(0));
+    let memo_builds = Rc::new(Cell::new(0));
+    let seen_method = Rc::new(Cell::new(-1.0));
+    let seen_field = Rc::new(Cell::new(-1.0));
+    let mut rt = Runtime::new(
+        State {
+            builds: builds.clone(),
+            memo_builds: memo_builds.clone(),
+            seen_method: seen_method.clone(),
+            seen_field: seen_field.clone(),
+            zoom: 1.0,
+        },
+        view,
+        (300.0, 200.0),
+        Env::new(true, 1.0),
+    );
+
+    // Defaults to 0.0 outside full screen.
+    rt.frame(0.0);
+    assert_eq!(rt.full_screen_top_inset(), 0.0);
+    assert_eq!(seen_method.get(), 0.0);
+    assert_eq!(seen_field.get(), 0.0);
+    assert_eq!(rt.presented("header").unwrap().0[1], 0.0);
+    assert_eq!((builds.get(), memo_builds.get()), (1, 1));
+
+    // Menu bar reveal updates both Cx::full_screen_top_inset() and Cx::chrome_insets().top,
+    // marks the runtime stale, re-runs the view, and invalidates memos.
+    rt.set_full_screen(true);
+    rt.set_full_screen_top_inset(52.0);
+    assert!(rt.core().stale());
+    rt.frame(1.0);
+    rt.frame(6.0);
+    assert_eq!(rt.full_screen_top_inset(), 52.0);
+    assert_eq!(seen_method.get(), 52.0);
+    assert_eq!(seen_field.get(), 52.0);
+    assert_eq!(rt.presented("header").unwrap().0[1], 52.0);
+    assert_eq!((builds.get(), memo_builds.get()), (2, 2));
+
+    // Setting the same value is a no-op (does not dirty or rebuild).
+    rt.set_full_screen_top_inset(52.0);
+    assert!(!rt.core().stale());
+
+    // Zoom divides window points into view points, matching titlebar_inset and chrome_insets.
+    rt.update(|s, _| s.zoom = 2.0);
+    rt.frame(7.0);
+    rt.frame(12.0);
+    assert_eq!(seen_method.get(), 26.0);
+    assert_eq!(seen_field.get(), 26.0);
+
+    // Setting via ChromeInsets::with_top updates both accessors and invalidates memos.
+    rt.update(|s, _| s.zoom = 1.0);
+    rt.set_chrome_insets(crate::ChromeInsets::default().with_top(28.0));
+    assert!(rt.core().stale());
+    rt.frame(13.0);
+    rt.frame(18.0);
+    assert_eq!(rt.full_screen_top_inset(), 28.0);
+    assert_eq!(seen_method.get(), 28.0);
+    assert_eq!(seen_field.get(), 28.0);
+
+    // Negative and non-finite inputs clamp to 0.0 and return content to y = 0.
+    rt.set_full_screen_top_inset(-12.0);
+    rt.frame(19.0);
+    rt.frame(24.0);
+    assert_eq!(rt.full_screen_top_inset(), 0.0);
+    assert_eq!(seen_method.get(), 0.0);
+    assert_eq!(rt.presented("header").unwrap().0[1], 0.0);
+
+    rt.set_full_screen_top_inset(f32::NAN);
+    assert!(!rt.core().stale());
+    assert_eq!(rt.full_screen_top_inset(), 0.0);
+}
+
+#[test]
 fn a_handler_that_queues_work_or_requests_a_poll_has_its_work_polled_in_the_same_frame() {
     #[derive(Default)]
-    struct App {
-        queued: Vec<u32>,
-        done: Vec<u32>,
-        request: bool,
-    }
+    struct App { queued: Vec<u32>, done: Vec<u32>, request: bool }
     fn view(_: &App, _: &mut Cx<App>) -> El {
         el().key("go").size(40.0, 40.0).on_press_tx(|s: &mut App, tx: &mut Tx| {
             s.queued.push(1);
-            if s.request {
-                tx.request_poll();
-            }
+            if s.request { tx.request_poll(); }
         })
     }
     fn poll(s: &mut App, _: f64, _: &mut Tx) -> bool {
@@ -534,12 +578,72 @@ fn a_handler_that_queues_work_or_requests_a_poll_has_its_work_polled_in_the_same
         rt.pointer_down(20.0, 20.0);
         rt.pointer_up(20.0, 20.0);
         rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.done,
-            [1],
-            "request={request}: work queued by a mutating press is polled in the same frame"
-        );
+        assert_eq!(rt.state.done, [1], "request={request}: work queued by a mutating press is polled in the same frame");
         assert!(rt.state.queued.is_empty());
         assert_eq!(rt.wake_deadline(), None, "request={request}: no extra wake is left armed");
     }
+}
+
+#[test]
+fn tx_window_maximized_follows_confirmed_state_across_update_poll_and_handlers() {
+    #[derive(Default)]
+    struct Seen {
+        view: bool,
+        update: bool,
+        poll: bool,
+        press: bool,
+    }
+    fn view(_: &Seen, cx: &mut Cx<Seen>) -> El {
+        let max = cx.is_maximized();
+        el().key("btn").size(60.0, 40.0).on_press_tx(move |s: &mut Seen, tx: &mut Tx| {
+            s.view = max;
+            s.press = tx.window_maximized();
+        })
+    }
+    fn poll(s: &mut Seen, _: f64, tx: &mut Tx) -> bool {
+        s.poll = tx.window_maximized();
+        false
+    }
+
+    let mut rt = Runtime::new(Seen::default(), view, (100.0, 100.0), Env::new(true, 1.0));
+    rt.poll = Some(poll);
+    rt.frame(0.0);
+
+    // Default headless state is false across update, poll, and handlers.
+    rt.update(|s, tx| s.update = tx.window_maximized());
+    rt.pointer_down(30.0, 20.0);
+    rt.pointer_up(30.0, 20.0);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.state.view && !rt.state.update && !rt.state.poll && !rt.state.press);
+
+    // Fire-and-forget toggle_maximized never flips Tx::window_maximized optimistically.
+    rt.update(|s, tx| {
+        tx.toggle_maximized();
+        s.update = tx.window_maximized();
+    });
+    assert!(!rt.state.update);
+    rt.update(|s, tx| s.update = tx.window_maximized());
+    assert!(!rt.state.update);
+
+    // Confirmed OS maximize updates Tx::window_maximized in update, poll, and element handlers.
+    rt.set_maximized(true);
+    rt.update(|s, tx| s.update = tx.window_maximized());
+    assert!(rt.state.update, "update sees confirmed maximized state immediately");
+    rt.frame(2.0 / 60.0);
+    assert!(rt.state.poll, "poll sees confirmed maximized state");
+    rt.pointer_down(30.0, 20.0);
+    rt.pointer_up(30.0, 20.0);
+    rt.frame(3.0 / 60.0);
+    assert!(rt.state.view && rt.state.press, "element handler and Cx::is_maximized agree");
+
+    // Restoring flips every reader back to false.
+    rt.set_maximized(false);
+    rt.update(|s, tx| s.update = tx.window_maximized());
+    assert!(!rt.state.update);
+    rt.frame(4.0 / 60.0);
+    assert!(!rt.state.poll);
+    rt.pointer_down(30.0, 20.0);
+    rt.pointer_up(30.0, 20.0);
+    rt.frame(5.0 / 60.0);
+    assert!(!rt.state.view && !rt.state.press);
 }

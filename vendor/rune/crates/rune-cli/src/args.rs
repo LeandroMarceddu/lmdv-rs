@@ -17,7 +17,9 @@ impl DevMode {
             "auto" => Ok(Self::Auto),
             "hot" => Ok(Self::Hot),
             "restart" => Ok(Self::Restart),
-            other => Err(CliError::usage(format!("invalid --mode '{other}'; expected one of: auto, hot, restart"))),
+            other => Err(CliError::usage(format!(
+                "invalid --mode '{other}'; expected one of: auto, hot, restart"
+            ))),
         }
     }
 
@@ -88,7 +90,10 @@ pub enum Command {
 pub fn parse(argv: &[String]) -> Result<Command, CliError> {
     let mut slice = argv.get(1..).unwrap_or(&[]);
     if let Some(exe) = argv.first() {
-        let stem = std::path::Path::new(exe).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let stem = std::path::Path::new(exe)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
         if stem == "cargo-rune" && slice.first().is_some_and(|a| a == "rune") {
             slice = &slice[1..];
         }
@@ -106,15 +111,17 @@ pub fn parse(argv: &[String]) -> Result<Command, CliError> {
         "dev" => parse_dev(&slice[1..]),
         "check" => parse_check(&slice[1..]),
         "doctor" => parse_doctor(&slice[1..]),
-        other => {
-            Err(CliError::usage(format!("unknown command '{other}'. Run `rune --help` to see available commands.")))
-        }
+        other => Err(CliError::usage(format!(
+            "unknown command '{other}'. Run `rune --help` to see available commands."
+        ))),
     }
 }
 
 fn next_value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str, CliError> {
     *i += 1;
-    args.get(*i).map(String::as_str).ok_or_else(|| CliError::usage(format!("{flag} requires a value")))
+    args.get(*i)
+        .map(String::as_str)
+        .ok_or_else(|| CliError::usage(format!("{flag} requires a value")))
 }
 
 fn split_flag(arg: &str) -> (&str, Option<&str>) {
@@ -155,7 +162,9 @@ fn parse_new(args: &[String]) -> Result<Command, CliError> {
             "--name" => name = Some(value_or_next(args, &mut i, "--name", inline)?.to_string()),
             "--rev" => rev = Some(value_or_next(args, &mut i, "--rev", inline)?.to_string()),
             "--git" => git = Some(value_or_next(args, &mut i, "--git", inline)?.to_string()),
-            "--path" => rune_path = Some(PathBuf::from(value_or_next(args, &mut i, "--path", inline)?)),
+            "--path" => {
+                rune_path = Some(PathBuf::from(value_or_next(args, &mut i, "--path", inline)?))
+            }
             "--force" => force = true,
             "--no-git" => no_git = true,
             "--no-lockfile" => no_lockfile = true,
@@ -164,7 +173,9 @@ fn parse_new(args: &[String]) -> Result<Command, CliError> {
             }
             positional => {
                 if target.is_some() {
-                    return Err(CliError::usage(format!("unexpected extra argument for `rune new`: {positional}")));
+                    return Err(CliError::usage(format!(
+                        "unexpected extra argument for `rune new`: {positional}"
+                    )));
                 }
                 target = Some(PathBuf::from(positional));
             }
@@ -173,21 +184,36 @@ fn parse_new(args: &[String]) -> Result<Command, CliError> {
     }
 
     if rune_path.is_some() && (rev.is_some() || git.is_some()) {
-        return Err(CliError::usage("--path cannot be combined with --rev or --git"));
+        return Err(CliError::usage(
+            "--path cannot be combined with --rev or --git",
+        ));
     }
 
     let Some(target) = target else {
-        return Err(CliError::usage("`rune new` requires a project path or name (for example: `rune new my-app`)"));
+        return Err(CliError::usage(
+            "`rune new` requires a project path or name (for example: `rune new my-app`)",
+        ));
     };
 
-    Ok(Command::New(NewArgs { target, name, rev, git, rune_path, force, no_git, no_lockfile }))
+    Ok(Command::New(NewArgs {
+        target,
+        name,
+        rev,
+        git,
+        rune_path,
+        force,
+        no_git,
+        no_lockfile,
+    }))
 }
 
 fn parse_bool_flag(flag: &str, value: &str) -> Result<bool, CliError> {
     match value {
         "true" => Ok(true),
         "false" => Ok(false),
-        other => Err(CliError::usage(format!("invalid {flag} '{other}'; expected true or false"))),
+        other => Err(CliError::usage(format!(
+            "invalid {flag} '{other}'; expected true or false"
+        ))),
     }
 }
 
@@ -240,9 +266,9 @@ fn parse_dev(args: &[String]) -> Result<Command, CliError> {
             }
             "--port" => {
                 let v = value_or_next(args, &mut i, "--port", inline)?;
-                let port = v
-                    .parse::<u16>()
-                    .map_err(|_| CliError::usage(format!("invalid --port '{v}': expected 1..=65535")))?;
+                let port = v.parse::<u16>().map_err(|_| {
+                    CliError::usage(format!("invalid --port '{v}': expected 1..=65535"))
+                })?;
                 if port == 0 {
                     return Err(CliError::usage("invalid --port '0': expected 1..=65535"));
                 }
@@ -272,9 +298,9 @@ fn parse_dev(args: &[String]) -> Result<Command, CliError> {
             }
             "-j" | "--jobs" => {
                 let v = value_or_next(args, &mut i, "--jobs", inline)?;
-                let jobs = v
-                    .parse::<usize>()
-                    .map_err(|_| CliError::usage(format!("invalid --jobs '{v}': expected positive integer")))?;
+                let jobs = v.parse::<usize>().map_err(|_| {
+                    CliError::usage(format!("invalid --jobs '{v}': expected positive integer"))
+                })?;
                 if jobs == 0 {
                     return Err(CliError::usage("invalid --jobs '0': expected positive integer"));
                 }
@@ -346,7 +372,10 @@ fn parse_check(args: &[String]) -> Result<Command, CliError> {
 }
 
 fn parse_doctor(args: &[String]) -> Result<Command, CliError> {
-    let mut opts = DoctorArgs { manifest_path: None, rune_manifest: None };
+    let mut opts = DoctorArgs {
+        manifest_path: None,
+        rune_manifest: None,
+    };
 
     let mut i = 0;
     while i < args.len() {
@@ -363,7 +392,9 @@ fn parse_doctor(args: &[String]) -> Result<Command, CliError> {
                 opts.rune_manifest = Some(PathBuf::from(v));
             }
             other => {
-                return Err(CliError::usage(format!("unknown argument for `rune doctor`: {other}")));
+                return Err(CliError::usage(format!(
+                    "unknown argument for `rune doctor`: {other}"
+                )));
             }
         }
         i += 1;
@@ -374,8 +405,7 @@ fn parse_doctor(args: &[String]) -> Result<Command, CliError> {
 
 pub fn help_text(topic: Option<&str>) -> &'static str {
     match topic {
-        Some("new") => {
-            "Create a new Rune application project.
+        Some("new") => "Create a new Rune application project.
 
 Usage:
   rune new <path> [options]
@@ -389,10 +419,8 @@ Options:
   --no-git            Do not run `git init` in the new project
   --no-lockfile       Do not run `cargo generate-lockfile` after creating the project
   -h, --help          Show this help message
-"
-        }
-        Some("dev") => {
-            "Run a Rune application with guarded live hot reload (or watch-and-restart fallback).
+",
+        Some("dev") => "Run a Rune application with guarded live hot reload (or watch-and-restart fallback).
 
 Usage:
   rune dev [options] [-- <app-args>...]
@@ -419,10 +447,8 @@ Environment:
 Configuration:
   Defaults can be stored in `rune.toml` under `[dev]` or in `Cargo.toml` under
   `[package.metadata.rune.dev]` (keys: patch, features, bin, package, port, mode, interactive).
-"
-        }
-        Some("check") => {
-            "Verify Rune git/patch pins and run `cargo check`.
+",
+        Some("check") => "Verify Rune git/patch pins and run `cargo check`.
 
 Usage:
   rune check [options] [-- <cargo-args>...]
@@ -434,10 +460,8 @@ Options:
   --wasm-bindgen-cli <version>  Verify Cargo.lock's wasm-bindgen matches this CLI version
   --pins-only                   Validate Rune pins only; skip `cargo check`
   -h, --help                    Show this help message
-"
-        }
-        Some("doctor") => {
-            "Inspect local toolchain, `dx` hot-reload readiness, and current project configuration.
+",
+        Some("doctor") => "Inspect local toolchain, `dx` hot-reload readiness, and current project configuration.
 
 Usage:
   rune doctor [options]
@@ -446,10 +470,8 @@ Options:
   --manifest-path <Cargo.toml>  Path to a Rune app's Cargo.toml
   --rune-manifest <Cargo.toml>  Rune root Cargo.toml to check [patch.crates-io] against
   -h, --help                    Show this help message
-"
-        }
-        _ => {
-            "Rune CLI — project scaffolding, pin checks, and cross-platform guarded hot reload.
+",
+        _ => "Rune CLI — project scaffolding, pin checks, and cross-platform guarded hot reload.
 
 Usage:
   rune <command> [options]
@@ -464,7 +486,6 @@ Commands:
 Flags:
   -h, --help     Show help
   -V, --version  Show version and pinned Rune revision
-"
-        }
+",
     }
 }

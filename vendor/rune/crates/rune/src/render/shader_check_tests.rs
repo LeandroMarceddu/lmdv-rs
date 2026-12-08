@@ -8,8 +8,10 @@ fn classify_scope_error_separates_oom_from_shader_rejection() {
         source: Box::new(std::io::Error::other("compiler")),
         description: "compiler failed".into(),
     };
-    let validation =
-        wgpu::Error::Validation { source: Box::new(std::io::Error::other("bad wgsl")), description: "bad wgsl".into() };
+    let validation = wgpu::Error::Validation {
+        source: Box::new(std::io::Error::other("bad wgsl")),
+        description: "bad wgsl".into(),
+    };
 
     assert_eq!(classify_scope_error(None, None, None), None);
 
@@ -25,8 +27,10 @@ fn classify_scope_error_separates_oom_from_shader_rejection() {
     assert_eq!(err.kind, ShaderErrorKind::Rejected);
     assert_eq!(rune_gpu::fallback::Failure::from(err.kind), rune_gpu::fallback::Failure::ShaderRejected);
 
-    let validation2 =
-        wgpu::Error::Validation { source: Box::new(std::io::Error::other("bad wgsl")), description: "bad wgsl".into() };
+    let validation2 = wgpu::Error::Validation {
+        source: Box::new(std::io::Error::other("bad wgsl")),
+        description: "bad wgsl".into(),
+    };
     let err = classify_scope_error(None, None, Some(validation2)).expect("validation captured");
     assert_eq!(err.kind, ShaderErrorKind::Rejected);
     assert_eq!(rune_gpu::fallback::Failure::from(err.kind), rune_gpu::fallback::Failure::ShaderRejected);

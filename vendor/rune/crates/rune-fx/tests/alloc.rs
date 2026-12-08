@@ -46,12 +46,8 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static A: Counting = Counting;
 
-fn allocs() -> usize {
-    ALLOCS.with(Cell::get)
-}
-fn bytes() -> usize {
-    BYTES.with(Cell::get)
-}
+fn allocs() -> usize { ALLOCS.with(Cell::get) }
+fn bytes() -> usize { BYTES.with(Cell::get) }
 
 #[test]
 fn non_motion_blur_layers_allocate_nothing_and_2400_layers_stay_under_600_kib() {

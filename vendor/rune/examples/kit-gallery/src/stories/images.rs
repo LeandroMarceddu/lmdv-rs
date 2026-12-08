@@ -226,7 +226,15 @@ pub(super) fn decode(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
         )
 }
 
-fn image_card(k: &Kit, title: &str, tag: &str, image: Option<&Image>, label: &str, box_w: f32, box_h: f32) -> El {
+fn image_card(
+    k: &Kit,
+    title: &str,
+    tag: &str,
+    image: Option<&Image>,
+    label: &str,
+    box_w: f32,
+    box_h: f32,
+) -> El {
     let c = &k.c;
     let size_text = match image.and_then(Image::size) {
         Some([w, h]) => format!("size(): {w}x{h} px (~{:.1} KiB)", approx_mip_kib(w, h)),
@@ -342,8 +350,13 @@ fn encode_demo_png(width: u32, height: u32) -> Vec<u8> {
 /// Encodes a 5-band colour swatch PNG with an optional embedded `iCCP` profile so the Display P3
 /// to sRGB colour shift is directly visible alongside the same raw bytes untagged.
 fn encode_swatch_png(width: u32, height: u32, icc: Option<&[u8]>) -> Vec<u8> {
-    const SWATCHES: [[u8; 4]; 5] =
-        [[200, 120, 60, 255], [0, 200, 0, 255], [30, 200, 220, 255], [200, 60, 120, 255], [60, 120, 200, 255]];
+    const SWATCHES: [[u8; 4]; 5] = [
+        [200, 120, 60, 255],
+        [0, 200, 0, 255],
+        [30, 200, 220, 255],
+        [200, 60, 120, 255],
+        [60, 120, 200, 255],
+    ];
     let mut scanline = Vec::with_capacity(width as usize * 4 + 1);
     scanline.push(0); // filter: None
     for x in 0..width {

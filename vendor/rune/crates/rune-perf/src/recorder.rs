@@ -1,17 +1,9 @@
-use crate::{Config, Frame};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::{QUEUE, Sample, store};
 use std::io;
 #[cfg(not(target_arch = "wasm32"))]
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
-        mpsc::{SyncSender, sync_channel},
-    },
-    thread::JoinHandle,
-    time::Instant,
-};
+use std::{sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc::{SyncSender, sync_channel}}, thread::JoinHandle, time::Instant};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::{QUEUE, Sample, store};
+use crate::{Config, Frame};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
@@ -70,9 +62,7 @@ impl Recorder {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let sample = Sample { at_ms: self.start.elapsed().as_millis() as u64, frame: frame.sanitize() };
-            if self.out.as_ref().is_some_and(|out| out.try_send(sample).is_ok()) {
-                return true;
-            }
+            if self.out.as_ref().is_some_and(|out| out.try_send(sample).is_ok()) { return true; }
             self.health.dropped.fetch_add(1, Relaxed);
             false
         }
@@ -99,6 +89,7 @@ impl Recorder {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.health.stop.store(true, Relaxed);
+            self.wake();
             self.out.take();
             self.worker.take().map_or(Ok(()), |w| w.join())
         }
@@ -106,9 +97,19 @@ impl Recorder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+impl Recorder {
+    /// Wakes the worker from a wait for another process's lock, after `stop` is set, so it sees
+    /// `stop` now rather than when the wait would time out.
+    fn wake(&self) {
+        if let Some(w) = &self.worker { w.thread().unpark(); }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.health.stop.store(true, Relaxed);
+        self.wake();
     }
 }
 

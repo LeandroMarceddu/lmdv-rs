@@ -66,15 +66,25 @@ pub fn set_direct_texture_rect(direct: DirectTextureRect) {
 
 /// The size of a new chunk; a larger write up to `KEEP_CHUNK_MAX` gets its next power of two.
 const CHUNK: u64 = 128 * 1024;
-/// Returned normal chunks kept for reuse, by count and in bytes.
+/// Returned normal chunks kept for reuse during active frames, by count and in bytes.
 const KEEP_CHUNKS: usize = 8;
 const KEEP_BYTES: u64 = 4 << 20;
 const KEEP_CHUNK_MAX: u64 = KEEP_BYTES;
+/// Returned normal chunks kept warm across idle `trim_oversized` calls (smallest first), so
+/// typical frames (<= 512 KiB) reuse mapped memory with zero allocations while idle 2-4 MiB
+/// burst chunks are released back to the OS/driver.
+const IDLE_KEEP_CHUNKS: usize = 2;
+const IDLE_KEEP_BYTES: u64 = 1 << 20;
+const _: () = assert!(IDLE_KEEP_BYTES <= KEEP_CHUNK_MAX);
 /// Staged bytes past which a write first submits what is pending, so a caller that never
 /// flushes can't grow the chunks without bound.
 const MAX_PENDING: u64 = 16 << 20;
-/// Staged texture rows start at this alignment, and `bytes_per_row` is a multiple of it.
+/// Staged texture row stride alignment (`bytes_per_row` is a multiple of this, 256 bytes).
 const ROW_ALIGN: u64 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64;
+/// Buffer offset alignment for staged texture copies (`D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT`),
+/// avoiding temporary `GpuOnly` intermediate copies (`buf_tex_intermediate`) on D3D12 GPUs
+/// without `UnrestrictedBufferTextureCopyPitchSupported`.
+const TEX_OFFSET_ALIGN: u64 = 512;
 
 /// A shared handle to one set of staging chunks and the writes pending in them: the chunks,
 /// the count of lost ones, whether any are pending or mapped (so `flush` and `submit` with
@@ -120,14 +130,7 @@ struct Chunk {
 enum Dst {
     Buffer(wgpu::Buffer, u64),
     /// `width × height` texture rectangle at `(x, y)`, `bytes_per_row` apart in the chunk.
-    Rect {
-        texture: wgpu::Texture,
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
-        bytes_per_row: u32,
-    },
+    Rect { texture: wgpu::Texture, x: u32, y: u32, width: u32, height: u32, bytes_per_row: u32 },
 }
 
 struct Pending {
@@ -145,6 +148,10 @@ struct Inner {
     free: Vec<Chunk>,
     oversized_free: VecDeque<Chunk>,
     oversized: oversized::State,
+    /// Generation-scoped flag shared with in-flight recyclable oversized `Return` callbacks;
+    /// cleared and replaced on `Effect::Evict` / trim so late GPU completions drop immediately
+    /// instead of queuing in `returned`.
+    oversized_keep: Arc<AtomicBool>,
     recycle: mpsc::Sender<Chunk>,
     returned: mpsc::Receiver<Chunk>,
     pending: Vec<Pending>,
@@ -159,6 +166,8 @@ struct Return {
     recycle: mpsc::Sender<Chunk>,
     lost: Arc<AtomicU64>,
     in_flight: Option<Arc<AtomicUsize>>,
+    /// For recyclable oversized chunks, the generation flag at encode time (`false` once evicted).
+    keep: Option<Arc<AtomicBool>>,
 }
 
 impl Drop for Return {
@@ -166,9 +175,7 @@ impl Drop for Return {
         if let Some(in_flight) = &self.in_flight {
             in_flight.fetch_sub(1, Ordering::AcqRel);
         }
-        if self.chunk.is_some() {
-            self.lost.fetch_add(1, Ordering::Relaxed);
-        }
+        if self.chunk.is_some() { self.lost.fetch_add(1, Ordering::Relaxed); }
     }
 }
 
@@ -187,9 +194,7 @@ impl LostGuard {
 
 impl Drop for LostGuard {
     fn drop(&mut self) {
-        if !self.ran {
-            self.lost.fetch_add(1, Ordering::Relaxed);
-        }
+        if !self.ran { self.lost.fetch_add(1, Ordering::Relaxed); }
     }
 }
 
@@ -198,17 +203,10 @@ impl Staging {
         let (recycle, returned) = mpsc::channel();
         Staging {
             inner: Arc::new(Mutex::new(Inner {
-                device: device.clone(),
-                queue: queue.clone(),
-                active: Vec::new(),
-                free: Vec::new(),
-                oversized_free: VecDeque::new(),
-                oversized: oversized::State::Cold,
-                recycle,
-                returned,
-                pending: Vec::new(),
-                pending_bytes: 0,
-                stats: Stats::default(),
+                device: device.clone(), queue: queue.clone(), active: Vec::new(), free: Vec::new(),
+                oversized_free: VecDeque::new(), oversized: oversized::State::Cold,
+                oversized_keep: Arc::new(AtomicBool::new(true)), recycle, returned,
+                pending: Vec::new(), pending_bytes: 0, stats: Stats::default(),
             })),
             lost: Arc::default(),
             busy: Arc::default(),
@@ -223,12 +221,8 @@ impl Staging {
 
     /// Stages a write of `data` to `buffer` at `offset`. Both are multiples of 4.
     pub fn write_buffer(&self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
-        if data.is_empty() {
-            return;
-        }
-        if let Some(direct) = DIRECT.get()
-            && direct(buffer, offset, data)
-        {
+        if data.is_empty() { return; }
+        if let Some(direct) = DIRECT.get() && direct(buffer, offset, data) {
             let mut s = self.lock();
             s.stats.direct += 1;
             s.stats.writes += 1;
@@ -236,39 +230,40 @@ impl Staging {
             return;
         }
         let mut s = self.lock();
-        if cfg!(target_arch = "wasm32") {
-            return s.queue.write_buffer(buffer, offset, data);
-        }
+        if cfg!(target_arch = "wasm32") { return s.queue.write_buffer(buffer, offset, data); }
         let size = data.len() as u64;
         let (src, at) = s.stage(size, wgpu::MAP_ALIGNMENT, self, |view| view.slice(..data.len()).copy_from_slice(data));
         s.pending.push(Pending { src, offset: at, size, dst: Dst::Buffer(buffer.clone(), offset) });
     }
 
     /// Stages a write of full-width rows of `texture` from row `y`. `rows` holds them tightly
-    /// packed; its length is a whole number of rows.
+    /// packed; its length is a whole number of rows. A format without a single block size
+    /// (combined depth-stencil) writes nothing.
     pub fn write_texture_rows(&self, texture: &wgpu::Texture, y: u32, rows: &[u8]) {
-        let row = texture.width() * texture.format().block_copy_size(None).expect("a color format");
-        let count = (rows.len() / row as usize) as u32;
-        if count == 0 {
-            return;
-        }
+        let Some(block) = texture.format().block_copy_size(None) else { return; };
+        let Some(row) = texture.width().checked_mul(block) else { return; };
+        if row == 0 { return; }
+        let count = u32::try_from(rows.len() / row as usize).unwrap_or(u32::MAX);
+        if count == 0 { return; }
         let byte_len = row as usize * count as usize;
         self.write_texture_rect(texture, 0, y, texture.width(), count, &rows[..byte_len]);
     }
 
     /// Stages a write of a tightly packed `width × height` rectangle into `texture` at `(x, y)`.
+    /// A rectangle past the texture's mip 0, or a format without a single block size (combined
+    /// depth-stencil), writes nothing.
     pub fn write_texture_rect(&self, texture: &wgpu::Texture, x: u32, y: u32, width: u32, height: u32, data: &[u8]) {
-        if width == 0 || height == 0 {
+        if width == 0 || height == 0 { return; }
+        let Some(block) = texture.format().block_copy_size(None) else { return; };
+        let Some(row) = width.checked_mul(block) else { return; };
+        if row == 0 { return; }
+        if !x.checked_add(width).is_some_and(|end| end <= texture.width())
+            || !y.checked_add(height).is_some_and(|end| end <= texture.height())
+        {
             return;
         }
-        let block = texture.format().block_copy_size(None).expect("a color format");
-        let row = width * block;
-        let Some(byte_len) = (row as usize).checked_mul(height as usize) else {
-            return;
-        };
-        if data.len() < byte_len {
-            return;
-        }
+        let Some(byte_len) = (row as usize).checked_mul(height as usize) else { return; };
+        if data.len() < byte_len { return; }
         let data = &data[..byte_len];
         let full_width = x == 0 && width == texture.width();
         if DIRECT_TEXTURE_RECT.get().is_some() || (full_width && DIRECT_TEXTURE.get().is_some()) {
@@ -293,12 +288,7 @@ impl Staging {
         let mut s = self.lock();
         if cfg!(target_arch = "wasm32") {
             return s.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d { x, y, z: 0 },
-                    aspect: wgpu::TextureAspect::All,
-                },
+                wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
                 data,
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
                 wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -306,10 +296,8 @@ impl Staging {
         }
         let padded = u64::from(row).next_multiple_of(ROW_ALIGN);
         let size = padded * u64::from(height);
-        let (src, at) = s.stage(size, ROW_ALIGN, self, |view| {
-            if padded == u64::from(row) {
-                return view.copy_from_slice(data);
-            }
+        let (src, at) = s.stage(size, TEX_OFFSET_ALIGN, self, |view| {
+            if padded == u64::from(row) { return view.copy_from_slice(data); }
             for (r, line) in data.chunks_exact(row as usize).enumerate() {
                 let start = r * padded as usize;
                 view.slice(start..start + line.len()).copy_from_slice(line);
@@ -327,9 +315,7 @@ impl Staging {
     /// `encoder` must be submitted: dropped, the writes never land (`lost` counts it).
     pub fn flush(&self, encoder: &mut wgpu::CommandEncoder) {
         let busy = self.busy();
-        if !busy && !self.oversized_active.load(Ordering::Acquire) {
-            return;
-        }
+        if !busy && !self.oversized_active.load(Ordering::Acquire) { return; }
         let mut s = self.lock();
         if s.pending.is_empty() && s.active.is_empty() {
             s.step_oversized(self, oversized::Event::Flush { had_oversized: false });
@@ -344,22 +330,16 @@ impl Staging {
     /// `flush` unmaps them and must be into the same encoder (or one submitted after it); a
     /// `submit` before then would remap them before `encoder` copies out of them.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.busy() {
-            return;
-        }
+        if !self.busy() { return; }
         let mut s = self.lock();
-        if s.pending.is_empty() {
-            return;
-        }
+        if s.pending.is_empty() { return; }
         s.copy(encoder);
         s.stats.flushes += 1;
     }
 
     /// Submits the pending writes now, ahead of anything submitted later.
     pub fn submit(&self) {
-        if !self.busy() {
-            return;
-        }
+        if !self.busy() { return; }
         self.lock().submit(self);
     }
 
@@ -393,21 +373,29 @@ impl Staging {
     /// makes a new one. Chunks holding pending writes stay.
     pub fn trim(&self) {
         let mut s = self.lock();
-        s.step_oversized(self, oversized::Event::Trim);
+        s.step_oversized_no_receive(self, oversized::Event::Trim);
         while s.returned.try_recv().is_ok() {}
         s.free.clear();
-        s.oversized_free.clear();
     }
 
-    /// Frees only retained oversized (> 4 MiB) chunks and resets the oversized pool, keeping
-    /// normal <= 4 MiB chunks intact for the next frame.
+    /// Frees retained oversized (> 4 MiB) chunks, resets the oversized pool, and trims idle
+    /// normal chunks down to `IDLE_KEEP_CHUNKS` / `IDLE_KEEP_BYTES` (2 chunks, 1 MiB total),
+    /// keeping the smallest chunks warm so the next typical frame allocates nothing while
+    /// releasing 2-4 MiB burst chunks.
     pub fn trim_oversized(&self) {
         let mut s = self.lock();
-        s.step_oversized(self, oversized::Event::Trim);
-        s.oversized_free.clear();
-        // Drain returned chunks: normal <= 4 MiB chunks move into `free`; oversized chunks are
-        // dropped because the pool is now `Cold`.
-        s.receive();
+        // Reset the oversized pool and invalidate in-flight oversized callbacks without running
+        // `receive()`, then drain `returned` directly so neither a stale 2-4 MiB chunk in `free`
+        // nor an earlier 2-4 MiB chunk in FIFO order inside `returned` can discard a returning
+        // small warm chunk. Oversized and `> IDLE_KEEP_BYTES` chunks drop immediately.
+        s.step_oversized_no_receive(self, oversized::Event::Trim);
+        while let Ok(mut chunk) = s.returned.try_recv() {
+            if chunk.buffer.size() <= IDLE_KEEP_BYTES {
+                chunk.used = 0;
+                s.free.push(chunk);
+            }
+        }
+        s.trim_free_to_idle();
     }
 }
 
@@ -420,27 +408,62 @@ impl Inner {
         self.oversized_free.iter().map(|c| c.buffer.size()).sum()
     }
 
-    fn step_oversized(&mut self, staging: &Staging, event: oversized::Event) -> Option<oversized::Effect> {
+    /// Trims `free` to at most `IDLE_KEEP_CHUNKS` chunks and `IDLE_KEEP_BYTES` total bytes,
+    /// retaining the smallest chunks first for typical next-frame uploads.
+    fn trim_free_to_idle(&mut self) {
+        if self.free.len() <= IDLE_KEEP_CHUNKS
+            && self.free.iter().map(|c| c.buffer.size()).sum::<u64>() <= IDLE_KEEP_BYTES
+        {
+            return;
+        }
+        self.free.sort_by_key(|c| c.buffer.size());
+        let mut kept_bytes = 0u64;
+        let mut keep_len = 0usize;
+        for c in &self.free {
+            let size = c.buffer.size();
+            if keep_len >= IDLE_KEEP_CHUNKS || kept_bytes + size > IDLE_KEEP_BYTES {
+                break;
+            }
+            kept_bytes += size;
+            keep_len += 1;
+        }
+        self.free.truncate(keep_len);
+    }
+
+    /// Advances the oversized state machine and, on `Effect::Evict`, invalidates in-flight
+    /// recyclable oversized callbacks and clears `oversized_free` without draining `returned`.
+    fn step_oversized_no_receive(
+        &mut self,
+        staging: &Staging,
+        event: oversized::Event,
+    ) -> Option<oversized::Effect> {
         let effect = oversized::step(&mut self.oversized, event);
         staging.oversized_active.store(self.oversized.is_active(), Ordering::Release);
         if matches!(effect, Some(oversized::Effect::Evict)) {
+            // Invalidate in-flight recyclable oversized callbacks for this generation so late GPU
+            // completions drop their buffers directly instead of queuing them into `returned`.
+            self.oversized_keep.store(false, Ordering::Release);
+            self.oversized_keep = Arc::new(AtomicBool::new(true));
             self.oversized_free.clear();
         }
         effect
     }
 
-    /// Reserves `size` bytes (rounded up to 4) at `align` in a mapped chunk and fills them.
-    fn stage(
-        &mut self,
-        size: u64,
-        align: u64,
-        staging: &Staging,
-        fill: impl FnOnce(&mut wgpu::WriteOnly<'_, [u8]>),
-    ) -> (wgpu::Buffer, u64) {
-        let size = size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
-        if self.pending_bytes + size > MAX_PENDING {
-            self.submit(staging);
+    fn step_oversized(&mut self, staging: &Staging, event: oversized::Event) -> Option<oversized::Effect> {
+        let effect = self.step_oversized_no_receive(staging, event);
+        if matches!(effect, Some(oversized::Effect::Evict)) {
+            // Drain already-returned chunks now that `oversized` is `Cold`: normal <= 4 MiB
+            // chunks move into `free`, while returned oversized buffers drop immediately instead
+            // of staying queued in `returned` across empty flushes until the next `stage` miss.
+            self.receive();
         }
+        effect
+    }
+
+    /// Reserves `size` bytes (rounded up to 4) at `align` in a mapped chunk and fills them.
+    fn stage(&mut self, size: u64, align: u64, staging: &Staging, fill: impl FnOnce(&mut wgpu::WriteOnly<'_, [u8]>)) -> (wgpu::Buffer, u64) {
+        let size = size.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        if self.pending_bytes + size > MAX_PENDING { self.submit(staging); }
         let is_oversized = size > KEEP_CHUNK_MAX;
         let recyclable = if is_oversized {
             let poolable = oversized::alloc_size(size) <= oversized::OVERSIZED_KEEP_BYTES;
@@ -460,16 +483,12 @@ impl Inner {
             None => {
                 self.receive();
                 let chunk = if is_oversized {
-                    let reused = recyclable
-                        .then(|| {
-                            self.oversized_free
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, c)| oversized::fits_reusable(c.buffer.size(), size))
-                                .min_by_key(|(_, c)| c.buffer.size())
-                                .map(|(i, _)| i)
-                        })
-                        .flatten();
+                    let reused = recyclable.then(|| {
+                        self.oversized_free.iter().enumerate()
+                            .filter(|(_, c)| oversized::fits_reusable(c.buffer.size(), size))
+                            .min_by_key(|(_, c)| c.buffer.size())
+                            .map(|(i, _)| i)
+                    }).flatten();
                     match reused {
                         Some(i) => {
                             let mut c = self.oversized_free.remove(i).expect("matched oversized index");
@@ -488,10 +507,7 @@ impl Inner {
                         }
                     }
                 } else {
-                    match self
-                        .free
-                        .iter()
-                        .enumerate()
+                    match self.free.iter().enumerate()
                         .filter(|(_, c)| c.buffer.size() >= size)
                         .min_by_key(|(_, c)| c.buffer.size())
                         .map(|(i, _)| i)
@@ -547,9 +563,7 @@ impl Inner {
                 while self.oversized_free.len() >= oversized::OVERSIZED_KEEP_CHUNKS
                     || self.oversized_bytes() + size > oversized::OVERSIZED_KEEP_BYTES
                 {
-                    if self.oversized_free.pop_front().is_none() {
-                        break;
-                    }
+                    if self.oversized_free.pop_front().is_none() { break; }
                 }
                 self.oversized_free.push_back(chunk);
             }
@@ -560,8 +574,12 @@ impl Inner {
         self.copy(encoder);
         let mut had_oversized = false;
         for mut chunk in self.active.drain(..) {
-            let is_oversized = chunk.buffer.size() > KEEP_CHUNK_MAX;
-            had_oversized |= is_oversized;
+            let size = chunk.buffer.size();
+            let is_oversized = size > KEEP_CHUNK_MAX;
+            // Only poolable oversized chunks (<= OVERSIZED_KEEP_BYTES) keep the oversized pool
+            // warm; switching to exclusively one-shot > 20 MiB uploads lets older pooled chunks
+            // age out normally.
+            had_oversized |= is_oversized && size <= oversized::OVERSIZED_KEEP_BYTES;
             chunk.view = None;
             chunk.buffer.unmap();
             if !chunk.recyclable {
@@ -574,14 +592,16 @@ impl Inner {
                 staging.oversized_in_flight.fetch_add(1, Ordering::AcqRel);
                 staging.oversized_in_flight.clone()
             });
+            let keep = is_oversized.then(|| Arc::clone(&self.oversized_keep));
             let buffer = chunk.buffer.clone();
-            let mut back =
-                Return { chunk: Some(chunk), recycle: self.recycle.clone(), lost: staging.lost.clone(), in_flight };
+            let mut back = Return { chunk: Some(chunk), recycle: self.recycle.clone(), lost: staging.lost.clone(), in_flight, keep };
             encoder.map_buffer_on_submit(&buffer, wgpu::MapMode::Write, .., move |mapped| {
-                if mapped.is_ok()
-                    && let Some(chunk) = back.chunk.take()
-                {
-                    back.recycle.send(chunk).ok();
+                if mapped.is_ok() && let Some(chunk) = back.chunk.take() {
+                    if back.keep.as_ref().is_none_or(|k| k.load(Ordering::Acquire)) {
+                        back.recycle.send(chunk).ok();
+                    }
+                    // Evicted/trimmed while in flight: `chunk` is already taken (so `Drop` does
+                    // not record a lost write) and drops here instead of queuing in `returned`.
                 }
             });
         }
@@ -595,20 +615,9 @@ impl Inner {
             match p.dst {
                 Dst::Buffer(buffer, offset) => encoder.copy_buffer_to_buffer(&p.src, p.offset, &buffer, offset, p.size),
                 Dst::Rect { texture, x, y, width, height, bytes_per_row } => encoder.copy_buffer_to_texture(
-                    wgpu::TexelCopyBufferInfo {
-                        buffer: &p.src,
-                        layout: wgpu::TexelCopyBufferLayout {
-                            offset: p.offset,
-                            bytes_per_row: Some(bytes_per_row),
-                            rows_per_image: None,
-                        },
-                    },
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d { x, y, z: 0 },
-                        aspect: wgpu::TextureAspect::All,
-                    },
+                    wgpu::TexelCopyBufferInfo { buffer: &p.src, layout: wgpu::TexelCopyBufferLayout {
+                        offset: p.offset, bytes_per_row: Some(bytes_per_row), rows_per_image: None } },
+                    wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
                     wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 ),
             }
@@ -617,11 +626,8 @@ impl Inner {
     }
 
     fn submit(&mut self, staging: &Staging) {
-        if self.pending.is_empty() {
-            return;
-        }
-        let mut encoder =
-            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rune uploads") });
+        if self.pending.is_empty() { return; }
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("rune uploads") });
         self.encode(&mut encoder, staging);
         self.queue.submit([encoder.finish()]);
         self.stats.submits += 1;

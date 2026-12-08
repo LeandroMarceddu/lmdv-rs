@@ -3,9 +3,7 @@ use crate::{Cursor, Cx, El, Env, Runtime, el};
 
 /// A `w`×`h` px PNG, opaque red with a transparent left column.
 fn png(w: u32, h: u32) -> &'static [u8] {
-    let img = ::image::RgbaImage::from_fn(w, h, |x, _| {
-        if x == 0 { ::image::Rgba([0, 0, 255, 0]) } else { ::image::Rgba([255, 0, 0, 255]) }
-    });
+    let img = ::image::RgbaImage::from_fn(w, h, |x, _| if x == 0 { ::image::Rgba([0, 0, 255, 0]) } else { ::image::Rgba([255, 0, 0, 255]) });
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, ::image::ImageFormat::Png).unwrap();
     Box::leak(out.into_inner().into_boxed_slice())
@@ -13,16 +11,11 @@ fn png(w: u32, h: u32) -> &'static [u8] {
 
 #[test]
 fn an_element_resolves_to_its_image_cursor_and_its_children_inherit_it() {
-    static PENCIL: std::sync::LazyLock<CursorImage> =
-        std::sync::LazyLock::new(|| CursorImage::png(png(64, 64), [2.0, 30.0]));
+    static PENCIL: std::sync::LazyLock<CursorImage> = std::sync::LazyLock::new(|| CursorImage::png(png(64, 64), [2.0, 30.0]));
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(200.0, 200.0).child(
-            el().key("canvas")
-                .size(200.0, 100.0)
-                .cursor(Cursor::Image(*PENCIL))
-                .on_press(|_: &mut ()| {})
-                .child(el().key("swatch").size(40.0, 40.0)),
-        )
+        el().size(200.0, 200.0)
+            .child(el().key("canvas").size(200.0, 100.0).cursor(Cursor::Image(*PENCIL)).on_press(|_: &mut ()| {})
+                .child(el().key("swatch").size(40.0, 40.0)))
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -61,13 +54,7 @@ fn the_cache_decodes_each_image_once_per_scale() {
     let mut cache = ImageCursors::<u32>::new();
     let mut made = 0;
     for _ in 0..3 {
-        assert_eq!(
-            cache.get(image, 2.0, |d| {
-                made += 1;
-                Ok(d.width)
-            }),
-            Some(32)
-        );
+        assert_eq!(cache.get(image, 2.0, |d| { made += 1; Ok(d.width) }), Some(32));
     }
     assert_eq!((cache.decodes, made), (1, 1), "hit, not decoded again");
     let copy: &'static [u8] = Box::leak(image.bytes().to_vec().into_boxed_slice());
@@ -119,13 +106,7 @@ fn a_bad_png_falls_back_to_the_arrow_once() {
     let image = CursorImage::png(NOT_PNG, [0.0, 0.0]);
     let mut cache = ImageCursors::<()>::new();
     let mut made = false;
-    assert_eq!(
-        cache.get(image, 2.0, |_| {
-            made = true;
-            Ok(())
-        }),
-        None
-    );
+    assert_eq!(cache.get(image, 2.0, |_| { made = true; Ok(()) }), None);
     assert!(!made);
     assert_eq!(cache.get(image, 2.0, |_| Ok(())), None);
     assert_eq!(cache.decodes, 1, "remembered, so decoded and logged once");
@@ -138,17 +119,9 @@ fn a_bad_png_falls_back_to_the_arrow_once() {
 #[test]
 fn web_css_names_the_png_at_2x_with_the_hot_spot_in_points() {
     let css = |bytes, hot| super::css(CursorImage::png(bytes, hot), "blob:x");
-    assert_eq!(
-        css(png(64, 40), [2.0, 30.0]).unwrap(),
-        r#"image-set(url("blob:x") 2x) 2 19, auto"#,
-        "clamped into the 20 pt height"
-    );
+    assert_eq!(css(png(64, 40), [2.0, 30.0]).unwrap(), r#"image-set(url("blob:x") 2x) 2 19, auto"#, "clamped into the 20 pt height");
     assert_eq!(css(png(64, 40), [3.7, f32::NAN]).unwrap(), r#"image-set(url("blob:x") 2x) 3 0, auto"#);
-    assert_eq!(
-        css(png(5, 5), [9.0, 9.0]).unwrap(),
-        r#"image-set(url("blob:x") 2x) 2 2, auto"#,
-        "an odd side rounds up"
-    );
+    assert_eq!(css(png(5, 5), [9.0, 9.0]).unwrap(), r#"image-set(url("blob:x") 2x) 2 2, auto"#, "an odd side rounds up");
     assert!(css(png(300, 8), [0.0, 0.0]).is_err(), "too big");
     assert!(css(&b"not a png at all, just some text"[..], [0.0, 0.0]).is_err());
     assert!(css(&png(8, 8)[..20], [0.0, 0.0]).is_err(), "cut short");
@@ -160,9 +133,9 @@ fn web_css_names_the_png_at_2x_with_the_hot_spot_in_points() {
 #[test]
 #[allow(unsafe_code)]
 fn a_macos_image_cursor_is_sized_in_points() {
-    use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
+    use objc2::msg_send;
     use objc2_foundation::{NSPoint, NSSize};
     let d = decode(CursorImage::png(png(64, 40), [2.0, 30.0]), SOURCE_SCALE).unwrap();
     let cursor = crate::platform::macos::cursor::ns_cursor(&d).unwrap();
@@ -176,10 +149,7 @@ fn a_macos_image_cursor_is_sized_in_points() {
         let (w, h): (isize, isize) = (msg_send![&*rep, pixelsWide], msg_send![&*rep, pixelsHigh]);
         (size, hot, (w, h))
     };
-    println!(
-        "NSCursor image {}×{} pt, bitmap {}×{} px, hot spot ({}, {}) pt",
-        size.width, size.height, pixels.0, pixels.1, hot.x, hot.y
-    );
+    println!("NSCursor image {}×{} pt, bitmap {}×{} px, hot spot ({}, {}) pt", size.width, size.height, pixels.0, pixels.1, hot.x, hot.y);
     assert_eq!((size.width, size.height), (32.0, 20.0), "points, not pixels");
     assert_eq!(pixels, (64, 40), "the 2x pixels stay");
     assert_eq!((hot.x, hot.y), (2.0, 19.5), "the hot spot in points, clamped into the 20 pt height");
@@ -193,25 +163,15 @@ fn a_macos_image_cursor_is_sized_in_points() {
 fn macos_resize_cursors_resolve_distinct_nscursors() {
     use objc2::msg_send;
     let kinds = [
-        Cursor::ResizeEw,
-        Cursor::ResizeNs,
-        Cursor::ResizeNwse,
-        Cursor::ResizeNesw,
-        Cursor::ResizeN,
-        Cursor::ResizeE,
-        Cursor::ResizeS,
-        Cursor::ResizeW,
-        Cursor::Alias,
-        Cursor::Copy,
+        Cursor::ResizeEw, Cursor::ResizeNs, Cursor::ResizeNwse, Cursor::ResizeNesw,
+        Cursor::ResizeN, Cursor::ResizeE, Cursor::ResizeS, Cursor::ResizeW,
+        Cursor::Alias, Cursor::Copy,
     ];
     let resolved: Vec<_> = kinds
         .iter()
         .map(|&cursor| {
-            (
-                cursor,
-                crate::platform::macos::cursor::resolve_ns_cursor(cursor)
-                    .unwrap_or_else(|| panic!("{cursor:?} must resolve an NSCursor")),
-            )
+            (cursor, crate::platform::macos::cursor::resolve_ns_cursor(cursor)
+                .unwrap_or_else(|| panic!("{cursor:?} must resolve an NSCursor")))
         })
         .collect();
     for (i, (a_kind, a)) in resolved.iter().enumerate() {
@@ -228,35 +188,34 @@ fn macos_resize_cursors_resolve_distinct_nscursors() {
 #[test]
 fn the_windows_pictures_decode_with_their_hot_spots() {
     let pictures = [
-        (Cursor::Alias, [7, 4]),
-        (Cursor::Copy, [7, 4]),
-        (Cursor::Cell, [7, 7]),
-        (Cursor::Grab, [13, 13]),
-        (Cursor::Grabbing, [13, 13]),
-        (Cursor::ZoomIn, [6, 6]),
-        (Cursor::ZoomOut, [6, 6]),
+        (Cursor::Alias, [7, 4]), (Cursor::Copy, [7, 4]),
+        (Cursor::Cell, [7, 7]), (Cursor::Grab, [13, 13]), (Cursor::Grabbing, [13, 13]),
+        (Cursor::ZoomIn, [6, 6]), (Cursor::ZoomOut, [6, 6]),
     ];
     for (cursor, hot) in pictures {
         let image = crate::cursor::windows_image(cursor).unwrap_or_else(|| panic!("{cursor:?} has a picture"));
         // At one pixel a point the doubled bitmap is Chromium's own 32 px one.
         let d = decode(image, 1.0).unwrap_or_else(|e| panic!("{cursor:?}: {e}"));
         assert_eq!((d.width, d.height, d.hot), (32, 32, hot), "{cursor:?}");
-        assert!(d.rgba.chunks_exact(4).any(|p| p[3] == 255), "{cursor:?} draws something");
-        assert!(d.rgba.chunks_exact(4).all(|p| p[3] == 0 || p[3] == 255), "{cursor:?} keeps its 1-bit edges");
+        assert!(d.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255), "{cursor:?} draws something");
+        assert!(d.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 0 || p[3] == 255), "{cursor:?} keeps its 1-bit edges");
     }
     for cursor in [
-        Cursor::Default,
-        Cursor::Pointer,
-        Cursor::Text,
-        Cursor::ResizeColumn,
-        Cursor::ResizeRow,
-        Cursor::ResizeN,
-        Cursor::ResizeE,
-        Cursor::ResizeS,
-        Cursor::ResizeW,
-        Cursor::NotAllowed,
-        Cursor::Move,
+        Cursor::Default, Cursor::Pointer, Cursor::Text, Cursor::ResizeColumn, Cursor::ResizeRow,
+        Cursor::ResizeN, Cursor::ResizeE, Cursor::ResizeS, Cursor::ResizeW,
+        Cursor::NotAllowed, Cursor::Move, Cursor::AllScroll, Cursor::Progress, Cursor::Wait,
     ] {
         assert!(crate::cursor::windows_image(cursor).is_none(), "{cursor:?} is the system's");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_wait_and_all_scroll_cursors_resolve_nscursors() {
+    for cursor in [Cursor::Wait, Cursor::AllScroll] {
+        assert!(
+            crate::platform::macos::cursor::resolve_ns_cursor(cursor).is_some(),
+            "{cursor:?} must resolve an NSCursor",
+        );
     }
 }

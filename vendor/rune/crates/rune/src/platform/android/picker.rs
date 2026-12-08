@@ -4,8 +4,18 @@
 //! Kept free of JNI and Android SDK types so MIME-type mapping, request construction, path/folder
 //! refusals, URI display-name fallbacks, and runtime dialog fencing are unit-tested on every host.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::file_dialog::filter::{FilterPattern, parse_filter_pattern};
+// `file_dialog::filter` isn't compiled for wasm32 (the desktop dialog isn't), but this planner
+// still compiles for wasm host tests; include the same source rather than a second implementation.
+#[cfg(target_arch = "wasm32")]
+#[path = "../../file_dialog/filter.rs"]
+mod filter;
+#[cfg(target_arch = "wasm32")]
+use filter::{FilterPattern, parse_filter_pattern};
 use crate::file_dialog::{
-    DialogAnswer, FileDialogError, FileDialogKind, FileDialogOptions, FileHandle, FileHandleProvider,
+    DialogAnswer, FileDialogError, FileDialogKind, FileDialogOptions, FileHandle,
+    FileHandleProvider,
 };
 use crate::runtime::RuntimeCore;
 
@@ -66,6 +76,10 @@ const ERR_PATH_UNSUPPORTED: &str =
 /// Claims the next pending file dialog from `rt`, refusing path-based and folder dialogs and
 /// translating handle-based open/save dialogs into a [`PickRequest`].
 pub(crate) fn take_pick(rt: &mut RuntimeCore) -> PickStep {
+    if let Some((id, _)) = rt.take_photo_picker() {
+        rt.answer_file_dialog(id, Ok(DialogAnswer::Unsupported));
+        return PickStep::Refused;
+    }
     let Some((kind, _)) = rt.file_dialog() else {
         return PickStep::None;
     };
@@ -106,7 +120,11 @@ pub(crate) fn deliver_pick<P: FileHandleProvider + 'static>(
             let handles = docs
                 .into_iter()
                 .map(|doc| {
-                    let name = if doc.name.is_empty() { fallback_display_name(&doc.uri) } else { doc.name };
+                    let name = if doc.name.is_empty() {
+                        fallback_display_name(&doc.uri)
+                    } else {
+                        doc.name
+                    };
                     FileHandle::from_provider(name, make_provider(doc.uri))
                 })
                 .collect();
@@ -116,16 +134,31 @@ pub(crate) fn deliver_pick<P: FileHandleProvider + 'static>(
     rt.answer_file_dialog(id, outcome);
 }
 
-pub(crate) fn build_request(id: u64, kind: FileDialogKind, multiple: bool, options: &FileDialogOptions) -> PickRequest {
+pub(crate) fn build_request(
+    id: u64,
+    kind: FileDialogKind,
+    multiple: bool,
+    options: &FileDialogOptions,
+) -> PickRequest {
     match kind {
         FileDialogKind::Save => {
             let file_name = options.file_name.clone().unwrap_or_default();
             let mime_type = create_mime_type(&file_name, &options.filters);
-            PickRequest { id, action: PickAction::Create { file_name }, mime_type, extra_mime_types: Vec::new() }
+            PickRequest {
+                id,
+                action: PickAction::Create { file_name },
+                mime_type,
+                extra_mime_types: Vec::new(),
+            }
         }
         FileDialogKind::Open | FileDialogKind::Folder => {
             let (mime_type, extra_mime_types) = open_mime_types(&options.filters);
-            PickRequest { id, action: PickAction::Open { multiple }, mime_type, extra_mime_types }
+            PickRequest {
+                id,
+                action: PickAction::Open { multiple },
+                mime_type,
+                extra_mime_types,
+            }
         }
     }
 }
@@ -188,21 +221,11 @@ pub(crate) fn create_mime_type(file_name: &str, filters: &[(String, Vec<String>)
 }
 
 fn filter_entry_to_mime(entry: &str) -> Option<String> {
-    if entry == "*" || entry == "*.*" || entry == "*/*" {
-        return Some("*/*".into());
+    match parse_filter_pattern(entry)? {
+        FilterPattern::Wildcard => Some("*/*".into()),
+        FilterPattern::Mime(mime) => Some(mime),
+        FilterPattern::Extension(ext) => extension_to_mime(&ext).map(str::to_owned),
     }
-    if let Some((ty, sub)) = entry.split_once('/')
-        && !ty.is_empty()
-        && !sub.is_empty()
-        && !entry.chars().any(char::is_whitespace)
-    {
-        return Some(entry.to_ascii_lowercase());
-    }
-    let ext = entry.trim_start_matches('*').trim_start_matches('.');
-    if ext.is_empty() || ext == "*" {
-        return Some("*/*".into());
-    }
-    extension_to_mime(ext).map(str::to_owned)
 }
 
 /// Maps common file extensions to IANA MIME types recognized by Android DocumentsUI.
@@ -296,7 +319,11 @@ pub(crate) fn fallback_display_name(uri: &str) -> String {
     let last_segment = without_query.rsplit('/').next().unwrap_or("");
     let decoded = percent_decode(last_segment);
     let candidate = decoded.rsplit(['/', ':']).next().unwrap_or("").trim();
-    if candidate.is_empty() { "document".into() } else { candidate.to_owned() }
+    if candidate.is_empty() {
+        "document".into()
+    } else {
+        candidate.to_owned()
+    }
 }
 
 fn percent_decode(input: &str) -> String {

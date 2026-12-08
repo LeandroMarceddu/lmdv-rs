@@ -33,7 +33,9 @@ use std::time::Duration;
 use crate::machine::Effects;
 use crate::runtime::RuntimeCore;
 use crate::time::Instant;
-use crate::window::surface::{TIMER_FRAME, motion_wake_wall_core, poll_wake_wall_core, timer_deadline_core};
+use crate::window::surface::{
+    TIMER_FRAME, motion_wake_wall_core, poll_wake_wall_core, timer_deadline_core,
+};
 
 /// How often an active pacer re-samples DWM timing and the window's monitor refresh rate.
 pub(crate) const REFRESH_TTL: Duration = Duration::from_secs(1);
@@ -64,21 +66,41 @@ pub(crate) enum PollPace {
     Idle,
     /// No paced poll tick is pending, keeping the window's display grid warm across turns
     /// (such as between `new_events` and `WM_PAINT`) until `REFRESH_TTL`, hide or move.
-    Cached { grid: VSyncGrid, sampled_at: Instant },
+    Cached {
+        grid: VSyncGrid,
+        sampled_at: Instant,
+    },
     /// A poll asked for a frame within the next display refresh; the loop wakes at `at`.
-    Armed { polled: Instant, due: Instant, at: Instant, grid: VSyncGrid, sampled_at: Instant },
+    Armed {
+        polled: Instant,
+        due: Instant,
+        at: Instant,
+        grid: VSyncGrid,
+        sampled_at: Instant,
+    },
     /// Neither DWM nor the monitor yielded a valid refresh rate; falls back to `TIMER_FRAME`
     /// until `REFRESH_TTL` or a display change.
-    Fallback { sampled_at: Instant },
+    Fallback {
+        sampled_at: Instant,
+    },
 }
 
 /// Events driving [`PollPace`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PollPaceEvent {
     /// Sync with the runtime's current poll wake before the loop sleeps (`turn_ends`).
-    Sync { now: Instant, active: bool, poll: Option<(Instant, Instant)> },
+    Sync {
+        now: Instant,
+        active: bool,
+        poll: Option<(Instant, Instant)>,
+    },
     /// The OS answered [`PollPaceEffect::SampleGrid`] with the resolved grid (or `None`).
-    Grid { now: Instant, polled: Instant, due: Instant, grid: Option<VSyncGrid> },
+    Grid {
+        now: Instant,
+        polled: Instant,
+        due: Instant,
+        grid: Option<VSyncGrid>,
+    },
     /// The window hid, minimized, or became covered: stop pacing and drop cached display timing.
     Reset,
     /// The window moved or changed scale/monitor: drop cached display timing so the next sync
@@ -108,7 +130,8 @@ impl PollPace {
             }
             PollPaceEvent::Sync { now, active: true, poll: None } => {
                 *self = match *self {
-                    PollPace::Armed { grid, sampled_at, .. } | PollPace::Cached { grid, sampled_at }
+                    PollPace::Armed { grid, sampled_at, .. }
+                    | PollPace::Cached { grid, sampled_at }
                         if now < sampled_at + REFRESH_TTL =>
                     {
                         PollPace::Cached { grid, sampled_at }
@@ -125,7 +148,8 @@ impl PollPace {
                 // time without querying DWM or snapping to vblank.
                 if due >= polled + TIMER_FRAME {
                     *self = match *self {
-                        PollPace::Armed { grid, sampled_at, .. } | PollPace::Cached { grid, sampled_at }
+                        PollPace::Armed { grid, sampled_at, .. }
+                        | PollPace::Cached { grid, sampled_at }
                             if now < sampled_at + REFRESH_TTL =>
                         {
                             PollPace::Cached { grid, sampled_at }
@@ -138,7 +162,13 @@ impl PollPace {
                     return Effects::none();
                 }
                 match *self {
-                    PollPace::Armed { polled: armed_polled, due: armed_due, grid, sampled_at, .. } => {
+                    PollPace::Armed {
+                        polled: armed_polled,
+                        due: armed_due,
+                        grid,
+                        sampled_at,
+                        ..
+                    } => {
                         // Keep an already-armed tick fixed until it fires or changes so
                         // `wake_deadline` and `new_events` always agree.
                         if armed_polled == polled && armed_due == due {
@@ -156,7 +186,9 @@ impl PollPace {
                         *self = PollPace::Armed { polled, due, at, grid, sampled_at };
                         Effects::none()
                     }
-                    PollPace::Fallback { sampled_at } if now < sampled_at + REFRESH_TTL => Effects::none(),
+                    PollPace::Fallback { sampled_at } if now < sampled_at + REFRESH_TTL => {
+                        Effects::none()
+                    }
                     PollPace::Idle | PollPace::Cached { .. } | PollPace::Fallback { .. } => {
                         Effects::one(PollPaceEffect::SampleGrid { polled, due })
                     }
@@ -208,27 +240,34 @@ impl PollPace {
         }
     }
 
+    /// The runtime's paced poll-only deadline (without motion-owned wakes) when active.
+    pub(crate) fn poll_only_deadline(&self, rt: &RuntimeCore) -> Option<Instant> {
+        poll_wake_wall_core(rt).map(|(polled, due)| match (polled, *self) {
+            (
+                Some(polled),
+                PollPace::Armed { polled: armed_polled, due: armed_due, at, .. },
+            ) if armed_polled == polled && armed_due == due => at,
+            (Some(polled), _) => due.max(polled + TIMER_FRAME),
+            (None, _) => due,
+        })
+    }
+
     /// The runtime's next timer deadline as both `wake_deadline` and `new_events` see it.
     /// Pure read: never mutates state or calls the OS, so both callers always agree.
     pub(crate) fn deadline_for(&self, rt: &RuntimeCore, active: bool) -> Option<Instant> {
         if !active {
             return timer_deadline_core(rt);
         }
-        let poll = poll_wake_wall_core(rt).map(|(polled, due)| match (polled, *self) {
-            (Some(polled), PollPace::Armed { polled: armed_polled, due: armed_due, at, .. })
-                if armed_polled == polled && armed_due == due =>
-            {
-                at
-            }
-            (Some(polled), _) => due.max(polled + TIMER_FRAME),
-            (None, _) => due,
-        });
-        poll.into_iter().chain(motion_wake_wall_core(rt)).min()
+        self.poll_only_deadline(rt).into_iter().chain(motion_wake_wall_core(rt)).min()
     }
 }
 
 fn pace_deadline(polled: Instant, due: Instant, grid: VSyncGrid) -> Instant {
-    if due < polled + grid.interval { next_tick(polled, grid) } else { due }
+    if due < polled + grid.interval {
+        next_tick(polled, grid)
+    } else {
+        due
+    }
 }
 
 fn valid_period(period: Duration) -> bool {
@@ -257,10 +296,12 @@ pub(crate) fn dwm_grid_from_raw(
         return None;
     }
     let freq = qpc_freq as u128;
-    let rate_interval = (rate_num > 0 && rate_den > 0)
-        .then(|| Duration::from_nanos((u128::from(rate_den) * 1_000_000_000 / u128::from(rate_num)) as u64));
+    let rate_interval = (rate_num > 0 && rate_den > 0).then(|| {
+        Duration::from_nanos((u128::from(rate_den) * 1_000_000_000 / u128::from(rate_num)) as u64)
+    });
     let qpc_interval = Duration::from_nanos((u128::from(qpc_refresh_period) * 1_000_000_000 / freq) as u64);
-    let interval = if qpc_interval < MIN_REFRESH || rate_interval.is_some_and(|r| !r.is_zero() && qpc_interval < r / 2)
+    let interval = if qpc_interval < MIN_REFRESH
+        || rate_interval.is_some_and(|r| !r.is_zero() && qpc_interval < r / 2)
     {
         rate_interval?
     } else {
@@ -272,7 +313,11 @@ pub(crate) fn dwm_grid_from_raw(
     let delta_ticks = i128::from(qpc_vblank as i64) - i128::from(qpc_now);
     let delta_ns = (delta_ticks.unsigned_abs() * 1_000_000_000 / freq) as u64;
     let delta = Duration::from_nanos(delta_ns);
-    let timebase = if delta_ticks >= 0 { now.checked_add(delta)? } else { now.checked_sub(delta)? };
+    let timebase = if delta_ticks >= 0 {
+        now.checked_add(delta)?
+    } else {
+        now.checked_sub(delta)?
+    };
     Some(VSyncGrid { timebase, interval })
 }
 
@@ -292,8 +337,9 @@ pub(crate) fn resolve_grid(
     match (dwm, monitor) {
         (Some(dwm), Some(mon)) if periods_match(dwm.interval, mon) => Some(dwm),
         (_, Some(mon)) => {
-            let timebase =
-                previous.filter(|prev| periods_match(prev.interval, mon)).map_or(anchor, |prev| prev.timebase);
+            let timebase = previous
+                .filter(|prev| periods_match(prev.interval, mon))
+                .map_or(anchor, |prev| prev.timebase);
             Some(VSyncGrid { timebase, interval: mon })
         }
         (Some(dwm), None) => Some(dwm),
@@ -306,7 +352,10 @@ pub(crate) fn resolve_grid(
 /// across re-samples on the same monitor and returning `None` (60 Hz `TIMER_FRAME` fallback) when
 /// unknown or invalid.
 #[cfg_attr(
-    not(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")),)),
+    not(any(
+        test,
+        all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")),
+    )),
     allow(dead_code)
 )]
 pub(crate) fn monitor_grid(
@@ -322,7 +371,10 @@ pub(crate) fn monitor_grid(
 /// before `wl_surface.enter` arrives). On multi-monitor setups with unknown placement, returns
 /// `None` rather than guessing the wrong display.
 #[cfg_attr(
-    not(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")),)),
+    not(any(
+        test,
+        all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")),
+    )),
     allow(dead_code)
 )]
 pub(crate) fn pick_refresh_mhz(
@@ -357,7 +409,11 @@ pub(crate) fn snap_to_next_tick(target: Instant, grid: VSyncGrid) -> Instant {
     if target >= grid.timebase {
         let diff = target.duration_since(grid.timebase).as_nanos();
         let rem = diff % period_ns;
-        if rem == 0 { target } else { target + Duration::from_nanos((period_ns - rem) as u64) }
+        if rem == 0 {
+            target
+        } else {
+            target + Duration::from_nanos((period_ns - rem) as u64)
+        }
     } else {
         let diff = grid.timebase.duration_since(target).as_nanos();
         let rem = diff % period_ns;

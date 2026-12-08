@@ -104,9 +104,7 @@ pub(super) fn reorder(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
             let pitch = demo.reorder.pitch().unwrap_or(0.0);
             let shift = demo.reorder.shift(from);
             match demo.reorder.target() {
-                Some(to) => {
-                    format!("Dragging #{from} -> #{to}  dy={dy:.0} pt  pitch={pitch:.0} pt  shift={shift:.0} pt")
-                }
+                Some(to) => format!("Dragging #{from} -> #{to}  dy={dy:.0} pt  pitch={pitch:.0} pt  shift={shift:.0} pt"),
                 None => format!("Dragging #{from} -> Cancelled (outside ±{CANCEL_X:.0} pt)  dy={dy:.0} pt"),
             }
         }

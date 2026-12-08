@@ -7,8 +7,12 @@
 //!
 //! Because DXGI's frame-statistics API exposes only the most recently completed present rather
 //! than a per-frame callback queue:
-//! - An exact `PresentCount` match reports `Some(Instant)` mapped from `SyncQPCTime` onto
-//!   `crate::time::now()` via `QueryPerformanceCounter` / `QueryPerformanceFrequency`.
+//! - An exact `PresentCount` match with `PresentRefreshCount == SyncRefreshCount` reports
+//!   `Some(Instant)` mapped directly from `SyncQPCTime` onto `crate::time::now()` via
+//!   `QueryPerformanceCounter` / `QueryPerformanceFrequency`. When those refresh counts differ,
+//!   `SyncQPCTime` is shifted by the wrapping signed vblank delta using the display refresh rate
+//!   when it is valid and bounded (and does not extrapolate past poll time), or reported as `None`
+//!   rather than attributing another refresh's timestamp.
 //! - Any older pending frame strictly behind `stats.PresentCount` (dropped by DWM before scanout
 //!   or overwritten in DXGI's single slot before polling) reports `None` rather than fabricating a
 //!   timestamp, unblocking newer landed frames in strict submission order.
@@ -24,10 +28,13 @@
 use std::time::Duration;
 
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_FRAME_STATISTICS_DISJOINT, DXGI_ERROR_UNSUPPORTED, IDXGISwapChain3, IDXGISwapChainMedia,
+    DXGI_ERROR_FRAME_STATISTICS_DISJOINT, DXGI_ERROR_UNSUPPORTED, DXGI_FRAME_STATISTICS,
+    DXGI_FRAME_STATISTICS_MEDIA, IDXGISwapChain3, IDXGISwapChainMedia,
 };
 use windows_core::Interface;
-use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows_sys::Win32::System::Performance::{
+    QueryPerformanceCounter, QueryPerformanceFrequency,
+};
 
 use crate::time::Instant;
 
@@ -37,6 +44,17 @@ const MAX_CLOCK_SKEW: Duration = Duration::from_secs(60);
 /// Maximum forward `PresentCount` jump accepted in one step before treating the counter as
 /// reset or out-of-window.
 const MAX_COUNT_WINDOW: u32 = 1024;
+
+/// Maximum signed vblank gap (`|PresentRefreshCount - SyncRefreshCount|`) extrapolated from
+/// `SyncQPCTime` using `refresh_hz`. Larger gaps indicate a stale/disjoint sync sample, an
+/// unpopulated counter, or a display mode switch; report `None` rather than extrapolating far.
+const MAX_REFRESH_DELTA: u32 = 64;
+
+/// Valid display refresh bounds (10 Hz ..= 1000 Hz) for refresh-delta extrapolation, matching
+/// `poll_pace::{MIN_REFRESH, MAX_REFRESH}` and rejecting Win32 `DEVMODEW` default-rate sentinels
+/// (`0` and `1` Hz).
+const MIN_REFRESH_HZ: f64 = 10.0;
+const MAX_REFRESH_HZ: f64 = 1000.0;
 
 /// Bounds on the idle-settle poll cadence while waiting for an in-flight DXGI present to scan out.
 const MIN_POLL_INTERVAL: Duration = Duration::from_millis(4);
@@ -50,7 +68,31 @@ pub(crate) const SETTLE_TIMEOUT: Duration = crate::frame::present_time::SETTLE;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RawDxgiStats {
     pub(crate) present_count: u32,
+    pub(crate) present_refresh_count: u32,
+    pub(crate) sync_refresh_count: u32,
     pub(crate) sync_qpc_time: i64,
+}
+
+impl RawDxgiStats {
+    /// Extracts correlation fields from a standard `DXGI_FRAME_STATISTICS` sample.
+    pub(crate) fn from_std(stats: &DXGI_FRAME_STATISTICS) -> Self {
+        Self {
+            present_count: stats.PresentCount,
+            present_refresh_count: stats.PresentRefreshCount,
+            sync_refresh_count: stats.SyncRefreshCount,
+            sync_qpc_time: stats.SyncQPCTime,
+        }
+    }
+
+    /// Extracts correlation fields from a `DXGI_FRAME_STATISTICS_MEDIA` sample.
+    pub(crate) fn from_media(stats: &DXGI_FRAME_STATISTICS_MEDIA) -> Self {
+        Self {
+            present_count: stats.PresentCount,
+            present_refresh_count: stats.PresentRefreshCount,
+            sync_refresh_count: stats.SyncRefreshCount,
+            sync_qpc_time: stats.SyncQPCTime,
+        }
+    }
 }
 
 /// Result of one non-blocking DXGI frame-statistics query.
@@ -83,10 +125,8 @@ impl DxgiStatsSeam for SwapChainSeam<'_> {
     fn frame_statistics(&self) -> StatsRead {
         // SAFETY: `self.0` is a live `IDXGISwapChain3` with valid out-parameter.
         let read_std = || unsafe {
-            let mut stats = std::mem::zeroed();
-            self.0
-                .GetFrameStatistics(&mut stats)
-                .map(|()| RawDxgiStats { present_count: stats.PresentCount, sync_qpc_time: stats.SyncQPCTime })
+            let mut stats = DXGI_FRAME_STATISTICS::default();
+            self.0.GetFrameStatistics(&mut stats).map(|()| RawDxgiStats::from_std(&stats))
         };
         match read_std() {
             Ok(sample) => StatsRead::Sample(sample),
@@ -101,17 +141,19 @@ impl DxgiStatsSeam for SwapChainSeam<'_> {
                 };
                 // SAFETY: `media` is a live `IDXGISwapChainMedia` interface on the same swap chain.
                 let read_media = || unsafe {
-                    let mut stats = std::mem::zeroed();
+                    let mut stats = DXGI_FRAME_STATISTICS_MEDIA::default();
                     media
                         .GetFrameStatisticsMedia(&mut stats)
-                        .map(|()| RawDxgiStats { present_count: stats.PresentCount, sync_qpc_time: stats.SyncQPCTime })
+                        .map(|()| RawDxgiStats::from_media(&stats))
                 };
                 match read_media() {
                     Ok(sample) => StatsRead::Sample(sample),
-                    Err(e) if e.code() == DXGI_ERROR_FRAME_STATISTICS_DISJOINT => match read_media() {
-                        Ok(sample) => StatsRead::Sample(sample),
-                        Err(_) => StatsRead::Pending,
-                    },
+                    Err(e) if e.code() == DXGI_ERROR_FRAME_STATISTICS_DISJOINT => {
+                        match read_media() {
+                            Ok(sample) => StatsRead::Sample(sample),
+                            Err(_) => StatsRead::Pending,
+                        }
+                    }
                     Err(e) if e.code() == DXGI_ERROR_UNSUPPORTED => StatsRead::Unsupported,
                     Err(_) => StatsRead::Pending,
                 }
@@ -123,7 +165,9 @@ impl DxgiStatsSeam for SwapChainSeam<'_> {
     fn qpc_clock(&self) -> Option<(i64, i64)> {
         let (mut qpc, mut freq) = (0i64, 0i64);
         // SAFETY: plain out-pointers; both Win32 APIs have no preconditions.
-        let ok = unsafe { QueryPerformanceCounter(&mut qpc) != 0 && QueryPerformanceFrequency(&mut freq) != 0 };
+        let ok = unsafe {
+            QueryPerformanceCounter(&mut qpc) != 0 && QueryPerformanceFrequency(&mut freq) != 0
+        };
         (ok && qpc > 0 && freq > 0).then_some((qpc, freq))
     }
 }
@@ -132,7 +176,12 @@ impl DxgiStatsSeam for SwapChainSeam<'_> {
 /// `QueryPerformanceCounter` / `QueryPerformanceFrequency` readings.
 ///
 /// Rejects non-positive frequencies or timestamps and deltas exceeding [`MAX_CLOCK_SKEW`].
-pub(crate) fn qpc_to_instant(now: Instant, qpc_now: i64, qpc_freq: i64, sync_qpc: i64) -> Option<Instant> {
+pub(crate) fn qpc_to_instant(
+    now: Instant,
+    qpc_now: i64,
+    qpc_freq: i64,
+    sync_qpc: i64,
+) -> Option<Instant> {
     if qpc_freq <= 0 || qpc_now <= 0 || sync_qpc <= 0 {
         return None;
     }
@@ -142,7 +191,69 @@ pub(crate) fn qpc_to_instant(now: Instant, qpc_now: i64, qpc_freq: i64, sync_qpc
         return None;
     }
     let delta = Duration::from_nanos(delta_ns as u64);
-    if delta_ticks >= 0 { now.checked_add(delta) } else { now.checked_sub(delta) }
+    if delta_ticks >= 0 {
+        now.checked_add(delta)
+    } else {
+        now.checked_sub(delta)
+    }
+}
+
+/// Resolves a matched DXGI frame-statistics sample onto a Rust [`Instant`].
+///
+/// When `present_refresh_count == sync_refresh_count`, converts `sync_qpc_time` directly via
+/// [`qpc_to_instant`]. When the display refresh and scheduler sync refresh differ, extrapolates
+/// `sync_qpc_time + (present_refresh_count - sync_refresh_count) / refresh_hz` across `u32`
+/// wraparound only when `refresh_hz` is in [`MIN_REFRESH_HZ`]`..=`[`MAX_REFRESH_HZ`], the signed
+/// refresh delta fits within [`MAX_REFRESH_DELTA`], neither count is an unpopulated zero, and the
+/// adjusted instant does not lie after `now`, beyond [`MAX_CLOCK_SKEW`], or before QPC epoch;
+/// otherwise returns `None` instead of reporting another refresh's timestamp.
+pub(crate) fn stats_presented_at(
+    now: Instant,
+    qpc_now: i64,
+    qpc_freq: i64,
+    stats: RawDxgiStats,
+    refresh_hz: Option<f64>,
+) -> Option<Instant> {
+    if stats.present_refresh_count == stats.sync_refresh_count {
+        return qpc_to_instant(now, qpc_now, qpc_freq, stats.sync_qpc_time);
+    }
+    if qpc_freq <= 0 || qpc_now <= 0 || stats.sync_qpc_time <= 0 {
+        return None;
+    }
+    let delta_refreshes = stats.present_refresh_count.wrapping_sub(stats.sync_refresh_count) as i32;
+    let abs_delta = delta_refreshes.unsigned_abs();
+    if abs_delta > MAX_REFRESH_DELTA {
+        return None;
+    }
+    // Reject an unpopulated zero refresh count paired with a small positive count while still
+    // permitting a wrapped `u32::MAX -> 0` (or `0 <- u32::MAX`) transition across the seam.
+    if (stats.present_refresh_count == 0 && delta_refreshes < 0)
+        || (stats.sync_refresh_count == 0 && delta_refreshes > 0)
+    {
+        return None;
+    }
+    let hz =
+        refresh_hz.filter(|hz| hz.is_finite() && (MIN_REFRESH_HZ..=MAX_REFRESH_HZ).contains(hz))?;
+    let sync_delta_ticks = i128::from(stats.sync_qpc_time) - i128::from(qpc_now);
+    let sync_delta_abs_ns =
+        sync_delta_ticks.unsigned_abs().checked_mul(1_000_000_000)? / (qpc_freq as u128);
+    if sync_delta_abs_ns > MAX_CLOCK_SKEW.as_nanos() {
+        return None;
+    }
+    let sync_delta_ns =
+        if sync_delta_ticks >= 0 { sync_delta_abs_ns as i128 } else { -(sync_delta_abs_ns as i128) };
+    let offset_abs_ns = ((f64::from(abs_delta) * 1_000_000_000.0) / hz).round() as u128;
+    let offset_ns =
+        if delta_refreshes >= 0 { offset_abs_ns as i128 } else { -(offset_abs_ns as i128) };
+    let total_delta_ns = sync_delta_ns.checked_add(offset_ns)?;
+    if total_delta_ns > 0 || total_delta_ns.unsigned_abs() > MAX_CLOCK_SKEW.as_nanos() {
+        return None;
+    }
+    let sync_qpc_ns = (i128::from(stats.sync_qpc_time) * 1_000_000_000) / i128::from(qpc_freq);
+    if sync_qpc_ns.checked_add(offset_ns)? <= 0 {
+        return None;
+    }
+    now.checked_sub(Duration::from_nanos(total_delta_ns.unsigned_abs() as u64))
 }
 
 /// Poll cadence for waiting on an in-flight DXGI frame: half a display refresh clamped to
@@ -162,7 +273,10 @@ enum State {
     #[default]
     Idle,
     /// At least one tracked present is waiting for `GetFrameStatistics` to advance.
-    Waiting { last_submitted: Instant, next_poll: Instant },
+    Waiting {
+        last_submitted: Instant,
+        next_poll: Instant,
+    },
     /// This swap chain reported `DXGI_ERROR_UNSUPPORTED`; disabled until the swap chain resets.
     Unsupported,
 }
@@ -236,7 +350,10 @@ impl DxgiPresentTracker {
             }
         };
         self.last_present_raw = Some((raw, unwrapped));
-        self.state = State::Waiting { last_submitted: now, next_poll: now + poll_interval(refresh_hz) };
+        self.state = State::Waiting {
+            last_submitted: now,
+            next_poll: now + poll_interval(refresh_hz),
+        };
         Some(unwrapped)
     }
 
@@ -246,40 +363,55 @@ impl DxgiPresentTracker {
         &mut self,
         surface: &wgpu::Surface<'_>,
         reports: &mut crate::frame::presented::FramePresentReports,
+        after: &crate::frame::after_presented::AfterPresentedTracker,
         now: Instant,
         refresh_hz: Option<f64>,
-    ) {
-        if !reports.has_pending() {
+        after_out: &mut Vec<(u64, Option<Instant>)>,
+    ) -> bool {
+        after_out.clear();
+        if !reports.has_pending() && !after.has_pending_drawable() {
             if matches!(self.state, State::Waiting { .. }) {
                 self.state = State::Idle;
             }
-            return;
+            return false;
         }
         if matches!(self.state, State::Unsupported) {
             reports.drop_pending();
-            return;
+            return true;
         }
         // SAFETY: borrows the live DX12 swap chain only for the duration of `GetFrameStatistics`.
-        let Some(swap_chain) = (unsafe { surface.as_hal::<wgpu::hal::api::Dx12>().and_then(|h| h.swap_chain()) })
+        let Some(swap_chain) =
+            (unsafe { surface.as_hal::<wgpu::hal::api::Dx12>().and_then(|h| h.swap_chain()) })
         else {
-            return;
+            return false;
         };
         let mut pending = std::mem::take(&mut self.pending_scratch);
         let mut completions = std::mem::take(&mut self.completions_scratch);
         reports.waiting_drawables(&mut pending);
+        after.extend_waiting_drawables(&mut pending);
         completions.clear();
-        let action = self.poll_with(&SwapChainSeam(&swap_chain), now, refresh_hz, &pending, &mut completions);
+        let action = self.poll_with(
+            &SwapChainSeam(&swap_chain),
+            now,
+            refresh_hz,
+            &pending,
+            &mut completions,
+        );
+        let mut stopped = false;
         match action {
             PollAction::Completed => {
+                after_out.extend(completions.iter().copied());
                 reports.apply_completions(completions.drain(..));
             }
             PollAction::StopWaiting => {
                 reports.drop_pending();
+                stopped = true;
             }
             PollAction::KeepWaiting => {}
         }
         self.pending_scratch = pending;
         self.completions_scratch = completions;
+        stopped
     }
 
     /// Testable core of [`Self::poll_surface`].
@@ -310,9 +442,9 @@ impl DxgiPresentTracker {
                     && self.last_stats_count.is_none_or(|prev| stats_u64 >= prev)
                     && pending.iter().any(|&p| p <= stats_u64)
                 {
-                    let presented_at = seam
-                        .qpc_clock()
-                        .and_then(|(qpc_now, qpc_freq)| qpc_to_instant(now, qpc_now, qpc_freq, stats.sync_qpc_time));
+                    let presented_at = seam.qpc_clock().and_then(|(qpc_now, qpc_freq)| {
+                        stats_presented_at(now, qpc_now, qpc_freq, stats, refresh_hz)
+                    });
                     let mut all_resolved = true;
                     for &p in pending {
                         if p == stats_u64 {
@@ -348,8 +480,10 @@ impl DxgiPresentTracker {
                 return PollAction::StopWaiting;
             }
             if now >= next_poll {
-                self.state =
-                    State::Waiting { last_submitted, next_poll: (now + poll_interval(refresh_hz)).min(expire) };
+                self.state = State::Waiting {
+                    last_submitted,
+                    next_poll: (now + poll_interval(refresh_hz)).min(expire),
+                };
             }
         }
         PollAction::KeepWaiting

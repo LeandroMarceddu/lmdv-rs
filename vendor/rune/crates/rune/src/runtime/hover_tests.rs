@@ -1,34 +1,26 @@
 use super::*;
 use crate::{col, el};
 
-struct State {
-    custom: bool,
-    growth: bool,
-    rows: usize,
-}
+struct State { custom: bool, growth: bool, rows: usize }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let rows = (0..s.rows).map(|i| {
-        let row = el().key(format!("row-{i}")).w_full().h(30.0).hover(Color::WHITE).on_press(|_: &mut State| {});
-        let group = col()
-            .key(format!("group-{i}"))
-            .w_full()
-            .hover_group()
+        let row = el().key(format!("row-{i}")).w_full().h(30.0)
+            .hover(Color::WHITE).on_press(|_: &mut State| {});
+        let group = col().key(format!("group-{i}")).w_full().hover_group()
             .child(row)
             .child(el().key("action").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0));
         if s.custom {
             // Explicit animations take the original, unconditional update path.
             group.hover_motion_within(Anim::INSTANT, rune_motion::Curve::tween(0.1, rune_motion::Easing::EASE_OUT))
-        } else {
-            group
-        }
+        } else { group }
     });
     let stack = col().key("rows").w_full().children(rows);
     let stack = if s.growth { stack.growth(GrowthSpec::default()) } else { stack };
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(stack))
+    col().w_full().h_full().child(
+        col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+            .child(stack),
+    )
 }
 
 #[test]
@@ -43,37 +35,18 @@ fn default_hover_matches_explicit_trajectories_through_scroll_and_reversal() {
         }
         for frame in 0..120 {
             for rt in [&mut fast, &mut reference] {
-                if growth && frame % 12 == 0 {
-                    rt.update(|s, _| s.rows += 1);
-                }
-                if frame == 0 {
-                    rt.pointer_move(60.0, 65.0);
-                }
-                if frame < 60 {
-                    rt.wheel(60.0, 65.0, if frame < 30 { -7.0 } else { 7.0 });
-                }
-                if frame == 15 {
-                    rt.pointer_down(60.0, 65.0);
-                }
-                if frame == 18 {
-                    rt.pointer_up(60.0, 65.0);
-                }
-                if frame == 65 {
-                    rt.pointer_leave();
-                }
-                if frame == 67 {
-                    rt.pointer_move(60.0, 65.0);
-                }
-                if frame == 90 {
-                    rt.pointer_leave();
-                }
+                if growth && frame % 12 == 0 { rt.update(|s, _| s.rows += 1); }
+                if frame == 0 { rt.pointer_move(60.0, 65.0); }
+                if frame < 60 { rt.wheel(60.0, 65.0, if frame < 30 { -7.0 } else { 7.0 }); }
+                if frame == 15 { rt.pointer_down(60.0, 65.0); }
+                if frame == 18 { rt.pointer_up(60.0, 65.0); }
+                if frame == 65 { rt.pointer_leave(); }
+                if frame == 67 { rt.pointer_move(60.0, 65.0); }
+                if frame == 90 { rt.pointer_leave(); }
                 rt.frame(1.0 / 120.0);
             }
-            assert_eq!(
-                bytemuck::cast_slice::<_, u8>(&fast.instances),
-                bytemuck::cast_slice::<_, u8>(&reference.instances),
-                "same painted hover at frame {frame}, reduced={reduced}, growth={growth}"
-            );
+            assert_eq!(bytemuck::cast_slice::<_, u8>(&fast.instances), bytemuck::cast_slice::<_, u8>(&reference.instances),
+                "same painted hover at frame {frame}, reduced={reduced}, growth={growth}");
         }
     }
 }
@@ -86,23 +59,18 @@ fn unchanged_default_hover_does_not_dirty_scene_poses() {
         // Drain any requests made by the initial paint's interaction update.
         rt.scene.frame();
         rt.update_interaction(Some(false));
-        assert_eq!(
-            !rt.scene.frame().changed.is_empty(),
-            custom,
-            "only explicit animations may dirty poses for unchanged targets"
-        );
+        assert_eq!(!rt.scene.frame().changed.is_empty(), custom,
+            "only explicit animations may dirty poses for unchanged targets");
     }
 }
 
 #[test]
 fn inherited_hover_curves_leave_descendants_visuals_shared() {
-    let mut rt =
-        Runtime::new(State { custom: true, growth: false, rows: 3 }, view, (240.0, 150.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(State { custom: true, growth: false, rows: 3 }, view, (240.0, 150.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, _| s.rows += 1);
     rt.frame(1.0 / 120.0);
-    let rows: Vec<_> =
-        rt.tree.nodes.iter().filter(|n| n.path.rsplit('/').next().is_some_and(|k| k.starts_with("row-"))).collect();
+    let rows: Vec<_> = rt.tree.nodes.iter().filter(|n| n.path.rsplit('/').next().is_some_and(|k| k.starts_with("row-"))).collect();
     assert_eq!(rows.len(), 4);
     for n in rows {
         assert!(n.hover_motion().is_some(), "{} goes by its group's curves", n.path);
@@ -118,10 +86,7 @@ fn a_hover_alone_child_keeps_the_row_around_it_unlit() {
     struct S;
     fn view(_: &S, _: &mut Cx<S>) -> El {
         let face = el().key("face").size(20.0, 20.0).hover(Color::WHITE).hover_alone();
-        let row = crate::row()
-            .key("row")
-            .size(200.0, 30.0)
-            .hover(Color::WHITE)
+        let row = crate::row().key("row").size(200.0, 30.0).hover(Color::WHITE)
             .child(el().key("label").size(100.0, 30.0))
             .child(el().key("dot").size(4.0, 4.0).fill(Color::WHITE).group_opacity(0.0, 1.0))
             .child(face);
@@ -129,9 +94,7 @@ fn a_hover_alone_child_keeps_the_row_around_it_unlit() {
     }
     let mut rt = Runtime::new(S, view, (240.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    let id = |rt: &Runtime<S>, key: &str| {
-        rt.tree.nodes.iter().find(|n| n.path.rsplit('/').next() == Some(key)).map(|n| n.id).unwrap()
-    };
+    let id = |rt: &Runtime<S>, key: &str| rt.tree.nodes.iter().find(|n| n.path.rsplit('/').next() == Some(key)).map(|n| n.id).unwrap();
     let lit = |rt: &Runtime<S>, key: &str| rt.scene.store().target(id(rt, key), P_HOVER).unwrap_or(0.0);
     let commits = rt.stats.commits;
 
@@ -173,14 +136,9 @@ fn children_of_an_exiting_parent_stop_hovering_and_pressing() {
         let mut root = col().key("root").size(200.0, 100.0);
         if *show {
             root = root.child(
-                col().key("panel").size(120.0, 60.0).transition(crate::Transition::opacity()).child(
-                    el().key("btn")
-                        .size(80.0, 40.0)
-                        .hover(Color::WHITE)
-                        .hover_alone()
-                        .hover_group_shared("shared-exit")
-                        .on_press(|_: &mut bool| {}),
-                ),
+                col().key("panel").size(120.0, 60.0).transition(crate::Transition::opacity())
+                    .child(el().key("btn").size(80.0, 40.0).hover(Color::WHITE).hover_alone()
+                        .hover_group_shared("shared-exit").on_press(|_: &mut bool| {})),
             );
         }
         root
@@ -191,12 +149,8 @@ fn children_of_an_exiting_parent_stop_hovering_and_pressing() {
     rt.frame(1.0 / 60.0);
 
     // Move pointer onto the child of the exiting panel while the panel is mid-exit.
-    let btn_idx =
-        rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("btn")).expect("child still in exiting subtree");
-    assert!(
-        rt.core().subtree_exiting(btn_idx) && !rt.core().is_exiting(rt.tree.nodes[btn_idx].id),
-        "only parent holds Exiting phase"
-    );
+    let btn_idx = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("btn")).expect("child still in exiting subtree");
+    assert!(rt.core().subtree_exiting(btn_idx) && !rt.core().is_exiting(rt.tree.nodes[btn_idx].id), "only parent holds Exiting phase");
     rt.pointer_move(20.0, 20.0);
     rt.frame(1.0 / 60.0);
 
@@ -216,27 +170,18 @@ fn overhanging_child_keeps_its_hover_group_lit_and_blocks_row_underneath() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let row = |i: usize| {
-            let mut bar = el()
-                .key(format!("bar-{i}"))
-                .size(40.0, 20.0)
+            let mut bar = el().key(format!("bar-{i}")).size(40.0, 20.0)
                 .absolute(150.0, -10.0) // overhangs the row above by 10 pt
                 .fill(Color::WHITE)
                 .hover(Color::WHITE.alpha(0.1))
                 .group_opacity(0.0, 1.0)
                 .child(el().key(format!("btn-{i}")).size(40.0, 20.0).on_press(|_: &mut S| {}));
             bar = if s.hit_only { bar.hit() } else { bar.on_press(|_: &mut S| {}) };
-            let detached = el()
-                .key(format!("detached-{i}"))
-                .size(40.0, 14.0)
+            let detached = el().key(format!("detached-{i}")).size(40.0, 14.0)
                 .absolute(50.0, -24.0) // detached 10 pt above the row
-                .fill(Color::WHITE)
-                .hit()
+                .fill(Color::WHITE).hit()
                 .group_opacity(0.0, 1.0);
-            col()
-                .key(format!("row-{i}"))
-                .w_full()
-                .h(40.0)
-                .hover_group()
+            col().key(format!("row-{i}")).w_full().h(40.0).hover_group()
                 .hover_motion(Anim::INSTANT, Anim::INSTANT)
                 .on_hover_change(move |s: &mut S, inside, _| s.changes.push((i, inside)))
                 .child(bar)
@@ -248,8 +193,9 @@ fn overhanging_child_keeps_its_hover_group_lit_and_blocks_row_underneath() {
         let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap().id;
         rt.scene.store().target(id, P_HOVER).unwrap_or(0.0)
     };
-    let alpha =
-        |rt: &Runtime<S>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity;
+    let alpha = |rt: &Runtime<S>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity
+    };
 
     for hit_only in [false, true] {
         let mut rt = Runtime::new(S { hit_only, changes: Vec::new() }, view, (300.0, 120.0), Env::new(true, 1.0));
@@ -258,11 +204,7 @@ fn overhanging_child_keeps_its_hover_group_lit_and_blocks_row_underneath() {
         // Before row-1 is hovered, its invisible bar must not steal hover from row-0.
         rt.pointer_move(170.0, 35.0);
         rt.frame(1.0 / 120.0);
-        assert_eq!(
-            (lit(&rt, "row-0"), lit(&rt, "row-1")),
-            (1.0, 0.0),
-            "hit_only={hit_only}: unseen overhang leaves row-0 lit"
-        );
+        assert_eq!((lit(&rt, "row-0"), lit(&rt, "row-1")), (1.0, 0.0), "hit_only={hit_only}: unseen overhang leaves row-0 lit");
         assert_eq!(alpha(&rt, "bar-1"), 0.0);
 
         // Move onto row-1: row-1 lights and bar-1 becomes visible.
@@ -276,26 +218,14 @@ fn overhanging_child_keeps_its_hover_group_lit_and_blocks_row_underneath() {
         // Move onto bar-1's upper half overhanging row-0: row-1 stays lit and row-0 stays dark.
         rt.pointer_move(170.0, 35.0);
         rt.frame(1.0 / 120.0);
-        assert_eq!(
-            (lit(&rt, "row-0"), lit(&rt, "row-1")),
-            (0.0, 1.0),
-            "hit_only={hit_only}: overhanging child keeps row-1 lit and blocks row-0"
-        );
+        assert_eq!((lit(&rt, "row-0"), lit(&rt, "row-1")), (0.0, 1.0), "hit_only={hit_only}: overhanging child keeps row-1 lit and blocks row-0");
         assert_eq!(alpha(&rt, "bar-1"), 1.0, "hit_only={hit_only}: bar-1 stays visible");
-        assert!(
-            rt.state.changes.is_empty(),
-            "hit_only={hit_only}: on_hover_change stays inside row-1: {:?}",
-            rt.state.changes
-        );
+        assert!(rt.state.changes.is_empty(), "hit_only={hit_only}: on_hover_change stays inside row-1: {:?}", rt.state.changes);
 
         // Move onto the detached child above row-1: row-1 stays lit and row-0 stays dark.
         rt.pointer_move(70.0, 22.0);
         rt.frame(1.0 / 120.0);
-        assert_eq!(
-            (lit(&rt, "row-0"), lit(&rt, "row-1")),
-            (0.0, 1.0),
-            "hit_only={hit_only}: detached overhanging child keeps row-1 lit"
-        );
+        assert_eq!((lit(&rt, "row-0"), lit(&rt, "row-1")), (0.0, 1.0), "hit_only={hit_only}: detached overhanging child keeps row-1 lit");
 
         // Move into the gap between row-1 and its detached child (over row-0): row-0 lights and row-1 goes dark.
         rt.pointer_move(70.0, 35.0);
@@ -308,46 +238,21 @@ fn overhanging_child_keeps_its_hover_group_lit_and_blocks_row_underneath() {
 fn covering_interactive_sibling_blocks_hover_while_interactive_ancestor_allows_hover_child() {
     struct S;
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        let root = col()
-            .key("root")
-            .size(300.0, 120.0)
-            .on_press(|_: &mut S| {})
+        col().key("root").size(300.0, 120.0).on_press(|_: &mut S| {})
             .child(
-                col()
-                    .key("row-0")
-                    .size(300.0, 40.0)
-                    .hover(Color::WHITE.alpha(0.1))
-                    .hover_group_shared("g0")
+                col().key("row-0").size(300.0, 40.0).hover(Color::WHITE.alpha(0.1)).hover_group_shared("g0")
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                    .child(
-                        el().key("inner-hover")
-                            .size(60.0, 40.0)
-                            .hover(Color::WHITE.alpha(0.2))
-                            .hover_motion(Anim::INSTANT, Anim::INSTANT),
-                    ),
+                    .child(el().key("inner-hover").size(60.0, 40.0).hover(Color::WHITE.alpha(0.2))
+                        .hover_motion(Anim::INSTANT, Anim::INSTANT)),
             )
             .child(
-                col()
-                    .key("row-1")
-                    .size(300.0, 40.0)
-                    .hover_group_shared("g1")
+                col().key("row-1").size(300.0, 40.0).hover_group_shared("g1")
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .child(el().key("overhang").size(40.0, 20.0).absolute(150.0, -10.0).hit()),
             )
-            .child(
-                el().key("peer-0")
-                    .size(100.0, 20.0)
-                    .hover_group_shared("g0")
-                    .hover_motion(Anim::INSTANT, Anim::INSTANT),
-            )
-            .child(
-                el().key("peer-1")
-                    .size(100.0, 20.0)
-                    .hover_group_shared("g1")
-                    .hover_motion(Anim::INSTANT, Anim::INSTANT),
-            )
-            .child(el().key("cover").absolute(80.0, 0.0).size(40.0, 40.0).hit());
-        root
+            .child(el().key("peer-0").size(100.0, 20.0).hover_group_shared("g0").hover_motion(Anim::INSTANT, Anim::INSTANT))
+            .child(el().key("peer-1").size(100.0, 20.0).hover_group_shared("g1").hover_motion(Anim::INSTANT, Anim::INSTANT))
+            .child(el().key("cover").absolute(80.0, 0.0).size(40.0, 40.0).hit())
     }
     let mut rt = Runtime::new(S, view, (300.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -364,11 +269,7 @@ fn covering_interactive_sibling_blocks_hover_while_interactive_ancestor_allows_h
     // Over pinned interactive cover on top of row-0: row-0 and its shared peer go dark.
     rt.pointer_move(100.0, 20.0);
     rt.frame(1.0 / 120.0);
-    assert_eq!(
-        (lit(&rt, "row-0"), lit(&rt, "peer-0")),
-        (0.0, 0.0),
-        "interactive cover blocks row-0 and its shared peer"
-    );
+    assert_eq!((lit(&rt, "row-0"), lit(&rt, "peer-0")), (0.0, 0.0), "interactive cover blocks row-0 and its shared peer");
 
     // Over row-1's overhanging child (over row-0): row-1 and peer-1 light; row-0 and peer-0 stay dark.
     rt.pointer_move(170.0, 35.0);
@@ -387,25 +288,25 @@ fn hover_passes_below_a_layer_that_asks_for_it_while_the_layer_keeps_its_press()
     // A tab that shows its close button on hover, a window-sized dismiss layer over it, and a
     // menu over part of the tab: a context menu open on the tab.
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let tab = col()
-            .key("tab")
-            .size(100.0, 30.0)
-            .hover_group()
-            .hover(Color::WHITE.alpha(0.1))
+        let tab = col().key("tab").size(100.0, 30.0).hover_group().hover(Color::WHITE.alpha(0.1))
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
             .on_hover_change(|s: &mut S, inside, _| s.changes.push(inside))
             .on_press(|_: &mut S| {})
             .child(el().key("close").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0));
         let layer = el().key("layer").absolute(0.0, 0.0).w_full().h_full().on_press(|s: &mut S| s.pressed += 1);
         let menu = el().key("menu").absolute(60.0, 10.0).size(60.0, 60.0).fill(Color::WHITE).on_press(|_: &mut S| {});
-        col().w_full().h_full().child(tab).child(if s.passes { layer.hover_passes_below() } else { layer }).child(menu)
+        col().w_full().h_full()
+            .child(tab)
+            .child(if s.passes { layer.hover_passes_below() } else { layer })
+            .child(menu)
     }
     let lit = |rt: &Runtime<S>, key: &str| {
         let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap().id;
         rt.scene.store().target(id, P_HOVER).unwrap_or(0.0)
     };
-    let alpha =
-        |rt: &Runtime<S>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity;
+    let alpha = |rt: &Runtime<S>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity
+    };
 
     for passes in [false, true] {
         let mut rt = Runtime::new(S { passes, ..S::default() }, view, (300.0, 120.0), Env::new(true, 1.0));
@@ -439,25 +340,23 @@ fn hover_passes_below_a_layer_that_asks_for_it_while_the_layer_keeps_its_press()
 #[test]
 fn press_motion_drives_press_and_press_scale_tracks_with_defaults_and_reduced_motion() {
     #[derive(Clone, Copy)]
-    enum Mode {
-        Default,
-        Instant,
-        Timed,
-        Inert,
-    }
+    enum Mode { Default, Instant, Timed, Inert }
 
     fn view(mode: &Mode, _: &mut Cx<Mode>) -> El {
-        let mut btn = el()
-            .key("btn")
-            .size(100.0, 40.0)
+        let mut btn = el().key("btn").size(100.0, 40.0)
             .press(Color::WHITE.alpha(0.2))
             .press_scale(0.9)
             .on_press(|_: &mut Mode| {});
         btn = match *mode {
             Mode::Default => btn,
             Mode::Instant => btn.press_motion(Anim::INSTANT, Anim::INSTANT),
-            Mode::Timed => btn.press_motion(rune_motion::Curve::linear(0.2), rune_motion::Curve::linear(0.4)),
-            Mode::Inert => btn.press_motion(rune_motion::Curve::linear(0.2), rune_motion::Curve::linear(0.4)).inert(),
+            Mode::Timed => btn.press_motion(
+                rune_motion::Curve::linear(0.2),
+                rune_motion::Curve::linear(0.4),
+            ),
+            Mode::Inert => btn
+                .press_motion(rune_motion::Curve::linear(0.2), rune_motion::Curve::linear(0.4))
+                .inert(),
         };
         col().size(200.0, 100.0).child(btn)
     }
@@ -472,16 +371,8 @@ fn press_motion_drives_press_and_press_scale_tracks_with_defaults_and_reduced_mo
     def.pointer_move(50.0, 20.0);
     def.pointer_down(50.0, 20.0);
     def.frame(1.0 / 120.0);
-    assert!(
-        press_v(&def) > 0.0 && press_v(&def) < 1.0,
-        "default P_PRESS down springs on tok::motion::INSTANT, got {}",
-        press_v(&def)
-    );
-    assert!(
-        scale_v(&def) > 0.9 && scale_v(&def) < 1.0,
-        "default P_PRESS_SCALE down springs on tok::motion::INSTANT, got {}",
-        scale_v(&def)
-    );
+    assert!(press_v(&def) > 0.0 && press_v(&def) < 1.0, "default P_PRESS down springs on tok::motion::INSTANT, got {}", press_v(&def));
+    assert!(scale_v(&def) > 0.9 && scale_v(&def) < 1.0, "default P_PRESS_SCALE down springs on tok::motion::INSTANT, got {}", scale_v(&def));
     def.frame(0.15);
     assert!(press_v(&def) > 0.95, "default P_PRESS settles near 1.0");
     assert!((scale_v(&def) - 0.9).abs() < 0.01, "default P_PRESS_SCALE settles near 0.9");
@@ -592,41 +483,31 @@ fn press_motion_change_on_memo_root_is_not_reused_as_stale() {
 #[test]
 fn hit_only_cover_blocks_on_hover_and_focus_highlight_until_removed_or_pass_through() {
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Cover {
-        Off,
-        HitOnly,
-        PassThrough,
-        DismissWithMenu,
-        PanelWithChild,
-    }
+    enum Cover { Off, HitOnly, PassThrough, DismissWithMenu, PanelWithChild }
     struct S {
         cover: Cover,
         hovers: Vec<&'static str>,
         dismiss_presses: u32,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let row0 = crate::row()
-            .key("row-0")
-            .size(200.0, 40.0)
+        let row0 = crate::row().key("row-0").size(200.0, 40.0)
             .hover_fill(Color::WHITE.alpha(0.2))
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .focusable(true)
-            .label("row-0")
+            .focusable(true).label("row-0")
             .focus_highlight(Color::WHITE.alpha(0.3))
             .on_hover(|s: &mut S| s.hovers.push("row-0"))
             .on_press(|_: &mut S| {})
             .child(el().key("badge").absolute(140.0, 5.0).size(30.0, 30.0).hit());
-        let row1 = crate::row()
-            .key("row-1")
-            .size(200.0, 40.0)
+        let row1 = crate::row().key("row-1").size(200.0, 40.0)
             .hover_fill(Color::WHITE.alpha(0.2))
             .hover_motion(Anim::INSTANT, Anim::INSTANT)
-            .focusable(true)
-            .label("row-1")
+            .focusable(true).label("row-1")
             .focus_highlight(Color::WHITE.alpha(0.3))
             .on_hover(|s: &mut S| s.hovers.push("row-1"))
             .on_press(|_: &mut S| {});
-        let mut root = col().key("root").size(240.0, 120.0).child(row0).child(row1);
+        let mut root = col().key("root").size(240.0, 120.0)
+            .child(row0)
+            .child(row1);
         match s.cover {
             Cover::Off => {}
             Cover::HitOnly => {
@@ -637,27 +518,18 @@ fn hit_only_cover_blocks_on_hover_and_focus_highlight_until_removed_or_pass_thro
             }
             Cover::DismissWithMenu => {
                 root = root
-                    .child(
-                        el().key("scrim")
-                            .absolute(0.0, 0.0)
-                            .size(240.0, 120.0)
-                            .hover_passes_below()
-                            .on_press(|s: &mut S| s.dismiss_presses += 1),
-                    )
+                    .child(el().key("scrim").absolute(0.0, 0.0).size(240.0, 120.0)
+                        .hover_passes_below()
+                        .on_press(|s: &mut S| s.dismiss_presses += 1))
                     .child(el().key("menu").absolute(60.0, 0.0).size(60.0, 40.0).hit());
             }
             Cover::PanelWithChild => {
                 root = root.child(
-                    col().key("panel").absolute(0.0, 0.0).size(120.0, 40.0).hit().child(
-                        el().key("panel-item")
-                            .absolute(60.0, 0.0)
-                            .size(60.0, 40.0)
-                            .focusable(true)
-                            .label("panel-item")
-                            .focus_highlight(Color::WHITE.alpha(0.3))
+                    col().key("panel").absolute(0.0, 0.0).size(120.0, 40.0).hit()
+                        .child(el().key("panel-item").absolute(60.0, 0.0).size(60.0, 40.0)
+                            .focusable(true).label("panel-item").focus_highlight(Color::WHITE.alpha(0.3))
                             .on_hover(|s: &mut S| s.hovers.push("panel-item"))
-                            .on_press(|_: &mut S| {}),
-                    ),
+                            .on_press(|_: &mut S| {})),
                 );
             }
         }
@@ -667,14 +539,11 @@ fn hit_only_cover_blocks_on_hover_and_focus_highlight_until_removed_or_pass_thro
         let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap().id;
         rt.scene.store().target(id, P_HOVER).unwrap_or(0.0)
     };
-    let focus_key = |rt: &Runtime<S>| rt.kbd.focus.path().and_then(|p| p.rsplit('/').next()).map(str::to_owned);
+    let focus_key = |rt: &Runtime<S>| {
+        rt.kbd.focus.path().and_then(|p| p.rsplit('/').next()).map(str::to_owned)
+    };
 
-    let mut rt = Runtime::new(
-        S { cover: Cover::Off, hovers: Vec::new(), dismiss_presses: 0 },
-        view,
-        (240.0, 120.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { cover: Cover::Off, hovers: Vec::new(), dismiss_presses: 0 }, view, (240.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     // Over row-0 with no cover: on_hover, focus_highlight, and hover_fill all activate.
@@ -783,10 +652,7 @@ fn hit_only_cover_blocks_on_hover_and_focus_highlight_until_removed_or_pass_thro
 
 #[test]
 fn hover_and_press_replacements_drive_tracks_groups_motion_and_memo_without_commits() {
-    struct S {
-        variant: u8,
-        inert: bool,
-    }
+    struct S { variant: u8, inert: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let c_h = if s.variant == 0 { Color::WHITE } else { Color::BLACK };
         let base = crate::memo("btn", 0u32, || {
@@ -876,12 +742,22 @@ fn token_hover_and_press_motion_respect_explicit_within_and_memo_reuse() {
     }
     let view = |s: &S, _: &mut Cx<S>| {
         let slow = rune_motion::Curve::linear(0.4);
-        let tok_only =
-            el().key("tok-only").size(60.0, 24.0).hover(Color::WHITE.alpha(0.2)).token_hover_motion(slow, slow);
-        let base = crate::memo("within-btn", 0u32, || el().size(60.0, 24.0).hover(Color::WHITE.alpha(0.2)));
-        let child =
-            if s.explicit_on_within { base.hover_motion(slow, slow) } else { base.token_hover_motion(slow, slow) };
-        let in_within = el().hover_motion_within(Anim::INSTANT, Anim::INSTANT).child(child);
+        let tok_only = el()
+            .key("tok-only")
+            .size(60.0, 24.0)
+            .hover(Color::WHITE.alpha(0.2))
+            .token_hover_motion(slow, slow);
+        let base = crate::memo("within-btn", 0u32, || {
+            el().size(60.0, 24.0).hover(Color::WHITE.alpha(0.2))
+        });
+        let child = if s.explicit_on_within {
+            base.hover_motion(slow, slow)
+        } else {
+            base.token_hover_motion(slow, slow)
+        };
+        let in_within = el()
+            .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
+            .child(child);
         crate::col().w(200.0).h(120.0).child(tok_only).child(in_within)
     };
 
@@ -918,3 +794,202 @@ fn token_hover_and_press_motion_respect_explicit_within_and_memo_reuse() {
         "explicit hover_motion beats hover_motion_within after memo update: got {mid_explicit}"
     );
 }
+
+#[test]
+fn hovered_node_scrolled_offscreen_resets_hover_track() {
+    for custom in [false, true] {
+        let mut rt = Runtime::new(State { custom, growth: false, rows: 40 }, view, (240.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.pointer_move(60.0, 15.0);
+        rt.frame(1.0 / 120.0);
+
+        let row0_idx = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("row-0")).unwrap();
+        let grp0_idx = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("group-0")).unwrap();
+        let (row0_id, grp0_id) = (rt.tree.nodes[row0_idx].id, rt.tree.nodes[grp0_idx].id);
+        assert!(rt.paint.seen()[row0_idx], "row-0 starts visible");
+        assert_eq!(rt.scene.get(row0_id, P_HOVER).unwrap_or(0.0), 1.0, "row-0 starts hovered");
+        assert_eq!(rt.scene.get(grp0_id, P_HOVER).unwrap_or(0.0), 1.0, "group-0 starts hovered");
+
+        // Scroll far enough down in one step that row-0 and group-0 leave the viewport outright.
+        rt.wheel(60.0, 15.0, -500.0);
+        rt.frame(1.0 / 120.0);
+        assert!(!rt.paint.seen()[row0_idx], "row-0 scrolled offscreen (paint.seen == false)");
+        assert!(!rt.paint.seen()[grp0_idx], "group-0 scrolled offscreen (paint.seen == false)");
+        assert_eq!(
+            rt.scene.store().target(row0_id, P_HOVER).unwrap_or(0.0),
+            0.0,
+            "offscreen hovered row-0 must retarget P_HOVER to 0.0 (custom={custom})"
+        );
+        assert_eq!(
+            rt.scene.store().target(grp0_id, P_HOVER).unwrap_or(0.0),
+            0.0,
+            "offscreen hovered group-0 must retarget P_HOVER to 0.0 (custom={custom})"
+        );
+
+        // Advance past the 0.1s hover exit curve while row-0 stays offscreen: value reaches 0.0.
+        for _ in 0..15 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!rt.paint.seen()[row0_idx]);
+        assert!(rt.scene.get(row0_id, P_HOVER).unwrap_or(0.0) < 1e-4, "row-0 P_HOVER decayed to 0.0 offscreen");
+        assert!(rt.scene.get(grp0_id, P_HOVER).unwrap_or(0.0) < 1e-4, "group-0 P_HOVER decayed to 0.0 offscreen");
+    }
+}
+
+#[test]
+fn dropping_hover_group_and_press_capabilities_resets_tracks_and_unpins_active_tracks() {
+    struct S {
+        interactive: bool,
+        show_exit: bool,
+    }
+    let view = |s: &S, _: &mut Cx<S>| {
+        let mut tab = el().key("tab").size(80.0, 28.0);
+        let mut badge = el().key("badge").size(20.0, 20.0);
+        if s.interactive {
+            let inst = Anim::INSTANT;
+            badge = badge.group_opacity(0.0, 1.0).group_motion(inst, inst);
+            tab = tab
+                .hover_group()
+                .hover(Color::WHITE.alpha(0.2))
+                .press(Color::WHITE.alpha(0.4))
+                .press_scale(0.92)
+                .press_offset(2.0, 3.0)
+                .press_motion(inst, inst)
+                .on_press(|_: &mut S| {});
+        }
+        let mut root = crate::col().w(200.0).h(140.0).child(tab.child(badge));
+        if s.show_exit {
+            root = root.child(
+                el().key("exiting-btn")
+                    .size(80.0, 28.0)
+                    .hover(Color::WHITE.alpha(0.3))
+                    .transition(rune_motion::Transition::opacity()),
+            );
+        }
+        root
+    };
+
+    let mut rt = Runtime::new(S { interactive: true, show_exit: false }, view, (200.0, 140.0), Env::new(true, 1.0));
+    rt.frame(1.0 / 60.0);
+
+    let (tx, ty) = rt.find("tab").unwrap();
+    rt.pointer_move(tx, ty);
+    rt.pointer_down(tx, ty);
+    rt.frame(1.0 / 60.0);
+
+    let tab_id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("tab")).unwrap().id;
+    let badge_id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("badge")).unwrap().id;
+    assert_eq!(rt.scene.get(tab_id, P_HOVER), Some(1.0));
+    assert_eq!(rt.scene.get(badge_id, P_GROUP_LIT), Some(1.0));
+    assert_eq!(rt.scene.get(tab_id, P_PRESS), Some(1.0));
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_SCALE), Some(0.92));
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_OX), Some(2.0));
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_OY), Some(3.0));
+    assert!(!rt.pointer.active_tracks_empty());
+
+    // Live nodes drop all hover/group/press capabilities while tracks are non-rest (leaving zero
+    // interactive nodes in the tree): every track snaps to rest and active_tracks drains to empty.
+    rt.update(|s, _| s.interactive = false);
+    rt.pointer_up(tx, ty);
+    rt.frame(1.0 / 60.0);
+
+    assert_eq!(rt.scene.get(tab_id, P_HOVER), Some(0.0), "dropped hover resets P_HOVER");
+    assert_eq!(rt.scene.get(badge_id, P_GROUP_LIT), Some(0.0), "dropped group_motion resets P_GROUP_LIT");
+    assert_eq!(rt.scene.get(tab_id, P_PRESS), Some(0.0), "dropped press resets P_PRESS");
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_SCALE), Some(1.0), "dropped press_scale resets P_PRESS_SCALE");
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_OX), Some(0.0), "dropped press_offset resets P_PRESS_OX");
+    assert_eq!(rt.scene.get(tab_id, P_PRESS_OY), Some(0.0), "dropped press_offset resets P_PRESS_OY");
+    assert!(rt.pointer.active_tracks_empty(), "active_tracks must not stay pinned after capabilities drop");
+
+    // Neighbouring case: an exiting hovered element keeps its hover tint while fading out, then
+    // unpins active_tracks once pruned.
+    rt.update(|s, _| s.show_exit = true);
+    rt.frame(1.0 / 60.0);
+    let (ex, ey) = rt.find("exiting-btn").unwrap();
+    rt.pointer_move(ex, ey);
+    rt.frame(1.0 / 60.0);
+    let exit_id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("exiting-btn")).unwrap().id;
+    assert_eq!(rt.scene.get(exit_id, P_HOVER), Some(1.0));
+    rt.update(|s, _| s.show_exit = false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.scene.get(exit_id, P_HOVER), Some(1.0), "exiting hovered node keeps P_HOVER mid-exit");
+    for _ in 0..40 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.pointer.active_tracks_empty(), "active_tracks clears once exiting node prunes");
+}
+
+#[test]
+fn apply_hovered_skips_action_hover_without_handler_and_queues_when_present() {
+    #[derive(Default)]
+    struct S { hovers: usize, changes: Vec<bool> }
+    fn v(_: &S, _: &mut Cx<S>) -> El {
+        col().size(200.0, 120.0)
+            .child(el().key("plain").size(80.0, 30.0).hover(Color::WHITE).on_press(|_: &mut S| {}))
+            .child(el().key("with-hover").size(80.0, 30.0).on_hover(|s: &mut S| s.hovers += 1))
+            .child(el().key("with-change").size(80.0, 30.0).on_hover_change(|s: &mut S, on, _| s.changes.push(on)))
+    }
+    let mut rt = Runtime::new(S::default(), v, (200.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    let (px, py) = rt.find("plain").unwrap();
+    rt.pointer_move(px, py);
+    assert!(rt.frame.queue.is_empty(), "plain target without on_hover must not queue Action::Hover");
+    assert!(rt.pointer.hovered.as_deref().is_some_and(|p| p.ends_with("plain")));
+    rt.frame(1.0 / 60.0);
+    let plain_id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("plain")).unwrap().id;
+    assert_eq!(rt.scene.store().target(plain_id, P_HOVER), Some(1.0), "P_HOVER still updates without Action::Hover");
+
+    let (hx, hy) = rt.find("with-hover").unwrap();
+    rt.pointer_move(hx, hy);
+    assert!(!rt.frame.queue.is_empty(), "target with on_hover must queue Action::Hover");
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.hovers, 1);
+
+    let (cx, cy) = rt.find("with-change").unwrap();
+    rt.pointer_move(cx, cy);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.changes, vec![true]);
+    assert_eq!(rt.state.hovers, 1);
+}
+
+#[test]
+fn hover_change_and_hover_focus_suppress_reveal_selected_scroll() {
+    #[derive(Default)]
+    struct S { selected: Option<usize> }
+    fn v(s: &S, _: &mut Cx<S>) -> El {
+        let sel = s.selected.map(|i| format!("r{i}"));
+        let list = col().key("rows").w_full().growth(GrowthSpec::default()).reveal_selected(true)
+            .virtual_selected_row(sel.as_deref())
+            .virtual_rows(
+                100,
+                20.0,
+                |_: &S, i| std::borrow::Cow::Owned(format!("r{i}")),
+                |_: &S, i| el().w_full().h(20.0).on_hover_change(move |s: &mut S, on, _| {
+                    if on && i == 0 { s.selected = Some(80); }
+                }),
+            );
+        col().w_full().h_full().child(col().key("list").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+    }
+    let settle = |rt: &mut Runtime<S>| {
+        for _ in 0..60 { if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; } }
+    };
+    let mut rt = Runtime::new(S { selected: Some(0) }, v, (200.0, 120.0), Env::new(true, 1.0));
+    settle(&mut rt);
+    let (x0, y0) = rt.find("r0").unwrap();
+    rt.pointer_move(x0, y0);
+    settle(&mut rt);
+    assert_eq!(rt.state.selected, Some(80));
+    assert!(rt.find("r80").is_none(), "HoverChange(_, true) must suppress reveal_selected auto-scroll");
+
+    let r1_path = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("r1")).unwrap().path.clone();
+    rt.frame.queue.push(Action::HoverFocus(Some(r1_path)));
+    rt.update(|s, _| s.selected = Some(85));
+    settle(&mut rt);
+    assert!(rt.find("r85").is_none(), "HoverFocus(Some(_)) must suppress reveal_selected auto-scroll");
+
+    rt.update(|s, _| s.selected = Some(90));
+    settle(&mut rt);
+    assert!(rt.find("r90").is_some(), "non-hover selection change still reveals selected row");
+}
+

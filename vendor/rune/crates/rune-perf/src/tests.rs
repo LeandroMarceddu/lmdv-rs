@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    incident::{Detector, Finding, Rule},
-    stats::Stats,
-};
+use crate::{incident::{Detector, Finding, Rule}, stats::Stats};
 use procwatch::Usage;
 use std::hint::black_box;
 
@@ -37,9 +34,7 @@ fn optional_counters_stay_unavailable_and_invalid_timings_are_rejected() {
 #[test]
 fn history_is_bounded_and_idle_is_not_work() {
     let mut stats = Stats::default();
-    for n in 0..10_000 {
-        stats.accept(sample(n, Some(n as f64)));
-    }
+    for n in 0..10_000 { stats.accept(sample(n, Some(n as f64))); }
     let j = stats.json();
     assert_eq!(j["recent_count"], RECENT);
     assert_eq!(j["work_ms"]["p50"], 9699.0);
@@ -53,9 +48,7 @@ fn history_is_bounded_and_idle_is_not_work() {
 #[test]
 fn anomalies_rate_limit_logs_but_keep_counts() {
     let mut stats = Stats::default();
-    for _ in 0..10 {
-        assert!(stats.accept(sample(0, Some(20.0))));
-    }
+    for _ in 0..10 { assert!(stats.accept(sample(0, Some(20.0)))); }
     assert!(!stats.accept(sample(999, Some(20.0))));
     assert!(stats.accept(sample(1000, Some(20.0))));
     assert_eq!(stats.json()["anomalies"], 12);
@@ -72,9 +65,7 @@ fn long_frames_require_repetition_and_do_not_mix_windows() {
         stats.accept(s);
         assert!(d.frame(s, &stats).is_none());
     }
-    for n in 3..5 {
-        stats.accept(sample(n, Some(20.0)));
-    }
+    for n in 3..5 { stats.accept(sample(n, Some(20.0))); }
     assert_eq!(d.frame(sample(5, Some(20.0)), &stats).unwrap().rule, Rule::LongFrames);
     assert!(d.frame(sample(5000, None), &stats).is_none());
     assert_eq!(d.frame(sample(5001, Some(250.0)), &stats).unwrap().rule, Rule::Stall);
@@ -83,8 +74,7 @@ fn long_frames_require_repetition_and_do_not_mix_windows() {
 #[test]
 fn incident_cooldown_requires_worsening() {
     let mut d = Detector::default();
-    let mut f =
-        Finding { rule: Rule::Stall, window: 0, source: None, severity: 250.0, evidence: serde_json::Value::Null };
+    let mut f = Finding { rule: Rule::Stall, window: 0, source: None, severity: 250.0, evidence: serde_json::Value::Null };
     assert!(d.admit(0, &f));
     assert!(!d.admit(60_001, &f));
     f.severity = 400.0;
@@ -99,30 +89,16 @@ fn growth_uses_completed_floors_and_rejects_plateaus_spikes_gaps_and_missing_rea
         let mut findings = Vec::new();
         for minute in 0..6 {
             let base = 100 << 20;
-            let value = match case {
-                0 => base + minute * (20 << 20),
-                1 => base,
-                2 => {
-                    if minute == 2 {
-                        base * 3
-                    } else {
-                        base
-                    }
-                }
-                _ => base + minute * (20 << 20),
-            };
+            let value = match case { 0 => base + minute * (20 << 20), 1 => base,
+                2 => if minute == 2 { base * 3 } else { base }, _ => base + minute * (20 << 20) };
             let at = if case == 3 && minute > 2 { minute + 2 } else { minute } * 60_000;
             findings = d.process(at, usage(if case == 4 && minute == 2 { None } else { Some(value) }, Some(100)));
         }
         assert_eq!(findings.len(), usize::from(case == 0), "case {case}");
-        if case == 0 {
-            assert_eq!(findings[0].rule, Rule::MemoryGrowth);
-        }
+        if case == 0 { assert_eq!(findings[0].rule, Rule::MemoryGrowth); }
     }
     let mut d = Detector::default();
-    for n in 0..5 {
-        assert!(d.process(n * 60_000, usage(None, Some(100 + n as u32 * 10))).is_empty());
-    }
+    for n in 0..5 { assert!(d.process(n * 60_000, usage(None, Some(100 + n as u32 * 10))).is_empty()); }
     assert_eq!(d.process(300_000, usage(None, Some(150)))[0].rule, Rule::FdGrowth);
 }
 

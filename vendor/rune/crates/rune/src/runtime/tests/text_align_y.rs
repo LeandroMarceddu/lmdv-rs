@@ -84,112 +84,51 @@ fn single_line_input_align_y_centres_glyphs_caret_ime_selection_and_hit_test() {
         let st = style();
         SEEN_CARET.with_borrow_mut(|c| *c = cx.caret(s.watch));
         SEEN_SEL.with_borrow_mut(|b| *b = cx.field_selection_rects(s.watch));
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
-            .gap(6.0)
+        col().w_full().h_full().padding(10.0).gap(6.0)
             .child(
-                text_input(&s.centered, st)
-                    .single_line()
-                    .key("centered")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
-                    .caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
+                text_input(&s.centered, st).single_line().key("centered").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE).caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
                     .on_edit(|s: &mut S| &mut s.centered),
             )
             .child(
-                text_input(&s.default, st)
-                    .single_line()
-                    .key("default")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .color(Color::WHITE)
-                    .caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
+                text_input(&s.default, st).single_line().key("default").w(260.0).h(56.0).px(12.0)
+                    .color(Color::WHITE).caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
                     .on_edit(|s: &mut S| &mut s.default),
             )
             .child(
-                text_input(&s.end, st)
-                    .single_line()
-                    .key("end")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::End)
-                    .color(Color::WHITE)
-                    .caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
+                text_input(&s.end, st).single_line().key("end").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::End).color(Color::WHITE).caret(Color::WHITE, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.4 })
                     .on_edit(|s: &mut S| &mut s.end),
             )
             .child(
-                text_input(&s.auto_h, st)
-                    .single_line()
-                    .key("auto")
-                    .w(260.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.auto_h, st).single_line().key("auto").w(260.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.auto_h),
             )
             .child(
-                text_input(&s.manual_py, st)
-                    .single_line()
-                    .key("manual-py")
-                    .w(260.0)
-                    .px(12.0)
-                    .py(18.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.manual_py, st).single_line().key("manual-py").w(260.0).px(12.0).py(18.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.manual_py),
             )
             .child(
-                text_input(&s.asym_pad, st)
-                    .single_line()
-                    .key("asym")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .pt(8.0)
-                    .pb(4.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.asym_pad, st).single_line().key("asym").w(260.0).h(56.0).px(12.0).pt(8.0).pb(4.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.asym_pad),
             )
             .child(
-                text_input(&s.short_box, st)
-                    .single_line()
-                    .key("short")
-                    .w(260.0)
-                    .h(10.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.short_box, st).single_line().key("short").w(260.0).h(10.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.short_box),
             )
             .child(
-                text_input(&s.zero_box, st)
-                    .single_line()
-                    .key("zero")
-                    .w(260.0)
-                    .h(0.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.zero_box, st).single_line().key("zero").w(260.0).h(0.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.zero_box),
             )
             .child(
                 col().key("scaled-wrap").scale(1.5).origin(0.0, 0.0).child(
-                    text_input(&s.scaled, st)
-                        .single_line()
-                        .key("scaled")
-                        .w(160.0)
-                        .h(56.0)
-                        .px(12.0)
-                        .align_y(Align::Center)
-                        .color(Color::WHITE)
+                    text_input(&s.scaled, st).single_line().key("scaled").w(160.0).h(56.0).px(12.0)
+                        .align_y(Align::Center).color(Color::WHITE)
                         .on_edit(|s: &mut S| &mut s.scaled),
                 ),
             )
@@ -229,50 +168,22 @@ fn single_line_input_align_y_centres_glyphs_caret_ime_selection_and_hit_test() {
         if dpi == 1.0 {
             let px = render_cpu(&rt, vw as u32, vh as u32);
             // Centered: 56pt box, 20pt line -> 18pt top/bottom margin, glyphs in [y+18, y+38].
-            let c_top = ink_in_rect(
-                &px,
-                vw as u32,
-                [cr[0] as u32 + 12, cr[1] as u32 + 1, (cr[0] + 150.0) as u32, cr[1] as u32 + 16],
-            );
-            let c_mid = ink_in_rect(
-                &px,
-                vw as u32,
-                [cr[0] as u32 + 12, cr[1] as u32 + 18, (cr[0] + 150.0) as u32, cr[1] as u32 + 38],
-            );
-            let c_bot = ink_in_rect(
-                &px,
-                vw as u32,
-                [cr[0] as u32 + 12, cr[1] as u32 + 40, (cr[0] + 150.0) as u32, cr[1] as u32 + 55],
-            );
+            let c_top = ink_in_rect(&px, vw as u32, [cr[0] as u32 + 12, cr[1] as u32 + 1, (cr[0] + 150.0) as u32, cr[1] as u32 + 16]);
+            let c_mid = ink_in_rect(&px, vw as u32, [cr[0] as u32 + 12, cr[1] as u32 + 18, (cr[0] + 150.0) as u32, cr[1] as u32 + 38]);
+            let c_bot = ink_in_rect(&px, vw as u32, [cr[0] as u32 + 12, cr[1] as u32 + 40, (cr[0] + 150.0) as u32, cr[1] as u32 + 55]);
             assert_eq!(c_top, 0, "centered input must have no ink in top 16pt margin");
             assert!(c_mid > 30, "centered input must draw glyphs in middle 20pt band (ink={c_mid})");
             assert_eq!(c_bot, 0, "centered input must have no ink in bottom 16pt margin");
 
             // Default (Align::Start): unchanged top-aligned output.
-            let d_top = ink_in_rect(
-                &px,
-                vw as u32,
-                [dr[0] as u32 + 12, dr[1] as u32, (dr[0] + 150.0) as u32, dr[1] as u32 + 20],
-            );
-            let d_bot = ink_in_rect(
-                &px,
-                vw as u32,
-                [dr[0] as u32 + 12, dr[1] as u32 + 24, (dr[0] + 150.0) as u32, dr[1] as u32 + 55],
-            );
+            let d_top = ink_in_rect(&px, vw as u32, [dr[0] as u32 + 12, dr[1] as u32, (dr[0] + 150.0) as u32, dr[1] as u32 + 20]);
+            let d_bot = ink_in_rect(&px, vw as u32, [dr[0] as u32 + 12, dr[1] as u32 + 24, (dr[0] + 150.0) as u32, dr[1] as u32 + 55]);
             assert!(d_top > 30, "default single-line input stays top-aligned (ink={d_top})");
             assert_eq!(d_bot, 0, "default single-line input draws nothing in bottom region");
 
             // Align::End: 36pt top margin, glyphs in [y+36, y+56].
-            let e_top = ink_in_rect(
-                &px,
-                vw as u32,
-                [er[0] as u32 + 12, er[1] as u32 + 1, (er[0] + 150.0) as u32, er[1] as u32 + 34],
-            );
-            let e_bot = ink_in_rect(
-                &px,
-                vw as u32,
-                [er[0] as u32 + 12, er[1] as u32 + 36, (er[0] + 150.0) as u32, er[1] as u32 + 56],
-            );
+            let e_top = ink_in_rect(&px, vw as u32, [er[0] as u32 + 12, er[1] as u32 + 1, (er[0] + 150.0) as u32, er[1] as u32 + 34]);
+            let e_bot = ink_in_rect(&px, vw as u32, [er[0] as u32 + 12, er[1] as u32 + 36, (er[0] + 150.0) as u32, er[1] as u32 + 56]);
             assert_eq!(e_top, 0, "end-aligned input must have no ink in top 34pt");
             assert!(e_bot > 30, "end-aligned input must draw glyphs in bottom 20pt band (ink={e_bot})");
         }
@@ -350,39 +261,17 @@ fn single_line_placeholder_and_placeholder_font_centre_vertically() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let st = TextStyle::new(16.0, 400.0).lh(20.0);
         let small = TextStyle::new(11.0, 400.0).lh(14.0);
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
-            .gap(8.0)
+        col().w_full().h_full().padding(10.0).gap(8.0)
             .child(
-                text_input(&s.same_font, st)
-                    .single_line()
-                    .key("same")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .placeholder("Search notes…", Color::WHITE)
-                    .align_y(Align::Center),
+                text_input(&s.same_font, st).single_line().key("same").w(260.0).h(56.0).px(12.0)
+                    .placeholder("Search notes…", Color::WHITE).align_y(Align::Center),
             )
             .child(
-                text_input(&s.small_font, st)
-                    .single_line()
-                    .key("small")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .placeholder("Compact hint", Color::WHITE)
-                    .placeholder_font(small)
-                    .align_y(Align::Center),
+                text_input(&s.small_font, st).single_line().key("small").w(260.0).h(56.0).px(12.0)
+                    .placeholder("Compact hint", Color::WHITE).placeholder_font(small).align_y(Align::Center),
             )
             .child(
-                text_input(&s.default_top, st)
-                    .single_line()
-                    .key("top")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
+                text_input(&s.default_top, st).single_line().key("top").w(260.0).h(56.0).px(12.0)
                     .placeholder("Top default", Color::WHITE),
             )
     }
@@ -394,73 +283,20 @@ fn single_line_placeholder_and_placeholder_font_centre_vertically() {
 
     let px = render_cpu(&rt, vw as u32, vh as u32);
     let r_same = rect_of(&rt, "same");
-    assert_eq!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_same[0] as u32 + 12, r_same[1] as u32 + 1, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 16]
-        ),
-        0
-    );
-    assert!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_same[0] as u32 + 12, r_same[1] as u32 + 18, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 38]
-        ) > 20
-    );
-    assert_eq!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_same[0] as u32 + 12, r_same[1] as u32 + 40, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 55]
-        ),
-        0
-    );
+    assert_eq!(ink_in_rect(&px, vw as u32, [r_same[0] as u32 + 12, r_same[1] as u32 + 1, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 16]), 0);
+    assert!(ink_in_rect(&px, vw as u32, [r_same[0] as u32 + 12, r_same[1] as u32 + 18, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 38]) > 20);
+    assert_eq!(ink_in_rect(&px, vw as u32, [r_same[0] as u32 + 12, r_same[1] as u32 + 40, (r_same[0] + 150.0) as u32, r_same[1] as u32 + 55]), 0);
 
     // Smaller placeholder_font (lh 14 in 56pt box -> offset 21pt, drawn in [y+21, y+35]).
     let r_small = rect_of(&rt, "small");
-    assert_eq!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_small[0] as u32 + 12, r_small[1] as u32 + 1, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 19]
-        ),
-        0
-    );
-    assert!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_small[0] as u32 + 12, r_small[1] as u32 + 21, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 35]
-        ) > 15
-    );
-    assert_eq!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_small[0] as u32 + 12, r_small[1] as u32 + 37, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 55]
-        ),
-        0
-    );
+    assert_eq!(ink_in_rect(&px, vw as u32, [r_small[0] as u32 + 12, r_small[1] as u32 + 1, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 19]), 0);
+    assert!(ink_in_rect(&px, vw as u32, [r_small[0] as u32 + 12, r_small[1] as u32 + 21, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 35]) > 15);
+    assert_eq!(ink_in_rect(&px, vw as u32, [r_small[0] as u32 + 12, r_small[1] as u32 + 37, (r_small[0] + 150.0) as u32, r_small[1] as u32 + 55]), 0);
 
     // Default placeholder without align_y stays top-aligned.
     let r_top = rect_of(&rt, "top");
-    assert!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_top[0] as u32 + 12, r_top[1] as u32, (r_top[0] + 150.0) as u32, r_top[1] as u32 + 20]
-        ) > 20
-    );
-    assert_eq!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [r_top[0] as u32 + 12, r_top[1] as u32 + 24, (r_top[0] + 150.0) as u32, r_top[1] as u32 + 55]
-        ),
-        0
-    );
+    assert!(ink_in_rect(&px, vw as u32, [r_top[0] as u32 + 12, r_top[1] as u32, (r_top[0] + 150.0) as u32, r_top[1] as u32 + 20]) > 20);
+    assert_eq!(ink_in_rect(&px, vw as u32, [r_top[0] as u32 + 12, r_top[1] as u32 + 24, (r_top[0] + 150.0) as u32, r_top[1] as u32 + 55]), 0);
 }
 
 #[test]
@@ -474,72 +310,30 @@ fn rtl_secure_disabled_pills_and_static_text_honour_align_y() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let st = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
-            .gap(6.0)
+        col().w_full().h_full().padding(10.0).gap(6.0)
             .child(
-                text_input(&s.rtl, st)
-                    .single_line()
-                    .dir(Direction::Rtl)
-                    .key("rtl")
-                    .label("RTL")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.rtl, st).single_line().dir(Direction::Rtl).key("rtl").label("RTL").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.rtl),
             )
             .child(
-                text_input(&s.secret, st)
-                    .single_line()
-                    .secure()
-                    .key("secret")
-                    .label("Secret")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.secret, st).single_line().secure().key("secret").label("Secret").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.secret),
             )
             .child(
-                text_input(&s.disabled, st)
-                    .single_line()
-                    .disabled(true)
-                    .inert()
-                    .key("disabled")
-                    .label("Disabled")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.disabled, st).single_line().disabled(true).inert().key("disabled").label("Disabled").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.disabled),
             )
             .child(
-                text_input(&s.pilled, st)
-                    .single_line()
-                    .key("pilled")
-                    .label("Pilled")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text_input(&s.pilled, st).single_line().key("pilled").label("Pilled").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .on_edit(|s: &mut S| &mut s.pilled),
             )
             .child(
-                text("Click link here")
-                    .font(st)
-                    .key("static-link")
-                    .w(260.0)
-                    .h(56.0)
-                    .px(12.0)
-                    .align_y(Align::Center)
-                    .color(Color::WHITE)
+                text("Click link here").font(st).key("static-link").w(260.0).h(56.0).px(12.0)
+                    .align_y(Align::Center).color(Color::WHITE)
                     .link(Link::new(6..10, "go"))
                     .on_link(|s: &mut S, _, _| s.link_clicks += 1),
             )
@@ -565,40 +359,19 @@ fn rtl_secure_disabled_pills_and_static_text_honour_align_y() {
 
     // RTL: glyphs centred vertically on the right side, IME/caret at y + 18.
     let rr = rect_of(&rt, "rtl");
-    assert_eq!(
-        ink_in_rect(&px, vw as u32, [rr[0] as u32, rr[1] as u32 + 1, (rr[0] + rr[2]) as u32, rr[1] as u32 + 16]),
-        0
-    );
-    assert!(
-        ink_in_rect(
-            &px,
-            vw as u32,
-            [(rr[0] + rr[2] * 0.5) as u32, rr[1] as u32 + 18, (rr[0] + rr[2]) as u32, rr[1] as u32 + 38]
-        ) > 15
-    );
+    assert_eq!(ink_in_rect(&px, vw as u32, [rr[0] as u32, rr[1] as u32 + 1, (rr[0] + rr[2]) as u32, rr[1] as u32 + 16]), 0);
+    assert!(ink_in_rect(&px, vw as u32, [(rr[0] + rr[2] * 0.5) as u32, rr[1] as u32 + 18, (rr[0] + rr[2]) as u32, rr[1] as u32 + 38]) > 15);
     assert!((rt.ime_area.unwrap()[1] - (rr[1] + 18.0)).abs() < 0.75);
 
     // Secure: masked bullets stay vertically centred (align_y not stripped by redaction).
     let sr = rect_of(&rt, "secret");
-    assert_eq!(
-        ink_in_rect(&px, vw as u32, [sr[0] as u32, sr[1] as u32 + 1, (sr[0] + sr[2]) as u32, sr[1] as u32 + 16]),
-        0
-    );
-    assert!(
-        ink_in_rect(&px, vw as u32, [sr[0] as u32 + 12, sr[1] as u32 + 18, (sr[0] + 140.0) as u32, sr[1] as u32 + 38])
-            > 15
-    );
-    assert_eq!(
-        ink_in_rect(&px, vw as u32, [sr[0] as u32, sr[1] as u32 + 40, (sr[0] + sr[2]) as u32, sr[1] as u32 + 55]),
-        0
-    );
+    assert_eq!(ink_in_rect(&px, vw as u32, [sr[0] as u32, sr[1] as u32 + 1, (sr[0] + sr[2]) as u32, sr[1] as u32 + 16]), 0);
+    assert!(ink_in_rect(&px, vw as u32, [sr[0] as u32 + 12, sr[1] as u32 + 18, (sr[0] + 140.0) as u32, sr[1] as u32 + 38]) > 15);
+    assert_eq!(ink_in_rect(&px, vw as u32, [sr[0] as u32, sr[1] as u32 + 40, (sr[0] + sr[2]) as u32, sr[1] as u32 + 55]), 0);
 
     // Disabled input renders centred and ignores pointer focus.
     let dr = rect_of(&rt, "disabled");
-    assert!(
-        ink_in_rect(&px, vw as u32, [dr[0] as u32 + 12, dr[1] as u32 + 18, (dr[0] + 140.0) as u32, dr[1] as u32 + 38])
-            > 15
-    );
+    assert!(ink_in_rect(&px, vw as u32, [dr[0] as u32 + 12, dr[1] as u32 + 18, (dr[0] + 140.0) as u32, dr[1] as u32 + 38]) > 15);
     rt.pointer_move(dr[0] + 24.0, dr[1] + 28.0);
     rt.pointer_down(dr[0] + 24.0, dr[1] + 28.0);
     rt.pointer_up(dr[0] + 24.0, dr[1] + 28.0);
@@ -638,33 +411,26 @@ fn accessibility_tree_web_mirror_html_export_and_idle_frame_respect_align_y() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let st = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .key("root")
-            .w(320.0)
-            .padding(12.0)
-            .gap(8.0)
+        col().key("root").w(320.0).padding(12.0).gap(8.0)
             .child(
-                text_input(&s.centered, st)
-                    .single_line()
-                    .key("centered-field")
-                    .label("Centered field")
-                    .w(240.0)
-                    .h(56.0)
-                    .align_y(Align::Center)
+                text_input(&s.centered, st).single_line().key("centered-field").label("Centered field")
+                    .w(240.0).h(56.0).align_y(Align::Center)
                     .on_edit(|s: &mut S| &mut s.centered),
             )
             .child(
-                text_input(&s.plain, st)
-                    .single_line()
-                    .key("plain-field")
-                    .label("Plain field")
-                    .w(240.0)
-                    .h(56.0)
+                text_input(&s.plain, st).single_line().key("plain-field").label("Plain field")
+                    .w(240.0).h(56.0)
                     .on_edit(|s: &mut S| &mut s.plain),
             )
-            .child(text("Centered label").font(st).key("centered-text").w(240.0).h(56.0).align_y(Align::Center))
-            .child(text("Bottom label").font(st).key("bottom-text").w(240.0).h(56.0).align_y(Align::End))
-            .child(text("Default label").font(st).key("default-text").w(240.0).h(56.0))
+            .child(
+                text("Centered label").font(st).key("centered-text").w(240.0).h(56.0).align_y(Align::Center),
+            )
+            .child(
+                text("Bottom label").font(st).key("bottom-text").w(240.0).h(56.0).align_y(Align::End),
+            )
+            .child(
+                text("Default label").font(st).key("default-text").w(240.0).h(56.0),
+            )
     }
 
     let state = S { centered: TextEdit::new("Alpha"), plain: TextEdit::new("Beta") };
@@ -674,8 +440,7 @@ fn accessibility_tree_web_mirror_html_export_and_idle_frame_respect_align_y() {
     // AccessKit TextRun bounds shift down by 18pt on the centred input vs 0pt on the default input.
     let tree = rt.accessibility_tree();
     let run_y = |prefix: &str| -> f64 {
-        tree.nodes
-            .iter()
+        tree.nodes.iter()
             .find(|(_, n)| n.role() == accesskit::Role::TextRun && n.value().is_some_and(|v| v.starts_with(prefix)))
             .and_then(|(_, n)| n.bounds())
             .expect("TextRun bounds")

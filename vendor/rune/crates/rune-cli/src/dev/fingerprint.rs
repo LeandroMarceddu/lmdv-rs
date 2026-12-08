@@ -36,7 +36,11 @@ pub fn should_bust_crate(crate_name: &str, app_package: &str) -> bool {
 /// dependencies and build-script execution units intact.
 ///
 /// Returns the number of removed fingerprint entries.
-pub fn clear_manifest_fingerprints(target_dir: &Path, profile: &str, app_package: &str) -> usize {
+pub fn clear_manifest_fingerprints(
+    target_dir: &Path,
+    profile: &str,
+    app_package: &str,
+) -> usize {
     let profile_dir = target_dir.join(profile);
     let mut removed = 0usize;
     removed += clear_legacy_fingerprints(&profile_dir.join(".fingerprint"), app_package);
@@ -115,7 +119,10 @@ fn clear_build_dir_fingerprints(build_root: &Path, app_package: &str) -> usize {
 
 fn strip_hex_hash_suffix(dir_name: &str) -> Option<&str> {
     let (prefix, suffix) = dir_name.rsplit_once('-')?;
-    if !prefix.is_empty() && !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !prefix.is_empty()
+        && !suffix.is_empty()
+        && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+    {
         Some(prefix)
     } else {
         None

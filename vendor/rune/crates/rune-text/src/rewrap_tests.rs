@@ -7,23 +7,11 @@ fn geometry(l: &Layout<Ink>) -> Vec<Vec<u32>> {
     for line in l.lines() {
         let m = line.metrics();
         let r = line.text_range();
-        out.push(vec![
-            r.start as u32,
-            r.end as u32,
-            m.offset.to_bits(),
-            m.baseline.to_bits(),
-            m.advance.to_bits(),
-            m.inline_min_coord.to_bits(),
-        ]);
+        out.push(vec![r.start as u32, r.end as u32, m.offset.to_bits(), m.baseline.to_bits(), m.advance.to_bits(), m.inline_min_coord.to_bits()]);
         for item in line.items() {
             match item {
                 PositionedLayoutItem::GlyphRun(run) => {
-                    let mut g = vec![
-                        run.run().font().index,
-                        run.run().font_size().to_bits(),
-                        run.baseline().to_bits(),
-                        run.offset().to_bits(),
-                    ];
+                    let mut g = vec![run.run().font().index, run.run().font_size().to_bits(), run.baseline().to_bits(), run.offset().to_bits()];
                     g.extend(run.positioned_glyphs().flat_map(|p| [p.id, p.x.to_bits(), p.y.to_bits()]));
                     out.push(g);
                 }
@@ -46,16 +34,7 @@ struct Case {
 }
 
 fn case(name: &'static str, text: &str, style: TextStyle) -> Case {
-    Case {
-        name,
-        text: text.into(),
-        spans: Vec::new(),
-        blocks: Vec::new(),
-        pills: Vec::new(),
-        style,
-        align: Alignment::Start,
-        wrap_anywhere: false,
-    }
+    Case { name, text: text.into(), spans: Vec::new(), blocks: Vec::new(), pills: Vec::new(), style, align: Alignment::Start, wrap_anywhere: false }
 }
 
 fn cases() -> Vec<Case> {
@@ -76,19 +55,7 @@ fn cases() -> Vec<Case> {
         .iter()
         .map(|label| {
             let start = pill_text.find(label).unwrap() as u32;
-            PillChip {
-                start,
-                end: start + label.len() as u32,
-                icon: None,
-                image: None,
-                bg: None,
-                fg: None,
-                ring: None,
-                radius: None,
-                pad_x: None,
-                margin_x: None,
-                bare: None,
-            }
+            PillChip { start, end: start + label.len() as u32, icon: None, icon_anim_rate: None, icon_playback: None, image: None, bg: None, fg: None, ring: None, radius: None, pad_x: None, margin_x: None, bare: None }
         })
         .collect();
     vec![
@@ -98,28 +65,10 @@ fn cases() -> Vec<Case> {
         Case { spans: spans.clone(), align: Alignment::End, ..case("end", rich, body) },
         Case { spans, align: Alignment::Justify, ..case("justified", rich, body) },
         case("right to left", "مرحبا بالعالم هذا نص طويل يلتف عبر عدة أسطر في التخطيط، ثم שלום עולם וטקסט נוסף", body),
-        Case {
-            align: Alignment::Justify,
-            ..case(
-                "right to left justified",
-                "مرحبا بالعالم هذا نص طويل يلتف عبر عدة أسطر في التخطيط والمزيد من الكلمات هنا",
-                body,
-            )
-        },
-        case(
-            "mixed fonts",
-            "Mixed 中文字符和日本語のテキスト with emoji 🎉🚀 and math 𝑥² ∑ beside Latin words that wrap",
-            body,
-        ),
-        case(
-            "mono tabs",
-            "fn main() {\n\tlet x = 1;\t// a comment that runs long enough to wrap\n}",
-            TextStyle::new(13.0, 400.0).family(Family::Mono),
-        ),
-        Case {
-            blocks: vec![Block::Paragraph, Block::Bullet(0), Block::Quote, Block::Code],
-            ..case("blocks", paragraphs, body)
-        },
+        Case { align: Alignment::Justify, ..case("right to left justified", "مرحبا بالعالم هذا نص طويل يلتف عبر عدة أسطر في التخطيط والمزيد من الكلمات هنا", body) },
+        case("mixed fonts", "Mixed 中文字符和日本語のテキスト with emoji 🎉🚀 and math 𝑥² ∑ beside Latin words that wrap", body),
+        case("mono tabs", "fn main() {\n\tlet x = 1;\t// a comment that runs long enough to wrap\n}", TextStyle::new(13.0, 400.0).family(Family::Mono)),
+        Case { blocks: vec![Block::Paragraph, Block::Bullet(0), Block::Quote, Block::Code], ..case("blocks", paragraphs, body) },
         Case { pills, ..case("pills", pill_text, TextStyle::new(14.0, 400.0)) },
     ]
 }
@@ -140,18 +89,8 @@ fn a_new_width_rebreaks_without_shaping_and_matches_a_fresh_layout() {
         for width in widths {
             let (shaped, rebroken) = (ts.shaped, ts.rebroken);
             let l = lay(&mut ts, &c, width);
-            assert_eq!(
-                (ts.shaped, ts.rebroken),
-                (shaped, rebroken + 1),
-                "{} at {width:?}: re-broken, not shaped",
-                c.name
-            );
-            assert_eq!(
-                geometry(&wide),
-                wide_geom,
-                "{}: re-breaking a new width must not mutate an earlier layout in place",
-                c.name
-            );
+            assert_eq!((ts.shaped, ts.rebroken), (shaped, rebroken + 1), "{} at {width:?}: re-broken, not shaped", c.name);
+            assert_eq!(geometry(&wide), wide_geom, "{}: re-breaking a new width must not mutate an earlier layout in place", c.name);
             // The same text shaped from scratch at this width, both in `ts` and in a separate TextSystem.
             let cached = (std::mem::take(&mut ts.layouts), std::mem::take(&mut ts.shapes));
             let f = lay(&mut ts, &c, width);
@@ -162,14 +101,8 @@ fn a_new_width_rebreaks_without_shaping_and_matches_a_fresh_layout() {
             let f_other = lay(&mut fresh, &c, width);
             let (a, b, b_other) = (geometry(&l), geometry(&f), geometry(&f_other));
             let first = a.iter().zip(&b).position(|(x, y)| x != y);
-            assert!(
-                a == b,
-                "{} at {width:?}: row {first:?} of {}: {:?} vs {:?}",
-                c.name,
-                a.len(),
-                first.map(|i| &a[i]),
-                first.map(|i| &b[i])
-            );
+            assert!(a == b, "{} at {width:?}: row {first:?} of {}: {:?} vs {:?}", c.name, a.len(),
+                first.map(|i| &a[i]), first.map(|i| &b[i]));
             assert!(a == b_other, "{} at {width:?}: fresh TextSystem chose different fallback fonts", c.name);
         }
         // An earlier width from the same commit is still in `layouts` and hits without re-breaking.
@@ -190,48 +123,13 @@ fn a_text_style_span_or_scale_change_still_shapes() {
         f(ts);
         ts.shaped - n
     };
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_rich(text, &[], style, 2.0, Some(300.0));
-        }),
-        0
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_rich("another paragraph entirely", &[], style, 2.0, Some(300.0));
-        }),
-        1
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_rich(text, &[], TextStyle::new(15.0, 600.0), 2.0, Some(300.0));
-        }),
-        1
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_rich(text, &[Span::new(0, 1).bold()], style, 2.0, Some(300.0));
-        }),
-        1
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_rich(text, &[], style, 3.0, Some(300.0));
-        }),
-        1
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_blocks_inner(text, &[], &[], &[], style, 2.0, Some(300.0), Alignment::Start, true, true);
-        }),
-        1
-    );
-    assert_eq!(
-        shapes(&mut ts, &|ts| {
-            ts.layout_blocks_inner(text, &[], &[], &[], style, 2.0, Some(200.0), Alignment::Start, true, true);
-        }),
-        0
-    );
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_rich(text, &[], style, 2.0, Some(300.0)); }), 0);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_rich("another paragraph entirely", &[], style, 2.0, Some(300.0)); }), 1);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_rich(text, &[], TextStyle::new(15.0, 600.0), 2.0, Some(300.0)); }), 1);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_rich(text, &[Span::new(0, 1).bold()], style, 2.0, Some(300.0)); }), 1);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_rich(text, &[], style, 3.0, Some(300.0)); }), 1);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_blocks_inner(text, &[], &[], &[], style, 2.0, Some(300.0), Alignment::Start, true, true); }), 1);
+    assert_eq!(shapes(&mut ts, &|ts| { ts.layout_blocks_inner(text, &[], &[], &[], style, 2.0, Some(200.0), Alignment::Start, true, true); }), 0);
 }
 
 /// The re-break index follows the layouts cache: it survives commits while a width of the

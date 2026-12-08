@@ -9,19 +9,18 @@
  
  /// How a dragged row's pointer offset chooses its landing slot.
  ///
-@@ -241,6 +241,15 @@
-     }
- 
-     #[test]
-+    fn a_five_point_travel_starts_the_drag() {
-+        let mut r = Reorder::new().gap(2.0);
-+        r.follow(1, 5, 0.0, 4.0, 45.0);
-+        assert_eq!(r.dragging(), None, "four points are still inside the 5 pt slop");
-+        r.follow(1, 5, 0.0, 5.0, 45.0);
-+        assert_eq!(r.dragging(), Some(1), "five points start the row's drag");
-+    }
+--- a/crates/rune-kit/src/shell/reorder_tests.rs
++++ b/crates/rune-kit/src/shell/reorder_tests.rs
+@@ -163,3 +163,12 @@
+     huge.follow(1, 1000, 0.0, -1e9, 24.0);
+     assert_eq!(huge.target(), Some(0));
+ }
 +
-+    #[test]
-     fn a_press_after_a_lost_release_drags_its_own_row() {
-         let mut r = Reorder::new();
-         r.press(1, [0.0, 0.0]);
++#[test]
++fn a_five_point_travel_starts_the_drag() {
++    let mut r = Reorder::new().gap(2.0);
++    r.follow(1, 5, 0.0, 4.0, 45.0);
++    assert_eq!(r.dragging(), None, "four points are still inside the 5 pt slop");
++    r.follow(1, 5, 0.0, 5.0, 45.0);
++    assert_eq!(r.dragging(), Some(1), "five points start the row's drag");
++}

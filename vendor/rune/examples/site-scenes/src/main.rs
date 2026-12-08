@@ -11,9 +11,7 @@
 use std::path::PathBuf;
 
 use rune::color::{Color, oklch, oklcha};
-use rune::render::{
-    Gpu, Instance, KIND_RADIAL, KIND_RECT, KIND_SHADOW, NO_CLIP, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png,
-};
+use rune::render::{Gpu, Instance, KIND_RADIAL, KIND_RECT, KIND_SHADOW, NO_CLIP, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
 use rune::text::TextSystem;
 use rune::{Align, Cx, El, Env, Pixels, Runtime, TextStyle, col, el, row, text};
 use rune_fx::{FillAnchor, Fx, FxFrame, FxOptions, FxRenderer, LiquidMetalParams, Shape, rgb};
@@ -78,14 +76,7 @@ impl Paint {
             let open0 = if k > 0 { 2.0 } else { 0.0 };
             let open1 = if k + 1 < N { 2.0 } else { 0.0 };
             let uv = [rx * S, ry * S, rx * S, ry * S];
-            self.out.push(inst(
-                rect,
-                0.0,
-                c.premul(f(t0)),
-                c.premul(f(t1)),
-                [t0 + open0, KIND_RADIAL, 0.0, t1 + open1],
-                uv,
-            ));
+            self.out.push(inst(rect, 0.0, c.premul(f(t0)), c.premul(f(t1)), [t0 + open0, KIND_RADIAL, 0.0, t1 + open1], uv));
         }
     }
 
@@ -146,12 +137,7 @@ impl Ctx {
         let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("resolve"),
             layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
@@ -159,11 +145,7 @@ impl Ctx {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
@@ -183,11 +165,7 @@ impl Ctx {
         self.queue.submit([enc.finish()]);
     }
 
-    fn pass<'e>(
-        enc: &'e mut wgpu::CommandEncoder,
-        view: &'e wgpu::TextureView,
-        load: wgpu::LoadOp<wgpu::Color>,
-    ) -> wgpu::RenderPass<'e> {
+    fn pass<'e>(enc: &'e mut wgpu::CommandEncoder, view: &'e wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'e> {
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -249,11 +227,7 @@ fn metal(ctx: &mut Ctx, t: f32, shape: Shape, r: [f32; 4], radius: f32) -> Vec<u
     .anchor(FillAnchor::Element);
     let layers = [Fx::fill(params).on(shape).at(t)];
     let mut fx = FxRenderer::new(&ctx.device, F16, FxOptions { dither: false });
-    fx.prepare(
-        &ctx.device,
-        &ctx.queue,
-        &FxFrame { viewport: [PW, PH], scale: S, layers: &layers, backdrop: None, sources: &[] },
-    );
+    fx.prepare(&ctx.device, &ctx.queue, &FxFrame { viewport: [PW, PH], scale: S, layers: &layers, backdrop: None, sources: &[] });
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     {
         let mut pass = Ctx::pass(&mut enc, &ctx.base, wgpu::LoadOp::Load);
@@ -284,13 +258,9 @@ fn glass(ctx: &mut Ctx, t: f32, pane: [f32; 4], radius: f32, frost: f32, orbs: &
         .dispersion(0.025)
         .frost(frost)
         .tint([0.0005, 0.00035, 0.0002]);
-    let lamp = GlassLight {
-        pos: [(pane[0] + pane[2] * 0.3) * k, (pane[1] - 220.0) * k, 420.0 * k, 260.0 * k],
-        color: [0.9, 1.0, 1.15, 0.0],
-    };
+    let lamp = GlassLight { pos: [(pane[0] + pane[2] * 0.3) * k, (pane[1] - 220.0) * k, 420.0 * k, 260.0 * k], color: [0.9, 1.0, 1.15, 0.0] };
     let mut gl = GlassRenderer::new(&ctx.device, PW, PH, F16);
-    let settings =
-        GlassSettings { env: 0.45, shadow: 0.6, shadow_offset: [0.0, 24.0 * k], shadow_blur: 36.0 * k, caustic: 0.5 };
+    let settings = GlassSettings { env: 0.45, shadow: 0.6, shadow_offset: [0.0, 24.0 * k], shadow_blur: 36.0 * k, caustic: 0.5 };
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     gl.render(&ctx.device, &ctx.queue, &mut enc, &[slab], &[lamp], settings, &ctx.base, &ctx.black, &ctx.glassed);
     ctx.queue.submit([enc.finish()]);
@@ -346,14 +316,7 @@ fn render(ctx: &mut Ctx, name: &str, t: f32) -> Vec<u8> {
             let r = 92.0;
             metal(ctx, t, Shape::circle(cx, cy, r), [cx - r, cy - r, 2.0 * r, 2.0 * r], r)
         }
-        "glass" => glass(
-            ctx,
-            t,
-            [cx - 70.0, cy - 110.0, 220.0, 220.0],
-            50.0,
-            0.6,
-            &[(cx - 48.0, cy - 50.0, 100.0, oklch(0.62, 0.16, HUE))],
-        ),
+        "glass" => glass(ctx, t, [cx - 70.0, cy - 110.0, 220.0, 220.0], 50.0, 0.6, &[(cx - 48.0, cy - 50.0, 100.0, oklch(0.62, 0.16, HUE))]),
         "light" => light(ctx, t, |p, cx, cy| {
             // A keypad: eight dark keys and one lit in blue.
             let (s, gap) = (60.0, 16.0);
@@ -395,34 +358,37 @@ fn runtime_scene(ctx: &Ctx, t: f32) -> Vec<u8> {
         let accent = oklch(0.62, 0.16, HUE);
         let fg = oklch(0.95, 0.004, HUE);
         let muted = oklch(0.72, 0.01, HUE);
-        col().w_full().h_full().fill(bg).center().child(
-            row()
-                .w(420.0)
-                .padding(24.0)
-                .gap(20.0)
-                .radius(16.0)
-                .fill(card)
-                .border(1.0, border)
-                .align(Align::Center)
-                .child(el().size(64.0, 64.0).radius(10.0).pixels(swatch))
-                .child(
-                    col()
-                        .gap(6.0)
-                        .grow(1.0)
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .align(Align::Center)
-                                .child(el().size(8.0, 8.0).radius(4.0).fill(accent))
-                                .child(text("Offscreen Runtime").font(TextStyle::new(16.0, 600.0)).color(fg)),
-                        )
-                        .child(
-                            text("Rendered via Renderer::render_runtime_to_offscreen")
-                                .font(TextStyle::new(12.0, 400.0))
-                                .color(muted),
-                        ),
-                ),
-        )
+        col()
+            .w_full()
+            .h_full()
+            .fill(bg)
+            .center()
+            .child(
+                row()
+                    .w(420.0)
+                    .padding(24.0)
+                    .gap(20.0)
+                    .radius(16.0)
+                    .fill(card)
+                    .border(1.0, border)
+                    .align(Align::Center)
+                    .child(el().size(64.0, 64.0).radius(10.0).pixels(swatch))
+                    .child(
+                        col()
+                            .gap(6.0)
+                            .grow(1.0)
+                            .child(
+                                row().gap(8.0).align(Align::Center)
+                                    .child(el().size(8.0, 8.0).radius(4.0).fill(accent))
+                                    .child(text("Offscreen Runtime").font(TextStyle::new(16.0, 600.0)).color(fg)),
+                            )
+                            .child(
+                                text("Rendered via Renderer::render_runtime_to_offscreen")
+                                    .font(TextStyle::new(12.0, 400.0))
+                                    .color(muted),
+                            ),
+                    ),
+            )
     }
 
     let mut renderer = Renderer::new(&ctx.device, OFFSCREEN_FORMAT);

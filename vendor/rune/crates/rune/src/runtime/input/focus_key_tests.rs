@@ -25,9 +25,7 @@ struct MenuState {
 }
 
 fn menu_view(s: &MenuState, cx: &mut Cx<MenuState>) -> El {
-    if s.web_focus {
-        cx.web_focus();
-    }
+    if s.web_focus { cx.web_focus(); }
     let mut menu = col()
         .key("menu")
         .role("menu")
@@ -48,9 +46,7 @@ fn menu_view(s: &MenuState, cx: &mut Cx<MenuState>) -> El {
             .w_full()
             .h(36.0)
             .on_press(move |s: &mut MenuState| s.pressed.push(key));
-        if s.inert_items {
-            item = item.inert();
-        }
+        if s.inert_items { item = item.inert(); }
         menu = menu.child(item);
     }
     menu
@@ -202,7 +198,14 @@ fn return_view(s: &ReturnState, _: &mut Cx<ReturnState>) -> El {
                 .focusable(true)
                 .on_press(|s: &mut ReturnState| s.pressed.push("ordinary")),
         )
-        .child(el().key("no-handler").role("button").label("Noop").size(80.0, 30.0).focusable(true).press_on_return())
+        .child(
+            el().key("no-handler")
+                .role("button")
+                .label("Noop")
+                .size(80.0, 30.0)
+                .focusable(true)
+                .press_on_return(),
+        )
         .child(
             el().key("disabled")
                 .role("button")
@@ -284,12 +287,7 @@ fn press_on_return_activates_focused_button_and_preempts_default_button() {
 #[test]
 fn press_on_return_preserves_button_role_and_leaves_ordinary_buttons_unchanged() {
     let mut rt = Runtime::new(ReturnState::default(), return_view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        if ev.key == Key::Enter {
-            s.unhandled += 1;
-        }
-        false
-    });
+    rt.on_key = Some(|s, ev, _| { if ev.key == Key::Enter { s.unhandled += 1; } false });
     rt.frame(0.0);
 
     // Without default_button, Return on an ordinary button does not press it.
@@ -302,9 +300,7 @@ fn press_on_return_preserves_button_role_and_leaves_ordinary_buttons_unchanged()
     // press_on_return does not promote the accessibility role to default-button.
     let tree = rt.accessibility_json();
     fn find_by_key<'a>(n: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-        if n["key"].as_str() == Some(key) {
-            return Some(n);
-        }
+        if n["key"].as_str() == Some(key) { return Some(n); }
         n["children"].as_array()?.iter().find_map(|c| find_by_key(c, key))
     }
     let opt = find_by_key(&tree, "opt-in").expect("opt-in button in a11y tree");
@@ -404,9 +400,7 @@ struct KbdOnlyState {
 }
 
 fn kbd_only_view(s: &KbdOnlyState, cx: &mut Cx<KbdOnlyState>) -> El {
-    if s.web_focus {
-        cx.web_focus();
-    }
+    if s.web_focus { cx.web_focus(); }
     let btn = |key: &'static str, label: &'static str| {
         el().key(key)
             .role("button")
@@ -455,7 +449,11 @@ fn kbd_only_view(s: &KbdOnlyState, cx: &mut Cx<KbdOnlyState>) -> El {
                 .keyboard_focus_only()
                 .on_press(|s: &mut KbdOnlyState| s.pressed.push("disabled")),
         )
-        .child(btn("inert-btn", "Inert").keyboard_focus_only().inert());
+        .child(
+            btn("inert-btn", "Inert")
+                .keyboard_focus_only()
+                .inert(),
+        );
     if let Some(kind) = s.modal {
         let mut dialog = col()
             .key(if kind == "first" { "dialog-first" } else { "dialog-auto" })
@@ -464,12 +462,10 @@ fn kbd_only_view(s: &KbdOnlyState, cx: &mut Cx<KbdOnlyState>) -> El {
             .role("dialog")
             .modal(true, |s: &mut KbdOnlyState| s.modal = None);
         dialog = if kind == "first" {
-            dialog
-                .child(btn("modal-first", "Modal First").keyboard_focus_only())
+            dialog.child(btn("modal-first", "Modal First").keyboard_focus_only())
                 .child(btn("modal-second", "Modal Second"))
         } else {
-            dialog
-                .child(btn("modal-first", "Modal First"))
+            dialog.child(btn("modal-first", "Modal First"))
                 .child(btn("modal-auto", "Modal Auto").keyboard_focus_only().autofocus())
         };
         root = root.child(dialog);
@@ -489,9 +485,7 @@ fn click_key<S: 'static>(rt: &mut Runtime<S>, key: &str) {
 fn keyboard_focus_only_click_runs_on_press_without_taking_focus() {
     let mut rt = Runtime::new(KbdOnlyState::default(), kbd_only_view, (300.0, 360.0), Env::new(true, 1.0));
     rt.on_key = Some(|s, ev, _| {
-        if matches!(ev.key, Key::Text(ref t) if t == " ") {
-            s.window_keys += 1;
-        }
+        if matches!(ev.key, Key::Text(ref t) if t == " ") { s.window_keys += 1; }
         false
     });
     rt.frame(0.0);
@@ -560,11 +554,7 @@ fn keyboard_focus_only_click_runs_on_press_without_taking_focus() {
     rt.secondary_down(ne.rect[0] + ne.rect[2] * 0.5, ne.rect[1] + ne.rect[3] * 0.5);
     rt.secondary_up(ne.rect[0] + ne.rect[2] * 0.5, ne.rect[1] + ne.rect[3] * 0.5);
     rt.frame(0.0);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("normal"),
-        "ordinary button still focuses on secondary click under web_focus"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("normal"), "ordinary button still focuses on secondary click under web_focus");
 }
 
 #[test]
@@ -580,17 +570,11 @@ fn keyboard_focus_only_stays_reachable_by_tab_modal_and_a11y() {
     for _ in 0..8 {
         press(&mut rt, Key::Tab);
         if let Some(k) = focused_key(&rt) {
-            if k == "kbd-only" {
-                break;
-            }
+            if k == "kbd-only" { break; }
             visited.push(k);
         }
     }
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("kbd-only"),
-        "Tab must reach keyboard_focus_only (visited {visited:?})"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("kbd-only"), "Tab must reach keyboard_focus_only (visited {visited:?})");
     assert!(rt.kbd.focus.keyboard());
     press(&mut rt, Key::Text(" ".into()));
     assert_eq!(rt.state.pressed, ["kbd-only"]);
@@ -609,9 +593,7 @@ fn keyboard_focus_only_stays_reachable_by_tab_modal_and_a11y() {
     // 2. AccessKit tree exposes role button + Focus action, and Action::Focus focuses it.
     let tree = rt.accessibility_json();
     fn find_by_key<'a>(n: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-        if n["key"].as_str() == Some(key) {
-            return Some(n);
-        }
+        if n["key"].as_str() == Some(key) { return Some(n); }
         n["children"].as_array()?.iter().find_map(|c| find_by_key(c, key))
     }
     let node = find_by_key(&tree, "kbd-only").expect("kbd-only in a11y tree");
@@ -620,27 +602,16 @@ fn keyboard_focus_only_stays_reachable_by_tab_modal_and_a11y() {
     assert!(actions.contains(&"focus"), "keyboard_focus_only must still advertise a11y focus: {actions:?}");
     let ak_tree = rt.accessibility_tree();
     let (id, _) = ak_tree.nodes.iter().find(|(_, n)| n.author_id() == Some("kbd-only")).unwrap();
-    assert!(rt.a11y_action(&ActionRequest {
-        action: Ak::Focus,
-        target_tree: TreeId::ROOT,
-        target_node: *id,
-        data: None
-    }));
+    assert!(rt.a11y_action(&ActionRequest { action: Ak::Focus, target_tree: TreeId::ROOT, target_node: *id, data: None }));
     rt.frame(0.0);
     assert_eq!(focused_key(&rt).as_deref(), Some("kbd-only"), "AccessKit Action::Focus focuses keyboard_focus_only");
 
     // 3. Disabled and inert keyboard_focus_only controls cannot be focused or pressed.
     let inert_node = find_by_key(&tree, "inert-btn").expect("inert-btn in a11y tree");
-    let inert_actions: Vec<&str> =
-        inert_node["actions"].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str()).collect());
+    let inert_actions: Vec<&str> = inert_node["actions"].as_array().map_or(Vec::new(), |a| a.iter().filter_map(|v| v.as_str()).collect());
     assert!(!inert_actions.contains(&"focus"), "inert element must not advertise focus action");
     let (inert_id, _) = ak_tree.nodes.iter().find(|(_, n)| n.author_id() == Some("inert-btn")).unwrap();
-    assert!(!rt.a11y_action(&ActionRequest {
-        action: Ak::Focus,
-        target_tree: TreeId::ROOT,
-        target_node: *inert_id,
-        data: None
-    }));
+    assert!(!rt.a11y_action(&ActionRequest { action: Ak::Focus, target_tree: TreeId::ROOT, target_node: *inert_id, data: None }));
     let before = rt.state.pressed.len();
     click_key(&mut rt, "inert-btn");
     assert_eq!(rt.state.pressed.len(), before, "inert click does not fire on_press");
@@ -660,8 +631,8 @@ fn keyboard_focus_only_stays_reachable_by_tab_modal_and_a11y() {
 
 #[test]
 fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
-    use crate::{Cursor, TextEdit, TextStyle, text_input};
     use accesskit::{Action as Ak, ActionRequest, TreeId};
+    use crate::{Cursor, TextEdit, TextStyle, text_input};
 
     struct State {
         first: TextEdit,
@@ -703,10 +674,7 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
                     .disabled(true)
                     .on_edit(|s: &mut State| &mut s.disabled)
                     .on_input_change(|s: &mut State, _| s.changes.push("disabled"))
-                    .on_input_paste(|s: &mut State, _, _| {
-                        s.pastes.push("disabled");
-                        true
-                    })
+                    .on_input_paste(|s: &mut State, _, _| { s.pastes.push("disabled"); true })
                     .on_submit(|s: &mut State, _| s.submits.push("disabled")),
             )
             .child(
@@ -719,14 +687,18 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
                     .on_edit(|s: &mut State| &mut s.disabled_explicit),
             )
             .child(
-                col().key("disabled-anc").disabled(true).size(200.0, 26.0).child(
-                    text_input(&s.in_disabled_anc, st)
-                        .key("under-disabled-anc")
-                        .label("Under disabled ancestor")
-                        .size(200.0, 26.0)
-                        .on_edit(|s: &mut State| &mut s.in_disabled_anc)
-                        .on_input_change(|s: &mut State, _| s.changes.push("anc")),
-                ),
+                col()
+                    .key("disabled-anc")
+                    .disabled(true)
+                    .size(200.0, 26.0)
+                    .child(
+                        text_input(&s.in_disabled_anc, st)
+                            .key("under-disabled-anc")
+                            .label("Under disabled ancestor")
+                            .size(200.0, 26.0)
+                            .on_edit(|s: &mut State| &mut s.in_disabled_anc)
+                            .on_input_change(|s: &mut State, _| s.changes.push("anc")),
+                    ),
             )
             .child(
                 text_input(&s.aria, st)
@@ -735,15 +707,9 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
                     .size(200.0, 26.0)
                     .aria_disabled(true)
                     .on_edit(|s: &mut State| &mut s.aria)
-                    .on_input_key(|s: &mut State, _, _| {
-                        s.keys_heard.push("aria");
-                        false
-                    })
+                    .on_input_key(|s: &mut State, _, _| { s.keys_heard.push("aria"); false })
                     .on_input_change(|s: &mut State, _| s.changes.push("aria"))
-                    .on_input_paste(|s: &mut State, _, _| {
-                        s.pastes.push("aria");
-                        true
-                    })
+                    .on_input_paste(|s: &mut State, _, _| { s.pastes.push("aria"); true })
                     .on_submit(|s: &mut State, _| s.submits.push("aria")),
             )
             .child(
@@ -845,10 +811,7 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
         rt.key(KeyEvent::from(Key::Text("Z".into())));
         rt.frame(0.0);
         assert_eq!(rt.state.disabled.text, "locked", "typing mutated disabled field (focused={focused_after_click:?})");
-        assert_eq!(
-            rt.state.in_disabled_anc.text, "anc",
-            "typing mutated field under disabled ancestor (focused={focused_after_click:?})"
-        );
+        assert_eq!(rt.state.in_disabled_anc.text, "anc", "typing mutated field under disabled ancestor (focused={focused_after_click:?})");
         rt.key(KeyEvent::from(Key::Backspace));
         rt.key(KeyEvent::from(Key::Delete));
         rt.paste("PASTE");
@@ -866,22 +829,13 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
         let ak_tree = rt.accessibility_tree();
         let (id, node) = ak_tree.nodes.iter().find(|(_, n)| n.author_id() == Some(key)).unwrap();
         assert!(!node.supports_action(Ak::Focus), "{key} must not advertise AccessKit Focus");
-        assert!(!rt.a11y_action(&ActionRequest {
-            action: Ak::Focus,
-            target_tree: TreeId::ROOT,
-            target_node: *id,
-            data: None
-        }));
+        assert!(!rt.a11y_action(&ActionRequest { action: Ak::Focus, target_tree: TreeId::ROOT, target_node: *id, data: None }));
         rt.frame(0.0);
         assert_ne!(focused_key(&rt).as_deref(), Some(key), "AccessKit Focus must not focus {key}");
     }
     rt.update(|s, _| s.disabled.focused = true);
     rt.frame(0.0);
-    assert_ne!(
-        focused_key(&rt).as_deref(),
-        Some("disabled-field"),
-        "edit.focused = true must not focus disabled input"
-    );
+    assert_ne!(focused_key(&rt).as_deref(), Some("disabled-field"), "edit.focused = true must not focus disabled input");
     assert!(!rt.state.disabled.focused, "sync clears edit.focused on disabled input");
     assert_eq!(rt.state.disabled.text, "locked");
     assert_eq!(rt.state.in_disabled_anc.text, "anc");
@@ -893,20 +847,14 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
         rt.key(KeyEvent::from(Key::Tab));
         rt.frame(0.0);
         let k = focused_key(&rt).unwrap_or_default();
-        if visited.first() == Some(&k) {
-            break;
-        }
+        if visited.first() == Some(&k) { break; }
         visited.push(k);
     }
     assert_eq!(visited, ["first", "aria-field", "read-only-field", "grp-a", "dynamic", "after"]);
     // Shift+Tab walks the exact reverse order, skipping disabled inputs too.
     rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } });
     rt.frame(0.0);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("after"),
-        "Shift+Tab wraps from first to after, skipping disabled inputs"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("after"), "Shift+Tab wraps from first to after, skipping disabled inputs");
 
     // 4. Focus-group arrows skip disabled text_input inside the group.
     rt.update(|_, tx| tx.focus("grp-a", true));
@@ -933,12 +881,7 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(rt.state.aria.text, "pending", "aria_disabled input must not accept edits, delete, or paste");
-    assert!(
-        rt.state.changes.is_empty()
-            && rt.state.pastes.is_empty()
-            && rt.state.submits.is_empty()
-            && rt.state.keys_heard.is_empty()
-    );
+    assert!(rt.state.changes.is_empty() && rt.state.pastes.is_empty() && rt.state.submits.is_empty() && rt.state.keys_heard.is_empty());
 
     // 6. Disabling an already focused text_input blurs it, clears edit.focused, and hands focus to the next stop.
     rt.update(|_, tx| tx.focus("dynamic", true));
@@ -975,15 +918,52 @@ fn disabled_text_inputs_cannot_take_focus_edit_or_show_text_cursor() {
     assert_eq!(cursor_of(&mut rt, "first"), Cursor::Text);
     assert_eq!(cursor_of(&mut rt, "read-only-field"), Cursor::Text, "read_only keeps text cursor");
     assert_eq!(cursor_of(&mut rt, "disabled-field"), Cursor::Default, "disabled text_input must not show text cursor");
-    assert_eq!(
-        cursor_of(&mut rt, "under-disabled-anc"),
-        Cursor::Default,
-        "text_input under disabled ancestor must not show text cursor"
-    );
+    assert_eq!(cursor_of(&mut rt, "under-disabled-anc"), Cursor::Default, "text_input under disabled ancestor must not show text cursor");
     assert_eq!(cursor_of(&mut rt, "aria-field"), Cursor::Default, "aria_disabled text_input shows default cursor");
-    assert_eq!(
-        cursor_of(&mut rt, "disabled-explicit"),
-        Cursor::NotAllowed,
-        "explicit cursor on disabled text_input still wins"
-    );
+    assert_eq!(cursor_of(&mut rt, "disabled-explicit"), Cursor::NotAllowed, "explicit cursor on disabled text_input still wins");
+}
+
+// --- Tab into a scrolled view starts where the reader is ---
+
+struct Column;
+
+fn column_view(_: &Column, cx: &mut Cx<Column>) -> El {
+    cx.tab_into_view();
+    col().size(300.0, 200.0)
+        .child(el().key("before").focusable(true).size(80.0, 20.0))
+        .child(col().key("view").w_full().h(100.0).scroll(crate::ScrollSpec { stick_bottom: false })
+            .children((0..20).map(|i| el().key(format!("row{i}")).focusable(true).w_full().h(40.0))))
+        .child(el().key("after").focusable(true).size(80.0, 20.0))
+}
+
+fn scrolled_column() -> Runtime<Column> {
+    let mut rt = Runtime::new(Column, column_view, (300.0, 200.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    // Rows 10 and 11 in view, 12 half.
+    rt.update(|_, tx| tx.scroll_key_to("row10", 0.0));
+    for _ in 0..3 { rt.frame(0.0); }
+    rt
+}
+
+/// A reading column's stops above the paragraph in view are still built: Tab into the column
+/// went to the first of them and scrolled the reader up to it.
+#[test]
+fn tab_into_a_scrolled_view_starts_at_its_first_stop_in_view() {
+    let mut rt = scrolled_column();
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("before"));
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("row10"), "the first stop in view, not row0 above it");
+    press(&mut rt, Key::Tab);
+    assert_eq!(focused_key(&rt).as_deref(), Some("row11"), "inside the view Tab goes on as before");
+}
+
+#[test]
+fn shift_tab_into_a_scrolled_view_starts_at_its_last_stop_in_view() {
+    let mut rt = scrolled_column();
+    rt.update(|_, tx| tx.focus("after", true));
+    rt.frame(0.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("after"));
+    send(&mut rt, Key::Tab, Mods { shift: true, ..Mods::default() });
+    assert_eq!(focused_key(&rt).as_deref(), Some("row12"), "the last stop in view, not row19 below it");
 }

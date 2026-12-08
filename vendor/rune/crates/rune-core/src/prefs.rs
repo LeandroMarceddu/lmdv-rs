@@ -16,18 +16,27 @@
 //! Every `set` and `remove` rewrites the file whole through a temporary file and a rename, so a
 //! crash leaves the old settings or the new, never half. Nothing runs in the background and
 //! nothing watches the file: a second process's changes show up at the next `open`. A file that
-//! doesn't parse is moved to `prefs.json.bad` and the store starts empty. On the web, and where
-//! no config directory can be found, the store is in memory and `is_persistent` says so.
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::atomic::{AtomicU64, Ordering};
+//! doesn't parse is moved to `prefs.json.bad` and the store starts empty.
+//!
+//! On the web the settings are the same JSON in the page's `localStorage`, under the key
+//! `rune.prefs.<app id>`, rewritten whole by every `set` and `remove`; an entry that doesn't
+//! parse is kept under `rune.prefs.<app id>.bad` and the store starts empty. Where there is no
+//! storage (a worker, storage turned off) or no config directory can be found, the store is in
+//! memory and `is_persistent` says so.
 use std::{
     collections::BTreeMap,
     fmt, io,
     path::{Path, PathBuf},
 };
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
+
+mod store;
+
+pub(crate) use store::StringStore;
 
 const FILE: &str = "prefs.json";
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,40 +65,63 @@ impl std::error::Error for PrefsError {}
 #[derive(Debug)]
 pub struct Prefs {
     values: BTreeMap<String, Value>,
-    path: Option<PathBuf>,
+    backend: Backend,
+}
+
+/// Where a store's changes go.
+#[derive(Debug)]
+enum Backend {
+    /// Nowhere: [`Prefs::memory`], or no place to keep them.
+    Memory,
+    /// A JSON file, rewritten whole on each change.
+    File(PathBuf),
+    /// A key in a string store: the page's `localStorage` on the web.
+    Store(store::Keyed),
 }
 
 impl Prefs {
     /// The settings of the app with this id (a reverse-DNS name is conventional), loaded from
     /// its config directory. Slashes and other characters a folder name can't hold become `_`.
+    /// On the web they're kept in the page's `localStorage` instead (see the [module docs](self)).
     pub fn open(app_id: &str) -> Prefs {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(storage) = store::LocalStorage::available() {
+            return Prefs::in_store(Box::new(storage), app_id);
+        }
         match config_dir(|k| std::env::var_os(k)) {
             Some(dir) => Prefs::at(dir.join(sanitize(app_id)).join(FILE)),
             None => Prefs::memory(),
         }
     }
 
+    /// The settings of the app with this id kept in `store` under `rune.prefs.<app id>`: the
+    /// web's `localStorage`, or a stand-in for one in tests.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    pub(crate) fn in_store(store: Box<dyn StringStore + Send + Sync>, app_id: &str) -> Prefs {
+        let keyed = store::Keyed::new(store, app_id);
+        Prefs { values: keyed.load(), backend: Backend::Store(keyed) }
+    }
+
     /// Settings kept in this file, which need not exist yet; its folder is made on the first save.
     pub fn at(path: impl Into<PathBuf>) -> Prefs {
         let path = path.into();
         let values = load(&path);
-        Prefs { values, path: Some(path) }
+        Prefs { values, backend: Backend::File(path) }
     }
 
     /// Settings that live only as long as this value, for tests and headless runs.
-    pub fn memory() -> Prefs {
-        Prefs { values: BTreeMap::new(), path: None }
-    }
+    pub fn memory() -> Prefs { Prefs { values: BTreeMap::new(), backend: Backend::Memory } }
 
     /// The file this store saves to, if it has one.
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        match &self.backend {
+            Backend::File(path) => Some(path),
+            Backend::Memory | Backend::Store(_) => None,
+        }
     }
 
-    /// Whether changes reach a file.
-    pub fn is_persistent(&self) -> bool {
-        self.path.is_some()
-    }
+    /// Whether changes reach a file, or on the web the page's storage.
+    pub fn is_persistent(&self) -> bool { !matches!(self.backend, Backend::Memory) }
 
     /// The value under `key`, or `None` if it is unset or isn't a `T` (a setting written by
     /// another version of the app).
@@ -106,19 +138,19 @@ impl Prefs {
 
     /// Unsets `key` and saves.
     pub fn remove(&mut self, key: &str) -> Result<(), PrefsError> {
-        if self.values.remove(key).is_none() {
-            return Ok(());
-        }
+        if self.values.remove(key).is_none() { return Ok(()); }
         self.save()
     }
 
     /// Whether `key` has a value of any type.
-    pub fn contains(&self, key: &str) -> bool {
-        self.values.contains_key(key)
-    }
+    pub fn contains(&self, key: &str) -> bool { self.values.contains_key(key) }
 
     fn save(&self) -> Result<(), PrefsError> {
-        let Some(path) = &self.path else { return Ok(()) };
+        let path = match &self.backend {
+            Backend::Memory => return Ok(()),
+            Backend::Store(keyed) => return keyed.save(&self.values),
+            Backend::File(path) => path,
+        };
         #[cfg(target_arch = "wasm32")]
         {
             let _ = path;
@@ -137,14 +169,10 @@ fn load(path: &Path) -> BTreeMap<String, Value> {
         Ok(bytes) => bytes,
         Err(_) => return BTreeMap::new(),
     };
-    if let Ok(values) = serde_json::from_slice(&bytes) {
-        return values;
-    }
+    if let Ok(values) = serde_json::from_slice(&bytes) { return values; }
     let mut bad = path.as_os_str().to_owned();
     bad.push(".bad");
-    if std::fs::rename(path, &bad).is_err() {
-        std::fs::write(&bad, &bytes).ok();
-    }
+    if std::fs::rename(path, &bad).is_err() { std::fs::write(&bad, &bytes).ok(); }
     BTreeMap::new()
 }
 
@@ -165,9 +193,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         drop(file);
         rename_replace(&tmp, path)
     })();
-    if result.is_err() {
-        std::fs::remove_file(&tmp).ok();
-    }
+    if result.is_err() { std::fs::remove_file(&tmp).ok(); }
     result
 }
 
@@ -204,18 +230,9 @@ fn rename_replace(tmp: &Path, path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn sanitize(app_id: &str) -> String {
-    let id: String =
-        app_id
-            .trim()
-            .chars()
-            .map(|c| {
-                if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                    '_'
-                } else {
-                    c
-                }
-            })
-            .collect();
+    let id: String = app_id.trim().chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c })
+        .collect();
     let trimmed = id.trim_end_matches(|c: char| c.is_whitespace() || c == '.');
     if trimmed.is_empty() { "app".into() } else { trimmed.to_owned() }
 }
@@ -223,9 +240,7 @@ pub(crate) fn sanitize(app_id: &str) -> String {
 /// The directory app folders live in, from an environment lookup.
 fn config_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
     let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(dir) = set("RUNE_PREFS_DIR") {
-        return Some(dir);
-    }
+    if let Some(dir) = set("RUNE_PREFS_DIR") { return Some(dir); }
     crate::dirs::config_base(&var)
 }
 

@@ -41,14 +41,11 @@ impl Gpu {
                 return None;
             }
         };
-        let required_features = pick.adapter.features()
-            & (wgpu::Features::TIMESTAMP_QUERY | rune_gpu::backend::free_features(&pick.adapter));
+        let required_features = pick.adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | rune_gpu::backend::free_features(&pick.adapter));
         let adapter_limits = pick.adapter.limits();
-        let required_limits = if adapter_limits.max_inter_stage_shader_variables
-            < wgpu::Limits::default().max_inter_stage_shader_variables
+        let required_limits = if adapter_limits.max_inter_stage_shader_variables < wgpu::Limits::default().max_inter_stage_shader_variables
             || adapter_limits.max_color_attachments < wgpu::Limits::default().max_color_attachments
-            || adapter_limits.max_compute_workgroup_storage_size
-                < wgpu::Limits::default().max_compute_workgroup_storage_size
+            || adapter_limits.max_compute_workgroup_storage_size < wgpu::Limits::default().max_compute_workgroup_storage_size
         {
             wgpu::Limits::downlevel_defaults().using_resolution(adapter_limits.clone()).using_alignment(adapter_limits)
         } else {
@@ -82,16 +79,10 @@ impl Gpu {
     /// Fails the test if its device was lost.
     pub(super) fn assert_alive(&self) {
         if rune_gpu::health::removed(&self.device) {
-            panic!(
-                "the GPU device was removed during this test, on {}: nothing it read from the GPU since counts",
-                self.adapter.get_info().name
-            );
+            panic!("the GPU device was removed during this test, on {}: nothing it read from the GPU since counts", self.adapter.get_info().name);
         }
         if let Some(why) = self.lost.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            panic!(
-                "the GPU device was lost during this test ({why}), on {}: nothing it read from the GPU since counts",
-                self.adapter.get_info().name
-            );
+            panic!("the GPU device was lost during this test ({why}), on {}: nothing it read from the GPU since counts", self.adapter.get_info().name);
         }
     }
 
@@ -161,19 +152,10 @@ impl Offscreen {
 
     pub(super) fn copy(&self, encoder: &mut wgpu::CommandEncoder) {
         encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
+            wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo {
                 buffer: &self.buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(self.padded_row),
-                    rows_per_image: Some(self.height),
-                },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.padded_row), rows_per_image: Some(self.height) },
             },
             wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 },
         );
@@ -419,11 +401,7 @@ fn completion_worker_preserves_cpu_gpu_overlap() {
     let time = |bind: &wgpu::BindGroup| {
         let started = rune_core::time::now();
         let index = submit(bind);
-        if gpu
-            .device
-            .poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(Duration::from_secs(5)) })
-            .is_err()
-        {
+        if gpu.device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: Some(Duration::from_secs(5)) }).is_err() {
             gpu.assert_alive();
             panic!("a calibration submission didn't complete in 5 s");
         }
@@ -451,13 +429,7 @@ fn completion_worker_preserves_cpu_gpu_overlap() {
     // beyond the first size's time, or all of it when it is the first size.
     let mut per_chunk = if index == 0 { chunk_alone } else { chunk_alone.saturating_sub(floor).max(chunk_alone / 64) };
     let chunks_most = ((QUEUED_MOST.as_secs_f64() / chunk_alone.as_secs_f64().max(1e-6)) as u32).clamp(1, CHUNKS_MOST);
-    let why = if size == CHUNK {
-        "the full chunk".to_string()
-    } else if software {
-        "a software adapter".to_string()
-    } else {
-        format!("{} us x 4 would pass {} us", chunk_alone.as_micros(), PLANNED_MOST.as_micros())
-    };
+    let why = if size == CHUNK { "the full chunk".to_string() } else if software { "a software adapter".to_string() } else { format!("{} us x 4 would pass {} us", chunk_alone.as_micros(), PLANNED_MOST.as_micros()) };
     eprintln!(
         "overlap probe: on {name}, {} to {} iterations per invocation took {steps:?} us; queueing {size} per invocation ({why}), {} us alone, {} us of it work; at most {chunks_most} queued",
         CHUNK / 64,
@@ -469,9 +441,7 @@ fn completion_worker_preserves_cpu_gpu_overlap() {
     let mut outcomes = Vec::new();
     for planned in [25, 50, 100, 100, 100].map(Duration::from_millis) {
         let planned = planned.min(PLANNED_MOST);
-        let chunks = (planned.as_secs_f64() / per_chunk.as_secs_f64().max(1e-6))
-            .ceil()
-            .clamp(1.0, f64::from(chunks_most)) as u32;
+        let chunks = (planned.as_secs_f64() / per_chunk.as_secs_f64().max(1e-6)).ceil().clamp(1.0, f64::from(chunks_most)) as u32;
         renderer.prepare(&gpu.device, &gpu.queue, &[draw(&surface, [0.0, 0.0, 16.0, 16.0])], (16, 16));
         let probe = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("present lock probe"),
@@ -504,12 +474,7 @@ fn completion_worker_preserves_cpu_gpu_overlap() {
             match completed.try_recv() {
                 Err(TryRecvError::Empty) => {
                     let at = gpu.wait(&completed, Duration::from_secs(30));
-                    (
-                        "overlapped",
-                        at.unwrap_or_else(|| {
-                            panic!("{chunks} submissions planned at {} us never completed", planned.as_micros())
-                        }),
-                    )
+                    ("overlapped", at.unwrap_or_else(|| panic!("{chunks} submissions planned at {} us never completed", planned.as_micros())))
                 }
                 Ok(at) => ("finished by the time the write lock returned", at),
                 Err(TryRecvError::Disconnected) => panic!("the GPU workload's callback was dropped"),
@@ -517,11 +482,7 @@ fn completion_worker_preserves_cpu_gpu_overlap() {
         };
         // A lost device completes its submissions too, which is no overlap.
         gpu.assert_alive();
-        eprintln!(
-            "overlap probe: {chunks} submissions planned at {} us, submit to done {} us, {outcome}",
-            planned.as_micros(),
-            (finished - submitted).as_micros()
-        );
+        eprintln!("overlap probe: {chunks} submissions planned at {} us, submit to done {} us, {outcome}", planned.as_micros(), (finished - submitted).as_micros());
         if outcome == "overlapped" {
             return;
         }
@@ -543,11 +504,7 @@ fn publish(s: &NativeSurface, b: ByteFrame, id: u64, native: bool) {
     s.push_bytes(b, id).unwrap();
 }
 
-on_each_backend!(
-    queued_video_frames_then_readback,
-    queued_video_frames_then_readback_on_metal,
-    queued_video_frames_then_readback_on
-);
+on_each_backend!(queued_video_frames_then_readback, queued_video_frames_then_readback_on_metal, queued_video_frames_then_readback_on);
 fn queued_video_frames_then_readback_on(gpu: Gpu) {
     let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let surfaces: Vec<_> = (0..4).map(|_| NativeSurface::new()).collect();
@@ -608,11 +565,7 @@ fn queued_video_frames_then_readback_on(gpu: Gpu) {
     }
 }
 
-on_each_backend!(
-    video_gpu_colour_sharpness_geometry_and_lifetime,
-    video_gpu_colour_sharpness_geometry_and_lifetime_on_metal,
-    video_gpu_colour_sharpness_geometry_and_lifetime_on
-);
+on_each_backend!(video_gpu_colour_sharpness_geometry_and_lifetime, video_gpu_colour_sharpness_geometry_and_lifetime_on_metal, video_gpu_colour_sharpness_geometry_and_lifetime_on);
 fn video_gpu_colour_sharpness_geometry_and_lifetime_on(gpu: Gpu) {
     // Other renderers (including the parallel burst test) may own native planes.
     // Their lifetime must not affect this renderer's ownership assertions.
@@ -632,7 +585,7 @@ fn video_gpu_colour_sharpness_geometry_and_lifetime_on(gpu: Gpu) {
         for format in [Format::Nv12Video, Format::Nv12Full] {
             for matrix in [Matrix::Bt601, Matrix::Bt709] {
                 for transfer in [Transfer::Srgb, Transfer::Bt709] {
-                    let color = ColorInfo { matrix, transfer };
+                    let color = ColorInfo { matrix, transfer, gamut: ColorGamut::Srgb };
                     for codes in [
                         [16, 128, 128],
                         [235, 128, 128],
@@ -658,7 +611,7 @@ fn video_gpu_colour_sharpness_geometry_and_lifetime_on(gpu: Gpu) {
                         );
                         let pixels = render(&gpu, &mut renderer, &[draw(&surface, [0.0, 0.0, 8.0, 8.0])], (8, 8));
                         let reference = nv12_reference(codes[0], codes[1], codes[2], format, color).map(srgb);
-                        for pixel in pixels.chunks_exact(4) {
+                        for pixel in pixels.as_chunks::<4>().0 {
                             for c in 0..3 {
                                 assert!(
                                     pixel[c].abs_diff(reference[c]) <= 1,
@@ -802,11 +755,7 @@ fn assert_row_reversed(mirrored: &[u8], plain: &[u8], size: (u32, u32), what: &s
     }
 }
 
-on_each_backend!(
-    mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame,
-    mirrored_video_on_metal,
-    mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on
-);
+on_each_backend!(mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame, mirrored_video_on_metal, mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on);
 fn mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on(gpu: Gpu) {
     let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let mut id = 0;
@@ -827,11 +776,7 @@ fn mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on(gp
             for y in 0..4 {
                 for x in origin..origin + 8 {
                     let expected = src[(y * 8 + (7 - (x - origin))) as usize];
-                    assert_eq!(
-                        pixel(&p, node_w, x, y),
-                        expected,
-                        "native={native} 1:1 mirror at ({x},{y}) in {node_w}"
-                    );
+                    assert_eq!(pixel(&p, node_w, x, y), expected, "native={native} 1:1 mirror at ({x},{y}) in {node_w}");
                 }
             }
         }
@@ -852,7 +797,7 @@ fn mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on(gp
         let (w, h) = (8u32, 4u32);
         let luma: Vec<u8> = (0..w * h).map(|i| (16 + i * 6) as u8).collect();
         let chroma: Vec<u8> = (0..w * h / 4).flat_map(|i| [(40 + i * 20) as u8, (200 - i * 18) as u8]).collect();
-        let color = ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb };
+        let color = ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb, gamut: ColorGamut::Srgb };
         publish_next(ByteFrame {
             width: w,
             height: h,
@@ -870,10 +815,7 @@ fn mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on(gp
                         .map(srgb);
                 let got = pixel(&p, w, x, y);
                 for i in 0..3 {
-                    assert!(
-                        got[i].abs_diff(reference[i]) <= 1,
-                        "native={native} NV12 ({x},{y}): {got:?} != {reference:?}"
-                    );
+                    assert!(got[i].abs_diff(reference[i]) <= 1, "native={native} NV12 ({x},{y}): {got:?} != {reference:?}");
                 }
             }
         }
@@ -936,16 +878,8 @@ fn mirrored_video_is_exact_cropped_centred_and_toggles_without_a_new_frame_on(gp
     assert_eq!(surface.latest().unwrap().id, 1, "no new frame was pushed");
 }
 
-const ORIENTS: [[i8; 4]; 8] = [
-    [1, 0, 0, 1],
-    [-1, 0, 0, 1],
-    [1, 0, 0, -1],
-    [-1, 0, 0, -1],
-    [0, 1, 1, 0],
-    [0, -1, 1, 0],
-    [0, 1, -1, 0],
-    [0, -1, -1, 0],
-];
+const ORIENTS: [[i8; 4]; 8] =
+    [[1, 0, 0, 1], [-1, 0, 0, 1], [1, 0, 0, -1], [-1, 0, 0, -1], [0, 1, 1, 0], [0, -1, 1, 0], [0, 1, -1, 0], [0, -1, -1, 0]];
 
 /// The buffer pixel an upright pixel shows, by rotating about the centre.
 fn buffer_pixel(o: Orient, [w, h]: [u32; 2], x: u32, y: u32) -> (u32, u32) {
@@ -1003,11 +937,7 @@ fn orientations_come_from_quarter_turn_transforms_only() {
 
 // A buffer drawn with an orientation equals the same picture turned upright on the CPU, for
 // every quarter turn and flip, at 1:1, magnified and shrunk, BGRA and NV12.
-on_each_backend!(
-    oriented_frames_draw_like_frames_turned_upright,
-    oriented_frames_on_metal,
-    oriented_frames_draw_like_frames_turned_upright_on
-);
+on_each_backend!(oriented_frames_draw_like_frames_turned_upright, oriented_frames_on_metal, oriented_frames_draw_like_frames_turned_upright_on);
 fn oriented_frames_draw_like_frames_turned_upright_on(gpu: Gpu) {
     let mut renderer = SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let mut id = 0;
@@ -1037,11 +967,7 @@ fn oriented_frames_draw_like_frames_turned_upright_on(gpu: Gpu) {
 // A portrait clip stored sideways (display matrix rotate=90): its player buffers, drawn with
 // the track's orientation, match the upright poster AVFoundation decodes, quadrant by quadrant.
 #[cfg(target_os = "macos")]
-on_each_backend!(
-    rotated_clip_buffers_draw_upright_like_its_poster,
-    rotated_clip_on_metal,
-    rotated_clip_buffers_draw_upright_like_its_poster_on
-);
+on_each_backend!(rotated_clip_buffers_draw_upright_like_its_poster, rotated_clip_on_metal, rotated_clip_buffers_draw_upright_like_its_poster_on);
 #[cfg(target_os = "macos")]
 fn rotated_clip_buffers_draw_upright_like_its_poster_on(gpu: Gpu) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune/tests/fixtures/quadrants-rot90.mp4");
@@ -1064,10 +990,7 @@ fn rotated_clip_buffers_draw_upright_like_its_poster_on(gpu: Gpu) {
             for (qx, qy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (x, y) = ((qx * 16 + 8) / scale, (qy * 32 + 16) / scale);
                 let (g, r) = (pixel(&got, w, x, y), pixel(&want, w, x, y));
-                assert!(
-                    g.iter().zip(r).all(|(g, r)| g.abs_diff(r) <= 8),
-                    "native={native} 1/{scale} quadrant ({qx},{qy}): {g:?} != {r:?}"
-                );
+                assert!(g.iter().zip(r).all(|(g, r)| g.abs_diff(r) <= 8), "native={native} 1/{scale} quadrant ({qx},{qy}): {g:?} != {r:?}");
                 colours.push(r);
             }
             colours.dedup();

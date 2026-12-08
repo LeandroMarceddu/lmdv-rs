@@ -62,12 +62,7 @@ fn instance_word_indices_match_field_offsets() {
 #[test]
 fn wgsl_uniform_and_storage_layouts_match_rust() {
     use crate::gpu::springs;
-    use wgpu::naga::{
-        Module, TypeInner,
-        front::wgsl,
-        proc::Layouter,
-        valid::{Capabilities, ValidationFlags, Validator},
-    };
+    use wgpu::naga::{Module, TypeInner, front::wgsl, proc::Layouter, valid::{Capabilities, ValidationFlags, Validator}};
 
     let parse = |label: &str, source: &str| -> (Module, Layouter) {
         let module = wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
@@ -79,22 +74,21 @@ fn wgsl_uniform_and_storage_layouts_match_rust() {
         (module, layouter)
     };
 
-    let check_struct =
-        |label: &str, module: &Module, layouter: &Layouter, name: &str, size: usize, expected: &[(&str, usize)]| {
-            let (handle, ty) = module
-                .types
-                .iter()
-                .find(|(_, t)| t.name.as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("{label}: WGSL struct {name} not found"));
-            assert_eq!(layouter[handle].size as usize, size, "{label} {name} size");
-            let TypeInner::Struct { members, span } = &ty.inner else { panic!("{label}: {name} is not a struct") };
-            assert_eq!(*span as usize, size, "{label} {name} span");
-            assert_eq!(members.len(), expected.len(), "{label} {name} member count");
-            for (member, &(field, offset)) in members.iter().zip(expected) {
-                assert_eq!(member.name.as_deref(), Some(field), "{label} {name}.{field} name");
-                assert_eq!(member.offset as usize, offset, "{label} {name}.{field} offset");
-            }
-        };
+    let check_struct = |label: &str, module: &Module, layouter: &Layouter, name: &str, size: usize, expected: &[(&str, usize)]| {
+        let (handle, ty) = module
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("{label}: WGSL struct {name} not found"));
+        assert_eq!(layouter[handle].size as usize, size, "{label} {name} size");
+        let TypeInner::Struct { members, span } = &ty.inner else { panic!("{label}: {name} is not a struct") };
+        assert_eq!(*span as usize, size, "{label} {name} span");
+        assert_eq!(members.len(), expected.len(), "{label} {name} member count");
+        for (member, &(field, offset)) in members.iter().zip(expected) {
+            assert_eq!(member.name.as_deref(), Some(field), "{label} {name}.{field} name");
+            assert_eq!(member.offset as usize, offset, "{label} {name}.{field} offset");
+        }
+    };
 
     let globals_fields: &[(&str, usize)] = &[
         ("viewport", offset_of!(Globals, viewport)),
@@ -138,26 +132,12 @@ fn wgsl_uniform_and_storage_layouts_match_rust() {
     check_struct("WINDFOIL", &windfoil, &windfoil_layout, "Globals", size_of::<Globals>(), globals_fields);
 
     let (bd_blur, bd_blur_layout) = parse("backdrop_blur.wgsl", backdrop_blur::BLUR_WGSL);
-    check_struct(
-        "backdrop_blur.wgsl",
-        &bd_blur,
-        &bd_blur_layout,
-        "Level",
-        size_of::<backdrop_blur::Level>(),
-        level_fields,
-    );
+    check_struct("backdrop_blur.wgsl", &bd_blur, &bd_blur_layout, "Level", size_of::<backdrop_blur::Level>(), level_fields);
 
     let composite_src = backdrop_blur::composite_wgsl();
     let (bd_comp, bd_comp_layout) = parse("backdrop_composite.wgsl", &composite_src);
     check_struct("backdrop_composite.wgsl", &bd_comp, &bd_comp_layout, "Globals", size_of::<Globals>(), globals_fields);
-    check_struct(
-        "backdrop_composite.wgsl",
-        &bd_comp,
-        &bd_comp_layout,
-        "Level",
-        size_of::<backdrop_blur::Level>(),
-        level_fields,
-    );
+    check_struct("backdrop_composite.wgsl", &bd_comp, &bd_comp_layout, "Level", size_of::<backdrop_blur::Level>(), level_fields);
 
     let (lb, lb_layout) = parse("layer_blur.wgsl", layer_blur::WGSL);
     check_struct("layer_blur.wgsl", &lb, &lb_layout, "Uniforms", size_of::<layer_blur::Uniforms>(), layer_blur_fields);
@@ -304,163 +284,32 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
     let mut cases: Vec<(&str, Instance, bool)> = vec![
         // (name, instance, cpu_paintable)
         ("rect_plain", base(Kind::Rect, [30.3, 40.7, 50.0, 30.0]), true),
-        (
-            "rect_border_soft",
-            Instance {
-                params: [3.0, KIND_RECT, 2.0, 1.0],
-                radii: [8.0; 4],
-                ..base(Kind::Rect, [40.0, 40.0, 60.0, 40.0])
-            },
-            true,
-        ),
-        (
-            "rect_clipped",
-            Instance { clip: [45.2, 48.6, 82.4, 70.1], ..base(Kind::Rect, [30.0, 40.0, 80.0, 50.0]) },
-            true,
-        ),
+        ("rect_border_soft", Instance { params: [3.0, KIND_RECT, 2.0, 1.0], radii: [8.0; 4], ..base(Kind::Rect, [40.0, 40.0, 60.0, 40.0]) }, true),
+        ("rect_clipped", Instance { clip: [45.2, 48.6, 82.4, 70.1], ..base(Kind::Rect, [30.0, 40.0, 80.0, 50.0]) }, true),
         // Banded border ring (top band via uv.z < 0).
-        (
-            "rect_banded",
-            Instance {
-                params: [2.0, KIND_RECT, 0.0, 1.0],
-                uv: [-1.0, -1.0, -101.0, 6.0],
-                ..base(Kind::Rect, [50.0, 60.0, 100.0, 80.0])
-            },
-            true,
-        ),
-        (
-            "shadow_plain",
-            Instance {
-                params: [0.0, KIND_SHADOW, 6.0, 1.0],
-                radii: [8.0; 4],
-                ..base(Kind::Shadow, [60.0, 60.0, 80.0, 50.0])
-            },
-            true,
-        ),
-        (
-            "shadow_hole",
-            Instance {
-                params: [0.0, KIND_SHADOW, 5.0, 1.0],
-                uv: [10.0, 10.0, 40.0, 20.0],
-                ..base(Kind::Shadow, [60.0, 60.0, 80.0, 50.0])
-            },
-            true,
-        ),
+        ("rect_banded", Instance { params: [2.0, KIND_RECT, 0.0, 1.0], uv: [-1.0, -1.0, -101.0, 6.0], ..base(Kind::Rect, [50.0, 60.0, 100.0, 80.0]) }, true),
+        ("shadow_plain", Instance { params: [0.0, KIND_SHADOW, 6.0, 1.0], radii: [8.0; 4], ..base(Kind::Shadow, [60.0, 60.0, 80.0, 50.0]) }, true),
+        ("shadow_hole", Instance { params: [0.0, KIND_SHADOW, 5.0, 1.0], uv: [10.0, 10.0, 40.0, 20.0], ..base(Kind::Shadow, [60.0, 60.0, 80.0, 50.0]) }, true),
         // Banded shadow (right strip via uv.z < 0).
-        (
-            "shadow_banded",
-            Instance {
-                params: [0.0, KIND_SHADOW, 6.0, 1.0],
-                uv: [90.0, -19.0, -119.0, 99.0],
-                ..base(Kind::Shadow, [40.0, 50.0, 100.0, 80.0])
-            },
-            true,
-        ),
+        ("shadow_banded", Instance { params: [0.0, KIND_SHADOW, 6.0, 1.0], uv: [90.0, -19.0, -119.0, 99.0], ..base(Kind::Shadow, [40.0, 50.0, 100.0, 80.0]) }, true),
         ("glyph_upright", Instance { uv: [0.0, 0.0, 0.0, 0.0], ..base(Kind::Glyph, [70.0, 70.0, 16.0, 16.0]) }, true),
         ("glyph_scaled", Instance { uv: [0.0, 0.0, 16.0, 16.0], ..base(Kind::Glyph, [70.2, 70.8, 32.0, 12.0]) }, true),
-        (
-            "inset_sharp",
-            Instance { params: [3.0, KIND_INSET, 0.0, 1.0], ..base(Kind::Inset, [50.0, 50.0, 60.0, 40.0]) },
-            true,
-        ),
-        (
-            "inset_blur",
-            Instance {
-                params: [2.0, KIND_INSET, 4.0, 1.0],
-                uv: [2.0, 2.0, 0.0, 0.0],
-                ..base(Kind::Inset, [50.0, 50.0, 60.0, 40.0])
-            },
-            true,
-        ),
-        (
-            "gradient_fill",
-            Instance {
-                uv: [0.1, 0.2, 0.9, 1.0],
-                params: [0.0, KIND_GRADIENT, 1.5, 1.0],
-                ..base(Kind::Gradient, [30.0, 30.0, 50.0, 50.0])
-            },
-            true,
-        ),
-        (
-            "segment_round",
-            Instance {
-                radii: [40.0, 40.0, 110.0, 85.0],
-                params: [3.0, KIND_SEGMENT, 1.0, 1.0],
-                ..base(Kind::Segment, [36.0, 36.0, 78.0, 53.0])
-            },
-            true,
-        ),
-        (
-            "triangle",
-            Instance {
-                radii: [50.0, 40.0, 120.0, 60.0],
-                uv: [70.0, 110.0, 0.0, 0.0],
-                params: [7.0, KIND_TRIANGLE, 0.0, 1.0],
-                ..base(Kind::Triangle, [50.0, 40.0, 70.0, 70.0])
-            },
-            true,
-        ),
-        (
-            "image",
-            Instance {
-                params: [placed.page as f32, KIND_IMAGE, 0.0, 1.0],
-                uv: [placed.rect[0] as f32, placed.rect[1] as f32, placed.rect[2] as f32, placed.rect[3] as f32],
-                ..base(Kind::Image, [80.0, 80.0, 24.0, 24.0])
-            },
-            true,
-        ),
-        (
-            "dashed",
-            Instance {
-                params: [3.0, KIND_DASHED, 0.5, 1.0],
-                uv: [6.0, 4.0, 0.0, 0.0],
-                ..base(Kind::Dashed, [40.0, 40.0, 80.0, 60.0])
-            },
-            true,
-        ),
-        (
-            "radial",
-            Instance {
-                params: [0.0, KIND_RADIAL, 1.0, 1.0],
-                uv: [40.0, 30.0, 40.0, 30.0],
-                ..base(Kind::Radial, [40.0, 40.0, 80.0, 60.0])
-            },
-            true,
-        ),
-        (
-            "linear_angle",
-            Instance {
-                params: [0.0, KIND_RADIAL, 1.0, 1.0],
-                uv: [0.01, 0.005, 0.0, 0.0],
-                ..base(Kind::Radial, [40.0, 40.0, 80.0, 60.0])
-            },
-            true,
-        ),
+        ("inset_sharp", Instance { params: [3.0, KIND_INSET, 0.0, 1.0], ..base(Kind::Inset, [50.0, 50.0, 60.0, 40.0]) }, true),
+        ("inset_blur", Instance { params: [2.0, KIND_INSET, 4.0, 1.0], uv: [2.0, 2.0, 0.0, 0.0], ..base(Kind::Inset, [50.0, 50.0, 60.0, 40.0]) }, true),
+        ("gradient_fill", Instance { uv: [0.1, 0.2, 0.9, 1.0], params: [0.0, KIND_GRADIENT, 1.5, 1.0], ..base(Kind::Gradient, [30.0, 30.0, 50.0, 50.0]) }, true),
+        ("segment_round", Instance { radii: [40.0, 40.0, 110.0, 85.0], params: [3.0, KIND_SEGMENT, 1.0, 1.0], ..base(Kind::Segment, [36.0, 36.0, 78.0, 53.0]) }, true),
+        ("triangle", Instance { radii: [50.0, 40.0, 120.0, 60.0], uv: [70.0, 110.0, 0.0, 0.0], params: [7.0, KIND_TRIANGLE, 0.0, 1.0], ..base(Kind::Triangle, [50.0, 40.0, 70.0, 70.0]) }, true),
+        ("image", Instance { params: [placed.page as f32, KIND_IMAGE, 0.0, 1.0], uv: [placed.rect[0] as f32, placed.rect[1] as f32, placed.rect[2] as f32, placed.rect[3] as f32], ..base(Kind::Image, [80.0, 80.0, 24.0, 24.0]) }, true),
+        ("dashed", Instance { params: [3.0, KIND_DASHED, 0.5, 1.0], uv: [6.0, 4.0, 0.0, 0.0], ..base(Kind::Dashed, [40.0, 40.0, 80.0, 60.0]) }, true),
+        ("radial", Instance { params: [0.0, KIND_RADIAL, 1.0, 1.0], uv: [40.0, 30.0, 40.0, 30.0], ..base(Kind::Radial, [40.0, 40.0, 80.0, 60.0]) }, true),
+        ("linear_angle", Instance { params: [0.0, KIND_RADIAL, 1.0, 1.0], uv: [0.01, 0.005, 0.0, 0.0], ..base(Kind::Radial, [40.0, 40.0, 80.0, 60.0]) }, true),
+        ("conic", Instance { params: [0.0, KIND_RADIAL, 1.0, 1.0], uv: [40.0, 30.0, -1.0, 0.5], ..base(Kind::Radial, [40.0, 40.0, 80.0, 60.0]) }, true),
         ("layer_plain", Instance::begin_layer([40.0, 50.0, 80.0, 60.0], NO_CLIP, LayerSpec::default()), false),
-        (
-            "layer_turned",
-            Instance::begin_layer([60.0, 60.0, 80.0, 40.0], NO_CLIP, LayerSpec::default()).turned(0.6, [100.0, 80.0]),
-            false,
-        ),
+        ("layer_turned", Instance::begin_layer([60.0, 60.0, 80.0, 40.0], NO_CLIP, LayerSpec::default()).turned(0.6, [100.0, 80.0]), false),
         ("layer_end", Instance::end_layer(), false),
-        (
-            "effect_bleed0",
-            Instance { params: [0.0, KIND_EFFECT, 0.0, 1.0], ..base(Kind::Effect, [60.0, 60.0, 40.0, 30.0]) },
-            false,
-        ),
-        (
-            "effect_bleed16",
-            Instance { params: [0.0, KIND_EFFECT, 16.0, 1.0], ..base(Kind::Effect, [60.0, 60.0, 40.0, 30.0]) },
-            false,
-        ),
-        (
-            "backdrop_blur",
-            Instance {
-                params: [12.0, KIND_BACKDROP_BLUR, 0.0, 1.0],
-                ..base(Kind::BackdropBlur, [50.0, 50.0, 70.0, 50.0])
-            },
-            false,
-        ),
+        ("effect_bleed0", Instance { params: [0.0, KIND_EFFECT, 0.0, 1.0], ..base(Kind::Effect, [60.0, 60.0, 40.0, 30.0]) }, false),
+        ("effect_bleed16", Instance { params: [0.0, KIND_EFFECT, 16.0, 1.0], ..base(Kind::Effect, [60.0, 60.0, 40.0, 30.0]) }, false),
+        ("backdrop_blur", Instance { params: [12.0, KIND_BACKDROP_BLUR, 0.0, 1.0], ..base(Kind::BackdropBlur, [50.0, 50.0, 70.0, 50.0]) }, false),
     ];
 
     // Spread of rotated glyphs across angles and aspect ratios.
@@ -472,8 +321,7 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
         ("glyph_rot_tall", [80.0, 80.0, 12.0, 40.0], 1.1),
         ("glyph_rot_clipped", [80.0, 80.0, 40.0, 12.0], 0.4),
     ] {
-        let mut inst =
-            Instance { params: [angle, KIND_GLYPH, 0.0, 1.0], uv: [0.0, 0.0, 16.0, 16.0], ..base(Kind::Glyph, rect) };
+        let mut inst = Instance { params: [angle, KIND_GLYPH, 0.0, 1.0], uv: [0.0, 0.0, 16.0, 16.0], ..base(Kind::Glyph, rect) };
         if label == "glyph_rot_clipped" {
             inst.clip = [85.0, 75.0, 115.0, 98.0];
         }
@@ -486,18 +334,13 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
         let exact_vs = shader_exact_pixels(inst, w, h);
         let pb = inst.pixel_bounds(w, h);
         assert!(contains(pb, exact_vs), "{name}: pixel_bounds {pb:?} missed base_vs exact {exact_vs:?}");
-        assert_eq!(
-            cpu_boot::bin::pixel_bounds(inst, w, h),
-            pb,
-            "{name}: bin::pixel_bounds delegates to Instance::pixel_bounds"
-        );
+        assert_eq!(cpu_boot::bin::pixel_bounds(inst, w, h), pb, "{name}: bin::pixel_bounds delegates to Instance::pixel_bounds");
 
         // Ground truth from actual CPU rasterized pixels.
         let mut painted_box = [0i32; 4];
         if *paintable {
             let mut buf = vec![0u8; (w * h * 4) as usize];
-            let scene =
-                cpu_boot::Scene::new(std::slice::from_ref(inst), &atlas, &images, (w as u32, h as u32), [0.0; 4]);
+            let scene = cpu_boot::Scene::new(std::slice::from_ref(inst), &atlas, &images, (w as u32, h as u32), [0.0; 4]);
             cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut buf, w as u32, h as u32), 1)
                 .unwrap_or_else(|e| panic!("{name}: cpu_boot::paint failed: {e:?}"));
             let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
@@ -530,12 +373,10 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
             let target_exact = match inst.kind() {
                 Some(Kind::Effect) => {
                     let g = inst.params[2] + 1.0;
-                    [
-                        (inst.rect[0] - g).max(inst.clip[0]).max(0.0).floor() as i32,
-                        (inst.rect[1] - g).max(inst.clip[1]).max(0.0).floor() as i32,
-                        (inst.rect[0] + inst.rect[2] + g).min(inst.clip[2]).min(w as f32).ceil() as i32,
-                        (inst.rect[1] + inst.rect[3] + g).min(inst.clip[3]).min(h as f32).ceil() as i32,
-                    ]
+                    [(inst.rect[0] - g).max(inst.clip[0]).max(0.0).floor() as i32,
+                     (inst.rect[1] - g).max(inst.clip[1]).max(0.0).floor() as i32,
+                     (inst.rect[0] + inst.rect[2] + g).min(inst.clip[2]).min(w as f32).ceil() as i32,
+                     (inst.rect[1] + inst.rect[3] + g).min(inst.clip[3]).min(h as f32).ceil() as i32]
                 }
                 Some(Kind::BackdropBlur) => [
                     (inst.rect[0] - 1.0).max(inst.clip[0]).max(0.0).floor() as i32,
@@ -559,16 +400,8 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
             let (plans, _) = cpu_boot::bin::plan_layers(&stream, (w as u32, h as u32));
             assert_eq!(plans.len(), 1, "{name}: one planned layer");
             assert_eq!(plans[0].bounds, lb_px, "{name}: cpu_boot plan_layers bounds match Instance::layer_bounds");
-            assert!(
-                contains(plans[0].bounds, target_exact),
-                "{name}: cpu_boot plan_layers {:?} missed exact {target_exact:?}",
-                plans[0].bounds
-            );
-            assert!(
-                contains(plans[0].bounds, painted_box),
-                "{name}: cpu_boot plan_layers {:?} missed CPU-painted {painted_box:?}",
-                plans[0].bounds
-            );
+            assert!(contains(plans[0].bounds, target_exact), "{name}: cpu_boot plan_layers {:?} missed exact {target_exact:?}", plans[0].bounds);
+            assert!(contains(plans[0].bounds, painted_box), "{name}: cpu_boot plan_layers {:?} missed CPU-painted {painted_box:?}", plans[0].bounds);
 
             let old_lb = old_layer_bounds(inst);
             let old_px = [
@@ -584,14 +417,8 @@ fn instance_bounds_contain_exact_drawn_pixels_across_all_kinds() {
         }
     }
 
-    assert!(
-        tighter_layer_sites.contains(&"rect_banded"),
-        "expected tighter layer bounds on banded rect: {tighter_layer_sites:?}"
-    );
-    assert!(
-        tighter_layer_sites.contains(&"shadow_banded"),
-        "expected tighter layer bounds on banded shadow: {tighter_layer_sites:?}"
-    );
+    assert!(tighter_layer_sites.contains(&"rect_banded"), "expected tighter layer bounds on banded rect: {tighter_layer_sites:?}");
+    assert!(tighter_layer_sites.contains(&"shadow_banded"), "expected tighter layer bounds on banded shadow: {tighter_layer_sites:?}");
 
     // A clipped-away child inside an isolated layer must not pull `plan_layers` bounds outward.
     let clipped_away = Instance { clip: [200.0, 200.0, 220.0, 220.0], ..base(Kind::Rect, [10.0, 10.0, 20.0, 20.0]) };
@@ -677,10 +504,7 @@ fn from_f32_and_bounds_handle_edge_floats_and_nans() {
     let ref_pixel_bounds = |i: &Instance, w: i32, h: i32| -> [i32; 4] {
         let Some([mut x0, mut y0, mut x1, mut y1]) = i.quad_bounds() else { return [0; 4] };
         if i.kind() == Some(Kind::Glyph) && i.params[0] != 0.0 {
-            x0 -= 1.0;
-            y0 -= 1.0;
-            x1 += 1.0;
-            y1 += 1.0;
+            x0 -= 1.0; y0 -= 1.0; x1 += 1.0; y1 += 1.0;
         }
         let first = |v: f32| (v - 0.5).ceil();
         let c = i.clip;
@@ -688,9 +512,7 @@ fn from_f32_and_bounds_handle_edge_floats_and_nans() {
         let py0 = first(y0).max((c[1] - 0.5).floor()).max(0.0);
         let px1 = first(x1).min((c[2] + 0.5).ceil()).min(w as f32);
         let py1 = first(y1).min((c[3] + 0.5).ceil()).min(h as f32);
-        if !(px1 > px0 && py1 > py0) {
-            return [0; 4];
-        }
+        if !(px1 > px0 && py1 > py0) { return [0; 4]; }
         [px0 as i32, py0 as i32, px1 as i32, py1 as i32]
     };
 
@@ -704,41 +526,41 @@ fn from_f32_and_bounds_handle_edge_floats_and_nans() {
         [f32::NAN, 10.0, 100.0, f32::NAN],
     ];
     for clip in clips {
-        for rect in
-            [[10.3, 12.7, 30.0, 20.0], [0.2, 0.3, 10.0, 10.0], [35.0, 35.0, 50.0, 40.0], [f32::NAN, 10.0, 20.0, 20.0]]
-        {
+        for rect in [[10.3, 12.7, 30.0, 20.0], [0.2, 0.3, 10.0, 10.0], [35.0, 35.0, 50.0, 40.0], [f32::NAN, 10.0, 20.0, 20.0]] {
             for kind in [KIND_RECT, KIND_SHADOW, KIND_GLYPH, KIND_LAYER, KIND_LAYER_END, KIND_EFFECT, 14.0, -1.0] {
                 let inst = Instance { rect, clip, params: [0.0, kind, 2.0, 1.0], ..Instance::zeroed() };
-                assert_eq!(
-                    inst.pixel_bounds(256, 256),
-                    ref_pixel_bounds(&inst, 256, 256),
-                    "clip={clip:?} rect={rect:?} kind={kind}"
-                );
+                assert_eq!(inst.pixel_bounds(256, 256), ref_pixel_bounds(&inst, 256, 256), "clip={clip:?} rect={rect:?} kind={kind}");
             }
         }
     }
 }
 
 #[test]
-fn kind_runs_matches_reference_across_valid_none_and_out_of_bounds_spans() {
-    let reference = |kinds: &[Option<Kind>], span: std::ops::Range<u32>| -> Vec<std::ops::Range<u32>> {
+fn pipeline_runs_matches_reference_across_valid_unknown_and_out_of_bounds_spans() {
+    use super::draw::{RunKind, RunPipeline, pipeline_runs};
+    let reference = |kinds: &[RunKind], span: std::ops::Range<u32>, pinned: [bool; 3], lcd: bool| -> Vec<(std::ops::Range<u32>, RunPipeline)> {
+        let slot = |at: u32| kinds.get(at as usize).copied().unwrap_or(RunKind::Unknown).pipeline(pinned, lcd);
         let mut at = span.start;
         let mut out = Vec::new();
         while at < span.end {
-            let kind = kinds.get(at as usize).copied();
+            let first = slot(at);
             let start = at;
-            while at < span.end && kinds.get(at as usize).copied() == kind {
-                at += 1;
-            }
-            out.push(start..at);
+            while at < span.end && slot(at) == first { at += 1; }
+            out.push((start..at, first));
         }
         out
     };
-    let kinds =
-        [Some(Kind::Rect), Some(Kind::Rect), Some(Kind::Glyph), None, None, Some(Kind::Shadow), Some(Kind::Rect), None];
-    for span in [0..0, 0..1, 0..8, 2..6, 3..5, 6..12, 8..12, 10..10] {
-        let got: Vec<_> = kind_runs(&kinds, span.clone()).collect();
-        assert_eq!(got, reference(&kinds, span.clone()), "span {span:?}");
+    let kinds = [
+        RunKind::Rect, RunKind::Rect, RunKind::GrayGlyph, RunKind::LcdGlyph, RunKind::Unknown,
+        RunKind::Shadow, RunKind::Other, RunKind::Rect, RunKind::Unknown,
+    ];
+    for lcd in [false, true] {
+        for pinned in [[true, true, true], [true, true, false], [true, false, false], [false, false, false]] {
+            for span in [0..0, 0..1, 0..9, 2..7, 3..6, 7..13, 9..13, 11..11] {
+                let got: Vec<_> = pipeline_runs(&kinds, span.clone(), pinned, lcd).collect();
+                assert_eq!(got, reference(&kinds, span.clone(), pinned, lcd), "lcd={lcd} pinned={pinned:?} span={span:?}");
+            }
+        }
     }
 }
 
@@ -758,7 +580,11 @@ fn gpu_spring_opacity_folding_matches_cpu_across_all_kinds() {
 
     let mut images = crate::pixels::ImageAtlas::default();
     let px = crate::Pixels::new();
-    px.set(4, 4, (0..16u8).flat_map(|i| [220, i.wrapping_mul(15), 80, 255]).collect());
+    px.set(
+        4,
+        4,
+        (0..16u8).flat_map(|i| [220, i.wrapping_mul(15), 80, 255]).collect(),
+    );
     let placed = images.place(&px, [24.0, 24.0]).expect("place test image");
 
     // Non-overlapping grid covering every primitive kind a GPU spring can drive.
@@ -973,10 +799,8 @@ fn gpu_spring_opacity_folding_matches_cpu_across_all_kinds() {
             );
 
             if srgb_blend {
-                let half = cpu_boot::HalfRounding::of_vendor(gpu.adapter.get_info().vendor);
                 let scene = cpu_boot::Scene::new(&cpu_folded, &atlas, &images, (w, h), clear)
-                    .srgb_blend(true)
-                    .half_rounding(half);
+                    .srgb_blend(true);
                 let mut boot = vec![0u8; (w * h * 4) as usize];
                 cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut boot, w, h), 1).expect("cpu_boot paints");
                 let d = cpu_boot::drift(
@@ -1020,6 +844,7 @@ fn shader_consts_and_clip_radii_invariants() {
     assert_eq!(sc::IMAGE_FLAG_PREMULTIPLIED, 1);
     assert_eq!(sc::IMAGE_FLAG_TINT, 2);
     assert_eq!(sc::IMAGE_FLAG_NEAREST, 4);
+    assert_eq!(sc::IMAGE_FLAG_DISPLAY_P3, 8);
     assert_eq!(sc::IMAGE_WRAP_EXTEND, 2);
     assert_eq!(sc::IMAGE_WRAP_REPEAT, 3);
     assert_eq!(sc::IMAGE_WRAP_MIRROR, 4);
@@ -1065,10 +890,7 @@ fn wgsl_generated_constants_match_naga_ir() {
         let mut neg = false;
         loop {
             match &m.global_expressions[h] {
-                Expression::Unary { op: UnaryOperator::Negate, expr } => {
-                    neg = !neg;
-                    h = *expr;
-                }
+                Expression::Unary { op: UnaryOperator::Negate, expr } => { neg = !neg; h = *expr; }
                 Expression::Literal(Literal::F32(v)) => return if neg { -*v } else { *v },
                 Expression::Literal(Literal::AbstractFloat(v)) => return if neg { -(*v as f32) } else { *v as f32 },
                 other => panic!("unexpected f32 const expr: {other:?}"),
@@ -1089,20 +911,12 @@ fn wgsl_generated_constants_match_naga_ir() {
         }
     };
     let const_expr = |m: &Module, name: &str| {
-        m.constants
-            .iter()
-            .find(|(_, c)| c.name.as_deref() == Some(name))
-            .unwrap_or_else(|| panic!("WGSL const `{name}` not found"))
-            .1
-            .init
+        m.constants.iter().find(|(_, c)| c.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("WGSL const `{name}` not found")).1.init
     };
     let override_expr = |m: &Module, name: &str| {
-        m.overrides
-            .iter()
-            .find(|(_, o)| o.name.as_deref() == Some(name))
-            .unwrap_or_else(|| panic!("WGSL override `{name}` not found"))
-            .1
-            .init
+        m.overrides.iter().find(|(_, o)| o.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("WGSL override `{name}` not found")).1.init
             .unwrap_or_else(|| panic!("WGSL override `{name}` has no default"))
     };
 
@@ -1112,10 +926,7 @@ fn wgsl_generated_constants_match_naga_ir() {
     assert_eq!(eval_f32(&classic, const_expr(&classic, "PINNED_KIND")).to_bits(), sc::PINNED_KIND.to_bits());
 
     let windfoil = wgsl::parse_str(uber_wgsl::windfoil()).expect("parse windfoil");
-    assert_eq!(
-        eval_f32(&windfoil, const_expr(&windfoil, "OUTLINE_HINT_REACH")).to_bits(),
-        sc::OUTLINE_HINT_REACH.to_bits()
-    );
+    assert_eq!(eval_f32(&windfoil, const_expr(&windfoil, "OUTLINE_HINT_REACH")).to_bits(), sc::OUTLINE_HINT_REACH.to_bits());
     assert_eq!(eval_bool(&windfoil, const_expr(&windfoil, "OUTLINE_SUBPIXEL")), sc::OUTLINE_SUBPIXEL);
 
     // Every pinned variant and the dual-source variant resolve their substituted constants in Naga.
@@ -1134,54 +945,28 @@ fn wgsl_generated_constants_match_naga_ir() {
     let (_, uniforms) = lb.types.iter().find(|(_, t)| t.name.as_deref() == Some("Uniforms")).expect("Uniforms");
     let TypeInner::Struct { members, .. } = &uniforms.inner else { panic!("Uniforms is not a struct") };
     let taps = members.iter().find(|m| m.name.as_deref() == Some("taps")).expect("Uniforms.taps");
-    let TypeInner::Array { size: ArraySize::Constant(n), .. } = lb.types[taps.ty].inner else {
-        panic!("taps not fixed array")
-    };
+    let TypeInner::Array { size: ArraySize::Constant(n), .. } = lb.types[taps.ty].inner else { panic!("taps not fixed array") };
     assert_eq!(n.get() as usize, sc::LAYER_BLUR_TAPS);
 
     // Vertex input `@location(N)` bindings in Naga agree with `shader_consts` for uber and backdrop_composite.
     let check_locs = |label: &str, m: &Module, expected: &[(&str, u32)]| {
-        let (_, ty) =
-            m.types.iter().find(|(_, t)| t.name.as_deref() == Some("In")).unwrap_or_else(|| panic!("{label}: no In"));
+        let (_, ty) = m.types.iter().find(|(_, t)| t.name.as_deref() == Some("In")).unwrap_or_else(|| panic!("{label}: no In"));
         let TypeInner::Struct { members, .. } = &ty.inner else { panic!("{label}: In not struct") };
         for &(field, loc) in expected {
-            let member = members
-                .iter()
-                .find(|m| m.name.as_deref() == Some(field))
-                .unwrap_or_else(|| panic!("{label}: In.{field}"));
-            assert!(
-                matches!(member.binding, Some(Binding::Location { location, .. }) if location == loc),
-                "{label}: In.{field} expected @location({loc}), got {:?}",
-                member.binding
-            );
+            let member = members.iter().find(|m| m.name.as_deref() == Some(field)).unwrap_or_else(|| panic!("{label}: In.{field}"));
+            assert!(matches!(member.binding, Some(Binding::Location { location, .. }) if location == loc),
+                "{label}: In.{field} expected @location({loc}), got {:?}", member.binding);
         }
     };
-    check_locs(
-        "CLASSIC",
-        &classic,
-        &[
-            ("rect", sc::ATTR_RECT_LOC),
-            ("radii", sc::ATTR_RADII_LOC),
-            ("fill", sc::ATTR_FILL_LOC),
-            ("border", sc::ATTR_BORDER_LOC),
-            ("params", sc::ATTR_PARAMS_LOC),
-            ("uv", sc::ATTR_UV_LOC),
-            ("clip", sc::ATTR_CLIP_LOC),
-            ("fade", sc::ATTR_FADE_LOC),
-        ],
-    );
+    check_locs("CLASSIC", &classic, &[
+        ("rect", sc::ATTR_RECT_LOC), ("radii", sc::ATTR_RADII_LOC), ("fill", sc::ATTR_FILL_LOC), ("border", sc::ATTR_BORDER_LOC),
+        ("params", sc::ATTR_PARAMS_LOC), ("uv", sc::ATTR_UV_LOC), ("clip", sc::ATTR_CLIP_LOC), ("fade", sc::ATTR_FADE_LOC),
+    ]);
     let bc = wgsl::parse_str(&backdrop_blur::composite_wgsl()).expect("parse backdrop_composite.wgsl");
-    check_locs(
-        "backdrop_composite",
-        &bc,
-        &[
-            ("rect", sc::ATTR_RECT_LOC),
-            ("radii", sc::ATTR_RADII_LOC),
-            ("fill", sc::ATTR_FILL_LOC),
-            ("clip", sc::ATTR_CLIP_LOC),
-            ("fade", sc::ATTR_FADE_LOC),
-        ],
-    );
+    check_locs("backdrop_composite", &bc, &[
+        ("rect", sc::ATTR_RECT_LOC), ("radii", sc::ATTR_RADII_LOC), ("fill", sc::ATTR_FILL_LOC),
+        ("clip", sc::ATTR_CLIP_LOC), ("fade", sc::ATTR_FADE_LOC),
+    ]);
 }
 
 /// Bit-exact Rust mirror of `unpack_f16` / `unpack_f16x2` in `clip.wgsl` and `video.wgsl`, checked against
@@ -1197,13 +982,7 @@ fn unpack_f16x2_matches_half_for_all_65536_inputs() {
             let sub = sign | ((mant as f32) * (1.0 / 16777216.0)).to_bits();
             let norm = sign | ((exp + 112) << 23) | (mant << 13);
             let inf_nan = sign | 0x7F80_0000 | (mant << 13) | if mant != 0 { 0x0040_0000 } else { 0 };
-            let bits = if exp == 0 {
-                sub
-            } else if exp == 31 {
-                inf_nan
-            } else {
-                norm
-            };
+            let bits = if exp == 0 { sub } else if exp == 31 { inf_nan } else { norm };
             f32::from_bits(bits)
         })
     }

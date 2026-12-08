@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::{
-    Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Live, LiveText, Mods, Runtime, ScrollSpec, TextEdit, TextStyle,
-    VirtualItems, col, el, memo, row, text, text_input,
+    Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Live, LiveText, Mods, Runtime, ScrollSpec,
+    TextEdit, TextStyle, VirtualItems, col, el, memo, row, text, text_input,
 };
 
 struct CanvasSource {
@@ -48,7 +48,11 @@ impl CanvasSource {
     }
 
     fn live_for(&self, key: &str) -> Live<f32> {
-        self.lives.borrow_mut().entry(key.to_owned()).or_insert_with(|| Live::new(1.0)).clone()
+        self.lives
+            .borrow_mut()
+            .entry(key.to_owned())
+            .or_insert_with(|| Live::new(1.0))
+            .clone()
     }
 
     fn live_text_for(&self, key: &str) -> LiveText {
@@ -140,7 +144,12 @@ fn window_change_remounts_without_running_view_or_rebuilding_staying_items() {
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         VIEWS.set(VIEWS.get() + 1);
-        el().key("canvas").w_full().h_full().clip_soft(0.0).live_offset(&s.cam).virtual_items(s.src.clone())
+        el().key("canvas")
+            .w_full()
+            .h_full()
+            .clip_soft(0.0)
+            .live_offset(&s.cam)
+            .virtual_items(s.src.clone())
     }
 
     let src = CanvasSource {
@@ -150,8 +159,12 @@ fn window_change_remounts_without_running_view_or_rebuilding_staying_items() {
     src.ver.set(1);
     let src = Rc::new(src);
     VIEWS.set(0);
-    let mut rt =
-        Runtime::new(App { cam: Live::new([0.0, 0.0]), src: src.clone() }, view, (600.0, 400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        App { cam: Live::new([0.0, 0.0]), src: src.clone() },
+        view,
+        (600.0, 400.0),
+        Env::new(true, 1.0),
+    );
     settle(&mut rt);
     assert_eq!(VIEWS.get(), 1);
     assert_eq!(mounted_child_keys(&rt, "canvas"), vec!["n0", "n1", "n2"]);
@@ -181,7 +194,11 @@ fn window_change_remounts_without_running_view_or_rebuilding_staying_items() {
     let n1_after = rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some("n1")).unwrap();
     assert_eq!(n1_after.id, n1_id, "staying item keeps NodeId");
     assert_eq!(n1_after.epoch, n1_epoch, "staying item keeps PaintKeep epoch");
-    assert_eq!(rt.core().commit.memo_builds(), memo_builds_before + 1, "only entering item n3 ran its memo closure");
+    assert_eq!(
+        rt.core().commit.memo_builds(),
+        memo_builds_before + 1,
+        "only entering item n3 ran its memo closure"
+    );
     assert!(
         Arc::ptr_eq(&rt.core().frame.live_subscription(src.live_for("n1").source.id()).unwrap(), &sub_n1),
         "staying item's Live value must not be re-subscribed"
@@ -243,9 +260,7 @@ fn focused_item_and_focused_text_input_stay_pinned_until_blur() {
     }
     fn focus_view(s: &FocusApp, _: &mut Cx<FocusApp>) -> El {
         VIEWS.set(VIEWS.get() + 1);
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(el().key("outside").size(60.0, 24.0).focusable(true).role("button").label("Outside"))
             .child(el().key("canvas").w_full().grow(1.0).virtual_items(s.src.clone()))
     }
@@ -302,12 +317,8 @@ fn focused_item_and_focused_text_input_stay_pinned_until_blur() {
         edits: RefCell<[TextEdit; 2]>,
     }
     impl VirtualItems for EditSource {
-        fn version(&self) -> u64 {
-            self.ver.get()
-        }
-        fn keys(&self) -> Vec<String> {
-            self.keys.borrow().clone()
-        }
+        fn version(&self) -> u64 { self.ver.get() }
+        fn keys(&self) -> Vec<String> { self.keys.borrow().clone() }
         fn build(&self, key: &str) -> El {
             let idx = usize::from(key != "e0");
             let x = if idx == 0 { 0.0 } else { 150.0 };
@@ -355,11 +366,7 @@ fn focused_item_and_focused_text_input_stay_pinned_until_blur() {
     assert_eq!(mounted_child_keys(&ert, "canvas"), vec!["e1", "e0"]);
     ert.key(KeyEvent { key: Key::Text("!".into()), mods: Mods::default() });
     ert.frame(1.0 / 60.0);
-    assert!(
-        ert.state.edits[0].text.contains('!'),
-        "focused pinned text_input still accepts typing: {:?}",
-        ert.state.edits[0].text
-    );
+    assert!(ert.state.edits[0].text.contains('!'), "focused pinned text_input still accepts typing: {:?}", ert.state.edits[0].text);
 }
 
 #[test]
@@ -460,7 +467,12 @@ fn accessibility_tree_reflects_mounted_and_pinned_items_without_list_set_size() 
         src: Rc<CanvasSource>,
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        el().key("canvas").role("list").label("Graph canvas").w_full().h_full().virtual_items(s.src.clone())
+        el().key("canvas")
+            .role("list")
+            .label("Graph canvas")
+            .w_full()
+            .h_full()
+            .virtual_items(s.src.clone())
     }
     let src = CanvasSource::new(vec!["n0".into(), "n1".into()]);
     let mut rt = Runtime::new(App { src: src.clone() }, view, (600.0, 400.0), Env::new(true, 1.0));
@@ -513,14 +525,23 @@ fn coexists_with_virtual_rows_handles_nested_fallback_and_prunes_on_unmount() {
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         VIEWS.set(VIEWS.get() + 1);
-        let sidebar = col().key("scroll").w(150.0).h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                200,
-                20.0,
-                |_: &App, i| Cow::Owned(format!("r{i}")),
-                |_: &App, i| text(format!("row {i}")).h(20.0),
-            ),
-        );
+        let sidebar = col()
+            .key("scroll")
+            .w(150.0)
+            .h_full()
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                col()
+                    .key("rows")
+                    .w_full()
+                    .growth(GrowthSpec::default())
+                    .virtual_rows(
+                        200,
+                        20.0,
+                        |_: &App, i| Cow::Owned(format!("r{i}")),
+                        |_: &App, i| text(format!("row {i}")).h(20.0),
+                    ),
+            );
         let mut r = row().w_full().h_full().child(sidebar);
         if s.show_canvas {
             r = r.child(el().key("canvas").grow(1.0).h_full().virtual_items(s.src.clone()));
@@ -530,7 +551,12 @@ fn coexists_with_virtual_rows_handles_nested_fallback_and_prunes_on_unmount() {
 
     let src = CanvasSource::new(vec!["n0".into(), "n1".into()]);
     VIEWS.set(0);
-    let mut rt = Runtime::new(App { show_canvas: true, src: src.clone() }, view, (600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        App { show_canvas: true, src: src.clone() },
+        view,
+        (600.0, 300.0),
+        Env::new(true, 1.0),
+    );
     settle(&mut rt);
     let views0 = VIEWS.get();
 

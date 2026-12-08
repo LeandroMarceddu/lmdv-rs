@@ -118,14 +118,18 @@ fn disabled_before_or_after_link_keeps_link_unfocusable_inactive_and_disabled_in
     for _ in 0..8 {
         press_key(&mut rt, Key::Tab);
         let k = rt.focused_key().unwrap_or_default();
-        if visited.first() == Some(&k) {
-            break;
-        }
+        if visited.first() == Some(&k) { break; }
         visited.push(k);
     }
     assert_eq!(
         visited,
-        ["before-btn", "https://aria-before.example", "https://aria-after.example", "https://ok.example", "after-btn",],
+        [
+            "before-btn",
+            "https://aria-before.example",
+            "https://aria-after.example",
+            "https://ok.example",
+            "after-btn",
+        ],
         "disabled links in either builder order must stay out of Tab order"
     );
 
@@ -214,10 +218,7 @@ fn disabled_before_or_after_link_keeps_link_unfocusable_inactive_and_disabled_in
         let item = find_mirror_by_key(&items, key);
         assert_eq!(item.get("dis"), Some(&json!(true)), "{key} must expose dis:true in web mirror: {item}");
         let path = item["p"].as_str().unwrap().to_owned();
-        assert!(
-            !rt.web_a11y_action(&json!({"kind": "a11y_link", "path": path, "link": 0})),
-            "{key} must refuse a11y_link"
-        );
+        assert!(!rt.web_a11y_action(&json!({"kind": "a11y_link", "path": path, "link": 0})), "{key} must refuse a11y_link");
     }
     let ok_item = find_mirror_by_key(&items, "enabled-link");
     assert_eq!(ok_item.get("dis"), None, "enabled link omits dis: {ok_item}");
@@ -245,102 +246,66 @@ fn disabled_before_or_after_other_focus_builders_is_order_independent() {
             .gap(4.0)
             .child(el().key("start").role("button").label("Start").size(80.0, 20.0).focusable(true))
             .child(
-                el().key("dis-then-step")
-                    .role("slider")
-                    .label("DS")
-                    .size(100.0, 20.0)
+                el().key("dis-then-step").role("slider").label("DS").size(100.0, 20.0)
                     .disabled(true)
                     .on_step(|s: &mut State, _, _| s.steps.push("dis-then-step")),
             )
             .child(
-                el().key("step-then-dis")
-                    .role("slider")
-                    .label("SD")
-                    .size(100.0, 20.0)
+                el().key("step-then-dis").role("slider").label("SD").size(100.0, 20.0)
                     .on_step(|s: &mut State, _, _| s.steps.push("step-then-dis"))
                     .disabled(true),
             )
             .child(
-                el().key("aria-then-step")
-                    .role("slider")
-                    .label("AS")
-                    .size(100.0, 20.0)
+                el().key("aria-then-step").role("slider").label("AS").size(100.0, 20.0)
                     .aria_disabled(true)
                     .on_step(|s: &mut State, _, _| s.steps.push("aria-then-step")),
             )
             .child(
-                el().key("step-then-aria")
-                    .role("slider")
-                    .label("SA")
-                    .size(100.0, 20.0)
+                el().key("step-then-aria").role("slider").label("SA").size(100.0, 20.0)
                     .on_step(|s: &mut State, _, _| s.steps.push("step-then-aria"))
                     .aria_disabled(true),
             )
             .child(
-                el().key("dis-then-focusable")
-                    .role("button")
-                    .label("DF")
-                    .size(100.0, 20.0)
+                el().key("dis-then-focusable").role("button").label("DF").size(100.0, 20.0)
                     .disabled(true)
                     .focusable(true),
             )
             .child(
-                el().key("focusable-then-dis")
-                    .role("button")
-                    .label("FD")
-                    .size(100.0, 20.0)
+                el().key("focusable-then-dis").role("button").label("FD").size(100.0, 20.0)
                     .focusable(true)
                     .disabled(true),
             )
             .child(
-                rich("See docs", Vec::new())
-                    .key("optout-then-link")
-                    .font(st)
-                    .w(200.0)
+                rich("See docs", Vec::new()).key("optout-then-link").font(st).w(200.0)
                     .focusable(false)
                     .link(Link::new(4..8, "https://optout-before.example"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned())),
             )
             .child(
-                rich("See docs", Vec::new())
-                    .key("link-then-optout")
-                    .font(st)
-                    .w(200.0)
+                rich("See docs", Vec::new()).key("link-then-optout").font(st).w(200.0)
                     .link(Link::new(4..8, "https://optout-after.example"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned()))
                     .focusable(false),
             )
             .child(
-                el().key("optout-then-step")
-                    .role("slider")
-                    .label("OS")
-                    .size(100.0, 20.0)
+                el().key("optout-then-step").role("slider").label("OS").size(100.0, 20.0)
                     .focusable(false)
                     .on_step(|s: &mut State, _, _| s.steps.push("optout-then-step")),
             )
             .child(
-                el().key("step-then-optout")
-                    .role("slider")
-                    .label("SO")
-                    .size(100.0, 20.0)
+                el().key("step-then-optout").role("slider").label("SO").size(100.0, 20.0)
                     .on_step(|s: &mut State, _, _| s.steps.push("step-then-optout"))
                     .focusable(false),
             )
             .child(
-                text(mixed)
-                    .key("dis-then-para")
-                    .font(st)
-                    .w(200.0)
+                text(mixed).key("dis-then-para").font(st).w(200.0)
                     .disabled(true)
                     .link(Link::new(docs_range.clone(), "https://para-before.example"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned()))
                     .dir_by_paragraph(),
             )
             .child(
-                text(mixed)
-                    .key("para-then-dis")
-                    .font(st)
-                    .w(200.0)
+                text(mixed).key("para-then-dis").font(st).w(200.0)
                     .link(Link::new(docs_range, "https://para-after.example"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned()))
                     .dir_by_paragraph()
@@ -357,9 +322,7 @@ fn disabled_before_or_after_other_focus_builders_is_order_independent() {
     for _ in 0..8 {
         press_key(&mut rt, Key::Tab);
         let k = rt.focused_key().unwrap_or_default();
-        if visited.first() == Some(&k) {
-            break;
-        }
+        if visited.first() == Some(&k) { break; }
         visited.push(k);
     }
     assert_eq!(visited, ["start", "aria-then-step", "step-then-aria", "end"]);

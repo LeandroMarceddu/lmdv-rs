@@ -70,9 +70,7 @@ pub(super) fn key(ir: &Ir, point: &Point<'_>, resources: &msl::EntryPointResourc
 
 /// The precompiled function for the pipeline `key` names, if the table has it.
 pub(super) fn find(shared: &Shared, key: &str) -> Option<Compiled> {
-    if !enabled() {
-        return None;
-    }
+    if !enabled() || !shared.builtin_usable() { return None }
     let Ok(at) = FUNCTIONS.binary_search_by(|f| f.0.cmp(key)) else {
         MISSES.fetch_add(1, Ordering::Relaxed);
         return None;
@@ -81,7 +79,7 @@ pub(super) fn find(shared: &Shared, key: &str) -> Option<Compiled> {
     let library = shared.builtin.get_or_init(|| library(shared, LIBRARY).ok()).as_ref()?;
     let function = function(library, name).ok()?;
     let sized = sized.iter().map(|&(group, binding)| naga::ResourceBinding { group, binding }).collect();
-    Some(Compiled { function, sized, workgroup, workgroup_memory: workgroup_memory.to_vec() })
+    Some(Compiled { function, sized, workgroup, workgroup_memory: workgroup_memory.to_vec(), from_builtin: true })
 }
 
 /// How many pipelines compiled at runtime because the table lacked them.
@@ -94,8 +92,7 @@ pub(crate) fn misses() -> usize {
 pub(super) fn capture(ir: &Ir, point: &Point<'_>, resources: &msl::EntryPointResources, points: bool, key: &str) {
     let Some(dir) = capture_dir() else { return };
     let msl = translate(ir, point, resources, points, (3, 0)).unwrap_or_else(|e| panic!("{e}"));
-    let split =
-        msl.source.rfind("#include").and_then(|at| msl.source[at..].find('\n').map(|n| at + n + 1)).unwrap_or(0);
+    let split = msl.source.rfind("#include").and_then(|at| msl.source[at..].find('\n').map(|n| at + n + 1)).unwrap_or(0);
     let (head, body) = msl.source.split_at(split);
     let sized: Vec<String> = msl.sized.iter().map(|b| format!("({}, {})", b.group, b.binding)).collect();
     let workgroup_memory: Vec<String> = msl.workgroup_memory.iter().map(|n| n.to_string()).collect();

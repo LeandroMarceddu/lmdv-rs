@@ -7,9 +7,7 @@ struct PageBuilder {
 }
 
 impl PageBuilder {
-    fn new() -> Self {
-        Self { text: String::new(), rects: Vec::new() }
-    }
+    fn new() -> Self { Self { text: String::new(), rects: Vec::new() } }
 
     /// Appends a line of text at `(x, y)` with fixed glyph advance `cw` and height `ch`,
     /// ending with `break_str` (`"\n"`, `"\r\n"`, or `""`) whose rects are zero-area.
@@ -107,36 +105,24 @@ fn build_realistic_page() -> RealisticPage {
     let col1_tiny = b.push_line("ok.", 40.0, 132.0, 6.0, 12.0, "\n");
     // Paragraph gap in Col 1 between y = 144 and y = 178 (34pt gap).
     let col1_after_gap = b.push_line("Second paragraph starts right here!!", 40.0, 178.0, 6.0, 12.0, "\n");
-    let (col1_lig_line, lig_fi) =
-        b.push_line_with_ligature(("A ", "fi", "ne day"), 10.0, [40.0, 194.0], [6.0, 12.0], "\n");
+    let (col1_lig_line, lig_fi) = b.push_line_with_ligature(("A ", "fi", "ne day"), 10.0, [40.0, 194.0], [6.0, 12.0], "\n");
 
     // Column 2 (x = 310..526, cw = 6, ch = 12).
     let col2_l1 = b.push_line("Column two top full line across here", 310.0, 100.0, 6.0, 12.0, "\n");
     let _col2_l2 = b.push_line("Column two second line right beside.", 310.0, 116.0, 6.0, 12.0, "\n");
     let col2_at_tiny = b.push_line("Column two line opposite tiny line!!", 310.0, 132.0, 6.0, 12.0, "\n");
     let col2_at_gap = b.push_line("Column two line opposite para gap!!!", 310.0, 156.0, 6.0, 12.0, "\n");
-    let (col2_ffl_line, lig_ffl) =
-        b.push_line_with_ligature(("ba", "ffl", "e"), 15.0, [310.0, 178.0], [6.0, 12.0], "\r\n");
+    let (col2_ffl_line, lig_ffl) = b.push_line_with_ligature(("ba", "ffl", "e"), 15.0, [310.0, 178.0], [6.0, 12.0], "\r\n");
 
     // Table row with two cells on one `\n`-line separated by a 100pt horizontal column jump.
     let table_start = b.text.len();
     let mut cx = 40.0f32;
-    for c in "CellA".chars() {
-        b.text.push(c);
-        b.rects.push([cx, 240.0, 6.0, 12.0]);
-        cx += 6.0;
-    }
-    b.text.push('\t');
-    b.rects.push([0.0; 4]);
+    for c in "CellA".chars() { b.text.push(c); b.rects.push([cx, 240.0, 6.0, 12.0]); cx += 6.0; }
+    b.text.push('\t'); b.rects.push([0.0; 4]);
     cx = 180.0;
-    for c in "CellB".chars() {
-        b.text.push(c);
-        b.rects.push([cx, 240.0, 6.0, 12.0]);
-        cx += 6.0;
-    }
+    for c in "CellB".chars() { b.text.push(c); b.rects.push([cx, 240.0, 6.0, 12.0]); cx += 6.0; }
     let table_end = b.text.len();
-    b.text.push('\n');
-    b.rects.push([0.0; 4]);
+    b.text.push('\n'); b.rects.push([0.0; 4]);
     let table_row_line = table_start..table_end;
 
     // Tall vertical margin watermark (each char stacked vertically from y = 80 to y = 320).
@@ -148,25 +134,13 @@ fn build_realistic_page() -> RealisticPage {
         my += 24.0;
     }
     let margin_end = b.text.len();
-    b.text.push('\n');
-    b.rects.push([0.0; 4]);
+    b.text.push('\n'); b.rects.push([0.0; 4]);
     let margin_tall = margin_start..margin_end;
 
     RealisticPage {
         pt: b.build().view_box(612.0, 792.0),
-        col1_l1,
-        col1_short,
-        col1_tiny,
-        col1_after_gap,
-        col1_lig_line,
-        lig_fi,
-        col2_l1,
-        col2_at_tiny,
-        col2_at_gap,
-        col2_ffl_line,
-        lig_ffl,
-        table_row_line,
-        margin_tall,
+        col1_l1, col1_short, col1_tiny, col1_after_gap, col1_lig_line, lig_fi,
+        col2_l1, col2_at_tiny, col2_at_gap, col2_ffl_line, lig_ffl, table_row_line, margin_tall,
     }
 }
 
@@ -184,13 +158,7 @@ fn build_5000_char_page() -> PositionedText {
                 y += 14.0;
             }
             if row % 7 == 0 {
-                b.push_line_with_ligature(
-                    ("Pre ", "fi", "eld & quick brown fox jumps over the lazy dog 1234567890!"),
-                    9.0,
-                    [x, y],
-                    [4.0, 10.0],
-                    "\n",
-                );
+                b.push_line_with_ligature(("Pre ", "fi", "eld & quick brown fox jumps over the lazy dog 1234567890!"), 9.0, [x, y], [4.0, 10.0], "\n");
             } else {
                 b.push_line(sample, x, y, 4.0, 10.0, "\n");
             }
@@ -360,10 +328,12 @@ fn range_boxes_merge_per_line_and_split_columns_and_table_gaps() {
     assert_eq!(tbl[1], [180.0, 240.0, 30.0, 12.0]);
 
     // RTL glyph boxes (ordered right-to-left in x) still merge contiguously into 1 highlight box.
-    let rtl = PositionedText::new(
-        "שלום",
-        vec![[100.0, 10.0, 8.0, 12.0], [92.0, 10.0, 8.0, 12.0], [84.0, 10.0, 8.0, 12.0], [76.0, 10.0, 8.0, 12.0]],
-    );
+    let rtl = PositionedText::new("שלום", vec![
+        [100.0, 10.0, 8.0, 12.0],
+        [92.0, 10.0, 8.0, 12.0],
+        [84.0, 10.0, 8.0, 12.0],
+        [76.0, 10.0, 8.0, 12.0],
+    ]);
     assert_eq!(rtl.range_boxes(0, rtl.len()), vec![[76.0, 10.0, 32.0, 12.0]]);
 
     // Empty, reversed, out-of-bounds, and mid-UTF8-char ranges never panic.
@@ -386,14 +356,7 @@ fn words_by_unicode_and_lines_by_newlines() {
     let words: Vec<&str> = {
         let line0 = &pt.text()[l0.clone()];
         let mut prev = 0;
-        crate::segmenter::word_ends(line0)
-            .into_iter()
-            .map(|end| {
-                let s = &line0[prev..end];
-                prev = end;
-                s
-            })
-            .collect()
+        crate::segmenter::word_ends(line0).into_iter().map(|end| { let s = &line0[prev..end]; prev = end; s }).collect()
     };
     assert_eq!(words, vec!["can't", " ", "foo", ".", "bar", " ", "1.5", " ", "café"]);
 
@@ -472,11 +435,11 @@ fn mismatched_lengths_empty_and_non_finite_rects_never_panic() {
     let messy = PositionedText::new(
         "a\u{200B}b🦀c\n",
         vec![
-            [-5.0, 10.0, 8.0, 12.0],     // negative x is valid
-            [f32::NAN, 10.0, 5.0, 12.0], // NaN -> empty
-            [10.0, 10.0, -4.0, 12.0],    // w <= 0 -> empty
-            [f32::MAX, 10.0, f32::MAX, 12.0], // x + w = Inf -> empty
-                                         // missing rects for 'c' and '\n' -> padded with empty
+            [-5.0, 10.0, 8.0, 12.0],         // negative x is valid
+            [f32::NAN, 10.0, 5.0, 12.0],     // NaN -> empty
+            [10.0, 10.0, -4.0, 12.0],        // w <= 0 -> empty
+            [f32::MAX, 10.0, f32::MAX, 12.0],// x + w = Inf -> empty
+            // missing rects for 'c' and '\n' -> padded with empty
         ],
     );
     assert_eq!(messy.char_count(), 6);
@@ -488,8 +451,10 @@ fn mismatched_lengths_empty_and_non_finite_rects_never_panic() {
     assert!((caret_zwsp[0] - 3.0).abs() < 1e-4);
 
     // More rects than chars: extra rects ignored; non-zero rect on `\n` ignored.
-    let extra =
-        PositionedText::new("X\n", vec![[10.0, 10.0, 8.0, 12.0], [99.0, 99.0, 50.0, 50.0], [200.0, 200.0, 50.0, 50.0]]);
+    let extra = PositionedText::new(
+        "X\n",
+        vec![[10.0, 10.0, 8.0, 12.0], [99.0, 99.0, 50.0, 50.0], [200.0, 200.0, 50.0, 50.0]],
+    );
     assert_eq!(extra.char_count(), 2);
     assert_eq!(extra.bounds(), [10.0, 10.0, 8.0, 12.0]);
 }
@@ -590,17 +555,9 @@ fn bench_5000_char_page_perf() {
         let x = if col == 0 { 40.0 } else { 320.0 };
         let mut y = 40.0f32;
         for row in 0..40 {
-            if row % 10 == 5 {
-                y += 14.0;
-            }
+            if row % 10 == 5 { y += 14.0; }
             if row % 7 == 0 {
-                b.push_line_with_ligature(
-                    ("Pre ", "fi", "eld & quick brown fox jumps over the lazy dog 1234567890!"),
-                    9.0,
-                    [x, y],
-                    [4.0, 10.0],
-                    "\n",
-                );
+                b.push_line_with_ligature(("Pre ", "fi", "eld & quick brown fox jumps over the lazy dog 1234567890!"), 9.0, [x, y], [4.0, 10.0], "\n");
             } else {
                 b.push_line(sample, x, y, 4.0, 10.0, "\n");
             }
@@ -623,8 +580,9 @@ fn bench_5000_char_page_perf() {
     let build_med_us = build_ns[build_ns.len() / 2] as f64 / 1000.0;
 
     // 10,000 hit-test queries across columns, gutters, gaps, and outside page.
-    let pts: Vec<[f32; 2]> =
-        (0..1000).map(|i| [20.0 + ((i * 37) % 580) as f32, 30.0 + ((i * 53) % 620) as f32]).collect();
+    let pts: Vec<[f32; 2]> = (0..1000)
+        .map(|i| [20.0 + ((i * 37) % 580) as f32, 30.0 + ((i * 53) % 620) as f32])
+        .collect();
     let mut hit_ns = Vec::with_capacity(21);
     for _ in 0..21 {
         let t0 = rune_core::time::now();

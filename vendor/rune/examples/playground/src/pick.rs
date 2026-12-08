@@ -51,7 +51,13 @@ pub(crate) struct PointerPick {
 
 impl Default for PointerPick {
     fn default() -> Self {
-        Self { mode: PickMode::Interactive, cursor: None, hit: None, clicks: 0, pending_probe: None }
+        Self {
+            mode: PickMode::Interactive,
+            cursor: None,
+            hit: None,
+            clicks: 0,
+            pending_probe: None,
+        }
     }
 }
 
@@ -85,29 +91,23 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
     let mode = s.mode;
 
     let stage_origin = cx.layout("pick-targets").map_or([0.0, 0.0], |r| [r[0], r[1]]);
-    let mode_bar = row().gap(6.0).center_y().children(MODES.iter().map(|&(m, key, label)| {
-        let on = s.mode == m;
-        row()
-            .key(key)
-            .h(26.0)
-            .px(10.0)
-            .center()
-            .radius(radius::SM)
-            .fill(if on { accent } else { t.control_track })
-            .hover(if on { accent } else { t.hover })
-            .role("button")
-            .label(format!("Pick mode: {label}"))
-            .focusable(true)
-            .child(text(label).font(type_::LABEL).color(if on { Color::WHITE } else { t.text }))
-            .on_press_tx(move |s: &mut PointerPick, tx: &mut Tx| {
-                s.mode = m;
-                if let Some([x, y]) = s.cursor {
-                    tx.element_at_in_with("pick-targets", x, y, m.pick(), |s: &mut PointerPick, picked, _| {
-                        s.hit = picked;
-                    });
-                }
-            })
-    }));
+    let mode_bar = row().gap(6.0).center_y()
+        .children(MODES.iter().map(|&(m, key, label)| {
+            let on = s.mode == m;
+            row().key(key).h(26.0).px(10.0).center().radius(radius::SM)
+                .fill(if on { accent } else { t.control_track })
+                .hover(if on { accent } else { t.hover })
+                .role("button").label(format!("Pick mode: {label}")).focusable(true)
+                .child(text(label).font(type_::LABEL).color(if on { Color::WHITE } else { t.text }))
+                .on_press_tx(move |s: &mut PointerPick, tx: &mut Tx| {
+                    s.mode = m;
+                    if let Some([x, y]) = s.cursor {
+                        tx.element_at_in_with("pick-targets", x, y, m.pick(), |s: &mut PointerPick, picked, _| {
+                            s.hit = picked;
+                        });
+                    }
+                })
+        }));
 
     let hit_box = s.hit.as_ref().map(|p| {
         let r = p.rect();
@@ -126,71 +126,31 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
             .fill(accent)
     });
 
-    let targets = el()
-        .key("pick-targets")
-        .w_full()
-        .h(196.0)
-        .radius(radius::MD)
-        .fill(t.card)
-        .outline(1.0, 0.0, t.card_border)
+    let targets = el().key("pick-targets").w_full().h(196.0).radius(radius::MD)
+        .fill(t.card).outline(1.0, 0.0, t.card_border)
         .child(
-            row()
-                .w_full()
-                .h_full()
-                .padding(14.0)
-                .gap(12.0)
+            row().w_full().h_full().padding(14.0).gap(12.0)
                 .child(
-                    col()
-                        .grow(1.0)
-                        .h_full()
-                        .gap(8.0)
+                    col().grow(1.0).h_full().gap(8.0)
                         .child(
-                            row()
-                                .key("pick-row-1")
-                                .w_full()
-                                .h(36.0)
-                                .px(12.0)
-                                .center_y()
-                                .justify_between()
-                                .radius(radius::SM)
-                                .fill(t.control_track)
-                                .hover(t.hover)
-                                .role("button")
-                                .label("Inbox row")
-                                .focusable(true)
+                            row().key("pick-row-1").w_full().h(36.0).px(12.0).center_y().justify_between()
+                                .radius(radius::SM).fill(t.control_track).hover(t.hover)
+                                .role("button").label("Inbox row").focusable(true)
                                 .child(text("Inbox · on_press").font(type_::BODY).color(t.text))
                                 .child(text(format!("{} clicks", s.clicks)).font(type_::LABEL).color(t.text_secondary))
                                 .on_press(|s: &mut PointerPick| s.clicks += 1),
                         )
                         .child(
-                            row()
-                                .key("pick-row-2")
-                                .w_full()
-                                .h(36.0)
-                                .px(12.0)
-                                .center_y()
-                                .justify_between()
-                                .radius(radius::SM)
-                                .fill(t.control_track)
-                                .hover(t.hover)
-                                .role("button")
-                                .label("Archive row")
-                                .focusable(true)
+                            row().key("pick-row-2").w_full().h(36.0).px(12.0).center_y().justify_between()
+                                .radius(radius::SM).fill(t.control_track).hover(t.hover)
+                                .role("button").label("Archive row").focusable(true)
                                 .child(text("Archive · on_press").font(type_::BODY).color(t.text))
                                 .child(text("interactive").font(type_::LABEL).color(t.text_secondary))
                                 .on_press(|s: &mut PointerPick| s.clicks += 1),
                         )
                         .child(
-                            row()
-                                .key("pick-drop-zone")
-                                .w_full()
-                                .grow(1.0)
-                                .px(12.0)
-                                .center_y()
-                                .justify_between()
-                                .radius(radius::SM)
-                                .fill(green.alpha(0.12))
-                                .border(1.0, green.alpha(0.6))
+                            row().key("pick-drop-zone").w_full().grow(1.0).px(12.0).center_y().justify_between()
+                                .radius(radius::SM).fill(green.alpha(0.12)).border(1.0, green.alpha(0.6))
                                 .child(text("Attachments · on_drop_files").font(type_::BODY).color(t.text))
                                 .child(text("drop target").font(type_::LABEL).color(t.text_secondary))
                                 .on_drop_files(|_: &mut PointerPick, _, _| {}),
@@ -198,18 +158,10 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
                 )
                 .child(
                     col().w(128.0).h_full().center().child(
-                        col()
-                            .key("pick-rotated")
-                            .size(104.0, 60.0)
-                            .center()
-                            .gap(2.0)
-                            .radius(radius::SM)
-                            .fill(t.control_track)
-                            .hover(t.hover)
+                        col().key("pick-rotated").size(104.0, 60.0).center().gap(2.0)
+                            .radius(radius::SM).fill(t.control_track).hover(t.hover)
                             .rotate(0.16)
-                            .role("button")
-                            .label("Tilted target")
-                            .focusable(true)
+                            .role("button").label("Tilted target").focusable(true)
                             .child(text("Tilted").font(type_::BODY).color(t.text))
                             .child(text("rotate(0.16)").font(type_::LABEL).color(t.text_secondary))
                             .on_press(|s: &mut PointerPick| s.clicks += 1),
@@ -218,31 +170,18 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
         )
         // Full-size passive overlay layer (e.g. a scrollbar overlay) with no handlers.
         .child(
-            el().key("pick-passive-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(
-                el().key("pick-scrollbar")
-                    .absolute(452.0, 12.0)
-                    .size(4.0, 72.0)
-                    .radius(2.0)
-                    .fill(t.text_secondary.alpha(0.35)),
-            ),
+            el().key("pick-passive-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .child(el().key("pick-scrollbar").absolute(452.0, 12.0).size(4.0, 72.0).radius(2.0).fill(t.text_secondary.alpha(0.35))),
         )
         .children(hit_box)
         .children(dot);
 
-    let stage = el()
-        .key("pick-stage")
-        .w_full()
+    let stage = el().key("pick-stage").w_full()
         .on_pointer_move_local(move |s: &mut PointerPick, p, tx| {
             s.cursor = Some([p.window_x, p.window_y]);
-            tx.element_at_in_with(
-                "pick-targets",
-                p.window_x,
-                p.window_y,
-                mode.pick(),
-                |s: &mut PointerPick, picked, _| {
-                    s.hit = picked;
-                },
-            );
+            tx.element_at_in_with("pick-targets", p.window_x, p.window_y, mode.pick(), |s: &mut PointerPick, picked, _| {
+                s.hit = picked;
+            });
         })
         .child(targets);
 
@@ -253,10 +192,7 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
             let l = p.local();
             (
                 format!("Picked: {name}  ({})", p.path()),
-                format!(
-                    "rect [{:.0}, {:.0}, {:.0} × {:.0}] pt · local [{:.1}, {:.1}] pt",
-                    r[0], r[1], r[2], r[3], l[0], l[1]
-                ),
+                format!("rect [{:.0}, {:.0}, {:.0} × {:.0}] pt · local [{:.1}, {:.1}] pt", r[0], r[1], r[2], r[3], l[0], l[1]),
             )
         }
         None => (
@@ -265,22 +201,17 @@ pub(crate) fn view(s: &PointerPick, cx: &mut Cx<PointerPick>) -> El {
         ),
     };
 
-    let readout = col()
-        .w_full()
-        .padding(12.0)
-        .gap(4.0)
-        .radius(radius::MD)
-        .fill(t.card)
-        .outline(1.0, 0.0, t.card_border)
+    let readout = col().w_full().padding(12.0).gap(4.0).radius(radius::MD)
+        .fill(t.card).outline(1.0, 0.0, t.card_border)
         .child(text(target_line).key("pick-readout-target").font(type_::LABEL).color(t.text))
         .child(text(geom_line).key("pick-readout-geom").font(type_::LABEL).color(t.text_secondary));
 
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .padding(20.0)
-        .child(col().w(464.0).gap(12.0).child(mode_bar).child(stage).child(readout))
+    col().w_full().h_full().center().padding(20.0).child(
+        col().w(464.0).gap(12.0)
+            .child(mode_bar)
+            .child(stage)
+            .child(readout),
+    )
 }
 
 #[cfg(test)]

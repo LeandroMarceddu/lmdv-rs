@@ -17,6 +17,10 @@ impl LandingHolds {
     pub(in crate::runtime) fn holds(&self, id: NodeId) -> bool {
         !self.0.is_empty() && self.0.contains(&id)
     }
+
+    pub(super) fn rest(&mut self) {
+        crate::runtime::rest::shrink_set(&mut self.0, 16);
+    }
 }
 
 impl tracks::MotionState {
@@ -34,15 +38,16 @@ impl tracks::MotionState {
         animated: bool,
         reduced_motion: bool,
         held: &mut Vec<bool>,
+        last: &mut paint_tracks::Finder,
     ) -> Vec<(usize, f32)> {
         held.clear();
         let mut out = Vec::new();
         if !animated || reduced_motion {
             return out;
         }
-        let mut last = paint_tracks::Finder::default();
+        last.rewind();
         for (i, n) in nodes.iter().enumerate() {
-            if !n.vis.cold.get().is_some_and(|c| c.hold_landing) || !scene.contains(n.id) {
+            if !n.vis.cold.get().is_some_and(|c| c.hold_landing) || n.has_live_rect() || !scene.contains(n.id) {
                 continue;
             }
             let Some(drawn) = scene.get(n.id, prop::FRAME) else { continue };
@@ -55,17 +60,15 @@ impl tracks::MotionState {
                 .filter(|&c| {
                     let cid = nodes[c].id;
                     nodes[c].parent == Some(i)
+                        && !nodes[c].has_live_rect()
                         && scene.contains(cid)
                         && !matches!(scene.phase(cid), Some(PresencePhase::Exiting { .. }))
                 })
                 .collect();
-            let anchor = present
-                .iter()
-                .copied()
+            let anchor = present.iter().copied()
                 .find(|&c| last.find(old_nodes, nodes[c].id).is_some_and(|o| Self::drew(old_nodes, seen, o)))
                 .or(present.first().copied());
-            let jump =
-                anchor.and_then(|c| scene.get(nodes[c].id, prop::FRAME).map(|r| r.x - nodes[c].local.x)).unwrap_or(0.0);
+            let jump = anchor.and_then(|c| scene.get(nodes[c].id, prop::FRAME).map(|r| r.x - nodes[c].local.x)).unwrap_or(0.0);
             held.resize(nodes.len(), false);
             for (j, h) in held.iter_mut().enumerate().take(end).skip(i) {
                 *h = true;

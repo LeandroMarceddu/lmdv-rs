@@ -18,10 +18,9 @@ struct SteppedHost {
 impl SteppedHost {
     fn new(poll: fn(&mut u32, f64, &mut Tx) -> bool) -> Self {
         fn view(n: &u32, _: &mut crate::Cx<u32>) -> crate::El {
-            crate::col()
-                .w_full()
-                .h_full()
-                .child(crate::el().key("box").size(10.0 + (*n % 80) as f32, 10.0).fill(crate::Color::WHITE))
+            crate::col().w_full().h_full().child(
+                crate::el().key("box").size(10.0 + (*n % 80) as f32, 10.0).fill(crate::Color::WHITE),
+            )
         }
         let mut rt = Runtime::new(0u32, view, (100.0, 100.0), crate::Env::default());
         let wall_start = crate::time::now();
@@ -74,9 +73,7 @@ impl SteppedHost {
         let mut ticks = Vec::new();
         self.sync(grid);
         while let Some(due) = self.wake_deadline() {
-            if due > end {
-                break;
-            }
+            if due > end { break; }
             self.seek_to(due);
             ticks.push(self.now());
             // Mirror Host::new_events_in_turn resting_wake -> RedrawRequested -> frame -> turn_ends.
@@ -119,9 +116,7 @@ fn idle_poll(_: &mut u32, _: f64, _: &mut Tx) -> bool {
 
 #[test]
 fn poll_pace_ticks_at_165hz_and_120hz_with_stepped_clock() {
-    for (hz, expected_min, expected_max) in
-        [(165u32, 164, 166), (120, 119, 121), (144, 143, 145), (240, 239, 241), (60, 59, 61)]
-    {
+    for (hz, expected_min, expected_max) in [(165u32, 164, 166), (120, 119, 121), (144, 143, 145), (240, 239, 241), (60, 59, 61)] {
         let mut host = SteppedHost::new(keep_asking);
         let period = Duration::from_nanos(1_000_000_000 / u64::from(hz));
         let grid = VSyncGrid { timebase: host.wall_start, interval: period };
@@ -296,7 +291,10 @@ fn armed_deadline_stays_fixed_across_turns_and_wake_after_idle_fires_immediately
 
     // Repeated syncs before the tick fires (e.g. pointer moves) keep the exact same deadline
     // even if a hypothetical DWM re-query would report a jittered timebase.
-    let jittered = VSyncGrid { timebase: host.wall_start + Duration::from_micros(90), interval: period };
+    let jittered = VSyncGrid {
+        timebase: host.wall_start + Duration::from_micros(90),
+        interval: period,
+    };
     host.seek_to(host.wall_start + Duration::from_millis(2));
     host.sync(Some(jittered));
     assert_eq!(host.wake_deadline(), Some(armed_at));
@@ -309,10 +307,7 @@ fn armed_deadline_stays_fixed_across_turns_and_wake_after_idle_fires_immediately
     // An external wake_after(ZERO) after 1 s of idle fires immediately (<= now), not held to vblank.
     let mut rested = SteppedHost::new(idle_poll);
     rested.seek_to(rested.wall_start + Duration::from_secs(1));
-    rested.rt.update_if(|_, tx| {
-        tx.wake_after(Duration::ZERO);
-        false
-    });
+    rested.rt.update_if(|_, tx| { tx.wake_after(Duration::ZERO); false });
     rested.rt.schedule_pending_wakes();
     rested.sync(Some(VSyncGrid { timebase: rested.wall_start, interval: period }));
     assert_eq!(rested.samples, 0, "overdue wake after idle needs no DWM query");
@@ -348,9 +343,7 @@ fn linux_monitor_grid_paces_high_refresh_without_build_time_drift() {
         let end = host.wall_start + Duration::from_secs(1);
         let mut ticks = Vec::new();
         while let Some(due) = host.wake_deadline() {
-            if due > end {
-                break;
-            }
+            if due > end { break; }
             host.seek_to(due);
             ticks.push(host.now());
             let stale = host.rt.resting_wake().unwrap_or(true);
@@ -438,9 +431,7 @@ fn linux_wayland_idle_and_stop_leave_no_timer_armed() {
     let mut ticks = 0u32;
     finite.sync_monitor_mhz(Some(144_000));
     while let Some(due) = finite.wake_deadline() {
-        if due > end {
-            break;
-        }
+        if due > end { break; }
         finite.seek_to(due);
         ticks += 1;
         let stale = finite.rt.resting_wake().unwrap_or(true);

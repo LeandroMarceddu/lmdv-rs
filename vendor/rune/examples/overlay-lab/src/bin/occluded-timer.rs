@@ -10,12 +10,9 @@
 
 #![forbid(unsafe_code)]
 
-use rune::{
-    App, AppSpec, Color, Cx, El, OverlayInput, OverlayOptions, OverlaySpec, RunOptions, ScreenEdge, Tx, WindowOptions,
-    WindowSpec, el, text,
-};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use rune::{App, AppSpec, Color, Cx, El, OverlayInput, OverlayOptions, OverlaySpec, RunOptions, ScreenEdge, Tx, WindowOptions, WindowSpec, el, text};
 
 const PERIOD: f64 = 0.1;
 const ARMED: Duration = Duration::from_millis(100);
@@ -23,24 +20,15 @@ static FIRED: AtomicUsize = AtomicUsize::new(0);
 static WORST_MS: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default)]
-struct State {
-    next: f64,
-    armed: Option<Instant>,
-}
+struct State { next: f64, armed: Option<Instant> }
 
 fn view(_: &State, _: &mut Cx<State>) -> El {
-    el().key("pill")
-        .hit()
-        .padding(12.0)
-        .radius(16.0)
-        .fill(Color { r: 0.1, g: 0.12, b: 0.16, a: 0.95 })
+    el().key("pill").hit().padding(12.0).radius(16.0).fill(Color { r: 0.1, g: 0.12, b: 0.16, a: 0.95 })
         .child(text(format!("fired {}", FIRED.load(Ordering::Relaxed))).color(Color::WHITE))
 }
 
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
-    if updates() {
-        return poll_armed(s);
-    }
+    if updates() { return poll_armed(s); }
     let fired = t >= s.next;
     if fired {
         FIRED.fetch_add(1, Ordering::Relaxed);
@@ -64,46 +52,26 @@ fn arm(s: &mut State, tx: &mut Tx) {
     tx.wake_after(ARMED);
 }
 
-fn updates() -> bool {
-    std::env::var_os("OCCLUDED_TIMER_UPDATE").is_some()
-}
+fn updates() -> bool { std::env::var_os("OCCLUDED_TIMER_UPDATE").is_some() }
 
 fn main() {
     rune::run_windows_with(RunOptions { accessory: true }, |_| {
         let window = std::env::var_os("OCCLUDED_TIMER_WINDOW").is_some();
-        let spec = AppSpec {
-            poll: window.then_some(poll as fn(&mut State, f64, &mut Tx) -> bool),
-            ..AppSpec::new("Occluded timer", (420.0, 400.0), State::default, view)
-        };
+        let spec = AppSpec { poll: window.then_some(poll as fn(&mut State, f64, &mut Tx) -> bool), ..AppSpec::new("Occluded timer", (420.0, 400.0), State::default, view) };
         let mut app = App::new(spec);
         if window {
             let handle = app.handle();
             report(app.handle(), move || handle.update(arm));
             // Side by side, so neither covers the other.
             let x = if std::env::var_os("OCCLUDED_TIMER_BOTTOM").is_some() { 900 } else { 100 };
-            return vec![
-                WindowSpec::from_app("occluded-timer", app)
-                    .options(WindowOptions { position: Some((x, 200)), ..Default::default() }),
-            ];
+            return vec![WindowSpec::from_app("occluded-timer", app).options(WindowOptions { position: Some((x, 200)), ..Default::default() })];
         }
         app = app.windowless();
-        let input = if std::env::var_os("OCCLUDED_TIMER_REGIONS").is_some() {
-            OverlayInput::Regions
-        } else {
-            OverlayInput::All
-        };
-        let edge =
-            if std::env::var_os("OCCLUDED_TIMER_BOTTOM").is_some() { ScreenEdge::Bottom } else { ScreenEdge::Top };
-        let overlay = app.overlay(
-            OverlaySpec { edge, ..OverlaySpec::new("Occluded timer", (220.0, 60.0), view) }
-                .options(OverlayOptions {
-                    input,
-                    prewarm: std::env::var_os("OCCLUDED_TIMER_PREWARM").is_some(),
-                    ..Default::default()
-                })
-                .poll(poll),
-            State::default(),
-        );
+        let input = if std::env::var_os("OCCLUDED_TIMER_REGIONS").is_some() { OverlayInput::Regions } else { OverlayInput::All };
+        let edge = if std::env::var_os("OCCLUDED_TIMER_BOTTOM").is_some() { ScreenEdge::Bottom } else { ScreenEdge::Top };
+        let overlay = app.overlay(OverlaySpec { edge, ..OverlaySpec::new("Occluded timer", (220.0, 60.0), view) }.options(OverlayOptions {
+            input, prewarm: std::env::var_os("OCCLUDED_TIMER_PREWARM").is_some(), ..Default::default()
+        }).poll(poll), State::default());
         overlay.show();
         report(app.handle(), move || overlay.update(arm));
         vec![WindowSpec::from_app("occluded-timer", app)]
@@ -117,18 +85,9 @@ fn report(handle: rune::AppHandle<State>, arm: impl Fn() + Send + 'static) {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let elapsed = start.elapsed().as_secs();
-            eprintln!(
-                "occluded-timer t={elapsed} fired={} worst_ms={}",
-                FIRED.load(Ordering::Relaxed),
-                WORST_MS.load(Ordering::Relaxed)
-            );
-            if quit.is_some_and(|q| elapsed >= q) {
-                handle.quit();
-                return;
-            }
-            if updates() {
-                arm();
-            }
+            eprintln!("occluded-timer t={elapsed} fired={} worst_ms={}", FIRED.load(Ordering::Relaxed), WORST_MS.load(Ordering::Relaxed));
+            if quit.is_some_and(|q| elapsed >= q) { handle.quit(); return; }
+            if updates() { arm(); }
         }
     });
 }

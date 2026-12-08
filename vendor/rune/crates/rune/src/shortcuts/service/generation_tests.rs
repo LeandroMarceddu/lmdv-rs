@@ -10,13 +10,9 @@ use std::{sync::atomic::AtomicI32, time::Duration};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
-fn app(title: &'static str) -> App<u32> {
-    App::new(AppSpec::new(title, (10.0, 10.0), || 0, |_: &u32, _| el()))
-}
+fn app(title: &'static str) -> App<u32> { App::new(AppSpec::new(title, (10.0, 10.0), || 0, |_: &u32, _| el())) }
 
-fn chord(text: &str) -> Shortcut {
-    text.parse().unwrap()
-}
+fn chord(text: &str) -> Shortcut { text.parse().unwrap() }
 
 /// Backends each engine opened and hasn't dropped, by the index its `connect` names. The close
 /// walk uses 0 and 1, the activation walk 2 and 3, the reversed routes 4 and 5.
@@ -27,18 +23,12 @@ static SINKS: Mutex<Vec<(usize, Sink)>> = Mutex::new(Vec::new());
 struct Counted(usize);
 
 impl Backend for Counted {
-    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> {
-        Ok(())
-    }
-    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> {
-        Ok(())
-    }
+    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> { Ok(()) }
+    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> { Ok(()) }
 }
 
 impl Drop for Counted {
-    fn drop(&mut self) {
-        LIVE[self.0].fetch_sub(1, Ordering::Relaxed);
-    }
+    fn drop(&mut self) { LIVE[self.0].fetch_sub(1, Ordering::Relaxed); }
 }
 
 fn connect<const N: usize>(_: bool, sink: Sink) -> Result<NativeBackend, ShortcutError> {
@@ -47,13 +37,9 @@ fn connect<const N: usize>(_: bool, sink: Sink) -> Result<NativeBackend, Shortcu
     Ok(Box::new(Counted(N)))
 }
 
-fn live(n: usize) -> i32 {
-    LIVE[n].load(Ordering::Relaxed)
-}
+fn live(n: usize) -> i32 { LIVE[n].load(Ordering::Relaxed) }
 
-fn sink_of(n: usize) -> Sink {
-    SINKS.lock().unwrap().iter().rev().find(|(i, _)| *i == n).map(|(_, sink)| sink.clone()).unwrap()
-}
+fn sink_of(n: usize) -> Sink { SINKS.lock().unwrap().iter().rev().find(|(i, _)| *i == n).map(|(_, sink)| sink.clone()).unwrap() }
 
 /// A host's guard, its attach or close in progress, and its own state, on the thread the guard
 /// belongs to.
@@ -76,16 +62,12 @@ impl Host {
     }
 
     /// Takes the App's queued updates, as an event loop's drain starts by doing.
-    fn take(&mut self, shared: &Shared<u32>) {
-        self.held.extend(shared.take().updates);
-    }
+    fn take(&mut self, shared: &Shared<u32>) { self.held.extend(shared.take().updates); }
 
     /// Runs the updates it took on its own state.
     fn run_held(&mut self) -> u32 {
         let _receiving = self.guard.as_ref().unwrap().receiving();
-        for f in std::mem::take(&mut self.held) {
-            f(&mut self.state, &mut Tx::default());
-        }
+        for f in std::mem::take(&mut self.held) { f(&mut self.state, &mut Tx::default()); }
         self.state
     }
 }
@@ -93,31 +75,22 @@ impl Host {
 /// Whether this thread's engine for the App keyed `key` holds `shortcut`.
 #[cfg(not(target_os = "linux"))]
 fn held(key: usize, shortcut: &Shortcut) -> bool {
-    ENGINES.with(|engines| {
-        engines.borrow().get(&key).is_some_and(|(_, engine)| engine.borrow().bindings.find(shortcut).is_some())
-    })
+    ENGINES.with(|engines| engines.borrow().get(&key).is_some_and(|(_, engine)| engine.borrow().bindings.find(shortcut).is_some()))
 }
 
 type Step = Box<dyn FnOnce(&mut Host) + Send>;
 
 /// Where host A lives: on the test's thread beside host B, or on a thread of its own that runs
 /// one step at a time while the test waits.
-enum Place {
-    Here(Host),
-    Away(mpsc::Sender<Step>, std::thread::JoinHandle<()>),
-}
+enum Place { Here(Host), Away(mpsc::Sender<Step>, std::thread::JoinHandle<()>) }
 
 impl Place {
     fn new(away: bool) -> Self {
-        if !away {
-            return Self::Here(Host::default());
-        }
+        if !away { return Self::Here(Host::default()); }
         let (send, steps) = mpsc::channel::<Step>();
         let thread = std::thread::spawn(move || {
             let mut host = Host::default();
-            for step in steps {
-                step(&mut host);
-            }
+            for step in steps { step(&mut host); }
         });
         Self::Away(send, thread)
     }
@@ -132,11 +105,7 @@ impl Place {
     /// Starts a step on the host's own thread without waiting for it.
     fn start<T: Send + 'static>(&self, step: impl FnOnce(&mut Host) -> T + Send + 'static) -> mpsc::Receiver<T> {
         let (answer, answered) = mpsc::channel();
-        self.sender()
-            .send(Box::new(move |host| {
-                answer.send(step(host)).ok();
-            }))
-            .unwrap();
+        self.sender().send(Box::new(move |host| { answer.send(step(host)).ok(); })).unwrap();
         answered
     }
 
@@ -148,9 +117,7 @@ impl Place {
     /// Drops whatever the host still holds, on its own thread, then ends the thread. A wake can
     /// hold a way to send the thread steps, so the host goes before the thread is asked to end.
     fn finish(mut self) {
-        if let Self::Away(..) = self {
-            self.run(|host| drop(std::mem::take(host)));
-        }
+        if let Self::Away(..) = self { self.run(|host| drop(std::mem::take(host))); }
         if let Self::Away(send, thread) = self {
             drop(send);
             thread.join().unwrap();
@@ -159,13 +126,9 @@ impl Place {
 }
 
 // A's close, one step at a time, as `Drop` runs them.
-fn a_closes_routing(host: &mut Host) {
-    host.closing = Some(host.guard.as_ref().unwrap().close_routing());
-}
+fn a_closes_routing(host: &mut Host) { host.closing = Some(host.guard.as_ref().unwrap().close_routing()); }
 
-fn a_releases_engine(host: &mut Host) {
-    host.guard.as_ref().unwrap().release_engine(host.closing.as_mut().unwrap());
-}
+fn a_releases_engine(host: &mut Host) { host.guard.as_ref().unwrap().release_engine(host.closing.as_mut().unwrap()); }
 
 fn a_ends(host: &mut Host) {
     let mut guard = host.guard.take().unwrap();
@@ -176,31 +139,19 @@ fn a_ends(host: &mut Host) {
 
 /// Every order of `lanes` that keeps each lane's own order.
 fn interleavings<T: Copy>(lanes: &[&[T]]) -> Vec<Vec<T>> {
-    if lanes.iter().all(|lane| lane.is_empty()) {
-        return vec![vec![]];
-    }
+    if lanes.iter().all(|lane| lane.is_empty()) { return vec![vec![]]; }
     let mut all = vec![];
     for (n, lane) in lanes.iter().enumerate() {
         let Some((first, rest)) = lane.split_first() else { continue };
         let mut next = lanes.to_vec();
         next[n] = rest;
-        for tail in interleavings(&next) {
-            all.push([vec![*first], tail].concat());
-        }
+        for tail in interleavings(&next) { all.push([vec![*first], tail].concat()); }
     }
     all
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Close {
-    AClosesRouting,
-    AReleasesEngine,
-    AEnds,
-    BInstalls,
-    BRoutes,
-    BRegisters,
-    CRegisters,
-}
+enum Close { AClosesRouting, AReleasesEngine, AEnds, BInstalls, BRoutes, BRegisters, CRegisters }
 
 /// What the walk expects, from the steps so far.
 #[derive(Default)]
@@ -218,11 +169,7 @@ struct Expect {
     c: Option<char>,
 }
 
-struct Ids {
-    a: ShortcutId,
-    b: Option<ShortcutId>,
-    c: Option<ShortcutId>,
-}
+struct Ids { a: ShortcutId, b: Option<ShortcutId>, c: Option<ShortcutId> }
 
 /// Who holds each backend and handler. `replaces`: B's engine takes the place of A's.
 fn check(app: &App<u32>, expect: &Expect, ids: &Ids, replaces: bool, at: &str) {
@@ -232,15 +179,9 @@ fn check(app: &App<u32>, expect: &Expect, ids: &Ids, replaces: bool, at: &str) {
     assert_eq!(live(1), i32::from(b_holds), "B's backend lives while B holds a chord: {at}");
     let a_cleared = expect.a_ended && expect.a_current == Some(true);
     let mut want = vec![];
-    if !a_cleared {
-        want.push(ids.a.0);
-    }
+    if !a_cleared { want.push(ids.a.0); }
     want.extend(ids.b.map(|id| id.0));
-    if let Some(c) = ids.c
-        && !(expect.c == Some('A') && a_cleared)
-    {
-        want.push(c.0);
-    }
+    if let Some(c) = ids.c && !(expect.c == Some('A') && a_cleared) { want.push(c.0); }
     want.sort();
     let mut have: Vec<u32> = app.shared.shortcuts.handlers.lock().unwrap().keys().map(|id| id.0).collect();
     have.sort();
@@ -285,26 +226,15 @@ fn an_outgoing_close_leaves_a_newer_hosts_engine_and_handlers_alone() {
                         place.run(a_closes_routing);
                         expect.routed = None;
                         // B is the newest once it installs on Linux, and once it routes elsewhere.
-                        expect.a_current =
-                            Some(!if cfg!(target_os = "linux") { expect.b_installed } else { expect.b_routed });
+                        expect.a_current = Some(!if cfg!(target_os = "linux") { expect.b_installed } else { expect.b_routed });
                     }
-                    AReleasesEngine => {
-                        place.run(a_releases_engine);
-                        expect.a_released = true;
-                    }
-                    AEnds => {
-                        place.run(a_ends);
-                        expect.a_ended = true;
-                    }
+                    AReleasesEngine => { place.run(a_releases_engine); expect.a_released = true; }
+                    AEnds => { place.run(a_ends); expect.a_ended = true; }
                     BInstalls => {
                         attaching = Some(Guard::install(&app.shared, Arc::new(|| {}), false, false, connect::<1>));
                         expect.b_installed = true;
                     }
-                    BRoutes => {
-                        b = Some(attaching.take().unwrap().route(&app.shared));
-                        expect.routed = Some('B');
-                        expect.b_routed = true;
-                    }
+                    BRoutes => { b = Some(attaching.take().unwrap().route(&app.shared)); expect.routed = Some('B'); expect.b_routed = true; }
                     BRegisters => {
                         let answer = handle.register_shortcut(chord(B_CHORD), |state, _| *state += 10);
                         expect.b_registered = expect.routed == Some('B');
@@ -314,11 +244,7 @@ fn an_outgoing_close_leaves_a_newer_hosts_engine_and_handlers_alone() {
                     CRegisters => {
                         let answer = handle.register_shortcut(chord(C_CHORD), |state, _| *state += 100);
                         expect.c = expect.routed.map(|_| if expect.b_installed { 'B' } else { 'A' });
-                        assert_eq!(
-                            answer.is_ok(),
-                            expect.c.is_some(),
-                            "another caller's registration: {at}: {answer:?}"
-                        );
+                        assert_eq!(answer.is_ok(), expect.c.is_some(), "another caller's registration: {at}: {answer:?}");
                         ids.c = answer.ok();
                     }
                 }
@@ -327,9 +253,7 @@ fn an_outgoing_close_leaves_a_newer_hosts_engine_and_handlers_alone() {
             let at = format!("away {away}, {order:?}");
             let fresh = handle.register_shortcut(chord(D_CHORD), |_, _| {});
             assert_eq!(fresh.is_ok(), expect.routed == Some('B'), "a call once A has gone reaches B: {at}: {fresh:?}");
-            if fresh.is_ok() {
-                assert_eq!(handle.shortcut_owner(&chord(D_CHORD)).as_deref(), Some("Successor"), "{at}");
-            }
+            if fresh.is_ok() { assert_eq!(handle.shortcut_owner(&chord(D_CHORD)).as_deref(), Some("Successor"), "{at}"); }
             stale |= expect.a_current == Some(false);
             current |= expect.a_current == Some(true);
             drop(b);
@@ -368,55 +292,31 @@ fn an_activation_runs_only_on_its_own_hosts_state_while_that_host_is_newest() {
             for (n, letter) in sequence.iter().enumerate() {
                 let at = format!("away {away}, {sequence:?} at {n}");
                 match letter {
-                    0 => {
-                        a_sink(a_id, None);
-                        queued.push('A');
-                    }
+                    0 => { a_sink(a_id, ShortcutPhase::Pressed, None); queued.push('A'); }
                     1 if b.is_none() => {
                         let woken = b_woken.clone();
-                        let guard = Guard::attach_with(
-                            &app.shared,
-                            Arc::new(move || {
-                                woken.fetch_add(1, Ordering::Relaxed);
-                            }),
-                            false,
-                            false,
-                            connect::<3>,
-                        );
+                        let guard = Guard::attach_with(&app.shared, Arc::new(move || { woken.fetch_add(1, Ordering::Relaxed); }), false, false, connect::<3>);
                         b = Some(Host { guard: Some(guard), ..Host::default() });
                         let id = handle.register_shortcut(chord("ctrl+alt+super+f6"), |state, _| *state += 10).unwrap();
                         b_sink = Some((sink_of(3), id));
                     }
-                    2 => {
-                        if let Some((sink, id)) = &b_sink {
-                            sink(*id, None);
-                            queued.push('B');
-                        }
-                    }
+                    2 => if let Some((sink, id)) = &b_sink { sink(*id, ShortcutPhase::Pressed, None); queued.push('B'); },
                     3 => {
                         for &host in &queued {
-                            if host == 'A' && b.is_none() {
-                                want_a += 1;
-                            }
+                            if host == 'A' && b.is_none() { want_a += 1; }
                             replaced |= host == 'A' && b.is_some();
                         }
                         queued.retain(|&host| host == 'B');
                         left |= !queued.is_empty();
                         let (shared, woken) = (app.shared.clone(), b_woken.load(Ordering::Relaxed));
                         place.run(move |host| host.deliver(&shared));
-                        assert_eq!(
-                            b_woken.load(Ordering::Relaxed) - woken,
-                            queued.len() as i32,
-                            "A woke B for each activation it left: {at}"
-                        );
+                        assert_eq!(b_woken.load(Ordering::Relaxed) - woken, queued.len() as i32, "A woke B for each activation it left: {at}");
                     }
-                    4 => {
-                        if let Some(b) = &mut b {
-                            want_b += 10 * queued.iter().filter(|&&host| host == 'B').count() as u32;
-                            queued.clear();
-                            b.deliver(&app.shared);
-                        }
-                    }
+                    4 => if let Some(b) = &mut b {
+                        want_b += 10 * queued.iter().filter(|&&host| host == 'B').count() as u32;
+                        queued.clear();
+                        b.deliver(&app.shared);
+                    },
                     _ => {}
                 }
                 assert_eq!(place.run(|host| host.state), want_a, "A's state: {at}");
@@ -447,25 +347,12 @@ fn a_replaced_engines_presses_are_discarded_not_kept() {
         })
     };
     // A's engine's sink, as `install` builds it.
-    let delivery = Arc::new(Delivery {
-        shared: Arc::downgrade(&app.shared),
-        generation,
-        wake: Arc::new(|| {}),
-        live,
-        pressed: Mutex::default(),
-    });
+    let delivery = Arc::new(Delivery { shared: Arc::downgrade(&app.shared), generation, wake: Arc::new(|| {}), live, pressed: Mutex::default(), held: Mutex::default() });
     let press = sink(delivery.clone());
     let mut b = Host { guard: Some(Guard::attach(&app.shared, Arc::new(|| {}), true, false)), ..Host::default() };
     for n in 0..50 {
-        press(ShortcutId(u32::MAX - 3), None);
-        if n % 2 == 0 {
-            b.deliver(&app.shared);
-        } else {
-            let shared = app.shared.clone();
-            a.run(move |host| {
-                host.deliver(&shared);
-            });
-        }
+        press(ShortcutId(u32::MAX - 3), ShortcutPhase::Pressed, None);
+        if n % 2 == 0 { b.deliver(&app.shared); } else { let shared = app.shared.clone(); a.run(move |host| { host.deliver(&shared); }); }
         assert_eq!(delivery.pressed.lock().unwrap().len(), 0, "press {n} was discarded");
         assert!(app.shared.take().updates.is_empty(), "nothing waits for another host: press {n}");
     }
@@ -490,35 +377,17 @@ fn a_replaced_host_leaves_waiting_calls_to_the_newest_engine() {
             place.run(move |host| host.guard = Some(Guard::attach(&shared, Arc::new(|| {}), true, false)));
         }
         let (wake, woke) = mpsc::channel();
-        let b = Guard::attach(
-            &app.shared,
-            Arc::new(move || {
-                wake.send(()).ok();
-            }),
-            true,
-            false,
-        );
+        let b = Guard::attach(&app.shared, Arc::new(move || { wake.send(()).ok(); }), true, false);
         let shortcut = chord("ctrl+alt+super+f7");
-        let waiting =
-            || matches!(&*control.attachment.lock().unwrap(), Attachment::Attached { jobs, .. } if jobs.len() == 1);
-        let on_a = |place: &mut Place| {
-            let shortcut = shortcut.clone();
-            place.run(move |_| held(key, &shortcut))
-        };
+        let waiting = || matches!(&*control.attachment.lock().unwrap(), Attachment::Attached { jobs, .. } if jobs.len() == 1);
+        let on_a = |place: &mut Place| { let shortcut = shortcut.clone(); place.run(move |_| held(key, &shortcut)) };
 
-        let caller = {
-            let (handle, shortcut) = (handle.clone(), shortcut.clone());
-            std::thread::spawn(move || handle.register_shortcut(shortcut, |_, _| {}))
-        };
+        let caller = { let (handle, shortcut) = (handle.clone(), shortcut.clone()); std::thread::spawn(move || handle.register_shortcut(shortcut, |_, _| {})) };
         woke.recv_timeout(PATIENCE).expect("the call woke B");
         assert!(waiting(), "the call waits for B");
         for drainer in if a_first { ['A', 'B'] } else { ['B', 'A'] } {
             let at = format!("A first {a_first}, after {drainer} drained");
-            if drainer == 'A' {
-                place.run(|host| host.guard.as_ref().unwrap().drain());
-            } else {
-                b.drain();
-            }
+            if drainer == 'A' { place.run(|host| host.guard.as_ref().unwrap().drain()); } else { b.drain(); }
             let ran = drainer == 'B' || !a_first;
             assert_eq!(waiting(), !ran, "the call waits until B drains: {at}");
             assert!(!on_a(&mut place), "A's engine never takes the call: {at}");
@@ -545,14 +414,7 @@ fn a_host_that_installed_first_but_routed_last_runs_its_calls_and_activations() 
     for (place, connect) in [(&mut a, connects[0]), (&mut b, connects[1])] {
         // The host's wake asks its own thread to drain, as its event loop does.
         let send = place.sender();
-        let wake: Waker = Arc::new(move || {
-            send.send(Box::new(|host: &mut Host| {
-                if let Some(guard) = &host.guard {
-                    guard.drain()
-                }
-            }))
-            .ok();
-        });
+        let wake: Waker = Arc::new(move || { send.send(Box::new(|host: &mut Host| if let Some(guard) = &host.guard { guard.drain() })).ok(); });
         let shared = app.shared.clone();
         place.run(move |host| host.attaching = Some(Guard::install(&shared, wake, false, false, connect)));
     }
@@ -564,18 +426,13 @@ fn a_host_that_installed_first_but_routed_last_runs_its_calls_and_activations() 
     let (answer, answered) = mpsc::channel();
     {
         let (handle, shortcut) = (handle.clone(), shortcut.clone());
-        std::thread::spawn(move || {
-            answer.send(handle.register_shortcut(shortcut, |state, _| *state += 1)).ok();
-        });
+        std::thread::spawn(move || { answer.send(handle.register_shortcut(shortcut, |state, _| *state += 1)).ok(); });
     }
     let id = answered.recv_timeout(PATIENCE).expect("A's wake drained the waiting call").unwrap();
-    let on = |place: &mut Place| {
-        let shortcut = shortcut.clone();
-        place.run(move |_| held(key, &shortcut))
-    };
+    let on = |place: &mut Place| { let shortcut = shortcut.clone(); place.run(move |_| held(key, &shortcut)) };
     assert!(on(&mut a), "A's engine ran the call");
     assert!(!on(&mut b), "B's engine never took it");
-    sink_of(4)(id, None);
+    sink_of(4)(id, ShortcutPhase::Pressed, None);
     let shared = app.shared.clone();
     assert_eq!(a.run(move |host| host.deliver(&shared)), 1, "A's chord reaches A's state");
     // A's sink holds A's wake, which can send A's thread steps, so it goes before the thread.
@@ -598,55 +455,27 @@ fn a_host_paused_before_it_takes_the_calls_leaves_them_to_the_host_routed_meanwh
     let (a_woken, a_woke) = mpsc::channel();
     {
         let shared = app.shared.clone();
-        a.run(move |host| {
-            host.guard = Some(Guard::attach(
-                &shared,
-                Arc::new(move || {
-                    a_woken.send(()).ok();
-                }),
-                true,
-                false,
-            ))
-        });
+        a.run(move |host| host.guard = Some(Guard::attach(&shared, Arc::new(move || { a_woken.send(()).ok(); }), true, false)));
     }
     let shortcut = chord("ctrl+alt+super+f9");
-    let caller = {
-        let (handle, shortcut) = (handle.clone(), shortcut.clone());
-        std::thread::spawn(move || handle.register_shortcut(shortcut, |_, _| {}))
-    };
+    let caller = { let (handle, shortcut) = (handle.clone(), shortcut.clone()); std::thread::spawn(move || handle.register_shortcut(shortcut, |_, _| {})) };
     a_woke.recv_timeout(PATIENCE).expect("the call woke A");
-    let waiting =
-        || matches!(&*control.attachment.lock().unwrap(), Attachment::Attached { jobs, .. } if jobs.len() == 1);
+    let waiting = || matches!(&*control.attachment.lock().unwrap(), Attachment::Attached { jobs, .. } if jobs.len() == 1);
     assert!(waiting(), "the call waits for A");
 
     let (paused, pauses) = mpsc::channel();
     let (resume, resumes) = mpsc::channel::<()>();
     let drained = a.start(move |host| {
-        BEFORE_DEQUEUE.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || {
-                paused.send(()).unwrap();
-                resumes.recv().unwrap();
-            }))
-        });
+        BEFORE_DEQUEUE.with(|hook| *hook.borrow_mut() = Some(Box::new(move || { paused.send(()).unwrap(); resumes.recv().unwrap(); })));
         host.guard.as_ref().unwrap().drain();
     });
     pauses.recv_timeout(PATIENCE).expect("A paused before it took the calls");
     let (b_woken, b_woke) = mpsc::channel();
-    let b = Guard::attach(
-        &app.shared,
-        Arc::new(move || {
-            b_woken.send(()).ok();
-        }),
-        true,
-        false,
-    );
+    let b = Guard::attach(&app.shared, Arc::new(move || { b_woken.send(()).ok(); }), true, false);
     resume.send(()).unwrap();
     drained.recv_timeout(PATIENCE).expect("A's drain finished");
 
-    let on_a = {
-        let shortcut = shortcut.clone();
-        a.run(move |_| held(key, &shortcut))
-    };
+    let on_a = { let shortcut = shortcut.clone(); a.run(move |_| held(key, &shortcut)) };
     assert!(!on_a, "A's engine never ran B's call");
     assert!(waiting(), "the call waits for B");
     b_woke.recv_timeout(PATIENCE).expect("B was woken for the call it took over");
@@ -671,36 +500,18 @@ fn a_host_that_takes_over_a_waiting_call_is_woken_for_it() {
     let (a_woken, a_woke) = mpsc::channel();
     {
         let shared = app.shared.clone();
-        a.run(move |host| {
-            host.guard = Some(Guard::attach(
-                &shared,
-                Arc::new(move || {
-                    a_woken.send(()).ok();
-                }),
-                true,
-                false,
-            ))
-        });
+        a.run(move |host| host.guard = Some(Guard::attach(&shared, Arc::new(move || { a_woken.send(()).ok(); }), true, false)));
     }
     let shortcut = chord("ctrl+alt+super+f10");
     let (answer, answered) = mpsc::channel();
     {
         let (handle, shortcut) = (handle.clone(), shortcut.clone());
-        std::thread::spawn(move || {
-            answer.send(handle.register_shortcut(shortcut, |_, _| {})).ok();
-        });
+        std::thread::spawn(move || { answer.send(handle.register_shortcut(shortcut, |_, _| {})).ok(); });
     }
     a_woke.recv_timeout(PATIENCE).expect("the call woke A");
     // B's wake asks B's thread to drain, as its event loop does.
     let send = b.sender();
-    let wake: Waker = Arc::new(move || {
-        send.send(Box::new(|host: &mut Host| {
-            if let Some(guard) = &host.guard {
-                guard.drain()
-            }
-        }))
-        .ok();
-    });
+    let wake: Waker = Arc::new(move || { send.send(Box::new(|host: &mut Host| if let Some(guard) = &host.guard { guard.drain() })).ok(); });
     {
         let shared = app.shared.clone();
         b.run(move |host| host.guard = Some(Guard::attach(&shared, wake, true, false)));
@@ -709,10 +520,7 @@ fn a_host_that_takes_over_a_waiting_call_is_woken_for_it() {
     a.run(|host| host.guard.as_ref().unwrap().drain());
     let answer = answered.recv_timeout(PATIENCE).expect("B's own wake drained the call it took over");
     assert!(answer.is_ok(), "{answer:?}");
-    let on = |place: &mut Place| {
-        let shortcut = shortcut.clone();
-        place.run(move |_| held(key, &shortcut))
-    };
+    let on = |place: &mut Place| { let shortcut = shortcut.clone(); place.run(move |_| held(key, &shortcut)) };
     assert!(!on(&mut a), "A's engine never took the call");
     assert!(on(&mut b), "B's engine ran it");
     // B's wake, held by routing, can send B's thread steps, so B closes first.
@@ -721,13 +529,7 @@ fn a_host_that_takes_over_a_waiting_call_is_woken_for_it() {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Press {
-    X,
-    Y,
-    ATakes,
-    ARuns,
-    BDelivers,
-}
+enum Press { X, Y, ATakes, ARuns, BDelivers }
 
 /// B is the newest host throughout, and presses X, then Y, whose handlers don't commute. A
 /// replaced host on its own thread takes the App's updates in one step and runs them in a later
@@ -753,16 +555,9 @@ fn a_hosts_presses_run_in_the_order_they_came_whoever_takes_them_first() {
             match step {
                 X => app.shared.shortcuts.fire(&x).unwrap(),
                 Y => app.shared.shortcuts.fire(&y).unwrap(),
-                ATakes => {
-                    let shared = app.shared.clone();
-                    a.run(move |host| host.take(&shared));
-                }
-                ARuns => {
-                    a.run(|host| host.run_held());
-                }
-                BDelivers => {
-                    b.deliver(&app.shared);
-                }
+                ATakes => { let shared = app.shared.clone(); a.run(move |host| host.take(&shared)); }
+                ARuns => { a.run(|host| host.run_held()); }
+                BDelivers => { b.deliver(&app.shared); }
             }
             assert_eq!(a.run(|host| host.state), 0, "A runs none of B's presses: {at}");
             assert!([0, 1, 12].contains(&b.state), "B ran its presses in order: {at}: {}", b.state);

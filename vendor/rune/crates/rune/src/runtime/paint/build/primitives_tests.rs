@@ -28,8 +28,8 @@ fn render_cpu<S: 'static>(rt: &Runtime<S>, w: u32, h: u32) -> Vec<u8> {
 
 fn all_same_pixel(px: &[u8]) -> Option<(usize, [u8; 4], [u8; 4])> {
     let first: [u8; 4] = px[0..4].try_into().unwrap();
-    for (idx, chunk) in px.chunks_exact(4).enumerate() {
-        let got: [u8; 4] = chunk.try_into().unwrap();
+    for (idx, chunk) in px.as_chunks::<4>().0.iter().enumerate() {
+        let got: [u8; 4] = *chunk;
         if got != first {
             return Some((idx, first, got));
         }
@@ -41,8 +41,9 @@ fn all_same_pixel(px: &[u8]) -> Option<(usize, [u8; 4], [u8; 4])> {
 fn zero_height_or_width_filled_elements_paint_nothing_at_fractional_offsets() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let green = || hex("#4ADE96").unwrap();
-        let lanes = [0.0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.45, 0.5]
-            .map(|f: f32| row().w_full().h(20.0).child(el().w_full().h(0.0).mt(10.0 + f).fill(green())));
+        let lanes = [0.0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.45, 0.5].map(|f: f32| {
+            row().w_full().h(20.0).child(el().w_full().h(0.0).mt(10.0 + f).fill(green()))
+        });
         let column = row().w_full().h(40.0).child(el().w(0.0).h_full().ml(100.3).fill(green()));
         col().w_full().h_full().fill(hex("#101118").unwrap()).children(lanes).child(column)
     }
@@ -73,11 +74,7 @@ fn zero_area_gradients_borders_and_shadows_emit_nothing() {
             .fill(bg)
             .child(el().absolute(0.0, 10.5).w(200.0).h(0.0).gradient(green, blue))
             .child(el().absolute(0.0, 20.5).w(200.0).h(0.0).fill(green).gradient(green, blue).opacity(0.6))
-            .child(el().absolute(0.0, 30.5).w(200.0).h(0.0).radial_gradient(
-                [0.5, 0.5],
-                40.0,
-                [(0.0, green), (1.0, blue)],
-            ))
+            .child(el().absolute(0.0, 30.5).w(200.0).h(0.0).radial_gradient([0.5, 0.5], 40.0, [(0.0, green), (1.0, blue)]))
             .child(el().absolute(0.0, 40.5).w(200.0).h(0.0).linear_gradient(1.0, [(0.0, green), (1.0, blue)]))
             .child(el().absolute(0.0, 50.5).w(200.0).h(0.0).border(1.0, green))
             .child(el().absolute(0.0, 60.5).w(200.0).h(0.0).border(1.0, green).border_dash(4.0, 2.0))
@@ -173,115 +170,45 @@ fn focus_ring_radius_overrides_explicit_default_and_within_rings_without_touchin
             let blue = hex("#009FFF").unwrap();
             let red = hex("#FF3B30").unwrap();
             let target = match c {
-                Case::ExplicitRounded => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 2.0, blue)
-                    .focus_ring_radius(8.0),
-                Case::ExplicitSquareBox => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(0.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(8.0),
-                Case::DefaultZeroRing => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(6.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring_radius(0.0),
-                Case::NegativeClamps => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(6.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(-5.0),
-                Case::NanClamps => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(6.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(f32::NAN),
-                Case::InfClamps => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(6.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(f32::INFINITY),
-                Case::PillHuge => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(999.0),
-                Case::ContinuousPositive => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .continuous_corners()
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(8.0),
-                Case::ContinuousZero => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .continuous_corners()
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(0.0),
-                Case::ExplicitUnset => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .focus_ring(2.0, 2.0, blue),
-                Case::DefaultUnset => {
-                    el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE).focusable(true)
-                }
-                Case::WithinCustom => col()
-                    .key("wrap")
-                    .size(100.0, 40.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .focus_within_ring(2.0, 1.0, blue)
-                    .focus_ring_radius(10.0)
-                    .child(el().key("t").size(40.0, 20.0).focusable(true).no_focus_ring()),
-                Case::WithinUnset => col()
-                    .key("wrap")
-                    .size(100.0, 40.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .focus_within_ring(2.0, 1.0, blue)
-                    .child(el().key("t").size(40.0, 20.0).focusable(true).no_focus_ring()),
-                Case::OutlineUnaffected => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .radius(4.0)
-                    .fill(crate::Color::WHITE)
-                    .outline(2.0, 1.0, red)
-                    .focus_ring_radius(12.0),
-            };
+                    Case::ExplicitRounded => el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 2.0, blue).focus_ring_radius(8.0),
+                    Case::ExplicitSquareBox => el().key("t").size(80.0, 28.0).radius(0.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(8.0),
+                    Case::DefaultZeroRing => el().key("t").size(80.0, 28.0).radius(6.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring_radius(0.0),
+                    Case::NegativeClamps => el().key("t").size(80.0, 28.0).radius(6.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(-5.0),
+                    Case::NanClamps => el().key("t").size(80.0, 28.0).radius(6.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(f32::NAN),
+                    Case::InfClamps => el().key("t").size(80.0, 28.0).radius(6.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(f32::INFINITY),
+                    Case::PillHuge => el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(999.0),
+                    Case::ContinuousPositive => el().key("t").size(80.0, 28.0).radius(4.0).continuous_corners().fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(8.0),
+                    Case::ContinuousZero => el().key("t").size(80.0, 28.0).radius(4.0).continuous_corners().fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 1.0, blue).focus_ring_radius(0.0),
+                    Case::ExplicitUnset => el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focusable(true).focus_ring(2.0, 2.0, blue),
+                    Case::DefaultUnset => el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focusable(true),
+                    Case::WithinCustom => col().key("wrap").size(100.0, 40.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focus_within_ring(2.0, 1.0, blue).focus_ring_radius(10.0)
+                        .child(el().key("t").size(40.0, 20.0).focusable(true).no_focus_ring()),
+                    Case::WithinUnset => col().key("wrap").size(100.0, 40.0).radius(4.0).fill(crate::Color::WHITE)
+                        .focus_within_ring(2.0, 1.0, blue)
+                        .child(el().key("t").size(40.0, 20.0).focusable(true).no_focus_ring()),
+                    Case::OutlineUnaffected => el().key("t").size(80.0, 28.0).radius(4.0).fill(crate::Color::WHITE)
+                        .outline(2.0, 1.0, red).focus_ring_radius(12.0),
+                };
             col().padding(20.0).items_start().child(target)
         }
-        let mut rt = Runtime::new(case, view, (200.0, 120.0), Env::new(true, scale));
+        let mut rt = Runtime::new(
+            case,
+            view,
+            (200.0, 120.0),
+            Env::new(true, scale),
+        );
         rt.frame(0.0);
         if !matches!(case, Case::OutlineUnaffected) {
             rt.update(|_, tx| tx.focus("t", true));
@@ -295,53 +222,21 @@ fn focus_ring_radius_overrides_explicit_default_and_within_rings_without_touchin
     };
 
     for scale in [1.0f32, 2.0] {
-        assert_eq!(
-            run(Case::ExplicitRounded, scale),
-            vec![[8.0 * scale; 4]],
-            "explicit ring on rounded box at scale {scale}"
-        );
-        assert_eq!(
-            run(Case::ExplicitSquareBox, scale),
-            vec![[8.0 * scale; 4]],
-            "explicit ring on 0-radius box at scale {scale}"
-        );
+        assert_eq!(run(Case::ExplicitRounded, scale), vec![[8.0 * scale; 4]], "explicit ring on rounded box at scale {scale}");
+        assert_eq!(run(Case::ExplicitSquareBox, scale), vec![[8.0 * scale; 4]], "explicit ring on 0-radius box at scale {scale}");
         assert_eq!(run(Case::DefaultZeroRing, scale), vec![[0.0; 4]], "default ring forced square at scale {scale}");
         assert_eq!(run(Case::NegativeClamps, scale), vec![[0.0; 4]], "negative radius clamps to 0 at scale {scale}");
         assert_eq!(run(Case::NanClamps, scale), vec![[0.0; 4]], "NaN radius clamps to 0 at scale {scale}");
         assert_eq!(run(Case::InfClamps, scale), vec![[0.0; 4]], "Inf radius clamps to 0 at scale {scale}");
         assert_eq!(run(Case::PillHuge, scale), vec![[999.0 * scale; 4]], "pill radius at scale {scale}");
-        assert_eq!(
-            run(Case::ContinuousPositive, scale),
-            vec![[-8.0 * scale; 4]],
-            "continuous corners sign at scale {scale}"
-        );
+        assert_eq!(run(Case::ContinuousPositive, scale), vec![[-8.0 * scale; 4]], "continuous corners sign at scale {scale}");
         assert_eq!(run(Case::ContinuousZero, scale), vec![[0.0; 4]], "continuous zero stays +0 at scale {scale}");
         // Unset ring_radius keeps the concentric formula: element radius + (offset + width).
-        assert_eq!(
-            run(Case::ExplicitUnset, scale),
-            vec![[8.0 * scale; 4]],
-            "unset explicit ring concentric at scale {scale}"
-        );
-        assert_eq!(
-            run(Case::DefaultUnset, scale),
-            vec![[7.0 * scale; 4]],
-            "unset default ring concentric (4 + 3) at scale {scale}"
-        );
-        assert_eq!(
-            run(Case::WithinCustom, scale),
-            vec![[10.0 * scale; 4]],
-            "focus_within_ring custom radius at scale {scale}"
-        );
-        assert_eq!(
-            run(Case::WithinUnset, scale),
-            vec![[7.0 * scale; 4]],
-            "focus_within_ring unset concentric (4 + 3) at scale {scale}"
-        );
-        assert_eq!(
-            run(Case::OutlineUnaffected, scale),
-            vec![[7.0 * scale; 4]],
-            "El::outline ignores focus_ring_radius at scale {scale}"
-        );
+        assert_eq!(run(Case::ExplicitUnset, scale), vec![[8.0 * scale; 4]], "unset explicit ring concentric at scale {scale}");
+        assert_eq!(run(Case::DefaultUnset, scale), vec![[7.0 * scale; 4]], "unset default ring concentric (4 + 3) at scale {scale}");
+        assert_eq!(run(Case::WithinCustom, scale), vec![[10.0 * scale; 4]], "focus_within_ring custom radius at scale {scale}");
+        assert_eq!(run(Case::WithinUnset, scale), vec![[7.0 * scale; 4]], "focus_within_ring unset concentric (4 + 3) at scale {scale}");
+        assert_eq!(run(Case::OutlineUnaffected, scale), vec![[7.0 * scale; 4]], "El::outline ignores focus_ring_radius at scale {scale}");
     }
 }
 
@@ -372,74 +267,24 @@ fn focus_border_replaces_border_colour_only_while_focus_visible() {
             let focus_col = hex("#009FFF").unwrap();
             let grad_bottom = hex("#333333").unwrap();
             let outline_col = hex("#FF3B30").unwrap();
-            if matches!(c, Case::ForceRings) {
-                cx.force_focus_rings();
-            }
+            if matches!(c, Case::ForceRings) { cx.force_focus_rings(); }
             let target = match c {
-                Case::Solid | Case::ForceRings => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border(1.0, rest)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::Dashed => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border(1.0, rest)
-                    .border_dash(4.0, 2.0)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::PerSide => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border_sides([1.0, 0.0, 2.0, 0.0], rest)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::Gradient => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border_gradient(1.0, rest, grad_bottom)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::TransparentRest => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border(1.0, crate::Color::TRANSPARENT)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::ZeroWidth => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
-                Case::VisualChild => col().key("t").size(80.0, 28.0).focusable(true).no_focus_ring().child(
-                    el().key("inner")
-                        .size(80.0, 28.0)
-                        .fill(crate::Color::WHITE)
-                        .border(1.0, rest)
-                        .focus_border(focus_col),
-                ),
-                Case::OutlineUnaffected => el()
-                    .key("t")
-                    .size(80.0, 28.0)
-                    .fill(crate::Color::WHITE)
-                    .border(1.0, rest)
-                    .outline(2.0, 1.0, outline_col)
-                    .focusable(true)
-                    .no_focus_ring()
-                    .focus_border(focus_col),
+                Case::Solid | Case::ForceRings => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border(1.0, rest).focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::Dashed => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border(1.0, rest).border_dash(4.0, 2.0).focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::PerSide => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border_sides([1.0, 0.0, 2.0, 0.0], rest).focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::Gradient => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border_gradient(1.0, rest, grad_bottom).focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::TransparentRest => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border(1.0, crate::Color::TRANSPARENT).focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::ZeroWidth => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .focusable(true).no_focus_ring().focus_border(focus_col),
+                Case::VisualChild => col().key("t").size(80.0, 28.0).focusable(true).no_focus_ring()
+                    .child(el().key("inner").size(80.0, 28.0).fill(crate::Color::WHITE).border(1.0, rest).focus_border(focus_col)),
+                Case::OutlineUnaffected => el().key("t").size(80.0, 28.0).fill(crate::Color::WHITE)
+                    .border(1.0, rest).outline(2.0, 1.0, outline_col).focusable(true).no_focus_ring().focus_border(focus_col),
             };
             col().padding(20.0).items_start().child(target)
         }
@@ -456,9 +301,7 @@ fn focus_border_replaces_border_colour_only_while_focus_visible() {
 
     // 1. Solid border: resting -> rest, pointer focus -> rest, keyboard focus -> focus_col.
     let mut rt = make(Case::Solid);
-    let solid_border = |rt: &Runtime<Case>| {
-        rt.instances.iter().find(|i| i.params[0] > 0.0 && i.params[1] == KIND_RECT).unwrap().border
-    };
+    let solid_border = |rt: &Runtime<Case>| rt.instances.iter().find(|i| i.params[0] > 0.0 && i.params[1] == KIND_RECT).unwrap().border;
     assert!(approx(solid_border(&rt), rest), "resting border stays rest colour");
 
     rt.update(|_, tx| tx.focus("t", false));
@@ -548,44 +391,27 @@ fn hover_and_press_replacement_fill_and_border_emitted_instances() {
         let rest_b = hex("#292929").unwrap();
         let hov_b = hex("#131313").unwrap();
         let prs_b = hex("#E1E1E1").unwrap();
-        col()
-            .size(300.0, 120.0)
+        col().size(300.0, 120.0)
             .child(
-                el().key("solid")
-                    .absolute(10.0, 10.0)
-                    .size(80.0, 40.0)
-                    .fill(rest_f)
-                    .hover_fill(hov_f)
-                    .press_fill(prs_f)
-                    .border(2.0, rest_b)
-                    .hover_border(hov_b)
-                    .press_border(prs_b)
+                el().key("solid").absolute(10.0, 10.0).size(80.0, 40.0)
+                    .fill(rest_f).hover_fill(hov_f).press_fill(prs_f)
+                    .border(2.0, rest_b).hover_border(hov_b).press_border(prs_b)
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .press_motion(Anim::INSTANT, Anim::INSTANT)
                     .on_press_tx(|_: &mut (), tx| tx.live_only()),
             )
             .child(
-                el().key("quiet")
-                    .absolute(100.0, 10.0)
-                    .size(80.0, 40.0)
-                    .fill(Color::TRANSPARENT)
-                    .hover_fill(Color::WHITE)
-                    .press_fill(prs_f)
-                    .border(1.0, Color::TRANSPARENT)
-                    .hover_border(hov_f)
-                    .press_border(prs_b)
+                el().key("quiet").absolute(100.0, 10.0).size(80.0, 40.0)
+                    .fill(Color::TRANSPARENT).hover_fill(Color::WHITE).press_fill(prs_f)
+                    .border(1.0, Color::TRANSPARENT).hover_border(hov_f).press_border(prs_b)
                     .hover_motion(Curve::linear(0.2), Curve::linear(0.2))
                     .press_motion(Anim::INSTANT, Anim::INSTANT)
                     .on_press_tx(|_: &mut (), tx| tx.live_only()),
             )
             .child(
-                el().key("clear")
-                    .absolute(190.0, 10.0)
-                    .size(80.0, 40.0)
-                    .fill(rest_f)
-                    .hover_fill(Color::TRANSPARENT)
-                    .border(2.0, rest_b)
-                    .press_border(Color::TRANSPARENT)
+                el().key("clear").absolute(190.0, 10.0).size(80.0, 40.0)
+                    .fill(rest_f).hover_fill(Color::TRANSPARENT)
+                    .border(2.0, rest_b).press_border(Color::TRANSPARENT)
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .press_motion(Anim::INSTANT, Anim::INSTANT)
                     .on_press_tx(|_: &mut (), tx| tx.live_only()),
@@ -599,8 +425,9 @@ fn hover_and_press_replacement_fill_and_border_emitted_instances() {
         rt.frame(0.0);
         let commits = rt.stats.commits;
         let premul = |c: Color| if srgb { c.premul_srgb(1.0) } else { c.premul(1.0) };
-        let find_at =
-            |rt: &Runtime<()>, x: f32| rt.instances.iter().find(|inst| (inst.rect[0] - x).abs() < 1.0).copied();
+        let find_at = |rt: &Runtime<()>, x: f32| {
+            rt.instances.iter().find(|inst| (inst.rect[0] - x).abs() < 1.0).copied()
+        };
 
         // Rest: solid shows rest fill & border; quiet emits nothing; clear shows rest fill & border.
         let solid = find_at(&rt, 10.0).expect("solid at rest");
@@ -638,11 +465,8 @@ fn hover_and_press_replacement_fill_and_border_emitted_instances() {
         rt.frame(0.0);
         rt.frame(0.1);
         let quiet_mid = find_at(&rt, 100.0).expect("quiet at midpoint");
-        assert!(
-            approx4(quiet_mid.fill, premul(Color::WHITE.alpha(0.5)), 0.06),
-            "srgb={srgb} quiet midpoint should fade alpha cleanly without darkening RGB: {:?}",
-            quiet_mid.fill
-        );
+        assert!(approx4(quiet_mid.fill, premul(Color::WHITE.alpha(0.5)), 0.06),
+            "srgb={srgb} quiet midpoint should fade alpha cleanly without darkening RGB: {:?}", quiet_mid.fill);
         rt.frame(0.15);
         let quiet = find_at(&rt, 100.0).unwrap();
         assert!(approx4(quiet.fill, premul(Color::WHITE), 1e-4), "srgb={srgb} quiet full hover fill");
@@ -657,10 +481,7 @@ fn hover_and_press_replacement_fill_and_border_emitted_instances() {
         assert!(approx4(clear_hov.border, premul(rest_b), 1e-4), "srgb={srgb} border remains on hover");
         rt.pointer_down(220.0, 30.0);
         rt.frame(1.0 / 120.0);
-        assert!(
-            find_at(&rt, 190.0).is_none(),
-            "srgb={srgb} hover_fill(TRANSPARENT) + press_border(TRANSPARENT) emits nothing"
-        );
+        assert!(find_at(&rt, 190.0).is_none(), "srgb={srgb} hover_fill(TRANSPARENT) + press_border(TRANSPARENT) emits nothing");
         rt.pointer_up(220.0, 30.0);
         rt.frame(1.0 / 120.0);
         assert_eq!(rt.stats.commits, commits, "replacement colours never rebuild the view");
@@ -681,26 +502,18 @@ fn hover_and_press_fill_suppress_gradients_and_border_gradient() {
         let bot = hex("#4040FF").unwrap();
         let solid_h = hex("#20AA60").unwrap();
         let solid_p = hex("#105530").unwrap();
-        col()
-            .size(300.0, 120.0)
+        col().size(300.0, 120.0)
             .child(
-                el().key("grad")
-                    .absolute(10.0, 10.0)
-                    .size(80.0, 40.0)
-                    .fill(Color::BLACK)
-                    .gradient(top, bot)
-                    .hover_fill(solid_h)
-                    .press_fill(solid_p)
-                    .border_gradient(2.0, top, bot)
-                    .hover_border(solid_h)
+                el().key("grad").absolute(10.0, 10.0).size(80.0, 40.0)
+                    .fill(Color::BLACK).gradient(top, bot)
+                    .hover_fill(solid_h).press_fill(solid_p)
+                    .border_gradient(2.0, top, bot).hover_border(solid_h)
                     .hover_motion(Curve::linear(0.2), Curve::linear(0.2))
                     .press_motion(Anim::INSTANT, Anim::INSTANT)
                     .on_press(|_: &mut ()| {}),
             )
             .child(
-                el().key("rad")
-                    .absolute(110.0, 10.0)
-                    .size(80.0, 40.0)
+                el().key("rad").absolute(110.0, 10.0).size(80.0, 40.0)
                     .fill(Color::BLACK)
                     .radial_gradient([0.5, 0.5], 40.0, [(0.0, top), (1.0, bot)])
                     .hover_fill(solid_h)
@@ -766,49 +579,36 @@ fn hover_and_press_replacements_compose_with_overlays_live_colors_focus_ring_and
     let prs_ov = Color::WHITE.alpha(0.25);
     let ring_c = hex("#FFCC00").unwrap();
 
-    struct S {
-        fill: Live<Color>,
-        border: Live<Color>,
-    }
+    struct S { fill: Live<Color>, border: Live<Color> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let rest = hex("#204080").unwrap();
         let live_next = hex("#804020").unwrap();
         let hov = hex("#3060C0").unwrap();
         let prs_ov = Color::WHITE.alpha(0.25);
         let ring_c = hex("#FFCC00").unwrap();
-        col()
-            .size(300.0, 120.0)
+        col().size(300.0, 120.0)
             .child(
                 // Combines live fill/border, hover_fill, press overlay, and independent focus_ring.
-                el().key("combo")
-                    .absolute(10.0, 10.0)
-                    .size(80.0, 40.0)
-                    .fill(rest)
-                    .live_fill(&s.fill)
-                    .border(2.0, rest)
-                    .live_border(&s.border)
-                    .hover_fill(hov)
-                    .hover_border(Color::TRANSPARENT)
+                el().key("combo").absolute(10.0, 10.0).size(80.0, 40.0)
+                    .fill(rest).live_fill(&s.fill)
+                    .border(2.0, rest).live_border(&s.border)
+                    .hover_fill(hov).hover_border(Color::TRANSPARENT)
                     .press(prs_ov)
                     .hover_motion(Anim::INSTANT, Anim::INSTANT)
                     .press_motion(Anim::INSTANT, Anim::INSTANT)
-                    .focusable(true)
-                    .focus_ring(2.0, 2.0, ring_c)
-                    .focus_border(ring_c)
+                    .focusable(true).focus_ring(2.0, 2.0, ring_c).focus_border(ring_c)
                     .on_press(|_: &mut S| {}),
             )
             .child(
                 // Cached subtree with instant hover_fill/press_fill must invalidate its raster signature.
-                col().key("cached").absolute(120.0, 10.0).size(80.0, 40.0).cache().child(
-                    el().key("cbtn")
-                        .size(80.0, 40.0)
-                        .fill(rest)
-                        .hover_fill(hov)
-                        .press_fill(live_next)
-                        .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                        .press_motion(Anim::INSTANT, Anim::INSTANT)
-                        .on_press(|_: &mut S| {}),
-                ),
+                col().key("cached").absolute(120.0, 10.0).size(80.0, 40.0).cache()
+                    .child(
+                        el().key("cbtn").size(80.0, 40.0)
+                            .fill(rest).hover_fill(hov).press_fill(live_next)
+                            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                            .press_motion(Anim::INSTANT, Anim::INSTANT)
+                            .on_press(|_: &mut S| {}),
+                    ),
             )
     }
 
@@ -824,13 +624,10 @@ fn hover_and_press_replacements_compose_with_overlays_live_colors_focus_ring_and
     rt.frame(1.0 / 120.0);
     rt.frame(1.0 / 120.0);
     // Both focus_border (on combo's own rect) and focus_ring take priority over hover_border(TRANSPARENT).
-    let combo_focused =
-        rt.instances.iter().find(|i| (i.rect[0] - 10.0).abs() < 1.0 && (i.rect[2] - 80.0).abs() < 1.0).unwrap();
+    let combo_focused = rt.instances.iter().find(|i| (i.rect[0] - 10.0).abs() < 1.0 && (i.rect[2] - 80.0).abs() < 1.0).unwrap();
     assert!(approx4(combo_focused.border, ring_c.premul(1.0), 1e-4), "focus_border takes priority over hover_border");
-    assert!(
-        rt.instances.iter().any(|i| (i.rect[2] - 88.0).abs() < 1.0 && approx4(i.border, ring_c.premul(1.0), 1e-4)),
-        "independent focus_ring stays visible when hover_border is TRANSPARENT"
-    );
+    assert!(rt.instances.iter().any(|i| (i.rect[2] - 88.0).abs() < 1.0 && approx4(i.border, ring_c.premul(1.0), 1e-4)),
+        "independent focus_ring stays visible when hover_border is TRANSPARENT");
     // Press overlay composites over the resolved hover_fill.
     rt.pointer_down(40.0, 30.0);
     rt.frame(1.0 / 120.0);
@@ -846,19 +643,16 @@ fn hover_and_press_replacements_compose_with_overlays_live_colors_focus_ring_and
     rt.pointer_move(280.0, 100.0);
     rt.frame(1.0 / 120.0);
     rt.frame(1.0 / 120.0);
-    let combo_rest =
-        rt.instances.iter().find(|i| (i.rect[0] - 10.0).abs() < 1.0 && (i.rect[2] - 80.0).abs() < 1.0).unwrap();
+    let combo_rest = rt.instances.iter().find(|i| (i.rect[0] - 10.0).abs() < 1.0 && (i.rect[2] - 80.0).abs() < 1.0).unwrap();
     assert!(approx4(combo_rest.fill, live_next.premul(1.0), 1e-4), "leaving hover returns to latest live_fill");
     assert!(approx4(combo_rest.border, live_next.premul(1.0), 1e-4), "leaving hover returns to latest live_border");
 
     // Cache invalidation: marker signature changes on instant hover_fill and instant press_fill.
     let cache_sig = |rt: &Runtime<S>| -> [u32; 4] {
-        rt.instances
-            .iter()
+        rt.instances.iter()
             .find(|i| i.params[1] == KIND_LAYER && i.params[3] == 1.0)
             .expect("cached layer marker")
-            .uv
-            .map(f32::to_bits)
+            .uv.map(f32::to_bits)
     };
     let sig_rest = cache_sig(&rt);
     rt.pointer_move(150.0, 30.0);
@@ -881,17 +675,14 @@ fn hover_and_press_replacement_renders_exact_pixels_on_cpu_and_gpu() {
         let bg = hex("#101118").unwrap();
         let hover_c = hex("#E1E1E1").unwrap();
         let press_c = hex("#3B63FB").unwrap();
-        col().size(80.0, 80.0).fill(bg).child(
-            el().key("q")
-                .absolute(10.0, 10.0)
-                .size(60.0, 60.0)
-                .fill(Color::TRANSPARENT)
-                .hover_fill(hover_c)
-                .press_fill(press_c)
-                .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                .press_motion(Anim::INSTANT, Anim::INSTANT)
-                .on_press(|_: &mut ()| {}),
-        )
+        col().size(80.0, 80.0).fill(bg)
+            .child(
+                el().key("q").absolute(10.0, 10.0).size(60.0, 60.0)
+                    .fill(Color::TRANSPARENT).hover_fill(hover_c).press_fill(press_c)
+                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                    .press_motion(Anim::INSTANT, Anim::INSTANT)
+                    .on_press(|_: &mut ()| {}),
+            )
     }
     let mut rt = Runtime::new((), view, (80.0, 80.0), Env::new(true, 1.0));
     rt.set_srgb_blend(true);
@@ -904,14 +695,10 @@ fn hover_and_press_replacement_renders_exact_pixels_on_cpu_and_gpu() {
         // `cpu_boot::Target` writes BGRA; `Offscreen` (`Rgba8Unorm`) writes RGBA.
         let cpu_bgra = center(&render_cpu(rt, 80, 80));
         let cpu = [cpu_bgra[2], cpu_bgra[1], cpu_bgra[0], cpu_bgra[3]];
-        for k in 0..3 {
-            assert!((cpu[k] as i16 - want[k] as i16).abs() <= 2, "{label} cpu {:?} != {:?}", cpu, want);
-        }
+        for k in 0..3 { assert!((cpu[k] as i16 - want[k] as i16).abs() <= 2, "{label} cpu {:?} != {:?}", cpu, want); }
         if let Some(gpu_px) = render_gpu(rt, 80, 80) {
             let gpu = center(&gpu_px);
-            for k in 0..3 {
-                assert!((gpu[k] as i16 - want[k] as i16).abs() <= 2, "{label} gpu {:?} != {:?}", gpu, want);
-            }
+            for k in 0..3 { assert!((gpu[k] as i16 - want[k] as i16).abs() <= 2, "{label} gpu {:?} != {:?}", gpu, want); }
         }
     };
     check(&mut rt, [0x10, 0x11, 0x18, 255], "rest transparent shows bg");
@@ -922,4 +709,37 @@ fn hover_and_press_replacement_renders_exact_pixels_on_cpu_and_gpu() {
     rt.pointer_down(40.0, 40.0);
     rt.frame(1.0 / 120.0);
     check(&mut rt, [0x3B, 0x63, 0xFB, 255], "press replacement");
+}
+
+#[test]
+fn opacity_only_presence_stays_still_and_scaling_child_exit_stays_moving() {
+    use crate::color::Color;
+    use crate::runtime::ScaleMotion;
+    use crate::{Spring, SpringPair, TextStyle, Transition, text};
+
+    fn view(show: &bool, _: &mut Cx<bool>) -> El {
+        let mut parent = col().key("box").size(200.0, 120.0)
+            .child_exit(Transition::scale(0.9).springs(SpringPair::new(Spring::new(0.15, 0.0), Spring::new(0.15, 0.0))));
+        if *show {
+            parent = parent.child(text("Leaving").key("leaving").font(TextStyle::new(13.0, 400.0)).color(Color::WHITE));
+        }
+        let mut root = col().size(240.0, 200.0).child(parent);
+        if !*show {
+            root = root.child(
+                col().key("fade").size(120.0, 28.0)
+                    .transition(Transition::opacity().springs(SpringPair::new(Spring::new(0.15, 0.0), Spring::NONE)))
+                    .child(text("Fade only").key("fade-label").font(TextStyle::new(13.0, 400.0)).color(Color::WHITE)),
+            );
+        }
+        root
+    }
+
+    let mut rt = Runtime::new(true, view, (240.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.update(|show, _| *show = false);
+    rt.frame(1.0 / 60.0);
+    let leaving = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("leaving")).expect("exiting child still mounted");
+    let fade_lbl = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("fade-label")).expect("fading label mounted");
+    assert!(rt.paint.inh_scratch[leaving].scale_motion == ScaleMotion::Moving, "scaling child_exit must enter ScaleMotion::Moving");
+    assert!(rt.paint.inh_scratch[fade_lbl].scale_motion == ScaleMotion::Still, "opacity-only transition must stay ScaleMotion::Still");
 }

@@ -50,7 +50,7 @@ pub(super) struct Math {
 impl Math {
     /// Prepares `src` for parsing: masks any closed multi-line display equations (preserving all
     /// byte offsets) and finds all display and inline math ranges.
-    pub(super) fn prepare<'a>(src: &'a str, opts: Options) -> (Cow<'a, str>, Math) {
+    pub(super) fn prepare<'a>(src: &'a str, opts: Options, allow_suffix: bool) -> (Cow<'a, str>, Math) {
         if !crate::math::may_have_inline_math(src) {
             return (Cow::Borrowed(src), Math::default());
         }
@@ -76,15 +76,11 @@ impl Math {
                     found.opaque.push(r.clone());
                     true
                 }
-                Event::Start(
-                    Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. },
-                ) => {
+                Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough | Tag::Link { .. } | Tag::Image { .. }) => {
                     found.elements.push(r.clone());
                     true
                 }
-                Event::End(
-                    TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image,
-                ) => true,
+                Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Link | TagEnd::Image) => true,
                 Event::Text(_) | Event::SoftBreak | Event::HardBreak | Event::FootnoteReference(_) => true,
                 Event::Start(Tag::Paragraph) => {
                     found.para = Some(Vec::new());
@@ -115,7 +111,7 @@ impl Math {
         let mut spans = Vec::new();
         for run in runs {
             if !single_blocks.iter().any(|b| b.opener.start <= run.start && run.end <= b.opener.end) {
-                scan(&parse_src, run, &opaque, &mut spans);
+                scan(&parse_src, run, &opaque, allow_suffix, &mut spans);
             }
         }
         blocks.extend(single_blocks);
@@ -241,8 +237,16 @@ struct Prefix {
 }
 
 enum ScanBlock {
-    Closed { opener: Range<usize>, blanks: Vec<Range<usize>>, body: Vec<Range<usize>>, end: usize },
-    Unclosed { stop: usize, at_eof: bool },
+    Closed {
+        opener: Range<usize>,
+        blanks: Vec<Range<usize>>,
+        body: Vec<Range<usize>>,
+        end: usize,
+    },
+    Unclosed {
+        stop: usize,
+        at_eof: bool,
+    },
     Empty,
 }
 
@@ -330,9 +334,7 @@ fn mask_display_blocks<'a>(src: &'a str, opts: Options) -> (Cow<'a, str>, Vec<Di
             let content_start = match cur_pos.take() {
                 Some(p) => p,
                 None => {
-                    let Some(after_q) =
-                        strip_quotes(src, cur_line_start, line_end, prefix.quote_depth, prefix.pre_quote_indent)
-                    else {
+                    let Some(after_q) = strip_quotes(src, cur_line_start, line_end, prefix.quote_depth, prefix.pre_quote_indent) else {
                         break;
                     };
                     let body_start = strip_indent(src, after_q, line_end, prefix.post_quote_indent);
@@ -403,7 +405,11 @@ fn line_prefix(src: &str, line_start: usize, pos: usize, quote_depth: usize, in_
         let post = if in_item { col_width(slice) } else { 0 };
         return Prefix { quote_depth: 0, pre_quote_indent: 0, post_quote_indent: post };
     }
-    let pre = if in_item { slice.find('>').map_or(0, |i| col_width(&slice[..i])) } else { 0 };
+    let pre = if in_item {
+        slice.find('>').map_or(0, |i| col_width(&slice[..i]))
+    } else {
+        0
+    };
     let post = if in_item {
         slice.rfind('>').map_or(0, |i| {
             let after = &slice[i + 1..];
@@ -613,13 +619,15 @@ fn block_lines(src: &str, events: &[(bool, Range<usize>)]) -> Option<Vec<Range<u
     let mut open: Option<usize> = None;
     for (brk, r) in events {
         if *brk {
-            lines.push(open.take()?..r.start);
+            let start = open.take()?;
+            lines.push((start <= r.start).then_some(start..r.start)?);
         } else if open.is_none() {
             // An escape's text starts after its backslash.
             open = Some(if src[..r.start].ends_with('\\') { r.start - 1 } else { r.start });
         }
     }
-    lines.push(open?..events.last()?.1.end);
+    let (start, end) = (open?, events.last()?.1.end);
+    lines.push((start <= end).then_some(start..end)?);
     let trimmed = |r: &Range<usize>| {
         let t = &src[r.clone()];
         let at = r.start + (t.len() - t.trim_start().len());
@@ -629,7 +637,7 @@ fn block_lines(src: &str, events: &[(bool, Range<usize>)]) -> Option<Vec<Range<u
         let t = trimmed(line);
         return display_at(src.as_bytes(), t.start, t.end)
             .filter(|&e| e == t.end)
-            .map(|_| vec![t.start + 2..t.end - 2]);
+            .map(|_| std::iter::once(t.start + 2..t.end - 2).collect());
     }
     let text = |r: &Range<usize>| &src[trimmed(r)];
     let closer = match text(&lines[0]) {
@@ -652,7 +660,7 @@ fn block_lines(src: &str, events: &[(bool, Range<usize>)]) -> Option<Vec<Range<u
 /// code span, an inline HTML tag, an autolink), so `next`, the first range that ends after `i`,
 /// only moves forward. A `\(` whose line holds no `\)` is looked for once per line, not once per
 /// `\(` (see [`paren_at`]).
-fn scan(src: &str, run: Range<usize>, opaque: &[Range<usize>], out: &mut Vec<Range<usize>>) {
+fn scan(src: &str, run: Range<usize>, opaque: &[Range<usize>], allow_suffix: bool, out: &mut Vec<Range<usize>>) {
     let s = src.as_bytes();
     let end = run.end.min(s.len());
     let mut i = run.start;
@@ -673,18 +681,18 @@ fn scan(src: &str, run: Range<usize>, opaque: &[Range<usize>], out: &mut Vec<Ran
             continue;
         }
         let found = match s[i] {
-            b'\\' if s.get(i + 1) == Some(&b'(') && i + 2 <= no_close => None,
-            b'\\' if s.get(i + 1) == Some(&b'(') => paren_at(s, i, end).unwrap_or_else(|stop| {
+            b'\\' if i + 1 < end && s[i + 1] == b'(' && i + 2 <= no_close => None,
+            b'\\' if i + 1 < end && s[i + 1] == b'(' => paren_at(s, i, end).unwrap_or_else(|stop| {
                 no_close = stop;
                 None
             }),
             b'\\' => {
                 // An escape: the next character is text.
-                i += if s.get(i + 1).is_some_and(u8::is_ascii_punctuation) { 2 } else { 1 };
+                i += if i + 1 < end && s[i + 1].is_ascii_punctuation() { 2 } else { 1 };
                 continue;
             }
-            b'$' if s.get(i + 1) == Some(&b'$') => display_at(s, i, end),
-            b'$' => inline_at(s, i, end),
+            b'$' if i + 1 < end && s[i + 1] == b'$' => display_at(s, i, end),
+            b'$' => inline_at(s, i, end, allow_suffix),
             _ => None,
         };
         match found {
@@ -710,23 +718,26 @@ fn escaped(s: &[u8], i: usize) -> bool {
 /// `k + 2 <= stop` has none either: this search passes through `k + 2` (it steps onto the `\` or
 /// over it as an escaped character, then onto the `(`), so a search from there sees the same bytes.
 fn paren_at(s: &[u8], i: usize, end: usize) -> Result<Option<usize>, usize> {
+    let end = end.min(s.len());
+    if end.saturating_sub(i) < 2 || s[i] != b'\\' || s[i + 1] != b'(' {
+        return Ok(None);
+    }
     let mut j = i + 2;
     while j < end {
         match s[j] {
             b'\n' => return Err(j),
-            b'\\' if s.get(j + 1) == Some(&b')') => {
-                return Ok(s[i + 2..j].iter().any(|c| !c.is_ascii_whitespace()).then_some(j + 2));
-            }
+            b'\\' if j + 1 < end && s[j + 1] == b')' => return Ok(s[i + 2..j].iter().any(|c| !c.is_ascii_whitespace()).then_some(j + 2)),
             b'\\' => j += 2,
             _ => j += 1,
         }
     }
-    Err(j)
+    Err(j.min(end))
 }
 
 /// `$$…$$` at `i`, on one line, its TeX not empty: its end.
 fn display_at(s: &[u8], i: usize, end: usize) -> Option<usize> {
-    if s.get(i + 2) == Some(&b'$') {
+    let end = end.min(s.len());
+    if end.saturating_sub(i) < 5 || s[i] != b'$' || s[i + 1] != b'$' || s[i + 2] == b'$' {
         return None;
     }
     let mut j = i + 2;
@@ -742,13 +753,15 @@ fn display_at(s: &[u8], i: usize, end: usize) -> Option<usize> {
     None
 }
 
-/// `$…$` at `i`: opened before a non-space and not after a letter or digit, closed on the
-/// same line after a non-space and not before a word character, with no `$` between. Its end.
-fn inline_at(s: &[u8], i: usize, end: usize) -> Option<usize> {
-    if i > 0 && s[i - 1].is_ascii_alphanumeric() {
+/// `$…$` at `i`: opened before a non-space and not after an ASCII letter or digit, closed on the
+/// same line after a non-space and not before an ASCII word byte (`[A-Za-z0-9_]`, or only `[0-9]`
+/// when `allow_suffix` is set), with no `$` between. Its end.
+fn inline_at(s: &[u8], i: usize, end: usize, allow_suffix: bool) -> Option<usize> {
+    let end = end.min(s.len());
+    if i >= end || s[i] != b'$' || (i > 0 && s[i - 1].is_ascii_alphanumeric()) {
         return None;
     }
-    let first = *s.get(i + 1)?;
+    let first = *s.get(i + 1).filter(|_| i + 1 < end)?;
     if first.is_ascii_whitespace() || first == b'$' {
         return None;
     }
@@ -767,8 +780,10 @@ fn inline_at(s: &[u8], i: usize, end: usize) -> Option<usize> {
                 j += 2;
             }
             b'$' => {
-                let word = s.get(j + 1).is_some_and(|&c| c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80);
-                return (solid && !word).then_some(j + 1);
+                let blocked = s.get(j + 1).filter(|_| j + 1 < end).is_some_and(|&c| {
+                    if allow_suffix { c.is_ascii_digit() } else { c.is_ascii_alphanumeric() || c == b'_' }
+                });
+                return (solid && !blocked).then_some(j + 1);
             }
             c => {
                 solid = !c.is_ascii_whitespace();

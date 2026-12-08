@@ -4,9 +4,7 @@ use crate::{Shape, canvas};
 /// A 100-point line in 10 segments, drawn on when `.0` mounts it.
 fn line_view(s: &(bool, Transition), _: &mut Cx<(bool, Transition)>) -> El {
     let line: Vec<[f32; 2]> = (0..=10).map(|i| [i as f32 * 10.0, 20.0]).collect();
-    col().size(200.0, 100.0).children(s.0.then(|| {
-        canvas(Shape::new().stroke(line, 2.0, crate::Color::WHITE)).key("line").size(120.0, 40.0).transition(s.1)
-    }))
+    col().size(200.0, 100.0).children(s.0.then(|| canvas(Shape::new().stroke(line, 2.0, crate::Color::WHITE)).key("line").size(120.0, 40.0).transition(s.1)))
 }
 
 fn segments(rt: &Runtime<(bool, Transition)>) -> usize {
@@ -42,9 +40,7 @@ fn a_live_trim_cuts_a_shape_every_frame_without_rebuilding() {
     type S = crate::Tween<[f32; 2]>;
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let line: Vec<[f32; 2]> = (0..=10).map(|i| [i as f32 * 10.0, 20.0]).collect();
-        col().size(200.0, 100.0).child(
-            canvas(Shape::new().stroke(line, 2.0, crate::Color::WHITE)).key("line").size(120.0, 40.0).live_trim(s),
-        )
+        col().size(200.0, 100.0).child(canvas(Shape::new().stroke(line, 2.0, crate::Color::WHITE)).key("line").size(120.0, 40.0).live_trim(s))
     }
     let count = |rt: &Runtime<S>| rt.instances.iter().filter(|q| q.params[1] == KIND_SEGMENT).count();
     let tween = crate::Tween::linear([0.0, 1.0], [1.0, 1.0], std::time::Duration::from_secs(1));

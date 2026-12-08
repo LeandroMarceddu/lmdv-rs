@@ -1,6 +1,10 @@
-use rune::{Cx, El, Env, Mods, PhysicalInput, PhysicalKeyCode as Code, Runtime, ShortcutError, TextEdit, col, row};
+use rune::{
+    Cx, El, Env, Mods, PhysicalInput, PhysicalKeyCode as Code, Runtime, ShortcutError, TextEdit,
+    col, row,
+};
 use rune_kit::{
-    Checkbox, Field, Kit, RadioGroup, RadioItem, ShortcutRecorder, ShortcutRecorderState, Switch, TextField, TextInput,
+    Checkbox, Field, Kit, RadioGroup, RadioItem, ShortcutRecorder, ShortcutRecorderState, Switch,
+    TextField, TextInput,
 };
 
 const SHORT: &str = "Short help.";
@@ -11,16 +15,23 @@ fn find_under<'a>(
     root_key: &str,
     child_key: &str,
 ) -> &'a rune::runtime::ElementInfo {
-    let root =
-        els.iter().find(|e| e.key.as_deref() == Some(root_key)).unwrap_or_else(|| panic!("missing root {root_key}"));
+    let root = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some(root_key))
+        .unwrap_or_else(|| panic!("missing root {root_key}"));
     let prefix = format!("{}/", root.path);
     els.iter()
         .find(|e| e.path.starts_with(&prefix) && e.key.as_deref() == Some(child_key))
         .unwrap_or_else(|| panic!("missing {child_key} under {root_key}"))
 }
 
-fn by_key<'a>(els: &'a [rune::runtime::ElementInfo], key: &str) -> &'a rune::runtime::ElementInfo {
-    els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing element {key}"))
+fn by_key<'a>(
+    els: &'a [rune::runtime::ElementInfo],
+    key: &str,
+) -> &'a rune::runtime::ElementInfo {
+    els.iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing element {key}"))
 }
 
 fn assert_wraps_inside(
@@ -31,13 +42,18 @@ fn assert_wraps_inside(
     long_ctrl: [f32; 4],
     long_text: [f32; 4],
 ) {
-    assert!(short_text[3] > 0.0, "{name}: short text must have positive height: {short_text:?}");
     assert!(
-        long_text[0] >= container[0] - 0.5 && long_text[0] + long_text[2] <= container[0] + container[2] + 0.5,
+        short_text[3] > 0.0,
+        "{name}: short text must have positive height: {short_text:?}"
+    );
+    assert!(
+        long_text[0] >= container[0] - 0.5
+            && long_text[0] + long_text[2] <= container[0] + container[2] + 0.5,
         "{name}: long text {long_text:?} overflows container {container:?}"
     );
     assert!(
-        long_text[0] >= long_ctrl[0] - 0.5 && long_text[0] + long_text[2] <= long_ctrl[0] + long_ctrl[2] + 0.5,
+        long_text[0] >= long_ctrl[0] - 0.5
+            && long_text[0] + long_text[2] <= long_ctrl[0] + long_ctrl[2] + 0.5,
         "{name}: long text {long_text:?} overflows control {long_ctrl:?}"
     );
     assert!(
@@ -102,10 +118,12 @@ fn text_field_error_wraps_in_narrow_container() {
         let k = Kit::neutral(true);
         let edit = TextEdit::new("");
         let mk = |err: &'static str, tag: &str| {
-            col()
-                .key(format!("box-{tag}"))
-                .w(240.0)
-                .child(TextField::new("Name", &edit).error(err).build(&k).key(format!("tf-{tag}")))
+            col().key(format!("box-{tag}")).w(240.0).child(
+                TextField::new("Name", &edit)
+                    .error(err)
+                    .build(&k)
+                    .key(format!("tf-{tag}")),
+            )
         };
         row().gap(16.0).child(mk(SHORT, "short")).child(mk(LONG, "long"))
     }
@@ -129,10 +147,13 @@ fn switch_description_wraps_in_narrow_container() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
         let mk = |desc: &'static str, tag: &str| {
-            col()
-                .key(format!("box-{tag}"))
-                .w(240.0)
-                .child(Switch::new(false).label("Alerts").description(desc).build(&k).key(format!("sw-{tag}")))
+            col().key(format!("box-{tag}")).w(240.0).child(
+                Switch::new(false)
+                    .label("Alerts")
+                    .description(desc)
+                    .build(&k)
+                    .key(format!("sw-{tag}")),
+            )
         };
         row().gap(16.0).child(mk(SHORT, "short")).child(mk(LONG, "long"))
     }
@@ -160,10 +181,13 @@ fn checkbox_description_wraps_in_narrow_container() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
         let mk = |desc: &'static str, tag: &str| {
-            col()
-                .key(format!("box-{tag}"))
-                .w(240.0)
-                .child(Checkbox::new(false).label("Sync").description(desc).build(&k).key(format!("cb-{tag}")))
+            col().key(format!("box-{tag}")).w(240.0).child(
+                Checkbox::new(false)
+                    .label("Sync")
+                    .description(desc)
+                    .build(&k)
+                    .key(format!("cb-{tag}")),
+            )
         };
         row().gap(16.0).child(mk(SHORT, "short")).child(mk(LONG, "long"))
     }
@@ -193,7 +217,12 @@ fn radio_item_and_group_descriptions_wrap_in_narrow_container() {
                 .key(format!("box-{tag}"))
                 .w(240.0)
                 .gap(12.0)
-                .child(RadioItem::new("Dark", true).description(desc).build(&k).key(format!("ri-{tag}")))
+                .child(
+                    RadioItem::new("Dark", true)
+                        .description(desc)
+                        .build(&k)
+                        .key(format!("ri-{tag}")),
+                )
                 .child(
                     RadioGroup::new()
                         .label("Theme")
@@ -266,7 +295,11 @@ fn shortcut_recorder_error_wraps_inside_recorder_width() {
 
     let run = |msg: &'static str, width: Option<f32>| {
         let mut rt = Runtime::new(
-            RecState { recorder: ShortcutRecorderState::new(Some("ctrl+k".parse().unwrap())), msg, width },
+            RecState {
+                recorder: ShortcutRecorderState::new(Some("ctrl+k".parse().unwrap())),
+                msg,
+                width,
+            },
             view,
             (400.0, 300.0),
             Env::new(true, 1.0),
@@ -314,43 +347,45 @@ fn short_help_text_stays_single_line_and_preserves_layout() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
         let edit = TextEdit::new("");
-        col().items_start().child(
-            col()
-                .key("wide")
-                .w(400.0)
-                .gap(12.0)
-                .child(
-                    Field::new()
-                        .label("Host")
-                        .prefix(SHORT)
-                        .control(TextInput::new(&edit).width(None).build(&k))
-                        .suffix(SHORT)
-                        .build(&k)
-                        .key("field"),
-                )
-                .child(TextField::new("Name", &edit).error(SHORT).build(&k).key("textfield"))
-                .child(
-                    row()
-                        .key("inline-row")
-                        .gap(12.0)
-                        .child(Switch::new(false).label("Alerts").description(SHORT).build(&k).key("switch"))
-                        .child(Checkbox::new(false).label("Sync").description(SHORT).build(&k).key("checkbox")),
-                )
-                .child(
-                    row()
-                        .key("radio-row")
-                        .gap(12.0)
-                        .child(RadioItem::new("Dark", true).description(SHORT).build(&k).key("radioitem"))
-                        .child(
-                            RadioGroup::new()
-                                .label("Theme")
-                                .description(SHORT)
-                                .item(RadioItem::new("Light", true).description(SHORT))
-                                .build(&k)
-                                .key("radiogroup"),
-                        ),
-                ),
-        )
+        col()
+            .items_start()
+            .child(
+                col()
+                    .key("wide")
+                    .w(400.0)
+                    .gap(12.0)
+                    .child(
+                        Field::new()
+                            .label("Host")
+                            .prefix(SHORT)
+                            .control(TextInput::new(&edit).width(None).build(&k))
+                            .suffix(SHORT)
+                            .build(&k)
+                            .key("field"),
+                    )
+                    .child(TextField::new("Name", &edit).error(SHORT).build(&k).key("textfield"))
+                    .child(
+                        row()
+                            .key("inline-row")
+                            .gap(12.0)
+                            .child(Switch::new(false).label("Alerts").description(SHORT).build(&k).key("switch"))
+                            .child(Checkbox::new(false).label("Sync").description(SHORT).build(&k).key("checkbox")),
+                    )
+                    .child(
+                        row()
+                            .key("radio-row")
+                            .gap(12.0)
+                            .child(RadioItem::new("Dark", true).description(SHORT).build(&k).key("radioitem"))
+                            .child(
+                                RadioGroup::new()
+                                    .label("Theme")
+                                    .description(SHORT)
+                                    .item(RadioItem::new("Light", true).description(SHORT))
+                                    .build(&k)
+                                    .key("radiogroup"),
+                            ),
+                    ),
+            )
     }
 
     let mut rt = Runtime::new((), view, (600.0, 600.0), Env::new(true, 1.0));
@@ -395,17 +430,13 @@ fn inline_controls_wrap_inside_narrow_field() {
                 .child(
                     Field::new()
                         .label("Switch")
-                        .control(
-                            Switch::new(false).label("Alerts").description(desc).build(&k).key(format!("sw-{tag}")),
-                        )
+                        .control(Switch::new(false).label("Alerts").description(desc).build(&k).key(format!("sw-{tag}")))
                         .build(&k),
                 )
                 .child(
                     Field::new()
                         .label("Checkbox")
-                        .control(
-                            Checkbox::new(false).label("Sync").description(desc).build(&k).key(format!("cb-{tag}")),
-                        )
+                        .control(Checkbox::new(false).label("Sync").description(desc).build(&k).key(format!("cb-{tag}")))
                         .build(&k),
                 )
                 .child(
@@ -435,9 +466,12 @@ fn inline_controls_wrap_inside_narrow_field() {
     rt.frame(0.0);
     let els = rt.elements();
     let long_box = by_key(&els, "box-long").rect;
-    for (prefix, name) in
-        [("sw", "Field(Switch)"), ("cb", "Field(Checkbox)"), ("ri", "Field(RadioItem)"), ("rg", "Field(RadioGroup)")]
-    {
+    for (prefix, name) in [
+        ("sw", "Field(Switch)"),
+        ("cb", "Field(Checkbox)"),
+        ("ri", "Field(RadioItem)"),
+        ("rg", "Field(RadioGroup)"),
+    ] {
         let sc = by_key(&els, &format!("{prefix}-short")).rect;
         let lc = by_key(&els, &format!("{prefix}-long")).rect;
         let sd = find_under(&els, &format!("{prefix}-short"), "description").rect;

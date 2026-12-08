@@ -14,15 +14,12 @@ mod light;
 use std::sync::Arc;
 use std::time::Instant;
 
-use light::{
-    DOT_HUES, DOT0, Frame, Hit, N_CTL, Panel, SLIDER, Spring, TOGGLE0, Track, accent_for, caption, chat_scene,
-    flashlight_scene, lin, sc, set_scale,
-};
-use rune::color::Color;
+use light::{DOT_HUES, DOT0, Frame, Hit, N_CTL, Panel, SLIDER, Spring, TOGGLE0, Track, accent_for, caption, chat_scene, flashlight_scene, lin, sc, set_scale};
 use rune::color::oklcha;
+use rune_light::Light;
+use rune::color::Color;
 use rune::render::Renderer;
 use rune::text::TextSystem;
-use rune_light::Light;
 use rune_light::{LightRenderer, Scene};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -196,10 +193,7 @@ impl Gfx {
     }
 }
 
-fn request_device(
-    instance: &wgpu::Instance,
-    surface: Option<&wgpu::Surface<'_>>,
-) -> (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
+fn request_device(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
@@ -375,8 +369,7 @@ impl State {
         {
             self.dragging = true;
         }
-        if self.active == Some(SLIDER)
-            && self.dragging
+        if self.active == Some(SLIDER) && self.dragging
             && let Some(v) = self.slider_value(p)
         {
             self.volume = Track::at(v);
@@ -432,13 +425,7 @@ impl State {
         busy(&self.x, t, 0.05)
             || busy(&self.y, t, 0.05)
             || busy(&self.volume, t, 1e-3)
-            || self
-                .toggles
-                .iter()
-                .chain(&self.accent)
-                .chain(&self.hover)
-                .chain(&self.pressed)
-                .any(|tr| busy(tr, t, 1e-3))
+            || self.toggles.iter().chain(&self.accent).chain(&self.hover).chain(&self.pressed).any(|tr| busy(tr, t, 1e-3))
     }
 
     fn panel(&self, t: f64) -> Panel {
@@ -559,8 +546,7 @@ impl ApplicationHandler for App {
         let surface = instance.create_surface(window.clone()).expect("surface");
         let (adapter, device, queue) = request_device(&instance, Some(&surface));
         let phys = window.inner_size();
-        let mut config =
-            surface.get_default_config(&adapter, phys.width.max(1), phys.height.max(1)).expect("surface config");
+        let mut config = surface.get_default_config(&adapter, phys.width.max(1), phys.height.max(1)).expect("surface config");
         let caps = surface.get_capabilities(&adapter);
         config.format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(config.format);
         config.present_mode = wgpu::PresentMode::AutoVsync;
@@ -654,15 +640,7 @@ impl ApplicationHandler for App {
 
 // ---------------------------------------------------------------- headless snapshot
 
-fn snap(
-    path: &str,
-    which: Which,
-    at: Option<[f32; 2]>,
-    rays: bool,
-    click: Option<bool>,
-    after: f64,
-    opts: (Mode, bool, bool),
-) {
+fn snap(path: &str, which: Which, at: Option<[f32; 2]>, rays: bool, click: Option<bool>, after: f64, opts: (Mode, bool, bool)) {
     let (w, h) = (2560u32, 1600u32);
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (_, device, queue) = request_device(&instance, None);
@@ -708,16 +686,8 @@ fn snap(
     });
     let mut enc = gfx.device.create_command_encoder(&Default::default());
     enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: &out,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
-        },
+        wgpu::TexelCopyTextureInfo { texture: &out, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) } },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     gfx.queue.submit([enc.finish()]);
@@ -739,13 +709,7 @@ fn main() {
             Some([x.parse().ok()?, y.parse().ok()?])
         });
         let flag = |f: &str| args.iter().any(|a| a == f);
-        let click = if flag("--click") {
-            Some(true)
-        } else if flag("--down") {
-            Some(false)
-        } else {
-            None
-        };
+        let click = if flag("--click") { Some(true) } else if flag("--down") { Some(false) } else { None };
         let after = arg("--after").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mode = match arg("--mode").as_deref() {
             Some("overhead") => Mode::Overhead,

@@ -8,12 +8,7 @@ thread_local! {
     static KEY_CALLS: Cell<usize> = const { Cell::new(0) };
 }
 
-fn count_append_key_calls(
-    initial: usize,
-    added: usize,
-    append_only: bool,
-    stick_bottom: bool,
-) -> (usize, Option<Range<usize>>) {
+fn count_append_key_calls(initial: usize, added: usize, append_only: bool, stick_bottom: bool) -> (usize, Option<Range<usize>>) {
     struct S {
         keys: Vec<String>,
         append_only: bool,
@@ -21,10 +16,7 @@ fn count_append_key_calls(
         visible: Option<Range<usize>>,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut list = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
+        let mut list = col().key("rows").w_full().growth(GrowthSpec::default())
             .virtual_rows(
                 s.keys.len(),
                 20.0,
@@ -45,8 +37,7 @@ fn count_append_key_calls(
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: s.stick_bottom }).child(list)
     }
     let keys = (0..initial).map(|i| format!("r{i}")).collect();
-    let mut rt =
-        Runtime::new(S { keys, append_only, stick_bottom, visible: None }, view, (300.0, 400.0), Env::default());
+    let mut rt = Runtime::new(S { keys, append_only, stick_bottom, visible: None }, view, (300.0, 400.0), Env::default());
     rt.frame(0.0);
     // Let overscan fill settle before measuring an append commit.
     for _ in 0..8 {
@@ -90,15 +81,10 @@ fn append_only_reads_only_new_keys_while_default_reads_all() {
 
 #[test]
 fn append_only_works_without_virtual_rows_version() {
-    struct S {
-        keys: Vec<String>,
-    }
+    struct S { keys: Vec<String> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: true }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -137,10 +123,7 @@ fn append_only_preserves_anchor_and_measured_heights_when_scrolled() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     s.estimate,
@@ -158,9 +141,7 @@ fn append_only_preserves_anchor_and_measured_heights_when_scrolled() {
     for _ in 0..10 {
         rt.frame(1.0 / 60.0);
     }
-    let anchor_row = rt
-        .elements()
-        .into_iter()
+    let anchor_row = rt.elements().into_iter()
         .find(|e| e.path.starts_with("scroll/rows/r") && e.visible[3] > 0.0)
         .expect("a visible row");
     let anchor_key = anchor_row.path.rsplit('/').next().unwrap().to_owned();
@@ -174,7 +155,9 @@ fn append_only_preserves_anchor_and_measured_heights_when_scrolled() {
     });
     rt.frame(1.0 / 60.0);
 
-    let after = rt.elements().into_iter().find(|e| e.path == anchor_row.path).expect("anchor row stays mounted");
+    let after = rt.elements().into_iter()
+        .find(|e| e.path == anchor_row.path)
+        .expect("anchor row stays mounted");
     assert_eq!(after.rect[1], anchor_top, "appending at the end must not move the visible anchor");
     let v = &rt.commit.virtuals()["scroll/rows"];
     assert_eq!(v.height(&anchor_key), 36.0, "measured height persists across append");
@@ -187,9 +170,7 @@ fn append_only_preserves_anchor_and_measured_heights_when_scrolled() {
         tx.instant();
     });
     rt.frame(1.0 / 60.0);
-    let after_est = rt
-        .elements()
-        .into_iter()
+    let after_est = rt.elements().into_iter()
         .find(|e| e.path == anchor_row.path)
         .expect("anchor row stays mounted after estimate change");
     assert!(
@@ -204,16 +185,10 @@ fn append_only_with_version_bump_or_shrink_takes_full_path_without_warning() {
     #[cfg(debug_assertions)]
     crate::tooling::perf_warn::take_log();
 
-    struct S {
-        version: u32,
-        keys: Vec<String>,
-    }
+    struct S { version: u32, keys: Vec<String> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows-versioned")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows-versioned").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -245,23 +220,20 @@ fn append_only_with_version_bump_or_shrink_takes_full_path_without_warning() {
 
     #[cfg(debug_assertions)]
     {
-        let log: Vec<_> =
-            crate::tooling::perf_warn::take_log().into_iter().filter(|m| m.contains("append-only")).collect();
+        let log: Vec<_> = crate::tooling::perf_warn::take_log()
+            .into_iter()
+            .filter(|m| m.contains("append-only"))
+            .collect();
         assert!(log.is_empty(), "expected no append-only warning on version bump or shrink: {log:?}");
     }
 }
 
 #[test]
 fn append_only_duplicate_new_key_falls_back_safely() {
-    struct S {
-        keys: Vec<String>,
-    }
+    struct S { keys: Vec<String> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: true }).child(
-            col()
-                .key("rows-dup")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows-dup").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -297,15 +269,10 @@ fn append_only_broken_promise_middle_row_warns_once_and_stays_safe() {
     #[cfg(debug_assertions)]
     crate::tooling::perf_warn::take_log();
 
-    struct S {
-        keys: Vec<String>,
-    }
+    struct S { keys: Vec<String> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows-broken-mid")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows-broken-mid").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -333,8 +300,10 @@ fn append_only_broken_promise_middle_row_warns_once_and_stays_safe() {
 
     #[cfg(debug_assertions)]
     {
-        let log: Vec<_> =
-            crate::tooling::perf_warn::take_log().into_iter().filter(|m| m.contains("append-only")).collect();
+        let log: Vec<_> = crate::tooling::perf_warn::take_log()
+            .into_iter()
+            .filter(|m| m.contains("append-only"))
+            .collect();
         assert_eq!(log.len(), 1, "expected one debug warning: {log:?}");
         assert!(
             log[0].contains("rows-broken-mid")
@@ -357,8 +326,10 @@ fn append_only_broken_promise_middle_row_warns_once_and_stays_safe() {
 
     #[cfg(debug_assertions)]
     {
-        let log: Vec<_> =
-            crate::tooling::perf_warn::take_log().into_iter().filter(|m| m.contains("append-only")).collect();
+        let log: Vec<_> = crate::tooling::perf_warn::take_log()
+            .into_iter()
+            .filter(|m| m.contains("append-only"))
+            .collect();
         assert!(log.is_empty(), "same list must warn only once: {log:?}");
     }
 }
@@ -368,15 +339,10 @@ fn append_only_broken_unmounted_middle_row_is_safe_and_warns_when_scrolled_into_
     #[cfg(debug_assertions)]
     crate::tooling::perf_warn::take_log();
 
-    struct S {
-        keys: Vec<String>,
-    }
+    struct S { keys: Vec<String> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows-broken-offscreen")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows-broken-offscreen").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -409,8 +375,10 @@ fn append_only_broken_unmounted_middle_row_is_safe_and_warns_when_scrolled_into_
     }
     #[cfg(debug_assertions)]
     {
-        let log: Vec<_> =
-            crate::tooling::perf_warn::take_log().into_iter().filter(|m| m.contains("append-only")).collect();
+        let log: Vec<_> = crate::tooling::perf_warn::take_log()
+            .into_iter()
+            .filter(|m| m.contains("append-only"))
+            .collect();
         assert_eq!(log.len(), 1, "expected one debug warning when stale row mounts: {log:?}");
         assert!(
             log[0].contains("rows-broken-offscreen")
@@ -425,18 +393,12 @@ fn append_only_broken_unmounted_middle_row_is_safe_and_warns_when_scrolled_into_
 
 #[test]
 fn append_only_inside_memo_region_expands_and_mounts_new_rows() {
-    struct S {
-        keys: crate::Tracked<Vec<String>>,
-    }
+    struct S { keys: crate::Tracked<Vec<String>> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: true }).child(crate::memo::region(
-            "list-region",
-            || {
+        col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: true }).child(
+            crate::memo::region("list-region", || {
                 let len = s.keys.len();
-                col()
-                    .key("rows")
-                    .w_full()
-                    .growth(GrowthSpec::default())
+                col().key("rows").w_full().growth(GrowthSpec::default())
                     .virtual_rows(
                         len,
                         20.0,
@@ -448,8 +410,8 @@ fn append_only_inside_memo_region_expands_and_mounts_new_rows() {
                     )
                     .virtual_rows_version(0u32)
                     .virtual_rows_append_only()
-            },
-        ))
+            }),
+        )
     }
     let keys = crate::Tracked::new((0..1_000).map(|i| format!("r{i}")).collect());
     let mut rt = Runtime::new(S { keys }, view, (300.0, 400.0), Env::default());
@@ -463,3 +425,5 @@ fn append_only_inside_memo_region_expands_and_mounts_new_rows() {
     rt.frame(1.0 / 60.0);
     assert!(rt.find("r1000").is_some(), "appended row inside a memo region must mount");
 }
+
+

@@ -49,25 +49,16 @@ fn an_edge_lights_itself_and_its_label_and_nodes_win() {
     assert!(first.len() >= 2, "the line and the label are both hover targets: {}", first.len());
     assert!(first.iter().all(|h| h.labels == [start]), "hovering the edge lights its label");
     let nodes: Vec<[f32; 4]> = spots(&s, "hover:n:").map(|h| h.rect).collect();
-    let overlap =
-        |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
     for h in spots(&s, "hover:e:") {
         assert!(h.rect[2] >= 4.0 && h.rect[3] >= 4.0, "{} is big enough to aim at: {:?}", h.key, h.rect);
-        assert!(
-            !nodes.iter().any(|&n| overlap(n, h.rect)),
-            "{} stays off every node so the node wins: {:?}",
-            h.key,
-            h.rect
-        );
+        assert!(!nodes.iter().any(|&n| overlap(n, h.rect)), "{} stays off every node so the node wins: {:?}", h.key, h.rect);
         assert!(h.rect.iter().all(|v| v.is_finite()));
     }
     let thin = first.iter().map(|h| h.rect[2].min(h.rect[3])).fold(f32::MAX, f32::min);
     assert!(thin >= 2.0 * EDGE_SLOP - 0.5, "the line's slop reaches both sides: {thin}");
     let second: Vec<&Spot> = spots(&s, "hover:e:Busy>Done.").collect();
-    assert!(
-        !second.is_empty() && second.iter().all(|h| h.labels.is_empty()),
-        "an edge without a label lights no label"
-    );
+    assert!(!second.is_empty() && second.iter().all(|h| h.labels.is_empty()), "an edge without a label lights no label");
 }
 
 #[test]
@@ -76,10 +67,7 @@ fn a_label_lights_itself_and_its_edge() {
     let go = label(&s, "go on");
     let over: Vec<&Spot> = s.hovers.iter().filter(|h| inside(h.rect, centre(&s, go))).collect();
     assert!(!over.is_empty(), "the label is a hover target");
-    assert!(
-        over.iter().all(|h| h.key.starts_with("hover:e:A>B.") && h.labels == [go]),
-        "it lights the label and its own edge only"
-    );
+    assert!(over.iter().all(|h| h.key.starts_with("hover:e:A>B.") && h.labels == [go]), "it lights the label and its own edge only");
 }
 
 #[test]
@@ -118,9 +106,7 @@ fn hovering_an_edge_lights_it_instantly_and_leaving_drops_it() {
     }
     let mut rt = Runtime::new(0u32, view, (400.0, 400.0), Env::new(false, 1.0));
     rt.frame(0.0);
-    let find = |rt: &Runtime<u32>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"))
-    };
+    let find = |rt: &Runtime<u32>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}"));
     let label_spot = find(&rt, "hover:e:Idle>Busy.t");
     let key = label_spot.key.clone().unwrap();
     let r = label_spot.rect;
@@ -152,6 +138,7 @@ fn hover_groups_are_keyed_by_the_piece_they_light() {
 
 #[test]
 fn a_still_pointer_keeps_what_it_hovers_or_lets_go_as_a_streaming_diagram_moves() {
+    #[allow(clippy::ptr_arg)] // The runtime's view takes its state type, which is a String here.
     fn view(s: &String, _: &mut Cx<String>) -> El {
         let paint = DiagramStyle::neutral(false);
         col().w_full().children(crate::render_streaming(s, &paint, Hover::Edges, LIT))
@@ -163,8 +150,7 @@ fn a_still_pointer_keeps_what_it_hovers_or_lets_go_as_a_streaming_diagram_moves(
             .filter(|g| g.hover > 0.0 && g.key.is_some())
             .map(|g| {
                 let inside = format!("{}/", g.path);
-                let mut t: Vec<String> =
-                    all.iter().filter(|e| e.path.starts_with(&inside)).filter_map(|e| e.text.clone()).collect();
+                let mut t: Vec<String> = all.iter().filter(|e| e.path.starts_with(&inside)).filter_map(|e| e.text.clone()).collect();
                 t.sort();
                 t
             })
@@ -174,9 +160,7 @@ fn a_still_pointer_keeps_what_it_hovers_or_lets_go_as_a_streaming_diagram_moves(
     // The subgraph turns the placeholder node `S` into a frame around `D`: every node after it
     // shifts down an index, and the frame pushes `W` and `Y` down.
     let grown = format!("{src}  subgraph S\n    D\n  end\n");
-    let rect = |rt: &Runtime<String>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).map(|e| e.rect)
-    };
+    let rect = |rt: &Runtime<String>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).map(|e| e.rect);
     // Over the label of an edge that stays, and over the node that goes.
     for (over, before) in [("hover:e:W>Y.t", vec!["out".to_owned()]), ("hover:n:S", vec!["in".to_owned()])] {
         let mut rt = Runtime::new(src.to_owned(), view, (600.0, 600.0), Env::new(false, 1.0));

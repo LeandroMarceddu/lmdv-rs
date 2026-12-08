@@ -112,14 +112,19 @@ fn ancestor_preview_closes_tooltip_on_first_escape_and_child_closes_list_on_seco
                 }
                 false
             })
-            .child(el().key("combobox").size(120.0, 32.0).focusable(true).on_key(|s: &mut S, ev, _| {
-                if ev.key == Key::Escape && s.list_open {
-                    s.list_open = false;
-                    s.events.push("list-closed");
-                    return true;
-                }
-                false
-            }))
+            .child(
+                el().key("combobox")
+                    .size(120.0, 32.0)
+                    .focusable(true)
+                    .on_key(|s: &mut S, ev, _| {
+                        if ev.key == Key::Escape && s.list_open {
+                            s.list_open = false;
+                            s.events.push("list-closed");
+                            return true;
+                        }
+                        false
+                    }),
+            )
     }
 
     let mut rt = Runtime::new(
@@ -331,8 +336,12 @@ fn ime_composition_keeps_enter_and_escape_before_previews() {
             )
     }
 
-    let mut rt =
-        Runtime::new(S { edit: TextEdit::new(""), seen: Vec::new() }, view, (240.0, 100.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        S { edit: TextEdit::new(""), seen: Vec::new() },
+        view,
+        (240.0, 100.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.update(|s, _| s.edit.focused = true);
     rt.frame(0.0);
@@ -344,11 +353,7 @@ fn ime_composition_keeps_enter_and_escape_before_previews() {
     // During IME composition, Enter and Escape stay with the input method.
     press(&mut rt, Key::Enter);
     press(&mut rt, Key::Escape);
-    assert!(
-        rt.state.seen.is_empty(),
-        "IME preedit must keep Enter and Escape from on_key_preview: {:?}",
-        rt.state.seen
-    );
+    assert!(rt.state.seen.is_empty(), "IME preedit must keep Enter and Escape from on_key_preview: {:?}", rt.state.seen);
 
     // After commit, Escape reaches on_key_preview normally.
     rt.ime(Ime::Commit("日本".into()));
@@ -422,7 +427,12 @@ fn on_key_preview_does_not_make_container_focusable_or_tab_stop() {
                     .key("preview-box")
                     .size(200.0, 80.0)
                     .on_key_preview(|_: &mut S, _, _| false)
-                    .child(row().key("plain-child").size(200.0, 40.0).on_press(|s: &mut S| s.clicked_inner += 1)),
+                    .child(
+                        row()
+                            .key("plain-child")
+                            .size(200.0, 40.0)
+                            .on_press(|s: &mut S| s.clicked_inner += 1),
+                    ),
             )
             .child(el().key("real-btn").size(80.0, 30.0).focusable(true))
     }
@@ -436,10 +446,7 @@ fn on_key_preview_does_not_make_container_focusable_or_tab_stop() {
         assert!(!box_el.focusable, "on_key_preview container must not be focusable");
         let tree = rt.accessibility_tree();
         if let Some((_, ak)) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("preview-box")) {
-            assert!(
-                !ak.supports_action(accesskit::Action::Focus),
-                "on_key_preview container must not advertise Action::Focus"
-            );
+            assert!(!ak.supports_action(accesskit::Action::Focus), "on_key_preview container must not advertise Action::Focus");
         }
 
         // Clicking an unfocusable child inside the preview container must NOT focus the container.
@@ -535,27 +542,42 @@ fn scrolled_out_virtual_input_still_runs_ancestor_preview() {
                 }
                 false
             })
-            .child(col().key("viewport").size(240.0, 100.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-                col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
-                    100,
-                    30.0,
-                    |_: &S, i| std::borrow::Cow::Owned(format!("r{i}")),
-                    |s: &S, i| {
-                        if i == 0 {
-                            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                                .key("field")
-                                .w_full()
-                                .h(30.0)
-                                .on_edit(|s: &mut S| &mut s.edit)
-                        } else {
-                            el().w_full().h(30.0)
-                        }
-                    },
-                ),
-            ))
+            .child(
+                col()
+                    .key("viewport")
+                    .size(240.0, 100.0)
+                    .scroll(crate::ScrollSpec { stick_bottom: false })
+                    .child(
+                        col()
+                            .key("rows")
+                            .w_full()
+                            .growth(crate::GrowthSpec::default())
+                            .virtual_rows(
+                                100,
+                                30.0,
+                                |_: &S, i| std::borrow::Cow::Owned(format!("r{i}")),
+                                |s: &S, i| {
+                                    if i == 0 {
+                                        text_input(&s.edit, TextStyle::new(14.0, 400.0))
+                                            .key("field")
+                                            .w_full()
+                                            .h(30.0)
+                                            .on_edit(|s: &mut S| &mut s.edit)
+                                    } else {
+                                        el().w_full().h(30.0)
+                                    }
+                                },
+                            ),
+                    ),
+            )
     }
 
-    let mut rt = Runtime::new(S { edit: TextEdit::new(""), previews: 0 }, view, (240.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        S { edit: TextEdit::new(""), previews: 0 },
+        view,
+        (240.0, 120.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.update(|s, _| s.edit.focused = true);
     rt.frame(0.0);
@@ -578,19 +600,28 @@ fn declined_preview_live_only_does_not_hide_child_commit_and_memo_root_keeps_pre
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let inner = memo("card", (), || {
-            col().key("card").size(160.0, 80.0).child(el().key("btn").size(80.0, 30.0).focusable(true).on_key(
-                |s: &mut S, _, _| {
-                    s.count += 1;
-                    true
-                },
-            ))
+            col()
+                .key("card")
+                .size(160.0, 80.0)
+                .child(
+                    el().key("btn")
+                        .size(80.0, 30.0)
+                        .focusable(true)
+                        .on_key(|s: &mut S, _, _| {
+                            s.count += 1;
+                            true
+                        }),
+                )
         })
         .on_key_preview(|s: &mut S, _, tx| {
             s.preview_hits += 1;
             tx.live_only();
             false
         });
-        col().size(200.0, 120.0).child(inner).child(text(s.count.to_string()).key("count"))
+        col()
+            .size(200.0, 120.0)
+            .child(inner)
+            .child(text(s.count.to_string()).key("count"))
     }
 
     let mut rt = Runtime::new(S::default(), view, (200.0, 120.0), Env::new(true, 1.0));

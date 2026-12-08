@@ -46,10 +46,7 @@ fn a_late_answer_settles_only_its_own_check() {
     step(&mut health, &mut seq, Event::Built(Verdict::Later(answer.clone())));
     *answer.lock().unwrap() = Some(error);
     let answered = health.answered().expect("the answer");
-    assert_eq!(
-        step(&mut health, &mut seq, answered),
-        [Effect::Drop, Effect::Report("GPUInternalError: compile failed".into())]
-    );
+    assert_eq!(step(&mut health, &mut seq, answered), [Effect::Drop, Effect::Report("GPUInternalError: compile failed".into())]);
     assert!(matches!(health, Health::Broken));
 }
 
@@ -91,24 +88,15 @@ fn draw_refusing(feature: Feature, instances: &[Instance]) -> Option<(Renderer, 
 /// the frame, at full opacity, rather than leaving the frame blank.
 #[test]
 fn a_refused_layer_pipeline_draws_the_group_in_its_parent() {
-    let Some((renderer, pixel)) =
-        draw_refusing(Feature::Isolation, &group(LayerSpec { opacity: 0.5, ..Default::default() }))
-    else {
-        return;
-    };
+    let Some((renderer, pixel)) = draw_refusing(Feature::Isolation, &group(LayerSpec { opacity: 0.5, ..Default::default() })) else { return };
     assert_eq!(pixel, [255; 4]);
     assert_eq!(renderer.layer_stats().targets, 0);
-    assert!(!renderer.extra.iter().any(|(f, _)| *f == FORMAT), "the refused pipeline isn't kept");
+    assert!(!renderer.extra.iter().any(|(f, _)| *f == renderer.layer_format()), "the refused pipeline isn't kept");
 }
 
 #[test]
 fn a_refused_plus_lighter_pipeline_draws_source_over() {
-    let Some((renderer, pixel)) = draw_refusing(
-        Feature::PlusLighter,
-        &group(LayerSpec { opacity: 0.5, blend: Blend::PlusLighter, ..Default::default() }),
-    ) else {
-        return;
-    };
+    let Some((renderer, pixel)) = draw_refusing(Feature::PlusLighter, &group(LayerSpec { opacity: 0.5, blend: Blend::PlusLighter, ..Default::default() })) else { return };
     let want = [188, 188, 188, 128];
     assert!(pixel.iter().zip(want).all(|(&a, b)| a.abs_diff(b) <= 1), "half white, isolated, source-over: {pixel:?}");
     assert!(renderer.layers.additive.is_none());
@@ -116,10 +104,7 @@ fn a_refused_plus_lighter_pipeline_draws_source_over() {
 
 #[test]
 fn a_refused_blur_pipeline_draws_unblurred() {
-    let Some((_, pixel)) = draw_refusing(Feature::LayerBlur, &group(LayerSpec { blur: 4.0, ..Default::default() }))
-    else {
-        return;
-    };
+    let Some((_, pixel)) = draw_refusing(Feature::LayerBlur, &group(LayerSpec { blur: 4.0, ..Default::default() })) else { return };
     assert_eq!(pixel, [255; 4]);
 }
 
@@ -133,11 +118,7 @@ fn needed_layer_features_detects_visible_isolation_plus_lighter_and_blur_only() 
     // Hidden (opacity 0) layers and their descendants do not request feature pipelines.
     let hidden_blur = vec![
         Instance::begin_layer(bounds, NO_CLIP, LayerSpec { opacity: 0.0, ..Default::default() }),
-        Instance::begin_layer(
-            bounds,
-            NO_CLIP,
-            LayerSpec { blur: 4.0, blend: Blend::PlusLighter, ..Default::default() },
-        ),
+        Instance::begin_layer(bounds, NO_CLIP, LayerSpec { blur: 4.0, blend: Blend::PlusLighter, ..Default::default() }),
         rect(bounds),
         Instance::end_layer(),
         Instance::end_layer(),
@@ -145,17 +126,10 @@ fn needed_layer_features_detects_visible_isolation_plus_lighter_and_blur_only() 
     assert_eq!(needed_layer_features(&hidden_blur), (false, false, false));
     // Visible translucent, additive, and blurred layers request their exact features.
     assert_eq!(needed_layer_features(&group(LayerSpec { opacity: 0.5, ..Default::default() })), (true, false, false));
-    assert_eq!(
-        needed_layer_features(&group(LayerSpec { blend: Blend::PlusLighter, ..Default::default() })),
-        (true, true, false)
-    );
+    assert_eq!(needed_layer_features(&group(LayerSpec { blend: Blend::PlusLighter, ..Default::default() })), (true, true, false));
     assert_eq!(needed_layer_features(&group(LayerSpec { blur: 4.0, ..Default::default() })), (true, false, true));
     // Clipped layer isolates.
-    let clipped = vec![
-        Instance::begin_layer(bounds, [0.0, 0.0, 16.0, 16.0], LayerSpec::default()),
-        rect(bounds),
-        Instance::end_layer(),
-    ];
+    let clipped = vec![Instance::begin_layer(bounds, [0.0, 0.0, 16.0, 16.0], LayerSpec::default()), rect(bounds), Instance::end_layer()];
     assert_eq!(needed_layer_features(&clipped), (true, false, false));
 }
 

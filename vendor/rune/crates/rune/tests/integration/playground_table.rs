@@ -36,21 +36,18 @@ fn table() -> Vec<Row> {
 fn runtime() -> Runtime<Real> {
     let mut playground = Playground::<Real>::new();
     for Row { path, start, step, label } in table() {
-        let story =
-            Story::new(path, move || Counter { n: start }, move |c, _| text(format!("{label} {}", c.n)).key("counter"))
-                .trigger('a', "Add", move |c, _| c.n += step)
-                .trigger('l', "Add later", move |_, play| play.after(0.5, move |c: &mut Counter, _| c.n += step))
-                .trigger_tx('z', "Zero", |c: &mut Counter, tx: &mut Tx| {
-                    c.n = 0;
-                    tx.instant();
-                })
-                .variant("As listed", |_| {})
-                .variant("Doubled", move |c| c.n = start * 2);
+        let story = Story::new(path, move || Counter { n: start }, move |c, _| text(format!("{label} {}", c.n)).key("counter"))
+            .trigger('a', "Add", move |c, _| c.n += step)
+            .trigger('l', "Add later", move |_, play| play.after(0.5, move |c: &mut Counter, _| c.n += step))
+            .trigger_tx('z', "Zero", |c: &mut Counter, tx: &mut Tx| {
+                c.n = 0;
+                tx.instant();
+            })
+            .variant("As listed", |_| {})
+            .variant("Doubled", move |c| c.n = start * 2);
         playground = playground.story(story);
     }
-    App::new(AppSpec::new("table", (800.0, 500.0), Real::default, real))
-        .playground(playground)
-        .headless_runtime((800.0, 500.0), Env::new(false, 1.0))
+    App::new(AppSpec::new("table", (800.0, 500.0), Real::default, real)).playground(playground).headless_runtime((800.0, 500.0), Env::new(false, 1.0))
 }
 
 fn shows(rt: &Runtime<Real>) -> String {

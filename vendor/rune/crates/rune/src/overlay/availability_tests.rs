@@ -34,20 +34,17 @@ fn on_avail(s: &mut WatchState, availability: Availability, tx: &mut Tx) {
         if let Some(text) = s.copy_on_loss {
             tx.copy(text);
         }
-        if s.reshow_on_loss
-            && let Some(handle) = &s.handle
-        {
+        if s.reshow_on_loss && let Some(handle) = &s.handle {
             handle.show();
         }
     }
 }
 
-fn watch_overlay(
-    poll: Option<fn(&mut WatchState, f64, &mut Tx) -> bool>,
-) -> (Overlay<WatchState>, OverlayHandle<WatchState>) {
+fn watch_overlay(poll: Option<fn(&mut WatchState, f64, &mut Tx) -> bool>) -> (Overlay<WatchState>, OverlayHandle<WatchState>) {
     let app = AppSpec::new("avail", (120.0, 40.0), WatchState::default, watch_view);
-    let mut configured =
-        OverlaySpec::new("avail", app.size, watch_view).options(OverlayOptions::default()).on_availability(on_avail);
+    let mut configured = OverlaySpec::new("avail", app.size, watch_view)
+        .options(OverlayOptions::default())
+        .on_availability(on_avail);
     if let Some(poll) = poll {
         configured = configured.poll(poll);
     }
@@ -134,8 +131,7 @@ fn on_availability_propagates_tx_wakes_clipboard_and_state_changes() {
     assert!(overlay.dirty, "state mutation in on_availability marks overlay dirty");
     assert!(overlay.rt.copy_request.is_none(), "clipboard request flushed immediately");
     assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("lost"), "in-memory clipboard received the write");
-    let due =
-        overlay.wake_deadline().expect("wake_after in on_availability must schedule wake_deadline even when hidden");
+    let due = overlay.wake_deadline().expect("wake_after in on_availability must schedule wake_deadline even when hidden");
     assert_eq!(due, t0 + Duration::from_millis(200));
 
     // Not before the deadline, then fires once the clock reaches it without needing a surface.
@@ -206,14 +202,11 @@ fn surface_refused_marks_unavailable_and_notifies_once() {
 fn dropping_overlay_stores_unavailable_without_calling_on_availability() {
     let calls = Arc::new(AtomicUsize::new(0));
     struct DropState(Arc<AtomicUsize>);
-    fn view(_: &DropState, _: &mut Cx<DropState>) -> El {
-        crate::el()
-    }
+    fn view(_: &DropState, _: &mut Cx<DropState>) -> El { crate::el() }
     let app = AppSpec::new("drop-avail", (40.0, 20.0), || DropState(Arc::new(AtomicUsize::new(0))), view);
-    let configured =
-        OverlaySpec::new("drop-avail", app.size, view).options(OverlayOptions::default()).on_availability(|s, _, _| {
-            s.0.fetch_add(1, Ordering::Relaxed);
-        });
+    let configured = OverlaySpec::new("drop-avail", app.size, view)
+        .options(OverlayOptions::default())
+        .on_availability(|s, _, _| { s.0.fetch_add(1, Ordering::Relaxed); });
     let (mut overlay, handle) = Overlay::new(configured, DropState(calls.clone()), &app);
     overlay.ready(false);
     assert_eq!(calls.load(Ordering::Relaxed), 1);
@@ -226,9 +219,7 @@ fn dropping_overlay_stores_unavailable_without_calling_on_availability() {
 
 #[test]
 fn overlay_without_on_availability_does_not_mark_dirty_on_transition() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        crate::el()
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { crate::el() }
     let app = AppSpec::new("no-cb", (40.0, 20.0), || (), view);
     let (mut overlay, handle) = Overlay::new(OverlaySpec::new("no-cb", app.size, view), (), &app);
     overlay.rt.frame(0.0);
@@ -255,7 +246,11 @@ fn a_layer_surface_whose_output_went_hides_and_stays_available() {
     assert!(!overlay.presence.shown(), "output unplug hides the overlay");
     assert_eq!(handle.availability(), Availability::Available, "output unplug keeps availability Available");
     assert_eq!(handle.failure(), None, "output unplug records no failure");
-    assert_eq!(overlay.rt.state.seen.len(), 1, "output unplug must not fire an Unavailable on_availability transition",);
+    assert_eq!(
+        overlay.rt.state.seen.len(),
+        1,
+        "output unplug must not fire an Unavailable on_availability transition",
+    );
 }
 
 #[test]
@@ -285,14 +280,29 @@ fn resolve_wayland_output_returns_gone_for_disconnected_targets() {
 
     // Connected Wayland native ID -> Output(id); disconnected -> Gone (never Any).
     assert_eq!(
-        resolve_wayland_output(&DisplayTarget::Native(NativeDisplayId::Wayland(7)), |_| None, |id| id == 7),
+        resolve_wayland_output(&DisplayTarget::Native(NativeDisplayId::Wayland(7)), |_| None, |id| id == 7, None),
         WaylandOutputTarget::Output(7),
     );
     assert_eq!(
-        resolve_wayland_output(&DisplayTarget::Native(NativeDisplayId::Wayland(9)), |_| None, |id| id == 7),
+        resolve_wayland_output(&DisplayTarget::Native(NativeDisplayId::Wayland(9)), |_| None, |id| id == 7, None),
         WaylandOutputTarget::Gone,
     );
-    // Primary and UnderPointer let the compositor choose an output.
-    assert_eq!(resolve_wayland_output(&DisplayTarget::Primary, |_| None, |_| false), WaylandOutputTarget::Any,);
-    assert_eq!(resolve_wayland_output(&DisplayTarget::UnderPointer, |_| None, |_| false), WaylandOutputTarget::Any,);
+    // Primary lets the compositor choose an output; UnderPointer uses a live tracked output when
+    // known and falls back to Any when unknown or disconnected.
+    assert_eq!(
+        resolve_wayland_output(&DisplayTarget::Primary, |_| None, |_| false, Some(7)),
+        WaylandOutputTarget::Any,
+    );
+    assert_eq!(
+        resolve_wayland_output(&DisplayTarget::UnderPointer, |_| None, |_| false, None),
+        WaylandOutputTarget::Any,
+    );
+    assert_eq!(
+        resolve_wayland_output(&DisplayTarget::UnderPointer, |_| None, |id| id == 7, Some(7)),
+        WaylandOutputTarget::Output(7),
+    );
+    assert_eq!(
+        resolve_wayland_output(&DisplayTarget::UnderPointer, |_| None, |id| id == 7, Some(9)),
+        WaylandOutputTarget::Any,
+    );
 }

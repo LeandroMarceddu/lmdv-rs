@@ -192,7 +192,8 @@ impl Dev {
         } else {
             let cur = lerp(&self.fx_a, &self.fx_b, p);
             self.fx_a = target;
-            for k in 0..8 {
+            // differs from dev: dev solved only lanes 0..8, so the drawn-shape lane jumped.
+            for k in 0..9 {
                 self.fx_b[k] = target[k] + (cur[k] - target[k]) / p.max(1e-3);
             }
         }
@@ -241,11 +242,11 @@ impl Dev {
             let ins = self.transition.insertion.kit_rules(false);
             self.fx_a = lanes(&ins);
         } else {
-            // Keep the current look at p, land exactly on identity at 1. The last lane (drawn
-            // shape) is kept: an entrance never re-solves it.
+            // Keep the current look at p, land exactly on identity at 1.
             let cur = lerp(&self.fx_a, &self.fx_b, p);
             let q = (1.0 - p).max(1e-3);
-            for k in 0..8 {
+            // differs from dev: dev solved only lanes 0..8, so the drawn-shape lane jumped.
+            for k in 0..9 {
                 self.fx_a[k] = (cur[k] - IDENTITY[k] * p) / q;
             }
         }
@@ -281,10 +282,9 @@ impl Dev {
         self.ref_store.set_time(t);
         let p = self.ref_presence();
         self.ref_store.tick();
-        let settled =
-            self.ref_store.events().iter().any(
-                |e| matches!(*e, MotionEvent::Settled { node: n, prop: q, .. } if n == ID && q == prop::PRESENCE.id),
-            );
+        let settled = self.ref_store.events().iter().any(|e| {
+            matches!(*e, MotionEvent::Settled { node: n, prop: q, .. } if n == ID && q == prop::PRESENCE.id)
+        });
         (p, settled)
     }
 
@@ -319,11 +319,12 @@ impl Dev {
                 _ => {}
             }
         }
-        if self.alive && matches!(self.phase, DevPhase::Exiting { .. }) {
-            if self.fx_a[0] + (self.fx_b[0] - self.fx_a[0]) * p < 1.0 / 255.0 {
-                self.retire();
-                retired = true;
-            }
+        if self.alive
+            && matches!(self.phase, DevPhase::Exiting { .. })
+            && self.fx_a[0] + (self.fx_b[0] - self.fx_a[0]) * p < 1.0 / 255.0
+        {
+            self.retire();
+            retired = true;
         }
         let reported = retired || self.pending_exit;
         self.pending_exit = false;
@@ -416,7 +417,10 @@ fn check_state(scene: &Scene, dev: &Dev, steps: &[Step]) {
 
 fn check_presented(p: &Presented, dev: &Dev, presence: f32, frame: Rect, steps: &[Step]) {
     let look = lerp(&dev.fx_a, &dev.fx_b, presence);
-    let shown = Vec2::new(frame.x + look[2] + look[4] * frame.w, frame.y + look[3] + look[5] * frame.h);
+    let shown = Vec2::new(
+        frame.x + look[2] + look[4] * frame.w,
+        frame.y + look[3] + look[5] * frame.h,
+    );
     let close = |got: f32, want: f32, tol: f32, what: &str| {
         assert!((got - want).abs() <= tol, "{what} {got} vs {want} after {steps:?}");
     };
@@ -519,8 +523,7 @@ fn walk_visible_entrances_that_never_played() {
 /// Presence that lands at once, so an exit settles on the frame it starts.
 #[test]
 fn walk_instant_presence() {
-    let cfg =
-        Cfg { mount: blur_reveal(SpringPair::NONE), retarget: push_draw(SpringPair::NONE), springs: SpringPair::NONE };
+    let cfg = Cfg { mount: blur_reveal(SpringPair::NONE), retarget: push_draw(SpringPair::NONE), springs: SpringPair::NONE };
     let alphabet = [
         Step::Insert { mount: Mount::Animated, delay: 0.0 },
         Step::Retransition,
@@ -587,9 +590,9 @@ fn tick(scene: &mut Scene, dev: &mut Dev, node: NodeId, frame: Rect, t: &mut f64
     let p = presence(scene, node);
     let (settled, exited, changed) = {
         let out = scene.frame();
-        let settled = out.events.iter().any(
-            |e| matches!(*e, MotionEvent::Settled { node: n, prop: q, .. } if n == node && q == prop::PRESENCE.id),
-        );
+        let settled = out.events.iter().any(|e| {
+            matches!(*e, MotionEvent::Settled { node: n, prop: q, .. } if n == node && q == prop::PRESENCE.id)
+        });
         (settled, out.exited.contains(&node), out.changed.iter().find(|p| p.node == node).copied())
     };
     let (ref_p, ref_settled) = dev.reference_frame(*t);
@@ -614,6 +617,7 @@ fn advance(scene: &mut Scene, dev: &mut Dev, node: NodeId, frame: Rect, t: &mut 
         tick(scene, dev, node, frame, t, compare, &[]);
     }
 }
+
 
 /// A child whose path started before its parent's is checked first, as dev's travelling list
 /// checked it: its arrival waits on the parent's own frame animation, which landing the parent

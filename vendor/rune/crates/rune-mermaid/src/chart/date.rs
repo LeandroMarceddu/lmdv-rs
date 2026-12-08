@@ -71,13 +71,7 @@ fn fields(t: f64) -> Fields {
 }
 
 fn at(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32, ms: u32) -> Option<f64> {
-    let ok = (1..=12).contains(&mo)
-        && d >= 1
-        && d <= days_in_month(y, mo)
-        && h < 24
-        && mi < 60
-        && s < 60
-        && (-9999..=9999).contains(&y);
+    let ok = (1..=12).contains(&mo) && d >= 1 && d <= days_in_month(y, mo) && h < 24 && mi < 60 && s < 60 && (-9999..=9999).contains(&y);
     ok.then(|| days_from_civil(y, mo, d) as f64 * DAY + h as f64 * HOUR + mi as f64 * MIN + s as f64 * SEC + ms as f64)
 }
 
@@ -90,31 +84,15 @@ fn add_months(t: f64, n: i64) -> f64 {
     at(y, mo, d, f.h, f.mi, f.s, f.ms).unwrap_or(t)
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /// `s` read with a dayjs format (`YYYY-MM-DD`, `DD/MM/YYYY HH:mm`, `X`, …), or, failing that,
 /// as an ISO date and time.
 pub(crate) fn parse(s: &str, format: &str) -> Option<f64> {
     let s = s.trim();
-    with_format(s, format).or_else(|| {
-        ["YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD HH:mm:ss", "YYYY-MM-DDTHH:mm", "YYYY-MM-DD HH:mm", "YYYY-MM-DD"]
-            .iter()
-            .find_map(|f| with_format(s, f))
-    })
+    with_format(s, format)
+        .or_else(|| ["YYYY-MM-DDTHH:mm:ss", "YYYY-MM-DD HH:mm:ss", "YYYY-MM-DDTHH:mm", "YYYY-MM-DD HH:mm", "YYYY-MM-DD"].iter().find_map(|f| with_format(s, f)))
 }
 
 fn with_format(s: &str, format: &str) -> Option<f64> {
@@ -128,10 +106,7 @@ fn with_format(s: &str, format: &str) -> Option<f64> {
         *rest = &rest[n..];
         Some(v)
     };
-    const TOKENS: [&str; 20] = [
-        "YYYY", "MMMM", "MMM", "SSS", "YY", "MM", "DD", "HH", "hh", "mm", "ss", "Do", "M", "D", "H", "h", "m", "s",
-        "A", "a",
-    ];
+    const TOKENS: [&str; 20] = ["YYYY", "MMMM", "MMM", "SSS", "YY", "MM", "DD", "HH", "hh", "mm", "ss", "Do", "M", "D", "H", "h", "m", "s", "A", "a"];
     while i < f.len() {
         if f[i] == b'[' {
             let end = format[i..].find(']').map_or(f.len(), |e| i + e);
@@ -357,7 +332,7 @@ impl Step {
             Step::Ms(ms) => (lo / ms).ceil() * ms,
             Step::Days(n) => {
                 let mut day = (lo / DAY).ceil() as i64;
-                while (civil_from_days(day).2 - 1) % n != 0 {
+                while !(civil_from_days(day).2 - 1).is_multiple_of(n) {
                     day += 1;
                 }
                 day as f64 * DAY

@@ -29,10 +29,7 @@ fn view(s: &Bindings, _: &mut Cx<Bindings>) -> El {
     ran();
     let offset = if s.spring { s.offset.smooth(Spring::new(0.4, 0.0)) } else { (&s.offset).into() };
     row().w_full().h_full().justify_end().child(
-        col()
-            .key("bound")
-            .w(100.0)
-            .h_full()
+        col().key("bound").w(100.0).h_full()
             .live_offset(offset)
             .live_opacity(&s.opacity)
             .live_scale(&s.scale)
@@ -44,27 +41,20 @@ fn view(s: &Bindings, _: &mut Cx<Bindings>) -> El {
 
 #[test]
 fn resizing_during_a_live_spring_keeps_its_progress_and_velocity() {
-    let mut rt =
-        Runtime::new(Bindings { spring: true, ..Bindings::default() }, view, (700.0, 600.0), Env::new(true, 2.0));
-    let mut reference =
-        Runtime::new(Bindings { spring: true, ..Bindings::default() }, view, (700.0, 600.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(Bindings { spring: true, ..Bindings::default() }, view, (700.0, 600.0), Env::new(true, 2.0));
+    let mut reference = Runtime::new(Bindings { spring: true, ..Bindings::default() }, view, (700.0, 600.0), Env::new(true, 2.0));
     for r in [&mut rt, &mut reference] {
         r.frame(0.0);
         r.state.offset.set([90.0, 110.0]);
     }
     for i in 0..90 {
-        if i == 8 {
-            // Reverse while both springs are still moving.
+        if i == 8 { // Reverse while both springs are still moving.
             rt.state.offset.set([20.0, 30.0]);
             reference.state.offset.set([20.0, 30.0]);
         }
         assert_eq!(resize(&mut rt, 700.0 - i as f32, 2.0), 0);
         reference.frame(1.0 / 120.0);
-        assert_eq!(
-            rt.scene.get(node(&rt, "bound").id, prop::OFFSET),
-            reference.scene.get(node(&reference, "bound").id, prop::OFFSET),
-            "frame {i}: resize never relatches or restarts the spring"
-        );
+        assert_eq!(rt.scene.get(node(&rt, "bound").id, prop::OFFSET), reference.scene.get(node(&reference, "bound").id, prop::OFFSET), "frame {i}: resize never relatches or restarts the spring");
     }
 }
 
@@ -118,12 +108,7 @@ fn resize_keeps_live_bindings_without_running_the_view() {
             state.fill.set(Color::BLACK);
         }
         assert!(rt.live_pending(), "the retained subscription wakes after resize");
-        assert_eq!(
-            views(|| {
-                rt.frame(1.0 / 120.0);
-            }),
-            0
-        );
+        assert_eq!(views(|| { rt.frame(1.0 / 120.0); }), 0);
         full.frame(1.0 / 120.0);
         compare(&rt, &full);
         assert_eq!(rt.scene.get(node(&rt, "bound").id, prop::OFFSET), Some(rune_motion::Vec2::new(w / 20.0, 15.0)));

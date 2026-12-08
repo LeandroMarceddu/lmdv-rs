@@ -3,7 +3,8 @@ use rune::native_surface::{ByteFrame, ColorInfo, Format};
 use rune::render::{Gpu, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer};
 use rune::text::TextSystem;
 use rune::{
-    Color, Cx, El, Env, NativeSurface, Pixels, Runtime, ScrollFade, ScrollSpec, SurfaceFit, TextStyle, col, el, text,
+    Color, Cx, El, Env, NativeSurface, Pixels, Runtime, ScrollFade, ScrollSpec, SurfaceFit,
+    TextStyle, col, el, text,
 };
 
 fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
@@ -110,11 +111,16 @@ fn supports_srgb_blend_and_transparent_clear() {
     const RED: Color = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
 
     fn blend_view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(40.0, 40.0).fill(RED).child(el().size(20.0, 20.0).fill(Color::WHITE.alpha(0.5)))
+        el().size(40.0, 40.0)
+            .fill(RED)
+            .child(el().size(20.0, 20.0).fill(Color::WHITE.alpha(0.5)))
     }
 
     let near = |got: [u8; 4], want: [u8; 4]| {
-        assert!(got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1), "{got:?} != {want:?}");
+        assert!(
+            got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1),
+            "{got:?} != {want:?}"
+        );
     };
 
     for (srgb, want) in [(true, [255, 128, 128, 255]), (false, [255, 188, 188, 255])] {
@@ -134,7 +140,8 @@ fn supports_srgb_blend_and_transparent_clear() {
 
     // Transparent runtime clears untouched pixels to transparent black while opaque children keep alpha 255.
     fn transparent_view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(40.0, 40.0).child(el().size(16.0, 16.0).fill(Color::WHITE))
+        el().size(40.0, 40.0)
+            .child(el().size(16.0, 16.0).fill(Color::WHITE))
     }
     let text = TextSystem::new(&[], ("Inter", "Inter"));
     let mut rt = Runtime::with_text((), transparent_view, (w as f32, h as f32), Env::new(true, 1.0), text);
@@ -155,8 +162,11 @@ fn handles_empty_runtime_and_consecutive_frame_updates() {
     let (w, h) = (32u32, 32u32);
 
     fn view(blue: &bool, _: &mut Cx<bool>) -> El {
-        let color =
-            if *blue { Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 } } else { Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } };
+        let color = if *blue {
+            Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }
+        } else {
+            Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }
+        };
         el().size(32.0, 32.0).fill(color)
     }
 

@@ -72,14 +72,7 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
                 "commit" => {
                     let a = attrs(rest);
                     let kind = kind(&a).unwrap_or(Kind::Normal);
-                    g.commits.push(Commit {
-                        id: get(&a, "id"),
-                        tag: get(&a, "tag"),
-                        kind,
-                        branch: cur,
-                        parents: heads[cur].into_iter().collect(),
-                        picked: None,
-                    });
+                    g.commits.push(Commit { id: get(&a, "id"), tag: get(&a, "tag"), kind, branch: cur, parents: heads[cur].into_iter().collect(), picked: None });
                     heads[cur] = Some(g.commits.len() - 1);
                 }
                 "branch" => {
@@ -87,8 +80,7 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
                     if name.is_empty() || find(&g, &name).is_some() {
                         continue;
                     }
-                    let order =
-                        get(&attrs(rest), "order").and_then(|o| o.parse::<f32>().ok()).filter(|o| o.is_finite());
+                    let order = get(&attrs(rest), "order").and_then(|o| o.parse::<f32>().ok()).filter(|o| o.is_finite());
                     g.branches.push(Branch { name, order });
                     heads.push(heads[cur]);
                     cur = g.branches.len() - 1;
@@ -108,34 +100,16 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
                     }
                     let a = attrs(rest);
                     let parents = ours.into_iter().chain([theirs]).collect();
-                    g.commits.push(Commit {
-                        id: get(&a, "id"),
-                        tag: get(&a, "tag"),
-                        kind: kind(&a).unwrap_or(Kind::Merge),
-                        branch: cur,
-                        parents,
-                        picked: None,
-                    });
+                    g.commits.push(Commit { id: get(&a, "id"), tag: get(&a, "tag"), kind: kind(&a).unwrap_or(Kind::Merge), branch: cur, parents, picked: None });
                     heads[cur] = Some(g.commits.len() - 1);
                 }
                 "cherry-pick" => {
                     let a = attrs(rest);
-                    let Some(src) = get(&a, "id")
-                        .and_then(|id| g.commits.iter().position(|c| c.id.as_deref() == Some(id.as_str())))
-                    else {
-                        continue;
-                    };
+                    let Some(src) = get(&a, "id").and_then(|id| g.commits.iter().position(|c| c.id.as_deref() == Some(id.as_str()))) else { continue };
                     if g.commits[src].branch == cur {
                         continue;
                     }
-                    g.commits.push(Commit {
-                        id: None,
-                        tag: get(&a, "tag"),
-                        kind: Kind::CherryPick,
-                        branch: cur,
-                        parents: heads[cur].into_iter().collect(),
-                        picked: Some(src),
-                    });
+                    g.commits.push(Commit { id: None, tag: get(&a, "tag"), kind: Kind::CherryPick, branch: cur, parents: heads[cur].into_iter().collect(), picked: Some(src) });
                     heads[cur] = Some(g.commits.len() - 1);
                 }
                 _ => skipped.record(line.line, stmt),
@@ -228,10 +202,8 @@ pub(crate) fn draw(g: &GitGraph, paint: &DiagramStyle) -> Option<Scene> {
     for (pos, &b) in lanes.iter().enumerate() {
         lane_of[b] = pos;
     }
-    let labels: Vec<Measured> =
-        g.commits.iter().map(|c| c.id.as_deref().map_or_else(Measured::default, |t| measure(t, note))).collect();
-    let tags: Vec<Measured> =
-        g.commits.iter().map(|c| c.tag.as_deref().map_or_else(Measured::default, |t| measure(t, note))).collect();
+    let labels: Vec<Measured> = g.commits.iter().map(|c| c.id.as_deref().map_or_else(Measured::default, |t| measure(t, note))).collect();
+    let tags: Vec<Measured> = g.commits.iter().map(|c| c.tag.as_deref().map_or_else(Measured::default, |t| measure(t, note))).collect();
     let names: Vec<Measured> = g.branches.iter().map(|b| measure(&b.name, head)).collect();
     let boxed = |m: &Measured| if m.text.is_empty() { 0.0 } else { m.size[0] + 2.0 * PAD[0] };
     let line_h = note.line_height + 2.0 * PAD[1];
@@ -263,10 +235,9 @@ pub(crate) fn draw(g: &GitGraph, paint: &DiagramStyle) -> Option<Scene> {
             v += 2.0 * R + 22.0 + line_h;
         }
     } else {
-        let wide = |ms: &[Measured]| ms.iter().map(|m| boxed(m)).fold(0.0, f32::max);
+        let wide = |ms: &[Measured]| ms.iter().map(boxed).fold(0.0, f32::max);
         let tag_w = wide(&tags);
-        let lane = (2.0 * R + 28.0 + wide(&labels) + tag_w + if has_tags { 10.0 } else { 0.0 })
-            .max(names.iter().map(|m| m.size[0] + 24.0).fold(0.0, f32::max));
+        let lane = (2.0 * R + 28.0 + wide(&labels) + tag_w + if has_tags { 10.0 } else { 0.0 }).max(names.iter().map(|m| m.size[0] + 24.0).fold(0.0, f32::max));
         for (pos, v) in lane_v.iter_mut().enumerate() {
             *v = tag_w + pos as f32 * lane;
         }
@@ -331,11 +302,7 @@ pub(crate) fn draw(g: &GitGraph, paint: &DiagramStyle) -> Option<Scene> {
         let tag = &tags[k];
         if !tag.text.is_empty() {
             let w = boxed(tag);
-            let o = if across {
-                [at[0] - w / 2.0, at[1] - R - 8.0 - line_h]
-            } else {
-                [at[0] - R - 8.0 - w, at[1] - line_h / 2.0]
-            };
+            let o = if across { [at[0] - w / 2.0, at[1] - R - 8.0 - line_h] } else { [at[0] - R - 8.0 - w, at[1] - line_h / 2.0] };
             c.shape(rounded_rect(o[0], o[1], o[0] + w, o[1] + line_h, 3.0), paint.note_fill, paint.note_border, 1.0);
             c.label_at(tag, [o[0] + PAD[0], o[1] + PAD[1]], note, paint.text, Align::Start);
         }

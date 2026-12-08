@@ -5,15 +5,15 @@
 //! Each dragged handle stops short of the opposite end so a range selection never inverts or
 //! collapses to empty; holding a handle at a viewport's top or bottom edge drives the runtime's
 //! shared `edge_scroll` machine.
-#![cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "android", target_os = "ios", test)), allow(dead_code))]
 
+use super::*;
 use super::selectable::phase;
 use super::selectable::virtual_selection::EndRef;
-use super::*;
 
 /// Which handle of a touch selection is being manipulated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Handle {
+pub enum TouchSelectionHandle {
     /// Leading end of a non-empty selection (smaller offset / earlier in tree order).
     Start,
     /// Trailing end of a non-empty selection (larger offset / later in tree order).
@@ -22,25 +22,29 @@ pub(crate) enum Handle {
     Caret,
 }
 
+pub(crate) use self::TouchSelectionHandle as Handle;
+
 /// Where a caret stands at one end of a selection, in window points (after zoom), along with
 /// whether it lies inside its enclosing clip rect and viewport.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct HandleAnchor {
+pub struct TouchHandleAnchor {
     pub x: f32,
     pub top: f32,
     pub bottom: f32,
     pub visible: bool,
 }
 
-impl HandleAnchor {
+pub(crate) use self::TouchHandleAnchor as HandleAnchor;
+
+impl TouchHandleAnchor {
     pub(crate) const fn hidden() -> Self {
         Self { x: 0.0, top: 0.0, bottom: 0.0, visible: false }
     }
 }
 
-/// Active touch selection mode exposed to a native host (e.g. Android handles + floating toolbar).
+/// Active touch selection mode exposed to a native host (e.g. Android/iOS handles + toolbar).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TouchSelectionKind {
+pub enum TouchSelectionKind {
     /// Editable focused text field with a collapsed caret.
     FieldCaret,
     /// Focused text field (editable or read-only) with a non-empty range selection.
@@ -52,7 +56,7 @@ pub(crate) enum TouchSelectionKind {
 /// Snapshot of the active selection's clipped handle geometry and toolbar avoidance rect in
 /// window points (after zoom).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct TouchSelectionSnapshot {
+pub struct TouchSelectionSnapshot {
     pub kind: TouchSelectionKind,
     /// Start handle for a range, or the caret anchor for `FieldCaret`.
     pub start: HandleAnchor,
@@ -86,39 +90,33 @@ pub(in crate::runtime) enum HandleDrag {
         pos: (f32, f32),
     },
     /// Dragging `Start` or `End` of an `El::selectable` selection.
-    Selectable {
-        handle: Handle,
-        /// Last drag point in view points (fed to `edge_scroll`).
-        pos: (f32, f32),
-    },
+    Selectable { handle: Handle, pos: (f32, f32) },
+    /// Host-driven handle drag inside `group_path`: pumps `edge_scroll` without mutating selection.
+    Host { group_path: String, pos: (f32, f32) },
 }
 
 impl HandleDrag {
     #[inline]
-    pub(in crate::runtime) fn is_active(&self) -> bool {
-        !matches!(self, Self::Idle)
-    }
-
+    pub(in crate::runtime) fn is_active(&self) -> bool { !matches!(self, Self::Idle) }
     #[inline]
     pub(in crate::runtime) fn pos(&self) -> Option<(f32, f32)> {
         match *self {
             Self::Idle => None,
-            Self::Field { pos, .. } | Self::Selectable { pos, .. } => Some(pos),
+            Self::Field { pos, .. } | Self::Selectable { pos, .. } | Self::Host { pos, .. } => Some(pos),
         }
     }
-
     #[inline]
     pub(in crate::runtime) fn field_path(&self) -> Option<&str> {
-        match self {
-            Self::Field { path, .. } => Some(path.as_str()),
-            Self::Idle | Self::Selectable { .. } => None,
-        }
+        match self { Self::Field { path, .. } => Some(path.as_str()), _ => None }
     }
-
     #[inline]
-    pub(in crate::runtime) fn is_selectable(&self) -> bool {
-        matches!(self, Self::Selectable { .. })
+    pub(in crate::runtime) fn host_group_path(&self) -> Option<&str> {
+        match self { Self::Host { group_path, .. } => Some(group_path.as_str()), _ => None }
     }
+    #[inline]
+    pub(in crate::runtime) fn is_host(&self) -> bool { matches!(self, Self::Host { .. }) }
+    #[inline]
+    pub(in crate::runtime) fn is_selectable(&self) -> bool { matches!(self, Self::Selectable { .. }) }
 }
 
 /// Next UTF-8 char boundary strictly after `byte` in `text`, or `None` at end.
@@ -211,7 +209,11 @@ impl RuntimeCore {
             let bb = flow.caret(byte, affinity, 0.0);
             let x = ox + (bb.x0 as f32 / s) * z;
             let top = oy + (bb.y0 as f32 / s) * z;
-            let bottom = if bb.y1 > bb.y0 { oy + (bb.y1 as f32 / s) * z } else { top + spec.style.line_px() * z };
+            let bottom = if bb.y1 > bb.y0 {
+                oy + (bb.y1 as f32 / s) * z
+            } else {
+                top + spec.style.line_px() * z
+            };
             let visible = Self::anchor_visible(x, top, bottom, clip);
             HandleAnchor { x: x * zoom, top: top * zoom, bottom: bottom * zoom, visible }
         };
@@ -219,7 +221,11 @@ impl RuntimeCore {
         if a == b {
             let byte = caret_index(&inp.edit, &spec.content);
             let start = anchor_at(byte, inp.edit.affinity);
-            let content_rect = if start.visible { [start.x, start.top, start.x, start.bottom] } else { [0.0; 4] };
+            let content_rect = if start.visible {
+                [start.x, start.top, start.x, start.bottom]
+            } else {
+                [0.0; 4]
+            };
             return Some(TouchSelectionSnapshot {
                 kind: TouchSelectionKind::FieldCaret,
                 start,
@@ -244,8 +250,9 @@ impl RuntimeCore {
             ];
             content = union_rect(content, intersect(r, clip));
         }
-        let content_rect =
-            content.map(|r| scale_rect(r, zoom)).unwrap_or_else(|| Self::handles_fallback_rect(start, Some(end)));
+        let content_rect = content
+            .map(|r| scale_rect(r, zoom))
+            .unwrap_or_else(|| Self::handles_fallback_rect(start, Some(end)));
         Some(TouchSelectionSnapshot {
             kind: TouchSelectionKind::FieldRange,
             start,
@@ -259,6 +266,7 @@ impl RuntimeCore {
     }
 
     fn selectable_touch_selection_snapshot(&self) -> Option<TouchSelectionSnapshot> {
+        if self.is_selection_ui_hidden() { return None; }
         let h = self.selection_holder_end()?;
         let f = self.focus_holder_end(h)?;
         let sel = self.edit.selectable.phase.selection()?;
@@ -283,8 +291,9 @@ impl RuntimeCore {
                 content = union_rect(content, intersect(r, clip));
             });
         }
-        let content_rect =
-            content.map(|r| scale_rect(r, zoom)).unwrap_or_else(|| Self::handles_fallback_rect(start, Some(end)));
+        let content_rect = content
+            .map(|r| scale_rect(r, zoom))
+            .unwrap_or_else(|| Self::handles_fallback_rect(start, Some(end)));
         Some(TouchSelectionSnapshot {
             kind: TouchSelectionKind::SelectableRange,
             start,
@@ -338,7 +347,11 @@ impl RuntimeCore {
         let bb = flow.caret(drawn_byte, affinity, 0.0);
         let x = ox + (bb.x0 as f32 / s) * z;
         let top = oy + (bb.y0 as f32 / s) * z;
-        let bottom = if bb.y1 > bb.y0 { oy + (bb.y1 as f32 / s) * z } else { top + spec.style.line_px() * z };
+        let bottom = if bb.y1 > bb.y0 {
+            oy + (bb.y1 as f32 / s) * z
+        } else {
+            top + spec.style.line_px() * z
+        };
         let visible = Self::anchor_visible(x, top, bottom, clip);
         HandleAnchor { x: x * zoom, top: top * zoom, bottom: bottom * zoom, visible }
     }
@@ -352,9 +365,7 @@ impl RuntimeCore {
         if let Some(pt) = spec.positioned() {
             let len = pt.len();
             let (a, b) = (a.min(len), b.min(len));
-            if a >= b {
-                return;
-            }
+            if a >= b { return; }
             let tf = super::positioned::PositionedTransform::from_window_box(n, pt, rect, z);
             pt.for_each_range_box(a, b, |r| {
                 let [x, y, w, h] = tf.rect_xywh(r);
@@ -366,9 +377,7 @@ impl RuntimeCore {
         let flow = laid.view();
         let len = spec.content.len();
         let (a, b) = (a.min(len), b.min(len));
-        if a >= b {
-            return;
-        }
+        if a >= b { return; }
         let (a, b) = n.elided.map_or((a, b), |e| e.range(a, b));
         let s = self.env.scale;
         let [ox, oy] = links::origin(n, spec, flow, rect, s, z);
@@ -382,7 +391,7 @@ impl RuntimeCore {
         }
     }
 
-    fn node_visible_clip(&self, i: usize, extra: Option<[f32; 4]>) -> [f32; 4] {
+    pub(super) fn node_visible_clip(&self, i: usize, extra: Option<[f32; 4]>) -> [f32; 4] {
         let viewport = [0.0, 0.0, self.viewport.0, self.viewport.1];
         let mut clip = if self.tree.built && self.paint.inh_scratch.len() == self.tree.nodes.len() {
             intersect(self.screen_clip_of_parent(Some(i)).map(|v| v / self.env.scale), viewport)
@@ -501,11 +510,16 @@ impl RuntimeCore {
 
     /// Moves the currently grabbed handle to window point `(window_x, window_y)`. Returns `true`
     /// when the selection or caret moved.
-    pub(crate) fn touch_handle_drag(&mut self, app: &mut dyn AppDriver, window_x: f32, window_y: f32) -> bool {
+    pub(crate) fn touch_handle_drag(
+        &mut self,
+        app: &mut dyn AppDriver,
+        window_x: f32,
+        window_y: f32,
+    ) -> bool {
         let zoom = self.host.zoom.k.max(1e-4);
         let (x, y) = (window_x / zoom, window_y / zoom);
         match &mut self.edit.handle_drag {
-            HandleDrag::Idle => return false,
+            HandleDrag::Idle | HandleDrag::Host { .. } => return false,
             HandleDrag::Field { pos, .. } | HandleDrag::Selectable { pos, .. } => *pos = (x, y),
         }
         let changed = match &self.edit.handle_drag {
@@ -519,7 +533,7 @@ impl RuntimeCore {
                 }
                 changed
             }
-            HandleDrag::Idle => false,
+            HandleDrag::Idle | HandleDrag::Host { .. } => false,
         };
         self.edge_scroll_moved(x, y);
         changed
@@ -535,7 +549,12 @@ impl RuntimeCore {
     }
 
     /// Moves a grabbed field handle to view point `(x, y)`, stopping short of the opposite end.
-    pub(in crate::runtime) fn drag_field_handle_view(&mut self, app: &mut dyn AppDriver, x: f32, y: f32) -> bool {
+    pub(in crate::runtime) fn drag_field_handle_view(
+        &mut self,
+        app: &mut dyn AppDriver,
+        x: f32,
+        y: f32,
+    ) -> bool {
         let HandleDrag::Field { path, handle, fixed, .. } = self.edit.handle_drag.clone() else {
             return false;
         };
@@ -646,10 +665,13 @@ impl RuntimeCore {
                     };
                     j = hi;
                     at = min_end;
-                } else if j_ord > h_ord && at == 0 && fixed >= h_len {
-                    if let Some(min_end) = next_char_boundary(self.content_of(j), 0) {
-                        at = min_end;
-                    }
+                } else if j_ord > h_ord && at == 0 && fixed >= h_len
+                    && !self.has_selectable_text_between(g, h, EndRef::Mounted(j))
+                {
+                    let Some(min_end) = next_char_boundary(self.content_of(j), 0) else {
+                        return false;
+                    };
+                    at = min_end;
                 }
             }
             Handle::Start => {
@@ -660,10 +682,13 @@ impl RuntimeCore {
                     };
                     j = hi;
                     at = max_start;
-                } else if j_ord < h_ord && at >= self.content_of(j).len() && fixed == 0 {
-                    if let Some(max_start) = prev_char_boundary(self.content_of(j), self.content_of(j).len()) {
-                        at = max_start;
-                    }
+                } else if j_ord < h_ord && at >= self.content_of(j).len() && fixed == 0
+                    && !self.has_selectable_text_between(g, EndRef::Mounted(j), h)
+                {
+                    let Some(max_start) = prev_char_boundary(self.content_of(j), self.content_of(j).len()) else {
+                        return false;
+                    };
+                    at = max_start;
                 }
             }
             Handle::Caret => return false,
@@ -695,6 +720,7 @@ impl RuntimeCore {
             false
         };
         if changed {
+            self.edit.selectable.bump_revision();
             self.seal_between();
         }
         changed
@@ -706,15 +732,13 @@ impl RuntimeCore {
     /// the caret handle.
     pub(crate) fn open_selection_text_menu(&mut self, app: &mut dyn AppDriver) -> bool {
         if self.front_is_text_menu() {
-            let _ = self.resolve_popup(app, None);
+            // Can't fail: a front menu is open (no `NotOpen`) and a cancel picks no item.
+            self.resolve_popup(app, None).ok();
         }
         if let Some(i) = self.focused_index()
             && !self.subtree_exiting(i)
             && !self.node_disabled(i)
-            && self.tree.nodes[i]
-                .input
-                .as_deref()
-                .is_some_and(|inp| inp.access.is_some() && inp.edit.preedit().is_none())
+            && self.tree.nodes[i].input.as_deref().is_some_and(|inp| inp.access.is_some() && inp.edit.preedit().is_none())
         {
             let path = self.tree.nodes[i].path.clone();
             let Some((menu, field)) = self.build_field_menu(app, i, path, (0.0, 0.0), None) else {
@@ -729,10 +753,9 @@ impl RuntimeCore {
             });
             return true;
         }
-        let Some(text) = self.copy_text(app) else {
+        let Some((text, html)) = self.copy_content(app) else {
             return false;
         };
-        let html = self.copy_html();
         let Some(menu) = link_menu::build_context_menu(link_menu::ContextMenuTarget {
             has_link: false,
             has_on_link: false,
@@ -747,10 +770,7 @@ impl RuntimeCore {
             anchor: crate::PopupAnchor::Point(0.0, 0.0),
             on_pick: Box::new(move |_, picked, tx| {
                 if picked == Some("copy") {
-                    match html {
-                        Some(html) => tx.copy_rich(crate::ClipboardContent::new(text).with_html(html)),
-                        None => tx.copy(text),
-                    }
+                    tx.copy_text_or_html(text, html);
                 }
             }),
             field: None,

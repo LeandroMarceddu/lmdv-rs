@@ -27,18 +27,12 @@ fn main() {
         Some("shot") => {
             let shot = Image::read_png(Path::new(args.get(1).expect("shot SHOT.png"))).unwrap_or_else(|e| die(&e));
             let name = flag("--pair").unwrap_or_else(|| "light".into());
-            let pair =
-                *pc::PAIRS.iter().find(|p| p.name == name).unwrap_or_else(|| die("--pair: light, dark, white or blue"));
+            let pair = *pc::PAIRS.iter().find(|p| p.name == name).unwrap_or_else(|| die("--pair: light, dark, white or blue"));
             let mode = smoothing.unwrap_or(FontSmoothing::Off);
             let ([dx, dy], s) = pc::compare_shot(&shot, pair, mode, blend.unwrap_or(true)).unwrap_or_else(|e| die(&e));
             println!(
                 "{mode:?} vs {}: shift ({dx}, {dy}) px  differ {:.2}%  >8 {:.2}%  max {}  meanabs {:.3}  ink {:.3}",
-                args[1],
-                100.0 * s.differing_share(),
-                100.0 * s.over8_share(),
-                s.max,
-                s.meanabs(),
-                s.ink_ratio()
+                args[1], 100.0 * s.differing_share(), 100.0 * s.over8_share(), s.max, s.meanabs(), s.ink_ratio()
             );
             return;
         }
@@ -50,8 +44,7 @@ fn main() {
         Some("mono") => Set::Mono,
         Some(other) => die(&format!("--set {other}: inter, sf or mono")),
     };
-    let reference =
-        flag("--against").map(|r| if r == "unsmoothed" { Reference::Unsmoothed } else { Reference::Smoothed });
+    let reference = flag("--against").map(|r| if r == "unsmoothed" { Reference::Unsmoothed } else { Reference::Smoothed });
     let options = Options { set, smoothing, srgb_blend: blend, reference };
     let out = flag("--out").map(PathBuf::from);
     let rows = pc::run(options, |pair, scale, rune: &Image, reference: &Image| {
@@ -76,8 +69,7 @@ fn export(dir: &Path) {
             match pc::export(set, scale) {
                 Ok(json) => {
                     std::fs::create_dir_all(&sub).unwrap();
-                    std::fs::write(sub.join(format!("cases-{scale}x.json")), serde_json::to_vec(&json).unwrap())
-                        .unwrap();
+                    std::fs::write(sub.join(format!("cases-{scale}x.json")), serde_json::to_vec(&json).unwrap()).unwrap();
                 }
                 Err(e) => eprintln!("skipping {}: {e}", set.name()),
             }

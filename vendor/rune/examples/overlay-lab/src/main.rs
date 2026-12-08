@@ -1,12 +1,8 @@
 //! Multi-display overlay lab: a pointer-following pill with regional hit testing and
 //! full-screen area pickers, with optional capture exclusion.
 
-use rune::{
-    Align, App, AppSpec, Color, ContentSizing, Cx, Display, DisplayTarget, El, Key, KeyEvent, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Phase, PointerButton, PointerInput,
-    RendererKind, RunOptions, ScreenEdge, Tx, WindowHandle, WindowSpec, WindowsWindowOptions, col, el, row, text,
-};
 use std::sync::{Arc, Mutex};
+use rune::{Align, App, AppSpec, Color, ContentSizing, Cx, Display, DisplayTarget, El, Key, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Phase, PointerButton, PointerInput, RendererKind, RunOptions, ScreenEdge, Tx, WindowHandle, WindowSpec, WindowsWindowOptions, col, el, row, text};
 
 const BLUE: Color = Color { r: 0.25, g: 0.55, b: 1.0, a: 1.0 };
 const DARK: Color = Color { r: 0.055, g: 0.065, b: 0.085, a: 0.97 };
@@ -29,13 +25,7 @@ struct Handles {
 const CANDIDATE_SETS: &[&[&str]] = &[
     &["1. hi", "2. ok"],
     &["1. candidate", "2. completion", "3. composition", "4. confirm"],
-    &[
-        "1. Short",
-        "2. A much longer candidate entry that wraps cleanly inside max_size",
-        "3. Multi-monitor DPI fit",
-        "4. CPU & GPU parity",
-        "5. Click to cycle",
-    ],
+    &["1. Short", "2. A much longer candidate entry that wraps cleanly inside max_size", "3. Multi-monitor DPI fit", "4. CPU & GPU parity", "5. Click to cycle"],
 ];
 
 struct State {
@@ -61,25 +51,10 @@ struct State {
 }
 fn init() -> State {
     State {
-        underlay: false,
-        candidates: false,
-        candidate_step: 0,
-        native_window: false,
-        exclude_from_capture: true,
-        undecorated_shadow: true,
-        no_activate: false,
-        tool_window: false,
-        hit_only: false,
-        clicks: 0,
-        picker: false,
-        expanded: false,
-        edge_slot: 0,
-        hovered: String::new(),
-        work_area: String::new(),
-        selection: None,
-        selection_at_press: None,
-        pointer: rune::Live::new([160.0, 100.0]),
-        handles: Arc::default(),
+        underlay: false, candidates: false, candidate_step: 0, native_window: false, exclude_from_capture: true, undecorated_shadow: true,
+        no_activate: false, tool_window: false, hit_only: false, clicks: 0, picker: false, expanded: false,
+        edge_slot: 0, hovered: String::new(), work_area: String::new(), selection: None, selection_at_press: None,
+        pointer: rune::Live::new([160.0, 100.0]), handles: Arc::default(),
     }
 }
 fn toggle_capture_exclusion(s: &mut State) {
@@ -119,58 +94,32 @@ fn cycle_edge(s: &mut State) {
 }
 fn show_picker(s: &mut State) {
     let handles = s.handles.lock().unwrap();
-    for picker in &handles.pickers {
-        picker.show();
-    }
+    for picker in &handles.pickers { picker.show(); }
     // One key owner, even with several full-display surfaces.
-    if let Some(picker) = handles.pickers.first() {
-        picker.request_keys();
-    }
+    if let Some(picker) = handles.pickers.first() { picker.request_keys(); }
     eprintln!("overlay-lab picker shown");
 }
 fn hide_picker(s: &mut State) {
-    for picker in &s.handles.lock().unwrap().pickers {
-        picker.hide();
-    }
+    for picker in &s.handles.lock().unwrap().pickers { picker.hide(); }
     eprintln!("overlay-lab picker hidden");
 }
 fn key(s: &mut State, event: &KeyEvent, _: &mut Tx) -> bool {
     eprintln!("overlay-lab key {event:?}");
-    if event.key == Key::Escape {
-        hide_picker(s);
-        return true;
-    }
+    if event.key == Key::Escape { hide_picker(s); return true; }
     false
 }
 fn drag_handle() -> El {
     let dot = || el().size(3.0, 3.0).radius(1.5).fill(Color::WHITE.alpha(0.55));
-    row()
-        .key("drag-handle")
-        .label("Drag overlay")
-        .hit()
-        .window_drag()
-        .cursor(rune::Cursor::Grab)
-        .padding(8.0)
-        .gap(3.0)
-        .radius(14.0)
-        .center()
+    row().key("drag-handle").label("Drag overlay").hit().window_drag().cursor(rune::Cursor::Grab)
+        .padding(8.0).gap(3.0).radius(14.0).center()
         .child(col().gap(3.0).child(dot()).child(dot()).child(dot()))
         .child(col().gap(3.0).child(dot()).child(dot()).child(dot()))
 }
 fn chip(label: &'static str, action: fn(&mut State)) -> El {
-    el().key(label)
-        .hit()
-        .padding(10.0)
-        .radius(16.0)
-        .fill(BLUE.alpha(0.16))
+    el().key(label).hit().padding(10.0).radius(16.0).fill(BLUE.alpha(0.16))
         .child(text(label).color(Color::WHITE))
-        .on_hover(move |s: &mut State| {
-            s.hovered = label.into();
-        })
-        .on_press(move |s: &mut State| {
-            eprintln!("overlay-lab chip {label}");
-            action(s);
-        })
+        .on_hover(move |s: &mut State| { s.hovered = label.into(); })
+        .on_press(move |s: &mut State| { eprintln!("overlay-lab chip {label}"); action(s); })
 }
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.native_window {
@@ -179,99 +128,44 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             "borderless · undecorated_shadow={} · no_activate={} · tool_window={}",
             s.undecorated_shadow, s.no_activate, s.tool_window
         );
-        return col()
-            .w_full()
-            .h_full()
-            .fill(DARK)
-            .padding(20.0)
-            .gap(12.0)
-            .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .items_center()
-                    .child(
-                        el().key("window-drag").grow(1.0).window_drag().child(
-                            text("Native window · WindowsWindowOptions + exclude_from_capture").color(Color::WHITE),
-                        ),
-                    )
-                    .child(
-                        el().key("close-window")
-                            .hit()
-                            .padding(6.0)
-                            .radius(8.0)
-                            .fill(BLUE.alpha(0.16))
-                            .label("Close window")
-                            .child(text("×").color(Color::WHITE))
-                            .on_press_tx(|_: &mut State, tx| tx.quit()),
-                    ),
-            )
+        return col().w_full().h_full().fill(DARK).padding(20.0).gap(12.0)
+            .child(row().w_full().gap(8.0).items_center()
+                .child(el().key("window-drag").grow(1.0).window_drag()
+                    .child(text("Native window · WindowsWindowOptions + exclude_from_capture").color(Color::WHITE)))
+                .child(el().key("close-window").hit().padding(6.0).radius(8.0).fill(BLUE.alpha(0.16))
+                    .label("Close window")
+                    .child(text("×").color(Color::WHITE))
+                    .on_press_tx(|_: &mut State, tx| tx.quit())))
             .child(text(flags).color(BLUE))
-            .child(
-                row().gap(8.0).child(
-                    el().key("toggle-capture")
-                        .hit()
-                        .padding(10.0)
-                        .radius(12.0)
-                        .fill(BLUE.alpha(0.22))
-                        .label(capture_label)
-                        .child(text(capture_label).color(Color::WHITE))
-                        .on_press(toggle_capture_exclusion),
-                ),
-            );
+            .child(row().gap(8.0)
+                .child(el().key("toggle-capture").hit().padding(10.0).radius(12.0).fill(BLUE.alpha(0.22))
+                    .label(capture_label)
+                    .child(text(capture_label).color(Color::WHITE))
+                    .on_press(toggle_capture_exclusion)));
     }
     if s.underlay {
-        return el()
-            .w_full()
-            .h_full()
-            .fill(DARK)
-            .padding(40.0)
+        return el().w_full().h_full().fill(DARK).padding(40.0)
             .child(text(format!("Underlay clicks: {}", s.clicks)).color(Color::WHITE))
-            .on_press(|s: &mut State| {
-                s.clicks += 1;
-                eprintln!("overlay-lab underlay click {}", s.clicks);
-            });
+            .on_press(|s: &mut State| { s.clicks += 1; eprintln!("overlay-lab underlay click {}", s.clicks); });
     }
     if s.picker {
-        let mut root = el()
-            .w_full()
-            .h_full()
-            .hit()
-            .fill(BLUE.alpha(0.06))
+        let mut root = el().w_full().h_full().hit().fill(BLUE.alpha(0.06))
             .on_pointer_move_local(|s: &mut State, p, tx| {
                 s.pointer.set([p.window_x, p.window_y]);
                 tx.live_only();
             })
             .on_drag(|s: &mut State, drag, tx| {
                 tx.instant();
-                if drag.phase == Phase::Down {
-                    s.selection_at_press = s.selection;
-                }
-                if drag.cancelled() {
-                    s.selection = s.selection_at_press.take();
-                    return;
-                }
+                if drag.phase == Phase::Down { s.selection_at_press = s.selection; }
+                if drag.cancelled() { s.selection = s.selection_at_press.take(); return; }
                 let (x, y) = (drag.x.min(drag.start_x), drag.y.min(drag.start_y));
                 s.selection = Some([x, y, (drag.x - drag.start_x).abs(), (drag.y - drag.start_y).abs()]);
-                if drag.phase == Phase::Up {
-                    eprintln!("overlay-lab selection {:?}", s.selection);
-                }
+                if drag.phase == Phase::Up { eprintln!("overlay-lab selection {:?}", s.selection); }
             })
             .child(text("Drag an area · Escape to close").color(Color::WHITE).pin(Some(24.0), Some(24.0), None, None))
-            .child(
-                el().size(8.0, 8.0)
-                    .radius(4.0)
-                    .fill(BLUE)
-                    .pin(Some(0.0), Some(0.0), None, None)
-                    .live_offset(&s.pointer),
-            );
+            .child(el().size(8.0, 8.0).radius(4.0).fill(BLUE).pin(Some(0.0), Some(0.0), None, None).live_offset(&s.pointer));
         if let Some([x, y, w, h]) = s.selection {
-            root = root.child(el().key("selection").size(w, h).border(2.0, BLUE).fill(BLUE.alpha(0.12)).pin(
-                Some(x),
-                Some(y),
-                None,
-                None,
-            ));
+            root = root.child(el().key("selection").size(w, h).border(2.0, BLUE).fill(BLUE.alpha(0.12)).pin(Some(x), Some(y), None, None));
         }
         return root;
     }
@@ -291,52 +185,29 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .children(items.iter().map(|line| text(*line).wrap().color(Color::WHITE)));
     }
     if s.hit_only {
-        return col().w_full().h_full().center().child(
-            el().key("hit-only")
-                .size(300.0, 48.0)
-                .hit()
-                .fill(DARK)
-                .child(text("Native hit region").color(Color::WHITE)),
-        );
+        return col().w_full().h_full().center().child(el().key("hit-only").size(300.0, 48.0).hit()
+            .fill(DARK).child(text("Native hit region").color(Color::WHITE)));
     }
-    let mut chips = row()
-        .key("pill")
-        .padding(8.0)
-        .gap(4.0)
-        .radius(28.0)
-        .fill(DARK)
+    let mut chips = row().key("pill").padding(8.0).gap(4.0).radius(28.0).fill(DARK)
         .child(drag_handle())
-        .child(chip("Area", show_picker))
-        .child(chip("Window", show_picker))
-        .child(chip("Screen", show_picker))
-        .child(chip("iPhone", |s| s.expanded = !s.expanded));
-    if s.expanded {
-        chips = chips.child(chip("Route", |s| s.expanded = false));
-    }
-    chips = chips
-        .child(chip("Paste", |s| s.expanded = !s.expanded))
+        .child(chip("Area", show_picker)).child(chip("Window", show_picker))
+        .child(chip("Screen", show_picker)).child(chip("iPhone", |s| s.expanded = !s.expanded));
+    if s.expanded { chips = chips.child(chip("Route", |s| s.expanded = false)); }
+    chips = chips.child(chip("Paste", |s| s.expanded = !s.expanded))
         .child(chip("Inject", inject_demo))
         .child(chip("Edge", cycle_edge))
-        .child(chip("×", |s| {
-            if let Some(pill) = &s.handles.lock().unwrap().pill {
-                pill.hide();
-            }
-        }));
+        .child(chip("×", |s| { if let Some(pill) = &s.handles.lock().unwrap().pill { pill.hide(); } }));
     let status = if !s.hovered.is_empty() { s.hovered.as_str() } else { s.work_area.as_str() };
     let status = if cx.renderer_kind().is_cpu() {
         if status.is_empty() { "CPU layered".to_owned() } else { format!("CPU layered · {status}") }
     } else {
         status.to_owned()
     };
-    col().w_full().h_full().center().gap(8.0).child(chips).child(text(status).color(BLUE))
+    col().w_full().h_full().center().gap(8.0).child(chips)
+        .child(text(status).color(BLUE))
 }
 fn spec() -> AppSpec<State> {
-    AppSpec {
-        title: "Overlay lab",
-        size: (680.0, 160.0),
-        min_size: None,
-        init,
-        view,
+    AppSpec { title: "Overlay lab", size: (680.0, 160.0), min_size: None, init, view,
         scenes: &[
             ("pill", |_| {}),
             ("expanded", |s| s.expanded = true),
@@ -344,29 +215,12 @@ fn spec() -> AppSpec<State> {
                 s.edge_slot = 5;
                 s.work_area = "Bottom · End · work_area (0,0) 1920×1032 / display (0,0) 1920×1080".into();
             }),
-            ("picker", |s| {
-                s.picker = true;
-                s.selection = Some([140.0, 100.0, 560.0, 320.0]);
-            }),
-            ("pointer-inject", |s| {
-                s.hovered = "Injected · OverlayHandle::screen_to_local + send_pointer".into();
-            }),
-            ("candidates", |s| {
-                s.candidates = true;
-                s.candidate_step = 2;
-            }),
-            ("native-window", |s| {
-                s.native_window = true;
-                s.exclude_from_capture = true;
-                s.undecorated_shadow = true;
-            }),
+            ("picker", |s| { s.picker = true; s.selection = Some([140.0, 100.0, 560.0, 320.0]); }),
+            ("pointer-inject", |s| { s.hovered = "Injected · OverlayHandle::screen_to_local + send_pointer".into(); }),
+            ("candidates", |s| { s.candidates = true; s.candidate_step = 2; }),
+            ("native-window", |s| { s.native_window = true; s.exclude_from_capture = true; s.undecorated_shadow = true; }),
         ],
-        fonts: &[],
-        families: ("sans-serif", "monospace"),
-        setup: None,
-        poll: None,
-        on_key: Some(key),
-    }
+        fonts: &[], families: ("sans-serif", "monospace"), setup: None, poll: None, on_key: Some(key) }
 }
 
 /// Optional local control socket for bounded native lifecycle/presentation probes.
@@ -376,18 +230,14 @@ fn native_probe(pill: OverlayHandle<State>, app: rune::AppHandle<State>) {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixListener;
     #[link(name = "QuartzCore", kind = "framework")]
-    unsafe extern "C" {
-        fn CACurrentMediaTime() -> f64;
-    }
+    unsafe extern "C" { fn CACurrentMediaTime() -> f64; }
     let Some(path) = std::env::var_os("OVERLAY_LAB_CONTROL") else { return };
     let listener = UnixListener::bind(&path).expect("unique overlay probe socket");
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
             let mut command = String::new();
-            if BufReader::new(&stream).read_line(&mut command).is_err() {
-                continue;
-            }
+            if BufReader::new(&stream).read_line(&mut command).is_err() { continue; }
             // SAFETY: `CACurrentMediaTime` takes no arguments and is safe to call from any thread.
             let at = unsafe { CACurrentMediaTime() };
             match command.trim() {
@@ -398,12 +248,9 @@ fn native_probe(pill: OverlayHandle<State>, app: rune::AppHandle<State>) {
                 "regions" => pill.set_input(OverlayInput::Regions),
                 "hit-only" => pill.update(|s, _| s.hit_only = true),
                 "chips" => pill.update(|s, _| s.hit_only = false),
-                "status" => {}
+                "status" => {},
                 "quit" => app.quit(),
-                _ => {
-                    writeln!(stream, "unknown command").ok();
-                    continue;
-                }
+                _ => { writeln!(stream, "unknown command").ok(); continue; }
             }
             let line = format!("probe command={} time={at:.9} window={:?}", command.trim(), pill.window_number());
             eprintln!("{line}");
@@ -414,44 +261,23 @@ fn native_probe(pill: OverlayHandle<State>, app: rune::AppHandle<State>) {
 fn main() {
     if std::env::var_os("OVERLAY_LAB_UNDERLAY").is_some() {
         rune::run_windows(|displays| {
-            let mut state = init();
-            state.underlay = true;
+            let mut state = init(); state.underlay = true;
             let app = App::new(spec()).init(move || state);
             if let Ok(seconds) = rune::env::var("OVERLAY_LAB_SECONDS").unwrap_or_default().parse::<u64>() {
                 let handle = app.handle();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(seconds));
-                    handle.quit();
-                });
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(seconds)); handle.quit(); });
             }
-            let options = displays
-                .iter()
-                .find(|d| d.primary)
-                .or_else(|| displays.first())
-                .map(|display| rune::WindowOptions {
-                    borderless: true,
-                    position: Some(display.position),
-                    physical_size: Some(display.size),
-                    ..Default::default()
-                })
-                .unwrap_or_default();
+            let options = displays.iter().find(|d| d.primary).or_else(|| displays.first()).map(|display| rune::WindowOptions {
+                borderless: true, position: Some(display.position), physical_size: Some(display.size), ..Default::default()
+            }).unwrap_or_default();
             let native = std::env::var_os("OVERLAY_LAB_NATIVE_WINDOW").is_some();
             let options = if native {
                 options
-                    .macos(
-                        rune::MacWindowOptions::default()
-                            .shadow(false)
-                            .level(24)
-                            .collection_behavior(1 | 16 | 64 | 256),
-                    )
+                    .macos(rune::MacWindowOptions::default().shadow(false).level(24).collection_behavior(1 | 16 | 64 | 256))
                     .windows(|w| w.undecorated_shadow(true))
-            } else {
-                options.into()
-            };
+            } else { options.into() };
             let mut window = WindowSpec::from_app("underlay", app).configured_options(options);
-            if native {
-                window = window.exclude_from_capture(true);
-            }
+            if native { window = window.exclude_from_capture(true); }
             vec![window]
         });
         return;
@@ -472,25 +298,14 @@ fn main() {
             let app = App::new(spec()).init(move || state);
             if let Ok(seconds) = rune::env::var("OVERLAY_LAB_SECONDS").unwrap_or_default().parse::<u64>() {
                 let handle = app.handle();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(seconds));
-                    handle.quit();
-                });
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(seconds)); handle.quit(); });
             }
-            let options = rune::WindowOptions { borderless: true, always_on_top: true, ..Default::default() }.windows(
-                WindowsWindowOptions::default()
-                    .undecorated_shadow(true)
-                    .no_activate(no_activate)
-                    .tool_window(tool_window),
-            );
-            vec![
-                WindowSpec::from_app("native-window", app)
-                    .configured_options(options)
-                    .exclude_from_capture(exclude)
-                    .on_created(move |handle| {
-                        handles.lock().unwrap().window = Some(handle);
-                    }),
-            ]
+            let options = rune::WindowOptions { borderless: true, always_on_top: true, ..Default::default() }
+                .windows(WindowsWindowOptions::default().undecorated_shadow(true).no_activate(no_activate).tool_window(tool_window));
+            vec![WindowSpec::from_app("native-window", app)
+                .configured_options(options)
+                .exclude_from_capture(exclude)
+                .on_created(move |handle| { handles.lock().unwrap().window = Some(handle); })]
         });
         return;
     }
@@ -507,45 +322,23 @@ fn main() {
             state.picker = true;
             state.handles = handles.clone();
             let target = display.id.clone().map_or(DisplayTarget::Primary, DisplayTarget::Id);
-            let picker = app.overlay(
-                OverlaySpec::new("Rune picker", (680.0, 160.0), view)
-                    .options(OverlayOptions {
-                        display: target,
-                        placement: Some(OverlayPlacement::FullScreen),
-                        level: OverlayLevel::AboveStatus,
-                        input: OverlayInput::All,
-                        exclude_from_capture: exclude,
-                        keys: KeyPolicy::OnDemand,
-                        prewarm: true,
-                        ..Default::default()
-                    })
-                    .renderer(overlay_renderer)
-                    .on_key(key)
-                    .on_created(|created| eprintln!("overlay-lab picker created {created:?}")),
-                state,
-            );
+            let picker = app.overlay(OverlaySpec::new("Rune picker", (680.0, 160.0), view).options(OverlayOptions {
+                display: target, placement: Some(OverlayPlacement::FullScreen), level: OverlayLevel::AboveStatus,
+                input: OverlayInput::All, exclude_from_capture: exclude, keys: KeyPolicy::OnDemand, prewarm: true, ..Default::default()
+            }).renderer(overlay_renderer).on_key(key).on_created(|created| eprintln!("overlay-lab picker created {created:?}")), state);
             handles.lock().unwrap().pickers.push(picker);
         }
         let mut state = init();
         state.handles = handles.clone();
         state.candidates = candidates_mode;
-        state.work_area =
-            displays.iter().find(|d| d.primary).or_else(|| displays.first()).map(format_work_area).unwrap_or_default();
+        state.work_area = displays.iter().find(|d| d.primary).or_else(|| displays.first()).map(format_work_area).unwrap_or_default();
         let mut pill_cfg = OverlaySpec {
             margin: 40.0,
             ..OverlaySpec::new("Rune pill", if candidates_mode { (0.0, 0.0) } else { (680.0, 160.0) }, view)
-        }
-        .options(OverlayOptions {
-            display: DisplayTarget::UnderPointer,
-            follow_pointer: true,
-            input: OverlayInput::Regions,
-            exclude_from_capture: exclude,
-            level: OverlayLevel::AboveOverlays,
-            prewarm: true,
-            ..Default::default()
-        })
-        .renderer(overlay_renderer)
-        .on_created(|created| eprintln!("overlay-lab pill created {created:?}"));
+        }.options(OverlayOptions {
+            display: DisplayTarget::UnderPointer, follow_pointer: true,
+            input: OverlayInput::Regions, exclude_from_capture: exclude, level: OverlayLevel::AboveOverlays, prewarm: true, ..Default::default()
+        }).renderer(overlay_renderer).on_created(|created| eprintln!("overlay-lab pill created {created:?}"));
         if candidates_mode {
             pill_cfg = pill_cfg.sizing(ContentSizing::Fit).max_size((420.0, 320.0));
         }
@@ -553,13 +346,9 @@ fn main() {
         handles.lock().unwrap().pill = Some(pill.clone());
         #[cfg(target_os = "macos")]
         native_probe(pill.clone(), app.handle());
-        if !cfg!(target_os = "macos") || std::env::var_os("OVERLAY_LAB_CONTROL").is_none() {
-            pill.show();
-        }
+        if !cfg!(target_os = "macos") || std::env::var_os("OVERLAY_LAB_CONTROL").is_none() { pill.show(); }
         if std::env::var_os("OVERLAY_LAB_PICKER").is_some() {
-            let mut state = init();
-            state.handles = handles;
-            show_picker(&mut state);
+            let mut state = init(); state.handles = handles; show_picker(&mut state);
         }
         if let Ok(seconds) = rune::env::var("OVERLAY_LAB_SECONDS").unwrap_or_default().parse::<u64>() {
             let app_handle = app.handle();

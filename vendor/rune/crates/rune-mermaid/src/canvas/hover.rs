@@ -68,14 +68,7 @@ impl Canvas {
     /// colour turned to the hover colour, a little heavier, for hovering either end or the edge.
     /// `label` is the label drawn with it (its index in [`Canvas::labels`] and box) and the colour
     /// behind it, which its lit backing covers before tinting.
-    pub(crate) fn trace(
-        &mut self,
-        from: usize,
-        to: usize,
-        start: usize,
-        line: Color,
-        label: Option<(usize, [f32; 4], Color)>,
-    ) {
+    pub(crate) fn trace(&mut self, from: usize, to: usize, start: usize, line: Color, label: Option<(usize, [f32; 4], Color)>) {
         let Some((_, lit)) = self.hover else { return };
         let mut path = Vec::new();
         let mut ops: Vec<Op> = self.ops[start..]
@@ -109,20 +102,11 @@ impl Canvas {
             let (a, z) = (map(lo), map(hi));
             [a[0], a[1], z[0] - a[0], z[1] - a[1]]
         };
-        let boxes: Vec<[f32; 4]> = (0..self.regions.len())
-            .filter(|&v| drawn(v))
-            .map(|v| {
-                let (lo, hi) = bounds(&self.regions[v]);
-                rect(lo, hi)
-            })
-            .collect();
-        let outline = |v: usize| Op::Stroke {
-            points: self.regions[v].clone(),
-            closed: true,
-            width: 1.0,
-            cap: LineCap::Round,
-            color: lit,
-        };
+        let boxes: Vec<[f32; 4]> = (0..self.regions.len()).filter(|&v| drawn(v)).map(|v| {
+            let (lo, hi) = bounds(&self.regions[v]);
+            rect(lo, hi)
+        }).collect();
+        let outline = |v: usize| Op::Stroke { points: self.regions[v].clone(), closed: true, width: 1.0, cap: LineCap::Round, color: lit };
         let mut spots = Vec::new();
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut key = |part: Part| {
@@ -144,12 +128,7 @@ impl Canvas {
                 spots.push(Spot { key: format!("{edge}.{j}"), rect: r, lit: shape.clone(), labels: labels.clone() });
             }
             if let Some((_, g)) = t.label {
-                spots.push(Spot {
-                    key: format!("{edge}.t"),
-                    rect: rect([g[0], g[1]], [g[2], g[3]]),
-                    lit: shape.clone(),
-                    labels: labels.clone(),
-                });
+                spots.push(Spot { key: format!("{edge}.t"), rect: rect([g[0], g[1]], [g[2], g[3]]), lit: shape.clone(), labels: labels.clone() });
             }
         }
         let mut by_node: Vec<Vec<usize>> = vec![Vec::new(); self.regions.len()];
@@ -170,8 +149,7 @@ impl Canvas {
             let mine: Vec<&Trace> = by_node[v].iter().map(|&ti| &self.traces[ti]).collect();
             let mut shape = mine.iter().flat_map(|t| &t.ops).fold(Shape::new(), &paint);
             if reach == Hover::Neighbours {
-                let mut near: Vec<usize> =
-                    mine.iter().flat_map(|t| [t.ends.0, t.ends.1]).filter(|&u| drawn(u)).collect();
+                let mut near: Vec<usize> = mine.iter().flat_map(|t| [t.ends.0, t.ends.1]).filter(|&u| drawn(u)).collect();
                 near.sort_unstable();
                 near.dedup();
                 shape = near.into_iter().fold(shape, |s, u| paint(s, &outline(u)));
@@ -185,9 +163,7 @@ impl Canvas {
 }
 
 fn bounds(pts: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
-    pts.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-        ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-    })
+    pts.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]))
 }
 
 /// Rectangles (`[x, y, w, h]`) covering `line` to `slop` either side: a run along it grows while
@@ -237,16 +213,8 @@ pub(crate) fn cut_away(hits: Vec<[f32; 4]>, nodes: &[[f32; 4]]) -> Vec<[f32; 4]>
                 if nx0 >= x1 || nx1 <= x0 || ny0 >= y1 || ny1 <= y0 {
                     return Some(r);
                 }
-                let sides = [
-                    [x0, y0, nx0 - x0, r[3]],
-                    [nx1, y0, x1 - nx1, r[3]],
-                    [x0, y0, r[2], ny0 - y0],
-                    [x0, ny1, r[2], y1 - ny1],
-                ];
-                sides
-                    .into_iter()
-                    .filter(|s| s[2] >= 4.0 && s[3] >= 4.0)
-                    .max_by(|a, b| (a[2] * a[3]).total_cmp(&(b[2] * b[3])))
+                let sides = [[x0, y0, nx0 - x0, r[3]], [nx1, y0, x1 - nx1, r[3]], [x0, y0, r[2], ny0 - y0], [x0, ny1, r[2], y1 - ny1]];
+                sides.into_iter().filter(|s| s[2] >= 4.0 && s[3] >= 4.0).max_by(|a, b| (a[2] * a[3]).total_cmp(&(b[2] * b[3])))
             })
         })
         .collect()

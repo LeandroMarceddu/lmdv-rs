@@ -24,7 +24,7 @@ pub struct PrewarmEffects(u8);
 impl PrewarmEffects {
     /// Nothing: each effect compiles on the frame that first draws it.
     pub const NONE: Self = Self(0);
-    /// Isolated layers (group opacity, masks and other `Rgba16Float` layer targets).
+    /// Isolated layers (group opacity, masks and other offscreen layer targets).
     pub const ISOLATION: Self = Self(1);
     /// `Blend::PlusLighter` layers (`El::plus_lighter`).
     pub const PLUS_LIGHTER: Self = Self(1 << 1);
@@ -36,41 +36,27 @@ impl PrewarmEffects {
     pub const ALL: Self = Self(0b1111);
 
     /// This set and `other`.
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
+    pub const fn with(self, other: Self) -> Self { Self(self.0 | other.0) }
 
     /// This set less `other`.
-    pub const fn without(self, other: Self) -> Self {
-        Self(self.0 & !other.0)
-    }
+    pub const fn without(self, other: Self) -> Self { Self(self.0 & !other.0) }
 
     /// Whether every effect of `other` is in this set.
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
+    pub const fn contains(self, other: Self) -> bool { self.0 & other.0 == other.0 }
 
     /// Whether no effect is in this set.
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
+    pub const fn is_empty(self) -> bool { self.0 == 0 }
 }
 
 impl From<bool> for PrewarmEffects {
-    fn from(all: bool) -> Self {
-        if all { Self::ALL } else { Self::NONE }
-    }
+    fn from(all: bool) -> Self { if all { Self::ALL } else { Self::NONE } }
 }
 
 impl std::ops::BitOr for PrewarmEffects {
     type Output = Self;
-    fn bitor(self, other: Self) -> Self {
-        self.with(other)
-    }
+    fn bitor(self, other: Self) -> Self { self.with(other) }
 }
 
 impl std::ops::BitOrAssign for PrewarmEffects {
-    fn bitor_assign(&mut self, other: Self) {
-        *self = self.with(other);
-    }
+    fn bitor_assign(&mut self, other: Self) { *self = self.with(other); }
 }

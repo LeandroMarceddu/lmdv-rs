@@ -57,14 +57,11 @@ fn a_refused_write_keeps_the_old_credential() {
 #[test]
 fn windows_and_an_apps_own_runtimes_keep_the_system_store() {
     use crate::{AppSpec, Cx, El, Env, Runtime, el};
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(20.0, 20.0)
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el().size(20.0, 20.0) }
     // A thread of its own: the flag is per thread in tests, and other tests make headless runs.
     let noted = std::thread::spawn(|| {
         let spec = AppSpec::new("credentials", (20.0, 20.0), || (), view);
-        let _window =
-            crate::tooling::runtime_for(&spec, (), spec.size, Env::new(true, 1.0), std::sync::Arc::new(|| {}));
+        let _window = crate::tooling::runtime_for(&spec, (), spec.size, Env::new(true, 1.0), std::sync::Arc::new(|| {}));
         let _offscreen = Runtime::new((), view, (20.0, 20.0), Env::new(true, 1.0));
         super::headless_runtime_noted()
     });
@@ -74,9 +71,7 @@ fn windows_and_an_apps_own_runtimes_keep_the_system_store() {
 #[test]
 fn an_apps_headless_runtime_keeps_the_system_store_in_memory() {
     use crate::{App, Cx, El, Env, el};
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(20.0, 20.0)
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el().size(20.0, 20.0) }
     let spec = crate::AppSpec::new("credentials", (20.0, 20.0), || (), view);
     let _rt = App::new(spec).headless_runtime((20.0, 20.0), Env::new(true, 1.0));
     assert!(super::headless_runtime_noted());
@@ -173,9 +168,7 @@ mod windows_live_tests {
     struct Cleanup(Vec<String>);
 
     impl Cleanup {
-        fn new() -> Self {
-            Self(Vec::new())
-        }
+        fn new() -> Self { Self(Vec::new()) }
         fn target(&mut self, tag: &str) -> String {
             let mut h = RandomState::new().build_hasher();
             h.write_u32(std::process::id());
@@ -271,9 +264,10 @@ mod apple_seam_tests {
     use std::ffi::c_void;
 
     use super::super::apple::{
-        CFDataRef, CFDictionaryRef, CFIndex, CFStringRef, CFTypeRef, Constants, ERR_SEC_AUTH_FAILED,
-        ERR_SEC_DUPLICATE_ITEM, ERR_SEC_INTERACTION_NOT_ALLOWED, ERR_SEC_ITEM_NOT_FOUND, ERR_SEC_USER_CANCELED,
-        KeychainOps, OSStatus, delete_with, read_with, write_with,
+        CFDataRef, CFDictionaryRef, CFIndex, CFStringRef, CFTypeRef, Constants,
+        ERR_SEC_AUTH_FAILED, ERR_SEC_DUPLICATE_ITEM, ERR_SEC_INTERACTION_NOT_ALLOWED,
+        ERR_SEC_ITEM_NOT_FOUND, ERR_SEC_USER_CANCELED, KeychainOps, OSStatus, delete_with,
+        read_with, write_with,
     };
     use super::CredentialError;
 
@@ -321,7 +315,10 @@ mod apple_seam_tests {
 
     impl FakeKeychain {
         fn new(macos_mode: bool) -> Self {
-            Self { macos_mode, state: RefCell::new(FakeState { next_handle: 100, ..FakeState::default() }) }
+            Self {
+                macos_mode,
+                state: RefCell::new(FakeState { next_handle: 100, ..FakeState::default() }),
+            }
         }
 
         fn alloc(&self, obj: Obj) -> CFTypeRef {
@@ -447,8 +444,7 @@ mod apple_seam_tests {
             let acct = self.get_str(ch[&(K_ATTR_ACCOUNT as usize)] as CFTypeRef).unwrap();
             let data = self.get_data(ch[&(K_VALUE_DATA as usize)] as CFTypeRef).unwrap();
             let mut st = self.state.borrow_mut();
-            let matches: Vec<usize> =
-                st.items.iter().enumerate().filter(|(_, (s, _, _))| s == &svc).map(|(i, _)| i).collect();
+            let matches: Vec<usize> = st.items.iter().enumerate().filter(|(_, (s, _, _))| s == &svc).map(|(i, _)| i).collect();
             if matches.is_empty() {
                 return ERR_SEC_ITEM_NOT_FOUND;
             }
@@ -627,7 +623,9 @@ mod secret_service_seam_tests {
     use std::pin::pin;
     use std::task::{Context, Poll, Waker};
 
-    use super::super::secret_service::{SCHEMA, SecretOps, SecretPayload, delete_all_with, read_with, write_with};
+    use super::super::secret_service::{
+        SCHEMA, SecretOps, SecretPayload, delete_all_with, read_with, write_with,
+    };
     use super::CredentialError;
 
     fn block_on_ready<F: Future>(future: F) -> F::Output {
@@ -685,9 +683,7 @@ mod secret_service_seam_tests {
     struct FakeOps(RefCell<FakeSecretService>);
 
     impl FakeOps {
-        fn new(state: FakeSecretService) -> Self {
-            Self(RefCell::new(state))
-        }
+        fn new(state: FakeSecretService) -> Self { Self(RefCell::new(state)) }
     }
 
     impl SecretOps for FakeOps {
@@ -696,11 +692,7 @@ mod secret_service_seam_tests {
             let (mut unlocked, mut locked) = (Vec::new(), Vec::new());
             for (path, item) in &st.items {
                 if item.service == service {
-                    if item.locked {
-                        locked.push(path.clone());
-                    } else {
-                        unlocked.push(path.clone());
-                    }
+                    if item.locked { locked.push(path.clone()); } else { unlocked.push(path.clone()); }
                 }
             }
             Ok((unlocked, locked))
@@ -845,10 +837,7 @@ mod secret_service_seam_tests {
         let mut st = FakeSecretService::default();
         let p1 = "/org/freedesktop/secrets/collection/login/1".to_string();
         let p2 = "/org/freedesktop/secrets/collection/other/2".to_string();
-        for (p, col, m) in [
-            (&p1, "/org/freedesktop/secrets/collection/login", 10),
-            (&p2, "/org/freedesktop/secrets/collection/other", 20),
-        ] {
+        for (p, col, m) in [(&p1, "/org/freedesktop/secrets/collection/login", 10), (&p2, "/org/freedesktop/secrets/collection/other", 20)] {
             st.items.insert(
                 p.clone(),
                 Item {

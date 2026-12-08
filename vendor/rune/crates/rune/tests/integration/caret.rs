@@ -3,22 +3,14 @@
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Ime, Key, KeyEvent, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, text_input};
 
-struct S {
-    draft: TextEdit,
-}
+struct S { draft: TextEdit }
 
 fn view(s: &S, cx: &mut Cx<S>) -> El {
-    let field = col().key("composer").w_full().padding(6.0).child(
-        text_input(&s.draft, TextStyle::new(14.0, 400.0)).key("input").w_full().on_edit(|s: &mut S| &mut s.draft),
-    );
-    let mut root = col().w_full().h_full().child(
-        col()
-            .key("scroll")
-            .w_full()
-            .h(120.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(col().w_full().child(el().h(60.0)).child(field).child(el().h(200.0))),
-    );
+    let field = col().key("composer").w_full().padding(6.0)
+        .child(text_input(&s.draft, TextStyle::new(14.0, 400.0)).key("input").w_full().on_edit(|s: &mut S| &mut s.draft));
+    let mut root = col().w_full().h_full()
+        .child(col().key("scroll").w_full().h(120.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(col().w_full().child(el().h(60.0)).child(field).child(el().h(200.0))));
     // An @mention popup hangs from the caret line.
     if let Some([x, y, _, h]) = cx.caret("composer") {
         root = root.child(el().key("popup").absolute(x, y + h).size(80.0, 30.0));
@@ -41,10 +33,8 @@ fn popup_follows(rt: &mut Runtime<S>, what: &str) -> [f32; 4] {
     let p = find(rt, "popup").unwrap_or_else(|| panic!("{what}: popup")).target;
     assert_eq!([p[0], p[1]], [c[0], c[1] + c[3]], "{what}: popup under the caret");
     let drawn = rt.ime_area.expect("the drawn caret's IME area");
-    assert!(
-        (drawn[0] - c[0]).abs() < 0.01 && (drawn[1] - c[1]).abs() < 0.01 && (drawn[3] - c[3]).abs() < 0.01,
-        "{what}: matches the drawn caret {drawn:?} vs {c:?}"
-    );
+    assert!((drawn[0] - c[0]).abs() < 0.01 && (drawn[1] - c[1]).abs() < 0.01 && (drawn[3] - c[3]).abs() < 0.01,
+        "{what}: matches the drawn caret {drawn:?} vs {c:?}");
     c
 }
 
@@ -56,15 +46,8 @@ fn caret_follows_typing_scrolling_and_composition() {
     rt.frame(0.0);
     let start = popup_follows(&mut rt, "first frame");
     let input = find(&rt, "input").unwrap();
-    assert!(
-        start[0] > input.rect[0] + 5.0 && start[0] < input.rect[0] + 30.0,
-        "after \"hi\": {start:?} in {:?}",
-        input.rect
-    );
-    assert!(
-        start[1] >= input.rect[1] && start[1] + start[3] <= input.rect[1] + input.rect[3] + 0.01,
-        "on the field's line"
-    );
+    assert!(start[0] > input.rect[0] + 5.0 && start[0] < input.rect[0] + 30.0, "after \"hi\": {start:?} in {:?}", input.rect);
+    assert!(start[1] >= input.rect[1] && start[1] + start[3] <= input.rect[1] + input.rect[3] + 0.01, "on the field's line");
     assert!(start[3] > 10.0 && start[2] > 0.0, "a caret line, not a point: {start:?}");
 
     rt.ime(Ime::Commit(" there".into()));
@@ -85,9 +68,7 @@ fn caret_follows_typing_scrolling_and_composition() {
     assert!(mid[0] > scrolled[0] + 5.0 && end[0] > mid[0] + 5.0, "{scrolled:?} {mid:?} {end:?}");
 
     rt.update(|s, _| s.draft.focused = false);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     assert!(find(&rt, "input").unwrap().caret.is_none(), "no caret without focus");
     assert!(find(&rt, "popup").is_none(), "the view sees it go");
 }
@@ -119,9 +100,7 @@ fn caret_rect_tracks_grapheme_steps() {
     }
 
     // Backspace from just after the family removes the whole cluster and the caret follows.
-    for _ in 0..4 {
-        key(&mut rt, Key::Left);
-    }
+    for _ in 0..4 { key(&mut rt, Key::Left); }
     key(&mut rt, Key::Backspace);
     let c = popup_follows(&mut rt, "after backspace");
     assert_eq!(rt.state.draft.text, ["a", "🇯🇵", "👋🏽", "❤️", "b"].concat());
@@ -133,20 +112,11 @@ fn focused_field_paints_caret_in_its_text_color_by_default() {
     use rune::Color;
     const DARK_INK: Color = Color { r: 0.1, g: 0.12, b: 0.16, a: 1.0 };
     const ACCENT: Color = Color { r: 0.85, g: 0.15, b: 0.4, a: 1.0 };
-    struct Form {
-        draft: TextEdit,
-        fg: Option<Color>,
-        explicit_caret: Option<Color>,
-    }
+    struct Form { draft: TextEdit, fg: Option<Color>, explicit_caret: Option<Color> }
     fn form_view(s: &Form, cx: &mut Cx<Form>) -> El {
-        if let Some(fg) = s.fg {
-            cx.foreground(fg);
-        }
+        if let Some(fg) = s.fg { cx.foreground(fg); }
         let mut field = text_input(&s.draft, TextStyle::new(14.0, 400.0))
-            .key("input")
-            .label("Note")
-            .w(200.0)
-            .color(DARK_INK)
+            .key("input").label("Note").w(200.0).color(DARK_INK)
             .on_edit(|s: &mut Form| &mut s.draft);
         if let Some(c) = s.explicit_caret {
             field = field.caret(c, c.alpha(0.25));
@@ -158,19 +128,14 @@ fn focused_field_paints_caret_in_its_text_color_by_default() {
     let view = form_view;
     let mut draft = TextEdit::new("hello");
     draft.focused = true;
-    let mut rt =
-        Runtime::new(Form { draft, fg: None, explicit_caret: None }, view, (300.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Form { draft, fg: None, explicit_caret: None }, view, (300.0, 120.0), Env::new(true, 1.0));
     rt.set_srgb_blend(false);
     rt.frame(0.0);
 
     let has_fill = |rt: &Runtime<Form>, color: Color| {
         let want = color.premul(1.0);
-        rt.instances.iter().any(|i| {
-            i.params[1] == 0.0
-                && i.rect[2] > 0.0
-                && i.rect[2] <= 4.0
-                && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)
-        })
+        rt.instances.iter().any(|i| i.params[1] == 0.0 && i.rect[2] > 0.0 && i.rect[2] <= 4.0
+            && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3))
     };
 
     assert!(has_fill(&rt, dark_ink), "caret paints in the field's .color() without .caret()");

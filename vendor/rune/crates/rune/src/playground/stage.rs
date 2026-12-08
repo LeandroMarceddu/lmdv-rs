@@ -90,6 +90,7 @@ impl<X> std::ops::DerefMut for Play<'_, X> {
 pub(super) struct Trigger<X> {
     pub(super) key: char,
     pub(super) label: &'static str,
+    #[allow(clippy::type_complexity)]
     pub(super) run: Rc<dyn Fn(&mut X, &mut Play<'_, X>)>,
 }
 
@@ -109,9 +110,7 @@ impl<X: 'static> Trigger<X> {
 /// the startup code after a patched view panicked.
 pub(crate) fn call<X: 'static>(view: fn(&X, &mut Cx<X>) -> El, state: &X, cx: &mut Cx<X>) -> El {
     #[cfg(feature = "hot")]
-    if !crate::hot::originals_only() {
-        return subsecond::HotFn::current(view).call((state, cx));
-    }
+    if !crate::hot::originals_only() { return subsecond::HotFn::current(view).call((state, cx)); }
     view(state, cx)
 }
 
@@ -126,9 +125,7 @@ pub(super) fn view<X: 'static>(view: impl Fn(&X, &mut Cx<X>) -> El + 'static) ->
 fn hot_view<X: 'static, F: Fn(&X, &mut Cx<X>) -> El + 'static>(view: &F, state: &X, cx: &mut Cx<X>) -> El {
     #[cfg(feature = "hot")]
     if !crate::hot::originals_only() {
-        if let Some(f) = (view as &dyn Any).downcast_ref::<fn(&X, &mut Cx<X>) -> El>() {
-            return call(*f, state, cx);
-        }
+        if let Some(f) = (view as &dyn Any).downcast_ref::<fn(&X, &mut Cx<X>) -> El>() { return call(*f, state, cx); }
         if size_of::<F>() == 0 {
             // SAFETY: a zero-sized `F` has no bytes to copy; the copy is forgotten, not dropped.
             let mut hot = subsecond::HotFn::current(unsafe { std::ptr::read(view) });
@@ -140,11 +137,7 @@ fn hot_view<X: 'static, F: Fn(&X, &mut Cx<X>) -> El + 'static>(view: &F, state: 
     view(state, cx)
 }
 
-pub(super) fn trigger<X>(
-    key: char,
-    label: &'static str,
-    run: impl Fn(&mut X, &mut Play<'_, X>) + 'static,
-) -> Trigger<X> {
+pub(super) fn trigger<X>(key: char, label: &'static str, run: impl Fn(&mut X, &mut Play<'_, X>) + 'static) -> Trigger<X> {
     let key = key.to_ascii_lowercase();
     assert!(!matches!(key, 'j' | 'k'), "J and K move between stories; give the {label:?} trigger another key");
     Trigger { key, label, run: Rc::new(run) }
@@ -178,19 +171,11 @@ impl<X> Staged<X> {
         let mut ran = false;
         // Bounded, in case steps keep queueing more with no delay.
         for _ in 0..64 {
-            let due = self
-                .script
-                .iter()
-                .enumerate()
-                .filter(|(_, (at, _))| *at <= t)
-                .min_by(|a, b| a.1.0.total_cmp(&b.1.0))
-                .map(|(i, _)| i);
+            let due = self.script.iter().enumerate().filter(|(_, (at, _))| *at <= t).min_by(|a, b| a.1.0.total_cmp(&b.1.0)).map(|(i, _)| i);
             let Some(i) = due else { break };
             let (at, step) = self.script.remove(i);
-            step(
-                &mut self.state,
-                &mut Play { tx: &mut *tx, script: &mut self.script, pressed: &mut *pressed, now: at },
-            );
+            tx.asked_motion = true;
+            step(&mut self.state, &mut Play { tx: &mut *tx, script: &mut self.script, pressed: &mut *pressed, now: at });
             ran = true;
         }
         if let Some(next) = self.script.iter().map(|(at, _)| *at).min_by(f64::total_cmp) {
@@ -224,16 +209,9 @@ impl<S: 'static> Live<S> {
     /// live page), and the playground's controls.
     pub(crate) fn states<'a>(&'a mut self, app: &'a mut S) -> States<'a> {
         let app = crate::runtime::handler_state(app);
-        if !self.core.open {
-            return States::two(app, &mut self.core.controls);
-        }
-        if let Some(scene) = &mut self.stage.scene {
-            return States::two(&mut scene.state, &mut self.core.controls);
-        }
-        let stage = self
-            .core
-            .selected
-            .checked_sub(self.core.scene_count)
+        if !self.core.open { return States::two(app, &mut self.core.controls); }
+        if let Some(scene) = &mut self.stage.scene { return States::two(&mut scene.state, &mut self.core.controls); }
+        let stage = self.core.selected.checked_sub(self.core.scene_count)
             .and_then(|i| self.core.owned.get_mut(i)?.as_mut())
             .and_then(|own| Some(own.story.state(own.stage.as_mut()?.as_mut())));
         States::two(stage.unwrap_or(app), &mut self.core.controls)
@@ -241,16 +219,9 @@ impl<S: 'static> Live<S> {
 
     pub(crate) fn states_ref<'a>(&'a self, app: &'a S) -> StatesRef<'a> {
         let app = crate::runtime::handler_state_ref(app);
-        if !self.core.open {
-            return StatesRef::two(app, &self.core.controls);
-        }
-        if let Some(scene) = &self.stage.scene {
-            return StatesRef::two(&scene.state, &self.core.controls);
-        }
-        let stage = self
-            .core
-            .selected
-            .checked_sub(self.core.scene_count)
+        if !self.core.open { return StatesRef::two(app, &self.core.controls); }
+        if let Some(scene) = &self.stage.scene { return StatesRef::two(&scene.state, &self.core.controls); }
+        let stage = self.core.selected.checked_sub(self.core.scene_count)
             .and_then(|i| self.core.owned.get(i)?.as_ref())
             .and_then(|own| Some(own.story.state_ref(own.stage.as_deref()?)));
         StatesRef::two(stage.unwrap_or(app), &self.core.controls)
@@ -266,12 +237,8 @@ impl<S: 'static> Live<S> {
     /// The state `AppSpec::on_key` gets: the stage's when it's an app state, none on a story
     /// with its own.
     pub(crate) fn key_state<'a>(&'a mut self, app: &'a mut S) -> Option<&'a mut S> {
-        if !self.core.open {
-            return Some(app);
-        }
-        if self.core.is_own_page() {
-            return None;
-        }
+        if !self.core.open { return Some(app); }
+        if self.core.is_own_page() { return None; }
         match &mut self.stage.scene {
             Some(scene) => Some(&mut scene.state),
             None => Some(app),
@@ -281,22 +248,14 @@ impl<S: 'static> Live<S> {
     /// Whether [`Playground::typing`] gives the stage's `on_key` every key first.
     pub(crate) fn typing(&self, app: &S) -> bool {
         let Some(typing) = self.stage.typing.filter(|_| self.core.open) else { return false };
-        if let Some(scene) = &self.stage.scene {
-            return typing(&scene.state);
-        }
-        if self.core.is_own_page() {
-            return false;
-        }
+        if let Some(scene) = &self.stage.scene { return typing(&scene.state); }
+        if self.core.is_own_page() { return false; }
         typing(app)
     }
 
     pub(crate) fn polls(&self) -> bool {
-        if !self.core.open {
-            return false;
-        }
-        if let Some(scene) = &self.stage.scene {
-            return self.stage.poll.is_some() || !scene.script.is_empty();
-        }
+        if !self.core.open { return false; }
+        if let Some(scene) = &self.stage.scene { return self.stage.poll.is_some() || !scene.script.is_empty(); }
         self.core.own_polls()
     }
 
@@ -304,9 +263,7 @@ impl<S: 'static> Live<S> {
     /// for a scene or the story's own. The keys the steps press wait in [`LiveCore::take_pressed`].
     pub(crate) fn poll_stage(&mut self, t: f64, tx: &mut Tx) -> bool {
         self.core.now = t;
-        if !self.core.open {
-            return false;
-        }
+        if !self.core.open { return false; }
         if let Some(scene) = &mut self.stage.scene {
             let ran = scene.run(t, tx, &mut self.core.pressed);
             return self.stage.poll.is_some_and(|poll| poll(&mut scene.state, t, tx)) || ran;

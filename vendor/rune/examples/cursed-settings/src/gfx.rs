@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use rune::compose::{Compositor, DeviceKey, Frame, is_glyph};
-use rune::render::{Instance, KIND_RECT};
+use rune::render::{Instance, KIND_LAYER, KIND_LAYER_END, KIND_RECT};
 use rune_fx::{Fx, FxFrame, FxLayer, FxOptions, FxRenderer, Rect, Shape};
 use rune_light::{Light, LightRenderer, Prim, Scene as LightScene};
 
@@ -100,13 +100,7 @@ struct Fullscreen {
     bgl: wgpu::BindGroupLayout,
 }
 
-fn fullscreen(
-    device: &wgpu::Device,
-    module: &wgpu::ShaderModule,
-    entry: &str,
-    format: wgpu::TextureFormat,
-    blend: Option<wgpu::BlendState>,
-) -> Fullscreen {
+fn fullscreen(device: &wgpu::Device, module: &wgpu::ShaderModule, entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>) -> Fullscreen {
     let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(entry),
         entries: &[
@@ -123,29 +117,16 @@ fn fullscreen(
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             },
         ],
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some(entry),
-        bind_group_layouts: &[Some(&bgl)],
-        immediate_size: 0,
-    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(entry),
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
+        vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(),
@@ -178,29 +159,11 @@ impl Timer {
         if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             return None;
         }
-        let qs = device.create_query_set(&wgpu::QuerySetDescriptor {
-            label: Some("cursed ts"),
-            ty: wgpu::QueryType::Timestamp,
-            count: 2,
-        });
-        let buf = |label, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: 16,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
+        let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("cursed ts"), ty: wgpu::QueryType::Timestamp, count: 2 });
+        let buf = |label, usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 16, usage, mapped_at_creation: false });
         let resolve = buf("cursed ts resolve", wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
         let read = buf("cursed ts read", wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
-        Some(Timer {
-            qs,
-            resolve,
-            read,
-            state: Arc::new(AtomicU8::new(0)),
-            period: queue.get_timestamp_period(),
-            recording: false,
-        })
+        Some(Timer { qs, resolve, read, state: Arc::new(AtomicU8::new(0)), period: queue.get_timestamp_period(), recording: false })
     }
 
     /// Collects a finished reading (ms) and decides whether this frame records one. Last frame's queries are
@@ -217,9 +180,7 @@ impl Timer {
             1 => {
                 self.state.store(2, Ordering::Release);
                 let st = self.state.clone();
-                self.read.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-                    st.store(if r.is_ok() { 3 } else { 0 }, Ordering::Release)
-                });
+                self.read.slice(..).map_async(wgpu::MapMode::Read, move |r| st.store(if r.is_ok() { 3 } else { 0 }, Ordering::Release));
             }
             3 => {
                 if let Ok(data) = self.read.slice(..).get_mapped_range() {
@@ -269,14 +230,7 @@ struct Res {
 }
 
 impl Res {
-    fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        device_key: DeviceKey,
-        size: (u32, u32),
-        format: wgpu::TextureFormat,
-        ui: &mut rune::render::Renderer,
-    ) -> Res {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, device_key: DeviceKey, size: (u32, u32), format: wgpu::TextureFormat, ui: &mut rune::render::Renderer) -> Res {
         use wgpu::TextureUsages as U;
         ui.add_format(device, HDR);
         let rt = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
@@ -286,17 +240,8 @@ impl Res {
         let base = tex(device, "cursed base", size, rt);
         let text = tex(device, "cursed text", size, rt);
         let lit = tex(device, "cursed lit", size, rt);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("cursed"),
-            source: wgpu::ShaderSource::Wgsl(SHADERS.into()),
-        });
-        let resolve = fullscreen(
-            device,
-            &module,
-            if format.is_srgb() { "fs_resolve_srgb" } else { "fs_resolve_unorm" },
-            format,
-            None,
-        );
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("cursed"), source: wgpu::ShaderSource::Wgsl(SHADERS.into()) });
+        let resolve = fullscreen(device, &module, if format.is_srgb() { "fs_resolve_srgb" } else { "fs_resolve_unorm" }, format, None);
         let blit = fullscreen(device, &module, "fs_blit", HDR, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING));
         let blit_alpha = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cursed blit alpha"),
@@ -344,9 +289,7 @@ fn pass<'e>(
     clear: Option<[f32; 4]>,
     timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'e>>,
 ) -> wgpu::RenderPass<'e> {
-    let load = clear.map_or(wgpu::LoadOp::Load, |c| {
-        wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 })
-    });
+    let load = clear.map_or(wgpu::LoadOp::Load, |c| wgpu::LoadOp::Clear(wgpu::Color { r: c[0] as f64, g: c[1] as f64, b: c[2] as f64, a: c[3] as f64 }));
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("cursed"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -374,6 +317,15 @@ pub struct Gfx {
     frames: u32,
     lit_frames: u32,
     max_layers: usize,
+}
+
+/// Applies flattened `KIND_LAYER` opacity to `ins` without corrupting non-colour `border` payloads
+/// (Windfoil outline glyphs store their GPU outline record metadata in `border`, wrapped images
+/// store their placed rect in `border`, and layer headers store rotation/pivot in `border`).
+fn apply_opacity(ins: &Instance, opacity: f32) -> Instance {
+    let mut out = *ins;
+    out.scale_opacity(opacity);
+    out
 }
 
 /// How a marked rect stands on the UI plane (device px).
@@ -406,15 +358,8 @@ impl Compositor<Cursed> for Gfx {
 
     fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
         let (sum, n) = self.total_gpu;
-        let gpu = if n > 0 {
-            format!("gpu frame mean {:.3} ms over {n} timed frames", sum / n as f64)
-        } else {
-            "no GPU timestamps".to_owned()
-        };
-        Some(format!(
-            "cursed-settings: {gpu}; {} frames, {} lit, at most {} effect layers",
-            self.frames, self.lit_frames, self.max_layers
-        ))
+        let gpu = if n > 0 { format!("gpu frame mean {:.3} ms over {n} timed frames", sum / n as f64) } else { "no GPU timestamps".to_owned() };
+        Some(format!("cursed-settings: {gpu}; {} frames, {} lit, at most {} effect layers", self.frames, self.lit_frames, self.max_layers))
     }
 
     fn render(&mut self, f: &mut Frame<'_, Cursed>) {
@@ -460,11 +405,7 @@ impl Compositor<Cursed> for Gfx {
         }
 
         // ---- the gags
-        let rect = |k: &str| {
-            rt.presented(k)
-                .filter(|(r, _)| r[2] > 0.0 && r[3] > 0.0)
-                .map(|(r, a)| (Rect::new(r[0], r[1], r[2], r[3]), a))
-        };
+        let rect = |k: &str| rt.presented(k).filter(|(r, _)| r[2] > 0.0 && r[3] > 0.0).map(|(r, a)| (Rect::new(r[0], r[1], r[2], r[3]), a));
         let targets = Targets {
             fast: rect("fast-switch"),
             search: rect("search"),
@@ -502,7 +443,26 @@ impl Compositor<Cursed> for Gfx {
         let mut prims: Vec<Prim> = Vec::new();
         let mut first: HashMap<u16, usize> = HashMap::new();
         let mut last: HashMap<u16, usize> = HashMap::new();
+        // This demo owns a different effect graph: it splits glyphs from their backgrounds
+        // and inserts effects between individual nodes. Preserve its existing flattened
+        // opacity semantics until that graph can composite an entire scope after lighting.
+        // Ordinary Rune compositors instead preserve scopes and call encode_layers (or paint
+        // into `El::effect` slots with `Renderer::draw_with`).
+        let mut opacity = 1.0f32;
+        let mut opacity_stack = Vec::new();
         for (i, ins) in inst.iter().enumerate() {
+            if ins.params[1] == KIND_LAYER {
+                opacity_stack.push(opacity);
+                let layer_opacity = if ins.fill[3].is_finite() { ins.fill[3].clamp(0.0, 1.0) } else { 1.0 };
+                opacity *= layer_opacity;
+                continue;
+            }
+            if ins.params[1] == KIND_LAYER_END {
+                opacity = opacity_stack.pop().unwrap_or(1.0);
+                continue;
+            }
+            let flattened = apply_opacity(ins, opacity);
+            let ins = &flattened;
             let m = marks.get(i).copied().unwrap_or(0);
             let nd = mark_node(m);
             if nd == node::CURSOR {
@@ -542,10 +502,7 @@ impl Compositor<Cursed> for Gfx {
         }
         let mut lays = out.lays;
         if let Some((p, samples, rest)) = out.flush {
-            let layer = Fx::motion_blur(p, samples)
-                .on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0))
-                .source(SRC_NODE, vp)
-                .at(t);
+            let layer = Fx::motion_blur(p, samples).on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0)).source(SRC_NODE, vp).at(t);
             lays.push(crate::gags::Lay { layer, anchor: Anchor::Over(node::CACHE) });
         }
         let mut layers: Vec<FxLayer> = Vec::new();
@@ -569,19 +526,12 @@ impl Compositor<Cursed> for Gfx {
 
         // ---- upload and draw
         let clear = rt.clear_color();
-        let ranges =
-            f.ui.prepare_lists(f.device, f.queue, &mut rt.text.atlas, &[&main, &base, &text, &nodel, &top], f.size);
+        let ranges = f.ui.prepare_lists(f.device, f.queue, &mut rt.text.atlas, &[&main, &base, &text, &nodel, &top], f.size);
         let sources = [&res.node.view];
-        res.fx.prepare(
-            f.device,
-            f.queue,
-            &FxFrame {
-                viewport: [w, h],
-                scale,
-                layers: &layers,
-                backdrop: Some(&res.backdrop.view),
-                sources: &sources,
-            },
+        res.fx.prepare_with_encoder(
+            f.device, f.queue, &mut *f.encoder,
+            &FxFrame { viewport: [w, h], scale, layers: &layers, backdrop: Some(&res.backdrop.view), sources: &sources },
+            &[],
         );
         let enc = &mut *f.encoder;
         let tq = res.timer.as_ref().and_then(Timer::query);
@@ -602,8 +552,7 @@ impl Compositor<Cursed> for Gfx {
         if lit_on {
             let a = clear[3].max(1e-4);
             {
-                let mut p =
-                    pass(enc, &res.base.view, Some([clear[0] / a, clear[1] / a, clear[2] / a, 1.0]), stamp(false));
+                let mut p = pass(enc, &res.base.view, Some([clear[0] / a, clear[1] / a, clear[2] / a, 1.0]), stamp(false));
                 f.ui.draw_range(&mut p, HDR, ranges[1].clone());
             }
             {
@@ -618,15 +567,7 @@ impl Compositor<Cursed> for Gfx {
             let mut st = out.settings;
             st.time = t;
             let light = res.light.get_or_insert_with(|| LightRenderer::new(f.device, f.queue, w, h, HDR));
-            lit_drawn = light.render(
-                f.device,
-                f.queue,
-                enc,
-                &LightScene { prims: &prims, lights: &lights, settings: st, emission: None },
-                &res.base.view,
-                &res.text.view,
-                &res.lit.view,
-            );
+            lit_drawn = light.render(f.device, f.queue, enc, &LightScene { prims: &prims, lights: &lights, settings: st, emission: None }, &res.base.view, &res.text.view, &res.lit.view);
             f.queue.write_buffer(&res.blit_alpha, 0, bytemuck::cast_slice(&[out.lit, 0.0, 0.0, 0.0]));
             self.lit_frames += 1;
         }
@@ -650,18 +591,8 @@ impl Compositor<Cursed> for Gfx {
                     if needs_bd[i] {
                         drop(rp);
                         enc.copy_texture_to_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &res.scene.tex,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d::ZERO,
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &res.backdrop.tex,
-                                mip_level: 0,
-                                origin: wgpu::Origin3d::ZERO,
-                                aspect: wgpu::TextureAspect::All,
-                            },
+                            wgpu::TexelCopyTextureInfo { texture: &res.scene.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                            wgpu::TexelCopyTextureInfo { texture: &res.backdrop.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
                         );
                         rp = pass(enc, &res.scene.view, None, None).forget_lifetime();

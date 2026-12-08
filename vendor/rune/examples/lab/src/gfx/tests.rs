@@ -46,19 +46,20 @@ fn apply_opacity_preserves_windfoil_glyph_outline_record_in_border() {
     };
     let faded_glyph = apply_opacity(&glyph, 0.5);
     assert_eq!(faded_glyph.fill, [0.2, 0.4, 0.3, 0.5]);
-    assert_eq!(
-        faded_glyph.border, glyph.border,
-        "Windfoil outline record metadata in border must not be scaled by opacity"
-    );
+    assert_eq!(faded_glyph.border, glyph.border, "Windfoil outline record metadata in border must not be scaled by opacity");
 
-    let wrapped_img = Instance { border: [12.0, 24.0, 64.0, 48.0], params: [0.0, KIND_IMAGE, 0.0, 3.0], ..glyph };
-    assert_eq!(
-        apply_opacity(&wrapped_img, 0.5).border,
-        wrapped_img.border,
-        "wrapped image placement rect in border must not be scaled"
-    );
+    let wrapped_img = Instance {
+        border: [12.0, 24.0, 64.0, 48.0],
+        params: [0.0, KIND_IMAGE, 0.0, 3.0],
+        ..glyph
+    };
+    assert_eq!(apply_opacity(&wrapped_img, 0.5).border, wrapped_img.border, "wrapped image placement rect in border must not be scaled");
 
-    let box_inst = Instance { border: [0.2, 0.4, 0.6, 0.8], params: [1.0, KIND_RECT, 0.0, 1.0], ..glyph };
+    let box_inst = Instance {
+        border: [0.2, 0.4, 0.6, 0.8],
+        params: [1.0, KIND_RECT, 0.0, 1.0],
+        ..glyph
+    };
     let faded_box = apply_opacity(&box_inst, 0.5);
     assert_eq!(faded_box.border, [0.1, 0.2, 0.3, 0.4]);
     assert_eq!(faded_box.params[3], 0.5);
@@ -166,10 +167,12 @@ fn amd_removed_device_recreation_needs_release_gpu() {
     let _lock = GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = Gpu::instance();
     let find_amd = || {
-        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12)).into_iter().find(|a| {
-            let info = a.get_info();
-            info.vendor == 0x1002 && info.device_type != wgpu::DeviceType::Cpu
-        })
+        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12))
+            .into_iter()
+            .find(|a| {
+                let info = a.get_info();
+                info.vendor == 0x1002 && info.device_type != wgpu::DeviceType::Cpu
+            })
     };
     let Some(amd1) = find_amd() else {
         eprintln!("skipped: no AMD DX12 hardware adapter on this machine");
@@ -185,7 +188,9 @@ fn amd_removed_device_recreation_needs_release_gpu() {
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("lab-amd-release-test"),
             required_features,
-            required_limits: wgpu::Limits::default().using_resolution(limits.clone()).using_alignment(limits),
+            required_limits: wgpu::Limits::default()
+                .using_resolution(limits.clone())
+                .using_alignment(limits),
             experimental_features: Default::default(),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             trace: Default::default(),
@@ -198,7 +203,9 @@ fn amd_removed_device_recreation_needs_release_gpu() {
         unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
             .and_then(|hal| unsafe { hal.raw_device().GetDeviceRemovedReason() }.err().map(|e| format!("{e:?}")))
     };
-    let device_is_removed = |device: &wgpu::Device| -> bool { device_removed_reason(device).is_some() };
+    let device_is_removed = |device: &wgpu::Device| -> bool {
+        device_removed_reason(device).is_some()
+    };
 
     let size = (320, 200);
     let mut lab = Lab::new();
@@ -264,10 +271,7 @@ fn amd_removed_device_recreation_needs_release_gpu() {
             }
         },
     };
-    assert!(
-        blocked_while_held,
-        "AMD D3D12 device recreation must be blocked while LabGfx::res holds removed-device resources"
-    );
+    assert!(blocked_while_held, "AMD D3D12 device recreation must be blocked while LabGfx::res holds removed-device resources");
 
     // 3. Call Compositor::release_gpu() (as Host::reattach now does after self.gpu = None), then
     // recreate on the same AMD hardware adapter and render cleanly.
@@ -320,18 +324,20 @@ fn amd_removed_device_recreation_needs_release_gpu() {
 #[allow(unsafe_code)]
 #[test]
 fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
-    use rune_gpu::fallback::{GpuMode, LossEffect, LossEvent, LossState, Policy, step_loss};
     use std::time::Duration;
+    use rune_gpu::fallback::{GpuMode, LossEffect, LossEvent, LossState, Policy, step_loss};
     use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
     use windows::core::Interface;
 
     let _lock = GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = Gpu::instance();
     let find_amd = || {
-        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12)).into_iter().find(|a| {
-            let info = a.get_info();
-            info.vendor == 0x1002 && info.device_type != wgpu::DeviceType::Cpu
-        })
+        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12))
+            .into_iter()
+            .find(|a| {
+                let info = a.get_info();
+                info.vendor == 0x1002 && info.device_type != wgpu::DeviceType::Cpu
+            })
     };
     let Some(initial_amd) = find_amd() else {
         eprintln!("skipped: no AMD DX12 hardware adapter on this machine");
@@ -347,7 +353,9 @@ fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("lab-amd-fallback-test"),
             required_features,
-            required_limits: wgpu::Limits::default().using_resolution(limits.clone()).using_alignment(limits),
+            required_limits: wgpu::Limits::default()
+                .using_resolution(limits.clone())
+                .using_alignment(limits),
             experimental_features: Default::default(),
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             trace: Default::default(),
@@ -379,13 +387,7 @@ fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
     rt.track_marks = true;
     let mut gfx = LabGfx::default();
 
-    let render_frame = |gfx: &mut LabGfx,
-                        rt: &mut Runtime<Lab>,
-                        dev: &wgpu::Device,
-                        queue: &wgpu::Queue,
-                        ui_ren: &mut Renderer,
-                        off: &Offscreen,
-                        dt: f64| {
+    let render_frame = |gfx: &mut LabGfx, rt: &mut Runtime<Lab>, dev: &wgpu::Device, queue: &wgpu::Queue, ui_ren: &mut Renderer, off: &Offscreen, dt: f64| {
         rt.frame(dt);
         let mut encoder = dev.create_command_encoder(&Default::default());
         let mut frame = Frame {
@@ -427,11 +429,13 @@ fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
         rt.text.atlas.invalidate();
         rt.images.invalidate();
 
-        let effect =
-            step_loss(&mut loss_state, LossEvent::Replace { now, policy: Policy::Automatic, software_available: true })
-                .into_iter()
-                .next()
-                .expect("step_loss must emit an effect");
+        let effect = step_loss(
+            &mut loss_state,
+            LossEvent::Replace { now, policy: Policy::Automatic, software_available: true },
+        )
+        .into_iter()
+        .next()
+        .expect("step_loss must emit an effect");
 
         if attempt < 3 {
             assert_eq!(effect, LossEffect::Replace { mode: GpuMode::Hardware, switched_to_software: false });
@@ -465,15 +469,18 @@ fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
         rt.text.atlas.invalidate();
         rt.images.invalidate();
 
-        let effect =
-            step_loss(&mut loss_state, LossEvent::Replace { now, policy: Policy::Automatic, software_available: true })
-                .into_iter()
-                .next()
-                .expect("step_loss must emit an effect");
+        let effect = step_loss(
+            &mut loss_state,
+            LossEvent::Replace { now, policy: Policy::Automatic, software_available: true },
+        )
+        .into_iter()
+        .next()
+        .expect("step_loss must emit an effect");
 
         if warp_attempt < 3 {
             assert_eq!(effect, LossEffect::Replace { mode: GpuMode::Software, switched_to_software: false });
-            let pick = rune_gpu::pick::pick_software(&instance, None).expect("WARP must remain available for retries");
+            let pick = rune_gpu::pick::pick_software(&instance, None)
+                .expect("WARP must remain available for retries");
             adapter = pick.adapter;
             assert_eq!(adapter.get_info().device_type, wgpu::DeviceType::Cpu);
             let (next_dev, next_queue) = open_device(&adapter);
@@ -489,4 +496,32 @@ fn amd_repeated_removals_fall_back_to_warp_then_give_up() {
             break;
         }
     }
+}
+
+#[test]
+fn lab_gfx_records_fx_uploads_into_frame_encoder() {
+    let _lock = GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let size = (320, 200);
+    let mut lab = Lab::new();
+    lab.scene = Scene::Lens;
+    let frost = specs(Scene::Lens).iter().position(|k| k.id == "frost").unwrap();
+    lab.vals[Scene::Lens.idx()][frost] = 1.0;
+
+    let mut rt = Runtime::new(lab, ui::view, (size.0 as f32, size.1 as f32), Env::default());
+    rt.track_marks = true;
+
+    let mut gfx = LabGfx::default();
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let mut ui_ren = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    ui_ren.attach_text(&mut rt.text.atlas);
+    let off = Offscreen::new(&gpu.device, size.0, size.1);
+
+    draw_on(&mut gfx, &mut rt, &gpu, &mut ui_ren, &off, 0.0);
+    draw_on(&mut gfx, &mut rt, &gpu, &mut ui_ren, &off, 1.0 / 60.0);
+
+    let stats = gfx.res.as_ref().unwrap().fx.upload_stats().unwrap();
+    assert_eq!(stats.submits, 0, "lab must record fx uploads into the frame encoder: {stats:?}");
+    assert!(stats.writes >= 2, "expected fx uploads across frames: {stats:?}");
+    assert!(stats.direct == stats.writes || stats.flushes >= 2, "staged uploads must flush into encoder: {stats:?}");
+    assert!(!gpu.is_lost());
 }

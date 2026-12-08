@@ -129,20 +129,18 @@ fn on_key(s: &mut Lab, e: &KeyEvent, _tx: &mut Tx) -> bool {
 
 fn modifier_pad(modifier: Modifier) -> Option<usize> {
     let row = stage::KEY_COLS;
-    Some(
-        row + match modifier {
-            Modifier::ShiftLeft => 0,
-            Modifier::Fn => 1,
-            Modifier::ControlLeft => 2,
-            Modifier::AltLeft => 3,
-            Modifier::SuperLeft => 4,
-            Modifier::SuperRight => 5,
-            Modifier::AltRight => 6,
-            Modifier::ControlRight => 7,
-            Modifier::ShiftRight => 9,
-            _ => return None,
-        },
-    )
+    Some(row + match modifier {
+        Modifier::ShiftLeft => 0,
+        Modifier::Fn => 1,
+        Modifier::ControlLeft => 2,
+        Modifier::AltLeft => 3,
+        Modifier::SuperLeft => 4,
+        Modifier::SuperRight => 5,
+        Modifier::AltRight => 6,
+        Modifier::ControlRight => 7,
+        Modifier::ShiftRight => 9,
+        _ => return None,
+    })
 }
 
 /// A throw already in flight at t = 0, for snapshots without a script.
@@ -153,54 +151,54 @@ fn thrown(s: &mut Lab) {
 }
 
 fn main() {
-    let app = rune::App::new(AppSpec::<Lab> {
-        min_size: Some((1080.0, 640.0)),
-        scenes: &[
-            ("lamp", |s| s.scene = Scene::Lamp),
-            ("flashlight", |s| s.scene = Scene::Flashlight),
-            ("gi", |s| s.scene = Scene::Gi),
-            ("keys", |s| s.scene = Scene::Keys),
-            ("godrays", |s| s.scene = Scene::GodRays),
-            ("glow", |s| s.scene = Scene::Glow),
-            ("pulses", |s| s.scene = Scene::Pulses),
-            ("electric", |s| s.scene = Scene::Electric),
-            ("fire", |s| s.scene = Scene::Fire),
-            ("motion", |s| s.scene = Scene::Motion),
-            ("lens", |s| s.scene = Scene::Lens),
-            ("lens-frost", |s| {
-                s.scene = Scene::Lens;
-                let i = specs(Scene::Lens).iter().position(|k| k.id == "frost").unwrap();
-                s.vals[Scene::Lens.idx()][i] = 1.0;
-            }),
-            ("lens-veil", |s| {
-                s.scene = Scene::Lens;
-                let set = |vals: &mut [f32], id: &str, v: f32| {
-                    let i = specs(Scene::Lens).iter().position(|k| k.id == id).unwrap();
-                    vals[i] = v;
-                };
-                let row = &mut s.vals[Scene::Lens.idx()];
-                set(row, "frost", 1.0);
-                set(row, "frost_sigma", 28.0);
-                set(row, "veil", 0.6);
-            }),
-            ("extras", |s| s.scene = Scene::Extras),
-            ("motion-thrown", thrown),
-            ("fire-reduced", |s| {
-                s.scene = Scene::Fire;
-                s.reduced = true;
-            }),
-        ],
-        fonts: &[
-            include_bytes!("../../../crates/rune/assets/Inter-Regular.ttf"),
-            include_bytes!("../../../crates/rune/assets/Inter-Medium.ttf"),
-            include_bytes!("../../../crates/rune/assets/Inter-SemiBold.ttf"),
-            include_bytes!("../../../themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf"),
-        ],
-        families: ("Inter", "IBM Plex Mono"),
-        on_key: Some(on_key),
-        ..AppSpec::new("Rune Lab", (1320.0, 800.0), Lab::new, ui::view)
-    })
-    .compositor(gfx::LabGfx::default())
-    .modifier_keys();
+    let app = rune::App::new(
+        AppSpec::<Lab> {
+            min_size: Some((1080.0, 640.0)),
+            scenes: &[
+                ("lamp", |s| s.scene = Scene::Lamp),
+                ("flashlight", |s| s.scene = Scene::Flashlight),
+                ("gi", |s| s.scene = Scene::Gi),
+                ("keys", |s| s.scene = Scene::Keys),
+                ("godrays", |s| s.scene = Scene::GodRays),
+                ("glow", |s| s.scene = Scene::Glow),
+                ("pulses", |s| s.scene = Scene::Pulses),
+                ("electric", |s| s.scene = Scene::Electric),
+                ("fire", |s| s.scene = Scene::Fire),
+                ("motion", |s| s.scene = Scene::Motion),
+                ("lens", |s| s.scene = Scene::Lens),
+                ("lens-frost", |s| {
+                    s.scene = Scene::Lens;
+                    let i = specs(Scene::Lens).iter().position(|k| k.id == "frost").unwrap();
+                    s.vals[Scene::Lens.idx()][i] = 1.0;
+                }),
+                ("lens-veil", |s| {
+                    s.scene = Scene::Lens;
+                    let set = |vals: &mut [f32], id: &str, v: f32| {
+                        let i = specs(Scene::Lens).iter().position(|k| k.id == id).unwrap();
+                        vals[i] = v;
+                    };
+                    let row = &mut s.vals[Scene::Lens.idx()];
+                    set(row, "frost", 1.0);
+                    set(row, "frost_sigma", 28.0);
+                    set(row, "veil", 0.6);
+                }),
+                ("extras", |s| s.scene = Scene::Extras),
+                ("motion-thrown", thrown),
+                ("fire-reduced", |s| {
+                    s.scene = Scene::Fire;
+                    s.reduced = true;
+                }),
+            ],
+            fonts: &[
+                include_bytes!("../../../crates/rune/assets/Inter-Regular.ttf"),
+                include_bytes!("../../../crates/rune/assets/Inter-Medium.ttf"),
+                include_bytes!("../../../crates/rune/assets/Inter-SemiBold.ttf"),
+                include_bytes!("../../../themes/opencode/assets/fonts/IBMPlexMono-Medium.ttf"),
+            ],
+            families: ("Inter", "IBM Plex Mono"),
+            on_key: Some(on_key),
+            ..AppSpec::new("Rune Lab", (1320.0, 800.0), Lab::new, ui::view)
+        },
+    ).compositor(gfx::LabGfx::default()).modifier_keys();
     app.run();
 }

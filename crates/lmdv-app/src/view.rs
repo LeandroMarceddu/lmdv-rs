@@ -2512,8 +2512,10 @@ fn reader_article(
         // OI-098: the top-level block under the viewport's top, for the
         // keyboard's “Edit from here”.
         state.reading.reader_block.set(crate::reader::reading_block(cx, model, state.scroll_snapshot()));
-        // R-19: where the current find hit's block sits, for the scroll band.
+        // R-19: the fallback scroll band and the current hit's inner
+        // horizontal scroller, for the painted-box reveal's exact centre.
         crate::reader_find::publish_band(cx, model, tab);
+        crate::reader_find::publish_find_scroll(cx, model, tab);
     }
     let find_margin = if tab.view.mode == Mode::Viewer && tab.view.reader_find.open {
         READER_FIND_BAND + if state.section_line.visible() { crate::section::SECTION_LINE_HEIGHT } else { 0.0 }

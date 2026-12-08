@@ -1743,7 +1743,7 @@ dependencies = [
  "bytemuck",
  "hayro-interpret",
  "image",
- "kurbo 0.13.1",
+ "kurbo",
  "pic-scale",
  "vello_cpu",
 ]
@@ -1778,7 +1778,7 @@ dependencies = [
  "bitflags 2.13.2",
  "hayro-cmap",
  "hayro-syntax",
- "kurbo 0.13.1",
+ "kurbo",
  "moxcms",
  "phf 0.13.1",
  "rustc-hash 2.1.3",
@@ -1822,7 +1822,7 @@ dependencies = [
  "base64 0.22.1",
  "hayro-interpret",
  "image",
- "kurbo 0.13.1",
+ "kurbo",
  "siphasher",
  "xmlwriter",
 ]
@@ -2209,15 +2209,15 @@ dependencies = [
 
 [[package]]
 name = "imagesize"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edcd27d72f2f071c64249075f42e205ff93c9a4c5f6c6da53e79ed9f9832c285"
-
-[[package]]
-name = "imagesize"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09e54e57b4c48b40f7aec75635392b12b3421fa26fe8b4332e63138ed278459c"
+
+[[package]]
+name = "imagesize"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a"
 
 [[package]]
 name = "imgalifier-avif"
@@ -2373,6 +2373,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2478,17 +2484,6 @@ dependencies = [
 
 [[package]]
 name = "kurbo"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c62026ae44756f8a599ba21140f350303d4f08dcdcc71b5ad9c9bb8128c13c62"
-dependencies = [
- "arrayvec",
- "euclid",
- "smallvec",
-]
-
-[[package]]
-name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4b60dfc32f652b926df6192e55525b16d186c69d47876c3ead4da5cc9f8450e2"
@@ -2584,7 +2579,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "lmdv"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lmdv-app",
  "lmdv-io",
@@ -2595,7 +2590,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-app"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "fontdb",
  "lmdv-core",
@@ -2616,7 +2611,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-core"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "memchr",
@@ -2626,7 +2621,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-edit"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lmdv-core",
  "regex",
@@ -2638,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-export"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2661,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-i18n"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "rune-i18n",
  "serde_json",
@@ -2669,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-io"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "blake3",
  "dirs",
@@ -2689,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-math"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "image",
  "ratex-layout",
@@ -2701,7 +2696,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-md"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "html5ever",
  "markup5ever_rcdom",
@@ -2714,7 +2709,7 @@ dependencies = [
 
 [[package]]
 name = "lmdv-render"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "lmdv-i18n",
  "lmdv-md",
@@ -3255,6 +3250,7 @@ checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
 dependencies = [
  "bitflags 2.13.2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
 ]
 
 [[package]]
@@ -3297,6 +3293,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -3642,7 +3639,7 @@ checksum = "839c8299360d2e998bdb106dc0a6cd71dcc5f4df51df1b620361bf50e283cca6"
 dependencies = [
  "bytemuck",
  "color",
- "kurbo 0.13.1",
+ "kurbo",
  "linebender_resource_handle",
  "smallvec",
 ]
@@ -4023,6 +4020,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "procwatch"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4393,20 +4397,6 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "resvg"
-version = "0.45.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8928798c0a55e03c9ca6c4c6846f76377427d2c1e1f7e6de3c06ae57942df43"
-dependencies = [
- "log",
- "pico-args",
- "rgb",
- "svgtypes 0.15.3",
- "tiny-skia 0.11.4",
- "usvg 0.45.1",
-]
-
-[[package]]
-name = "resvg"
 version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9be183ad6a216aa96f33e4c8033b0988b8b3ea6fd2359d19af5bac4643fd8e81"
@@ -4416,10 +4406,25 @@ dependencies = [
  "log",
  "pico-args",
  "rgb",
- "svgtypes 0.16.2",
+ "svgtypes",
  "tiny-skia 0.12.0",
  "usvg 0.47.0",
  "zune-jpeg",
+]
+
+[[package]]
+name = "resvg"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77bb4b284cf8a5c8ae721594af53387fb755d2196fddb32b2acfb4fa9251fa0c"
+dependencies = [
+ "bytemuck",
+ "log",
+ "pico-args",
+ "rgb",
+ "svgtypes",
+ "tiny-skia 0.12.0",
+ "usvg 0.50.0",
 ]
 
 [[package]]
@@ -4556,8 +4561,9 @@ dependencies = [
  "windows-registry",
  "windows-sys 0.61.2",
  "winit",
+ "wl-clipboard-rs",
  "x11rb",
- "xkbcommon",
+ "xkbcommon-dl",
  "zbus",
  "zeroize",
 ]
@@ -4611,6 +4617,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-headless"
+version = "0.0.1"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-highlights"
 version = "0.0.1"
 dependencies = [
@@ -4630,9 +4643,11 @@ dependencies = [
  "icu_provider",
  "js-sys",
  "objc2-foundation 0.3.2",
+ "rune-core",
  "serde_json",
  "web-sys",
  "windows",
+ "windows-registry",
  "writeable",
 ]
 
@@ -4642,11 +4657,13 @@ version = "0.0.1"
 dependencies = [
  "blake3",
  "image",
+ "jpeg-decoder",
  "js-sys",
  "moxcms",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
- "resvg 0.45.1",
+ "png 0.18.1",
+ "resvg 0.50.0",
  "rune-core",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -4654,12 +4671,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-justify"
+version = "0.1.0"
+
+[[package]]
 name = "rune-kit"
 version = "0.0.1"
 dependencies = [
  "icu_normalizer",
+ "procwatch",
  "pulldown-cmark",
  "rune",
+ "rune-headless",
  "rune-highlights",
  "rune-mermaid",
  "rune-motion",
@@ -4691,6 +4714,7 @@ dependencies = [
  "rune-staging",
  "wgpu",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 
@@ -4698,6 +4722,7 @@ dependencies = [
 name = "rune-mermaid"
 version = "0.0.1"
 dependencies = [
+ "procwatch",
  "rune",
 ]
 
@@ -4741,22 +4766,26 @@ dependencies = [
  "fontique",
  "icu_properties",
  "icu_segmenter",
+ "libc",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-core-text",
  "parley",
  "parley_engine",
+ "procwatch",
  "rune-core",
  "rune-image",
+ "rune-justify",
  "rune-motion",
  "rune-tiny-skia-path",
  "rustc-hash 2.1.3",
  "skrifa 0.44.0",
- "swash",
  "unicode-segmentation",
  "wasm-bindgen",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",
+ "zeno",
  "zeroize",
 ]
 
@@ -5307,7 +5336,7 @@ version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "38803281d1c23166c5ebcb455439a5d2afe711cc909cf88af72448c297756ad6"
 dependencies = [
- "kurbo 0.13.1",
+ "kurbo",
  "rustc-hash 2.1.3",
  "skrifa 0.42.1",
  "write-fonts",
@@ -5321,33 +5350,12 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svgtypes"
-version = "0.15.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68c7541fff44b35860c1a7a47a7cadf3e4a304c457b58f9870d9706ece028afc"
-dependencies = [
- "kurbo 0.11.3",
- "siphasher",
-]
-
-[[package]]
-name = "svgtypes"
 version = "0.16.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f12b12995e3638c70618c1facb1ce65302f6a6f706b675f07c58a5d7391120e"
 dependencies = [
- "kurbo 0.13.1",
+ "kurbo",
  "siphasher",
-]
-
-[[package]]
-name = "swash"
-version = "0.2.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c2499c2d826531388872b2268718aed907a39bd785ab0dcfe57fab26283f92e"
-dependencies = [
- "skrifa 0.44.0",
- "yazi",
- "zeno",
 ]
 
 [[package]]
@@ -5886,7 +5894,7 @@ dependencies = [
  "icu_provider",
  "icu_provider_blob",
  "icu_segmenter",
- "kurbo 0.13.1",
+ "kurbo",
  "libm",
  "memchr",
  "rustc-hash 2.1.3",
@@ -5930,7 +5938,7 @@ dependencies = [
  "image",
  "indexmap",
  "kamadak-exif",
- "kurbo 0.13.1",
+ "kurbo",
  "libm",
  "lipsum",
  "memchr",
@@ -6286,28 +6294,6 @@ dependencies = [
 
 [[package]]
 name = "usvg"
-version = "0.45.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80be9b06fbae3b8b303400ab20778c80bbaf338f563afe567cf3c9eea17b47ef"
-dependencies = [
- "base64 0.22.1",
- "data-url",
- "flate2",
- "imagesize 0.13.0",
- "kurbo 0.11.3",
- "log",
- "pico-args",
- "roxmltree 0.20.0",
- "simplecss",
- "siphasher",
- "strict-num",
- "svgtypes 0.15.3",
- "tiny-skia-path 0.11.4",
- "xmlwriter",
-]
-
-[[package]]
-name = "usvg"
 version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d46cf96c5f498d36b7a9693bc6a7075c0bb9303189d61b2249b0dc3d309c07de"
@@ -6317,7 +6303,7 @@ dependencies = [
  "flate2",
  "fontdb",
  "imagesize 0.14.0",
- "kurbo 0.13.1",
+ "kurbo",
  "log",
  "pico-args",
  "roxmltree 0.21.2",
@@ -6325,13 +6311,32 @@ dependencies = [
  "simplecss",
  "siphasher",
  "strict-num",
- "svgtypes 0.16.2",
+ "svgtypes",
  "tiny-skia-path 0.12.0",
  "ttf-parser",
  "unicode-bidi",
  "unicode-script",
  "unicode-vo",
  "xmlwriter",
+]
+
+[[package]]
+name = "usvg"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802"
+dependencies = [
+ "data-url",
+ "imagesize 0.15.0",
+ "kurbo",
+ "log",
+ "pico-args",
+ "roxmltree 0.21.2",
+ "simplecss",
+ "siphasher",
+ "strict-num",
+ "svgtypes",
+ "tiny-skia-path 0.12.0",
 ]
 
 [[package]]
@@ -7392,7 +7397,7 @@ checksum = "cb731d4c4d93eacc69a1ad2f270f905788a98e4a3438267bcafbe08d3431c8d8"
 dependencies = [
  "font-types 0.11.3",
  "indexmap",
- "kurbo 0.13.1",
+ "kurbo",
  "log",
  "read-fonts 0.39.2",
 ]
@@ -7446,17 +7451,6 @@ name = "xcursor"
 version = "0.3.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163b33ed8786455e2fa5d72f554057ce3f3182425434f756cd39c99839d88e23"
-
-[[package]]
-name = "xkbcommon"
-version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7a974f48060a14e95705c01f24ad9c3345022f4d97441b8a36beb7ed5c4a02d"
-dependencies = [
- "libc",
- "memmap2",
- "xkeysym",
-]
 
 [[package]]
 name = "xkbcommon-dl"
@@ -7513,12 +7507,6 @@ checksum = "56c1936c4cc7a1c9ab21a1ebb602eb942ba868cbd44a99cb7cdc5892335e1c85"
 dependencies = [
  "linked-hash-map",
 ]
-
-[[package]]
-name = "yazi"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac366ea532fa8ee6a992cec9dea525b1dc284e69702f36c2ab5fbebadc81ec86"
 
 [[package]]
 name = "yeslogic-fontconfig-sys"

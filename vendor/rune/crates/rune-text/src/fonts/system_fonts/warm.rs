@@ -21,7 +21,10 @@ pub(super) struct WarmSlot<T> {
 #[cfg_attr(not(any(all(unix, not(target_vendor = "apple"), not(target_os = "android")), test)), allow(dead_code))]
 impl<T: Send + 'static> WarmSlot<T> {
     pub(super) const fn new() -> Self {
-        Self { value: OnceLock::new(), started: AtomicBool::new(false) }
+        Self {
+            value: OnceLock::new(),
+            started: AtomicBool::new(false),
+        }
     }
 
     /// Runs `f` with mutable access to the shared value, initializing it once with `init` on
@@ -61,27 +64,29 @@ impl<T: Send + 'static> WarmSlot<T> {
         if self.started.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
             return;
         }
-        let spawned = std::thread::Builder::new().name(thread_name.into()).spawn(move || {
-            // Reset `started` if `enabled()` turned false before the worker ran or if `init`
-            // panics, so a later call can still warm up once enabled.
-            struct ResetOnExit<'a>(&'a AtomicBool, bool);
-            impl Drop for ResetOnExit<'_> {
-                fn drop(&mut self) {
-                    if self.1 {
-                        self.0.store(false, Ordering::Release);
+        let spawned = std::thread::Builder::new()
+            .name(thread_name.into())
+            .spawn(move || {
+                // Reset `started` if `enabled()` turned false before the worker ran or if `init`
+                // panics, so a later call can still warm up once enabled.
+                struct ResetOnExit<'a>(&'a AtomicBool, bool);
+                impl Drop for ResetOnExit<'_> {
+                    fn drop(&mut self) {
+                        if self.1 {
+                            self.0.store(false, Ordering::Release);
+                        }
                     }
                 }
-            }
-            let mut reset = ResetOnExit(&self.started, true);
-            if !enabled() {
-                return;
-            }
-            let _ = self.value.get_or_init(|| Mutex::new(init()));
-            if enabled() {
-                after();
-            }
-            reset.1 = false;
-        });
+                let mut reset = ResetOnExit(&self.started, true);
+                if !enabled() {
+                    return;
+                }
+                let _ = self.value.get_or_init(|| Mutex::new(init()));
+                if enabled() {
+                    after();
+                }
+                reset.1 = false;
+            });
         if spawned.is_err() {
             self.started.store(false, Ordering::Release);
         }

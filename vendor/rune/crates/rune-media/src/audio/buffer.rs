@@ -43,7 +43,11 @@ struct ByteRing {
 
 impl ByteRing {
     fn new(capacity_bytes: usize) -> Self {
-        Self { data: vec![0u8; capacity_bytes].into_boxed_slice(), head: 0, len: 0 }
+        Self {
+            data: vec![0u8; capacity_bytes].into_boxed_slice(),
+            head: 0,
+            len: 0,
+        }
     }
 
     fn capacity(&self) -> usize {
@@ -199,12 +203,30 @@ impl PcmBuffer {
         }
     }
 
+    /// Zero-capacity buffer used in pull / render callback mode so no ring memory is allocated.
+    pub(crate) fn empty(format: SampleFormat, channels: u16) -> Self {
+        let channels = usize::from(channels);
+        let frame_bytes = (format.bytes_per_sample() * channels).max(1);
+        Self {
+            format,
+            channels,
+            frame_bytes,
+            capacity_frames: 0,
+            ring: ByteRing::new(0),
+            tail: ByteRing::new(0),
+            front: ByteRing::new(0),
+            rewind_scratch: Box::new([]),
+        }
+    }
+
     pub(crate) fn queued_frames(&self) -> usize {
         (self.front.len() + self.ring.len()) / self.frame_bytes
     }
 
     pub(crate) fn free_frames(&self) -> usize {
-        self.capacity_frames.saturating_sub(self.queued_frames()).min(self.ring.free() / self.frame_bytes)
+        self.capacity_frames
+            .saturating_sub(self.queued_frames())
+            .min(self.ring.free() / self.frame_bytes)
     }
 
     pub(crate) fn free_bytes(&self) -> usize {
@@ -306,7 +328,13 @@ impl PcmBuffer {
     /// linear `volume` and `muted` in place without consuming the bytes yet. Returns the number
     /// of frames written into `out`. Pair with [`commit_read`](Self::commit_read) once the
     /// device accepts `accepted <= frames`.
-    pub(crate) fn peek_scaled(&self, max_frames: usize, volume: f32, muted: bool, out: &mut [u8]) -> usize {
+    pub(crate) fn peek_scaled(
+        &self,
+        max_frames: usize,
+        volume: f32,
+        muted: bool,
+        out: &mut [u8],
+    ) -> usize {
         let cap_frames = (out.len() / self.frame_bytes).min(max_frames);
         let avail_frames = self.queued_frames().min(cap_frames);
         if avail_frames == 0 {
@@ -348,7 +376,9 @@ impl PcmBuffer {
     pub(crate) fn rewind_tail(&mut self, unheard_frames: u64) -> usize {
         let avail_frames = self.tail.len() / self.frame_bytes;
         let max_front = self.front.capacity() / self.frame_bytes;
-        let count = (unheard_frames.min(usize::MAX as u64) as usize).min(avail_frames).min(max_front);
+        let count = (unheard_frames.min(usize::MAX as u64) as usize)
+            .min(avail_frames)
+            .min(max_front);
         if count == 0 {
             self.tail.clear();
             return 0;
@@ -381,7 +411,9 @@ pub(crate) fn apply_gain_in_place(format: SampleFormat, pcm: &mut [u8], volume: 
         SampleFormat::I16 => {
             for chunk in pcm.as_chunks_mut::<2>().0 {
                 let sample = i16::from_le_bytes(*chunk);
-                let scaled = (f32::from(sample) * gain).round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
+                let scaled = (f32::from(sample) * gain)
+                    .round()
+                    .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
                 *chunk = scaled.to_le_bytes();
             }
         }

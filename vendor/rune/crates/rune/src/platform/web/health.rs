@@ -4,15 +4,9 @@
 //! its lazily built pipelines in (`render::breaker`) are the JS device's on WebGPU (avoiding
 //! wgpu's panic on a `GPUInternalError`) and `wgpu-core`'s synchronous scopes on WebGL2.
 
-use crate::gpu::health::{ErrorLog, Note};
-use std::{
-    cell::RefCell,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{cell::RefCell, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use wasm_bindgen::{JsCast, prelude::*};
+use crate::gpu::health::{ErrorLog, Note};
 
 #[wasm_bindgen(module = "/src/platform/web/health.js")]
 extern "C" {
@@ -23,7 +17,9 @@ extern "C" {
     #[wasm_bindgen(js_name = isSoftwareDevice)]
     fn is_software_device_js(device: &JsValue) -> bool;
     #[wasm_bindgen(js_name = dispatchGpuFallback)]
-    fn dispatch_gpu_fallback_js(canvas: &web_sys::HtmlCanvasElement, stage: &str, reason: &str);
+    fn dispatch_gpu_fallback_js(canvas: &web_sys::HtmlCanvasElement, stage: &str, reason: &str) -> bool;
+    #[wasm_bindgen(js_name = canvasHiddenOrDetached)]
+    fn canvas_hidden_or_detached_js(canvas: &web_sys::HtmlCanvasElement) -> bool;
     #[wasm_bindgen(js_name = watchGpu)]
     fn watch_gpu(device: &JsValue, on_error: &js_sys::Function, on_lost: &js_sys::Function, terminal: bool);
     #[wasm_bindgen(js_name = restoreGpu)]
@@ -34,12 +30,7 @@ extern "C" {
     #[wasm_bindgen(js_name = popScopes)]
     fn pop_scopes(device: &JsValue) -> js_sys::Promise;
     #[wasm_bindgen(js_name = watchWebglContext)]
-    fn watch_webgl_context(
-        canvas: &web_sys::HtmlCanvasElement,
-        prevent_default: bool,
-        on_lost: &js_sys::Function,
-        on_restored: &js_sys::Function,
-    ) -> JsValue;
+    fn watch_webgl_context(canvas: &web_sys::HtmlCanvasElement, prevent_default: bool, on_lost: &js_sys::Function, on_restored: &js_sys::Function) -> JsValue;
     #[wasm_bindgen(js_name = webglWatchLost)]
     fn webgl_watch_lost(handle: &JsValue) -> bool;
     #[wasm_bindgen(js_name = disposeWebglWatch)]
@@ -66,9 +57,15 @@ pub(super) fn is_software_device(device: &wgpu::Device) -> bool {
     js_device(device).is_some_and(is_software_device_js)
 }
 
-/// Dispatches a bubbling `runegpufallback` DOM `CustomEvent` on `canvas`.
-pub(super) fn dispatch_gpu_fallback(canvas: &web_sys::HtmlCanvasElement, stage: &str, reason: &str) {
-    dispatch_gpu_fallback_js(canvas, stage, reason);
+/// Dispatches a bubbling, cancelable `runegpufallback` DOM `CustomEvent` on `canvas`.
+/// Returns `true` when a listener called `event.preventDefault()`.
+pub(super) fn dispatch_gpu_fallback(canvas: &web_sys::HtmlCanvasElement, stage: &str, reason: &str) -> bool {
+    dispatch_gpu_fallback_js(canvas, stage, reason)
+}
+
+/// Whether `canvas` is detached from the document or has no CSS layout box (`display: none` / `hidden`).
+pub(super) fn canvas_hidden_or_detached(canvas: &web_sys::HtmlCanvasElement) -> bool {
+    canvas_hidden_or_detached_js(canvas)
 }
 
 /// Validation, out-of-memory and internal error scopes on the JS device.
@@ -115,7 +112,12 @@ pub(crate) struct WebRestore(WebRestoreKind);
 #[derive(Clone)]
 enum WebRestoreKind {
     WebGpu,
-    WebGl2 { log: Arc<Mutex<ErrorLog>>, gpu_lost: Arc<AtomicBool>, on_lost: WebGlLostSlot, terminal: bool },
+    WebGl2 {
+        log: Arc<Mutex<ErrorLog>>,
+        gpu_lost: Arc<AtomicBool>,
+        on_lost: WebGlLostSlot,
+        terminal: bool,
+    },
 }
 
 impl WebRestore {
@@ -164,9 +166,7 @@ fn install_webgl2_callbacks(
     }));
     device.set_device_lost_callback(move |reason, message| {
         gpu_lost.store(true, Ordering::Release);
-        if !terminal && reason == wgpu::DeviceLostReason::Destroyed {
-            return;
-        }
+        if !terminal && reason == wgpu::DeviceLostReason::Destroyed { return; }
         let PageOnly(slot) = &*on_lost;
         if let Some(lost) = slot.borrow_mut().take() {
             lost(format!("{reason:?}: {message}, on WebGL2"));
@@ -186,8 +186,7 @@ pub(super) fn watch(
     if let Some(js) = js_device(device) {
         let adapter = gpu_summary(js);
         let log = RefCell::new(ErrorLog::default());
-        let lost_slot: std::rc::Rc<RefCell<Option<Box<dyn FnOnce(String)>>>> =
-            std::rc::Rc::new(RefCell::new(Some(Box::new(lost))));
+        let lost_slot: std::rc::Rc<RefCell<Option<Box<dyn FnOnce(String)>>>> = std::rc::Rc::new(RefCell::new(Some(Box::new(lost))));
         let on_error = {
             let adapter = adapter.clone();
             let lost_slot = std::rc::Rc::clone(&lost_slot);

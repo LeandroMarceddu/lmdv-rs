@@ -6,7 +6,11 @@
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use rune_kit::Kit;
-use rune_kit::diff::{DiffLabel, DiffMode, DiffState, DiffView, FileDiff, FoldRow, LineRange, LineRef, Side, parse};
+use rune_kit::diff::{
+    DiffLabel, DiffMode, DiffState, DiffView, FileDiff, FoldRow, LineRange, LineRef, Side, parse,
+};
+
+use crate::support::tick;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Locale {
@@ -128,10 +132,6 @@ fn mount(app: App, size: (f32, f32)) -> Runtime<App> {
     rt
 }
 
-fn tick(rt: &mut Runtime<App>) {
-    rt.frame(1.0 / 60.0);
-}
-
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..40 {
         tick(rt);
@@ -194,8 +194,7 @@ fn diff_labels_cover_every_variant_and_invalidate_memo_on_locale_switch() {
     let mut rt = mount(app, (900.0, 2400.0));
 
     let els = rt.elements();
-    let has_label =
-        |els: &[ElementInfo], role: &str, l: &str| els.iter().any(|e| e.role == role && e.label.as_deref() == Some(l));
+    let has_label = |els: &[ElementInfo], role: &str, l: &str| els.iter().any(|e| e.role == role && e.label.as_deref() == Some(l));
     let has_text = |els: &[ElementInfo], t: &str| els.iter().any(|e| e.text.as_deref() == Some(t));
 
     // List, file header, toggle, line rows, comment button, no-newline marker.
@@ -213,9 +212,7 @@ fn diff_labels_cover_every_variant_and_invalidate_memo_on_locale_switch() {
     assert!(has_label(&els, "button", "FR:MontrerBas(20)"));
     assert!(has_label(&els, "button", "FR:MontrerHaut(20)"));
     assert!(has_label(&els, "button", "FR:ToutMontrer(30)"));
-    assert!(
-        els.iter().any(|e| e.role == "group" && e.label.as_deref().is_some_and(|l| l.starts_with("FR:Avant(30):@@ ")))
-    );
+    assert!(els.iter().any(|e| e.role == "group" && e.label.as_deref().is_some_and(|l| l.starts_with("FR:Avant(30):@@ "))));
     assert!(has_text(&els, "FR:Inchangees(2)"));
     assert!(has_label(&els, "button", "FR:MontrerCachees(2)"));
 
@@ -469,9 +466,7 @@ fn comment_filter_supports_per_file_and_line_predicates_and_ignores_without_on_c
 #[test]
 fn custom_labels_and_comment_filter_keep_live_only_events_clean() {
     let old: String = (1..=30).map(|i| format!("let v{i} = {i};\n")).collect();
-    let new: String = (1..=30)
-        .map(|i| if i % 5 == 0 { format!("let v{i} = {i} + 1;\n") } else { format!("let v{i} = {i};\n") })
-        .collect();
+    let new: String = (1..=30).map(|i| if i % 5 == 0 { format!("let v{i} = {i} + 1;\n") } else { format!("let v{i} = {i};\n") }).collect();
     let mut rt = mount(
         App {
             diff: DiffState::new(vec![FileDiff::from_texts("a.rs", &old, &new)]),

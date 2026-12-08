@@ -18,27 +18,15 @@ fn barred(named: bool) -> El {
     let bar = el().key("bar").absolute(286.0, 0.0).size(14.0, 200.0).on_drag(|_: &mut (), _, _| {});
     let bar = if named { bar.wheel_scrolls("area/list") } else { bar };
     el().key("root").w_full().h_full().child(
-        col()
-            .key("area")
-            .size(300.0, 200.0)
-            .child(
-                col()
-                    .key("list")
-                    .w_full()
-                    .h_full()
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .child(el().w_full().h(1000.0)),
-            )
+        col().key("area").size(300.0, 200.0)
+            .child(col().key("list").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+                .child(el().w_full().h(1000.0)))
             .child(bar),
     )
 }
 
-fn named_bar(_: &(), _: &mut crate::Cx<()>) -> El {
-    barred(true)
-}
-fn plain_bar(_: &(), _: &mut crate::Cx<()>) -> El {
-    barred(false)
-}
+fn named_bar(_: &(), _: &mut crate::Cx<()>) -> El { barred(true) }
+fn plain_bar(_: &(), _: &mut crate::Cx<()>) -> El { barred(false) }
 
 /// A wheel over an element naming the viewport it scrolls (`El::wheel_scrolls`) is that
 /// viewport's, though the viewport is its sibling drawn under it: an overlay scroll bar's
@@ -66,46 +54,24 @@ fn a_wheel_over_an_element_that_names_its_viewport_scrolls_that_viewport() {
 fn a_wheel_a_named_viewport_cannot_take_chains_up_from_it() {
     fn paged(content: f32) -> El {
         el().key("root").w_full().h_full().child(
-            col().key("page").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                el().key("body").w_full().h(1000.0).child(
-                    col()
-                        .key("area")
-                        .size(300.0, 200.0)
-                        .child(
-                            col()
-                                .key("list")
-                                .w_full()
-                                .h_full()
-                                .scroll(ScrollSpec { stick_bottom: false })
-                                .child(el().w_full().h(content)),
-                        )
-                        .child(
-                            el().key("bar")
-                                .absolute(286.0, 0.0)
-                                .size(14.0, 200.0)
-                                .on_drag(|_: &mut (), _, _| {})
-                                .wheel_scrolls("area/list"),
-                        ),
-                ),
-            ),
+            col().key("page").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+                .child(el().key("body").w_full().h(1000.0).child(
+                    col().key("area").size(300.0, 200.0)
+                        .child(col().key("list").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+                            .child(el().w_full().h(content)))
+                        .child(el().key("bar").absolute(286.0, 0.0).size(14.0, 200.0)
+                            .on_drag(|_: &mut (), _, _| {}).wheel_scrolls("area/list")),
+                )),
         )
     }
-    fn page_tall(_: &(), _: &mut crate::Cx<()>) -> El {
-        paged(1000.0)
-    }
-    fn page_short(_: &(), _: &mut crate::Cx<()>) -> El {
-        paged(100.0)
-    }
+    fn page_tall(_:&(), _: &mut crate::Cx<()>) -> El { paged(1000.0) }
+    fn page_short(_:&(), _: &mut crate::Cx<()>) -> El { paged(100.0) }
 
     let mut tall = Runtime::new((), page_tall, (300.0, 200.0), Env::default());
     tall.frame(0.0);
     tall.wheel(293.0, 100.0, -30.0);
     tall.frame(0.0);
-    assert_eq!(
-        offset(&tall, "root/page/body/area/list"),
-        30.0,
-        "the named viewport takes the wheel before the page around it"
-    );
+    assert_eq!(offset(&tall, "root/page/body/area/list"), 30.0, "the named viewport takes the wheel before the page around it");
     assert_eq!(offset(&tall, "root/page"), 0.0, "the page around it stays where it is");
 
     let mut short = Runtime::new((), page_short, (300.0, 200.0), Env::default());
@@ -121,26 +87,13 @@ fn a_wheel_a_named_viewport_cannot_take_chains_up_from_it() {
 /// one, not a way through a panel over it.
 #[test]
 fn a_raised_panel_over_a_bar_keeps_the_wheel_from_the_viewport_under_it() {
-    fn panel(_: &(), _: &mut crate::Cx<()>) -> El {
+    fn panel(_:&(), _: &mut crate::Cx<()>) -> El {
         el().key("root").w_full().h_full().child(
-            col()
-                .key("area")
-                .size(300.0, 200.0)
-                .child(
-                    col()
-                        .key("list")
-                        .w_full()
-                        .h_full()
-                        .scroll(ScrollSpec { stick_bottom: false })
-                        .child(el().w_full().h(1000.0)),
-                )
-                .child(
-                    el().key("bar")
-                        .absolute(286.0, 0.0)
-                        .size(14.0, 200.0)
-                        .on_drag(|_: &mut (), _, _| {})
-                        .wheel_scrolls("area/list"),
-                )
+            col().key("area").size(300.0, 200.0)
+                .child(col().key("list").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().w_full().h(1000.0)))
+                .child(el().key("bar").absolute(286.0, 0.0).size(14.0, 200.0)
+                    .on_drag(|_: &mut (), _, _| {}).wheel_scrolls("area/list"))
                 .child(el().key("panel").absolute(280.0, 0.0).size(20.0, 100.0).raise()),
         )
     }
@@ -156,29 +109,13 @@ fn a_raised_panel_over_a_bar_keeps_the_wheel_from_the_viewport_under_it() {
 #[test]
 fn a_wheel_over_one_pane_s_bar_scrolls_that_pane_when_the_panes_key_alike() {
     fn panes(_: &(), _: &mut crate::Cx<()>) -> El {
-        let pane = |key: &str| {
-            col().key(key.to_owned()).w(150.0).h(200.0).child(
-                col()
-                    .key("area")
-                    .w_full()
-                    .h_full()
-                    .child(
-                        col()
-                            .key("list")
-                            .w_full()
-                            .h_full()
-                            .scroll(ScrollSpec { stick_bottom: false })
-                            .child(el().w_full().h(1000.0)),
-                    )
-                    .child(
-                        el().key("bar")
-                            .absolute(136.0, 0.0)
-                            .size(14.0, 200.0)
-                            .on_drag(|_: &mut (), _, _| {})
-                            .wheel_scrolls("area/list"),
-                    ),
-            )
-        };
+        let pane = |key: &str| col().key(key.to_owned()).w(150.0).h(200.0).child(
+            col().key("area").w_full().h_full()
+                .child(col().key("list").w_full().h_full().scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().w_full().h(1000.0)))
+                .child(el().key("bar").absolute(136.0, 0.0).size(14.0, 200.0)
+                    .on_drag(|_: &mut (), _, _| {}).wheel_scrolls("area/list")),
+        );
         crate::row().key("root").w_full().h_full().child(pane("left")).child(pane("right"))
     }
     let mut rt = Runtime::new((), panes, (300.0, 200.0), Env::default());
@@ -198,32 +135,18 @@ fn a_wheel_over_one_pane_s_bar_scrolls_that_pane_when_the_panes_key_alike() {
 fn a_sideways_wheel_over_a_bar_scrolls_the_viewport_it_follows() {
     fn both_ways(_: &(), _: &mut crate::Cx<()>) -> El {
         el().key("root").w_full().h_full().child(
-            col()
-                .key("area")
-                .size(300.0, 200.0)
+            col().key("area").size(300.0, 200.0)
                 .child(col().key("list").w_full().h_full().scroll_xy().child(el().size(900.0, 1000.0)))
-                .child(
-                    el().key("bar")
-                        .absolute(286.0, 0.0)
-                        .size(14.0, 200.0)
-                        .on_drag(|_: &mut (), _, _| {})
-                        .wheel_scrolls("area/list"),
-                ),
+                .child(el().key("bar").absolute(286.0, 0.0).size(14.0, 200.0)
+                    .on_drag(|_: &mut (), _, _| {}).wheel_scrolls("area/list")),
         )
     }
     fn sideways(_: &(), _: &mut crate::Cx<()>) -> El {
         el().key("root").w_full().h_full().child(
-            col()
-                .key("area")
-                .size(300.0, 200.0)
+            col().key("area").size(300.0, 200.0)
                 .child(col().key("table").w_full().h(100.0).scroll_x().child(el().size(900.0, 100.0)))
-                .child(
-                    el().key("bar")
-                        .absolute(0.0, 102.0)
-                        .size(300.0, 8.0)
-                        .on_drag(|_: &mut (), _, _| {})
-                        .wheel_scrolls("area/table"),
-                ),
+                .child(el().key("bar").absolute(0.0, 102.0).size(300.0, 8.0)
+                    .on_drag(|_: &mut (), _, _| {}).wheel_scrolls("area/table")),
         )
     }
 
@@ -234,10 +157,7 @@ fn a_sideways_wheel_over_a_bar_scrolls_the_viewport_it_follows() {
     across.frame(0.0);
     {
         let id = across.tree.nodes.iter().find(|n| n.path == "root/area/list").unwrap().id;
-        assert_eq!(
-            across.scroll.scrolls[&id].x.offset, 40.0,
-            "the sideways wheel over the pane's bar scrolled it across"
-        );
+        assert_eq!(across.scroll.scrolls[&id].x.offset, 40.0, "the sideways wheel over the pane's bar scrolled it across");
         assert_eq!(across.scroll.scrolls[&id].offset, 0.0, "and left it where it was down");
     }
 
@@ -248,24 +168,17 @@ fn a_sideways_wheel_over_a_bar_scrolls_the_viewport_it_follows() {
     along.frame(0.0);
     {
         let id = along.tree.nodes.iter().find(|n| n.path == "root/area/table").unwrap().id;
-        assert_eq!(
-            along.scroll.scrolls[&id].x.offset, 40.0,
-            "the sideways wheel over the table's own bar scrolled the table"
-        );
+        assert_eq!(along.scroll.scrolls[&id].x.offset, 40.0, "the sideways wheel over the table's own bar scrolled the table");
     }
 }
 
 #[test]
 fn drag_direction_follows_inherited_layout_direction() {
     fn view(_: &Vec<crate::Direction>, _: &mut crate::Cx<Vec<crate::Direction>>) -> El {
-        col()
-            .size(200.0, 100.0)
-            .child(
-                el().key("ltr").size(200.0, 40.0).on_drag(|s: &mut Vec<crate::Direction>, d, _| s.push(d.direction())),
-            )
-            .child(col().dir(crate::Direction::Rtl).size(200.0, 40.0).child(
-                el().key("rtl").size(200.0, 40.0).on_drag(|s: &mut Vec<crate::Direction>, d, _| s.push(d.direction())),
-            ))
+        col().size(200.0, 100.0)
+            .child(el().key("ltr").size(200.0, 40.0).on_drag(|s: &mut Vec<crate::Direction>, d, _| s.push(d.direction())))
+            .child(col().dir(crate::Direction::Rtl).size(200.0, 40.0)
+                .child(el().key("rtl").size(200.0, 40.0).on_drag(|s: &mut Vec<crate::Direction>, d, _| s.push(d.direction()))))
     }
     let mut rt = Runtime::new(Vec::new(), view, (200.0, 100.0), Env::default());
     rt.frame(0.0);

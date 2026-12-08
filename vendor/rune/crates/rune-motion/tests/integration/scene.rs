@@ -244,7 +244,10 @@ fn stationary_edges_never_move_and_width_leads() {
 fn max_path_deviation(points: &[(f32, f32)], start: (f32, f32), end: (f32, f32)) -> f32 {
     let (dx, dy) = (end.0 - start.0, end.1 - start.1);
     let len = (dx * dx + dy * dy).sqrt();
-    points.iter().map(|&(x, y)| ((x - start.0) * dy - (y - start.1) * dx).abs() / len).fold(0.0, f32::max)
+    points
+        .iter()
+        .map(|&(x, y)| ((x - start.0) * dy - (y - start.1) * dx).abs() / len)
+        .fold(0.0, f32::max)
 }
 
 #[test]
@@ -312,11 +315,7 @@ fn reduced_motion_swaps_travel_for_a_short_fade() {
     let id = NodeId(30);
     s.insert(NodeId(31), spec(0.0, 0.0, 10.0, 10.0), Mount::Initial);
     s.frame_at(0.0);
-    s.insert(
-        id,
-        spec(0.0, 0.0, 100.0, 40.0).transition(Transition::blur_replace().combined(Transition::push(Edge::Top))),
-        Mount::Animated,
-    );
+    s.insert(id, spec(0.0, 0.0, 100.0, 40.0).transition(Transition::blur_replace().combined(Transition::push(Edge::Top))), Mount::Animated);
     let first = find(s.frame_at(0.0).changed, id).unwrap();
     assert_eq!((first.blur, first.transform.scale.x, first.rect.y), (0.0, 1.0, 0.0), "no blur, scale or travel");
     assert!(first.opacity < 1e-3);
@@ -357,9 +356,7 @@ fn a_child_mounted_after_its_parent_visibly_arrives_enters_on_its_own() {
     loop {
         t += 1.0 / HZ;
         let out = s.frame_at(t);
-        if find(out.changed, p).is_some_and(|pp| pp.opacity >= 1.0 - 1.0 / 255.0) {
-            break;
-        }
+        if find(out.changed, p).is_some_and(|pp| pp.opacity >= 1.0 - 1.0 / 255.0) { break; }
         assert!(t < 2.0, "the parent arrives");
     }
     assert_eq!(s.phase(p), Some(Phase::Entering), "its presence is still settling");
@@ -395,9 +392,7 @@ fn a_child_mounted_late_in_its_parents_entrance_enters_on_its_own() {
     loop {
         t += 1.0 / HZ;
         let out = s.frame_at(t);
-        if find(out.changed, p).is_some_and(|pp| pp.opacity >= 0.9) {
-            break;
-        }
+        if find(out.changed, p).is_some_and(|pp| pp.opacity >= 0.9) { break; }
         assert!(t < 2.0, "the parent arrives");
     }
     s.set_time(t + 1.0 / HZ);
@@ -462,11 +457,7 @@ fn scale_stays_above_point_nine_unless_a_small_glyph_opts_in() {
     let (exit, exited_at) = run(&mut s, 0.0, 1.0, id);
     let exited_at = exited_at.expect("exit finishes");
     let last = exit.iter().rev().find(|(t, _)| *t <= exited_at).unwrap().1;
-    assert!(
-        last.transform.scale.x < 0.65 && last.opacity < 1.0 / 255.0,
-        "{:?}",
-        (last.transform.scale.x, last.opacity)
-    );
+    assert!(last.transform.scale.x < 0.65 && last.opacity < 1.0 / 255.0, "{:?}", (last.transform.scale.x, last.opacity));
 }
 
 #[test]
@@ -508,6 +499,41 @@ fn a_trailing_child_rests_where_its_parent_does() {
 }
 
 #[test]
+fn a_bottom_riding_child_stays_pinned_while_parent_grows_upward() {
+    let (root, panel, field, exiting) = (NodeId(1), NodeId(2), NodeId(3), NodeId(4));
+    let mut s = Scene::new();
+    s.insert(root, spec(0.0, 0.0, 400.0, 90.0), Mount::Initial);
+    s.insert(panel, spec(0.0, 0.0, 400.0, 90.0).parent(root), Mount::Initial);
+    s.insert(field, spec(0.0, 40.0, 400.0, 50.0).parent(panel), Mount::Initial);
+    s.insert(exiting, spec(0.0, 0.0, 400.0, 40.0).parent(panel), Mount::Initial);
+    s.set_ride_vertical(panel, 1.0);
+    s.set_ride_vertical(field, 1.0);
+    s.set_ride_vertical(exiting, 1.0);
+    s.frame_at(0.0);
+
+    // Grow root & panel upward by +160 while keeping bottom pinned at y=250 in scene space.
+    s.translate_root_y(root, 160.0);
+    s.set_frame(root, Rect::new(0.0, 0.0, 400.0, 250.0), Spring::new(0.3, 0.0));
+    s.set_frame(panel, Rect::new(0.0, 0.0, 400.0, 250.0), Spring::new(0.3, 0.0));
+    s.set_frame(field, Rect::new(0.0, 200.0, 400.0, 50.0), Spring::new(0.3, 0.0));
+    s.remove(exiting);
+
+    assert!(!s.store().is_animating(field, prop::FRAME), "field kept its distance to the bottom");
+    for step in 0..30 {
+        let t = step as f64 / HZ;
+        s.frame_at(t);
+        let root_r = s.presented(root).unwrap().rect;
+        let field_r = s.presented(field).unwrap().rect;
+        assert!((root_r.y + root_r.h - 250.0).abs() < 1e-2, "step {step}: root bottom drifted: {root_r:?}");
+        assert_eq!(field_r, Rect::new(0.0, 200.0, 400.0, 50.0), "step {step}: field slid: {field_r:?}");
+        assert_eq!(s.rest(field), None, "step {step}: stationary bottom-riding child reports no rest delta");
+        if let Some(ex) = s.presented(exiting) {
+            assert_eq!(ex.rect, Rect::new(0.0, 160.0, 400.0, 40.0), "step {step}: exiting row kept distance to field: {:?}", ex.rect);
+        }
+    }
+}
+
+#[test]
 fn a_static_node_keeps_no_tracks_and_an_unchanged_commit_leaves_it_clean() {
     let id = NodeId(1);
     let frame = Rect::new(0.0, 0.0, 100.0, 40.0);
@@ -535,9 +561,7 @@ fn a_settled_track_set_to_its_value_stays_clean() {
     let o = find(half.changed, id).unwrap().opacity;
     assert!(o < 1.0 && o > 0.2, "the first animation starts from the base value: {o}");
     let mut t = 0.05;
-    while s.frame_at(t).animating {
-        t += 1.0 / HZ;
-    }
+    while s.frame_at(t).animating { t += 1.0 / HZ; }
     s.set(id, prop::OPACITY, 0.2);
     s.animate(id, prop::OPACITY, 0.2, Spring::new(0.2, 0.0));
     assert!(s.frame_at(t + 1.0 / HZ).changed.is_empty());
@@ -643,10 +667,7 @@ fn transition_motion_drives_enter_exit_revive_and_respects_reduced_motion() {
     s.insert(id, spec(0.0, 0.0, 80.0, 40.0).transition(tr), Mount::Animated);
     s.frame_at(0.81);
     let mid_revive = s.presented(id).unwrap().opacity;
-    assert!(
-        (mid_revive - 0.75).abs() < 0.08,
-        "revive interpolates on custom 0.4s enter curve (~0.75 at +0.3s), got {mid_revive}"
-    );
+    assert!((mid_revive - 0.75).abs() < 0.08, "revive interpolates on custom 0.4s enter curve (~0.75 at +0.3s), got {mid_revive}");
     s.frame_at(0.95);
     assert_eq!(s.phase(id), Some(Phase::Present));
 
@@ -744,9 +765,7 @@ fn match_geometry_accounts_for_own_offset_on_source_target_and_rematch() {
     let mid = s.presented(b).unwrap().rect;
     s.insert(c, spec(100.0, 200.0, 40.0, 40.0), Mount::Initial);
     s.set(c, prop::OFFSET, Vec2::new(15.0, -25.0));
-    let travel = s.get(b, prop::TRAVEL).unwrap();
-    let travel_vel = s.store().sample_velocity(b, prop::TRAVEL).unwrap_or(Vec2::ZERO);
-    s.match_geometry_from_flight(b, c, [0.0; 4], travel, travel_vel, 1.0, LayoutAnim::new(motion::REFLOW).screen());
+    s.match_geometry_from_flight(b, c, [0.0; 4], 1.0, LayoutAnim::new(motion::REFLOW).screen());
     t += 0.001;
     s.frame_at(t);
     let after = s.presented(c).unwrap().rect;
@@ -796,10 +815,7 @@ fn screen_travel_preserves_own_offset_on_entry_and_exit() {
     s.set_frame(n, Rect::new(100.0, 50.0, 40.0, 40.0), LayoutAnim::new(motion::REFLOW));
     s.frame_at(0.101);
     let after = s.presented(n).unwrap().rect;
-    assert!(
-        (after.x - before.x).abs() < 2.0 && (after.y - before.y).abs() < 2.0,
-        "exit jumped: {before:?} -> {after:?}"
-    );
+    assert!((after.x - before.x).abs() < 2.0 && (after.y - before.y).abs() < 2.0, "exit jumped: {before:?} -> {after:?}");
     s.frame_at(3.0);
     assert_eq!(s.presented(n).unwrap().rect, Rect::new(130.0, 70.0, 40.0, 40.0));
 }
@@ -838,9 +854,7 @@ fn match_geometry_blends_own_rotation_along_shortest_arc_and_rematches() {
 
     s.insert(c, spec(100.0, 200.0, 40.0, 40.0), Mount::Initial);
     s.set(c, prop::ROTATION, 1.2);
-    let travel = s.get(b, prop::TRAVEL).unwrap();
-    let travel_vel = s.store().sample_velocity(b, prop::TRAVEL).unwrap_or(Vec2::ZERO);
-    s.match_geometry_from_flight(b, c, [0.0; 4], travel, travel_vel, 1.0, LayoutAnim::new(motion::REFLOW).screen());
+    s.match_geometry_from_flight(b, c, [0.0; 4], 1.0, LayoutAnim::new(motion::REFLOW).screen());
     t += 0.001;
     s.frame_at(t);
     assert!(angle_diff(s.presented(c).unwrap().transform.rotate, mid_rot) < 0.03);
@@ -875,4 +889,87 @@ fn match_geometry_blends_own_rotation_along_shortest_arc_and_rematches() {
     assert!(s.path_lead(b).is_none(), "path_lead must hold while rotation still differs");
     s.frame_at(3.0);
     assert!((s.presented(b).unwrap().transform.rotate - 0.8).abs() < 1e-4);
+}
+
+#[test]
+fn flight_rematched_between_ticks_in_scrolled_view_starts_at_drawn_rect() {
+    let scroll_y = -1737.0f32;
+    let drawn_y = |s: &Scene, id: NodeId| {
+        let y = s.presented(id).unwrap().rect.y;
+        let t = s.get(id, prop::TRAVEL).map_or(1.0, |v| v.y);
+        y + scroll_y * t
+    };
+    let mut s = Scene::new();
+    let (a, b, c) = (NodeId(1), NodeId(2), NodeId(3));
+    s.insert(a, spec(0.0, 2000.0, 200.0, 32.0), Mount::Initial);
+    s.frame_at(0.0);
+
+    s.insert(b, spec(0.0, 2033.0, 200.0, 32.0), Mount::Initial);
+    s.match_geometry_offset(a, b, Vec2::new(0.0, scroll_y), Spring::new(0.095, 0.0));
+    let t1 = 1.0 / 60.0;
+    s.frame_at(t1);
+    let before = drawn_y(&s, b);
+
+    // Input arrives 12 ms after the last tick, before the next frame.
+    s.set_time(t1 + 0.012);
+    s.insert(c, spec(0.0, 2066.0, 200.0, 32.0), Mount::Initial);
+    s.match_geometry_from_flight(b, c, [0.0, scroll_y, 0.0, scroll_y], 1.0, Spring::new(0.095, 0.0));
+    s.frame_at(t1 + 1.0 / 60.0);
+    let after = drawn_y(&s, c);
+    assert!(
+        (after - before).abs() < 33.0,
+        "between-ticks rematch jumped: before={before}, after={after}"
+    );
+}
+
+#[test]
+fn chained_between_ticks_rematches_in_scrolled_view_do_not_compound_drift() {
+    let scroll_y = -1737.0f32;
+    let row_h = 33.0f32;
+    let start_row = 55usize;
+    let drawn_y = |s: &Scene, id: NodeId| {
+        let y = s.presented(id).unwrap().rect.y;
+        let t = s.get(id, prop::TRAVEL).map_or(1.0, |v| v.y);
+        y + scroll_y * t
+    };
+    let mut s = Scene::new();
+    let mut prev = NodeId(1);
+    let first_y = start_row as f32 * row_h;
+    s.insert(prev, spec(0.0, first_y, 200.0, row_h), Mount::Initial);
+    s.frame_at(0.0);
+
+    let start_screen_y = first_y + scroll_y;
+    let mut t = 0.0f64;
+    let dt = 1.0 / 60.0;
+    let mut prev_drawn = start_screen_y;
+    for step in 1..=15usize {
+        let next = NodeId((step + 1) as u64);
+        let row_y = (start_row + step) as f32 * row_h;
+        let target_screen_y = row_y + scroll_y;
+        s.insert(next, spec(0.0, row_y, 200.0, row_h), Mount::Initial);
+        if step == 1 {
+            s.match_geometry_offset(prev, next, Vec2::new(0.0, scroll_y), Spring::new(0.095, 0.0));
+        } else {
+            s.set_time(t + 0.012);
+            s.match_geometry_from_flight(prev, next, [0.0, scroll_y, 0.0, scroll_y], 1.0, Spring::new(0.095, 0.0));
+        }
+        t += dt;
+        s.frame_at(t);
+        let cur_drawn = drawn_y(&s, next);
+        assert!(
+            cur_drawn >= start_screen_y - 4.0 && cur_drawn <= target_screen_y + 4.0,
+            "step {step}: drawn_y={cur_drawn} escaped [{start_screen_y}, {target_screen_y}] (prev={prev_drawn})"
+        );
+        assert!(
+            (cur_drawn - prev_drawn).abs() < row_h * 2.0,
+            "step {step}: jumped from {prev_drawn} to {cur_drawn}"
+        );
+        prev_drawn = cur_drawn;
+        prev = next;
+    }
+
+    s.frame_at(t + 2.0);
+    let final_target = (start_row + 15) as f32 * row_h + scroll_y;
+    let landed = drawn_y(&s, prev);
+    assert!((landed - final_target).abs() < 0.5, "landed={landed}, expected={final_target}");
 }

@@ -18,48 +18,73 @@ struct Basic {
 
 fn basic_view(_: &Basic, _: &mut Cx<Basic>) -> El {
     let shadow = Shadow { y: 1.0, color: Color::BLACK.alpha(0.75), ..Default::default() };
-    col().w_full().h_full().child(
-        col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
+    col()
+        .w_full()
+        .h_full()
+        .child(
             col()
-                .w_full()
-                .child(el().key("lead").w_full().h(12.0))
-                // Section 0: 12..272, bottom padding 10 so content box ends at 262.
+                .key("scroll")
+                .w(300.0)
+                .h(200.0)
+                .scroll(ScrollSpec { stick_bottom: false })
                 .child(
                     col()
-                        .key("sec-0")
                         .w_full()
-                        .pb(10.0)
+                        .child(el().key("lead").w_full().h(12.0))
+                        // Section 0: 12..272, bottom padding 10 so content box ends at 262.
                         .child(
                             col()
-                                .key("hdr-0")
+                                .key("sec-0")
                                 .w_full()
-                                .h(30.0)
-                                .fill(oklch(0.24, 0.02, 260.0))
-                                .sticky_top(8.0)
-                                .stuck_shadow(shadow)
-                                .on_drawn_layout(|s: &mut Basic, r| s.drawn_y = r[1])
-                                .on_press(|s: &mut Basic| s.hits.push("hdr-0"))
+                                .pb(10.0)
                                 .child(
-                                    el().key("hdr-0-btn")
-                                        .w(60.0)
-                                        .h(20.0)
-                                        .on_press(|s: &mut Basic| s.hits.push("hdr-0-btn")),
+                                    col()
+                                        .key("hdr-0")
+                                        .w_full()
+                                        .h(30.0)
+                                        .fill(oklch(0.24, 0.02, 260.0))
+                                        .sticky_top(8.0)
+                                        .stuck_shadow(shadow)
+                                        .on_drawn_layout(|s: &mut Basic, r| s.drawn_y = r[1])
+                                        .on_press(|s: &mut Basic| s.hits.push("hdr-0"))
+                                        .child(
+                                            el().key("hdr-0-btn")
+                                                .w(60.0)
+                                                .h(20.0)
+                                                .on_press(|s: &mut Basic| s.hits.push("hdr-0-btn")),
+                                        ),
+                                )
+                                .child(
+                                    el().key("row-0")
+                                        .w_full()
+                                        .h(220.0)
+                                        .on_press(|s: &mut Basic| s.hits.push("row-0")),
                                 ),
                         )
-                        .child(el().key("row-0").w_full().h(220.0).on_press(|s: &mut Basic| s.hits.push("row-0"))),
-                )
-                // Section 1: 260..554, with both a top sticky header and a bottom sticky footer.
-                .child(
-                    col()
-                        .key("sec-1")
-                        .w_full()
-                        .child(el().key("hdr-1").w_full().h(30.0).fill(oklch(0.28, 0.02, 260.0)).sticky_top(8.0))
-                        .child(el().key("row-1").w_full().h(240.0))
-                        .child(el().key("ftr-1").w_full().h(24.0).fill(oklch(0.28, 0.02, 260.0)).sticky_bottom(6.0)),
-                )
-                .child(el().key("tail").w_full().h(300.0)),
-        ),
-    )
+                        // Section 1: 260..554, with both a top sticky header and a bottom sticky footer.
+                        .child(
+                            col()
+                                .key("sec-1")
+                                .w_full()
+                                .child(
+                                    el().key("hdr-1")
+                                        .w_full()
+                                        .h(30.0)
+                                        .fill(oklch(0.28, 0.02, 260.0))
+                                        .sticky_top(8.0),
+                                )
+                                .child(el().key("row-1").w_full().h(240.0))
+                                .child(
+                                    el().key("ftr-1")
+                                        .w_full()
+                                        .h(24.0)
+                                        .fill(oklch(0.28, 0.02, 260.0))
+                                        .sticky_bottom(6.0),
+                                ),
+                        )
+                        .child(el().key("tail").w_full().h(300.0)),
+                ),
+        )
 }
 
 #[test]
@@ -126,26 +151,40 @@ fn sticky_top_and_bottom_hold_push_out_hit_above_siblings_and_report_drawn_layou
 fn nested_scroll_viewports_stick_each_header_to_its_nearest_viewport() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().h_full().child(
-            col().key("outer").w(300.0).h(240.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col().w_full().child(
+            col()
+                .key("outer")
+                .w(300.0)
+                .h(240.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(
                     col()
-                        .key("outer-sec")
                         .w_full()
-                        .child(el().key("outer-hdr").w_full().h(28.0).sticky_top(0.0))
-                        .child(el().w_full().h(60.0))
                         .child(
-                            col().key("inner").w_full().h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                                col().w_full().child(
+                            col()
+                                .key("outer-sec")
+                                .w_full()
+                                .child(el().key("outer-hdr").w_full().h(28.0).sticky_top(0.0))
+                                .child(el().w_full().h(60.0))
+                                .child(
                                     col()
+                                        .key("inner")
                                         .w_full()
-                                        .child(el().key("inner-hdr").w_full().h(20.0).sticky_top(4.0))
-                                        .child(el().w_full().h(260.0)),
-                                ),
-                            ),
-                        )
-                        .child(el().w_full().h(300.0)),
+                                        .h(120.0)
+                                        .scroll(ScrollSpec { stick_bottom: false })
+                                        .child(
+                                            col()
+                                                .w_full()
+                                                .child(
+                                                    col()
+                                                        .w_full()
+                                                        .child(el().key("inner-hdr").w_full().h(20.0).sticky_top(4.0))
+                                                        .child(el().w_full().h(260.0)),
+                                                ),
+                                        ),
+                                )
+                                .child(el().w_full().h(300.0)),
+                        ),
                 ),
-            ),
         )
     }
 
@@ -179,30 +218,42 @@ struct CollapseApp {
 
 fn virtual_sections(_: &CollapseApp, _: &mut Cx<CollapseApp>) -> El {
     col().w_full().h_full().child(
-        col().key("scroll").w(320.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("list").w_full().growth(GrowthSpec::default()).virtual_rows(
-                8,
-                160.0,
-                |_: &CollapseApp, i| format!("sec-{i}").into(),
-                |s: &CollapseApp, i| {
-                    let collapsed = s.collapsed[i];
-                    let hdr_key = format!("hdr-{i}");
-                    let keep_key = hdr_key.clone();
-                    let mut sec = col().w_full().child(
-                        el().key(hdr_key).w_full().h(32.0).fill(oklch(0.25, 0.02, 260.0)).sticky_top(0.0).on_press_tx(
-                            move |s: &mut CollapseApp, tx: &mut Tx| {
-                                s.collapsed[i] = !s.collapsed[i];
-                                tx.keep_on_screen(&keep_key);
-                            },
-                        ),
-                    );
-                    if !collapsed {
-                        sec = sec.child(el().key(format!("body-{i}")).w_full().h(600.0));
-                    }
-                    sec
-                },
+        col()
+            .key("scroll")
+            .w(320.0)
+            .h(200.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                col()
+                    .key("list")
+                    .w_full()
+                    .growth(GrowthSpec::default())
+                    .virtual_rows(
+                        8,
+                        160.0,
+                        |_: &CollapseApp, i| format!("sec-{i}").into(),
+                        |s: &CollapseApp, i| {
+                            let collapsed = s.collapsed[i];
+                            let hdr_key = format!("hdr-{i}");
+                            let keep_key = hdr_key.clone();
+                            let mut sec = col().w_full().child(
+                                el().key(hdr_key)
+                                    .w_full()
+                                    .h(32.0)
+                                    .fill(oklch(0.25, 0.02, 260.0))
+                                    .sticky_top(0.0)
+                                    .on_press_tx(move |s: &mut CollapseApp, tx: &mut Tx| {
+                                        s.collapsed[i] = !s.collapsed[i];
+                                        tx.keep_on_screen(&keep_key);
+                                    }),
+                            );
+                            if !collapsed {
+                                sec = sec.child(el().key(format!("body-{i}")).w_full().h(600.0));
+                            }
+                            sec
+                        },
+                    ),
             ),
-        ),
     )
 }
 
@@ -229,9 +280,7 @@ fn virtual_rows_keep_stuck_header_on_screen_across_collapse_and_expand() {
         let h1 = find(&rt, "hdr-1");
         assert!((h1.rect[1] - 0.0).abs() < 0.5, "frame {step}: hdr-1 stayed at y=0 after collapse: {:?}", h1.rect);
     }
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     assert_eq!(find(&rt, "hdr-2").rect[1], 32.0, "sec-2 sits immediately below collapsed sec-1");
 
     // Click hdr-1 again to expand sec-1: hdr-1 stays at y=0 while its body opens below it.
@@ -253,12 +302,15 @@ struct Timeline {
 
 fn timeline_view(s: &Timeline, _: &mut Cx<Timeline>) -> El {
     let mut group = col().key("group").w_full().child(
-        el().key("group-hdr").w_full().h(30.0).fill(oklch(0.24, 0.02, 260.0)).sticky_top(0.0).on_press_tx(
-            |s: &mut Timeline, tx: &mut Tx| {
+        el().key("group-hdr")
+            .w_full()
+            .h(30.0)
+            .fill(oklch(0.24, 0.02, 260.0))
+            .sticky_top(0.0)
+            .on_press_tx(|s: &mut Timeline, tx: &mut Tx| {
                 s.collapsed = !s.collapsed;
                 tx.keep_on_screen("group-hdr");
-            },
-        ),
+            }),
     );
     if !s.collapsed {
         group = group.child(el().key("group-body").w_full().h(400.0));
@@ -273,12 +325,21 @@ fn timeline_view(s: &Timeline, _: &mut Cx<Timeline>) -> El {
     for i in 0..s.extra_rows {
         stack = stack.child(text(format!("line {i}")).key(format!("extra-{i}")).w_full().h(50.0));
     }
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: true }).child(stack));
+    let mut root = col().w_full().h_full().child(
+        col()
+            .key("scroll")
+            .w(300.0)
+            .h(200.0)
+            .scroll(ScrollSpec { stick_bottom: true })
+            .child(stack),
+    );
     if s.menu_open {
-        root = root.child(el().key("popover").w(100.0).h(40.0).anchored("group-hdr", Side::Bottom, Align::Start, 4.0));
+        root = root.child(
+            el().key("popover")
+                .w(100.0)
+                .h(40.0)
+                .anchored("group-hdr", Side::Bottom, Align::Start, 4.0),
+        );
     }
     root
 }
@@ -324,9 +385,7 @@ fn stick_bottom_growth_reveal_and_anchored_overlay_work_with_sticky_headers() {
     rt.frame(1.0 / 120.0);
 
     // The collapse now keeps its spring; let the end clamp land before appending.
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     // Because collapsing brought the scroll offset to `max` (10.0), `stick_bottom` is re-pinned:
     // appending new growth rows keeps the bottom in view!
     rt.update(|s, _| s.extra_rows = 2);
@@ -334,28 +393,31 @@ fn stick_bottom_growth_reveal_and_anchored_overlay_work_with_sticky_headers() {
         rt.frame(1.0 / 60.0);
     }
     let last = find(&rt, "extra-1");
-    assert!(
-        (last.rect[1] + last.rect[3] - 200.0).abs() < 1.0,
-        "stick_bottom followed new growth rows: {:?}",
-        last.rect
-    );
+    assert!((last.rect[1] + last.rect[3] - 200.0).abs() < 1.0, "stick_bottom followed new growth rows: {:?}", last.rect);
 }
 
 #[test]
 fn scroll_into_view_lands_row_clear_of_stuck_header() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().h_full().child(
-            col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col().w_full().child(
+            col()
+                .key("scroll")
+                .w(300.0)
+                .h(200.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(
                     col()
                         .w_full()
-                        .child(el().key("hdr").w_full().h(40.0).sticky_top(0.0))
-                        .child(el().key("r0").w_full().h(80.0))
-                        .child(el().key("r1").w_full().h(80.0))
-                        .child(el().key("r2").w_full().h(80.0))
-                        .child(el().key("r3").w_full().h(80.0)),
+                        .child(
+                            col()
+                                .w_full()
+                                .child(el().key("hdr").w_full().h(40.0).sticky_top(0.0))
+                                .child(el().key("r0").w_full().h(80.0))
+                                .child(el().key("r1").w_full().h(80.0))
+                                .child(el().key("r2").w_full().h(80.0))
+                                .child(el().key("r3").w_full().h(80.0)),
+                        ),
                 ),
-            ),
         )
     }
 
@@ -378,26 +440,19 @@ fn scroll_into_view_lands_row_clear_of_stuck_header() {
 #[test]
 fn keep_follows_drawn_motion_without_snapping_other_rows_and_scroll_cancels_it() {
     fn view(s: &bool, _: &mut Cx<bool>) -> El {
-        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("stack")
-                .w_full()
-                .growth(GrowthSpec::default())
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(col().key("stack").w_full().growth(GrowthSpec::default())
                 .child(el().key("before").w_full().h(if *s { 120.0 } else { 240.0 }))
                 .child(el().key("kept").w_full().h(30.0))
                 .child(el().key("other").w_full().h(if *s { 220.0 } else { 120.0 }))
-                .child(el().w_full().h(600.0)),
-        )
+                .child(el().w_full().h(600.0)))
     }
     let mut rt = Runtime::new(false, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 220.0));
     rt.frame(0.0);
     let y = find(&rt, "kept").rect[1];
-    rt.update(|s, tx| {
-        *s = true;
-        tx.keep_on_screen("stack/kept");
-    });
+    rt.update(|s, tx| { *s = true; tx.keep_on_screen("stack/kept"); });
     rt.frame(1.0 / 120.0);
     let h = find(&rt, "other").rect[3];
     assert!(h > 120.0 && h < 220.0, "unrelated growth keeps its spring: {h}");
@@ -419,38 +474,17 @@ fn keep_follows_drawn_motion_without_snapping_other_rows_and_scroll_cancels_it()
 
 #[test]
 fn live_viewport_and_ancestor_transforms_keep_header_and_overlay_together() {
-    struct S {
-        offset: rune::Live<[f32; 2]>,
-        scale: rune::Live<f32>,
-    }
+    struct S { offset: rune::Live<[f32; 2]>, scale: rune::Live<f32> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(
-                col().key("ancestor").size(300.0, 200.0).live_offset(&s.offset).live_scale(&s.scale).child(
-                    col()
-                        .key("scroll")
-                        .size(300.0, 200.0)
-                        .live_offset(&s.offset)
-                        .live_scale(&s.scale)
-                        .scroll(ScrollSpec { stick_bottom: false })
-                        .child(
-                            col()
-                                .w_full()
-                                .child(el().key("hdr").w_full().h(30.0).sticky_top(8.0))
-                                .child(el().w_full().h(600.0)),
-                        ),
-                ),
-            )
+        col().w_full().h_full()
+            .child(col().key("ancestor").size(300.0, 200.0).live_offset(&s.offset).live_scale(&s.scale)
+                .child(col().key("scroll").size(300.0, 200.0).live_offset(&s.offset).live_scale(&s.scale).scroll(ScrollSpec { stick_bottom: false })
+                    .child(col().w_full()
+                        .child(el().key("hdr").w_full().h(30.0).sticky_top(8.0))
+                        .child(el().w_full().h(600.0)))))
             .child(el().key("tip").size(60.0, 20.0).anchored("hdr", Side::Bottom, Align::Start, 4.0))
     }
-    let mut rt = Runtime::new(
-        S { offset: rune::Live::new([0.0, 0.0]), scale: rune::Live::new(1.0) },
-        view,
-        (500.0, 400.0),
-        Env::default(),
-    );
+    let mut rt = Runtime::new(S { offset: rune::Live::new([0.0, 0.0]), scale: rune::Live::new(1.0) }, view, (500.0, 400.0), Env::default());
     rt.frame(0.0);
     rt.wheel(100.0, 100.0, -100.0);
     rt.frame(0.0);
@@ -459,24 +493,17 @@ fn live_viewport_and_ancestor_transforms_keep_header_and_overlay_together() {
     rt.frame(1.0 / 120.0);
     let (h, v, tip) = (find(&rt, "hdr"), find(&rt, "scroll"), find(&rt, "tip"));
     assert!((h.rect[1] - v.rect[1] - 8.0 * 0.8 * 0.8).abs() < 0.05, "{h:?} {v:?}");
-    assert!(
-        (tip.rect[1] - h.rect[1] - h.rect[3] - 4.0).abs() < 0.05,
-        "overlay tracks drawn header: {:?} {:?}",
-        tip.rect,
-        h.rect
-    );
+    assert!((tip.rect[1] - h.rect[1] - h.rect[3] - 4.0).abs() < 0.05, "overlay tracks drawn header: {:?} {:?}", tip.rect, h.rect);
 }
 
 #[test]
 fn inert_sticky_passes_input_and_focus_through_and_tooltips_follow_drawn_rect() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .w_full()
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(col().w_full()
                 .child(el().key("hdr").w_full().h(30.0).sticky_top(0.0).help("header").focusable(true))
                 .child(el().key("inert").absolute(0.0, 0.0).size(300.0, 30.0).sticky_top(0.0).inert().focusable(true))
-                .child(el().w_full().h(600.0)),
-        )
+                .child(el().w_full().h(600.0)))
     }
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
@@ -498,12 +525,10 @@ fn inert_sticky_passes_input_and_focus_through_and_tooltips_follow_drawn_rect() 
 #[test]
 fn sticky_without_vertical_viewport_is_a_no_op() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().size(300.0, 200.0).scroll_x().child(
-            col()
-                .w(600.0)
+        col().size(300.0, 200.0).scroll_x()
+            .child(col().w(600.0)
                 .child(el().key("top").size(50.0, 30.0).sticky_top(20.0))
-                .child(el().key("bottom").size(50.0, 30.0).sticky_bottom(20.0)),
-        )
+                .child(el().key("bottom").size(50.0, 30.0).sticky_bottom(20.0)))
     }
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
@@ -561,10 +586,14 @@ fn reveal_growth_view(s: &RevealGrowth, _: &mut Cx<RevealGrowth>) -> El {
             stack = stack.child(build_row(s, i));
         }
     }
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: s.stick_bottom }).child(stack))
+    col().w_full().h_full().child(
+        col()
+            .key("scroll")
+            .w(300.0)
+            .h(200.0)
+            .scroll(ScrollSpec { stick_bottom: s.stick_bottom })
+            .child(stack),
+    )
 }
 
 fn run_reveal_growth(init: RevealGrowth) {
@@ -596,10 +625,7 @@ fn run_reveal_growth(init: RevealGrowth) {
         if let (Some(k), Some(was)) = (init.keep, kept_was) {
             assert!((find(&rt, k).rect[1] - was).abs() < 0.05, "instant keep lands in one frame: {init:?}");
         } else {
-            assert!(
-                r3[1] >= -0.05 && (r3[1] + r3[3] - 200.0).abs() < 0.05,
-                "instant reveal lands in one frame: {init:?} {r3:?}"
-            );
+            assert!(r3[1] >= -0.05 && (r3[1] + r3[3] - 200.0).abs() < 0.05, "instant reveal lands in one frame: {init:?} {r3:?}");
         }
         // An instant scroll holds hover for two frames at 60 Hz, as dev's countdown did, without
         // drawing anything: the hold asks for one frame when it ends.
@@ -650,7 +676,10 @@ fn run_reveal_growth(init: RevealGrowth) {
     if let (Some(k), Some(was)) = (init.keep, kept_was) {
         assert!((find(&rt, k).rect[1] - was).abs() < 0.5, "kept {k} stayed at {was}: {:?}", find(&rt, k).rect);
     } else {
-        assert!(r3[1] >= -0.05 && (r3[1] + r3[3] - 200.0).abs() < 0.5, "final scroll reveals grown r3: {r3:?}");
+        assert!(
+            r3[1] >= -0.05 && (r3[1] + r3[3] - 200.0).abs() < 0.5,
+            "final scroll reveals grown r3: {r3:?}"
+        );
     }
 }
 
@@ -694,10 +723,9 @@ fn reveal_then_insert_view(s: &RevealThenInsert, _: &mut Cx<RevealThenInsert>) -
         let h = if i == 1 && s.expanded { 120.0 } else { 40.0 };
         stack = stack.child(el().key(format!("r{i}")).w_full().h(h).streaming(s.stick_bottom && i + 1 == s.rows));
     }
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w(300.0).h(400.0).scroll(ScrollSpec { stick_bottom: s.stick_bottom }).child(stack))
+    col().w_full().h_full().child(
+        col().key("scroll").w(300.0).h(400.0).scroll(ScrollSpec { stick_bottom: s.stick_bottom }).child(stack),
+    )
 }
 
 #[test]
@@ -705,12 +733,7 @@ fn rows_entering_while_a_reveal_follows_its_row_land_at_full_height() {
     // A reveal outlives its commit while the viewport's springs run. A later commit's new rows
     // land at full height, as they do in a reader's virtual list with no reveal, while the row
     // the reveal follows keeps growing.
-    let mut rt = Runtime::new(
-        RevealThenInsert { rows: 3, expanded: false, stick_bottom: false },
-        reveal_then_insert_view,
-        (300.0, 400.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(RevealThenInsert { rows: 3, expanded: false, stick_bottom: false }, reveal_then_insert_view, (300.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, tx| {
         s.expanded = true;
@@ -731,12 +754,7 @@ fn rows_entering_while_a_reveal_follows_its_row_land_at_full_height() {
 
     // A `stick_bottom` timeline whose reveal is at the tail stays pinned across a later commit:
     // a new row appended while an earlier row still grows springs from zero and carries the end.
-    let mut rt = Runtime::new(
-        RevealThenInsert { rows: 3, expanded: false, stick_bottom: true },
-        reveal_then_insert_view,
-        (300.0, 400.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(RevealThenInsert { rows: 3, expanded: false, stick_bottom: true }, reveal_then_insert_view, (300.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, tx| {
         s.expanded = true;
@@ -752,9 +770,15 @@ fn rows_entering_while_a_reveal_follows_its_row_land_at_full_height() {
     let r1 = find(&rt, "r1").rect[3];
     let r3 = find(&rt, "r3").rect;
     assert!(r1 > growing && r1 < 119.5, "r1 keeps growing: {growing} -> {r1}");
-    assert!(r3[3] > 0.1 && r3[3] < 20.0, "new tail row grows from zero on its spring: {r3:?}");
+    // r3 is a streaming tail row on the C^2 jerk-limited climb: frame 1 at 120 Hz starts softly
+    // from zero (~0.08 pt) and keeps accelerating while the pinned timeline follows its bottom.
+    assert!(r3[3] > 0.0 && r3[3] < 20.0, "new tail row grows from zero on its climb: {r3:?}");
     assert!((r3[1] + r3[3] - 400.0).abs() < 0.5, "the timeline follows the new tail row: {r3:?}");
-    for _ in 0..120 {
+    rt.frame(1.0 / 120.0);
+    let r3_next = find(&rt, "r3").rect;
+    assert!(r3_next[3] > r3[3] && r3_next[3] < 20.0, "new tail row keeps growing: {r3:?} -> {r3_next:?}");
+    assert!((r3_next[1] + r3_next[3] - 400.0).abs() < 0.5, "the timeline keeps following the new tail row: {r3_next:?}");
+    for _ in 0..240 {
         rt.frame(1.0 / 120.0);
     }
     let r3 = find(&rt, "r3").rect;

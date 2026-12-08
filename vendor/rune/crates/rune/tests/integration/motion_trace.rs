@@ -33,18 +33,13 @@ fn trace_names_channels_and_events_match_motion_lint() {
     assert_eq!(named["host"], "pill");
     assert_eq!(named["cls"], "gpui");
     assert!(lines[1]["m"].as_array().unwrap().iter().any(|m| m["nm"] == "90"));
-    assert_eq!(
-        lines[1]["cm"],
-        json!([
-            {"id": 1, "name": "shell.width", "kind": "position"},
-            {"id": 2, "name": "phase:recording", "kind": "phase"},
-        ])
-    );
+    assert_eq!(lines[1]["cm"], json!([
+        {"id": 1, "name": "shell.width", "kind": "position"},
+        {"id": 2, "name": "phase:recording", "kind": "phase"},
+    ]));
     assert_eq!(lines[1]["c"], json!([[1, 100.1235], [2, 1]]));
     assert_eq!(lines[1]["ev"], json!(["lab:\"Start\\n\""]));
-    for field in ["m", "cm", "c", "ev"] {
-        assert!(lines[2][field].is_null(), "duplicate {field}");
-    }
+    for field in ["m", "cm", "c", "ev"] { assert!(lines[2][field].is_null(), "duplicate {field}"); }
     assert_eq!(lines[3]["m"][0]["id"], id);
     assert_eq!(lines[3]["m"][0]["nm"], "chip:Region");
     assert_eq!(lines[3]["c"], json!([[1, 120]]));

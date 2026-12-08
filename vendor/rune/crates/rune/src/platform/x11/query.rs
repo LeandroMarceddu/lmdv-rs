@@ -66,7 +66,7 @@ impl<C> QueryCache<C> {
 
 /// Maps an `x11rb` query result into `QueryOutcome`: X11 protocol errors and missing extensions
 /// leave the connection healthy, while transport errors mean the connection must be dropped.
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 pub(crate) fn classify_reply<T>(result: Result<Option<T>, x11rb::errors::ReplyError>) -> QueryOutcome<T> {
     use x11rb::errors::{ConnectionError, ReplyError};
     match result {
@@ -81,7 +81,7 @@ pub(crate) fn classify_reply<T>(result: Result<Option<T>, x11rb::errors::ReplyEr
 /// Maps an `x11rb` result that may also allocate an XID into `QueryOutcome`: X11 protocol
 /// errors and missing extensions leave the connection healthy, while transport errors or an
 /// exhausted XID range mean the connection must be dropped.
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 pub(crate) fn classify_reply_or_id<T>(result: Result<Option<T>, x11rb::errors::ReplyOrIdError>) -> QueryOutcome<T> {
     use x11rb::errors::{ConnectionError, ReplyOrIdError};
     match result {
@@ -93,14 +93,14 @@ pub(crate) fn classify_reply_or_id<T>(result: Result<Option<T>, x11rb::errors::R
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 pub(super) struct X11Connection {
     pub(super) connection: x11rb::rust_connection::RustConnection,
     pub(super) screen: usize,
     pub(super) root: u32,
 }
 
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 impl X11Connection {
     fn connect() -> Option<Self> {
         use x11rb::connection::Connection as _;
@@ -116,14 +116,43 @@ impl X11Connection {
     }
 }
 
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 static SHARED: QueryCache<X11Connection> = QueryCache::new();
 
 /// Runs one X11 request on the process's shared lazily-opened X11 connection, dropping and
 /// reconnecting once on a transport error.
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 pub(super) fn with_connection<T>(run: impl FnMut(&X11Connection) -> QueryOutcome<T>) -> Option<T> {
     SHARED.query(X11Connection::connect, run)
+}
+
+/// Reads the desktop's horizontal LCD subpixel order from X11 XSETTINGS (`Xft/RGBA`), falling
+/// back to the root window's `RESOURCE_MANAGER` database (`Xft.rgba`).
+#[cfg(x11)]
+pub(crate) fn subpixel_order(screen: Option<usize>) -> Option<crate::text::SubpixelOrder> {
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
+    with_connection(|q| {
+        let Some(info) = q.screen_info(screen) else { return QueryOutcome::NoAnswer };
+        let screen_idx = screen.unwrap_or(q.screen);
+        let root = info.root;
+        let query = || -> Result<Option<crate::text::SubpixelOrder>, x11rb::errors::ReplyError> {
+            let sel_name = format!("_XSETTINGS_S{screen_idx}");
+            let sel_atom = q.connection.intern_atom(true, sel_name.as_bytes())?.reply()?.atom;
+            let prop_atom = q.connection.intern_atom(true, b"_XSETTINGS_SETTINGS")?.reply()?.atom;
+            if sel_atom != x11rb::NONE && prop_atom != x11rb::NONE {
+                let owner = q.connection.get_selection_owner(sel_atom)?.reply()?.owner;
+                if owner != x11rb::NONE {
+                    let reply = q.connection.get_property(false, owner, prop_atom, AtomEnum::ANY, 0, 1 << 16)?.reply()?;
+                    if let Some(order) = crate::text::subpixel::parse_xsettings_rgba(&reply.value) {
+                        return Ok(Some(order));
+                    }
+                }
+            }
+            let reply = q.connection.get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 16)?.reply()?;
+            Ok(crate::text::subpixel::parse_xft_rgba(&String::from_utf8_lossy(&reply.value)))
+        };
+        classify_reply(query())
+    })
 }
 
 #[cfg(test)]

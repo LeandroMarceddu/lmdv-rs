@@ -7,14 +7,19 @@
 //! early-use outcome, and idle poll count runs in headless native tests.
 #![cfg_attr(not(test), allow(dead_code))]
 
+use std::time::Duration;
 use crate::machine::{Attempt, Effects, Seq};
 use crate::time::Instant;
-use std::time::Duration;
 
 /// Interval between non-blocking `COMPLETION_STATUS_KHR` polls while WebGL2 links are in flight.
 pub(crate) const GL_LINK_POLL_INTERVAL: Duration = Duration::from_millis(8);
 /// Maximum time to wait for deferred WebGL2 shader links before falling back to CPU or failing.
-pub(crate) const GL_LINK_TIMEOUT: Duration = Duration::from_secs(5);
+///
+/// Cold-cache Chrome/Edge ANGLE over D3D11 takes ~19 s to link Rune's shader on first visit
+/// (#2819), so 60 s leaves headroom for slower machines while still bounding a wedged driver.
+/// Warm-cache links, shader rejections, context losses, and page quits still settle immediately
+/// without waiting for this ceiling.
+pub(crate) const GL_LINK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Which uber shader variant's deferred links are currently in flight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +49,11 @@ pub(crate) enum GlLinkState {
     #[default]
     Idle,
     /// Waiting for `phase`'s deferred links to finish; one timer is armed for `attempt`.
-    Polling { attempt: Attempt, phase: LinkPhase, deadline: Instant },
+    Polling {
+        attempt: Attempt,
+        phase: LinkPhase,
+        deadline: Instant,
+    },
     /// Windfoil's deferred link failed; waiting for the caller to submit Classic's deferred build.
     AwaitingClassic,
     /// Every deferred link completed without error; the prebuilt renderer is ready to deliver.
@@ -88,39 +97,63 @@ pub(crate) enum GlLinkEffect {
 
 impl GlLinkState {
     /// True while a poll timer is armed for pending links.
+    #[cfg(test)]
     pub(crate) fn is_polling(&self) -> bool {
         matches!(self, Self::Polling { .. })
     }
 
-    pub(crate) fn step(&mut self, seq: &mut Seq, event: GlLinkEvent) -> Effects<GlLinkEffect> {
+    pub(crate) fn step(
+        &mut self,
+        seq: &mut Seq,
+        event: GlLinkEvent,
+    ) -> Effects<GlLinkEffect> {
         match (&*self, event) {
-            (Self::Idle, GlLinkEvent::Submitted { phase, pending, now })
-            | (Self::AwaitingClassic, GlLinkEvent::Submitted { phase: phase @ LinkPhase::Classic, pending, now }) => {
+            (
+                Self::Idle,
+                GlLinkEvent::Submitted { phase, pending, now },
+            )
+            | (
+                Self::AwaitingClassic,
+                GlLinkEvent::Submitted { phase: phase @ LinkPhase::Classic, pending, now },
+            ) => {
                 if pending == 0 {
                     *self = Self::Ready;
                     Effects::one(GlLinkEffect::Deliver)
                 } else {
                     let attempt = seq.next();
-                    *self = Self::Polling { attempt, phase, deadline: now + GL_LINK_TIMEOUT };
-                    Effects::one(GlLinkEffect::SchedulePoll { attempt, delay: Duration::ZERO })
+                    *self = Self::Polling {
+                        attempt,
+                        phase,
+                        deadline: now + GL_LINK_TIMEOUT,
+                    };
+                    Effects::one(GlLinkEffect::SchedulePoll {
+                        attempt,
+                        delay: Duration::ZERO,
+                    })
                 }
             }
             (Self::Idle, GlLinkEvent::SubmitFailed { phase: LinkPhase::Windfoil, .. }) => {
                 *self = Self::AwaitingClassic;
                 Effects::one(GlLinkEffect::BuildClassic)
             }
-            (Self::Idle | Self::AwaitingClassic, GlLinkEvent::SubmitFailed { phase: LinkPhase::Classic, reason }) => {
+            (
+                Self::Idle | Self::AwaitingClassic,
+                GlLinkEvent::SubmitFailed { phase: LinkPhase::Classic, reason },
+            ) => {
                 *self = Self::Failed { reason: reason.clone() };
                 Effects::one(GlLinkEffect::Fail(reason))
             }
-            (Self::Polling { attempt: expected, phase, deadline }, GlLinkEvent::PollDue { attempt, now, outcome })
-                if *expected == attempt =>
-            {
+            (
+                Self::Polling { attempt: expected, phase, deadline },
+                GlLinkEvent::PollDue { attempt, now, outcome },
+            ) if *expected == attempt => {
                 let phase = *phase;
                 let deadline = *deadline;
                 if outcome.context_lost {
                     *self = Self::ContextLost;
-                    Effects::one(GlLinkEffect::Fail("WebGL2 context lost while compiling shaders".into()))
+                    Effects::one(GlLinkEffect::Fail(
+                        "WebGL2 context lost while compiling shaders".into(),
+                    ))
                 } else if let Some(why) = outcome.error {
                     match phase {
                         LinkPhase::Windfoil => {
@@ -138,7 +171,9 @@ impl GlLinkState {
                     Effects::one(GlLinkEffect::Deliver)
                 } else if now >= deadline {
                     *self = Self::TimedOut;
-                    Effects::one(GlLinkEffect::Fail("WebGL2 shader compilation timed out".into()))
+                    Effects::one(GlLinkEffect::Fail(
+                        "WebGL2 shader compilation timed out".into(),
+                    ))
                 } else {
                     let next = seq.next();
                     let remaining = deadline.saturating_duration_since(now);

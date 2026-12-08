@@ -17,8 +17,11 @@ pub(super) const LOOP: f32 = 1.8;
 const DIM: f64 = 0.2;
 /// The trail's ease-in-out fade over 48% of the loop, sampled every 4%, from a level below the head's.
 const FADE: [f64; 13] = [1.0, 0.987, 0.934, 0.812, 0.599, 0.384, 0.238, 0.143, 0.081, 0.041, 0.017, 0.004, 0.0];
-/// Wakes while only spinners move: a display's rate, as the compositor runs Desktop's.
-const FPS: f32 = 60.0;
+/// Samples on every display frame (120 Hz on ProMotion), as the browser composites Desktop's
+/// dots, whether or not anything else moves. A fixed timer stepped unevenly against the display
+/// and changed rate whenever other motion started or stopped. Only painted, visible spinners
+/// keep the display link running, through the runtime's loop-only step.
+const FPS: f32 = Cycle::DISPLAY_RATE;
 
 /// One dot in the 16-unit box: where it sits, its opacity under reduced motion (the sweep frozen
 /// a fifth of the way in) and, unless it's the steady centre, its loop.
@@ -39,8 +42,7 @@ type Stops = Vec<(f64, f64)>;
 
 fn layout() -> Vec<Dot> {
     let trail = trail();
-    let cells: Vec<(i32, i32)> =
-        (0..SPAN * SPAN).map(|i| (i % SPAN - (SPAN - 1) / 2, i / SPAN - (SPAN - 1) / 2)).collect();
+    let cells: Vec<(i32, i32)> = (0..SPAN * SPAN).map(|i| (i % SPAN - (SPAN - 1) / 2, i / SPAN - (SPAN - 1) / 2)).collect();
     let steady = |c: (i32, i32)| c == (0, 0);
     let ring = |(gx, gy): (i32, i32)| gx.abs().max(gy.abs());
     // Each dot's shape depends on how far it sits from its neighbours on its ring, in loop fractions.
@@ -50,8 +52,7 @@ fn layout() -> Vec<Dot> {
             if steady(c) {
                 return None;
             }
-            let others: Vec<f64> =
-                cells.iter().filter(|&&o| o != c && !steady(o) && ring(o) == ring(c)).map(|&o| angle(o)).collect();
+            let others: Vec<f64> = cells.iter().filter(|&&o| o != c && !steady(o) && ring(o) == ring(c)).map(|&o| angle(o)).collect();
             let behind = others.iter().map(|&o| frac(angle(c) - o)).fold(f64::INFINITY, f64::min);
             let ahead = others.iter().map(|&o| frac(o - angle(c))).fold(f64::INFINITY, f64::min);
             Some((round(behind), round(ahead)))
@@ -63,15 +64,11 @@ fn layout() -> Vec<Dot> {
             unique.push(*key);
         }
     }
-    let shapes: Vec<Stops> =
-        unique.iter().map(|&(behind, ahead)| head_stops(&trail, behind * 100.0, ahead * 100.0)).collect();
+    let shapes: Vec<Stops> = unique.iter().map(|&(behind, ahead)| head_stops(&trail, behind * 100.0, ahead * 100.0)).collect();
     let frames: Vec<&'static [(f32, f32)]> = shapes
         .iter()
         .map(|stops| {
-            let frames: Vec<(f32, f32)> = stops
-                .iter()
-                .map(|&(percent, level)| ((round(percent) / 100.0) as f32, round(DIM + (1.0 - DIM) * level) as f32))
-                .collect();
+            let frames: Vec<(f32, f32)> = stops.iter().map(|&(percent, level)| ((round(percent) / 100.0) as f32, round(DIM + (1.0 - DIM) * level) as f32)).collect();
             &*Box::leak(frames.into_boxed_slice())
         })
         .collect();
@@ -91,13 +88,7 @@ fn layout() -> Vec<Dot> {
                 still,
                 // Every dot shares one loop on the wall clock, so all spinners on screen stay in
                 // phase (`syncSpinPhase`); a dot lights `at` of the way around.
-                cycle: key.map(|_| Cycle {
-                    period: LOOP,
-                    phase: round(at) as f32,
-                    stops: frames[shape],
-                    still,
-                    fps: FPS,
-                }),
+                cycle: key.map(|_| Cycle { period: LOOP, phase: round(at) as f32, stops: frames[shape], still, fps: FPS }),
             }
         })
         .collect()

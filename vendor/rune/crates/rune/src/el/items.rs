@@ -108,7 +108,10 @@ impl El {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn virtual_items(mut self, source: Rc<dyn VirtualItems>) -> Self {
-        assert!(self.children.is_empty(), "`.virtual_items(..)` builds its own items; it takes no children");
+        assert!(
+            self.children.is_empty(),
+            "`.virtual_items(..)` builds its own items; it takes no children"
+        );
         self.cold_mut().virtual_items = Some(source);
         self.flags.set(ElFlags::HAS_VIRTUAL, true);
         #[cfg(debug_assertions)]
@@ -118,3 +121,5 @@ impl El {
         self
     }
 }
+
+

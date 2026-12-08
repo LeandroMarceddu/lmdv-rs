@@ -27,9 +27,8 @@ struct List {
 
 fn rows() -> El {
     (0..ROWS).fold(col().w_full(), |c, i| {
-        c.child(row().key(format!("r{i}")).w_full().h(28.0).px(12.0).center_y().fill(Color::WHITE.alpha(0.04)).child(
-            text(format!("row {i}: the quick brown fox jumps over the lazy dog")).font(TextStyle::new(12.0, 400.0)),
-        ))
+        c.child(row().key(format!("r{i}")).w_full().h(28.0).px(12.0).center_y().fill(Color::WHITE.alpha(0.04))
+            .child(text(format!("row {i}: the quick brown fox jumps over the lazy dog")).font(TextStyle::new(12.0, 400.0))))
     })
 }
 
@@ -38,21 +37,14 @@ fn view(s: &List, cx: &mut Cx<List>) -> El {
     if let Some(v) = &s.video {
         content = content.child(el().h(100.0)).child(el().key("clip").size(320.0, 180.0).video(v, SurfaceFit::Fit));
     }
-    let list = col()
-        .key("list")
-        .w_full()
-        .h(SIZE.1 - 40.0)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .child(content.child(rows()));
+    let list = col().key("list").w_full().h(SIZE.1 - 40.0).scroll(ScrollSpec { stick_bottom: false }).child(content.child(rows()));
     let mut root = col().w_full().h_full().child(list);
     if s.video.is_none() {
         let r20 = cx.layout("r20").map_or(-1.0, |r| r[1]);
         root = root.child(
-            row().w_full().h(40.0).child(text(format!("r20 at {r20}")).font(TextStyle::new(12.0, 400.0))).child(
-                memo::memo("r10-label", 0, || {
-                    text(format!("r10 {:?}", memo::layout("r10"))).font(TextStyle::new(12.0, 400.0))
-                }),
-            ),
+            row().w_full().h(40.0)
+                .child(text(format!("r20 at {r20}")).font(TextStyle::new(12.0, 400.0)))
+                .child(memo::memo("r10-label", 0, || text(format!("r10 {:?}", memo::layout("r10"))).font(TextStyle::new(12.0, 400.0)))),
         );
     }
     root
@@ -68,11 +60,7 @@ fn sample(video: bool) -> Vec<f64> {
         v
     });
     let mut rt = Runtime::new(List { video }, view, SIZE, Env::new(true, 2.0));
-    for _ in 0..240 {
-        if !rt.frame(1.0 / 120.0) {
-            break;
-        }
-    }
+    for _ in 0..240 { if !rt.frame(1.0 / 120.0) { break; } }
     let commits0 = rt.stats.commits;
     let mut cpu = Vec::with_capacity(FRAMES);
     let mut allocations = 0.0;
@@ -94,17 +82,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let samples: usize = value("--samples").map_or(9, |s| s.parse().expect("--samples N"));
-    if cfg!(debug_assertions) {
-        eprintln!("scroll_commits: debug build; time a --profile perf build");
-    }
+    if cfg!(debug_assertions) { eprintln!("scroll_commits: debug build; time a --profile perf build"); }
     let mut rows = [Vec::new(), Vec::new()];
     // One warm-up of each, then alternate so heat and caches favour neither scenario.
     for s in 0..=samples {
         for video in if s % 2 == 0 { [false, true] } else { [true, false] } {
             let row = sample(video);
-            if s > 0 {
-                rows[video as usize].push(row);
-            }
+            if s > 0 { rows[video as usize].push(row); }
         }
     }
     for (video, rows) in rows.iter().enumerate() {
@@ -113,11 +97,7 @@ fn main() {
             let mut v: Vec<f64> = rows.iter().map(|r| r[m]).collect();
             v.sort_by(f64::total_cmp);
             let p95 = v[((v.len() - 1) as f64 * 0.95).round() as usize];
-            println!(
-                "METRIC scenario={scenario} metric={name} median={:.4} p95={p95:.4} n={}",
-                v[v.len() / 2],
-                v.len()
-            );
+            println!("METRIC scenario={scenario} metric={name} median={:.4} p95={p95:.4} n={}", v[v.len() / 2], v.len());
         }
     }
 }

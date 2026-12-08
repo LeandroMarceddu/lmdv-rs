@@ -11,8 +11,7 @@ use crate::time::Instant;
 /// The budget in ms, when `RUNE_COMMIT_BUDGET_MS` sets one.
 fn budget() -> Option<f64> {
     static BUDGET: OnceLock<Option<f64>> = OnceLock::new();
-    *BUDGET
-        .get_or_init(|| rune_core::env::var("RUNE_COMMIT_BUDGET_MS")?.trim().parse::<f64>().ok().filter(|ms| *ms > 0.0))
+    *BUDGET.get_or_init(|| rune_core::env::var("RUNE_COMMIT_BUDGET_MS")?.trim().parse::<f64>().ok().filter(|ms| *ms > 0.0))
 }
 
 #[inline(always)]
@@ -46,13 +45,9 @@ pub(crate) struct Commit(Option<(Instant, bool)>);
 impl Commit {
     #[inline(always)]
     pub(crate) fn start() -> Commit {
-        if !on() {
-            return Commit(None);
-        }
+        if !on() { return Commit(None); }
         let outer = DEPTH.replace(DEPTH.get() + 1) == 0;
-        if outer {
-            TIMES.set([0.0; PHASES]);
-        }
+        if outer { TIMES.set([0.0; PHASES]); }
         Commit(Some((crate::time::now(), outer)))
     }
 
@@ -63,9 +58,7 @@ impl Commit {
         DEPTH.set(DEPTH.get() - 1);
         let Some(budget) = budget().filter(|_| outer) else { return };
         let total = start.elapsed().as_secs_f64() * 1000.0;
-        if total <= budget {
-            return;
-        }
+        if total <= budget { return; }
         let now = crate::time::now();
         let left_out = match PRINTED.get() {
             Some((at, n)) if now.duration_since(at).as_secs_f64() < 1.0 => {
@@ -89,14 +82,8 @@ pub(crate) fn report(total: f64, budget: f64, times: [f64; PHASES], why: u16, le
     let mut line = format!(
         "rune: commit took {total:.1} ms, over RUNE_COMMIT_BUDGET_MS={budget}: view {view:.1}, layout {layout:.1} (text {text:.1}), apply {apply:.1} ms"
     );
-    if let Some((name, ms)) = top {
-        line += &format!("; most in {name} ({:.0}%)", 100.0 * ms / total);
-    }
-    if !why.is_empty() {
-        line += &format!("; committed for {}", why.join(", "));
-    }
-    if left_out > 0 {
-        line += &format!(" ({left_out} more over budget since the last line)");
-    }
+    if let Some((name, ms)) = top { line += &format!("; most in {name} ({:.0}%)", 100.0 * ms / total); }
+    if !why.is_empty() { line += &format!("; committed for {}", why.join(", ")); }
+    if left_out > 0 { line += &format!(" ({left_out} more over budget since the last line)"); }
     line
 }

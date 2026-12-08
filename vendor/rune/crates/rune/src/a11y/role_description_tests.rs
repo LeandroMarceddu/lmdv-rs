@@ -5,12 +5,13 @@ use accesskit::Role;
 use serde_json::Value;
 
 use crate::runtime::web_a11y::A11yMirror;
-use crate::{AccessibilityLink, Cx, El, Env, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, row, text, text_input};
+use crate::{
+    AccessibilityLink, Cx, El, Env, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, row, text,
+    text_input,
+};
 
 fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    if v["key"] == key {
-        return Some(v);
-    }
+    if v["key"] == key { return Some(v); }
     v["children"].as_array()?.iter().find_map(|c| find(c, key))
 }
 
@@ -25,74 +26,61 @@ fn role_description_reaches_accesskit_json_and_ignores_roleless_or_empty_element
     }
 
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        col()
-            .w_full()
-            .gap(4.0)
+        col().w_full().gap(4.0)
             // Valid semantic roles.
             .child(
-                el().key("card")
-                    .role("article")
-                    .label("Row one")
-                    .focusable(true)
-                    .role_description("card")
-                    .size(200.0, 24.0)
+                el().key("card").role("article").label("Row one").focusable(true)
+                    .role_description("card").size(200.0, 24.0)
                     .child(text("Row one")),
             )
             .child(
-                row()
-                    .key("chip")
-                    .role("button")
-                    .label("Today")
+                row().key("chip").role("button").label("Today")
                     .role_description_static("divider")
                     .size(100.0, 24.0)
                     .on_press(|_: &mut Scene| {})
                     .child(text("Today")),
             )
             .child(
-                row()
-                    .key("implicit-btn")
-                    .label("Jump")
+                row().key("implicit-btn").label("Jump")
                     .role_description("separator chip")
                     .size(100.0, 24.0)
                     .on_press(|_: &mut Scene| {})
                     .child(text("Jump")),
             )
             .child(
-                col().key("explicit-group").role("group").label("Slide 1").role_description("slide").size(200.0, 24.0),
+                col().key("explicit-group").role("group").label("Slide 1")
+                    .role_description("slide").size(200.0, 24.0),
             )
             .child(
-                col()
-                    .key("unlabelled-group")
-                    .role("group")
-                    .role_description_static("unlabelled slide")
-                    .size(200.0, 24.0),
+                col().key("unlabelled-group").role("group")
+                    .role_description_static("unlabelled slide").size(200.0, 24.0),
             )
-            .child(col().key("region-slide").role("region").label("Intro").role_description("slide").size(200.0, 24.0))
-            .child(text("Chapter 1").key("heading").role("heading").level(2).role_description("chapter title"))
             .child(
-                row()
-                    .key("ext-link")
-                    .href("https://example.com")
-                    .role_description("external link")
-                    .size(120.0, 20.0)
+                col().key("region-slide").role("region").label("Intro")
+                    .role_description("slide").size(200.0, 24.0),
+            )
+            .child(
+                text("Chapter 1").key("heading").role("heading").level(2)
+                    .role_description("chapter title"),
+            )
+            .child(
+                row().key("ext-link").href("https://example.com")
+                    .role_description("external link").size(120.0, 20.0)
                     .child(text("Docs")),
             )
-            .child(el().key("spark").role("image").label("CPU").role_description("sparkline").size(60.0, 20.0))
             .child(
-                el().key("progress")
-                    .role("progressbar")
-                    .label("Upload")
-                    .range_value(0.5, 0.0, 1.0)
-                    .role_description("step meter")
+                el().key("spark").role("image").label("CPU")
+                    .role_description("sparkline").size(60.0, 20.0),
+            )
+            .child(
+                el().key("progress").role("progressbar").label("Upload")
+                    .range_value(0.5, 0.0, 1.0).role_description("step meter")
                     .size(100.0, 10.0),
             )
             .child(
                 text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .key("cmd")
-                    .label("Command")
-                    .role_description("command bar")
-                    .size(180.0, 24.0)
+                    .single_line().key("cmd").label("Command")
+                    .role_description("command bar").size(180.0, 24.0)
                     .on_edit(|s: &mut Scene| &mut s.edit),
             )
             // Ignored: elements with no accessible role, omitted roles, unknown roles, or blank text.
@@ -101,11 +89,8 @@ fn role_description_reaches_accesskit_json_and_ignores_roleless_or_empty_element
             .child(el().key("plain-labelled").label("Box").role_description("ignored").size(10.0, 10.0))
             .child(el().key("plain-focusable").focusable(true).role_description("ignored").size(10.0, 10.0))
             .child(
-                col()
-                    .key("plain-scroll")
-                    .scroll(ScrollSpec::default())
-                    .role_description("ignored")
-                    .size(100.0, 40.0)
+                col().key("plain-scroll").scroll(ScrollSpec::default())
+                    .role_description("ignored").size(100.0, 40.0)
                     .child(el().size(100.0, 80.0)),
             )
             .child(el().key("role-none").role("none").role_description("ignored").size(10.0, 10.0))
@@ -114,20 +99,14 @@ fn role_description_reaches_accesskit_json_and_ignores_roleless_or_empty_element
             .child(el().key("role-unknown").role("made-up").role_description("ignored").size(10.0, 10.0))
             .child(el().key("blank-rd").role("article").role_description("   ").size(10.0, 10.0))
             .child(
-                el().key("cleared-rd")
-                    .role("article")
-                    .role_description("card")
-                    .role_description_static("")
-                    .size(10.0, 10.0),
+                el().key("cleared-rd").role("article").role_description("card")
+                    .role_description_static("").size(10.0, 10.0),
             )
     }
 
     assert!(el().cold.is_empty());
     assert!(el().role_description("").cold.is_empty(), "empty role_description allocates no cold storage");
-    assert!(
-        el().role_description_static("   ").cold.is_empty(),
-        "whitespace role_description_static allocates no cold storage"
-    );
+    assert!(el().role_description_static("   ").cold.is_empty(), "whitespace role_description_static allocates no cold storage");
 
     let mut rt = Runtime::new(Scene { edit: TextEdit::default() }, view, (400.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -157,16 +136,7 @@ fn role_description_reaches_accesskit_json_and_ignores_roleless_or_empty_element
     }
 
     // Roleless, unknown-role, and blank role descriptions are never exposed.
-    for key in [
-        "plain-keyed",
-        "plain-labelled",
-        "plain-focusable",
-        "plain-scroll",
-        "role-empty",
-        "role-unknown",
-        "blank-rd",
-        "cleared-rd",
-    ] {
+    for key in ["plain-keyed", "plain-labelled", "plain-focusable", "plain-scroll", "role-empty", "role-unknown", "blank-rd", "cleared-rd"] {
         let ak = ak_node(&tree, key).unwrap_or_else(|| panic!("expected node {key:?} in tree"));
         assert_eq!(ak.role_description(), None, "{key} must not expose role_description");
         let j = find(&json, key).unwrap_or_else(|| panic!("expected node {key:?} in JSON"));
@@ -185,8 +155,13 @@ fn role_description_updates_incrementally_in_accesskit_and_web_mirror_and_focus_
     }
 
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        let mut card =
-            el().key("row-1").role("article").label("Row one").focusable(true).size(200.0, 28.0).child(text("Row one"));
+        let mut card = el()
+            .key("row-1")
+            .role("article")
+            .label("Row one")
+            .focusable(true)
+            .size(200.0, 28.0)
+            .child(text("Row one"));
         if let Some(rd) = s.rd {
             card = card.role_description_static(rd);
         }
@@ -199,7 +174,12 @@ fn role_description_updates_incrementally_in_accesskit_and_web_mirror_and_focus_
             .size(120.0, 24.0)
             .on_press(|_: &mut Scene| {})
             .child(text("Today"));
-        let plain = el().key("plain").label("Plain box").focusable(true).role_description("ignored").size(120.0, 24.0);
+        let plain = el()
+            .key("plain")
+            .label("Plain box")
+            .focusable(true)
+            .role_description("ignored")
+            .size(120.0, 24.0);
         let field = text_input(&s.edit, TextStyle::new(14.0, 400.0))
             .single_line()
             .key("cmd")
@@ -242,10 +222,7 @@ fn role_description_updates_incrementally_in_accesskit_and_web_mirror_and_focus_
         let row_item = items.iter().find(|it| it["g"] == "article").expect("article in a11y_json");
         assert_eq!(row_item.get("rd").and_then(Value::as_str), next);
         let plain_item = items.iter().find(|it| it["t"] == "Plain box").expect("labelled group in a11y_json");
-        assert!(
-            plain_item.get("rd").is_none(),
-            "plain labelled container without explicit role omits rd: {plain_item}"
-        );
+        assert!(plain_item.get("rd").is_none(), "plain labelled container without explicit role omits rd: {plain_item}");
     }
 
     // Focus proxy carries role="article" + rd="card", button rd="divider", textbox rd="command bar", and omits ignored rd.
@@ -279,24 +256,30 @@ fn role_description_updates_incrementally_in_accesskit_and_web_mirror_and_focus_
 #[test]
 fn role_description_exports_in_static_html_only_on_roled_elements() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .key("root")
-            .w_full()
-            .role("main")
+        col().key("root").w_full().role("main")
             .child(
-                col()
-                    .key("card")
-                    .role("article")
-                    .label("Row one")
+                col().key("card").role("article").label("Row one")
                     .role_description(r#"card & "chip""#)
                     .child(text("Body")),
             )
             .child(
-                row().key("chip").role("button").label("Today").role_description_static("divider").child(text("Today")),
+                row().key("chip").role("button").label("Today")
+                    .role_description_static("divider")
+                    .child(text("Today")),
             )
-            .child(col().key("slide").role("group").label("Slide 1").role_description("slide"))
-            .child(row().key("lnk").href("https://example.com").role_description("external link").child(text("Docs")))
-            .child(text("Chapter 1").key("h").role("heading").level(2).role_description("chapter"))
+            .child(
+                col().key("slide").role("group").label("Slide 1")
+                    .role_description("slide"),
+            )
+            .child(
+                row().key("lnk").href("https://example.com")
+                    .role_description("external link")
+                    .child(text("Docs")),
+            )
+            .child(
+                text("Chapter 1").key("h").role("heading").level(2)
+                    .role_description("chapter"),
+            )
             .child(col().key("plain").label("No role").role_description("ignored"))
             .child(col().key("none").role("none").role_description("ignored"))
             .child(col().key("hidden").role("article").a11y_hidden().role_description("ignored"))

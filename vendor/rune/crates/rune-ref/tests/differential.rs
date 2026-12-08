@@ -18,7 +18,11 @@ fn check(gpu: &mut GpuRenderer, scene: &Scene, tolerance: u8) -> Result<u8, Stri
     cpu.render(scene);
     let actual = gpu.render(scene);
     let diff = compare(scene, &cpu, &actual, tolerance);
-    if diff.outlier_pixels > 0 { Err(serde_json::to_string(&diff).unwrap()) } else { Ok(diff.max_channel) }
+    if diff.outlier_pixels > 0 {
+        Err(serde_json::to_string(&diff).unwrap())
+    } else {
+        Ok(diff.max_channel)
+    }
 }
 fn save(name: &str, scene: &Scene) {
     let dir = std::env::var_os("RUNE_REF_FAILURES")
@@ -81,7 +85,9 @@ fn cpu_gpu_proptest() {
     let mut runner = TestRunner::new(Config {
         cases: 128,
         max_shrink_iters: 2048,
-        failure_persistence: Some(Box::new(FileFailurePersistence::Direct("tests/differential.proptest-regressions"))),
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
+            "tests/differential.proptest-regressions",
+        ))),
         ..Config::default()
     });
     let strategy = prop::collection::vec(any::<[u8; 32]>(), 1..9);
@@ -125,7 +131,10 @@ fn saved_regressions() {
 fn rotated_glyphs() {
     use std::f32::consts::{FRAC_PI_2, PI};
     let Some(mut gpu) = GpuRenderer::test_new() else { return };
-    let clips = [(rune_ref::NO_CLIP, [0.0; 4]), ([24.5, 15.25, 40.0, 26.75], [3.0, 0.0, 0.0, 2.5])];
+    let clips = [
+        (rune_ref::NO_CLIP, [0.0; 4]),
+        ([24.5, 15.25, 40.0, 26.75], [3.0, 0.0, 0.0, 2.5]),
+    ];
     for (n, angle) in [FRAC_PI_2, PI, PI + FRAC_PI_2, -FRAC_PI_2].into_iter().enumerate() {
         for uv in [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 8.0, 5.0]] {
             for (c, (clip, fade)) in clips.into_iter().enumerate() {
@@ -159,7 +168,10 @@ fn gpu_metamorphic() {
     let Some(mut gpu) = GpuRenderer::test_new() else { return };
     let close = |a: &[u8], b: &[u8]| {
         assert_eq!(a.len(), b.len());
-        assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 2), "metamorphic pixel mismatch");
+        assert!(
+            a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 2),
+            "metamorphic pixel mismatch"
+        );
     };
     for seed in 0..32 {
         let scene = generate::seeded(seed, 8);
@@ -170,7 +182,10 @@ fn gpu_metamorphic() {
         generate::translate(&mut shifted, 4.0, 6.0);
         let actual = gpu.render(&shifted);
         for y in 0..64 {
-            close(&original[y * 256..(y + 1) * 256], &actual[((y + 6) * 68 + 4) * 4..((y + 6) * 68 + 68) * 4]);
+            close(
+                &original[y * 256..(y + 1) * 256],
+                &actual[((y + 6) * 68 + 4) * 4..((y + 6) * 68 + 68) * 4],
+            );
         }
         let mut transparent = scene.clone();
         for mut p in scene.primitives.clone() {
@@ -339,11 +354,19 @@ fn cpu_gpu_cached_subtrees() {
                 .radius(8.0)
                 .border(1.0, Color { r: 0.45, g: 0.62, b: 0.88, a: 1.0 })
                 .child(text("Rune").color(Color::WHITE))
-                .child(el().size(36.0, 12.0).fill(Color { r: 0.85, g: 0.32, b: 0.28, a: 0.85 }).radius(4.0));
+                .child(
+                    el().size(36.0, 12.0)
+                        .fill(Color { r: 0.85, g: 0.32, b: 0.28, a: 0.85 })
+                        .radius(4.0),
+                );
             if *cached {
                 card = card.cache();
             }
-            col().size(64.0, 64.0).padding(8.0).fill(Color { r: 0.06, g: 0.08, b: 0.12, a: 1.0 }).child(card)
+            col()
+                .size(64.0, 64.0)
+                .padding(8.0)
+                .fill(Color { r: 0.06, g: 0.08, b: 0.12, a: 1.0 })
+                .child(card)
         }
         let mut rt = Runtime::new(cached, view, (64.0, 64.0), Env { scale: 1.0, system_dark: true });
         rt.frame(0.0);
@@ -388,13 +411,17 @@ fn cpu_gpu_cached_subtrees() {
     // viewport edges identically on CPU and GPU.
     fn scrolled(_: &(), _: &mut Cx<()>) -> El {
         let lines = (0..40).map(|i| format!("Line {i:02} rune")).collect::<Vec<_>>().join("\n");
-        col().size(64.0, 64.0).padding(6.0).fill(Color { r: 0.06, g: 0.08, b: 0.12, a: 1.0 }).child(
-            col()
-                .w_full()
-                .h(52.0)
-                .scroll(rune::ScrollSpec { stick_bottom: false })
-                .child(text(lines).font(rune::TextStyle::new(11.0, 400.0).lh(14.0)).color(Color::WHITE)),
-        )
+        col()
+            .size(64.0, 64.0)
+            .padding(6.0)
+            .fill(Color { r: 0.06, g: 0.08, b: 0.12, a: 1.0 })
+            .child(
+                col()
+                    .w_full()
+                    .h(52.0)
+                    .scroll(rune::ScrollSpec { stick_bottom: false })
+                    .child(text(lines).font(rune::TextStyle::new(11.0, 400.0).lh(14.0)).color(Color::WHITE)),
+            )
     }
     let mut rt = Runtime::new((), scrolled, (64.0, 64.0), Env { scale: 1.0, system_dark: true });
     rt.frame(0.0);
@@ -425,11 +452,8 @@ fn cpu_gpu_cached_rounded_clip() {
     let mut scene = generate::scene(&[]);
     scene.width = 32;
     scene.height = 32;
-    let begin = Instance::begin_layer(
-        [0.0, 0.0, 24.0, 24.0],
-        [0.0, 0.0, 24.0, 24.0],
-        LayerSpec { clip_radius: 8.0, ..Default::default() },
-    );
+    let begin = Instance::begin_layer([0.0, 0.0, 24.0, 24.0], [0.0, 0.0, 24.0, 24.0],
+        LayerSpec { clip_radius: 8.0, ..Default::default() });
     let mut paint = generate::scene(&[[255; 32]]).primitives.into_iter().next().unwrap();
     paint.rect = [0.0, 0.0, 24.0, 24.0];
     paint.radii = [0.0; 4];
@@ -439,26 +463,17 @@ fn cpu_gpu_cached_rounded_clip() {
     paint.clip = rune_ref::NO_CLIP;
     paint.fade = [0.0; 4];
     paint.fade_origin = None;
-    scene.primitives = vec![
-        Primitive::from_instance(&begin, 1, "rounded".into()),
-        paint.clone(),
-        Primitive::from_instance(&Instance::end_layer(), 3, "end".into()),
-    ];
-    assert_eq!(
-        f32::from_bits(Instance::from(&scene.primitives[0]).fade[3]),
-        8.0,
-        "replay capture must preserve the rounded clip, not compare two square layers"
-    );
+    scene.primitives = vec![Primitive::from_instance(&begin, 1, "rounded".into()), paint.clone(),
+        Primitive::from_instance(&Instance::end_layer(), 3, "end".into())];
+    assert_eq!(f32::from_bits(Instance::from(&scene.primitives[0]).fade[3]), 8.0,
+        "replay capture must preserve the rounded clip, not compare two square layers");
     let Some(mut gpu) = GpuRenderer::test_new() else { return };
     check(&mut gpu, &scene, 2).expect("rounded layer survives replay capture");
 
     let mut mixed = Instance::begin_layer([0.0, 0.0, 24.0, 24.0], [0.0, 0.0, 24.0, 24.0], LayerSpec::default());
     mixed.fade[3] = rune::render::pack_clip_radii(mixed.clip, [-10.0, -10.0, 0.0, -4.0]);
-    scene.primitives = vec![
-        Primitive::from_instance(&mixed, 1, "mixed-continuous".into()),
-        paint,
-        Primitive::from_instance(&Instance::end_layer(), 3, "end".into()),
-    ];
+    scene.primitives = vec![Primitive::from_instance(&mixed, 1, "mixed-continuous".into()), paint,
+        Primitive::from_instance(&Instance::end_layer(), 3, "end".into())];
     assert_eq!(scene.primitives[0].border, [-10.0, -10.0, 0.0, -4.0]);
     check(&mut gpu, &scene, 2).expect("mixed continuous-corner layer matches CPU oracle");
 }
@@ -470,28 +485,24 @@ fn cpu_gpu_turned_layers() {
     // A card with text, a border, a shadow and a child, turned; one nested in another, and
     // one under a clip, so the layer's clip applies after the turn.
     fn view(angle: &f32, _: &mut Cx<f32>) -> El {
-        let card = |a: f32| {
-            col()
-                .size(30.0, 22.0)
-                .padding(3.0)
-                .fill(Color { r: 0.18, g: 0.24, b: 0.36, a: 1.0 })
-                .radius(5.0)
-                .border(1.0, Color { r: 0.45, g: 0.62, b: 0.88, a: 1.0 })
-                .shadow(2.0, 4.0, Color::BLACK.alpha(0.4))
-                .child(text("Ru").color(Color::WHITE))
-                .rotate(a)
-        };
+        let card = |a: f32| col()
+            .size(30.0, 22.0)
+            .padding(3.0)
+            .fill(Color { r: 0.18, g: 0.24, b: 0.36, a: 1.0 })
+            .radius(5.0)
+            .border(1.0, Color { r: 0.45, g: 0.62, b: 0.88, a: 1.0 })
+            .shadow(2.0, 4.0, Color::BLACK.alpha(0.4))
+            .child(text("Ru").color(Color::WHITE))
+            .rotate(a);
         col()
             .size(64.0, 64.0)
             .padding(4.0)
             .gap(2.0)
             .fill(Color { r: 0.06, g: 0.08, b: 0.12, a: 1.0 })
             .child(card(*angle).origin(0.5, 1.0))
-            .child(
-                el().size(56.0, 30.0).clip_rounded(4.0).child(card(-*angle).child(
-                    el().size(8.0, 8.0).fill(Color { r: 0.85, g: 0.32, b: 0.28, a: 0.85 }).rotate(*angle * 2.0),
-                )),
-            )
+            .child(el().size(56.0, 30.0).clip_rounded(4.0).child(card(-*angle).child(
+                el().size(8.0, 8.0).fill(Color { r: 0.85, g: 0.32, b: 0.28, a: 0.85 }).rotate(*angle * 2.0),
+            )))
     }
     for (n, angle) in [0.3f32, -1.1, std::f32::consts::FRAC_PI_2, 2.6].into_iter().enumerate() {
         let mut rt = Runtime::new(angle, view, (64.0, 64.0), Env { scale: 1.0, system_dark: true });
@@ -502,10 +513,7 @@ fn cpu_gpu_turned_layers() {
             .enumerate()
             .map(|(idx, inst)| Primitive::from_instance(inst, idx as u32 + 1, format!("turned/{idx}")))
             .collect();
-        assert!(
-            primitives.iter().any(|p| p.params[1] == 8.0 && p.turn.is_some_and(|t| t[0] == angle)),
-            "a turned layer"
-        );
+        assert!(primitives.iter().any(|p| p.params[1] == 8.0 && p.turn.is_some_and(|t| t[0] == angle)), "a turned layer");
         let scene = Scene {
             width: 64,
             height: 64,
@@ -591,8 +599,17 @@ fn cpu_gpu_plus_lighter_layers() {
         clip: NO_CLIP,
         fade: [0; 4],
     };
-    let instances =
-        [bg, layer_open, child_a, child_b, inner_open, inner_a, inner_b, Instance::end_layer(), Instance::end_layer()];
+    let instances = [
+        bg,
+        layer_open,
+        child_a,
+        child_b,
+        inner_open,
+        inner_a,
+        inner_b,
+        Instance::end_layer(),
+        Instance::end_layer(),
+    ];
     scene.primitives = instances
         .iter()
         .enumerate()
@@ -723,11 +740,7 @@ fn cpu_gpu_rounded_clip_on_primitive() {
     let prim_a = Primitive::from_instance(&rect_a, 1, "rounded-clip-uniform".into());
     let prim_b = Primitive::from_instance(&rect_b, 2, "rounded-clip-mixed".into());
     assert_eq!(Instance::from(&prim_a).fade[3], rect_a.fade[3], "uniform rounded clip must survive round-trip");
-    assert_eq!(
-        Instance::from(&prim_b).fade[3],
-        rect_b.fade[3],
-        "mixed continuous rounded clip must survive round-trip"
-    );
+    assert_eq!(Instance::from(&prim_b).fade[3], rect_b.fade[3], "mixed continuous rounded clip must survive round-trip");
     scene.primitives = vec![prim_a, prim_b];
     if let Err(e) = check(&mut gpu, &scene, 2) {
         save("rounded-clip-primitive", &scene);

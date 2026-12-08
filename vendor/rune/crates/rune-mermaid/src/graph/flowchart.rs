@@ -6,12 +6,12 @@ use rune::Color;
 
 use crate::canvas::parts::Names;
 use crate::canvas::{Canvas, Scene, measure_balanced};
-use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::draw::{ClusterSpec, Dir, DrawNode, Edge, Head, Line, NodeShape, layered_canvas, node_size};
+use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::layered::{MAX_MINLEN, Spacing};
 use crate::{
-    Cur, DiagramStyle, EdgeStyle, Hover, MAX_DEPTH, NodeStyle, StyleSheet, clean, clean_quoted, parse_edge_style_props,
-    statements,
+    Cur, DiagramStyle, EdgeStyle, Hover, MAX_DEPTH, NodeStyle, StyleSheet, clean, clean_quoted,
+    keyword, parse_edge_style_props, parse_title_rest, statements,
 };
 
 #[derive(Debug)]
@@ -42,11 +42,7 @@ pub(crate) struct Flowchart {
 
 /// `header` is what follows `graph`/`flowchart` on its line; `body` the remaining lines.
 pub(crate) fn parse(header: SourceLine<'_>, body: &[SourceLine<'_>], max_items: usize) -> Result<Flowchart, ParseFail> {
-    let (dir, rest) = header
-        .text
-        .trim_start()
-        .split_once(|c: char| c.is_whitespace() || c == ';')
-        .unwrap_or((header.text.trim(), ""));
+    let (dir, rest) = header.text.trim_start().split_once(|c: char| c.is_whitespace() || c == ';').unwrap_or((header.text.trim(), ""));
     // A direction it doesn't know reads top-down.
     let dir = Dir::parse(dir).unwrap_or(Dir::Down);
     let mut p = Parser {
@@ -98,8 +94,9 @@ fn resolve_subgraph_endpoints(f: &mut Flowchart) {
     for (sg_idx, sg) in f.subgraphs.iter().enumerate() {
         let Some(id) = &sg.id else { continue };
         let Some(node_idx) = f.nodes.iter().position(|n| &n.id == id && !n.explicit_shape) else { continue };
-        let members: Vec<usize> =
-            (0..f.nodes.len()).filter(|&i| i != node_idx && in_cluster(i, sg_idx, &f.nodes, &f.subgraphs)).collect();
+        let members: Vec<usize> = (0..f.nodes.len())
+            .filter(|&i| i != node_idx && in_cluster(i, sg_idx, &f.nodes, &f.subgraphs))
+            .collect();
         if let (Some(&first), Some(&last)) = (members.first(), members.last()) {
             redirects.insert(node_idx, (first, last, sg_idx));
         }
@@ -110,9 +107,7 @@ fn resolve_subgraph_endpoints(f: &mut Flowchart) {
     for e in &mut f.edges {
         let (from, to) = (e.from, e.to);
         let inside = |v: usize, sg: usize| match redirects.get(&v) {
-            Some(r) => std::iter::successors(Some(r.2), |&s| f.subgraphs[s].parent)
-                .take(f.subgraphs.len() + 1)
-                .any(|s| s == sg),
+            Some(r) => std::iter::successors(Some(r.2), |&s| f.subgraphs[s].parent).take(f.subgraphs.len() + 1).any(|s| s == sg),
             None => in_cluster(v, sg, &f.nodes, &f.subgraphs),
         };
         if let Some(&(_, last, sg)) = redirects.get(&from) {
@@ -126,9 +121,9 @@ fn resolve_subgraph_endpoints(f: &mut Flowchart) {
     }
     let mut keep = Vec::with_capacity(f.nodes.len());
     let mut remap = vec![0usize; f.nodes.len()];
-    for i in 0..f.nodes.len() {
+    for (i, slot) in remap.iter_mut().enumerate() {
         if !redirects.contains_key(&i) {
-            remap[i] = keep.len();
+            *slot = keep.len();
             keep.push(i);
         }
     }
@@ -187,7 +182,7 @@ impl Parser {
     }
 
     fn statement(&mut self, s: &str) -> Option<()> {
-        let word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+        let word = keyword(s);
         match word {
             "subgraph" => {
                 let rest = s["subgraph".len()..].trim();
@@ -198,8 +193,7 @@ impl Parser {
                         (id, clean_quoted(&rest[i + 1..rest.len() - 1]))
                     }
                     _ => {
-                        let id = (!rest.starts_with('"') && !rest.contains(char::is_whitespace) && !rest.is_empty())
-                            .then(|| rest.to_owned());
+                        let id = (!rest.starts_with('"') && !rest.contains(char::is_whitespace) && !rest.is_empty()).then(|| rest.to_owned());
                         (id, clean_quoted(rest))
                     }
                 };
@@ -215,15 +209,13 @@ impl Parser {
                 self.stack.pop()?;
             }
             "title" => {
-                let t = clean_quoted(s["title".len()..].trim());
-                if !t.is_empty() {
+                if let Some(t) = parse_title_rest(s) {
                     self.f.title = Some(t);
                 }
             }
             "direction" => {
                 let rest = s["direction".len()..].trim();
-                if self.stack.is_empty()
-                    && self.f.edges.is_empty()
+                if self.stack.is_empty() && self.f.edges.is_empty()
                     && let Some(d) = Dir::parse(rest)
                 {
                     self.f.dir = d;
@@ -279,8 +271,7 @@ impl Parser {
             c.skip_ws();
             groups.push(group(&mut c)?);
         }
-        let groups: Vec<Vec<usize>> =
-            groups.into_iter().map(|g| g.into_iter().map(|n| self.node(n)).collect()).collect::<Option<_>>()?;
+        let groups: Vec<Vec<usize>> = groups.into_iter().map(|g| g.into_iter().map(|n| self.node(n)).collect()).collect::<Option<_>>()?;
         self.edge_ids.extend(links.iter().filter_map(|l| l.id.clone()));
         for (link, pair) in links.iter().zip(groups.windows(2)) {
             for &from in &pair[0] {
@@ -709,17 +700,10 @@ pub(crate) fn draw_canvas(f: &Flowchart, paint: &DiagramStyle, hover: Option<(Ho
         .iter()
         .map(|n| {
             let label = measure_balanced(&n.label, paint.font);
-            DrawNode::Shape {
-                shape: n.shape,
-                size: node_size(n.shape, label.size),
-                label,
-                cluster: n.cluster,
-                style: n.style,
-            }
+            DrawNode::Shape { shape: n.shape, size: node_size(n.shape, label.size), label, cluster: n.cluster, style: n.style }
         })
         .collect();
-    let clusters: Vec<ClusterSpec> =
-        f.subgraphs.iter().map(|s| ClusterSpec { title: s.title.clone(), parent: s.parent }).collect();
+    let clusters: Vec<ClusterSpec> = f.subgraphs.iter().map(|s| ClusterSpec { title: s.title.clone(), parent: s.parent }).collect();
     let names = names(f);
     let mut c = layered_canvas(f.dir, &nodes, &names.nodes, &f.edges, &clusters, &SPACING, paint, hover)?;
     c.names = names;

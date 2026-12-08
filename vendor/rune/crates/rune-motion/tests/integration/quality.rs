@@ -1,4 +1,4 @@
-use rune_motion::{Mount, NodeId, NodeSpec, Rect, Scene, Spring};
+use rune_motion::{Scene, NodeId, NodeSpec, Rect, Mount, Spring};
 
 #[test]
 fn jittered_sampling_and_retarget_audit_stay_bounded() {

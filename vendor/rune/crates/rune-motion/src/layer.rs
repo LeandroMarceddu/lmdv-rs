@@ -50,6 +50,48 @@ pub(crate) struct Layer {
 /// Longest any single layer may run before it is considered settled.
 const MAX_SETTLE: f64 = 120.0;
 
+/// Computes `(effective_duration, next_origin)` for a [`crate::Blend::Proportional`] tween
+/// retarget, matching CSS Transitions' reversing shortening factor.
+///
+/// When `in_flight` and heading back toward `origin` (`target == origin` or `target - x` opposes
+/// `old_target - origin`), scales `duration` by `(|target - x| / |old_target - origin|).clamp(0, 1)`.
+/// Flips `origin` to `old_target` when shortened or returning exactly to `origin` so repeated
+/// mid-flight flips keep the full endpoint span; otherwise resets `origin` to `x`.
+pub(crate) fn proportional_tween(
+    duration: f32,
+    in_flight: bool,
+    origin: f32,
+    old_target: f32,
+    x: f32,
+    target: f32,
+) -> (f32, f32) {
+    if duration <= 0.0 || duration.is_nan() {
+        return (0.0, target);
+    }
+    if in_flight {
+        let old_span = f64::from(old_target) - f64::from(origin);
+        if old_span != 0.0 && old_span.is_finite() {
+            let new_delta = f64::from(target) - f64::from(x);
+            let exact_reverse = target == origin;
+            let opposes = (old_span > 0.0 && new_delta < 0.0) || (old_span < 0.0 && new_delta > 0.0);
+            if exact_reverse || opposes {
+                let ratio = new_delta.abs() / old_span.abs();
+                if ratio.is_finite() {
+                    if ratio < 1.0 {
+                        let frac = ratio.max(0.0) as f32;
+                        let scaled = if frac == 0.0 { 0.0 } else { duration * frac };
+                        return (scaled, old_target);
+                    }
+                    if exact_reverse {
+                        return (duration, old_target);
+                    }
+                }
+            }
+        }
+    }
+    (duration, x)
+}
+
 impl Layer {
     pub const REST: Layer =
         Layer { t0: 0.0, end: f64::NEG_INFINITY, c: [0.0; 6], kind: Kind::Rest, easing: Easing::Linear };
@@ -60,7 +102,9 @@ impl Layer {
             Curve::Spring(s) => Layer::spring(s, t0, offset, velocity, eps),
             Curve::Tween { duration, easing } => Layer::tween(duration, easing, t0, offset, velocity),
             Curve::Decay(d) => Layer::decay(d.k(), t0, velocity, eps),
-            Curve::Hermite { duration, end_velocity } => Layer::hermite(duration, t0, offset, velocity, end_velocity),
+            Curve::Hermite { duration, end_velocity } => {
+                Layer::hermite(duration, t0, offset, velocity, end_velocity)
+            }
             Curve::Instant => Layer::REST,
         }
     }
@@ -101,13 +145,17 @@ impl Layer {
 
     /// `velocity` is the motion carried in from before the tween; it fades out by the end.
     pub fn tween(duration: f32, easing: Easing, t0: f64, offset: f32, velocity: f32) -> Layer {
-        if duration <= 0.0 || (offset == 0.0 && velocity == 0.0) {
+        if duration <= 0.0 || duration.is_nan() || (offset == 0.0 && velocity == 0.0) {
+            return Layer::REST;
+        }
+        let inv = 1.0 / duration;
+        if !inv.is_finite() {
             return Layer::REST;
         }
         Layer {
             t0,
             end: t0 + duration as f64,
-            c: [offset, duration, 1.0 / duration, velocity, 0.0, 0.0],
+            c: [offset, duration, inv, velocity, 0.0, 0.0],
             kind: Kind::Tween,
             easing,
         }
@@ -120,8 +168,7 @@ impl Layer {
             return Layer::REST;
         }
         let a = -v0 / k;
-        let mut layer =
-            Layer { t0, end: 0.0, c: [a, k, 0.0, 0.0, 0.0, 0.0], kind: Kind::Decay, easing: Easing::Linear };
+        let mut layer = Layer { t0, end: 0.0, c: [a, k, 0.0, 0.0, 0.0, 0.0], kind: Kind::Decay, easing: Easing::Linear };
         let tp = ((a.abs() / eps.pos) as f64).ln();
         let tv = ((v0.abs() / eps.vel) as f64).ln();
         layer.end = t0 + (tp.max(tv) / k as f64).clamp(0.0, MAX_SETTLE);
@@ -146,7 +193,9 @@ impl Layer {
     /// a keyframe ends with is handed to the next one.
     #[inline(always)]
     pub fn sample(&self, now: f64) -> (f32, f32) {
-        if self.kind == Kind::Rest || (now >= self.end && !matches!(self.kind, Kind::Tween | Kind::Poly)) {
+        if self.kind == Kind::Rest
+            || (now >= self.end && !matches!(self.kind, Kind::Tween | Kind::Poly))
+        {
             return (0.0, 0.0);
         }
         let tau = (now - self.t0).max(0.0) as f32;
@@ -214,7 +263,9 @@ impl Layer {
             }
             Kind::Over => {
                 let env = |t: f64| c[0].abs() * (c[2] * t).exp() + c[1].abs() * (c[3] * t).exp();
-                let envv = |t: f64| (c[0] * c[2]).abs() * (c[2] * t).exp() + (c[1] * c[3]).abs() * (c[3] * t).exp();
+                let envv = |t: f64| {
+                    (c[0] * c[2]).abs() * (c[2] * t).exp() + (c[1] * c[3]).abs() * (c[3] * t).exp()
+                };
                 bisect(|t| env(t) <= ep && envv(t) <= ev, -1.0 / c[2])
             }
             _ => 0.0,
@@ -255,9 +306,7 @@ mod bench {
 
     // rune-motion has no Rune dependencies; this benchmark runs natively.
     #[allow(clippy::disallowed_methods)]
-    fn now() -> Instant {
-        Instant::now()
-    }
+    fn now() -> Instant { Instant::now() }
 
     #[test]
     #[ignore]

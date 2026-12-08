@@ -13,11 +13,11 @@
 //! moves it one frame on rather than charging it the overrun ([`FrameClock::presented`]).
 
 use crate::machine::Effects;
+use crate::time::Instant;
+use rune_motion::TrackId;
 #[cfg(test)]
 use crate::runtime::Runtime;
 use crate::runtime::{AppDriver, RuntimeCore};
-use crate::time::Instant;
-use rune_motion::TrackId;
 
 /// The most a frame steps motion it starts. Its first frame shows one 120 Hz frame of movement,
 /// instead of repeating its start pose or jumping ahead by a late frame's gap or the time
@@ -50,9 +50,7 @@ impl Step {
 /// starts on the frame gets at most [`RESUME_STEP`] of it. With nothing running the frame
 /// steps [`RESUME_STEP`], so motion it starts moves one frame, however long the idle.
 pub(crate) fn split(gap: f64, running: bool) -> Step {
-    if !running {
-        return Step { catch_up: 0.0, dt: RESUME_STEP };
-    }
+    if !running { return Step { catch_up: 0.0, dt: RESUME_STEP }; }
     let total = gap.clamp(0.0, MAX_GAP);
     let dt = total.min(RESUME_STEP);
     Step { catch_up: total - dt, dt }
@@ -139,9 +137,7 @@ impl FrameClock {
                 let Phase::Stepped { starts, .. } = &mut self.phase else { return Effects::none() };
                 self.spare = std::mem::take(starts);
                 self.phase = Phase::Presented { last };
-                if self.spare.is_empty() {
-                    return Effects::none();
-                }
+                if self.spare.is_empty() { return Effects::none(); }
                 let late = done.saturating_duration_since(last).as_secs_f64().min(MAX_GAP);
                 if late > 0.0 { Effects::one(Effect::Delay(late, &mut self.spare)) } else { Effects::none() }
             }
@@ -156,9 +152,7 @@ impl FrameClock {
 
     /// The step for a frame presented at `at`. See [`split`].
     fn begin(&mut self, at: Instant, running: bool) -> (Step, &mut Vec<TrackId>) {
-        let Effects::One(Effect::Frame(step, starts)) = self.step(Event::Advance { at, running }) else {
-            unreachable!()
-        };
+        let Effects::One(Effect::Frame(step, starts)) = self.step(Event::Advance { at, running }) else { unreachable!() };
         (step, starts)
     }
 
@@ -177,13 +171,7 @@ impl FrameClock {
         self.advance_core(core, &mut app, at, compositing)
     }
 
-    pub(crate) fn advance_core(
-        &mut self,
-        rt: &mut RuntimeCore,
-        app: &mut dyn AppDriver,
-        at: Instant,
-        compositing: bool,
-    ) -> (bool, f64) {
+    pub(crate) fn advance_core(&mut self, rt: &mut RuntimeCore, app: &mut dyn AppDriver, at: Instant, compositing: bool) -> (bool, f64) {
         let (step, starts) = self.begin(at, rt.animating || compositing);
         rt.frame.set_frame_target(at);
         let animating = rt.frame_split(app, step.catch_up, step.dt);

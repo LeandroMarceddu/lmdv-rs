@@ -10,9 +10,7 @@ fn pie(src: &str) -> Pie {
 
 #[test]
 fn slices_titles_and_show_data() {
-    let p = pie(
-        "pie showData title Pets adopted\n\"Dogs\" : 386\n\"Cats\" : 85.5\nRats : 15\n\"Bad\" : -3\n\"Zero\" : 0\nnot a slice\n\"x\" : lots",
-    );
+    let p = pie("pie showData title Pets adopted\n\"Dogs\" : 386\n\"Cats\" : 85.5\nRats : 15\n\"Bad\" : -3\n\"Zero\" : 0\nnot a slice\n\"x\" : lots");
     assert_eq!(p.title.as_deref(), Some("Pets adopted"));
     assert!(p.show_data);
     assert_eq!(p.slices, [("Dogs".to_owned(), 386.0), ("Cats".to_owned(), 85.5), ("Rats".to_owned(), 15.0)]);

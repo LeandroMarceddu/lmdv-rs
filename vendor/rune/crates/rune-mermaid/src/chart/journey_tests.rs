@@ -16,8 +16,7 @@ fn sections_tasks_scores_and_actors() {
     assert_eq!(j.title.as_deref(), Some("My working day"));
     assert_eq!(j.sections, ["Go to work", "Go home"]);
     assert_eq!(j.actors, ["Me", "Cat"]);
-    let got: Vec<(&str, f32, &[usize], Option<usize>)> =
-        j.tasks.iter().map(|t| (t.name.as_str(), t.score, t.actors.as_slice(), t.section)).collect();
+    let got: Vec<(&str, f32, &[usize], Option<usize>)> = j.tasks.iter().map(|t| (t.name.as_str(), t.score, t.actors.as_slice(), t.section)).collect();
     assert_eq!(
         got,
         [

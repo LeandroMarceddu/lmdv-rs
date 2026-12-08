@@ -10,7 +10,7 @@ use super::El;
 use super::fill::{chop_at_inflections, quad_uv_matrix};
 use super::geom::V;
 use super::raster::{gradient, rasterize};
-use swash::zeno::Transform;
+use zeno::Transform;
 
 /// Draws `path` (user units) under `ctm` stroked `width` device pixels wide, at most one, into
 /// `out` (`px` × `px`, cleared first); `ctm` places it `origin` device pixels off the canvas.
@@ -35,9 +35,7 @@ pub(in super::super) fn render(path: &[El], ctm: Transform, width: f32, origin: 
         let m = quad_uv_matrix([q[0], q[1], q[2]]);
         let base = pts.len();
         pts.extend(pent.iter().map(|p| [p.x, p.y]));
-        attr.extend(
-            pent.iter().map(|p| (Kind::Quad, [m[0] * p.x + m[1] * p.y + m[2], m[3] * p.x + m[4] * p.y + m[5], 0.0])),
-        );
+        attr.extend(pent.iter().map(|p| (Kind::Quad, [m[0] * p.x + m[1] * p.y + m[2], m[3] * p.x + m[4] * p.y + m[5], 0.0])));
         indices.extend([0, 1, 2, 2, 4, 3, 1, 4, 2].map(|i| base + i));
     }
     for (c, w) in conics {
@@ -196,10 +194,7 @@ fn max_curvature(p: [V; 3]) -> f32 {
 /// `is_degen_quad_or_conic` at Ganesh's default tolerance, a quarter pixel.
 fn degenerate(p: [V; 3]) -> bool {
     let tol = 0.25f32 * 0.25;
-    p[0].distance_sqd(p[1]) < tol
-        || p[1].distance_sqd(p[2]) < tol
-        || line_sqd(p[1], p[0], p[2]) < tol
-        || line_sqd(p[2], p[1], p[0]) < tol
+    p[0].distance_sqd(p[1]) < tol || p[1].distance_sqd(p[2]) < tol || line_sqd(p[1], p[0], p[2]) < tol || line_sqd(p[2], p[1], p[0]) < tol
 }
 
 /// `SkPointPriv::DistanceToLineBetweenSqd`.
@@ -240,13 +235,7 @@ fn cubic_to_quads(p: [V; 4], tol_sqd: f32, quads: &mut Vec<V>, sublevel: u32, fi
     let (c0, c1) = (p[0] + ab, p[3] + dc);
     let d_sqd = if sublevel > 10 { 0.0 } else { c0.distance_sqd(c1) };
     if d_sqd < tol_sqd {
-        let c = if first == last {
-            (c0 + c1) * 0.5
-        } else if first {
-            c0
-        } else {
-            c1
-        };
+        let c = if first == last { (c0 + c1) * 0.5 } else if first { c0 } else { c1 };
         quads.extend([p[0], c, p[3]]);
         return;
     }

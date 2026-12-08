@@ -1,14 +1,10 @@
-use super::super::hold::Click;
 use super::*;
 use std::collections::VecDeque;
+use super::super::hold::Click;
 
 /// winit dispatches the click at the front of the queue.
-fn dispatch(pointer: &PointerState, down: bool) -> Option<Point> {
-    pointer.step(Event::Dispatched { down })
-}
-fn queued(pointer: &PointerState) -> VecDeque<Click> {
-    pointer.hold.borrow().clone().into_clicks()
-}
+fn dispatch(pointer: &PointerState, down: bool) -> Option<Point> { pointer.step(Event::Dispatched { down }) }
+fn queued(pointer: &PointerState) -> VecDeque<Click> { pointer.hold.borrow().clone().into_clicks() }
 
 #[test]
 fn overlay_handlerless_hit_releases_native_ownership_in_every_input_mode() {
@@ -122,13 +118,7 @@ fn overlay_rejected_down_cannot_poison_later_click_and_owned_up_survives_exit() 
     pointer.record_click(true, 1.0, 1.0);
     pointer.record_click(true, 20.0, 20.0);
     pointer.record_click(false, 100.0, 100.0);
-    assert_eq!(
-        queued(&pointer),
-        VecDeque::from([
-            Click { down: true, at: (20.0, 20.0), ends: None },
-            Click { down: false, at: (100.0, 100.0), ends: None }
-        ])
-    );
+    assert_eq!(queued(&pointer), VecDeque::from([Click { down: true, at: (20.0, 20.0), ends: None }, Click { down: false, at: (100.0, 100.0), ends: None }]));
     // Physical Up must not turn off native hit testing before winit dispatches it.
     assert!(pointer.hit(100.0, 100.0));
     pointer.step(Event::Stopped);
@@ -205,10 +195,7 @@ fn a_press_lost_before_any_sample_cancels_at_its_own_down_and_keeps_the_run() {
     let (x, y) = down.unwrap();
     rt.pointer_down(x, y);
     rt.frame(0.0);
-    assert_eq!(
-        rt.state,
-        [(crate::Phase::Down, false, 50.0, 1), (crate::Phase::Up, true, 50.0, 1), (crate::Phase::Down, false, 51.0, 2)]
-    );
+    assert_eq!(rt.state, [(crate::Phase::Down, false, 50.0, 1), (crate::Phase::Up, true, 50.0, 1), (crate::Phase::Down, false, 51.0, 2)]);
 }
 
 #[test]

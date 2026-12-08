@@ -55,23 +55,10 @@ pub(crate) struct Tape {
 impl Tape {
     pub(crate) fn new(window: f64, max_bytes: usize) -> Tape {
         Tape {
-            window,
-            max_bytes,
-            paused: false,
-            viewport: (0.0, 0.0),
-            ids: HashMap::default(),
-            names: Vec::new(),
-            name_bytes: 0,
-            last: Vec::new(),
-            seen: Vec::new(),
-            present: Vec::new(),
-            next_present: Vec::new(),
-            serial: 0,
-            open: None,
-            frames: VecDeque::new(),
-            words: VecDeque::new(),
-            base: Vec::new(),
-            compact_at: COMPACT_AT,
+            window, max_bytes, paused: false, viewport: (0.0, 0.0),
+            ids: HashMap::default(), names: Vec::new(), name_bytes: 0,
+            last: Vec::new(), seen: Vec::new(), present: Vec::new(), next_present: Vec::new(), serial: 0,
+            open: None, frames: VecDeque::new(), words: VecDeque::new(), base: Vec::new(), compact_at: COMPACT_AT,
         }
     }
 
@@ -106,28 +93,20 @@ impl Tape {
 
     fn record_sample(&mut self, id: u32, q: Q) {
         let i = id as usize;
-        if self.seen[i] == self.serial {
-            return;
-        }
+        if self.seen[i] == self.serial { return; }
         // On screen last frame: sampled in the frame before this one.
         let was = self.seen[i] != 0 && self.seen[i] == self.serial.wrapping_sub(1);
         self.seen[i] = self.serial;
         self.next_present.push(id);
         let old = self.last[i];
         let mut mask = 0u32;
-        for f in 0..FIELDS {
-            if !was || old[f] != q[f] {
-                mask |= 1 << f;
-            }
+        for (f, (&o, &n)) in old.iter().zip(&q).enumerate() {
+            if !was || o != n { mask |= 1 << f; }
         }
-        if mask == 0 {
-            return;
-        }
+        if mask == 0 { return; }
         self.words.push_back(id << MASK_BITS | mask);
-        for f in 0..FIELDS {
-            if mask & (1 << f) != 0 {
-                self.words.push_back(q[f] as u32);
-            }
+        for (f, &value) in q.iter().enumerate() {
+            if mask & (1 << f) != 0 { self.words.push_back(value as u32); }
         }
         self.last[i] = q;
     }
@@ -155,9 +134,7 @@ impl Tape {
     /// the window have gone into the base since), and gives back the space the ring grew to.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn rest(&mut self) {
-        if self.paused {
-            return;
-        }
+        if self.paused { return; }
         self.compact();
         self.compact_at = (self.names.len() * 2).max(COMPACT_AT);
         self.ids.shrink_to_fit();
@@ -173,20 +150,13 @@ impl Tape {
     /// past `max_bytes` those alone evict every frame. The rest are numbered afresh.
     fn compact(&mut self) {
         let mut keep = vec![false; self.names.len()];
-        for &id in &self.present {
-            keep[id as usize] = true;
-        }
-        for (k, b) in keep.iter_mut().zip(&self.base) {
-            *k |= b.is_some();
-        }
+        for &id in &self.present { keep[id as usize] = true; }
+        for (k, b) in keep.iter_mut().zip(&self.base) { *k |= b.is_some(); }
         Tape::decode(self.words.make_contiguous(), |id, _, _| keep[id as usize] = true);
         let mut map = vec![u32::MAX; keep.len()];
         let mut next = 0u32;
         for (m, k) in map.iter_mut().zip(&keep) {
-            if *k {
-                *m = next;
-                next += 1;
-            }
+            if *k { *m = next; next += 1; }
         }
         let kept = |i: &usize| keep[*i];
         let names = std::mem::take(&mut self.names);
@@ -195,13 +165,8 @@ impl Tape {
         self.last = self.last.iter().enumerate().filter(|(i, _)| kept(i)).map(|(_, q)| *q).collect();
         self.seen = self.seen.iter().enumerate().filter(|(i, _)| kept(i)).map(|(_, s)| *s).collect();
         self.base = self.base.iter().enumerate().filter(|(i, _)| kept(i)).map(|(_, b)| *b).collect();
-        self.ids.retain(|_, id| {
-            *id = map[*id as usize];
-            *id != u32::MAX
-        });
-        for id in &mut self.present {
-            *id = map[*id as usize];
-        }
+        self.ids.retain(|_, id| { *id = map[*id as usize]; *id != u32::MAX });
+        for id in &mut self.present { *id = map[*id as usize]; }
         self.next_present.clear();
         let words = self.words.make_contiguous();
         let mut k = 0;
@@ -220,16 +185,10 @@ impl Tape {
                 let head = self.words[k];
                 let (id, mask) = ((head >> MASK_BITS) as usize, head & ((1 << MASK_BITS) - 1));
                 k += 1;
-                if mask == 0 {
-                    self.base[id] = None;
-                    continue;
-                }
+                if mask == 0 { self.base[id] = None; continue; }
                 let mut q = self.base[id].unwrap_or([0; FIELDS]);
                 for (f, v) in q.iter_mut().enumerate() {
-                    if mask & (1 << f) != 0 {
-                        *v = self.words[k] as i32;
-                        k += 1;
-                    }
+                    if mask & (1 << f) != 0 { *v = self.words[k] as i32; k += 1; }
                 }
                 self.base[id] = Some(q);
             }
@@ -239,9 +198,7 @@ impl Tape {
 
     /// What the recording holds, roughly: deltas, frame marks, names and per-element state.
     pub(crate) fn bytes(&self) -> usize {
-        self.words.len() * 4
-            + self.frames.len() * std::mem::size_of::<Mark>()
-            + self.name_bytes
+        self.words.len() * 4 + self.frames.len() * std::mem::size_of::<Mark>() + self.name_bytes
             + self.names.len() * (std::mem::size_of::<String>() + 2 * std::mem::size_of::<Q>() + 16)
     }
 
@@ -254,10 +211,7 @@ impl Tape {
             k += 1;
             let mut q = [0; FIELDS];
             for (f, v) in q.iter_mut().enumerate() {
-                if mask & (1 << f) != 0 {
-                    *v = words[k] as i32;
-                    k += 1;
-                }
+                if mask & (1 << f) != 0 { *v = words[k] as i32; k += 1; }
             }
             each(id, mask, &q);
         }

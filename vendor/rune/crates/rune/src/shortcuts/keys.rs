@@ -1,109 +1,27 @@
 //! Stable physical key names. Display text is a separate, layout-dependent operation.
-use super::{
-    Shortcut, ShortcutError,
-    parse::{ALT, CTRL, SHIFT, SUPER},
-};
+use super::{Shortcut, ShortcutError, parse::{ALT, CTRL, SHIFT, SUPER}};
 pub use winit::keyboard::KeyCode as PhysicalKeyCode;
 
 const KEYS: &[(PhysicalKeyCode, &str)] = {
     use PhysicalKeyCode::*;
     &[
-        (KeyA, "a"),
-        (KeyB, "b"),
-        (KeyC, "c"),
-        (KeyD, "d"),
-        (KeyE, "e"),
-        (KeyF, "f"),
-        (KeyG, "g"),
-        (KeyH, "h"),
-        (KeyI, "i"),
-        (KeyJ, "j"),
-        (KeyK, "k"),
-        (KeyL, "l"),
-        (KeyM, "m"),
-        (KeyN, "n"),
-        (KeyO, "o"),
-        (KeyP, "p"),
-        (KeyQ, "q"),
-        (KeyR, "r"),
-        (KeyS, "s"),
-        (KeyT, "t"),
-        (KeyU, "u"),
-        (KeyV, "v"),
-        (KeyW, "w"),
-        (KeyX, "x"),
-        (KeyY, "y"),
-        (KeyZ, "z"),
-        (Digit0, "0"),
-        (Digit1, "1"),
-        (Digit2, "2"),
-        (Digit3, "3"),
-        (Digit4, "4"),
-        (Digit5, "5"),
-        (Digit6, "6"),
-        (Digit7, "7"),
-        (Digit8, "8"),
-        (Digit9, "9"),
-        (F1, "f1"),
-        (F2, "f2"),
-        (F3, "f3"),
-        (F4, "f4"),
-        (F5, "f5"),
-        (F6, "f6"),
-        (F7, "f7"),
-        (F8, "f8"),
-        (F9, "f9"),
-        (F10, "f10"),
-        (F11, "f11"),
-        (F12, "f12"),
-        (F13, "f13"),
-        (F14, "f14"),
-        (F15, "f15"),
-        (F16, "f16"),
-        (F17, "f17"),
-        (F18, "f18"),
-        (F19, "f19"),
-        (F20, "f20"),
-        (F21, "f21"),
-        (F22, "f22"),
-        (F23, "f23"),
-        (F24, "f24"),
-        (Escape, "escape"),
-        (Enter, "enter"),
-        (Space, "space"),
-        (Tab, "tab"),
-        (Backspace, "backspace"),
-        (Delete, "delete"),
-        (Insert, "insert"),
-        (Home, "home"),
-        (End, "end"),
-        (PageUp, "pageup"),
-        (PageDown, "pagedown"),
-        (ArrowLeft, "left"),
-        (ArrowRight, "right"),
-        (ArrowUp, "up"),
-        (ArrowDown, "down"),
-        (PrintScreen, "printscreen"),
-        (Minus, "minus"),
-        (Equal, "equal"),
-        (Comma, "comma"),
-        (Period, "period"),
-        (Slash, "slash"),
-        (Semicolon, "semicolon"),
-        (Quote, "quote"),
-        (BracketLeft, "bracketleft"),
-        (BracketRight, "bracketright"),
-        (Backslash, "backslash"),
-        (Backquote, "backquote"),
+        (KeyA,"a"),(KeyB,"b"),(KeyC,"c"),(KeyD,"d"),(KeyE,"e"),(KeyF,"f"),(KeyG,"g"),(KeyH,"h"),
+        (KeyI,"i"),(KeyJ,"j"),(KeyK,"k"),(KeyL,"l"),(KeyM,"m"),(KeyN,"n"),(KeyO,"o"),(KeyP,"p"),
+        (KeyQ,"q"),(KeyR,"r"),(KeyS,"s"),(KeyT,"t"),(KeyU,"u"),(KeyV,"v"),(KeyW,"w"),(KeyX,"x"),(KeyY,"y"),(KeyZ,"z"),
+        (Digit0,"0"),(Digit1,"1"),(Digit2,"2"),(Digit3,"3"),(Digit4,"4"),(Digit5,"5"),(Digit6,"6"),(Digit7,"7"),(Digit8,"8"),(Digit9,"9"),
+        (F1,"f1"),(F2,"f2"),(F3,"f3"),(F4,"f4"),(F5,"f5"),(F6,"f6"),(F7,"f7"),(F8,"f8"),(F9,"f9"),(F10,"f10"),
+        (F11,"f11"),(F12,"f12"),(F13,"f13"),(F14,"f14"),(F15,"f15"),(F16,"f16"),(F17,"f17"),(F18,"f18"),(F19,"f19"),(F20,"f20"),
+        (F21,"f21"),(F22,"f22"),(F23,"f23"),(F24,"f24"),
+        (Escape,"escape"),(Enter,"enter"),(Space,"space"),(Tab,"tab"),(Backspace,"backspace"),(Delete,"delete"),(Insert,"insert"),
+        (Home,"home"),(End,"end"),(PageUp,"pageup"),(PageDown,"pagedown"),(ArrowLeft,"left"),(ArrowRight,"right"),(ArrowUp,"up"),(ArrowDown,"down"),
+        (PrintScreen,"printscreen"),
+        (Minus,"minus"),(Equal,"equal"),(Comma,"comma"),(Period,"period"),(Slash,"slash"),(Semicolon,"semicolon"),(Quote,"quote"),
+        (BracketLeft,"bracketleft"),(BracketRight,"bracketright"),(Backslash,"backslash"),(Backquote,"backquote"),
     ]
 };
 
-pub(super) fn named(name: &str) -> Option<PhysicalKeyCode> {
-    KEYS.iter().find(|(_, n)| *n == name).map(|(key, _)| *key)
-}
-pub(super) fn name(key: PhysicalKeyCode) -> Option<&'static str> {
-    KEYS.iter().find(|(k, _)| *k == key).map(|(_, name)| *name)
-}
+pub(super) fn named(name: &str) -> Option<PhysicalKeyCode> { KEYS.iter().find(|(_, n)| *n == name).map(|(key, _)| *key) }
+pub(super) fn name(key: PhysicalKeyCode) -> Option<&'static str> { KEYS.iter().find(|(k, _)| *k == key).map(|(_, name)| *name) }
 
 impl Shortcut {
     /// Build from the hardware key reported by the window, never its typed/logical character.
@@ -111,24 +29,14 @@ impl Shortcut {
     pub fn from_physical_key(key: PhysicalKeyCode, mods: crate::Mods) -> Result<Self, ShortcutError> {
         name(key).ok_or_else(|| ShortcutError::InvalidAccelerator(format!("{key:?}")))?;
         let mut bits = 0;
-        if mods.ctrl || (!cfg!(target_os = "macos") && mods.cmd) {
-            bits |= CTRL;
-        }
-        if mods.alt {
-            bits |= ALT;
-        }
-        if mods.shift {
-            bits |= SHIFT;
-        }
-        if mods.logo || (cfg!(target_os = "macos") && mods.cmd) {
-            bits |= SUPER;
-        }
+        if mods.ctrl || (!cfg!(any(target_os = "macos", target_os = "ios")) && mods.cmd) { bits |= CTRL; }
+        if mods.alt { bits |= ALT; }
+        if mods.shift { bits |= SHIFT; }
+        if mods.logo || (cfg!(any(target_os = "macos", target_os = "ios")) && mods.cmd) { bits |= SUPER; }
         Ok(Self { key, mods: bits })
     }
 
-    pub fn physical_key(&self) -> PhysicalKeyCode {
-        self.key
-    }
+    pub fn physical_key(&self) -> PhysicalKeyCode { self.key }
 
     /// Refuses a chord that would take its key from typing everywhere: no ⌘, ⌃ or ⌥ (Ctrl,
     /// Alt or Super elsewhere) on a key other than F1–F24 or Print Screen. Shift alone isn't
@@ -143,35 +51,24 @@ impl Shortcut {
     pub fn require_modifier(&self) -> Result<(), ShortcutError> {
         let standalone = self.key == PhysicalKeyCode::PrintScreen
             || self.key_name().strip_prefix('f').is_some_and(|n| !n.is_empty());
-        if standalone || self.mods & (CTRL | ALT | SUPER) != 0 {
-            return Ok(());
-        }
-        let names = if cfg!(target_os = "macos") { "⌘, ⌃ or ⌥" } else { "Ctrl, Alt or Super" };
+        if standalone || self.mods & (CTRL | ALT | SUPER) != 0 { return Ok(()); }
+        let names = if cfg!(any(target_os = "macos", target_os = "ios")) { "⌘, ⌃ or ⌥" } else { "Ctrl, Alt or Super" };
         Err(ShortcutError::InvalidAccelerator(format!("{self} needs {names}")))
     }
 
     pub fn modifiers(&self) -> crate::Mods {
-        crate::Mods {
-            ctrl: self.mods & CTRL != 0,
-            alt: self.mods & ALT != 0,
-            shift: self.mods & SHIFT != 0,
-            logo: self.mods & SUPER != 0,
-            cmd: self.mods & if cfg!(target_os = "macos") { SUPER } else { CTRL } != 0,
-        }
+        crate::Mods { ctrl: self.mods & CTRL != 0, alt: self.mods & ALT != 0, shift: self.mods & SHIFT != 0,
+            logo: self.mods & SUPER != 0, cmd: self.mods & if cfg!(any(target_os = "macos", target_os = "ios")) { SUPER } else { CTRL } != 0 }
     }
 
-    pub(super) fn key_name(&self) -> &'static str {
-        name(self.key).expect("validated physical shortcut key")
-    }
+    pub(super) fn key_name(&self) -> &'static str { name(self.key).expect("validated physical shortcut key") }
 
     /// Whether `ev` is this chord, for a window that handles it without a menu: letter and
     /// digit keys only.
     pub(crate) fn matches_key(&self, ev: &crate::KeyEvent) -> bool {
         let (want, m) = (self.modifiers(), ev.mods);
-        let logo = cfg!(target_os = "macos") || want.logo == m.logo;
-        if want.shift != m.shift || want.alt != m.alt || want.cmd != m.cmd || want.ctrl != m.ctrl || !logo {
-            return false;
-        }
+        let logo = cfg!(any(target_os = "macos", target_os = "ios")) || want.logo == m.logo;
+        if want.shift != m.shift || want.alt != m.alt || want.cmd != m.cmd || want.ctrl != m.ctrl || !logo { return false; }
         let name = self.key_name();
         match &ev.key {
             crate::Key::Command(c) => name.len() == 1 && name.starts_with(c.to_ascii_lowercase()),
@@ -200,22 +97,17 @@ impl Shortcut {
     pub fn menu_keycaps(&self) -> Vec<String> {
         let mut labels = modifier_keycaps(self.modifiers());
         let name = self.key_name();
-        labels.push(
-            crate::input::key_table::shortcut_named_label(name)
-                .unwrap_or_else(|| crate::input::key_table::capital_keycap(us_label(name))),
-        );
+        labels.push(crate::input::key_table::shortcut_named_label(name)
+            .unwrap_or_else(|| crate::input::key_table::capital_keycap(us_label(name))));
         labels
     }
 
     fn key_label(&self) -> String {
         let name = self.key_name();
-        if let Some(label) = crate::input::key_table::shortcut_named_label(name) {
-            return label;
-        }
+        if let Some(label) = crate::input::key_table::shortcut_named_label(name) { return label; }
         #[cfg(target_os = "macos")]
-        if let Some(label) =
-            super::macos::keycode(name).and_then(|key| super::layout_macos::label(key, super::macos::carbon_mods(self)))
-        {
+        if let Some(label) = super::macos::keycode(name)
+            .and_then(|key| super::layout_macos::label(key, super::macos::carbon_mods(self))) {
             return crate::input::key_table::capital_keycap(&label);
         }
         crate::input::key_table::capital_keycap(us_label(name))
@@ -244,9 +136,7 @@ mod tests {
     #[test]
     fn physical_storage_roundtrips_every_supported_key() {
         for &(key, _) in KEYS {
-            let shortcut =
-                Shortcut::from_physical_key(key, crate::Mods { ctrl: true, shift: true, ..Default::default() })
-                    .unwrap();
+            let shortcut = Shortcut::from_physical_key(key, crate::Mods { ctrl: true, shift: true, ..Default::default() }).unwrap();
             assert_eq!(shortcut.to_string().parse::<Shortcut>().unwrap().physical_key(), key);
             assert_eq!(shortcut.physical_key(), key);
         }
@@ -254,11 +144,7 @@ mod tests {
         let bare = Shortcut::from_physical_key(PhysicalKeyCode::PrintScreen, crate::Mods::default()).unwrap();
         assert_eq!(bare.to_string(), "printscreen");
         assert!(bare.require_modifier().is_ok());
-        let shifted = Shortcut::from_physical_key(
-            PhysicalKeyCode::PrintScreen,
-            crate::Mods { shift: true, ..Default::default() },
-        )
-        .unwrap();
+        let shifted = Shortcut::from_physical_key(PhysicalKeyCode::PrintScreen, crate::Mods { shift: true, ..Default::default() }).unwrap();
         assert_eq!(shifted.to_string(), "shift+printscreen");
         assert!(shifted.require_modifier().is_ok());
         assert!("space".parse::<Shortcut>().unwrap().require_modifier().is_err());

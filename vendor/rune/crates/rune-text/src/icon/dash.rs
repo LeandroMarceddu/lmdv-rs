@@ -6,8 +6,10 @@
 //! least common multiple (within `MAX_DASH_ARRAY`), falling back to a discrete midpoint step when
 //! one keyframe is `none` or the LCM exceeds the cap.
 
-use swash::zeno::Cap;
-use tiny_skia_path::{NormalizedF32Exclusive, Path, PathSegment, Point, StrokeDash, path_geometry};
+use zeno::Cap;
+use tiny_skia_path::{
+    NormalizedF32Exclusive, Path, PathSegment, Point, StrokeDash, path_geometry,
+};
 
 /// Maximum entries in a normalized (even-length) `stroke-dasharray`.
 pub(crate) const MAX_DASH_ARRAY: usize = 32;
@@ -408,11 +410,13 @@ fn quad_too_curvy(p0: Point, p1: Point, p2: Point, tol: f32) -> bool {
 }
 
 fn cubic_too_curvy(p0: Point, p1: Point, p2: Point, p3: Point, tol: f32) -> bool {
-    let n0 =
-        ((p0.x + (p3.x - p0.x) * (1.0 / 3.0)) - p1.x).abs().max(((p0.y + (p3.y - p0.y) * (1.0 / 3.0)) - p1.y).abs())
-            > tol;
-    let n1 =
-        ((p0.x + (p3.x - p0.x) * (2.0 / 3.0)) - p2.x).abs().max(((p0.y + (p3.y - p0.y) * (2.0 / 3.0)) - p2.y).abs())
-            > tol;
+    let n0 = ((p0.x + (p3.x - p0.x) * (1.0 / 3.0)) - p1.x)
+        .abs()
+        .max(((p0.y + (p3.y - p0.y) * (1.0 / 3.0)) - p1.y).abs())
+        > tol;
+    let n1 = ((p0.x + (p3.x - p0.x) * (2.0 / 3.0)) - p2.x)
+        .abs()
+        .max(((p0.y + (p3.y - p0.y) * (2.0 / 3.0)) - p2.y).abs())
+        > tol;
     n0 || n1
 }

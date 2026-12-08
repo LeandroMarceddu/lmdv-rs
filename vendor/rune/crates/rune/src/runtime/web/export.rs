@@ -57,20 +57,12 @@ impl RuntimeCore {
         while i < self.tree.nodes.len() {
             let n = &self.tree.nodes[i];
             let end = self.subtree_end(i);
-            while stack.last().is_some_and(|&(e, _)| i >= e) {
-                stack.pop();
-            }
-            if !self.allowed(i)
-                || self.subtree_exiting(i)
-                || n.vis.opacity <= 0.01
-                || n.input.is_some()
-                || n.is_secure()
-            {
+            while stack.last().is_some_and(|&(e, _)| i >= e) { stack.pop(); }
+            if !self.allowed(i) || self.subtree_exiting(i) || n.vis.opacity <= 0.01 || n.input.is_some() || n.is_secure() {
                 i = end;
                 continue;
             }
-            let inline =
-                stack.iter().any(|&(_, t)| matches!(t, "a" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "span" | "p"));
+            let inline = stack.iter().any(|&(_, t)| matches!(t, "a" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "span" | "p"));
             let mut node = self.export_node(i, stack.len(), inline);
             // A page's text selects as the live mirror's will, once the wasm takes over: not
             // inside a control, unless it's `El::selectable`.
@@ -90,11 +82,7 @@ impl RuntimeCore {
             stack.push((end, node.tag));
             out.push(node);
             // Shapes and text carry their content; an image has none.
-            if out.last().is_some_and(|e| e.tag == "img") {
-                i = end;
-                stack.pop();
-                continue;
-            }
+            if out.last().is_some_and(|e| e.tag == "img") { i = end; stack.pop(); continue; }
             i += 1;
         }
         out
@@ -104,14 +92,14 @@ impl RuntimeCore {
         let n = &self.tree.nodes[i];
         let mut attrs = String::new();
         let mut inner = String::new();
-        let href =
-            n.a11y.more.as_ref().and_then(|m| m.href.as_deref()).and_then(|u| crate::open_url::check_href(u).ok());
+        let href = n.a11y.more.as_ref().and_then(|m| m.href.as_deref()).and_then(|u| crate::open_url::check_href(u).ok());
         let label = n.label.as_deref().filter(|s| !s.trim().is_empty());
-        let pixels =
-            n.vis.cold.pixels.as_ref().filter(|_| n.vis.cold.pixels_wrap.is_none() && i + 1 == self.subtree_end(i));
+        let pixels = n.vis.cold.pixels.as_ref().filter(|_| n.vis.cold.pixels_wrap.is_none() && i + 1 == self.subtree_end(i));
         let web_img = n.vis.cold.web_image.as_deref().filter(|_| i + 1 == self.subtree_end(i));
         let pixels_url = pixels.and_then(|p| p.source_url()).or_else(|| web_img.map(|w| w.url.as_ref()));
-        let list_start = (n.role == "list").then(|| n.a11y.more.as_deref().and_then(|m| m.list_start)).flatten();
+        let list_start = (n.role == "list")
+            .then(|| n.a11y.more.as_deref().and_then(|m| m.list_start))
+            .flatten();
         let tag: &'static str = if list_start.is_some() {
             "ol"
         } else if let Some(t) = roles::container_tag(n.role) {
@@ -129,41 +117,30 @@ impl RuntimeCore {
         } else {
             "div"
         };
-        if matches!(tag, "a" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") || roles::container_tag(n.role).is_some() {
-            if let Some(id) = anchor_id(n.key.as_deref()) {
-                write!(attrs, " id=\"{id}\"").ok();
-            }
+        if (matches!(tag, "a" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") || roles::container_tag(n.role).is_some())
+            && let Some(id) = anchor_id(n.key.as_deref())
+        {
+            write!(attrs, " id=\"{id}\"").ok();
         }
-        if let Some(start) = list_start.filter(|&s| s != 1) {
-            write!(attrs, " start=\"{start}\"").ok();
-        }
+        if let Some(start) = list_start.filter(|&s| s != 1) { write!(attrs, " start=\"{start}\"").ok(); }
         let mut has_aria_role = false;
         if let Some(role) = roles::container_aria(n.role) {
             write!(attrs, " role=\"{role}\"").ok();
             has_aria_role = true;
         }
-        if let Some(h) = &href {
-            write!(attrs, " href=\"{}\"", escape(h)).ok();
-        }
+        if let Some(h) = &href { write!(attrs, " href=\"{}\"", escape(h)).ok(); }
+        let help_label = label.is_none()
+            .then(|| self.a11y_help_name(i))
+            .flatten();
         if let Some(url) = pixels_url {
             let [x0, y0, x1, y1] = n.target;
-            write!(
-                attrs,
-                " src=\"{}\" alt=\"{}\" width=\"{}\" height=\"{}\" decoding=\"async\"",
-                escape(url),
-                escape(label.unwrap_or("")),
-                (x1 - x0).round(),
-                (y1 - y0).round()
-            )
-            .ok();
+            let alt = label.or(help_label.as_deref()).unwrap_or("");
+            write!(attrs, " src=\"{}\" alt=\"{}\" width=\"{}\" height=\"{}\" decoding=\"async\"",
+                escape(url), escape(alt), (x1 - x0).round(), (y1 - y0).round()).ok();
             // `page` adds `sizes`, which needs every width.
-            if let Some(set) = pixels.and_then(|p| p.source_set()) {
-                write!(attrs, " srcset=\"{}\"", escape(set)).ok();
-            }
+            if let Some(set) = pixels.and_then(|p| p.source_set()) { write!(attrs, " srcset=\"{}\"", escape(set)).ok(); }
             // Images below the first screen wait until the reader scrolls near them.
-            if y0 > 900.0 {
-                attrs.push_str(" loading=\"lazy\"");
-            }
+            if y0 > 900.0 { attrs.push_str(" loading=\"lazy\""); }
         } else if let Some(l) = label.filter(|_| n.text.is_none() && tag != "a") {
             let role = if matches!(n.role, "image" | "img") {
                 has_aria_role = true;
@@ -172,10 +149,24 @@ impl RuntimeCore {
                 ""
             };
             write!(attrs, "{role} aria-label=\"{}\"", escape(l)).ok();
+        } else if let Some(h) = help_label.as_deref().filter(|_| {
+            n.text.is_none()
+                && (tag == "a"
+                    || n.role == "button"
+                    || matches!(n.role, "image" | "img")
+                    || n.role == "progressbar"
+                    || roles::web_control_role(n.role).is_some())
+                && self.descendant_label(i, self.subtree_end(i)).is_empty()
+        }) {
+            let role = if matches!(n.role, "image" | "img") {
+                has_aria_role = true;
+                " role=\"img\""
+            } else {
+                ""
+            };
+            write!(attrs, "{role} aria-label=\"{}\"", escape(h)).ok();
         }
-        if !n.a11y.hidden
-            && let Some(rd) = self.a11y_role_description(i)
-        {
+        if !n.a11y.hidden && let Some(rd) = self.a11y_role_description(i) {
             let implicit_role = !matches!(tag, "div" | "span");
             if !implicit_role && !has_aria_role {
                 let extra_role = if n.role == "group" && n.a11y.explicit_group {
@@ -198,21 +189,22 @@ impl RuntimeCore {
                 write!(attrs, " aria-roledescription=\"{}\"", escape(rd)).ok();
             }
         }
-        if !n.a11y.hidden
-            && let Some(cur) = n.a11y.more.as_deref().and_then(|m| m.current)
-        {
+        if !n.a11y.hidden && let Some(cur) = n.a11y.more.as_deref().and_then(|m| m.current) {
             write!(attrs, " aria-current=\"{}\"", cur.as_aria()).ok();
         }
-        if n.a11y.hidden || n.role == "list-marker" {
-            attrs.push_str(" aria-hidden=\"true\"");
+        if !n.a11y.hidden
+            && let Some(ti) = n.a11y.more.as_deref().and_then(|m| m.test_id.as_deref()).filter(|s| !s.is_empty())
+        {
+            write!(attrs, " {}=\"{}\"", self.test_id_attribute(), escape(ti)).ok();
         }
+        if n.a11y.hidden || n.role == "list-marker" { attrs.push_str(" aria-hidden=\"true\""); }
         let mut decls = css::layout(&self.commit.layout.style(n.taffy).to_style(), i == 0);
         let [x0, y0, x1, y1] = n.target;
         css::paint(&n.vis, (x1 - x0, y1 - y0), self.host.system_reduced_transparency, &mut decls);
         if let Some(spec) = n.text.as_deref().filter(|t| !t.redacted && !n.is_secure()) {
             css::text(spec, &mut decls);
             inner = css::text_html(spec);
-        } else if let Some(shape) = n.vis.resolve_shape([x1 - x0, y1 - y0], self.env.scale) {
+        } else if let Some(shape) = n.vis.resolve_shape([x1 - x0, y1 - y0], self.env.scale, crate::el::PassiveShapeMode::Peek) {
             inner = css::svg(&shape, (x1 - x0, y1 - y0));
         }
         if tag == "img" {

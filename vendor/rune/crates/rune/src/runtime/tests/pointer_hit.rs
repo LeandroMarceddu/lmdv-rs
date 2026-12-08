@@ -1,46 +1,26 @@
 use super::*;
 
+
 #[test]
 fn overlay_hit_regions_follow_live_geometry_and_ancestor_clips_in_the_same_frame() {
-    struct State {
-        offset: crate::Live<[f32; 2]>,
-        opacity: crate::Live<f32>,
-        pressed: u32,
-        hovered: u32,
-        visible: bool,
-    }
+    struct State { offset: crate::Live<[f32; 2]>, opacity: crate::Live<f32>, pressed: u32, hovered: u32, visible: bool }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        el().child(el().size(60.0, 60.0).clip_soft(0.0).children(s.visible.then(|| {
-            el().key("chip")
-                .size(40.0, 20.0)
-                .pin(Some(30.0), Some(0.0), None, None)
-                .live_offset(&s.offset)
-                .live_opacity(&s.opacity)
-                .hit()
-                .on_hover(|s: &mut State| s.hovered += 1)
-                .on_press(|s: &mut State| s.pressed += 1)
-        })))
-        .child(el().size(10.0, 10.0).on_hover(|_: &mut State| {}))
+        el().child(el().size(60.0, 60.0).clip_soft(0.0)
+            .children(s.visible.then(|| el().key("chip").size(40.0, 20.0).pin(Some(30.0), Some(0.0), None, None)
+                .live_offset(&s.offset).live_opacity(&s.opacity).hit()
+                .on_hover(|s: &mut State| s.hovered += 1).on_press(|s: &mut State| s.pressed += 1))))
+            .child(el().size(10.0, 10.0).on_hover(|_: &mut State| {}))
     }
     let offset = crate::Live::new([0.0, 0.0]);
     let opacity = crate::Live::new(1.0);
-    let mut rt = Runtime::new(
-        State { offset: offset.clone(), opacity: opacity.clone(), pressed: 0, hovered: 0, visible: true },
-        view,
-        (100.0, 100.0),
-        Env { system_dark: true, scale: 2.0 },
-    );
+    let mut rt = Runtime::new(State { offset: offset.clone(), opacity: opacity.clone(), pressed: 0, hovered: 0, visible: true }, view, (100.0, 100.0), Env { system_dark: true, scale: 2.0 });
     rt.host.native_overlay = true;
     rt.frame(0.0);
     assert_eq!(rt.hit_regions(), &[[30.0, 0.0, 60.0, 20.0]]);
     rt.pointer_move(15.0, 10.0);
     offset.set([20.0, 0.0]);
     rt.frame(0.0);
-    assert_eq!(
-        rt.hit_regions(),
-        &[[50.0, 0.0, 60.0, 20.0]],
-        "logical regions must use this frame's live offset, not the previous layout"
-    );
+    assert_eq!(rt.hit_regions(), &[[50.0, 0.0, 60.0, 20.0]], "logical regions must use this frame's live offset, not the previous layout");
     offset.set([-20.0, 0.0]);
     rt.frame(0.0);
     assert_eq!(rt.hit_regions(), &[[10.0, 0.0, 50.0, 20.0]]);
@@ -96,15 +76,10 @@ fn overlay_idle_pointer_does_not_request_unchanged_frames() {
 #[test]
 fn hit_tests_leave_out_the_right_and_bottom_edges() {
     fn tile(k: &'static str) -> El {
-        el().key(k)
-            .size(40.0, 20.0)
+        el().key(k).size(40.0, 20.0)
             .on_press(move |s: &mut Vec<String>| s.push(format!("press {k}")))
             .on_hover(move |s: &mut Vec<String>| s.push(format!("hover {k}")))
-            .on_hover_change(move |s: &mut Vec<String>, inside, _| {
-                if inside {
-                    s.push(format!("enter {k}"))
-                }
-            })
+            .on_hover_change(move |s: &mut Vec<String>, inside, _| if inside { s.push(format!("enter {k}")) })
             .on_pointer_move(move |s: &mut Vec<String>, _| s.push(format!("move {k}")))
     }
     fn view(_: &Vec<String>, _: &mut Cx<Vec<String>>) -> El {
@@ -129,25 +104,18 @@ fn hit_tests_leave_out_the_right_and_bottom_edges() {
     assert_eq!(click(40.0, 10.0), ["enter b", "hover b", "move b", "press b"], "the shared edge is b's alone");
     assert_eq!(click(40.0, 50.0), Vec::<String>::new(), "a lone node's right edge is outside it");
     assert_eq!(click(20.0, 60.0), Vec::<String>::new(), "and so is its bottom edge");
-    assert_eq!(
-        click(0.0, 40.0),
-        ["enter lone", "hover lone", "move lone", "press lone"],
-        "its top-left corner is inside"
-    );
+    assert_eq!(click(0.0, 40.0), ["enter lone", "hover lone", "move lone", "press lone"], "its top-left corner is inside");
 }
 
 #[test]
 fn deleting_a_focused_row_does_not_call_its_stale_edit_accessor() {
+    #[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
     fn view(s: &Vec<crate::TextEdit>, _: &mut Cx<Vec<crate::TextEdit>>) -> El {
-        col()
-            .children(s.iter().enumerate().map(|(i, edit)| {
-                crate::text_input(edit, crate::TextStyle::new(14.0, 400.0))
-                    .key(format!("row-{i}"))
-                    .on_edit(crate::edit_access(move |s: &mut Vec<crate::TextEdit>| &mut s[i]))
-            }))
-            .child(el().key("delete").size(40.0, 40.0).on_press(|s: &mut Vec<crate::TextEdit>| {
-                s.clear();
-            }))
+        col().children(s.iter().enumerate().map(|(i, edit)| {
+            crate::text_input(edit, crate::TextStyle::new(14.0, 400.0))
+                .key(format!("row-{i}"))
+                .on_edit(crate::edit_access(move |s: &mut Vec<crate::TextEdit>| &mut s[i]))
+        })).child(el().key("delete").size(40.0, 40.0).on_press(|s: &mut Vec<crate::TextEdit>| { s.clear(); }))
     }
     let mut edit = crate::TextEdit::default();
     edit.focused = true;
@@ -165,9 +133,12 @@ fn secondary_only_children_preserve_primary_click_hover_and_background_blur() {
     type State = (u32, u32, bool);
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let parent = el().key("parent").size(80.0, 80.0);
-        let parent =
-            if s.2 { parent } else { parent.on_press(|s: &mut State| s.0 += 1).on_hover(|s: &mut State| s.1 += 1) };
-        parent.child(el().key("child").size(40.0, 40.0).on_secondary_press(|_: &mut State, _, _| {}))
+        let parent = if s.2 { parent } else {
+            parent.on_press(|s: &mut State| s.0 += 1)
+                .on_hover(|s: &mut State| s.1 += 1)
+        };
+        parent.child(el().key("child").size(40.0, 40.0)
+            .on_secondary_press(|_: &mut State, _, _| {}))
     }
     let mut rt = Runtime::new((0, 0, false), view, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -179,8 +150,7 @@ fn secondary_only_children_preserve_primary_click_hover_and_background_blur() {
     rt.state.2 = true;
     rt.invalidate();
     rt.frame(0.0);
-    rt.kbd.focus.focus =
-        crate::runtime::focus_machine::Focus::On { path: "previous-input".into(), hovered: false, from: None };
+    rt.kbd.focus.focus = crate::runtime::focus_machine::Focus::On { path: "previous-input".into(), hovered: false, from: None };
     rt.pointer_move(10.0, 10.0);
     rt.pointer_down(10.0, 10.0);
     assert!(rt.pointer.hovered.is_none());
@@ -195,8 +165,7 @@ fn secondary_press_routes_to_ancestor_without_primary_and_cancels_outside() {
         col().child(if s.2 {
             el()
         } else {
-            el().key("parent")
-                .size(80.0, 80.0)
+            el().key("parent").size(80.0, 80.0)
                 .on_secondary_press(|s: &mut State, p, _| s.1.push(p))
                 .child(el().key("child").size(40.0, 40.0).on_press(|s: &mut State| s.0 += 1))
         })
@@ -223,21 +192,15 @@ fn secondary_press_routes_to_ancestor_without_primary_and_cancels_outside() {
 
 #[test]
 fn presses_land_inside_a_scrolled_view() {
-    struct State {
-        pressed: Vec<usize>,
-    }
+    struct State { pressed: Vec<usize> }
     fn view(_: &State, _: &mut Cx<State>) -> El {
         let mut list = col().key("list").w_full();
         for i in 0..10 {
-            list = list
-                .child(el().key(format!("b{i}")).size(200.0, 40.0).on_press(move |s: &mut State| s.pressed.push(i)));
+            list = list.child(el().key(format!("b{i}")).size(200.0, 40.0).on_press(move |s: &mut State| s.pressed.push(i)));
         }
-        col()
-            .size(200.0, 200.0)
-            .child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        col().size(200.0, 200.0).child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
-    let mut rt =
-        Runtime::new(State { pressed: Vec::new() }, view, (200.0, 200.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(State { pressed: Vec::new() }, view, (200.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
     rt.wheel(100.0, 100.0, -120.0);
     rt.frame(1.0 / 120.0);
@@ -253,27 +216,15 @@ fn presses_land_inside_a_scrolled_view() {
 #[test]
 fn a_double_press_follows_the_first_press_within_the_interval_and_tolerance() {
     #[derive(Default)]
-    struct State {
-        presses: u32,
-        doubles: u32,
-        other: u32,
-    }
+    struct State { presses: u32, doubles: u32, other: u32 }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        crate::row()
-            .size(300.0, 100.0)
-            .child(
-                el().key("row")
-                    .size(100.0, 100.0)
-                    .on_press(|s: &mut State| s.presses += 1)
-                    .on_double_press(|s: &mut State| s.doubles += 1),
-            )
+        crate::row().size(300.0, 100.0)
+            .child(el().key("row").size(100.0, 100.0)
+                .on_press(|s: &mut State| s.presses += 1)
+                .on_double_press(|s: &mut State| s.doubles += 1))
             .child(el().key("other").size(100.0, 100.0).on_press(|s: &mut State| s.other += 1))
     }
-    let tick = |rt: &mut Runtime<State>, seconds: f64| {
-        for _ in 0..(seconds * 120.0).round() as usize {
-            rt.frame(1.0 / 120.0);
-        }
-    };
+    let tick = |rt: &mut Runtime<State>, seconds: f64| for _ in 0..(seconds * 120.0).round() as usize { rt.frame(1.0 / 120.0); };
     let click = |rt: &mut Runtime<State>, (x, y): (f32, f32)| {
         rt.pointer_move(x, y);
         rt.pointer_down(x, y);
@@ -366,13 +317,9 @@ fn a_double_press_follows_the_first_press_within_the_interval_and_tolerance() {
 
 #[test]
 fn an_element_with_only_a_double_press_is_a_press_target() {
-    struct State {
-        doubles: u32,
-        behind: u32,
-    }
+    struct State { doubles: u32, behind: u32 }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        el().size(100.0, 100.0)
-            .on_press(|s: &mut State| s.behind += 1)
+        el().size(100.0, 100.0).on_press(|s: &mut State| s.behind += 1)
             .child(el().size(100.0, 100.0).on_double_press(|s: &mut State| s.doubles += 1))
     }
     let mut rt = Runtime::new(State { doubles: 0, behind: 0 }, view, (100.0, 100.0), Env::new(true, 1.0));
@@ -389,19 +336,11 @@ fn an_element_with_only_a_double_press_is_a_press_target() {
 
 #[test]
 fn presses_on_a_window_drag_region_move_the_window_but_not_its_buttons() {
-    struct State {
-        pressed: u32,
-    }
+    struct State { pressed: u32 }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(200.0, 200.0)
-            .child(
-                crate::el::row()
-                    .key("titlebar")
-                    .size(200.0, 40.0)
-                    .window_drag()
-                    .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut State| s.pressed += 1)),
-            )
+        col().size(200.0, 200.0)
+            .child(crate::el::row().key("titlebar").size(200.0, 40.0).window_drag()
+                .child(el().key("button").size(40.0, 40.0).on_press(|s: &mut State| s.pressed += 1)))
             .child(el().key("body").size(200.0, 40.0))
     }
     let mut rt = Runtime::new(State { pressed: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
@@ -440,11 +379,7 @@ fn a_double_press_on_nothing_in_the_native_titlebar_band_takes_the_titlebar_acti
     };
     assert_eq!(double(&mut rt, 100.0, 10.0), [None, None], "no native band, nothing to do");
     rt.set_native_titlebar_band(28.0);
-    assert_eq!(
-        double(&mut rt, 100.0, 10.0),
-        [None, Some(TitlebarAction::DoubleClick)],
-        "the system drags; Rune adds the double click"
-    );
+    assert_eq!(double(&mut rt, 100.0, 10.0), [None, Some(TitlebarAction::DoubleClick)], "the system drags; Rune adds the double click");
     assert_eq!(double(&mut rt, 100.0, 60.0), [None, None], "below the band");
     assert_eq!(double(&mut rt, 20.0, 10.0), [None, None], "a button in the band keeps its presses");
 }
@@ -453,14 +388,10 @@ fn a_double_press_on_nothing_in_the_native_titlebar_band_takes_the_titlebar_acti
 fn hover_change_spans_descendants_and_holds_through_a_press() {
     type State = (Vec<bool>, u32, u32);
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col().size(200.0, 200.0).child(
-            el().key("pill").size(100.0, 40.0).on_hover_change(|s: &mut State, inside, _| s.0.push(inside)).child(
-                el().key("button")
-                    .size(40.0, 40.0)
-                    .on_press(|s: &mut State| s.1 += 1)
-                    .on_hover(|s: &mut State| s.2 += 1),
-            ),
-        )
+        col().size(200.0, 200.0)
+            .child(el().key("pill").size(100.0, 40.0).on_hover_change(|s: &mut State, inside, _| s.0.push(inside))
+                .child(el().key("button").size(40.0, 40.0)
+                    .on_press(|s: &mut State| s.1 += 1).on_hover(|s: &mut State| s.2 += 1)))
     }
     let mut rt = Runtime::new((Vec::new(), 0, 0), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -489,8 +420,7 @@ fn hover_change_spans_descendants_and_holds_through_a_press() {
 #[test]
 fn interactive_overlay_immediately_after_non_interactive_help_suppresses_tooltip() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .child(el().key("label").size(100.0, 40.0).help("Behind cover"))
             .child(el().key("cover").absolute(0.0, 0.0).size(100.0, 40.0).on_press(|_: &mut ()| {}))
             .child(el().key("own").absolute(100.0, 0.0).size(100.0, 40.0).help("Own tip").on_press(|_: &mut ()| {}))
@@ -520,17 +450,14 @@ fn pinned_sibling_blocks_pointer_move_hover_change_and_hover_delays_underneath()
         parent_hovers: Vec<bool>,
     }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(300.0, 200.0)
+        col().size(300.0, 200.0)
             // Parent container with an interactive child: moves and hover over the child still reach the parent.
             .child(
-                el().key("parent")
-                    .size(300.0, 100.0)
+                el().key("parent").size(300.0, 100.0)
                     .on_pointer_move_local(|s: &mut State, _, _| s.parent_moves += 1)
                     .on_hover_change(|s: &mut State, inside, _| s.parent_hovers.push(inside))
                     .child(
-                        el().key("canvas")
-                            .size(300.0, 100.0)
+                        el().key("canvas").size(300.0, 100.0)
                             .on_press(|_: &mut State| {})
                             .on_pointer_move_local(|s: &mut State, _, _| s.moves.push("canvas"))
                             .on_hover_change(|s: &mut State, inside, _| s.hovers.push(("canvas", inside))),
@@ -538,26 +465,21 @@ fn pinned_sibling_blocks_pointer_move_hover_change_and_hover_delays_underneath()
             )
             // Delayed-hover row underneath a scrim/card.
             .child(
-                el().key("row")
-                    .size(300.0, 40.0)
+                el().key("row").size(300.0, 40.0)
                     .on_press(|_: &mut State| {})
                     .hover_delays(std::time::Duration::from_millis(50), std::time::Duration::ZERO)
                     .on_hover_change(|s: &mut State, inside, _| s.delayed.push(inside)),
             )
             // Pinned interactive card over part of canvas and row.
             .child(
-                el().key("card")
-                    .pin(Some(50.0), Some(0.0), None, None)
-                    .size(100.0, 140.0)
+                el().key("card").pin(Some(50.0), Some(0.0), None, None).size(100.0, 140.0)
                     .on_press(|_: &mut State| {})
                     .on_pointer_move_local(|s: &mut State, _, _| s.moves.push("card"))
                     .on_hover_change(|s: &mut State, inside, _| s.hovers.push(("card", inside))),
             )
             // Pinned hover/move-only sibling over another part of canvas (no on_press).
             .child(
-                el().key("observer")
-                    .pin(Some(180.0), Some(0.0), None, None)
-                    .size(80.0, 100.0)
+                el().key("observer").pin(Some(180.0), Some(0.0), None, None).size(80.0, 100.0)
                     .on_pointer_move_local(|s: &mut State, _, _| s.moves.push("observer"))
                     .on_hover_change(|s: &mut State, inside, _| s.hovers.push(("observer", inside))),
             )
@@ -606,50 +528,17 @@ fn pinned_sibling_blocks_pointer_move_hover_change_and_hover_delays_underneath()
 fn hoverable_child_with_own_cursor_overrides_draggable_parent() {
     use crate::el::Cursor;
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(300.0, 260.0)
-            .child(
-                col()
-                    .key("page")
-                    .size(300.0, 200.0)
-                    .cursor(Cursor::Grab)
-                    .on_drag(|_: &mut (), _: &mut crate::Drag, _| {})
-                    .child(
-                        el().key("text-band")
-                            .size(300.0, 40.0)
-                            .cursor(Cursor::Text)
-                            .on_hover_change(|_: &mut (), _, _| {}),
-                    )
-                    .child(
-                        el().key("default-band")
-                            .size(300.0, 40.0)
-                            .cursor(Cursor::Default)
-                            .on_hover_change(|_: &mut (), _, _| {}),
-                    )
-                    .child(
-                        el().key("wrapped")
-                            .size(300.0, 40.0)
-                            .cursor(Cursor::Crosshair)
-                            .child(el().key("wrapped-hover").size(150.0, 40.0).on_hover_change(|_: &mut (), _, _| {})),
-                    )
-                    .child(
-                        el().key("row")
-                            .size(300.0, 40.0)
-                            .child(el().key("btn").size(100.0, 40.0).cursor(Cursor::Pointer).on_press(|_: &mut ()| {}))
-                            .child(
-                                el().key("observer")
-                                    .absolute(0.0, 0.0)
-                                    .size(100.0, 40.0)
-                                    .on_pointer_move(|_: &mut (), _| {}),
-                            ),
-                    ),
-            )
-            .child(
-                el().key("handle")
-                    .size(300.0, 60.0)
-                    .cursor(Cursor::Move)
-                    .child(el().key("hover-only").size(100.0, 60.0).on_hover_change(|_: &mut (), _, _| {})),
-            )
+        col().size(300.0, 260.0)
+            .child(col().key("page").size(300.0, 200.0).cursor(Cursor::Grab).on_drag(|_: &mut (), _: &mut crate::Drag, _| {})
+                .child(el().key("text-band").size(300.0, 40.0).cursor(Cursor::Text).on_hover_change(|_: &mut (), _, _| {}))
+                .child(el().key("default-band").size(300.0, 40.0).cursor(Cursor::Default).on_hover_change(|_: &mut (), _, _| {}))
+                .child(el().key("wrapped").size(300.0, 40.0).cursor(Cursor::Crosshair)
+                    .child(el().key("wrapped-hover").size(150.0, 40.0).on_hover_change(|_: &mut (), _, _| {})))
+                .child(el().key("row").size(300.0, 40.0)
+                    .child(el().key("btn").size(100.0, 40.0).cursor(Cursor::Pointer).on_press(|_: &mut ()| {}))
+                    .child(el().key("observer").absolute(0.0, 0.0).size(100.0, 40.0).on_pointer_move(|_: &mut (), _| {}))))
+            .child(el().key("handle").size(300.0, 60.0).cursor(Cursor::Move)
+                .child(el().key("hover-only").size(100.0, 60.0).on_hover_change(|_: &mut (), _, _| {})))
     }
     let mut rt = Runtime::new((), view, (300.0, 260.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -665,17 +554,15 @@ fn hoverable_child_with_own_cursor_overrides_draggable_parent() {
     rt.pointer_move(50.0, 100.0);
     assert_eq!(rt.cursor(), Cursor::Crosshair, "hoverable child inherits cursor from wrapper inside parent");
     rt.pointer_move(200.0, 100.0);
-    assert_eq!(rt.cursor(), Cursor::Grab, "outside the hoverable child, the draggable parent's cursor shows");
+    assert_eq!(rt.cursor(), Cursor::Crosshair, "handler-less wrapper with explicit cursor overrides draggable parent inside its bounds");
     rt.pointer_move(50.0, 140.0);
-    assert_eq!(
-        rt.cursor(),
-        Cursor::Pointer,
-        "a pointer-move observer without a cursor does not mask a pressable sibling"
-    );
+    assert_eq!(rt.cursor(), Cursor::Pointer, "a pointer-move observer without a cursor does not mask a pressable sibling");
     rt.pointer_move(100.0, 180.0);
     assert_eq!(rt.cursor(), Cursor::Grab, "bare area of the draggable parent shows Grab");
     rt.pointer_move(50.0, 230.0);
     assert_eq!(rt.cursor(), Cursor::Move, "hoverable child with no primary ancestor inherits cursor from its wrapper");
+    rt.pointer_move(200.0, 230.0);
+    assert_eq!(rt.cursor(), Cursor::Default, "handler-less cursor outside any hit target stays default");
 }
 
 #[test]
@@ -688,8 +575,7 @@ fn preserve_focus_on_press_keeps_focus_on_focusable_rows_and_on_key_ancestors() 
         scroll_btn_presses: u32,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(240.0, 320.0)
+        col().size(240.0, 320.0)
             .child(
                 crate::text_input(&s.field, crate::TextStyle::new(14.0, 400.0))
                     .key("field")
@@ -697,10 +583,7 @@ fn preserve_focus_on_press_keeps_focus_on_focusable_rows_and_on_key_ancestors() 
                     .on_edit(|s: &mut State| &mut s.field),
             )
             .child(
-                crate::row()
-                    .key("kept-row")
-                    .size(200.0, 60.0)
-                    .padding(10.0)
+                crate::row().key("kept-row").size(200.0, 60.0).padding(10.0)
                     .focusable(true)
                     .on_key(|_: &mut State, _, _| false)
                     .preserve_focus_on_press(true)
@@ -710,23 +593,17 @@ fn preserve_focus_on_press_keeps_focus_on_focusable_rows_and_on_key_ancestors() 
                     .child(el().key("focusable-child").size(40.0, 40.0).focusable(true)),
             )
             .child(
-                crate::row()
-                    .key("normal-row")
-                    .size(200.0, 60.0)
-                    .padding(10.0)
+                crate::row().key("normal-row").size(200.0, 60.0).padding(10.0)
                     .focusable(true)
                     .on_key(|_: &mut State, _, _| false)
                     .child(el().key("normal-child").size(40.0, 40.0).on_press(|_: &mut State| {})),
             )
             .child(
-                col()
-                    .key("scroller")
-                    .size(200.0, 60.0)
+                col().key("scroller").size(200.0, 60.0)
                     .scroll(ScrollSpec { stick_bottom: false })
                     .focusable(true)
                     .child(
-                        el().key("scroll-btn")
-                            .size(80.0, 30.0)
+                        el().key("scroll-btn").size(80.0, 30.0)
                             .preserve_focus_on_press(true)
                             .on_press(|s: &mut State| s.scroll_btn_presses += 1),
                     ),
@@ -756,41 +633,25 @@ fn preserve_focus_on_press_keeps_focus_on_focusable_rows_and_on_key_ancestors() 
     let kept_rect = rt.presented("kept-row").unwrap().0;
     click(&mut rt, kept_rect[0] + 5.0, kept_rect[1] + 5.0);
     assert_eq!(rt.state.row_presses, 1, "the press still reaches the row's on_press");
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("field"),
-        "a focusable row with preserve_focus_on_press must not take focus on click"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("field"), "a focusable row with preserve_focus_on_press must not take focus on click");
     assert!(rt.state.field.focused);
 
     // Pressing a bare child inside the row keeps focus on the field.
     let (x, y) = rt.find("bare-child").unwrap();
     click(&mut rt, x, y);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("field"),
-        "clicking a bare child must not focus its preserve_focus_on_press ancestor"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("field"), "clicking a bare child must not focus its preserve_focus_on_press ancestor");
 
     // Pressing an unfocusable interactive child keeps focus instead of focusing the on_key ancestor.
     let (x, y) = rt.find("plain-child").unwrap();
     click(&mut rt, x, y);
     assert_eq!(rt.state.child_presses, 1, "the press still reaches the child's on_press");
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("field"),
-        "clicking an unfocusable child must not focus its on_key ancestor"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("field"), "clicking an unfocusable child must not focus its on_key ancestor");
 
     // Pressing a preserve_focus_on_press button inside a focusable scroll region does not focus the scroller.
     let (x, y) = rt.find("scroll-btn").unwrap();
     click(&mut rt, x, y);
     assert_eq!(rt.state.scroll_btn_presses, 1);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("field"),
-        "clicking a preserve_focus_on_press child must not focus a focusable scroll ancestor"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("field"), "clicking a preserve_focus_on_press child must not focus a focusable scroll ancestor");
 
     // An explicitly focusable descendant inside the row still takes focus normally.
     let (x, y) = rt.find("focusable-child").unwrap();
@@ -801,30 +662,18 @@ fn preserve_focus_on_press_keeps_focus_on_focusable_rows_and_on_key_ancestors() 
     refocus_field(&mut rt);
     rt.key(crate::KeyEvent { key: crate::Key::Tab, mods: crate::Mods::default() });
     rt.frame(0.0);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("kept-row"),
-        "Tab still reaches a focusable preserve_focus_on_press row"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("kept-row"), "Tab still reaches a focusable preserve_focus_on_press row");
 
     // Without preserve_focus_on_press, clicking the row's padding or its unfocusable child still focuses the row.
     refocus_field(&mut rt);
     let normal_rect = rt.presented("normal-row").unwrap().0;
     click(&mut rt, normal_rect[0] + 5.0, normal_rect[1] + 5.0);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("normal-row"),
-        "a row without preserve_focus_on_press still takes focus on click"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("normal-row"), "a row without preserve_focus_on_press still takes focus on click");
 
     refocus_field(&mut rt);
     let (x, y) = rt.find("normal-child").unwrap();
     click(&mut rt, x, y);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("normal-row"),
-        "an unfocusable child still focuses its on_key ancestor without preserve_focus_on_press"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("normal-row"), "an unfocusable child still focuses its on_key ancestor without preserve_focus_on_press");
 }
 
 #[test]
@@ -835,19 +684,14 @@ fn observe_pointer_skips_unchanged_moves_and_repaints_hover_groups_links_live_an
         moves: u32,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(300.0, 320.0)
+        col().size(300.0, 320.0)
             .hover_motion_within(crate::Spring::NONE, crate::Spring::NONE)
             .motion(crate::Spring::NONE)
             // Rows 0..3: 24 pt each, plain hover fill, row 0 has a hover_alone child.
             .child(
-                col()
-                    .w_full()
+                col().w_full()
                     .child(
-                        crate::row()
-                            .key("row-0")
-                            .size(300.0, 24.0)
-                            .hover(Color::WHITE.alpha(0.1))
+                        crate::row().key("row-0").size(300.0, 24.0).hover(Color::WHITE.alpha(0.1))
                             .child(el().key("alone").size(40.0, 24.0).hover_alone()),
                     )
                     .child(el().key("row-1").size(300.0, 24.0).hover(Color::WHITE.alpha(0.1)))
@@ -855,36 +699,31 @@ fn observe_pointer_skips_unchanged_moves_and_repaints_hover_groups_links_live_an
             )
             // Hover group with no hover fill of its own (y = 72..102).
             .child(
-                el().key("group")
-                    .size(300.0, 30.0)
-                    .hover_group()
+                el().key("group").size(300.0, 30.0).hover_group()
                     .child(el().key("reveal").size(20.0, 20.0).fill(Color::WHITE).group_opacity(0.0, 1.0)),
             )
             // Shared hover group across two siblings (y = 102..132).
             .child(
-                crate::row()
-                    .size(300.0, 30.0)
+                crate::row().size(300.0, 30.0)
                     .child(el().key("share-a").size(100.0, 30.0).hover_group_shared("pair"))
-                    .child(
-                        el().key("share-b").size(100.0, 30.0).hover_group_shared("pair").hover(Color::WHITE.alpha(0.2)),
-                    ),
+                    .child(el().key("share-b").size(100.0, 30.0).hover_group_shared("pair").hover(Color::WHITE.alpha(0.2))),
             )
             // Selectable text with two links (y = 132..162).
             .child(
-                el().key("link-box").size(300.0, 30.0).child(
-                    crate::text("aaaa bbbb cccc")
-                        .key("linked")
-                        .font(crate::TextStyle::new(14.0, 400.0))
-                        .selectable(true)
-                        .link(crate::Link::new(0..4, "one"))
-                        .link(crate::Link::new(10..14, "two"))
-                        .on_link(|_: &mut State, _, _| {}),
-                ),
+                el().key("link-box").size(300.0, 30.0)
+                    .child(
+                        crate::text("aaaa bbbb cccc")
+                            .key("linked")
+                            .font(crate::TextStyle::new(14.0, 400.0))
+                            .selectable(true)
+                            .link(crate::Link::new(0..4, "one"))
+                            .link(crate::Link::new(10..14, "two"))
+                            .on_link(|_: &mut State, _, _| {}),
+                    ),
             )
             // Element asking for pointer positions via on_pointer_move_local + live_only (y = 162..202).
             .child(
-                el().key("live-canvas")
-                    .size(300.0, 40.0)
+                el().key("live-canvas").size(300.0, 40.0)
                     .on_pointer_move_local(|s: &mut State, p, tx| {
                         s.moves += 1;
                         s.live_pos.set([p.x, p.y]);
@@ -893,11 +732,12 @@ fn observe_pointer_skips_unchanged_moves_and_repaints_hover_groups_links_live_an
                     .child(el().key("dot").size(8.0, 8.0).fill(Color::WHITE).live_offset(&s.live_pos)),
             )
             // Draggable element (y = 202..242).
-            .child(el().key("drag-box").size(300.0, 40.0).on_drag(|s: &mut State, d, _| {
-                if d.phase == crate::Phase::Move {
-                    s.drags += 1;
-                }
-            }))
+            .child(
+                el().key("drag-box").size(300.0, 40.0)
+                    .on_drag(|s: &mut State, d, _| {
+                        if d.phase == crate::Phase::Move { s.drags += 1; }
+                    }),
+            )
             // Plain text for drag selection (y = 242..272).
             .child(
                 crate::text("select me across chars")
@@ -1009,10 +849,7 @@ fn observe_pointer_skips_unchanged_moves_and_repaints_hover_groups_links_live_an
 fn window_resize_emits_action_sets_default_cursor_and_yields_to_controls() {
     use crate::{Cursor, ResizeEdge};
     #[derive(Default)]
-    struct State {
-        pressed: u32,
-        modal: bool,
-    }
+    struct State { pressed: u32, modal: bool }
     let edges = [
         (ResizeEdge::North, Cursor::ResizeNs),
         (ResizeEdge::South, Cursor::ResizeNs),
@@ -1025,45 +862,21 @@ fn window_resize_emits_action_sets_default_cursor_and_yields_to_controls() {
     ];
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let edges = [
-            ResizeEdge::North,
-            ResizeEdge::South,
-            ResizeEdge::East,
-            ResizeEdge::West,
-            ResizeEdge::NorthWest,
-            ResizeEdge::SouthEast,
-            ResizeEdge::NorthEast,
-            ResizeEdge::SouthWest,
+            ResizeEdge::North, ResizeEdge::South, ResizeEdge::East, ResizeEdge::West,
+            ResizeEdge::NorthWest, ResizeEdge::SouthEast, ResizeEdge::NorthEast, ResizeEdge::SouthWest,
         ];
         let mut strips = crate::el::row().key("strips").size(320.0, 40.0);
         for (i, edge) in edges.into_iter().enumerate() {
             strips = strips.child(el().key(format!("edge-{i}")).size(40.0, 40.0).window_resize(edge));
         }
-        let modal = s.modal.then(|| {
-            el().key("modal")
-                .pin(Some(0.0), Some(0.0), None, None)
-                .size(100.0, 100.0)
-                .modal(true, |s: &mut State| s.modal = false)
-        });
-        col()
-            .size(320.0, 200.0)
+        let modal = s.modal.then(|| el().key("modal").pin(Some(0.0), Some(0.0), None, None).size(100.0, 100.0).modal(true, |s: &mut State| s.modal = false));
+        col().size(320.0, 200.0)
             .child(strips)
-            .child(
-                crate::el::row()
-                    .key("combo")
-                    .size(320.0, 40.0)
-                    .window_resize(ResizeEdge::East)
-                    .child(el().key("btn").size(60.0, 40.0).on_press(|s: &mut State| s.pressed += 1))
-                    .child(el().key("nodrag").size(60.0, 40.0).no_window_drag())
-                    .child(
-                        el().key("custom-a").size(60.0, 40.0).window_resize(ResizeEdge::SouthEast).cursor(Cursor::Grab),
-                    )
-                    .child(
-                        el().key("custom-b")
-                            .size(60.0, 40.0)
-                            .cursor(Cursor::Crosshair)
-                            .window_resize(ResizeEdge::NorthWest),
-                    ),
-            )
+            .child(crate::el::row().key("combo").size(320.0, 40.0).window_resize(ResizeEdge::East)
+                .child(el().key("btn").size(60.0, 40.0).on_press(|s: &mut State| s.pressed += 1))
+                .child(el().key("nodrag").size(60.0, 40.0).no_window_drag())
+                .child(el().key("custom-a").size(60.0, 40.0).window_resize(ResizeEdge::SouthEast).cursor(Cursor::Grab))
+                .child(el().key("custom-b").size(60.0, 40.0).cursor(Cursor::Crosshair).window_resize(ResizeEdge::NorthWest)))
             .child(el().key("inert-resize").size(80.0, 40.0).window_resize(ResizeEdge::South).inert())
             .child(el().key("drag-bar").size(80.0, 40.0).window_drag())
             .children(modal)

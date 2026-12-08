@@ -14,12 +14,17 @@ use wayland_backend::client::{Backend, ObjectId};
 use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_client::{Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle};
-use wayland_protocols::wp::presentation_time::client::wp_presentation::{self, WpPresentation};
-use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::{self, WpPresentationFeedback};
+use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+use wayland_protocols::wp::presentation_time::client::wp_presentation::{
+    self, WpPresentation,
+};
+use wayland_protocols::wp::presentation_time::client::wp_presentation_feedback::{
+    self, WpPresentationFeedback,
+};
 
 use super::machine::{SurfacePresentationState, timespec_to_instant};
-use crate::time::Instant;
+use crate::platform::wayland::drain_queue;
+use crate::platform::wayland::drop::watch::destroy_globals;
 
 thread_local! {
     /// One shared Wayland presentation controller per `wl_display` pointer, always touched on the
@@ -27,7 +32,7 @@ thread_local! {
     static CONTROLLERS: RefCell<HashMap<usize, DisplayController>> = RefCell::new(HashMap::new());
 }
 
-#[allow(unsafe_code)]
+#[allow(unsafe_code, clippy::unnecessary_cast)]
 fn read_posix_clock(clk_id: u32) -> Option<(i64, i64)> {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `ts` is a valid out-pointer; `clock_gettime` returns 0 on success and -1 on error.
@@ -110,22 +115,6 @@ impl Dispatch<WpPresentationFeedback, (u64, u64)> for ControllerState {
     }
 }
 
-fn destroy_globals(conn: &Connection, globals: GlobalList) {
-    let registry_id = globals.registry().id();
-    globals.destroy();
-    conn.backend().destroy_object(&registry_id).ok();
-}
-
-fn drain_queue(queue: &mut EventQueue<ControllerState>, state: &mut ControllerState) -> bool {
-    loop {
-        match queue.dispatch_pending(state) {
-            Ok(0) => return true,
-            Ok(_) | Err(DispatchError::BadMessage { .. }) => {}
-            Err(_) => return false,
-        }
-    }
-}
-
 struct DisplayController {
     conn: Connection,
     globals: Option<GlobalList>,
@@ -145,8 +134,9 @@ impl DisplayController {
         let conn = Connection::from_backend(backend);
         let (globals, mut queue) = registry_queue_init::<ControllerState>(&conn).ok()?;
         let qh = queue.handle();
-        let global_name =
-            globals.contents().with_list(|list| list.iter().find(|g| g.interface == "wp_presentation").map(|g| g.name));
+        let global_name = globals.contents().with_list(|list| {
+            list.iter().find(|g| g.interface == "wp_presentation").map(|g| g.name)
+        });
         let Some(name) = global_name else {
             destroy_globals(&conn, globals);
             let mut state = ControllerState::default();
@@ -202,6 +192,10 @@ impl DisplayController {
 
 impl Drop for DisplayController {
     fn drop(&mut self) {
+        if crate::platform::wayland::foreign_connection_is_dead(&self.conn) {
+            crate::platform::wayland::forget_foreign_connection(&self.conn);
+            return;
+        }
         let _ = drain_queue(&mut self.queue, &mut self.state);
         if let Some(pres) = self.presentation.take() {
             pres.destroy();
@@ -233,25 +227,31 @@ impl SurfacePresentation {
         Self::from_raw_handles(display, handle)
     }
 
+    /// Attaches to a raw Wayland `(wl_display, wl_surface)` pair (for windows and layer-shell
+    /// surfaces alike), binding the shared per-display `wp_presentation` global if supported.
     #[allow(unsafe_code)]
-    fn from_raw_handles(display: RawDisplayHandle, window: RawWindowHandle) -> Option<Self> {
-        let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) = (display, window) else {
+    pub(crate) fn from_raw_handles(display: RawDisplayHandle, window: RawWindowHandle) -> Option<Self> {
+        let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
+            (display, window)
+        else {
             return None;
         };
         let display_ptr = display.display.as_ptr() as usize;
         CONTROLLERS.with(|map| {
+            use std::collections::hash_map::Entry;
             let mut map = map.borrow_mut();
-            if !map.contains_key(&display_ptr) {
-                let controller = DisplayController::new(display.display.as_ptr().cast())?;
-                map.insert(display_ptr, controller);
-            }
-            let controller = map.get_mut(&display_ptr)?;
+            let controller = match map.entry(display_ptr) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(DisplayController::new(display.display.as_ptr().cast())?),
+            };
             if controller.dead || controller.state.clock_id.is_none() {
                 return None;
             }
             // SAFETY: `handle.surface` is a live `wl_surface` owned by winit, and
             // `SurfacePresentation` drops strictly before that window drops.
-            let id = unsafe { ObjectId::from_ptr(WlSurface::interface(), handle.surface.as_ptr().cast()) }.ok()?;
+            let id =
+                unsafe { ObjectId::from_ptr(WlSurface::interface(), handle.surface.as_ptr().cast()) }
+                    .ok()?;
             let surface = WlSurface::from_id(&controller.conn, id).ok()?;
             controller.state.next_surface_id = controller.state.next_surface_id.wrapping_add(1).max(1);
             let surface_id = controller.state.next_surface_id;
@@ -272,22 +272,26 @@ impl SurfacePresentation {
             }
             let has_clock = controller.state.clock_id.is_some();
             let pres = controller.presentation.as_ref()?;
-            let seq = controller.state.surfaces.get_mut(&self.surface_id)?.request_feedback(has_clock)?;
+            let seq = controller
+                .state
+                .surfaces
+                .get_mut(&self.surface_id)?
+                .request_feedback(has_clock)?;
             let _feedback = pres.feedback(&self.surface, &controller.queue.handle(), (self.surface_id, seq));
             controller.flush();
             Some(seq)
         })
     }
 
-    /// Dispatches pending presentation events non-blockingly and drains completed timestamps.
-    pub(crate) fn poll(&mut self, out: &mut Vec<(u64, Option<Instant>)>) {
+    /// Dispatches pending presentation events non-blockingly and drains completed outcomes.
+    pub(crate) fn poll_outcomes(&mut self, out: &mut Vec<(u64, crate::PresentedOutcome)>) {
         out.clear();
         CONTROLLERS.with(|map| {
             let mut map = map.borrow_mut();
             let Some(controller) = map.get_mut(&self.display) else { return };
             controller.dispatch();
             if let Some(surface) = controller.state.surfaces.get_mut(&self.surface_id) {
-                surface.drain(out);
+                surface.drain_outcomes(out);
             }
         });
     }

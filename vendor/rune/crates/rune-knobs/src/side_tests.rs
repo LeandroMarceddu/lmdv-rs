@@ -13,12 +13,7 @@ const R: Knob = Knob::new("Right pad", 0.0, 40.0, 20.0);
 const GROUPS: &[Group] = &[Group::new("Left", "left", &[L, C]), Group::new("Right", "right", &[R])];
 
 fn view(s: &T, _: &mut Cx<T>) -> El {
-    let page = row()
-        .key("cols")
-        .w_full()
-        .h_full()
-        .child(col().key("left").w(300.0).h_full())
-        .child(col().key("right").grow(1.0).h_full());
+    let page = row().key("cols").w_full().h_full().child(col().key("left").w(300.0).h_full()).child(col().key("right").grow(1.0).h_full());
     side(page, &s.knobs, GROUPS, Style::dark(), |s: &mut T| &mut s.knobs)
 }
 
@@ -59,11 +54,7 @@ fn opening_pushes_the_page_over_and_closing_gives_it_back() {
 }
 
 fn body(rt: &Runtime<T>, sec: &str) -> f32 {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.path.contains(sec) && e.key.as_deref() == Some("body"))
-        .map(|e| e.rect[3])
-        .unwrap()
+    rt.elements().into_iter().find(|e| e.path.contains(sec) && e.key.as_deref() == Some("body")).map(|e| e.rect[3]).unwrap()
 }
 
 #[test]
@@ -131,8 +122,7 @@ fn the_edge_drags_to_resize() {
 fn choices_fit_the_width() {
     const FEW: Knob = Knob::choice("Edge", &["Fade", "Line", "Tint"], 0);
     const SIX: Knob = Knob::choice("Question glyph", &["Disc", "? disc", "? mark", "? square", "? ring", "Bang"], 0);
-    const MANY: Knob =
-        Knob::choice("Theme picker style", &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], 0);
+    const MANY: Knob = Knob::choice("Theme picker style", &["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"], 0);
     assert_eq!(shape(&FEW, 316.0, false), Shape::Inline);
     // Six options come out as two even rows of three, not four and two.
     assert_eq!(shape(&SIX, 316.0, false), Shape::Grid { cols: 3 });
@@ -147,13 +137,7 @@ fn folding_rolls_the_rows_up_on_the_fold_spring() {
     s.knobs.set_folded("Left", false);
     let mut rt = Runtime::new(s, view, (1000.0, 700.0), Env::new(true, 1.0));
     settle(&mut rt);
-    let seen = |rt: &Runtime<T>| {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.path.contains("knobs-sec-0") && e.key.as_deref() == Some("body"))
-            .map(|e| e.rect[3])
-            .unwrap()
-    };
+    let seen = |rt: &Runtime<T>| rt.elements().into_iter().find(|e| e.path.contains("knobs-sec-0") && e.key.as_deref() == Some("body")).map(|e| e.rect[3]).unwrap();
     let open = seen(&rt);
     let (x, y) = rt.find("knobs-sec-0/head").unwrap();
     rt.pointer_move(x, y);
@@ -195,11 +179,7 @@ fn open_left() -> Runtime<T> {
 }
 
 fn rect(rt: &Runtime<T>, suffix: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.path.ends_with(suffix) && e.opacity > 0.0)
-        .unwrap_or_else(|| panic!("no {suffix}"))
-        .rect
+    rt.elements().into_iter().find(|e| e.path.ends_with(suffix) && e.opacity > 0.0).unwrap_or_else(|| panic!("no {suffix}")).rect
 }
 
 fn right_click(rt: &mut Runtime<T>, x: f32, y: f32) {
@@ -310,4 +290,67 @@ fn closing_panel_keeps_its_full_width_while_side_box_slides_shut() {
     assert!(saw_sliding, "knobs-side should slide shut smoothly");
     settle(&mut rt);
     assert!(rt.presented("knobs-panel").is_none(), "knobs-panel unmounts after close");
+}
+
+std::thread_local! {
+    static SEEN: std::cell::RefCell<Vec<BTreeSet<usize>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The page scrolls, with each group's region in it, and every build records what it saw.
+fn scrolling(s: &T, _: &mut Cx<T>) -> El {
+    let content = col().key("content").w_full().h(3000.0)
+        .child(el().key("left").w(300.0).h(200.0))
+        .child(el().key("right").w(300.0).h(200.0));
+    let page = col().key("page-scroll").w_full().h_full().scroll(rune::ScrollSpec { stick_bottom: false }).child(content);
+    let out = side(page, &s.knobs, GROUPS, Style::dark(), |s: &mut T| &mut s.knobs);
+    SEEN.with_borrow_mut(|v| v.push(seen(&s.knobs, GROUPS)));
+    out
+}
+
+fn scroll_by(rt: &mut Runtime<T>, dy: f32) {
+    for _ in 0..10 {
+        rt.wheel(200.0, 300.0, dy / 10.0);
+        rt.frame(1.0 / 60.0);
+    }
+    settle(rt);
+}
+
+fn last_seen() -> BTreeSet<usize> {
+    SEEN.with_borrow(|v| v.last().cloned().unwrap())
+}
+
+#[test]
+fn scrolling_the_page_under_the_panel_builds_only_when_a_region_comes_or_goes() {
+    SEEN.with_borrow_mut(Vec::clear);
+    let mut s = T { knobs: Knobs::default() };
+    s.knobs.show();
+    let mut rt = Runtime::new(s, scrolling, (1000.0, 700.0), Env::new(true, 1.0));
+    rt.check_live_only(false);
+    settle(&mut rt);
+    assert_eq!(last_seen(), BTreeSet::from([0, 1]));
+    let (commits, at) = (rt.stats.commits, rt.find("left").unwrap());
+    scroll_by(&mut rt, -60.0);
+    assert!(rt.find("left").unwrap().1 < at.1 - 30.0, "the page scrolled");
+    assert_eq!(rt.stats.commits, commits, "both regions still show: nothing to build");
+    scroll_by(&mut rt, -300.0);
+    assert_eq!(last_seen(), BTreeSet::from([1]), "the left region scrolled out");
+    scroll_by(&mut rt, 360.0);
+    assert_eq!(last_seen(), BTreeSet::from([0, 1]), "and back in");
+}
+
+#[test]
+fn an_outlined_region_follows_the_scroll() {
+    let mut s = T { knobs: Knobs::default() };
+    s.knobs.show();
+    s.knobs.hover = Some("Right".to_owned());
+    let mut rt = Runtime::new(s, scrolling, (1000.0, 700.0), Env::new(true, 1.0));
+    settle(&mut rt);
+    let lined_up = |rt: &Runtime<T>| {
+        let (outline, region) = (rt.find("knobs-outline").unwrap(), rt.find("right").unwrap());
+        assert!((outline.0 - region.0).abs() < 0.5 && (outline.1 - region.1).abs() < 0.5, "{outline:?} {region:?}");
+        region
+    };
+    let at = lined_up(&rt);
+    scroll_by(&mut rt, -90.0);
+    assert!(lined_up(&rt).1 < at.1 - 45.0, "the page scrolled");
 }

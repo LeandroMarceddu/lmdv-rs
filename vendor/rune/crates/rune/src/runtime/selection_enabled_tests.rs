@@ -6,9 +6,7 @@ use super::*;
 use crate::runtime::selectable::virtual_selection::collect_virtual_row_selection;
 use crate::{Cursor, Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, TextStyle, col, el, memo, text};
 
-fn style() -> TextStyle {
-    TextStyle::new(14.0, 400.0).lh(20.0)
-}
+fn style() -> TextStyle { TextStyle::new(14.0, 400.0).lh(20.0) }
 
 fn t(content: &str, key: &str) -> El {
     text(content.to_owned()).key(key.to_owned()).font(style()).w(200.0).selectable(true)
@@ -24,12 +22,7 @@ struct S {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let id = if s.id_on { t("ID 4f2a", "id").selection_enabled(true) } else { t("ID 4f2a", "id") };
-    let root = col()
-        .key("root")
-        .size(300.0, 300.0)
-        .padding(10.0)
-        .gap(4.0)
-        .selection_group(true)
+    let root = col().key("root").size(300.0, 300.0).padding(10.0).gap(4.0).selection_group(true)
         .child(t("alpha one", "a"))
         .child(id)
         .child(memo("m", 0u8, || col().child(t("memo body", "mb"))))
@@ -182,12 +175,7 @@ fn turning_it_off_clears_a_held_selection() {
 }
 
 fn cursor_view(_: &(), _: &mut Cx<()>) -> El {
-    col()
-        .key("root")
-        .size(300.0, 200.0)
-        .padding(10.0)
-        .gap(4.0)
-        .selection_enabled(false)
+    col().key("root").size(300.0, 200.0).padding(10.0).gap(4.0).selection_enabled(false)
         .child(t("own cursor", "own").cursor(Cursor::Text))
         .child(t("given cursor", "given"))
         .child(t("hand", "hand").cursor(Cursor::Pointer))
@@ -198,34 +186,17 @@ fn cursor_view(_: &(), _: &mut Cx<()>) -> El {
 /// A selectable text whose paragraphs differ in direction: `dir_by_paragraph` makes it a column
 /// of one text per paragraph.
 fn mixed(key: &str) -> El {
-    text("Hello there\n\u{645}\u{631}\u{62d}\u{628}\u{627}".to_owned())
-        .key(key.to_owned())
-        .font(style())
-        .w(200.0)
-        .selectable(true)
-        .dir_by_paragraph()
+    text("Hello there\n\u{645}\u{631}\u{62d}\u{628}\u{627}".to_owned()).key(key.to_owned()).font(style()).w(200.0).selectable(true).dir_by_paragraph()
 }
 
 fn path_cursor(rt: &Runtime<()>, suffix: &str) -> Option<Cursor> {
-    rt.tree
-        .nodes
-        .iter()
-        .find(|n| n.path.ends_with(suffix))
-        .unwrap_or_else(|| panic!("missing {suffix}"))
-        .handlers
-        .cursor
+    rt.tree.nodes.iter().find(|n| n.path.ends_with(suffix)).unwrap_or_else(|| panic!("missing {suffix}")).handlers.cursor
 }
 
 /// The cursor a node keeps, read off the node: a text that no longer selects isn't a hit target
 /// by itself, so the pointer can't show it.
 fn node_cursor(rt: &Runtime<()>, key: &str) -> Option<Cursor> {
-    rt.tree
-        .nodes
-        .iter()
-        .find(|n| n.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .handlers
-        .cursor
+    rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}")).handlers.cursor
 }
 
 #[test]
@@ -245,16 +216,10 @@ fn only_the_cursor_selectable_gave_goes() {
 }
 
 #[derive(Default)]
-struct Caret {
-    on: bool,
-}
+struct Caret { on: bool }
 
 fn caret_view(s: &Caret, _: &mut Cx<Caret>) -> El {
-    col()
-        .key("root")
-        .size(300.0, 200.0)
-        .padding(10.0)
-        .selection_enabled(s.on)
+    col().key("root").size(300.0, 200.0).padding(10.0).selection_enabled(s.on)
         .child(col().key("doc").selection_group(true).caret_browsing(true).child(t("caret text", "c")))
 }
 
@@ -262,8 +227,7 @@ fn caret_view(s: &Caret, _: &mut Cx<Caret>) -> El {
 fn a_caret_browsing_group_in_an_off_subtree_takes_no_focus() {
     let mut rt = Runtime::new(Caret { on: true }, caret_view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    let focusable =
-        |rt: &Runtime<Caret>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("doc")).unwrap().focusable;
+    let focusable = |rt: &Runtime<Caret>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("doc")).unwrap().focusable;
     assert!(focusable(&rt));
     set(&mut rt, |s| s.on = false);
     assert!(!focusable(&rt));
@@ -289,12 +253,12 @@ fn v_row(s: &V, i: usize) -> El {
 fn v_view(s: &V, _: &mut Cx<V>) -> El {
     let root = col().w_full().h_full().child(
         col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("timeline").w_full().growth(GrowthSpec::default()).selection_group(true).virtual_rows(
-                ROWS,
-                ROW_H,
-                |_: &V, i| format!("r{i}").into(),
-                v_row,
-            ),
+            col()
+                .key("timeline")
+                .w_full()
+                .growth(GrowthSpec::default())
+                .selection_group(true)
+                .virtual_rows(ROWS, ROW_H, |_: &V, i| format!("r{i}").into(), v_row),
         ),
     );
     match s.on {
@@ -316,9 +280,7 @@ fn scroll_down(rt: &mut Runtime<V>) {
         rt.frame(1.0 / 60.0);
     }
     for _ in 0..20 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) { break; }
     }
 }
 
@@ -350,8 +312,7 @@ fn unbuilt_virtual_rows_keep_only_their_opted_in_texts() {
 
 #[test]
 fn an_off_row_collects_only_the_texts_it_opts_back_in() {
-    let row = col()
-        .key("r0")
+    let row = col().key("r0")
         .child(text("body").key("body").selectable(true))
         .child(col().selection_enabled(true).child(text("id").key("id").selectable(true)));
     let (mut texts, mut providers) = (Vec::new(), Vec::new());

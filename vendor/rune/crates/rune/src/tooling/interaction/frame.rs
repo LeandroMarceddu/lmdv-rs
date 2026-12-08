@@ -5,17 +5,8 @@ use crate::machine::Effects;
 pub(super) enum Frame {
     #[default]
     Idle,
-    Begun {
-        at: Instant,
-        queued: bool,
-        cpu: Option<f64>,
-        why: u16,
-    },
-    Open {
-        timed: Timed,
-        input_start: Option<Instant>,
-        cpu: Option<f64>,
-    },
+    Begun { at: Instant, queued: bool, cpu: Option<f64>, why: u16 },
+    Open { timed: Timed, input_start: Option<Instant>, cpu: Option<f64> },
     Built(Built),
 }
 
@@ -37,12 +28,7 @@ pub(super) enum Event {
     Finish,
 }
 
-pub(super) enum Effect {
-    StartPhases,
-    StopPhases,
-    CheckFrame { start: Instant, why: u16 },
-    Count(Built),
-}
+pub(super) enum Effect { StartPhases, StopPhases, CheckFrame { start: Instant, why: u16 }, Count(Box<Built>) }
 
 #[inline]
 pub(super) fn step(frame: &mut Frame, event: Event) -> Effects<Effect> {
@@ -58,9 +44,7 @@ pub(super) fn step(frame: &mut Frame, event: Event) -> Effects<Effect> {
                 let start = *input_start.get_or_insert(started);
                 timed.arrived = timed.arrived.min(at.unwrap_or(start).min(start));
                 timed.handler_ms += handler_ms;
-                if note.rank > timed.note.rank {
-                    timed.note = note;
-                }
+                if note.rank > timed.note.rank { timed.note = note; }
             } else {
                 let (frame_start, cpu) = match *frame {
                     Frame::Begun { at, queued, cpu, .. } => (if queued { at } else { started }, cpu),
@@ -74,30 +58,23 @@ pub(super) fn step(frame: &mut Frame, event: Event) -> Effects<Effect> {
         }
         Event::Commit(bits) => match frame {
             Frame::Begun { why, .. } => *why |= bits,
-            Frame::Open { timed, .. } => {
-                timed.why |= bits;
-                timed.commits += 1;
-            }
+            Frame::Open { timed, .. } => { timed.why |= bits; timed.commits += 1; }
             _ => (),
         },
-        Event::BuildUntimed => {
-            if let Frame::Begun { at: start, why, .. } = *frame {
-                *frame = Frame::Idle;
-                return Effects::one(Effect::CheckFrame { start, why });
-            }
-        }
+        Event::BuildUntimed => if let Frame::Begun { at: start, why, .. } = *frame {
+            *frame = Frame::Idle;
+            return Effects::one(Effect::CheckFrame { start, why });
+        },
         Event::BuildTimed { at, phases, shaped, cpu, stacks } => {
             let Frame::Open { timed, cpu: from, .. } = std::mem::take(frame) else { unreachable!() };
             let cpu_ms = from.zip(cpu).map(|(from, to)| to - from);
             *frame = Frame::Built(Built { timed, at, phases, shaped, cpu_ms, stacks });
             return Effects::one(Effect::StopPhases);
         }
-        Event::Finish => {
-            if matches!(frame, Frame::Built(_)) {
-                let Frame::Built(built) = std::mem::take(frame) else { unreachable!() };
-                return Effects::one(Effect::Count(built));
-            }
-        }
+        Event::Finish => if matches!(frame, Frame::Built(_)) {
+            let Frame::Built(built) = std::mem::take(frame) else { unreachable!() };
+            return Effects::one(Effect::Count(Box::new(built)));
+        },
     }
     Effects::none()
 }

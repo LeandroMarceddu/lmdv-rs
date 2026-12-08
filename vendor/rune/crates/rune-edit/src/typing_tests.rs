@@ -29,9 +29,5 @@ fn a_caret_moved_through_the_public_fields_and_back_still_types_the_armed_style(
     e.toggle_mark(Mark::Italic);
     e.set_caret(3);
     e.insert("d");
-    assert_eq!(
-        e.marks(),
-        [MarkRange { start: 2, end: 4, mark: Mark::Bold }],
-        "placing the caret, even where it was, disarms"
-    );
+    assert_eq!(e.marks(), [MarkRange { start: 2, end: 4, mark: Mark::Bold }], "placing the caret, even where it was, disarms");
 }

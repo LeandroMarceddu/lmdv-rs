@@ -3,7 +3,10 @@ use crate::color::Color;
 use crate::shape::{FillRule, LineCap, Op, Shape, triangulate_compound};
 
 fn approx_pt(a: [f32; 2], b: [f32; 2], tol: f32) {
-    assert!((a[0] - b[0]).abs() <= tol && (a[1] - b[1]).abs() <= tol, "point mismatch: {a:?} vs {b:?} (tol {tol})");
+    assert!(
+        (a[0] - b[0]).abs() <= tol && (a[1] - b[1]).abs() <= tol,
+        "point mismatch: {a:?} vs {b:?} (tol {tol})"
+    );
 }
 
 fn tri_area(verts: &[[f32; 2]], tris: &[([usize; 3], u32)]) -> f32 {
@@ -44,7 +47,16 @@ impl SvgPathSink for Recorder {
     fn curve_to(&mut self, c1: [f32; 2], c2: [f32; 2], p: [f32; 2]) {
         self.0.push(Cmd::Cubic(c1, c2, p));
     }
-    fn arc_to(&mut self, from: [f32; 2], rx: f32, ry: f32, angle: f32, large: bool, sweep: bool, to: [f32; 2]) {
+    fn arc_to(
+        &mut self,
+        from: [f32; 2],
+        rx: f32,
+        ry: f32,
+        angle: f32,
+        large: bool,
+        sweep: bool,
+        to: [f32; 2],
+    ) {
         self.0.push(Cmd::Arc(from, rx, ry, angle, large, sweep, to));
     }
     fn close(&mut self) {
@@ -66,7 +78,15 @@ fn move_line_hv_and_close_absolute_and_relative() {
     assert!(sub.closed);
     assert_eq!(
         sub.points,
-        vec![[10.0, 20.0], [30.0, 20.0], [50.0, 20.0], [50.0, 60.0], [30.0, 70.0], [10.0, 70.0], [10.0, 20.0],]
+        vec![
+            [10.0, 20.0],
+            [30.0, 20.0],
+            [50.0, 20.0],
+            [50.0, 60.0],
+            [30.0, 70.0],
+            [10.0, 70.0],
+            [10.0, 20.0],
+        ]
     );
 }
 
@@ -167,7 +187,11 @@ fn elliptical_arcs_cover_all_four_flag_combinations_and_rotation() {
     };
     let midpoint = |pts: &[[f32; 2]]| {
         let m = pts.len() / 2;
-        if pts.len() % 2 == 1 { pts[m] } else { [(pts[m - 1][0] + pts[m][0]) * 0.5, (pts[m - 1][1] + pts[m][1]) * 0.5] }
+        if pts.len() % 2 == 1 {
+            pts[m]
+        } else {
+            [(pts[m - 1][0] + pts[m][0]) * 0.5, (pts[m - 1][1] + pts[m][1]) * 0.5]
+        }
     };
 
     // (large=0, sweep=1): center (0,0), short 90-deg CW arc, midpoint ~(7.07, 7.07)
@@ -251,7 +275,11 @@ fn arc_edge_cases_zero_negative_undersized_packed_flags_and_full_circle() {
     assert!((tri_area(&verts, &tris) - expected).abs() < 30.0, "got {}", tri_area(&verts, &tris));
 
     // Extreme radii never panic or produce NaN/infinite vertices.
-    for d in ["M 0 0 A 1e30 1e30 0 0 1 10 0", "M 0 0 A 1e-30 1e-30 0 0 1 10 0", "M 0 0 A 1e-20 1e20 45 1 1 10 10"] {
+    for d in [
+        "M 0 0 A 1e30 1e30 0 0 1 10 0",
+        "M 0 0 A 1e-30 1e-30 0 0 1 10 0",
+        "M 0 0 A 1e-20 1e20 45 1 1 10 10",
+    ] {
         let p = Path::from_svg(d);
         assert!(p.subpaths[0].points.iter().all(|pt| pt[0].is_finite() && pt[1].is_finite()), "{d}");
         assert_eq!(*p.subpaths[0].points.last().unwrap(), [10.0, if d.ends_with("10 10") { 10.0 } else { 0.0 }]);
@@ -261,8 +289,7 @@ fn arc_edge_cases_zero_negative_undersized_packed_flags_and_full_circle() {
 #[test]
 fn compact_numbers_exponents_whitespace_and_overflow() {
     // Tightly packed signs, decimals, exponents, and ASCII whitespace including form feed.
-    let p =
-        Path::from_svg(" \t\n\r\x0cM10-20L.5.5,1.2.3L1e2-1.5E+1L+2.5e-1 000000000000000000000000000000000000000005");
+    let p = Path::from_svg(" \t\n\r\x0cM10-20L.5.5,1.2.3L1e2-1.5E+1L+2.5e-1 000000000000000000000000000000000000000005");
     let pts = &p.subpaths[0].points;
     assert_eq!(pts.len(), 5);
     approx_pt(pts[0], [10.0, -20.0], 1e-5);
@@ -343,7 +370,10 @@ fn shape_svg_builders_match_path_builders_and_support_fill_rules() {
     // Stroke SVG matches stroke_path and supports drawn() trimming.
     let line_d = "M 0 0 H 60 V 40";
     let stroked = Shape::new().stroke_svg(line_d, 2.0, LineCap::Butt, Color::WHITE);
-    assert_eq!(stroked, Shape::new().stroke_path(&Path::from_svg(line_d), 2.0, LineCap::Butt, Color::WHITE));
+    assert_eq!(
+        stroked,
+        Shape::new().stroke_path(&Path::from_svg(line_d), 2.0, LineCap::Butt, Color::WHITE)
+    );
     let half = stroked.drawn(0.5);
     match &half.ops[0] {
         Op::Stroke { points, width, cap, closed, .. } => {

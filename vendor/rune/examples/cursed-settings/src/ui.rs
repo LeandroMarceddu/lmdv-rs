@@ -3,14 +3,8 @@
 //! except the marks that tell the compositor which element is which.
 
 use rune::tok::motion;
-use rune::{
-    Align, Color, Cx, Drag, El, Phase, Shape, Spring, TextStyle, Transition, Tx, canvas, col, el, icon, row, spacer,
-    text,
-};
-use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, Switch, TextInput, Toast,
-    ToastRegion,
-};
+use rune::{Align, Color, Cx, Drag, El, Phase, Shape, Spring, TextStyle, Transition, Tx, canvas, col, el, icon, row, spacer, text};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, SegmentedControl, Select, Switch, TextInput, Toast, ToastRegion};
 use rune_theme_opencode::icons as oc;
 
 use crate::{APPEARANCES, Cursed, HAPTICS, PAGES, Page, icons};
@@ -109,15 +103,20 @@ fn sidebar(s: &Cursed, k: &Kit) -> El {
     let c = &k.c;
     let w = SIDEBAR_W - 24.0;
     let idx = PAGES.iter().position(|p| *p == s.page).unwrap_or(0);
-    let mut nav = el().key("nav").w(w).h(PAGES.len() as f32 * NAV_PITCH).mark(mk(mat::NONE, node::NAV)).child(
-        el().key("nav-sel")
-            .absolute(0.0, idx as f32 * NAV_PITCH)
-            .size(w, NAV_H)
-            .radius(6.0)
-            .fill(c.layer_03)
-            .lead(motion::LEAD, motion::DEFAULT)
-            .mark(mk(mat::SEL, node::NAV)),
-    );
+    let mut nav = el()
+        .key("nav")
+        .w(w)
+        .h(PAGES.len() as f32 * NAV_PITCH)
+        .mark(mk(mat::NONE, node::NAV))
+        .child(
+            el().key("nav-sel")
+                .absolute(0.0, idx as f32 * NAV_PITCH)
+                .size(w, NAV_H)
+                .radius(6.0)
+                .fill(c.layer_03)
+                .lead(motion::LEAD, motion::DEFAULT)
+                .mark(mk(mat::SEL, node::NAV)),
+        );
     for (i, p) in PAGES.into_iter().enumerate() {
         let selected = i == idx;
         let glyph = match p {
@@ -142,11 +141,7 @@ fn sidebar(s: &Cursed, k: &Kit) -> El {
                 .hover(if selected { Color::TRANSPARENT } else { c.hover })
                 .on_press(tap(move |s: &mut Cursed| s.page = p))
                 .child(icon(glyph, 16.0).key("icon").color(if selected { c.icon_base } else { c.icon_muted }))
-                .child(text(p.title()).key("label").font(k.ty.ui).color(if selected {
-                    c.text_base
-                } else {
-                    c.text_muted
-                })),
+                .child(text(p.title()).key("label").font(k.ty.ui).color(if selected { c.text_base } else { c.text_muted })),
         );
     }
     col()
@@ -221,13 +216,7 @@ fn section(k: &Kit, hair: f32, key: &str, title: &str, trailing: Option<El>, nod
             inner = inner.child(el().key(format!("sep{i}")).h(hair).w_full().fill(c.border_base));
         }
     }
-    let mut head = row()
-        .key("head")
-        .w_full()
-        .h(24.0)
-        .center_y()
-        .justify_between()
-        .child(text(title).key("title").font(SECTION).color(c.text_base));
+    let mut head = row().key("head").w_full().h(24.0).center_y().justify_between().child(text(title).key("title").font(SECTION).color(c.text_base));
     if let Some(t) = trailing {
         head = head.child(t);
     }
@@ -320,14 +309,9 @@ fn general(s: &Cursed, k: &Kit, hair: f32) -> El {
                 toggle_row(k, "login", "Launch at login", "Open OpenCode when you log in.", p.launch_at_login, |s| {
                     s.p.launch_at_login = !s.p.launch_at_login
                 }),
-                toggle_row(
-                    k,
-                    "fast",
-                    "Lightning-fast startup",
-                    "Skip the splash screen and open instantly.",
-                    p.fast_startup,
-                    |s| s.p.fast_startup = !s.p.fast_startup,
-                ),
+                toggle_row(k, "fast", "Lightning-fast startup", "Skip the splash screen and open instantly.", p.fast_startup, |s| {
+                    s.p.fast_startup = !s.p.fast_startup
+                }),
             ],
         ))
         .child(section(
@@ -338,14 +322,9 @@ fn general(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                toggle_row(
-                    k,
-                    "spotlight",
-                    "Show in Spotlight",
-                    "Let Spotlight find your sessions and settings.",
-                    p.spotlight,
-                    |s| s.p.spotlight = !s.p.spotlight,
-                ),
+                toggle_row(k, "spotlight", "Show in Spotlight", "Let Spotlight find your sessions and settings.", p.spotlight, |s| {
+                    s.p.spotlight = !s.p.spotlight
+                }),
                 setting(
                     k,
                     "language",
@@ -362,14 +341,9 @@ fn general(s: &Cursed, k: &Kit, hair: f32) -> El {
             "Updates",
             None,
             0,
-            vec![toggle_row(
-                k,
-                "updates",
-                "Automatic updates",
-                "Download and install updates in the background.",
-                p.auto_update,
-                |s| s.p.auto_update = !s.p.auto_update,
-            )],
+            vec![toggle_row(k, "updates", "Automatic updates", "Download and install updates in the background.", p.auto_update, |s| {
+                s.p.auto_update = !s.p.auto_update
+            })],
         ))
 }
 
@@ -412,23 +386,8 @@ fn appearance(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                setting(
-                    k,
-                    "size",
-                    "Text size",
-                    "Used across the app.",
-                    Select::new("size", &["13 pt"]).label("Text size").current(Some("13 pt")).build(k, &mut Vec::new()),
-                ),
-                setting(
-                    k,
-                    "font",
-                    "Code font",
-                    "Used in diffs and the terminal.",
-                    Select::new("font", &["IBM Plex Mono"])
-                        .label("Code font")
-                        .current(Some("IBM Plex Mono"))
-                        .build(k, &mut Vec::new()),
-                ),
+                setting(k, "size", "Text size", "Used across the app.", Select::new("size", &["13 pt"]).label("Text size").current(Some("13 pt")).build(k, &mut Vec::new())),
+                setting(k, "font", "Code font", "Used in diffs and the terminal.", Select::new("font", &["IBM Plex Mono"]).label("Code font").current(Some("IBM Plex Mono")).build(k, &mut Vec::new())),
             ],
         ))
 }
@@ -447,14 +406,9 @@ fn network(s: &Cursed, k: &Kit, hair: f32) -> El {
             "Firewall",
             None,
             0,
-            vec![toggle_row(
-                k,
-                "firewall",
-                "Firewall",
-                "Block incoming connections from unknown apps.",
-                p.firewall,
-                |s| s.p.firewall = !s.p.firewall,
-            )],
+            vec![toggle_row(k, "firewall", "Firewall", "Block incoming connections from unknown apps.", p.firewall, |s| {
+                s.p.firewall = !s.p.firewall
+            })],
         ))
         .child(section(
             k,
@@ -477,9 +431,7 @@ fn network(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                toggle_row(k, "static", "Static IP", "Use a fixed address instead of DHCP.", p.static_ip, |s| {
-                    s.p.static_ip = !s.p.static_ip
-                }),
+                toggle_row(k, "static", "Static IP", "Use a fixed address instead of DHCP.", p.static_ip, |s| s.p.static_ip = !s.p.static_ip),
                 setting(
                     k,
                     "ip",
@@ -519,17 +471,10 @@ fn security(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                toggle_row(k, "fence", "Electric fence", "Protect the perimeter of your network.", p.fence, |s| {
-                    s.p.fence = !s.p.fence
+                toggle_row(k, "fence", "Electric fence", "Protect the perimeter of your network.", p.fence, |s| s.p.fence = !s.p.fence),
+                toggle_row(k, "sleep", "Require password after sleep", "Ask for your password when the display wakes.", p.lock_on_sleep, |s| {
+                    s.p.lock_on_sleep = !s.p.lock_on_sleep
                 }),
-                toggle_row(
-                    k,
-                    "sleep",
-                    "Require password after sleep",
-                    "Ask for your password when the display wakes.",
-                    p.lock_on_sleep,
-                    |s| s.p.lock_on_sleep = !s.p.lock_on_sleep,
-                ),
             ],
         ))
         .child(section(
@@ -560,22 +505,10 @@ fn accessibility(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                toggle_row(
-                    k,
-                    "contrast",
-                    "Increase contrast",
-                    "Make edges and text stand out more.",
-                    p.contrast,
-                    |s| s.p.contrast = !s.p.contrast,
-                ),
-                toggle_row(
-                    k,
-                    "transparency",
-                    "Reduce transparency",
-                    "Make glass surfaces solid.",
-                    p.reduce_transparency,
-                    |s| s.p.reduce_transparency = !s.p.reduce_transparency,
-                ),
+                toggle_row(k, "contrast", "Increase contrast", "Make edges and text stand out more.", p.contrast, |s| s.p.contrast = !s.p.contrast),
+                toggle_row(k, "transparency", "Reduce transparency", "Make glass surfaces solid.", p.reduce_transparency, |s| {
+                    s.p.reduce_transparency = !s.p.reduce_transparency
+                }),
             ],
         ))
         .child(section(
@@ -617,19 +550,13 @@ fn accessibility(s: &Cursed, k: &Kit, hair: f32) -> El {
 fn developer(s: &Cursed, k: &Kit, hair: f32) -> El {
     let p = &s.p;
     let c = &k.c;
-    let mut reload = Button::new("Reload now")
-        .on_press(tap(|_: &mut Cursed| {}))
-        .build(k)
-        .key("reload-btn")
-        .mark(mk(mat::CONTROL, node::RELOAD));
+    let mut reload = Button::new("Reload now").on_press(tap(|_: &mut Cursed| {})).build(k).key("reload-btn").mark(mk(mat::CONTROL, node::RELOAD));
     if p.hot_reload {
         reload = reload.fill(hx(0xd8401a)).motion(Spring::new(1.6, 0.0));
     } else {
         reload = reload.motion(Spring::new(2.0, 0.0));
     }
-    let size = |key: &str, name: &str, v: &str| {
-        item(k, key, icon(&oc::FOLDER, 16.0).key("icon").color(c.icon_muted).ml(3.0).mr(3.0), name, muted(k, "size", v))
-    };
+    let size = |key: &str, name: &str, v: &str| item(k, key, icon(&oc::FOLDER, 16.0).key("icon").color(c.icon_muted).ml(3.0).mr(3.0), name, muted(k, "size", v));
     let rows = if p.flushed {
         vec![row().key("empty").w_full().h(44.0).center_y().child(muted(k, "label", "Nothing cached."))]
     } else {
@@ -656,9 +583,7 @@ fn developer(s: &Cursed, k: &Kit, hair: f32) -> El {
             None,
             0,
             vec![
-                toggle_row(k, "hot", "Hot reload", "Reload the app when files change.", p.hot_reload, |s| {
-                    s.p.hot_reload = !s.p.hot_reload
-                }),
+                toggle_row(k, "hot", "Hot reload", "Reload the app when files change.", p.hot_reload, |s| s.p.hot_reload = !s.p.hot_reload),
                 setting(k, "reload", "Reload renderer", "Rebuild shaders and reload the window.", reload),
             ],
         ))
@@ -706,21 +631,11 @@ fn slider(k: &Kit, v: f32) -> El {
                             s.p.brightness = to_value(d.x - grab);
                             tx.instant();
                         }
-                        Phase::Up => {
-                            if d.cancelled() {
-                                s.p.brightness = d.data;
-                            }
-                        }
+                        Phase::Up => { if d.cancelled() { s.p.brightness = d.data; } }
                     }
                 })
                 .child(el().key("track").size(w, bar).absolute(0.0, (h - bar) / 2.0).radius(bar / 2.0).fill(c.layer_04))
-                .child(
-                    el().key("fill")
-                        .size(kd / 2.0 + v * travel, bar)
-                        .absolute(0.0, (h - bar) / 2.0)
-                        .radius(bar / 2.0)
-                        .fill(c.icon_base),
-                )
+                .child(el().key("fill").size(kd / 2.0 + v * travel, bar).absolute(0.0, (h - bar) / 2.0).radius(bar / 2.0).fill(c.icon_base))
                 .child(
                     el().key("knob")
                         .size(kd, kd)
@@ -733,9 +648,7 @@ fn slider(k: &Kit, v: f32) -> El {
                 ),
         )
         .child(icon(&icons::SUN, 18.0).key("bright").color(c.icon_muted))
-        .child(
-            text(format!("{:.0}%", v * 100.0)).key("value").w(36.0).font(k.ty.ui).color(c.text_muted).align(Align::End),
-        )
+        .child(text(format!("{:.0}%", v * 100.0)).key("value").w(36.0).font(k.ty.ui).color(c.text_muted).align(Align::End))
 }
 
 /// The demo pointer: a black arrow with a white keyline, tip at `p`.

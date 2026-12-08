@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use crate::file_dialog::FileDialogOptions;
 use crate::{
-    ClipboardContent, Cx, El, Env, Ime, Key, KeyEvent, MagnifyEvent, Mods, PhysicalInput, PhysicalKeyCode,
-    PointerButton, RotateEvent, Runtime, TouchPhase, Tx, WheelEvent, el,
+    ClipboardContent, Cx, El, Env, Ime, Key, KeyEvent, MagnifyEvent, Mods, PhysicalInput,
+    PhysicalKeyCode, PointerButton, RotateEvent, Runtime, TouchPhase, Tx, WheelEvent, el,
 };
 
 #[derive(Default)]
@@ -86,7 +86,11 @@ fn view(s: &Seen, _: &mut Cx<Seen>) -> El {
                 .on_visible(|_: &mut Seen, _, _| {}),
         );
     if s.show_box {
-        root = root.child(el().key("ephemeral").size(40.0, 40.0).on_hover_change(|_: &mut Seen, _, _| {}));
+        root = root.child(
+            el().key("ephemeral")
+                .size(40.0, 40.0)
+                .on_hover_change(|_: &mut Seen, _, _| {}),
+        );
     }
     root
 }
@@ -175,14 +179,7 @@ fn headless_input_helpers_set_input_waiting_in_poll() {
     rt.key_with(down.clone(), PhysicalKeyCode::ArrowDown, None);
     assert!(poll_step(&mut rt), "key_with");
 
-    let phys = PhysicalInput::Key {
-        key: PhysicalKeyCode::KeyA,
-        mods: Mods::default(),
-        pressed: true,
-        repeat: false,
-        text: None,
-        consumed_mods: Default::default(),
-    };
+    let phys = PhysicalInput::Key { key: PhysicalKeyCode::KeyA, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() };
     rt.physical_input(phys.clone());
     assert!(poll_step(&mut rt), "physical_input");
 
@@ -252,12 +249,7 @@ fn scripted_input_sets_input_waiting_in_poll() {
 
     {
         let (core, mut driver) = rt.split_mut();
-        assert!(script_input(
-            core,
-            &mut driver,
-            &Kind::Key(KeyEvent { key: Key::Down, mods: Mods::default() }, false),
-            (0.0, 0.0)
-        ));
+        assert!(script_input(core, &mut driver, &Kind::Key(KeyEvent { key: Key::Down, mods: Mods::default() }, false), (0.0, 0.0)));
     }
     assert!(poll_step(&mut rt), "scripted key");
 
@@ -303,4 +295,83 @@ fn non_input_observers_keep_input_waiting_false() {
     // Unmounting queues HoverChange(false) via hover_pruned -> observe_since(queued).
     assert!(!poll_step(&mut rt), "unmount frame");
     assert!(!poll_step(&mut rt), "observed hover leave is not user input");
+}
+
+#[test]
+fn async_clipboard_format_and_subtree_capture_replies_keep_input_and_commit_why_input_clear() {
+    use super::{Action, ActionQueue};
+    use crate::runtime::CommitWhy;
+
+    let mut q = ActionQueue::default();
+    let fmts = Action::ClipboardFormats(1, vec!["text/plain".into()]);
+    let fmt_read = Action::ClipboardFormatRead(2, Some(b"ok".to_vec()));
+    let sub_cap = Action::SubtreeCapture(3, Err("cancelled".into()));
+    assert_eq!(super::queue::handler_name(&fmts), "a `clipboard_formats` callback");
+    assert_eq!(super::queue::handler_name(&fmt_read), "a `read_clipboard_format` callback");
+    assert_eq!(super::queue::handler_name(&sub_cap), "a `capture_subtree` callback");
+
+    q.push(fmts);
+    q.push(fmt_read);
+    q.push(sub_cap);
+    assert!(
+        !q.has_input(),
+        "unattributed async format/capture replies must not count as user input"
+    );
+
+    // End-to-end Runtime check: async format/capture callbacks mutating state commit as DIRTY, not INPUT.
+    let board = crate::clipboard::memory();
+    board.set_text("hello");
+    let mut client = crate::clipboard::Client::default();
+    client.use_memory(&board);
+    let mut rt = app();
+    rt.core_mut().set_subtree_capture_hosted(true);
+
+    let mut box_expected = false;
+
+    rt.update(|_, tx| {
+        tx.clipboard_formats(|s: &mut Seen, _, _| s.show_box = !s.show_box);
+    });
+    client.flush_core(rt.core_mut());
+    assert!(!rt.core().frame.queue.is_empty(), "ClipboardFormats queued on next frame");
+    assert!(!rt.has_input_waiting());
+    assert!(!poll_step(&mut rt), "ClipboardFormats reply must not set input_waiting in poll");
+    box_expected = !box_expected;
+    assert_eq!(rt.state.show_box, box_expected, "ClipboardFormats callback ran");
+    assert_eq!(
+        rt.core().commit.commit_why() & CommitWhy::INPUT,
+        0,
+        "ClipboardFormats commit must not set CommitWhy::INPUT"
+    );
+
+    rt.update(|_, tx| {
+        tx.read_clipboard_format("text/plain", |s: &mut Seen, _, _| s.show_box = !s.show_box);
+    });
+    client.flush_core(rt.core_mut());
+    assert!(!rt.core().frame.queue.is_empty(), "ClipboardFormatRead queued on next frame");
+    assert!(!rt.has_input_waiting());
+    assert!(!poll_step(&mut rt), "ClipboardFormatRead reply must not set input_waiting in poll");
+    box_expected = !box_expected;
+    assert_eq!(rt.state.show_box, box_expected, "ClipboardFormatRead callback ran");
+    assert_eq!(
+        rt.core().commit.commit_why() & CommitWhy::INPUT,
+        0,
+        "ClipboardFormatRead commit must not set CommitWhy::INPUT"
+    );
+
+    rt.update(|_, tx| {
+        tx.capture_subtree("target", |s: &mut Seen, _, _| s.show_box = !s.show_box);
+    });
+    let pending = rt.core_mut().take_subtree_captures();
+    assert_eq!(pending.len(), 1);
+    rt.core_mut().resolve_subtree_capture(pending[0].0, Err("none".into()));
+    assert!(!rt.core().frame.queue.is_empty(), "SubtreeCapture queued on next frame");
+    assert!(!rt.has_input_waiting());
+    assert!(!poll_step(&mut rt), "SubtreeCapture reply must not set input_waiting in poll");
+    box_expected = !box_expected;
+    assert_eq!(rt.state.show_box, box_expected, "SubtreeCapture callback ran");
+    assert_eq!(
+        rt.core().commit.commit_why() & CommitWhy::INPUT,
+        0,
+        "SubtreeCapture commit must not set CommitWhy::INPUT"
+    );
 }

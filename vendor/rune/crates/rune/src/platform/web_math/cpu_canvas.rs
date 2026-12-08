@@ -3,6 +3,9 @@
 //! `wasm32`.
 
 use crate::render::cpu_boot::NeedsGpu;
+use crate::window::WebStart;
+
+use super::draw_mode::WebDrawMode;
 
 /// Clamped dirty rectangle and its tight row-aligned byte slice inside the `canvas_w x canvas_h`
 /// BGRA framebuffer.
@@ -21,7 +24,11 @@ pub(crate) struct DirtyRectUpload {
 /// Clamps `rect` (`[x0, y0, x1, y1)`) to `(canvas_w, canvas_h)` and computes the tight row-aligned
 /// byte range passed to `cpu_canvas.js::putCpuRect`. Returns `None` when the clamped rectangle is
 /// empty or overflows `usize`.
-pub(crate) fn dirty_rect_row_slice(canvas_w: u32, canvas_h: u32, rect: [u32; 4]) -> Option<DirtyRectUpload> {
+pub(crate) fn dirty_rect_row_slice(
+    canvas_w: u32,
+    canvas_h: u32,
+    rect: [u32; 4],
+) -> Option<DirtyRectUpload> {
     let x0 = rect[0].min(canvas_w);
     let y0 = rect[1].min(canvas_h);
     let x1 = rect[2].min(canvas_w);
@@ -68,6 +75,7 @@ impl NeedsGpuLogMask {
             NeedsGpu::NativeSurface => 1 << 1,
             NeedsGpu::SlugText => 1 << 2,
             NeedsGpu::LayerBlur => 1 << 3,
+            NeedsGpu::ElementShader => 1 << 10,
             NeedsGpu::TurnedLayer => 1 << 4,
             NeedsGpu::BackdropBlur => 1 << 5,
             NeedsGpu::Effect => 1 << 6,
@@ -105,13 +113,11 @@ pub(crate) const fn should_count_handover_drift(cpu_drawn: bool, cpu_degraded: b
 pub(crate) const fn can_take_pending_gpu(
     presented: bool,
     cpu_blocked_on_gpu: bool,
-    is_cpu_first: bool,
-    cpu_not_failed: bool,
+    start: WebStart,
+    mode: WebDrawMode,
     webgl_restoring: bool,
-    is_cpu_or_context_lost: bool,
 ) -> bool {
-    (presented || cpu_blocked_on_gpu)
-        && ((is_cpu_first && cpu_not_failed) || (webgl_restoring && is_cpu_or_context_lost))
+    mode.can_take_pending_gpu(presented, cpu_blocked_on_gpu, start, webgl_restoring)
 }
 
 #[cfg(test)]

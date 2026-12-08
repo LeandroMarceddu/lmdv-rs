@@ -7,6 +7,7 @@
 #![allow(unsafe_code)]
 
 use super::mf::{self, Picture};
+use crate::lock::lock;
 use crate::native_surface::windows::{DecodedPlanes, VideoFences, device_generation, presenting_device};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{CloseHandle, GENERIC_ALL, LUID};
@@ -44,21 +45,14 @@ pub(super) fn device() -> Result<Arc<Device>, String> {
     let d3d12 = presenting_device().ok_or("no D3D12 device draws a window")?;
     // SAFETY: a plain query on a live device.
     let luid = unsafe { d3d12.GetAdapterLuid() };
-    let mut slot = DEVICE.lock().unwrap();
+    let mut slot = lock(&DEVICE);
     if let Some(device) = slot.as_ref().filter(|d| d.luid.LowPart == luid.LowPart && d.luid.HighPart == luid.HighPart) {
         if device.d3d12.as_raw() == d3d12.as_raw() && device.generation == generation {
             return Ok(device.clone());
         }
         if device.d3d12.as_raw() == d3d12.as_raw() {
             // Only the count moved (another window noted the same device).
-            let current = Arc::new(Device {
-                device: device.device.clone(),
-                context: device.context.clone(),
-                device5: device.device5.clone(),
-                d3d12,
-                luid,
-                generation,
-            });
+            let current = Arc::new(Device { device: device.device.clone(), context: device.context.clone(), device5: device.device5.clone(), d3d12, luid, generation });
             *slot = Some(current.clone());
             return Ok(current);
         }
@@ -73,7 +67,7 @@ pub(super) fn device() -> Result<Arc<Device>, String> {
 /// Drops the kept decoder device once Rune's device under it is removed: it holds that device.
 /// Decoders still holding their own reference let go as they see the loss (`lost_since`).
 pub(crate) fn release_removed_device() {
-    let mut slot = DEVICE.lock().unwrap();
+    let mut slot = lock(&DEVICE);
     // SAFETY: a plain query on a device this slot holds.
     if slot.as_ref().is_some_and(|d| unsafe { d.d3d12.GetDeviceRemovedReason() }.is_err()) {
         *slot = None;
@@ -83,8 +77,7 @@ pub(crate) fn release_removed_device() {
 /// Rune's device was replaced since `generation`, or the one it presents with is removed.
 pub(super) fn lost_since(generation: u64) -> bool {
     // SAFETY: a plain query on a live device.
-    device_generation() != generation
-        || presenting_device().is_some_and(|d| unsafe { d.GetDeviceRemovedReason() }.is_err())
+    device_generation() != generation || presenting_device().is_some_and(|d| unsafe { d.GetDeviceRemovedReason() }.is_err())
 }
 
 fn make(d3d12: ID3D12Device, luid: LUID, generation: u64) -> Result<Device, String> {
@@ -200,9 +193,7 @@ impl Ring {
         let (x, y, w, h) = self.crop;
         let area = D3D11_BOX { left: x, top: y, front: 0, right: x + w, bottom: y + h, back: 1 };
         // SAFETY: both textures are NV12 on this device; the box lies inside the source.
-        unsafe {
-            self.device.context.CopySubresourceRegion(&self.slots[i].texture, 0, 0, 0, 0, source, index, Some(&area))
-        };
+        unsafe { self.device.context.CopySubresourceRegion(&self.slots[i].texture, 0, 0, 0, 0, source, index, Some(&area)) };
         self.signal(i)
     }
 
@@ -214,9 +205,7 @@ impl Ring {
         packed.extend_from_slice(&frame.planes[0]);
         packed.extend_from_slice(&frame.planes[1]);
         // SAFETY: `packed` holds `height * 1.5` rows of `w` bytes, the texture's layout.
-        unsafe {
-            self.device.context.UpdateSubresource(&self.slots[i].texture, 0, None, packed.as_ptr().cast(), w as u32, 0)
-        };
+        unsafe { self.device.context.UpdateSubresource(&self.slots[i].texture, 0, None, packed.as_ptr().cast(), w as u32, 0) };
         self.signal(i)
     }
 
@@ -249,15 +238,9 @@ fn slot(device: &Device, fences: &Arc<VideoFences>, w: u32, h: u32) -> Result<Sl
     // SAFETY: a texture of `desc` shared through an NT handle that's closed once D3D12 opened it.
     unsafe {
         let mut texture = None;
-        device
-            .device
-            .CreateTexture2D(&desc, None, Some(&mut texture))
-            .map_err(|e| format!("video texture: {}", e.message()))?;
+        device.device.CreateTexture2D(&desc, None, Some(&mut texture)).map_err(|e| format!("video texture: {}", e.message()))?;
         let texture = texture.ok_or("video texture")?;
-        let handle = texture
-            .cast::<IDXGIResource1>()
-            .and_then(|r| r.CreateSharedHandle(None, GENERIC_ALL.0, None))
-            .map_err(|e| format!("share video texture: {}", e.message()))?;
+        let handle = texture.cast::<IDXGIResource1>().and_then(|r| r.CreateSharedHandle(None, GENERIC_ALL.0, None)).map_err(|e| format!("share video texture: {}", e.message()))?;
         let mut resource: Option<ID3D12Resource> = None;
         let opened = device.d3d12.OpenSharedHandle(handle, &mut resource);
         CloseHandle(handle).ok();

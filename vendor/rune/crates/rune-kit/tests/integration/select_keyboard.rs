@@ -1,32 +1,20 @@
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use rune_kit::{Kit, Select, SelectAppearance, root};
 
-struct State {
-    open: bool,
-    value: String,
-}
+use crate::support::press;
+
+struct State { open: bool, value: String }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
     let mut layer = Vec::new();
-    let select = Select::new("fruit", &["Apple", "Banana", "Cherry"])
-        .current(Some(&s.value))
-        .appearance(SelectAppearance::Field)
-        .width(120.0)
-        .open(s.open)
-        .on_toggle(|s: &mut State| s.open = !s.open)
+    let select = Select::new("fruit", &["Apple", "Banana", "Cherry"]).current(Some(&s.value))
+        .appearance(SelectAppearance::Field).width(120.0)
+        .open(s.open).on_toggle(|s: &mut State| s.open = !s.open)
         .on_close(|s: &mut State| s.open = false)
-        .on_choose(|s: &mut State, v, _| {
-            s.value = v.into();
-            s.open = false;
-        })
+        .on_choose(|s: &mut State, v, _| { s.value = v.into(); s.open = false; })
         .build(&k, &mut layer);
     root(col().w_full().h_full().child(select), layer)
-}
-
-fn press(rt: &mut Runtime<State>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
 }
 
 fn focused(rt: &Runtime<State>) -> Option<String> {
@@ -60,9 +48,7 @@ fn a_select_opens_on_its_value_and_chooses_or_dismisses_from_the_keyboard() {
 
     press(&mut rt, Key::Up);
     let (x, y) = (390.0, 290.0);
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(1.0 / 60.0);
     assert!(!rt.state.open, "a press outside closes it");
     assert_eq!(rt.state.value, "Cherry");
 }
@@ -124,11 +110,13 @@ fn step_view(s: &StepState, _: &mut Cx<StepState>) -> El {
             })
             .step_closed(s.step_closed);
     } else {
-        select = select.step_closed(s.step_closed).on_choose(|s: &mut StepState, v: &str, _| {
-            s.value = Some(v.to_owned());
-            s.chooses.push(v.to_owned());
-            s.open = false;
-        });
+        select = select
+            .step_closed(s.step_closed)
+            .on_choose(|s: &mut StepState, v: &str, _| {
+                s.value = Some(v.to_owned());
+                s.chooses.push(v.to_owned());
+                s.open = false;
+            });
     }
     let el = if s.trigger_only { select.trigger(&k) } else { select.build(&k, &mut layer) };
     root(col().w_full().h_full().child(el), layer)
@@ -202,27 +190,20 @@ fn select_step_closed_steps_clamps_and_keeps_alt_down_space_and_click_opening() 
 #[test]
 fn select_step_closed_handles_none_empty_disabled_grouped_trigger_and_order() {
     // current == None: Down picks first, Up picks last.
-    let mut rt =
-        Runtime::new(StepState { value: None, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(StepState { value: None, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     press_step(&mut rt, Key::Tab, Mods::default());
     press_step(&mut rt, Key::Down, Mods::default());
     assert_eq!((rt.state.value.as_deref(), rt.state.open), (Some("System"), false));
 
-    let mut rt =
-        Runtime::new(StepState { value: None, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(StepState { value: None, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     press_step(&mut rt, Key::Tab, Mods::default());
     press_step(&mut rt, Key::Up, Mods::default());
     assert_eq!((rt.state.value.as_deref(), rt.state.open), (Some("Dark"), false));
 
     // Empty options: Up/Down stays closed and does not panic.
-    let mut rt = Runtime::new(
-        StepState { value: None, empty: true, ..StepState::default() },
-        step_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(StepState { value: None, empty: true, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     press_step(&mut rt, Key::Tab, Mods::default());
     press_step(&mut rt, Key::Down, Mods::default());
@@ -230,12 +211,7 @@ fn select_step_closed_handles_none_empty_disabled_grouped_trigger_and_order() {
     assert!(!rt.state.open && rt.state.chooses.is_empty());
 
     // Disabled: neither steps nor opens.
-    let mut rt = Runtime::new(
-        StepState { disabled: true, ..StepState::default() },
-        step_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(StepState { disabled: true, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|_, tx| tx.focus("theme-trigger", true));
     rt.frame(0.0);
@@ -257,12 +233,7 @@ fn select_step_closed_handles_none_empty_disabled_grouped_trigger_and_order() {
     assert_eq!((rt.state.value.as_deref(), rt.state.open), (Some("Light"), false));
 
     // step_closed(false) restores default popup-on-arrow behaviour.
-    let mut rt = Runtime::new(
-        StepState { step_closed: false, ..StepState::default() },
-        step_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(StepState { step_closed: false, ..StepState::default() }, step_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     press_step(&mut rt, Key::Tab, Mods::default());
     press_step(&mut rt, Key::Down, Mods::default());

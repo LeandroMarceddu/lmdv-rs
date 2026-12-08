@@ -3,8 +3,8 @@
 use std::cell::RefCell;
 
 use rune::{
-    Cx, El, ElementInfo, Env, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, Transition, col, el,
-    memo, text, text_input,
+    Cx, El, ElementInfo, Env, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle,
+    Transition, col, el, memo, text, text_input,
 };
 
 fn elem<S: 'static>(rt: &Runtime<S>, key: &str) -> ElementInfo {
@@ -26,11 +26,7 @@ fn text_offset_at_plain_wrapped_utf8_and_rtl_text() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
-            .gap(8.0)
+        col().w_full().h_full().padding(10.0).gap(8.0)
             .child(text(&s.plain).key("plain").font(style).w_fit())
             .child(text(&s.wrapped).key("wrapped").font(style).w(120.0).wrap())
             .child(text(&s.rtl).key("rtl").font(style).w(200.0))
@@ -105,38 +101,27 @@ fn text_offset_at_fields_single_line_scrolled_multiline_pills_scaled_exiting_and
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let style = TextStyle::new(15.0, 400.0).lh(20.0);
-        let mut root =
-            col()
-                .w_full()
-                .h_full()
-                .padding(10.0)
-                .gap(8.0)
-                .child(
-                    text_input(&s.single, style)
-                        .single_line()
-                        .key("single")
-                        .size(100.0, 26.0)
-                        .on_edit(|s: &mut S| &mut s.single),
-                )
-                .child(col().key("panel").child(
-                    text_input(&s.multi, style).key("multi").w(140.0).min_h(50.0).on_edit(|s: &mut S| &mut s.multi),
-                ))
-                .child(
-                    text_input(&s.secure, style)
-                        .single_line()
-                        .key("pw")
-                        .size(140.0, 26.0)
-                        .on_edit(|s: &mut S| &mut s.secure),
-                )
-                .child(
-                    col().key("scaled-wrap").scale(2.0).origin(0.0, 0.0).child(
-                        text_input(&s.scaled, style)
-                            .single_line()
-                            .key("scaled")
-                            .size(120.0, 26.0)
-                            .on_edit(|s: &mut S| &mut s.scaled),
-                    ),
-                );
+        let mut root = col().w_full().h_full().padding(10.0).gap(8.0)
+            .child(
+                text_input(&s.single, style).single_line().key("single").size(100.0, 26.0)
+                    .on_edit(|s: &mut S| &mut s.single),
+            )
+            .child(
+                col().key("panel").child(
+                    text_input(&s.multi, style).key("multi").w(140.0).min_h(50.0)
+                        .on_edit(|s: &mut S| &mut s.multi),
+                ),
+            )
+            .child(
+                text_input(&s.secure, style).single_line().key("pw").size(140.0, 26.0)
+                    .on_edit(|s: &mut S| &mut s.secure),
+            )
+            .child(
+                col().key("scaled-wrap").scale(2.0).origin(0.0, 0.0).child(
+                    text_input(&s.scaled, style).single_line().key("scaled").size(120.0, 26.0)
+                        .on_edit(|s: &mut S| &mut s.scaled),
+                ),
+            );
         if s.show_temp {
             root = root.child(text("leaving soon").key("temp").font(style).transition(Transition::opacity()));
         }
@@ -149,15 +134,19 @@ fn text_offset_at_fields_single_line_scrolled_multiline_pills_scaled_exiting_and
 
     let mut multi = TextEdit::new("hello ");
     multi.insert_pill("file:main.rs", "main.rs");
-    let _ = multi.insert("\nsecond line here");
+    multi.insert("\nsecond line here");
 
     let mut secure = TextEdit::new("hunter2").secure();
     secure.focused = false;
 
     let scaled = TextEdit::new("abcdefghij");
 
-    let mut rt =
-        Runtime::new(S { single, multi, secure, scaled, show_temp: true }, view, (400.0, 400.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(
+        S { single, multi, secure, scaled, show_temp: true },
+        view,
+        (400.0, 400.0),
+        Env::new(true, 2.0),
+    );
     rt.frame(0.0);
 
     // Horizontally scrolled single-line field: clicking near its left edge hits scrolled text (> 10), not 0.
@@ -205,10 +194,7 @@ fn tx_text_offset_at_from_secondary_press_and_nested_query() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         col().w_full().h_full().padding(10.0).child(
-            text_input(&s.edit, style)
-                .key("editor")
-                .w(260.0)
-                .h(40.0)
+            text_input(&s.edit, style).key("editor").w(260.0).h(40.0)
                 .on_edit(|s: &mut S| &mut s.edit)
                 .on_secondary_press(|_: &mut S, p, tx| {
                     let (wx, wy) = (p.x, p.y);
@@ -268,40 +254,31 @@ fn field_selection_rects_single_multiline_scroll_rtl_ime_and_secure() {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         let boxes = cx.field_selection_rects(s.watch_key);
         FIELD_RECTS.with_borrow_mut(|v| v.push(boxes));
-        col().w_full().h_full().padding(10.0).gap(8.0).child(
-            col().key("scroller").w(260.0).h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .w_full()
-                    .gap(8.0)
-                    .child(
-                        text_input(&s.single, style)
-                            .single_line()
-                            .key("single")
-                            .size(100.0, 26.0)
-                            .on_edit(|s: &mut S| &mut s.single),
-                    )
-                    .child(
-                        col()
-                            .key("composer")
-                            .child(text_input(&s.multi, style).key("input").w(120.0).on_edit(|s: &mut S| &mut s.multi)),
-                    )
-                    .child(
-                        text_input(&s.rtl, style)
-                            .single_line()
-                            .key("rtl")
-                            .size(180.0, 26.0)
-                            .on_edit(|s: &mut S| &mut s.rtl),
-                    )
-                    .child(
-                        text_input(&s.secure, style)
-                            .single_line()
-                            .key("pw")
-                            .size(140.0, 26.0)
-                            .on_edit(|s: &mut S| &mut s.secure),
-                    )
-                    .child(el().w_full().h(300.0)),
-            ),
-        )
+        col().w_full().h_full().padding(10.0).gap(8.0)
+            .child(
+                col().key("scroller").w(260.0).h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(
+                    col().w_full().gap(8.0)
+                        .child(
+                            text_input(&s.single, style).single_line().key("single").size(100.0, 26.0)
+                                .on_edit(|s: &mut S| &mut s.single),
+                        )
+                        .child(
+                            col().key("composer").child(
+                                text_input(&s.multi, style).key("input").w(120.0)
+                                    .on_edit(|s: &mut S| &mut s.multi),
+                            ),
+                        )
+                        .child(
+                            text_input(&s.rtl, style).single_line().key("rtl").size(180.0, 26.0)
+                                .on_edit(|s: &mut S| &mut s.rtl),
+                        )
+                        .child(
+                            text_input(&s.secure, style).single_line().key("pw").size(140.0, 26.0)
+                                .on_edit(|s: &mut S| &mut s.secure),
+                        )
+                        .child(el().w_full().h(300.0)),
+                ),
+            )
     }
 
     let mut single = TextEdit::new("a very long single line string that overflows the narrow field");
@@ -317,8 +294,12 @@ fn field_selection_rects_single_multiline_scroll_rtl_ime_and_secure() {
     secure.set_selection(0, 5);
 
     FIELD_RECTS.with_borrow_mut(Vec::clear);
-    let mut rt =
-        Runtime::new(S { single, multi, rtl, secure, watch_key: "single" }, view, (320.0, 240.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(
+        S { single, multi, rtl, secure, watch_key: "single" },
+        view,
+        (320.0, 240.0),
+        Env::new(true, 2.0),
+    );
     rt.frame(0.0);
     assert!(last_field_rects().is_empty(), "unfocused field returns empty");
 
@@ -340,11 +321,7 @@ fn field_selection_rects_single_multiline_scroll_rtl_ime_and_secure() {
     assert_eq!(single_boxes.len(), 1, "single-line selection has 1 box: {single_boxes:?}");
     let sr = elem(&rt, "single").rect;
     assert!(single_boxes[0][2] > 10.0 && single_boxes[0][3] > 10.0);
-    assert!(
-        single_boxes[0][0] + single_boxes[0][2] <= sr[0] + sr[2] + 4.0,
-        "scrolled box inside field: {:?} vs {sr:?}",
-        single_boxes[0]
-    );
+    assert!(single_boxes[0][0] + single_boxes[0][2] <= sr[0] + sr[2] + 4.0, "scrolled box inside field: {:?} vs {sr:?}", single_boxes[0]);
 
     // IME preedit hides selection rects.
     rt.ime(Ime::Preedit("a".into(), Some((0, 1)), Vec::new()));
@@ -373,16 +350,11 @@ fn field_selection_rects_single_multiline_scroll_rtl_ime_and_secure() {
     let before = last_field_rects();
     let sc = elem(&rt, "scroller").rect;
     rt.wheel(sc[0] + 10.0, sc[1] + 10.0, -40.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     let after = last_field_rects();
     assert_eq!(after.len(), before.len());
     let dy = before[0][1] - after[0][1];
-    assert!(
-        dy > 5.0 && after.iter().zip(&before).all(|(a, b)| (b[1] - a[1] - dy).abs() < 0.5),
-        "{before:?} -> {after:?}"
-    );
+    assert!(dy > 5.0 && after.iter().zip(&before).all(|(a, b)| (b[1] - a[1] - dy).abs() < 0.5), "{before:?} -> {after:?}");
 
     // RTL focused field selection returns a valid positive-width box.
     rt.update(|s, _| {
@@ -421,15 +393,16 @@ fn field_selection_rects_threshold_memo_invalidation_and_unrelated_field_isolati
             FIELD_RECTS.with_borrow_mut(|v| v.push(boxes.clone()));
             text(format!("boxes:{}", boxes.len())).font(style)
         });
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
+        col().w_full().h_full().padding(10.0)
             .child(bar)
             .child(text(format!("{}", s.other)).key("other").font(style))
             .child(el().h(s.offset_y))
-            .child(text_input(&s.a, style).key("a").w_full().on_edit(|s: &mut S| &mut s.a))
-            .child(text_input(&s.b, style).key("b").w_full().on_edit(|s: &mut S| &mut s.b))
+            .child(
+                text_input(&s.a, style).key("a").w_full().on_edit(|s: &mut S| &mut s.a),
+            )
+            .child(
+                text_input(&s.b, style).key("b").w_full().on_edit(|s: &mut S| &mut s.b),
+            )
     }
 
     let mut a = TextEdit::new("alpha beta gamma delta epsilon");
@@ -491,9 +464,5 @@ fn field_selection_rects_threshold_memo_invalidation_and_unrelated_field_isolati
     let builds_on_b = MEMO_BUILDS.with_borrow(|n| *n);
     rt.key(KeyEvent { key: Key::Right, mods: Mods { shift: true, ..Mods::default() } });
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        MEMO_BUILDS.with_borrow(|n| *n),
-        builds_on_b,
-        "unrelated field b selection change must not rebuild memo watching a"
-    );
+    assert_eq!(MEMO_BUILDS.with_borrow(|n| *n), builds_on_b, "unrelated field b selection change must not rebuild memo watching a");
 }

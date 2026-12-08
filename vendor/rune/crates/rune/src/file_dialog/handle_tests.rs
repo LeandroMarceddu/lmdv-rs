@@ -44,7 +44,7 @@ fn path_handle_reads_writes_truncates_and_exposes_metadata() {
     assert!(dbg.contains(handle.name()));
     assert!(!dbg.contains("async-payload"));
 
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -84,9 +84,7 @@ impl Write for FakeDocWriter {
         self.0.lock().unwrap().extend_from_slice(buf);
         Ok(buf.len())
     }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
 impl FileHandleProvider for FakeDocProvider {
@@ -112,8 +110,7 @@ impl FileHandleProvider for ReadOnlyDocProvider {
 #[test]
 fn provider_handle_simulates_pathless_document_read_and_write() {
     let backing = Arc::new(Mutex::new(b"content://doc-initial".to_vec()));
-    let handle =
-        FileHandle::from_provider("report.pdf", FakeDocProvider { data: Arc::clone(&backing), writable: true });
+    let handle = FileHandle::from_provider("report.pdf", FakeDocProvider { data: Arc::clone(&backing), writable: true });
     assert_eq!(handle.name(), "report.pdf");
     assert!(handle.path().is_none());
     assert_eq!(handle.read_bytes().unwrap(), b"content://doc-initial");
@@ -191,10 +188,7 @@ fn pick_file_and_save_file_work_with_both_path_and_handle_resolvers() {
         let opts = FileDialogOptions { file_name: Some("export.json".into()), ..Default::default() };
         tx.pick_save_file(opts, |s: &mut PickerState, res, _| s.single.push(res.map_err(|e| e.0)));
     });
-    assert_eq!(
-        rt.file_dialog().map(|(k, o)| (k, o.file_name.clone())),
-        Some((FileDialogKind::Save, Some("export.json".into())))
-    );
+    assert_eq!(rt.file_dialog().map(|(k, o)| (k, o.file_name.clone())), Some((FileDialogKind::Save, Some("export.json".into()))));
     assert!(rt.file_dialog_handles());
     let sink = FileHandle::from_bytes("export.json", Vec::new());
     rt.resolve_file_dialog_handle(Some(sink.clone())).unwrap();
@@ -220,8 +214,7 @@ fn pick_files_delivers_multiple_handles_and_rejects_pathless_handles_on_path_dia
     rt.resolve_file_dialog_handles(Some(vec![
         FileHandle::from_bytes("a.bin", vec![1; 22]),
         FileHandle::from_bytes("b.bin", vec![2; 64]),
-    ]))
-    .unwrap();
+    ])).unwrap();
     rt.frame(1.0 / 60.0);
     let picked = rt.state.many[0].as_ref().unwrap().as_ref().unwrap();
     assert_eq!(picked.len(), 2);
@@ -256,14 +249,7 @@ fn file_dialogs_async_pick_methods_work_with_scripted_and_handle_fixtures() {
     assert!(pollster::block_on(path_fixtures.pick_save_file(FileDialogOptions::default())).unwrap().is_none());
 
     let handle_fixtures = FileDialogs::scripted_handles([
-        (
-            FileDialogKind::Open,
-            true,
-            Some(vec![
-                FileHandle::from_bytes("one.txt", b"1".to_vec()),
-                FileHandle::from_bytes("two.txt", b"2".to_vec()),
-            ]),
-        ),
+        (FileDialogKind::Open, true, Some(vec![FileHandle::from_bytes("one.txt", b"1".to_vec()), FileHandle::from_bytes("two.txt", b"2".to_vec())])),
         (FileDialogKind::Save, false, Some(vec![FileHandle::from_bytes("out.txt", Vec::new())])),
     ]);
     let many = pollster::block_on(handle_fixtures.pick_files(FileDialogOptions::default())).unwrap().unwrap();
@@ -273,4 +259,48 @@ fn file_dialogs_async_pick_methods_work_with_scripted_and_handle_fixtures() {
     let save = pollster::block_on(handle_fixtures.pick_save_file(FileDialogOptions::default())).unwrap().unwrap();
     save.write_bytes(b"saved").unwrap();
     assert_eq!(save.read_bytes().unwrap(), b"saved");
+}
+
+#[test]
+fn file_handle_metadata_extension_mime_and_size_work_across_backends() {
+    // In-memory handle: extension, dynamic size, and with_mime sharing the buffer.
+    let mem = FileHandle::from_bytes("archive.tar.gz", b"abcdef".to_vec());
+    assert_eq!(mem.extension(), Some("gz"));
+    assert_eq!(mem.mime(), None);
+    assert_eq!(mem.size(), Some(6));
+
+    let typed = mem.clone().with_mime("application/gzip");
+    assert_eq!(typed.mime(), Some("application/gzip"));
+    assert_eq!(typed.size(), Some(6));
+    typed.write_bytes(b"1234567890").unwrap();
+    assert_eq!(mem.size(), Some(10));
+    assert_eq!(typed.clone().with_mime("").mime(), None);
+
+    assert_eq!(FileHandle::from_bytes("README", Vec::new()).extension(), None);
+    assert_eq!(FileHandle::from_bytes(".gitignore", Vec::new()).extension(), None);
+
+    // Path-backed handle: extension and disk size via metadata.
+    let path = temp_path("meta");
+    let ph = FileHandle::from_path(&path);
+    assert_eq!(ph.extension(), Some("bin"));
+    assert_eq!(ph.mime(), None);
+    assert_eq!(ph.size(), None, "non-existent path returns None");
+    ph.write_bytes(b"0123456789").unwrap();
+    assert_eq!(ph.size(), Some(10));
+    std::fs::remove_file(&path).ok();
+
+    // Custom FileHandleProvider with mime and size.
+    struct MetaProvider;
+    impl FileHandleProvider for MetaProvider {
+        fn reader(&self) -> io::Result<Box<dyn Read + Send>> {
+            Ok(Box::new(io::Cursor::new(b"hi".to_vec())))
+        }
+        fn mime(&self) -> Option<&str> { Some("text/plain") }
+        fn size(&self) -> Option<u64> { Some(2) }
+    }
+    let prov = FileHandle::from_provider("note.txt", MetaProvider);
+    assert_eq!(prov.extension(), Some("txt"));
+    assert_eq!(prov.mime(), Some("text/plain"));
+    assert_eq!(prov.size(), Some(2));
+    assert_eq!(prov.path(), None);
 }

@@ -8,7 +8,10 @@ fn undo(e: &mut TextEdit, redo: bool) {
 }
 
 fn color_ranges(e: &TextEdit) -> Vec<(usize, usize, String)> {
-    e.marks().iter().filter_map(|m| m.mark.color_hex().map(|c| (m.start, m.end, c.to_owned()))).collect()
+    e.marks()
+        .iter()
+        .filter_map(|m| m.mark.color_hex().map(|c| (m.start, m.end, c.to_owned())))
+        .collect()
 }
 
 #[test]
@@ -95,8 +98,7 @@ fn color_is_opt_in_by_default_for_rich_from_html_and_paste() {
     assert!(def_vscode.marks().is_empty());
 
     // Default from_html strips CSS color and <font color> just like pre-Mark::Color dev.
-    let loaded =
-        TextEdit::from_html(r#"<p><span style="color:#ff0000"><b>red</b></span> <font color="blue">blue</font></p>"#);
+    let loaded = TextEdit::from_html(r#"<p><span style="color:#ff0000"><b>red</b></span> <font color="blue">blue</font></p>"#);
     assert_eq!(loaded.text, "red blue");
     assert_eq!(loaded.marks(), &[MarkRange::new(0..3, Mark::Bold)]);
     assert!(!loaded.allows_mark(&Mark::Color(String::new())));
@@ -158,7 +160,14 @@ fn set_color_and_active_color_on_selection_replace_merge_and_invalid() {
     e.set_selection(1, 4);
     e.set_color(Some("#1A73E8"));
     assert_eq!(e.active_color(), Some("#1a73e8"));
-    assert_eq!(color_ranges(&e), [(0, 1, "#ff00aa".into()), (1, 4, "#1a73e8".into()), (4, 5, "#ff00aa".into()),]);
+    assert_eq!(
+        color_ranges(&e),
+        [
+            (0, 1, "#ff00aa".into()),
+            (1, 4, "#1a73e8".into()),
+            (4, 5, "#ff00aa".into()),
+        ]
+    );
 
     // Selection spanning different colours reports None.
     e.set_selection(0, 5);
@@ -167,7 +176,14 @@ fn set_color_and_active_color_on_selection_replace_merge_and_invalid() {
     // Adjacent equal colours merge into one range.
     e.set_selection(5, 11);
     e.set_color(Some("#ff00aa"));
-    assert_eq!(color_ranges(&e), [(0, 1, "#ff00aa".into()), (1, 4, "#1a73e8".into()), (4, 11, "#ff00aa".into()),]);
+    assert_eq!(
+        color_ranges(&e),
+        [
+            (0, 1, "#ff00aa".into()),
+            (1, 4, "#1a73e8".into()),
+            (4, 11, "#ff00aa".into()),
+        ]
+    );
 
     // Removing with None or empty string clears the selection's colour.
     e.set_selection(0, 5);
@@ -428,16 +444,20 @@ fn html_import_nested_font_precedence_and_round_trip() {
     assert_eq!((&back.text, back.marks()), (&e.text, e.marks()));
 
     // Nested colours restore the outer colour when the inner tag closes.
-    let nested =
-        TextEdit::from_html_with_color(r#"<span style="color:red">a<span style="color:blue">b</span>c</span>d"#);
+    let nested = TextEdit::from_html_with_color(r#"<span style="color:red">a<span style="color:blue">b</span>c</span>d"#);
     assert_eq!(nested.text, "abcd");
-    assert_eq!(color_ranges(&nested), [(0, 1, "#ff0000".into()), (1, 2, "#0000ff".into()), (2, 3, "#ff0000".into()),]);
+    assert_eq!(
+        color_ranges(&nested),
+        [
+            (0, 1, "#ff0000".into()),
+            (1, 2, "#0000ff".into()),
+            (2, 3, "#ff0000".into()),
+        ]
+    );
 
     // Same element with both <font color> and style="color:..." (or duplicate style color) lets
     // the later declaration win without leaking the earlier one after the closing tag.
-    let same_el = TextEdit::from_html_with_color(
-        r#"<font color="red" style="color:blue">x</font>y<span style="color:green; color:#123456">z</span>w"#,
-    );
+    let same_el = TextEdit::from_html_with_color(r#"<font color="red" style="color:blue">x</font>y<span style="color:green; color:#123456">z</span>w"#);
     assert_eq!(same_el.text, "xyzw");
     assert_eq!(color_ranges(&same_el), [(0, 1, "#0000ff".into()), (2, 3, "#123456".into())]);
 

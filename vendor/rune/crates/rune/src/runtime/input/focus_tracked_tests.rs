@@ -1,6 +1,6 @@
 use super::*;
-use crate::memo::region_warnings;
 use crate::{GrowthSpec, Key, KeyEvent, Mods, ScrollSpec, TextEdit, TextStyle, Tracked, col, region, text, text_input};
+use crate::memo::region_warnings;
 
 #[test]
 fn focused_tracked_text_field_does_not_write_or_rebuild_region_on_unrelated_commits() {
@@ -25,7 +25,9 @@ fn focused_tracked_text_field_does_not_write_or_rebuild_region_on_unrelated_comm
                 }
                 pane
             }),
-            region("counter-pane", || text(format!("count {}", *s.counter)).key("counter-pane").font(style)),
+            region("counter-pane", || {
+                text(format!("count {}", *s.counter)).key("counter-pane").font(style)
+            }),
         ])
     }
 
@@ -54,8 +56,7 @@ fn focused_tracked_text_field_does_not_write_or_rebuild_region_on_unrelated_comm
     let total_region_builds = rt.commit.memo_builds() - memo_builds_before;
     assert_eq!(edit_ver_moves, 0, "idle focused field must not write its Tracked<TextEdit>");
     assert_eq!(
-        total_region_builds,
-        COMMITS,
+        total_region_builds, COMMITS,
         "only the counter region should rebuild across {COMMITS} unrelated commits (field region rebuilt {} times)",
         total_region_builds.saturating_sub(COMMITS),
     );
@@ -112,7 +113,9 @@ fn focused_and_unfocused_overrides_settle_without_bumping_tracked_edit() {
                         .on_edit(|s: &mut App| &mut *s.line_home),
                 ])
             }),
-            region("counter-overrides", || text(format!("tick {}", *s.counter)).key("counter-overrides").font(style)),
+            region("counter-overrides", || {
+                text(format!("tick {}", *s.counter)).key("counter-overrides").font(style)
+            }),
         ])
     }
 
@@ -134,26 +137,16 @@ fn focused_and_unfocused_overrides_settle_without_bumping_tracked_edit() {
 
     // Initial commit pushed every view override into the app models.
     assert!(rt.state.single.focused && rt.state.single.is_single_line());
-    assert!(
-        rt.state.secure_focused.is_secure()
-            && rt.state.secure_focused.is_revealed()
-            && rt.state.secure_focused.is_single_line()
-    );
-    assert!(
-        rt.state.secure_idle.is_secure()
-            && !rt.state.secure_idle.is_revealed()
-            && !rt.state.secure_idle.is_single_line()
-    );
+    assert!(rt.state.secure_focused.is_secure() && rt.state.secure_focused.is_revealed() && rt.state.secure_focused.is_single_line());
+    assert!(rt.state.secure_idle.is_secure() && !rt.state.secure_idle.is_revealed() && !rt.state.secure_idle.is_single_line());
     assert!(rt.state.line_home.line_home_end());
 
-    let versions = |rt: &Runtime<App>| {
-        (
-            Tracked::version(&rt.state.single),
-            Tracked::version(&rt.state.secure_focused),
-            Tracked::version(&rt.state.secure_idle),
-            Tracked::version(&rt.state.line_home),
-        )
-    };
+    let versions = |rt: &Runtime<App>| (
+        Tracked::version(&rt.state.single),
+        Tracked::version(&rt.state.secure_focused),
+        Tracked::version(&rt.state.secure_idle),
+        Tracked::version(&rt.state.line_home),
+    );
     let before_v = versions(&rt);
     let before_builds = rt.commit.memo_builds();
 
@@ -201,7 +194,9 @@ fn real_edits_focus_changes_ime_and_dynamic_overrides_still_sync_and_bump_tracke
                 }
                 col().key("dynamic-field").w_full().child(field)
             }),
-            region("dynamic-counter", || text(format!("c {}", *s.counter)).key("dynamic-counter").font(style)),
+            region("dynamic-counter", || {
+                text(format!("c {}", *s.counter)).key("dynamic-counter").font(style)
+            }),
         ])
     }
 
@@ -294,8 +289,10 @@ fn offscreen_virtual_focused_tracked_field_does_not_bump_and_blurs_when_inert() 
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let style = TextStyle::new(14.0, 400.0);
-        let mut vp =
-            col().key("viewport").size(200.0, 120.0).scroll(ScrollSpec { stick_bottom: false }).clip_soft(0.0).child(
+        let mut vp = col().key("viewport").size(200.0, 120.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .clip_soft(0.0)
+            .child(
                 col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(40.0).children(
                     s.edits.iter().enumerate().map(|(i, edit)| {
                         text_input(edit, style)
@@ -387,7 +384,9 @@ fn premutated_edit_clone_still_syncs_flags_and_keeps_tracked_edit_clean() {
                         .on_edit(|s: &mut App| &mut *s.code),
                 ])
             }),
-            region("clone-counter", || text(format!("tick {}", *s.counter)).key("clone-counter").font(style)),
+            region("clone-counter", || {
+                text(format!("tick {}", *s.counter)).key("clone-counter").font(style)
+            }),
         ])
     }
 
@@ -471,7 +470,9 @@ fn preconfigured_overrides_keep_tracked_edit_and_region_clean_from_next_commit()
                         .on_edit(|s: &mut App| &mut *s.code),
                 ])
             }),
-            region("preconfig-counter", || text(format!("tick {}", *s.counter)).key("preconfig-counter").font(style)),
+            region("preconfig-counter", || {
+                text(format!("tick {}", *s.counter)).key("preconfig-counter").font(style)
+            }),
         ])
     }
 
@@ -480,7 +481,11 @@ fn preconfigured_overrides_keep_tracked_edit_and_region_clean_from_next_commit()
     let mut code = TextEdit::new("a\nb");
     code.set_line_home_end(true);
     let mut rt = Runtime::new(
-        App { secret: Tracked::new(secret), code: Tracked::new(code), counter: Tracked::new(0) },
+        App {
+            secret: Tracked::new(secret),
+            code: Tracked::new(code),
+            counter: Tracked::new(0),
+        },
         view,
         (400.0, 240.0),
         Env::new(true, 1.0),

@@ -29,7 +29,11 @@ pub fn canonical_git_repo(url: &str) -> Option<(String, String)> {
     }
 
     if let Some((scheme, rest)) = trimmed.split_once("://") {
-        if scheme.is_empty() || !scheme.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) {
+        if scheme.is_empty()
+            || !scheme
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
             return None;
         }
         if scheme.eq_ignore_ascii_case("file") {
@@ -37,7 +41,10 @@ pub fn canonical_git_repo(url: &str) -> Option<(String, String)> {
         }
         let (authority, path) = rest.split_once('/')?;
         let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-        let host = host_port.split_once(':').map_or(host_port, |(h, _)| h).trim();
+        let host = host_port
+            .split_once(':')
+            .map_or(host_port, |(h, _)| h)
+            .trim();
         let norm_path = strip_repo_path(path);
         if host.is_empty() || norm_path.is_empty() {
             return None;
@@ -68,7 +75,8 @@ fn strip_repo_path(path: &str) -> &str {
 
 /// Returns `true` when `url` points directly to the upstream `anomalyco/rune` GitHub repository.
 pub fn is_upstream_rune_url(url: &str) -> bool {
-    canonical_git_repo(url).is_some_and(|(host, path)| host == "github.com" && path == "anomalyco/rune")
+    canonical_git_repo(url)
+        .is_some_and(|(host, path)| host == "github.com" && path == "anomalyco/rune")
 }
 
 /// Returns `true` when `a` and `b` identify the same Git repository (ignoring protocol,
@@ -105,14 +113,20 @@ pub fn upstream_dev_rev(dir: &Path) -> UpstreamRevLookup {
     push_git_watch_path(dir, "packed-refs", &mut watch_paths);
 
     let Some(remotes_raw) = git_stdout(dir, &["remote"]) else {
-        return UpstreamRevLookup { rev: None, watch_paths };
+        return UpstreamRevLookup {
+            rev: None,
+            watch_paths,
+        };
     };
 
     let mut matching: Vec<String> = remotes_raw
         .lines()
         .map(str::trim)
         .filter(|name| !name.is_empty())
-        .filter(|name| git_stdout(dir, &["remote", "get-url", name]).is_some_and(|url| is_upstream_rune_url(&url)))
+        .filter(|name| {
+            git_stdout(dir, &["remote", "get-url", name])
+                .is_some_and(|url| is_upstream_rune_url(&url))
+        })
         .map(ToString::to_string)
         .collect();
 
@@ -127,8 +141,8 @@ pub fn upstream_dev_rev(dir: &Path) -> UpstreamRevLookup {
             let ref_name = format!("refs/remotes/{remote}/{suffix}");
             push_git_watch_path(dir, &ref_name, &mut watch_paths);
 
-            let Some(ref_sha) =
-                git_stdout(dir, &["rev-parse", "--verify", "--quiet", &ref_name]).filter(|sha| is_valid_git_sha(sha))
+            let Some(ref_sha) = git_stdout(dir, &["rev-parse", "--verify", "--quiet", &ref_name])
+                .filter(|sha| is_valid_git_sha(sha))
             else {
                 continue;
             };
@@ -137,11 +151,17 @@ pub fn upstream_dev_rev(dir: &Path) -> UpstreamRevLookup {
                 .filter(|sha| is_valid_git_sha(sha))
                 .unwrap_or(ref_sha);
 
-            return UpstreamRevLookup { rev: Some(rev), watch_paths };
+            return UpstreamRevLookup {
+                rev: Some(rev),
+                watch_paths,
+            };
         }
     }
 
-    UpstreamRevLookup { rev: None, watch_paths }
+    UpstreamRevLookup {
+        rev: None,
+        watch_paths,
+    }
 }
 
 /// Extracts the commit SHA for `refs/heads/<branch>` from `git ls-remote` stdout.
@@ -165,7 +185,16 @@ pub fn parse_ls_remote_rev(stdout: &str, branch: &str) -> Option<String> {
 /// Queries `<url>`'s `dev` branch tip via `git ls-remote` without prompting for credentials.
 pub fn resolve_remote_dev_rev(url: &str) -> Option<String> {
     let out = Command::new("git")
-        .args(["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=10", "ls-remote", "--heads", url, "dev"])
+        .args([
+            "-c",
+            "http.lowSpeedLimit=1000",
+            "-c",
+            "http.lowSpeedTime=10",
+            "ls-remote",
+            "--heads",
+            url,
+            "dev",
+        ])
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
         .ok()?;
@@ -207,14 +236,22 @@ fn push_git_watch_path(dir: &Path, git_rel: &str, out: &mut Vec<PathBuf>) {
         return;
     };
     let path = PathBuf::from(&raw);
-    let resolved = if path.is_absolute() { path } else { dir.join(path) };
+    let resolved = if path.is_absolute() {
+        path
+    } else {
+        dir.join(path)
+    };
     if resolved.is_file() && !out.contains(&resolved) {
         out.push(resolved);
     }
 }
 
 fn git_stdout(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("git").args(args).current_dir(dir).output().ok()?;
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }

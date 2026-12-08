@@ -42,8 +42,9 @@ impl El {
     /// line-clamped text, or a one-line field, stays one text in its first paragraph's direction.
     pub fn dir_by_paragraph(mut self) -> El {
         let Some(t) = self.text.as_mut() else { return self };
-        t.dir = step_text_dir(t.dir, TextDirEvent::ByParagraph);
-        t.shape = None;
+        let next = step_text_dir(t.dir(), TextDirEvent::ByParagraph);
+        t.set_dir(next);
+        t.clear_shape();
         if self.cold.input.is_some() {
             return self;
         }
@@ -59,13 +60,16 @@ impl El {
                 Some(*last)
             })
             .collect();
-        let whole = t.redacted
-            || t.cold.live.is_some()
-            || t.cold.advance_in.is_some()
-            || !t.cold.inline_boxes.is_empty()
-            || t.truncate
-            || t.truncate_fade
-            || t.max_lines > 0;
+        let projection_crosses_paragraph = t.cold.get().is_some_and(|c| {
+            let inside_one = |s: u32, e: u32| {
+                let (s, e) = (s as usize, e as usize);
+                paragraphs.iter().any(|&(a, b)| a <= s && e <= b)
+            };
+            c.concealed.iter().any(|&(s, e)| !inside_one(s, e))
+                || c.replacements.iter().any(|(s, e, _)| !inside_one(*s, *e))
+                || c.a11y_replacements.iter().any(|(s, e, _)| !inside_one(*s, *e))
+        });
+        let whole = t.redacted || t.cold.live.is_some() || t.cold.advance_in.is_some() || !t.cold.inline_boxes.is_empty() || t.cold.trailing_last_line.is_some() || t.truncate || t.truncate_fade || t.max_lines > 0 || projection_crosses_paragraph;
         if whole || dirs.iter().all(|&d| d == dirs[0]) {
             return self;
         }
@@ -75,51 +79,33 @@ impl El {
         // `El::selection_enabled(false)` subtree still takes it back; the column, which keeps no
         // text, drops it.
         let given = t.flags.has(crate::el::text_spec::TextFlags::SELECTABLE_CURSOR) && cursor == Some(Cursor::Text);
-        if given {
-            self.handlers.cursor = None;
-        }
+        if given { self.handlers.cursor = None; }
         let a11y_disabled = self.cold.a11y.disabled;
         let focus_disabled = self.cold.focus.disabled;
         let focus_opt_out = self.cold.focus.opt_out;
         let last = paragraphs.len() - 1;
-        let pieces: Vec<El> = paragraphs
-            .iter()
-            .enumerate()
-            .map(|(k, &range)| {
-                let mut e = text(String::new()).key(format!("p{k}"));
-                // A line of digits or punctuation under an Arabic one reads right to left with it.
-                if let Some(d) = dirs[k].filter(|_| Direction::of(&t.content[range.0..range.1]).is_none()) {
-                    e = e.dir(d);
-                }
-                let links = paragraph(&t, k, range, k == last, &mut e);
-                if let Some(c) = cursor {
-                    e = e.cursor(c);
-                }
-                if given && let Some(pt) = &mut e.text {
-                    pt.flags.set(crate::el::text_spec::TextFlags::SELECTABLE_CURSOR, true);
-                }
-                if a11y_disabled {
-                    e.cold_mut().a11y.disabled = true;
-                }
-                if focus_disabled || focus_opt_out {
-                    let f = &mut *e.cold_mut().focus;
-                    f.disabled = focus_disabled;
-                    f.opt_out = true;
-                } else if links {
-                    e.cold_mut().focus.enabled = true;
-                }
-                e
-            })
-            .collect();
+        let pieces: Vec<El> = paragraphs.iter().enumerate().map(|(k, &range)| {
+            let mut e = text(String::new()).key(format!("p{k}"));
+            // A line of digits or punctuation under an Arabic one reads right to left with it.
+            if let Some(d) = dirs[k].filter(|_| Direction::of(&t.content[range.0..range.1]).is_none()) {
+                e = e.dir(d);
+            }
+            let links = paragraph(&t, k, range, k == last, &mut e);
+            if let Some(c) = cursor { e = e.cursor(c); }
+            if given && let Some(pt) = &mut e.text { pt.flags.set(crate::el::text_spec::TextFlags::SELECTABLE_CURSOR, true); }
+            if a11y_disabled { e.cold_mut().a11y.disabled = true; }
+            if focus_disabled || focus_opt_out {
+                let f = &mut *e.cold_mut().focus;
+                f.disabled = focus_disabled;
+                f.opt_out = true;
+            } else if links {
+                e.cold_mut().focus.enabled = true;
+            }
+            e
+        }).collect();
         // The links' Tab stops went with them.
-        if !t.cold.links.is_empty()
-            && let Some(c) = self.cold.get_mut_if_some()
-        {
-            c.focus.enabled = false;
-        }
-        if self.role == RoleTag::TEXT {
-            self.role = RoleTag::GROUP;
-        }
+        if !t.cold.links.is_empty() && let Some(c) = self.cold.get_mut_if_some() { c.focus.enabled = false; }
+        if self.role == RoleTag::TEXT { self.role = RoleTag::GROUP; }
         self.style.set_flex_direction(FlexDirection::Column);
         let kept = std::mem::take(&mut self.children);
         self.children = pieces.into_iter().chain(kept).collect();
@@ -138,80 +124,59 @@ fn paragraph(t: &TextSpec, k: usize, (a, b): (usize, usize), last: bool, e: &mut
     };
     let mut p = t.clone();
     p.content = t.content[a..b].to_owned();
-    p.spans = t
-        .spans
-        .iter()
-        .filter_map(|s| clip(s.start, s.end).map(|(start, end)| crate::text::Span { start, end, ..s.clone() }))
-        .collect();
+    p.spans = t.spans.iter().filter_map(|s| clip(s.start, s.end).map(|(start, end)| crate::text::Span { start, end, ..s.clone() })).collect();
     // A plain text's paragraphs share its empty cold fields.
     if !t.cold.is_empty() {
         let cold = &mut *p.cold;
-        cold.links = t
-            .cold
-            .links
-            .iter()
-            .filter_map(|l| clip(l.start, l.end).map(|(start, end)| Link { start, end, ..l.clone() }))
-            .collect();
+        cold.links = t.cold.links.iter().filter_map(|l| clip(l.start, l.end).map(|(start, end)| Link { start, end, ..l.clone() })).collect();
+        cold.helps = t.cold.helps.iter().filter_map(|h| clip(h.start, h.end).map(|(start, end)| crate::el::TextHelp { start, end, ..h.clone() })).collect();
         cold.uncopied = t.cold.uncopied.iter().filter_map(|&(s, e)| clip(s, e)).collect();
         cold.rings = t.cold.rings.iter().filter_map(|&(s, e, c, w)| clip(s, e).map(|(s, e)| (s, e, c, w))).collect();
         cold.strikes = t.cold.strikes.iter().filter_map(|&(s, e, c)| clip(s, e).map(|(s, e)| (s, e, c))).collect();
+        cold.double_strikes = t.cold.double_strikes.iter().filter_map(|&(s, e, c)| clip(s, e).map(|(s, e)| (s, e, c))).collect();
+        cold.double_underlines = t.cold.double_underlines.iter().filter_map(|&(s, e, c)| clip(s, e).map(|(s, e)| (s, e, c))).collect();
         cold.overlines = t.cold.overlines.iter().filter_map(|&(s, e, c)| clip(s, e).map(|(s, e)| (s, e, c))).collect();
-        cold.span_boxes = t
-            .cold
-            .span_boxes
-            .iter()
-            .filter_map(|b| {
-                let (start, end) = clip(b.start, b.end)?;
-                let (cs, ce) = (b.start < a32, b.end > b32);
-                let mut style = b.style;
-                if cs || ce {
-                    let c = style.corner_radii();
-                    style = style
-                        .pad_x(if cs { 0.0 } else { style.pad_left() }, if ce { 0.0 } else { style.pad_right() })
-                        .corners([
-                            if cs { 0.0 } else { c[0] },
-                            if ce { 0.0 } else { c[1] },
-                            if ce { 0.0 } else { c[2] },
-                            if cs { 0.0 } else { c[3] },
-                        ]);
-                }
-                Some(crate::text::SpanBoxRun { start, end, style })
-            })
-            .collect();
-        cold.highlights = t
-            .cold
-            .highlights
-            .iter()
-            .filter_map(|h| {
-                clip(h.start, h.end).map(|(start, end)| crate::text::TextHighlight { start, end, ..h.clone() })
-            })
-            .collect();
-        cold.line_fills = t
-            .cold
-            .line_fills
-            .iter()
-            .filter_map(|f| clip(f.start, f.end).map(|(start, end)| crate::el::LineFill { start, end, ..*f }))
-            .collect();
+        cold.no_wrap_ranges = t.cold.no_wrap_ranges.iter().filter_map(|&(s, e)| clip(s, e)).collect();
+        cold.case_ranges = t.cold.case_ranges.iter().filter_map(|&(s, e, c)| clip(s, e).map(|(s, e)| (s, e, c))).collect();
+        cold.concealed = t.cold.concealed.iter().filter_map(|&(s, e)| clip(s, e)).collect();
+        cold.replacements = t.cold.replacements.iter().filter(|(s, e, _)| a32 <= *s && *e <= b32).map(|(s, e, r)| (s - a32, e - a32, r.clone())).collect();
+        cold.source_uncopied = t.cold.source_uncopied.iter().filter_map(|&(s, e)| clip(s, e)).collect();
+        cold.a11y_replacements = t.cold.a11y_replacements.iter().filter(|(s, e, _)| a32 <= *s && *e <= b32).map(|(s, e, r)| (s - a32, e - a32, r.clone())).collect();
+        cold.source_a11y_replacements = t.cold.source_a11y_replacements.iter().filter(|(s, e, _)| a32 <= *s && *e <= b32).map(|(s, e, r)| (s - a32, e - a32, r.clone())).collect();
+        cold.span_styles = t.cold.span_styles.iter().filter_map(|s| clip(s.start(), s.end()).map(|(a, b)| s.with_range(a, b))).collect();
+        cold.span_boxes = t.cold.span_boxes.iter().filter_map(|b| {
+            let (start, end) = clip(b.start, b.end)?;
+            let (cs, ce) = (b.start < a32, b.end > b32);
+            let mut style = b.style;
+            if cs || ce {
+                let c = style.corner_radii();
+                style = style
+                    .pad_x(if cs { 0.0 } else { style.pad_left() }, if ce { 0.0 } else { style.pad_right() })
+                    .corners([
+                        if cs { 0.0 } else { c[0] },
+                        if ce { 0.0 } else { c[1] },
+                        if ce { 0.0 } else { c[2] },
+                        if cs { 0.0 } else { c[3] },
+                    ]);
+            }
+            Some(crate::text::SpanBoxRun { start, end, style })
+        }).collect();
+        cold.highlights = t.cold.highlights.iter().filter_map(|h| clip(h.start, h.end).map(|(start, end)| crate::text::TextHighlight { start, end, ..h.clone() })).collect();
+        cold.line_fills = t.cold.line_fills.iter().filter_map(|f| clip(f.start, f.end).map(|(start, end)| crate::el::LineFill { start, end, ..*f })).collect();
         // A chip lies inside one line; one across a newline has no paragraph to sit in.
-        cold.pills = t
-            .cold
-            .pills
-            .iter()
-            .filter(|c| a32 <= c.start && c.end <= b32)
-            .map(|c| crate::text::PillChip { start: c.start - a32, end: c.end - a32, ..c.clone() })
-            .collect();
+        cold.pills = t.cold.pills.iter().filter(|c| a32 <= c.start && c.end <= b32).map(|c| crate::text::PillChip { start: c.start - a32, end: c.end - a32, ..c.clone() }).collect();
         cold.blocks = t.cold.blocks.get(k).copied().into_iter().collect();
+        cold.line_layouts = t.cold.line_layouts.get(k).copied().filter(|l| !l.is_default()).into_iter().collect();
         cold.soft_breaks.clear();
         if k > 0 {
             cold.text_indent = 0.0;
         }
-        cold.copy_breaks =
-            [if k == 0 { t.cold.copy_breaks[0] } else { 1 }, if last { t.cold.copy_breaks[1] } else { 1 }];
+        cold.copy_breaks = [if k == 0 { t.cold.copy_breaks[0] } else { 1 }, if last { t.cold.copy_breaks[1] } else { 1 }];
         cold.copy_prefix = if k == 0 { t.cold.copy_prefix.clone() } else { None };
     }
     // Fractional line heights, so the stacked paragraphs keep the one text's line pitch.
     p.exact_lines = true;
-    p.shape = None;
+    p.clear_shape();
     let links = !p.cold.links.is_empty();
     e.text = Some(crate::cold::SharedBox::new(p));
     links

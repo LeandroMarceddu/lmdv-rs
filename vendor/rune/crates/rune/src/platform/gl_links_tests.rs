@@ -1,6 +1,6 @@
-use super::*;
-use crate::machine::{Attempt, Seq};
 use std::time::Duration;
+use crate::machine::{Attempt, Seq};
+use super::*;
 
 struct Harness {
     state: GlLinkState,
@@ -96,14 +96,11 @@ fn deferred_links_poll_across_turns_then_stop_polling_when_ready() {
 
     // Idle page: further events schedule zero polls.
     let polls_when_ready = h.scheduled_polls;
-    assert!(
-        h.send(GlLinkEvent::PollDue {
-            attempt: a2,
-            now: t0 + Duration::from_millis(17),
-            outcome: LinkPollOutcome::default(),
-        })
-        .is_empty()
-    );
+    assert!(h.send(GlLinkEvent::PollDue {
+        attempt: a2,
+        now: t0 + Duration::from_millis(17),
+        outcome: LinkPollOutcome::default(),
+    }).is_empty());
     assert!(h.send(GlLinkEvent::Quit).is_empty());
     assert_eq!(h.scheduled_polls, polls_when_ready);
 }
@@ -143,14 +140,11 @@ fn context_loss_while_pending_fails_cleanly_and_stops_polling() {
 
     // Nothing else is scheduled after context loss.
     let polls_after = h.scheduled_polls;
-    assert!(
-        h.send(GlLinkEvent::PollDue {
-            attempt: a1,
-            now: t0 + Duration::from_millis(12),
-            outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
-        })
-        .is_empty()
-    );
+    assert!(h.send(GlLinkEvent::PollDue {
+        attempt: a1,
+        now: t0 + Duration::from_millis(12),
+        outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
+    }).is_empty());
     assert_eq!(h.scheduled_polls, polls_after);
 }
 
@@ -180,7 +174,11 @@ fn early_pipeline_use_success_and_failure_resolve_on_next_poll_without_extra_pol
     fail_h.send(GlLinkEvent::PollDue {
         attempt: a1,
         now: t0 + Duration::from_millis(2),
-        outcome: LinkPollOutcome { pending: 0, error: Some("link error on early use".into()), context_lost: false },
+        outcome: LinkPollOutcome {
+            pending: 0,
+            error: Some("link error on early use".into()),
+            context_lost: false,
+        },
     });
     assert_eq!(fail_h.state, GlLinkState::AwaitingClassic);
     assert_eq!(fail_h.built_classic, 1);
@@ -218,7 +216,11 @@ fn windfoil_link_rejection_falls_back_to_classic_and_classic_rejection_fails_sta
     h.send(GlLinkEvent::PollDue {
         attempt: a2,
         now: t1 + Duration::from_millis(8),
-        outcome: LinkPollOutcome { pending: 0, error: Some("Classic GLSL compile error".into()), context_lost: false },
+        outcome: LinkPollOutcome {
+            pending: 0,
+            error: Some("Classic GLSL compile error".into()),
+            context_lost: false,
+        },
     });
     assert!(matches!(h.state, GlLinkState::Failed { .. }));
     assert!(!h.state.is_polling());
@@ -226,14 +228,11 @@ fn windfoil_link_rejection_falls_back_to_classic_and_classic_rejection_fails_sta
     assert_eq!(h.failed, vec!["the GPU rejected Rune's shader: Classic GLSL compile error"]);
 
     let polls = h.scheduled_polls;
-    assert!(
-        h.send(GlLinkEvent::PollDue {
-            attempt: a2,
-            now: t1 + Duration::from_millis(16),
-            outcome: LinkPollOutcome::default(),
-        })
-        .is_empty()
-    );
+    assert!(h.send(GlLinkEvent::PollDue {
+        attempt: a2,
+        now: t1 + Duration::from_millis(16),
+        outcome: LinkPollOutcome::default(),
+    }).is_empty());
     assert_eq!(h.scheduled_polls, polls);
 }
 
@@ -247,7 +246,11 @@ fn windfoil_rejection_then_classic_success_delivers_once() {
     h.send(GlLinkEvent::PollDue {
         attempt: a1,
         now: t0 + Duration::from_millis(8),
-        outcome: LinkPollOutcome { pending: 0, error: Some("outline shader rejected".into()), context_lost: false },
+        outcome: LinkPollOutcome {
+            pending: 0,
+            error: Some("outline shader rejected".into()),
+            context_lost: false,
+        },
     });
     assert_eq!(h.built_classic, 1);
 
@@ -282,14 +285,11 @@ fn page_quit_while_pending_aborts_immediately_and_schedules_nothing() {
     assert!(h.failed.is_empty());
 
     // Any in-flight timer firing after quit is ignored and schedules zero further polls.
-    assert!(
-        h.send(GlLinkEvent::PollDue {
-            attempt: a1,
-            now: t0 + Duration::from_millis(8),
-            outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
-        })
-        .is_empty()
-    );
+    assert!(h.send(GlLinkEvent::PollDue {
+        attempt: a1,
+        now: t0 + Duration::from_millis(8),
+        outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
+    }).is_empty());
     assert_eq!(h.scheduled_polls, 1);
 }
 
@@ -322,15 +322,100 @@ fn link_timeout_stops_polling_and_caps_final_delay_to_deadline() {
     assert!(h.failed[0].contains("timed out"), "unexpected error: {}", h.failed[0]);
 
     let polls = h.scheduled_polls;
-    assert!(
-        h.send(GlLinkEvent::PollDue {
-            attempt: a2,
-            now: t0 + GL_LINK_TIMEOUT + GL_LINK_POLL_INTERVAL,
-            outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
-        })
-        .is_empty()
-    );
+    assert!(h.send(GlLinkEvent::PollDue {
+        attempt: a2,
+        now: t0 + GL_LINK_TIMEOUT + GL_LINK_POLL_INTERVAL,
+        outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
+    }).is_empty());
     assert_eq!(h.scheduled_polls, polls);
+}
+
+#[test]
+fn cold_cache_link_completes_past_five_seconds() {
+    assert_eq!(GL_LINK_TIMEOUT, Duration::from_secs(60));
+    assert_eq!(GL_LINK_POLL_INTERVAL, Duration::from_millis(8));
+
+    let t0 = crate::time::now();
+    let mut h = Harness::new();
+
+    h.send(GlLinkEvent::Submitted { phase: LinkPhase::Windfoil, pending: 1, now: t0 });
+    assert_eq!(h.last_delay, Some(Duration::ZERO));
+    let mut attempt = h.last_attempt.unwrap();
+
+    // Warm-cache window (~0.6 s), past the old 5 s limit, and through a ~19.3 s cold
+    // Chrome/ANGLE D3D11 compile: keeps polling at GL_LINK_POLL_INTERVAL without timing out.
+    for elapsed in [
+        Duration::from_millis(600),
+        Duration::from_secs(5),
+        Duration::from_millis(19_300),
+    ] {
+        h.send(GlLinkEvent::PollDue {
+            attempt,
+            now: t0 + elapsed,
+            outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
+        });
+        assert!(h.state.is_polling(), "must not time out at {elapsed:?}");
+        assert!(h.failed.is_empty());
+        assert_eq!(h.last_delay, Some(GL_LINK_POLL_INTERVAL));
+        attempt = h.last_attempt.unwrap();
+    }
+
+    // Link completes at 20 s: delivers cleanly and stops polling.
+    h.send(GlLinkEvent::PollDue {
+        attempt,
+        now: t0 + Duration::from_secs(20),
+        outcome: LinkPollOutcome { pending: 0, error: None, context_lost: false },
+    });
+    assert_eq!(h.state, GlLinkState::Ready);
+    assert!(!h.state.is_polling());
+    assert_eq!(h.delivered, 1);
+    assert!(h.failed.is_empty());
+}
+
+#[test]
+fn classic_fallback_after_slow_windfoil_gets_fresh_deadline() {
+    let t0 = crate::time::now();
+    let mut h = Harness::new();
+
+    h.send(GlLinkEvent::Submitted { phase: LinkPhase::Windfoil, pending: 1, now: t0 });
+    let a1 = h.last_attempt.unwrap();
+
+    // Windfoil takes 19 s, then is rejected by the driver -> Classic fallback.
+    let t1 = t0 + Duration::from_secs(19);
+    h.send(GlLinkEvent::PollDue {
+        attempt: a1,
+        now: t1,
+        outcome: LinkPollOutcome {
+            pending: 0,
+            error: Some("windfoil link failed".into()),
+            context_lost: false,
+        },
+    });
+    assert_eq!(h.state, GlLinkState::AwaitingClassic);
+    assert_eq!(h.built_classic, 1);
+
+    // Classic starts with a fresh deadline, stays alive past 5 s, and finishes after 19 s too.
+    h.send(GlLinkEvent::Submitted { phase: LinkPhase::Classic, pending: 1, now: t1 });
+    assert_eq!(h.last_delay, Some(Duration::ZERO));
+    let a2 = h.last_attempt.unwrap();
+
+    h.send(GlLinkEvent::PollDue {
+        attempt: a2,
+        now: t1 + Duration::from_secs(6),
+        outcome: LinkPollOutcome { pending: 1, error: None, context_lost: false },
+    });
+    assert!(h.state.is_polling());
+    assert_eq!(h.last_delay, Some(GL_LINK_POLL_INTERVAL));
+    let a3 = h.last_attempt.unwrap();
+
+    h.send(GlLinkEvent::PollDue {
+        attempt: a3,
+        now: t1 + Duration::from_secs(19),
+        outcome: LinkPollOutcome { pending: 0, error: None, context_lost: false },
+    });
+    assert_eq!(h.state, GlLinkState::Ready);
+    assert_eq!(h.delivered, 1);
+    assert!(h.failed.is_empty());
 }
 
 #[test]
@@ -339,7 +424,10 @@ fn sync_submit_failure_falls_back_or_fails_with_zero_scheduled_polls() {
     let mut h = Harness::new();
 
     // Synchronous Windfoil failure (e.g. WGSL/Naga error) asks for Classic with zero polls.
-    h.send(GlLinkEvent::SubmitFailed { phase: LinkPhase::Windfoil, reason: "windfoil validation failed".into() });
+    h.send(GlLinkEvent::SubmitFailed {
+        phase: LinkPhase::Windfoil,
+        reason: "windfoil validation failed".into(),
+    });
     assert_eq!(h.state, GlLinkState::AwaitingClassic);
     assert_eq!(h.built_classic, 1);
     assert_eq!(h.scheduled_polls, 0);
@@ -354,7 +442,11 @@ fn sync_submit_failure_falls_back_or_fails_with_zero_scheduled_polls() {
     assert_eq!(h.scheduled_polls, 0);
 
     // Further events after terminal failure do nothing.
-    assert!(h.send(GlLinkEvent::Submitted { phase: LinkPhase::Classic, pending: 1, now: t0 }).is_empty());
+    assert!(h.send(GlLinkEvent::Submitted {
+        phase: LinkPhase::Classic,
+        pending: 1,
+        now: t0,
+    }).is_empty());
     assert_eq!(h.scheduled_polls, 0);
 }
 
@@ -365,16 +457,21 @@ fn vendored_gles_backend_drops_eager_compile_status_and_supports_deferred_links(
     // fails), eliminating 4 synchronous status/log queries per 2-stage program on every driver
     // (and all synchronous queries during submission when deferred linking is enabled).
     let device_rs = include_str!("../../../../vendor/wgpu-hal/src/gles/device.rs");
-    let compile_fn_start =
-        device_rs.find("unsafe fn compile_shader(").expect("compile_shader present in vendored gles/device.rs");
-    let create_shader_start =
-        device_rs[compile_fn_start..].find("fn create_shader(").expect("create_shader follows compile_shader");
+    let compile_fn_start = device_rs
+        .find("unsafe fn compile_shader(")
+        .expect("compile_shader present in vendored gles/device.rs");
+    let create_shader_start = device_rs[compile_fn_start..]
+        .find("fn create_shader(")
+        .expect("create_shader follows compile_shader");
     let compile_body = &device_rs[compile_fn_start..compile_fn_start + create_shader_start];
     assert!(
         !compile_body.contains("get_shader_compile_status"),
         "compile_shader must not eagerly query GL_COMPILE_STATUS"
     );
-    assert!(!compile_body.contains("get_shader_info_log"), "compile_shader must not eagerly query shader info logs");
+    assert!(
+        !compile_body.contains("get_shader_info_log"),
+        "compile_shader must not eagerly query shader info logs"
+    );
     assert!(
         device_rs.contains("pub fn poll_deferred_links(")
             && device_rs.contains("get_program_completion_status")

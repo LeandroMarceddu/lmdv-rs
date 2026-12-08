@@ -155,7 +155,11 @@ pub(crate) fn step_cooldown(
             if suppressed {
                 crate::machine::Effects::none()
             } else {
-                *state = CooldownState::Cooling { last: haptic, since: now, until: now + COOLDOWN_SECS };
+                *state = CooldownState::Cooling {
+                    last: haptic,
+                    since: now,
+                    until: now + COOLDOWN_SECS,
+                };
                 crate::machine::Effects::one(CooldownEffect::Emit(haptic))
             }
         }
@@ -173,7 +177,12 @@ pub(crate) struct Haptics {
 
 impl Default for Haptics {
     fn default() -> Self {
-        Self { cooldown: CooldownState::Idle, ring: [Haptic::Selection; MAX_PENDING], head: 0, len: 0 }
+        Self {
+            cooldown: CooldownState::Idle,
+            ring: [Haptic::Selection; MAX_PENDING],
+            head: 0,
+            len: 0,
+        }
     }
 }
 
@@ -202,9 +211,7 @@ impl Haptics {
     }
 
     #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len == 0
-    }
+    pub(crate) fn is_empty(&self) -> bool { self.len == 0 }
 
     #[inline]
     pub(crate) fn clear(&mut self) {
@@ -264,7 +271,11 @@ pub(crate) fn flush_live(rt: &mut crate::runtime::RuntimeCore, play: bool) {
 /// Test seam mirroring [`flush_live`] so headless and macOS unit tests verify visible dispatch
 /// vs hidden/covered/scripted discard without touching hardware.
 #[cfg(test)]
-pub(crate) fn flush_with(rt: &mut crate::runtime::RuntimeCore, play: bool, mut perform: impl FnMut(Haptic)) {
+pub(crate) fn flush_with(
+    rt: &mut crate::runtime::RuntimeCore,
+    play: bool,
+    mut perform: impl FnMut(Haptic),
+) {
     if rt.host.haptics.is_empty() {
         return;
     }
@@ -294,9 +305,7 @@ impl crate::Tx {
     /// })
     /// # }
     /// ```
-    pub fn haptic(&mut self, haptic: Haptic) {
-        self.haptics.push(haptic);
-    }
+    pub fn haptic(&mut self, haptic: Haptic) { self.cold_mut().haptics.push(haptic); }
 }
 
 impl<S: 'static> crate::Runtime<S> {
@@ -317,9 +326,7 @@ impl<S: 'static> crate::Runtime<S> {
     /// assert_eq!(rt.take_haptics(), [Haptic::Selection]);
     /// assert!(rt.take_haptics().is_empty());
     /// ```
-    pub fn take_haptics(&mut self) -> Vec<Haptic> {
-        self.core_mut().host.haptics.take()
-    }
+    pub fn take_haptics(&mut self) -> Vec<Haptic> { self.core_mut().host.haptics.take() }
 }
 
 #[cfg(test)]

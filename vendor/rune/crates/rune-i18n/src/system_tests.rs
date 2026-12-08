@@ -1,4 +1,4 @@
-use super::{normalize_tags, parse_wide_multi_sz, posix_languages};
+use super::{normalize, parse_wide_multi_sz, posix_languages};
 
 fn encode_multi_sz(entries: &[&str]) -> Vec<u16> {
     let mut buf = Vec::new();
@@ -62,8 +62,11 @@ fn parse_wide_multi_sz_handles_empty_leading_nul_and_unterminated_buffers() {
 }
 
 #[test]
-fn normalize_tags_trims_and_deduplicates_preserving_order() {
-    assert_eq!(normalize_tags(["  zh-CN ", "", "en-US", "zh-CN", "   ", "it-IT"]), vec!["zh-CN", "en-US", "it-IT"],);
+fn normalize_trims_and_deduplicates_preserving_order() {
+    assert_eq!(
+        normalize(["  zh-CN ", "", "en-US", "zh-CN", "   ", "it-IT"]),
+        vec!["zh-CN", "en-US", "it-IT"],
+    );
 }
 
 #[cfg(target_os = "windows")]
@@ -76,21 +79,20 @@ fn windows_preferred_languages_queries_profile_and_ui_apis() {
         assert_eq!(tag.trim(), tag);
     }
 
-    let profile = super::windows_globalization_languages();
-    assert!(
-        profile.as_ref().is_some_and(|langs| !langs.is_empty()),
-        "GlobalizationPreferences.Languages must return Windows preferred languages",
-    );
-    let profile = profile.unwrap();
-    for tag in &profile {
-        assert!(!tag.is_empty());
-        assert_eq!(tag.trim(), tag);
+    let profile = super::windows_profile_languages();
+    if let Some(ref langs) = profile {
+        assert!(!langs.is_empty());
+        for tag in langs {
+            assert!(!tag.is_empty());
+            assert_eq!(tag.trim(), tag);
+        }
     }
 
-    // Worker thread without explicit COM/WinRT initialization must also succeed.
-    let worker = std::thread::spawn(super::windows_globalization_languages).join().unwrap();
-    assert_eq!(worker, Some(profile.clone()));
+    // Worker thread without explicit COM/WinRT initialization must return the same result.
+    let worker = std::thread::spawn(super::windows_profile_languages).join().unwrap();
+    assert_eq!(worker, profile);
 
-    // system_languages() exposes the Windows preferred-languages list.
-    assert_eq!(super::system_languages(), profile);
+    // system_languages() exposes the Windows preferred-languages list, falling back to UI languages.
+    let expected = profile.unwrap_or(ui);
+    assert_eq!(super::system_languages(), expected);
 }

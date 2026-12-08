@@ -6,10 +6,10 @@
 
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
-#[cfg(test)]
-mod tests;
 #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
 pub(crate) mod windows;
+#[cfg(test)]
+mod tests;
 
 use crate::Color;
 use rune_motion::NodeId;
@@ -145,24 +145,16 @@ impl MaterialParams {
     }
 
     /// Configured RGB tint colour override, or `None` to keep the platform preset's theme colour.
-    pub const fn get_tint(&self) -> Option<Color> {
-        self.tint
-    }
+    pub const fn get_tint(&self) -> Option<Color> { self.tint }
 
     /// Configured Color/Tint opacity override in `0.0..=1.0`, or `None` for the preset default.
-    pub const fn get_tint_opacity(&self) -> Option<f32> {
-        self.tint_opacity
-    }
+    pub const fn get_tint_opacity(&self) -> Option<f32> { self.tint_opacity }
 
     /// Configured Luminosity opacity override in `0.0..=1.0`, or `None` for the preset default.
-    pub const fn get_luminosity_opacity(&self) -> Option<f32> {
-        self.luminosity_opacity
-    }
+    pub const fn get_luminosity_opacity(&self) -> Option<f32> { self.luminosity_opacity }
 
     /// Configured backdrop saturation multiplier in `0.0..=4.0`, or `None` for unchanged (`1.0`).
-    pub const fn get_saturation(&self) -> Option<f32> {
-        self.saturation
-    }
+    pub const fn get_saturation(&self) -> Option<f32> { self.saturation }
 }
 
 /// Default native material views per window. Elements past the window's limit draw their
@@ -265,9 +257,7 @@ impl MaterialDraw {
     /// Per-element appearance overrides set by
     /// [`El::system_material_with`](crate::El::system_material_with), or [`MaterialParams::new`]
     /// when built with [`El::system_material`](crate::El::system_material).
-    pub const fn params(&self) -> MaterialParams {
-        self.params
-    }
+    pub const fn params(&self) -> MaterialParams { self.params }
 }
 
 /// One presented frame's [`MaterialDraw`]s and the window scale they are measured at, as
@@ -280,20 +270,14 @@ pub struct MaterialFrame<'a> {
 
 impl<'a> MaterialFrame<'a> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    pub(crate) fn new(draws: &'a [MaterialDraw], scale: f32) -> Self {
-        Self { draws, scale }
-    }
+    pub(crate) fn new(draws: &'a [MaterialDraw], scale: f32) -> Self { Self { draws, scale } }
 
     /// The frame's material elements in paint order, in physical pixels; empty when none are
     /// visible.
-    pub fn draws(&self) -> &'a [MaterialDraw] {
-        self.draws
-    }
+    pub fn draws(&self) -> &'a [MaterialDraw] { self.draws }
 
     /// Physical pixels per window point (the window's scale, before the view's zoom).
-    pub fn scale(&self) -> f32 {
-        self.scale
-    }
+    pub fn scale(&self) -> f32 { self.scale }
 }
 
 impl<S: 'static> crate::Runtime<S> {
@@ -311,9 +295,7 @@ impl<S: 'static> crate::Runtime<S> {
     /// let draw = rt.system_materials()[0];
     /// assert_eq!(draw.points(rt.window_scale()), ([0.0, 0.0, 100.0, 40.0], 20.0));
     /// ```
-    pub fn system_materials(&self) -> &[MaterialDraw] {
-        self.core().paint.materials()
-    }
+    pub fn system_materials(&self) -> &[MaterialDraw] { self.core().paint.materials() }
 }
 
 /// The native material draws and window backing scale to hand to the platform material host.
@@ -348,14 +330,8 @@ pub(crate) fn announce(hook: &mut Option<OnMaterials>, rt: &crate::runtime::Runt
 /// Which existing view each draw takes: the view that showed the same element, else a free view
 /// of the same material, else none (the caller makes one). `views` holds each view's material
 /// and the element it showed last; `draws` each draw's material and element.
-#[cfg_attr(
-    not(any(test, target_os = "macos", all(target_os = "windows", feature = "windows-system-material"))),
-    allow(dead_code)
-)]
-pub(crate) fn assign(
-    views: &[(SystemMaterial, Option<NodeId>)],
-    draws: &[(SystemMaterial, NodeId)],
-) -> Vec<Option<usize>> {
+#[cfg_attr(not(any(test, target_os = "macos", all(target_os = "windows", feature = "windows-system-material"))), allow(dead_code))]
+pub(crate) fn assign(views: &[(SystemMaterial, Option<NodeId>)], draws: &[(SystemMaterial, NodeId)]) -> Vec<Option<usize>> {
     let mut taken = vec![false; views.len()];
     let mut out = vec![None; draws.len()];
     for (slot, &(material, id)) in out.iter_mut().zip(draws) {
@@ -365,9 +341,7 @@ pub(crate) fn assign(
         }
     }
     for (slot, &(material, _)) in out.iter_mut().zip(draws) {
-        if slot.is_some() {
-            continue;
-        }
+        if slot.is_some() { continue; }
         if let Some(v) = (0..views.len()).find(|&v| !taken[v] && views[v].0 == material) {
             taken[v] = true;
             *slot = Some(v);
@@ -376,14 +350,126 @@ pub(crate) fn assign(
     out
 }
 
-/// The Metal layer's `presentsWithTransaction`, which native materials, a moving window frame
-/// and a live resize all need. One owner, so none turns it off under another.
+/// Consecutive unchanged frames before dropping `presentsWithTransaction` for static native
+/// materials. Long enough to avoid flip-flopping (and reacquiring drawables) when a material
+/// moves below the display refresh rate, short enough (~33 ms at 120 Hz) that sustained
+/// scrolling or typing beside a static sidebar or glass pill presents asynchronously.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) const STATIC_SETTLE_FRAMES: u8 = 4;
+
+/// Snapshot of one native material slot's visible properties in window points.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MaterialSlotState {
+    pub(crate) material: SystemMaterial,
+    pub(crate) owner: Option<NodeId>,
+    pub(crate) shape: Option<([f64; 4], f64, bool)>,
+    pub(crate) shown: Option<f64>,
+}
+
+/// Whether applying `draws` (at window backing `scale`, with `resolve` mapping each draw's
+/// `SystemMaterial` to the native view kind) leaves every currently shown slot identical and
+/// adds or hides none.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn slots_match_draws_by(
+    slot_count: usize,
+    slot_at: impl Fn(usize) -> MaterialSlotState,
+    draws: &[MaterialDraw],
+    scale: f32,
+    mut resolve: impl FnMut(SystemMaterial) -> SystemMaterial,
+) -> bool {
+    let draws = &draws[..draws.len().min(MAX_NATIVE_MATERIALS_CAP)];
+    if slot_count > 128 {
+        return false;
+    }
+    let shown_count = (0..slot_count).filter(|&i| slot_at(i).shown.is_some()).count();
+    if shown_count != draws.len() {
+        return false;
+    }
+    let mut matched = 0u128;
+    for draw in draws {
+        let material = resolve(draw.material);
+        let (frame, radius) = draw.points(scale);
+        let shape = (frame, radius, draw.continuous);
+        let alpha = f64::from(draw.opacity.clamp(0.0, 1.0));
+        let Some(idx) = (0..slot_count).find(|&i| {
+            if (matched & (1u128 << i)) != 0 {
+                return false;
+            }
+            let s = slot_at(i);
+            s.material == material
+                && s.owner == Some(draw.id)
+                && s.shape == Some(shape)
+                && s.shown == Some(alpha)
+        }) else {
+            return false;
+        };
+        matched |= 1u128 << idx;
+    }
+    true
+}
+
+#[cfg(test)]
+pub(crate) fn slots_match_draws(
+    slots: &[MaterialSlotState],
+    draws: &[MaterialDraw],
+    scale: f32,
+    resolve: impl FnMut(SystemMaterial) -> SystemMaterial,
+) -> bool {
+    slots_match_draws_by(slots.len(), |i| slots[i], draws, scale, resolve)
+}
+
+/// Updates the consecutive unchanged-frame counter for active synced native materials and
+/// returns the desired `PresentFlag::materials` state: `Some(true)` when any material changed,
+/// `Some(false)` once `STATIC_SETTLE_FRAMES` unchanged frames have passed, or `None` while
+/// still settling.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn material_sync_flag(changed: bool, static_frames: &mut u8) -> Option<bool> {
+    if changed {
+        *static_frames = 0;
+        Some(true)
+    } else {
+        *static_frames = static_frames.saturating_add(1);
+        (*static_frames >= STATIC_SETTLE_FRAMES).then_some(false)
+    }
+}
+
+/// Whether macOS native material views currently need a synchronous full frame, blocking
+/// `only_loops` and `Gate::QuietTimer`.
+///
+/// Returns `false` once an active synced or legacy material has stayed unchanged for
+/// `STATIC_SETTLE_FRAMES` frames with `presentsWithTransaction` turned off (or when no native
+/// material is active or awaiting its unmount hide and no transaction owner is set). Returns
+/// `true` while activating, settling, re-dirtied, unsynced, awaiting an unmount hide, or while
+/// any `PresentFlag` owner keeps transactions enabled.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn materials_require_sync(
+    mode: Mode,
+    active: bool,
+    has_host: bool,
+    has_shown: bool,
+    static_frames: u8,
+    flag: PresentFlag,
+) -> bool {
+    if flag.written() {
+        return true;
+    }
+    if !active {
+        return has_shown;
+    }
+    mode == Mode::Unsynced || !has_host || static_frames < STATIC_SETTLE_FRAMES
+}
+
+/// The Metal layer's `presentsWithTransaction`, which native materials, a moving window frame,
+/// a live resize, and a newly created window's order-in launch frame all need. One owner, so none
+/// turns it off under another.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct PresentFlag {
     moving: bool,
     materials: bool,
     live: bool,
+    launch: bool,
     written: bool,
 }
 
@@ -412,12 +498,16 @@ impl PresentFlag {
         self.write()
     }
 
+    /// A newly created window is presenting its first frame inside the order-in transaction.
+    /// The value to write, when it changed.
+    pub(crate) fn launch(&mut self, on: bool) -> Option<bool> {
+        self.launch = on;
+        self.write()
+    }
+
     fn write(&mut self) -> Option<bool> {
-        let on = self.moving || self.materials || self.live;
-        (on != self.written).then(|| {
-            self.written = on;
-            on
-        })
+        let on = self.moving || self.materials || self.live || self.launch;
+        (on != self.written).then(|| { self.written = on; on })
     }
 }
 
@@ -430,9 +520,7 @@ pub(crate) fn clamp_radius(radii: [f32; 4], width: f32, height: f32) -> f32 {
 /// What a material element paints in Rune's own surface when no native view backs it: its
 /// fill, or a neutral tint close to the material's average look when it has none.
 pub(crate) fn fallback_fill(fill: Color, dark: bool) -> Color {
-    if fill.a > 0.0 {
-        return fill;
-    }
+    if fill.a > 0.0 { return fill; }
     if dark { Color { r: 0.16, g: 0.16, b: 0.17, a: 0.94 } } else { Color { r: 0.96, g: 0.96, b: 0.97, a: 0.94 } }
 }
 
@@ -458,14 +546,7 @@ impl Mode {
         }
     }
 
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            all(target_os = "windows", feature = "windows-system-material"),
-            all(unix, not(target_os = "ios"), not(target_os = "android"))
-        )),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(target_os = "macos", all(target_os = "windows", feature = "windows-system-material"), all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
     pub(crate) fn from_env() -> Mode {
         Mode::parse(rune_core::env::var("RUNE_SYSTEM_MATERIAL").as_deref())
     }

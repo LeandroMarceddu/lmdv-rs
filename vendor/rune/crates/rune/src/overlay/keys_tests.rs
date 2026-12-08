@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use super::{
-    KeyHold, KeyHoldEvent, can_take_keys, keys_support, next_key_hold, should_apply_layer_key_request, will_be_shown,
+    KeyHold, KeyHoldEvent, can_take_keys, keys_support, next_key_hold,
+    should_apply_layer_key_request, will_be_shown,
 };
 use crate::overlay::app::Overlay;
 use crate::overlay::presence::Presence;
@@ -15,11 +16,7 @@ fn only_an_on_demand_overlay_window_takes_keys() {
     assert!(can_take_keys(KeyPolicy::OnDemand));
     assert_eq!(keys_support(KeyPolicy::None, true), OverlaySupport::Unsupported);
     assert_eq!(keys_support(KeyPolicy::OnDemand, true), OverlaySupport::Supported);
-    assert_eq!(
-        keys_support(KeyPolicy::OnDemand, false),
-        OverlaySupport::Unsupported,
-        "no X11 connection to focus it with"
-    );
+    assert_eq!(keys_support(KeyPolicy::OnDemand, false), OverlaySupport::Unsupported, "no X11 connection to focus it with");
 }
 
 /// `KeyPolicy` means the same on every backend that can take keys: `OnDemand` and `Exclusive`
@@ -32,11 +29,7 @@ fn key_policy_agrees_across_backends() {
     for policy in [KeyPolicy::None, KeyPolicy::OnDemand, KeyPolicy::Exclusive] {
         let wants = policy.takes_keys();
         assert_eq!(can_take_keys(policy), wants, "X11 and Windows windows, {policy:?}");
-        assert_eq!(
-            keys_support(policy, true) == OverlaySupport::Supported,
-            wants,
-            "macOS panel, X11 and Windows windows, {policy:?}"
-        );
+        assert_eq!(keys_support(policy, true) == OverlaySupport::Supported, wants, "macOS panel, X11 and Windows windows, {policy:?}");
         assert_eq!(layer(policy, 4, true), wants, "layer-shell, {policy:?}");
         assert_eq!(xwayland_allowed(OverlayInput::None, policy, true), !wants, "XWayland, {policy:?}");
     }
@@ -94,9 +87,7 @@ fn key_hold_survives_display_recreate_and_clears_on_hide_or_release() {
 
 #[test]
 fn overlay_hide_and_surface_failure_clear_key_hold() {
-    fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        crate::el().size(100.0, 40.0)
-    }
+    fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El { crate::el().size(100.0, 40.0) }
     let app = AppSpec::new("key-hold-hide", (100.0, 40.0), || (), view);
     let spec = OverlaySpec::new("key-hold-hide", app.size, view)
         .options(OverlayOptions { keys: KeyPolicy::Exclusive, ..Default::default() });

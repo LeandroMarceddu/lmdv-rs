@@ -11,13 +11,15 @@
 //! Chromium's pan cursors. A step asks for the next frame only while it moves something, so a
 //! pointer resting inside the radius, or a viewport at its end, wakes nothing until the pointer
 //! moves or a layout or scroll gives the viewport room to scroll that way again.
-use crate::PointerButton;
 use crate::machine::{Attempt, Effects, Seq};
+use crate::PointerButton;
 
 use super::*;
 
-/// The platforms whose browsers autoscroll on a middle click: Chromium on Windows and Linux.
-/// macOS has no such gesture.
+/// Default compile-time autoscroll enablement: Chromium on Windows and Linux autoscrolls on a
+/// middle click, while macOS, iOS, and Android do not. Web (`wasm32`) builds start disabled at
+/// compile time and enable this at runtime from the host browser's OS via
+/// [`RuntimeCore::set_autoscroll_enabled`].
 pub(in crate::runtime) const ENABLED: bool = cfg!(any(target_os = "windows", target_os = "linux"));
 /// Points from where the press landed, per axis, that don't scroll (Blink's
 /// `kNoMiddleClickAutoscrollRadius`).
@@ -28,10 +30,17 @@ const EXPONENT: f32 = 2.2;
 /// The longest a step covers, so a late frame doesn't jump.
 const MAX_STEP: f64 = 0.05;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(in crate::runtime) struct Autoscroll {
+    enabled: bool,
     seq: Seq,
     state: State,
+}
+
+impl Default for Autoscroll {
+    fn default() -> Self {
+        Self { enabled: ENABLED, seq: Seq::default(), state: State::Idle }
+    }
 }
 
 /// The viewports it scrolls: the innermost under the press on each axis (horizontal, vertical).
@@ -45,40 +54,20 @@ enum State {
     /// `held`: the middle button that started it is still down. `away`: the pointer has left the
     /// radius since, so that button's release stops it. `last`: when it last stepped.
     /// `attempt`: the step asked for, while one is.
-    Active {
-        views: Viewports,
-        origin: (f32, f32),
-        at: (f32, f32),
-        held: bool,
-        away: bool,
-        last: f64,
-        attempt: Option<Attempt>,
-    },
+    Active { views: Viewports, origin: (f32, f32), at: (f32, f32), held: bool, away: bool, last: f64, attempt: Option<Attempt> },
     /// A press of this button ended it: its release goes nowhere either.
     Swallowing(PointerButton),
 }
 
 enum Event {
-    Down {
-        views: Viewports,
-        origin: (f32, f32),
-        now: f64,
-    },
-    Moved {
-        at: (f32, f32),
-        now: f64,
-    },
+    Down { views: Viewports, origin: (f32, f32), now: f64 },
+    Moved { at: (f32, f32), now: f64 },
     /// A frame for the step asked for as `attempt`.
-    Due {
-        attempt: Attempt,
-        now: f64,
-    },
+    Due { attempt: Attempt, now: f64 },
     /// The step scrolled nothing: the viewports are at their ends that way.
     Stuck,
     /// A layout or scroll gave a stuck viewport room to scroll toward the pointer again.
-    Room {
-        now: f64,
-    },
+    Room { now: f64 },
     Press(PointerButton),
     Release(PointerButton),
     Key,
@@ -93,9 +82,7 @@ enum Effect {
 
 /// Points a second on one axis for a pointer `d` points from the origin.
 fn speed(d: f32) -> f32 {
-    if d.abs() <= RADIUS {
-        return 0.0;
-    }
+    if d.abs() <= RADIUS { return 0.0; }
     RATE * d.abs().powf(EXPONENT) * d.signum()
 }
 
@@ -122,9 +109,7 @@ fn step(seq: &mut Seq, state: &mut State, event: Event) -> (bool, Effects<Effect
             *state = State::Active { views, origin, at, held, away: away || moving, last, attempt };
             (false, effects)
         }
-        (Event::Due { attempt, now }, State::Active { views, origin, at, held, away, last, attempt: Some(armed) })
-            if armed == attempt =>
-        {
+        (Event::Due { attempt, now }, State::Active { views, origin, at, held, away, last, attempt: Some(armed) }) if armed == attempt => {
             let (vx, vy) = velocity(views, origin, at);
             let dt = (now - last).clamp(0.0, MAX_STEP);
             *state = State::Active { views, origin, at, held, away, last: now, attempt: Some(seq.next()) };
@@ -142,12 +127,8 @@ fn step(seq: &mut Seq, state: &mut State, event: Event) -> (bool, Effects<Effect
             *state = State::Active { views, origin, at, held, away, last: now, attempt: Some(seq.next()) };
             (false, Effects::one(Effect::WakeAt(now)))
         }
-        (
-            Event::Release(PointerButton::Middle),
-            State::Active { views, origin, at, held: true, away, last, attempt },
-        ) => {
-            *state =
-                if away { State::Idle } else { State::Active { views, origin, at, held: false, away, last, attempt } };
+        (Event::Release(PointerButton::Middle), State::Active { views, origin, at, held: true, away, last, attempt }) => {
+            *state = if away { State::Idle } else { State::Active { views, origin, at, held: false, away, last, attempt } };
             (true, Effects::none())
         }
         (Event::Press(button), State::Active { .. }) => {
@@ -205,9 +186,7 @@ impl capture::PointerState {
     /// Updates pointer position while autoscrolling; returns a wake deadline when armed.
     #[inline]
     pub(super) fn autoscroll_moved(&mut self, at: (f32, f32), now: f64) -> Option<f64> {
-        if !matches!(self.autoscroll.state, State::Active { .. }) {
-            return None;
-        }
+        if !matches!(self.autoscroll.state, State::Active { .. }) { return None; }
         let (_, effects) = self.autoscroll_step(Event::Moved { at, now });
         effects.into_iter().find_map(|e| match e {
             Effect::WakeAt(due) => Some(due),
@@ -219,6 +198,20 @@ impl capture::PointerState {
     #[inline]
     pub(super) fn autoscroll_cancel(&mut self) {
         let _ = self.autoscroll_step(Event::Cancel);
+    }
+
+    /// Whether middle-click autoscroll is currently active (held or latched).
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(in crate::runtime) fn autoscroll_active(&self) -> bool {
+        matches!(self.autoscroll.state, State::Active { .. })
+    }
+
+    /// Whether middle-click autoscroll is still being initiated by a held middle button.
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(in crate::runtime) fn autoscroll_held(&self) -> bool {
+        matches!(self.autoscroll.state, State::Active { held: true, .. })
     }
 
     /// Whether an active autoscroll has an armed step waiting for the next frame.
@@ -252,9 +245,7 @@ impl capture::PointerState {
     /// Re-arms a stuck autoscroll once a viewport has room to scroll toward the pointer again.
     #[inline]
     fn autoscroll_room(&mut self, now: f64) -> Option<f64> {
-        if !matches!(self.autoscroll.state, State::Active { attempt: None, .. }) {
-            return None;
-        }
+        if !matches!(self.autoscroll.state, State::Active { attempt: None, .. }) { return None; }
         let (_, effects) = self.autoscroll_step(Event::Room { now });
         effects.into_iter().find_map(|e| match e {
             Effect::WakeAt(due) => Some(due),
@@ -264,24 +255,51 @@ impl capture::PointerState {
 }
 
 impl RuntimeCore {
+    /// Overrides whether middle-click autoscroll may start on this runtime (used on web to gate
+    /// autoscroll on the host browser's OS). Disabling cancels any in-flight autoscroll.
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(crate) fn set_autoscroll_enabled(&mut self, enabled: bool) {
+        self.pointer.autoscroll.enabled = enabled;
+        if !enabled {
+            self.pointer.autoscroll_cancel();
+        }
+    }
+
+    /// Whether middle-click autoscroll is currently enabled for this runtime.
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn autoscroll_enabled(&self) -> bool {
+        self.pointer.autoscroll.enabled
+    }
+
+    /// Whether middle-click autoscroll is currently active (held or latched).
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(crate) fn autoscroll_active(&self) -> bool {
+        self.pointer.autoscroll_active()
+    }
+
+    /// Whether middle-click autoscroll is still held by the originating middle button.
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(crate) fn autoscroll_held(&self) -> bool {
+        self.pointer.autoscroll_held()
+    }
+
     /// A middle press at (x, y) that no element took: autoscroll the viewports there, if one can
     /// scroll. True when it started.
     pub(in crate::runtime) fn autoscroll_down(&mut self, x: f32, y: f32) -> bool {
-        if !ENABLED {
-            return false;
-        }
-        let views = (self.scroll_at_axis(x, y, true), self.scroll_at_axis(x, y, false));
-        if views == (None, None) {
-            return false;
-        }
+        if !self.pointer.autoscroll.enabled { return false; }
+        let start = crate::runtime::gesture_dispatch::WheelStart::At(self.raw_chain_start(x, y));
+        let views = (self.scroll_at_axis_from(x, y, true, start), self.scroll_at_axis_from(x, y, false, start));
+        if views == (None, None) { return false; }
         let now = self.now_clock();
         self.pointer.autoscroll_start(views, (x, y), now)
     }
 
     pub(in crate::runtime) fn autoscroll_moved(&mut self, x: f32, y: f32) {
-        if !matches!(self.pointer.autoscroll.state, State::Active { .. }) {
-            return;
-        }
+        if !matches!(self.pointer.autoscroll.state, State::Active { .. }) { return; }
         let now = self.now_clock();
         if let Some(due) = self.pointer.autoscroll_moved((x, y), now) {
             self.wake_at(due);
@@ -290,11 +308,7 @@ impl RuntimeCore {
 
     fn autoscroll_has_viewport(&self, id: NodeId) -> bool {
         self.scroll.scrolls.contains_key(&id)
-            && self
-                .tree
-                .node_index
-                .get(&id)
-                .is_some_and(|&i| self.tree.nodes[i].scroll.is_some() && !self.subtree_exiting(i))
+            && self.tree.node_index.get(&id).is_some_and(|&i| self.tree.nodes[i].scroll.is_some() && !self.subtree_exiting(i))
     }
 
     /// Takes the step due by this frame.
@@ -327,9 +341,7 @@ impl RuntimeCore {
             return;
         }
         let v = velocity(views, origin, at);
-        if v == (0.0, 0.0) || !self.autoscroll_has_room(views, v) {
-            return;
-        }
+        if v == (0.0, 0.0) || !self.autoscroll_has_room(views, v) { return; }
         if let Some(due) = self.pointer.autoscroll_room(self.clock) {
             self.wake_at(due);
         }
@@ -340,7 +352,8 @@ impl RuntimeCore {
         let x_room = views.0.is_some_and(|id| {
             v.0 != 0.0
                 && self.scroll.scrolls.get(&id).is_some_and(|st| {
-                    let dx = st.x.toward(f64::from(v.0));
+                    // Positive `v.0` points right: viewport moves right (content moves left).
+                    let dx = st.x.toward(-f64::from(v.0));
                     st.x.max > 0.0 && ((dx < 0.0 && st.x.offset > 0.0) || (dx > 0.0 && st.x.offset < st.x.max))
                 })
         });
@@ -359,26 +372,25 @@ impl RuntimeCore {
         self.pointer.autoscroll_cursor()
     }
 
-    /// Scrolls `views` by `by` (horizontal, vertical) points, as the wheel does. True when one
-    /// moved.
+    /// Scrolls `views` by `by` (horizontal, vertical) points toward the pointer (positive moves the
+    /// viewport right and down, shifting content left and up). True when one moved.
     fn autoscroll_by(&mut self, views: Viewports, by: (f64, f64)) -> bool {
         let mut moved = false;
         if let Some(id) = views.0
             && let Some(st) = self.scroll.scrolls.get_mut(&id)
         {
             let before = st.x.offset;
-            st.x.offset = (st.x.offset + st.x.toward(by.0)).clamp(0.0, st.x.max);
+            st.x.offset = (st.x.offset + st.x.toward(-by.0)).clamp(0.0, st.x.max);
             st.x.motion = XMotion::Rest;
             st.moved();
             if st.x.offset != before {
                 st.note_source(crate::ScrollSource::Direct);
                 moved = true;
-                self.pointer.scroll_cancels_press(&self.tree.nodes, id);
+                self.pointer.scroll_cancels_press(&self.tree, id);
             }
         }
         if let Some(id) = views.1 {
-            let stick =
-                self.tree.node_index.get(&id).and_then(|&i| self.tree.nodes[i].scroll).is_some_and(|s| s.stick_bottom);
+            let stick = self.tree.node_index.get(&id).and_then(|&i| self.tree.nodes[i].scroll).is_some_and(|s| s.stick_bottom);
             if let Some(st) = self.scroll.scrolls.get_mut(&id) {
                 let before = st.offset;
                 st.offset = (st.offset + by.1).clamp(0.0, st.max);
@@ -387,7 +399,7 @@ impl RuntimeCore {
                 if st.offset != before {
                     st.note_source(crate::ScrollSource::Direct);
                     moved = true;
-                    self.pointer.scroll_cancels_press(&self.tree.nodes, id);
+                    self.pointer.scroll_cancels_press(&self.tree, id);
                 }
             }
         }

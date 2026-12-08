@@ -2,25 +2,12 @@ use super::*;
 use crate::{Env, Mods, PhysicalInput, PhysicalKeyCode, el};
 
 #[derive(Default)]
-struct State {
-    ups: Vec<crate::Key>,
-    swallow: bool,
-    zoom: Vec<f32>,
-    from_wheel: Vec<bool>,
-}
+struct State { ups: Vec<crate::Key>, swallow: bool, zoom: Vec<f32>, from_wheel: Vec<bool> }
 
 fn view(_: &State, _: &mut crate::Cx<State>) -> El {
-    el().w_full()
-        .h_full()
-        .on_key_up(|s: &mut State, e, _| {
-            s.ups.push(e.key.clone());
-            true
-        })
-        .on_magnify(|s: &mut State, e, _| {
-            s.zoom.push(e.delta);
-            s.from_wheel.push(e.wheel);
-            true
-        })
+    el().w_full().h_full()
+        .on_key_up(|s: &mut State, e, _| { s.ups.push(e.key.clone()); true })
+        .on_magnify(|s: &mut State, e, _| { s.zoom.push(e.delta); s.from_wheel.push(e.wheel); true })
         .child(el().key("field").size(40.0, 40.0).focusable(true).on_physical_input(|s: &mut State, _, _| s.swallow))
 }
 
@@ -29,18 +16,11 @@ fn a_physical_release_carries_its_logical_key_to_on_key_up_after_the_focused_han
     let mut rt = Runtime::new(State::default(), view, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.wants_key_up());
-    let release = PhysicalInput::Key {
-        key: PhysicalKeyCode::Space,
-        mods: Mods::default(),
-        pressed: false,
-        repeat: false,
-        text: None,
-        consumed_mods: Default::default(),
-    };
+    let release = PhysicalInput::Key { key: PhysicalKeyCode::Space, mods: Mods::default(), pressed: false, repeat: false, text: None, consumed_mods: Default::default() };
     let space = KeyEvent { key: crate::Key::Text(" ".into()), mods: Mods::default() };
     assert!(rt.physical_with_fallback(release.clone(), Some(space.clone())));
     rt.frame(0.0);
-    assert_eq!(rt.state.ups, [space.key.clone()]);
+    assert_eq!(rt.state.ups, std::slice::from_ref(&space.key));
 
     // A focused `on_physical_input` that takes the release keeps it from `on_key_up`.
     let (x, y) = rt.find("field").unwrap();
@@ -57,24 +37,16 @@ fn a_physical_release_carries_its_logical_key_to_on_key_up_after_the_focused_han
 }
 
 #[derive(Default)]
-struct Keys {
-    log: Vec<&'static str>,
-}
+struct Keys { log: Vec<&'static str> }
 
 fn stage(s: &Keys, _: &mut crate::Cx<Keys>) -> El {
     let _ = s;
-    el().w_full()
-        .h_full()
-        .child(el().key("stage").size(40.0, 40.0).on_key_up(|s: &mut Keys, _, _| {
-            s.log.push("stage");
-            true
-        }))
+    el().w_full().h_full()
+        .child(el().key("stage").size(40.0, 40.0).on_key_up(|s: &mut Keys, _, _| { s.log.push("stage"); true }))
         .child(el().key("other").size(40.0, 40.0).focusable(true))
 }
 
-fn up() -> KeyEvent {
-    KeyEvent { key: crate::Key::Text("a".into()), mods: Mods::default() }
-}
+fn up() -> KeyEvent { KeyEvent { key: crate::Key::Text("a".into()), mods: Mods::default() } }
 
 #[test]
 fn an_unfocused_release_reaches_a_nested_handler() {
@@ -87,28 +59,16 @@ fn an_unfocused_release_reaches_a_nested_handler() {
 }
 
 fn pair(_: &Keys, _: &mut crate::Cx<Keys>) -> El {
-    el().w_full()
-        .h_full()
-        .child(el().key("a").size(40.0, 40.0).focusable(true).on_key_up(|s: &mut Keys, _, _| {
-            s.log.push("a");
-            true
-        }))
-        .child(el().key("b").size(40.0, 40.0).focusable(true).on_key_up(|s: &mut Keys, _, _| {
-            s.log.push("b");
-            true
-        }))
+    el().w_full().h_full()
+        .child(el().key("a").size(40.0, 40.0).focusable(true).on_key_up(|s: &mut Keys, _, _| { s.log.push("a"); true }))
+        .child(el().key("b").size(40.0, 40.0).focusable(true).on_key_up(|s: &mut Keys, _, _| { s.log.push("b"); true }))
 }
 
 #[test]
 fn a_release_goes_to_the_element_focused_at_the_press_even_after_focus_moves() {
     let mut rt = Runtime::new(Keys::default(), pair, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    let click = |rt: &mut Runtime<Keys>, k: &str| {
-        let (x, y) = rt.find(k).unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
-    };
+    let click = |rt: &mut Runtime<Keys>, k: &str| { let (x, y) = rt.find(k).unwrap(); rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0); };
     click(&mut rt, "a");
     rt.key(up());
     rt.frame(0.0);
@@ -119,22 +79,11 @@ fn a_release_goes_to_the_element_focused_at_the_press_even_after_focus_moves() {
 }
 
 fn modal_view(_: &Keys, _: &mut crate::Cx<Keys>) -> El {
-    el().w_full()
-        .h_full()
-        .on_key_up(|s: &mut Keys, _, _| {
-            s.log.push("root");
-            true
-        })
-        .child(el().key("under").size(40.0, 40.0).on_key_up(|s: &mut Keys, _, _| {
-            s.log.push("under");
-            true
-        }))
-        .child(el().key("sheet").absolute(50.0, 50.0).size(40.0, 40.0).modal(true, |_: &mut Keys| {}).child(
-            el().key("inside").size(10.0, 10.0).on_key_up(|s: &mut Keys, _, _| {
-                s.log.push("inside");
-                true
-            }),
-        ))
+    el().w_full().h_full()
+        .on_key_up(|s: &mut Keys, _, _| { s.log.push("root"); true })
+        .child(el().key("under").size(40.0, 40.0).on_key_up(|s: &mut Keys, _, _| { s.log.push("under"); true }))
+        .child(el().key("sheet").absolute(50.0, 50.0).size(40.0, 40.0).modal(true, |_: &mut Keys| {})
+            .child(el().key("inside").size(10.0, 10.0).on_key_up(|s: &mut Keys, _, _| { s.log.push("inside"); true })))
 }
 
 #[test]
@@ -171,28 +120,18 @@ fn ctrl_wheel_line_ticks_scale_by_chrome_step_and_round_trip() {
     assert_eq!(rt.state.zoom.len(), 2);
     assert_eq!(rt.state.from_wheel, [true, true]);
     assert!((rt.state.zoom[0] - 0.2).abs() < 1e-5, "one forward notch is +0.2, got {}", rt.state.zoom[0]);
-    assert!(
-        ((1.0 + rt.state.zoom[0]) * (1.0 + rt.state.zoom[1]) - 1.0).abs() < 1e-5,
-        "forward + backward round-trips to 1.0"
-    );
+    assert!(((1.0 + rt.state.zoom[0]) * (1.0 + rt.state.zoom[1]) - 1.0).abs() < 1e-5, "forward + backward round-trips to 1.0");
 }
 
 #[derive(Default)]
-struct Wheeled {
-    heard: Vec<f32>,
-}
+struct Wheeled { heard: Vec<f32> }
 
 fn wheeling(_: &Wheeled, _: &mut crate::Cx<Wheeled>) -> El {
-    el().w_full().h_full().child(
-        el().key("list").w_full().h(300.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            el().w_full().h(1000.0).child(el().key("takes").absolute(100.0, 40.0).size(40.0, 40.0).on_wheel(
-                |s: &mut Wheeled, e: crate::WheelEvent, _: &mut Tx| {
-                    s.heard.push(e.x);
-                    true
-                },
-            )),
-        ),
-    )
+    el().w_full().h_full()
+        .child(el().key("list").w_full().h(300.0).scroll(crate::ScrollSpec { stick_bottom: false })
+            .child(el().w_full().h(1000.0)
+                .child(el().key("takes").absolute(100.0, 40.0).size(40.0, 40.0)
+                    .on_wheel(|s: &mut Wheeled, e: crate::WheelEvent, _: &mut Tx| { s.heard.push(e.x); true }))))
 }
 
 /// Deltas queued before the platform began the next gesture finish with the owner the
@@ -251,29 +190,16 @@ fn a_queued_delta_keeps_its_owner_when_the_next_gesture_scrolls_first() {
 }
 
 #[derive(Default)]
-struct Two {
-    heard: Vec<&'static str>,
-}
+struct Two { heard: Vec<&'static str> }
 
 fn two_handlers(_: &Two, _: &mut crate::Cx<Two>) -> El {
-    el().w_full().h_full().child(
-        el().key("list").w_full().h(300.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            el().w_full()
-                .h(1000.0)
-                .child(el().key("a").absolute(20.0, 40.0).size(40.0, 40.0).on_wheel(
-                    |s: &mut Two, _: crate::WheelEvent, _: &mut Tx| {
-                        s.heard.push("a");
-                        true
-                    },
-                ))
-                .child(el().key("b").absolute(200.0, 40.0).size(40.0, 40.0).on_wheel(
-                    |s: &mut Two, _: crate::WheelEvent, _: &mut Tx| {
-                        s.heard.push("b");
-                        true
-                    },
-                )),
-        ),
-    )
+    el().w_full().h_full()
+        .child(el().key("list").w_full().h(300.0).scroll(crate::ScrollSpec { stick_bottom: false })
+            .child(el().w_full().h(1000.0)
+                .child(el().key("a").absolute(20.0, 40.0).size(40.0, 40.0)
+                    .on_wheel(|s: &mut Two, _: crate::WheelEvent, _: &mut Tx| { s.heard.push("a"); true }))
+                .child(el().key("b").absolute(200.0, 40.0).size(40.0, 40.0)
+                    .on_wheel(|s: &mut Two, _: crate::WheelEvent, _: &mut Tx| { s.heard.push("b"); true }))))
 }
 
 /// A gesture whose queued deltas have all run gives its owner's place up: the next gesture's
@@ -355,30 +281,14 @@ fn a_third_gesture_scrolling_before_the_frame_keeps_both_queued_owners() {
 #[test]
 fn wheel_routing_ancestor_on_wheel_hears_deltas_past_scroll_view_and_on_modifier_change() {
     #[derive(Default)]
-    struct S {
-        zoom: u32,
-        plain: u32,
-    }
+    struct S { zoom: u32, plain: u32 }
     fn view(_: &S, _: &mut crate::Cx<S>) -> El {
-        crate::col()
-            .w_full()
-            .h_full()
+        crate::col().w_full().h_full()
             .on_wheel(|s: &mut S, e: crate::WheelEvent, _| {
-                if e.mods.ctrl && e.mods.shift {
-                    s.zoom += 1;
-                    true
-                } else {
-                    s.plain += 1;
-                    false
-                }
+                if e.mods.ctrl && e.mods.shift { s.zoom += 1; true } else { s.plain += 1; false }
             })
-            .child(
-                crate::col()
-                    .key("vp")
-                    .size(300.0, 200.0)
-                    .scroll(crate::ScrollSpec { stick_bottom: false })
-                    .child(el().w_full().h(4000.0)),
-            )
+            .child(crate::col().key("vp").size(300.0, 200.0).scroll(crate::ScrollSpec { stick_bottom: false })
+                .child(el().w_full().h(4000.0)))
     }
     let mut rt = Runtime::new(S::default(), view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -409,28 +319,16 @@ fn wheel_routing_ancestor_on_wheel_hears_deltas_past_scroll_view_and_on_modifier
 #[test]
 fn wheel_routing_declined_delta_from_owning_handler_bubbles_and_scrolls() {
     #[derive(Default)]
-    struct S {
-        inner_takes: bool,
-        outer_takes: bool,
-        log: Vec<&'static str>,
-    }
+    struct S { inner_takes: bool, outer_takes: bool, log: Vec<&'static str> }
     fn view(_: &S, _: &mut crate::Cx<S>) -> El {
-        crate::col()
-            .w_full()
-            .h_full()
-            .on_wheel(|s: &mut S, _, _| {
-                s.log.push("outer");
-                s.outer_takes
-            })
-            .child(crate::col().key("list").size(300.0, 200.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-                el().w_full().h(2000.0).child(el().key("inner").size(200.0, 100.0).on_wheel(|s: &mut S, _, _| {
-                    s.log.push("inner");
-                    s.inner_takes
-                })),
-            ))
+        crate::col().w_full().h_full()
+            .on_wheel(|s: &mut S, _, _| { s.log.push("outer"); s.outer_takes })
+            .child(crate::col().key("list").size(300.0, 200.0).scroll(crate::ScrollSpec { stick_bottom: false })
+                .child(el().w_full().h(2000.0)
+                    .child(el().key("inner").size(200.0, 100.0)
+                        .on_wheel(|s: &mut S, _, _| { s.log.push("inner"); s.inner_takes }))))
     }
-    let mut rt =
-        Runtime::new(S { inner_takes: true, outer_takes: true, log: Vec::new() }, view, (300.0, 200.0), Env::default());
+    let mut rt = Runtime::new(S { inner_takes: true, outer_takes: true, log: Vec::new() }, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
     let list = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("list")).unwrap().id;
 
@@ -461,39 +359,25 @@ fn wheel_routing_declined_delta_from_owning_handler_bubbles_and_scrolls() {
 #[test]
 fn wheel_routing_phased_vertical_gesture_latches_across_columns_and_momentum() {
     fn tall(key: &str) -> El {
-        crate::col()
-            .key(key.to_owned())
-            .size(400.0, 300.0)
-            .scroll(crate::ScrollSpec { stick_bottom: false })
+        crate::col().key(key.to_owned()).size(400.0, 300.0).scroll(crate::ScrollSpec { stick_bottom: false })
             .child(el().w_full().h(4000.0))
     }
     fn strip(_: &(), _: &mut crate::Cx<()>) -> El {
-        crate::row()
-            .key("strip")
-            .size(800.0, 300.0)
-            .scroll_x()
-            .child(crate::row().w(1200.0).h_full().child(tall("c0")).child(tall("c1")).child(tall("c2")))
+        crate::row().key("strip").size(800.0, 300.0).scroll_x().child(
+            crate::row().w(1200.0).h_full().child(tall("c0")).child(tall("c1")).child(tall("c2"))
+        )
     }
     let mut rt = Runtime::new((), strip, (800.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let id = |k: &str| rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap().id;
     let (c0, c1, strip_id) = (id("c0"), id("c1"), id("strip"));
 
-    let phases = [
-        crate::GesturePhase::Began,
-        crate::GesturePhase::Moved,
-        crate::GesturePhase::Moved,
-        crate::GesturePhase::Ended,
-    ];
+    let phases = [crate::GesturePhase::Began, crate::GesturePhase::Moved, crate::GesturePhase::Moved, crate::GesturePhase::Ended];
     for (x, phase) in [300.0, 390.0, 450.0, 500.0].into_iter().zip(phases) {
         rt.wheel_event(crate::WheelEvent::new(0.0, -40.0).at(x, 150.0).phase(phase).precise(true));
         rt.frame(0.016);
     }
-    assert_eq!(
-        (rt.scroll.scrolls[&c0].offset, rt.scroll.scrolls[&c1].offset),
-        (160.0, 0.0),
-        "whole phased gesture stays on c0"
-    );
+    assert_eq!((rt.scroll.scrolls[&c0].offset, rt.scroll.scrolls[&c1].offset), (160.0, 0.0), "whole phased gesture stays on c0");
 
     // Momentum immediately following Ended stays latched to c0 even over c1.
     rt.wheel_event(crate::WheelEvent::new(0.0, -20.0).at(550.0, 150.0).phase(crate::GesturePhase::Began).precise(true));
@@ -505,11 +389,7 @@ fn wheel_routing_phased_vertical_gesture_latches_across_columns_and_momentum() {
     let shift = Mods { shift: true, ..Mods::default() };
     rt.wheel_event(crate::WheelEvent::new(0.0, -120.0).at(600.0, 150.0).mods(shift).precise(false));
     rt.frame(0.016);
-    assert_eq!(
-        (rt.scroll.scrolls[&strip_id].x.offset, rt.scroll.scrolls[&c1].offset),
-        (120.0, 0.0),
-        "Shift + mouse wheel scrolls strip sideways"
-    );
+    assert_eq!((rt.scroll.scrolls[&strip_id].x.offset, rt.scroll.scrolls[&c1].offset), (120.0, 0.0), "Shift + mouse wheel scrolls strip sideways");
 
     // A second Shift + wheel tick within WHEEL_IDLE continues horizontal scrolling; releasing
     // Shift immediately scrolls c1 vertically.
@@ -518,9 +398,5 @@ fn wheel_routing_phased_vertical_gesture_latches_across_columns_and_momentum() {
     assert_eq!(rt.scroll.scrolls[&strip_id].x.offset, 180.0);
     rt.wheel_event(crate::WheelEvent::new(0.0, -50.0).at(600.0, 150.0).precise(false));
     rt.frame(0.016);
-    assert_eq!(
-        (rt.scroll.scrolls[&strip_id].x.offset, rt.scroll.scrolls[&c1].offset),
-        (180.0, 50.0),
-        "plain wheel scrolls c1"
-    );
+    assert_eq!((rt.scroll.scrolls[&strip_id].x.offset, rt.scroll.scrolls[&c1].offset), (180.0, 50.0), "plain wheel scrolls c1");
 }

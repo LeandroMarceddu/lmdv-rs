@@ -4,7 +4,7 @@
 //! when both are set).
 
 use rune::tok::{self, radius, type_};
-use rune::{Color, Cx, Cycle, El, Story, TextStyle, col, el, row, text};
+use rune::{Color, Cycle, Cx, El, Story, TextStyle, col, el, row, text};
 
 const CHUNKS: &[&str] = &[
     "Opt-in App::reveal_fps(30.0) lets a streaming chat tail wake on a 30 Hz timer instead of holding the 120 Hz display link.",
@@ -104,23 +104,35 @@ pub(crate) fn view(s: &RevealFpsDemo, cx: &mut Cx<RevealFpsDemo>) -> El {
         .label("Concurrent spinner")
         .checked(s.spinner)
         .on_press(|s: &mut RevealFpsDemo| s.spinner = !s.spinner)
-        .child(text("Spinner").font(type_::LABEL).color(if s.spinner { Color::WHITE } else { t.text }).a11y_hidden());
+        .child(
+            text("Spinner")
+                .font(type_::LABEL)
+                .color(if s.spinner { Color::WHITE } else { t.text })
+                .a11y_hidden(),
+        );
 
     let dot = s.spinner.then(|| {
-        el().key("reveal-spinner-dot").size(10.0, 10.0).radius(5.0).fill(accent).a11y_hidden().cycle(Cycle {
-            period: 0.9,
-            phase: 0.0,
-            stops: SPINNER_STOPS,
-            still: 0.5,
-            fps: Cycle::DISPLAY_RATE,
-        })
+        el().key("reveal-spinner-dot")
+            .size(10.0, 10.0)
+            .radius(5.0)
+            .fill(accent)
+            .a11y_hidden()
+            .cycle(Cycle { period: 0.9, phase: 0.0, stops: SPINNER_STOPS, still: 0.5, fps: Cycle::DISPLAY_RATE })
     });
 
     col().w_full().h_full().center().padding(20.0).child(
         col()
             .w(460.0)
             .gap(12.0)
-            .child(row().gap(8.0).center_y().child(stream_btn).child(reset_btn).child(spinner_btn).children(dot))
+            .child(
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .child(stream_btn)
+                    .child(reset_btn)
+                    .child(spinner_btn)
+                    .children(dot),
+            )
             .child(text(status).key("reveal-status").font(type_::LABEL).color(t.text_secondary).w_full().wrap())
             .child(
                 col()

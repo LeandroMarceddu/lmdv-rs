@@ -2,8 +2,8 @@
 //! click by key, type into a field, read `elements()` and `accessibility_json()`, and
 //! inspect `PopupMenu::entries()` / `PopupEntry` / `selected_id()` from outside the crate.
 use rune::{
-    App, AppSpec, Cx, El, Env, Key, KeyEvent, Mods, PointerPress, PopupEntry, PopupItem, PopupMenu, Shortcut, TextEdit,
-    TextStyle, Tx, col, el, text, text_input,
+    App, AppSpec, Cx, El, Env, Key, KeyEvent, Mods, PointerPress, PopupEntry, PopupItem,
+    PopupMenu, Shortcut, TextEdit, TextStyle, Tx, col, el, text, text_input,
 };
 
 struct AppState {
@@ -15,7 +15,12 @@ struct AppState {
 
 impl Default for AppState {
     fn default() -> Self {
-        Self { query: TextEdit::default(), submitted: Vec::new(), theme: "system".into(), last_action: String::new() }
+        Self {
+            query: TextEdit::default(),
+            submitted: Vec::new(),
+            theme: "system".into(),
+            last_action: String::new(),
+        }
     }
 }
 
@@ -28,11 +33,7 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _: &mut Tx) -> bool {
 }
 
 fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .gap(8.0)
-        .padding(16.0)
+    col().w_full().h_full().gap(8.0).padding(16.0)
         .child(
             text_input(&s.query, TextStyle::new(14.0, 400.0))
                 .key("query")
@@ -42,33 +43,29 @@ fn view(s: &AppState, _: &mut Cx<AppState>) -> El {
                 .on_submit(|s: &mut AppState, _| s.submitted.push(s.query.text.clone())),
         )
         .child(
-            el().key("theme")
-                .role("button")
-                .label("Theme")
-                .size(100.0, 28.0)
+            el().key("theme").role("button").label("Theme").size(100.0, 28.0)
                 .child(text(format!("Theme: {}", s.theme)).key("theme-label"))
                 .on_press_tx(|s: &mut AppState, tx: &mut Tx| {
                     let menu = PopupMenu::picker([("system", "System"), ("dark", "Dark")], &s.theme);
                     tx.popup_menu(menu, "theme", |s: &mut AppState, picked, _| {
-                        if let Some(id) = picked {
-                            s.theme = id.into();
-                        }
+                        if let Some(id) = picked { s.theme = id.into(); }
                     });
                 }),
         )
-        .child(el().key("canvas").size(200.0, 60.0).on_secondary_press(
-            |_: &mut AppState, press: PointerPress, tx: &mut Tx| {
-                let copy_shortcut: Shortcut = "mod+c".parse().unwrap();
-                let menu = PopupMenu::new()
-                    .item(PopupItem::new("copy", "Copy").key_equivalent(copy_shortcut).symbol("doc.on.doc"))
-                    .separator()
-                    .item(PopupItem::new("paste", "Paste").enabled(false))
-                    .submenu("More", PopupMenu::new().item(PopupItem::new("export", "Export")));
-                tx.popup_menu(menu, press, |s: &mut AppState, picked, _| {
-                    s.last_action = picked.unwrap_or("dismissed").into();
-                });
-            },
-        ))
+        .child(
+            el().key("canvas").size(200.0, 60.0)
+                .on_secondary_press(|_: &mut AppState, press: PointerPress, tx: &mut Tx| {
+                    let copy_shortcut: Shortcut = "mod+c".parse().unwrap();
+                    let menu = PopupMenu::new()
+                        .item(PopupItem::new("copy", "Copy").key_equivalent(copy_shortcut).symbol("doc.on.doc"))
+                        .separator()
+                        .item(PopupItem::new("paste", "Paste").enabled(false))
+                        .submenu("More", PopupMenu::new().item(PopupItem::new("export", "Export")));
+                    tx.popup_menu(menu, press, |s: &mut AppState, picked, _| {
+                        s.last_action = picked.unwrap_or("dismissed").into();
+                    });
+                }),
+        )
 }
 
 #[test]

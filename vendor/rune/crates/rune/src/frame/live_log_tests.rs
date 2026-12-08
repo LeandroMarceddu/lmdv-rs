@@ -18,7 +18,10 @@ fn stamp_delta_does_not_include_prior_thread_cpu_when_rate_arrives_mid_frame() {
     std::thread::sleep(std::time::Duration::from_millis(25));
     let end = Stamp::now();
     let delta_ns = cpu_delta(start, end).expect("cycle rate known after 25 ms");
-    assert!(delta_ns < 5_000_000, "a sleeping span must not absorb prior thread CPU: delta_ns={delta_ns}");
+    assert!(
+        delta_ns < 5_000_000,
+        "a sleeping span must not absorb prior thread CPU: delta_ns={delta_ns}"
+    );
 }
 
 #[test]

@@ -8,8 +8,7 @@ struct T {
 const L: Knob = Knob::new("Left size", 0.0, 10.0, 5.0);
 const I: Knob = Knob::new("Inner gap", 0.0, 1.0, 0.5);
 const R: Knob = Knob::new("Right pad", 0.0, 40.0, 20.0);
-const GROUPS: &[Group] =
-    &[Group::new("Left", "left", &[L]), Group::new("Inner", "inner", &[I]), Group::new("Right", "right", &[R])];
+const GROUPS: &[Group] = &[Group::new("Left", "left", &[L]), Group::new("Inner", "inner", &[I]), Group::new("Right", "right", &[R])];
 
 fn view(s: &T, _: &mut Cx<T>) -> El {
     el().key("root")
@@ -20,9 +19,7 @@ fn view(s: &T, _: &mut Cx<T>) -> El {
                 .key("cols")
                 .w_full()
                 .h_full()
-                .child(
-                    col().key("left").w(400.0).h_full().child(el().key("inner").w(200.0).h(200.0).mt(100.0).ml(100.0)),
-                )
+                .child(col().key("left").w(400.0).h_full().child(el().key("inner").w(200.0).h(200.0).mt(100.0).ml(100.0)))
                 .child(col().key("right").grow(1.0).h_full()),
         )
         .child(layer(&s.knobs, GROUPS, Style::dark(), |s: &mut T| &mut s.knobs))
@@ -142,12 +139,41 @@ fn undo_and_reset_are_disabled_until_there_is_something_to_undo() {
     assert!(!rt.state.knobs.can_reset(&GROUPS[0]));
 }
 
+#[test]
+fn moving_inside_one_region_while_picking_builds_nothing() {
+    let mut s = T { knobs: Knobs::default() };
+    s.knobs.show();
+    s.knobs.pick_region();
+    let mut rt = Runtime::new(s, view, (1000.0, 700.0), Env::new(true, 1.0));
+    rt.check_live_only(false);
+    settle(&mut rt);
+    rt.pointer_move(150.0, 150.0);
+    settle(&mut rt);
+    assert_eq!(rt.state.knobs.hover.as_deref(), Some("Inner"));
+    let commits = rt.stats.commits;
+    for k in 1..=10 {
+        rt.pointer_move(150.0 + k as f32 * 3.0, 150.0 + k as f32);
+        rt.frame(1.0 / 60.0);
+    }
+    assert_eq!(rt.stats.commits, commits, "the outline stays put");
+    rt.pointer_move(50.0, 600.0);
+    settle(&mut rt);
+    assert_eq!(rt.state.knobs.hover.as_deref(), Some("Left"), "a new region still outlines");
+    assert!(rt.stats.commits > commits);
+    let (outline, region) = (rt.find("knobs-outline").unwrap(), rt.find("left").unwrap());
+    assert!((outline.0 - region.0).abs() < 0.5 && (outline.1 - region.1).abs() < 0.5);
+}
+
 mod inline_width {
     use super::*;
 
     const WIDE: Knob = Knob::new("A rather long slider label here", 0.0, 100.0, 50.0).step(1.0);
     const PICK: Knob = Knob::choice("Tint", &["Plain", "Accent", "Raised"], 1);
-    const MANY: Knob = Knob::choice("Corner style", &["Sharp", "Soft", "Round", "Pill", "Squircle"], 0);
+    const MANY: Knob = Knob::choice(
+        "Corner style",
+        &["Sharp", "Soft", "Round", "Pill", "Squircle"],
+        0,
+    );
     const G: &[Group] = &[Group::new("Card", "card", &[L, WIDE, PICK, MANY])];
 
     struct W {
@@ -156,17 +182,29 @@ mod inline_width {
     }
 
     fn inline_view(s: &W, _: &mut Cx<W>) -> El {
-        row().key("root").w_full().h_full().child(col().key("column").w(s.w).child(inline(
-            &s.knobs,
-            G,
-            Style::dark(),
-            |s: &mut W| &mut s.knobs,
-            false,
-        )))
+        row()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(col().key("column").w(s.w).child(inline(
+                &s.knobs,
+                G,
+                Style::dark(),
+                |s: &mut W| &mut s.knobs,
+                false,
+            )))
     }
 
     fn rects(w: f32) -> Vec<rune::ElementInfo> {
-        let mut rt = Runtime::new(W { knobs: Knobs::default(), w }, inline_view, (400.0, 700.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            W {
+                knobs: Knobs::default(),
+                w,
+            },
+            inline_view,
+            (400.0, 700.0),
+            Env::new(true, 1.0),
+        );
         for _ in 0..6 {
             rt.frame(1.0 / 60.0);
         }
@@ -174,7 +212,10 @@ mod inline_width {
     }
 
     fn rect(es: &[rune::ElementInfo], key: &str) -> [f32; 4] {
-        es.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect
+        es.iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .rect
     }
 
     #[test]
@@ -182,8 +223,14 @@ mod inline_width {
         for w in [200.0, 240.0, 300.0] {
             let es = rects(w);
             let card = rect(&es, "knobs-card");
-            assert!(card[0] >= 0.0 && card[0] + card[2] <= w + 0.01, "card in {w}: {card:?}");
-            for e in es.iter().filter(|e| e.path.contains("knobs-card") && e.key.is_some()) {
+            assert!(
+                card[0] >= 0.0 && card[0] + card[2] <= w + 0.01,
+                "card in {w}: {card:?}"
+            );
+            for e in es
+                .iter()
+                .filter(|e| e.path.contains("knobs-card") && e.key.is_some())
+            {
                 let r = e.rect;
                 assert!(
                     r[0] >= card[0] - 0.01 && r[0] + r[2] <= card[0] + card[2] + 0.01,
@@ -203,9 +250,15 @@ mod inline_width {
             assert!(track[2] > 100.0, "{w}: {track:?}");
             assert!(track[2] > last, "{w}");
             last = track[2];
-            let fill =
-                es.iter().find(|e| e.path.contains("knobs-knob-0") && e.key.as_deref() == Some("fill")).unwrap().rect;
-            assert!((fill[2] - track[2] * 0.5).abs() < 0.6, "fill is the value's share of the track at {w}: {fill:?}");
+            let fill = es
+                .iter()
+                .find(|e| e.path.contains("knobs-knob-0") && e.key.as_deref() == Some("fill"))
+                .unwrap()
+                .rect;
+            assert!(
+                (fill[2] - track[2] * 0.5).abs() < 0.6,
+                "fill is the value's share of the track at {w}: {fill:?}"
+            );
         }
     }
 
@@ -214,16 +267,26 @@ mod inline_width {
         let wide = rects(300.0);
         let narrow = rects(200.0);
         assert!(rect(&narrow, "knobs-knob-3")[3] > rect(&wide, "knobs-knob-3")[3] - 0.01);
-        assert!(rect(&narrow, "knobs-knob-3")[3] > 40.0, "the five options sit under their label");
+        assert!(
+            rect(&narrow, "knobs-knob-3")[3] > 40.0,
+            "the five options sit under their label"
+        );
     }
 
     #[test]
     fn the_floating_panel_keeps_its_300_points() {
-        let mut s = T { knobs: Knobs::default() };
+        let mut s = T {
+            knobs: Knobs::default(),
+        };
         s.knobs.show();
         let mut rt = Runtime::new(s, view, (1000.0, 700.0), Env::new(true, 1.0));
         settle(&mut rt);
-        let p = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("knobs-panel")).unwrap().rect;
+        let p = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("knobs-panel"))
+            .unwrap()
+            .rect;
         assert_eq!(p[2], 300.0);
     }
 }

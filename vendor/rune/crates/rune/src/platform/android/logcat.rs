@@ -12,7 +12,11 @@ use std::sync::Once;
 unsafe extern "C" {}
 
 fn write_log(priority: ndk_sys::android_LogPriority, text: &str) {
-    let sanitized = if text.contains('\0') { text.replace('\0', " ") } else { text.to_owned() };
+    let sanitized = if text.contains('\0') {
+        text.replace('\0', " ")
+    } else {
+        text.to_owned()
+    };
     if let Ok(msg) = CString::new(sanitized) {
         // SAFETY: both tag and message are valid NUL-terminated C strings.
         unsafe {
@@ -44,19 +48,21 @@ pub(super) fn install() {
             libc::dup2(write_fd, libc::STDERR_FILENO);
             libc::close(write_fd);
         }
-        let _ = std::thread::Builder::new().name("rune-logcat".into()).spawn(move || {
-            // SAFETY: `read_fd` is an owned open file descriptor from `pipe`.
-            let file = unsafe { std::fs::File::from_raw_fd(read_fd) };
-            let reader = BufReader::new(file);
-            for line in reader.lines() {
-                match line {
-                    Ok(line) if !line.is_empty() => {
-                        write_log(ndk_sys::android_LogPriority::ANDROID_LOG_INFO, &line);
+        let _ = std::thread::Builder::new()
+            .name("rune-logcat".into())
+            .spawn(move || {
+                // SAFETY: `read_fd` is an owned open file descriptor from `pipe`.
+                let file = unsafe { std::fs::File::from_raw_fd(read_fd) };
+                let reader = BufReader::new(file);
+                for line in reader.lines() {
+                    match line {
+                        Ok(line) if !line.is_empty() => {
+                            write_log(ndk_sys::android_LogPriority::ANDROID_LOG_INFO, &line);
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
                     }
-                    Ok(_) => {}
-                    Err(_) => break,
                 }
-            }
-        });
+            });
     });
 }

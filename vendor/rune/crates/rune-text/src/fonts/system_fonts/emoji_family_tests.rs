@@ -172,10 +172,7 @@ fn set_emoji_family_precedes_system_emoji_across_slots_and_preserves_text_symbol
 
     // Uncovered emoji falls back to Sys Emoji.
     let (party, _, _) = glyph_signature(&mut ts, "Party 🎉", &[], style);
-    assert!(
-        party.iter().any(|(fam, gid)| fam == "Sys Emoji" && *gid != 0),
-        "uncovered emoji must fall back: {party:?}"
-    );
+    assert!(party.iter().any(|(fam, gid)| fam == "Sys Emoji" && *gid != 0), "uncovered emoji must fall back: {party:?}");
 
     // Plain text symbols without U+FE0F stay on monochrome text faces (App Emoji is excluded).
     let (plain_heart, _, _) = glyph_signature(&mut ts, "Heart ❤", &[], style);
@@ -193,10 +190,7 @@ fn set_emoji_family_precedes_system_emoji_across_slots_and_preserves_text_symbol
     ts.apply_emoji_family(None);
     assert_eq!(ts.emoji_family(), None);
     let (restored, _, _) = glyph_signature(&mut ts, "Launch 🚀", &[], style);
-    assert!(
-        restored.iter().any(|(fam, gid)| fam == "Sys Emoji" && *gid != 0),
-        "cleared emoji_family must restore Sys Emoji: {restored:?}"
-    );
+    assert!(restored.iter().any(|(fam, gid)| fam == "Sys Emoji" && *gid != 0), "cleared emoji_family must restore Sys Emoji: {restored:?}");
     assert!(!restored.iter().any(|(fam, _)| fam == "App Emoji"));
 }
 
@@ -321,10 +315,12 @@ fn sized_emoji_measure_fonts() -> &'static [&'static [u8]] {
     static FONTS: std::sync::OnceLock<[&'static [u8]; 3]> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
         const INTER: &[u8] = include_bytes!("../../../../rune/assets/Inter-Regular.ttf");
-        let narrow: &'static [u8] =
-            Box::leak(make_sized_test_font("Narrow Emoji Measure", &['\u{1F680}'], true, 500).into_boxed_slice());
-        let wide: &'static [u8] =
-            Box::leak(make_sized_test_font("Wide Emoji Measure", &['\u{1F680}'], true, 2000).into_boxed_slice());
+        let narrow: &'static [u8] = Box::leak(
+            make_sized_test_font("Narrow Emoji Measure", &['\u{1F680}'], true, 500).into_boxed_slice(),
+        );
+        let wide: &'static [u8] = Box::leak(
+            make_sized_test_font("Wide Emoji Measure", &['\u{1F680}'], true, 2000).into_boxed_slice(),
+        );
         [INTER, narrow, wide]
     })
 }

@@ -21,27 +21,24 @@ fn periodic_phase(t: &Track, n: usize) -> bool {
     let ph: Vec<(usize, f32)> = t.frames.iter().filter(|f| !f.1.phase.is_nan()).map(|f| (f.0, f.1.phase)).collect();
     let steps = || ph.windows(2).filter(|w| w[1].0 == w[0].0 + 1);
     let wraps = steps().any(|w| w[1].1 < w[0].1 - 0.5);
-    let to_end = ph.last().is_some_and(|l| l.0 + 1 == n) && steps().last().is_some_and(|w| w[1].1 != w[0].1);
+    let to_end = ph.last().is_some_and(|l| l.0 + 1 == n) && steps().next_back().is_some_and(|w| w[1].1 != w[0].1);
     wraps || (to_end && !plays_out(t))
 }
 
 /// Every track that loops, with everything inside one.
-pub(super) fn loops(rec: &Recording) -> HashSet<usize> {
+pub(crate) fn loops(rec: &Recording) -> HashSet<usize> {
     let tr = &rec.tracks;
     // How long an input's answer may take: its spring, the scroll that follows it.
     let answer = (0.5 * rec.hz) as usize;
     let answering = |k: usize| rec.inputs.iter().any(|i| i.0 <= k && k <= i.0 + answer);
-    let changed =
-        |a: &Snap, b: &Snap| (0..4).any(|i| (a.rect[i] - b.rect[i]).abs() > 0.01) || (a.op - b.op).abs() > 0.002;
+    let changed = |a: &Snap, b: &Snap| (0..4).any(|i| (a.rect[i] - b.rect[i]).abs() > 0.01) || (a.op - b.op).abs() > 0.002;
     let mut busy = vec![0usize; tr.len()];
     let mut group_busy: HashMap<usize, HashSet<usize>> = HashMap::new();
     for (i, t) in tr.iter().enumerate() {
         for w in t.frames.windows(2) {
             if w[1].0 == w[0].0 + 1 && changed(&w[0].1, &w[1].1) {
                 busy[i] += 1;
-                if let Some(p) = t.parent {
-                    group_busy.entry(p).or_default().insert(w[1].0);
-                }
+                if let Some(p) = t.parent { group_busy.entry(p).or_default().insert(w[1].0); }
             }
         }
     }
@@ -54,9 +51,7 @@ pub(super) fn loops(rec: &Recording) -> HashSet<usize> {
                 let x = v(&f.1);
                 if (x - last).abs() > eps {
                     let s = (x - last).signum();
-                    if dir != 0.0 && s != dir && !answering(f.0) {
-                        n += 1;
-                    }
+                    if dir != 0.0 && s != dir && !answering(f.0) { n += 1; }
                     dir = s;
                     last = x;
                 }
@@ -76,11 +71,8 @@ pub(super) fn loops(rec: &Recording) -> HashSet<usize> {
         }
     }
     loop {
-        let more: Vec<usize> =
-            (0..tr.len()).filter(|i| !loops.contains(i) && tr[*i].parent.is_some_and(|p| loops.contains(&p))).collect();
-        if more.is_empty() {
-            break;
-        }
+        let more: Vec<usize> = (0..tr.len()).filter(|i| !loops.contains(i) && tr[*i].parent.is_some_and(|p| loops.contains(&p))).collect();
+        if more.is_empty() { break; }
         loops.extend(more);
     }
     loops
@@ -95,18 +87,13 @@ pub(super) fn jumps(rec: &Recording, out: &mut Vec<Finding>) {
     for t in rec.tracks.iter().filter(|t| !plays_out(t)) {
         let ph: Vec<(usize, f32)> = t.frames.iter().filter(|f| !f.1.phase.is_nan()).map(|f| (f.0, f.1.phase)).collect();
         // (frame, frames since the last, phase step)
-        let steps: Vec<(usize, usize, f32)> = ph
-            .windows(2)
-            .filter(|w| w[1].0 - w[0].0 <= blink)
+        let steps: Vec<(usize, usize, f32)> = ph.windows(2).filter(|w| w[1].0 - w[0].0 <= blink)
             .map(|w| (w[1].0, w[1].0 - w[0].0, (w[1].1 - w[0].1).rem_euclid(1.0)))
             .collect();
         // A step out of a hold starts partway through a frame.
-        let moving: Vec<(usize, usize, f32)> =
-            steps.windows(2).filter(|w| w[0].2 > 0.0 && w[1].2 > 0.0).map(|w| w[1]).collect();
+        let moving: Vec<(usize, usize, f32)> = steps.windows(2).filter(|w| w[0].2 > 0.0 && w[1].2 > 0.0).map(|w| w[1]).collect();
         let mut sorted: Vec<f32> = moving.iter().filter(|s| s.1 == 1).map(|s| s.2).collect();
-        if sorted.len() < 4 {
-            continue;
-        }
+        if sorted.len() < 4 { continue; }
         sorted.sort_by(f32::total_cmp);
         let usual = sorted[sorted.len() / 2];
         let off = |&(_, frames, d): &(usize, usize, f32)| {
@@ -115,12 +102,7 @@ pub(super) fn jumps(rec: &Recording, out: &mut Vec<Finding>) {
         };
         if let Some(&(k, frames, d)) = moving.iter().find(|s| off(s) > rule("loop-jump")) {
             let over = if frames > 1 { format!(" over {frames} frames") } else { String::new() };
-            out.push(Finding {
-                kind: "loop-jump",
-                element: short(&t.path),
-                frame: k,
-                detail: format!("phase stepped {d:.3}{over} where it steps {usual:.3} a frame"),
-            });
+            out.push(Finding { kind: "loop-jump", element: short(&t.path), frame: k, detail: format!("phase stepped {d:.3}{over} where it steps {usual:.3} a frame") });
         }
     }
 }

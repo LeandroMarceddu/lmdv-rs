@@ -27,9 +27,7 @@ pub struct ErrorLog {
 
 impl ErrorLog {
     pub fn note(&mut self, message: &str) -> Note {
-        if self.seen.len() > DIFFERENT || self.seen.iter().any(|m| m == message) {
-            return Note::Quiet;
-        }
+        if self.seen.len() > DIFFERENT || self.seen.iter().any(|m| m == message) { return Note::Quiet; }
         self.seen.push(message.to_owned());
         match self.seen.len() {
             1 => Note::First,
@@ -69,12 +67,7 @@ impl Removal {
         {
             // SAFETY: a fence made on the device's D3D12 interface, only ever read.
             let fence = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
-                .and_then(|d| {
-                    unsafe {
-                        d.raw_device().CreateFence(0, windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE)
-                    }
-                    .ok()
-                })
+                .and_then(|d| unsafe { d.raw_device().CreateFence(0, windows::Win32::Graphics::Direct3D12::D3D12_FENCE_FLAG_NONE) }.ok())
                 .map(RemovalFence);
             Removal { fence }
         }
@@ -97,6 +90,52 @@ impl Removal {
     }
 }
 
+/// Whether `instance`'s underlying DXGI factory still matches the current adapter and display
+/// topology (`IDXGIFactory1::IsCurrent`). Returns `false` after a Windows GPU driver reinstall
+/// or adapter topology change so callers build a fresh `wgpu::Instance` instead of pairing a
+/// newly created device with a stale factory. Always `true` on non-DX12 backends.
+#[allow(unsafe_code)]
+pub fn instance_is_current(instance: &wgpu::Instance) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        // SAFETY: borrows wgpu's DX12 HAL instance only to query `IDXGIFactory1::IsCurrent`,
+        // which takes no caller pointers and reads DXGI's topology generation counter.
+        unsafe { instance.as_hal::<wgpu::hal::api::Dx12>() }
+            .is_none_or(|hal| unsafe { hal.raw_factory4().IsCurrent() }.as_bool())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = instance;
+        true
+    }
+}
+
+/// Looks up a cached instance matching `key` (and requiring `!is_direct` when
+/// `require_non_direct` is set). Reuses it when `is_current` holds, replaces the stale entry in
+/// place when `is_current` returns `false`, or inserts a new entry on a miss.
+pub fn cached_instance<K: PartialEq, I: Clone>(
+    cache: &mut Vec<(K, bool, I)>,
+    key: K,
+    require_non_direct: bool,
+    is_current: impl Fn(&I) -> bool,
+    create: impl FnOnce() -> (I, bool),
+) -> I {
+    if let Some(index) = cache
+        .iter()
+        .position(|(k, is_direct, _)| *k == key && (!require_non_direct || !*is_direct))
+    {
+        if is_current(&cache[index].2) {
+            return cache[index].2.clone();
+        }
+        let (fresh, is_direct) = create();
+        cache[index] = (key, is_direct, fresh.clone());
+        return fresh;
+    }
+    let (fresh, is_direct) = create();
+    cache.push((key, is_direct, fresh.clone()));
+    fresh
+}
+
 /// Errors captured by pushing `Validation`, `OutOfMemory`, and `Internal` error scopes around
 /// a synchronous `wgpu` operation and popping all three in reverse (LIFO) order.
 #[derive(Debug)]
@@ -114,7 +153,11 @@ pub struct ScopeErrors<E = wgpu::Error> {
 /// poll on `wasm32`); push and pop order are shared in one function so native tests cover the
 /// exact order executed on WebGL2.
 pub fn with_error_scopes<T>(device: &wgpu::Device, op: impl FnOnce() -> T) -> (T, ScopeErrors) {
-    with_error_scopes_using(|filter| device.push_error_scope(filter), op, |guard| resolve_scope(guard.pop()))
+    with_error_scopes_using(
+        |filter| device.push_error_scope(filter),
+        op,
+        |guard| resolve_scope(guard.pop()),
+    )
 }
 
 /// Generic core of [`with_error_scopes`]: pushes `Validation`, `OutOfMemory`, then `Internal`,

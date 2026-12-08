@@ -47,11 +47,7 @@ fn index_virtualizes_stories_and_relayouts_on_resize() {
         let _ = s.combo.step(rune_kit::ComboboxEvent::Toggle { current: None });
     });
     rt.frame(1.0 / 60.0);
-    assert!(
-        duplicate_paths(&rt).is_empty(),
-        "open combobox in index must have no duplicate keys: {:?}",
-        duplicate_paths(&rt)
-    );
+    assert!(duplicate_paths(&rt).is_empty(), "open combobox in index must have no duplicate keys: {:?}", duplicate_paths(&rt));
     assert!(rt.find("model-content").is_some(), "model-content should mount when s.combo is open");
 
     let v1 = VIEWS.get();
@@ -171,8 +167,12 @@ fn pure_hover_sweep_commits_only_on_stateful_hover_stories() {
             unexpected.push((id, commits));
         }
     }
-    assert!(unexpected.is_empty(), "stories with no stateful hover committed on a pure pointer sweep: {unexpected:?}");
+    assert!(
+        unexpected.is_empty(),
+        "stories with no stateful hover committed on a pure pointer sweep: {unexpected:?}"
+    );
 }
+
 
 const PINNED_STORIES: &[&str] = &[
     // Controls and containers (31 stories).
@@ -360,8 +360,10 @@ fn pinned_default_look_baseline() {
     let mut saved_families: Option<(String, String)> = None;
     let mut lines = Vec::with_capacity(PINNED_STORIES.len() * 4);
     for &id in PINNED_STORIES {
-        let &(_, setup) =
-            stories::SCENES.iter().find(|&&(s, _)| s == id).unwrap_or_else(|| panic!("missing story {id:?}"));
+        let &(_, setup) = stories::SCENES
+            .iter()
+            .find(|&&(s, _)| s == id)
+            .unwrap_or_else(|| panic!("missing story {id:?}"));
         for (theme_name, neutral) in [("opencode", false), ("neutral", true)] {
             for dark in [false, true] {
                 let mut g = init();
@@ -388,9 +390,7 @@ fn pinned_default_look_baseline() {
                 // counts remain pinned identically across Windows, macOS and Linux.
                 let include_x_width = id != "rune-keybind--symbols";
                 let (lh, ph, ne, nc) = hash_story_frame(&rt, include_x_width);
-                lines.push(format!(
-                    "{id}|{theme_name}|dark={dark}|els={ne}|chrome={nc}|layout={lh:016x}|paint={ph:016x}"
-                ));
+                lines.push(format!("{id}|{theme_name}|dark={dark}|els={ne}|chrome={nc}|layout={lh:016x}|paint={ph:016x}"));
             }
         }
     }
@@ -408,8 +408,9 @@ fn pinned_default_look_baseline() {
         return;
     }
 
-    let want = std::fs::read_to_string(&baseline_path)
-        .unwrap_or_else(|_| panic!("missing {}; run with RUNE_BLESS=1 to generate", baseline_path.display()));
+    let want = std::fs::read_to_string(&baseline_path).unwrap_or_else(|_| {
+        panic!("missing {}; run with RUNE_BLESS=1 to generate", baseline_path.display())
+    });
     let want_lines: Vec<&str> = want.lines().collect();
     let got_lines: Vec<&str> = fresh.lines().collect();
     assert_eq!(
@@ -485,7 +486,10 @@ fn overlay_default_metrics_match_explicit_kit_defaults() {
             owned.metrics.menu = Some(LITERAL_MENU);
         }
         let mut overlays = Vec::new();
-        let (_, f) = stories::STORIES.iter().find(|(id, _)| *id == s.story).expect("story");
+        let (_, f) = stories::STORIES
+            .iter()
+            .find(|(id, _)| *id == s.story)
+            .expect("story");
         let body = f(s, &owned, &mut overlays);
         let frame = col().key("frame").fill(owned.c.page).padding(24.0).child(body);
         rune_kit::root(frame, overlays)
@@ -512,10 +516,9 @@ fn overlay_default_metrics_match_explicit_kit_defaults() {
             .elements()
             .into_iter()
             .map(|e| {
-                let ts = e
-                    .text_style
-                    .as_ref()
-                    .map(|s| (s.size.to_bits(), s.weight.to_bits(), s.line_height.to_bits(), s.tracking.to_bits()));
+                let ts = e.text_style.as_ref().map(|s| {
+                    (s.size.to_bits(), s.weight.to_bits(), s.line_height.to_bits(), s.tracking.to_bits())
+                });
                 format!(
                     "{}|{:?}|{:?}|{:?}|{:#x}|{:?}|{:?}|{:?}|{:?}",
                     e.path,
@@ -535,17 +538,7 @@ fn overlay_default_metrics_match_explicit_kit_defaults() {
             .iter()
             .map(|i| {
                 let mut words = [0u32; 32];
-                for (k, v) in i
-                    .rect
-                    .iter()
-                    .chain(&i.radii)
-                    .chain(&i.fill)
-                    .chain(&i.border)
-                    .chain(&i.params)
-                    .chain(&i.uv)
-                    .chain(&i.clip)
-                    .enumerate()
-                {
+                for (k, v) in i.rect.iter().chain(&i.radii).chain(&i.fill).chain(&i.border).chain(&i.params).chain(&i.uv).chain(&i.clip).enumerate() {
                     words[k] = v.to_bits();
                 }
                 words[28..32].copy_from_slice(&i.fade);
@@ -610,26 +603,42 @@ fn gallery_pads_index_and_single_story_by_safe_area_and_keyboard_inset() {
     // Raising the soft keyboard lifts the bottom of the scroll viewport above the keyboard.
     rt.set_keyboard_inset(280.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rect_of(&rt, "index-scroll"), [16.0, 48.0, 390.0 - 16.0 - 12.0, 844.0 - 48.0 - 280.0],);
+    assert_eq!(
+        rect_of(&rt, "index-scroll"),
+        [16.0, 48.0, 390.0 - 16.0 - 12.0, 844.0 - 48.0 - 280.0],
+    );
     rt.set_keyboard_inset(0.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(rect_of(&rt, "index-scroll"), [16.0, 48.0, 390.0 - 16.0 - 12.0, 844.0 - 48.0 - 34.0],);
+    assert_eq!(
+        rect_of(&rt, "index-scroll"),
+        [16.0, 48.0, 390.0 - 16.0 - 12.0, 844.0 - 48.0 - 34.0],
+    );
 
     // Single stories add safe-area insets on top of the 24 px Storybook decorator padding.
-    let (_, setup) =
-        stories::SCENES.iter().find(|(id, _)| *id == "ui-button--variants").expect("ui-button--variants scene");
+    let (_, setup) = stories::SCENES
+        .iter()
+        .find(|(id, _)| *id == "ui-button--variants")
+        .expect("ui-button--variants scene");
     let mut single_zero = build_app().headless_runtime((390.0, 844.0), rune::Env::new(true, 3.0));
     single_zero.update(|s, _| setup(s));
     single_zero.frame(0.0);
-    let zero_btn_top =
-        single_zero.elements().into_iter().find(|e| e.role == "button").expect("button in ui-button--variants").rect;
+    let zero_btn_top = single_zero
+        .elements()
+        .into_iter()
+        .find(|e| e.role == "button")
+        .expect("button in ui-button--variants")
+        .rect;
 
     let mut single_inset = build_app().headless_runtime((390.0, 844.0), rune::Env::new(true, 3.0));
     single_inset.update(|s, _| setup(s));
     single_inset.set_safe_area([48.0, 12.0, 34.0, 16.0]);
     single_inset.frame(0.0);
-    let inset_btn_top =
-        single_inset.elements().into_iter().find(|e| e.role == "button").expect("button in ui-button--variants").rect;
+    let inset_btn_top = single_inset
+        .elements()
+        .into_iter()
+        .find(|e| e.role == "button")
+        .expect("button in ui-button--variants")
+        .rect;
     assert_eq!(inset_btn_top[0], zero_btn_top[0] + 16.0, "single story shifts right by left safe area");
     assert_eq!(inset_btn_top[1], zero_btn_top[1] + 48.0, "single story shifts down by top safe area");
 }

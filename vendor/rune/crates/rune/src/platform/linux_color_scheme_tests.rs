@@ -21,7 +21,10 @@ fn gsettings_color_scheme_and_gtk_theme_resolve_dark_light_or_unknown() {
 
 #[test]
 fn gtk_settings_ini_parses_prefer_dark_and_dark_theme_name() {
-    assert_eq!(parse_gtk_settings_ini_dark("[Settings]\ngtk-application-prefer-dark-theme=1\n"), Some(true),);
+    assert_eq!(
+        parse_gtk_settings_ini_dark("[Settings]\ngtk-application-prefer-dark-theme=1\n"),
+        Some(true),
+    );
     assert_eq!(
         parse_gtk_settings_ini_dark("\u{feff}[Settings]\ngtk-application-prefer-dark-theme = true\r\n"),
         Some(true),
@@ -35,9 +38,7 @@ fn gtk_settings_ini_parses_prefer_dark_and_dark_theme_name() {
         Some(true),
     );
     assert_eq!(
-        parse_gtk_settings_ini_dark(
-            "[Other]\ngtk-application-prefer-dark-theme=1\n[Settings]\ngtk-theme-name=Adwaita\n"
-        ),
+        parse_gtk_settings_ini_dark("[Other]\ngtk-application-prefer-dark-theme=1\n[Settings]\ngtk-theme-name=Adwaita\n"),
         None,
     );
     assert_eq!(parse_gtk_settings_ini_dark(""), None);
@@ -46,17 +47,29 @@ fn gtk_settings_ini_parses_prefer_dark_and_dark_theme_name() {
 #[test]
 fn kdeglobals_parses_window_background_luminance_and_color_scheme_name() {
     // Breeze Dark window background (RGB 42, 46, 50) -> dark.
-    assert_eq!(parse_kdeglobals_dark("[Colors:Window]\nBackgroundNormal=42,46,50\n"), Some(true),);
+    assert_eq!(
+        parse_kdeglobals_dark("[Colors:Window]\nBackgroundNormal=42,46,50\n"),
+        Some(true),
+    );
     // Breeze Light window background (RGB 239, 240, 241) -> light.
-    assert_eq!(parse_kdeglobals_dark("[Colors:Window]\nBackgroundNormal=239,240,241\n"), Some(false),);
+    assert_eq!(
+        parse_kdeglobals_dark("[Colors:Window]\nBackgroundNormal=239,240,241\n"),
+        Some(false),
+    );
     // BackgroundNormal takes precedence over ColorScheme name.
     assert_eq!(
         parse_kdeglobals_dark("[General]\nColorScheme=BreezeLight\n[Colors:Window]\nBackgroundNormal=30,30,30\n"),
         Some(true),
     );
     // Falls back to ColorScheme name when BackgroundNormal is absent.
-    assert_eq!(parse_kdeglobals_dark("[General]\nColorScheme=BreezeDark\n"), Some(true),);
-    assert_eq!(parse_kdeglobals_dark("[General]\nColorScheme=BreezeLight\n"), Some(false),);
+    assert_eq!(
+        parse_kdeglobals_dark("[General]\nColorScheme=BreezeDark\n"),
+        Some(true),
+    );
+    assert_eq!(
+        parse_kdeglobals_dark("[General]\nColorScheme=BreezeLight\n"),
+        Some(false),
+    );
     // Neutral scheme name with no colors stays unknown.
     assert_eq!(
         parse_kdeglobals_dark("[General]\nColorScheme=Breeze\n[Colors:Window]\nBackgroundNormal=invalid\n"),
@@ -71,10 +84,7 @@ fn fallback_precedence_skips_gsettings_on_kde_and_stays_none_when_all_sources_mi
         resolve_color_scheme_fallback(
             true,
             || Some(true),
-            || {
-                gsettings_called = true;
-                Some(false)
-            },
+            || { gsettings_called = true; Some(false) },
             || Some(false),
         ),
         Some(true),
@@ -87,10 +97,7 @@ fn fallback_precedence_skips_gsettings_on_kde_and_stays_none_when_all_sources_mi
         resolve_color_scheme_fallback(
             true,
             || None,
-            || {
-                gsettings_called = true;
-                Some(false)
-            },
+            || { gsettings_called = true; Some(false) },
             || Some(true),
         ),
         Some(true),
@@ -103,22 +110,25 @@ fn fallback_precedence_skips_gsettings_on_kde_and_stays_none_when_all_sources_mi
     assert_eq!(
         resolve_color_scheme_fallback(
             false,
-            || {
-                kde_called = true;
-                Some(false)
-            },
+            || { kde_called = true; Some(false) },
             || Some(true),
-            || {
-                ini_called = true;
-                Some(false)
-            },
+            || { ini_called = true; Some(false) },
         ),
         Some(true),
     );
     assert!(!ini_called && !kde_called);
 
-    assert_eq!(resolve_color_scheme_fallback(false, || Some(false), || None, || Some(true)), Some(true),);
-    assert_eq!(resolve_color_scheme_fallback(false, || Some(true), || None, || None), Some(true),);
+    assert_eq!(
+        resolve_color_scheme_fallback(false, || Some(false), || None, || Some(true)),
+        Some(true),
+    );
+    assert_eq!(
+        resolve_color_scheme_fallback(false, || Some(true), || None, || None),
+        Some(true),
+    );
     // Missing everywhere must return None rather than defaulting to light.
-    assert_eq!(resolve_color_scheme_fallback(false, || None, || None, || None), None,);
+    assert_eq!(
+        resolve_color_scheme_fallback(false, || None, || None, || None),
+        None,
+    );
 }

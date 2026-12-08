@@ -19,16 +19,13 @@ fn press_handler_queued_action_runs_in_same_frame_with_motion_cause_and_no_wake(
         polls: Vec<(f64, bool)>,
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .child(el().key("go").size(60.0, 30.0).on_press(|s: &mut App| s.queued.push(1)))
             .child(el().key("box").absolute(s.box_x, 40.0).size(10.0, 10.0))
     }
     fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         s.polls.push((now, tx.input_waiting()));
-        if s.queued.is_empty() {
-            return false;
-        }
+        if s.queued.is_empty() { return false; }
         s.done.append(&mut s.queued);
         s.box_x = 80.0;
         tx.motion(Spring::new(0.3, 0.0));
@@ -126,20 +123,27 @@ fn chained_handler_poll_send_key_handler_poll_completes_in_one_frame() {
         trace: Vec<(&'static str, f64)>,
     }
     fn view(_: &Chain, _: &mut Cx<Chain>) -> El {
-        col()
-            .size(200.0, 100.0)
-            .child(el().key("go").size(60.0, 24.0).on_press_tx(|s: &mut Chain, tx: &mut Tx| {
-                s.stage = 1;
-                s.trace.push(("press", tx.clock()));
-            }))
-            .child(el().key("target").role("button").focusable(true).size(60.0, 24.0).on_focus_change(
-                |s: &mut Chain, focused, tx: &mut Tx| {
-                    if focused {
-                        s.stage = 3;
-                        s.trace.push(("focus", tx.clock()));
-                    }
-                },
-            ))
+        col().size(200.0, 100.0)
+            .child(
+                el().key("go")
+                    .size(60.0, 24.0)
+                    .on_press_tx(|s: &mut Chain, tx: &mut Tx| {
+                        s.stage = 1;
+                        s.trace.push(("press", tx.clock()));
+                    }),
+            )
+            .child(
+                el().key("target")
+                    .role("button")
+                    .focusable(true)
+                    .size(60.0, 24.0)
+                    .on_focus_change(|s: &mut Chain, focused, tx: &mut Tx| {
+                        if focused {
+                            s.stage = 3;
+                            s.trace.push(("focus", tx.clock()));
+                        }
+                    }),
+            )
     }
     fn poll(s: &mut Chain, now: f64, tx: &mut Tx) -> bool {
         match s.stage {
@@ -189,14 +193,16 @@ fn infinite_handler_poll_feedback_loop_caps_at_max_poll_rounds_and_warns_once() 
     }
     fn view(_: &LoopApp, _: &mut Cx<LoopApp>) -> El {
         let btn = |key: &'static str| {
-            el().key(key).role("button").focusable(true).size(40.0, 20.0).on_focus_change(
-                |s: &mut LoopApp, focused, _| {
+            el().key(key)
+                .role("button")
+                .focusable(true)
+                .size(40.0, 20.0)
+                .on_focus_change(|s: &mut LoopApp, focused, _| {
                     if focused {
                         s.focuses += 1;
                         s.pending = true;
                     }
-                },
-            )
+                })
         };
         col().size(200.0, 160.0).children([btn("a"), btn("b"), btn("c"), btn("d"), btn("e"), btn("f")])
     }
@@ -249,25 +255,22 @@ fn covered_window_performs_handler_queued_work_in_same_wake_with_zero_gpu_draws(
     let before = gpu.as_ref().map(&snap);
 
     #[derive(Default)]
-    struct App {
-        queued: Vec<u32>,
-        done: Vec<u32>,
-    }
+    struct App { queued: Vec<u32>, done: Vec<u32> }
     fn view(_: &App, _: &mut Cx<App>) -> El {
-        col().size(120.0, 60.0).child(el().key("btn").role("button").focusable(true).size(60.0, 24.0).on_focus_change(
-            |s: &mut App, focused, _| {
-                if focused {
-                    s.queued.push(42);
-                }
-            },
-        ))
+        col().size(120.0, 60.0).child(
+            el().key("btn")
+                .role("button")
+                .focusable(true)
+                .size(60.0, 24.0)
+                .on_focus_change(|s: &mut App, focused, _| {
+                    if focused { s.queued.push(42); }
+                }),
+        )
     }
     let mut rt = Runtime::new(App::default(), view, (120.0, 60.0), Env::default());
     rt.set_tab_visits_controls(true);
     rt.poll = Some(|s, _, _| {
-        if s.queued.is_empty() {
-            return false;
-        }
+        if s.queued.is_empty() { return false; }
         s.done.append(&mut s.queued);
         true
     });
@@ -301,23 +304,24 @@ fn request_poll_live_only_and_zero_overhead_for_idle_anim_layout_and_no_poll() {
         box_x: f32,
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .on_layout_tx(|s: &mut App, _, _| s.layouts += 1)
-            .child(el().key("live").size(60.0, 30.0).on_press_tx(|s: &mut App, tx: &mut Tx| {
-                tx.live_only();
-                if s.ask_poll {
-                    s.queued.push(7);
-                    tx.request_poll();
-                }
-            }))
+            .child(
+                el().key("live")
+                    .size(60.0, 30.0)
+                    .on_press_tx(|s: &mut App, tx: &mut Tx| {
+                        tx.live_only();
+                        if s.ask_poll {
+                            s.queued.push(7);
+                            tx.request_poll();
+                        }
+                    }),
+            )
             .child(el().key("mover").absolute(s.box_x, 40.0).size(10.0, 10.0))
     }
     fn poll(s: &mut App, _: f64, _: &mut Tx) -> bool {
         s.polls += 1;
-        if s.queued.is_empty() {
-            return false;
-        }
+        if s.queued.is_empty() { return false; }
         s.done.append(&mut s.queued);
         true
     }
@@ -340,10 +344,7 @@ fn request_poll_live_only_and_zero_overhead_for_idle_anim_layout_and_no_poll() {
         assert_eq!(rt.state.polls, p_idle + 1, "check_live={check_live}: idle frame triggers 0 extra polls");
 
         // Animation-only frame: 1 poll only.
-        rt.update(|s, tx| {
-            s.box_x = 80.0;
-            tx.motion(Spring::new(0.3, 0.0));
-        });
+        rt.update(|s, tx| { s.box_x = 80.0; tx.motion(Spring::new(0.3, 0.0)); });
         rt.frame(1.0 / 60.0);
         assert!(rt.animating);
         let p_anim = rt.state.polls;
@@ -368,11 +369,7 @@ fn request_poll_live_only_and_zero_overhead_for_idle_anim_layout_and_no_poll() {
         rt.pointer_down(20.0, 15.0);
         rt.pointer_up(20.0, 15.0);
         rt.frame(1.0 / 60.0);
-        assert_eq!(
-            rt.state.polls,
-            p_req + 2,
-            "check_live={check_live}: live_only + request_poll runs follow-up poll in same frame"
-        );
+        assert_eq!(rt.state.polls, p_req + 2, "check_live={check_live}: live_only + request_poll runs follow-up poll in same frame");
         assert_eq!(rt.state.done, [7]);
         assert_eq!(rt.wake_deadline(), None);
     }
@@ -393,12 +390,9 @@ fn request_poll_live_only_and_zero_overhead_for_idle_anim_layout_and_no_poll() {
     assert_eq!(rt.state.done, [99]);
 
     // App with poll: None: 1 frame, 1 commit on press, 0 polls.
-    let mut no_poll = Runtime::new(
-        0u32,
-        |_: &u32, _: &mut Cx<u32>| el().key("b").size(60.0, 30.0).on_press(|n: &mut u32| *n += 1),
-        (100.0, 60.0),
-        Env::default(),
-    );
+    let mut no_poll = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| {
+        el().key("b").size(60.0, 30.0).on_press(|n: &mut u32| *n += 1)
+    }, (100.0, 60.0), Env::default());
     no_poll.frame(0.0);
     let c0 = no_poll.stats.commits;
     no_poll.pointer_down(10.0, 10.0);
@@ -406,4 +400,17 @@ fn request_poll_live_only_and_zero_overhead_for_idle_anim_layout_and_no_poll() {
     no_poll.frame(1.0 / 60.0);
     assert_eq!((no_poll.state, no_poll.stats.commits - c0), (1, 1));
     assert_eq!(no_poll.wake_deadline(), None);
+}
+#[test]
+fn capture_idle_detects_wakes_before_they_are_scheduled() {
+    let mut rt = Runtime::new((), |_, _| el(), (40.0, 40.0), Env::default());
+    rt.frame(0.0);
+    assert!(!rt.core().has_pending_wakes());
+    rt.core_mut().frame.pending.wakes.push(std::time::Duration::from_secs(1));
+    assert_eq!(rt.wake_deadline(), None);
+    assert!(rt.core().has_pending_wakes());
+    rt.schedule_pending_wakes();
+    assert!(rt.core().has_pending_wakes());
+    rt.frame(1.0);
+    assert!(!rt.core().has_pending_wakes());
 }

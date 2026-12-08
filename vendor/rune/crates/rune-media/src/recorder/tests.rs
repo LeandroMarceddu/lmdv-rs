@@ -310,8 +310,7 @@ fn a_restarted_recorder_is_followed_once() {
         rt.frame(0.1);
         rec.stop().unwrap();
     }
-    let followed =
-        HEADLESS.with_borrow(|h| h.iter().filter(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&rec.shared))).count());
+    let followed = HEADLESS.with_borrow(|h| h.iter().filter(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&rec.shared))).count());
     assert_eq!(followed, 1);
 }
 
@@ -449,8 +448,7 @@ fn starting_without_permission_fails_clearly() {
     assert_eq!(rec.state(), RecorderState::Recording);
 
     // A recorder's own fake microphone decides for it.
-    let own = Recorder::to_file(dir.join("own.wav"))
-        .fake(FakeMicrophone::silence().permission(MicPermission::Undetermined).answers(MicPermission::Granted));
+    let own = Recorder::to_file(dir.join("own.wav")).fake(FakeMicrophone::silence().permission(MicPermission::Undetermined).answers(MicPermission::Granted));
     own.start();
     assert_eq!(own.state(), RecorderState::Recording);
 }
@@ -580,7 +578,7 @@ fn the_macos_recorder_builds_without_capturing() {
     use objc2::runtime::Bool;
     let dir = Scratch::new("macos");
     for (name, format) in [("a.m4a", RecordFormat::Aac), ("b.wav", RecordFormat::Wav)] {
-        let opts = Options { format, sample_rate: 44_100, channels: 1, fake: None };
+        let opts = Options { format, sample_rate: 44_100, channels: 1, device_id: None, fake: None };
         let recorder = macos::make_recorder(&dir.join(name), &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
         // SAFETY: `recorder` is a live `AVAudioRecorder` returned by `make_recorder`; `isRecording` returns `BOOL`.
         let recording: Bool = unsafe { msg_send![&*recorder, isRecording] };

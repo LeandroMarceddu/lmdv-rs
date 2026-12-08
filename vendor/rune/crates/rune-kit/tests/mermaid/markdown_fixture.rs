@@ -12,7 +12,9 @@ use std::path::PathBuf;
 
 use rune::text::TextSystem;
 use rune::{Cx, El, Env, Runtime, col};
+#[cfg(feature = "syntax")]
 use rune_kit::markdown::{Block, parse};
+#[cfg(feature = "syntax")]
 use rune_kit::syntax;
 use rune_kit::{Markdown, MarkdownStyle};
 
@@ -108,10 +110,9 @@ struct S {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let kit = rune_theme_opencode::kit(s.dark);
-    col()
-        .w_full()
-        .padding(16.0)
-        .child(Markdown::new(s.src).style(MarkdownStyle::from_kit(kit)).streaming(s.streaming).build(kit))
+    col().w_full().padding(16.0).child(
+        Markdown::new(s.src).style(MarkdownStyle::from_kit(kit)).streaming(s.streaming).build(kit),
+    )
 }
 
 fn render(src: &'static str, dark: bool, streaming: bool, width: f32) -> String {
@@ -135,20 +136,11 @@ fn render(src: &'static str, dark: bool, streaming: bool, width: f32) -> String 
             r[2],
             r[3],
             json_str(&e.fill.hex()),
-        )
-        .ok();
-        if let Some(k) = &e.key {
-            write!(out, ",\"key\":{}", json_str(k)).ok();
-        }
-        if let Some(t) = &e.text {
-            write!(out, ",\"text\":{}", json_str(t)).ok();
-        }
-        if let Some(c) = e.text_color {
-            write!(out, ",\"color\":{}", json_str(&c.hex())).ok();
-        }
-        if e.opacity != 1.0 {
-            write!(out, ",\"opacity\":{:.3}", e.opacity).ok();
-        }
+        ).ok();
+        if let Some(k) = &e.key { write!(out, ",\"key\":{}", json_str(k)).ok(); }
+        if let Some(t) = &e.text { write!(out, ",\"text\":{}", json_str(t)).ok(); }
+        if let Some(c) = e.text_color { write!(out, ",\"color\":{}", json_str(&c.hex())).ok(); }
+        if e.opacity != 1.0 { write!(out, ",\"opacity\":{:.3}", e.opacity).ok(); }
         out.push('}');
         out.push_str(if i + 1 < els.len() { ",\n" } else { "\n" });
     }
@@ -197,17 +189,12 @@ fn check_ext(name: &str, ext: &str, actual: String) {
         std::fs::write(&golden, &actual).unwrap();
         return;
     }
-    let want =
-        std::fs::read_to_string(&golden).unwrap_or_else(|_| panic!("missing golden {name}; run with RUNE_BLESS=1"));
+    let want = std::fs::read_to_string(&golden).unwrap_or_else(|_| panic!("missing golden {name}; run with RUNE_BLESS=1"));
     let want = want.replace("\r\n", "\n");
     if want != actual {
         let fresh = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.{ext}"));
         std::fs::write(&fresh, &actual).unwrap();
-        let line = want
-            .lines()
-            .zip(actual.lines())
-            .position(|(a, b)| a != b)
-            .unwrap_or(want.lines().count().min(actual.lines().count()));
+        let line = want.lines().zip(actual.lines()).position(|(a, b)| a != b).unwrap_or(want.lines().count().min(actual.lines().count()));
         panic!(
             "golden differs: {name} (first difference at line {})\n  golden: {}\n  fresh:  {}\n  accept with RUNE_BLESS=1 after review",
             line + 1,
@@ -221,53 +208,41 @@ fn check_ext(name: &str, ext: &str, actual: String) {
 fn json_str_escapes_valid_json() {
     let sample = "a\"b\\c'd\0\x08\x0c\n\r\t\x1f\x7f•\u{202f}\u{2066}hi\u{2069}\u{e0001}";
     let encoded = json_str(sample);
-    assert_eq!(encoded, r#""a\"b\\c'd\u0000\b\f\n\r\t\u001f\u007f•\u202f\u2066hi\u2069\udb40\udc01""#,);
+    assert_eq!(
+        encoded,
+        r#""a\"b\\c'd\u0000\b\f\n\r\t\u001f\u007f•\u202f\u2066hi\u2069\udb40\udc01""#,
+    );
     let decoded: String = serde_json::from_str(&encoded).expect("valid JSON string");
     assert_eq!(decoded, sample);
 }
 
 #[test]
-fn session_dark() {
-    check("session-dark", render(DOC, true, false, 720.0));
-}
+fn session_dark() { check("session-dark", render(DOC, true, false, 720.0)); }
 
 #[test]
-fn session_light() {
-    check("session-light", render(DOC, false, false, 720.0));
-}
+fn session_light() { check("session-light", render(DOC, false, false, 720.0)); }
 
 #[test]
-fn narrow_dark() {
-    check("narrow-dark", render(DOC, true, false, 340.0));
-}
+fn narrow_dark() { check("narrow-dark", render(DOC, true, false, 340.0)); }
 
 #[test]
-fn narrow_light() {
-    check("narrow-light", render(DOC, false, false, 340.0));
-}
+fn narrow_light() { check("narrow-light", render(DOC, false, false, 340.0)); }
 
 #[test]
-fn streaming_table_dark() {
-    check("streaming-table-dark", render(STREAMING, true, true, 720.0));
-}
+fn streaming_table_dark() { check("streaming-table-dark", render(STREAMING, true, true, 720.0)); }
 
 #[test]
-fn streaming_table_light() {
-    check("streaming-table-light", render(STREAMING, false, true, 720.0));
-}
+fn streaming_table_light() { check("streaming-table-light", render(STREAMING, false, true, 720.0)); }
 
 #[test]
-fn streaming_fence_dark() {
-    check("streaming-fence-dark", render(STREAMING_FENCE, true, true, 720.0));
-}
+fn streaming_fence_dark() { check("streaming-fence-dark", render(STREAMING_FENCE, true, true, 720.0)); }
 
 #[test]
-fn streaming_fence_light() {
-    check("streaming-fence-light", render(STREAMING_FENCE, false, true, 720.0));
-}
+fn streaming_fence_light() { check("streaming-fence-light", render(STREAMING_FENCE, false, true, 720.0)); }
 
 /// What the element tree can't show: each block's inline spans (emphasis, code, links) and the
 /// built-in highlighter's tokens for the first code fence.
+#[cfg(feature = "syntax")]
 #[test]
 fn parsed_blocks_and_highlights() {
     let blocks = parse(DOC);

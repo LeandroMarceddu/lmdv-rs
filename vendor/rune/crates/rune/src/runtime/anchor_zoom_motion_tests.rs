@@ -13,21 +13,13 @@ struct S {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     // Small enough that the page's own scale spring stays under the `jerk` threshold.
-    let page = col()
-        .key("page")
-        .size(300.0, 200.0)
-        .scale(s.zoom)
-        .origin(0.0, 0.0)
+    let page = col().key("page").size(300.0, 200.0).scale(s.zoom).origin(0.0, 0.0)
         .child(el().key("target").absolute(100.0, 100.0).size(80.0, 20.0).fill(crate::Color::WHITE));
     let root = col().size(800.0, 600.0).child(page);
     if !s.open {
         return root;
     }
-    let pop = col()
-        .key("pop")
-        .w(120.0)
-        .padding(10.0)
-        .fill(crate::Color::WHITE)
+    let pop = col().key("pop").w(120.0).padding(10.0).fill(crate::Color::WHITE)
         .child(text("Rename").key("label").font(TextStyle::new(13.0, 400.0)))
         .transition(Transition::scale(0.95).combined(Transition::opacity()))
         .anchored("target", Side::Bottom, Align::Start, 5.0);
@@ -50,22 +42,10 @@ const ALLOW: &[Allow] = &[];
 #[test]
 fn anchored_zoom_motion_gate() {
     let cells: Vec<(String, Job)> = vec![
-        (
-            "anchored-zoom/zoom-while-open".into(),
-            Box::new(|| cell(S { zoom: 1.0, open: true }, "zoom to 1.6", |s| s.zoom = 1.6)),
-        ),
-        (
-            "anchored-zoom/unzoom-while-open".into(),
-            Box::new(|| cell(S { zoom: 1.6, open: true }, "zoom to 1.0", |s| s.zoom = 1.0)),
-        ),
-        (
-            "anchored-zoom/enter-zoomed".into(),
-            Box::new(|| cell(S { zoom: 1.6, open: false }, "open", |s| s.open = true)),
-        ),
-        (
-            "anchored-zoom/exit-zoomed".into(),
-            Box::new(|| cell(S { zoom: 1.6, open: true }, "close", |s| s.open = false)),
-        ),
+        ("anchored-zoom/zoom-while-open".into(), Box::new(|| cell(S { zoom: 1.0, open: true }, "zoom to 1.6", |s| s.zoom = 1.6))),
+        ("anchored-zoom/unzoom-while-open".into(), Box::new(|| cell(S { zoom: 1.6, open: true }, "zoom to 1.0", |s| s.zoom = 1.0))),
+        ("anchored-zoom/enter-zoomed".into(), Box::new(|| cell(S { zoom: 1.6, open: false }, "open", |s| s.open = true))),
+        ("anchored-zoom/exit-zoomed".into(), Box::new(|| cell(S { zoom: 1.6, open: true }, "close", |s| s.open = false))),
     ];
     motion_gate::gate(cells, ALLOW);
 }

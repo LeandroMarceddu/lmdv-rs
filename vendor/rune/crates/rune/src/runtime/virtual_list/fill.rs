@@ -79,9 +79,7 @@ impl Fill {
     /// that armed it.
     pub(super) fn wake(&mut self, now: f64) -> Option<Attempt> {
         let (attempt, due) = self.wake?;
-        if now < due {
-            return None;
-        }
+        if now < due { return None; }
         self.wake = None;
         Some(attempt)
     }
@@ -102,9 +100,7 @@ impl Fill {
         // Only a wait owns the deadline. Once the fill leaves it (nothing wanted, a moved
         // viewport, the bound), that deadline is spent bookkeeping: it can neither draw for this
         // fill nor turn away the first frame a list that replaces it wants.
-        if !matches!(self.state, State::Waiting { .. }) {
-            self.wake = None;
-        }
+        if !matches!(self.state, State::Waiting { .. }) { self.wake = None; }
         effects
     }
 

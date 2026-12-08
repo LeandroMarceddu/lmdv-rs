@@ -5,11 +5,7 @@ use rune::{Cx, El, Env, Runtime, ScrollSpec, col, el, row};
 /// One of two lists side by side, each with a `label` far down.
 fn list(key: &str) -> El {
     let rows = (0..30).fold(col().w_full(), |c, _| c.child(el().w_full().h(30.0)));
-    col()
-        .key(key)
-        .w(100.0)
-        .h(200.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+    col().key(key).w(100.0).h(200.0).scroll(ScrollSpec { stick_bottom: false })
         .child(rows.child(el().key("label").w_full().h(30.0)))
 }
 
@@ -26,9 +22,7 @@ fn settled(f: impl FnOnce(&mut rune::Tx)) -> Runtime<()> {
     rt.frame(0.0);
     assert_eq!((label_y(&rt, 0), label_y(&rt, 1)), (900.0, 900.0));
     rt.update(|_, tx| f(tx));
-    for _ in 0..120 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 60.0); }
     rt
 }
 
@@ -61,12 +55,8 @@ fn scroll_into_view_reaches_an_offscreen_virtual_row_by_key_path() {
 
     fn vlist(key: &str) -> El {
         col().w(100.0).h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key(key).w_full().growth(GrowthSpec::default()).virtual_rows(
-                40,
-                20.0,
-                |_: &(), i| format!("r{i}").into(),
-                |_, _| el().w_full().h(20.0),
-            ),
+            col().key(key).w_full().growth(GrowthSpec::default())
+                .virtual_rows(40, 20.0, |_: &(), i| format!("r{i}").into(), |_, _| el().w_full().h(20.0)),
         )
     }
 
@@ -77,9 +67,7 @@ fn scroll_into_view_reaches_an_offscreen_virtual_row_by_key_path() {
     let mut rt = Runtime::new((), vview, (200.0, 100.0), Env::default());
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_into_view("b/r35"));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     assert!(rt.elements().iter().any(|e| e.path.ends_with("b/r35")), "list b realized row r35");
     assert!(!rt.elements().iter().any(|e| e.path.ends_with("a/r35")), "list a stayed at the top");
 }

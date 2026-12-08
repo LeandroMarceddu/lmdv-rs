@@ -71,7 +71,13 @@ impl DibHeaderSpec {
     pub(crate) fn top_down_bgra(width: u32, height: u32) -> Self {
         let w = width.clamp(1, MAX_LAYERED_DIM);
         let h = height.clamp(1, MAX_LAYERED_DIM);
-        Self { width: w as i32, height: -(h as i32), planes: 1, bit_count: 32, compression: BI_RGB }
+        Self {
+            width: w as i32,
+            height: -(h as i32),
+            planes: 1,
+            bit_count: 32,
+            compression: BI_RGB,
+        }
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -94,7 +100,12 @@ impl BlendSpec {
     /// Per-pixel premultiplied alpha (`AC_SRC_OVER` + `AC_SRC_ALPHA`) scaled by `alpha`.
     #[inline]
     pub(crate) const fn per_pixel(alpha: u8) -> Self {
-        Self { blend_op: AC_SRC_OVER, blend_flags: 0, source_constant_alpha: alpha, alpha_format: AC_SRC_ALPHA }
+        Self {
+            blend_op: AC_SRC_OVER,
+            blend_flags: 0,
+            source_constant_alpha: alpha,
+            alpha_format: AC_SRC_ALPHA,
+        }
     }
 }
 
@@ -128,7 +139,10 @@ pub(crate) struct CpuLayeredWindowFlags {
 #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
 #[inline]
 pub(crate) const fn window_attrs_for_cpu_layered() -> CpuLayeredWindowFlags {
-    CpuLayeredWindowFlags { transparent: false, no_redirection_bitmap: false }
+    CpuLayeredWindowFlags {
+        transparent: false,
+        no_redirection_bitmap: false,
+    }
 }
 
 /// Computes `GWL_EXSTYLE` for a Windows CPU layered overlay without ever setting
@@ -176,12 +190,16 @@ pub(crate) fn layered_hit_test(
         && (captured
             || match mode {
                 OverlayInput::All => true,
-                OverlayInput::Regions => {
-                    regions.iter().any(|r| crate::overlay::options::contains(*r, point.0, point.1))
-                }
+                OverlayInput::Regions => regions
+                    .iter()
+                    .any(|r| crate::overlay::options::contains(*r, point.0, point.1)),
                 OverlayInput::None | OverlayInput::Legacy => false,
             });
-    if hit { LayeredHitResult::Client } else { LayeredHitResult::PassThrough }
+    if hit {
+        LayeredHitResult::Client
+    } else {
+        LayeredHitResult::PassThrough
+    }
 }
 
 /// Clamps logical overlay `size * scale` into a bounded physical pixel size within
@@ -211,8 +229,12 @@ pub(crate) fn bounded_layered_size(logical: (f32, f32), scale: f32) -> (u32, u32
 /// Whether an existing DIB of `allocated` pixels is sufficiently oversized for `wanted` that
 /// shrinking it reclaims meaningful memory without thrashing small resizes.
 pub(crate) const fn should_shrink_surface(allocated: (u32, u32), wanted: (u32, u32)) -> bool {
-    let alloc_bytes = (allocated.0 as usize).saturating_mul(allocated.1 as usize).saturating_mul(4);
-    let wanted_bytes = (wanted.0 as usize).saturating_mul(wanted.1 as usize).saturating_mul(4);
+    let alloc_bytes = (allocated.0 as usize)
+        .saturating_mul(allocated.1 as usize)
+        .saturating_mul(4);
+    let wanted_bytes = (wanted.0 as usize)
+        .saturating_mul(wanted.1 as usize)
+        .saturating_mul(4);
     alloc_bytes > SHRINK_THRESHOLD_BYTES && alloc_bytes > wanted_bytes.saturating_mul(4)
 }
 
@@ -253,7 +275,11 @@ pub(crate) fn layered_update(
     if size.0 == 0 || size.1 == 0 {
         return None;
     }
-    let dirty = if full { None } else { Some(dirty_bounds(rects, size)?) };
+    let dirty = if full {
+        None
+    } else {
+        Some(dirty_bounds(rects, size)?)
+    };
     Some(LayeredUpdate {
         dst,
         size: (size.0 as i32, size.1 as i32),
@@ -279,7 +305,12 @@ pub(crate) trait LayeredSeam {
 
     /// Presents `surface` onto `hwnd` using `UpdateLayeredWindowIndirect` with `ULW_ALPHA`.
     /// Implementations must never call `SetLayeredWindowAttributes`.
-    fn update_layered(&mut self, hwnd: isize, surface: &Self::Surface, update: LayeredUpdate) -> Result<(), String>;
+    fn update_layered(
+        &mut self,
+        hwnd: isize,
+        surface: &Self::Surface,
+        update: LayeredUpdate,
+    ) -> Result<(), String>;
 }
 
 /// Retained layered-window surface and presentation tracker generic over [`LayeredSeam`].
@@ -313,6 +344,7 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
         &self.seam
     }
 
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn has_surface(&self) -> bool {
         self.surface.is_some()
@@ -329,7 +361,6 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
 
     /// Marks the next present as needing a full-window update (`prcDirty = NULL`), for example
     /// after resize, DPI change, or re-show.
-    #[cfg(target_os = "windows")]
     pub(crate) fn invalidate_full(&mut self) {
         self.needs_full_present = true;
     }
@@ -346,7 +377,10 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
     /// Ensures a backing surface of at least `size` pixels exists (shrinking only when greatly
     /// oversized) and returns `(pixels, stride, reallocated)`. When `reallocated` is `true`, the
     /// caller must call `CpuPainter::forget()` so every tile paints fresh.
-    pub(crate) fn ensure_surface(&mut self, size: (u32, u32)) -> Result<(&mut [u8], usize, bool), String> {
+    pub(crate) fn ensure_surface(
+        &mut self,
+        size: (u32, u32),
+    ) -> Result<(&mut [u8], usize, bool), String> {
         let size = (size.0.clamp(1, MAX_LAYERED_DIM), size.1.clamp(1, MAX_LAYERED_DIM));
         let mut reallocated = false;
         let need_new = match &self.surface {
@@ -380,7 +414,9 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
         let Some(surface) = self.surface.as_ref() else {
             return Ok(false);
         };
-        let full = self.needs_full_present || self.last_presented_size != Some(size) || self.last_alpha != alpha;
+        let full = self.needs_full_present
+            || self.last_presented_size != Some(size)
+            || self.last_alpha != alpha;
         let Some(update) = layered_update(origin, size, alpha, full, dirty_rects) else {
             return Ok(false);
         };
@@ -395,7 +431,12 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
     /// Re-presents the already-painted surface at a new `SourceConstantAlpha` during
     /// `Presence::FadingOut` (or restores `255` when a fade is cancelled) without repainting
     /// `CpuPainter`. Always passes `prcDirty = None` (full window).
-    pub(crate) fn present_fade(&mut self, hwnd: isize, origin: (i32, i32), alpha: u8) -> Result<bool, String> {
+    pub(crate) fn present_fade(
+        &mut self,
+        hwnd: isize,
+        origin: (i32, i32),
+        alpha: u8,
+    ) -> Result<bool, String> {
         let (Some(surface), Some(size)) = (self.surface.as_ref(), self.last_presented_size) else {
             return Ok(false);
         };
@@ -423,7 +464,8 @@ impl LayeredSeam for RealLayeredSeam {
 
     fn create_surface(&mut self, header: DibHeaderSpec) -> Result<Self::Surface, String> {
         let (w, h) = (header.width.unsigned_abs(), header.height.unsigned_abs());
-        super::dib::Dib::new(w, h).ok_or_else(|| format!("CreateDIBSection({w}x{h}) failed: {}", super::last_error()))
+        super::dib::Dib::new(w, h)
+            .ok_or_else(|| format!("CreateDIBSection({w}x{h}) failed: {}", super::last_error()))
     }
 
     fn surface_pixels<'a>(&self, surface: &'a mut Self::Surface) -> (&'a mut [u8], usize) {
@@ -436,10 +478,17 @@ impl LayeredSeam for RealLayeredSeam {
     }
 
     #[allow(unsafe_code)]
-    fn update_layered(&mut self, hwnd: isize, surface: &Self::Surface, update: LayeredUpdate) -> Result<(), String> {
+    fn update_layered(
+        &mut self,
+        hwnd: isize,
+        surface: &Self::Surface,
+        update: LayeredUpdate,
+    ) -> Result<(), String> {
         use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
         use windows_sys::Win32::Graphics::Gdi::BLENDFUNCTION;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect,
+        };
 
         let pt_dst = POINT { x: update.dst.0, y: update.dst.1 };
         let size = SIZE { cx: update.size.0, cy: update.size.1 };
@@ -450,7 +499,12 @@ impl LayeredSeam for RealLayeredSeam {
             SourceConstantAlpha: update.blend.source_constant_alpha,
             AlphaFormat: update.blend.alpha_format,
         };
-        let dirty_rect = update.dirty.map(|[left, top, right, bottom]| RECT { left, top, right, bottom });
+        let dirty_rect = update.dirty.map(|[left, top, right, bottom]| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        });
         let info = UPDATELAYEREDWINDOWINFO {
             cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
             hdcDst: std::ptr::null_mut(),
@@ -468,7 +522,10 @@ impl LayeredSeam for RealLayeredSeam {
         // `info` stays alive for the duration of the synchronous Win32 call.
         let ok = unsafe { UpdateLayeredWindowIndirect(hwnd as HWND, &info) };
         if ok == 0 {
-            return Err(format!("UpdateLayeredWindowIndirect failed: {}", super::last_error()));
+            return Err(format!(
+                "UpdateLayeredWindowIndirect failed: {}",
+                super::last_error()
+            ));
         }
         Ok(())
     }

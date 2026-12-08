@@ -69,6 +69,16 @@ impl PixelBuffer {
                 .as_ref(),
                 CVAttachmentMode::ShouldPropagate,
             );
+            self.0.set_attachment(
+                kCVImageBufferColorPrimariesKey,
+                if color.gamut == ColorGamut::DisplayP3 {
+                    kCVImageBufferColorPrimaries_P3_D65
+                } else {
+                    kCVImageBufferColorPrimaries_ITU_R_709_2
+                }
+                .as_ref(),
+                CVAttachmentMode::ShouldPropagate,
+            );
         }
     }
     #[allow(non_upper_case_globals)] // CoreVideo's public fourcc names.
@@ -134,7 +144,30 @@ impl PixelBuffer {
             Some(v) if unsafe { cf_equal(&v, kCVImageBufferTransferFunction_ITU_R_709_2) } => Transfer::Bt709,
             _ => return Err("unsupported transfer function; use sRGB or BT.709 (HDR is not supported)".into()),
         };
-        Ok((size, format, ColorInfo { matrix, transfer }))
+        // SAFETY: `b` is a live `CVPixelBuffer` and `kCVImageBufferColorPrimariesKey` is a static `CFString` constant.
+        let primaries = unsafe { b.attachment(kCVImageBufferColorPrimariesKey, null_mut()) };
+        let gamut = match primaries {
+            None => ColorGamut::Srgb,
+            // SAFETY: `kCVImageBufferColorPrimaries_P3_D65` is an immutable static `CFString` constant.
+            Some(v) if unsafe { cf_equal(&v, kCVImageBufferColorPrimaries_P3_D65) } => ColorGamut::DisplayP3,
+            // SAFETY: these `kCVImageBufferColorPrimaries_*` statics are immutable `CFString` constants.
+            Some(v)
+                if unsafe {
+                    cf_equal(&v, kCVImageBufferColorPrimaries_ITU_R_709_2)
+                        || cf_equal(&v, kCVImageBufferColorPrimaries_SMPTE_C)
+                        || cf_equal(&v, kCVImageBufferColorPrimaries_EBU_3213)
+                } =>
+            {
+                ColorGamut::Srgb
+            }
+            _ => {
+                return Err(
+                    "unsupported color primaries; use BT.709, SMPTE-C, EBU-3213 or Display P3 (HDR is not supported)"
+                        .into(),
+                );
+            }
+        };
+        Ok((size, format, ColorInfo { matrix, transfer, gamut }))
     }
     /// Test source only: create a Metal-compatible IOSurface and fill it before publishing.
     /// The production decoder path never locks, reads or copies pixel memory.
@@ -169,8 +202,7 @@ impl PixelBuffer {
         };
         let mut raw = null_mut();
         // SAFETY: `w`, `h`, and `attrs` are valid, and `raw` is a valid aligned out-pointer.
-        let status =
-            unsafe { CVPixelBufferCreate(None, w, h, format, Some(attrs.as_opaque()), NonNull::from(&mut raw)) };
+        let status = unsafe { CVPixelBufferCreate(None, w, h, format, Some(attrs.as_opaque()), NonNull::from(&mut raw)) };
         check(status, "CVPixelBufferCreate")?;
         // SAFETY: `CVPixelBufferCreate` returned 0 and transferred ownership of a retained `CVPixelBuffer` in `raw`.
         let buffer = Self(unsafe { CFRetained::from_raw(NonNull::new(raw).ok_or("null created pixel buffer")?) });
@@ -237,10 +269,7 @@ impl Importer {
         let mut raw = null_mut();
         let mut create = |metal: &objc2::runtime::ProtocolObject<dyn objc2_metal::MTLDevice>| {
             // SAFETY: `metal` is a live `MTLDevice` and `raw` is a valid out-pointer.
-            check(
-                unsafe { CVMetalTextureCache::create(None, None, metal, None, NonNull::from(&mut raw)) },
-                "CVMetalTextureCacheCreate",
-            )
+            check(unsafe { CVMetalTextureCache::create(None, None, metal, None, NonNull::from(&mut raw)) }, "CVMetalTextureCacheCreate")
         };
         // SAFETY: only borrows the underlying `MTLDevice` to create the `CVMetalTextureCache`; no HAL state is mutated.
         let native = if let Some(metal) = unsafe { device.as_hal::<wgpu::hal::api::Metal>() } {

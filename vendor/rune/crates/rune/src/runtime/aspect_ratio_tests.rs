@@ -36,10 +36,11 @@ fn with_style(mut e: El, f: impl FnOnce(&mut Style)) -> El {
 #[test]
 fn reporter_column_w_full_max_w_and_shrink_variant() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("wrap").w(400.0).child(el().key("child").w_full().max_w(64.0).aspect_ratio(1.0)))
+        col().w_full().h_full()
+            .child(
+                col().key("wrap").w(400.0)
+                    .child(el().key("child").w_full().max_w(64.0).aspect_ratio(1.0)),
+            )
             .child(text("next").key("next"))
     }
     let rt = run(view);
@@ -48,15 +49,13 @@ fn reporter_column_w_full_max_w_and_shrink_variant() {
     assert!((rect(&rt, "next")[1] - 64.0).abs() < 0.01, "next y = {}, want 64", rect(&rt, "next")[1]);
 
     fn view_shrink(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("wrap").w(400.0).child(with_style(
-                el().key("child").w_full().max_w(64.0).aspect_ratio(2.0),
-                |s| {
-                    s.flex_shrink = 1.0;
-                },
-            )))
+        col().w_full().h_full()
+            .child(
+                col().key("wrap").w(400.0)
+                    .child(with_style(el().key("child").w_full().max_w(64.0).aspect_ratio(2.0), |s| {
+                        s.flex_shrink = 1.0;
+                    })),
+            )
             .child(el().key("next").size(40.0, 20.0))
     }
     let rt = run(view_shrink);
@@ -68,10 +67,11 @@ fn reporter_column_w_full_max_w_and_shrink_variant() {
 #[test]
 fn column_min_w_and_min_wins_over_max() {
     fn view_min(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("wrap").w(400.0).child(el().key("child").w(40.0).min_w(100.0).aspect_ratio(1.0)))
+        col().w_full().h_full()
+            .child(
+                col().key("wrap").w(400.0)
+                    .child(el().key("child").w(40.0).min_w(100.0).aspect_ratio(1.0)),
+            )
             .child(el().key("next").size(40.0, 20.0))
     }
     let rt = run(view_min);
@@ -80,11 +80,10 @@ fn column_min_w_and_min_wins_over_max() {
     assert_rect(rect(&rt, "next"), [0.0, 100.0, 40.0, 20.0], "min_w next");
 
     fn view_min_beats_max(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                col().key("wrap").w(400.0).child(el().key("child").w_full().min_w(100.0).max_w(64.0).aspect_ratio(2.0)),
+                col().key("wrap").w(400.0)
+                    .child(el().key("child").w_full().min_w(100.0).max_w(64.0).aspect_ratio(2.0)),
             )
             .child(el().key("next").size(40.0, 20.0))
     }
@@ -97,10 +96,11 @@ fn column_min_w_and_min_wins_over_max() {
 #[test]
 fn row_max_h_and_min_h() {
     fn view_max_1(_: &(), _: &mut Cx<()>) -> El {
-        row()
-            .w_full()
-            .h_full()
-            .child(row().key("wrap").h(400.0).child(el().key("child").h_full().max_h(64.0).aspect_ratio(1.0)))
+        row().w_full().h_full()
+            .child(
+                row().key("wrap").h(400.0)
+                    .child(el().key("child").h_full().max_h(64.0).aspect_ratio(1.0)),
+            )
             .child(el().key("next").size(40.0, 20.0))
     }
     let rt = run(view_max_1);
@@ -109,10 +109,11 @@ fn row_max_h_and_min_h() {
     assert_rect(rect(&rt, "next"), [64.0, 0.0, 40.0, 20.0], "row max_h r=1 next");
 
     fn view_max_2(_: &(), _: &mut Cx<()>) -> El {
-        row()
-            .w_full()
-            .h_full()
-            .child(row().key("wrap").h(400.0).child(el().key("child").h_full().max_h(64.0).aspect_ratio(2.0)))
+        row().w_full().h_full()
+            .child(
+                row().key("wrap").h(400.0)
+                    .child(el().key("child").h_full().max_h(64.0).aspect_ratio(2.0)),
+            )
             .child(el().key("next").size(40.0, 20.0))
     }
     let rt = run(view_max_2);
@@ -121,10 +122,11 @@ fn row_max_h_and_min_h() {
     assert_rect(rect(&rt, "next"), [128.0, 0.0, 40.0, 20.0], "row max_h r=2 next");
 
     fn view_min_h(_: &(), _: &mut Cx<()>) -> El {
-        row()
-            .w_full()
-            .h_full()
-            .child(row().key("wrap").h(400.0).child(el().key("child").h(40.0).min_h(100.0).aspect_ratio(2.0)))
+        row().w_full().h_full()
+            .child(
+                row().key("wrap").h(400.0)
+                    .child(el().key("child").h(40.0).min_h(100.0).aspect_ratio(2.0)),
+            )
             .child(el().key("next").size(40.0, 20.0))
     }
     let rt = run(view_min_h);
@@ -136,12 +138,19 @@ fn row_max_h_and_min_h() {
 #[test]
 fn fixed_main_size_ignores_aspect_ratio() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("wrap1").w(400.0).child(el().key("c1").w_full().max_w(64.0).h(120.0).aspect_ratio(1.0)))
-            .child(col().key("wrap2").w(400.0).child(el().key("c2").w(120.0).h(40.0).aspect_ratio(1.0)))
-            .child(row().key("wrap3").h(400.0).child(el().key("c3").h_full().max_h(64.0).w(120.0).aspect_ratio(2.0)))
+        col().w_full().h_full()
+            .child(
+                col().key("wrap1").w(400.0)
+                    .child(el().key("c1").w_full().max_w(64.0).h(120.0).aspect_ratio(1.0)),
+            )
+            .child(
+                col().key("wrap2").w(400.0)
+                    .child(el().key("c2").w(120.0).h(40.0).aspect_ratio(1.0)),
+            )
+            .child(
+                row().key("wrap3").h(400.0)
+                    .child(el().key("c3").h_full().max_h(64.0).w(120.0).aspect_ratio(2.0)),
+            )
     }
     let rt = run(view);
     assert_rect(rect(&rt, "wrap1"), [0.0, 0.0, 400.0, 120.0], "fixed main wrap1");
@@ -154,61 +163,48 @@ fn fixed_main_size_ignores_aspect_ratio() {
 #[test]
 fn explicit_flex_basis_matches_chromium() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                col()
-                    .key("w_120")
-                    .w(400.0)
-                    .child(with_style(el().key("c_120").w_full().max_w(64.0).aspect_ratio(1.0), |s| {
-                        s.flex_basis = length(120.0)
-                    })),
+                col().key("w_120").w(400.0).child(with_style(
+                    el().key("c_120").w_full().max_w(64.0).aspect_ratio(1.0),
+                    |s| s.flex_basis = length(120.0),
+                )),
             )
             .child(
-                col()
-                    .key("w_0_auto")
-                    .w(400.0)
-                    .child(with_style(el().key("c_0_auto").w_full().max_w(64.0).aspect_ratio(1.0), |s| {
-                        s.flex_basis = length(0.0)
-                    })),
+                col().key("w_0_auto").w(400.0).child(with_style(
+                    el().key("c_0_auto").w_full().max_w(64.0).aspect_ratio(1.0),
+                    |s| s.flex_basis = length(0.0),
+                )),
             )
             .child(
-                col()
-                    .key("w_20_min0")
-                    .w(400.0)
-                    .child(with_style(el().key("c_20_min0").w_full().max_w(64.0).min_h(0.0).aspect_ratio(1.0), |s| {
-                        s.flex_basis = length(20.0)
-                    })),
+                col().key("w_20_min0").w(400.0).child(with_style(
+                    el().key("c_20_min0").w_full().max_w(64.0).min_h(0.0).aspect_ratio(1.0),
+                    |s| s.flex_basis = length(20.0),
+                )),
             )
             .child(
-                col()
-                    .key("w_0_min0")
-                    .w(400.0)
-                    .child(with_style(el().key("c_0_min0").w_full().max_w(64.0).min_h(0.0).aspect_ratio(1.0), |s| {
-                        s.flex_basis = length(0.0)
-                    })),
-            )
-            .child(col().key("w_0_hidden").w(400.0).child(with_style(
-                el().key("c_0_hidden").w_full().max_w(64.0).aspect_ratio(1.0),
-                |s| {
-                    s.flex_basis = length(0.0);
-                    s.overflow.y = Overflow::Hidden;
-                },
-            )))
-            .child(
-                col()
-                    .key("w_pct")
-                    .w(400.0)
-                    .child(with_style(el().key("c_pct").w_full().max_w(64.0).aspect_ratio(1.0), |s| {
-                        s.flex_basis = percent(0.5)
-                    })),
+                col().key("w_0_min0").w(400.0).child(with_style(
+                    el().key("c_0_min0").w_full().max_w(64.0).min_h(0.0).aspect_ratio(1.0),
+                    |s| s.flex_basis = length(0.0),
+                )),
             )
             .child(
-                col()
-                    .key("w_grow")
-                    .w(400.0)
-                    .h(200.0)
+                col().key("w_0_hidden").w(400.0).child(with_style(
+                    el().key("c_0_hidden").w_full().max_w(64.0).aspect_ratio(1.0),
+                    |s| {
+                        s.flex_basis = length(0.0);
+                        s.overflow.y = Overflow::Hidden;
+                    },
+                )),
+            )
+            .child(
+                col().key("w_pct").w(400.0).child(with_style(
+                    el().key("c_pct").w_full().max_w(64.0).aspect_ratio(1.0),
+                    |s| s.flex_basis = percent(0.5),
+                )),
+            )
+            .child(
+                col().key("w_grow").w(400.0).h(200.0)
                     .child(el().key("c_grow").w_full().max_w(64.0).grow(1.0).aspect_ratio(1.0)),
             )
     }
@@ -232,9 +228,7 @@ fn explicit_flex_basis_matches_chromium() {
 #[test]
 fn wrapping_row_and_stretched_cross_match_chromium() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
                 with_style(row().key("wrap_h").w(200.0).h(200.0).flex_wrap(), |s| {
                     s.align_content = AlignContent::FLEX_START;
@@ -243,16 +237,14 @@ fn wrapping_row_and_stretched_cross_match_chromium() {
                 .child(el().key("b").h_full().max_h(64.0).aspect_ratio(2.0)),
             )
             .child(
-                row()
-                    .key("wrap_w")
-                    .w(200.0)
-                    .flex_wrap()
+                row().key("wrap_w").w(200.0).flex_wrap()
                     .child(el().key("wa").w_full().max_w(80.0).max_h(100.0).aspect_ratio(2.0))
                     .child(el().key("wb").w_full().max_w(80.0).max_h(100.0).aspect_ratio(2.0))
                     .child(el().key("wc").w_full().max_w(80.0).max_h(100.0).aspect_ratio(2.0)),
             )
             .child(
-                row().key("stretch_row").w(200.0).h(100.0).child(el().key("sr").w_full().max_w(80.0).aspect_ratio(2.0)),
+                row().key("stretch_row").w(200.0).h(100.0)
+                    .child(el().key("sr").w_full().max_w(80.0).aspect_ratio(2.0)),
             )
     }
     let rt = run(view);
@@ -268,21 +260,24 @@ fn wrapping_row_and_stretched_cross_match_chromium() {
 #[test]
 fn nested_columns_plain_and_padded() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                col()
-                    .key("outer")
-                    .w(400.0)
-                    .child(col().key("inner").child(el().key("child").w_full().max_w(64.0).aspect_ratio(1.0)))
+                col().key("outer").w(400.0)
+                    .child(
+                        col().key("inner")
+                            .child(el().key("child").w_full().max_w(64.0).aspect_ratio(1.0)),
+                    )
                     .child(el().key("next").size(40.0, 20.0)),
             )
-            .child(col().key("p_outer").w(400.0).padding(20.0).child(col().key("p_inner").padding(10.0).child(
-                with_style(el().key("p_child").w_full().aspect_ratio(1.0), |s| {
-                    s.max_size.width = percent(0.5);
-                }),
-            )))
+            .child(
+                col().key("p_outer").w(400.0).padding(20.0)
+                    .child(
+                        col().key("p_inner").padding(10.0)
+                            .child(with_style(el().key("p_child").w_full().aspect_ratio(1.0), |s| {
+                                s.max_size.width = percent(0.5);
+                            })),
+                    ),
+            )
     }
     let rt = run(view);
     assert_rect(rect(&rt, "outer"), [0.0, 0.0, 400.0, 84.0], "nested outer");
@@ -297,24 +292,24 @@ fn nested_columns_plain_and_padded() {
 #[test]
 fn percentage_against_indefinite_size() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                row().w(500.0).h(100.0).items_start().child(
-                    col().key("indef_w").child(el().key("indef_w_child").w_full().max_w(64.0).aspect_ratio(1.0)),
-                ),
+                row().w(500.0).h(100.0).items_start()
+                    .child(
+                        col().key("indef_w")
+                            .child(el().key("indef_w_child").w_full().max_w(64.0).aspect_ratio(1.0)),
+                    ),
             )
             .child(
-                col()
-                    .key("indef_main")
-                    .w(400.0)
+                col().key("indef_main").w(400.0)
                     .child(el().key("indef_main_child").w_full().max_w(64.0).h_full().aspect_ratio(1.0)),
             )
             .child(
-                col().w(500.0).items_start().child(
-                    row().key("indef_h").child(el().key("indef_h_child").h_full().max_h(64.0).aspect_ratio(2.0)),
-                ),
+                col().w(500.0).items_start()
+                    .child(
+                        row().key("indef_h")
+                            .child(el().key("indef_h_child").h_full().max_h(64.0).aspect_ratio(2.0)),
+                    ),
             )
     }
     let rt = run(view);
@@ -329,42 +324,30 @@ fn percentage_against_indefinite_size() {
 #[test]
 fn box_sizing_with_padding_matches_chromium() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                col()
-                    .key("bb_wrap")
-                    .w(400.0)
+                col().key("bb_wrap").w(400.0)
                     .child(el().key("bb").w_full().max_w(64.0).padding(10.0).aspect_ratio(2.0)),
             )
             .child(
-                col()
-                    .key("cb_wrap")
-                    .w(400.0)
-                    .child(with_style(el().key("cb").w_full().max_w(64.0).padding(10.0).aspect_ratio(2.0), |s| {
-                        s.box_sizing = BoxSizing::ContentBox
-                    })),
+                col().key("cb_wrap").w(400.0).child(with_style(
+                    el().key("cb").w_full().max_w(64.0).padding(10.0).aspect_ratio(2.0),
+                    |s| s.box_sizing = BoxSizing::ContentBox,
+                )),
             )
             .child(
-                col()
-                    .key("bb_pad_floor_wrap")
-                    .w(400.0)
+                col().key("bb_pad_floor_wrap").w(400.0)
                     .child(el().key("bb_pad_floor").w_full().max_w(64.0).padding(20.0).aspect_ratio(4.0)),
             )
             .child(
-                col()
-                    .key("bb_w_floor_wrap")
-                    .w(400.0)
+                col().key("bb_w_floor_wrap").w(400.0)
                     .child(el().key("bb_w_floor").w_full().max_w(10.0).px(20.0).aspect_ratio(1.0)),
             )
             .child(
-                col()
-                    .key("cb_w_wrap")
-                    .w(400.0)
-                    .child(with_style(el().key("cb_w").w_full().max_w(10.0).px(20.0).aspect_ratio(1.0), |s| {
-                        s.box_sizing = BoxSizing::ContentBox
-                    })),
+                col().key("cb_w_wrap").w(400.0).child(with_style(
+                    el().key("cb_w").w_full().max_w(10.0).px(20.0).aspect_ratio(1.0),
+                    |s| s.box_sizing = BoxSizing::ContentBox,
+                )),
             )
     }
     let rt = run(view);
@@ -383,46 +366,37 @@ fn box_sizing_with_padding_matches_chromium() {
 #[test]
 fn grid_and_main_cross_limits_match_chromium() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(
-                el().key("grid_leaf")
-                    .equal_columns(1)
-                    .w(400.0)
+                el().key("grid_leaf").equal_columns(1).w(400.0)
                     .child(el().key("gl").w_full().max_w(64.0).aspect_ratio(1.0)),
             )
             .child(
-                el().key("grid_cb")
-                    .equal_columns(1)
-                    .w(400.0)
-                    .child(with_style(el().key("gcb").w_full().max_w(64.0).padding(10.0).aspect_ratio(2.0), |s| {
-                        s.box_sizing = BoxSizing::ContentBox
-                    })),
+                el().key("grid_cb").equal_columns(1).w(400.0).child(with_style(
+                    el().key("gcb").w_full().max_w(64.0).padding(10.0).aspect_ratio(2.0),
+                    |s| s.box_sizing = BoxSizing::ContentBox,
+                )),
             )
             .child(
-                el().key("grid_container")
-                    .equal_columns(1)
-                    .w(400.0)
-                    .child(col().key("gc").w_full().max_w(64.0).max_h(100.0).aspect_ratio(1.0).child(el().h(10.0))),
+                el().key("grid_container").equal_columns(1).w(400.0).child(
+                    col().key("gc").w_full().max_w(64.0).max_h(100.0).aspect_ratio(1.0)
+                        .child(el().h(10.0)),
+                ),
             )
             .child(
-                col()
-                    .key("both_max")
-                    .w(400.0)
+                col().key("both_max").w(400.0)
                     .child(el().key("bm").w_full().max_w(200.0).max_h(80.0).aspect_ratio(1.0)),
             )
             .child(
-                col()
-                    .key("cross_max_main_min")
-                    .w(400.0)
+                col().key("cross_max_main_min").w(400.0)
                     .child(el().key("cm").w_full().max_w(64.0).min_h(100.0).aspect_ratio(1.0)),
             )
             .child(
-                col()
-                    .key("non_leaf")
-                    .w(400.0)
-                    .child(col().key("nl").w_full().max_w(64.0).aspect_ratio(1.0).child(el().w(20.0).h(100.0))),
+                col().key("non_leaf").w(400.0)
+                    .child(
+                        col().key("nl").w_full().max_w(64.0).aspect_ratio(1.0)
+                            .child(el().w(20.0).h(100.0)),
+                    ),
             )
     }
     let rt = run(view);

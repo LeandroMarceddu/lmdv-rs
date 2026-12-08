@@ -50,9 +50,7 @@ impl LiveCore {
                 None => runs.push((None, vec![i])),
             }
         }
-        if depth == 0 {
-            runs.sort_by_key(|(g, _)| g.and_then(|g| first.iter().position(|&f| f == g)).unwrap_or(usize::MAX));
-        }
+        if depth == 0 { runs.sort_by_key(|(g, _)| g.and_then(|g| first.iter().position(|&f| f == g)).unwrap_or(usize::MAX)); }
         for (group, inside) in runs {
             match group {
                 Some(_) => self.gather(&inside, depth + 1, first, out),
@@ -68,18 +66,14 @@ impl LiveCore {
 
     /// Empties the filter field; true when it held something.
     pub(crate) fn clear_filter(&mut self) -> bool {
-        if self.controls.filter.text.is_empty() {
-            return false;
-        }
+        if self.controls.filter.text.is_empty() { return false; }
         self.controls.filter.replace_text(String::new());
         true
     }
 
     /// The first story the filter keeps, unless the selected one is among them.
     pub(crate) fn first_match(&self) -> Option<usize> {
-        if self.header.is_none() && self.selected < self.count() && self.matches(self.selected) {
-            return None;
-        }
+        if self.header.is_none() && self.selected < self.count() && self.matches(self.selected) { return None; }
         self.order.iter().copied().find(|&i| self.matches(i))
     }
 
@@ -94,9 +88,7 @@ impl LiveCore {
     /// Whether story `i` matches the filter: each word somewhere in its path, ignoring case.
     pub(super) fn matches(&self, i: usize) -> bool {
         let query = self.query();
-        if query.is_empty() {
-            return true;
-        }
+        if query.is_empty() { return true; }
         let path = self.path(i).to_lowercase();
         query.to_lowercase().split_whitespace().all(|word| path.contains(word))
     }
@@ -137,14 +129,10 @@ impl LiveCore {
             let same = open.iter().zip(&groups).take_while(|(a, b)| a == b).count();
             open.truncate(same);
             for depth in same..groups.len() {
-                if !groups[..depth].iter().any(|g| self.is_folded(g)) {
-                    rows.push(Row::Header(groups[depth], self.first_in(groups[depth]), depth));
-                }
+                if !groups[..depth].iter().any(|g| self.is_folded(g)) { rows.push(Row::Header(groups[depth], self.first_in(groups[depth]), depth)); }
                 open.push(groups[depth]);
             }
-            if !groups.iter().any(|g| self.is_folded(g)) {
-                rows.push(Row::Story(i, groups.len()));
-            }
+            if !groups.iter().any(|g| self.is_folded(g)) { rows.push(Row::Story(i, groups.len())); }
         }
         rows
     }
@@ -156,22 +144,17 @@ impl LiveCore {
 
     /// After folds change: a selection whose row a fold hid moves to the header that hides it.
     pub(super) fn settle(&mut self) {
-        if !self.is_open() {
-            return;
-        }
+        if !self.is_open() { return; }
         let hider = match self.header {
             Some(h) => {
-                let mut around: Vec<&'static str> =
-                    std::iter::successors(Self::parent(h), |g| Self::parent(g)).collect();
+                let mut around: Vec<&'static str> = std::iter::successors(Self::parent(h), |g| Self::parent(g)).collect();
                 around.reverse();
                 self.hidden_by(&around)
             }
             None if self.selected < self.count() => self.hidden_by(&self.groups_of(self.selected)),
             None => None,
         };
-        if let Some(g) = hider {
-            self.header = Some(g);
-        }
+        if let Some(g) = hider { self.header = Some(g); }
     }
 
     /// Every group in the list, outermost first, as folds name them.
@@ -179,9 +162,7 @@ impl LiveCore {
         let mut out: Vec<&'static str> = Vec::new();
         for &i in &self.order {
             for g in self.groups_of(i) {
-                if !out.contains(&g) {
-                    out.push(g);
-                }
+                if !out.contains(&g) { out.push(g); }
             }
         }
         out

@@ -53,7 +53,10 @@ fn file_url_builds_pure_file_urls_without_disk_stat() {
     // Spaces and non-ASCII characters round-trip through NSURL::path().
     let unicode = file_url(Path::new("/nonexistent/My Notes (日本語).txt")).expect("unicode URL");
     assert!(unicode.isFileURL());
-    assert_eq!(unicode.path().map(|p| p.to_string()).as_deref(), Some("/nonexistent/My Notes (日本語).txt"),);
+    assert_eq!(
+        unicode.path().map(|p| p.to_string()).as_deref(),
+        Some("/nonexistent/My Notes (日本語).txt"),
+    );
 }
 
 #[test]

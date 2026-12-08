@@ -25,14 +25,12 @@ fn on_key(s: &mut Real, ev: &KeyEvent, _: &mut rune::Tx) -> bool {
     true
 }
 
-const SCENES: &[(&str, fn(&mut Real))] =
-    &[("Launch", |s| s.scene = "launch"), ("Palette/Search", |s| s.scene = "search")];
+#[allow(clippy::type_complexity)]
+const SCENES: &[(&str, fn(&mut Real))] = &[("Launch", |s| s.scene = "launch"), ("Palette/Search", |s| s.scene = "search")];
 
 fn runtime() -> Runtime<Real> {
-    let spec =
-        AppSpec { scenes: SCENES, on_key: Some(on_key), ..AppSpec::new("keys", (900.0, 600.0), Real::default, real) };
-    let mut rt =
-        App::new(spec).playground(Playground::<Real>::new()).headless_runtime((900.0, 600.0), Env::new(false, 1.0));
+    let spec = AppSpec { scenes: SCENES, on_key: Some(on_key), ..AppSpec::new("keys", (900.0, 600.0), Real::default, real) };
+    let mut rt = App::new(spec).playground(Playground::<Real>::new()).headless_runtime((900.0, 600.0), Env::new(false, 1.0));
     rt.open_playground("Launch", None);
     rt
 }
@@ -64,12 +62,7 @@ fn shown(rt: &Runtime<Real>, key: &str) -> bool {
 }
 
 fn hint(rt: &Runtime<Real>) -> String {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("playground-hint"))
-        .and_then(|e| e.text)
-        .unwrap_or_default()
-        .replace('\u{a0}', " ")
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("playground-hint")).and_then(|e| e.text).unwrap_or_default().replace('\u{a0}', " ")
 }
 
 #[test]
@@ -85,7 +78,7 @@ fn a_story_opened_from_the_list_hears_the_keys_the_list_leaves() {
     assert_eq!(stage(&rt).2, "3", "and so does a digit");
     assert!(!rt.state.palette && rt.state.typed.is_empty(), "the stage's state, not the app's");
     press(&mut rt, Key::Escape);
-    assert_eq!(stage(&rt).1, false, "Esc goes to the story first");
+    assert!(!stage(&rt).1, "Esc goes to the story first");
     typed(&mut rt, "k");
     assert_eq!(stage(&rt), ("launch", false, String::new()), "K is the list's: it moves to the story above");
     press(&mut rt, Key::Down);

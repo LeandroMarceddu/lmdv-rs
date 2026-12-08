@@ -51,12 +51,14 @@
 
 pub mod check;
 mod gate;
+pub mod metrics;
 
+pub use check::{Finding, Handover, RULES, Recording, Rule, ScrollSample, Snap, Track, check, dump, rule, short};
 #[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
 pub use check::sheet;
-pub use check::{Finding, Handover, RULES, Recording, Rule, Snap, Track, check, dump, rule, short};
-pub(crate) use gate::evidence;
 pub use gate::{Allow, AllowRow, Cell, Job, Report, allowed, gate, gate_rows, report, report_rows, run};
+pub use metrics::{CellMetrics, metrics};
+pub(crate) use gate::evidence;
 
 use std::sync::Arc;
 
@@ -73,6 +75,7 @@ pub struct Run<S: 'static> {
     /// Seconds per frame.
     pub dt: f64,
     /// Reads a drawn frame for the region checks in place of the CPU raster ([`Run::pixels`]).
+    #[allow(clippy::type_complexity)]
     draw: Option<Box<dyn FnMut(&mut Runtime<S>) -> Option<Pixels>>>,
     raster: Raster,
 }
@@ -87,18 +90,8 @@ impl Raster {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         bytemuck::cast_slice::<_, u8>(&rt.instances).hash(&mut hasher);
         let key = hasher.finish();
-        if let Some((k, g)) = &self.0
-            && *k == key
-        {
-            return g.clone();
-        }
-        let g = Arc::new(check::raster::rasterize_with(
-            &rt.instances,
-            size,
-            rt.env.scale,
-            rt.paint.icon_aprons(),
-            &rt.text.glyph_shifts(),
-        ));
+        if let Some((k, g)) = &self.0 && *k == key { return g.clone(); }
+        let g = Arc::new(check::raster::rasterize_with(&rt.instances, size, rt.env.scale, rt.paint.icon_aprons(), &rt.text.glyph_shifts()));
         self.0 = Some((key, g.clone()));
         g
     }
@@ -106,18 +99,14 @@ impl Raster {
 
 /// Samples a frame `rt` just took into `rec`: why it committed, its elements, what they paint
 /// and the composited window (`grid`, else the CPU raster).
-fn sample(
-    rt: &mut crate::runtime::RuntimeCore,
-    rec: &mut Recording,
-    raster: &mut Raster,
-    grid: Option<Arc<check::raster::Grid>>,
-) {
+fn sample(rt: &mut crate::runtime::RuntimeCore, rec: &mut Recording, raster: &mut Raster, grid: Option<Arc<check::raster::Grid>>) {
     let why = rt.commit.take_commit_why();
     rec.commits(rt.scrolling(), why);
     let els: Vec<ElementInfo> = rt.elements();
     let paints = rt.paints();
     let frame = rec.frames;
     rec.sample_with(&els, Some(&paints));
+    rec.scroll_samples(rt.scroll_samples());
     for h in rt.matched_handovers() {
         rec.handover(frame, h.from, h.to, h.from_rect, h.to_rect);
     }
@@ -158,11 +147,7 @@ impl Sampler {
     }
 }
 
-fn run_init(
-    core: &mut crate::runtime::RuntimeCore,
-    app: &mut dyn crate::runtime::AppDriver,
-    hz: f64,
-) -> (Recording, f64) {
+fn run_init(core: &mut crate::runtime::RuntimeCore, app: &mut dyn crate::runtime::AppDriver, hz: f64) -> (Recording, f64) {
     core.paint.enable_paint_rank();
     core.frame(app, 0.0);
     (Recording::new(core.viewport, hz), 1.0 / hz)
@@ -174,27 +159,17 @@ fn run_idle(core: &mut crate::runtime::RuntimeCore, app: &mut dyn crate::runtime
     }
 }
 
-fn run_step_frame(
-    core: &mut crate::runtime::RuntimeCore,
-    app: &mut dyn crate::runtime::AppDriver,
-    rec: &mut Recording,
-    dt: f64,
-) {
+fn run_step_frame(core: &mut crate::runtime::RuntimeCore, app: &mut dyn crate::runtime::AppDriver, rec: &mut Recording, dt: f64) {
     core.commit.clear_commit_why();
     let played = app.playground_played();
+    let t0 = crate::time::now();
     let awake = core.frame(app, dt);
-    if app.playground_played() > played {
-        rec.input("a story step's key");
-    }
+    rec.frame_cpu_ms.push(t0.elapsed().as_secs_f32() * 1000.0);
+    if app.playground_played() > played { rec.input("a story step's key"); }
     rec.awake.push(awake);
 }
 
-fn run_step_sample(
-    core: &mut crate::runtime::RuntimeCore,
-    rec: &mut Recording,
-    raster: &mut Raster,
-    pixels: Option<Pixels>,
-) {
+fn run_step_sample(core: &mut crate::runtime::RuntimeCore, rec: &mut Recording, raster: &mut Raster, pixels: Option<Pixels>) {
     let size = rec.size;
     let drawn = pixels.map(|(w, h, rgba)| Arc::new(check::raster::from_pixels(&rgba, w, h, size)));
     sample(core, rec, raster, drawn);
@@ -281,10 +256,10 @@ impl<S: 'static> Run<S> {
 }
 
 #[cfg(test)]
+mod tests;
+#[cfg(test)]
 mod loop_tests;
 #[cfg(test)]
 mod paint_tests;
 #[cfg(test)]
 mod spring_none_tests;
-#[cfg(test)]
-mod tests;

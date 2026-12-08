@@ -46,19 +46,11 @@ fn body(id: u64, markdown: bool) -> El {
     if !markdown {
         return col().w_full().h(72.0).padding(8.0).gap(4.0).children([
             text(format!("Message {id}")).key("title"),
-            text(format!("Body of message {id}, a line of text that is long enough to wrap twice"))
-                .wrap()
-                .w_full()
-                .key("body"),
+            text(format!("Body of message {id}, a line of text that is long enough to wrap twice")).wrap().w_full().key("body"),
             text(format!("{id} min ago")).key("time"),
         ]);
     }
-    let para = |n: u64| {
-        format!(
-            "Paragraph {n} of message {id}: {}",
-            "some prose with `code`, **bold** words and links to wrap ".repeat((id % 4 + 1) as usize)
-        )
-    };
+    let para = |n: u64| format!("Paragraph {n} of message {id}: {}", "some prose with `code`, **bold** words and links to wrap ".repeat((id % 4 + 1) as usize));
     col().w_full().padding(8.0).gap(6.0).children([
         text(format!("## Heading for message {id}")).key("h"),
         text(para(1)).wrap().w_full().key("p1"),
@@ -71,18 +63,11 @@ fn view(s: &Chat, _: &mut Cx<Chat>) -> El {
     let start = crate::time::now();
     let stack = col().key("rows").w_full().pt(s.pad).growth(GrowthSpec::default());
     let stack = match s.mode {
-        Mode::Memo => {
-            stack.virtualize(72.0).children(s.ids.iter().map(|&id| memo(format!("m{id}"), 0, || body(id, s.markdown))))
-        }
-        Mode::Index => stack.virtual_rows(
-            s.ids.len(),
-            72.0,
-            |s: &Chat, i| s.keys[i].as_str().into(),
-            |s: &Chat, i| {
-                BUILT.with_borrow_mut(|b| b.push(i));
-                memo(s.keys[i].as_str(), 0, || body(s.ids[i], s.markdown))
-            },
-        ),
+        Mode::Memo => stack.virtualize(72.0).children(s.ids.iter().map(|&id| memo(format!("m{id}"), 0, || body(id, s.markdown)))),
+        Mode::Index => stack.virtual_rows(s.ids.len(), 72.0, |s: &Chat, i| s.keys[i].as_str().into(), |s: &Chat, i| {
+            BUILT.with_borrow_mut(|b| b.push(i));
+            memo(s.keys[i].as_str(), 0, || body(s.ids[i], s.markdown))
+        }),
     };
     let root = col().w_full().h_full().children([
         text(format!("tick {}", s.tick)).key("counter"),
@@ -113,8 +98,7 @@ fn built() -> Vec<usize> {
 
 /// Visible rows' keys and rects.
 fn visible<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
-    rt.elements()
-        .into_iter()
+    rt.elements().into_iter()
         .filter(|e| e.visible[3] > 0.0)
         .filter_map(|e| Some((e.path.strip_prefix("#0/scroll/rows/").filter(|k| !k.contains('/'))?.to_owned(), e.rect)))
         .collect()
@@ -122,21 +106,16 @@ fn visible<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
 
 /// Rows `r{i}` of height `s[i]`, estimated at 50 points, in a 500-point viewport that starts
 /// at the top.
+#[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
 fn fixed_view(s: &Vec<u32>, _: &mut Cx<Vec<u32>>) -> El {
     col().w_full().h_full().child(
         col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                s.len(),
-                50.0,
+            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.len(), 50.0,
                 |_: &Vec<u32>, i| format!("r{i}").into(),
-                |s: &Vec<u32>, i| {
-                    memo(format!("r{i}"), s[i], || {
-                        BUILT.with_borrow_mut(|b| b.push(i));
-                        el().w_full().h(s[i] as f32)
-                    })
-                },
-            ),
-        ),
+                |s: &Vec<u32>, i| memo(format!("r{i}"), s[i], || {
+                    BUILT.with_borrow_mut(|b| b.push(i));
+                    el().w_full().h(s[i] as f32)
+                }))),
     )
 }
 
@@ -183,10 +162,7 @@ fn only_the_window_builds_and_scrolling_builds_what_comes_in() {
     assert!(top < 4600, "{top}");
     // The window is the viewport and two viewports either side; rows here are 72 points.
     let now = built();
-    assert!(
-        now.iter().all(|&i| i + 25 >= top && i <= top + 36),
-        "only rows near the viewport build: {now:?} vs top {top}"
-    );
+    assert!(now.iter().all(|&i| i + 25 >= top && i <= top + 36), "only rows near the viewport build: {now:?} vs top {top}");
 }
 
 #[test]
@@ -295,14 +271,10 @@ fn scroll_into_view_reaches_a_row_never_built() {
         rt.frame(1.0 / 120.0);
     }
     let shown = visible(&rt);
-    assert!(
-        shown.iter().any(|(k, _)| *k == rt.state.keys[10]),
-        "{:?}",
-        shown.iter().map(|(k, _)| k).collect::<Vec<_>>()
-    );
+    assert!(shown.iter().any(|(k, _)| *k == rt.state.keys[10]), "{:?}", shown.iter().map(|(k, _)| k).collect::<Vec<_>>());
     // The update's own commit, before the reveal, builds the tail it was at.
     let now = built();
-    assert!(now.iter().all(|&i| i < 60 || i >= 4900), "only rows near it build: {now:?}");
+    assert!(now.iter().all(|&i| !(60..4900).contains(&i)), "only rows near it build: {now:?}");
 }
 
 #[test]
@@ -331,10 +303,7 @@ fn scroll_into_view_lands_a_row_taller_than_its_estimate_in_one_frame() {
     let viewport = rt.elements().into_iter().find(|e| e.path == "#0/scroll").unwrap().rect;
     let (_, row) = visible(&rt).into_iter().find(|(k, _)| *k == key).expect("revealed");
     assert!(row[3] > 90.0, "taller than the 72-point estimate: {row:?}");
-    assert!(
-        row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5,
-        "{row:?} in {viewport:?}"
-    );
+    assert!(row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5, "{row:?} in {viewport:?}");
 }
 
 /// Rows shown last commit that the first measurement pass leaves out and a retry brings
@@ -353,30 +322,20 @@ fn a_retry_pass_keeps_what_the_last_commit_showed() {
     // The first pass, at 10,100, leaves out rows 180 and 181. The rows it mounts collapse,
     // which moves the reader's row up and leaves the viewport short, so a retry mounts from
     // row 162 down, 180 and 181 among them.
-    for h in &mut rt.state[182..232] {
-        *h = 1;
-    }
+    for h in &mut rt.state[182..232] { *h = 1; }
     commit(&mut rt);
     let v = &rt.commit.virtuals()["#0/scroll/rows"];
     assert_eq!(v.range.start, 162, "a retry isn't held to the per-frame budget");
     let now = built();
     assert!(!now.contains(&180) && !now.contains(&181), "their memos stay: {now:?}");
     assert!(now.len() < 120, "built {} rows", now.len());
-    assert!(
-        !rt.commit.virtual_culled().iter().any(|p| p.ends_with("/r180") || p.ends_with("/r181")),
-        "{:?}",
-        rt.commit.virtual_culled()
-    );
+    assert!(!rt.commit.virtual_culled().iter().any(|p| p.ends_with("/r180") || p.ends_with("/r181")), "{:?}", rt.commit.virtual_culled());
 }
 
 #[test]
 fn an_idle_window_mounts_all_its_overscan() {
     let mut rt = fixed(1000);
-    assert_eq!(
-        rt.commit.virtuals()["#0/scroll/rows"].range,
-        0..15,
-        "the first commit mounts the viewport and half a viewport"
-    );
+    assert_eq!(rt.commit.virtuals()["#0/scroll/rows"].range, 0..15, "the first commit mounts the viewport and half a viewport");
     until_idle(&mut rt);
     assert_eq!(rt.commit.virtuals()["#0/scroll/rows"].range, 0..30, "then the full overscan");
     rt.wheel(150.0, 250.0, -10_000.0);
@@ -390,13 +349,7 @@ fn an_idle_window_mounts_all_its_overscan() {
 /// `s.0` shows the grid; until then the body is a label.
 fn grid_view(s: &(bool, usize), _: &mut Cx<(bool, usize)>) -> El {
     let body = if s.0 {
-        col()
-            .key("scroll")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(grid_rows::<(bool, usize)>(s.1, 74.4))
+        col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(grid_rows::<(bool, usize)>(s.1, 74.4))
     } else {
         text("root").key("root")
     };
@@ -405,20 +358,15 @@ fn grid_view(s: &(bool, usize), _: &mut Cx<(bool, usize)>) -> El {
 
 /// `n` index-built rows `g{i}` that lay out at 74.4 points, estimated at `estimate`.
 fn grid_rows<S: 'static>(n: usize, estimate: f32) -> El {
-    col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-        n,
-        estimate,
+    col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(n, estimate,
         |_: &S, i| format!("g{i}").into(),
         |_: &S, i| {
-            if i == 0 {
-                PASSES.set(PASSES.get() + 1)
-            }
+            if i == 0 { PASSES.set(PASSES.get() + 1) }
             memo(format!("g{i}"), 0, || {
                 BUILT.with_borrow_mut(|b| b.push(i));
                 el().w_full().h(74.4)
             })
-        },
-    )
+        })
 }
 
 /// The viewport's rows: none missing between its top and bottom.
@@ -481,14 +429,8 @@ fn a_first_showing_estimated_short_still_fills_its_viewport() {
 #[test]
 fn a_first_showing_in_a_window_that_fits_its_content_estimates_from_max_h() {
     fn view(s: &bool, _: &mut Cx<bool>) -> El {
-        let results = s.then(|| {
-            col()
-                .key("scroll")
-                .w_full()
-                .max_h(350.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(grid_rows::<bool>(20, 74.4))
-        });
+        let results = s.then(|| col().key("scroll").w_full().max_h(350.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(grid_rows::<bool>(20, 74.4)));
         col().w_full().child(el().key("search").w_full().h(56.0)).children(results)
     }
     let mut rt = Runtime::new(false, view, (300.0, 500.0), Env::new(true, 1.0));
@@ -509,15 +451,8 @@ fn a_first_showing_in_a_window_that_fits_its_content_estimates_from_max_h() {
 #[test]
 fn a_first_showing_in_an_absolute_popover_estimates_from_its_own_max_h() {
     fn view(s: &bool, _: &mut Cx<bool>) -> El {
-        let popover = s.then(|| {
-            col()
-                .key("scroll")
-                .absolute(0.0, 32.0)
-                .w_full()
-                .max_h(300.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(grid_rows::<bool>(20, 74.4))
-        });
+        let popover = s.then(|| col().key("scroll").absolute(0.0, 32.0).w_full().max_h(300.0)
+            .scroll(ScrollSpec { stick_bottom: false }).child(grid_rows::<bool>(20, 74.4)));
         col().w_full().h_full().child(el().key("header").w_full().h(32.0).children(popover))
     }
     let mut rt = Runtime::new(false, view, (300.0, 500.0), Env::new(true, 1.0));
@@ -535,24 +470,16 @@ fn a_first_showing_in_an_absolute_popover_estimates_from_its_own_max_h() {
 fn a_first_showing_reveals_its_last_row_taller_than_estimated() {
     fn view(s: &(bool, usize), cx: &mut Cx<(bool, usize)>) -> El {
         let mut root = grid_view(s, cx);
-        if s.0 {
-            root.children[1].children[0] = grid_rows::<(bool, usize)>(s.1, 50.0)
-        }
+        if s.0 { root.children[1].children[0] = grid_rows::<(bool, usize)>(s.1, 50.0) }
         root
     }
     let mut rt = Runtime::new((false, 20), view, (300.0, 500.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        s.0 = true;
-        tx.scroll_into_view("g19")
-    });
+    rt.update(|s, tx| { s.0 = true; tx.scroll_into_view("g19") });
     rt.frame(1.0 / 120.0);
     let viewport = rt.elements().into_iter().find(|e| e.path == "#0/scroll").unwrap().rect;
     let (_, row) = visible(&rt).into_iter().find(|(k, _)| k == "g19").expect("g19 mounted");
-    assert!(
-        row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5,
-        "{row:?} in {viewport:?}"
-    );
+    assert!(row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5, "{row:?} in {viewport:?}");
     assert_covered(&rt, "revealed");
 }
 
@@ -560,33 +487,21 @@ fn a_first_showing_reveals_its_last_row_taller_than_estimated() {
 fn a_first_showing_reveals_a_row_below_its_first_window() {
     let mut rt = Runtime::new((false, 20), grid_view, (300.0, 500.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        s.0 = true;
-        tx.scroll_into_view("g16")
-    });
+    rt.update(|s, tx| { s.0 = true; tx.scroll_into_view("g16") });
     rt.frame(1.0 / 120.0);
     assert_covered(&rt, "revealed");
     let viewport = rt.elements().into_iter().find(|e| e.path == "#0/scroll").unwrap().rect;
     let (_, row) = visible(&rt).into_iter().find(|(k, _)| k == "g16").expect("revealed in the first frame");
-    assert!(
-        row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5,
-        "{row:?} in {viewport:?}"
-    );
+    assert!(row[1] >= viewport[1] - 0.5 && row[1] + row[3] <= viewport[1] + viewport[3] + 0.5, "{row:?} in {viewport:?}");
 }
 
 #[test]
 fn tooling_records_duplicate_keys_inside_a_row() {
     fn view(s: &usize, _: &mut Cx<usize>) -> El {
         col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                *s,
-                40.0,
+            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(*s, 40.0,
                 |_: &usize, i| format!("r{i}").into(),
-                |_: &usize, i| {
-                    col().child(el().key("a").h(20.0)).child(el().key(if i == 1 { "a" } else { "b" }).h(20.0))
-                },
-            ),
-        )
+                |_: &usize, i| col().child(el().key("a").h(20.0)).child(el().key(if i == 1 { "a" } else { "b" }).h(20.0))))
     }
     let mut rt = Runtime::new(4, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.commit.enable_key_warnings();
@@ -596,10 +511,7 @@ fn tooling_records_duplicate_keys_inside_a_row() {
     assert!(warnings[0].contains("duplicate sibling key \"a\" under \"scroll/rows/r1\""), "{warnings:?}");
     let mut rt = Runtime::new(4, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    assert!(
-        rt.elements().iter().any(|e| e.key.as_deref() == Some("a#dup1")),
-        "the row lays out with the duplicate renamed"
-    );
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("a#dup1")), "the row lays out with the duplicate renamed");
 }
 
 #[test]
@@ -621,10 +533,7 @@ fn duplicate_row_keys_are_renamed_instead_of_panicking() {
         let keys: Vec<_> = rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("dup")).collect();
         assert_eq!(keys, ["dup", "dup#dup1", "dup#dup2"], "indexed {indexed}");
         let warnings = rt.commit.key_warnings().unwrap();
-        assert!(
-            warnings.iter().any(|w| w.contains("duplicate virtual row key \"dup\" under \"scroll/rows\"")),
-            "{warnings:?}"
-        );
+        assert!(warnings.iter().any(|w| w.contains("duplicate virtual row key \"dup\" under \"scroll/rows\"")), "{warnings:?}");
     }
 }
 
@@ -635,14 +544,9 @@ fn rows_measure_an_aspect_fit_element_at_its_fitted_size() {
     fn view(s: &usize, _: &mut Cx<usize>) -> El {
         col().w_full().h_full().child(
             col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                    *s,
-                    50.0,
+                col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(*s, 50.0,
                     |_: &usize, i| format!("r{i}").into(),
-                    |_: &usize, _| col().w_full().child(el().key("pic").max_h(80.0).aspect_fit(2.0)),
-                ),
-            ),
-        )
+                    |_: &usize, _| col().w_full().child(el().key("pic").max_h(80.0).aspect_fit(2.0)))))
     }
     let mut rt = Runtime::new(20, view, (300.0, 500.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -674,23 +578,14 @@ fn heights_persist_for_rows_scrolled_away() {
 #[test]
 fn a_focused_field_in_a_row_scrolled_out_keeps_typing() {
     use crate::{Key, KeyEvent, TextEdit, TextStyle, text_input};
+    #[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
     fn view(s: &Vec<TextEdit>, _: &mut Cx<Vec<TextEdit>>) -> El {
-        col().key("viewport").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).clip_soft(0.0).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                s.len(),
-                40.0,
+        col().key("viewport").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).clip_soft(0.0)
+            .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.len(), 40.0,
                 // A `/` in a key doesn't lose the row.
                 |_: &Vec<TextEdit>, i| format!("row/{i}").into(),
-                |s: &Vec<TextEdit>, i| {
-                    col().size(200.0, 40.0).child(
-                        text_input(&s[i], TextStyle::new(14.0, 400.0))
-                            .key("field")
-                            .size(200.0, 40.0)
-                            .on_edit(move |s: &mut Vec<TextEdit>| &mut s[i]),
-                    )
-                },
-            ),
-        )
+                |s: &Vec<TextEdit>, i| col().size(200.0, 40.0).child(text_input(&s[i], TextStyle::new(14.0, 400.0)).key("field")
+                    .size(200.0, 40.0).on_edit(move |s: &mut Vec<TextEdit>| &mut s[i]))))
     }
     let mut state: Vec<_> = (0..1000).map(|_| TextEdit::new("")).collect();
     state[0].focused = true;
@@ -715,21 +610,14 @@ fn a_version_skips_checking_every_key_until_it_changes() {
     type S = (u32, u32, &'static str, usize);
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    s.3,
-                    20.0,
+            col().key("rows").w_full().growth(GrowthSpec::default())
+                .virtual_rows(s.3, 20.0,
                     |s: &S, i| {
                         KEYS.set(KEYS.get() + 1);
                         format!("{}{i}", s.2).into()
                     },
-                    |s: &S, i| text(format!("{} {i}", s.0)).h(20.0),
-                )
-                .virtual_rows_version(s.1),
-        )
+                    |s: &S, i| text(format!("{} {i}", s.0)).h(20.0))
+                .virtual_rows_version(s.1))
     }
     let mut rt = Runtime::new((0, 0, "a", 10_000), view, (300.0, 400.0), Env::default());
     rt.frame(0.0);
@@ -758,22 +646,15 @@ fn visible_rows_reports_range_without_committing_when_unchanged() {
     type S = (std::ops::Range<usize>, bool);
     fn view(_: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    1_000,
-                    20.0,
+            col().key("rows").w_full().growth(GrowthSpec::default())
+                .virtual_rows(1_000, 20.0,
                     |_: &S, i| format!("r{i}").into(),
-                    |_: &S, i| text(format!("row {i}")).h(20.0),
-                )
+                    |_: &S, i| text(format!("row {i}")).h(20.0))
                 .virtual_rows_version(0u32)
                 .on_visible_rows(|s: &mut S, r| {
                     s.0 = r;
                     s.1
-                }),
-        )
+                }))
     }
     let mut rt = Runtime::new((0..0, false), view, (300.0, 200.0), Env::default());
     for _ in 0..6 {
@@ -798,11 +679,7 @@ fn visible_rows_reports_range_without_committing_when_unchanged() {
 fn visible_rows_reports_rekeyed_range_same_frame_without_extra_commit() {
     const CELLS: usize = 4000;
     const LINE: f32 = 30.0;
-    struct S {
-        per: usize,
-        keys: Vec<String>,
-        report: Option<(usize, usize)>,
-    }
+    struct S { per: usize, keys: Vec<String>, report: Option<(usize, usize)> }
     impl S {
         fn rekey(&mut self) {
             self.keys = (0..CELLS.div_ceil(self.per)).map(|l| format!("line{}", l * self.per)).collect();
@@ -811,82 +688,50 @@ fn visible_rows_reports_rekeyed_range_same_frame_without_extra_commit() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().w_full().h_full().child(
             col().key("vp").w(400.0).h(500.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .key("rows")
-                    .w_full()
-                    .growth(GrowthSpec::default())
-                    .virtual_rows(
-                        s.keys.len(),
-                        LINE,
+                col().key("rows").w_full().growth(GrowthSpec::default())
+                    .virtual_rows(s.keys.len(), LINE,
                         |s: &S, i| std::borrow::Cow::Borrowed(s.keys[i].as_str()),
                         |s: &S, i| {
                             let first = i * s.per;
                             crate::row().h(LINE).w_full().children(
                                 (first..(first + s.per).min(CELLS)).map(|c| el().key(format!("c{c}")).w(20.0).h(LINE)),
                             )
-                        },
-                    )
+                        })
                     .virtual_rows_version(s.per)
                     .on_visible_rows(|s: &mut S, r| {
                         s.report = Some((r.start * s.per, (r.end * s.per).min(CELLS)));
                         false
-                    }),
-            ),
-        )
+                    })))
     }
     let mut s = S { per: 5, keys: Vec::new(), report: None };
     s.rekey();
     let mut rt = Runtime::new(s, view, (400.0, 500.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("vp", 0.0, 76.0 * LINE));
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..10 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.report, Some((380, 465)));
     let commits = rt.stats.commits;
-    rt.update(|s, _| {
-        s.per = 2;
-        s.rekey();
-    });
+    rt.update(|s, _| { s.per = 2; s.rekey(); });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.report, Some((380, 414)), "rekey reports the new range on frame 1");
     assert_eq!(rt.stats.commits, commits + 1, "returning false costs no extra commit");
 
     // A short list whose overscan fits in one commit needs no extra animating frame either.
-    struct Short {
-        version: u32,
-        count: usize,
-        report: Option<std::ops::Range<usize>>,
-    }
+    struct Short { version: u32, count: usize, report: Option<std::ops::Range<usize>> }
     fn short_view(s: &Short, _: &mut Cx<Short>) -> El {
         col().key("vp").w(200.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    s.count,
-                    20.0,
+            col().key("rows").w_full().growth(GrowthSpec::default())
+                .virtual_rows(s.count, 20.0,
                     |s: &Short, i| format!("v{}-{i}", s.version).into(),
-                    |_: &Short, i| el().h(20.0).w_full().key(format!("r{i}")),
-                )
+                    |_: &Short, i| el().h(20.0).w_full().key(format!("r{i}")))
                 .virtual_rows_version(s.version)
-                .on_visible_rows(|s: &mut Short, r| {
-                    s.report = Some(r);
-                    false
-                }),
-        )
+                .on_visible_rows(|s: &mut Short, r| { s.report = Some(r); false }))
     }
-    let mut rt =
-        Runtime::new(Short { version: 0, count: 10, report: None }, short_view, (200.0, 200.0), Env::new(false, 1.0));
+    let mut rt = Runtime::new(Short { version: 0, count: 10, report: None }, short_view, (200.0, 200.0), Env::new(false, 1.0));
     assert!(!rt.frame(0.0), "first mount with returning-false handler asks for no extra frame");
     assert_eq!(rt.state.report, Some(0..10));
     let commits = rt.stats.commits;
-    rt.update(|s, tx| {
-        s.version = 1;
-        s.count = 6;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.version = 1; s.count = 6; tx.instant(); });
     let animating = rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.report, Some(0..6));
     assert_eq!(rt.stats.commits, commits + 1);
@@ -895,10 +740,7 @@ fn visible_rows_reports_rekeyed_range_same_frame_without_extra_commit() {
 
 #[test]
 fn visible_rows_reports_first_mount_same_frame_and_keeps_follow_up_instant() {
-    struct S {
-        range: Option<std::ops::Range<usize>>,
-        commit: bool,
-    }
+    struct S { range: Option<std::ops::Range<usize>>, commit: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let hdr = match &s.range {
             Some(r) => format!("hdr-{}..{}", r.start, r.end),
@@ -907,18 +749,16 @@ fn visible_rows_reports_first_mount_same_frame_and_keeps_follow_up_instant() {
         col().w(200.0).h(240.0).children([
             el().key(hdr).h(40.0).w_full().transition(crate::Transition::opacity()),
             col().key("scroll").w(200.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .key("rows")
-                    .w_full()
-                    .growth(GrowthSpec::default())
-                    .virtual_rows(10, 20.0, |_: &S, i| format!("r{i}").into(), |_: &S, _| el().h(20.0).w_full())
+                col().key("rows").w_full().growth(GrowthSpec::default())
+                    .virtual_rows(10, 20.0,
+                        |_: &S, i| format!("r{i}").into(),
+                        |_: &S, _| el().h(20.0).w_full())
                     .virtual_rows_version(0u32)
                     .on_visible_rows(|s: &mut S, r| {
                         let changed = s.range.as_ref() != Some(&r);
                         s.range = Some(r);
                         s.commit && changed
-                    }),
-            ),
+                    })),
         ])
     }
     // Returning false delivers on frame 1 with 1 commit and no animation.
@@ -939,32 +779,21 @@ fn visible_rows_reports_first_mount_same_frame_and_keeps_follow_up_instant() {
 
 #[test]
 fn visible_rows_returning_true_updates_derived_ui_same_frame() {
-    struct S {
-        version: u32,
-        count: usize,
-        visible: std::ops::Range<usize>,
-    }
+    struct S { version: u32, count: usize, visible: std::ops::Range<usize> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().w(200.0).h(240.0).children([
             el().key(format!("hdr-{}..{}", s.visible.start, s.visible.end)).h(40.0).w_full(),
             col().key("scroll").w(200.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .key("rows")
-                    .w_full()
-                    .growth(GrowthSpec::default())
-                    .virtual_rows(
-                        s.count,
-                        20.0,
+                col().key("rows").w_full().growth(GrowthSpec::default())
+                    .virtual_rows(s.count, 20.0,
                         |s: &S, i| format!("v{}-r{i}", s.version).into(),
-                        |_: &S, _| el().h(20.0).w_full(),
-                    )
+                        |_: &S, _| el().h(20.0).w_full())
                     .virtual_rows_version(s.version)
                     .on_visible_rows(|s: &mut S, r| {
                         let changed = s.visible != r;
                         s.visible = r;
                         changed
-                    }),
-            ),
+                    })),
         ])
     }
     let mut rt = Runtime::new(S { version: 0, count: 100, visible: 0..0 }, view, (200.0, 240.0), Env::new(false, 1.0));
@@ -972,10 +801,7 @@ fn visible_rows_returning_true_updates_derived_ui_same_frame() {
     assert!(rt.find("hdr-0..10").is_some());
 
     // Rekey shrinking the list updates the derived header on the same frame.
-    rt.update(|s, _| {
-        s.version = 1;
-        s.count = 4;
-    });
+    rt.update(|s, _| { s.version = 1; s.count = 4; });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.visible, 0..4);
     assert!(rt.find("hdr-0..4").is_some(), "header reflects rekeyed range on the same frame");
@@ -993,29 +819,19 @@ fn visible_rows_returning_true_updates_derived_ui_same_frame() {
 
 #[test]
 fn visible_rows_runaway_handler_stops_under_cap_and_quiet_feedback() {
-    struct S {
-        version: u32,
-        calls: u32,
-    }
+    struct S { version: u32, calls: u32 }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w(200.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .virtual_rows(
-                    10,
-                    20.0,
+            col().key("rows").w_full().growth(GrowthSpec::default())
+                .virtual_rows(10, 20.0,
                     |s: &S, i| format!("v{}-r{i}", s.version).into(),
-                    |_: &S, _| el().h(20.0).w_full(),
-                )
+                    |_: &S, _| el().h(20.0).w_full())
                 .virtual_rows_version(s.version)
                 .on_visible_rows(|s: &mut S, _| {
                     s.version += 1;
                     s.calls += 1;
                     true
-                }),
-        )
+                }))
     }
     let mut rt = Runtime::new(S { version: 0, calls: 0 }, view, (200.0, 200.0), Env::new(false, 1.0));
     rt.motion.enable_motion_needs_cause();
@@ -1036,13 +852,10 @@ fn visible_rows_runaway_handler_stops_under_cap_and_quiet_feedback() {
 fn culled_rows_unmount_their_whole_subtree_immediately() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                500,
-                20.0,
-                |_: &(), i| format!("r{i}").into(),
-                |_: &(), i| col().h(20.0).child(col().key("cell").child(text(format!("row {i}")).key("txt"))),
-            ),
-        )
+            col().key("rows").w_full().growth(GrowthSpec::default())
+                .virtual_rows(500, 20.0,
+                    |_: &(), i| format!("r{i}").into(),
+                    |_: &(), i| col().h(20.0).child(col().key("cell").child(text(format!("row {i}")).key("txt")))))
     }
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::default());
     for _ in 0..6 {
@@ -1065,18 +878,12 @@ fn memo_rows_build_once_while_they_stay_in_the_window() {
         col().w_full().h_full().children([
             text(format!("tick {}", s.0)).key("counter"),
             col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: true }).child(
-                col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                    s.1 as usize,
-                    40.0,
+                col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.1 as usize, 40.0,
                     |_: &(u32, u32), i| format!("r{i}").into(),
-                    |_: &(u32, u32), i| {
-                        memo(format!("r{i}"), 0, || {
-                            BUILDS.set(BUILDS.get() + 1);
-                            text(format!("row {i}")).h(40.0)
-                        })
-                    },
-                ),
-            ),
+                    |_: &(u32, u32), i| memo(format!("r{i}"), 0, || {
+                        BUILDS.set(BUILDS.get() + 1);
+                        text(format!("row {i}")).h(40.0)
+                    }))),
         ])
     }
     let mut rt = Runtime::new((0, 2000), view, (300.0, 400.0), Env::default());
@@ -1141,13 +948,8 @@ fn virtual_rows_time() {
                 rt.frame(1.0 / 120.0);
                 after = after.max(start.elapsed().as_secs_f64() * 1e3);
             }
-            println!(
-                "{name} prepend 60 to 3700: {ms:6.2} ms, {} view runs ({:.2} ms), {} shaped, {} nodes; slowest frame after {after:.2} ms",
-                VIEWS.get() - views,
-                VIEW_NS.get() as f64 / 1e6,
-                rt.text.shaped - shaped,
-                rt.tree.nodes.len()
-            );
+            println!("{name} prepend 60 to 3700: {ms:6.2} ms, {} view runs ({:.2} ms), {} shaped, {} nodes; slowest frame after {after:.2} ms",
+                VIEWS.get() - views, VIEW_NS.get() as f64 / 1e6, rt.text.shaped - shaped, rt.tree.nodes.len());
         }
 
         // Reading up through history: which frames are slow, and do they shape?
@@ -1163,25 +965,36 @@ fn virtual_rows_time() {
             let us = start.elapsed().as_secs_f64() * 1e6;
             times.push(us);
             if us > 1000.0 {
-                slow.push(format!(
-                    "f{f}: {us:.0} µs, {} commits, {} views ({:.0} µs), {} shaped",
-                    rt.stats.commits - commits,
-                    VIEWS.get() - views,
-                    VIEW_NS.get() as f64 / 1e3,
-                    rt.text.shaped - shaped
-                ));
+                slow.push(format!("f{f}: {us:.0} µs, {} commits, {} views ({:.0} µs), {} shaped",
+                    rt.stats.commits - commits, VIEWS.get() - views, VIEW_NS.get() as f64 / 1e3, rt.text.shaped - shaped));
             }
         }
         times.sort_by(f64::total_cmp);
-        println!(
-            "{name} scroll 400 frames: p50 {:.0} µs, p90 {:.0} µs, max {:.0} µs; {} over 1 ms:",
-            times[200],
-            times[360],
-            times[399],
-            slow.len()
-        );
-        for s in slow.iter().take(6) {
-            println!("  {s}");
-        }
+        println!("{name} scroll 400 frames: p50 {:.0} µs, p90 {:.0} µs, max {:.0} µs; {} over 1 ms:", times[200], times[360], times[399], slow.len());
+        for s in slow.iter().take(6) { println!("  {s}"); }
     }
+}
+
+#[test]
+fn unkeyed_virtualize_warns_without_panicking() {
+    fn view(_: &usize, _: &mut Cx<usize>) -> El {
+        let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(32.0)
+            .children([el().h(40.0), el().key("__unkeyed_0").h(20.0), el().h(30.0)]);
+        col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    }
+    let mut rt = Runtime::new(0usize, view, (200.0, 200.0), Env::new(true, 1.0));
+    rt.commit.enable_key_warnings();
+    rt.frame(0.0);
+    rt.frame(0.016);
+    assert!(rt.commit.key_warnings().unwrap().iter().any(|w| w.contains("unkeyed")), "{:?}", rt.commit.key_warnings());
+}
+
+#[test]
+fn virtual_list_prefix_and_row_end_clamp_out_of_bounds() {
+    let mut v = crate::el::virtual_list::VirtualList::default();
+    v.set_estimate(20.0);
+    v.set_gap(7.0);
+    assert_eq!((v.prefix(999), v.row_end(999)), (0.0, 0.0));
+    v.set_keys(vec!["a".into(), "b".into(), "c".into()], 0, None);
+    assert_eq!((v.prefix(999), v.row_end(999)), (v.prefix(3), v.row_end(3)));
 }

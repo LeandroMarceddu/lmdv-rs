@@ -43,27 +43,29 @@ pub struct WheelEvent {
     /// Touch pan deltas reach [`El::on_wheel`] handlers only (locked to the `Began` owner) and
     /// never fall through to scroll views.
     pub touch: bool,
+    /// Raw vertical wheel line-delta notches (positive moving content down), independent of OS
+    /// scroll-lines scaling and preserved under Shift-to-horizontal re-routing and page-scroll
+    /// modes (Windows `WHEEL_PAGESCROLL`). For browser `DOM_DELTA_PAGE` events ([`Self::page`]
+    /// is `true`), holds the raw vertical page count. `None` for point-precise deltas (trackpads,
+    /// `DOM_DELTA_PIXEL`, touch pans).
+    pub ticks: Option<f32>,
+    /// Pre-shift vertical delta in view points when Shift re-routed a vertical wheel delta into
+    /// [`Self::dx`]; `None` when no Shift re-routing occurred (fall back to [`Self::dy`]). Always
+    /// in view points—never mixed with raw notch counts—and computed along the vertical axis for
+    /// page-scroll events (viewport or scroller height rather than width).
+    pub unrouted_dy: Option<f32>,
+    /// It came from a page-granularity wheel event (Windows
+    /// `SPI_GETWHEELSCROLLLINES == WHEEL_PAGESCROLL` or browser `WheelEvent.DOM_DELTA_PAGE`).
+    pub page: bool,
 }
 
 impl WheelEvent {
     /// A delta of (dx, dy) points. Hand it to [`crate::Runtime::wheel_event`] with
     /// [`WheelEvent::at`] in window points.
-    pub fn new(dx: f32, dy: f32) -> Self {
-        Self { dx, dy, ..Self::default() }
-    }
-    pub fn at(mut self, x: f32, y: f32) -> Self {
-        self.x = x;
-        self.y = y;
-        self
-    }
-    pub fn mods(mut self, mods: Mods) -> Self {
-        self.mods = mods;
-        self
-    }
-    pub fn phase(mut self, phase: GesturePhase) -> Self {
-        self.phase = phase;
-        self
-    }
+    pub fn new(dx: f32, dy: f32) -> Self { Self { dx, dy, ..Self::default() } }
+    pub fn at(mut self, x: f32, y: f32) -> Self { self.x = x; self.y = y; self }
+    pub fn mods(mut self, mods: Mods) -> Self { self.mods = mods; self }
+    pub fn phase(mut self, phase: GesturePhase) -> Self { self.phase = phase; self }
     /// Marks this event as post-lift coasting momentum (`WheelEvent::momentum`), such as macOS
     /// trackpad inertia.
     ///
@@ -74,18 +76,9 @@ impl WheelEvent {
     /// assert!(ev.momentum);
     /// assert!(!WheelEvent::new(0.0, -4.0).momentum);
     /// ```
-    pub fn momentum(mut self, momentum: bool) -> Self {
-        self.momentum = momentum;
-        self
-    }
-    pub fn precise(mut self, precise: bool) -> Self {
-        self.precise = precise;
-        self
-    }
-    pub fn notch(mut self, notch: bool) -> Self {
-        self.notch = notch;
-        self
-    }
+    pub fn momentum(mut self, momentum: bool) -> Self { self.momentum = momentum; self }
+    pub fn precise(mut self, precise: bool) -> Self { self.precise = precise; self }
+    pub fn notch(mut self, notch: bool) -> Self { self.notch = notch; self }
     /// Marks this event as a two-finger touchscreen pan delta (`WheelEvent::touch`).
     ///
     /// ```
@@ -95,10 +88,39 @@ impl WheelEvent {
     /// assert!(ev.touch);
     /// assert!(!WheelEvent::new(12.0, -8.0).touch);
     /// ```
-    pub fn touch(mut self, touch: bool) -> Self {
-        self.touch = touch;
-        self
-    }
+    pub fn touch(mut self, touch: bool) -> Self { self.touch = touch; self }
+    /// Sets raw vertical line-delta notches (`WheelEvent::ticks`).
+    ///
+    /// ```
+    /// use rune::WheelEvent;
+    ///
+    /// let ev = WheelEvent::new(-100.0, 0.0).ticks(Some(-1.0));
+    /// assert_eq!(ev.ticks, Some(-1.0));
+    /// assert_eq!(WheelEvent::new(0.0, -12.0).ticks, None);
+    /// ```
+    pub fn ticks(mut self, ticks: Option<f32>) -> Self { self.ticks = ticks; self }
+    /// Sets the pre-shift vertical delta in view points (`WheelEvent::unrouted_dy`).
+    ///
+    /// ```
+    /// use rune::WheelEvent;
+    ///
+    /// let ev = WheelEvent::new(-100.0, 0.0).unrouted_dy(Some(-100.0));
+    /// assert_eq!(ev.unrouted_dy, Some(-100.0));
+    /// assert_eq!(ev.unrouted_dy.unwrap_or(ev.dy), -100.0);
+    /// assert_eq!(WheelEvent::new(0.0, -12.0).unrouted_dy, None);
+    /// ```
+    pub fn unrouted_dy(mut self, unrouted_dy: Option<f32>) -> Self { self.unrouted_dy = unrouted_dy; self }
+    /// Marks this event as page-granularity scrolling (`WheelEvent::page`), such as Windows
+    /// `WHEEL_PAGESCROLL` or browser `DOM_DELTA_PAGE`.
+    ///
+    /// ```
+    /// use rune::WheelEvent;
+    ///
+    /// let ev = WheelEvent::new(0.0, -350.0).page(true).ticks(Some(-1.0));
+    /// assert!(ev.page);
+    /// assert!(!WheelEvent::new(0.0, -100.0).page);
+    /// ```
+    pub fn page(mut self, page: bool) -> Self { self.page = page; self }
 }
 
 /// A pinch an [`El::on_magnify`] handler sees.
@@ -122,18 +144,9 @@ pub struct MagnifyEvent {
 impl MagnifyEvent {
     /// A pinch of `delta`. Hand it to [`crate::Runtime::magnify_event`] with
     /// [`MagnifyEvent::at`] in window points.
-    pub fn new(delta: f32) -> Self {
-        Self { delta, ..Self::default() }
-    }
-    pub fn at(mut self, x: f32, y: f32) -> Self {
-        self.x = x;
-        self.y = y;
-        self
-    }
-    pub fn phase(mut self, phase: GesturePhase) -> Self {
-        self.phase = phase;
-        self
-    }
+    pub fn new(delta: f32) -> Self { Self { delta, ..Self::default() } }
+    pub fn at(mut self, x: f32, y: f32) -> Self { self.x = x; self.y = y; self }
+    pub fn phase(mut self, phase: GesturePhase) -> Self { self.phase = phase; self }
     /// Marks this event as coming from Ctrl + wheel (`MagnifyEvent::wheel`) rather than a
     /// trackpad or touchscreen pinch gesture.
     ///
@@ -144,10 +157,7 @@ impl MagnifyEvent {
     /// assert!(ev.wheel);
     /// assert!(!MagnifyEvent::new(0.2).wheel);
     /// ```
-    pub fn wheel(mut self, wheel: bool) -> Self {
-        self.wheel = wheel;
-        self
-    }
+    pub fn wheel(mut self, wheel: bool) -> Self { self.wheel = wheel; self }
 }
 
 /// A two-finger rotation an [`El::on_rotate`] handler sees.
@@ -162,18 +172,9 @@ pub struct RotateEvent {
 }
 
 impl RotateEvent {
-    pub fn new(degrees: f32) -> Self {
-        Self { degrees, ..Self::default() }
-    }
-    pub fn at(mut self, x: f32, y: f32) -> Self {
-        self.x = x;
-        self.y = y;
-        self
-    }
-    pub fn phase(mut self, phase: GesturePhase) -> Self {
-        self.phase = phase;
-        self
-    }
+    pub fn new(degrees: f32) -> Self { Self { degrees, ..Self::default() } }
+    pub fn at(mut self, x: f32, y: f32) -> Self { self.x = x; self.y = y; self }
+    pub fn phase(mut self, phase: GesturePhase) -> Self { self.phase = phase; self }
 }
 
 /// A mouse button. Only `Primary` reaches `on_press` and `on_drag` unless an element opts in to
@@ -207,11 +208,11 @@ impl PointerButton {
     }
 }
 
-type WheelFn = Rc<dyn Fn(crate::states::States<'_>, WheelEvent, &mut Tx) -> bool>;
-type MagnifyFn = Rc<dyn Fn(crate::states::States<'_>, MagnifyEvent, &mut Tx) -> bool>;
-type RotateFn = Rc<dyn Fn(crate::states::States<'_>, RotateEvent, &mut Tx) -> bool>;
-type SmartMagnifyFn = Rc<dyn Fn(crate::states::States<'_>, f32, f32, &mut Tx) -> bool>;
-type ButtonFn = Rc<dyn Fn(crate::states::States<'_>, PointerButton, &mut Tx) -> bool>;
+pub(crate) type WheelFn = Rc<dyn Fn(crate::states::States<'_>, WheelEvent, &mut Tx) -> bool>;
+pub(crate) type MagnifyFn = Rc<dyn Fn(crate::states::States<'_>, MagnifyEvent, &mut Tx) -> bool>;
+pub(crate) type RotateFn = Rc<dyn Fn(crate::states::States<'_>, RotateEvent, &mut Tx) -> bool>;
+pub(crate) type SmartMagnifyFn = Rc<dyn Fn(crate::states::States<'_>, f32, f32, &mut Tx) -> bool>;
+pub(crate) type ButtonFn = Rc<dyn Fn(crate::states::States<'_>, PointerButton, &mut Tx) -> bool>;
 
 /// An element's canvas handlers, boxed: few elements have any.
 #[derive(Clone, Default)]
@@ -256,8 +257,9 @@ impl El {
     /// change on an unphased wheel).
     ///
     /// A canvas pans with plain deltas and zooms with ⌘ (`mods.cmd`) or pinch
-    /// ([`El::on_magnify`]). Off macOS a trackpad pinch arrives as a Ctrl + wheel, which goes
-    /// to `on_magnify` when an element here has one. On a touchscreen, two-finger midpoint
+    /// ([`El::on_magnify`]). Touchpad pinches arrive as phased magnify events on macOS and
+    /// Wayland, and as Ctrl + wheel elsewhere (which also goes to `on_magnify` when an element
+    /// here has one). On a touchscreen, two-finger midpoint
     /// movement also reaches `on_wheel` with `WheelEvent::touch == true` and `precise == true`
     /// (handler-only, locked to the `Began` owner, never falling through to scroll views),
     /// emitted before [`El::on_magnify`] and [`El::on_rotate`] on the same move so pan and zoom
@@ -474,9 +476,7 @@ impl Tx {
     /// a middle click on the link; in [`El::on_middle_press`], `Middle`; in [`El::on_button`],
     /// the extra button that was pressed; in [`El::on_any_press`], the button that went down.
     /// Other handlers see `Primary`.
-    pub fn button(&self) -> PointerButton {
-        self.button
-    }
+    pub fn button(&self) -> PointerButton { self.button }
 }
 
 #[cfg(test)]

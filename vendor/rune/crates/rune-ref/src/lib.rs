@@ -87,7 +87,8 @@ impl Scene {
             return Err("invalid atlas or primitive count".into());
         }
         let color = |c: &[f32; 4]| {
-            c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)) && c[..3].iter().all(|v| *v <= c[3])
+            c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+                && c[..3].iter().all(|v| *v <= c[3])
         };
         if !color(&self.clear) {
             return Err("clear must be premultiplied linear RGBA".into());
@@ -99,13 +100,9 @@ impl Scene {
                 if layer_depth == MAX_LAYER_DEPTH || p.params[2] != 0.0 {
                     return Err(format!("unsupported layer {} ({})", p.node, p.source));
                 }
-                if !matches!(p.params[0], 0.0 | 1.0)
-                    || !matches!(p.params[3], 0.0 | 1.0)
-                    || (p.params[3] == 1.0
-                        && p.radii
-                            .iter()
-                            .chain(p.uv.iter())
-                            .any(|v| !v.is_finite() || !(0.0..=65535.0).contains(v) || v.fract() != 0.0))
+                if !matches!(p.params[0], 0.0 | 1.0) || !matches!(p.params[3], 0.0 | 1.0)
+                    || (p.params[3] == 1.0 && p.radii.iter().chain(p.uv.iter())
+                        .any(|v| !v.is_finite() || !(0.0..=65535.0).contains(v) || v.fract() != 0.0))
                 {
                     return Err(format!("invalid layer {} ({})", p.node, p.source));
                 }
@@ -159,7 +156,9 @@ impl Scene {
                 || (p.params[1] == 1.0 && p.uv[2] > 0.0 && p.uv[3] <= 0.0)
                 || (p.params[1] == 4.0 && !color(&p.uv))
                 || (p.params[1] == 10.0 && (p.uv[0] <= 0.0 || p.uv[1] <= 0.0))
-                || (p.params[1] == 11.0 && (p.uv[2] < 0.0 || p.uv[3] < 0.0 || (p.uv[2] > 0.0) != (p.uv[3] > 0.0)))
+                // Kind 11 is radial (`uv[2] > 0`, `uv[3] > 0`) or angled linear (`uv[2] == 0`,
+                // `uv[3]` = signed `El::slant` tangent); conic (`uv[2] < 0`) is unimplemented.
+                || (p.params[1] == 11.0 && (p.uv[2] < 0.0 || (p.uv[2] > 0.0 && p.uv[3] <= 0.0)))
                 || (p.params[1] == 2.0 && (p.params[3] <= 0.0 || p.uv.iter().any(|v| *v < 0.0)))
             {
                 return Err(format!("invalid primitive {} ({})", p.node, p.source));
@@ -183,7 +182,12 @@ impl Frame {
     pub fn new(width: u32, height: u32, provenance: bool) -> Self {
         assert!(width > 0 && height > 0 && width <= 4096 && height <= 4096);
         let n = width as usize * height as usize;
-        Self { width, height, rgba: vec![0; n * 4], owners: provenance.then(|| vec![None; n]) }
+        Self {
+            width,
+            height,
+            rgba: vec![0; n * 4],
+            owners: provenance.then(|| vec![None; n]),
+        }
     }
 
     /// No allocations after Frame construction unless isolated/cached layers are present. Scene must pass validate().
@@ -282,10 +286,7 @@ impl Frame {
                             scope.child_ctx,
                             layer_additive,
                         );
-                        let turn = p
-                            .turn
-                            .filter(|t| t[0] != 0.0)
-                            .map(|[a, px, py]| (a, libm::sinf(a), libm::cosf(a), [px, py]));
+                        let turn = p.turn.filter(|t| t[0] != 0.0).map(|[a, px, py]| (a, libm::sinf(a), libm::cosf(a), [px, py]));
                         let (x0, y0, x1, y1) = match turn {
                             Some((angle, _, _, pivot)) => {
                                 let quad = layer::turned_bounds(
@@ -359,8 +360,7 @@ impl Frame {
                                         (color, owner)
                                     }
                                     None => {
-                                        let l_at = (((oy + y as i32 - ly) as u32) * lw + ((ox + x as i32 - lx) as u32))
-                                            as usize;
+                                        let l_at = (((oy + y as i32 - ly) as u32) * lw + ((ox + x as i32 - lx) as u32)) as usize;
                                         let c = layer_buf[l_at];
                                         let color = if layer_additive { c.map(|v| v.clamp(0.0, 1.0)) } else { c };
                                         let owner = layer_owners.as_ref().and_then(|l_ids| l_ids[l_at]);
@@ -508,8 +508,19 @@ pub struct PixelBlame {
 /// Strict per-channel gate; no outlier allowance, no average that hides a bad edge.
 pub fn compare(scene: &Scene, cpu: &Frame, gpu: &[u8], tolerance: u8) -> Difference {
     assert_eq!(cpu.rgba.len(), gpu.len());
-    let mut diff = Difference { max_channel: 0, outlier_pixels: 0, first: None };
-    for (at, (a, b)) in cpu.rgba.as_chunks::<4>().0.iter().zip(gpu.as_chunks::<4>().0).enumerate() {
+    let mut diff = Difference {
+        max_channel: 0,
+        outlier_pixels: 0,
+        first: None,
+    };
+    for (at, (a, b)) in cpu
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(gpu.as_chunks::<4>().0)
+        .enumerate()
+    {
         let d = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         diff.max_channel = diff.max_channel.max(d);
         if d <= tolerance {

@@ -19,9 +19,9 @@ use std::time::Duration;
 
 use motion_bento_chaos::hud::{Readout, Replay};
 use motion_bento_chaos::look::{Springs, color, grid};
+use motion_bento_chaos::stress::Wall;
 use motion_bento_chaos::model::SCENES;
 use motion_bento_chaos::schedule::START;
-use motion_bento_chaos::stress::Wall;
 use motion_bento_chaos::{Action, Config, Meter, Model, Player, script_json};
 use rune::{AppSpec, Cx, El, FrameOutcome, Key, KeyEvent, Live, Tx, col, el, memo, row, spacer, text};
 use rune_kit::{Kit, RollingText};
@@ -287,23 +287,11 @@ fn header(s: &State) -> El {
         .border(1.0, c(color::EDGE))
         .motion(spring(s.springs.layout))
         .child(el().size(10.0, 10.0).radius(5.0).fill(c(mood)).motion(spring(s.springs.morph)))
-        .child(
-            RollingText::new("head-scene", SCENES[s.m.scene])
-                .value(s.m.scene as f64)
-                .font(font(13.0, 560.0))
-                .color(c(color::TEXT))
-                .build(k),
-        );
+        .child(RollingText::new("head-scene", SCENES[s.m.scene]).value(s.m.scene as f64).font(font(13.0, 560.0)).color(c(color::TEXT)).build(k));
     let events = row()
         .gap(6.0)
         .center_y()
-        .child(
-            RollingText::new("events", s.m.events.to_string())
-                .value(s.m.events as f64)
-                .font(nums(13.0, 600.0))
-                .color(c(color::TEXT))
-                .build(k),
-        )
+        .child(RollingText::new("events", s.m.events.to_string()).value(s.m.events as f64).font(nums(13.0, 600.0)).color(c(color::TEXT)).build(k))
         .child(caption("events"));
     row()
         .w_full()
@@ -372,12 +360,8 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .gap(grid::GAP)
                 .child(memo("mixer", m.faders.map(f32::to_bits), || tiles_mid::mixer(s, k)))
                 .child(memo("xy", m.puck.map(f32::to_bits), || tiles_mid::xy(s, k)))
-                .child(memo("queue", m.queue.iter().map(|c| (c.id, c.track)).collect::<Vec<_>>(), || {
-                    tiles_mid::queue(s, k)
-                }))
-                .child(memo("feed", m.feed.iter().map(|f| (f.id, f.kind, f.minute)).collect::<Vec<_>>(), || {
-                    tiles_mid::feed(s, k)
-                })),
+                .child(memo("queue", m.queue.iter().map(|c| (c.id, c.track)).collect::<Vec<_>>(), || tiles_mid::queue(s, k)))
+                .child(memo("feed", m.feed.iter().map(|f| (f.id, f.kind, f.minute)).collect::<Vec<_>>(), || tiles_mid::feed(s, k))),
         )
         .child(dock::dock(s, k));
     if s.hud {
@@ -423,24 +407,27 @@ fn main() {
         min_size: Some((grid::WIDTH, grid::HEIGHT)),
         ..AppSpec::new("Motion bento", (grid::WIDTH, grid::HEIGHT), State::new, view)
     };
-    let mut app = rune::App::new(spec).args(rest.into_iter().skip(1)).on_close(on_close).on_frame_encoded(|f| {
-        let (FrameOutcome::Drawn, Some(start)) = (f.outcome(), f.started()) else { return };
-        let build = f.update_ms().unwrap_or(0.0);
-        let work = build + f.encode_ms().unwrap_or(0.0);
-        METER.with(|m| {
-            if let Some(m) = m.borrow_mut().as_mut() {
-                if let Some(hz) = f.refresh_hz() {
-                    m.set_refresh(hz);
+    let mut app = rune::App::new(spec)
+        .args(rest.into_iter().skip(1))
+        .on_close(on_close)
+        .on_frame_encoded(|f| {
+            let (FrameOutcome::Drawn, Some(start)) = (f.outcome(), f.started()) else { return };
+            let build = f.update_ms().unwrap_or(0.0);
+            let work = build + f.encode_ms().unwrap_or(0.0);
+            METER.with(|m| {
+                if let Some(m) = m.borrow_mut().as_mut() {
+                    if let Some(hz) = f.refresh_hz() {
+                        m.set_refresh(hz);
+                    }
+                    m.frame_with_build(start, work, build);
                 }
-                m.frame_with_build(start, work, build);
-            }
+            });
+            PRESENT.with(|p| {
+                if let Some(p) = p.borrow_mut().as_mut() {
+                    p.record_encoded(f.seq(), f.at(), f.presents_at());
+                }
+            });
         });
-        PRESENT.with(|p| {
-            if let Some(p) = p.borrow_mut().as_mut() {
-                p.record_encoded(f.seq(), f.at(), f.presents_at());
-            }
-        });
-    });
     if present_times {
         app = app.on_frame_presented(|p| {
             PRESENT.with(|t| {

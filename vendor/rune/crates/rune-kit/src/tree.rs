@@ -48,33 +48,24 @@ use std::cmp::Ordering;
 use rune::{KeyEvent, Tx};
 
 mod file_tree;
-mod meta;
 mod view;
 
+#[cfg(test)]
+mod leading_tests;
 #[cfg(test)]
 mod tests;
 
 pub use file_tree::{FileNode, FileTree, file_icon, natural_cmp};
+pub use rune_headless::tree::{TreeKey, TreeRow};
 pub use view::{Tree, TreeItem, TreeStyle};
 
-use meta::TreeMeta;
-
-/// What a key did to a [`TreeModel`] ([`TreeModel::key`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TreeKey {
-    /// Not a tree key; it goes on to the window.
-    Ignored,
-    /// It moved the cursor, the selection or a folder.
-    Handled,
-    /// Return or Space on a leaf row: the app opens this id.
-    Open(String),
-}
+use rune_headless::tree::TreeState;
 
 /// An outline's nodes, open folders, selection and keyboard cursor, kept in the app's state and
 /// drawn by [`Tree`]. Nodes are keyed by string ids unique across the tree (a file tree uses
 /// paths). Mutating methods take `&mut self`; the visible rows are worked out on the next read.
 pub struct TreeModel<T> {
-    meta: TreeMeta,
+    meta: TreeState,
     data: Vec<T>,
 }
 
@@ -86,7 +77,7 @@ impl<T> Default for TreeModel<T> {
 
 impl<T> TreeModel<T> {
     pub fn new() -> TreeModel<T> {
-        TreeModel { meta: TreeMeta::new(), data: Vec::new() }
+        TreeModel { meta: TreeState::new(), data: Vec::new() }
     }
 
     /// The tree's element key (`"tree"` by default). Its rows are keyed by id inside it, and
@@ -146,31 +137,15 @@ impl<T> TreeModel<T> {
         self.data.clear();
     }
 
-    pub fn len(&self) -> usize {
-        self.meta.len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.meta.is_empty()
-    }
-    pub fn contains(&self, id: &str) -> bool {
-        self.meta.contains(id)
-    }
-    pub fn get(&self, id: &str) -> Option<&T> {
-        self.meta.index_of(id).map(|i| &self.data[i])
-    }
-    pub fn get_mut(&mut self, id: &str) -> Option<&mut T> {
-        self.meta.index_of(id).map(|i| &mut self.data[i])
-    }
-    pub fn parent(&self, id: &str) -> Option<&str> {
-        self.meta.parent(id)
-    }
+    pub fn len(&self) -> usize { self.meta.len() }
+    pub fn is_empty(&self) -> bool { self.meta.is_empty() }
+    pub fn contains(&self, id: &str) -> bool { self.meta.contains(id) }
+    pub fn get(&self, id: &str) -> Option<&T> { self.meta.index_of(id).map(|i| &self.data[i]) }
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut T> { self.meta.index_of(id).map(|i| &mut self.data[i]) }
+    pub fn parent(&self, id: &str) -> Option<&str> { self.meta.parent(id) }
     /// `id`'s children in order, or the top-level nodes for `None`.
-    pub fn children(&self, id: Option<&str>) -> impl Iterator<Item = &str> {
-        self.meta.children(id)
-    }
-    pub fn has_children(&self, id: &str) -> bool {
-        self.meta.has_children(id)
-    }
+    pub fn children(&self, id: Option<&str>) -> impl Iterator<Item = &str> { self.meta.children(id) }
+    pub fn has_children(&self, id: &str) -> bool { self.meta.has_children(id) }
     /// Marks `id` as a branch (`true`) or leaf (`false`) when it has no children. A node with
     /// children remains a branch even if `branch` is `false`.
     ///
@@ -182,9 +157,7 @@ impl<T> TreeModel<T> {
     /// tree.set_branch("empty", true);
     /// assert!(tree.is_branch("empty"));
     /// ```
-    pub fn set_branch(&mut self, id: &str, branch: bool) {
-        self.meta.set_branch(id, branch);
-    }
+    pub fn set_branch(&mut self, id: &str, branch: bool) { self.meta.set_branch(id, branch); }
     /// Whether `id` is a branch: marked as one with [`Self::insert_branch`] or
     /// [`Self::set_branch`], or having children.
     ///
@@ -197,13 +170,9 @@ impl<T> TreeModel<T> {
     /// assert!(tree.is_branch("dir"));
     /// assert!(!tree.is_branch("file"));
     /// ```
-    pub fn is_branch(&self, id: &str) -> bool {
-        self.meta.is_branch(id)
-    }
+    pub fn is_branch(&self, id: &str) -> bool { self.meta.is_branch(id) }
     /// 0 at the top level.
-    pub fn depth(&self, id: &str) -> Option<u32> {
-        self.meta.depth(id)
-    }
+    pub fn depth(&self, id: &str) -> Option<u32> { self.meta.depth(id) }
     /// The data of `id` and everything under it, depth first.
     pub fn subtree<'a>(&'a self, id: &str) -> impl Iterator<Item = &'a T> + 'a {
         self.meta.subtree_indices(id).map(|i| &self.data[i])
@@ -217,66 +186,36 @@ impl<T> TreeModel<T> {
 
     /// Whether `id` shows its children. Under a filter, folders leading to a match show open
     /// unless closed since.
-    pub fn is_expanded(&self, id: &str) -> bool {
-        self.meta.is_expanded(id)
-    }
-    pub fn set_expanded(&mut self, id: &str, open: bool) {
-        self.meta.set_expanded(id, open);
-    }
-    pub fn toggle(&mut self, id: &str) {
-        self.meta.toggle(id);
-    }
-    pub fn expand_all(&mut self) {
-        self.meta.expand_all();
-    }
-    pub fn collapse_all(&mut self) {
-        self.meta.collapse_all();
-    }
+    pub fn is_expanded(&self, id: &str) -> bool { self.meta.is_expanded(id) }
+    pub fn set_expanded(&mut self, id: &str, open: bool) { self.meta.set_expanded(id, open); }
+    pub fn toggle(&mut self, id: &str) { self.meta.toggle(id); }
+    pub fn expand_all(&mut self) { self.meta.expand_all(); }
+    pub fn collapse_all(&mut self) { self.meta.collapse_all(); }
     /// Opens every folder above `id`, so its row shows.
-    pub fn expand_to(&mut self, id: &str) {
-        self.meta.expand_to(id);
-    }
+    pub fn expand_to(&mut self, id: &str) { self.meta.expand_to(id); }
 
     /// Selected ids in tree order.
-    pub fn selected(&self) -> impl Iterator<Item = &str> {
-        self.meta.selected()
-    }
-    pub fn is_selected(&self, id: &str) -> bool {
-        self.meta.is_selected(id)
-    }
+    pub fn selected(&self) -> impl Iterator<Item = &str> { self.meta.selected() }
+    pub fn is_selected(&self, id: &str) -> bool { self.meta.is_selected(id) }
     /// The keyboard cursor's row: where the arrows move from (the selected row unless Shift or
     /// Cmd made more).
-    pub fn cursor(&self) -> Option<&str> {
-        self.meta.cursor()
-    }
-    pub fn clear_selection(&mut self) {
-        self.meta.clear_selection();
-    }
+    pub fn cursor(&self) -> Option<&str> { self.meta.cursor() }
+    pub fn clear_selection(&mut self) { self.meta.clear_selection(); }
     /// Selects `id` alone and puts the cursor on it.
-    pub fn select(&mut self, id: &str) {
-        self.meta.select(id);
-    }
+    pub fn select(&mut self, id: &str) { self.meta.select(id); }
     /// Adds `id` to the selection or takes it out (a multi-select tree; otherwise it selects
     /// `id` alone or clears it).
-    pub fn set_selected(&mut self, id: &str, on: bool) {
-        self.meta.set_selected(id, on);
-    }
+    pub fn set_selected(&mut self, id: &str, on: bool) { self.meta.set_selected(id, on); }
     /// Selects the visible rows from the anchor (the last row clicked or moved to without
     /// Shift) to `id`, as Shift-click does.
-    pub fn select_range(&mut self, id: &str) {
-        self.meta.select_range(id);
-    }
+    pub fn select_range(&mut self, id: &str) { self.meta.select_range(id); }
     /// A click on `id`'s row with `mods` held: it selects the row alone, or with Shift extends
     /// the selection to it and with Cmd adds or removes it (a multi-select tree). Returns
     /// whether it was a plain click.
-    pub fn click(&mut self, id: &str, mods: rune::Mods) -> bool {
-        self.meta.click(id, mods)
-    }
+    pub fn click(&mut self, id: &str, mods: rune::Mods) -> bool { self.meta.click(id, mods) }
     /// Opens the folders above `id`, selects it alone and scrolls its row into view, as a tree
     /// following an editor does. Returns false when `id` isn't in the tree.
-    pub fn reveal(&mut self, id: &str, tx: &mut Tx) -> bool {
-        self.meta.reveal(id, tx)
-    }
+    pub fn reveal(&mut self, id: &str, tx: &mut Tx) -> bool { self.meta.reveal(id, tx) }
 
     /// Shows only the nodes `keep` matches, with the folders that lead to them (open), as a
     /// file tree's search does. A folder that matches shows without the children that don't.
@@ -284,30 +223,18 @@ impl<T> TreeModel<T> {
         let data = &self.data;
         self.meta.filter(&|i| keep(&data[i]));
     }
-    pub fn clear_filter(&mut self) {
-        self.meta.clear_filter();
-    }
-    pub fn is_filtering(&self) -> bool {
-        self.meta.is_filtering()
-    }
+    pub fn clear_filter(&mut self) { self.meta.clear_filter(); }
+    pub fn is_filtering(&self) -> bool { self.meta.is_filtering() }
     /// Whether the filter matched `id` itself (not just a folder leading to a match); true for
     /// every node without a filter.
-    pub fn is_match(&self, id: &str) -> bool {
-        self.meta.is_match(id)
-    }
+    pub fn is_match(&self, id: &str) -> bool { self.meta.is_match(id) }
 
     /// How many rows show.
-    pub fn visible_len(&self) -> usize {
-        self.meta.visible_len()
-    }
+    pub fn visible_len(&self) -> usize { self.meta.visible_len() }
     /// The id of visible row `row`.
-    pub fn visible_id(&self, row: usize) -> Option<&str> {
-        self.meta.visible_id(row)
-    }
+    pub fn visible_id(&self, row: usize) -> Option<&str> { self.meta.visible_id(row) }
     /// The row `id` shows at, if it shows.
-    pub fn visible_row(&self, id: &str) -> Option<usize> {
-        self.meta.visible_row(id)
-    }
+    pub fn visible_row(&self, id: &str) -> Option<usize> { self.meta.visible_row(id) }
     /// Visible row `row`'s data and state, for drawing it.
     pub fn row(&self, row: usize) -> Option<(&T, TreeRow<'_>)> {
         let (i, state) = self.meta.row(row)?;
@@ -328,34 +255,4 @@ impl<T> TreeModel<T> {
     }
 }
 
-/// A row's state as the tree draws it.
-#[derive(Clone, Copy, Debug)]
-pub struct TreeRow<'a> {
-    pub id: &'a str,
-    /// 0 at the top level.
-    pub depth: u32,
-    /// `Some(open)` for a branch (a node marked as a branch or with children; under a filter,
-    /// one with shown children), `None` for a leaf.
-    pub expanded: Option<bool>,
-    pub selected: bool,
-    /// The keyboard cursor is on it.
-    pub cursor: bool,
-    /// A filter matched it (false without a filter).
-    pub matched: bool,
-    multi: bool,
-}
 
-impl TreeRow<'_> {
-    /// A row's state for drawing a [`TreeItem`] outside a [`Tree`] (a sidebar, say).
-    pub fn new(id: &str, depth: u32) -> TreeRow<'_> {
-        TreeRow { id, depth, expanded: None, selected: false, cursor: false, matched: false, multi: false }
-    }
-    pub fn expanded(mut self, open: Option<bool>) -> Self {
-        self.expanded = open;
-        self
-    }
-    pub fn selected(mut self, on: bool) -> Self {
-        self.selected = on;
-        self
-    }
-}

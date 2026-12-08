@@ -52,31 +52,21 @@ impl Dev {
 
     /// `ScrollState::pin`: writing nothing when it already follows its bottom.
     fn pin(&mut self) {
-        if self.mode != DevMode::Pinned {
-            self.write(DevMode::Pinned);
-        }
+        if self.mode != DevMode::Pinned { self.write(DevMode::Pinned); }
     }
 
     fn halt(&mut self) {
-        if self.mode != DevMode::Pinned {
-            self.write(DevMode::Rest);
-        }
+        if self.mode != DevMode::Pinned { self.write(DevMode::Rest); }
     }
 
     fn unpin(&mut self) {
-        if self.mode == DevMode::Pinned {
-            self.write(DevMode::Rest);
-        }
+        if self.mode == DevMode::Pinned { self.write(DevMode::Rest); }
     }
 
     /// `ScrollState::land`: a pinned end stays as it is, and `stick` short-circuits the
     /// comparison with the offset and its max.
     fn land(&mut self, offset: f64, max: f64, stick: bool) {
-        if stick && offset >= max - 0.5 {
-            self.pin()
-        } else {
-            self.write(DevMode::Rest);
-        }
+        if stick && offset >= max - 0.5 { self.pin() } else { self.write(DevMode::Rest); }
     }
 }
 
@@ -117,10 +107,7 @@ fn walk(acts: &[Act]) {
     for (i, act) in acts.iter().enumerate() {
         dev.writes = 0;
         match act {
-            Act::Moved => {
-                st.moved();
-                dev.direct = true;
-            }
+            Act::Moved => { st.moved(); dev.direct = true; }
             Act::Hold => {
                 let _ = step(&mut st.mode, Event::Hold);
                 dev.scrolling = true;
@@ -134,18 +121,9 @@ fn walk(acts: &[Act]) {
                 dev.source = merge_source(dev.source, source);
                 dev.direct = false;
             }
-            Act::Still => {
-                let _ = step(&mut st.mode, Event::Still);
-                dev.scrolling = false;
-            }
-            Act::Growth(moving) => {
-                let _ = step(&mut st.mode, Event::Growth { moving: *moving });
-                dev.growth(*moving);
-            }
-            Act::Step { x_v } => {
-                let _ = step(&mut st.mode, Event::Step { x_v: *x_v });
-                dev.step(*x_v);
-            }
+            Act::Still => { let _ = step(&mut st.mode, Event::Still); dev.scrolling = false; }
+            Act::Growth(moving) => { let _ = step(&mut st.mode, Event::Growth { moving: *moving }); dev.growth(*moving); }
+            Act::Step { x_v } => { let _ = step(&mut st.mode, Event::Step { x_v: *x_v }); dev.step(*x_v); }
             Act::Laid(has) => {
                 let end = has.then_some(120.0);
                 let _ = step(&mut st.mode, Event::Laid(end));
@@ -162,36 +140,18 @@ fn walk(acts: &[Act]) {
                 };
                 assert_eq!(effects, expected, "{acts:?}, event {i}: the take");
             }
-            Act::Rest => {
-                st.mode = st.mode.to_rest();
-                dev.write(DevMode::Rest);
-            }
-            Act::Halt => {
-                st.halt();
-                dev.halt();
-            }
-            Act::Pin => {
-                st.pin();
-                dev.pin();
-            }
-            Act::Unpin => {
-                st.unpin();
-                dev.unpin();
-            }
+            Act::Rest => { st.mode = st.mode.to_rest(); dev.write(DevMode::Rest); }
+            Act::Halt => { st.halt(); dev.halt(); }
+            Act::Pin => { st.pin(); dev.pin(); }
+            Act::Unpin => { st.unpin(); dev.unpin(); }
             Act::Land { offset, max, stick } => {
                 st.offset = *offset;
                 st.max = *max;
                 st.land(*stick);
                 dev.land(*offset, *max, *stick);
             }
-            Act::Momentum(v) => {
-                st.mode = st.mode.to_momentum(*v);
-                dev.write(DevMode::Momentum(*v));
-            }
-            Act::Glide => {
-                st.mode = st.mode.to_glide(2.0, GlideTo::Bottom);
-                dev.write(DevMode::Glide(2.0));
-            }
+            Act::Momentum(v) => { st.mode = st.mode.to_momentum(*v); dev.write(DevMode::Momentum(*v)); }
+            Act::Glide => { st.mode = st.mode.to_glide(2.0, GlideTo::Bottom); dev.write(DevMode::Glide(2.0)); }
         }
         let at = format!("{acts:?}, event {i} ({act:?})");
         assert_eq!(st.mode.hand().direct, dev.direct, "direct: {at}");
@@ -210,27 +170,12 @@ fn walk(acts: &[Act]) {
 #[test]
 fn the_latches_match_devs_fields_over_every_order() {
     let acts = [
-        Act::Moved,
-        Act::Hold,
-        Act::Coast(true),
-        Act::Coast(false),
-        Act::Still,
-        Act::Growth(true),
-        Act::Growth(false),
-        Act::Step { x_v: 4.0 },
-        Act::Step { x_v: 0.0 },
-        Act::Laid(true),
-        Act::Laid(false),
-        Act::Take,
-        Act::Rest,
-        Act::Halt,
-        Act::Pin,
-        Act::Unpin,
-        Act::Land { offset: 100.0, max: 100.0, stick: true },
-        Act::Land { offset: 0.0, max: 100.0, stick: true },
-        Act::Land { offset: 100.0, max: 100.0, stick: false },
-        Act::Momentum(2.0),
-        Act::Glide,
+        Act::Moved, Act::Hold, Act::Coast(true), Act::Coast(false), Act::Still,
+        Act::Growth(true), Act::Growth(false), Act::Step { x_v: 4.0 }, Act::Step { x_v: 0.0 },
+        Act::Laid(true), Act::Laid(false), Act::Take, Act::Rest, Act::Halt, Act::Pin,
+        Act::Unpin, Act::Land { offset: 100.0, max: 100.0, stick: true },
+        Act::Land { offset: 0.0, max: 100.0, stick: true }, Act::Land { offset: 100.0, max: 100.0, stick: false },
+        Act::Momentum(2.0), Act::Glide,
     ];
     for len in 0..=4 {
         walk_all(&acts, len, &mut Vec::new());
@@ -289,19 +234,11 @@ fn a_motion_change_keeps_the_hands_latches() {
     let _ = step(&mut mode, Event::Moved);
     let _ = step(&mut mode, Event::Source(crate::ScrollSource::EdgeReturn));
     let _ = step(&mut mode, Event::Laid(Some(300.0)));
-    for changed in [mode.to_glide(1.0, GlideTo::Offset(40.0)), mode.to_momentum(2.0), mode.to_pinned(), mode.to_rest()]
-    {
-        assert!(
-            changed.hand().direct
-                && changed.hand().source == crate::ScrollSource::EdgeReturn
-                && changed.hand().laid == Some(300.0),
-            "{changed:?}"
-        );
+    for changed in [mode.to_glide(1.0, GlideTo::Offset(40.0)), mode.to_momentum(2.0), mode.to_pinned(), mode.to_rest()] {
+        assert!(changed.hand().direct && changed.hand().source == crate::ScrollSource::EdgeReturn && changed.hand().laid == Some(300.0), "{changed:?}");
         mode = changed;
     }
-    assert!(
-        mode.hand().direct && mode.hand().source == crate::ScrollSource::EdgeReturn && mode.hand().laid == Some(300.0)
-    );
+    assert!(mode.hand().direct && mode.hand().source == crate::ScrollSource::EdgeReturn && mode.hand().laid == Some(300.0));
 }
 
 /// Multiple scroll causes in one frame collapse by priority:

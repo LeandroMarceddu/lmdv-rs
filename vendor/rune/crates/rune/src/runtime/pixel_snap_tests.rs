@@ -155,13 +155,8 @@ fn an_opted_out_element_paints_its_exact_offset() {
 fn a_moving_element_glides_and_lands_snapped() {
     fn view(down: &bool, _: &mut Cx<bool>) -> El {
         let y = if *down { 10.3 } else { 0.0 };
-        el().size(40.0, 40.0).child(
-            el().size(10.0, 10.0)
-                .absolute(1.15, 1.15)
-                .offset(0.0, y)
-                .offset_motion(Spring::new(0.4, 0.0))
-                .fill(Color::WHITE),
-        )
+        el().size(40.0, 40.0)
+            .child(el().size(10.0, 10.0).absolute(1.15, 1.15).offset(0.0, y).offset_motion(Spring::new(0.4, 0.0)).fill(Color::WHITE))
     }
     let mut rt = Runtime::new(false, view, (40.0, 40.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -196,8 +191,7 @@ fn text_keeps_its_place_against_its_fill() {
         let mut rt = Runtime::new(y, view, (80.0, 40.0), Env::new(true, 2.0));
         rt.frame(0.0);
         let fill = fills(&rt)[0];
-        let glyph =
-            rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).map(|i| i.rect[1]).fold(f32::MAX, f32::min);
+        let glyph = rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).map(|i| i.rect[1]).fold(f32::MAX, f32::min);
         assert!(glyph < f32::MAX, "draws glyphs");
         (glyph, fill[1])
     };
@@ -217,10 +211,7 @@ fn text_keeps_its_place_against_its_fill() {
 #[test]
 fn scrolled_rows_stay_crisp_and_keep_their_spacing() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(40.0, 60.0)
-            .gap(1.1)
-            .scroll(crate::el::ScrollSpec { stick_bottom: false })
+        col().size(40.0, 60.0).gap(1.1).scroll(crate::el::ScrollSpec { stick_bottom: false })
             .children((0..20).map(|i| el().key(format!("r{i}")).size(20.0, 7.3).fill(Color::WHITE)))
     }
     let mut rt = Runtime::new((), view, (40.0, 60.0), Env::new(true, 2.0));
@@ -243,13 +234,8 @@ fn scrolled_rows_stay_crisp_and_keep_their_spacing() {
 fn a_scale_settling_at_one_lands_snapped_without_a_jump() {
     fn view(big: &bool, _: &mut Cx<bool>) -> El {
         let k = if *big { 1.0 } else { 0.8 };
-        el().size(60.0, 60.0).child(
-            el().size(20.3, 20.3)
-                .absolute(10.15, 10.15)
-                .scale(k)
-                .scale_motion(Spring::new(0.4, 0.0))
-                .fill(Color::WHITE),
-        )
+        el().size(60.0, 60.0)
+            .child(el().size(20.3, 20.3).absolute(10.15, 10.15).scale(k).scale_motion(Spring::new(0.4, 0.0)).fill(Color::WHITE))
     }
     let mut rt = Runtime::new(false, view, (60.0, 60.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -278,9 +264,7 @@ fn a_trailing_child_holds_its_place_against_a_widening_parent() {
     fn view(wide: &bool, _: &mut Cx<bool>) -> El {
         let w = if *wide { 50.7 } else { 30.3 };
         el().size(80.0, 20.0).child(
-            el().size(w, 12.0)
-                .absolute(3.15, 2.0)
-                .fill(Color::WHITE.mix(Color::BLACK, 0.5))
+            el().size(w, 12.0).absolute(3.15, 2.0).fill(Color::WHITE.mix(Color::BLACK, 0.5))
                 .child(el().size(6.0, 6.0).absolute(w - 9.15, 3.0).ride_trailing().fill(Color::WHITE)),
         )
     }
@@ -309,15 +293,10 @@ fn a_trailing_child_holds_its_place_against_a_widening_parent() {
 
 /// A zoomed canvas (`El::scale`) with boxes at fractional places, snapping or not.
 fn canvas(st: &(f32, bool), _: &mut Cx<(f32, bool)>) -> El {
-    let boxes =
-        (0..4).map(|i| el().size(17.3, 11.1).absolute(3.3 + i as f32 * 21.7, 5.45 + i as f32 * 9.2).fill(Color::WHITE));
+    let boxes = (0..4).map(|i| el().size(17.3, 11.1).absolute(3.3 + i as f32 * 21.7, 5.45 + i as f32 * 9.2).fill(Color::WHITE));
     el().size(160.0, 120.0).child(
-        el().size(100.3, 70.15)
-            .absolute(20.15, 15.3)
-            .scale(st.0)
-            .pixel_snap(st.1)
-            .fill(Color::WHITE.mix(Color::BLACK, 0.5))
-            .children(boxes),
+        el().size(100.3, 70.15).absolute(20.15, 15.3).scale(st.0).pixel_snap(st.1)
+            .fill(Color::WHITE.mix(Color::BLACK, 0.5)).children(boxes),
     )
 }
 
@@ -362,10 +341,12 @@ fn a_zoom_draws_exact_while_it_moves_and_eases_onto_the_grid() {
         exact.frame(1.0 / 120.0);
         let (a, b) = (edges(&fills(&snapped)), edges(&fills(&exact)));
         // Once each box has moved a pixel, the zoom draws at its exact sub-pixel edges.
+        // Snapped mode still quantizes `Presented::rect` and `r_exact` on the 1/64 px grid before
+        // and after scaling (`(1 + zoom) / 128 < 1/32`), while `pixel_snap(false)` is unquantized.
         if (8..=30).contains(&k) {
-            assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1.0 / 64.0), "frame {k}: {a:?} vs {b:?}");
+            assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1.0 / 32.0), "frame {k}: {a:?} vs {b:?}");
         }
-        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 0.5 + 1.0 / 64.0), "frame {k}: {a:?} vs {b:?}");
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= 0.5 + 1.0 / 32.0), "frame {k}: {a:?} vs {b:?}");
         frames.push((a, asks));
     }
     // Held still, it eases onto whole pixels within a few frames and then stops asking for them.
@@ -387,11 +368,7 @@ fn a_scale_spring_glides_exact_and_lands_snapped() {
     fn view(big: &bool, _: &mut Cx<bool>) -> El {
         let k = if *big { 1.37 } else { 1.0 };
         el().size(160.0, 120.0).child(
-            el().size(60.3, 40.15)
-                .absolute(40.15, 35.3)
-                .scale(k)
-                .scale_motion(Spring::new(0.4, 0.0))
-                .fill(Color::WHITE)
+            el().size(60.3, 40.15).absolute(40.15, 35.3).scale(k).scale_motion(Spring::new(0.4, 0.0)).fill(Color::WHITE)
                 .child(el().size(17.3, 11.1).absolute(13.3, 9.45).fill(Color::BLACK)),
         )
     }
@@ -433,29 +410,16 @@ const CANVAS: [f32; 4] = [20.15, 15.3, 100.3, 70.15];
 
 fn anchored(st: &Anchored, _: &mut Cx<Anchored>) -> El {
     let spots = [(41.3, 29.45), (45.85, 31.2), (3.3, 5.45), (70.1, 48.35), (12.6, 50.9), (0.0, 0.0)];
-    let boxes =
-        |dx: f32, dy: f32| spots.map(|(x, y)| el().size(17.3, 11.1).absolute(x + dx, y + dy).fill(Color::WHITE));
+    let boxes = |dx: f32, dy: f32| spots.map(|(x, y)| el().size(17.3, 11.1).absolute(x + dx, y + dy).fill(Color::WHITE));
     let [cx, cy, cw, ch] = CANVAS;
     let mut root = el().size(160.0, 120.0).child(
-        el().size(cw, ch)
-            .absolute(cx, cy)
-            .scale(st.zoom)
-            .origin(st.origin[0], st.origin[1])
-            .pixel_snap(st.snap)
-            .children(boxes(0.0, 0.0)),
+        el().size(cw, ch).absolute(cx, cy).scale(st.zoom).origin(st.origin[0], st.origin[1]).pixel_snap(st.snap).children(boxes(0.0, 0.0)),
     );
     if st.overlay {
         // Scaled about (80, 60) and shifted so it maps a point the way the canvas does.
         let pivot = [cx + cw * st.origin[0], cy + ch * st.origin[1]];
         let off = [(pivot[0] - 80.0) * (1.0 - st.zoom), (pivot[1] - 60.0) * (1.0 - st.zoom)];
-        root = root.child(
-            el().size(160.0, 120.0)
-                .absolute(0.0, 0.0)
-                .scale(st.zoom)
-                .offset(off[0], off[1])
-                .pixel_snap(st.snap)
-                .children(boxes(cx, cy)),
-        );
+        root = root.child(el().size(160.0, 120.0).absolute(0.0, 0.0).scale(st.zoom).offset(off[0], off[1]).pixel_snap(st.snap).children(boxes(cx, cy)));
     }
     root
 }
@@ -478,12 +442,7 @@ fn pinch(rts: &mut [&mut Runtime<Anchored>], k: usize) {
 #[test]
 fn outlines_on_a_layer_anchored_elsewhere_stay_on_the_art() {
     for origin in [[0.5, 0.5], [0.0, 0.0], [0.41, 0.62], [3.0, -2.0]] {
-        let mut rt = Runtime::new(
-            Anchored { zoom: 1.2, snap: true, origin, overlay: true },
-            anchored,
-            (160.0, 120.0),
-            Env::new(true, 2.0),
-        );
+        let mut rt = Runtime::new(Anchored { zoom: 1.2, snap: true, origin, overlay: true }, anchored, (160.0, 120.0), Env::new(true, 2.0));
         rt.frame(0.0);
         for k in 1..=80 {
             pinch(&mut [&mut rt], k);
@@ -504,8 +463,7 @@ fn outlines_on_a_layer_anchored_elsewhere_stay_on_the_art() {
 /// `offset` points below its rest.
 fn knob(&(y, offset): &(f32, f32), _: &mut Cx<(f32, f32)>) -> El {
     let knob = el().size(26.0, 16.0).absolute(2.0, 2.0).offset(0.0, offset).offset_motion(Spring::new(0.4, 0.0));
-    el().size(80.0, 60.0)
-        .child(el().size(44.0, 20.0).absolute(3.0, y).fill(Color::BLACK).child(knob.fill(Color::WHITE)))
+    el().size(80.0, 60.0).child(el().size(44.0, 20.0).absolute(3.0, y).fill(Color::BLACK).child(knob.fill(Color::WHITE)))
 }
 
 /// The gaps above and below the knob in its track (device px).
@@ -538,12 +496,10 @@ fn a_centred_knob_keeps_even_gaps_at_fractional_scales() {
 fn a_centred_knob_draws_even_gaps_in_device_pixels_at_1_25x() {
     // Where an app's Small switch sat: the track 559.25 pt down is 699.0625 px, as 11.25 pt is.
     let Some(rgba) = render((11.25, 0.0), knob, 80, 60, 1.25) else { return };
-    let column: Vec<[u8; 4]> = (0..75)
-        .map(|y| {
-            let i = (y * 100 + 22) * 4;
-            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-        })
-        .collect();
+    let column: Vec<[u8; 4]> = (0..75).map(|y| {
+        let i = (y * 100 + 22) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+    }).collect();
     let track: Vec<usize> = (0..75).filter(|&y| column[y][3] == 255).collect();
     let knob: Vec<usize> = (0..75).filter(|&y| column[y][0] == 255).collect();
     assert!(column.iter().all(|p| p[3] == 0 || p[3] == 255), "hard edges: {column:?}");
@@ -556,9 +512,7 @@ fn an_unpainted_parent_leaves_a_centred_child_its_size() {
     // Nothing shows the gaps to a parent that paints nothing, so the child keeps its own
     // rounding: 20 pt is 25 px at 1.25× wherever it sits.
     fn view(y: &f32, _: &mut Cx<f32>) -> El {
-        el().size(80.0, 60.0).child(
-            el().size(44.0, 22.0).absolute(3.0, *y).child(el().size(44.0, 20.0).absolute(0.0, 1.0).fill(Color::WHITE)),
-        )
+        el().size(80.0, 60.0).child(el().size(44.0, 22.0).absolute(3.0, *y).child(el().size(44.0, 20.0).absolute(0.0, 1.0).fill(Color::WHITE)))
     }
     for k in 0..16 {
         let y = 10.0 + k as f32 / 16.0;
@@ -623,8 +577,7 @@ fn a_knob_keeps_even_gaps_while_its_track_slides() {
 /// A 16 pt knob centred in a track `h` points tall, growing around the knob's centre.
 fn growing(h: &f32, _: &mut Cx<f32>) -> El {
     let knob = el().size(26.0, 16.0).absolute(2.0, (h - 16.0) / 2.0).fill(Color::WHITE);
-    el().size(80.0, 60.0)
-        .child(el().size(44.0, *h).absolute(3.0, 11.25 - (h - 20.0) / 2.0).fill(Color::BLACK).child(knob))
+    el().size(80.0, 60.0).child(el().size(44.0, *h).absolute(3.0, 11.25 - (h - 20.0) / 2.0).fill(Color::BLACK).child(knob))
 }
 
 #[test]
@@ -661,3 +614,209 @@ fn settles_without_a_jump(rt: &Runtime<f32>, knobs: &[[f32; 4]], start: [f32; 4]
     assert!(above == below && f.iter().flatten().all(|&v| whole(v)), "{f:?}");
     assert_ne!(edges(&start), edges(knobs.last().unwrap()), "the knob's rounding changes");
 }
+
+#[test]
+fn pixel_snap_false_emits_exact_unquantized_box_pixels_and_shape_coords() {
+    use crate::render::{KIND_IMAGE, KIND_SEGMENT, KIND_TRIANGLE};
+    use crate::{Live, Pixels, Shape, SurfaceFit, canvas};
+
+    struct St {
+        snap: bool,
+        box_rect: Live<[f32; 4]>,
+        sq_img_rect: Live<[f32; 4]>,
+        wide_img_rect: Live<[f32; 4]>,
+        shape_rect: Live<[f32; 4]>,
+        sq_px: Pixels,
+        wide_px: Pixels,
+    }
+
+    const TRI: [[f32; 2]; 3] = [[1.13, 2.37], [20.41, 3.89], [10.17, 18.63]];
+    const SEG: [[f32; 2]; 2] = [[0.73, 1.19], [15.43, 9.81]];
+    const SRECT: [f32; 4] = [2.17, 3.29, 11.41, 7.63];
+
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let shape = Shape::new()
+            .fill(TRI, Color::WHITE)
+            .stroke(SEG, 1.5, Color::WHITE)
+            .rect(SRECT, Color::WHITE);
+        el().size(200.0, 200.0).pixel_snap(st.snap)
+            .child(el().key("box").absolute(0.0, 0.0).size(48.0, 48.0).live_rect(&st.box_rect).fill(Color::WHITE))
+            .child(
+                el().key("sq_img")
+                    .absolute(0.0, 0.0)
+                    .size(48.0, 48.0)
+                    .live_rect(&st.sq_img_rect)
+                    .pixels_fit(&st.sq_px, SurfaceFit::Fit),
+            )
+            .child(
+                el().key("wide_img")
+                    .absolute(0.0, 0.0)
+                    .size(48.0, 48.0)
+                    .live_rect(&st.wide_img_rect)
+                    .pixels_fit(&st.wide_px, SurfaceFit::Fit),
+            )
+            .child(canvas(shape).key("shape").absolute(0.0, 0.0).size(48.0, 48.0).live_rect(&st.shape_rect))
+    }
+
+    // 48.0049 is within 1/32 px of layout width 48.0 at every tested scale, exercising the
+    // sub-quantum clamp bypass in paint/build.rs as well as exact_rect, fit_in, and push_shape.
+    let base = [12.3456f32, 4.7891, 48.0049, 48.0049];
+    let near = |a: f32, b: f32, label: &str| {
+        assert!((a - b).abs() < 1e-4, "{label}: got {a}, expected {b} (diff {})", (a - b).abs());
+    };
+
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let sq_px = Pixels::new();
+        sq_px.set(64, 64, vec![255; 64 * 64 * 4]);
+        let wide_px = Pixels::new();
+        wide_px.set(100, 50, vec![255; 100 * 50 * 4]);
+
+        let mut rt = Runtime::new(
+            St {
+                snap: false,
+                box_rect: Live::new(base),
+                sq_img_rect: Live::new(base),
+                wide_img_rect: Live::new(base),
+                shape_rect: Live::new(base),
+                sq_px,
+                wide_px,
+            },
+            view,
+            (200.0, 200.0),
+            Env::new(true, scale),
+        );
+        rt.frame(0.0);
+
+        let rects: Vec<[f32; 4]> = rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && i.fill[3] > 0.0).map(|i| i.rect).collect();
+        let imgs: Vec<[f32; 4]> = rt.instances.iter().filter(|i| i.params[1] == KIND_IMAGE).map(|i| i.rect).collect();
+        let tris: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == KIND_TRIANGLE).collect();
+        let segs: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == KIND_SEGMENT).collect();
+
+        assert_eq!(rects.len(), 2, "scale {scale}: box fill + shape Op::Rect");
+        assert_eq!(imgs.len(), 2, "scale {scale}: square + wide Pixels");
+        assert_eq!(tris.len(), 1, "scale {scale}: shape triangle");
+        assert_eq!(segs.len(), 1, "scale {scale}: shape stroke segment");
+
+        // 1. Box KIND_RECT matches exact coord * scale.
+        for k in 0..4 {
+            near(rects[0][k], base[k] * scale, &format!("scale {scale} box rect[{k}]"));
+        }
+        // 2. Shape Op::Rect matches exact (base + local) * scale.
+        let want_srect = [
+            (base[0] + SRECT[0]) * scale,
+            (base[1] + SRECT[1]) * scale,
+            SRECT[2] * scale,
+            SRECT[3] * scale,
+        ];
+        for k in 0..4 {
+            near(rects[1][k], want_srect[k], &format!("scale {scale} shape Op::Rect[{k}]"));
+        }
+        // 3. Square and non-square Pixels (SurfaceFit::Fit) emit exact fractional rects.
+        for k in 0..4 {
+            near(imgs[0][k], base[k] * scale, &format!("scale {scale} square Pixels[{k}]"));
+        }
+        let wide_h = base[2] * scale * 0.5;
+        let want_wide = [
+            base[0] * scale,
+            base[1] * scale + (base[3] * scale - wide_h) * 0.5,
+            base[2] * scale,
+            wide_h,
+        ];
+        for k in 0..4 {
+            near(imgs[1][k], want_wide[k], &format!("scale {scale} wide Pixels[{k}]"));
+        }
+        // 4. Shape triangle vertices (radii = [ax, ay, bx, by], uv = [cx, cy, 0, 0]) are exact.
+        let t = tris[0];
+        let got_verts = [[t.radii[0], t.radii[1]], [t.radii[2], t.radii[3]], [t.uv[0], t.uv[1]]];
+        for (vi, &p) in TRI.iter().enumerate() {
+            near(got_verts[vi][0], (base[0] + p[0]) * scale, &format!("scale {scale} tri v{vi}.x"));
+            near(got_verts[vi][1], (base[1] + p[1]) * scale, &format!("scale {scale} tri v{vi}.y"));
+        }
+        // 5. Shape stroke endpoints (radii = [ax, ay, bx, by]) are exact.
+        let seg = segs[0];
+        near(seg.radii[0], (base[0] + SEG[0][0]) * scale, &format!("scale {scale} seg a.x"));
+        near(seg.radii[1], (base[1] + SEG[0][1]) * scale, &format!("scale {scale} seg a.y"));
+        near(seg.radii[2], (base[0] + SEG[1][0]) * scale, &format!("scale {scale} seg b.x"));
+        near(seg.radii[3], (base[1] + SEG[1][1]) * scale, &format!("scale {scale} seg b.y"));
+
+        // 6. Sweep sub-quantum increments (+0.0037 pt < 1/64 px at 1x/1.5x): zero stair-stepping.
+        let step = 0.0037f32;
+        let mut prev_box_x = rects[0][0];
+        let mut prev_img_x = imgs[0][0];
+        let mut prev_tri_x = got_verts[0][0];
+        for frame in 1..=16 {
+            let cur = [
+                base[0] + step * frame as f32,
+                base[1] + step * frame as f32,
+                base[2] + step * frame as f32,
+                base[3] + step * frame as f32,
+            ];
+            rt.state.box_rect.set(cur);
+            rt.state.sq_img_rect.set(cur);
+            rt.state.wide_img_rect.set(cur);
+            rt.state.shape_rect.set(cur);
+            rt.frame(1.0 / 120.0);
+
+            let bx = rt.instances.iter().find(|i| i.params[1] == KIND_RECT && i.fill[3] > 0.0).unwrap().rect[0];
+            let ix = rt.instances.iter().find(|i| i.params[1] == KIND_IMAGE).unwrap().rect[0];
+            let tx = rt.instances.iter().find(|i| i.params[1] == KIND_TRIANGLE).unwrap().radii[0];
+            near(bx - prev_box_x, step * scale, &format!("scale {scale} frame {frame} box step"));
+            near(ix - prev_img_x, step * scale, &format!("scale {scale} frame {frame} img step"));
+            near(tx - prev_tri_x, step * scale, &format!("scale {scale} frame {frame} tri step"));
+            (prev_box_x, prev_img_x, prev_tri_x) = (bx, ix, tx);
+        }
+    }
+}
+
+#[test]
+fn pixel_snap_true_preserves_default_snapping_for_box_pixels_and_shape() {
+    use crate::render::{KIND_IMAGE, KIND_TRIANGLE};
+    use crate::{Live, Pixels, Shape, SurfaceFit, canvas};
+
+    struct St {
+        rect: Live<[f32; 4]>,
+        px: Pixels,
+    }
+
+    const TRI: [[f32; 2]; 3] = [[1.13, 2.37], [20.41, 3.89], [10.17, 18.63]];
+
+    fn view(st: &St, _: &mut Cx<St>) -> El {
+        let shape = Shape::new()
+            .fill(TRI, Color::WHITE)
+            .rect([2.17, 3.29, 11.41, 7.63], Color::WHITE);
+        el().size(200.0, 200.0)
+            .child(el().key("box").absolute(0.0, 0.0).size(48.0, 48.0).live_rect(&st.rect).fill(Color::WHITE))
+            .child(
+                el().key("img")
+                    .absolute(0.0, 0.0)
+                    .size(48.0, 48.0)
+                    .live_rect(&st.rect)
+                    .pixels_fit(&st.px, SurfaceFit::Fit),
+            )
+            .child(canvas(shape).key("shape").absolute(0.0, 0.0).size(48.0, 48.0).live_rect(&st.rect))
+    }
+
+    let frac = [10.13f32, 20.37, 48.0049, 48.0049];
+    for scale in [1.0f32, 1.5, 2.0] {
+        let px = Pixels::new();
+        px.set(100, 50, vec![255; 100 * 50 * 4]);
+        let mut rt = Runtime::new(St { rect: Live::new(frac), px }, view, (200.0, 200.0), Env::new(true, scale));
+        rt.frame(0.0);
+
+        let rects: Vec<[f32; 4]> = rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && i.fill[3] > 0.0).map(|i| i.rect).collect();
+        let img = rt.instances.iter().find(|i| i.params[1] == KIND_IMAGE).unwrap().rect;
+        let tri = rt.instances.iter().find(|i| i.params[1] == KIND_TRIANGLE).unwrap();
+
+        assert_eq!(rects.len(), 2);
+        // Box fill and shape Op::Rect land on whole device pixels.
+        assert!(rects[0].iter().all(|&v| whole(v)), "scale {scale}: box not snapped: {:?}", rects[0]);
+        assert!(rects[1].iter().all(|&v| whole(v)), "scale {scale}: shape Op::Rect not snapped: {:?}", rects[1]);
+        // Resting Pixels under pixel_snap(true) snaps onto whole device pixels.
+        assert!(img.iter().all(|&v| whole(v)), "scale {scale}: Pixels not snapped: {img:?}");
+        // Resting shape triangle vertices stay quantized to 1/64 device px (PaintKeep invariant).
+        for v in [tri.radii[0], tri.radii[1], tri.radii[2], tri.radii[3], tri.uv[0], tri.uv[1]] {
+            assert_eq!(v, (v * 64.0).round() / 64.0, "scale {scale}: triangle vertex not 1/64-quantized: {v}");
+        }
+    }
+}
+

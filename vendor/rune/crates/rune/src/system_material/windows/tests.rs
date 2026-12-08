@@ -14,6 +14,7 @@ fn base_inputs() -> MaterialInputs {
         window_backdrop: WindowBackdrop::None,
         mode: Mode::Synced,
         has_handover: true,
+        composition_topmost: false,
         effects: EffectsPolicy::ENABLED,
     }
 }
@@ -71,6 +72,7 @@ impl FakeSeam {
     fn push(&self, call: Call) {
         self.log.borrow_mut().push(call);
     }
+
 }
 
 impl WindowsMaterialSeam for FakeSeam {
@@ -166,60 +168,25 @@ fn eligibility_matrix_requires_all_preconditions() {
     assert!(!eligible(MaterialInputs { transparent: false, ..ok }), "opaque windows rejected");
     assert!(!eligible(MaterialInputs { build: None, ..ok }), "unknown build rejected");
     assert!(!eligible(MaterialInputs { build: Some(21999), ..ok }), "Windows 10 / pre-22000 rejected");
-    assert!(
-        !eligible(MaterialInputs { swapchain: wgpu::Dx12SwapchainKind::DxgiFromHwnd, ..ok }),
-        "DxgiFromHwnd rejected"
-    );
+    assert!(!eligible(MaterialInputs { swapchain: wgpu::Dx12SwapchainKind::DxgiFromHwnd, ..ok }), "DxgiFromHwnd rejected");
     assert!(!eligible(MaterialInputs { alpha_mode: None, ..ok }), "unconfigured surface rejected");
-    assert!(
-        !eligible(MaterialInputs { alpha_mode: Some(wgpu::CompositeAlphaMode::Opaque), ..ok }),
-        "opaque alpha rejected"
-    );
-    assert!(
-        !eligible(MaterialInputs { alpha_mode: Some(wgpu::CompositeAlphaMode::PostMultiplied), ..ok }),
-        "post-multiplied rejected"
-    );
+    assert!(!eligible(MaterialInputs { alpha_mode: Some(wgpu::CompositeAlphaMode::Opaque), ..ok }), "opaque alpha rejected");
+    assert!(!eligible(MaterialInputs { alpha_mode: Some(wgpu::CompositeAlphaMode::PostMultiplied), ..ok }), "post-multiplied rejected");
     assert!(!eligible(MaterialInputs { cpu_painter: true, ..ok }), "CPU painter rejected");
-    assert!(
-        !eligible(MaterialInputs { renderer_kind: crate::RendererKind::Cpu, ..ok }),
-        "CPU renderer overlay rejected"
-    );
+    assert!(!eligible(MaterialInputs { renderer_kind: crate::RendererKind::Cpu, ..ok }), "CPU renderer overlay rejected");
     assert!(!eligible(MaterialInputs { device_type: None, ..ok }), "missing GPU rejected");
-    assert!(
-        !eligible(MaterialInputs { device_type: Some(wgpu::DeviceType::Cpu), ..ok }),
-        "WARP software adapter rejected"
-    );
+    assert!(!eligible(MaterialInputs { device_type: Some(wgpu::DeviceType::Cpu), ..ok }), "WARP software adapter rejected");
     assert!(!eligible(MaterialInputs { window_backdrop: WindowBackdrop::Mica, ..ok }), "active Mica rejected");
     assert!(!eligible(MaterialInputs { window_backdrop: WindowBackdrop::MicaAlt, ..ok }), "active MicaAlt rejected");
     assert!(!eligible(MaterialInputs { window_backdrop: WindowBackdrop::Acrylic, ..ok }), "active Acrylic rejected");
     assert!(!eligible(MaterialInputs { mode: Mode::Off, ..ok }), "RUNE_SYSTEM_MATERIAL=off rejected");
     assert!(!eligible(MaterialInputs { has_handover: false, ..ok }), "missing Handover rejected");
-    assert!(
-        !eligible(MaterialInputs {
-            effects: EffectsPolicy { advanced_effects: false, ..EffectsPolicy::ENABLED },
-            ..ok
-        }),
-        "Transparency effects off rejected"
-    );
-    assert!(
-        !eligible(MaterialInputs { effects: EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED }, ..ok }),
-        "Battery/Energy Saver on rejected"
-    );
-    assert!(
-        !eligible(MaterialInputs {
-            effects: EffectsPolicy { composition_effects: false, ..EffectsPolicy::ENABLED },
-            ..ok
-        }),
-        "unsupported/slow CompositionCapabilities rejected"
-    );
-    assert!(
-        !eligible(MaterialInputs { effects: EffectsPolicy { high_contrast: true, ..EffectsPolicy::ENABLED }, ..ok }),
-        "High Contrast rejected"
-    );
-    assert!(
-        !eligible(MaterialInputs { effects: EffectsPolicy { remote_session: true, ..EffectsPolicy::ENABLED }, ..ok }),
-        "Remote Desktop session rejected"
-    );
+    assert!(!eligible(MaterialInputs { composition_topmost: true, ..ok }), "composition_topmost disables built-in system materials");
+    assert!(!eligible(MaterialInputs { effects: EffectsPolicy { advanced_effects: false, ..EffectsPolicy::ENABLED }, ..ok }), "Transparency effects off rejected");
+    assert!(!eligible(MaterialInputs { effects: EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED }, ..ok }), "Battery/Energy Saver on rejected");
+    assert!(!eligible(MaterialInputs { effects: EffectsPolicy { composition_effects: false, ..EffectsPolicy::ENABLED }, ..ok }), "unsupported/slow CompositionCapabilities rejected");
+    assert!(!eligible(MaterialInputs { effects: EffectsPolicy { high_contrast: true, ..EffectsPolicy::ENABLED }, ..ok }), "High Contrast rejected");
+    assert!(!eligible(MaterialInputs { effects: EffectsPolicy { remote_session: true, ..EffectsPolicy::ENABLED }, ..ok }), "Remote Desktop session rejected");
 }
 
 #[test]
@@ -304,20 +271,23 @@ fn activation_sequence_visual_updates_dedup_and_teardown_on_empty() {
     assert!(ctrl.update(Some(hwnd), base_inputs(), true, &mut seam));
     assert!(ctrl.native());
     assert_eq!(ctrl.state(), State::Active { hwnd });
-    assert_eq!(
-        seam.calls(),
-        vec![Call::SetHandoverTopmost(hwnd, true), Call::CreateTarget(hwnd), Call::SetHostBackdropBrush(hwnd, true),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::SetHandoverTopmost(hwnd, true),
+        Call::CreateTarget(hwnd),
+        Call::SetHostBackdropBrush(hwnd, true),
+    ]);
     seam.clear();
 
     // Present runs BEFORE CreateVisual / UpdateVisual / Commit so DWM never commits ahead of Present.
     let pill = draw(10, SystemMaterial::Popover, [250.0, 16.0, 220.0, 48.0], 24.0, 0.95);
     assert!(present_frame(&mut ctrl, &[pill], true, &mut seam));
     let expected_spec = VisualSpec::from_draw(pill, ClipKind::Rectangle, TintMode::Acrylic, true);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::Present, Call::CreateVisual(0), Call::UpdateVisual(0, expected_spec), Call::Commit,]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::Present,
+        Call::CreateVisual(0),
+        Call::UpdateVisual(0, expected_spec),
+        Call::Commit,
+    ]);
     seam.clear();
 
     // Steady-state next frame with identical rect presents with zero visual update or commit calls.
@@ -329,24 +299,22 @@ fn activation_sequence_visual_updates_dedup_and_teardown_on_empty() {
     // Springing next frame presents first, then updates only the changed slot and commits.
     let moved = draw(10, SystemMaterial::Popover, [210.0, 16.0, 300.0, 64.0], 28.0, 1.0);
     assert!(present_frame(&mut ctrl, &[moved], true, &mut seam));
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::Present,
-            Call::UpdateVisual(0, VisualSpec::from_draw(moved, ClipKind::Rectangle, TintMode::Acrylic, true)),
-            Call::Commit,
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::Present,
+        Call::UpdateVisual(0, VisualSpec::from_draw(moved, ClipKind::Rectangle, TintMode::Acrylic, true)),
+        Call::Commit,
+    ]);
     seam.clear();
 
     // Last material unmounts: exact teardown order frees DesktopWindowTarget before returning Handover.
     assert!(!ctrl.update(Some(hwnd), base_inputs(), false, &mut seam));
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     assert!(!seam.handover_topmost);
     assert!(!seam.target_open);
 }
@@ -364,48 +332,39 @@ fn slot_reuse_hiding_pruning_cap_and_diagnostic_clip_tint() {
     let b = draw(2, SystemMaterial::Popover, [120.0, 0.0, 100.0, 40.0], 20.0, 1.0);
     let c = draw(3, SystemMaterial::Popover, [240.0, 0.0, 100.0, 40.0], 20.0, 1.0);
     assert!(present_frame(&mut ctrl, &[a, b, c], true, &mut seam));
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::Present,
-            Call::CreateVisual(0),
-            Call::UpdateVisual(0, VisualSpec::from_draw(a, ClipKind::Geometric, TintMode::Flat, true)),
-            Call::CreateVisual(1),
-            Call::UpdateVisual(1, VisualSpec::from_draw(b, ClipKind::Geometric, TintMode::Flat, true)),
-            Call::CreateVisual(2),
-            Call::UpdateVisual(2, VisualSpec::from_draw(c, ClipKind::Geometric, TintMode::Flat, true)),
-            Call::Commit,
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::Present,
+        Call::CreateVisual(0),
+        Call::UpdateVisual(0, VisualSpec::from_draw(a, ClipKind::Geometric, TintMode::Flat, true)),
+        Call::CreateVisual(1),
+        Call::UpdateVisual(1, VisualSpec::from_draw(b, ClipKind::Geometric, TintMode::Flat, true)),
+        Call::CreateVisual(2),
+        Call::UpdateVisual(2, VisualSpec::from_draw(c, ClipKind::Geometric, TintMode::Flat, true)),
+        Call::Commit,
+    ]);
     seam.clear();
 
     // Drop two of three Popover elements: both hide, and one excess spare is pruned (at most 1 spare kept).
     assert!(present_frame(&mut ctrl, &[b], false, &mut seam));
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::Present,
-            // b kept its own slot 1; dark->light changed its subtle tint color.
-            Call::UpdateVisual(1, VisualSpec::from_draw(b, ClipKind::Geometric, TintMode::Flat, false)),
-            Call::HideVisual(0),
-            Call::HideVisual(2),
-            Call::RemoveVisual(2),
-            Call::Commit,
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::Present,
+        // b kept its own slot 1; dark->light changed its subtle tint color.
+        Call::UpdateVisual(1, VisualSpec::from_draw(b, ClipKind::Geometric, TintMode::Flat, false)),
+        Call::HideVisual(0),
+        Call::HideVisual(2),
+        Call::RemoveVisual(2),
+        Call::Commit,
+    ]);
     seam.clear();
 
     // Adding a new Popover reuses the kept spare slot 0 without creating a new visual.
     let d = draw(4, SystemMaterial::Popover, [10.0, 10.0, 80.0, 40.0], 16.0, 0.8);
     assert!(present_frame(&mut ctrl, &[b, d], false, &mut seam));
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::Present,
-            Call::UpdateVisual(0, VisualSpec::from_draw(d, ClipKind::Geometric, TintMode::Flat, false)),
-            Call::Commit,
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::Present,
+        Call::UpdateVisual(0, VisualSpec::from_draw(d, ClipKind::Geometric, TintMode::Flat, false)),
+        Call::Commit,
+    ]);
     seam.clear();
 
     // Cap enforcement: more than MAX_NATIVE_MATERIALS_CAP draws never creates more than CAP visuals.
@@ -432,10 +391,11 @@ fn ineligibility_while_mounted_tears_down_and_requests_fallback_rebuild() {
     assert!(ctrl.update(Some(hwnd), mica, true, &mut seam));
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
 }
 
 #[test]
@@ -445,22 +405,18 @@ fn teardown_on_window_close_and_device_loss_recovery() {
     let hwnd = 0x4004;
 
     assert!(ctrl.update(Some(hwnd), base_inputs(), true, &mut seam));
-    assert!(present_frame(
-        &mut ctrl,
-        &[draw(1, SystemMaterial::Glass, [0.0, 0.0, 50.0, 50.0], 10.0, 1.0)],
-        true,
-        &mut seam
-    ));
+    assert!(present_frame(&mut ctrl, &[draw(1, SystemMaterial::Glass, [0.0, 0.0, 50.0, 50.0], 10.0, 1.0)], true, &mut seam));
     seam.clear();
 
     // Device loss tears down cleanly and returns Handover to topmost = false.
     ctrl.on_device_loss(&mut seam);
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     seam.clear();
 
     // If replacement GPU is WARP software, stays inactive with zero calls.
@@ -477,10 +433,11 @@ fn teardown_on_window_close_and_device_loss_recovery() {
     ctrl.teardown(&mut seam);
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
 }
 
 #[test]
@@ -504,15 +461,12 @@ fn activation_and_present_failures_roll_back_and_latch_per_hwnd() {
     let mut seam = FakeSeam::failing(FailAt::CreateTarget);
     assert!(!ctrl.update(Some(hwnd), base_inputs(), true, &mut seam));
     assert_eq!(ctrl.state(), State::Failed { hwnd });
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::SetHandoverTopmost(hwnd, true),
-            Call::CreateTarget(hwnd),
-            Call::DestroyTarget,
-            Call::SetHandoverTopmost(hwnd, false),
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::SetHandoverTopmost(hwnd, true),
+        Call::CreateTarget(hwnd),
+        Call::DestroyTarget,
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     assert!(!seam.handover_topmost);
 
     // 3. Failure on DWMWA_USE_HOSTBACKDROPBRUSH=true rolls back target, attribute, and Handover.
@@ -520,17 +474,14 @@ fn activation_and_present_failures_roll_back_and_latch_per_hwnd() {
     let mut seam = FakeSeam::failing(FailAt::SetHostBackdropTrue);
     assert!(!ctrl.update(Some(hwnd), base_inputs(), true, &mut seam));
     assert_eq!(ctrl.state(), State::Failed { hwnd });
-    assert_eq!(
-        seam.calls(),
-        vec![
-            Call::SetHandoverTopmost(hwnd, true),
-            Call::CreateTarget(hwnd),
-            Call::SetHostBackdropBrush(hwnd, true),
-            Call::DestroyTarget,
-            Call::SetHostBackdropBrush(hwnd, false),
-            Call::SetHandoverTopmost(hwnd, false),
-        ]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::SetHandoverTopmost(hwnd, true),
+        Call::CreateTarget(hwnd),
+        Call::SetHostBackdropBrush(hwnd, true),
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     assert!(!seam.handover_topmost);
     assert!(!seam.target_open);
 
@@ -556,10 +507,11 @@ fn activation_and_present_failures_roll_back_and_latch_per_hwnd() {
         assert_eq!(calls.first(), Some(&Call::Present));
         let n = calls.len();
         assert!(n >= 4);
-        assert_eq!(
-            &calls[n - 3..],
-            &[Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-        );
+        assert_eq!(&calls[n - 3..], &[
+            Call::DestroyTarget,
+            Call::SetHostBackdropBrush(hwnd, false),
+            Call::SetHandoverTopmost(hwnd, false),
+        ]);
         // Latched for this HWND on subsequent frames.
         seam.clear();
         assert!(!ctrl.update(Some(hwnd), base_inputs(), true, &mut seam));
@@ -612,7 +564,10 @@ fn effects_off_at_start_never_activates_and_draws_fallback_fill() {
     use crate::{Env, Runtime, el};
 
     fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        el().key("pill").size(220.0, 48.0).radius(24.0).system_material(SystemMaterial::Popover)
+        el().key("pill")
+            .size(220.0, 48.0)
+            .radius(24.0)
+            .system_material(SystemMaterial::Popover)
     }
 
     let disabled_policies = [
@@ -651,14 +606,11 @@ fn effects_off_at_start_never_activates_and_draws_fallback_fill() {
         assert!(ctrl.update(Some(hwnd), base_inputs(), found, &mut seam));
         assert!(ctrl.native());
         assert_eq!(ctrl.state(), State::Active { hwnd });
-        assert_eq!(
-            seam.calls(),
-            vec![
-                Call::SetHandoverTopmost(hwnd, true),
-                Call::CreateTarget(hwnd),
-                Call::SetHostBackdropBrush(hwnd, true),
-            ]
-        );
+        assert_eq!(seam.calls(), vec![
+            Call::SetHandoverTopmost(hwnd, true),
+            Call::CreateTarget(hwnd),
+            Call::SetHostBackdropBrush(hwnd, true),
+        ]);
         // Rebuilt frame with native_materials = true omits the fallback fill.
         rt.paint.set_windows_acrylic_materials(ctrl.native());
         rt.frame(0.0);
@@ -674,7 +626,10 @@ fn effects_disabled_while_mounted_tears_down_and_repaints_fallback_then_reactiva
     use crate::{Env, Runtime, el};
 
     fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        el().key("pill").size(220.0, 48.0).radius(24.0).system_material(SystemMaterial::Popover)
+        el().key("pill")
+            .size(220.0, 48.0)
+            .radius(24.0)
+            .system_material(SystemMaterial::Popover)
     }
     let hwnd = 0xA001;
     let mut rt = Runtime::new((), view, (400.0, 120.0), Env::new(true, 1.0));
@@ -696,10 +651,11 @@ fn effects_disabled_while_mounted_tears_down_and_repaints_fallback_then_reactiva
     assert!(ctrl.on_policy_changed(transparency_off, &mut seam));
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     assert!(!seam.handover_topmost);
     assert!(!seam.target_open);
     seam.clear();
@@ -721,15 +677,18 @@ fn effects_disabled_while_mounted_tears_down_and_repaints_fallback_then_reactiva
 
     // Path B: Battery/Energy Saver turns on right before a frame's eligibility check (in-frame) ->
     // update() tears down and returns true so the host rebuilds fallback fill in the same frame.
-    let energy_saver_on =
-        MaterialInputs { effects: EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED }, ..base_inputs() };
+    let energy_saver_on = MaterialInputs {
+        effects: EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED },
+        ..base_inputs()
+    };
     assert!(ctrl.update(Some(hwnd), energy_saver_on, true, &mut seam));
     assert!(!ctrl.native());
     assert_eq!(ctrl.state(), State::Idle);
-    assert_eq!(
-        seam.calls(),
-        vec![Call::DestroyTarget, Call::SetHostBackdropBrush(hwnd, false), Call::SetHandoverTopmost(hwnd, false),]
-    );
+    assert_eq!(seam.calls(), vec![
+        Call::DestroyTarget,
+        Call::SetHostBackdropBrush(hwnd, false),
+        Call::SetHandoverTopmost(hwnd, false),
+    ]);
     rt.paint.set_windows_acrylic_materials(ctrl.native());
     rt.frame(0.0);
     assert!(rt.instances.iter().any(|inst| inst.fill[3] > 0.5), "same-frame rebuild draws fallback fill");
@@ -751,9 +710,7 @@ fn policy_changed_is_noop_without_mounted_materials_or_when_failed() {
     assert!(!ctrl.update(Some(0xB002), base_inputs(), true, &mut seam_fail));
     assert_eq!(ctrl.state(), State::Failed { hwnd: 0xB002 });
     seam_fail.clear();
-    assert!(
-        !ctrl.on_policy_changed(EffectsPolicy { advanced_effects: false, ..EffectsPolicy::ENABLED }, &mut seam_fail)
-    );
+    assert!(!ctrl.on_policy_changed(EffectsPolicy { advanced_effects: false, ..EffectsPolicy::ENABLED }, &mut seam_fail));
     assert!(!ctrl.on_policy_changed(EffectsPolicy::ENABLED, &mut seam_fail));
     assert_eq!(ctrl.state(), State::Failed { hwnd: 0xB002 });
     assert!(seam_fail.calls().is_empty());
@@ -821,7 +778,10 @@ fn pure_step_state_machine_covers_policy_and_lifecycle_events() {
 
     // Distinct policy bitmasks for change deduplication.
     assert_ne!(EffectsPolicy::ENABLED.bits(), off.bits());
-    assert_ne!(EffectsPolicy::ENABLED.bits(), EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED }.bits(),);
+    assert_ne!(
+        EffectsPolicy::ENABLED.bits(),
+        EffectsPolicy { energy_saver: true, ..EffectsPolicy::ENABLED }.bits(),
+    );
 }
 
 #[test]
@@ -839,13 +799,7 @@ fn present_runs_before_visual_update_and_commit_across_fractional_scales() {
         let label = if s.expanded { "Expanded HUD pill (300 ms spring)" } else { "Dynamic pill" };
         let fg = if cx.system_dark() { Color::WHITE } else { Color { r: 0.08, g: 0.08, b: 0.1, a: 1.0 } };
         col().key("overlay-root").w_full().h_full().items_center().pt(24.0).child(
-            row()
-                .key("overlay-pill")
-                .size(w, h)
-                .radius(r)
-                .px(20.0)
-                .center()
-                .clip_soft(0.0)
+            row().key("overlay-pill").size(w, h).radius(r).px(20.0).center().clip_soft(0.0)
                 .border(1.0, fg.alpha(0.22))
                 .shadow(10.0, 28.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.32 })
                 .system_material(SystemMaterial::Popover)
@@ -854,7 +808,10 @@ fn present_runs_before_visual_update_and_commit_across_fractional_scales() {
         )
     }
 
-    let geometries = [((220.0, 48.0, 24.0), (420.0, 96.0, 28.0)), ((270.0, 40.0, 20.0), (388.0, 120.0, 24.0))];
+    let geometries = [
+        ((220.0, 48.0, 24.0), (420.0, 96.0, 28.0)),
+        ((270.0, 40.0, 20.0), (388.0, 120.0, 24.0)),
+    ];
 
     for (small_dims, large_dims) in geometries {
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
@@ -896,9 +853,7 @@ fn present_runs_before_visual_update_and_commit_across_fractional_scales() {
                         );
                         let pres = rt.presented("overlay-pill").unwrap().0;
                         let pres_px = [pres[0] * scale, pres[1] * scale, pres[2] * scale, pres[3] * scale];
-                        let border_rects: Vec<[f32; 4]> = rt
-                            .instances
-                            .iter()
+                        let border_rects: Vec<[f32; 4]> = rt.instances.iter()
                             .filter(|inst| inst.params[0] > 0.0 && inst.params[1] == 0.0)
                             .map(|inst| inst.rect)
                             .collect();
@@ -921,10 +876,7 @@ fn present_runs_before_visual_update_and_commit_across_fractional_scales() {
                             );
                         }
                         for br in &border_rects {
-                            assert_eq!(
-                                *br, m.rect,
-                                "scale={scale} cycle={cycle} exp={target_expanded} frame={frame}: border rect != mat rect"
-                            );
+                            assert_eq!(*br, m.rect, "scale={scale} cycle={cycle} exp={target_expanded} frame={frame}: border rect != mat rect");
                         }
                         // Every glyph instance must be clipped inside the springing pill's right edge.
                         for inst in rt.instances.iter().filter(|inst| inst.params[1] == 2.0) {
@@ -944,6 +896,29 @@ fn present_runs_before_visual_update_and_commit_across_fractional_scales() {
             }
         }
     }
+}
+
+#[test]
+fn composition_topmost_disables_system_materials_with_zero_winrt_or_handover_calls() {
+    let mut ctrl = Controller::new(Mode::Synced, ClipKind::default(), TintMode::default());
+    let mut seam = FakeSeam::default();
+    let inputs = MaterialInputs { composition_topmost: true, ..base_inputs() };
+
+    assert!(!ctrl.update(Some(0x2000), inputs, true, &mut seam));
+    assert!(!ctrl.native());
+    assert!(
+        seam.calls().is_empty(),
+        "composition_topmost window must not touch Handover, WinRT target, or DWM: {:?}",
+        seam.calls(),
+    );
+
+    ctrl.teardown(&mut seam);
+    ctrl.on_device_loss(&mut seam);
+    assert!(
+        seam.calls().is_empty(),
+        "teardown and device loss must leave caller-owned topmost=true Handover untouched: {:?}",
+        seam.calls(),
+    );
 }
 
 #[cfg(all(target_os = "windows", feature = "windows-system-material"))]

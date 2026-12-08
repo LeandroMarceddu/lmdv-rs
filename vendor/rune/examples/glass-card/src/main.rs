@@ -28,9 +28,9 @@
 use std::time::Duration;
 
 use rune::{
-    App, AppSpec, Color, Cx, DisplayTarget, El, Key, KeyEvent, KeyPolicy, LoopSpec, MacWindowOptions, OverlayInput,
-    OverlayOptions, OverlayPlacement, OverlaySpec, Spring, SystemMaterial, TextStyle, Tx, WindowOptions, WindowSpec,
-    col, el, oklch, row, text,
+    App, AppSpec, Color, Cx, DisplayTarget, El, Key, KeyEvent, KeyPolicy, LoopSpec, MacWindowOptions,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Spring, SystemMaterial, TextStyle, Tx,
+    WindowOptions, WindowSpec, col, el, oklch, row, text,
 };
 
 const SIZE: (f32, f32) = (760.0, 480.0);
@@ -95,39 +95,27 @@ fn frame(docked: bool) -> ([f32; 4], f32) {
 }
 
 fn sidebar_panel() -> El {
-    col()
-        .key("sidebar")
-        .absolute(20.0, 20.0)
-        .size(200.0, SIZE.1 - 40.0)
-        .radius(18.0)
-        .padding(20.0)
-        .gap(10.0)
+    col().key("sidebar").absolute(20.0, 20.0).size(200.0, SIZE.1 - 40.0).radius(18.0).padding(20.0).gap(10.0)
         .shadow(10.0, 28.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.28 })
         .system_material(SystemMaterial::Sidebar)
         .child(text("Sidebar").key("sidebar-title").font(TextStyle::new(18.0, 650.0)).color(Color::WHITE))
         .child(
             text("NSVisualEffectMaterialSidebar behind the window, following the window's active state.")
-                .key("sidebar-body")
-                .w_full()
-                .wrap()
-                .font(TextStyle::new(13.0, 450.0))
-                .color(Color::WHITE.alpha(0.8)),
+                .key("sidebar-body").w_full().wrap().font(TextStyle::new(13.0, 450.0)).color(Color::WHITE.alpha(0.8)),
         )
 }
 
 fn overflow_view() -> El {
     let cards = (0..5usize).map(|k| {
         let y = 20.0 + k as f32 * 88.0;
-        row()
-            .key(format!("card-{k}"))
-            .absolute(240.0, y)
-            .size(500.0, 76.0)
-            .radius(18.0)
-            .px(20.0)
-            .center_y()
+        row().key(format!("card-{k}")).absolute(240.0, y).size(500.0, 76.0).radius(18.0).px(20.0).center_y()
             .shadow(8.0, 22.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.25 })
             .system_material(SystemMaterial::Glass)
-            .child(text(format!("Glass card {}", k + 1)).font(TextStyle::new(15.0, 600.0)).color(Color::WHITE))
+            .child(
+                text(format!("Glass card {}", k + 1))
+                    .font(TextStyle::new(15.0, 600.0))
+                    .color(Color::WHITE),
+            )
     });
     el().key("root").w_full().h_full().child(sidebar_panel()).children(cards)
 }
@@ -137,76 +125,36 @@ fn card_view(s: &Card, _: &mut Cx<Card>) -> El {
         return overflow_view();
     }
     let ([x, y, w, h], radius) = if s.layout == Layout::Sidebar {
-        if s.docked {
-            ([SIZE.0 - 290.0, SIZE.1 - 94.0, 250.0, 60.0], 30.0)
-        } else {
-            ([244.0, 60.0, 460.0, 260.0], 28.0)
-        }
+        if s.docked { ([SIZE.0 - 290.0, SIZE.1 - 94.0, 250.0, 60.0], 30.0) } else { ([244.0, 60.0, 460.0, 260.0], 28.0) }
     } else {
         frame(s.docked)
     };
     let label = if s.docked { "Fly" } else { "Dock" };
     let mat_label = material_name(s.material);
-    let button = row()
-        .key("toggle")
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .hit()
-        .h(30.0)
-        .px(14.0)
-        .center()
-        .radius(15.0)
-        .fill(Color::WHITE.alpha(0.18))
-        .border(1.0, Color::WHITE.alpha(0.3))
+    let button = row().key("toggle").role("button").label(label).focusable(true).hit().h(30.0).px(14.0).center().radius(15.0)
+        .fill(Color::WHITE.alpha(0.18)).border(1.0, Color::WHITE.alpha(0.3))
         .on_press(|s: &mut Card| s.docked = !s.docked)
         .child(text(label).font(TextStyle::new(13.0, 600.0)).color(Color::WHITE));
-    let mat_button = row()
-        .key("material-cycle")
-        .role("button")
-        .label(format!("Material: {mat_label}"))
-        .focusable(true)
-        .hit()
-        .h(30.0)
-        .px(14.0)
-        .center()
-        .radius(15.0)
-        .fill(Color::WHITE.alpha(0.12))
-        .border(1.0, Color::WHITE.alpha(0.25))
+    let mat_button = row().key("material-cycle").role("button").label(format!("Material: {mat_label}")).focusable(true).hit()
+        .h(30.0).px(14.0).center().radius(15.0)
+        .fill(Color::WHITE.alpha(0.12)).border(1.0, Color::WHITE.alpha(0.25))
         .on_press(|s: &mut Card| s.material = next_material(s.material))
         .child(text(mat_label).font(TextStyle::new(12.0, 550.0)).color(Color::WHITE.alpha(0.9)));
-    let title = text(if s.docked { "Docked" } else { mat_label })
-        .key("title")
-        .font(TextStyle::new(if s.docked { 15.0 } else { 26.0 }, 650.0))
-        .color(Color::WHITE);
+    let title = text(if s.docked { "Docked" } else { mat_label }).key("title")
+        .font(TextStyle::new(if s.docked { 15.0 } else { 26.0 }, 650.0)).color(Color::WHITE);
     let body = (!s.docked).then(|| text("Frame and corner radius on one spring. The material moves in the same transaction as this text, its shadow and the button.")
         .key("body").w_full().wrap().font(TextStyle::new(14.0, 450.0)).color(Color::WHITE.alpha(0.85)));
-    let busy = (s.busy_ms > 0).then(|| {
-        text(format!("Main thread busy {} ms a frame", s.busy_ms))
-            .key("busy")
-            .font(TextStyle::new(12.0, 500.0))
-            .color(Color::WHITE.alpha(0.7))
-    });
-    let mut card = col()
-        .key("card")
-        .absolute(x, y)
-        .size(w, h)
-        .radius(radius)
-        .padding(if s.docked { 16.0 } else { 26.0 })
-        .gap(12.0)
+    let busy = (s.busy_ms > 0).then(|| text(format!("Main thread busy {} ms a frame", s.busy_ms)).key("busy")
+        .font(TextStyle::new(12.0, 500.0)).color(Color::WHITE.alpha(0.7)));
+    let mut card = col().key("card").absolute(x, y).size(w, h).radius(radius).padding(if s.docked { 16.0 } else { 26.0 }).gap(12.0)
         .shadow(18.0, 44.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.35 })
         .system_material(s.material)
         .motion(Spring::new(0.7, 0.22));
-    if s.measure {
-        card = card.border(2.0, MAGENTA);
-    }
+    if s.measure { card = card.border(2.0, MAGENTA); }
     let card = if s.docked {
         card.child(row().w_full().h_full().center_y().gap(12.0).child(title).child(el().grow(1.0)).child(button))
     } else {
-        card.child(title)
-            .children(body)
-            .children(busy)
-            .child(el().grow(1.0))
+        card.child(title).children(body).children(busy).child(el().grow(1.0))
             .child(row().w_full().gap(8.0).child(mat_button).child(el().grow(1.0)).child(button))
     };
     let mut root = el().key("root").w_full().h_full();
@@ -219,9 +167,7 @@ fn card_view(s: &Card, _: &mut Cx<Card>) -> El {
 fn busy(s: &mut Card, _: f64, _: &mut Tx) -> bool {
     if s.busy_ms > 0 {
         let until = rune::time::now() + Duration::from_millis(s.busy_ms);
-        while rune::time::now() < until {
-            std::hint::spin_loop();
-        }
+        while rune::time::now() < until { std::hint::spin_loop(); }
     }
     false
 }
@@ -238,40 +184,23 @@ fn key(s: &mut Card, event: &KeyEvent, _: &mut Tx) -> bool {
 
 /// Moving bars over a grid of colour tiles, or plain black to measure edges against.
 fn pattern_view(_: &(), _: &mut Cx<()>) -> El {
-    if measuring() {
-        return el().key("pattern").w_full().h_full().fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
-    }
+    if measuring() { return el().key("pattern").w_full().h_full().fill(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }); }
     let (cols, rows) = (16, 10);
     let tile = (SIZE.0 / cols as f32, SIZE.1 / rows as f32);
     let tiles = (0..cols * rows).map(move |i| {
         let (c, r) = (i % cols, i / cols);
         let light = if (c + r) % 2 == 0 { 0.78 } else { 0.42 };
-        el().absolute(c as f32 * tile.0, r as f32 * tile.1).size(tile.0, tile.1).fill(oklch(
-            light,
-            0.16,
-            (i * 23 % 360) as f32,
-        ))
+        el().absolute(c as f32 * tile.0, r as f32 * tile.1).size(tile.0, tile.1).fill(oklch(light, 0.16, (i * 23 % 360) as f32))
     });
     let bars = (0..6).map(|k| {
-        el().absolute(0.0, 0.0)
-            .size(36.0, SIZE.1)
-            .fill(if k % 2 == 0 { Color::WHITE } else { Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } })
+        el().absolute(0.0, 0.0).size(36.0, SIZE.1).fill(if k % 2 == 0 { Color::WHITE } else { Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 } })
             .looping(LoopSpec { delay: k as f64 * 0.6, ..LoopSpec::slide(3.6, [-1.0, 0.0], [SIZE.0 / 36.0, 0.0]) })
     });
     let words = (0..3).map(|k| {
-        text("RUNE 120 Hz")
-            .font(TextStyle::new(64.0, 800.0))
-            .color(Color::WHITE)
-            .absolute(40.0, 60.0 + k as f32 * 170.0)
+        text("RUNE 120 Hz").font(TextStyle::new(64.0, 800.0)).color(Color::WHITE).absolute(40.0, 60.0 + k as f32 * 170.0)
             .looping(LoopSpec { delay: k as f64 * 1.3, ..LoopSpec::slide(4.0, [0.0, 0.0], [0.9, 0.0]) })
     });
-    el().key("pattern")
-        .w_full()
-        .h_full()
-        .fill(Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 })
-        .children(tiles)
-        .children(bars)
-        .children(words)
+    el().key("pattern").w_full().h_full().fill(Color { r: 0.1, g: 0.1, b: 0.12, a: 1.0 }).children(tiles).children(bars).children(words)
 }
 
 fn card_spec() -> AppSpec<Card> {
@@ -280,21 +209,10 @@ fn card_spec() -> AppSpec<Card> {
         poll: Some(busy),
         on_key: Some(key),
         scenes: &[
-            ("glass", |s| {
-                s.material = SystemMaterial::Glass;
-                s.layout = Layout::Single;
-            }),
-            ("popover", |s| {
-                s.material = SystemMaterial::Popover;
-                s.layout = Layout::Single;
-            }),
-            ("sidebar", |s| {
-                s.material = SystemMaterial::Glass;
-                s.layout = Layout::Sidebar;
-            }),
-            ("overflow", |s| {
-                s.layout = Layout::Overflow;
-            }),
+            ("glass", |s| { s.material = SystemMaterial::Glass; s.layout = Layout::Single; }),
+            ("popover", |s| { s.material = SystemMaterial::Popover; s.layout = Layout::Single; }),
+            ("sidebar", |s| { s.material = SystemMaterial::Glass; s.layout = Layout::Sidebar; }),
+            ("overflow", |s| { s.layout = Layout::Overflow; }),
         ],
         ..AppSpec::new("Glass card", SIZE, init, card_view)
     }
@@ -322,13 +240,7 @@ fn overlay_pill_view(s: &OverlayPill, cx: &mut Cx<OverlayPill>) -> El {
     let label = if s.expanded { "Expanded HUD pill (300 ms spring)" } else { "Dynamic pill" };
     let fg = if cx.system_dark() { Color::WHITE } else { Color { r: 0.08, g: 0.08, b: 0.1, a: 1.0 } };
     col().key("overlay-root").w_full().h_full().items_center().pt(24.0).child(
-        row()
-            .key("overlay-pill")
-            .size(w, h)
-            .radius(r)
-            .px(20.0)
-            .center()
-            .clip_soft(0.0)
+        row().key("overlay-pill").size(w, h).radius(r).px(20.0).center().clip_soft(0.0)
             .border(1.0, fg.alpha(0.22))
             .shadow(10.0, 28.0, Color { r: 0.0, g: 0.0, b: 0.0, a: 0.32 })
             .system_material(s.material)
@@ -353,18 +265,11 @@ fn run_overlay_probe() {
         let origin = display.map_or((0, 0), |d| {
             (d.position.0 + (f64::from(x) * d.scale) as i32, d.position.1 + (f64::from(y) * d.scale) as i32)
         });
-        let mut pattern =
-            App::new(AppSpec { min_size: Some(SIZE), ..AppSpec::new("Glass card pattern", SIZE, || (), pattern_view) })
-                .args(vec![]);
+        let mut pattern = App::new(AppSpec { min_size: Some(SIZE), ..AppSpec::new("Glass card pattern", SIZE, || (), pattern_view) }).args(vec![]);
         let overlay_size = (720.0, 200.0);
         let opts = OverlayOptions {
             display: DisplayTarget::Primary,
-            placement: Some(OverlayPlacement::Rect {
-                x: x + 20.0,
-                y: y + 40.0,
-                width: overlay_size.0,
-                height: overlay_size.1,
-            }),
+            placement: Some(OverlayPlacement::Rect { x: x + 20.0, y: y + 40.0, width: overlay_size.0, height: overlay_size.1 }),
             input: OverlayInput::None,
             keys: KeyPolicy::None,
             prewarm: true,
@@ -377,21 +282,14 @@ fn run_overlay_probe() {
         hud.show();
         if !rune::is_headless() && std::env::var_os("GLASS_CARD_MANUAL").is_none() {
             let hud = hud.clone();
-            std::thread::spawn(move || {
-                loop {
-                    std::thread::sleep(Duration::from_millis(1600));
-                    hud.update(toggle_overlay_auto);
-                }
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(1600));
+                hud.update(toggle_overlay_auto);
             });
         }
         let handle = pattern.handle();
-        if !rune::is_headless()
-            && let Ok(seconds) = rune::env::var("GLASS_CARD_SECONDS").unwrap_or_default().parse::<f64>()
-        {
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(seconds));
-                handle.quit();
-            });
+        if !rune::is_headless() && let Ok(seconds) = rune::env::var("GLASS_CARD_SECONDS").unwrap_or_default().parse::<f64>() {
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_secs_f64(seconds)); handle.quit(); });
         }
         let at = WindowOptions { borderless: true, position: Some(origin), resizable: false, ..Default::default() };
         vec![WindowSpec::from_app("pattern", pattern).options(at).into()] as Vec<rune::AnyWindowSpec>
@@ -405,14 +303,10 @@ fn main() {
     }
     rune::run_windows(|displays| {
         let display = displays.iter().find(|d| d.primary).or_else(|| displays.first());
-        let place = rune::env::var("GLASS_CARD_AT")
-            .and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))));
+        let place = rune::env::var("GLASS_CARD_AT").and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?))));
         let (x, y) = place.unwrap_or((80.0, 80.0));
-        let origin =
-            display.map_or((0, 0), |d| (d.position.0 + (x * d.scale) as i32, d.position.1 + (y * d.scale) as i32));
-        let pattern =
-            App::new(AppSpec { min_size: Some(SIZE), ..AppSpec::new("Glass card pattern", SIZE, || (), pattern_view) })
-                .args(vec![]);
+        let origin = display.map_or((0, 0), |d| (d.position.0 + (x * d.scale) as i32, d.position.1 + (y * d.scale) as i32));
+        let pattern = App::new(AppSpec { min_size: Some(SIZE), ..AppSpec::new("Glass card pattern", SIZE, || (), pattern_view) }).args(vec![]);
         let mut card = App::new(card_spec());
         if let Some(max) = rune::env::var("GLASS_CARD_MAX_MATERIALS").and_then(|v| v.parse().ok()) {
             card = card.max_native_materials(max);
@@ -423,28 +317,15 @@ fn main() {
         let handle = card.handle();
         if !rune::is_headless() && std::env::var_os("GLASS_CARD_MANUAL").is_none() {
             let handle = handle.clone();
-            std::thread::spawn(move || {
-                loop {
-                    std::thread::sleep(Duration::from_millis(1600));
-                    handle.update(toggle_card_auto);
-                }
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(1600));
+                handle.update(toggle_card_auto);
             });
         }
-        if !rune::is_headless()
-            && let Ok(seconds) = rune::env::var("GLASS_CARD_SECONDS").unwrap_or_default().parse::<f64>()
-        {
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs_f64(seconds));
-                handle.quit();
-            });
+        if !rune::is_headless() && let Ok(seconds) = rune::env::var("GLASS_CARD_SECONDS").unwrap_or_default().parse::<f64>() {
+            std::thread::spawn(move || { std::thread::sleep(Duration::from_secs_f64(seconds)); handle.quit(); });
         }
-        let at = WindowOptions {
-            borderless: true,
-            position: Some(origin),
-            resizable: false,
-            always_on_top: true,
-            ..Default::default()
-        };
+        let at = WindowOptions { borderless: true, position: Some(origin), resizable: false, always_on_top: true, ..Default::default() };
         // Rune draws the card's shadow, so the window has none of its own.
         let over = WindowOptions { transparent: true, ..at.clone() }.macos(MacWindowOptions::default().shadow(false));
         vec![

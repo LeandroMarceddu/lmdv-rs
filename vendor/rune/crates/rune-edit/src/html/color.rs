@@ -116,7 +116,11 @@ pub(crate) fn parse_font_color(raw: &str) -> Option<String> {
 
 fn strip_important(s: &str) -> &str {
     let Some(bang) = s.rfind('!') else { return s };
-    if s[bang + 1..].trim().eq_ignore_ascii_case("important") { s[..bang].trim_end() } else { s }
+    if s[bang + 1..].trim().eq_ignore_ascii_case("important") {
+        s[..bang].trim_end()
+    } else {
+        s
+    }
 }
 
 /// Split a CSS functional colour argument list into `([c0, c1, c2], optional_alpha)`,
@@ -261,7 +265,10 @@ fn lookup_named_color(name: &str) -> Option<&'static str> {
         *dst = src.to_ascii_lowercase();
     }
     let key = std::str::from_utf8(&buf[..name.len()]).ok()?;
-    NAMED_COLORS.binary_search_by_key(&key, |&(k, _)| k).ok().map(|i| NAMED_COLORS[i].1)
+    NAMED_COLORS
+        .binary_search_by_key(&key, |&(k, _)| k)
+        .ok()
+        .map(|i| NAMED_COLORS[i].1)
 }
 
 /// All 148 standard CSS Color Module Level 4 named colours, sorted by ASCII lowercase name.

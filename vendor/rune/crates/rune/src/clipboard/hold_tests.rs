@@ -37,14 +37,10 @@ fn run_on(counted: [bool; 2], sequence: &[Ev]) -> Rig<Core> {
     let start = crate::time::now();
     check(sequence, counted, start).unwrap();
     let mut rig = Rig::<Core>::new(counted, start);
-    for &ev in sequence {
-        rig.apply(ev);
-    }
+    for &ev in sequence { rig.apply(ev); }
     rig
 }
-fn run(sequence: &[Ev]) -> Rig<Core> {
-    run_on([true, true], sequence)
-}
+fn run(sequence: &[Ev]) -> Rig<Core> { run_on([true, true], sequence) }
 fn wipes(rig: &Rig<Core>, board: usize) -> usize {
     lock(&rig.log).iter().filter(|e| **e == Logged::Wiped(board)).count()
 }
@@ -111,22 +107,13 @@ fn a_clone_on_two_boards_is_cleaned_up_on_each() {
 
 #[test]
 fn cancel_latches_in_every_report_and_asks_for_a_clear_only_when_it_may_be_held() {
-    let states = [
-        SecretState::Pending,
-        SecretState::Holding,
-        SecretState::Cleared,
-        SecretState::Replaced,
-        SecretState::Failed("x".into()),
-    ];
+    let states = [SecretState::Pending, SecretState::Holding, SecretState::Cleared, SecretState::Replaced, SecretState::Failed("x".into())];
     for report in states.into_iter().map(Report::Said).chain([Report::Refused]) {
         for holds in [0, 1] {
-            for mut secret in
-                [Secret::Live { report: report.clone(), holds }, Secret::Cancelled { report: report.clone(), holds }]
-            {
+            for mut secret in [Secret::Live { report: report.clone(), holds }, Secret::Cancelled { report: report.clone(), holds }] {
                 let effects = step(&mut secret, SecretEvent::Cancel);
                 assert_eq!(secret, Secret::Cancelled { report: report.clone(), holds });
-                let held = report == Report::Said(SecretState::Holding)
-                    || (matches!(report, Report::Said(SecretState::Failed(_))) && holds > 0);
+                let held = report == Report::Said(SecretState::Holding) || (matches!(report, Report::Said(SecretState::Failed(_))) && holds > 0);
                 assert_eq!(effects, if held { Effects::one(SecretEffect::Clear) } else { Effects::none() });
             }
         }
@@ -160,7 +147,7 @@ fn keeps_its_timeout(break_it: &[Ev], mend_it: &[Ev]) {
     let start = [WriteSA, ToggleFailA, WriteSA];
     let during: Vec<Ev> = start.iter().chain(break_it).chain(&[CancelS, Pump]).copied().collect();
     let rig = run(&during);
-    assert_eq!(rig.boards[0].ours(), true, "the clear couldn't finish");
+    assert!(rig.boards[0].ours(), "the clear couldn't finish");
     assert!(rig.engines[0].watching(), "the hold stays");
     assert_eq!(rig.s.state(), SecretState::Failed("denied 1".into()));
     let after: Vec<Ev> = during.iter().chain(mend_it).chain(&[Timeout, ReadA]).copied().collect();
@@ -216,32 +203,17 @@ fn the_delay_runs_while_the_secret_is_hashed() {
 fn a_write_reports_holding_then_starts_the_delay_then_hashes() {
     let rig = run(&[WriteSA]);
     let (holding, pending) = (SecretState::Holding, SecretState::Pending);
-    assert_eq!(
-        *lock(&rig.log),
-        [
-            Logged::Wrote(0),
-            Logged::ReadClock(holding.clone(), pending.clone()),
-            Logged::Hashing(holding.clone(), pending.clone()),
-            Logged::Woke(0, holding, pending),
-        ]
-    );
+    assert_eq!(*lock(&rig.log), [
+        Logged::Wrote(0),
+        Logged::ReadClock(holding.clone(), pending.clone()),
+        Logged::Hashing(holding.clone(), pending.clone()),
+        Logged::Woke(0, holding, pending),
+    ]);
 }
 
 #[test]
 fn a_hold_with_no_deadline_keeps_no_earlier_alarm() {
-    let mut cb = Fake {
-        id: 0,
-        content: None,
-        count: 0,
-        counted: true,
-        landed: None,
-        others: false,
-        fail: None,
-        unreadable: false,
-        wipe: WipeMode::Works,
-        log: Log::default(),
-        during_write: None,
-    };
+    let mut cb = Fake { id: 0, content: None, count: 0, counted: true, landed: None, others: false, fail: None, unreadable: false, wipe: WipeMode::Works, log: Log::default(), during_write: None };
     let mut core = Core::default();
     core.write(&mut cb, ClipboardWrite::secret("first".into(), LONG).0, None, &RealTime);
     assert!(core.alarm.is_some());
@@ -254,8 +226,7 @@ fn a_timer_from_an_earlier_hold_changes_nothing() {
     let slot = Arc::new(Slot::default());
     let (mut seq, mut hold) = (Seq::default(), Hold::default());
     let due = Some(crate::time::now());
-    let written =
-        |slot: &Arc<Slot>| HoldEvent::Written { slot: slot.clone(), notify: None, due, revision: None, print: 0 };
+    let written = |slot: &Arc<Slot>| HoldEvent::Written { slot: slot.clone(), notify: None, due, revision: None, print: 0 };
     drop(step_hold(&mut seq, &mut hold, written(&slot)));
     let stale = seq.current();
     drop(step_hold(&mut seq, &mut hold, written(&slot)));
@@ -272,12 +243,7 @@ fn a_timer_from_an_earlier_hold_changes_nothing() {
 fn no_clipboard_reports_a_failed_write_and_wakes() {
     let worker = native::Worker::spawn(|| None::<Board>);
     let (woke, wakes) = mpsc::channel();
-    let notify = Notify {
-        changed: Arc::default(),
-        wake: Arc::new(move || {
-            woke.send(()).ok();
-        }),
-    };
+    let notify = Notify { changed: Arc::default(), wake: Arc::new(move || { woke.send(()).ok(); }) };
     let (write, handle) = ClipboardWrite::secret("fixture".into(), LONG);
     worker.sender.send(Request::Write(write, Some(notify))).unwrap();
     wakes.recv().unwrap();
@@ -286,26 +252,10 @@ fn no_clipboard_reports_a_failed_write_and_wakes() {
 }
 
 fn board() -> Fake {
-    Fake {
-        id: 0,
-        content: None,
-        count: 0,
-        counted: true,
-        landed: None,
-        others: false,
-        fail: None,
-        unreadable: false,
-        wipe: WipeMode::Works,
-        log: Log::default(),
-        during_write: None,
-    }
+    Fake { id: 0, content: None, count: 0, counted: true, landed: None, others: false, fail: None, unreadable: false, wipe: WipeMode::Works, log: Log::default(), during_write: None }
 }
-fn woke(rig: &Rig<Core>) -> usize {
-    lock(&rig.log).iter().filter(|e| matches!(e, Logged::Woke(0, ..))).count()
-}
-fn refused() -> SecretState {
-    SecretState::Failed(REFUSED.into())
-}
+fn woke(rig: &Rig<Core>) -> usize { lock(&rig.log).iter().filter(|e| matches!(e, Logged::Woke(0, ..))).count() }
+fn refused() -> SecretState { SecretState::Failed(REFUSED.into()) }
 
 // r128 (r208): a wipe the clipboard refuses is final.
 
@@ -317,20 +267,8 @@ fn a_refused_wipe_is_final_and_reported_as_failed() {
             assert_eq!((text_of(&rig.boards[0]), rig.s.state()), (Some(SECRET), refused()), "{counted} {clear:?}");
             assert!(!rig.engines[0].watching());
             assert_eq!(woke(&rig), 2, "once for the write, once for the refusal");
-            let later = run_on(
-                [counted; 2],
-                &[
-                    &[WriteSA, CycleWipeA][..],
-                    clear,
-                    &[CycleWipeA, CycleWipeA, CycleWipeA, Timeout, ReadA, CancelS, Pump],
-                ]
-                .concat(),
-            );
-            assert_eq!(
-                (text_of(&later.boards[0]), wipes(&later, 0), woke(&later)),
-                (Some(SECRET), 0, 2),
-                "never tried again"
-            );
+            let later = run_on([counted; 2], &[&[WriteSA, CycleWipeA][..], clear, &[CycleWipeA, CycleWipeA, CycleWipeA, Timeout, ReadA, CancelS, Pump]].concat());
+            assert_eq!((text_of(&later.boards[0]), wipes(&later, 0), woke(&later)), (Some(SECRET), 0, 2), "never tried again");
         }
     }
 }
@@ -397,12 +335,7 @@ fn a_failed_clear_schedules_nothing_past_the_delay() {
 // r210: the worker's exit settles the hold.
 
 /// A clipboard that can be made unreadable, or that refuses wipes.
-struct Stuck {
-    text: String,
-    revision: u64,
-    unreadable: Arc<AtomicBool>,
-    refuse: bool,
-}
+struct Stuck { text: String, revision: u64, unreadable: Arc<AtomicBool>, refuse: bool }
 impl Backend for Stuck {
     fn write(&mut self, copy: &ClipboardWrite) -> Result<(), String> {
         self.text = copy.content.text().to_string();
@@ -412,13 +345,9 @@ impl Backend for Stuck {
     fn text(&mut self) -> Option<Zeroizing<String>> {
         (!self.unreadable.load(Ordering::SeqCst)).then(|| Zeroizing::new(self.text.clone()))
     }
-    fn revision(&self) -> Option<u64> {
-        Some(self.revision)
-    }
+    fn revision(&self) -> Option<u64> { Some(self.revision) }
     fn clear(&mut self) -> Result<(), String> {
-        if self.refuse {
-            return Err("refused".into());
-        }
+        if self.refuse { return Err("refused".into()); }
         self.text.clear();
         self.revision += 1;
         Ok(())
@@ -434,24 +363,15 @@ fn the_worker_s_exit_leaves_no_handle_holding() {
     ] {
         let lock_it = Arc::new(AtomicBool::new(false));
         let shared = lock_it.clone();
-        let worker = native::Worker::spawn(move || {
-            Some(Stuck { text: String::new(), revision: 0, unreadable: shared.clone(), refuse })
-        });
+        let worker = native::Worker::spawn(move || Some(Stuck { text: String::new(), revision: 0, unreadable: shared.clone(), refuse }));
         let (woke, wakes) = mpsc::channel();
-        let notify = Notify {
-            changed: Arc::default(),
-            wake: Arc::new(move || {
-                woke.send(()).ok();
-            }),
-        };
+        let notify = Notify { changed: Arc::default(), wake: Arc::new(move || { woke.send(()).ok(); }) };
         let (write, handle) = ClipboardWrite::secret(SECRET.into(), LONG);
         write.bind(Route::System(worker.sender.clone()));
         worker.sender.send(Request::Write(write, Some(notify))).unwrap();
         wakes.recv().unwrap();
         lock_it.store(unreadable, Ordering::SeqCst);
-        if clear_first {
-            handle.clear_now();
-        }
+        if clear_first { handle.clear_now(); }
         worker.stop();
         assert_eq!(handle.state(), expected, "unreadable {unreadable}, refuse {refuse}, clear first {clear_first}");
         wakes.recv().expect("the app hears of it");

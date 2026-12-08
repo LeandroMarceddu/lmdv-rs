@@ -15,19 +15,18 @@ pub(crate) const FINGER_POINTS_PER_AXIS_UNIT: f64 = 120.0 / 10.0;
 /// Rescales a non-precise layer-shell [`WheelInput`] (`axis_value120` / `axis_discrete`) from
 /// [`WHEEL_LINE_POINTS`] to `wheel_line`, leaving touchpad / continuous (`precise == true`)
 /// deltas untouched.
-#[cfg_attr(
-    not(any(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")), test)),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")), test)), allow(dead_code))]
 pub(crate) fn apply_wheel_line(mut wheel: WheelInput, wheel_line: Option<f32>) -> WheelInput {
-    if !wheel.precise
-        && let Some(line) = wheel_line
-    {
+    if !wheel.precise && let Some(line) = wheel_line {
         if wheel.dx != 0.0 {
             wheel.dx = (wheel.dx / WHEEL_LINE_POINTS) * line;
         }
         if wheel.dy != 0.0 {
             wheel.dy = (wheel.dy / WHEEL_LINE_POINTS) * line;
+        }
+        if let Some(dy) = wheel.unrouted_dy {
+            let scaled = (dy / WHEEL_LINE_POINTS) * line;
+            wheel.unrouted_dy = (scaled != 0.0).then_some(scaled);
         }
     }
     wheel
@@ -54,47 +53,36 @@ pub(crate) fn button_from_linux(code: u32) -> crate::PointerButton {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Axis {
-    Vertical,
-    Horizontal,
+/// The most a wire coordinate or scroll delta may move something: a million points, far past any
+/// display, so a hostile or broken compositor's huge value can't reach a transform.
+pub(crate) const CLEAN_WIRE_LIMIT: f32 = 1e6;
+
+/// A Wayland wire `f64` (surface coordinate, touch position, or axis delta) as a finite `f32`
+/// bounded by [`CLEAN_WIRE_LIMIT`]: `NaN` and infinities become `0.0`, so nothing downstream is
+/// poisoned by a value the protocol allows and no display can show.
+pub(crate) fn clean_wire(value: f64) -> f32 {
+    if value.is_finite() { (value as f32).clamp(-CLEAN_WIRE_LIMIT, CLEAN_WIRE_LIMIT) } else { 0.0 }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum AxisSource {
-    Wheel,
-    Finger,
-    Continuous,
-    WheelTilt,
-}
+pub(crate) enum Axis { Vertical, Horizontal }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AxisSource { Wheel, Finger, Continuous, WheelTilt }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct AxisAccum {
-    absolute: f64,
-    value120: i32,
-    discrete: i32,
-    stop: bool,
-}
+struct AxisAccum { absolute: f64, value120: i32, discrete: i32, stop: bool }
 
 impl AxisAccum {
-    fn has_motion(self) -> bool {
-        self.value120 != 0 || self.discrete != 0 || self.absolute != 0.0
-    }
+    fn has_motion(self) -> bool { self.value120 != 0 || self.discrete != 0 || self.absolute != 0.0 }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct PendingFrame {
-    horizontal: AxisAccum,
-    vertical: AxisAccum,
-    source: Option<AxisSource>,
-}
+pub(crate) struct PendingFrame { horizontal: AxisAccum, vertical: AxisAccum, source: Option<AxisSource> }
 
 impl PendingFrame {
     fn axis_mut(&mut self, axis: Axis) -> &mut AxisAccum {
-        match axis {
-            Axis::Horizontal => &mut self.horizontal,
-            Axis::Vertical => &mut self.vertical,
-        }
+        match axis { Axis::Horizontal => &mut self.horizontal, Axis::Vertical => &mut self.vertical }
     }
 }
 
@@ -107,47 +95,27 @@ pub(crate) enum State {
 }
 
 impl Default for State {
-    fn default() -> Self {
-        Self::Idle { pending: None }
-    }
+    fn default() -> Self { Self::Idle { pending: None } }
 }
 
 impl State {
     fn pending_mut(&mut self) -> &mut PendingFrame {
-        match self {
-            Self::Idle { pending } | Self::Active { pending } => pending.get_or_insert_with(PendingFrame::default),
-        }
+        match self { Self::Idle { pending } | Self::Active { pending } => pending.get_or_insert_with(PendingFrame::default) }
     }
     fn take_pending(&mut self) -> Option<PendingFrame> {
-        match self {
-            Self::Idle { pending } | Self::Active { pending } => pending.take(),
-        }
+        match self { Self::Idle { pending } | Self::Active { pending } => pending.take() }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Event {
-    Axis {
-        axis: Axis,
-        value: f64,
-    },
+    Axis { axis: Axis, value: f64 },
     AxisSource(AxisSource),
-    AxisDiscrete {
-        axis: Axis,
-        discrete: i32,
-    },
-    AxisValue120 {
-        axis: Axis,
-        value120: i32,
-    },
-    AxisStop {
-        axis: Axis,
-    },
+    AxisDiscrete { axis: Axis, discrete: i32 },
+    AxisValue120 { axis: Axis, value120: i32 },
+    AxisStop { axis: Axis },
     /// End of a `wl_pointer` frame (`wl_pointer.frame` for v5+, or synthetic per-axis for < v5).
-    Frame {
-        mods: crate::Mods,
-        framed: bool,
-    },
+    Frame { mods: crate::Mods, framed: bool },
     /// Pointer entered/left, seat lost pointer capability, or surface drained while hidden.
     Reset,
 }
@@ -164,7 +132,8 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
             return Effects::none();
         }
         Event::Axis { axis, value } => {
-            state.pending_mut().axis_mut(axis).absolute += value;
+            // Sanitized per event so a NaN or 1e300 can never reach the frame's delta.
+            state.pending_mut().axis_mut(axis).absolute += f64::from(clean_wire(value));
             return Effects::none();
         }
         Event::AxisSource(source) => {
@@ -252,11 +221,29 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
     };
 
     let clean = |v: f32| if v == 0.0 { 0.0 } else { v };
-    let shift_turn = mods.shift && !mods.ctrl && raw_dx == 0.0;
-    let (dx, dy) = if shift_turn { (clean(raw_dy), 0.0) } else { (clean(raw_dx), clean(raw_dy)) };
-    let ticks = if shift_turn { None } else { raw_ticks.map(clean) };
+    // Shift turns unphased mouse-wheel frames horizontal; phased finger and continuous scrolls
+    // keep their axes in `on_wheel` (unhandled deltas still go through `shift_scroll_delta`).
+    let shift_turn = mods.shift && !mods.ctrl && raw_dx == 0.0 && !phased;
+    let (dx, dy, unrouted_dy) = if shift_turn {
+        let d = clean(raw_dy);
+        (d, 0.0, (d != 0.0).then_some(d))
+    } else {
+        (clean(raw_dx), clean(raw_dy), None)
+    };
+    let ticks = raw_ticks.map(clean);
 
-    Effects::one(Effect::Wheel(WheelInput { dx, dy, ticks, mods, phase, precise, notch, pinch: true }))
+    Effects::one(Effect::Wheel(WheelInput {
+        dx,
+        dy,
+        ticks,
+        unrouted_dy,
+        page: false,
+        mods,
+        phase,
+        precise,
+        notch,
+        pinch: true,
+    }))
 }
 
 #[cfg(test)]

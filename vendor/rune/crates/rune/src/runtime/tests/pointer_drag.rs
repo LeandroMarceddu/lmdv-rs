@@ -1,5 +1,6 @@
 use super::*;
 
+
 #[test]
 fn a_drag_reports_pointer_travel_when_its_window_moves() {
     type State = Vec<(f32, f32)>;
@@ -38,14 +39,10 @@ fn taking_the_pointer_away_ends_a_held_drag_cancelled() {
 }
 
 #[derive(Default)]
-struct LostRelease {
-    drags: Vec<(Phase, bool, f32)>,
-    presses: u32,
-}
+struct LostRelease { drags: Vec<(Phase, bool, f32)>, presses: u32 }
 
 fn lost_release_view(_: &LostRelease, _: &mut Cx<LostRelease>) -> El {
-    el().key("pill")
-        .size(100.0, 40.0)
+    el().key("pill").size(100.0, 40.0)
         .on_drag(|s: &mut LostRelease, d, _| s.drags.push((d.phase, d.cancelled(), d.x)))
         .on_press(|s: &mut LostRelease| s.presses += 1)
 }
@@ -95,14 +92,10 @@ fn click_run_runtime() -> Runtime<ClickRun> {
 #[test]
 fn a_lost_release_that_moved_ends_the_run_of_clicks() {
     // (seen moving to, released at, the next press's count)
-    for (seen, released, clicks) in
-        [(Some(40.0), 40.0, 1), (Some(40.0), 10.0, 1), (None, 40.0, 1), (None, 12.0, 2), (None, 10.0, 2)]
-    {
+    for (seen, released, clicks) in [(Some(40.0), 40.0, 1), (Some(40.0), 10.0, 1), (None, 40.0, 1), (None, 12.0, 2), (None, 10.0, 2)] {
         let mut rt = click_run_runtime();
         rt.pointer_down(10.0, 10.0);
-        if let Some(x) = seen {
-            rt.pointer_move(x, 10.0);
-        }
+        if let Some(x) = seen { rt.pointer_move(x, 10.0); }
         rt.pointer_release_lost(released, 10.0);
         rt.pointer_down(10.0, 10.0);
         rt.frame(0.0);
@@ -114,18 +107,8 @@ fn a_lost_release_that_moved_ends_the_run_of_clicks() {
 fn a_stationary_escape_keeps_the_run_of_clicks() {
     let mut rt = click_run_runtime();
     rt.pointer_down(10.0, 10.0);
-    rt.physical_key_input(
-        crate::PhysicalInput::Key {
-            key: crate::PhysicalKeyCode::Escape,
-            mods: crate::Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() },
-        None,
-    );
+    rt.physical_key_input(crate::PhysicalInput::Key { key: crate::PhysicalKeyCode::Escape,
+        mods: crate::Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() }, KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() }, None);
     rt.pointer_up(10.0, 10.0);
     rt.pointer_down(10.0, 10.0);
     rt.frame(0.0);
@@ -134,9 +117,7 @@ fn a_stationary_escape_keeps_the_run_of_clicks() {
 
 #[test]
 fn a_lost_release_without_a_drag_still_releases_the_press() {
-    fn view(_: &u32, _: &mut Cx<u32>) -> El {
-        el().size(100.0, 40.0).on_press(|n: &mut u32| *n += 1)
-    }
+    fn view(_: &u32, _: &mut Cx<u32>) -> El { el().size(100.0, 40.0).on_press(|n: &mut u32| *n += 1) }
     let mut rt = Runtime::new(0, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.pointer_down(10.0, 10.0);
@@ -150,27 +131,15 @@ fn a_lost_release_without_a_drag_still_releases_the_press() {
 fn native_escape_with_a_logical_fallback_cancels_the_drag() {
     fn view(_: &Vec<bool>, _: &mut Cx<Vec<bool>>) -> El {
         el().size(100.0, 100.0).on_drag(|s: &mut Vec<bool>, d, _| {
-            if d.phase == Phase::Up {
-                s.push(d.cancelled());
-            }
+            if d.phase == Phase::Up { s.push(d.cancelled()); }
         })
     }
     let mut rt = Runtime::new(Vec::new(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.pointer_down(10.0, 10.0);
     rt.frame(0.0);
-    rt.physical_key_input(
-        crate::PhysicalInput::Key {
-            key: crate::PhysicalKeyCode::Escape,
-            mods: crate::Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() },
-        None,
-    );
+    rt.physical_key_input(crate::PhysicalInput::Key { key: crate::PhysicalKeyCode::Escape,
+        mods: crate::Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() }, KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() }, None);
     rt.frame(0.0);
     assert_eq!(rt.state, [true]);
     rt.pointer_up(10.0, 10.0);
@@ -179,39 +148,19 @@ fn native_escape_with_a_logical_fallback_cancels_the_drag() {
 }
 
 #[derive(Default)]
-struct DragOutState {
-    presses: u32,
-    drags: u32,
-    offer: bool,
-    ended: Vec<crate::DragOutcome>,
-    dragging: bool,
-    starts: u32,
-    log: Vec<String>,
-}
+struct DragOutState { presses: u32, drags: u32, offer: bool, ended: Vec<crate::DragOutcome>, dragging: bool, starts: u32, log: Vec<String> }
 
 fn drag_out_view(_: &DragOutState, _: &mut Cx<DragOutState>) -> El {
-    col().size(200.0, 200.0).child(
-        el().key("file")
-            .size(100.0, 40.0)
-            .on_press(|s: &mut DragOutState| s.presses += 1)
-            .on_drag(|s: &mut DragOutState, _, _| s.drags += 1)
-            .drag_out(|s: &DragOutState| s.offer.then(|| crate::DragItem::new().file("/Applications/Example.app")))
-            .on_drag_start(|s: &mut DragOutState, _| {
-                s.dragging = true;
-                s.starts += 1;
-                s.log.push("start".into());
-            })
-            .on_drag_end(|s: &mut DragOutState, outcome, _| {
-                s.dragging = false;
-                s.ended.push(outcome);
-                s.log.push(format!("end {outcome:?}"));
-            }),
-    )
+    col().size(200.0, 200.0).child(el().key("file").size(100.0, 40.0)
+        .on_press(|s: &mut DragOutState| s.presses += 1)
+        .on_drag(|s: &mut DragOutState, _, _| s.drags += 1)
+        .drag_out(|s: &DragOutState| s.offer.then(|| crate::DragItem::new().file("/Applications/Example.app")))
+        .on_drag_start(|s: &mut DragOutState, _| { s.dragging = true; s.starts += 1; s.log.push("start".into()); })
+        .on_drag_end(|s: &mut DragOutState, outcome, _| { s.dragging = false; s.ended.push(outcome); s.log.push(format!("end {outcome:?}")); }))
 }
 
 fn drag_out_rt(offer: bool) -> Runtime<DragOutState> {
-    let mut rt =
-        Runtime::new(DragOutState { offer, ..Default::default() }, drag_out_view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(DragOutState { offer, ..Default::default() }, drag_out_view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.pointer_move(10.0, 10.0);
     rt.pointer_down(10.0, 10.0);
@@ -242,20 +191,11 @@ fn crossing_the_threshold_hands_a_drag_out_to_the_host_and_releases_the_pointer(
 #[test]
 fn an_element_sets_its_own_drag_threshold() {
     fn view(_: &DragOutState, _: &mut Cx<DragOutState>) -> El {
-        col()
-            .size(200.0, 200.0)
-            .child(
-                el().key("near")
-                    .size(100.0, 40.0)
-                    .drag_threshold(3.0)
-                    .drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("near"))),
-            )
-            .child(
-                el().key("far")
-                    .size(100.0, 40.0)
-                    .drag_threshold(12.0)
-                    .drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("far"))),
-            )
+        col().size(200.0, 200.0)
+            .child(el().key("near").size(100.0, 40.0).drag_threshold(3.0)
+                .drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("near"))))
+            .child(el().key("far").size(100.0, 40.0).drag_threshold(12.0)
+                .drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("far"))))
     }
     let mut rt = Runtime::new(DragOutState::default(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -264,10 +204,7 @@ fn an_element_sets_its_own_drag_threshold() {
     rt.pointer_move(13.0, 10.0);
     assert!(rt.take_drag_out().is_none(), "exactly 3 pt is still a press");
     rt.pointer_move(13.5, 10.0);
-    assert!(
-        rt.take_drag_out().is_some_and(|s| s.path.ends_with("near")),
-        "3.5 pt passes a 3 pt threshold, under the default"
-    );
+    assert!(rt.take_drag_out().is_some_and(|s| s.path.ends_with("near")), "3.5 pt passes a 3 pt threshold, under the default");
     rt.pointer_up(13.5, 10.0);
     rt.frame(0.0);
     rt.pointer_move(10.0, 50.0);
@@ -307,20 +244,12 @@ fn a_drag_out_that_offers_nothing_tracks_leaving_the_element() {
     assert!(rt.pointer.press_inside());
     rt.pointer_move(150.0, 10.0);
     assert!(rt.pointer_captured(), "the press holds on");
-    assert!(
-        !rt.pointer.press_inside(),
-        "the move that declined the drag left the element, so it no longer shows pressed"
-    );
+    assert!(!rt.pointer.press_inside(), "the move that declined the drag left the element, so it no longer shows pressed");
 }
 
 #[test]
 fn hosts_without_os_drags_keep_on_drag() {
-    let mut rt = Runtime::new(
-        DragOutState { offer: true, ..Default::default() },
-        drag_out_view,
-        (200.0, 200.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(DragOutState { offer: true, ..Default::default() }, drag_out_view, (200.0, 200.0), Env::new(true, 1.0));
     rt.set_os_drag(false);
     rt.frame(0.0);
     rt.pointer_move(10.0, 10.0);
@@ -432,9 +361,8 @@ fn a_stale_sessions_end_runs_before_the_next_drags_start() {
 #[test]
 fn a_drag_image_over_the_element_gets_its_unclipped_bounds() {
     fn view(_: &DragOutState, _: &mut Cx<DragOutState>) -> El {
-        col().child(col().size(200.0, 100.0).clip_soft(0.0).child(el().size(200.0, 80.0)).child(
-            el().key("row").size(200.0, 40.0).drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("row"))),
-        ))
+        col().child(col().size(200.0, 100.0).clip_soft(0.0).child(el().size(200.0, 80.0)).child(el().key("row").size(200.0, 40.0)
+            .drag_out(|_: &DragOutState| Some(crate::DragItem::new().text("row")))))
     }
     let mut rt = Runtime::new(DragOutState::default(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -449,33 +377,20 @@ fn a_drag_image_over_the_element_gets_its_unclipped_bounds() {
 #[test]
 fn cursor_follows_the_hovered_target_and_its_ancestors() {
     use crate::el::Cursor;
-    struct State {
-        field: crate::edit::TextEdit,
-    }
+    struct State { field: crate::edit::TextEdit }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(200.0, 200.0)
+        col().size(200.0, 200.0)
             .child(el().key("button").size(200.0, 40.0).cursor(Cursor::Pointer).on_press(|_: &mut State| {}))
-            .child(
-                el().key("handle")
-                    .size(200.0, 40.0)
-                    .cursor(Cursor::Grab)
-                    .child(el().key("inner").size(100.0, 40.0).on_press(|_: &mut State| {})),
-            )
-            .child(
-                crate::el::text_input(&s.field, crate::tok::TextStyle::new(14.0, 400.0))
-                    .key("field")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut State| &mut s.field),
-            )
+            .child(el().key("handle").size(200.0, 40.0).cursor(Cursor::Grab)
+                .child(el().key("inner").size(100.0, 40.0).on_press(|_: &mut State| {})))
+            .child(crate::el::text_input(&s.field, crate::tok::TextStyle::new(14.0, 400.0)).key("field").size(200.0, 40.0)
+                .on_edit(|s: &mut State| &mut s.field))
             .child(el().key("plain").size(200.0, 40.0).on_press(|_: &mut State| {}))
     }
-    let mut rt =
-        Runtime::new(State { field: crate::edit::TextEdit::new("") }, view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(State { field: crate::edit::TextEdit::new("") }, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.cursor(), Cursor::Default);
-    for (y, cursor) in [(20.0, Cursor::Pointer), (60.0, Cursor::Grab), (100.0, Cursor::Text), (140.0, Cursor::Default)]
-    {
+    for (y, cursor) in [(20.0, Cursor::Pointer), (60.0, Cursor::Grab), (100.0, Cursor::Text), (140.0, Cursor::Default)] {
         rt.pointer_move(50.0, y);
         assert_eq!(rt.cursor(), cursor, "at y {y}");
     }
@@ -493,11 +408,7 @@ fn cursor_follows_the_hovered_target_and_its_ancestors() {
 fn hidden_cursor_ends_with_its_hover_and_its_element() {
     use crate::el::Cursor;
     fn view(picking: &bool, _: &mut Cx<bool>) -> El {
-        let picker = el()
-            .key("picker")
-            .size(200.0, 100.0)
-            .cursor(Cursor::Hidden)
-            .on_press(|_: &mut bool| {})
+        let picker = el().key("picker").size(200.0, 100.0).cursor(Cursor::Hidden).on_press(|_: &mut bool| {})
             .child(el().key("area").size(100.0, 100.0).cursor(Cursor::Crosshair).on_press(|_: &mut bool| {}));
         col().size(200.0, 200.0).child(if *picking { picker } else { el().key("idle").size(200.0, 100.0) })
     }
@@ -523,8 +434,7 @@ fn hidden_cursor_ends_with_its_hover_and_its_element() {
 fn hidden_cursor_ends_when_a_drag_is_released_outside_the_window() {
     use crate::el::Cursor;
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(200.0, 200.0)
-            .child(el().key("picker").size(200.0, 100.0).cursor(Cursor::Hidden).on_press(|_: &mut ()| {}))
+        el().size(200.0, 200.0).child(el().key("picker").size(200.0, 100.0).cursor(Cursor::Hidden).on_press(|_: &mut ()| {}))
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -550,14 +460,8 @@ fn hidden_cursor_ends_when_a_drag_is_released_outside_the_window() {
 fn cursor_follows_a_sibling_that_replaces_an_exiting_element_under_a_still_pointer() {
     use crate::el::Cursor;
     fn view(first: &bool, _: &mut Cx<bool>) -> El {
-        let item = |key: &str, cursor: Cursor| {
-            el().key(key)
-                .absolute(0.0, 0.0)
-                .size(100.0, 100.0)
-                .cursor(cursor)
-                .on_press(|_: &mut bool| {})
-                .transition(Transition::opacity())
-        };
+        let item = |key: &str, cursor: Cursor| el().key(key).absolute(0.0, 0.0).size(100.0, 100.0).cursor(cursor)
+            .on_press(|_: &mut bool| {}).transition(Transition::opacity());
         el().size(200.0, 200.0).child(if *first { item("a", Cursor::Crosshair) } else { item("b", Cursor::Hidden) })
     }
     let mut rt = Runtime::new(true, view, (200.0, 200.0), Env::new(true, 1.0));
@@ -573,9 +477,8 @@ fn cursor_follows_a_sibling_that_replaces_an_exiting_element_under_a_still_point
 #[test]
 fn hover_lands_at_once_and_fades_out() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().size(200.0, 80.0).child(
-            el().key("row").size(200.0, 40.0).hover(crate::color::oklcha(1.0, 0.0, 0.0, 0.1)).on_press(|_: &mut ()| {}),
-        )
+        col().size(200.0, 80.0)
+            .child(el().key("row").size(200.0, 40.0).hover(crate::color::oklcha(1.0, 0.0, 0.0, 0.1)).on_press(|_: &mut ()| {}))
     }
     let mut rt = Runtime::new((), view, (200.0, 80.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -597,21 +500,10 @@ fn rows_mounting_above_keep_a_still_pointers_hover() {
     // Nodes mounting earlier in the tree shift every later index; last frame's geometry
     // mustn't be read under the new indices (the hover would drop for a frame).
     fn view(n: &usize, _: &mut Cx<usize>) -> El {
-        col()
-            .size(200.0, 80.0)
-            .child(
-                col()
-                    .size(200.0, 40.0)
-                    .clip_rounded(0.0)
-                    .children((0..*n).map(|k| el().key(format!("r{k}")).size(200.0, 10.0))),
-            )
-            .child(
-                crate::row()
-                    .key("row")
-                    .size(200.0, 40.0)
-                    .hover_group()
-                    .child(el().key("reveal").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0)),
-            )
+        col().size(200.0, 80.0)
+            .child(col().size(200.0, 40.0).clip_rounded(0.0).children((0..*n).map(|k| el().key(format!("r{k}")).size(200.0, 10.0))))
+            .child(crate::row().key("row").size(200.0, 40.0).hover_group()
+                .child(el().key("reveal").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0)))
     }
     let mut rt = Runtime::new(1usize, view, (200.0, 80.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -634,9 +526,7 @@ fn a_drag_counts_its_run_of_clicks() {
     type State = Vec<(Phase, u32)>;
     fn view(_: &State, _: &mut Cx<State>) -> El {
         col().children([
-            el().key("text")
-                .size(100.0, 40.0)
-                .on_drag(|s: &mut State, d, _| s.push((d.phase, d.clicks)))
+            el().key("text").size(100.0, 40.0).on_drag(|s: &mut State, d, _| s.push((d.phase, d.clicks)))
                 .on_double_press(|s: &mut State| s.push((Phase::Up, 0))),
             el().key("other").size(100.0, 40.0).on_drag(|s: &mut State, d, _| s.push((d.phase, d.clicks))),
         ])
@@ -695,31 +585,23 @@ fn a_held_press_hears_its_drag_again_until_released() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state, vec![(Phase::Down, false, 10.0)]);
     assert!(rt.wake_deadline().is_some(), "a still window wakes for the repeat");
-    for _ in 0..15 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..15 { rt.frame(1.0 / 60.0); }
     assert_eq!(repeats(&rt), 0, "not before the delay");
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert_eq!(repeats(&rt), 1);
     assert_eq!(rt.state.last(), Some(&(Phase::Move, true, 10.0)), "a still pointer is heard again");
 
     rt.pointer_move(30.0, 10.0);
     rt.frame(1.0 / 60.0);
     assert!(rt.state.contains(&(Phase::Move, false, 30.0)), "the hand's move isn't a repeat");
-    for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..12 { rt.frame(1.0 / 60.0); }
     assert!(repeats(&rt) >= 4, "then every interval: {:?}", rt.state);
     assert_eq!(rt.state.last().map(|e| (e.1, e.2)), Some((true, 30.0)), "where the pointer is now");
 
     rt.pointer_up(30.0, 10.0);
     rt.frame(1.0 / 60.0);
     let heard = rt.state.len();
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.len(), heard, "the release ends it");
     assert_eq!(rt.state.last().map(|e| e.0), Some(Phase::Up));
 }
@@ -727,31 +609,18 @@ fn a_held_press_hears_its_drag_again_until_released() {
 #[test]
 fn a_modal_opening_mid_drag_ends_the_drag_cancelled() {
     #[derive(Default)]
-    struct State {
-        modal: bool,
-        open_on_move: bool,
-        drags: Vec<(Phase, bool)>,
-        presses: u32,
-    }
+    struct State { modal: bool, open_on_move: bool, drags: Vec<(Phase, bool)>, presses: u32 }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let mut root = col()
-            .w_full()
-            .h_full()
+        let mut root = col().w_full().h_full()
             .child(el().key("knob").size(100.0, 40.0).on_drag(|s: &mut State, d, _| {
                 s.drags.push((d.phase, d.cancelled()));
-                if s.open_on_move && d.phase == Phase::Move {
-                    s.modal = true;
-                }
+                if s.open_on_move && d.phase == Phase::Move { s.modal = true; }
             }))
             .child(el().key("btn").size(100.0, 40.0).on_press(|s: &mut State| s.presses += 1));
         if s.modal {
-            root = root.child(
-                col()
-                    .key("dialog")
-                    .size(200.0, 100.0)
-                    .child(el().key("ok").size(50.0, 20.0).focusable(true))
-                    .modal(true, |s: &mut State| s.modal = false),
-            );
+            root = root.child(col().key("dialog").size(200.0, 100.0)
+                .child(el().key("ok").size(50.0, 20.0).focusable(true))
+                .modal(true, |s: &mut State| s.modal = false));
         }
         root
     }
@@ -773,8 +642,7 @@ fn a_modal_opening_mid_drag_ends_the_drag_cancelled() {
     assert_eq!(rt.state.drags, [(Phase::Down, false), (Phase::Move, false), (Phase::Up, true)]);
 
     // The drag handler itself opens a modal on Move: one cancelled Up, nothing on release.
-    let mut rt =
-        Runtime::new(State { open_on_move: true, ..State::default() }, view, (300.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(State { open_on_move: true, ..State::default() }, view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let (x, y) = rt.find("knob").unwrap();
     rt.pointer_down(x, y);
@@ -803,34 +671,17 @@ fn a_modal_opening_mid_drag_ends_the_drag_cancelled() {
 #[test]
 fn removing_a_dragged_element_ends_the_drag_cancelled() {
     #[derive(Clone, Copy)]
-    enum Mode {
-        Instant,
-        Exiting,
-        Ancestor,
-        Inert,
-    }
-    struct State {
-        show: bool,
-        show_parent: bool,
-        inert: bool,
-        exit_transition: bool,
-        drags: Vec<(Phase, bool, f32)>,
-    }
+    enum Mode { Instant, Exiting, Ancestor, Inert }
+    struct State { show: bool, show_parent: bool, inert: bool, exit_transition: bool, drags: Vec<(Phase, bool, f32)> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut root = col().w_full().h_full();
         if s.show_parent {
             let mut wrap = col().key("wrap");
             if s.show {
-                let mut tile = el()
-                    .key("tile")
-                    .size(100.0, 60.0)
+                let mut tile = el().key("tile").size(100.0, 60.0)
                     .on_drag(|s: &mut State, d, _| s.drags.push((d.phase, d.cancelled(), d.dx)));
-                if s.exit_transition {
-                    tile = tile.transition(Transition::opacity());
-                }
-                if s.inert {
-                    tile = tile.inert();
-                }
+                if s.exit_transition { tile = tile.transition(Transition::opacity()); }
+                if s.inert { tile = tile.inert(); }
                 wrap = wrap.child(tile);
             }
             root = root.child(wrap);
@@ -839,13 +690,7 @@ fn removing_a_dragged_element_ends_the_drag_cancelled() {
     }
 
     for mode in [Mode::Instant, Mode::Exiting, Mode::Ancestor, Mode::Inert] {
-        let init = State {
-            show: true,
-            show_parent: true,
-            inert: false,
-            exit_transition: matches!(mode, Mode::Exiting),
-            drags: Vec::new(),
-        };
+        let init = State { show: true, show_parent: true, inert: false, exit_transition: matches!(mode, Mode::Exiting), drags: Vec::new() };
         let mut rt = Runtime::new(init, view, (300.0, 200.0), Env::new(true, 1.0));
         rt.frame(0.0);
         let (x, y) = rt.find("tile").unwrap();
@@ -854,19 +699,10 @@ fn removing_a_dragged_element_ends_the_drag_cancelled() {
         rt.pointer_move(x + 20.0, y);
         rt.frame(1.0 / 60.0);
         rt.update(move |s: &mut State, tx| match mode {
-            Mode::Instant => {
-                s.show = false;
-                tx.instant();
-            }
-            Mode::Exiting => {
-                s.show = false;
-            }
-            Mode::Ancestor => {
-                s.show_parent = false;
-            }
-            Mode::Inert => {
-                s.inert = true;
-            }
+            Mode::Instant => { s.show = false; tx.instant(); }
+            Mode::Exiting => { s.show = false; }
+            Mode::Ancestor => { s.show_parent = false; }
+            Mode::Inert => { s.inert = true; }
         });
         rt.frame(1.0 / 60.0);
         assert!(!rt.pointer_captured(), "losing the drag target drops capture");
@@ -880,15 +716,10 @@ fn removing_a_dragged_element_ends_the_drag_cancelled() {
 #[test]
 fn a_held_drag_follows_a_keyed_element_across_sibling_path_changes() {
     #[derive(Default)]
-    struct State {
-        banner: bool,
-        drags: Vec<(Phase, bool, f32)>,
-    }
+    struct State { banner: bool, drags: Vec<(Phase, bool, f32)> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut page = col();
-        if s.banner {
-            page = page.child(el().size(100.0, 20.0));
-        }
+        if s.banner { page = page.child(el().size(100.0, 20.0)); }
         page = page.child(col().child(el().key("knob").size(100.0, 40.0).on_drag(|s: &mut State, d, _| {
             s.drags.push((d.phase, d.cancelled(), d.dx));
         })));
@@ -906,26 +737,21 @@ fn a_held_drag_follows_a_keyed_element_across_sibling_path_changes() {
     rt.pointer_move(x + 30.0, y);
     rt.pointer_up(x + 30.0, y);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.drags,
-        [(Phase::Down, false, 0.0), (Phase::Move, false, 20.0), (Phase::Move, false, 30.0), (Phase::Up, false, 30.0),]
-    );
+    assert_eq!(rt.state.drags, [
+        (Phase::Down, false, 0.0),
+        (Phase::Move, false, 20.0),
+        (Phase::Move, false, 30.0),
+        (Phase::Up, false, 30.0),
+    ]);
 
     // An unkeyed element displaced by a non-dragging sibling cannot be followed: it cancels.
     #[derive(Default)]
-    struct Unkeyed {
-        banner: bool,
-        ended: Vec<bool>,
-    }
+    struct Unkeyed { banner: bool, ended: Vec<bool> }
     fn unkeyed_view(s: &Unkeyed, _: &mut Cx<Unkeyed>) -> El {
         let mut page = col().w_full().h_full();
-        if s.banner {
-            page = page.child(el().size(100.0, 20.0));
-        }
+        if s.banner { page = page.child(el().size(100.0, 20.0)); }
         page.child(el().size(100.0, 40.0).on_drag(|s: &mut Unkeyed, d, _| {
-            if d.phase == Phase::Up {
-                s.ended.push(d.cancelled());
-            }
+            if d.phase == Phase::Up { s.ended.push(d.cancelled()); }
         }))
     }
     let mut rt = Runtime::new(Unkeyed::default(), unkeyed_view, (300.0, 200.0), Env::new(true, 1.0));
@@ -941,30 +767,21 @@ fn a_held_drag_follows_a_keyed_element_across_sibling_path_changes() {
 
     // Removing one of two duplicate-keyed elements must not transfer the drag onto the other.
     #[derive(Default)]
-    struct Dup {
-        show_first: bool,
-        first_ended: Vec<bool>,
-        second_ended: Vec<bool>,
-    }
+    struct Dup { show_first: bool, first_ended: Vec<bool>, second_ended: Vec<bool> }
     fn dup_view(s: &Dup, _: &mut Cx<Dup>) -> El {
         let first = if s.show_first {
             col().child(el().key("dup").size(100.0, 40.0).on_drag(|s: &mut Dup, d, _| {
-                if d.phase == Phase::Up {
-                    s.first_ended.push(d.cancelled());
-                }
+                if d.phase == Phase::Up { s.first_ended.push(d.cancelled()); }
             }))
         } else {
             el().size(100.0, 40.0)
         };
         let second = col().child(el().key("dup").size(100.0, 40.0).on_drag(|s: &mut Dup, d, _| {
-            if d.phase == Phase::Up {
-                s.second_ended.push(d.cancelled());
-            }
+            if d.phase == Phase::Up { s.second_ended.push(d.cancelled()); }
         }));
         col().w_full().h_full().child(first).child(second)
     }
-    let mut rt =
-        Runtime::new(Dup { show_first: true, ..Dup::default() }, dup_view, (300.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Dup { show_first: true, ..Dup::default() }, dup_view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(1.0 / 60.0);
     rt.pointer_down(20.0, 20.0);
     rt.pointer_move(30.0, 20.0);
@@ -980,21 +797,14 @@ fn a_held_drag_follows_a_keyed_element_across_sibling_path_changes() {
 #[test]
 fn a_drag_past_slop_suppresses_on_press_while_clicks_and_plain_buttons_still_press() {
     #[derive(Default)]
-    struct S {
-        drags: Vec<(Phase, bool)>,
-        drag_presses: u32,
-        plain_presses: u32,
-    }
+    struct S { drags: Vec<(Phase, bool)>, drag_presses: u32, plain_presses: u32 }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .size(200.0, 200.0)
-            .child(
-                el().key("row")
-                    .size(100.0, 40.0)
-                    .on_drag(|s: &mut S, d, _| s.drags.push((d.phase, d.cancelled())))
-                    .on_press(|s: &mut S| s.drag_presses += 1),
-            )
-            .child(el().key("btn").size(100.0, 40.0).on_press(|s: &mut S| s.plain_presses += 1))
+        col().size(200.0, 200.0)
+            .child(el().key("row").size(100.0, 40.0)
+                .on_drag(|s: &mut S, d, _| s.drags.push((d.phase, d.cancelled())))
+                .on_press(|s: &mut S| s.drag_presses += 1))
+            .child(el().key("btn").size(100.0, 40.0)
+                .on_press(|s: &mut S| s.plain_presses += 1))
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -1049,11 +859,10 @@ fn tx_cancel_pointer_from_on_drag_ends_capture_without_reentrancy_and_ignores_la
     }
     fn view(_: &S, _: &mut Cx<S>) -> El {
         col().w_full().h_full().child(
-            el().key("tile").size(100.0, 60.0).on_hover_change(|s: &mut S, inside, _| s.hovers.push(inside)).on_drag(
-                |s: &mut S, d: &mut Drag, tx| {
-                    if s.in_handler {
-                        s.reentered = true;
-                    }
+            el().key("tile").size(100.0, 60.0)
+                .on_hover_change(|s: &mut S, inside, _| s.hovers.push(inside))
+                .on_drag(|s: &mut S, d: &mut Drag, tx| {
+                    if s.in_handler { s.reentered = true; }
                     s.in_handler = true;
                     s.phases.push((d.phase, d.cancelled()));
                     if s.cancel_on_move && d.phase == Phase::Move && d.dx >= 10.0 {
@@ -1061,8 +870,7 @@ fn tx_cancel_pointer_from_on_drag_ends_capture_without_reentrancy_and_ignores_la
                         tx.cancel_pointer();
                     }
                     s.in_handler = false;
-                },
-            ),
+                }),
         )
     }
     let mut rt = Runtime::new(S { cancel_on_move: true, ..S::default() }, view, (300.0, 200.0), Env::new(true, 1.0));
@@ -1101,15 +909,11 @@ fn tx_cancel_pointer_from_update_and_poll_and_runtime_cancel_pointer() {
         cancel_in_poll: bool,
     }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(
-                el().key("tile")
-                    .size(100.0, 60.0)
-                    .on_drag(|s: &mut S, d: &mut Drag, _| s.phases.push((d.phase, d.cancelled()))),
-            )
-            .child(el().key("btn").size(100.0, 40.0).on_press(|s: &mut S| s.presses += 1))
+        col().w_full().h_full()
+            .child(el().key("tile").size(100.0, 60.0)
+                .on_drag(|s: &mut S, d: &mut Drag, _| s.phases.push((d.phase, d.cancelled()))))
+            .child(el().key("btn").size(100.0, 40.0)
+                .on_press(|s: &mut S| s.presses += 1))
     }
     let mut rt = Runtime::new(S::default(), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.poll = Some(|s, _, tx| {
@@ -1121,10 +925,7 @@ fn tx_cancel_pointer_from_update_and_poll_and_runtime_cancel_pointer() {
     rt.frame(0.0);
 
     // 1. Calling tx.cancel_pointer when idle schedules no work.
-    assert!(!rt.update_if(|_, tx| {
-        tx.cancel_pointer();
-        false
-    }));
+    assert!(!rt.update_if(|_, tx| { tx.cancel_pointer(); false }));
     assert!(!rt.has_pending_input());
 
     // 2. Calling tx.cancel_pointer from update_if while dragging ends capture and marks stale.
@@ -1134,10 +935,7 @@ fn tx_cancel_pointer_from_update_and_poll_and_runtime_cancel_pointer() {
     rt.pointer_move(x + 12.0, y);
     rt.frame(0.0);
     assert!(rt.pressing());
-    assert!(rt.update_if(|_, tx| {
-        tx.cancel_pointer();
-        false
-    }));
+    assert!(rt.update_if(|_, tx| { tx.cancel_pointer(); false }));
     assert!(!rt.pressing());
     assert_eq!(rt.pointer(), None);
     rt.pointer_move(x + 40.0, y);

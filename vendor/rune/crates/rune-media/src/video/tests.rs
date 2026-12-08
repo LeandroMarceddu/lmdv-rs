@@ -1,4 +1,7 @@
 use super::*;
+use super::phases::{Event, Run, step};
+use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
 
 fn meta() -> Meta {
     Meta { duration: 1.0, size: Some((64, 36)), frame: Some(0.25), sound: false }
@@ -320,77 +323,73 @@ fn run_with_timeout(name: &str, limit: std::time::Duration, body: impl FnOnce() 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn headless_step_and_presented_time_walk_every_frame_of_real_mp4_and_clamp() {
-    run_with_timeout(
-        "headless_step_and_presented_time_walk_every_frame_of_real_mp4_and_clamp",
-        std::time::Duration::from_secs(20),
-        || {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune/tests/fixtures/rgbw.mp4");
-            let v = Video::file(path);
-            let wake = rune_core::live::Wake::new(Arc::new(|| {}));
-            let pull = |clock: f64| v.shared.pull(v.surface(), Clock::Virtual(clock), &wake).active;
+    run_with_timeout("headless_step_and_presented_time_walk_every_frame_of_real_mp4_and_clamp", std::time::Duration::from_secs(20), || {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune/tests/fixtures/rgbw.mp4");
+    let v = Video::file(path);
+    let wake = rune_core::live::Wake::new(Arc::new(|| {}));
+    let pull = |clock: f64| v.shared.pull(v.surface(), Clock::Virtual(clock), &wake).active;
 
-            // Before first pull: unopened, no presented picture.
-            assert_eq!(v.frame_duration(), None);
-            assert_eq!(v.presented_time(), None);
+    // Before first pull: unopened, no presented picture.
+    assert_eq!(v.frame_duration(), None);
+    assert_eq!(v.presented_time(), None);
 
-            // First pull opens and decodes frame 0 (PTS 0.0, 4 fps -> 0.25 s/frame).
-            assert!(!pull(0.0));
-            assert!((v.frame_duration().unwrap() - 0.25).abs() < 1e-3, "{:?}", v.frame_duration());
-            assert!(v.presented_time().unwrap().abs() < 1e-3, "{:?}", v.presented_time());
-            assert!(!v.is_seeking());
+    // First pull opens and decodes frame 0 (PTS 0.0, 4 fps -> 0.25 s/frame).
+    assert!(!pull(0.0));
+    assert!((v.frame_duration().unwrap() - 0.25).abs() < 1e-3, "{:?}", v.frame_duration());
+    assert!(v.presented_time().unwrap().abs() < 1e-3, "{:?}", v.presented_time());
+    assert!(!v.is_seeking());
 
-            // Stepping backward at frame 0 stays on frame 0 without seeking.
-            v.step(-1);
-            assert!(!pull(0.0));
-            assert!(v.presented_time().unwrap().abs() < 1e-3, "{:?}", v.presented_time());
+    // Stepping backward at frame 0 stays on frame 0 without seeking.
+    v.step(-1);
+    assert!(!pull(0.0));
+    assert!(v.presented_time().unwrap().abs() < 1e-3, "{:?}", v.presented_time());
 
-            // Step forward through frames 1, 2, 3 and verify exact PTS at each step.
-            for expected in [0.25, 0.5, 0.75] {
-                v.step(1);
-                assert!(!v.is_playing());
-                assert!(!pull(0.0));
-                let pts = v.presented_time().expect("presented_time after step");
-                assert!((pts - expected).abs() < 1e-3, "got {pts}, want {expected}");
-            }
+    // Step forward through frames 1, 2, 3 and verify exact PTS at each step.
+    for expected in [0.25, 0.5, 0.75] {
+        v.step(1);
+        assert!(!v.is_playing());
+        assert!(!pull(0.0));
+        let pts = v.presented_time().expect("presented_time after step");
+        assert!((pts - expected).abs() < 1e-3, "got {pts}, want {expected}");
+    }
 
-            // Stepping forward past last frame clamps on frame 3 (0.75 s).
-            v.step(10);
-            assert!(!pull(0.0));
-            assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
+    // Stepping forward past last frame clamps on frame 3 (0.75 s).
+    v.step(10);
+    assert!(!pull(0.0));
+    assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
 
-            // Multi-frame backward step from frame 3 to frame 1 (0.25 s).
-            v.step(-2);
-            assert!(!pull(0.0));
-            assert!((v.presented_time().unwrap() - 0.25).abs() < 1e-3, "{:?}", v.presented_time());
+    // Multi-frame backward step from frame 3 to frame 1 (0.25 s).
+    v.step(-2);
+    assert!(!pull(0.0));
+    assert!((v.presented_time().unwrap() - 0.25).abs() < 1e-3, "{:?}", v.presented_time());
 
-            // Seeking to the middle of frame 2 (0.6 s): time() reports 0.6 while presented_time() reports 0.5.
-            v.seek(0.6);
-            assert!(!pull(0.0));
-            assert!((v.time() - 0.6).abs() < 1e-6, "{}", v.time());
-            assert!((v.presented_time().unwrap() - 0.5).abs() < 1e-3, "{:?}", v.presented_time());
+    // Seeking to the middle of frame 2 (0.6 s): time() reports 0.6 while presented_time() reports 0.5.
+    v.seek(0.6);
+    assert!(!pull(0.0));
+    assert!((v.time() - 0.6).abs() < 1e-6, "{}", v.time());
+    assert!((v.presented_time().unwrap() - 0.5).abs() < 1e-3, "{:?}", v.presented_time());
 
-            // Stepping while playing pauses playback and advances one frame to frame 3 (0.75 s).
-            v.play();
-            assert!(pull(0.0));
-            v.step(1);
-            assert!(!v.is_playing());
-            assert!(!pull(0.5), "paused after step requests no further frames");
-            assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
+    // Stepping while playing pauses playback and advances one frame to frame 3 (0.75 s).
+    v.play();
+    assert!(pull(0.0));
+    v.step(1);
+    assert!(!v.is_playing());
+    assert!(!pull(0.5), "paused after step requests no further frames");
+    assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
 
-            // step(0) while playing pauses without moving off the current frame.
-            v.play();
-            assert!(pull(0.5));
-            v.step(0);
-            assert!(!v.is_playing());
-            assert!(!pull(0.6));
-            assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
-        },
-    );
+    // step(0) while playing pauses without moving off the current frame.
+    v.play();
+    assert!(pull(0.5));
+    v.step(0);
+    assert!(!v.is_playing());
+    assert!(!pull(0.6));
+    assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
+    });
 }
 
 /// The parked list is process-wide: these tests take turns so each sees only its own clips.
 #[cfg(target_os = "macos")]
-static PARKED_TESTS: Mutex<()> = Mutex::new(());
+pub(super) static PARKED_TESTS: Mutex<()> = Mutex::new(());
 
 /// `play()` on a parked clip only unparks it on its next pull or edit on the main thread;
 /// until then, parking others must not release it.
@@ -475,6 +474,111 @@ fn a_warm_parking_pass_keeps_its_buffers_capacity() {
         }
     }
     assert_eq!(macos::held_capacity(), warm, "a warm redraw of parked clips allocates nothing");
+}
+
+/// Starting a second video releases other parked, paused video players (both ready and paused
+/// while loading) so AVFoundation never holds a stale paused video pipeline alongside the new one,
+/// while preserving the starting clip itself, simultaneously playing videos, pending seeks/steps,
+/// and parked audio clips.
+#[cfg(target_os = "macos")]
+#[test]
+fn starting_second_video_drains_other_parked_videos_only() {
+    let _only = PARKED_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = rune_core::time::now();
+    let ready_paused = Video::file(fixture());
+    {
+        let mut c = ready_paused.shared.ctl.lock().unwrap();
+        c.open(Ok(meta()));
+        step(&mut c, Event::PlayerMade { created: now });
+        step(&mut c, Event::Item { item: super::phases::Item::Ready, now });
+        step(&mut c, Event::Framed { shown: 0.5 });
+        c.time = 0.5;
+    }
+    let loading_paused = Video::file(fixture());
+    {
+        let mut c = loading_paused.shared.ctl.lock().unwrap();
+        step(&mut c, Event::PlayerMade { created: now });
+    }
+    let seeking_paused = Video::file(fixture());
+    {
+        let mut c = seeking_paused.shared.ctl.lock().unwrap();
+        c.open(Ok(meta()));
+        step(&mut c, Event::PlayerMade { created: now });
+        step(&mut c, Event::Item { item: super::phases::Item::Ready, now });
+        step(&mut c, Event::Seek { to: 0.5, exact: true });
+    }
+    let playing_other = Video::file(fixture());
+    {
+        let mut c = playing_other.shared.ctl.lock().unwrap();
+        c.open(Ok(meta()));
+        step(&mut c, Event::PlayerMade { created: now });
+        step(&mut c, Event::Item { item: super::phases::Item::Ready, now });
+        step(&mut c, Event::Play);
+    }
+    let audio_paused = bare_audio();
+    let starting = Video::file(fixture());
+    {
+        let mut c = starting.shared.ctl.lock().unwrap();
+        c.open(Ok(meta()));
+        step(&mut c, Event::PlayerMade { created: now });
+        step(&mut c, Event::Item { item: super::phases::Item::Ready, now });
+        step(&mut c, Event::Play);
+    }
+
+    // Resuming a single parked video keeps its own warm player.
+    assert!(backend::parked_with(&ready_paused.shared).is_empty());
+    assert!(macos::take_other_parked_videos(&ready_paused.shared).is_empty());
+
+    // Park a mix of clips, then start `starting`.
+    assert!(backend::parked_with(&ready_paused.shared).is_empty());
+    assert!(backend::parked_with(&loading_paused.shared).is_empty());
+    assert!(backend::parked_with(&seeking_paused.shared).is_empty());
+    assert!(backend::parked_with(&audio_paused).is_empty());
+    let mut released = macos::take_other_parked_videos(&starting.shared);
+    assert_eq!(released.len(), 2, "only ready-paused and loading-paused videos drain");
+    assert!(released.iter().any(|r| Arc::ptr_eq(r, &ready_paused.shared)));
+    assert!(released.iter().any(|r| Arc::ptr_eq(r, &loading_paused.shared)));
+    assert!(!released.iter().any(|r| Arc::ptr_eq(r, &seeking_paused.shared)));
+    assert!(!released.iter().any(|r| Arc::ptr_eq(r, &audio_paused)));
+    assert!(!released.iter().any(|r| Arc::ptr_eq(r, &starting.shared)));
+
+    // A clip parked before `play()` is dropped from PARKED without being returned for release.
+    {
+        let mut c = playing_other.shared.ctl.lock().unwrap();
+        step(&mut c, Event::Pause);
+    }
+    assert!(backend::parked_with(&playing_other.shared).is_empty());
+    playing_other.play();
+    assert!(macos::take_other_parked_videos(&starting.shared).is_empty());
+
+    // Stepping Event::Parked preserves paused video metadata, time, presented_time, and Ready state.
+    for clip in released.drain(..) {
+        step(&mut clip.ctl.lock().unwrap(), Event::Parked);
+    }
+    assert_eq!(ready_paused.state(), PlayerState::Ready);
+    assert!((ready_paused.time() - 0.5).abs() < 1e-6);
+    assert_eq!(ready_paused.presented_time(), Some(0.5));
+    assert_eq!(ready_paused.duration(), Some(1.0));
+    assert_eq!(ready_paused.natural_size(), Some((64, 36)));
+
+    // Clear earlier parked entries so `doomed` is the first live entry visited during the pass.
+    drop(seeking_paused);
+    drop(audio_paused);
+    DROPPED.with(|flag| flag.set(None));
+    // Dropping the last owner of a parked clip inside take_other_parked_videos must not deadlock.
+    let doomed = bare_audio();
+    let probe = DroppedDuringParking;
+    doomed.waker.set(Arc::new(move || {
+        let _ = &probe;
+    }));
+    assert!(backend::parked_with(&doomed).is_empty());
+    macos::on_kept(move || drop(doomed));
+    assert!(macos::take_other_parked_videos(&starting.shared).is_empty());
+    assert_eq!(
+        DROPPED.with(|flag| flag.take()),
+        Some(true),
+        "clip destructor must run after releasing PARKED"
+    );
 }
 
 /// Only formats that no build reads fail at once; with `ogg-audio`, Ogg audio opens later.
@@ -655,10 +759,7 @@ fn requests_carry_headers_without_printing_their_values() {
     let a = request.audio();
     assert!(a.is_audio());
     assert_eq!(a.source(), &MediaSource::Url("https://example.com/media/a.m4a".into()));
-    assert_eq!(
-        a.shared.headers,
-        [("authorization".to_string(), "Bearer newer-token".to_string()), ("X-Board".into(), "1".into())]
-    );
+    assert_eq!(a.shared.headers, [("authorization".to_string(), "Bearer newer-token".to_string()), ("X-Board".into(), "1".into())]);
     assert!(!format!("{a:?}").contains("token"));
     let v = Player::request("https://example.com/media/a.mp4").header("Authorization", "Bearer t").video();
     assert!(!v.is_audio() && v.muted());
@@ -683,18 +784,12 @@ fn serve_with_auth(body: Vec<u8>, content_type: &'static str) -> (String, Arc<st
                 loop {
                     let (mut authorized, mut range) = (false, None);
                     let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
-                        return;
-                    }
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 { return; }
                     loop {
                         let mut header = String::new();
-                        if reader.read_line(&mut header).unwrap_or(0) == 0 {
-                            return;
-                        }
+                        if reader.read_line(&mut header).unwrap_or(0) == 0 { return; }
                         let header = header.trim_end();
-                        if header.is_empty() {
-                            break;
-                        }
+                        if header.is_empty() { break; }
                         let (name, value) = header.split_once(':').unwrap_or((header, ""));
                         match name.trim().to_ascii_lowercase().as_str() {
                             "authorization" => authorized = value.trim() == "Bearer let-me-in",
@@ -708,21 +803,17 @@ fn serve_with_auth(body: Vec<u8>, content_type: &'static str) -> (String, Arc<st
                         continue;
                     }
                     let len = body.len();
-                    let (start, end) = range
-                        .and_then(|r| {
-                            let (a, b) = r.split_once('-')?;
-                            let a: usize = a.parse().ok()?;
-                            let b = b.parse::<usize>().map_or(len - 1, |b| b.min(len - 1));
-                            Some((a, b))
-                        })
-                        .unwrap_or((0, len - 1));
+                    let (start, end) = range.and_then(|r| {
+                        let (a, b) = r.split_once('-')?;
+                        let a: usize = a.parse().ok()?;
+                        let b = b.parse::<usize>().map_or(len - 1, |b| b.min(len - 1));
+                        Some((a, b))
+                    }).unwrap_or((0, len - 1));
                     let head = format!(
                         "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{len}\r\nContent-Length: {}\r\n\r\n",
                         end + 1 - start
                     );
-                    if stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&body[start..=end])).is_err() {
-                        return;
-                    }
+                    if stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&body[start..=end])).is_err() { return; }
                 }
             });
         }
@@ -791,56 +882,49 @@ fn preload_decodes_the_first_frame_before_anything_draws_it() {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
 fn headless_step_after_exact_seek_uses_presented_frame_across_whole_frame_width() {
-    run_with_timeout(
-        "headless_step_after_exact_seek_uses_presented_frame_across_whole_frame_width",
-        std::time::Duration::from_secs(20),
-        || {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune/tests/fixtures/rgbw.mp4");
-            let v = Video::file(path);
-            let wake = rune_core::live::Wake::new(Arc::new(|| {}));
-            let pull = |clock: f64| v.shared.pull(v.surface(), Clock::Virtual(clock), &wake).active;
-            assert!(!pull(0.0));
-            let tick = 1.0 / 16_384.0;
-            for (seek_t, from_pts, delta, want_pts) in [
-                (0.00, 0.00, 1, 0.25),
-                (0.06, 0.00, 1, 0.25),
-                (0.125, 0.00, 1, 0.25),
-                (0.18, 0.00, 1, 0.25),
-                (0.25 - tick, 0.00, 1, 0.25),
-                (0.25, 0.25, -1, 0.00),
-                (0.43, 0.25, 1, 0.50),
-                (0.43, 0.25, -1, 0.00),
-                (0.50 - tick, 0.25, 1, 0.50),
-                (0.50 - tick, 0.25, -1, 0.00),
-                (0.68, 0.50, 1, 0.75),
-                (0.68, 0.50, -1, 0.25),
-                (0.93, 0.75, -1, 0.50),
-                (1.00 - tick, 0.75, -1, 0.50),
-            ] {
-                v.seek(seek_t);
-                assert!(!pull(0.0));
-                let pts = v.presented_time().unwrap();
-                assert!((pts - from_pts).abs() < 1e-3, "seek({seek_t}): got {pts}, want {from_pts}");
-                v.step(delta);
-                assert!(!pull(0.0));
-                let after = v.presented_time().unwrap();
-                assert!(
-                    (after - want_pts).abs() < 1e-3,
-                    "seek({seek_t}) then step({delta:+}): got {after}, want {want_pts}"
-                );
-            }
-            // First and last frame clamps after seeking into the second half of frame 0 / frame 3.
-            v.seek(0.18);
-            assert!(!pull(0.0));
-            v.step(-1);
-            assert!(!pull(0.0));
-            assert!(v.presented_time().unwrap().abs() < 1e-3);
+    run_with_timeout("headless_step_after_exact_seek_uses_presented_frame_across_whole_frame_width", std::time::Duration::from_secs(20), || {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rune/tests/fixtures/rgbw.mp4");
+    let v = Video::file(path);
+    let wake = rune_core::live::Wake::new(Arc::new(|| {}));
+    let pull = |clock: f64| v.shared.pull(v.surface(), Clock::Virtual(clock), &wake).active;
+    assert!(!pull(0.0));
+    let tick = 1.0 / 16_384.0;
+    for (seek_t, from_pts, delta, want_pts) in [
+        (0.00, 0.00, 1, 0.25),
+        (0.06, 0.00, 1, 0.25),
+        (0.125, 0.00, 1, 0.25),
+        (0.18, 0.00, 1, 0.25),
+        (0.25 - tick, 0.00, 1, 0.25),
+        (0.25, 0.25, -1, 0.00),
+        (0.43, 0.25, 1, 0.50),
+        (0.43, 0.25, -1, 0.00),
+        (0.50 - tick, 0.25, 1, 0.50),
+        (0.50 - tick, 0.25, -1, 0.00),
+        (0.68, 0.50, 1, 0.75),
+        (0.68, 0.50, -1, 0.25),
+        (0.93, 0.75, -1, 0.50),
+        (1.00 - tick, 0.75, -1, 0.50),
+    ] {
+        v.seek(seek_t);
+        assert!(!pull(0.0));
+        let pts = v.presented_time().unwrap();
+        assert!((pts - from_pts).abs() < 1e-3, "seek({seek_t}): got {pts}, want {from_pts}");
+        v.step(delta);
+        assert!(!pull(0.0));
+        let after = v.presented_time().unwrap();
+        assert!((after - want_pts).abs() < 1e-3, "seek({seek_t}) then step({delta:+}): got {after}, want {want_pts}");
+    }
+    // First and last frame clamps after seeking into the second half of frame 0 / frame 3.
+    v.seek(0.18);
+    assert!(!pull(0.0));
+    v.step(-1);
+    assert!(!pull(0.0));
+    assert!(v.presented_time().unwrap().abs() < 1e-3);
 
-            v.seek(0.93);
-            assert!(!pull(0.0));
-            v.step(1);
-            assert!(!pull(0.0));
-            assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3);
-        },
-    );
+    v.seek(0.93);
+    assert!(!pull(0.0));
+    v.step(1);
+    assert!(!pull(0.0));
+    assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3);
+    });
 }

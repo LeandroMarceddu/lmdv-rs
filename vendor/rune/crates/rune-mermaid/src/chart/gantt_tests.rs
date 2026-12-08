@@ -1,6 +1,6 @@
-use super::super::date::days_from_civil;
 use super::*;
 use crate::MAX_ITEMS;
+use super::super::date::days_from_civil;
 
 fn gantt(src: &str) -> Gantt {
     match crate::parse(src).map(|p| p.diagram) {
@@ -71,9 +71,7 @@ fn excludes_push_durations_past_weekends_and_dates() {
 
 #[test]
 fn formats_inclusive_ends_and_bad_lines() {
-    let g = gantt(
-        "gantt\ndateFormat DD/MM/YYYY\ninclusiveEndDates\nnot a task\nA :01/02/2024, 03/02/2024\nB :what, ever\nC :after nobody, 1d",
-    );
+    let g = gantt("gantt\ndateFormat DD/MM/YYYY\ninclusiveEndDates\nnot a task\nA :01/02/2024, 03/02/2024\nB :what, ever\nC :after nobody, 1d");
     assert_eq!(g.tasks.len(), 1);
     assert_eq!(span_of(&g, "A").1, day(2024, 2, 4), "the end date is the task's last day");
     assert!(crate::parse("gantt\ntitle Nothing\nsection Empty").is_none());
@@ -82,31 +80,13 @@ fn formats_inclusive_ends_and_bad_lines() {
 #[test]
 fn draws_bars_labels_and_an_axis() {
     let paint = DiagramStyle::neutral(true);
-    let s = crate::scene(
-        "gantt\ntitle Plan\nsection Work\nShort :2024-01-01, 1d\nA much longer task name :2024-01-02, 20d",
-        &paint,
-        None,
-    )
-    .unwrap();
+    let s = crate::scene("gantt\ntitle Plan\nsection Work\nShort :2024-01-01, 1d\nA much longer task name :2024-01-02, 20d", &paint, None).unwrap();
     assert_eq!(s.title.as_deref(), Some("Plan"));
     let texts: Vec<&str> = s.labels.iter().map(|l| l.text.as_str()).collect();
-    assert!(
-        texts.contains(&"Work") && texts.contains(&"Short") && texts.contains(&"A much longer task name"),
-        "{texts:?}"
-    );
+    assert!(texts.contains(&"Work") && texts.contains(&"Short") && texts.contains(&"A much longer task name"), "{texts:?}");
     assert!(texts.iter().any(|t| t.starts_with("2024-01-")), "axis ticks: {texts:?}");
-    let late = crate::scene(
-        "gantt\nA :a, 2024-01-01, 20d\nA long milestone name at the very end :milestone, after a, 0d",
-        &paint,
-        None,
-    )
-    .unwrap();
-    assert!(
-        late.size[0] <= crate::canvas::room(&paint) + 2.01,
-        "a milestone at the end keeps its label inside: {}",
-        late.size[0]
-    );
-    let budget =
-        format!("gantt\n{}", (0..=MAX_ITEMS).map(|i| format!("T{i} :2024-01-01, 1d")).collect::<Vec<_>>().join("\n"));
+    let late = crate::scene("gantt\nA :a, 2024-01-01, 20d\nA long milestone name at the very end :milestone, after a, 0d", &paint, None).unwrap();
+    assert!(late.size[0] <= crate::canvas::room(&paint) + 2.01, "a milestone at the end keeps its label inside: {}", late.size[0]);
+    let budget = format!("gantt\n{}", (0..=MAX_ITEMS).map(|i| format!("T{i} :2024-01-01, 1d")).collect::<Vec<_>>().join("\n"));
     assert!(crate::parse(&budget).is_none());
 }

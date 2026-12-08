@@ -14,14 +14,19 @@ fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
 }
 
 fn near(got: [u8; 4], want: [u8; 4], label: &str) {
-    assert!(got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1), "{label}: got {got:?}, want {want:?} (±1)");
+    assert!(
+        got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1),
+        "{label}: got {got:?}, want {want:?} (±1)"
+    );
 }
 
 fn snap_app<S: 'static>(app: App<S>, name: &str) -> Vec<u8> {
     let dir = std::env::temp_dir().join(format!("rune-srgb-default-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let png = dir.join("snap.png");
-    app.args(["--snap", png.to_str().unwrap(), "--scale", "1"].map(String::from)).try_run().unwrap();
+    app.args(["--snap", png.to_str().unwrap(), "--scale", "1"].map(String::from))
+        .try_run()
+        .unwrap();
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&png).unwrap()));
     let mut reader = decoder.read_info().unwrap();
     let mut buf = vec![0u8; reader.output_buffer_size().unwrap()];
@@ -35,8 +40,16 @@ fn low_alpha_and_video_view(video: &NativeSurface, _: &mut Cx<NativeSurface>) ->
     let dark_bg = hex("#2B2D30").unwrap();
     row()
         .size(96.0, 32.0)
-        .child(el().size(32.0, 32.0).fill(light_bg).child(el().w_full().h_full().fill(Color::BLACK.alpha(0.19))))
-        .child(el().size(32.0, 32.0).fill(dark_bg).child(el().w_full().h_full().fill(Color::WHITE.alpha(0.10))))
+        .child(
+            el().size(32.0, 32.0)
+                .fill(light_bg)
+                .child(el().w_full().h_full().fill(Color::BLACK.alpha(0.19))),
+        )
+        .child(
+            el().size(32.0, 32.0)
+                .fill(dark_bg)
+                .child(el().w_full().h_full().fill(Color::WHITE.alpha(0.10))),
+        )
         .child(
             el().size(32.0, 32.0)
                 .fill(Color::BLACK)
@@ -53,7 +66,11 @@ fn bt709_surface() -> NativeSurface {
                 width: w as u32,
                 height: h as u32,
                 format: Format::Nv12Full,
-                color: ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709 },
+                color: ColorInfo {
+                    matrix: Matrix::Bt709,
+                    transfer: Transfer::Bt709,
+                    ..ColorInfo::default()
+                },
                 planes: [vec![54u8; w * h], vec![128u8; w * h / 2]],
             },
             1,
@@ -69,13 +86,7 @@ fn defaults_blend_in_srgb_and_hdr_stays_linear() {
 
     let rt = Runtime::new((), |_: &(), _| el(), (64.0, 64.0), Env::new(true, 1.0));
     assert!(rt.srgb_blend(), "Runtime::new defaults to sRGB blending");
-    let rt_text = Runtime::with_text(
-        (),
-        |_: &(), _| el(),
-        (64.0, 64.0),
-        Env::new(true, 1.0),
-        TextSystem::new(&[], ("Inter", "Inter")),
-    );
+    let rt_text = Runtime::with_text((), |_: &(), _| el(), (64.0, 64.0), Env::new(true, 1.0), TextSystem::new(&[], ("Inter", "Inter")));
     assert!(rt_text.srgb_blend(), "Runtime::with_text defaults to sRGB blending");
 
     let Some(gpu) = Gpu::test_headless() else { return };
@@ -93,10 +104,7 @@ fn defaults_blend_in_srgb_and_hdr_stays_linear() {
     assert!(SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT).srgb_blend());
     assert!(SurfaceRenderer::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm).srgb_blend());
     assert!(!SurfaceRenderer::new(&gpu.device, OFFSCREEN_FORMAT_LINEAR).srgb_blend());
-    assert!(
-        !SurfaceRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).srgb_blend(),
-        "HDR SurfaceRenderer stays linear"
-    );
+    assert!(!SurfaceRenderer::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).srgb_blend(), "HDR SurfaceRenderer stays linear");
 }
 
 #[test]
@@ -146,10 +154,7 @@ fn explicit_linear_opt_in_matches_app_linear_within_1_lsb() {
     );
     assert_eq!(offscreen.len(), app_px.len());
     let max_diff = offscreen.iter().zip(&app_px).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
-    assert!(
-        max_diff <= 1,
-        "linear opt-in offscreen must match App::srgb_blend(false) within 1 LSB, max_diff={max_diff}"
-    );
+    assert!(max_diff <= 1, "linear opt-in offscreen must match App::srgb_blend(false) within 1 LSB, max_diff={max_diff}");
 
     // Black 0.19 over #F7F8FA in linear light: 225, 226, 228.
     near(pixel(&offscreen, w, 16, 16), [225, 226, 228, 255], "black 0.19 on #F7F8FA (linear)");
@@ -160,10 +165,9 @@ fn explicit_linear_opt_in_matches_app_linear_within_1_lsb() {
 
     // Verify a nested isolated layer also stays consistent between default offscreen and App.
     fn layered_view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(40.0, 40.0)
-            .fill(hex("#F7F8FA").unwrap())
-            .child(col().size(40.0, 40.0).opacity(0.5).child(el().size(40.0, 40.0).fill(Color::BLACK)))
+        col().size(40.0, 40.0).fill(hex("#F7F8FA").unwrap()).child(
+            col().size(40.0, 40.0).opacity(0.5).child(el().size(40.0, 40.0).fill(Color::BLACK)),
+        )
     }
     let mut rt_layer = Runtime::new((), layered_view, (40.0, 40.0), Env::new(true, 1.0));
     rt_layer.frame(0.0);
@@ -171,7 +175,10 @@ fn explicit_linear_opt_in_matches_app_linear_within_1_lsb() {
     let tgt_srgb = Offscreen::new(&gpu.device, 40, 40);
     ren_srgb.render_runtime_to_offscreen(&gpu.device, &gpu.queue, &tgt_srgb, &mut rt_layer);
     let layer_off = tgt_srgb.read(&gpu.device);
-    let layer_app = snap_app(App::new(AppSpec::new("srgb-layer", (40.0, 40.0), || (), layered_view)), "srgb-layer");
+    let layer_app = snap_app(
+        App::new(AppSpec::new("srgb-layer", (40.0, 40.0), || (), layered_view)),
+        "srgb-layer",
+    );
     let layer_diff = layer_off.iter().zip(&layer_app).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
     assert!(layer_diff <= 1, "isolated layer default offscreen must match App within 1 LSB, max_diff={layer_diff}");
 }

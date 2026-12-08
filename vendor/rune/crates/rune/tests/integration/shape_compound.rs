@@ -14,7 +14,8 @@ const RED: Color = Color { r: 0.2, g: 0.7, b: 0.3, a: 1.0 };
 fn render_cpu<S>(rt: &Runtime<S>, w: u32, h: u32) -> Vec<u8> {
     let scene = cpu_boot::Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (w, h), [0.0; 4]);
     let mut buf = vec![0u8; (w * h * 4) as usize];
-    cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut buf, w, h), 1).expect("cpu_boot paints compound shape");
+    cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut buf, w, h), 1)
+        .expect("cpu_boot paints compound shape");
     buf
 }
 
@@ -35,11 +36,15 @@ fn px(buf: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
 }
 
 fn frame_path(opposite_winding: bool) -> Path {
-    let p = Path::new().move_to([0.0, 0.0]).line_to([200.0, 0.0]).line_to([200.0, 200.0]).line_to([0.0, 200.0]).close();
+    let p = Path::new()
+        .move_to([0.0, 0.0]).line_to([200.0, 0.0])
+        .line_to([200.0, 200.0]).line_to([0.0, 200.0]).close();
     if opposite_winding {
-        p.move_to([50.0, 50.0]).line_to([50.0, 150.0]).line_to([150.0, 150.0]).line_to([150.0, 50.0]).close()
+        p.move_to([50.0, 50.0]).line_to([50.0, 150.0])
+            .line_to([150.0, 150.0]).line_to([150.0, 50.0]).close()
     } else {
-        p.move_to([50.0, 50.0]).line_to([150.0, 50.0]).line_to([150.0, 150.0]).line_to([50.0, 150.0]).close()
+        p.move_to([50.0, 50.0]).line_to([150.0, 50.0])
+            .line_to([150.0, 150.0]).line_to([50.0, 150.0]).close()
     }
 }
 
@@ -52,7 +57,13 @@ fn pentagram_path(cx: f32, cy: f32, r: f32) -> Path {
             [cx + a.cos() * r, cy + a.sin() * r]
         })
         .collect();
-    Path::new().move_to(pts[0]).line_to(pts[1]).line_to(pts[2]).line_to(pts[3]).line_to(pts[4]).close()
+    Path::new()
+        .move_to(pts[0])
+        .line_to(pts[1])
+        .line_to(pts[2])
+        .line_to(pts[3])
+        .line_to(pts[4])
+        .close()
 }
 
 #[test]
@@ -82,12 +93,7 @@ fn compound_frame_leaves_transparent_hole_and_reveals_backdrop() {
     let mut rt_bg = Runtime::new(Some(RED), view, (200.0, 200.0), Env::new(true, 1.0));
     rt_bg.frame(0.0);
     let cpu_bg = render_cpu(&rt_bg, 200, 200);
-    let mut rt_plain = Runtime::new(
-        (),
-        |_: &(), _: &mut Cx<()>| el().size(200.0, 200.0).fill(RED),
-        (200.0, 200.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt_plain = Runtime::new((), |_: &(), _: &mut Cx<()>| el().size(200.0, 200.0).fill(RED), (200.0, 200.0), Env::new(true, 1.0));
     rt_plain.frame(0.0);
     let cpu_plain = render_cpu(&rt_plain, 200, 200);
     assert_eq!(px(&cpu_bg, 200, 100, 100), px(&cpu_plain, 200, 100, 100), "backdrop shines through hole");
@@ -111,10 +117,8 @@ fn translucent_compound_frame_has_uniform_alpha_without_bridge_seams() {
         for y in 2..198u32 {
             for x in 2..198u32 {
                 let in_hole = (52..148).contains(&x) && (52..148).contains(&y);
-                let near_hole_edge = (48..=52).contains(&x)
-                    || (148..=152).contains(&x)
-                    || (48..=52).contains(&y)
-                    || (148..=152).contains(&y);
+                let near_hole_edge = (48..=52).contains(&x) || (148..=152).contains(&x)
+                    || (48..=52).contains(&y) || (148..=152).contains(&y);
                 let p = px(buf, 200, x, y);
                 if in_hole {
                     assert_eq!(p, [0, 0, 0, 0], "{tag}: hole pixel ({x},{y}) not transparent: {p:?}");
@@ -172,7 +176,8 @@ fn compound_shape_preserves_hole_and_uniform_alpha_under_subtree_zoom() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let half = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.5 };
         let shape = Shape::new().fill_path(&frame_path(true), half);
-        el().size(200.0, 200.0).child(el().scale(0.5).size(200.0, 200.0).child(canvas(shape).size(200.0, 200.0)))
+        el().size(200.0, 200.0)
+            .child(el().scale(0.5).size(200.0, 200.0).child(canvas(shape).size(200.0, 200.0)))
     }
     // At 2x device scale with 0.5 subtree scale about center (200, 200) px, the 200pt shape
     // maps to [100..300, 100..300] px, with its hole in [150..250, 150..250] px.
@@ -210,12 +215,9 @@ fn svg_path_compound_fill_and_stroke_render_through_runtime() {
     const BAR_D: &str = "M 20 175 H 180";
 
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        let shape = Shape::new().fill_svg_with(DONUT_D, FillRule::EvenOdd, Color::WHITE).stroke_svg(
-            BAR_D,
-            6.0,
-            rune::LineCap::Round,
-            RED,
-        );
+        let shape = Shape::new()
+            .fill_svg_with(DONUT_D, FillRule::EvenOdd, Color::WHITE)
+            .stroke_svg(BAR_D, 6.0, rune::LineCap::Round, RED);
         el().size(200.0, 200.0).child(canvas(shape).size(200.0, 200.0))
     }
 
@@ -256,4 +258,39 @@ fn area_fill_paints_the_same_pixels_as_a_path_fill() {
     assert_eq!(px(&by_area, 200, 100, 100)[3], 0, "the hole stays transparent");
     assert!(px(&by_area, 200, 20, 20)[3] > 200, "the frame is filled");
     assert!(by_area == by_path, "an Area paints exactly as fill_path_with under the same rule");
+}
+
+#[test]
+fn fill_svg_crisp_renders_binary_pixels_on_cpu_and_gpu_at_2x() {
+    const D: &str = "M1 1H3V5H1Z M4 2H5V4H4Z";
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        let shape = Shape::new().view_box(7.0, 7.0).fill_svg_crisp(D, Color::BLACK);
+        el().size(20.0, 20.0).fill(Color::WHITE).child(canvas(shape).size(20.0, 20.0))
+    }
+
+    let mut rt = Runtime::new((), view, (20.0, 20.0), Env::new(true, 2.0));
+    rt.frame(0.0);
+
+    let check = |buf: &[u8], tag: &str| {
+        let (mut black, mut white) = (0usize, 0usize);
+        for (idx, p) in buf.chunks_exact(4).enumerate() {
+            match [p[0], p[1], p[2], p[3]] {
+                BLACK => black += 1,
+                WHITE => white += 1,
+                other => panic!("{tag}: unexpected intermediate pixel {other:?} at ({}, {})", idx % 40, idx / 40),
+            }
+        }
+        assert!(black > 0 && white > 0, "{tag}: expected black ({black}) and white ({white}) pixels");
+    };
+
+    let cpu = render_cpu(&rt, 40, 40);
+    check(&cpu, "cpu_boot");
+    if let Some(gpu) = Gpu::test_headless() {
+        let gpu_buf = render_gpu(&gpu, &mut rt, 40, 40);
+        check(&gpu_buf, "gpu");
+        assert_eq!(gpu_buf, cpu, "GPU and CPU crisp fills match byte-for-byte");
+    }
 }

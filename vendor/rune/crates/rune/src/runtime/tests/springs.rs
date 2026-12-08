@@ -1,5 +1,6 @@
 use super::*;
 
+
 #[test]
 fn dissolve_prepass_only_runs_for_trees_with_dissolve_nodes() {
     fn view(enabled: &bool, _: &mut Cx<bool>) -> El {
@@ -8,14 +9,10 @@ fn dissolve_prepass_only_runs_for_trees_with_dissolve_nodes() {
     }
     let mut rt = Runtime::new(false, view, (64.0, 32.0), Env::new(true, 1.0));
     for enabled in [false, true, false] {
-        rt.state = enabled;
-        rt.invalidate();
-        rt.frame(0.0);
+        rt.state = enabled; rt.invalidate(); rt.frame(0.0);
         assert_eq!(rt.tree.has_dissolve, enabled);
         assert_eq!(rt.paint.dissolve_scratch().is_empty(), !enabled);
-        if enabled {
-            assert!(rt.paint.dissolve_scratch()[0]);
-        }
+        if enabled { assert!(rt.paint.dissolve_scratch()[0]); }
     }
 }
 
@@ -27,11 +24,8 @@ fn a_child_too_faint_to_paint_does_not_isolate_its_dissolve_parent() {
     let mut rt = Runtime::new(0.0005, view, (64.0, 32.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(!rt.paint.dissolve_scratch()[0]);
-    rt.state = 0.5;
-    rt.invalidate();
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    rt.state = 0.5; rt.invalidate();
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     assert!(rt.paint.dissolve_scratch()[0]);
 }
 
@@ -44,9 +38,8 @@ fn sequences_run_without_commits_then_sleep_and_settle() {
             crate::Beat::new(0.6).opacity(0.5).scale(1.1).easing(crate::Easing::LINEAR),
             crate::Beat::new(0.9).easing(crate::Easing::LINEAR),
         ];
-        el().key("root")
-            .size(200.0, 100.0)
-            .child(el().key("beat").size(80.0, 40.0).sequence(crate::Sequence::new(BEATS).delay(0.2)))
+        el().key("root").size(200.0, 100.0).child(el().key("beat").size(80.0, 40.0)
+            .sequence(crate::Sequence::new(BEATS).delay(0.2)))
     }
     let make = || Runtime::new((), view, (200.0, 100.0), Env { scale: 1.0, system_dark: true });
     let mut rt = make();
@@ -58,21 +51,17 @@ fn sequences_run_without_commits_then_sleep_and_settle() {
     assert!((pose(&rt).opacity - 0.5).abs() < 1e-5);
     assert!((pose(&rt).scale - 0.9).abs() < 1e-5);
     assert_eq!(rt.stats.commits, commits);
-    rt.invalidate();
-    rt.frame(0.0);
+    rt.invalidate(); rt.frame(0.0);
     assert!((pose(&rt).opacity - 0.5).abs() < 1e-5, "unrelated commits must not restart the sequence");
     assert!(!rt.frame(1.0));
     assert_eq!(rt.wake_deadline(), None);
     assert_eq!(pose(&rt).opacity, 1.0);
     assert_eq!(pose(&rt).scale, 1.0);
-    let mut settled = make();
-    settled.frame(0.0);
-    settled.settle_all();
+    let mut settled = make(); settled.frame(0.0); settled.settle_all();
     assert!(!settled.frame(0.0));
     assert_eq!(pose(&settled).opacity, 1.0);
     assert_eq!(settled.wake_deadline(), None);
-    let mut reduced = make();
-    reduced.set_system_reduced_motion(true);
+    let mut reduced = make(); reduced.set_system_reduced_motion(true);
     assert!(!reduced.frame(0.0));
     assert_eq!(pose(&reduced).scale, 1.0);
     assert_eq!(pose(&reduced).opacity, 1.0);
@@ -102,17 +91,12 @@ fn repeating_sequence_loops_without_commits_cools_on_removal_and_holds_first_pos
     assert!((first.opacity - 0.7).abs() < 1e-4 && (first.scale - 0.9).abs() < 1e-4);
     assert!(rt.frame(0.8));
     let second = dot(&rt);
-    assert!(
-        (second.opacity - first.opacity).abs() < 1e-4 && (second.scale - first.scale).abs() < 1e-4,
-        "wraps every period"
-    );
+    assert!((second.opacity - first.opacity).abs() < 1e-4 && (second.scale - first.scale).abs() < 1e-4, "wraps every period");
     assert_eq!(rt.stats.commits, commits, "repeating sequence runs with zero view commits");
     // Removing the sequence cools smoothly to neutral (1.0, 1.0) and goes idle.
     rt.update(|on, _| *on = false);
     assert!(rt.frame(1.0 / 120.0));
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     assert!(!rt.animating, "cooled repeating sequence sleeps");
     let rested = dot(&rt);
     assert!((rested.opacity - 1.0).abs() < 1e-3 && (rested.scale - 1.0).abs() < 1e-3);
@@ -133,12 +117,9 @@ fn releasing_sequence_returns_opacity_and_scale_to_element_rest_and_sleeps() {
     ];
     fn view(play: &u32, _: &mut Cx<u32>) -> El {
         el().key("root").size(200.0, 100.0).child(
-            el().key(format!("icon-{play}"))
-                .size(40.0, 40.0)
-                .fill(Color::WHITE)
+            el().key(format!("icon-{play}")).size(40.0, 40.0).fill(Color::WHITE)
                 .transition(crate::Transition::none())
-                .opacity(0.6)
-                .scale(1.5)
+                .opacity(0.6).scale(1.5)
                 .sequence(crate::Sequence::new(FLOURISH).delay(0.2).release()),
         )
     }
@@ -161,8 +142,7 @@ fn releasing_sequence_returns_opacity_and_scale_to_element_rest_and_sleeps() {
     assert!((playing.scale - 1.5 * 1.0).abs() < 1e-5);
     assert_eq!(rt.stats.commits, commits, "releasing sequence runs with zero view commits");
     // Unrelated commit mid-play does not restart the sequence.
-    rt.invalidate();
-    rt.frame(0.0);
+    rt.invalidate(); rt.frame(0.0);
     assert!((icon(&rt, 0).opacity - 0.6 * 0.375).abs() < 1e-5);
     // Completion (t = 0.6): returns to element's own opacity (0.6) and scale (1.5) and sleeps.
     assert!(!rt.frame(0.2));
@@ -184,15 +164,12 @@ fn releasing_sequence_returns_opacity_and_scale_to_element_rest_and_sleeps() {
     let rested = icon(&rt, 1);
     assert!((rested.opacity - 0.6).abs() < 1e-5 && (rested.scale - 1.5).abs() < 1e-5);
     // Explicit settle and Reduce Motion land at the element's own pose and sleep.
-    let mut settled = make();
-    settled.frame(0.0);
-    settled.settle_all();
+    let mut settled = make(); settled.frame(0.0); settled.settle_all();
     assert!(!settled.frame(0.0));
     let p = icon(&settled, 0);
     assert!((p.opacity - 0.6).abs() < 1e-5 && (p.scale - 1.5).abs() < 1e-5);
     assert_eq!(settled.wake_deadline(), None);
-    let mut reduced = make();
-    reduced.set_system_reduced_motion(true);
+    let mut reduced = make(); reduced.set_system_reduced_motion(true);
     assert!(!reduced.frame(0.0));
     let p = icon(&reduced, 0);
     assert!((p.opacity - 0.6).abs() < 1e-5 && (p.scale - 1.5).abs() < 1e-5);
@@ -208,16 +185,10 @@ fn motion_curve_moves_layout_on_a_tween() {
     let run = |set: fn(&mut Tx)| {
         let mut rt = Runtime::new(100.0_f32, view, (200.0, 300.0), Env { scale: 1.0, system_dark: true });
         rt.frame(0.0);
-        rt.update(|x, tx| {
-            *x = 200.0;
-            set(tx);
-        });
+        rt.update(|x, tx| { *x = 200.0; set(tx); });
         rt.frame(0.0);
         let mut hs = vec![];
-        for _ in 0..60 {
-            rt.frame(1.0 / 120.0);
-            hs.push(h(&rt));
-        }
+        for _ in 0..60 { rt.frame(1.0 / 120.0); hs.push(h(&rt)); }
         hs
     };
     let linear = run(|tx| tx.motion_curve(rune_motion::Curve::linear(0.4)));
@@ -228,37 +199,27 @@ fn motion_curve_moves_layout_on_a_tween() {
     assert!((spring[23] - linear[23]).abs() > 3.0, "a spring is not the tween");
     // A spring passed as a curve is that spring; a later `motion` replaces the curve.
     assert_eq!(run(|tx| tx.motion_curve(Spring::new(0.4, 0.0))), spring);
-    assert_eq!(
-        run(|tx| {
-            tx.motion_curve(rune_motion::Curve::linear(0.4));
-            tx.motion(Spring::new(0.4, 0.0))
-        }),
-        spring
-    );
+    assert_eq!(run(|tx| { tx.motion_curve(rune_motion::Curve::linear(0.4)); tx.motion(Spring::new(0.4, 0.0)) }), spring);
 }
 
 #[test]
 fn layout_motion_does_not_replace_explicit_transition_exit() {
     fn view(s: &(bool, f32), _: &mut Cx<(bool, f32)>) -> El {
-        col().size(200.0, 100.0).children(s.0.then(|| {
-            el().key("pill").size(100.0, 40.0).motion(Spring::new(s.1, 0.0)).transition(
-                Transition::scale(0.96)
-                    .springs(rune_motion::SpringPair { enter: Spring::new(0.3, 0.0), exit: Spring::new(0.8, 0.0) }),
-            )
-        }))
+        col().size(200.0, 100.0).children(s.0.then(|| el().key("pill").size(100.0, 40.0)
+            .motion(Spring::new(s.1, 0.0))
+            .transition(Transition::scale(0.96).springs(rune_motion::SpringPair {
+                enter: Spring::new(0.3, 0.0), exit: Spring::new(0.8, 0.0),
+            }))))
     }
     let make = |duration| Runtime::new((true, duration), view, (200.0, 100.0), Env { scale: 1.0, system_dark: true });
     let (mut fast, mut slow) = (make(0.05), make(0.6));
     for rt in [&mut fast, &mut slow] {
         rt.frame(0.0);
-        rt.state.0 = false;
-        rt.invalidate();
-        rt.frame(0.0);
+        rt.state.0 = false; rt.invalidate(); rt.frame(0.0);
         rt.frame(0.1);
     }
-    let opacity = |rt: &Runtime<(bool, f32)>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pill")).unwrap().opacity
-    };
+    let opacity = |rt: &Runtime<(bool, f32)>| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some("pill")).unwrap().opacity;
     assert!(opacity(&fast) > 0.5, "the explicit slow exit must survive fast layout tuning");
     assert!((opacity(&fast) - opacity(&slow)).abs() < 1e-6);
 }
@@ -267,57 +228,39 @@ fn layout_motion_does_not_replace_explicit_transition_exit() {
 fn a_node_leaves_with_the_transition_of_its_last_render() {
     // (shown, way): the page slides out the way of the last render.
     fn view(s: &(bool, f32), _: &mut Cx<(bool, f32)>) -> El {
-        col()
-            .size(200.0, 100.0)
-            .children(s.0.then(|| el().key("page").size(100.0, 40.0).transition(Transition::offset(40.0 * s.1, 0.0))))
+        col().size(200.0, 100.0).children(s.0.then(|| el().key("page").size(100.0, 40.0)
+            .transition(Transition::offset(40.0 * s.1, 0.0))))
     }
-    let x = |rt: &Runtime<(bool, f32)>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("page")).unwrap().rect[0]
-    };
+    let x = |rt: &Runtime<(bool, f32)>| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some("page")).unwrap().rect[0];
     let make = |shown| Runtime::new((shown, -1.0), view, (200.0, 100.0), Env { scale: 1.0, system_dark: true });
 
     // Entering from the left; a new render mid-entrance doesn't change the entrance.
     let (mut kept, mut turned) = (make(false), make(false));
     for rt in [&mut kept, &mut turned] {
         rt.frame(0.0);
-        rt.state.0 = true;
-        rt.invalidate();
-        rt.frame(0.0);
-        rt.frame(0.05);
+        rt.state.0 = true; rt.invalidate(); rt.frame(0.0); rt.frame(0.05);
     }
-    turned.state.1 = 1.0;
-    turned.invalidate();
-    kept.frame(0.05);
-    turned.frame(0.05);
+    turned.state.1 = 1.0; turned.invalidate();
+    kept.frame(0.05); turned.frame(0.05);
     assert!(x(&turned) < 0.0, "still entering from the left: {}", x(&turned));
     assert!((x(&kept) - x(&turned)).abs() < 1e-4, "the running entrance is unaffected");
 
     // Removed after the render that turned it: it leaves to the right.
     let mut rt = make(true);
-    rt.frame(0.0);
-    rt.frame(2.0);
+    rt.frame(0.0); rt.frame(2.0);
     assert_eq!(x(&rt), 0.0);
-    rt.state.1 = 1.0;
-    rt.invalidate();
-    rt.frame(0.0);
-    rt.state.0 = false;
-    rt.invalidate();
-    rt.frame(0.0);
-    rt.frame(0.1);
+    rt.state.1 = 1.0; rt.invalidate(); rt.frame(0.0);
+    rt.state.0 = false; rt.invalidate(); rt.frame(0.0); rt.frame(0.1);
     assert!(x(&rt) > 1.0, "leaves the way of its last render: {}", x(&rt));
 }
 
 #[test]
 fn element_effects_include_ancestor_opacity_scale_and_exit_blur() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
-        col().size(200.0, 100.0).children(show.then(|| {
-            el().key("parent")
-                .size(100.0, 60.0)
-                .opacity(0.5)
-                .live_scale(&crate::live::Live::new(0.8))
-                .transition(Transition::blur(4.0))
-                .child(el().key("child").size(20.0, 20.0).opacity(0.5).live_scale(&crate::live::Live::new(0.5)))
-        }))
+        col().size(200.0, 100.0).children(show.then(|| el().key("parent").size(100.0, 60.0)
+            .opacity(0.5).live_scale(&crate::live::Live::new(0.8)).transition(Transition::blur(4.0))
+            .child(el().key("child").size(20.0, 20.0).opacity(0.5).live_scale(&crate::live::Live::new(0.5)))))
     }
     let mut rt = Runtime::new(true, view, (200.0, 100.0), Env { scale: 2.0, system_dark: true });
     rt.frame(0.0);
@@ -325,10 +268,7 @@ fn element_effects_include_ancestor_opacity_scale_and_exit_blur() {
     assert!((child.opacity - 0.25).abs() < 1e-6);
     assert!((child.scale - 0.4).abs() < 1e-6);
     assert_eq!(child.blur, 0.0);
-    rt.state = false;
-    rt.invalidate();
-    rt.frame(0.0);
-    rt.frame(0.05);
+    rt.state = false; rt.invalidate(); rt.frame(0.0); rt.frame(0.05);
     let elements = rt.elements();
     let parent = elements.iter().find(|e| e.key.as_deref() == Some("parent")).unwrap();
     let child = elements.iter().find(|e| e.key.as_deref() == Some("child")).unwrap();
@@ -340,21 +280,15 @@ fn element_effects_include_ancestor_opacity_scale_and_exit_blur() {
 #[test]
 fn exiting_elements_are_flagged_and_gone_from_key_lookups() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
-        col().size(200.0, 100.0).children(show.then(|| {
-            el().key("card")
-                .size(100.0, 60.0)
-                .transition(Transition::blur(4.0))
-                .child(el().key("label").size(20.0, 20.0))
-        }))
+        col().size(200.0, 100.0).children(show.then(|| el().key("card").size(100.0, 60.0)
+            .transition(Transition::blur(4.0))
+            .child(el().key("label").size(20.0, 20.0))))
     }
     let mut rt = Runtime::new(true, view, (200.0, 100.0), Env { scale: 1.0, system_dark: true });
     rt.frame(0.0);
     assert!(rt.find("card").is_some() && rt.find("label").is_some());
     assert!(rt.elements().iter().all(|e| !e.exiting));
-    rt.state = false;
-    rt.invalidate();
-    rt.frame(0.0);
-    rt.frame(0.05);
+    rt.state = false; rt.invalidate(); rt.frame(0.0); rt.frame(0.05);
     let elements = rt.elements();
     for key in ["card", "label"] {
         let e = elements.iter().find(|e| e.key.as_deref() == Some(key)).expect("still drawn while it exits");
@@ -367,8 +301,7 @@ fn exiting_elements_are_flagged_and_gone_from_key_lookups() {
 #[test]
 fn a_duplicate_matched_id_matches_the_last_one_and_warns() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .child(el().key("a").matched("tile").size(10.0, 10.0))
+        col().child(el().key("a").matched("tile").size(10.0, 10.0))
             .child(el().key("b").matched("tile").size(10.0, 10.0))
     }
     let mut rt = Runtime::new((), view, (100.0, 100.0), Env::new(true, 1.0));
@@ -385,8 +318,12 @@ fn presence_exits_stay_drawn_and_revive_mid_flight() {
     fn view(show: &bool, _cx: &mut Cx<bool>) -> El {
         let mut root = col().key("root").size(200.0, 100.0);
         if *show {
-            root = root
-                .child(el().key("badge").size(80.0, 30.0).fill(Color::WHITE).transition(Transition::blur_replace()));
+            root = root.child(
+                el().key("badge")
+                    .size(80.0, 30.0)
+                    .fill(Color::WHITE)
+                    .transition(Transition::blur_replace()),
+            );
         }
         root
     }
@@ -423,29 +360,16 @@ fn presence_exits_stay_drawn_and_revive_mid_flight() {
 /// Target opacities of a dot outside every `time_scale` and one inside `outer > inner`,
 /// plus an exiting badge under `inner`.
 #[derive(Clone, Copy)]
-struct Lab {
-    outside: f32,
-    inside: f32,
-    badge: bool,
-    outer: f32,
-    inner: f32,
-}
+struct Lab { outside: f32, inside: f32, badge: bool, outer: f32, inner: f32 }
 
 impl Lab {
-    fn at(outer: f32, inner: f32) -> Lab {
-        Lab { outside: 1.0, inside: 1.0, badge: true, outer, inner }
-    }
+    fn at(outer: f32, inner: f32) -> Lab { Lab { outside: 1.0, inside: 1.0, badge: true, outer, inner } }
     fn runtime(self) -> Runtime<Lab> {
         fn view(s: &Lab, _: &mut Cx<Lab>) -> El {
             let dot = |key: &str, o: f32| el().key(key).size(20.0, 20.0).fill(Color::WHITE).opacity(o);
             let mut inner = col().key("inner").time_scale(s.inner).child(dot("inside", s.inside));
-            if s.badge {
-                inner = inner
-                    .child(el().key("badge").size(20.0, 20.0).fill(Color::WHITE).transition(Transition::opacity()));
-            }
-            col()
-                .key("root")
-                .size(200.0, 200.0)
+            if s.badge { inner = inner.child(el().key("badge").size(20.0, 20.0).fill(Color::WHITE).transition(Transition::opacity())); }
+            col().key("root").size(200.0, 200.0)
                 .child(dot("outside", s.outside))
                 .child(col().key("outer").time_scale(s.outer).child(inner))
         }
@@ -463,9 +387,7 @@ fn lab_set(rt: &mut Runtime<Lab>, f: impl FnOnce(&mut Lab)) {
 }
 
 fn lab_steps(rt: &mut Runtime<Lab>, n: usize) {
-    for _ in 0..n {
-        rt.frame(LAB_DT);
-    }
+    for _ in 0..n { rt.frame(LAB_DT); }
 }
 
 fn lab_opacity(rt: &Runtime<Lab>, key: &str) -> Option<f32> {
@@ -475,10 +397,7 @@ fn lab_opacity(rt: &Runtime<Lab>, key: &str) -> Option<f32> {
 #[test]
 fn time_scale_zero_freezes_its_subtree_while_the_rest_moves() {
     let mut rt = Lab::at(1.0, 0.0).runtime();
-    lab_set(&mut rt, |s| {
-        s.outside = 0.0;
-        s.inside = 0.0;
-    });
+    lab_set(&mut rt, |s| { s.outside = 0.0; s.inside = 0.0; });
     lab_steps(&mut rt, 12);
     let outside = lab_opacity(&rt, "outside").unwrap();
     assert!(outside < 0.9, "outside fades: {outside}");
@@ -488,10 +407,7 @@ fn time_scale_zero_freezes_its_subtree_while_the_rest_moves() {
 #[test]
 fn half_time_scale_reaches_the_same_point_at_twice_the_time() {
     let mut rt = Lab::at(1.0, 0.5).runtime();
-    lab_set(&mut rt, |s| {
-        s.outside = 0.0;
-        s.inside = 0.0;
-    });
+    lab_set(&mut rt, |s| { s.outside = 0.0; s.inside = 0.0; });
     lab_steps(&mut rt, 10);
     let reference = lab_opacity(&rt, "outside").unwrap();
     assert!(reference > 0.05 && reference < 0.95, "mid-flight: {reference}");
@@ -503,10 +419,7 @@ fn half_time_scale_reaches_the_same_point_at_twice_the_time() {
 #[test]
 fn nested_time_scales_multiply() {
     let mut rt = Lab::at(0.5, 0.5).runtime();
-    lab_set(&mut rt, |s| {
-        s.outside = 0.0;
-        s.inside = 0.0;
-    });
+    lab_set(&mut rt, |s| { s.outside = 0.0; s.inside = 0.0; });
     lab_steps(&mut rt, 5);
     let reference = lab_opacity(&rt, "outside").unwrap();
     assert!(reference > 0.05 && reference < 0.95, "mid-flight: {reference}");
@@ -533,10 +446,7 @@ fn a_frozen_subtree_with_pending_motion_requests_no_frames() {
 #[test]
 fn resuming_a_frozen_subtree_continues_from_the_same_value() {
     let mut rt = Lab::at(1.0, 1.0).runtime();
-    lab_set(&mut rt, |s| {
-        s.outside = 0.0;
-        s.inside = 0.0;
-    });
+    lab_set(&mut rt, |s| { s.outside = 0.0; s.inside = 0.0; });
     lab_steps(&mut rt, 5);
     let held = lab_opacity(&rt, "inside").unwrap();
     assert!(held < 1.0);
@@ -587,9 +497,8 @@ fn an_exiting_element_drops_its_own_time_scale() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
         let mut root = col().key("root").size(200.0, 100.0);
         if *show {
-            root = root.child(
-                el().key("card").size(80.0, 30.0).fill(Color::WHITE).time_scale(0.0).transition(Transition::opacity()),
-            );
+            root = root.child(el().key("card").size(80.0, 30.0).fill(Color::WHITE)
+                .time_scale(0.0).transition(Transition::opacity()));
         }
         root
     }
@@ -597,14 +506,10 @@ fn an_exiting_element_drops_its_own_time_scale() {
     assert!(!rt.frame(0.0));
     rt.state = false;
     rt.commit.dirty = true;
-    for _ in 0..3 {
-        rt.frame(LAB_DT);
-    }
+    for _ in 0..3 { rt.frame(LAB_DT); }
     let card = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("card")).expect("exiting");
     assert!(card.exiting && card.opacity < 1.0, "its exit runs: {}", card.opacity);
-    for _ in 0..120 {
-        rt.frame(LAB_DT);
-    }
+    for _ in 0..120 { rt.frame(LAB_DT); }
     assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("card")), "and it leaves");
 }
 
@@ -612,42 +517,23 @@ fn an_exiting_element_drops_its_own_time_scale() {
 fn removing_what_draws_nothing_skips_its_exit() {
     // (shown, glow opacity, parent hidden)
     fn view(s: &(bool, f32, bool), _: &mut Cx<(bool, f32, bool)>) -> El {
-        col()
-            .key("root")
-            .size(200.0, 200.0)
-            .child(
-                col()
-                    .key("group")
-                    .size(100.0, 100.0)
-                    .opacity(if s.2 { 0.0 } else { 1.0 })
-                    .opacity_motion(rune_motion::Anim::INSTANT)
-                    .children(s.0.then(|| {
-                        el().key("dot").size(10.0, 10.0).fill(Color::WHITE).transition(Transition::opacity())
-                    })),
-            )
-            .children(s.0.then(|| {
-                el().key("glow").size(50.0, 50.0).fill(Color::WHITE).opacity(s.1).transition(Transition::opacity())
-            }))
+        col().key("root").size(200.0, 200.0)
+            .child(col().key("group").size(100.0, 100.0).opacity(if s.2 { 0.0 } else { 1.0 }).opacity_motion(rune_motion::Anim::INSTANT)
+                .children(s.0.then(|| el().key("dot").size(10.0, 10.0).fill(Color::WHITE).transition(Transition::opacity()))))
+            .children(s.0.then(|| el().key("glow").size(50.0, 50.0).fill(Color::WHITE).opacity(s.1).transition(Transition::opacity())))
     }
-    let exiting =
-        |rt: &Runtime<(bool, f32, bool)>, k: &str| rt.elements().into_iter().any(|e| e.key.as_deref() == Some(k));
+    let exiting = |rt: &Runtime<(bool, f32, bool)>, k: &str| rt.elements().into_iter().any(|e| e.key.as_deref() == Some(k));
     let mut rt = Runtime::new((true, 1.0, false), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     // Visible: both fade out.
     rt.update(|s, _| s.0 = false);
     rt.frame(1.0 / 60.0);
     assert!(exiting(&rt, "dot") && exiting(&rt, "glow"), "a visible element fades out");
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     // Faded out already, or under a hidden parent: gone in the frame.
     rt.update(|s, _| *s = (true, 0.0, true));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     rt.update(|s, _| s.0 = false);
     rt.frame(1.0 / 60.0);
     assert!(!exiting(&rt, "glow"), "the glow at opacity 0 has no exit");
@@ -655,9 +541,7 @@ fn removing_what_draws_nothing_skips_its_exit() {
     assert!(!rt.animating);
     // The parent hides at once in the same commit: the dot's exit stops when it draws nothing.
     rt.update(|s, _| *s = (true, 1.0, false));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     rt.update(|s, _| *s = (false, 1.0, true));
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
@@ -666,10 +550,7 @@ fn removing_what_draws_nothing_skips_its_exit() {
 
 #[test]
 fn frame_motion_overrides_commit_motion_without_inheriting_and_respects_instant_and_reduced_motion() {
-    struct S {
-        w: f32,
-        snap_parent: bool,
-    }
+    struct S { w: f32, snap_parent: bool }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let child = el().key("child").w(s.w * 0.5).h(20.0);
@@ -682,8 +563,9 @@ fn frame_motion_overrides_commit_motion_without_inheriting_and_respects_instant_
         col().size(400.0, 200.0).child(parent)
     }
 
-    let width =
-        |rt: &Runtime<S>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[2];
+    let width = |rt: &Runtime<S>, key: &str| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect[2]
+    };
 
     // 1. frame_motion(Anim::INSTANT) snaps parent during a slow Tx::motion_curve commit,
     // while child is NOT affected (not inherited) and still follows the commit's tween.
@@ -696,11 +578,7 @@ fn frame_motion_overrides_commit_motion_without_inheriting_and_respects_instant_
     rt.frame(0.0);
     rt.frame(0.1);
     assert!((width(&rt, "parent") - 200.0).abs() < 0.1, "parent snapped immediately, got {}", width(&rt, "parent"));
-    assert!(
-        (width(&rt, "child") - 62.5).abs() < 3.0,
-        "child still animates on commit tween (~62.5 at 0.1s), got {}",
-        width(&rt, "child")
-    );
+    assert!((width(&rt, "child") - 62.5).abs() < 3.0, "child still animates on commit tween (~62.5 at 0.1s), got {}", width(&rt, "child"));
 
     // 2. frame_motion(Curve::linear(0.4)) beats a fast Tx::motion spring and skips width_leads.
     let mut rt = Runtime::new(S { w: 100.0, snap_parent: false }, view, (400.0, 200.0), Env::new(true, 1.0));
@@ -711,16 +589,8 @@ fn frame_motion_overrides_commit_motion_without_inheriting_and_respects_instant_
     });
     rt.frame(0.0);
     rt.frame(0.2);
-    assert!(
-        (width(&rt, "parent") - 150.0).abs() < 2.0,
-        "parent uses its 0.4s linear frame_motion (~150 at 0.2s), got {}",
-        width(&rt, "parent")
-    );
-    assert!(
-        (width(&rt, "child") - 100.0).abs() < 0.5,
-        "child already landed on the fast 0.05s commit spring, got {}",
-        width(&rt, "child")
-    );
+    assert!((width(&rt, "parent") - 150.0).abs() < 2.0, "parent uses its 0.4s linear frame_motion (~150 at 0.2s), got {}", width(&rt, "parent"));
+    assert!((width(&rt, "child") - 100.0).abs() < 0.5, "child already landed on the fast 0.05s commit spring, got {}", width(&rt, "child"));
     rt.frame(0.25);
     assert!((width(&rt, "parent") - 200.0).abs() < 0.1);
 
@@ -747,16 +617,18 @@ fn frame_motion_overrides_commit_motion_without_inheriting_and_respects_instant_
 fn transition_motion_drives_timed_presence_and_respects_instant_and_reduced_motion() {
     fn view(shown: &bool, _: &mut Cx<bool>) -> El {
         col().size(200.0, 100.0).children(shown.then(|| {
-            el().key("toast")
-                .size(100.0, 40.0)
-                .fill(Color::WHITE)
+            el().key("toast").size(100.0, 40.0).fill(Color::WHITE)
                 .transition(Transition::opacity())
-                .transition_motion(rune_motion::Curve::linear(0.4), rune_motion::Curve::linear(0.2))
+                .transition_motion(
+                    rune_motion::Curve::linear(0.4),
+                    rune_motion::Curve::linear(0.2),
+                )
         }))
     }
 
-    let toast_op =
-        |rt: &Runtime<bool>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("toast")).map(|e| e.opacity);
+    let toast_op = |rt: &Runtime<bool>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("toast")).map(|e| e.opacity)
+    };
 
     // Timed enter (0.4 s linear) and exit (0.2 s linear).
     let mut rt = Runtime::new(false, view, (200.0, 100.0), Env::new(true, 1.0));
@@ -778,16 +650,10 @@ fn transition_motion_drives_timed_presence_and_respects_instant_and_reduced_moti
     assert!(toast_op(&rt).is_none(), "toast unmounted after 0.2s linear exit");
 
     // Tx::instant() overrides timed transition_motion.
-    rt.update(|s, tx| {
-        *s = true;
-        tx.instant();
-    });
+    rt.update(|s, tx| { *s = true; tx.instant(); });
     rt.frame(1.0 / 120.0);
     assert!((toast_op(&rt).unwrap() - 1.0).abs() < 1e-3, "Tx::instant mounts immediately");
-    rt.update(|s, tx| {
-        *s = false;
-        tx.instant();
-    });
+    rt.update(|s, tx| { *s = false; tx.instant(); });
     rt.frame(1.0 / 120.0);
     assert!(toast_op(&rt).is_none(), "Tx::instant unmounts immediately");
 
@@ -804,18 +670,11 @@ fn transition_motion_drives_timed_presence_and_respects_instant_and_reduced_moti
 #[test]
 fn matched_motion_drives_timed_flight_and_respects_reduced_motion_and_instant() {
     #[derive(Clone, Copy)]
-    enum FlightKind {
-        MatchedMotion,
-        TxCurve,
-    }
-    struct S {
-        right: bool,
-        kind: FlightKind,
-    }
+    enum FlightKind { MatchedMotion, TxCurve }
+    struct S { right: bool, kind: FlightKind }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut pill = el()
-            .key(if s.right { "pill-b" } else { "pill-a" })
+        let mut pill = el().key(if s.right { "pill-b" } else { "pill-a" })
             .matched("pill")
             .size(40.0, 40.0)
             .fill(if s.right { Color::WHITE } else { Color::BLACK });
@@ -831,12 +690,12 @@ fn matched_motion_drives_timed_flight_and_respects_reduced_motion_and_instant() 
         root
     }
 
-    let pill_x =
-        |rt: &Runtime<S>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pill-b")).map(|e| e.rect[0]);
+    let pill_x = |rt: &Runtime<S>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pill-b")).map(|e| e.rect[0])
+    };
 
     // 1. El::matched_motion overrides a fast commit spring with a 0.4 s linear flight.
-    let mut rt =
-        Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, tx| {
         s.right = true;
@@ -864,8 +723,7 @@ fn matched_motion_drives_timed_flight_and_respects_reduced_motion_and_instant() 
     assert!((pill_x(&rt).unwrap() - 200.0).abs() < 0.5);
 
     // 3. Reduce Motion disables matched flight (lands at x = 200 and fades in place).
-    let mut rm =
-        Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
+    let mut rm = Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
     rm.set_system_reduced_motion(true);
     rm.frame(0.0);
     rm.update(|s, _| s.right = true);
@@ -873,13 +731,9 @@ fn matched_motion_drives_timed_flight_and_respects_reduced_motion_and_instant() 
     assert!((pill_x(&rm).unwrap() - 200.0).abs() < 0.5, "Reduce Motion skips matched flight");
 
     // 4. Tx::instant() skips matched flight and swaps immediately.
-    let mut inst =
-        Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
+    let mut inst = Runtime::new(S { right: false, kind: FlightKind::MatchedMotion }, view, (240.0, 60.0), Env::new(true, 1.0));
     inst.frame(0.0);
-    inst.update(|s, tx| {
-        s.right = true;
-        tx.instant();
-    });
+    inst.update(|s, tx| { s.right = true; tx.instant(); });
     inst.frame(1.0 / 120.0);
     assert!((pill_x(&inst).unwrap() - 200.0).abs() < 0.5, "Tx::instant skips matched flight");
 }

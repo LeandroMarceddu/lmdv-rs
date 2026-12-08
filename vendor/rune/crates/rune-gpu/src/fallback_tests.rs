@@ -1,11 +1,12 @@
 use std::time::Duration;
 
 use super::{
-    Candidate, Decision, Effect, Event, FORGIVE_LOSS, Failure, GpuMode, LOSS_LIMIT, LossEffect, LossEvent, LossState,
-    Policy, State, decide, order_fallbacks, step, step_loss,
+    Candidate, Decision, Effect, Event, FORGIVE_LOSS, Failure, GpuMode, LOSS_LIMIT,
+    LossEffect, LossEvent, LossState, Policy, State, decide, order_fallbacks, step, step_loss,
 };
 use rune_core::machine::Effects;
 
+#[allow(clippy::too_many_arguments)]
 fn candidate(
     index: usize,
     name: &str,
@@ -63,7 +64,11 @@ fn decide_table_covers_every_policy_and_failure() {
 
     assert_eq!(cases.len(), 16);
     for (policy, failure, expected) in cases {
-        assert_eq!(decide(policy, failure), expected, "policy={policy:?}, failure={failure:?}");
+        assert_eq!(
+            decide(policy, failure),
+            expected,
+            "policy={policy:?}, failure={failure:?}"
+        );
     }
 }
 
@@ -73,10 +78,7 @@ fn happy_path_finishes_without_enumerating_fallbacks() {
     assert_eq!(step(&mut state, Event::Succeeded), Effects::one(Effect::FinishOk { fell_back: false }));
     assert_eq!(state, State::Done);
     // Stale events in terminal state do nothing.
-    assert_eq!(
-        step(&mut state, Event::Failed { kind: Failure::SurfaceRefused, error: "late".into() }),
-        Effects::none()
-    );
+    assert_eq!(step(&mut state, Event::Failed { kind: Failure::SurfaceRefused, error: "late".into() }), Effects::none());
 }
 
 #[test]
@@ -88,12 +90,18 @@ fn refused_surface_walks_fallbacks_until_one_succeeds() {
     );
     assert_eq!(state.first_error(), Some("E_NOTIMPL"));
 
-    assert_eq!(step(&mut state, Event::Candidates(vec![2, 1])), Effects::one(Effect::TryCandidate(2)),);
+    assert_eq!(
+        step(&mut state, Event::Candidates(vec![2, 1])),
+        Effects::one(Effect::TryCandidate(2)),
+    );
     assert_eq!(
         step(&mut state, Event::Failed { kind: Failure::SurfaceRefused, error: "also refused".into() }),
         Effects::one(Effect::TryCandidate(1)),
     );
-    assert_eq!(step(&mut state, Event::Succeeded), Effects::one(Effect::FinishOk { fell_back: true }),);
+    assert_eq!(
+        step(&mut state, Event::Succeeded),
+        Effects::one(Effect::FinishOk { fell_back: true }),
+    );
     assert_eq!(state, State::Done);
 }
 
@@ -105,12 +113,18 @@ fn rejected_shader_walks_fallbacks_and_exhaustion_returns_first_error() {
         Effects::one(Effect::EnumerateFallbacks),
     );
     assert_eq!(state.first_error(), Some("classic shader rejected"));
-    assert_eq!(step(&mut state, Event::Candidates(vec![2, 1])), Effects::one(Effect::TryCandidate(2)),);
+    assert_eq!(
+        step(&mut state, Event::Candidates(vec![2, 1])),
+        Effects::one(Effect::TryCandidate(2)),
+    );
     assert_eq!(
         step(&mut state, Event::Failed { kind: Failure::ShaderRejected, error: "second rejected".into() }),
         Effects::one(Effect::TryCandidate(1)),
     );
-    assert_eq!(step(&mut state, Event::Succeeded), Effects::one(Effect::FinishOk { fell_back: true }),);
+    assert_eq!(
+        step(&mut state, Event::Succeeded),
+        Effects::one(Effect::FinishOk { fell_back: true }),
+    );
     assert_eq!(state, State::Done);
 
     // Exhausting every adapter on ShaderRejected returns the first adapter's error.
@@ -131,7 +145,10 @@ fn exhausting_all_fallbacks_returns_the_first_error() {
         step(&mut state, Event::Failed { kind: Failure::SurfaceRefused, error: "primary refused".into() }),
         Effects::one(Effect::EnumerateFallbacks),
     );
-    assert_eq!(step(&mut state, Event::Candidates(vec![1])), Effects::one(Effect::TryCandidate(1)),);
+    assert_eq!(
+        step(&mut state, Event::Candidates(vec![1])),
+        Effects::one(Effect::TryCandidate(1)),
+    );
     assert_eq!(
         step(&mut state, Event::Failed { kind: Failure::DeviceCreate, error: "warp failed".into() }),
         Effects::one(Effect::FinishErr("primary refused".into())),
@@ -143,7 +160,10 @@ fn exhausting_all_fallbacks_returns_the_first_error() {
 fn empty_fallback_list_returns_the_first_error() {
     let mut state = State::first(Policy::Automatic);
     step(&mut state, Event::Failed { kind: Failure::SurfaceRefused, error: "primary refused".into() });
-    assert_eq!(step(&mut state, Event::Candidates(vec![])), Effects::one(Effect::FinishErr("primary refused".into())),);
+    assert_eq!(
+        step(&mut state, Event::Candidates(vec![])),
+        Effects::one(Effect::FinishErr("primary refused".into())),
+    );
 }
 
 #[test]
@@ -181,8 +201,14 @@ fn transient_failure_mid_fallback_stops_immediately() {
 #[test]
 fn prewarmed_or_pooled_refusal_starts_at_need_fallbacks() {
     let mut state = State::need_fallbacks("warm refused".into());
-    assert_eq!(step(&mut state, Event::Candidates(vec![3])), Effects::one(Effect::TryCandidate(3)),);
-    assert_eq!(step(&mut state, Event::Succeeded), Effects::one(Effect::FinishOk { fell_back: true }),);
+    assert_eq!(
+        step(&mut state, Event::Candidates(vec![3])),
+        Effects::one(Effect::TryCandidate(3)),
+    );
+    assert_eq!(
+        step(&mut state, Event::Succeeded),
+        Effects::one(Effect::FinishOk { fell_back: true }),
+    );
 }
 
 #[test]
@@ -196,11 +222,18 @@ fn order_fallbacks_tries_other_hardware_before_warp_and_skips_tried() {
     let all = [nvidia.clone(), warp.clone(), amd.clone()];
 
     // Dual-GPU desktop: NVIDIA refused -> AMD iGPU first, then WARP.
-    assert_eq!(order_fallbacks(&[nvidia.clone()], &all, &[(0x10de, 0x2c05)], None, false), vec![2, 1],);
+    assert_eq!(
+        order_fallbacks(std::slice::from_ref(&nvidia), &all, &[(0x10de, 0x2c05)], None, false),
+        vec![2, 1],
+    );
 
     // Single-GPU VM (DXVK + WARP): DXVK refused -> WARP is the only candidate.
     let dxvk = candidate(0, "DXVK D3D12", Dx12, VirtualGpu, 0x1234, 0x5678, "", true, true);
-    assert_eq!(order_fallbacks(&[dxvk.clone()], &[dxvk, warp], &[], None, false), vec![1],);
+    let dxvk_and_warp = [dxvk.clone(), warp];
+    assert_eq!(
+        order_fallbacks(std::slice::from_ref(&dxvk), &dxvk_and_warp, &[], None, false),
+        vec![1],
+    );
 }
 
 #[test]
@@ -213,18 +246,26 @@ fn order_fallbacks_prefers_display_compositor_and_translucency_while_keeping_sof
     let hw_opaque = candidate(2, "Intel Arc", Vulkan, DiscreteGpu, 0x8086, 0x56a0, "0000:02:00.0", true, false);
     let hw_translucent = candidate(3, "AMD iGPU", Vulkan, IntegratedGpu, 0x1002, 0x13c0, "0000:0f:00.0", true, true);
     let unsupported = candidate(4, "Broken", Vulkan, IntegratedGpu, 0x9999, 0x1, "0000:03:00.0", false, true);
-    let gl_on_compositor =
-        candidate(5, "NVIDIA RTX", wgpu::Backend::Gl, DiscreteGpu, 0x10de, 0x2c05, "0000:01:00.0", true, false);
+    let gl_on_compositor = candidate(5, "NVIDIA RTX", wgpu::Backend::Gl, DiscreteGpu, 0x10de, 0x2c05, "0000:01:00.0", true, false);
     let all = [tried.clone(), cpu_translucent, hw_opaque, hw_translucent, unsupported, gl_on_compositor];
 
     // Translucent request without compositor PCI: hardware translucent (3), then hardware opaque (2, 5), then CPU (1); unsupported (4) skipped.
-    assert_eq!(order_fallbacks(&[tried.clone()], &all, &[], None, true), vec![3, 2, 5, 1],);
+    assert_eq!(
+        order_fallbacks(std::slice::from_ref(&tried), &all, &[], None, true),
+        vec![3, 2, 5, 1],
+    );
 
     // With compositor PCI matching 0000:01:00.0: other backend on compositor's device (5) comes first.
-    assert_eq!(order_fallbacks(&[tried.clone()], &all, &[], Some("0000:01:00.0"), false), vec![5, 3, 2, 1],);
+    assert_eq!(
+        order_fallbacks(std::slice::from_ref(&tried), &all, &[], Some("0000:01:00.0"), false),
+        vec![5, 3, 2, 1],
+    );
 
     // Windows display priority: display GPU (Intel Arc, 2) comes before non-display AMD iGPU (3), WARP/CPU (1) last.
-    assert_eq!(order_fallbacks(&[tried], &all, &[(0x8086, 0x56a0)], None, false), vec![2, 3, 5, 1],);
+    assert_eq!(
+        order_fallbacks(&[tried], &all, &[(0x8086, 0x56a0)], None, false),
+        vec![2, 3, 5, 1],
+    );
 }
 
 #[test]
@@ -322,7 +363,11 @@ fn loss_forgiven_after_five_minutes_stays_on_hardware() {
 
 #[test]
 fn pinned_or_unavailable_software_gives_up_instead_of_switching() {
-    for (policy, software_available) in [(Policy::Pinned, true), (Policy::Pinned, false), (Policy::Automatic, false)] {
+    for (policy, software_available) in [
+        (Policy::Pinned, true),
+        (Policy::Pinned, false),
+        (Policy::Automatic, false),
+    ] {
         let mut now = rune_core::time::now();
         let mut state = LossState::default();
         assert_eq!(

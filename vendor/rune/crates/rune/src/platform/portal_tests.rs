@@ -17,7 +17,10 @@ fn portal_request_path_sanitizes_sender_and_rejects_invalid_inputs() {
         request_path(":1.42", "rune_shortcuts_1").as_deref(),
         Some("/org/freedesktop/portal/desktop/request/1_42/rune_shortcuts_1")
     );
-    assert_eq!(request_path("1.99", "tok_2").as_deref(), Some("/org/freedesktop/portal/desktop/request/1_99/tok_2"));
+    assert_eq!(
+        request_path("1.99", "tok_2").as_deref(),
+        Some("/org/freedesktop/portal/desktop/request/1_99/tok_2")
+    );
     assert_eq!(request_path("", "tok"), None);
     assert_eq!(request_path(":", "tok"), None);
     assert_eq!(request_path(":1.42", ""), None);

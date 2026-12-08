@@ -39,44 +39,25 @@ pub(super) fn compose_turn(
 /// rectangular cut through the inherited rounded mask gets an outer scope of its own.
 #[cold]
 #[inline(never)]
-pub(super) fn open_turned_layer(
-    instances: &mut Vec<Instance>,
-    layers: &mut Vec<(usize, usize, usize)>,
-    (i, surfaces): (usize, usize),
-    rect: [f32; 4],
-    (angle, pivot): (f32, [f32; 2]),
-    (clip, fade, fade_origin, rounded): (
-        &mut [f32; 4],
-        &mut [f32; 4],
-        &mut [f32; 4],
-        &mut Option<([f32; 4], [f32; 4])>,
-    ),
-) {
-    if let Some((mask, _)) = *rounded
-        && intersect(*clip, mask) != mask
-    {
+#[allow(clippy::type_complexity)]
+pub(super) fn open_turned_layer(instances: &mut Vec<Instance>, layers: &mut Vec<(usize, usize, usize)>, (i, surfaces): (usize, usize),
+    rect: [f32; 4], (angle, pivot): (f32, [f32; 2]),
+    (clip, fade, fade_origin, rounded): (&mut [f32; 4], &mut [f32; 4], &mut [f32; 4], &mut Option<([f32; 4], [f32; 4])>))
+{
+    if let Some((mask, _)) = *rounded && intersect(*clip, mask) != mask {
         let mut marker = Instance::begin_layer(rect, *clip, Default::default());
         marker.fade = crate::render::pack_fade(*fade, *fade_origin, *clip);
         layers.push((i, instances.len(), surfaces));
         instances.push(marker);
         (*clip, *fade, *fade_origin) = (NO_CLIP, [0.0; 4], NO_CLIP);
     }
-    if let Some((mask, _)) = *rounded {
-        *clip = intersect(*clip, mask);
-    }
+    if let Some((mask, _)) = *rounded { *clip = intersect(*clip, mask); }
     let mut marker = Instance::begin_layer(rect, *clip, Default::default()).turned(angle, pivot);
     marker.fade = crate::render::pack_fade(*fade, *fade_origin, *clip);
-    if let Some((_, radii)) = *rounded {
-        marker.round_clip_corners(radii);
-    }
+    if let Some((_, radii)) = *rounded { marker.round_clip_corners(radii); }
     layers.push((i, instances.len(), surfaces));
     instances.push(marker);
     (*clip, *fade, *fade_origin, *rounded) = (NO_CLIP, [0.0; 4], NO_CLIP, None);
-}
-
-/// The overlap of two `[x0, y0, x1, y1]` rects (inverted when they don't meet).
-pub(crate) fn intersect(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]
 }
 
 pub(super) fn screen_clip_of(parent: Option<usize>, inh: &[Inh], turns: &[Turn]) -> [f32; 4] {

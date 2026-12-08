@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::ffi::OsStr;
 
-use super::{ACTION, Action, Click, Notification, TOKEN};
+use super::{ACTION, Action, Click, Notification, Permission, TOKEN};
 
 /// The action key invoked for a click on the notification itself (both FDO and portal).
 pub(crate) const DEFAULT_ACTION: &str = "default";
@@ -30,6 +30,15 @@ pub(crate) fn in_flatpak(flatpak_id: Option<&OsStr>, flatpak_info_exists: bool) 
     flatpak_id.is_some_and(|id| !id.is_empty()) || flatpak_info_exists
 }
 
+/// Maps Linux notification backend availability to [`Permission`].
+pub(crate) fn permission_for_available(available: bool) -> Permission {
+    if available {
+        Permission::Allowed
+    } else {
+        Permission::Unavailable
+    }
+}
+
 /// What the `org.freedesktop.Notifications` server can do, from `GetCapabilities`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Caps {
@@ -41,7 +50,10 @@ pub(crate) struct Caps {
 
 impl Caps {
     pub(crate) fn from_list(caps: &[String]) -> Self {
-        Caps { actions: caps.iter().any(|c| c == "actions"), markup: caps.iter().any(|c| c == "body-markup") }
+        Caps {
+            actions: caps.iter().any(|c| c == "actions"),
+            markup: caps.iter().any(|c| c == "body-markup"),
+        }
     }
 }
 
@@ -72,7 +84,11 @@ pub(crate) fn portal_sound(version: u32, sound: bool) -> Option<&'static str> {
 /// prefixes `app.*` ids so the portal emits `ActionInvoked` instead of D-Bus activating
 /// `org.freedesktop.Application`.
 pub(crate) fn portal_action_wire(id: &str) -> Cow<'_, str> {
-    if id.starts_with("app.") { Cow::Owned(format!("{PORTAL_ACTION_PREFIX}{id}")) } else { Cow::Borrowed(id) }
+    if id.starts_with("app.") {
+        Cow::Owned(format!("{PORTAL_ACTION_PREFIX}{id}"))
+    } else {
+        Cow::Borrowed(id)
+    }
 }
 
 /// Restores the Rune button id from a portal `ActionInvoked` action name.
@@ -107,9 +123,10 @@ pub(crate) fn portal_payload(n: &Notification, version: u32) -> PortalPayload<'_
         .actions
         .iter()
         .filter_map(|action| match action {
-            Action::Button { id, label } => {
-                Some(PortalButton { label: label.as_str(), action: portal_action_wire(id) })
-            }
+            Action::Button { id, label } => Some(PortalButton {
+                label: label.as_str(),
+                action: portal_action_wire(id),
+            }),
             Action::Reply { .. } => None,
         })
         .collect();
@@ -202,7 +219,11 @@ impl PortalShown {
     }
 
     pub(crate) fn info(&self, id: &str) -> &[(String, String)] {
-        self.entries.iter().rev().find(|(k, _)| k == id).map_or(&[], |(_, info)| info.as_slice())
+        self.entries
+            .iter()
+            .rev()
+            .find(|(k, _)| k == id)
+            .map_or(&[], |(_, info)| info.as_slice())
     }
 }
 

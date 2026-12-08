@@ -23,8 +23,12 @@ fn inline_relative_and_explicit_href_links_emit_real_hrefs_while_opaque_ids_stay
     rt.frame(0.0);
     let items = rt.web_a11y_items();
     let item = items.iter().find(|i| i.path.ends_with("links")).expect("links item");
-    let link_runs: Vec<(&str, Option<&str>, Option<usize>)> =
-        item.runs.iter().filter(|r| !r.is_plain()).map(|r| (r.text.as_str(), r.href.as_deref(), r.link)).collect();
+    let link_runs: Vec<(&str, Option<&str>, Option<usize>)> = item
+        .runs
+        .iter()
+        .filter(|r| !r.is_plain())
+        .map(|r| (r.text.as_str(), r.href.as_deref(), r.link))
+        .collect();
     assert_eq!(
         link_runs,
         [
@@ -131,40 +135,48 @@ fn anchor_id_accepts_html5_numeric_leading_keys_in_live_mirror_and_aria_relation
     assert_eq!(anchor_id(None), None);
 
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        crate::col().w_full().role("main").child(
-            crate::col()
-                .key("100-section")
-                .role("region")
-                .label("3D Section")
-                .w_full()
-                .child(
-                    crate::text("3D Device View")
-                        .key("3d-device-view")
-                        .role("heading")
-                        .level(2)
-                        .font(crate::tok::type_::TITLE),
-                )
-                .child(
-                    crate::col().key("2d-label-heading").role("heading").level(3).label("2D Heading").size(120.0, 24.0),
-                )
-                .child(
-                    crate::row()
-                        .key("42-link")
-                        .href("#3d-device-view")
-                        .child(crate::text("Jump").font(crate::tok::type_::BODY)),
-                )
-                .child(
-                    crate::row()
-                        .key("toggle")
-                        .role("button")
-                        .label("Toggle")
-                        .controls("0-panel")
-                        .owns("0-panel")
-                        .size(80.0, 24.0)
-                        .on_press(|_: &mut ()| {}),
-                )
-                .child(crate::col().key("0-panel").role("region").label("Zero Panel").size(200.0, 40.0)),
-        )
+        crate::col().w_full().role("main")
+            .child(
+                crate::col().key("100-section").role("region").label("3D Section").w_full()
+                    .child(
+                        crate::text("3D Device View")
+                            .key("3d-device-view")
+                            .role("heading")
+                            .level(2)
+                            .font(crate::tok::type_::TITLE),
+                    )
+                    .child(
+                        crate::col()
+                            .key("2d-label-heading")
+                            .role("heading")
+                            .level(3)
+                            .label("2D Heading")
+                            .size(120.0, 24.0),
+                    )
+                    .child(
+                        crate::row()
+                            .key("42-link")
+                            .href("#3d-device-view")
+                            .child(crate::text("Jump").font(crate::tok::type_::BODY)),
+                    )
+                    .child(
+                        crate::row()
+                            .key("toggle")
+                            .role("button")
+                            .label("Toggle")
+                            .controls("0-panel")
+                            .owns("0-panel")
+                            .size(80.0, 24.0)
+                            .on_press(|_: &mut ()| {}),
+                    )
+                    .child(
+                        crate::col()
+                            .key("0-panel")
+                            .role("region")
+                            .label("Zero Panel")
+                            .size(200.0, 40.0),
+                    ),
+            )
     }
 
     let mut rt = Runtime::new((), view, (480.0, 400.0), Env::default());

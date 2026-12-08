@@ -5,10 +5,7 @@ use rune::{App, AppSpec, ShortcutError, Tx, text};
 use std::io::Write;
 
 const ACCELERATOR: &str = "cmd+ctrl+alt+shift+k";
-struct State {
-    count: u32,
-    thread: std::thread::ThreadId,
-}
+struct State { count: u32, thread: std::thread::ThreadId }
 fn fired(state: &mut State, _: &mut Tx) {
     assert_eq!(state.thread, std::thread::current().id(), "handler must run on the state/app thread");
     state.count += 1;
@@ -16,15 +13,11 @@ fn fired(state: &mut State, _: &mut Tx) {
     std::io::stdout().flush().unwrap();
 }
 fn main() {
-    let app = App::new(AppSpec::new(
-        "Shortcut probe",
-        (100.0, 100.0),
+    let app = App::new(AppSpec::new("Shortcut probe", (100.0, 100.0),
         || State { count: 0, thread: std::thread::current().id() },
-        |state, _| text(format!("count={}", state.count)),
-    ))
-    .global_shortcut(ACCELERATOR, fired)
-    .windowless()
-    .accessory();
+        |state, _| text(format!("count={}", state.count))))
+        .global_shortcut(ACCELERATOR, fired)
+        .windowless().accessory();
     let handle = app.handle();
     let check = handle.clone();
     let conflict = std::env::args().any(|s| s == "--probe-conflict");

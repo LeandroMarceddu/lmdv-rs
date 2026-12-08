@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use super::{
-    Effect, Event, InputEvent, InputSerial, StartFlush, State, TIMEOUT, Wire, begin_request, finish_request, step,
-};
-use crate::time::Instant;
+use super::{Effect, Event, InputEvent, InputSerial, StartFlush, State, TIMEOUT, Wire, begin_request, finish_request, step};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Op {
@@ -30,46 +27,45 @@ impl MockWire {
 }
 
 impl Wire for MockWire {
-    fn get_activation_token(&mut self) {
-        self.ops.push(Op::GetToken);
-    }
-    fn set_serial(&mut self, serial: u32) {
-        self.ops.push(Op::SetSerial(serial));
-    }
-    fn set_surface(&mut self) {
-        self.ops.push(Op::SetSurface);
-    }
-    fn commit(&mut self) {
-        self.ops.push(Op::Commit);
-    }
+    fn get_activation_token(&mut self) { self.ops.push(Op::GetToken); }
+    fn set_serial(&mut self, serial: u32) { self.ops.push(Op::SetSerial(serial)); }
+    fn set_surface(&mut self) { self.ops.push(Op::SetSurface); }
+    fn commit(&mut self) { self.ops.push(Op::Commit); }
     fn flush_start(&mut self) -> StartFlush {
         self.ops.push(Op::FlushStart);
         self.flush_result
     }
-    fn destroy_token(&mut self) {
-        self.ops.push(Op::DestroyToken);
-    }
-    fn destroy_activation(&mut self) {
-        self.ops.push(Op::DestroyActivation);
-    }
-    fn drain_pending(&mut self) {
-        self.ops.push(Op::DrainPending);
-    }
-    fn flush(&mut self) {
-        self.ops.push(Op::Flush);
-    }
+    fn destroy_token(&mut self) { self.ops.push(Op::DestroyToken); }
+    fn destroy_activation(&mut self) { self.ops.push(Op::DestroyActivation); }
+    fn drain_pending(&mut self) { self.ops.push(Op::DrainPending); }
+    fn flush(&mut self) { self.ops.push(Op::Flush); }
 }
 
 #[test]
 fn begin_request_sets_serial_and_surface_before_commit_and_flushes_without_roundtrip() {
     let mut wire = MockWire::new(StartFlush::Sent);
     assert!(begin_request(&mut wire, Some(42), false));
-    assert_eq!(wire.ops, [Op::GetToken, Op::SetSerial(42), Op::SetSurface, Op::Commit, Op::FlushStart,]);
+    assert_eq!(
+        wire.ops,
+        [
+            Op::GetToken,
+            Op::SetSerial(42),
+            Op::SetSurface,
+            Op::Commit,
+            Op::FlushStart,
+        ]
+    );
 
     finish_request(&mut wire);
     assert_eq!(
         wire.ops[5..],
-        [Op::DrainPending, Op::DestroyToken, Op::DestroyActivation, Op::DrainPending, Op::Flush,]
+        [
+            Op::DrainPending,
+            Op::DestroyToken,
+            Op::DestroyActivation,
+            Op::DrainPending,
+            Op::Flush,
+        ]
     );
 }
 
@@ -77,7 +73,15 @@ fn begin_request_sets_serial_and_surface_before_commit_and_flushes_without_round
 fn begin_request_without_serial_omits_set_serial() {
     let mut wire = MockWire::new(StartFlush::Sent);
     assert!(begin_request(&mut wire, None, false));
-    assert_eq!(wire.ops, [Op::GetToken, Op::SetSurface, Op::Commit, Op::FlushStart,]);
+    assert_eq!(
+        wire.ops,
+        [
+            Op::GetToken,
+            Op::SetSurface,
+            Op::Commit,
+            Op::FlushStart,
+        ]
+    );
 }
 
 #[test]
@@ -107,7 +111,7 @@ fn closed_surface_skips_wire_and_fatal_flush_cleans_up_immediately() {
 
 #[test]
 fn state_machine_completes_on_done_and_maps_empty_token_to_none() {
-    let t0 = Instant::now();
+    let t0 = crate::time::now();
     let deadline = t0 + TIMEOUT;
 
     let mut state = State::Pending { deadline };
@@ -133,7 +137,7 @@ fn state_machine_completes_on_done_and_maps_empty_token_to_none() {
 
 #[test]
 fn state_machine_times_out_at_deadline_and_handles_failed_and_cancel_once() {
-    let t0 = Instant::now();
+    let t0 = crate::time::now();
     let deadline = t0 + TIMEOUT;
 
     let mut timed = State::Pending { deadline };

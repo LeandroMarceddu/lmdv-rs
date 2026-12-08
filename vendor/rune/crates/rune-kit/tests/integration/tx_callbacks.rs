@@ -30,7 +30,8 @@ fn scrim_tx_fires_with_tx_on_primary_and_secondary_press_and_stays_hidden_from_a
                 tx.focus("after", true);
             }));
         }
-        let body = col().w_full().h_full().padding(20.0).child(Button::new("After").build(&k).key("after"));
+        let body = col().w_full().h_full().padding(20.0)
+            .child(Button::new("After").build(&k).key("after"));
         root(body, layer)
     }
 
@@ -84,11 +85,7 @@ fn popover_on_close_tx_runs_on_close_button_and_scrim_presses_without_clone() {
                 tx.focus(target.0, true);
             })
             .build(&k, &mut layer);
-        let body = col()
-            .w_full()
-            .h_full()
-            .padding(40.0)
-            .gap(16.0)
+        let body = col().w_full().h_full().padding(40.0).gap(16.0)
             .child(pop)
             .child(Button::new("After").build(&k).key("after"));
         root(body, layer)
@@ -166,11 +163,7 @@ fn select_on_toggle_tx_and_on_close_tx_run_in_same_commit_and_respect_disabled()
                 s.open = false;
             })
             .build(&k, &mut layer);
-        let body = col()
-            .w_full()
-            .h_full()
-            .padding(40.0)
-            .gap(16.0)
+        let body = col().w_full().h_full().padding(40.0).gap(16.0)
             .child(select)
             .child(Button::new("After").build(&k).key("after"));
         root(body, layer)
@@ -228,10 +221,7 @@ fn select_on_toggle_tx_and_on_close_tx_run_in_same_commit_and_respect_disabled()
         Env::new(true, 1.0),
     );
     settle(&mut rt);
-    assert!(
-        rt.elements().iter().all(|e| e.key.as_deref() != Some("fruit-content")),
-        "disabled select mounts no listbox"
-    );
+    assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("fruit-content")), "disabled select mounts no listbox");
     let (dx, dy) = rt.find("fruit-trigger").unwrap();
     rt.pointer_down(dx, dy);
     rt.pointer_up(dx, dy);

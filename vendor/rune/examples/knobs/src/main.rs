@@ -13,8 +13,7 @@ const RADIUS: Knob = Knob::new("Card radius", 0.0, 32.0, 14.0).about("How round 
 const PAD: Knob = Knob::new("Card padding", 8.0, 48.0, 24.0).step(1.0);
 const TINT: Knob = Knob::choice("Card tint", &["Plain", "Accent", "Raised"], 0);
 const SHADOW: Knob = Knob::choice("Card shadow", &["Off", "On"], 0);
-const GROUPS: &[Group] = &[Group::new("Card", "card", &[RADIUS, PAD, TINT, SHADOW])
-    .presets(&[Preset { name: "Round", values: &[("Card radius", 28.0)] }])];
+const GROUPS: &[Group] = &[Group::new("Card", "card", &[RADIUS, PAD, TINT, SHADOW]).presets(&[Preset { name: "Round", values: &[("Card radius", 28.0)] }])];
 
 #[derive(Default)]
 struct State {
@@ -59,10 +58,7 @@ fn story_side(s: &State, active: bool, cx: &mut Cx<State>) -> El {
 }
 
 fn playground() -> Playground<State> {
-    Playground::new().story(
-        Story::new("Card/Knobs", State::default, page)
-            .side_keys(story_side, rune_knobs::side_key(GROUPS, |s: &mut State| &mut s.knobs)),
-    )
+    Playground::new().story(Story::new("Card/Knobs", State::default, page).side_keys(story_side, rune_knobs::side_key(GROUPS, |s: &mut State| &mut s.knobs)))
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -75,13 +71,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 fn main() {
     let spec = AppSpec::<State> {
-        scenes: &[
-            ("open", |s| s.knobs.show()),
-            ("filter", |s| {
-                s.knobs.show();
-                s.knobs.filter("pad");
-            }),
-        ],
+        scenes: &[("open", |s| s.knobs.show()), ("filter", |s| { s.knobs.show(); s.knobs.filter("pad"); })],
         on_key: Some(on_key),
         ..AppSpec::new("Knobs", (820.0, 520.0), State::default, view)
     };
@@ -116,10 +106,7 @@ mod tests {
         assert_eq!(knob(&rt, &PAD), 34.0, "↓ picks the padding, and ⇧→ steps it ten");
         press(&mut rt, Key::Left, false);
         assert_eq!(knob(&rt, &PAD), 33.0, "← steps back rather than leaving");
-        assert!(
-            rt.elements().iter().any(|e| e.key.as_deref() == Some("playground-slot-0") && e.focused),
-            "the keyboard is on the knobs"
-        );
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("playground-slot-0") && e.focused), "the keyboard is on the knobs");
         press(&mut rt, Key::Escape, false);
         press(&mut rt, Key::Down, false);
         assert_eq!(knob(&rt, &PAD), 33.0, "after Esc, ↓ moves in the list again");

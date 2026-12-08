@@ -2,18 +2,13 @@ use super::*;
 use crate::{ScrollSpec, col, el};
 
 #[derive(Default)]
-struct S {
-    taps: Vec<usize>,
-    drags: Vec<f32>,
-}
+struct S { taps: Vec<usize>, drags: Vec<f32> }
 
 fn view(_: &S, _: &mut Cx<S>) -> El {
-    col()
-        .size(200.0, 300.0)
+    col().size(200.0, 300.0)
         .child(el().key("knob").size(200.0, 40.0).on_drag(|s: &mut S, d: &mut Drag, _| s.drags.push(d.dx)))
-        .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).children(
-            (0..30).map(|i| el().key(format!("row{i}")).w_full().h(40.0).on_press(move |s: &mut S| s.taps.push(i))),
-        ))
+        .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false })
+            .children((0..30).map(|i| el().key(format!("row{i}")).w_full().h(40.0).on_press(move |s: &mut S| s.taps.push(i)))))
 }
 
 fn rig() -> Runtime<S> {
@@ -56,9 +51,7 @@ fn a_drag_on_a_list_scrolls_it_without_clicking_and_flings_on() {
     assert!(rt.state.taps.is_empty(), "a pan presses nothing");
     let lifted = offset(&rt);
     assert!(lifted >= 90.0, "the list followed the finger: {lifted}");
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert!(offset(&rt) > lifted + 50.0, "and coasted on: {} after {lifted}", offset(&rt));
 }
 
@@ -68,9 +61,7 @@ fn a_finger_held_still_before_lifting_throws_nothing() {
     rt.touch(1, TouchPhase::Started, 100.0, 200.0, 0.0);
     rt.touch(1, TouchPhase::Moved, 100.0, 150.0, 0.01);
     rt.touch(1, TouchPhase::Ended, 100.0, 150.0, 0.5);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert_eq!(offset(&rt), 50.0);
 }
 
@@ -102,21 +93,13 @@ fn a_finger_past_the_slop_picks_one_mode_with_only_its_own_data() {
     let mut rt = rig();
     let list = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("list")).unwrap().id;
     rt.touch(1, TouchPhase::Started, 100.0, 200.0, 0.0);
-    assert_eq!(
-        rt.pointer.touch.single().map(|f| f.mode),
-        Some(Mode::Pending { scroll: Some(list), edge: [None; 4], tap_focus: true }),
-        "pending, it holds the viewport under it"
-    );
+    assert_eq!(rt.pointer.touch.single().map(|f| f.mode), Some(Mode::Pending { scroll: Some(list), edge: [None; 4], tap_focus: true }), "pending, it holds the viewport under it");
     rt.touch(1, TouchPhase::Moved, 100.0, 150.0, 0.01);
     assert_eq!(rt.pointer.touch.single().map(|f| f.mode), Some(Mode::Pan { scroll: list, horizontal: false }));
     rt.touch(1, TouchPhase::Ended, 100.0, 150.0, 0.02);
     rt.touch(2, TouchPhase::Started, 20.0, 20.0, 1.0);
     rt.touch(2, TouchPhase::Moved, 60.0, 20.0, 1.01);
-    assert_eq!(
-        rt.pointer.touch.single().map(|f| f.mode),
-        Some(Mode::Drag),
-        "on an element that drags it holds no viewport"
-    );
+    assert_eq!(rt.pointer.touch.single().map(|f| f.mode), Some(Mode::Drag), "on an element that drags it holds no viewport");
 }
 
 #[derive(Default)]
@@ -128,21 +111,13 @@ struct BarState {
 }
 
 fn bar_view(s: &BarState, _: &mut Cx<BarState>) -> El {
-    let titlebar = crate::row()
-        .key("titlebar")
-        .size(440.0, 44.0)
-        .window_drag()
+    let titlebar = crate::row().key("titlebar").size(440.0, 44.0).window_drag()
         .child(el().key("btn").size(60.0, 44.0).on_press(|s: &mut BarState| s.button_taps += 1))
         .child(el().key("nodrag").size(60.0, 44.0).no_window_drag().on_press(|s: &mut BarState| s.no_drag_taps += 1))
-        .child(
-            crate::text_input(&s.note, crate::TextStyle::new(14.0, 400.0))
-                .key("field")
-                .label("Field")
-                .size(80.0, 32.0)
-                .on_edit(|s: &mut BarState| &mut s.note),
-        );
-    let modal =
-        s.modal_open.then(|| el().key("sheet").size(120.0, 80.0).modal(true, |s: &mut BarState| s.modal_open = false));
+        .child(crate::text_input(&s.note, crate::TextStyle::new(14.0, 400.0)).key("field").label("Field").size(80.0, 32.0).on_edit(|s: &mut BarState| &mut s.note));
+    let modal = s.modal_open.then(|| {
+        el().key("sheet").size(120.0, 80.0).modal(true, |s: &mut BarState| s.modal_open = false)
+    });
     col().size(440.0, 200.0).child(titlebar).children(modal)
 }
 
@@ -282,10 +257,7 @@ fn an_active_modal_blocks_touch_window_drag() {
     rt.update(|s, _| s.modal_open = true);
     rt.frame(1.0 / 60.0);
     rt.touch(1, TouchPhase::Started, 250.0, 20.0, 0.0);
-    assert_eq!(
-        rt.pointer.touch.single().map(|f| f.mode),
-        Some(Mode::Pending { scroll: None, edge: [None; 4], tap_focus: false })
-    );
+    assert_eq!(rt.pointer.touch.single().map(|f| f.mode), Some(Mode::Pending { scroll: None, edge: [None; 4], tap_focus: false }));
     rt.touch(1, TouchPhase::Moved, 270.0, 20.0, 0.02);
     assert_eq!(rt.take_titlebar_action(), None);
     rt.touch(1, TouchPhase::Ended, 270.0, 20.0, 0.04);
@@ -319,23 +291,14 @@ struct HoldStateTest {
 }
 
 fn hold_view(_: &HoldStateTest, _: &mut Cx<HoldStateTest>) -> El {
-    col()
-        .size(200.0, 300.0)
-        .child(
-            el().key("btn")
-                .size(200.0, 60.0)
+    col().size(200.0, 300.0)
+        .child(el().key("btn").size(200.0, 60.0)
+            .on_press(|s: &mut HoldStateTest| s.taps += 1)
+            .on_secondary_press(|s: &mut HoldStateTest, _, _| s.secondary += 1))
+        .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false })
+            .children((0..30).map(|i| el().key(format!("row{i}")).w_full().h(40.0)
                 .on_press(|s: &mut HoldStateTest| s.taps += 1)
-                .on_secondary_press(|s: &mut HoldStateTest, _, _| s.secondary += 1),
-        )
-        .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).children((0..30).map(
-            |i| {
-                el().key(format!("row{i}"))
-                    .w_full()
-                    .h(40.0)
-                    .on_press(|s: &mut HoldStateTest| s.taps += 1)
-                    .on_secondary_press(|s: &mut HoldStateTest, _, _| s.secondary += 1)
-            },
-        )))
+                .on_secondary_press(|s: &mut HoldStateTest, _, _| s.secondary += 1))))
 }
 
 fn confirming_rig() -> Runtime<HoldStateTest> {
@@ -511,14 +474,8 @@ fn pan_velocity_and_fling_hold_use_event_timestamps_when_release_arrives_late() 
     rt.frame(0.70);
     rt.touch(1, TouchPhase::Ended, 100.0, 100.0, 0.08);
     let lifted = offset(&rt);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
-    assert!(
-        offset(&rt) > lifted + 50.0,
-        "event timestamps keep fling alive despite late delivery: {} after {lifted}",
-        offset(&rt)
-    );
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
+    assert!(offset(&rt) > lifted + 50.0, "event timestamps keep fling alive despite late delivery: {} after {lifted}", offset(&rt));
 }
 
 #[test]
@@ -573,33 +530,22 @@ fn simulate_hold(
             for e in step_hold(&mut seq, &mut state, HoldEvent::HostHold) {
                 match e {
                     HoldEffect::CancelConfirm => pending_confirm = None,
-                    HoldEffect::Fire => {
-                        fires += 1;
-                        fire_time.get_or_insert(now);
-                    }
+                    HoldEffect::Fire => { fires += 1; fire_time.get_or_insert(now); }
                     _ => {}
                 }
             }
         }
-        if let Some((attempt, at)) = pending_confirm
-            && at == now
-        {
+        if let Some((attempt, at)) = pending_confirm && at == now {
             pending_confirm = None;
             for e in step_hold(&mut seq, &mut state, HoldEvent::Confirm { attempt }) {
-                if e == HoldEffect::Fire {
-                    fires += 1;
-                    fire_time.get_or_insert(now);
-                }
+                if e == HoldEffect::Fire { fires += 1; fire_time.get_or_insert(now); }
             }
         }
         if state.deadline().is_some_and(|d| d <= now) {
             for e in step_hold(&mut seq, &mut state, HoldEvent::Tick { now, policy }) {
                 match e {
                     HoldEffect::ConfirmHold(attempt) => pending_confirm = Some((attempt, now + 0.01)),
-                    HoldEffect::Fire => {
-                        fires += 1;
-                        fire_time.get_or_insert(now);
-                    }
+                    HoldEffect::Fire => { fires += 1; fire_time.get_or_insert(now); }
                     _ => {}
                 }
             }
@@ -615,9 +561,7 @@ fn simulate_hold(
     // Any deferred post-lift contextmenu (e.g. Windows HandleGestureLongTap) must not fire.
     if host_event_at.is_some_and(|at| at > lift_at) {
         for e in step_hold(&mut seq, &mut state, HoldEvent::HostHold) {
-            if e == HoldEffect::Fire {
-                fires += 1;
-            }
+            if e == HoldEffect::Fire { fires += 1; }
         }
     }
     (fires, fire_time, state.deadline())
@@ -626,6 +570,7 @@ fn simulate_hold(
 #[test]
 fn host_contextmenu_and_fallback_table_never_double_fires_and_survives_wrong_platform_guess() {
     // (live_guess, host_contextmenu_at, lift_at, expected_fires, expected_fire_time)
+    #[allow(clippy::type_complexity)]
     let cases: &[(bool, Option<f64>, f64, usize, Option<f64>)] = &[
         // Android Short (500 ms), Linux desktop (650 ms), Android Medium (1100 ms), Android Long (1600 ms):
         // browser contextmenu fires once at the browser's own timing; fallback never double-fires.
@@ -658,9 +603,7 @@ fn host_contextmenu_and_fallback_table_never_double_fires_and_survives_wrong_pla
         let (fires, fire_time, deadline) = simulate_hold(guess, host_at, lift_at);
         assert_eq!(fires, want_fires, "guess={guess}, host_at={host_at:?}, lift_at={lift_at}");
         match (fire_time, want_time) {
-            (Some(got), Some(want)) => {
-                assert!((got - want).abs() < 1e-6, "got={got}, want={want} for guess={guess}, host_at={host_at:?}")
-            }
+            (Some(got), Some(want)) => assert!((got - want).abs() < 1e-6, "got={got}, want={want} for guess={guess}, host_at={host_at:?}"),
             (a, b) => assert_eq!(a, b, "guess={guess}, host_at={host_at:?}, lift_at={lift_at}"),
         }
         assert_eq!(deadline, None, "lifted finger must leave no wake scheduled");
@@ -743,7 +686,12 @@ fn focus_touch_view(s: &FocusTouchState, _: &mut Cx<FocusTouchState>) -> El {
     let style = crate::TextStyle::new(14.0, 400.0).lh(20.0);
     let mut rows = col().w_full().gap(4.0);
     rows = rows.child(
-        crate::text("selectable transcript line").key("transcript").font(style).w_full().h(30.0).selectable(true),
+        crate::text("selectable transcript line")
+            .key("transcript")
+            .font(style)
+            .w_full()
+            .h(30.0)
+            .selectable(true),
     );
     rows = rows.child(
         crate::text_input(&s.other, style)
@@ -758,7 +706,14 @@ fn focus_touch_view(s: &FocusTouchState, _: &mut Cx<FocusTouchState>) -> El {
     }
     col()
         .size(240.0, 320.0)
-        .child(col().key("feed").w_full().h(180.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        .child(
+            col()
+                .key("feed")
+                .w_full()
+                .h(180.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
         .child(
             crate::text_input(&s.composer, style)
                 .key("composer")
@@ -777,10 +732,14 @@ fn focus_touch_view(s: &FocusTouchState, _: &mut Cx<FocusTouchState>) -> El {
                         .preserve_focus_on_press(true)
                         .on_press(|s: &mut FocusTouchState| s.preserved_taps += 1),
                 )
-                .child(el().key("focus_other_btn").size(80.0, 36.0).on_press_tx(|s: &mut FocusTouchState, tx| {
-                    s.focus_btn_taps += 1;
-                    tx.focus("other", true);
-                })),
+                .child(
+                    el().key("focus_other_btn")
+                        .size(80.0, 36.0)
+                        .on_press_tx(|s: &mut FocusTouchState, tx| {
+                            s.focus_btn_taps += 1;
+                            tx.focus("other", true);
+                        }),
+                ),
         )
         .child(el().key("plain").w_full().h(40.0))
 }

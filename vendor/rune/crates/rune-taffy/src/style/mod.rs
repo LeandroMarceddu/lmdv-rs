@@ -77,7 +77,11 @@ fn unpack_lpa(bits: u32, code: u16) -> LengthPercentageAuto {
 #[inline(always)]
 fn unpack_lp(bits: u32, is_pct: bool) -> LengthPercentage {
     let val = f32::from_bits(bits);
-    if is_pct { LengthPercentage::percent(val) } else { LengthPercentage::length(val) }
+    if is_pct {
+        LengthPercentage::percent(val)
+    } else {
+        LengthPercentage::length(val)
+    }
 }
 
 #[inline(always)]
@@ -234,7 +238,11 @@ const fn pack_align_self(a: Option<AlignSelf>) -> u8 {
 
 #[inline(always)]
 const fn unpack_align_self(b: u8) -> Option<AlignSelf> {
-    if b == ALIGN_SELF_NONE { None } else { Some(unpack_align_items(b)) }
+    if b == ALIGN_SELF_NONE {
+        None
+    } else {
+        Some(unpack_align_items(b))
+    }
 }
 
 #[inline(always)]

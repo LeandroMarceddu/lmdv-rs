@@ -3,10 +3,7 @@
 
 #![allow(unsafe_code)]
 
-use objc2_metal::{
-    MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLLoadAction, MTLRenderPassDescriptor,
-    MTLStoreAction,
-};
+use objc2_metal::{MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLLoadAction, MTLRenderPassDescriptor, MTLStoreAction};
 
 use super::resource::{MetalBuffer, MetalTexture};
 use super::*;
@@ -34,13 +31,8 @@ pub(super) fn clear<'e>(encoder: &'e mut wgpu::CommandEncoder, view: &wgpu::Text
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("hud"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view,
-            resolve_target: None,
-            depth_slice: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.2, a: 0.4 }),
-                store: wgpu::StoreOp::Store,
-            },
+            view, resolve_target: None, depth_slice: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.2, a: 0.4 }), store: wgpu::StoreOp::Store },
         })],
         ..Default::default()
     })
@@ -54,24 +46,13 @@ pub fn dispatch_overhead() {
     const FRAMES: u64 = 3000;
     let (device, queue) = gpu();
     let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d { width: 720, height: 160, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Bgra8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
+        label: None, size: wgpu::Extent3d { width: 720, height: 160, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Bgra8UnormSrgb, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
     });
-    let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 256,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let uniforms = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 256, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
     let shared = device.as_custom::<MetalDevice>().unwrap().shared.clone();
-    let raw_target = target.as_custom::<MetalTexture>().unwrap().raw.raw.clone();
-    let raw_uniforms = uniforms.as_custom::<MetalBuffer>().unwrap().raw();
+    let raw_target = target.as_custom::<MetalTexture>().unwrap().raw.raw.clone().unwrap();
+    let raw_uniforms = uniforms.as_custom::<MetalBuffer>().unwrap().raw().unwrap();
     let data = [0.5f32; 64];
     let bytes: &[u8] = bytemuck::cast_slice(&data);
     let via_wgpu = |writes: usize| {
@@ -79,9 +60,7 @@ pub fn dispatch_overhead() {
         let view = target.create_view(&Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         drop(clear(&mut encoder, &view));
-        for _ in 0..writes {
-            queue.write_buffer(&uniforms, 0, bytes);
-        }
+        for _ in 0..writes { queue.write_buffer(&uniforms, 0, bytes); }
         queue.submit([encoder.finish()]);
     };
     let direct = |writes: usize| {
@@ -95,19 +74,13 @@ pub fn dispatch_overhead() {
         color.setClearColor(MTLClearColor { red: 0.0, green: 0.0, blue: 0.2, alpha: 0.4 });
         color.setStoreAction(MTLStoreAction::Store);
         cb.renderCommandEncoderWithDescriptor(&pass).unwrap().endEncoding();
-        for _ in 0..writes {
-            raw_uniforms.write(0, bytes);
-        }
+        for _ in 0..writes { raw_uniforms.write(0, bytes); }
         shared.commit(cb);
     };
     let measure = |f: &dyn Fn(usize), writes| {
-        for _ in 0..200 {
-            f(writes);
-        }
+        for _ in 0..200 { f(writes); }
         let start = instructions();
-        for _ in 0..FRAMES {
-            f(writes);
-        }
+        for _ in 0..FRAMES { f(writes); }
         (instructions() - start) as f64 / FRAMES as f64 / 1e3
     };
     let mut runs: [Vec<f64>; 4] = Default::default();
@@ -117,17 +90,10 @@ pub fn dispatch_overhead() {
             runs[writes * 2 + 1].push(measure(&direct, writes));
         }
     }
-    let median = |mut v: Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        (v[1] + v[2]) / 2.0
-    };
+    let median = |mut v: Vec<f64>| { v.sort_by(f64::total_cmp); (v[1] + v[2]) / 2.0 };
     for writes in [0, 1] {
         let (w, d) = (median(runs[writes * 2].clone()), median(runs[writes * 2 + 1].clone()));
-        println!(
-            "writes={writes} kinstr/frame: wgpu::custom {w:.1}, direct {d:.1}, custom adds {:.1} (rounds {:.1?} vs {:.1?})",
-            w - d,
-            runs[writes * 2],
-            runs[writes * 2 + 1]
-        );
+        println!("writes={writes} kinstr/frame: wgpu::custom {w:.1}, direct {d:.1}, custom adds {:.1} (rounds {:.1?} vs {:.1?})",
+            w - d, runs[writes * 2], runs[writes * 2 + 1]);
     }
 }

@@ -4,8 +4,8 @@
 use rune::{Env, Key, KeyEvent, Runtime, TextEdit, el};
 use rune_kit::shell::{TabDragState, TabItem, TabOrientation};
 use rune_kit::{
-    Canvas, FileTree, ImageZoom, Kit, List, ListItem, PaneState, Preview, Reorder, Sidebar, SidebarRow, SplitView,
-    Stage, StageZoom, TabStrip, Tree, TreeModel, ZoomPan,
+    Canvas, FileTree, ImageZoom, Kit, List, ListItem, PaneState, Preview, Reorder, Sidebar,
+    SidebarRow, SplitView, Stage, StageZoom, TabStrip, Tree, TreeModel, ZoomPan,
 };
 
 struct Panel {
@@ -75,14 +75,7 @@ fn list_on_search_edit_accepts_fn_item_fn_ptr_non_capturing_and_capturing_closur
             active_panel: 1,
             panels: vec![
                 Panel::default(),
-                Panel {
-                    search: {
-                        let mut e = TextEdit::new("");
-                        e.focused = true;
-                        e
-                    },
-                    ..Panel::default()
-                },
+                Panel { search: { let mut e = TextEdit::new(""); e.focused = true; e }, ..Panel::default() },
             ],
         },
         |s: &App, _| {
@@ -115,39 +108,31 @@ fn swept_kit_builders_accept_capturing_closures_and_fn_pointers() {
     // SidebarRow::renaming + reorder + reorder_tx with capturing panel id.
     let _ = Sidebar::new()
         .child(
-            SidebarRow::new("Alpha")
-                .reorder(
-                    &app.panels[id].reorder,
-                    0,
-                    1,
-                    move |s: &mut App| &mut s.panels[id].reorder,
-                    move |_s: &mut App, _from, _to| {
-                        let _ = id;
-                    },
-                )
-                .renaming(
-                    &app.panels[id].rename,
-                    move |s: &mut App| &mut s.panels[id].rename,
-                    move |_s: &mut App, _| {
-                        let _ = id;
-                    },
-                    move |_s: &mut App, _| {
-                        let _ = id;
-                    },
-                )
-                .build(&k),
+                    SidebarRow::new("Alpha")
+                        .reorder(
+                            &app.panels[id].reorder,
+                            0,
+                            1,
+                            move |s: &mut App| &mut s.panels[id].reorder,
+                            move |_s: &mut App, _from, _to| { let _ = id; },
+                        )
+                        .renaming(
+                            &app.panels[id].rename,
+                            move |s: &mut App| &mut s.panels[id].rename,
+                            move |_s: &mut App, _| { let _ = id; },
+                            move |_s: &mut App, _| { let _ = id; },
+                        )
+                        .build(&k),
         )
         .child(
             SidebarRow::new("Beta")
-                .reorder_tx(
-                    &app.panels[id].reorder,
-                    0,
-                    1,
-                    move |s: &mut App| &mut s.panels[id].reorder,
-                    move |_s: &mut App, _from, _to, _| {
-                        let _ = id;
-                    },
-                )
+                        .reorder_tx(
+                            &app.panels[id].reorder,
+                            0,
+                            1,
+                            move |s: &mut App| &mut s.panels[id].reorder,
+                            move |_s: &mut App, _from, _to, _| { let _ = id; },
+                        )
                 .build(&k),
         )
         .build(&k);
@@ -174,17 +159,10 @@ fn swept_kit_builders_accept_capturing_closures_and_fn_pointers() {
     let _ = Tree::new(|s: &App| &s.panels[0].tree, |s: &mut App| &mut s.panels[0].tree, node_label).build(&app, &k);
 
     // Preview::new, Stage::new, Canvas::new, Canvas::scaled with capturing panel id.
-    let _ = Preview::new(move |s: &mut App| &mut s.panels[id].preview, [100.0, 80.0], el()).build(
-        &app.panels[id].preview,
-        &k,
-        [400.0, 300.0],
-        true,
-    );
-    let _ = Stage::new(move |s: &mut App| &mut s.panels[id].stage, [100.0, 80.0], el()).build(
-        &app.panels[id].stage,
-        &k,
-        [400.0, 300.0],
-    );
+    let _ = Preview::new(move |s: &mut App| &mut s.panels[id].preview, [100.0, 80.0], el())
+        .build(&app.panels[id].preview, &k, [400.0, 300.0], true);
+    let _ = Stage::new(move |s: &mut App| &mut s.panels[id].stage, [100.0, 80.0], el())
+        .build(&app.panels[id].stage, &k, [400.0, 300.0]);
     let _ = Canvas::new(move |s: &mut App| &mut s.panels[id].canvas, [200.0, 150.0], el())
         .build(&app.panels[id].canvas, [200.0, 150.0]);
     let _ = Canvas::scaled(move |s: &mut App| &mut s.panels[id].canvas, [200.0, 150.0], |_| el())
@@ -196,14 +174,7 @@ fn swept_kit_builders_accept_capturing_closures_and_fn_pointers() {
             active_panel: 1,
             panels: vec![
                 Panel::default(),
-                Panel {
-                    rename: {
-                        let mut e = TextEdit::new("");
-                        e.focused = true;
-                        e
-                    },
-                    ..Panel::default()
-                },
+                Panel { rename: { let mut e = TextEdit::new(""); e.focused = true; e }, ..Panel::default() },
             ],
         },
         |s: &App, _| {
@@ -212,13 +183,13 @@ fn swept_kit_builders_accept_capturing_closures_and_fn_pointers() {
             Sidebar::new()
                 .child(
                     SidebarRow::new("Row")
-                        .renaming(
-                            &s.panels[id].rename,
-                            move |s: &mut App| &mut s.panels[id].rename,
-                            |_, _| {},
-                            |_, _| {},
-                        )
-                        .build(&k),
+                            .renaming(
+                                &s.panels[id].rename,
+                                move |s: &mut App| &mut s.panels[id].rename,
+                                |_, _| {},
+                                |_, _| {},
+                            )
+                            .build(&k),
                 )
                 .build(&k)
         },

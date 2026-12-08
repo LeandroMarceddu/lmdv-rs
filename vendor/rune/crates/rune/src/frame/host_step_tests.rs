@@ -268,7 +268,13 @@ fn pre_reblend_failure_reports_unconfigured_with_stepped_false() {
     assert_eq!(run(&mut host), Outcome::Missed);
     assert_eq!(
         host.events(),
-        ["gate:Draw", "before_acquire", "needs_reblend:true", "reblend:false", "on_missed:Unconfigured:stepped=false",]
+        [
+            "gate:Draw",
+            "before_acquire",
+            "needs_reblend:true",
+            "reblend:false",
+            "on_missed:Unconfigured:stepped=false",
+        ]
     );
 }
 
@@ -292,7 +298,15 @@ fn quiet_timer_frame_unchanged_never_acquires_or_presents() {
     host.gate = Gate::QuietTimer;
     host.quiet_unchanged = true;
     assert_eq!(run(&mut host), Outcome::Unchanged);
-    assert_eq!(host.events(), ["gate:QuietTimer", "step_quiet", "is_unchanged:true", "on_unchanged",]);
+    assert_eq!(
+        host.events(),
+        [
+            "gate:QuietTimer",
+            "step_quiet",
+            "is_unchanged:true",
+            "on_unchanged",
+        ]
+    );
 }
 
 #[test]
@@ -445,12 +459,7 @@ fn presented_records_clock_overrun_so_new_motion_does_not_jump() {
 
     // Compare with a reference without overrun delay: delayed frame moves much less than 66 ms.
     let mut plain_clock = FrameClock::new(start);
-    let mut plain = Runtime::new(
-        0u32,
-        |w: &u32, _: &mut Cx<u32>| el().child(el().key("box").size(*w as f32 + 12.0, 8.0)),
-        (300.0, 40.0),
-        Env::default(),
-    );
+    let mut plain = Runtime::new(0u32, |w: &u32, _: &mut Cx<u32>| el().child(el().key("box").size(*w as f32 + 12.0, 8.0)), (300.0, 40.0), Env::default());
     plain.set_system_reduced_motion(false);
     plain.wall_start = Some(start);
     plain_clock.advance(&mut plain, start, false);
@@ -460,10 +469,7 @@ fn presented_records_clock_overrun_so_new_motion_does_not_jump() {
     let plain_w2 = plain.presented("box").unwrap().0[2];
 
     assert!(w2 > w1, "spring advanced on frame 2: w1={w1}, w2={w2}");
-    assert!(
-        plain_w2 - w2 > 5.0,
-        "host_step::run must call clock.presented_core to delay overrun: w2={w2}, undelayed={plain_w2}"
-    );
+    assert!(plain_w2 - w2 > 5.0, "host_step::run must call clock.presented_core to delay overrun: w2={w2}, undelayed={plain_w2}");
 }
 
 #[test]
@@ -565,11 +571,31 @@ fn post_step_reacquire_miss_reports_stepped_true() {
 }
 
 #[test]
-fn post_step_reacquire_is_capped_at_two_passes() {
-    let mut phase = Phase::PostStepChecking { reacquired: 2 };
+fn post_step_reacquire_is_capped_at_max_passes() {
+    let mut phase = Phase::PostStepChecking { reacquired: MAX_POST_STEP_REACQUIRES };
     let effects = step(&mut phase, Event::PostStepReacquire(ReacquireReason::Reblend));
     assert_eq!(phase, Phase::Syncing);
     assert_eq!(effects, Effects::one(Effect::Sync));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn post_step_surface_usage_upgrade_presents_even_after_other_reacquires() {
+    let start = crate::time::now();
+    let mut host = FakeHost::new(start);
+    host.acquires = VecDeque::from([Ok(()), Ok(()), Ok(()), Ok(()), Ok(())]);
+    host.post_checks = VecDeque::from([
+        PostStepCheck::Reacquire(ReacquireReason::ContentResize),
+        PostStepCheck::Reacquire(ReacquireReason::NativeMaterials),
+        PostStepCheck::Reacquire(ReacquireReason::Reblend),
+        PostStepCheck::Reacquire(ReacquireReason::SurfaceUsage),
+        PostStepCheck::Keep,
+    ]);
+    assert_eq!(run(&mut host), Outcome::Presented);
+    let log = host.events();
+    assert!(log.iter().any(|e| e == "prepare_reacquire:SurfaceUsage:true"));
+    assert!(log.iter().any(|e| e == "submit_and_present:5"));
+    assert_eq!(log.iter().filter(|e| e.starts_with("drop_drawable:")).count(), 4);
 }
 
 #[test]
@@ -689,13 +715,11 @@ fn create_frame_encoder_caches_backend_and_retires_finished_vulkan_work() {
                 std::thread::sleep(Duration::from_millis(2));
             }
         }
-        assert!(
-            done.load(Ordering::Acquire),
-            "create_frame_encoder must retire finished Vulkan work via PollType::Poll"
-        );
+        assert!(done.load(Ordering::Acquire), "create_frame_encoder must retire finished Vulkan work via PollType::Poll");
     }
 
     gpu.mark_lost();
     let _lost_enc = create_frame_encoder(&gpu);
     assert!(gpu.is_lost());
 }
+

@@ -9,8 +9,8 @@ use rune::{Color, TextStyle, oklch};
 
 use crate::canvas::{Scene, measure_wrap};
 use crate::chart::{bold, ink, small};
-use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::draw::{ClusterSpec, Dir, DrawNode, Edge, Head, Line, NodeShape, PERSON, draw_layered};
+use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::layout::layered::Spacing;
 use crate::{DiagramStyle, EdgeStyle, Hover, MAX_DEPTH, clean_quoted, word};
 
@@ -118,23 +118,11 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
                 skipped.record(line.line, l);
                 continue;
             };
-            let (techn, descr) = if matches!(base, Base::Container | Base::Component) {
-                (arg(2), arg(3))
-            } else {
-                (String::new(), arg(2))
-            };
+            let (techn, descr) = if matches!(base, Base::Container | Base::Component) { (arg(2), arg(3)) } else { (String::new(), arg(2)) };
             let techn = named.get("techn").cloned().unwrap_or(techn);
             let descr = named.get("descr").cloned().unwrap_or(descr);
             ids.insert(alias.clone(), d.elements.len());
-            d.elements.push(Element {
-                base,
-                store,
-                external,
-                label: arg(1),
-                techn,
-                descr,
-                boundary: stack.last().copied(),
-            });
+            d.elements.push(Element { base, store, external, label: arg(1), techn, descr, boundary: stack.last().copied() });
         } else if let Some((both, way, indexed)) = relation(name) {
             let a = if indexed { &args[args.len().min(1)..] } else { &args[..] };
             let get = |i: usize| a.get(i).cloned().unwrap_or_default();
@@ -162,17 +150,7 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
             Way::Back => (a, b, Head::Arrow, other),
         };
         let label = Some(label).filter(|l| !l.trim().is_empty());
-        d.edges.push(Edge {
-            from,
-            to,
-            label,
-            line: Line::Solid,
-            start,
-            end,
-            minlen: 1,
-            style: EdgeStyle::default(),
-            on_cluster: [None; 2],
-        });
+        d.edges.push(Edge { from, to, label, line: Line::Solid, start, end, minlen: 1, style: EdgeStyle::default(), on_cluster: [None; 2] });
     }
     if d.elements.is_empty() {
         return Err(skipped.into_no_items());
@@ -222,14 +200,9 @@ fn boundary(name: &str) -> Option<Option<&'static str>> {
 /// `Person`, `SystemDb_Ext`, `ContainerQueue`, …
 fn element(name: &str) -> Option<(Base, Store, bool)> {
     let (name, external) = name.strip_suffix("_Ext").map_or((name, false), |n| (n, true));
-    let (base, rest) = [
-        ("Person", Base::Person),
-        ("System", Base::System),
-        ("Container", Base::Container),
-        ("Component", Base::Component),
-    ]
-    .into_iter()
-    .find_map(|(w, b)| name.strip_prefix(w).map(|r| (b, r)))?;
+    let (base, rest) = [("Person", Base::Person), ("System", Base::System), ("Container", Base::Container), ("Component", Base::Component)]
+        .into_iter()
+        .find_map(|(w, b)| name.strip_prefix(w).map(|r| (b, r)))?;
     let store = match rest {
         "" => Store::Plain,
         "Db" if base != Base::Person => Store::Db,
@@ -288,26 +261,23 @@ const SPACING: Spacing = Spacing { node: 44.0, rank: 64.0, cluster: 20.0 };
 
 pub(crate) fn draw(d: &C4, paint: &DiagramStyle, hover: Option<(Hover, Color)>) -> Option<Scene> {
     let note = small(paint);
-    let fonts: [TextStyle; 3] =
-        [TextStyle { italic: true, ..small(paint) }, bold(paint.font), TextStyle { italic: true, ..note }];
+    let fonts: [TextStyle; 3] = [TextStyle { italic: true, ..small(paint) }, bold(paint.font), TextStyle { italic: true, ..note }];
     let nodes: Vec<DrawNode> = d
         .elements
         .iter()
         .map(|e| {
-            let techn = (!e.techn.is_empty()).then(|| format!("[{}]", e.techn)).unwrap_or_default();
-            let lines: Vec<_> =
-                [(stereotype(e), fonts[0]), (e.label.clone(), fonts[1]), (techn, fonts[2]), (e.descr.clone(), note)]
-                    .into_iter()
-                    .filter(|(t, _)| !t.is_empty())
-                    .map(|(t, f)| (measure_wrap(&t, f, 190.0), f))
-                    .collect();
+            let techn = if e.techn.is_empty() { String::new() } else { format!("[{}]", e.techn) };
+            let lines: Vec<_> = [(stereotype(e), fonts[0]), (e.label.clone(), fonts[1]), (techn, fonts[2]), (e.descr.clone(), note)]
+                .into_iter()
+                .filter(|(t, _)| !t.is_empty())
+                .map(|(t, f)| (measure_wrap(&t, f, 190.0), f))
+                .collect();
             let shape = match e.store {
                 Store::Plain => NodeShape::Round,
                 Store::Db => NodeShape::Cylinder,
                 Store::Queue => NodeShape::HCylinder,
             };
-            let w = lines.iter().map(|l| l.0.size[0]).fold(0.0, f32::max)
-                + if shape == NodeShape::HCylinder { 52.0 } else { 32.0 };
+            let w = lines.iter().map(|l| l.0.size[0]).fold(0.0, f32::max) + if shape == NodeShape::HCylinder { 52.0 } else { 32.0 };
             let person = e.base == Base::Person;
             let mut h = lines.iter().map(|l| l.0.size[1] + 3.0).sum::<f32>() + 22.0 + if person { PERSON } else { 0.0 };
             if shape == NodeShape::Cylinder {
@@ -315,18 +285,10 @@ pub(crate) fn draw(d: &C4, paint: &DiagramStyle, hover: Option<(Hover, Color)>) 
             }
             let f = fill(e);
             let border = oklch((f.to_oklab()[0] - 0.1).max(0.2), 0.06, 252.0);
-            DrawNode::Card {
-                shape,
-                lines,
-                size: [w.max(150.0), h.max(64.0)],
-                cluster: e.boundary,
-                colors: [f, border, ink(f)],
-                person,
-            }
+            DrawNode::Card { shape, lines, size: [w.max(150.0), h.max(64.0)], cluster: e.boundary, colors: [f, border, ink(f)], person }
         })
         .collect();
-    let clusters: Vec<ClusterSpec> =
-        d.boundaries.iter().map(|b| ClusterSpec { title: b.title.clone(), parent: b.parent }).collect();
+    let clusters: Vec<ClusterSpec> = d.boundaries.iter().map(|b| ClusterSpec { title: b.title.clone(), parent: b.parent }).collect();
     draw_layered(Dir::Down, &nodes, &d.edges, &clusters, &SPACING, paint, hover)
 }
 

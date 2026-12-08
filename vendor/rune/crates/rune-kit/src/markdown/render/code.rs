@@ -42,30 +42,20 @@ impl OverflowCache {
 }
 
 fn rest_code_caches() {
-    ASCII_METRICS
-        .try_with(|c| {
-            if let Ok(mut c) = c.try_borrow_mut() {
-                c.clear();
-                if c.capacity() > 32 {
-                    c.shrink_to(0);
-                }
-            }
-        })
-        .ok();
-    OVERFLOW_CACHE
-        .try_with(|c| {
-            if let Ok(mut c) = c.try_borrow_mut() {
-                c.map.clear();
-                c.order.clear();
-                if c.map.capacity() > 32 {
-                    c.map.shrink_to(0);
-                }
-                if c.order.capacity() > 32 {
-                    c.order.shrink_to(0);
-                }
-            }
-        })
-        .ok();
+    ASCII_METRICS.try_with(|c| {
+        if let Ok(mut c) = c.try_borrow_mut() {
+            c.clear();
+            if c.capacity() > 32 { c.shrink_to(0); }
+        }
+    }).ok();
+    OVERFLOW_CACHE.try_with(|c| {
+        if let Ok(mut c) = c.try_borrow_mut() {
+            c.map.clear();
+            c.order.clear();
+            if c.map.capacity() > 32 { c.map.shrink_to(0); }
+            if c.order.capacity() > 32 { c.order.shrink_to(0); }
+        }
+    }).ok();
 }
 
 thread_local! {
@@ -296,13 +286,12 @@ fn tabbed(code: &str, mut spans: Vec<Span>, mut highlights: Vec<TextHighlight>, 
         (sp.start, sp.end) = (shift(sp.start), shift(sp.end));
     }
     for hl in &mut highlights {
-        let r = hl.range();
-        *hl = hl.clone().with_range(shift(r.start as u32) as usize..shift(r.end as u32) as usize);
+        (hl.start, hl.end) = (shift(hl.start), shift(hl.end));
     }
     tabs.iter().fold(rich(shown, spans).text_highlights(highlights), |el, t| el.uncopied(t.1 + 1..t.1 + 1 + t.2))
 }
 
-impl Renderer {
+impl Renderer<'_> {
     pub(in crate::markdown) fn wrap_code_default(&self) -> bool {
         self.code_frame.as_ref().is_some_and(|w| w.wrap_default)
     }
@@ -314,28 +303,14 @@ impl Renderer {
         }
     }
 
-    pub(in crate::markdown) fn code(
-        &self,
-        code: &str,
-        source: Option<&Source>,
-        map: Option<&SpanMap>,
-        wrapped: bool,
-    ) -> El {
+    pub(in crate::markdown) fn code(&self, code: &str, source: Option<&Source>, map: Option<&SpanMap>, wrapped: bool) -> El {
         let s = &self.s;
         let highlights = self.text_highlights_for(code, map);
-        let shell = s.shell.filter(|_| {
-            source
-                .and_then(|src| src.lang.as_deref())
-                .is_some_and(|l| SHELLS.iter().any(|sh| l.eq_ignore_ascii_case(sh)))
-        });
-        let plain = source
-            .and_then(|src| src.lang.as_deref())
-            .is_none_or(|l| PLAIN_TEXT.iter().any(|p| l.eq_ignore_ascii_case(p)));
+        let shell = s.shell.filter(|_| source.and_then(|src| src.lang.as_deref()).is_some_and(|l| SHELLS.iter().any(|sh| l.eq_ignore_ascii_case(sh))));
+        let plain = source.and_then(|src| src.lang.as_deref()).is_none_or(|l| PLAIN_TEXT.iter().any(|p| l.eq_ignore_ascii_case(p)));
         let (fill, border, ink) = match shell {
             Some(sh) => (sh.fill, sh.border, sh.text),
-            None if plain => {
-                (s.code_block_fill, s.code_block_border, s.plain_code_text.or(s.code_text).unwrap_or(s.text))
-            }
+            None if plain => (s.code_block_fill, s.code_block_border, s.plain_code_text.or(s.code_text).unwrap_or(s.text)),
             None => (s.code_block_fill, s.code_block_border, s.code_text.unwrap_or(s.text)),
         };
         let spans = if shell.is_some() { Vec::new() } else { self.syntax_spans(code, source) };
@@ -354,14 +329,8 @@ impl Renderer {
         let body = self.with_reveal(body).copy_breaks(2, 2);
         // `.highlights`' `border: 0.5px` takes its device pixel each side, inside which the padding sits.
         // Code reads left to right in any document, as `markdown.css` isolates it.
-        let frame = col()
-            .role("code")
-            .dir(rune::Direction::Ltr)
-            .w_full()
-            .radius(s.code_block_radius)
-            .fill(fill)
-            .border(0.5, border)
-            .border_layout();
+        let frame = col().role("code").dir(rune::Direction::Ltr).w_full().radius(s.code_block_radius).fill(fill).border(0.5, border).border_layout();
+        let frame = if self.streaming { frame.clip_rounded(s.code_block_radius).growth_card(0.0, 36.0) } else { frame };
         if self.scroll_wide {
             // Keep `frame -> scroll -> pad -> body` in both states so toggling wrap keeps `body`'s
             // `NodeId` (preventing word-reveal replay and selection loss), while leaving the
@@ -373,8 +342,11 @@ impl Renderer {
                 if s.wide_fade > 0.0 { v.scroll_edge_fade(s.wide_fade) } else { v }
             };
             let inner = col().px(s.code_block_pad[0]).py(s.code_block_pad[1]);
-            let inner =
-                if wrapped { inner.w_full().child(self.select(body.w_full())) } else { inner.child(self.select(body)) };
+            let inner = if wrapped {
+                inner.w_full().child(self.select(body.w_full()))
+            } else {
+                inner.child(self.select(body))
+            };
             return frame.child(viewport.child(inner));
         }
         frame.px(s.code_block_pad[0]).py(s.code_block_pad[1]).child(self.select(body.w_full()))
@@ -385,8 +357,14 @@ impl Renderer {
     pub(in crate::markdown) fn syntax_spans(&self, code: &str, source: Option<&Source>) -> Vec<Span> {
         let Some(src) = source.filter(|_| self.s.highlight) else { return Vec::new() };
         let lang = src.lang.as_deref();
-        // The built-in highlighter leaves other languages plain; skip the cache for those.
+        // The built-in highlighter leaves other languages plain (and all languages plain without
+        // the `syntax` feature); skip the cache for those.
+        #[cfg(feature = "syntax")]
         if self.highlighter.is_builtin() && !lang.is_some_and(crate::syntax::known) {
+            return Vec::new();
+        }
+        #[cfg(not(feature = "syntax"))]
+        if self.highlighter.is_builtin() {
             return Vec::new();
         }
         let Some(prefix) = code.get(..src.coloured) else { return Vec::new() };
@@ -397,15 +375,7 @@ impl Renderer {
     pub(in crate::markdown) fn diff(&self, src: &str, map: Option<&SpanMap>) -> El {
         let s = &self.s;
         let all_hl = self.text_highlights_for(src, map);
-        let mut c = col()
-            .role("code")
-            .dir(rune::Direction::Ltr)
-            .w_full()
-            .py(s.code_block_pad[1])
-            .radius(s.code_block_radius)
-            .fill(s.code_block_fill)
-            .border(0.5, s.code_block_border)
-            .border_layout();
+        let mut c = col().role("code").dir(rune::Direction::Ltr).w_full().py(s.code_block_pad[1]).radius(s.code_block_radius).fill(s.code_block_fill).border(0.5, s.code_block_border).border_layout().growth_card(s.code_block_pad[1], s.code_block_pad[1] * 2.0);
         let mut line_start = 0usize;
         let last = src.split('\n').count() - 1;
         for (n, line) in src.split('\n').enumerate() {
@@ -429,17 +399,16 @@ impl Renderer {
                 _ => (None, s.text),
             };
             let shown = if line.is_empty() { " " } else { line };
-            let mut line_text = tabbed(shown, Vec::new(), line_hl, s.code_block).font(s.code_block).color(color).wrap();
+            let mut line_text = tabbed(shown, Vec::new(), line_hl, s.code_block).font(s.code_block).color(color).wrap().wrap_greedy();
             if self.wrap_anywhere {
                 line_text = line_text.wrap_anywhere();
             }
-            let mut r = row().key(format!("l{n}")).w_full().px(s.code_block_pad[0]).child(
-                self.select(
-                    self.with_reveal(line_text)
-                        .w_full()
-                        .copy_breaks(if n == 0 { 2 } else { 1 }, if n == last { 2 } else { 1 }),
-                ),
-            );
+            let mut r = row()
+                .key(format!("l{n}"))
+                .w_full()
+                .px(s.code_block_pad[0])
+                .child(self.select(self.with_reveal(line_text).w_full()
+                    .copy_breaks(if n == 0 { 2 } else { 1 }, if n == last { 2 } else { 1 })));
             if let Some(t) = tint {
                 r = r.fill(t);
             }
@@ -452,13 +421,7 @@ impl Renderer {
     /// (or for a type it doesn't draw), its source as a code block. While [`Renderer::streaming`],
     /// a fence whose header may yet draw shows nothing until it does, so the source never
     /// flashes before the diagram.
-    pub(in crate::markdown) fn mermaid(
-        &self,
-        src: &str,
-        source: Option<&Source>,
-        map: Option<&SpanMap>,
-        index: usize,
-    ) -> El {
+    pub(in crate::markdown) fn mermaid(&self, src: &str, source: Option<&Source>, map: Option<&SpanMap>, index: usize) -> El {
         #[cfg(not(feature = "mermaid"))]
         let _ = index;
         #[cfg(feature = "mermaid")]
@@ -548,7 +511,7 @@ impl Renderer {
                 })
                 .collect();
             let is_last = end >= full.len();
-            let mut chunk_text = tabbed(slice, Vec::new(), chunk_hl, s.code_block).font(s.code_block).color(ink).wrap();
+            let mut chunk_text = tabbed(slice, Vec::new(), chunk_hl, s.code_block).font(s.code_block).color(ink).wrap().wrap_greedy();
             if self.wrap_anywhere {
                 chunk_text = chunk_text.wrap_anywhere();
             }

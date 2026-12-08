@@ -30,12 +30,7 @@ fn raster(tex: &str) -> raster::Rasterized {
 fn inline_math_stands_on_a_baseline_inside_its_bitmap_and_text_style_is_shorter() {
     for tex in ["\\textstyle e^x", "\\textstyle z_i", "\\textstyle \\frac{e^{z_i}}{\\sum_j e^{z_j}}"] {
         let r = raster(tex);
-        assert!(
-            r.baseline_pt > r.margin_pt && r.baseline_pt < r.height_pt - r.margin_pt,
-            "{tex}: {} in {}",
-            r.baseline_pt,
-            r.height_pt
-        );
+        assert!(r.baseline_pt > r.margin_pt && r.baseline_pt < r.height_pt - r.margin_pt, "{tex}: {} in {}", r.baseline_pt, r.height_pt);
     }
     // A subscript hangs below the baseline; a superscript doesn't.
     let sub = raster("\\textstyle z_i");

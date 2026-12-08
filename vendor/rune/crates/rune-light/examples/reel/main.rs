@@ -17,10 +17,7 @@ use rune::render::{Instance, KIND_GLYPH, KIND_RECT, KIND_SHADOW, NO_CLIP, Render
 use rune::text::TextSystem;
 use rune::tok::TextStyle;
 use rune_fx::{DistortParams, ElectricParams, ElectricStyle, Fx, FxFrame, FxLayer, FxOptions, FxRenderer, Shape, rgb};
-use rune_light::{
-    CASCADES, Gi, Glass, GlassLight, GlassRenderer, GlassSettings, LightRenderer, Prim, Scene, Settings, TextPolicy,
-    Timings,
-};
+use rune_light::{CASCADES, Gi, Glass, GlassLight, GlassRenderer, GlassSettings, LightRenderer, Prim, Scene, Settings, TextPolicy, Timings};
 
 mod frame;
 mod gpu;

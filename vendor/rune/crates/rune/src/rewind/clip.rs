@@ -60,25 +60,13 @@ impl Change {
         let d = |x: f32| if x.abs() >= 10.0 { format!("{:.0}", x.abs()) } else { format!("{:.1}", x.abs()) };
         let (dx, dy) = (b.rect[0] - a.rect[0], b.rect[1] - a.rect[1]);
         let (dw, dh) = (b.rect[2] - a.rect[2], b.rect[3] - a.rect[3]);
-        if dy.abs() >= 0.05 {
-            parts.push(format!("{}{}", if dy > 0.0 { "↓" } else { "↑" }, d(dy)));
-        }
-        if dx.abs() >= 0.05 {
-            parts.push(format!("{}{}", if dx > 0.0 { "→" } else { "←" }, d(dx)));
-        }
-        if dw.abs() >= 0.05 {
-            parts.push(format!("w {}{}", if dw > 0.0 { "+" } else { "−" }, d(dw)));
-        }
-        if dh.abs() >= 0.05 {
-            parts.push(format!("h {}{}", if dh > 0.0 { "+" } else { "−" }, d(dh)));
-        }
+        if dy.abs() >= 0.05 { parts.push(format!("{}{}", if dy > 0.0 { "↓" } else { "↑" }, d(dy))); }
+        if dx.abs() >= 0.05 { parts.push(format!("{}{}", if dx > 0.0 { "→" } else { "←" }, d(dx))); }
+        if dw.abs() >= 0.05 { parts.push(format!("w {}{}", if dw > 0.0 { "+" } else { "−" }, d(dw))); }
+        if dh.abs() >= 0.05 { parts.push(format!("h {}{}", if dh > 0.0 { "+" } else { "−" }, d(dh))); }
         let mut label = self.name.clone();
-        if !parts.is_empty() {
-            label = format!("{label} {} pt", parts.join(" "));
-        }
-        if (b.opacity - a.opacity).abs() >= 0.005 {
-            label = format!("{label} {:.2}→{:.2}", a.opacity, b.opacity);
-        }
+        if !parts.is_empty() { label = format!("{label} {} pt", parts.join(" ")); }
+        if (b.opacity - a.opacity).abs() >= 0.005 { label = format!("{label} {:.2}→{:.2}", a.opacity, b.opacity); }
         label
     }
 }
@@ -108,14 +96,8 @@ impl Clip {
         }
         starts.push(at);
         let mut clip = Clip {
-            names: tape.names.clone(),
-            viewport: tape.viewport,
-            times,
-            starts,
-            words,
-            checkpoints: Vec::new(),
-            activity: Vec::new(),
-            jumps: Vec::new(),
+            names: tape.names.clone(), viewport: tape.viewport, times, starts, words,
+            checkpoints: Vec::new(), activity: Vec::new(), jumps: Vec::new(),
         };
         clip.index(&tape.base);
         clip
@@ -138,24 +120,14 @@ impl Clip {
             let mut faded = false;
             Tape::decode(&self.words[self.starts[k]..self.starts[k + 1]], |id, mask, values| {
                 let i = id as usize;
-                if mask == 0 {
-                    state[i] = None;
-                    return;
-                }
+                if mask == 0 { state[i] = None; return; }
                 let before = state[i];
                 let mut q = before.unwrap_or([0; FIELDS]);
-                for f in 0..FIELDS {
-                    if mask & (1 << f) != 0 {
-                        q[f] = values[f];
-                    }
-                }
+                for f in 0..FIELDS { if mask & (1 << f) != 0 { q[f] = values[f]; } }
                 state[i] = Some(q);
                 if let Some(b) = before {
                     let d = Shot::of(&b).distance(&Shot::of(&q));
-                    if d > 0.0 {
-                        frame.push((id, d, Shot::of(&b), Shot::of(&q)));
-                        most = most.max(d);
-                    }
+                    if d > 0.0 { frame.push((id, d, Shot::of(&b), Shot::of(&q))); most = most.max(d); }
                     faded |= b[4] != q[4];
                 }
             });
@@ -164,39 +136,23 @@ impl Clip {
             moved.push(frame);
         }
         let find = |k: usize, id: u32| moved.get(k).and_then(|f| f.iter().find(|m| m.0 == id));
-        self.jumps = (0..n)
-            .map(|k| {
-                moved[k]
-                    .iter()
-                    .filter(|&&(id, d, was, _)| {
-                        let near = k
-                            .checked_sub(1)
-                            .and_then(|p| find(p, id))
-                            .map_or(0.0, |m| m.1)
-                            .max(find(k + 1, id).map_or(0.0, |m| m.1));
-                        // A blip: out in this frame and straight back in the next.
-                        let back = find(k + 1, id).is_some_and(|m| m.3.distance(&was) < 0.5);
-                        d >= 4.0 && (d > 2.5 * near || back)
-                    })
-                    .map(|m| m.0)
-                    .collect()
-            })
-            .collect();
+        self.jumps = (0..n).map(|k| {
+            moved[k].iter().filter(|&&(id, d, was, _)| {
+                let near = k.checked_sub(1).and_then(|p| find(p, id)).map_or(0.0, |m| m.1).max(find(k + 1, id).map_or(0.0, |m| m.1));
+                // A blip: out in this frame and straight back in the next.
+                let back = find(k + 1, id).is_some_and(|m| m.3.distance(&was) < 0.5);
+                d >= 4.0 && (d > 2.5 * near || back)
+            }).map(|m| m.0).collect()
+        }).collect();
     }
 
     /// Frames in the clip.
-    pub fn len(&self) -> usize {
-        self.times.len()
-    }
+    pub fn len(&self) -> usize { self.times.len() }
 
-    pub fn is_empty(&self) -> bool {
-        self.times.is_empty()
-    }
+    pub fn is_empty(&self) -> bool { self.times.is_empty() }
 
     /// The window's size in points when the last frame was recorded.
-    pub fn viewport(&self) -> (f32, f32) {
-        self.viewport
-    }
+    pub fn viewport(&self) -> (f32, f32) { self.viewport }
 
     /// Seconds from the last frame to frame `k` (0 for the last, negative before it).
     pub fn time(&self, k: usize) -> f64 {
@@ -207,24 +163,16 @@ impl Clip {
     }
 
     /// Seconds the clip covers.
-    pub fn duration(&self) -> f64 {
-        -self.time(0)
-    }
+    pub fn duration(&self) -> f64 { -self.time(0) }
 
     /// The largest move of any element in frame `k`, in points (0.25 when only opacity changed).
-    pub fn activity(&self, k: usize) -> f32 {
-        self.activity.get(k).copied().unwrap_or(0.0)
-    }
+    pub fn activity(&self, k: usize) -> f32 { self.activity.get(k).copied().unwrap_or(0.0) }
 
     /// Frame `k` has an element that jumped (see [`Change::jump`]).
-    pub fn has_jump(&self, k: usize) -> bool {
-        self.jumps.get(k).is_some_and(|j| !j.is_empty())
-    }
+    pub fn has_jump(&self, k: usize) -> bool { self.jumps.get(k).is_some_and(|j| !j.is_empty()) }
 
     /// An element's name: its trace name, key or path.
-    pub fn name(&self, id: u32) -> &str {
-        self.names.get(id as usize).map_or("", String::as_str)
-    }
+    pub fn name(&self, id: u32) -> &str { self.names.get(id as usize).map_or("", String::as_str) }
 
     /// Every element on screen after frame `k`.
     pub fn frame(&self, k: usize) -> Vec<(u32, Shot)> {
@@ -239,20 +187,14 @@ impl Clip {
 
     /// The elements whose rect or opacity changed in frame `k`, furthest moved first.
     pub fn changes(&self, k: usize) -> Vec<Change> {
-        if k >= self.len() {
-            return Vec::new();
-        }
+        if k >= self.len() { return Vec::new(); }
         let before = if k == 0 { self.checkpoint_state(0) } else { self.state(k - 1) };
         let mut out = Vec::new();
         Tape::decode(&self.words[self.starts[k]..self.starts[k + 1]], |id, mask, values| {
             let b = before.get(id as usize).copied().flatten();
             let after = (mask != 0).then(|| {
                 let mut q = b.unwrap_or([0; FIELDS]);
-                for f in 0..FIELDS {
-                    if mask & (1 << f) != 0 {
-                        q[f] = values[f];
-                    }
-                }
+                for f in 0..FIELDS { if mask & (1 << f) != 0 { q[f] = values[f]; } }
                 Shot::of(&q)
             });
             let jump = self.jumps[k].contains(&id);
@@ -269,9 +211,7 @@ impl Clip {
         let mut out = Vec::new();
         for k in range {
             self.apply(k, &mut state);
-            if let Some(q) = state.get(id as usize).copied().flatten() {
-                out.push((k, Shot::of(&q)));
-            }
+            if let Some(q) = state.get(id as usize).copied().flatten() { out.push((k, Shot::of(&q))); }
         }
         out
     }
@@ -280,9 +220,7 @@ impl Clip {
     pub fn next_active(&self, k: usize, step: isize) -> Option<usize> {
         let mut i = k as isize + step;
         while i >= 0 && (i as usize) < self.len() {
-            if self.activity(i as usize) > 0.0 {
-                return Some(i as usize);
-            }
+            if self.activity(i as usize) > 0.0 { return Some(i as usize); }
             i += step;
         }
         None
@@ -290,25 +228,16 @@ impl Clip {
 
     fn checkpoint_state(&self, c: usize) -> Vec<Option<Q>> {
         let mut state = vec![None; self.names.len()];
-        for &(id, q) in self.checkpoints.get(c).map_or(&[][..], Vec::as_slice) {
-            state[id as usize] = Some(q);
-        }
+        for &(id, q) in self.checkpoints.get(c).map_or(&[][..], Vec::as_slice) { state[id as usize] = Some(q); }
         state
     }
 
     fn apply(&self, k: usize, state: &mut [Option<Q>]) {
         Tape::decode(&self.words[self.starts[k]..self.starts[k + 1]], |id, mask, values| {
             let i = id as usize;
-            if mask == 0 {
-                state[i] = None;
-                return;
-            }
+            if mask == 0 { state[i] = None; return; }
             let mut q = state[i].unwrap_or([0; FIELDS]);
-            for f in 0..FIELDS {
-                if mask & (1 << f) != 0 {
-                    q[f] = values[f];
-                }
-            }
+            for f in 0..FIELDS { if mask & (1 << f) != 0 { q[f] = values[f]; } }
             state[i] = Some(q);
         });
     }
@@ -318,21 +247,15 @@ impl Clip {
         let k = k.min(self.len().saturating_sub(1));
         let c = k / STRIDE;
         let mut state = self.checkpoint_state(c);
-        if self.is_empty() {
-            return state;
-        }
-        for f in c * STRIDE..=k {
-            self.apply(f, &mut state);
-        }
+        if self.is_empty() { return state; }
+        for f in c * STRIDE..=k { self.apply(f, &mut state); }
         state
     }
 
     /// Seconds between frames, the median.
     pub(crate) fn frame_interval(&self) -> f64 {
         let mut dts: Vec<f64> = self.times.windows(2).map(|w| w[1] - w[0]).filter(|d| *d > 0.0).collect();
-        if dts.is_empty() {
-            return 1.0 / 60.0;
-        }
+        if dts.is_empty() { return 1.0 / 60.0; }
         dts.sort_by(f64::total_cmp);
         dts[dts.len() / 2]
     }

@@ -187,8 +187,11 @@ pub(super) fn has_intersections_or_touches(contours: &[Vec<[f64; 2]>], eps: f64)
 
 /// Whether two adjacent edges in the same contour fold back collinearly over each other.
 fn adjacent_fold_back(s1: &Seg, s2: &Seg, eps: f64) -> bool {
-    let (shared, other1, other2) =
-        if (s1.edge + 1) % s1.contour_len == s2.edge { (s1.b, s1.a, s2.b) } else { (s2.b, s2.a, s1.b) };
+    let (shared, other1, other2) = if (s1.edge + 1) % s1.contour_len == s2.edge {
+        (s1.b, s1.a, s2.b)
+    } else {
+        (s2.b, s2.a, s1.b)
+    };
     let v1 = [other1[0] - shared[0], other1[1] - shared[1]];
     let v2 = [other2[0] - shared[0], other2[1] - shared[1]];
     let l1 = v1[0].hypot(v1[1]);
@@ -202,7 +205,13 @@ fn adjacent_fold_back(s1: &Seg, s2: &Seg, eps: f64) -> bool {
 }
 
 /// Whether segments `(a1, b1)` and `(a2, b2)` intersect or come within `eps` of each other.
-fn segments_touch_or_cross(a1: [f64; 2], b1: [f64; 2], a2: [f64; 2], b2: [f64; 2], eps: f64) -> bool {
+fn segments_touch_or_cross(
+    a1: [f64; 2],
+    b1: [f64; 2],
+    a2: [f64; 2],
+    b2: [f64; 2],
+    eps: f64,
+) -> bool {
     let d1 = [b1[0] - a1[0], b1[1] - a1[1]];
     let d2 = [b2[0] - a2[0], b2[1] - a2[1]];
     let l1 = d1[0].hypot(d1[1]);
@@ -248,7 +257,12 @@ struct VertexPool {
 
 impl VertexPool {
     fn new(eps: f64) -> Self {
-        Self { verts: Vec::new(), grid: FxHashMap::default(), cell: (eps * 2.0).max(1e-12), eps2: eps * eps }
+        Self {
+            verts: Vec::new(),
+            grid: FxHashMap::default(),
+            cell: (eps * 2.0).max(1e-12),
+            eps2: eps * eps,
+        }
     }
 
     fn intern(&mut self, p: [f64; 2]) -> usize {
@@ -279,7 +293,11 @@ impl VertexPool {
 }
 
 /// Extracts non-crossing filled outer and hole boundary loops via planar arrangement.
-pub(super) fn extract_boundary_loops(contours: &[Vec<[f64; 2]>], rule: FillRule, eps: f64) -> Loops {
+pub(super) fn extract_boundary_loops(
+    contours: &[Vec<[f64; 2]>],
+    rule: FillRule,
+    eps: f64,
+) -> Loops {
     let segs = build_segs(contours);
     let mut splits: Vec<Vec<f64>> = vec![Vec::new(); segs.len()];
 
@@ -365,7 +383,10 @@ pub(super) fn extract_boundary_loops(contours: &[Vec<[f64; 2]>], rule: FillRule,
             if t <= prev_t + dt || t >= 1.0 - dt {
                 continue;
             }
-            let p = [seg.a[0] + (seg.b[0] - seg.a[0]) * t, seg.a[1] + (seg.b[1] - seg.a[1]) * t];
+            let p = [
+                seg.a[0] + (seg.b[0] - seg.a[0]) * t,
+                seg.a[1] + (seg.b[1] - seg.a[1]) * t,
+            ];
             let v = pool.intern(p);
             if v != prev_v {
                 add_directed_edge(&mut edge_mult, prev_v, v);
@@ -380,8 +401,11 @@ pub(super) fn extract_boundary_loops(contours: &[Vec<[f64; 2]>], rule: FillRule,
     }
 
     let verts = pool.verts;
-    let mut edges: Vec<(usize, usize, i32)> =
-        edge_mult.into_iter().filter(|&(_, m)| m != 0).map(|((u, v), m)| (u, v, m)).collect();
+    let mut edges: Vec<(usize, usize, i32)> = edge_mult
+        .into_iter()
+        .filter(|&(_, m)| m != 0)
+        .map(|((u, v), m)| (u, v, m))
+        .collect();
     edges.sort_unstable_by_key(|&(u, v, _)| (u, v));
 
     if edges.is_empty() {

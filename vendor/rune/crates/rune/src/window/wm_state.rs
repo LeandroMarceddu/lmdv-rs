@@ -92,7 +92,10 @@ impl TiledEdges {
     }
 
     const fn bits(self) -> u32 {
-        (self.top as u32) | ((self.right as u32) << 1) | ((self.bottom as u32) << 2) | ((self.left as u32) << 3)
+        (self.top as u32)
+            | ((self.right as u32) << 1)
+            | ((self.bottom as u32) << 2)
+            | ((self.left as u32) << 3)
     }
 }
 

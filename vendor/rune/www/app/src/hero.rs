@@ -39,24 +39,14 @@ fn switch(c: &Card) -> El {
     let t = tok::theme(true);
     let (w, h, k) = (44.0, 26.0, 22.0);
     let inset = (h - k) / 2.0;
-    el().key("switch")
-        .role("switch")
-        .label("Lights")
-        .checked(c.on)
-        .focusable(true)
-        .size(w, h)
-        .radius(h / 2.0)
+    el().key("switch").role("switch").label("Lights").checked(c.on).focusable(true)
+        .size(w, h).radius(h / 2.0)
         .fill(if c.on { ink() } else { t.control_off })
         .motion(SPRINGS[c.spring].1)
         .on_press(|s: &mut State| s.card.on = !s.card.on)
-        .child(
-            el().key("knob")
-                .size(k, k)
-                .radius(k / 2.0)
-                .fill(t.knob)
-                .absolute(if c.on { w - k - inset } else { inset }, inset)
-                .shadow(1.0, 3.0, t.knob_shadow),
-        )
+        .child(el().key("knob").size(k, k).radius(k / 2.0).fill(t.knob)
+            .absolute(if c.on { w - k - inset } else { inset }, inset)
+            .shadow(1.0, 3.0, t.knob_shadow))
 }
 
 fn picker(c: &Card, seg: f32) -> El {
@@ -66,35 +56,17 @@ fn picker(c: &Card, seg: f32) -> El {
     for (i, (name, _)) in SPRINGS.into_iter().enumerate() {
         let selected = i == c.spring;
         segs = segs.child(
-            el().key(name)
-                .role("radio")
-                .label(name)
-                .checked(selected)
-                .focusable(true)
-                .size(seg, h - 2.0 * pad)
-                .center()
+            el().key(name).role("radio").label(name).checked(selected).focusable(true)
+                .size(seg, h - 2.0 * pad).center()
                 .on_press(move |s: &mut State| s.card.spring = i)
-                .child(text(name).font(TextStyle::new(13.0, 500.0)).color(if selected {
-                    t.text
-                } else {
-                    t.text_secondary
-                })),
+                .child(text(name).font(TextStyle::new(13.0, 500.0)).color(if selected { t.text } else { t.text_secondary })),
         );
     }
-    el().key("picker")
-        .role("radiogroup")
-        .label("Spring")
-        .size(seg * 3.0 + 2.0 * pad, h)
-        .radius(h / 2.0)
-        .fill(t.control_track)
-        .child(
-            el().key("thumb")
-                .size(seg, h - 2.0 * pad)
-                .radius((h - 2.0 * pad) / 2.0)
-                .absolute(pad + seg * c.spring as f32, pad)
-                .fill(oklcha(1.0, 0.0, 0.0, 0.12))
-                .motion(SPRINGS[c.spring].1),
-        )
+    el().key("picker").role("radiogroup").label("Spring").size(seg * 3.0 + 2.0 * pad, h).radius(h / 2.0).fill(t.control_track)
+        .child(el().key("thumb").size(seg, h - 2.0 * pad).radius((h - 2.0 * pad) / 2.0)
+            .absolute(pad + seg * c.spring as f32, pad)
+            .fill(oklcha(1.0, 0.0, 0.0, 0.12))
+            .motion(SPRINGS[c.spring].1))
         .child(segs.absolute(pad, pad))
 }
 
@@ -105,22 +77,12 @@ fn track(c: &Card, track_w: f32) -> El {
     let mut stops = row().key("stops").w(travel).h(PUCK).absolute(PUCK / 2.0, 0.0);
     for i in 0..STOPS {
         let x = travel * i as f32 / (STOPS - 1) as f32;
-        stops = stops.child(
-            el().key(format!("stop-{i}"))
-                .size(4.0, 4.0)
-                .radius(2.0)
-                .fill(oklcha(1.0, 0.0, 0.0, 0.22))
-                .absolute(x - 2.0, PUCK / 2.0 - 2.0),
-        );
+        stops = stops.child(el().key(format!("stop-{i}")).size(4.0, 4.0).radius(2.0)
+            .fill(oklcha(1.0, 0.0, 0.0, 0.22)).absolute(x - 2.0, PUCK / 2.0 - 2.0));
     }
-    el().key("track")
-        .role("slider")
-        .label("Puck")
-        .range_value(f64::from(c.at), 0.0, 1.0)
+    el().key("track").role("slider").label("Puck").range_value(f64::from(c.at), 0.0, 1.0)
         .range_step(1.0 / (STOPS - 1) as f64)
-        .on_step(|s: &mut State, steps, _| {
-            s.card.at = snap(s.card.at + steps as f32 / (STOPS - 1) as f32).clamp(0.0, 1.0)
-        })
+        .on_step(|s: &mut State, steps, _| s.card.at = snap(s.card.at + steps as f32 / (STOPS - 1) as f32).clamp(0.0, 1.0))
         .size(track_w, PUCK)
         .motion(SPRINGS[c.spring].1)
         .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| match d.phase {
@@ -142,41 +104,19 @@ fn track(c: &Card, track_w: f32) -> El {
                 s.card.at = if d.cancelled() { d.data } else { snap(s.card.at) };
             }
         })
-        .child(
-            el().key("rail")
-                .size(travel, 2.0)
-                .radius(1.0)
-                .fill(t.control_off)
-                .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0)
-                .a11y_hidden(),
-        )
-        .child(
-            el().key("lit")
-                .size(travel * c.at, 2.0)
-                .radius(1.0)
-                .fill(ink())
-                .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0)
-                .a11y_hidden(),
-        )
+        .child(el().key("rail").size(travel, 2.0).radius(1.0).fill(t.control_off)
+            .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0).a11y_hidden())
+        .child(el().key("lit").size(travel * c.at, 2.0).radius(1.0).fill(ink())
+            .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0).a11y_hidden())
         .child(stops.a11y_hidden())
-        .child(
-            el().key("puck")
-                .size(PUCK, PUCK)
-                .radius(PUCK / 2.0)
-                .fill(t.knob)
-                .absolute(travel * c.at, 0.0)
-                .shadow(2.0, 8.0, oklcha(0.0, 0.0, 0.0, 0.5))
-                .a11y_hidden(),
-        )
+        .child(el().key("puck").size(PUCK, PUCK).radius(PUCK / 2.0).fill(t.knob)
+            .absolute(travel * c.at, 0.0)
+            .shadow(2.0, 8.0, oklcha(0.0, 0.0, 0.0, 0.5)).a11y_hidden())
 }
 
 fn line_of(key: &str, label: &str, control: El) -> El {
     let t = tok::theme(true);
-    row()
-        .key(key)
-        .w_full()
-        .h(36.0)
-        .center_y()
+    row().key(key).w_full().h(36.0).center_y()
         .child(text(label.to_owned()).font(TextStyle::new(14.0, 400.0)).color(t.text_secondary).grow(1.0))
         .child(control)
 }
@@ -188,63 +128,28 @@ fn live(c: &Card, cx: &Cx<State>, bp: Bp) -> El {
     let pad = if card_w < CARD_W { 20.0 } else { 32.0 };
     let inner = card_w - 2.0 * pad;
     let seg = ((inner - 76.0) / 3.0).min(88.0);
-    let card = col()
-        .key("card")
-        .w(card_w)
-        .padding(pad)
-        .gap(16.0)
-        .radius(20.0)
+    let card = col().key("card").w(card_w).padding(pad).gap(16.0).radius(20.0)
         .fill(oklch(0.17, 0.006, 265.0))
         .border(1.0, oklcha(1.0, 0.0, 0.0, 0.08))
         .child(line_of("lights", "Lights", switch(c)))
         .child(line_of("spring", "Spring", picker(c, seg)))
         .child(el().key("gap").h(8.0))
         .child(track(c, inner));
-    let live = col()
-        .key("live")
-        .role("figure")
-        .min_w(0.0)
-        .child(
-            col()
-                .key("stage")
-                .w_full()
-                .h(STAGE_H)
-                .center()
-                .radius(R2)
-                .fill(Color::BLACK)
-                .border(1.0, line())
-                .child(card),
-        )
-        .child(
-            text("Drawn by Rune, live. Flip the switch, pick a spring, throw the puck.")
-                .key("caption")
-                .font(TEXT_13)
-                .color(fg3())
-                .wrap()
-                .mt(12.0),
-        );
+    let live = col().key("live").role("figure").min_w(0.0)
+        .child(col().key("stage").w_full().h(STAGE_H).center().radius(R2).fill(Color::BLACK).border(1.0, line()).child(card))
+        .child(text("Drawn by Rune, live. Flip the switch, pick a spring, throw the puck.").key("caption")
+            .font(TEXT_13).color(fg3()).wrap().mt(12.0));
     if bp.stack_hero() { live.w_full() } else { live.w(520.0) }
 }
 
 pub fn hero(s: &State, cx: &Cx<State>, bp: Bp, glow: Glow) -> El {
-    let cell = cx
-        .layout_with("hero-text", {
-            let width = s.glyphs.width as f32;
-            move |r| (r[2] / width).floor().clamp(2.0, 10.0) as u8
-        })
-        .unwrap_or(8);
+    let cell = cx.layout_with("hero-text", {
+        let width = s.glyphs.width as f32;
+        move |r| (r[2] / width).floor().clamp(2.0, 10.0) as u8
+    }).unwrap_or(8);
     let reduced = cx.is_reduced_motion();
-    let masthead = col()
-        .key("masthead")
-        .w_full()
-        .label("Rune")
-        .role("image")
-        .on_hover_change(|s: &mut State, on: bool, _tx: &mut Tx| {
-            if on {
-                let now = s.clock_now();
-                s.glints.masthead(now)
-            }
-        })
+    let masthead = col().key("masthead").w_full().label("Rune").role("image")
+        .on_hover_change(|s: &mut State, on: bool, _tx: &mut Tx| if on { let now = s.clock_now(); s.glints.masthead(now) })
         .on_visible(move |s: &mut State, on: bool, _tx: &mut Tx| {
             let now = s.clock_now();
             s.glints.masthead_visible(on, reduced, now);
@@ -262,10 +167,8 @@ pub fn hero(s: &State, cx: &Cx<State>, bp: Bp, glow: Glow) -> El {
             .child(button("github", "View on GitHub", REPO, Button::GitHub))
             .child(button("guide", "Read the guide", DOCS, Button::Secondary)));
     let body = if bp.stack_hero() { col().gap(48.0) } else { row().gap(64.0).center_y() };
-    body.key("hero")
-        .w_full()
-        .pt(if bp.stack_hero() { 32.0 } else { 64.0 })
-        .pb(128.0)
+    body.key("hero").w_full()
+        .pt(if bp.stack_hero() { 32.0 } else { 64.0 }).pb(128.0)
         .child(text_col)
         .child(live(&s.card, cx, bp))
 }

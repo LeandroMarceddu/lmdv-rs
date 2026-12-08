@@ -26,7 +26,7 @@ use crate::{Grab, Lab};
 use gpu::{HDR, Res, Timer, pass, pass_ts};
 use scenes::{Live, PrimCx, prim};
 
-pub(self) const SRC_MASK: u32 = 0;
+ const SRC_MASK: u32 = 0;
 const SRC_NODE: u32 = 1;
 
 #[derive(Clone, Copy)]
@@ -97,7 +97,7 @@ impl Cv<'_> {
 /// Applies flattened `KIND_LAYER` opacity to `ins` without corrupting non-colour `border` payloads
 /// (Windfoil outline glyphs store their GPU outline record metadata in `border`, wrapped images
 /// store their placed rect in `border`, and layer headers store rotation/pivot in `border`).
-pub(self) fn apply_opacity(ins: &Instance, opacity: f32) -> Instance {
+ fn apply_opacity(ins: &Instance, opacity: f32) -> Instance {
     let mut out = *ins;
     out.scale_opacity(opacity);
     out
@@ -133,10 +133,7 @@ impl Compositor<Lab> for LabGfx {
     fn summary(&mut self, _device: &wgpu::Device) -> Option<String> {
         let (sum, n) = self.total_gpu;
         Some(if n > 0 {
-            format!(
-                "lab: gpu frame mean {:.3} ms over {n} timed frames (timestamp markers around the whole compositor)",
-                sum / n as f64
-            )
+            format!("lab: gpu frame mean {:.3} ms over {n} timed frames (timestamp markers around the whole compositor)", sum / n as f64)
         } else {
             "lab: no GPU timestamps (adapter lacks TIMESTAMP_QUERY or too few frames)".to_owned()
         })
@@ -145,8 +142,7 @@ impl Compositor<Lab> for LabGfx {
     fn render(&mut self, f: &mut Frame<'_, Lab>) {
         let started = rune::time::now();
         let device_key = f.device_key();
-        let rebuilt =
-            self.res.as_ref().is_none_or(|r| r.device_key != device_key || r.size != f.size || r.format != f.format);
+        let rebuilt = self.res.as_ref().is_none_or(|r| r.device_key != device_key || r.size != f.size || r.format != f.format);
         if rebuilt {
             self.res = None;
             self.res = Some(Res::new(f.device, f.queue, device_key, f.size, f.format, f.ui));
@@ -162,9 +158,7 @@ impl Compositor<Lab> for LabGfx {
         let (w, h) = f.size;
         let vp = Rect::new(0.0, 0.0, w as f32 / scale, h as f32 / scale);
         let stage_r = rt.presented("stage").map_or([vp.x, vp.y, vp.w, vp.h], |(r, _)| r);
-        let in_stage = |p: (f32, f32)| {
-            p.0 >= stage_r[0] && p.0 <= stage_r[0] + stage_r[2] && p.1 >= stage_r[1] && p.1 <= stage_r[1] + stage_r[3]
-        };
+        let in_stage = |p: (f32, f32)| p.0 >= stage_r[0] && p.0 <= stage_r[0] + stage_r[2] && p.1 >= stage_r[1] && p.1 <= stage_r[1] + stage_r[3];
         let pointer = rt.pointer().filter(|p| in_stage(*p));
         let canvases: Vec<(Scene, [f32; 2], f32)> = ALL
             .iter()
@@ -240,10 +234,7 @@ impl Compositor<Lab> for LabGfx {
             }
         }
         if let Some((p, samples, rest)) = card_blur {
-            let layer = Fx::motion_blur(p, samples)
-                .on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 14.0))
-                .source(SRC_NODE, vp)
-                .at(t);
+            let layer = Fx::motion_blur(p, samples).on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 14.0)).source(SRC_NODE, vp).at(t);
             lays.push(Lay { layer, scene: Scene::Motion, anchor: Anchor::Over(node::CARD) });
         }
 
@@ -312,10 +303,7 @@ impl Compositor<Lab> for LabGfx {
                 }
                 _ => main.push(*ins),
             }
-            if needs_mask
-                && matches!(nd, node::GLOW_TEXT | node::SKELETON | node::THINKING)
-                && sc.is_some_and(|s| !s.lit())
-            {
+            if needs_mask && matches!(nd, node::GLOW_TEXT | node::SKELETON | node::THINKING) && sc.is_some_and(|s| !s.lit()) {
                 mask.push(*ins);
             }
             if let Some(sc) = sc {
@@ -358,21 +346,16 @@ impl Compositor<Lab> for LabGfx {
 
         // ---- upload and draw
         let clear = rt.clear_color();
-        let ranges =
-            f.ui.prepare_lists(f.device, f.queue, &mut rt.text.atlas, &[&main, &base, &text, &nodel, &mask], f.size);
+        let ranges = f.ui.prepare_lists(f.device, f.queue, &mut rt.text.atlas, &[&main, &base, &text, &nodel, &mask], f.size);
         let sources = [&res.pyramid.view, &res.node.view];
-        let stats = res.fx.prepare(
+        let enc = &mut *f.encoder;
+        let stats = res.fx.prepare_with_encoder(
             f.device,
             f.queue,
-            &FxFrame {
-                viewport: [w, h],
-                scale,
-                layers: &layers,
-                backdrop: Some(&res.backdrop.view),
-                sources: &sources,
-            },
+            enc,
+            &FxFrame { viewport: [w, h], scale, layers: &layers, backdrop: Some(&res.backdrop.view), sources: &sources },
+            &[],
         );
-        let enc = &mut *f.encoder;
         // GPU time spans the first pass the compositor records through the end of the resolve pass.
         let tq = res.timer.as_ref().and_then(Timer::query);
         let mut began = false;
@@ -401,12 +384,7 @@ impl Compositor<Lab> for LabGfx {
             st.time = t;
             let a = stage_fill[3].max(1e-4);
             {
-                let mut p = pass_ts(
-                    enc,
-                    &res.base.view,
-                    Some([stage_fill[0] / a, stage_fill[1] / a, stage_fill[2] / a, 1.0]),
-                    stamp(false),
-                );
+                let mut p = pass_ts(enc, &res.base.view, Some([stage_fill[0] / a, stage_fill[1] / a, stage_fill[2] / a, 1.0]), stamp(false));
                 f.ui.draw_range(&mut p, HDR, ranges[1].clone());
             }
             {
@@ -461,18 +439,8 @@ impl Compositor<Lab> for LabGfx {
                         drop(rp);
                         let o = wgpu::Origin3d { x: sx, y: sy, z: 0 };
                         enc.copy_texture_to_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &res.scene.tex,
-                                mip_level: 0,
-                                origin: o,
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            wgpu::TexelCopyTextureInfo {
-                                texture: &res.backdrop.tex,
-                                mip_level: 0,
-                                origin: o,
-                                aspect: wgpu::TextureAspect::All,
-                            },
+                            wgpu::TexelCopyTextureInfo { texture: &res.scene.tex, mip_level: 0, origin: o, aspect: wgpu::TextureAspect::All },
+                            wgpu::TexelCopyTextureInfo { texture: &res.backdrop.tex, mip_level: 0, origin: o, aspect: wgpu::TextureAspect::All },
                             wgpu::Extent3d { width: sw, height: sh, depth_or_array_layers: 1 },
                         );
                         res.fx.blur_backdrop(f.device, f.queue, enc, &res.backdrop.view, i);

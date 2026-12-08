@@ -41,7 +41,11 @@ fn main() {
     rune::run(AppSpec::new(
         "Matched zoom",
         (400.0, 300.0),
-        || State { open: false, zoom: Live::new(0.5), pan: Live::new([60.0, 20.0]) },
+        || State {
+            open: false,
+            zoom: Live::new(0.5),
+            pan: Live::new([60.0, 20.0]),
+        },
         view,
     ));
 }

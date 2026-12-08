@@ -28,6 +28,7 @@ pub struct Story<P: 'static> {
     pub(super) name: &'static str,
     init: Init<P>,
     view: View<P>,
+    #[allow(clippy::type_complexity)]
     poll: Option<Box<dyn Fn(&mut P, f64, &mut Tx) -> bool>>,
     frame: Option<(f32, f32)>,
     stage: Stage,
@@ -41,36 +42,14 @@ pub struct Story<P: 'static> {
 impl<P: 'static> Story<P> {
     /// `name` may be a `"Group/Name"` path. `init` and `view` may be closures, so a story
     /// table can make its stories in a loop, each capturing its row.
-    pub fn new(
-        name: &'static str,
-        init: impl Fn() -> P + 'static,
-        view: impl Fn(&P, &mut Cx<P>) -> El + 'static,
-    ) -> Self {
-        Story {
-            name,
-            init: Init::New(Box::new(init)),
-            view: stage::view(view),
-            poll: None,
-            frame: None,
-            stage: Stage::Center,
-            triggers: Vec::new(),
-            side: None,
-            side_key: None,
-            variants: Vec::new(),
-        }
+    pub fn new(name: &'static str, init: impl Fn() -> P + 'static, view: impl Fn(&P, &mut Cx<P>) -> El + 'static) -> Self {
+        Story { name, init: Init::New(Box::new(init)), view: stage::view(view), poll: None, frame: None, stage: Stage::Center, triggers: Vec::new(), side: None, side_key: None, variants: Vec::new() }
     }
 
     /// A story whose state `derive` makes from the app's real state, each time it's made: when
     /// it first shows, and on R. `S` is the playground's app state.
-    pub fn from_real<S: 'static>(
-        name: &'static str,
-        derive: impl Fn(&S) -> P + 'static,
-        view: impl Fn(&P, &mut Cx<P>) -> El + 'static,
-    ) -> Self {
-        let init = Init::Real(
-            std::any::TypeId::of::<S>(),
-            Box::new(move |real: &dyn Any| derive(real.downcast_ref().expect("checked by Playground::story"))),
-        );
+    pub fn from_real<S: 'static>(name: &'static str, derive: impl Fn(&S) -> P + 'static, view: impl Fn(&P, &mut Cx<P>) -> El + 'static) -> Self {
+        let init = Init::Real(std::any::TypeId::of::<S>(), Box::new(move |real: &dyn Any| derive(real.downcast_ref().expect("checked by Playground::story"))));
         Story { init, ..Story::new(name, || unreachable!(), view) }
     }
 
@@ -140,11 +119,7 @@ impl<P: 'static> Story<P> {
     /// )
     /// # ;
     /// ```
-    pub fn side_keys(
-        mut self,
-        view: impl Fn(&P, bool, &mut Cx<P>) -> El + 'static,
-        key: impl Fn(&mut P, &KeyEvent, &mut Tx) -> bool + 'static,
-    ) -> Self {
+    pub fn side_keys(mut self, view: impl Fn(&P, bool, &mut Cx<P>) -> El + 'static, key: impl Fn(&mut P, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.side = Some(Box::new(view));
         self.side_key = Some(Box::new(key));
         self
@@ -195,6 +170,7 @@ impl<P: 'static> Story<P> {
 /// How a story makes its state: from nothing, or from the real state, of the type named.
 enum Init<P> {
     New(Box<dyn Fn() -> P>),
+    #[allow(clippy::type_complexity)]
     Real(std::any::TypeId, Box<dyn Fn(&dyn Any) -> P>),
 }
 
@@ -229,9 +205,7 @@ impl<P: 'static> OwnStory for Story<P> {
             Init::New(init) => init(),
             Init::Real(_, derive) => derive(real),
         };
-        if let Some((_, apply)) = self.variants.get(variant) {
-            apply(&mut state);
-        }
+        if let Some((_, apply)) = self.variants.get(variant) { apply(&mut state); }
         Box::new(Staged::new(state))
     }
     fn state<'a>(&self, stage: &'a mut dyn Any) -> &'a mut dyn Any {

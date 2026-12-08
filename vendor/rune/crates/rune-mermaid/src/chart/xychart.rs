@@ -50,15 +50,12 @@ pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> 
         } else if let Some(rest) = word(l, "y-axis") {
             let (title, _, range) = axis(rest);
             (x.y_title, x.y_range) = (title, range);
-        } else if let Some((kind, rest)) =
-            word(l, "bar").map(|r| (Kind::Bar, r)).or_else(|| word(l, "line").map(|r| (Kind::Line, r)))
-        {
+        } else if let Some((kind, rest)) = word(l, "bar").map(|r| (Kind::Bar, r)).or_else(|| word(l, "line").map(|r| (Kind::Line, r))) {
             let Some(open) = rest.find('[') else {
                 skipped.record(line.line, l);
                 continue;
             };
-            let values: Option<Vec<f32>> =
-                list(&rest[open..]).iter().map(|v| v.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
+            let values: Option<Vec<f32>> = list(&rest[open..]).iter().map(|v| v.parse::<f32>().ok().filter(|f| f.is_finite())).collect();
             let Some(values) = values.filter(|v| !v.is_empty()) else {
                 skipped.record(line.line, l);
                 continue;
@@ -135,14 +132,19 @@ fn nice(raw: f32) -> f32 {
 
 /// The value axis's ends and ticks: `range` as given, or the data's (taking in zero) rounded out.
 pub(crate) fn scale(range: Option<[f32; 2]>, series: &[Series]) -> ([f32; 2], Vec<f32>) {
-    let [lo, hi] = range.unwrap_or_else(|| {
-        let (lo, hi) = series.iter().flat_map(|s| &s.values).fold((0.0f32, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
-        let hi = if hi - lo < 1e-9 { lo + 1.0 } else { hi };
-        let step = nice((hi - lo) / 5.0);
-        [(lo / step).floor() * step, (hi / step).ceil() * step]
-    });
-    let step = nice((hi - lo) / 5.0);
-    let first = (lo / step).ceil();
+    let (lo, hi, step) = match range {
+        Some([lo, hi]) => (lo, hi, nice((hi - lo) / 5.0)),
+        None => {
+            let (lo, hi) = series
+                .iter()
+                .flat_map(|s| &s.values)
+                .fold((0.0f32, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+            let hi = if hi - lo < 1e-9 { lo + 1.0 } else { hi };
+            let step = nice((hi - lo) / 5.0);
+            ((lo / step).floor() * step, (hi / step).ceil() * step, step)
+        }
+    };
+    let first = (lo / step - 1e-3).ceil();
     let ticks = (0..12)
         .map(|k| (first + k as f32) * step)
         .take_while(|t| *t <= hi + step * 1e-3)
@@ -217,13 +219,7 @@ pub(crate) fn draw(x: &XyChart, paint: &DiagramStyle) -> Option<Scene> {
         axis_x(&mut c, &ticks, [x0, x1], [y0, y1], note, paint);
         if !value_title.text.is_empty() {
             let h = values.iter().map(|v| v.1.size[1]).fold(0.0, f32::max);
-            c.label(
-                &value_title,
-                [(x0 + x1) / 2.0, y1 + h + 14.0 + value_title.size[1] / 2.0],
-                note,
-                paint.muted,
-                Align::Center,
-            );
+            c.label(&value_title, [(x0 + x1) / 2.0, y1 + h + 14.0 + value_title.size[1] / 2.0], note, paint.muted, Align::Center);
         }
     } else {
         for (t, m) in &values {
@@ -246,13 +242,7 @@ pub(crate) fn draw(x: &XyChart, paint: &DiagramStyle) -> Option<Scene> {
     }
     if !x.horizontal && !band_title.text.is_empty() {
         let h = labels.iter().map(|m| m.size[1]).fold(0.0, f32::max);
-        c.label(
-            &band_title,
-            [(x0 + x1) / 2.0, y1 + h + 14.0 + band_title.size[1] / 2.0],
-            note,
-            paint.muted,
-            Align::Center,
-        );
+        c.label(&band_title, [(x0 + x1) / 2.0, y1 + h + 14.0 + band_title.size[1] / 2.0], note, paint.muted, Align::Center);
     }
 
     // Bars side by side within a band, then lines over them.
@@ -271,8 +261,7 @@ pub(crate) fn draw(x: &XyChart, paint: &DiagramStyle) -> Option<Scene> {
     }
     for (i, s) in x.series.iter().enumerate().filter(|(_, s)| s.kind == Kind::Line) {
         let color = solid(paint, hue(i));
-        let pts: Vec<[f32; 2]> =
-            s.values.iter().enumerate().map(|(b, &v)| point((b as f32 + 0.5) * band, v01(v))).collect();
+        let pts: Vec<[f32; 2]> = s.values.iter().enumerate().map(|(b, &v)| point((b as f32 + 0.5) * band, v01(v))).collect();
         c.stroke(pts.clone(), false, 2.0, color);
         for p in pts {
             c.shape(ellipse(p, 3.0, 3.0), color, paint.surface, 1.0);

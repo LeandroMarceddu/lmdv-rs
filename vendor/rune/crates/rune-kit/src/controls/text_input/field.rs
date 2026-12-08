@@ -1,8 +1,8 @@
-use rune::{Color, El, Icon, RichStyle, Span, TextEdit, TextStyle, Tx, col, icon, row, text, text_input};
+use rune::{Color, El, Icon, RichStyle, Span, TextEdit, TextStyle, Tx, col, row, text};
 
-use crate::{Acts, Kit, State};
+use crate::{Acts, Kit, State, headless};
 
-use super::{EditActs, kit_rich_style, name_field};
+use super::{ActionButton, EditActs, action_button, editor_input, trailing_slot};
 
 /// The older labelled field (`components/text-field`): label over a bordered 32 point input.
 ///
@@ -126,39 +126,25 @@ impl TextField {
 
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
-        let body = TextStyle::new(14.0, 400.0).lh(21.0);
-        let field = text_input(&self.edit, body)
-            .key("input")
+        let disabled = self.state == State::Disabled;
+        let body = k.text(TextStyle::new(14.0, 400.0).lh(21.0));
+        let raw = editor_input(k, &self.edit, body, c.text_strong, self.placeholder.clone(), c.text_weak)
             .grow(1.0)
-            .shrink()
-            .color(c.text_strong)
-            .rich_style(kit_rich_style(k))
-            .placeholder(self.placeholder.clone(), c.text_weak)
-            .caret(c.text_strong, k.selection());
-        let field = if self.multiline { field } else { field.single_line() };
-        let desc = match (
-            self.description.as_deref().filter(|s| !s.is_empty()),
-            self.error.as_deref().filter(|s| !s.is_empty()),
-        ) {
-            (Some(d), Some(e)) if d.ends_with(['.', '!', '?']) => Some(format!("{d} {e}")),
-            (Some(d), Some(e)) => Some(format!("{d}. {e}")),
-            (Some(d), None) => Some(d.to_owned()),
-            (None, Some(e)) => Some(e.to_owned()),
-            (None, None) => None,
-        };
+            .shrink();
         // Description and error describe the editor; the label above names it.
-        let field = name_field(
-            field,
-            Some(self.label.as_str()),
-            &self.placeholder,
-            desc.as_deref(),
-            self.state == State::Disabled,
-        );
-        let field = self.edits.apply(field, self.state == State::Disabled);
+        let field = headless::TextField::wrap(raw)
+            .multiline(self.multiline)
+            .label(self.label.clone())
+            .placeholder_text(self.placeholder)
+            .description_opt(self.description)
+            .error_opt(self.error.clone())
+            .disabled(disabled)
+            .with_edits(self.edits)
+            .build();
         let mut wrapper = row()
             .key("wrapper")
             .w_full()
-            .min_h(32.0)
+            .min_h(k.text_size(32.0))
             .px(12.0)
             .py(if self.multiline { 6.0 } else { 0.0 })
             .center_y()
@@ -169,43 +155,36 @@ impl TextField {
             wrapper = wrapper.radius(k.radius.md).fill(fill).border(1.0, border);
         }
         if let Some(t) = self.trailing {
-            wrapper = wrapper.child(row().key("trailing").self_center().center_y().child(t));
+            wrapper = wrapper.child(trailing_slot(t));
         }
         if self.copyable {
-            let mut b = row()
-                .key("copy")
-                .role("button")
-                .label(rune::labels::label(rune::Label::Copy))
-                .size(24.0, 24.0)
-                .center()
-                .radius(k.radius.md)
-                .hover(c.hover)
-                .child(icon(k.glyph.copy, 16.0).color(c.std_icon))
-                .disabled(self.state == State::Disabled);
-            if self.state != State::Disabled {
-                b = self.copy_acts.apply(k.interactive(b.hit()), true);
-            }
+            let b = action_button(
+                k,
+                ActionButton {
+                    key: "copy",
+                    label: rune::labels::label(rune::Label::Copy),
+                    help: None,
+                    glyph: k.glyph.copy,
+                    side: 24.0,
+                    radius: k.radius.md,
+                    icon_color: c.std_icon,
+                },
+                disabled,
+                self.copy_acts,
+            );
             wrapper = wrapper.pr(4.0).child(b);
         }
-        let mut root = col().role("textbox").gap(8.0).w_full();
+        let mut root = headless::TextField::textbox_container(col()).gap(8.0).w_full();
         if !self.hide_label {
-            root = root.child(
-                text(self.label.clone()).key("label").font(k.ty.text_xsmall_medium).color(c.text_weak).a11y_hidden(),
-            );
+            root = root.child(text(self.label.clone()).key("label").font(k.ty.text_xsmall_medium).color(c.text_weak).a11y_hidden());
         }
         root = root.child(wrapper);
         if let Some(e) = &self.error {
             // Announced as it appears, and read again as the field's description.
-            root = root.child(
-                text(e.clone())
-                    .key("error")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(c.danger.fg)
-                    .wrap()
-                    .w_full()
-                    .live_region(rune::LiveRegion::Assertive),
-            );
+            root = root.child(headless::TextField::error_live_region(
+                text(e.clone()).key("error").font(k.ty.text_xsmall_medium).color(c.danger.fg).wrap().w_full(),
+            ));
         }
-        k.disabled_dim(root, self.state == State::Disabled)
+        k.disabled_dim(root, disabled)
     }
 }

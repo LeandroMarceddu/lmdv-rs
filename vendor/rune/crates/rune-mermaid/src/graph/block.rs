@@ -70,14 +70,7 @@ struct Parser {
 }
 
 pub(crate) fn parse(body: &[SourceLine<'_>], max_items: usize) -> Result<BlockDiagram, ParseFail> {
-    let root = Block {
-        id: String::new(),
-        label: String::new(),
-        shape: NodeShape::Rect,
-        span: 1,
-        kind: Kind::Group { columns: None, children: Vec::new() },
-        style: NodeStyle::default(),
-    };
+    let root = Block { id: String::new(), label: String::new(), shape: NodeShape::Rect, span: 1, kind: Kind::Group { columns: None, children: Vec::new() }, style: NodeStyle::default() };
     let mut p = Parser {
         d: BlockDiagram { blocks: vec![root], edges: Vec::new() },
         ids: HashMap::new(),
@@ -173,17 +166,7 @@ impl Parser {
         let ends: Vec<usize> = refs.into_iter().map(|r| self.add(r)).collect::<Option<_>>()?;
         for (l, w) in links.into_iter().zip(ends.windows(2)) {
             self.budget()?;
-            self.d.edges.push(Edge {
-                from: w[0],
-                to: w[1],
-                label: l.label,
-                line: l.line,
-                start: l.start,
-                end: l.end,
-                minlen: 1,
-                style: EdgeStyle::default(),
-                on_cluster: [None; 2],
-            });
+            self.d.edges.push(Edge { from: w[0], to: w[1], label: l.label, line: l.line, start: l.start, end: l.end, minlen: 1, style: EdgeStyle::default(), on_cluster: [None; 2] });
         }
         Some(())
     }
@@ -228,14 +211,7 @@ impl Parser {
         if kind != Kind::Space && !it.id.is_empty() {
             self.ids.insert(it.id.clone(), i);
         }
-        self.d.blocks.push(Block {
-            id: it.id,
-            label,
-            shape: it.shape.unwrap_or(NodeShape::Rect),
-            span: it.span,
-            kind,
-            style: NodeStyle::default(),
-        });
+        self.d.blocks.push(Block { id: it.id, label, shape: it.shape.unwrap_or(NodeShape::Rect), span: it.span, kind, style: NodeStyle::default() });
         let g = self.group();
         if let Kind::Group { children, .. } = &mut self.d.blocks[g].kind {
             children.push(i);
@@ -339,10 +315,7 @@ impl Layout<'_> {
                     height += tall;
                 }
                 let pad = Self::pad(i);
-                [
-                    cols as f32 * cell + (cols as f32 - 1.0) * GAP + 2.0 * pad,
-                    height + (rows.len() as f32 - 1.0).max(0.0) * self.row_gap + 2.0 * pad,
-                ]
+                [cols as f32 * cell + (cols as f32 - 1.0) * GAP + 2.0 * pad, height + (rows.len() as f32 - 1.0).max(0.0) * self.row_gap + 2.0 * pad]
             }
         };
         self.natural[i] = size;
@@ -385,13 +358,7 @@ impl Layout<'_> {
 
 pub(crate) fn draw(d: &BlockDiagram, paint: &DiagramStyle) -> Option<Scene> {
     let n = d.blocks.len();
-    let mut l = Layout {
-        d,
-        labels: d.blocks.iter().map(|b| measure_wrap(&b.label, paint.font, 180.0)).collect(),
-        natural: vec![[0.0; 2]; n],
-        rects: vec![[0.0; 4]; n],
-        row_gap: if d.edges.is_empty() { GAP } else { EDGE_GAP },
-    };
+    let mut l = Layout { d, labels: d.blocks.iter().map(|b| measure_wrap(&b.label, paint.font, 180.0)).collect(), natural: vec![[0.0; 2]; n], rects: vec![[0.0; 4]; n], row_gap: if d.edges.is_empty() { GAP } else { EDGE_GAP } };
     let [w, h] = l.measure(0);
     l.place(0, [0.0, 0.0, w, h]);
     let mut c = Canvas::default();
@@ -406,23 +373,16 @@ pub(crate) fn draw(d: &BlockDiagram, paint: &DiagramStyle) -> Option<Scene> {
     let edge_font = crate::chart::small(paint);
     for e in &d.edges {
         let ((ca, sa), (cb, sb)) = (l.frame(e.from), l.frame(e.to));
-        let outline =
-            |i: usize| if matches!(d.blocks[i].kind, Kind::Node) { d.blocks[i].shape } else { NodeShape::Rect };
+        let outline = |i: usize| if matches!(d.blocks[i].kind, Kind::Node) { d.blocks[i].shape } else { NodeShape::Rect };
         let (pa, pb) = (boundary(outline(e.from), ca, sa, cb), boundary(outline(e.to), cb, sb, ca));
         let u = unit(pa, pb);
-        let (a, b) = (
-            [pa[0] + u[0] * inset(e.start), pa[1] + u[1] * inset(e.start)],
-            [pb[0] - u[0] * inset(e.end), pb[1] - u[1] * inset(e.end)],
-        );
+        let (a, b) = ([pa[0] + u[0] * inset(e.start), pa[1] + u[1] * inset(e.start)], [pb[0] - u[0] * inset(e.end), pb[1] - u[1] * inset(e.end)]);
         connector(&mut c, &[vec![a, b]], [(pa, [-u[0], -u[1]]), (pb, u)], e, paint);
         if let Some(text) = &e.label {
             let m = measure_wrap(text, edge_font, 160.0);
             let mid = [(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0];
             let s = label_box(&m);
-            c.fill(
-                rounded_rect(mid[0] - s[0] / 2.0, mid[1] - s[1] / 2.0, mid[0] + s[0] / 2.0, mid[1] + s[1] / 2.0, 4.0),
-                paint.surface,
-            );
+            c.fill(rounded_rect(mid[0] - s[0] / 2.0, mid[1] - s[1] / 2.0, mid[0] + s[0] / 2.0, mid[1] + s[1] / 2.0, 4.0), paint.surface);
             c.label(&m, mid, edge_font, paint.text, Align::Center);
         }
     }
@@ -450,15 +410,7 @@ fn arrow(p: Point, ctr: [f32; 2], size: [f32; 2]) -> Vec<[f32; 2]> {
     let shaft = ht * 0.62;
     let both = matches!(p, Point::X | Point::Y);
     let back = if both { -hl + head } else { -hl };
-    let mut pts = vec![
-        [back, -shaft],
-        [hl - head, -shaft],
-        [hl - head, -ht],
-        [hl, 0.0],
-        [hl - head, ht],
-        [hl - head, shaft],
-        [back, shaft],
-    ];
+    let mut pts = vec![[back, -shaft], [hl - head, -shaft], [hl - head, -ht], [hl, 0.0], [hl - head, ht], [hl - head, shaft], [back, shaft]];
     if both {
         pts.extend([[back, ht], [-hl, 0.0], [back, -ht]]);
     }

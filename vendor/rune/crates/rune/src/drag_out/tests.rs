@@ -24,13 +24,45 @@ fn a_drag_item_collects_files_image_and_text() {
 #[test]
 fn a_drag_offers_copy_unless_told_otherwise() {
     let item = DragItem::new();
-    assert!(item.offers(DragOperation::Copy) && !item.offers(DragOperation::Move) && !item.offers(DragOperation::Link));
+    assert!(
+        item.offers(DragOperation::Copy)
+            && !item.offers(DragOperation::Move)
+            && !item.offers(DragOperation::Link)
+            && !item.offers(DragOperation::Ask)
+    );
     let item = DragItem::new().allow_move();
     assert!(item.offers(DragOperation::Copy) && item.offers(DragOperation::Move));
     let item = DragItem::new().operation(DragOperation::Move);
     assert!(!item.offers(DragOperation::Copy) && item.offers(DragOperation::Move) && item.allows_move());
     let item = DragItem::new().operation(DragOperation::Link).allow(DragOperation::Copy);
     assert!(item.offers(DragOperation::Copy) && item.offers(DragOperation::Link) && !item.offers(DragOperation::Move));
+    let item = DragItem::new().allow_move().allow(DragOperation::Ask);
+    assert!(item.offers(DragOperation::Ask));
+    assert_eq!(item.operations(), DragOperations::COPY | DragOperations::MOVE | DragOperations::ASK);
+    let ask_only = DragItem::new().operation(DragOperation::Ask);
+    assert_eq!(ask_only.operations(), DragOperations::ASK);
+    assert!(ask_only.offers(DragOperation::Ask) && !ask_only.offers(DragOperation::Copy));
+}
+
+#[test]
+fn drag_operations_ask_bitmask_and_resolve_behave_cleanly() {
+    assert!(!DragOperations::ASK.is_empty());
+    assert!(DragOperations::ASK.contains(DragOperation::Ask));
+    assert!(!DragOperations::ALL.contains(DragOperation::Ask));
+    assert_eq!(DragOperations::from(DragOperation::Ask), DragOperations::ASK);
+    assert_eq!(
+        (DragOperations::COPY | DragOperations::ASK).intersection(DragOperations::ASK),
+        DragOperations::ASK,
+    );
+    assert_eq!(DragOperations::ASK.resolve(crate::Mods::default()), Some(DragOperation::Ask));
+    assert_eq!(
+        (DragOperations::COPY | DragOperations::ASK).resolve(crate::Mods::default()),
+        Some(DragOperation::Copy),
+    );
+    assert_eq!(
+        (DragOperations::MOVE | DragOperations::ASK).resolve(crate::Mods { shift: true, ..crate::Mods::default() }),
+        Some(DragOperation::Move),
+    );
 }
 
 #[test]
@@ -38,27 +70,11 @@ fn drag_image_frames_start_over_the_element_or_under_the_pointer() {
     let rect = [20.0, 40.0, 200.0, 32.0];
     let press = (50.0, 60.0);
     let image = DragImage::rgba(1, 1, &[0; 4]).unwrap();
-    assert_eq!(
-        image.frame(rect, press, (64.0, 64.0)),
-        [18.0, 28.0, 64.0, 64.0],
-        "a supplied picture is centred under the press"
-    );
+    assert_eq!(image.frame(rect, press, (64.0, 64.0)), [18.0, 28.0, 64.0, 64.0], "a supplied picture is centred under the press");
     assert_eq!(image.clone().size(10.0, 20.0).frame(rect, press, (64.0, 64.0)), [45.0, 50.0, 10.0, 20.0]);
-    assert_eq!(
-        image.clone().over_element().frame(rect, press, (64.0, 64.0)),
-        rect,
-        "over_element fills the element's bounds"
-    );
-    assert_eq!(
-        image.clone().size(10.0, 12.0).over_element().frame(rect, press, (64.0, 64.0)),
-        [20.0, 40.0, 10.0, 12.0],
-        "an explicit size wins"
-    );
-    assert_eq!(
-        image.over_element().frame([5.0, 5.0, 0.0, 0.0], press, (1.0, 1.0)),
-        [5.0, 5.0, 1.0, 1.0],
-        "never an empty frame"
-    );
+    assert_eq!(image.clone().over_element().frame(rect, press, (64.0, 64.0)), rect, "over_element fills the element's bounds");
+    assert_eq!(image.clone().size(10.0, 12.0).over_element().frame(rect, press, (64.0, 64.0)), [20.0, 40.0, 10.0, 12.0], "an explicit size wins");
+    assert_eq!(image.over_element().frame([5.0, 5.0, 0.0, 0.0], press, (1.0, 1.0)), [5.0, 5.0, 1.0, 1.0], "never an empty frame");
 }
 
 #[test]
@@ -70,8 +86,7 @@ fn the_snapshot_frame_is_its_pixel_aligned_crop() {
 
 #[test]
 fn an_opaque_backing_fills_transparent_pixels_and_keeps_opaque_ones() {
-    let image =
-        DragImage::rgba(3, 1, &[255, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 128]).unwrap().size(3.0, 1.0).over_element();
+    let image = DragImage::rgba(3, 1, &[255, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 128]).unwrap().size(3.0, 1.0).over_element();
     let flat = image.over(Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }).unwrap();
     assert_eq!((flat.points(), flat.placement), (Some((3.0, 1.0)), Placement::Element), "size and placement survive");
     let rgba = image::load_from_memory(flat.png_data()).unwrap().to_rgba8();
@@ -79,10 +94,7 @@ fn an_opaque_backing_fills_transparent_pixels_and_keeps_opaque_ones() {
     assert_eq!(rgba.get_pixel(1, 0).0, [0, 0, 255, 255]);
     let half = rgba.get_pixel(2, 0).0;
     assert_eq!(half[3], 255);
-    assert!(
-        half[0] == half[1] && half[0] > 150 && half[2] == 255,
-        "half white over blue, mixed in linear light: {half:?}"
-    );
+    assert!(half[0] == half[1] && half[0] > 150 && half[2] == 255, "half white over blue, mixed in linear light: {half:?}");
 }
 
 #[test]
@@ -138,12 +150,7 @@ fn readback_unpremultiplies_and_swaps_bgra() {
         to_straight_rgba(&mut from_bgra, true, true);
         assert_eq!(from_rgba, from_bgra);
         for c in 0..3 {
-            assert!(
-                from_rgba[c].abs_diff(straight[c]) <= 2,
-                "srgb alpha {a_u8} ch {c}: got {} expected {}",
-                from_rgba[c],
-                straight[c]
-            );
+            assert!(from_rgba[c].abs_diff(straight[c]) <= 2, "srgb alpha {a_u8} ch {c}: got {} expected {}", from_rgba[c], straight[c]);
         }
         assert_eq!(from_rgba[3], a_u8);
 
@@ -157,12 +164,7 @@ fn readback_unpremultiplies_and_swaps_bgra() {
         let mut from_unorm = [unorm_rgba[2], unorm_rgba[1], unorm_rgba[0], unorm_rgba[3]];
         to_straight_rgba(&mut from_unorm, true, false);
         for c in 0..3 {
-            assert!(
-                from_unorm[c].abs_diff(straight[c]) <= 2,
-                "unorm alpha {a_u8} ch {c}: got {} expected {}",
-                from_unorm[c],
-                straight[c]
-            );
+            assert!(from_unorm[c].abs_diff(straight[c]) <= 2, "unorm alpha {a_u8} ch {c}: got {} expected {}", from_unorm[c], straight[c]);
         }
         assert_eq!(from_unorm[3], a_u8);
     }
@@ -183,15 +185,12 @@ fn custom_data_preserves_order_and_replaces_in_place() {
     assert!(!item.is_empty());
     let entries: Vec<(&str, &[u8])> = item.custom_data().collect();
     assert_eq!(item.custom_data().len(), 4);
-    assert_eq!(
-        entries,
-        [
-            ("text/uri-list", b"sftp://host/a.txt\r\n".as_slice()),
-            ("x-special/gnome-copied-files", b"cut\nsftp://host/a.txt".as_slice()),
-            ("application/x-kde-cutselection", b"0".as_slice()),
-            ("application/x-app-drag-id", b"id-1".as_slice()),
-        ]
-    );
+    assert_eq!(entries, [
+        ("text/uri-list", b"sftp://host/a.txt\r\n".as_slice()),
+        ("x-special/gnome-copied-files", b"cut\nsftp://host/a.txt".as_slice()),
+        ("application/x-kde-cutselection", b"0".as_slice()),
+        ("application/x-app-drag-id", b"id-1".as_slice()),
+    ]);
     assert_eq!(item.data_for("x-special/gnome-copied-files"), Some(b"cut\nsftp://host/a.txt".as_slice()));
     assert_eq!(item.data_for("text/plain"), None);
 
@@ -220,7 +219,9 @@ fn custom_data_validates_mime_strings() {
     assert!(item.is_empty(), "all invalid MIME entries must be ignored");
     assert_eq!(item.custom_data().len(), 0);
 
-    let ok = DragItem::new().data(&max_ok, b"ok".as_slice()).data("text/plain; charset=utf-8", b"hello".as_slice());
+    let ok = DragItem::new()
+        .data(&max_ok, b"ok".as_slice())
+        .data("text/plain; charset=utf-8", b"hello".as_slice());
     assert_eq!(ok.custom_data().len(), 2);
     assert_eq!(ok.data_for(&max_ok), Some(b"ok".as_slice()));
     assert_eq!(ok.data_for("text/plain; charset=utf-8"), Some(b"hello".as_slice()));
@@ -287,8 +288,10 @@ fn snapshot_unpremultiplies_correctly_on_srgb_and_unorm_targets() {
     let Some(gpu) = Gpu::test_headless() else { return };
     let expected_rgb = [0.25_f32, 0.5, 0.125].map(|v| (srgb_encode(v) * 255.0).round() as u8);
     let expected_a = (0.5_f32 * 255.0).round() as u8;
-    for (format, srgb_blend) in [(wgpu::TextureFormat::Bgra8UnormSrgb, false), (wgpu::TextureFormat::Bgra8Unorm, true)]
-    {
+    for (format, srgb_blend) in [
+        (wgpu::TextureFormat::Bgra8UnormSrgb, false),
+        (wgpu::TextureFormat::Bgra8Unorm, true),
+    ] {
         let mut renderer = Renderer::new(&gpu.device, format);
         renderer.set_srgb_blend(srgb_blend);
         let color = Color { r: 0.25, g: 0.5, b: 0.125, a: 0.5 };
@@ -312,8 +315,7 @@ fn snapshot_unpremultiplies_correctly_on_srgb_and_unorm_targets() {
             assert!(
                 px[c].abs_diff(expected_rgb[c]) <= 2,
                 "{format:?}: channel {c} got {}, expected {} (pixel {px:?})",
-                px[c],
-                expected_rgb[c],
+                px[c], expected_rgb[c],
             );
         }
         assert!(px[3].abs_diff(expected_a) <= 1, "{format:?}: alpha got {}, expected {expected_a}", px[3]);
@@ -327,8 +329,14 @@ fn encode_png_stored_roundtrips_small_and_multiblock_rgba_images() {
     assert!(encode_png_stored(2, 2, &[0; 12]).is_none());
 
     // Small image covering transparent, semi-transparent, and opaque pixels.
-    let small: Vec<u8> =
-        vec![255, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255, 12, 34, 56, 200, 90, 120, 150, 255, 200, 100, 50, 1];
+    let small: Vec<u8> = vec![
+        255, 0, 0, 0,
+        0, 255, 0, 128,
+        0, 0, 255, 255,
+        12, 34, 56, 200,
+        90, 120, 150, 255,
+        200, 100, 50, 1,
+    ];
     let bytes = encode_png_stored(3, 2, &small).expect("encode 3x2 stored PNG");
     let decoded = crate::image::png_rgba8(&bytes).expect("decode 3x2 stored PNG");
     assert_eq!(decoded.dimensions(), (3, 2));
@@ -365,12 +373,108 @@ fn on_image_gets_the_items_own_picture_else_the_snapshot() {
     item.image_shown(Some(&DragImage::png(vec![2])));
     item.image_shown(None);
     item.clone().image(DragImage::png(vec![1])).image_shown(Some(&DragImage::png(vec![2])));
-    assert_eq!(
-        *seen.lock().unwrap(),
-        [vec![2], vec![1]],
-        "the snapshot, nothing without one, then the item's own picture"
-    );
+    assert_eq!(*seen.lock().unwrap(), [vec![2], vec![1]], "the snapshot, nothing without one, then the item's own picture");
     DragItem::new().image_shown(Some(&DragImage::png(vec![3])));
     assert_eq!(seen.lock().unwrap().len(), 2, "an item without on_image hands nothing on");
     assert_eq!(item.clone(), item, "items holding the same callback compare equal");
+}
+
+#[test]
+fn prepare_image_delivers_snapshot_or_custom_image_to_on_image_cross_platform() {
+    use std::sync::Mutex;
+    let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+
+    // Without a GPU source, a custom image still triggers on_image; no custom image skips it.
+    let sink = seen.clone();
+    let custom_png = DragImage::rgba(2, 2, &[255, 0, 0, 255].repeat(4)).unwrap();
+    let with_custom = DragItem::new()
+        .text("row")
+        .image(custom_png.clone())
+        .on_image(move |img| sink.lock().unwrap().push(img.png_data().to_vec()));
+    let got_snap = start::capture_and_notify(&with_custom, [0.0; 4], [0.0, 0.0, 8.0, 8.0], None);
+    assert!(got_snap.is_none());
+    assert_eq!(*seen.lock().unwrap(), [custom_png.png_data().to_vec()]);
+
+    let sink = seen.clone();
+    let no_img = DragItem::new()
+        .text("row")
+        .on_image(move |img| sink.lock().unwrap().push(img.png_data().to_vec()));
+    let got_snap = start::capture_and_notify(&no_img, [0.0; 4], [0.0, 0.0, 8.0, 8.0], None);
+    assert!(got_snap.is_none());
+    assert_eq!(seen.lock().unwrap().len(), 1, "without snapshot or custom image, on_image is not called");
+
+    // With a headless GPU, capture_and_notify renders the element snapshot and delivers it to on_image.
+    use crate::render::{Gpu, Instance, KIND_RECT, NO_CLIP, Renderer};
+    let Some(gpu) = Gpu::test_headless() else { return };
+    let mut renderer = Renderer::new(&gpu.device, wgpu::TextureFormat::Bgra8UnormSrgb);
+    let inst = Instance {
+        rect: [0.0, 0.0, 8.0, 8.0],
+        radii: [0.0; 4],
+        fill: Color::WHITE.premul(1.0),
+        border: [0.0; 4],
+        params: [0.0, KIND_RECT, 0.0, 1.0],
+        uv: [0.0; 4],
+        clip: NO_CLIP,
+        fade: [0; 4],
+    };
+    let mut atlas = crate::text::Atlas::new();
+    renderer.prepare_ui(&gpu.device, &gpu.queue, &mut atlas, &[inst], (8, 8));
+    let source = SnapshotSource { gpu: &gpu, renderer: &renderer, size: (8, 8), scale: 1.0 };
+    let shot = start::capture_and_notify(&no_img, [0.0; 4], [0.0, 0.0, 8.0, 8.0], Some(source))
+        .expect("headless snapshot");
+    let log = seen.lock().unwrap();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[1], shot.png_data());
+    let decoded = crate::image::png_rgba8(&log[1]).expect("valid snapshot png");
+    assert_eq!(decoded.dimensions(), (8, 8));
+}
+
+#[cfg(target_os = "macos")]
+fn start_nowhere() -> DragOutStart {
+    DragOutStart { path: "row".into(), item: DragItem::new().text("hi"), rect: [0.0; 4], bounds: [0.0; 4], press: (0.0, 0.0) }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn drag_out_begin_that_cannot_start_reports_cancelled_once() {
+    use std::{cell::RefCell, rc::Rc};
+    let log: Rc<RefCell<Vec<DragOutcome>>> = Rc::default();
+    let sink = log.clone();
+    // Off the main thread, or with no content view on it, the session can't start.
+    macos::begin_in(|| None, start_nowhere(), None, Box::new(move |o| sink.borrow_mut().push(o)));
+    assert_eq!(*log.borrow(), [DragOutcome::Cancelled]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn drag_out_begin_early_return_contains_a_panicking_end_callback() {
+    // `begin` runs inside winit's `mouseDragged:`; an unwind out of it aborts the app.
+    let unwound = std::panic::catch_unwind(|| {
+        macos::begin_in(|| None, start_nowhere(), None, Box::new(|_| panic!("boom")));
+    });
+    assert!(unwound.is_ok(), "the end callback's panic is caught inside begin");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn supported_overlay_reflects_desktop_platforms_and_backing_capabilities() {
+    let expected = cfg!(any(
+        target_os = "macos",
+        target_os = "windows",
+        all(unix, not(target_os = "ios"), not(target_os = "android")),
+    ));
+    assert_eq!(supported_overlay(), expected);
+
+    // XWayland overlays and Wayland toplevel fallbacks always keep drag_out disabled.
+    assert!(!supported_overlay_backing(false, true, false));
+    assert!(!supported_overlay_backing(false, false, true));
+
+    // Wayland layer-shell overlays support drag_out on desktop Unix (and macOS/Windows ignore the flag).
+    assert_eq!(supported_overlay_backing(true, false, false), expected);
+
+    // Window-backed X11 overlays require the x11 feature on desktop Unix.
+    let expected_window = cfg!(any(target_os = "macos", target_os = "windows"))
+        || (cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))
+            && cfg!(x11));
+    assert_eq!(supported_overlay_backing(false, false, false), expected_window);
 }

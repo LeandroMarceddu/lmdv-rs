@@ -1,9 +1,9 @@
 use std::error::Error;
 
 use crate::{
-    DiagramStyle, Hover, MAX_DEPTH, MAX_ITEMS_CEILING, MermaidError, prepare_drawing, render, render_drawing,
-    render_svg, render_svg_bare, render_with_hover, try_prepare_drawing, try_render, try_render_drawing,
-    try_render_svg, try_render_svg_bare, try_render_with_hover,
+    DiagramStyle, Hover, MAX_DEPTH, MAX_ITEMS_CEILING, MermaidError, prepare_drawing, render,
+    render_drawing, render_svg, render_svg_bare, render_with_hover, try_prepare_drawing,
+    try_render, try_render_drawing, try_render_svg, try_render_svg_bare, try_render_with_hover,
 };
 
 fn assert_error_trait(err: &MermaidError) -> &dyn Error {
@@ -54,10 +54,7 @@ fn item_participant_member_and_attribute_limits_report_exact_reason() {
         many_people.push_str(&format!("  participant P{i}\n"));
     }
     let err = try_render_svg(&many_people, &def).unwrap_err();
-    assert_eq!(
-        err,
-        MermaidError::ItemLimitExceeded { diagram: "sequenceDiagram".into(), limit: 40, kind: "participants" }
-    );
+    assert_eq!(err, MermaidError::ItemLimitExceeded { diagram: "sequenceDiagram".into(), limit: 40, kind: "participants" });
     assert!(err.to_string().contains("40 participants"));
 
     // Sequence event item limit
@@ -98,15 +95,13 @@ fn depth_limits_return_depth_limit_exceeded() {
     assert_eq!(err, MermaidError::DepthLimitExceeded { diagram: "graph".into(), limit: MAX_DEPTH });
     assert_eq!(err.to_string(), format!("graph diagram exceeds maximum nesting depth of {MAX_DEPTH}"));
 
-    let state_deep =
-        format!("stateDiagram-v2\n{}A\n{}", "state S {\n".repeat(MAX_DEPTH + 1), "}\n".repeat(MAX_DEPTH + 1));
+    let state_deep = format!("stateDiagram-v2\n{}A\n{}", "state S {\n".repeat(MAX_DEPTH + 1), "}\n".repeat(MAX_DEPTH + 1));
     assert_eq!(
         try_render_svg(&state_deep, &high).unwrap_err(),
         MermaidError::DepthLimitExceeded { diagram: "stateDiagram-v2".into(), limit: MAX_DEPTH }
     );
 
-    let seq_deep =
-        format!("sequenceDiagram\n{}A->>B: hi\n{}", "loop x\n".repeat(MAX_DEPTH + 1), "end\n".repeat(MAX_DEPTH + 1));
+    let seq_deep = format!("sequenceDiagram\n{}A->>B: hi\n{}", "loop x\n".repeat(MAX_DEPTH + 1), "end\n".repeat(MAX_DEPTH + 1));
     assert_eq!(
         try_render_svg(&seq_deep, &high).unwrap_err(),
         MermaidError::DepthLimitExceeded { diagram: "sequenceDiagram".into(), limit: MAX_DEPTH }
@@ -118,11 +113,7 @@ fn depth_limits_return_depth_limit_exceeded() {
         MermaidError::DepthLimitExceeded { diagram: "block-beta".into(), limit: MAX_DEPTH }
     );
 
-    let c4_deep = format!(
-        "C4Context\n{}Person(u, \"U\")\n{}",
-        "Boundary(b, \"B\") {\n".repeat(MAX_DEPTH + 1),
-        "}\n".repeat(MAX_DEPTH + 1)
-    );
+    let c4_deep = format!("C4Context\n{}Person(u, \"U\")\n{}", "Boundary(b, \"B\") {\n".repeat(MAX_DEPTH + 1), "}\n".repeat(MAX_DEPTH + 1));
     assert_eq!(
         try_render_svg(&c4_deep, &high).unwrap_err(),
         MermaidError::DepthLimitExceeded { diagram: "C4Context".into(), limit: MAX_DEPTH }
@@ -196,7 +187,11 @@ fn no_items_reports_metadata_only_and_first_unrecognized_statement_with_line_num
         let err = try_render_svg(src, &style).unwrap_err();
         assert_eq!(
             err,
-            MermaidError::NoItems { diagram: diagram.into(), line: Some(line), statement: Some(stmt.into()) },
+            MermaidError::NoItems {
+                diagram: diagram.into(),
+                line: Some(line),
+                statement: Some(stmt.into()),
+            },
             "source: {src:?}"
         );
     }

@@ -43,16 +43,16 @@ impl State {
                 version: format!("v2.{}.{}", i % 9, (i * 3) % 14),
                 line1: format!("Offscreen tile cache node {i:02} rasterizes glyphs and borders once."),
                 line2: format!("Ancestor live_offset and live_scale composite without reshaping ({i} shards)."),
-                line3: format!(
-                    "Latency p50 {:.2}ms · p99 {:.2}ms · throughput {}k ops/s",
-                    0.42 + (i as f32) * 0.03,
-                    1.15 + (i as f32) * 0.05,
-                    120 + i * 7
-                ),
+                line3: format!("Latency p50 {:.2}ms · p99 {:.2}ms · throughput {}k ops/s", 0.42 + (i as f32) * 0.03, 1.15 + (i as f32) * 0.05, 120 + i * 7),
                 footer: format!("region-us-east-{} · replica {} · 120 Hz", (i % 4) + 1, (i % 3) + 1),
             })
             .collect();
-        State { cached, pan: Live::new([0.0, 0.0]), zoom: Live::new(1.0), cards }
+        State {
+            cached,
+            pan: Live::new([0.0, 0.0]),
+            zoom: Live::new(1.0),
+            cards,
+        }
     }
 }
 
@@ -121,13 +121,34 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .h_full()
         .fill(BG)
         .padding(32.0)
-        .child(el().key("canvas").size(1200.0, 740.0).live_offset(&s.pan).live_scale(&s.zoom).child(grid))
+        .child(
+            el().key("canvas")
+                .size(1200.0, 740.0)
+                .live_offset(&s.pan)
+                .live_scale(&s.zoom)
+                .child(grid),
+        )
 }
 
-const METRICS: &[&str] =
-    &["cpu_ms", "paint_ms", "encode_ms", "instances", "extra_passes", "targets", "cache_kb", "allocations"];
+const METRICS: &[&str] = &[
+    "cpu_ms",
+    "paint_ms",
+    "encode_ms",
+    "instances",
+    "extra_passes",
+    "targets",
+    "cache_kb",
+    "allocations",
+];
 
-fn run_sample(gpu: &Gpu, out: &Offscreen, cached: bool, case: &str, cards: usize, frames: usize) -> Vec<f64> {
+fn run_sample(
+    gpu: &Gpu,
+    out: &Offscreen,
+    cached: bool,
+    case: &str,
+    cards: usize,
+    frames: usize,
+) -> Vec<f64> {
     let mut text = TextSystem::default();
     for sz in [10.0, 11.0, 13.0] {
         text.layout_rich("Warm benchmark fonts 0123456789", &[], TextStyle::new(sz, 400.0), 2.0, None);
@@ -231,8 +252,10 @@ fn main() {
     let out = Offscreen::new(&gpu.device, (SIZE.0 * 2.0) as u32, (SIZE.1 * 2.0) as u32);
     for (mode, cached) in [("uncached", false), ("cached", true)] {
         for case in ["pan", "pan_zoom"] {
-            let rows: Vec<Vec<f64>> =
-                (0..=samples).map(|_| run_sample(&gpu, &out, cached, case, cards, frames)).skip(1).collect();
+            let rows: Vec<Vec<f64>> = (0..=samples)
+                .map(|_| run_sample(&gpu, &out, cached, case, cards, frames))
+                .skip(1)
+                .collect();
             for (m, name) in METRICS.iter().enumerate() {
                 let mut v: Vec<f64> = rows.iter().map(|r| r[m]).collect();
                 v.sort_by(f64::total_cmp);

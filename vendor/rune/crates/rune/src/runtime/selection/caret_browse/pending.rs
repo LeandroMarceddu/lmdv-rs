@@ -69,7 +69,10 @@ pub(crate) enum State {
     #[default]
     Idle,
     /// Scrolling `target.list_path` to mount `target.row_key` before landing.
-    Seeking { target: Target, hops: u8 },
+    Seeking {
+        target: Target,
+        hops: u8,
+    },
 }
 
 impl State {
@@ -114,7 +117,13 @@ pub(crate) enum Event {
 pub(crate) enum Effect {
     /// Scroll the virtual list's viewport to reveal `row_index` (or `page_y`) and remount its
     /// virtual window.
-    ScrollAndMount { list_path: String, row_index: usize, row_key: String, page_y: Option<f32>, down: bool },
+    ScrollAndMount {
+        list_path: String,
+        row_index: usize,
+        row_key: String,
+        page_y: Option<f32>,
+        down: bool,
+    },
     /// The target row is mounted and selectable: land the caret/selection on it now.
     Land(Target),
 }
@@ -122,7 +131,8 @@ pub(crate) enum Effect {
 fn scroll_effect(target: &Target) -> Effect {
     let (page_y, down) = match target.landing {
         Landing::PageAt { list_y, down, .. } => (Some(list_y), down),
-        Landing::Start | Landing::WordForward | Landing::TopAtX(_) => (None, true),
+        Landing::Start => (None, target.scan_dir >= 0),
+        Landing::WordForward | Landing::TopAtX(_) => (None, true),
         Landing::End | Landing::WordBackward | Landing::BottomAtX(_) => (None, false),
         Landing::ExactOffset { .. } => (None, target.scan_dir >= 0),
     };
@@ -159,9 +169,7 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 return Effects::one(Effect::Land(target));
             }
             if mounted && !has_selectable {
-                if *hops < MAX_SEEK_HOPS
-                    && let Some((ni, nk)) = next_in_scan
-                {
+                if *hops < MAX_SEEK_HOPS && let Some((ni, nk)) = next_in_scan {
                     *hops += 1;
                     target.row_index = ni;
                     target.row_key = nk;
@@ -212,27 +220,21 @@ mod tests {
         let t = target(50, "r50", 1);
         let effs = step(&mut st, Event::Request(t.clone()));
         assert!(st.is_seeking());
-        assert_eq!(
-            effs.into_iter().collect::<Vec<_>>(),
-            vec![Effect::ScrollAndMount {
-                list_path: "#0/doc/list".into(),
-                row_index: 50,
-                row_key: "r50".into(),
-                page_y: None,
-                down: true,
-            }]
-        );
+        assert_eq!(effs.into_iter().collect::<Vec<_>>(), vec![Effect::ScrollAndMount {
+            list_path: "#0/doc/list".into(),
+            row_index: 50,
+            row_key: "r50".into(),
+            page_y: None,
+            down: true,
+        }]);
 
-        let effs = step(
-            &mut st,
-            Event::Check {
-                host_valid: true,
-                current_index: Some(50),
-                mounted: true,
-                has_selectable: true,
-                next_in_scan: None,
-            },
-        );
+        let effs = step(&mut st, Event::Check {
+            host_valid: true,
+            current_index: Some(50),
+            mounted: true,
+            has_selectable: true,
+            next_in_scan: None,
+        });
         assert_eq!(st, State::Idle);
         assert_eq!(effs.into_iter().collect::<Vec<_>>(), vec![Effect::Land(t)]);
     }
@@ -241,55 +243,43 @@ mod tests {
     fn skips_non_selectable_row_and_cancels_on_deleted_row_or_hop_limit() {
         let mut st = State::Idle;
         let _ = step(&mut st, Event::Request(target(10, "r10", 1)));
-        let effs = step(
-            &mut st,
-            Event::Check {
-                host_valid: true,
-                current_index: Some(10),
-                mounted: true,
-                has_selectable: false,
-                next_in_scan: Some((11, "r11".into())),
-            },
-        );
+        let effs = step(&mut st, Event::Check {
+            host_valid: true,
+            current_index: Some(10),
+            mounted: true,
+            has_selectable: false,
+            next_in_scan: Some((11, "r11".into())),
+        });
         assert!(st.is_seeking());
-        assert_eq!(
-            effs.into_iter().collect::<Vec<_>>(),
-            vec![Effect::ScrollAndMount {
-                list_path: "#0/doc/list".into(),
-                row_index: 11,
-                row_key: "r11".into(),
-                page_y: None,
-                down: true,
-            }]
-        );
+        assert_eq!(effs.into_iter().collect::<Vec<_>>(), vec![Effect::ScrollAndMount {
+            list_path: "#0/doc/list".into(),
+            row_index: 11,
+            row_key: "r11".into(),
+            page_y: None,
+            down: true,
+        }]);
 
         // Deleted row drops cleanly to Idle.
-        let effs = step(
-            &mut st,
-            Event::Check {
-                host_valid: true,
-                current_index: None,
-                mounted: false,
-                has_selectable: false,
-                next_in_scan: None,
-            },
-        );
+        let effs = step(&mut st, Event::Check {
+            host_valid: true,
+            current_index: None,
+            mounted: false,
+            has_selectable: false,
+            next_in_scan: None,
+        });
         assert_eq!(st, State::Idle);
         assert!(effs.is_empty());
 
         // Bounded hops never loop forever.
         let _ = step(&mut st, Event::Request(target(99, "r99", 1)));
         for _ in 0..=MAX_SEEK_HOPS {
-            let _ = step(
-                &mut st,
-                Event::Check {
-                    host_valid: true,
-                    current_index: Some(99),
-                    mounted: false,
-                    has_selectable: false,
-                    next_in_scan: None,
-                },
-            );
+            let _ = step(&mut st, Event::Check {
+                host_valid: true,
+                current_index: Some(99),
+                mounted: false,
+                has_selectable: false,
+                next_in_scan: None,
+            });
         }
         assert_eq!(st, State::Idle);
     }

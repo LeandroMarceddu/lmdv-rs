@@ -15,9 +15,7 @@ const RUNS: usize = 9;
 
 // Standalone benchmark for rune-motion (which has no Rune dependencies).
 #[allow(clippy::disallowed_methods)]
-fn now() -> Instant {
-    Instant::now()
-}
+fn now() -> Instant { Instant::now() }
 
 fn best(v: Vec<f64>) -> f64 {
     v.into_iter().fold(f64::INFINITY, f64::min)
@@ -109,11 +107,7 @@ fn main() {
             runs.push(t0.elapsed().as_nanos() as f64 / (FRAMES * n) as f64);
         }
         let ns = best(runs);
-        println!(
-            "{:<44} {n:>7} nodes   {ns:>7.2} ns/node   {:>7.3} ms/frame",
-            "scene: layout reflow → Presented",
-            ns * n as f64 / 1e6
-        );
+        println!("{:<44} {n:>7} nodes   {ns:>7.2} ns/node   {:>7.3} ms/frame", "scene: layout reflow → Presented", ns * n as f64 / 1e6);
     }
 
     // Raw closed-form sample, no store.

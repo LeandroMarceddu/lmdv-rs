@@ -10,8 +10,8 @@
 
 use rune::tok::{self, radius, space, type_};
 use rune::{
-    AppSpec, Color, Cursor, CursorImage, Cx, El, LineCap, Phase, PointerButton, PointerPress, Shape, canvas, col, el,
-    row, text,
+    AppSpec, Color, Cursor, CursorImage, Cx, El, LineCap, Phase, PointerButton, PointerPress,
+    Shape, canvas, col, el, row, text,
 };
 
 /// 64×64 px, so 32×32 pt, with the graphite tip at (2, 30) pt.
@@ -51,97 +51,53 @@ fn drawing(s: &State) -> Shape {
 }
 
 fn handle_chip(key: &'static str, label: &'static str, cursor: Cursor, t: &tok::Theme) -> El {
-    el().key(key)
-        .px(space::S2)
-        .h(26.0)
-        .center()
-        .radius(radius::SM)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .hover(t.hover)
-        .hit()
-        .cursor(cursor)
+    el().key(key).px(space::S2).h(26.0).center().radius(radius::SM)
+        .fill(t.card).border(1.0, t.card_border).hover(t.hover).hit().cursor(cursor)
         .child(text(label).font(type_::LABEL).color(t.text_secondary))
 }
 
 fn crop_handles(t: &tok::Theme) -> El {
     let dot = |key: &'static str, x: f32, y: f32, cursor: Cursor| {
-        el().key(key)
-            .size(14.0, 14.0)
-            .radius(3.0)
-            .fill(Color::WHITE)
-            .border(1.5, INK)
-            .hover(t.hover)
-            .hit()
-            .cursor(cursor)
-            .absolute(x, y)
+        el().key(key).size(14.0, 14.0).radius(3.0).fill(Color::WHITE).border(1.5, INK)
+            .hover(t.hover).hit().cursor(cursor).absolute(x, y)
     };
     let (w, h) = (260.0, 170.0);
-    let limits = row()
-        .gap(space::S2)
-        .items_center()
+    let limits = row().gap(space::S2).items_center()
         .child(handle_chip("handle-n", "N", Cursor::ResizeN, t))
         .child(handle_chip("handle-e", "E", Cursor::ResizeE, t))
         .child(handle_chip("handle-s", "S", Cursor::ResizeS, t))
         .child(handle_chip("handle-w", "W", Cursor::ResizeW, t))
         .child(handle_chip("handle-alias", "Alias", Cursor::Alias, t))
         .child(handle_chip("handle-copy", "Copy", Cursor::Copy, t));
-    col()
-        .w_full()
-        .grow(1.0)
-        .center()
-        .gap(space::S3)
-        .radius(radius::LG)
-        .fill(Color::WHITE)
-        .border(1.0, t.card_border)
-        .child(
-            el().size(w + 14.0, h + 14.0)
-                .child(
-                    el().size(w, h)
-                        .border(1.0, INK)
-                        .absolute(7.0, 7.0)
-                        .center()
-                        .child(text("Hover corners and edges").font(type_::BODY).color(t.text_secondary)),
-                )
-                .child(dot("crop-nw", 0.0, 0.0, Cursor::ResizeNwse))
-                .child(dot("crop-n", w * 0.5, 0.0, Cursor::ResizeNs))
-                .child(dot("crop-ne", w, 0.0, Cursor::ResizeNesw))
-                .child(dot("crop-e", w, h * 0.5, Cursor::ResizeEw))
-                .child(dot("crop-se", w, h, Cursor::ResizeNwse))
-                .child(dot("crop-s", w * 0.5, h, Cursor::ResizeNs))
-                .child(dot("crop-sw", 0.0, h, Cursor::ResizeNesw))
-                .child(dot("crop-w", 0.0, h * 0.5, Cursor::ResizeEw)),
-        )
+    col().w_full().grow(1.0).center().gap(space::S3).radius(radius::LG).fill(Color::WHITE).border(1.0, t.card_border)
+        .child(el().size(w + 14.0, h + 14.0)
+            .child(el().size(w, h).border(1.0, INK).absolute(7.0, 7.0).center()
+                .child(text("Hover corners and edges").font(type_::BODY).color(t.text_secondary)))
+            .child(dot("crop-nw", 0.0, 0.0, Cursor::ResizeNwse))
+            .child(dot("crop-n", w * 0.5, 0.0, Cursor::ResizeNs))
+            .child(dot("crop-ne", w, 0.0, Cursor::ResizeNesw))
+            .child(dot("crop-e", w, h * 0.5, Cursor::ResizeEw))
+            .child(dot("crop-se", w, h, Cursor::ResizeNwse))
+            .child(dot("crop-s", w * 0.5, h, Cursor::ResizeNs))
+            .child(dot("crop-sw", 0.0, h, Cursor::ResizeNesw))
+            .child(dot("crop-w", 0.0, h * 0.5, Cursor::ResizeEw)))
         .child(limits)
 }
 
 fn context_menu(at: PointerPress, t: &tok::Theme) -> El {
     let item = |key: &'static str, label: &'static str, action: fn(&mut State)| {
-        el().key(key)
-            .role("menuitem")
-            .w_full()
-            .h(28.0)
-            .px(space::S2)
-            .items_center()
-            .radius(radius::SM)
-            .hover(t.hover)
-            .cursor(Cursor::Pointer)
+        el().key(key).role("menuitem").w_full().h(28.0).px(space::S2).items_center()
+            .radius(radius::SM).hover(t.hover).cursor(Cursor::Pointer)
             .on_press(move |s: &mut State| {
                 action(s);
                 s.menu = None;
             })
             .child(text(label).font(type_::LABEL).color(t.text))
     };
-    col()
-        .key("canvas-menu")
-        .role("menu")
+    col().key("canvas-menu").role("menu")
         .absolute(at.x.min(410.0), at.y.min(340.0))
-        .w(136.0)
-        .padding(4.0)
-        .gap(2.0)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .w(136.0).padding(4.0).gap(2.0).radius(radius::MD)
+        .fill(t.card).border(1.0, t.card_border)
         .modal(true, |s: &mut State| s.menu = None)
         .child(item("menu-reset-pan", "Reset pan", |s| s.pan = [0.0, 0.0]))
         .child(item("menu-clear", "Clear strokes", |s| {
@@ -152,60 +108,32 @@ fn context_menu(at: PointerPress, t: &tok::Theme) -> El {
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(false);
-    let toggle = el()
-        .key("toggle-handles")
-        .role("button")
-        .label("Toggle resize handles")
-        .px(space::S2)
-        .h(26.0)
-        .center()
-        .radius(radius::SM)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .hover(t.hover)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
+    let toggle = el().key("toggle-handles").role("button").label("Toggle resize handles")
+        .px(space::S2).h(26.0).center().radius(radius::SM)
+        .fill(t.card).border(1.0, t.card_border).hover(t.hover).focusable(true).cursor(Cursor::Pointer)
         .on_press(|s: &mut State| s.show_handles = !s.show_handles)
         .child(text(if s.show_handles { "Draw" } else { "Crop handles" }).font(type_::LABEL).color(t.text));
-    let strip = row()
-        .gap(space::S2)
-        .items_center()
+    let strip = row().gap(space::S2).items_center()
         .child(handle_chip("handle-nwse", "NW–SE", Cursor::ResizeNwse, &t))
         .child(handle_chip("handle-nesw", "NE–SW", Cursor::ResizeNesw, &t))
         .child(handle_chip("handle-ew", "E–W", Cursor::ResizeEw, &t))
         .child(handle_chip("handle-ns", "N–S", Cursor::ResizeNs, &t))
         .child(toggle);
-    let header = row()
-        .w_full()
-        .items_center()
-        .gap(space::S3)
-        .child(
-            text(if s.show_handles { "Resize handles" } else { "Drag to draw" })
-                .font(type_::BODY)
-                .color(t.text_secondary)
-                .grow(1.0),
-        )
+    let header = row().w_full().items_center().gap(space::S3)
+        .child(text(if s.show_handles { "Resize handles" } else { "Drag to draw" })
+            .font(type_::BODY).color(t.text_secondary).grow(1.0))
         .child(strip);
     let hint = text(format!(
         "Right-drag pan ({:.0}, {:.0}) · Right-click menu · Back/Fwd undo/redo ({}/{}) · Middle reset",
-        s.pan[0],
-        s.pan[1],
-        s.strokes.len(),
-        s.redo.len(),
+        s.pan[0], s.pan[1], s.strokes.len(), s.redo.len(),
     ))
     .font(type_::LABEL)
     .color(t.text_secondary);
     let stage = if s.show_handles {
         crop_handles(&t)
     } else {
-        canvas(drawing(s))
-            .key("paper")
-            .w_full()
-            .grow(1.0)
-            .radius(radius::LG)
-            .fill(Color::WHITE)
-            .border(1.0, t.card_border)
-            .clip_rounded(radius::LG)
+        canvas(drawing(s)).key("paper").w_full().grow(1.0).radius(radius::LG)
+            .fill(Color::WHITE).border(1.0, t.card_border).clip_rounded(radius::LG)
             .cursor(Cursor::Image(PENCIL))
             .pointer_buttons([PointerButton::Secondary])
             .on_drag(|s: &mut State, d, tx| match tx.button() {
@@ -238,13 +166,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             })
             .on_secondary_press(|s: &mut State, p, _| s.menu = Some(p))
     };
-    let mut root = col()
-        .key("root")
-        .w_full()
-        .h_full()
-        .padding(space::S6)
-        .gap(space::S3)
-        .fill(t.bg)
+    let mut root = col().key("root").w_full().h_full().padding(space::S6).gap(space::S3).fill(t.bg)
         .on_button(|s: &mut State, btn, _| match btn {
             PointerButton::Back => {
                 if let Some(stroke) = s.strokes.pop() {
@@ -371,9 +293,7 @@ mod tests {
         let (tx, ty) = rt.find("toggle-handles").unwrap();
         rt.pointer_down(tx, ty);
         rt.pointer_up(tx, ty);
-        for _ in 0..30 {
-            rt.frame(1.0 / 60.0);
-        }
+        for _ in 0..30 { rt.frame(1.0 / 60.0); }
         for (key, expected) in [
             ("crop-nw", Cursor::ResizeNwse),
             ("crop-se", Cursor::ResizeNwse),

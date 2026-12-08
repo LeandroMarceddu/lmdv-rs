@@ -16,25 +16,21 @@ fn wayland_error_kind(err: &WaylandError) -> connection::ErrorKind {
 }
 
 pub(super) fn format_wayland_error(err: &WaylandError) -> Option<String> {
-    if !connection::is_fatal(wayland_error_kind(err)) {
-        return None;
-    }
+    if !connection::is_fatal(wayland_error_kind(err)) { return None; }
     Some(match err {
         WaylandError::Protocol(protocol) => protocol.to_string(),
         WaylandError::Io(io) => io.to_string(),
     })
 }
 
-pub(super) fn classify_turn_error(
+pub(crate) fn classify_turn_error(
     dispatch: Option<DispatchError>,
     flush: Option<WaylandError>,
     last: Option<WaylandError>,
 ) -> (Option<connection::ErrorKind>, Option<String>) {
     if let Some(err) = last {
         let kind = wayland_error_kind(&err);
-        if connection::is_fatal(kind) {
-            return (Some(kind), format_wayland_error(&err));
-        }
+        if connection::is_fatal(kind) { return (Some(kind), format_wayland_error(&err)); }
     }
     if let Some(err) = dispatch {
         return match err {
@@ -55,11 +51,7 @@ pub(crate) fn display_error(display: RawDisplayHandle) -> Option<String> {
     // SAFETY: winit owns this `wl_display` while `ActiveEventLoop` is alive; a foreign backend
     // creates only a temporary empty event queue and never closes the display.
     let backend = unsafe { Backend::from_foreign_display(display.display.as_ptr().cast()) };
-    if let Err(err) = backend.dispatch_inner_queue() {
-        return format_wayland_error(&err);
-    }
-    if let Err(err) = backend.flush() {
-        return format_wayland_error(&err);
-    }
+    if let Err(err) = backend.dispatch_inner_queue() { return format_wayland_error(&err); }
+    if let Err(err) = backend.flush() { return format_wayland_error(&err); }
     backend.last_error().and_then(|err| format_wayland_error(&err))
 }

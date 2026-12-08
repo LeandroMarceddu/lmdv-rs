@@ -21,10 +21,7 @@ fn only_an_unplaced_app_that_comes_to_the_front_raises_its_role() {
 /// (the app left the front) is the system's.
 #[test]
 fn the_role_goes_back_when_the_app_is_not_active_after_the_launch() {
-    assert_eq!(
-        gives_back(TASK_DEFAULT_APPLICATION, false, Some(TASK_FOREGROUND_APPLICATION)),
-        Some(TASK_DEFAULT_APPLICATION)
-    );
+    assert_eq!(gives_back(TASK_DEFAULT_APPLICATION, false, Some(TASK_FOREGROUND_APPLICATION)), Some(TASK_DEFAULT_APPLICATION));
     assert_eq!(gives_back(TASK_DEFAULT_APPLICATION, true, Some(TASK_FOREGROUND_APPLICATION)), None);
     assert_eq!(gives_back(TASK_DEFAULT_APPLICATION, false, Some(TASK_BACKGROUND_APPLICATION)), None);
     assert_eq!(gives_back(TASK_DEFAULT_APPLICATION, false, None), None);

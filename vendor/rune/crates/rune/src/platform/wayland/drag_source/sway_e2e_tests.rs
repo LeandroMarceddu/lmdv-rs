@@ -16,7 +16,7 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_buffer::{self, WlBuffer};
@@ -43,8 +43,8 @@ use super::machine::DragId;
 use super::mime::{DND_ACTION_COPY, DND_ACTION_MOVE, assemble_offers};
 use super::wire::DragSourceWire;
 use crate::drag_out::{DragImage, DragOutcome};
-use crate::platform::wayland::drop::watch::WakePool;
 use crate::platform::wayland::pipe::unix::make_pipe;
+use crate::platform::wayland::drop::watch::WakePool;
 use crate::platform::wayland::serial;
 
 const BTN_LEFT: u32 = 0x110;
@@ -56,9 +56,9 @@ struct SwayGuard {
 
 impl Drop for SwayGuard {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.runtime_dir);
+        self.child.kill().ok();
+        self.child.wait().ok();
+        std::fs::remove_dir_all(&self.runtime_dir).ok();
     }
 }
 
@@ -67,19 +67,16 @@ fn spawn_headless_sway() -> Option<(SwayGuard, PathBuf)> {
         return None;
     }
     let dir = std::env::temp_dir().join(format!("rune-sway-drag-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).ok()?;
+    let cdir = std::ffi::CString::new(dir.to_string_lossy().as_bytes()).ok()?;
     #[allow(unsafe_code)]
+    // SAFETY: `cdir` is a valid NUL-terminated path string owned on this stack frame.
     unsafe {
-        let cdir = std::ffi::CString::new(dir.to_string_lossy().as_bytes()).ok()?;
         libc::chmod(cdir.as_ptr(), 0o700);
     }
     let cfg_path = dir.join("sway.cfg");
-    std::fs::write(
-        &cfg_path,
-        "xwayland disable\ndefault_border none\nfloating_modifier Mod4 normal\noutput * resolution 800x600\n",
-    )
-    .ok()?;
+    std::fs::write(&cfg_path, "xwayland disable\ndefault_border none\nfloating_modifier Mod4 normal\noutput * resolution 800x600\n").ok()?;
     let log_file = std::fs::File::create(dir.join("sway.log")).ok()?;
     let child = Command::new("sway")
         .arg("-d")
@@ -94,8 +91,8 @@ fn spawn_headless_sway() -> Option<(SwayGuard, PathBuf)> {
         .spawn()
         .ok()?;
     let guard = SwayGuard { child, runtime_dir: dir.clone() };
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
+    let deadline = crate::time::now() + Duration::from_secs(5);
+    while crate::time::now() < deadline {
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name();
@@ -111,54 +108,31 @@ fn spawn_headless_sway() -> Option<(SwayGuard, PathBuf)> {
 }
 
 fn pump_queue<D>(queue: &mut EventQueue<D>, state: &mut D) {
-    let _ = queue.flush();
-    let _ = queue.dispatch_pending(state);
+    queue.flush().ok();
+    queue.dispatch_pending(state).ok();
     if let Some(guard) = queue.prepare_read() {
         use std::os::fd::AsRawFd;
         let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
         #[allow(unsafe_code)]
+        // SAFETY: `pfd` is a valid stack `pollfd` and `guard` keeps the display fd open.
         let ret = unsafe { libc::poll(&mut pfd, 1, 10) };
         if ret > 0 && (pfd.revents & libc::POLLIN != 0) {
-            let _ = guard.read();
+            guard.read().ok();
         }
     }
-    let _ = queue.dispatch_pending(state);
+    queue.dispatch_pending(state).ok();
 }
 
 // --- Driver client (persistent zwlr_virtual_pointer_v1) ---
 struct DriverState;
 impl Dispatch<WlRegistry, GlobalListContents> for DriverState {
-    fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for DriverState {
-    fn event(
-        _: &mut Self,
-        _: &ZwlrVirtualPointerManagerV1,
-        _: <ZwlrVirtualPointerManagerV1 as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &ZwlrVirtualPointerManagerV1, _: <ZwlrVirtualPointerManagerV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<ZwlrVirtualPointerV1, ()> for DriverState {
-    fn event(
-        _: &mut Self,
-        _: &ZwlrVirtualPointerV1,
-        _: <ZwlrVirtualPointerV1 as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &ZwlrVirtualPointerV1, _: <ZwlrVirtualPointerV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlSeat, ()> for DriverState {
     fn event(_: &mut Self, _: &WlSeat, _: wl_seat::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
@@ -178,15 +152,7 @@ struct SourceState {
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for SourceState {
-    fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlCompositor, ()> for SourceState {
     fn event(_: &mut Self, _: &WlCompositor, _: wl_compositor::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
@@ -205,9 +171,7 @@ impl Dispatch<WlSurface, ()> for SourceState {
 }
 impl Dispatch<XdgWmBase, ()> for SourceState {
     fn event(_: &mut Self, base: &XdgWmBase, ev: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let xdg_wm_base::Event::Ping { serial } = ev {
-            base.pong(serial);
-        }
+        if let xdg_wm_base::Event::Ping { serial } = ev { base.pong(serial); }
     }
 }
 impl Dispatch<XdgSurface, ()> for SourceState {
@@ -222,21 +186,11 @@ impl Dispatch<XdgToplevel, ()> for SourceState {
     fn event(_: &mut Self, _: &XdgToplevel, _: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlDataDeviceManager, ()> for SourceState {
-    fn event(
-        _: &mut Self,
-        _: &WlDataDeviceManager,
-        _: <WlDataDeviceManager as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlDataDeviceManager, _: <WlDataDeviceManager as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlDataDevice, ()> for SourceState {
     fn event(_: &mut Self, _: &WlDataDevice, ev: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_data_device::Event::DataOffer { id } = ev {
-            id.destroy();
-        }
+        if let wl_data_device::Event::DataOffer { id } = ev { id.destroy(); }
     }
     wayland_client::event_created_child!(SourceState, WlDataDevice, [
         wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ()),
@@ -246,14 +200,7 @@ impl Dispatch<WlDataOffer, ()> for SourceState {
     fn event(_: &mut Self, _: &WlDataOffer, _: wl_data_offer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlDataSource, DragId> for SourceState {
-    fn event(
-        s: &mut Self,
-        _: &WlDataSource,
-        ev: wl_data_source::Event,
-        drag_id: &DragId,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
+    fn event(s: &mut Self, _: &WlDataSource, ev: wl_data_source::Event, drag_id: &DragId, _: &Connection, _: &QueueHandle<Self>) {
         s.drag_source.on_source_event(*drag_id, ev, &s.wakers, &mut s.needs_flush);
     }
 }
@@ -295,15 +242,7 @@ struct TargetState {
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for TargetState {
-    fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlCompositor, ()> for TargetState {
     fn event(_: &mut Self, _: &WlCompositor, _: wl_compositor::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
@@ -322,9 +261,7 @@ impl Dispatch<WlSurface, ()> for TargetState {
 }
 impl Dispatch<XdgWmBase, ()> for TargetState {
     fn event(_: &mut Self, base: &XdgWmBase, ev: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let xdg_wm_base::Event::Ping { serial } = ev {
-            base.pong(serial);
-        }
+        if let xdg_wm_base::Event::Ping { serial } = ev { base.pong(serial); }
     }
 }
 impl Dispatch<XdgSurface, ()> for TargetState {
@@ -339,32 +276,17 @@ impl Dispatch<XdgToplevel, ()> for TargetState {
     fn event(_: &mut Self, _: &XdgToplevel, _: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlDataDeviceManager, ()> for TargetState {
-    fn event(
-        _: &mut Self,
-        _: &WlDataDeviceManager,
-        _: <WlDataDeviceManager as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlDataDeviceManager, _: <WlDataDeviceManager as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlSeat, ()> for TargetState {
     fn event(_: &mut Self, _: &WlSeat, _: wl_seat::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 impl Dispatch<WlDataOffer, ()> for TargetState {
-    fn event(
-        s: &mut Self,
-        offer: &WlDataOffer,
-        ev: wl_data_offer::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_data_offer::Event::Offer { mime_type } = ev {
-            if let Some((_, mimes)) = s.offers.get_mut(&offer.id().protocol_id()) {
-                mimes.push(mime_type);
-            }
+    fn event(s: &mut Self, offer: &WlDataOffer, ev: wl_data_offer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_data_offer::Event::Offer { mime_type } = ev
+            && let Some((_, mimes)) = s.offers.get_mut(&offer.id().protocol_id())
+        {
+            mimes.push(mime_type);
         }
     }
 }
@@ -388,14 +310,12 @@ impl Dispatch<WlDataDevice, ()> for TargetState {
             }
             wl_data_device::Event::Drop => {
                 s.dropped = true;
-                if let Some(pid) = s.active_offer
-                    && let Some((o, _)) = s.offers.get(&pid)
-                {
+                if let Some(pid) = s.active_offer && let Some((o, _)) = s.offers.get(&pid) {
                     for (mime, dest) in [
                         ("x-special/gnome-copied-files", s.received_small.clone()),
                         ("application/x-rune-test", s.received_large.clone()),
                     ] {
-                        let (rfd, wfd) = make_pipe().expect("pipe");
+                        let Some((rfd, wfd)) = make_pipe() else { panic!("pipe") };
                         o.receive(mime.to_owned(), wfd.as_fd());
                         drop(wfd);
                         s.readers.push(std::thread::spawn(move || {
@@ -412,7 +332,7 @@ impl Dispatch<WlDataDevice, ()> for TargetState {
                                     Err(_) => break,
                                 }
                             }
-                            *dest.lock().unwrap() = Some(buf);
+                            *dest.lock().unwrap_or_else(|e| e.into_inner()) = Some(buf);
                         }));
                     }
                 }
@@ -458,9 +378,9 @@ where
     let xdg = wm.get_xdg_surface(&surface, qh, ());
     let top = xdg.get_toplevel(qh, ());
     surface.commit();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !is_configured(state) && Instant::now() < deadline {
-        let _ = queue.roundtrip(state);
+    let deadline = crate::time::now() + Duration::from_secs(3);
+    while !is_configured(state) && crate::time::now() < deadline {
+        queue.roundtrip(state).ok();
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(is_configured(state), "xdg_surface must configure");
@@ -479,7 +399,7 @@ where
     surface.attach(Some(&buffer), 0, 0);
     surface.damage(0, 0, w, h);
     surface.commit();
-    let _ = queue.roundtrip(state);
+    queue.roundtrip(state).ok();
     MappedWindow { surface, _buffer: buffer, _pool: pool, _xdg: xdg, _top: top }
 }
 
@@ -495,8 +415,7 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     let (drv_globals, mut drv_q) = registry_queue_init::<DriverState>(&drv_conn).expect("drv reg");
     let drv_qh = drv_q.handle();
     let drv_seat = drv_globals.bind::<WlSeat, _, _>(&drv_qh, 1..=5, ()).expect("drv seat");
-    let vp_mgr =
-        drv_globals.bind::<ZwlrVirtualPointerManagerV1, _, _>(&drv_qh, 1..=2, ()).expect("virtual pointer mgr");
+    let vp_mgr = drv_globals.bind::<ZwlrVirtualPointerManagerV1, _, _>(&drv_qh, 1..=2, ()).expect("virtual pointer mgr");
     let vptr = vp_mgr.create_virtual_pointer(Some(&drv_seat), &drv_qh, ());
     let mut drv_state = DriverState;
     drv_q.roundtrip(&mut drv_state).expect("drv roundtrip");
@@ -510,10 +429,7 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     let src_shm = src_globals.bind::<WlShm, _, _>(&src_qh, 1..=1, ()).expect("src shm");
     let src_wm = src_globals.bind::<XdgWmBase, _, _>(&src_qh, 1..=2, ()).expect("src wm");
     let src_ddm = src_globals.bind::<WlDataDeviceManager, _, _>(&src_qh, 1..=3, ()).expect("src ddm");
-    let (seat_name, seat_ver) = src_globals
-        .contents()
-        .clone_list()
-        .into_iter()
+    let (seat_name, seat_ver) = src_globals.contents().clone_list().into_iter()
         .find(|g| g.interface == WlSeat::interface().name)
         .map(|g| (g.name, g.version))
         .expect("wl_seat global");
@@ -532,8 +448,7 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     };
     src_q.roundtrip(&mut src_state).expect("src caps roundtrip");
     assert!(src_state.primary_pointer.is_some(), "primary pointer must bind");
-    let _src_win =
-        map_toplevel(&src_comp, &src_shm, &src_wm, &src_qh, &mut src_q, &mut src_state, |s| s.configures >= 1);
+    let _src_win = map_toplevel(&src_comp, &src_shm, &src_wm, &src_qh, &mut src_q, &mut src_state, |s| s.configures >= 1);
     let origin_surface_id = _src_win.surface.id().protocol_id();
 
     // Attach Rune's second wl_pointer on a separate unwatched queue on the SAME wl_display.
@@ -566,20 +481,20 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     // 4. Wait for Sway's two-window tiling transaction to finish (Client A receives its 2nd
     //    configure resizing it to the left 400x600 tile) and commit both surfaces before moving
     //    the pointer over Client A.
-    let settle_deadline = Instant::now() + Duration::from_secs(3);
+    let settle_deadline = crate::time::now() + Duration::from_secs(3);
     let mut step_ts = 10u32;
     while (src_state.configures < 2 || src_state.primary_enter_surface != Some(origin_surface_id))
-        && Instant::now() < settle_deadline
+        && crate::time::now() < settle_deadline
     {
-        let _ = src_q.roundtrip(&mut src_state);
+        src_q.roundtrip(&mut src_state).ok();
         _src_win.surface.commit();
-        let _ = dst_q.roundtrip(&mut dst_state);
+        dst_q.roundtrip(&mut dst_state).ok();
         _dst_win.surface.commit();
         step_ts += 1;
         vptr.motion_absolute(step_ts, 200, 300, 800, 600);
         vptr.frame();
-        let _ = drv_q.roundtrip(&mut drv_state);
-        let _ = src_q.roundtrip(&mut src_state);
+        drv_q.roundtrip(&mut drv_state).ok();
+        src_q.roundtrip(&mut src_state).ok();
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(src_state.primary_enter_surface, Some(origin_surface_id), "pointer must stay entered on Client A");
@@ -591,9 +506,9 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
 
     // Read Client A's primary queue ONLY via roundtrip (simulating winit reading the socket and
     // dispatching its own queue while Rune's private serial queue has NOT yet been dispatched!).
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while src_state.primary_press_serial.is_none() && Instant::now() < deadline {
-        let _ = src_q.roundtrip(&mut src_state);
+    let deadline = crate::time::now() + Duration::from_secs(3);
+    while src_state.primary_press_serial.is_none() && crate::time::now() < deadline {
+        src_q.roundtrip(&mut src_state).ok();
         if src_state.primary_press_serial.is_none() {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -662,7 +577,7 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     // Pump Client B so it processes Enter + accept() + set_actions() before release.
     for _ in 0..40 {
         pump_queue(&mut dst_q, &mut dst_state);
-        let _ = dst_q.flush();
+        dst_q.flush().ok();
         if dst_state.active_offer.is_some() {
             break;
         }
@@ -674,13 +589,13 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
     drv_q.flush().expect("drv release flush");
 
     // 7. Pump both clients until pipes finish, target calls finish(), and source gets DndFinished.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
+    let deadline = crate::time::now() + Duration::from_secs(10);
+    while crate::time::now() < deadline {
         pump_queue(&mut src_q, &mut src_state);
         src_state.drag_source.pump_writers(&src_state.wakers, &mut src_state.needs_flush);
         if src_state.needs_flush {
             src_state.needs_flush = false;
-            let _ = src_q.flush();
+            src_q.flush().ok();
         }
         pump_queue(&mut dst_q, &mut dst_state);
         if dst_state.dropped
@@ -688,16 +603,14 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
             && received_small.lock().unwrap().is_some()
             && received_large.lock().unwrap().is_some()
         {
-            if let Some(pid) = dst_state.active_offer
-                && let Some((o, _)) = dst_state.offers.remove(&pid)
-            {
+            if let Some(pid) = dst_state.active_offer && let Some((o, _)) = dst_state.offers.remove(&pid) {
                 if o.version() >= 3 {
                     o.finish();
                 }
                 o.destroy();
                 dst_state.finished = true;
             }
-            let _ = dst_q.flush();
+            dst_q.flush().ok();
         }
         if !outcomes.lock().unwrap().is_empty() && dst_state.finished {
             break;
@@ -705,15 +618,11 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
         std::thread::sleep(Duration::from_millis(5));
     }
     for h in dst_state.readers.drain(..) {
-        let _ = h.join();
+        h.join().ok();
     }
 
     // Verify all assertions!
-    assert!(
-        dst_state.seen_mimes.iter().any(|m| m == "x-special/gnome-copied-files"),
-        "mimes: {:?}",
-        dst_state.seen_mimes
-    );
+    assert!(dst_state.seen_mimes.iter().any(|m| m == "x-special/gnome-copied-files"), "mimes: {:?}", dst_state.seen_mimes);
     assert!(dst_state.seen_mimes.iter().any(|m| m == "application/x-rune-test"), "mimes: {:?}", dst_state.seen_mimes);
     assert!(dst_state.seen_mimes.iter().any(|m| m == "text/uri-list"), "mimes: {:?}", dst_state.seen_mimes);
     assert!(dst_state.seen_mimes.iter().any(|m| m == "text/plain;charset=utf-8"), "mimes: {:?}", dst_state.seen_mimes);
@@ -723,7 +632,7 @@ fn headless_sway_second_wl_pointer_serial_and_end_to_end_custom_mime_drag() {
 
     // Clean teardown before wl_display drops.
     src_state.drag_source.on_shutdown(&src_conn, &src_state.wakers, &mut src_state.needs_flush);
-    let _ = src_q.flush();
+    src_q.flush().ok();
     drop(_serial_guard);
     serial::wire::shutdown();
 }

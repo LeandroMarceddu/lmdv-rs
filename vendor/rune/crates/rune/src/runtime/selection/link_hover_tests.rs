@@ -1,12 +1,15 @@
 use super::*;
 use crate::{
-    Color, Cx, Direction, El, Env, InlineAlign, InlineBox, Link, PointerButton, Runtime, ScrollSpec, TextStyle,
-    TouchPhase, Transition, col, el, text,
+    Color, Cx, Direction, El, Env, InlineAlign, InlineBox, Link, PointerButton, Runtime,
+    ScrollSpec, TextStyle, TouchPhase, Transition, col, el, text,
 };
 
 fn approx_rect(got: [f32; 4], want: [f32; 4], label: &str) {
     for (axis, (g, w)) in got.into_iter().zip(want).enumerate() {
-        assert!((g - w).abs() < 0.05, "{label}: axis {axis} got {g}, want {w} (got={got:?}, want={want:?})");
+        assert!(
+            (g - w).abs() < 0.05,
+            "{label}: axis {axis} got {g}, want {w} (got={got:?}, want={want:?})"
+        );
     }
 }
 
@@ -39,10 +42,7 @@ fn link_hover_enter_dedup_switch_leave_and_matches_tx_link_rect() {
     }
 
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(340.0, 140.0)
-            .padding(16.0)
-            .gap(12.0)
+        col().size(340.0, 140.0).padding(16.0).gap(12.0)
             .child(
                 text("Read alpha then beta here.")
                     .key("p1")
@@ -227,7 +227,10 @@ fn link_hover_ends_on_scroll_under_pointer_unmount_exiting_and_rebuild() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut root = col().size(280.0, 140.0).key("sc").scroll(ScrollSpec::default());
         if s.show {
-            let mut t = text("Target link here").key("doc").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(240.0);
+            let mut t = text("Target link here")
+                .key("doc")
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                .w(240.0);
             if s.keep_link {
                 t = t.link(Link::new(7..11, s.url));
             }
@@ -322,10 +325,7 @@ fn link_hover_ends_on_scroll_under_pointer_unmount_exiting_and_rebuild() {
     assert_eq!(rt.state.hovers, [(None, None)], "instant unmount must fire leave");
 
     // 5. Exiting transition unmount while hovered -> fires leave immediately and not twice on prune.
-    rt.update(|s, _| {
-        s.show = true;
-        s.exiting = true;
-    });
+    rt.update(|s, _| { s.show = true; s.exiting = true; });
     settle(&mut rt);
     rt.state.hovers.clear();
     rt.update(|s, _| s.show = false);
@@ -346,31 +346,24 @@ fn link_hover_respects_occlusion_disabled_inert_and_hover_passes_below() {
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let mut live = text("Live link").key("live").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(200.0);
-        if s.disabled_before {
-            live = live.disabled(true);
-        }
+        let mut live = text("Live link")
+            .key("live")
+            .font(TextStyle::new(14.0, 400.0).lh(20.0))
+            .w(200.0);
+        if s.disabled_before { live = live.disabled(true); }
         live = live
             .link(Link::new(5..9, "live-url"))
             .on_link_hover(|s: &mut State, url, rect, _| s.hovers.push((url.map(str::to_owned), rect)));
-        if s.disabled_after {
-            live = live.disabled(true);
-        }
-        if s.inert {
-            live = live.inert();
-        }
+        if s.disabled_after { live = live.disabled(true); }
+        if s.inert { live = live.inert(); }
 
         let mut holder = col().w(220.0).h(40.0).child(live);
-        if s.disabled_parent {
-            holder = holder.disabled(true);
-        }
+        if s.disabled_parent { holder = holder.disabled(true); }
 
         let mut root = col().size(240.0, 120.0).padding(10.0).child(holder);
         if s.cover {
             let mut ov = el().key("cover").absolute(0.0, 0.0).size(240.0, 120.0).hit();
-            if s.passes_below {
-                ov = ov.hover_passes_below();
-            }
+            if s.passes_below { ov = ov.hover_passes_below(); }
             root = root.child(ov);
         }
         root
@@ -418,10 +411,7 @@ fn link_hover_respects_occlusion_disabled_inert_and_hover_passes_below() {
     assert_eq!(rt.state.hovers[0].0.as_deref(), Some("live-url"));
 
     // Remove cover.
-    rt.update(|s, _| {
-        s.cover = false;
-        s.passes_below = false;
-    });
+    rt.update(|s, _| { s.cover = false; s.passes_below = false; });
     settle(&mut rt);
 
     // 3. Disabling a hovered link (in either builder order or via ancestor) or marking it inert
@@ -539,10 +529,7 @@ fn link_hover_inline_box_rtl_zoom_scale_hidpi_live_only_and_zero_cost_when_unset
     fn rich_view(_: &State, cx: &mut Cx<State>) -> El {
         cx.zoom(1.25);
         let badge = el().key("badge").fill(Color::WHITE);
-        col()
-            .size(360.0, 180.0)
-            .padding(12.0)
-            .gap(12.0)
+        col().size(360.0, 180.0).padding(12.0).gap(12.0)
             .child(
                 col().scale(1.1).child(
                     text("Open  and read docs")
@@ -612,7 +599,10 @@ fn link_hover_inline_box_rtl_zoom_scale_hidpi_live_only_and_zero_cost_when_unset
     // 2. Zero cost when on_link_hover is unset: has_link_hover is false and observe_pointer adds 0 extra queries.
     fn plain_view(_: &(), _: &mut Cx<()>) -> El {
         col().size(240.0, 80.0).child(
-            text("Open docs here").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(200.0).link(Link::new(5..9, "docs")),
+            text("Open docs here")
+                .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                .w(200.0)
+                .link(Link::new(5..9, "docs")),
         )
     }
     let mut prt = Runtime::new((), plain_view, (240.0, 80.0), Env::new(true, 1.0));
@@ -665,10 +655,7 @@ fn link_hover_alone_exposes_link_a11y_role_and_web_mirror_without_click_action()
 #[test]
 fn a_drag_inside_a_static_texts_link_does_not_open_it() {
     #[derive(Default)]
-    struct S {
-        clicks: Vec<String>,
-        selectable: bool,
-    }
+    struct S { clicks: Vec<String>, selectable: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().size(300.0, 80.0).padding(10.0).child(
             text("see open the full report now")

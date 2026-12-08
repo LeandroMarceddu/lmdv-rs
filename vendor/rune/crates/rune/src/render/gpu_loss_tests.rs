@@ -1,11 +1,8 @@
 //! Uncaptured GPU error policy tests across direct, prewarmed, adopted, and headless devices.
 
-use super::super::{Gpu, OFFSCREEN_FORMAT, Renderer};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
-};
+use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+use super::super::{Gpu, OFFSCREEN_FORMAT, Renderer};
 
 fn trigger_validation_error(device: &wgpu::Device) -> std::thread::Result<()> {
     trigger_validation_error_labeled(device, "uncaptured-error-policy-probe")
@@ -24,16 +21,18 @@ fn trigger_validation_error_labeled(device: &wgpu::Device, label: &str) -> std::
 
 #[test]
 fn surface_error_policy_is_tracked_without_suppressing_test_panics() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let headless = Gpu::try_new(Gpu::wgpu_instance(), None).expect("headless wgpu device");
     assert!(!headless.has_surface_error_policy());
 
-    let display = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty()).expect("display wgpu device");
+    let display = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
     assert!(display.has_surface_error_policy());
     // Under plain `cargo test`, Rune keeps wgpu's default validation panic active.
-    assert!(trigger_validation_error(&display.device).is_err(), "default test runs must keep wgpu's validation panic",);
+    assert!(
+        trigger_validation_error(&display.device).is_err(),
+        "default test runs must keep wgpu's validation panic",
+    );
 }
 
 #[test]
@@ -51,7 +50,8 @@ fn surface_error_policy_child() {
 
     // 2. Display / prewarmed devices (warm.rs on Windows/Linux, prewarm.rs on macOS,
     //    embed::LayerHost) get the surface error policy at creation and do not panic.
-    let display = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty()).expect("display wgpu device");
+    let display = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
     assert!(display.has_surface_error_policy());
     assert!(
         trigger_validation_error(&display.device).is_ok(),
@@ -89,14 +89,18 @@ fn surface_error_policy_child() {
     }));
     adopted.install_surface_error_policy();
     assert!(trigger_validation_error(&adopted.device).is_ok());
-    assert_eq!(adopted_seen.load(Ordering::SeqCst), 1, "second adoption call must be a no-op",);
+    assert_eq!(
+        adopted_seen.load(Ordering::SeqCst),
+        1,
+        "second adoption call must be a no-op",
+    );
 
     // 4. Gpu::from_device (external surface device) installs the policy at construction.
     let instance = Gpu::wgpu_instance();
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("wgpu adapter");
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("wgpu device");
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("wgpu adapter");
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        .expect("wgpu device");
     let external = Gpu::from_device(instance, adapter, device, queue);
     assert!(external.has_surface_error_policy());
     assert!(
@@ -107,12 +111,15 @@ fn surface_error_policy_child() {
 
 #[test]
 fn surface_error_policy_matches_across_direct_prewarm_adopted_and_headless_devices() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let exe = std::env::current_exe().expect("test binary path");
     let output = std::process::Command::new(&exe)
-        .args(["--exact", "render::gpu_loss::tests::surface_error_policy_child", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            "render::gpu_loss::tests::surface_error_policy_child",
+            "--ignored",
+            "--nocapture",
+        ])
         .output()
         .expect("spawn child test");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -135,7 +142,8 @@ fn restore_device_callbacks_surface_and_headless_child() {
 
     // 1. Surface device: restore re-installs both device-lost and bounded deduplicated
     //    uncaptured-error logging, preserving Printed deduplication across the restore.
-    let surface = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty()).expect("display wgpu device");
+    let surface = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
     let mut surface_renderer = Renderer::new(&surface.device, OFFSCREEN_FORMAT);
     surface_renderer.attach_gpu(&surface);
     assert!(surface.has_surface_error_policy());
@@ -205,9 +213,7 @@ fn restore_device_callbacks_surface_and_headless_child() {
 
 #[test]
 fn restore_device_callbacks_restores_loss_and_deduplicated_error_logging() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let exe = std::env::current_exe().expect("test binary path");
     let output = std::process::Command::new(&exe)
         .args([
@@ -249,13 +255,9 @@ fn restore_device_callbacks_restores_loss_and_deduplicated_error_logging() {
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod macos {
-    use super::super::super::Renderer;
     use super::*;
-    use objc2::{
-        msg_send,
-        rc::Retained,
-        runtime::{AnyClass, AnyObject},
-    };
+    use super::super::super::Renderer;
+    use objc2::{msg_send, rc::Retained, runtime::{AnyClass, AnyObject}};
 
     fn layer() -> Retained<AnyObject> {
         // SAFETY: `+[CAMetalLayer new]` allocates and returns a retained `CAMetalLayer`.
@@ -271,6 +273,7 @@ mod macos {
     #[test]
     #[ignore]
     fn macos_prewarmed_wgpu_surface_device_child() {
+        let _prewarm = crate::render::lock_prewarm_for_test();
         super::super::enable_uncaptured_logging_for_test();
         crate::prewarm_gpu_on(crate::GpuBackend::Wgpu);
         let layer = layer();
@@ -347,9 +350,7 @@ mod macos {
 
     #[test]
     fn macos_prewarmed_wgpu_surface_device_logs_uncaptured_validation_error() {
-        if !Gpu::test_adapter_available() {
-            return;
-        }
+        if !Gpu::test_adapter_available() { return; }
         let exe = std::env::current_exe().expect("test binary path");
         let output = std::process::Command::new(&exe)
             .args([
@@ -377,11 +378,17 @@ mod macos {
     #[test]
     fn macos_native_metal_restore_device_lost_callback() {
         let gpu = Gpu::try_new(crate::gpu::metal::instance(), None).expect("native Metal device");
-        assert!(crate::gpu::metal::raw_device(&gpu.device).is_some(), "expected Rune's native Metal backend device",);
+        assert!(
+            crate::gpu::metal::raw_device(&gpu.device).is_some(),
+            "expected Rune's native Metal backend device",
+        );
         let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
         renderer.attach_gpu(&gpu);
         assert!(renderer.gpu_instance().is_some());
-        assert_eq!(renderer.gpu_adapter().map(wgpu::Adapter::get_info), Some(gpu.device.adapter_info()),);
+        assert_eq!(
+            renderer.gpu_adapter().map(wgpu::Adapter::get_info),
+            Some(gpu.device.adapter_info()),
+        );
 
         let foreign_lost = Arc::new(AtomicBool::new(false));
         let foreign_lost_cb = Arc::clone(&foreign_lost);
@@ -400,4 +407,326 @@ mod macos {
             "foreign device-lost callback must not run after restore_device_callbacks",
         );
     }
+}
+
+#[test]
+fn recover_wakes_one_shot_no_storm_and_guard_drop() {
+    let hooks = super::RecoverHooks::default();
+    let count_a = Arc::new(AtomicUsize::new(0));
+    let count_b = Arc::new(AtomicUsize::new(0));
+    let count_c = Arc::new(AtomicUsize::new(0));
+    let a = Arc::clone(&count_a);
+    let b = Arc::clone(&count_b);
+    let c = Arc::clone(&count_c);
+
+    let guard_a = super::register_recover_wake(&hooks, Arc::new(move || { a.fetch_add(1, Ordering::SeqCst); }));
+    let guard_b = super::register_recover_wake(&hooks, Arc::new(move || { b.fetch_add(1, Ordering::SeqCst); }));
+    let guard_c = super::register_recover_wake(&hooks, Arc::new(move || { c.fetch_add(1, Ordering::SeqCst); }));
+    assert_eq!(hooks.lock().unwrap().hooks.len(), 3);
+
+    // Dropping one guard unregisters only that hook.
+    drop(guard_b);
+    assert_eq!(hooks.lock().unwrap().hooks.len(), 2);
+
+    // Repeated loss notifications fire each live hook strictly once (no wake storm).
+    super::fire_recover_wakes(&hooks);
+    super::fire_recover_wakes(&hooks);
+    super::fire_recover_wakes(&hooks);
+    assert_eq!(count_a.load(Ordering::SeqCst), 1);
+    assert_eq!(count_b.load(Ordering::SeqCst), 0);
+    assert_eq!(count_c.load(Ordering::SeqCst), 1);
+    assert_eq!(hooks.lock().unwrap().hooks.len(), 0);
+
+    // Late registration after loss invokes immediately once and retains nothing.
+    let late = Arc::new(AtomicUsize::new(0));
+    let late_cb = Arc::clone(&late);
+    let late_guard = super::register_recover_wake(&hooks, Arc::new(move || { late_cb.fetch_add(1, Ordering::SeqCst); }));
+    assert_eq!(late.load(Ordering::SeqCst), 1);
+    assert_eq!(hooks.lock().unwrap().hooks.len(), 0);
+    drop(late_guard);
+    drop((guard_a, guard_c));
+}
+
+#[test]
+fn recover_wakes_reentrant_guard_drop_does_not_deadlock() {
+    let hooks = super::RecoverHooks::default();
+    let slot: Arc<std::sync::Mutex<Option<super::RecoverWake>>> = Arc::default();
+    let slot_cb = Arc::clone(&slot);
+    let fired = Arc::new(AtomicUsize::new(0));
+    let fired_cb = Arc::clone(&fired);
+    let guard = super::register_recover_wake(
+        &hooks,
+        Arc::new(move || {
+            fired_cb.fetch_add(1, Ordering::SeqCst);
+            drop(slot_cb.lock().unwrap().take());
+        }),
+    );
+    *slot.lock().unwrap() = Some(guard);
+
+    super::fire_recover_wakes(&hooks);
+    assert_eq!(fired.load(Ordering::SeqCst), 1);
+    assert!(slot.lock().unwrap().is_none());
+}
+
+#[test]
+fn recover_wake_fires_once_on_async_destroy_and_sees_gpu_handle_lost() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    renderer.attach_gpu(&gpu);
+    let handle = renderer.gpu_handle().expect("attached renderer exposes GpuHandle");
+    assert!(!handle.is_lost());
+
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let wakes_cb = Arc::clone(&wakes);
+    let handle_cb = handle.clone();
+    let saw_lost = Arc::new(AtomicBool::new(false));
+    let saw_lost_cb = Arc::clone(&saw_lost);
+    let _guard = gpu.add_recover_wake(Arc::new(move || {
+        saw_lost_cb.store(handle_cb.is_lost(), Ordering::SeqCst);
+        wakes_cb.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert_eq!(gpu.recover_wake_count(), 1);
+
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert!(gpu.is_lost());
+    assert!(handle.is_lost());
+    assert!(saw_lost.load(Ordering::SeqCst), "GpuHandle::is_lost must already be true inside wake");
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(gpu.recover_wake_count(), 0);
+
+    // Subsequent loss notifications must not cause a wake storm.
+    gpu.mark_lost();
+    gpu.callbacks.notify_removed();
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn recover_wake_survives_restore_device_callbacks() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+    renderer.attach_gpu(&gpu);
+    let handle = renderer.gpu_handle().expect("attached renderer exposes GpuHandle");
+
+    // Register after renderer.attach_gpu (same order as Host::create / Host::reattach).
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let wakes_cb = Arc::clone(&wakes);
+    let _guard = gpu.add_recover_wake(Arc::new(move || {
+        wakes_cb.fetch_add(1, Ordering::SeqCst);
+    }));
+
+    let foreign = Arc::new(AtomicBool::new(false));
+    let foreign_cb = Arc::clone(&foreign);
+    gpu.device.set_device_lost_callback(move |_, _| {
+        foreign_cb.store(true, Ordering::SeqCst);
+    });
+    renderer.restore_device_callbacks(&gpu.device);
+
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert!(gpu.is_lost());
+    assert!(handle.is_lost());
+    assert!(!foreign.load(Ordering::SeqCst), "foreign callback must be replaced by restore");
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "RecoverWake must survive restore_device_callbacks");
+}
+
+#[test]
+fn recover_wake_suppressed_on_clean_drop() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let wakes_cb = Arc::clone(&wakes);
+    let guard = gpu.add_recover_wake(Arc::new(move || {
+        wakes_cb.fetch_add(1, Ordering::SeqCst);
+    }));
+
+    gpu.callbacks.mark_clean_drop();
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert_eq!(wakes.load(Ordering::SeqCst), 0, "clean drop must not fire a spurious recovery wake");
+
+    // Even a late registration after clean drop does not spuriously wake.
+    let late = Arc::new(AtomicUsize::new(0));
+    let late_cb = Arc::clone(&late);
+    let late_guard = gpu.add_recover_wake(Arc::new(move || {
+        late_cb.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert_eq!(late.load(Ordering::SeqCst), 0);
+    drop((late_guard, guard));
+    assert_eq!(gpu.recover_wake_count(), 0);
+}
+
+#[test]
+fn recover_wake_shared_gpu_with_sibling_terminal_latch_and_independent_unregister() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu = Arc::new(
+        Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+            .expect("display wgpu device"),
+    );
+    let win_a = Arc::new(AtomicUsize::new(0));
+    let win_b = Arc::new(AtomicUsize::new(0));
+    let win_c = Arc::new(AtomicUsize::new(0));
+    let (a, b, c) = (Arc::clone(&win_a), Arc::clone(&win_b), Arc::clone(&win_c));
+    let _guard_a = gpu.add_recover_wake(Arc::new(move || { a.fetch_add(1, Ordering::SeqCst); }));
+    let guard_b = gpu.add_recover_wake(Arc::new(move || { b.fetch_add(1, Ordering::SeqCst); }));
+    let _guard_c = gpu.add_recover_wake(Arc::new(move || { c.fetch_add(1, Ordering::SeqCst); }));
+
+    // Sibling Terminal latch reinstalls the device-lost callback; Recover wakes must stay intact.
+    let latch = super::super::loss_latch::GpuLossLatch::new();
+    gpu.attach_terminal_latch(Arc::clone(&latch));
+    assert_eq!(gpu.recover_wake_count(), 3);
+
+    // An uncaptured validation error trips only the Terminal latch; Recover windows stay asleep.
+    let _err = trigger_validation_error(&gpu.device);
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert!(latch.is_failed());
+    assert!(!gpu.is_lost());
+    assert_eq!((win_a.load(Ordering::SeqCst), win_b.load(Ordering::SeqCst), win_c.load(Ordering::SeqCst)), (0, 0, 0));
+
+    // Closing window B unregisters only B.
+    drop(guard_b);
+    assert_eq!(gpu.recover_wake_count(), 2);
+
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert_eq!(win_a.load(Ordering::SeqCst), 1);
+    assert_eq!(win_b.load(Ordering::SeqCst), 0);
+    assert_eq!(win_c.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn recover_wake_fires_once_across_mark_lost_notify_removed_and_destroy() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu1 = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let wakes1 = Arc::new(AtomicUsize::new(0));
+    let w1 = Arc::clone(&wakes1);
+    let _g1 = gpu1.add_recover_wake(Arc::new(move || { w1.fetch_add(1, Ordering::SeqCst); }));
+    gpu1.mark_lost();
+    gpu1.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu1.device, wgpu::PollType::Poll);
+    assert_eq!(wakes1.load(Ordering::SeqCst), 1);
+
+    let gpu2 = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let wakes2 = Arc::new(AtomicUsize::new(0));
+    let w2 = Arc::clone(&wakes2);
+    let _g2 = gpu2.add_recover_wake(Arc::new(move || { w2.fetch_add(1, Ordering::SeqCst); }));
+    gpu2.callbacks.notify_removed();
+    gpu2.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu2.device, wgpu::PollType::Poll);
+    assert_eq!(wakes2.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn print_once_emits_uncaptured_error_diagnostics_mutes_at_cap_and_catches_hook_panic() {
+    let tid = std::thread::current().id();
+    let panic_tap = crate::tap_diagnostics(move |_| {
+        if std::thread::current().id() == tid {
+            panic!("simulated panicking diagnostic hook inside uncaptured-error path");
+        }
+    });
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let _tap = crate::tap_diagnostics(move |diag| {
+        if std::thread::current().id() == tid {
+            sink.lock().unwrap().push(diag.clone());
+        }
+    });
+
+    let printed = std::sync::Mutex::new(super::Printed::default());
+    // Duplicate of first message is printed and emitted only once.
+    super::print_once(&printed, "err-0".into());
+    super::print_once(&printed, "err-0".into());
+    for i in 1..super::PRINTED {
+        super::print_once(&printed, format!("err-{i}"));
+    }
+    // Overflow beyond PRINTED emits one DiagnosticsMuted notice, then stays silent.
+    super::print_once(&printed, "err-overflow-1".into());
+    super::print_once(&printed, "err-overflow-2".into());
+
+    let list = seen.lock().unwrap();
+    assert_eq!(list.len(), super::PRINTED + 1);
+    for (i, diag) in list[..super::PRINTED].iter().enumerate() {
+        assert_eq!(diag.subsystem(), crate::DiagnosticSubsystem::Gpu);
+        assert_eq!(diag.severity(), crate::DiagnosticSeverity::Error);
+        assert_eq!(diag.code(), crate::DiagnosticCode::GpuUncapturedError);
+        assert_eq!(diag.window(), None);
+        assert!(diag.message().contains(&format!("err-{i}")));
+    }
+    let mute = list.last().expect("mute diagnostic");
+    assert_eq!(mute.code(), crate::DiagnosticCode::DiagnosticsMuted);
+    assert_eq!(mute.severity(), crate::DiagnosticSeverity::Degraded);
+    assert!(mute.message().contains("distinct GPU errors went uncaptured"));
+    drop(list);
+    drop(panic_tap);
+}
+
+#[test]
+fn report_device_lost_skips_intentional_clean_drop_and_emits_unintentional_loss() {
+    let tid = std::thread::current().id();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let _tap = crate::tap_diagnostics(move |diag| {
+        if std::thread::current().id() == tid {
+            sink.lock().unwrap().push(diag.clone());
+        }
+    });
+
+    super::report_device_lost(true, wgpu::DeviceLostReason::Destroyed, "clean window close");
+    super::report_device_lost(false, wgpu::DeviceLostReason::Unknown, "TDR reset");
+    super::report_device_lost(false, wgpu::DeviceLostReason::Destroyed, "   ");
+
+    let list = seen.lock().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].subsystem(), crate::DiagnosticSubsystem::Gpu);
+    assert_eq!(list[0].severity(), crate::DiagnosticSeverity::Error);
+    assert_eq!(list[0].code(), crate::DiagnosticCode::GpuDeviceLost);
+    assert_eq!(list[0].window(), None);
+    assert_eq!(list[0].message(), "the GPU device was lost (Unknown): TDR reset");
+    assert_eq!(list[1].code(), crate::DiagnosticCode::GpuDeviceLost);
+    assert_eq!(list[1].message(), "the GPU device was lost (Destroyed)");
+}
+
+#[test]
+fn device_destroy_callback_emits_diagnostic_and_survives_panicking_hook() {
+    if !Gpu::test_adapter_available() {
+        return;
+    }
+    let gpu = Gpu::try_for_display(Gpu::wgpu_instance(), wgpu::Features::empty())
+        .expect("display wgpu device");
+    let seen = Arc::new(AtomicUsize::new(0));
+    let seen_cb = Arc::clone(&seen);
+    let _panic_tap = crate::tap_diagnostics(|diag| {
+        if diag.code() == crate::DiagnosticCode::GpuDeviceLost {
+            panic!("simulated panic in set_device_lost_callback diagnostic hook");
+        }
+    });
+    let _tap = crate::tap_diagnostics(move |diag| {
+        if diag.code() == crate::DiagnosticCode::GpuDeviceLost {
+            seen_cb.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    gpu.device.destroy();
+    let _poll = rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll);
+    assert!(gpu.is_lost());
+    assert!(seen.load(Ordering::SeqCst) >= 1, "expected GpuDeviceLost diagnostic on destroy");
 }

@@ -104,10 +104,13 @@ fn horizontal_gap_and_flex_grow_collapse_without_overlap() {
     }
 
     // Fixed gap, flex_grow, justify_center, and RTL: remove middle item.
-    for (grow, center, rtl) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)]
-    {
-        let mut rt =
-            Runtime::new(S { items: vec!["a", "b", "c"], grow, center, rtl }, view, (400.0, 80.0), Env::new(true, 1.0));
+    for (grow, center, rtl) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)] {
+        let mut rt = Runtime::new(
+            S { items: vec!["a", "b", "c"], grow, center, rtl },
+            view,
+            (400.0, 80.0),
+            Env::new(true, 1.0),
+        );
         rt.frame(0.0);
         let init_w = rt.presented("b").unwrap().0[2];
         rt.update(|s, _| s.items.retain(|k| *k != "b"));
@@ -118,18 +121,8 @@ fn horizontal_gap_and_flex_grow_collapse_without_overlap() {
             let (a, _) = rt.presented("a").unwrap();
             let (c, _) = rt.presented("c").unwrap();
             let (left, right) = if a[0] < c[0] { (a, c) } else { (c, a) };
-            assert!(
-                left[0] + left[2] <= b[0] + 0.1,
-                "grow={grow} center={center} rtl={rtl} f={f}: left {:?} overlaps b {:?}",
-                left,
-                b
-            );
-            assert!(
-                b[0] + b[2] <= right[0] + 0.1,
-                "grow={grow} center={center} rtl={rtl} f={f}: b {:?} overlaps right {:?}",
-                b,
-                right
-            );
+            assert!(left[0] + left[2] <= b[0] + 0.1, "grow={grow} center={center} rtl={rtl} f={f}: left {:?} overlaps b {:?}", left, b);
+            assert!(b[0] + b[2] <= right[0] + 0.1, "grow={grow} center={center} rtl={rtl} f={f}: b {:?} overlaps right {:?}", b, right);
             if b[2] < init_w * 0.5 {
                 saw_collapse = true;
             }
@@ -206,12 +199,7 @@ fn mid_exit_revival_springs_smoothly_back_open() {
     rt.frame(1.0 / 60.0);
     let (after_b, _) = rt.presented("b").expect("b revived");
     // C1 continuity: height does not snap straight back to 44 on the first frame.
-    assert!(
-        after_b[3] < 42.0 && after_b[3] > 2.0,
-        "revival should spring smoothly from {}, got {}",
-        mid_b[3],
-        after_b[3]
-    );
+    assert!(after_b[3] < 42.0 && after_b[3] > 2.0, "revival should spring smoothly from {}, got {}", mid_b[3], after_b[3]);
 
     for _ in 0..90 {
         if !rt.frame(1.0 / 60.0) {
@@ -228,11 +216,7 @@ fn absolute_and_wrapped_and_reduced_motion_keep_size_without_collapsing() {
     // 1. Out-of-flow absolute element ignores hold_layout().
     fn abs_view(shown: &bool, _: &mut Cx<bool>) -> El {
         col().size(200.0, 200.0).children(shown.then(|| {
-            el().key("pop")
-                .absolute(20.0, 20.0)
-                .size(100.0, 50.0)
-                .fill(Color::WHITE)
-                .transition(Transition::opacity().hold_layout())
+            el().key("pop").absolute(20.0, 20.0).size(100.0, 50.0).fill(Color::WHITE).transition(Transition::opacity().hold_layout())
         }))
     }
     let mut rt = Runtime::new(true, abs_view, (200.0, 200.0), Env::new(true, 1.0));
@@ -247,11 +231,9 @@ fn absolute_and_wrapped_and_reduced_motion_keep_size_without_collapsing() {
 
     // 2. FlexWrap::Wrap falls back to pop_layout without collapsing.
     fn wrap_view(rows: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
-        row().w(200.0).h(200.0).flex_wrap().children(
-            rows.iter().map(|k| {
-                el().key(*k).size(80.0, 40.0).fill(Color::WHITE).transition(Transition::opacity().hold_layout())
-            }),
-        )
+        row().w(200.0).h(200.0).flex_wrap().children(rows.iter().map(|k| {
+            el().key(*k).size(80.0, 40.0).fill(Color::WHITE).transition(Transition::opacity().hold_layout())
+        }))
     }
     let mut rt = Runtime::new(vec!["a", "b", "c"], wrap_view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -259,11 +241,7 @@ fn absolute_and_wrapped_and_reduced_motion_keep_size_without_collapsing() {
     for _ in 0..6 {
         rt.frame(1.0 / 60.0);
         if let Some((r, _)) = rt.presented("b") {
-            assert!(
-                (r[2] - 80.0).abs() < 0.01 && (r[3] - 40.0).abs() < 0.01,
-                "wrapped flex falls back to pop_layout: {:?}",
-                r
-            );
+            assert!((r[2] - 80.0).abs() < 0.01 && (r[3] - 40.0).abs() < 0.01, "wrapped flex falls back to pop_layout: {:?}", r);
         }
     }
 
@@ -294,9 +272,7 @@ fn absolute_and_wrapped_and_reduced_motion_keep_size_without_collapsing() {
 #[test]
 fn collapsing_exiting_node_clips_own_text_and_children_to_collapsing_rect() {
     // 1. Collapsing container clips its children to its collapsing rect.
-    struct S {
-        rows: Vec<&'static str>,
-    }
+    struct S { rows: Vec<&'static str> }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().w(200.0).children(s.rows.iter().map(|k| {
             let color = if *k == "b" { crate::oklch(0.63, 0.22, 27.0) } else { Color::WHITE };
@@ -327,12 +303,7 @@ fn collapsing_exiting_node_clips_own_text_and_children_to_collapsing_rect() {
         .collect();
     assert!(!child_clips.is_empty(), "expected child rect instance for b-child");
     for clip in child_clips {
-        assert!(
-            clip[3] <= b_bottom + 1.0,
-            "child clip bottom {} exceeded collapsing rect bottom {}",
-            clip[3],
-            b_bottom
-        );
+        assert!(clip[3] <= b_bottom + 1.0, "child clip bottom {} exceeded collapsing rect bottom {}", clip[3], b_bottom);
     }
 
     // 2. Collapsing leaf text node clips its own glyphs to its collapsing rect.
@@ -366,12 +337,7 @@ fn collapsing_exiting_node_clips_own_text_and_children_to_collapsing_rect() {
         .collect();
     assert!(!glyph_clips.is_empty(), "expected glyph instances for collapsing leaf text");
     for clip in glyph_clips {
-        assert!(
-            clip[3] <= b_bottom + 1.0,
-            "leaf glyph clip bottom {} exceeded collapsing rect bottom {}",
-            clip[3],
-            b_bottom
-        );
+        assert!(clip[3] <= b_bottom + 1.0, "leaf glyph clip bottom {} exceeded collapsing rect bottom {}", clip[3], b_bottom);
     }
 }
 
@@ -427,32 +393,26 @@ fn hold_layout_motion_gate() {
 
     gate_rows(
         vec![
-            (
-                "hold-layout/vertical".to_owned(),
-                Box::new(move || {
-                    let mut run = make();
-                    run.step_n(4);
-                    run.act("remove v-b", |rt| rt.update(|s, _| s.vert.retain(|x| *x != "v-b")));
-                    run.play(1.2);
-                    run.quiet();
-                    run.step_n(4);
-                    run.rec
-                }) as crate::motion_gate::Job,
-            ),
-            (
-                "hold-layout/horizontal-revive".to_owned(),
-                Box::new(move || {
-                    let mut run = make();
-                    run.step_n(4);
-                    run.act("remove h-b", |rt| rt.update(|s, _| s.horiz.retain(|x| *x != "h-b")));
-                    run.play(0.12);
-                    run.act("revive h-b", |rt| rt.update(|s, _| s.horiz = vec!["h-a", "h-b", "h-c"]));
-                    run.play(1.2);
-                    run.quiet();
-                    run.step_n(4);
-                    run.rec
-                }) as crate::motion_gate::Job,
-            ),
+            ("hold-layout/vertical".to_owned(), Box::new(move || {
+                let mut run = make();
+                run.step_n(4);
+                run.act("remove v-b", |rt| rt.update(|s, _| s.vert.retain(|x| *x != "v-b")));
+                run.play(1.2);
+                run.quiet();
+                run.step_n(4);
+                run.rec
+            }) as crate::motion_gate::Job),
+            ("hold-layout/horizontal-revive".to_owned(), Box::new(move || {
+                let mut run = make();
+                run.step_n(4);
+                run.act("remove h-b", |rt| rt.update(|s, _| s.horiz.retain(|x| *x != "h-b")));
+                run.play(0.12);
+                run.act("revive h-b", |rt| rt.update(|s, _| s.horiz = vec!["h-a", "h-b", "h-c"]));
+                run.play(1.2);
+                run.quiet();
+                run.step_n(4);
+                run.rec
+            }) as crate::motion_gate::Job),
         ],
         &[],
     );

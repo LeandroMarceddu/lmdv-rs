@@ -1,5 +1,5 @@
 //! CPU-first startup and handover policy ([`CpuFirst`]) for platforms with a live CPU renderer
-//! (Windows, Linux, and full-window web pages).
+//! (Windows, Linux, macOS, and full-window web pages).
 
 /// Controls whether a window opens on Rune's live CPU renderer (`CpuPainter`) before handing over
 /// to the GPU, stays on the CPU renderer, or skips CPU-first startup altogether.
@@ -9,7 +9,7 @@
 ///
 /// # Environment override
 ///
-/// `RUNE_CPU_FIRST` (on Windows and Linux) and `globalThis.RUNE_CPU_FIRST` (on web) override the
+/// `RUNE_CPU_FIRST` (on Windows, Linux, and macOS) and `globalThis.RUNE_CPU_FIRST` (on web) override the
 /// configured builder value without a rebuild, matching `RUNE_GPU_BACKEND`:
 ///
 /// - `"0"` or `"off"` selects [`CpuFirst::Off`].
@@ -54,7 +54,35 @@
 ///   are rejected before creating a device so the page stays on the 2D CPU canvas (opt into
 ///   software GPU rendering with [`CpuFirst::Off`] or `globalThis.RUNE_CPU_FIRST = "0"`). Under
 ///   [`CpuFirst::Only`], the page stays on the 2D CPU canvas and never requests WebGPU or WebGL2.
-/// - **macOS, iOS, and headless**: ignored (windows open on the GPU as before).
+/// - **macOS**: Macs with a Metal device keep their current GPU path under [`CpuFirst::Auto`].
+///   When no Metal device exists (for example, macOS virtual machines without GPU passthrough)
+///   and `WGPU_ADAPTER_NAME` is unset, or whenever [`CpuFirst::Only`] / `RUNE_CPU_FIRST=only` is
+///   configured, windows open on `CpuPainter` (presenting BGRA frames through a `CALayer`
+///   `CGImage` sublayer at the backing scale) and stay there without GPU handover, pacing
+///   animated frames by timer backoff and painting degradable `NeedsGpu` features without their
+///   GPU-only modifier. [`CpuFirst::Off`] (or `RUNE_CPU_FIRST=0` / `off`) skips the CPU renderer
+///   and returns the GPU startup error if no Metal device exists.
+/// - **iOS and headless**: ignored (windows open on the GPU as before).
+///
+/// # First-frame GPU waits and diagnostics
+///
+/// A CPU-first window paints its first frame on `CpuPainter` only when every primitive in the
+/// frame is CPU-supported. Any `NeedsGpu` feature causes frame 1 to wait for the GPU instead of
+/// showing a CPU frame: linear-light blending (`App::srgb_blend(false)` -> `LinearBlend`),
+/// native surfaces (`NativeSurface`), `FontSmoothing::Slug` (`SlugText`), `El::blur`
+/// (`LayerBlur`), `El::shader` (`ElementShader`), layers rotated by an angle other than a
+/// multiple of 90° (`TurnedLayer`), `El::backdrop_blur` inside an enclosing layer
+/// (`BackdropBlur`), compositor `El::effect` slots (`Effect`), Slug or missing outline glyphs
+/// (`OutlineGlyph`), unknown instance kinds (`UnknownKind`), or a window larger than the CPU
+/// target buffer cap (`Target`). On software-only machines (Mesa lavapipe/llvmpipe or Windows
+/// WARP), waiting for the GPU on frame 1 blocks on the software GPU's full device and pipeline
+/// build.
+///
+/// When that happens, `rune::marks::marks()` records `cpu_first.needs_gpu`,
+/// `rune::marks::notes()` records `("cpu_first.needs_gpu", "<NeedsGpu>")` (plus
+/// `("cpu_first.needs_gpu.element", "<keyed/path>")` when a keyed element caused it), and
+/// running with `RUNE_GPU_LOG=1` or `RUNE_PERF_WARN=1` prints a diagnostic line on stderr naming
+/// the reason and element.
 ///
 /// ```no_run
 /// use rune::{App, AppSpec, CpuFirst, el};
@@ -112,7 +140,7 @@ impl CpuFirst {
     }
 
     /// Effective mode on desktop, resolving `RUNE_CPU_FIRST` over `self`.
-    #[cfg_attr(not(any(target_os = "windows", target_os = "linux", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn effective(self) -> Self {
         self.resolve(crate::env::var("RUNE_CPU_FIRST").as_deref())
     }
@@ -133,6 +161,31 @@ impl CpuFirst {
             Self::Only => true,
             Self::Off => false,
         }
+    }
+
+    /// Pure desktop rule for whether a window opens on the CPU renderer given its adapter policy
+    /// and any live GPU currently held in the event loop's shared pool.
+    ///
+    /// Under `CpuFirst::Auto` + `Policy::Automatic`, a live software GPU (`DeviceType::Cpu`: WARP
+    /// on Windows, lavapipe/llvmpipe on Linux) held in `gpu_pool` (created by a transparent
+    /// window, overlay, or earlier `NeedsGpu` window) does not pull a second opaque window onto
+    /// the software GPU. Hardware pool GPUs, pinned adapters, transparent windows,
+    /// `CpuFirst::Off`, and `CpuFirst::Only` follow [`Self::opens_on_cpu`].
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "linux", test)), allow(dead_code))]
+    pub(crate) const fn opens_on_cpu_with_pool(
+        self,
+        policy: crate::gpu::fallback::Policy,
+        transparent: bool,
+        has_gpu: bool,
+        pool_gpu: Option<wgpu::DeviceType>,
+    ) -> bool {
+        let live_pool_gpu = match (self, policy, pool_gpu) {
+            (Self::Auto, crate::gpu::fallback::Policy::Automatic, Some(wgpu::DeviceType::Cpu)) => false,
+            (_, _, Some(_)) => true,
+            (_, _, None) => false,
+        };
+        self.opens_on_cpu(transparent, has_gpu, live_pool_gpu)
     }
 
     /// Whether a CPU-opened desktop window should start background GPU handover on idle once its
@@ -166,7 +219,10 @@ impl CpuFirst {
         if matches!(self, Self::Off) || matches!(policy, Policy::Pinned) {
             return false;
         }
-        matches!(failure, Failure::SurfaceCreate | Failure::DeviceCreate | Failure::SurfaceUnsupported)
+        matches!(
+            failure,
+            Failure::SurfaceCreate | Failure::DeviceCreate | Failure::SurfaceUnsupported
+        )
     }
 
     /// Whether a Linux CPU window whose GPU job permanently failed (`GpuJob::Failed`) should paint
@@ -177,6 +233,50 @@ impl CpuFirst {
         reason: crate::render::cpu_boot::NeedsGpu,
     ) -> bool {
         gpu_failed && reason.is_degradable()
+    }
+
+    /// Whether a macOS window opens on `CpuPainter` and stays there with no GPU handover.
+    ///
+    /// - Already owns a GPU (or an explicit `initial_gpu` was passed): `false`.
+    /// - `CpuFirst::Off`: `false` (explicit GPU-only opt-out).
+    /// - `CpuFirst::Only`: `true` (even on a Mac with a Metal device).
+    /// - `CpuFirst::Auto`: `true` only when no Metal device exists (`!has_metal_device`) and
+    ///   adapter selection is `Policy::Automatic` (`WGPU_ADAPTER_NAME` unset). Macs with a Metal
+    ///   device keep their GPU path unchanged.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    pub(crate) const fn macos_opens_on_cpu(
+        self,
+        policy: crate::gpu::fallback::Policy,
+        has_gpu: bool,
+        has_metal_device: bool,
+    ) -> bool {
+        if has_gpu {
+            return false;
+        }
+        match self {
+            Self::Auto => !has_metal_device && matches!(policy, crate::gpu::fallback::Policy::Automatic),
+            Self::Only => true,
+            Self::Off => false,
+        }
+    }
+
+    /// Whether a macOS CPU-only window should paint a degradable `NeedsGpu` frame without its
+    /// GPU-only modifier instead of aborting forever (there is no GPU handover on macOS).
+    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+    pub(crate) const fn macos_degraded_paint(reason: crate::render::cpu_boot::NeedsGpu) -> bool {
+        reason.is_degradable()
+    }
+
+    /// Whether `App::run` / `run_windows` on Android and iOS should automatically start
+    /// `embed::prewarm()` before the native surface arrives.
+    ///
+    /// Returns `true` under `CpuFirst::Auto` (the default) and `CpuFirst::Off` when the app did
+    /// not supply its own GPU (`App::with_gpu`), and `false` under `CpuFirst::Only` (or
+    /// `RUNE_CPU_FIRST=only`) or when `has_gpu` is `true` so speculative GPU work is skipped.
+    #[cfg_attr(not(any(target_os = "android", target_os = "ios", test)), allow(dead_code))]
+    pub(crate) const fn mobile_auto_prewarm(self, has_gpu: bool) -> bool {
+        !has_gpu && !matches!(self, Self::Only)
     }
 
     /// Resolves how a web page's frames start from this effective mode and page layout flags.
@@ -205,6 +305,158 @@ pub(crate) enum WebStart {
     GpuFirst,
     CpuFirst,
     CpuOnly,
+}
+
+/// Threads the CPU renderer paints on: the UI thread and up to five workers that park between
+/// frames.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)), allow(dead_code))]
+pub(in crate::window) fn painter_threads() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(1, 6)
+}
+
+/// Whether a desktop window opens on the CPU: an opaque window without its own GPU, following
+/// [`Host::effective_cpu_first`] (`RUNE_CPU_FIRST` overrides `App::cpu_first` /
+/// `WindowSpec::cpu_first`).
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub(in crate::window) fn opens_on_cpu(host: &crate::window::host::Host) -> bool {
+    let pool_gpu = host
+        .gpu_pool
+        .borrow()
+        .upgrade()
+        .filter(|gpu| !gpu.is_lost())
+        .map(|gpu| gpu.adapter.get_info().device_type);
+    host.effective_cpu_first().opens_on_cpu_with_pool(
+        crate::gpu::pick::env_policy(),
+        host.options.transparent,
+        host.gpu.is_some() || host.has_parked_gpu() || host.initial_gpu.is_some(),
+        pool_gpu,
+    )
+}
+
+/// Strips or replaces characters that would break unescaped JSON/line consumers of
+/// `rune::marks::notes()` (such as `launch-floor`), leaving normal element paths untouched.
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32", test)),
+    allow(dead_code)
+)]
+fn sanitize_note_value(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '"' => out.push('\''),
+            '\\' => out.push('/'),
+            '\r' | '\n' | '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Records the `cpu_first.needs_gpu` launch mark and its paired note (`why.name()`, plus
+/// `cpu_first.needs_gpu.element` when a keyed element path is known).
+///
+/// Keeps the existing `cpu_first.needs_gpu` mark name verbatim and allocates nothing unless an
+/// element path is attached on the very first `NeedsGpu` event of the process (or test scope).
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32", test)),
+    allow(dead_code)
+)]
+pub(crate) fn record_needs_gpu_marks(
+    why: crate::render::cpu_boot::NeedsGpu,
+    element: Option<&str>,
+) {
+    crate::marks::mark("cpu_first.needs_gpu");
+    if !crate::marks::noted("cpu_first.needs_gpu") {
+        crate::marks::note("cpu_first.needs_gpu", why.name());
+        if let Some(element) = element.filter(|s| !s.is_empty()) {
+            let sanitized = sanitize_note_value(element);
+            if !sanitized.is_empty() {
+                crate::marks::note(
+                    "cpu_first.needs_gpu.element",
+                    Box::leak(sanitized.into_boxed_str()),
+                );
+            }
+        }
+    }
+}
+
+/// Whether `RUNE_GPU_LOG` or `RUNE_PERF_WARN` requests `NeedsGpu` stderr diagnostics.
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+pub(in crate::window) fn needs_gpu_log_enabled_for(
+    gpu_log: Option<&std::ffi::OsStr>,
+    perf_warn: Option<&std::ffi::OsStr>,
+) -> bool {
+    let is_on = |v: &std::ffi::OsStr| !v.is_empty() && v != "0";
+    gpu_log.is_some_and(is_on) || perf_warn.is_some_and(is_on)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+fn needs_gpu_log_enabled() -> bool {
+    needs_gpu_log_enabled_for(
+        crate::env::var_os("RUNE_GPU_LOG").as_deref(),
+        crate::env::var_os("RUNE_PERF_WARN").as_deref(),
+    )
+}
+
+/// Formats the diagnostic line emitted to stderr under `RUNE_GPU_LOG=1` or `RUNE_PERF_WARN=1`
+/// when `CpuPainter` refuses a frame with `why`.
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+pub(in crate::window) fn format_needs_gpu_log(
+    why: crate::render::cpu_boot::NeedsGpu,
+    element: Option<&str>,
+    first_frame: bool,
+    waits_for_gpu: bool,
+) -> String {
+    let reason = why.name();
+    let detail = match element.filter(|s| !s.is_empty()) {
+        Some(path) => format!("{reason}, element {path:?}"),
+        None => reason.to_owned(),
+    };
+    match (first_frame, waits_for_gpu) {
+        (true, true) => format!(
+            "rune: the first frame needs the GPU ({detail}); it waits for the GPU instead of showing a CPU frame"
+        ),
+        (false, true) => format!(
+            "rune: a frame needs the GPU ({detail}); starting GPU handover"
+        ),
+        (true, false) => format!(
+            "rune: the first frame needs the GPU ({detail}); no GPU handover is available on this CPU-only window"
+        ),
+        (false, false) => format!(
+            "rune: a frame needs the GPU ({detail}); holding the previous CPU frame (no GPU handover)"
+        ),
+    }
+}
+
+/// Records the `cpu_first.needs_gpu` mark/notes and prints the stderr diagnostic line once when
+/// `RUNE_GPU_LOG=1` or `RUNE_PERF_WARN=1` is set.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+pub(in crate::window) fn record_needs_gpu(
+    why: crate::render::cpu_boot::NeedsGpu,
+    element: Option<&str>,
+    first_frame: bool,
+    waits_for_gpu: bool,
+) {
+    record_needs_gpu_marks(why, element);
+    if needs_gpu_log_enabled() {
+        eprintln!("{}", format_needs_gpu_log(why, element, first_frame, waits_for_gpu));
+    }
 }
 
 #[cfg(test)]

@@ -40,15 +40,11 @@ fn writer_publishes_snapshot_and_bounded_incidents_even_when_hook_is_full() {
 fn logs_rotate_and_failed_writes_are_visible() {
     let dir = tempfile::tempdir().unwrap();
     let mut log = Log { dir: dir.path(), file: None, size: 0, limit: 128 };
-    for n in 0..50 {
-        log.append(&json!({"seq": n})).unwrap();
-    }
+    for n in 0..50 { log.append(&json!({"seq": n})).unwrap(); }
     for name in ["perf.log", "perf.log.1"] {
         let text = std::fs::read_to_string(dir.path().join(name)).unwrap();
         assert!(text.len() <= 128);
-        for line in text.lines() {
-            let _: Value = serde_json::from_str(line).unwrap();
-        }
+        for line in text.lines() { let _: Value = serde_json::from_str(line).unwrap(); }
     }
     // Simulate a prior partial write with stale in-memory size accounting.
     std::fs::write(dir.path().join("perf.log"), vec![b' '; 125]).unwrap();
@@ -68,18 +64,10 @@ fn logs_rotate_and_failed_writes_are_visible() {
 #[test]
 fn replacement_wait_is_cancellable_without_touching_owner_files() {
     let dir = tempfile::tempdir().unwrap();
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dir.path().join(".perf.lock"))
-        .unwrap();
+    let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.path().join(".perf.lock")).unwrap();
     lock.lock().unwrap();
     let recorder = Recorder::start(Config::new(dir.path(), "replacement")).unwrap();
-    for _ in 0..1000 {
-        recorder.record(Frame::default());
-    }
+    for _ in 0..1000 { recorder.record(Frame::default()); }
     assert!(recorder.dropped_samples() >= 744);
     recorder.shutdown().unwrap();
     assert!(!dir.path().join("perf.json").exists());
@@ -88,13 +76,7 @@ fn replacement_wait_is_cancellable_without_touching_owner_files() {
 #[test]
 fn replacement_acquires_after_old_owner_releases() {
     let dir = tempfile::tempdir().unwrap();
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dir.path().join(".perf.lock"))
-        .unwrap();
+    let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.path().join(".perf.lock")).unwrap();
     lock.lock().unwrap();
     let (tx, rx) = sync_channel(1);
     let config = Config::new(dir.path(), "replacement").incidents(tx);
@@ -111,13 +93,7 @@ fn replacement_acquires_after_old_owner_releases() {
 #[test]
 fn dropped_recorder_cancels_lock_wait() {
     let dir = tempfile::tempdir().unwrap();
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(dir.path().join(".perf.lock"))
-        .unwrap();
+    let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.path().join(".perf.lock")).unwrap();
     lock.lock().unwrap();
     let health = Arc::new(Health::default());
     let h = health.clone();
@@ -132,6 +108,45 @@ fn dropped_recorder_cancels_lock_wait() {
     worker.join().unwrap();
 }
 
+fn logged_frames(dir: &Path) -> usize {
+    ["perf.log.1", "perf.log"].iter()
+        .filter_map(|name| std::fs::read_to_string(dir.join(name)).ok())
+        .map(|text| text.lines().filter(|l| serde_json::from_str::<Value>(l).unwrap()["kind"] == "frame").count())
+        .sum()
+}
+
+#[test]
+fn a_short_burst_waits_for_quiet_and_writes_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::new(dir.path(), "fixture");
+    let health = Health::default();
+    let mut w = Writer::new(&config, crate::now(), &health);
+    for n in 0..40 { w.accept(frame(n * 100)); }
+    assert_eq!(w.lines.len(), 40);
+    assert!(w.due.is_some());
+    assert!(!dir.path().join("perf.log").exists(), "nothing is written mid-burst");
+    w.flush();
+    assert_eq!(logged_frames(dir.path()), 40);
+}
+
+#[test]
+fn a_sustained_burst_holds_a_bounded_backlog_and_loses_no_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config::new(dir.path(), "fixture");
+    let health = Health::default();
+    let mut w = Writer::new(&config, crate::now(), &health);
+    let n = MAX_LINES as u64 * 3 + 5;
+    for k in 0..n {
+        w.accept(frame(k * 100));
+        assert!(w.lines.len() < MAX_LINES, "{} lines held after {k} frames", w.lines.len());
+    }
+    assert_eq!(logged_frames(dir.path()), MAX_LINES * 3, "each full backlog is written as it fills");
+    assert!(w.due.is_some(), "the rest still waits for quiet");
+    w.flush();
+    assert_eq!(logged_frames(dir.path()), n as usize);
+    assert_eq!(health.errors.load(Relaxed), 0);
+}
+
 #[test]
 #[ignore = "manual optimized background cost measurement"]
 fn instrumentation_overhead_writer() {
@@ -139,18 +154,12 @@ fn instrumentation_overhead_writer() {
     let config = Config::new(dir.path(), "benchmark");
     let health = Health::default();
     let mut w = Writer::new(&config, crate::now(), &health);
-    for n in 0..crate::RECENT {
-        w.stats.accept(frame(n as u64));
-    }
+    for n in 0..crate::RECENT { w.stats.accept(frame(n as u64)); }
     let mut times = Vec::new();
     for round in 0..22 {
         let at = crate::now();
-        for _ in 0..100 {
-            w.snapshot();
-        }
-        if round > 0 {
-            times.push(at.elapsed().as_secs_f64() * 10.0);
-        }
+        for _ in 0..100 { w.snapshot(); }
+        if round > 0 { times.push(at.elapsed().as_secs_f64() * 10.0); }
     }
     println!("METRIC writer_snapshot_ms {}", crate::stats::percentiles(times));
 }

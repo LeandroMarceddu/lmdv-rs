@@ -31,13 +31,8 @@ fn frames(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<Vec<u16>> {
     });
     (1..=3)
         .map(|n| {
-            let layers =
-                [Fx::fire(FireParams::default()).on(Shape::rounded(8.0, 60.0, 48.0, 24.0, 6.0)).at(n as f32 * 0.05)];
-            fx.prepare(
-                device,
-                queue,
-                &FxFrame { viewport: [W, H], scale: 1.0, layers: &layers, backdrop: None, sources: &[] },
-            );
+            let layers = [Fx::fire(FireParams::default()).on(Shape::rounded(8.0, 60.0, 48.0, 24.0, 6.0)).at(n as f32 * 0.05)];
+            fx.prepare(device, queue, &FxFrame { viewport: [W, H], scale: 1.0, layers: &layers, backdrop: None, sources: &[] });
             let mut encoder = device.create_command_encoder(&Default::default());
             assert!(fx.simulate(queue, &mut encoder, None), "frame {n} stepped the simulation");
             {
@@ -46,10 +41,7 @@ fn frames(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<Vec<u16>> {
                         view: &view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                     })],
                     ..Default::default()
                 });
@@ -59,11 +51,7 @@ fn frames(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<Vec<u16>> {
                 target.as_image_copy(),
                 wgpu::TexelCopyBufferInfo {
                     buffer: &readback,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(W * 8),
-                        rows_per_image: Some(H),
-                    },
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(W * 8), rows_per_image: Some(H) },
                 },
                 target.size(),
             );

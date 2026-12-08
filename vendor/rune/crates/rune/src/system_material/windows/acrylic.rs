@@ -82,7 +82,9 @@ pub(crate) fn resolve_brush_choice(
             let key = AcrylicRecipe::resolve(material, dark, params).cache_key();
             BrushChoice::Acrylic { key }
         }
-        super::TintMode::Acrylic | super::TintMode::Flat => BrushChoice::FlatTint { argb: flat_tint_color(dark) },
+        super::TintMode::Acrylic | super::TintMode::Flat => {
+            BrushChoice::FlatTint { argb: flat_tint_color(dark) }
+        }
         super::TintMode::Raw => BrushChoice::RawHostBackdrop,
     }
 }
@@ -97,12 +99,22 @@ pub(crate) fn resolve_brush_choice(
 /// Direct2D multiplies row vectors `[R, G, B, A] * M_4x4 + M_row5`: `out = luma * (1 - s) + in * s`,
 /// preserving alpha and leaving the translation row zeroed.
 pub(crate) fn saturation_color_matrix(saturation: f32) -> [f32; 20] {
-    let s = if saturation.is_finite() { saturation.clamp(0.0, MAX_MATERIAL_SATURATION) } else { 1.0 };
+    let s = if saturation.is_finite() {
+        saturation.clamp(0.0, MAX_MATERIAL_SATURATION)
+    } else {
+        1.0
+    };
     let inv = 1.0 - s;
     let r = LUMA_R * inv;
     let g = LUMA_G * inv;
     let b = LUMA_B * inv;
-    [r + s, r, r, 0.0, g, g + s, g, 0.0, b, b, b + s, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    [
+        r + s, r,     r,     0.0,
+        g,     g + s, g,     0.0,
+        b,     b,     b + s, 0.0,
+        0.0,   0.0,   0.0,   1.0,
+        0.0,   0.0,   0.0,   0.0,
+    ]
 }
 
 /// Converts a linear Rune [`Color`] to straight sRGB `[r, g, b]` bytes (`0..=255`).
@@ -138,25 +150,43 @@ impl AcrylicRecipe {
     ///   (dark `#2C2C2C` tint `0.00` / lum `0.85`; light `#FCFCFC` tint `0.00` / lum `0.78`).
     pub(crate) const fn for_material(material: SystemMaterial, dark: bool) -> Self {
         match (material, dark) {
-            (SystemMaterial::Sidebar, true) => {
-                Self { tint: [0x20, 0x20, 0x20], tint_opacity: 0.50, luminosity_opacity: 0.96, saturation: 1.0 }
-            }
-            (SystemMaterial::Sidebar, false) => {
-                Self { tint: [0xF3, 0xF3, 0xF3], tint_opacity: 0.00, luminosity_opacity: 0.90, saturation: 1.0 }
-            }
-            (SystemMaterial::Glass, true) => {
-                Self { tint: [0x2C, 0x2C, 0x2C], tint_opacity: 0.00, luminosity_opacity: 0.85, saturation: 1.0 }
-            }
-            (SystemMaterial::Glass, false) => {
-                Self { tint: [0xFC, 0xFC, 0xFC], tint_opacity: 0.00, luminosity_opacity: 0.78, saturation: 1.0 }
-            }
+            (SystemMaterial::Sidebar, true) => Self {
+                tint: [0x20, 0x20, 0x20],
+                tint_opacity: 0.50,
+                luminosity_opacity: 0.96,
+                saturation: 1.0,
+            },
+            (SystemMaterial::Sidebar, false) => Self {
+                tint: [0xF3, 0xF3, 0xF3],
+                tint_opacity: 0.00,
+                luminosity_opacity: 0.90,
+                saturation: 1.0,
+            },
+            (SystemMaterial::Glass, true) => Self {
+                tint: [0x2C, 0x2C, 0x2C],
+                tint_opacity: 0.00,
+                luminosity_opacity: 0.85,
+                saturation: 1.0,
+            },
+            (SystemMaterial::Glass, false) => Self {
+                tint: [0xFC, 0xFC, 0xFC],
+                tint_opacity: 0.00,
+                luminosity_opacity: 0.78,
+                saturation: 1.0,
+            },
             // SystemMaterial::Popover and any future non_exhaustive variant.
-            (_, true) => {
-                Self { tint: [0x2C, 0x2C, 0x2C], tint_opacity: 0.15, luminosity_opacity: 0.96, saturation: 1.0 }
-            }
-            (_, false) => {
-                Self { tint: [0xFC, 0xFC, 0xFC], tint_opacity: 0.00, luminosity_opacity: 0.85, saturation: 1.0 }
-            }
+            (_, true) => Self {
+                tint: [0x2C, 0x2C, 0x2C],
+                tint_opacity: 0.15,
+                luminosity_opacity: 0.96,
+                saturation: 1.0,
+            },
+            (_, false) => Self {
+                tint: [0xFC, 0xFC, 0xFC],
+                tint_opacity: 0.00,
+                luminosity_opacity: 0.85,
+                saturation: 1.0,
+            },
         }
     }
 
@@ -208,7 +238,11 @@ impl AcrylicRecipe {
         let r = f32::from(self.tint[0]) / 255.0;
         let g = f32::from(self.tint[1]) / 255.0;
         let b = f32::from(self.tint[2]) / 255.0;
-        let sat = if self.saturation.is_finite() { self.saturation.clamp(0.0, MAX_MATERIAL_SATURATION) } else { 1.0 };
+        let sat = if self.saturation.is_finite() {
+            self.saturation.clamp(0.0, MAX_MATERIAL_SATURATION)
+        } else {
+            1.0
+        };
         let saturation_matrix = ((sat - 1.0).abs() > 1e-4).then(|| saturation_color_matrix(sat));
         AcrylicGraphDesc {
             saturation_matrix,
@@ -356,17 +390,20 @@ pub(crate) mod winrt_graph {
     };
     use windows::Win32::Foundation::E_INVALIDARG;
     use windows::Win32::Graphics::Direct2D::Common::{
-        D2D1_BLEND_MODE_COLOR, D2D1_BLEND_MODE_LUMINOSITY, D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED,
+        D2D1_BLEND_MODE_COLOR, D2D1_BLEND_MODE_LUMINOSITY,
+        D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED,
     };
     use windows::Win32::Graphics::Direct2D::{
         CLSID_D2D1Blend, CLSID_D2D1ColorMatrix, CLSID_D2D1Flood, D2D1_BLEND_PROP_MODE,
-        D2D1_COLORMATRIX_PROP_ALPHA_MODE, D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT, D2D1_COLORMATRIX_PROP_COLOR_MATRIX,
-        D2D1_FLOOD_PROP_COLOR,
+        D2D1_COLORMATRIX_PROP_ALPHA_MODE, D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT,
+        D2D1_COLORMATRIX_PROP_COLOR_MATRIX, D2D1_FLOOD_PROP_COLOR,
     };
     use windows::Win32::System::WinRT::Graphics::Direct2D::{
-        GRAPHICS_EFFECT_PROPERTY_MAPPING, GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR4,
-        GRAPHICS_EFFECT_PROPERTY_MAPPING_COLORMATRIX_ALPHA_MODE, GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT,
-        IGraphicsEffectD2D1Interop, IGraphicsEffectD2D1Interop_Impl,
+        GRAPHICS_EFFECT_PROPERTY_MAPPING,
+        GRAPHICS_EFFECT_PROPERTY_MAPPING_COLORMATRIX_ALPHA_MODE,
+        GRAPHICS_EFFECT_PROPERTY_MAPPING_COLOR_TO_VECTOR4,
+        GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT, IGraphicsEffectD2D1Interop,
+        IGraphicsEffectD2D1Interop_Impl,
     };
     use windows::core::{Error, GUID, HSTRING, Interface, PCWSTR, Result as WinResult, implement};
 
@@ -452,7 +489,8 @@ pub(crate) mod winrt_graph {
         }
 
         fn GetProperty(&self, index: u32) -> WinResult<IPropertyValue> {
-            self.properties
+            self
+                .properties
                 .iter()
                 .find(|p| p.d2d_index == index)
                 .map(|p| p.value.clone())
@@ -460,7 +498,11 @@ pub(crate) mod winrt_graph {
         }
 
         fn GetSource(&self, index: u32) -> WinResult<IGraphicsEffectSource> {
-            self.sources.get(index as usize).cloned().ok_or_else(|| Error::from(E_INVALIDARG))
+            self
+                .sources
+                .get(index as usize)
+                .cloned()
+                .ok_or_else(|| Error::from(E_INVALIDARG))
         }
 
         fn GetSourceCount(&self) -> WinResult<u32> {
@@ -595,21 +637,31 @@ pub(crate) mod winrt_graph {
             .CreateEffectFactory(&color_blend)
             .map_err(|e| format!("Compositor::CreateEffectFactory: {e}"))?;
         let brush_res = (|| {
-            let ext = factory.ExtendedError().map_err(|e| format!("CompositionEffectFactory::ExtendedError: {e}"))?;
+            let ext = factory
+                .ExtendedError()
+                .map_err(|e| format!("CompositionEffectFactory::ExtendedError: {e}"))?;
             if ext.is_err() {
-                return Err(format!("CompositionEffectFactory ExtendedError: 0x{:08x}", ext.0 as u32));
+                return Err(format!(
+                    "CompositionEffectFactory ExtendedError: 0x{:08x}",
+                    ext.0 as u32
+                ));
             }
-            let status = factory.LoadStatus().map_err(|e| format!("CompositionEffectFactory::LoadStatus: {e}"))?;
+            let status = factory
+                .LoadStatus()
+                .map_err(|e| format!("CompositionEffectFactory::LoadStatus: {e}"))?;
             // DWM may compile the effect asynchronously (`Pending` with `ExtendedError == S_OK`);
             // `CreateBrush()` is valid for both `Success` and `Pending`, whereas `EffectTooComplex`
             // or `Other` (or a failing `ExtendedError`) signals real compilation failure.
             if !matches!(
                 status,
-                CompositionEffectFactoryLoadStatus::Success | CompositionEffectFactoryLoadStatus::Pending
+                CompositionEffectFactoryLoadStatus::Success
+                    | CompositionEffectFactoryLoadStatus::Pending
             ) {
                 return Err(format!("CompositionEffectFactory LoadStatus: {}", status.0));
             }
-            factory.CreateBrush().map_err(|e| format!("CompositionEffectFactory::CreateBrush: {e}"))
+            factory
+                .CreateBrush()
+                .map_err(|e| format!("CompositionEffectFactory::CreateBrush: {e}"))
         })();
         // Always close the factory handle on both success and error paths.
         factory.Close().ok();

@@ -20,16 +20,20 @@ fn diff_frame_public_api_receives_index_source_and_open_state() {
             })
             .build(&Kit::neutral(true)),
     );
-    assert_eq!(seen.take(), vec![(0, "-old\n+new".to_owned(), false), (1, "-x\n+y".to_owned(), true),]);
+    assert_eq!(
+        seen.take(),
+        vec![
+            (0, "-old\n+new".to_owned(), false),
+            (1, "-x\n+y".to_owned(), true),
+        ]
+    );
 }
 
 #[test]
 fn wrap_anywhere_public_api_wraps_long_unbroken_token() {
     let token = "https://example.org/".to_owned() + &"segment".repeat(20);
     let view = |src: &String, _: &mut Cx<String>| -> El {
-        col().w_full().child(
-            col().w(240.0).child(Markdown::new(src.clone()).wrap_anywhere(true).build(&Kit::neutral(true)).key("md")),
-        )
+        col().w_full().child(col().w(240.0).child(Markdown::new(src.clone()).wrap_anywhere(true).build(&Kit::neutral(true)).key("md")))
     };
     let mut rt = Runtime::new(token, view, (480.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);

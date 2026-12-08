@@ -119,17 +119,13 @@ impl HandoverState {
                 *self = Self::Building { built: true };
                 Effects::one(HandoverEffect::RequestRedraw)
             }
-            (
-                Self::Building { built: true } | Self::ReadyToFlip,
-                HandoverEvent::PrepareFrame { checking_gpu: true },
-            ) => {
+            (Self::Building { built: true } | Self::ReadyToFlip, HandoverEvent::PrepareFrame { checking_gpu: true }) => {
                 *self = Self::WaitingChecks;
                 Effects::none()
             }
-            (
-                Self::Building { built: true } | Self::ReadyToFlip,
-                HandoverEvent::PrepareFrame { checking_gpu: false },
-            ) => Effects::one(HandoverEffect::PrecheckFeatures),
+            (Self::Building { built: true } | Self::ReadyToFlip, HandoverEvent::PrepareFrame { checking_gpu: false }) => {
+                Effects::one(HandoverEffect::PrecheckFeatures)
+            }
             (Self::WaitingChecks, HandoverEvent::PrepareFrame { checking_gpu: false }) => {
                 *self = Self::Building { built: true };
                 Effects::one(HandoverEffect::PrecheckFeatures)
@@ -144,17 +140,17 @@ impl HandoverState {
             (Self::ReadyToFlip, HandoverEvent::Prechecked { checking_gpu: false }) => {
                 Effects::one(HandoverEffect::DrawFlipFrame)
             }
-            (
-                Self::Building { built: true } | Self::ReadyToFlip,
-                HandoverEvent::GpuSubmitted { checking_gpu: true, .. },
-            ) => {
+            (Self::Building { built: true } | Self::ReadyToFlip, HandoverEvent::GpuSubmitted { checking_gpu: true, .. }) => {
                 *self = Self::WaitingChecks;
                 Effects::none()
             }
             (Self::Building { built: true }, HandoverEvent::GpuSubmitted { checking_gpu: false, now }) => {
                 let attempt = seq.next();
                 *self = Self::WaitingDone { attempt, deadline: now + FINISH_LIMIT };
-                Effects::one(HandoverEffect::ArmFinishWait { attempt, delay: FINISH_LIMIT + TIMEOUT_PAD })
+                Effects::one(HandoverEffect::ArmFinishWait {
+                    attempt,
+                    delay: FINISH_LIMIT + TIMEOUT_PAD,
+                })
             }
             (Self::ReadyToFlip, HandoverEvent::GpuSubmitted { checking_gpu: false, .. }) => {
                 *self = Self::Done;
@@ -186,14 +182,8 @@ impl HandoverState {
 pub(crate) enum GlSyncPoll {
     #[default]
     Idle,
-    WaitingFrame {
-        attempt: Attempt,
-        deadline: Instant,
-    },
-    Polling {
-        attempt: Attempt,
-        deadline: Instant,
-    },
+    WaitingFrame { attempt: Attempt, deadline: Instant },
+    Polling { attempt: Attempt, deadline: Instant },
     Done,
 }
 
@@ -239,10 +229,9 @@ impl GlSyncPoll {
                     Effects::one(GlSyncPollEffect::PollDevice { attempt })
                 }
             }
-            (
-                Self::Polling { attempt: expected, deadline },
-                GlSyncPollEvent::Polled { attempt, completed, device_error, now },
-            ) if attempt == expected => {
+            (Self::Polling { attempt: expected, deadline }, GlSyncPollEvent::Polled { attempt, completed, device_error, now })
+                if attempt == expected =>
+            {
                 if completed || device_error || now >= deadline {
                     *self = Self::Done;
                     Effects::none()

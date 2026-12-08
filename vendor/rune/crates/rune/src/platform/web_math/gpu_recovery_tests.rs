@@ -38,12 +38,10 @@ fn software_adapter_rejection_applies_only_to_cpu_first_auto() {
 fn software_and_fallback_adapters_are_detected_and_rejected_when_enabled() {
     let fallback_cpu = adapter_info("", wgpu::DeviceType::Cpu, wgpu::Backend::BrowserWebGpu);
     let swiftshader = adapter_info("Google SwiftShader", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
-    let llvmpipe =
-        adapter_info("llvmpipe (LLVM 19.1.0, 256 bits)", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
+    let llvmpipe = adapter_info("llvmpipe (LLVM 19.1.0, 256 bits)", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
     let lavapipe = adapter_info("Mesa Lavapipe", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
     let warp = adapter_info("Microsoft Basic Render Driver", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
-    let gl_cpu =
-        adapter_info("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))", wgpu::DeviceType::Cpu, wgpu::Backend::Gl);
+    let gl_cpu = adapter_info("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))", wgpu::DeviceType::Cpu, wgpu::Backend::Gl);
     let hardware = adapter_info("Apple M3 Pro", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
     let opaque_hw = adapter_info("", wgpu::DeviceType::Other, wgpu::Backend::BrowserWebGpu);
 
@@ -74,9 +72,7 @@ fn webgpu_recovery_retries_twice_with_backoff_then_gives_up_on_third_loss() {
     assert_eq!(d1, WEBGPU_RECOVERY_BACKOFF);
 
     // Duplicate loss while already waiting in backoff is ignored.
-    assert!(
-        step_one(&mut state, &mut seq, WebGpuRecoveryEvent::DeviceLost { now: t0, reason: "dup".into() }).is_none()
-    );
+    assert!(step_one(&mut state, &mut seq, WebGpuRecoveryEvent::DeviceLost { now: t0, reason: "dup".into() }).is_none());
 
     // Stale RetryDue is ignored.
     let stale = seq.next();
@@ -122,14 +118,7 @@ fn webgpu_recovery_retries_twice_with_backoff_then_gives_up_on_third_loss() {
     assert!(state.is_exhausted());
 
     // Further losses after exhaustion do nothing.
-    assert!(
-        step_one(
-            &mut state,
-            &mut seq,
-            WebGpuRecoveryEvent::DeviceLost { now: t2 + Duration::from_secs(600), reason: "late".into() }
-        )
-        .is_none()
-    );
+    assert!(step_one(&mut state, &mut seq, WebGpuRecoveryEvent::DeviceLost { now: t2 + Duration::from_secs(600), reason: "late".into() }).is_none());
 }
 
 #[test]
@@ -184,11 +173,7 @@ fn failed_acquire_consumes_retry_budget_and_cancel_stops_recovery() {
     let Some(WebGpuRecoveryEffect::ScheduleRetry { attempt: a2, delay: d2 }) = step_one(
         &mut state,
         &mut seq,
-        WebGpuRecoveryEvent::AcquireFailed {
-            attempt: p1,
-            now: t0 + Duration::from_millis(120),
-            reason: "no adapter".into(),
-        },
+        WebGpuRecoveryEvent::AcquireFailed { attempt: p1, now: t0 + Duration::from_millis(120), reason: "no adapter".into() },
     ) else {
         panic!("expected retry 2 after first acquire failure");
     };
@@ -204,11 +189,7 @@ fn failed_acquire_consumes_retry_budget_and_cancel_stops_recovery() {
         step_one(
             &mut state,
             &mut seq,
-            WebGpuRecoveryEvent::AcquireFailed {
-                attempt: p2,
-                now: t0 + Duration::from_millis(350),
-                reason: "still unavailable".into()
-            },
+            WebGpuRecoveryEvent::AcquireFailed { attempt: p2, now: t0 + Duration::from_millis(350), reason: "still unavailable".into() },
         ),
         Some(WebGpuRecoveryEffect::GiveUp { reason: "still unavailable".into() }),
     );
@@ -247,8 +228,8 @@ fn gpu_fallback_types_and_app_builder_expose_stage_and_reason() {
 
     let seen = Rc::new(RefCell::new(Vec::new()));
     let seen_cb = seen.clone();
-    let mut app =
-        App::new(AppSpec::new("Web", (320.0, 240.0), || (), |_, _| el())).on_gpu_fallback(move |fb: &GpuFallback| {
+    let mut app = App::new(AppSpec::new("Web", (320.0, 240.0), || (), |_, _| el()))
+        .on_gpu_fallback(move |fb: &GpuFallback| {
             seen_cb.borrow_mut().push((fb.stage(), fb.reason().to_owned()));
         });
     let mut hook = app.on_gpu_fallback.take().expect("on_gpu_fallback registered");
@@ -256,5 +237,118 @@ fn gpu_fallback_types_and_app_builder_expose_stage_and_reason() {
     assert_eq!(fb.stage(), GpuFallbackStage::Init);
     assert_eq!(fb.reason(), "software/fallback GPU adapter rejected");
     hook(&fb);
-    assert_eq!(*seen.borrow(), vec![(GpuFallbackStage::Init, "software/fallback GPU adapter rejected".into())],);
+    assert_eq!(
+        *seen.borrow(),
+        vec![(GpuFallbackStage::Init, "software/fallback GPU adapter rejected".into())],
+    );
+}
+
+/// The web host's `terminal_failed` and `terminal_poll_pending` as dev set and took them in
+/// `enter_terminal_gpu_loss` and `drain_terminal_wake`; calls nothing of `WebTerminal`'s.
+#[derive(Clone, Copy, Default)]
+struct DevTerminal {
+    failed: bool,
+    poll_pending: bool,
+}
+
+impl DevTerminal {
+    /// Whether this call latched (and so cancelled recovery, dropped the GPU and woke the app).
+    fn enter(&mut self) -> bool {
+        if self.failed { return false; }
+        self.failed = true;
+        self.poll_pending = true;
+        true
+    }
+    /// Whether a drained `Wake::App` polls.
+    fn app_wake(&mut self) -> bool { std::mem::take(&mut self.poll_pending) }
+}
+
+/// Every sequence of up to eight latch requests and drained app wakes: the latch latches, polls
+/// and reads failed exactly when dev's two flags did, after every event.
+#[test]
+fn the_web_terminal_latch_steps_as_dev_s_two_flags_did_on_every_sequence() {
+    let mut cases = 0;
+    for len in 0..=8u32 {
+        for bits in 0..(1u32 << len) {
+            cases += 1;
+            let (mut latch, mut dev) = (WebTerminal::default(), DevTerminal::default());
+            for i in 0..len {
+                let (event, effect, dev_did) = if bits >> i & 1 == 0 {
+                    (WebTerminalEvent::Enter, WebTerminalEffect::Latch, dev.enter())
+                } else {
+                    (WebTerminalEvent::AppWake, WebTerminalEffect::PollHidden, dev.app_wake())
+                };
+                let effects: Vec<_> = latch.step(event).into_iter().collect();
+                assert_eq!(effects == [effect], dev_did, "{event:?} at {i} of {bits:0len$b}", len = len as usize);
+                assert!(effects.len() <= 1);
+                assert_eq!(latch.failed(), dev.failed, "failed after {i} of {bits:0len$b}", len = len as usize);
+            }
+        }
+    }
+    assert_eq!(cases, (0..=8u32).map(|n| 1usize << n).sum::<usize>(), "every sequence walked");
+}
+
+#[test]
+fn a_latched_page_polls_once_and_stays_latched() {
+    let mut latch = WebTerminal::default();
+    assert!(!latch.failed());
+    assert!(latch.step(WebTerminalEvent::AppWake).is_empty(), "a live page's wake isn't the latch's");
+    assert_eq!(latch.step(WebTerminalEvent::Enter).into_iter().collect::<Vec<_>>(), [WebTerminalEffect::Latch]);
+    assert!(latch.step(WebTerminalEvent::Enter).is_empty(), "a second failure latches nothing more");
+    assert_eq!(latch.step(WebTerminalEvent::AppWake).into_iter().collect::<Vec<_>>(), [WebTerminalEffect::PollHidden]);
+    assert!(latch.step(WebTerminalEvent::AppWake).is_empty(), "the poll runs once");
+    assert!(latch.failed() && latch == WebTerminal::Latched);
+}
+
+#[test]
+fn error_overlay_shows_by_default_and_skips_when_host_owns_fallback() {
+    let base = ErrorOverlayContext {
+        document: false,
+        has_static_html: false,
+        fallback_prevented: false,
+        canvas_hidden_before: false,
+        canvas_hidden_after: false,
+        quitting: false,
+    };
+    assert!(should_show_error_overlay(base), "unhandled visible canvas still shows <pre data-rune-error>");
+    assert!(
+        should_show_error_overlay(ErrorOverlayContext { has_static_html: true, ..base }),
+        "non-document page is unaffected by [data-rune-static] alone",
+    );
+    assert!(
+        should_show_error_overlay(ErrorOverlayContext {
+            canvas_hidden_before: true,
+            canvas_hidden_after: true,
+            ..base
+        }),
+        "canvas already hidden before and after dispatch (e.g. inactive tab or closed <details>) still shows overlay",
+    );
+    assert!(
+        should_show_error_overlay(ErrorOverlayContext {
+            canvas_hidden_before: true,
+            canvas_hidden_after: false,
+            ..base
+        }),
+        "canvas revealed during dispatch still shows overlay",
+    );
+    assert!(
+        !should_show_error_overlay(ErrorOverlayContext { document: true, has_static_html: true, ..base }),
+        "web_document with [data-rune-static] skips overlay",
+    );
+    assert!(
+        !should_show_error_overlay(ErrorOverlayContext { fallback_prevented: true, ..base }),
+        "runegpufallback event.preventDefault() suppresses overlay",
+    );
+    assert!(
+        !should_show_error_overlay(ErrorOverlayContext {
+            canvas_hidden_before: false,
+            canvas_hidden_after: true,
+            ..base
+        }),
+        "canvas hidden or detached during fallback dispatch suppresses overlay",
+    );
+    assert!(
+        !should_show_error_overlay(ErrorOverlayContext { quitting: true, ..base }),
+        "app or island that called quit/unmount inside fallback hook skips overlay",
+    );
 }

@@ -76,17 +76,13 @@ impl Keyboard {
             Moved::Hold(region) => self.region = region,
             Moved::Resume { region, back } => {
                 self.region = region;
-                if back.is_some() {
-                    self.seen = back;
-                }
+                if back.is_some() { self.seen = back; }
             }
             // Focus leaving every column keeps the one that has the keyboard, and a hover takes
             // no keys: neither moves a column.
             Moved::Focus { focus, region } if self.seen != focus => {
                 self.seen = focus;
-                if let Some(region) = region {
-                    self.region = region;
-                }
+                if let Some(region) = region { self.region = region; }
             }
             Moved::Focus { .. } => {}
             Moved::Slot(slot) => self.slot_focused = slot,

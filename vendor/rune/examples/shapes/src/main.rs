@@ -11,8 +11,8 @@
 #![forbid(unsafe_code)]
 
 use rune::{
-    AppSpec, Color, Cx, El, FillRule, ImageFilter, LineCap, Path, Pixels, PixelsWrap, Shape, SurfaceFit, Tx, canvas,
-    col, el, memo, row, text,
+    AppSpec, Color, Cx, El, FillRule, ImageFilter, LineCap, Path, Pixels, PixelsWrap, Shape,
+    SurfaceFit, Tx, canvas, col, el, memo, row, text,
 };
 
 struct State {
@@ -22,11 +22,36 @@ struct State {
     motif: Pixels,
 }
 
-const INK: Color = Color { r: 0.92, g: 0.93, b: 0.95, a: 1.0 };
-const ACCENT: Color = Color { r: 0.35, g: 0.55, b: 1.0, a: 1.0 };
-const SOFT: Color = Color { r: 0.35, g: 0.55, b: 1.0, a: 0.35 };
-const WARM: Color = Color { r: 1.0, g: 0.55, b: 0.3, a: 1.0 };
-const STRIPE: Color = Color { r: 0.25, g: 0.78, b: 0.58, a: 0.85 };
+const INK: Color = Color {
+    r: 0.92,
+    g: 0.93,
+    b: 0.95,
+    a: 1.0,
+};
+const ACCENT: Color = Color {
+    r: 0.35,
+    g: 0.55,
+    b: 1.0,
+    a: 1.0,
+};
+const SOFT: Color = Color {
+    r: 0.35,
+    g: 0.55,
+    b: 1.0,
+    a: 0.35,
+};
+const WARM: Color = Color {
+    r: 1.0,
+    g: 0.55,
+    b: 0.3,
+    a: 1.0,
+};
+const STRIPE: Color = Color {
+    r: 0.25,
+    g: 0.78,
+    b: 0.58,
+    a: 0.85,
+};
 
 fn level(t: f32, i: usize) -> f32 {
     let x = i as f32 * 0.09 + t * 2.0;
@@ -36,12 +61,24 @@ fn level(t: f32, i: usize) -> f32 {
 fn waveform(t: f32, w: f32, h: f32) -> Shape {
     let n = 160;
     let mid = h / 2.0;
-    let top: Vec<[f32; 2]> =
-        (0..n).map(|i| [i as f32 * w / (n - 1) as f32, mid - level(t, i) * (mid - 2.0) - 0.5]).collect();
+    let top: Vec<[f32; 2]> = (0..n)
+        .map(|i| {
+            [
+                i as f32 * w / (n - 1) as f32,
+                mid - level(t, i) * (mid - 2.0) - 0.5,
+            ]
+        })
+        .collect();
     let mut envelope = top.clone();
     envelope.extend(top.iter().rev().map(|p| [p[0], 2.0 * mid - p[1]]));
-    let line: Vec<[f32; 2]> =
-        (0..n).map(|i| [i as f32 * w / (n - 1) as f32, mid + (i as f32 * 0.21 + t * 3.0).sin() * mid * 0.8]).collect();
+    let line: Vec<[f32; 2]> = (0..n)
+        .map(|i| {
+            [
+                i as f32 * w / (n - 1) as f32,
+                mid + (i as f32 * 0.21 + t * 3.0).sin() * mid * 0.8,
+            ]
+        })
+        .collect();
     // Drawn in a w × h box and stretched to the element's size.
     Shape::new()
         .fill(envelope, SOFT)
@@ -55,7 +92,13 @@ fn meters(t: f32) -> Shape {
     for i in 0..24 {
         let x = 4.0 + i as f32 * 10.0;
         let v = level(t, i * 7) * 56.0 + 4.0;
-        s = s.line([x, 64.0], [x, 64.0 - v], 6.0, LineCap::Round, if v > 48.0 { WARM } else { ACCENT });
+        s = s.line(
+            [x, 64.0],
+            [x, 64.0 - v],
+            6.0,
+            LineCap::Round,
+            if v > 48.0 { WARM } else { ACCENT },
+        );
     }
     s
 }
@@ -118,16 +161,8 @@ fn compound_fills() -> Shape {
     let ring = push_circle(push_circle(Path::new(), 56.0, 52.0, 44.0, 48, false), 56.0, 52.0, 22.0, 36, true);
     let same_winding = |x: f32| {
         Path::new()
-            .move_to([x, 10.0])
-            .line_to([x + 84.0, 10.0])
-            .line_to([x + 84.0, 94.0])
-            .line_to([x, 94.0])
-            .close()
-            .move_to([x + 22.0, 32.0])
-            .line_to([x + 62.0, 32.0])
-            .line_to([x + 62.0, 72.0])
-            .line_to([x + 22.0, 72.0])
-            .close()
+            .move_to([x, 10.0]).line_to([x + 84.0, 10.0]).line_to([x + 84.0, 94.0]).line_to([x, 94.0]).close()
+            .move_to([x + 22.0, 32.0]).line_to([x + 62.0, 32.0]).line_to([x + 62.0, 72.0]).line_to([x + 22.0, 72.0]).close()
     };
     let star_nz = pentagram(480.0, 54.0, 44.0);
     let star_eo = pentagram(610.0, 54.0, 44.0);
@@ -154,7 +189,9 @@ fn svg_paths() -> Shape {
     let heart = "M 54 78 C 54 78 14 54 14 30 C 14 14 26 6 38 6 C 46 6 51 11 54 18                  C 57 11 62 6 70 6 C 82 6 94 14 94 30 C 94 54 54 78 54 78 Z";
     let arc_donut = "M 224 44 A 36 36 0 1 0 152 44 A 36 36 0 1 0 224 44 Z                      M 206 44 A 18 18 0 1 0 170 44 A 18 18 0 1 0 206 44 Z";
     let arc_wave = "M 272 56 A 26 26 0 0 1 324 56 Q 350 12 376 56 T 428 56";
-    let crescent = Path::from_svg("M 512 12 A 34 34 0 1 0 512 76 A 24 24 0 1 1 512 12 Z");
+    let crescent = Path::from_svg(
+        "M 512 12 A 34 34 0 1 0 512 76 A 24 24 0 1 1 512 12 Z",
+    );
     let badge = "M 576 14 H 644 A 12 12 0 0 1 656 26 V 62 A 12 12 0 0 1 644 74                  H 576 A 12 12 0 0 1 564 62 V 26 A 12 12 0 0 1 576 14 Z                  M 594 44 L 606 56 L 628 32";
 
     Shape::new()
@@ -181,7 +218,10 @@ fn cutout_cards() -> El {
         .clip_rounded(12.0)
         .fill(ACCENT)
         .center()
-        .cutout_circles([([0.0, 44.0], 9.0, 10.0), ([220.0, 44.0], 9.0, 10.0)])
+        .cutout_circles([
+            ([0.0, 44.0], 9.0, 10.0),
+            ([220.0, 44.0], 9.0, 10.0),
+        ])
         .child(text("Ticket notches (2 holes)").color(INK));
     let punched = col()
         .size(220.0, 88.0)
@@ -189,7 +229,8 @@ fn cutout_cards() -> El {
         .clip_rounded(12.0)
         .fill(WARM)
         .cutout_circles((0..4).map(|i| ([35.0 + i as f32 * 50.0, 44.0], 9.0, 10.0)));
-    el().size(464.0, 88.0)
+    el()
+        .size(464.0, 88.0)
         .child(el().absolute(0.0, 34.0).size(464.0, 20.0).fill(STRIPE))
         .child(row().gap(24.0).child(ticket).child(punched))
 }
@@ -197,8 +238,18 @@ fn cutout_cards() -> El {
 /// A 4×4 pixel-art sprite (contrasting colour tiles) for comparing `ImageFilter::Linear` and
 /// `ImageFilter::Nearest` when scaled up to 64×64.
 fn pixel_sprite() -> Pixels {
-    const PALETTE: [[u8; 4]; 4] = [[20, 24, 34, 255], [90, 140, 255, 255], [255, 140, 76, 255], [240, 244, 248, 255]];
-    const GRID: [[usize; 4]; 4] = [[0, 1, 1, 0], [1, 3, 2, 1], [1, 2, 3, 1], [0, 1, 1, 0]];
+    const PALETTE: [[u8; 4]; 4] = [
+        [20, 24, 34, 255],
+        [90, 140, 255, 255],
+        [255, 140, 76, 255],
+        [240, 244, 248, 255],
+    ];
+    const GRID: [[usize; 4]; 4] = [
+        [0, 1, 1, 0],
+        [1, 3, 2, 1],
+        [1, 2, 3, 1],
+        [0, 1, 1, 0],
+    ];
     let mut rgba = Vec::with_capacity(4 * 4 * 4);
     for row in GRID {
         for idx in row {
@@ -213,8 +264,16 @@ fn pixel_sprite() -> Pixels {
 /// An 8×8 symbolic folder-style alpha mask painted in dark grey (`#2e3436`, like a Freedesktop
 /// `*-symbolic.svg` loaded at run time) to demonstrate recolouring with `El::pixels_tint`.
 fn symbolic_icon() -> Pixels {
-    const MASK: [&str; 8] =
-        ["........", ".###....", ".######.", ".######.", ".##++##.", ".######.", ".######.", "........"];
+    const MASK: [&str; 8] = [
+        "........",
+        ".###....",
+        ".######.",
+        ".######.",
+        ".##++##.",
+        ".######.",
+        ".######.",
+        "........",
+    ];
     let mut rgba = Vec::with_capacity(8 * 8 * 4);
     for line in MASK {
         for ch in line.bytes() {
@@ -236,7 +295,8 @@ fn pixel_sampling_and_tint(sprite: &Pixels, symbolic: &Pixels) -> El {
         col()
             .gap(6.0)
             .child(
-                el().size(64.0, 64.0)
+                el()
+                    .size(64.0, 64.0)
                     .radius(8.0)
                     .fill(Color { r: 0.12, g: 0.13, b: 0.16, a: 1.0 })
                     .center()
@@ -246,7 +306,10 @@ fn pixel_sampling_and_tint(sprite: &Pixels, symbolic: &Pixels) -> El {
     };
     row()
         .gap(20.0)
-        .child(tile("Linear (default)", el().size(64.0, 64.0).radius(8.0).pixels(sprite)))
+        .child(tile(
+            "Linear (default)",
+            el().size(64.0, 64.0).radius(8.0).pixels(sprite),
+        ))
         .child(tile(
             "Nearest (4x4)",
             el().size(64.0, 64.0).radius(8.0).pixels(sprite).image_filter(ImageFilter::Nearest),
@@ -257,32 +320,28 @@ fn pixel_sampling_and_tint(sprite: &Pixels, symbolic: &Pixels) -> El {
         ))
         .child(tile(
             "Tint: INK",
-            el().size(48.0, 48.0)
-                .pixels_fit(symbolic, SurfaceFit::Fit)
-                .image_filter(ImageFilter::Nearest)
-                .pixels_tint(INK),
+            el().size(48.0, 48.0).pixels_fit(symbolic, SurfaceFit::Fit).image_filter(ImageFilter::Nearest).pixels_tint(INK),
         ))
         .child(tile(
             "Tint: ACCENT",
-            el().size(48.0, 48.0)
-                .pixels_fit(symbolic, SurfaceFit::Fit)
-                .image_filter(ImageFilter::Nearest)
-                .pixels_tint(ACCENT),
+            el().size(48.0, 48.0).pixels_fit(symbolic, SurfaceFit::Fit).image_filter(ImageFilter::Nearest).pixels_tint(ACCENT),
         ))
         .child(tile(
             "Tint: 0.6 white",
-            el().size(48.0, 48.0)
-                .pixels_fit(symbolic, SurfaceFit::Fit)
-                .image_filter(ImageFilter::Nearest)
-                .pixels_tint(Color::WHITE.alpha(0.6)),
+            el().size(48.0, 48.0).pixels_fit(symbolic, SurfaceFit::Fit).image_filter(ImageFilter::Nearest).pixels_tint(Color::WHITE.alpha(0.6)),
         ))
 }
 
 /// An asymmetric 8×8 directional motif (amber top-left corner, blue diagonal arrow, crisp border
 /// accents) so `Repeat`, `Mirror`, and `Extend` produce visually distinct patterns.
 fn wrap_motif() -> Pixels {
-    const PALETTE: [[u8; 4]; 5] =
-        [[24, 28, 38, 255], [72, 132, 245, 255], [255, 148, 72, 255], [232, 238, 246, 255], [72, 198, 146, 255]];
+    const PALETTE: [[u8; 4]; 5] = [
+        [24, 28, 38, 255],
+        [72, 132, 245, 255],
+        [255, 148, 72, 255],
+        [232, 238, 246, 255],
+        [72, 198, 146, 255],
+    ];
     const GRID: [[usize; 8]; 8] = [
         [2, 2, 2, 0, 0, 0, 0, 4],
         [2, 3, 0, 0, 0, 1, 1, 0],
@@ -305,38 +364,51 @@ fn wrap_motif() -> Pixels {
 }
 
 fn pixel_wrap_and_tile(motif: &Pixels, symbolic: &Pixels) -> El {
-    let swatch = |title: &str, box_el: El| col().gap(6.0).child(box_el).child(text(title).color(INK));
+    let swatch = |title: &str, box_el: El| {
+        col()
+            .gap(6.0)
+            .child(box_el)
+            .child(text(title).color(INK))
+    };
     let placed = [36.0, 14.0, 40.0, 40.0];
     row()
         .gap(16.0)
         .child(swatch(
             "pixels_tile (24x24)",
-            el().size(132.0, 68.0).radius(8.0).pixels_tile(motif, [24.0, 24.0]).image_filter(ImageFilter::Nearest),
+            el()
+                .size(132.0, 68.0)
+                .radius(8.0)
+                .pixels_tile(motif, [24.0, 24.0])
+                .image_filter(ImageFilter::Nearest),
         ))
         .child(swatch(
             "Wrap::Repeat",
-            el().size(132.0, 68.0)
+            el()
+                .size(132.0, 68.0)
                 .radius(8.0)
                 .pixels_wrap(motif, placed, PixelsWrap::Repeat)
                 .image_filter(ImageFilter::Nearest),
         ))
         .child(swatch(
             "Wrap::Mirror",
-            el().size(132.0, 68.0)
+            el()
+                .size(132.0, 68.0)
                 .radius(8.0)
                 .pixels_wrap(motif, placed, PixelsWrap::Mirror)
                 .image_filter(ImageFilter::Nearest),
         ))
         .child(swatch(
             "Wrap::Extend",
-            el().size(132.0, 68.0)
+            el()
+                .size(132.0, 68.0)
                 .radius(8.0)
                 .pixels_wrap(motif, placed, PixelsWrap::Extend)
                 .image_filter(ImageFilter::Nearest),
         ))
         .child(swatch(
             "Tile + tint",
-            el().size(132.0, 68.0)
+            el()
+                .size(132.0, 68.0)
                 .radius(8.0)
                 .fill(Color { r: 0.12, g: 0.13, b: 0.16, a: 1.0 })
                 .pixels_tile(symbolic, [22.0, 22.0])
@@ -428,7 +500,12 @@ fn main() {
         ..AppSpec::new(
             "Shapes",
             (820.0, 1010.0),
-            || State { t: 0.0, sprite: pixel_sprite(), symbolic: symbolic_icon(), motif: wrap_motif() },
+            || State {
+                t: 0.0,
+                sprite: pixel_sprite(),
+                symbolic: symbolic_icon(),
+                motif: wrap_motif(),
+            },
             view,
         )
     });

@@ -18,8 +18,7 @@ fn ink_reads_on_every_series_fill() {
 fn axis_labels_stay_inside_and_never_overlap() {
     let paint = DiagramStyle::neutral(false);
     let mut c = Canvas::default();
-    let ticks: Vec<(f32, Measured)> =
-        [0.0, 10.0, 60.0, 200.0].iter().map(|&x| (x, measure("2024-01-01", paint.font))).collect();
+    let ticks: Vec<(f32, Measured)> = [0.0, 10.0, 60.0, 200.0].iter().map(|&x| (x, measure("2024-01-01", paint.font))).collect();
     axis_x(&mut c, &ticks, [0.0, 200.0], [0.0, 100.0], paint.font, &paint);
     let xs: Vec<f32> = c.labels.iter().map(|l| l.at[0]).collect();
     assert!(c.labels.len() < 4, "the tick at 10 crowds the first: {xs:?}");

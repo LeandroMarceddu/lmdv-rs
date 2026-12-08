@@ -32,16 +32,7 @@ pub(super) struct BenchNumbers {
 }
 
 pub(super) fn load_bench(out: &Path) -> BenchNumbers {
-    let mut b = BenchNumbers {
-        gpu: "M5 Max".into(),
-        gi: 2.3,
-        field: 0.07,
-        scene: 0.05,
-        cascades: [0.4; 5],
-        fluence: 0.01,
-        glass: 0.5,
-        frame: 4.0,
-    };
+    let mut b = BenchNumbers { gpu: "M5 Max".into(), gi: 2.3, field: 0.07, scene: 0.05, cascades: [0.4; 5], fluence: 0.01, glass: 0.5, frame: 4.0 };
     if let Ok(s) = std::fs::read_to_string(out.join("bench.json")) {
         let num = |k: &str| -> Option<f64> {
             let i = s.find(&format!("\"{k}\""))?;
@@ -94,11 +85,7 @@ pub(super) fn glass_at(t: f32) -> Option<Glass> {
     if !(T_GLASS - 0.1..T_ARC + 0.4).contains(&t) {
         return None;
     }
-    let x = keys(
-        -520.0,
-        &[(T_GLASS, 300.0, sp(1.3, 0.08)), (T_GLASS + 3.4, 330.0, sp(1.0, 0.0)), (T_ARC - 1.3, 1500.0, sp(1.4, 0.0))],
-    )
-    .at(t);
+    let x = keys(-520.0, &[(T_GLASS, 300.0, sp(1.3, 0.08)), (T_GLASS + 3.4, 330.0, sp(1.0, 0.0)), (T_ARC - 1.3, 1500.0, sp(1.4, 0.0))]).at(t);
     let y = keys(300.0, &[(T_GLASS + 3.4, 360.0, sp(1.2, 0.0))]).at(t);
     let presence = rise(t, T_GLASS, 0.9);
     let (w, h, r) = (380.0, 240.0, 56.0);
@@ -146,8 +133,7 @@ impl Reel {
             // 180° shutter: n sub-frames across [t − 1/240, t + 1/240], weighted by a raised cosine so trails have soft
             // ends (as in rune-fx's motion blur).
             let shutter = 0.5 / FPS as f32;
-            let ws: Vec<f32> =
-                (0..n).map(|k| 0.5 - 0.5 * (std::f32::consts::TAU * (k as f32 + 0.5) / n as f32).cos()).collect();
+            let ws: Vec<f32> = (0..n).map(|k| 0.5 - 0.5 * (std::f32::consts::TAU * (k as f32 + 0.5) / n as f32).cos()).collect();
             let wsum: f32 = ws.iter().sum();
             let mut last = Bench::default();
             for k in 0..n {
@@ -156,11 +142,7 @@ impl Reel {
                 last = b;
                 let mut vps = [VP::default(); 1];
                 vps[0].a = [ws[k as usize] / wsum, 0.0, 0.0, 0.0];
-                ctx.queue.write_buffer(
-                    &ctx.viz.vp,
-                    (60 * std::mem::size_of::<VP>()) as u64,
-                    bytemuck::cast_slice(&vps),
-                );
+                ctx.queue.write_buffer(&ctx.viz.vp, (60 * std::mem::size_of::<VP>()) as u64, bytemuck::cast_slice(&vps));
                 let bg = ctx.viz_bg(0, Some(&view));
                 let mut enc = ctx.device.create_command_encoder(&Default::default());
                 {
@@ -235,18 +217,17 @@ impl Reel {
                 gap: 3.0,
                 ..ElectricParams::default()
             };
-            fx_layers
-                .push(Fx::electric(e).on(Shape::rounded(b[0], b[1], b[2], b[3], 10.0 * UI_SCALE)).seed(7).at(t).over());
+            fx_layers.push(Fx::electric(e).on(Shape::rounded(b[0], b[1], b[2], b[3], 10.0 * UI_SCALE)).seed(7).at(t).over());
         }
         let click = 3.3;
         let shock = (click..click + 1.2).contains(&t);
         let mut ts_glass = 0.0;
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         if !fx_layers.is_empty() {
-            ctx.fx.prepare(
-                &ctx.device,
-                &ctx.queue,
+            ctx.fx.prepare_with_encoder(
+                &ctx.device, &ctx.queue, &mut enc,
                 &FxFrame { viewport: [W, H], scale: S, layers: &fx_layers, backdrop: None, sources: &[] },
+                &[],
             );
             let mut pass = Ctx::pass(&mut enc, &ctx.emission.view, Some([0.0; 4]));
             ctx.fx.draw_all(&mut pass, &fx_layers, None);
@@ -284,16 +265,10 @@ impl Reel {
             ctx.copy(&mut enc, &ctx.lit.tex, &ctx.backdrop.tex);
             ctx.queue.submit([enc.finish()]);
             enc = ctx.device.create_command_encoder(&Default::default());
-            ctx.fx.prepare(
-                &ctx.device,
-                &ctx.queue,
-                &FxFrame {
-                    viewport: [W, H],
-                    scale: S,
-                    layers: &layers,
-                    backdrop: Some(&ctx.backdrop.view),
-                    sources: &[],
-                },
+            ctx.fx.prepare_with_encoder(
+                &ctx.device, &ctx.queue, &mut enc,
+                &FxFrame { viewport: [W, H], scale: S, layers: &layers, backdrop: Some(&ctx.backdrop.view), sources: &[] },
+                &[],
             );
             let mut pass = Ctx::pass(&mut enc, &ctx.lit.view, None);
             ctx.fx.draw_all(&mut pass, &layers, None);
@@ -301,21 +276,10 @@ impl Reel {
         let mut frame_view = ctx.lit.view.clone();
         let mut frame_tex = ctx.lit.tex.clone();
         if let Some(g) = glass_at(t).or(if bench { glass_at(T_GLASS + 1.0) } else { None }) {
-            let lights: Vec<GlassLight> =
-                built.prims.iter().filter_map(|p| GlassLight::from_emitter(p, 18.0 * S, 0.9)).collect();
+            let lights: Vec<GlassLight> = built.prims.iter().filter_map(|p| GlassLight::from_emitter(p, 18.0 * S, 0.9)).collect();
             ctx.marker(&mut enc, None, Some(0));
             let settings = GlassSettings::default();
-            ctx.glass.render(
-                &ctx.device,
-                &ctx.queue,
-                &mut enc,
-                &[g],
-                &lights,
-                settings,
-                &ctx.lit.view,
-                ctx.light.inspect().fluence,
-                &ctx.glassed.view,
-            );
+            ctx.glass.render(&ctx.device, &ctx.queue, &mut enc, &[g], &lights, settings, &ctx.lit.view, ctx.light.inspect().fluence, &ctx.glassed.view);
             ctx.marker(&mut enc, Some(1), None);
             if let Some((qs, resolve, read)) = &ctx.query {
                 enc.resolve_query_set(qs, 0..2, resolve, 0);
@@ -327,15 +291,16 @@ impl Reel {
         }
         ctx.queue.submit([enc.finish()]);
         let mut glass_ms = 0.0;
-        if bench && ts_glass > 0.0 {
-            if let Some((_, _, read)) = &ctx.query {
-                let s = read.slice(..);
-                s.map_async(wgpu::MapMode::Read, |_| {});
-                ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-                let ticks: Vec<u64> = bytemuck::cast_slice(&s.get_mapped_range().unwrap()).to_vec();
-                read.unmap();
-                glass_ms = ticks[1].saturating_sub(ticks[0]) as f64 * ctx.period as f64 / 1e6;
-            }
+        if bench
+            && ts_glass > 0.0
+            && let Some((_, _, read)) = &ctx.query
+        {
+            let s = read.slice(..);
+            s.map_async(wgpu::MapMode::Read, |_| {});
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let ticks: Vec<u64> = bytemuck::cast_slice(&s.get_mapped_range().unwrap()).to_vec();
+            read.unmap();
+            glass_ms = ticks[1].saturating_sub(ticks[0]) as f64 * ctx.period as f64 / 1e6;
         }
 
         (frame_tex, frame_view, Bench { timings, glass_ms })
@@ -392,30 +357,18 @@ impl Reel {
         let k = rise(t, T_END + 0.3, 0.8);
         if k > 0.01 {
             let x = 640.0 - 150.0;
-            ov.text(
-                x,
-                760.0 + (1.0 - k) * 6.0,
-                "Rune  ·  radiance cascades  ·  120 Hz",
-                16.0,
-                600.0,
-                oklcha(0.95, 0.005, 268.0, k),
-            );
+            ov.text(x, 760.0 + (1.0 - k) * 6.0, "Rune  ·  radiance cascades  ·  120 Hz", 16.0, 600.0, oklcha(0.95, 0.005, 268.0, k));
         }
     }
 
     /// The breakdown: renders each real buffer into a layer texture and composes the 2.5D stack.
     pub(super) fn breakdown(&self, ctx: &mut Ctx, t: f32, lit: &wgpu::Texture, ov: &mut Overlay) -> wgpu::TextureView {
-        let ins = ctx.light.inspect();
-        let gs = ins.gi_size;
-        let texel = ins.texel;
-        let tilt = rise(t, T_TILT, 1.3) * (1.0 - rise(t, T_UNTILT, 1.2));
-        let cam = Cam {
-            pitch: 0.84 * tilt,
-            yaw: -0.28 * tilt,
-            scale: lerp(1.0, 0.6, tilt),
-            ty: -20.0 * tilt,
-            tx: -190.0 * tilt,
+        let (gs, texel) = {
+            let ins = ctx.light.inspect();
+            (ins.gi_size, ins.texel)
         };
+        let tilt = rise(t, T_TILT, 1.3) * (1.0 - rise(t, T_UNTILT, 1.2));
+        let cam = Cam { pitch: 0.84 * tilt, yaw: -0.28 * tilt, scale: lerp(1.0, 0.6, tilt), ty: -20.0 * tilt, tx: -190.0 * tilt };
         // Per layer: (texture slot, z, alpha, kind)
         let inputs = window(t, T_INPUTS - 0.2, T_CASCADES + 0.3, 0.6);
         let ui_lift = rise(t, T_INPUTS - 0.3, 0.9) * (1.0 - rise(t, T_FLUENCE + 0.6, 1.0));
@@ -436,8 +389,7 @@ impl Reel {
         ctx.means(&mut enc);
         // Layer content passes: slot 0 field, 1 scene, 2..7 cascades 0..4, 7 fluence, 8 lit UI.
         let expo = [0.9, 1.6, 2.6, 4.0, 6.0];
-        let mut content: Vec<(usize, &wgpu::RenderPipeline, usize)> =
-            vec![(0, &ctx.viz.field, 0), (1, &ctx.viz.scene, 0)];
+        let mut content: Vec<(usize, &wgpu::RenderPipeline, usize)> = vec![(0, &ctx.viz.field, 0), (1, &ctx.viz.scene, 0)];
         for n in 0..CASCADES as usize {
             let own_to_merged = if n == CASCADES as usize - 1 { 1.0 } else { merge_k(n + 1) };
             let grow = rise(t, T_CASCADES + 0.25 + 0.5 * n as f32, 0.8);
@@ -452,7 +404,6 @@ impl Reel {
         vps[1].a = [0.0, 0.0, 0.9, 0.0];
         vps[7].a = [0.0, 0.0, 1.5, 0.0];
         content.push((7, &ctx.viz.fluence, 0));
-        drop(ins);
         for (slot, pipe, level) in &content {
             let bg = ctx.viz_bg(*level, None);
             let mut pass = Ctx::pass(&mut enc, &ctx.layers[*slot].mips[0], Some([0.0, 0.0, 0.0, 1.0]));
@@ -495,24 +446,11 @@ impl Reel {
                 2 + n,
                 z,
                 alpha,
-                format!(
-                    "C{n} · {}×{} probes · {} rays · {:.0}–{:.0} px · {:.2} ms",
-                    p.0,
-                    p.1,
-                    4 << (2 * n),
-                    t0,
-                    t1,
-                    ms
-                ),
+                format!("C{n} · {}×{} probes · {} rays · {:.0}–{:.0} px · {:.2} ms", p.0, p.1, 4 << (2 * n), t0, t1, ms),
             ));
         }
         let fl = window(t, T_FLUENCE, T_UNTILT + 0.5, 0.6);
-        stack.push((
-            7,
-            -sep * 1.9 + sep * 1.9 * rise(t, T_FLUENCE, 0.8),
-            fl,
-            format!("Fluence · {:.2} ms", self.bench.fluence),
-        ));
+        stack.push((7, -sep * 1.9 + sep * 1.9 * rise(t, T_FLUENCE, 0.8), fl, format!("Fluence · {:.2} ms", self.bench.fluence)));
         stack.push((8, sep * 3.2 * ui_lift, ui_alpha.clamp(0.0, 1.0), String::new()));
 
         // Back to front: sort by projected depth of the layer's centre.
@@ -525,19 +463,13 @@ impl Reel {
         let first_vp = 16;
         for (k, &i) in order.iter().enumerate() {
             let (_, z, alpha, _) = &stack[i];
-            let q = [
-                project(&cam, 0.0, 0.0, *z),
-                project(&cam, W as f32, 0.0, *z),
-                project(&cam, 0.0, H as f32, *z),
-                project(&cam, W as f32, H as f32, *z),
-            ];
+            let q = [project(&cam, 0.0, 0.0, *z), project(&cam, W as f32, 0.0, *z), project(&cam, 0.0, H as f32, *z), project(&cam, W as f32, H as f32, *z)];
             vps[first_vp + k] = VP { a: [0.0; 4], b: [0.0; 4], c: [0.0, *alpha, 0.55 * tilt, 0.0], q };
         }
         ctx.queue.write_buffer(&ctx.viz.vp, 0, bytemuck::cast_slice(&vps));
         let bgc = oklch(BG.0, BG.1, BG.2);
         {
-            let bgs: Vec<wgpu::BindGroup> =
-                order.iter().map(|&i| ctx.viz_bg(0, Some(&ctx.layers[stack[i].0].t.view))).collect();
+            let bgs: Vec<wgpu::BindGroup> = order.iter().map(|&i| ctx.viz_bg(0, Some(&ctx.layers[stack[i].0].t.view))).collect();
             let mut pass = Ctx::pass(&mut enc, &ctx.stack.view, Some([bgc.r, bgc.g, bgc.b, 1.0]));
             pass.set_pipeline(&ctx.viz.layer);
             for (k, bg) in bgs.iter().enumerate() {

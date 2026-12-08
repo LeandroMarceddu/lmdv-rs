@@ -183,15 +183,13 @@ struct O { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) resu
     let mut max_velocity_relative = 0.0f32;
     let mut max_velocity_absolute = 0.0f32;
     let mut failures = 0;
-    for (i, (&(x, v, opacity), bytes)) in expected.iter().zip(data.chunks_exact(16)).enumerate() {
-        let got: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    for (i, (&(x, v, opacity), bytes)) in expected.iter().zip(data.as_chunks::<16>().0.iter()).enumerate() {
+        let got: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         let error = (x - got[0]).abs();
         let limit = if opacity { 0.0001 } else { 0.01 };
         assert!(got.iter().all(|v| v.is_finite()), "nonfinite {i}");
         if error > limit {
-            if failures < 8 {
-                eprintln!("sample {i}: {x} vs {} error {error} limit {limit}", got[0]);
-            }
+            if failures < 8 { eprintln!("sample {i}: {x} vs {} error {error} limit {limit}", got[0]); }
             failures += 1;
         }
         let velocity_error = (v - got[1]).abs() / v.abs().max(1.0);
@@ -262,7 +260,7 @@ fn bench(gpu: &Gpu, timing: bool) {
         let mut cpu = Renderer::new(d, OFFSCREEN_FORMAT);
         let mut fast = Renderer::with_springs(d, OFFSCREEN_FORMAT, &nodes, &ids);
         let mut atlas = TextSystem::default().atlas;
-        atlas.data.resize((rune::text::ATLAS_SIZE * rune::text::ATLAS_SIZE) as usize, 0);
+    atlas.data.resize((rune::text::ATLAS_SIZE * rune::text::ATLAS_SIZE) as usize, 0);
         fast.prepare(d, q, &mut atlas, &base, (512, 512));
         let mut results: [Vec<(f64, f64)>; 2] = [vec![], vec![]];
         for run in 0..if timing { 8 } else { 0 } {
@@ -325,9 +323,7 @@ fn bench(gpu: &Gpu, timing: bool) {
             }
         }
         for (path, runs) in results.iter().enumerate() {
-            if runs.is_empty() {
-                continue;
-            }
+            if runs.is_empty() { continue; }
             let mut c: Vec<_> = runs.iter().map(|x| x.0).collect();
             let mut g: Vec<_> = runs.iter().map(|x| x.1).collect();
             let cm = median(&mut c);
@@ -368,11 +364,9 @@ fn bench(gpu: &Gpu, timing: bool) {
         assert!(!fast.springs_animating(120.0));
         if n == 1 {
             // Replacing the last moving node must cancel its old wake deadline.
-            fast.write_spring_node(
-                q,
-                0,
-                &Node { x: Track::constant(0.0), y: Track::constant(0.0), opacity: Track::constant(1.0) },
-            );
+            fast.write_spring_node(q, 0, &Node {
+                x: Track::constant(0.0), y: Track::constant(0.0), opacity: Track::constant(1.0),
+            });
             assert!(!fast.springs_animating(0.5));
         }
     }
@@ -405,41 +399,24 @@ fn primitive_pixels(gpu: &Gpu) {
     atlas.data[1] = 192;
     atlas.data[rune::text::ATLAS_SIZE as usize] = 128;
     atlas.data[rune::text::ATLAS_SIZE as usize + 1] = 255;
-    let base: Vec<_> = (0..8)
-        .map(|kind| {
-            let x = 8.0 + kind as f32 * 60.0;
-            let mut i = Instance {
-                rect: [x, 24.0, 40.0, 30.0],
-                radii: [4.0; 4],
-                fill: [0.2, 0.4, 0.6, 0.8],
-                params: [0.0, kind as f32, 0.0, 1.0],
-                clip: NO_CLIP,
-                ..Zeroable::zeroed()
-            };
-            match kind {
-                1 => i.params[2] = 2.0,
-                2 => i.uv = [0.0, 0.0, 2.0, 2.0],
-                3 => {
-                    i.params[0] = 2.0;
-                    i.params[2] = 1.0;
-                }
-                4 => i.uv = [0.7, 0.2, 0.1, 0.8],
-                5 => {
-                    i.radii = [x, 24.0, x + 40.0, 54.0];
-                    i.params[0] = 2.0;
-                    i.params[2] = 1.0;
-                }
-                6 => {
-                    i.radii = [x, 24.0, x + 40.0, 24.0];
-                    i.uv = [x + 20.0, 54.0, 0.0, 0.0];
-                    i.params[0] = 7.0;
-                }
-                7 => i.uv = uv,
-                _ => {}
-            }
-            i
-        })
-        .collect();
+    let base: Vec<_> = (0..8).map(|kind| {
+        let x = 8.0 + kind as f32 * 60.0;
+        let mut i = Instance {
+            rect: [x, 24.0, 40.0, 30.0], radii: [4.0; 4], fill: [0.2, 0.4, 0.6, 0.8],
+            params: [0.0, kind as f32, 0.0, 1.0], clip: NO_CLIP, ..Zeroable::zeroed()
+        };
+        match kind {
+            1 => i.params[2] = 2.0,
+            2 => i.uv = [0.0, 0.0, 2.0, 2.0],
+            3 => { i.params[0] = 2.0; i.params[2] = 1.0; }
+            4 => i.uv = [0.7, 0.2, 0.1, 0.8],
+            5 => { i.radii = [x, 24.0, x + 40.0, 54.0]; i.params[0] = 2.0; i.params[2] = 1.0; }
+            6 => { i.radii = [x, 24.0, x + 40.0, 24.0]; i.uv = [x + 20.0, 54.0, 0.0, 0.0]; i.params[0] = 7.0; }
+            7 => i.uv = uv,
+            _ => {}
+        }
+        i
+    }).collect();
     for now in [0.0, 0.07, 0.31, 0.99] {
         let dx = s.sample(0.0, 0.0, 6.0, now).0;
         let dy = s.sample(0.0, 0.0, 3.0, now).0;
@@ -449,18 +426,11 @@ fn primitive_pixels(gpu: &Gpu) {
             i.rect[0] += dx;
             i.rect[1] += dy;
             i.fill = i.fill.map(|v| v * alpha);
-            if kind == 4 {
-                i.uv = i.uv.map(|v| v * alpha);
-            }
+            if kind == 4 { i.uv = i.uv.map(|v| v * alpha); }
             if kind == 5 || kind == 6 {
-                for (v, offset) in i.radii.iter_mut().zip([dx, dy, dx, dy]) {
-                    *v += offset;
-                }
+                for (v, offset) in i.radii.iter_mut().zip([dx, dy, dx, dy]) { *v += offset; }
             }
-            if kind == 6 {
-                i.uv[0] += dx;
-                i.uv[1] += dy;
-            }
+            if kind == 6 { i.uv[0] += dx; i.uv[1] += dy; }
         }
         atlas.dirty = Some((0, 2));
         cpu.prepare(d, q, &mut atlas, &expected, (512, 96));
@@ -476,10 +446,7 @@ fn primitive_pixels(gpu: &Gpu) {
             images.push(target.read(d));
         }
         for kind in 0..8 {
-            assert!(
-                (0..96).any(|y| (kind * 60..kind * 60 + 60).any(|x| images[0][(y * 512 + x) * 4 + 3] != 0)),
-                "blank primitive {kind}"
-            );
+            assert!((0..96).any(|y| (kind * 60..kind * 60 + 60).any(|x| images[0][(y * 512 + x) * 4 + 3] != 0)), "blank primitive {kind}");
         }
         let max = images[0].iter().zip(&images[1]).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         let changed = images[0].iter().zip(&images[1]).filter(|(a, b)| a != b).count();

@@ -17,13 +17,14 @@ use naga::{
 use super::*;
 
 fn check_webgl2_shader(label: &str, source: &str, constants: &[(&str, f64)]) -> Result<Vec<(String, String)>, String> {
-    let module =
-        wgsl::parse_str(source).map_err(|e| format!("{label}: WGSL parse failed:\n{}", e.emit_to_string(source)))?;
+    let module = wgsl::parse_str(source)
+        .map_err(|e| format!("{label}: WGSL parse failed:\n{}", e.emit_to_string(source)))?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&module)
         .map_err(|e| format!("{label}: WGSL validation failed: {e}"))?;
 
-    let overrides: naga::back::PipelineConstants = constants.iter().map(|&(k, v)| (k.to_owned(), v)).collect();
+    let overrides: naga::back::PipelineConstants =
+        constants.iter().map(|&(k, v)| (k.to_owned(), v)).collect();
     let options = glsl::Options {
         version: glsl::Version::Embedded { version: 300, is_webgl: true },
         writer_flags: glsl::WriterFlags::ADJUST_COORDINATE_SPACE | glsl::WriterFlags::FORCE_POINT_SIZE,
@@ -39,17 +40,30 @@ fn check_webgl2_shader(label: &str, source: &str, constants: &[(&str, f64)]) -> 
 
     let mut outputs = Vec::new();
     for ep in &module.entry_points {
-        let (ep_module, ep_info) = process_overrides(&module, &info, Some((ep.stage, &ep.name)), &overrides)
-            .map_err(|e| format!("{label} ({}): process_overrides failed: {e}", ep.name))?;
+        let (ep_module, ep_info) =
+            process_overrides(&module, &info, Some((ep.stage, &ep.name)), &overrides)
+                .map_err(|e| format!("{label} ({}): process_overrides failed: {e}", ep.name))?;
 
         check_no_non_float_vector_select(label, &ep.name, &ep_module, &ep_info)?;
 
-        let pipeline_options =
-            glsl::PipelineOptions { shader_stage: ep.stage, entry_point: ep.name.clone(), multiview: None };
+        let pipeline_options = glsl::PipelineOptions {
+            shader_stage: ep.stage,
+            entry_point: ep.name.clone(),
+            multiview: None,
+        };
         let mut glsl_src = String::new();
-        let mut writer = glsl::Writer::new(&mut glsl_src, &ep_module, &ep_info, &options, &pipeline_options, policies)
-            .map_err(|e| format!("{label} ({}): glsl::Writer::new failed: {e}", ep.name))?;
-        writer.write().map_err(|e| format!("{label} ({}): glsl::Writer::write failed: {e}", ep.name))?;
+        let mut writer = glsl::Writer::new(
+            &mut glsl_src,
+            &ep_module,
+            &ep_info,
+            &options,
+            &pipeline_options,
+            policies,
+        )
+        .map_err(|e| format!("{label} ({}): glsl::Writer::new failed: {e}", ep.name))?;
+        writer
+            .write()
+            .map_err(|e| format!("{label} ({}): glsl::Writer::write failed: {e}", ep.name))?;
 
         if !glsl_src.starts_with("#version 300 es") {
             return Err(format!("{label} ({}): expected #version 300 es header", ep.name));
@@ -110,6 +124,7 @@ fn shipped_shaders_translate_to_valid_webgl2_glsl_es_300() {
     let composite = backdrop_blur::composite_wgsl();
     let video = include_str!("../../../rune-media/src/native_surface/video.wgsl");
 
+    #[allow(clippy::type_complexity)]
     let mut cases: Vec<(String, String, Vec<(&str, f64)>)> = vec![
         ("uber_wgsl::classic".into(), uber_wgsl::classic().into(), Vec::new()),
         ("uber_wgsl::windfoil".into(), uber_wgsl::windfoil().into(), Vec::new()),
@@ -177,14 +192,7 @@ fn minified_wgsl_preserves_anchors_shrinks_sources_and_validates_for_webgl2() {
         + uber_wgsl::LAYER_BLUR.len()
         + uber_wgsl::SURFACE_ALPHA.len()
         + crate::gpu::springs::SHADER.len();
-    let min_total = clip.len()
-        + shader.len()
-        + outline.len()
-        + blur.len()
-        + comp.len()
-        + lblur.len()
-        + salpha.len()
-        + springs.len();
+    let min_total = clip.len() + shader.len() + outline.len() + blur.len() + comp.len() + lblur.len() + salpha.len() + springs.len();
     assert!(
         min_total < raw_total * 65 / 100,
         "minified WGSL ({min_total} B) must be at least 35% smaller than raw ({raw_total} B)"
@@ -221,6 +229,7 @@ fn minified_wgsl_preserves_anchors_shrinks_sources_and_validates_for_webgl2() {
         .validate(&springs_mod)
         .expect("validate minified classic+springs");
 
+    #[allow(clippy::type_complexity)]
     let mut cases: Vec<(String, String, Vec<(&str, f64)>)> = vec![
         ("minified classic".into(), classic.clone(), Vec::new()),
         ("minified windfoil".into(), windfoil.clone(), Vec::new()),
@@ -237,7 +246,11 @@ fn minified_wgsl_preserves_anchors_shrinks_sources_and_validates_for_webgl2() {
         cases.push((format!("minified pinned_k{kind}"), pinned, Vec::new()));
     }
     for (i, &(mode, additive)) in layer_blur::MODES.iter().enumerate() {
-        cases.push((format!("minified layer_blur[{i}]"), lblur.clone(), vec![("MODE", mode), ("ADDITIVE", additive)]));
+        cases.push((
+            format!("minified layer_blur[{i}]"),
+            lblur.clone(),
+            vec![("MODE", mode), ("ADDITIVE", additive)],
+        ));
     }
     for (label, source, constants) in &cases {
         check_webgl2_shader(label, source, constants).unwrap_or_else(|err| panic!("{err}"));

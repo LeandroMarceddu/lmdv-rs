@@ -2,13 +2,7 @@ use super::*;
 use crate::{Color, Cx, El, Env, el};
 
 #[derive(Default)]
-struct State {
-    theme: String,
-    picks: Vec<Option<String>>,
-    anchor: Option<PopupAnchor>,
-    hovers: Vec<bool>,
-    extra: bool,
-}
+struct State { theme: String, picks: Vec<Option<String>>, anchor: Option<PopupAnchor>, hovers: Vec<bool>, extra: bool }
 
 fn theme_menu(selected: &str) -> PopupMenu {
     PopupMenu::picker([("system", "System"), ("light", "Light"), ("dark", "Dark")], selected)
@@ -16,38 +10,29 @@ fn theme_menu(selected: &str) -> PopupMenu {
 
 fn record(s: &mut State, picked: Option<&str>, _: &mut Tx) {
     s.picks.push(picked.map(str::to_owned));
-    if let Some(id) = picked {
-        s.theme = id.into();
-    }
+    if let Some(id) = picked { s.theme = id.into(); }
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
-    el().child(
-        el().key("theme")
-            .size(80.0, 20.0)
-            .pin(Some(40.0), Some(30.0), None, None)
+    el()
+        .child(el().key("theme").size(80.0, 20.0).pin(Some(40.0), Some(30.0), None, None)
             .on_hover_change(|s: &mut State, inside: bool, _: &mut Tx| s.hovers.push(inside))
             .on_press_tx(|s: &mut State, tx: &mut Tx| {
                 let anchor = s.anchor.clone().unwrap_or_else(|| "theme".into());
                 tx.popup_menu(theme_menu(&s.theme), anchor, record);
-            }),
-    )
-    .children(s.extra.then(|| el().key("extra").size(30.0, 10.0).pin(Some(150.0), Some(5.0), None, None)))
-    .child(el().key("canvas").size(100.0, 40.0).pin(Some(0.0), Some(60.0), None, None).on_secondary_press(
-        |_: &mut State, press: PointerPress, tx: &mut Tx| {
-            let menu = PopupMenu::new()
-                .item(PopupItem::new("copy", "Copy"))
-                .separator()
-                .item(PopupItem::new("paste", "Paste").enabled(false))
-                .submenu("More", PopupMenu::new().item(PopupItem::new("share", "Share")));
-            tx.popup_menu(menu, press, record);
-        },
-    ))
+            }))
+        .children(s.extra.then(|| el().key("extra").size(30.0, 10.0).pin(Some(150.0), Some(5.0), None, None)))
+        .child(el().key("canvas").size(100.0, 40.0).pin(Some(0.0), Some(60.0), None, None)
+            .on_secondary_press(|_: &mut State, press: PointerPress, tx: &mut Tx| {
+                let menu = PopupMenu::new().item(PopupItem::new("copy", "Copy")).separator()
+                    .item(PopupItem::new("paste", "Paste").enabled(false))
+                    .submenu("More", PopupMenu::new().item(PopupItem::new("share", "Share")));
+                tx.popup_menu(menu, press, record);
+            }))
 }
 
 fn runtime() -> Runtime<State> {
-    let mut rt =
-        Runtime::new(State { theme: "system".into(), ..State::default() }, view, (200.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(State { theme: "system".into(), ..State::default() }, view, (200.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }
@@ -66,11 +51,7 @@ fn a_press_handler_asks_for_a_menu_that_opens_over_its_anchor() {
     assert_eq!(rt.popup_menu(), Some(&theme_menu("system")));
     let show = rt.take_popup().unwrap().unwrap();
     assert_eq!(show.positioned.as_deref(), Some("system"));
-    assert_eq!(
-        (show.at, show.min_width),
-        ((40.0, 30.0), 80.0),
-        "the current value covers the button, at least as wide"
-    );
+    assert_eq!((show.at, show.min_width), ((40.0, 30.0), 80.0), "the current value covers the button, at least as wide");
     assert_eq!(rt.take_popup(), None, "one menu at a time");
 
     rt.resolve_popup(Some("dark")).unwrap();
@@ -117,9 +98,7 @@ fn a_point_anchor_with_a_selection_puts_that_item_under_the_point() {
 fn a_menu_that_cannot_open_answers_none() {
     let mut rt = runtime();
     rt.update(|_, tx| tx.popup_menu(theme_menu("system"), "missing", record));
-    rt.update(|_, tx| {
-        tx.popup_menu(PopupMenu::new().item(PopupItem::new("a", "A")).item(PopupItem::new("a", "B")), "theme", record)
-    });
+    rt.update(|_, tx| tx.popup_menu(PopupMenu::new().item(PopupItem::new("a", "A")).item(PopupItem::new("a", "B")), "theme", record));
     rt.update(|_, tx| tx.popup_menu(PopupMenu::new().item(PopupItem::new("", "Blank")), "theme", record));
     rt.update(|_, tx| tx.popup_menu(theme_menu("light"), "theme", record));
     rt.open_popup_headless();
@@ -147,12 +126,10 @@ fn menus_asked_for_together_open_one_after_another() {
 #[test]
 fn a_pick_can_ask_for_the_next_menu() {
     let mut rt = runtime();
-    rt.update(|_, tx| {
-        tx.popup_menu(theme_menu("system"), "theme", |s: &mut State, picked, tx: &mut Tx| {
-            record(s, picked, tx);
-            tx.popup_menu(theme_menu("dark"), "theme", record);
-        })
-    });
+    rt.update(|_, tx| tx.popup_menu(theme_menu("system"), "theme", |s: &mut State, picked, tx: &mut Tx| {
+        record(s, picked, tx);
+        tx.popup_menu(theme_menu("dark"), "theme", record);
+    }));
     rt.open_popup_headless();
     rt.resolve_popup(Some("dark")).unwrap();
     assert_eq!(rt.popup_menu(), Some(&theme_menu("dark")));
@@ -163,28 +140,16 @@ fn clones_of_a_tx_share_one_request() {
     let mut tx = Tx::default();
     tx.popup_menu(theme_menu("system"), "theme", record);
     let clone = tx.clone();
-    assert!(clone.popups[0].take().is_some());
-    assert!(tx.popups[0].take().is_none(), "taken once, whichever clone the runtime reads");
+    assert!(clone.cold().unwrap().popups[0].take().is_some());
+    assert!(tx.cold().unwrap().popups[0].take().is_none(), "taken once, whichever clone the runtime reads");
 }
 
 #[test]
 fn the_tree_shows_the_open_menu() {
     let mut rt = runtime();
     assert!(crate::tooling::tree_json(&rt, 0.0).get("popupMenu").is_none());
-    rt.update(|_, tx| {
-        tx.popup_menu(
-            PopupMenu::new()
-                .item(
-                    PopupItem::new("copy", "Copy")
-                        .checked(true)
-                        .symbol("doc.on.doc")
-                        .key_equivalent("super+c".parse().unwrap()),
-                )
-                .separator(),
-            (3.0, 4.0),
-            record,
-        )
-    });
+    rt.update(|_, tx| tx.popup_menu(PopupMenu::new().item(PopupItem::new("copy", "Copy").checked(true).symbol("doc.on.doc")
+        .key_equivalent("super+c".parse().unwrap())).separator(), (3.0, 4.0), record));
     rt.update(|_, tx| tx.popup_menu(theme_menu("system"), "theme", record));
     rt.open_popup_headless();
     let tree = crate::tooling::tree_json(&rt, 0.0);
@@ -271,13 +236,11 @@ fn a_menu_from_an_update_ends_the_hover_when_it_opens() {
 #[test]
 fn a_menu_a_pick_asks_for_waits_for_the_element_the_pick_mounts() {
     let mut rt = runtime();
-    rt.update(|_, tx| {
-        tx.popup_menu(theme_menu("system"), "theme", |s: &mut State, picked, tx: &mut Tx| {
-            record(s, picked, tx);
-            s.extra = true;
-            tx.popup_menu(theme_menu("dark"), "extra", record);
-        })
-    });
+    rt.update(|_, tx| tx.popup_menu(theme_menu("system"), "theme", |s: &mut State, picked, tx: &mut Tx| {
+        record(s, picked, tx);
+        s.extra = true;
+        tx.popup_menu(theme_menu("dark"), "extra", record);
+    }));
     rt.frame(0.0);
     assert!(!rt.popup_waits_for_layout(), "the frame committed");
     rt.open_popup_headless();
@@ -363,9 +326,7 @@ fn entries_and_selected_id_expose_items_separators_submenus_and_metadata() {
             assert!(*enabled);
             assert_eq!(sub.entries().len(), 2);
             assert!(matches!(&sub.entries()[0], PopupEntry::Item(i) if i.id() == "share"));
-            assert!(
-                matches!(&sub.entries()[1], PopupEntry::Submenu { title, menu, enabled: true } if title == "Nested" && menu.entries().len() == 1)
-            );
+            assert!(matches!(&sub.entries()[1], PopupEntry::Submenu { title, menu, enabled: true } if title == "Nested" && menu.entries().len() == 1));
         }
         other => panic!("expected enabled submenu at index 3, got {other:?}"),
     }
@@ -385,18 +346,15 @@ fn headless_runtime_can_inspect_open_popup_menu_entries_and_selected_id() {
     click(&mut rt, "theme");
     let picker = rt.popup_menu().expect("picker menu open");
     assert_eq!(picker.selected_id(), Some("system"));
-    let picker_items: Vec<(&str, &str, bool, bool)> = picker
-        .entries()
-        .iter()
-        .filter_map(|e| match e {
-            PopupEntry::Item(i) => Some((i.id(), i.title(), i.is_enabled(), i.is_checked())),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        picker_items,
-        [("system", "System", true, true), ("light", "Light", true, false), ("dark", "Dark", true, false),]
-    );
+    let picker_items: Vec<(&str, &str, bool, bool)> = picker.entries().iter().filter_map(|e| match e {
+        PopupEntry::Item(i) => Some((i.id(), i.title(), i.is_enabled(), i.is_checked())),
+        _ => None,
+    }).collect();
+    assert_eq!(picker_items, [
+        ("system", "System", true, true),
+        ("light", "Light", true, false),
+        ("dark", "Dark", true, false),
+    ]);
     rt.resolve_popup(None).unwrap();
 
     rt.secondary_down(30.0, 70.0);
@@ -418,22 +376,52 @@ fn headless_runtime_can_inspect_open_popup_menu_entries_and_selected_id() {
 fn a_style_reaches_the_menu_json_with_only_what_it_sets() {
     let plain = PopupMenu::new().item(PopupItem::new("open", "Open"));
     assert!(plain.to_json().get("style").is_none());
-    let style = PopupMenuStyle::new()
-        .background(Color::BLACK)
-        .highlight(Color::WHITE.alpha(0.5))
-        .font_family("  \"Inter, sans-serif ")
-        .corner_radius(0.0)
-        .padding(-2.0)
-        .font_size(f32::NAN)
-        .line_height(0.0);
+    let style = PopupMenuStyle::new().background(Color::BLACK).highlight(Color::WHITE.alpha(0.5))
+        .font_family("  \"Inter, sans-serif ").corner_radius(0.0).padding(-2.0).font_size(f32::NAN).line_height(0.0);
     let inner = PopupMenu::new().item(PopupItem::new("share", "Share")).style(PopupMenuStyle::new().text(Color::BLACK));
     let v = plain.submenu("More", inner).style(style).to_json();
-    assert_eq!(
-        v["style"],
-        serde_json::json!({
-            "bg": "#000000ff", "hover": "#ffffff80", "fontFamily": "\"Inter, sans-serif", "radius": 0.0, "padding": 0.0,
-        })
-    );
+    assert_eq!(v["style"], serde_json::json!({
+        "bg": "#000000ff", "hover": "#ffffff80", "fontFamily": "\"Inter, sans-serif", "radius": 0.0, "padding": 0.0,
+    }));
     // A submenu draws with the top menu's style, so its own isn't sent.
     assert!(v["items"][1]["menu"].get("style").is_none());
+}
+
+#[test]
+fn popup_menu_dark_scheme_honors_color_scheme_when_root_has_no_opaque_fill() {
+    // Root has no fill (as with rune_kit::root) and OS is dark: ColorScheme::Light must win.
+    let mut rt = runtime();
+    assert_eq!(rt.backdrop_dark(), None);
+    assert!(rt.surface_dark(), "System scheme with no root fill follows system_dark=true");
+
+    rt.update(|_, tx| {
+        tx.set_color_scheme(crate::ColorScheme::Light);
+        tx.popup_menu(theme_menu("light"), "theme", record);
+    });
+    assert!(!rt.surface_dark(), "popup menu must open light under ColorScheme::Light without an opaque root fill");
+    assert!(rt.take_popup().unwrap().is_some());
+    rt.resolve_popup(None).unwrap();
+
+    // Transparent window (Mica/Acrylic/vibrancy) on a light OS with ColorScheme::Dark: must open dark.
+    rt.set_system_dark(false);
+    rt.core_mut().transparent = true;
+    rt.update(|_, tx| {
+        tx.set_color_scheme(crate::ColorScheme::Dark);
+        tx.popup_menu(theme_menu("dark"), "theme", record);
+    });
+    assert_eq!(rt.backdrop_dark(), None);
+    assert!(rt.surface_dark(), "popup menu on transparent window must open dark under ColorScheme::Dark");
+    assert!(rt.take_popup().unwrap().is_some());
+    rt.resolve_popup(None).unwrap();
+
+    // Opaque painted root under ColorScheme::System still steers popup polarity to match the canvas.
+    let mut painted = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| el().w_full().h_full().fill(Color { r: 0.95, g: 0.95, b: 0.96, a: 1.0 }),
+        (200.0, 120.0),
+        Env::new(true, 1.0),
+    );
+    painted.frame(0.0);
+    assert_eq!(painted.backdrop_dark(), Some(false));
+    assert!(!painted.surface_dark());
 }

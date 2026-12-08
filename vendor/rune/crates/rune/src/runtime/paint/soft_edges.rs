@@ -3,7 +3,11 @@
 /// Device-pixel extent of a tagged fade width (`< 0` = linear, `> STOP_FADE_BIAS` = explicit stops).
 #[inline]
 pub(in crate::runtime) fn fade_extent(w: f32) -> f32 {
-    if w > crate::render::STOP_FADE_BIAS { w - crate::render::STOP_FADE_BIAS } else { w.abs() }
+    if w > crate::render::STOP_FADE_BIAS {
+        w - crate::render::STOP_FADE_BIAS
+    } else {
+        w.abs()
+    }
 }
 
 // Carry the declaring edge with the inherited width. Descendant clipping must not restart
@@ -14,7 +18,7 @@ pub(in crate::runtime) fn inherit_fade(width: &mut [f32; 4], origin: &mut [f32; 
     for edge in 0..4 {
         let inset = if edge < 2 { rect[edge] - origin[edge] } else { origin[edge] - rect[edge] };
         let (o, w) = (fade_extent(own[edge]), fade_extent(width[edge]));
-        if o > 0.0 && (o >= w || inset >= w) {
+        if o > 0.0 && (inset > 0.0 || o >= w) {
             width[edge] = own[edge];
             origin[edge] = rect[edge];
         }

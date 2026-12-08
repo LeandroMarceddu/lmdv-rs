@@ -1,9 +1,16 @@
 use rune::{Cx, El, Env, Runtime, col, el};
 use rune_kit::shell::{PaneState, SidebarToggle};
-use rune_kit::{BySize, ControlSize, IconButton, IconButtonMetrics, Kit, Radius, SplitView, State, Toolbar};
+use rune_kit::{
+    BySize, ControlSize, IconButton, IconButtonMetrics, Kit, Radius, SplitView, State, Toolbar,
+};
 
-const SIZES: [ControlSize; 5] =
-    [ControlSize::Mini, ControlSize::Small, ControlSize::Regular, ControlSize::Large, ControlSize::ExtraLarge];
+const SIZES: [ControlSize; 5] = [
+    ControlSize::Mini,
+    ControlSize::Small,
+    ControlSize::Regular,
+    ControlSize::Large,
+    ControlSize::ExtraLarge,
+];
 
 fn find_key<'a>(els: &'a [rune::runtime::ElementInfo], key: &str) -> &'a rune::runtime::ElementInfo {
     els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing key {key}"))
@@ -137,7 +144,13 @@ fn icon_button_custom_metrics_drive_size_radius_glyph_hit_area_focus_and_a11y() 
     rt.frame(0.0);
 
     let els = rt.elements();
-    let expected = [(22.0, 4.0, 10.0), (26.0, 6.0, 14.0), (32.0, 8.0, 18.0), (38.0, 10.0, 20.0), (44.0, 14.0, 24.0)];
+    let expected = [
+        (22.0, 4.0, 10.0),
+        (26.0, 6.0, 14.0),
+        (32.0, 8.0, 18.0),
+        (38.0, 10.0, 20.0),
+        (44.0, 14.0, 24.0),
+    ];
     for (i, (side, radius, icon)) in expected.into_iter().enumerate() {
         let key = format!("ib-{i}");
         let btn = find_key(&els, &key);
@@ -233,8 +246,12 @@ fn split_view_sidebar_toggle_follows_icon_button_metrics() {
             .build(&k)
     }
 
-    let mut rt =
-        Runtime::new(App { sidebar: PaneState::new(220.0).collapsed() }, view, (600.0, 400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        App { sidebar: PaneState::new(220.0).collapsed() },
+        view,
+        (600.0, 400.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.settle_all();
     rt.frame(0.0);

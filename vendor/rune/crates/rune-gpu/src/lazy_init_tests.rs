@@ -21,30 +21,10 @@ fn attach_transition_table() {
     let cases = [
         Case { load: LoadKind::Clear, store: StoreKind::Store, want_effects: vec![], want_initialized: true },
         Case { load: LoadKind::Clear, store: StoreKind::Discard, want_effects: vec![], want_initialized: false },
-        Case {
-            load: LoadKind::Load,
-            store: StoreKind::Store,
-            want_effects: vec![Effect::PromoteLoadToClear],
-            want_initialized: true,
-        },
-        Case {
-            load: LoadKind::Load,
-            store: StoreKind::Discard,
-            want_effects: vec![Effect::PromoteLoadToClear],
-            want_initialized: false,
-        },
-        Case {
-            load: LoadKind::DontCare,
-            store: StoreKind::Store,
-            want_effects: vec![Effect::PromoteLoadToClear],
-            want_initialized: true,
-        },
-        Case {
-            load: LoadKind::DontCare,
-            store: StoreKind::Discard,
-            want_effects: vec![Effect::PromoteLoadToClear],
-            want_initialized: false,
-        },
+        Case { load: LoadKind::Load, store: StoreKind::Store, want_effects: vec![Effect::PromoteLoadToClear], want_initialized: true },
+        Case { load: LoadKind::Load, store: StoreKind::Discard, want_effects: vec![Effect::PromoteLoadToClear], want_initialized: false },
+        Case { load: LoadKind::DontCare, store: StoreKind::Store, want_effects: vec![Effect::PromoteLoadToClear], want_initialized: true },
+        Case { load: LoadKind::DontCare, store: StoreKind::Discard, want_effects: vec![Effect::PromoteLoadToClear], want_initialized: false },
     ];
     for c in cases {
         let mut st = State::new(Shape::new(1, 1));
@@ -99,8 +79,7 @@ fn inline_and_heap_bitset_boundaries() {
     // Exactly 64 subresources stays Inline(u64::MAX).
     let mut s64 = State::new(Shape::new(8, 8));
     assert!(matches!(s64, State::Uninitialized { uninit: UninitBits::Inline(u64::MAX), .. }));
-    let cleared =
-        collect(step(&mut s64, Event::Read(SubresourceRange { base_mip: 0, mips: 8, base_layer: 0, layers: 8 })));
+    let cleared = collect(step(&mut s64, Event::Read(SubresourceRange { base_mip: 0, mips: 8, base_layer: 0, layers: 8 })));
     assert_eq!(cleared.len(), 64);
     assert_eq!(s64, State::Initialized);
 
@@ -113,10 +92,7 @@ fn inline_and_heap_bitset_boundaries() {
     assert!(!s65.is_uninit(sub(4, 12)));
     assert!(s65.is_uninit(sub(0, 0)));
     // Full write over the entire range collapses to Initialized.
-    assert!(
-        collect(step(&mut s65, Event::WriteFull(SubresourceRange { base_mip: 0, mips: 5, base_layer: 0, layers: 13 })))
-            .is_empty()
-    );
+    assert!(collect(step(&mut s65, Event::WriteFull(SubresourceRange { base_mip: 0, mips: 5, base_layer: 0, layers: 13 }))).is_empty());
     assert_eq!(s65, State::Initialized);
 }
 

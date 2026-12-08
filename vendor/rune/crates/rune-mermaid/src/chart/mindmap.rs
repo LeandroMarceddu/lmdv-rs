@@ -222,8 +222,7 @@ fn place(m: &Mindmap, placed: &mut [Placed], block: &[f32], col: &[f32], i: usiz
     let side = placed[i].side;
     let inner = col[1..node.depth].iter().map(|w| w + GAP_X).sum::<f32>() + placed[0].size[0] / 2.0 + GAP_X;
     placed[i].at = [side * (inner + placed[i].size[0] / 2.0), top + block[i] / 2.0];
-    let stacked: f32 =
-        node.children.iter().map(|&k| block[k]).sum::<f32>() + GAP_Y * node.children.len().saturating_sub(1) as f32;
+    let stacked: f32 = node.children.iter().map(|&k| block[k]).sum::<f32>() + GAP_Y * node.children.len().saturating_sub(1) as f32;
     let mut y = top + (block[i] - stacked) / 2.0;
     for &k in &node.children {
         place(m, placed, block, col, k, y);

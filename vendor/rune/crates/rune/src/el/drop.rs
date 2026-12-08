@@ -87,59 +87,78 @@ impl DropDescription {
         Self::new(DropDescriptionKind::Warning, message)
     }
 
-    pub fn kind(&self) -> DropDescriptionKind {
-        self.kind
-    }
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-    pub fn insert_text(&self) -> &str {
-        &self.insert
-    }
+    pub fn kind(&self) -> DropDescriptionKind { self.kind }
+    pub fn message(&self) -> &str { &self.message }
+    pub fn insert_text(&self) -> &str { &self.insert }
 }
 
-/// How a drop target answers a hovering file drag: the chosen [`DragOperation`] (or `None` to
-/// refuse the drop) and an optional native [`DropDescription`] drawn under Windows' drag image.
+/// How a drop target answers a hovering file drag: the preferred [`DragOperation`] (or `None` to
+/// refuse the drop), the set of accepted [`DragOperations`] (used on Wayland
+/// `wl_data_offer.set_actions` so the compositor handles Shift/Ctrl), and an optional native
+/// [`DropDescription`] drawn under Windows' drag image.
 ///
 /// ```
-/// # use rune::{DragOperation, DropDescription, DropFeedback};
+/// # use rune::{DragOperation, DragOperations, DropDescription, DropFeedback};
 /// let fb = DropFeedback::from(DragOperation::Move)
 ///     .description(DropDescription::move_to("Archive"));
 /// assert_eq!(fb.operation(), Some(DragOperation::Move));
+/// assert_eq!(fb.accepted_operations(), DragOperations::MOVE);
 /// assert_eq!(fb.drop_description().map(DropDescription::insert_text), Some("Archive"));
+///
+/// let ask = DropFeedback::ask()
+///     .accepts(DragOperations::COPY | DragOperations::MOVE | DragOperations::ASK);
+/// assert_eq!(ask.operation(), Some(DragOperation::Ask));
+/// assert_eq!(ask.accepted_operations(), DragOperations::COPY | DragOperations::MOVE | DragOperations::ASK);
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DropFeedback {
     operation: Option<DragOperation>,
+    accepted: Option<DragOperations>,
     description: Option<DropDescription>,
 }
 
 impl DropFeedback {
     /// Feedback with an explicit `operation` (or `None` to refuse the drop) and no description.
     pub fn new(operation: Option<DragOperation>) -> Self {
-        Self { operation, description: None }
+        Self { operation, accepted: None, description: None }
     }
 
     /// Refuse the drop (`DROPEFFECT_NONE`).
-    pub fn none() -> Self {
-        Self::new(None)
-    }
+    pub fn none() -> Self { Self::new(None) }
     /// Accept the drop as a copy (`DROPEFFECT_COPY`).
-    pub fn copy() -> Self {
-        Self::new(Some(DragOperation::Copy))
-    }
+    pub fn copy() -> Self { Self::new(Some(DragOperation::Copy)) }
     /// Accept the drop as a move (`DROPEFFECT_MOVE`).
-    pub fn move_files() -> Self {
-        Self::new(Some(DragOperation::Move))
-    }
+    pub fn move_files() -> Self { Self::new(Some(DragOperation::Move)) }
     /// Accept the drop as a link (`DROPEFFECT_LINK`).
-    pub fn link() -> Self {
-        Self::new(Some(DragOperation::Link))
+    pub fn link() -> Self { Self::new(Some(DragOperation::Link)) }
+    /// Prefer asking the user on drop (`wl_data_device_manager.dnd_action::ask` on Wayland).
+    /// Pair with [`Self::accepts`] to also accept `Copy` and `Move` when modifiers are held,
+    /// and resolve an `Ask` drop via [`Tx::finish_drop`].
+    pub fn ask() -> Self { Self::new(Some(DragOperation::Ask)) }
+
+    /// Sets the preferred [`DragOperation`].
+    pub fn prefers(mut self, operation: DragOperation) -> Self {
+        self.operation = Some(operation);
+        self
     }
 
-    /// Sets or clears the chosen operation.
+    /// Sets or clears the preferred [`DragOperation`].
     pub fn with_operation(mut self, operation: Option<DragOperation>) -> Self {
         self.operation = operation;
+        self
+    }
+
+    /// Sets the full set of [`DragOperations`] this target accepts (sent to Wayland
+    /// `wl_data_offer.set_actions` alongside the preferred operation). When unset, accepted
+    /// operations default to the single chosen [`Self::operation`].
+    pub fn accepts(mut self, operations: DragOperations) -> Self {
+        self.accepted = Some(operations);
+        self
+    }
+
+    /// Sets or clears the explicit accepted [`DragOperations`] mask.
+    pub fn with_accepted(mut self, operations: Option<DragOperations>) -> Self {
+        self.accepted = operations;
         self
     }
 
@@ -155,33 +174,61 @@ impl DropFeedback {
         self
     }
 
-    pub fn operation(&self) -> Option<DragOperation> {
-        self.operation
+    /// Preferred (or single chosen) [`DragOperation`].
+    pub fn operation(&self) -> Option<DragOperation> { self.operation }
+    /// All [`DragOperations`] accepted by this target (defaults to the single [`Self::operation`]
+    /// when [`Self::accepts`] was not called).
+    pub fn accepted_operations(&self) -> DragOperations {
+        self.accepted.unwrap_or_else(|| self.operation.map_or(DragOperations::NONE, DragOperations::from_operation))
     }
-    pub fn drop_description(&self) -> Option<&DropDescription> {
-        self.description.as_ref()
-    }
+    pub fn drop_description(&self) -> Option<&DropDescription> { self.description.as_ref() }
     pub(crate) fn constrain(mut self, allowed: DragOperations) -> Self {
-        self.operation = self.operation.filter(|&op| allowed.contains(op));
+        if let Some(accepted) = self.accepted {
+            let accepted = accepted.intersection(allowed);
+            self.accepted = Some(accepted);
+            self.operation = self.operation.filter(|&op| accepted.contains(op));
+        } else {
+            self.operation = self.operation.filter(|&op| allowed.contains(op));
+        }
         self
+    }
+    /// Resolves a concrete operation when no compositor-selected action is supplied (Windows, web,
+    /// headless): uses [`Self::operation`] if present, otherwise resolves explicit
+    /// [`Self::accepts`] with `mods`.
+    pub(crate) fn resolved_operation(&self, mods: crate::Mods) -> Option<DragOperation> {
+        self.operation.or_else(|| self.accepted.and_then(|ops| ops.resolve(mods)))
     }
 }
 
 impl From<DragOperation> for DropFeedback {
-    fn from(op: DragOperation) -> Self {
-        Self::new(Some(op))
-    }
+    fn from(op: DragOperation) -> Self { Self::new(Some(op)) }
 }
 
 impl From<Option<DragOperation>> for DropFeedback {
-    fn from(op: Option<DragOperation>) -> Self {
-        Self::new(op)
-    }
+    fn from(op: Option<DragOperation>) -> Self { Self::new(op) }
+}
+
+/// Monotonic identifier for a single file-drag session over a window.
+///
+/// Allocated when a file drag enters the window and cleared when it leaves or drops, so handlers
+/// can distinguish sequential drags and correlate [`App::on_file_drag`](crate::App::on_file_drag),
+/// [`El::drop_feedback`], hover/move observers, and [`El::on_drop_files`] belonging to the same
+/// drag. Read from [`Tx::drag_id`] or [`DropInfo::drag_id`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FileDragId(std::num::NonZeroU64);
+
+impl FileDragId {
+    pub(crate) fn from_non_zero(id: std::num::NonZeroU64) -> Self { Self(id) }
+
+    /// Raw monotonic non-zero integer value of this drag identifier.
+    #[inline]
+    pub fn raw(self) -> u64 { self.0.get() }
 }
 
 /// Active file-drag details passed to [`El::drop_feedback`].
 #[derive(Clone, Copy, Debug)]
 pub struct DropInfo<'a> {
+    pub(crate) id: FileDragId,
     pub(crate) paths: &'a [std::path::PathBuf],
     pub(crate) point: Option<PointerEvent>,
     pub(crate) mods: crate::Mods,
@@ -189,42 +236,40 @@ pub struct DropInfo<'a> {
 }
 
 impl<'a> DropInfo<'a> {
+    /// Monotonic identifier for the active file drag.
+    pub fn drag_id(&self) -> FileDragId { self.id }
     /// All paths carried by the active file drag.
-    pub fn paths(&self) -> &'a [std::path::PathBuf] {
-        self.paths
-    }
+    pub fn paths(&self) -> &'a [std::path::PathBuf] { self.paths }
     /// Where the drag is on this element, in its own points and window points.
-    pub fn point(&self) -> Option<PointerEvent> {
-        self.point
-    }
+    pub fn point(&self) -> Option<PointerEvent> { self.point }
     /// Modifier keys currently held by the user during the drag (e.g. Shift to move, Ctrl to copy).
-    pub fn mods(&self) -> crate::Mods {
-        self.mods
-    }
+    pub fn mods(&self) -> crate::Mods { self.mods }
     /// Operations the drag source allows (`Copy`, `Move`, `Link`).
-    pub fn allowed(&self) -> DragOperations {
-        self.allowed
-    }
+    pub fn allowed(&self) -> DragOperations { self.allowed }
     /// Standard modifier-based choice among [`Self::allowed`] (`Shift` -> Move, `Ctrl` -> Copy,
     /// `Ctrl+Shift`/`Alt` -> Link, otherwise Copy/Move/Link).
-    pub fn default_operation(&self) -> Option<DragOperation> {
-        self.allowed.resolve(self.mods)
-    }
+    pub fn default_operation(&self) -> Option<DragOperation> { self.allowed.resolve(self.mods) }
 }
 
 pub(crate) type DropFilesFn = Rc<dyn Fn(crate::states::States<'_>, &[std::path::PathBuf], &mut Tx)>;
+pub(crate) type DropFileHandlesFn = Rc<dyn Fn(crate::states::States<'_>, &[crate::FileHandle], &mut Tx)>;
+pub(crate) type DropTextFn = Rc<dyn Fn(crate::states::States<'_>, &str, &mut Tx)>;
 
-/// [`El::on_drop_files`], [`El::accepts_files`], [`El::accepts_drag`], [`El::drop_feedback`],
-/// [`El::on_drop_hover`], [`El::on_drop_move`], [`El::on_drop_rejected`],
+/// [`El::on_drop_files`], [`El::on_drop_file_handles`], [`El::on_drop_text`],
+/// [`El::accepts_files`], [`El::accepts_drag`], [`El::drop_feedback`], [`El::on_drop_hover`],
+/// [`El::on_drop_move`], [`El::on_drop_rejected`], [`El::on_drop_rejected_file_handles`],
 /// [`El::on_drop_rejected_hover`], [`El::on_drop_hover_within`] and [`El::on_drop_move_within`].
 #[derive(Clone, Default)]
 pub(crate) struct DropSpec {
     pub on_drop: Option<DropFilesFn>,
+    pub on_drop_handles: Option<DropFileHandlesFn>,
+    pub on_drop_text: Option<DropTextFn>,
     pub accepts: Option<AcceptsFn>,
     pub accepts_drag: Option<AcceptsDragFn>,
     pub feedback: Option<DropFeedbackFn>,
     pub on_hover: Option<DropHoverFn>,
     pub on_reject: Option<DropFilesFn>,
+    pub on_reject_handles: Option<DropFileHandlesFn>,
     pub on_reject_hover: Option<DropHoverFn>,
     pub on_move: Option<DropMoveFn>,
     pub on_hover_within: Option<DropHoverFn>,
@@ -237,6 +282,19 @@ pub(crate) type DropHoverFn = Rc<dyn Fn(crate::states::States<'_>, bool, &mut Tx
 pub(crate) type DropMoveFn = Rc<dyn Fn(crate::states::States<'_>, PointerEvent, &mut Tx)>;
 
 impl DropSpec {
+    /// Whether this element accepts desktop path-backed file drops (either [`El::on_drop_files`]
+    /// or [`El::on_drop_file_handles`]).
+    pub(crate) fn takes_drop(&self) -> bool {
+        self.on_drop.is_some() || self.on_drop_handles.is_some()
+    }
+    /// Whether this element accepts cross-target [`FileHandle`](crate::FileHandle) drops.
+    pub(crate) fn takes_handle_drop(&self) -> bool {
+        self.on_drop_handles.is_some()
+    }
+    /// Whether this element accepts plain-text drops ([`El::on_drop_text`]).
+    pub(crate) fn takes_text_drop(&self) -> bool {
+        self.on_drop_text.is_some()
+    }
     /// The files of `paths` this element takes, when it's a drop target, and the rest. When
     /// `states` is `Some`, evaluates [`El::accepts_drag`] over the full drag slice first; if it
     /// returns `false`, all `paths` are rejected.
@@ -245,12 +303,8 @@ impl DropSpec {
         states: Option<StatesRef<'_>>,
         paths: &[std::path::PathBuf],
     ) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
-        if paths.is_empty() {
-            return (Vec::new(), Vec::new());
-        }
-        if self.on_drop.is_none() {
-            return (Vec::new(), paths.to_vec());
-        }
+        if paths.is_empty() { return (Vec::new(), Vec::new()); }
+        if !self.takes_drop() { return (Vec::new(), paths.to_vec()); }
         if let Some(accepts_drag) = &self.accepts_drag
             && let Some(states) = states
             && !accepts_drag(states, paths)
@@ -259,14 +313,31 @@ impl DropSpec {
         }
         paths.iter().cloned().partition(|p| self.accepts.as_ref().is_none_or(|f| f(p)))
     }
-    /// It stops a drag it takes none of, rather than passing it to the target around it.
+    /// The files of `handles` this element takes, when it registers [`El::on_drop_file_handles`],
+    /// and the rest. Evaluates [`El::accepts_files`] / [`El::accepts_extensions`] against each
+    /// handle's path when present, or its file name otherwise.
+    pub(crate) fn split_handles(
+        &self,
+        handles: &[crate::FileHandle],
+    ) -> (Vec<crate::FileHandle>, Vec<crate::FileHandle>) {
+        if handles.is_empty() { return (Vec::new(), Vec::new()); }
+        if !self.takes_handle_drop() { return (Vec::new(), handles.to_vec()); }
+        handles.iter().cloned().partition(|h| {
+            let path = h.path().unwrap_or_else(|| std::path::Path::new(h.name()));
+            self.accepts.as_ref().is_none_or(|f| f(path))
+        })
+    }
+    /// It stops a desktop path drag it takes none of, rather than passing it to the target around it.
     pub(crate) fn claims_rejects(&self) -> bool {
-        self.on_reject.is_some() || self.on_reject_hover.is_some()
+        self.on_reject.is_some() || self.on_reject_handles.is_some() || self.on_reject_hover.is_some()
+    }
+    /// It stops a handle/web drop it takes none of, rather than passing it to an ancestor or
+    /// focused text field.
+    pub(crate) fn claims_rejects_handles(&self) -> bool {
+        self.on_reject_handles.is_some() || (self.on_drop_handles.is_some() && self.on_reject_hover.is_some())
     }
     /// It passively observes file drags crossing its subtree.
-    pub(crate) fn observes_within(&self) -> bool {
-        self.on_hover_within.is_some() || self.on_move_within.is_some()
-    }
+    pub(crate) fn observes_within(&self) -> bool { self.on_hover_within.is_some() || self.on_move_within.is_some() }
     /// Its hover callback for a drag it takes (`accepted`) or rejects.
     pub(crate) fn hover_fn(&self, accepted: bool) -> Option<DropHoverFn> {
         if accepted { self.on_hover.clone() } else { self.on_reject_hover.clone() }
@@ -295,11 +366,72 @@ impl El {
     ///
     /// [`Tx::drop_point`] says where on the element the files landed, to insert them there.
     ///
-    /// macOS, Windows, Wayland and X11; the web build has no paths to give. Headless scripts
-    /// drop files with `drop_files` events.
+    /// macOS, Windows, Wayland and X11; the web build has no paths to give (use
+    /// [`El::on_drop_file_handles`] for cross-target desktop and web drop targets). Headless
+    /// scripts drop files with `drop_files` events.
     pub fn on_drop_files<S: 'static>(mut self, f: impl Fn(&mut S, &[std::path::PathBuf], &mut Tx) + 'static) -> Self {
-        self.handlers.drop.get_or_insert_default().on_drop =
-            Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
+        self.handlers.drop.get_or_insert_default().on_drop = Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
+        self
+    }
+    /// Take files dropped on this element from another app on every target (macOS, Windows,
+    /// Wayland, X11, and web) as platform-neutral [`FileHandle`](crate::FileHandle) values.
+    ///
+    /// On desktop hosts each handle wraps the dropped local path (so
+    /// [`FileHandle::path`](crate::FileHandle::path) is `Some`). On the web each handle wraps the
+    /// browser `File` (with [`FileHandle::name`](crate::FileHandle::name),
+    /// [`FileHandle::extension`](crate::FileHandle::extension),
+    /// [`FileHandle::mime`](crate::FileHandle::mime),
+    /// [`FileHandle::size`](crate::FileHandle::size), async
+    /// [`FileHandle::read`](crate::FileHandle::read), and `js_file()`), and a hit-tested drop
+    /// target takes precedence over
+    /// focused text-field file paste.
+    ///
+    /// Works with [`El::accepts_extensions`], [`El::accepts_files`], [`El::on_drop_hover`],
+    /// [`El::on_drop_move`], [`El::on_drop_rejected_file_handles`], [`El::on_drop_rejected_hover`],
+    /// [`El::on_drop_hover_within`], [`El::on_drop_move_within`], [`El::drop_feedback`], and
+    /// [`Tx::drop_point`]. On the web, browsers hide file names until `drop`, so targets with
+    /// [`El::accepts_extensions`] optimistically accept during `dragover` and filter by file name
+    /// when the drop lands.
+    ///
+    /// ```
+    /// # use rune::{FileHandle, el::el};
+    /// # struct App { dropped: Vec<FileHandle>, over: bool }
+    /// # let s = App { dropped: Vec::new(), over: false };
+    /// el().fill(if s.over { rune::Color::WHITE.alpha(0.1) } else { rune::Color::TRANSPARENT })
+    ///     .on_drop_file_handles(|s: &mut App, files, _| s.dropped.extend_from_slice(files))
+    ///     .accepts_extensions(&["png", "jpg"])
+    ///     .on_drop_hover(|s: &mut App, over, _| s.over = over);
+    /// ```
+    pub fn on_drop_file_handles<S: 'static>(mut self, f: impl Fn(&mut S, &[crate::FileHandle], &mut Tx) + 'static) -> Self {
+        self.handlers.drop.get_or_insert_default().on_drop_handles = Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
+        self
+    }
+    /// Take plain text dropped on this element from another app (such as a selection dragged out
+    /// of a browser or terminal). The innermost target under the pointer with `on_drop_text`
+    /// receives the text, with [`El::on_drop_hover`], [`El::on_drop_move`],
+    /// [`El::on_drop_hover_within`], [`El::on_drop_move_within`], [`El::drop_feedback`], and
+    /// [`Tx::drop_point`] firing alongside it.
+    ///
+    /// When a drag carries both files and text, files win for any target that accepts them
+    /// (including an element that registers both [`El::on_drop_files`] and `on_drop_text`), so
+    /// existing file-drop behaviour stays unchanged. File filters ([`El::accepts_files`],
+    /// [`El::accepts_extensions`], [`El::accepts_drag`]) apply to file drags only and do not
+    /// block pure text drops.
+    ///
+    /// Supported on Wayland (toplevel windows and layer-shell overlays), Windows, macOS, and web
+    /// (X11 XDND text drops are not wired yet).
+    ///
+    /// ```
+    /// # use rune::el::el;
+    /// # struct App { notes: Vec<String>, over: bool }
+    /// # let s = App { notes: Vec::new(), over: false };
+    /// el().fill(if s.over { rune::Color::WHITE.alpha(0.2) } else { rune::Color::TRANSPARENT })
+    ///     .on_drop_text(|s: &mut App, text, _| s.notes.push(text.to_owned()))
+    ///     .on_drop_hover(|s: &mut App, over, _| s.over = over);
+    /// ```
+    pub fn on_drop_text<S: 'static>(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
+        self.handlers.drop.get_or_insert_default().on_drop_text =
+            Some(Rc::new(move |s, text, tx| f(downcast::<S>(s), text, tx)));
         self
     }
     /// Only the files `accepts` returns true for reach this element's [`El::on_drop_files`]. A
@@ -311,13 +443,9 @@ impl El {
     }
     /// [`El::accepts_files`] for files with one of these extensions, compared without case.
     pub fn accepts_extensions(self, extensions: &[&str]) -> Self {
-        let extensions: Vec<String> =
-            extensions.iter().map(|e| e.trim_start_matches('.').to_ascii_lowercase()).collect();
-        self.accepts_files(move |path| {
-            path.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)))
-        })
+        let extensions: Vec<String> = extensions.iter().map(|e| e.trim_start_matches('.').to_ascii_lowercase()).collect();
+        self.accepts_files(move |path| path.extension().and_then(|e| e.to_str())
+            .is_some_and(|e| extensions.iter().any(|x| x.eq_ignore_ascii_case(e))))
     }
     /// Decide whether this element takes a file drag as a whole, with read access to app state
     /// `&S` and every dragged path together. When `accepts` returns `false`, the whole drag is
@@ -333,20 +461,23 @@ impl El {
     /// el().on_drop_files(|_: &mut App, _, _| {})
     ///     .accepts_drag(|s: &App, paths| !s.read_only && !paths.iter().any(|p| p == &s.dir));
     /// ```
-    pub fn accepts_drag<S: 'static>(mut self, accepts: impl Fn(&S, &[std::path::PathBuf]) -> bool + 'static) -> Self {
+    pub fn accepts_drag<S: 'static>(
+        mut self,
+        accepts: impl Fn(&S, &[std::path::PathBuf]) -> bool + 'static,
+    ) -> Self {
         self.handlers.drop.get_or_insert_default().accepts_drag = Some(Rc::new(move |s, paths| {
             accepts(s.cast::<S>().expect("handler registered for a different state type than the app's"), paths)
         }));
         self
     }
-    /// Called with `true` when a file drag over the window makes this element the drop target
-    /// (the innermost [`El::on_drop_files`] under the pointer that accepts the files), and with
+    /// Called with `true` when an external drag over the window makes this element the drop target
+    /// (the innermost [`El::on_drop_files`], [`El::on_drop_file_handles`], or
+    /// [`El::on_drop_text`] under the pointer that accepts it), and with
     /// `false` when the drag moves off it, leaves the window, or drops, or when the element goes
     /// away under the drag. Draw a drop highlight from it. With `true`, [`Tx::drop_point`] says
     /// where the drag came in.
     pub fn on_drop_hover<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-        self.handlers.drop.get_or_insert_default().on_hover =
-            Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
+        self.handlers.drop.get_or_insert_default().on_hover = Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
         self
     }
     /// Follow a file drag this element takes ([`El::on_drop_files`]) while it's over it: `f`
@@ -375,12 +506,16 @@ impl El {
     ///     .on_drop_rejected(|s: &mut App, files, _| s.error = Some(format!("{} isn't an export", files[0].display())))
     ///     .on_drop_rejected_hover(|s: &mut App, over, _| s.wrong = over);
     /// ```
-    pub fn on_drop_rejected<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, &[std::path::PathBuf], &mut Tx) + 'static,
-    ) -> Self {
-        self.handlers.drop.get_or_insert_default().on_reject =
-            Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
+    pub fn on_drop_rejected<S: 'static>(mut self, f: impl Fn(&mut S, &[std::path::PathBuf], &mut Tx) + 'static) -> Self {
+        self.handlers.drop.get_or_insert_default().on_reject = Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
+        self
+    }
+    /// Cross-target counterpart to [`El::on_drop_rejected`] delivering rejected files as
+    /// [`FileHandle`](crate::FileHandle) values on both desktop and web. Stops a drag carrying
+    /// none of the files this element accepts instead of passing it to an enclosing target or
+    /// focused text field.
+    pub fn on_drop_rejected_file_handles<S: 'static>(mut self, f: impl Fn(&mut S, &[crate::FileHandle], &mut Tx) + 'static) -> Self {
+        self.handlers.drop.get_or_insert_default().on_reject_handles = Some(Rc::new(move |s, files, tx| f(downcast::<S>(s), files, tx)));
         self
     }
     /// [`El::on_drop_hover`] for a drag this element stops but takes none of (see
@@ -388,8 +523,7 @@ impl El {
     /// leaves the window or drops, or when the element goes away under it. Draw a "can't drop
     /// here" state from it.
     pub fn on_drop_rejected_hover<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-        self.handlers.drop.get_or_insert_default().on_reject_hover =
-            Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
+        self.handlers.drop.get_or_insert_default().on_reject_hover = Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
         self
     }
     /// Passively observe when a file drag enters (`true`) or leaves (`false`) this element or
@@ -405,8 +539,7 @@ impl El {
     /// el().on_drop_hover_within(|s: &mut App, over, _| s.strip_over = over);
     /// ```
     pub fn on_drop_hover_within<S: 'static>(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-        self.handlers.drop.get_or_insert_default().on_hover_within =
-            Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
+        self.handlers.drop.get_or_insert_default().on_hover_within = Some(Rc::new(move |s, over, tx| f(downcast::<S>(s), over, tx)));
         self
     }
     /// Passively follow a file drag's position while it moves anywhere over this element or its
@@ -422,8 +555,7 @@ impl El {
     /// el().on_drop_move_within(|s: &mut App, p, _| s.drag_x = Some(p.x));
     /// ```
     pub fn on_drop_move_within<S: 'static>(mut self, f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static) -> Self {
-        self.handlers.drop.get_or_insert_default().on_move_within =
-            Some(Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
+        self.handlers.drop.get_or_insert_default().on_move_within = Some(Rc::new(move |s, p, tx| f(downcast::<S>(s), p, tx)));
         self
     }
     /// Choose the drop operation (`Copy`, `Move`, `Link`, or `None` to refuse) and optional
@@ -451,7 +583,10 @@ impl El {
     ///         DropFeedback::from(op).description(desc)
     ///     });
     /// ```
-    pub fn drop_feedback<S: 'static>(mut self, feedback: impl Fn(&S, &DropInfo<'_>) -> DropFeedback + 'static) -> Self {
+    pub fn drop_feedback<S: 'static>(
+        mut self,
+        feedback: impl Fn(&S, &DropInfo<'_>) -> DropFeedback + 'static,
+    ) -> Self {
         self.handlers.drop.get_or_insert_default().feedback = Some(Rc::new(move |s, info| {
             feedback(s.cast::<S>().expect("handler registered for a different state type than the app's"), info)
         }));
@@ -465,9 +600,7 @@ impl Tx {
     /// [`El::on_drop_hover_within`]'s `true`: where the file drag is on the element, in its own
     /// points (`x`, `y`, following its scroll and transforms) and in the window's. `None` when
     /// the platform gave no position and in every other handler.
-    pub fn drop_point(&self) -> Option<PointerEvent> {
-        self.drop_point
-    }
+    pub fn drop_point(&self) -> Option<PointerEvent> { self.drop_point }
 
     /// In [`El::on_drop_files`], [`El::on_drop_rejected`], [`El::on_drop_move`],
     /// [`El::on_drop_move_within`], and [`El::on_drop_hover`] / [`El::on_drop_rejected_hover`] /
@@ -481,37 +614,36 @@ impl Tx {
     ///     s.count = if over { tx.drag_paths().map_or(0, |p| p.len()) } else { 0 };
     /// });
     /// ```
-    pub fn drag_paths(&self) -> Option<&[std::path::PathBuf]> {
-        self.drag_paths.as_deref()
-    }
+    pub fn drag_paths(&self) -> Option<&[std::path::PathBuf]> { self.drag_paths.as_deref() }
+
+    /// In [`App::on_file_drag`](crate::App::on_file_drag) (`true`), [`El::on_drop_files`],
+    /// [`El::on_drop_rejected`], [`El::on_drop_move`], [`El::on_drop_move_within`], and `true`
+    /// calls of [`El::on_drop_hover`] / [`El::on_drop_rejected_hover`] /
+    /// [`El::on_drop_hover_within`]: the monotonic [`FileDragId`] of the active file drag. `None`
+    /// when a hover or window drag ends (`false`) and in every other handler.
+    pub fn drag_id(&self) -> Option<FileDragId> { self.drag_id }
 
     /// In file-drop callbacks (`on_drop_files`, `on_drop_rejected`, `on_drop_move`,
     /// `on_drop_move_within`, and `true` calls of `on_drop_hover` / `on_drop_rejected_hover` /
     /// `on_drop_hover_within`): the modifier keys held during the OS drag (such as `Shift` to
     /// move or `Ctrl` to copy on Windows). Defaults to empty elsewhere.
-    pub fn drag_mods(&self) -> crate::Mods {
-        self.drag_mods
-    }
+    pub fn drag_mods(&self) -> crate::Mods { self.drag_mods }
 
     /// In file-drop callbacks: the set of [`DragOperation`]s allowed by the drag source
     /// (`Copy`, `Move`, `Link`). Defaults to empty outside file-drop callbacks.
-    pub fn drag_operations(&self) -> DragOperations {
-        self.drag_operations
-    }
+    pub fn drag_operations(&self) -> DragOperations { self.drag_operations }
 
     /// In file-drop callbacks: the chosen [`DragOperation`] for the active drag or completed drop
     /// (for example `Some(DragOperation::Move)` when Shift-dropping onto a target that accepts
     /// moves). `None` when no operation is selected or outside file-drop callbacks.
-    pub fn drop_operation(&self) -> Option<DragOperation> {
-        self.drop_operation
-    }
+    pub fn drop_operation(&self) -> Option<DragOperation> { self.drop_operation }
 
     /// In [`El::on_drop_hover`] (`true`), [`El::on_drop_move`], or
     /// [`El::on_drop_rejected_hover`] (`true`): set the [`DragOperation`] this target offers
     /// to the OS (`Copy`, `Move`, `Link`, or `None` to refuse the drop). Constrained to
     /// [`Tx::drag_operations`] and cleared when the drag leaves this target.
     pub fn set_drop_operation(&mut self, operation: Option<DragOperation>) {
-        self.drop_op_set = Some(operation);
+        self.cold_mut().drop_op_set = Some(operation);
     }
 
     /// In [`El::on_drop_hover`] (`true`), [`El::on_drop_move`], or
@@ -519,6 +651,20 @@ impl Tx {
     /// shown beneath the drag image on Windows (for example `"Copy to Documents"`). Cleared
     /// automatically when the drag leaves this target.
     pub fn set_drop_description(&mut self, description: Option<DropDescription>) {
-        self.drop_desc_set = Some(description);
+        self.cold_mut().drop_desc_set = Some(description);
+    }
+
+    /// Completes or cancels a pending [`DragOperation::Ask`] file drop identified by `id` (from
+    /// [`Tx::drag_id`] inside [`El::on_drop_files`]).
+    ///
+    /// On Wayland v3+, when a target accepts [`DragOperation::Ask`] and the compositor selects
+    /// `Ask` on drop, the `wl_data_offer` stays alive after `on_drop_files` returns so the app
+    /// can show an in-window Move/Copy/Cancel menu. Call `finish_drop` with
+    /// `Some(DragOperation::Copy)` or `Some(DragOperation::Move)` to commit that final action
+    /// (`wl_data_offer.set_actions` + `finish` + `destroy`), or `None` to cancel (`destroy`
+    /// without `finish`). Unresolved offers are cancelled automatically on window close or when
+    /// the next drag enters. Calling this for a non-`Ask` drop or a stale `id` is a no-op.
+    pub fn finish_drop(&mut self, id: FileDragId, operation: Option<DragOperation>) {
+        self.cold_mut().drop_finishes.push((id, operation));
     }
 }

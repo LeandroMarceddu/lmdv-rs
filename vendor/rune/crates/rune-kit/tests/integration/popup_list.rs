@@ -1,6 +1,8 @@
 use rune::{Align, Cx, El, Env, Key, KeyEvent, Mods, Runtime, Side, TextEdit, col, icon, text};
 use rune_kit::{Kit, PopupItem, PopupList, TextInput, root};
 
+use crate::support::settle;
+
 #[derive(Default)]
 struct State {
     composer: TextEdit,
@@ -67,7 +69,13 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 fn runtime(count: usize) -> Runtime<State> {
     let mut composer = TextEdit::new("");
     composer.focused = true;
-    let s = State { composer, open: true, count, active: Some(0), ..State::default() };
+    let s = State {
+        composer,
+        open: true,
+        count,
+        active: Some(0),
+        ..State::default()
+    };
     let mut rt = Runtime::new(s, view, (480.0, 480.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt
@@ -77,9 +85,7 @@ fn runtime(count: usize) -> Runtime<State> {
 fn option_changes_5_2_0_3_spring_height_fade_rows_and_toggle_empty_state() {
     let mut rt = runtime(5);
     rt.update(|s, _| s.animate = true);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 60);
     let find = |rt: &Runtime<State>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
     let h5 = find(&rt, "commands-content").unwrap().rect[3];
     assert_eq!(find(&rt, "empty").unwrap().opacity, 0.0);
@@ -109,9 +115,7 @@ fn option_changes_5_2_0_3_spring_height_fade_rows_and_toggle_empty_state() {
     assert!(find(&rt, "empty").unwrap().opacity > 0.0);
     let mid_2_to_0 = find(&rt, "commands-content").unwrap().rect[3];
     assert!(mid_2_to_0 < h2 && mid_2_to_0 > 36.0, "height springs from {h2} toward empty, got {mid_2_to_0}");
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 60);
     let h0 = find(&rt, "commands-content").unwrap().rect[3];
     assert!((h0 - 36.0).abs() < 1.0, "settled empty height {h0}");
     assert_eq!(find(&rt, "empty").unwrap().opacity, 1.0);
@@ -126,9 +130,7 @@ fn option_changes_5_2_0_3_spring_height_fade_rows_and_toggle_empty_state() {
     assert!(find(&rt, "empty").unwrap().opacity < 1.0);
     let mid_0_to_3 = find(&rt, "commands-content").unwrap().rect[3];
     assert!(mid_0_to_3 > h0 && mid_0_to_3 < 92.0, "height springs from {h0} toward 3 items, got {mid_0_to_3}");
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 60);
     let h3 = find(&rt, "commands-content").unwrap().rect[3];
     assert!((h3 - 92.0).abs() < 1.0, "settled 3-item height {h3}");
     assert_eq!(find(&rt, "empty").unwrap().opacity, 0.0);
@@ -145,15 +147,8 @@ fn option_changes_land_at_once_by_default() {
     rt.update(|s, _| s.open = true);
     rt.frame(1.0 / 60.0);
     let opening = find(&rt, "commands-content").unwrap();
-    assert!(
-        opening.opacity < 1.0 || opening.scale < 1.0,
-        "the popover enters: {} at {}",
-        opening.opacity,
-        opening.scale
-    );
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    assert!(opening.opacity < 1.0 || opening.scale < 1.0, "the popover enters: {} at {}", opening.opacity, opening.scale);
+    settle(&mut rt, 1.0 / 60.0, 60);
 
     for (count, height) in [(2, 64.0), (0, 36.0), (3, 92.0)] {
         // The composer's text changes too, in a commit that animates its layout.
@@ -185,12 +180,7 @@ fn option_changes_land_at_once_by_default() {
     rt.update(|s, _| s.open = false);
     rt.frame(1.0 / 60.0);
     let closing = find(&rt, "commands-content").expect("the popover is still closing");
-    assert!(
-        closing.exiting && (closing.opacity < 1.0 || closing.scale < 1.0),
-        "it leaves: {} at {}",
-        closing.opacity,
-        closing.scale
-    );
+    assert!(closing.exiting && (closing.opacity < 1.0 || closing.scale < 1.0), "it leaves: {} at {}", closing.opacity, closing.scale);
 }
 
 #[test]
@@ -218,9 +208,7 @@ fn active_index_scrolls_into_view_and_updates_listbox_accessibility() {
 #[test]
 fn hover_fires_on_active_click_fires_on_choose_and_outside_text_edit_keeps_focus() {
     let mut rt = runtime(5);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 60);
     // Typing while open goes straight to the outside TextEdit without moving focus into the popup.
     rt.key(KeyEvent { key: Key::Text("/re".into()), mods: Mods::default() });
     rt.frame(0.0);
@@ -261,18 +249,14 @@ fn hover_fires_on_active_click_fires_on_choose_and_outside_text_edit_keeps_focus
 #[test]
 fn hover_changes_do_not_scroll_now_or_on_the_next_frame() {
     let mut rt = runtime(40);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 60);
     let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("commands-option-cmd-8")).unwrap();
     let (x, y) = (row.visible[0] + 10.0, row.visible[1] + 2.0);
     let before = row.rect;
     rt.pointer_move(x, y);
     rt.frame(0.0);
     assert_eq!(rt.state.active, Some(8));
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
     let after = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("commands-option-cmd-8")).unwrap().rect;
     assert_eq!(before, after, "hovering a partly clipped row must not reveal it");
     assert_eq!(rt.state.hovered, [8]);
@@ -282,20 +266,14 @@ fn hover_changes_do_not_scroll_now_or_on_the_next_frame() {
 fn pressing_popup_padding_or_empty_state_keeps_the_composer_focused() {
     for count in [0, 3] {
         let mut rt = runtime(count);
-        for _ in 0..60 {
-            rt.frame(1.0 / 60.0);
-        }
+        settle(&mut rt, 1.0 / 60.0, 60);
         let popup = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("commands-content")).unwrap().rect;
         let (x, y) = (popup[0] + 1.0, popup[1] + 1.0);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.0);
+        rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
         assert!(rt.state.composer.focused, "padding, count {count}");
         if count == 0 {
             let (x, y) = rt.find("empty").unwrap();
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(0.0);
+            rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
             assert!(rt.state.composer.focused, "empty state");
         }
     }
@@ -305,18 +283,13 @@ fn pressing_popup_padding_or_empty_state_keeps_the_composer_focused() {
 fn ordinary_listbox_selection_does_not_reveal_and_press_still_blurs() {
     fn ordinary(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
-        col().child(TextInput::new(&s.composer).on_edit(|s: &mut State| &mut s.composer).build(&k)).child(
-            col().key("ordinary-list").role("listbox").h(100.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(
-                col().growth(rune::GrowthSpec::default()).virtualize(28.0).children((0..40).map(|i| {
-                    rune::el()
-                        .key(format!("row-{i}"))
-                        .role("option")
-                        .h(28.0)
-                        .focus_selected(s.active == Some(i))
-                        .on_press(|_: &mut State| {})
-                })),
-            ),
-        )
+        col().child(TextInput::new(&s.composer).on_edit(|s: &mut State| &mut s.composer).build(&k))
+            .child(col().key("ordinary-list").role("listbox").h(100.0)
+                .scroll(rune::ScrollSpec { stick_bottom: false })
+                .child(col().growth(rune::GrowthSpec::default()).virtualize(28.0).children((0..40).map(|i| {
+                    rune::el().key(format!("row-{i}")).role("option").h(28.0)
+                        .focus_selected(s.active == Some(i)).on_press(|_: &mut State| {})
+                }))))
     }
     let mut s = State::default();
     s.composer.focused = true;
@@ -325,13 +298,10 @@ fn ordinary_listbox_selection_does_not_reveal_and_press_still_blurs() {
     rt.frame(0.0);
     let first = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("row-0")).unwrap();
     assert!(first(&rt).visible[3] > 0.0, "restoring selection must not scroll");
-    rt.update(|s, _| s.active = Some(38));
-    rt.frame(0.0);
+    rt.update(|s, _| s.active = Some(38)); rt.frame(0.0);
     assert!(first(&rt).visible[3] > 0.0, "programmatic selection must not scroll");
     let (x, y) = rt.find("row-0").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(0.0);
+    rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
     assert!(!rt.state.composer.focused, "ordinary listbox presses still blur the field");
 }
 
@@ -367,7 +337,9 @@ fn popup_item_label_with_draws_custom_element_and_keeps_plain_a11y_label() {
             PopupItem::new("compact", "/compact")
                 .label_with(match_row("rich-compact", "/com", "pact"))
                 .trailing(text("⌘K").key("trail-compact").font(k.ty.small_medium).color(k.c.text_faint)),
-            PopupItem::new("locked", "/locked").label_with(match_row("rich-locked", "/loc", "ked")).disabled(true),
+            PopupItem::new("locked", "/locked")
+                .label_with(match_row("rich-locked", "/loc", "ked"))
+                .disabled(true),
         ];
         PopupList::new("rich", "composer")
             .open(true)
@@ -390,9 +362,7 @@ fn popup_item_label_with_draws_custom_element_and_keeps_plain_a11y_label() {
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    settle(&mut rt, 1.0 / 60.0, 30);
 
     let find = |rt: &Runtime<RichState>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
     let opt0 = find(&rt, "rich-option-review").expect("rich option with description");
@@ -452,7 +422,9 @@ fn popup_list_build_list_mounts_standalone_listbox_with_handlers_and_empty_state
             .on_edit(|s: &mut InlineState| &mut s.composer)
             .build(&k)
             .key("composer");
-        let items = (0..s.count).map(|i| PopupItem::new(format!("id-{i}"), format!("Item {i}")).disabled(i == 1));
+        let items = (0..s.count).map(|i| {
+            PopupItem::new(format!("id-{i}"), format!("Item {i}")).disabled(i == 1)
+        });
         let list = PopupList::new("inline", "")
             // build_list does not gate on open(false); caller owns visibility.
             .open(false)

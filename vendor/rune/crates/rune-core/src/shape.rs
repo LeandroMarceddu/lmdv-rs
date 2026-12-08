@@ -11,11 +11,13 @@
 //! it once.
 
 mod area;
+mod gradient;
 mod planar;
 mod svg_path;
 mod triangulate;
 
 pub use area::Area;
+pub use gradient::{Gradient, GradientKind, RadialRadius, rounded_rect_points};
 #[doc(hidden)]
 pub use svg_path::{SvgPathSink, parse_svg_path};
 #[doc(hidden)]
@@ -59,11 +61,56 @@ pub enum FillRule {
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
-    Stroke { points: Vec<[f32; 2]>, closed: bool, width: f32, cap: LineCap, color: Color },
-    Fill { points: Vec<[f32; 2]>, color: Color },
-    FillCompound { contours: Vec<Vec<[f32; 2]>>, rule: FillRule, color: Color },
-    FillArea { area: Area, color: Color },
-    Rect { rect: [f32; 4], radii: [f32; 4], color: Color },
+    Stroke {
+        points: Vec<[f32; 2]>,
+        closed: bool,
+        width: f32,
+        cap: LineCap,
+        color: Color,
+    },
+    Fill {
+        points: Vec<[f32; 2]>,
+        color: Color,
+        anti_alias: bool,
+    },
+    FillCompound {
+        contours: Vec<Vec<[f32; 2]>>,
+        rule: FillRule,
+        color: Color,
+        anti_alias: bool,
+    },
+    FillArea {
+        area: Area,
+        color: Color,
+        anti_alias: bool,
+    },
+    Rect {
+        rect: [f32; 4],
+        radii: [f32; 4],
+        color: Color,
+    },
+    Tris {
+        points: Vec<[f32; 2]>,
+        colors: Vec<Color>,
+    },
+    FillGradient {
+        points: Vec<[f32; 2]>,
+        gradient: Gradient,
+    },
+    FillCompoundGradient {
+        contours: Vec<Vec<[f32; 2]>>,
+        rule: FillRule,
+        gradient: Gradient,
+    },
+    FillAreaGradient {
+        area: Area,
+        gradient: Gradient,
+    },
+    RectGradient {
+        rect: [f32; 4],
+        radii: [f32; 4],
+        gradient: Gradient,
+    },
 }
 
 /// A list of strokes and fills, painted in order over the element's fill and under its text.
@@ -94,6 +141,17 @@ impl Shape {
         Shape::default()
     }
 
+    /// Creates an empty [`Shape`] with room for at least `cap` operations pre-allocated.
+    pub fn with_capacity(cap: usize) -> Shape {
+        Shape { ops: Vec::with_capacity(cap), view_box: None }
+    }
+
+    /// Removes all operations and resets `view_box` while retaining the operation buffer's capacity.
+    pub fn clear(&mut self) {
+        self.ops.clear();
+        self.view_box = None;
+    }
+
     /// An open polyline through `points`, `width` points wide, with round caps and joints.
     pub fn stroke(self, points: impl Into<Vec<[f32; 2]>>, width: f32, color: Color) -> Shape {
         self.stroke_with(points, false, width, LineCap::Round, color)
@@ -110,7 +168,13 @@ impl Shape {
     ) -> Shape {
         let points = points.into();
         if points.len() >= 2 && width > 0.0 {
-            self.ops.push(Op::Stroke { points, closed, width, cap, color });
+            self.ops.push(Op::Stroke {
+                points,
+                closed,
+                width,
+                cap,
+                color,
+            });
         }
         self
     }
@@ -120,11 +184,56 @@ impl Shape {
         self.stroke_with(vec![a, b], false, width, cap, color)
     }
 
-    /// The inside of the simple polygon through `points` (either winding; not self-intersecting).
-    pub fn fill(mut self, points: impl Into<Vec<[f32; 2]>>, color: Color) -> Shape {
+    fn push_fill(mut self, points: impl Into<Vec<[f32; 2]>>, color: Color, anti_alias: bool) -> Shape {
         let points = points.into();
         if points.len() >= 3 {
-            self.ops.push(Op::Fill { points, color });
+            self.ops.push(Op::Fill { points, color, anti_alias });
+        }
+        self
+    }
+
+    /// The inside of the simple polygon through `points` (either winding; not self-intersecting).
+    pub fn fill(self, points: impl Into<Vec<[f32; 2]>>, color: Color) -> Shape {
+        self.push_fill(points, color, true)
+    }
+
+    /// Like [`Self::fill`], with hard pixel-center edge coverage (no antialiasing, like SVG
+    /// `shape-rendering="crispEdges"`).
+    pub fn fill_crisp(self, points: impl Into<Vec<[f32; 2]>>, color: Color) -> Shape {
+        self.push_fill(points, color, false)
+    }
+
+    /// Paints ready-made triangles: every three points in `points` form one triangle, painted with
+    /// the matching colour in `colors` (the last colour repeats when `colors` is shorter than the
+    /// triangle count). Edges shared by two or more triangles in the list are cut hard so adjacent
+    /// triangles meet without hairline seams; only unshared outer edges are antialiased.
+    ///
+    /// Fewer than three points or an empty `colors` list adds nothing; trailing points past a
+    /// multiple of three are ignored.
+    ///
+    /// ```
+    /// use rune_core::{Color, shape::Shape};
+    ///
+    /// let square = Shape::new().triangles(
+    ///     [[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 0.0], [20.0, 20.0], [0.0, 20.0]],
+    ///     [Color::WHITE],
+    /// );
+    /// assert!(!square.is_empty());
+    /// ```
+    pub fn triangles(
+        mut self,
+        points: impl Into<Vec<[f32; 2]>>,
+        colors: impl Into<Vec<Color>>,
+    ) -> Shape {
+        let mut points = points.into();
+        let mut colors = colors.into();
+        let count = points.len() / 3;
+        if count > 0 && !colors.is_empty() {
+            points.truncate(count * 3);
+            if colors.len() > count {
+                colors.truncate(count);
+            }
+            self.ops.push(Op::Tris { points, colors });
         }
         self
     }
@@ -169,6 +278,19 @@ impl Shape {
         self.fill_path_with(path, FillRule::NonZero, color)
     }
 
+    fn push_fill_path(mut self, path: &Path, rule: FillRule, color: Color, anti_alias: bool) -> Shape {
+        let contours: Vec<Vec<[f32; 2]>> = path
+            .subpaths
+            .iter()
+            .filter(|sub| sub.points.len() >= 3)
+            .map(|sub| sub.points.clone())
+            .collect();
+        if !contours.is_empty() {
+            self.ops.push(Op::FillCompound { contours, rule, color, anti_alias });
+        }
+        self
+    }
+
     /// Fills all subpaths of `path` together as one compound region under `rule`
     /// ([`FillRule::NonZero`] or [`FillRule::EvenOdd`]). Nested subpaths leave transparent holes
     /// according to `rule`, and overlapping or self-intersecting contours resolve without
@@ -184,13 +306,20 @@ impl Shape {
     /// let shape = Shape::new().fill_path_with(&path, FillRule::EvenOdd, Color::WHITE);
     /// assert!(!shape.is_empty());
     /// ```
-    pub fn fill_path_with(mut self, path: &Path, rule: FillRule, color: Color) -> Shape {
-        let contours: Vec<Vec<[f32; 2]>> =
-            path.subpaths.iter().filter(|sub| sub.points.len() >= 3).map(|sub| sub.points.clone()).collect();
-        if !contours.is_empty() {
-            self.ops.push(Op::FillCompound { contours, rule, color });
-        }
-        self
+    pub fn fill_path_with(self, path: &Path, rule: FillRule, color: Color) -> Shape {
+        self.push_fill_path(path, rule, color, true)
+    }
+
+    /// Like [`Self::fill_path`], with hard pixel-center edge coverage (no antialiasing, like SVG
+    /// `shape-rendering="crispEdges"`).
+    pub fn fill_path_crisp(self, path: &Path, color: Color) -> Shape {
+        self.fill_path_crisp_with(path, FillRule::NonZero, color)
+    }
+
+    /// Like [`Self::fill_path_with`], with hard pixel-center edge coverage (no antialiasing, like
+    /// SVG `shape-rendering="crispEdges"`).
+    pub fn fill_path_crisp_with(self, path: &Path, rule: FillRule, color: Color) -> Shape {
+        self.push_fill_path(path, rule, color, false)
     }
 
     /// Fills `area`, triangulated when it was made, so drawing it again (a map kept in state,
@@ -209,7 +338,16 @@ impl Shape {
     /// ```
     pub fn fill_area(mut self, area: &Area, color: Color) -> Shape {
         if !area.is_empty() {
-            self.ops.push(Op::FillArea { area: area.clone(), color });
+            self.ops.push(Op::FillArea { area: area.clone(), color, anti_alias: true });
+        }
+        self
+    }
+
+    /// Like [`Self::fill_area`], with hard pixel-center edge coverage (no antialiasing, like SVG
+    /// `shape-rendering="crispEdges"`).
+    pub fn fill_area_crisp(mut self, area: &Area, color: Color) -> Shape {
+        if !area.is_empty() {
+            self.ops.push(Op::FillArea { area: area.clone(), color, anti_alias: false });
         }
         self
     }
@@ -242,6 +380,28 @@ impl Shape {
     pub fn fill_svg_with(self, d: &str, rule: FillRule, color: Color) -> Shape {
         let path = Path::from_svg(d);
         self.fill_path_with(&path, rule, color)
+    }
+
+    /// Like [`Self::fill_svg`], with hard pixel-center edge coverage (no antialiasing, like SVG
+    /// `shape-rendering="crispEdges"`) so binary grid artwork produces no gray fringe pixels at
+    /// fractional coordinates or backing scales.
+    ///
+    /// ```
+    /// use rune_core::Color;
+    /// use rune_core::shape::Shape;
+    ///
+    /// let grid = Shape::new().view_box(7.0, 7.0).fill_svg_crisp("M1 1H3V5H1Z M4 2H5V4H4Z", Color::BLACK);
+    /// assert!(!grid.is_empty());
+    /// ```
+    pub fn fill_svg_crisp(self, d: &str, color: Color) -> Shape {
+        self.fill_svg_crisp_with(d, FillRule::NonZero, color)
+    }
+
+    /// Like [`Self::fill_svg_with`], with hard pixel-center edge coverage (no antialiasing, like
+    /// SVG `shape-rendering="crispEdges"`).
+    pub fn fill_svg_crisp_with(self, d: &str, rule: FillRule, color: Color) -> Shape {
+        let path = Path::from_svg(d);
+        self.fill_path_crisp_with(&path, rule, color)
     }
 
     /// Parses SVG 2 path data `d` with [`Path::from_svg`] and strokes every subpath, closed
@@ -277,14 +437,16 @@ impl Shape {
     #[doc(hidden)]
     pub fn overlaps(&self) -> bool {
         let pieces = |op: &Op| match op {
-            Op::Stroke { points, closed, .. } => {
-                if *closed {
-                    points.len()
-                } else {
-                    points.len() - 1
-                }
-            }
-            Op::Fill { .. } | Op::FillCompound { .. } | Op::FillArea { .. } | Op::Rect { .. } => 1,
+            Op::Stroke { points, closed, .. } => if *closed { points.len() } else { points.len() - 1 },
+            Op::Fill { .. }
+            | Op::FillCompound { .. }
+            | Op::FillArea { .. }
+            | Op::Rect { .. }
+            | Op::Tris { .. }
+            | Op::FillGradient { .. }
+            | Op::FillCompoundGradient { .. }
+            | Op::FillAreaGradient { .. }
+            | Op::RectGradient { .. } => 1,
         };
         self.ops.iter().map(pieces).sum::<usize>() > 1
     }
@@ -313,11 +475,7 @@ impl Shape {
             let open: f32 = points.windows(2).map(|w| dist(w[0], w[1])).sum();
             open + if closed && points.len() > 2 { dist(points[points.len() - 1], points[0]) } else { 0.0 }
         };
-        let total: f32 = self
-            .ops
-            .iter()
-            .map(|op| if let Op::Stroke { points, closed, .. } = op { len(points, *closed) } else { 0.0 })
-            .sum();
+        let total: f32 = self.ops.iter().map(|op| if let Op::Stroke { points, closed, .. } = op { len(points, *closed) } else { 0.0 }).sum();
         let (from, at) = (start * total, t * total);
         let mut done = 0.0;
         let mut ops = Vec::new();
@@ -335,43 +493,87 @@ impl Shape {
                         }
                         let cut = slice(&ring, lo - done, hi - done);
                         if cut.len() >= 2 {
-                            ops.push(Op::Stroke {
-                                points: cut,
-                                closed: false,
-                                width: *width,
-                                cap: *cap,
-                                color: *color,
-                            });
+                            ops.push(Op::Stroke { points: cut, closed: false, width: *width, cap: *cap, color: *color });
                         }
                     }
                     done += l;
                 }
-                Op::Fill { points, color } => {
+                Op::Fill { points, color, anti_alias } => {
                     let a = fill_fade(total, done, at, t);
                     if a > 0.0 {
-                        ops.push(Op::Fill { points: points.clone(), color: Color { a: color.a * a, ..*color } });
+                        ops.push(Op::Fill {
+                            points: points.clone(),
+                            color: Color { a: color.a * a, ..*color },
+                            anti_alias: *anti_alias,
+                        });
                     }
                 }
-                Op::FillCompound { contours, rule, color } => {
+                Op::FillCompound { contours, rule, color, anti_alias } => {
                     let a = fill_fade(total, done, at, t);
                     if a > 0.0 {
                         ops.push(Op::FillCompound {
                             contours: contours.clone(),
                             rule: *rule,
                             color: Color { a: color.a * a, ..*color },
+                            anti_alias: *anti_alias,
                         });
                     }
                 }
-                Op::FillArea { area, color } => {
+                Op::FillArea { area, color, anti_alias } => {
                     let a = fill_fade(total, done, at, t);
                     if a > 0.0 {
-                        ops.push(Op::FillArea { area: area.clone(), color: Color { a: color.a * a, ..*color } });
+                        ops.push(Op::FillArea {
+                            area: area.clone(),
+                            color: Color { a: color.a * a, ..*color },
+                            anti_alias: *anti_alias,
+                        });
                     }
                 }
                 Op::Rect { rect, radii, color } => {
                     let a = fill_fade(total, done, at, t);
                     if a > 0.0 {
-                        ops.push(Op::Rect { rect: *rect, radii: *radii, color: Color { a: color.a * a, ..*color } });
+                        ops.push(Op::Rect {
+                            rect: *rect,
+                            radii: *radii,
+                            color: Color { a: color.a * a, ..*color },
+                        });
+                    }
+                }
+                Op::Tris { points, colors } => {
+                    let a = fill_fade(total, done, at, t);
+                    if a > 0.0 {
+                        ops.push(Op::Tris {
+                            points: points.clone(),
+                            colors: colors.iter().map(|c| Color { a: c.a * a, ..*c }).collect(),
+                        });
+                    }
+                }
+                Op::FillGradient { points, gradient } => {
+                    let a = fill_fade(total, done, at, t);
+                    if a > 0.0 {
+                        ops.push(Op::FillGradient { points: points.clone(), gradient: gradient.with_alpha(a) });
+                    }
+                }
+                Op::FillCompoundGradient { contours, rule, gradient } => {
+                    let a = fill_fade(total, done, at, t);
+                    if a > 0.0 {
+                        ops.push(Op::FillCompoundGradient {
+                            contours: contours.clone(),
+                            rule: *rule,
+                            gradient: gradient.with_alpha(a),
+                        });
+                    }
+                }
+                Op::FillAreaGradient { area, gradient } => {
+                    let a = fill_fade(total, done, at, t);
+                    if a > 0.0 {
+                        ops.push(Op::FillAreaGradient { area: area.clone(), gradient: gradient.with_alpha(a) });
+                    }
+                }
+                Op::RectGradient { rect, radii, gradient } => {
+                    let a = fill_fade(total, done, at, t);
+                    if a > 0.0 {
+                        ops.push(Op::RectGradient { rect: *rect, radii: *radii, gradient: gradient.with_alpha(a) });
                     }
                 }
             }
@@ -449,13 +651,19 @@ impl Path {
     }
 
     fn last(&self) -> [f32; 2] {
-        self.subpaths.last().and_then(|s| s.points.last().copied()).unwrap_or([0.0, 0.0])
+        self.subpaths
+            .last()
+            .and_then(|s| s.points.last().copied())
+            .unwrap_or([0.0, 0.0])
     }
 
     fn current(&mut self) -> &mut Subpath {
         if self.subpaths.last().is_none_or(|s| s.closed) {
             let start = self.last();
-            self.subpaths.push(Subpath { points: vec![start], closed: false });
+            self.subpaths.push(Subpath {
+                points: vec![start],
+                closed: false,
+            });
         }
         self.subpaths.last_mut().expect("pushed above")
     }
@@ -463,7 +671,10 @@ impl Path {
     pub fn move_to(mut self, p: [f32; 2]) -> Path {
         match self.subpaths.last_mut() {
             Some(s) if s.points.len() == 1 && !s.closed => s.points[0] = p,
-            _ => self.subpaths.push(Subpath { points: vec![p], closed: false }),
+            _ => self.subpaths.push(Subpath {
+                points: vec![p],
+                closed: false,
+            }),
         }
         self
     }
@@ -531,6 +742,23 @@ impl Path {
             s.closed = true;
         }
         self
+    }
+
+    /// Returns a copy of this path rotated clockwise by `radians` about `pivot`.
+    pub fn rotated(&self, radians: f32, pivot: [f32; 2]) -> Path {
+        if !radians.is_finite() || radians.abs() <= 1e-6 || !pivot[0].is_finite() || !pivot[1].is_finite() {
+            return self.clone();
+        }
+        let (sin, cos) = radians.sin_cos();
+        let subpaths = self
+            .subpaths
+            .iter()
+            .map(|s| Subpath {
+                points: s.points.iter().map(|&p| gradient::rotate_point(p, pivot, sin, cos)).collect(),
+                closed: s.closed,
+            })
+            .collect();
+        Path { subpaths }
     }
 }
 

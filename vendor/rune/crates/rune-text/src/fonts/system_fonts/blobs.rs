@@ -30,7 +30,13 @@ struct BlobCache {
 #[cfg(not(target_arch = "wasm32"))]
 impl BlobCache {
     fn new(max_entries: usize, max_bytes: usize) -> Self {
-        Self { map: HashMap::new(), order: VecDeque::new(), bytes: 0, max_entries, max_bytes }
+        Self {
+            map: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+            max_entries,
+            max_bytes,
+        }
     }
 
     fn entry_bytes(path: &Path, blob: &Option<Blob<u8>>) -> usize {
@@ -95,12 +101,14 @@ pub(super) fn load_blob(path: &Path) -> Option<Blob<u8>> {
         return hit;
     }
     let blob = map_font_file(path);
-    shared_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), blob.clone());
+    shared_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_path_buf(), blob.clone());
     blob
 }
 
 #[cfg(target_arch = "wasm32")]
-#[allow(dead_code)]
 pub(super) fn load_blob(_: &std::path::Path) -> Option<parley::fontique::Blob<u8>> {
     None
 }
@@ -109,7 +117,10 @@ pub(super) fn load_blob(_: &std::path::Path) -> Option<parley::fontique::Blob<u8
 /// or `None` on a cache miss.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn try_cached_blob(path: &Path) -> Option<Option<Blob<u8>>> {
-    shared_cache().lock().unwrap_or_else(|e| e.into_inner()).get(path)
+    shared_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path)
 }
 
 /// Memory-maps every file in `paths` into the process-wide blob cache, returning the paths that

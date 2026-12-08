@@ -19,44 +19,37 @@ fn run_table_scenario(overscan: Option<(f32, f32)>) -> (usize, usize, u64) {
         overscan: Option<(f32, f32)>,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut list = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
-            .virtual_rows(s.rows, ROW_H, |_: &S, i| Cow::Owned(format!("r{i}")), |_: &S, i| table_row(i))
+        let mut list = col().key("rows").w_full().growth(GrowthSpec::default())
+            .virtual_rows(
+                s.rows,
+                ROW_H,
+                |_: &S, i| Cow::Owned(format!("r{i}")),
+                |_: &S, i| table_row(i),
+            )
             .virtual_rows_version(s.rows);
         if let Some((o, e)) = s.overscan {
             list = list.virtual_overscan(o, e);
         }
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("table").w_full().h(VIEW_H).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        col().w_full().h_full().child(
+            col().key("table").w_full().h(VIEW_H).scroll(ScrollSpec { stick_bottom: false }).child(list),
+        )
     }
 
     let mut rt = Runtime::new(S { rows: 10_000, overscan }, view, (1100.0, 700.0), Env::new(true, 2.0));
     for _ in 0..60 {
-        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() { break; }
     }
     rt.update(|_, tx| {
         tx.scroll_to_instant("table", 0.0, 5000.0 * ROW_H);
     });
     for _ in 0..120 {
-        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() { break; }
     }
     // Must reach idle once settled (no oscillation, no pending wake).
     assert!(!rt.frame(1.0 / 120.0), "overscan={overscan:?} must settle idle without oscillating");
     assert_eq!(rt.wake_deadline(), None, "overscan={overscan:?} must arm no wake at rest");
 
-    let mounted_rows = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit())))
-        .count();
+    let mounted_rows = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))).count();
     let layout_nodes = rt.stats.layout_nodes;
 
     // 240 frames of 3 pt wheel steps down then up (720 pt total = 1.2 viewports).
@@ -66,9 +59,7 @@ fn run_table_scenario(overscan: Option<(f32, f32)>) -> (usize, usize, u64) {
         rt.frame(1.0 / 120.0);
     }
     for _ in 0..60 {
-        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 120.0) && rt.wake_deadline().is_none() { break; }
     }
     assert!(!rt.frame(1.0 / 120.0), "overscan={overscan:?} must settle idle after scrolling");
     (mounted_rows, layout_nodes, rt.stats.commits - commits0)
@@ -94,10 +85,7 @@ fn default_virtual_overscan_is_unchanged_and_opt_in_reduces_mounted_nodes() {
     assert!(tight_nodes < def_nodes / 2, "tight nodes ({tight_nodes}) must be under half of default ({def_nodes})");
     assert!(zero_nodes < tight_nodes, "zero nodes ({zero_nodes}) must be fewer than tight ({tight_nodes})");
     assert!(tight_commits >= def_commits && tight_commits < 40, "tight commits={tight_commits}, def={def_commits}");
-    assert!(
-        zero_commits > tight_commits,
-        "zero overscan commits on window edges: zero={zero_commits}, tight={tight_commits}"
-    );
+    assert!(zero_commits > tight_commits, "zero overscan commits on window edges: zero={zero_commits}, tight={tight_commits}");
 }
 
 #[test]
@@ -108,11 +96,7 @@ fn degenerate_and_non_finite_virtual_overscan_values_clamp_safely_without_oscill
         gap: f32,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let list = col()
-            .key("rows")
-            .w_full()
-            .gap(s.gap)
-            .growth(GrowthSpec::default())
+        let list = col().key("rows").w_full().gap(s.gap).growth(GrowthSpec::default())
             .virtual_rows(
                 500,
                 20.0,
@@ -140,9 +124,7 @@ fn degenerate_and_non_finite_virtual_overscan_values_clamp_safely_without_oscill
     for (overscan, edge, gap) in cases {
         let mut rt = Runtime::new(S { overscan, edge, gap }, view, (300.0, 200.0), Env::default());
         rt.frame(0.0);
-        rt.update(|_, tx| {
-            tx.scroll_to_instant("scroll", 0.0, 2000.0);
-        });
+        rt.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, 2000.0); });
         let mut settled = false;
         for _ in 0..120 {
             if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
@@ -184,9 +166,7 @@ fn memo_reuse_detects_virtual_overscan_changes() {
         if let Some((o, e)) = s.overscan {
             list = list.virtual_overscan(o, e);
         }
-        col()
-            .w_full()
-            .h(200.0)
+        col().w_full().h(200.0)
             .child(text(format!("tick {}", s.tick)).h(0.0))
             .child(col().key("scroll").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
@@ -194,21 +174,12 @@ fn memo_reuse_detects_virtual_overscan_changes() {
     MEMO_BUILDS.set(0);
     let mut rt = Runtime::new(S { overscan: None, tick: 0 }, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
-    rt.update(|_, tx| {
-        tx.scroll_to_instant("scroll", 0.0, 2000.0);
-    });
+    rt.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, 2000.0); });
     for _ in 0..60 {
-        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
     }
     let count_rows = |rt: &Runtime<S>| {
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))).count()
     };
     let default_rows = count_rows(&rt);
     assert!(default_rows >= 45, "default mounts ~5 viewports (~50 rows), got {default_rows}");
@@ -219,9 +190,7 @@ fn memo_reuse_detects_virtual_overscan_changes() {
         s.tick += 1;
     });
     for _ in 0..20 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) { break; }
     }
     let tight_rows = count_rows(&rt);
     assert!((18..=24).contains(&tight_rows), "tight (0.5, 0.25) mounts ~2 viewports (~20 rows), got {tight_rows}");
@@ -232,9 +201,7 @@ fn memo_reuse_detects_virtual_overscan_changes() {
         s.tick += 1;
     });
     for _ in 0..20 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) { break; }
     }
     let zero_rows = count_rows(&rt);
     assert!((9..=12).contains(&zero_rows), "zero (0.0, 0.0) mounts ~1 viewport (~10 rows), got {zero_rows}");
@@ -247,10 +214,7 @@ fn eager_virtualize_also_respects_opt_in_virtual_overscan() {
         overscan: Option<(f32, f32)>,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut list = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
+        let mut list = col().key("rows").w_full().growth(GrowthSpec::default())
             .virtualize(20.0)
             .children((0..200).map(|i| text(format!("r{i}")).key(format!("r{i}")).h(20.0)));
         if let Some((o, e)) = s.overscan {
@@ -262,20 +226,11 @@ fn eager_virtualize_also_respects_opt_in_virtual_overscan() {
     let measure = |overscan| {
         let mut rt = Runtime::new(S { overscan }, view, (300.0, 200.0), Env::default());
         rt.frame(0.0);
-        rt.update(|_, tx| {
-            tx.scroll_to_instant("scroll", 0.0, 2000.0);
-        });
+        rt.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, 2000.0); });
         for _ in 0..30 {
-            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
         }
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))).count()
     };
 
     let def = measure(None);
@@ -293,11 +248,7 @@ fn zero_overscan_with_gap_does_not_force_mount_all_rows_when_viewport_edge_lies_
         tick: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let list = col()
-            .key("rows")
-            .w_full()
-            .gap(8.0)
-            .growth(GrowthSpec::default())
+        let list = col().key("rows").w_full().gap(8.0).growth(GrowthSpec::default())
             .virtual_rows(
                 100,
                 20.0,
@@ -308,20 +259,15 @@ fn zero_overscan_with_gap_does_not_force_mount_all_rows_when_viewport_edge_lies_
                 },
             )
             .virtual_overscan(0.0, 0.0);
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(text(format!("tick {}", s.tick)).h(0.0))
             .child(col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
 
     let count_rows = |rt: &Runtime<S>| {
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+        }).count()
     };
 
     let mut rt = Runtime::new(S { tick: 0 }, view, (300.0, 100.0), Env::default());
@@ -330,21 +276,15 @@ fn zero_overscan_with_gap_does_not_force_mount_all_rows_when_viewport_edge_lies_
     // at 136 in gap [132, 140). Sweep every 2 pt across a full stride.
     for step in 0..=20 {
         let offset = 20.0 + step as f32 * 2.0;
-        rt.update(|_, tx| {
-            tx.scroll_to_instant("scroll", 0.0, offset);
-        });
+        rt.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, offset); });
         for _ in 0..20 {
-            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
         }
         let mounted = count_rows(&rt);
         assert!(mounted <= 5, "at offset {offset}, expected <= 5 mounted rows, got {mounted}");
         // A redraw at rest must build only the visible rows (single pass, no retry storm).
         BUILDS.set(0);
-        rt.update(|s, _| {
-            s.tick += 1;
-        });
+        rt.update(|s, _| { s.tick += 1; });
         rt.frame(1.0 / 60.0);
         let mounted_after = count_rows(&rt);
         let built = BUILDS.get();
@@ -372,11 +312,7 @@ fn variable_height_virtual_rows_with_gap_and_zero_overscan_cover_viewport_withou
         tick: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let list = col()
-            .key("rows")
-            .w_full()
-            .gap(8.0)
-            .growth(GrowthSpec::default())
+        let list = col().key("rows").w_full().gap(8.0).growth(GrowthSpec::default())
             .virtual_rows(
                 s.heights.len(),
                 s.estimate,
@@ -387,26 +323,20 @@ fn variable_height_virtual_rows_with_gap_and_zero_overscan_cover_viewport_withou
                 },
             )
             .virtual_overscan(0.0, 0.0);
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(text(format!("tick {}", s.tick)).h(0.0))
             .child(col().key("scroll").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
 
     let count_rows = |rt: &Runtime<S>| {
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+        }).count()
     };
 
     // 1) Unequal heights (18..=78 pt) with 8 pt gap: scroll through offsets landing in gaps.
     let heights: Vec<f32> = (0..200).map(|i| 18.0 + ((i * 17) % 61) as f32).collect();
-    let mut rt =
-        Runtime::new(S { heights: heights.clone(), estimate: 45.0, tick: 0 }, view, (300.0, 200.0), Env::default());
+    let mut rt = Runtime::new(S { heights: heights.clone(), estimate: 45.0, tick: 0 }, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
     // Compute exact gap midpoints of the first 10 rows and probe them directly.
     let mut y = 0.0;
@@ -417,20 +347,14 @@ fn variable_height_virtual_rows_with_gap_and_zero_overscan_cover_viewport_withou
         y += 8.0;
     }
     for offset in gap_offsets {
-        rt.update(|_, tx| {
-            tx.scroll_to_instant("scroll", 0.0, offset);
-        });
+        rt.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, offset); });
         for _ in 0..20 {
-            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
         }
         let mounted = count_rows(&rt);
         assert!(mounted <= 12, "variable-height list at gap offset {offset} mounted {mounted} rows (expected <= 12)");
         VAR_BUILDS.set(0);
-        rt.update(|s, _| {
-            s.tick += 1;
-        });
+        rt.update(|s, _| { s.tick += 1; });
         rt.frame(1.0 / 60.0);
         let built = VAR_BUILDS.get();
         assert!(built <= 12, "variable-height redraw at gap offset {offset} built {built} rows (expected <= 12)");
@@ -445,11 +369,7 @@ fn variable_height_virtual_rows_with_gap_and_zero_overscan_cover_viewport_withou
     let mut rt_shrink = Runtime::new(
         S { heights: small_heights, estimate: 90.0, tick: 0 },
         |s: &S, _: &mut Cx<S>| {
-            let list = col()
-                .key("rows")
-                .w_full()
-                .gap(8.0)
-                .growth(GrowthSpec::default())
+            let list = col().key("rows").w_full().gap(8.0).growth(GrowthSpec::default())
                 .virtual_rows(
                     s.heights.len(),
                     s.estimate,
@@ -464,10 +384,7 @@ fn variable_height_virtual_rows_with_gap_and_zero_overscan_cover_viewport_withou
     );
     rt_shrink.frame(0.0);
     let mounted = count_rows(&rt_shrink);
-    assert_eq!(
-        mounted, 3,
-        "overestimated shrinking rows must retry to mount all 3 visible rows, without forcing all 100; got {mounted}"
-    );
+    assert_eq!(mounted, 3, "overestimated shrinking rows must retry to mount all 3 visible rows, without forcing all 100; got {mounted}");
 }
 
 #[test]
@@ -478,11 +395,7 @@ fn pinned_and_eager_virtual_lists_with_gap_and_zero_overscan_do_not_force_all_ro
     let mut rt_pinned = Runtime::new(
         (),
         |_: &(), _: &mut Cx<()>| {
-            let list = col()
-                .key("rows")
-                .w_full()
-                .gap(10.0)
-                .growth(GrowthSpec::default())
+            let list = col().key("rows").w_full().gap(10.0).growth(GrowthSpec::default())
                 .virtual_rows(
                     60,
                     20.0,
@@ -496,25 +409,16 @@ fn pinned_and_eager_virtual_lists_with_gap_and_zero_overscan_do_not_force_all_ro
         Env::default(),
     );
     rt_pinned.frame(0.0);
-    let pinned_mounted = rt_pinned
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit())))
-        .count();
-    assert_eq!(
-        pinned_mounted, 34,
-        "pinned list with top edge in gap must mount rows 26..60 (34 rows), not all 60; got {pinned_mounted}"
-    );
+    let pinned_mounted = rt_pinned.elements().into_iter().filter(|e| {
+        e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+    }).count();
+    assert_eq!(pinned_mounted, 34, "pinned list with top edge in gap must mount rows 26..60 (34 rows), not all 60; got {pinned_mounted}");
 
     // 2) Eager virtualize() with gap + zero overscan, top edge in gap (offset 24 in [20, 28)).
     let mut rt_eager = Runtime::new(
         (),
         |_: &(), _: &mut Cx<()>| {
-            let list = col()
-                .key("rows")
-                .w_full()
-                .gap(8.0)
-                .growth(GrowthSpec::default())
+            let list = col().key("rows").w_full().gap(8.0).growth(GrowthSpec::default())
                 .virtualize(20.0)
                 .virtual_overscan(0.0, 0.0)
                 .children((0..100).map(|i| text(format!("r{i}")).key(format!("r{i}")).h(20.0)));
@@ -524,19 +428,13 @@ fn pinned_and_eager_virtual_lists_with_gap_and_zero_overscan_do_not_force_all_ro
         Env::default(),
     );
     rt_eager.frame(0.0);
-    rt_eager.update(|_, tx| {
-        tx.scroll_to_instant("scroll", 0.0, 24.0);
-    });
+    rt_eager.update(|_, tx| { tx.scroll_to_instant("scroll", 0.0, 24.0); });
     for _ in 0..20 {
-        if !rt_eager.frame(1.0 / 60.0) && rt_eager.wake_deadline().is_none() {
-            break;
-        }
+        if !rt_eager.frame(1.0 / 60.0) && rt_eager.wake_deadline().is_none() { break; }
     }
-    let eager_mounted = rt_eager
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit())))
-        .count();
+    let eager_mounted = rt_eager.elements().into_iter().filter(|e| {
+        e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+    }).count();
     assert!(eager_mounted <= 5, "eager virtualize at gap offset 24 must mount <= 5 rows, got {eager_mounted}");
 }
 
@@ -547,37 +445,31 @@ fn pinned_virtual_rows_with_virtual_overscan_mounts_only_viewport_and_overscan()
         tick: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut list = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            500,
-            24.0,
-            |_: &S, i| Cow::Owned(format!("r{i}")),
-            |_: &S, i| text(format!("row {i}")).h([20.0, 24.0, 28.0][i % 3]),
-        );
+        let mut list = col().key("rows").w_full().growth(GrowthSpec::default())
+            .virtual_rows(
+                500,
+                24.0,
+                |_: &S, i| Cow::Owned(format!("r{i}")),
+                |_: &S, i| text(format!("row {i}")).h([20.0, 24.0, 28.0][i % 3]),
+            );
         if let Some((o, e)) = s.overscan {
             list = list.virtual_overscan(o, e);
         }
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(text(format!("tick {}", s.tick)).h(0.0))
             .child(col().key("scroll").w_full().h(192.0).scroll(ScrollSpec { stick_bottom: true }).child(list))
     }
 
     let count_rows = |rt: &Runtime<S>| {
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+        }).count()
     };
 
     let measure = |overscan| {
         let mut rt = Runtime::new(S { overscan, tick: 0 }, view, (240.0, 192.0), Env::default());
         for _ in 0..30 {
-            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
         }
         let c0 = rt.stats.commits;
         let nodes = rt.stats.layout_nodes;
@@ -597,31 +489,19 @@ fn pinned_virtual_rows_with_virtual_overscan_mounts_only_viewport_and_overscan()
     assert_eq!(wide_rows, 24, "explicit (2.0, 1.75) mounts 3 viewports (~24 rows), not 32");
     assert_eq!(tight_rows, 12, "explicit (0.5, 0.25) mounts 1.5 viewports (~12 rows), not 32");
     assert!((8..=9).contains(&zero_rows), "explicit (0.0, 0.0) mounts viewport only (~8-9 rows), got {zero_rows}");
-    assert!(
-        wide_nodes < def_nodes && tight_nodes < wide_nodes && zero_nodes < tight_nodes,
-        "layout nodes must drop monotonically: def={def_nodes}, wide={wide_nodes}, tight={tight_nodes}, zero={zero_nodes}"
-    );
+    assert!(wide_nodes < def_nodes && tight_nodes < wide_nodes && zero_nodes < tight_nodes,
+        "layout nodes must drop monotonically: def={def_nodes}, wide={wide_nodes}, tight={tight_nodes}, zero={zero_nodes}");
 
     // Toggling virtual_overscan on a pinned list immediately re-selects the end window.
-    rt_def.update(|s, _| {
-        s.overscan = Some((0.5, 0.25));
-        s.tick += 1;
-    });
+    rt_def.update(|s, _| { s.overscan = Some((0.5, 0.25)); s.tick += 1; });
     for _ in 0..10 {
-        if !rt_def.frame(1.0 / 60.0) && rt_def.wake_deadline().is_none() {
-            break;
-        }
+        if !rt_def.frame(1.0 / 60.0) && rt_def.wake_deadline().is_none() { break; }
     }
     assert_eq!(count_rows(&rt_def), 12, "enabling virtual_overscan shrinks pinned window immediately");
 
-    rt_def.update(|s, _| {
-        s.overscan = None;
-        s.tick += 1;
-    });
+    rt_def.update(|s, _| { s.overscan = None; s.tick += 1; });
     for _ in 0..10 {
-        if !rt_def.frame(1.0 / 60.0) && rt_def.wake_deadline().is_none() {
-            break;
-        }
+        if !rt_def.frame(1.0 / 60.0) && rt_def.wake_deadline().is_none() { break; }
     }
     assert_eq!(count_rows(&rt_def), 32, "clearing virtual_overscan restores default 32-row floor");
 
@@ -640,9 +520,7 @@ fn pinned_virtual_rows_with_virtual_overscan_mounts_only_viewport_and_overscan()
             if let Some((o, e)) = s.overscan {
                 list = list.virtual_overscan(o, e);
             }
-            col()
-                .w_full()
-                .h_full()
+            col().w_full().h_full()
                 .child(text(format!("tick {}", s.tick)).h(0.0))
                 .child(col().key("scroll").w_full().h(192.0).scroll(ScrollSpec { stick_bottom: true }).child(list))
         },
@@ -651,10 +529,7 @@ fn pinned_virtual_rows_with_virtual_overscan_mounts_only_viewport_and_overscan()
     );
     rt_memo.frame(0.0);
     assert_eq!(count_rows(&rt_memo), 32);
-    rt_memo.update(|s, _| {
-        s.overscan = Some((0.5, 0.25));
-        s.tick += 1;
-    });
+    rt_memo.update(|s, _| { s.overscan = Some((0.5, 0.25)); s.tick += 1; });
     rt_memo.frame(1.0 / 60.0);
     assert_eq!(count_rows(&rt_memo), 12, "memo root virtual_overscan shrinks pinned window immediately");
 }
@@ -665,10 +540,7 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
         heights: Vec<f32>,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let list = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
+        let list = col().key("rows").w_full().growth(GrowthSpec::default())
             .virtual_rows(
                 s.heights.len(),
                 24.0,
@@ -680,20 +552,15 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
     }
 
     let count_rows = |rt: &Runtime<S>| {
-        rt.elements()
-            .into_iter()
-            .filter(|e| {
-                e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-            })
-            .count()
+        rt.elements().into_iter().filter(|e| {
+            e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+        }).count()
     };
 
     let heights: Vec<f32> = (0..500).map(|i| [20.0, 24.0, 28.0][i % 3]).collect();
     let mut rt = Runtime::new(S { heights }, view, (240.0, 192.0), Env::default());
     for _ in 0..30 {
-        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
     }
     assert_eq!(count_rows(&rt), 12);
 
@@ -707,24 +574,17 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
     let last_el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r500")).expect("appended row");
     let vp_bottom = scroll_el.rect[1] + scroll_el.rect[3];
     let last_bottom = last_el.rect[1] + last_el.rect[3];
-    assert!(
-        (last_bottom - vp_bottom).abs() < 1.0,
-        "appended row bottom {last_bottom} must land at viewport foot {vp_bottom}"
-    );
+    assert!((last_bottom - vp_bottom).abs() < 1.0, "appended row bottom {last_bottom} must land at viewport foot {vp_bottom}");
     assert!(count_rows(&rt) <= 14, "pinned window stays small after append, got {}", count_rows(&rt));
 
     // 2) Wheel move of two viewports up from the end fills the viewport in its frame.
     rt.wheel(120.0, 96.0, 384.0);
     rt.frame(1.0 / 60.0);
-    let visible_rows: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| {
-            e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
-                && e.rect[1] + e.rect[3] > scroll_el.rect[1]
-                && e.rect[1] < vp_bottom
-        })
-        .collect();
+    let visible_rows: Vec<_> = rt.elements().into_iter().filter(|e| {
+        e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+            && e.rect[1] + e.rect[3] > scroll_el.rect[1]
+            && e.rect[1] < vp_bottom
+    }).collect();
     assert!(!visible_rows.is_empty(), "viewport must contain mounted rows after 2-viewport wheel up");
     let top_covered = visible_rows.iter().map(|e| e.rect[1]).fold(f32::INFINITY, f32::min);
     let bot_covered = visible_rows.iter().map(|e| e.rect[1] + e.rect[3]).fold(f32::NEG_INFINITY, f32::max);
@@ -734,9 +594,7 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
     // 3) Returning to the end restores the small pinned window and settles idle.
     rt.wheel(120.0, 96.0, -500.0);
     for _ in 0..30 {
-        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() { break; }
     }
     let returned = count_rows(&rt);
     assert!(returned <= 14, "returning to pinned end restores small window, got {returned}");
@@ -750,11 +608,7 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
     let mut rt_gap = Runtime::new(
         (),
         |_: &(), _: &mut Cx<()>| {
-            let list = col()
-                .key("rows")
-                .w_full()
-                .gap(10.0)
-                .growth(GrowthSpec::default())
+            let list = col().key("rows").w_full().gap(10.0).growth(GrowthSpec::default())
                 .virtual_rows(
                     60,
                     20.0,
@@ -768,24 +622,16 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
         Env::default(),
     );
     rt_gap.frame(0.0);
-    let gap_mounted = rt_gap
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit())))
-        .count();
-    assert_eq!(
-        gap_mounted, 7,
-        "small pinned list with gap + zero overscan mounts 7 visible rows (53..60), got {gap_mounted}"
-    );
+    let gap_mounted = rt_gap.elements().into_iter().filter(|e| {
+        e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+    }).count();
+    assert_eq!(gap_mounted, 7, "small pinned list with gap + zero overscan mounts 7 visible rows (53..60), got {gap_mounted}");
 
     // 5) Eager virtualize() sibling path also drops the 32-row pinned floor when virtual_overscan is set.
     let mut rt_eager = Runtime::new(
         (),
         |_: &(), _: &mut Cx<()>| {
-            let list = col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
+            let list = col().key("rows").w_full().growth(GrowthSpec::default())
                 .virtualize(24.0)
                 .virtual_overscan(0.5, 0.25)
                 .children((0..200).map(|i| text(format!("r{i}")).key(format!("r{i}")).h(24.0)));
@@ -795,10 +641,8 @@ fn pinned_virtual_rows_with_small_overscan_handles_append_scroll_up_return_and_g
         Env::default(),
     );
     rt_eager.frame(0.0);
-    let eager_mounted = rt_eager
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit())))
-        .count();
+    let eager_mounted = rt_eager.elements().into_iter().filter(|e| {
+        e.key.as_deref().is_some_and(|k| k.starts_with('r') && k[1..].bytes().all(|b| b.is_ascii_digit()))
+    }).count();
     assert_eq!(eager_mounted, 12, "eager virtualize pinned list with (0.5, 0.25) mounts 12 rows, got {eager_mounted}");
 }

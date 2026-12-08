@@ -12,9 +12,7 @@ const VIEW: usize = 300;
 /// Four hundred 60-point rows in a 300-point viewport.
 fn view(_: &(), _: &mut Cx<()>) -> El {
     let rows = col().key("rows").w_full().children((0..400).map(|k| el().key(format!("r{k}")).w_full().h(ROW as f32)));
-    col().size(200.0, VIEW as f32).child(
-        col().key("scroll").size(200.0, VIEW as f32).scroll(crate::ScrollSpec { stick_bottom: false }).child(rows),
-    )
+    col().size(200.0, VIEW as f32).child(col().key("scroll").size(200.0, VIEW as f32).scroll(crate::ScrollSpec { stick_bottom: false }).child(rows))
 }
 
 fn offset(rt: &Runtime<()>) -> f64 {
@@ -76,18 +74,11 @@ fn key_repeat_retargets_glide_as_one_motion() {
     });
     for (name, moves) in [("glide", &glide), ("quick", &with), ("from rest", &stairs)] {
         let (steady_cv, slowest) = steady(moves);
-        eprintln!(
-            "{name}: hold cv {:.3}, steady cv {steady_cv:.3}, slowest {slowest:.2} of the mean, frame 1 {:.2} pt",
-            cv(moves),
-            moves[0]
-        );
+        eprintln!("{name}: hold cv {:.3}, steady cv {steady_cv:.3}, slowest {slowest:.2} of the mean, frame 1 {:.2} pt", cv(moves), moves[0]);
     }
     for (name, moves) in [("glide", &glide), ("quick", &with)] {
         let (steady_cv, slowest) = steady(moves);
-        assert!(
-            steady_cv < 0.05 && slowest > 0.9,
-            "{name}: the glide keeps its speed between presses: cv {steady_cv:.3}, slowest {slowest:.2}: {moves:.1?}"
-        );
+        assert!(steady_cv < 0.05 && slowest > 0.9, "{name}: the glide keeps its speed between presses: cv {steady_cv:.3}, slowest {slowest:.2}: {moves:.1?}");
     }
     let (steady_cv, slowest) = steady(&stairs);
     assert!(steady_cv > 0.25 && slowest < 0.5, "restarting from rest steps: cv {steady_cv:.3}, slowest {slowest:.2}");
@@ -134,16 +125,11 @@ fn without_a_spring_a_glide_runs_on_glide() {
 fn another_glide_after_a_springed_one_runs_on_glide_again() {
     let mut rt = runtime();
     rt.update(|_, tx| tx.scroll_to_with("scroll", 0.0, 500.0, Spring::new(0.18, 0.0)));
-    for _ in 0..120 {
-        rt.frame(DT);
-    }
+    for _ in 0..120 { rt.frame(DT); }
     assert_eq!(offset(&rt), 500.0);
     rt.update(|_, tx| tx.scroll_to_bottom("scroll"));
     rt.frame(DT);
-    assert!(
-        rt.scroll.scrolls.values().next().unwrap().spring.is_none(),
-        "a glide to the bottom takes the default spring"
-    );
+    assert!(rt.scroll.scrolls.values().next().unwrap().spring.is_none(), "a glide to the bottom takes the default spring");
 }
 
 /// The viewport's offset each of 120 frames of the request `ask` makes.
@@ -175,37 +161,19 @@ fn a_motion_override_leaves_scroll_requests_alone() {
     same_glide(
         "scroll_to",
         &|tx| tx.scroll_to("scroll", 0.0, 500.0),
-        &|tx| {
-            tx.motion_curve(curve);
-            tx.scroll_to("scroll", 0.0, 500.0)
-        },
-        &|tx| {
-            tx.motion(spring);
-            tx.scroll_to("scroll", 0.0, 500.0)
-        },
+        &|tx| { tx.motion_curve(curve); tx.scroll_to("scroll", 0.0, 500.0) },
+        &|tx| { tx.motion(spring); tx.scroll_to("scroll", 0.0, 500.0) },
     );
     same_glide(
         "scroll_to_bottom",
         &|tx| tx.scroll_to_bottom("scroll"),
-        &|tx| {
-            tx.motion_curve(curve);
-            tx.scroll_to_bottom("scroll")
-        },
-        &|tx| {
-            tx.motion(spring);
-            tx.scroll_to_bottom("scroll")
-        },
+        &|tx| { tx.motion_curve(curve); tx.scroll_to_bottom("scroll") },
+        &|tx| { tx.motion(spring); tx.scroll_to_bottom("scroll") },
     );
     same_glide(
         "scroll_center",
         &|tx| tx.scroll_center("r20"),
-        &|tx| {
-            tx.motion_curve(curve);
-            tx.scroll_center("r20")
-        },
-        &|tx| {
-            tx.motion(spring);
-            tx.scroll_center("r20")
-        },
+        &|tx| { tx.motion_curve(curve); tx.scroll_center("r20") },
+        &|tx| { tx.motion(spring); tx.scroll_center("r20") },
     );
 }

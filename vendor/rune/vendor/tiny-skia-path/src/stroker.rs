@@ -134,7 +134,13 @@ const CONIC_RECURSIVE_LIMIT: usize = 2;
 // largest seen for normal quads: 11
 const RECURSIVE_LIMITS: [i32; 4] = [5 * 3, 26 * 3, 11 * 3, 11 * 3]; // 3x limits seen in practice
 
-type CapProc = fn(pivot: Point, normal: Point, stop: Point, other_path: Option<&PathBuilder>, path: &mut PathBuilder);
+type CapProc = fn(
+    pivot: Point,
+    normal: Point,
+    stop: Point,
+    other_path: Option<&PathBuilder>,
+    path: &mut PathBuilder,
+);
 
 type JoinProc = fn(
     before_unit_normal: Point,
@@ -303,7 +309,14 @@ impl PathStroker {
     /// [`compute_resolution_scale`](Self::compute_resolution_scale).
     pub fn stroke(&mut self, path: &Path, stroke: &Stroke, resolution_scale: f32) -> Option<Path> {
         let width = NonZeroPositiveF32::new(stroke.width)?;
-        self.stroke_inner(path, width, stroke.miter_limit, stroke.line_cap, stroke.line_join, resolution_scale)
+        self.stroke_inner(
+            path,
+            width,
+            stroke.miter_limit,
+            stroke.line_cap,
+            stroke.line_join,
+            resolution_scale,
+        )
     }
 
     fn stroke_inner(
@@ -370,7 +383,8 @@ impl PathStroker {
 
         // 3x for result == inner + outer + join (swag)
         self.outer.clear();
-        self.outer.reserve(path.verbs.len() * 3, path.points.len() * 3);
+        self.outer
+            .reserve(path.verbs.len() * 3, path.points.len() * 3);
 
         self.cusper.clear();
 
@@ -432,8 +446,11 @@ impl PathStroker {
         self.finish(last_segment_is_line)
     }
 
-    fn builders(&mut self) -> SwappableBuilders {
-        SwappableBuilders { inner: &mut self.inner, outer: &mut self.outer }
+    fn builders(&mut self) -> SwappableBuilders<'_> {
+        SwappableBuilders {
+            inner: &mut self.inner,
+            outer: &mut self.outer,
+        }
     }
 
     fn move_to_pt(&self) -> Point {
@@ -452,12 +469,15 @@ impl PathStroker {
     }
 
     fn line_to(&mut self, p: Point, iter: Option<&PathSegmentsIter>) {
-        let teeny_line = self.prev_pt.equals_within_tolerance(p, SCALAR_NEARLY_ZERO * self.inv_res_scale);
+        let teeny_line = self
+            .prev_pt
+            .equals_within_tolerance(p, SCALAR_NEARLY_ZERO * self.inv_res_scale);
         if fn_ptr_eq(self.capper, butt_capper) && teeny_line {
             return;
         }
 
-        if teeny_line && (self.join_completed || iter.map(|i| i.has_valid_tangent()) == Some(true)) {
+        if teeny_line && (self.join_completed || iter.map(|i| i.has_valid_tangent()) == Some(true))
+        {
             return;
         }
 
@@ -510,12 +530,29 @@ impl PathStroker {
         }
 
         let mut quad_points = QuadConstruct::default();
-        self.init_quad(StrokeType::Outer, NormalizedF32::ZERO, NormalizedF32::ONE, &mut quad_points);
+        self.init_quad(
+            StrokeType::Outer,
+            NormalizedF32::ZERO,
+            NormalizedF32::ONE,
+            &mut quad_points,
+        );
         self.quad_stroke(&quad, &mut quad_points);
-        self.init_quad(StrokeType::Inner, NormalizedF32::ZERO, NormalizedF32::ONE, &mut quad_points);
+        self.init_quad(
+            StrokeType::Inner,
+            NormalizedF32::ZERO,
+            NormalizedF32::ONE,
+            &mut quad_points,
+        );
         self.quad_stroke(&quad, &mut quad_points);
 
-        let ok = set_normal_unit_normal(quad[1], quad[2], self.res_scale, self.radius, &mut normal_bc, &mut unit_bc);
+        let ok = set_normal_unit_normal(
+            quad[1],
+            quad[2],
+            self.res_scale,
+            self.radius,
+            &mut normal_bc,
+            &mut unit_bc,
+        );
         if !ok {
             normal_bc = normal_ab;
             unit_bc = unit_ab;
@@ -617,26 +654,12 @@ impl PathStroker {
     fn compare_quad_conic(&mut self, conic: &[Point; 3], weight: f32, quad_points: &mut QuadConstruct) -> ResultType {
         if !quad_points.start_set {
             let mut start = Point::zero();
-            self.conic_perp_ray(
-                conic,
-                weight,
-                quad_points.start_t,
-                &mut start,
-                &mut quad_points.quad[0],
-                Some(&mut quad_points.tangent_start),
-            );
+            self.conic_perp_ray(conic, weight, quad_points.start_t, &mut start, &mut quad_points.quad[0], Some(&mut quad_points.tangent_start));
             quad_points.start_set = true;
         }
         if !quad_points.end_set {
             let mut end = Point::zero();
-            self.conic_perp_ray(
-                conic,
-                weight,
-                quad_points.end_t,
-                &mut end,
-                &mut quad_points.quad[2],
-                Some(&mut quad_points.tangent_end),
-            );
+            self.conic_perp_ray(conic, weight, quad_points.end_t, &mut end, &mut quad_points.quad[2], Some(&mut quad_points.tangent_end));
             quad_points.end_set = true;
         }
 
@@ -651,15 +674,7 @@ impl PathStroker {
         self.stroke_close_enough(&quad_points.quad.clone(), &[ray0, ray1], quad_points)
     }
 
-    fn conic_perp_ray(
-        &self,
-        conic: &[Point; 3],
-        weight: f32,
-        t: NormalizedF32,
-        tp: &mut Point,
-        on_p: &mut Point,
-        tangent: Option<&mut Point>,
-    ) {
+    fn conic_perp_ray(&self, conic: &[Point; 3], weight: f32, t: NormalizedF32, tp: &mut Point, on_p: &mut Point, tangent: Option<&mut Point>) {
         *tp = conic_eval(conic, weight, t.get());
         let mut dxy = conic_eval_tangent(conic, weight, t.get());
         if dxy.is_zero() {
@@ -685,7 +700,9 @@ impl PathStroker {
             return;
         }
 
-        if ReductionType::Degenerate <= reduction_type && ReductionType::Degenerate3 >= reduction_type {
+        if ReductionType::Degenerate <= reduction_type
+            && ReductionType::Degenerate3 >= reduction_type
+        {
             self.line_to(reduction[0], None);
             let save_joiner = self.joiner;
             self.joiner = round_joiner;
@@ -716,7 +733,11 @@ impl PathStroker {
         let t_values = path_geometry::find_cubic_inflections(&cubic, &mut t_values);
         let mut last_t = NormalizedF32::ZERO;
         for index in 0..=t_values.len() {
-            let next_t = t_values.get(index).cloned().map(|n| n.to_normalized()).unwrap_or(NormalizedF32::ONE);
+            let next_t = t_values
+                .get(index)
+                .cloned()
+                .map(|n| n.to_normalized())
+                .unwrap_or(NormalizedF32::ONE);
 
             let mut quad_points = QuadConstruct::default();
             self.init_quad(StrokeType::Outer, last_t, next_t, &mut quad_points);
@@ -742,8 +763,14 @@ impl PathStroker {
         if !self.found_tangents {
             let result_type = self.tangents_meet(cubic, quad_points);
             if result_type != ResultType::Quad {
-                let ok = points_within_dist(quad_points.quad[0], quad_points.quad[2], self.inv_res_scale);
-                if (result_type == ResultType::Degenerate || ok) && self.cubic_mid_on_line(cubic, quad_points) {
+                let ok = points_within_dist(
+                    quad_points.quad[0],
+                    quad_points.quad[2],
+                    self.inv_res_scale,
+                );
+                if (result_type == ResultType::Degenerate || ok)
+                    && self.cubic_mid_on_line(cubic, quad_points)
+                {
                     self.add_degenerate_line(quad_points);
                     return true;
                 }
@@ -757,9 +784,11 @@ impl PathStroker {
             if result_type == ResultType::Quad {
                 let stroke = &quad_points.quad;
                 if self.stroke_type == StrokeType::Outer {
-                    self.outer.quad_to(stroke[1].x, stroke[1].y, stroke[2].x, stroke[2].y);
+                    self.outer
+                        .quad_to(stroke[1].x, stroke[1].y, stroke[2].x, stroke[2].y);
                 } else {
-                    self.inner.quad_to(stroke[1].x, stroke[1].y, stroke[2].x, stroke[2].y);
+                    self.inner
+                        .quad_to(stroke[1].x, stroke[1].y, stroke[2].x, stroke[2].y);
                 }
 
                 return true;
@@ -904,7 +933,11 @@ impl PathStroker {
         debug_assert!(res);
     }
 
-    fn compare_quad_cubic(&self, cubic: &[Point; 4], quad_points: &mut QuadConstruct) -> ResultType {
+    fn compare_quad_cubic(
+        &self,
+        cubic: &[Point; 4],
+        quad_points: &mut QuadConstruct,
+    ) -> ResultType {
         // get the quadratic approximation of the stroke
         self.cubic_quad_ends(cubic, quad_points);
         let result_type = self.intersect_ray(IntersectRayType::CtrlPt, quad_points);
@@ -976,13 +1009,33 @@ impl PathStroker {
 
                 // cap the end
                 let pt = self.inner.last_point().unwrap_or_default();
-                let other_path = if curr_is_line { Some(&self.inner) } else { None };
-                (self.capper)(self.prev_pt, self.prev_normal, pt, other_path, &mut self.outer);
+                let other_path = if curr_is_line {
+                    Some(&self.inner)
+                } else {
+                    None
+                };
+                (self.capper)(
+                    self.prev_pt,
+                    self.prev_normal,
+                    pt,
+                    other_path,
+                    &mut self.outer,
+                );
                 self.outer.reverse_path_to(&self.inner);
 
                 // cap the start
-                let other_path = if self.prev_is_line { Some(&self.inner) } else { None };
-                (self.capper)(self.first_pt, -self.first_normal, self.first_outer_pt, other_path, &mut self.outer);
+                let other_path = if self.prev_is_line {
+                    Some(&self.inner)
+                } else {
+                    None
+                };
+                (self.capper)(
+                    self.first_pt,
+                    -self.first_normal,
+                    self.first_outer_pt,
+                    other_path,
+                    &mut self.outer,
+                );
                 self.outer.close();
             }
 
@@ -999,13 +1052,26 @@ impl PathStroker {
         self.first_outer_pt_index_in_contour = self.outer.points.len();
     }
 
-    fn pre_join_to(&mut self, p: Point, curr_is_line: bool, normal: &mut Point, unit_normal: &mut Point) -> bool {
+    fn pre_join_to(
+        &mut self,
+        p: Point,
+        curr_is_line: bool,
+        normal: &mut Point,
+        unit_normal: &mut Point,
+    ) -> bool {
         debug_assert!(self.segment_count >= 0);
 
         let prev_x = self.prev_pt.x;
         let prev_y = self.prev_pt.y;
 
-        let normal_set = set_normal_unit_normal(self.prev_pt, p, self.res_scale, self.radius, normal, unit_normal);
+        let normal_set = set_normal_unit_normal(
+            self.prev_pt,
+            p,
+            self.res_scale,
+            self.radius,
+            normal,
+            unit_normal,
+        );
         if !normal_set {
             if fn_ptr_eq(self.capper, butt_capper) {
                 return false;
@@ -1023,7 +1089,8 @@ impl PathStroker {
             self.first_unit_normal = *unit_normal;
             self.first_outer_pt = Point::from_xy(prev_x + normal.x, prev_y + normal.y);
 
-            self.outer.move_to(self.first_outer_pt.x, self.first_outer_pt.y);
+            self.outer
+                .move_to(self.first_outer_pt.x, self.first_outer_pt.y);
             self.inner.move_to(prev_x - normal.x, prev_y - normal.y);
         } else {
             // we have a previous segment
@@ -1065,9 +1132,18 @@ impl PathStroker {
     fn quad_stroke(&mut self, quad: &[Point; 3], quad_points: &mut QuadConstruct) -> bool {
         let result_type = self.compare_quad_quad(quad, quad_points);
         if result_type == ResultType::Quad {
-            let path = if self.stroke_type == StrokeType::Outer { &mut self.outer } else { &mut self.inner };
+            let path = if self.stroke_type == StrokeType::Outer {
+                &mut self.outer
+            } else {
+                &mut self.inner
+            };
 
-            path.quad_to(quad_points.quad[1].x, quad_points.quad[1].y, quad_points.quad[2].x, quad_points.quad[2].y);
+            path.quad_to(
+                quad_points.quad[1].x,
+                quad_points.quad[1].y,
+                quad_points.quad[2].x,
+                quad_points.quad[2].y,
+            );
 
             return true;
         }
@@ -1112,7 +1188,11 @@ impl PathStroker {
         true
     }
 
-    fn compare_quad_quad(&mut self, quad: &[Point; 3], quad_points: &mut QuadConstruct) -> ResultType {
+    fn compare_quad_quad(
+        &mut self,
+        quad: &[Point; 3],
+        quad_points: &mut QuadConstruct,
+    ) -> ResultType {
         // get the quadratic approximation of the stroke
         if !quad_points.start_set {
             let mut quad_start_pt = Point::zero();
@@ -1152,7 +1232,13 @@ impl PathStroker {
 
     // Given a point on the curve and its derivative, scale the derivative by the radius, and
     // compute the perpendicular point and its tangent.
-    fn set_ray_points(&self, tp: Point, dxy: &mut Point, on_p: &mut Point, mut tangent: Option<&mut Point>) {
+    fn set_ray_points(
+        &self,
+        tp: Point,
+        dxy: &mut Point,
+        on_p: &mut Point,
+        mut tangent: Option<&mut Point>,
+    ) {
         if !dxy.set_length(self.radius) {
             *dxy = Point::from_xy(self.radius, 0.0);
         }
@@ -1189,9 +1275,11 @@ impl PathStroker {
 
     fn add_degenerate_line(&mut self, quad_points: &QuadConstruct) {
         if self.stroke_type == StrokeType::Outer {
-            self.outer.line_to(quad_points.quad[2].x, quad_points.quad[2].y);
+            self.outer
+                .line_to(quad_points.quad[2].x, quad_points.quad[2].y);
         } else {
-            self.inner.line_to(quad_points.quad[2].x, quad_points.quad[2].y);
+            self.inner
+                .line_to(quad_points.quad[2].x, quad_points.quad[2].y);
         }
     }
 
@@ -1245,7 +1333,11 @@ impl PathStroker {
     // Find the intersection of the stroke tangents to construct a stroke quad.
     // Return whether the stroke is a degenerate (a line), a quad, or must be split.
     // Optionally compute the quad's control point.
-    fn intersect_ray(&self, intersect_ray_type: IntersectRayType, quad_points: &mut QuadConstruct) -> ResultType {
+    fn intersect_ray(
+        &self,
+        intersect_ray_type: IntersectRayType,
+        quad_points: &mut QuadConstruct,
+    ) -> ResultType {
         let start = quad_points.quad[0];
         let end = quad_points.quad[2];
         let a_len = quad_points.tangent_start;
@@ -1323,7 +1415,9 @@ impl PathStroker {
 
     fn is_current_contour_empty(&self) -> bool {
         self.inner.is_zero_length_since_point(0)
-            && self.outer.is_zero_length_since_point(self.first_outer_pt_index_in_contour)
+            && self
+                .outer
+                .is_zero_length_since_point(self.first_outer_pt_index_in_contour)
     }
 }
 
@@ -1339,26 +1433,54 @@ fn butt_capper(_: Point, _: Point, stop: Point, _: Option<&PathBuilder>, path: &
     path.line_to(stop.x, stop.y);
 }
 
-fn round_capper(pivot: Point, normal: Point, stop: Point, _: Option<&PathBuilder>, path: &mut PathBuilder) {
+fn round_capper(
+    pivot: Point,
+    normal: Point,
+    stop: Point,
+    _: Option<&PathBuilder>,
+    path: &mut PathBuilder,
+) {
     let mut parallel = normal;
     parallel.rotate_cw();
 
     let projected_center = pivot + parallel;
 
-    path.conic_points_to(projected_center + normal, projected_center, SCALAR_ROOT_2_OVER_2);
+    path.conic_points_to(
+        projected_center + normal,
+        projected_center,
+        SCALAR_ROOT_2_OVER_2,
+    );
     path.conic_points_to(projected_center - normal, stop, SCALAR_ROOT_2_OVER_2);
 }
 
-fn square_capper(pivot: Point, normal: Point, stop: Point, other_path: Option<&PathBuilder>, path: &mut PathBuilder) {
+fn square_capper(
+    pivot: Point,
+    normal: Point,
+    stop: Point,
+    other_path: Option<&PathBuilder>,
+    path: &mut PathBuilder,
+) {
     let mut parallel = normal;
     parallel.rotate_cw();
 
     if other_path.is_some() {
-        path.set_last_point(Point::from_xy(pivot.x + normal.x + parallel.x, pivot.y + normal.y + parallel.y));
-        path.line_to(pivot.x - normal.x + parallel.x, pivot.y - normal.y + parallel.y);
+        path.set_last_point(Point::from_xy(
+            pivot.x + normal.x + parallel.x,
+            pivot.y + normal.y + parallel.y,
+        ));
+        path.line_to(
+            pivot.x - normal.x + parallel.x,
+            pivot.y - normal.y + parallel.y,
+        );
     } else {
-        path.line_to(pivot.x + normal.x + parallel.x, pivot.y + normal.y + parallel.y);
-        path.line_to(pivot.x - normal.x + parallel.x, pivot.y - normal.y + parallel.y);
+        path.line_to(
+            pivot.x + normal.x + parallel.x,
+            pivot.y + normal.y + parallel.y,
+        );
+        path.line_to(
+            pivot.x - normal.x + parallel.x,
+            pivot.y - normal.y + parallel.y,
+        );
         path.line_to(stop.x, stop.y);
     }
 }
@@ -1468,7 +1590,9 @@ fn round_joiner(
     let conics = path_geometry::Conic::build_unit_arc(before, after, dir, ts, &mut conics);
     if let Some(conics) = conics {
         for conic in conics {
-            builders.outer.conic_points_to(conic.points[1], conic.points[2], conic.weight);
+            builders
+                .outer
+                .conic_points_to(conic.points[1], conic.points[2], conic.weight);
         }
 
         after.scale(radius);
@@ -1600,7 +1724,9 @@ fn miter_joiner_inner(
         after.scale(radius);
 
         if prev_is_line {
-            builders.outer.set_last_point(Point::from_xy(pivot.x + mid.x, pivot.y + mid.y));
+            builders
+                .outer
+                .set_last_point(Point::from_xy(pivot.x + mid.x, pivot.y + mid.y));
         } else {
             builders.outer.line_to(pivot.x + mid.x, pivot.y + mid.y);
         }
@@ -1655,7 +1781,15 @@ fn miter_joiner_inner(
     // Note: we only need to check one normal if dot==0
     if dot_prod == 0.0 && inv_miter_limit <= SCALAR_ROOT_2_OVER_2 {
         mid = (before + after).scaled(radius);
-        do_miter(builders, pivot, radius, prev_is_line, curr_is_line, mid, after);
+        do_miter(
+            builders,
+            pivot,
+            radius,
+            prev_is_line,
+            curr_is_line,
+            mid,
+            after,
+        );
         return;
     }
 
@@ -1695,7 +1829,15 @@ fn miter_joiner_inner(
     }
 
     mid.set_length(radius / sin_half_angle);
-    do_miter(builders, pivot, radius, prev_is_line, curr_is_line, mid, after);
+    do_miter(
+        builders,
+        pivot,
+        radius,
+        prev_is_line,
+        curr_is_line,
+        mid,
+        after,
+    );
 }
 
 fn set_normal_unit_normal(
@@ -1715,7 +1857,12 @@ fn set_normal_unit_normal(
     true
 }
 
-fn set_normal_unit_normal2(vec: Point, radius: f32, normal: &mut Point, unit_normal: &mut Point) -> bool {
+fn set_normal_unit_normal2(
+    vec: Point,
+    radius: f32,
+    normal: &mut Point,
+    unit_normal: &mut Point,
+) -> bool {
     if !unit_normal.set_normalize(vec.x, vec.y) {
         return false;
     }
@@ -1813,7 +1960,10 @@ fn check_quad_linear(quad: &[Point; 3]) -> (Point, ReductionType) {
         return (Point::zero(), ReductionType::Line);
     }
 
-    (path_geometry::eval_quad_at(quad, t), ReductionType::Degenerate)
+    (
+        path_geometry::eval_quad_at(quad, t),
+        ReductionType::Degenerate,
+    )
 }
 
 /// `CheckConicLinear`.
@@ -1921,7 +2071,10 @@ fn pt_to_line(pt: Point, line_start: Point, line_end: Point) -> f32 {
     let denom = dxy.dot(dxy);
     let t = numer / denom;
     if t >= 0.0 && t <= 1.0 {
-        let hit = Point::from_xy(line_start.x * (1.0 - t) + line_end.x * t, line_start.y * (1.0 - t) + line_end.y * t);
+        let hit = Point::from_xy(
+            line_start.x * (1.0 - t) + line_end.x * t,
+            line_start.y * (1.0 - t) + line_end.y * t,
+        );
         hit.distance_to_sqd(pt)
     } else {
         pt.distance_to_sqd(line_start)
@@ -1996,7 +2149,11 @@ fn pt_in_quad_bounds(quad: &[Point; 3], pt: Point, inv_res_scale: f32) -> bool {
     true
 }
 
-fn check_cubic_linear(cubic: &[Point; 4], reduction: &mut [Point; 3], tangent_pt: Option<&mut Point>) -> ReductionType {
+fn check_cubic_linear(
+    cubic: &[Point; 4],
+    reduction: &mut [Point; 3],
+    tangent_pt: Option<&mut Point>,
+) -> ReductionType {
     let degenerate_ab = degenerate_vector(cubic[1] - cubic[0]);
     let degenerate_bc = degenerate_vector(cubic[2] - cubic[1]);
     let degenerate_cd = degenerate_vector(cubic[3] - cubic[2]);

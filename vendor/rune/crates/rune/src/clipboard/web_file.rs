@@ -14,12 +14,7 @@ pub const MAX_WEB_FILES: usize = 32;
 /// Debug output shows only its type and size.
 #[derive(Clone)]
 pub struct WebFile(Arc<Inner>);
-struct Inner {
-    id: u32,
-    name: String,
-    mime: String,
-    size: u64,
-}
+struct Inner { id: u32, name: String, mime: String, size: u64 }
 
 impl WebFile {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -27,17 +22,11 @@ impl WebFile {
         Self(Arc::new(Inner { id, name, mime, size }))
     }
     /// The file's name as the browser gives it, without any folder.
-    pub fn name(&self) -> &str {
-        &self.0.name
-    }
+    pub fn name(&self) -> &str { &self.0.name }
     /// Its MIME type as the browser guessed it, empty when unknown.
-    pub fn mime(&self) -> &str {
-        &self.0.mime
-    }
+    pub fn mime(&self) -> &str { &self.0.mime }
     /// Its size in bytes.
-    pub fn size(&self) -> u64 {
-        self.0.size
-    }
+    pub fn size(&self) -> u64 { self.0.size }
 
     /// Reads the file's bytes, or `None` when it is larger than `max` bytes or the browser
     /// can't read it (the file was moved or deleted since it was dropped, say).
@@ -56,9 +45,7 @@ impl WebFile {
     }
 }
 impl PartialEq for WebFile {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.id == other.0.id
-    }
+    fn eq(&self, other: &Self) -> bool { self.0.id == other.0.id }
 }
 impl Eq for WebFile {}
 impl std::fmt::Debug for WebFile {
@@ -94,19 +81,13 @@ mod js {
 #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
 pub(crate) fn from_event(files: &serde_json::Value) -> Vec<WebFile> {
     let Some(files) = files.as_array() else { return Vec::new() };
-    files
-        .iter()
-        .take(MAX_WEB_FILES)
-        .filter_map(|f| {
-            let id = u32::try_from(f["id"].as_u64()?).ok()?;
-            // Take the page's handle now, while the event is handled: one Rust doesn't claim is
-            // let go of as soon as the event returns.
-            #[cfg(target_arch = "wasm32")]
-            if !js::claim_web_file(id) {
-                return None;
-            }
-            let text = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
-            Some(WebFile::new(id, text("name"), text("type"), f["size"].as_u64().unwrap_or(0)))
-        })
-        .collect()
+    files.iter().take(MAX_WEB_FILES).filter_map(|f| {
+        let id = u32::try_from(f["id"].as_u64()?).ok()?;
+        // Take the page's handle now, while the event is handled: one Rust doesn't claim is
+        // let go of as soon as the event returns.
+        #[cfg(target_arch = "wasm32")]
+        if !js::claim_web_file(id) { return None; }
+        let text = |k: &str| f[k].as_str().unwrap_or_default().to_owned();
+        Some(WebFile::new(id, text("name"), text("type"), f["size"].as_u64().unwrap_or(0)))
+    }).collect()
 }

@@ -7,17 +7,18 @@
 //! and [`crate::El::on_drag_end`] bracket the session, so the app can style the source while
 //! it's dragged; [`DragOutcome`] says how the drop ended. Rune windows take no drops from their
 //! own app's drags unless [`DragItem::within_app`] says so, so a drag let go over the app ends
-//! [`DragOutcome::Cancelled`] and the image slides back.
+//! [`DragOutcome::NotAccepted`] (or [`DragOutcome::Cancelled`] where the platform does not
+//! distinguish an unaccepted drop from Escape) and the image slides back.
 //!
 //! macOS runs the session with `NSDraggingSource`, Windows with OLE's `DoDragDrop` and the shell's
-//! drag image (`windows`), and Wayland with `wl_data_source` sharing `platform::wayland::drop`'s
-//! per-display `wl_data_device` (`platform::wayland::drag_source`). X11 doesn't start one yet:
-//! there `drag_out` is ignored and the element keeps its ordinary press and `on_drag` behaviour.
+//! drag image (`windows`), Wayland with `wl_data_source` sharing `platform::wayland::drop`'s
+//! per-display `wl_data_device` (`platform::wayland::drag_source`), and X11 (with the `x11`
+//! feature) with XDND v5 over `x11rb` (`platform::x11::drag_source`).
 //!
 //! Windows start the session from the mouse-dragged event AppKit is delivering. Overlay panels
 //! track the pointer by polling, so there may be no such event; the overlay then builds a
 //! dragged event at the current mouse location. Both paths have GUI tests on a real desktop
-//! (`tests/macos_drag_out.rs`, and `tests/macos_overlay_drag_out.rs` for a non-activating
+//! (`tests/macos_harness/macos_drag_out.rs`, and `tests/macos_harness/macos_overlay_drag_out.rs` for a non-activating
 //! overlay that takes input only on its hit regions).
 
 use crate::color::Color;
@@ -28,25 +29,67 @@ use std::sync::Arc;
 
 #[cfg(target_os = "macos")]
 mod macos;
+mod snapshot;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(not(target_arch = "wasm32"))]
+mod start;
+pub(crate) use snapshot::encode_png;
+#[cfg(test)]
+pub(crate) use snapshot::encode_png_stored;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use snapshot::snapshot;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+use snapshot::{crop, to_straight_rgba};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use start::{SnapshotSource, begin_from};
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+pub(crate) use start::capture_and_notify;
 
-/// Whether a host window on this platform starts OS drag sessions (`wayland` enables Linux
-/// Wayland `wl_data_source`; X11 remains unsupported).
+/// Whether a host window on this platform starts OS drag sessions (`wayland` selects Linux
+/// Wayland `wl_data_source`; non-Wayland desktop Unix uses X11 XDND v5 when built with `x11`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const fn supported(wayland: bool) -> bool {
     cfg!(any(target_os = "macos", target_os = "windows"))
-        || (cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))) && wayland)
+        || (cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))
+            && (wayland || cfg!(x11)))
+}
+
+/// Whether a native overlay starts OS drag sessions on this platform (macOS panels, Windows
+/// overlays, Linux Wayland layer-shell surfaces, and Linux X11 overlay windows).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const fn supported_overlay() -> bool {
+    cfg!(any(
+        target_os = "macos",
+        target_os = "windows",
+        all(unix, not(target_os = "ios"), not(target_os = "android")),
+    ))
+}
+
+/// Whether an overlay backed by a specific native surface kind starts OS drag sessions.
+///
+/// XWayland overlays and Wayland toplevel fallbacks keep ignoring `drag_out`; Wayland
+/// layer-shell surfaces drive `wl_data_source` directly, and X11 overlay windows use XDND v5
+/// when built with `x11`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const fn supported_overlay_backing(
+    wayland_layer: bool,
+    xwayland: bool,
+    wayland_toplevel: bool,
+) -> bool {
+    if xwayland || wayland_toplevel {
+        return false;
+    }
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        return true;
+    }
+    cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))
+        && (wayland_layer || cfg!(x11))
 }
 
 /// Pointer travel (points, straight-line) from the press before a drag session starts.
 /// AppKit views commonly use 4; GTK's default is 8; Windows' `SM_CXDRAG` is 4 pixels.
-pub const DRAG_THRESHOLD: f32 =
-    if cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))) {
-        8.0
-    } else {
-        4.0
-    };
+pub const DRAG_THRESHOLD: f32 = if cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))) { 8.0 } else { 4.0 };
 
 /// Maximum total byte size across all custom MIME entries on one [`DragItem`] (32 MiB, matching
 /// [`crate::clipboard::MAX_IMAGE_BYTES`]).
@@ -85,17 +128,7 @@ pub struct DragItem {
 
 impl Default for DragItem {
     fn default() -> Self {
-        Self {
-            files: Vec::new(),
-            png: None,
-            text: None,
-            custom: Vec::new(),
-            image: None,
-            operations: DragOperation::Copy.bit(),
-            backing: None,
-            within_app: false,
-            on_image: ImageSink::default(),
-        }
+        Self { files: Vec::new(), png: None, text: None, custom: Vec::new(), image: None, operations: DragOperation::Copy.bit(), backing: None, within_app: false, on_image: ImageSink::default() }
     }
 }
 
@@ -123,9 +156,7 @@ impl PartialEq for ImageSink {
 }
 
 impl DragItem {
-    pub fn new() -> Self {
-        Self::default()
-    }
+    pub fn new() -> Self { Self::default() }
 
     /// Add a file (or folder or app bundle) by path; repeat for several. Finder copies it,
     /// and System Settings' privacy lists accept an app bundle.
@@ -181,9 +212,7 @@ impl DragItem {
     /// ```
     pub fn data(mut self, mime: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         let mime = mime.into();
-        if !valid_mime(&mime) {
-            return self;
-        }
+        if !valid_mime(&mime) { return self; }
         let bytes: Vec<u8> = bytes.into();
         let current_total: usize = self.custom.iter().map(|(_, b)| b.len()).sum();
         if let Some((_, existing)) = self.custom.iter_mut().find(|(m, _)| m == &mime) {
@@ -193,9 +222,7 @@ impl DragItem {
             }
             return self;
         }
-        if self.custom.len() >= MAX_CUSTOM_DATA_ENTRIES {
-            return self;
-        }
+        if self.custom.len() >= MAX_CUSTOM_DATA_ENTRIES { return self; }
         if current_total.checked_add(bytes.len()).is_some_and(|total| total <= MAX_CUSTOM_DATA_BYTES) {
             self.custom.push((mime, Arc::from(bytes)));
         }
@@ -225,7 +252,7 @@ impl DragItem {
 
     /// Hands [`DragItem::on_image`] the picture the session shows: the item's own, else
     /// `snapshot`.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn image_shown(&self, snapshot: Option<&DragImage>) {
         if let (Some(f), Some(image)) = (&self.on_image.0, self.image.as_ref().or(snapshot)) {
             f(image);
@@ -266,9 +293,7 @@ impl DragItem {
 
     /// Let the target move files instead of copying them (Finder moves within one volume).
     /// By default a drag only offers a copy, whatever modifier keys are held.
-    pub fn allow_move(self) -> Self {
-        self.allow(DragOperation::Move)
-    }
+    pub fn allow_move(self) -> Self { self.allow(DragOperation::Move) }
 
     /// Offer the drag to this app's own windows too, so their `on_drop_files` targets receive
     /// its files as a drop from Finder would (an image dragged from a timeline into the
@@ -286,15 +311,9 @@ impl DragItem {
         self
     }
 
-    pub fn paths(&self) -> &[PathBuf] {
-        &self.files
-    }
-    pub fn png_data(&self) -> Option<&[u8]> {
-        self.png.as_deref()
-    }
-    pub fn plain_text(&self) -> Option<&str> {
-        self.text.as_deref()
-    }
+    pub fn paths(&self) -> &[PathBuf] { &self.files }
+    pub fn png_data(&self) -> Option<&[u8]> { self.png.as_deref() }
+    pub fn plain_text(&self) -> Option<&str> { self.text.as_deref() }
 
     /// The custom bytes attached for `mime` via [`DragItem::data`], if any.
     ///
@@ -322,32 +341,18 @@ impl DragItem {
         self.custom.iter().map(|(m, b)| (m.as_str(), b.as_ref()))
     }
 
-    pub fn drag_image(&self) -> Option<&DragImage> {
-        self.image.as_ref()
-    }
-    pub fn allows_move(&self) -> bool {
-        self.offers(DragOperation::Move)
-    }
+    pub fn drag_image(&self) -> Option<&DragImage> { self.image.as_ref() }
+    pub fn allows_move(&self) -> bool { self.offers(DragOperation::Move) }
     /// Whether the app's own windows take this drag's drop ([`DragItem::within_app`]).
-    pub fn drops_within_app(&self) -> bool {
-        self.within_app
-    }
+    pub fn drops_within_app(&self) -> bool { self.within_app }
     /// Whether the drag offers `operation` to the target.
-    pub fn offers(&self, operation: DragOperation) -> bool {
-        self.operations & operation.bit() != 0
-    }
+    pub fn offers(&self, operation: DragOperation) -> bool { self.operations & operation.bit() != 0 }
     /// All operations this drag offers to the target.
-    pub fn operations(&self) -> DragOperations {
-        DragOperations(self.operations)
-    }
+    pub fn operations(&self) -> DragOperations { DragOperations(self.operations) }
     /// The colour the drag image is shown over, from [`DragItem::opaque`].
-    pub fn backing(&self) -> Option<Color> {
-        self.backing
-    }
+    pub fn backing(&self) -> Option<Color> { self.backing }
     /// Carries nothing a target could receive.
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.png.is_none() && self.text.is_none() && self.custom.is_empty()
-    }
+    pub fn is_empty(&self) -> bool { self.files.is_empty() && self.png.is_none() && self.text.is_none() && self.custom.is_empty() }
 }
 
 /// What a drag lets the target do with the data. A drag offers [`DragOperation::Copy`] unless
@@ -362,15 +367,14 @@ pub enum DragOperation {
     Move,
     /// The target makes a link or alias to the files.
     Link,
+    /// Ask the user what action to take on drop (Wayland `dnd_action::ask`). The target resolves
+    /// the final choice before reporting [`DragOutcome`]; ignored on macOS and Windows.
+    Ask,
 }
 
 impl DragOperation {
     const fn bit(self) -> u8 {
-        match self {
-            Self::Copy => 1,
-            Self::Move => 2,
-            Self::Link => 4,
-        }
+        match self { Self::Copy => 1, Self::Move => 2, Self::Link => 4, Self::Ask => 8 }
     }
 }
 
@@ -390,41 +394,28 @@ impl DragOperations {
     pub const COPY: Self = Self(DragOperation::Copy.bit());
     pub const MOVE: Self = Self(DragOperation::Move.bit());
     pub const LINK: Self = Self(DragOperation::Link.bit());
+    pub const ASK: Self = Self(DragOperation::Ask.bit());
     pub const ALL: Self = Self(DragOperation::Copy.bit() | DragOperation::Move.bit() | DragOperation::Link.bit());
 
     /// A set containing only `operation`.
-    pub const fn from_operation(operation: DragOperation) -> Self {
-        Self(operation.bit())
-    }
+    pub const fn from_operation(operation: DragOperation) -> Self { Self(operation.bit()) }
     /// Whether no operations are allowed.
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
+    pub const fn is_empty(self) -> bool { self.0 == 0 }
     /// Whether `operation` is allowed.
-    pub const fn contains(self, operation: DragOperation) -> bool {
-        self.0 & operation.bit() != 0
-    }
+    pub const fn contains(self, operation: DragOperation) -> bool { self.0 & operation.bit() != 0 }
     /// Returns `self` with `operation` added.
-    pub const fn with(self, operation: DragOperation) -> Self {
-        Self(self.0 | operation.bit())
-    }
+    pub const fn with(self, operation: DragOperation) -> Self { Self(self.0 | operation.bit()) }
     /// Operations allowed by either `self` or `other`.
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
+    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0) }
     /// Operations allowed by both `self` and `other`.
-    pub const fn intersection(self, other: Self) -> Self {
-        Self(self.0 & other.0)
-    }
+    pub const fn intersection(self, other: Self) -> Self { Self(self.0 & other.0) }
 
     /// Standard desktop modifier resolution among the operations in `self`:
     /// `Ctrl+Shift` or `Alt` prefers [`DragOperation::Link`], `Shift` prefers
     /// [`DragOperation::Move`], `Ctrl` prefers [`DragOperation::Copy`], and no modifier falls
     /// back to `Copy`, then `Move`, then `Link`. Returns `None` when `self` is empty.
     pub fn resolve(self, mods: crate::Mods) -> Option<DragOperation> {
-        if self.is_empty() {
-            return None;
-        }
+        if self.is_empty() { return None; }
         if (mods.alt || (mods.ctrl && mods.shift)) && self.contains(DragOperation::Link) {
             return Some(DragOperation::Link);
         }
@@ -434,48 +425,34 @@ impl DragOperations {
         if mods.ctrl && !mods.shift && self.contains(DragOperation::Copy) {
             return Some(DragOperation::Copy);
         }
-        if self.contains(DragOperation::Copy) {
-            Some(DragOperation::Copy)
-        } else if self.contains(DragOperation::Move) {
-            Some(DragOperation::Move)
-        } else if self.contains(DragOperation::Link) {
-            Some(DragOperation::Link)
-        } else {
-            None
-        }
+        if self.contains(DragOperation::Copy) { Some(DragOperation::Copy) }
+        else if self.contains(DragOperation::Move) { Some(DragOperation::Move) }
+        else if self.contains(DragOperation::Link) { Some(DragOperation::Link) }
+        else if self.contains(DragOperation::Ask) { Some(DragOperation::Ask) }
+        else { None }
     }
 }
 
 impl From<DragOperation> for DragOperations {
-    fn from(op: DragOperation) -> Self {
-        Self::from_operation(op)
-    }
+    fn from(op: DragOperation) -> Self { Self::from_operation(op) }
 }
 
 impl std::ops::BitOr for DragOperations {
     type Output = Self;
-    fn bitor(self, rhs: Self) -> Self {
-        self.union(rhs)
-    }
+    fn bitor(self, rhs: Self) -> Self { self.union(rhs) }
 }
 
 impl std::ops::BitOrAssign for DragOperations {
-    fn bitor_assign(&mut self, rhs: Self) {
-        *self = self.union(rhs);
-    }
+    fn bitor_assign(&mut self, rhs: Self) { *self = self.union(rhs); }
 }
 
 impl std::ops::BitAnd for DragOperations {
     type Output = Self;
-    fn bitand(self, rhs: Self) -> Self {
-        self.intersection(rhs)
-    }
+    fn bitand(self, rhs: Self) -> Self { self.intersection(rhs) }
 }
 
 impl std::ops::BitAndAssign for DragOperations {
-    fn bitand_assign(&mut self, rhs: Self) {
-        *self = self.intersection(rhs);
-    }
+    fn bitand_assign(&mut self, rhs: Self) { *self = self.intersection(rhs); }
 }
 
 /// The picture a drag shows under the pointer, as PNG data.
@@ -491,12 +468,8 @@ pub struct DragImage {
 /// whitespace, NUL, or control characters (< 0x20 or 0x7F).
 fn valid_mime(mime: &str) -> bool {
     let bytes = mime.as_bytes();
-    if bytes.is_empty() || bytes.len() > 255 {
-        return false;
-    }
-    if bytes[0] == b' ' || bytes[bytes.len() - 1] == b' ' {
-        return false;
-    }
+    if bytes.is_empty() || bytes.len() > 255 { return false; }
+    if bytes[0] == b' ' || bytes[bytes.len() - 1] == b' ' { return false; }
     bytes.iter().all(|&b| (0x20..=0x7E).contains(&b))
 }
 
@@ -515,9 +488,7 @@ enum Placement {
 }
 
 impl DragImage {
-    pub fn png(bytes: impl Into<Vec<u8>>) -> Self {
-        Self { png: bytes.into(), size: None, placement: Placement::Pointer }
-    }
+    pub fn png(bytes: impl Into<Vec<u8>>) -> Self { Self { png: bytes.into(), size: None, placement: Placement::Pointer } }
 
     /// Straight-alpha sRGB RGBA8 pixels. `None` if `pixels` isn't `width * height * 4` bytes.
     pub fn rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Self> {
@@ -564,17 +535,13 @@ impl DragImage {
         }
     }
 
-    pub fn png_data(&self) -> &[u8] {
-        &self.png
-    }
-    pub fn points(&self) -> Option<(f32, f32)> {
-        self.size
-    }
+    pub fn png_data(&self) -> &[u8] { &self.png }
+    pub fn points(&self) -> Option<(f32, f32)> { self.size }
 
     /// Where the drag image starts, x, y, w, h in window points: `bounds` is the element's
     /// unclipped rect, and `natural` the image's size in points when [`DragImage::size`]
     /// wasn't set.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
     pub(crate) fn frame(&self, bounds: [f32; 4], press: (f32, f32), natural: (f32, f32)) -> [f32; 4] {
         let (w, h) = self.size.unwrap_or(natural);
         match self.placement {
@@ -592,14 +559,7 @@ impl DragImage {
     /// The image composited over an opaque `backing`, blended in linear light as the window
     /// blends. `None` if the PNG doesn't decode.
     #[cfg(not(target_arch = "wasm32"))]
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            target_os = "windows",
-            all(unix, not(target_os = "ios"), not(target_os = "android"))
-        )),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
     pub(crate) fn over(&self, backing: Color) -> Option<Self> {
         let mut rgba = crate::image::png_rgba8(&self.png).ok()?;
         let bg = [backing.r, backing.g, backing.b];
@@ -628,7 +588,13 @@ pub enum DragOutcome {
     Moved,
     /// The target made a link or alias to the files.
     Linked,
-    /// Dropped nowhere that accepted it, or cancelled with Escape.
+    /// The user released the drag where no target accepted it.
+    NotAccepted,
+    /// The user cancelled the drag with Escape.
+    Escaped,
+    /// Ended without a drop when the platform does not distinguish Escape from
+    /// an unaccepted drop (macOS, or Wayland before a drop is performed), or
+    /// aborted (timeout, lost display/selection, window closed, never started).
     Cancelled,
 }
 
@@ -642,251 +608,44 @@ pub(crate) struct DragOutStart {
     /// The element's visible drawn rect in window points: x, y, w, h.
     pub rect: [f32; 4],
     /// The element's whole drawn rect, before scroll clipping.
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            target_os = "windows",
-            all(unix, not(target_os = "ios"), not(target_os = "android"))
-        )),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
     pub bounds: [f32; 4],
     /// Where the pointer went down, in window points.
-    #[cfg_attr(
-        not(any(
-            target_os = "macos",
-            target_os = "windows",
-            all(unix, not(target_os = "ios"), not(target_os = "android"))
-        )),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
     pub press: (f32, f32),
 }
 
 pub(crate) type DragEnds = std::rc::Rc<std::cell::RefCell<Vec<(String, DragOutcome)>>>;
 
-pub(crate) fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
-    let expected = usize::try_from(width)
-        .ok()
-        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)?.checked_mul(4)))?;
-    if width == 0 || height == 0 || rgba.len() != expected {
-        return None;
-    }
-    #[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
-    {
-        let mut out = Vec::new();
-        let mut enc = png::Encoder::new(&mut out, width, height);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-        let mut w = enc.write_header().ok()?;
-        w.write_image_data(rgba).ok()?;
-        w.finish().ok()?;
-        Some(out)
-    }
-    #[cfg(all(target_arch = "wasm32", not(feature = "png")))]
-    {
-        encode_png_stored(width, height, rgba)
-    }
-}
-
-/// Minimal dependency-free RGBA8 PNG encoder (uncompressed RFC 1950/1951 stored deflate blocks
-/// with an sRGB Perceptual chunk), used on `wasm32` when the `png` feature is off so
-/// `ClipboardImage::from_rgba` and `DragImage::from_rgba` keep working without linking `png`,
-/// `fdeflate`, or `miniz_oxide`.
-#[cfg(any(test, all(target_arch = "wasm32", not(feature = "png"))))]
-pub(crate) fn encode_png_stored(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
-    let row_bytes = usize::try_from(width).ok()?.checked_mul(4)?;
-    let h = usize::try_from(height).ok()?;
-    let raw_len = row_bytes.checked_add(1)?.checked_mul(h)?;
-    if width == 0 || height == 0 || rgba.len() != row_bytes.checked_mul(h)? {
-        return None;
-    }
-    let crc32 = |data: &[u8]| -> u32 {
-        let mut crc = 0xffff_ffffu32;
-        for &b in data {
-            crc ^= u32::from(b);
-            for _ in 0..8 {
-                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
-            }
-        }
-        !crc
-    };
-    let push_chunk = |out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]| {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let start = out.len();
-        out.extend_from_slice(&kind);
-        out.extend_from_slice(data);
-        let crc = crc32(&out[start..]);
-        out.extend_from_slice(&crc.to_be_bytes());
-    };
-
-    let mut filtered = Vec::with_capacity(raw_len);
-    let (mut s1, mut s2) = (1u32, 0u32);
-    for row in rgba.chunks_exact(row_bytes) {
-        filtered.push(0);
-        s2 += s1;
-        if s2 >= 65521 {
-            s2 -= 65521;
-        }
-        filtered.extend_from_slice(row);
-        for &b in row {
-            s1 += u32::from(b);
-            if s1 >= 65521 {
-                s1 -= 65521;
-            }
-            s2 += s1;
-            if s2 >= 65521 {
-                s2 -= 65521;
-            }
-        }
-    }
-    let blocks = filtered.len().div_ceil(65535).max(1);
-    let mut zlib = Vec::with_capacity(2 + filtered.len() + blocks * 5 + 4);
-    zlib.extend_from_slice(&[0x78, 0x01]);
-    let mut off = 0;
-    while off < filtered.len() {
-        let chunk = (filtered.len() - off).min(65535);
-        let last = u8::from(off + chunk == filtered.len());
-        let len = chunk as u16;
-        zlib.push(last);
-        zlib.extend_from_slice(&len.to_le_bytes());
-        zlib.extend_from_slice(&(!len).to_le_bytes());
-        zlib.extend_from_slice(&filtered[off..off + chunk]);
-        off += chunk;
-    }
-    zlib.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
-
-    let mut out = Vec::with_capacity(8 + 25 + 13 + 12 + zlib.len() + 12);
-    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-    let mut ihdr = [0u8; 13];
-    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
-    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
-    ihdr[8] = 8; // bit depth
-    ihdr[9] = 6; // RGBA
-    push_chunk(&mut out, *b"IHDR", &ihdr);
-    push_chunk(&mut out, *b"sRGB", &[0]); // Perceptual
-    push_chunk(&mut out, *b"IDAT", &zlib);
-    push_chunk(&mut out, *b"IEND", &[]);
-    Some(out)
-}
-
-/// Draws the last frame's instances again offscreen and reads back `rect` (window points), so
-/// the drag shows what the user grabbed. `None` for formats it can't read back.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn snapshot(
-    gpu: &crate::render::Gpu,
-    renderer: &crate::render::Renderer,
-    size: (u32, u32),
-    scale: f32,
-    clear: [f32; 4],
-    rect: [f32; 4],
-) -> Option<DragImage> {
-    let format = renderer.format();
-    let bgra = match format {
-        wgpu::TextureFormat::Bgra8UnormSrgb | wgpu::TextureFormat::Bgra8Unorm => true,
-        wgpu::TextureFormat::Rgba8UnormSrgb | wgpu::TextureFormat::Rgba8Unorm => false,
-        _ => return None,
-    };
-    let px = crop(rect, scale, size)?;
-    let [x, y, w, h] = px;
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("drag image"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&Default::default());
-    let readback = rune_staging::Readback::new(&gpu.device, "drag image readback", w, h, 4);
-    let mut enc = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(&mut enc, &view, clear);
-    readback.copy_from_origin(&mut enc, &texture, wgpu::Origin3d { x, y, z: 0 });
-    gpu.queue.submit([enc.finish()]);
-    readback.buffer().slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    rune_gpu::health::poll(&gpu.device, wgpu::PollType::wait_indefinitely()).ok()?;
-    let mut rgba = readback.try_take_mapped()?;
-    to_straight_rgba(&mut rgba, bgra, format.is_srgb());
-    let mut image = DragImage::rgba(w, h, &rgba)?.size(w as f32 / scale, h as f32 / scale);
-    // The crop rounds out to whole pixels, so the image sits exactly over what was drawn.
-    image.placement = Placement::At(x as f32 / scale, y as f32 / scale);
-    Some(image)
-}
-
-/// `rect` (points) in device pixels, clamped to the frame: x, y, w, h. `None` when empty.
-#[cfg(not(target_arch = "wasm32"))]
-fn crop(rect: [f32; 4], scale: f32, size: (u32, u32)) -> Option<[u32; 4]> {
-    let x0 = (rect[0] * scale).floor().clamp(0.0, size.0 as f32) as u32;
-    let y0 = (rect[1] * scale).floor().clamp(0.0, size.1 as f32) as u32;
-    let x1 = ((rect[0] + rect[2]) * scale).ceil().clamp(0.0, size.0 as f32) as u32;
-    let y1 = ((rect[1] + rect[3]) * scale).ceil().clamp(0.0, size.1 as f32) as u32;
-    (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
-}
-
-/// Frame pixels are premultiplied, in the surface's channel order. On `*Srgb` targets the bytes
-/// hold `srgb_encode(linear_rgb * a)` and must be un-premultiplied in linear light; on non-sRGB
-/// targets (`srgb_blend`) they hold `srgb_encode(linear_rgb) * a` and divide directly.
-#[cfg(not(target_arch = "wasm32"))]
-fn to_straight_rgba(pixels: &mut [u8], bgra: bool, srgb_target: bool) {
-    if bgra {
-        for p in pixels.chunks_exact_mut(4) {
-            p.swap(0, 2);
-        }
-    }
-    if srgb_target {
-        crate::render::surface_alpha::straight_alpha(pixels);
-    } else {
-        for p in pixels.chunks_exact_mut(4) {
-            let a = p[3];
-            if a == 0 {
-                p[..3].fill(0);
-            } else if a != 255 {
-                for c in &mut p[..3] {
-                    *c = ((*c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
-                }
-            }
-        }
-    }
-}
-
 /// Starts the OS drag session for `start` from inside the pointer event that crossed the
 /// threshold. `done` runs once with how it ended (also when it couldn't start: `Cancelled`).
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg_attr(
-    not(any(
-        target_os = "macos",
-        target_os = "windows",
-        all(unix, not(target_os = "ios"), not(target_os = "android"))
-    )),
-    allow(unused_variables)
-)]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(unused_variables))]
 pub(crate) fn begin(
     window: &winit::window::Window,
     start: DragOutStart,
     snapshot: Option<DragImage>,
+    wake: Arc<dyn Fn() + Send + Sync>,
     done: Box<dyn FnOnce(DragOutcome)>,
 ) {
+    #[cfg(not(x11))]
+    let _ = &wake;
     #[cfg(target_os = "macos")]
-    {
-        let picture = picture(&start.item, snapshot);
-        macos::begin(window, start, picture, done);
-    }
+    { let picture = picture(&start.item, snapshot); macos::begin(window, start, picture, done); }
     #[cfg(target_os = "windows")]
-    {
-        let picture = picture(&start.item, snapshot);
-        windows::begin(window, start, picture, done);
-    }
+    { let picture = picture(&start.item, snapshot); windows::begin(window, start, picture, done); }
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     {
         let picture = picture(&start.item, snapshot);
+        #[cfg(x11)]
+        if crate::platform::x11::window_ids(window).is_some() {
+            crate::platform::x11::drag_source::begin_drag(window, start, picture, wake, done);
+            return;
+        }
         let scale = window.scale_factor() as f32;
         let offers = crate::platform::wayland::drag_source::mime::offers_from_item(&start.item);
         let actions_mask = crate::platform::wayland::drag_source::mime::dnd_action_mask(
-            start.item.offers(DragOperation::Copy),
-            start.item.offers(DragOperation::Move),
+            start.item.operations(),
         );
         let icon = picture.as_ref().and_then(|img| {
             crate::platform::wayland::drag_source::icon::prepare_icon(img, start.bounds, start.press, scale)
@@ -900,25 +659,14 @@ pub(crate) fn begin(
             done,
         );
     }
-    #[cfg(not(any(
-        target_os = "macos",
-        target_os = "windows",
-        all(unix, not(target_os = "ios"), not(target_os = "android"))
-    )))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))))]
     done(DragOutcome::Cancelled);
 }
 
 /// The item's own image, else the snapshot, over the item's backing colour if it has one.
 #[cfg(not(target_arch = "wasm32"))]
-#[cfg_attr(
-    not(any(
-        target_os = "macos",
-        target_os = "windows",
-        all(unix, not(target_os = "ios"), not(target_os = "android"))
-    )),
-    allow(dead_code)
-)]
-fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
+pub(crate) fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
     let picture = item.drag_image().cloned().or(snapshot)?;
     match item.backing() {
         Some(backing) => picture.over(backing).or(Some(picture)),
@@ -928,9 +676,7 @@ fn picture(item: &DragItem, snapshot: Option<DragImage>) -> Option<DragImage> {
 
 /// The path offered as text when a file drag has no text of its own.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
-fn path_text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
+fn path_text(path: &Path) -> String { path.to_string_lossy().into_owned() }
 
 #[cfg(test)]
 mod tests;

@@ -28,8 +28,11 @@ pub struct Paint {
     /// Fill (with its hover and press overlays and its paint alpha), border, text or icon,
     /// shadows together, gradient (its mean), outline.
     pub colors: [Color; COLORS],
-    /// Corner radius, border width, blur, backdrop blur, shadow blur.
+    /// Corner radius (top-left), border width, blur, backdrop blur, shadow blur.
     pub sizes: [f32; SIZES],
+    /// All four presented corner radii, in points (TL, TR, BR, BL), so a single joined corner
+    /// snapping is caught even when the leading corner stays put.
+    pub corners: [f32; 4],
     /// The second gradient colour (bottom, or a radial gradient's last stop).
     pub gradient_end: Color,
     /// `El::effect_data`, when it has an effect.
@@ -53,18 +56,7 @@ pub struct Paint {
 
 impl Default for Paint {
     fn default() -> Self {
-        Paint {
-            colors: [Color::TRANSPARENT; COLORS],
-            sizes: [0.0; SIZES],
-            gradient_end: Color::TRANSPARENT,
-            effect: None,
-            image: None,
-            rank: 0,
-            intent: 0,
-            instant: false,
-            at_once: 0,
-            pointer: [0.0; 2],
-        }
+        Paint { colors: [Color::TRANSPARENT; COLORS], sizes: [0.0; SIZES], corners: [0.0; 4], gradient_end: Color::TRANSPARENT, effect: None, image: None, rank: 0, intent: 0, instant: false, at_once: 0, pointer: [0.0; 2] }
     }
 }
 
@@ -80,10 +72,16 @@ impl Paint {
 
     /// Whether it paints a box whose corners show.
     pub fn shows_corners(&self) -> bool {
-        self.colors[C_FILL].a > 0.02
-            || self.colors[C_BORDER].a > 0.02 && self.sizes[S_BORDER] > 0.0
-            || self.colors[C_GRADIENT].a > 0.02
-            || self.sizes[S_BACKDROP] > 0.0
+        self.colors[C_FILL].a > 0.02 || self.colors[C_BORDER].a > 0.02 && self.sizes[S_BORDER] > 0.0 || self.colors[C_GRADIENT].a > 0.02 || self.sizes[S_BACKDROP] > 0.0
+    }
+
+    /// Whether it paints its own box (fill, border, gradient, outline, shadow, backdrop, image or effect).
+    pub fn paints_box(&self) -> bool {
+        self.shows_corners()
+            || self.colors[C_OUTLINE].a > 0.02
+            || self.colors[C_SHADOW].a > 0.02
+            || self.image.is_some()
+            || self.effect.is_some()
     }
 
     /// Whether its own fill hides what it covers.
@@ -117,13 +115,10 @@ pub fn oklab_de(a: Color, b: Color) -> f32 {
         let [r, g, b, al] = over(c.premul(1.0), bg.premul(1.0));
         seen(Color { r, g, b, a: al })
     };
-    [Color::BLACK, Color::WHITE]
-        .into_iter()
-        .map(|bg| {
-            let (x, y) = (on(a, bg), on(b, bg));
-            ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt()
-        })
-        .fold(0.0, f32::max)
+    [Color::BLACK, Color::WHITE].into_iter().map(|bg| {
+        let (x, y) = (on(a, bg), on(b, bg));
+        ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt()
+    }).fold(0.0, f32::max)
 }
 
 /// How much a change over `area` pt² counts against a 40×40 control: a large surface's
@@ -172,8 +167,7 @@ fn token(h: u64) -> V {
         x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
         x ^= x >> 29;
         (x >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0
-    })
-    .map(|v: f32| v / 1.41)
+    }).map(|v: f32| v / 1.41)
 }
 
 fn area(r: &[f32; 4]) -> f32 {
@@ -183,52 +177,24 @@ fn area(r: &[f32; 4]) -> f32 {
 /// Every channel the element checks follow.
 pub const CHANNELS: &[Channel] = &[
     Channel { name: "fill", embed: |p| lab(p.colors[C_FILL]), weight: |_, r| area_weight(area(r)) },
-    Channel {
-        name: "border",
-        embed: |p| lab(p.colors[C_BORDER]),
-        weight: |p, r| area_weight(ring(r, p.sizes[S_BORDER].max(1.0)) * 6.0),
-    },
+    Channel { name: "border", embed: |p| lab(p.colors[C_BORDER]), weight: |p, r| area_weight(ring(r, p.sizes[S_BORDER].max(1.0)) * 6.0) },
     Channel { name: "text-color", embed: |p| lab(p.colors[C_TEXT]), weight: |_, r| area_weight(0.4 * area(r)) },
     Channel { name: "shadow", embed: |p| lab(p.colors[C_SHADOW]), weight: |_, r| area_weight(0.5 * area(r)) },
-    Channel {
-        name: "gradient",
-        embed: |p| {
-            let (a, b) = (lab(p.colors[C_GRADIENT]), lab(p.gradient_end));
-            std::array::from_fn(|i| (a[i] + b[i]) / 2.0)
-        },
-        weight: |_, r| area_weight(area(r)),
-    },
+    Channel { name: "gradient", embed: |p| {
+        let (a, b) = (lab(p.colors[C_GRADIENT]), lab(p.gradient_end));
+        std::array::from_fn(|i| (a[i] + b[i]) / 2.0)
+    }, weight: |_, r| area_weight(area(r)) },
     Channel { name: "outline", embed: |p| lab(p.colors[C_OUTLINE]), weight: |_, r| area_weight(ring(r, 2.0) * 6.0) },
-    Channel {
-        name: "radius",
-        embed: |p| size(p.sizes[S_RADIUS], 3.0),
-        weight: |p, _| if p.shows_corners() { 1.0 } else { 0.0 },
-    },
-    Channel {
-        name: "border-width",
-        embed: |p| size(p.sizes[S_BORDER], 1.0),
-        weight: |p, _| if p.colors[C_BORDER].a > 0.05 { 1.0 } else { 0.0 },
-    },
+    Channel { name: "radius", embed: |p| [p.corners[0] / 3.0, p.corners[1] / 3.0, p.corners[2] / 3.0, p.corners[3] / 3.0, 0.0, 0.0], weight: |p, r| if p.shows_corners() && area(r) >= 16.0 { 1.0 } else { 0.0 } },
+    Channel { name: "border-width", embed: |p| size(p.sizes[S_BORDER], 1.0), weight: |p, _| if p.colors[C_BORDER].a > 0.05 { 1.0 } else { 0.0 } },
     Channel { name: "blur", embed: |p| size(p.sizes[S_BLUR], 2.0), weight: |_, _| 1.0 },
     Channel { name: "backdrop-blur", embed: |p| size(p.sizes[S_BACKDROP], 4.0), weight: |_, _| 1.0 },
-    Channel {
-        name: "shadow-blur",
-        embed: |p| size(p.sizes[S_SHADOW], 4.0),
-        weight: |p, _| if p.colors[C_SHADOW].a > 0.05 { 1.0 } else { 0.0 },
-    },
-    Channel {
-        name: "effect",
-        embed: |p| match p.effect {
-            Some(d) => [d[0], d[1], d[2], d[3], 0.0, 1.0].map(|v| v / 0.5),
-            None => [0.0; 6],
-        },
-        weight: |_, r| if area(r) >= 16.0 { 1.0 } else { 0.0 },
-    },
-    Channel {
-        name: "image",
-        embed: |p| p.image.map_or([0.0; 6], |(id, g)| token(id.wrapping_mul(31).wrapping_add(g))),
-        weight: |_, r| if area(r) >= 16.0 { 1.0 } else { 0.0 },
-    },
+    Channel { name: "shadow-blur", embed: |p| size(p.sizes[S_SHADOW], 4.0), weight: |p, _| if p.colors[C_SHADOW].a > 0.05 { 1.0 } else { 0.0 } },
+    Channel { name: "effect", embed: |p| match p.effect {
+        Some(d) => [d[0], d[1], d[2], d[3], 0.0, 1.0].map(|v| v / 0.5),
+        None => [0.0; 6],
+    }, weight: |_, r| if area(r) >= 16.0 { 1.0 } else { 0.0 } },
+    Channel { name: "image", embed: |p| p.image.map_or([0.0; 6], |(id, g)| token(id.wrapping_mul(31).wrapping_add(g))), weight: |_, r| if area(r) >= 16.0 { 1.0 } else { 0.0 } },
 ];
 
 /// The [`Paint::at_once`] bits for an element whose own `El::motion` is `Spring::NONE`
@@ -239,9 +205,7 @@ pub const CHANNELS: &[Channel] = &[
 pub fn at_once(motion: bool, blur: Option<bool>) -> u16 {
     let sprung: &[&str] = &["fill", "border", "shadow", "gradient", "outline", "radius", "shadow-blur"];
     let blurs = blur.unwrap_or(motion);
-    CHANNELS
-        .iter()
-        .enumerate()
+    CHANNELS.iter().enumerate()
         .filter(|(_, c)| motion && sprung.contains(&c.name) || blurs && c.name == "blur")
         .fold(0, |bits, (i, _)| bits | 1 << i)
 }
@@ -261,11 +225,16 @@ pub fn swatch(p: &Paint, channel: &str) -> Option<Color> {
 
 /// A channel's value as text, for evidence.
 pub fn value(p: &Paint, channel: &str) -> String {
-    if let Some(c) = swatch(p, channel) {
-        return c.hex();
-    }
+    if let Some(c) = swatch(p, channel) { return c.hex(); }
     match channel {
-        "radius" => format!("{:.1}", p.sizes[S_RADIUS]),
+        "radius" => {
+            let c = p.corners;
+            if (c[0] - c[1]).abs() < 0.05 && (c[0] - c[2]).abs() < 0.05 && (c[0] - c[3]).abs() < 0.05 {
+                format!("{:.1}", c[0])
+            } else {
+                format!("[{:.1} {:.1} {:.1} {:.1}]", c[0], c[1], c[2], c[3])
+            }
+        },
         "border-width" => format!("{:.1}", p.sizes[S_BORDER]),
         "blur" => format!("{:.1}", p.sizes[S_BLUR]),
         "backdrop-blur" => format!("{:.1}", p.sizes[S_BACKDROP]),

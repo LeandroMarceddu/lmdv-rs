@@ -32,54 +32,108 @@ fn container_roles_preserve_hierarchy_and_labels() {
         col()
             .size(480.0, 600.0)
             .gap(4.0)
-            .child(row().key("bar").role("menubar").label("Main menu").size(400.0, 28.0).child(
-                col().key("file-menu").role("menu").label("File").size(160.0, 60.0).child(
-                    row().key("mi-open").role("menuitem").label("Open").size(140.0, 24.0).on_press(|_: &mut ()| {}),
-                ),
-            ))
+            .child(
+                row()
+                    .key("bar")
+                    .role("menubar")
+                    .label("Main menu")
+                    .size(400.0, 28.0)
+                    .child(
+                        col()
+                            .key("file-menu")
+                            .role("menu")
+                            .label("File")
+                            .size(160.0, 60.0)
+                            .child(
+                                row()
+                                    .key("mi-open")
+                                    .role("menuitem")
+                                    .label("Open")
+                                    .size(140.0, 24.0)
+                                    .on_press(|_: &mut ()| {}),
+                            ),
+                    ),
+            )
             .child(
                 row()
                     .key("tools")
                     .role("toolbar")
                     .label("Formatting")
                     .size(400.0, 32.0)
-                    .child(row().key("bold").role("button").label("Bold").size(60.0, 24.0).on_press(|_: &mut ()| {})),
-            )
-            .child(col().key("panel").role("tabpanel").label("Day").size(400.0, 60.0).child(text("Monday").key("mon")))
-            .child(
-                col().key("grid").role("grid").label("Metrics").size(400.0, 80.0).child(
-                    col().key("body-rows").role("rowgroup").size(400.0, 40.0).child(
+                    .child(
                         row()
-                            .key("r0")
-                            .role("row")
-                            .size(400.0, 24.0)
-                            .child(
-                                row().key("c0").role("gridcell").size(120.0, 24.0).child(text("99 ms").key("c0-val")),
-                            )
-                            .child(text("OK").key("c1").role("gridcell").size(80.0, 24.0)),
+                            .key("bold")
+                            .role("button")
+                            .label("Bold")
+                            .size(60.0, 24.0)
+                            .on_press(|_: &mut ()| {}),
                     ),
-                ),
             )
             .child(
-                col().key("tgrid").role("treegrid").label("Tasks").size(400.0, 40.0).child(
-                    row()
-                        .key("tg-row")
-                        .role("row")
-                        .expanded(true)
-                        .level(1)
-                        .size(400.0, 24.0)
-                        .child(text("Build").key("tg-cell")),
-                ),
+                col()
+                    .key("panel")
+                    .role("tabpanel")
+                    .label("Day")
+                    .size(400.0, 60.0)
+                    .child(text("Monday").key("mon")),
             )
             .child(
-                col().key("settings-form").role("form").label("Preferences").size(400.0, 60.0).child(
-                    row()
-                        .key("filter-box")
-                        .role("search")
-                        .label("Filter settings")
-                        .size(200.0, 28.0)
-                        .child(text("Search").key("search-hint")),
-                ),
+                col()
+                    .key("grid")
+                    .role("grid")
+                    .label("Metrics")
+                    .size(400.0, 80.0)
+                    .child(
+                        col()
+                            .key("body-rows")
+                            .role("rowgroup")
+                            .size(400.0, 40.0)
+                            .child(
+                                row()
+                                    .key("r0")
+                                    .role("row")
+                                    .size(400.0, 24.0)
+                                    .child(
+                                        row()
+                                            .key("c0")
+                                            .role("gridcell")
+                                            .size(120.0, 24.0)
+                                            .child(text("99 ms").key("c0-val")),
+                                    )
+                                    .child(text("OK").key("c1").role("gridcell").size(80.0, 24.0)),
+                            ),
+                    ),
+            )
+            .child(
+                col()
+                    .key("tgrid")
+                    .role("treegrid")
+                    .label("Tasks")
+                    .size(400.0, 40.0)
+                    .child(
+                        row()
+                            .key("tg-row")
+                            .role("row")
+                            .expanded(true)
+                            .level(1)
+                            .size(400.0, 24.0)
+                            .child(text("Build").key("tg-cell")),
+                    ),
+            )
+            .child(
+                col()
+                    .key("settings-form")
+                    .role("form")
+                    .label("Preferences")
+                    .size(400.0, 60.0)
+                    .child(
+                        row()
+                            .key("filter-box")
+                            .role("search")
+                            .label("Filter settings")
+                            .size(200.0, 28.0)
+                            .child(text("Search").key("search-hint")),
+                    ),
             )
     }
 
@@ -88,16 +142,12 @@ fn container_roles_preserve_hierarchy_and_labels() {
     let items = items_json(&rt);
 
     let bar_i = index_key(&items, "bar");
-    assert_eq!(
-        (&items[bar_i]["k"], &items[bar_i]["g"], &items[bar_i]["o"], &items[bar_i]["t"]),
-        (&json!("group"), &json!("div"), &json!("menubar"), &json!("Main menu"))
-    );
+    assert_eq!((&items[bar_i]["k"], &items[bar_i]["g"], &items[bar_i]["o"], &items[bar_i]["t"]),
+        (&json!("group"), &json!("div"), &json!("menubar"), &json!("Main menu")));
 
     let menu_i = index_key(&items, "file-menu");
-    assert_eq!(
-        (&items[menu_i]["o"], &items[menu_i]["t"], &items[menu_i]["a"]),
-        (&json!("menu"), &json!("File"), &json!(bar_i))
-    );
+    assert_eq!((&items[menu_i]["o"], &items[menu_i]["t"], &items[menu_i]["a"]),
+        (&json!("menu"), &json!("File"), &json!(bar_i)));
     assert_eq!(find_key(&items, "mi-open")["a"], json!(menu_i));
 
     let tools_i = index_key(&items, "tools");
@@ -118,26 +168,19 @@ fn container_roles_preserve_hierarchy_and_labels() {
     assert_eq!((&items[c0_i]["o"], &items[c0_i]["a"]), (&json!("gridcell"), &json!(r0_i)));
     assert_eq!(find_key(&items, "c0-val")["a"], json!(c0_i));
     let c1 = find_key(&items, "c1");
-    assert_eq!(
-        (&c1["k"], &c1["o"], &c1["t"], &c1["a"]),
-        (&json!("text"), &json!("gridcell"), &json!("OK"), &json!(r0_i))
-    );
+    assert_eq!((&c1["k"], &c1["o"], &c1["t"], &c1["a"]), (&json!("text"), &json!("gridcell"), &json!("OK"), &json!(r0_i)));
 
     let tgrid_i = index_key(&items, "tgrid");
     let tgrow_i = index_key(&items, "tg-row");
     assert_eq!((&items[tgrid_i]["o"], &items[tgrid_i]["t"]), (&json!("treegrid"), &json!("Tasks")));
-    assert_eq!(
-        (&items[tgrow_i]["o"], &items[tgrow_i]["x"], &items[tgrow_i]["l"], &items[tgrow_i]["a"]),
-        (&json!("row"), &json!(true), &json!(1), &json!(tgrid_i))
-    );
+    assert_eq!((&items[tgrow_i]["o"], &items[tgrow_i]["x"], &items[tgrow_i]["l"], &items[tgrow_i]["a"]),
+        (&json!("row"), &json!(true), &json!(1), &json!(tgrid_i)));
 
     let form_i = index_key(&items, "settings-form");
     let search_i = index_key(&items, "filter-box");
     assert_eq!((&items[form_i]["o"], &items[form_i]["t"]), (&json!("form"), &json!("Preferences")));
-    assert_eq!(
-        (&items[search_i]["o"], &items[search_i]["t"], &items[search_i]["a"]),
-        (&json!("search"), &json!("Filter settings"), &json!(form_i))
-    );
+    assert_eq!((&items[search_i]["o"], &items[search_i]["t"], &items[search_i]["a"]),
+        (&json!("search"), &json!("Filter settings"), &json!(form_i)));
 }
 
 #[test]
@@ -169,26 +212,26 @@ fn disabled_controls_without_on_press_emit_aria_disabled_and_reject_a11y_press()
                     .disabled(s.disabled)
                     .size(160.0, 60.0)
                     .child(row().key("mi-off").role("menuitem").label("Delete").disabled(true).size(140.0, 24.0))
-                    .child(
-                        row()
-                            .key("mi-chk")
-                            .role("menuitemcheckbox")
-                            .label("Auto")
-                            .checked(true)
-                            .disabled(true)
-                            .size(140.0, 24.0),
-                    ),
+                    .child(row().key("mi-chk").role("menuitemcheckbox").label("Auto").checked(true).disabled(true).size(140.0, 24.0)),
             )
-            .child(row().key("tabs").role("tablist").label("Views").size(200.0, 28.0).child(
-                row().key("tab-off").role("tab").label("History").focus_selected(false).disabled(true).size(80.0, 24.0),
-            ))
             .child(
-                row().key("chk-off").role("checkbox").label("Locked").checked(false).disabled(true).size(120.0, 24.0),
+                row()
+                    .key("tabs")
+                    .role("tablist")
+                    .label("Views")
+                    .size(200.0, 28.0)
+                    .child(row().key("tab-off").role("tab").label("History").focus_selected(false).disabled(true).size(80.0, 24.0)),
             )
+            .child(row().key("chk-off").role("checkbox").label("Locked").checked(false).disabled(true).size(120.0, 24.0))
             .child(row().key("sw-off").role("switch").label("Airplane").checked(true).disabled(true).size(120.0, 24.0))
             .child(row().key("opt-off").role("option").label("Beta").disabled(true).size(120.0, 24.0))
             .child(
-                row().key("disabled-link").href("https://example.com/").label("Docs").disabled(true).size(100.0, 24.0),
+                row()
+                    .key("disabled-link")
+                    .href("https://example.com/")
+                    .label("Docs")
+                    .disabled(true)
+                    .size(100.0, 24.0),
             )
     }
 
@@ -199,10 +242,8 @@ fn disabled_controls_without_on_press_emit_aria_disabled_and_reject_a11y_press()
     let btn = find_key(&items, "btn");
     assert_eq!((&btn["k"], btn.get("dis")), (&json!("button"), Some(&json!(true))));
     let btn_path = btn["p"].as_str().unwrap().to_owned();
-    assert!(
-        !rt.web_a11y_action(&json!({"kind": "a11y_press", "path": btn_path})),
-        "disabled button must reject a11y_press"
-    );
+    assert!(!rt.web_a11y_action(&json!({"kind": "a11y_press", "path": btn_path})),
+        "disabled button must reject a11y_press");
     rt.frame(0.0);
     assert_eq!(rt.state.presses, 0);
 
@@ -210,36 +251,15 @@ fn disabled_controls_without_on_press_emit_aria_disabled_and_reject_a11y_press()
     assert_eq!(items[menu_i].get("dis"), Some(&json!(true)));
 
     let mi_off = find_key(&items, "mi-off");
-    assert_eq!(
-        (&mi_off["o"], mi_off.get("dis"), &mi_off["a"]),
-        (&json!("menuitem"), Some(&json!(true)), &json!(menu_i))
-    );
+    assert_eq!((&mi_off["o"], mi_off.get("dis"), &mi_off["a"]), (&json!("menuitem"), Some(&json!(true)), &json!(menu_i)));
     let mi_chk = find_key(&items, "mi-chk");
-    assert_eq!(
-        (&mi_chk["o"], &mi_chk["c"], mi_chk.get("dis")),
-        (&json!("menuitemcheckbox"), &json!("true"), Some(&json!(true)))
-    );
+    assert_eq!((&mi_chk["o"], &mi_chk["c"], mi_chk.get("dis")), (&json!("menuitemcheckbox"), &json!("true"), Some(&json!(true))));
 
-    assert_eq!(
-        (&find_key(&items, "tab-off")["o"], find_key(&items, "tab-off").get("dis")),
-        (&json!("tab"), Some(&json!(true)))
-    );
-    assert_eq!(
-        (&find_key(&items, "chk-off")["o"], find_key(&items, "chk-off").get("dis")),
-        (&json!("checkbox"), Some(&json!(true)))
-    );
-    assert_eq!(
-        (&find_key(&items, "sw-off")["o"], find_key(&items, "sw-off").get("dis")),
-        (&json!("switch"), Some(&json!(true)))
-    );
-    assert_eq!(
-        (&find_key(&items, "opt-off")["o"], find_key(&items, "opt-off").get("dis")),
-        (&json!("option"), Some(&json!(true)))
-    );
-    assert_eq!(
-        (&find_key(&items, "disabled-link")["k"], find_key(&items, "disabled-link").get("dis")),
-        (&json!("link"), Some(&json!(true)))
-    );
+    assert_eq!((&find_key(&items, "tab-off")["o"], find_key(&items, "tab-off").get("dis")), (&json!("tab"), Some(&json!(true))));
+    assert_eq!((&find_key(&items, "chk-off")["o"], find_key(&items, "chk-off").get("dis")), (&json!("checkbox"), Some(&json!(true))));
+    assert_eq!((&find_key(&items, "sw-off")["o"], find_key(&items, "sw-off").get("dis")), (&json!("switch"), Some(&json!(true))));
+    assert_eq!((&find_key(&items, "opt-off")["o"], find_key(&items, "opt-off").get("dis")), (&json!("option"), Some(&json!(true))));
+    assert_eq!((&find_key(&items, "disabled-link")["k"], find_key(&items, "disabled-link").get("dis")), (&json!("link"), Some(&json!(true))));
 
     // Re-enabling clears "dis" and allows a11y_press.
     rt.update(|s, _| s.disabled = false);
@@ -287,7 +307,8 @@ fn tree_preserves_busy_treeitem_and_nested_row_action_as_sibling() {
                     .on_press(|_: &mut bool| {})
                     .child(text("main.rs").key("main-text"))
                     .child(
-                        el().key("preview")
+                        el()
+                            .key("preview")
                             .size(24.0, 24.0)
                             .role("button")
                             .label("Preview")
@@ -305,16 +326,12 @@ fn tree_preserves_busy_treeitem_and_nested_row_action_as_sibling() {
     assert_eq!((&items[tree_i]["t"], items[tree_i].get("b")), (&json!("Files"), Some(&json!(true))));
 
     let src = find_key(&items, "src");
-    assert_eq!(
-        (&src["o"], &src["t"], &src["x"], &src["l"], src.get("b"), &src["a"]),
-        (&json!("treeitem"), &json!("src"), &json!(true), &json!(1), Some(&json!(true)), &json!(tree_i))
-    );
+    assert_eq!((&src["o"], &src["t"], &src["x"], &src["l"], src.get("b"), &src["a"]),
+        (&json!("treeitem"), &json!("src"), &json!(true), &json!(1), Some(&json!(true)), &json!(tree_i)));
 
     let main = find_key(&items, "main-rs");
-    assert_eq!(
-        (&main["o"], &main["t"], &main["se"], &main["l"], &main["a"]),
-        (&json!("treeitem"), &json!("main.rs"), &json!(true), &json!(2), &json!(tree_i))
-    );
+    assert_eq!((&main["o"], &main["t"], &main["se"], &main["l"], &main["a"]),
+        (&json!("treeitem"), &json!("main.rs"), &json!(true), &json!(2), &json!(tree_i)));
 
     let preview = find_key(&items, "preview");
     assert_eq!((&preview["k"], &preview["t"], &preview["a"]), (&json!("button"), &json!("Preview"), &json!(tree_i)));
@@ -345,7 +362,8 @@ fn slider_and_spinbutton_export_range_value_text_and_focus_proxy_states() {
             .size(360.0, 260.0)
             .gap(8.0)
             .child(
-                el().key("vol")
+                el()
+                    .key("vol")
                     .role("slider")
                     .label("Volume")
                     .range_value(s.volume, 0.0, 100.0)
@@ -356,7 +374,8 @@ fn slider_and_spinbutton_export_range_value_text_and_focus_proxy_states() {
                     .size(180.0, 24.0),
             )
             .child(
-                el().key("retries")
+                el()
+                    .key("retries")
                     .role("spinbutton")
                     .label("Retries")
                     .range_value(s.retries, 1.0, 10.0)
@@ -365,14 +384,16 @@ fn slider_and_spinbutton_export_range_value_text_and_focus_proxy_states() {
                     .size(120.0, 28.0),
             )
             .child(
-                el().key("nan-slider")
+                el()
+                    .key("nan-slider")
                     .role("slider")
                     .label("Bad range")
                     .range_value(f64::NAN, 0.0, 1.0)
                     .size(120.0, 24.0),
             )
             .child(
-                el().key("sec-slider")
+                el()
+                    .key("sec-slider")
                     .role("slider")
                     .label("Secret")
                     .range_value(42.0, 0.0, 100.0)
@@ -393,56 +414,32 @@ fn slider_and_spinbutton_export_range_value_text_and_focus_proxy_states() {
     let items = items_json(&rt);
 
     let vol = find_key(&items, "vol");
-    assert_eq!(
-        (&vol["k"], &vol["o"], &vol["t"], &vol["rg"], &vol["vt"], vol.get("v"), vol.get("dis"), vol.get("b")),
-        (
-            &json!("button"),
-            &json!("slider"),
-            &json!("Volume"),
-            &json!([0.0, 100.0, 35.0]),
-            &json!("35%"),
-            None,
-            None,
-            Some(&json!(true))
-        )
-    );
+    assert_eq!((&vol["k"], &vol["o"], &vol["t"], &vol["rg"], &vol["vt"], vol.get("v"), vol.get("dis"), vol.get("b")),
+        (&json!("button"), &json!("slider"), &json!("Volume"), &json!([0.0, 100.0, 35.0]), &json!("35%"), None, None, Some(&json!(true))));
 
     let retries = find_key(&items, "retries");
-    assert_eq!(
-        (&retries["k"], &retries["o"], &retries["t"], &retries["rg"], &retries["vt"]),
-        (&json!("button"), &json!("spinbutton"), &json!("Retries"), &json!([1.0, 10.0, 3.0]), &json!("3 retries"))
-    );
+    assert_eq!((&retries["k"], &retries["o"], &retries["t"], &retries["rg"], &retries["vt"]),
+        (&json!("button"), &json!("spinbutton"), &json!("Retries"), &json!([1.0, 10.0, 3.0]), &json!("3 retries")));
 
     let nan_slider = find_key(&items, "nan-slider");
     assert_eq!(nan_slider.get("rg"), None, "non-finite range must be omitted");
 
-    assert!(
-        items.iter().all(|v| v["p"].as_str().is_none_or(|p| !p.ends_with("/sec-slider"))),
-        "secure slider must not appear in the DOM mirror"
-    );
+    assert!(items.iter().all(|v| v["p"].as_str().is_none_or(|p| !p.ends_with("/sec-slider"))),
+        "secure slider must not appear in the DOM mirror");
 
     // Focus proxy carries rg, v, dis, and b, and omits rg/v on secure controls.
     let mut mirror = A11yMirror::default();
     rt.update(|_, tx| tx.focus("vol", true));
     rt.frame(0.0);
     let f_vol: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus vol")).unwrap();
-    assert_eq!(
-        (&f_vol["o"], &f_vol["t"], &f_vol["rg"], &f_vol["v"], f_vol.get("dis"), f_vol.get("b")),
-        (&json!("slider"), &json!("Volume"), &json!([0.0, 100.0, 35.0]), &json!("35%"), None, Some(&json!(true)))
-    );
+    assert_eq!((&f_vol["o"], &f_vol["t"], &f_vol["rg"], &f_vol["v"], f_vol.get("dis"), f_vol.get("b")),
+        (&json!("slider"), &json!("Volume"), &json!([0.0, 100.0, 35.0]), &json!("35%"), None, Some(&json!(true))));
 
-    rt.update(|s, _| {
-        s.volume = 70.0;
-        s.locked = true;
-        s.busy = false;
-    });
+    rt.update(|s, _| { s.volume = 70.0; s.locked = true; s.busy = false; });
     rt.frame(0.0);
-    let f_vol2: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus vol updated")).unwrap();
-    assert_eq!(
-        (&f_vol2["rg"], &f_vol2["v"], f_vol2.get("dis"), f_vol2.get("b")),
-        (&json!([0.0, 100.0, 70.0]), &json!("70%"), Some(&json!(true)), None)
-    );
+    let f_vol2: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus vol updated")).unwrap();
+    assert_eq!((&f_vol2["rg"], &f_vol2["v"], f_vol2.get("dis"), f_vol2.get("b")),
+        (&json!([0.0, 100.0, 70.0]), &json!("70%"), Some(&json!(true)), None));
 
     rt.update(|_, tx| tx.focus("sec-slider", true));
     rt.frame(0.0);
@@ -479,22 +476,14 @@ fn live_text_updates_web_a11y_patch_snapshot_focus_and_schedule_without_commit()
         count: crate::LiveText,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(320.0, 200.0)
+        col().size(320.0, 200.0)
             .child(text("00:00").key("clock").live_text(&s.clock))
             .child(
-                col()
-                    .key("live-box")
-                    .live_region(crate::LiveRegion::Polite)
-                    .size(240.0, 30.0)
+                col().key("live-box").live_region(crate::LiveRegion::Polite).size(240.0, 30.0)
                     .child(text("idle").key("status").live_text(&s.status)),
             )
             .child(
-                row()
-                    .key("btn")
-                    .role("button")
-                    .focusable(true)
-                    .size(120.0, 30.0)
+                row().key("btn").role("button").focusable(true).size(120.0, 30.0)
                     .on_press(|_: &mut State| {})
                     .child(text("0").key("count").live_text(&s.count)),
             )
@@ -535,9 +524,7 @@ fn live_text_updates_web_a11y_patch_snapshot_focus_and_schedule_without_commit()
     );
     let patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("clock patch")).unwrap();
     let upserts = patch["u"].as_array().expect("upserts");
-    let clock_upsert = upserts
-        .iter()
-        .find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/clock")))
+    let clock_upsert = upserts.iter().find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/clock")))
         .unwrap_or_else(|| panic!("missing clock upsert: {patch}"));
     assert_eq!(clock_upsert["t"], json!("00:01"));
     assert_eq!(clock_upsert.get("lv"), None, "plain LiveText must carry no aria-live");
@@ -560,12 +547,9 @@ fn live_text_updates_web_a11y_patch_snapshot_focus_and_schedule_without_commit()
     status.set("working for 12s");
     rt.frame(3.0 / 60.0);
     assert_eq!(rt.stats.commits, commits);
-    let patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("status patch")).unwrap();
+    let patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("status patch")).unwrap();
     let upserts = patch["u"].as_array().expect("status upserts");
-    let status_upsert = upserts
-        .iter()
-        .find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/status")))
+    let status_upsert = upserts.iter().find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/status")))
         .unwrap_or_else(|| panic!("missing status upsert: {patch}"));
     assert_eq!(status_upsert["t"], json!("working for 12s"));
 
@@ -575,13 +559,10 @@ fn live_text_updates_web_a11y_patch_snapshot_focus_and_schedule_without_commit()
     assert_eq!(rt.stats.commits, commits);
     let patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("btn patch")).unwrap();
     let upserts = patch["u"].as_array().expect("btn upserts");
-    let btn_upsert = upserts
-        .iter()
-        .find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/btn")))
+    let btn_upsert = upserts.iter().find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/btn")))
         .unwrap_or_else(|| panic!("missing btn upsert: {patch}"));
     assert_eq!(btn_upsert["t"], json!("42"));
-    let f1: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut patch_mirror).expect("focus proxy update")).unwrap();
+    let f1: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut patch_mirror).expect("focus proxy update")).unwrap();
     assert_eq!(f1["t"], json!("42"));
 
     // Per-frame LiveText ticks in app mode coalesce into one off-rAF idle flush without timer churn.
@@ -604,12 +585,8 @@ fn live_text_updates_web_a11y_patch_snapshot_focus_and_schedule_without_commit()
     let idle_ev = rt.core().web_a11y_idle_event(attempt, t0 + std::time::Duration::from_millis(20));
     let eff3: Vec<_> = crate::runtime::web_a11y::schedule::step(&mut seq, &mut sched, idle_ev).into_iter().collect();
     assert_eq!(eff3, vec![crate::runtime::web_a11y::schedule::ScheduleEffect::FlushNow]);
-    let coalesced: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("coalesced patch")).unwrap();
-    let coalesced_clock = coalesced["u"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let coalesced: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("coalesced patch")).unwrap();
+    let coalesced_clock = coalesced["u"].as_array().unwrap().iter()
         .find(|v| v["p"].as_str().is_some_and(|p| p.ends_with("/clock")))
         .unwrap_or_else(|| panic!("missing coalesced clock upsert: {coalesced}"));
     assert_eq!(coalesced_clock["t"], json!("00:03"));
@@ -636,7 +613,11 @@ fn rtl_root_emits_dir_only_on_flips_and_logical_text_alignment() {
             .child(text("نهاية").key("rtl-end").align(Align::End))
             // Unmirrored intermediate container flips direction: its text child must still
             // emit explicit dir relative to the mirror root.
-            .child(col().dir(Direction::Ltr).child(text("README.md").key("ltr-island").align(Align::Start)))
+            .child(
+                col()
+                    .dir(Direction::Ltr)
+                    .child(text("README.md").key("ltr-island").align(Align::Start)),
+            )
             // Mirrored container flips to LTR; its LTR child inherits, while its inner RTL
             // child flips back to rtl.
             .child(
@@ -646,7 +627,14 @@ fn rtl_root_emits_dir_only_on_flips_and_logical_text_alignment() {
                     .label("Commands")
                     .dir(Direction::Ltr)
                     .size(200.0, 32.0)
-                    .child(el().key("run-btn").role("button").label("Run").size(60.0, 28.0).on_press(|_: &mut bool| {}))
+                    .child(
+                        el()
+                            .key("run-btn")
+                            .role("button")
+                            .label("Run")
+                            .size(60.0, 28.0)
+                            .on_press(|_: &mut bool| {}),
+                    )
                     .child(text("إرسال").key("inner-rtl").dir(Direction::Rtl)),
             )
             // Direction::Auto resolves from the first strong character.
@@ -657,7 +645,9 @@ fn rtl_root_emits_dir_only_on_flips_and_logical_text_alignment() {
     rt.frame(0.0);
 
     let mut mirror = A11yMirror::default();
-    let first: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("initial RTL patch")).unwrap();
+    let first: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("initial RTL patch"),
+    ).unwrap();
     assert_eq!(first["dir"], "rtl");
     assert_eq!(first.get("lang"), None, "lang must be omitted when no language is set");
     assert!(rt.core().web_a11y_patch(&mut mirror).is_none(), "idle frame emits no patch");
@@ -683,7 +673,9 @@ fn rtl_root_emits_dir_only_on_flips_and_logical_text_alignment() {
     // Flipping the root back to LTR updates root dir and clears redundant child dir attributes.
     rt.update(|rtl, _| *rtl = false);
     rt.frame(0.0);
-    let flipped: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("LTR flip patch")).unwrap();
+    let flipped: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("LTR flip patch"),
+    ).unwrap();
     assert_eq!(flipped["dir"], "ltr");
     let items_ltr = items_json(&rt);
     assert_eq!(find_key(&items_ltr, "ltr-island").get("dir"), None);
@@ -701,7 +693,9 @@ fn root_lang_tracks_active_text_system_language_and_clears_cleanly() {
     rt.frame(0.0);
     let mut mirror = A11yMirror::default();
 
-    let initial: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("initial patch")).unwrap();
+    let initial: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("initial patch"),
+    ).unwrap();
     assert_eq!(initial["dir"], "ltr");
     assert_eq!(initial.get("lang"), None);
     assert!(rt.core().web_a11y_patch(&mut mirror).is_none());
@@ -709,7 +703,9 @@ fn root_lang_tracks_active_text_system_language_and_clears_cleanly() {
     // Setting language on the text system triggers a compact root-only lang patch.
     let ar = parley::fontique::Language::parse("ar-EG").ok();
     rt.core_mut().text.set_language(ar);
-    let set_ar: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("lang set patch")).unwrap();
+    let set_ar: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("lang set patch"),
+    ).unwrap();
     assert_eq!(set_ar["lang"], "ar-EG");
     assert_eq!(set_ar.get("dir"), None, "unchanged root dir is omitted");
     assert_eq!(set_ar.get("u"), None, "unchanged items are omitted");
@@ -718,14 +714,16 @@ fn root_lang_tracks_active_text_system_language_and_clears_cleanly() {
     // Changing language emits only the new BCP 47 tag.
     let he = parley::fontique::Language::parse("he-IL").ok();
     rt.core_mut().text.set_language(he);
-    let set_he: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("lang change patch")).unwrap();
+    let set_he: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("lang change patch"),
+    ).unwrap();
     assert_eq!(set_he["lang"], "he-IL");
 
     // Clearing language emits empty string so bridge.js removes the lang attribute.
     rt.core_mut().text.set_language(None);
-    let cleared: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("lang clear patch")).unwrap();
+    let cleared: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("lang clear patch"),
+    ).unwrap();
     assert_eq!(cleared["lang"], "");
     assert!(rt.core().web_a11y_patch(&mut mirror).is_none());
 }
@@ -766,70 +764,40 @@ fn unfocused_text_inputs_areas_and_passwords_mirror_states_omit_secrets_and_hide
 
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         let ph = Color::WHITE;
-        col()
-            .role("main")
-            .size(400.0, 500.0)
+        col().role("main").size(400.0, 500.0)
             .child(
-                text_input(&s.name, crate::tok::type_::BODY)
-                    .key("name")
-                    .single_line()
-                    .label("Name")
-                    .placeholder("Your name", ph)
-                    .required(true)
-                    .size(240.0, 32.0)
+                text_input(&s.name, crate::tok::type_::BODY).key("name").single_line()
+                    .label("Name").placeholder("Your name", ph).required(true).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.name),
             )
             .child(
-                text_input(&s.reason, crate::tok::type_::BODY)
-                    .key("reason")
-                    .label("Reason")
-                    .placeholder("Explain why", ph)
-                    .size(240.0, 72.0)
+                text_input(&s.reason, crate::tok::type_::BODY).key("reason")
+                    .label("Reason").placeholder("Explain why", ph).size(240.0, 72.0)
                     .on_edit(|s: &mut Form| &mut s.reason),
             )
             .child(
-                text_input(&s.pw, crate::tok::type_::BODY)
-                    .key("pw")
-                    .single_line()
-                    .label("Password")
-                    .placeholder("Enter password", ph)
-                    .required(true)
-                    .size(240.0, 32.0)
+                text_input(&s.pw, crate::tok::type_::BODY).key("pw").single_line()
+                    .label("Password").placeholder("Enter password", ph).required(true).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.pw),
             )
             .child(
-                text_input(&s.placeholder_only, crate::tok::type_::BODY)
-                    .key("phonly")
-                    .single_line()
-                    .placeholder("Search query", ph)
-                    .size(240.0, 32.0)
+                text_input(&s.placeholder_only, crate::tok::type_::BODY).key("phonly").single_line()
+                    .placeholder("Search query", ph).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.placeholder_only),
             )
             .child(
-                text_input(&s.ro, crate::tok::type_::BODY)
-                    .key("ro")
-                    .single_line()
-                    .label("Token")
-                    .read_only(true)
-                    .size(240.0, 32.0)
+                text_input(&s.ro, crate::tok::type_::BODY).key("ro").single_line()
+                    .label("Token").read_only(true).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.ro),
             )
             .child(
-                text_input(&s.dis, crate::tok::type_::BODY)
-                    .key("dis")
-                    .single_line()
-                    .label("Locked")
-                    .disabled(true)
-                    .size(240.0, 32.0)
+                text_input(&s.dis, crate::tok::type_::BODY).key("dis").single_line()
+                    .label("Locked").disabled(true).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.dis),
             )
             .child(
-                text_input(&s.bad, crate::tok::type_::BODY)
-                    .key("bad")
-                    .single_line()
-                    .label("Email")
-                    .invalid(true)
-                    .size(240.0, 32.0)
+                text_input(&s.bad, crate::tok::type_::BODY).key("bad").single_line()
+                    .label("Email").invalid(true).size(240.0, 32.0)
                     .on_edit(|s: &mut Form| &mut s.bad),
             )
     }
@@ -852,51 +820,20 @@ fn unfocused_text_inputs_areas_and_passwords_mirror_states_omit_secrets_and_hide
 
     let items = items_json(&rt);
     let name = find_key(&items, "name");
-    assert_eq!(
-        (&name["k"], &name["o"], &name["t"], &name["v"], name.get("ml"), name.get("rq"), name.get("ph")),
-        (
-            &json!("textbox"),
-            &json!("textbox"),
-            &json!("Name"),
-            &json!("Ada"),
-            None,
-            Some(&json!(true)),
-            Some(&json!("Your name"))
-        )
-    );
+    assert_eq!((&name["k"], &name["o"], &name["t"], &name["v"], name.get("ml"), name.get("rq"), name.get("ph")),
+        (&json!("textbox"), &json!("textbox"), &json!("Name"), &json!("Ada"), None, Some(&json!(true)), Some(&json!("Your name"))));
 
     let reason = find_key(&items, "reason");
-    assert_eq!(
-        (&reason["k"], &reason["o"], &reason["t"], &reason["v"], reason.get("ml"), reason.get("ph")),
-        (
-            &json!("textbox"),
-            &json!("textbox"),
-            &json!("Reason"),
-            &json!("Line 1\nLine 2"),
-            Some(&json!(true)),
-            Some(&json!("Explain why"))
-        )
-    );
+    assert_eq!((&reason["k"], &reason["o"], &reason["t"], &reason["v"], reason.get("ml"), reason.get("ph")),
+        (&json!("textbox"), &json!("textbox"), &json!("Reason"), &json!("Line 1\nLine 2"), Some(&json!(true)), Some(&json!("Explain why"))));
 
     let pw = find_key(&items, "pw");
-    assert_eq!(
-        (&pw["k"], &pw["o"], &pw["t"], pw.get("v"), pw.get("ml"), pw.get("rq"), pw.get("ph")),
-        (
-            &json!("textbox"),
-            &json!("textbox"),
-            &json!("Password"),
-            None,
-            None,
-            Some(&json!(true)),
-            Some(&json!("Enter password"))
-        )
-    );
+    assert_eq!((&pw["k"], &pw["o"], &pw["t"], pw.get("v"), pw.get("ml"), pw.get("rq"), pw.get("ph")),
+        (&json!("textbox"), &json!("textbox"), &json!("Password"), None, None, Some(&json!(true)), Some(&json!("Enter password"))));
 
     let phonly = find_key(&items, "phonly");
-    assert_eq!(
-        (&phonly["k"], &phonly["o"], &phonly["t"], phonly.get("ph")),
-        (&json!("textbox"), &json!("textbox"), &json!("Search query"), Some(&json!("Search query")))
-    );
+    assert_eq!((&phonly["k"], &phonly["o"], &phonly["t"], phonly.get("ph")),
+        (&json!("textbox"), &json!("textbox"), &json!("Search query"), Some(&json!("Search query"))));
 
     let ro = find_key(&items, "ro");
     assert_eq!((ro.get("ro"), ro.get("v")), (Some(&json!(true)), Some(&json!("fixed"))));
@@ -916,21 +853,14 @@ fn unfocused_text_inputs_areas_and_passwords_mirror_states_omit_secrets_and_hide
     assert!(rt.core_mut().web_a11y_action(&json!({ "kind": "a11y_press", "path": reason["p"] })));
     rt.frame(0.0);
     assert!(rt.state.reason.focused, "a11y_press on mirrored textbox focuses the field");
-    let patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("focus hides mirror textbox")).unwrap();
-    assert!(
-        patch["d"]
-            .as_array()
-            .is_some_and(|d| d.iter().any(|k| k == &json!(format!("div:{}", reason["p"].as_str().unwrap())))),
-        "focused textbox is deleted from [data-rune-a11y] patch: {patch}"
-    );
+    let patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("focus hides mirror textbox")).unwrap();
+    assert!(patch["d"].as_array().is_some_and(|d| d.iter().any(|k| k == &json!(format!("div:{}", reason["p"].as_str().unwrap())))),
+        "focused textbox is deleted from [data-rune-a11y] patch: {patch}");
     let after_focus = items_json(&rt);
     assert!(after_focus.iter().all(|v| v["p"] != reason["p"]), "focused field omitted from mirror");
     let focus_item: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus proxy")).unwrap();
-    assert_eq!(
-        (&focus_item["o"], &focus_item["t"], focus_item.get("ml"), focus_item.get("ph")),
-        (&json!("textbox"), &json!("Reason"), Some(&json!(true)), Some(&json!("Explain why")))
-    );
+    assert_eq!((&focus_item["o"], &focus_item["t"], focus_item.get("ml"), focus_item.get("ph")),
+        (&json!("textbox"), &json!("Reason"), Some(&json!(true)), Some(&json!("Explain why"))));
 
     // Focusing password field emits sec:true with zero secret leakage and restores Reason to mirror.
     assert!(rt.core_mut().web_a11y_action(&json!({ "kind": "a11y_press", "path": pw["p"] })));
@@ -939,10 +869,8 @@ fn unfocused_text_inputs_areas_and_passwords_mirror_states_omit_secrets_and_hide
     let pw_focus_str = rt.core().web_a11y_focus(&mut mirror).expect("password focus item").to_owned();
     assert!(!pw_focus_str.contains("hunter2secret") && !pw_focus_str.contains('•'));
     let pw_focus: Value = serde_json::from_str(&pw_focus_str).unwrap();
-    assert_eq!(
-        (&pw_focus["o"], &pw_focus["t"], pw_focus.get("sec"), pw_focus.get("v"), pw_focus.get("rq")),
-        (&json!("textbox"), &json!("Password"), Some(&json!(true)), None, Some(&json!(true)))
-    );
+    assert_eq!((&pw_focus["o"], &pw_focus["t"], pw_focus.get("sec"), pw_focus.get("v"), pw_focus.get("rq")),
+        (&json!("textbox"), &json!("Password"), Some(&json!(true)), None, Some(&json!(true))));
     let after_pw = items_json(&rt);
     assert!(after_pw.iter().all(|v| v["p"] != pw["p"]), "focused password omitted from mirror");
     assert!(after_pw.iter().any(|v| v["p"] == reason["p"]), "previously focused Reason returns to mirror");
@@ -956,9 +884,7 @@ fn secure_editable_combobox_strips_combobox_metadata_suggestions_and_focus_deleg
         secret: TextEdit,
     }
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        col()
-            .role("main")
-            .size(400.0, 240.0)
+        col().role("main").size(400.0, 240.0)
             .child(
                 text_input(&s.secret, crate::tok::type_::BODY)
                     .single_line()
@@ -977,18 +903,18 @@ fn secure_editable_combobox_strips_combobox_metadata_suggestions_and_focus_deleg
                     .on_edit(|s: &mut Scene| &mut s.secret),
             )
             .child(
-                col().key("sec-list").role("listbox").label("Secret suggestions").secure().child(
-                    el().key("sec-opt")
-                        .role("option")
-                        .label("hunter2-completion")
-                        .size(200.0, 24.0)
-                        .child(crate::text("hunter2-completion")),
-                ),
+                col().key("sec-list").role("listbox").label("Secret suggestions").secure()
+                    .child(el().key("sec-opt").role("option").label("hunter2-completion").size(200.0, 24.0)
+                        .child(crate::text("hunter2-completion"))),
             )
     }
 
-    let mut rt =
-        Runtime::new(Scene { secret: TextEdit::new("hunter2").secure() }, view, (400.0, 240.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Scene { secret: TextEdit::new("hunter2").secure() },
+        view,
+        (400.0, 240.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
 
     // 1. Unfocused: mirrored as a plain secure textbox (name + states + placeholder), never as a

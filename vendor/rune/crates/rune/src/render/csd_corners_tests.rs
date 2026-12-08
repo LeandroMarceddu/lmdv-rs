@@ -20,7 +20,10 @@ fn cleared_with(gpu: &Gpu, size: (u32, u32), radius: f32, format: wgpu::TextureF
                 view: &target.view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::RED), store: wgpu::StoreOp::Store },
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                    store: wgpu::StoreOp::Store,
+                },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -133,8 +136,7 @@ fn both_target_views_fade_the_corners() {
         let across = at(&pixels, size.0, (1, 28));
         assert!(across[3] > 0 && across[3] < 255, "{format:?}: the arc's edge fades ({across:?})");
         let coverage = across[3] as f32 / 255.;
-        let want =
-            if format.is_srgb() { (crate::color::srgb_encode(coverage) * 255.).round() as u8 } else { across[3] };
+        let want = if format.is_srgb() { (crate::color::srgb_encode(coverage) * 255.).round() as u8 } else { across[3] };
         assert!(
             across[0].abs_diff(want) <= 2,
             "{format:?}: the faded red is {} where the coverage says {want}",

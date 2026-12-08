@@ -1,7 +1,7 @@
 //! Tests for `App::on_field_menu`, `FieldMenuRequest`, and `Tx::resolve_field_menu`.
 use crate::{
-    App, AppSpec, Cx, El, Env, FieldMenuRequest, Key, KeyEvent, Mods, OverlayOptions, OverlaySpec, PopupEntry, Runtime,
-    TextEdit, TextStyle, Tx, col, el, text_input,
+    App, AppSpec, Cx, El, Env, FieldMenuRequest, Key, KeyEvent, Mods, OverlayOptions, OverlaySpec,
+    PopupEntry, Runtime, TextEdit, TextStyle, Tx, col, el, text_input,
 };
 
 struct State {
@@ -128,19 +128,11 @@ fn fallback_delivers_field_menu_request_and_resolves_copy_cut_paste_select_all_a
     assert!(req.point().y >= 30.0, "keyboard menu anchors at field bottom-left: {:?}", req.point());
 
     // Inspect items via PopupMenu::entries().
-    let ids: Vec<&str> = req
-        .menu()
-        .entries()
-        .iter()
-        .filter_map(|e| match e {
-            PopupEntry::Item(i) => Some(i.id()),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        ids.contains(&"cut") && ids.contains(&"copy") && ids.contains(&"paste") && ids.contains(&"spellcheck"),
-        "entries: {ids:?}"
-    );
+    let ids: Vec<&str> = req.menu().entries().iter().filter_map(|e| match e {
+        PopupEntry::Item(i) => Some(i.id()),
+        _ => None,
+    }).collect();
+    assert!(ids.contains(&"cut") && ids.contains(&"copy") && ids.contains(&"paste") && ids.contains(&"spellcheck"), "entries: {ids:?}");
     assert!(req.menu().find("copy").unwrap().is_enabled());
     assert!(req.menu().find("cut").unwrap().is_enabled());
     assert_eq!(req.clone().into_menu(), *req.menu());
@@ -327,13 +319,17 @@ fn disabled_and_aria_disabled_text_inputs_with_on_edit_are_not_secondary_targets
                     ),
             )
             .child(
-                col().key("disabled-ancestor").disabled(true).size(200.0, 28.0).child(
-                    text_input(&s.ancestor_disabled, st)
-                        .key("under-disabled-ancestor")
-                        .label("Under disabled ancestor")
-                        .on_edit(|s: &mut Case| &mut s.ancestor_disabled)
-                        .size(200.0, 28.0),
-                ),
+                col()
+                    .key("disabled-ancestor")
+                    .disabled(true)
+                    .size(200.0, 28.0)
+                    .child(
+                        text_input(&s.ancestor_disabled, st)
+                            .key("under-disabled-ancestor")
+                            .label("Under disabled ancestor")
+                            .on_edit(|s: &mut Case| &mut s.ancestor_disabled)
+                            .size(200.0, 28.0),
+                    ),
             )
             .child(
                 text_input(&s.aria_edit, st)
@@ -413,21 +409,16 @@ fn disabled_and_aria_disabled_text_inputs_with_on_edit_are_not_secondary_targets
     rt.frame(0.6);
     rt.touch(1, crate::TouchPhase::Ended, dx, dy, 0.6);
     rt.frame(0.0);
-    assert!(
-        rt.state.requests.is_empty() && rt.popup_menu().is_none(),
-        "touch long-press on disabled input opens no menu"
-    );
+    assert!(rt.state.requests.is_empty() && rt.popup_menu().is_none(), "touch long-press on disabled input opens no menu");
 
     // 3. Disabled and aria_disabled inputs inside an enabled ancestor fall through to the ancestor.
-    for (field_key, expected_ancestor) in
-        [("disabled-in-ancestor", "enabled-ancestor"), ("aria-disabled-custom", "aria-ancestor")]
-    {
+    for (field_key, expected_ancestor) in [
+        ("disabled-in-ancestor", "enabled-ancestor"),
+        ("aria-disabled-custom", "aria-ancestor"),
+    ] {
         let (x, y) = rt.find(field_key).expect(field_key);
         let target = rt.core().secondary_target(x, y).expect("ancestor target");
-        assert!(
-            target.ends_with(expected_ancestor),
-            "{field_key} should fall through to {expected_ancestor}, got {target}"
-        );
+        assert!(target.ends_with(expected_ancestor), "{field_key} should fall through to {expected_ancestor}, got {target}");
         let claim = rclick(&mut rt, x, y);
         assert_eq!(claim, "app");
         assert_eq!(rt.state.ancestor_secondary.last(), Some(&expected_ancestor));
@@ -447,10 +438,7 @@ fn disabled_and_aria_disabled_text_inputs_with_on_edit_are_not_secondary_targets
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.key(KeyEvent { key: Key::Function(10), mods: Mods { shift: true, ..Mods::default() } });
     rt.frame(0.0);
-    assert!(
-        rt.state.requests.is_empty() && rt.popup_menu().is_none(),
-        "ContextMenu/Shift+F10 on aria_disabled opens no field menu"
-    );
+    assert!(rt.state.requests.is_empty() && rt.popup_menu().is_none(), "ContextMenu/Shift+F10 on aria_disabled opens no field menu");
 
     let anc_before = rt.state.ancestor_secondary.len();
     rt.update(|s, _| {
@@ -460,15 +448,8 @@ fn disabled_and_aria_disabled_text_inputs_with_on_edit_are_not_secondary_targets
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
-    assert!(
-        rt.state.field_secondary.is_empty(),
-        "ContextMenu on aria_disabled must not run its own on_secondary_press"
-    );
-    assert_eq!(
-        rt.state.ancestor_secondary.len(),
-        anc_before + 1,
-        "ContextMenu on aria_disabled falls through to enabled ancestor"
-    );
+    assert!(rt.state.field_secondary.is_empty(), "ContextMenu on aria_disabled must not run its own on_secondary_press");
+    assert_eq!(rt.state.ancestor_secondary.len(), anc_before + 1, "ContextMenu on aria_disabled falls through to enabled ancestor");
     assert_eq!(rt.state.ancestor_secondary.last(), Some(&"aria-ancestor"));
 
     // 6. A read-only input is not disabled and remains a secondary target.
@@ -565,10 +546,7 @@ fn modal_menu_resolve_field_menu_refocuses_and_runs_cut_copy_paste_select_all_an
     };
 
     // Open field menu via ContextMenu key -> mounts modal menu.
-    rt.update(|s, _| {
-        s.edit.focused = true;
-        s.edit.set_selection(0, 5);
-    });
+    rt.update(|s, _| { s.edit.focused = true; s.edit.set_selection(0, 5); });
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
@@ -621,22 +599,12 @@ fn modal_menu_resolve_field_menu_refocuses_and_runs_cut_copy_paste_select_all_an
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
     assert!(rt.core().active_modal().is_some());
-    rt.update(|s, tx| {
-        s.menu = None;
-        tx.resolve_field_menu(Some("copy"));
-    });
+    rt.update(|s, tx| { s.menu = None; tx.resolve_field_menu(Some("copy")); });
     rt.frame(0.0);
-    assert_eq!(
-        board.content().as_ref().map(|c| c.text()),
-        Some("hello"),
-        "update closing modal + resolve_field_menu works"
-    );
+    assert_eq!(board.content().as_ref().map(|c| c.text()), Some("hello"), "update closing modal + resolve_field_menu works");
 
     // 7. If the handler leaves the modal open, the action does not fire behind the active modal.
-    rt.update(|s, _| {
-        s.edit.set_selection(0, 5);
-        s.keep_open = true;
-    });
+    rt.update(|s, _| { s.edit.set_selection(0, 5); s.keep_open = true; });
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
@@ -675,13 +643,15 @@ fn dismiss_repost_onto_second_field_does_not_clobber_new_field_menu() {
                     .size(200.0, 32.0),
             );
         if let Some(req) = &s.menu {
-            let mut surface = col().key("field-menu").role("menu").focus_group().absolute(220.0, 120.0).modal_tx(
-                true,
-                |s: &mut TwoFields, tx: &mut Tx| {
+            let mut surface = col()
+                .key("field-menu")
+                .role("menu")
+                .focus_group()
+                .absolute(220.0, 120.0)
+                .modal_tx(true, |s: &mut TwoFields, tx: &mut Tx| {
                     s.menu = None;
                     tx.resolve_field_menu(None);
-                },
-            );
+                });
             for entry in req.menu().entries() {
                 if let PopupEntry::Item(item) = entry {
                     let id = item.id().to_owned();
@@ -710,7 +680,12 @@ fn dismiss_repost_onto_second_field_does_not_clobber_new_field_menu() {
     let spec = AppSpec::new(
         "repost-field-menu",
         (400.0, 300.0),
-        || TwoFields { a: TextEdit::new("alpha"), b: TextEdit::new("bravo"), menu: None, opened_keys: Vec::new() },
+        || TwoFields {
+            a: TextEdit::new("alpha"),
+            b: TextEdit::new("bravo"),
+            menu: None,
+            opened_keys: Vec::new(),
+        },
         two_view,
     );
     let mut rt = App::new(spec)
@@ -780,7 +755,8 @@ fn el_field_menu_extends_native_and_fallback_menus_and_dispatches_custom_vs_buil
                 .field_menu(
                     |s: &mut CustomState, ctx, menu| {
                         s.built.push(ctx.clone());
-                        menu.separator().item(PopupItem::new("app:upper", "UPPERCASE"))
+                        menu.separator()
+                            .item(PopupItem::new("app:upper", "UPPERCASE"))
                     },
                     |s: &mut CustomState, id, ctx, _| {
                         s.picked.push((id.to_owned(), ctx.hit_offset()));
@@ -800,7 +776,12 @@ fn el_field_menu_extends_native_and_fallback_menus_and_dispatches_custom_vs_buil
     //    dispatches custom pick, and keeps built-in Copy working without calling on_pick.
     let board = crate::clipboard::memory();
     let mut rt = Runtime::new(
-        CustomState { edit: TextEdit::new("hello world"), built: Vec::new(), picked: Vec::new(), fallback: None },
+        CustomState {
+            edit: TextEdit::new("hello world"),
+            built: Vec::new(),
+            picked: Vec::new(),
+            fallback: None,
+        },
         view,
         (300.0, 120.0),
         Env::new(true, 1.0),
@@ -823,14 +804,10 @@ fn el_field_menu_extends_native_and_fallback_menus_and_dispatches_custom_vs_buil
     assert!(ctx.hit_offset().is_some(), "pointer right-click provides hit_offset");
     assert_eq!(ctx.selection(), (0, 5));
     let opened = rt.popup_menu().expect("native popup menu opened");
-    let ids: Vec<&str> = opened
-        .entries()
-        .iter()
-        .filter_map(|e| match e {
-            PopupEntry::Item(i) => Some(i.id()),
-            _ => None,
-        })
-        .collect();
+    let ids: Vec<&str> = opened.entries().iter().filter_map(|e| match e {
+        PopupEntry::Item(i) => Some(i.id()),
+        _ => None,
+    }).collect();
     assert!(ids.contains(&"copy") && ids.contains(&"app:upper"), "menu keeps built-ins + custom item: {ids:?}");
 
     // Pick built-in "copy" -> copies "hello", does NOT invoke custom on_pick.
@@ -852,7 +829,12 @@ fn el_field_menu_extends_native_and_fallback_menus_and_dispatches_custom_vs_buil
     let app = App::new(AppSpec::new(
         "custom-fm-fallback",
         (300.0, 120.0),
-        || CustomState { edit: TextEdit::new("abc"), built: Vec::new(), picked: Vec::new(), fallback: None },
+        || CustomState {
+            edit: TextEdit::new("abc"),
+            built: Vec::new(),
+            picked: Vec::new(),
+            fallback: None,
+        },
         view,
     ))
     .on_field_menu(|s: &mut CustomState, req, _| s.fallback = Some(req));
@@ -877,4 +859,39 @@ fn el_field_menu_extends_native_and_fallback_menus_and_dispatches_custom_vs_buil
     assert_eq!(crate::spell::misspelled_at("", 0), None);
     let _suggestions: Vec<String> = crate::spell::suggest("teh");
     crate::spell::learn("rune_test_nonexistent_word_xyz");
+}
+
+#[test]
+fn in_window_popup_menus_enables_on_field_menu_on_native_platforms_without_test_seam() {
+    let board = crate::clipboard::memory();
+    let spec = AppSpec::new("field-menu-opt-in", (400.0, 300.0), State::default, view);
+    let mut rt = App::new(spec)
+        .in_window_popup_menus(true)
+        .on_field_menu(|s: &mut State, req: FieldMenuRequest, _| s.requests.push(req))
+        .headless_runtime((400.0, 300.0), Env::new(true, 1.0));
+    rt.use_clipboard(&board);
+    rt.frame(0.0);
+
+    rt.update(|s, _| {
+        s.edit.focused = true;
+        s.edit.set_selection(0, 5);
+    });
+    rt.frame(0.0);
+
+    rt.key(KeyEvent::from(Key::ContextMenu));
+    rt.frame(0.0);
+    assert!(rt.popup_menu().is_none(), "in_window_popup_menus(true) routes field menu to on_field_menu instead of native queue");
+    assert_eq!(rt.state.requests.len(), 1);
+    rt.update(|_, tx| tx.resolve_field_menu(Some("copy")));
+    rt.frame(0.0);
+    assert_eq!(board.content().unwrap().text(), "hello");
+
+    // Flipping back to false restores native routing on popup_menu_supported() platforms.
+    if crate::popup_menu_supported() {
+        rt.set_in_window_popup_menus(false);
+        rt.key(KeyEvent::from(Key::ContextMenu));
+        rt.frame(0.0);
+        assert_eq!(rt.state.requests.len(), 1, "in_window_popup_menus(false) restores native field menu");
+        assert!(rt.popup_menu().is_some());
+    }
 }

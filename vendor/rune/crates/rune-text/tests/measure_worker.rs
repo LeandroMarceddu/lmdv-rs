@@ -26,8 +26,11 @@ fn worker_thread_inherits_fonts_and_follows_set_families() {
     let main_epoch = font_epoch();
 
     // A worker thread that never builds a TextSystem inherits the process-wide fonts and families.
-    let (worker_before, worker_epoch_before) =
-        std::thread::spawn(move || (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())).join().unwrap();
+    let (worker_before, worker_epoch_before) = std::thread::spawn(move || {
+        (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())
+    })
+    .join()
+    .unwrap();
     assert_eq!(worker_before, inter_w, "worker thread inherits TextSystem::new fonts and families");
     assert_ne!(worker_epoch_before, 0);
     assert_ne!(worker_epoch_before, main_epoch, "main thread's own epoch is scoped separately from the global epoch");
@@ -38,8 +41,11 @@ fn worker_thread_inherits_fonts_and_follows_set_families() {
     assert_ne!(plex_w, inter_w, "IBM Plex Mono measures wider than proportional Inter");
     assert_ne!(font_epoch(), main_epoch);
 
-    let (worker_after, worker_epoch_after) =
-        std::thread::spawn(move || (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())).join().unwrap();
+    let (worker_after, worker_epoch_after) = std::thread::spawn(move || {
+        (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())
+    })
+    .join()
+    .unwrap();
     assert_eq!(worker_after, plex_w, "worker thread follows set_families");
     assert_ne!(worker_epoch_after, worker_epoch_before, "worker thread sees updated global font_epoch");
 
@@ -48,8 +54,11 @@ fn worker_thread_inherits_fonts_and_follows_set_families() {
         let _g = with_fonts(&[INTER], ("Inter", "Inter"));
         let mut guarded = TextSystem::default();
         guarded.set_families("Inter", "Inter");
-        let (worker_guarded, worker_epoch_guarded) =
-            std::thread::spawn(move || (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())).join().unwrap();
+        let (worker_guarded, worker_epoch_guarded) = std::thread::spawn(move || {
+            (measure("iiiiiiiiii", &[], mono, None).0, font_epoch())
+        })
+        .join()
+        .unwrap();
         assert_eq!(worker_guarded, plex_w, "guarded notes must not change worker thread measure");
         assert_eq!(worker_epoch_guarded, worker_epoch_after, "guarded notes must not change global font_epoch");
     }

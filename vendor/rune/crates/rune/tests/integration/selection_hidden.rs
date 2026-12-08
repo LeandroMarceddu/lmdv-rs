@@ -12,20 +12,12 @@ struct S {
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
-    let folded = col()
-        .key("folded")
-        .w_full()
-        .h(0.0)
-        .clip_rounded(0.0)
+    let folded = col().key("folded").w_full().h(0.0).clip_rounded(0.0)
         .child(t("hidden earlier note one", "h0"))
         .child(t("hidden earlier note two", "h1"))
         .child(t("hidden earlier note three", "h2"));
     col().w_full().h_full().padding(10.0).child(
-        col()
-            .key("page")
-            .w(400.0)
-            .scale(s.zoom)
-            .selection_group(true)
+        col().key("page").w(400.0).scale(s.zoom).selection_group(true)
             .child(folded)
             .child(t("first line above", "a"))
             .child(t(SEEN, "seen"))
@@ -55,10 +47,7 @@ fn drag_in_seen(zoom: f32) -> Option<String> {
 fn a_drag_skips_text_clipped_out_of_sight() {
     for zoom in [1.0, 1.3] {
         let sel = drag_in_seen(zoom).expect("the drag selects");
-        assert!(
-            !sel.contains("hidden") && !sel.contains('\n') && SEEN.contains(sel.as_str()),
-            "at {zoom}: only the words dragged over: {sel:?}"
-        );
+        assert!(!sel.contains("hidden") && !sel.contains('\n') && SEEN.contains(sel.as_str()), "at {zoom}: only the words dragged over: {sel:?}");
     }
 }
 
@@ -68,10 +57,7 @@ fn partly_folded(_: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
     col().w_full().h_full().padding(10.0).child(
-        col()
-            .key("page")
-            .w(400.0)
-            .selection_group(true)
+        col().key("page").w(400.0).selection_group(true)
             .child(col().key("fold").w_full().h(40.0).clip_rounded(0.0).child(t(LONG, "long").wrap()))
             .child(t("first line above", "a"))
             .child(t(SEEN, "seen"))
@@ -85,12 +71,7 @@ fn a_drag_skips_the_hidden_lines_of_partly_clipped_text() {
     rt.frame(0.0);
     let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("seen")).unwrap();
     let long = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("long")).unwrap();
-    assert!(
-        long.rect[1] + long.rect[3] > e.rect[1] + e.rect[3],
-        "the folded text runs on under the words: {:?} {:?}",
-        long.rect,
-        e.rect
-    );
+    assert!(long.rect[1] + long.rect[3] > e.rect[1] + e.rect[3], "the folded text runs on under the words: {:?} {:?}", long.rect, e.rect);
     let y = e.rect[1] + e.rect[3] / 2.0;
     let (x0, x1) = (e.rect[0] + e.rect[2] * 0.2, e.rect[0] + e.rect[2] * 0.5);
     rt.pointer_move(x0, y);
@@ -106,16 +87,16 @@ fn a_drag_skips_the_hidden_lines_of_partly_clipped_text() {
     assert!(!sel.contains('\n') && SEEN.contains(sel.as_str()), "only the words dragged over: {sel:?}");
 }
 
+
 #[test]
 fn truncate_fade_clips_and_fades_selection_and_marks_to_box() {
     use rune::render::{KIND_GLYPH, KIND_RECT, unpack_fade};
-    use rune::{Color, Key, KeyEvent, Mods, Span, TextMark, rich, row};
+    use rune::{Color, Key, KeyEvent, Mods, Span, TextMark, row, rich};
 
     let hl = rune::color::hex("#3080ff").unwrap().alpha(0.35);
     let bg = rune::color::hex("#222222").unwrap();
     let pill = rune::color::hex("#e6339a").unwrap();
-    let msg =
-        "Upstream request failed: [service_unavailable] model is currently experiencing high demand, spikes in traffic";
+    let msg = "Upstream request failed: [service_unavailable] model is currently experiencing high demand, spikes in traffic";
 
     struct FadeState {
         msg: &'static str,
@@ -167,12 +148,11 @@ fn truncate_fade_clips_and_fades_selection_and_marks_to_box() {
     let want_pill = pill.premul(1.0);
     let approx = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
 
-    let sel_insts: Vec<_> =
-        rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && approx(i.fill, want_hl)).collect();
+    let sel_insts: Vec<_> = rt.instances.iter()
+        .filter(|i| i.params[1] == KIND_RECT && approx(i.fill, want_hl))
+        .collect();
     assert!(!sel_insts.is_empty(), "selection highlight must paint for visible part");
-    let glyph_fade = rt
-        .instances
-        .iter()
+    let glyph_fade = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_GLYPH)
         .map(|i| unpack_fade(i.fade).0[2])
         .fold(0.0_f32, f32::max);
@@ -201,9 +181,7 @@ fn truncate_fade_clips_and_fades_selection_and_marks_to_box() {
     }
 
     // The element's own background fill must NOT inherit the text-only truncate_fade fade.
-    let bg_inst = rt
-        .instances
-        .iter()
+    let bg_inst = rt.instances.iter()
         .find(|i| i.params[1] == KIND_RECT && approx(i.fill, want_bg))
         .expect("element background fill must paint");
     assert_eq!(unpack_fade(bg_inst.fade).0[2], 0.0, "box fill stays unfaded");
@@ -213,8 +191,9 @@ fn truncate_fade_clips_and_fades_selection_and_marks_to_box() {
     rt.update(move |s, _| s.mark_path = Some(err_path));
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(2.0 / 60.0);
-    let mark_insts: Vec<_> =
-        rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && approx(i.fill, want_hl)).collect();
+    let mark_insts: Vec<_> = rt.instances.iter()
+        .filter(|i| i.params[1] == KIND_RECT && approx(i.fill, want_hl))
+        .collect();
     assert!(!mark_insts.is_empty(), "text mark must paint for visible part");
     for m_inst in &mark_insts {
         assert!(
@@ -226,11 +205,7 @@ fn truncate_fade_clips_and_fades_selection_and_marks_to_box() {
     }
 
     // Zero-width truncate_fade draws neither glyphs nor selection highlight.
-    rt.update(|s, tx| {
-        s.box_w = 0.0;
-        s.mark_path = None;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.box_w = 0.0; s.mark_path = None; tx.instant(); });
     rt.frame(3.0 / 60.0);
     assert_eq!(rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(), 0);
     assert_eq!(
@@ -259,25 +234,14 @@ fn hidden_text_by_opacity_layer_opacity_live_opacity_and_collapsed_clip_cannot_s
         let t = |content: &str, key: &str| {
             text(content.to_owned()).key(key).font(style).w_full().selectable(true).selection_color(s.hl)
         };
-        col()
-            .size(400.0, 400.0)
-            .padding(10.0)
-            .selection_group(true)
+        col().size(400.0, 400.0).padding(10.0).selection_group(true)
             .child(t("visible top", "v_top"))
             .child(col().key("op0").opacity(0.0).child(t("secret opacity zero", "h_op")))
             .child(col().key("lop0").layer_opacity(0.0).child(t("secret layer opacity zero", "h_lop")))
-            .child(
-                col()
-                    .key("lop0_round")
-                    .layer_opacity(0.0)
-                    .clip_rounded(8.0)
-                    .child(t("secret layer opacity rounded", "h_lop_r")),
-            )
+            .child(col().key("lop0_round").layer_opacity(0.0).clip_rounded(8.0).child(t("secret layer opacity rounded", "h_lop_r")))
             .child(col().key("live0").live_opacity(&s.live_op).child(t("secret live opacity", "h_live")))
             .child(col().key("fold0").w_full().h(0.0).clip_soft(0.0).child(t("secret collapsed soft", "h_soft")))
-            .child(
-                col().key("fold0_r").w_full().h(0.0).clip_rounded(0.0).child(t("secret collapsed rounded", "h_round")),
-            )
+            .child(col().key("fold0_r").w_full().h(0.0).clip_rounded(0.0).child(t("secret collapsed rounded", "h_round")))
             .child(t("visible bottom", "v_bot"))
     }
 
@@ -324,9 +288,7 @@ fn hidden_text_by_opacity_layer_opacity_live_opacity_and_collapsed_clip_cannot_s
 
     // Selection highlight instances: only 2 rects (for v_top and v_bot), none for hidden texts.
     let want_hl = hl.premul(1.0);
-    let hl_count = rt
-        .instances
-        .iter()
+    let hl_count = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want_hl).all(|(a, b)| (a - b).abs() < 1e-3))
         .count();
     assert_eq!(hl_count, 2, "only the 2 visible texts should paint selection highlights");
@@ -347,9 +309,7 @@ fn hidden_text_by_opacity_layer_opacity_live_opacity_and_collapsed_clip_cannot_s
     live_op.set(0.0);
     rt.frame(8.0 / 60.0);
     assert_eq!(rt.selected_text(), None, "hiding selected text via live_opacity(0.0) clears selected_text");
-    let hl_after = rt
-        .instances
-        .iter()
+    let hl_after = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want_hl).all(|(a, b)| (a - b).abs() < 1e-3))
         .count();
     assert_eq!(hl_after, 0, "hiding selected text via live_opacity(0.0) paints zero selection rects");
@@ -363,34 +323,11 @@ fn scrolled_offscreen_clipped_cards_still_select_all_without_painting_offscreen_
     let hl = rune::color::hex("#3080ff").unwrap().alpha(0.35);
     fn scroll_view(hl: &rune::Color, _: &mut Cx<rune::Color>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .size(300.0, 120.0)
-            .scroll(ScrollSpec::default())
-            .selection_group(true)
-            .child(
-                col()
-                    .h(60.0)
-                    .clip_rounded(8.0)
-                    .child(text("card one").font(style).selectable(true).selection_color(*hl)),
-            )
-            .child(
-                col()
-                    .h(60.0)
-                    .clip_rounded(8.0)
-                    .child(text("card two").font(style).selectable(true).selection_color(*hl)),
-            )
-            .child(
-                col()
-                    .h(60.0)
-                    .clip_rounded(8.0)
-                    .child(text("card three").font(style).selectable(true).selection_color(*hl)),
-            )
-            .child(
-                col()
-                    .h(60.0)
-                    .clip_rounded(8.0)
-                    .child(text("card four").font(style).selectable(true).selection_color(*hl)),
-            )
+        col().size(300.0, 120.0).scroll(ScrollSpec::default()).selection_group(true)
+            .child(col().h(60.0).clip_rounded(8.0).child(text("card one").font(style).selectable(true).selection_color(*hl)))
+            .child(col().h(60.0).clip_rounded(8.0).child(text("card two").font(style).selectable(true).selection_color(*hl)))
+            .child(col().h(60.0).clip_rounded(8.0).child(text("card three").font(style).selectable(true).selection_color(*hl)))
+            .child(col().h(60.0).clip_rounded(8.0).child(text("card four").font(style).selectable(true).selection_color(*hl)))
     }
     let mut rt = Runtime::new(hl, scroll_view, (300.0, 120.0), Env::new(true, 1.0));
     rt.set_srgb_blend(false);
@@ -403,9 +340,7 @@ fn scrolled_offscreen_clipped_cards_still_select_all_without_painting_offscreen_
         "Select All inside a scroll view keeps offscreen clip_rounded cards",
     );
     let want_hl = hl.premul(1.0);
-    let hl_count = rt
-        .instances
-        .iter()
+    let hl_count = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want_hl).all(|(a, b)| (a - b).abs() < 1e-3))
         .count();
     assert_eq!(hl_count, 2, "only the 2 visible cards inside the 120pt scroll viewport paint selection rects");
@@ -437,9 +372,7 @@ fn partly_clipped_multiline_text_culls_selection_rects_outside_clip() {
     rt.frame(1.0 / 60.0);
 
     let want_hl = hl.premul(1.0);
-    let sel_rects: Vec<_> = rt
-        .instances
-        .iter()
+    let sel_rects: Vec<_> = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want_hl).all(|(a, b)| (a - b).abs() < 1e-3))
         .collect();
     assert_eq!(sel_rects.len(), 2, "only the 2 visible lines inside the 40pt clip emit selection rects: {sel_rects:?}");
@@ -458,12 +391,15 @@ fn truncate_fade_inside_clip_rounded_keeps_selection_clipped_without_corrupting_
     fn rounded_view(s: &(&'static str, Color), _: &mut Cx<(&'static str, Color)>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         col().size(400.0, 120.0).padding(10.0).child(
-            col()
-                .w(240.0)
-                .h(80.0)
-                .padding(20.0)
-                .clip_rounded(8.0)
-                .child(text(s.0).key("err").font(style).w(160.0).truncate_fade().selectable(true).selection_color(s.1)),
+            col().w(240.0).h(80.0).padding(20.0).clip_rounded(8.0).child(
+                text(s.0)
+                    .key("err")
+                    .font(style)
+                    .w(160.0)
+                    .truncate_fade()
+                    .selectable(true)
+                    .selection_color(s.1),
+            ),
         )
     }
     let mut rt = Runtime::new((msg, hl), rounded_view, (400.0, 120.0), Env::new(true, 1.0));
@@ -475,9 +411,7 @@ fn truncate_fade_inside_clip_rounded_keeps_selection_clipped_without_corrupting_
     rt.frame(1.0 / 60.0);
 
     let want_hl = hl.premul(1.0);
-    let sel_rects: Vec<_> = rt
-        .instances
-        .iter()
+    let sel_rects: Vec<_> = rt.instances.iter()
         .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want_hl).all(|(a, b)| (a - b).abs() < 1e-3))
         .collect();
     assert!(!sel_rects.is_empty());

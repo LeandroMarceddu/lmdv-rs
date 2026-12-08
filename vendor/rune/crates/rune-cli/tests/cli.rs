@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune_cli::args::{Command, DevArgs, DevMode, NewArgs, parse};
-use rune_cli::config::resolve_dev_config;
+use rune_cli::config::{resolve_dev_config};
 use rune_cli::dev::hot::{ChangeDecision, build_dx_args, classify_change};
 use rune_cli::dev::mirror::{
-    discover_layout, prune_workspace_manifest, resolve_bin_entry_keys, resolve_package_crate_key, sync_mirror,
-    touch_bin_entries,
+    discover_layout, prune_workspace_manifest, resolve_bin_entry_keys, resolve_package_crate_key,
+    sync_mirror, touch_bin_entries,
 };
 use rune_cli::dev::restart::build_cargo_run_args;
 use rune_cli::dev::{SelectedMode, select_mode};
@@ -50,7 +50,16 @@ fn svec(items: &[&str]) -> Vec<String> {
 
 #[test]
 fn args_parse_all_commands_and_cargo_subcommand_prefix() {
-    let cmd = parse(&svec(&["rune", "new", "my-app", "--rev", "abc1234", "--no-git", "--no-lockfile"])).unwrap();
+    let cmd = parse(&svec(&[
+        "rune",
+        "new",
+        "my-app",
+        "--rev",
+        "abc1234",
+        "--no-git",
+        "--no-lockfile",
+    ]))
+    .unwrap();
     assert_eq!(
         cmd,
         Command::New(NewArgs {
@@ -114,7 +123,10 @@ fn glob_handles_double_star_classes_and_windows_separators() {
 #[test]
 fn guard_matches_rune_dev_guard_contract_rules() {
     let base = "struct S { a: u32, b: u32 } fn view(s: &S) -> u32 { s.a + 1 } fn main() { let s = S { a: 1, b: 2 }; }";
-    assert_eq!(check_edit(base, &base.replace("s.a + 1", "s.b + 20")), GuardOutcome::Compatible);
+    assert_eq!(
+        check_edit(base, &base.replace("s.a + 1", "s.b + 20")),
+        GuardOutcome::Compatible
+    );
     for edit in [
         base.replace("a: u32, b: u32", "b: u32, a: u32"),
         base.replace("s: &S", "s: &mut S"),
@@ -125,10 +137,15 @@ fn guard_matches_rune_dev_guard_contract_rules() {
         assert_eq!(check_edit(base, &edit), GuardOutcome::RestartNeeded);
     }
 
-    let inherent =
-        "struct Layout; impl Layout { fn main(&self) -> &'static str { \"Home\" } } fn main() { let x = 1; }";
-    assert_eq!(check_edit(inherent, &inherent.replace("\"Home\"", "\"Start\"")), GuardOutcome::Compatible);
-    assert_eq!(check_edit(inherent, &inherent.replace("let x = 1;", "let x = 2;")), GuardOutcome::RestartNeeded);
+    let inherent = "struct Layout; impl Layout { fn main(&self) -> &'static str { \"Home\" } } fn main() { let x = 1; }";
+    assert_eq!(
+        check_edit(inherent, &inherent.replace("\"Home\"", "\"Start\"")),
+        GuardOutcome::Compatible
+    );
+    assert_eq!(
+        check_edit(inherent, &inherent.replace("let x = 1;", "let x = 2;")),
+        GuardOutcome::RestartNeeded
+    );
 
     for kept in [
         "impl Layout { const fn n() -> usize { 1 } }",
@@ -136,22 +153,37 @@ fn guard_matches_rune_dev_guard_contract_rules() {
         "#[persistent] impl Layout { fn n(&self) -> usize { 1 } }",
         "impl T for Layout { fn n(&self) -> usize { 1 } }",
     ] {
-        assert_ne!(contract(kept).unwrap(), contract(&kept.replace("{ 1 }", "{ 2 }")).unwrap());
+        assert_ne!(
+            contract(kept).unwrap(),
+            contract(&kept.replace("{ 1 }", "{ 2 }")).unwrap()
+        );
     }
 
     let inert_attrs = "#[doc = \"view\"] #[inline(never)] #[cold] #[allow(unused)] fn view() { let n = 1; }";
-    assert_eq!(check_edit(inert_attrs, &inert_attrs.replace("n = 1", "n = 2")), GuardOutcome::Compatible);
+    assert_eq!(
+        check_edit(inert_attrs, &inert_attrs.replace("n = 1", "n = 2")),
+        GuardOutcome::Compatible
+    );
     assert_eq!(
         check_edit(inert_attrs, &inert_attrs.replace("inline(never)", "inline(always)")),
         GuardOutcome::RestartNeeded
     );
 
-    assert_eq!(check_edit("fn view() { vec![1, 2]; }", "fn view() { vec![3; 4]; }"), GuardOutcome::Compatible);
     assert_eq!(
-        check_edit("fn view() { vec![{ static X: u32 = 1; X }]; }", "fn view() { vec![{ static X: f32 = 1; X }]; }",),
+        check_edit("fn view() { vec![1, 2]; }", "fn view() { vec![3; 4]; }"),
+        GuardOutcome::Compatible
+    );
+    assert_eq!(
+        check_edit(
+            "fn view() { vec![{ static X: u32 = 1; X }]; }",
+            "fn view() { vec![{ static X: f32 = 1; X }]; }",
+        ),
         GuardOutcome::RestartNeeded
     );
-    assert!(matches!(check_edit("fn view() {}", "fn view( {"), GuardOutcome::SyntaxError(_)));
+    assert!(matches!(
+        check_edit("fn view() {}", "fn view( {"),
+        GuardOutcome::SyntaxError(_)
+    ));
 }
 
 #[test]
@@ -165,13 +197,22 @@ fn dx_version_parser_distinguishes_dioxus_0_7_10_from_deno_and_other_versions() 
 
 #[test]
 fn dev_mode_selection_handles_windows_missing_dx_and_explicit_modes() {
-    let ready = DxStatus::Ready { path: PathBuf::from("/usr/local/bin/dx"), version: "dioxus 0.7.10".to_string() };
-    let wrong = DxStatus::WrongVersion { path: PathBuf::from("/usr/local/bin/dx"), version: "deno 2.0".to_string() };
+    let ready = DxStatus::Ready {
+        path: PathBuf::from("/usr/local/bin/dx"),
+        version: "dioxus 0.7.10".to_string(),
+    };
+    let wrong = DxStatus::WrongVersion {
+        path: PathBuf::from("/usr/local/bin/dx"),
+        version: "deno 2.0".to_string(),
+    };
 
     // Auto on macOS/Linux with dx 0.7.10 + hot feature -> Hot
     assert_eq!(
         select_mode(DevMode::Auto, false, true, &ready).unwrap(),
-        SelectedMode::Hot { dx_path: PathBuf::from("/usr/local/bin/dx"), windows_opt_in_notice: false }
+        SelectedMode::Hot {
+            dx_path: PathBuf::from("/usr/local/bin/dx"),
+            windows_opt_in_notice: false,
+        }
     );
 
     // Auto on Windows defaults to watch-and-restart even if dx is installed
@@ -183,7 +224,10 @@ fn dev_mode_selection_handles_windows_missing_dx_and_explicit_modes() {
     // Explicit --mode hot on Windows honors opt-in with notice
     assert_eq!(
         select_mode(DevMode::Hot, true, true, &ready).unwrap(),
-        SelectedMode::Hot { dx_path: PathBuf::from("/usr/local/bin/dx"), windows_opt_in_notice: true }
+        SelectedMode::Hot {
+            dx_path: PathBuf::from("/usr/local/bin/dx"),
+            windows_opt_in_notice: true,
+        }
     );
 
     // Auto without dx or with wrong dx falls back to Restart
@@ -243,19 +287,16 @@ fn rune_new_scaffolds_valid_pinned_project_and_passes_pin_checks() {
     assert!(problems.is_empty(), "unexpected pin problems: {problems:?}");
 
     // Re-running without --force must refuse non-empty directory.
-    assert!(
-        new::run(&NewArgs {
-            target: app_dir.clone(),
-            name: None,
-            rev: Some(rev.to_string()),
-            git: None,
-            rune_path: None,
-            force: false,
-            no_git: true,
-            no_lockfile: true,
-        })
-        .is_err()
-    );
+    assert!(new::run(&NewArgs {
+        target: app_dir.clone(),
+        name: None,
+        rev: Some(rev.to_string()),
+        git: None,
+        rune_path: None,
+        force: false,
+        no_git: true,
+        no_lockfile: true,
+    }).is_err());
 
     assert!(validate_package_name("good-app_1").is_ok());
     assert!(validate_package_name("1bad").is_err());
@@ -366,8 +407,10 @@ fn pins_detects_missing_patch_mismatched_rev_and_lock_drift() {
     );
     assert!(check_pins(&manifest, &required, None, None).unwrap().is_empty());
 
-    let missing =
-        manifest.replace("winit = { git = \"https://github.com/anomalyco/rune\", rev = \"aaaaaaaaaaaa\" }\n", "");
+    let missing = manifest.replace(
+        "winit = { git = \"https://github.com/anomalyco/rune\", rev = \"aaaaaaaaaaaa\" }\n",
+        "",
+    );
     let probs = check_pins(&missing, &required, None, None).unwrap();
     assert!(probs.iter().any(|p| p.contains("patch.crates-io.winit: missing")));
 
@@ -394,7 +437,10 @@ fn hot_change_classifier_patches_fn_body_waits_on_syntax_and_restarts_on_schema_
         "external/app/src/view.rs".to_string(),
         b"struct S { x: u32 } pub fn view(s: &S) -> u32 { s.x + 1 }".to_vec(),
     );
-    before.insert("external/app/Cargo.toml".to_string(), b"[package]\nname = \"app\"\n".to_vec());
+    before.insert(
+        "external/app/Cargo.toml".to_string(),
+        b"[package]\nname = \"app\"\n".to_vec(),
+    );
     let globs = svec(&["src/view.rs", "src/ui/**/*.rs"]);
 
     // Compatible body edit -> Patch
@@ -405,12 +451,17 @@ fn hot_change_classifier_patches_fn_body_waits_on_syntax_and_restarts_on_schema_
     );
     assert_eq!(
         classify_change("external/app", &globs, &before, &after_patch),
-        Some(ChangeDecision::Patch { files: svec(&["external/app/src/view.rs"]) })
+        Some(ChangeDecision::Patch {
+            files: svec(&["external/app/src/view.rs"]),
+        })
     );
 
     // Syntax error -> WaitForSyntax (no restart)
     let mut after_syntax = before.clone();
-    after_syntax.insert("external/app/src/view.rs".to_string(), b"pub fn view( {".to_vec());
+    after_syntax.insert(
+        "external/app/src/view.rs".to_string(),
+        b"pub fn view( {".to_vec(),
+    );
     assert!(matches!(
         classify_change("external/app", &globs, &before, &after_syntax),
         Some(ChangeDecision::WaitForSyntax { .. })
@@ -429,8 +480,10 @@ fn hot_change_classifier_patches_fn_body_waits_on_syntax_and_restarts_on_schema_
 
     // Non-patchable file -> Restart
     let mut after_manifest = before.clone();
-    after_manifest
-        .insert("external/app/Cargo.toml".to_string(), b"[package]\nname = \"app\"\nversion = \"0.2.0\"\n".to_vec());
+    after_manifest.insert(
+        "external/app/Cargo.toml".to_string(),
+        b"[package]\nname = \"app\"\nversion = \"0.2.0\"\n".to_vec(),
+    );
     assert!(matches!(
         classify_change("external/app", &globs, &before, &after_manifest),
         Some(ChangeDecision::Restart { .. })
@@ -444,13 +497,22 @@ members = ["apps/*", "crates/*"]
 default-members = ["apps/*"]
 exclude = ["apps/ignored"]
 "#;
-    let pruned = prune_workspace_manifest(ws, &svec(&["apps/demo", "apps/ignored", "crates/shared"])).unwrap();
-    let members_line = pruned.lines().find(|l| l.trim_start().starts_with("members")).expect("members line");
+    let pruned = prune_workspace_manifest(
+        ws,
+        &svec(&["apps/demo", "apps/ignored", "crates/shared"]),
+    )
+    .unwrap();
+    let members_line = pruned
+        .lines()
+        .find(|l| l.trim_start().starts_with("members"))
+        .expect("members line");
     assert!(members_line.contains("apps/demo"));
     assert!(members_line.contains("crates/shared"));
     assert!(!members_line.contains("apps/ignored"));
-    let default_line =
-        pruned.lines().find(|l| l.trim_start().starts_with("default-members")).expect("default-members line");
+    let default_line = pruned
+        .lines()
+        .find(|l| l.trim_start().starts_with("default-members"))
+        .expect("default-members line");
     assert!(default_line.contains("apps/demo"));
     assert!(!default_line.contains("apps/ignored"));
 
@@ -460,15 +522,29 @@ exclude = ["apps/ignored"]
     fs::write(src.join("Cargo.toml"), "[package]\nname = \"proj\"\nversion = \"0.1.0\"\n").unwrap();
     fs::write(src.join("src/main.rs"), "fn main() {}").unwrap();
     fs::write(src.join(".env"), "SECRET=1").unwrap();
+    fs::write(src.join(".git"), "gitdir: ../.git/worktrees/proj\n").unwrap();
+    fs::write(src.join(".gitignore"), "/target\n").unwrap();
+    fs::create_dir_all(src.join("vendor/sub")).unwrap();
+    fs::write(src.join("vendor/sub/.git"), "gitdir: ../../.git/modules/sub\n").unwrap();
+    fs::write(src.join("vendor/sub/lib.rs"), "pub fn sub() {}").unwrap();
 
     let layout = discover_layout(&src.join("Cargo.toml")).unwrap();
     let mut cache = FileCache::default();
     let snap1 = scan_sources(&mut cache, &layout.source_entries()).unwrap();
     assert!(!snap1.keys().any(|k| k.ends_with(".env")), ".env must never be mirrored");
+    assert!(
+        !snap1.keys().any(|k| k == "external/.git" || k.ends_with("/.git")),
+        ".git pointer files must never be mirrored: {:?}",
+        snap1.keys().collect::<Vec<_>>()
+    );
+    assert!(snap1.contains_key("external/.gitignore"));
+    assert!(snap1.contains_key("external/vendor/sub/lib.rs"));
 
     let mirror = tmp.path().join("mirror");
     sync_mirror(&mirror, &layout.crate_key, &snap1).unwrap();
     assert!(mirror.join("external/src/main.rs").is_file());
+    assert!(!mirror.join("external/.git").exists());
+    assert!(!mirror.join("external/vendor/sub/.git").exists());
 
     // Remove a file and verify diff + mirror cleanup
     fs::write(src.join("src/extra.rs"), "pub fn x() {}").unwrap();
@@ -490,31 +566,70 @@ fn rune_binary_new_check_and_doctor_work_end_to_end() {
     let app_dir = tmp.path().join("smoke-app");
     let rev = "1111111111111111111111111111111111111111";
 
-    let ver = std::process::Command::new(exe).arg("--version").output().unwrap();
+    let ver = std::process::Command::new(exe)
+        .arg("--version")
+        .output()
+        .unwrap();
     assert!(ver.status.success());
     assert!(String::from_utf8_lossy(&ver.stdout).starts_with("rune "));
 
     let created = std::process::Command::new(exe)
-        .args(["new", app_dir.to_str().unwrap(), "--rev", rev, "--no-git", "--no-lockfile"])
+        .args([
+            "new",
+            app_dir.to_str().unwrap(),
+            "--rev",
+            rev,
+            "--no-git",
+            "--no-lockfile",
+        ])
         .output()
         .unwrap();
-    assert!(created.status.success(), "rune new failed: {}", String::from_utf8_lossy(&created.stderr));
+    assert!(
+        created.status.success(),
+        "rune new failed: {}",
+        String::from_utf8_lossy(&created.stderr)
+    );
 
     let checked = std::process::Command::new(exe)
-        .args(["check", "--pins-only", "--manifest-path", app_dir.join("Cargo.toml").to_str().unwrap()])
+        .args([
+            "check",
+            "--pins-only",
+            "--manifest-path",
+            app_dir.join("Cargo.toml").to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(checked.status.success(), "rune check --pins-only failed: {}", String::from_utf8_lossy(&checked.stderr));
+    assert!(
+        checked.status.success(),
+        "rune check --pins-only failed: {}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
     assert!(String::from_utf8_lossy(&checked.stdout).contains("Rune pins agree"));
 
     let doctor = std::process::Command::new(exe)
-        .args(["doctor", "--manifest-path", app_dir.join("Cargo.toml").to_str().unwrap()])
+        .args([
+            "doctor",
+            "--manifest-path",
+            app_dir.join("Cargo.toml").to_str().unwrap(),
+        ])
         .output()
         .unwrap();
-    assert!(doctor.status.success(), "rune doctor failed: {}", String::from_utf8_lossy(&doctor.stderr));
+    assert!(
+        doctor.status.success(),
+        "rune doctor failed: {}",
+        String::from_utf8_lossy(&doctor.stderr)
+    );
     let doc_out = String::from_utf8_lossy(&doctor.stdout);
     assert!(doc_out.contains("project: smoke-app"));
     assert!(doc_out.contains("Rune pins: URL, rev, and [patch.crates-io] agree"));
+    assert!(!doc_out.contains("libxkbcommon-dev"));
+    assert!(!doc_out.contains("libwayland-dev"));
+    assert!(!doc_out.contains("via pkg-config"));
+    #[cfg(target_os = "linux")]
+    {
+        assert!(doc_out.contains("linux runtime library: libxkbcommon"));
+        assert!(doc_out.contains("linux runtime library: libwayland-client"));
+    }
 }
 
 #[test]
@@ -537,14 +652,29 @@ name = "inferred"
         .to_vec(),
     );
     snap.insert("external/app/src/main.rs".to_string(), b"fn main() {}".to_vec());
-    snap.insert("external/app/src/custom_entry.rs".to_string(), b"fn main() {}".to_vec());
-    snap.insert("external/app/src/bin/tool.rs".to_string(), b"fn main() {}".to_vec());
-    snap.insert("external/app/src/bin/inferred/main.rs".to_string(), b"fn main() {}".to_vec());
-    snap.insert("external/app/src/bin/extra/main.rs".to_string(), b"fn main() {}".to_vec());
+    snap.insert(
+        "external/app/src/custom_entry.rs".to_string(),
+        b"fn main() {}".to_vec(),
+    );
+    snap.insert(
+        "external/app/src/bin/tool.rs".to_string(),
+        b"fn main() {}".to_vec(),
+    );
+    snap.insert(
+        "external/app/src/bin/inferred/main.rs".to_string(),
+        b"fn main() {}".to_vec(),
+    );
+    snap.insert(
+        "external/app/src/bin/extra/main.rs".to_string(),
+        b"fn main() {}".to_vec(),
+    );
     snap.insert("external/app/src/lib.rs".to_string(), b"pub fn f() {}".to_vec());
 
     // default-run selects src/bin/tool.rs when --bin is omitted
-    assert_eq!(resolve_bin_entry_keys("external/app", &snap, None), svec(&["external/app/src/bin/tool.rs"]));
+    assert_eq!(
+        resolve_bin_entry_keys("external/app", &snap, None),
+        svec(&["external/app/src/bin/tool.rs"])
+    );
     // Explicit --bin overrides default-run for custom [[bin]] path, inferred [[bin]], auto bin, and package main
     assert_eq!(
         resolve_bin_entry_keys("external/app", &snap, Some("custom")),
@@ -558,7 +688,10 @@ name = "inferred"
         resolve_bin_entry_keys("external/app", &snap, Some("extra")),
         svec(&["external/app/src/bin/extra/main.rs"])
     );
-    assert_eq!(resolve_bin_entry_keys("external/app", &snap, Some("app")), svec(&["external/app/src/main.rs"]));
+    assert_eq!(
+        resolve_bin_entry_keys("external/app", &snap, Some("app")),
+        svec(&["external/app/src/main.rs"])
+    );
 
     // autobins = false ignores src/main.rs and src/bin/* unless declared in [[bin]]
     let mut no_auto: Snapshot = BTreeMap::new();
@@ -577,7 +710,10 @@ path = "bin/only.rs"
     );
     no_auto.insert("external/app/src/main.rs".to_string(), b"fn main() {}".to_vec());
     no_auto.insert("external/app/bin/only.rs".to_string(), b"fn main() {}".to_vec());
-    assert_eq!(resolve_bin_entry_keys("external/app", &no_auto, None), svec(&["external/app/bin/only.rs"]));
+    assert_eq!(
+        resolve_bin_entry_keys("external/app", &no_auto, None),
+        svec(&["external/app/bin/only.rs"])
+    );
 
     // Workspace package lookup resolves a sibling package when -p names another member
     let mut ws_snap: Snapshot = BTreeMap::new();
@@ -597,7 +733,10 @@ name = "beta"
         .to_vec(),
     );
     ws_snap.insert("external/apps/b/src/main.rs".to_string(), b"fn main() {}".to_vec());
-    assert_eq!(resolve_package_crate_key("external/apps/a", &ws_snap, Some("beta")), "external/apps/b");
+    assert_eq!(
+        resolve_package_crate_key("external/apps/a", &ws_snap, Some("beta")),
+        "external/apps/b"
+    );
 }
 
 #[test]
@@ -640,7 +779,14 @@ incremental = true
 
     let run_cargo = || {
         std::process::Command::new("cargo")
-            .args(["build", "--manifest-path", mirror_manifest.to_str().unwrap(), "--profile", "rune-hot", "-v"])
+            .args([
+                "build",
+                "--manifest-path",
+                mirror_manifest.to_str().unwrap(),
+                "--profile",
+                "rune-hot",
+                "-v",
+            ])
             .env("CARGO_TARGET_DIR", &target_dir)
             .env("CARGO_INCREMENTAL", "1")
             .env("RUSTC_WRAPPER", "")
@@ -650,7 +796,11 @@ incremental = true
 
     // First build populates the warm target directory.
     let build1 = run_cargo();
-    assert!(build1.status.success(), "initial build failed: {}", String::from_utf8_lossy(&build1.stderr));
+    assert!(
+        build1.status.success(),
+        "initial build failed: {}",
+        String::from_utf8_lossy(&build1.stderr)
+    );
 
     // Second run with no source changes: sync_mirror leaves files untouched, so Cargo skips relink.
     sync_mirror(&mirror, &layout.crate_key, &snap).unwrap();
@@ -666,7 +816,14 @@ incremental = true
     // Touching the mirrored binary entry advances its mtime without altering bytes or lib.rs.
     let main_mtime_before = fs::metadata(&mirror_main).unwrap().modified().unwrap();
     let lib_mtime_before = fs::metadata(&mirror_lib).unwrap().modified().unwrap();
-    let touched = touch_bin_entries(&mirror, &layout.crate_key, &snap, Some("relink-probe"), None).unwrap();
+    let touched = touch_bin_entries(
+        &mirror,
+        &layout.crate_key,
+        &snap,
+        Some("relink-probe"),
+        None,
+    )
+    .unwrap();
     assert_eq!(touched, vec![mirror_main.clone()]);
     assert_eq!(fs::read(&mirror_main).unwrap(), main_src);
     let main_mtime_after = fs::metadata(&mirror_main).unwrap().modified().unwrap();

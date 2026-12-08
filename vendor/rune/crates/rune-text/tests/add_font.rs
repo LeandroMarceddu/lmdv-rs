@@ -67,8 +67,11 @@ fn runtime_add_font_propagates_across_text_systems_measure_and_threads() {
     assert!(!fresh.full_faces_behind());
 
     // A worker thread sees the updated `font_epoch` and measures with the runtime-added font.
-    let (worker_w, worker_epoch) =
-        std::thread::spawn(move || (measure(sample, &[], plex_named, None).0, font_epoch())).join().unwrap();
+    let (worker_w, worker_epoch) = std::thread::spawn(move || {
+        (measure(sample, &[], plex_named, None).0, font_epoch())
+    })
+    .join()
+    .unwrap();
     assert_eq!(worker_w, after_measure);
     assert_ne!(worker_epoch, before_epoch);
 
@@ -79,10 +82,7 @@ fn runtime_add_font_propagates_across_text_systems_measure_and_threads() {
     let after_geist_epoch = font_epoch();
     assert_ne!(after_geist_epoch, after_plex_epoch);
     let after_geist = measure(sample, &[], geist_named, None).0;
-    assert!(
-        (after_geist - before_geist).abs() > 0.5,
-        "Geist measured differently from Inter: {before_geist} -> {after_geist}"
-    );
+    assert!((after_geist - before_geist).abs() > 0.5, "Geist measured differently from Inter: {before_geist} -> {after_geist}");
 
     // RTL text shapes cleanly with a runtime-added font.
     assert!(existing.follow_full_faces());

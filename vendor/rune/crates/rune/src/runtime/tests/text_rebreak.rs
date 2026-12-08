@@ -1,14 +1,10 @@
 use super::*;
-use crate::text::Ink;
 use parley::Layout;
+use crate::text::Ink;
 
 fn resize_view(s: &bool, _: &mut Cx<bool>) -> El {
     let para = "Paragraph text long enough to wrap over several lines as the window narrows.";
-    col().w_full().children(
-        (0..3)
-            .filter(|&i| *s || i != 2)
-            .map(|i| crate::el::text(format!("{i}. {para}")).w_full().wrap().key(format!("t{i}"))),
-    )
+    col().w_full().children((0..3).filter(|&i| *s || i != 2).map(|i| crate::el::text(format!("{i}. {para}")).w_full().wrap().key(format!("t{i}"))))
 }
 
 fn layout_of<'a>(rt: &'a Runtime<bool>, key: &str) -> &'a Rc<Layout<Ink>> {
@@ -47,11 +43,9 @@ fn measuring_content_height_keeps_the_drawn_layouts() {
     assert!(Rc::ptr_eq(layout_of(&rt, "t0"), &l));
 }
 
+#[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
 fn typed(s: &String, _: &mut Cx<String>) -> El {
-    col()
-        .w_full()
-        .child(crate::el::text(s.clone()).w_full().wrap().key("para"))
-        .child(crate::el::text("label").key("label"))
+    col().w_full().child(crate::el::text(s.clone()).w_full().wrap().key("para")).child(crate::el::text("label").key("label"))
 }
 
 /// Typing into a paragraph keeps no stale copy of each edit's layout: the replaced text's
@@ -66,11 +60,7 @@ fn typing_keeps_no_layout_of_each_edit() {
         rt.update(|s, _| s.push(char::from(b'a' + (i % 26) as u8)));
         rt.frame((i + 1) as f64 / 120.0);
     }
-    assert!(
-        rt.text.cached_layout_count() <= cached + 2,
-        "{} layouts cached, {cached} at first",
-        rt.text.cached_layout_count()
-    );
+    assert!(rt.text.cached_layout_count() <= cached + 2, "{} layouts cached, {cached} at first", rt.text.cached_layout_count());
 }
 
 fn field(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
@@ -80,8 +70,7 @@ fn field(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
 /// The same for a focused text field.
 #[test]
 fn typing_into_a_field_keeps_no_layout_of_each_edit() {
-    let mut edit =
-        crate::TextEdit::new("Paragraph text long enough to wrap over several lines as the window narrows. ".repeat(8));
+    let mut edit = crate::TextEdit::new("Paragraph text long enough to wrap over several lines as the window narrows. ".repeat(8));
     edit.focused = true;
     let mut rt = Runtime::new(edit, field, (700.0, 900.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -90,11 +79,7 @@ fn typing_into_a_field_keeps_no_layout_of_each_edit() {
         rt.update(|s, _| s.insert("k"));
         rt.frame((i + 1) as f64 / 120.0);
     }
-    assert!(
-        rt.text.cached_layout_count() <= cached + 2,
-        "{} layouts cached, {cached} at first",
-        rt.text.cached_layout_count()
-    );
+    assert!(rt.text.cached_layout_count() <= cached + 2, "{} layouts cached, {cached} at first", rt.text.cached_layout_count());
 }
 
 fn rows(s: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
@@ -109,13 +94,9 @@ fn a_text_shown_again_after_another_keeps_its_layout() {
     rt.frame(0.0);
     let shaped = rt.text.shaped;
     rt.update(|s, _| s[0] = "Something else entirely, from another note");
-    for f in 1..4 {
-        rt.frame(f as f64 / 120.0);
-    }
+    for f in 1..4 { rt.frame(f as f64 / 120.0); }
     rt.update(|s, _| s[0] = "The first note's opening paragraph");
-    for f in 4..8 {
-        rt.frame(f as f64 / 120.0);
-    }
+    for f in 4..8 { rt.frame(f as f64 / 120.0); }
     assert_eq!(rt.text.shaped, shaped + 1, "only the other note shaped");
 }
 
@@ -126,13 +107,9 @@ fn an_edited_text_shown_elsewhere_keeps_its_layout() {
     rt.frame(0.0);
     let shaped = rt.text.shaped;
     rt.update(|s, _| s[0] = "same wordz");
-    for f in 1..4 {
-        rt.frame(f as f64 / 120.0);
-    }
+    for f in 1..4 { rt.frame(f as f64 / 120.0); }
     rt.update(|s, _| s[0] = "same words");
-    for f in 4..8 {
-        rt.frame(f as f64 / 120.0);
-    }
+    for f in 4..8 { rt.frame(f as f64 / 120.0); }
     assert_eq!(rt.text.shaped, shaped + 1, "only the edit shaped");
 }
 
@@ -156,15 +133,19 @@ fn by_line_rich_log_with_underline_defers_offscreen_plain_lines() {
         spans: Vec<crate::Span>,
     }
     fn log_view(s: &LogState, _: &mut Cx<LogState>) -> El {
-        col().key("viewport").size(320.0, 320.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            crate::rich(s.content.clone(), s.spans.clone())
-                .key("log")
-                .font(crate::TextStyle::new(13.0, 400.0).mono())
-                .by_line()
-                .wrap()
-                .selectable(true)
-                .w_full(),
-        )
+        col()
+            .key("viewport")
+            .size(320.0, 320.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                crate::rich(s.content.clone(), s.spans.clone())
+                    .key("log")
+                    .font(crate::TextStyle::new(13.0, 400.0).mono())
+                    .by_line()
+                    .wrap()
+                    .selectable(true)
+                    .w_full(),
+            )
     }
 
     let head = "A".repeat(1500);
@@ -174,8 +155,7 @@ fn by_line_rich_log_with_underline_defers_offscreen_plain_lines() {
 
     let target = "line 500";
     let line500_start = content.find(target).unwrap();
-    let interior_spans =
-        vec![crate::Span::new(line500_start, line500_start + target.len()).underline(crate::Color::BLACK)];
+    let interior_spans = vec![crate::Span::new(line500_start, line500_start + target.len()).underline(crate::Color::BLACK)];
 
     // Bring bundled Inter + IBM Plex Mono so the test does not depend on host system monospace
     // fonts (which may be absent in minimal Linux environments, causing `ui-monospace` to fall back
@@ -206,7 +186,7 @@ fn by_line_rich_log_with_underline_defers_offscreen_plain_lines() {
         let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("log")).unwrap();
         match n.text_layout.as_ref().unwrap() {
             crate::text::TextLayout::Paragraphs(p) => p.clone(),
-            crate::text::TextLayout::Single(_) => panic!("expected ParagraphLayout"),
+            crate::text::TextLayout::Single(_) | crate::text::TextLayout::Columns(_) => panic!("expected ParagraphLayout"),
         }
     };
 
@@ -274,14 +254,18 @@ fn spanned_multiline_text_input_keystrokes_shape_only_edited_paragraph() {
 
     fn editor_view(edit: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
         let spans = markdown_spans(&edit.text);
-        col().key("viewport").size(600.0, 500.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            crate::text_input(edit, crate::TextStyle::new(14.0, 400.0))
-                .spans(spans)
-                .key("editor")
-                .label("editor")
-                .w(580.0)
-                .on_edit(|e: &mut crate::TextEdit| e),
-        )
+        col()
+            .key("viewport")
+            .size(600.0, 500.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                crate::text_input(edit, crate::TextStyle::new(14.0, 400.0))
+                    .spans(spans)
+                    .key("editor")
+                    .label("editor")
+                    .w(580.0)
+                    .on_edit(|e: &mut crate::TextEdit| e),
+            )
     }
 
     let doc: String = (0..220)
@@ -346,4 +330,64 @@ fn spanned_multiline_text_input_keystrokes_shape_only_edited_paragraph() {
             rt.stats.shaped,
         );
     }
+}
+
+/// Issue #2770: a shrink-to-fit box around wrapping text with negative tracking and a trailing
+/// bidi formatting control (such as an isolate's closing U+2069) must keep the text on one line
+/// so the box height matches the painted text height.
+#[test]
+fn shrink_to_fit_text_with_negative_tracking_and_bidi_isolate_stays_single_line() {
+    let font = crate::tok::TextStyle {
+        tracking: -0.25,
+        ..crate::tok::TextStyle::new(13.5, 400.0).lh(20.0).family(crate::tok::Family::Named("Inter"))
+    };
+
+    // Direct U+2066..U+2069 isolate marks.
+    let mut rt = Runtime::new(
+        font,
+        |font, _| {
+            col().w_full().items_end().child(
+                col().key("fit").max_w(180.0).child(crate::row().w_full().child(
+                    col().w_full().shrink().pl(12.0).child(
+                        crate::el::text("\u{2066}alpha beta\u{2069}").font(*font).wrap().w_full().key("body"),
+                    ),
+                )),
+            )
+        },
+        (200.0, 100.0),
+        Env::new(true, 2.0),
+    );
+    rt.frame(0.0);
+    let elements = rt.elements();
+    let fit = elements.iter().find(|e| e.key.as_deref() == Some("fit")).unwrap();
+    let body = elements.iter().find(|e| e.key.as_deref() == Some("body")).unwrap();
+    assert_eq!(fit.rect[3], body.text_size.unwrap()[1]);
+    assert_eq!(fit.rect[3], 20.0);
+
+    // Same via `El::isolate` (as `rune-kit`'s Markdown applies around `ltr_units`).
+    let mut rt_iso = Runtime::new(
+        font,
+        |font, _| {
+            col().w_full().items_end().child(
+                col().key("fit").max_w(180.0).child(crate::row().w_full().child(
+                    col().w_full().shrink().pl(12.0).child(
+                        crate::el::text("alpha beta-unit")
+                            .isolate(6..15, crate::Direction::Ltr)
+                            .font(*font)
+                            .wrap()
+                            .w_full()
+                            .key("body"),
+                    ),
+                )),
+            )
+        },
+        (200.0, 100.0),
+        Env::new(true, 2.0),
+    );
+    rt_iso.frame(0.0);
+    let elements = rt_iso.elements();
+    let fit = elements.iter().find(|e| e.key.as_deref() == Some("fit")).unwrap();
+    let body = elements.iter().find(|e| e.key.as_deref() == Some("body")).unwrap();
+    assert_eq!(fit.rect[3], body.text_size.unwrap()[1]);
+    assert_eq!(fit.rect[3], 20.0);
 }

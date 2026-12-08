@@ -1,12 +1,16 @@
 use super::*;
 use crate::{
-    Align, Cx, Direction, El, Env, InlineAlign, InlineBox, Key, KeyEvent, Link, Mark, MarkRange, Mods, PointerButton,
-    Runtime, ScrollSpec, Side, TextEdit, TextStyle, TouchPhase, Tx, col, el, text, text_input,
+    Align, Cx, Direction, El, Env, InlineAlign, InlineBox, Key, KeyEvent, Link, Mark, MarkRange,
+    Mods, PointerButton, Runtime, ScrollSpec, Side, TextEdit, TextStyle, TouchPhase, Tx, col, el,
+    text, text_input,
 };
 
 fn approx_rect(got: [f32; 4], want: [f32; 4], label: &str) {
     for (axis, (g, w)) in got.into_iter().zip(want).enumerate() {
-        assert!((g - w).abs() < 0.05, "{label}: axis {axis} got {g}, want {w} (full got={got:?}, want={want:?})");
+        assert!(
+            (g - w).abs() < 0.05,
+            "{label}: axis {axis} got {g}, want {w} (full got={got:?}, want={want:?})"
+        );
     }
 }
 
@@ -64,9 +68,13 @@ fn link_rect_matches_first_drawn_box_across_pointer_touch_keyboard_and_a11y() {
                         s.other_handlers.push(("hover", tx.link_rect()));
                     }),
             )
-            .child(el().key("btn").size(100.0, 32.0).on_press_tx(|s: &mut State, tx| {
-                s.other_handlers.push(("press", tx.link_rect()));
-            }))
+            .child(
+                el().key("btn")
+                    .size(100.0, 32.0)
+                    .on_press_tx(|s: &mut State, tx| {
+                        s.other_handlers.push(("press", tx.link_rect()));
+                    }),
+            )
     }
 
     let mut rt = Runtime::new(State::default(), view, (320.0, 220.0), Env::new(true, 1.0));
@@ -452,7 +460,11 @@ fn link_rect_beside_inline_box_in_ltr_and_rtl() {
         "RTL link after box must sit left of chip: link={rtl_after_want:?}, chip={rtl_chip:?}",
     );
 
-    for (id, want) in [("ltr-before", before_want), ("ltr-after", after_want), ("rtl-after", rtl_after_want)] {
+    for (id, want) in [
+        ("ltr-before", before_want),
+        ("ltr-after", after_want),
+        ("rtl-after", rtl_after_want),
+    ] {
         // Click.
         let (cx, cy) = (want[0] + want[2] * 0.5, want[1] + want[3] * 0.5);
         rt.pointer_down(cx, cy);
@@ -675,7 +687,11 @@ fn press_link_queries_only_the_activated_link_and_zero_without_handler() {
     };
 
     fn view(s: &ManyLinks, _: &mut Cx<ManyLinks>) -> El {
-        let mut t = text(s.body.clone()).key("many").font(TextStyle::new(14.0, 400.0).lh(20.0)).wrap().w(240.0);
+        let mut t = text(s.body.clone())
+            .key("many")
+            .font(TextStyle::new(14.0, 400.0).lh(20.0))
+            .wrap()
+            .w(240.0);
         for (a, b, id) in &s.links {
             t = t.link(Link::new(*a..*b, id.as_str()));
         }

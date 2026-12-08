@@ -5,10 +5,7 @@
 
 use std::collections::VecDeque;
 
-use rune::{
-    AnimExt, Color, Cx, Drag, El, LineCap, Phase, Shape, Spring, TextStyle, Tx, Velocity, canvas, col, el, oklcha, row,
-    text,
-};
+use rune::{AnimExt, Color, Cx, Drag, El, LineCap, Phase, Shape, Spring, TextStyle, Tx, Velocity, canvas, col, el, oklcha, row, text};
 use rune_motion::Animated;
 
 use crate::State;
@@ -259,25 +256,11 @@ fn segmented(d: &Demo, stacked: bool) -> El {
     for (i, (name, note, _)) in SPRINGS.into_iter().enumerate() {
         let on = i == d.which;
         let seg = if stacked { col().py(4.0) } else { row().h(30.0).gap(8.0).center_y() };
-        segs = segs.child(
-            seg.key(name)
-                .role("radio")
-                .label(name)
-                .checked(on)
-                .focusable(true)
-                .px(12.0)
-                .radius(15.0)
-                .fill(if on { surface3() } else { Color::TRANSPARENT })
-                .hover_group()
-                .on_press(move |s: &mut State| s.spring.which = i)
-                .child(
-                    text(name)
-                        .font(TextStyle::new(13.0, 500.0).lh(20.0))
-                        .color(if on { fg() } else { fg2() })
-                        .group_color(fg()),
-                )
-                .child(text(note).font(MONO_12).color(fg3()).a11y_hidden()),
-        );
+        segs = segs.child(seg.key(name).role("radio").label(name).checked(on).focusable(true).px(12.0).radius(15.0)
+            .fill(if on { surface3() } else { Color::TRANSPARENT }).hover_group()
+            .on_press(move |s: &mut State| s.spring.which = i)
+            .child(text(name).font(TextStyle::new(13.0, 500.0).lh(20.0)).color(if on { fg() } else { fg2() }).group_color(fg()))
+            .child(text(note).font(MONO_12).color(fg3()).a11y_hidden()));
     }
     segs
 }
@@ -285,26 +268,12 @@ fn segmented(d: &Demo, stacked: bool) -> El {
 fn checkbox(on: bool) -> El {
     let mut b = el().key("box").size(16.0, 16.0).radius(4.0).center();
     b = if on {
-        b.fill(ink()).child(
-            canvas(Shape::new().view_box(16.0, 16.0).stroke(
-                vec![[4.0, 8.5], [7.0, 11.5], [12.0, 5.0]],
-                2.0,
-                Color::BLACK,
-            ))
-            .key("tick")
-            .size(16.0, 16.0),
-        )
+        b.fill(ink()).child(canvas(Shape::new().view_box(16.0, 16.0)
+            .stroke(vec![[4.0, 8.5], [7.0, 11.5], [12.0, 5.0]], 2.0, Color::BLACK)).key("tick").size(16.0, 16.0))
     } else {
         b.border(1.5, line2())
     };
-    row()
-        .key("keep")
-        .role("checkbox")
-        .label("Keep velocity")
-        .checked(on)
-        .focusable(true)
-        .gap(8.0)
-        .center_y()
+    row().key("keep").role("checkbox").label("Keep velocity").checked(on).focusable(true).gap(8.0).center_y()
         .on_press(|s: &mut State| s.spring.keep = !s.spring.keep)
         .child(b.a11y_hidden())
         .child(text("Keep velocity").font(TEXT_14).color(fg2()).a11y_hidden())
@@ -315,39 +284,19 @@ pub fn demo(s: &State, cx: &Cx<State>, bp: Bp) -> El {
     let reduced = cx.is_reduced_motion();
     let w = cx.layout_size("spring-stage").map_or(600.0, |[w, _]| w);
     let travel_w = travel(w);
-    let mut rail = el()
-        .key("rail")
-        .h(2.0)
-        .radius(1.0)
-        .fill(surface3())
-        .pin(Some(32.0), Some(35.0), Some(32.0), None)
-        .a11y_hidden();
+    let mut rail = el().key("rail").h(2.0).radius(1.0).fill(surface3()).pin(Some(32.0), Some(35.0), Some(32.0), None).a11y_hidden();
     for i in 0..STOPS {
         let x = travel_w * i as f32 / (STOPS - 1) as f32;
-        rail =
-            rail.child(el().key(format!("stop-{i}")).size(4.0, 4.0).radius(2.0).fill(line2()).absolute(x - 2.0, -1.0));
+        rail = rail.child(el().key(format!("stop-{i}")).size(4.0, 4.0).radius(2.0).fill(line2()).absolute(x - 2.0, -1.0));
     }
-    let puck = el()
-        .key("puck")
-        .size(PUCK, PUCK)
-        .radius(PUCK / 2.0)
-        .fill(fg())
+    let puck = el().key("puck").size(PUCK, PUCK).radius(PUCK / 2.0).fill(fg())
         .absolute(16.0 + d.x * travel_w, 20.0)
         .shadow(2.0, 8.0, oklcha(0.0, 0.0, 0.0, 0.5))
         .box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 4.0, color: ink().alpha(0.25), inset: false })
         .a11y_hidden();
-    let stage = el()
-        .key("spring-stage")
-        .w_full()
-        .h(STAGE_H)
-        .radius(R2)
-        .fill(surface1())
-        .border(1.0, line())
-        .role("slider")
-        .label("Puck position")
-        .focusable(true)
-        .range_value(f64::from(d.target()), 0.0, 1.0)
-        .range_step(1.0 / (STOPS - 1) as f64)
+    let stage = el().key("spring-stage").w_full().h(STAGE_H).radius(R2).fill(surface1()).border(1.0, line())
+        .role("slider").label("Puck position").focusable(true)
+        .range_value(f64::from(d.target()), 0.0, 1.0).range_step(1.0 / (STOPS - 1) as f64)
         .on_step(move |s: &mut State, steps, _| {
             let now = s.clock_now();
             s.spring.step(steps.signum(), now, reduced);
@@ -368,21 +317,9 @@ pub fn demo(s: &State, cx: &Cx<State>, bp: Bp) -> El {
         .child(rail)
         .child(puck);
     let trace_w = cx.layout_size("trace").map_or(w, |[w, _]| w);
-    let trace = canvas(trace(d, trace_w))
-        .key("trace")
-        .w_full()
-        .h(TRACE_H)
-        .mt(8.0)
-        .clip_fade_linear(trace_w * 0.25, 0.0, 0.0, 0.0)
-        .a11y_hidden();
-    let controls = row()
-        .key("controls")
-        .w_full()
-        .justify_between()
-        .flex_wrap()
-        .gaps(12.0, 24.0)
-        .center_y()
-        .mt(16.0)
+    let trace = canvas(trace(d, trace_w)).key("trace").w_full().h(TRACE_H).mt(8.0)
+        .clip_fade_linear(trace_w * 0.25, 0.0, 0.0, 0.0).a11y_hidden();
+    let controls = row().key("controls").w_full().justify_between().flex_wrap().gaps(12.0, 24.0).center_y().mt(16.0)
         .child(segmented(d, bp.narrow()))
         .child(checkbox(d.keep));
     col().key("spring-demo").role("figure").w_full().mt(32.0)

@@ -230,14 +230,11 @@ pub(crate) fn section(name: &str) -> String {
 impl GlassRenderer {
     pub fn new(device: &wgpu::Device, width: u32, height: u32, format: wgpu::TextureFormat) -> GlassRenderer {
         let f = wgpu::ShaderStages::FRAGMENT;
-        let buf = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
-        };
+        let buf = |label, size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
         use wgpu::BufferUsages as B;
         let uniform = buf("glass u", std::mem::size_of::<GlassU>() as u64, B::UNIFORM | B::COPY_DST);
         let glass = buf("glass", (MAX_GLASS * std::mem::size_of::<Glass>()) as u64, B::STORAGE | B::COPY_DST);
-        let lights =
-            buf("glass lights", (MAX_GLIGHTS * std::mem::size_of::<GlassLight>()) as u64, B::STORAGE | B::COPY_DST);
+        let lights = buf("glass lights", (MAX_GLIGHTS * std::mem::size_of::<GlassLight>()) as u64, B::STORAGE | B::COPY_DST);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("glass linear"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -260,43 +257,26 @@ impl GlassRenderer {
                 crate::bgl::sampler(6, f),
             ],
         );
-        let pipeline =
-            |label: &str, src: String, entry: &str, layout: &wgpu::BindGroupLayout, fmt: wgpu::TextureFormat| {
-                let m = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some(label),
-                    source: wgpu::ShaderSource::Wgsl(src.into()),
-                });
-                let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: None,
-                    bind_group_layouts: &[Some(layout)],
-                    immediate_size: 0,
-                });
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &m,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &m,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: fmt,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            };
+        let pipeline = |label: &str, src: String, entry: &str, layout: &wgpu::BindGroupLayout, fmt: wgpu::TextureFormat| {
+            let m = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(layout)], immediate_size: 0 });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState { module: &m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &m,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: fmt, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let pipe = pipeline("glass", section("glass"), "fs", &bgl, format);
         let down_bgl = crate::layout(device, "glass down", &[crate::bgl::f2(0, f), crate::bgl::sampler(1, f)]);
         let down = pipeline("glass down", section("pyramid"), "fs_down", &down_bgl, wgpu::TextureFormat::Rgba16Float);
@@ -314,45 +294,15 @@ impl GlassRenderer {
         });
         let pyramid = tex.create_view(&Default::default());
         let levels: Vec<wgpu::TextureView> = (0..mips)
-            .map(|k| {
-                tex.create_view(&wgpu::TextureViewDescriptor {
-                    base_mip_level: k,
-                    mip_level_count: Some(1),
-                    ..Default::default()
-                })
-            })
+            .map(|k| tex.create_view(&wgpu::TextureViewDescriptor { base_mip_level: k, mip_level_count: Some(1), ..Default::default() }))
             .collect();
         let down_bgs = (1..mips as usize)
-            .map(|k| {
-                crate::bind(device, &down_bgl, [crate::tv(&levels[k - 1]), wgpu::BindingResource::Sampler(&sampler)])
-            })
+            .map(|k| crate::bind(device, &down_bgl, [crate::tv(&levels[k - 1]), wgpu::BindingResource::Sampler(&sampler)]))
             .collect();
-        GlassRenderer {
-            width,
-            height,
-            mips,
-            uniform,
-            glass,
-            lights,
-            sampler,
-            pipe,
-            bgl,
-            down,
-            down_bgl,
-            pyramid,
-            levels,
-            down_bgs,
-            first_bg: crate::BindCache::new(),
-            bg: crate::BindCache::new(),
-            staging: None,
-        }
+        GlassRenderer { width, height, mips, uniform, glass, lights, sampler, pipe, bgl, down, down_bgl, pyramid, levels, down_bgs, first_bg: crate::BindCache::new(), bg: crate::BindCache::new(), staging: None }
     }
 
-    fn pass<'a>(
-        encoder: &'a mut wgpu::CommandEncoder,
-        target: &'a wgpu::TextureView,
-        label: &'a str,
-    ) -> wgpu::RenderPass<'a> {
+    fn pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, label: &'a str) -> wgpu::RenderPass<'a> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -397,11 +347,7 @@ impl GlassRenderer {
         staging.flush(encoder);
         if ng > 0 {
             let first = self.first_bg.get(backdrop.clone(), || {
-                crate::bind(
-                    device,
-                    &self.down_bgl,
-                    [crate::tv(backdrop), wgpu::BindingResource::Sampler(&self.sampler)],
-                )
+                crate::bind(device, &self.down_bgl, [crate::tv(backdrop), wgpu::BindingResource::Sampler(&self.sampler)])
             });
             for k in 0..self.mips as usize {
                 let mut pass = Self::pass(encoder, &self.levels[k], "glass pyramid");

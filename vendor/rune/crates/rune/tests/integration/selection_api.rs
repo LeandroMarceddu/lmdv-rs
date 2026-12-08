@@ -8,13 +8,7 @@ use std::ops::Range;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, TextSelection, TextStyle, col, row, text, text_input};
 
 #[derive(Default)]
-struct S {
-    extra: bool,
-    seen: Option<TextSelection>,
-    field: TextEdit,
-    app_keys: Vec<char>,
-    heard: Vec<Heard>,
-}
+struct S { extra: bool, seen: Option<TextSelection>, field: TextEdit, app_keys: Vec<char>, heard: Vec<Heard> }
 
 /// One `on_selection_change` call: started, cleared, and the selection's text.
 #[derive(Debug, PartialEq)]
@@ -28,35 +22,15 @@ thread_local! {
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(12.0)
-        .child(
-            col()
-                .key("doc")
-                .w(400.0)
-                .gap(12.0)
-                .selection_group(true)
-                .on_selection_change(|s: &mut S, c, _| {
-                    s.heard.push(Heard(c.started(), c.cleared(), c.selection().map(|t| t.text().to_owned())))
-                })
-                .selection_copy(|sel| {
-                    ASKED.with_borrow_mut(|a| {
-                        *a = sel.texts().iter().map(|t| (t.path().to_owned(), t.range(), t.is_whole())).collect()
-                    });
-                    sel.texts().iter().all(|t| t.is_whole()).then(|| "SOURCE".to_owned())
-                })
-                .child(t("first paragraph", "a"))
-                .child(
-                    row()
-                        .key("r")
-                        .w_full()
-                        .child(text("•").font(style).w(20.0))
-                        .child(t("second", "b").grow(1.0).shrink()),
-                ),
-        )
+    col().w_full().h_full().padding(10.0).gap(12.0)
+        .child(col().key("doc").w(400.0).gap(12.0).selection_group(true)
+            .on_selection_change(|s: &mut S, c, _| s.heard.push(Heard(c.started(), c.cleared(), c.selection().map(|t| t.text().to_owned()))))
+            .selection_copy(|sel| {
+                ASKED.with_borrow_mut(|a| *a = sel.texts().iter().map(|t| (t.path().to_owned(), t.range(), t.is_whole())).collect());
+                sel.texts().iter().all(|t| t.is_whole()).then(|| "SOURCE".to_owned())
+            })
+            .child(t("first paragraph", "a"))
+            .child(row().key("r").w_full().child(text("•").font(style).w(20.0)).child(t("second", "b").grow(1.0).shrink())))
         .child(t("lone text here", "lone").w(300.0))
         .child(t("café ok", "cafe").w(300.0))
         .children(s.extra.then(|| t("extra words", "extra").w(300.0)))
@@ -69,9 +43,7 @@ fn runtime() -> Runtime<S> {
     rt
 }
 
-fn tick(rt: &mut Runtime<S>) {
-    rt.frame(1.0 / 60.0);
-}
+fn tick(rt: &mut Runtime<S>) { rt.frame(1.0 / 60.0); }
 
 fn command(rt: &mut Runtime<S>, c: char) {
     rt.key(KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } });
@@ -161,11 +133,7 @@ fn selection_copy_says_what_copying_takes() {
     act(&mut rt, |tx| tx.select_all_text("doc"));
     command(&mut rt, 'c');
     assert_eq!(clipboard.text().as_deref().map(String::as_str), Some("SOURCE"));
-    assert_eq!(
-        ASKED.take(),
-        [("a".to_owned(), 0..15, true), ("r/b".to_owned(), 0..6, true)],
-        "paths relative to the element"
-    );
+    assert_eq!(ASKED.take(), [("a".to_owned(), 0..15, true), ("r/b".to_owned(), 0..6, true)], "paths relative to the element");
     rt.update(|s, tx| s.seen = tx.text_selection().cloned());
     assert_eq!(rt.state.seen.as_ref().map(TextSelection::text), Some("first paragraph\nsecond"), "reading is as drawn");
 
@@ -200,9 +168,7 @@ fn app_takes_copy_keys(rt: &mut Runtime<S>) {
     rt.on_key = Some(|s, ev, tx| match ev.key {
         Key::Command(c @ ('a' | 'c')) => {
             s.app_keys.push(c);
-            if c == 'c' {
-                tx.copy("APP");
-            }
+            if c == 'c' { tx.copy("APP"); }
             true
         }
         _ => false,
@@ -223,12 +189,7 @@ fn an_apps_on_key_takes_the_copy_keys_before_the_selection() {
     assert_eq!(rt.state.app_keys, ['c', 'a']);
 
     // An app that passes them on leaves them to the selection.
-    rt.on_key = Some(|s, ev, _| {
-        if let Key::Command(c) = ev.key {
-            s.app_keys.push(c);
-        }
-        false
-    });
+    rt.on_key = Some(|s, ev, _| { if let Key::Command(c) = ev.key { s.app_keys.push(c); } false });
     command(&mut rt, 'a');
     assert_eq!(rt.selected_text().as_deref(), Some("lone text here"));
     command(&mut rt, 'c');
@@ -252,9 +213,7 @@ fn a_focused_field_keeps_its_copy_keys_from_the_app() {
     assert!(rt.state.app_keys.is_empty(), "{:?}", rt.state.app_keys);
 }
 
-fn heard(rt: &mut Runtime<S>) -> Vec<Heard> {
-    std::mem::take(&mut rt.state.heard)
-}
+fn heard(rt: &mut Runtime<S>) -> Vec<Heard> { std::mem::take(&mut rt.state.heard) }
 
 #[test]
 fn on_selection_change_hears_a_drag_start_change_and_clear_once_a_frame() {
@@ -278,12 +237,7 @@ fn on_selection_change_hears_a_drag_start_change_and_clear_once_a_frame() {
     let calls = heard(&mut rt);
     assert_eq!(calls.len(), frames, "{calls:?}");
     assert!(calls[0].0 && !calls[0].1, "the first is the start: {calls:?}");
-    assert!(
-        calls[1..]
-            .iter()
-            .all(|c| !c.0 && !c.1 && c.2.as_ref().is_some_and(|t| "first paragraph".starts_with(t.as_str()))),
-        "{calls:?}"
-    );
+    assert!(calls[1..].iter().all(|c| !c.0 && !c.1 && c.2.as_ref().is_some_and(|t| "first paragraph".starts_with(t.as_str()))), "{calls:?}");
     let last = calls.last().and_then(|c| c.2.clone());
     rt.pointer_up(x0 + 54.0, y);
     tick(&mut rt);
@@ -350,16 +304,24 @@ fn scroll_into_view_and_select_text_in_one_handler_selects_a_culled_row() {
     fn vview(_: &V, _: &mut Cx<V>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         col().w(300.0).h(80.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(
-            col().key("list").w_full().growth(rune::GrowthSpec::default()).virtual_rows(
-                100,
-                24.0,
-                |_: &V, i| format!("r{i}").into(),
-                move |_: &V, i| {
-                    row().key(format!("r{i}")).w_full().h(24.0).child(
-                        text(format!("row {i} content")).key(format!("t{i}")).font(style).w_full().selectable(true),
-                    )
-                },
-            ),
+            col()
+                .key("list")
+                .w_full()
+                .growth(rune::GrowthSpec::default())
+                .virtual_rows(
+                    100,
+                    24.0,
+                    |_: &V, i| format!("r{i}").into(),
+                    move |_: &V, i| {
+                        row().key(format!("r{i}")).w_full().h(24.0).child(
+                            text(format!("row {i} content"))
+                                .key(format!("t{i}"))
+                                .font(style)
+                                .w_full()
+                                .selectable(true),
+                        )
+                    },
+                ),
         )
     }
     let mut rt = Runtime::new(V, vview, (320.0, 100.0), Env::new(true, 2.0));
@@ -376,15 +338,10 @@ fn scroll_into_view_and_select_text_in_one_handler_selects_a_culled_row() {
 #[test]
 fn on_selection_change_calling_select_does_not_loop() {
     #[derive(Default)]
-    struct LoopState {
-        calls: Vec<Option<String>>,
-    }
+    struct LoopState { calls: Vec<Option<String>> }
     fn lview(_: &LoopState, _: &mut Cx<LoopState>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .key("doc")
-            .w(300.0)
-            .selection_group(true)
+        col().key("doc").w(300.0).selection_group(true)
             .on_selection_change(|s: &mut LoopState, c, tx| {
                 s.calls.push(c.selection().map(|sel| sel.text().to_owned()));
                 if c.selection().is_some_and(|sel| sel.text() == "hello") {
@@ -399,32 +356,25 @@ fn on_selection_change_calling_select_does_not_loop() {
     for _ in 0..5 {
         rt.frame(1.0 / 60.0);
     }
-    assert_eq!(
-        rt.state.calls,
-        [Some("hello".to_owned())],
-        "widening inside on_selection_change does not re-trigger it"
-    );
+    assert_eq!(rt.state.calls, [Some("hello".to_owned())], "widening inside on_selection_change does not re-trigger it");
     assert_eq!(rt.selected_text().as_deref(), Some("hello world"));
 }
 
 #[test]
 fn keyed_selection_survives_when_an_unkeyed_ancestor_shifts_index() {
     #[derive(Default)]
-    struct Shift {
-        banner: bool,
-        heard: Vec<Heard>,
-    }
+    struct Shift { banner: bool, heard: Vec<Heard> }
     fn sview(s: &Shift, _: &mut Cx<Shift>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col().w(300.0).gap(8.0).children(s.banner.then(|| row().w_full().child(text("banner").font(style)))).child(
-            col()
-                .w_full()
-                .selection_group(true)
-                .on_selection_change(|s: &mut Shift, c, _| {
-                    s.heard.push(Heard(c.started(), c.cleared(), c.selection().map(|t| t.text().to_owned())));
-                })
-                .child(text("alpha beta").key("msg").font(style).w_full().selectable(true)),
-        )
+        col().w(300.0).gap(8.0)
+            .children(s.banner.then(|| row().w_full().child(text("banner").font(style))))
+            .child(
+                col().w_full().selection_group(true)
+                    .on_selection_change(|s: &mut Shift, c, _| {
+                        s.heard.push(Heard(c.started(), c.cleared(), c.selection().map(|t| t.text().to_owned())));
+                    })
+                    .child(text("alpha beta").key("msg").font(style).w_full().selectable(true)),
+            )
     }
     let mut rt = Runtime::new(Shift::default(), sview, (320.0, 120.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -438,11 +388,7 @@ fn keyed_selection_survives_when_an_unkeyed_ancestor_shifts_index() {
     rt.update(|s, _| s.banner = true);
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.selected_text().as_deref(),
-        Some("alpha"),
-        "keyed text keeps its selection across unkeyed wrapper shift"
-    );
+    assert_eq!(rt.selected_text().as_deref(), Some("alpha"), "keyed text keeps its selection across unkeyed wrapper shift");
     assert_eq!(rt.state.heard, [], "no bogus clear/start when the selection did not change");
 }
 
@@ -452,10 +398,7 @@ fn secure_text_is_never_selectable_or_copied() {
     struct Sec;
     fn sec_view(_: &Sec, _: &mut Cx<Sec>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .key("doc")
-            .w(300.0)
-            .selection_group(true)
+        col().key("doc").w(300.0).selection_group(true)
             .child(text("public").key("pub").font(style).w_full().selectable(true))
             .child(text("top-secret").key("sec").font(style).w_full().selectable(true).secure())
     }

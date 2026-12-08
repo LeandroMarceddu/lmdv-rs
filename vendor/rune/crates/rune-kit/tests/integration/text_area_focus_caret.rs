@@ -123,7 +123,11 @@ fn text_area_and_text_input_reveal_caret_on_focus() {
 
     // Accessibility tree shows focused MultilineTextInput with label.
     let tree = rt.accessibility_tree();
-    let (ak_id, ak_node) = tree.nodes.iter().find(|(_, n)| n.label() == Some("Opt-in notes")).expect("a11y opt-in");
+    let (ak_id, ak_node) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Opt-in notes"))
+        .expect("a11y opt-in");
     assert_eq!(ak_node.role(), rune::accesskit::Role::MultilineTextInput);
     assert_eq!(tree.focus, *ak_id);
 
@@ -132,7 +136,11 @@ fn text_area_and_text_input_reveal_caret_on_focus() {
     rt.frame(1.0 / 60.0);
     let scrolled_top = find_el(&rt, "opt-in/scroll/input").rect[1];
     rt.frame(1.0 / 60.0);
-    assert_eq!(find_el(&rt, "opt-in/scroll/input").rect[1], scrolled_top, "wheel scroll stays put while focused");
+    assert_eq!(
+        find_el(&rt, "opt-in/scroll/input").rect[1],
+        scrolled_top,
+        "wheel scroll stays put while focused"
+    );
 
     // Tab to default-off TextArea: caret remains below viewport (unchanged default behavior).
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });

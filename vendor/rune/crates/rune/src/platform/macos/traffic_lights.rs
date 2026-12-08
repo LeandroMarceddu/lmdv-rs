@@ -12,8 +12,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_void};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
@@ -135,10 +135,7 @@ unsafe fn after_layout(this: *mut AnyObject) {
     // SAFETY: `SPOTS` is only populated on the main thread for live titlebar `NSView`s.
     let view = unsafe { &*(this.cast::<NSView>()) };
     let Some(win) = view.window() else { return };
-    let Some(spot) = SPOTS.try_with(|s| s.borrow().get(&(Retained::as_ptr(&win) as usize)).copied()).ok().flatten()
-    else {
-        return;
-    };
+    let Some(spot) = SPOTS.try_with(|s| s.borrow().get(&(Retained::as_ptr(&win) as usize)).copied()).ok().flatten() else { return };
     place_in(&win, spot);
 }
 

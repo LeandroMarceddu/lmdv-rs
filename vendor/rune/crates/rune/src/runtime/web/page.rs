@@ -49,15 +49,17 @@ impl RuntimeCore {
     pub(crate) fn set_band(&mut self, band: f32, view: f32) -> bool {
         let Some(mut page) = self.host.page else { return false };
         let (band, view) = (band.max(0.0), view.max(0.0));
-        if page.band == band && page.view == view {
-            return false;
-        }
+        if page.band == band && page.view == view { return false; }
+        let view_changed = page.view != view;
         page.band = band;
         page.view = view;
         let top = self.band_top_for(&page, page.scroll).unwrap_or(page.top);
         let moved = top != page.top;
         page.top = top;
         self.host.page = Some(page);
+        if view_changed && self.commit.window_size_read() {
+            self.commit.relayout = true;
+        }
         moved
     }
 
@@ -70,9 +72,7 @@ impl RuntimeCore {
     pub(crate) fn set_page_scroll(&mut self, y: f32) -> bool {
         let Some(page) = self.host.page else { return false };
         let y = if y.is_finite() { self.snap_band(y) } else { 0.0 };
-        if y == page.scroll {
-            return false;
-        }
+        if y == page.scroll { return false; }
         let top = self.band_top_for(&page, y).unwrap_or(page.top);
         self.host.page = Some(Page { scroll: y, top, ..page });
         top != page.top
@@ -83,13 +83,9 @@ impl RuntimeCore {
     /// to coast in: the canvas follows the page every frame, as a fixed viewport-sized one did.
     fn band_top_for(&self, page: &Page, scroll: f32) -> Option<f32> {
         let (view, band) = (page.view, page.band);
-        if band <= view + 2.0 * MARGIN {
-            return Some(self.snap_band(scroll));
-        }
+        if band <= view + 2.0 * MARGIN { return Some(self.snap_band(scroll)); }
         let top = page.top;
-        if scroll >= top + MARGIN && scroll + view <= top + band - MARGIN {
-            return None;
-        }
+        if scroll >= top + MARGIN && scroll + view <= top + band - MARGIN { return None; }
         let want = scroll - (band - view) * 0.5;
         Some(self.snap_band(want.clamp(0.0, (self.page_height() - band).max(0.0))))
     }
@@ -118,25 +114,51 @@ impl RuntimeCore {
     /// tells Rune where it went. Returns whether the content moved (the next frame draws it).
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn set_page_scroll_x(&mut self, path: &str, x: f32) -> bool {
-        if self.host.page.is_none() || !x.is_finite() {
-            return false;
-        }
+        if self.host.page.is_none() || !x.is_finite() { return false; }
         let Some(i) = self.live(path) else { return false };
         let Some(st) = self.scroll.scrolls.get_mut(&self.tree.nodes[i].id) else { return false };
         let offset = f64::from(x.max(0.0)).min(st.x.max.max(0.0));
-        if (st.x.offset - offset).abs() < 0.01 {
-            return false;
-        }
+        if (st.x.offset - offset).abs() < 0.01 { return false; }
         st.x.offset = offset;
         st.x.motion = XMotion::Rest;
         st.note_source(crate::ScrollSource::Direct);
         true
     }
 
-    /// What the root hands its subtree in the paint pass: the band's offset as a rigid scroll.
+    /// Vertical offset (in view points, on the device-pixel grid) applied to the root subtree:
+    /// `-page_offset()` in web document mode, or the resize-anchor alignment offset while a
+    /// `fit_content_height` window's viewport differs from the root's fitted target height.
+    #[inline]
+    pub(in crate::runtime) fn root_y_offset(&self) -> f32 {
+        if self.host.page.is_some() {
+            -self.page_offset()
+        } else {
+            self.fit_anchor_offset()
+        }
+    }
+
+    /// Node `i`'s layout box `[x0, y0, x1, y1]` in window points (with [`Self::root_y_offset`]
+    /// applied), for fallbacks before `paint.drawn` has populated `i`.
+    #[inline]
+    pub(in crate::runtime) fn target_box_in_window(&self, i: usize) -> [f32; 4] {
+        let t = self.tree.nodes[i].target;
+        let dy = self.root_y_offset();
+        [t[0], t[1] + dy, t[2], t[3] + dy]
+    }
+
+    /// Node `i`'s layout rect `[x, y, w, h]` in window points (with [`Self::root_y_offset`]
+    /// applied), for fallbacks before `paint.drawn` has populated `i`.
+    #[inline]
+    pub(in crate::runtime) fn target_rect_in_window(&self, i: usize) -> [f32; 4] {
+        let t = self.target_box_in_window(i);
+        [t[0], t[1], t[2] - t[0], t[3] - t[1]]
+    }
+
+    /// What the root hands its subtree in the paint pass: the band's offset (in page mode) or
+    /// the fitted-window anchor offset, as a rigid vertical translation.
     pub(in crate::runtime) fn root_inh(&self) -> Inh {
         let mut inh = Inh::default();
-        let dy = -self.page_offset();
+        let dy = self.root_y_offset();
         inh.dy = dy;
         inh.scroll_rigid(1, dy);
         inh

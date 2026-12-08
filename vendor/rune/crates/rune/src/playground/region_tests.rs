@@ -24,9 +24,7 @@ impl Old {
     }
 
     fn see_focus(&mut self, focused: Option<&'static str>) -> bool {
-        if self.region_seen == focused {
-            return false;
-        }
+        if self.region_seen == focused { return false; }
         self.region_seen = focused;
         true
     }
@@ -43,9 +41,7 @@ impl Old {
 
     /// `sync_region`, `at` being the column of the focused element when there is one.
     fn sync_region(&mut self, focused: Option<&'static str>, hover: bool, at: Option<OldRegion>) {
-        if !self.see_focus(focused) || hover {
-            return;
-        }
+        if !self.see_focus(focused) || hover { return; }
         let Some(region) = at else { return };
         self.set_region(region);
     }
@@ -183,9 +179,7 @@ impl Sim {
     fn feed(&mut self, feed: Feed, reached: &mut Reached) -> bool {
         match feed {
             Feed::Focus(next) => {
-                if self.path() != next.map(|n| n.path) {
-                    self.hovered = false;
-                }
+                if self.path() != next.map(|n| n.path) { self.hovered = false; }
                 self.focus = next;
                 self.old_flag_stale = false;
                 let slot = self.on_slot();
@@ -199,25 +193,19 @@ impl Sim {
             Feed::Look => {
                 let at = if self.hovered { None } else { self.focus };
                 self.old.sync_region(self.path(), self.hovered, self.focus.map(|n| n.column));
-                if self.keys.saw(self.path()) {
-                    return false;
-                }
+                if self.keys.saw(self.path()) { return false; }
                 self.keys.step(Moved::Focus {
                     focus: self.path().map(str::to_owned),
                     region: at.map(|n| new_region(n.column)),
                 })
             }
             Feed::Press(region) => {
-                if region == OldRegion::Stage && self.focus == Some(SLOT) {
-                    reached.retained_clicks += 1;
-                }
+                if region == OldRegion::Stage && self.focus == Some(SLOT) { reached.retained_clicks += 1; }
                 self.old.give_region(region, self.path());
                 self.keys.step(Moved::Give { region: new_region(region), seen: self.path().map(str::to_owned) })
             }
             Feed::Close => {
-                if self.focus == Some(SLOT) {
-                    reached.closes_on_the_slot += 1;
-                }
+                if self.focus == Some(SLOT) { reached.closes_on_the_slot += 1; }
                 self.old.close();
                 self.keys.step(Moved::Closed)
             }
@@ -234,18 +222,11 @@ impl Sim {
             Feed::RouteEnd => {
                 let route = self.route.take().expect("a route is running");
                 let back = route.aside.filter(|_| self.focus.is_none());
-                if route.aside.is_some() && back.is_none() {
-                    reached.routes_moving_focus += 1;
-                }
-                if back.is_some_and(|(n, _)| self.old.region_seen != Some(n.path)) {
-                    reached.restored_unseen += 1;
-                }
+                if route.aside.is_some() && back.is_none() { reached.routes_moving_focus += 1; }
+                if back.is_some_and(|(n, _)| self.old.region_seen != Some(n.path)) { reached.restored_unseen += 1; }
                 self.old.set_region(route.old);
-                if let Some((node, _)) = back {
-                    self.old.see_focus(Some(node.path));
-                }
-                let mut changed =
-                    self.keys.step(Moved::Resume { region: route.new, back: back.map(|(n, _)| n.path.to_owned()) });
+                if let Some((node, _)) = back { self.old.see_focus(Some(node.path)); }
+                let mut changed = self.keys.step(Moved::Resume { region: route.new, back: back.map(|(n, _)| n.path.to_owned()) });
                 if let Some((node, hovered)) = back {
                     self.focus = Some(node);
                     self.hovered = hovered;
@@ -267,11 +248,7 @@ impl Sim {
             Region::Side => OldRegion::Side,
         };
         assert_eq!(region, self.old.region, "{trail:?}: the column");
-        assert_eq!(
-            self.keys.slot_focused(),
-            self.old.side_active || self.old_flag_stale,
-            "{trail:?}: what looks active"
-        );
+        assert_eq!(self.keys.slot_focused(), self.old.side_active || self.old_flag_stale, "{trail:?}: what looks active");
         assert!(self.keys.saw(self.old.region_seen), "{trail:?}: the focus last taken, {:?}", self.old.region_seen);
     }
 }
@@ -279,23 +256,15 @@ impl Sim {
 fn walk(sim: &Sim, depth: usize, trail: &mut Vec<Feed>, reached: &mut Reached) -> u64 {
     let mut checked = 0;
     for feed in FEEDS {
-        if !sim.allows(feed) {
-            continue;
-        }
+        if !sim.allows(feed) { continue; }
         let mut next = sim.clone();
         let before = (next.keys.region(), next.keys.slot_focused());
         let changed = next.feed(feed, reached);
         trail.push(feed);
-        assert_eq!(
-            changed,
-            before != (next.keys.region(), next.keys.slot_focused()),
-            "{trail:?}: says whether it changed"
-        );
+        assert_eq!(changed, before != (next.keys.region(), next.keys.slot_focused()), "{trail:?}: says whether it changed");
         next.check(trail);
         checked += 1;
-        if depth > 1 {
-            checked += walk(&next, depth - 1, trail, reached);
-        }
+        if depth > 1 { checked += walk(&next, depth - 1, trail, reached); }
         trail.pop();
     }
     checked
@@ -393,9 +362,7 @@ fn closing_gives_the_list_the_keyboard_and_keeps_the_focus_it_saw() {
 fn a_route_that_blurs_the_focus_it_puts_back_keeps_the_slots_mark() {
     let mut sim = Sim::new();
     let mut reached = Reached::default();
-    for feed in
-        [Feed::Focus(Some(SLOT)), Feed::Press(OldRegion::Side), Feed::RouteStart, Feed::Focus(None), Feed::RouteEnd]
-    {
+    for feed in [Feed::Focus(Some(SLOT)), Feed::Press(OldRegion::Side), Feed::RouteStart, Feed::Focus(None), Feed::RouteEnd] {
         sim.feed(feed, &mut reached);
     }
     assert_eq!(sim.focus, Some(SLOT));

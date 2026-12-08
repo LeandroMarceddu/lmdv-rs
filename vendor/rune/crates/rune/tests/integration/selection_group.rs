@@ -7,11 +7,8 @@
 //! change to a text between the ends drops the selection. Elided texts select through their
 //! ellipsis, and a virtual row scrolling out drops the selection it holds.
 
+use rune::{Cursor, Cx, Drag, El, Env, GrowthSpec, Link, Mods, PhysicalInput, Runtime, ScrollSpec, TextStyle, col, rich, row, text};
 use crate::support::{click, command, drag, find, glyphs, glyphs_at, tick, wait};
-use rune::{
-    Cursor, Cx, Drag, El, Env, GrowthSpec, Link, Mods, PhysicalInput, Runtime, ScrollSpec, TextStyle, col, rich, row,
-    text,
-};
 
 const A: &str = "first paragraph here";
 const ITEM: &str = "list item";
@@ -19,14 +16,7 @@ const CODE: &str = "let x = 1;\nlet y = 2;";
 const LINKED: &str = "see docs now";
 
 #[derive(Default)]
-struct S {
-    tail: String,
-    opened: Vec<String>,
-    drags: u32,
-    hide_item: bool,
-    edited: bool,
-    code_changed: bool,
-}
+struct S { tail: String, opened: Vec<String>, drags: u32, hide_item: bool, edited: bool, code_changed: bool }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
@@ -34,48 +24,19 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
     let item = if s.edited { "edited item" } else { ITEM };
     let code = if s.code_changed { "fn other() {}" } else { CODE };
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .child(
-            col()
-                .key("group")
-                .w(400.0)
-                .gap(12.0)
-                .selection_group(true)
-                .child(t(A, "a"))
-                .children((!s.hide_item).then(|| {
-                    row()
-                        .key("li")
-                        .w_full()
-                        .child(text("•").key("marker").font(style).w(20.0))
-                        .child(t(item, "item").grow(1.0).shrink())
-                }))
-                .child(col().key("block").w_full().padding(8.0).child(t(code, "code")))
-                .child(row().key("cells").w_full().child(t("left", "c0").w(120.0)).child(t("right", "c1").w(120.0)))
-                .child(
-                    rich(format!("{LINKED}{}", s.tail), Vec::new())
-                        .key("linked")
-                        .font(style)
-                        .w_full()
-                        .selectable(true)
-                        .link(Link::new(docs..docs + 4, "docs"))
-                        .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-                ),
-        )
+    col().w_full().h_full().padding(10.0)
+        .child(col().key("group").w(400.0).gap(12.0).selection_group(true)
+            .child(t(A, "a"))
+            .children((!s.hide_item).then(|| row().key("li").w_full().child(text("•").key("marker").font(style).w(20.0)).child(t(item, "item").grow(1.0).shrink())))
+            .child(col().key("block").w_full().padding(8.0).child(t(code, "code")))
+            .child(row().key("cells").w_full().child(t("left", "c0").w(120.0)).child(t("right", "c1").w(120.0)))
+            .child(rich(format!("{LINKED}{}", s.tail), Vec::new()).key("linked").font(style).w_full().selectable(true)
+                .link(Link::new(docs..docs + 4, "docs"))
+                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned()))))
         .child(t("outside text", "out").w(200.0).mt(12.0))
-        .child(
-            row()
-                .key("dragrow")
-                .w(400.0)
-                .h(30.0)
-                .mt(12.0)
-                .selection_group(true)
-                .on_drag(|s: &mut S, _: &mut Drag, _| s.drags += 1)
-                .child(t("drag one", "d0").w(150.0))
-                .child(t("drag two", "d1").w(150.0)),
-        )
+        .child(row().key("dragrow").w(400.0).h(30.0).mt(12.0).selection_group(true)
+            .on_drag(|s: &mut S, _: &mut Drag, _| s.drags += 1)
+            .child(t("drag one", "d0").w(150.0)).child(t("drag two", "d1").w(150.0)))
 }
 
 fn runtime() -> Runtime<S> {
@@ -91,9 +52,7 @@ fn word_drag(rt: &mut Runtime<S>, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) {
 }
 
 /// Just left of glyph `g`: a drag ending there stops before it.
-fn before(g: (f32, f32)) -> (f32, f32) {
-    (g.0 - 3.0, g.1)
-}
+fn before(g: (f32, f32)) -> (f32, f32) { (g.0 - 3.0, g.1) }
 
 #[test]
 fn a_drag_crosses_texts_and_copy_joins_them() {
@@ -121,11 +80,7 @@ fn a_drag_crosses_texts_and_copy_joins_them() {
     let c1 = glyphs(&rt, "c1");
     let item = glyphs(&rt, "item");
     drag(&mut rt, before(c1[2]), before(item[4]));
-    assert_eq!(
-        rt.selected_text().as_deref(),
-        Some("item\nlet x = 1;\nlet y = 2;\nleft\tri"),
-        "cells side by side are tab-separated"
-    );
+    assert_eq!(rt.selected_text().as_deref(), Some("item\nlet x = 1;\nlet y = 2;\nleft\tri"), "cells side by side are tab-separated");
 
     // Cmd+A takes the whole group, and stops at it.
     rt.events.clear();
@@ -311,24 +266,13 @@ fn table_view(_: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
     let cell = |content: &str, key: &str| col().w(100.0).padding(6.0).child(t(content, key).wrap());
-    col().w_full().h_full().padding(10.0).child(
-        col()
-            .key("doc")
-            .w(400.0)
-            .selection_group(true)
+    col().w_full().h_full().padding(10.0)
+        .child(col().key("doc").w(400.0).selection_group(true)
             .child(t("intro words", "intro").mb(12.0))
             .child(row().key("r0").child(cell("short", "s")).child(cell("a tall cell that wraps onto lines", "tall")))
             .child(row().key("r1").child(cell("next row", "n0")).child(cell("more", "n1")))
-            .child(
-                col()
-                    .key("inner")
-                    .mt(12.0)
-                    .selection_group(true)
-                    .child(t("inner one", "i1"))
-                    .child(t("inner two", "i2")),
-            )
-            .child(t("outro words", "outro").mt(12.0)),
-    )
+            .child(col().key("inner").mt(12.0).selection_group(true).child(t("inner one", "i1")).child(t("inner two", "i2")))
+            .child(t("outro words", "outro").mt(12.0)))
 }
 
 fn table_runtime() -> Runtime<S> {
@@ -382,17 +326,12 @@ const CLAMPED: &str = "a paragraph clamped to one line though it wraps onto thre
 fn elided_view(_: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).selectable(true);
-    col().w_full().h_full().padding(10.0).child(
-        col()
-            .key("doc")
-            .w(160.0)
-            .gap(12.0)
-            .selection_group(true)
+    col().w_full().h_full().padding(10.0)
+        .child(col().key("doc").w(160.0).gap(12.0).selection_group(true)
             .child(t("top", "top").w_full())
             .child(t(CUT, "cut").w_full().truncate())
             .child(t(CLAMPED, "clamped").w_full().max_lines(1))
-            .child(t("end", "end").w_full()),
-    )
+            .child(t("end", "end").w_full()))
 }
 
 #[test]
@@ -422,19 +361,12 @@ fn rows_view(_: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     col().w_full().h_full().child(
         col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-                400,
-                60.0,
+            col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(400, 60.0,
                 |_: &S, i| format!("r{i}").into(),
-                move |_: &S, i| {
-                    col().w_full().h(60.0).padding(6.0).selection_group(true).children([
-                        text(format!("row {i} title")).key("a").font(style).w_full().selectable(true),
-                        text(format!("row {i} body")).key("b").font(style).w_full().selectable(true),
-                    ])
-                },
-            ),
-        ),
-    )
+                move |_: &S, i| col().w_full().h(60.0).padding(6.0).selection_group(true).children([
+                    text(format!("row {i} title")).key("a").font(style).w_full().selectable(true),
+                    text(format!("row {i} body")).key("b").font(style).w_full().selectable(true),
+                ]))))
 }
 
 #[test]

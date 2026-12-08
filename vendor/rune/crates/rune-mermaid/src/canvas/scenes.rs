@@ -1,64 +1,315 @@
 //! Built scenes, kept by source, style and hover, so a diagram rebuilt with nothing new costs a
 //! lookup, and a diagram streaming in builds each line held to the one before (see [`steady`]).
+//!
+//! The cache keeps at most [`CACHE_LEN`] scenes and about [`CACHE_BYTES`], the least recently
+//! used going first, and compares keys whole, so sources whose hashes collide never share a
+//! scene. A streaming source drops the shorter strings of the line it is growing, so however
+//! long a line runs it never pushes out the line before it, which each of its strings holds to.
+//! At thread rest it keeps only what the last commit used.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rune::Color;
 
-use super::Scene;
+use super::{Op, Scene};
 use crate::error::MermaidError;
 use crate::layout::steady;
 use crate::{DiagramStyle, Hover, try_scene};
 
-const CACHE_LEN: usize = 16;
+static SCENES_GAUGE: procwatch::Gauge = procwatch::Gauge::heap("rune.mermaid.scenes");
 
-#[derive(Default)]
+/// Scenes kept at most.
+pub(crate) const CACHE_LEN: usize = 24;
+/// Estimated bytes of scenes kept, unless one scene alone is larger.
+pub(crate) const CACHE_BYTES: usize = 4 << 20;
+/// Commits an unused scene stays cached during sustained drawing before active eviction once
+/// retained scenes exceed half of [`CACHE_BYTES`].
+const STALE_COMMITS: u64 = 2048;
+
+/// What a scene is kept by.
+#[derive(Clone, Copy)]
+pub(crate) struct Lookup<'a> {
+    /// Narrows the search; [`Entry::is`] compares every field.
+    pub(crate) hash: u64,
+    pub(crate) src: &'a str,
+    pub(crate) style: &'a DiagramStyle,
+    pub(crate) hover: Option<(Hover, Color)>,
+    pub(crate) growing: bool,
+    /// Layout measures labels in the app's fonts.
+    pub(crate) font_epoch: u64,
+}
+
+impl<'a> Lookup<'a> {
+    pub(crate) fn new(src: &'a str, style: &'a DiagramStyle, hover: Option<(Hover, Color)>, growing: bool) -> Self {
+        Self::with_epoch(src, style, hover, growing, rune::text::font_epoch())
+    }
+
+    pub(crate) fn with_epoch(src: &'a str, style: &'a DiagramStyle, hover: Option<(Hover, Color)>, growing: bool, font_epoch: u64) -> Self {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        src.hash(&mut h);
+        style.hash(&mut h);
+        hover.hash(&mut h);
+        growing.hash(&mut h);
+        font_epoch.hash(&mut h);
+        Lookup { hash: h.finish(), src, style, hover, growing, font_epoch }
+    }
+
+    /// Whether `self` and `other` match on every key field except `src` and `font_epoch`.
+    fn same_but_source_and_epoch(&self, other: &Lookup<'_>) -> bool {
+        self.growing == other.growing && self.hover == other.hover && same_style(self.style, other.style)
+    }
+
+    /// Whether `self` and `other` differ only in source.
+    fn same_but_source(&self, other: &Lookup<'_>) -> bool {
+        self.font_epoch == other.font_epoch && self.same_but_source_and_epoch(other)
+    }
+}
+
+/// Equal exactly where [`DiagramStyle`]'s hash is: a NaN width matches itself, and the minimum
+/// scale compares by bits.
+fn same_style(a: &DiagramStyle, b: &DiagramStyle) -> bool {
+    let width = |w: f32| if w == 0.0 { 0 } else if w.is_nan() { f32::NAN.to_bits() } else { w.to_bits() };
+    let rest = |s: &DiagramStyle| DiagramStyle { max_width: 0.0, min_scale: 0.0, ..*s };
+    rest(a) == rest(b) && width(a.max_width) == width(b.max_width) && a.min_scale.to_bits() == b.min_scale.to_bits()
+}
+
+struct Entry {
+    hash: u64,
+    src: Box<str>,
+    style: DiagramStyle,
+    hover: Option<(Hover, Color)>,
+    growing: bool,
+    font_epoch: u64,
+    built: Built,
+    bytes: usize,
+    /// When it was last looked up or kept, in [`Cache::clock`] ticks.
+    used: u64,
+    /// The commit that last used it ([`rune::commit_generation`]).
+    commit: u64,
+}
+
+impl Entry {
+    fn key(&self) -> Lookup<'_> {
+        Lookup { hash: self.hash, src: &self.src, style: &self.style, hover: self.hover, growing: self.growing, font_epoch: self.font_epoch }
+    }
+
+    fn is(&self, k: &Lookup<'_>) -> bool {
+        self.hash == k.hash && *self.src == *k.src && self.key().same_but_source(k)
+    }
+
+    /// Whether inserting `k` supersedes this entry (either exact same source or an outgrown
+    /// shorter prefix on the same growing line, including entries from a superseded font epoch).
+    fn superseded_by(&self, k: &Lookup<'_>) -> bool {
+        if !self.key().same_but_source_and_epoch(k) {
+            return false;
+        }
+        if *self.src == *k.src {
+            return true;
+        }
+        k.growing
+            && k.src.len() > self.src.len()
+            && k.src.starts_with(&*self.src)
+            && !k.src[self.src.len()..].contains('\n')
+    }
+}
+
 pub(crate) struct Cache {
-    map: HashMap<u64, Built>,
-    order: VecDeque<u64>,
+    entries: Vec<Entry>,
+    bytes: usize,
+    clock: u64,
+    gauge: procwatch::Lease,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            bytes: 0,
+            clock: 0,
+            gauge: procwatch::Lease::empty(&SCENES_GAUGE),
+        }
+    }
+}
+
+impl Cache {
+    fn new() -> Self {
+        rune::register_thread_rest_hook(rest_scenes);
+        Cache::default()
+    }
+
+    #[inline]
+    fn sync_gauge(&mut self) {
+        self.gauge.set(self.bytes);
+    }
+
+    /// The scene kept for `k`, marked as just used.
+    pub(crate) fn get(&mut self, k: &Lookup<'_>) -> Option<Built> {
+        let e = self.entries.iter_mut().find(|e| e.is(k))?;
+        self.clock += 1;
+        e.used = self.clock;
+        e.commit = rune::commit_generation();
+        Some(e.built.clone())
+    }
+
+    pub(crate) fn insert(&mut self, k: &Lookup<'_>, built: Built) {
+        let bytes = built_bytes(k.src, &built);
+        self.insert_sized(k, built, bytes);
+    }
+
+    /// Keeps `built` for `k`, estimated at `bytes`, making room for it.
+    pub(crate) fn insert_sized(&mut self, k: &Lookup<'_>, built: Built, bytes: usize) {
+        let now = rune::commit_generation();
+        self.entries.retain(|e| !e.superseded_by(k));
+        self.recount();
+        if now > 0 && self.bytes > CACHE_BYTES / 2 {
+            self.entries.retain(|e| e.commit == 0 || now.saturating_sub(e.commit) <= STALE_COMMITS);
+            self.recount();
+        }
+        while !self.entries.is_empty() && (self.entries.len() >= CACHE_LEN || self.bytes + bytes > CACHE_BYTES) {
+            let oldest = self.entries.iter().enumerate().min_by_key(|(_, e)| e.used).map(|(i, _)| i);
+            if let Some(i) = oldest {
+                let e = self.entries.swap_remove(i);
+                self.bytes -= e.bytes;
+            }
+        }
+        self.clock += 1;
+        self.bytes += bytes;
+        self.entries.push(Entry {
+            hash: k.hash,
+            src: k.src.into(),
+            style: *k.style,
+            hover: k.hover,
+            growing: k.growing,
+            font_epoch: k.font_epoch,
+            built,
+            bytes,
+            used: self.clock,
+            commit: now,
+        });
+        self.sync_gauge();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// Whether `k` has a scene kept, without marking it used.
+    #[cfg(test)]
+    pub(crate) fn contains(&self, k: &Lookup<'_>) -> bool {
+        self.entries.iter().any(|e| e.is(k))
+    }
+
+    /// Drops what the last commit didn't use, and the spare room.
+    fn rest(&mut self) {
+        let now = rune::commit_generation();
+        self.entries.retain(|e| now > 0 && e.commit == now);
+        self.entries.shrink_to_fit();
+        self.recount();
+    }
+
+    fn recount(&mut self) {
+        self.bytes = self.entries.iter().map(|e| e.bytes).sum();
+        self.sync_gauge();
+    }
+}
+
+fn rest_scenes() {
+    SCENES
+        .try_with(|c| {
+            if let Ok(mut c) = c.try_borrow_mut() {
+                c.rest();
+            }
+        })
+        .ok();
+}
+
+fn points(op: &Op) -> &[[f32; 2]] {
+    match op {
+        Op::Fill(points, _) | Op::Stroke { points, .. } => points,
+    }
+}
+
+/// About how many bytes a kept scene holds.
+fn built_bytes(src: &str, built: &Built) -> usize {
+    let shape = |s: &rune::Shape| std::mem::size_of_val(s.ops.as_slice());
+    let scene = built.0.as_ref().map_or(0, |s| {
+        std::mem::size_of::<Scene>()
+            + s.title.as_ref().map_or(0, String::len)
+            + s.pieces.iter().map(|p| std::mem::size_of_val(p) + p.key.len() + shape(&p.shape)).sum::<usize>()
+            + s.labels.iter().map(|l| std::mem::size_of_val(l) + l.text.len()).sum::<usize>()
+            + s.label_keys.iter().map(|k| std::mem::size_of_val(k) + k.0.len()).sum::<usize>()
+            + s.hovers.iter().map(|h| std::mem::size_of_val(h) + h.key.len() + shape(&h.lit) + std::mem::size_of_val(h.labels.as_slice())).sum::<usize>()
+            + s.ops.iter().map(|op| std::mem::size_of_val(op) + std::mem::size_of_val(points(op))).sum::<usize>()
+    });
+    std::mem::size_of::<Entry>() + src.len() + scene + built.1.as_ref().map_or(0, |m| m.heap_bytes())
 }
 
 thread_local! {
-    pub(crate) static SCENES: RefCell<Cache> = RefCell::new(Cache::default());
+    pub(crate) static SCENES: RefCell<Cache> = RefCell::new(Cache::new());
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Scenes built, cached or not (for tests that count a stream's cost).
+    pub(crate) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A scene (or why it could not be built) and, for one built growing, what its layouts leave
 /// for the next build to hold to.
 pub(crate) type Built = (Result<Rc<Scene>, MermaidError>, Option<Rc<steady::Memory>>);
 
+fn cached(k: &Lookup<'_>) -> Option<Built> {
+    SCENES.with_borrow_mut(|c| c.get(k))
+}
+
+/// Returns the epoch to tag a freshly built scene with, or `None` if `font_epoch()` changed
+/// mid-build (outside cold global font initialization `0 -> 1`, which runs in `ensure_fonts`
+/// before the first text measurement) so a potentially stale or torn build is not cached.
+fn settled_epoch(pre: u64, post: u64) -> Option<u64> {
+    if post == pre || (pre == 0 && post == 1) {
+        Some(post)
+    } else {
+        None
+    }
+}
+
+/// Keeps `b` in [`SCENES`] when `font_epoch()` stayed settled across `build` (or completed cold
+/// global font initialization `0 -> 1`).
+fn cache_built(pre: &Lookup<'_>, b: &Built) {
+    let now = rune::text::font_epoch();
+    let Some(epoch) = settled_epoch(pre.font_epoch, now) else {
+        return;
+    };
+    if epoch == pre.font_epoch {
+        SCENES.with_borrow_mut(|c| c.insert(pre, b.clone()));
+    } else {
+        let post = Lookup::with_epoch(pre.src, pre.style, pre.hover, pre.growing, epoch);
+        SCENES.with_borrow_mut(|c| c.insert(&post, b.clone()));
+    }
+}
+
 /// `src`'s scene, from the cache or built and kept; held to `prev` when it is `Some`.
-pub(crate) fn built(
-    src: &str,
-    style: &DiagramStyle,
-    hover: Option<(Hover, Color)>,
-    prev: Option<Option<Rc<steady::Memory>>>,
-) -> Built {
-    let key = scene_key(src, style, hover, prev.is_some());
-    if let Some(b) = SCENES.with_borrow(|c| c.map.get(&key).cloned()) {
+pub(crate) fn built(src: &str, style: &DiagramStyle, hover: Option<(Hover, Color)>, prev: Option<Option<Rc<steady::Memory>>>) -> Built {
+    let key = Lookup::new(src, style, hover, prev.is_some());
+    if let Some(b) = cached(&key) {
         return b;
     }
     let b = build(src, style, hover, prev);
-    SCENES.with_borrow_mut(|c| {
-        if c.order.len() >= CACHE_LEN
-            && let Some(old) = c.order.pop_front()
-        {
-            c.map.remove(&old);
-        }
-        c.order.push_back(key);
-        c.map.insert(key, b.clone());
-    });
+    cache_built(&key, &b);
     b
 }
 
-fn build(
-    src: &str,
-    style: &DiagramStyle,
-    hover: Option<(Hover, Color)>,
-    prev: Option<Option<Rc<steady::Memory>>>,
-) -> Built {
+fn build(src: &str, style: &DiagramStyle, hover: Option<(Hover, Color)>, prev: Option<Option<Rc<steady::Memory>>>) -> Built {
+    #[cfg(test)]
+    BUILDS.with(|n| n.set(n.get() + 1));
     // Defensive: a bug in layout must cost a diagram, not the app.
     let safe = || match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| try_scene(src, style, hover))) {
         Ok(res) => res,
@@ -80,46 +331,52 @@ fn build(
     }
 }
 
-fn scene_key(src: &str, style: &DiagramStyle, hover: Option<(Hover, Color)>, growing: bool) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    src.hash(&mut h);
-    style.hash(&mut h);
-    hover.hash(&mut h);
-    growing.hash(&mut h);
-    // Layout measures labels in the app's fonts.
-    rune::text::font_epoch().hash(&mut h);
-    h.finish()
-}
+/// How many uncached lines back a growing build replays synchronously to keep small diagrams and
+/// multi-line streaming chunks deterministic without stalling a frame on a large cold burst or tab
+/// switch.
+const MAX_HELD_LINES: usize = 12;
 
-/// How many lines back a growing build looks for one it can hold to before it starts afresh.
-const MAX_HELD_LINES: usize = 64;
-
-/// `src` laid out held to the same source a line shorter, laid out held to the one a line
-/// shorter again, and so on, so it lays out the same however many lines each build added.
-pub(crate) fn growing(
-    src: &str,
-    style: &DiagramStyle,
-    hover: Option<(Hover, Color)>,
-) -> Result<Rc<Scene>, MermaidError> {
+/// `src` laid out held to the same source a line shorter, up to [`MAX_HELD_LINES`] uncached lines
+/// back. On a larger cold burst (no cached prefix within `MAX_HELD_LINES`), unseen intermediate
+/// lines are skipped and only the immediately preceding line is cached so subsequent tokens on
+/// the current line still build once.
+pub(crate) fn growing(src: &str, style: &DiagramStyle, hover: Option<(Hover, Color)>) -> Result<Rc<Scene>, MermaidError> {
     let mut chain = vec![src.trim_end()];
     let mut prev = None;
-    if let Some(b) = SCENES.with_borrow(|c| c.map.get(&scene_key(chain[0], style, hover, true)).cloned()) {
+    if let Some(b) = cached(&Lookup::new(chain[0], style, hover, true)) {
         return b.0;
     }
+    let mut truncated = false;
     while let Some(shorter) = chain.last().and_then(|s| s.rfind('\n').map(|i| s[..i].trim_end())) {
-        if let Some(b) = SCENES.with_borrow(|c| c.map.get(&scene_key(shorter, style, hover, true)).cloned()) {
+        if let Some(b) = cached(&Lookup::new(shorter, style, hover, true)) {
             prev = b.1;
             break;
         }
         if chain.len() >= MAX_HELD_LINES {
+            truncated = true;
             break;
         }
         chain.push(shorter);
     }
-    // Only the source asked for is kept: the shorter ones were built for it alone.
     let last = chain.remove(0);
+    // On a large cold burst with no cached prefix within `MAX_HELD_LINES`, nobody ever saw the
+    // earlier intermediate lines: keep only `before` (the line right before `last`, cached for
+    // subsequent tokens on `last`'s line) so a burst never replays dozens of throwaway layouts.
+    if truncated && chain.len() > 1 {
+        chain.truncate(1);
+    }
+    let before = chain.first().copied();
     for s in chain.into_iter().rev() {
-        prev = build(s, style, hover, Some(prev)).1;
+        let pre = (Some(s) == before).then(|| Lookup::new(s, style, hover, true));
+        let b = build(s, style, hover, Some(prev));
+        if let Some(pre) = pre {
+            cache_built(&pre, &b);
+        }
+        prev = b.1;
     }
     built(last, style, hover, Some(prev)).0
 }
+
+#[cfg(test)]
+#[path = "scenes_tests.rs"]
+mod tests;

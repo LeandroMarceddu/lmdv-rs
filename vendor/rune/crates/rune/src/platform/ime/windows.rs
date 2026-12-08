@@ -19,9 +19,8 @@ use std::ops::Range;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::Ime::{
-    ATTR_TARGET_CONVERTED, ATTR_TARGET_NOTCONVERTED, GCS_COMPATTR, GCS_COMPCLAUSE, GCS_COMPSTR,
-    IMR_CONFIRMRECONVERTSTRING, IMR_DOCUMENTFEED, IMR_RECONVERTSTRING, ImmGetCompositionStringW, ImmGetContext,
-    ImmReleaseContext, RECONVERTSTRING,
+    ATTR_TARGET_CONVERTED, ATTR_TARGET_NOTCONVERTED, GCS_COMPATTR, GCS_COMPCLAUSE, GCS_COMPSTR, IMR_CONFIRMRECONVERTSTRING,
+    IMR_DOCUMENTFEED, IMR_RECONVERTSTRING, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, RECONVERTSTRING,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_IME_COMPOSITION, WM_IME_REQUEST, WM_NCDESTROY};
@@ -56,9 +55,7 @@ pub(crate) fn sync(window: &winit::window::Window, text: Option<ImeText>) {
     WINDOWS.with_borrow_mut(|all| {
         if !all.contains_key(&k) {
             // SAFETY: this thread's live window; the subclass removes its entry when the window goes.
-            if unsafe { SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0) } == 0 {
-                return;
-            }
+            if unsafe { SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0) } == 0 { return; }
         }
         all.entry(k).or_default().text = text;
     });
@@ -94,26 +91,17 @@ pub(crate) fn has_rtl_keyboard_layout() -> bool {
     if got <= 0 {
         return false;
     }
-    layouts[..got.min(count) as usize].iter().any(|&hkl| super::is_rtl_primary_lang_id((hkl as usize as u16) & 0x03ff))
+    layouts[..got.min(count) as usize]
+        .iter()
+        .any(|&hkl| super::is_rtl_primary_lang_id((hkl as usize as u16) & 0x03ff))
 }
 
-unsafe extern "system" fn procedure(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _: usize,
-    _: usize,
-) -> LRESULT {
+unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
     match message {
         WM_IME_COMPOSITION if lparam as u32 & GCS_COMPSTR != 0 => {
             // SAFETY: this window's own input context, released at once.
             let clauses = unsafe { read_clauses(hwnd) };
-            WINDOWS.with_borrow_mut(|all| {
-                if let Some(w) = all.get_mut(&(hwnd as usize)) {
-                    w.clauses = clauses;
-                }
-            });
+            WINDOWS.with_borrow_mut(|all| { if let Some(w) = all.get_mut(&(hwnd as usize)) { w.clauses = clauses; } });
         }
         WM_IME_REQUEST if matches!(wparam as u32, IMR_RECONVERTSTRING | IMR_DOCUMENTFEED) => {
             let feed = wparam as u32 == IMR_DOCUMENTFEED;
@@ -129,24 +117,21 @@ unsafe extern "system" fn procedure(
                 let Some(text) = &w.text else { return };
                 // SAFETY: the input method's RECONVERTSTRING, as this window wrote it.
                 let rs = unsafe { &*(lparam as *const RECONVERTSTRING) };
-                let units: Vec<u16> = text.text.encode_utf16().collect();
-                let from = (rs.dwCompStrOffset / 2) as usize;
-                let to = from + rs.dwCompStrLen as usize;
-                if to <= units.len() {
-                    let byte = |u: usize| String::from_utf16_lossy(&units[..u]).len();
-                    w.select = Some(text.start + byte(from)..text.start + byte(to));
+                if let Some(range) = super::confirm_reconvert_range(
+                    &text.text,
+                    text.start,
+                    rs.dwCompStrOffset,
+                    rs.dwCompStrLen,
+                ) {
+                    w.select = Some(range);
                 }
             });
             return 1;
         }
         WM_NCDESTROY => {
-            WINDOWS.with_borrow_mut(|all| {
-                all.remove(&(hwnd as usize));
-            });
+            WINDOWS.with_borrow_mut(|all| { all.remove(&(hwnd as usize)); });
             // SAFETY: removes this subclass from the window it was installed on.
-            unsafe {
-                RemoveWindowSubclass(hwnd, Some(procedure), SUBCLASS);
-            }
+            unsafe { RemoveWindowSubclass(hwnd, Some(procedure), SUBCLASS); }
         }
         _ => {}
     }
@@ -160,14 +145,10 @@ unsafe fn read_clauses(hwnd: HWND) -> Option<(String, Vec<Clause>)> {
     // SAFETY: the caller's window; the context is released before returning.
     unsafe {
         let himc = ImmGetContext(hwnd);
-        if himc.is_null() {
-            return None;
-        }
+        if himc.is_null() { return None; }
         let read = |what: u32| -> Vec<u8> {
             let n = ImmGetCompositionStringW(himc, what, std::ptr::null_mut(), 0);
-            if n <= 0 {
-                return Vec::new();
-            }
+            if n <= 0 { return Vec::new(); }
             let mut buf = vec![0u8; n as usize];
             let got = ImmGetCompositionStringW(himc, what, buf.as_mut_ptr().cast(), n as u32);
             buf.truncate(got.max(0) as usize);
@@ -175,23 +156,9 @@ unsafe fn read_clauses(hwnd: HWND) -> Option<(String, Vec<Clause>)> {
         };
         let (comp, clause, attr) = (read(GCS_COMPSTR), read(GCS_COMPCLAUSE), read(GCS_COMPATTR));
         ImmReleaseContext(hwnd, himc);
-        let units: Vec<u16> = comp.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
-        let text = String::from_utf16(&units).ok()?;
-        let bounds: Vec<usize> =
-            clause.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).collect();
-        let byte = |u: usize| String::from_utf16_lossy(&units[..u.min(units.len())]).len();
-        let clauses = bounds
-            .windows(2)
-            .filter(|w| w[0] < w[1] && w[1] <= units.len())
-            .map(|w| {
-                let c = Clause::new(byte(w[0])..byte(w[1]));
-                match attr.get(w[0]).map(|&a| a as u32) {
-                    Some(ATTR_TARGET_CONVERTED | ATTR_TARGET_NOTCONVERTED) => c.target(),
-                    _ => c,
-                }
-            })
-            .collect();
-        Some((text, clauses))
+        super::parse_windows_clauses(&comp, &clause, &attr, |a| {
+            matches!(a as u32, ATTR_TARGET_CONVERTED | ATTR_TARGET_NOTCONVERTED)
+        })
     }
 }
 
@@ -202,32 +169,21 @@ unsafe fn reconvert_string(text: &ImeText, feed: bool, rs: *mut RECONVERTSTRING)
     let units: Vec<u16> = text.text.encode_utf16().collect();
     let head = std::mem::size_of::<RECONVERTSTRING>();
     let size = head + (units.len() + 1) * 2;
-    if rs.is_null() {
-        return size as LRESULT;
-    }
-    let unit = |byte: usize| text.text[..byte.min(text.text.len())].encode_utf16().count() as u32;
-    let (a, b) = match (feed, &text.selection) {
-        (true, s) => (unit(s.end), unit(s.end)),
-        (false, s) if !s.is_empty() => (unit(s.start), unit(s.end)),
-        (false, s) => {
-            let w = text.word_at(s.start);
-            (unit(w.start), unit(w.end))
-        }
-    };
+    if rs.is_null() { return size as LRESULT; }
+    let (start_u16, len_u16) = super::reconvert_utf16_range(text, feed);
+    let offset_bytes = start_u16.saturating_mul(2);
     // SAFETY: the input method's buffer holds `size` bytes: the struct, then the string.
     unsafe {
-        if ((*rs).dwSize as usize) < size {
-            return 0;
-        }
+        if ((*rs).dwSize as usize) < size { return 0; }
         *rs = RECONVERTSTRING {
             dwSize: size as u32,
             dwVersion: 0,
             dwStrLen: units.len() as u32,
             dwStrOffset: head as u32,
-            dwCompStrLen: b - a,
-            dwCompStrOffset: a * 2,
-            dwTargetStrLen: b - a,
-            dwTargetStrOffset: a * 2,
+            dwCompStrLen: len_u16,
+            dwCompStrOffset: offset_bytes,
+            dwTargetStrLen: len_u16,
+            dwTargetStrOffset: offset_bytes,
         };
         let out = rs.cast::<u8>().add(head).cast::<u16>();
         std::ptr::copy_nonoverlapping(units.as_ptr(), out, units.len());

@@ -60,7 +60,12 @@ pub fn collect<T: Copy>(parts: &[Part<T>]) -> Vec<T> {
 
 /// `own` with `more` folded in by name: an item named like one of `own` joins it, any other is new
 /// and goes before `own`'s last item (the list's footer).
-pub fn merge<T: Copy>(own: &[T], more: &[T], name: impl Fn(&T) -> &'static str, join: impl Fn(&mut T, &T)) -> Vec<T> {
+pub fn merge<T: Copy>(
+    own: &[T],
+    more: &[T],
+    name: impl Fn(&T) -> &'static str,
+    join: impl Fn(&mut T, &T),
+) -> Vec<T> {
     let (last, own) = own.split_last().map_or((None, own), |(l, rest)| (Some(*l), rest));
     let mut out: Vec<T> = own.to_vec();
     for m in more {

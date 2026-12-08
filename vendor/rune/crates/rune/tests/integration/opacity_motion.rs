@@ -11,12 +11,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     let mut fade = Anim::new(Curve::Spring(Spring::new(0.3, 0.0)));
     fade.delay = 0.1;
     fade.velocity = Velocity::Uniform(-2.0);
-    let e = el()
-        .key("e")
-        .size(50.0, 50.0)
-        .fill(rune::Color::BLACK)
-        .opacity(if s.shown { 1.0 } else { 0.0 })
-        .opacity_motion(fade);
+    let e = el().key("e").size(50.0, 50.0).fill(rune::Color::BLACK).opacity(if s.shown { 1.0 } else { 0.0 }).opacity_motion(fade);
     col().w_full().h_full().child(e).child(el().key(format!("tick{}", s.tick)).size(1.0, 1.0))
 }
 

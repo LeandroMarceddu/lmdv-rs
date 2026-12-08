@@ -145,13 +145,7 @@ pub struct Ops {
 impl Ops {
     /// Animate `prop` of `node` to `target`. (If the property has never been set, it is set:
     /// set starting values with `store.set` first.)
-    pub fn animate<T: Animatable>(
-        &mut self,
-        node: NodeId,
-        prop: Prop<T>,
-        target: T,
-        anim: impl Into<Anim>,
-    ) -> &mut Self {
+    pub fn animate<T: Animatable>(&mut self, node: NodeId, prop: Prop<T>, target: T, anim: impl Into<Anim>) -> &mut Self {
         let l = lanes(&target);
         let first = self.targets.len() as u32;
         self.targets.extend_from_slice(&l[..T::LANES]);
@@ -182,11 +176,7 @@ impl Ops {
 enum State {
     Waiting,
     /// Started (possibly with a scheduled delay) at absolute `start`; its tracks are `tracks`.
-    Running {
-        start: f64,
-        first: u32,
-        count: u32,
-    },
+    Running { start: f64, first: u32, count: u32 },
 }
 
 #[derive(Clone, Debug)]
@@ -219,13 +209,7 @@ impl Choreography {
     }
 
     /// A ripple: one step per item, each `stagger.delay(i, n)` after `cue`. Returns the steps.
-    pub fn stagger<I>(
-        &mut self,
-        cue: Cue,
-        stagger: Stagger,
-        items: I,
-        mut each: impl FnMut(&mut Ops, I::Item),
-    ) -> Vec<StepId>
+    pub fn stagger<I>(&mut self, cue: Cue, stagger: Stagger, items: I, mut each: impl FnMut(&mut Ops, I::Item)) -> Vec<StepId>
     where
         I: IntoIterator,
         I::IntoIter: ExactSizeIterator,
@@ -250,7 +234,8 @@ impl Choreography {
 
     /// Every step started and every track it animated has settled.
     pub fn is_done(&self, store: &AnimationStore) -> bool {
-        self.steps.iter().all(|s| matches!(s.state, State::Running { .. })) && all_settled(store, &self.tracks)
+        self.steps.iter().all(|s| matches!(s.state, State::Running { .. }))
+            && all_settled(store, &self.tracks)
     }
 
     /// Starts every step whose cue is due or now known. Cheap when nothing is waiting.

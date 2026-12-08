@@ -1,5 +1,8 @@
+#[cfg(target_os = "linux")]
 use super::wayland::{Fill, Slots};
-use super::{Put, bounds};
+#[cfg(target_os = "linux")]
+use super::Put;
+use super::bounds;
 
 const A: [u32; 4] = [0, 0, 64, 32];
 const B: [u32; 4] = [64, 32, 128, 64];
@@ -10,6 +13,10 @@ fn bounds_is_the_rectangle_around_all_cut_to_the_frame() {
     assert_eq!(bounds(&[A, B], (100, 100)), Some([0, 0, 100, 64]));
     assert_eq!(bounds(&[[120, 0, 160, 10]], (100, 100)), None);
 }
+
+#[cfg(target_os = "linux")]
+mod linux {
+use super::*;
 
 #[test]
 fn first_frame_paints_every_pixel_of_a_new_slot() {
@@ -119,15 +126,43 @@ fn buffer_that_missed_too_many_rectangles_takes_the_whole_frame() {
 #[test]
 fn wayland_shm_format_selects_argb8888_for_alpha_and_xrgb8888_for_opaque() {
     use wayland_client::protocol::wl_shm::Format;
-    assert_eq!(super::wayland::shm_format(true), Format::Argb8888);
-    assert_eq!(super::wayland::shm_format(false), Format::Xrgb8888);
+    assert_eq!(super::super::wayland::shm_format(true), Format::Argb8888);
+    assert_eq!(super::super::wayland::shm_format(false), Format::Xrgb8888);
 }
 
 #[test]
-fn x11_visual_matching_supports_32bit_argb_and_24bit_opaque_fallback() {
-    use super::x11::{PixmapFormat, VisualFormat, VisualInfo, match_visual};
+fn wayland_pool_layout_rejects_sizes_exceeding_i32_max_before_mmap() {
+    use super::super::wayland::{PoolLayout, pool_layout};
 
-    let formats = [PixmapFormat { depth: 24, bits_per_pixel: 32 }, PixmapFormat { depth: 32, bits_per_pixel: 32 }];
+    // Zero dimensions clamp to 1x1 (stride = 4, 3 slots = 12 bytes).
+    assert_eq!(
+        pool_layout((0, 0)),
+        Some(PoolLayout { size: (1, 1), stride: 4, len: 12, pool_size: 12 }),
+    );
+    // Normal HD frame fits well inside i32::MAX.
+    assert_eq!(
+        pool_layout((1600, 1000)),
+        Some(PoolLayout { size: (1600, 1000), stride: 6400, len: 19_200_000, pool_size: 19_200_000 }),
+    );
+    // Exact boundary: 12 bytes per pixel across 3 slots; floor(i32::MAX / 12) fits, +1 overflows i32::MAX.
+    let max_pixels = (i32::MAX as u32) / 12;
+    let at_limit = pool_layout((max_pixels, 1)).expect("max fitting width");
+    assert!(at_limit.len <= i32::MAX as usize);
+    assert_eq!(pool_layout((max_pixels + 1, 1)), None);
+    // Oversized 16384x16384 (3 GiB across 3 slots) and u32::MAX overflow are rejected cleanly.
+    assert_eq!(pool_layout((16_384, 16_384)), None);
+    assert_eq!(pool_layout((u32::MAX, u32::MAX)), None);
+}
+
+#[cfg(x11)]
+#[test]
+fn x11_visual_matching_supports_32bit_argb_and_24bit_opaque_fallback() {
+    use super::super::x11::{PixmapFormat, VisualFormat, VisualInfo, match_visual};
+
+    let formats = [
+        PixmapFormat { depth: 24, bits_per_pixel: 32 },
+        PixmapFormat { depth: 32, bits_per_pixel: 32 },
+    ];
     let visuals = [
         VisualInfo { id: 0x21, depth: 24, true_color: true, rgb_masks: (0xff0000, 0xff00, 0xff) },
         VisualInfo { id: 0x42, depth: 32, true_color: true, rgb_masks: (0xff0000, 0xff00, 0xff) },
@@ -136,17 +171,49 @@ fn x11_visual_matching_supports_32bit_argb_and_24bit_opaque_fallback() {
     ];
 
     // Transparent window on a server with a 32-bit ARGB TrueColor visual.
-    assert_eq!(match_visual(true, &formats, &visuals, 0x42, true), Some(VisualFormat { depth: 32, has_alpha: true }));
+    assert_eq!(
+        match_visual(true, &formats, &visuals, 0x42, true),
+        Some(VisualFormat { depth: 32, has_alpha: true })
+    );
     // Transparent window on a server with no 32-bit visual (winit fell back to 24-bit TrueColor):
     // falls back to 24-bit opaque presentation so the window paints its theme background cleanly.
-    assert_eq!(match_visual(true, &formats, &visuals, 0x21, true), Some(VisualFormat { depth: 24, has_alpha: false }));
+    assert_eq!(
+        match_visual(true, &formats, &visuals, 0x21, true),
+        Some(VisualFormat { depth: 24, has_alpha: false })
+    );
     // Opaque window keeps 24-bit matching only.
-    assert_eq!(match_visual(true, &formats, &visuals, 0x21, false), Some(VisualFormat { depth: 24, has_alpha: false }));
+    assert_eq!(
+        match_visual(true, &formats, &visuals, 0x21, false),
+        Some(VisualFormat { depth: 24, has_alpha: false })
+    );
     assert_eq!(match_visual(true, &formats, &visuals, 0x42, false), None);
 
     // Non-LSB byte order, non-TrueColor, wrong channel masks, or missing 32-bit pixmap format fail.
     assert_eq!(match_visual(false, &formats, &visuals, 0x42, true), None);
     assert_eq!(match_visual(true, &formats, &visuals, 0x50, true), None);
     assert_eq!(match_visual(true, &formats, &visuals, 0x60, true), None);
-    assert_eq!(match_visual(true, &[PixmapFormat { depth: 24, bits_per_pixel: 32 }], &visuals, 0x42, true), None);
+    assert_eq!(
+        match_visual(true, &[PixmapFormat { depth: 24, bits_per_pixel: 32 }], &visuals, 0x42, true),
+        None
+    );
+}
+
+#[cfg(x11)]
+#[test]
+fn x11_frame_buffer_length_is_checked_and_capped() {
+    use super::super::x11::{MAX_FRAME_BYTES, frame_len};
+
+    // B, G, R, X a pixel: width times four times height.
+    assert_eq!(frame_len((1, 1)), Some(4));
+    assert_eq!(frame_len((1600, 1000)), Some(6_400_000));
+    // Exactly the cap (8192 x 8192) fits; one pixel more does not.
+    assert_eq!(MAX_FRAME_BYTES, 256 * 1024 * 1024);
+    assert_eq!(frame_len((8192, 8192)), Some(MAX_FRAME_BYTES));
+    assert_eq!(frame_len((8192, 8193)), None);
+    // The two clamped u16 sides (65535 x 65535: 17 GB) and u32::MAX are refused, not allocated.
+    assert_eq!(frame_len((u32::from(u16::MAX), u32::from(u16::MAX))), None);
+    assert_eq!(frame_len((u32::MAX, u32::MAX)), None);
+    assert_eq!(frame_len((u32::MAX, 1)), None);
+}
+
 }

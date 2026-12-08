@@ -23,9 +23,9 @@ use rune::El;
 use crate::markdown::{DiagramPaint, MarkdownStyle};
 
 pub use rune_mermaid::{
-    DiagramStyle, Drawing, DrawingModel, Hover, MermaidError, may_draw, render_svg, render_svg_bare, supported,
-    supported_with, try_prepare_drawing, try_render_drawing, try_render_svg, try_render_svg_bare,
-    try_render_with_hover,
+    DiagramStyle, Drawing, DrawingModel, Hover, MermaidError, may_draw, render_svg,
+    render_svg_bare, supported, supported_with, try_prepare_drawing, try_render_drawing,
+    try_render_svg, try_render_svg_bare, try_render_with_hover,
 };
 
 /// Prepare the drawn label runs for a viewer that searches and highlights a diagram.
@@ -203,14 +203,8 @@ mod tests {
                 statement: Some("not valid syntax".into()),
             })
         );
-        assert_eq!(
-            try_drawing(unknown, &md, 680.0).err(),
-            Some(MermaidError::UnsupportedDiagram { header: "kanban".into() })
-        );
-        assert_eq!(
-            try_prepare(unknown, &md, 680.0).err(),
-            Some(MermaidError::UnsupportedDiagram { header: "kanban".into() })
-        );
+        assert_eq!(try_drawing(unknown, &md, 680.0).err(), Some(MermaidError::UnsupportedDiagram { header: "kanban".into() }));
+        assert_eq!(try_prepare(unknown, &md, 680.0).err(), Some(MermaidError::UnsupportedDiagram { header: "kanban".into() }));
         assert_eq!(
             try_render_svg(unknown, &DiagramStyle::neutral(false)),
             Err(MermaidError::UnsupportedDiagram { header: "kanban".into() })

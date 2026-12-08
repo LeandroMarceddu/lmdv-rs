@@ -20,10 +20,7 @@
 use rune::clipboard;
 use rune::color::hex;
 use rune::tok::{self, radius, space, type_};
-use rune::{
-    AppSpec, ClipboardContent, Color, Cx, El, LineFill, Mark, OptionAsAlt, Phase, PillStyle, Pixels, Span, SpanBox,
-    TextEdit, Tx, col, el, rich, row, text, text_input,
-};
+use rune::{AppSpec, ClipboardContent, Color, Cx, El, LineFill, Mark, OptionAsAlt, Phase, PillStyle, Pixels, Span, SpanBox, TextEdit, Tx, col, el, rich, row, text, text_input};
 
 const SAMPLE_TEXT: &str = "Click here or right-click the field to hit-test a UTF-8 byte offset.";
 
@@ -214,21 +211,12 @@ fn service_pill_style(id: &str) -> PillStyle {
 fn sample() -> ClipboardContent {
     ClipboardContent::new("Rune copies bold, italic and coloured text.")
         .with_html("Rune copies <b>bold</b>, <i>italic</i> and <span style=\"color:#e05252\">coloured</span> text.")
-        .with_rtf(
-            r"{\rtf1\ansi{\fonttbl\f0\fswiss Helvetica;}\f0 Rune copies {\b bold}, {\i italic} and coloured text.}",
-        )
+        .with_rtf(r"{\rtf1\ansi{\fonttbl\f0\fswiss Helvetica;}\f0 Rune copies {\b bold}, {\i italic} and coloured text.}")
 }
 
 fn seen(s: &mut State, how: &'static str, content: &ClipboardContent) {
-    println!(
-        "{how}: text {} bytes, html {:?} bytes, rtf {:?} bytes",
-        content.text().len(),
-        content.html().map(str::len),
-        content.rtf().map(str::len)
-    );
-    if let Some(html) = content.html() {
-        println!("{html}");
-    }
+    println!("{how}: text {} bytes, html {:?} bytes, rtf {:?} bytes", content.text().len(), content.html().map(str::len), content.rtf().map(str::len));
+    if let Some(html) = content.html() { println!("{html}"); }
     s.last = Some((how, content.clone()));
     s.revision = clipboard::revision();
 }
@@ -252,17 +240,9 @@ fn hit_status(s: &State) -> String {
 
 fn summary(last: &Option<(&'static str, ClipboardContent)>) -> (String, String) {
     let Some((how, content)) = last else { return ("Paste formatted text into the field".into(), String::new()) };
-    let form = |name: &str, len: Option<usize>| match len {
-        Some(n) => format!("{name} {n} B"),
-        None => format!("no {name}"),
-    };
+    let form = |name: &str, len: Option<usize>| match len { Some(n) => format!("{name} {n} B"), None => format!("no {name}") };
     let own = if content.has_own_pills() { ", own pills" } else { "" };
-    let head = format!(
-        "{how}: text {} B, {}, {}{own}",
-        content.text().len(),
-        form("HTML", content.html().map(str::len)),
-        form("RTF", content.rtf().map(str::len))
-    );
+    let head = format!("{how}: text {} B, {}, {}{own}", content.text().len(), form("HTML", content.html().map(str::len)), form("RTF", content.rtf().map(str::len)));
     let preview: String = content.html().unwrap_or("").chars().take(400).collect();
     (head, preview)
 }
@@ -280,9 +260,7 @@ fn pill_status(inspected: &Option<(String, [f32; 2])>) -> String {
             Some(url) => format!("Inspected pill {id} ({url}) at ({x:.0}, {y:.0})"),
             None => format!("Inspected pill {id} at ({x:.0}, {y:.0})"),
         },
-        None => {
-            "Click a @Gmail or @GitHub pill to inspect it via on_pill_press (Shift+click extends selection).".into()
-        }
+        None => "Click a @Gmail or @GitHub pill to inspect it via on_pill_press (Shift+click extends selection).".into(),
     }
 }
 
@@ -328,13 +306,7 @@ fn option_radio(key: &'static str, mode: OptionAsAlt, active: bool) -> El {
 
 fn button(key: &'static str, label: &str, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = tok::theme(true);
-    row()
-        .key(key)
-        .role("button")
-        .padding(space::S2)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+    row().key(key).role("button").padding(space::S2).radius(radius::MD).fill(t.card).border(1.0, t.card_border)
         .child(text(label).font(type_::LABEL).color(t.text))
         .on_press_tx(f)
 }
@@ -359,9 +331,7 @@ fn swatch_button(key: &'static str, label: &'static str, code: &'static str, act
 }
 
 fn selection_bar(sel_rects: &[[f32; 4]], active_color: Option<&str>) -> Option<El> {
-    if sel_rects.is_empty() {
-        return None;
-    }
+    if sel_rects.is_empty() { return None; }
     let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
     for &[rx, ry, rw, rh] in sel_rects {
         x0 = x0.min(rx);
@@ -399,10 +369,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let (head, preview) = summary(&s.last);
     let active_color = s.field.active_color();
     let sel_rects = cx.field_selection_rects("field");
-    let mut toolbar = row()
-        .key("toolbar")
-        .gap(space::S2)
-        .center_y()
+    let mut toolbar = row().key("toolbar").gap(space::S2).center_y()
         .child(button("bold", "B", |s, _| s.field.toggle_mark(Mark::Bold)));
     for &(key, label, code) in SWATCHES {
         toolbar = toolbar.child(swatch_button(key, label, code, active_color == Some(code)));
@@ -410,29 +377,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     toolbar = toolbar
         .child(button("color-clear", "Reset colour", |s, _| s.field.set_color(None)))
         .child(button("mention-gmail", "@Gmail", |s, _| {
-            s.field.undo_group(|e| {
-                e.insert_pill("app:gmail", "@Gmail");
-                e.insert(" ");
-            });
+            s.field.undo_group(|e| { e.insert_pill("app:gmail", "@Gmail"); e.insert(" "); });
         }))
         .child(button("mention-github", "@GitHub", |s, _| {
-            s.field.undo_group(|e| {
-                e.insert_pill("app:github", "@GitHub");
-                e.insert(" ");
-            });
+            s.field.undo_group(|e| { e.insert_pill("app:github", "@GitHub"); e.insert(" "); });
         }));
 
     let (gmail, github) = (s.gmail_logo.clone(), s.github_logo.clone());
-    let field = text_input(&s.field, type_::BODY)
-        .key("field")
-        .label("Rich text editor")
-        .w_full()
-        .min_h(68.0)
-        .padding(space::S2)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .color(t.text)
+    let field = text_input(&s.field, type_::BODY).key("field").label("Rich text editor").w_full().min_h(68.0).padding(space::S2)
+        .radius(radius::MD).fill(t.card).border(1.0, t.card_border).color(t.text)
         .spellcheck(s.spellcheck)
         .pill_style(service_pill_style)
         .pill_image(move |id| match id {
@@ -457,22 +410,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             None
         })
         // Look at every form, then let the editor paste the text as usual.
-        .on_input_paste(|s: &mut State, content, _| {
-            seen(s, "Pasted", content);
-            false
-        })
+        .on_input_paste(|s: &mut State, content, _| { seen(s, "Pasted", content); false })
         .on_secondary_press(|_: &mut State, p, tx| {
             tx.text_offset_at("field", p.x, p.y, |s: &mut State, at, _| {
                 s.hit = at.map(|o| ("field", o));
             });
         });
 
-    let sample_line = text(SAMPLE_TEXT)
-        .key("sample")
-        .font(type_::BODY)
-        .color(t.text_secondary)
-        .w_full()
-        .wrap()
+    let sample_line = text(SAMPLE_TEXT).key("sample").font(type_::BODY).color(t.text_secondary).w_full().wrap()
         .on_drag(|_: &mut State, d, tx| {
             if d.phase == Phase::Down {
                 let [wx, wy] = d.window_point();
@@ -490,15 +435,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let code_bg = Color { r: 0.25, g: 0.45, b: 0.85, a: 0.14 };
     let quote_bar = Color { r: 0.88, g: 0.62, b: 0.24, a: 0.85 };
     let note_fills = markdown_line_fills(&s.notes.text, code_bg, quote_bar);
-    let notes_field = text_input(&s.notes, type_::BODY)
-        .key("markdown-field")
-        .w_full()
-        .min_h(116.0)
-        .padding(space::S2)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .color(t.text)
+    let notes_field = text_input(&s.notes, type_::BODY).key("markdown-field").w_full().min_h(116.0).padding(space::S2)
+        .radius(radius::MD).fill(t.card).border(1.0, t.card_border).color(t.text)
         .line_fills(note_fills)
         .on_edit(|s: &mut State| &mut s.notes);
 
@@ -520,27 +458,26 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let ik0 = filter_src.find("in:").unwrap_or(0);
     let ik1 = ik0 + "in:".len();
     let iv1 = ik1 + "#general".len();
-    let key_box =
-        SpanBox::new().bg(Color { r: 0.24, g: 0.28, b: 0.36, a: 0.9 }).pad_x(6.0, 4.0).corners([4.0, 0.0, 0.0, 4.0]);
+    let key_box = SpanBox::new()
+        .bg(Color { r: 0.24, g: 0.28, b: 0.36, a: 0.9 })
+        .pad_x(6.0, 4.0)
+        .corners([4.0, 0.0, 0.0, 4.0]);
     let val_box = SpanBox::new()
         .bg(Color { r: 0.16, g: 0.42, b: 0.78, a: 0.45 })
         .pad_x(4.0, 6.0)
         .corners([0.0, 4.0, 4.0, 0.0])
         .border(Color { r: 0.38, g: 0.66, b: 1.0, a: 0.7 }, 1.0);
-    let filter_chips = rich(
-        filter_src,
-        vec![
-            Span::new(fk0, fk1).color(t.text_secondary),
-            Span::new(fk1, fv1).bold().color(t.text),
-            Span::new(ik0, ik1).color(t.text_secondary),
-            Span::new(ik1, iv1).bold().color(t.text),
-        ],
-    )
-    .key("filter-chips")
-    .font(type_::LABEL)
-    .color(t.text_secondary)
-    .selectable(true)
-    .span_boxes([(fk0..fk1, key_box), (fk1..fv1, val_box), (ik0..ik1, key_box), (ik1..iv1, val_box)]);
+    let filter_chips = rich(filter_src, vec![
+        Span::new(fk0, fk1).color(t.text_secondary),
+        Span::new(fk1, fv1).bold().color(t.text),
+        Span::new(ik0, ik1).color(t.text_secondary),
+        Span::new(ik1, iv1).bold().color(t.text),
+    ])
+        .key("filter-chips")
+        .font(type_::LABEL)
+        .color(t.text_secondary)
+        .selectable(true)
+        .span_boxes([(fk0..fk1, key_box), (fk1..fv1, val_box), (ik0..ik1, key_box), (ik1..iv1, val_box)]);
 
     // Overline coexisting with underline and strikethrough, plus a wrapped overline run.
     let overline_src = "OVER + BOTH (over/strike/under) and a wrapped overline segment across narrow widths";
@@ -549,29 +486,21 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let both_end = both_start + "BOTH".len();
     let wrap_start = overline_src.find("wrapped").unwrap_or(0);
     let over_color = Color { r: 0.94, g: 0.56, b: 0.24, a: 1.0 };
-    let overline_sample = rich(
-        overline_src,
-        vec![
-            Span::new(0, over_end).bold().color(over_color),
-            Span::new(both_start, both_end).underline(Color { r: 0.35, g: 0.68, b: 1.0, a: 1.0 }),
-        ],
-    )
-    .key("overline-sample")
-    .font(type_::LABEL)
-    .color(t.text_secondary)
-    .w_full()
-    .wrap()
-    .strike(both_start, both_end, Some(Color { r: 0.4, g: 0.85, b: 0.5, a: 1.0 }))
-    .overline(0, over_end, None)
-    .overlines([(both_start, both_end, Some(over_color)), (wrap_start, overline_src.len(), Some(over_color))]);
+    let overline_sample = rich(overline_src, vec![
+        Span::new(0, over_end).bold().color(over_color),
+        Span::new(both_start, both_end).underline(Color { r: 0.35, g: 0.68, b: 1.0, a: 1.0 }),
+    ])
+        .key("overline-sample")
+        .font(type_::LABEL)
+        .color(t.text_secondary)
+        .w_full()
+        .wrap()
+        .strike(both_start, both_end, Some(Color { r: 0.4, g: 0.85, b: 0.5, a: 1.0 }))
+        .overline(0, over_end, None)
+        .overlines([(both_start, both_end, Some(over_color)), (wrap_start, overline_src.len(), Some(over_color))]);
 
     let html_out = s.field.to_html();
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .padding(space::S6)
-        .gap(space::S3)
-        .fill(t.bg)
+    let mut root = col().w_full().h_full().padding(space::S6).gap(space::S3).fill(t.bg)
         .on_spellcheck(s.spellcheck, |s: &mut State, on, _| s.spellcheck = on)
         .on_spellcheck_languages(|_: &mut State, _, _| {})
         .child(toolbar)
@@ -582,15 +511,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(notes_field)
         .child(sample_line)
         .child(text(hit_status(s)).key("hit-offset").font(type_::LABEL).color(t.text_secondary))
-        .child(
-            row()
-                .gap(space::S2)
-                .child(button("copy", "Copy formatted", |_, tx| tx.copy_rich(sample())))
-                .child(button("read", "Read clipboard", |_, tx| {
-                    tx.read_clipboard(|s: &mut State, content, _| seen(s, "Read", content))
-                }))
-                .child(button("check-revision", "Check revision", |s, _| s.revision = clipboard::revision())),
-        )
+        .child(row().gap(space::S2)
+            .child(button("copy", "Copy formatted", |_, tx| tx.copy_rich(sample())))
+            .child(button("read", "Read clipboard", |_, tx| tx.read_clipboard(|s: &mut State, content, _| seen(s, "Read", content))))
+            .child(button("check-revision", "Check revision", |s, _| s.revision = clipboard::revision())))
         .child(
             row()
                 .key("option-as-alt-row")
@@ -617,16 +541,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 })),
         )
         .child(text(revision_status(s.revision)).key("revision").font(type_::LABEL).color(t.text_secondary))
-        .child(
-            text(pill_status(&s.inspected_pill)).key("pill-status").font(type_::LABEL).color(t.text_secondary).w_full(),
-        )
-        .child(
-            text(selection_status(s.selection_readout, s.selection_events))
-                .key("selection-status")
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .w_full(),
-        )
+        .child(text(pill_status(&s.inspected_pill)).key("pill-status").font(type_::LABEL).color(t.text_secondary).w_full())
+        .child(text(selection_status(s.selection_readout, s.selection_events)).key("selection-status").font(type_::LABEL).color(t.text_secondary).w_full())
         .child(text(copy_status(&s.last_copy)).key("copy-status").font(type_::LABEL).color(t.text_secondary).w_full())
         .child(text(head).key("summary").font(type_::BODY).color(t.text_secondary))
         .child(text(preview).key("preview").font(type_::LABEL).color(t.text_secondary).w_full())
@@ -700,10 +616,7 @@ mod tests {
         rt.pointer_up(rx, ry);
         rt.frame(0.0);
         assert_eq!(rt.state.field.active_color(), Some("#e05252"));
-        assert!(
-            rt.state.field.to_html().contains("<span style=\"#e05252\">")
-                || rt.state.field.to_html().contains("<span style=\"color:#e05252\">")
-        );
+        assert!(rt.state.field.to_html().contains("<span style=\"#e05252\">") || rt.state.field.to_html().contains("<span style=\"color:#e05252\">"));
     }
 
     #[test]
@@ -795,7 +708,10 @@ mod tests {
         rt.frame(0.0);
         let (_, pasted) = rt.state.last.as_ref().unwrap();
         assert!(pasted.has_own_pills());
-        assert_eq!(rt.state.field.pills().map(|(_, id)| id).collect::<Vec<_>>(), ["app:gmail", "app:github"]);
+        assert_eq!(
+            rt.state.field.pills().map(|(_, id)| id).collect::<Vec<_>>(),
+            ["app:gmail", "app:github"]
+        );
     }
 
     #[test]

@@ -15,8 +15,8 @@ fn pad(s: &Pad, _: &mut Cx<Pad>) -> El {
     col().key("pad").w_full().children((0..s.rows).map(|_| el().h(40.0)))
 }
 
-static SCENES: &[(&str, fn(&mut Pad))] =
-    &[("Pad/Empty", |_| {}), ("Pad/Full", |s| s.rows = 3), ("Long/Scene", |s| s.rows = 40)];
+#[allow(clippy::type_complexity)]
+static SCENES: &[(&str, fn(&mut Pad))] = &[("Pad/Empty", |_| {}), ("Pad/Full", |s| s.rows = 3), ("Long/Scene", |s| s.rows = 40)];
 
 #[derive(Default)]
 struct Card;
@@ -60,15 +60,8 @@ fn rect(rt: &Runtime<Pad>, key: &str) -> [f32; 4] {
 
 /// The stage's rect: the element keyed `playground-stage-<generation>`.
 fn stage(rt: &Runtime<Pad>) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| {
-            !e.exiting
-                && e.key
-                    .as_deref()
-                    .and_then(|k| k.strip_prefix("playground-stage-"))
-                    .is_some_and(|g| g.parse::<u32>().is_ok())
-        })
+    rt.elements().into_iter()
+        .find(|e| !e.exiting && e.key.as_deref().and_then(|k| k.strip_prefix("playground-stage-")).is_some_and(|g| g.parse::<u32>().is_ok()))
         .expect("a stage")
         .rect
 }
@@ -114,15 +107,9 @@ fn a_scroll_stage_starts_its_content_at_the_top_and_scrolls() {
     let mut rt = runtime();
     rt.open_playground("Cards/Tall", None);
     let stage = stage(&rt);
-    assert!(
-        close([stage[0], stage[1], stage[2], stage[3]], [201.0, 0.0, STAGE_W, SIZE.1]),
-        "the stage fills its room: {stage:?}"
-    );
+    assert!(close([stage[0], stage[1], stage[2], stage[3]], [201.0, 0.0, STAGE_W, SIZE.1]), "the stage fills its room: {stage:?}");
     let top = rect(&rt, "tall");
-    assert!(
-        close(top, [stage[0] + 24.0, stage[1] + 24.0, stage[2] - 48.0, 1600.0]),
-        "inside the margin, at its own height: {top:?}"
-    );
+    assert!(close(top, [stage[0] + 24.0, stage[1] + 24.0, stage[2] - 48.0, 1600.0]), "inside the margin, at its own height: {top:?}");
     // A viewport learns how far it scrolls on a frame that moves the clock.
     rt.frame(1.0 / 60.0);
     rt.wheel(stage[0] + stage[2] / 2.0, stage[1] + stage[3] / 2.0, -300.0);

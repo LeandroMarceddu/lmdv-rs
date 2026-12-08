@@ -42,9 +42,7 @@ pub(super) fn text_caret_browsing(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
         .caret_browsing(true)
         .on_selection_change(|s: &mut G, change, tx: &mut Tx| {
             let msg = match change.selection() {
-                Some(sel) => {
-                    format!("Mounted: selected {} bytes ({} lines)", sel.text().len(), sel.text().lines().count())
-                }
+                Some(sel) => format!("Mounted: selected {} bytes ({} lines)", sel.text().len(), sel.text().lines().count()),
                 None => "Mounted: caret browsing active (selection collapsed or cleared)".into(),
             };
             s.pick.insert("cb-status".into(), msg);
@@ -56,7 +54,12 @@ pub(super) fn text_caret_browsing(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
             row()
                 .w_full()
                 .gap(12.0)
-                .child(text(format!("{:>2}", idx + 1)).w(20.0).font(k.ty.mono).color(k.c.text_muted))
+                .child(
+                    text(format!("{:>2}", idx + 1))
+                        .w(20.0)
+                        .font(k.ty.mono)
+                        .color(k.c.text_muted),
+                )
                 .child(
                     text(*line)
                         .key(format!("cb-line-{idx}"))
@@ -132,11 +135,7 @@ pub(super) fn text_caret_browsing(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
                 .scroll(ScrollSpec { stick_bottom: false })
                 .child(code),
         )
-        .child(
-            text("2,000-row virtual_rows preview (try Shift+PageDown, Shift+Ctrl/Cmd+End, Cmd/Ctrl+C)")
-                .font(k.ty.small_medium)
-                .color(k.c.text_strong),
-        )
+        .child(text("2,000-row virtual_rows preview (try Shift+PageDown, Shift+Ctrl/Cmd+End, Cmd/Ctrl+C)").font(k.ty.small_medium).color(k.c.text_strong))
         .child(
             col()
                 .key("cb-vscroll")

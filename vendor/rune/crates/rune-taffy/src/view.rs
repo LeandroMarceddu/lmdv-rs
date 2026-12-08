@@ -9,8 +9,8 @@ use taffy::compute::{
 use taffy::geometry::{Point, Rect, Size};
 use taffy::style::{
     AlignSelf, AvailableSpace, BoxGenerationMode, BoxSizing, Contain, CoreStyle, Dimension, Direction, Display,
-    ExpandedDimension, ExpandedLengthPercentageAuto, FlexDirection, FlexboxItemStyle, LengthPercentage,
-    LengthPercentageAuto, Overflow, Position, Style,
+    ExpandedDimension, ExpandedLengthPercentageAuto, FlexDirection, FlexboxItemStyle, LengthPercentage, LengthPercentageAuto,
+    Overflow, Position, Style,
 };
 use taffy::tree::{
     DetailedLayoutInfo, Layout, LayoutBlockContainer, LayoutContainingBlock, LayoutFlexboxContainer,
@@ -36,9 +36,7 @@ const NONE_DETAIL: DetailedLayoutInfo = DetailedLayoutInfo::None;
 /// their unwrapped width instead of shrinking their flexible children.
 #[inline]
 fn fit_content_row_limit(style: &CompactStyle, inputs: &LayoutInput) -> Option<f32> {
-    if !matches!(style.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse)
-        || inputs.known_dimensions.width.is_some()
-    {
+    if !matches!(style.flex_direction(), FlexDirection::Row | FlexDirection::RowReverse) || inputs.known_dimensions.width.is_some() {
         return None;
     }
     let AvailableSpace::Definite(avail_w) = inputs.available_space.width else {
@@ -89,45 +87,25 @@ pub(crate) struct FlexChildStyle<'a> {
 impl CoreStyle for FlexChildStyle<'_> {
     type CustomIdent = <CompactStyle as CoreStyle>::CustomIdent;
     #[inline(always)]
-    fn box_generation_mode(&self) -> BoxGenerationMode {
-        self.style.box_generation_mode()
-    }
+    fn box_generation_mode(&self) -> BoxGenerationMode { self.style.box_generation_mode() }
     #[inline(always)]
-    fn is_block(&self) -> bool {
-        self.style.is_block()
-    }
+    fn is_block(&self) -> bool { self.style.is_block() }
     #[inline(always)]
-    fn is_compressible_replaced(&self) -> bool {
-        self.style.is_compressible_replaced()
-    }
+    fn is_compressible_replaced(&self) -> bool { self.style.is_compressible_replaced() }
     #[inline(always)]
-    fn is_replaced(&self) -> bool {
-        self.style.is_replaced()
-    }
+    fn is_replaced(&self) -> bool { self.style.is_replaced() }
     #[inline(always)]
-    fn box_sizing(&self) -> BoxSizing {
-        self.style.box_sizing()
-    }
+    fn box_sizing(&self) -> BoxSizing { self.style.box_sizing() }
     #[inline(always)]
-    fn direction(&self) -> Direction {
-        self.style.direction()
-    }
+    fn direction(&self) -> Direction { self.style.direction() }
     #[inline(always)]
-    fn overflow(&self) -> Point<Overflow> {
-        self.style.overflow()
-    }
+    fn overflow(&self) -> Point<Overflow> { self.style.overflow() }
     #[inline(always)]
-    fn scrollbar_width(&self) -> f32 {
-        self.style.scrollbar_width()
-    }
+    fn scrollbar_width(&self) -> f32 { self.style.scrollbar_width() }
     #[inline(always)]
-    fn position(&self) -> Position {
-        self.style.position()
-    }
+    fn position(&self) -> Position { self.style.position() }
     #[inline(always)]
-    fn inset(&self) -> Rect<LengthPercentageAuto> {
-        self.style.inset()
-    }
+    fn inset(&self) -> Rect<LengthPercentageAuto> { self.style.inset() }
     #[inline(always)]
     fn size(&self) -> Size<Dimension> {
         if let Some(a) = self.aspect {
@@ -166,21 +144,13 @@ impl CoreStyle for FlexChildStyle<'_> {
         }
     }
     #[inline(always)]
-    fn margin(&self) -> Rect<LengthPercentageAuto> {
-        self.style.margin()
-    }
+    fn margin(&self) -> Rect<LengthPercentageAuto> { self.style.margin() }
     #[inline(always)]
-    fn padding(&self) -> Rect<LengthPercentage> {
-        self.style.padding()
-    }
+    fn padding(&self) -> Rect<LengthPercentage> { self.style.padding() }
     #[inline(always)]
-    fn border(&self) -> Rect<LengthPercentage> {
-        self.style.border()
-    }
+    fn border(&self) -> Rect<LengthPercentage> { self.style.border() }
     #[inline(always)]
-    fn contain(&self) -> Contain {
-        self.style.contain()
-    }
+    fn contain(&self) -> Contain { self.style.contain() }
 }
 
 impl FlexboxItemStyle for FlexChildStyle<'_> {
@@ -193,17 +163,11 @@ impl FlexboxItemStyle for FlexChildStyle<'_> {
         if self.round_height { round_dim(b) } else { b }
     }
     #[inline(always)]
-    fn flex_grow(&self) -> f32 {
-        self.style.flex_grow()
-    }
+    fn flex_grow(&self) -> f32 { self.style.flex_grow() }
     #[inline(always)]
-    fn flex_shrink(&self) -> f32 {
-        self.style.flex_shrink()
-    }
+    fn flex_shrink(&self) -> f32 { self.style.flex_shrink() }
     #[inline(always)]
-    fn align_self(&self) -> Option<AlignSelf> {
-        self.style.align_self()
-    }
+    fn align_self(&self) -> Option<AlignSelf> { self.style.align_self() }
 }
 
 pub(crate) struct LayoutStoreView<'s, F>
@@ -234,9 +198,9 @@ where
     fn container_style(&self, node_id: NodeId) -> AspectStyle<'_> {
         let style = &self.slot(node_id).style;
         let aspect = if style.aspect_ratio().is_some() {
-            self.container_ctx.filter(|ctx| ctx.node_id == node_id).and_then(|ctx| {
-                container_aspect_override(style, ctx.parent_size, ctx.known_dimensions, ctx.sizing_mode)
-            })
+            self.container_ctx
+                .filter(|ctx| ctx.node_id == node_id)
+                .and_then(|ctx| container_aspect_override(style, ctx.parent_size, ctx.known_dimensions, ctx.sizing_mode))
         } else {
             None
         };
@@ -280,9 +244,7 @@ where
                             Display::Flex => {
                                 view.in_whole_rows_col = whole_col;
                                 let mut r = compute_flexbox_layout(view, node_id, inputs);
-                                if let Some(avail_w) = fit_row_avail
-                                    && r.size.width > avail_w
-                                {
+                                if let Some(avail_w) = fit_row_avail && r.size.width > avail_w {
                                     let min_inputs = LayoutInput {
                                         run_mode: RunMode::ComputeSize,
                                         axis: RequestedAxis::Horizontal,
@@ -339,10 +301,7 @@ where
         });
         self.in_whole_rows_col = round_for_parent;
         self.container_ctx = prev_ctx;
-        if round_for_parent
-            && (inputs.run_mode == RunMode::ComputeSize
-                || inputs.known_dimensions.height.is_none_or(|h| h == h.floor()))
-        {
+        if round_for_parent && (inputs.run_mode == RunMode::ComputeSize || inputs.known_dimensions.height.is_none_or(|h| h == h.floor())) {
             out.size.height = (out.size.height + 0.5).floor();
         }
         out
@@ -380,8 +339,10 @@ where
     }
 }
 
-impl<F> TraverseTree for LayoutStoreView<'_, F> where F: FnMut(LayoutInput, Option<usize>, &CompactStyle) -> LayoutOutput
-{}
+impl<F> TraverseTree for LayoutStoreView<'_, F> where
+    F: FnMut(LayoutInput, Option<usize>, &CompactStyle) -> LayoutOutput
+{
+}
 
 impl<F> LayoutPartialTree for LayoutStoreView<'_, F>
 where
@@ -516,8 +477,7 @@ where
     #[inline(always)]
     fn get_flexbox_child_style(&self, child_node_id: NodeId) -> Self::FlexboxItemStyle<'_> {
         let style = &self.slot(child_node_id).style;
-        let round_height =
-            self.in_whole_rows_col && !style.position().is_out_of_flow() && style.display() != Display::None;
+        let round_height = self.in_whole_rows_col && !style.position().is_out_of_flow() && style.display() != Display::None;
         let aspect = if style.aspect_ratio().is_some() {
             self.container_ctx.and_then(|ctx| {
                 let parent_style = &self.slot(ctx.node_id).style;

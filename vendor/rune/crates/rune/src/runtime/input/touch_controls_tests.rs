@@ -18,14 +18,15 @@ fn touch_controls_and_hover_none_follow_last_primary_pointer_and_rebuild_memos()
         let builds = s.memo_builds.clone();
         let label_cell = s.label.clone();
         col().size(240.0, 120.0).child(
-            el().key("target").size(200.0, 100.0).on_secondary_press(|s: &mut S, _, _| s.secondary_hits += 1).child(
-                memo("mode-label", 0u32, move || {
+            el().key("target")
+                .size(200.0, 100.0)
+                .on_secondary_press(|s: &mut S, _, _| s.secondary_hits += 1)
+                .child(memo("mode-label", 0u32, move || {
                     builds.set(builds.get() + 1);
                     let label = if touch { "Touch targets" } else { "Mouse targets" };
                     *label_cell.borrow_mut() = label.to_owned();
                     text(label)
-                }),
-            ),
+                })),
         )
     }
 
@@ -33,7 +34,12 @@ fn touch_controls_and_hover_none_follow_last_primary_pointer_and_rebuild_memos()
     let hover_none = Rc::new(Cell::new(false));
     let memo_builds = Rc::new(Cell::new(0));
     let mut rt = Runtime::new(
-        S { label: label.clone(), hover_none: hover_none.clone(), memo_builds: memo_builds.clone(), secondary_hits: 0 },
+        S {
+            label: label.clone(),
+            hover_none: hover_none.clone(),
+            memo_builds: memo_builds.clone(),
+            secondary_hits: 0,
+        },
         view,
         (240.0, 120.0),
         Env::new(true, 1.0),
@@ -111,8 +117,12 @@ fn touch_controls_and_hover_none_follow_last_primary_pointer_and_rebuild_memos()
 
 #[test]
 fn unused_touch_controls_causes_zero_extra_commits_on_pointer_switch() {
-    let mut rt =
-        Runtime::new((), |_: &(), _: &mut Cx<()>| el().size(200.0, 100.0), (200.0, 100.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        (),
+        |_: &(), _: &mut Cx<()>| el().size(200.0, 100.0),
+        (200.0, 100.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     let commits = rt.stats.commits;
 

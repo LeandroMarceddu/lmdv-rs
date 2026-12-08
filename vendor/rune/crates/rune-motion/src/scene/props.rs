@@ -16,21 +16,29 @@ impl Scene {
         self.intent(id, bits, anim.curve.logical_duration());
     }
 
+    /// [`Self::animate`] from the property's current value at `velocity` (units per second)
+    /// rather than the velocity it has.
+    pub fn animate_with_velocity<T: Animatable>(&mut self, id: NodeId, prop: Prop<T>, target: T, velocity: T, anim: impl Into<Anim>) {
+        let Some(i) = self.slot(id) else { return };
+        let anim = anim.into();
+        self.ensure_prop(i, prop);
+        let t = self.store.animate_with_velocity(self.nodes[i].id, prop, target, velocity, anim);
+        self.record_track(i, prop.id, t, true);
+        self.intent(id, Intent::for_prop(prop.id), anim.curve.logical_duration());
+    }
+
     /// Puts the node at `frame` now, ending any motion toward another: a frame a live value
     /// drives, set after this frame stepped, still draws in it.
     pub fn land_frame(&mut self, id: NodeId, frame: Rect) {
         let Some(i) = self.slot(id) else { return };
         let old = self.nodes[i].frame;
-        if old == frame && self.nodes[i].path.is_none() && !self.store.is_animating(id, prop::FRAME) {
-            return;
-        }
-        if frame.w != old.w {
-            self.rebase_trailing(i, frame.w - old.w);
-        }
+        if old == frame && self.nodes[i].path.is_none() && !self.store.is_animating(id, prop::FRAME) { return; }
+        if frame.w != old.w { self.rebase_trailing(i, frame.w - old.w); }
+        if frame.h != old.h { self.rebase_vertical(i, frame.h - old.h); }
         self.end_path(i);
         self.nodes[i].frame = frame;
         self.track_set(i, prop::FRAME, frame);
-        self.nodes[i].dirty = true;
+        self.mark_dirty(i);
     }
 
     /// Sets a property immediately (direct manipulation).
@@ -77,8 +85,7 @@ impl Scene {
     /// The property has no track and `value` is its base value: it shows `value` already, and
     /// a node that never moves keeps no track for it.
     pub(super) fn at_base<T: Animatable>(&self, i: usize, p: Prop<T>, value: T) -> bool {
-        !self.has_track(i, p)
-            && self.base::<T>(i, p.id).is_some_and(|b| lanes(&b)[..T::LANES] == lanes(&value)[..T::LANES])
+        !self.has_track(i, p) && self.base::<T>(i, p.id).is_some_and(|b| lanes(&b)[..T::LANES] == lanes(&value)[..T::LANES])
     }
 
     pub(super) fn base<T: Animatable>(&self, i: usize, p: PropId) -> Option<T> {
@@ -117,7 +124,9 @@ impl Scene {
         if let Some(slot) = self.nodes[i].tracks.get_mut(p.0 as usize) {
             *slot = Some(id);
         }
-        self.nodes[i].dirty |= changed;
+        if changed {
+            self.mark_changed(i, p);
+        }
     }
 
     pub(super) fn intent(&mut self, id: NodeId, bits: u32, seconds: f32) {

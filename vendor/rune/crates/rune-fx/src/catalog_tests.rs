@@ -51,45 +51,27 @@ fn every_param_gets_sets_and_sits_in_range() {
             for p in s.params.iter().chain(FillParams::COMMON) {
                 let v = f.get(p.id).unwrap_or_else(|| panic!("{}.{} reads", s.id, p.id));
                 match (p.kind, v) {
-                    (ParamKind::Number { min, max, .. }, Value::Number(x)) => {
-                        assert!((min..=max).contains(&x), "{}/{}.{} = {x} outside {min}..{max}", s.id, pr.id, p.id)
-                    }
-                    (ParamKind::Count { min, max }, Value::Count(n)) => {
-                        assert!((min..=max).contains(&n), "{}.{}", s.id, p.id)
-                    }
+                    (ParamKind::Number { min, max, .. }, Value::Number(x)) => assert!((min..=max).contains(&x), "{}/{}.{} = {x} outside {min}..{max}", s.id, pr.id, p.id),
+                    (ParamKind::Count { min, max }, Value::Count(n)) => assert!((min..=max).contains(&n), "{}.{}", s.id, p.id),
                     (ParamKind::Choice(c), Value::Choice(k)) => assert!(k < c.len()),
-                    (ParamKind::Colors { min, max }, Value::Colors(c)) => {
-                        assert!((min..=max).contains(&c.len()), "{}/{}.{}", s.id, pr.id, p.id)
-                    }
-                    (ParamKind::Toggle, Value::Toggle(_))
-                    | (ParamKind::Color, Value::Color(_))
-                    | (ParamKind::Point, Value::Point(_))
-                    | (ParamKind::Points { .. }, Value::Points(_)) => {}
+                    (ParamKind::Colors { min, max }, Value::Colors(c)) => assert!((min..=max).contains(&c.len()), "{}/{}.{}", s.id, pr.id, p.id),
+                    (ParamKind::Toggle, Value::Toggle(_)) | (ParamKind::Color, Value::Color(_)) | (ParamKind::Point, Value::Point(_)) | (ParamKind::Points { .. }, Value::Points(_)) => {}
                     (k, v) => panic!("{}.{}: {k:?} holds {v:?}", s.id, p.id),
                 }
                 let mut g = f;
                 assert!(g.set(p.id, v), "{}.{} writes", s.id, p.id);
                 assert_eq!(g, f);
-                assert!(
-                    !g.set(p.id, Value::Point([9.0, 9.0])) || matches!(p.kind, ParamKind::Point),
-                    "{}.{} rejects the wrong kind",
-                    s.id,
-                    p.id
-                );
+                assert!(!g.set(p.id, Value::Point([9.0, 9.0])) || matches!(p.kind, ParamKind::Point), "{}.{} rejects the wrong kind", s.id, p.id);
                 assert!(!g.set(p.id, Value::Number(f32::NAN)), "{}.{} rejects NaN", s.id, p.id);
                 assert!(!g.set(p.id, Value::Number(f32::INFINITY)), "{}.{} rejects inf", s.id, p.id);
                 // Round-trip a distinct value for every param kind.
                 let alt = match (p.kind, v) {
-                    (ParamKind::Number { min, max, .. }, Value::Number(x)) => {
-                        Value::Number(if (x - max).abs() > 1e-4 { max } else { min })
-                    }
+                    (ParamKind::Number { min, max, .. }, Value::Number(x)) => Value::Number(if (x - max).abs() > 1e-4 { max } else { min }),
                     (ParamKind::Count { min, max }, Value::Count(n)) => Value::Count(if n != max { max } else { min }),
                     (ParamKind::Choice(c), Value::Choice(k)) => Value::Choice((k + 1) % c.len()),
                     (ParamKind::Toggle, Value::Toggle(b)) => Value::Toggle(!b),
                     (ParamKind::Color, _) => Value::Color(rgb(0x123456)),
-                    (ParamKind::Colors { max, .. }, _) => {
-                        Value::Colors(Stops::hex(&[0x112233, 0x445566, 0x778899, 0xaabbcc, 0xddeeff, 0x102030][..max]))
-                    }
+                    (ParamKind::Colors { max, .. }, _) => Value::Colors(Stops::hex(&[0x112233, 0x445566, 0x778899, 0xaabbcc, 0xddeeff, 0x102030][..max])),
                     (ParamKind::Point, _) => Value::Point([0.25, 0.75]),
                     (ParamKind::Points { .. }, _) => Value::Points([[0.1, 0.2]; MAX_STOPS]),
                     _ => unreachable!(),
@@ -231,15 +213,8 @@ fn rust_is_written_against_the_closest_preset_and_parses_back() {
     assert_eq!(FillParams::from(LiquidMetalParams::gold()).to_rust(), "Fx::fill(LiquidMetalParams::gold())");
     let f = FillParams::from(LiquidMetalParams { flow: 0.8, ..LiquidMetalParams::rose() }).border(4.0);
     assert_eq!(f.to_rust(), "Fx::fill(LiquidMetalParams { flow: 0.8, ..LiquidMetalParams::rose() }.border(4.0))");
-    let d = FillParams::from(DitherParams {
-        pattern: DitherPattern::Bayer8,
-        colors: Stops::hex(&[0x000000, 0xffffff]),
-        ..DitherParams::bayer()
-    });
-    assert_eq!(
-        d.to_rust(),
-        "Fx::fill(DitherParams { pattern: DitherPattern::Bayer8, colors: Stops::hex(&[0x000000, 0xffffff]), ..DitherParams::bayer() })"
-    );
+    let d = FillParams::from(DitherParams { pattern: DitherPattern::Bayer8, colors: Stops::hex(&[0x000000, 0xffffff]), ..DitherParams::bayer() });
+    assert_eq!(d.to_rust(), "Fx::fill(DitherParams { pattern: DitherPattern::Bayer8, colors: Stops::hex(&[0x000000, 0xffffff]), ..DitherParams::bayer() })");
     for s in fill_styles() {
         for p in s.presets {
             let base = p.fill();
@@ -253,9 +228,7 @@ fn rust_is_written_against_the_closest_preset_and_parses_back() {
                     ParamKind::Toggle => Value::Toggle(!matches!(base.get(param.id), Some(Value::Toggle(true)))),
                     ParamKind::Choice(c) => Value::Choice(c.len() - 1),
                     ParamKind::Color => Value::Color(rgb(0xabcdef)),
-                    ParamKind::Colors { min, .. } => {
-                        Value::Colors(Stops::hex(&[0x102030, 0x405060, 0x708090, 0xa0b0c0, 0xd0e0f0, 0x112233][..min]))
-                    }
+                    ParamKind::Colors { min, .. } => Value::Colors(Stops::hex(&[0x102030, 0x405060, 0x708090, 0xa0b0c0, 0xd0e0f0, 0x112233][..min])),
                     ParamKind::Point => Value::Point([0.3, 0.7]),
                     ParamKind::Points { .. } => Value::Points([[0.25, 0.75]; MAX_STOPS]),
                 };

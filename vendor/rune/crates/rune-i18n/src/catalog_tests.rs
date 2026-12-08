@@ -40,8 +40,7 @@ fn get_returns_none_when_span_end_overflows_u32() {
 #[test]
 fn a_locale_left_for_run_time_takes_its_blob_once_and_refuses_another_builds() {
     use super::{Catalog, Key, LocaleInfo};
-    static LOCALES: [LocaleInfo; 2] =
-        [LocaleInfo::new("en", "en", "English", false), LocaleInfo::new("de", "de", "Deutsch", false)];
+    static LOCALES: [LocaleInfo; 2] = [LocaleInfo::new("en", "en", "English", false), LocaleInfo::new("de", "de", "Deutsch", false)];
     static MESSAGES: [Messages; 2] = [Messages::new("hi", &[0, 0, 0, 0, 2, 0, 0, 0]), Messages::later()];
     static CATALOG: Catalog = Catalog::new(&["greeting"], &[], &[], &LOCALES, &MESSAGES);
     let key = Key::named(CATALOG.keys(), "greeting");

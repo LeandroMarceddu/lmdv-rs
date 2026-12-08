@@ -37,12 +37,9 @@ fn a_rolling_label_sizes_the_button_as_plain_text_does() {
 fn a_custom_label_gets_the_buttons_font_and_ink() {
     fn custom(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
-        rune::row().child(Button::new("Save").build(&k).key("plain")).child(
-            Button::new("Save")
-                .label_with(|font, ink| rune::text("Save").key("custom").font(font).color(ink))
-                .build(&k)
-                .key("rich"),
-        )
+        rune::row()
+            .child(Button::new("Save").build(&k).key("plain"))
+            .child(Button::new("Save").label_with(|font, ink| rune::text("Save").key("custom").font(font).color(ink)).build(&k).key("rich"))
     }
     let mut rt = Runtime::new((), custom, (400.0, 100.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -84,21 +81,15 @@ fn the_button_springs_with_its_rolling_label_and_keeps_its_accessible_label() {
 
 #[test]
 fn a_rolling_button_with_an_icon_and_neighbour_springs_without_jumps() {
+    #[allow(clippy::ptr_arg)] // `Runtime<String>` view fn pointer requires `&String`.
     fn row_view(label: &String, _: &mut Cx<String>) -> El {
         let k = Kit::neutral(true);
         rune::row()
             .padding(20.0)
             .gap(8.0)
-            .child(Button::new(label.clone()).icon(&k.glyph.lock).rolling("import-row-label").build(&k).key("button"))
+            .child(Button::new(label.clone()).icon(k.glyph.lock).rolling("import-row-label").build(&k).key("button"))
             .child(Button::new("Cancel").build(&k).key("cancel"))
-            .child(
-                Button::new(label.clone())
-                    .icon(&k.glyph.lock)
-                    .rolling("fixed-row-label")
-                    .build(&k)
-                    .key("fixed")
-                    .w(180.0),
-            )
+            .child(Button::new(label.clone()).icon(k.glyph.lock).rolling("fixed-row-label").build(&k).key("fixed").w(180.0))
     }
     let mut rt = Runtime::new("Import 3 items".to_owned(), row_view, (500.0, 100.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -119,16 +110,9 @@ fn a_rolling_button_with_an_icon_and_neighbour_springs_without_jumps() {
         rt.frame(1.0 / 120.0);
         cancel_xs.push(rect(&rt, "cancel")[0]);
         let g = icon_gap(&rt);
-        assert!(
-            (g - rest_icon_gap).abs() < 0.6,
-            "icon and rolling label move on the same curve: {g} vs {rest_icon_gap}"
-        );
+        assert!((g - rest_icon_gap).abs() < 0.6, "icon and rolling label move on the same curve: {g} vs {rest_icon_gap}");
     }
-    assert!(
-        (cancel_xs[0] - cancel_from).abs() < 1.0,
-        "neighbour starts at its old x: {} vs {cancel_from}",
-        cancel_xs[0]
-    );
+    assert!((cancel_xs[0] - cancel_from).abs() < 1.0, "neighbour starts at its old x: {} vs {cancel_from}", cancel_xs[0]);
     assert!(cancel_xs.windows(2).all(|x| (x[1] - x[0]).abs() < 4.0), "neighbour slides with no jump: {cancel_xs:?}");
 }
 
@@ -143,46 +127,11 @@ fn show_shortcut_renders_formatted_inline_text_at_sixty_percent_ink_alpha() {
                     .gap(8.0)
                     .child(Button::new("Save").shortcut("cmd+s").show_shortcut().build(&k).key("neutral"))
                     .child(Button::new("Save").shortcut("cmd+s").build(&k).key("default"))
-                    .child(
-                        Button::new("Save")
-                            .variant(ButtonVariant::Contrast)
-                            .shortcut("cmd+s")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("contrast"),
-                    )
-                    .child(
-                        Button::new("Save")
-                            .variant(ButtonVariant::Submit)
-                            .shortcut("cmd+s")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("submit"),
-                    )
-                    .child(
-                        Button::new("Save")
-                            .variant(ButtonVariant::Danger)
-                            .shortcut("cmd+s")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("danger"),
-                    )
-                    .child(
-                        Button::new("Save")
-                            .variant(ButtonVariant::Ghost)
-                            .shortcut("cmd+s")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("ghost"),
-                    )
-                    .child(
-                        Button::new("Save")
-                            .variant(ButtonVariant::GhostMuted)
-                            .shortcut("cmd+s")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("ghost-muted"),
-                    ),
+                    .child(Button::new("Save").variant(ButtonVariant::Contrast).shortcut("cmd+s").show_shortcut().build(&k).key("contrast"))
+                    .child(Button::new("Save").variant(ButtonVariant::Submit).shortcut("cmd+s").show_shortcut().build(&k).key("submit"))
+                    .child(Button::new("Save").variant(ButtonVariant::Danger).shortcut("cmd+s").show_shortcut().build(&k).key("danger"))
+                    .child(Button::new("Save").variant(ButtonVariant::Ghost).shortcut("cmd+s").show_shortcut().build(&k).key("ghost"))
+                    .child(Button::new("Save").variant(ButtonVariant::GhostMuted).shortcut("cmd+s").show_shortcut().build(&k).key("ghost-muted")),
             )
             .child(
                 rune::row()
@@ -190,22 +139,8 @@ fn show_shortcut_renders_formatted_inline_text_at_sixty_percent_ink_alpha() {
                     .child(Button::new("End it now").shortcut("⏎").show_shortcut().build(&k).key("return-sym"))
                     .child(Button::new("Stay").shortcut("esc").show_shortcut().build(&k).key("esc-text"))
                     .child(Button::new("Trim").shortcut("  ⌘D  ").show_shortcut().build(&k).key("trimmed"))
-                    .child(
-                        Button::new("Mini")
-                            .control_size(ControlSize::Mini)
-                            .shortcut("cmd+m")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("mini"),
-                    )
-                    .child(
-                        Button::new("Lock")
-                            .icon(&k.glyph.lock)
-                            .shortcut("cmd+l")
-                            .show_shortcut()
-                            .build(&k)
-                            .key("with-icon"),
-                    ),
+                    .child(Button::new("Mini").control_size(ControlSize::Mini).shortcut("cmd+m").show_shortcut().build(&k).key("mini"))
+                    .child(Button::new("Lock").icon(k.glyph.lock).shortcut("cmd+l").show_shortcut().build(&k).key("with-icon")),
             )
     }
 
@@ -311,15 +246,17 @@ fn show_shortcut_follows_rtl_layout_preserves_tooltip_and_respects_disabled() {
         rune::col()
             .gap(8.0)
             .child(
-                rune::row().dir(Direction::Ltr).child(
-                    Button::new("Save")
-                        .help("Write file")
-                        .shortcut("F5")
-                        .show_shortcut()
-                        .on_press(|s: &mut Clicks| s.enabled += 1)
-                        .build(&k)
-                        .key("ltr"),
-                ),
+                rune::row()
+                    .dir(Direction::Ltr)
+                    .child(
+                        Button::new("Save")
+                            .help("Write file")
+                            .shortcut("F5")
+                            .show_shortcut()
+                            .on_press(|s: &mut Clicks| s.enabled += 1)
+                            .build(&k)
+                            .key("ltr"),
+                    ),
             )
             .child(
                 rune::row()

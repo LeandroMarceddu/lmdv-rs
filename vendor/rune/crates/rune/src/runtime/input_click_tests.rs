@@ -41,28 +41,41 @@ fn view(s: &Form, _: &mut Cx<Form>) -> El {
                 }),
         );
     }
-    root.child(text_input(&s.multi, st).key("multi").size(280.0, 80.0).on_edit(|s: &mut Form| &mut s.multi))
-        .child(
-            text_input(&s.other, st).single_line().key("other").size(280.0, 24.0).on_edit(|s: &mut Form| &mut s.other),
-        )
-        .child(
-            text_input(&s.secret, st)
-                .single_line()
-                .secure()
-                .key("secret")
-                .size(280.0, 24.0)
-                .on_edit(|s: &mut Form| &mut s.secret),
-        )
-        .child(
-            text_input(&s.secret_multi, st)
-                .secure()
-                .key("secret-multi")
-                .size(280.0, 48.0)
-                .on_edit(|s: &mut Form| &mut s.secret_multi),
-        )
-        .child(
-            text_input(&s.pills, st).single_line().key("pills").size(280.0, 24.0).on_edit(|s: &mut Form| &mut s.pills),
-        )
+    root.child(
+        text_input(&s.multi, st)
+            .key("multi")
+            .size(280.0, 80.0)
+            .on_edit(|s: &mut Form| &mut s.multi),
+    )
+    .child(
+        text_input(&s.other, st)
+            .single_line()
+            .key("other")
+            .size(280.0, 24.0)
+            .on_edit(|s: &mut Form| &mut s.other),
+    )
+    .child(
+        text_input(&s.secret, st)
+            .single_line()
+            .secure()
+            .key("secret")
+            .size(280.0, 24.0)
+            .on_edit(|s: &mut Form| &mut s.secret),
+    )
+    .child(
+        text_input(&s.secret_multi, st)
+            .secure()
+            .key("secret-multi")
+            .size(280.0, 48.0)
+            .on_edit(|s: &mut Form| &mut s.secret_multi),
+    )
+    .child(
+        text_input(&s.pills, st)
+            .single_line()
+            .key("pills")
+            .size(280.0, 24.0)
+            .on_edit(|s: &mut Form| &mut s.pills),
+    )
 }
 
 fn runtime() -> Runtime<Form> {
@@ -102,7 +115,10 @@ fn point_in_cluster(rt: &Runtime<Form>, key: &str, byte: usize, frac: f32) -> (f
     let cur = Cursor::from_byte_index(l, byte, Affinity::Downstream);
     let bb = crate::text::cursor_geometry(&cur, l, 1.0);
     let r = rect_of(rt, key);
-    (r[0] + n.inset[0] + (x0 + adv * frac) / s, r[1] + n.inset[1] + (piece.y + ((bb.y0 + bb.y1) * 0.5) as f32) / s)
+    (
+        r[0] + n.inset[0] + (x0 + adv * frac) / s,
+        r[1] + n.inset[1] + (piece.y + ((bb.y0 + bb.y1) * 0.5) as f32) / s,
+    )
 }
 
 fn point_at_byte(rt: &Runtime<Form>, key: &str, byte: usize) -> (f32, f32) {
@@ -427,7 +443,7 @@ fn focus_loss_and_input_removal_clear_active_drag_and_drop_queued_drag_steps() {
 
     // Queue a drag move, then lose focus before the frame drains the queue: the queued drag step is dropped.
     rt.pointer_move(p_smaller.0, p_smaller.1);
-    rt.set_focus(None, false);
+    rt. set_focus(None, false);
     rt.frame(1.0 / 60.0);
     assert!(rt.edit.input_click.dragging_path().is_none());
     assert_eq!((rt.state.single.anchor, rt.state.single.focus), after_shift);
@@ -508,8 +524,7 @@ fn custom_input_on_key_handler_resets_multiclick_history() {
 #[test]
 fn presses_land_on_targets_inside_a_scrolled_viewport() {
     fn view(_: &Vec<usize>, _: &mut Cx<Vec<usize>>) -> El {
-        let rows = (0..10)
-            .map(|i| crate::el().key(format!("row{i}")).w_full().h(50.0).on_press(move |s: &mut Vec<usize>| s.push(i)));
+        let rows = (0..10).map(|i| crate::el().key(format!("row{i}")).w_full().h(50.0).on_press(move |s: &mut Vec<usize>| s.push(i)));
         col().size(200.0, 100.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows))
     }
     let mut rt = Runtime::new(Vec::new(), view, (200.0, 100.0), Env { system_dark: true, scale: 1.0 });
@@ -527,9 +542,42 @@ fn presses_land_on_targets_inside_a_scrolled_viewport() {
 }
 
 #[test]
+fn a_wheel_scroll_cancels_a_press_inside_its_viewport_and_leaves_one_outside_it() {
+    fn view(_: &Vec<usize>, _: &mut Cx<Vec<usize>>) -> El {
+        let rows = (0..10).map(|i| crate::el().key(format!("row{i}")).w_full().h(50.0).on_press(move |s: &mut Vec<usize>| s.push(i)));
+        col().size(200.0, 150.0)
+            .child(col().key("list").size(200.0, 100.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
+            .child(crate::el().key("out").w_full().h(50.0).on_press(|s: &mut Vec<usize>| s.push(99)))
+    }
+    let mut rt = Runtime::new(Vec::new(), view, (200.0, 150.0), Env { system_dark: true, scale: 1.0 });
+    rt.frame(0.0);
+    let settle = |rt: &mut Runtime<Vec<usize>>| for _ in 0..240 { rt.frame(1.0 / 120.0); };
+    // Without a scroll, the row's press lands.
+    rt.pointer_move(100.0, 25.0);
+    rt.pointer_down(100.0, 25.0);
+    rt.pointer_up(100.0, 25.0);
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.state, [0]);
+    // Scrolling the list under a held row lets the row go: its release presses nothing.
+    rt.pointer_down(100.0, 25.0);
+    rt.wheel(100.0, 25.0, -10.0);
+    settle(&mut rt);
+    rt.pointer_up(100.0, 25.0);
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.state, [0], "the scroll cancelled the row's press");
+    // Scrolling the list while a press outside it is held leaves that press alone.
+    rt.pointer_move(100.0, 125.0);
+    rt.pointer_down(100.0, 125.0);
+    rt.wheel(100.0, 25.0, -10.0);
+    settle(&mut rt);
+    rt.pointer_up(100.0, 125.0);
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.state, [0, 99], "a press outside the scrolled viewport still lands");
+}
+
+#[test]
 fn a_field_that_stops_following_its_press_keeps_the_press_until_release() {
-    let mut c = InputClick::default();
-    c.capture = Capture::Held { dragging: Some("field".into()) };
+    let mut c = InputClick { capture: Capture::Held { dragging: Some("field".into()) }, ..Default::default() };
     c.steps.push_back(("field".into(), Step::Drag));
     c.on_focus_change(Some("other"));
     assert!(c.captured() && c.dragging_path().is_none(), "focus left: the drag stops, the press stays the field's");
@@ -548,45 +596,15 @@ fn clicking_centered_end_aligned_rtl_and_multiline_inputs_hits_drawn_glyphs() {
     }
     fn align_view(s: &AlignForm, _: &mut Cx<AlignForm>) -> El {
         let st = style();
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
-            .gap(8.0)
-            .child(
-                text_input(&s.centered, st)
-                    .single_line()
-                    .align(crate::Align::Center)
-                    .px(8.0)
-                    .key("centered")
-                    .size(300.0, 32.0)
-                    .on_edit(|s: &mut AlignForm| &mut s.centered),
-            )
-            .child(
-                text_input(&s.end, st)
-                    .single_line()
-                    .align(crate::Align::End)
-                    .px(8.0)
-                    .key("end")
-                    .size(300.0, 32.0)
-                    .on_edit(|s: &mut AlignForm| &mut s.end),
-            )
-            .child(
-                text_input(&s.rtl, st)
-                    .single_line()
-                    .dir(crate::Direction::Rtl)
-                    .px(8.0)
-                    .key("rtl")
-                    .size(300.0, 32.0)
-                    .on_edit(|s: &mut AlignForm| &mut s.rtl),
-            )
-            .child(
-                text_input(&s.multi, st)
-                    .px(8.0)
-                    .key("multi")
-                    .size(300.0, 80.0)
-                    .on_edit(|s: &mut AlignForm| &mut s.multi),
-            )
+        col().w_full().h_full().padding(10.0).gap(8.0)
+            .child(text_input(&s.centered, st).single_line().align(crate::Align::Center).px(8.0)
+                .key("centered").size(300.0, 32.0).on_edit(|s: &mut AlignForm| &mut s.centered))
+            .child(text_input(&s.end, st).single_line().align(crate::Align::End).px(8.0)
+                .key("end").size(300.0, 32.0).on_edit(|s: &mut AlignForm| &mut s.end))
+            .child(text_input(&s.rtl, st).single_line().dir(crate::Direction::Rtl).px(8.0)
+                .key("rtl").size(300.0, 32.0).on_edit(|s: &mut AlignForm| &mut s.rtl))
+            .child(text_input(&s.multi, st).px(8.0)
+                .key("multi").size(300.0, 80.0).on_edit(|s: &mut AlignForm| &mut s.multi))
     }
     let rtl_text = "مرحبا بالعالم";
     let mut rt = Runtime::new(

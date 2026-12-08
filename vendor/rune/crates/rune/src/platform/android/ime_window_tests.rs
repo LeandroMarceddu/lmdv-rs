@@ -3,13 +3,13 @@
 //! `deleteSurroundingText` / `deleteSurroundingTextInCodePoints`, `updateSelection`, and
 //! paragraph-change `restartInput`.
 
-use crate::edit::{ImeText, TextEdit};
+use crate::edit::{IME_WINDOW_BYTES, ImeText, TextEdit};
 use crate::{Cx, El, Env, Key, KeyEvent, Runtime, TextStyle, col, text_input};
 
 use super::editor;
 use super::ime_window::{
-    ImeEdit, ImeWindow, SelectionState, WindowSync, apply_ime_edit, byte_to_utf16, utf16_len, utf16_to_byte_ceil,
-    utf16_to_byte_floor,
+    ImeEdit, ImeWindow, SelectionState, WindowSync, apply_ime_edit, byte_to_utf16, utf16_len,
+    utf16_to_byte_ceil, utf16_to_byte_floor,
 };
 use super::input::{KEYCODE_ENTER, TextInputAction, apply_text_input, map_key_event};
 use super::machine::{self, Effect, Event, State};
@@ -35,7 +35,8 @@ fn utf16_conversions_handle_accents_cjk_and_surrogate_pairs_without_splitting() 
     assert_eq!(byte_to_utf16(s, b_end), 6);
 
     // Exact boundaries round-trip for both floor and ceil.
-    for (u16_off, byte_off) in [(0, b_a), (1, b_e), (2, b_cjk), (3, b_emoji), (5, b_b), (6, b_end)] {
+    for (u16_off, byte_off) in [(0, b_a), (1, b_e), (2, b_cjk), (3, b_emoji), (5, b_b), (6, b_end)]
+    {
         assert_eq!(utf16_to_byte_floor(s, u16_off), byte_off, "floor({u16_off})");
         assert_eq!(utf16_to_byte_ceil(s, u16_off), byte_off, "ceil({u16_off})");
     }
@@ -77,7 +78,12 @@ fn cursor_queries_never_split_surrogate_pairs_and_respect_selection() {
 
     assert_eq!(w.selected_text().as_deref(), Some("b"));
     assert_eq!(w.window_text().as_deref(), Some("a😀b👋c"));
-    let sel = SelectionState { sel_start: 3, sel_end: 4, composing_start: -1, composing_end: -1 };
+    let sel = SelectionState {
+        sel_start: 3,
+        sel_end: 4,
+        composing_start: -1,
+        composing_end: -1,
+    };
     assert_eq!(w.selection_state(), Some(sel));
     assert_eq!(sel.to_array(), [3, 4, -1, -1]);
 
@@ -103,7 +109,16 @@ fn cursor_queries_never_split_surrogate_pairs_and_respect_selection() {
 fn mid_composition_queries_answer_from_pre_composition_window() {
     let mut w = ImeWindow::default();
     // Pre-composition snapshot: "hello " with caret at end.
-    let sync = w.sync_after_frame(true, Some(ImeText { text: "hello ".into(), start: 0, selection: 6..6 }), None, true);
+    let sync = w.sync_after_frame(
+        true,
+        Some(ImeText {
+            text: "hello ".into(),
+            start: 0,
+            selection: 6..6,
+        }),
+        None,
+        true,
+    );
     assert_eq!(sync, WindowSync::NONE);
 
     // Next frame: composition opens with "😀x"; RuntimeCore::ime_text() is None while composing!
@@ -114,7 +129,7 @@ fn mid_composition_queries_answer_from_pre_composition_window() {
         WindowSync {
             restart_input: false,
             update_selection: Some(SelectionState {
-                sel_start: 9, // 6 + 2 + 1
+                sel_start: 9,       // 6 + 2 + 1
                 sel_end: 9,
                 composing_start: 6,
                 composing_end: 9,
@@ -178,14 +193,29 @@ impl TestHost {
         let mut secret = TextEdit::new("top-secret");
         secret.set_secure(true);
         let readonly = TextEdit::new("read-only");
-        let state = EditorState { edit, secret, readonly };
+        let state = EditorState {
+            edit,
+            secret,
+            readonly,
+        };
         let mut rt = Runtime::new(state, editor_view, (320.0, 240.0), Env::new(true, 2.0));
         rt.frame(0.016);
         let mut host = State::default();
         let _ = machine::step(&mut host, Event::Resumed);
-        let _ =
-            machine::step(&mut host, Event::SurfaceCreated { width_px: 640, height_px: 480, scale: 2.0, dark: true });
-        Self { rt, ime_window: ImeWindow::default(), machine: host }
+        let _ = machine::step(
+            &mut host,
+            Event::SurfaceCreated {
+                width_px: 640,
+                height_px: 480,
+                scale: 2.0,
+                dark: true,
+            },
+        );
+        Self {
+            rt,
+            ime_window: ImeWindow::default(),
+            machine: host,
+        }
     }
 
     fn focus_at(&mut self, y: f32) -> (Vec<Effect>, WindowSync) {
@@ -200,9 +230,12 @@ impl TestHost {
         let core = self.rt.core_mut();
         let ed = editor::sample_editor(core);
         let ime_allowed = ed.config.is_some();
-        let ime_text = if ime_allowed { core.ime_text() } else { None };
+        let prev_start = if ed.reset { None } else { self.ime_window.origin() };
+        let ime_text = if ime_allowed { core.ime_text_window(prev_start) } else { None };
         let preedit = if ime_allowed { core.focused_preedit() } else { None };
-        let window_sync = self.ime_window.sync_after_frame(ime_allowed, ime_text, preedit, ed.reset);
+        let window_sync =
+            self.ime_window
+                .sync_after_frame(ime_allowed, ime_text, preedit, ed.reset);
         let effects: Vec<_> = machine::step(
             &mut self.machine,
             Event::FrameDone {
@@ -221,6 +254,12 @@ impl TestHost {
     fn ime_edit(&mut self, edit: ImeEdit) -> bool {
         apply_ime_edit(self.rt.core_mut(), &mut self.ime_window, edit)
     }
+
+    fn set_selection(&mut self, a: usize, b: usize) {
+        self.rt.state.edit.set_selection(a, b);
+        self.rt.invalidate();
+        let _ = self.step_frame();
+    }
 }
 
 #[test]
@@ -231,21 +270,37 @@ fn gboard_suggestion_pick_replaces_composing_word_without_duplication() {
     assert_eq!(h.ime_window.text_before_cursor(100).as_deref(), Some("hi "));
 
     // Type 'w', 'o' via setComposingText.
-    assert!(h.ime_edit(ImeEdit::SetComposingText { text: "w".into(), new_cursor_position: 1 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: "w".into(),
+        new_cursor_position: 1,
+    }));
     // Optimistic query before next frame already sees "hi w".
     assert_eq!(h.ime_window.text_before_cursor(100).as_deref(), Some("hi w"));
     let (effects, sync) = h.step_frame();
     assert!(effects.is_empty());
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 4, sel_end: 4, composing_start: 3, composing_end: 4 })
+        Some(SelectionState {
+            sel_start: 4,
+            sel_end: 4,
+            composing_start: 3,
+            composing_end: 4,
+        })
     );
 
-    assert!(h.ime_edit(ImeEdit::SetComposingText { text: "wo".into(), new_cursor_position: 1 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: "wo".into(),
+        new_cursor_position: 1,
+    }));
     let (_, sync) = h.step_frame();
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 5, sel_end: 5, composing_start: 3, composing_end: 5 })
+        Some(SelectionState {
+            sel_start: 5,
+            sel_end: 5,
+            composing_start: 3,
+            composing_end: 5,
+        })
     );
 
     // Pick Gboard suggestion "world ": replaces preedit with zero duplication.
@@ -257,12 +312,20 @@ fn gboard_suggestion_pick_replaces_composing_word_without_duplication() {
     assert_eq!(h.rt.state.edit.preedit(), None);
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 9, sel_end: 9, composing_start: -1, composing_end: -1 })
+        Some(SelectionState {
+            sel_start: 9,
+            sel_end: 9,
+            composing_start: -1,
+            composing_end: -1,
+        })
     );
 
     // Same-frame batch: setComposingText + finishComposingText updates shadow and commits cleanly
     // without triggering restartInput.
-    assert!(h.ime_edit(ImeEdit::SetComposingText { text: "ok".into(), new_cursor_position: 1 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: "ok".into(),
+        new_cursor_position: 1,
+    }));
     assert!(h.ime_edit(ImeEdit::FinishComposingText));
     assert!(!h.ime_window.is_composing());
     assert_eq!(h.ime_window.text_before_cursor(100).as_deref(), Some("hi world ok"));
@@ -272,7 +335,12 @@ fn gboard_suggestion_pick_replaces_composing_word_without_duplication() {
     assert_eq!(h.rt.state.edit.text, "hi world ok");
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 11, sel_end: 11, composing_start: -1, composing_end: -1 })
+        Some(SelectionState {
+            sel_start: 11,
+            sel_end: 11,
+            composing_start: -1,
+            composing_end: -1,
+        })
     );
 }
 
@@ -282,7 +350,11 @@ fn backspace_into_word_recompose_and_replace_keeps_caret_in_place() {
     let _ = h.focus_at(20.0);
 
     // Batch: Gboard deletes trailing space, reads word before cursor, marks it composing.
-    assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 1, after: 0, in_code_points: false }));
+    assert!(h.ime_edit(ImeEdit::DeleteSurrounding {
+        before: 1,
+        after: 0,
+        in_code_points: false,
+    }));
     assert_eq!(h.ime_window.text_before_cursor(100).as_deref(), Some("hello"));
     assert!(h.ime_edit(ImeEdit::SetComposingRegion { start: 0, end: 5 }));
     let (_, sync) = h.step_frame();
@@ -290,11 +362,19 @@ fn backspace_into_word_recompose_and_replace_keeps_caret_in_place() {
     assert_eq!(h.rt.state.edit.preedit(), Some(("hello", Some((5, 5)))));
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 5, sel_end: 5, composing_start: 0, composing_end: 5 })
+        Some(SelectionState {
+            sel_start: 5,
+            sel_end: 5,
+            composing_start: 0,
+            composing_end: 5,
+        })
     );
 
     // User types 'p' -> Gboard updates composing text to "hellop" then picks "help".
-    assert!(h.ime_edit(ImeEdit::SetComposingText { text: "hellop".into(), new_cursor_position: 1 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: "hellop".into(),
+        new_cursor_position: 1,
+    }));
     let _ = h.step_frame();
     assert_eq!(h.rt.state.edit.display().0, "hellop");
 
@@ -321,11 +401,19 @@ fn set_composing_region_mid_word_keeps_caret_and_empty_edit_deletes_region() {
     assert_eq!(h.rt.state.edit.preedit(), Some(("😀", Some((4, 4)))));
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 7, sel_end: 7, composing_start: 5, composing_end: 7 })
+        Some(SelectionState {
+            sel_start: 7,
+            sel_end: 7,
+            composing_start: 5,
+            composing_end: 7,
+        })
     );
 
     // Backspacing the last char of a recomposed region sends empty setComposingText: must delete "😀"!
-    assert!(h.ime_edit(ImeEdit::SetComposingText { text: String::new(), new_cursor_position: 1 }));
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: String::new(),
+        new_cursor_position: 1,
+    }));
     let _ = h.step_frame();
     assert_eq!(h.rt.state.edit.text, "café  world");
     assert_eq!(h.rt.state.edit.preedit(), None);
@@ -338,7 +426,12 @@ fn set_composing_region_mid_word_keeps_caret_and_empty_edit_deletes_region() {
     assert_eq!(h.rt.state.edit.preedit(), Some(("café", Some((2, 2)))));
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 2, sel_end: 2, composing_start: 0, composing_end: 4 })
+        Some(SelectionState {
+            sel_start: 2,
+            sel_end: 2,
+            composing_start: 0,
+            composing_end: 4,
+        })
     );
 
     // Back-to-back setComposingRegion(0, 2) finishes previous region first so Ime::Select runs cleanly.
@@ -361,14 +454,22 @@ fn delete_surrounding_handles_utf16_emoji_code_points_and_selection_exclusion() 
     // expands to take whole "😀" cleanly instead of getting stuck.
     assert!(h.ime_edit(ImeEdit::SetSelection { start: 3, end: 3 }));
     let _ = h.step_frame();
-    assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 1, after: 0, in_code_points: false }));
+    assert!(h.ime_edit(ImeEdit::DeleteSurrounding {
+        before: 1,
+        after: 0,
+        in_code_points: false,
+    }));
     let _ = h.step_frame();
     assert_eq!(h.rt.state.edit.text, "ab👋c");
 
     // Caret after "ab" (UTF-16 offset 2): deleteSurroundingTextInCodePoints(0, 1) deletes "👋" (1 scalar).
     assert!(h.ime_edit(ImeEdit::SetSelection { start: 2, end: 2 }));
     let _ = h.step_frame();
-    assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 0, after: 1, in_code_points: true }));
+    assert!(h.ime_edit(ImeEdit::DeleteSurrounding {
+        before: 0,
+        after: 1,
+        in_code_points: true,
+    }));
     let _ = h.step_frame();
     assert_eq!(h.rt.state.edit.text, "abc");
 
@@ -377,54 +478,61 @@ fn delete_surrounding_handles_utf16_emoji_code_points_and_selection_exclusion() 
     assert!(h.ime_edit(ImeEdit::SetSelection { start: 1, end: 2 }));
     let _ = h.step_frame();
     assert_eq!(h.ime_window.selected_text().as_deref(), Some("b"));
-    assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 1, after: 1, in_code_points: false }));
+    assert!(h.ime_edit(ImeEdit::DeleteSurrounding {
+        before: 1,
+        after: 1,
+        in_code_points: false,
+    }));
     let _ = h.step_frame();
     assert_eq!(h.rt.state.edit.text, "b");
     assert_eq!(h.ime_window.selected_text().as_deref(), Some("b"));
 }
 
 #[test]
-fn paragraph_change_restarts_input_and_col0_delete_crosses_newline() {
+fn newline_edit_keeps_origin_inside_budget_and_col0_delete_merges_lines() {
     let mut h = TestHost::new("line1");
     let _ = h.focus_at(20.0);
     assert_eq!(h.ime_window.window_text().as_deref(), Some("line1"));
 
-    // Press Enter -> moves to paragraph 2 (ImeText::start shifts 0 -> 6) -> triggers restartInput!
+    // Press Enter inside the 4 KiB window -> origin stays at 0 (no restartInput).
     let enter = map_key_event(KEYCODE_ENTER, 0, 0, 0).unwrap();
-    assert!(apply_text_input(h.rt.core_mut(), TextInputAction::KeyDown { event: enter, repeat: false },));
+    assert!(apply_text_input(
+        h.rt.core_mut(),
+        TextInputAction::KeyDown { event: enter, repeat: false },
+    ));
     let (effects, sync) = h.step_frame();
-    assert!(sync.restart_input, "moving to a new paragraph must request restartInput");
-    assert_eq!(sync.update_selection, None, "restartInput re-reads initialSelStart/End");
-    assert!(matches!(effects.as_slice(), [Effect::SetIme { editor: Some(_), restart: true }]));
-    assert_eq!(h.ime_window.window_text().as_deref(), Some(""));
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input, "staying inside the 4 KiB window must not restartInput");
+    assert_eq!(h.ime_window.origin(), Some(0));
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("line1\n"));
     assert_eq!(
-        h.ime_window.selection_state(),
-        Some(SelectionState { sel_start: 0, sel_end: 0, composing_start: -1, composing_end: -1 })
+        sync.update_selection,
+        Some(SelectionState { sel_start: 6, sel_end: 6, composing_start: -1, composing_end: -1 })
     );
 
-    // Type "line2" on paragraph 2 -> offsets stay local to paragraph 2, no restartInput.
+    // Type "line2" on line 2 -> offsets stay in the same window basis, no restartInput.
     assert!(h.ime_edit(ImeEdit::CommitText("line2".into())));
     let (effects, sync) = h.step_frame();
     assert!(effects.is_empty());
     assert!(!sync.restart_input);
-    assert_eq!(h.ime_window.window_text().as_deref(), Some("line2"));
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("line1\nline2"));
     assert_eq!(
         sync.update_selection,
-        Some(SelectionState { sel_start: 5, sel_end: 5, composing_start: -1, composing_end: -1 })
+        Some(SelectionState { sel_start: 11, sel_end: 11, composing_start: -1, composing_end: -1 })
     );
 
-    // Move to column 0 of line 2 and deleteSurroundingText(1, 0): leaves the paragraph window,
-    // falls back to Key::Backspace to remove '\n', merges into line 1, and triggers restartInput.
-    assert!(h.ime_edit(ImeEdit::SetSelection { start: 0, end: 0 }));
+    // Move to column 0 of line 2 (UTF-16 offset 6) and deleteSurroundingText(1, 0): removes '\n'
+    // cleanly inside the window without restarting input.
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: 6, end: 6 }));
     let _ = h.step_frame();
     assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 1, after: 0, in_code_points: false }));
     let (effects, sync) = h.step_frame();
     assert_eq!(h.rt.state.edit.text, "line1line2");
-    assert!(sync.restart_input, "merging paragraphs shifts ImeText::start back to 0");
-    assert!(matches!(effects.as_slice(), [Effect::SetIme { editor: Some(_), restart: true }]));
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input);
     assert_eq!(h.ime_window.window_text().as_deref(), Some("line1line2"));
     assert_eq!(
-        h.ime_window.selection_state(),
+        sync.update_selection,
         Some(SelectionState { sel_start: 5, sel_end: 5, composing_start: -1, composing_end: -1 })
     );
 }
@@ -454,3 +562,253 @@ fn secure_and_read_only_fields_never_expose_ime_window_text() {
     let _ = h.step_frame();
     assert!(!h.ime_window.is_active());
 }
+
+#[test]
+fn finish_composing_on_committed_window_preserves_anchor_for_same_batch_autocorrect() {
+    // Reproduces Android API 34+ InputConnection.replaceText / Gboard suggestion chip pick:
+    // finishComposingText -> setSelection -> commitText in one batch when no composition is open.
+    let mut h = TestHost::new("helo");
+    let _ = h.focus_at(20.0);
+    assert!(h.ime_window.is_active());
+    assert!(!h.ime_window.is_composing());
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("helo"));
+
+    // 1. finishComposingText on a Committed window must NOT drop the window to Inactive.
+    assert!(h.ime_edit(ImeEdit::FinishComposingText));
+    assert!(h.ime_window.is_active());
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("helo"));
+
+    // 2. Same-batch setSelection(3, 4) selects "o".
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: 3, end: 4 }));
+    assert_eq!(h.ime_window.selected_text().as_deref(), Some("o"));
+
+    // 3. Same-batch commitText("lo ") replaces "o" -> "hello " (not "helolo ").
+    assert!(h.ime_edit(ImeEdit::CommitText("lo ".into())));
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("hello "));
+
+    let (effects, sync) = h.step_frame();
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input);
+    assert_eq!(h.rt.state.edit.text, "hello ");
+    assert_eq!(h.rt.state.edit.preedit(), None);
+    assert_eq!(
+        sync.update_selection,
+        Some(SelectionState {
+            sel_start: 6,
+            sel_end: 6,
+            composing_start: -1,
+            composing_end: -1,
+        })
+    );
+}
+
+#[test]
+fn finish_composing_preserves_nonzero_window_anchor_and_composing_replace_batch() {
+    // Prefix > IME_WINDOW_BYTES so the active window has a non-zero byte origin.
+    let prefix = format!("{}\n", "a".repeat(IME_WINDOW_BYTES + 200));
+    let mut h = TestHost::new(&prefix);
+    let _ = h.focus_at(20.0);
+    h.set_selection(prefix.len(), prefix.len());
+    let origin = h.ime_window.origin().expect("active window");
+    assert!(origin > 0);
+    let base_u16 = h.ime_window.selection_state().unwrap().sel_start;
+
+    // Compose "😀helo" (UTF-16 delta: 😀=0..2, h=2, e=3, l=4, o=5), then in one batch:
+    // finishComposingText -> redundant finishComposingText -> setSelection -> commitText("lo ").
+    assert!(h.ime_edit(ImeEdit::SetComposingText {
+        text: "😀helo".into(),
+        new_cursor_position: 1,
+    }));
+    assert!(h.ime_window.is_composing());
+    assert!(h.ime_edit(ImeEdit::FinishComposingText));
+    assert!(h.ime_window.is_active());
+    assert!(!h.ime_window.is_composing());
+
+    // Second finishComposingText while already Committed must keep the non-zero origin intact.
+    assert!(h.ime_edit(ImeEdit::FinishComposingText));
+    assert_eq!(h.ime_window.origin(), Some(origin));
+
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: base_u16 + 5, end: base_u16 + 6 }));
+    assert_eq!(h.ime_window.selected_text().as_deref(), Some("o"));
+    assert!(h.ime_edit(ImeEdit::CommitText("lo ".into())));
+
+    let (effects, sync) = h.step_frame();
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input);
+    assert_eq!(h.rt.state.edit.text, format!("{prefix}😀hello "));
+    assert_eq!(h.rt.state.edit.preedit(), None);
+    assert_eq!(
+        sync.update_selection,
+        Some(SelectionState {
+            sel_start: base_u16 + 8, // 😀(2) + "hello "(6)
+            sel_end: base_u16 + 8,
+            composing_start: -1,
+            composing_end: -1,
+        })
+    );
+}
+
+#[test]
+fn finish_composing_on_inactive_window_stays_inactive_and_still_emits_finish() {
+    let mut w = ImeWindow::default();
+    assert!(!w.is_active());
+    let actions = w.apply_edit(ImeEdit::FinishComposingText);
+    assert_eq!(actions, vec![TextInputAction::FinishCompositionFromIme]);
+    assert!(!w.is_active());
+}
+
+#[test]
+fn spacebar_cursor_gesture_crosses_newline_both_directions_including_emoji_and_crlf() {
+    // Reproduces anomalyco/rune#4360: "dagk\nhell", caret at end of line 1 (offset 4).
+    let mut h = TestHost::new("dagk\nhell");
+    let _ = h.focus_at(20.0);
+    h.set_selection(4, 4);
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("dagk\nhell"));
+    assert_eq!(h.ime_window.selection_state().unwrap().sel_start, 4);
+
+    // Swipe right past '\n' into line 2: setSelection(5, 5) then (6, 6), zero restartInput.
+    for target in [5, 6] {
+        assert!(h.ime_edit(ImeEdit::SetSelection { start: target, end: target }));
+        let (effects, sync) = h.step_frame();
+        assert!(effects.is_empty());
+        assert!(!sync.restart_input);
+        assert_eq!(h.rt.state.edit.range(), (target as usize, target as usize));
+    }
+
+    // Swipe left from start of line 2 (offset 5) back past '\n' onto line 1 (offset 4, then 3).
+    for target in [5, 4, 3] {
+        assert!(h.ime_edit(ImeEdit::SetSelection { start: target, end: target }));
+        let (effects, sync) = h.step_frame();
+        assert!(effects.is_empty());
+        assert!(!sync.restart_input);
+        assert_eq!(h.rt.state.edit.range(), (target as usize, target as usize));
+    }
+
+    // Surrogate-pair emoji flanking '\n': "a😀\n👋b"
+    // UTF-16: a=0, 😀=1..3, '\n'=3, 👋=4..6, b=6 | bytes: a=0, 😀=1..5, '\n'=5, 👋=6..10, b=10
+    let mut e = TestHost::new("a😀\n👋b");
+    let _ = e.focus_at(20.0);
+    e.set_selection(5, 5); // end of line 1, right before '\n'
+    assert_eq!(e.ime_window.selection_state().unwrap().sel_start, 3);
+    assert!(e.ime_edit(ImeEdit::SetSelection { start: 4, end: 4 }));
+    let (_, sync) = e.step_frame();
+    assert!(!sync.restart_input);
+    assert_eq!(e.rt.state.edit.range(), (6, 6)); // start of '👋' on line 2
+    assert!(e.ime_edit(ImeEdit::SetSelection { start: 3, end: 3 }));
+    let _ = e.step_frame();
+    assert_eq!(e.rt.state.edit.range(), (5, 5)); // back before '\n'
+    // Mid-surrogate offset 2 snaps cleanly to start of '😀' (byte 1).
+    assert!(e.ime_edit(ImeEdit::SetSelection { start: 2, end: 2 }));
+    let _ = e.step_frame();
+    assert_eq!(e.rt.state.edit.range(), (1, 1));
+
+    // CRLF: "dagk\r\nhell" (bytes/UTF-16: dagk=0..4, \r=4, \n=5, hell=6..10).
+    let mut crlf = TestHost::new("dagk\r\nhell");
+    let _ = crlf.focus_at(20.0);
+    crlf.set_selection(4, 4);
+    assert!(crlf.ime_edit(ImeEdit::SetSelection { start: 6, end: 6 }));
+    let (_, sync) = crlf.step_frame();
+    assert!(!sync.restart_input);
+    assert_eq!(crlf.rt.state.edit.range(), (6, 6));
+    assert!(crlf.ime_edit(ImeEdit::SetSelection { start: 4, end: 4 }));
+    let _ = crlf.step_frame();
+    assert_eq!(crlf.rt.state.edit.range(), (4, 4));
+}
+
+#[test]
+fn window_origin_holds_across_lines_inside_budget_and_slides_on_long_doc() {
+    let doc = "line123456\n".repeat(1000); // 11,000 bytes
+    let mut h = TestHost::new(&doc);
+    let _ = h.focus_at(20.0);
+    h.set_selection(0, 0);
+    assert_eq!(h.ime_window.origin(), Some(0));
+
+    // Move across lines inside the budget margin without triggering restartInput.
+    let margin = IME_WINDOW_BYTES / 8;
+    let comfortable = IME_WINDOW_BYTES - margin;
+    for pos in [11, 55, 550, 1650, comfortable] {
+        assert!(h.ime_edit(ImeEdit::SetSelection { start: pos as i32, end: pos as i32 }));
+        let (effects, sync) = h.step_frame();
+        assert!(effects.is_empty(), "unexpected restart at pos={pos}");
+        assert!(!sync.restart_input, "origin must hold at pos={pos}");
+        assert_eq!(h.ime_window.origin(), Some(0));
+    }
+
+    // Stepping past the margin slides the window origin and triggers restartInput once.
+    let past = comfortable + 1;
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: past as i32, end: past as i32 }));
+    let (effects, sync) = h.step_frame();
+    assert!(sync.restart_input, "leaving the budget margin must request restartInput");
+    assert_eq!(sync.update_selection, None);
+    assert!(matches!(effects.as_slice(), [Effect::SetIme { editor: Some(_), restart: true }]));
+    let new_origin = h.ime_window.origin().unwrap();
+    assert!(new_origin > 0);
+    assert_eq!(h.rt.state.edit.range(), (past, past));
+
+    // Stepping back 1 byte immediately stays anchored to the new origin (hysteresis).
+    let back_u16 = (comfortable - new_origin) as i32;
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: back_u16, end: back_u16 }));
+    let (effects, sync) = h.step_frame();
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input);
+    assert_eq!(h.ime_window.origin(), Some(new_origin));
+
+    // Deleting before offset 0 of a non-zero window falls back to Key::Backspace across the edge.
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: 0, end: 0 }));
+    assert!(h.ime_edit(ImeEdit::DeleteSurrounding { before: 1, after: 0, in_code_points: false }));
+    let _ = h.step_frame();
+    assert_eq!(h.rt.state.edit.text.len(), doc.len() - 1);
+}
+
+#[test]
+fn active_composition_near_and_across_newlines_stays_consistent() {
+    let mut h = TestHost::new("dagk\nhell");
+    let _ = h.focus_at(20.0);
+    h.set_selection(4, 4);
+
+    // Open composition at end of line 1: text_after_cursor still exposes "\nhell".
+    assert!(h.ime_edit(ImeEdit::SetComposingText { text: "x".into(), new_cursor_position: 1 }));
+    let (_, sync) = h.step_frame();
+    assert!(!sync.restart_input);
+    assert_eq!(h.ime_window.text_before_cursor(20).as_deref(), Some("dagkx"));
+    assert_eq!(h.ime_window.text_after_cursor(20).as_deref(), Some("\nhell"));
+
+    // Swipe past '\n' while composing finishes the preedit and lands on line 2 with no restart.
+    assert!(h.ime_edit(ImeEdit::SetSelection { start: 6, end: 6 }));
+    let (effects, sync) = h.step_frame();
+    assert!(effects.is_empty());
+    assert!(!sync.restart_input);
+    assert_eq!(h.rt.state.edit.text, "dagkx\nhell");
+    assert_eq!(h.rt.state.edit.range(), (6, 6));
+
+    // setComposingRegion spanning '\n' ("kx\nhe", UTF-16 3..8) preserves offsets across lines.
+    assert!(h.ime_edit(ImeEdit::SetComposingRegion { start: 3, end: 8 }));
+    let (_, sync) = h.step_frame();
+    assert!(!sync.restart_input);
+    assert_eq!(h.rt.state.edit.preedit(), Some(("kx\nhe", Some((3, 3)))));
+    assert_eq!(
+        sync.update_selection,
+        Some(SelectionState { sel_start: 6, sel_end: 6, composing_start: 3, composing_end: 8 })
+    );
+}
+
+#[test]
+fn huge_document_stays_bounded_and_oversized_selection_degrades_cleanly() {
+    let doc = "😀line\r\n".repeat(7000); // 70,000 bytes (> 64 KiB)
+    let mut h = TestHost::new(&doc);
+    let _ = h.focus_at(20.0);
+    let mid = doc.floor_char_boundary(doc.len() / 2);
+    h.set_selection(mid, mid);
+    let wt = h.ime_window.window_text().unwrap();
+    assert!(wt.len() <= IME_WINDOW_BYTES);
+    assert!(wt.contains("\r\n"));
+
+    // Select All (> 64 KiB) never clones the whole document; commitText still replaces all text.
+    h.set_selection(0, doc.len());
+    assert!(!h.ime_window.is_active());
+    assert!(h.ime_edit(ImeEdit::CommitText("fresh".into())));
+    let _ = h.step_frame();
+    assert_eq!(h.rt.state.edit.text, "fresh");
+    assert_eq!(h.ime_window.window_text().as_deref(), Some("fresh"));
+}
+

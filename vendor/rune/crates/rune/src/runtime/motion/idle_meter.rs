@@ -33,8 +33,11 @@ impl timer_wake::FrameState {
         let mut key = std::collections::hash_map::DefaultHasher::new();
         (clear.map(f32::to_bits), viewport.0.to_bits(), viewport.1.to_bits(), scale.to_bits()).hash(&mut key);
         (srgb_blend, transparent, image_copies).hash(&mut key);
-        let drawn =
-            crate::tooling::perf_warn::Drawn { instances: bytemuck::cast_slice(instances), key: key.finish(), opaque };
+        let drawn = crate::tooling::perf_warn::Drawn {
+            instances: bytemuck::cast_slice(instances),
+            key: key.finish(),
+            opaque,
+        };
         self.idle_meter.ends(clock, animating, drawn, || title.map(str::to_owned));
     }
 }

@@ -4,9 +4,9 @@ use std::hash::{BuildHasher, RandomState};
 
 use rune::{Anim, Curve, Cx, El, Env, Runtime, TextEdit, col, el, row};
 use rune_kit::{
-    Accordion, AccordionItem, Button, Checkbox, FileNode, FileTree, IconButton, Kit, Motion, RadioItem,
-    SegmentedControl, Select, SelectAppearance, SidebarRow, Slider, Switch, Table, TableColumn, TableState, TextInput,
-    Toast, Tree, TreeItem, TreeModel,
+    Accordion, AccordionItem, Button, Checkbox, FileNode, FileTree, IconButton, Kit, Motion,
+    RadioItem, SegmentedControl, Select, SelectAppearance, SidebarRow, Slider, Switch, Table,
+    TableColumn, TableState, TextInput, Toast, Tree, TreeItem, TreeModel,
 };
 
 const SLOW_IN: Curve = Curve::linear(0.2);
@@ -55,8 +55,7 @@ fn kit_for(mode: MotionMode) -> Kit {
             k.motion = k.motion.hover_motion(Anim::INSTANT, Anim::INSTANT).press_motion(Anim::INSTANT, Anim::INSTANT);
         }
         MotionMode::Long => {
-            k.motion = k
-                .motion
+            k.motion = k.motion
                 .hover_motion(Curve::linear(0.6), Curve::linear(0.6))
                 .press_motion(Curve::linear(0.6), Curve::linear(0.6));
         }
@@ -99,7 +98,12 @@ fn core_controls_view(s: &App, _cx: &mut Cx<App>) -> El {
         .w(240.0)
         .child(Button::new("Save").on_press(|_: &mut App| {}).build(&k).key("btn"))
         .child(IconButton::new(k.glyph.close).label("Close").on_press(|_: &mut App| {}).build(&k).key("icon-btn"))
-        .child(SegmentedControl::new(&["One", "Two"], Some(0)).on_pick(|_: &mut App, _, _| {}).build(&k).key("seg"))
+        .child(
+            SegmentedControl::new(&["One", "Two"], Some(0))
+                .on_pick(|_: &mut App, _, _| {})
+                .build(&k)
+                .key("seg"),
+        )
         .child(Checkbox::new(false).label("Check").on_toggle(|_: &mut App| {}).build(&k).key("cb"))
         .child(RadioItem::new("Choice", false).on_select(|_: &mut App| {}).build(&k).key("radio"))
         .child(Switch::new(false).label("Toggle").on_toggle(|_: &mut App| {}).build(&k).key("sw"))
@@ -109,11 +113,29 @@ fn core_controls_view(s: &App, _cx: &mut Cx<App>) -> El {
     let right = col()
         .gap(8.0)
         .w(240.0)
-        .child(Accordion::new().item(AccordionItem::new("Details").on_toggle(|_: &mut App| {})).build(&k).key("acc"))
-        .child(TextInput::new(&s.input).label("Input").on_edit(|s: &mut App| &mut s.input).build(&k).key("input"))
+        .child(
+            Accordion::new()
+                .item(AccordionItem::new("Details").on_toggle(|_: &mut App| {}))
+                .build(&k)
+                .key("acc"),
+        )
+        .child(
+            TextInput::new(&s.input)
+                .label("Input")
+                .on_edit(|s: &mut App| &mut s.input)
+                .build(&k)
+                .key("input"),
+        )
         .child(Toast::new("toast-1", "Saved").on_close(|_: &mut App| {}).build(&k).key("toast"))
-        .child(SidebarRow::new("Inbox").on_select(|_: &mut App, _| {}).build(&k).key("sidebar-row"))
-        .child(k.interactive(el().key("custom").size(80.0, 28.0).on_press(|_: &mut App| {})))
+        .child(
+            SidebarRow::new("Inbox")
+                .on_select(|_: &mut App, _| {})
+                .build(&k)
+                .key("sidebar-row"),
+        )
+        .child(
+            k.interactive(el().key("custom").size(80.0, 28.0).on_press(|_: &mut App| {})),
+        )
         .child(
             Table::new(|s: &App| &s.table, |s: &mut App| &mut s.table, |_| 1, |_, _| "r0".into())
                 .column(TableColumn::new("name", "Name").sortable())
@@ -124,7 +146,7 @@ fn core_controls_view(s: &App, _cx: &mut Cx<App>) -> El {
         )
         .child(
             Tree::new(|s: &App| &s.tree, |s: &mut App| &mut s.tree, |n| n.name.as_str())
-                .row(|n, r| TreeItem::file(n, r))
+                .row(TreeItem::file)
                 .build(s, &k)
                 .h(80.0)
                 .key("tree-wrap"),
@@ -241,7 +263,10 @@ fn kit_motion_hover_applies_independent_enter_and_exit_across_controls() {
         rt.pointer_move(x, y);
         rt.frame(0.1);
         let mid_in = hover_by_path(&rt, &path);
-        assert!((mid_in - 0.5).abs() < 0.12, "{suffix} hover enter follows 0.2 s linear midpoint: got {mid_in}");
+        assert!(
+            (mid_in - 0.5).abs() < 0.12,
+            "{suffix} hover enter follows 0.2 s linear midpoint: got {mid_in}"
+        );
         rt.frame(0.15);
         assert!((hover_by_path(&rt, &path) - 1.0).abs() < 1e-4, "{suffix} reaches 1.0");
 
@@ -249,7 +274,10 @@ fn kit_motion_hover_applies_independent_enter_and_exit_across_controls() {
         rt.pointer_move(595.0, 595.0);
         rt.frame(0.2);
         let mid_out = hover_by_path(&rt, &path);
-        assert!((mid_out - 0.5).abs() < 0.12, "{suffix} hover exit follows 0.4 s linear midpoint: got {mid_out}");
+        assert!(
+            (mid_out - 0.5).abs() < 0.12,
+            "{suffix} hover exit follows 0.4 s linear midpoint: got {mid_out}"
+        );
         rt.frame(0.25);
         assert!(hover_by_path(&rt, &path) < 1e-4, "{suffix} settles back to 0.0");
     }
@@ -271,8 +299,15 @@ fn kit_motion_press_applies_independent_down_and_release_across_controls() {
     let mut rt = Runtime::new(App::new(MotionMode::PressOnly), core_controls_view, (600.0, 600.0), Env::new(true, 1.0));
     settle(&mut rt);
 
-    let targets =
-        ["/btn", "/icon-btn", "/seg/segment1", "/select-inline", "/toast/top/close", "/sidebar-row", "/custom"];
+    let targets = [
+        "/btn",
+        "/icon-btn",
+        "/seg/segment1",
+        "/select-inline",
+        "/toast/top/close",
+        "/sidebar-row",
+        "/custom",
+    ];
 
     for suffix in targets {
         let (path, (x, y)) = find_key_path(&rt, suffix);
@@ -285,7 +320,10 @@ fn kit_motion_press_applies_independent_down_and_release_across_controls() {
         rt.pointer_down(x, y);
         rt.frame(0.1);
         let mid_down = press_by_path(&rt, &path);
-        assert!((mid_down - 0.5).abs() < 0.12, "{suffix} press down follows 0.2 s linear midpoint: got {mid_down}");
+        assert!(
+            (mid_down - 0.5).abs() < 0.12,
+            "{suffix} press down follows 0.2 s linear midpoint: got {mid_down}"
+        );
         rt.frame(0.15);
         assert!((press_by_path(&rt, &path) - 1.0).abs() < 1e-4, "{suffix} press settles at 1.0");
 
@@ -293,7 +331,10 @@ fn kit_motion_press_applies_independent_down_and_release_across_controls() {
         rt.pointer_up(x, y);
         rt.frame(0.2);
         let mid_up = press_by_path(&rt, &path);
-        assert!((mid_up - 0.5).abs() < 0.12, "{suffix} press release follows 0.4 s linear midpoint: got {mid_up}");
+        assert!(
+            (mid_up - 0.5).abs() < 0.12,
+            "{suffix} press release follows 0.4 s linear midpoint: got {mid_up}"
+        );
         rt.frame(0.25);
         assert!(press_by_path(&rt, &path) < 1e-4, "{suffix} press settles at 0.0");
     }
@@ -326,7 +367,12 @@ fn overrides_view(s: &App, _cx: &mut Cx<App>) -> El {
         .gap(8.0)
         .hover_motion_within(Anim::INSTANT, Anim::INSTANT)
         .child(Button::new("Within Btn").on_press(|_: &mut App| {}).build(&k).key("within-btn"))
-        .child(SegmentedControl::new(&["A", "B"], Some(0)).on_pick(|_: &mut App, _, _| {}).build(&k).key("within-seg"))
+        .child(
+            SegmentedControl::new(&["A", "B"], Some(0))
+                .on_pick(|_: &mut App, _, _| {})
+                .build(&k)
+                .key("within-seg"),
+        )
         .child(Switch::new(false).on_toggle(|_: &mut App| {}).build(&k).key("within-sw"));
     let seg_own_within = SegmentedControl::new(&["X", "Y"], Some(0))
         .on_pick(|_: &mut App, _, _| {})

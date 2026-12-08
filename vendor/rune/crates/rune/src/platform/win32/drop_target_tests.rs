@@ -5,23 +5,25 @@ use std::rc::Rc;
 
 use windows::Win32::Foundation::{HGLOBAL, HWND, POINT, POINTL};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0,
-    TYMED_HGLOBAL,
+    CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM,
+    STGMEDIUM_0, TYMED_HGLOBAL,
 };
 use windows::Win32::System::Ole::{
-    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget,
-    OleInitialize, ReleaseStgMedium,
+    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
+    IDropTarget, OleInitialize, ReleaseStgMedium,
 };
 use windows::Win32::System::SystemServices::{MK_CONTROL, MK_SHIFT, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::{
     CLSID_DragDropHelper, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID, DROPIMAGE_MOVE,
-    DSH_ALLOWDROPDESCRIPTIONTEXT, IDragSourceHelper, IDragSourceHelper2, IDropTargetHelper, IDropTargetHelper_Impl,
-    SHCreateDataObject,
+    DSH_ALLOWDROPDESCRIPTIONTEXT, IDragSourceHelper, IDragSourceHelper2,
+    IDropTargetHelper, IDropTargetHelper_Impl, SHCreateDataObject,
 };
 use windows::core::{BOOL, Interface, Ref, implement};
 use windows_sys::Win32::Foundation::{GlobalFree, HWND as SysHwnd, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows_sys::Win32::System::Memory::{
+    GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_MESSAGE, RegisterClassW, WNDCLASSW,
 };
@@ -50,18 +52,8 @@ impl MessageWindow {
             };
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                0,
-                class.as_ptr(),
-                std::ptr::null(),
-                0,
-                0,
-                0,
-                0,
-                0,
-                HWND_MESSAGE,
-                std::ptr::null_mut(),
-                instance,
-                std::ptr::null(),
+                0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0,
+                HWND_MESSAGE, std::ptr::null_mut(), instance, std::ptr::null(),
             );
             assert!(!hwnd.is_null(), "CreateWindowExW failed");
             Self(hwnd)
@@ -80,9 +72,7 @@ impl MessageWindow {
 impl Drop for MessageWindow {
     fn drop(&mut self) {
         // SAFETY: destroys the message-only window created in this test.
-        unsafe {
-            DestroyWindow(self.0);
-        }
+        unsafe { DestroyWindow(self.0); }
     }
 }
 
@@ -126,7 +116,11 @@ fn read_drop_description(data: &IDataObject) -> Option<RecordedDesc> {
             GlobalUnlock(medium.u.hGlobal.0);
             let msg = raw.szMessage;
             let ins = raw.szInsert;
-            Some(RecordedDesc { kind: raw.r#type.0, message: read_wide_nul(&msg), insert: read_wide_nul(&ins) })
+            Some(RecordedDesc {
+                kind: raw.r#type.0,
+                message: read_wide_nul(&msg),
+                insert: read_wide_nul(&ins),
+            })
         };
         ReleaseStgMedium(&mut medium);
         desc
@@ -176,7 +170,11 @@ impl IDropTargetHelper_Impl for MockHelper_Impl {
         // SAFETY: caller passes a valid `POINT` pointer.
         let pt = unsafe { *ppt };
         let desc = self.data.borrow().as_ref().and_then(read_drop_description);
-        self.calls.borrow_mut().push(HelperCall::Over { pt: (pt.x, pt.y), effect: dweffect.0, desc });
+        self.calls.borrow_mut().push(HelperCall::Over {
+            pt: (pt.x, pt.y),
+            effect: dweffect.0,
+            desc,
+        });
         Ok(())
     }
 
@@ -190,7 +188,11 @@ impl IDropTargetHelper_Impl for MockHelper_Impl {
         let pt = unsafe { *ppt };
         let desc = pdataobject.as_ref().and_then(read_drop_description);
         *self.data.borrow_mut() = None;
-        self.calls.borrow_mut().push(HelperCall::Drop { pt: (pt.x, pt.y), effect: dweffect.0, desc });
+        self.calls.borrow_mut().push(HelperCall::Drop {
+            pt: (pt.x, pt.y),
+            effect: dweffect.0,
+            desc,
+        });
         Ok(())
     }
 
@@ -205,7 +207,10 @@ fn make_data_object(paths: &[&str]) -> IDataObject {
         OleInitialize(None).ok();
         let data: IDataObject = SHCreateDataObject(None, None, None).expect("SHCreateDataObject");
         if !paths.is_empty() {
-            let mut units: Vec<u16> = paths.iter().flat_map(|p| p.encode_utf16().chain([0])).collect();
+            let mut units: Vec<u16> = paths
+                .iter()
+                .flat_map(|p| p.encode_utf16().chain([0]))
+                .collect();
             units.push(0);
             let header: [u32; 5] = [20, 0, 0, 0, 1];
             let mut bytes: Vec<u8> = header.iter().flat_map(|v| v.to_le_bytes()).collect();
@@ -252,10 +257,7 @@ fn dropping_guard_revokes_and_prunes_so_recycled_hwnd_registers_fresh() {
     drop(first);
 
     assert!(DESTS.with(|d| !d.borrow().contains_key(&key)), "dropping the guard must prune DESTS");
-    assert!(
-        !push_step(key, stale_token, FileStep::Move((3.0, 4.0))),
-        "late callback after prune must not re-insert into DESTS"
-    );
+    assert!(!push_step(key, stale_token, FileStep::Move((3.0, 4.0))), "late callback after prune must not re-insert into DESTS");
     set_files_for(key, stale_token, true);
     assert!(DESTS.with(|d| !d.borrow().contains_key(&key)), "set_files after prune must not re-insert into DESTS");
 
@@ -340,6 +342,7 @@ fn drop_target_forwards_to_helper_applies_descriptions_and_respects_effects() {
 
     // 3. DragOver with Shift returns DROPEFFECT_MOVE, forwards to helper, and emits MoveWith(shift).
     let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragOver(MK_SHIFT, POINTL { x: 14, y: 24 }, &mut eff).unwrap();
     }
@@ -354,6 +357,7 @@ fn drop_target_forwards_to_helper_applies_descriptions_and_respects_effects() {
 
     // 4. Stationary identical DragOver does not push duplicate MoveWith steps.
     let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragOver(MK_SHIFT, POINTL { x: 14, y: 24 }, &mut eff).unwrap();
     }
@@ -362,6 +366,7 @@ fn drop_target_forwards_to_helper_applies_descriptions_and_respects_effects() {
 
     // 5. If source forbids Move, Move feedback is constrained to DROPEFFECT_NONE.
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragOver(MK_SHIFT, POINTL { x: 14, y: 24 }, &mut eff).unwrap();
     }
@@ -372,6 +377,7 @@ fn drop_target_forwards_to_helper_applies_descriptions_and_respects_effects() {
     // 6. Drop returns DROPEFFECT_MOVE, calls helper.Drop, clears CFSTR_DROPDESCRIPTION afterward,
     // and delivers DropWith carrying DragOperation::Move.
     let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.Drop(&data, MK_SHIFT, POINTL { x: 14, y: 24 }, &mut eff).unwrap();
     }
@@ -408,6 +414,7 @@ fn drag_leave_clears_description_before_notifying_helper_and_refused_drop_leaves
     let data = make_data_object(&["doc.pdf"]);
 
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragEnter(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 5, y: 5 }, &mut eff).unwrap();
     }
@@ -416,9 +423,8 @@ fn drag_leave_clears_description_before_notifying_helper_and_refused_drop_leaves
     set_feedback_hwnd(key, Some(&fb));
 
     // DragLeave must clear CFSTR_DROPDESCRIPTION (DROPIMAGE_INVALID) before calling helper.DragLeave.
-    unsafe {
-        target.DragLeave().unwrap();
-    }
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
+    unsafe { target.DragLeave().unwrap(); }
     assert_eq!(
         calls.borrow().last(),
         Some(&HelperCall::Leave {
@@ -429,12 +435,14 @@ fn drag_leave_clears_description_before_notifying_helper_and_refused_drop_leaves
 
     // Second drag: app refuses drop (DropFeedback::none()); Drop returns DROPEFFECT_NONE and pushes Leave.
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragEnter(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 8, y: 9 }, &mut eff).unwrap();
     }
     let _ = take_hwnd(key);
     set_feedback_hwnd(key, Some(&DropFeedback::none()));
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.Drop(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 8, y: 9 }, &mut eff).unwrap();
     }
@@ -456,11 +464,13 @@ fn non_file_and_muted_drags_still_forward_none_to_helper_so_drag_image_persists(
     let empty = make_data_object(&[]);
 
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
     unsafe {
         target.DragEnter(&empty, MODIFIERKEYS_FLAGS(0), POINTL { x: 1, y: 2 }, &mut eff).unwrap();
     }
     assert_eq!(eff, DROPEFFECT_NONE);
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM calls on our live `IDropTarget` implementation.
     unsafe {
         target.DragOver(MODIFIERKEYS_FLAGS(0), POINTL { x: 3, y: 4 }, &mut eff).unwrap();
         target.DragLeave().unwrap();
@@ -481,6 +491,7 @@ fn non_file_and_muted_drags_still_forward_none_to_helper_so_drag_image_persists(
     let files = make_data_object(&["self.png"]);
     mute(true);
     let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM calls on our live `IDropTarget` implementation.
     unsafe {
         target.DragEnter(&files, MODIFIERKEYS_FLAGS(0), POINTL { x: 7, y: 8 }, &mut eff).unwrap();
         target.DragLeave().unwrap();
@@ -530,20 +541,210 @@ fn mods_from_key_state_maps_shift_ctrl_and_alt() {
 }
 
 #[test]
+fn consecutive_drag_enter_without_leave_cleans_up_prior_description_and_helper() {
+    let win = MessageWindow::new();
+    let key = win.key();
+    let guard = install_hwnd(win.hwnd()).expect("install");
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    set_helper_for(key, guard.token, MockHelper::new(calls.clone()));
+
+    let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
+    let data1 = make_data_object(&["first.txt"]);
+    let data2 = make_data_object(&["second.txt"]);
+
+    let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
+    unsafe {
+        target.DragEnter(&data1, MODIFIERKEYS_FLAGS(0), POINTL { x: 1, y: 2 }, &mut eff).unwrap();
+    }
+    let _ = take_hwnd(key);
+    let fb = DropFeedback::move_files().description(DropDescription::move_to("Folder"));
+    set_feedback_hwnd(key, Some(&fb));
+
+    // Second DragEnter without DragLeave must clear data1's description, notify helper.DragLeave,
+    // emit Leave for first.txt, and then enter cleanly with second.txt.
+    let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
+    unsafe {
+        target.DragEnter(&data2, MODIFIERKEYS_FLAGS(0), POINTL { x: 8, y: 9 }, &mut eff).unwrap();
+    }
+    assert_eq!(eff, DROPEFFECT_COPY);
+    let cleared = read_drop_description(&data1).expect("cleared prior description");
+    assert_eq!(cleared, RecordedDesc { kind: DROPIMAGE_INVALID.0, message: String::new(), insert: String::new() });
+    {
+        let recorded = calls.borrow();
+        assert!(matches!(recorded.get(recorded.len() - 2), Some(HelperCall::Leave { .. })));
+        assert!(matches!(recorded.last(), Some(HelperCall::Enter { pt: (8, 9), effect, .. }) if *effect == DROPEFFECT_COPY.0));
+    }
+    let steps = take_hwnd(key);
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0], FileStep::Leave);
+    assert!(matches!(&steps[1], FileStep::EnterWith { paths, .. } if paths == &[PathBuf::from("second.txt")]));
+
+    drop(guard);
+}
+
+#[test]
 fn real_shell_drag_drop_helper_creates_and_enables_drop_description_text() {
     // SAFETY: in-process COM instantiation of the OS shell drag-drop helper; no window shown.
     unsafe {
         OleInitialize(None).ok();
-        let target_helper: IDropTargetHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
-            .expect("CLSID_DragDropHelper must provide IDropTargetHelper");
+        let target_helper: IDropTargetHelper =
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
+                .expect("CLSID_DragDropHelper must provide IDropTargetHelper");
         drop(target_helper);
 
-        let source_helper: IDragSourceHelper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
-            .expect("CLSID_DragDropHelper must provide IDragSourceHelper");
-        let source_helper2: IDragSourceHelper2 =
-            source_helper.cast().expect("CLSID_DragDropHelper must support IDragSourceHelper2");
+        let source_helper: IDragSourceHelper =
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)
+                .expect("CLSID_DragDropHelper must provide IDragSourceHelper");
+        let source_helper2: IDragSourceHelper2 = source_helper
+            .cast()
+            .expect("CLSID_DragDropHelper must support IDragSourceHelper2");
         source_helper2
             .SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)
             .expect("SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT) must succeed");
     }
+}
+
+#[test]
+fn drop_target_com_methods_contain_panics_and_write_dropeffect_none() {
+    let win = MessageWindow::new();
+    let key = win.key();
+    let guard = install_hwnd(win.hwnd()).expect("install");
+    set_files_for(key, guard.token, true);
+
+    let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
+    let data = make_data_object(&["panic.txt"]);
+
+    // Hold a live RefCell borrow on DESTS so each IDropTarget_Impl method panics in pure Rust
+    // inside guard_com (before returning across IDropTarget's extern "system" vtable shim),
+    // rather than panicking across a nested mock COM extern "system" thunk.
+    DESTS.with(|d| {
+        let _active_borrow = d.borrow_mut();
+
+        let mut eff = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+        // SAFETY: in-process COM calls through the generated extern "system" vtable shims.
+        unsafe {
+            assert!(target.DragEnter(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 4, y: 5 }, &mut eff).is_ok());
+        }
+        assert_eq!(eff, DROPEFFECT_NONE, "panicking DragEnter must overwrite effect with DROPEFFECT_NONE");
+
+        let mut eff = DROPEFFECT_COPY;
+        // SAFETY: in-process COM call through the generated extern "system" vtable shim.
+        unsafe {
+            assert!(target.DragOver(MODIFIERKEYS_FLAGS(0), POINTL { x: 6, y: 7 }, &mut eff).is_ok());
+        }
+        assert_eq!(eff, DROPEFFECT_NONE, "panicking DragOver must overwrite effect with DROPEFFECT_NONE");
+
+        // SAFETY: in-process COM call through the generated extern "system" vtable shim.
+        unsafe {
+            assert!(target.DragLeave().is_ok());
+        }
+
+        let mut eff = DROPEFFECT_COPY;
+        // SAFETY: in-process COM call through the generated extern "system" vtable shim.
+        unsafe {
+            assert!(target.Drop(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 6, y: 7 }, &mut eff).is_ok());
+        }
+        assert_eq!(eff, DROPEFFECT_NONE, "panicking Drop must overwrite effect with DROPEFFECT_NONE");
+    });
+
+    // All four calls panicked on DESTS.borrow_mut() inside guard_com before touching the session
+    // or enqueuing steps, leaving the active session intact and DESTS unpoisoned.
+    assert!(files_for(key, guard.token));
+    assert!(take_hwnd(key).is_empty());
+
+    drop(guard);
+    assert!(DESTS.with(|d| !d.borrow().contains_key(&key)));
+}
+
+#[test]
+fn unicode_text_and_dual_file_text_ole_drags_enqueue_expected_steps() {
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
+
+    fn attach_text(data: &IDataObject, text: &str) {
+        let mut bytes = Vec::with_capacity((text.len() + 1) * 2);
+        for u in text.encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        // SAFETY: allocates a movable HGLOBAL holding NUL-terminated UTF-16LE bytes and transfers
+        // ownership to `data.SetData` with `fRelease = true`.
+        unsafe {
+            let h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len());
+            assert!(!h.is_null());
+            let ptr = GlobalLock(h);
+            assert!(!ptr.is_null());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast(), bytes.len());
+            GlobalUnlock(h);
+            let format = FORMATETC {
+                cfFormat: CF_UNICODETEXT.0,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+            };
+            let stg = STGMEDIUM {
+                tymed: TYMED_HGLOBAL.0 as u32,
+                u: STGMEDIUM_0 { hGlobal: HGLOBAL(h) },
+                pUnkForRelease: std::mem::ManuallyDrop::new(None),
+            };
+            if data.SetData(&format, &stg, true).is_err() {
+                GlobalFree(h);
+                panic!("SetData(CF_UNICODETEXT) failed");
+            }
+        }
+    }
+
+    let win = MessageWindow::new();
+    let key = win.key();
+    let guard = install_hwnd(win.hwnd()).expect("install");
+    let target: IDropTarget = Target { hwnd: key, token: guard.token }.into();
+
+    // 1. Pure text drag emits EnterTextWith then DropTextWith.
+    let text_only = make_data_object(&[]);
+    attach_text(&text_only, "hello win32");
+    let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM calls on our live `IDropTarget` implementation.
+    unsafe {
+        target.DragEnter(&text_only, MODIFIERKEYS_FLAGS(0), POINTL { x: 10, y: 20 }, &mut eff).unwrap();
+    }
+    assert_eq!(eff, DROPEFFECT_COPY);
+    assert!(matches!(take_hwnd(key).as_slice(), [FileStep::EnterTextWith { .. }]));
+
+    let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
+    unsafe {
+        target.Drop(&text_only, MODIFIERKEYS_FLAGS(0), POINTL { x: 10, y: 20 }, &mut eff).unwrap();
+    }
+    assert_eq!(eff, DROPEFFECT_COPY);
+    assert!(matches!(
+        take_hwnd(key).as_slice(),
+        [FileStep::DropTextWith { text, .. }] if text == "hello win32"
+    ));
+
+    // 2. Dual CF_HDROP + CF_UNICODETEXT drag emits EnterFilesAndTextWith and DropFilesAndTextWith.
+    let dual = make_data_object(&["a.txt"]);
+    attach_text(&dual, "a.txt");
+    let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM calls on our live `IDropTarget` implementation.
+    unsafe {
+        target.DragEnter(&dual, MODIFIERKEYS_FLAGS(0), POINTL { x: 12, y: 22 }, &mut eff).unwrap();
+    }
+    assert!(matches!(
+        take_hwnd(key).as_slice(),
+        [FileStep::EnterFilesAndTextWith { paths, .. }] if paths == &[std::path::PathBuf::from("a.txt")]
+    ));
+    let mut eff = DROPEFFECT_COPY;
+    // SAFETY: in-process COM call on our live `IDropTarget` implementation.
+    unsafe {
+        target.Drop(&dual, MODIFIERKEYS_FLAGS(0), POINTL { x: 12, y: 22 }, &mut eff).unwrap();
+    }
+    assert!(matches!(
+        take_hwnd(key).as_slice(),
+        [FileStep::DropFilesAndTextWith { paths, text, .. }]
+            if paths == &[std::path::PathBuf::from("a.txt")] && text == "a.txt"
+    ));
+
+    drop(guard);
 }

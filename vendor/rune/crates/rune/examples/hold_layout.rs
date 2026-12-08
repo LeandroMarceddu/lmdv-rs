@@ -11,35 +11,44 @@ struct State {
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
-    let vert = col().key("vert").w(240.0).gap(6.0).children(s.vert.iter().map(|&k| {
-        row()
-            .key(k)
-            .w_full()
-            .h(40.0)
-            .px(12.0)
-            .items_center()
-            .radius(8.0)
-            .fill(oklch(0.30, 0.03, 250.0))
-            .motion(Spring::new(0.35, 0.0))
-            .transition(Transition::opacity().hold_layout())
-            .on_press(move |s: &mut State| s.vert.retain(|x| *x != k))
-            .child(text(k).font(TextStyle::new(14.0, 500.0)).color(Color::WHITE))
-    }));
+    let vert = col()
+        .key("vert")
+        .w(240.0)
+        .gap(6.0)
+        .children(s.vert.iter().map(|&k| {
+            row()
+                .key(k)
+                .w_full()
+                .h(40.0)
+                .px(12.0)
+                .items_center()
+                .radius(8.0)
+                .fill(oklch(0.30, 0.03, 250.0))
+                .motion(Spring::new(0.35, 0.0))
+                .transition(Transition::opacity().hold_layout())
+                .on_press(move |s: &mut State| s.vert.retain(|x| *x != k))
+                .child(text(k).font(TextStyle::new(14.0, 500.0)).color(Color::WHITE))
+        }));
 
-    let horiz = row().key("horiz").w(320.0).h(36.0).gap(8.0).children(s.horiz.iter().map(|&k| {
-        row()
-            .key(k)
-            .w(88.0)
-            .h_full()
-            .px(10.0)
-            .items_center()
-            .radius(8.0)
-            .fill(oklch(0.36, 0.05, 220.0))
-            .motion(Spring::new(0.35, 0.0))
-            .transition(Transition::opacity().hold_layout())
-            .on_press(move |s: &mut State| s.horiz.retain(|x| *x != k))
-            .child(text(k).font(TextStyle::new(13.0, 500.0)).color(Color::WHITE))
-    }));
+    let horiz = row()
+        .key("horiz")
+        .w(320.0)
+        .h(36.0)
+        .gap(8.0)
+        .children(s.horiz.iter().map(|&k| {
+            row()
+                .key(k)
+                .w(88.0)
+                .h_full()
+                .px(10.0)
+                .items_center()
+                .radius(8.0)
+                .fill(oklch(0.36, 0.05, 220.0))
+                .motion(Spring::new(0.35, 0.0))
+                .transition(Transition::opacity().hold_layout())
+                .on_press(move |s: &mut State| s.horiz.retain(|x| *x != k))
+                .child(text(k).font(TextStyle::new(13.0, 500.0)).color(Color::WHITE))
+        }));
 
     let restore = el()
         .key("restore")
@@ -53,14 +62,23 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         })
         .child(text("Restore").font(TextStyle::new(13.0, 500.0)).color(Color::WHITE));
 
-    col().w_full().h_full().padding(20.0).gap(16.0).fill(oklch(0.18, 0.01, 250.0)).children([vert, horiz, restore])
+    col()
+        .w_full()
+        .h_full()
+        .padding(20.0)
+        .gap(16.0)
+        .fill(oklch(0.18, 0.01, 250.0))
+        .children([vert, horiz, restore])
 }
 
 fn main() {
     rune::run(AppSpec::new(
         "Hold layout",
         (380.0, 280.0),
-        || State { vert: vec!["v-a", "v-b", "v-c"], horiz: vec!["h-a", "h-b", "h-c"] },
+        || State {
+            vert: vec!["v-a", "v-b", "v-c"],
+            horiz: vec!["h-a", "h-b", "h-c"],
+        },
         view,
     ));
 }

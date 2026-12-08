@@ -6,7 +6,8 @@ use crate::el::{El, ScrollSpec, col, row, text};
 use crate::runtime::{Cx, Env, Runtime};
 
 use super::focusable::{
-    AndroidNodeProps, AndroidTreeIndex, FLAG_HEADING, FLAG_SCREEN_READER_FOCUSABLE, NodeQuery, classify_tree,
+    AndroidNodeProps, AndroidTreeIndex, FLAG_HEADING, FLAG_SCREEN_READER_FOCUSABLE, NodeQuery,
+    classify_tree,
 };
 
 fn node(role: Role) -> Node {
@@ -21,15 +22,26 @@ fn label_node(value: &str, bounds: Rect) -> Node {
 }
 
 fn tree(root: NodeId, focus: NodeId, nodes: Vec<(NodeId, Node)>) -> TreeUpdate {
-    TreeUpdate { nodes, tree: Some(TreeInfo::new(root)), tree_id: TreeId::ROOT, focus }
+    TreeUpdate {
+        nodes,
+        tree: Some(TreeInfo::new(root)),
+        tree_id: TreeId::ROOT,
+        focus,
+    }
 }
 
 fn srf() -> AndroidNodeProps {
-    AndroidNodeProps { screen_reader_focusable: true, heading: false }
+    AndroidNodeProps {
+        screen_reader_focusable: true,
+        heading: false,
+    }
 }
 
 fn heading_srf() -> AndroidNodeProps {
-    AndroidNodeProps { screen_reader_focusable: true, heading: true }
+    AndroidNodeProps {
+        screen_reader_focusable: true,
+        heading: true,
+    }
 }
 
 fn passive() -> AndroidNodeProps {
@@ -326,34 +338,50 @@ fn interactive_and_nested_grouping_cases_avoid_duplicate_or_split_stops() {
 #[test]
 fn runtime_accessibility_tree_applies_per_role_rules_end_to_end() {
     let update = runtime_tree(|_, _| {
-        col().w(400.0).h(600.0).scroll(ScrollSpec::default()).child(
-            col()
-                .key("scroll-content")
-                .child(text("Standalone banner").key("standalone"))
-                .child(text("Section title").key("heading").role("heading").level(2))
-                .child(
-                    col().key("list").role("list").child(
+        col()
+            .w(400.0)
+            .h(600.0)
+            .scroll(ScrollSpec::default())
+            .child(
+                col()
+                    .key("scroll-content")
+                    .child(text("Standalone banner").key("standalone"))
+                    .child(text("Section title").key("heading").role("heading").level(2))
+                    .child(
+                        col()
+                            .key("list")
+                            .role("list")
+                            .child(
+                                row()
+                                    .key("item")
+                                    .role("listitem")
+                                    .child(text("Wi-Fi").key("item-title"))
+                                    .child(text("Connected").key("item-sub")),
+                            ),
+                    )
+                    .child(
+                        col()
+                            .key("card")
+                            .role("article")
+                            .child(text("Update").key("card-title"))
+                            .child(text("Ready to install").key("card-body")),
+                    )
+                    .child(
                         row()
-                            .key("item")
-                            .role("listitem")
-                            .child(text("Wi-Fi").key("item-title"))
-                            .child(text("Connected").key("item-sub")),
+                            .key("para")
+                            .role("paragraph")
+                            .child(text("Hello ").key("p1"))
+                            .child(text("world").key("p2")),
+                    )
+                    .child(
+                        row()
+                            .key("apply")
+                            .role("button")
+                            .focusable(true)
+                            .on_press(|_: &mut ()| {})
+                            .child(text("Apply")),
                     ),
-                )
-                .child(
-                    col()
-                        .key("card")
-                        .role("article")
-                        .child(text("Update").key("card-title"))
-                        .child(text("Ready to install").key("card-body")),
-                )
-                .child(
-                    row().key("para").role("paragraph").child(text("Hello ").key("p1")).child(text("world").key("p2")),
-                )
-                .child(
-                    row().key("apply").role("button").focusable(true).on_press(|_: &mut ()| {}).child(text("Apply")),
-                ),
-        )
+            )
     });
 
     let props = classify_tree(&update);

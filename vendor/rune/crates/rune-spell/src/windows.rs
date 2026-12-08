@@ -6,13 +6,10 @@
 use std::cell::RefCell;
 
 use windows::Win32::Globalization::{
-    CORRECTIVE_ACTION_GET_SUGGESTIONS, CORRECTIVE_ACTION_REPLACE, GetLocaleInfoEx, GetUserPreferredUILanguages,
-    ISpellChecker, ISpellCheckerFactory, ISpellingError, LOCALE_SENGLISHDISPLAYNAME, MUI_LANGUAGE_NAME,
-    SpellCheckerFactory,
+    CORRECTIVE_ACTION_GET_SUGGESTIONS, CORRECTIVE_ACTION_REPLACE, GetLocaleInfoEx, GetUserPreferredUILanguages, ISpellChecker,
+    ISpellCheckerFactory, ISpellingError, LOCALE_SENGLISHDISPLAYNAME, MUI_LANGUAGE_NAME, SpellCheckerFactory,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
 /// Each check is a cross-process call per misspelled word: lines go to the checker thread.
@@ -30,7 +27,7 @@ thread_local! {
     // thread runs, where releasing the old ones is safe.
     static FACTORY: std::mem::ManuallyDrop<Option<ISpellCheckerFactory>> = std::mem::ManuallyDrop::new(factory());
     static CHECKERS: std::mem::ManuallyDrop<RefCell<Checkers>> =
-        std::mem::ManuallyDrop::new(RefCell::new(Checkers { generation: u64::MAX, list: Vec::new() }));
+        const { std::mem::ManuallyDrop::new(RefCell::new(Checkers { generation: u64::MAX, list: Vec::new() })) };
 }
 
 fn factory() -> Option<ISpellCheckerFactory> {
@@ -51,10 +48,7 @@ fn with_checkers<T>(f: impl FnOnce(&[ISpellChecker]) -> T) -> T {
             let list = FACTORY.with(|factory| {
                 let Some(factory) = &**factory else { return Vec::new() };
                 // SAFETY: the factory is this thread's, and each tag outlives its call.
-                super::languages()
-                    .into_iter()
-                    .filter_map(|tag| unsafe { factory.CreateSpellChecker(&HSTRING::from(tag)).ok() })
-                    .collect()
+                super::languages().into_iter().filter_map(|tag| unsafe { factory.CreateSpellChecker(&HSTRING::from(tag)).ok() }).collect()
             });
             *checkers = Checkers { generation, list };
         }
@@ -80,9 +74,7 @@ pub(super) fn preferred() -> Vec<String> {
             return Vec::new();
         }
         let mut buffer = vec![0u16; len as usize];
-        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(PWSTR(buffer.as_mut_ptr())), &mut len)
-            .is_err()
-        {
+        if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, Some(PWSTR(buffer.as_mut_ptr())), &mut len).is_err() {
             return Vec::new();
         }
         buffer.split(|&c| c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
@@ -128,19 +120,31 @@ pub(super) fn name_in(tag: &str, locale: &str) -> Option<String> {
 pub(super) fn sort_in<T>(items: &mut [(String, T)], locale: &str) -> bool {
     let (Some(icu), Some(locale)) = (icu(), icu_id(locale)) else { return false };
     let mut error = 0;
-    // SAFETY: icu.dll's C API; the collator is closed once the sort is done.
+    // SAFETY: icu.dll's C API; `Collator` closes the collator, unwinding out of the sort included.
     let collator = unsafe { (icu.collator)(locale.as_ptr(), &mut error) };
     if collator.is_null() || error > 0 {
         return false;
     }
+    let collator = Collator { at: collator, icu };
     items.sort_by(|(a, _), (b, _)| {
         let (a, b): (Vec<u16>, Vec<u16>) = (a.encode_utf16().collect(), b.encode_utf16().collect());
         // SAFETY: the collator is live, and the strings outlive the call.
-        unsafe { (icu.collate)(collator, a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32) }.cmp(&0)
+        unsafe { (icu.collate)(collator.at, a.as_ptr(), a.len() as i32, b.as_ptr(), b.len() as i32) }.cmp(&0)
     });
-    // SAFETY: closes the collator opened above, used no more.
-    unsafe { (icu.close_collator)(collator) };
     true
+}
+
+/// An open ICU collator, closed when dropped so a panic in the sort doesn't leak it.
+struct Collator<'a> {
+    at: Opaque,
+    icu: &'a Icu,
+}
+
+impl Drop for Collator<'_> {
+    fn drop(&mut self) {
+        // SAFETY: `at` was opened by this `icu` and is closed once, here, and used no more.
+        unsafe { (self.icu.close_collator)(self.at) };
+    }
 }
 
 const UDISPCTX_DIALECT_NAMES: i32 = 1;
@@ -203,9 +207,7 @@ unsafe fn export<F: Copy>(module: windows_sys::Win32::Foundation::HMODULE, name:
 
 /// A BCP 47 tag as an ICU locale id (`en-029` as `en_029`), NUL-terminated.
 fn icu_id(tag: &str) -> Option<Vec<u8>> {
-    tag.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        .then(|| tag.bytes().map(|b| if b == b'-' { b'_' } else { b }).chain([0]).collect())
+    tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_').then(|| tag.bytes().map(|b| if b == b'-' { b'_' } else { b }).chain([0]).collect())
 }
 
 /// Reads a COM string list to its end.

@@ -143,7 +143,10 @@ pub(super) fn finalize(raw: Vec<RawFamily>) -> Vec<InstalledFamily> {
             let idx = entries.len();
             by_lower.insert(lower.clone(), idx);
             let weights = item.weights.into_iter().map(|w| w.clamp(100, 900)).collect();
-            entries.push((lower, InstalledFamily { name: name.to_owned(), monospace: item.monospace, weights }));
+            entries.push((
+                lower,
+                InstalledFamily { name: name.to_owned(), monospace: item.monospace, weights },
+            ));
         }
     }
 
@@ -312,7 +315,12 @@ pub(super) fn reader_sfnt_meta(r: &mut (impl Read + Seek), index: u32) -> Option
         parse_fvar_wght_axis(&fvar_buf)
     });
 
-    Some(SfntMeta { family, monospace, weight_class, wght_axis })
+    Some(SfntMeta {
+        family,
+        monospace,
+        weight_class,
+        wght_axis,
+    })
 }
 
 #[cfg(any(target_os = "android", all(test, not(target_arch = "wasm32"))))]

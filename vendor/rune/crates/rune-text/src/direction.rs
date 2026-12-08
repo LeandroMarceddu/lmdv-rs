@@ -71,6 +71,9 @@ pub enum TextDir {
     /// the first ones the element's (here once it's flattened), as a word processor does: an
     /// empty line under an Arabic one starts at the right, an empty field in an Arabic window too.
     Plaintext(Option<Flow>),
+    /// `El::text_byte_order(true)`: strict logical left-to-right byte order with UAX #9 bidi
+    /// reordering bypassed, ignoring RTL script runs and explicit bidi controls (such as U+202E).
+    ByteOrder,
 }
 
 /// The direction of `text`'s first strong character outside isolates, or `None` when it has
@@ -83,9 +86,7 @@ pub fn first_strong_char(text: &str, across: bool) -> Option<Direction> {
     let mut isolates = 0u32;
     for c in text.chars() {
         match classes.get(c) {
-            BidiClass::LeftToRightIsolate | BidiClass::RightToLeftIsolate | BidiClass::FirstStrongIsolate => {
-                isolates += 1
-            }
+            BidiClass::LeftToRightIsolate | BidiClass::RightToLeftIsolate | BidiClass::FirstStrongIsolate => isolates += 1,
             BidiClass::PopDirectionalIsolate => isolates = isolates.saturating_sub(1),
             BidiClass::ParagraphSeparator if across => isolates = 0,
             BidiClass::ParagraphSeparator if isolates == 0 => return None,

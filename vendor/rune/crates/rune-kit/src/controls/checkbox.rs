@@ -2,7 +2,7 @@
 
 use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 
-use crate::{Acts, Kit, State};
+use crate::{Acts, Kit, State, headless};
 
 pub struct Checkbox {
     label: Option<String>,
@@ -49,16 +49,7 @@ impl Checkbox {
         self.glyph = Some(i);
         self
     }
-    pub fn state(mut self, s: State) -> Self {
-        self.state = s;
-        self
-    }
-    pub fn disabled(mut self, d: bool) -> Self {
-        if d {
-            self.state = State::Disabled;
-        }
-        self
-    }
+    state_setters!();
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.acts.press(f);
         self
@@ -100,28 +91,33 @@ impl Checkbox {
         }
         let disabled = self.state == State::Disabled;
         let mut root = row()
-            .role("checkbox")
             .gap(12.0)
             .center_y()
             .child(k.focus_ring_state(control, 2.0, 2.0, self.state == State::Focus).a11y_hidden());
-        root = if self.indeterminate { root.checked_mixed() } else { root.checked(self.checked) };
-        if let Some(d) = &self.description {
-            root = root.description(d.clone());
-        }
-        if let Some(l) = &self.label {
-            root = root.label(l.clone());
+        if let Some(l) = self.label.as_deref() {
             // The label and description above say it.
             let mut content = col().key("content").shrink().a11y_hidden();
             if !self.hide_label {
-                content = content.child(text(l.clone()).key("label").font(k.ty.text_small.lh(24.0)).color(c.std_text));
+                content = content.child(text(l).key("label").font(k.ty.text_small.lh(k.text_size(24.0))).color(c.std_text));
             }
-            if let Some(d) = &self.description {
-                content = content
-                    .child(text(d.clone()).key("description").font(k.ty.text_xsmall.lh(15.6)).color(c.std_text).wrap());
+            if let Some(d) = self.description.as_deref() {
+                content = content.child(
+                    text(d).key("description").font(k.ty.text_xsmall.lh(k.text_size(15.6))).color(c.std_text).wrap(),
+                );
             }
             root = root.child(content);
         }
-        self.acts.apply(root.focusable(!disabled).disabled(disabled), !disabled)
+        let mut cb = headless::Checkbox::new(self.checked, root)
+            .indeterminate(self.indeterminate)
+            .disabled(disabled)
+            .with_acts(self.acts);
+        if let Some(l) = self.label {
+            cb = cb.label(l);
+        }
+        if let Some(d) = self.description {
+            cb = cb.description(d);
+        }
+        cb.build()
     }
 }
 

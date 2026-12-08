@@ -1,8 +1,8 @@
 //! `El::inert`: a subtree that draws and lays out while the pointer and keyboard pass through.
 
-use crate::support::{click, find as info};
 use rune::tok::TextStyle;
 use rune::{Color, Cursor, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, el, text_input};
+use crate::support::{click, find as info};
 
 #[derive(Default)]
 struct S {
@@ -16,27 +16,15 @@ struct S {
 /// A canvas that takes presses and shows a crosshair, with a document drawn over it whose
 /// own elements would take presses, hovers and focus.
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let doc = el()
-        .key("doc")
-        .absolute(0.0, 0.0)
-        .size(100.0, 100.0)
-        .fill(Color::WHITE)
+    let doc = el().key("doc").absolute(0.0, 0.0).size(100.0, 100.0).fill(Color::WHITE)
         .on_layout(|s: &mut S, r| s.rects.push(r))
-        .child(
-            el().key("button")
-                .size(40.0, 40.0)
-                .fill(Color::BLACK)
-                .cursor(Cursor::Pointer)
-                .focusable(true)
-                .on_press(|s: &mut S| s.log.push("button"))
-                .on_hover_change(|s: &mut S, inside, _| s.hover.push(("button", inside))),
-        )
-        .child(
-            text_input(&s.field, TextStyle::new(14.0, 400.0)).key("field").w(60.0).on_edit(|s: &mut S| &mut s.field),
-        );
-    el().key("canvas")
-        .size(200.0, 200.0)
-        .cursor(Cursor::Crosshair)
+        .child(el().key("button").size(40.0, 40.0).fill(Color::BLACK).cursor(Cursor::Pointer)
+            .focusable(true)
+            .on_press(|s: &mut S| s.log.push("button"))
+            .on_hover_change(|s: &mut S, inside, _| s.hover.push(("button", inside))))
+        .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).key("field").w(60.0)
+            .on_edit(|s: &mut S| &mut s.field));
+    el().key("canvas").size(200.0, 200.0).cursor(Cursor::Crosshair)
         .on_press(|s: &mut S| s.log.push("canvas"))
         .on_hover_change(|s: &mut S, inside, _| s.hover.push(("canvas", inside)))
         .child(if s.inert { doc.inert() } else { doc })
@@ -125,37 +113,21 @@ fn canvas_gestures_help_selection_and_held_hover_respect_inert() {
     }
 
     fn canvas_view(s: &Canvas, _: &mut Cx<Canvas>) -> El {
-        let doc = col()
-            .key("doc")
-            .absolute(0.0, 0.0)
-            .size(100.0, 100.0)
+        let doc = col().key("doc").absolute(0.0, 0.0).size(100.0, 100.0)
             .hover(Color::WHITE.alpha(0.2))
             .press(Color::WHITE.alpha(0.4))
             .press_scale(0.95)
             .help("Document tooltip")
             .pointer_buttons([PointerButton::Middle])
             .on_press(|s: &mut Canvas| s.middle.push("doc"))
-            .on_wheel(|s: &mut Canvas, _, _| {
-                s.wheels.push("doc");
-                true
-            })
-            .on_magnify(|s: &mut Canvas, _, _| {
-                s.pinches.push("doc");
-                true
-            })
+            .on_wheel(|s: &mut Canvas, _, _| { s.wheels.push("doc"); true })
+            .on_magnify(|s: &mut Canvas, _, _| { s.pinches.push("doc"); true })
             .child(text("selectable copy").key("copy").selectable(true));
-        el().key("canvas")
-            .size(200.0, 200.0)
+        el().key("canvas").size(200.0, 200.0)
             .pointer_buttons([PointerButton::Middle])
             .on_press(|s: &mut Canvas| s.middle.push("canvas"))
-            .on_wheel(|s: &mut Canvas, _, _| {
-                s.wheels.push("canvas");
-                true
-            })
-            .on_magnify(|s: &mut Canvas, _, _| {
-                s.pinches.push("canvas");
-                true
-            })
+            .on_wheel(|s: &mut Canvas, _, _| { s.wheels.push("canvas"); true })
+            .on_magnify(|s: &mut Canvas, _, _| { s.pinches.push("canvas"); true })
             .child(if s.inert { doc.inert() } else { doc })
     }
 
@@ -183,9 +155,7 @@ fn canvas_gestures_help_selection_and_held_hover_respect_inert() {
     let doc = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("doc")).unwrap();
     assert!(doc.hover > 0.0 && doc.press > 0.0);
     rt.update(|s, _| s.inert = true);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     let doc = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("doc")).unwrap();
     assert_eq!((doc.hover, doc.press), (0.0, 0.0), "turning inert clears hover and press tracks");
 }

@@ -132,14 +132,8 @@ fn selected_line_break_shows_at_reading_order_end() {
     let with_nl = range_boxes(&lr, 0, nl + 1, true);
     assert_eq!(without_nl.len(), 1);
     assert_eq!(with_nl.len(), 1);
-    assert!(
-        with_nl[0].0.x0 < without_nl[0].0.x0 - 1.0,
-        "RTL newline should extend left: without={without_nl:?} with={with_nl:?}"
-    );
-    assert!(
-        (with_nl[0].0.x1 - without_nl[0].0.x1).abs() < 0.5,
-        "RTL newline must not extend right: without={without_nl:?} with={with_nl:?}"
-    );
+    assert!(with_nl[0].0.x0 < without_nl[0].0.x0 - 1.0, "RTL newline should extend left: without={without_nl:?} with={with_nl:?}");
+    assert!((with_nl[0].0.x1 - without_nl[0].0.x1).abs() < 0.5, "RTL newline must not extend right: without={without_nl:?} with={with_nl:?}");
 
     // RTL with embedded Latin right before '\n': newline still extends left.
     let rtl_mix = "تمام INV-2048\nالشحنة وصلت";
@@ -149,14 +143,8 @@ fn selected_line_break_shows_at_reading_order_end() {
     let m_with = range_boxes(&lrm, 0, mnl + 1, true);
     assert_eq!(m_without.len(), 1);
     assert_eq!(m_with.len(), 1);
-    assert!(
-        m_with[0].0.x0 < m_without[0].0.x0 - 1.0,
-        "RTL+Latin newline should extend left: without={m_without:?} with={m_with:?}"
-    );
-    assert!(
-        (m_with[0].0.x1 - m_without[0].0.x1).abs() < 0.5,
-        "RTL+Latin newline must not extend right: without={m_without:?} with={m_with:?}"
-    );
+    assert!(m_with[0].0.x0 < m_without[0].0.x0 - 1.0, "RTL+Latin newline should extend left: without={m_without:?} with={m_with:?}");
+    assert!((m_with[0].0.x1 - m_without[0].0.x1).abs() < 0.5, "RTL+Latin newline must not extend right: without={m_without:?} with={m_with:?}");
 
     // Selecting only the suffix of an embedded LTR run plus '\n' on an RTL line keeps the
     // newline highlight at the line's left end without covering the unselected prefix.
@@ -174,14 +162,8 @@ fn selected_line_break_shows_at_reading_order_end() {
     let l_with = range_boxes(&ll, 0, lnl + 1, true);
     assert_eq!(l_without.len(), 1);
     assert_eq!(l_with.len(), 1);
-    assert!(
-        l_with[0].0.x1 > l_without[0].0.x1 + 1.0,
-        "LTR newline should extend right: without={l_without:?} with={l_with:?}"
-    );
-    assert!(
-        (l_with[0].0.x0 - l_without[0].0.x0).abs() < 0.5,
-        "LTR newline must not extend left: without={l_without:?} with={l_with:?}"
-    );
+    assert!(l_with[0].0.x1 > l_without[0].0.x1 + 1.0, "LTR newline should extend right: without={l_without:?} with={l_with:?}");
+    assert!((l_with[0].0.x0 - l_without[0].0.x0).abs() < 0.5, "LTR newline must not extend left: without={l_without:?} with={l_with:?}");
 }
 
 #[test]
@@ -219,10 +201,7 @@ fn ranges_parley_paints_correctly_keep_identical_boxes() {
     let mid_all = range_boxes(&lj, 0, aligned_text.len(), true);
     let expected_end = (mid.metrics().inline_min_coord + mid.metrics().offset) as f64
         + mid.runs().map(|r| r.advance() as f64).sum::<f64>();
-    assert!(
-        (mid_single[0].0.x1 - expected_end).abs() <= 0.5,
-        "justified single line: {mid_single:?} vs {expected_end}"
-    );
+    assert!((mid_single[0].0.x1 - expected_end).abs() <= 0.5, "justified single line: {mid_single:?} vs {expected_end}");
     let all_mid = mid_all.iter().find(|&&(_, li)| li == 1).expect("middle line in select-all");
     assert!((all_mid.0.x1 - expected_end).abs() <= 0.5, "justified middle line: {all_mid:?} vs {expected_end}");
 
@@ -307,46 +286,30 @@ fn rtl_embedded_ltr_caret_positions_match_bidi_boundaries() {
             for aff in [Affinity::Downstream, Affinity::Upstream] {
                 let (x, li) = caret_x(&l, byte, aff);
                 assert_eq!(li, 0, "{desc} ({aff:?}, max_w={max_w:?}): wrong line");
-                assert!(
-                    (x - exp_x).abs() <= 0.5,
-                    "{desc} ({aff:?}, max_w={max_w:?}): got x={x:.1}, expected {exp_x:.1}"
-                );
+                assert!((x - exp_x).abs() <= 0.5, "{desc} ({aff:?}, max_w={max_w:?}): got x={x:.1}, expected {exp_x:.1}");
             }
             // Hit-testing at the drawn caret x round-trips back to the same logical byte offset.
-            let mid_y =
-                (l.get(0).unwrap().metrics().block_min_coord + l.get(0).unwrap().metrics().block_max_coord) * 0.5;
+            let mid_y = (l.get(0).unwrap().metrics().block_min_coord + l.get(0).unwrap().metrics().block_max_coord) * 0.5;
             let hit = cursor_from_point(&l, exp_x as f32, mid_y);
-            assert_eq!(
-                hit.index(),
-                byte,
-                "hit-test at x={exp_x:.1} ({desc}, max_w={max_w:?}) should return byte {byte}"
-            );
+            assert_eq!(hit.index(), byte, "hit-test at x={exp_x:.1} ({desc}, max_w={max_w:?}) should return byte {byte}");
         }
     }
 
     // RTL with embedded LTR in the middle: "و123ب" -> visual [ 'ب' | '1' | '2' | '3' | 'و' ].
     let mid = "و123ب";
-    let lm =
-        ts.layout_rich_with(mid, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
+    let lm = ts.layout_rich_with(mid, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
     let (_, xb_0, xb_1) = cluster_x_range(&lm, 5);
     let (_, x1_0, _) = cluster_x_range(&lm, 2);
     let (_, _, x3_1) = cluster_x_range(&lm, 4);
     let (_, xv_0, xv_1) = cluster_x_range(&lm, 0);
     assert!((caret_x(&lm, 0, Affinity::Downstream).0 - xv_1).abs() <= 0.5);
-    assert!(
-        (caret_x(&lm, 2, Affinity::Downstream).0 - xv_0).abs() <= 0.5,
-        "before 123 between 3 and و (x3_1={x3_1:.1})"
-    );
-    assert!(
-        (caret_x(&lm, 5, Affinity::Downstream).0 - xb_1).abs() <= 0.5,
-        "after 123 between ب and 1 (x1_0={x1_0:.1})"
-    );
+    assert!((caret_x(&lm, 2, Affinity::Downstream).0 - xv_0).abs() <= 0.5, "before 123 between 3 and و (x3_1={x3_1:.1})");
+    assert!((caret_x(&lm, 5, Affinity::Downstream).0 - xb_1).abs() <= 0.5, "after 123 between ب and 1 (x1_0={x1_0:.1})");
     assert!((caret_x(&lm, 7, Affinity::Downstream).0 - xb_0).abs() <= 0.5);
 
     // RTL starting with an embedded LTR run: "123و" -> visual [ 'و' | '1' | '2' | '3' ].
     let lead = "123و";
-    let ll =
-        ts.layout_rich_with(lead, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Rtl));
+    let ll = ts.layout_rich_with(lead, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Rtl));
     let (_, xv_0, xv_1) = cluster_x_range(&ll, 3);
     let (_, _, x3_1) = cluster_x_range(&ll, 2);
     assert!((caret_x(&ll, 0, Affinity::Downstream).0 - x3_1).abs() <= 0.5, "start of RTL 123و -> right of 3");
@@ -355,20 +318,15 @@ fn rtl_embedded_ltr_caret_positions_match_bidi_boundaries() {
 
     // LTR ending in an embedded RTL run: "abcسلام" -> visual [ a b c م ا ل س ].
     let ltr_rtl = "abcسلام";
-    let la =
-        ts.layout_rich_with(ltr_rtl, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
+    let la = ts.layout_rich_with(ltr_rtl, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
     let (_, _, xc_1) = cluster_x_range(&la, 2);
     let (_, _, xs_1) = cluster_x_range(&la, 3);
     assert!((caret_x(&la, 3, Affinity::Downstream).0 - xc_1).abs() <= 0.5, "before سلام -> between c and م");
-    assert!(
-        (caret_x(&la, ltr_rtl.len(), Affinity::Downstream).0 - xs_1).abs() <= 0.5,
-        "end of LTR abcسلام -> right of س"
-    );
+    assert!((caret_x(&la, ltr_rtl.len(), Affinity::Downstream).0 - xs_1).abs() <= 0.5, "end of LTR abcسلام -> right of س");
 
     // Longer Persian string from #243 ending in a number.
     let persian = "تایپ کنید: سلام دنیا — تایپ\u{200c}شده با English و 123";
-    let lp =
-        ts.layout_rich_with(persian, &[], style, 2.0, Some(800.0), RichLayoutOptions::new().direction(Direction::Auto));
+    let lp = ts.layout_rich_with(persian, &[], style, 2.0, Some(800.0), RichLayoutOptions::new().direction(Direction::Auto));
     let d1 = persian.find("123").unwrap();
     let d3 = d1 + 2;
     let (_, x1_0, _) = cluster_x_range(&lp, d1);
@@ -378,17 +336,13 @@ fn rtl_embedded_ltr_caret_positions_match_bidi_boundaries() {
     let (_, xe_0, _) = cluster_x_range(&lp, eng_start);
     let (_, _, xh_1) = cluster_x_range(&lp, eng_end - 1);
     assert!((caret_x(&lp, d1, Affinity::Downstream).0 - x3_1).abs() <= 0.5, "before 123 -> right of 3");
-    assert!(
-        (caret_x(&lp, persian.len(), Affinity::Downstream).0 - x1_0).abs() <= 0.5,
-        "end of Persian string -> left of 1"
-    );
+    assert!((caret_x(&lp, persian.len(), Affinity::Downstream).0 - x1_0).abs() <= 0.5, "end of Persian string -> left of 1");
     assert!((caret_x(&lp, eng_start, Affinity::Downstream).0 - xh_1).abs() <= 0.5, "before English -> right of h");
     assert!((caret_x(&lp, eng_end, Affinity::Downstream).0 - xe_0).abs() <= 0.5, "after English -> left of E");
 
     // RTL + embedded LTR + explicit newline: byte 0 stays on line 0, end of line 0 is left of 123.
     let nl_text = "و123\nب";
-    let lnl =
-        ts.layout_rich_with(nl_text, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
+    let lnl = ts.layout_rich_with(nl_text, &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
     let (_, x1_0, _) = cluster_x_range(&lnl, 2);
     let (_, xv_0, xv_1) = cluster_x_range(&lnl, 0);
     let (_, xb_0, xb_1) = cluster_x_range(&lnl, 6);
@@ -402,19 +356,12 @@ fn rtl_embedded_ltr_caret_positions_match_bidi_boundaries() {
 
     // Nested isolate (L2 digits inside L1 RTL isolate inside L0 LTR paragraph).
     let nested = "a \u{2067}و 123 ب\u{2069} z";
-    let ln =
-        ts.layout_rich_with(nested, &[], style, 2.0, Some(600.0), RichLayoutOptions::new().direction(Direction::Ltr));
+    let ln = ts.layout_rich_with(nested, &[], style, 2.0, Some(600.0), RichLayoutOptions::new().direction(Direction::Ltr));
     let nd1 = nested.find("123").unwrap();
     let (_, nx1_0, _) = cluster_x_range(&ln, nd1);
     let (_, _, nx3_1) = cluster_x_range(&ln, nd1 + 2);
-    assert!(
-        (caret_x(&ln, nd1, Affinity::Downstream).0 - nx3_1).abs() <= 0.5,
-        "nested before 123 -> right of 3 (L1 RTL)"
-    );
-    assert!(
-        (caret_x(&ln, nd1 + 3, Affinity::Downstream).0 - nx1_0).abs() <= 0.5,
-        "nested after 123 -> left of 1 (L1 RTL)"
-    );
+    assert!((caret_x(&ln, nd1, Affinity::Downstream).0 - nx3_1).abs() <= 0.5, "nested before 123 -> right of 3 (L1 RTL)");
+    assert!((caret_x(&ln, nd1 + 3, Affinity::Downstream).0 - nx1_0).abs() <= 0.5, "nested after 123 -> left of 1 (L1 RTL)");
 }
 
 #[test]
@@ -423,17 +370,13 @@ fn visual_step_and_hit_stay_consistent_across_embedded_ltr_runs() {
     let style = TextStyle::new(15.0, 400.0);
 
     // Visual stops on RTL "و123": right-to-left [0, 2, 4, 3, 5], left-to-right [5, 3, 4, 2, 0].
-    let l =
-        ts.layout_rich_with("و123", &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
+    let l = ts.layout_rich_with("و123", &[], style, 2.0, Some(400.0), RichLayoutOptions::new().direction(Direction::Auto));
     let mut at = (0usize, Affinity::Downstream);
     let mut left_walk = vec![at.0];
     while let Some(next) = visual_step(&l, at.0, at.1, false, false) {
         let prev_x = caret_x(&l, at.0, at.1).0;
         let next_x = caret_x(&l, next.0, next.1).0;
-        assert!(
-            next_x < prev_x - 0.5,
-            "Left step must move strictly left: {at:?} ({prev_x:.1}) -> {next:?} ({next_x:.1})"
-        );
+        assert!(next_x < prev_x - 0.5, "Left step must move strictly left: {at:?} ({prev_x:.1}) -> {next:?} ({next_x:.1})");
         at = next;
         left_walk.push(at.0);
     }
@@ -443,10 +386,7 @@ fn visual_step_and_hit_stay_consistent_across_embedded_ltr_runs() {
     while let Some(next) = visual_step(&l, at.0, at.1, true, false) {
         let prev_x = caret_x(&l, at.0, at.1).0;
         let next_x = caret_x(&l, next.0, next.1).0;
-        assert!(
-            next_x > prev_x + 0.5,
-            "Right step must move strictly right: {at:?} ({prev_x:.1}) -> {next:?} ({next_x:.1})"
-        );
+        assert!(next_x > prev_x + 0.5, "Right step must move strictly right: {at:?} ({prev_x:.1}) -> {next:?} ({next_x:.1})");
         at = next;
         right_walk.push(at.0);
     }
@@ -524,6 +464,7 @@ fn replaced_pill_hit_testing_splits_at_midpoint_and_carets_bracket_image() {
         start,
         end,
         icon: None,
+        icon_anim_rate: None, icon_playback: None,
         image: None,
         bg: None,
         fg: None,
@@ -545,14 +486,20 @@ fn replaced_pill_hit_testing_splits_at_midpoint_and_carets_bracket_image() {
         content: body,
         spans: &[],
         blocks: &[],
+        code_block: crate::CodeBlockLayout::DEFAULT,
         pills: &pills,
         span_boxes: &[],
         inline_boxes: &[],
+        line_widgets: &[],
+        no_wrap_ranges: &[], span_styles: &[], element_features: &[], mono_tab_columns: crate::DEFAULT_MONO_TAB_COLUMNS, line_height_mode: crate::LineHeightMode::Relative,
         text_indent: 0.0,
+        hanging_indent: crate::HangingIndent::None,
+        line_layouts: &[],
         style,
         shape_key: None,
         wrap_anywhere: false,
         pretty: false,
+        total_fit: false,
         redacted: false,
         by_line: false,
         by_paragraph: false,
@@ -570,12 +517,7 @@ fn replaced_pill_hit_testing_splits_at_midpoint_and_carets_bracket_image() {
     let c_before = cursor_geometry(&Cursor::from_byte_index(&l, start as usize, Affinity::Downstream), &l, 2.0);
     let c_after = cursor_geometry(&Cursor::from_byte_index(&l, end as usize, Affinity::Upstream), &l, 2.0);
     assert!((c_before.x0 as f32 - at[0]).abs() <= 1.5, "before caret={} box_x={}", c_before.x0, at[0]);
-    assert!(
-        ((c_after.x0 - c_before.x0) as f32 - sz[0]).abs() <= 1.5,
-        "caret span={} box_w={}",
-        c_after.x0 - c_before.x0,
-        sz[0]
-    );
+    assert!(((c_after.x0 - c_before.x0) as f32 - sz[0]).abs() <= 1.5, "caret span={} box_w={}", c_after.x0 - c_before.x0, sz[0]);
 
     // Clicking the left half lands before the pill; clicking the right half lands after it.
     let mid_y = at[1] + sz[1] * 0.5;
@@ -606,6 +548,7 @@ fn inline_image_keeps_fractional_metrics_and_rise_and_covers_highlight_range_box
             start,
             end,
             icon: None,
+            icon_anim_rate: None, icon_playback: None,
             image: None,
             bg: None,
             fg: None,
@@ -630,9 +573,18 @@ fn inline_image_keeps_fractional_metrics_and_rise_and_covers_highlight_range_box
     let p_neg_zero = pill_with_rise(-0.0);
 
     // Cache key distinguishes rise and treats -0.0 == 0.0.
-    assert_eq!(shape_key(body, &[], style, scale, false, &p0), shape_key(body, &[], style, scale, false, &p_neg_zero),);
-    assert_ne!(shape_key(body, &[], style, scale, false, &p0), shape_key(body, &[], style, scale, false, &p_up),);
-    assert_ne!(shape_key(body, &[], style, scale, false, &p0), shape_key(body, &[], style, scale, false, &p_dn),);
+    assert_eq!(
+        shape_key(body, &[], style, scale, false, &p0),
+        shape_key(body, &[], style, scale, false, &p_neg_zero),
+    );
+    assert_ne!(
+        shape_key(body, &[], style, scale, false, &p0),
+        shape_key(body, &[], style, scale, false, &p_up),
+    );
+    assert_ne!(
+        shape_key(body, &[], style, scale, false, &p0),
+        shape_key(body, &[], style, scale, false, &p_dn),
+    );
 
     let l0 = ts.layout_blocks_inner(body, &[], &[], &p0, style, scale, None, Alignment::Start, false, false);
     let l_up = ts.layout_blocks_inner(body, &[], &[], &p_up, style, scale, None, Alignment::Start, false, false);
@@ -683,6 +635,7 @@ fn inline_image_keeps_fractional_metrics_and_rise_and_covers_highlight_range_box
         start: 4,
         end: 13,
         icon: None,
+        icon_anim_rate: None, icon_playback: None,
         image: None,
         bg: None,
         fg: None,
@@ -692,8 +645,7 @@ fn inline_image_keeps_fractional_metrics_and_rise_and_covers_highlight_range_box
         margin_x: None,
         bare: None,
     }];
-    let l_chip =
-        ts.layout_blocks_inner(chip_body, &[], &[], &chip_pills, style, 1.0, None, Alignment::Start, false, false);
+    let l_chip = ts.layout_blocks_inner(chip_body, &[], &[], &chip_pills, style, 1.0, None, Alignment::Start, false, false);
     let hl_chip = range_boxes(&l_chip, 4, 13, false);
     let sel_chip = range_boxes(&l_chip, 4, 13, true);
     assert_eq!(hl_chip.len(), 1);
@@ -703,3 +655,4 @@ fn inline_image_keeps_fractional_metrics_and_rise_and_covers_highlight_range_box
         "regular chip boxes stay excluded when pill_boxes == false",
     );
 }
+

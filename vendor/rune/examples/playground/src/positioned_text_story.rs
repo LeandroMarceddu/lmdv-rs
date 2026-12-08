@@ -4,8 +4,8 @@
 
 use rune::tok::{self, radius, type_};
 use rune::{
-    Color, Cx, El, Link, Live, Pixels, PositionedText, Story, TextHighlight, Tx, col, el, oklch, positioned_text, row,
-    text,
+    Color, Cx, El, Link, Live, Pixels, PositionedText, Story, TextHighlight, Tx, col, el, oklch,
+    positioned_text, row, text,
 };
 
 const PAGE_W: u32 = 480;
@@ -74,10 +74,7 @@ fn push_line(
 fn generate_two_column_page() -> (Pixels, PositionedText) {
     let mut rgba = vec![248u8; (PAGE_W * PAGE_H * 4) as usize];
     for p in rgba.as_chunks_mut::<4>().0 {
-        p[0] = 250;
-        p[1] = 249;
-        p[2] = 246;
-        p[3] = 255;
+        p[0] = 250; p[1] = 249; p[2] = 246; p[3] = 255;
     }
 
     // Header rule and vertical column divider.
@@ -89,15 +86,7 @@ fn generate_two_column_page() -> (Pixels, PositionedText) {
     let ink = [52, 58, 68, 255];
     let link_ink = [30, 110, 210, 255];
 
-    push_line(
-        &mut rgba,
-        &mut content,
-        &mut rects,
-        "RUNE PDF LAYER - TWO-COLUMN SPECIMEN",
-        [24.0, 20.0],
-        [7.0, 14.0],
-        [36, 40, 48, 255],
-    );
+    push_line(&mut rgba, &mut content, &mut rects, "RUNE PDF LAYER - TWO-COLUMN SPECIMEN", [24.0, 20.0], [7.0, 14.0], [36, 40, 48, 255]);
 
     // Column 1 (x = 24..224).
     push_line(&mut rgba, &mut content, &mut rects, "Column one shows selectable", [24.0, 62.0], [6.5, 12.0], ink);
@@ -108,30 +97,20 @@ fn generate_two_column_page() -> (Pixels, PositionedText) {
     // Ligature `"fi"` sharing one identical rect.
     let mut cx = 24.0f32;
     for ch_val in "Fine ".chars() {
-        content.push(ch_val);
-        rects.push([cx, 164.0, 6.5, 12.0]);
-        if !ch_val.is_whitespace() {
-            fill_rect(&mut rgba, cx + 0.5, 167.0, 5.0, 7.0, ink);
-        }
+        content.push(ch_val); rects.push([cx, 164.0, 6.5, 12.0]);
+        if !ch_val.is_whitespace() { fill_rect(&mut rgba, cx + 0.5, 167.0, 5.0, 7.0, ink); }
         cx += 6.5;
     }
     let lig_rect = [cx, 164.0, 11.0, 12.0];
-    for ch_val in "fi".chars() {
-        content.push(ch_val);
-        rects.push(lig_rect);
-    }
+    for ch_val in "fi".chars() { content.push(ch_val); rects.push(lig_rect); }
     fill_rect(&mut rgba, cx + 0.5, 166.0, 9.5, 8.0, link_ink);
     cx += 11.0;
     for ch_val in "lter & zoom.".chars() {
-        content.push(ch_val);
-        rects.push([cx, 164.0, 6.5, 12.0]);
-        if !ch_val.is_whitespace() {
-            fill_rect(&mut rgba, cx + 0.5, 167.0, 5.0, 7.0, ink);
-        }
+        content.push(ch_val); rects.push([cx, 164.0, 6.5, 12.0]);
+        if !ch_val.is_whitespace() { fill_rect(&mut rgba, cx + 0.5, 167.0, 5.0, 7.0, ink); }
         cx += 6.5;
     }
-    content.push('\n');
-    rects.push([0.0; 4]);
+    content.push('\n'); rects.push([0.0; 4]);
 
     // Column 2 (x = 254..456).
     push_line(&mut rgba, &mut content, &mut rects, "Column two stays separate", [254.0, 62.0], [6.5, 12.0], ink);
@@ -149,20 +128,11 @@ fn generate_two_column_page() -> (Pixels, PositionedText) {
 pub(crate) fn story() -> Story<PositionedPdfDemo> {
     Story::new("Text/Positioned PDF", PositionedPdfDemo::default, view)
         .trigger('z', "Cycle zoom (1x / 1.25x / 1.5x)", |s, _| {
-            s.zoom_label = if s.zoom_label < 1.1 {
-                1.25
-            } else if s.zoom_label < 1.4 {
-                1.5
-            } else {
-                1.0
-            };
+            s.zoom_label = if s.zoom_label < 1.1 { 1.25 } else if s.zoom_label < 1.4 { 1.5 } else { 1.0 };
             s.zoom.set(s.zoom_label);
         })
         .variant("100% zoom", |_| {})
-        .variant("125% live zoom", |s| {
-            s.zoom_label = 1.25;
-            s.zoom.set(1.25);
-        })
+        .variant("125% live zoom", |s| { s.zoom_label = 1.25; s.zoom.set(1.25); })
 }
 
 pub(crate) fn view(s: &PositionedPdfDemo, cx: &mut Cx<PositionedPdfDemo>) -> El {
@@ -174,12 +144,7 @@ pub(crate) fn view(s: &PositionedPdfDemo, cx: &mut Cx<PositionedPdfDemo>) -> El 
 
     let zoom_btn = |key: &'static str, label: &'static str, z: f32| {
         let on = (s.zoom_label - z).abs() < 0.05;
-        row()
-            .key(key)
-            .h(26.0)
-            .px(10.0)
-            .center()
-            .radius(radius::SM)
+        row().key(key).h(26.0).px(10.0).center().radius(radius::SM)
             .fill(if on { accent } else { t.control_track })
             .hover(if on { accent } else { t.hover })
             .keeps_text_selection()
@@ -198,58 +163,36 @@ pub(crate) fn view(s: &PositionedPdfDemo, cx: &mut Cx<PositionedPdfDemo>) -> El 
         "Drag across columns, double-click a word, Cmd/Ctrl+C to copy, or zoom without rebuilds.".to_owned()
     };
 
-    col()
-        .gap(10.0)
-        .px(12.0)
-        .py(12.0)
+    col().gap(10.0).px(12.0).py(12.0)
         .child(
-            row()
-                .gap(6.0)
-                .center_y()
+            row().gap(6.0).center_y()
                 .child(zoom_btn("z100", "100%", 1.0))
                 .child(zoom_btn("z125", "125%", 1.25))
                 .child(zoom_btn("z150", "150%", 1.5))
                 .child(text(status).key("pdf-status").font(type_::LABEL).color(t.text_secondary).pl(8.0)),
         )
         .child(
-            col()
-                .gap(8.0)
-                .selection_group(true)
-                .caret_browsing(true)
+            col().gap(8.0).selection_group(true).caret_browsing(true)
                 .on_selection_change(|s: &mut PositionedPdfDemo, ch, _| {
                     s.selected = ch.selection().map_or_else(String::new, |sel| sel.text().to_owned());
                 })
                 .child(
-                    el().key("pdf-viewport")
-                        .size(PAGE_W as f32, PAGE_H as f32)
-                        .clip_soft(0.0)
-                        .radius(radius::MD)
-                        .border(1.0, t.card_border)
-                        .child(
-                            el().key("pdf-page")
-                                .size(PAGE_W as f32, PAGE_H as f32)
-                                .origin(0.0, 0.0)
-                                .live_scale(&s.zoom)
-                                .pixels(&s.bitmap)
-                                .child(
-                                    positioned_text(&s.page)
-                                        .key("pdf-layer")
-                                        .w_full()
-                                        .h_full()
-                                        .selection_color(sel_bg)
-                                        .text_highlight(TextHighlight::new(0..4, oklch(0.9, 0.14, 95.0).alpha(0.45)))
-                                        .link(Link::new(url_start..url_end, "https://rune.dev"))
-                                        .on_link(|s: &mut PositionedPdfDemo, id, _| s.link_clicked = id.to_owned()),
-                                ),
-                        ),
+                    el().key("pdf-viewport").size(PAGE_W as f32, PAGE_H as f32).clip_soft(0.0).radius(radius::MD).border(1.0, t.card_border).child(
+                        el().key("pdf-page").size(PAGE_W as f32, PAGE_H as f32).origin(0.0, 0.0).live_scale(&s.zoom)
+                            .pixels(&s.bitmap)
+                            .child(
+                                positioned_text(&s.page)
+                                    .key("pdf-layer")
+                                    .w_full()
+                                    .h_full()
+                                    .selection_color(sel_bg)
+                                    .text_highlight(TextHighlight::new(0..4, oklch(0.9, 0.14, 95.0).alpha(0.45)))
+                                    .link(Link::new(url_start..url_end, "https://rune.dev"))
+                                    .on_link(|s: &mut PositionedPdfDemo, id, _| s.link_clicked = id.to_owned()),
+                            ),
+                    ),
                 )
-                .child(
-                    text("Caption: ordinary selectable text sharing the same selection_group.")
-                        .key("pdf-caption")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary)
-                        .selectable(true),
-                ),
+                .child(text("Caption: ordinary selectable text sharing the same selection_group.").key("pdf-caption").font(type_::LABEL).color(t.text_secondary).selectable(true)),
         )
 }
 

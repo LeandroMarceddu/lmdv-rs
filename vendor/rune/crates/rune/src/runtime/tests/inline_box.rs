@@ -8,8 +8,8 @@ use super::*;
 use crate::color::Color;
 use crate::el::{col, el, rich, row, text, text_input};
 use crate::{
-    Direction, Env, InlineAlign, InlineBox, Key, KeyEvent, Link, Mods, ScrollSpec, Span, TextCase, TextEdit, TextStyle,
-    memo,
+    Direction, Env, InlineAlign, InlineBox, Key, KeyEvent, Link, Mods, ScrollSpec, Span, TextCase,
+    TextEdit, TextStyle, memo,
 };
 
 const CHIP_BG: Color = Color { r: 0.16, g: 0.42, b: 0.85, a: 1.0 };
@@ -19,7 +19,10 @@ fn body_style() -> TextStyle {
 }
 
 fn find_rect<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<[f32; 4]> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect)
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key))
+        .map(|e| e.rect)
 }
 
 fn key_ev(key: Key, mods: Mods) -> KeyEvent {
@@ -50,10 +53,14 @@ fn placement_wrapping_line_growth_and_nested_text() {
             .radius(4.0)
             .center()
             .child(text("config.toml").key("badge-label").font(TextStyle::new(11.0, 500.0).mono()));
-        col()
-            .w_full()
-            .padding(16.0)
-            .child(text("Open  and edit it.").key("line").w(s.width).font(body_style()).wrap().inline(5, slot, badge))
+        col().w_full().padding(16.0).child(
+            text("Open  and edit it.")
+                .key("line")
+                .w(s.width)
+                .font(body_style())
+                .wrap()
+                .inline(5, slot, badge),
+        )
     }
 
     // Wide single line: badge sits between "Open " and " and edit it." at exact (96, 18) size.
@@ -84,10 +91,7 @@ fn placement_wrapping_line_growth_and_nested_text() {
     let line_wrap = find_rect(&rt, "line").unwrap();
     let badge_wrap = find_rect(&rt, "badge").unwrap();
     assert!(badge_wrap[1] > badge_r[1] + 10.0, "badge wrapped whole onto next line: {badge_wrap:?} vs {badge_r:?}");
-    assert!(
-        (badge_wrap[0] - line_wrap[0]).abs() < 1.5,
-        "wrapped badge starts at line left: {badge_wrap:?} vs {line_wrap:?}"
-    );
+    assert!((badge_wrap[0] - line_wrap[0]).abs() < 1.5, "wrapped badge starts at line left: {badge_wrap:?} vs {line_wrap:?}");
     assert!((badge_wrap[2] - 96.0).abs() < 0.1, "wrapped badge keeps full atomic width");
 
     // Taller box grows line height.
@@ -173,7 +177,14 @@ fn pointer_press_hover_and_scroll_hit_inline_child() {
             .h(120.0)
             .scroll(ScrollSpec::default())
             .child(el().h(80.0).w_full())
-            .child(text("Open  now").key("scrolled-line").w_full().font(body_style()).wrap().inline(5, slot, btn))
+            .child(
+                text("Open  now")
+                    .key("scrolled-line")
+                    .w_full()
+                    .font(body_style())
+                    .wrap()
+                    .inline(5, slot, btn),
+            )
             .child(el().h(260.0).w_full())
     }
 
@@ -361,8 +372,13 @@ fn truncation_and_max_lines_hide_elided_children_from_paint_hit_a11y_and_web_mir
 fn rtl_placement_accesskit_bounds_and_web_mirror_reading_order() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let slot = InlineBox::new(36.0, 18.0).align(InlineAlign::TextCenter);
-        let badge =
-            row().key("rtl-badge").fill(CHIP_BG).role("button").label("RTL Chip").focusable(true).child(text("42"));
+        let badge = row()
+            .key("rtl-badge")
+            .fill(CHIP_BG)
+            .role("button")
+            .label("RTL Chip")
+            .focusable(true)
+            .child(text("42"));
         let rtl_text = "שלום  עולם";
         let mid = "שלום ".len();
         col().w(260.0).padding(12.0).child(
@@ -444,16 +460,14 @@ fn paint_keep_text_quads_and_noop_edge_cases() {
     let mut rt = Runtime::new(Toggle { with_box: false }, toggle_view, (300.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let plain_w = find_rect(&rt, "t").unwrap()[2];
-    let plain_glyphs: Vec<[f32; 4]> =
-        rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_GLYPH).map(|q| q.rect).collect();
+    let plain_glyphs: Vec<[f32; 4]> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_GLYPH).map(|q| q.rect).collect();
 
     // Flip to with_box = true on the same NodeId: text_quads MUST NOT copy the old unboxed glyph quads.
     rt.state.with_box = true;
     rt.commit.dirty = true;
     settle(&mut rt);
     let boxed_w = find_rect(&rt, "t").unwrap()[2];
-    let boxed_glyphs: Vec<[f32; 4]> =
-        rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_GLYPH).map(|q| q.rect).collect();
+    let boxed_glyphs: Vec<[f32; 4]> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_GLYPH).map(|q| q.rect).collect();
     assert!(boxed_w > plain_w + 35.0, "inline box widened text: {plain_w} -> {boxed_w}");
     assert_ne!(boxed_glyphs, plain_glyphs, "glyph quads shifted for inline box instead of copying stale text_quads");
 
@@ -499,11 +513,12 @@ fn live_text_with_inline_box_preserves_room_and_places_child_across_tabular_and_
             .padding(12.0)
             .gap(8.0)
             .child(
-                text("000.00  bar").key("tab-line").size(220.0, 24.0).font(tnum_style()).live_text(&s.tabular).inline(
-                    7,
-                    slot,
-                    chip("tab-chip", "u"),
-                ),
+                text("000.00  bar")
+                    .key("tab-line")
+                    .size(220.0, 24.0)
+                    .font(tnum_style())
+                    .live_text(&s.tabular)
+                    .inline(7, slot, chip("tab-chip", "u")),
             )
             .child(memo("trail-line", 1u64, {
                 let trailing = s.trailing.clone();
@@ -532,11 +547,14 @@ fn live_text_with_inline_box_preserves_room_and_places_child_across_tabular_and_
                     .live_text(&s.trunc)
                     .inline(3, slot, chip("trunc-chip", "Trunc Action")),
             )
-            .child(text("abcd").key("utf8-line").size(220.0, 24.0).font(body_style()).live_text(&s.utf8).inline(
-                1,
-                slot,
-                chip("utf8-chip", "c"),
-            ))
+            .child(
+                text("abcd")
+                    .key("utf8-line")
+                    .size(220.0, 24.0)
+                    .font(body_style())
+                    .live_text(&s.utf8)
+                    .inline(1, slot, chip("utf8-chip", "c")),
+            )
     }
 
     let state = State {
@@ -610,11 +628,7 @@ fn live_text_with_inline_box_preserves_room_and_places_child_across_tabular_and_
     assert_eq!(node_content(&rt, "tab-line"), "234.56  bar");
     let expected_tab_w = crate::text::measure_inline("234.56  bar", &[], &[(7, slot)], tnum_style(), None).0;
     let actual_tab_w = crate::text::text_width(layout_full_width(&rt, "tab-line"));
-    assert_eq!(
-        actual_tab_w.to_bits(),
-        expected_tab_w.to_bits(),
-        "tabular live_text + inline matches measure_inline to the bit"
-    );
+    assert_eq!(actual_tab_w.to_bits(), expected_tab_w.to_bits(), "tabular live_text + inline matches measure_inline to the bit");
     let tab_r1 = find_rect(&rt, "tab-chip").unwrap();
     assert!((tab_r1[2] - 32.0).abs() < 0.1 && tab_r1[0] > 12.0 + 30.0);
 
@@ -622,11 +636,7 @@ fn live_text_with_inline_box_preserves_room_and_places_child_across_tabular_and_
     assert_eq!(node_content(&rt, "trail-line"), "1000% ");
     let expected_trail_w = crate::text::measure_inline("1000% ", &[], &[(6, slot)], body_style(), None).0;
     let actual_trail_w = crate::text::text_width(layout_full_width(&rt, "trail-line"));
-    assert_eq!(
-        actual_trail_w.to_bits(),
-        expected_trail_w.to_bits(),
-        "trailing live_text + inline matches measure_inline to the bit"
-    );
+    assert_eq!(actual_trail_w.to_bits(), expected_trail_w.to_bits(), "trailing live_text + inline matches measure_inline to the bit");
     let trail_r1 = find_rect(&rt, "trail-chip").unwrap();
     assert!(trail_r1[0] > trail_r0[0] + 6.0, "trailing chip moved right as number grew: {trail_r0:?} -> {trail_r1:?}");
     let (cx, cy) = (trail_r1[0] + trail_r1[2] * 0.5, trail_r1[1] + trail_r1[3] * 0.5);
@@ -685,7 +695,11 @@ fn caret_browsing_steps_across_inline_box_child() {
 
     let shift = Mods { shift: true, ..Mods::default() };
     let caret_x = |rt: &Runtime<()>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cb-text")).and_then(|e| e.caret).map(|c| c[0])
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("cb-text"))
+            .and_then(|e| e.caret)
+            .map(|c| c[0])
     };
     let badge_r = find_rect(&rt, "cb-badge").expect("badge rect");
 
@@ -699,15 +713,16 @@ fn caret_browsing_steps_across_inline_box_child() {
     for expected in 1..=6usize {
         rt.key(key_ev(Key::Right, Mods::default()));
         rt.frame(0.0);
-        assert_eq!(rt.text_selection().map(|(_, r)| r), Some(expected..expected), "Right step reached byte {expected}",);
+        assert_eq!(
+            rt.text_selection().map(|(_, r)| r),
+            Some(expected..expected),
+            "Right step reached byte {expected}",
+        );
         let x = caret_x(&rt).expect("caret rect");
         if expected == 3 {
             assert!(x <= badge_r[0] + 1.5, "caret at byte 3 sits at or before box start: x={x} badge={badge_r:?}");
         } else if expected == 4 {
-            assert!(
-                x >= badge_r[0] + badge_r[2] - 1.5,
-                "caret at byte 4 jumped past the inline box: x={x} badge={badge_r:?}"
-            );
+            assert!(x >= badge_r[0] + badge_r[2] - 1.5, "caret at byte 4 jumped past the inline box: x={x} badge={badge_r:?}");
         }
     }
 

@@ -91,8 +91,9 @@ fn blur3(v: &[f32], radius: f32, wrap: bool) -> Vec<f32> {
     }
     let mut a = v.to_vec();
     let mut b = vec![0.0f32; v.len()];
-    let at =
-        |a: &[f32], i: i64| -> f32 { if wrap { a[i.rem_euclid(n) as usize] } else { a[i.clamp(0, n - 1) as usize] } };
+    let at = |a: &[f32], i: i64| -> f32 {
+        if wrap { a[i.rem_euclid(n) as usize] } else { a[i.clamp(0, n - 1) as usize] }
+    };
     for _ in 0..3 {
         let mut acc: f32 = (-r..=r).map(|k| at(&a, k)).sum();
         let inv = 1.0 / (2 * r + 1) as f32;
@@ -193,15 +194,7 @@ fn ghost_env(g: f32) -> f32 {
 /// Midpoint displacement. `pts` are the coarse points (pinned arc ends, or a loop); every level
 /// halves each segment and pushes the new midpoint sideways by `amp(level)` x gaussian. Levels
 /// below `memory` follow the channel seed (shared by re-strikes), finer ones the strike's own.
-fn mpd(
-    mut pts: Vec<f32>,
-    periodic: bool,
-    levels: u32,
-    amp: impl Fn(u32) -> f32,
-    channel: u32,
-    strike: u32,
-    memory: u32,
-) -> Vec<f32> {
+fn mpd(mut pts: Vec<f32>, periodic: bool, levels: u32, amp: impl Fn(u32) -> f32, channel: u32, strike: u32, memory: u32) -> Vec<f32> {
     for lv in 0..levels {
         let m = pts.len();
         let seg = if periodic { m } else { m - 1 };
@@ -275,40 +268,20 @@ pub(crate) fn arc_reach(p: &ElectricParams, l: f32) -> f32 {
 /// Arc and Border are lightning: a fractal (midpoint-displacement) bolt that strikes, holds,
 /// and re-strikes, mostly down the same channel. Strand 0 is the live strike; strands 1 and 2
 /// are the previous strikes' afterimages. Forks branch off at the strike and die away.
-pub(crate) fn electric(
-    p: &ElectricParams,
-    shape: Shape,
-    t: f32,
-    seed: u32,
-    reduced: bool,
-    data: &mut Vec<[f32; 4]>,
-) -> [f32; 4] {
+pub(crate) fn electric(p: &ElectricParams, shape: Shape, t: f32, seed: u32, reduced: bool, data: &mut Vec<[f32; 4]>) -> [f32; 4] {
     let first = data.len() as f32;
     let freq = p.frequency / 100.0;
     let strands = if p.zap.is_some() { 1 } else { p.strands.clamp(1, 3) as usize };
     let rate = if reduced { 0.0 } else { p.forks };
     let st = Strikes::new(if reduced || p.zap.is_some() { 0.0 } else { p.speed }, seed);
-    let (k, age, dur) =
-        if reduced && p.zap.is_none() { (0, 1.0, f32::INFINITY) } else { st.at(t - p.zap.unwrap_or(0.0)) };
+    let (k, age, dur) = if reduced && p.zap.is_none() { (0, 1.0, f32::INFINITY) } else { st.at(t - p.zap.unwrap_or(0.0)) };
     // When each strike began, on the layer clock (a zap is strike 0 only).
     let start = |ks: i32| match p.zap {
-        Some(t0) => {
-            if ks == 0 {
-                t0
-            } else {
-                f32::INFINITY
-            }
-        }
+        Some(t0) => if ks == 0 { t0 } else { f32::INFINITY },
         None => st.start(ks),
     };
     let still = reduced || st.period.is_infinite();
-    let noise = |j: usize| {
-        if reduced {
-            1.0
-        } else {
-            1.0 - p.flicker * 0.25 * (0.5 + 0.5 * gnoise(t * 14.0, j as f32 * 3.7, 0, seed.wrapping_add(17)))
-        }
-    };
+    let noise = |j: usize| if reduced { 1.0 } else { 1.0 - p.flicker * 0.25 * (0.5 + 0.5 * gnoise(t * 14.0, j as f32 * 3.7, 0, seed.wrapping_add(17))) };
     let bright = match p.zap {
         Some(_) => [zap_env(age, p.flicker, reduced, st.strike_seed(0)) * noise(0), 0.0, 0.0],
         None => [
@@ -329,15 +302,7 @@ pub(crate) fn electric(
             let levels = ((l * freq * 6.0).max(8.0).log2().ceil() as u32).clamp(3, 8);
             // Self-similar roughness: each halving keeps 2^-0.62 of the offset.
             let path = |ks: i32| {
-                let ctrl = mpd(
-                    vec![0.0, 0.0],
-                    false,
-                    levels,
-                    |lv| amp * 0.65 * 2f32.powf(-0.62 * lv as f32),
-                    st.channel(ks),
-                    st.strike_seed(ks),
-                    2,
-                );
+                let ctrl = mpd(vec![0.0, 0.0], false, levels, |lv| amp * 0.65 * 2f32.powf(-0.62 * lv as f32), st.channel(ks), st.strike_seed(ks), 2);
                 let mut v = vec![0.0f32; n];
                 resample(&ctrl, &mut v, false, amp * 2.0);
                 v
@@ -393,17 +358,8 @@ pub(crate) fn electric(
             let cells = ((total * freq).round() as usize).max(3);
             let path = |ks: i32| {
                 let ch = st.channel(ks);
-                let coarse: Vec<f32> =
-                    (0..cells).map(|i| p.amplitude * 0.7 * gauss3(hu(ch, i as u32 * 3 + 5))).collect();
-                let ctrl = mpd(
-                    coarse,
-                    true,
-                    3,
-                    |lv| p.amplitude * 0.7 * 2f32.powf(-0.62 * (lv + 1) as f32),
-                    ch,
-                    st.strike_seed(ks),
-                    1,
-                );
+                let coarse: Vec<f32> = (0..cells).map(|i| p.amplitude * 0.7 * gauss3(hu(ch, i as u32 * 3 + 5))).collect();
+                let ctrl = mpd(coarse, true, 3, |lv| p.amplitude * 0.7 * 2f32.powf(-0.62 * (lv + 1) as f32), ch, st.strike_seed(ks), 1);
                 let mut v = vec![0.0f32; n];
                 resample(&ctrl, &mut v, true, p.amplitude * 1.7);
                 v
@@ -521,14 +477,7 @@ pub(crate) const EMBER_DRAG: f32 = 2.4;
 /// Embers: two vec4 per live ember: (pos, streak), (size, temperature, 0, 0). Returns (first, count).
 /// Each is flung up out of the flame, slows under drag toward a buoyant drift, sways in the
 /// turbulence and cools (white -> orange -> red) until it vanishes.
-pub(crate) fn embers(
-    p: &FireParams,
-    rect: Rect,
-    radius: f32,
-    t: f32,
-    seed: u32,
-    data: &mut Vec<[f32; 4]>,
-) -> (f32, f32) {
+pub(crate) fn embers(p: &FireParams, rect: Rect, radius: f32, t: f32, seed: u32, data: &mut Vec<[f32; 4]>) -> (f32, f32) {
     let first = data.len() as f32;
     let mut count = 0;
     let life0 = p.ember_life.max(0.1);
@@ -589,14 +538,7 @@ fn star_scale(a: f32) -> f32 {
 /// A few four-point stars around the shape, each with its own size (mostly small, a few large),
 /// twinkle rate and spin. Continuous stars rest between appearances so only some are lit at once;
 /// a burst (`SparkleParams::burst`) pops every star once and flings it out a little.
-pub(crate) fn sparkles(
-    p: &SparkleParams,
-    rect: Rect,
-    t: f32,
-    seed: u32,
-    reduced: bool,
-    data: &mut Vec<[f32; 4]>,
-) -> (f32, f32) {
+pub(crate) fn sparkles(p: &SparkleParams, rect: Rect, t: f32, seed: u32, reduced: bool, data: &mut Vec<[f32; 4]>) -> (f32, f32) {
     let first = data.len() as f32;
     let mut count = 0;
     let (cx, cy, hw, hh) = (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, rect.w * 0.5, rect.h * 0.5);
@@ -765,12 +707,8 @@ pub(crate) fn blue_noise() -> &'static [[f32; 4]] {
                 }
             }
         };
-        let tightest = |on: &[bool], energy: &[f32]| {
-            (0..M).filter(|&i| on[i]).max_by(|&a, &b| energy[a].total_cmp(&energy[b])).unwrap()
-        };
-        let voidest = |on: &[bool], energy: &[f32]| {
-            (0..M).filter(|&i| !on[i]).min_by(|&a, &b| energy[a].total_cmp(&energy[b])).unwrap()
-        };
+        let tightest = |on: &[bool], energy: &[f32]| (0..M).filter(|&i| on[i]).max_by(|&a, &b| energy[a].total_cmp(&energy[b])).unwrap();
+        let voidest = |on: &[bool], energy: &[f32]| (0..M).filter(|&i| !on[i]).min_by(|&a, &b| energy[a].total_cmp(&energy[b])).unwrap();
         // Initial pattern: about a tenth of the pixels, from the shared hash.
         let mut ones = 0;
         for (i, o) in on.iter_mut().enumerate() {
@@ -779,8 +717,8 @@ pub(crate) fn blue_noise() -> &'static [[f32; 4]] {
                 ones += 1;
             }
         }
-        for i in 0..M {
-            if on[i] {
+        for (i, &lit) in on.iter().enumerate() {
+            if lit {
                 splat(&mut energy, i, 1.0);
             }
         }

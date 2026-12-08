@@ -36,8 +36,10 @@ impl Scene {
             }
             return;
         }
-        let parent = match spec.parent {
-            Some(p) => self.slot(p).unwrap_or_else(|| panic!("insert {id:?}: parent {p:?} isn't in the scene")) as u32,
+        // A parent removed since the app asked to insert: the node roots, as it would have on
+        // its own, rather than aborting the app for a stale id.
+        let parent = match spec.parent.and_then(|p| self.slot(p)) {
+            Some(i) => i as u32,
             None => NONE,
         };
         // A child rides an ancestor that is still mostly to come. Past half its entrance (and in
@@ -62,9 +64,7 @@ impl Scene {
         let rides_parent = {
             let mut a = parent;
             loop {
-                if a == NONE {
-                    break false;
-                }
+                if a == NONE { break false; }
                 match self.nodes[a as usize].presence {
                     Presence::Present { .. } if plain => a = self.nodes[a as usize].parent,
                     Presence::Present { .. } => break false,
@@ -76,7 +76,10 @@ impl Scene {
         let ins = spec.transition.insertion.kit_rules(false);
         // An entrance that changes nothing on screen (an identity insertion) has nothing to play.
         let animate = mount == Mount::Animated && !rides_parent && !ins.shows_nothing();
-        let entrance = Anim { delay: total_delay, ..base_enter };
+        let mut entrance = Anim { delay: total_delay, ..base_enter };
+        if !ins.is_opacity_only() {
+            entrance.preserve_reduced_easing = false;
+        }
         let mut generation = 0;
         let mut presence = Presence::LANDED;
         let acts = phase::step(&mut presence, &mut generation, PhaseEvent::Mount { ins, animate, entrance });
@@ -99,8 +102,12 @@ impl Scene {
             reveal: ins.reveal,
             path: None,
             ride_trailing: false,
+            ride_vertical: 0.0,
             tracks: [None; B],
-            dirty: true,
+            dirty: false,
+            paint_dirty: false,
+            cascades: false,
+            retiring: false,
             world: Rect::ZERO,
             origin: Vec2::ZERO,
             last: None,
@@ -121,21 +128,14 @@ impl Scene {
         let tail = if parent == NONE { self.root_tail } else { self.nodes[parent as usize].last_child };
         self.nodes[i as usize].prev_sibling = tail;
         if tail == NONE {
-            if parent == NONE {
-                self.root_head = i;
-            } else {
-                self.nodes[parent as usize].first_child = i;
-            }
+            if parent == NONE { self.root_head = i; } else { self.nodes[parent as usize].first_child = i; }
         } else {
             self.nodes[tail as usize].next_sibling = i;
         }
-        if parent == NONE {
-            self.root_tail = i;
-        } else {
-            self.nodes[parent as usize].last_child = i;
-        }
+        if parent == NONE { self.root_tail = i; } else { self.nodes[parent as usize].last_child = i; }
         self.index.insert(id.0, i);
         self.order_dirty = true;
+        self.mark_dirty(i as usize);
         self.apply(i as usize, acts);
     }
 
@@ -156,7 +156,11 @@ impl Scene {
     /// Call before [`insert`](Self::insert) / [`insert_delayed`](Self::insert_delayed) so the
     /// initial entrance uses `enter`, or on a present node so its next exit or revive uses them.
     /// An entrance or exit already running is left undisturbed. Reduce Motion continues to apply
-    /// to presence tracks as usual.
+    /// to presence tracks as usual; chain
+    /// [`AnimExt::preserve_reduced_easing`](crate::AnimExt::preserve_reduced_easing) on `enter` to
+    /// keep a monotonic tween easing on an opacity-only entrance (still capped at 0.18 s). Exits
+    /// and non-opacity-only entrances always reduce via
+    /// [`PropClass::reduce`](crate::PropClass::reduce).
     ///
     /// ```
     /// use rune_motion::{Curve, Easing, Mount, NodeId, NodeSpec, Rect, Scene, Transition};
@@ -211,7 +215,8 @@ impl Scene {
         }
         let p = self.presence_now(i);
         let rem = self.nodes[i].transition.removal.kit_rules(true);
-        let exit = self.exit_anim(i);
+        let mut exit = self.exit_anim(i);
+        exit.preserve_reduced_easing = false;
         let acts = self.nodes[i].phase_step(&mut self.exiting, PhaseEvent::Exit { p, rem, exit });
         self.apply(i, acts);
     }
@@ -258,7 +263,10 @@ impl Scene {
     fn revive(&mut self, i: usize) {
         let p = self.presence_now(i);
         let ins = self.nodes[i].transition.insertion.kit_rules(false);
-        let entrance = self.enter_anim(i);
+        let mut entrance = self.enter_anim(i);
+        if !ins.is_opacity_only() {
+            entrance.preserve_reduced_easing = false;
+        }
         let acts = self.nodes[i].phase_step(&mut self.exiting, PhaseEvent::Revive { p, ins, entrance });
         self.apply(i, acts);
     }
@@ -287,11 +295,12 @@ impl Scene {
                 }
                 Act::Ensure => self.ensure_prop(i, prop::PRESENCE),
                 Act::Run { target, anim } => self.track_animate(i, prop::PRESENCE, target, anim),
-                Act::Dirty => self.nodes[i].dirty = true,
+                Act::Dirty => self.mark_dirty(i),
                 Act::Anchor(a) => self.nodes[i].anchor = a,
                 Act::Reveal(r) => self.nodes[i].reveal = r,
                 Act::Retire => {
-                    if !self.to_remove.contains(&(i as u32)) {
+                    if !self.nodes[i].retiring {
+                        self.nodes[i].retiring = true;
                         self.to_remove.push(i as u32);
                     }
                 }
@@ -301,3 +310,7 @@ impl Scene {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "presence_tests.rs"]
+mod tests;

@@ -29,13 +29,9 @@ impl Drop for WaylandExitHost {
 impl AnyHost for WaylandExitHost {
     fn resumed(&mut self, _: &ActiveEventLoop) {}
     fn user_event(&mut self, _: &ActiveEventLoop, _: WakeEvent) {}
-    fn owns(&self, _: WindowId) -> bool {
-        false
-    }
+    fn owns(&self, _: WindowId) -> bool { false }
     fn window_event(&mut self, _: &ActiveEventLoop, _: WindowId, _: WindowEvent) {}
-    fn finished(&self) -> bool {
-        false
-    }
+    fn finished(&self) -> bool { false }
     fn vanish(&mut self) {
         self.events.borrow_mut().push(format!("{}:vanish", self.name));
     }
@@ -67,7 +63,7 @@ fn fast_exit_on_wayland_releases_all_host_surfaces_reaps_winit_shuts_down_global
         let events = events.clone();
         Box::new(move || events.borrow_mut().push("on_display_close".into()))
     }];
-    let mut quit_state = QuitState::Quitting(Hooks::Owed, After::Exit);
+    let mut quit_state = QuitState::Quitting { hooks: Hooks::Owed, after: After::Exit, reason: crate::QuitReason::User };
 
     let step = exiting_hosts(
         &mut hosts,
@@ -115,7 +111,9 @@ fn fast_exit_on_wayland_releases_all_host_surfaces_reaps_winit_shuts_down_global
 #[test]
 fn fast_exit_off_wayland_is_a_noop_and_keeps_surfaces_untouched() {
     let events = Rc::new(RefCell::new(Vec::new()));
-    let mut hosts: Vec<Option<Box<dyn AnyHost>>> = vec![Some(Box::new(WaylandExitHost::new("main", events.clone())))];
+    let mut hosts: Vec<Option<Box<dyn AnyHost>>> = vec![
+        Some(Box::new(WaylandExitHost::new("main", events.clone()))),
+    ];
 
     prepare_fast_exit_wayland_with(
         &mut hosts,

@@ -57,8 +57,7 @@ fn a_line_is_no_brighter_at_its_joints_under_its_head_or_round_a_corner() {
     let mut checked = 0;
     for op in &ops {
         let Op::Stroke { points, closed, .. } = op else { continue };
-        let longest =
-            points.windows(2).max_by(|a, b| dist(a[0], a[1]).total_cmp(&dist(b[0], b[1]))).expect("a segment");
+        let longest = points.windows(2).max_by(|a, b| dist(a[0], a[1]).total_cmp(&dist(b[0], b[1]))).expect("a segment");
         let body = at(lerp(longest[0], longest[1], 0.5));
         // Every joint, and an open line's ends, where it runs under its arrowhead.
         for &p in points.iter().skip(if *closed { 0 } else { 1 }) {
@@ -91,9 +90,7 @@ fn every_diagram_draws_its_ink_opaque_over_an_opaque_surface() {
             for op in &ops {
                 match op {
                     Op::Stroke { color, .. } => assert_eq!(color.a, 1.0, "a translucent stroke in {src:?}"),
-                    Op::Fill(points, color) if points.len() == 3 => {
-                        assert_eq!(color.a, 1.0, "a translucent arrowhead in {src:?}")
-                    }
+                    Op::Fill(points, color) if points.len() == 3 => assert_eq!(color.a, 1.0, "a translucent arrowhead in {src:?}"),
                     _ => {}
                 }
             }
@@ -112,13 +109,9 @@ fn ink_takes_the_colour_of_the_fills_beneath_it() {
     c.stroke(vec![[110.0, 50.0], [190.0, 50.0]], false, 1.0, ink);
     c.fill(vec![[150.0, 40.0], [160.0, 50.0], [150.0, 60.0]], ink);
     flatten(&mut c.ops, &mut [], surface);
-    let colors: Vec<Color> = c
-        .ops
-        .iter()
-        .map(|op| match op {
-            Op::Fill(_, c) | Op::Stroke { color: c, .. } => *c,
-        })
-        .collect();
+    let colors: Vec<Color> = c.ops.iter().map(|op| match op {
+        Op::Fill(_, c) | Op::Stroke { color: c, .. } => *c,
+    }).collect();
     assert_eq!(colors[0], tint, "an area keeps its alpha");
     assert_eq!(colors[1], over(ink, over(tint, surface)), "ink inside the tint");
     assert_eq!(colors[2], over(ink, surface), "ink on the surface");
@@ -129,8 +122,7 @@ fn ink_takes_the_colour_of_the_fills_beneath_it() {
 fn hover_traces_light_in_opaque_ink_too() {
     let paint = DiagramStyle::neutral(true);
     let Some(crate::Parsed { diagram: crate::Diagram::Flowchart(f), .. }) = crate::parse(FLOW) else { panic!() };
-    let mut c =
-        crate::graph::flowchart::draw_canvas(&f, &paint, Some((Hover::Edges, paint.text.alpha(0.9)))).expect("draws");
+    let mut c = crate::graph::flowchart::draw_canvas(&f, &paint, Some((Hover::Edges, paint.text.alpha(0.9)))).expect("draws");
     flatten(&mut c.ops, &mut c.traces, paint.surface);
     let strokes = c.traces.iter().flat_map(|t| &t.ops).filter_map(|op| match op {
         Op::Stroke { color, .. } => Some(color.a),

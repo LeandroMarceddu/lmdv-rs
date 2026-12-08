@@ -86,7 +86,10 @@ pub(crate) trait HostProbeSeam {
     fn dwm_composition_enabled(&mut self) -> Result<bool, String>;
     fn ensure_dispatcher_queue(&mut self) -> Result<(), String>;
     fn create_compositor(&mut self) -> Result<Self::Compositor, String>;
-    fn create_host_backdrop_brush(&mut self, compositor: &Self::Compositor) -> Result<Self::BackdropBrush, String>;
+    fn create_host_backdrop_brush(
+        &mut self,
+        compositor: &Self::Compositor,
+    ) -> Result<Self::BackdropBrush, String>;
     fn close_backdrop_brush(&mut self, brush: Self::BackdropBrush);
     fn close_compositor(&mut self, compositor: Self::Compositor);
 }
@@ -104,14 +107,19 @@ pub(crate) trait HostProbeSeam {
 pub(crate) fn probe_host_with<S: HostProbeSeam>(seam: &mut S) -> HostAvailability {
     let build = seam.windows_build();
     let Some(build_num) = build.filter(|&b| b >= MIN_HOST_BACKDROP_BUILD) else {
-        return HostAvailability::Unavailable { build, reason: HostUnavailableReason::UnsupportedBuild };
+        return HostAvailability::Unavailable {
+            build,
+            reason: HostUnavailableReason::UnsupportedBuild,
+        };
     };
     match seam.dwm_composition_enabled() {
         Ok(true) => {}
         Ok(false) => {
             return HostAvailability::Unavailable {
                 build: Some(build_num),
-                reason: HostUnavailableReason::DwmCompositionDisabled("DwmIsCompositionEnabled returned FALSE".into()),
+                reason: HostUnavailableReason::DwmCompositionDisabled(
+                    "DwmIsCompositionEnabled returned FALSE".into(),
+                ),
             };
         }
         Err(err) => {
@@ -215,10 +223,18 @@ impl<B> AcrylicBrushCache<B> {
 
     /// Evicts and closes the least-recently-used entries not satisfying `in_use` until the
     /// cache is back within its capacity bound.
-    pub(crate) fn evict_unused(&mut self, in_use: impl Fn(&AcrylicBrushKey) -> bool, mut close: impl FnMut(B)) {
+    pub(crate) fn evict_unused(
+        &mut self,
+        in_use: impl Fn(&AcrylicBrushKey) -> bool,
+        mut close: impl FnMut(B),
+    ) {
         while self.brushes.len() > self.max_entries {
-            let oldest =
-                self.brushes.iter().filter(|(k, _)| !in_use(k)).min_by_key(|(_, (_, stamp))| *stamp).map(|(k, _)| *k);
+            let oldest = self
+                .brushes
+                .iter()
+                .filter(|(k, _)| !in_use(k))
+                .min_by_key(|(_, (_, stamp))| *stamp)
+                .map(|(k, _)| *k);
             let Some(victim) = oldest else { break };
             if let Some((brush, _)) = self.brushes.remove(&victim) {
                 close(brush);
@@ -302,8 +318,12 @@ pub(crate) fn compile_acrylic_recipes_with<S: AcrylicFactorySeam>(
 /// Compiles all six `(SystemMaterial, dark)` Acrylic brushes without opening a window and closes
 /// every created COM object in reverse order even if a brush fails halfway through.
 #[cfg(test)]
-pub(crate) fn compile_all_acrylic_brushes_with<S: AcrylicFactorySeam>(seam: &mut S) -> Result<usize, String> {
-    let recipes: Vec<AcrylicRecipe> =
-        ALL_ACRYLIC_VARIANTS.iter().map(|&(material, dark)| AcrylicRecipe::for_material(material, dark)).collect();
+pub(crate) fn compile_all_acrylic_brushes_with<S: AcrylicFactorySeam>(
+    seam: &mut S,
+) -> Result<usize, String> {
+    let recipes: Vec<AcrylicRecipe> = ALL_ACRYLIC_VARIANTS
+        .iter()
+        .map(|&(material, dark)| AcrylicRecipe::for_material(material, dark))
+        .collect();
     compile_acrylic_recipes_with(seam, &recipes)
 }

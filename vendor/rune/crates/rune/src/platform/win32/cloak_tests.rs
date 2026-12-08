@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{Cloak, CloakEvent, CloakSeam};
 
@@ -16,12 +16,8 @@ struct FakeSeam {
 }
 
 impl FakeSeam {
-    fn ok() -> Self {
-        Self { allow_cloak: true, calls: Vec::new() }
-    }
-    fn deny_cloak() -> Self {
-        Self { allow_cloak: false, calls: Vec::new() }
-    }
+    fn ok() -> Self { Self { allow_cloak: true, calls: Vec::new() } }
+    fn deny_cloak() -> Self { Self { allow_cloak: false, calls: Vec::new() } }
 }
 
 impl CloakSeam for FakeSeam {
@@ -44,7 +40,7 @@ impl CloakSeam for FakeSeam {
 fn fullscreen_transition_cloak_disables_transitions_before_cloak_and_flushes_before_restoring() {
     let cloak = Cloak::default();
     let mut seam = FakeSeam::ok();
-    let t0 = Instant::now();
+    let t0 = crate::time::now();
     let deadline = t0 + Duration::from_millis(250);
 
     cloak.apply_with(CloakEvent::Hold { until: deadline, activate: false, suppress_transitions: true }, &mut seam);
@@ -65,13 +61,18 @@ fn fullscreen_transition_cloak_disables_transitions_before_cloak_and_flushes_bef
 fn failed_transition_cloak_restores_transitions_immediately_without_leaking() {
     let cloak = Cloak::default();
     let mut seam = FakeSeam::deny_cloak();
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = crate::time::now() + Duration::from_millis(250);
 
     cloak.apply_with(CloakEvent::Hold { until: deadline, activate: true, suppress_transitions: true }, &mut seam);
     assert!(!cloak.held());
     assert_eq!(
         seam.calls,
-        vec![Call::TransitionsDisabled(true), Call::Cloak(true), Call::TransitionsDisabled(false), Call::Activate,],
+        vec![
+            Call::TransitionsDisabled(true),
+            Call::Cloak(true),
+            Call::TransitionsDisabled(false),
+            Call::Activate,
+        ],
     );
 }
 
@@ -79,7 +80,7 @@ fn failed_transition_cloak_restores_transitions_immediately_without_leaking() {
 fn ordinary_launch_cloak_never_touches_transitions_or_dwm_flush() {
     let cloak = Cloak::default();
     let mut seam = FakeSeam::ok();
-    let deadline = Instant::now() + Duration::from_millis(250);
+    let deadline = crate::time::now() + Duration::from_millis(250);
 
     cloak.apply_with(CloakEvent::Hold { until: deadline, activate: true, suppress_transitions: false }, &mut seam);
     cloak.apply_with(CloakEvent::Lift, &mut seam);
@@ -88,7 +89,7 @@ fn ordinary_launch_cloak_never_touches_transitions_or_dwm_flush() {
 
 #[test]
 fn upgrading_existing_cloak_to_suppress_transitions_and_timing_out_or_hiding_restores_transitions() {
-    let t0 = Instant::now();
+    let t0 = crate::time::now();
     let d1 = t0 + Duration::from_millis(100);
     let d2 = t0 + Duration::from_millis(200);
 
@@ -130,4 +131,32 @@ fn cloak_size_matches_blocks_stale_pre_resize_frames_and_accepts_resized_or_clam
     // Zero inner size (minimized) or texture-limit-clamped size never stalls uncloaking.
     assert!(Cloak::size_matches((620, 640), (0, 0), 16384));
     assert!(Cloak::size_matches((620, 640), (20000, 1080), 16384));
+}
+
+#[test]
+fn lifting_cloak_while_concealed_transitions_to_lifted_without_uncloaking_or_activating() {
+    let cloak = Cloak::default();
+    let mut seam = FakeSeam::ok();
+    let t0 = crate::time::now();
+    let deadline = t0 + Duration::from_millis(250);
+
+    cloak.apply_with(CloakEvent::Hold { until: deadline, activate: true, suppress_transitions: true }, &mut seam);
+    assert!(cloak.held());
+    seam.calls.clear();
+
+    // Lifting while user-concealed clears Cloak's held state and restores DWM transitions,
+    // but must NOT uncloak DWM or activate the concealed window.
+    cloak.apply_with_concealed(CloakEvent::Lift, true, &mut seam);
+    assert!(!cloak.held());
+    assert_eq!(cloak.deadline(), None);
+    assert_eq!(seam.calls, vec![Call::DwmFlush, Call::TransitionsDisabled(false)]);
+
+    // Deadline expiry while concealed behaves the same way.
+    seam.calls.clear();
+    cloak.apply_with(CloakEvent::Hold { until: deadline, activate: true, suppress_transitions: false }, &mut seam);
+    seam.calls.clear();
+    cloak.apply_with_concealed(CloakEvent::Tick { now: deadline }, true, &mut seam);
+    assert!(!cloak.held());
+    assert_eq!(cloak.deadline(), None);
+    assert!(seam.calls.is_empty());
 }

@@ -8,9 +8,8 @@
 //! lie strictly between them.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::walk_support::{self, Prefixes, Walker};
 use super::*;
 use crate::runtime::selectable::Unit;
 use crate::runtime::selectable::phase::Phase;
@@ -26,30 +25,18 @@ const LEN: usize = 6;
 /// `CLICK_SLOP`, as the reference transcribes it.
 const SLOP: f32 = 4.0;
 
-fn content(row: usize) -> String {
-    format!("row {row:02}")
-}
+fn content(row: usize) -> String { format!("row {row:02}") }
 
-fn path(row: usize) -> String {
-    format!("{LIST}/r{row}")
-}
+fn path(row: usize) -> String { format!("{LIST}/r{row}") }
 
-fn row_of(path: &str) -> usize {
-    path.rsplit_once("/r").and_then(|(_, r)| r.parse().ok()).expect("a row path")
-}
+fn row_of(path: &str) -> usize { path.rsplit_once("/r").and_then(|(_, r)| r.parse().ok()).expect("a row path") }
 
 /// The top line of the viewport at its start, or its bottom line past the end.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Spot {
-    HiStart,
-    LoEnd,
-}
+enum Spot { HiStart, LoEnd }
 
 fn point(spot: Spot) -> (f32, f32) {
-    match spot {
-        Spot::HiStart => (2.0, 20.0),
-        Spot::LoEnd => (296.0, 100.0),
-    }
+    match spot { Spot::HiStart => (2.0, 20.0), Spot::LoEnd => (296.0, 100.0) }
 }
 
 /// The row under `spot`, with the list scrolled to its top or its end, and the byte a press
@@ -64,28 +51,11 @@ fn under(spot: Spot, top: bool) -> (usize, usize) {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Letter {
-    Press(Spot),
-    Drag(Spot),
-    Up,
-    Lost,
-    Down,
-    Top,
-    SelectAll,
-    Clear,
-}
+enum Letter { Press(Spot), Drag(Spot), Up, Lost, Down, Top, SelectAll, Clear }
 
 const ALPHABET: [Letter; 10] = [
-    Letter::Press(Spot::HiStart),
-    Letter::Press(Spot::LoEnd),
-    Letter::Drag(Spot::HiStart),
-    Letter::Drag(Spot::LoEnd),
-    Letter::Up,
-    Letter::Lost,
-    Letter::Down,
-    Letter::Top,
-    Letter::SelectAll,
-    Letter::Clear,
+    Letter::Press(Spot::HiStart), Letter::Press(Spot::LoEnd), Letter::Drag(Spot::HiStart), Letter::Drag(Spot::LoEnd),
+    Letter::Up, Letter::Lost, Letter::Down, Letter::Top, Letter::SelectAll, Letter::Clear,
 ];
 
 fn view(_: &(), _: &mut Cx<()>) -> El {
@@ -102,11 +72,7 @@ fn view(_: &(), _: &mut Cx<()>) -> El {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum U {
-    Char,
-    Word,
-    Paragraph,
-}
+enum U { Char, Word, Paragraph }
 
 /// `unit_at` on "row NN".
 fn unit_at(i: usize, unit: U) -> (usize, usize) {
@@ -114,11 +80,7 @@ fn unit_at(i: usize, unit: U) -> (usize, usize) {
     match unit {
         U::Char => (i, i),
         U::Paragraph => (0, LEN),
-        U::Word => match i {
-            0..=2 => (0, 3),
-            3 => (3, 4),
-            _ => (4, LEN),
-        },
+        U::Word => match i { 0..=2 => (0, 3), 3 => (3, 4), _ => (4, LEN) },
     }
 }
 
@@ -149,27 +111,13 @@ struct Dev {
 
 impl Dev {
     fn new() -> Self {
-        Self {
-            path: None,
-            content: String::new(),
-            anchor: 0,
-            focus: 0,
-            far: None,
-            unit: U::Char,
-            origin: (0, 0),
-            dragging: false,
-            presses: None,
-        }
+        Self { path: None, content: String::new(), anchor: 0, focus: 0, far: None, unit: U::Char, origin: (0, 0), dragging: false, presses: None }
     }
 
     /// `PressRun::press` with the clock standing still.
     fn press_count(&mut self, path: &str, point: (f32, f32)) -> u32 {
         match &mut self.presses {
-            Some(last)
-                if last.path == path
-                    && (point.0 - last.point.0).abs() <= SLOP
-                    && (point.1 - last.point.1).abs() <= SLOP =>
-            {
+            Some(last) if last.path == path && (point.0 - last.point.0).abs() <= SLOP && (point.1 - last.point.1).abs() <= SLOP => {
                 last.point = point;
                 last.count += 1;
                 last.count
@@ -191,11 +139,7 @@ impl Dev {
     fn down(&mut self, spot: Spot, top: bool) {
         let (row, at) = under(spot, top);
         let clicks = self.press_count(&path(row), point(spot)).min(3);
-        let unit = match clicks {
-            1 => U::Char,
-            2 => U::Word,
-            _ => U::Paragraph,
-        };
+        let unit = match clicks { 1 => U::Char, 2 => U::Word, _ => U::Paragraph };
         let origin = unit_at(at, unit);
         // On Windows a double-click on "row" takes the space after it (`selectable::with_trailing_space`).
         let origin = if cfg!(target_os = "windows") && unit == U::Word && origin == (0, 3) { (0, 4) } else { origin };
@@ -209,26 +153,13 @@ impl Dev {
 
     /// `selection_drag`: the group reaches the row the pointer is over.
     fn drag(&mut self, spot: Spot, top: bool) {
-        if !self.dragging {
-            return;
-        }
-        let Some(h) = self.path.as_deref().map(row_of) else {
-            self.clear();
-            return;
-        };
+        if !self.dragging { return; }
+        let Some(h) = self.path.as_deref().map(row_of) else { self.clear(); return };
         let (j, at) = under(spot, top);
         let at = unit_at(at, self.unit);
-        let (anchor, focus) = if j == h {
-            extend(self.origin, at)
-        } else if j > h {
-            (self.origin.0, at.1)
-        } else {
-            (self.origin.1, at.0)
-        };
+        let (anchor, focus) = if j == h { extend(self.origin, at) } else if j > h { (self.origin.0, at.1) } else { (self.origin.1, at.0) };
         let same_far = if j == h { self.far.is_none() } else { self.far.as_ref().is_some_and(|(p, _)| *p == path(j)) };
-        if (self.anchor, self.focus) == (anchor, focus) && same_far {
-            return;
-        }
+        if (self.anchor, self.focus) == (anchor, focus) && same_far { return; }
         (self.anchor, self.focus) = (anchor, focus);
         if j == h {
             self.far = None;
@@ -240,8 +171,7 @@ impl Dev {
     /// `selection_key`'s Cmd+A: the group is the list, so it selects every row.
     fn select_all(&mut self) {
         let far = (path(ROWS - 1), content(ROWS - 1));
-        (self.path, self.content, self.anchor, self.focus, self.origin, self.unit) =
-            (Some(path(0)), content(0), 0, LEN, (0, 0), U::Char);
+        (self.path, self.content, self.anchor, self.focus, self.origin, self.unit) = (Some(path(0)), content(0), 0, LEN, (0, 0), U::Char);
         self.far = Some(far);
         self.dragging = false;
     }
@@ -285,9 +215,7 @@ impl Walk {
 
     fn settle(&mut self) {
         for _ in 0..60 {
-            if !self.rt.frame(1.0 / 60.0) {
-                break;
-            }
+            if !self.rt.frame(1.0 / 60.0) { break; }
         }
         self.rt.clock = 0.0;
     }
@@ -303,9 +231,7 @@ impl Walk {
         self.rt.edit.selectable = Default::default();
         self.rt.sync_selection_pins();
         self.rt.frame.queue.retain(|_| false);
-        if !self.top {
-            self.scroll(true);
-        }
+        if !self.top { self.scroll(true); }
         self.rt.clock = 0.0;
         self.dev = Dev::new();
         self.at = Spot::HiStart;
@@ -355,43 +281,27 @@ impl Walk {
         let dev = &self.dev;
         match (&self.rt.edit.selectable.phase, &dev.path) {
             (Phase::Empty, None) if !dev.dragging && self.rt.edit.selectable.mounted_between.is_empty() => {}
-            (
-                phase @ (Phase::Placed(sel) | Phase::Keyboard(sel) | Phase::Dragging { selection: sel, .. }),
-                Some(path),
-            ) => {
+            (phase @ (Phase::Placed(sel) | Phase::Keyboard(sel) | Phase::Dragging { selection: sel, .. }), Some(path)) => {
                 let unit = match phase {
-                    Phase::Dragging { unit, .. } => Some(match unit {
-                        Unit::Char => U::Char,
-                        Unit::Word => U::Word,
-                        Unit::Paragraph => U::Paragraph,
-                    }),
+                    Phase::Dragging { unit, .. } => Some(match unit { Unit::Char => U::Char, Unit::Word => U::Word, Unit::Paragraph => U::Paragraph }),
                     _ => None,
                 };
                 let far = sel.far.as_ref().map(|f| (f.path.clone(), f.content.clone()));
                 let ours = (&sel.path, &sel.content, sel.anchor, sel.focus, sel.origin, &far, unit);
-                let theirs =
-                    (path, &dev.content, dev.anchor, dev.focus, dev.origin, &dev.far, dev.dragging.then_some(dev.unit));
-                if ours != theirs {
-                    return Err(format!("after {letter:?}: {ours:?}, dev {theirs:?}"));
-                }
+                let theirs = (path, &dev.content, dev.anchor, dev.focus, dev.origin, &dev.far, dev.dragging.then_some(dev.unit));
+                if ours != theirs { return Err(format!("after {letter:?}: {ours:?}, dev {theirs:?}")); }
                 // `sync_selection_pins` names the rows of both ends, at their offsets.
                 let end = |e: &Option<crate::runtime::selectable::virtual_selection::VirtualEnd>| {
-                    e.as_ref()
-                        .map(|e| (e.list_path.clone(), e.row_key.clone(), e.row_index, e.rel_path.clone(), e.offset))
+                    e.as_ref().map(|e| (e.list_path.clone(), e.row_key.clone(), e.row_index, e.rel_path.clone(), e.offset))
                 };
-                let row = |p: &str| {
-                    let r = row_of(p);
-                    (LIST.to_owned(), format!("r{r}"), r, String::new())
-                };
+                let row = |p: &str| { let r = row_of(p); (LIST.to_owned(), format!("r{r}"), r, String::new()) };
                 let (r, k, i, rel) = row(path);
                 if end(&sel.anchor_end) != Some((r, k, i, rel, dev.anchor)) {
                     return Err(format!("after {letter:?}: anchor end {:?}", sel.anchor_end));
                 }
                 if let (Some(far), Some((fp, _))) = (&sel.far, &dev.far) {
                     let (r, k, i, rel) = row(fp);
-                    if end(&far.end) != Some((r, k, i, rel, dev.focus)) {
-                        return Err(format!("after {letter:?}: focus end {:?}", far.end));
-                    }
+                    if end(&far.end) != Some((r, k, i, rel, dev.focus)) { return Err(format!("after {letter:?}: focus end {:?}", far.end)); }
                 }
                 let (h, f) = (row_of(path), dev.far.as_ref().map_or(row_of(path), |(p, _)| row_of(p)));
                 let between: HashSet<String> = (h.min(f) + 1..h.max(f)).map(|r| format!("r{r}")).collect();
@@ -400,74 +310,34 @@ impl Walk {
                 }
             }
             (phase, _) => {
-                let phase = match phase {
-                    Phase::Empty => "empty",
-                    Phase::Placed(_) => "placed",
-                    Phase::Keyboard(_) => "keyboard",
-                    Phase::Armed { .. } => "armed",
-                    Phase::Dragging { .. } => "dragging",
-                };
+                let phase = match phase { Phase::Empty => "empty", Phase::Placed(_) => "placed", Phase::Keyboard(_) => "keyboard", Phase::Armed { .. } => "armed", Phase::Dragging { .. } => "dragging" };
                 return Err(format!("after {letter:?}: {phase}, dev path {:?} dragging {}", dev.path, dev.dragging));
             }
         }
         let ours = self.rt.text_selection().map(|(p, r)| (p.to_owned(), r));
         let theirs = dev.text_selection();
-        if ours != theirs {
-            return Err(format!("after {letter:?}: text_selection {ours:?}, dev {theirs:?}"));
-        }
+        if ours != theirs { return Err(format!("after {letter:?}: text_selection {ours:?}, dev {theirs:?}")); }
         Ok(())
     }
 }
 
-fn visit(walk: &mut Walk, sequence: &mut Vec<Letter>, ran: &mut usize, failure: &mut Option<String>) {
-    if failure.is_some() {
-        return;
+/// Every sequence starts from `reset`, which checks nothing about what the last one left, so
+/// the full-length sequences check every shorter one on the way.
+impl Walker for Walk {
+    type Seed = ();
+    type Letter = Letter;
+
+    fn start(&mut self, (): ()) -> Result<(), String> {
+        self.reset();
+        Ok(())
     }
-    *ran += 1;
-    walk.reset();
-    for &letter in sequence.iter() {
-        if let Err(why) = walk.play(letter) {
-            *failure = Some(format!("{sequence:?}: {why}"));
-            return;
-        }
-    }
-    if sequence.len() == LENGTH {
-        return;
-    }
-    for letter in ALPHABET {
-        sequence.push(letter);
-        visit(walk, sequence, ran, failure);
-        sequence.pop();
-    }
+
+    fn step(&mut self, letter: Letter) -> Result<(), String> { self.play(letter) }
 }
 
 #[test]
 fn every_short_sequence_over_virtual_rows_leaves_what_dev_left() {
-    let next = AtomicUsize::new(0);
-    let results = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                let mut walk = Walk::new();
-                let (mut ran, mut failure) = (0, None);
-                while let Some(&letter) = ALPHABET.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    visit(&mut walk, &mut vec![letter], &mut ran, &mut failure);
-                }
-                results.lock().unwrap().push((ran, failure));
-            });
-        }
-    });
-    let mut total = 0;
-    let mut failures = Vec::new();
-    for (ran, failure) in results.into_inner().unwrap() {
-        total += ran;
-        failures.extend(failure);
-    }
-    println!("{total} sequences up to length {LENGTH}");
-    assert!(failures.is_empty(), "sequences differ from dev: {failures:#?}");
-    let expected: usize = (1..=LENGTH as u32).map(|n| ALPHABET.len().pow(n)).sum();
-    assert_eq!(total, expected, "every sequence ran");
+    walk_support::walk_all(Walk::new, &[()], &ALPHABET, LENGTH, Prefixes::Covered);
 }
 
 /// The facts the reference takes as constants: the row under each spot at either end of the
@@ -478,9 +348,7 @@ fn the_virtual_reference_knows_which_row_each_spot_is_on() {
     for top in [true, false] {
         for spot in [Spot::HiStart, Spot::LoEnd] {
             walk.reset();
-            if !top {
-                walk.scroll(false);
-            }
+            if !top { walk.scroll(false); }
             let (x, y) = point(spot);
             walk.rt.pointer_down(x, y);
             let (row, at) = under(spot, top);
@@ -490,11 +358,7 @@ fn the_virtual_reference_knows_which_row_each_spot_is_on() {
     walk.reset();
     assert!(walk.rt.commit.virtuals[LIST].range.contains(&0));
     walk.scroll(false);
-    assert!(
-        !walk.rt.commit.virtuals[LIST].range.contains(&0) && !walk.rt.commit.virtuals[LIST].range.contains(&2),
-        "{:?}",
-        walk.rt.commit.virtuals[LIST].range
-    );
+    assert!(!walk.rt.commit.virtuals[LIST].range.contains(&0) && !walk.rt.commit.virtuals[LIST].range.contains(&2), "{:?}", walk.rt.commit.virtuals[LIST].range);
     walk.scroll(true);
     assert!(!walk.rt.commit.virtuals[LIST].range.contains(&(ROWS - 1)), "{:?}", walk.rt.commit.virtuals[LIST].range);
 }
@@ -505,20 +369,11 @@ fn the_virtual_reference_knows_which_row_each_spot_is_on() {
 fn a_repeated_drag_across_virtual_rows_keeps_the_mounted_row_map() {
     let mut walk = Walk::new();
     let capacity = |walk: &Walk| walk.rt.edit.selectable.mounted_between.capacity();
-    for letter in [Letter::Press(Spot::HiStart), Letter::Drag(Spot::LoEnd), Letter::Up] {
-        walk.play(letter).unwrap();
-    }
+    for letter in [Letter::Press(Spot::HiStart), Letter::Drag(Spot::LoEnd), Letter::Up] { walk.play(letter).unwrap(); }
     assert!(walk.rt.edit.selectable.mounted_between.contains_key("r1"), "row 1 lies between rows 0 and 2");
     let warm = capacity(&walk);
     assert!(warm > 0);
-    for letter in [
-        Letter::Press(Spot::HiStart),
-        Letter::Drag(Spot::LoEnd),
-        Letter::Up,
-        Letter::Clear,
-        Letter::Press(Spot::HiStart),
-        Letter::Drag(Spot::LoEnd),
-    ] {
+    for letter in [Letter::Press(Spot::HiStart), Letter::Drag(Spot::LoEnd), Letter::Up, Letter::Clear, Letter::Press(Spot::HiStart), Letter::Drag(Spot::LoEnd)] {
         walk.play(letter).unwrap();
         assert_eq!(capacity(&walk), warm, "after {letter:?}");
     }

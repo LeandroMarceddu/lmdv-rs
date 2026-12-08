@@ -149,7 +149,7 @@ impl Path {
     }
 
     /// Returns an iterator over path's segments.
-    pub fn segments(&self) -> PathSegmentsIter {
+    pub fn segments(&self) -> PathSegmentsIter<'_> {
         PathSegmentsIter {
             path: self,
             verb_index: 0,
@@ -187,20 +187,27 @@ impl core::fmt::Debug for Path {
             match segment {
                 PathSegment::MoveTo(p) => s.write_fmt(format_args!("M {} {} ", p.x, p.y))?,
                 PathSegment::LineTo(p) => s.write_fmt(format_args!("L {} {} ", p.x, p.y))?,
-                PathSegment::QuadTo(p0, p1) => s.write_fmt(format_args!("Q {} {} {} {} ", p0.x, p0.y, p1.x, p1.y))?,
-                PathSegment::CubicTo(p0, p1, p2) => {
-                    s.write_fmt(format_args!("C {} {} {} {} {} {} ", p0.x, p0.y, p1.x, p1.y, p2.x, p2.y))?
+                PathSegment::QuadTo(p0, p1) => {
+                    s.write_fmt(format_args!("Q {} {} {} {} ", p0.x, p0.y, p1.x, p1.y))?
                 }
-                PathSegment::ConicTo(p0, p1, w) => {
-                    s.write_fmt(format_args!("K {} {} {} {} {} ", p0.x, p0.y, p1.x, p1.y, w))?
-                }
+                PathSegment::CubicTo(p0, p1, p2) => s.write_fmt(format_args!(
+                    "C {} {} {} {} {} {} ",
+                    p0.x, p0.y, p1.x, p1.y, p2.x, p2.y
+                ))?,
+                PathSegment::ConicTo(p0, p1, w) => s.write_fmt(format_args!(
+                    "K {} {} {} {} {} ",
+                    p0.x, p0.y, p1.x, p1.y, w
+                ))?,
                 PathSegment::Close => s.write_fmt(format_args!("Z "))?,
             }
         }
 
         s.pop(); // ' '
 
-        f.debug_struct("Path").field("segments", &s).field("bounds", &self.bounds).finish()
+        f.debug_struct("Path")
+            .field("segments", &s)
+            .field("bounds", &self.bounds)
+            .finish()
     }
 }
 
@@ -221,7 +228,13 @@ fn compute_quad_extremas(p0: Point, p1: Point, p2: Point, extremas: &mut [Point;
     extrema_idx + 1
 }
 
-fn compute_cubic_extremas(p0: Point, p1: Point, p2: Point, p3: Point, extremas: &mut [Point; 5]) -> usize {
+fn compute_cubic_extremas(
+    p0: Point,
+    p1: Point,
+    p2: Point,
+    p3: Point,
+    extremas: &mut [Point; 5],
+) -> usize {
     use crate::path_geometry;
 
     let mut ts0 = path_geometry::new_t_values();
@@ -361,7 +374,10 @@ impl<'a> Iterator for PathSegmentsIter<'a> {
                 PathVerb::Quad => {
                     self.points_index += 2;
                     self.last_point = self.path.points[self.points_index - 1];
-                    Some(PathSegment::QuadTo(self.path.points[self.points_index - 2], self.last_point))
+                    Some(PathSegment::QuadTo(
+                        self.path.points[self.points_index - 2],
+                        self.last_point,
+                    ))
                 }
                 PathVerb::Cubic => {
                     self.points_index += 3;

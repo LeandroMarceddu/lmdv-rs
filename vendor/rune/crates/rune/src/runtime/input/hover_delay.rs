@@ -51,9 +51,7 @@ pub(in crate::runtime) fn step(state: &mut Option<Delayed>, event: Event) -> Eff
                 return Effects::none();
             }
             // Already waiting to report `want`.
-            if matches!(state, Some(EnterDue { .. } | LeaveDue { .. })) {
-                return Effects::none();
-            }
+            if matches!(state, Some(EnterDue { .. } | LeaveDue { .. })) { return Effects::none(); }
             let d = f64::from(delay[if want { 0 } else { 1 }]);
             if d <= 0.0 {
                 *state = want.then_some(Shown);
@@ -75,9 +73,7 @@ pub(in crate::runtime) fn step(state: &mut Option<Delayed>, event: Event) -> Eff
             _ => Effects::none(),
         },
         Event::Pressed => {
-            if matches!(state, Some(EnterDue { .. })) {
-                *state = None;
-            }
+            if matches!(state, Some(EnterDue { .. })) { *state = None; }
             Effects::none()
         }
         Event::Ended => {
@@ -94,22 +90,16 @@ pub(in crate::runtime) fn step(state: &mut Option<Delayed>, event: Event) -> Eff
 pub(in crate::runtime) struct HoverDelays(Vec<(String, Delayed)>);
 
 impl HoverDelays {
-    pub(in crate::runtime) fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
+    pub(in crate::runtime) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub(in crate::runtime) fn paths(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(|(p, _)| p.as_str())
-    }
+    pub(in crate::runtime) fn paths(&self) -> impl Iterator<Item = &str> { self.0.iter().map(|(p, _)| p.as_str()) }
 
     /// Some wait is running.
     pub(in crate::runtime) fn waiting(&self) -> bool {
         self.0.iter().any(|(_, d)| matches!(d, Delayed::EnterDue { .. } | Delayed::LeaveDue { .. }))
     }
 
-    pub(in crate::runtime) fn clear(&mut self) {
-        self.0.clear();
-    }
+    pub(in crate::runtime) fn clear(&mut self) { self.0.clear(); }
 
     /// Drops `path`'s report unheard. Returns whether it had heard the enter.
     pub(in crate::runtime) fn forget(&mut self, path: &str) -> bool {
@@ -126,9 +116,7 @@ impl HoverDelays {
             (Some(i), Some(s)) if self.0[i].1 == s => {}
             (Some(i), s) => {
                 let (path, _) = self.0.remove(i);
-                if let Some(s) = s {
-                    self.0.push((path, s));
-                }
+                if let Some(s) = s { self.0.push((path, s)); }
             }
             (None, Some(s)) => self.0.push((path.to_owned(), s)),
             (None, None) => {}
@@ -152,13 +140,9 @@ impl capture::PointerState {
 
     /// Reports the delayed hover changes due by `now`.
     pub(super) fn fire_hover_delays(&mut self, now: f64, queue: &mut ActionQueue) {
-        if !self.hover_delays.waiting() {
-            return;
-        }
+        if !self.hover_delays.waiting() { return; }
         let paths: Vec<String> = self.hover_delays.paths().map(str::to_owned).collect();
-        for path in paths {
-            let _ = self.step_hover_delay(&path, Event::Due { now }, queue);
-        }
+        for path in paths { let _ = self.step_hover_delay(&path, Event::Due { now }, queue); }
     }
 
     /// A press stops the waits to report an enter.
@@ -168,10 +152,7 @@ impl capture::PointerState {
             let mut state = Some(*d);
             let _ = step(&mut state, Event::Pressed);
             match state {
-                Some(next) => {
-                    *d = next;
-                    true
-                }
+                Some(next) => { *d = next; true }
                 None => false,
             }
         });
@@ -180,9 +161,7 @@ impl capture::PointerState {
     /// The window lost focus: every shown hover hears its leave, and the waits stop.
     pub(super) fn end_hover_delays(&mut self, queue: &mut ActionQueue) {
         let paths: Vec<String> = self.hover_delays.paths().map(str::to_owned).collect();
-        for path in paths {
-            let _ = self.step_hover_delay(&path, Event::Ended, queue);
-        }
+        for path in paths { let _ = self.step_hover_delay(&path, Event::Ended, queue); }
     }
 }
 
@@ -190,13 +169,7 @@ impl RuntimeCore {
     /// Starts or drops the waits of `hover_delays` elements whose inside changed.
     pub(in crate::runtime) fn settle_hover_delays(&mut self) {
         let mut paths: Vec<String> = self.pointer.hover_delays.paths().map(str::to_owned).collect();
-        paths.extend(
-            self.pointer
-                .hover_within
-                .iter()
-                .filter(|p| self.node(p).is_some_and(|n| n.handlers.hover_delay != [0.0; 2]))
-                .cloned(),
-        );
+        paths.extend(self.pointer.hover_within.iter().filter(|p| self.node(p).is_some_and(|n| n.handlers.hover_delay != [0.0; 2])).cloned());
         paths.sort();
         paths.dedup();
         let now = self.now_clock();
@@ -207,9 +180,7 @@ impl RuntimeCore {
             // Gone or on its way out: a shown hover hears its leave now, a pending enter just
             // stops waiting.
             let event = match self.node(&path).map(|n| n.handlers.hover_delay) {
-                Some(delay) => {
-                    Event::Settle { inside: self.pointer.hover_within.contains(&path), may_enter, delay, now }
-                }
+                Some(delay) => Event::Settle { inside: self.pointer.hover_within.contains(&path), may_enter, delay, now },
                 None => Event::Ended,
             };
             if let Some(due) = self.pointer.step_hover_delay(&path, event, &mut self.frame.queue) {

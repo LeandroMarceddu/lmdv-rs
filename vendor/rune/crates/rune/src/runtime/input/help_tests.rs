@@ -1,32 +1,21 @@
-use super::{Runtime, subtract};
 use crate::{Cx, El, Env, el, row};
+use super::{Runtime, subtract};
 
 #[derive(Default)]
-struct S {
-    modal: bool,
-    cover: bool,
-}
+struct S { modal: bool, cover: bool }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let mut root = el()
-        .w_full()
-        .h_full()
+    let mut root = el().w_full().h_full()
         .child(el().key("copy").size(40.0, 20.0).pin(Some(20.0), Some(20.0), None, None).help("Copy"))
         .child(el().key("low").size(40.0, 20.0).pin(Some(20.0), Some(200.0), None, None).help("Low"));
     if s.cover {
         // A popover drawn over the right half of "copy".
-        root = root
-            .child(el().key("pop").size(100.0, 60.0).pin(Some(40.0), Some(10.0), None, None).on_press(|_: &mut S| {}));
+        root = root.child(el().key("pop").size(100.0, 60.0).pin(Some(40.0), Some(10.0), None, None).on_press(|_: &mut S| {}));
     }
     if s.modal {
-        root = root.child(
-            row()
-                .key("sheet")
-                .size(80.0, 40.0)
-                .pin(Some(200.0), Some(200.0), None, None)
-                .modal(false, |_: &mut S| {})
-                .child(el().key("inside").size(30.0, 20.0).help("Inside")),
-        );
+        root = root.child(row().key("sheet").size(80.0, 40.0).pin(Some(200.0), Some(200.0), None, None)
+            .modal(false, |_: &mut S| {})
+            .child(el().key("inside").size(30.0, 20.0).help("Inside")));
     }
     root
 }
@@ -38,9 +27,7 @@ fn runtime(s: S, native: bool) -> Runtime<S> {
     rt
 }
 
-fn texts(rt: &Runtime<S>) -> Vec<&str> {
-    rt.help_regions().iter().map(|(_, t)| t.as_str()).collect()
-}
+fn texts(rt: &Runtime<S>) -> Vec<&str> { rt.help_regions().iter().map(|(_, t)| t.as_str()).collect() }
 
 #[test]
 fn native_regions_skip_what_a_modal_or_popover_covers() {
@@ -100,10 +87,7 @@ fn a_link_shows_its_own_help_under_its_glyphs() {
         let boxes = rt.link_boxes(i, rt.drawn_box(i));
         let b = boxes.iter().find(|(j, _)| *j == 1).unwrap().1;
         let a = boxes.iter().find(|(j, _)| *j == 0).unwrap().1;
-        assert!(
-            rest(&mut rt, (a[0] + a[2]) * 0.5, (a[1] + a[3]) * 0.5).is_none(),
-            "zoom {k}: a link without help shows none"
-        );
+        assert!(rest(&mut rt, (a[0] + a[2]) * 0.5, (a[1] + a[3]) * 0.5).is_none(), "zoom {k}: a link without help shows none");
         let (text, r) = rest(&mut rt, (b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5).expect("tip on the link");
         assert_eq!(text, "Goes to b");
         assert!(r[1] >= b[3] && r[0] < b[2] && r[0] + r[2] > b[0], "zoom {k}: tip {r:?} sits under the link {b:?}");
@@ -113,11 +97,9 @@ fn a_link_shows_its_own_help_under_its_glyphs() {
 
 /// "Under" sits clear below the window's foot; "foot" is too near it, so its tooltip opens over it.
 fn lined(line: &bool, cx: &mut Cx<bool>) -> El {
-    let look =
-        crate::HelpLook::system(true).padding(6.0, 5.0).font(crate::TextStyle::new(11.0, 530.0).lh(12.0)).gap(4.0);
+    let look = crate::HelpLook::system(true).padding(6.0, 5.0).font(crate::TextStyle::new(11.0, 530.0).lh(12.0)).gap(4.0);
     cx.help_look(if *line { look.sit_on_line(crate::TextStyle::new(13.0, 400.0).lh(24.0)) } else { look });
-    el().w_full()
-        .h_full()
+    el().w_full().h_full()
         .child(el().key("under").size(40.0, 28.0).pin(Some(20.0), Some(20.0), None, None).help("Under"))
         .child(el().key("foot").size(40.0, 28.0).pin(Some(20.0), Some(262.0), None, None).help("Foot"))
 }
@@ -160,16 +142,10 @@ fn link_tooltip_lays_out_only_hovered_link() {
     let mut body = String::new();
     let mut links = Vec::with_capacity(40);
     for idx in 0..40 {
-        if idx > 0 {
-            body.push(' ');
-        }
+        if idx > 0 { body.push(' '); }
         let start = body.len();
         let (label, id, help) = if idx == 15 {
-            (
-                "long_wrapped_link_phrase across_two_lines".to_owned(),
-                "wrapped".to_owned(),
-                Some("Help for wrapped".to_owned()),
-            )
+            ("long_wrapped_link_phrase across_two_lines".to_owned(), "wrapped".to_owned(), Some("Help for wrapped".to_owned()))
         } else if idx == 10 {
             (format!("link{idx:02}"), format!("l{idx}"), Some("Help for l10".to_owned()))
         } else {
@@ -179,17 +155,17 @@ fn link_tooltip_lays_out_only_hovered_link() {
         links.push((start, body.len(), id, help));
     }
     fn view(s: &Doc, _: &mut Cx<Doc>) -> El {
-        let mut t =
-            crate::text(s.body.clone()).key("doc").font(crate::TextStyle::new(14.0, 400.0).lh(20.0)).wrap().w_full();
+        let mut t = crate::text(s.body.clone())
+            .key("doc")
+            .font(crate::TextStyle::new(14.0, 400.0).lh(20.0))
+            .wrap()
+            .w_full();
         for (start, end, id, help) in &s.links {
             let mut l = crate::Link::new(*start..*end, id.as_str());
-            if let Some(h) = help {
-                l = l.help(h.as_str());
-            }
+            if let Some(h) = help { l = l.help(h.as_str()); }
             t = t.link(l);
         }
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().pin(Some(10.0), Some(10.0), None, None).w(180.0).child(t))
             .child(el().key("plain").size(40.0, 20.0).pin(Some(220.0), Some(20.0), None, None).help("Plain"))
     }
@@ -208,10 +184,7 @@ fn link_tooltip_lays_out_only_hovered_link() {
     for (id, want_help) in [("l10", "Help for l10"), ("wrapped", "Help for wrapped")] {
         let k = link_index(&rt, id);
         let first = drawn_boxes.iter().find(|(j, _)| *j == k).unwrap().1;
-        let expected_anchor = drawn_boxes
-            .iter()
-            .filter(|(j, _)| *j == k)
-            .map(|(_, r)| *r)
+        let expected_anchor = drawn_boxes.iter().filter(|(j, _)| *j == k).map(|(_, r)| *r)
             .reduce(|u, r| [u[0].min(r[0]), u[1].min(r[1]), u[2].max(r[2]), u[3].max(r[3])])
             .unwrap();
 
@@ -250,16 +223,10 @@ fn link_help_hits_lay_out_only_links_with_help() {
     let mut body = String::new();
     let mut links = Vec::with_capacity(40);
     for idx in 0..40 {
-        if idx > 0 {
-            body.push(' ');
-        }
+        if idx > 0 { body.push(' '); }
         let start = body.len();
         let (label, id, help) = if idx == 15 {
-            (
-                "long_wrapped_link_phrase across_two_lines".to_owned(),
-                "wrapped".to_owned(),
-                Some("Help for wrapped".to_owned()),
-            )
+            ("long_wrapped_link_phrase across_two_lines".to_owned(), "wrapped".to_owned(), Some("Help for wrapped".to_owned()))
         } else if idx == 10 {
             (format!("link{idx:02}"), format!("l{idx}"), Some("Help for l10".to_owned()))
         } else if idx == 30 {
@@ -273,9 +240,7 @@ fn link_help_hits_lay_out_only_links_with_help() {
     let mut plain_body = String::new();
     let mut plain_links = Vec::with_capacity(10);
     for idx in 0..10 {
-        if idx > 0 {
-            plain_body.push(' ');
-        }
+        if idx > 0 { plain_body.push(' '); }
         let start = plain_body.len();
         plain_body.push_str(&format!("plain{idx:02}"));
         plain_links.push((start, plain_body.len(), format!("p{idx}")));
@@ -289,9 +254,7 @@ fn link_help_hits_lay_out_only_links_with_help() {
             .w_full();
         for (start, end, id, help) in &s.links {
             let mut l = crate::Link::new(*start..*end, id.as_str());
-            if let Some(h) = help {
-                l = l.help(h.as_str());
-            }
+            if let Some(h) = help { l = l.help(h.as_str()); }
             t = t.link(l);
         }
         let mut p = crate::text(s.plain_body.clone())
@@ -303,8 +266,7 @@ fn link_help_hits_lay_out_only_links_with_help() {
         for (start, end, id) in &s.plain_links {
             p = p.link(crate::Link::new(*start..*end, id.as_str()));
         }
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().pin(Some(10.0), Some(10.0), None, None).w(180.0).child(t))
             .child(el().pin(Some(210.0), Some(10.0), None, None).w(100.0).child(p))
     }
@@ -318,21 +280,17 @@ fn link_help_hits_lay_out_only_links_with_help() {
     let plain_rect = rt.drawn_box(plain_i);
     let all_boxes = rt.link_boxes(doc_i, doc_rect);
 
-    let wrapped_k =
-        rt.tree.nodes[doc_i].text.as_ref().unwrap().cold.links.iter().position(|l| l.id == "wrapped").unwrap();
+    let wrapped_k = rt.tree.nodes[doc_i].text.as_ref().unwrap().cold.links.iter()
+        .position(|l| l.id == "wrapped").unwrap();
     let wrapped_boxes: Vec<[f32; 4]> = all_boxes.iter().filter(|(j, _)| *j == wrapped_k).map(|(_, r)| *r).collect();
-    assert!(
-        wrapped_boxes.len() >= 2,
-        "expected wrapped link to span at least 2 line boxes, got {}",
-        wrapped_boxes.len()
-    );
+    assert!(wrapped_boxes.len() >= 2, "expected wrapped link to span at least 2 line boxes, got {}", wrapped_boxes.len());
 
     // Expected help hits computed from laying out every link and filtering to those with help.
-    let has_help: Vec<bool> =
-        rt.tree.nodes[doc_i].text.as_ref().unwrap().cold.links.iter().map(|l| l.help.is_some()).collect();
+    let has_help: Vec<bool> = rt.tree.nodes[doc_i].text.as_ref().unwrap().cold.links.iter()
+        .map(|l| l.help.is_some())
+        .collect();
     let expected_for_clip = |clip: [f32; 4], seq: usize| -> Vec<(super::NodeId, [f32; 4], usize, Option<usize>)> {
-        all_boxes
-            .iter()
+        all_boxes.iter()
             .filter(|(k, _)| has_help[*k])
             .filter_map(|&(k, r)| {
                 let c = [r[0].max(clip[0]), r[1].max(clip[1]), r[2].min(clip[2]), r[3].min(clip[3])];
@@ -413,8 +371,7 @@ fn focused_link_shows_its_help_under_its_glyphs_when_on_focus_is_enabled() {
             .help("Paragraph help")
             .link(crate::Link::new(0..8, "https://example.com/f"))
             .on_link(|_: &mut bool, _, _| {});
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().pin(Some(10.0), Some(10.0), None, None).child(first))
             .child(el().pin(Some(10.0), Some(80.0), None, None).child(fallback))
     }
@@ -481,26 +438,12 @@ fn help_look_side_places_by_default_flips_and_is_overridden_by_el_help_side() {
 
     fn view(c: &Cfg, cx: &mut Cx<Cfg>) -> El {
         cx.help_look(HelpLook::system(true).side(c.side));
-        let mut root = el()
-            .w_full()
-            .h_full()
+        let mut root = el().w_full().h_full()
             .child(el().key("mid").size(40.0, 20.0).pin(Some(140.0), Some(140.0), None, None).help("Middle"))
             .child(el().key("near_top").size(40.0, 20.0).pin(Some(140.0), Some(6.0), None, None).help("Near top"))
             .child(el().key("near_left").size(40.0, 20.0).pin(Some(6.0), Some(140.0), None, None).help("Near left"))
-            .child(
-                el().key("force_bottom")
-                    .size(40.0, 20.0)
-                    .pin(Some(140.0), Some(200.0), None, None)
-                    .help("Force bottom")
-                    .help_side(Side::Bottom),
-            )
-            .child(
-                el().key("force_right")
-                    .size(40.0, 20.0)
-                    .pin(Some(80.0), Some(200.0), None, None)
-                    .help("Force right")
-                    .help_side(Side::Right),
-            );
+            .child(el().key("force_bottom").size(40.0, 20.0).pin(Some(140.0), Some(200.0), None, None).help("Force bottom").help_side(Side::Bottom))
+            .child(el().key("force_right").size(40.0, 20.0).pin(Some(80.0), Some(200.0), None, None).help("Force right").help_side(Side::Right));
         if c.rtl {
             root = root.dir(Direction::Rtl);
         }
@@ -530,16 +473,10 @@ fn help_look_side_places_by_default_flips_and_is_overridden_by_el_help_side() {
     assert!(tip[1] >= top[3], "Side::Top flips below near top edge: tip {tip:?}, anchor {top:?}");
 
     let (fb, tip) = hover(&mut rt, "force_bottom");
-    assert!(
-        tip[1] >= fb[3],
-        "El::help_side(Side::Bottom) overrides HelpLook::side(Side::Top): tip {tip:?}, anchor {fb:?}"
-    );
+    assert!(tip[1] >= fb[3], "El::help_side(Side::Bottom) overrides HelpLook::side(Side::Top): tip {tip:?}, anchor {fb:?}");
 
     let (fr, tip) = hover(&mut rt, "force_right");
-    assert!(
-        tip[0] >= fr[2],
-        "El::help_side(Side::Right) overrides HelpLook::side(Side::Top): tip {tip:?}, anchor {fr:?}"
-    );
+    assert!(tip[0] >= fr[2], "El::help_side(Side::Right) overrides HelpLook::side(Side::Top): tip {tip:?}, anchor {fr:?}");
 
     // HelpLook::side(Side::Left) opens left by default and flips right near the left edge.
     let mut rt = Runtime::new(Cfg { side: Side::Left, rtl: false }, view, (320.0, 320.0), Env::new(true, 1.0));
@@ -577,8 +514,7 @@ fn help_look_arrow_emits_triangle_facing_anchor_and_omits_when_disabled() {
                 .side(c.side)
                 .arrow(c.arrow),
         );
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().key("mid").size(40.0, 20.0).pin(Some(140.0), Some(140.0), None, None).help("Arrow tooltip"))
             .child(el().key("near_top").size(40.0, 20.0).pin(Some(140.0), Some(6.0), None, None).help("Flipped"))
     }
@@ -612,12 +548,7 @@ fn help_look_arrow_emits_triangle_facing_anchor_and_omits_when_disabled() {
         assert_eq!(tris.len(), 1, "side {side:?}: expected 1 triangle");
         let tri = tris[0];
         assert_eq!(tri.params[0], 6.0, "side {side:?}: base hard, slanted legs AA");
-        let card = rt
-            .instances
-            .iter()
-            .rev()
-            .find(|i| i.params[1] == KIND_RECT && i.fill == tri.fill)
-            .expect("matching card rect");
+        let card = rt.instances.iter().rev().find(|i| i.params[1] == KIND_RECT && i.fill == tri.fill).expect("matching card rect");
         assert_eq!(tri.fill, card.fill);
         let [ax, ay, bx, by] = tri.radii;
         let [cx, cy] = [tri.uv[0], tri.uv[1]];
@@ -670,12 +601,8 @@ fn help_look_arrow_clamps_inside_corner_radii_and_handles_edge_cases() {
 
     fn view(c: &Cfg, cx: &mut Cx<Cfg>) -> El {
         cx.help_look(HelpLook::system(true).radius(c.radius).side(c.side).arrow(c.arrow).gap(4.0).margin(4.0));
-        el().w_full().h_full().child(
-            el().key("a")
-                .size(16.0, 20.0)
-                .pin(Some(c.anchor_x), Some(140.0), None, None)
-                .help("A fairly wide tooltip label"),
-        )
+        el().w_full().h_full()
+            .child(el().key("a").size(16.0, 20.0).pin(Some(c.anchor_x), Some(140.0), None, None).help("A fairly wide tooltip label"))
     }
 
     let open = |cfg: Cfg| {
@@ -694,10 +621,7 @@ fn help_look_arrow_clamps_inside_corner_radii_and_handles_edge_cases() {
     let rt = open(Cfg { side: Side::Top, radius: 8.0, arrow: 5.0, anchor_x: 2.0 });
     let tri = rt.instances.iter().find(|i| i.params[1] == KIND_TRIANGLE).expect("clamped arrow");
     let card = rt.instances.iter().rev().find(|i| i.params[1] == KIND_RECT && i.fill == tri.fill).unwrap();
-    assert!(
-        tri.radii[0] >= card.rect[0] + 8.0 - 0.01,
-        "arrow left base stays clear of corner radius: {tri:?} vs {card:?}"
-    );
+    assert!(tri.radii[0] >= card.rect[0] + 8.0 - 0.01, "arrow left base stays clear of corner radius: {tri:?} vs {card:?}");
     assert!(tri.radii[2] <= card.rect[0] + card.rect[2] - 8.0 + 0.01, "arrow right base stays clear of corner radius");
 
     // Huge arrow clamps cleanly to the flat span between corner radii without panicking.
@@ -722,8 +646,7 @@ fn help_look_arrow_fades_scales_and_respects_reduced_motion() {
     fn view(reduced: &bool, cx: &mut Cx<bool>) -> El {
         cx.reduced_motion(*reduced);
         cx.help_look(HelpLook::system(true).side(Side::Top).arrow(5.0).fade(0.2, 0.2, 0.8));
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().key("btn").size(40.0, 20.0).pin(Some(140.0), Some(140.0), None, None).help("Fade"))
     }
 
@@ -737,10 +660,7 @@ fn help_look_arrow_fades_scales_and_respects_reduced_motion() {
     let tri = rt.instances.iter().find(|i| i.params[1] == KIND_TRIANGLE).expect("fading arrow");
     let card = rt.instances.iter().rev().find(|i| i.params[1] == KIND_RECT && i.fill == tri.fill).expect("fading card");
     assert!(tri.fill[3] > 0.0 && tri.fill[3] < 1.0, "arrow fades in: alpha {}", tri.fill[3]);
-    assert!(
-        (tri.radii[1] - (card.rect[1] + card.rect[3])).abs() < 0.01,
-        "arrow base stays flush with scaled card edge"
-    );
+    assert!((tri.radii[1] - (card.rect[1] + card.rect[3])).abs() < 0.01, "arrow base stays flush with scaled card edge");
     assert!(tri.rect[3] < 5.0, "arrow height scales down with fade_scale");
 
     // Reduced motion: full alpha and full scale on the first open frame.
@@ -762,10 +682,7 @@ fn help_look_side_and_arrow_update_a11y_tooltip_on_keyboard_focus() {
     fn view(_: &(), cx: &mut Cx<()>) -> El {
         cx.help_look(HelpLook::system(true).side(Side::Top).arrow(5.0).on_focus(true));
         el().w_full().h_full().child(
-            el().key("save")
-                .role("button")
-                .label("Save")
-                .size(60.0, 24.0)
+            el().key("save").role("button").label("Save").size(60.0, 24.0)
                 .pin(Some(120.0), Some(140.0), None, None)
                 .focusable(true)
                 .on_press(|_: &mut ()| {})
@@ -788,24 +705,20 @@ fn help_look_side_and_arrow_update_a11y_tooltip_on_keyboard_focus() {
     assert_eq!(rt.instances.iter().filter(|i| i.params[1] == KIND_TRIANGLE).count(), 1);
 
     let update = rt.a11y_update().expect("a11y tree updated for tooltip");
-    let tip_node =
-        update.nodes.iter().find(|(_, n)| n.role() == accesskit::Role::Tooltip).expect("Tooltip role in a11y tree");
+    let tip_node = update.nodes.iter().find(|(_, n)| n.role() == accesskit::Role::Tooltip).expect("Tooltip role in a11y tree");
     let bounds = tip_node.1.bounds().expect("Tooltip bounds");
     assert!(bounds.y1 <= anchor[1] as f64, "a11y tooltip bounds reflect Top placement: {bounds:?}");
 }
 
 /// A filled dot, for an inline icon.
-const DOT: crate::Icon =
-    crate::Icon { name: "dot", view: 16.0, body: r#"<circle cx="8" cy="8" r="6" fill="currentColor"/>"# };
+const DOT: crate::Icon = crate::Icon { name: "dot", view: 16.0, body: r#"<circle cx="8" cy="8" r="6" fill="currentColor"/>"# };
 
 /// A text with an inline icon before its second word: the icon has a name and a tooltip; the
 /// text has its own tooltip when the state is negative. Scaled by the state's size.
 fn iconed(k: &f32, _: &mut Cx<f32>) -> El {
     let icon = crate::InlineIcon::glyph(&DOT).size(14.0).gap(4.0).label("Terminal").help("From the terminal");
     let mut label = crate::text("see MMMM").key("quote").font(crate::TextStyle::new(16.0, 400.0)).inline_icon(4, icon);
-    if *k < 0.0 {
-        label = label.help("The whole quote");
-    }
+    if *k < 0.0 { label = label.help("The whole quote"); }
     el().w_full().h_full().child(el().pin(Some(10.0), Some(10.0), None, None).scale(k.abs()).child(label))
 }
 
@@ -820,22 +733,13 @@ fn an_inline_icon_shows_its_own_help_under_its_square() {
         let (pill, b) = boxes[0];
         assert_eq!(pill, 0);
         let side = 14.0 * k;
-        assert!(
-            (b[2] - b[0] - side).abs() < 1.0 && (b[3] - b[1] - side).abs() < 1.0,
-            "zoom {k}: the icon's own square, {side} a side: {b:?}"
-        );
+        assert!((b[2] - b[0] - side).abs() < 1.0 && (b[3] - b[1] - side).abs() < 1.0, "zoom {k}: the icon's own square, {side} a side: {b:?}");
         let e = rt.drawn_box(i);
-        assert!(
-            b[0] > e[0] + 16.0 * k && b[2] < e[2] && b[1] >= e[1] - 1.0 && b[3] <= e[3] + 1.0,
-            "zoom {k}: after the first word, inside the text {e:?}: {b:?}"
-        );
+        assert!(b[0] > e[0] + 16.0 * k && b[2] < e[2] && b[1] >= e[1] - 1.0 && b[3] <= e[3] + 1.0, "zoom {k}: after the first word, inside the text {e:?}: {b:?}");
         let (text, r) = rest(&mut rt, (b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5).expect("tip on the icon");
         assert_eq!(text, "From the terminal");
         assert!(r[1] >= b[3] && r[0] < b[2] && r[0] + r[2] > b[0], "zoom {k}: tip {r:?} sits under the icon {b:?}");
-        assert!(
-            rest(&mut rt, (b[2] + e[2]) * 0.5, (b[1] + b[3]) * 0.5).is_none(),
-            "zoom {k}: the word after it shows none"
-        );
+        assert!(rest(&mut rt, (b[2] + e[2]) * 0.5, (b[1] + b[3]) * 0.5).is_none(), "zoom {k}: the word after it shows none");
         assert!(rest(&mut rt, 300.0, 250.0).is_none(), "leaving hides it");
     }
 }
@@ -858,36 +762,17 @@ fn a_named_inline_icon_is_an_image_in_the_accessibility_tree_where_it_draws() {
     use accesskit::Role;
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let font = crate::TextStyle::new(16.0, 400.0);
-        crate::col()
-            .w_full()
-            .gap(8.0)
-            .child(
-                crate::text("from zsh")
-                    .key("quote")
-                    .font(font)
-                    .inline_icon(5, crate::InlineIcon::glyph(&DOT).label("Terminal").help("Terminal")),
-            )
+        crate::col().w_full().gap(8.0)
+            .child(crate::text("from zsh").key("quote").font(font).inline_icon(5, crate::InlineIcon::glyph(&DOT).label("Terminal").help("Terminal")))
             .child(crate::text("plain icon").key("plain").font(font).inline_icon(6, crate::InlineIcon::glyph(&DOT)))
-            .child(
-                crate::text("said more")
-                    .key("more")
-                    .font(font)
-                    .inline_icon(5, crate::InlineIcon::glyph(&DOT).label("Browser").help("From the browser")),
-            )
+            .child(crate::text("said more").key("more").font(font).inline_icon(5, crate::InlineIcon::glyph(&DOT).label("Browser").help("From the browser")))
     }
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let tree = rt.accessibility_tree();
     let images: Vec<_> = tree.nodes.iter().filter(|(_, n)| n.role() == Role::Image).collect();
-    assert_eq!(
-        images.len(),
-        2,
-        "an icon without a name is decoration: {:?}",
-        images.iter().map(|(_, n)| n.label()).collect::<Vec<_>>()
-    );
-    let named = |label: &str| {
-        images.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no image named {label}"))
-    };
+    assert_eq!(images.len(), 2, "an icon without a name is decoration: {:?}", images.iter().map(|(_, n)| n.label()).collect::<Vec<_>>());
+    let named = |label: &str| images.iter().find(|(_, n)| n.label() == Some(label)).unwrap_or_else(|| panic!("no image named {label}"));
     let (id, terminal) = named("Terminal");
     assert_eq!(terminal.description(), None, "help that repeats the name is not said twice");
     assert_eq!(named("Browser").1.description(), Some("From the browser"));
@@ -897,12 +782,203 @@ fn a_named_inline_icon_is_an_image_in_the_accessibility_tree_where_it_draws() {
     let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("quote")).unwrap();
     let (b, e) = (rt.core().inline_icon_boxes(i, rt.drawn_box(i))[0].1, rt.drawn_box(i));
     let (r, q) = (terminal.bounds().expect("the image's bounds"), quote.bounds().expect("the text's bounds"));
+    assert!(((r.x0 - q.x0) - f64::from(b[0] - e[0])).abs() <= 1.0 && ((r.y0 - q.y0) - f64::from(b[1] - e[1])).abs() <= 1.0, "image {r:?} in text {q:?}; icon {b:?} in {e:?}");
+    assert!((r.x1 - r.x0 - 14.0).abs() <= 1.0 && (r.y1 - r.y0 - 14.0).abs() <= 1.0, "the icon's 14 point square: {r:?}");
+}
+
+#[test]
+fn el_help_delay_overrides_window_delay_slower_faster_and_leaves_default_unchanged() {
+    use crate::HelpLook;
+
+    struct Cfg { window_delay: Option<f64> }
+
+    fn view(c: &Cfg, cx: &mut Cx<Cfg>) -> El {
+        let mut look = HelpLook::system(true);
+        if let Some(d) = c.window_delay { look = look.delay(d); }
+        cx.help_look(look);
+        el().w_full().h_full()
+            .child(el().key("slow").size(40.0, 20.0).pin(Some(20.0), Some(20.0), None, None).help("Slow row").help_delay(0.9))
+            .child(el().key("fast").size(40.0, 20.0).pin(Some(80.0), Some(20.0), None, None).help("Fast btn").help_delay(0.1))
+            .child(el().key("plain").size(40.0, 20.0).pin(Some(140.0), Some(20.0), None, None).help("Default btn"))
+    }
+
+    let centre = |rt: &Runtime<Cfg>, key: &str| {
+        let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).unwrap();
+        let b = rt.drawn_box(i);
+        ((b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5)
+    };
+
+    // Window-wide HelpLook::delay(0.5): slow waits 0.9 s, fast opens at 0.1 s, plain uses 0.5 s.
+    let mut rt = Runtime::new(Cfg { window_delay: Some(0.5) }, view, (320.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Slow element (0.9 s): stays hidden past 0.5 s and reports tooltip_waiting(), then opens at 0.9 s.
+    let (x, y) = centre(&rt, "slow");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.help_tooltip().is_none());
+    assert!(rt.core().tooltip_waiting(), "waiting for 0.9 s override");
+    rt.frame(0.6);
+    assert!(rt.help_tooltip().is_none(), "0.9 s override must stay hidden past 0.5 s window delay");
+    assert!(rt.core().tooltip_waiting(), "tooltip_waiting must remain true past 0.5 s until 0.9 s");
+    rt.frame(0.25);
+    assert!(rt.help_tooltip().is_none(), "still hidden at 0.85 s");
+    rt.frame(0.05);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Slow row"));
+    assert!(!rt.core().tooltip_waiting());
+
+    // Leave to empty space before moving to fast element.
+    rt.pointer_move(0.0, 0.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.help_tooltip().is_none());
+
+    // Fast element (0.1 s): opens before 0.5 s window delay.
+    let (x, y) = centre(&rt, "fast");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.help_tooltip().is_none());
+    rt.frame(0.05);
+    assert!(rt.help_tooltip().is_none(), "not yet at 0.05 s");
+    rt.frame(0.05);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Fast btn"));
+
+    // Plain element without help_delay still uses HelpLook::delay(0.5).
+    rt.pointer_move(0.0, 0.0);
+    rt.frame(1.0 / 60.0);
+    let (x, y) = centre(&rt, "plain");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.4);
+    assert!(rt.help_tooltip().is_none(), "plain element waits for 0.5 s HelpLook::delay");
+    rt.frame(0.1);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Default btn"));
+
+    // When HelpLook::delay is unset, plain element falls back to Runtime::help_delay while overrides still apply.
+    let mut rt = Runtime::new(Cfg { window_delay: None }, view, (320.0, 200.0), Env::new(true, 1.0));
+    rt.help_delay = 0.4;
+    rt.frame(0.0);
+    let (x, y) = centre(&rt, "plain");
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.35);
+    assert!(rt.help_tooltip().is_none());
+    rt.frame(0.05);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Default btn"));
+}
+
+#[test]
+fn el_help_delay_sanitizes_negative_and_non_finite_values() {
+    use crate::HelpLook;
+
+    fn view(d: &f64, cx: &mut Cx<f64>) -> El {
+        cx.help_look(HelpLook::system(true).delay(0.5));
+        el().w_full().h_full()
+            .child(el().key("btn").size(40.0, 20.0).pin(Some(20.0), Some(20.0), None, None).help("Instant").help_delay(*d))
+    }
+
+    for secs in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut rt = Runtime::new(secs, view, (200.0, 120.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.pointer_move(40.0, 30.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Instant"), "help_delay({secs}) should clamp to 0.0 and open immediately");
+    }
+}
+
+#[test]
+fn el_help_delay_updates_cleanly_across_memo_reuse() {
+    use crate::HelpLook;
+
+    struct S { delay: Option<f64>, unrelated: u32 }
+
+    fn view(s: &S, cx: &mut Cx<S>) -> El {
+        cx.help_look(HelpLook::system(true).delay(0.5));
+        // Memo inputs stay constant so changing .help_delay(...) on the memo root exercises
+        // same_el_cold in memo reuse.
+        let mut item = crate::memo("row", (), || el().size(40.0, 20.0).help("Memo tip"));
+        if let Some(d) = s.delay { item = item.help_delay(d); }
+        el().w_full().h_full()
+            .child(el().pin(Some(20.0), Some(20.0), None, None).child(item))
+            .child(el().key("tick").size(10.0, 10.0).opacity(if s.unrelated.is_multiple_of(2) { 1.0 } else { 0.9 }))
+    }
+
+    let mut rt = Runtime::new(S { delay: Some(0.9), unrelated: 0 }, view, (240.0, 140.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Unrelated commit reuses the memo and preserves its 0.9 s delay.
+    rt.state.unrelated += 1;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(40.0, 30.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.6);
+    assert!(rt.help_tooltip().is_none(), "reused memo keeps 0.9 s delay past 0.5 s window delay");
+
+    // Changing the root modifier from 0.9 s to 0.1 s while waiting invalidates memo reuse and opens at once.
+    rt.state.delay = Some(0.1);
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Memo tip"), "shortening delay to 0.1 s while already past 0.6 s opens immediately");
+
+    // Leave, then confirm fresh hover uses the updated 0.1 s delay.
+    rt.pointer_move(0.0, 0.0);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(40.0, 30.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.1);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Memo tip"));
+
+    // Leave, clear the override back to None, and confirm memo reuse picks up the 0.5 s window delay.
+    rt.pointer_move(0.0, 0.0);
+    rt.frame(1.0 / 60.0);
+    rt.state.delay = None;
+    rt.invalidate();
+    rt.frame(1.0 / 60.0);
+    rt.pointer_move(40.0, 30.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(0.2);
+    assert!(rt.help_tooltip().is_none(), "clearing help_delay restores 0.5 s window delay");
+    rt.frame(0.3);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Memo tip"));
+}
+
+#[test]
+fn system_tooltip_honors_color_scheme_when_root_has_no_opaque_fill_or_is_transparent() {
+    // View root has no fill; OS is dark; ColorScheme::Light must draw a light system tooltip.
+    let mut rt = runtime(S::default(), false);
+    assert_eq!(rt.backdrop_dark(), None);
+    rt.update(|_, tx| tx.set_color_scheme(crate::ColorScheme::Light));
+    rt.pointer_move(30.0, 30.0);
+    rt.frame(1.0 / 60.0);
+    rt.frame(rt.help_delay + 0.1);
+    assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Copy"));
+    assert_eq!(rt.core().help_look(), crate::HelpLook::system(false));
+    let tip_fill = |rt: &Runtime<S>| -> [f32; 4] {
+        let (_, rect) = rt.help_tooltip().expect("tooltip open");
+        let s = rt.env.scale;
+        rt.instances
+            .iter()
+            .find(|i| (i.rect[0] - rect[0] * s).abs() < 2.0 && (i.rect[1] - rect[1] * s).abs() < 2.0 && i.fill[3] > 0.5)
+            .expect("tooltip background instance")
+            .fill
+    };
+    let expected_light = super::premul(crate::HelpLook::system(false).fill, 1.0, rt.srgb_blend());
+    let expected_dark = super::premul(crate::HelpLook::system(true).fill, 1.0, rt.srgb_blend());
+    let light_fill = tip_fill(&rt);
     assert!(
-        ((r.x0 - q.x0) - f64::from(b[0] - e[0])).abs() <= 1.0 && ((r.y0 - q.y0) - f64::from(b[1] - e[1])).abs() <= 1.0,
-        "image {r:?} in text {q:?}; icon {b:?} in {e:?}"
+        (0..4).all(|k| (light_fill[k] - expected_light[k]).abs() < 1e-4),
+        "expected light tooltip fill {expected_light:?}, got {light_fill:?}",
     );
+
+    // Transparent window on a light OS with ColorScheme::Dark must draw a dark system tooltip.
+    rt.set_system_dark(false);
+    rt.core_mut().transparent = true;
+    rt.update(|_, tx| tx.set_color_scheme(crate::ColorScheme::Dark));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.core().help_look(), crate::HelpLook::system(true));
+    let dark_fill = tip_fill(&rt);
     assert!(
-        (r.x1 - r.x0 - 14.0).abs() <= 1.0 && (r.y1 - r.y0 - 14.0).abs() <= 1.0,
-        "the icon's 14 point square: {r:?}"
+        (0..4).all(|k| (dark_fill[k] - expected_dark[k]).abs() < 1e-4),
+        "expected dark tooltip fill {expected_dark:?}, got {dark_fill:?}",
     );
 }

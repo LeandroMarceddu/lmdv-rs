@@ -18,12 +18,11 @@ struct OldCounts {
     outdated: u64,
     turns: u64,
     wakes: u64,
+    configures: u64,
 }
 
 impl OldCounts {
-    fn failed(&self) -> u64 {
-        self.occluded + self.timeouts + self.outdated
-    }
+    fn failed(&self) -> u64 { self.occluded + self.timeouts + self.outdated }
 
     fn since(&self, earlier: &OldCounts) -> OldCounts {
         OldCounts {
@@ -36,21 +35,16 @@ impl OldCounts {
             outdated: self.outdated - earlier.outdated,
             turns: self.turns - earlier.turns,
             wakes: self.wakes - earlier.wakes,
+            configures: self.configures - earlier.configures,
         }
     }
 
     fn per(&self, secs: f64) -> OldCounts {
         let r = |n: u64| (n as f64 / secs).round() as u64;
         OldCounts {
-            redraws: r(self.redraws),
-            unpaced: r(self.unpaced),
-            presents: r(self.presents),
-            skipped: r(self.skipped),
-            occluded: r(self.occluded),
-            timeouts: r(self.timeouts),
-            outdated: r(self.outdated),
-            turns: r(self.turns),
-            wakes: r(self.wakes),
+            redraws: r(self.redraws), unpaced: r(self.unpaced), presents: r(self.presents), skipped: r(self.skipped),
+            occluded: r(self.occluded), timeouts: r(self.timeouts), outdated: r(self.outdated), turns: r(self.turns), wakes: r(self.wakes),
+            configures: r(self.configures),
         }
     }
 }
@@ -78,22 +72,9 @@ impl OldStats {
     fn summary(&self) -> String {
         let (t, r) = (&self.totals, &self.per_second);
         format!(
-            "{}: {} redraws/s ({} unpaced), {} presents/s, {} failed acquires/s (occluded {}, timeout {}, outdated {}), {} skipped/s, {} loop turns/s ({} wakes); totals {} presents, {} failed, {} skipped; pacing: {}",
-            self.name,
-            r.redraws,
-            r.unpaced,
-            r.presents,
-            r.failed(),
-            r.occluded,
-            r.timeouts,
-            r.outdated,
-            r.skipped,
-            r.turns,
-            r.wakes,
-            t.presents,
-            t.failed(),
-            t.skipped,
-            old_pacing(self.pacing),
+            "{}: {} redraws/s ({} unpaced), {} presents/s, {} failed acquires/s (occluded {}, timeout {}, outdated {}), {} skipped/s, {} loop turns/s ({} wakes); totals {} presents, {} failed, {} skipped, {} configures; pacing: {}",
+            self.name, r.redraws, r.unpaced, r.presents, r.failed(), r.occluded, r.timeouts, r.outdated, r.skipped, r.turns, r.wakes,
+            t.presents, t.failed(), t.skipped, t.configures, old_pacing(self.pacing),
         )
     }
 }
@@ -112,33 +93,25 @@ struct Old {
 impl Old {
     fn new(name: &str, started: Instant) -> Self {
         let shared = OldStats { name: name.to_owned(), ..OldStats::default() };
-        Old {
-            totals: OldCounts::default(),
-            base: OldCounts::default(),
-            started,
-            pacing: Pacing::Idle,
-            waited: false,
-            hot: 0,
-            warned: false,
-            shared,
-        }
+        Old { totals: OldCounts::default(), base: OldCounts::default(), started, pacing: Pacing::Idle, waited: false, hot: 0, warned: false, shared }
     }
 
     fn redraw(&mut self, paced: bool) {
         self.totals.redraws += 1;
-        if !paced && !self.waited {
-            self.totals.unpaced += 1;
-        }
+        if !paced && !self.waited { self.totals.unpaced += 1; }
         self.waited = false;
         self.tick(crate::time::now());
     }
 
-    fn waited(&mut self) {
-        self.waited = true;
-    }
+    fn waited(&mut self) { self.waited = true; }
 
     fn presented(&mut self) {
         self.totals.presents += 1;
+        self.tick(crate::time::now());
+    }
+
+    fn configured(&mut self) {
+        self.totals.configures += 1;
         self.tick(crate::time::now());
     }
 
@@ -158,9 +131,7 @@ impl Old {
 
     fn turn(&mut self, woke: bool, waited: bool) {
         self.totals.turns += 1;
-        if woke {
-            self.totals.wakes += 1;
-        }
+        if woke { self.totals.wakes += 1; }
         self.waited |= waited;
         self.tick(crate::time::now());
     }
@@ -175,9 +146,7 @@ impl Old {
         let summary = {
             let stats = &mut self.shared;
             stats.totals = self.totals;
-            if elapsed < WINDOW {
-                return None;
-            }
+            if elapsed < WINDOW { return None; }
             stats.per_second = self.totals.since(&self.base).per(elapsed.as_secs_f64());
             stats.published = Some(now);
             let rates = stats.per_second;
@@ -186,9 +155,7 @@ impl Old {
         };
         self.base = self.totals;
         self.started = now;
-        if self.hot < SPIN_SECONDS || std::mem::replace(&mut self.warned, true) {
-            return None;
-        }
+        if self.hot < SPIN_SECONDS || std::mem::replace(&mut self.warned, true) { return None; }
         let warning = format!("rune: surface has spun for {} s, a bug in Rune: {summary}", self.hot);
         Some(warning)
     }
@@ -216,12 +183,12 @@ enum Ev {
 
 const ALPHABET: [Ev; 7] = [Ev::Failing, Ev::Unpaced, Ev::Calm, Ev::Waits, Ev::Early, Ev::Quiet, Ev::Pace];
 
-fn counts(c: &SurfaceCounts) -> [u64; 9] {
-    [c.redraws, c.unpaced, c.presents, c.skipped, c.occluded, c.timeouts, c.outdated, c.turns, c.wakes]
+fn counts(c: &SurfaceCounts) -> [u64; 10] {
+    [c.redraws, c.unpaced, c.presents, c.skipped, c.occluded, c.timeouts, c.outdated, c.turns, c.wakes, c.configures]
 }
 
-fn old_counts(c: &OldCounts) -> [u64; 9] {
-    [c.redraws, c.unpaced, c.presents, c.skipped, c.occluded, c.timeouts, c.outdated, c.turns, c.wakes]
+fn old_counts(c: &OldCounts) -> [u64; 10] {
+    [c.redraws, c.unpaced, c.presents, c.skipped, c.occluded, c.timeouts, c.outdated, c.turns, c.wakes, c.configures]
 }
 
 fn walk(events: &[Ev]) {
@@ -235,51 +202,30 @@ fn walk(events: &[Ev]) {
         let (n, o) = (&mut new, &mut old);
         let tick = match ev {
             Ev::Failing => {
-                for _ in 0..=SPIN_RATE {
-                    n.failed(Missed::Occluded);
-                    o.failed(Missed::Occluded);
-                }
-                n.failed(Missed::Timeout);
-                o.failed(Missed::Timeout);
-                n.failed(Missed::Outdated);
-                o.failed(Missed::Outdated);
+                for _ in 0..=SPIN_RATE { n.failed(Missed::Occluded); o.failed(Missed::Occluded); }
+                n.failed(Missed::Timeout); o.failed(Missed::Timeout);
+                n.failed(Missed::Outdated); o.failed(Missed::Outdated);
                 Some(Duration::from_secs(1))
             }
             Ev::Unpaced => {
-                for _ in 0..=SPIN_RATE {
-                    n.redraw(false);
-                    o.redraw(false);
-                }
+                for _ in 0..=SPIN_RATE { n.redraw(false); o.redraw(false); }
                 Some(Duration::from_secs(1))
             }
             Ev::Calm => {
-                for _ in 0..60 {
-                    n.redraw(true);
-                    o.redraw(true);
-                    n.presented();
-                    o.presented();
-                }
-                n.skipped();
-                o.skipped();
-                n.turn(true, false);
-                o.turn(true, false);
+                n.configured(); o.configured();
+                for _ in 0..60 { n.redraw(true); o.redraw(true); n.presented(); o.presented(); }
+                n.skipped(); o.skipped();
+                n.turn(true, false); o.turn(true, false);
                 Some(Duration::from_secs(1))
             }
             Ev::Waits => {
-                n.waited();
-                o.waited();
-                n.redraw(false);
-                o.redraw(false);
-                n.turn(true, true);
-                o.turn(true, true);
-                n.redraw(false);
-                o.redraw(false);
-                n.turn(false, false);
-                o.turn(false, false);
-                n.redraw(false);
-                o.redraw(false);
-                n.waited();
-                o.waited();
+                n.waited(); o.waited();
+                n.redraw(false); o.redraw(false);
+                n.turn(true, true); o.turn(true, true);
+                n.redraw(false); o.redraw(false);
+                n.turn(false, false); o.turn(false, false);
+                n.redraw(false); o.redraw(false);
+                n.waited(); o.waited();
                 None
             }
             Ev::Early => {
@@ -289,8 +235,7 @@ fn walk(events: &[Ev]) {
             }
             Ev::Quiet => Some(Duration::from_secs(3)),
             Ev::Pace => {
-                n.set_pacing(Pacing::Failed(-6661));
-                o.set_pacing(Pacing::Failed(-6661));
+                n.set_pacing(Pacing::Failed(-6661)); o.set_pacing(Pacing::Failed(-6661));
                 None
             }
         };
@@ -303,8 +248,7 @@ fn walk(events: &[Ev]) {
         assert_eq!(
             (stats.name.as_str(), counts(&stats.totals), counts(&stats.per_second), stats.pacing, stats.published),
             (o.name.as_str(), old_counts(&o.totals), old_counts(&o.per_second), o.pacing, o.published),
-            "stats after {:?}",
-            &events[..=k],
+            "stats after {:?}", &events[..=k],
         );
         assert_eq!(counts(&new.totals()), old_counts(&old.totals), "totals after {:?}", &events[..=k]);
     }

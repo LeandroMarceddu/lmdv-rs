@@ -7,6 +7,7 @@ fn graph(n: usize, edges: &[(usize, usize)]) -> Graph {
         node_cluster: vec![None; n],
         clusters: Vec::new(),
         ids: Vec::new(),
+        across: false,
     }
 }
 const SP: Spacing = Spacing { node: 30.0, rank: 40.0, cluster: 10.0 };
@@ -64,43 +65,13 @@ fn sibling_clusters_never_overlap_across_layers() {
 #[test]
 fn interleaved_subgraphs_keep_one_order_and_never_overlap() {
     let edges = [
-        (2, 3),
-        (3, 6),
-        (8, 9),
-        (9, 10),
-        (9, 6),
-        (6, 7),
-        (5, 7),
-        (4, 7),
-        (10, 11),
-        (6, 11),
-        (10, 12),
-        (10, 13),
-        (12, 14),
-        (13, 14),
-        (14, 15),
-        (14, 16),
-        (15, 17),
-        (16, 17),
-        (6, 17),
-        (5, 17),
-        (17, 18),
-        (18, 19),
+        (2, 3), (3, 6), (8, 9), (9, 10), (9, 6), (6, 7), (5, 7), (4, 7), (10, 11), (6, 11), (10, 12), (10, 13),
+        (12, 14), (13, 14), (14, 15), (14, 16), (15, 17), (16, 17), (6, 17), (5, 17), (17, 18), (18, 19),
     ];
     let mut g = graph(24, &edges);
     let free = GCluster { parent: None, lead: [0.0, 16.0], min_span: [0.0, 0.0] };
     g.clusters = (0..5).map(|_| GCluster { ..free }).collect();
-    g.node_cluster = (0..24)
-        .map(|v| {
-            Some(match v {
-                0..=1 => 0,
-                2..=7 => 1,
-                8..=11 => 2,
-                12..=19 => 3,
-                _ => 4,
-            })
-        })
-        .collect();
+    g.node_cluster = (0..24).map(|v| Some(match v { 0..=1 => 0, 2..=7 => 1, 8..=11 => 2, 12..=19 => 3, _ => 4 })).collect();
     let p = layout(&g, &SP).unwrap();
     for a in 0..5 {
         for b in a + 1..5 {

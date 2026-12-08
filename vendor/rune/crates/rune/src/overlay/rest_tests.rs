@@ -16,7 +16,12 @@ fn swap_view(s: &SwapState, _: &mut Cx<SwapState>) -> El {
     let i = s.flips % 2;
     let fade = Spring::new(0.16, 0.0);
     el().size(440.0, 208.0)
-        .child(el().absolute(20.0, 0.0).size(400.0, 184.0).radius(16.0).fill(Color::BLACK.alpha(0.9)))
+        .child(
+            el().absolute(20.0, 0.0)
+                .size(400.0, 184.0)
+                .radius(16.0)
+                .fill(Color::BLACK.alpha(0.9)),
+        )
         .child(
             el().key(format!("panel-{i}"))
                 .absolute(20.0, 0.0)
@@ -27,19 +32,23 @@ fn swap_view(s: &SwapState, _: &mut Cx<SwapState>) -> El {
                         .size(352.0, 120.0)
                         .radius(12.0)
                         .fill(Color::WHITE.alpha(if i == 0 { 0.12 } else { 0.22 }))
-                        .child(text(if i == 0 { "Panel Zero" } else { "Panel One" }).color(Color::WHITE)),
+                        .child(
+                            text(if i == 0 { "Panel Zero" } else { "Panel One" })
+                                .color(Color::WHITE),
+                        ),
                 ),
         )
 }
 
 #[test]
 fn overlay_rest_deadline_fires_once_and_idle_overlay_has_zero_wakes_and_frames() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(120.0, 40.0)
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el().size(120.0, 40.0) }
     let app = AppSpec::new("overlay-rest", (120.0, 40.0), || (), view);
-    let (mut overlay, _) =
-        Overlay::new(OverlaySpec::new("overlay-rest", app.size, view).options(Default::default()), (), &app);
+    let (mut overlay, _) = Overlay::new(
+        OverlaySpec::new("overlay-rest", app.size, view).options(Default::default()),
+        (),
+        &app,
+    );
     overlay.presence = Presence::Shown { occluded: false };
     overlay.dirty = false;
     overlay.idle = true;
@@ -88,8 +97,9 @@ fn overlay_rest_deadline_fires_once_and_idle_overlay_has_zero_wakes_and_frames()
     assert_eq!(overlay.wake_deadline(), None);
 
     // Hiding an overlay with release_gpu_when_hidden also clears the rest timer.
-    let spec =
-        OverlaySpec::new("overlay-rest-now", app.size, view).options(Default::default()).release_gpu_when_hidden();
+    let spec = OverlaySpec::new("overlay-rest-now", app.size, view)
+        .options(Default::default())
+        .release_gpu_when_hidden();
     let (mut releasing, _) = Overlay::new(spec, (), &app);
     releasing.presence = Presence::Shown { occluded: false };
     releasing.note_presented_with(t0, false);
@@ -139,9 +149,7 @@ fn visible_overlay_gives_back_spare_layer_targets_at_rest_and_reuses_them_across
     for _ in 0..60 {
         let animating = overlay.rt.frame(1.0 / 60.0);
         render_once(&mut overlay);
-        if !animating {
-            break;
-        }
+        if !animating { break; }
     }
 
     #[cfg(feature = "test-gpu-counters")]
@@ -155,9 +163,7 @@ fn visible_overlay_gives_back_spare_layer_targets_at_rest_and_reuses_them_across
         for _ in 0..60 {
             let animating = overlay.rt.frame(1.0 / 60.0);
             render_once(&mut overlay);
-            if !animating {
-                break;
-            }
+            if !animating { break; }
         }
         #[cfg(feature = "test-gpu-counters")]
         if flip == 10 {
@@ -264,11 +270,7 @@ fn hidden_overlay_keeping_renderer_gives_back_scratch_layers_on_unseen() {
     overlay.core.renderer.as_mut().unwrap().submit(&gpu.queue, enc);
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
 
-    assert_eq!(
-        overlay.core.renderer.as_ref().unwrap().layer_stats().targets,
-        2,
-        "mid-fade holds 2 live scratch targets"
-    );
+    assert_eq!(overlay.core.renderer.as_ref().unwrap().layer_stats().targets, 2, "mid-fade holds 2 live scratch targets");
     #[cfg(feature = "test-gpu-counters")]
     assert_eq!(gpu.device.get_internal_counters().hal.textures.read(), base_textures + 2);
 
@@ -344,8 +346,8 @@ fn overlay_give_back_drops_freed_image_textures_at_rest_and_all_on_hide_then_wak
         target.read(&gpu.device)
     };
 
-    // Frame 1: both small (shelf page 0: 1024x128) and large (standalone page 1: 1025x64) shown.
-    let page0_bytes = 1024u64 * 128 * 4;
+    // Frame 1: both small (shelf page 0: 1024xIMAGE_PAGE_START_ROWS) and large (standalone page 1: 1025x64) shown.
+    let page0_bytes = 1024u64 * u64::from(crate::pixels::IMAGE_PAGE_START_ROWS) * 4;
     let page1_bytes = 1025u64 * 64 * 4;
     overlay.rt.frame(0.0);
     let _ = render_read(&mut overlay);
@@ -422,30 +424,10 @@ fn overlay_idle_rest_after_24_resizes_retires_metal_submissions_and_releases_spa
     let Some(gpu) = Gpu::test_headless() else { return };
     let gpu = Arc::new(gpu);
     fn resize_view(_: &(), _: &mut Cx<()>) -> El {
-        crate::col()
-            .w_full()
-            .h_full()
-            .fill(crate::Color::BLACK)
-            .child(
-                el().key("card")
-                    .w_full()
-                    .h(80.0)
-                    .radius(8.0)
-                    .opacity(0.95)
-                    .fill(crate::Color::WHITE.alpha(0.2))
-                    .child(crate::text("Resize")),
-            )
-            .child(
-                el().key("blur").size(96.0, 32.0).radius(8.0).backdrop_blur(8.0).fill(crate::Color::WHITE.alpha(0.12)),
-            )
-            .child(
-                el().key("cached")
-                    .w_full()
-                    .h(64.0)
-                    .cache()
-                    .fill(crate::Color::WHITE.alpha(0.15))
-                    .child(crate::text("Cached")),
-            )
+        crate::col().w_full().h_full().fill(crate::Color::BLACK)
+            .child(el().key("card").w_full().h(80.0).radius(8.0).opacity(0.95).fill(crate::Color::WHITE.alpha(0.2)).child(crate::text("Resize")))
+            .child(el().key("blur").size(96.0, 32.0).radius(8.0).backdrop_blur(8.0).fill(crate::Color::WHITE.alpha(0.12)))
+            .child(el().key("cached").w_full().h(64.0).cache().fill(crate::Color::WHITE.alpha(0.15)).child(crate::text("Cached")))
     }
     let app = AppSpec::new("overlay-resize-rest", (440.0, 208.0), || (), resize_view);
     let (mut overlay, _) = Overlay::new(
@@ -483,14 +465,19 @@ fn overlay_idle_rest_after_24_resizes_retires_metal_submissions_and_releases_spa
     let retired = Arc::new(AtomicBool::new(false));
     let done = retired.clone();
     gpu.queue.on_submitted_work_done(move || done.store(true, Ordering::Release));
-    // Give the GPU plenty of time to finish the tiny offscreen pass without polling.
-    std::thread::sleep(Duration::from_millis(80));
 
-    let t0 = crate::time::now();
     overlay.dirty = false;
     overlay.idle = true;
-    overlay.note_presented_with(t0, false);
-    overlay.wake_due(t0 + REST_AFTER);
+    let deadline = crate::time::now() + Duration::from_secs(5);
+    loop {
+        let now = crate::time::now();
+        overlay.note_presented_with(now, false);
+        overlay.wake_due(now + REST_AFTER);
+        if cfg!(not(target_os = "macos")) || retired.load(Ordering::Acquire) || crate::time::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(overlay.rest, Rest::Idle);
     assert_eq!(overlay.core.renderer.as_ref().unwrap().spare_layers(), 0, "rest trims all spare layer targets");
     #[cfg(target_os = "macos")]
@@ -509,4 +496,258 @@ fn should_poll_on_idle_rest_polls_on_macos_and_only_for_oversized_uploads_elsewh
     assert!(should_poll_on_idle_rest(true, true));
     assert!(!should_poll_on_idle_rest(false, false));
     assert!(should_poll_on_idle_rest(false, true));
+}
+
+#[test]
+fn hidden_overlay_releases_glyph_masks_on_hide_and_restores_them_on_show() {
+    fn label_view(_: &(), _: &mut Cx<()>) -> El {
+        el().size(240.0, 64.0)
+            .fill(Color::BLACK)
+            .child(text("Launcher item one").color(Color::WHITE))
+    }
+
+    let app = AppSpec::new("overlay-masks", (240.0, 64.0), || (), label_view);
+    let spec = OverlaySpec::new("overlay-masks", app.size, label_view)
+        .options(Default::default())
+        .release_gpu_when_hidden();
+    let (mut overlay, _) = Overlay::new(spec, (), &app);
+    overlay.presence = Presence::Shown { occluded: false };
+
+    // Attach a headless GPU renderer (when available) before the first frame, matching
+    // `rebuild_renderer_core`, so before-hide and after-show use the same rasterizer pipeline.
+    let gpu = Gpu::test_headless().map(Arc::new);
+    let target = gpu.as_ref().map(|g| Offscreen::new(&g.device, 240, 64));
+    if let Some(gpu) = &gpu {
+        let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        renderer.attach_text(&mut overlay.rt.text.atlas);
+        overlay.core.gpu = Some(gpu.clone());
+        overlay.core.renderer = Some(renderer);
+    }
+
+    // Initial visible frame populates atlas masks, glyph cache and text quads.
+    overlay.rt.frame(0.0);
+    assert!(!overlay.rt.text.atlas.data.is_empty(), "shown frame allocates glyph mask page");
+    assert!(overlay.rt.text.atlas.glyph_entries() > 0);
+    assert!(overlay.rt.text.glyph_cache.len() > 0);
+    assert!(overlay.rt.paint.text_quad_count() > 0);
+
+    let before_hide = if let (Some(gpu), Some(target)) = (&gpu, &target) {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        overlay.render_offscreen(gpu, &mut enc, &target.view, OFFSCREEN_FORMAT, (240, 64), 0.0);
+        target.copy(&mut enc);
+        overlay.core.renderer.as_mut().unwrap().submit(&gpu.queue, enc);
+        Some(target.read(&gpu.device))
+    } else {
+        None
+    };
+
+    // Hide: ReleaseGpu drops GPU surface AND releases CPU glyph masks, glyph cache and text quads.
+    overlay.hide();
+    assert!(overlay.rt.text.atlas.data.is_empty(), "hide releases atlas page bytes");
+    assert_eq!(overlay.rt.text.atlas.page_count(), 1);
+    assert_eq!(overlay.rt.text.atlas.glyph_entries(), 0);
+    assert_eq!(overlay.rt.text.glyph_cache.len(), 0);
+    assert_eq!(overlay.rt.paint.text_quad_count(), 0);
+
+    // Next show re-attaches a fresh renderer, re-rasterizes masks cleanly and draws identically.
+    overlay.mark_shown_for_test();
+    if let Some(gpu) = &gpu {
+        let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+        renderer.attach_text(&mut overlay.rt.text.atlas);
+        overlay.core.gpu = Some(gpu.clone());
+        overlay.core.renderer = Some(renderer);
+        overlay.rt.text.atlas.invalidate();
+    }
+    overlay.rt.frame(0.0);
+    assert!(!overlay.rt.text.atlas.data.is_empty(), "show places glyph masks again");
+    assert!(overlay.rt.text.atlas.glyph_entries() > 0);
+    assert!(overlay.rt.paint.text_quad_count() > 0);
+
+    if let (Some(gpu), Some(target), Some(before_hide)) = (&gpu, &target, before_hide) {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        overlay.render_offscreen(gpu, &mut enc, &target.view, OFFSCREEN_FORMAT, (240, 64), 0.0);
+        target.copy(&mut enc);
+        overlay.core.renderer.as_mut().unwrap().submit(&gpu.queue, enc);
+        let after_show = target.read(&gpu.device);
+        assert_eq!(after_show, before_hide, "re-shown overlay renders glyphs identically");
+    }
+}
+
+#[test]
+fn hidden_handler_rebuild_leaves_released_overlay_masks_dropped() {
+    struct KeyState {
+        blurs: usize,
+        releases: usize,
+    }
+    fn key_view(s: &KeyState, _: &mut Cx<KeyState>) -> El {
+        el().size(240.0, 64.0)
+            .on_key_up(|s: &mut KeyState, _ev, _tx| {
+                s.releases += 1;
+                true
+            })
+            .child(text(format!("blurs={} releases={}", s.blurs, s.releases)).color(Color::WHITE))
+    }
+
+    let app = AppSpec::new("overlay-hidden-commit", (240.0, 64.0), || KeyState { blurs: 0, releases: 0 }, key_view);
+    let spec = OverlaySpec::new("overlay-hidden-commit", app.size, key_view)
+        .options(crate::OverlayOptions { keys: crate::KeyPolicy::OnDemand, ..Default::default() })
+        .on_focus(|s: &mut KeyState, focused, _tx| {
+            if !focused { s.blurs += 1; }
+        })
+        .release_gpu_when_hidden();
+    let (mut overlay, _) = Overlay::new(spec, KeyState { blurs: 0, releases: 0 }, &app);
+    overlay.presence = Presence::Shown { occluded: false };
+    overlay.rt.window_focus(true);
+    overlay.rt.frame(0.0);
+    assert!(!overlay.rt.text.atlas.data.is_empty());
+
+    // Hiding a focused key-taking overlay delivers blur + keys_lost (which commits the view)
+    // and must still end with masks released.
+    overlay.hide();
+    assert_eq!(overlay.rt.state.blurs, 1);
+    assert!(overlay.rt.text.atlas.data.is_empty(), "blur commit on hide leaves masks released");
+    assert_eq!(overlay.rt.text.atlas.glyph_entries(), 0);
+    assert_eq!(overlay.rt.text.glyph_cache.len(), 0);
+    assert_eq!(overlay.rt.paint.text_quad_count(), 0);
+
+    // A key release arriving while hidden runs its handler and commits, then drops masks again.
+    let commits_before = overlay.rt.stats.commits;
+    overlay.rt.key_up(crate::KeyEvent { key: crate::Key::Escape, mods: Default::default() });
+    overlay.advance();
+    assert_eq!(overlay.rt.state.releases, 1);
+    assert!(overlay.rt.stats.commits > commits_before, "hidden handler rebuilt the view");
+    assert!(overlay.rt.text.atlas.data.is_empty(), "hidden commit drops re-placed masks");
+    assert_eq!(overlay.rt.text.atlas.glyph_entries(), 0);
+    assert_eq!(overlay.rt.text.glyph_cache.len(), 0);
+    assert_eq!(overlay.rt.paint.text_quad_count(), 0);
+}
+
+#[test]
+fn release_gpu_after_keeps_masks_until_due_and_keep_or_prewarm_retains_them() {
+    fn label_view(_: &(), _: &mut Cx<()>) -> El {
+        el().size(200.0, 48.0).child(text("Keep or release").color(Color::WHITE))
+    }
+    let app = AppSpec::new("overlay-policy", (200.0, 48.0), || (), label_view);
+
+    // 1. Default Release::Keep keeps masks across hide.
+    let (mut keep, _) = Overlay::new(
+        OverlaySpec::new("keep", app.size, label_view).options(Default::default()),
+        (),
+        &app,
+    );
+    keep.presence = Presence::Shown { occluded: false };
+    keep.rt.frame(0.0);
+    assert!(!keep.rt.text.atlas.data.is_empty());
+    keep.hide();
+    assert!(!keep.rt.text.atlas.data.is_empty(), "Release::Keep keeps glyph masks on hide");
+    assert!(keep.rt.text.atlas.glyph_entries() > 0);
+    assert!(keep.rt.paint.text_quad_count() > 0);
+
+    // 2. Prewarmed overlay keeps its masks even with release_gpu_when_hidden.
+    let (mut prewarm, _) = Overlay::new(
+        OverlaySpec::new("prewarm", app.size, label_view)
+            .options(crate::OverlayOptions { prewarm: true, ..Default::default() })
+            .release_gpu_when_hidden(),
+        (),
+        &app,
+    );
+    prewarm.presence = Presence::Shown { occluded: false };
+    prewarm.rt.frame(0.0);
+    assert!(!prewarm.rt.text.atlas.data.is_empty());
+    prewarm.hide();
+    assert!(!prewarm.rt.text.atlas.data.is_empty(), "prewarmed overlay keeps glyph masks on hide");
+    assert!(prewarm.rt.text.atlas.glyph_entries() > 0);
+    assert!(prewarm.rt.paint.text_quad_count() > 0);
+
+    // 3. release_gpu_after keeps masks until the release deadline, then drops them (ignored on macOS).
+    let (mut after, _) = Overlay::new(
+        OverlaySpec::new("after", app.size, label_view)
+            .options(Default::default())
+            .release_gpu_after(Duration::from_secs(5)),
+        (),
+        &app,
+    );
+    after.presence = Presence::Shown { occluded: false };
+    after.rt.frame(0.0);
+    assert!(!after.rt.text.atlas.data.is_empty());
+    after.hide();
+    if cfg!(target_os = "macos") {
+        assert!(!after.rt.text.atlas.data.is_empty(), "macOS ignores release_gpu_after");
+        return;
+    }
+    let at = after.presence.release_at().expect("release_gpu_after arms deadline");
+    assert!(!after.rt.text.atlas.data.is_empty(), "masks stay warm until release_gpu_after deadline");
+    after.presence_due(at - Duration::from_millis(1));
+    assert!(!after.rt.text.atlas.data.is_empty(), "masks stay warm before deadline");
+    after.presence_due(at);
+    assert!(after.rt.text.atlas.data.is_empty(), "masks release when release_gpu_after fires");
+    assert_eq!(after.rt.text.atlas.glyph_entries(), 0);
+    assert_eq!(after.rt.text.glyph_cache.len(), 0);
+    assert_eq!(after.rt.paint.text_quad_count(), 0);
+}
+
+#[test]
+fn text_flight_in_the_air_does_not_hold_released_overlay_masks() {
+    struct FlightState {
+        draft: crate::edit::TextEdit,
+        sent: bool,
+    }
+    fn flight_view(s: &FlightState, _: &mut Cx<FlightState>) -> El {
+        let mut root = crate::col().size(280.0, 120.0);
+        if s.sent {
+            root = root.child(text("flying words").key("dest").color(Color::WHITE));
+        }
+        root.child(
+            crate::el::text_input(&s.draft, crate::tok::TextStyle::new(14.0, 400.0))
+                .key("src")
+                .w_full()
+                .h(40.0)
+                .on_edit(|s: &mut FlightState| &mut s.draft)
+                .on_submit(|s: &mut FlightState, tx: &mut crate::Tx| {
+                    s.sent = true;
+                    s.draft.clear();
+                    tx.fly_text("src", "dest");
+                }),
+        )
+    }
+
+    let mut draft = crate::edit::TextEdit::new("flying words");
+    draft.focused = true;
+    let app = AppSpec::new(
+        "overlay-flight-release",
+        (280.0, 120.0),
+        || FlightState { draft: crate::edit::TextEdit::new(""), sent: false },
+        flight_view,
+    );
+    let spec = OverlaySpec::new("overlay-flight-release", app.size, flight_view)
+        .options(Default::default())
+        .release_gpu_when_hidden();
+    let (mut overlay, _) = Overlay::new(spec, FlightState { draft, sent: false }, &app);
+    overlay.rt.set_system_reduced_motion(false);
+    overlay.presence = Presence::Shown { occluded: false };
+
+    overlay.rt.frame(0.0);
+    overlay.rt.key(crate::KeyEvent { key: crate::Key::Enter, mods: Default::default() });
+    overlay.rt.frame(1.0 / 60.0);
+    assert_eq!(overlay.rt.motion.text_flight_count(), 1, "text flight is in the air");
+    assert!(!overlay.rt.text.atlas.data.is_empty());
+
+    // Hiding clears the in-flight text flight and releases every mask page and outline record.
+    overlay.hide();
+    assert_eq!(overlay.rt.motion.text_flight_count(), 0, "hide clears active text flights");
+    assert!(overlay.rt.text.atlas.data.is_empty(), "text flight does not hold atlas masks");
+    assert!(!overlay.rt.text.atlas.outlines.has_records(), "hide releases outline records too");
+    assert_eq!(overlay.rt.text.atlas.glyph_entries(), 0);
+    assert_eq!(overlay.rt.text.glyph_cache.len(), 0);
+    assert_eq!(overlay.rt.paint.text_quad_count(), 0);
+
+    // Showing again draws cleanly without stale flight quads, and once the destination's
+    // entrance finishes it places its resting glyph masks in the atlas.
+    overlay.mark_shown_for_test();
+    overlay.rt.settle_reveal();
+    overlay.rt.frame(1.0);
+    overlay.rt.frame(0.0);
+    assert!(!overlay.rt.text.atlas.data.is_empty(), "show places glyph masks again");
+    assert!(overlay.rt.text.atlas.glyph_entries() > 0);
+    assert_eq!(overlay.rt.motion.text_flight_count(), 0);
 }

@@ -24,7 +24,10 @@ struct DepEntry {
 
 fn norm_url(url: &str) -> String {
     let trimmed = url.trim().trim_end_matches('/');
-    trimmed.strip_suffix(".git").unwrap_or(trimmed).to_string()
+    trimmed
+        .strip_suffix(".git")
+        .unwrap_or(trimmed)
+        .to_string()
 }
 
 fn is_rune_crate(name: &str) -> bool {
@@ -33,10 +36,15 @@ fn is_rune_crate(name: &str) -> bool {
 
 /// Extracts the required `[patch.crates-io]` crate names from a Rune root `Cargo.toml`.
 pub fn required_patches_from_manifest(rune_manifest_text: &str) -> Result<Vec<String>, String> {
-    let doc = rune_manifest_text.parse::<DocumentMut>().map_err(|err| format!("invalid Rune manifest TOML: {err}"))?;
+    let doc = rune_manifest_text
+        .parse::<DocumentMut>()
+        .map_err(|err| format!("invalid Rune manifest TOML: {err}"))?;
     let mut out = Vec::new();
-    if let Some(table) =
-        doc.get("patch").and_then(Item::as_table_like).and_then(|p| p.get("crates-io")).and_then(Item::as_table_like)
+    if let Some(table) = doc
+        .get("patch")
+        .and_then(Item::as_table_like)
+        .and_then(|p| p.get("crates-io"))
+        .and_then(Item::as_table_like)
     {
         for (key, _) in table.iter() {
             out.push(key.to_string());
@@ -53,13 +61,18 @@ pub fn check_pins(
     lock_text: Option<&str>,
     wasm_bindgen_cli: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let doc = app_manifest_text.parse::<DocumentMut>().map_err(|err| format!("invalid app manifest TOML: {err}"))?;
+    let doc = app_manifest_text
+        .parse::<DocumentMut>()
+        .map_err(|err| format!("invalid app manifest TOML: {err}"))?;
 
     let wanted: BTreeSet<String> = required_patches.iter().cloned().collect();
     let entries = collect_dep_entries(&doc);
 
-    let git_urls: BTreeSet<String> =
-        entries.iter().filter(|e| is_rune_crate(&e.crate_name)).filter_map(|e| e.git_url.clone()).collect();
+    let git_urls: BTreeSet<String> = entries
+        .iter()
+        .filter(|e| is_rune_crate(&e.crate_name))
+        .filter_map(|e| e.git_url.clone())
+        .collect();
 
     let git_rune_lines: Vec<&DepEntry> = entries
         .iter()
@@ -71,16 +84,23 @@ pub fn check_pins(
         })
         .collect();
 
-    let path_rune_lines: Vec<&DepEntry> =
-        entries.iter().filter(|e| e.is_path && is_rune_crate(&e.crate_name)).collect();
+    let path_rune_lines: Vec<&DepEntry> = entries
+        .iter()
+        .filter(|e| e.is_path && is_rune_crate(&e.crate_name))
+        .collect();
 
     if git_rune_lines.is_empty() {
         if !path_rune_lines.is_empty() {
-            let patched: BTreeSet<String> =
-                entries.iter().filter(|e| e.where_key == "patch.crates-io").map(|e| e.crate_name.clone()).collect();
+            let patched: BTreeSet<String> = entries
+                .iter()
+                .filter(|e| e.where_key == "patch.crates-io")
+                .map(|e| e.crate_name.clone())
+                .collect();
             let mut problems = Vec::new();
             for name in wanted.difference(&patched) {
-                problems.push(format!("patch.crates-io.{name}: missing; Rune patches it at this rev"));
+                problems.push(format!(
+                    "patch.crates-io.{name}: missing; Rune patches it at this rev"
+                ));
             }
             return Ok(problems);
         }
@@ -90,29 +110,48 @@ pub fn check_pins(
     let mut problems = Vec::new();
     for line in &git_rune_lines {
         if line.rev.is_none() {
-            problems.push(format!("{}.{}: no `rev`; pin a `dev` rev", line.where_key, line.crate_name));
+            problems.push(format!(
+                "{}.{}: no `rev`; pin a `dev` rev",
+                line.where_key, line.crate_name
+            ));
         }
     }
 
-    let pins: BTreeSet<(String, Option<String>)> =
-        git_rune_lines.iter().map(|l| (l.git_url.clone().unwrap_or_default(), l.rev.clone())).collect();
+    let pins: BTreeSet<(String, Option<String>)> = git_rune_lines
+        .iter()
+        .map(|l| (l.git_url.clone().unwrap_or_default(), l.rev.clone()))
+        .collect();
 
     if pins.len() > 1 {
-        problems.push("Rune git lines differ; use one `git` URL and one `rev` on all of them:".to_string());
+        problems.push(
+            "Rune git lines differ; use one `git` URL and one `rev` on all of them:".to_string(),
+        );
         for line in &git_rune_lines {
             let url = line.git_url.as_deref().unwrap_or("<none>");
             let rev = line.rev.as_deref().unwrap_or("<none>");
-            problems.push(format!("  {}.{}: git = {url} rev = {rev}", line.where_key, line.crate_name));
+            problems.push(format!(
+                "  {}.{}: git = {url} rev = {rev}",
+                line.where_key, line.crate_name
+            ));
         }
     }
 
-    let mut patched: BTreeSet<String> =
-        git_rune_lines.iter().filter(|l| l.where_key == "patch.crates-io").map(|l| l.crate_name.clone()).collect();
+    let mut patched: BTreeSet<String> = git_rune_lines
+        .iter()
+        .filter(|l| l.where_key == "patch.crates-io")
+        .map(|l| l.crate_name.clone())
+        .collect();
 
-    let all_rune_urls: BTreeSet<String> = git_rune_lines.iter().filter_map(|l| l.git_url.clone()).collect();
+    let all_rune_urls: BTreeSet<String> = git_rune_lines
+        .iter()
+        .filter_map(|l| l.git_url.clone())
+        .collect();
 
-    if let Some(patch_table) =
-        doc.get("patch").and_then(Item::as_table_like).and_then(|p| p.get("crates-io")).and_then(Item::as_table_like)
+    if let Some(patch_table) = doc
+        .get("patch")
+        .and_then(Item::as_table_like)
+        .and_then(|p| p.get("crates-io"))
+        .and_then(Item::as_table_like)
     {
         for (key, item) in patch_table.iter() {
             if let Some(tbl) = item.as_table_like()
@@ -125,10 +164,14 @@ pub fn check_pins(
     }
 
     for name in wanted.difference(&patched) {
-        problems.push(format!("patch.crates-io.{name}: missing; Rune patches it at this rev"));
+        problems.push(format!(
+            "patch.crates-io.{name}: missing; Rune patches it at this rev"
+        ));
     }
     for name in patched.difference(&wanted) {
-        problems.push(format!("patch.crates-io.{name}: Rune no longer patches it at this rev; remove it"));
+        problems.push(format!(
+            "patch.crates-io.{name}: Rune no longer patches it at this rev; remove it"
+        ));
     }
 
     if let Some(lock_str) = lock_text {
@@ -145,7 +188,9 @@ fn check_lock(
     revs: &BTreeSet<String>,
     wasm_bindgen_cli: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let doc = lock_text.parse::<DocumentMut>().map_err(|err| format!("invalid Cargo.lock TOML: {err}"))?;
+    let doc = lock_text
+        .parse::<DocumentMut>()
+        .map_err(|err| format!("invalid Cargo.lock TOML: {err}"))?;
     let mut problems = Vec::new();
     let mut commits: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut wasm_versions: BTreeSet<String> = BTreeSet::new();
@@ -164,16 +209,24 @@ fn check_lock(
             {
                 let base_url = url_part.split('?').next().unwrap_or(url_part);
                 if urls.contains(&norm_url(base_url)) {
-                    commits.entry(commit.to_string()).or_default().push(name.to_string());
+                    commits
+                        .entry(commit.to_string())
+                        .or_default()
+                        .push(name.to_string());
                 }
             }
         }
     }
 
     if commits.is_empty() {
-        problems.push("Cargo.lock: no package from the Rune git URL; run `cargo update -p rune`".to_string());
+        problems.push(
+            "Cargo.lock: no package from the Rune git URL; run `cargo update -p rune`".to_string(),
+        );
     } else if commits.len() > 1 {
-        problems.push("Cargo.lock: Rune's crates resolve to more than one commit (two copies of Rune):".to_string());
+        problems.push(
+            "Cargo.lock: Rune's crates resolve to more than one commit (two copies of Rune):"
+                .to_string(),
+        );
         for (commit, mut names) in commits.clone() {
             names.sort();
             problems.push(format!("  {commit}: {}", names.join(", ")));
@@ -192,7 +245,9 @@ fn check_lock(
 
     if let Some(expected_cli) = wasm_bindgen_cli {
         if wasm_versions.is_empty() {
-            problems.push("Cargo.lock: no wasm-bindgen package to compare with --wasm-bindgen-cli".to_string());
+            problems.push(
+                "Cargo.lock: no wasm-bindgen package to compare with --wasm-bindgen-cli".to_string(),
+            );
         } else {
             let locked: Vec<String> = wasm_versions.into_iter().collect();
             if locked != [expected_cli] {
@@ -248,12 +303,22 @@ fn push_table_entries(entries: &mut Vec<DepEntry>, where_key: &str, tbl: &dyn Ta
         let Some(spec) = item.as_table_like() else {
             continue;
         };
-        let crate_name = spec.get("package").and_then(Item::as_str).unwrap_or(key).to_string();
+        let crate_name = spec
+            .get("package")
+            .and_then(Item::as_str)
+            .unwrap_or(key)
+            .to_string();
         let git_url = spec.get("git").and_then(Item::as_str).map(norm_url);
         let rev = spec.get("rev").and_then(Item::as_str).map(ToString::to_string);
         let is_path = spec.get("path").and_then(Item::as_str).is_some();
         if git_url.is_some() || is_path {
-            entries.push(DepEntry { where_key: where_key.to_string(), crate_name, git_url, rev, is_path });
+            entries.push(DepEntry {
+                where_key: where_key.to_string(),
+                crate_name,
+                git_url,
+                rev,
+                is_path,
+            });
         }
     }
 }
@@ -262,8 +327,9 @@ fn push_table_entries(entries: &mut Vec<DepEntry>, where_key: &str, tbl: &dyn Ta
 pub fn resolve_required_patches(rune_manifest: Option<&Path>) -> Result<Vec<String>, CliError> {
     match rune_manifest {
         Some(path) => {
-            let text = fs::read_to_string(path)
-                .map_err(|err| CliError::new(format!("failed to read {}: {err}", path.display())))?;
+            let text = fs::read_to_string(path).map_err(|err| {
+                CliError::new(format!("failed to read {}: {err}", path.display()))
+            })?;
             required_patches_from_manifest(&text).map_err(CliError::new)
         }
         None => Ok(default_patches()),
@@ -272,41 +338,61 @@ pub fn resolve_required_patches(rune_manifest: Option<&Path>) -> Result<Vec<Stri
 
 /// Runs `rune check`.
 pub fn run_check(opts: &CheckArgs) -> Result<(), CliError> {
-    let cwd = std::env::current_dir().map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
+    let cwd = std::env::current_dir()
+        .map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
     let manifest_path = find_manifest(opts.manifest_path.as_deref(), &cwd)?;
-    let crate_dir = manifest_path.parent().ok_or_else(|| CliError::new("manifest path has no parent directory"))?;
+    let crate_dir = manifest_path
+        .parent()
+        .ok_or_else(|| CliError::new("manifest path has no parent directory"))?;
     let ws_root = find_workspace_root(crate_dir)?;
     let ws_manifest = ws_root.join("Cargo.toml");
 
-    let ws_text = fs::read_to_string(&ws_manifest)
-        .map_err(|err| CliError::new(format!("failed to read {}: {err}", ws_manifest.display())))?;
+    let ws_text = fs::read_to_string(&ws_manifest).map_err(|err| {
+        CliError::new(format!("failed to read {}: {err}", ws_manifest.display()))
+    })?;
     let crate_text = if ws_manifest == manifest_path {
         ws_text.clone()
     } else {
-        fs::read_to_string(&manifest_path)
-            .map_err(|err| CliError::new(format!("failed to read {}: {err}", manifest_path.display())))?
+        fs::read_to_string(&manifest_path).map_err(|err| {
+            CliError::new(format!("failed to read {}: {err}", manifest_path.display()))
+        })?
     };
 
     let required = resolve_required_patches(opts.rune_manifest.as_deref())?;
-    let lock_path = opts.lock_path.clone().unwrap_or_else(|| ws_root.join("Cargo.lock"));
+    let lock_path = opts
+        .lock_path
+        .clone()
+        .unwrap_or_else(|| ws_root.join("Cargo.lock"));
     let lock_text = if lock_path.is_file() {
-        Some(
-            fs::read_to_string(&lock_path)
-                .map_err(|err| CliError::new(format!("failed to read {}: {err}", lock_path.display())))?,
-        )
+        Some(fs::read_to_string(&lock_path).map_err(|err| {
+            CliError::new(format!("failed to read {}: {err}", lock_path.display()))
+        })?)
     } else {
         None
     };
 
-    let check_text = combine_workspace_and_crate_if_needed(&ws_manifest, &ws_text, &manifest_path, &crate_text)?;
-    let problems = check_pins(&check_text, &required, lock_text.as_deref(), opts.wasm_bindgen_cli.as_deref())
-        .map_err(CliError::new)?;
+    let check_text = combine_workspace_and_crate_if_needed(
+        &ws_manifest,
+        &ws_text,
+        &manifest_path,
+        &crate_text,
+    )?;
+    let problems = check_pins(
+        &check_text,
+        &required,
+        lock_text.as_deref(),
+        opts.wasm_bindgen_cli.as_deref(),
+    )
+    .map_err(CliError::new)?;
 
     if !problems.is_empty() {
         for problem in &problems {
             eprintln!("rune check: {problem}");
         }
-        return Err(CliError::new(format!("found {} Rune pin issue(s)", problems.len())));
+        return Err(CliError::new(format!(
+            "found {} Rune pin issue(s)",
+            problems.len()
+        )));
     }
     println!("rune check: Rune pins agree");
 
@@ -315,8 +401,13 @@ pub fn run_check(opts: &CheckArgs) -> Result<(), CliError> {
     }
 
     let mut cmd = Command::new("cargo");
-    cmd.arg("check").arg("--manifest-path").arg(&manifest_path).args(&opts.cargo_args);
-    let status = cmd.status().map_err(|err| CliError::new(format!("failed to invoke cargo check: {err}")))?;
+    cmd.arg("check")
+        .arg("--manifest-path")
+        .arg(&manifest_path)
+        .args(&opts.cargo_args);
+    let status = cmd
+        .status()
+        .map_err(|err| CliError::new(format!("failed to invoke cargo check: {err}")))?;
     if !status.success() {
         return Err(CliError::with_code("", status.code().unwrap_or(1)));
     }

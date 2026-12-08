@@ -20,8 +20,14 @@ pub fn scenes(s: &State, k: &Kit) -> El {
     let snap = spring(s.springs.snap);
     let morph = spring(s.springs.morph);
 
-    let mut segments =
-        row().w(w).h(SEG_H).radius(12.0).fill(c(color::WELL)).border(1.0, c(color::EDGE)).padding(SEG_PAD).child(
+    let mut segments = row()
+        .w(w)
+        .h(SEG_H)
+        .radius(12.0)
+        .fill(c(color::WELL))
+        .border(1.0, c(color::EDGE))
+        .padding(SEG_PAD)
+        .child(
             el().size(seg_w, SEG_H - 2.0 * SEG_PAD)
                 .absolute(SEG_PAD + seg_w * m.scene as f32, SEG_PAD)
                 .radius(9.0)
@@ -38,21 +44,21 @@ pub fn scenes(s: &State, k: &Kit) -> El {
                 .h_full()
                 .center()
                 .on_press(move |s: &mut State| s.act(Action::Scene(i as u8)))
-                .child(
-                    text(*name)
-                        .font(font(14.0, 560.0))
-                        .color(c(if on { color::ON_ACCENT } else { color::TEXT_2 }))
-                        .motion(snap),
-                ),
+                .child(text(*name).font(font(14.0, 560.0)).color(c(if on { color::ON_ACCENT } else { color::TEXT_2 })).motion(snap)),
         );
     }
 
     let lights_on = m.lights.iter().filter(|l| **l).count();
     let picked = m.chips.iter().filter(|c| **c).count();
     let stat = |label: &str, value: String| {
-        col().gap(2.0).padding(10.0).w(118.0).radius(12.0).fill(c(color::WELL)).child(caption(label)).child(
-            RollingText::new(format!("stat-{label}"), value).font(nums(16.0, 600.0)).color(c(color::TEXT)).build(k),
-        )
+        col()
+            .gap(2.0)
+            .padding(10.0)
+            .w(118.0)
+            .radius(12.0)
+            .fill(c(color::WELL))
+            .child(caption(label))
+            .child(RollingText::new(format!("stat-{label}"), value).font(nums(16.0, 600.0)).color(c(color::TEXT)).build(k))
     };
     let summary = row()
         .h(inner_h(grid::ROW1) - SEG_H - 16.0)
@@ -72,13 +78,7 @@ pub fn scenes(s: &State, k: &Kit) -> El {
             col()
                 .gap(4.0)
                 .grow(1.0)
-                .child(
-                    RollingText::new("scene-name", SCENES[m.scene])
-                        .value(m.scene as f64)
-                        .font(font(30.0, 650.0))
-                        .color(c(color::TEXT))
-                        .build(k),
-                )
+                .child(RollingText::new("scene-name", SCENES[m.scene]).value(m.scene as f64).font(font(30.0, 650.0)).color(c(color::TEXT)).build(k))
                 .child(text(SCENE_NOTES[m.scene]).font(font(13.0, 460.0)).color(c(color::TEXT_2))),
         )
         .child(stat("Lights", format!("{lights_on} of 4")))
@@ -90,8 +90,7 @@ pub fn scenes(s: &State, k: &Kit) -> El {
         .center_y()
         .child(caption("Mood"))
         .child(el().size(14.0, 14.0).radius(7.0).fill(c(mood)).shadow(0.0, 8.0, c(mood.alpha(0.6))).motion(morph));
-    tile("scene", "Scenes", swatch, col().gap(16.0).child(segments).child(summary))
-        .w(inner_w(2.0) + 2.0 * grid::TILE_PAD)
+    tile("scene", "Scenes", swatch, col().gap(16.0).child(segments).child(summary)).w(inner_w(2.0) + 2.0 * grid::TILE_PAD)
 }
 
 /// The thermostat ring's arc: 270° from the lower left, clockwise, as points.
@@ -123,31 +122,15 @@ pub fn thermostat(s: &State, k: &Kit) -> El {
                 .absolute(0.0, 0.0)
                 .center()
                 .gap(0.0)
-                .child(
-                    RollingText::new("temp", m.temp_label())
-                        .value(m.temp as f64)
-                        .font(nums(34.0, 640.0))
-                        .color(c(color::TEXT))
-                        .build(k),
-                )
+                .child(RollingText::new("temp", m.temp_label()).value(m.temp as f64).font(nums(34.0, 640.0)).color(c(color::TEXT)).build(k))
                 .child(caption("Target")),
         );
     let heating = m.temp > 21.0;
     let aside = row()
         .gap(6.0)
         .center_y()
-        .child(
-            el().size(8.0, 8.0)
-                .radius(4.0)
-                .fill(c(if heating { color::WARM } else { color::ACCENT }))
-                .motion(spring(s.springs.morph)),
-        )
-        .child(
-            RollingText::new("mode", if heating { "Heating" } else { "Cooling" })
-                .font(font(12.0, 460.0))
-                .color(c(color::TEXT_3))
-                .build(k),
-        );
+        .child(el().size(8.0, 8.0).radius(4.0).fill(c(if heating { color::WARM } else { color::ACCENT })).motion(spring(s.springs.morph)))
+        .child(RollingText::new("mode", if heating { "Heating" } else { "Cooling" }).font(font(12.0, 460.0)).color(c(color::TEXT_3)).build(k));
     let buttons = col()
         .gap(10.0)
         .child(well_button("up", "+", 52.0, 44.0).on_press(|s: &mut State| s.act(Action::TempUp)))
@@ -186,10 +169,6 @@ pub fn lights(s: &State, k: &Kit) -> El {
                 ),
         );
     }
-    let aside = RollingText::new("lights-on", format!("{on} on"))
-        .value(on as f64)
-        .font(font(12.0, 460.0))
-        .color(c(color::TEXT_3))
-        .build(k);
+    let aside = RollingText::new("lights-on", format!("{on} on")).value(on as f64).font(font(12.0, 460.0)).color(c(color::TEXT_3)).build(k);
     tile("lights", "Lights", aside, rows).w(inner_w(1.0) + 2.0 * grid::TILE_PAD)
 }

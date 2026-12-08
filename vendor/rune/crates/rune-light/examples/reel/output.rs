@@ -43,41 +43,10 @@ fn ffmpeg(args: &[&str], out: &Path) -> Child {
 }
 
 pub(super) fn render(reel: &Reel, ctx: &mut Ctx, out: &Path, from: f32, to: f32) {
-    let tag = [
-        "-colorspace",
-        "bt709",
-        "-color_primaries",
-        "bt709",
-        "-color_trc",
-        "bt709",
-        "-color_range",
-        "tv",
-        "-movflags",
-        "+faststart",
-    ];
-    let mut h264_args = vec![
-        "-pix_fmt", "yuv420p", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-tune", "film",
-        "-pix_fmt", "yuv420p",
-    ];
+    let tag = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"];
+    let mut h264_args = vec!["-pix_fmt", "yuv420p", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-tune", "film", "-pix_fmt", "yuv420p"];
     h264_args.extend(tag);
-    let mut hevc_args = vec![
-        "-pix_fmt",
-        "yuv420p10le",
-        "-i",
-        "-",
-        "-c:v",
-        "libx265",
-        "-preset",
-        "medium",
-        "-crf",
-        "10",
-        "-pix_fmt",
-        "yuv420p10le",
-        "-tag:v",
-        "hvc1",
-        "-x265-params",
-        "log-level=error:aq-mode=3",
-    ];
+    let mut hevc_args = vec!["-pix_fmt", "yuv420p10le", "-i", "-", "-c:v", "libx265", "-preset", "medium", "-crf", "10", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", "-x265-params", "log-level=error:aq-mode=3"];
     hevc_args.extend(tag);
     let mut h264 = ffmpeg(&h264_args, &out.join("rc-reel.mp4"));
     let mut hevc = ffmpeg(&hevc_args, &out.join("rc-reel-master-10bit.mp4"));
@@ -90,8 +59,7 @@ pub(super) fn render(reel: &Reel, ctx: &mut Ctx, out: &Path, from: f32, to: f32)
     for f in n0..n1 {
         let t = f as f32 / FPS as f32;
         let (view, _) = reel.frame(ctx, t, false);
-        let want_png =
-            (t - poster_t).abs() < 0.5 / FPS as f32 || sheet_t.iter().any(|s| (t - s).abs() < 0.5 / FPS as f32);
+        let want_png = (t - poster_t).abs() < 0.5 / FPS as f32 || sheet_t.iter().any(|s| (t - s).abs() < 0.5 / FPS as f32);
         let (y8, y10, rgba) = ctx.encode(&view, want_png, true);
         h264.stdin.as_mut().unwrap().write_all(&y8.unwrap()).expect("h264 write");
         hevc.stdin.as_mut().unwrap().write_all(&y10.unwrap()).expect("hevc write");
@@ -104,12 +72,7 @@ pub(super) fn render(reel: &Reel, ctx: &mut Ctx, out: &Path, from: f32, to: f32)
         }
         if f % 60 == 0 {
             let line = format!("frame {f}/{n1} ({:.1}s)\n", t0.elapsed().as_secs_f32());
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(out.join("progress.log"))
-                .and_then(|mut fh| fh.write_all(line.as_bytes()))
-                .ok();
+            std::fs::OpenOptions::new().create(true).append(true).open(out.join("progress.log")).and_then(|mut fh| fh.write_all(line.as_bytes())).ok();
         }
     }
     drop(h264.stdin.take());
@@ -149,15 +112,16 @@ pub(super) fn bench(reel: &Reel, ctx: &mut Ctx, out: &Path, gpu: &str) {
         eprintln!("no TIMESTAMP_QUERY on this adapter");
         return;
     }
+    ctx.light.set_timing(true);
     let mut runs: Vec<(Timings, f64)> = Vec::new();
     for f in 0..150 {
         // The hero at its fullest: every emitter on, progress flooding.
         let t = 5.0 + (f % 60) as f32 / 60.0;
         let (_, b) = reel.frame(ctx, t, true);
-        if f >= 30 {
-            if let Some(tm) = b.timings {
-                runs.push((tm, b.glass_ms));
-            }
+        if f >= 30
+            && let Some(tm) = b.timings
+        {
+            runs.push((tm, b.glass_ms));
         }
     }
     // Whole frame, wall clock of back-to-back light + glass passes (GPU-bound), no readback.
@@ -165,24 +129,13 @@ pub(super) fn bench(reel: &Reel, ctx: &mut Ctx, out: &Path, gpu: &str) {
         let st = state(5.5);
         let built = build_ui(&mut ctx.ts, &st);
         let g = glass_at(T_GLASS + 1.5).unwrap();
-        let lights: Vec<GlassLight> =
-            built.prims.iter().filter_map(|p| GlassLight::from_emitter(p, 18.0 * S, 0.9)).collect();
+        let lights: Vec<GlassLight> = built.prims.iter().filter_map(|p| GlassLight::from_emitter(p, 18.0 * S, 0.9)).collect();
         ctx.light.inspect = false;
         let one = |ctx: &mut Ctx| {
             let mut enc = ctx.device.create_command_encoder(&Default::default());
             let scene = Scene { prims: &built.prims, lights: &[], settings: glow_settings(5.5), emission: None };
             ctx.light.render(&ctx.device, &ctx.queue, &mut enc, &scene, &ctx.base.view, &ctx.text.view, &ctx.lit.view);
-            ctx.glass.render(
-                &ctx.device,
-                &ctx.queue,
-                &mut enc,
-                &[g],
-                &lights,
-                GlassSettings::default(),
-                &ctx.lit.view,
-                ctx.light.inspect().fluence,
-                &ctx.glassed.view,
-            );
+            ctx.glass.render(&ctx.device, &ctx.queue, &mut enc, &[g], &lights, GlassSettings::default(), &ctx.lit.view, ctx.light.inspect().fluence, &ctx.glassed.view);
             ctx.queue.submit([enc.finish()]);
         };
         one(ctx);
@@ -201,9 +154,7 @@ pub(super) fn bench(reel: &Reel, ctx: &mut Ctx, out: &Path, gpu: &str) {
     let fluence = col(&|r| r.0.fluence);
     let glass = col(&|r| r.1);
     let cs: Vec<f64> = (0..CASCADES as usize).map(|n| col(&|r| r.0.cascades[n])).collect();
-    let mut s = format!(
-        "{{\n  \"gpu\": \"{gpu}\",\n  \"resolution\": \"{W}x{H}\",\n  \"field\": {field:.4},\n  \"gi\": {gi:.4},\n  \"gi_scene\": {scene:.4},\n"
-    );
+    let mut s = format!("{{\n  \"gpu\": \"{gpu}\",\n  \"resolution\": \"{W}x{H}\",\n  \"field\": {field:.4},\n  \"gi\": {gi:.4},\n  \"gi_scene\": {scene:.4},\n");
     for (n, c) in cs.iter().enumerate() {
         s += &format!("  \"c{n}\": {c:.4},\n");
     }

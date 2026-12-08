@@ -119,7 +119,16 @@ pub trait SvgPathSink {
     fn curve_to(&mut self, c1: [f32; 2], c2: [f32; 2], p: [f32; 2]);
     /// An arc from `from` to `to` (both radii non-zero, the ends apart).
     #[allow(clippy::too_many_arguments)]
-    fn arc_to(&mut self, from: [f32; 2], rx: f32, ry: f32, angle: f32, large: bool, sweep: bool, to: [f32; 2]);
+    fn arc_to(
+        &mut self,
+        from: [f32; 2],
+        rx: f32,
+        ry: f32,
+        angle: f32,
+        large: bool,
+        sweep: bool,
+        to: [f32; 2],
+    );
     fn close(&mut self);
 }
 
@@ -172,7 +181,11 @@ pub fn parse_svg_path(d: &str, out: &mut impl SvgPathSink) -> Option<()> {
                 out.line_to(cur);
             }
             b'C' => {
-                let (c1, c2, to) = (add(p.pair()?, origin), add(p.pair()?, origin), add(p.pair()?, origin));
+                let (c1, c2, to) = (
+                    add(p.pair()?, origin),
+                    add(p.pair()?, origin),
+                    add(p.pair()?, origin),
+                );
                 out.curve_to(c1, c2, to);
                 next_control = Some((Curve::Cubic, c2));
                 cur = to;
@@ -251,15 +264,27 @@ fn blink_number(s: &[u8]) -> f32 {
     let exp = match std::str::from_utf8(exp_bytes).ok().and_then(|e| e.parse::<i32>().ok()) {
         Some(exp) => exp,
         None => {
-            return if exp_bytes.first() == Some(&b'-') { 0.0 * sign } else { f32::INFINITY * sign };
+            return if exp_bytes.first() == Some(&b'-') {
+                0.0 * sign
+            } else {
+                f32::INFINITY * sign
+            };
         }
     };
-    if exp == 0 || number == 0.0 { number } else { number * 10f64.powi(exp) as f32 }
+    if exp == 0 || number == 0.0 {
+        number
+    } else {
+        number * 10f64.powi(exp) as f32
+    }
 }
 
 /// Parses SVG 2 path data into a flattened [`Path`].
 pub(super) fn parse_into_path(d: &str) -> Path {
-    let mut sink = PathSink { path: Path::new(), subpath_start: [0.0, 0.0], after_close: false };
+    let mut sink = PathSink {
+        path: Path::new(),
+        subpath_start: [0.0, 0.0],
+        after_close: false,
+    };
     let _ = parse_svg_path(d, &mut sink);
     sink.path
 }
@@ -307,7 +332,16 @@ impl SvgPathSink for PathSink {
         self.path = std::mem::take(&mut self.path).cubic_to(c1, c2, p);
     }
 
-    fn arc_to(&mut self, from: [f32; 2], rx: f32, ry: f32, angle: f32, large: bool, sweep: bool, to: [f32; 2]) {
+    fn arc_to(
+        &mut self,
+        from: [f32; 2],
+        rx: f32,
+        ry: f32,
+        angle: f32,
+        large: bool,
+        sweep: bool,
+        to: [f32; 2],
+    ) {
         self.ensure_open();
         arc_to_cubics(&mut self.path, from, rx, ry, angle, large, sweep, to);
     }
@@ -415,7 +449,10 @@ fn arc_to_cubics(
     let delta = dtheta / segs as f64;
     let alpha = (4.0 / 3.0) * (delta * 0.25).tan();
     let map = |x: f64, y: f64| -> [f32; 2] {
-        [(cx + cos_phi * rx * x - sin_phi * ry * y) as f32, (cy + sin_phi * rx * x + cos_phi * ry * y) as f32]
+        [
+            (cx + cos_phi * rx * x - sin_phi * ry * y) as f32,
+            (cy + sin_phi * rx * x + cos_phi * ry * y) as f32,
+        ]
     };
 
     for i in 0..segs {

@@ -37,16 +37,16 @@ const SIZE: (f32, f32) = (760.0, 480.0);
 const ROW: f32 = 44.0;
 const COLUMNS: usize = 10;
 const EMOJI: &[&str] = &[
-    "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗", "😚",
-    "😙", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶", "😏", "😒", "🙄",
-    "😬", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴", "😵", "🤯", "🤠",
-    "🥳", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺", "😦", "😧", "😨", "👋", "🤚", "🖐", "✋",
-    "🖖", "👌", "🤏", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "👍", "🐶", "🐱", "🐭", "🐹", "🐰",
-    "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🍏", "🍎", "🍐", "🍊", "🍋", "🍌",
-    "🍉", "🍇", "🍓", "🍈", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🍆", "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐",
-    "🏉", "🥏", "🎱", "🪀", "🏓", "🏸", "🏒", "🏑", "🥍", "🏏", "🪃", "🚗", "🚕", "🚙", "🚌", "🚎", "🏎", "🚓", "🚑",
-    "🚒", "🚐", "🛻", "🚚", "🚛", "🚜", "🦯", "🦽", "🦼", "🛴", "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎",
-    "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝",
+    "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😗",
+    "😚", "😙", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶", "😏",
+    "😒", "🙄", "😬", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒", "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "🥴",
+    "😵", "🤯", "🤠", "🥳", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺", "😦", "😧", "😨",
+    "👋", "🤚", "🖐", "✋", "🖖", "👌", "🤏", "✌️", "🤞", "🤟", "🤘", "🤙", "👈", "👉", "👆", "🖕", "👇", "👍",
+    "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦",
+    "🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🍈", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🍆",
+    "⚽", "🏀", "🏈", "⚾", "🥎", "🎾", "🏐", "🏉", "🥏", "🎱", "🪀", "🏓", "🏸", "🏒", "🏑", "🥍", "🏏", "🪃",
+    "🚗", "🚕", "🚙", "🚌", "🚎", "🏎", "🚓", "🚑", "🚒", "🚐", "🛻", "🚚", "🚛", "🚜", "🦯", "🦽", "🦼", "🛴",
+    "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔", "❣️", "💕", "💞", "💓", "💗", "💖", "💘", "💝",
 ];
 
 thread_local! {
@@ -54,10 +54,7 @@ thread_local! {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    List,
-    Grid,
-}
+enum Mode { List, Grid }
 
 struct State {
     mode: Mode,
@@ -94,49 +91,22 @@ const FAINT: Color = Color { r: 0.26, g: 0.26, b: 0.29, a: 1.0 };
 const LAYER: Color = Color { r: 0.022, g: 0.022, b: 0.027, a: 1.0 };
 const HOVER: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 0.06 };
 
-fn ui() -> TextStyle {
-    TextStyle::new(14.0, 400.0)
-}
+fn ui() -> TextStyle { TextStyle::new(14.0, 400.0) }
 
 fn list_row(s: &State, i: usize) -> El {
     BUILT.set(BUILT.get() + 1);
     let selected = i == s.selected;
     let letter = s.titles[i].chars().next().unwrap().to_string();
-    row()
-        .w_full()
-        .h(ROW)
-        .px(10.0)
-        .gap(10.0)
-        .center_y()
-        .radius(8.0)
+    row().w_full().h(ROW).px(10.0).gap(10.0).center_y().radius(8.0)
         .fill(if selected { LAYER } else { Color::TRANSPARENT })
-        .hover(HOVER)
-        .role("option")
-        .label(s.titles[i].clone())
+        .hover(HOVER).role("option").label(s.titles[i].clone())
         .on_press(move |s: &mut State| s.selected = i)
-        .child(
-            el().size(22.0, 22.0)
-                .radius(5.0)
-                .fill(LAYER)
-                .center()
-                .child(text(letter).font(TextStyle::new(12.0, 600.0)).color(TEXT)),
-        )
-        .child(
-            col().key("copy").grow(1.0).shrink().gap(2.0).child(
-                row()
-                    .key("line")
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(
-                        text(s.titles[i].clone())
-                            .font(if selected { TextStyle::new(14.0, 500.0) } else { ui() })
-                            .color(TEXT)
-                            .truncate_fade(),
-                    )
-                    .child(text(s.subtitles[i].clone()).font(ui()).color(FAINT).truncate_fade().grow(1.0)),
-            ),
-        )
+        .child(el().size(22.0, 22.0).radius(5.0).fill(LAYER).center()
+            .child(text(letter).font(TextStyle::new(12.0, 600.0)).color(TEXT)))
+        .child(col().key("copy").grow(1.0).shrink().gap(2.0).child(
+            row().key("line").w_full().gap(8.0).center_y()
+                .child(text(s.titles[i].clone()).font(if selected { TextStyle::new(14.0, 500.0) } else { ui() }).color(TEXT).truncate_fade())
+                .child(text(s.subtitles[i].clone()).font(ui()).color(FAINT).truncate_fade().grow(1.0))))
 }
 
 fn list(s: &State) -> El {
@@ -146,14 +116,8 @@ fn list(s: &State) -> El {
     } else {
         rows.virtual_rows(s.titles.len(), ROW, |s: &State, i| Cow::Borrowed(s.keys[i].as_str()), list_row)
     };
-    col()
-        .key("list")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec { stick_bottom: false })
-        .clip_fade(0.0, 12.0, 0.0, 12.0)
-        .child(rows)
+    col().key("list").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false })
+        .clip_fade(0.0, 12.0, 0.0, 12.0).child(rows)
 }
 
 fn grid_row(s: &State, r: usize) -> El {
@@ -165,23 +129,13 @@ fn grid_row(s: &State, r: usize) -> El {
         let index = r * COLUMNS + c;
         let Some(emoji) = s.cells.get(index) else { break };
         let selected = index == s.selected;
-        line = line.child(
-            el().key(format!("c{index}"))
-                .size(cell, cell)
-                .center()
-                .radius(10.0)
-                .fill(if selected { LAYER } else { Color::TRANSPARENT })
-                .border(if selected { 1.0 } else { 0.0 }, FAINT)
-                .hover(HOVER)
-                .role("option")
-                .label(emoji.clone())
-                .on_press(move |s: &mut State| s.selected = index)
-                .child(
-                    el().size(glyph, glyph)
-                        .center()
-                        .child(text(emoji.clone()).font(TextStyle::new(glyph * 0.78, 400.0).lh(glyph)).color(TEXT)),
-                ),
-        );
+        line = line.child(el().key(format!("c{index}")).size(cell, cell).center().radius(10.0)
+            .fill(if selected { LAYER } else { Color::TRANSPARENT })
+            .border(if selected { 1.0 } else { 0.0 }, FAINT)
+            .hover(HOVER).role("option").label(emoji.clone())
+            .on_press(move |s: &mut State| s.selected = index)
+            .child(el().size(glyph, glyph).center()
+                .child(text(emoji.clone()).font(TextStyle::new(glyph * 0.78, 400.0).lh(glyph)).color(TEXT))));
     }
     line
 }
@@ -194,14 +148,8 @@ fn grid(s: &State) -> El {
     } else {
         rows.virtualize(cell).children((0..s.row_keys.len()).map(|r| grid_row(s, r).key(s.row_keys[r].clone())))
     };
-    col()
-        .key("grid")
-        .w_full()
-        .grow(1.0)
-        .shrink()
-        .scroll(ScrollSpec { stick_bottom: false })
-        .clip_fade(0.0, 12.0, 0.0, 12.0)
-        .child(rows)
+    col().key("grid").w_full().grow(1.0).shrink().scroll(ScrollSpec { stick_bottom: false })
+        .clip_fade(0.0, 12.0, 0.0, 12.0).child(rows)
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
@@ -209,115 +157,52 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         Mode::List => (list(s), "Search for apps and commands…"),
         Mode::Grid => (grid(s), "Search emoji…"),
     };
-    col()
-        .w_full()
-        .h_full()
-        .fill(BG)
-        .child(
-            row()
-                .key("search")
-                .w_full()
-                .h(56.0)
-                .px(16.0)
-                .gap(10.0)
-                .center_y()
-                .child(el().size(18.0, 18.0).radius(9.0).border(1.5, FAINT))
-                .child(text(prompt).font(TextStyle::new(17.0, 400.0)).color(FAINT)),
-        )
+    col().w_full().h_full().fill(BG)
+        .child(row().key("search").w_full().h(56.0).px(16.0).gap(10.0).center_y()
+            .child(el().size(18.0, 18.0).radius(9.0).border(1.5, FAINT))
+            .child(text(prompt).font(TextStyle::new(17.0, 400.0)).color(FAINT)))
         .child(body)
-        .child(
-            row()
-                .key("footer")
-                .w_full()
-                .h(36.0)
-                .px(16.0)
-                .center_y()
-                .gap(8.0)
-                .child(text("Open").font(TextStyle::new(12.0, 500.0)).color(FAINT).key("open"))
-                .child(text("Actions ⌘K").font(TextStyle::new(12.0, 500.0)).color(FAINT).key("actions")),
-        )
+        .child(row().key("footer").w_full().h(36.0).px(16.0).center_y().gap(8.0)
+            .child(text("Open").font(TextStyle::new(12.0, 500.0)).color(FAINT).key("open"))
+            .child(text("Actions ⌘K").font(TextStyle::new(12.0, 500.0)).color(FAINT).key("actions")))
 }
 
 fn on_key(s: &mut State, k: &KeyEvent, _: &mut Tx) -> bool {
     match k.key {
-        Key::Escape => {
-            s.mode = Mode::List;
-            s.selected = 0;
-            true
-        }
-        Key::Tab => {
-            s.mode = Mode::Grid;
-            s.selected = 0;
-            true
-        }
-        Key::Down => {
-            s.selected += 1;
-            true
-        }
+        Key::Escape => { s.mode = Mode::List; s.selected = 0; true }
+        Key::Tab => { s.mode = Mode::Grid; s.selected = 0; true }
+        Key::Down => { s.selected += 1; true }
         _ => false,
     }
 }
 
-fn press(rt: &mut Runtime<State>, key: Key) {
-    rt.key(KeyEvent { key, mods: Default::default() });
-}
+fn press(rt: &mut Runtime<State>, key: Key) { rt.key(KeyEvent { key, mods: Default::default() }); }
 
-struct Draw {
-    gpu: Gpu,
-    renderer: Renderer,
-    out: Offscreen,
-}
+struct Draw { gpu: Gpu, renderer: Renderer, out: Offscreen }
 
 impl Draw {
     fn draw(&mut self, rt: &mut Runtime<State>) {
         self.renderer.upload_images(&self.gpu.device, &self.gpu.queue, &mut rt.images);
-        self.renderer.prepare(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &mut rt.text.atlas,
-            &rt.instances,
-            (self.out.width, self.out.height),
-        );
+        self.renderer.prepare(&self.gpu.device, &self.gpu.queue, &mut rt.text.atlas, &rt.instances, (self.out.width, self.out.height));
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.renderer.draw(&mut encoder, &self.out.view, rt.clear_color());
         self.renderer.submit(&self.gpu.queue, encoder);
     }
-    fn wait(&self) {
-        self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
-    }
+    fn wait(&self) { self.gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok(); }
 }
 
 /// Frames until motion settles, drawing the last; returns their CPU.
 fn settle(rt: &mut Runtime<State>, d: &mut Draw) -> (f64, usize) {
     let (start, mut frames) = (rune::thread_cpu_ms(), 0);
-    while frames < 240 && rt.frame(1.0 / 120.0) {
-        frames += 1;
-    }
+    while frames < 240 && rt.frame(1.0 / 120.0) { frames += 1; }
     let cpu = rune::thread_cpu_ms() - start;
     d.draw(rt);
     d.wait();
     (cpu, frames)
 }
 
-const METRICS: &[&str] = &[
-    "cpu_ms",
-    "frame_ms",
-    "encode_ms",
-    "view_ms",
-    "commit_ms",
-    "layout_ms",
-    "text_ms",
-    "paint_ms",
-    "apply_ms",
-    "shaped",
-    "layout_nodes",
-    "allocations",
-    "tail_ms",
-    "tail_frames",
-    "rows_built",
-    "rows_mounted",
-    "rows_settled",
-];
+const METRICS: &[&str] = &["cpu_ms", "frame_ms", "encode_ms", "view_ms", "commit_ms", "layout_ms", "text_ms", "paint_ms",
+    "apply_ms", "shaped", "layout_nodes", "allocations", "tail_ms", "tail_frames", "rows_built", "rows_mounted", "rows_settled"];
 
 /// How many of the shown list's rows are laid out.
 fn mounted(rt: &Runtime<State>) -> f64 {
@@ -336,9 +221,7 @@ fn sample(d: &mut Draw, from: Mode, case: &str, lazy_grid: bool, eager: bool, ce
     for style in [ui(), TextStyle::new(28.0, 400.0)] {
         text.layout_rich("Warm 😀 fonts", &[], style, 2.0, None);
     }
-    for _ in 0..3 {
-        text.end_commit();
-    }
+    for _ in 0..3 { text.end_commit(); }
     let start = if case == "first" { from } else { to };
     let mut rt = Runtime::with_text(State::new(start, lazy_grid, eager, cells), view, SIZE, Env::new(true, 2.0), text);
     rt.on_key = Some(on_key);
@@ -375,25 +258,8 @@ fn sample(d: &mut Draw, from: Mode, case: &str, lazy_grid: bool, eager: bool, ce
     let (built, mounted_now) = (BUILT.get() as f64, mounted(&rt));
     let (tail, tail_frames) = settle(&mut rt, d);
     let p = rune::PHASES;
-    vec![
-        cpu,
-        frame,
-        encode,
-        phases[p],
-        phases[p + 1],
-        phases[p + 2],
-        phases[p + 3],
-        phases[p + 4],
-        phases[p + 5],
-        shaped,
-        nodes,
-        allocations,
-        tail,
-        tail_frames as f64,
-        built,
-        mounted_now,
-        mounted(&rt),
-    ]
+    vec![cpu, frame, encode, phases[p], phases[p + 1], phases[p + 2], phases[p + 3], phases[p + 4], phases[p + 5],
+        shaped, nodes, allocations, tail, tail_frames as f64, built, mounted_now, mounted(&rt)]
 }
 
 fn main() {
@@ -404,32 +270,21 @@ fn main() {
     let lazy_grid = args.iter().any(|a| a == "--lazy-grid");
     let eager = args.iter().any(|a| a == "--eager-list");
     let cells: usize = value("--cells").map_or(1800, |s| s.parse().expect("--cells N"));
-    if cfg!(debug_assertions) {
-        eprintln!("tree_swap: debug build; time a --profile perf build");
-    }
+    if cfg!(debug_assertions) { eprintln!("tree_swap: debug build; time a --profile perf build"); }
     let gpu = Gpu::headless();
     let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let out = Offscreen::new(&gpu.device, (SIZE.0 * 2.0) as u32, (SIZE.1 * 2.0) as u32);
     let mut d = Draw { gpu, renderer, out };
     for (dir, from) in [("grid-list", Mode::Grid), ("list-grid", Mode::List)] {
-        if only.as_ref().is_some_and(|o| !dir.starts_with(o.as_str()) && !o.contains(&format!("{dir}/"))) {
-            continue;
-        }
+        if only.as_ref().is_some_and(|o| !dir.starts_with(o.as_str()) && !o.contains(&format!("{dir}/"))) { continue; }
         for case in ["first", "quick", "recent", "stale"] {
-            if only.as_ref().is_some_and(|o| o.contains('/') && *o != format!("{dir}/{case}")) {
-                continue;
-            }
-            let rows: Vec<Vec<f64>> =
-                (0..=samples).map(|_| sample(&mut d, from, case, lazy_grid, eager, cells)).skip(1).collect();
+            if only.as_ref().is_some_and(|o| o.contains('/') && *o != format!("{dir}/{case}")) { continue; }
+            let rows: Vec<Vec<f64>> = (0..=samples).map(|_| sample(&mut d, from, case, lazy_grid, eager, cells)).skip(1).collect();
             for (m, name) in METRICS.iter().enumerate() {
                 let mut v: Vec<f64> = rows.iter().map(|r| r[m]).collect();
                 v.sort_by(f64::total_cmp);
                 let p95 = v[((v.len() - 1) as f64 * 0.95).round() as usize];
-                println!(
-                    "METRIC dir={dir} case={case} metric={name} median={:.4} p95={p95:.4} n={}",
-                    v[v.len() / 2],
-                    v.len()
-                );
+                println!("METRIC dir={dir} case={case} metric={name} median={:.4} p95={p95:.4} n={}", v[v.len() / 2], v.len());
             }
         }
     }

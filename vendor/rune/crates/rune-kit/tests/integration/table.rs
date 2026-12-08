@@ -7,6 +7,8 @@ use rune::runtime::ElementInfo;
 use rune::{Align, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use rune_kit::{Cell, Kit, SortDir, Table, TableColumn, TableState};
 
+use crate::support::{find_all as find, settle};
+
 struct File {
     id: String,
     name: String,
@@ -23,11 +25,7 @@ struct App {
 impl App {
     fn new(n: usize, multi: bool) -> App {
         let files = (0..n)
-            .map(|i| File {
-                id: format!("f{i}"),
-                name: format!("file {i} with a name long enough to cut short.rs"),
-                size: (i as u64 * 7919) % 100_000,
-            })
+            .map(|i| File { id: format!("f{i}"), name: format!("file {i} with a name long enough to cut short.rs"), size: (i as u64 * 7919) % 100_000 })
             .collect();
         App { files, table: TableState::new().multi_select(multi), sorts: Vec::new(), opened: Vec::new() }
     }
@@ -43,31 +41,26 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
 fn sized(s: &App, w: f32, h: f32) -> El {
     let k = Kit::neutral(true);
     col().size(w, h).child(
-        Table::new(
-            |s: &App| &s.table,
-            |s: &mut App| &mut s.table,
-            |s: &App| s.files.len(),
-            |s: &App, i| Cow::Borrowed(s.files[i].id.as_str()),
-        )
-        .name("Files")
-        .column(TableColumn::new("name", "Name").flex(1.0).min(120.0).sortable())
-        .column(TableColumn::new("size", "Size").width(100.0).min(60.0).max(180.0).align(Align::End).sortable())
-        .column(TableColumn::new("kind", "Kind").width(80.0).resizable(false))
-        .cell(|s: &App, i, col| match col {
-            "name" => Cell::text(&s.files[i].name),
-            "size" => Cell::text(s.files[i].size.to_string()).mono(),
-            _ => Cell::text("Rust").muted(),
-        })
-        .on_sort(|s: &mut App, col, dir, _| {
-            s.sorts.push((col.to_owned(), dir));
-            if col == "size" {
-                s.files.sort_by(|a, b| dir.apply(a.size.cmp(&b.size)));
-            }
-        })
-        .on_open(|s: &mut App, id, _| s.opened.push(id.to_owned()))
-        .zebra(true)
-        .build(s, &k)
-        .h(h),
+        Table::new(|s: &App| &s.table, |s: &mut App| &mut s.table, |s: &App| s.files.len(), |s: &App, i| Cow::Borrowed(s.files[i].id.as_str()))
+            .name("Files")
+            .column(TableColumn::new("name", "Name").flex(1.0).min(120.0).sortable())
+            .column(TableColumn::new("size", "Size").width(100.0).min(60.0).max(180.0).align(Align::End).sortable())
+            .column(TableColumn::new("kind", "Kind").width(80.0).resizable(false))
+            .cell(|s: &App, i, col| match col {
+                "name" => Cell::text(&s.files[i].name),
+                "size" => Cell::text(s.files[i].size.to_string()).mono(),
+                _ => Cell::text("Rust").muted(),
+            })
+            .on_sort(|s: &mut App, col, dir, _| {
+                s.sorts.push((col.to_owned(), dir));
+                if col == "size" {
+                    s.files.sort_by(|a, b| dir.apply(a.size.cmp(&b.size)));
+                }
+            })
+            .on_open(|s: &mut App, id, _| s.opened.push(id.to_owned()))
+            .zebra(true)
+            .build(s, &k)
+            .h(h),
     )
 }
 
@@ -78,10 +71,6 @@ fn runtime(app: App) -> Runtime<App> {
     rt
 }
 
-fn find(rt: &Runtime<App>, f: impl Fn(&ElementInfo) -> bool) -> Vec<ElementInfo> {
-    rt.elements().into_iter().filter(|e| !e.exiting && f(e)).collect()
-}
-
 fn header(rt: &Runtime<App>, id: &str) -> ElementInfo {
     find(rt, |e| e.role == "columnheader" && e.key.as_deref() == Some(id)).remove(0)
 }
@@ -89,9 +78,7 @@ fn header(rt: &Runtime<App>, id: &str) -> ElementInfo {
 /// How assistive technology hears column `id` sorted: "ascending", "descending" or "".
 fn sort_read(rt: &Runtime<App>, id: &str) -> String {
     fn walk(v: &serde_json::Value, id: &str) -> Option<String> {
-        if v["role"] == "column-header" && v["key"] == id {
-            return Some(v["sort"].as_str().unwrap_or("").to_owned());
-        }
+        if v["role"] == "column-header" && v["key"] == id { return Some(v["sort"].as_str().unwrap_or("").to_owned()); }
         v["children"].as_array()?.iter().find_map(|c| walk(c, id))
     }
     walk(&rt.accessibility_json(), id).unwrap_or_default()
@@ -167,6 +154,25 @@ fn dragging_a_header_edge_resizes_within_the_column_bounds() {
 }
 
 #[test]
+fn a_column_resize_drag_lands_each_move_on_the_next_frame() {
+    let mut rt = runtime(App::new(20, false));
+    let handle = find(&rt, |e| e.label.as_deref() == Some("Resize Size")).remove(0).rect;
+    let (x, y) = (handle[0] + handle[2] * 0.5, handle[1] + handle[3] * 0.5);
+    rt.pointer_down(x, y);
+    rt.frame(1.0);
+    for (k, t) in [(1.0, 1.01), (2.0, 1.02), (3.0, 1.03)] {
+        rt.pointer_move(x + 10.0 * k, y);
+        rt.frame(t);
+        let want = 100.0 + 10.0 * k;
+        assert_eq!(header(&rt, "size").rect[2], want, "the column follows the cursor without easing");
+        assert_eq!(header(&rt, "name").rect[2], W - 80.0 - want);
+    }
+    rt.pointer_up(x + 30.0, y);
+    rt.frame(1.04);
+    assert_eq!(rt.state.table.column_width("size"), Some(130.0));
+}
+
+#[test]
 fn a_header_click_sorts_and_shows_the_direction() {
     let mut rt = runtime(App::new(50, false));
     let r = header(&rt, "size").rect;
@@ -190,10 +196,7 @@ fn a_header_click_sorts_and_shows_the_direction() {
 fn cancelling_a_column_resize_restores_the_original_width_policy() {
     for initial in [None, Some(110.0)] {
         let mut rt = runtime(App::new(20, false));
-        if let Some(w) = initial {
-            rt.update(|s, _| s.table.set_column_width("size", w));
-            rt.frame(0.0);
-        }
+        if let Some(w) = initial { rt.update(|s, _| s.table.set_column_width("size", w)); rt.frame(0.0); }
         let handle = find(&rt, |e| e.label.as_deref() == Some("Resize Size")).remove(0).rect;
         let (x, y) = (handle[0] + handle[2] / 2.0, handle[1] + handle[3] / 2.0);
         rt.pointer_down(x, y);
@@ -302,8 +305,8 @@ fn shrinking_rows_under_a_selection_stays_consistent() {
 
 #[test]
 fn row_hook_fires_secondary_press_across_full_row_and_preserves_cells_and_handlers() {
-    use rune::PointerPress;
     use rune::accesskit::Action;
+    use rune::PointerPress;
 
     struct RowApp {
         files: Vec<File>,
@@ -347,11 +350,7 @@ fn row_hook_fires_secondary_press_across_full_row_and_preserves_cells_and_handle
     }
 
     let mut files: Vec<File> = (0..6)
-        .map(|i| File {
-            id: format!("f{i}"),
-            name: format!("file {i} with a name long enough to cut short.rs"),
-            size: i as u64 * 100,
-        })
+        .map(|i| File { id: format!("f{i}"), name: format!("file {i} with a name long enough to cut short.rs"), size: i as u64 * 100 })
         .collect();
     files[1].name = "short.rs".into();
     let app = RowApp {
@@ -430,9 +429,7 @@ fn row_hook_fires_secondary_press_across_full_row_and_preserves_cells_and_handle
 
     // 7. Accessibility: rows with on_secondary_press expose ShowContextMenu and execute it.
     fn find_a11y<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-        if v["key"] == key {
-            return Some(v);
-        }
+        if v["key"] == key { return Some(v); }
         v["children"].as_array()?.iter().find_map(|c| find_a11y(c, key))
     }
     let tree = rt.accessibility_json();
@@ -539,18 +536,11 @@ fn stick_bottom_follows_appended_rows_and_preserves_position_when_scrolled_up() 
         }
     };
     let row_visible = |rt: &Runtime<LogApp>, key: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key) && e.visible[3] > 20.0)
+        rt.elements().into_iter().find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key) && e.visible[3] > 20.0)
     };
 
     // 1. stick_bottom(true) starts at the end and follows appended rows.
-    let mut rt = Runtime::new(
-        LogApp { count: 40, stick: true, table: TableState::new() },
-        log_view,
-        (W, H),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(LogApp { count: 40, stick: true, table: TableState::new() }, log_view, (W, H), Env::new(true, 1.0));
     settle(&mut rt);
     assert_eq!(rt.scroll_at_bottom("viewport"), Some(true));
     assert!(row_visible(&rt, "l39").is_some(), "last row is in view at launch");
@@ -569,9 +559,7 @@ fn stick_bottom_follows_appended_rows_and_preserves_position_when_scrolled_up() 
     let anchor = rt
         .elements()
         .into_iter()
-        .find(|e| {
-            !e.exiting && e.role == "row" && e.visible[3] > 20.0 && e.key.as_deref().is_some_and(|k| k.starts_with('l'))
-        })
+        .find(|e| !e.exiting && e.role == "row" && e.visible[3] > 20.0 && e.key.as_deref().is_some_and(|k| k.starts_with('l')))
         .expect("a visible row after scrolling up");
     let anchor_key = anchor.key.clone().unwrap();
     let anchor_y = anchor.rect[1];
@@ -586,8 +574,7 @@ fn stick_bottom_follows_appended_rows_and_preserves_position_when_scrolled_up() 
     assert!((after.rect[1] - anchor_y).abs() < 1.0, "anchor row kept position: {anchor_y} -> {}", after.rect[1]);
 
     // 3. Starting empty with stick_bottom(true) and growing past viewport height stays pinned.
-    let mut rt_empty =
-        Runtime::new(LogApp { count: 0, stick: true, table: TableState::new() }, log_view, (W, H), Env::new(true, 1.0));
+    let mut rt_empty = Runtime::new(LogApp { count: 0, stick: true, table: TableState::new() }, log_view, (W, H), Env::new(true, 1.0));
     settle(&mut rt_empty);
     rt_empty.update(|s, _| s.count = 30);
     settle(&mut rt_empty);
@@ -595,12 +582,7 @@ fn stick_bottom_follows_appended_rows_and_preserves_position_when_scrolled_up() 
     assert!(row_visible(&rt_empty, "l29").is_some(), "empty->filled table pins to new end");
 
     // 4. Default stick_bottom(false) starts at the top and stays there on append.
-    let mut rt_default = Runtime::new(
-        LogApp { count: 40, stick: false, table: TableState::new() },
-        log_view,
-        (W, H),
-        Env::new(true, 1.0),
-    );
+    let mut rt_default = Runtime::new(LogApp { count: 40, stick: false, table: TableState::new() }, log_view, (W, H), Env::new(true, 1.0));
     settle(&mut rt_default);
     assert_eq!(rt_default.scroll_at_bottom("viewport"), Some(false));
     assert!(row_visible(&rt_default, "l0").is_some(), "default starts at row 0");
@@ -635,12 +617,7 @@ fn cursor_outline_can_be_disabled_in_multi_select_while_default_keeps_it() {
     }
 
     let has_row_outline = |rt: &Runtime<OutlineApp>, key: &str| -> bool {
-        let r = rt
-            .elements()
-            .into_iter()
-            .find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key))
-            .unwrap()
-            .rect;
+        let r = rt.elements().into_iter().find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some(key)).unwrap().rect;
         rt.instances.iter().any(|i| {
             i.params[1] == rune::render::KIND_RECT
                 && (i.params[0] - 1.0).abs() < 0.01
@@ -664,15 +641,10 @@ fn cursor_outline_can_be_disabled_in_multi_select_while_default_keeps_it() {
     // 2. cursor_outline(false): removes the outline while keeping selection fill, keys and a11y activeDescendant.
     let mut table = TableState::new().multi_select(true);
     table.select("f1");
-    let mut rt_off =
-        Runtime::new(OutlineApp { table, outline: Some(false) }, outline_view, (W, H), Env::new(true, 1.0));
+    let mut rt_off = Runtime::new(OutlineApp { table, outline: Some(false) }, outline_view, (W, H), Env::new(true, 1.0));
     rt_off.frame(0.0);
     assert!(!has_row_outline(&rt_off, "f1"), "cursor_outline(false) suppresses the 1 pt focus outline");
-    let row_f1 = rt_off
-        .elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some("f1"))
-        .unwrap();
+    let row_f1 = rt_off.elements().into_iter().find(|e| !e.exiting && e.role == "row" && e.key.as_deref() == Some("f1")).unwrap();
     assert!(row_f1.item_selected && row_f1.fill.a > 0.0, "selection fill and item_selected stay intact");
 
     rt_off.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -681,10 +653,8 @@ fn cursor_outline_can_be_disabled_in_multi_select_while_default_keeps_it() {
     rt_off.frame(0.0);
     assert_eq!(rt_off.state.table.cursor(), Some("f2"));
     assert!(!has_row_outline(&rt_off, "f2"), "moved cursor row still has no outline");
-    fn find_grid<'a>(v: &'a serde_json::Value) -> Option<&'a serde_json::Value> {
-        if v["role"] == "grid" {
-            return Some(v);
-        }
+    fn find_grid(v: &serde_json::Value) -> Option<&serde_json::Value> {
+        if v["role"] == "grid" { return Some(v); }
         v["children"].as_array()?.iter().find_map(find_grid)
     }
     let tree = rt_off.accessibility_json();
@@ -693,8 +663,7 @@ fn cursor_outline_can_be_disabled_in_multi_select_while_default_keeps_it() {
     // 3. Single-select table never draws the multi-select cursor outline even with cursor_outline(true).
     let mut single = TableState::new().multi_select(false);
     single.select("f1");
-    let mut rt_single =
-        Runtime::new(OutlineApp { table: single, outline: Some(true) }, outline_view, (W, H), Env::new(true, 1.0));
+    let mut rt_single = Runtime::new(OutlineApp { table: single, outline: Some(true) }, outline_view, (W, H), Env::new(true, 1.0));
     rt_single.frame(0.0);
     assert!(!has_row_outline(&rt_single, "f1"), "single-select draws no cursor outline");
 }
@@ -737,22 +706,17 @@ fn table_virtual_overscan_forwards_and_reduces_mounted_nodes() {
             Env::new(true, 1.0),
         );
         for _ in 0..30 {
-            if !rt.frame(1.0 / 60.0) {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) { break; }
         }
         rt.update(|_, tx| {
             tx.scroll_to_instant("table/viewport", 0.0, 2_500.0 * 28.0);
         });
         for _ in 0..80 {
-            if !rt.frame(1.0 / 60.0) {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) { break; }
         }
         assert!(!rt.frame(1.0 / 60.0), "table overscan={overscan:?} must settle idle");
         // Body rows have role "row" excluding the single "header" row.
-        let body_rows =
-            rt.elements().into_iter().filter(|e| e.role == "row" && e.key.as_deref() != Some("header")).count();
+        let body_rows = rt.elements().into_iter().filter(|e| e.role == "row" && e.key.as_deref() != Some("header")).count();
         let nodes = rt.stats.layout_nodes;
         (rt, body_rows, nodes)
     };
@@ -775,16 +739,12 @@ fn table_virtual_overscan_forwards_and_reduces_mounted_nodes() {
         rt_tight.frame(1.0 / 60.0);
     }
     for _ in 0..30 {
-        if !rt_tight.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt_tight.frame(1.0 / 60.0) { break; }
     }
     assert!(!rt_tight.frame(1.0 / 60.0), "tight table settles idle after wheel scroll");
     let tree = rt_tight.accessibility_json();
     fn find_grid(v: &serde_json::Value) -> Option<&serde_json::Value> {
-        if v["role"] == "grid" {
-            return Some(v);
-        }
+        if v["role"] == "grid" { return Some(v); }
         v["children"].as_array()?.iter().find_map(find_grid)
     }
     let grid = find_grid(&tree).expect("grid role present");
@@ -815,13 +775,13 @@ fn table_stick_bottom_virtual_overscan_drops_pinned_row_floor() {
     }
 
     let run = |overscan| {
-        let mut rt =
-            Runtime::new(App { table: TableState::new(), overscan }, view, (300.0, 220.0), Env::new(true, 1.0));
-        for _ in 0..30 {
-            if !rt.frame(1.0 / 60.0) && rt.wake_deadline().is_none() {
-                break;
-            }
-        }
+        let mut rt = Runtime::new(
+            App { table: TableState::new(), overscan },
+            view,
+            (300.0, 220.0),
+            Env::new(true, 1.0),
+        );
+        settle(&mut rt, 1.0 / 60.0, 30);
         assert!(!rt.frame(1.0 / 60.0), "pinned table overscan={overscan:?} must settle idle");
         rt.elements().into_iter().filter(|e| e.role == "row" && e.key.as_deref() != Some("header")).count()
     };
@@ -869,11 +829,7 @@ fn table_time() {
                 with_commit.push(ms(t));
             }
         }
-        println!(
-            "  {} commits in 600 scroll frames, p50 {:.3} ms",
-            rt.stats.commits - c0,
-            percentile(&mut with_commit, 0.5)
-        );
+        println!("  {} commits in 600 scroll frames, p50 {:.3} ms", rt.stats.commits - c0, percentile(&mut with_commit, 0.5));
         let built = find(&rt, |e| e.role == "row").len();
         let commits = rt.stats.commits;
         let mut rebuild = Vec::new();
@@ -883,11 +839,7 @@ fn table_time() {
             rt.frame(5.0);
             rebuild.push(ms(t));
         }
-        println!(
-            "  rebuild at rest p50 {:.3} ms, {} commits",
-            percentile(&mut rebuild, 0.5),
-            rt.stats.commits - commits
-        );
+        println!("  rebuild at rest p50 {:.3} ms, {} commits", percentile(&mut rebuild, 0.5), rt.stats.commits - commits);
         let r = header(&rt, "size").rect;
         let t = rune::time::now();
         click(&mut rt, r[0] + 20.0, r[1] + r[3] * 0.5);

@@ -4,8 +4,8 @@
 use std::ops::Range;
 
 use crate::{
-    Block, ClipboardContent, Color, Cx, El, Env, Ime, Key, KeyEvent, MAX_LIST_LEVEL, Mark, Mods, Runtime, Span,
-    TextEdit, TextStyle, col, text_input,
+    Block, ClipboardContent, Color, Cx, El, Env, Ime, Key, KeyEvent, MAX_LIST_LEVEL, Mark, Mods,
+    Runtime, Span, TextEdit, TextStyle, col, text_input,
 };
 
 fn k(key: Key) -> KeyEvent {
@@ -61,29 +61,18 @@ fn assert_invariants(e: &TextEdit, ctx: &str) {
 
 #[test]
 fn command_chord_reaches_on_key() {
-    struct Form {
-        pw: TextEdit,
-        keys: Vec<Key>,
-    }
+    struct Form { pw: TextEdit, keys: Vec<Key> }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
-        text_input(&s.pw, TextStyle::new(14.0, 400.0))
-            .single_line()
-            .key("pw")
-            .size(200.0, 40.0)
+        text_input(&s.pw, TextStyle::new(14.0, 400.0)).single_line().key("pw").size(200.0, 40.0)
             .on_edit(|s: &mut Form| &mut s.pw)
     }
     let mut pw = TextEdit::new("").secure();
     pw.focused = true;
     let mut rt = Runtime::new(Form { pw, keys: vec![] }, view, (200.0, 40.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        s.keys.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.keys.push(ev.key.clone()); true });
     rt.frame(0.0);
-    rt.key(chord(" ", Mods { cmd: true, shift: true, logo: true, ..Mods::default() }));
-    rt.frame(0.0);
-    rt.key(chord("x", Mods::default()));
-    rt.frame(0.0);
+    rt.key(chord(" ", Mods { cmd: true, shift: true, logo: true, ..Mods::default() })); rt.frame(0.0);
+    rt.key(chord("x", Mods::default())); rt.frame(0.0);
     assert_eq!(rt.state.pw.text, "x");
     assert_eq!(rt.state.keys, [Key::Text(" ".into())]);
 }
@@ -91,33 +80,20 @@ fn command_chord_reaches_on_key() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn alt_chord_reaches_on_key_without_typing_off_macos() {
-    struct Form {
-        edit: TextEdit,
-        keys: Vec<Key>,
-    }
+    struct Form { edit: TextEdit, keys: Vec<Key> }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
-        text_input(&s.edit, TextStyle::new(14.0, 400.0))
-            .single_line()
-            .key("f")
-            .size(200.0, 40.0)
+        text_input(&s.edit, TextStyle::new(14.0, 400.0)).single_line().key("f").size(200.0, 40.0)
             .on_edit(|s: &mut Form| &mut s.edit)
     }
     let mut edit = TextEdit::new("");
     edit.focused = true;
     let mut rt = Runtime::new(Form { edit, keys: vec![] }, view, (200.0, 40.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        s.keys.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.keys.push(ev.key.clone()); true });
     rt.frame(0.0);
-    rt.key(chord("d", Mods { alt: true, ..Mods::default() }));
-    rt.frame(0.0);
-    rt.key(chord("D", Mods { alt: true, shift: true, ..Mods::default() }));
-    rt.frame(0.0);
-    rt.key(chord("€", Mods { ctrl: true, cmd: true, alt: true, ..Mods::default() }));
-    rt.frame(0.0);
-    rt.key(chord("€", Mods::default()));
-    rt.frame(0.0);
+    rt.key(chord("d", Mods { alt: true, ..Mods::default() })); rt.frame(0.0);
+    rt.key(chord("D", Mods { alt: true, shift: true, ..Mods::default() })); rt.frame(0.0);
+    rt.key(chord("€", Mods { ctrl: true, cmd: true, alt: true, ..Mods::default() })); rt.frame(0.0);
+    rt.key(chord("€", Mods::default())); rt.frame(0.0);
     assert_eq!(rt.state.edit.text, "€€");
     assert_eq!(rt.state.keys, [Key::Text("d".into()), Key::Text("D".into())]);
 }
@@ -130,7 +106,11 @@ fn spans_on_text_input_hold_through_ime_and_undo() {
     fn view(s: &App, _: &mut Cx<App>) -> El {
         // Highlight the first 3 bytes ("let") with a caller-supplied Span on plain text_input.
         let end = s.edit.text.len().min(3);
-        let spans = if end > 0 { vec![Span::new(0, end).color(Color::WHITE).bold()] } else { vec![] };
+        let spans = if end > 0 {
+            vec![Span::new(0, end).color(Color::WHITE).bold()]
+        } else {
+            vec![]
+        };
         text_input(&s.edit, TextStyle::new(14.0, 400.0))
             .key("ed")
             .size(240.0, 60.0)
@@ -147,8 +127,7 @@ fn spans_on_text_input_hold_through_ime_and_undo() {
     // span on `edit.text` shifts automatically to 3..6 in the rendered TextSpec!
     rt.ime(Ime::Preedit("あ".into(), Some((0, 3)), Vec::new()));
     rt.frame(0.0);
-    let spec_spans =
-        &rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("ed")).unwrap().text.as_ref().unwrap().spans;
+    let spec_spans = &rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("ed")).unwrap().text.as_ref().unwrap().spans;
     assert_eq!(spec_spans.len(), 1);
     assert_eq!((spec_spans[0].start, spec_spans[0].end), (3, 6));
 
@@ -158,8 +137,7 @@ fn spans_on_text_input_hold_through_ime_and_undo() {
     rt.key(KeyEvent { key: Key::Command('z'), mods: Mods { cmd: true, ..Mods::default() } });
     rt.frame(0.0);
     assert_eq!(rt.state.edit.text, "let x = 1;");
-    let spec_spans =
-        &rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("ed")).unwrap().text.as_ref().unwrap().spans;
+    let spec_spans = &rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("ed")).unwrap().text.as_ref().unwrap().spans;
     assert_eq!(spec_spans.len(), 1);
     assert_eq!((spec_spans[0].start, spec_spans[0].end), (0, 3));
 }
@@ -192,7 +170,12 @@ fn runtime_routes_mark_shortcuts_list_tabs_and_renders_decorations() {
     edit.focused = true;
     edit.anchor = 0;
     edit.focus = 4; // "item"
-    let mut rt = Runtime::new(App { edit, other: TextEdit::new("next") }, view, (320.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        App { edit, other: TextEdit::new("next") },
+        view,
+        (320.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     let base_instances = rt.instances.len();
     assert!(base_instances > 10);
@@ -221,10 +204,7 @@ fn runtime_routes_mark_shortcuts_list_tabs_and_renders_decorations() {
 
 #[test]
 fn plain_field_leaves_format_chords_to_the_app() {
-    struct Form {
-        f: TextEdit,
-        keys: Vec<Key>,
-    }
+    struct Form { f: TextEdit, keys: Vec<Key> }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         text_input(&s.f, TextStyle::new(14.0, 400.0)).key("f").size(200.0, 40.0).on_edit(|s: &mut Form| &mut s.f)
     }
@@ -232,36 +212,24 @@ fn plain_field_leaves_format_chords_to_the_app() {
     f.focused = true;
     f.set_selection(0, 5);
     let mut rt = Runtime::new(Form { f, keys: vec![] }, view, (200.0, 40.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        s.keys.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.keys.push(ev.key.clone()); true });
     rt.frame(0.0);
-    for c in ['b', 'i', 'u'] {
-        rt.key(cmd(c));
-        rt.frame(0.0);
-    }
+    for c in ['b', 'i', 'u'] { rt.key(cmd(c)); rt.frame(0.0); }
     assert_eq!(rt.state.keys, [Key::Command('b'), Key::Command('i'), Key::Command('u')]);
     assert!(rt.state.f.marks().is_empty());
     // A field with no formatting lays out as plain text: no spans, blocks or soft breaks.
     let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("f")).unwrap();
     let t = n.text.as_ref().unwrap();
-    assert!(
-        t.spans.is_empty() && t.cold.blocks.is_empty() && t.cold.soft_breaks.is_empty() && t.cold.strikes.is_empty()
-    );
+    assert!(t.spans.is_empty() && t.cold.blocks.is_empty() && t.cold.soft_breaks.is_empty() && t.cold.strikes.is_empty());
 }
 
 #[test]
 fn direct_text_assignment_never_panics_in_runtime() {
-    let mut e = TextEdit::from_html(
-        "<ul><li><b>bold</b> <a href=\"https://a.b\">item</a></li></ul><pre><code>a\nb</code></pre><p>x<br>y</p>",
-    );
+    let mut e = TextEdit::from_html("<ul><li><b>bold</b> <a href=\"https://a.b\">item</a></li></ul><pre><code>a\nb</code></pre><p>x<br>y</p>");
     e.set_caret(e.text.len());
     e.focused = true;
 
-    struct App {
-        e: TextEdit,
-    }
+    struct App { e: TextEdit }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         text_input(&s.e, TextStyle::new(14.0, 400.0)).key("e").size(200.0, 120.0).on_edit(|s: &mut App| &mut s.e)
     }
@@ -283,15 +251,10 @@ fn direct_text_assignment_never_panics_in_runtime() {
 
 #[test]
 fn copy_from_one_rich_field_pastes_marks_and_blocks_into_another() {
-    struct App {
-        a: TextEdit,
-        b: TextEdit,
-        plain: TextEdit,
-    }
+    struct App { a: TextEdit, b: TextEdit, plain: TextEdit }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let st = TextStyle::new(14.0, 400.0);
-        col()
-            .size(320.0, 360.0)
+        col().size(320.0, 360.0)
             .child(text_input(&s.a, st).key("a").size(300.0, 140.0).on_edit(|s: &mut App| &mut s.a))
             .child(text_input(&s.b, st).key("b").size(300.0, 140.0).on_edit(|s: &mut App| &mut s.b))
             .child(text_input(&s.plain, st).key("plain").size(300.0, 40.0).on_edit(|s: &mut App| &mut s.plain))
@@ -302,12 +265,7 @@ fn copy_from_one_rich_field_pastes_marks_and_blocks_into_another() {
     a.focused = true;
     a.set_selection(0, a.text.len());
     let m = crate::clipboard::memory();
-    let mut rt = Runtime::new(
-        App { a, b: TextEdit::new("").rich(), plain: TextEdit::new("") },
-        view,
-        (320.0, 360.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(App { a, b: TextEdit::new("").rich(), plain: TextEdit::new("") }, view, (320.0, 360.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
     rt.key(cmd('c'));
@@ -316,10 +274,7 @@ fn copy_from_one_rich_field_pastes_marks_and_blocks_into_another() {
     assert_eq!(copied.text(), rt.state.a.text);
     assert!(copied.html().is_some_and(|h| h.contains("<strong>bold</strong>") && h.contains("<ul>")), "{copied:?}");
 
-    rt.update(|s, _| {
-        s.a.focused = false;
-        s.b.focused = true;
-    });
+    rt.update(|s, _| { s.a.focused = false; s.b.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -334,10 +289,7 @@ fn copy_from_one_rich_field_pastes_marks_and_blocks_into_another() {
     assert!(m.content().unwrap().html().is_some_and(|h| h.contains("<strong>bold</strong>")));
 
     // A plain field pastes the text only and copies no HTML.
-    rt.update(|s, _| {
-        s.b.focused = false;
-        s.plain.focused = true;
-    });
+    rt.update(|s, _| { s.b.focused = false; s.plain.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -351,39 +303,24 @@ fn copy_from_one_rich_field_pastes_marks_and_blocks_into_another() {
 
 #[test]
 fn a_pill_copied_from_one_rich_field_pastes_whole_into_another() {
-    struct App {
-        a: TextEdit,
-        b: TextEdit,
-        hooked: TextEdit,
-    }
+    struct App { a: TextEdit, b: TextEdit, hooked: TextEdit }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let st = TextStyle::new(14.0, 400.0);
-        col()
-            .size(320.0, 360.0)
+        col().size(320.0, 360.0)
             .child(text_input(&s.a, st).key("a").size(300.0, 100.0).on_edit(|s: &mut App| &mut s.a))
             .child(text_input(&s.b, st).key("b").size(300.0, 100.0).on_edit(|s: &mut App| &mut s.b))
-            .child(
-                text_input(&s.hooked, st)
-                    .key("hooked")
-                    .size(300.0, 100.0)
-                    .on_edit(|s: &mut App| &mut s.hooked)
-                    .on_input_paste(|s: &mut App, content, _| {
-                        let Some(html) = content.html() else { return false };
-                        s.hooked.paste_html_with_pills(html, content.text());
-                        true
-                    }),
-            )
+            .child(text_input(&s.hooked, st).key("hooked").size(300.0, 100.0).on_edit(|s: &mut App| &mut s.hooked)
+                .on_input_paste(|s: &mut App, content, _| {
+                    let Some(html) = content.html() else { return false };
+                    s.hooked.paste_html_with_pills(html, content.text());
+                    true
+                }))
     }
     let mut a = with_pill();
     a.focused = true;
     a.set_selection(0, a.text.len());
     let m = crate::clipboard::memory();
-    let mut rt = Runtime::new(
-        App { a, b: TextEdit::new("").rich(), hooked: TextEdit::new("").rich() },
-        view,
-        (320.0, 360.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(App { a, b: TextEdit::new("").rich(), hooked: TextEdit::new("").rich() }, view, (320.0, 360.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
     rt.key(cmd('c'));
@@ -392,12 +329,7 @@ fn a_pill_copied_from_one_rich_field_pastes_whole_into_another() {
     assert_eq!(copied.text(), "a @x-agent b");
     assert!(copied.html().is_some_and(|h| h.contains("<span data-pill=\"agent:x\">@x-agent</span>")), "{copied:?}");
     let paste_into = |rt: &mut Runtime<App>, which: fn(&mut App) -> &mut TextEdit| {
-        rt.update(move |s, _| {
-            s.a.focused = false;
-            s.b.focused = false;
-            s.hooked.focused = false;
-            which(s).focused = true;
-        });
+        rt.update(move |s, _| { s.a.focused = false; s.b.focused = false; s.hooked.focused = false; which(s).focused = true; });
         rt.frame(0.0);
         rt.update(|_, tx| tx.request_paste());
         rt.frame(0.0);
@@ -429,8 +361,7 @@ fn strike_on_text_input_survives_spans_and_follows_preedit() {
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let st = TextStyle::new(14.0, 400.0);
-        col()
-            .size(320.0, 140.0)
+        col().size(320.0, 140.0)
             .child(
                 text_input(&s.edit, st)
                     .key("plain")
@@ -458,28 +389,15 @@ fn strike_on_text_input_survives_spans_and_follows_preedit() {
     rt.frame(0.0);
 
     let strikes_of = |rt: &Runtime<App>, key: &str| {
-        rt.tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some(key))
-            .unwrap()
-            .text
-            .as_ref()
-            .unwrap()
-            .cold
-            .strikes
-            .clone()
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap().text.as_ref().unwrap().cold.strikes.clone()
     };
     let strike_rects = |rt: &Runtime<App>| -> Vec<[f32; 4]> {
-        rt.instances
-            .iter()
-            .filter(|q| {
-                q.params[1] == KIND_RECT
-                    && (q.fill[0] - STRIKE_COLOR.r).abs() < 0.02
-                    && (q.fill[1] - STRIKE_COLOR.g).abs() < 0.02
-                    && (q.fill[2] - STRIKE_COLOR.b).abs() < 0.02
-                    && q.rect[2] > 0.0
-            })
+        rt.instances.iter()
+            .filter(|q| q.params[1] == KIND_RECT
+                && (q.fill[0] - STRIKE_COLOR.r).abs() < 0.02
+                && (q.fill[1] - STRIKE_COLOR.g).abs() < 0.02
+                && (q.fill[2] - STRIKE_COLOR.b).abs() < 0.02
+                && q.rect[2] > 0.0)
             .map(|q| q.rect)
             .collect()
     };
@@ -498,11 +416,7 @@ fn strike_on_text_input_survives_spans_and_follows_preedit() {
     rt.frame(0.0);
     assert_eq!(strikes_of(&rt, "plain"), vec![(5, 11, Some(STRIKE_COLOR))]);
     let shifted_rects = strike_rects(&rt);
-    assert!(
-        shifted_rects[0][0] > plain_x0,
-        "strike rect should shift right with preedit: {plain_x0} -> {}",
-        shifted_rects[0][0]
-    );
+    assert!(shifted_rects[0][0] > plain_x0, "strike rect should shift right with preedit: {plain_x0} -> {}", shifted_rects[0][0]);
 
     // An IME preedit inside the strike splits the range around the preedit.
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
@@ -525,8 +439,7 @@ fn text_input_paints_color_marks_and_keeps_links_and_selection_on_top() {
     const SEL_COLOR: Color = Color { r: 0.0, g: 1.0, b: 0.0, a: 0.4 };
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let st = TextStyle::new(14.0, 400.0);
-        col()
-            .size(320.0, 120.0)
+        col().size(320.0, 120.0)
             .child(
                 text_input(&s.rich, st)
                     .key("rich")
@@ -571,7 +484,11 @@ fn text_input_paints_color_marks_and_keeps_links_and_selection_on_top() {
     let spans = spans_of(&rt, "rich");
     assert_eq!(
         spans.iter().map(|s| (s.start, s.end, s.color, s.underline)).collect::<Vec<_>>(),
-        [(0, 3, Some(red), Some(red)), (3, 4, Some(red), None), (4, 8, Some(link), Some(link.alpha(0.65))),],
+        [
+            (0, 3, Some(red), Some(red)),
+            (3, 4, Some(red), None),
+            (4, 8, Some(link), Some(link.alpha(0.65))),
+        ],
     );
 
     // Painted instances include red glyphs for "red", link-coloured glyphs for "link", and a selection rect.
@@ -627,7 +544,10 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
                     .on_edit(|s: &mut App| &mut s.default_field),
             )
             .child(
-                text_input(&s.rich_dest, st).key("rich_dest").size(300.0, 70.0).on_edit(|s: &mut App| &mut s.rich_dest),
+                text_input(&s.rich_dest, st)
+                    .key("rich_dest")
+                    .size(300.0, 70.0)
+                    .on_edit(|s: &mut App| &mut s.rich_dest),
             )
             .child(
                 text_input(&s.plain_dest, st)
@@ -651,7 +571,12 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
 
     let m = crate::clipboard::memory();
     let mut rt = Runtime::new(
-        App { src, default_field, rich_dest: TextEdit::new("").rich(), plain_dest: TextEdit::new("") },
+        App {
+            src,
+            default_field,
+            rich_dest: TextEdit::new("").rich(),
+            plain_dest: TextEdit::new(""),
+        },
         view,
         (320.0, 320.0),
         Env::new(true, 1.0),
@@ -673,10 +598,7 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
     }));
 
     // Pasting back into a rich Rune field restores all three pills with original labels and ids.
-    rt.update(|s, _| {
-        s.src.focused = false;
-        s.rich_dest.focused = true;
-    });
+    rt.update(|s, _| { s.src.focused = false; s.rich_dest.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -684,10 +606,7 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
     assert_eq!(pills_of(&rt.state.rich_dest), pills_of(&rt.state.src));
 
     // Pasting into a plain field receives the plain-text payload.
-    rt.update(|s, _| {
-        s.rich_dest.focused = false;
-        s.plain_dest.focused = true;
-    });
+    rt.update(|s, _| { s.rich_dest.focused = false; s.plain_dest.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -713,10 +632,7 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
     rt.frame(0.0);
     assert_eq!(rt.state.src.text, "");
     assert_eq!(m.content().unwrap().text(), expected_plain);
-    rt.update(|s, _| {
-        s.src.focused = false;
-        s.rich_dest.focused = true;
-    });
+    rt.update(|s, _| { s.src.focused = false; s.rich_dest.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -724,10 +640,7 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
     assert_eq!(rt.state.rich_dest.pills().next().map(|(_, id)| id), Some("url:msg"));
 
     // 3. A rich field without pill_copy_text still copies display labels and preserves rich HTML via context menu.
-    rt.update(|s, _| {
-        s.rich_dest.focused = false;
-        s.default_field.focused = true;
-    });
+    rt.update(|s, _| { s.rich_dest.focused = false; s.default_field.focused = true; });
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
@@ -740,8 +653,8 @@ fn pill_copy_text_exports_payload_on_keyboard_and_menu_and_round_trips_pill() {
 
 #[test]
 fn on_input_selection_fires_on_keys_clicks_drags_edits_and_a11y_same_frame() {
-    use crate::{ScrollSpec, TextStyle};
     use accesskit::{Action as Ak, ActionData, TextPosition, TextSelection};
+    use crate::{ScrollSpec, TextStyle};
 
     struct SelState {
         edit: TextEdit,
@@ -811,10 +724,8 @@ fn on_input_selection_fires_on_keys_clicks_drags_edits_and_a11y_same_frame() {
             )
     }
 
-    let mut edit = TextEdit::new(
-        "hello world
-second line",
-    );
+    let mut edit = TextEdit::new("hello world
+second line");
     edit.focused = true;
     edit.set_caret(0);
     let mut rtl = TextEdit::new("مرحبا بكم");
@@ -840,10 +751,7 @@ second line",
     assert!(rt.state.events.is_empty());
 
     let readout_text = |rt: &Runtime<SelState>| -> String {
-        rt.tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("readout"))
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("readout"))
             .and_then(|n| n.text.as_deref())
             .map(|t| t.content.clone())
             .unwrap()
@@ -863,20 +771,14 @@ second line",
     assert_eq!(readout_text(&rt), "sel:1:1", "view rebuild in same frame sees handler state");
 
     // 3. Caret adjustment inside on_input_selection (e.g. skipping hidden syntax) applies same frame without looping.
-    rt.update(|s, _| {
-        s.clamp_at_two = true;
-        s.events.clear();
-    });
+    rt.update(|s, _| { s.clamp_at_two = true; s.events.clear(); });
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Right));
     rt.frame(1.0 / 60.0);
     assert_eq!((rt.state.edit.anchor, rt.state.edit.focus), (3, 3));
     assert_eq!(rt.state.events, ["sel:3:3"]);
     assert_eq!(readout_text(&rt), "sel:3:3");
-    rt.update(|s, _| {
-        s.clamp_at_two = false;
-        s.events.clear();
-    });
+    rt.update(|s, _| { s.clamp_at_two = false; s.events.clear(); });
     rt.frame(1.0 / 60.0);
 
     // 4. Shift+Right, End, Home, Cmd/Ctrl+A (and no-op second Cmd/Ctrl+A).
@@ -970,9 +872,7 @@ second line",
     rt.state.events.clear();
     let tree = rt.accessibility_tree();
     let (field_a11y_id, _) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("field")).unwrap();
-    let line_id = tree
-        .nodes
-        .iter()
+    let line_id = tree.nodes.iter()
         .find(|(_, n)| n.role() == accesskit::Role::TextRun && n.value().is_some_and(|v| v.contains("alpha")))
         .map(|(id, _)| *id)
         .unwrap_or(*field_a11y_id);
@@ -1027,24 +927,21 @@ second line",
         moves: Vec<(usize, usize)>,
     }
     fn scroll_view(s: &ScrollSel, _: &mut Cx<ScrollSel>) -> El {
-        col().w(220.0).h(70.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0))
-                .key("doc")
-                .w_full()
-                .on_edit(|s: &mut ScrollSel| &mut s.edit)
-                .on_input_selection(|s: &mut ScrollSel, _| s.moves.push((s.edit.anchor, s.edit.focus))),
-        )
+        col()
+            .w(220.0)
+            .h(70.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0))
+                    .key("doc")
+                    .w_full()
+                    .on_edit(|s: &mut ScrollSel| &mut s.edit)
+                    .on_input_selection(|s: &mut ScrollSel, _| s.moves.push((s.edit.anchor, s.edit.focus))),
+            )
     }
-    let long = (0..20).map(|i| format!("line {i:02} content")).collect::<Vec<_>>().join(
-        "
-",
-    );
-    let mut srt = Runtime::new(
-        ScrollSel { edit: TextEdit::new(long), moves: Vec::new() },
-        scroll_view,
-        (220.0, 70.0),
-        Env::new(true, 1.0),
-    );
+    let long = (0..20).map(|i| format!("line {i:02} content")).collect::<Vec<_>>().join("
+");
+    let mut srt = Runtime::new(ScrollSel { edit: TextEdit::new(long), moves: Vec::new() }, scroll_view, (220.0, 70.0), Env::new(true, 1.0));
     srt.frame(0.0);
     srt.pointer_down(10.0, 10.0);
     srt.frame(1.0 / 60.0);

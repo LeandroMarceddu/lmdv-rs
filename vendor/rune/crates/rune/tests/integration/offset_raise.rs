@@ -26,10 +26,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     let mut root = col().w_full().h_full().child(a).child(b);
     if s.show {
         root = root.child(
-            el().key("zone")
-                .size(200.0, 200.0)
-                .absolute(0.0, 0.0)
-                .on_hover_change(|s: &mut S, inside, _| s.hover.push(inside)),
+            el().key("zone").size(200.0, 200.0).absolute(0.0, 0.0).on_hover_change(|s: &mut S, inside, _| s.hover.push(inside)),
         );
     }
     root
@@ -120,11 +117,7 @@ mod reorder {
     }
 
     fn row(s: &S, slot: usize) -> El {
-        el().key(format!("r{}", s.order[slot]))
-            .w_full()
-            .h(40.0)
-            .motion(Spring::new(0.3, 0.0))
-            .offset(0.0, s.shift[slot])
+        el().key(format!("r{}", s.order[slot])).w_full().h(40.0).motion(Spring::new(0.3, 0.0)).offset(0.0, s.shift[slot])
     }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
@@ -148,12 +141,7 @@ mod reorder {
 
     /// Drag `r0` 50 points down past `r1`, which steps up, then drop it in slot 1.
     fn drop_reordered(list: u8) {
-        let mut rt = Runtime::new(
-            S { order: vec![0, 1, 2, 3], shift: vec![0.0; 4], list },
-            view,
-            (200.0, 400.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { order: vec![0, 1, 2, 3], shift: vec![0.0; 4], list }, view, (200.0, 400.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.update(|s, tx| {
             tx.instant();
@@ -185,33 +173,18 @@ mod reorder {
 
     #[test]
     fn a_drop_mid_spring_in_five_thousand_virtual_rows_preserves_the_drawn_position() {
-        let mut rt = Runtime::new(
-            S { order: (0..5000).collect(), shift: vec![0.0; 5000], list: 2 },
-            view,
-            (200.0, 400.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { order: (0..5000).collect(), shift: vec![0.0; 5000], list: 2 }, view, (200.0, 400.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        rt.update(|s, _| {
-            s.shift[0] = 85.0;
-            s.shift[1] = -40.0;
-            s.shift[2] = -40.0;
-        });
+        rt.update(|s, _| { s.shift[0] = 85.0; s.shift[1] = -40.0; s.shift[2] = -40.0; });
         rt.frame(1.0 / 120.0);
         rt.frame(1.0 / 120.0);
         let before: Vec<_> = ["r0", "r1", "r2"].map(|k| y(&rt, k)).into();
-        rt.update(|s, _| {
-            s.order.remove(0);
-            s.order.insert(2, 0);
-            s.shift.fill(0.0);
-        });
+        rt.update(|s, _| { s.order.remove(0); s.order.insert(2, 0); s.shift.fill(0.0); });
         rt.frame(0.0);
         for (i, key) in ["r0", "r1", "r2"].iter().enumerate() {
             assert!((y(&rt, key) - before[i]).abs() < 0.1, "{key} jumped on drop: {} -> {}", before[i], y(&rt, key));
         }
-        for _ in 0..120 {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..120 { rt.frame(1.0 / 120.0); }
         assert_eq!([y(&rt, "r0"), y(&rt, "r1"), y(&rt, "r2")], [80.0, 0.0, 40.0]);
     }
 }
@@ -259,23 +232,15 @@ mod drag_animated {
     #[test]
     fn a_live_only_drag_cannot_make_another_handlers_commit_instant() {
         fn live_view(s: &S, _: &mut Cx<S>) -> El {
-            col()
-                .w_full()
-                .h_full()
+            col().w_full().h_full()
                 .child(el().size(100.0, 40.0).on_drag(|_: &mut S, d, tx| {
-                    if d.phase == Phase::Move {
-                        tx.live_only();
-                    }
+                    if d.phase == Phase::Move { tx.live_only(); }
                 }))
                 .child(el().key("other").size(100.0, 40.0).offset(0.0, s.shift).motion(Spring::new(0.3, 0.0)))
         }
         let mut rt = Runtime::new(S { animated: false, shift: 0.0 }, live_view, (200.0, 200.0), Env::new(true, 1.0));
         rt.check_live_only(false);
-        rt.on_key = Some(|s, _, tx| {
-            s.shift = 40.0;
-            tx.motion(Spring::new(0.6, 0.0));
-            true
-        });
+        rt.on_key = Some(|s, _, tx| { s.shift = 40.0; tx.motion(Spring::new(0.6, 0.0)); true });
         rt.frame(0.0);
         rt.pointer_down(20.0, 20.0);
         rt.frame(0.0);

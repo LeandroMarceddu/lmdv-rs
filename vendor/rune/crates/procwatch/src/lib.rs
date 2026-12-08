@@ -4,8 +4,9 @@
 //!   peak, resident size, total CPU including threads that have exited, open file descriptors,
 //!   and each live thread's name and CPU. [`snapshot_of`] reads the same of another process of
 //!   this user, with no task port, so it works on a hardened release build.
-//! - [`usage`]: just the footprint, its peak, resident size and open files, without walking
-//!   threads or touching the heap counters: cheap enough for a recorder to sample every second.
+//! - [`usage`]: just the footprint, its peak, resident size, total CPU time and open files,
+//!   without walking threads or touching the heap counters: cheap enough for a recorder to sample
+//!   every second.
 //! - [`alloc::Counting`]: an optional counting global allocator for dev builds and tests.
 //! - [`Gauge`]: named byte counts for memory the allocator never sees (pixel buffers,
 //!   IOSurfaces, GPU textures). With both, [`Snapshot::unaccounted`] is the footprint nothing
@@ -16,17 +17,23 @@
 //!   hands each warning to a callback.
 //! - [`serve`]: a fresh snapshot as JSON on a loopback port, for a dev panel or `curl`.
 //!
-//! macOS only for now; elsewhere [`snapshot`] returns `None`, [`usage`] has every field `None`,
-//! and [`watch`] does nothing.
+//! [`usage`] reads process memory and CPU time on macOS, Windows, and Linux; [`snapshot`] and
+//! [`watch`] are macOS-only for now and return `None` / no-op elsewhere.
 
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 pub mod alloc;
 pub mod gauge;
+mod usage;
 
 pub use gauge::Gauge;
+pub use gauge::GaugeKind;
 pub use gauge::Lease;
+pub use gauge::external_gauges;
 pub use gauge::gauges;
+pub use gauge::gauges_enabled;
+pub use usage::Usage;
+pub use usage::usage;
 
 use std::fmt::Write as _;
 use std::sync::Mutex;
@@ -38,9 +45,7 @@ use std::time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 #[allow(clippy::disallowed_methods)]
-fn now() -> Instant {
-    Instant::now()
-}
+fn now() -> Instant { Instant::now() }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thread {
@@ -74,12 +79,19 @@ impl Snapshot {
         (self.cpu_s - self.threads.iter().map(|t| t.cpu_s).sum::<f64>()).max(0.0)
     }
 
-    /// Footprint minus the counted Rust heap and every gauge; `None` without
-    /// [`alloc::Counting`]. It has a floor (code, stacks, allocator overhead, system
-    /// libraries), so watch it grow rather than reading it alone.
+    /// Footprint minus the counted Rust heap and every external ([`Gauge::new`]) gauge; `None`
+    /// without [`alloc::Counting`]. Rust-heap breakdown gauges ([`Gauge::heap`]) are already
+    /// inside `heap.live` and are not subtracted again. It has a floor (code, stacks, allocator
+    /// overhead, system libraries), so watch it grow rather than reading it alone.
     pub fn unaccounted(&self) -> Option<i64> {
         let heap = self.heap.as_ref()?;
-        Some(self.footprint as i64 - heap.live.max(0) - self.gauges.iter().map(|(_, b)| b).sum::<i64>())
+        let external: i64 = self
+            .gauges
+            .iter()
+            .filter(|(name, _)| !gauge::is_heap(name))
+            .map(|(_, b)| *b)
+            .sum();
+        Some(self.footprint as i64 - heap.live.max(0) - external)
     }
 
     pub fn to_json(&self) -> String {
@@ -96,8 +108,7 @@ impl Snapshot {
             self.fds,
         ).ok();
         for (i, t) in self.threads.iter().enumerate() {
-            write!(s, "{}{{\"name\":\"{}\",\"cpu_s\":{:.3}}}", if i > 0 { "," } else { "" }, clean(&t.name), t.cpu_s)
-                .ok();
+            write!(s, "{}{{\"name\":\"{}\",\"cpu_s\":{:.3}}}", if i > 0 { "," } else { "" }, clean(&t.name), t.cpu_s).ok();
         }
         s.push(']');
         if let Some(h) = &self.heap {
@@ -192,34 +203,19 @@ pub fn snapshot_of(_pid: i32) -> Option<Snapshot> {
     None
 }
 
-/// This process's memory and open files, each `None` where it can't be read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Usage {
-    /// Physical footprint, as in [`Snapshot::footprint`].
-    pub footprint: Option<u64>,
-    pub footprint_peak: Option<u64>,
-    pub resident: Option<u64>,
-    pub fds: Option<u32>,
-}
-
-/// [`snapshot`]'s memory and file counts without its thread walk or heap counters: two
-/// libproc calls for memory and two for files. A failed read leaves its fields `None`.
 #[cfg(target_os = "macos")]
-pub fn usage() -> Usage {
+pub(crate) fn macos_usage() -> Usage {
     let pid = std::process::id() as i32;
     let mut out = Usage { fds: open_fds(pid), ..Usage::default() };
     if let Some(u) = rusage(pid) {
         out.footprint = Some(u.ri_phys_footprint);
         out.footprint_peak = Some(u.ri_lifetime_max_phys_footprint);
         out.resident = Some(u.ri_resident_size);
+        out.cpu_time = mach_timebase().and_then(|(numer, denom)| {
+            usage::duration_from_mach_ticks(u.ri_user_time, u.ri_system_time, numer, denom)
+        });
     }
     out
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn usage() -> Usage {
-    Usage::default()
 }
 
 #[cfg(target_os = "macos")]
@@ -251,14 +247,15 @@ fn open_fds(pid: i32) -> Option<u32> {
         }
         let mut buf = vec![0u64; want as usize / FDINFO + 1];
         let got = libc::proc_pidinfo(pid, PROC_PIDLISTFDS, 0, buf.as_mut_ptr().cast(), (buf.len() * FDINFO) as i32);
-        (got > 0).then(|| (got as usize / FDINFO) as u32)
+        (got > 0).then_some((got as usize / FDINFO) as u32)
     }
 }
 
-/// `rusage_info` times are mach ticks (nanoseconds on Intel, 125/3 ns on Apple silicon).
+/// Returns `(numer, denom)` from `mach_timebase_info`, or `None` if the call fails or either
+/// component is zero.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn ticks_to_seconds() -> f64 {
+fn mach_timebase() -> Option<(u32, u32)> {
     #[repr(C)]
     struct Timebase {
         numer: u32,
@@ -268,9 +265,20 @@ fn ticks_to_seconds() -> f64 {
         fn mach_timebase_info(info: *mut Timebase) -> i32;
     }
     let mut base = Timebase { numer: 0, denom: 0 };
-    // SAFETY: fills `base`.
-    unsafe { mach_timebase_info(&mut base) };
-    if base.denom == 0 { 1e-9 } else { base.numer as f64 / base.denom as f64 / 1e9 }
+    // SAFETY: `base` matches `mach_timebase_info_data_t` and is writable for this call.
+    if unsafe { mach_timebase_info(&mut base) } != 0 || base.numer == 0 || base.denom == 0 {
+        return None;
+    }
+    Some((base.numer, base.denom))
+}
+
+/// `rusage_info` times are mach ticks (nanoseconds on Intel, 125/3 ns on Apple silicon).
+#[cfg(target_os = "macos")]
+fn ticks_to_seconds() -> f64 {
+    match mach_timebase() {
+        Some((numer, denom)) => numer as f64 / denom as f64 / 1e9,
+        None => 1e-9,
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -376,24 +384,21 @@ pub fn watch_with(config: Config, on_warning: impl Fn(&Event, &Snapshot) + Send 
         if snapshot().is_none() {
             return;
         }
-        std::thread::Builder::new()
-            .name("procwatch".into())
-            .spawn(move || {
-                let mut watcher = Watcher::new(config);
-                loop {
-                    if let Some(s) = snapshot() {
-                        for event in watcher.observe(now(), &s) {
-                            eprintln!("{event}");
-                            if event.is_warning() {
-                                on_warning(&event, &s);
-                            }
+        std::thread::Builder::new().name("procwatch".into()).spawn(move || {
+            let mut watcher = Watcher::new(config);
+            loop {
+                if let Some(s) = snapshot() {
+                    for event in watcher.observe(now(), &s) {
+                        eprintln!("{event}");
+                        if event.is_warning() {
+                            on_warning(&event, &s);
                         }
-                        *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                     }
-                    std::thread::sleep(watcher.config.every);
+                    *LATEST.lock().unwrap_or_else(|e| e.into_inner()) = Some(s);
                 }
-            })
-            .ok();
+                std::thread::sleep(watcher.config.every);
+            }
+        }).ok();
     }
 }
 
@@ -431,14 +436,7 @@ impl Gate {
 #[cfg(not(target_arch = "wasm32"))]
 impl Watcher {
     pub fn new(config: Config) -> Watcher {
-        Watcher {
-            config,
-            history: Vec::new(),
-            warned_footprint: 0,
-            growth: Gate::default(),
-            cpu: Gate::default(),
-            report: Gate::default(),
-        }
+        Watcher { config, history: Vec::new(), warned_footprint: 0, growth: Gate::default(), cpu: Gate::default(), report: Gate::default() }
     }
 
     /// Takes a sample; returns what to log.
@@ -464,13 +462,7 @@ impl Watcher {
             self.warned_footprint = s.footprint;
             out.push(event(
                 Kind::Footprint,
-                format!(
-                    "{}: warning: footprint {} (peak {}){}",
-                    c.name,
-                    mb(s.footprint),
-                    mb(s.footprint_peak),
-                    memory_note(s)
-                ),
+                format!("{}: warning: footprint {} (peak {}){}", c.name, mb(s.footprint), mb(s.footprint_peak), memory_note(s)),
             ));
         }
         let window = since(c.growth_window);
@@ -496,18 +488,8 @@ impl Watcher {
         if let Some((then, old)) = since(c.cpu_window).first() {
             let span = now.duration_since(*then).as_secs_f64();
             let cores = (s.cpu_s - old.cpu_s) / span.max(1e-9);
-            if span >= c.cpu_window.as_secs_f64() * 0.9 && cores >= c.warn_cpu_cores && self.cpu.pass(now, c.cpu_window)
-            {
-                out.push(event(
-                    Kind::Cpu,
-                    format!(
-                        "{}: warning: {:.0}% CPU over {:.0}s: {}",
-                        c.name,
-                        cores * 100.0,
-                        span,
-                        busiest(old, s, span)
-                    ),
-                ));
+            if span >= c.cpu_window.as_secs_f64() * 0.9 && cores >= c.warn_cpu_cores && self.cpu.pass(now, c.cpu_window) {
+                out.push(event(Kind::Cpu, format!("{}: warning: {:.0}% CPU over {:.0}s: {}", c.name, cores * 100.0, span, busiest(old, s, span))));
             }
         }
         if let Some(every) = c.report
@@ -572,8 +554,7 @@ fn memory_note(s: &Snapshot) -> String {
         Some(h) => format!("; heap {} live (peak {})", mb(h.live.max(0) as u64), mb(h.peak.max(0) as u64)),
         None => String::new(),
     };
-    let top: Vec<String> =
-        s.gauges.iter().filter(|(_, b)| *b > 0).take(3).map(|(n, b)| format!("{n} {}", mb(*b as u64))).collect();
+    let top: Vec<String> = s.gauges.iter().filter(|(_, b)| *b > 0).take(3).map(|(n, b)| format!("{n} {}", mb(*b as u64))).collect();
     if !top.is_empty() {
         write!(note, "; {}", top.join(", ")).ok();
     }

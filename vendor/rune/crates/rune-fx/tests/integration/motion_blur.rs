@@ -35,7 +35,11 @@ fn make_card_source(gpu: &Gpu, w: u32, h: u32) -> (wgpu::Texture, wgpu::TextureV
             aspect: wgpu::TextureAspect::All,
         },
         &pixels,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * 4),
+            rows_per_image: Some(h),
+        },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     let view = tex.create_view(&Default::default());
@@ -47,7 +51,13 @@ fn render_motion(gpu: &Gpu, fx: &mut FxRenderer, src: &wgpu::TextureView, layer:
     let stats = fx.prepare(
         &gpu.device,
         &gpu.queue,
-        &FxFrame { viewport: [W, H], scale: 1.0, layers: std::slice::from_ref(layer), backdrop: None, sources: &[src] },
+        &FxFrame {
+            viewport: [W, H],
+            scale: 1.0,
+            layers: std::slice::from_ref(layer),
+            backdrop: None,
+            sources: &[src],
+        },
     );
     assert_eq!(stats.drawn, 1);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -88,8 +98,10 @@ fn motion_blur_shutter_and_directional_render_trails_consistently() {
         let p = MotionBlurParams { mode, shutter_angle: 180.0, ..Default::default() };
         let s = MotionSamples::from_track(&p, rest, 0.1, 1.0, track);
         assert!(s.is_moving() && s.count > 4);
-        let layer =
-            Fx::motion_blur(p, s).on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0)).source(0, src_rect).at(0.1);
+        let layer = Fx::motion_blur(p, s)
+            .on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0))
+            .source(0, src_rect)
+            .at(0.1);
         let pixels = render_motion(&gpu, &mut fx, &src, &layer);
         let lit = pixels.as_chunks::<4>().0.iter().filter(|c| c[3] > 0).count();
         let rest_area = (48 * 48) as usize;
@@ -97,8 +109,10 @@ fn motion_blur_shutter_and_directional_render_trails_consistently() {
 
         // Reusing a persistent layer's boxed MotionSamples in place renders bit-identically.
         let s0 = MotionSamples::from_track(&p, rest, 0.0, 1.0, |_| Pose::default());
-        let mut reused =
-            Fx::motion_blur(p, s0).on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0)).source(0, src_rect).at(0.1);
+        let mut reused = Fx::motion_blur(p, s0)
+            .on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 8.0))
+            .source(0, src_rect)
+            .at(0.1);
         if let Fx::MotionBlur(_, samples) = &mut reused.fx {
             **samples = s;
         }

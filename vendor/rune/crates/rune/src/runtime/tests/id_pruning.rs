@@ -2,10 +2,8 @@ use super::*;
 use crate::el::GrowthSpec;
 
 fn view(start: &usize, _: &mut Cx<usize>) -> El {
-    let stack =
-        col().key("stack").w_full().growth(GrowthSpec::default()).children(
-            (*start..*start + 3).map(|i| el().key(format!("r{i}")).w_full().child(el().key("label").h(20.0))),
-        );
+    let stack = col().key("stack").w_full().growth(GrowthSpec::default())
+        .children((*start..*start + 3).map(|i| el().key(format!("r{i}")).w_full().child(el().key("label").h(20.0))));
     col().key("root").size(200.0, 200.0).child(stack)
 }
 
@@ -16,9 +14,7 @@ fn rows_that_left_leave_no_ids_or_stack_tops_behind() {
     let mounted = rt.tree.path_ids.len();
     for _ in 0..40 {
         rt.update(|n, _| *n += 3);
-        for _ in 0..90 {
-            rt.frame(1.0 / 60.0);
-        }
+        for _ in 0..90 { rt.frame(1.0 / 60.0); }
     }
     let stack = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("stack")).unwrap().id;
     let tops = rt.motion.stacks[&stack].tops.len();
@@ -37,19 +33,11 @@ fn a_path_keeps_its_id_while_it_holds_state() {
     let mut rt = Runtime::new(true, view, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.wheel(50.0, 50.0, -120.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("scroll")).unwrap().id;
-    rt.update(|on, tx| {
-        *on = false;
-        tx.instant();
-    });
+    rt.update(|on, tx| { *on = false; tx.instant(); });
     rt.frame(1.0 / 60.0);
-    rt.update(|on, tx| {
-        *on = true;
-        tx.instant();
-    });
+    rt.update(|on, tx| { *on = true; tx.instant(); });
     rt.frame(1.0 / 60.0);
     let again = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("scroll")).unwrap().id;
     assert_eq!(id, again, "a scroll view coming back finds its scroll state");
@@ -64,9 +52,7 @@ fn pruning_left_rows_reuses_the_node_buffers() {
     let mut buffers = std::collections::HashSet::new();
     for round in 0..12 {
         rt.update(|n, _| *n += 3);
-        for _ in 0..90 {
-            rt.frame(1.0 / 60.0);
-        }
+        for _ in 0..90 { rt.frame(1.0 / 60.0); }
         if round >= 4 {
             buffers.insert(rt.tree.nodes.as_ptr() as usize);
             assert!(rt.tree.spare_nodes.capacity() >= rt.tree.nodes.len(), "the spare holds a whole commit");

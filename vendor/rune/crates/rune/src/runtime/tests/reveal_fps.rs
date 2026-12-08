@@ -44,7 +44,12 @@ const SPINNER_STOPS: &[(f32, f32)] = &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)];
 fn stream_view(s: &StreamState, cx: &mut Cx<StreamState>) -> El {
     cx.reduced_motion(s.reduced);
     cx.time_scale(s.time_scale);
-    let mut t = text(s.content.clone()).key("t").w_full().wrap().font(TextStyle::new(14.0, 400.0)).reveal(s.reveal);
+    let mut t = text(s.content.clone())
+        .key("t")
+        .w_full()
+        .wrap()
+        .font(TextStyle::new(14.0, 400.0))
+        .reveal(s.reveal);
     if s.paused_node {
         t = t.time_scale(0.0);
     }
@@ -52,28 +57,40 @@ fn stream_view(s: &StreamState, cx: &mut Cx<StreamState>) -> El {
     match s.spinner {
         SpinnerMode::None => {}
         SpinnerMode::Continuous => {
-            root = root.child(el().key("spin").size(16.0, 16.0).fill(crate::Color::WHITE).a11y_hidden().cycle(Cycle {
-                period: 1.0,
-                phase: 0.0,
-                stops: SPINNER_STOPS,
-                still: 0.5,
-                fps: Cycle::DISPLAY_RATE,
-            }));
+            root = root.child(
+                el().key("spin")
+                    .size(16.0, 16.0)
+                    .fill(crate::Color::WHITE)
+                    .a11y_hidden()
+                    .cycle(Cycle { period: 1.0, phase: 0.0, stops: SPINNER_STOPS, still: 0.5, fps: Cycle::DISPLAY_RATE }),
+            );
         }
         SpinnerMode::Stepped => {
-            root = root.child(el().key("spin").size(16.0, 16.0).fill(crate::Color::WHITE).a11y_hidden().cycle(Cycle {
-                period: 1.0,
-                phase: 0.0,
-                stops: SPINNER_STOPS,
-                still: 0.5,
-                fps: 15.0,
-            }));
+            root = root.child(
+                el().key("spin")
+                    .size(16.0, 16.0)
+                    .fill(crate::Color::WHITE)
+                    .a11y_hidden()
+                    .cycle(Cycle { period: 1.0, phase: 0.0, stops: SPINNER_STOPS, still: 0.5, fps: 15.0 }),
+            );
         }
     }
     if s.box_shifted {
-        root = root.child(el().key("mover").size(20.0, 20.0).ml(80.0).fill(crate::Color::WHITE).motion(Spring::SMOOTH));
+        root = root.child(
+            el().key("mover")
+                .size(20.0, 20.0)
+                .ml(80.0)
+                .fill(crate::Color::WHITE)
+                .motion(Spring::SMOOTH),
+        );
     } else {
-        root = root.child(el().key("mover").size(20.0, 20.0).ml(0.0).fill(crate::Color::WHITE).motion(Spring::SMOOTH));
+        root = root.child(
+            el().key("mover")
+                .size(20.0, 20.0)
+                .ml(0.0)
+                .fill(crate::Color::WHITE)
+                .motion(Spring::SMOOTH),
+        );
     }
     if s.scroll_rows > 0 {
         let list = col()
@@ -95,7 +112,11 @@ fn last_word_alpha(rt: &Runtime<StreamState>) -> f32 {
     let id = text_id(rt);
     let byte = rt.state.content.len().saturating_sub(1) as u32;
     let now = rt.scene.store().node_time(id);
-    rt.motion.reveals_map().get(&id).and_then(RevealPhase::fade).map_or(1.0, |fade| fade.alpha(byte, now))
+    rt.motion
+        .reveals_map()
+        .get(&id)
+        .and_then(RevealPhase::fade)
+        .map_or(1.0, |fade| fade.alpha(byte, now))
 }
 
 #[test]
@@ -116,19 +137,23 @@ fn reveal_fps_normalizes_and_clamps_on_runtime_and_overlay() {
         assert_eq!(rt.reveal_fps(), raw, "finite positive >= 1.0 is preserved");
     }
 
-    let overlay_default = OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el()).options(OverlayOptions::default());
+    let overlay_default = OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el())
+        .options(OverlayOptions::default());
     assert_eq!(overlay_default.runtime.reveal_fps, 0.0);
 
-    let overlay_capped =
-        OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el()).options(OverlayOptions::default()).reveal_fps(30.0);
+    let overlay_capped = OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el())
+        .options(OverlayOptions::default())
+        .reveal_fps(30.0);
     assert_eq!(overlay_capped.runtime.reveal_fps, 30.0);
 
-    let overlay_clamped =
-        OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el()).options(OverlayOptions::default()).reveal_fps(0.25);
+    let overlay_clamped = OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el())
+        .options(OverlayOptions::default())
+        .reveal_fps(0.25);
     assert_eq!(overlay_clamped.runtime.reveal_fps, 1.0);
 
-    let overlay_nan =
-        OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el()).options(OverlayOptions::default()).reveal_fps(f32::NAN);
+    let overlay_nan = OverlaySpec::new("o", (200.0, 100.0), |_: &(), _| el())
+        .options(OverlayOptions::default())
+        .reveal_fps(f32::NAN);
     assert_eq!(overlay_nan.runtime.reveal_fps, 0.0);
 }
 
@@ -312,7 +337,10 @@ fn concurrent_tracks_scroll_or_loop_ride_at_full_rate_and_block_cycle_fast_paths
     }
     assert!(!loop_rt.motion.has_fading_reveals(&loop_rt.scene));
     assert_eq!(loop_rt.core().waiting_work(), None);
-    assert!(loop_rt.core_mut().loop_step(1.0 / 120.0).is_ok(), "loop_step resumes once reveal finishes");
+    assert!(
+        loop_rt.core_mut().loop_step(1.0 / 120.0).is_ok(),
+        "loop_step resumes once reveal finishes"
+    );
 
     // 4. Concurrent stepped Cycle (15 Hz): neither loop_step nor paint_cycle_tick can skip the reveal.
     let mut stepped_rt = Runtime::new(

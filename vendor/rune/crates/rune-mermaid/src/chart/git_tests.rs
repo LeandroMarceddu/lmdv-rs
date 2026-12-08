@@ -48,10 +48,7 @@ fn flows_and_bounds() {
 
 #[test]
 fn draws_lanes_ids_and_tags() {
-    for src in [
-        "gitGraph\ncommit id: \"A\" tag: \"v1\"\nbranch dev\ncommit id: \"B\"\ncheckout main\nmerge dev",
-        "gitGraph TB:\ncommit id: \"A\"\nbranch dev\ncommit id: \"B\" tag: \"t\"",
-    ] {
+    for src in ["gitGraph\ncommit id: \"A\" tag: \"v1\"\nbranch dev\ncommit id: \"B\"\ncheckout main\nmerge dev", "gitGraph TB:\ncommit id: \"A\"\nbranch dev\ncommit id: \"B\" tag: \"t\""] {
         let s = crate::scene(src, &DiagramStyle::neutral(false), None).unwrap();
         let texts: Vec<&str> = s.labels.iter().map(|l| l.text.as_str()).collect();
         for t in ["main", "dev", "A", "B"] {

@@ -255,8 +255,37 @@ impl TextSystem {
         if COUNT.load(Ordering::Acquire) <= self.faces_taken {
             return false;
         }
-        let Some(faces) =
-            ARRIVED.lock().ok().map(|a| a.faces[self.faces_taken..].iter().map(|f| f.blob.clone()).collect::<Vec<_>>())
+        if let Some(shared) = self.shared_fonts.clone() {
+            let mut applied = shared.faces_applied.lock().unwrap_or_else(|e| e.into_inner());
+            let Ok((total, to_swap)) = ARRIVED.lock().map(|a| {
+                let total = a.faces.len();
+                let to_swap = if total > *applied {
+                    a.faces[*applied..total].iter().map(|f| f.blob.clone()).collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                (total, to_swap)
+            }) else {
+                return false;
+            };
+            if !to_swap.is_empty() {
+                self.swap_faces(&to_swap);
+                *applied = total;
+            }
+            drop(applied);
+            if total <= self.faces_taken {
+                return false;
+            }
+            self.faces_taken = total;
+            self.fallbacks.clear_color_family_cache();
+            self.sync_cjk_fallbacks();
+            self.drop_shaped();
+            return true;
+        }
+        let Some(faces) = ARRIVED
+            .lock()
+            .ok()
+            .map(|a| a.faces[self.faces_taken..].iter().map(|f| f.blob.clone()).collect::<Vec<_>>())
         else {
             return false;
         };
@@ -280,7 +309,8 @@ impl TextSystem {
                     collection.unregister_font(family, font.width(), font.style(), font.weight());
                 }
             }
-            collection.register_fonts(blob.clone(), None);
+            let added = collection.register_fonts(blob.clone(), None);
+            self.family_aliases.record_faces(collection, blob.as_ref(), &added);
         }
     }
 }

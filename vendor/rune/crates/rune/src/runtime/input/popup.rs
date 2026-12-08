@@ -2,37 +2,39 @@ use super::*;
 use crate::popup_menu::{PopupAnchor, PopupMenu, PopupMenuError, Request, Show};
 use std::collections::VecDeque;
 
+pub(crate) struct QueuedPopup {
+    request: Request,
+    offscreen: bool,
+}
+
 /// The pop-up menus asked for (`Tx::popup_menu`) and not yet answered, oldest first. Menus show
 /// one at a time, so only the first can be open, and an open one is always the first.
 pub(crate) enum Popups {
     /// None is open: the first, if any, waits for the host to open it.
-    Queued(VecDeque<Request>),
+    Queued(VecDeque<QueuedPopup>),
     /// `open` is showing (or couldn't, and waits for its `None`); `next` wait behind it.
-    Showing { open: Request, next: VecDeque<Request> },
+    Showing { open: Box<Request>, next: VecDeque<QueuedPopup> },
 }
 
 impl Default for Popups {
-    fn default() -> Self {
-        Popups::Queued(VecDeque::new())
-    }
+    fn default() -> Self { Popups::Queued(VecDeque::new()) }
 }
 
 impl Popups {
     pub(crate) fn front(&self) -> Option<&Request> {
         match self {
-            Popups::Queued(queue) => queue.front(),
-            Popups::Showing { open, .. } => Some(open),
+            Popups::Queued(queue) => queue.front().map(|e| &e.request),
+            Popups::Showing { open, .. } => Some(open.as_ref()),
         }
     }
     pub(crate) fn push_back(&mut self, request: Request) {
+        let entry = QueuedPopup { request, offscreen: crate::compose::offscreen_dialogs_suppressed() };
         match self {
-            Popups::Queued(queue) | Popups::Showing { next: queue, .. } => queue.push_back(request),
+            Popups::Queued(queue) | Popups::Showing { next: queue, .. } => queue.push_back(entry),
         }
     }
     pub(crate) fn extend(&mut self, requests: impl IntoIterator<Item = Request>) {
-        for r in requests {
-            self.push_back(r);
-        }
+        for r in requests { self.push_back(r); }
     }
     pub(crate) fn len(&self) -> usize {
         match self {
@@ -40,19 +42,15 @@ impl Popups {
             Popups::Showing { next, .. } => next.len() + 1,
         }
     }
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
+    pub(crate) fn is_empty(&self) -> bool { self.len() == 0 }
     /// The first is showing.
-    pub(crate) fn is_open(&self) -> bool {
-        matches!(self, Popups::Showing { .. })
-    }
+    pub(crate) fn is_open(&self) -> bool { matches!(self, Popups::Showing { .. }) }
 
     /// The host opens the first: it shows from now until it's answered.
     fn open_first(&mut self) -> Option<&Request> {
         if let Popups::Queued(queue) = self {
-            let open = queue.pop_front()?;
-            *self = Popups::Showing { open, next: std::mem::take(queue) };
+            let open = queue.pop_front()?.request;
+            *self = Popups::Showing { open: Box::new(open), next: std::mem::take(queue) };
         }
         self.front()
     }
@@ -61,23 +59,44 @@ impl Popups {
     fn answer_first(&mut self) -> Option<Request> {
         match std::mem::take(self) {
             Popups::Queued(mut queue) => {
-                let first = queue.pop_front();
+                let first = queue.pop_front().map(|e| e.request);
                 *self = Popups::Queued(queue);
                 first
             }
             Popups::Showing { open, next } => {
                 *self = Popups::Queued(next);
-                Some(open)
+                Some(*open)
             }
+        }
+    }
+
+    /// Whether the front queued request originated from an offscreen turn.
+    pub(crate) fn front_is_offscreen(&self) -> bool {
+        match self {
+            Popups::Queued(queue) => queue.front().is_some_and(|e| e.offscreen),
+            Popups::Showing { .. } => false,
+        }
+    }
+
+    /// Removes the first queued (not currently showing) request originating from an offscreen turn.
+    fn take_offscreen(&mut self) -> Option<Request> {
+        let queue = match self {
+            Popups::Queued(queue) | Popups::Showing { next: queue, .. } => queue,
+        };
+        let pos = queue.iter().position(|e| e.offscreen)?;
+        queue.remove(pos).map(|e| e.request)
+    }
+
+    pub(crate) fn drop_remaining_offscreen(&mut self) {
+        match self {
+            Popups::Queued(queue) | Popups::Showing { next: queue, .. } => queue.retain(|e| !e.offscreen),
         }
     }
 }
 
 impl RuntimeCore {
     /// The pop-up menu showing, or the next to show, from [`Tx::popup_menu`].
-    pub(crate) fn popup_menu(&self) -> Option<&PopupMenu> {
-        self.host.popups.front().map(|r| &r.menu)
-    }
+    pub(crate) fn popup_menu(&self) -> Option<&PopupMenu> { self.host.popups.front().map(|r| &r.menu) }
 
     /// Whether this host serves text menus natively (`host.text_menus`) and the front queued or
     /// open pop-up is a text menu (a text field's menu or selectable text's Copy menu).
@@ -87,7 +106,7 @@ impl RuntimeCore {
 
     /// Takes the next queued text menu for a host with `host.text_menus`, marking it open.
     /// Returns `None` when no text menu is waiting or one is already open.
-    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "android", target_os = "ios", test)), allow(dead_code))]
     pub(crate) fn take_text_menu(&mut self) -> Option<Show> {
         if !self.host.text_menus || self.host.popups.is_open() {
             return None;
@@ -120,11 +139,7 @@ impl RuntimeCore {
     /// Answers the pop-up menu showing (or next to show) as if the user picked `picked`, or
     /// dismissed it with `None`. Its callback runs now and the next frame commits it, as for
     /// [`Runtime::update`]. For tests and headless drivers; native menus answer themselves.
-    pub(crate) fn resolve_popup(
-        &mut self,
-        app: &mut dyn AppDriver,
-        picked: Option<&str>,
-    ) -> Result<(), PopupMenuError> {
+    pub(crate) fn resolve_popup(&mut self, app: &mut dyn AppDriver, picked: Option<&str>) -> Result<(), PopupMenuError> {
         let mut one = self.transaction(app);
         self.resolve_popup_into(app, picked, &mut one)?;
         self.latch_requests(app, &mut one);
@@ -134,29 +149,29 @@ impl RuntimeCore {
 
     /// Like [`Self::resolve_popup`], latching the pick callback's effects into `out_tx` so an
     /// in-frame caller (such as the in-window fallback hook) keeps them in the current commit.
-    pub(in crate::runtime) fn resolve_popup_into(
-        &mut self,
-        app: &mut dyn AppDriver,
-        picked: Option<&str>,
-        out_tx: &mut Tx,
-    ) -> Result<(), PopupMenuError> {
+    pub(in crate::runtime) fn resolve_popup_into(&mut self, app: &mut dyn AppDriver, picked: Option<&str>, out_tx: &mut Tx) -> Result<(), PopupMenuError> {
         let request = self.host.popups.front().ok_or(PopupMenuError::NotOpen)?;
         if let Some(id) = picked {
             let item = request.menu.find(id).ok_or_else(|| PopupMenuError::UnknownItem(id.into()))?;
-            if !item.enabled {
-                return Err(PopupMenuError::Disabled(id.into()));
-            }
+            if !item.enabled { return Err(PopupMenuError::Disabled(id.into())); }
         }
         let Some(request) = self.host.popups.answer_first() else { return Err(PopupMenuError::NotOpen) };
         match picked {
             Some(id) => self.trace_event(format_args!("popup-menu:pick:{id}")),
             None => self.trace_event("popup-menu:cancel"),
         }
+        let mut one = self.transaction(app);
+        let field_local = request.field.as_ref().is_some_and(|f| self.path_local_only(f.path()));
         if let (Some(field), Some(id)) = (request.field, picked) {
-            self.field_menu_pick(app, *field, id, out_tx);
+            self.field_menu_pick(app, *field, id, &mut one);
         }
-        (request.on_pick)(app.states(), picked, out_tx);
+        (request.on_pick)(app.states(), picked, &mut one);
+        let local_only = one.stays_local() || field_local;
+        merge(out_tx, one);
         self.commit.dirty = true;
+        if !local_only {
+            app.notify_state_changed();
+        }
         Ok(())
     }
 
@@ -164,13 +179,9 @@ impl RuntimeCore {
     /// open (its anchor element is gone, or its ids repeat): answer it with `None`. Nothing while
     /// a menu is open, so menus show one at a time.
     pub(crate) fn take_popup(&mut self) -> Option<Option<Show>> {
-        if self.host.popups.is_open() {
-            return None;
-        }
+        if self.host.popups.is_open() || self.host.popups.front_is_offscreen() { return None; }
         let rect = match &self.host.popups.front()?.anchor {
-            PopupAnchor::Key(key) => {
-                self.anchor_rect(key).ok_or_else(|| format!("no element keyed {key:?} to anchor to"))
-            }
+            PopupAnchor::Key(key) => self.anchor_rect(key).ok_or_else(|| format!("no element keyed {key:?} to anchor to")),
             &PopupAnchor::Point(x, y) => Ok([x, y, 0.0, 0.0]),
         };
         // The host places it in window points: the view's times its zoom.
@@ -181,9 +192,7 @@ impl RuntimeCore {
                 let show = Show::new(request.menu.clone(), &request.anchor, rect);
                 self.trace_event("popup-menu:open");
                 // Asked for outside a frame (an update): the next frame drops the hover.
-                if self.release_pointer_for_popup() {
-                    self.commit.dirty = true;
-                }
+                if self.release_pointer_for_popup() { self.commit.dirty = true; }
                 Some(Some(show))
             }
             Err(problem) => {
@@ -196,8 +205,7 @@ impl RuntimeCore {
     /// The next menu anchors to an element and the runtime has changes the next frame commits
     /// (a pick that asked for another menu over what it mounted): open it after that frame.
     pub(crate) fn popup_waits_for_layout(&self) -> bool {
-        !self.host.popups.is_open()
-            && (self.commit.dirty || self.commit.relayout)
+        !self.host.popups.is_open() && (self.commit.dirty || self.commit.relayout)
             && self.host.popups.front().is_some_and(|r| matches!(r.anchor, PopupAnchor::Key(_)))
     }
 
@@ -211,19 +219,43 @@ impl RuntimeCore {
         true
     }
 
+    fn refuse_one_offscreen_popup(&mut self, app: &mut dyn AppDriver) -> bool {
+        let Some(request) = self.host.popups.take_offscreen() else { return false };
+        self.trace_event("popup-menu:cancel");
+        self.run_offscreen_refusal_callback(app, |_, app, one| {
+            (request.on_pick)(app.states(), None, one);
+        });
+        true
+    }
+
+    /// Answers every queued pop-up menu requested during an offscreen turn with `None`, while
+    /// preserving any user pop-up that is already showing or waiting for layout.
+    pub(crate) fn refuse_offscreen_popups(&mut self, app: &mut dyn AppDriver, remaining: &mut usize) -> bool {
+        let mut refused = false;
+        while *remaining > 0 {
+            if !self.refuse_one_offscreen_popup(app) { return refused; }
+            refused = true;
+            *remaining -= 1;
+        }
+        if self.host.popups.take_offscreen().is_some() {
+            eprintln!("rune: offscreen pop-up menu callbacks kept asking for menus; dropping remaining");
+            self.host.popups.drop_remaining_offscreen();
+        }
+        refused
+    }
+
     /// Answers every waiting menu with `None`, as its window goes away. A callback that asks
     /// for another menu is answered too, up to a bound against one that always asks again.
     pub(crate) fn cancel_popups(&mut self, app: &mut dyn AppDriver) {
         self.host.popup_fallback = popup_fallback::PopupFallbackState::Idle;
         for _ in 0..64 {
-            if self.resolve_popup(app, None).is_err() {
-                return;
+            if self.host.popups.front_is_offscreen() {
+                if !self.refuse_one_offscreen_popup(app) { return; }
+                continue;
             }
+            if self.resolve_popup(app, None).is_err() { return; }
         }
-        eprintln!(
-            "rune: pop-up menu callbacks kept asking for menus while their window went away; dropping {}",
-            self.host.popups.len()
-        );
+        eprintln!("rune: pop-up menu callbacks kept asking for menus while their window went away; dropping {}", self.host.popups.len());
         self.host.popups = Popups::default();
     }
 
@@ -236,7 +268,7 @@ impl RuntimeCore {
     }
 
     /// Drawn rect of the element a menu anchors to, matched as [`Runtime::find`] matches.
-    pub(in crate::runtime) fn anchor_rect(&self, key: &str) -> Option<[f32; 4]> {
+    pub(crate) fn anchor_rect(&self, key: &str) -> Option<[f32; 4]> {
         let i = self.live_named(None, key)?;
         self.paint.drawn.get(i).copied().filter(|r| r[2] > 0.0 || r[3] > 0.0)
     }

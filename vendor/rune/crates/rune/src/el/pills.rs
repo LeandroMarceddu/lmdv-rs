@@ -30,36 +30,29 @@ impl El {
 
     /// [`El::pill`] for several ranges.
     pub fn pills(mut self, pills: impl IntoIterator<Item = (Range<usize>, PillStyle)>) -> Self {
-        if self.cold.input.is_some() {
-            return self;
-        }
-        let Some(t) = &mut self.text else { return self };
+        let Some(t) = self.static_text_mut() else { return self };
         for (r, st) in pills {
-            let ok = r.start < r.end
-                && t.content.is_char_boundary(r.start)
-                && t.content.is_char_boundary(r.end)
-                && r.end <= t.content.len();
+            let ok = r.start < r.end && t.content.is_char_boundary(r.start) && t.content.is_char_boundary(r.end) && r.end <= t.content.len();
             let (start, end) = (r.start as u32, r.end as u32);
             if !ok || t.cold.pills.iter().any(|p| p.start < end && start < p.end) {
                 continue;
             }
             let at = t.cold.pills.partition_point(|p| p.start < start);
-            t.cold.pills.insert(
-                at,
-                PillChip {
-                    start,
-                    end,
-                    icon: st.icon,
-                    image: None,
-                    bg: st.bg,
-                    fg: st.fg,
-                    ring: st.ring,
-                    radius: st.radius,
-                    pad_x: st.pad_x,
-                    margin_x: st.margin_x,
-                    bare: None,
-                },
-            );
+            t.cold.pills.insert(at, PillChip {
+                start,
+                end,
+                icon: st.icon,
+                icon_anim_rate: st.icon_anim_rate,
+                icon_playback: st.icon_playback,
+                image: None,
+                bg: st.bg,
+                fg: st.fg,
+                ring: st.ring,
+                radius: st.radius,
+                pad_x: st.pad_x,
+                margin_x: st.margin_x,
+                bare: None,
+            });
         }
         t.spans = with_pill_colors(&t.spans, &t.cold.pills);
         self
@@ -84,10 +77,7 @@ impl El {
     /// # ;
     /// ```
     pub fn pill_with_image(mut self, range: Range<usize>, style: PillStyle, image: crate::Pixels) -> Self {
-        if self.cold.input.is_some() {
-            return self;
-        }
-        let Some(t) = &mut self.text else { return self };
+        let Some(t) = self.static_text_mut() else { return self };
         let ok = range.start < range.end
             && t.content.is_char_boundary(range.start)
             && t.content.is_char_boundary(range.end)
@@ -97,22 +87,21 @@ impl El {
             return self;
         }
         let at = t.cold.pills.partition_point(|p| p.start < start);
-        t.cold.pills.insert(
-            at,
-            PillChip {
-                start,
-                end,
-                icon: None,
-                image: Some(image),
-                bg: style.bg,
-                fg: style.fg,
-                ring: style.ring,
-                radius: style.radius,
-                pad_x: style.pad_x,
-                margin_x: style.margin_x,
-                bare: None,
-            },
-        );
+        t.cold.pills.insert(at, PillChip {
+            start,
+            end,
+            icon: None,
+            icon_anim_rate: None,
+            icon_playback: None,
+            image: Some(image),
+            bg: style.bg,
+            fg: style.fg,
+            ring: style.ring,
+            radius: style.radius,
+            pad_x: style.pad_x,
+            margin_x: style.margin_x,
+            bare: None,
+        });
         t.spans = with_pill_colors(&t.spans, &t.cold.pills);
         self
     }
@@ -136,10 +125,7 @@ impl El {
     /// # ;
     /// ```
     pub fn inline_icon(mut self, at: usize, icon: InlineIcon) -> Self {
-        if self.cold.input.is_some() {
-            return self;
-        }
-        let Some(t) = &mut self.text else { return self };
+        let Some(t) = self.static_text_mut() else { return self };
         if at >= t.content.len() || !t.content.is_char_boundary(at) {
             return self;
         }
@@ -149,24 +135,9 @@ impl El {
             return self;
         }
         let at = t.cold.pills.partition_point(|p| p.start < start);
-        let InlineIcon { icon, image, size, gap, radius, color, label, help } = icon;
+        let InlineIcon { icon, anim_rate, playback, image, size, gap, radius, color, label, help } = icon;
         let bare = Some(Box::new(BareIcon { size, gap, radius, image, replace: None, label, help }));
-        t.cold.pills.insert(
-            at,
-            PillChip {
-                start,
-                end,
-                icon,
-                image: None,
-                bg: None,
-                fg: color,
-                ring: None,
-                radius: None,
-                pad_x: None,
-                margin_x: None,
-                bare,
-            },
-        );
+        t.cold.pills.insert(at, PillChip { start, end, icon, icon_anim_rate: anim_rate, icon_playback: playback, image: None, bg: None, fg: color, ring: None, radius: None, pad_x: None, margin_x: None, bare });
         self
     }
 
@@ -186,10 +157,7 @@ impl El {
     /// # ;
     /// ```
     pub fn inline_image(mut self, range: Range<usize>, image: InlineImage) -> Self {
-        if self.cold.input.is_some() {
-            return self;
-        }
-        let Some(t) = &mut self.text else { return self };
+        let Some(t) = self.static_text_mut() else { return self };
         let c = &t.content;
         let ok = range.start < range.end
             && range.end <= c.len()
@@ -202,27 +170,12 @@ impl El {
         }
         let at = t.cold.pills.partition_point(|p| p.start < start);
         let bare = Some(Box::new(image.into_bare()));
-        t.cold.pills.insert(
-            at,
-            PillChip {
-                start,
-                end,
-                icon: None,
-                image: None,
-                bg: None,
-                fg: None,
-                ring: None,
-                radius: None,
-                pad_x: None,
-                margin_x: None,
-                bare,
-            },
-        );
-        t.shape = None;
+        t.cold.pills.insert(at, PillChip { start, end, icon: None, icon_anim_rate: None, icon_playback: None, image: None, bg: None, fg: None, ring: None, radius: None, pad_x: None, margin_x: None, bare });
+        t.clear_shape();
         self
     }
 
-    /// Draws an [`InlineImage`](crate::InlineImage) in place of a [`Mark::Pill`](crate::Mark::Pill)'s
+    /// Draws an [`InlineImage`] in place of a [`Mark::Pill`](crate::Mark::Pill)'s
     /// label inside a [`text_input`](crate::text_input), by the pill's id (`None`: draw the pill
     /// as a regular chip).
     ///
@@ -290,8 +243,10 @@ impl El {
         if at > t.content.len() || !t.content.is_char_boundary(at) {
             return self;
         }
-        let anchor =
-            crate::el::InlineAnchor { at: at as u32, trailing: at == t.content.len() && !t.content.is_empty() };
+        let anchor = crate::el::InlineAnchor {
+            at: at as u32,
+            trailing: at == t.content.len() && !t.content.is_empty(),
+        };
         let child = child.w(slot.width()).h(slot.height());
         let at32 = at as u32;
         if child.flags.has(crate::el::ElFlags::HAS_VIRTUAL) {
@@ -312,8 +267,121 @@ impl El {
             t.cold.inline_boxes.push(crate::text::InlineBoxRun { at: at32, slot, child: ord as u32 });
             t.cold.inline_anchors.push(anchor);
         }
-        t.shape = None;
+        t.clear_shape();
         self
+    }
+
+    /// Places `child` (such as a chat timestamp or read receipt) at the trailing edge of this
+    /// text element's last line when it fits alongside the line's text with at least `gap` points
+    /// between them, or on a new line directly below the text aligned to the trailing edge when it
+    /// does not fit or when the last line is right-to-left.
+    ///
+    /// Measured and placed in the single layout pass with zero extra text shaping, so the element's
+    /// height is exact on frame 1 (growing only when `child` is taller than the last line or moves
+    /// to its own line below). `child` keeps full painting, hit testing, keyboard focus, and
+    /// accessibility; selection and copy over the paragraph do not include it. Calling this again
+    /// replaces the previous trailing element. On a [`text_input`](crate::text_input) or non-text
+    /// element, this is a no-op.
+    ///
+    /// ```
+    /// # use rune::{TextStyle, text};
+    /// let meta = TextStyle::new(11.0, 400.0).lh(14.0);
+    /// let _msg = text("See you at noon!")
+    ///     .w(240.0)
+    ///     .wrap()
+    ///     .trailing_on_last_line(8.0, text("12:34").font(meta));
+    /// ```
+    pub fn trailing_on_last_line(mut self, gap: f32, child: El) -> Self {
+        if self.cold.input.is_some() {
+            return self;
+        }
+        let memo_len = self.memo_children().map_or(0, |m| m.children.len());
+        let has_memo = self.memo.is_some();
+        let Some(t) = self.text.as_mut() else { return self };
+        let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
+        if child.flags.has(crate::el::ElFlags::HAS_VIRTUAL) {
+            self.flags.set(crate::el::ElFlags::HAS_VIRTUAL, true);
+        }
+        if let Some(prev) = t.cold.trailing_last_line
+            && !has_memo
+            && (prev.child as usize) < self.children.len()
+        {
+            self.children[prev.child as usize] = child;
+            t.cold.trailing_last_line = Some(crate::el::TrailingLastLine { gap, child: prev.child });
+        } else {
+            self.flags.set(crate::el::ElFlags::MEMO_EXTENDED, has_memo);
+            let ord = memo_len + self.children.len();
+            self.children.push(child);
+            t.cold.trailing_last_line = Some(crate::el::TrailingLastLine { gap, child: ord as u32 });
+        }
+        self
+    }
+
+    /// Reserves a full-width vertical gap of `height` logical points immediately below the visual
+    /// line holding UTF-8 byte offset `at` of a multi-line [`text_input`](crate::text_input), and
+    /// lays `child` out inside that gap (block widgets such as rendered images, diagrams, or
+    /// tables in a Markdown editor).
+    ///
+    /// The gap is display-only: the field's text, selection, copy, undo, IME composition, and
+    /// accessible value are unchanged. Subsequent lines, carets, selection rectangles, and pointer
+    /// hit-tests shift down by the cumulative height of preceding widgets, and Up/Down arrow
+    /// navigation skips cleanly across the gap. Presses, hover, and focus inside the gap reach
+    /// `child` (and its interactive descendants) directly instead of moving the field's caret, and
+    /// `child` scrolls and reflows in lockstep with the text.
+    ///
+    /// `at` is a UTF-8 byte offset in the field's [`TextEdit::text`](crate::TextEdit::text)
+    /// (`0..=text.len()` on a char boundary) and shifts automatically across concealed ranges and
+    /// any active IME preedit. Multiple widgets on the same line stack top-to-bottom in call order.
+    /// On a non-`text_input`, [`El::single_line`], [`El::secure`], non-positive or non-finite
+    /// `height`, or an out-of-range / non-char-boundary `at`, this is a no-op.
+    ///
+    /// ```
+    /// # use rune::{Color, TextEdit, TextStyle, el, text_input};
+    /// let edit = TextEdit::new("![diagram](chart.svg)\nNext paragraph");
+    /// let body = TextStyle::new(14.0, 400.0);
+    /// let preview = el().key("chart-0").fill(Color::WHITE.alpha(0.08));
+    /// let _field = text_input(&edit, body).w(320.0).line_widget(0, 120.0, preview);
+    /// ```
+    pub fn line_widget(mut self, at: usize, height: f32, child: El) -> Self {
+        if !height.is_finite() || height <= 0.0 {
+            return self;
+        }
+        let memo_len = self.memo_children().map_or(0, |m| m.children.len());
+        let has_memo = self.memo.is_some();
+        let valid = self.cold.input.as_deref().is_some_and(|inp| {
+            !inp.single_line
+                && !inp.edit.is_secure()
+                && at <= inp.edit.text.len()
+                && inp.edit.text.is_char_boundary(at)
+        });
+        if !valid || self.text.is_none() {
+            return self;
+        }
+        let child = child.w_full().h(height);
+        if child.flags.has(crate::el::ElFlags::HAS_VIRTUAL) {
+            self.flags.set(crate::el::ElFlags::HAS_VIRTUAL, true);
+        }
+        self.flags.set(crate::el::ElFlags::MEMO_EXTENDED, has_memo);
+        let ord = memo_len + self.children.len();
+        self.children.push(child);
+        if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            inp.line_widgets.push(crate::text::LineWidgetRun { at: at as u32, height, child: ord as u32 });
+        }
+        self.sync_input_rich();
+        if let Some(t) = self.text.as_mut() {
+            t.clear_shape();
+        }
+        self
+    }
+
+    pub(crate) fn drop_widget_children(&mut self, mut ords: Vec<usize>) {
+        ords.sort_unstable();
+        ords.dedup();
+        for ord in ords.into_iter().rev() {
+            if ord < self.children.len() {
+                self.children.remove(ord);
+            }
+        }
     }
 }
 
@@ -338,15 +406,7 @@ fn points(v: f32) -> f32 {
 
 impl InlineImage {
     pub fn new(pixels: crate::Pixels, width: f32, ascent: f32, descent: f32) -> Self {
-        Self {
-            pixels,
-            width: points(width),
-            ascent: points(ascent),
-            descent: points(descent),
-            rise: 0.0,
-            bleed: 0.0,
-            label: None,
-        }
+        Self { pixels, width: points(width), ascent: points(ascent), descent: points(descent), rise: 0.0, bleed: 0.0, label: None }
     }
     /// Shifts the image vertically relative to the text baseline in points: positive values raise
     /// the box upward above the baseline and negative values lower it below. Non-finite values
@@ -390,6 +450,8 @@ impl InlineImage {
 #[derive(Clone, Debug)]
 pub struct InlineIcon {
     icon: Option<&'static crate::Icon>,
+    anim_rate: Option<crate::AnimRate>,
+    playback: Option<crate::AnimPlayback>,
     image: Option<crate::Pixels>,
     size: f32,
     gap: f32,
@@ -402,20 +464,11 @@ pub struct InlineIcon {
 impl InlineIcon {
     /// `icon`, drawn in [`Self::color`] or the element's text colour.
     pub fn glyph(icon: &'static crate::Icon) -> Self {
-        Self { icon: Some(icon), image: None, size: 14.0, gap: 4.0, radius: 0.0, color: None, label: None, help: None }
+        Self { icon: Some(icon), anim_rate: None, playback: None, image: None, size: 14.0, gap: 4.0, radius: 0.0, color: None, label: None, help: None }
     }
     /// An image (decoded pixels, such as a site's favicon), scaled to fit the square.
     pub fn image(pixels: crate::Pixels) -> Self {
-        Self {
-            icon: None,
-            image: Some(pixels),
-            size: 14.0,
-            gap: 4.0,
-            radius: 0.0,
-            color: None,
-            label: None,
-            help: None,
-        }
+        Self { icon: None, anim_rate: None, playback: None, image: Some(pixels), size: 14.0, gap: 4.0, radius: 0.0, color: None, label: None, help: None }
     }
     /// Its side in points.
     pub fn size(mut self, points: f32) -> Self {
@@ -435,6 +488,29 @@ impl InlineIcon {
     /// A glyph's colour.
     pub fn color(mut self, c: Color) -> Self {
         self.color = Some(c);
+        self
+    }
+    /// Animation sampling frequency in Hz for a monochrome animated SVG glyph (default `30.0`
+    /// Hz, or the enclosing element's [`El::icon_anim_fps`]). Pass
+    /// [`Cycle::DISPLAY_RATE`](crate::Cycle::DISPLAY_RATE) (`0.0`) to follow the display refresh
+    /// rate while active, or a positive rate (clamped to `>= 1.0` Hz) for timer-paced sampling.
+    /// Ignored for raster [`Self::image`] icons.
+    pub fn anim_fps(mut self, fps: f32) -> Self {
+        self.anim_rate = Some(crate::AnimRate::from_fps(fps));
+        self
+    }
+    /// Application-controlled playback for a monochrome animated SVG glyph (default
+    /// [`AnimPlayback::AUTO`](crate::AnimPlayback::AUTO), or the enclosing element's [`El::icon_playback`]). Ignored for
+    /// raster [`Self::image`] icons.
+    pub fn playback(mut self, playback: crate::AnimPlayback) -> Self {
+        self.playback = Some(playback);
+        self
+    }
+    /// Holds a monochrome animated SVG glyph at normalized `progress` in `0.0..=1.0`
+    /// (shorthand for `self.playback(AnimPlayback::progress(progress))`). Ignored for raster
+    /// [`Self::image`] icons.
+    pub fn progress(mut self, progress: f32) -> Self {
+        self.playback = Some(crate::AnimPlayback::progress(progress));
         self
     }
     /// Its name for assistive technology, as an `<img>`'s `aria-label`: the text's element
@@ -462,9 +538,7 @@ pub(crate) fn with_pill_colors(spans: &[Span], pills: &[PillChip]) -> Vec<Span> 
         return crate::text::flatten_spans(spans);
     }
     let mut all = spans.to_vec();
-    all.extend(
-        pills.iter().filter_map(|p| Some(Span { start: p.start, end: p.end, color: Some(p.fg?), ..Span::default() })),
-    );
+    all.extend(pills.iter().filter_map(|p| Some(Span { start: p.start, end: p.end, color: Some(p.fg?), ..Span::default() })));
     crate::text::flatten_spans(&all)
 }
 

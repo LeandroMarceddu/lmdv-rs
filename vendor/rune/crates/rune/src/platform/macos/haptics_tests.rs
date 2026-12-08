@@ -11,7 +11,11 @@ struct FakePerformer {
 }
 
 impl HapticPerformer for FakePerformer {
-    fn perform_pattern(&self, pattern: NSHapticFeedbackPattern, time: NSHapticFeedbackPerformanceTime) {
+    fn perform_pattern(
+        &self,
+        pattern: NSHapticFeedbackPattern,
+        time: NSHapticFeedbackPerformanceTime,
+    ) {
         self.calls.borrow_mut().push((pattern, time));
     }
 }

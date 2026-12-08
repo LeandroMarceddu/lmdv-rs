@@ -1,6 +1,6 @@
 --- a/crates/rune-kit/src/shell/tab_strip/tab.rs
 +++ b/crates/rune-kit/src/shell/tab_strip/tab.rs
-@@ -428,9 +428,14 @@
+@@ -459,9 +459,14 @@
  fn status_slot(look: SlotLook, st: &Strip, bind: &dyn TabBind, id: &str, k: &Kit) -> Option<El> {
      let SlotLook { status, active, vertical, icon_only, hover_overlay, closable, composite, h, width, touch } = look;
      let busy = status == Some(TabItemStatus::Busy);
@@ -16,17 +16,17 @@
          Some(s) if !icon_only => Some(el().size(DOT, DOT).radius(DOT / 2.0).fill(dot_color(Some(s), k))),
          _ => None,
      };
-@@ -444,7 +449,7 @@
+@@ -475,7 +480,7 @@
      // The slot paints the tab under it so a long title never shows through.
      // A vertical tab's slot is clear unless the pointer or a status is on it.
      // Under the pointer it's always painted, in the hover's overlay where the tab has none.
 -    let painted = touch || ((status.is_some() || (active && !vertical)) && !(icon_only && !busy));
 +    let painted = touch || ((status.is_some() || (active && !vertical)) && !(icon_only && !busy && !saved));
-     let top = (h - SLOT) / 2.0;
-     let mut slot = row().key("status").size(SLOT, SLOT).center();
-     let ground = |key: &'static str, fill: Color| {
-@@ -465,8 +470,8 @@
-         (true, Some(w)) => slot.absolute((w - SLOT) / 2.0, top),
+     let side = slot_side(k);
+     let top = (h - side) / 2.0;
+     let mut slot = row().key("status").size(side, side).center();
+@@ -495,8 +500,8 @@
+         (true, Some(w)) => slot.absolute((w - side) / 2.0, top),
          _ => slot.pin(None, Some(top), Some(SLOT_END), None),
      };
 -    // An icon-only tab's slot shows only under the pointer, or while it spins.
@@ -36,7 +36,7 @@
          slot = hidden(slot.group_opacity(0.0, 1.0));
      }
      if let Some(m) = mark {
-@@ -595,6 +600,7 @@
+@@ -618,6 +623,7 @@
      match status {
          Some(TabItemStatus::Attention) => k.c.warning.fg,
          Some(TabItemStatus::Failed) => k.c.danger.fg,
@@ -44,7 +44,7 @@
          _ => k.c.bg_accent,
      }
  }
-@@ -607,6 +613,7 @@
+@@ -634,6 +640,7 @@
      let defaults = super::TabWords::default();
      match status {
          TabItemStatus::Busy => tab_word(w.busy, defaults.busy, rune::Label::Working),

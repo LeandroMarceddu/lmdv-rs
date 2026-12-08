@@ -42,7 +42,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .gap(8.0)
         .child(
-            el().key("toggle-dir")
+            el()
+                .key("toggle-dir")
                 .role("button")
                 .label("Toggle direction")
                 .focusable(true)
@@ -59,7 +60,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
         )
         .child(
-            el().key("clear-lang")
+            el()
+                .key("clear-lang")
                 .role("button")
                 .label("Clear language")
                 .focusable(true)
@@ -83,7 +85,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .radius(8.0)
         .fill(t.card)
         .gap(4.0)
-        .child(text("README.md").key("ltr-file").align(Align::Start).font(type_::BODY).color(t.text))
+        .child(
+            text("README.md")
+                .key("ltr-file")
+                .align(Align::Start)
+                .font(type_::BODY)
+                .color(t.text),
+        )
         .child(
             row()
                 .key("ltr-bar")
@@ -91,7 +99,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .label("File actions")
                 .gap(8.0)
                 .child(
-                    el().key("open-btn")
+                    el()
+                        .key("open-btn")
                         .role("button")
                         .label("Open")
                         .h(28.0)
@@ -102,7 +111,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .child(text("Open").font(type_::LABEL).color(t.text))
                         .on_press(|_: &mut State| {}),
                 )
-                .child(text("إرسال").key("inner-rtl").dir(Direction::Rtl).font(type_::BODY).color(t.text)),
+                .child(
+                    text("إرسال")
+                        .key("inner-rtl")
+                        .dir(Direction::Rtl)
+                        .font(type_::BODY)
+                        .color(t.text),
+                ),
         );
 
     col()
@@ -121,9 +136,27 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .font(type_::TITLE)
                 .color(t.text),
         )
-        .child(text("افتح README.md الآن").key("rtl-start").align(Align::Start).font(type_::BODY).color(t.text))
-        .child(text("محاذاة النهاية").key("rtl-end").align(Align::End).font(type_::BODY).color(t.text_secondary))
-        .child(text("Auto Latin text").key("auto-latin").dir(Direction::Auto).font(type_::BODY).color(t.text))
+        .child(
+            text("افتح README.md الآن")
+                .key("rtl-start")
+                .align(Align::Start)
+                .font(type_::BODY)
+                .color(t.text),
+        )
+        .child(
+            text("محاذاة النهاية")
+                .key("rtl-end")
+                .align(Align::End)
+                .font(type_::BODY)
+                .color(t.text_secondary),
+        )
+        .child(
+            text("Auto Latin text")
+                .key("auto-latin")
+                .dir(Direction::Auto)
+                .font(type_::BODY)
+                .color(t.text),
+        )
         .child(ltr_island)
         .child(
             text(format!("locale:{locale} | langs:{langs}"))

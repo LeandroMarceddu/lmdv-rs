@@ -6,13 +6,12 @@ mod direct_write;
 #[cfg(target_os = "windows")]
 mod owner;
 // Its tables are DirectWrite's alone; elsewhere only the luminance buckets key glyphs.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) mod skia_gamma;
 
+use rune_core::color::Color;
 use crate::Span;
 #[cfg(target_os = "windows")]
 use crate::{Atlas, Rasterized};
-use rune_core::color::Color;
 
 #[cfg(target_os = "windows")]
 pub(crate) use direct_write::Job;
@@ -52,8 +51,17 @@ impl Rasterizer {
         self.inks.extend(spans.iter().map(|s| s.color.map_or(base, skia_gamma::bucket)));
     }
 
-    pub(crate) fn inks(&self) -> &[u8] {
-        &self.inks
+    pub(crate) fn inks(&self) -> &[u8] { &self.inks }
+
+    pub(crate) fn trim(&mut self) {
+        let cap = self.inks.len().saturating_mul(2).max(16);
+        if self.inks.capacity() > cap {
+            self.inks.shrink_to(cap);
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(Some(dw)) = self.direct_write.as_mut() {
+            dw.trim();
+        }
     }
 
     /// The luminance bucket glyphs in `ink` rasterise for.

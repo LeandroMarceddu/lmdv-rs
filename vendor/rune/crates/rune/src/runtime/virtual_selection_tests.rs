@@ -6,9 +6,7 @@
 use std::cell::Cell;
 
 use crate::runtime::ElementInfo;
-use crate::{
-    Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, PhysicalInput, Runtime, ScrollSpec, TextStyle, col, row, text,
-};
+use crate::{Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, PhysicalInput, Runtime, ScrollSpec, TextStyle, col, row, text};
 
 const ROWS: usize = 55;
 const ROW_H: f32 = 56.0;
@@ -40,10 +38,18 @@ fn row_expected(i: usize) -> String {
 fn build_timeline_row(s: &Timeline, i: usize) -> El {
     BUILT_ROWS.set(BUILT_ROWS.get() + 1);
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
-    let head = text(format!("Row {i:02} header")).key("head").font(style).w_full().selectable(true);
+    let head = text(format!("Row {i:02} header"))
+        .key("head")
+        .font(style)
+        .w_full()
+        .selectable(true);
     let body = if s.big_bytes > 0 {
         let filler = "abcd ".repeat(s.big_bytes / 5);
-        text(format!("Row {i:05} {filler}")).key(format!("t{i}")).font(style).w_full().selectable(true)
+        text(format!("Row {i:05} {filler}"))
+            .key(format!("t{i}"))
+            .font(style)
+            .w_full()
+            .selectable(true)
     } else if i % 5 == 2 {
         row().key("cells").w_full().children([
             text(format!("left-{i:02}")).key("c0").font(style).w(160.0).selectable(true),
@@ -62,12 +68,17 @@ fn build_timeline_row(s: &Timeline, i: usize) -> El {
 fn timeline_view(s: &Timeline, _: &mut Cx<Timeline>) -> El {
     col().w_full().h_full().child(
         col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("timeline").w_full().growth(GrowthSpec::default()).selection_group(true).virtual_rows(
-                s.count,
-                ROW_H,
-                |_: &Timeline, i| format!("r{i}").into(),
-                build_timeline_row,
-            ),
+            col()
+                .key("timeline")
+                .w_full()
+                .growth(GrowthSpec::default())
+                .selection_group(true)
+                .virtual_rows(
+                    s.count,
+                    ROW_H,
+                    |_: &Timeline, i| format!("r{i}").into(),
+                    build_timeline_row,
+                ),
         ),
     )
 }
@@ -98,7 +109,10 @@ fn command<S: 'static>(rt: &mut Runtime<S>, c: char) {
 }
 
 fn find_path<S: 'static>(rt: &Runtime<S>, suffix: &str) -> ElementInfo {
-    rt.elements().into_iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("missing element {suffix}"))
+    rt.elements()
+        .into_iter()
+        .find(|e| e.path.ends_with(suffix))
+        .unwrap_or_else(|| panic!("missing element {suffix}"))
 }
 
 fn glyphs_at<S: 'static>(rt: &Runtime<S>, suffix: &str) -> Vec<(f32, f32)> {
@@ -306,7 +320,10 @@ fn tx_select_text_on_unbuilt_row_pins_and_applies_without_scrolling() {
     // Must not scroll or mount row 45 into the layout window.
     assert_eq!(rt.commit.virtuals["#0/scroll/timeline"].range, 0..23, "did not scroll");
     assert_eq!(rt.selected_text().as_deref(), Some("Message body"));
-    assert_eq!(rt.text_selection(), Some(("#0/scroll/timeline/r45/body", 0..12)),);
+    assert_eq!(
+        rt.text_selection(),
+        Some(("#0/scroll/timeline/r45/body", 0..12)),
+    );
 
     // When the user later scrolls down to row 45, its highlight is drawn.
     for _ in 0..20 {
@@ -345,8 +362,12 @@ fn offscreen_collection_is_bounded_in_rows_and_bytes() {
     assert!(elapsed.as_secs_f64() < 2.0, "bounded collection took {elapsed:?}");
 
     // 2. Byte cap: large rows stop building as soon as MAX_VIRTUAL_COPY_BYTES is reached.
-    let mut rt =
-        Runtime::new(Timeline { count: 5_000, big_bytes: 4_000 }, timeline_view, (1280.0, 420.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(
+        Timeline { count: 5_000, big_bytes: 4_000 },
+        timeline_view,
+        (1280.0, 420.0),
+        Env::new(true, 2.0),
+    );
     rt.frame(0.0);
     settle(&mut rt);
     rt.update(|_, tx| tx.select_all_text("timeline"));
@@ -359,7 +380,11 @@ fn offscreen_collection_is_bounded_in_rows_and_bytes() {
         copied.len(),
         super::virtual_selection::MAX_VIRTUAL_COPY_BYTES
     );
-    assert!(BUILT_ROWS.get() < 1_200, "byte cap stopped building early after {} rows", BUILT_ROWS.get());
+    assert!(
+        BUILT_ROWS.get() < 1_200,
+        "byte cap stopped building early after {} rows",
+        BUILT_ROWS.get()
+    );
 }
 
 fn header_timeline_view(s: &Timeline, _: &mut Cx<Timeline>) -> El {
@@ -372,18 +397,19 @@ fn header_timeline_view(s: &Timeline, _: &mut Cx<Timeline>) -> El {
             .scroll(ScrollSpec { stick_bottom: false })
             .selection_group(true)
             .children([
-                col()
-                    .key("header")
-                    .w_full()
-                    .h(84.0)
-                    .padding(6.0)
-                    .child(text("Pinned thread header").key("title").font(style).w_full().selectable(true)),
-                col().key("timeline").w_full().growth(GrowthSpec::default()).virtual_rows(
-                    s.count,
-                    ROW_H,
-                    |_: &Timeline, i| format!("r{i}").into(),
-                    build_timeline_row,
+                col().key("header").w_full().h(84.0).padding(6.0).child(
+                    text("Pinned thread header").key("title").font(style).w_full().selectable(true),
                 ),
+                col()
+                    .key("timeline")
+                    .w_full()
+                    .growth(GrowthSpec::default())
+                    .virtual_rows(
+                        s.count,
+                        ROW_H,
+                        |_: &Timeline, i| format!("r{i}").into(),
+                        build_timeline_row,
+                    ),
             ]),
     )
 }
@@ -485,7 +511,12 @@ fn trunc_view(s: &TruncState, _: &mut Cx<TruncState>) -> El {
                     COPY_TRUNCATED.set(Some(sel.truncated()));
                     sel.truncated().then(|| format!("TRUNCATED:{}", sel.text().len()))
                 })
-                .virtual_rows(s.count, ROW_H, |_: &TruncState, i| format!("r{i}").into(), build_trunc_row),
+                .virtual_rows(
+                    s.count,
+                    ROW_H,
+                    |_: &TruncState, i| format!("r{i}").into(),
+                    build_trunc_row,
+                ),
         ),
     )
 }
@@ -639,27 +670,18 @@ fn truncated_flag_tracks_byte_cap_rtl_single_offscreen_row_and_footer() {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         let big_unbuilt = super::virtual_selection::MAX_VIRTUAL_COPY_BYTES - 500;
         col().w_full().h_full().child(
-            col()
-                .key("scroll")
-                .w_full()
-                .grow(1.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .selection_group(true)
-                .children([
-                    col().key("timeline").w_full().growth(GrowthSpec::default()).virtual_rows(
-                        ROWS,
-                        ROW_H,
-                        |_: &FooterState, i| format!("r{i}").into(),
-                        move |_: &FooterState, i| {
-                            let content = if i == 30 { "b".repeat(big_unbuilt) } else { "x".to_owned() };
-                            col()
-                                .w_full()
-                                .h(ROW_H)
-                                .child(text(content).key("body").font(style).w_full().selectable(true))
-                        },
-                    ),
-                    text("z".repeat(s.footer_bytes)).key("footer").font(style).w_full().selectable(true),
-                ]),
+            col().key("scroll").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).selection_group(true).children([
+                col().key("timeline").w_full().growth(GrowthSpec::default()).virtual_rows(
+                    ROWS,
+                    ROW_H,
+                    |_: &FooterState, i| format!("r{i}").into(),
+                    move |_: &FooterState, i| {
+                        let content = if i == 30 { "b".repeat(big_unbuilt) } else { "x".to_owned() };
+                        col().w_full().h(ROW_H).child(text(content).key("body").font(style).w_full().selectable(true))
+                    },
+                ),
+                text("z".repeat(s.footer_bytes)).key("footer").font(style).w_full().selectable(true),
+            ]),
         )
     }
 

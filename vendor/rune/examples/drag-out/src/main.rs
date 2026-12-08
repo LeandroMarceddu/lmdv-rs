@@ -21,7 +21,7 @@ struct State {
 
 fn badge_icon() -> Option<DragImage> {
     let mut rgba = vec![0u8; 32 * 32 * 4];
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px.copy_from_slice(&[0x00, 0x9F, 0xFF, 0xEE]);
     }
     DragImage::rgba(32, 32, &rgba).map(|img| img.size(32.0, 32.0).hotspot(8.0, 8.0))
@@ -29,18 +29,8 @@ fn badge_icon() -> Option<DragImage> {
 
 fn tile(s: &State, key: &'static str, title: &str, detail: String, item: fn(&State) -> DragItem) -> El {
     let t = tok::theme(true);
-    col()
-        .key(key)
-        .role("button")
-        .size(150.0, 92.0)
-        .padding(space::S3)
-        .gap(space::S1)
-        .radius(radius::LG)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .hover(t.hover)
-        .press(t.press)
-        .cursor(Cursor::Grab)
+    col().key(key).role("button").size(150.0, 92.0).padding(space::S3).gap(space::S1).radius(radius::LG)
+        .fill(t.card).border(1.0, t.card_border).hover(t.hover).press(t.press).cursor(Cursor::Grab)
         .opacity(if s.dragging == Some(key) { 0.28 } else { 1.0 })
         .child(text(title).font(type_::TITLE).color(t.text))
         .child(text(detail).font(type_::LABEL).color(t.text_secondary))
@@ -78,24 +68,17 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         None => "Drag a tile out of the window".into(),
     };
     let tiles = if s.custom_scene {
-        row()
-            .gap(space::S3)
+        row().gap(space::S3)
             .child(tile(s, "custom", "Custom MIME", "Copy/Move + hotspot".into(), custom_mime_item))
             .child(tile(s, "file", "A file", name(&s.file), |s| DragItem::new().file(&s.file).allow_move()))
             .child(tile(s, "text", "Some text", "Hello from Rune".into(), |_| DragItem::new().text("Hello from Rune")))
     } else {
-        row()
-            .gap(space::S3)
+        row().gap(space::S3)
             .child(tile(s, "file", "A file", name(&s.file), |s| DragItem::new().file(&s.file)))
             .child(tile(s, "app", "An app", name(&s.app), |s| DragItem::new().file(&s.app)))
             .child(tile(s, "text", "Some text", "Hello from Rune".into(), |_| DragItem::new().text("Hello from Rune")))
     };
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .gap(space::S6)
-        .fill(t.bg)
+    col().w_full().h_full().center().gap(space::S6).fill(t.bg)
         .child(tiles)
         .child(text(status).key("status").font(type_::BODY).color(t.text_secondary))
 }
@@ -103,8 +86,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 fn initial() -> State {
     let file = std::env::temp_dir().join("Dragged out of Rune.txt");
     std::fs::write(&file, "This file was dragged out of a Rune window.\n").ok();
-    let app = std::env::var_os("DRAG_OUT_APP")
-        .map_or_else(|| PathBuf::from("/System/Applications/Calculator.app"), PathBuf::from);
+    let app = std::env::var_os("DRAG_OUT_APP").map_or_else(|| PathBuf::from("/System/Applications/Calculator.app"), PathBuf::from);
     State { file, app, custom_scene: false, last: None, dragging: None }
 }
 
@@ -122,13 +104,7 @@ mod tests {
 
     #[test]
     fn dragging_a_tile_hands_its_file_to_the_system() {
-        let state = State {
-            file: "/tmp/a.txt".into(),
-            app: "/Applications/Example.app".into(),
-            custom_scene: false,
-            last: None,
-            dragging: None,
-        };
+        let state = State { file: "/tmp/a.txt".into(), app: "/Applications/Example.app".into(), custom_scene: false, last: None, dragging: None };
         let mut rt = Runtime::new(state, view, (520.0, 200.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         let (x, y) = rt.find("app").unwrap();
@@ -143,13 +119,7 @@ mod tests {
 
     #[test]
     fn custom_mime_scene_offers_custom_entries_and_hotspot_icon() {
-        let state = State {
-            file: "/tmp/a.txt".into(),
-            app: "/Applications/Example.app".into(),
-            custom_scene: true,
-            last: None,
-            dragging: None,
-        };
+        let state = State { file: "/tmp/a.txt".into(), app: "/Applications/Example.app".into(), custom_scene: true, last: None, dragging: None };
         let item = custom_mime_item(&state);
         assert!(item.allows_move());
         assert_eq!(item.data_for("application/x-rune-example"), Some(b"custom-payload".as_slice()));

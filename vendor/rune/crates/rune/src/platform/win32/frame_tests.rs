@@ -1,7 +1,7 @@
 use windows_sys::Win32::Foundation::{POINT, RECT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT, WM_ERASEBKGND, WM_NCACTIVATE,
-    WM_NCCALCSIZE, WM_NCHITTEST,
+    HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+    WM_ERASEBKGND, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCHITTEST,
 };
 
 use crate::titlebar::{Caption, CaptionButton, CaptionState};
@@ -9,22 +9,13 @@ use crate::titlebar::{Caption, CaptionButton, CaptionState};
 use crate::runtime::DragHit;
 
 use super::{
-    DragHitSync, HitWindow, UnframedAction, adjust_track_height, client_hit, custom_borders, dpi_scaled_outer_size,
-    drag_hit_code, nccalcsize_restored, outer_size, owned_button, unframed_action,
+    DragHitSync, HitWindow, UnframedAction, adjust_track_height, client_hit, custom_borders,
+    dpi_scaled_outer_size, drag_hit_code, nccalcsize_restored, outer_size, owned_button,
+    unframed_action,
 };
 
 fn caption() -> Caption {
-    Caption {
-        height: 36.0,
-        state: CaptionState::Idle,
-        maximized: false,
-        minimizable: true,
-        maximizable: true,
-        hidden: false,
-        mirrored: false,
-        layout: None,
-        edges: crate::titlebar::linux::Sides::NONE,
-    }
+    Caption { height: 36.0, state: CaptionState::Idle, maximized: false, minimizable: true, maximizable: true, hidden: false, mirrored: false, layout: None, edges: crate::titlebar::linux::Sides::NONE }
 }
 
 /// An 800 px wide restored window at 96 dpi with an 8 px top resize edge, the point in client pixels.
@@ -32,9 +23,7 @@ fn at(caption: Caption, x: i32, y: i32) -> HitWindow {
     HitWindow { caption, width: 800, dpi: 96, edge: 8, zoomed: false, resizable: true, point: POINT { x, y } }
 }
 
-fn owned(w: &HitWindow, hit: u32) -> Option<CaptionButton> {
-    owned_button(w, hit as WPARAM)
-}
+fn owned(w: &HitWindow, hit: u32) -> Option<CaptionButton> { owned_button(w, hit as WPARAM) }
 
 #[test]
 fn a_system_caption_button_above_the_client_area_is_not_rune_s() {
@@ -190,30 +179,18 @@ fn runtime_window_drag_hits_respect_children_modals_tooltips_and_zoom() {
     }
 
     fn view(s: &S, cx: &mut Cx<S>) -> El {
-        if s.zoom > 0.0 {
-            cx.zoom(s.zoom);
-        }
-        let bar = row()
-            .key("bar")
-            .size(800.0, 36.0)
-            .window_drag()
+        if s.zoom > 0.0 { cx.zoom(s.zoom); }
+        let bar = row().key("bar").size(800.0, 36.0).window_drag()
             .child(el().key("btn").size(60.0, 36.0).on_press(|_: &mut S| {}))
             .child(el().key("nodrag").size(60.0, 36.0).no_window_drag())
             .child(el().key("badge").size(40.0, 36.0).help("Status"))
-            .child(
-                text_input(&s.note, TextStyle::new(14.0, 400.0))
-                    .key("input")
-                    .label("Search")
-                    .size(100.0, 28.0)
-                    .on_edit(|s: &mut S| &mut s.note),
-            )
+            .child(text_input(&s.note, TextStyle::new(14.0, 400.0)).key("input").label("Search").size(100.0, 28.0).on_edit(|s: &mut S| &mut s.note))
             .child(text("Title"));
         let modal = s.modal.then(|| el().key("sheet").size(200.0, 100.0).modal(true, |s: &mut S| s.modal = false));
         col().size(800.0, 400.0).child(bar).children(modal)
     }
 
-    let mut rt =
-        Runtime::new(S { modal: false, zoom: 1.0, note: TextEdit::new("") }, view, (800.0, 400.0), Env::default());
+    let mut rt = Runtime::new(S { modal: false, zoom: 1.0, note: TextEdit::new("") }, view, (800.0, 400.0), Env::default());
     rt.frame(0.0);
 
     let hits = rt.core().window_drag_hits();
@@ -242,10 +219,7 @@ fn runtime_window_drag_hits_respect_children_modals_tooltips_and_zoom() {
 
     // Zoom 1.25 scales view rects into window points: button [0..60] becomes [0..75] window pt,
     // titlebar height 36 becomes 45 window pt.
-    rt.update(|s, _| {
-        s.modal = false;
-        s.zoom = 1.25;
-    });
+    rt.update(|s, _| { s.modal = false; s.zoom = 1.25; });
     rt.frame(1.0 / 60.0);
     let zoomed_hits = rt.core().window_drag_hits();
     assert_eq!(drag_hit_code(96, POINT { x: 70, y: 20 }, &zoomed_hits), HTCLIENT, "zoomed button covers x=70");
@@ -257,12 +231,9 @@ fn runtime_window_drag_hits_respect_children_modals_tooltips_and_zoom() {
 fn window_resize_strip_above_window_drag_stays_htclient_so_press_reaches_rune() {
     use crate::{Cx, El, Env, Runtime, col, el};
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().size(400.0, 200.0).child(el().key("bar").size(400.0, 40.0).window_drag()).child(
-            el().key("resize-n")
-                .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(6.0)
-                .window_resize(crate::ResizeEdge::North),
-        )
+        col().size(400.0, 200.0)
+            .child(el().key("bar").size(400.0, 40.0).window_drag())
+            .child(el().key("resize-n").pin(Some(0.0), Some(0.0), Some(0.0), None).h(6.0).window_resize(crate::ResizeEdge::North))
     }
     let mut rt = Runtime::new((), view, (400.0, 200.0), Env::default());
     rt.frame(0.0);
@@ -272,18 +243,77 @@ fn window_resize_strip_above_window_drag_stays_htclient_so_press_reaches_rune() 
 }
 
 #[test]
-fn drag_hit_sync_skips_idle_and_non_committing_frames() {
+fn drag_hit_sync_skips_idle_and_unrelated_motion_and_updates_on_drag_changes() {
     let mut sync = DragHitSync::default();
-    assert!(sync.needs_update(1, 1.0, false, false), "initial frame syncs");
-    assert!(!sync.needs_update(1, 1.0, false, false), "unchanged frame does zero work");
-    assert!(sync.needs_update(2, 1.0, false, false), "layout commit updates");
-    assert!(!sync.needs_update(2, 1.0, false, false));
-    assert!(sync.needs_update(2, 1.25, false, false), "zoom change updates");
-    assert!(sync.needs_update(2, 1.25, true, false), "fullscreen toggle updates");
-    assert!(!sync.needs_update(2, 1.25, true, false));
-    assert!(sync.needs_update(2, 1.25, false, true), "motion updates");
-    assert!(sync.needs_update(2, 1.25, false, false), "first settled frame after motion updates");
-    assert!(!sync.needs_update(2, 1.25, false, false), "settled idle frame does zero work");
+    let vp = (800.0, 600.0);
+    assert!(sync.needs_update(1, 1, 1.0, 1.0, vp, false), "initial frame syncs");
+    assert!(!sync.needs_update(1, 1, 1.0, 1.0, vp, false), "unchanged frame does zero work");
+    assert!(sync.needs_update(2, 1, 1.0, 1.0, vp, false), "layout commit updates");
+    assert!(!sync.needs_update(2, 1, 1.0, 1.0, vp, false));
+    assert!(sync.needs_update(2, 2, 1.0, 1.0, vp, false), "drag_hit_gen bump updates without commit");
+    assert!(!sync.needs_update(2, 2, 1.0, 1.0, vp, false), "steady drag_hit_gen skips even while animating");
+    assert!(sync.needs_update(2, 2, 1.25, 1.0, vp, false), "zoom change updates");
+    assert!(sync.needs_update(2, 2, 1.25, 1.5, vp, false), "DPI scale change updates");
+    assert!(sync.needs_update(2, 2, 1.25, 1.5, (1024.0, 600.0), false), "viewport resize updates");
+    assert!(sync.needs_update(2, 2, 1.25, 1.5, (1024.0, 600.0), true), "fullscreen/modal suppression updates");
+    assert!(!sync.needs_update(2, 2, 1.25, 1.5, (1024.0, 600.0), true));
+    assert!(sync.needs_update(2, 2, 1.25, 1.5, (1024.0, 600.0), false), "leaving fullscreen/modal updates");
+    assert!(!sync.needs_update(2, 2, 1.25, 1.5, (1024.0, 600.0), false));
+}
+
+#[test]
+fn runtime_drag_hit_sync_skips_non_titlebar_animation_and_tracks_titlebar_resize() {
+    use crate::{Color, Cx, El, Env, Live, Runtime, col, el, row};
+
+    struct S {
+        spinner_opacity: Live<f32>,
+        spinner_fill: Live<Color>,
+        bar_offset: Live<[f32; 2]>,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let bar = row()
+            .key("bar")
+            .size(600.0, 36.0)
+            .live_offset(&s.bar_offset)
+            .window_drag()
+            .child(el().key("btn").size(60.0, 36.0).on_press(|_: &mut S| {}));
+        let spinner = el()
+            .key("spinner")
+            .size(20.0, 20.0)
+            .live_opacity(&s.spinner_opacity)
+            .live_fill(&s.spinner_fill);
+        col().size(800.0, 400.0).child(bar).child(spinner)
+    }
+
+    let state = S {
+        spinner_opacity: Live::new(0.4),
+        spinner_fill: Live::new(Color::WHITE),
+        bar_offset: Live::new([0.0, 0.0]),
+    };
+    let mut rt = Runtime::new(state, view, (800.0, 400.0), Env::default());
+    let mut sync = DragHitSync::default();
+    let check = |sync: &mut DragHitSync, rt: &Runtime<S>| {
+        let c = rt.core();
+        sync.needs_update(c.commit_generation(), c.tree.drag_hit_gen, c.zoom(), c.env.scale, c.viewport, c.has_window_modal())
+    };
+
+    rt.frame(0.0);
+    assert!(check(&mut sync, &rt), "first frame syncs drag hits");
+
+    // Non-titlebar opacity (> 0.001) and color animation repaints without bumping drag_hit_gen.
+    rt.state.spinner_opacity.set(0.85);
+    rt.state.spinner_fill.set(Color::BLACK);
+    rt.frame(1.0 / 60.0);
+    assert!(!check(&mut sync, &rt), "spinner repaint must skip DragHitSync update");
+
+    // Moving the titlebar drag region via live offset updates drag hits immediately.
+    rt.state.bar_offset.set([120.0, 0.0]);
+    rt.frame(1.0 / 60.0);
+    assert!(check(&mut sync, &rt), "titlebar motion must trigger DragHitSync update immediately");
+    let hits = rt.core().window_drag_hits();
+    assert_eq!(drag_hit_code(96, POINT { x: 40, y: 18 }, &hits), HTCLIENT, "shifted bar vacated x=40");
+    assert_eq!(drag_hit_code(96, POINT { x: 250, y: 18 }, &hits), HTCAPTION, "shifted bar drags at x=250");
 }
 
 #[test]
@@ -330,4 +360,23 @@ fn unframed_fullscreen_subclass_still_suppresses_erase_and_ncactivate_while_forw
     assert_eq!(unframed_action(WM_NCACTIVATE), UnframedAction::SuppressNcActivate);
     assert_eq!(unframed_action(WM_NCCALCSIZE), UnframedAction::Forward);
     assert_eq!(unframed_action(WM_NCHITTEST), UnframedAction::Forward);
+}
+
+#[test]
+fn standard_frame_borders_include_menu_bar_height_when_attached() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_APPWINDOW, WS_OVERLAPPEDWINDOW};
+
+    for dpi in [96u32, 144u32] {
+        let without = super::borders_for_styles(WS_OVERLAPPEDWINDOW, WS_EX_APPWINDOW, false, dpi);
+        let with_menu = super::borders_for_styles(WS_OVERLAPPEDWINDOW, WS_EX_APPWINDOW, true, dpi);
+        assert_eq!(with_menu.left, without.left, "dpi {dpi}: left border unchanged");
+        assert_eq!(with_menu.right, without.right, "dpi {dpi}: right border unchanged");
+        assert_eq!(with_menu.bottom, without.bottom, "dpi {dpi}: bottom border unchanged");
+        assert!(
+            with_menu.top > without.top,
+            "dpi {dpi}: bMenu = TRUE must add menu bar height to top border (without={}, with={})",
+            without.top,
+            with_menu.top,
+        );
+    }
 }

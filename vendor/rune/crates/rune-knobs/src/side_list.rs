@@ -4,11 +4,11 @@
 
 use rune::{Color, El, TextStyle, Tx, col, el, row, spacer, text};
 
-use crate::icons;
 use crate::rows::{CHIP, Ctx, PAD, VALUE, card};
 use crate::side::{INSET, section_key};
 use crate::tree::{Head, Node, Plan, Section, Sub};
 use crate::view::tool;
+use crate::icons;
 use crate::{Group, Knobs, Style};
 
 const PAGE_H: f32 = 34.0;
@@ -46,19 +46,7 @@ fn section<S: 'static>(cx: Ctx<'_, S>, groups: &'static [Group], s: &Section) ->
     };
     match s.head {
         Head::Bare => subs(col().key("knobs-bare").w_full(), 0.0),
-        Head::Caption(c) => subs(
-            col().key(format!("knobs-cap-{c}")).w_full().child(
-                row()
-                    .key("cap")
-                    .w_full()
-                    .h(28.0)
-                    .px(PAD)
-                    .items_end()
-                    .pb(6.0)
-                    .child(text(c.to_uppercase()).font(CAPTION).color(st.fg3)),
-            ),
-            0.0,
-        ),
+        Head::Caption(c) => subs(col().key(format!("knobs-cap-{c}")).w_full().child(row().key("cap").w_full().h(28.0).px(PAD).items_end().pb(6.0).child(text(c.to_uppercase()).font(CAPTION).color(st.fg3))), 0.0),
         Head::Page(p) => {
             let i = groups.iter().position(|g| g.page() == p).unwrap_or(0);
             let on = k.kbd && k.at() == Some(Node::Page(p));
@@ -162,11 +150,7 @@ fn group<S: 'static>(cx: Ctx<'_, S>, groups: &'static [Group], sub: &Sub, sticky
         Some(Node::Knob(g, i)) if k.kbd && g == gi => Some(i),
         _ => None,
     };
-    col()
-        .key(section_key(gi))
-        .w_full()
-        .child(header)
-        .child(body(open).child(card(cx, g, gi, &sub.knobs, mark).mb(INSET)))
+    col().key(section_key(gi)).w_full().child(header).child(body(open).child(card(cx, g, gi, &sub.knobs, mark).mb(INSET)))
 }
 
 /// The Tabs layout's pages: the one showing underlined, pages with nothing on screen dimmer.
@@ -188,19 +172,9 @@ pub(crate) fn tabs<S: 'static>(st: Style, lens: fn(&mut S) -> &mut Knobs, plan: 
                     k.at = None;
                 })
                 .child(spacer())
-                .child(text(p).font(CHIP).color(if on {
-                    st.fg
-                } else if *seen {
-                    st.fg2
-                } else {
-                    st.fg3
-                }))
+                .child(text(p).font(CHIP).color(if on { st.fg } else if *seen { st.fg2 } else { st.fg3 }))
                 .child(spacer())
-                .child(el().key("bar").w_full().h(1.5).radius(1.0).fill(if on {
-                    st.handle
-                } else {
-                    Color::TRANSPARENT
-                })),
+                .child(el().key("bar").w_full().h(1.5).radius(1.0).fill(if on { st.handle } else { Color::TRANSPARENT })),
         );
     }
     r

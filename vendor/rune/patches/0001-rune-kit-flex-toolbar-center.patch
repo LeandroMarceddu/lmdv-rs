@@ -1,6 +1,6 @@
 --- a/crates/rune-kit/src/shell/toolbar.rs
 +++ b/crates/rune-kit/src/shell/toolbar.rs
-@@ -11,12 +11,13 @@
+@@ -19,12 +19,13 @@
  const PAD: f32 = 12.0;
  
  /// A toolbar: `Toolbar::new().leading(..).title("..").trailing(..).build(&kit)`. The band is a
@@ -16,7 +16,7 @@
      trailing: Vec<El>,
      pad: Option<f32>,
      material: Option<SystemMaterial>,
-@@ -24,7 +25,15 @@
+@@ -32,7 +33,15 @@
  
  impl Toolbar {
      pub fn new() -> Toolbar {
@@ -33,7 +33,7 @@
      }
      pub fn leading(mut self, e: El) -> Self {
          self.leading.push(e);
-@@ -46,6 +55,11 @@
+@@ -54,6 +63,11 @@
          self.center = None;
          self
      }
@@ -45,10 +45,10 @@
      /// Backs the band with a system material (macOS blurs what's behind a transparent
      /// window). Elsewhere, and headless, the kit's base background draws instead.
      pub fn material(mut self, m: SystemMaterial) -> Self {
-@@ -72,27 +86,27 @@
-             .gap(8.0)
-             .center_y()
-             .window_drag();
+@@ -72,27 +86,26 @@
+         let pl = self.pad.unwrap_or(PAD);
+         let mut band =
+             row().key("toolbar").role("toolbar").w_full().h(toolbar_height(k)).pl(pl).pr(PAD).gap(8.0).center_y().window_drag();
 -        if let Some(t) = &self.title {
 +        if let Some(t) = self.title.as_ref().or(self.label.as_ref()) {
              band = band.label(t.clone());
@@ -70,8 +70,7 @@
 +            // only the room the leading and trailing controls leave, and shrinks to nothing
 +            // under pressure, so a long title truncates instead of pushing a control off the
 +            // band. `center` keeps the words in the middle of what's left.
-+            band = band
-+                .child(row().key("center").grow(1.0).shrink().min_w(0.0).center().child(center.shrink().min_w(0.0)));
++            band = band.child(row().key("center").grow(1.0).shrink().min_w(0.0).center().child(center.shrink().min_w(0.0)));
          }
          band = band
 -            // The leading slot gives way first, so a long title truncates instead of pushing the

@@ -51,39 +51,62 @@ pub(super) fn parse_familyset(xml: &str, mut resolve_file: impl FnMut(&str) -> O
                     }
                 } else if depth == familyset_depth {
                     if name == "family" {
-                        let ignore = attr_val(&attrs, "ignore").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+                        let ignore = attr_val(&attrs, "ignore")
+                            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
                         if !self_closing && !ignore {
-                            let fam_name =
-                                attr_val(&attrs, "name").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                            let fam_name = attr_val(&attrs, "name")
+                                .map(|s| s.trim().to_owned())
+                                .filter(|s| !s.is_empty());
                             let langs = attr_val(&attrs, "lang")
-                                .map(|raw| raw.split([',', ' ', '\t', '\n', '\r']).filter_map(LangTag::parse).collect())
+                                .map(|raw| {
+                                    raw.split([',', ' ', '\t', '\n', '\r'])
+                                        .filter_map(LangTag::parse)
+                                        .collect()
+                                })
                                 .unwrap_or_default();
-                            let variant =
-                                match attr_val(&attrs, "variant").map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-                                    Some("compact") => FamilyVariant::Compact,
-                                    Some("elegant") => FamilyVariant::Elegant,
-                                    _ => FamilyVariant::Default,
-                                };
-                            current_family = Some(PendingFamily { name: fam_name, langs, variant, fonts: Vec::new() });
+                            let variant = match attr_val(&attrs, "variant")
+                                .map(|s| s.trim().to_ascii_lowercase())
+                                .as_deref()
+                            {
+                                Some("compact") => FamilyVariant::Compact,
+                                Some("elegant") => FamilyVariant::Elegant,
+                                _ => FamilyVariant::Default,
+                            };
+                            current_family = Some(PendingFamily {
+                                name: fam_name,
+                                langs,
+                                variant,
+                                fonts: Vec::new(),
+                            });
                         }
                     } else if name == "alias" {
-                        let alias_name =
-                            attr_val(&attrs, "name").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-                        let to = attr_val(&attrs, "to").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                        let alias_name = attr_val(&attrs, "name")
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty());
+                        let to = attr_val(&attrs, "to")
+                            .map(|s| s.trim().to_owned())
+                            .filter(|s| !s.is_empty());
                         let weight = attr_val(&attrs, "weight").and_then(parse_weight);
                         if let (Some(alias_name), Some(to)) = (alias_name, to) {
                             aliases.push(XmlAlias { name: alias_name, to, weight });
                         }
                     }
-                } else if depth == familyset_depth + 1 && current_family.is_some() && name == "font" && !self_closing {
+                } else if depth == familyset_depth + 1
+                    && current_family.is_some()
+                    && name == "font"
+                    && !self_closing
+                {
                     let weight = attr_val(&attrs, "weight").and_then(parse_weight).unwrap_or(400);
                     let italic = attr_val(&attrs, "style").is_some_and(|s| {
                         let lower = s.trim().to_ascii_lowercase();
                         lower == "italic" || lower == "oblique"
                     });
-                    let index = attr_val(&attrs, "index").and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
-                    let fallback_for =
-                        attr_val(&attrs, "fallbackFor").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                    let index = attr_val(&attrs, "index")
+                        .and_then(|s| s.trim().parse::<u32>().ok())
+                        .unwrap_or(0);
+                    let fallback_for = attr_val(&attrs, "fallbackFor")
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
                     current_font = Some(PendingFont {
                         weight,
                         italic,
@@ -133,7 +156,10 @@ pub(super) fn parse_familyset(xml: &str, mut resolve_file: impl FnMut(&str) -> O
                             });
                         }
                     }
-                } else if current_family.is_some() && depth == familyset_depth + 1 && name == "family" {
+                } else if current_family.is_some()
+                    && depth == familyset_depth + 1
+                    && name == "family"
+                {
                     current_font = None;
                     if let Some(fam) = current_family.take()
                         && !fam.fonts.is_empty()
@@ -166,8 +192,14 @@ pub(super) fn parse_familyset(xml: &str, mut resolve_file: impl FnMut(&str) -> O
 }
 
 enum XmlToken {
-    Start { name: String, attrs: Vec<(String, String)>, self_closing: bool },
-    End { name: String },
+    Start {
+        name: String,
+        attrs: Vec<(String, String)>,
+        self_closing: bool,
+    },
+    End {
+        name: String,
+    },
     Text(String),
 }
 
@@ -297,7 +329,9 @@ impl<'a> XmlScanner<'a> {
                 let Some(quote) = self.rest().as_bytes().first().copied().filter(|&b| b == b'"' || b == b'\'') else {
                     // Unquoted attribute value: read until whitespace or tag end.
                     let r = self.rest();
-                    let end = r.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').unwrap_or(r.len());
+                    let end = r
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+                        .unwrap_or(r.len());
                     let val = unescape_xml(&r[..end]);
                     self.pos += end;
                     attrs.push((attr_name, val));
@@ -353,7 +387,9 @@ fn unescape_xml(input: &str) -> String {
                 _ if entity.starts_with("#x") || entity.starts_with("#X") => {
                     u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
                 }
-                _ if entity.starts_with('#') => entity[1..].parse::<u32>().ok().and_then(char::from_u32),
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
                 _ => None,
             };
             if let Some(ch) = decoded {

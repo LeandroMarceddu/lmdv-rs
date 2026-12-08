@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rune::ScrollBars;
 
-use super::tests::{frames, opacity};
 use super::*;
+use super::tests::{frames, opacity};
 
 fn find_track<S>(rt: &rune::Runtime<S>, track_key: &str) -> rune::ElementInfo {
     rt.elements()
@@ -21,14 +21,24 @@ fn find_thumb<S>(rt: &rune::Runtime<S>, track_key: &str) -> rune::ElementInfo {
 }
 
 fn content_rect<S>(rt: &rune::Runtime<S>) -> [f32; 4] {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("canvas")).unwrap().rect
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("canvas"))
+        .unwrap()
+        .rect
 }
 
 fn xy_view(size: &(f32, f32), _: &mut rune::Cx<(f32, f32)>) -> El {
     let k = Kit::neutral(true);
     let (w, h) = *size;
     col().size(200.0, 120.0).child(
-        col().key("scroll").w_full().h(120.0).scroll_xy().child(el().key("canvas").size(w, h)).scroll_bars_xy(&k),
+        col()
+            .key("scroll")
+            .w_full()
+            .h(120.0)
+            .scroll_xy()
+            .child(el().key("canvas").size(w, h))
+            .scroll_bars_xy(&k),
     )
 }
 
@@ -171,7 +181,10 @@ fn xy_styled_rtl_hover_target_and_extreme_sizes() {
     const TROUGH: Color = Color { r: 0.15, g: 0.15, b: 0.15, a: 1.0 };
     // Even if orientations are swapped by caller, vertical stays vertical and horizontal stays horizontal.
     fn rtl_xy(_: &(), _: &mut rune::Cx<()>) -> El {
-        let base = ScrollBarStyle::native(Color::WHITE, Color::WHITE).inside().always_visible().track(TROUGH);
+        let base = ScrollBarStyle::native(Color::WHITE, Color::WHITE)
+            .inside()
+            .always_visible()
+            .track(TROUGH);
         col().size(200.0, 120.0).dir(rune::Direction::Rtl).child(
             col()
                 .key("scroll")
@@ -190,18 +203,8 @@ fn xy_styled_rtl_hover_target_and_extreme_sizes() {
     assert_eq!(ht.fill, TROUGH);
     // RTL vertical bar sits on the left edge; horizontal bar clears the bottom-left corner.
     assert_eq!(vt.rect[0], 0.0, "RTL vertical track sits on left edge: {:?}", vt.rect);
-    assert!(
-        ht.rect[0] >= vt.rect[0] + vt.rect[2],
-        "RTL horizontal track clears bottom-left corner: {:?} vs {:?}",
-        ht.rect,
-        vt.rect
-    );
-    assert!(
-        vt.rect[1] + vt.rect[3] < ht.rect[1],
-        "RTL vertical track stops above horizontal: {:?} vs {:?}",
-        vt.rect,
-        ht.rect
-    );
+    assert!(ht.rect[0] >= vt.rect[0] + vt.rect[2], "RTL horizontal track clears bottom-left corner: {:?} vs {:?}", ht.rect, vt.rect);
+    assert!(vt.rect[1] + vt.rect[3] < ht.rect[1], "RTL vertical track stops above horizontal: {:?} vs {:?}", vt.rect, ht.rect);
 
     // scroll_bar_hover reveals both bars when styled with hover_target().
     fn hover_target_xy(_: &(), _: &mut rune::Cx<()>) -> El {
@@ -276,7 +279,12 @@ fn legacy_scroll_bar_impl_without_xy_methods_compiles_and_falls_back_to_vertical
     fn legacy_view(styled: &bool, _: &mut rune::Cx<bool>) -> El {
         let k = Kit::neutral(true);
         let vp = LegacyViewport(
-            col().key("scroll").w_full().h(120.0).scroll_xy().child(el().key("canvas").size(800.0, 600.0)),
+            col()
+                .key("scroll")
+                .w_full()
+                .h(120.0)
+                .scroll_xy()
+                .child(el().key("canvas").size(800.0, 600.0)),
         );
         let wrapped = if *styled {
             let v = ScrollBarStyle::from_kit(&k).always_visible().width(9.0).hover_width(9.0);

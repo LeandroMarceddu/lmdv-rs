@@ -7,11 +7,7 @@ use rune::{Cx, Env, Pixels, Runtime};
 use super::super::*;
 use super::shortcodes;
 
-fn names(
-    text: &str,
-    spans: Vec<(usize, usize, Style)>,
-    links: Vec<(usize, usize, String)>,
-) -> Vec<(Range<usize>, String)> {
+fn names(text: &str, spans: Vec<(usize, usize, Style)>, links: Vec<(usize, usize, String)>) -> Vec<(Range<usize>, String)> {
     let inl = Inline { text: text.into(), spans, links };
     shortcodes(&inl).into_iter().map(|(r, n)| (r, n.to_owned())).collect()
 }
@@ -52,7 +48,7 @@ fn view(s: &Doc, _: &mut Cx<Doc>) -> El {
         let (names, asked) = (s.names, s.asked.clone());
         md = md.emoji(move |n| {
             asked.borrow_mut().push(n.to_owned());
-            names.iter().any(|m| *m == n).then(|| px.clone())
+            names.contains(&n).then(|| px.clone())
         });
     }
     col().w(600.0).child(md.render(&MarkdownStyle::neutral(true)).key("md"))
@@ -64,14 +60,9 @@ fn pixels(w: u32, h: u32) -> Pixels {
     p
 }
 
-fn run(
-    src: &'static str,
-    px: Option<Pixels>,
-    names: &'static [&'static str],
-) -> (Runtime<Doc>, Rc<RefCell<Vec<String>>>) {
+fn run(src: &'static str, px: Option<Pixels>, names: &'static [&'static str]) -> (Runtime<Doc>, Rc<RefCell<Vec<String>>>) {
     let asked = Rc::new(RefCell::new(Vec::new()));
-    let mut rt =
-        Runtime::new(Doc { src, px, names, asked: asked.clone(), tick: 0 }, view, (600.0, 400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Doc { src, px, names, asked: asked.clone(), tick: 0 }, view, (600.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     (rt, asked)
 }

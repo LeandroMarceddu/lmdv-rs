@@ -88,7 +88,7 @@ fn write(dir: &Path, out_dir: &Path, later: bool) -> io::Result<()> {
         // A right-to-left locale's missing message is the source's left-to-right one, isolated, so an
         // untranslated English sentence keeps its words and its full stop in order in an Arabic row.
         let isolate = (locale.rtl && !locales[0].rtl).then_some(source);
-        let (text, spans) = blob(&keys, map, isolate);
+        let (text, spans) = blob(&keys, &plurals, map, isolate);
         fs::write(blobs.join(format!("{}.txt", locale.id)), text)?;
         fs::write(blobs.join(format!("{}.spans", locale.id)), spans)?;
     }
@@ -109,8 +109,7 @@ fn locales(manifest: &Value) -> io::Result<Vec<Locale>> {
         .map(|entry| {
             let field = |name: &str| entry[name].as_str().map(str::to_owned);
             let id = field("id").filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-            let id =
-                id.ok_or_else(|| invalid(format!("locale entry {entry} needs an id of letters, digits, - or _")))?;
+            let id = id.ok_or_else(|| invalid(format!("locale entry {entry} needs an id of letters, digits, - or _")))?;
             Ok(Locale {
                 tag: field("tag").unwrap_or_else(|| id.clone()),
                 label: field("label").unwrap_or_else(|| id.clone()),
@@ -123,14 +122,16 @@ fn locales(manifest: &Value) -> io::Result<Vec<Locale>> {
 
 fn blob<'a>(
     keys: &[&str],
+    plurals: &[&str],
     map: &BTreeMap<String, String>,
     isolate: Option<&'a BTreeMap<String, String>>,
 ) -> (String, Vec<u8>) {
     let source = |key: &str| isolate.and_then(|source| source.get(key)).map(String::as_str);
     crate::catalog::blob(
         keys,
+        plurals,
         |key| map.get(key).map(String::as_str),
-        isolate.map(|_| &source as &dyn Fn(&str) -> Option<&'a str>),
+        isolate.map(|_| &source as &crate::catalog::Isolate<'_, 'a>),
     )
 }
 
@@ -160,12 +161,8 @@ fn source_file(keys: &[&str], plurals: &[&str], locales: &[Locale], later: bool)
     }
     out += &ln!("];\n\nstatic LOCALES: [::rune_i18n::LocaleInfo; {}] = [", locales.len());
     for locale in locales {
-        out += &ln!(
-            "    ::rune_i18n::LocaleInfo::new({:?}, {:?}, {:?}, {}),",
-            locale.id,
-            locale.tag,
-            locale.label,
-            locale.rtl
+        out += &ln!("    ::rune_i18n::LocaleInfo::new({:?}, {:?}, {:?}, {}),",
+            locale.id, locale.tag, locale.label, locale.rtl
         );
     }
     out += &ln!("];\n\nstatic MESSAGES: [::rune_i18n::Messages; {}] = [", locales.len());
@@ -174,14 +171,14 @@ fn source_file(keys: &[&str], plurals: &[&str], locales: &[Locale], later: bool)
             out += &ln!("    ::rune_i18n::Messages::later(),");
             continue;
         }
-        out += &ln!(
-            "    ::rune_i18n::Messages::new(include_str!(concat!(env!(\"OUT_DIR\"), \"/i18n/{0}.txt\")), \
+        out += &ln!("    ::rune_i18n::Messages::new(include_str!(concat!(env!(\"OUT_DIR\"), \"/i18n/{0}.txt\")), \
              include_bytes!(concat!(env!(\"OUT_DIR\"), \"/i18n/{0}.spans\"))),",
             locale.id
         );
     }
     out += &ln!("];\n\npub static CATALOG: ::rune_i18n::Catalog = \
-         ::rune_i18n::Catalog::new(KEYS, PLURALS, &PLURAL_FORMS, &LOCALES, &MESSAGES);");
+         ::rune_i18n::Catalog::new(KEYS, PLURALS, &PLURAL_FORMS, &LOCALES, &MESSAGES);"
+    );
     out
 }
 

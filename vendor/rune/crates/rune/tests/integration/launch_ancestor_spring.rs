@@ -2,28 +2,23 @@
 //! which springs up, and the rows already there go up with it.
 use rune::{Cx, El, Env, Key, KeyEvent, Runtime, TextEdit, TextStyle, Tx, col, el, text_input};
 
-struct State {
-    draft: TextEdit,
-    rows: usize,
-}
+struct State { draft: TextEdit, rows: usize }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let mut list = col().key("list").w_full();
     for i in 0..s.rows {
         list = list.child(el().key(format!("row-{i}")).w_full().h(32.0));
     }
-    col().w_full().h_full().child(el().grow(1.0)).child(col().key("panel").w_full().pt(6.0).child(list)).child(
-        text_input(&s.draft, TextStyle::new(14.0, 400.0))
-            .key("composer")
-            .w_full()
-            .h(60.0)
+    col().w_full().h_full()
+        .child(el().grow(1.0))
+        .child(col().key("panel").w_full().pt(6.0).child(list))
+        .child(text_input(&s.draft, TextStyle::new(14.0, 400.0)).key("composer").w_full().h(60.0)
             .on_edit(|s: &mut State| &mut s.draft)
             .on_submit(|s: &mut State, tx: &mut Tx| {
                 s.draft.clear();
                 tx.launch("composer", format!("row-{}", s.rows));
                 s.rows += 1;
-            }),
-    )
+            }))
 }
 
 fn y(rt: &Runtime<State>, key: &str) -> f32 {
@@ -42,17 +37,10 @@ fn second_send(after: usize) -> Vec<(f32, f32)> {
     let mut rt = Runtime::new(State { draft: TextEdit::new(""), rows: 0 }, view, (400.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
     send(&mut rt);
-    for _ in 0..after {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..after { rt.frame(1.0 / 120.0); }
     let before = (y(&rt, "row-0"), y(&rt, "list"));
     send(&mut rt);
-    std::iter::once(before)
-        .chain((0..120).map(|_| {
-            rt.frame(1.0 / 120.0);
-            (y(&rt, "row-0"), y(&rt, "list"))
-        }))
-        .collect()
+    std::iter::once(before).chain((0..120).map(|_| { rt.frame(1.0 / 120.0); (y(&rt, "row-0"), y(&rt, "list")) })).collect()
 }
 
 #[test]
@@ -75,3 +63,4 @@ fn a_landed_launch_rides_its_springing_panel() {
         assert!((row - list).abs() < 0.25, "frame {f}: the first row sits on the list's top: {row} vs {list}");
     }
 }
+

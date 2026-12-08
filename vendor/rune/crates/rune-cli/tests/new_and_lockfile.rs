@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rune_cli::dev::hot::{ensure_workspace_lockfile, ensure_workspace_lockfile_with};
 use rune_cli::dev::mirror::{discover_layout, sync_mirror};
 use rune_cli::git_rev::{
-    is_upstream_rune_url, parse_ls_remote_rev, resolve_git_rev, resolve_remote_dev_rev, same_repo_url, upstream_dev_rev,
+    is_upstream_rune_url, parse_ls_remote_rev, resolve_git_rev, resolve_remote_dev_rev,
+    same_repo_url, upstream_dev_rev,
 };
 use rune_cli::new::generate_lockfile;
 use rune_cli::watch::{FileCache, scan_sources};
@@ -20,7 +21,10 @@ impl TempDir {
     #[allow(clippy::expect_used)]
     fn new(tag: &str) -> Self {
         let id = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("rune-cli-lock-rev-{tag}-{}-{id}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rune-cli-lock-rev-{tag}-{}-{id}",
+            std::process::id()
+        ));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).expect("create temp dir");
         Self(dir)
@@ -48,7 +52,12 @@ fn git_ok(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_EMAIL", "test@example.com")
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?} failed in {}: {}", dir.display(), String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?} failed in {}: {}",
+        dir.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -108,17 +117,29 @@ fn git_rev_url_matching_ls_remote_parsing_and_precedence() {
         r"Z:\work\rune",
         "",
     ] {
-        assert!(!is_upstream_rune_url(invalid), "expected non-upstream for {invalid}");
+        assert!(
+            !is_upstream_rune_url(invalid),
+            "expected non-upstream for {invalid}"
+        );
     }
 
-    assert!(same_repo_url("https://github.com/anomalyco/rune", "git@github.com:anomalyco/rune.git"));
-    assert!(!same_repo_url("https://github.com/anomalyco/rune", "https://github.com/someone/rune"));
+    assert!(same_repo_url(
+        "https://github.com/anomalyco/rune",
+        "git@github.com:anomalyco/rune.git"
+    ));
+    assert!(!same_repo_url(
+        "https://github.com/anomalyco/rune",
+        "https://github.com/someone/rune"
+    ));
 
     let ls_out = "\
 1111111111111111111111111111111111111111\trefs/heads/main\n\
 2222222222222222222222222222222222222222\trefs/heads/dev\n\
 3333333333333333333333333333333333333333\trefs/heads/dev-other\n";
-    assert_eq!(parse_ls_remote_rev(ls_out, "dev").as_deref(), Some("2222222222222222222222222222222222222222"));
+    assert_eq!(
+        parse_ls_remote_rev(ls_out, "dev").as_deref(),
+        Some("2222222222222222222222222222222222222222")
+    );
     assert_eq!(parse_ls_remote_rev(ls_out, "missing"), None);
 
     // 1. Explicit --rev always wins without invoking lookup.
@@ -151,16 +172,26 @@ fn git_rev_url_matching_ls_remote_parsing_and_precedence() {
     assert!(!called);
 
     // 3. Empty DEFAULT_REV (fork/tarball/cargo-git build) queries upstream dev tip.
-    let rev =
-        resolve_git_rev(None, "https://github.com/anomalyco/rune", "https://github.com/anomalyco/rune", "", |url| {
+    let rev = resolve_git_rev(
+        None,
+        "https://github.com/anomalyco/rune",
+        "https://github.com/anomalyco/rune",
+        "",
+        |url| {
             assert_eq!(url, "https://github.com/anomalyco/rune");
             Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string())
-        });
+        },
+    );
     assert_eq!(rev.as_deref(), Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
 
     // 4. Empty DEFAULT_REV + offline lookup falls back to None (renders branch = "dev").
-    let rev =
-        resolve_git_rev(None, "https://github.com/anomalyco/rune", "https://github.com/anomalyco/rune", "", |_| None);
+    let rev = resolve_git_rev(
+        None,
+        "https://github.com/anomalyco/rune",
+        "https://github.com/anomalyco/rune",
+        "",
+        |_| None,
+    );
     assert_eq!(rev, None);
 
     // 5. Custom --git URL without --rev must NOT reuse anomalyco/rune DEFAULT_REV.
@@ -191,7 +222,10 @@ fn upstream_dev_rev_never_pins_fork_or_unpushed_local_commits() {
     let sha_a = git_ok(&repo, &["rev-parse", "HEAD"]);
 
     // Case 1: Official checkout where origin is anomalyco/rune and HEAD == origin/dev.
-    git_ok(&repo, &["remote", "add", "origin", "https://github.com/anomalyco/rune.git"]);
+    git_ok(
+        &repo,
+        &["remote", "add", "origin", "https://github.com/anomalyco/rune.git"],
+    );
     git_ok(&repo, &["update-ref", "refs/remotes/origin/dev", &sha_a]);
     assert_eq!(upstream_dev_rev(&repo).rev.as_deref(), Some(sha_a.as_str()));
 
@@ -204,12 +238,18 @@ fn upstream_dev_rev_never_pins_fork_or_unpushed_local_commits() {
     assert_eq!(upstream_dev_rev(&repo).rev.as_deref(), Some(sha_a.as_str()));
 
     // Case 3: Fork with ONLY origin pointing to a fork must return None (never sha_b).
-    git_ok(&repo, &["remote", "set-url", "origin", "https://github.com/fork-user/rune.git"]);
+    git_ok(
+        &repo,
+        &["remote", "set-url", "origin", "https://github.com/fork-user/rune.git"],
+    );
     git_ok(&repo, &["update-ref", "refs/remotes/origin/dev", &sha_b]);
     assert_eq!(upstream_dev_rev(&repo).rev, None);
 
     // Case 4: Fork that also has an upstream remote pointing to anomalyco/rune resolves to A.
-    git_ok(&repo, &["remote", "add", "upstream", "git@github.com:anomalyco/rune.git"]);
+    git_ok(
+        &repo,
+        &["remote", "add", "upstream", "git@github.com:anomalyco/rune.git"],
+    );
     git_ok(&repo, &["update-ref", "refs/remotes/upstream/dev", &sha_a]);
     assert_eq!(upstream_dev_rev(&repo).rev.as_deref(), Some(sha_a.as_str()));
 
@@ -220,14 +260,25 @@ fn upstream_dev_rev_never_pins_fork_or_unpushed_local_commits() {
     fs::write(cargo_db.join("x.txt"), "x").unwrap();
     git_ok(&cargo_db, &["add", "x.txt"]);
     git_ok(&cargo_db, &["commit", "-q", "-m", "commit"]);
-    git_ok(&cargo_db, &["remote", "add", "origin", "file:///tmp/cargo-git-db/rune-0123456789abcdef"]);
+    git_ok(
+        &cargo_db,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "file:///tmp/cargo-git-db/rune-0123456789abcdef",
+        ],
+    );
     assert_eq!(upstream_dev_rev(&cargo_db).rev, None);
 
     // Case 6: resolve_remote_dev_rev works end-to-end against a local bare repo (zero network).
     let bare = tmp.path().join("upstream.git");
     fs::create_dir_all(&bare).unwrap();
     git_ok(&bare, &["init", "--bare", "-q"]);
-    git_ok(&repo, &["push", "-q", bare.to_str().unwrap(), "HEAD:refs/heads/dev"]);
+    git_ok(
+        &repo,
+        &["push", "-q", bare.to_str().unwrap(), "HEAD:refs/heads/dev"],
+    );
     let resolved = resolve_remote_dev_rev(bare.to_str().unwrap());
     assert_eq!(resolved.as_deref(), Some(sha_b.as_str()));
 }
@@ -237,8 +288,11 @@ fn ensure_workspace_lockfile_generates_lock_for_mirror_and_reports_failures() {
     let tmp = TempDir::new("hot-lockfile");
     let app = tmp.path().join("app");
     fs::create_dir_all(app.join("src")).unwrap();
-    fs::write(app.join("Cargo.toml"), "[package]\nname = \"lock-probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
-        .unwrap();
+    fs::write(
+        app.join("Cargo.toml"),
+        "[package]\nname = \"lock-probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
     fs::write(app.join("src/main.rs"), "fn main() {}\n").unwrap();
 
     let manifest = app.join("Cargo.toml");
@@ -259,8 +313,12 @@ fn ensure_workspace_lockfile_generates_lock_for_mirror_and_reports_failures() {
     assert!(mirror.join("external/Cargo.lock").is_file());
 
     // Second call is an immediate no-op (does not invoke cargo at all).
-    let skipped =
-        ensure_workspace_lockfile_with(OsStr::new("definitely-missing-cargo-binary"), &manifest, &app).unwrap();
+    let skipped = ensure_workspace_lockfile_with(
+        OsStr::new("definitely-missing-cargo-binary"),
+        &manifest,
+        &app,
+    )
+    .unwrap();
     assert!(!skipped);
 
     // Direct generate_lockfile helper also works cleanly when Cargo.lock is removed.
@@ -275,7 +333,11 @@ fn ensure_workspace_lockfile_generates_lock_for_mirror_and_reports_failures() {
     let broken_manifest = broken.join("Cargo.toml");
     fs::write(&broken_manifest, "not valid toml = = =").unwrap();
     let err = ensure_workspace_lockfile(&broken_manifest, &broken).unwrap_err();
-    assert!(err.message.contains("cargo generate-lockfile failed"), "unexpected error: {}", err.message);
+    assert!(
+        err.message.contains("cargo generate-lockfile failed"),
+        "unexpected error: {}",
+        err.message
+    );
 }
 
 #[test]
@@ -293,14 +355,25 @@ fn rune_new_generates_lockfile_by_default_and_stays_best_effort_on_failure() {
         .env("CARGO", &fake_ok)
         .output()
         .unwrap();
-    assert!(out_ok.status.success(), "rune new failed: {}", String::from_utf8_lossy(&out_ok.stderr));
+    assert!(
+        out_ok.status.success(),
+        "rune new failed: {}",
+        String::from_utf8_lossy(&out_ok.stderr)
+    );
     assert!(app_ok.join("Cargo.lock").is_file());
     assert!(String::from_utf8_lossy(&out_ok.stdout).contains("Generating Cargo.lock"));
 
     // 2. `--no-lockfile` skips `cargo generate-lockfile`.
     let app_skip = tmp.path().join("app-skip");
     let out_skip = Command::new(exe)
-        .args(["new", app_skip.to_str().unwrap(), "--rev", rev, "--no-git", "--no-lockfile"])
+        .args([
+            "new",
+            app_skip.to_str().unwrap(),
+            "--rev",
+            rev,
+            "--no-git",
+            "--no-lockfile",
+        ])
         .env("CARGO", &fake_ok)
         .output()
         .unwrap();

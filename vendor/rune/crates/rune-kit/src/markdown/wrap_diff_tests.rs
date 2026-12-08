@@ -44,7 +44,12 @@ fn wrap_anywhere_wraps_long_tokens_in_paragraphs_headings_code_diffs_and_tables(
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let style = MarkdownStyle::neutral(true).table_min_column(80.0);
         col().w_full().child(
-            col().w(260.0).child(Markdown::new(s.doc.clone()).wrap_anywhere(s.wrap_anywhere).render(&style).key("md")),
+            col().w(260.0).child(
+                Markdown::new(s.doc.clone())
+                    .wrap_anywhere(s.wrap_anywhere)
+                    .render(&style)
+                    .key("md"),
+            ),
         )
     }
 
@@ -53,8 +58,7 @@ fn wrap_anywhere_wraps_long_tokens_in_paragraphs_headings_code_diffs_and_tables(
         "# {token}\n\n{token}\n\n- {token}\n\n> {token}\n\n```rust\n{token}\n```\n\n```diff\n+{token}\n```\n\n| Key | Token |\n|---|---|\n| id | {token} |\n"
     );
 
-    let mut off =
-        Runtime::new(State { doc: doc.clone(), wrap_anywhere: false }, view, (680.0, 1800.0), Env::new(true, 1.0));
+    let mut off = Runtime::new(State { doc: doc.clone(), wrap_anywhere: false }, view, (680.0, 1800.0), Env::new(true, 1.0));
     off.frame(0.0);
 
     let mut on = Runtime::new(State { doc, wrap_anywhere: true }, view, (680.0, 1800.0), Env::new(true, 1.0));
@@ -62,18 +66,12 @@ fn wrap_anywhere_wraps_long_tokens_in_paragraphs_headings_code_diffs_and_tables(
 
     let col_w = 260.0;
     let (_, _, off_max_x) = glyph_bounds_in_y(&off, 1.0, 0.0, 1800.0);
-    assert!(
-        off_max_x > col_w + 50.0,
-        "default wrap_anywhere(false) must let long unbroken tokens overflow: max_x={off_max_x}"
-    );
+    assert!(off_max_x > col_w + 50.0, "default wrap_anywhere(false) must let long unbroken tokens overflow: max_x={off_max_x}");
 
     let (on_count, on_min_x, on_max_x) = glyph_bounds_in_y(&on, 1.0, 0.0, 1800.0);
     assert!(on_count > 400, "expected painted glyphs for all blocks, got {on_count}");
     assert!(on_min_x >= -1.5, "glyphs must stay inside column left edge: min_x={on_min_x}");
-    assert!(
-        on_max_x <= col_w + 1.0,
-        "wrap_anywhere(true) must keep every glyph within {col_w} pt, got max_x={on_max_x}"
-    );
+    assert!(on_max_x <= col_w + 1.0, "wrap_anywhere(true) must keep every glyph within {col_w} pt, got max_x={on_max_x}");
 
     // Every block (heading, paragraph, list, quote, code, diff, table) grows vertically when wrapped.
     for block_key in ["b0", "b1", "b2", "b3", "b4", "b5", "b6"] {
@@ -88,7 +86,7 @@ fn wrap_anywhere_wraps_long_tokens_in_paragraphs_headings_code_diffs_and_tables(
     // Accessibility roles remain intact under wrap_anywhere(true) in both Runtime elements and the web a11y mirror.
     let roles: Vec<&str> = on.elements().into_iter().map(|e| e.role).collect();
     for expected in ["heading", "list", "blockquote", "code", "table", "cell"] {
-        assert!(roles.iter().any(|r| *r == expected), "element tree missing role {expected:?}: {roles:?}");
+        assert!(roles.contains(&expected), "element tree missing role {expected:?}: {roles:?}");
     }
     let a11y = on.a11y_json();
     for expected in ["\"heading\"", "\"ul\"", "\"li\"", "\"table\"", "\"cell\""] {
@@ -104,31 +102,29 @@ fn wrap_anywhere_keeps_normal_word_breaks_and_handles_empty_and_huge_tokens() {
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col().w_full().child(col().w(240.0).child(
-            Markdown::new(s.src.clone()).wrap_anywhere(s.wrap_anywhere).render(&MarkdownStyle::neutral(true)).key("md"),
-        ))
+        col().w_full().child(
+            col().w(240.0).child(
+                Markdown::new(s.src.clone())
+                    .wrap_anywhere(s.wrap_anywhere)
+                    .render(&MarkdownStyle::neutral(true))
+                    .key("md"),
+            ),
+        )
     }
 
     // 1. Normal words separated by spaces produce identical heights with wrap_anywhere off vs on.
-    let prose =
-        "Normal words break at spaces even in a narrow column when no single word exceeds the available measure.";
-    let mut off =
-        Runtime::new(State { src: prose.into(), wrap_anywhere: false }, view, (480.0, 600.0), Env::new(true, 1.0));
+    let prose = "Normal words break at spaces even in a narrow column when no single word exceeds the available measure.";
+    let mut off = Runtime::new(State { src: prose.into(), wrap_anywhere: false }, view, (480.0, 600.0), Env::new(true, 1.0));
     off.frame(0.0);
-    let mut on =
-        Runtime::new(State { src: prose.into(), wrap_anywhere: true }, view, (480.0, 600.0), Env::new(true, 1.0));
+    let mut on = Runtime::new(State { src: prose.into(), wrap_anywhere: true }, view, (480.0, 600.0), Env::new(true, 1.0));
     on.frame(0.0);
 
     let off_b0 = find_by_suffix(&off, "md/b0").rect;
     let on_b0 = find_by_suffix(&on, "md/b0").rect;
-    assert!(
-        (off_b0[3] - on_b0[3]).abs() < 0.5,
-        "normal word wrapping must stay identical: off={off_b0:?} on={on_b0:?}"
-    );
+    assert!((off_b0[3] - on_b0[3]).abs() < 0.5, "normal word wrapping must stay identical: off={off_b0:?} on={on_b0:?}");
 
     // 2. Empty document does not panic and has zero height.
-    let mut empty =
-        Runtime::new(State { src: String::new(), wrap_anywhere: true }, view, (480.0, 400.0), Env::new(true, 1.0));
+    let mut empty = Runtime::new(State { src: String::new(), wrap_anywhere: true }, view, (480.0, 400.0), Env::new(true, 1.0));
     empty.frame(0.0);
     assert_eq!(find_by_suffix(&empty, "md").rect[3], 0.0);
 
@@ -143,22 +139,25 @@ fn wrap_anywhere_keeps_normal_word_breaks_and_handles_empty_and_huge_tokens() {
 
 #[test]
 fn wrap_anywhere_with_scroll_wide_keeps_code_scrolling_while_wrapping_prose_and_diffs() {
-    fn view(doc: &String, _: &mut Cx<String>) -> El {
-        col().w_full().child(
-            col().w(240.0).child(
-                Markdown::new(doc.clone())
-                    .scroll_wide(true)
-                    .wrap_anywhere(true)
-                    .render(&MarkdownStyle::neutral(true))
-                    .key("md"),
-            ),
-        )
-    }
-
     let token = "z".repeat(100);
     let doc = format!("{token}\n\n```rust\n{token}\n```\n\n```diff\n+{token}\n```\n");
 
-    let mut rt = Runtime::new(doc, view, (640.0, 1000.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        doc,
+        |doc: &String, _| {
+            col().w_full().child(
+                col().w(240.0).child(
+                    Markdown::new(doc.clone())
+                        .scroll_wide(true)
+                        .wrap_anywhere(true)
+                        .render(&MarkdownStyle::neutral(true))
+                        .key("md"),
+                ),
+            )
+        },
+        (640.0, 1000.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
 
     // Paragraph (b0) wraps inside 240 pt.
@@ -169,16 +168,8 @@ fn wrap_anywhere_with_scroll_wide_keeps_code_scrolling_while_wrapping_prose_and_
 
     // Code block (b1) keeps horizontal scroll viewport and does NOT wrap its long line.
     let scroll = find_by_suffix(&rt, "md/b1/scroll");
-    let code_text = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some(token.as_str()) && e.path.contains("/b1/"))
-        .unwrap();
-    assert!(
-        code_text.rect[2] > 400.0,
-        "code block under scroll_wide(true) must stay single-line and scrollable: {:?}",
-        code_text.rect
-    );
+    let code_text = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(token.as_str()) && e.path.contains("/b1/")).unwrap();
+    assert!(code_text.rect[2] > 400.0, "code block under scroll_wide(true) must stay single-line and scrollable: {:?}", code_text.rect);
     assert!(scroll.rect[2] <= 241.0, "scroll viewport stays within 240 pt column: {:?}", scroll.rect);
 
     // Diff block (b2) wraps its long line inside 240 pt.
@@ -198,7 +189,10 @@ fn wrap_anywhere_wraps_rtl_paragraph_within_column() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         col().w_full().child(
             col().w(240.0).child(
-                Markdown::new(s.doc.clone()).wrap_anywhere(s.wrap).render(&MarkdownStyle::neutral(true)).key("md"),
+                Markdown::new(s.doc.clone())
+                    .wrap_anywhere(s.wrap)
+                    .render(&MarkdownStyle::neutral(true))
+                    .key("md"),
             ),
         )
     }
@@ -240,60 +234,42 @@ fn wrap_anywhere_toggle_invalidates_whole_doc_and_settled_memo_caches() {
 
     fn stream_view(s: &State, _: &mut Cx<State>) -> El {
         let style = MarkdownStyle::neutral(true).table_min_column(80.0);
-        col().w_full().child(col().w(240.0).child(
-            Markdown::new(s.doc.clone()).streaming(s.streaming).wrap_anywhere(s.wrap_anywhere).render(&style).key("md"),
-        ))
+        col().w_full().child(
+            col().w(240.0).child(
+                Markdown::new(s.doc.clone())
+                    .streaming(s.streaming)
+                    .wrap_anywhere(s.wrap_anywhere)
+                    .render(&style)
+                    .key("md"),
+            ),
+        )
     }
 
     let token = "m".repeat(96);
-    let doc = format!(
-        "{token}\n\n```rust\n{token}\n```\n\n```diff\n+{token}\n```\n\n| K | V |\n|---|---|\n| a | {token} |\n\ntail"
-    );
+    let doc = format!("{token}\n\n```rust\n{token}\n```\n\n```diff\n+{token}\n```\n\n| K | V |\n|---|---|\n| a | {token} |\n\ntail");
 
     // 1. Pure markdown (uses whole-doc memo cache in Markdown::render).
-    let mut rt = Runtime::new(
-        State { doc: doc.clone(), wrap_anywhere: false, streaming: false },
-        pure_view,
-        (480.0, 1400.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(State { doc: doc.clone(), wrap_anywhere: false, streaming: false }, pure_view, (480.0, 1400.0), Env::new(true, 1.0));
     RENDERS.with(|n| n.set(0));
     rt.frame(0.0);
     let r0 = RENDERS.with(Cell::get);
     let h_off = find_by_suffix(&rt, "md/b0").rect[3];
     let table_off = find_by_suffix(&rt, "md/b3").rect[3];
 
-    rt.update(|s, tx| {
-        tx.instant();
-        s.wrap_anywhere = true;
-    });
+    rt.update(|s, tx| { tx.instant(); s.wrap_anywhere = true; });
     rt.frame(1.0 / 60.0);
     assert!(RENDERS.with(Cell::get) > r0, "toggling wrap_anywhere must miss whole-doc memo cache");
     let h_on = find_by_suffix(&rt, "md/b0").rect[3];
     let table_on = find_by_suffix(&rt, "md/b3").rect[3];
     assert!(h_on > h_off * 1.5, "whole-doc memo must invalidate paragraph on wrap_anywhere toggle: {h_off} -> {h_on}");
-    assert!(
-        table_on > table_off * 1.5,
-        "whole-doc memo must invalidate table on wrap_anywhere toggle: {table_off} -> {table_on}"
-    );
+    assert!(table_on > table_off * 1.5, "whole-doc memo must invalidate table on wrap_anywhere toggle: {table_off} -> {table_on}");
 
-    rt.update(|s, tx| {
-        tx.instant();
-        s.wrap_anywhere = false;
-    });
+    rt.update(|s, tx| { tx.instant(); s.wrap_anywhere = false; });
     rt.frame(1.0 / 60.0);
-    assert!(
-        (find_by_suffix(&rt, "md/b0").rect[3] - h_off).abs() < 0.5,
-        "toggling back off must restore original height"
-    );
+    assert!((find_by_suffix(&rt, "md/b0").rect[3] - h_off).abs() < 0.5, "toggling back off must restore original height");
 
     // 2. Streaming markdown (uses settled_block_digest and settled_table_row_digest).
-    let mut srt = Runtime::new(
-        State { doc, wrap_anywhere: false, streaming: true },
-        stream_view,
-        (480.0, 1400.0),
-        Env::new(true, 1.0),
-    );
+    let mut srt = Runtime::new(State { doc, wrap_anywhere: false, streaming: true }, stream_view, (480.0, 1400.0), Env::new(true, 1.0));
     reset_block_builds();
     srt.frame(0.0);
     let builds_off = block_builds();
@@ -302,10 +278,7 @@ fn wrap_anywhere_toggle_invalidates_whole_doc_and_settled_memo_caches() {
     let sb2_off = find_by_suffix(&srt, "md/b2").rect[3];
     let sb3_off = find_by_suffix(&srt, "md/b3").rect[3];
 
-    srt.update(|s, tx| {
-        tx.instant();
-        s.wrap_anywhere = true;
-    });
+    srt.update(|s, tx| { tx.instant(); s.wrap_anywhere = true; });
     srt.frame(1.0 / 60.0);
     assert!(block_builds() > builds_off, "toggling wrap_anywhere must invalidate settled-block memo");
     let sb0_on = find_by_suffix(&srt, "md/b0").rect[3];
@@ -320,10 +293,11 @@ fn wrap_anywhere_toggle_invalidates_whole_doc_and_settled_memo_caches() {
 
 #[test]
 fn diff_frame_wraps_diff_and_patch_fences_and_leaves_code_frame_unchanged() {
+    type CodeEntry = (usize, Option<String>, String, bool);
     struct State {
         copied: Vec<String>,
         diffs: Rc<RefCell<Vec<(usize, String, bool)>>>,
-        codes: Rc<RefCell<Vec<(usize, Option<String>, String, bool)>>>,
+        codes: Rc<RefCell<Vec<CodeEntry>>>,
     }
 
     const DOC: &str = concat!(
@@ -460,7 +434,11 @@ fn diff_frame_never_skipped_by_memo_while_inner_card_and_siblings_memoize_and_hi
                 .highlights(matches)
                 .diff_frame(move |card, d| {
                     calls_view.set(calls_view.get() + 1);
-                    col().key(format!("df-{}", d.index)).w_full().child(text(header).key("hdr")).child(card)
+                    col()
+                        .key(format!("df-{}", d.index))
+                        .w_full()
+                        .child(text(header).key("hdr"))
+                        .child(card)
                 })
                 .render(&MarkdownStyle::neutral(true))
                 .key("md"),
@@ -469,18 +447,12 @@ fn diff_frame_never_skipped_by_memo_while_inner_card_and_siblings_memoize_and_hi
 
     let calls = Rc::new(Cell::new(0usize));
     reset_block_builds();
-    let mut rt = Runtime::new(
-        State { label: "Copy", wrap_anywhere: false, calls: calls.clone() },
-        view,
-        (420.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(State { label: "Copy", wrap_anywhere: false, calls: calls.clone() }, view, (420.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(calls.get(), 1);
     assert_eq!(find_by_suffix(&rt, "hdr").text.as_deref(), Some("Copy"));
     // Highlights inside Block::Diff still map through BlockMap::Diff.
-    let marks: Vec<_> =
-        rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("md-mark-"))).collect();
+    let marks: Vec<_> = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("md-mark-"))).collect();
     assert_eq!(marks.len(), 2, "both diff lines containing 'needle' must receive highlight marks: {marks:?}");
 
     // Changing only external state re-runs diff_frame (updating the header), while settled siblings
@@ -515,16 +487,25 @@ fn cjk_inline_code_chains_wrap_between_spans_and_keep_find_copy_and_streaming_cl
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let style = MarkdownStyle::neutral(true).inline_code_bg(CODE_BG);
-        col().w_full().child(col().w(s.col_w).child(
-            Markdown::new(s.src.clone()).selectable(true).wrap_anywhere(s.wrap_anywhere).render(&style).key("md"),
-        ))
+        col().w_full().child(
+            col().w(s.col_w).child(
+                Markdown::new(s.src.clone())
+                    .selectable(true)
+                    .wrap_anywhere(s.wrap_anywhere)
+                    .render(&style)
+                    .key("md"),
+            ),
+        )
     }
 
     let chip_rects = |rt: &Runtime<State>| -> Vec<[f32; 4]> {
         let want = CODE_BG.premul(1.0);
         rt.instances
             .iter()
-            .filter(|i| i.params[1] == KIND_RECT && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3))
+            .filter(|i| {
+                i.params[1] == KIND_RECT
+                    && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)
+            })
             .map(|i| i.rect)
             .collect()
     };
@@ -533,8 +514,12 @@ fn cjk_inline_code_chains_wrap_between_spans_and_keep_find_copy_and_streaming_cl
     // spans without overflowing or splitting any individual code span across lines.
     let col_w = 420.0;
     for wrap_anywhere in [false, true] {
-        let mut rt =
-            Runtime::new(State { src: CHAIN.into(), col_w, wrap_anywhere }, view, (800.0, 600.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            State { src: CHAIN.into(), col_w, wrap_anywhere },
+            view,
+            (800.0, 600.0),
+            Env::new(true, 1.0),
+        );
         rt.set_srgb_blend(false);
         rt.frame(0.0);
         let (count, min_x, max_x) = glyph_bounds_in_y(&rt, 1.0, 0.0, 600.0);

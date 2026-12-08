@@ -100,7 +100,11 @@ pub(crate) enum ScheduleEffect {
 }
 
 /// Pure transition for [`ScheduleState`].
-pub(crate) fn step(seq: &mut Seq, state: &mut ScheduleState, event: ScheduleEvent) -> Effects<ScheduleEffect> {
+pub(crate) fn step(
+    seq: &mut Seq,
+    state: &mut ScheduleState,
+    event: ScheduleEvent,
+) -> Effects<ScheduleEffect> {
     match event {
         ScheduleEvent::ConsumerDemand => {
             if *state == ScheduleState::Clean {

@@ -94,10 +94,7 @@ fn a_streaming_diagram_only_grows() {
     for src in [RETRIES, DEPLOY, CONNECTION] {
         let scenes = stream(src);
         let sizes: Vec<[f32; 2]> = scenes.iter().map(|s| s.size).collect();
-        assert!(
-            sizes.windows(2).all(|w| w[1][0] >= w[0][0] - 0.01 && w[1][1] >= w[0][1] - 0.01),
-            "it never shrinks: {sizes:?}\n{src}"
-        );
+        assert!(sizes.windows(2).all(|w| w[1][0] >= w[0][0] - 0.01 && w[1][1] >= w[0][1] - 0.01), "it never shrinks: {sizes:?}\n{src}");
         let (back, which) = worst_reversal(&scenes.iter().map(|s| &**s).collect::<Vec<_>>());
         assert!(back <= 1.0, "no node doubles back more than a point: {back} at {which}\n{src}");
     }

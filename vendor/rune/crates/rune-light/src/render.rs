@@ -5,6 +5,7 @@ use super::*;
 impl LightRenderer {
     /// Light `base` (the UI without text, linear, filterable) and composite `text` (premultiplied linear) over it into
     /// `target`. Returns false and records nothing when there's nothing to light.
+    #[allow(clippy::too_many_arguments)] // A pass's inputs, spelled out: base, text, and where they land.
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -33,8 +34,7 @@ impl LightRenderer {
         let zmax = scene.prims.iter().filter(|p| p.flags() & FLAG_OCCLUDER != 0).fold(0.0f32, |m, p| m.max(p.z[1]));
         let shafts = scene.lights.iter().any(|l| l.extra[0] > 0.0);
         let gi = s.gi.filter(|_| any_emit || s.gi.is_some_and(|g| g.bounce > 0.0 && nl > 0));
-        let float_target =
-            matches!(self.output_format, wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float);
+        let float_target = matches!(self.output_format, wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float);
         let encode = !self.output_format.is_srgb() && !float_target;
         let extra = gi.is_some() && scene.emission.is_some();
         let flags = gi.is_some() as u32
@@ -47,6 +47,10 @@ impl LightRenderer {
             if self.inspect {
                 self.own_targets(device);
             }
+        }
+        self.timed = self.timing() && self.timestamps;
+        if self.timed && self.query.is_none() {
+            self.query = Some(Self::queries(device));
         }
         self.timed_gi = gi.is_some();
         let g = gi.unwrap_or_default();
@@ -64,8 +68,9 @@ impl LightRenderer {
         self.staging.write_buffer(&self.frame, 0, bytemuck::bytes_of(&fu));
         self.staging.flush(encoder);
 
+        let query = self.query.as_ref().filter(|_| self.timed);
         let ts = |i: u32| {
-            self.query.as_ref().map(|(qs, _, _)| wgpu::ComputePassTimestampWrites {
+            query.map(|(qs, _, _)| wgpu::ComputePassTimestampWrites {
                 query_set: qs,
                 beginning_of_pass_write_index: Some(i),
                 end_of_pass_write_index: Some(i + 1),
@@ -74,7 +79,7 @@ impl LightRenderer {
         // Render-pass timestamps are unreliable on tile GPUs, so the two render passes are timed between the end of
         // an empty marker pass before them and the start of the compute pass (or marker) after them.
         let marker = |encoder: &mut wgpu::CommandEncoder, passes: &mut u32, begin: Option<u32>, end: Option<u32>| {
-            if let Some((qs, _, _)) = &self.query {
+            if let Some((qs, _, _)) = query {
                 *passes += 1;
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("light ts marker"),
@@ -119,20 +124,14 @@ impl LightRenderer {
         let wg = |w: u32, h: u32| (w.div_ceil(8), h.div_ceil(8));
         passes += 2;
         {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("light field"),
-                timestamp_writes: ts(1),
-            });
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("light field"), timestamp_writes: ts(1) });
             pass.set_pipeline(&self.field_pipe);
             pass.set_bind_group(0, &self.t.field_bg, &[]);
             let (x, y) = (self.field_size.0.div_ceil(16), self.field_size.1.div_ceil(16));
             pass.dispatch_workgroups(x, y, 1);
         }
         {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("light shadows"),
-                timestamp_writes: ts(3),
-            });
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("light shadows"), timestamp_writes: ts(3) });
             pass.set_pipeline(&self.shadow_pipe);
             pass.set_bind_group(0, &self.t.shadow_bg, &[]);
             let (x, y) = wg(self.field_size.0, self.field_size.1);
@@ -141,12 +140,8 @@ impl LightRenderer {
         // GI: media, then each cascade top down, then fluence, each in its own timed pass.
         let smp = wgpu::BindingResource::Sampler(&self.sampler);
         if let (Some(_), Some(gt)) = (gi, self.t.gi.as_ref()) {
-            let gi_pass = |encoder: &mut wgpu::CommandEncoder,
-                           label: &str,
-                           q: u32,
-                           f: &dyn Fn(&mut wgpu::ComputePass<'_>)| {
-                let mut pass = encoder
-                    .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: ts(q) });
+            let gi_pass = |encoder: &mut wgpu::CommandEncoder, label: &str, q: u32, f: &dyn Fn(&mut wgpu::ComputePass<'_>)| {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: ts(q) });
                 pass.set_bind_group(0, &self.gi_bg0, &[]);
                 f(&mut pass);
             };
@@ -189,10 +184,7 @@ impl LightRenderer {
             });
             passes += 2 + CASCADES;
             if self.inspect && !gt.own_bgs.is_empty() {
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("gi inspect"),
-                    timestamp_writes: None,
-                });
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("gi inspect"), timestamp_writes: None });
                 pass.set_bind_group(0, &self.gi_bg0, &[]);
                 pass.set_pipeline(&self.cascade_pipe);
                 for bg in &gt.own_bgs {
@@ -207,27 +199,26 @@ impl LightRenderer {
             (Some(_), Some(gt)) => &gt.fluence,
             _ => &self.black,
         };
-        let comp_bg =
-            self.comp_bg.get((self.prims.buffer().clone(), [base.clone(), text.clone(), fluence.clone()]), || {
-                bind(
-                    device,
-                    &self.comp_bgl,
-                    [
-                        self.frame.as_entire_binding(),
-                        self.prims.as_entire_binding(),
-                        self.lights.as_entire_binding(),
-                        tv(base),
-                        tv(text),
-                        tv(&self.t.gb0),
-                        tv(&self.t.gb1),
-                        tv(&self.t.vis),
-                        tv(&self.t.air),
-                        tv(fluence),
-                        tv(&self.t.field),
-                        smp,
-                    ],
-                )
-            });
+        let comp_bg = self.comp_bg.get((self.prims.buffer().clone(), [base.clone(), text.clone(), fluence.clone()]), || {
+            bind(
+                device,
+                &self.comp_bgl,
+                [
+                    self.frame.as_entire_binding(),
+                    self.prims.as_entire_binding(),
+                    self.lights.as_entire_binding(),
+                    tv(base),
+                    tv(text),
+                    tv(&self.t.gb0),
+                    tv(&self.t.gb1),
+                    tv(&self.t.vis),
+                    tv(&self.t.air),
+                    tv(fluence),
+                    tv(&self.t.field),
+                    smp,
+                ],
+            )
+        });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("light composite"),
@@ -235,10 +226,7 @@ impl LightRenderer {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -251,7 +239,7 @@ impl LightRenderer {
         }
         let last = self.last_query();
         marker(encoder, &mut passes, Some(last), None);
-        if let Some((qs, resolve, read)) = &self.query {
+        if let Some((qs, resolve, read)) = query {
             encoder.resolve_query_set(qs, 0..last + 1, resolve, 0);
             encoder.copy_buffer_to_buffer(resolve, 0, read, 0, (last as u64 + 1) * 8);
         }

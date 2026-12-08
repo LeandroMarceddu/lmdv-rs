@@ -193,57 +193,17 @@ fn close_display_lost_and_bind_failed_transition_table() {
     // Table covering every state x key lifecycle event.
     let cases: &[(State, Event, State, &[Effect])] = &[
         (State::Unbound { last_sync: None }, Event::WindowReady, State::ReadyUnbound { last_sync: None }, &[]),
-        (
-            State::PendingBind { last_sync: Some(k1) },
-            Event::WindowReady,
-            State::Bound { last_sync: Some(k1) },
-            &[Effect::Bind],
-        ),
-        (
-            State::PendingBind { last_sync: Some(k1) },
-            Event::TreeSynced { key: k2, has_targets: false, now: t0 },
-            State::Unbound { last_sync: Some(k2) },
-            &[],
-        ),
-        (
-            State::ReadyUnbound { last_sync: Some(k1) },
-            Event::TreeSynced { key: k2, has_targets: true, now: t0 },
-            State::Bound { last_sync: Some(k2) },
-            &[Effect::Bind],
-        ),
+        (State::PendingBind { last_sync: Some(k1) }, Event::WindowReady, State::Bound { last_sync: Some(k1) }, &[Effect::Bind]),
+        (State::PendingBind { last_sync: Some(k1) }, Event::TreeSynced { key: k2, has_targets: false, now: t0 }, State::Unbound { last_sync: Some(k2) }, &[]),
+        (State::ReadyUnbound { last_sync: Some(k1) }, Event::TreeSynced { key: k2, has_targets: true, now: t0 }, State::Bound { last_sync: Some(k2) }, &[Effect::Bind]),
         (State::Bound { last_sync: Some(k1) }, Event::BindFailed, State::Unavailable, &[]),
         (State::Unavailable, Event::TreeSynced { key: k2, has_targets: true, now: t0 }, State::Unavailable, &[]),
-        (
-            State::Bound { last_sync: Some(k1) },
-            Event::WindowClosed,
-            State::Unbound { last_sync: None },
-            &[Effect::LeaveRuntimeDrag, Effect::Unbind],
-        ),
-        (
-            State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 },
-            Event::WindowClosed,
-            State::Unbound { last_sync: None },
-            &[Effect::Unbind],
-        ),
-        (
-            State::Bound { last_sync: Some(k1) },
-            Event::DisplayLost,
-            State::Unavailable,
-            &[Effect::LeaveRuntimeDrag, Effect::Unbind],
-        ),
-        (
-            State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 },
-            Event::DisplayLost,
-            State::Unavailable,
-            &[Effect::Unbind],
-        ),
+        (State::Bound { last_sync: Some(k1) }, Event::WindowClosed, State::Unbound { last_sync: None }, &[Effect::LeaveRuntimeDrag, Effect::Unbind]),
+        (State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 }, Event::WindowClosed, State::Unbound { last_sync: None }, &[Effect::Unbind]),
+        (State::Bound { last_sync: Some(k1) }, Event::DisplayLost, State::Unavailable, &[Effect::LeaveRuntimeDrag, Effect::Unbind]),
+        (State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 }, Event::DisplayLost, State::Unavailable, &[Effect::Unbind]),
         (State::ReadyUnbound { last_sync: Some(k1) }, Event::DisplayLost, State::Unavailable, &[]),
-        (
-            State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 },
-            Event::GraceDue { attempt: Attempt(1), now: t1 },
-            State::ReadyUnbound { last_sync: Some(k1) },
-            &[Effect::Unbind],
-        ),
+        (State::TearingDown { last_sync: Some(k1), attempt: Attempt(1), due: t1 }, Event::GraceDue { attempt: Attempt(1), now: t1 }, State::ReadyUnbound { last_sync: Some(k1) }, &[Effect::Unbind]),
     ];
 
     for (idx, &(initial, event, expected_state, expected_effects)) in cases.iter().enumerate() {
@@ -290,7 +250,10 @@ fn drag_out_only_tree_triggers_lazy_binding_and_respects_exiting_modal_and_activ
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let mut root = col().size(200.0, 200.0);
         if s.card {
-            let mut card = el().key("card").size(100.0, 40.0).drag_out(|_: &S| Some(DragItem::new().text("card")));
+            let mut card = el()
+                .key("card")
+                .size(100.0, 40.0)
+                .drag_out(|_: &S| Some(DragItem::new().text("card")));
             if s.card_exit {
                 card = card.transition(Transition::opacity());
             }
@@ -299,7 +262,11 @@ fn drag_out_only_tree_triggers_lazy_binding_and_respects_exiting_modal_and_activ
         if s.modal {
             let mut m = col().key("modal").modal(true, |_: &mut S| {}).size(150.0, 150.0);
             if s.modal_card {
-                m = m.child(el().key("mcard").size(80.0, 30.0).drag_out(|_: &S| Some(DragItem::new().text("mcard"))));
+                m = m.child(
+                    el().key("mcard")
+                        .size(80.0, 30.0)
+                        .drag_out(|_: &S| Some(DragItem::new().text("mcard"))),
+                );
             }
             root = root.child(m);
         }
@@ -341,11 +308,7 @@ fn drag_out_only_tree_triggers_lazy_binding_and_respects_exiting_modal_and_activ
     assert!(!rt.core().has_drag_out(), "exiting drag_out element must not count");
 
     // Active modal without drag_out hides background drag_out.
-    rt.update(|s, _| {
-        s.card = true;
-        s.card_exit = false;
-        s.modal = true;
-    });
+    rt.update(|s, _| { s.card = true; s.card_exit = false; s.modal = true; });
     rt.frame(1.0 / 60.0);
     assert!(!rt.core().has_drag_out());
     rt.update(|s, _| s.modal_card = true);
@@ -353,11 +316,7 @@ fn drag_out_only_tree_triggers_lazy_binding_and_respects_exiting_modal_and_activ
     assert!(rt.core().has_drag_out());
 
     // An in-flight drag keeps has_active_drag_out() true even if the card unmounts on drag start.
-    rt.update(|s, _| {
-        s.modal = false;
-        s.modal_card = false;
-        s.card = true;
-    });
+    rt.update(|s, _| { s.modal = false; s.modal_card = false; s.card = true; });
     rt.frame(1.0 / 60.0);
     rt.pointer_move(20.0, 20.0);
     rt.pointer_down(20.0, 20.0);

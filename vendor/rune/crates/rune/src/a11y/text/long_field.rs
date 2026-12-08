@@ -5,9 +5,9 @@
 use accesskit::{Node as AkNode, NodeId as AkId, Rect as AkRect, Role, TextDirection};
 use std::hash::{Hash, Hasher};
 
-use super::super::tree::{LINE_CLASS, LINES_BOX_CLASS, Walk, drawn_line_id, lines_box_id, round};
 use super::RUN_MAX_BYTES;
 use super::runs::{self, Line, build_visual_line, push_piece_lines_in, push_span_chunks};
+use super::super::tree::{LINES_BOX_CLASS, LINE_CLASS, Walk, drawn_line_id, lines_box_id, round};
 use crate::runtime::{RuntimeCore, caret_index};
 
 /// Cap on drawn visual lines published for one long field, applied before building cluster arrays.
@@ -27,8 +27,11 @@ fn fold_line_preedit(
     let p_start = sel_a;
     let p_end = sel_a + p_len;
     let caret_disp = sel_a + caret_in_pre;
-    let (mut out_l, mut out_p, mut out_w) =
-        (Vec::with_capacity(lengths.len()), Vec::with_capacity(lengths.len()), Vec::with_capacity(lengths.len()));
+    let (mut out_l, mut out_p, mut out_w) = (
+        Vec::with_capacity(lengths.len()),
+        Vec::with_capacity(lengths.len()),
+        Vec::with_capacity(lengths.len()),
+    );
     let mut disp_cur = disp_range.start;
     let mut pre_min = f32::INFINITY;
     let mut pre_max = f32::NEG_INFINITY;
@@ -42,21 +45,15 @@ fn fold_line_preedit(
                       out_l: &mut Vec<u8>,
                       out_p: &mut Vec<f32>,
                       out_w: &mut Vec<f32>| {
-        if *folded {
-            return;
-        }
+        if *folded { return; }
         *folded = true;
-        let x0 = if pre_min.is_finite() {
-            pre_min
-        } else if rtl {
-            line_w
-        } else {
-            0.0
-        };
+        let x0 = if pre_min.is_finite() { pre_min } else if rtl { line_w } else { 0.0 };
         let x1 = if pre_max.is_finite() { pre_max } else { x0 };
         if disp_range.start <= p_start && sel_b > sel_a {
             push_span_chunks(model_text, sel_a..sel_b, x0, (x1 - x0).max(0.0), out_l, out_p, out_w);
-        } else if (disp_range.start <= caret_disp && caret_disp <= disp_range.end) || disp_range.start <= p_start {
+        } else if (disp_range.start <= caret_disp && caret_disp <= disp_range.end)
+            || disp_range.start <= p_start
+        {
             let cx = caret_x.unwrap_or(if rtl { x0 } else { x1 });
             out_l.push(0);
             out_p.push(cx);
@@ -64,8 +61,7 @@ fn fold_line_preedit(
         }
     };
 
-    for k in 0..lengths.len() {
-        let len = lengths[k];
+    for (k, &len) in lengths.iter().enumerate() {
         let pos = positions.get(k).copied().unwrap_or(0.0);
         let wid = widths.get(k).copied().unwrap_or(0.0);
         let next = disp_cur + usize::from(len);
@@ -102,16 +98,11 @@ impl RuntimeCore {
     /// drawn text.
     pub(in crate::a11y) fn a11y_uses_long_field(&self, i: usize) -> bool {
         let n = &self.tree.nodes[i];
-        let (Some(spec), Some(tl), Some(input)) = (n.text.as_deref(), n.text_layout.as_ref(), n.input.as_deref())
-        else {
+        let (Some(spec), Some(tl), Some(input)) = (n.text.as_deref(), n.text_layout.as_ref(), n.input.as_deref()) else {
             return false;
         };
-        if n.is_secure() {
-            return false;
-        }
-        if n.elided.is_some() {
-            return true;
-        }
+        if n.is_secure() { return false; }
+        if n.elided.is_some() { return true; }
         let waiting = matches!(tl, crate::text::TextLayout::Paragraphs(p) if p.waiting());
         if waiting || input.edit.text.len() > RUN_MAX_BYTES || spec.content.len() > RUN_MAX_BYTES {
             return true;
@@ -125,9 +116,7 @@ impl RuntimeCore {
 
     fn a11y_long_content_key(&self, i: usize) -> u64 {
         let n = &self.tree.nodes[i];
-        n.text
-            .as_deref()
-            .and_then(|t| t.shape.map(|(_, k)| k))
+        n.text.as_deref().and_then(|t| t.shape().map(|(_, k)| k))
             .or_else(|| n.text_layout.as_ref().and_then(crate::text::TextLayout::content_key))
             .or_else(|| n.text_layout.as_ref().map(|tl| tl.address() as u64))
             .unwrap_or(0)
@@ -143,6 +132,7 @@ impl RuntimeCore {
         self.paint.drawn[i].map(f32::to_bits).hash(&mut h);
         w.shift.map(f32::to_bits).hash(&mut h);
         w.clip_y.map(f32::to_bits).hash(&mut h);
+        w.hash_clip(&mut h);
         self.env.scale.to_bits().hash(&mut h);
         self.paint.drawn_scale.get(i).map(|v| v.to_bits()).hash(&mut h);
         self.edit.input_scroll.get(&n.path).map(|v| v.to_bits()).hash(&mut h);
@@ -175,9 +165,10 @@ impl RuntimeCore {
         let preedit_info = input.edit.preedit().map(|(p, cur)| {
             let r = input.edit.range();
             let caret_in_pre = cur.map_or(p.len(), |(_, b)| b.min(p.len()));
-            (r.0, r.1, p.len(), caret_in_pre)
+            (input.edit.display_preedit_start(), input.edit.display_index(r.1), p.len(), caret_in_pre)
         });
-        let model_text = input.edit.text.as_str();
+        let concealed_plain = input.edit.has_display_transforms().then(|| input.edit.display_plain());
+        let model_text = concealed_plain.as_deref().unwrap_or(input.edit.text.as_str());
         let model_len = model_text.len();
         let map_disp = |d: usize, is_end: bool| -> usize {
             let Some((sel_a, sel_b, p_len, _)) = preedit_info else {
@@ -202,13 +193,11 @@ impl RuntimeCore {
             line_node.set_class_name(LINE_CLASS);
             line_node.set_author_id(format!("{a}:{b}"));
             line_node.set_text_direction(if l.rtl { TextDirection::RightToLeft } else { TextDirection::LeftToRight });
-            line_node.set_bounds(AkRect {
-                x0: round(l.rect[0] + w.shift[0]),
-                y0: round(l.rect[1] + w.shift[1]),
-                x1: round(l.rect[0] + l.rect[2] + w.shift[0]),
-                y1: round(l.rect[1] + l.rect[3] + w.shift[1]),
-            });
-            let (lengths, positions, widths) = match preedit_info {
+            let bounds = AkRect {
+                x0: round(l.rect[0] + w.shift[0]), y0: round(l.rect[1] + w.shift[1]),
+                x1: round(l.rect[0] + l.rect[2] + w.shift[0]), y1: round(l.rect[1] + l.rect[3] + w.shift[1]),
+            };
+            let (lengths, mut positions, widths) = match preedit_info {
                 Some((sel_a, sel_b, p_len, caret_in_pre))
                     if disp_range.start < sel_a + p_len && disp_range.end > sel_a =>
                 {
@@ -225,6 +214,8 @@ impl RuntimeCore {
                 }
                 _ => (l.lengths, l.positions, l.widths),
             };
+            // The platform adapters address these lines from the left edge.
+            w.set_run_bounds(&mut line_node, bounds, &mut positions, false);
             line_node.set_character_lengths(lengths);
             line_node.set_character_positions(positions);
             line_node.set_character_widths(widths);
@@ -241,19 +232,16 @@ impl RuntimeCore {
     /// can locate an off-screen caret), in points in its content space.
     fn a11y_drawn_lines(&self, i: usize, clip_y: [f32; 2]) -> Vec<Line> {
         let n = &self.tree.nodes[i];
-        let (Some(spec), Some(tl), Some(input)) = (n.text.as_deref(), n.text_layout.as_ref(), n.input.as_deref())
-        else {
+        let (Some(spec), Some(tl), Some(input)) = (n.text.as_deref(), n.text_layout.as_ref(), n.input.as_deref()) else {
             return Vec::new();
         };
-        if n.elided.is_some() {
-            return Vec::new();
-        }
+        if n.elided.is_some() { return Vec::new(); }
         // `spec.content` is already the laid-out display string (including any IME preedit), so no
         // copy of a multi-megabyte buffer is ever made here.
         let content = spec.content.as_str();
         let layout = tl.view();
         let (origin, px) = self.a11y_text_origin(i, spec, layout);
-        let layout_h = layout.spec_height(spec.style, self.env.scale, spec.exact_lines);
+        let layout_h = layout.spec_height_with_mode(spec.style, self.env.scale, spec.exact_lines, spec.cold.line_height_mode);
         let raw_top = (clip_y[0] - origin[1]) * px;
         let raw_bot = (clip_y[1] - origin[1]) * px;
         let mut out = Vec::new();
@@ -261,10 +249,8 @@ impl RuntimeCore {
             let top_px = raw_top.max(0.0);
             let bot_px = raw_bot.max(top_px);
             for p in layout.pieces_in(top_px, bot_px).filter(|p| p.shaped) {
-                if out.len() >= MAX_DRAWN_LINES {
-                    break;
-                }
-                push_piece_lines_in(p, content, px, origin, Some((top_px, bot_px)), MAX_DRAWN_LINES, &mut out);
+                if out.len() >= MAX_DRAWN_LINES { break; }
+                push_piece_lines_in(layout, p, content, px, origin, Some((top_px, bot_px)), MAX_DRAWN_LINES, &mut out);
             }
         }
         if input.edit.focused && out.len() < MAX_DRAWN_LINES {
@@ -287,7 +273,7 @@ impl RuntimeCore {
                     let total = cp.layout.len();
                     if (cp.is_blank() || total == 0) && !cp.is_whole() {
                         let mut single = Vec::new();
-                        push_piece_lines_in(cp, content, px, origin, None, 1, &mut single);
+                        push_piece_lines_in(layout, cp, content, px, origin, None, 1, &mut single);
                         if let Some(cl) = single.pop() {
                             let pos = out.partition_point(|l| l.range.start < cl.range.start);
                             out.insert(pos, cl);

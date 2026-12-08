@@ -8,12 +8,13 @@ use std::time::Duration;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 use wayland_backend::client::{ObjectId, ReadEventsGuard, WaylandError};
 use wayland_client::globals::GlobalList;
+use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
 
 use super::machine::{SurfaceId, WindowToken};
+use crate::platform::wayland::pipe::unix::StopSignal;
 use crate::platform::layer_shell_machine::watch_loop;
-use crate::platform::wayland::pipe::unix::{DoneFlag, SignalOnDrop, StopSignal, THREAD_JOIN_BOUND, join_bounded};
 use crate::runtime::Waker;
 
 /// Extracts `(wl_display_ptr, surface_protocol_id, surface_object_id)` for a Wayland window.
@@ -21,9 +22,10 @@ use crate::runtime::Waker;
 pub(in crate::platform::wayland) fn wayland_surface_id(
     window: &winit::window::Window,
 ) -> Option<(usize, SurfaceId, ObjectId)> {
-    let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) =
-        (window.display_handle().ok()?.as_raw(), window.window_handle().ok()?.as_raw())
-    else {
+    let (RawDisplayHandle::Wayland(display), RawWindowHandle::Wayland(handle)) = (
+        window.display_handle().ok()?.as_raw(),
+        window.window_handle().ok()?.as_raw(),
+    ) else {
         return None;
     };
     // SAFETY: `handle.surface` is the live `wl_surface` proxy winit owns for `window`.
@@ -32,16 +34,28 @@ pub(in crate::platform::wayland) fn wayland_surface_id(
 }
 
 /// Extracts `(wl_display_ptr, surface_protocol_id)` for a Wayland window.
-pub(in crate::platform::wayland) fn wayland_ids(window: &winit::window::Window) -> Option<(usize, SurfaceId)> {
+pub(in crate::platform::wayland) fn wayland_ids(
+    window: &winit::window::Window,
+) -> Option<(usize, SurfaceId)> {
     let (display, surface, _) = wayland_surface_id(window)?;
     Some((display, surface))
 }
 
 /// Destroys a `GlobalList`'s `wl_registry` proxy on `conn` cleanly.
-pub(in crate::platform::wayland) fn destroy_globals(conn: &Connection, globals: GlobalList) {
+pub(crate) fn destroy_globals(conn: &Connection, globals: GlobalList) {
     let registry_id = globals.registry().id();
     globals.destroy();
     conn.backend().destroy_object(&registry_id).ok();
+}
+
+/// Returns `(global_name, version)` for every `wl_seat` global currently advertised in `globals`.
+pub(in crate::platform::wayland) fn seat_globals(globals: &GlobalList) -> Vec<(u32, u32)> {
+    globals.contents().with_list(|list| {
+        list.iter()
+            .filter(|g| g.interface == WlSeat::interface().name)
+            .map(|g| (g.name, g.version))
+            .collect()
+    })
 }
 
 /// Shared wake handle pointing to all currently registered windows on one display; calling `wake`
@@ -74,10 +88,14 @@ struct WatchTurns {
 }
 
 /// Zero-idle-polling background reader watching one `wl_display` queue via `watch_loop`.
+///
+/// The `Connection` it reads may be backed by winit's own foreign `wl_display*` (the shared
+/// display `platform::wayland::drop` overlays run on), which winit disconnects when its last
+/// window closes: [`WaylandWatch::drop`] must have the thread joined, not merely asked to stop,
+/// before that `wl_display*` can be freed.
 pub(in crate::platform::wayland) struct WaylandWatch {
     stop: Arc<StopSignal>,
     turns: Arc<(Mutex<WatchTurns>, Condvar)>,
-    done: DoneFlag,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -91,7 +109,9 @@ struct WaylandWatchDriver {
 fn map_watch_dispatch(result: Result<usize, WaylandError>) -> watch_loop::Dispatch {
     match result {
         Ok(n) => watch_loop::Dispatch::Events(n),
-        Err(WaylandError::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => watch_loop::Dispatch::WouldBlock,
+        Err(WaylandError::Io(err)) if err.kind() == std::io::ErrorKind::WouldBlock => {
+            watch_loop::Dispatch::WouldBlock
+        }
         Err(_) => watch_loop::Dispatch::Error,
     }
 }
@@ -164,16 +184,12 @@ impl WaylandWatch {
     pub(in crate::platform::wayland) fn spawn(conn: Connection, wake: WakePool) -> Option<Self> {
         let stop = Arc::new(StopSignal::new()?);
         let turns = Arc::new((Mutex::new(WatchTurns { count: 0, stopped: false }), Condvar::new()));
-        let (done, signal_done) = DoneFlag::new();
         let mut driver = WaylandWatchDriver { conn, stop: stop.clone(), turns: turns.clone(), wake };
         let thread = std::thread::Builder::new()
             .name("rune-wayland-drop".into())
-            .spawn(move || {
-                let _signal = SignalOnDrop(signal_done);
-                watch_loop::run(&mut driver);
-            })
+            .spawn(move || watch_loop::run(&mut driver))
             .ok()?;
-        Some(Self { stop, turns, done, thread: Some(thread) })
+        Some(Self { stop, turns, thread: Some(thread) })
     }
 
     pub(in crate::platform::wayland) fn turned(&self) {
@@ -186,14 +202,21 @@ impl WaylandWatch {
 
 impl Drop for WaylandWatch {
     fn drop(&mut self) {
+        // Both of the thread's blocking points, `libc::poll` and `wake_and_wait`, are woken here
+        // with no peer pipe I/O, so it exits promptly and the join is unconditional: a bounded
+        // join that timed out would detach a reader still holding this display's `Connection`,
+        // reading a socket and `wl_display*` winit may free right after (`XwaylandSurface::drop`
+        // joins its socket watch the same way).
         {
             let (lock, cond) = &*self.turns;
             lock.lock().unwrap_or_else(|e| e.into_inner()).stopped = true;
             cond.notify_all();
         }
         self.stop.signal();
-        if let Some(thread) = self.thread.take() {
-            let _ = join_bounded(thread, &self.done, THREAD_JOIN_BOUND);
+        if let Some(thread) = self.thread.take()
+            && thread.thread().id() != std::thread::current().id()
+        {
+            thread.join().ok();
         }
     }
 }

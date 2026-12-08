@@ -4,8 +4,10 @@ fn parse_viewbox(svg: &str) -> [f32; 4] {
     let needle = "viewBox=\"";
     let start = svg.find(needle).expect("viewBox present") + needle.len();
     let end = start + svg[start..].find('"').expect("closing quote");
-    let nums: Vec<f32> =
-        svg[start..end].split_whitespace().map(|s| s.parse::<f32>().expect("numeric viewBox entry")).collect();
+    let nums: Vec<f32> = svg[start..end]
+        .split_whitespace()
+        .map(|s| s.parse::<f32>().expect("numeric viewBox entry"))
+        .collect();
     assert_eq!(nums.len(), 4, "viewBox has 4 numbers: {:?}", &svg[start..end]);
     [nums[0], nums[1], nums[2], nums[3]]
 }
@@ -131,13 +133,21 @@ fn sequence_state_and_pie_diagrams_serialize_safely_in_light_and_dark_themes() {
 fn unsupported_or_empty_mermaid_returns_none() {
     let style = DiagramStyle::neutral(false);
     assert!(render_svg("", &style).is_none());
-    assert!(
-        render_svg(
-            "notADiagram
-  foo",
-            &style
-        )
-        .is_none()
-    );
+    assert!(render_svg("notADiagram
+  foo", &style).is_none());
     assert!(render_svg_bare("unknownKind", &style).is_none());
+}
+
+/// Labels that read as code, and file names inside prose, are set in the monospace face; prose
+/// flowcharts keep the sans face throughout.
+#[test]
+fn code_labels_serialize_in_monospace() {
+    let style = crate::DiagramStyle::neutral(true);
+    let code = crate::render_svg("flowchart LR\n  A[\"past = tokens.slice(0, i + 1)\"] --> B[\"weights = normalize(scores)\"]", &style).expect("draws");
+    assert!(code.contains(r#"<tspan font-family="ui-monospace"#), "{code}");
+    assert!(code.contains("past = tokens.slice(0, i + 1)"), "{code}");
+    let mixed = crate::render_svg("flowchart TD\n  A[\"reads `config.toml` first\"] --> B[environment.ts]", &style).expect("draws");
+    assert!(mixed.contains(">config.toml</tspan>") && !mixed.contains('`'), "{mixed}");
+    let prose = crate::render_svg("flowchart TD\n  A[Event arrives] -->|yes| B[Close stream]", &style).expect("draws");
+    assert!(!prose.contains("monospace"), "{prose}");
 }

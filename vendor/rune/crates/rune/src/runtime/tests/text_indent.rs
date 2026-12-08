@@ -34,12 +34,7 @@ fn el_text_indent_builder_and_setter_keep_plain_cold_empty_and_ignore_non_finite
     assert_eq!(plain.text.as_ref().unwrap().cold.text_indent, 0.0);
 
     // Setting 0.0 or -0.0 or non-finite leaves `cold` unallocated.
-    let zero = text("zero")
-        .text_indent(0.0)
-        .text_indent(-0.0)
-        .text_indent(f32::NAN)
-        .text_indent(f32::INFINITY)
-        .text_indent(f32::NEG_INFINITY);
+    let zero = text("zero").text_indent(0.0).text_indent(-0.0).text_indent(f32::NAN).text_indent(f32::INFINITY).text_indent(f32::NEG_INFINITY);
     assert!(zero.text.as_ref().unwrap().cold.is_empty());
     assert_eq!(zero.text.as_ref().unwrap().cold.text_indent, 0.0);
 
@@ -56,8 +51,7 @@ fn el_text_indent_builder_and_setter_keep_plain_cold_empty_and_ignore_non_finite
 
 #[test]
 fn hanging_indent_with_pl_draws_into_padding_hits_selection_and_survives_max_lines() {
-    const MSG: &str =
-        "10:42 Ada: Compact chat message whose body wraps cleanly under the 56pt column without clipping.";
+    const MSG: &str = "10:42 Ada: Compact chat message whose body wraps cleanly under the 56pt column without clipping.";
     struct S {
         max_lines: usize,
     }
@@ -88,8 +82,7 @@ fn hanging_indent_with_pl_draws_into_padding_hits_selection_and_survives_max_lin
     let px = render_cpu(&rt, 320, 140);
     let line0_pad_ink = ink_in_rect(&px, 320, [bx as u32, by as u32, (bx + 44.0) as u32, (by + 20.0) as u32]);
     let line1_pad_ink = ink_in_rect(&px, 320, [bx as u32, (by + 20.0) as u32, (bx + 44.0) as u32, (by + 40.0) as u32]);
-    let line1_body_ink =
-        ink_in_rect(&px, 320, [(bx + 56.0) as u32, (by + 20.0) as u32, (bx + 180.0) as u32, (by + 40.0) as u32]);
+    let line1_body_ink = ink_in_rect(&px, 320, [(bx + 56.0) as u32, (by + 20.0) as u32, (bx + 180.0) as u32, (by + 40.0) as u32]);
     assert!(line0_pad_ink > 20, "line 0 hanging prefix must draw inside left padding (ink={line0_pad_ink})");
     assert_eq!(line1_pad_ink, 0, "line 1 must stay indented past left padding (ink={line1_pad_ink})");
     assert!(line1_body_ink > 20, "line 1 body must draw starting at pl(56) (ink={line1_body_ink})");
@@ -159,22 +152,26 @@ fn memo_invalidation_and_dynamic_indent_change_update_layout_and_settle_idle() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let indent = s.indent;
-        col()
-            .key("root")
-            .padding(12.0)
-            .gap(8.0)
-            .child(memo("memo-box", indent.to_bits(), move || {
-                text(PROSE)
-                    .w(220.0)
-                    .pl(36.0)
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(Color::WHITE)
-                    .wrap()
-                    .text_indent(indent)
-            }))
+        col().key("root").padding(12.0).gap(8.0)
+            .child(
+                memo("memo-box", indent.to_bits(), move || {
+                    text(PROSE)
+                        .w(220.0)
+                        .pl(36.0)
+                        .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                        .color(Color::WHITE)
+                        .wrap()
+                        .text_indent(indent)
+                }),
+            )
             .child(
                 memo("memo-root-mod", 1u32, || {
-                    text(PROSE).w(220.0).pl(36.0).font(TextStyle::new(14.0, 400.0).lh(20.0)).color(Color::WHITE).wrap()
+                    text(PROSE)
+                        .w(220.0)
+                        .pl(36.0)
+                        .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                        .color(Color::WHITE)
+                        .wrap()
                 })
                 .text_indent(indent),
             )
@@ -212,11 +209,7 @@ fn memo_invalidation_and_dynamic_indent_change_update_layout_and_settle_idle() {
 #[test]
 fn accessibility_tree_html_export_and_dir_by_paragraph_respect_text_indent() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .key("root")
-            .w(320.0)
-            .padding(12.0)
-            .gap(8.0)
+        col().key("root").w(320.0).padding(12.0).gap(8.0)
             .child(
                 text("Indented first line of prose that wraps onto a second line.")
                     .key("indented")
@@ -235,17 +228,15 @@ fn accessibility_tree_html_export_and_dir_by_paragraph_respect_text_indent() {
                     .selectable(true),
             )
             .child(
-                text(
-                    "First English line
-مرحبا بالعالم",
-                )
-                .key("bidi-paras")
-                .w(220.0)
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .wrap()
-                .spans([Span::new(0, 5).bold()])
-                .text_indent(20.0)
-                .dir_by_paragraph(),
+                text("First English line
+مرحبا بالعالم")
+                    .key("bidi-paras")
+                    .w(220.0)
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .wrap()
+                    .spans([Span::new(0, 5).bold()])
+                    .text_indent(20.0)
+                    .dir_by_paragraph(),
             )
     }
 
@@ -254,23 +245,16 @@ fn accessibility_tree_html_export_and_dir_by_paragraph_respect_text_indent() {
 
     // Accessibility tree keeps full text content and reflects the indented first run's x0.
     let tree = rt.accessibility_tree();
-    let indented_runs: Vec<_> = tree
-        .nodes
-        .iter()
+    let indented_runs: Vec<_> = tree.nodes.iter()
         .filter(|(_, n)| n.role() == accesskit::Role::TextRun && n.value().is_some_and(|v| v.starts_with("Indented")))
         .collect();
-    let plain_runs: Vec<_> = tree
-        .nodes
-        .iter()
+    let plain_runs: Vec<_> = tree.nodes.iter()
         .filter(|(_, n)| n.role() == accesskit::Role::TextRun && n.value().is_some_and(|v| v.starts_with("Plain")))
         .collect();
     assert!(!indented_runs.is_empty() && !plain_runs.is_empty());
     let ind_x0 = indented_runs[0].1.bounds().unwrap().x0;
     let pln_x0 = plain_runs[0].1.bounds().unwrap().x0;
-    assert!(
-        (ind_x0 - pln_x0 - 24.0).abs() < 1.5,
-        "a11y run x0 should shift by 24pt: indented={ind_x0}, plain={pln_x0}"
-    );
+    assert!((ind_x0 - pln_x0 - 24.0).abs() < 1.5, "a11y run x0 should shift by 24pt: indented={ind_x0}, plain={pln_x0}");
 
     // `dir_by_paragraph` keeps `text_indent` on paragraph 0 only; paragraph 1 stays 0.0.
     let p0 = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("p0")).unwrap();

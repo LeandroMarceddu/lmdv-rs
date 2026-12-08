@@ -5,17 +5,11 @@
 use crate::render::instance::shader_consts;
 use crate::render::{CONTINUOUS_K, Instance, Kind, unpack_clip_radii};
 
-fn clamp01(x: f32) -> f32 {
-    x.clamp(0.0, 1.0)
-}
+fn clamp01(x: f32) -> f32 { x.clamp(0.0, 1.0) }
 
-fn mix4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-    std::array::from_fn(|c| a[c] * (1.0 - t) + b[c] * t)
-}
+fn mix4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] { std::array::from_fn(|c| a[c] * (1.0 - t) + b[c] * t) }
 
-fn scale4(a: [f32; 4], k: f32) -> [f32; 4] {
-    a.map(|v| v * k)
-}
+fn scale4(a: [f32; 4], k: f32) -> [f32; 4] { a.map(|v| v * k) }
 
 /// `sd_continuous`.
 fn sd_continuous(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
@@ -23,9 +17,7 @@ fn sd_continuous(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
     let e = CONTINUOUS_K * r;
     let q = [half[0] - p[0].abs(), half[1] - p[1].abs()];
     let v = [e - q[0], e - q[1]];
-    if v[0] <= 0.0 || v[1] <= 0.0 {
-        return (-q[0]).max(-q[1]);
-    }
+    if v[0] <= 0.0 || v[1] <= 0.0 { return (-q[0]).max(-q[1]); }
     let u = v[1].atan2(v[0]) * (4.0 / shader_consts::CONTINUOUS_PI) - 1.0;
     let u2 = u * u;
     (v[0] * v[0] + v[1] * v[1]).sqrt() - e * (c0 + u2 * (c1 + u2 * (c2 + c3 * u2)))
@@ -34,44 +26,40 @@ fn sd_continuous(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
 /// `sd_rounded`: radii top-left, top-right, bottom-right, bottom-left (y down); negative is
 /// continuous.
 pub(super) fn sd_rounded(p: [f32; 2], half: [f32; 2], radii: [f32; 4]) -> f32 {
-    let r = if p[0] > 0.0 {
-        if p[1] > 0.0 { radii[2] } else { radii[1] }
-    } else if p[1] > 0.0 {
-        radii[3]
-    } else {
-        radii[0]
-    };
+    let r = if p[0] > 0.0 { if p[1] > 0.0 { radii[2] } else { radii[1] } } else if p[1] > 0.0 { radii[3] } else { radii[0] };
     let m = half[0].min(half[1]);
-    if r < 0.0 {
-        return sd_continuous(p, half, (-r).min(m));
-    }
+    if r < 0.0 { return sd_continuous(p, half, (-r).min(m)); }
     let r = r.min(m);
     let q = [p[0].abs() - half[0] + r, p[1].abs() - half[1] + r];
     let (a, b) = (q[0].max(0.0), q[1].max(0.0));
     q[0].max(q[1]).min(0.0) + (a * a + b * b).sqrt() - r
 }
 
+/// `sd_slanted`: matches `clip.wgsl`'s `sd_slanted`.
+pub(super) fn sd_slanted(p: [f32; 2], half: [f32; 2], radii: [f32; 4], slant: f32) -> f32 {
+    if slant == 0.0 || !slant.is_finite() || half[1] <= 0.0 {
+        return sd_rounded(p, half, radii);
+    }
+    let max_t = half[0] / half[1];
+    let t = slant.clamp(-max_t, max_t);
+    let hx = (half[0] - t.abs() * half[1]).max(0.0);
+    let c = 1.0 / (1.0 + t * t).sqrt();
+    sd_rounded([(p[0] + t * p[1]) * c, p[1]], [hx * c, half[1]], radii)
+}
+
 /// `ramp`.
 fn ramp(d: f32, fade: f32) -> f32 {
-    if fade == 0.0 {
-        return clamp01(d + 0.5);
-    }
+    if fade == 0.0 { return clamp01(d + 0.5); }
     let x = clamp01(d / fade.abs());
     if fade < 0.0 { x } else { x * x * (3.0 - 2.0 * x) }
 }
 
 /// `ramp_stops`: matches `clip.wgsl`'s `ramp_stops`.
 fn ramp_stops(d: f32, fade: f32, ts: [f32; 4], ys: [f32; 4]) -> f32 {
-    if fade == 0.0 {
-        return clamp01(d + 0.5);
-    }
+    if fade == 0.0 { return clamp01(d + 0.5); }
     let w = fade.abs();
-    if d >= w {
-        return 1.0;
-    }
-    if d <= 0.0 {
-        return 0.0;
-    }
+    if d >= w { return 1.0; }
+    if d <= 0.0 { return 0.0; }
     let x = d / w;
     let (mut px, mut py) = (0.0f32, 0.0f32);
     for k in 0..4 {
@@ -110,18 +98,8 @@ impl Clip {
             let lo = (stops[0] + 0.5) as u32;
             let hi = (stops[1] + 0.5) as u32;
             (
-                [
-                    (lo & 0xFF) as f32 * (1.0 / 200.0),
-                    ((lo >> 16) & 0xFF) as f32 * (1.0 / 200.0),
-                    ((hi >> 8) & 0xFF) as f32 * (1.0 / 200.0),
-                    1.0,
-                ],
-                [
-                    ((lo >> 8) & 0xFF) as f32 * (1.0 / 200.0),
-                    (hi & 0xFF) as f32 * (1.0 / 200.0),
-                    ((hi >> 16) & 0xFF) as f32 * (1.0 / 200.0),
-                    1.0,
-                ],
+                [(lo & 0xFF) as f32 * (1.0 / 200.0), ((lo >> 16) & 0xFF) as f32 * (1.0 / 200.0), ((hi >> 8) & 0xFF) as f32 * (1.0 / 200.0), 1.0],
+                [((lo >> 8) & 0xFF) as f32 * (1.0 / 200.0), (hi & 0xFF) as f32 * (1.0 / 200.0), ((hi >> 16) & 0xFF) as f32 * (1.0 / 200.0), 1.0],
             )
         } else {
             ([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0])
@@ -142,6 +120,7 @@ impl Clip {
         let c = self.rect;
         let hard = [p[0] - c[0], p[1] - c[1], c[2] - p[0], c[3] - p[1]];
         let mut alpha = 1.0;
+        #[allow(clippy::needless_range_loop, reason = "one index reads four parallel edge channels together")]
         for edge in 0..4 {
             let (f, o, is_stops) = (self.fade[edge], self.offset[edge], self.is_stops[edge]);
             let a = if o >= 1.0 {
@@ -167,9 +146,7 @@ impl Clip {
     /// How far in from each edge (`[left, top, right, bottom]`) the clip is whole: a hard edge
     /// half a pixel, a soft one its whole fade.
     pub(super) fn inset(&self) -> [f32; 4] {
-        std::array::from_fn(|e| {
-            if self.offset[e] >= 1.0 || self.fade[e] == 0.0 { 0.5 } else { self.fade[e].abs().max(0.5) }
-        })
+        std::array::from_fn(|e| if self.offset[e] >= 1.0 || self.fade[e] == 0.0 { 0.5 } else { self.fade[e].abs().max(0.5) })
     }
 }
 
@@ -179,18 +156,10 @@ fn gaussian(x: f32, sigma: f32) -> f32 {
 
 fn erf(x: f32) -> f32 {
     let [a1, a2, a3] = shader_consts::ERF_POLY;
-    let s = if x > 0.0 {
-        1.0
-    } else if x < 0.0 {
-        -1.0
-    } else {
-        0.0
-    };
+    let s = if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
     let a = x.abs();
     // From 5.5 on, `s / r⁴` is under half an ulp of 1: the result is `s` exactly.
-    if a >= 5.5 {
-        return s;
-    }
+    if a >= 5.5 { return s; }
     let r = 1.0 + (a1 + (a2 + a3 * (a * a)) * a) * a;
     let r = r * r;
     s - s / (r * r)
@@ -224,9 +193,7 @@ fn shadow(p: [f32; 2], half: [f32; 2], sigma: f32, radii: [f32; 4]) -> f32 {
         return SHADOW_INSIDE;
     }
     let (lo, hi) = (p[1] - half[1], p[1] + half[1]);
-    if !(lo <= hi) || !lo.is_finite() || !hi.is_finite() {
-        return 0.0;
-    }
+    if lo > hi || !lo.is_finite() || !hi.is_finite() { return 0.0; }
     let start = (-shader_consts::SHADOW_WINDOW_SIGMA * sigma).clamp(lo, hi);
     let end = (shader_consts::SHADOW_WINDOW_SIGMA * sigma).clamp(lo, hi);
     let step = (end - start) / shader_consts::SHADOW_SAMPLES as f32;
@@ -287,12 +254,8 @@ impl ShadowRow {
 
     /// The erf sum at `x` (from the shadow's centre), outside the interior.
     pub(super) fn sum(&self, x: f32) -> f32 {
-        if self.step == 0.0 {
-            return 0.0;
-        }
-        if x.abs() <= self.mid.0 {
-            return self.mid.1;
-        }
+        if self.step == 0.0 { return 0.0; }
+        if x.abs() <= self.mid.0 { return self.mid.1; }
         let mut v = 0.0;
         for &(left, right, g) in &self.samples {
             let sx = (0.5 + 0.5 * erf((x + left) * self.k)) - (0.5 + 0.5 * erf((x - right) * self.k));
@@ -309,18 +272,8 @@ pub(super) fn shadow_row(i: &Instance, py: f32) -> ShadowRow {
     let radii = shadow_radii(i, half);
     let corner = radii[0].max(radii[1]).max(radii[2]).max(radii[3]);
     let (lo, hi) = (y - half[1], y + half[1]);
-    if !(lo <= hi) || !lo.is_finite() || !hi.is_finite() {
-        return ShadowRow {
-            y,
-            py,
-            samples: [(0.0, 0.0, 0.0); shader_consts::SHADOW_SAMPLES],
-            step: 0.0,
-            half: [0.0, 0.0],
-            sigma,
-            corner: 0.0,
-            k: 0.0,
-            mid: (-1.0, 0.0),
-        };
+    if lo > hi || !lo.is_finite() || !hi.is_finite() {
+        return ShadowRow { y, py, samples: [(0.0, 0.0, 0.0); shader_consts::SHADOW_SAMPLES], step: 0.0, half: [0.0, 0.0], sigma, corner: 0.0, k: 0.0, mid: (-1.0, 0.0) };
     }
     let start = (-shader_consts::SHADOW_WINDOW_SIGMA * sigma).clamp(lo, hi);
     let end = (shader_consts::SHADOW_WINDOW_SIGMA * sigma).clamp(lo, hi);
@@ -341,13 +294,12 @@ pub(super) fn shadow_row(i: &Instance, py: f32) -> ShadowRow {
     // `erf` is exactly ±1 from 5.5 out; `(x + left) * k` and `(x - right) * k` must reach it for every sample.
     let reach = samples.iter().map(|s| s.0.min(s.1)).fold(f32::INFINITY, f32::min) - 5.5 / k;
     let mut v = 0.0;
-    for &(_, _, g) in &samples {
-        v += 1.0 * g * step;
-    }
+    for &(_, _, g) in &samples { v += 1.0 * g * step; }
     // Shrunk by a part in a million, so rounding in `x ± reach` can't land a pixel short of 5.5.
     let mid = (reach - reach.abs() * 1e-6 - 1e-3, v);
     ShadowRow { y, py, samples, step, half, sigma, corner, k, mid }
 }
+
 
 /// `KIND_SHADOW`'s colour at `px` given its blur `cov` there: cut by its hole, if it has one.
 pub(super) fn shadow_cov(i: &Instance, row: &ShadowRow, px: f32, mut cov: f32) -> [f32; 4] {
@@ -365,14 +317,10 @@ fn segment(p: [f32; 2], a: [f32; 2], b: [f32; 2], hw: f32, round: bool) -> f32 {
     let weight = (hw * 2.0).min(1.0);
     let ab = [b[0] - a[0], b[1] - a[1]];
     let len = (ab[0] * ab[0] + ab[1] * ab[1]).sqrt();
-    if !len.is_finite() {
-        return 0.0;
-    }
+    if !len.is_finite() { return 0.0; }
     let ap = [p[0] - a[0], p[1] - a[1]];
     let d = if len < shader_consts::SEGMENT_MIN_LEN {
-        if !round {
-            return 0.0;
-        }
+        if !round { return 0.0; }
         (ap[0] * ap[0] + ap[1] * ap[1]).sqrt() - w
     } else {
         let dir = [ab[0] / len, ab[1] / len];
@@ -411,11 +359,8 @@ fn owns(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> bool {
 fn soft(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
     let d = edge(p, a, b, c);
     let e = [b[0] - a[0], b[1] - a[1]];
-    let t =
-        ((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(shader_consts::EDGE_EPSILON);
-    if !(0.0..=1.0).contains(&t) {
-        return if d >= 0.0 { 1.0 } else { 0.0 };
-    }
+    let t = ((p[0] - a[0]) * e[0] + (p[1] - a[1]) * e[1]) / (e[0] * e[0] + e[1] * e[1]).max(shader_consts::EDGE_EPSILON);
+    if !(0.0..=1.0).contains(&t) { return if d >= 0.0 { 1.0 } else { 0.0 }; }
     clamp01(d + 0.5)
 }
 
@@ -427,11 +372,7 @@ fn triangle(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2], aa: u32) -> f32 
         (shader_consts::TRIANGLE_AA_BC, (b, c, a)),
         (shader_consts::TRIANGLE_AA_CA, (c, a, b)),
     ] {
-        if aa & bit != 0 {
-            cov *= soft(p, u, v, w);
-        } else if !owns(p, u, v, w) {
-            return 0.0;
-        }
+        if aa & bit != 0 { cov *= soft(p, u, v, w); } else if !owns(p, u, v, w) { return 0.0; }
     }
     cov
 }
@@ -458,41 +399,17 @@ fn ring_arc(p: [f32; 2], size: [f32; 2], radii: [f32; 4], bw: f32) -> (f32, f32)
     let s = if p[0] > half[0] {
         if p[1] > half[1] {
             let v = [p[0] - (size[0] - e[2]), p[1] - (size[1] - e[2])];
-            if v[0] > 0.0 && v[1] > 0.0 {
-                s_br + v[1].atan2(v[0]) * rc[2]
-            } else if size[0] - p[0] < size[1] - p[1] {
-                right
-            } else {
-                bottom
-            }
+            if v[0] > 0.0 && v[1] > 0.0 { s_br + v[1].atan2(v[0]) * rc[2] } else if size[0] - p[0] < size[1] - p[1] { right } else { bottom }
         } else {
             let v = [p[0] - (size[0] - e[1]), p[1] - e[1]];
-            if v[0] > 0.0 && v[1] < 0.0 {
-                s_tr + v[0].atan2(-v[1]) * rc[1]
-            } else if size[0] - p[0] < p[1] {
-                right
-            } else {
-                top
-            }
+            if v[0] > 0.0 && v[1] < 0.0 { s_tr + v[0].atan2(-v[1]) * rc[1] } else if size[0] - p[0] < p[1] { right } else { top }
         }
     } else if p[1] > half[1] {
         let v = [p[0] - e[3], p[1] - (size[1] - e[3])];
-        if v[0] < 0.0 && v[1] > 0.0 {
-            s_bl + (-v[0]).atan2(v[1]) * rc[3]
-        } else if p[0] < size[1] - p[1] {
-            left
-        } else {
-            bottom
-        }
+        if v[0] < 0.0 && v[1] > 0.0 { s_bl + (-v[0]).atan2(v[1]) * rc[3] } else if p[0] < size[1] - p[1] { left } else { bottom }
     } else {
         let v = [p[0] - e[0], p[1] - e[0]];
-        if v[0] < 0.0 && v[1] < 0.0 {
-            s_tl + (-v[1]).atan2(-v[0]) * rc[0]
-        } else if p[0] < p[1] {
-            left
-        } else {
-            top
-        }
+        if v[0] < 0.0 && v[1] < 0.0 { s_tl + (-v[1]).atan2(-v[0]) * rc[0] } else if p[0] < p[1] { left } else { top }
     };
     (s, s_tl + arc[0])
 }
@@ -510,16 +427,7 @@ fn dash_cov(s: f32, total: f32, d: [f32; 3]) -> f32 {
 
 /// `border_over`.
 #[allow(clippy::too_many_arguments)]
-fn border_over(
-    fill: [f32; 4],
-    edge: [f32; 4],
-    d: f32,
-    inner_d: f32,
-    soft: f32,
-    bw: f32,
-    opacity: f32,
-    shrink: bool,
-) -> [f32; 4] {
+fn border_over(fill: [f32; 4], edge: [f32; 4], d: f32, inner_d: f32, soft: f32, bw: f32, opacity: f32, shrink: bool) -> [f32; 4] {
     let cov = clamp01(0.5 - d / (soft * 2.0));
     let ring = (cov - clamp01(0.5 - inner_d / (soft * 2.0))).max(0.0);
     let hide = clamp01(edge[3] / opacity.clamp(shader_consts::OPACITY_EPSILON, 1.0));
@@ -531,13 +439,7 @@ fn border_over(
 
 /// `box_cov`.
 fn box_cov(p: [f32; 2], half: [f32; 2], radii: [f32; 4]) -> f32 {
-    let r = if p[0] > 0.0 {
-        if p[1] > 0.0 { radii[2] } else { radii[1] }
-    } else if p[1] > 0.0 {
-        radii[3]
-    } else {
-        radii[0]
-    };
+    let r = if p[0] > 0.0 { if p[1] > 0.0 { radii[2] } else { radii[1] } } else if p[1] > 0.0 { radii[3] } else { radii[0] };
     if r == 0.0 {
         let e = |a: usize| clamp01(half[a].min(p[a] + 0.5) - (-half[a]).max(p[a] - 0.5));
         return e(0) * e(1);
@@ -555,9 +457,14 @@ pub(super) fn sides_inner(i: &Instance, center: [f32; 2], half: [f32; 2]) -> ([f
     (ic, ih, std::array::from_fn(|n| (r[n].abs() - cut[n]).max(0.0).copysign(r[n])))
 }
 
+/// Whether a `KIND_RECT` carries a horizontal box slant (`uv = [tan, 0, 0, -1]`).
+pub(super) fn is_slanted(i: &Instance) -> bool {
+    i.uv[2] == 0.0 && i.uv[3] < 0.0
+}
+
 /// Whether a `KIND_RECT` border has per-side widths.
 pub(super) fn has_sides(i: &Instance) -> bool {
-    i.uv[2] >= 0.0 && i.uv != [0.0; 4]
+    !is_slanted(i) && i.uv[2] >= 0.0 && i.uv != [0.0; 4]
 }
 
 /// The colour (premultiplied, before the clip) of one of the box kinds (`KIND_RECT`,
@@ -571,11 +478,10 @@ pub(super) fn boxes(i: &Instance, kind: Kind, p: [f32; 2]) -> [f32; 4] {
     let t_y = || clamp01((p[1] - i.rect[1]) / i.rect[3].max(1.0));
     match kind {
         Kind::Rect => {
-            let d = sd_rounded(q, half, i.radii);
+            let slanted = is_slanted(i);
+            let d = if slanted { sd_slanted(q, half, i.radii, i.uv[0]) } else { sd_rounded(q, half, i.radii) };
             let bw = i.params[0];
-            if bw <= 0.0 {
-                return scale4(i.fill, clamp01(0.5 - d / (soft * 2.0)));
-            }
+            if bw <= 0.0 { return scale4(i.fill, clamp01(0.5 - d / (soft * 2.0))); }
             let sides = has_sides(i);
             let inner_d = if sides {
                 let (ic, ih, ir) = sides_inner(i, center, half);
@@ -583,7 +489,7 @@ pub(super) fn boxes(i: &Instance, kind: Kind, p: [f32; 2]) -> [f32; 4] {
             } else {
                 d + bw
             };
-            border_over(i.fill, i.border, d, inner_d, soft, bw, i.params[3], !sides && i.radii != [0.0; 4])
+            border_over(i.fill, i.border, d, inner_d, soft, bw, i.params[3], !sides && (slanted || i.radii != [0.0; 4]))
         }
         Kind::Shadow => {
             let sigma = i.params[2].max(shader_consts::SHADOW_MIN_SIGMA);
@@ -617,26 +523,8 @@ pub(super) fn boxes(i: &Instance, kind: Kind, p: [f32; 2]) -> [f32; 4] {
                 scale4(mix4(i.fill, i.uv, t), clamp01(0.5 - d / (soft * 2.0)))
             }
         }
-        Kind::Segment => scale4(
-            i.fill,
-            segment(
-                p,
-                [i.radii[0], i.radii[1]],
-                [i.radii[2], i.radii[3]],
-                i.params[0],
-                i.params[2] > shader_consts::FLAG_ON_THRESHOLD,
-            ),
-        ),
-        Kind::Triangle => scale4(
-            i.fill,
-            triangle(
-                p,
-                [i.radii[0], i.radii[1]],
-                [i.radii[2], i.radii[3]],
-                [i.uv[0], i.uv[1]],
-                (i.params[0] + 0.5) as u32,
-            ),
-        ),
+        Kind::Segment => scale4(i.fill, segment(p, [i.radii[0], i.radii[1]], [i.radii[2], i.radii[3]], i.params[0], i.params[2] > shader_consts::FLAG_ON_THRESHOLD)),
+        Kind::Triangle => scale4(i.fill, triangle(p, [i.radii[0], i.radii[1]], [i.radii[2], i.radii[3]], [i.uv[0], i.uv[1]], (i.params[0] + 0.5) as u32)),
         Kind::Dashed => {
             let d = sd_rounded(q, half, i.radii);
             let bw = i.params[0];
@@ -649,33 +537,43 @@ pub(super) fn boxes(i: &Instance, kind: Kind, p: [f32; 2]) -> [f32; 4] {
     }
 }
 
-/// `KIND_RADIAL` at `p`: a radial or angled linear stop segment. `inside` says `p` is where the
+/// `KIND_RADIAL` at `p`: a radial, conic or angled linear stop segment. `inside` says `p` is where the
 /// rounded rect covers the pixel whole, so its distance needn't be taken (its coverage is 1).
 pub(super) fn radial(i: &Instance, p: [f32; 2], inside: bool) -> [f32; 4] {
     let half = [i.rect[2] * 0.5, i.rect[3] * 0.5];
     let q = [p[0] - (i.rect[0] + half[0]), p[1] - (i.rect[1] + half[1])];
     let soft = i.params[2].max(shader_consts::SOFT_MIN);
     let (t0_raw, t1_raw) = (i.params[0], i.params[3]);
-    let (lower_open, upper_open) =
-        (t0_raw >= shader_consts::RADIAL_OPEN_THRESHOLD, t1_raw >= shader_consts::RADIAL_OPEN_THRESHOLD);
+    let (lower_open, upper_open) = (
+        t0_raw >= shader_consts::RADIAL_OPEN_THRESHOLD,
+        t1_raw >= shader_consts::RADIAL_OPEN_THRESHOLD,
+    );
     let t0 = if lower_open { t0_raw - shader_consts::RADIAL_OPEN_OFFSET } else { t0_raw };
     let t1 = if upper_open { t1_raw - shader_consts::RADIAL_OPEN_OFFSET } else { t1_raw };
     let t = if i.uv[2] > 0.0 {
         let (dx, dy) = ((p[0] - i.rect[0] - i.uv[0]) / i.uv[2], (p[1] - i.rect[1] - i.uv[1]) / i.uv[3]);
         (dx * dx + dy * dy).sqrt()
+    } else if i.uv[2] < 0.0 {
+        let (dx, dy) = (p[0] - i.rect[0] - i.uv[0], p[1] - i.rect[1] - i.uv[1]);
+        let a = if dx != 0.0 || dy != 0.0 { dx.atan2(-dy) } else { 0.0 } - i.uv[3];
+        let turn = a * (1.0 / std::f32::consts::TAU);
+        turn - turn.floor()
     } else {
         0.5 + (q[0] * i.uv[0] + q[1] * i.uv[1])
     };
     // Outside its stops a segment draws nothing, whatever its coverage: decided first.
-    if (lower_open && t < t0) || (upper_open && t >= t1) {
-        return [0.0; 4];
-    }
-    let cov = if inside { 1.0 } else { clamp01(0.5 - sd_rounded(q, half, i.radii) / (soft * 2.0)) };
-    let u = if t1 <= t0 + shader_consts::RADIAL_STOP_EPSILON {
-        if t >= t0 { 1.0 } else { 0.0 }
+    if (lower_open && t < t0) || (upper_open && t >= t1) { return [0.0; 4]; }
+    let cov = if inside {
+        1.0
     } else {
-        clamp01((t - t0) / (t1 - t0))
+        let d = if i.uv[2] == 0.0 && i.uv[3] != 0.0 {
+            sd_slanted(q, half, i.radii, i.uv[3])
+        } else {
+            sd_rounded(q, half, i.radii)
+        };
+        clamp01(0.5 - d / (soft * 2.0))
     };
+    let u = if t1 <= t0 + shader_consts::RADIAL_STOP_EPSILON { if t >= t0 { 1.0 } else { 0.0 } } else { clamp01((t - t0) / (t1 - t0)) };
     scale4(mix4(i.fill, i.border, u), cov)
 }
 
@@ -683,47 +581,48 @@ pub(super) fn radial(i: &Instance, p: [f32; 2], inside: bool) -> [f32; 4] {
 /// segment's open stops: `t` is linear along the row, so both ends on one side means every
 /// pixel between is.
 pub(super) fn linear_row_outside(i: &Instance, py: f32, x0: f32, x1: f32) -> bool {
-    if i.uv[2] > 0.0 {
-        return false;
-    }
+    if i.uv[2] != 0.0 { return false; }
     let (cx, cy) = (i.rect[0] + i.rect[2] * 0.5, i.rect[1] + i.rect[3] * 0.5);
     let t = |px: f32| 0.5 + ((px - cx) * i.uv[0] + (py - cy) * i.uv[1]);
     let (ta, tb) = (t(x0), t(x1));
     let (t0_raw, t1_raw) = (i.params[0], i.params[3]);
     let (thr, off) = (shader_consts::RADIAL_OPEN_THRESHOLD, shader_consts::RADIAL_OPEN_OFFSET);
-    (t0_raw >= thr && ta < t0_raw - off && tb < t0_raw - off)
-        || (t1_raw >= thr && ta >= t1_raw - off && tb >= t1_raw - off)
+    (t0_raw >= thr && ta < t0_raw - off && tb < t0_raw - off) || (t1_raw >= thr && ta >= t1_raw - off && tb >= t1_raw - off)
 }
 
 /// `image_texel` in an sRGB-blending frame: one texel of an `Rgba8UnormSrgb` image page,
-/// premultiplied in sRGB encoding. The page holds straight alpha unless `premultiplied`.
-pub(super) fn image_texel(page: &super::Image<'_>, t: [i32; 2], premultiplied: bool) -> [f32; 4] {
-    if t[0] < 0 || t[1] < 0 || t[0] as u32 >= page.width {
-        return [0.0; 4];
-    }
+/// premultiplied in sRGB encoding. The page holds straight alpha unless `premultiplied`. When
+/// `display_p3` is set, converts linear Display P3 to linear sRGB and clamps to `[0, 1]` before
+/// sRGB encoding, matching `shader.wgsl`'s `g.flags.x > 0.5` path.
+pub(super) fn image_texel(page: &super::Image<'_>, t: [i32; 2], premultiplied: bool, display_p3: bool) -> [f32; 4] {
+    if t[0] < 0 || t[1] < 0 || t[0] as u32 >= page.width { return [0.0; 4]; }
     let Some(at) = (t[1] as usize)
         .checked_mul(page.width as usize)
         .and_then(|row| row.checked_add(t[0] as usize))
         .and_then(|px| px.checked_mul(4))
-    else {
-        return [0.0; 4];
-    };
+    else { return [0.0; 4] };
     let Some(c) = page.data.get(at..at + 4) else { return [0.0; 4] };
     let a = c[3] as f32 / 255.0;
-    if a <= 0.0 {
-        return [0.0; 4];
-    }
+    if a <= 0.0 { return [0.0; 4]; }
     let (decoded, round_trip) = srgb_tables();
+    if display_p3 {
+        let lin = if premultiplied && c[3] != 255 {
+            [decoded[c[0] as usize] / a, decoded[c[1] as usize] / a, decoded[c[2] as usize] / a]
+        } else {
+            [decoded[c[0] as usize], decoded[c[1] as usize], decoded[c[2] as usize]]
+        };
+        let [r, g, b] = crate::color::linear_p3_to_srgb(lin);
+        let enc = |v: f32| crate::color::srgb_encode(v.clamp(0.0, 1.0)) * a;
+        return [enc(r), enc(g), enc(b), a];
+    }
     if !premultiplied {
         // The texture decodes sRGB to linear and the shader encodes it back: a round trip per
         // byte value, taken from a table.
         return [round_trip[c[0] as usize] * a, round_trip[c[1] as usize] * a, round_trip[c[2] as usize] * a, a];
     }
     // Opaque, the texel divides by exactly 1: the round trip again.
-    if c[3] == 255 {
-        return [round_trip[c[0] as usize], round_trip[c[1] as usize], round_trip[c[2] as usize], 1.0];
-    }
-    let e = |v: u8| crate::color::srgb_encode(decoded[v as usize] / a) * a;
+    if c[3] == 255 { return [round_trip[c[0] as usize], round_trip[c[1] as usize], round_trip[c[2] as usize], 1.0]; }
+    let e = |v: u8| crate::color::srgb_encode((decoded[v as usize] / a).clamp(0.0, 1.0)) * a;
     [e(c[0]), e(c[1]), e(c[2]), a]
 }
 
@@ -741,20 +640,14 @@ fn srgb_tables() -> &'static ([f32; 256], [f32; 256]) {
 fn wrap_texel(k: i32, n: i32, mode: u32) -> i32 {
     if mode == shader_consts::IMAGE_WRAP_REPEAT {
         let mut m = k % n;
-        if m < 0 {
-            m += n;
-        }
+        if m < 0 { m += n; }
         return m;
     }
     if mode == shader_consts::IMAGE_WRAP_MIRROR {
         let p = 2 * n;
         let mut m = k % p;
-        if m < 0 {
-            m += p;
-        }
-        if m >= n {
-            return p - 1 - m;
-        }
+        if m < 0 { m += p; }
+        if m >= n { return p - 1 - m; }
         return m;
     }
     k.clamp(0, n - 1)
@@ -764,12 +657,9 @@ fn wrap_texel(k: i32, n: i32, mode: u32) -> i32 {
 /// clamped to the image's own texels or wrapped (`Extend`, `Repeat`, `Mirror`) against `i.border`.
 pub(super) fn image(i: &Instance, page: &super::Image<'_>, p: [f32; 2]) -> [f32; 4] {
     if !(i.rect[2] > 0.0 && i.rect[3] > 0.0 && i.uv[2] > 0.0 && i.uv[3] > 0.0)
-        || !i.rect[2].is_finite()
-        || !i.rect[3].is_finite()
-        || !i.uv[0].is_finite()
-        || !i.uv[1].is_finite()
-        || !i.uv[2].is_finite()
-        || !i.uv[3].is_finite()
+        || !i.rect[2].is_finite() || !i.rect[3].is_finite()
+        || !i.uv[0].is_finite() || !i.uv[1].is_finite()
+        || !i.uv[2].is_finite() || !i.uv[3].is_finite()
     {
         return [0.0; 4];
     }
@@ -786,18 +676,17 @@ pub(super) fn image(i: &Instance, page: &super::Image<'_>, p: [f32; 2]) -> [f32;
     let pm = (flags & shader_consts::IMAGE_FLAG_PREMULTIPLIED) != 0;
     let tinted = (flags & shader_consts::IMAGE_FLAG_TINT) != 0;
     let nearest = (flags & shader_consts::IMAGE_FLAG_NEAREST) != 0;
+    let display_p3 = (flags & shader_consts::IMAGE_FLAG_DISPLAY_P3) != 0;
     let wrap = if i.params[3].is_finite() { (i.params[3].max(0.0) + 0.5) as u32 } else { 0 };
     let c = if wrap <= 1 {
         let uv_pos = [(p[0] - i.rect[0]) * i.uv[2] / i.rect[2], (p[1] - i.rect[1]) * i.uv[3] / i.rect[3]];
-        if !uv_pos[0].is_finite() || !uv_pos[1].is_finite() {
-            return [0.0; 4];
-        }
+        if !uv_pos[0].is_finite() || !uv_pos[1].is_finite() { return [0.0; 4]; }
         if nearest {
             let t = [
                 lo[0].saturating_add(uv_pos[0].floor() as i32).clamp(lo[0], hi[0]),
                 lo[1].saturating_add(uv_pos[1].floor() as i32).clamp(lo[1], hi[1]),
             ];
-            image_texel(page, t, pm)
+            image_texel(page, t, pm, display_p3)
         } else {
             let local = [uv_pos[0] - 0.5, uv_pos[1] - 0.5];
             let base = [local[0].floor(), local[1].floor()];
@@ -806,16 +695,14 @@ pub(super) fn image(i: &Instance, page: &super::Image<'_>, p: [f32; 2]) -> [f32;
             let by = lo[1].saturating_add(base[1] as i32);
             let t0 = [bx.clamp(lo[0], hi[0]), by.clamp(lo[1], hi[1])];
             let t1 = [bx.saturating_add(1).clamp(lo[0], hi[0]), by.saturating_add(1).clamp(lo[1], hi[1])];
-            let top = mix4(image_texel(page, t0, pm), image_texel(page, [t1[0], t0[1]], pm), f[0]);
-            let bottom = mix4(image_texel(page, [t0[0], t1[1]], pm), image_texel(page, t1, pm), f[0]);
+            let top = mix4(image_texel(page, t0, pm, display_p3), image_texel(page, [t1[0], t0[1]], pm, display_p3), f[0]);
+            let bottom = mix4(image_texel(page, [t0[0], t1[1]], pm, display_p3), image_texel(page, t1, pm, display_p3), f[0]);
             mix4(top, bottom, f[1])
         }
     } else if i.border[2] > 0.0 && i.border[3] > 0.0 && i.border.iter().all(|v| v.is_finite()) {
         let dim = [hi[0] - lo[0] + 1, hi[1] - lo[1] + 1];
         let mut uv_pos = [(p[0] - i.border[0]) * i.uv[2] / i.border[2], (p[1] - i.border[1]) * i.uv[3] / i.border[3]];
-        if !uv_pos[0].is_finite() || !uv_pos[1].is_finite() {
-            return [0.0; 4];
-        }
+        if !uv_pos[0].is_finite() || !uv_pos[1].is_finite() { return [0.0; 4]; }
         if wrap == shader_consts::IMAGE_WRAP_EXTEND {
             uv_pos[0] = uv_pos[0].clamp(-1.0, dim[0] as f32 + 1.0);
             uv_pos[1] = uv_pos[1].clamp(-1.0, dim[1] as f32 + 1.0);
@@ -833,7 +720,7 @@ pub(super) fn image(i: &Instance, page: &super::Image<'_>, p: [f32; 2]) -> [f32;
             let bx = uv_pos[0].floor() as i32;
             let by = uv_pos[1].floor() as i32;
             let t = [lo[0] + wrap_texel(bx, dim[0], wrap), lo[1] + wrap_texel(by, dim[1], wrap)];
-            image_texel(page, t, pm)
+            image_texel(page, t, pm, display_p3)
         } else {
             let local = [uv_pos[0] - 0.5, uv_pos[1] - 0.5];
             let base = [local[0].floor(), local[1].floor()];
@@ -844,15 +731,19 @@ pub(super) fn image(i: &Instance, page: &super::Image<'_>, p: [f32; 2]) -> [f32;
             let ty0 = lo[1] + wrap_texel(by, dim[1], wrap);
             let tx1 = lo[0] + wrap_texel(bx.saturating_add(1), dim[0], wrap);
             let ty1 = lo[1] + wrap_texel(by.saturating_add(1), dim[1], wrap);
-            let top = mix4(image_texel(page, [tx0, ty0], pm), image_texel(page, [tx1, ty0], pm), f[0]);
-            let bottom = mix4(image_texel(page, [tx0, ty1], pm), image_texel(page, [tx1, ty1], pm), f[0]);
+            let top = mix4(image_texel(page, [tx0, ty0], pm, display_p3), image_texel(page, [tx1, ty0], pm, display_p3), f[0]);
+            let bottom = mix4(image_texel(page, [tx0, ty1], pm, display_p3), image_texel(page, [tx1, ty1], pm, display_p3), f[0]);
             mix4(top, bottom, f[1])
         }
     } else {
         [0.0; 4]
     };
     let cov = clamp01(0.5 - d);
-    if tinted { scale4(i.fill, c[3] * cov) } else { scale4(c, i.fill[3] * cov) }
+    if tinted {
+        scale4(i.fill, c[3] * cov)
+    } else {
+        scale4(c, i.fill[3] * cov)
+    }
 }
 
 #[cfg(test)]

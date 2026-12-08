@@ -28,12 +28,8 @@ fn draw<S: 'static>(gpu: &Gpu, renderer: &mut Renderer, rt: &mut Runtime<S>, siz
     renderer.draw_with(&mut encoder, &target.view, [0.0; 4], &mut |_, s: &EffectSite<'_>| {
         let mut open = Vec::new();
         for i in &instances[..s.index as usize] {
-            if i.params[1] == KIND_LAYER {
-                open.push(*i);
-            }
-            if i.params[1] == KIND_LAYER_END {
-                open.pop();
-            }
+            if i.params[1] == KIND_LAYER { open.push(*i); }
+            if i.params[1] == KIND_LAYER_END { open.pop(); }
         }
         seen.push(Seen {
             mark: s.mark,
@@ -75,10 +71,7 @@ fn snapped(a: [f32; 4], b: [f32; 4], what: &str) {
 const ID: f32 = f32::from_bits(0xDEAD_BEEF);
 const NAN: f32 = f32::from_bits(0x7FC0_1234);
 
-struct Pair {
-    version: u32,
-    other: u32,
-}
+struct Pair { version: u32, other: u32 }
 
 fn pair_slots(version: u32) -> El {
     el().size(96.0, 40.0)
@@ -104,8 +97,7 @@ fn sibling_slots_each_hand_the_hook_their_own_mark_and_payload() {
         let marks: Vec<u32> = seen.iter().map(|s| s.mark).collect();
         assert_eq!(marks, [7, 70_000, 7, 70_000], "painter order, in and out of a memo under .cache()");
         for (k, s) in seen.iter().enumerate() {
-            let want =
-                if s.mark == 7 { [1.0, 2.0, 3.0, if k < 2 { 0.0 } else { version }] } else { [ID, -0.5, NAN, 0.0] };
+            let want = if s.mark == 7 { [1.0, 2.0, 3.0, if k < 2 { 0.0 } else { version }] } else { [ID, -0.5, NAN, 0.0] };
             assert_eq!(bits(s.data), bits(want), "slot {k} payload, bit for bit");
             assert!(!s.in_layer && s.opacity == 1.0, "slot {k}: {s:?}");
         }
@@ -121,20 +113,13 @@ fn sibling_slots_each_hand_the_hook_their_own_mark_and_payload() {
     check(&draw(&gpu, &mut renderer, &mut rt, (96, 96)), 5.0);
 }
 
-struct Pages {
-    page: u32,
-    phase: f32,
-}
+struct Pages { page: u32, phase: f32 }
 
 fn pages(s: &Pages, _: &mut Cx<Pages>) -> El {
-    let x = if s.page % 2 == 0 { 48.0 } else { 8.0 };
+    let x = if s.page.is_multiple_of(2) { 48.0 } else { 8.0 };
     el().size(96.0, 96.0).child(
-        effect(100 + s.page)
-            .key(format!("hud{}", s.page))
-            .absolute(x, 8.0)
-            .size(32.0, 32.0)
-            .effect_data([s.page as f32, s.phase, 0.0, 0.0])
-            .transition(Transition::opacity()),
+        effect(100 + s.page).key(format!("hud{}", s.page)).absolute(x, 8.0).size(32.0, 32.0)
+            .effect_data([s.page as f32, s.phase, 0.0, 0.0]).transition(Transition::opacity()),
     )
 }
 
@@ -162,10 +147,7 @@ fn an_exiting_slot_keeps_its_mark_and_payload_while_its_replacement_enters() {
         both += 1;
         assert_eq!(old.data, [1.0, 0.25, 0.0, 0.0], "frame {frame}: the exiting slot keeps the payload it left with");
         assert!(find(&rt, "hud1").exiting, "frame {frame}");
-        assert!(
-            old.in_layer && old.opacity < 1.0,
-            "frame {frame}: the exit fade applies through the slot's layer: {old:?}"
-        );
+        assert!(old.in_layer && old.opacity < 1.0, "frame {frame}: the exit fade applies through the slot's layer: {old:?}");
         assert!((old.opacity - find(&rt, "hud1").opacity).abs() < 1e-4, "frame {frame}: at the presented opacity");
         assert_eq!(old.rect, [8.0, 8.0, 32.0, 32.0], "frame {frame}: where it was");
         assert_eq!(new.rect, [48.0, 8.0, 32.0, 32.0], "frame {frame}: beside it");
@@ -179,31 +161,18 @@ fn an_exiting_slot_keeps_its_mark_and_payload_while_its_replacement_enters() {
     assert!(!seen[0].in_layer && seen[0].opacity == 1.0);
 }
 
-struct Moves {
-    extra: bool,
-}
+struct Moves { extra: bool }
 
 fn moves(s: &Moves, _: &mut Cx<Moves>) -> El {
-    let mut root = el()
-        .size(160.0, 160.0)
+    let mut root = el().size(160.0, 160.0)
         .child(effect(1).key("scaled").absolute(8.0, 8.0).size(16.0, 16.0).scale(1.5))
         .child(effect(2).key("offset").absolute(40.0, 8.0).size(16.0, 16.0).offset(5.0, 3.0))
         .child(effect(3).key("rotated").absolute(8.0, 40.0).size(16.0, 16.0).rotate(0.5))
-        .child(
-            el().key("parent")
-                .absolute(40.0, 40.0)
-                .size(32.0, 32.0)
-                .scale(2.0)
-                .child(effect(4).key("child").absolute(8.0, 8.0).size(8.0, 8.0)),
-        );
+        .child(el().key("parent").absolute(40.0, 40.0).size(32.0, 32.0).scale(2.0)
+            .child(effect(4).key("child").absolute(8.0, 8.0).size(8.0, 8.0)));
     if s.extra {
-        root = root.child(
-            effect(5)
-                .key("moving")
-                .absolute(96.0, 96.0)
-                .size(32.0, 32.0)
-                .transition(Transition::scale(0.5).combined(Transition::offset(0.0, 24.0))),
-        );
+        root = root.child(effect(5).key("moving").absolute(96.0, 96.0).size(32.0, 32.0)
+            .transition(Transition::scale(0.5).combined(Transition::offset(0.0, 24.0))));
     }
     root
 }
@@ -266,9 +235,7 @@ fn slots_follow_scale_offset_and_transitions_and_turn_in_a_layer() {
         let e = find(&rt, "moving");
         assert!(e.exiting);
         presented(slot, &e, k, "exiting");
-        if e.scale < 0.999 {
-            exiting += 1;
-        }
+        if e.scale < 0.999 { exiting += 1; }
     }
     assert!(exiting >= 3, "the exit played over {exiting} frames");
 }

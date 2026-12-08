@@ -14,29 +14,13 @@ use rune::render::{Gpu, Offscreen, write_png};
 use rune_fx::*;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use ui::{TextAtlas, UiInst, UiRenderer, col};
+use ui::{col, TextAtlas, UiInst, UiRenderer};
 
 const W: f32 = 640.0;
 const H: f32 = 360.0;
 const S: f32 = 2.0;
 const FMT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const EFFECTS: [&str; 15] = [
-    "glow",
-    "pulse",
-    "electric",
-    "fire",
-    "motion",
-    "distort",
-    "extras",
-    "liquid-metal",
-    "plastic",
-    "mesh-gradient",
-    "dither",
-    "grain-gradient",
-    "fluted-glass",
-    "fills",
-    "fill-presets",
-];
+const EFFECTS: [&str; 15] = ["glow", "pulse", "electric", "fire", "motion", "distort", "extras", "liquid-metal", "plastic", "mesh-gradient", "dither", "grain-gradient", "fluted-glass", "fills", "fill-presets"];
 
 // ------------------------------------------------------------------ scene builder
 
@@ -71,19 +55,7 @@ const SRC_PAD: f32 = 4.0;
 
 impl<'a> B<'a> {
     fn new(atlas: &'a mut TextAtlas, t: f32, reduced: bool) -> B<'a> {
-        B {
-            atlas,
-            ui: vec![],
-            mask: vec![],
-            src: vec![],
-            src_rect: None,
-            layers: vec![],
-            slots: vec![],
-            ops: vec![],
-            target: Target::Main,
-            t,
-            reduced,
-        }
+        B { atlas, ui: vec![], mask: vec![], src: vec![], src_rect: None, layers: vec![], slots: vec![], ops: vec![], target: Target::Main, t, reduced }
     }
     fn push(&mut self, mut u: UiInst) {
         match self.target {
@@ -91,11 +63,11 @@ impl<'a> B<'a> {
                 u.vp = [W * S, H * S, 0.0, 0.0];
                 let i = self.ui.len();
                 self.ui.push(u);
-                if let Some(Op::Ui(r)) = self.ops.last_mut() {
-                    if r.end == i {
-                        r.end = i + 1;
-                        return;
-                    }
+                if let Some(Op::Ui(r)) = self.ops.last_mut()
+                    && r.end == i
+                {
+                    r.end = i + 1;
+                    return;
                 }
                 self.ops.push(Op::Ui(i..i + 1));
             }
@@ -182,14 +154,7 @@ impl<'a> B<'a> {
     fn lines(&mut self, x: f32, y: f32, w: f32, n: usize) {
         for i in 0..n {
             let ww = w * [1.0, 0.82, 0.6, 0.9][i % 4];
-            self.rect(
-                Rect::new(x, y + i as f32 * 14.0, ww, 6.0),
-                3.0,
-                col(0x262a33, 1.0),
-                col(0x262a33, 1.0),
-                [0.0; 4],
-                0.0,
-            );
+            self.rect(Rect::new(x, y + i as f32 * 14.0, ww, 6.0), 3.0, col(0x262a33, 1.0), col(0x262a33, 1.0), [0.0; 4], 0.0);
         }
     }
     fn button(&mut self, r: Rect, label: &str, top: u32, bottom: u32, text: u32) {
@@ -202,6 +167,7 @@ impl<'a> B<'a> {
         self.text(x, y, s, 11.0, 1, col(0x6b7280, 1.0));
     }
 }
+
 
 // ------------------------------------------------------------------ GPU
 
@@ -225,13 +191,7 @@ struct Ctx {
     h: u32,
 }
 
-fn tex(
-    device: &wgpu::Device,
-    w: u32,
-    h: u32,
-    format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
-) -> (wgpu::Texture, wgpu::TextureView) {
+fn tex(device: &wgpu::Device, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> (wgpu::Texture, wgpu::TextureView) {
     let t = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -246,22 +206,14 @@ fn tex(
     (t, v)
 }
 
-fn pass<'e>(
-    enc: &'e mut wgpu::CommandEncoder,
-    view: &'e wgpu::TextureView,
-    clear: Option<wgpu::Color>,
-    ts: Option<wgpu::RenderPassTimestampWrites<'e>>,
-) -> wgpu::RenderPass<'e> {
+fn pass<'e>(enc: &'e mut wgpu::CommandEncoder, view: &'e wgpu::TextureView, clear: Option<wgpu::Color>, ts: Option<wgpu::RenderPassTimestampWrites<'e>>) -> wgpu::RenderPass<'e> {
     enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations {
-                load: clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear),
-                store: wgpu::StoreOp::Store,
-            },
+            ops: wgpu::Operations { load: clear.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), store: wgpu::StoreOp::Store },
         })],
         depth_stencil_attachment: None,
         timestamp_writes: ts,
@@ -277,12 +229,9 @@ impl Ctx {
         eprintln!("adapter: {:?} timestamps={timestamps}", adapter.get_info().name);
         let ui = UiRenderer::new(&device, FMT);
         let fx = FxRenderer::new(&device, FMT, FxOptions { dither: false });
-        let u = wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
+        let u = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
         let (scene, scene_view) = tex(&device, w, h, FMT, u);
-        let (backdrop, backdrop_view) =
-            tex(&device, w, h, FMT, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
+        let (backdrop, backdrop_view) = tex(&device, w, h, FMT, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST);
         let out = Offscreen::with_format(&device, w, h, wgpu::TextureFormat::Rgba8Unorm);
         let pyramid = MaskPyramid::new(&device, w, h);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -292,12 +241,7 @@ impl Ctx {
         let resolve = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("resolve"),
             layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_full"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
@@ -305,11 +249,7 @@ impl Ctx {
                 module: &module,
                 entry_point: Some("fs_resolve"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
@@ -353,13 +293,7 @@ impl Ctx {
         if let Some(r) = src_rect {
             let sz = [((r.w + 2.0 * SRC_PAD) * S) as u32, ((r.h + 2.0 * SRC_PAD) * S) as u32];
             if self.src.as_ref().is_none_or(|s| s.2 != sz) {
-                let (t, v) = tex(
-                    &self.device,
-                    sz[0],
-                    sz[1],
-                    FMT,
-                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                );
+                let (t, v) = tex(&self.device, sz[0], sz[1], FMT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
                 self.src = Some((t, v, sz));
             }
         }
@@ -368,16 +302,9 @@ impl Ctx {
         if let Some(v) = src_view {
             sources.push(v);
         }
-        let frame = FxFrame {
-            viewport: [self.w, self.h],
-            scale: S,
-            layers: &layers,
-            backdrop: Some(&self.backdrop_view),
-            sources: &sources,
-        };
-        self.fx.prepare_with_slots(&self.device, &self.queue, &frame, &slots);
-
+        let frame = FxFrame { viewport: [self.w, self.h], scale: S, layers: &layers, backdrop: Some(&self.backdrop_view), sources: &sources };
         let mut enc = self.device.create_command_encoder(&Default::default());
+        self.fx.prepare_with_encoder(&self.device, &self.queue, &mut enc, &frame, &slots);
         if !mask.is_empty() {
             {
                 let mut p = pass(&mut enc, &self.pyramid.levels[0], Some(wgpu::Color::TRANSPARENT), None);
@@ -385,11 +312,11 @@ impl Ctx {
             }
             self.fx.build_mips(&self.device, &mut enc, &self.pyramid);
         }
-        if let Some(s) = &self.src {
-            if !src.is_empty() {
-                let mut p = pass(&mut enc, &s.1, Some(wgpu::Color::TRANSPARENT), None);
-                self.ui.draw(&mut p, src_r.clone());
-            }
+        if let Some(s) = &self.src
+            && !src.is_empty()
+        {
+            let mut p = pass(&mut enc, &s.1, Some(wgpu::Color::TRANSPARENT), None);
+            self.ui.draw(&mut p, src_r.clone());
         }
         {
             let _ = pass(&mut enc, &self.scene_view, Some(wgpu::Color::BLACK), None);
@@ -406,11 +333,7 @@ impl Ctx {
                     self.fx.draw_layer(&mut p, *i);
                 }
                 Op::Backdrop => {
-                    enc.copy_texture_to_texture(
-                        self.scene.as_image_copy(),
-                        self.backdrop.as_image_copy(),
-                        wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 },
-                    );
+                    enc.copy_texture_to_texture(self.scene.as_image_copy(), self.backdrop.as_image_copy(), wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 });
                 }
             }
         }
@@ -448,8 +371,7 @@ fn strip_times(name: &str) -> (f32, f32) {
         "pulse" => (0.0, 1.4),
         "distort" => (0.0, 0.9),
         // Fills move slowly: eight frames over four seconds.
-        "liquid-metal" | "plastic" | "mesh-gradient" | "dither" | "grain-gradient" | "fluted-glass" | "fills"
-        | "fill-presets" => (0.0, 4.0),
+        "liquid-metal" | "plastic" | "mesh-gradient" | "dither" | "grain-gradient" | "fluted-glass" | "fills" | "fill-presets" => (0.0, 4.0),
         _ => (1.0, 1.0),
     }
 }
@@ -462,8 +384,7 @@ fn still_time(name: &str) -> f32 {
         "fire" => 2.0,
         "motion" => 0.1,
         "distort" => 0.3,
-        "liquid-metal" | "plastic" | "mesh-gradient" | "dither" | "grain-gradient" | "fluted-glass" | "fills"
-        | "fill-presets" => 1.2,
+        "liquid-metal" | "plastic" | "mesh-gradient" | "dither" | "grain-gradient" | "fluted-glass" | "fills" | "fill-presets" => 1.2,
         _ => 0.55,
     }
 }
@@ -498,98 +419,25 @@ fn timing_layers() -> Vec<(&'static str, FxLayer)> {
     let t = 1.3;
     let mut v: Vec<(&str, FxLayer)> = vec![
         ("glow soft", Fx::glow(GlowParams { radius: 24.0, ..Default::default() }).on(sh)),
-        (
-            "glow neon",
-            Fx::glow(GlowParams { style: GlowStyle::Neon, radius: 24.0, inner: 0.4, ..Default::default() }).on(sh),
-        ),
-        (
-            "glow aura",
-            Fx::glow(GlowParams { style: GlowStyle::Aura, radius: 24.0, inner: 0.5, ..Default::default() }).on(sh),
-        ),
-        (
-            "glow mask (text)",
-            Fx::glow(GlowParams { style: GlowStyle::Mask, radius: 24.0, ..Default::default() })
-                .on(sh)
-                .source(0, Rect::new(0.0, 0.0, 600.0, 400.0)),
-        ),
+        ("glow neon", Fx::glow(GlowParams { style: GlowStyle::Neon, radius: 24.0, inner: 0.4, ..Default::default() }).on(sh)),
+        ("glow aura", Fx::glow(GlowParams { style: GlowStyle::Aura, radius: 24.0, inner: 0.5, ..Default::default() }).on(sh)),
+        ("glow mask (text)", Fx::glow(GlowParams { style: GlowStyle::Mask, radius: 24.0, ..Default::default() }).on(sh).source(0, Rect::new(0.0, 0.0, 600.0, 400.0))),
         ("pulse radar", Fx::pulse(PulseParams { reach: 80.0, ..Default::default() }).on(sh)),
-        (
-            "pulse breathe",
-            Fx::pulse(PulseParams { style: PulseStyle::Breathe, reach: 30.0, ..Default::default() }).on(sh),
-        ),
-        (
-            "pulse heartbeat",
-            Fx::pulse(PulseParams { style: PulseStyle::Heartbeat, reach: 60.0, ..Default::default() }).on(sh),
-        ),
-        (
-            "pulse ripple",
-            Fx::pulse(PulseParams {
-                style: PulseStyle::Ripple { at: [200.0, 200.0] },
-                reach: 0.0,
-                t0: 1.0,
-                duration: 1.0,
-                ..Default::default()
-            })
-            .on(sh),
-        ),
-        (
-            "electric arc (3 strands)",
-            Fx::electric(ElectricParams {
-                style: ElectricStyle::Arc { a: [20.0, 200.0], b: [580.0, 200.0] },
-                strands: 3,
-                glow: 40.0,
-                ..Default::default()
-            })
-            .on(sh),
-        ),
+        ("pulse breathe", Fx::pulse(PulseParams { style: PulseStyle::Breathe, reach: 30.0, ..Default::default() }).on(sh)),
+        ("pulse heartbeat", Fx::pulse(PulseParams { style: PulseStyle::Heartbeat, reach: 60.0, ..Default::default() }).on(sh)),
+        ("pulse ripple", Fx::pulse(PulseParams { style: PulseStyle::Ripple { at: [200.0, 200.0] }, reach: 0.0, t0: 1.0, duration: 1.0, ..Default::default() }).on(sh)),
+        ("electric arc (3 strands)", Fx::electric(ElectricParams { style: ElectricStyle::Arc { a: [20.0, 200.0], b: [580.0, 200.0] }, strands: 3, glow: 40.0, ..Default::default() }).on(sh)),
         ("electric border", Fx::electric(ElectricParams { glow: 30.0, ..Default::default() }).on(sh)),
         ("electric charged", Fx::electric(ElectricParams { glow: 30.0, ..ElectricParams::charged() }).on(sh)),
-        (
-            "fire top + 16 embers",
-            Fx::fire(FireParams { height: 200.0, ..Default::default() })
-                .on(Shape::rounded(60.0, 300.0, 480.0, 90.0, 16.0)),
-        ),
+        ("fire top + 16 embers", Fx::fire(FireParams { height: 200.0, ..Default::default() }).on(Shape::rounded(60.0, 300.0, 480.0, 90.0, 16.0))),
         ("fire plasma border", Fx::fire(FireParams { height: 200.0, ..FireParams::plasma() }).on(sh)),
-        (
-            "fire heat (UI)",
-            Fx::fire(FireParams { height: 200.0, ..FireParams::heat() })
-                .on(Shape::rounded(60.0, 300.0, 480.0, 90.0, 16.0)),
-        ),
-        (
-            "distort heat haze",
-            Fx::distort(DistortParams::HeatHaze {
-                height: 40.0,
-                scale: 14.0,
-                speed: 2.0,
-                amount: 2.0,
-                whole_shape: true,
-            })
-            .on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 0.0)),
-        ),
-        (
-            "distort shockwave",
-            Fx::distort(DistortParams::Shockwave {
-                at: [300.0, 200.0],
-                reach: 400.0,
-                width: 14.0,
-                amount: 9.0,
-                chroma: 0.3,
-                t0: 0.9,
-                duration: 1.0,
-            })
-            .on(sh),
-        ),
+        ("fire heat (UI)", Fx::fire(FireParams { height: 200.0, ..FireParams::heat() }).on(Shape::rounded(60.0, 300.0, 480.0, 90.0, 16.0))),
+        ("distort heat haze", Fx::distort(DistortParams::HeatHaze { height: 40.0, scale: 14.0, speed: 2.0, amount: 2.0, whole_shape: true }).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 0.0))),
+        ("distort shockwave", Fx::distort(DistortParams::Shockwave { at: [300.0, 200.0], reach: 400.0, width: 14.0, amount: 9.0, chroma: 0.3, t0: 0.9, duration: 1.0 }).on(sh)),
         ("distort lens", Fx::lens(LensParams::default()).on(Shape::rounded(20.0, 20.0, 560.0, 360.0, 60.0))),
-        (
-            "distort lens + frost",
-            Fx::lens(LensParams { frost: 0.6, ..Default::default() })
-                .on(Shape::rounded(20.0, 20.0, 560.0, 360.0, 60.0)),
-        ),
+        ("distort lens + frost", Fx::lens(LensParams { frost: 0.6, ..Default::default() }).on(Shape::rounded(20.0, 20.0, 560.0, 360.0, 60.0))),
         ("distort CRT", Fx::distort(DistortParams::crt()).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0))),
-        (
-            "distort chroma split",
-            Fx::distort(DistortParams::chroma_split([2.0, 0.0])).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0)),
-        ),
+        ("distort chroma split", Fx::distort(DistortParams::chroma_split([2.0, 0.0])).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0))),
         ("shimmer (shape)", Fx::shimmer(ShimmerParams::default()).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0))),
         ("sparkles x9", Fx::sparkles(SparkleParams::default()).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0))),
         ("aurora", Fx::aurora(AuroraParams::default()).on(Shape::rounded(0.0, 0.0, 600.0, 400.0, 12.0))),
@@ -617,19 +465,11 @@ fn timing_layers() -> Vec<(&'static str, FxLayer)> {
         ("fill halftone (radial)", Fx::fill(HalftoneParams::print()).on(sh)),
         ("fill halftone backdrop", Fx::fill(HalftoneParams::backdrop()).on(sh)),
     ];
-    for (n, mode, angle) in [
-        ("motion shutter (fling peak)", BlurMode::Shutter, 360.0f32),
-        ("motion directional", BlurMode::Directional, 360.0),
-    ] {
+    for (n, mode, angle) in [("motion shutter (fling peak)", BlurMode::Shutter, 360.0f32), ("motion directional", BlurMode::Directional, 360.0)] {
         let rest = Rect::new(100.0, 100.0, 400.0, 200.0);
         let p = MotionBlurParams { mode, shutter_angle: angle, ..Default::default() };
         let s = MotionSamples::from_track(&p, rest, 0.02, S, fling);
-        v.push((
-            n,
-            Fx::motion_blur(p, s)
-                .on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 14.0))
-                .source(1, rest.inflate(SRC_PAD)),
-        ));
+        v.push((n, Fx::motion_blur(p, s).on(Shape::rounded(rest.x, rest.y, rest.w, rest.h, 14.0)).source(1, rest.inflate(SRC_PAD))));
     }
     for (_, l) in v.iter_mut() {
         l.time = t;
@@ -645,49 +485,22 @@ fn timings() -> String {
     if !ctx.timestamps {
         return "timestamp queries unavailable on this adapter\n".into();
     }
-    let (_st, src_view) =
-        tex(&ctx.device, 808, 408, FMT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
-    let qs = ctx.device.create_query_set(&wgpu::QuerySetDescriptor {
-        label: None,
-        ty: wgpu::QueryType::Timestamp,
-        count: 64,
-    });
-    let qbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 512,
-        usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let rbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 512,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+    let (_st, src_view) = tex(&ctx.device, 808, 408, FMT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+    let qs = ctx.device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 64 });
+    let qbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 512, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let rbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 512, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let period = ctx.queue.get_timestamp_period() as f64;
-    let mut out = String::from(
-        "| effect | covered px (2x) | reads/px | noise/px | backdrop | GPU ms per draw (median; 10 draws/pass) |\n|---|---:|---:|---:|:-:|---:|\n",
-    );
+    let mut out = String::from("| effect | covered px (2x) | reads/px | noise/px | backdrop | GPU ms per draw (median; 10 draws/pass) |\n|---|---:|---:|---:|:-:|---:|\n");
     for (name, layer) in timing_layers() {
         let layers = [layer];
         let sources: Vec<&wgpu::TextureView> = vec![&ctx.pyramid.view, &src_view];
-        let frame = FxFrame {
-            viewport: [w, h],
-            scale: S,
-            layers: &layers,
-            backdrop: Some(&ctx.backdrop_view),
-            sources: &sources,
-        };
+        let frame = FxFrame { viewport: [w, h], scale: S, layers: &layers, backdrop: Some(&ctx.backdrop_view), sources: &sources };
         let stats = ctx.fx.prepare(&ctx.device, &ctx.queue, &frame);
         let mut samples = Vec::new();
         for round in 0..4 {
             let mut enc = ctx.device.create_command_encoder(&Default::default());
             for k in 0..8u32 {
-                let tw = wgpu::RenderPassTimestampWrites {
-                    query_set: &qs,
-                    beginning_of_pass_write_index: Some(k * 2),
-                    end_of_pass_write_index: Some(k * 2 + 1),
-                };
+                let tw = wgpu::RenderPassTimestampWrites { query_set: &qs, beginning_of_pass_write_index: Some(k * 2), end_of_pass_write_index: Some(k * 2 + 1) };
                 let mut p = pass(&mut enc, &ctx.scene_view, Some(wgpu::Color::BLACK), Some(tw));
                 for _ in 0..DRAWS {
                     ctx.fx.draw_layer(&mut p, 0);
@@ -716,14 +529,7 @@ fn timings() -> String {
         samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let med = if samples.is_empty() { f64::NAN } else { samples[samples.len() / 2] };
         let c = layers[0].fx.cost();
-        out += &format!(
-            "| {name} | {} | {} | {} | {} | {:.3} |\n",
-            stats.pixels,
-            c.samples,
-            c.alu,
-            if c.backdrop { "yes" } else { "" },
-            med
-        );
+        out += &format!("| {name} | {} | {} | {} | {} | {:.3} |\n", stats.pixels, c.samples, c.alu, if c.backdrop { "yes" } else { "" }, med);
     }
     // Empty pass baseline.
     out

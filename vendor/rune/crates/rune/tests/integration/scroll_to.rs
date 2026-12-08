@@ -4,36 +4,21 @@
 use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, row};
 
 #[derive(Default)]
-struct S {
-    list: bool,
-    virtual_rows: bool,
-    rows: usize,
-}
+struct S { list: bool, virtual_rows: bool, rows: usize }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     if s.virtual_rows {
-        let rows = col().key("rows").growth(GrowthSpec::default()).virtual_rows(
-            100,
-            40.0,
-            |_: &S, i| format!("r{i}").into(),
-            |_: &S, _| el().w_full().h(40.0),
-        );
-        return col()
-            .w_full()
-            .h_full()
-            .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows));
+        let rows = col().key("rows").growth(GrowthSpec::default())
+            .virtual_rows(100, 40.0, |_: &S, i| format!("r{i}").into(), |_: &S, _| el().w_full().h(40.0));
+        return col().w_full().h_full().child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows));
     }
     if s.list {
         let rows = (0..s.rows).fold(col().w_full(), |c, i| c.child(el().key(format!("row{i}")).w_full().h(40.0)));
-        return col()
-            .w_full()
-            .h_full()
-            .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: true }).child(rows));
+        return col().w_full().h_full().child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: true }).child(rows));
     }
     // A 600 x 600 pt board in a 300 x 200 pt viewport: 300 across and 400 down to scroll.
-    let board = (0..6).fold(col(), |c, r| {
-        c.child((0..6).fold(row(), |row, i| row.child(el().key(format!("cell{r}-{i}")).w(100.0).h(100.0))))
-    });
+    let board = (0..6).fold(col(), |c, r| c.child(
+        (0..6).fold(row(), |row, i| row.child(el().key(format!("cell{r}-{i}")).w(100.0).h(100.0)))));
     col().w_full().h_full().child(col().key("board").w_full().h(200.0).scroll_xy().child(board))
 }
 
@@ -49,11 +34,7 @@ fn at(rt: &Runtime<S>, key: &str) -> (f32, f32) {
 }
 
 fn settle(rt: &mut Runtime<S>) -> usize {
-    for n in 0..600 {
-        if !rt.frame(1.0 / 60.0) {
-            return n;
-        }
-    }
+    for n in 0..600 { if !rt.frame(1.0 / 60.0) { return n; } }
     panic!("never settled");
 }
 
@@ -80,18 +61,13 @@ fn scroll_to_instant_jumps_and_a_wheel_takes_over_a_glide() {
     assert_eq!(at(&rt, "cell0-0"), (-100.0, -120.0));
 
     rt.update(|_, tx| tx.scroll_to("board", 0.0, 400.0));
-    for _ in 0..3 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..3 { rt.frame(1.0 / 60.0); }
     let (_, y) = at(&rt, "cell0-0");
     rt.wheel_xy(150.0, 100.0, 0.0, 30.0);
     rt.frame(1.0 / 60.0);
     settle(&mut rt);
     let (_, landed) = at(&rt, "cell0-0");
-    assert!(
-        landed > -400.0 && (landed - (y + 30.0)).abs() < 1.0,
-        "the wheel stopped the glide where it was: {y} then {landed}"
-    );
+    assert!(landed > -400.0 && (landed - (y + 30.0)).abs() < 1.0, "the wheel stopped the glide where it was: {y} then {landed}");
 }
 
 #[test]
@@ -153,28 +129,19 @@ fn scroll_center_mounts_virtual_rows_and_centres_elements_and_text_highlights() 
     use rune::{Color, TextHighlight, TextStyle, text};
 
     #[derive(Default)]
-    struct FindS {
-        hit_row: usize,
-    }
+    struct FindS { hit_row: usize }
 
     fn find_view(_: &FindS, _: &mut Cx<FindS>) -> El {
-        let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            80,
-            40.0,
-            |_: &FindS, i| format!("r{i}").into(),
-            |s: &FindS, i| {
-                let mut body =
-                    text(format!("line a\nline b\nhit in row {i}\nline d")).font(TextStyle::new(14.0, 400.0).lh(20.0));
+        let rows = col().key("rows").w_full().growth(GrowthSpec::default())
+            .virtual_rows(80, 40.0, |_: &FindS, i| format!("r{i}").into(), |s: &FindS, i| {
+                let mut body = text(format!("line a\nline b\nhit in row {i}\nline d"))
+                    .font(TextStyle::new(14.0, 400.0).lh(20.0));
                 if i == s.hit_row {
                     body = body.text_highlight(TextHighlight::new(14..17, Color::WHITE).key("active-hit"));
                 }
                 col().w_full().py(10.0).child(body)
-            },
-        );
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+            });
+        col().w_full().h_full().child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
     }
 
     let mut rt = Runtime::new(FindS { hit_row: 40 }, find_view, (300.0, 300.0), Env::new(true, 1.0));
@@ -216,9 +183,7 @@ fn scroll_spec_default_stick_bottom_and_stop_scroll_public_api() {
     fn split_view(_: &(), _: &mut Cx<()>) -> El {
         let plain = (0..30).fold(col().w_full(), |c, i| c.child(el().key(format!("p{i}")).w_full().h(40.0)));
         let log = (0..30).fold(col().w_full(), |c, i| c.child(el().key(format!("l{i}")).w_full().h(40.0)));
-        row()
-            .w_full()
-            .h_full()
+        row().w_full().h_full()
             .child(col().key("plain").w(150.0).h(200.0).scroll(ScrollSpec::default()).child(plain))
             .child(col().key("log").w(150.0).h(200.0).scroll(ScrollSpec::stick_bottom()).child(log))
     }
@@ -231,9 +196,7 @@ fn scroll_spec_default_stick_bottom_and_stop_scroll_public_api() {
     assert_eq!(y_of(&rt, "l29"), 160.0, "ScrollSpec::stick_bottom opens at the bottom");
 
     rt.update(|_, tx| tx.scroll_to("plain", 0.0, 800.0));
-    for _ in 0..4 {
-        assert!(rt.frame(1.0 / 60.0));
-    }
+    for _ in 0..4 { assert!(rt.frame(1.0 / 60.0)); }
     let mid = y_of(&rt, "p0");
     assert!(mid < -10.0 && mid > -750.0, "mid-glide: {mid}");
 

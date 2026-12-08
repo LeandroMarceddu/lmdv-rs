@@ -2,8 +2,8 @@ use super::*;
 use crate::frame::clock::FrameClock;
 use crate::platform::embed_frame;
 use crate::{
-    App, AppSpec, Cx, El, Env, FieldMenuRequest, PopupItem, PopupMenu, PopupMenuRequest, Runtime, ScrollSpec, TextEdit,
-    TextStyle, TouchPhase, Tx, col, el, text, text_input,
+    App, AppSpec, Cx, El, Env, FieldMenuRequest, PopupItem, PopupMenu, PopupMenuRequest, Runtime,
+    ScrollSpec, TextEdit, TextStyle, TouchPhase, Tx, col, el, text, text_input,
 };
 
 #[test]
@@ -14,10 +14,7 @@ fn field_handles_clip_when_scrolled_and_read_only_omits_collapsed_caret() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().size(300.0, 120.0).child(
-            col()
-                .key("scroller")
-                .size(300.0, 60.0)
-                .scroll(ScrollSpec::default())
+            col().key("scroller").size(300.0, 60.0).scroll(ScrollSpec::default())
                 .child(el().size(300.0, 10.0))
                 .child(
                     text_input(&s.edit, TextStyle::new(14.0, 400.0))
@@ -83,7 +80,10 @@ fn field_handles_clip_when_scrolled_and_read_only_omits_collapsed_caret() {
 fn field_handle_drag_extends_and_stops_short_of_other_end() {
     fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
         col().size(300.0, 80.0).child(
-            text_input(edit, TextStyle::new(14.0, 400.0)).key("ed").on_edit(|e: &mut TextEdit| e).size(280.0, 32.0),
+            text_input(edit, TextStyle::new(14.0, 400.0))
+                .key("ed")
+                .on_edit(|e: &mut TextEdit| e)
+                .size(280.0, 32.0),
         )
     }
     let mut edit = TextEdit::new("alpha beta gamma");
@@ -137,7 +137,10 @@ fn field_handle_drag_extends_and_stops_short_of_other_end() {
 fn field_caret_handle_drag_moves_caret() {
     fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
         col().size(300.0, 80.0).child(
-            text_input(edit, TextStyle::new(14.0, 400.0)).key("ed").on_edit(|e: &mut TextEdit| e).size(280.0, 32.0),
+            text_input(edit, TextStyle::new(14.0, 400.0))
+                .key("ed")
+                .on_edit(|e: &mut TextEdit| e)
+                .size(280.0, 32.0),
         )
     }
     let mut edit = TextEdit::new("hello world");
@@ -163,10 +166,7 @@ fn field_caret_handle_drag_moves_caret() {
 fn selectable_group_handle_drag_crosses_lines_stops_short_and_copies_updated_text() {
     let board = crate::clipboard::memory();
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .key("grp")
-            .selection_group(true)
-            .size(300.0, 200.0)
+        col().key("grp").selection_group(true).size(300.0, 200.0)
             .child(text("first line here").font(TextStyle::new(14.0, 400.0)).key("l1").selectable(true))
             .child(text("second line here").font(TextStyle::new(14.0, 400.0)).key("l2").selectable(true))
             .child(text("third line here").font(TextStyle::new(14.0, 400.0)).key("l3").selectable(true))
@@ -200,10 +200,7 @@ fn selectable_group_handle_drag_crosses_lines_stops_short_and_copies_updated_tex
     }
     rt.frame(0.0);
     let extended = rt.selected_text().expect("extended selection");
-    assert!(
-        extended.contains("first line here") && extended.contains("second line here") && extended.contains("third"),
-        "got {extended:?}"
-    );
+    assert!(extended.contains("first line here") && extended.contains("second line here") && extended.contains("third"), "got {extended:?}");
 
     // Drag End handle back above l1 start: stops short at 1 char ("f").
     {
@@ -235,11 +232,12 @@ fn selectable_group_handle_drag_crosses_lines_stops_short_and_copies_updated_tex
 fn handle_held_at_bottom_edge_scrolls_field_and_selectable_group() {
     // 1. Multiline text field inside a vertical scroll viewport.
     fn field_view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
-        col()
-            .key("scroller")
-            .size(260.0, 100.0)
-            .scroll(ScrollSpec::default())
-            .child(text_input(edit, TextStyle::new(14.0, 400.0)).key("note").on_edit(|e: &mut TextEdit| e).w_full())
+        col().key("scroller").size(260.0, 100.0).scroll(ScrollSpec::default()).child(
+            text_input(edit, TextStyle::new(14.0, 400.0))
+                .key("note")
+                .on_edit(|e: &mut TextEdit| e)
+                .w_full(),
+        )
     }
     let lines: String = (0..40).map(|i| format!("line {i:02} note text\n")).collect();
     let mut edit = TextEdit::new(lines);
@@ -265,12 +263,7 @@ fn handle_held_at_bottom_edge_scrolls_field_and_selectable_group() {
     fn group_view(_: &(), _: &mut Cx<()>) -> El {
         let mut list = col().key("glist").selection_group(true).w_full();
         for i in 0..30 {
-            list = list.child(
-                text(format!("row {i:02} selectable item"))
-                    .font(TextStyle::new(14.0, 400.0))
-                    .key(format!("r{i}"))
-                    .selectable(true),
-            );
+            list = list.child(text(format!("row {i:02} selectable item")).font(TextStyle::new(14.0, 400.0)).key(format!("r{i}")).selectable(true));
         }
         col().key("gscroll").size(260.0, 100.0).scroll(ScrollSpec::default()).child(list)
     }
@@ -311,11 +304,14 @@ fn host_text_menus_precedence_long_press_blank_paste_and_cut_paste_flow() {
         app_picks: Vec<Option<String>>,
     }
     fn init() -> S {
-        S { edit: TextEdit::new("hello"), custom: TextEdit::new("custom"), ..Default::default() }
+        S {
+            edit: TextEdit::new("hello"),
+            custom: TextEdit::new("custom"),
+            ..Default::default()
+        }
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col()
-            .size(360.0, 200.0)
+        col().size(360.0, 200.0)
             .child(
                 text_input(&s.edit, TextStyle::new(14.0, 400.0))
                     .key("field")
@@ -329,12 +325,14 @@ fn host_text_menus_precedence_long_press_blank_paste_and_cut_paste_flow() {
                     .on_secondary_press(|s: &mut S, _, _| s.custom_secondary += 1)
                     .size(300.0, 32.0),
             )
-            .child(el().key("btn").size(120.0, 32.0).on_press_tx(|_: &mut S, tx: &mut Tx| {
-                let m = PopupMenu::new().item(PopupItem::new("one", "One"));
-                tx.popup_menu(m, "btn", |s: &mut S, picked, _| {
-                    s.app_picks.push(picked.map(str::to_owned));
-                });
-            }))
+            .child(
+                el().key("btn").size(120.0, 32.0).on_press_tx(|_: &mut S, tx: &mut Tx| {
+                    let m = PopupMenu::new().item(PopupItem::new("one", "One"));
+                    tx.popup_menu(m, "btn", |s: &mut S, picked, _| {
+                        s.app_picks.push(picked.map(str::to_owned));
+                    });
+                }),
+            )
     }
 
     let board = crate::clipboard::memory();

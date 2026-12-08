@@ -10,13 +10,17 @@ use rune_motion::Transition;
 use crate::render::Instance;
 use crate::text::Span;
 use crate::{
-    Color, Cx, El, Env, GrowthSpec, Ime, Key, KeyEvent, Live, LiveText, Mods, Pixels, Runtime, ScrollSpec,
-    SystemAccent, TextEdit, TextStyle, col, el, memo, rich, row, text, text_input,
+    Color, Cx, El, Env, GrowthSpec, Ime, Key, KeyEvent, Live, LiveText, Mods, Pixels, Runtime,
+    ScrollSpec, SystemAccent, TextEdit, TextStyle, col, el, memo, rich, row, text, text_input,
 };
 
 fn maybe_memo(use_memo: bool, id: impl Into<String>, ver: impl std::hash::Hash, build: impl FnOnce() -> El) -> El {
     let key = id.into();
-    if use_memo { memo(key, ver, build) } else { build().key(key) }
+    if use_memo {
+        memo(key, ver, build)
+    } else {
+        build().key(key)
+    }
 }
 
 fn assert_same_state<S: 'static>(memo_rt: &Runtime<S>, fresh_rt: &Runtime<S>, step: &str) {
@@ -32,21 +36,16 @@ fn assert_same_state<S: 'static>(memo_rt: &Runtime<S>, fresh_rt: &Runtime<S>, st
         assert_eq!(a.target, b.target, "{step}: node[{idx}] target ({})", a.path);
         assert_eq!(a.inset, b.inset, "{step}: node[{idx}] inset ({})", a.path);
         assert_eq!(a.inert, b.inert, "{step}: node[{idx}] inert ({})", a.path);
-        assert_eq!(a.scale_track, b.scale_track, "{step}: node[{idx}] scale_track ({})", a.path);
-        assert_eq!(a.group_fade, b.group_fade, "{step}: node[{idx}] group_fade ({})", a.path);
+        assert_eq!(a.scale_track(), b.scale_track(), "{step}: node[{idx}] scale_track ({})", a.path);
+        assert_eq!(a.group_fade(), b.group_fade(), "{step}: node[{idx}] group_fade ({})", a.path);
         assert_eq!(a.elided, b.elided, "{step}: node[{idx}] elided ({})", a.path);
         assert_eq!(a.vis.opacity.to_bits(), b.vis.opacity.to_bits(), "{step}: node[{idx}] opacity ({})", a.path);
-        assert_eq!(
-            a.vis.paint_alpha.to_bits(),
-            b.vis.paint_alpha.to_bits(),
-            "{step}: node[{idx}] paint_alpha ({})",
-            a.path
-        );
+        assert_eq!(a.vis.paint_alpha.to_bits(), b.vis.paint_alpha.to_bits(), "{step}: node[{idx}] paint_alpha ({})", a.path);
         assert_eq!(a.vis.fill, b.vis.fill, "{step}: node[{idx}] fill ({})", a.path);
         assert_eq!(a.vis.radii(), b.vis.radii(), "{step}: node[{idx}] radius ({})", a.path);
         assert_eq!(
-            a.text.as_ref().map(|t| (&t.content, t.color, t.shape)),
-            b.text.as_ref().map(|t| (&t.content, t.color, t.shape)),
+            a.text.as_ref().map(|t| (&t.content, t.color, t.shape())),
+            b.text.as_ref().map(|t| (&t.content, t.color, t.shape())),
             "{step}: node[{idx}] text ({})",
             a.path,
         );
@@ -63,30 +62,8 @@ fn assert_same_state<S: 'static>(memo_rt: &Runtime<S>, fresh_rt: &Runtime<S>, st
             "{step}: ElementInfo[{i}] identity/state",
         );
         assert_eq!(
-            (
-                a.rect,
-                a.target,
-                a.visible,
-                a.opacity.to_bits(),
-                a.layer_opacity.to_bits(),
-                a.scale.to_bits(),
-                a.backdrop_blur.to_bits(),
-                a.hover.to_bits(),
-                a.press.to_bits(),
-                a.moving
-            ),
-            (
-                b.rect,
-                b.target,
-                b.visible,
-                b.opacity.to_bits(),
-                b.layer_opacity.to_bits(),
-                b.scale.to_bits(),
-                b.backdrop_blur.to_bits(),
-                b.hover.to_bits(),
-                b.press.to_bits(),
-                b.moving
-            ),
+            (a.rect, a.target, a.visible, a.opacity.to_bits(), a.layer_opacity.to_bits(), a.scale.to_bits(), a.backdrop_blur.to_bits(), a.hover.to_bits(), a.press.to_bits(), a.moving),
+            (b.rect, b.target, b.visible, b.opacity.to_bits(), b.layer_opacity.to_bits(), b.scale.to_bits(), b.backdrop_blur.to_bits(), b.hover.to_bits(), b.press.to_bits(), b.moving),
             "{step}: ElementInfo[{i}] ({}) geometry/motion",
             a.path,
         );
@@ -152,47 +129,21 @@ fn card_body(i: usize, ver: u32, use_memo: bool) -> El {
         .transition(Transition::opacity())
         .children([
             row().key("head").w_full().gap(8.0).center_y().children([
-                el().key("badge")
-                    .size(10.0, 10.0)
-                    .radius(5.0)
-                    .fill(Color { r: 0.3, g: 0.7, b: 0.9, a: 1.0 })
-                    .group_opacity(0.6, 1.0),
-                text(title)
-                    .key("title")
-                    .font(TextStyle::new(14.0, 600.0))
-                    .color(Color::WHITE)
-                    .grow(1.0)
-                    .shrink()
-                    .truncate(),
+                el().key("badge").size(10.0, 10.0).radius(5.0).fill(Color { r: 0.3, g: 0.7, b: 0.9, a: 1.0 }).group_opacity(0.6, 1.0),
+                text(title).key("title").font(TextStyle::new(14.0, 600.0)).color(Color::WHITE).grow(1.0).shrink().truncate(),
                 maybe_memo(use_memo, "nested-pill", ver, || {
                     let overlay = crate::system_scroll_bars().is_overlay(crate::system_scroller_overlay());
-                    row()
-                        .padding(if overlay { 4.0 } else { 6.0 })
-                        .radius(4.0)
-                        .fill(Color::WHITE.alpha(0.08))
+                    row().padding(if overlay { 4.0 } else { 6.0 }).radius(4.0).fill(Color::WHITE.alpha(0.08))
                         .child(text(format!("#{ver}")).key("v").font(TextStyle::new(11.0, 500.0)))
                 }),
             ]),
-            rich(
-                body,
-                vec![Span {
-                    start: 0,
-                    end: 8,
-                    weight: Some(700.0),
-                    color: Some(Color { r: 0.9, g: 0.8, b: 0.4, a: 1.0 }),
-                    ..Default::default()
-                }],
-            )
-            .key("desc")
-            .w_full()
-            .selectable(true),
+            rich(body, vec![Span { start: 0, end: 8, weight: Some(700.0), color: Some(Color { r: 0.9, g: 0.8, b: 0.4, a: 1.0 }), ..Default::default() }])
+                .key("desc")
+                .w_full()
+                .selectable(true),
         ])
-        .children((ver % 2 == 0).then(|| {
-            text("Optional footer note")
-                .key("footer")
-                .font(TextStyle::new(11.0, 400.0))
-                .color(Color::WHITE.alpha(0.6))
-                .transition(Transition::opacity())
+        .children(ver.is_multiple_of(2).then(|| {
+            text("Optional footer note").key("footer").font(TextStyle::new(11.0, 400.0)).color(Color::WHITE.alpha(0.6)).transition(Transition::opacity())
         }))
 }
 
@@ -391,6 +342,7 @@ fn hover_press_focus_selection_env_blend_and_hot_clear_match_fresh_build() {
     });
     step_both(&mut rt_m, &mut rt_f, 1.0 / 60.0, "reduced-motion", |rt| rt.set_system_reduced_motion(true));
     step_both(&mut rt_m, &mut rt_f, 1.0 / 60.0, "reduced-transparency", |rt| rt.set_system_reduced_transparency(true));
+    step_both(&mut rt_m, &mut rt_f, 1.0 / 60.0, "increased-contrast", |rt| rt.set_system_increased_contrast(true));
 
     let before_hot = rt_m.commit.memo_builds();
     rt_m.commit.clear_memo();
@@ -426,10 +378,12 @@ fn workspace_view(s: &WorkspaceState, cx: &mut Cx<WorkspaceState>) -> El {
                     let (label, ver) = &s.rows[i];
                     let label = label.clone();
                     maybe_memo(s.use_memo, format!("vr-{i}"), *ver, move || {
-                        row().w_full().h(36.0).px(8.0).gap(6.0).center_y().fill(Color::WHITE.alpha(0.05)).children([
-                            el().key("dot").size(6.0, 6.0).radius(3.0).fill(Color::WHITE),
-                            text(label).key("txt").font(TextStyle::new(13.0, 400.0)).grow(1.0).shrink().truncate(),
-                        ])
+                        row().w_full().h(36.0).px(8.0).gap(6.0).center_y()
+                            .fill(Color::WHITE.alpha(0.05))
+                            .children([
+                                el().key("dot").size(6.0, 6.0).radius(3.0).fill(Color::WHITE),
+                                text(label).key("txt").font(TextStyle::new(13.0, 400.0)).grow(1.0).shrink().truncate(),
+                            ])
                     })
                 },
             ),
@@ -441,12 +395,14 @@ fn workspace_view(s: &WorkspaceState, cx: &mut Cx<WorkspaceState>) -> El {
     let px = s.pixels.clone();
     let dup = s.dup_keys;
     let live_card = maybe_memo(m, "live-card", dup, move || {
-        row().w_full().h(30.0).gap(8.0).center_y().live_opacity(&live_op).children([
-            el().key("avatar").size(16.0, 16.0).pixels(&px),
-            text("init").key("clock").font(TextStyle::new(12.0, 400.0)).live_text(&live_txt),
-            el().key("dup").size(8.0, 8.0),
-            el().key(if dup { "dup" } else { "unique" }).size(8.0, 8.0),
-        ])
+        row().w_full().h(30.0).gap(8.0).center_y()
+            .live_opacity(&live_op)
+            .children([
+                el().key("avatar").size(16.0, 16.0).pixels(&px),
+                text("init").key("clock").font(TextStyle::new(12.0, 400.0)).live_text(&live_txt),
+                el().key("dup").size(8.0, 8.0),
+                el().key(if dup { "dup" } else { "unique" }).size(8.0, 8.0),
+            ])
     });
 
     let size_reader = maybe_memo(m, "size-reader", 0u32, move || {
@@ -558,9 +514,14 @@ fn virtual_rows_inside_memos_layout_reads_live_values_and_duplicate_keys_match_f
 #[test]
 fn self_prefix_rebase_box_into_box_box_and_back_matches_fresh_build() {
     fn view(s: &(bool, bool), _: &mut Cx<(bool, bool)>) -> El {
-        let leaf =
-            maybe_memo(s.0, "box", 0u32, || col().w(80.0).h(30.0).fill(Color::WHITE).child(text("inner").key("box")));
-        col().size(200.0, 200.0).child(if s.1 { col().key("box").w(120.0).h(60.0).child(leaf) } else { leaf })
+        let leaf = maybe_memo(s.0, "box", 0u32, || {
+            col().w(80.0).h(30.0).fill(Color::WHITE).child(text("inner").key("box"))
+        });
+        col().size(200.0, 200.0).child(if s.1 {
+            col().key("box").w(120.0).h(60.0).child(leaf)
+        } else {
+            leaf
+        })
     }
     let mut rt_m = Runtime::new((true, false), view, (200.0, 200.0), Env::new(true, 1.0));
     let mut rt_f = Runtime::new((false, false), view, (200.0, 200.0), Env::new(true, 1.0));
@@ -594,12 +555,12 @@ fn move_harness_view(s: &MoveHarness, cx: &mut Cx<MoveHarness>) -> El {
     let dark = cx.env().system_dark;
     let hdr_rect = cx.layout("dyn-hdr").unwrap_or([0.0; 4]);
     let caret = cx.caret("editor").unwrap_or([0.0; 4]);
-    let card_bg = if dark && s.theme_ver % 2 == 0 {
+    let card_bg = if dark && s.theme_ver.is_multiple_of(2) {
         Color { r: 0.13, g: 0.15, b: 0.20, a: 1.0 }
     } else {
         Color { r: 0.88, g: 0.89, b: 0.93, a: 1.0 }
     };
-    let ink = if dark && s.theme_ver % 2 == 0 { Color::WHITE } else { Color { r: 0.1, g: 0.12, b: 0.16, a: 1.0 } };
+    let ink = if dark && s.theme_ver.is_multiple_of(2) { Color::WHITE } else { Color { r: 0.1, g: 0.12, b: 0.16, a: 1.0 } };
 
     // Styled memo cards with shadows, gradients, radial stops, outlines and selectable text,
     // exercising `apply`'s paint-track `prev_node` path whenever `skip_spans` is bypassed.
@@ -622,60 +583,59 @@ fn move_harness_view(s: &MoveHarness, cx: &mut Cx<MoveHarness>) -> El {
                 .transition(Transition::opacity())
                 .children([
                     text(format!("Styled memo {idx}")).key("h").font(TextStyle::new(13.0, 600.0)).color(ink),
-                    text(format!("Selectable line inside moved memo {idx} for drag & copy"))
-                        .key("p")
-                        .font(TextStyle::new(12.0, 400.0))
-                        .color(ink)
-                        .selectable(true),
+                    text(format!("Selectable line inside moved memo {idx} for drag & copy")).key("p").font(TextStyle::new(12.0, 400.0)).color(ink).selectable(true),
                 ])
         })
     };
 
     // A single `memo` owning a long scrollable list (140 items, >420 nodes moved in one slice).
     let long_static_list = maybe_memo(m, "long-list-memo", (s.list_ver, s.theme_ver), || {
-        col().w_full().h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("items").w_full().gap(2.0).children((0..140).map(|i| {
-                row()
-                    .key(format!("li-{i}"))
-                    .w_full()
-                    .h(22.0)
-                    .px(6.0)
-                    .gap(6.0)
-                    .center_y()
-                    .fill(card_bg.alpha(0.5))
-                    .focusable(i % 25 == 0)
-                    .children([
-                        el().key("b").size(6.0, 6.0).radius(3.0).fill(ink),
-                        text(format!("Long memo item #{i}"))
-                            .key("t")
-                            .font(TextStyle::new(12.0, 400.0))
-                            .color(ink)
-                            .selectable(true),
-                    ])
-            })),
-        )
+        col()
+            .w_full()
+            .h(120.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                col().key("items").w_full().gap(2.0).children((0..140).map(|i| {
+                    row()
+                        .key(format!("li-{i}"))
+                        .w_full()
+                        .h(22.0)
+                        .px(6.0)
+                        .gap(6.0)
+                        .center_y()
+                        .fill(card_bg.alpha(0.5))
+                        .focusable(i % 25 == 0)
+                        .children([
+                            el().key("b").size(6.0, 6.0).radius(3.0).fill(ink),
+                            text(format!("Long memo item #{i}")).key("t").font(TextStyle::new(12.0, 400.0)).color(ink).selectable(true),
+                        ])
+                })),
+            )
     });
 
     // A long `virtual_rows` list inside a `memo` whose true row height (64 pt) intentionally
     // exceeds its 14 pt estimate so `measure_virtuals` exercises multi-pass retry restoration.
     let long_virtual_memo = maybe_memo(m, "long-vlist-memo", s.vrows_len, || {
-        col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: true }).child(
-            col().key("vstack").w_full().gap(4.0).growth(GrowthSpec::default()).virtual_rows(
-                s.vrows_len,
-                14.0,
-                |_: &MoveHarness, i| Cow::Owned(format!("mv-{i}")),
-                |s: &MoveHarness, i| {
-                    maybe_memo(s.use_memo, format!("mv-{i}"), s.theme_ver, move || {
-                        col().w_full().h(64.0).padding(6.0).fill(Color::WHITE.alpha(0.04)).children([
-                            text(format!("Virtual row {i}")).key("vt").font(TextStyle::new(12.0, 500.0)),
-                            text("Second line keeping row taller than estimate")
-                                .key("vs")
-                                .font(TextStyle::new(11.0, 400.0)),
-                        ])
-                    })
-                },
-            ),
-        )
+        col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec { stick_bottom: true })
+            .child(
+                col().key("vstack").w_full().gap(4.0).growth(GrowthSpec::default()).virtual_rows(
+                    s.vrows_len,
+                    14.0,
+                    |_: &MoveHarness, i| Cow::Owned(format!("mv-{i}")),
+                    |s: &MoveHarness, i| {
+                        maybe_memo(s.use_memo, format!("mv-{i}"), s.theme_ver, move || {
+                            col().w_full().h(64.0).padding(6.0).fill(Color::WHITE.alpha(0.04)).children([
+                                text(format!("Virtual row {i}")).key("vt").font(TextStyle::new(12.0, 500.0)),
+                                text("Second line keeping row taller than estimate").key("vs").font(TextStyle::new(11.0, 400.0)),
+                            ])
+                        })
+                    },
+                ),
+            )
     });
 
     let mut body = col()
@@ -694,12 +654,7 @@ fn move_harness_view(s: &MoveHarness, cx: &mut Cx<MoveHarness>) -> El {
         ]);
     if s.show_banner_chip {
         body = body.child(
-            row()
-                .key("leaving-chip")
-                .w_full()
-                .h(20.0)
-                .fill(ink.alpha(0.15))
-                .transition(Transition::opacity())
+            row().key("leaving-chip").w_full().h(20.0).fill(ink.alpha(0.15)).transition(Transition::opacity())
                 .child(text("Transient banner").key("lbl").font(TextStyle::new(11.0, 400.0))),
         );
     }
@@ -779,16 +734,9 @@ fn move_path_preserves_allocations_and_matches_fresh_across_exits_focus_selectio
             rt.update(|s, _| s.tick += 1);
         });
         assert_eq!(path_ptr(&rt_m, "#0/styled-0/p"), p_styled, "styled memo path moved without reallocation");
-        assert_eq!(
-            path_ptr(&rt_m, "#0/long-list-memo/items/li-95/t"),
-            p_long,
-            "long-list node moved without reallocation"
-        );
+        assert_eq!(path_ptr(&rt_m, "#0/long-list-memo/items/li-95/t"), p_long, "long-list node moved without reallocation");
         let pair = (rt_m.tree.nodes.as_ptr() as usize, rt_m.tree.spare_nodes.as_ptr() as usize);
-        assert!(
-            pair == (buf_a, buf_b) || pair == (buf_b, buf_a),
-            "nodes and spare_nodes ping-pong without reallocating"
-        );
+        assert!(pair == (buf_a, buf_b) || pair == (buf_b, buf_a), "nodes and spare_nodes ping-pong without reallocating");
     }
 
     // Typing moves `cx.caret("editor")`, triggering `caret_moved` -> `discard_measured` -> re-measure
@@ -919,20 +867,18 @@ fn region_virtual_list_keeps_rows_when_parent_gains_scroll_x_or_reuse_skips() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut list_region = if s.use_region {
             crate::region("list-region", || {
-                col().w_full().child(col().key("vrows").w_full().gap(4.0).growth(GrowthSpec::default()).virtual_rows(
-                    s.count,
-                    32.0,
-                    |_: &State, i| Cow::Owned(format!("row-{i}")),
-                    |_: &State, i| {
-                        row()
-                            .w(360.0)
-                            .h(32.0)
-                            .px(8.0)
-                            .center_y()
-                            .fill(Color::WHITE.alpha(0.08))
-                            .child(text(format!("Item {i}")).key("lbl").font(TextStyle::new(13.0, 400.0)))
-                    },
-                ))
+                col().w_full().child(
+                    col().key("vrows").w_full().gap(4.0).growth(GrowthSpec::default()).virtual_rows(
+                        s.count,
+                        32.0,
+                        |_: &State, i| Cow::Owned(format!("row-{i}")),
+                        |_: &State, i| {
+                            row().w(360.0).h(32.0).px(8.0).center_y()
+                                .fill(Color::WHITE.alpha(0.08))
+                                .child(text(format!("Item {i}")).key("lbl").font(TextStyle::new(13.0, 400.0)))
+                        },
+                    ),
+                )
             })
         } else {
             col().key("list-region").w_full().child(
@@ -941,11 +887,7 @@ fn region_virtual_list_keeps_rows_when_parent_gains_scroll_x_or_reuse_skips() {
                     32.0,
                     |_: &State, i| Cow::Owned(format!("row-{i}")),
                     |_: &State, i| {
-                        row()
-                            .w(360.0)
-                            .h(32.0)
-                            .px(8.0)
-                            .center_y()
+                        row().w(360.0).h(32.0).px(8.0).center_y()
                             .fill(Color::WHITE.alpha(0.08))
                             .child(text(format!("Item {i}")).key("lbl").font(TextStyle::new(13.0, 400.0)))
                     },
@@ -956,7 +898,11 @@ fn region_virtual_list_keeps_rows_when_parent_gains_scroll_x_or_reuse_skips() {
             list_region = list_region.opacity(0.5);
         }
         let mut sc = col().key("sc").w_full().grow(1.0).min_h(0.0);
-        sc = if s.scroll_x { sc.scroll_xy() } else { sc.scroll(ScrollSpec { stick_bottom: false }) };
+        sc = if s.scroll_x {
+            sc.scroll_xy()
+        } else {
+            sc.scroll(ScrollSpec { stick_bottom: false })
+        };
         let mut root = col().w_full().h_full().padding(8.0).gap(6.0).children([
             text(format!("tick {}", s.tick)).key("tick").font(TextStyle::new(12.0, 400.0)),
             sc.child(list_region),
@@ -1017,4 +963,31 @@ fn region_virtual_list_keeps_rows_when_parent_gains_scroll_x_or_reuse_skips() {
         rt.update(|s, _| s.dim = true);
     });
     assert!(rt_m.find("row-0/lbl").is_some(), "rows stay mounted when region gains opacity");
+}
+
+#[test]
+fn memo_reused_node_mid_scale_spring_back_to_one_keeps_scale_track() {
+    struct S { use_memo: bool, zoomed: bool, tick: u32 }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let k = if s.zoomed { 1.25 } else { 1.0 };
+        col().w_full().h_full().gap(8.0).children([
+            text(format!("t={}", s.tick)).key("hdr"),
+            maybe_memo(s.use_memo, "badge", s.zoomed, || {
+                el().size(80.0, 32.0).fill(Color::WHITE).scale(k)
+            }),
+        ])
+    }
+    let mut memo_rt = Runtime::new(S { use_memo: true, zoomed: true, tick: 0 }, view, (240.0, 160.0), Env::new(true, 1.0));
+    let mut fresh_rt = Runtime::new(S { use_memo: false, zoomed: true, tick: 0 }, view, (240.0, 160.0), Env::new(true, 1.0));
+    step_both(&mut memo_rt, &mut fresh_rt, 0.0, "mount-1.25", |_| {});
+    step_both(&mut memo_rt, &mut fresh_rt, 1.0 / 60.0, "spring-to-1.0-start", |rt| rt.update(|s, _| s.zoomed = false));
+    step_both(&mut memo_rt, &mut fresh_rt, 1.0 / 60.0, "mid-spring", |_| {});
+    let mid = memo_rt.elements().into_iter().find(|e| e.key.as_deref() == Some("badge")).unwrap().scale;
+    assert!(mid > 1.02 && mid < 1.24, "expected mid-spring scale, got {mid}");
+    step_both(&mut memo_rt, &mut fresh_rt, 1.0 / 60.0, "memo-reused-mid-spring", |rt| rt.update(|s, _| s.tick += 1));
+    let after = memo_rt.elements().into_iter().find(|e| e.key.as_deref() == Some("badge")).unwrap().scale;
+    assert!(after > 1.01, "memo reuse mid-spring must keep P_SCALE instead of popping to 1.0: {after}");
+    for f in 0..45 {
+        step_both(&mut memo_rt, &mut fresh_rt, 1.0 / 60.0, &format!("settle-{f}"), |_| {});
+    }
 }

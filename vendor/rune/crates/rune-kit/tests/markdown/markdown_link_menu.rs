@@ -2,12 +2,7 @@ use rune::{Cursor, Cx, El, Env, Key, KeyEvent, Mods, Runtime, col};
 use rune_kit::{Kit, Markdown};
 
 #[derive(Default)]
-struct S {
-    selectable: bool,
-    link_menus: Vec<(String, f32, f32)>,
-    row_menus: usize,
-    opened: Vec<String>,
-}
+struct S { selectable: bool, link_menus: Vec<(String, f32, f32)>, row_menus: usize, opened: Vec<String> }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let k = Kit::neutral(true);
@@ -20,9 +15,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
 }
 
 fn tick(rt: &mut Runtime<S>) {
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
 }
 
 fn right_click(rt: &mut Runtime<S>, x: f32, y: f32) {
@@ -110,23 +103,16 @@ fn markdown_default_link_menu_covers_real_urls_skips_opaque_ids_and_respects_opt
     rt.frame(0.0);
 
     let find = |rt: &Runtime<M>, key: &str| {
-        let e = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("missing {key}"));
+        let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"));
         (e.rect[0] + e.rect[2] * 0.5, e.rect[1] + e.rect[3] * 0.5)
     };
     fn ids(menu: &rune::PopupMenu) -> Vec<&str> {
-        menu.entries()
-            .iter()
-            .map(|e| match e {
-                rune::PopupEntry::Item(i) => i.id(),
-                rune::PopupEntry::Separator => "---",
-                rune::PopupEntry::Submenu { .. } => "submenu",
-                _ => "other",
-            })
-            .collect()
+        menu.entries().iter().map(|e| match e {
+            rune::PopupEntry::Item(i) => i.id(),
+            rune::PopupEntry::Separator => "---",
+            rune::PopupEntry::Submenu { .. } => "submenu",
+            _ => "other",
+        }).collect()
     }
 
     // Real URL gets Open Link + Copy Link + --- + Copy.

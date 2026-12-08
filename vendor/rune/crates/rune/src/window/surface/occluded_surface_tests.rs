@@ -3,20 +3,13 @@
 
 #![allow(unsafe_code)]
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use std::time::Duration;
 
 use super::*;
 use crate::frame::surface_stats::SurfaceMeter;
 use crate::render::Gpu;
-use objc2::{
-    ClassType, define_class, msg_send,
-    rc::Retained,
-    runtime::{AnyClass, AnyObject, NSObject},
-};
+use objc2::{ClassType, define_class, msg_send, rc::Retained, runtime::{AnyClass, AnyObject, NSObject}};
 
 /// The fake window's `occlusionState`: 0 covered, 2 (`NSWindowOcclusionStateVisible`) shown.
 static OCCLUSION: AtomicUsize = AtomicUsize::new(0);
@@ -65,9 +58,7 @@ fn an_occluded_surface_never_asks_wgpu_and_draws_once_visible() {
     let start = crate::time::now();
     let (mut at, mut backoff, mut checks) = (start, Backoff::default(), 0u64);
     while at < start + Duration::from_secs(3600) {
-        if let Ok(_frame) = acquire(&surface, &gpu, &config, true, 1, &mut meter) {
-            panic!("an occluded surface got a drawable");
-        }
+        if let Ok(_frame) = acquire(&surface, &gpu, &config, true, 1, &mut meter) { panic!("an occluded surface got a drawable"); }
         checks += 1;
         backoff.step(BackoffEvent::Missed { missed: Missed::Occluded, paced: false, now: at });
         at = backoff.deadline().expect("occlusion re-checks on a deadline");
@@ -83,9 +74,7 @@ fn an_occluded_surface_never_asks_wgpu_and_draws_once_visible() {
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &target,
-            depth_slice: None,
-            resolve_target: None,
+            view: &target, depth_slice: None, resolve_target: None,
             ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
         })],
         ..Default::default()
@@ -142,8 +131,7 @@ fn a_presumed_shown_surface_gets_its_first_drawable_while_reported_covered() {
     // SAFETY: `+[NSNull null]` returns the process-lifetime singleton pointer.
     let null: *const AnyObject = unsafe { msg_send![AnyClass::get(c"NSNull").expect("Foundation"), null] };
     // SAFETY: `stand_in` is the live `ShownWindow` delegate installed by `PresumeShown::new`.
-    let action: *const AnyObject =
-        unsafe { msg_send![stand_in, actionForLayer: &*layer, forKey: std::ptr::null::<AnyObject>()] };
+    let action: *const AnyObject = unsafe { msg_send![stand_in, actionForLayer: &*layer, forKey: std::ptr::null::<AnyObject>()] };
     assert_eq!(action, null, "PresumeShown suppresses implicit Core Animation actions");
     let frame = acquire(&surface, &gpu, &config, true, 1, &mut meter).expect("the first frame's drawable");
     drop(frame);

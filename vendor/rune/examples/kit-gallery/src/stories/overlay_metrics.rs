@@ -100,23 +100,27 @@ pub(super) fn overlays_metrics(s: &G, base: &Kit, layer: &mut Vec<El>) -> El {
         .build(&k, layer);
 
     let sel_choice = s.picked("om-select", "Medium");
-    let select_el =
-        Select::new("om-select", &["Compact", "Medium", "Spacious", "Extra wide", "Custom", "Auto", "System", "Fixed"])
-            .label("Density")
-            .appearance(SelectAppearance::Field)
-            .width(200.0)
-            .current(Some(sel_choice))
-            .open(is_open(s, "om-select"))
-            .on_toggle(toggle("om-select"))
-            .on_close(close)
-            .on_choose(|s: &mut G, v: &str, _| {
-                s.pick.insert("om-select".into(), v.into());
-                s.open = None;
-            })
-            .build(&k, layer);
+    let select_el = Select::new("om-select", &["Compact", "Medium", "Spacious", "Extra wide", "Custom", "Auto", "System", "Fixed"])
+        .label("Density")
+        .appearance(SelectAppearance::Field)
+        .width(200.0)
+        .current(Some(sel_choice))
+        .open(is_open(s, "om-select"))
+        .on_toggle(toggle("om-select"))
+        .on_close(close)
+        .on_choose(|s: &mut G, v: &str, _| {
+            s.pick.insert("om-select".into(), v.into());
+            s.open = None;
+        })
+        .build(&k, layer);
 
     let pop_el = Popover::new("om-popover")
-        .trigger(Button::new("Open Popover").variant(ButtonVariant::Outline).on_press(toggle("om-popover")).build(&k))
+        .trigger(
+            Button::new("Open Popover")
+                .variant(ButtonVariant::Outline)
+                .on_press(toggle("om-popover"))
+                .build(&k),
+        )
         .title("Popover limits")
         .description("Width clamps from Kit::metrics.popover.")
         .child(overlay_text(&k, "Content sized inside min_width..max_width."))
@@ -124,13 +128,22 @@ pub(super) fn overlays_metrics(s: &G, base: &Kit, layer: &mut Vec<El>) -> El {
         .on_close(close)
         .build(&k, layer);
 
-    let dialog_btn = Button::new("Open Dialog").variant(ButtonVariant::Outline).on_press(toggle("om-dialog")).build(&k);
+    let dialog_btn = Button::new("Open Dialog")
+        .variant(ButtonVariant::Outline)
+        .on_press(toggle("om-dialog"))
+        .build(&k);
     Dialog::new("om-dialog", "Themed dialog")
         .description("Radius, header padding, and title style come from Kit::metrics.dialog.")
         .fit()
         .open(is_open(s, "om-dialog"))
         .on_close(close)
-        .child(row().w_full().padding(16.0).justify_end().child(Button::new("Done").on_press(close).build(&k)))
+        .child(
+            row()
+                .w_full()
+                .padding(16.0)
+                .justify_end()
+                .child(Button::new("Done").on_press(close).build(&k)),
+        )
         .build(&k, layer);
 
     let list = PopupList::<G>::new("om-list", "")
@@ -148,16 +161,26 @@ pub(super) fn overlays_metrics(s: &G, base: &Kit, layer: &mut Vec<El>) -> El {
         .gap(12.0)
         .items_start()
         .child(
-            row().gap(12.0).center_y().child(switcher).child(
-                Button::new(if prepend { "Remove top item" } else { "Prepend menu item" })
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(flip("om-prepend"))
-                    .build(base),
-            ),
+            row()
+                .gap(12.0)
+                .center_y()
+                .child(switcher)
+                .child(
+                    Button::new(if prepend { "Remove top item" } else { "Prepend menu item" })
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Small)
+                        .on_press(flip("om-prepend"))
+                        .build(base),
+                ),
         )
         .child(row().gap(10.0).center_y().child(menu_el).child(select_el).child(pop_el).child(dialog_btn))
         .child(
-            col().w(320.0).padding(4.0).radius(k.radius.md).fill(k.c.layer_01).border(1.0, k.c.border_weak).child(list),
+            col()
+                .w(320.0)
+                .padding(4.0)
+                .radius(k.radius.md)
+                .fill(k.c.layer_01)
+                .border(1.0, k.c.border_weak)
+                .child(list),
         )
 }

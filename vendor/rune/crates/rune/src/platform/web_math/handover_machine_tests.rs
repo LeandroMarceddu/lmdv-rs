@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use super::{
-    FINISH_LIMIT, GlSyncPoll, GlSyncPollEffect, GlSyncPollEvent, HandoverEffect, HandoverEvent, HandoverState,
-    TIMEOUT_PAD, should_redraw_after_gpu_check, web_wants_frame,
+    FINISH_LIMIT, GlSyncPoll, GlSyncPollEffect, GlSyncPollEvent, HandoverEffect, HandoverEvent,
+    HandoverState, TIMEOUT_PAD, should_redraw_after_gpu_check, web_wants_frame,
 };
 use crate::machine::Seq;
 
@@ -32,9 +32,7 @@ fn webgpu_handover_submits_zero_gpu_frames_while_waiting_for_uber_and_breaker_ch
     for _ in 0..60 {
         let eff = effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: true }));
         assert!(eff.is_empty());
-        if eff.contains(&HandoverEffect::DrawGpuFrame) {
-            gpu_submits_during_checks += 1;
-        }
+        if eff.contains(&HandoverEffect::DrawGpuFrame) { gpu_submits_during_checks += 1; }
     }
 
     // 4. uber_check settles -> requests one redraw.
@@ -49,16 +47,17 @@ fn webgpu_handover_submits_zero_gpu_frames_while_waiting_for_uber_and_breaker_ch
         effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: false })),
         vec![HandoverEffect::PrecheckFeatures],
     );
-    assert_eq!(effects(state.step(&mut seq, HandoverEvent::Prechecked { checking_gpu: true })), vec![],);
+    assert_eq!(
+        effects(state.step(&mut seq, HandoverEvent::Prechecked { checking_gpu: true })),
+        vec![],
+    );
     assert_eq!(state, HandoverState::WaitingChecks);
 
     // 6. Another 60 frames of CPU animation/input while waiting for Feature::Isolation -> 0 GPU submits.
     for _ in 0..60 {
         let eff = effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: true }));
         assert!(eff.is_empty());
-        if eff.contains(&HandoverEffect::DrawGpuFrame) {
-            gpu_submits_during_checks += 1;
-        }
+        if eff.contains(&HandoverEffect::DrawGpuFrame) { gpu_submits_during_checks += 1; }
     }
     assert_eq!(gpu_submits_during_checks, 0, "must submit 0 GPU frames while checks are pending");
 
@@ -89,12 +88,18 @@ fn webgpu_handover_submits_zero_gpu_frames_while_waiting_for_uber_and_breaker_ch
 
     // 9. Active CPU frames during WaitingDone submit zero extra GPU frames (no freeze).
     for _ in 0..10 {
-        assert_eq!(effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: false })), vec![],);
+        assert_eq!(
+            effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: false })),
+            vec![],
+        );
     }
     assert!(state.waiting_for_gpu());
 
     // 10. onSubmittedWorkDone fires -> ReadyToFlip + RequestRedraw (atomic flip on next rAF).
-    assert_eq!(effects(state.step(&mut seq, HandoverEvent::GpuDone { attempt })), vec![HandoverEffect::RequestRedraw],);
+    assert_eq!(
+        effects(state.step(&mut seq, HandoverEvent::GpuDone { attempt })),
+        vec![HandoverEffect::RequestRedraw],
+    );
     assert_eq!(state, HandoverState::ReadyToFlip);
     assert!(!state.waiting_for_gpu());
 
@@ -108,12 +113,7 @@ fn webgpu_handover_submits_zero_gpu_frames_while_waiting_for_uber_and_breaker_ch
         vec![HandoverEffect::DrawFlipFrame],
     );
     assert_eq!(
-        effects(
-            state.step(
-                &mut seq,
-                HandoverEvent::GpuSubmitted { checking_gpu: false, now: t0 + Duration::from_millis(32) }
-            )
-        ),
+        effects(state.step(&mut seq, HandoverEvent::GpuSubmitted { checking_gpu: false, now: t0 + Duration::from_millis(32) })),
         vec![HandoverEffect::Complete],
     );
     assert_eq!(state, HandoverState::Done);
@@ -143,7 +143,10 @@ fn unexpected_check_during_gpu_encode_submits_at_most_one_warmup_frame_and_waits
     let t0 = crate::time::now();
 
     // Custom compositor triggers an async check during the first GPU encode.
-    assert_eq!(effects(state.step(&mut seq, HandoverEvent::GpuSubmitted { checking_gpu: true, now: t0 })), vec![],);
+    assert_eq!(
+        effects(state.step(&mut seq, HandoverEvent::GpuSubmitted { checking_gpu: true, now: t0 })),
+        vec![],
+    );
     assert_eq!(state, HandoverState::WaitingChecks);
     assert!(!state.waiting_for_gpu());
 
@@ -193,10 +196,7 @@ fn waiting_done_ignores_stale_attempts_and_times_out_at_finish_limit() {
     );
     assert_eq!(state, HandoverState::Failed);
     assert_eq!(effects(state.step(&mut seq, HandoverEvent::GpuDone { attempt: active })), vec![]);
-    assert_eq!(
-        effects(state.step(&mut seq, HandoverEvent::Tick { now: t0 + FINISH_LIMIT + Duration::from_secs(1) })),
-        vec![]
-    );
+    assert_eq!(effects(state.step(&mut seq, HandoverEvent::Tick { now: t0 + FINISH_LIMIT + Duration::from_secs(1) })), vec![]);
 }
 
 #[test]
@@ -250,7 +250,10 @@ fn ready_to_flip_ignores_late_timeout_and_defers_if_new_check_starts() {
     };
 
     // GpuDone transitions to ReadyToFlip and requests the flip rAF.
-    assert_eq!(effects(state.step(&mut seq, HandoverEvent::GpuDone { attempt })), vec![HandoverEffect::RequestRedraw],);
+    assert_eq!(
+        effects(state.step(&mut seq, HandoverEvent::GpuDone { attempt })),
+        vec![HandoverEffect::RequestRedraw],
+    );
     assert_eq!(state, HandoverState::ReadyToFlip);
 
     // A stale timeout firing after GpuDone must NOT fail the completed handover.
@@ -266,7 +269,10 @@ fn ready_to_flip_ignores_late_timeout_and_defers_if_new_check_starts() {
         effects(state.step(&mut seq, HandoverEvent::PrepareFrame { checking_gpu: false })),
         vec![HandoverEffect::PrecheckFeatures],
     );
-    assert_eq!(effects(state.step(&mut seq, HandoverEvent::Prechecked { checking_gpu: true })), vec![],);
+    assert_eq!(
+        effects(state.step(&mut seq, HandoverEvent::Prechecked { checking_gpu: true })),
+        vec![],
+    );
     assert_eq!(state, HandoverState::WaitingChecks);
 }
 
@@ -289,24 +295,18 @@ fn gl_sync_poll_runs_on_animation_frames_and_stops_cleanly() {
     assert!(poll.step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: stale, now: t0 }).is_empty());
 
     // Frame 1 rAF -> PollDevice -> still pending -> schedules Frame 2 rAF with a new attempt.
-    let f1: Vec<_> = poll
-        .step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: a1, now: t0 + Duration::from_millis(16) })
-        .into_iter()
-        .collect();
+    let f1: Vec<_> = poll.step(&mut seq, GlSyncPollEvent::AnimationFrame {
+        attempt: a1,
+        now: t0 + Duration::from_millis(16),
+    }).into_iter().collect();
     assert_eq!(f1, vec![GlSyncPollEffect::PollDevice { attempt: a1 }]);
 
-    let p1: Vec<_> = poll
-        .step(
-            &mut seq,
-            GlSyncPollEvent::Polled {
-                attempt: a1,
-                completed: false,
-                device_error: false,
-                now: t0 + Duration::from_millis(16),
-            },
-        )
-        .into_iter()
-        .collect();
+    let p1: Vec<_> = poll.step(&mut seq, GlSyncPollEvent::Polled {
+        attempt: a1,
+        completed: false,
+        device_error: false,
+        now: t0 + Duration::from_millis(16),
+    }).into_iter().collect();
     let a2 = match p1.as_slice() {
         [GlSyncPollEffect::RequestAnimationFrame { attempt }] => *attempt,
         other => panic!("expected next RequestAnimationFrame, got {other:?}"),
@@ -314,24 +314,18 @@ fn gl_sync_poll_runs_on_animation_frames_and_stops_cleanly() {
     assert_ne!(a1, a2);
 
     // Frame 2 rAF -> PollDevice -> completed -> Done with zero further rAFs.
-    let f2: Vec<_> = poll
-        .step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: a2, now: t0 + Duration::from_millis(33) })
-        .into_iter()
-        .collect();
+    let f2: Vec<_> = poll.step(&mut seq, GlSyncPollEvent::AnimationFrame {
+        attempt: a2,
+        now: t0 + Duration::from_millis(33),
+    }).into_iter().collect();
     assert_eq!(f2, vec![GlSyncPollEffect::PollDevice { attempt: a2 }]);
 
-    let p2: Vec<_> = poll
-        .step(
-            &mut seq,
-            GlSyncPollEvent::Polled {
-                attempt: a2,
-                completed: true,
-                device_error: false,
-                now: t0 + Duration::from_millis(33),
-            },
-        )
-        .into_iter()
-        .collect();
+    let p2: Vec<_> = poll.step(&mut seq, GlSyncPollEvent::Polled {
+        attempt: a2,
+        completed: true,
+        device_error: false,
+        now: t0 + Duration::from_millis(33),
+    }).into_iter().collect();
     assert!(p2.is_empty());
     assert_eq!(poll, GlSyncPoll::Done);
 }
@@ -358,18 +352,12 @@ fn gl_sync_poll_stops_on_deadline_device_error_or_cancel() {
         other => panic!("unexpected: {other:?}"),
     };
     let _ = poll.step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: a1, now: t0 + Duration::from_millis(8) });
-    assert!(
-        poll.step(
-            &mut seq,
-            GlSyncPollEvent::Polled {
-                attempt: a1,
-                completed: false,
-                device_error: true,
-                now: t0 + Duration::from_millis(8),
-            }
-        )
-        .is_empty()
-    );
+    assert!(poll.step(&mut seq, GlSyncPollEvent::Polled {
+        attempt: a1,
+        completed: false,
+        device_error: true,
+        now: t0 + Duration::from_millis(8),
+    }).is_empty());
     assert_eq!(poll, GlSyncPoll::Done);
 
     // 3. Cancel stops pending wait immediately.
@@ -380,8 +368,5 @@ fn gl_sync_poll_stops_on_deadline_device_error_or_cancel() {
     };
     assert!(poll.step(&mut seq, GlSyncPollEvent::Cancel).is_empty());
     assert_eq!(poll, GlSyncPoll::Done);
-    assert!(
-        poll.step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: a1, now: t0 + Duration::from_millis(8) })
-            .is_empty()
-    );
+    assert!(poll.step(&mut seq, GlSyncPollEvent::AnimationFrame { attempt: a1, now: t0 + Duration::from_millis(8) }).is_empty());
 }

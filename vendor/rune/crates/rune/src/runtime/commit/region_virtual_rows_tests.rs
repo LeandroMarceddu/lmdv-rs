@@ -9,8 +9,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::{
-    Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, Tracked, col,
-    region, row, text, text_input,
+    Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle,
+    Tracked, col, region, row, text, text_input,
 };
 
 const ROW_COUNT: usize = 300;
@@ -93,8 +93,11 @@ fn build_row(s: &PaneState, i: usize) -> El {
         1 => 24.0,
         _ => 30.0,
     };
-    let label =
-        if i == 0 && note > 0 { format!("Row {i} note {note}") } else { format!("Row {i} selectable copy text") };
+    let label = if i == 0 && note > 0 {
+        format!("Row {i} note {note}")
+    } else {
+        format!("Row {i} selectable copy text")
+    };
     let mut r = row()
         .w_full()
         .h(h)
@@ -102,7 +105,13 @@ fn build_row(s: &PaneState, i: usize) -> El {
         .gap(8.0)
         .center_y()
         .focusable(true)
-        .child(text(label).key("lbl").font(TextStyle::new(13.0, 400.0)).color(Color::WHITE).selectable(true));
+        .child(
+            text(label)
+                .key("lbl")
+                .font(TextStyle::new(13.0, 400.0))
+                .color(Color::WHITE)
+                .selectable(true),
+        );
     if i == 2 && s.shape == LayoutShape::WrappedListOnly {
         r = r.child(
             text_input(&s.row_edit, TextStyle::new(13.0, 400.0))
@@ -116,12 +125,16 @@ fn build_row(s: &PaneState, i: usize) -> El {
 }
 
 fn make_list(key: Option<&str>) -> El {
-    let list = col().w_full().growth(GrowthSpec::default()).selection_group(true).virtual_rows(
-        ROW_COUNT,
-        ROW_H,
-        |_: &PaneState, i| Cow::Owned(format!("row-{i}")),
-        build_row,
-    );
+    let list = col()
+        .w_full()
+        .growth(GrowthSpec::default())
+        .selection_group(true)
+        .virtual_rows(
+            ROW_COUNT,
+            ROW_H,
+            |_: &PaneState, i| Cow::Owned(format!("row-{i}")),
+            build_row,
+        );
     match key {
         Some(k) => list.key(k),
         None => list,
@@ -129,18 +142,28 @@ fn make_list(key: Option<&str>) -> El {
 }
 
 fn pane_view(s: &PaneState, _: &mut Cx<PaneState>) -> El {
-    let counter_el = region("counter", || text(format!("count {}", *s.counter)).font(TextStyle::new(12.0, 400.0)));
+    let counter_el = region("counter", || {
+        text(format!("count {}", *s.counter))
+            .font(TextStyle::new(12.0, 400.0))
+    });
 
     let scroll = |child: El| {
         let sc = col().key("sc").w_full().grow(1.0).min_h(0.0);
-        let sc = if s.scroll_x { sc.scroll_xy() } else { sc.scroll(ScrollSpec { stick_bottom: false }) };
+        let sc = if s.scroll_x {
+            sc.scroll_xy()
+        } else {
+            sc.scroll(ScrollSpec { stick_bottom: false })
+        };
         sc.child(child)
     };
 
     let body = match s.shape {
         LayoutShape::RootList => {
-            let mut list_el =
-                if s.use_region { region("list-root", || make_list(None)) } else { make_list(Some("list-root")) };
+            let mut list_el = if s.use_region {
+                region("list-root", || make_list(None))
+            } else {
+                make_list(Some("list-root"))
+            };
             if s.dim_root {
                 list_el = list_el.opacity(0.5);
             }
@@ -151,7 +174,11 @@ fn pane_view(s: &PaneState, _: &mut Cx<PaneState>) -> El {
         }
         LayoutShape::WrappedListOnly => {
             let inner = || col().w_full().h_full().child(scroll(make_list(Some("vlist"))));
-            if s.use_region { region("pane", inner) } else { inner().key("pane") }
+            if s.use_region {
+                region("pane", inner)
+            } else {
+                inner().key("pane")
+            }
         }
         LayoutShape::WrappedWithUnfocusedInput => {
             let inner = || {
@@ -165,7 +192,11 @@ fn pane_view(s: &PaneState, _: &mut Cx<PaneState>) -> El {
                         .on_edit(|s: &mut PaneState| &mut *s.tracked_edit),
                 ])
             };
-            if s.use_region { region("pane", inner) } else { inner().key("pane") }
+            if s.use_region {
+                region("pane", inner)
+            } else {
+                inner().key("pane")
+            }
         }
         LayoutShape::WrappedWithFocusedPlainInput => {
             let inner = || {
@@ -179,7 +210,11 @@ fn pane_view(s: &PaneState, _: &mut Cx<PaneState>) -> El {
                         .on_edit(|s: &mut PaneState| &mut s.plain_edit),
                 ])
             };
-            if s.use_region { region("pane", inner) } else { inner().key("pane") }
+            if s.use_region {
+                region("pane", inner)
+            } else {
+                inner().key("pane")
+            }
         }
         LayoutShape::WrappedWithSecureInput => {
             let inner = || {
@@ -193,11 +228,18 @@ fn pane_view(s: &PaneState, _: &mut Cx<PaneState>) -> El {
                         .on_edit(|s: &mut PaneState| &mut s.secure_edit),
                 ])
             };
-            if s.use_region { region("pane", inner) } else { inner().key("pane") }
+            if s.use_region {
+                region("pane", inner)
+            } else {
+                inner().key("pane")
+            }
         }
     };
 
-    let mut root = col().w_full().h_full().children([counter_el, body.grow(1.0).min_h(0.0)]);
+    let mut root = col()
+        .w_full()
+        .h_full()
+        .children([counter_el, body.grow(1.0).min_h(0.0)]);
     if s.inert {
         root = root.inert();
     }
@@ -219,10 +261,18 @@ fn assert_equivalent(a: &Runtime<PaneState>, b: &Runtime<PaneState>, label: &str
 
 #[test]
 fn region_root_virtual_rows_keeps_mounted_rows_across_unrelated_commits() {
-    let mut rt =
-        Runtime::new(PaneState::new(LayoutShape::RootList, true), pane_view, (480.0, 500.0), Env::new(true, 1.0));
-    let mut fresh =
-        Runtime::new(PaneState::new(LayoutShape::RootList, false), pane_view, (480.0, 500.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        PaneState::new(LayoutShape::RootList, true),
+        pane_view,
+        (480.0, 500.0),
+        Env::new(true, 1.0),
+    );
+    let mut fresh = Runtime::new(
+        PaneState::new(LayoutShape::RootList, false),
+        pane_view,
+        (480.0, 500.0),
+        Env::new(true, 1.0),
+    );
     settle(&mut rt);
     settle(&mut fresh);
 
@@ -237,7 +287,11 @@ fn region_root_virtual_rows_keeps_mounted_rows_across_unrelated_commits() {
     for k in 0..6 {
         step_counter(&mut rt, |s| *s.counter += 1);
         step_counter(&mut fresh, |s| *s.counter += 1);
-        assert_eq!(rt.state.take_row_builds(), 0, "root list must not rebuild rows on unrelated commit {k}",);
+        assert_eq!(
+            rt.state.take_row_builds(),
+            0,
+            "root list must not rebuild rows on unrelated commit {k}",
+        );
         assert_equivalent(&rt, &fresh, &format!("root-steady-{k}"));
     }
     // Only the counter region rebuilt (6 times); the list region stayed kept.
@@ -288,8 +342,18 @@ fn region_with_sibling_text_input_keeps_virtual_rows_unfocused_focused_and_secur
         LayoutShape::WrappedWithFocusedPlainInput,
         LayoutShape::WrappedWithSecureInput,
     ] {
-        let mut rt = Runtime::new(PaneState::new(shape, true), pane_view, (480.0, 500.0), Env::new(true, 1.0));
-        let mut fresh = Runtime::new(PaneState::new(shape, false), pane_view, (480.0, 500.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            PaneState::new(shape, true),
+            pane_view,
+            (480.0, 500.0),
+            Env::new(true, 1.0),
+        );
+        let mut fresh = Runtime::new(
+            PaneState::new(shape, false),
+            pane_view,
+            (480.0, 500.0),
+            Env::new(true, 1.0),
+        );
         settle(&mut rt);
         settle(&mut fresh);
 
@@ -303,7 +367,11 @@ fn region_with_sibling_text_input_keeps_virtual_rows_unfocused_focused_and_secur
         for k in 0..6 {
             step_counter(&mut rt, |s| *s.counter += 1);
             step_counter(&mut fresh, |s| *s.counter += 1);
-            assert_eq!(rt.state.take_row_builds(), 0, "sibling text_input must not rebuild virtual rows on commit {k}",);
+            assert_eq!(
+                rt.state.take_row_builds(),
+                0,
+                "sibling text_input must not rebuild virtual rows on commit {k}",
+            );
             assert_equivalent(&rt, &fresh, &format!("sibling-input-steady-{k}"));
         }
         assert_eq!(rt.commit.memo_builds() - builds_before, 6);
@@ -395,7 +463,11 @@ fn mounted_row_focus_and_selection_keep_virtual_rows_until_scrolled_offscreen() 
     };
     focus_row1(&mut rt);
     focus_row1(&mut fresh);
-    assert!(rt.kbd.focus.path().is_some_and(|p| p.ends_with("row-1")), "row-1 holds focus: {:?}", rt.kbd.focus.path(),);
+    assert!(
+        rt.kbd.focus.path().is_some_and(|p| p.ends_with("row-1")),
+        "row-1 holds focus: {:?}",
+        rt.kbd.focus.path(),
+    );
 
     // Warm-up commit, then steady commits with focus resting in mounted row-1.
     step_counter(&mut rt, |s| *s.counter += 1);
@@ -406,7 +478,11 @@ fn mounted_row_focus_and_selection_keep_virtual_rows_until_scrolled_offscreen() 
     for k in 0..6 {
         step_counter(&mut rt, |s| *s.counter += 1);
         step_counter(&mut fresh, |s| *s.counter += 1);
-        assert_eq!(rt.state.take_row_builds(), 0, "mounted focused row must not rebuild virtual rows on commit {k}",);
+        assert_eq!(
+            rt.state.take_row_builds(),
+            0,
+            "mounted focused row must not rebuild virtual rows on commit {k}",
+        );
         assert_equivalent(&rt, &fresh, &format!("focus-steady-{k}"));
     }
 
@@ -472,7 +548,11 @@ fn mounted_row_focus_and_selection_keep_virtual_rows_until_scrolled_offscreen() 
     for k in 0..6 {
         step_counter(&mut rt, |s| *s.counter += 1);
         step_counter(&mut fresh, |s| *s.counter += 1);
-        assert_eq!(rt.state.take_row_builds(), 0, "mounted selected row must not rebuild virtual rows on commit {k}",);
+        assert_eq!(
+            rt.state.take_row_builds(),
+            0,
+            "mounted selected row must not rebuild virtual rows on commit {k}",
+        );
         assert_eq!(rt.selected_text().as_deref(), Some(expected_sel.as_str()));
         assert_equivalent(&rt, &fresh, &format!("selection-steady-{k}"));
     }
@@ -576,7 +656,11 @@ fn offscreen_focused_row_input_still_receives_typing_and_sibling_lists_keep_inde
         ])
     }
     let mut rt2 = Runtime::new(
-        TwoLists { counter: Tracked::new(0), builds_a: Rc::new(Cell::new(0)), builds_b: Rc::new(Cell::new(0)) },
+        TwoLists {
+            counter: Tracked::new(0),
+            builds_a: Rc::new(Cell::new(0)),
+            builds_b: Rc::new(Cell::new(0)),
+        },
         two_view,
         (480.0, 400.0),
         Env::new(true, 1.0),

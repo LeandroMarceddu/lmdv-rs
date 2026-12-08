@@ -49,15 +49,7 @@ impl TextAtlas {
             FontRef::try_from_slice(include_bytes!("../../../rune/assets/Inter-Medium.ttf")).unwrap(),
             FontRef::try_from_slice(include_bytes!("../../../rune/assets/Inter-SemiBold.ttf")).unwrap(),
         ];
-        TextAtlas {
-            fonts,
-            data: vec![0; (ATLAS * ATLAS) as usize],
-            map: HashMap::new(),
-            x: 1,
-            y: 1,
-            row_h: 0,
-            dirty: true,
-        }
+        TextAtlas { fonts, data: vec![0; (ATLAS * ATLAS) as usize], map: HashMap::new(), x: 1, y: 1, row_h: 0, dirty: true }
     }
 
     /// Rasterise (once) and return the region. `weight`: 0 regular, 1 medium, 2 semibold.
@@ -179,12 +171,7 @@ impl UiRenderer {
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
             depth_stencil: None,
             multisample: Default::default(),
@@ -234,12 +221,7 @@ impl UiRenderer {
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, atlas: &mut TextAtlas, insts: &[UiInst]) {
         if atlas.dirty {
             queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.atlas_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
+                wgpu::TexelCopyTextureInfo { texture: &self.atlas_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                 &atlas.data,
                 wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(ATLAS), rows_per_image: None },
                 wgpu::Extent3d { width: ATLAS, height: ATLAS, depth_or_array_layers: 1 },

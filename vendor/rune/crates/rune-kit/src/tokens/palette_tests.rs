@@ -3,7 +3,8 @@ use rune::color::hex;
 
 #[test]
 fn secondary_text_is_readable_on_light_dark_and_middle_backgrounds() {
-    for (bg, fg) in [("#ffffff", "#000000"), ("#101010", "#ffffff"), ("#767676", "#000000"), ("#767676", "#ffffff")] {
+    for (bg, fg) in [("#ffffff", "#000000"), ("#101010", "#ffffff"), ("#767676", "#000000"), ("#767676", "#ffffff")]
+    {
         let (bg, fg) = (hex(bg).unwrap(), hex(fg).unwrap());
         let kit = Kit::from_palette(PaletteSeed { bg, fg, accent: fg });
         assert!(contrast(bg, kit.c.text_muted) >= 4.5, "muted on {}", bg.hex());

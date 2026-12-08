@@ -10,9 +10,7 @@ const THEMES: [(&str, &str); 3] = [("system", "System"), ("light", "Light"), ("d
 
 fn context_menu() -> PopupMenu {
     let mut copy = PopupItem::new("copy", "Copy");
-    if let Ok(sc) = "mod+c".parse() {
-        copy = copy.key_equivalent(sc);
-    }
+    if let Ok(sc) = "mod+c".parse() { copy = copy.key_equivalent(sc); }
     PopupMenu::new()
         .item(copy)
         .item(PopupItem::new("paste", "Paste").enabled(false))
@@ -20,7 +18,9 @@ fn context_menu() -> PopupMenu {
         .separator()
         .submenu(
             "Share",
-            PopupMenu::new().item(PopupItem::new("mail", "Mail")).item(PopupItem::new("messages", "Messages")),
+            PopupMenu::new()
+                .item(PopupItem::new("mail", "Mail"))
+                .item(PopupItem::new("messages", "Messages")),
         )
 }
 
@@ -49,9 +49,7 @@ pub(super) fn menu_popup_menu_fallback(s: &G, k: &Kit, _layer: &mut Vec<El>) -> 
         .on_press_tx(|s: &mut G, tx: &mut Tx| {
             let menu = PopupMenu::picker(THEMES, &s.popup_menu_theme);
             tx.popup_menu(menu, "pm-picker-btn", |s: &mut G, picked, _| {
-                if let Some(id) = picked {
-                    s.popup_menu_theme = id.into();
-                }
+                if let Some(id) = picked { s.popup_menu_theme = id.into(); }
             });
         })
         .build(k)
@@ -69,9 +67,7 @@ pub(super) fn menu_popup_menu_fallback(s: &G, k: &Kit, _layer: &mut Vec<El>) -> 
                 s.popup_menu_last = Some(picked.unwrap_or("(dismissed)").into());
             });
         })
-        .child(
-            text("Right-click here for an app context menu (with Share submenu)").font(k.ty.small).color(k.c.text_base),
-        );
+        .child(text("Right-click here for an app context menu (with Share submenu)").font(k.ty.small).color(k.c.text_base));
     let selectable = text("Select part of this line and right-click for Rune's Copy menu.")
         .key("pm-selectable")
         .font(k.ty.small)

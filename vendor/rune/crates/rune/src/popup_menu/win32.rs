@@ -14,21 +14,14 @@
 
 #![allow(unsafe_code)]
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+use std::{cell::{Cell, RefCell}, rc::Rc, sync::{Arc, OnceLock, atomic::{AtomicUsize, Ordering}}};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, EndMenu, GetClientRect, GetCursorPos, GetForegroundWindow, HMENU,
+    AppendMenuW, CreatePopupMenu, EndMenu, GetClientRect, GetCursorPos, GetForegroundWindow,
     IsWindow, IsWindowVisible, KillTimer, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
     RegisterWindowMessageW, SetForegroundWindow, SetTimer, TPM_LAYOUTRTL, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN, TPM_VERTICAL, TPMPARAMS, TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx,
@@ -36,8 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use winit::window::Window;
 
-use super::{PopupEntry, PopupItem, PopupMenu, Session, Show};
+use super::{PopupEntry, PopupMenu, Session, Show};
 use crate::runtime::Waker;
+pub(crate) use crate::native_menu::win32::{OwnedMenu, format_item_label_with_access_key, format_title_with_access_key, wide};
 
 pub(super) const SUPPORTED: bool = true;
 
@@ -98,22 +92,7 @@ impl Drop for TurnGuard {
 }
 
 /// A menu handed over and waiting for its posted message.
-struct Pending {
-    show: Show,
-    dark: bool,
-    session: Rc<Session>,
-    wake: Option<Waker>,
-}
-
-/// A menu this thread created, destroyed with its submenus when dropped.
-struct OwnedMenu(HMENU);
-
-impl Drop for OwnedMenu {
-    fn drop(&mut self) {
-        // SAFETY: a menu this thread created and still owns.
-        unsafe { DestroyMenu(self.0) };
-    }
-}
+struct Pending { show: Show, dark: bool, session: Rc<Session>, wake: Option<Waker> }
 
 /// Posts `show` to `window`, to open once the current winit handler returns. The answer lands
 /// in `session` and `wake` brings the host to read it. False when the window has no Win32
@@ -171,23 +150,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
         };
         let opens = message != WM_NCDESTROY;
         let mut pointer = None;
-        let picked = if opens {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| track(hwnd, &pending, &mut pointer)))
-        } else {
-            Ok(None)
-        };
+        let picked = if opens { std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| track(hwnd, &pending, &mut pointer))) } else { Ok(None) };
         let picked = picked.unwrap_or_else(|_| {
             eprintln!("rune: pop-up menu panicked");
             None
         });
-        if pending.session.resolve(picked, pointer)
-            && let Some(wake) = &pending.wake
-        {
-            wake();
-        }
-        if opens {
-            return 0;
-        }
+        if pending.session.resolve(picked, pointer) && let Some(wake) = &pending.wake { wake(); }
+        if opens { return 0; }
     }
     // SAFETY: passes every other message on to winit's window procedure.
     unsafe { DefSubclassProc(hwnd, message, w, l) }
@@ -241,16 +210,12 @@ impl Drop for Turns {
 /// dismissed, cancelled or couldn't open. Leaves where the pointer is in `pointer`.
 fn track(hwnd: HWND, pending: &Pending, pointer: &mut Option<(f32, f32)>) -> Option<String> {
     let _modal = enter_menu_loop()?;
-    if !pending.session.begin() {
-        return None;
-    }
+    if !pending.session.begin() { return None; }
     // SAFETY: Win32 calls on this thread's live window. The menu is built, tracked and
     // destroyed here.
     unsafe {
         // A close or hide in the same turn as the request, after the host handed it over.
-        if IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 {
-            return None;
-        }
+        if IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 { return None; }
         let _menu_theme = crate::platform::win32::dark_mode::scoped_popup_menus(pending.dark);
         let mut ids = Vec::new();
         let menu = build(&pending.show.menu, &mut ids)?;
@@ -259,14 +224,8 @@ fn track(hwnd: HWND, pending: &Pending, pointer: &mut Option<(f32, f32)>) -> Opt
         // the foreground window. An overlay takes the foreground for its menu, and hands it back
         // after (`hands_back`).
         let previous = GetForegroundWindow();
-        if previous != hwnd {
-            SetForegroundWindow(hwnd);
-        }
-        let flags = TPM_RETURNCMD
-            | TPM_NONOTIFY
-            | TPM_RIGHTBUTTON
-            | TPM_TOPALIGN
-            | layout()
+        if previous != hwnd { SetForegroundWindow(hwnd); }
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_TOPALIGN | layout()
             | if params.is_some() { TPM_VERTICAL } else { 0 };
         let params_ptr = params.as_ref().map_or(std::ptr::null(), |p| p as *const TPMPARAMS);
         let turns = turns(hwnd);
@@ -299,16 +258,10 @@ fn client_pointer(hwnd: HWND) -> Option<(f32, f32)> {
     // SAFETY: plain queries on this thread's live window.
     unsafe {
         let mut point = POINT { x: 0, y: 0 };
-        if GetCursorPos(&mut point) == 0 || WindowFromPoint(point) != hwnd {
-            return None;
-        }
+        if GetCursorPos(&mut point) == 0 || WindowFromPoint(point) != hwnd { return None; }
         let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        if ScreenToClient(hwnd, &mut point) == 0 || GetClientRect(hwnd, &mut client) == 0 {
-            return None;
-        }
-        if point.x < client.left || point.y < client.top || point.x >= client.right || point.y >= client.bottom {
-            return None;
-        }
+        if ScreenToClient(hwnd, &mut point) == 0 || GetClientRect(hwnd, &mut client) == 0 { return None; }
+        if point.x < client.left || point.y < client.top || point.x >= client.right || point.y >= client.bottom { return None; }
         let scale = scale(hwnd);
         Some((point.x as f32 / scale, point.y as f32 / scale))
     }
@@ -331,8 +284,7 @@ fn placement(hwnd: HWND, show: &Show) -> (i32, i32, Option<TPMPARAMS>) {
     unsafe { ClientToScreen(hwnd, &mut origin) };
     let px = |v: f32, o: i32| o.saturating_add((v * scale).round() as i32);
     let Some([x, y, w, h]) = show.element else { return (px(show.at.0, origin.x), px(show.at.1, origin.y), None) };
-    let element =
-        RECT { left: px(x, origin.x), top: px(y, origin.y), right: px(x + w, origin.x), bottom: px(y + h, origin.y) };
+    let element = RECT { left: px(x, origin.x), top: px(y, origin.y), right: px(x + w, origin.x), bottom: px(y + h, origin.y) };
     let params = TPMPARAMS { cbSize: size_of::<TPMPARAMS>() as u32, rcExclude: element };
     (if crate::labels::rtl() { element.right } else { element.left }, element.bottom, Some(params))
 }
@@ -352,27 +304,23 @@ unsafe fn build(menu: &PopupMenu, ids: &mut Vec<String>) -> Option<OwnedMenu> {
     // A submenu the menu took is the menu's to destroy; one it refused drops here.
     unsafe {
         let hmenu = OwnedMenu(CreatePopupMenu());
-        if hmenu.0.is_null() {
-            return None;
-        }
+        if hmenu.0.is_null() { return None; }
         for entry in &menu.entries {
             match entry {
                 PopupEntry::Item(item) => {
                     let Ok(command) = u16::try_from(ids.len() + 1) else { break };
-                    let flags = MF_STRING
-                        | if item.enabled { 0 } else { MF_GRAYED }
-                        | if item.checked { MF_CHECKED } else { 0 };
-                    if AppendMenuW(hmenu.0, flags, usize::from(command), wide(&label(item)).as_ptr()) != 0 {
+                    let flags = MF_STRING | if item.enabled { 0 } else { MF_GRAYED } | if item.checked { MF_CHECKED } else { 0 };
+                    let label = format_item_label_with_access_key(&item.title, item.access_key, item.key_equivalent.as_ref());
+                    if AppendMenuW(hmenu.0, flags, usize::from(command), wide(&label).as_ptr()) != 0 {
                         ids.push(item.id.clone());
                     }
                 }
-                PopupEntry::Separator => {
-                    AppendMenuW(hmenu.0, MF_SEPARATOR, 0, std::ptr::null());
-                }
+                PopupEntry::Separator => { AppendMenuW(hmenu.0, MF_SEPARATOR, 0, std::ptr::null()); }
                 PopupEntry::Submenu { title, menu, enabled } => {
                     let Some(submenu) = build(menu, ids) else { continue };
                     let flags = MF_STRING | MF_POPUP | if *enabled { 0 } else { MF_GRAYED };
-                    if AppendMenuW(hmenu.0, flags, submenu.0 as usize, wide(&escape(title)).as_ptr()) != 0 {
+                    let label = format_title_with_access_key(title, menu.access_key);
+                    if AppendMenuW(hmenu.0, flags, submenu.0 as usize, wide(&label).as_ptr()) != 0 {
                         std::mem::forget(submenu);
                     }
                 }
@@ -380,25 +328,6 @@ unsafe fn build(menu: &PopupMenu, ids: &mut Vec<String>) -> Option<OwnedMenu> {
         }
         Some(hmenu)
     }
-}
-
-/// An item's title, with its shortcut hint right-aligned after a tab, as Windows draws it.
-fn label(item: &PopupItem) -> String {
-    let title = escape(&item.title);
-    match &item.key_equivalent {
-        Some(shortcut) => format!("{title}\t{}", shortcut.menu_keycaps().join("+")),
-        None => title,
-    }
-}
-
-/// A title as Windows shows it literally: `&` would underline the next letter, and a tab would
-/// start the shortcut column.
-fn escape(title: &str) -> String {
-    title.replace('&', "&&").replace('\t', " ")
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
 }
 
 #[cfg(test)]

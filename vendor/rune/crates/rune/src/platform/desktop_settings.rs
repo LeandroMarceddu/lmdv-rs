@@ -125,9 +125,7 @@ impl Watch {
     /// Gives `on_change` `value` when the watch is for `namespace`/`key` and `value` is new.
     /// Returns false when the callback panicked, and the watch should go.
     fn offer(&mut self, namespace: &str, key: &str, value: &DesktopSetting) -> bool {
-        if self.namespace != namespace || self.key != key || self.last.as_ref() == Some(value) {
-            return true;
-        }
+        if self.namespace != namespace || self.key != key || self.last.as_ref() == Some(value) { return true; }
         self.last = Some(value.clone());
         let on_change = &mut self.on_change;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_change(value.clone()))).is_ok()
@@ -137,11 +135,7 @@ impl Watch {
 #[cfg(all(target_os = "linux", feature = "dbus"))]
 mod dbus {
     use std::collections::HashMap;
-    use std::sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    };
+    use std::sync::{OnceLock, atomic::{AtomicU64, Ordering}, mpsc};
 
     use zbus::zvariant::Value;
 
@@ -157,12 +151,12 @@ mod dbus {
     static NEXT_ID: AtomicU64 = AtomicU64::new(1);
     /// The dispatch thread, started by the first `desktop_setting`; it owns every watch.
     static DISPATCH: OnceLock<Option<mpsc::Sender<Dispatch>>> = OnceLock::new();
-    /// Keys the worker is to read, in the order they were followed.
-    static READS: OnceLock<(async_channel::Sender<(String, String)>, async_channel::Receiver<(String, String)>)> =
-        OnceLock::new();
+    type ReadsChannel = (async_channel::Sender<(String, String)>, async_channel::Receiver<(String, String)>);
 
-    fn reads_channel() -> &'static (async_channel::Sender<(String, String)>, async_channel::Receiver<(String, String)>)
-    {
+    /// Keys the worker is to read, in the order they were followed.
+    static READS: OnceLock<ReadsChannel> = OnceLock::new();
+
+    fn reads_channel() -> &'static ReadsChannel {
         READS.get_or_init(async_channel::unbounded)
     }
 
@@ -172,28 +166,22 @@ mod dbus {
     }
 
     fn dispatch() -> Option<&'static mpsc::Sender<Dispatch>> {
-        DISPATCH
-            .get_or_init(|| {
-                let (send, receive) = mpsc::channel();
-                std::thread::Builder::new()
-                    .name("rune-desktop-settings".into())
-                    .spawn(move || run(&receive))
-                    .ok()
-                    .map(|_| send)
-            })
-            .as_ref()
+        DISPATCH.get_or_init(|| {
+            let (send, receive) = mpsc::channel();
+            std::thread::Builder::new()
+                .name("rune-desktop-settings".into())
+                .spawn(move || run(&receive))
+                .ok()
+                .map(|_| send)
+        }).as_ref()
     }
 
     fn run(receive: &mpsc::Receiver<Dispatch>) {
         let mut watches: HashMap<u64, Watch> = HashMap::new();
         while let Ok(message) = receive.recv() {
             match message {
-                Dispatch::Add(id, watch) => {
-                    watches.insert(id, watch);
-                }
-                Dispatch::Remove(id) => {
-                    watches.remove(&id);
-                }
+                Dispatch::Add(id, watch) => { watches.insert(id, watch); }
+                Dispatch::Remove(id) => { watches.remove(&id); }
                 Dispatch::Value { namespace, key, value } => {
                     watches.retain(|_, watch| watch.offer(&namespace, &key, &value));
                 }
@@ -225,14 +213,12 @@ mod dbus {
         let watch = Watch { namespace: namespace.to_owned(), key: key.to_owned(), on_change, last: None };
         dispatch.send(Dispatch::Add(id, watch)).ok();
         reads_channel().0.try_send((namespace.to_owned(), key.to_owned())).ok();
-        crate::platform::portal_appearance::begin();
+        crate::platform::portal_appearance::begin_for_desktop_setting();
         id
     }
 
     pub(super) fn unwatch(id: u64) {
-        if let Some(Some(dispatch)) = DISPATCH.get() {
-            dispatch.send(Dispatch::Remove(id)).ok();
-        }
+        if let Some(Some(dispatch)) = DISPATCH.get() { dispatch.send(Dispatch::Remove(id)).ok(); }
     }
 
     /// A value the portal read or signalled, on the worker: queued for the dispatch thread.

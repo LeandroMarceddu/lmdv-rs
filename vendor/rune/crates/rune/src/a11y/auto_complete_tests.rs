@@ -4,40 +4,10 @@
 use accesskit::{AutoComplete as AkAutoComplete, HasPopup as AkHasPopup, Role};
 use serde_json::{Value, json};
 
-use crate::edit::{Key, KeyEvent, Mods, TextEdit};
+use crate::edit::{Key, TextEdit};
 use crate::runtime::web_a11y::A11yMirror;
-use crate::{
-    AccessibilityLink, Align, AutoComplete, Cx, El, Env, HasPopup, Runtime, Side, TextStyle, Transition, col, el, text,
-    text_input,
-};
-
-fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    if v["key"] == key {
-        return Some(v);
-    }
-    v["children"].as_array()?.iter().find_map(|c| find(c, key))
-}
-
-fn states(v: &Value) -> Vec<&str> {
-    v["states"].as_array().map_or(Vec::new(), |s| s.iter().filter_map(Value::as_str).collect())
-}
-
-fn actions(v: &Value) -> Vec<&str> {
-    v["actions"].as_array().map_or(Vec::new(), |s| s.iter().filter_map(Value::as_str).collect())
-}
-
-fn ak_node<'a>(tree: &'a accesskit::TreeUpdate, key: &str) -> (accesskit::NodeId, &'a accesskit::Node) {
-    tree.nodes
-        .iter()
-        .find(|(_, n)| n.author_id() == Some(key))
-        .map(|(id, n)| (*id, n))
-        .unwrap_or_else(|| panic!("missing AccessKit node keyed {key:?}"))
-}
-
-fn press_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
-    rt.frame(0.0);
-}
+use crate::{AccessibilityLink, Align, AutoComplete, Cx, El, Env, HasPopup, Runtime, Side, TextStyle, Transition, col, el, text, text_input};
+use super::tests_support::{actions, ak_node, find, press_key, states};
 
 #[test]
 fn auto_complete_modes_reach_accesskit_json_and_incremental_updates() {
@@ -87,7 +57,12 @@ fn auto_complete_modes_reach_accesskit_json_and_incremental_updates() {
     assert!(el().cold.is_empty(), "unset auto_complete allocates no cold storage");
 
     let mut rt = Runtime::new(
-        Scene { combo: TextEdit::new("Ap"), plain: TextEdit::new(""), search: TextEdit::new(""), mode: None },
+        Scene {
+            combo: TextEdit::new("Ap"),
+            plain: TextEdit::new(""),
+            search: TextEdit::new(""),
+            mode: None,
+        },
         view,
         (320.0, 240.0),
         Env::new(true, 1.0),
@@ -124,8 +99,7 @@ fn auto_complete_modes_reach_accesskit_json_and_incremental_updates() {
     for (mode, expected_ak, expected_json) in cases {
         rt.update(|s, _| s.mode = mode);
         rt.frame(0.0);
-        let update = link
-            .service(&mut rt, "Window")
+        let update = link.service(&mut rt, "Window")
             .unwrap_or_else(|| panic!("changing auto_complete to {mode:?} must emit AccessKit update"));
         assert!(!update.nodes.is_empty());
         assert!(link.service(&mut rt, "Window").is_none(), "unchanged frame stays quiet");
@@ -182,7 +156,8 @@ fn editable_combobox_auto_complete_is_readable_closed_and_open_on_desktop_and_we
                     .anchored_fit("fruit", Side::Bottom, Align::Start, 4.0)
                     .modal(true, |s: &mut Scene| s.open = false)
                     .child(
-                        el().key("opt-apple")
+                        el()
+                            .key("opt-apple")
                             .role("option")
                             .label("Apple")
                             .focusable(true)
@@ -196,7 +171,11 @@ fn editable_combobox_auto_complete_is_readable_closed_and_open_on_desktop_and_we
     }
 
     let mut rt = Runtime::new(
-        Scene { fruit: TextEdit::new("Ap"), open: false, mode: Some(AutoComplete::List) },
+        Scene {
+            fruit: TextEdit::new("Ap"),
+            open: false,
+            mode: Some(AutoComplete::List),
+        },
         view,
         (480.0, 320.0),
         Env::new(true, 1.0),
@@ -238,8 +217,7 @@ fn editable_combobox_auto_complete_is_readable_closed_and_open_on_desktop_and_we
     let closed_path = w_closed["p"].as_str().unwrap().to_owned();
     assert!(rt.web_a11y_action(&json!({ "kind": "a11y_press", "path": closed_path })));
     rt.frame(0.0);
-    let focus_closed: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus proxy")).unwrap();
+    let focus_closed: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus proxy")).unwrap();
     assert_eq!(focus_closed["o"], "combobox");
     assert_eq!(focus_closed["t"], "Fruit");
     assert_eq!(focus_closed["ac"], "list");
@@ -287,8 +265,7 @@ fn editable_combobox_auto_complete_is_readable_closed_and_open_on_desktop_and_we
     assert!(!open_items.iter().any(|v| v["t"] == "Other"), "background button pruned in web mirror");
     assert!(!rt.web_a11y_action(&json!({ "kind": "a11y_press", "path": w_open["p"].as_str().unwrap() })));
 
-    let open_patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("open patch")).unwrap();
+    let open_patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("open patch")).unwrap();
     let upserts = open_patch["u"].as_array().expect("upserts on open");
     let p_combo = upserts.iter().find(|v| v["o"] == "combobox" && v["t"] == "Fruit").expect("combo patched");
     assert_eq!((&p_combo["ac"], &p_combo["ct"], &p_combo["x"]), (&json!("list"), &json!("fruit-list"), &json!(true)));
@@ -298,15 +275,16 @@ fn editable_combobox_auto_complete_is_readable_closed_and_open_on_desktop_and_we
     assert!(!rt.state.open);
     let _ = rt.core().web_a11y_patch(&mut patch_mirror);
 
-    for (next_mode, expected) in
-        [(Some(AutoComplete::Both), Some("both")), (Some(AutoComplete::Inline), Some("inline")), (None, None)]
-    {
+    for (next_mode, expected) in [
+        (Some(AutoComplete::Both), Some("both")),
+        (Some(AutoComplete::Inline), Some("inline")),
+        (None, None),
+    ] {
         rt.update(|s, _| s.mode = next_mode);
         rt.frame(0.0);
         let patch: Value = serde_json::from_str(
             rt.core().web_a11y_patch(&mut patch_mirror).expect("auto_complete change emits patch"),
-        )
-        .unwrap();
+        ).unwrap();
         let u = patch["u"].as_array().expect("upserts");
         let item = u.iter().find(|v| v["o"] == "combobox" && v["t"] == "Fruit").expect("combo updated");
         assert_eq!(item.get("ac").and_then(Value::as_str), expected);
@@ -357,48 +335,28 @@ fn auto_complete_edges_secure_disabled_read_only_and_rtl() {
         rtl: TextEdit,
     }
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        col()
-            .w_full()
-            .gap(6.0)
+        col().w_full().gap(6.0)
             .child(
                 text_input(&s.secret, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .key("sec")
-                    .role("combobox")
-                    .label("Secret")
-                    .size(200.0, 24.0)
+                    .single_line().key("sec").role("combobox").label("Secret").size(200.0, 24.0)
                     .auto_complete(AutoComplete::List)
                     .on_edit(|s: &mut Scene| &mut s.secret),
             )
             .child(
                 text_input(&s.disabled, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .key("dis")
-                    .role("combobox")
-                    .label("Disabled combo")
-                    .size(200.0, 24.0)
-                    .disabled(true)
-                    .auto_complete(AutoComplete::Inline)
+                    .single_line().key("dis").role("combobox").label("Disabled combo").size(200.0, 24.0)
+                    .disabled(true).auto_complete(AutoComplete::Inline)
                     .on_edit(|s: &mut Scene| &mut s.disabled),
             )
             .child(
                 text_input(&s.read_only, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .key("ro")
-                    .role("combobox")
-                    .label("Read-only combo")
-                    .size(200.0, 24.0)
-                    .read_only(true)
-                    .auto_complete(AutoComplete::Both)
+                    .single_line().key("ro").role("combobox").label("Read-only combo").size(200.0, 24.0)
+                    .read_only(true).auto_complete(AutoComplete::Both)
                     .on_edit(|s: &mut Scene| &mut s.read_only),
             )
             .child(
                 text_input(&s.rtl, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .key("rtl")
-                    .role("combobox")
-                    .label("الفاكهة")
-                    .size(200.0, 24.0)
+                    .single_line().key("rtl").role("combobox").label("الفاكهة").size(200.0, 24.0)
                     .auto_complete(AutoComplete::List)
                     .on_edit(|s: &mut Scene| &mut s.rtl),
             )
@@ -432,10 +390,7 @@ fn auto_complete_edges_secure_disabled_read_only_and_rtl() {
 
     // RTL editable combobox preserves label, value, and autoComplete verbatim.
     let rtl = find(&json, "rtl").unwrap();
-    assert_eq!(
-        (&rtl["name"], &rtl["value"], &rtl["autoComplete"]),
-        (&json!("الفاكهة"), &json!("تفاح"), &json!("list"))
-    );
+    assert_eq!((&rtl["name"], &rtl["value"], &rtl["autoComplete"]), (&json!("الفاكهة"), &json!("تفاح"), &json!("list")));
 
     // Web mirror never leaks a secure editable combobox's value. An unfocused secure input is
     // mirrored like a password field: a plain textbox with its name and no value, never a
@@ -444,11 +399,7 @@ fn auto_complete_edges_secure_disabled_read_only_and_rtl() {
     assert!(!a11y_str.contains("hunter2"), "secure combobox value must not leak: {a11y_str}");
     let items: Vec<Value> = serde_json::from_str(&a11y_str).unwrap();
     let w_sec = items.iter().find(|v| v["t"] == "Secret").expect("secure combobox mirrored as a textbox");
-    assert_eq!(
-        (&w_sec["k"], &w_sec["o"], w_sec.get("v")),
-        (&json!("textbox"), &json!("textbox"), None),
-        "secure combobox in web mirror: {w_sec}"
-    );
+    assert_eq!((&w_sec["k"], &w_sec["o"], w_sec.get("v")), (&json!("textbox"), &json!("textbox"), None), "secure combobox in web mirror: {w_sec}");
     let w_dis = items.iter().find(|v| v["t"] == "Disabled combo").expect("disabled combo in web mirror");
     assert_eq!((&w_dis["ac"], &w_dis["dis"]), (&json!("inline"), &json!(true)));
     assert!(!rt.web_a11y_action(&json!({ "kind": "a11y_press", "path": w_dis["p"].as_str().unwrap() })));

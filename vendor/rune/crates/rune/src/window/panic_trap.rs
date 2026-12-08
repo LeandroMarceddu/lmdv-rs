@@ -41,9 +41,7 @@ impl PanicTrap {
         if self.payload.is_some() {
             return;
         }
-        if let Err(payload) = catch_unwind(AssertUnwindSafe(f))
-            && self.record(payload)
-        {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(f)) && self.record(payload) {
             on_panic();
         }
     }
@@ -69,8 +67,8 @@ pub(super) fn is_nested_run_loop_mode(mode: Option<&str>) -> bool {
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub(super) fn nested_run_loop_mode() -> Option<String> {
-    use objc2_foundation::NSString;
     use std::ffi::c_void;
+    use objc2_foundation::NSString;
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {

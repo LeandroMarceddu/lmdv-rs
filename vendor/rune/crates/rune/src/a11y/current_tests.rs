@@ -10,9 +10,7 @@ use crate::runtime::web_a11y::A11yMirror;
 use crate::{AccessibilityLink, Current, Cx, El, Env, Runtime, col, el, row, text};
 
 fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    if v["key"] == key {
-        return Some(v);
-    }
+    if v["key"] == key { return Some(v); }
     v["children"].as_array()?.iter().find_map(|c| find(c, key))
 }
 
@@ -39,8 +37,13 @@ fn current_variants_reach_accesskit_json_and_incremental_updates() {
     }
 
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        let mut home =
-            el().key("home").role("link").label("Home").focusable(true).size(120.0, 28.0).on_press(|_: &mut Scene| {});
+        let mut home = el()
+            .key("home")
+            .role("link")
+            .label("Home")
+            .focusable(true)
+            .size(120.0, 28.0)
+            .on_press(|_: &mut Scene| {});
         if let Some(cur) = s.nav_current {
             home = home.current(cur);
         }
@@ -137,7 +140,11 @@ fn current_mirrors_to_web_a11y_json_patches_focus_proxy_and_static_html() {
         if let Some(cur) = s.active_home {
             press_link = press_link.current(cur);
         }
-        let mut href_link = row().key("href-docs").href("/docs").size(120.0, 28.0).child(text("Docs"));
+        let mut href_link = row()
+            .key("href-docs")
+            .href("/docs")
+            .size(120.0, 28.0)
+            .child(text("Docs"));
         if let Some(cur) = s.active_home {
             href_link = href_link.current(cur);
         }
@@ -149,31 +156,12 @@ fn current_mirrors_to_web_a11y_json_patches_focus_proxy_and_static_html() {
             .gap(4.0)
             .child(press_link)
             .child(href_link)
-            .child(
-                el().key("nav-other")
-                    .role("link")
-                    .label("Settings")
-                    .focusable(true)
-                    .size(120.0, 28.0)
-                    .on_press(|_: &mut Scene| {}),
-            )
+            .child(el().key("nav-other").role("link").label("Settings").focusable(true).size(120.0, 28.0).on_press(|_: &mut Scene| {}))
             .child(col().key("li-step").role("listitem").current(Current::Step).child(text("Step 2")))
             .child(text("Overview").key("h-cur").role("heading").level(2).current(Current::Page))
-            .child(
-                row()
-                    .gap(4.0)
-                    .child(text("Plain").key("t-plain"))
-                    .child(text("Now").key("t-cur").current(Current::Time)),
-            )
+            .child(row().gap(4.0).child(text("Plain").key("t-plain")).child(text("Now").key("t-cur").current(Current::Time)))
             .child(el().key("pin").role("image").label("Here").current(Current::Location).size(24.0, 24.0))
-            .child(
-                el().key("hidden-cur")
-                    .href("/secret")
-                    .a11y_hidden()
-                    .current(Current::Page)
-                    .size(80.0, 20.0)
-                    .child(text("Hidden")),
-            )
+            .child(el().key("hidden-cur").href("/secret").a11y_hidden().current(Current::Page).size(80.0, 20.0).child(text("Hidden")))
     }
 
     let mut rt = Runtime::new(Scene { active_home: Some(Current::Page) }, view, (480.0, 360.0), Env::new(true, 1.0));
@@ -187,11 +175,7 @@ fn current_mirrors_to_web_a11y_json_patches_focus_proxy_and_static_html() {
     assert_eq!(find_web(&items, "li-step").get("cu"), Some(&json!("step")));
     assert_eq!(find_web(&items, "h-cur").get("cu"), Some(&json!("page")));
     assert_eq!(find_web(&items, "t-plain").get("cu"), None, "plain sibling text stays unmerged and unset");
-    assert_eq!(
-        find_web(&items, "t-cur").get("cu"),
-        Some(&json!("time")),
-        "text with current is not merged into plain sibling"
-    );
+    assert_eq!(find_web(&items, "t-cur").get("cu"), Some(&json!("time")), "text with current is not merged into plain sibling");
     assert_eq!(find_web(&items, "pin").get("cu"), Some(&json!("location")));
 
     // 2. Incremental patch updates `cu` and clears it when removed.
@@ -200,16 +184,20 @@ fn current_mirrors_to_web_a11y_json_patches_focus_proxy_and_static_html() {
 
     rt.update(|s, _| s.active_home = Some(Current::Location));
     rt.frame(0.0);
-    let patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("changing current emits patch")).unwrap();
+    let patch: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("changing current emits patch"),
+    )
+    .unwrap();
     let upserts = patch["u"].as_array().expect("patch upserts");
     assert_eq!(find_web(upserts, "nav-home").get("cu"), Some(&json!("location")));
     assert_eq!(find_web(upserts, "href-docs").get("cu"), Some(&json!("location")));
 
     rt.update(|s, _| s.active_home = None);
     rt.frame(0.0);
-    let patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut mirror).expect("clearing current emits patch")).unwrap();
+    let patch: Value = serde_json::from_str(
+        rt.core().web_a11y_patch(&mut mirror).expect("clearing current emits patch"),
+    )
+    .unwrap();
     let upserts = patch["u"].as_array().expect("patch upserts");
     assert_eq!(find_web(upserts, "nav-home").get("cu"), None);
     assert_eq!(find_web(upserts, "href-docs").get("cu"), None);
@@ -219,16 +207,20 @@ fn current_mirrors_to_web_a11y_json_patches_focus_proxy_and_static_html() {
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(0.0);
-    let focus_home: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for nav-home")).unwrap();
+    let focus_home: Value = serde_json::from_str(
+        rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for nav-home"),
+    )
+    .unwrap();
     assert_eq!(focus_home["o"], json!("link"));
     assert_eq!(focus_home["t"], json!("Home"));
     assert_eq!(focus_home.get("cu"), Some(&json!("page")));
 
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(0.0);
-    let focus_other: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for nav-other")).unwrap();
+    let focus_other: Value = serde_json::from_str(
+        rt.core().web_a11y_focus(&mut mirror).expect("focus proxy for nav-other"),
+    )
+    .unwrap();
     assert_eq!(focus_other["t"], json!("Settings"));
     assert_eq!(focus_other.get("cu"), None);
 

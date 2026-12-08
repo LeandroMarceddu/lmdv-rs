@@ -7,9 +7,7 @@ use std::rc::Rc;
 use rune_motion::{Anim, Spring, Transition};
 
 use crate::cold::{Cold, Empty};
-use crate::el::{
-    A11y, Anchor, FocusSpec, GrowthSpec, InputSpec, ScrollAxes, ScrollEdges, ScrollSpec, Sticky, WindowDrag,
-};
+use crate::el::{A11y, Anchor, FocusSpec, GrowthSpec, InputSpec, ScrollAxes, ScrollEdges, ScrollSpec, Sticky, WindowDrag};
 
 /// Which macOS Option key acts as Alt while an [`El::ime_cursor`](crate::El::ime_cursor) caret
 /// holds the input method ([`El::ime_option_as_alt_mode`](crate::El::ime_option_as_alt_mode)).
@@ -46,6 +44,34 @@ impl From<bool> for OptionAsAlt {
     }
 }
 
+/// Content purpose hint published to the platform input method while an
+/// [`El::ime_cursor`](crate::El::ime_cursor) caret holds the input method
+/// ([`El::ime_purpose`](crate::El::ime_purpose)).
+///
+/// Mirrors winit's `ImePurpose` (`Normal`, `Password`, `Terminal`). Used on Wayland
+/// (`zwp_text_input_v3.set_content_type`), where compositors and virtual keyboards adapt
+/// their input behaviour to the surface (for example, KDE Plasma Keyboard skips its
+/// hold-key accent popup for `Terminal` so key repeat works while IME composition stays
+/// available). Ignored on platforms where winit does not expose IME purpose.
+///
+/// ```
+/// use rune::{ImePurpose, el};
+///
+/// let caret = el().ime_cursor().ime_purpose(ImePurpose::Terminal);
+/// # let _ = caret;
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ImePurpose {
+    /// Ordinary text input (the default).
+    #[default]
+    Normal,
+    /// Password or secret input.
+    Password,
+    /// Terminal input.
+    Terminal,
+}
+
 /// Element fields most elements leave at their defaults.
 #[derive(Clone)]
 pub(crate) struct ElCold {
@@ -54,20 +80,26 @@ pub(crate) struct ElCold {
     pub(crate) loop_times: Option<u32>,
     pub(crate) trace_name: Option<&'static str>,
     pub(crate) trace_namespace: Option<(&'static str, &'static str)>,
+    pub(crate) ride_bottom: Option<f32>,
     /// A role outside `RoleTag`'s table, read when the tag is `RoleTag::CUSTOM`.
     pub(crate) role: &'static str,
     pub(crate) label: Option<std::borrow::Cow<'static, str>>,
     pub(crate) live: Vec<crate::live::Bound>,
     pub(crate) above: Option<Anchor>,
     pub(crate) above_boundary: Option<String>,
+    pub(crate) span_y_of: Option<Rc<str>>,
     pub(crate) motion: Option<Spring>,
     pub(crate) frame_motion: Option<Box<Anim>>,
     pub(crate) opacity_motion: Option<Box<Anim>>,
     pub(crate) lead: Option<(Spring, Spring)>,
     /// `El::animated_changes`: an ancestor's `El::instant_changes` stops here.
     pub(crate) animated_changes: bool,
+    /// `El::instant_entrances`: what this subtree gains mounts whole.
+    pub(crate) instant_entrances: bool,
     /// `El::ime_option_as_alt` / `El::ime_option_as_alt_mode`.
     pub(crate) option_as_alt: OptionAsAlt,
+    /// `El::ime_purpose`.
+    pub(crate) ime_purpose: ImePurpose,
     /// `El::window_resize` edge, read when `ElFlags` holds the resize tag.
     pub(crate) window_resize: Option<crate::ResizeEdge>,
     pub(crate) transition: Option<Box<Transition>>,
@@ -82,19 +114,38 @@ pub(crate) struct ElCold {
     /// starts on.
     pub(crate) wheel_scrolls: Option<Box<str>>,
     /// `El::bind_path`: runs during flattening once this element's full tree path is known.
+    #[allow(clippy::type_complexity)]
     pub(crate) on_path: Option<Rc<dyn Fn(&str, &mut crate::el::PathBind)>>,
     pub(crate) sticky: Option<Box<Sticky>>,
     pub(crate) scroll_edges: ScrollEdges,
     pub(crate) growth: Option<Box<GrowthSpec>>,
     pub(crate) virtual_estimate: Option<f32>,
+    /// Axis of a virtual list (`None` for `.virtualize(..)`, which auto-detects from layout/scroll).
+    pub(crate) virtual_axis: Option<crate::el::virtual_list::VirtualAxis>,
+    /// 2D wrapped virtual grid configuration (`El::virtual_grid` / `El::virtual_grid_cols`).
+    pub(crate) virtual_grid: Option<crate::el::virtual_list::VirtualGridSpec>,
     /// Rows `El::virtual_rows` builds at layout time, in place of `children`.
     pub(crate) virtual_rows: Option<Rc<crate::el::virtual_rows::RowSource>>,
     /// [`El::virtual_rows_version`](crate::El::virtual_rows_version), hashed.
     pub(crate) virtual_rows_version: Option<u64>,
     /// [`El::virtual_rows_append_only`](crate::El::virtual_rows_append_only).
     pub(crate) virtual_rows_append_only: bool,
+    /// [`El::virtual_selection_skip_eager`](crate::El::virtual_selection_skip_eager).
+    pub(crate) virtual_selection_skip_eager: bool,
     /// [`El::virtual_overscan`](crate::El::virtual_overscan), clamped `(overscan, edge)` in viewports.
     pub(crate) virtual_overscan: Option<(f32, f32)>,
+    /// [`El::virtual_row_heights`](crate::El::virtual_row_heights).
+    pub(crate) virtual_row_heights: Option<crate::el::virtual_rows::RowHeights>,
+    /// [`El::virtual_row_heights_version`](crate::El::virtual_row_heights_version), hashed.
+    pub(crate) virtual_row_heights_version: Option<u64>,
+    /// [`El::virtual_row_estimates`](crate::El::virtual_row_estimates).
+    pub(crate) virtual_row_estimates: Option<crate::el::virtual_rows::RowHeights>,
+    /// [`El::virtual_row_estimates_version`](crate::El::virtual_row_estimates_version), hashed.
+    pub(crate) virtual_row_estimates_version: Option<u64>,
+    /// [`El::virtual_row_set_pos`](crate::El::virtual_row_set_pos).
+    pub(crate) virtual_row_set_pos: Option<crate::el::virtual_rows::RowSetPos>,
+    /// [`El::virtual_sticky_headers`](crate::El::virtual_sticky_headers), sorted and deduplicated row indices.
+    pub(crate) virtual_sticky_headers: Option<Rc<[usize]>>,
     /// [`El::virtual_items`](crate::El::virtual_items): app-windowed keyed item source.
     pub(crate) virtual_items: Option<Rc<dyn crate::el::items::VirtualItems>>,
     /// The memo this element was expanded from (`El::expand_memo`) to mount virtual rows.
@@ -105,10 +156,20 @@ pub(crate) struct ElCold {
     pub(crate) input: Option<Box<InputSpec>>,
     pub(crate) time_scale: f32,
     pub(crate) help: Option<String>,
+    /// Per-keycap icons for `El::help_keys`, indexed by keycap order across rows.
+    pub(crate) help_icons: Vec<(u32, crate::el::HelpKeyIcon)>,
     /// `El::help_when_truncated`: the tooltip shows only while the text is cut short.
     pub(crate) help_cut: bool,
+    /// Relative descendant key path whose visible text node gates `help_cut` (`None` = self).
+    pub(crate) help_cut_target: Option<String>,
+    /// Byte offset inside `help` of trailing rows that remain visible when `help_cut` is untruncated (`0` = none).
+    pub(crate) help_cut_rest: usize,
     /// `El::help_side`: the side the tooltip shows on; None for under the element.
     pub(crate) help_side: Option<crate::Side>,
+    /// `El::help_delay`: seconds before the tooltip shows; None for `HelpLook::delay` / `Runtime::help_delay`.
+    pub(crate) help_delay: Option<f64>,
+    /// `El::help_anchor`: key or key path of the element the tooltip places against; None for this element.
+    pub(crate) help_anchor: Option<String>,
     /// `El::help_open`: the tooltip shows whatever the pointer does.
     pub(crate) help_open: bool,
     pub(crate) material: Option<(crate::SystemMaterial, crate::MaterialParams)>,
@@ -123,6 +184,10 @@ pub(crate) struct ElCold {
     /// `El::selection_enabled`: `Some(false)` turns off the selectable texts in this subtree,
     /// `Some(true)` turns them back on under an ancestor's `false`; `None` inherits.
     pub(crate) selection_enabled: Option<bool>,
+    /// `El::trailing_space_on_double_click`: `Some(false)` keeps a double-click's word without
+    /// trailing spaces or tabs on Windows, `Some(true)` restores the platform rule under an
+    /// ancestor's `false`; `None` inherits.
+    pub(crate) trailing_space_on_double_click: Option<bool>,
     #[cfg(debug_assertions)]
     pub(crate) scroll_source: Option<&'static std::panic::Location<'static>>,
     #[cfg(debug_assertions)]
@@ -140,17 +205,21 @@ impl Empty for ElCold {
         loop_times: None,
         trace_name: None,
         trace_namespace: None,
+        ride_bottom: None,
         role: "group",
         label: None,
         live: Vec::new(),
         above: None,
         above_boundary: None,
+        span_y_of: None,
         motion: None,
         frame_motion: None,
         opacity_motion: None,
         lead: None,
         animated_changes: false,
+        instant_entrances: false,
         option_as_alt: OptionAsAlt::None,
+        ime_purpose: ImePurpose::Normal,
         window_resize: None,
         transition: None,
         transition_motion: None,
@@ -162,19 +231,22 @@ impl Empty for ElCold {
         wheel_scrolls: None,
         on_path: None,
         sticky: None,
-        scroll_edges: ScrollEdges {
-            fade: 0.0,
-            fade_style: crate::el::FadeStyle::SMOOTH,
-            margin: 0.0,
-            anchor: false,
-            no_anchor: false,
-        },
+        scroll_edges: ScrollEdges { fade: 0.0, fade_style: crate::el::FadeStyle::SMOOTH, margin: 0.0, anchor: false, no_anchor: false, resize_proportion: false, x_wheel: false, drag_auto_scroll: None },
         growth: None,
         virtual_estimate: None,
+        virtual_axis: None,
+        virtual_grid: None,
         virtual_rows: None,
         virtual_rows_version: None,
         virtual_rows_append_only: false,
+        virtual_selection_skip_eager: false,
         virtual_overscan: None,
+        virtual_row_heights: None,
+        virtual_row_heights_version: None,
+        virtual_row_estimates: None,
+        virtual_row_estimates_version: None,
+        virtual_row_set_pos: None,
+        virtual_sticky_headers: None,
         virtual_items: None,
         expanded_memo: None,
         virtual_flat: VirtualFlat::None,
@@ -182,8 +254,13 @@ impl Empty for ElCold {
         input: None,
         time_scale: 1.0,
         help: None,
+        help_icons: Vec::new(),
         help_cut: false,
+        help_cut_target: None,
+        help_cut_rest: 0,
         help_side: None,
+        help_delay: None,
+        help_anchor: None,
         help_open: false,
         material: None,
         aspect_fit: 0.0,
@@ -191,6 +268,7 @@ impl Empty for ElCold {
         a11y: A11y::EMPTY,
         data: Vec::new(),
         selection_enabled: None,
+        trailing_space_on_double_click: None,
         #[cfg(debug_assertions)]
         scroll_source: None,
         #[cfg(debug_assertions)]
@@ -200,6 +278,96 @@ impl Empty for ElCold {
         #[cfg(debug_assertions)]
         virtual_items_source: None,
     };
+}
+
+/// An element's optional sibling key (`El::key`), carrying its caller source location in debug
+/// builds within the same three-word inline footprint (`24` bytes on 64-bit, `12` bytes on 32-bit)
+/// so `size_of::<El>() == 192` in both debug and release without allocating `ElCold`.
+#[derive(Clone)]
+pub(crate) struct ElKey {
+    #[cfg(not(debug_assertions))]
+    text: Option<String>,
+    #[cfg(debug_assertions)]
+    text: Option<Box<str>>,
+    #[cfg(debug_assertions)]
+    source: Option<&'static std::panic::Location<'static>>,
+}
+
+const _: () = assert!(std::mem::size_of::<ElKey>() == std::mem::size_of::<Option<String>>());
+
+impl ElKey {
+    pub(crate) const NONE: Self = Self {
+        text: None,
+        #[cfg(debug_assertions)]
+        source: None,
+    };
+
+    #[inline(always)]
+    pub(crate) fn as_deref(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    #[inline]
+    pub(crate) fn to_string_opt(&self) -> Option<String> {
+        #[cfg(not(debug_assertions))]
+        { self.text.clone() }
+        #[cfg(debug_assertions)]
+        { self.text.as_deref().map(str::to_owned) }
+    }
+
+    #[inline]
+    pub(crate) fn into_string(self) -> Option<String> {
+        #[cfg(not(debug_assertions))]
+        { self.text }
+        #[cfg(debug_assertions)]
+        { self.text.map(String::from) }
+    }
+
+    /// Takes the key text while preserving any debug caller location on `self` (for `Built::new`).
+    #[inline]
+    pub(crate) fn take_string(&mut self) -> Option<String> {
+        #[cfg(not(debug_assertions))]
+        { self.text.take() }
+        #[cfg(debug_assertions)]
+        { self.text.take().map(String::from) }
+    }
+
+    /// Sets the key text and, in debug builds, records the caller location.
+    #[cfg_attr(debug_assertions, track_caller)]
+    #[inline]
+    pub(crate) fn set(&mut self, key: String) {
+        #[cfg(not(debug_assertions))]
+        { self.text = Some(key); }
+        #[cfg(debug_assertions)]
+        {
+            self.text = Some(key.into_boxed_str());
+            self.source = Some(std::panic::Location::caller());
+        }
+    }
+
+    /// Sets the key text without altering any recorded debug caller location.
+    #[inline]
+    pub(crate) fn set_text(&mut self, key: String) {
+        #[cfg(not(debug_assertions))]
+        { self.text = Some(key); }
+        #[cfg(debug_assertions)]
+        { self.text = Some(key.into_boxed_str()); }
+    }
+
+    /// Replaces the optional key text without altering any recorded debug caller location.
+    #[inline]
+    pub(crate) fn replace_text(&mut self, key: Option<String>) {
+        #[cfg(not(debug_assertions))]
+        { self.text = key; }
+        #[cfg(debug_assertions)]
+        { self.text = key.map(String::into_boxed_str); }
+    }
+
+    #[cfg(debug_assertions)]
+    #[inline(always)]
+    pub(crate) fn source(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.source
+    }
 }
 
 /// Per-list flattened-slice reuse state for a `virtual_rows` list inside a kept `region`.

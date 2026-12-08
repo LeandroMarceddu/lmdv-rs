@@ -17,8 +17,7 @@ fn posters_shown(new: &New) -> usize {
 
 #[test]
 fn a_poster_after_a_failed_one_leaves_the_placeholder() {
-    let mut new =
-        clip(false, &[Pull(Script::LOADING), Seek(0.3), Pull(Script::LOADING), Land(Done::Err), Pull(Script::LOADING)]);
+    let mut new = clip(false, &[Pull(Script::LOADING), Seek(0.3), Pull(Script::LOADING), Land(Done::Err), Pull(Script::LOADING)]);
     assert_eq!(new.fake.log.iter().filter(|cmd| matches!(cmd, Cmd::Ask(_))).count(), 2, "two decodes queued");
     assert!(!new.c.failed(), "the first decode was for a time the handle left");
     new.run(Land(Done::Err));
@@ -150,8 +149,7 @@ fn posters_for_repeated_seeks_to_one_time_all_show() {
         step(&mut c, Event::Seek { to: 0.3, exact: true });
         let AskPoster(_, attempt) = only(step(&mut c, Event::Pull)) else { panic!("asks for a poster") };
         if let Some(answered) = owed.replace(attempt)
-            && step(&mut c, Event::PosterDone { attempt: answered, result: Ok(meta) })
-                == Effects::one(Effect::ShowPoster)
+            && step(&mut c, Event::PosterDone { attempt: answered, result: Ok(meta) }) == Effects::one(Effect::ShowPoster)
         {
             shown += 1;
         }
@@ -229,17 +227,7 @@ fn an_audio_load_error_before_another_open_fails_the_clip() {
 fn overlapping_requests_either_side_of_a_player_answer_for_themselves() {
     walk(
         &[Preload, Play, Pull(Script::LOADING), Pause, Park, Pull(Script::LOADING)],
-        &[
-            Play,
-            Pause,
-            Seek(0.3),
-            Land(Done::Err),
-            Land(Done::Frame),
-            Land(Done::Facts),
-            Park,
-            Pull(Script::LOADING),
-            Pull(Script::FRAME),
-        ],
+        &[Play, Pause, Seek(0.3), Land(Done::Err), Land(Done::Frame), Land(Done::Facts), Park, Pull(Script::LOADING), Pull(Script::FRAME)],
         6,
     );
 }
@@ -249,16 +237,7 @@ fn overlapping_requests_either_side_of_a_player_answer_for_themselves() {
 fn paused_seeks_answer_for_their_own_requests() {
     walk(
         &[Pull(Script::LOADING), Seek(0.3), Pull(Script::LOADING)],
-        &[
-            Seek(0.6),
-            Land(Done::Err),
-            Land(Done::Frame),
-            Land(Done::FrameFails),
-            Open,
-            Play,
-            Pull(Script::LOADING),
-            Pull(Script::FRAME),
-        ],
+        &[Seek(0.6), Land(Done::Err), Land(Done::Frame), Land(Done::FrameFails), Open, Play, Pull(Script::LOADING), Pull(Script::FRAME)],
         6,
     );
 }
@@ -268,19 +247,7 @@ fn paused_seeks_answer_for_their_own_requests() {
 fn late_poster_answers_in_any_order_match_the_fenced_flags() {
     walk(
         &[],
-        &[
-            Play,
-            Pause,
-            Seek(0.3),
-            Preload,
-            Land(Done::Err),
-            Land(Done::Frame),
-            Land(Done::FrameFails),
-            Fail,
-            Park,
-            Pull(Script::LOADING),
-            Pull(Script::FRAME),
-        ],
+        &[Play, Pause, Seek(0.3), Preload, Land(Done::Err), Land(Done::Frame), Land(Done::FrameFails), Fail, Park, Pull(Script::LOADING), Pull(Script::FRAME)],
         6,
     );
 }

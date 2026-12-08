@@ -2,8 +2,8 @@
 use std::{cell::Cell, rc::Rc};
 
 use rune::{
-    App, AppHandle, AppSpec, Cx, Drag, El, Key, Phase, PhysicalInput, ScrollPos, TextEdit, col, el, row, text,
-    text_input, tok,
+    App, AppHandle, AppSpec, Cx, Drag, El, Key, Phase, PhysicalInput, ScrollPos, TextEdit, col, el,
+    row, text, text_input, tok,
 };
 use wasm_bindgen::prelude::*;
 
@@ -44,31 +44,13 @@ extern "C" {
     fn media_keys_enabled() -> bool;
     #[wasm_bindgen(js_name = queryZoom)]
     fn query_zoom() -> f32;
-    fn report(
-        plain: &str,
-        display: &str,
-        single: &str,
-        secret_length: usize,
-        submits: u32,
-        shortcuts: u32,
-        visible: bool,
-        window_visible: bool,
-    );
+    fn report(plain: &str, display: &str, single: &str, secret_length: usize, submits: u32, shortcuts: u32, visible: bool, window_visible: bool);
     #[wasm_bindgen(js_name = reportAudit)]
     fn report_audit(json: &str);
     #[wasm_bindgen(js_name = reportScroll)]
     fn report_scroll(x: f32, y: f32);
     #[wasm_bindgen(js_name = reportKeyboardResize)]
-    fn report_keyboard_resize(
-        secret_length: usize,
-        bottom: &str,
-        dismisses: u32,
-        shifted_clicks: u32,
-        secret_focused: bool,
-        bottom_focused: bool,
-        secret_blurs: u32,
-        bottom_blurs: u32,
-    );
+    fn report_keyboard_resize(secret_length: usize, bottom: &str, dismisses: u32, shifted_clicks: u32, secret_focused: bool, bottom_focused: bool, secret_blurs: u32, bottom_blurs: u32);
 }
 
 struct State {
@@ -82,55 +64,22 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self {
-            plain: TextEdit::default(),
-            single: TextEdit::default(),
-            secret: TextEdit::default().secure(),
-            submits: 0,
-            shortcuts: 0,
-            handle: None,
-        }
+        Self { plain: TextEdit::default(), single: TextEdit::default(), secret: TextEdit::default().secure(),
+            submits: 0, shortcuts: 0, handle: None }
     }
 }
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let field = |edit: &TextEdit| text_input(edit, tok::type_::BODY).w_full().h(48.0);
-    col()
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .gap(8.0)
-        .child(
-            field(&s.plain)
-                .key("plain")
-                .label("Plain")
-                .on_edit(|s: &mut State| &mut s.plain)
-                .on_submit(|s: &mut State, _| s.submits += 1),
-        )
-        .child(
-            field(&s.single)
-                .key("single")
-                .label("Single line")
-                .single_line()
-                .on_edit(|s: &mut State| &mut s.single)
-                .on_submit(|s: &mut State, _| s.submits += 1),
-        )
-        .child(
-            field(&s.secret)
-                .key("secret")
-                .label("Secret")
-                .single_line()
-                .on_edit(|s: &mut State| &mut s.secret)
-                .on_submit(|s: &mut State, _| s.submits += 1),
-        )
-        .child(
-            el().key("button")
-                .focusable(true)
-                .w_full()
-                .h(48.0)
-                .child(text("Button"))
-                .on_press(|s: &mut State| s.submits += 1),
-        )
+    col().w_full().h_full().padding(16.0).gap(8.0)
+        .child(field(&s.plain).key("plain").label("Plain").on_edit(|s: &mut State| &mut s.plain)
+            .on_submit(|s: &mut State, _| s.submits += 1))
+        .child(field(&s.single).key("single").label("Single line").single_line().on_edit(|s: &mut State| &mut s.single)
+            .on_submit(|s: &mut State, _| s.submits += 1))
+        .child(field(&s.secret).key("secret").label("Secret").single_line().on_edit(|s: &mut State| &mut s.secret)
+            .on_submit(|s: &mut State, _| s.submits += 1))
+        .child(el().key("button").focusable(true).w_full().h(48.0).child(text("Button"))
+            .on_press(|s: &mut State| s.submits += 1))
 }
 
 struct Audit {
@@ -227,16 +176,10 @@ fn audit_view(s: &Audit, cx: &mut Cx<Audit>) -> El {
     cx.zoom(s.zoom);
     publish_audit(s);
     let scroll = s.scroll.clone();
-    col()
-        .w_full()
-        .h_full()
-        .on_key_up(|s: &mut Audit, ev, _| {
-            s.key_ups.push(format!("{:?}", ev.key));
-            true
-        })
+    col().w_full().h_full()
+        .on_key_up(|s: &mut Audit, ev, _| { s.key_ups.push(format!("{:?}", ev.key)); true })
         .child(
-            row()
-                .h(60.0)
+            row().h(60.0)
                 .child(el().key("left").size(120.0, 60.0).on_press_tx(|s: &mut Audit, tx| {
                     s.clicks.push(format!(r#"{{"target":"left","mods":{}}}"#, mods_json(tx.mods())));
                 }))
@@ -245,59 +188,36 @@ fn audit_view(s: &Audit, cx: &mut Cx<Audit>) -> El {
                 })),
         )
         .child(
-            row()
-                .h(60.0)
+            row().h(60.0)
                 .child(
-                    el().key("drag")
-                        .size(120.0, 60.0)
-                        .focusable(true)
+                    el().key("drag").size(120.0, 60.0).focusable(true)
                         .on_hover_change(|s: &mut Audit, h, _| s.hovered = h)
                         .on_drag(|s: &mut Audit, d: &mut Drag, _| {
-                            let phase = match d.phase {
-                                Phase::Down => "down",
-                                Phase::Move => "move",
-                                Phase::Up => "up",
-                            };
+                            let phase = match d.phase { Phase::Down => "down", Phase::Move => "move", Phase::Up => "up" };
                             s.drags.push(format!(r#"{{"phase":"{phase}","cancelled":{}}}"#, d.cancelled()));
                         })
                         .on_secondary_press(|s: &mut Audit, _, _| s.secondary += 1)
                         .on_middle_press(|s: &mut Audit, _| s.middle += 1)
                         .on_physical_input(|s: &mut Audit, ev, _| match ev {
-                            PhysicalInput::Modifiers(m) => {
-                                s.physical_mods.push(mods_json(*m));
-                                true
-                            }
-                            PhysicalInput::FocusLost => {
-                                s.focus_lost += 1;
-                                true
-                            }
+                            PhysicalInput::Modifiers(m) => { s.physical_mods.push(mods_json(*m)); true }
+                            PhysicalInput::FocusLost => { s.focus_lost += 1; true }
                             PhysicalInput::Key { .. } => false,
                         }),
                 )
                 .child(
-                    el().key("wheel")
-                        .size(120.0, 60.0)
-                        .hit()
+                    el().key("wheel").size(120.0, 60.0).hit()
                         .on_wheel(|s: &mut Audit, ev, _| {
                             s.wheels.push(format!(
                                 r#"{{"dx":{:.2},"dy":{:.2},"precise":{},"mods":{}}}"#,
-                                ev.dx,
-                                ev.dy,
-                                ev.precise,
-                                mods_json(ev.mods)
+                                ev.dx, ev.dy, ev.precise, mods_json(ev.mods)
                             ));
                             true
                         })
-                        .on_magnify(|s: &mut Audit, ev, _| {
-                            s.pinches.push(ev.delta);
-                            true
-                        }),
+                        .on_magnify(|s: &mut Audit, ev, _| { s.pinches.push(ev.delta); true }),
                 ),
         )
         .child(
-            el().key("scroller")
-                .size(240.0, 100.0)
-                .scroll_xy()
+            el().key("scroller").size(240.0, 100.0).scroll_xy()
                 .on_scroll_offset(move |pos: ScrollPos| {
                     scroll.set((pos.offset[0], pos.offset[1]));
                     report_scroll(pos.offset[0], pos.offset[1]);
@@ -305,10 +225,7 @@ fn audit_view(s: &Audit, cx: &mut Cx<Audit>) -> El {
                 .child(el().size(1200.0, 1200.0)),
         )
         .child(
-            text_input(&s.edit, tok::type_::BODY)
-                .key("field")
-                .label("Field")
-                .size(240.0, 48.0)
+            text_input(&s.edit, tok::type_::BODY).key("field").label("Field").size(240.0, 48.0)
                 .on_edit(|s: &mut Audit| &mut s.edit),
         )
 }
@@ -374,84 +291,40 @@ fn keyboard_resize_view(s: &KeyboardResizeState, _: &mut Cx<KeyboardResizeState>
         s.secret_blurs,
         s.bottom_blurs,
     );
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(
-            row()
-                .w_full()
-                .h(56.0)
-                .padding(8.0)
-                .gap(8.0)
-                .child(
-                    el().key("dismiss")
-                        .focusable(true)
-                        .size(110.0, 40.0)
-                        .child(text("Dismiss"))
-                        .on_press(|s: &mut KeyboardResizeState| s.dismisses += 1),
-                )
-                .child(
-                    text_input(&s.read_only, tok::type_::BODY)
-                        .key("readonly")
-                        .label("Read only")
-                        .size(220.0, 40.0)
-                        .read_only(true),
-                ),
+            row().w_full().h(56.0).padding(8.0).gap(8.0)
+                .child(el().key("dismiss").focusable(true).size(110.0, 40.0).child(text("Dismiss"))
+                    .on_press(|s: &mut KeyboardResizeState| s.dismisses += 1))
+                .child(text_input(&s.read_only, tok::type_::BODY).key("readonly").label("Read only")
+                    .size(220.0, 40.0).read_only(true)),
         )
         .child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .padding(16.0)
+            col().w_full().grow(1.0).min_h(0.0).padding(16.0)
                 .child(el().w_full().h(180.0))
-                .child(
-                    text_input(&s.secret, tok::type_::BODY)
-                        .key("secret")
-                        .label("Secret")
-                        .single_line()
-                        .w_full()
-                        .h(48.0)
-                        .shrink()
-                        .min_h(0.0)
-                        .on_edit(|s: &mut KeyboardResizeState| &mut s.secret)
-                        .on_focus_change(|s: &mut KeyboardResizeState, focused, _| {
-                            if !focused {
-                                s.secret_blurs += 1;
-                            }
-                        }),
-                )
+                .child(text_input(&s.secret, tok::type_::BODY).key("secret").label("Secret")
+                    .single_line().w_full().h(48.0).shrink().min_h(0.0)
+                    .on_edit(|s: &mut KeyboardResizeState| &mut s.secret)
+                    .on_focus_change(|s: &mut KeyboardResizeState, focused, _| {
+                        if !focused { s.secret_blurs += 1; }
+                    }))
                 .child(el().w_full().grow(1.0).min_h(0.0))
-                .child(
-                    el().key("shifted-btn")
-                        .focusable(true)
-                        .w_full()
-                        .h(48.0)
-                        .child(text("Shifted action"))
-                        .on_press(|s: &mut KeyboardResizeState| s.shifted_clicks += 1),
-                ),
+                .child(el().key("shifted-btn").focusable(true).w_full().h(48.0).child(text("Shifted action"))
+                    .on_press(|s: &mut KeyboardResizeState| s.shifted_clicks += 1)),
         )
         .child(
-            col().w_full().h(200.0).padding(16.0).child(
-                text_input(&s.bottom, tok::type_::BODY)
-                    .key("bottom")
-                    .label("Bottom")
-                    .single_line()
-                    .w_full()
-                    .h(48.0)
+            col().w_full().h(200.0).padding(16.0)
+                .child(text_input(&s.bottom, tok::type_::BODY).key("bottom").label("Bottom")
+                    .single_line().w_full().h(48.0)
                     .on_edit(|s: &mut KeyboardResizeState| &mut s.bottom)
                     .on_focus_change(|s: &mut KeyboardResizeState, focused, _| {
-                        if !focused {
-                            s.bottom_blurs += 1;
-                        }
-                    }),
-            ),
+                        if !focused { s.bottom_blurs += 1; }
+                    })),
         )
 }
 
 fn run_keyboard_resize() {
-    let mut spec =
-        AppSpec::new("Keyboard resize proof", (390.0, 699.0), KeyboardResizeState::default, keyboard_resize_view);
+    let mut spec = AppSpec::new("Keyboard resize proof", (390.0, 699.0), KeyboardResizeState::default, keyboard_resize_view);
     spec.poll = Some(|s, _, _| {
         report_keyboard_resize(
             s.secret.text.chars().count(),
@@ -479,25 +352,12 @@ pub fn run() {
     }
     let mut spec = AppSpec::new("Input proof", (390.0, 760.0), State::default, view);
     spec.poll = Some(|s, _, tx| {
-        report(
-            &s.plain.text,
-            &s.plain.display().0,
-            &s.single.text,
-            s.secret.text.chars().count(),
-            s.submits,
-            s.shortcuts,
-            s.handle.as_ref().is_some_and(AppHandle::is_visible),
-            tx.window_visible(),
-        );
+        report(&s.plain.text, &s.plain.display().0, &s.single.text, s.secret.text.chars().count(),
+            s.submits, s.shortcuts, s.handle.as_ref().is_some_and(AppHandle::is_visible), tx.window_visible());
         false
     });
     spec.on_key = Some(|s, event, _| {
-        if event.key == Key::Command('k') {
-            s.shortcuts += 1;
-            true
-        } else {
-            false
-        }
+        if event.key == Key::Command('k') { s.shortcuts += 1; true } else { false }
     });
     let app = App::new(spec);
     let handle = app.handle();

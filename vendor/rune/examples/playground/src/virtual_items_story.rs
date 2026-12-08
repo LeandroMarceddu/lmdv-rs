@@ -270,8 +270,6 @@ fn view(s: &VirtualItemsDemo, cx: &mut Cx<VirtualItemsDemo>) -> El {
                 .justify_between()
                 .center_y()
                 .child(text("").live_text(&s.items.stats).font(type_::LABEL).color(accent))
-                .child(
-                    text("Drag canvas to pan · Tab focuses & pins a node").font(type_::LABEL).color(t.text_secondary),
-                ),
+                .child(text("Drag canvas to pan · Tab focuses & pins a node").font(type_::LABEL).color(t.text_secondary)),
         )
 }

@@ -188,70 +188,58 @@ fn slider<S: 'static>(cx: Ctx<'_, S>, id: Id, d: Knob) -> El {
     let hot = k.hot.as_deref() == Some(d.name);
     let held = k.drag.as_deref() == Some(d.name);
     let changed = (v - d.default).abs() > 1e-4;
-    let tint = if held {
-        st.slider_active
-    } else if hot {
-        st.slider_hover
-    } else {
-        st.slider
-    };
-    hovers(
-        el().key(format!("knobs-knob-{i}")).role("slider").label(d.title()).w_full().h(ROW).fill(if hot || held {
-            st.fill_hover
-        } else {
-            Color::TRANSPARENT
-        }),
-        lens,
-        id,
-        d,
-    )
-    .on_drag(move |s: &mut S, g: &mut Drag, tx: &mut Tx| {
-        tx.instant();
-        let k = lens(s);
-        let span = d.max - d.min;
-        match g.phase {
-            Phase::Down => {
-                k.checkpoint();
-                touch(k, id);
-                g.data = k.get(&d);
-                k.drag = Some(d.name.to_owned());
-            }
-            Phase::Move => k.set(&d, g.data + g.dx / g.w.max(1.0) * span),
-            Phase::Up => {
-                if g.cancelled() {
-                    k.set(&d, g.data);
-                } else if g.dx.abs() < 2.0 && g.dy.abs() < 2.0 {
-                    k.set(&d, d.min + (g.x / g.w.max(1.0)).clamp(0.0, 1.0) * span);
+    let tint = if held { st.slider_active } else if hot { st.slider_hover } else { st.slider };
+    hovers(el().key(format!("knobs-knob-{i}")).role("slider").label(d.title()).w_full().h(ROW).fill(if hot || held { st.fill_hover } else { Color::TRANSPARENT }), lens, id, d)
+        .on_drag(move |s: &mut S, g: &mut Drag, tx: &mut Tx| {
+            tx.instant();
+            let k = lens(s);
+            let span = d.max - d.min;
+            match g.phase {
+                Phase::Down => {
+                    k.checkpoint();
+                    touch(k, id);
+                    g.data = k.get(&d);
+                    k.drag = Some(d.name.to_owned());
                 }
-                if k.undo.last() == Some(&k.values) {
-                    k.undo.pop();
+                Phase::Move => k.set(&d, g.data + g.dx / g.w.max(1.0) * span),
+                Phase::Up => {
+                    if g.cancelled() {
+                        k.set(&d, g.data);
+                    } else if g.dx.abs() < 2.0 && g.dy.abs() < 2.0 {
+                        k.set(&d, d.min + (g.x / g.w.max(1.0)).clamp(0.0, 1.0) * span);
+                    }
+                    if k.undo.last() == Some(&k.values) {
+                        k.undo.pop();
+                    }
+                    k.drag = None;
                 }
-                k.drag = None;
             }
-        }
-    })
-    .child(row().key("fill").absolute(0.0, 0.0).w_frac(frac).h(ROW).fill(tint).child(spacer()).child(
-        el().key("handle").w(3.0).min_w(3.0).h(ROW - 12.0).mt(6.0).radius(1.5).fill(st.handle).opacity(if held {
-            0.95
-        } else if hot {
-            0.65
-        } else {
-            0.0
-        }),
-    ))
-    .child(
-        row()
-            .key("text")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h(ROW)
-            .px(PAD)
-            .gap(8.0)
-            .center_y()
-            .child(text(d.title()).font(LABEL).color(st.fg2).truncate_fade().shrink())
-            .child(spacer())
-            .child(text(readout(&d, v)).font(VALUE).color(if hot || held || changed { st.fg } else { st.fg2 })),
-    )
+        })
+        .child(
+            row().key("fill").absolute(0.0, 0.0).w_frac(frac).h(ROW).fill(tint).child(spacer()).child(
+                el().key("handle")
+                    .w(3.0)
+                    .min_w(3.0)
+                    .h(ROW - 12.0)
+                    .mt(6.0)
+                    .radius(1.5)
+                    .fill(st.handle)
+                    .opacity(if held { 0.95 } else if hot { 0.65 } else { 0.0 }),
+            ),
+        )
+        .child(
+            row()
+                .key("text")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h(ROW)
+                .px(PAD)
+                .gap(8.0)
+                .center_y()
+                .child(text(d.title()).font(LABEL).color(st.fg2).truncate_fade().shrink())
+                .child(spacer())
+                .child(text(readout(&d, v)).font(VALUE).color(if hot || held || changed { st.fg } else { st.fg2 })),
+        )
 }
 
 /// How a choice lays out at a card width.
@@ -280,10 +268,7 @@ fn columns(n: usize, cell: f32, room: f32) -> usize {
 
 pub(crate) fn shape(d: &Knob, w: f32, dot: bool) -> Shape {
     let n = d.labels.len();
-    let inline_need: f32 = d.labels.iter().map(|l| text_w(l, CHIP_ON) + 2.0 * OPT_PAD).sum::<f32>()
-        + OPT_GAP * (n.saturating_sub(1)) as f32
-        + 2.0 * WELL
-        + if dot { 9.0 } else { 0.0 };
+    let inline_need: f32 = d.labels.iter().map(|l| text_w(l, CHIP_ON) + 2.0 * OPT_PAD).sum::<f32>() + OPT_GAP * (n.saturating_sub(1)) as f32 + 2.0 * WELL + if dot { 9.0 } else { 0.0 };
     if inline_need + text_w(d.title(), LABEL) + 2.0 * PAD + 16.0 <= w {
         return Shape::Inline;
     }
@@ -340,10 +325,7 @@ fn choice_row<S: 'static>(cx: Ctx<'_, S>, id: Id, d: Knob) -> El {
             })
             .child(text(label).font(CHIP).color(if on { st.fg } else { st.fg2 }).truncate_fade().shrink())
             .children((settled == Some(j)).then(|| el().key("current").w(4.0).h(4.0).radius(2.0).fill(st.fg3)))
-            .children(
-                (keyed && j < 9)
-                    .then(|| text((j + 1).to_string()).key("digit").font(DIGIT).color(st.fg3).absolute(1.5, 1.5)),
-            );
+            .children((keyed && j < 9).then(|| text((j + 1).to_string()).key("digit").font(DIGIT).color(st.fg3).absolute(1.5, 1.5)));
         if let Some(cw) = cell {
             o = o.w(cw);
         }
@@ -369,25 +351,9 @@ fn choice_row<S: 'static>(cx: Ctx<'_, S>, id: Id, d: Knob) -> El {
             for (j, label) in d.labels.iter().enumerate() {
                 seg = seg.child(option(j, label, None));
             }
-            row()
-                .key(format!("knobs-knob-{i}"))
-                .w_full()
-                .h(ROW + 4.0)
-                .pl(PAD)
-                .pr(PAD - 4.0)
-                .gap(8.0)
-                .center_y()
-                .child(title)
-                .child(spacer())
-                .child(seg)
+            row().key(format!("knobs-knob-{i}")).w_full().h(ROW + 4.0).pl(PAD).pr(PAD - 4.0).gap(8.0).center_y().child(title).child(spacer()).child(seg)
         }
-        Shape::Grid { cols } => col()
-            .key(format!("knobs-knob-{i}"))
-            .w_full()
-            .px(PAD - 6.0)
-            .pb(6.0)
-            .child(row().key("head").w_full().h(ROW - 4.0).px(6.0).center_y().child(title))
-            .child(grid(cols)),
+        Shape::Grid { cols } => col().key(format!("knobs-knob-{i}")).w_full().px(PAD - 6.0).pb(6.0).child(row().key("head").w_full().h(ROW - 4.0).px(6.0).center_y().child(title)).child(grid(cols)),
         Shape::Long { cols } => {
             let open = k.expanded.as_deref() == Some(d.name);
             let n = d.labels.len();
@@ -402,17 +368,7 @@ fn choice_row<S: 'static>(cx: Ctx<'_, S>, id: Id, d: Knob) -> El {
                 }
             };
             let arrow = |key: &str, glyph: &'static str, by: i32| {
-                row()
-                    .key(key)
-                    .role("button")
-                    .label(if by < 0 { "Previous" } else { "Next" })
-                    .w(22.0)
-                    .h(22.0)
-                    .center()
-                    .radius(5.0)
-                    .hover(st.fill_hover)
-                    .on_press_tx(step(by))
-                    .child(text(glyph).font(CHIP).color(st.fg2))
+                row().key(key).role("button").label(if by < 0 { "Previous" } else { "Next" }).w(22.0).h(22.0).center().radius(5.0).hover(st.fill_hover).on_press_tx(step(by)).child(text(glyph).font(CHIP).color(st.fg2))
             };
             let name = d.name;
             let current = row()
@@ -434,27 +390,8 @@ fn choice_row<S: 'static>(cx: Ctx<'_, S>, id: Id, d: Knob) -> El {
                 })
                 .child(text(d.labels.get(at).copied().unwrap_or("")).font(CHIP).color(st.fg))
                 .child(text(format!("{}/{n}", at + 1)).font(VALUE).color(st.fg3));
-            let stepper = row()
-                .key("stepper")
-                .h(26.0)
-                .padding(WELL)
-                .gap(OPT_GAP)
-                .center_y()
-                .radius(7.0)
-                .fill(st.inset)
-                .child(arrow("prev", "‹", -1))
-                .child(current)
-                .child(arrow("next", "›", 1));
-            let head = row()
-                .key("head")
-                .w_full()
-                .h(ROW + 4.0)
-                .pl(6.0)
-                .gap(8.0)
-                .center_y()
-                .child(title)
-                .child(spacer())
-                .child(stepper);
+            let stepper = row().key("stepper").h(26.0).padding(WELL).gap(OPT_GAP).center_y().radius(7.0).fill(st.inset).child(arrow("prev", "‹", -1)).child(current).child(arrow("next", "›", 1));
+            let head = row().key("head").w_full().h(ROW + 4.0).pl(6.0).gap(8.0).center_y().child(title).child(spacer()).child(stepper);
             let c = col().key(format!("knobs-knob-{i}")).w_full().px(PAD - 6.0).child(head);
             if open { c.pb(6.0).child(grid(cols)) } else { c }
         }

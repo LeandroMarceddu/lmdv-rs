@@ -38,8 +38,9 @@ fn launch(families: (&str, &str)) -> Runtime<()> {
 
 fn widths(rt: &Runtime<()>) -> [f32; 3] {
     let elements = rt.elements();
-    ["label", "memo-label", "code"]
-        .map(|key| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).target[2])
+    ["label", "memo-label", "code"].map(|key| {
+        elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).target[2]
+    })
 }
 
 fn switch(rt: &mut Runtime<()>, sans: &str, mono: &str) -> bool {
@@ -150,9 +151,7 @@ fn inspector_view(_: &InspectorState, _: &mut rune::Cx<InspectorState>) -> El {
         row().w(90.0).child(text("Long label that truncates cleanly").key("sample-trunc").font(STYLE).truncate()),
         row().w(90.0).child(text("Long label that fades cleanly").key("sample-fade").font(STYLE).truncate_fade()),
         row().child(text("iiiiiiiiii 0123456789\niiiiiiiiii 0123456789").key("by-line").font(STYLE).by_line()),
-        row()
-            .key("inspect-btn")
-            .size(120.0, 28.0)
+        row().key("inspect-btn").size(120.0, 28.0)
             .on_press_tx(|_: &mut InspectorState, tx| {
                 tx.read_elements::<InspectorState>(|s, elements, _| {
                     if let Some(e) = elements.iter().find(|e| e.key.as_deref() == Some("sample-trunc")) {
@@ -198,10 +197,7 @@ fn pre_commit_read_elements_stays_consistent_and_by_line_reshapes_after_font_swi
     b.frame(1.0 / 60.0);
     assert!(b.state.trunc_size.is_some(), "pre-commit read_elements must keep presented text_size for truncated text");
     assert!(b.state.trunc_cut, "pre-commit read_elements must keep presented text_cut for truncated text");
-    assert!(
-        b.state.fade_size.is_some(),
-        "pre-commit read_elements must keep presented text_size for truncate_fade text"
-    );
+    assert!(b.state.fade_size.is_some(), "pre-commit read_elements must keep presented text_size for truncate_fade text");
     assert!(b.state.fade_cut, "pre-commit read_elements must keep presented text_cut for truncate_fade text");
 
     // After the commit, by_line (ParagraphLayout) must have re-shaped in the new font.
@@ -215,10 +211,7 @@ fn pre_commit_read_elements_stays_consistent_and_by_line_reshapes_after_font_swi
     fresh.frame(0.0);
     let after_by_line = by_line_w(&b);
     assert_eq!(after_by_line, by_line_w(&fresh), "by_line must re-shape to match fresh launch");
-    assert!(
-        (after_by_line - before_by_line).abs() > 10.0,
-        "by_line width changed: {before_by_line} -> {after_by_line}"
-    );
+    assert!((after_by_line - before_by_line).abs() > 10.0, "by_line width changed: {before_by_line} -> {after_by_line}");
 
     // Latching a family switch via update_if must also keep presented elements consistent before the next frame.
     assert!(b.update_if(|_, tx| {

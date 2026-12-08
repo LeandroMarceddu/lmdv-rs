@@ -20,9 +20,7 @@ fn window() -> Runtime<()> {
 
 fn settle(rt: &mut Runtime<()>) {
     for _ in 0..60 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) { break; }
     }
 }
 
@@ -31,9 +29,7 @@ fn x(rt: &Runtime<()>) -> (f64, f64) {
     (st.x.offset, st.x.max)
 }
 
-fn focus(rt: &Runtime<()>) -> usize {
-    rt.edit.selectable.phase.selection().expect("a selection").focus
-}
+fn focus(rt: &Runtime<()>) -> usize { rt.edit.selectable.phase.selection().expect("a selection").focus }
 
 #[test]
 fn held_past_the_right_edge_it_scrolls_across_and_selects_to_the_end() {
@@ -51,9 +47,7 @@ fn held_past_the_right_edge_it_scrolls_across_and_selects_to_the_end() {
         assert!(focus(&rt) >= last_focus, "tick {tick}: the focus only moves right");
         (last_offset, last_focus) = (x(&rt).0, focus(&rt));
     }
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(x(&rt).0, max, "it runs to the end of the line");
     assert!(!rt.edit.selectable.edge.running(), "and stops there");
     assert_eq!(focus(&rt), LINE.len(), "the selection reached the end");
@@ -90,9 +84,7 @@ fn scroll_of<S: 'static>(rt: &Runtime<S>, key: &str) -> ((f64, f64), (f64, f64))
 
 fn settle_any<S: 'static>(rt: &mut Runtime<S>) {
     for _ in 0..60 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
+        if !rt.frame(1.0 / 60.0) { break; }
     }
 }
 
@@ -118,11 +110,9 @@ fn nested_window(cfg: Nested) -> Runtime<Nested> {
             for i in 0..s.below {
                 inner = inner.child(el().key(format!("below-{i}")).w_full().h(H));
             }
-            col()
-                .key("root")
-                .w(W)
-                .h(OUTER_H)
-                .child(col().key("outer").w_full().h(OUTER_H).scroll(ScrollSpec::default()).child(inner))
+            col().key("root").w(W).h(OUTER_H).child(
+                col().key("outer").w_full().h(OUTER_H).scroll(ScrollSpec::default()).child(inner),
+            )
         },
         (W, OUTER_H),
         Env::new(true, 1.0),
@@ -149,9 +139,7 @@ fn scroll_x_inside_vertical_scroll_with_no_vertical_overflow_scrolls_horizontall
             assert!(now_x > last_x, "drag_y={drag_y} tick {tick}: horizontal scroll advances ({last_x} -> {now_x})");
             last_x = now_x;
         }
-        for _ in 0..240 {
-            rt.frame(1.0 / 60.0);
-        }
+        for _ in 0..240 { rt.frame(1.0 / 60.0); }
         assert_eq!(scroll_of(&rt, "inner").0.0, max_x, "drag_y={drag_y}: reaches horizontal end");
         assert_eq!(scroll_of(&rt, "outer").1.0, 0.0, "drag_y={drag_y}: vertical stays at 0");
         assert_eq!(rt.selected_text().as_deref(), Some(LINE), "drag_y={drag_y}: full line selected");
@@ -167,9 +155,7 @@ fn scroll_x_inside_vertical_scroll_at_top_or_bottom_scrolls_horizontally_and_pre
     rt.pointer_down(0.5, 20.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, -40.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "inner").0.0, max_x, "at vertical top, past top+right scrolls horizontally");
     assert_eq!(scroll_of(&rt, "outer").1.0, 0.0, "vertical stays at top");
     assert_eq!(rt.selected_text().as_deref(), Some(LINE));
@@ -179,9 +165,7 @@ fn scroll_x_inside_vertical_scroll_at_top_or_bottom_scrolls_horizontally_and_pre
     rt.pointer_down(0.5, 20.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, OUTER_H + 40.0);
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..10 { rt.frame(1.0 / 60.0); }
     assert!(scroll_of(&rt, "outer").1.0 > 0.0, "movable vertical edge still wins over horizontal");
     assert_eq!(scroll_of(&rt, "inner").0.0, 0.0, "horizontal waits while vertical moves");
 
@@ -194,9 +178,7 @@ fn scroll_x_inside_vertical_scroll_at_top_or_bottom_scrolls_horizontally_and_pre
     rt.pointer_down(0.5, OUTER_H - H / 2.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, OUTER_H + 40.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "inner").0.0, max_x, "at vertical bottom, past bottom+right scrolls horizontally");
     assert_eq!(scroll_of(&rt, "outer").1.0, max_y, "vertical stays at bottom");
     assert_eq!(rt.selected_text().as_deref(), Some(LINE));
@@ -214,7 +196,9 @@ fn xy_window(cfg: Nested) -> Runtime<Nested> {
             for i in 0..s.below {
                 content = content.child(el().key(format!("below-{i}")).w(W).h(H));
             }
-            col().key("root").w(W).h(OUTER_H).child(col().key("xy").w_full().h(OUTER_H).scroll_xy().child(content))
+            col().key("root").w(W).h(OUTER_H).child(
+                col().key("xy").w_full().h(OUTER_H).scroll_xy().child(content),
+            )
         },
         (W, OUTER_H),
         Env::new(true, 1.0),
@@ -232,9 +216,7 @@ fn scroll_xy_scrolls_horizontally_when_vertical_has_no_room() {
     rt.pointer_down(0.5, 20.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, OUTER_H + 40.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "xy").0.0, max_x, "scroll_xy with y.max == 0 reaches x.max");
     assert_eq!(rt.selected_text().as_deref(), Some(LINE));
 
@@ -245,9 +227,7 @@ fn scroll_xy_scrolls_horizontally_when_vertical_has_no_room() {
     rt.pointer_down(0.5, 20.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, -40.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "xy").0.0, max_x, "scroll_xy at top reaches x.max when past top+right");
     assert_eq!(scroll_of(&rt, "xy").1.0, 0.0);
     assert_eq!(rt.selected_text().as_deref(), Some(LINE));
@@ -261,9 +241,7 @@ fn scroll_xy_scrolls_horizontally_when_vertical_has_no_room() {
     rt.pointer_down(0.5, OUTER_H - H / 2.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(W + 100.0, OUTER_H + 40.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "xy").0.0, max_x, "scroll_xy at bottom reaches x.max when past bottom+right");
     assert_eq!(scroll_of(&rt, "xy").1.0, max_y);
     assert_eq!(rt.selected_text().as_deref(), Some(LINE));
@@ -277,11 +255,9 @@ fn rtl_scroll_x_edge_scrolls_left_to_max_and_right_back_to_start() {
         |_: &(), _: &mut crate::Cx<()>| {
             let line = text(LINE).font(TextStyle::new(14.0, 400.0)).h(H).selectable(true).key("line");
             let inner = col().key("inner").dir(Direction::Rtl).w_full().h(H).scroll_x().child(line);
-            col()
-                .key("root")
-                .w(W)
-                .h(OUTER_H)
-                .child(col().key("outer").w_full().h(OUTER_H).scroll(ScrollSpec::default()).child(inner))
+            col().key("root").w(W).h(OUTER_H).child(
+                col().key("outer").w_full().h(OUTER_H).scroll(ScrollSpec::default()).child(inner),
+            )
         },
         (W, OUTER_H),
         Env::new(true, 1.0),
@@ -302,9 +278,7 @@ fn rtl_scroll_x_edge_scrolls_left_to_max_and_right_back_to_start() {
         assert!(now_x > last_x, "RTL tick {tick}: offset grows past left edge ({last_x} -> {now_x})");
         last_x = now_x;
     }
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "inner").0.0, max_x, "RTL reached far left end");
     assert!(!rt.edit.selectable.edge.running());
     rt.pointer_up(-100.0, -40.0);
@@ -323,9 +297,7 @@ fn rtl_scroll_x_edge_scrolls_left_to_max_and_right_back_to_start() {
         assert!(now_x < last_x, "RTL back tick {tick}: offset shrinks past right edge ({last_x} -> {now_x})");
         last_x = now_x;
     }
-    for _ in 0..240 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 60.0); }
     assert_eq!(scroll_of(&rt, "inner").0.0, 0.0, "RTL returned to start");
     rt.pointer_up(W + 100.0, OUTER_H + 40.0);
     assert!(!rt.edit.selectable.edge.running());

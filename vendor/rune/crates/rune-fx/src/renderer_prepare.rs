@@ -10,13 +10,18 @@ impl FxRenderer {
 
     /// Like `prepare`, with device scale and clipping for each layer's effect slot.
     /// Entries correspond to `frame.layers`; missing entries use `FxSlot::default()`.
-    pub fn prepare_with_slots(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        frame: &FxFrame,
-        slots: &[FxSlot],
-    ) -> FxStats {
+    pub fn prepare_with_slots(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &FxFrame, slots: &[FxSlot]) -> FxStats {
+        self.prepare_frame(device, queue, None, frame, slots)
+    }
+
+    /// Like `prepare_with_slots`, recording the frame's uploads into `encoder` instead of
+    /// submitting them on their own: one submission per frame instead of two. Draw the layers
+    /// from passes recorded into `encoder` after this (or into an encoder submitted after it).
+    pub fn prepare_with_encoder(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, frame: &FxFrame, slots: &[FxSlot]) -> FxStats {
+        self.prepare_frame(device, queue, Some(encoder), frame, slots)
+    }
+
+    fn prepare_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: Option<&mut wgpu::CommandEncoder>, frame: &FxFrame, slots: &[FxSlot]) -> FxStats {
         if let Some(srgb) = self.srgb {
             let target = if srgb { self.format.remove_srgb_suffix() } else { self.format.add_srgb_suffix() };
             self.set_format(target);
@@ -31,6 +36,7 @@ impl FxRenderer {
         let vh = frame.viewport[1] as f32;
         self.viewport = frame.viewport;
         self.blur_weights.clear();
+        self.blur_cleared = 0;
         let wants_blur = |l: &FxLayer| match l.fx {
             Fx::Distort(DistortParams::Lens(p)) => p.frost_blur_pt() > 0.0,
             Fx::Fill(FillParams { style: FillStyle::FlutedGlass(p), .. }) => p.frost > 0.0,
@@ -39,15 +45,11 @@ impl FxRenderer {
         if frame.layers.iter().any(wants_blur) {
             self.blur_passes.get();
             if self.blur.as_ref().is_none_or(|b| b.size != frame.viewport) {
-                self.blur = Some(BlurPyramid::new(
-                    device,
-                    frame.viewport,
-                    &self.blur_bgl,
-                    &self.dummy,
-                    &self.sampler,
-                    &self.blur_uniforms,
-                ));
+                self.blur = Some(BlurPyramid::new(device, frame.viewport, &self.blur_bgl, &self.dummy, &self.sampler, &self.blur_uniforms));
             }
+        } else {
+            // Freed with the last frosted layer: two half-resolution Rgba16Float mip chains.
+            self.blur = None;
         }
         if let Some(sims) = self.sims.as_mut() {
             sims.begin_frame();
@@ -90,9 +92,7 @@ impl FxRenderer {
             stats.needs_backdrop |= needs_bd;
             let blur_px = match layer.fx {
                 Fx::Distort(DistortParams::Lens(p)) => (p.frost_blur_pt() * s).max(0.0),
-                Fx::Fill(FillParams { style: FillStyle::FlutedGlass(p), .. }) => {
-                    (p.frost.clamp(0.0, 1.0) * LENS_FROST_SIGMA * s).max(0.0)
-                }
+                Fx::Fill(FillParams { style: FillStyle::FlutedGlass(p), .. }) => (p.frost.clamp(0.0, 1.0) * LENS_FROST_SIGMA * s).max(0.0),
                 _ => 0.0,
             };
             // Layers that bind the same resources share one group, kept across frames.
@@ -102,33 +102,13 @@ impl FxRenderer {
                 (Some(g), Some(sims)) => sims.final_view(g),
                 _ => layer.source.and_then(|s| frame.sources.get(s.slot as usize).copied()).unwrap_or(&self.dummy),
             };
-            let blurred = if blur_px > 0.0 && frame.backdrop.is_some() {
-                self.blur.as_ref().map_or(&self.dummy, |b| &b.result)
-            } else {
-                &self.dummy
-            };
+            let blurred = if blur_px > 0.0 && frame.backdrop.is_some() { self.blur.as_ref().map_or(&self.dummy, |b| &b.result) } else { &self.dummy };
             let enc = (usize::from(reads_bd) << 1) | usize::from(slot.backdrop_srgb.unwrap_or(false));
-            let bind = fx1(
-                &mut self.binds,
-                device,
-                &self.bgl1,
-                &self.sampler,
-                &self.backdrop_encoding,
-                [bd, src, blurred],
-                enc,
-            );
+            let bind = fx1(&mut self.binds, device, &self.bgl1, &self.sampler, &self.backdrop_encoding, [bd, src, blurred], enc);
             stats.drawn += 1;
             stats.pixels += ((x1 - x0) * (y1 - y0)) as u64;
-            self.prepared.push(Some(Prepared {
-                kind,
-                instance: self.scratch.len() as u32,
-                bind,
-                bounds: [x0, y0, x1, y1],
-                blur_px,
-                needs_backdrop: needs_bd,
-                backdrop_srgb: slot.backdrop_srgb.unwrap_or(frame.backdrop.is_none() && self.srgb.unwrap_or(false)),
-                blend: slot.blend,
-            }));
+            self.prepared.push(Some(Prepared { kind, instance: self.scratch.len() as u32, bind, bounds: [x0, y0, x1, y1], blur_px, needs_backdrop: needs_bd,
+                backdrop_srgb: slot.backdrop_srgb.unwrap_or(frame.backdrop.is_none() && self.srgb.unwrap_or(false)), blend: slot.blend }));
             self.scratch.push(inst);
         }
         let mut regrow = self.bg0.is_none();
@@ -160,15 +140,17 @@ impl FxRenderer {
         }
         if self.uploaded_fade_stops != self.fade_stops {
             let stops = self.fade_stops;
-            for (buf, (encoded, present)) in
-                self.backdrop_encoding.iter().zip([(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)])
-            {
+            for (buf, (encoded, present)) in self.backdrop_encoding.iter().zip([(0.0f32, 0.0f32), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {
                 staging.write_buffer(buf, 0, bytemuck::cast_slice(&[encoded, present, stops[0], stops[1]]));
             }
             self.uploaded_fade_stops = stops;
         }
-        // Submitted now, ahead of the frame that draws them, as queue writes would be.
-        staging.submit();
+        // Recorded ahead of the draws, or submitted now, ahead of the frame that draws them, as
+        // queue writes would be. Either does nothing when nothing was written.
+        match encoder {
+            Some(encoder) => staging.flush(encoder),
+            None => staging.submit(),
+        }
         self.pipes.warm(self.format, self.prepared.iter().flatten().map(|p| (p.kind, blend_index(p.blend))));
         stats
     }

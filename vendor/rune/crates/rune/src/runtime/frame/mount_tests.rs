@@ -37,11 +37,7 @@ fn first_frame_mount_renders_state_change_in_same_frame() {
     assert_eq!(rt.state.mounts, 1, "on_mount fired on the first frame");
     assert!(rt.state.shown);
     assert_eq!(element_text(&rt, "tip-label").as_deref(), Some("shown"), "text reflects mount update in frame 0");
-    assert_eq!(
-        element_fill(&rt, "tip"),
-        Some(Color::WHITE),
-        "fill reflects mount update in frame 0 without spring lag"
-    );
+    assert_eq!(element_fill(&rt, "tip"), Some(Color::WHITE), "fill reflects mount update in frame 0 without spring lag");
     assert!(rt.accessibility_json().to_string().contains("shown"), "a11y tree reflects mount update in frame 0");
 
     let commits_after_first = rt.stats.commits;
@@ -60,14 +56,14 @@ fn click_triggered_mount_updates_drawn_tree_in_same_frame() {
         log: Vec<&'static str>,
     }
     let view = |s: &S, _: &mut Cx<S>| {
-        col()
-            .size(240.0, 120.0)
-            .child(el().key("toggle").size(100.0, 40.0).on_press(|s: &mut S| s.show_tip = true))
+        col().size(240.0, 120.0)
+            .child(
+                el().key("toggle").size(100.0, 40.0)
+                    .on_press(|s: &mut S| s.show_tip = true),
+            )
             .children(s.show_tip.then(|| {
                 let label = if s.log.is_empty() { "lagging" } else { "shown" };
-                col()
-                    .key("tip")
-                    .size(120.0, 40.0)
+                col().key("tip").size(120.0, 40.0)
                     .fill(if s.log.is_empty() { Color::BLACK } else { Color::WHITE })
                     .on_mount(|s: &mut S, _| s.log.push("shown"))
                     .child(text(label).key("tip-text"))
@@ -100,9 +96,7 @@ fn rebuild_resize_and_move_do_not_refire_on_mount() {
     }
     let view = |s: &S, _: &mut Cx<S>| {
         col().size(300.0, 200.0).pl(s.offset_x).child(
-            col()
-                .key("card")
-                .size(120.0, 60.0)
+            col().key("card").size(120.0, 60.0)
                 .on_mount(|s: &mut S, _| s.mounts += 1)
                 .child(text(format!("c={}", s.counter)).key("lbl")),
         )
@@ -142,9 +136,7 @@ fn unmount_and_remount_refires_both_instant_and_unkeyed() {
     }
     let view = |s: &S, _: &mut Cx<S>| {
         col().size(200.0, 120.0).children(s.show.then(|| {
-            col()
-                .key("wrap")
-                .size(160.0, 80.0)
+            col().key("wrap").size(160.0, 80.0)
                 .on_mount(|s: &mut S, _| s.keyed_mounts += 1)
                 .child(el().size(40.0, 20.0).on_mount(|s: &mut S, _| s.unkeyed_mounts += 1))
         }))
@@ -179,20 +171,22 @@ fn remount_during_exit_transition_refires_for_element_and_descendant() {
         child_mounts: usize,
     }
     let view = |s: &S, _: &mut Cx<S>| {
-        col()
-            .size(240.0, 120.0)
-            .child(el().key("btn").size(60.0, 30.0).on_press(|s: &mut S| s.show = !s.show))
+        col().size(240.0, 120.0)
+            .child(
+                el().key("btn").size(60.0, 30.0)
+                    .on_press(|s: &mut S| s.show = !s.show),
+            )
             .children(s.show.then(|| {
-                col()
-                    .key("panel")
-                    .size(140.0, 60.0)
+                col().key("panel").size(140.0, 60.0)
                     .transition(Transition::opacity())
                     .on_mount(|s: &mut S, _| s.parent_mounts += 1)
-                    .child(el().key("inner").size(80.0, 30.0).on_mount(|s: &mut S, _| s.child_mounts += 1))
+                    .child(
+                        el().key("inner").size(80.0, 30.0)
+                            .on_mount(|s: &mut S, _| s.child_mounts += 1),
+                    )
             }))
     };
-    let mut rt =
-        Runtime::new(S { show: true, parent_mounts: 0, child_mounts: 0 }, view, (240.0, 120.0), Env::default());
+    let mut rt = Runtime::new(S { show: true, parent_mounts: 0, child_mounts: 0 }, view, (240.0, 120.0), Env::default());
     rt.frame(0.0);
     assert_eq!((rt.state.parent_mounts, rt.state.child_mounts), (1, 1));
 
@@ -203,8 +197,7 @@ fn remount_during_exit_transition_refires_for_element_and_descendant() {
     rt.frame(1.0 / 60.0);
 
     // Panel must still be in tree.nodes as Exiting, yet cleared from mounted_seen.
-    let panel_idx =
-        rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("panel")).expect("exiting panel stays in nodes");
+    let panel_idx = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("panel")).expect("exiting panel stays in nodes");
     assert!(rt.core().subtree_exiting(panel_idx), "panel is mid-exit transition");
     assert!(rt.commit.mounted_seen_empty(), "exiting element and its descendant are cleared from mounted_seen");
 
@@ -226,14 +219,10 @@ fn fires_in_preorder_tree_order() {
         order: Vec<&'static str>,
     }
     let view = |_: &S, _: &mut Cx<S>| {
-        col()
-            .key("root")
-            .size(200.0, 200.0)
+        col().key("root").size(200.0, 200.0)
             .on_mount(|s: &mut S, _| s.order.push("root"))
             .child(
-                col()
-                    .key("a")
-                    .size(80.0, 40.0)
+                col().key("a").size(80.0, 40.0)
                     .on_mount(|s: &mut S, _| s.order.push("a"))
                     .child(el().key("a1").size(20.0, 20.0).on_mount(|s: &mut S, _| s.order.push("a1")))
                     .child(el().key("a2").size(20.0, 20.0).on_mount(|s: &mut S, _| s.order.push("a2"))),
@@ -256,12 +245,14 @@ fn chained_mounts_run_same_frame_and_cap_at_four_rounds() {
     let view = |s: &S, _: &mut Cx<S>| {
         let mut root = col().size(200.0, 200.0);
         for step in 0..=s.depth.min(5) {
-            root = root.child(el().key(format!("step-{step}")).size(20.0, 20.0).on_mount(move |s: &mut S, _| {
-                s.log.push(step);
-                if step < 5 {
-                    s.depth = s.depth.max(step + 1);
-                }
-            }));
+            root = root.child(
+                el().key(format!("step-{step}")).size(20.0, 20.0).on_mount(move |s: &mut S, _| {
+                    s.log.push(step);
+                    if step < 5 {
+                        s.depth = s.depth.max(step + 1);
+                    }
+                }),
+            );
         }
         root
     };
@@ -287,12 +278,13 @@ fn runtime_update_and_out_of_frame_commit_fire_on_next_frame() {
         show: bool,
         fired: usize,
     }
-    let view =
-        |s: &S, _: &mut Cx<S>| {
-            col().size(200.0, 100.0).children(s.show.then(|| {
-                text(if s.fired > 0 { "ready" } else { "init" }).key("box").on_mount(|s: &mut S, _| s.fired += 1)
-            }))
-        };
+    let view = |s: &S, _: &mut Cx<S>| {
+        col().size(200.0, 100.0).children(s.show.then(|| {
+            text(if s.fired > 0 { "ready" } else { "init" })
+                .key("box")
+                .on_mount(|s: &mut S, _| s.fired += 1)
+        }))
+    };
     let mut rt = Runtime::new(S::default(), view, (200.0, 100.0), Env::default());
     rt.frame(0.0);
     assert_eq!(rt.state.fired, 0);
@@ -330,12 +322,16 @@ fn tx_focus_wake_scroll_and_live_only_work_from_on_mount() {
     let view = |s: &S, _: &mut Cx<S>| {
         let alpha = s.alpha.clone();
         let live_only = s.live_only;
-        col()
-            .size(240.0, 160.0)
-            .child(col().key("scroller").size(200.0, 80.0).scroll(ScrollSpec::default()).child(el().size(200.0, 400.0)))
+        col().size(240.0, 160.0)
+            .child(
+                col().key("scroller").size(200.0, 80.0).scroll(ScrollSpec::default())
+                    .child(el().size(200.0, 400.0)),
+            )
             .children(s.show.then(|| {
-                col().key("panel").size(160.0, 40.0).focusable(true).live_opacity(&s.alpha).on_mount(
-                    move |s: &mut S, tx: &mut Tx| {
+                col().key("panel").size(160.0, 40.0)
+                    .focusable(true)
+                    .live_opacity(&s.alpha)
+                    .on_mount(move |s: &mut S, tx: &mut Tx| {
                         s.mounts += 1;
                         alpha.set(0.5);
                         tx.wake_after(Duration::from_millis(50));
@@ -345,8 +341,7 @@ fn tx_focus_wake_scroll_and_live_only_work_from_on_mount() {
                         } else {
                             tx.focus("panel", false);
                         }
-                    },
-                )
+                    })
             }))
     };
 
@@ -391,9 +386,13 @@ fn memo_reused_element_fires_once_and_refires_after_unmount() {
         mounts: usize,
     }
     let view = |s: &S, _: &mut Cx<S>| {
-        col().size(200.0, 100.0).child(text(format!("other={}", s.other))).children(s.show.then(|| {
-            crate::memo("memo-card", 1u32, || el().key("card").size(100.0, 40.0).on_mount(|s: &mut S, _| s.mounts += 1))
-        }))
+        col().size(200.0, 100.0)
+            .child(text(format!("other={}", s.other)))
+            .children(s.show.then(|| {
+                crate::memo("memo-card", 1u32, || {
+                    el().key("card").size(100.0, 40.0).on_mount(|s: &mut S, _| s.mounts += 1)
+                })
+            }))
     };
     let mut rt = Runtime::new(S { show: true, other: 0, mounts: 0 }, view, (200.0, 100.0), Env::default());
     rt.frame(0.0);
@@ -427,15 +426,18 @@ fn inert_reduced_motion_non_interactive_and_self_unmount_edges() {
         self_unmounts: usize,
     }
     let view = |s: &S, _: &mut Cx<S>| {
-        col()
-            .size(200.0, 120.0)
-            .child(el().key("inert-box").size(100.0, 40.0).inert().on_mount(|s: &mut S, _| s.inert_mounts += 1))
+        col().size(200.0, 120.0)
+            .child(
+                el().key("inert-box").size(100.0, 40.0).inert()
+                    .on_mount(|s: &mut S, _| s.inert_mounts += 1),
+            )
             .children(s.show_self_unmount.then(|| {
-                el().key("ephemeral").size(80.0, 40.0).on_mount(|s: &mut S, tx| {
-                    s.self_unmounts += 1;
-                    s.show_self_unmount = false;
-                    tx.instant();
-                })
+                el().key("ephemeral").size(80.0, 40.0)
+                    .on_mount(|s: &mut S, tx| {
+                        s.self_unmounts += 1;
+                        s.show_self_unmount = false;
+                        tx.instant();
+                    })
             }))
     };
     let mut rt = Runtime::new(S { show_self_unmount: true, ..S::default() }, view, (200.0, 120.0), Env::default());
@@ -461,7 +463,9 @@ fn inert_reduced_motion_non_interactive_and_self_unmount_edges() {
 
 #[test]
 fn unused_views_pay_zero_extra_commits_or_idle_wakes() {
-    let view = |_: &(), _: &mut Cx<()>| col().size(200.0, 100.0).child(text("plain").key("plain"));
+    let view = |_: &(), _: &mut Cx<()>| {
+        col().size(200.0, 100.0).child(text("plain").key("plain"))
+    };
     let mut rt = Runtime::new((), view, (200.0, 100.0), Env::default());
     let anim0 = rt.frame(0.0);
     assert!(!anim0);

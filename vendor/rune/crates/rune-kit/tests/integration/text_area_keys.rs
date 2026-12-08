@@ -80,7 +80,14 @@ fn text_area_line_home_end_navigation_selection_and_accessibility() {
     native.set_caret(2);
     let disabled = TextEdit::new("locked\nline");
     let mut rt = Runtime::new(
-        CodeApp { code, native, disabled, single: TextEdit::default(), line_home_end: true, intercepted: Vec::new() },
+        CodeApp {
+            code,
+            native,
+            disabled,
+            single: TextEdit::default(),
+            line_home_end: true,
+            intercepted: Vec::new(),
+        },
         view,
         (320.0, 360.0),
         Env::new(true, 1.0),
@@ -221,42 +228,17 @@ fn disabled_kit_text_fields_refuse_focus_edits_and_text_cursor() {
             .h_full()
             .padding(8.0)
             .gap(8.0)
-            .child(
-                TextInput::new(&s.enabled)
-                    .label("Enabled")
-                    .on_edit(|s: &mut App| &mut s.enabled)
-                    .build(&k)
-                    .key("enabled"),
-            )
-            .child(
-                TextInput::new(&s.ti).label("TI").disabled(true).on_edit(|s: &mut App| &mut s.ti).build(&k).key("ti"),
-            )
+            .child(TextInput::new(&s.enabled).label("Enabled").on_edit(|s: &mut App| &mut s.enabled).build(&k).key("enabled"))
+            .child(TextInput::new(&s.ti).label("TI").disabled(true).on_edit(|s: &mut App| &mut s.ti).build(&k).key("ti"))
             .child(TextArea::new(&s.ta).label("TA").disabled(true).on_edit(|s: &mut App| &mut s.ta).build(&k).key("ta"))
             .child(TextField::new("TF", &s.tf).disabled(true).on_edit(|s: &mut App| &mut s.tf).build(&k).key("tf"))
             .child(
                 col()
                     .disabled(true)
                     .gap(8.0)
-                    .child(
-                        TextInput::new(&s.anc_ti)
-                            .label("Anc TI")
-                            .on_edit(|s: &mut App| &mut s.anc_ti)
-                            .build(&k)
-                            .key("anc-ti"),
-                    )
-                    .child(
-                        TextArea::new(&s.anc_ta)
-                            .label("Anc TA")
-                            .on_edit(|s: &mut App| &mut s.anc_ta)
-                            .build(&k)
-                            .key("anc-ta"),
-                    )
-                    .child(
-                        TextField::new("Anc TF", &s.anc_tf)
-                            .on_edit(|s: &mut App| &mut s.anc_tf)
-                            .build(&k)
-                            .key("anc-tf"),
-                    ),
+                    .child(TextInput::new(&s.anc_ti).label("Anc TI").on_edit(|s: &mut App| &mut s.anc_ti).build(&k).key("anc-ti"))
+                    .child(TextArea::new(&s.anc_ta).label("Anc TA").on_edit(|s: &mut App| &mut s.anc_ta).build(&k).key("anc-ta"))
+                    .child(TextField::new("Anc TF", &s.anc_tf).on_edit(|s: &mut App| &mut s.anc_tf).build(&k).key("anc-tf")),
             )
     }
 
@@ -277,7 +259,11 @@ fn disabled_kit_text_fields_refuse_focus_edits_and_text_cursor() {
     rt.frame(0.0);
 
     let rect_of = |rt: &Runtime<App>, suffix: &str| {
-        rt.elements().into_iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("missing {suffix}")).rect
+        rt.elements()
+            .into_iter()
+            .find(|e| e.path.ends_with(suffix))
+            .unwrap_or_else(|| panic!("missing {suffix}"))
+            .rect
     };
 
     // Enabled TextInput keeps text cursor.
@@ -337,4 +323,144 @@ fn disabled_kit_text_fields_refuse_focus_edits_and_text_cursor() {
     assert_eq!(rt.state.anc_ti.text, "ati");
     assert_eq!(rt.state.anc_ta.text, "ata");
     assert_eq!(rt.state.anc_tf.text, "atf");
+}
+
+#[test]
+fn text_area_on_key_preview_intercepts_before_on_key_and_editor_and_skips_when_disabled() {
+    use rune_kit::Button;
+
+    struct ComposerApp {
+        draft: TextEdit,
+        disabled_draft: TextEdit,
+        popup_open: bool,
+        events: Vec<&'static str>,
+        sent: usize,
+        disabled_previews: usize,
+    }
+
+    fn composer_view(s: &ComposerApp, _: &mut Cx<ComposerApp>) -> El {
+        let k = Kit::neutral(true);
+        col()
+            .size(360.0, 360.0)
+            .padding(8.0)
+            .gap(8.0)
+            .child(
+                TextArea::new(&s.draft)
+                    .label("Composer")
+                    .plain()
+                    .width(None)
+                    .auto_grow(1, 4)
+                    .trailing(Button::new("Send").build(&k).key("send"))
+                    .on_edit(|s: &mut ComposerApp| &mut s.draft)
+                    .on_submit(|s: &mut ComposerApp, _| {
+                        s.sent += 1;
+                        s.events.push("submit");
+                    })
+                    .on_key(|s: &mut ComposerApp, _, _| {
+                        s.events.push("input_key");
+                        false
+                    })
+                    .on_key_preview(|s: &mut ComposerApp, ev, _| {
+                        s.events.push("preview");
+                        s.popup_open && matches!(ev.key, Key::Up | Key::Down | Key::Tab | Key::Enter)
+                    })
+                    .build(&k)
+                    .key("composer"),
+            )
+            .child(Button::new("After").build(&k).key("after"))
+            .child(
+                TextArea::new(&s.disabled_draft)
+                    .label("Disabled composer")
+                    .width(None)
+                    .disabled(true)
+                    .trailing(Button::new("Locked send").build(&k).key("locked-send"))
+                    .on_edit(|s: &mut ComposerApp| &mut s.disabled_draft)
+                    .on_key_preview(|s: &mut ComposerApp, _, _| {
+                        s.disabled_previews += 1;
+                        true
+                    })
+                    .build(&k)
+                    .key("disabled-composer"),
+            )
+    }
+
+    let mut draft = TextEdit::new("first\nsecond");
+    draft.set_caret(2);
+    draft.focused = true;
+    let mut rt = Runtime::new(
+        ComposerApp {
+            draft,
+            disabled_draft: TextEdit::new("locked"),
+            popup_open: true,
+            events: Vec::new(),
+            sent: 0,
+            disabled_previews: 0,
+        },
+        composer_view,
+        (360.0, 360.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+
+    // Outer box stays non-focusable.
+    let outer = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("composer")).unwrap();
+    assert!(!outer.focusable, "on_key_preview must not make TextArea outer box focusable");
+
+    // With popup open, Up/Down/Tab/Enter are consumed before on_key, focus nav, submit, and editing.
+    for k in [Key::Up, Key::Down, Key::Tab, Key::Enter] {
+        rt.state.events.clear();
+        rt.key(KeyEvent::from(k));
+        rt.frame(0.0);
+        assert_eq!(rt.state.events, ["preview"], "consumed key must not reach on_key or submit");
+    }
+    assert_eq!(rt.state.draft.text, "first\nsecond", "consumed keys must not edit text");
+    assert_eq!(rt.state.draft.focus, 2, "consumed Up/Down must not move caret");
+    assert_eq!(rt.state.sent, 0, "consumed Enter must not submit");
+    assert!(rt.state.draft.focused, "consumed Tab must keep focus in the editor");
+
+    // Non-intercepted key falls through outermost-first: preview -> on_key -> editor.
+    rt.state.events.clear();
+    rt.key(KeyEvent::from(Key::Text("!".into())));
+    rt.frame(0.0);
+    assert_eq!(rt.state.events, ["preview", "input_key"]);
+    assert_eq!(rt.state.draft.text, "fi!rst\nsecond");
+
+    // With popup closed, Down moves caret, Enter submits, and Tab moves focus to the trailing button.
+    rt.state.popup_open = false;
+    rt.state.events.clear();
+    rt.key(KeyEvent::from(Key::Down));
+    rt.frame(0.0);
+    assert_eq!(rt.state.events, ["preview", "input_key"]);
+    assert!(rt.state.draft.focus > 6, "Down moved caret to second line: {}", rt.state.draft.focus);
+
+    rt.state.events.clear();
+    rt.key(KeyEvent::from(Key::Enter));
+    rt.frame(0.0);
+    assert_eq!(rt.state.events, ["preview", "input_key", "submit"]);
+    assert_eq!(rt.state.sent, 1);
+
+    let focused_key = |rt: &Runtime<ComposerApp>| {
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
+    };
+
+    rt.state.events.clear();
+    rt.key(KeyEvent::from(Key::Tab));
+    rt.frame(0.0);
+    assert!(!rt.state.draft.focused, "Tab moved focus out of inner editor");
+    assert_eq!(focused_key(&rt).as_deref(), Some("send"), "Tab reached trailing accessory");
+
+    // Outer preview also runs while focus is on the trailing accessory inside TextArea.
+    rt.state.popup_open = true;
+    rt.state.events.clear();
+    rt.key(KeyEvent::from(Key::Down));
+    rt.frame(0.0);
+    assert_eq!(rt.state.events, ["preview"], "outer preview runs when trailing accessory is focused");
+
+    // Disabled TextArea skips on_key_preview even when its trailing button is focused.
+    rt.update(|_, tx| tx.focus("locked-send", true));
+    rt.frame(0.0);
+    assert_eq!(focused_key(&rt).as_deref(), Some("locked-send"));
+    rt.key(KeyEvent::from(Key::Down));
+    rt.frame(0.0);
+    assert_eq!(rt.state.disabled_previews, 0, "disabled TextArea must skip on_key_preview");
 }

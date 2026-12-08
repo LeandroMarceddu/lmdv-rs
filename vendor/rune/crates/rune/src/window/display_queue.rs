@@ -190,7 +190,10 @@ fn unregister(id: u64) {
     let removed = REGISTRY
         .try_with(|cell| {
             let mut reg = cell.borrow_mut();
-            reg.entries.iter().position(|e| e.id == id).and_then(|idx| reg.entries.remove(idx).callbacks)
+            reg.entries
+                .iter()
+                .position(|e| e.id == id)
+                .and_then(|idx| reg.entries.remove(idx).callbacks)
         })
         .ok()
         .flatten();

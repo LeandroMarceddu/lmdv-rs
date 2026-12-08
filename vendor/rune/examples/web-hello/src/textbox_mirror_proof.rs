@@ -42,75 +42,44 @@ impl Default for State {
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let ph_color = Color::WHITE;
     let field = |edit: &TextEdit| text_input(edit, tok::type_::BODY).w(320.0).h(40.0);
-    col()
-        .role("main")
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .gap(8.0)
+    col().role("main").w_full().h_full().padding(16.0).gap(8.0)
         .child(
-            field(&s.name)
-                .key("name")
-                .single_line()
-                .label("Name")
-                .placeholder("Your name", ph_color)
-                .required(true)
+            field(&s.name).key("name").single_line().label("Name")
+                .placeholder("Your name", ph_color).required(true)
                 .on_edit(|s: &mut State| &mut s.name),
         )
         .child(
-            field(&s.reason)
-                .key("reason")
-                .h(72.0)
-                .label("Reason")
+            field(&s.reason).key("reason").h(72.0).label("Reason")
                 .placeholder("Explain why", ph_color)
                 .on_edit(|s: &mut State| &mut s.reason),
         )
         .child(
-            field(&s.secret)
-                .key("secret")
-                .single_line()
-                .label("Password")
-                .placeholder("Enter password", ph_color)
-                .required(true)
+            field(&s.secret).key("secret").single_line().label("Password")
+                .placeholder("Enter password", ph_color).required(true)
                 .on_edit(|s: &mut State| &mut s.secret),
         )
         .child(
-            field(&s.query)
-                .key("query")
-                .single_line()
+            field(&s.query).key("query").single_line()
                 .placeholder("Search query", ph_color)
                 .on_edit(|s: &mut State| &mut s.query),
         )
         .child(
-            field(&s.readonly)
-                .key("readonly")
-                .single_line()
-                .label("Token")
+            field(&s.readonly).key("readonly").single_line().label("Token")
                 .read_only(true)
                 .on_edit(|s: &mut State| &mut s.readonly),
         )
         .child(
-            field(&s.disabled)
-                .key("disabled")
-                .single_line()
-                .label("Locked")
+            field(&s.disabled).key("disabled").single_line().label("Locked")
                 .disabled(true)
                 .on_edit(|s: &mut State| &mut s.disabled),
         )
         .child(
-            field(&s.invalid)
-                .key("invalid")
-                .single_line()
-                .label("Email")
+            field(&s.invalid).key("invalid").single_line().label("Email")
                 .invalid(true)
                 .on_edit(|s: &mut State| &mut s.invalid),
         )
         .child(
-            el().key("blur-btn")
-                .role("button")
-                .focusable(true)
-                .w(160.0)
-                .h(36.0)
+            el().key("blur-btn").role("button").focusable(true).w(160.0).h(36.0)
                 .child(text("Done"))
                 .on_press(|_: &mut State| {}),
         )
@@ -119,21 +88,13 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 pub fn run() {
     let mut spec = AppSpec::new("Textbox mirror proof", (390.0, 760.0), State::default, view);
     spec.poll = Some(|s, _, _| {
-        let active = if s.name.focused {
-            "name"
-        } else if s.reason.focused {
-            "reason"
-        } else if s.secret.focused {
-            "secret"
-        } else if s.query.focused {
-            "query"
-        } else if s.readonly.focused {
-            "readonly"
-        } else if s.invalid.focused {
-            "invalid"
-        } else {
-            ""
-        };
+        let active = if s.name.focused { "name" }
+            else if s.reason.focused { "reason" }
+            else if s.secret.focused { "secret" }
+            else if s.query.focused { "query" }
+            else if s.readonly.focused { "readonly" }
+            else if s.invalid.focused { "invalid" }
+            else { "" };
         report(&s.name.text, &s.reason.text, s.secret.text.chars().count(), active);
         false
     });

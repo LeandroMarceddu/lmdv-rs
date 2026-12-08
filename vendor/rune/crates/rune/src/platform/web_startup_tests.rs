@@ -1,7 +1,11 @@
-use super::*;
 use std::time::Duration;
+use super::*;
 
-fn step_one(state: &mut GpuStartup, seq: &mut crate::machine::Seq, event: GpuStartupEvent) -> Option<GpuStartupEffect> {
+fn step_one(
+    state: &mut GpuStartup,
+    seq: &mut crate::machine::Seq,
+    event: GpuStartupEvent,
+) -> Option<GpuStartupEffect> {
     let mut effects = state.step(seq, event).into_iter();
     let first = effects.next();
     assert!(effects.next().is_none(), "expected at most one effect");
@@ -18,7 +22,12 @@ fn webgpu_probe_failure_waits_for_quiet_before_starting_webgl2() {
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a1, delay }) = step_one(
         &mut state,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: true, webgl_enabled: true },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: true,
+            webgl_enabled: true,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -30,9 +39,11 @@ fn webgpu_probe_failure_waits_for_quiet_before_starting_webgl2() {
     );
 
     // WebGPU returns no adapter 5 ms after the first CPU frame: WebGL2 must NOT start yet.
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(5) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(5) },
+    ) else {
         panic!("WebGPU failure before QUIET must defer WebGL2 with ScheduleCheck");
     };
     assert_eq!(delay, Duration::from_millis(245));
@@ -42,9 +53,11 @@ fn webgpu_probe_failure_waits_for_quiet_before_starting_webgl2() {
         step_one(&mut state, &mut seq, GpuStartupEvent::FrameDrawn { at: t0 + Duration::from_millis(100) }),
         None,
     );
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a3, delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::CheckDue { attempt: a2, now: t0 + Duration::from_millis(250) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a3, delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::CheckDue { attempt: a2, now: t0 + Duration::from_millis(250) },
+    ) else {
         panic!("expected reschedule while page is still active");
     };
     assert_eq!(delay, Duration::from_millis(100));
@@ -72,7 +85,12 @@ fn webgpu_probe_failure_after_quiet_still_yields_a_macrotask_before_webgl2() {
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a1, .. }) = step_one(
         &mut state,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: true, webgl_enabled: true },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: true,
+            webgl_enabled: true,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -83,9 +101,11 @@ fn webgpu_probe_failure_after_quiet_still_yields_a_macrotask_before_webgl2() {
 
     // Even when WebGPU fails after QUIET has already passed, WebGL2 schedules on the next
     // macrotask (Duration::ZERO) instead of running inside requestAdapter's Promise microtask.
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(300) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(300) },
+    ) else {
         panic!("expected macrotask yield before WebGL2");
     };
     assert_eq!(delay, Duration::ZERO);
@@ -95,9 +115,11 @@ fn webgpu_probe_failure_after_quiet_still_yields_a_macrotask_before_webgl2() {
         step_one(&mut state, &mut seq, GpuStartupEvent::FrameDrawn { at: t0 + Duration::from_millis(305) }),
         None,
     );
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a3, delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::CheckDue { attempt: a2, now: t0 + Duration::from_millis(310) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a3, delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::CheckDue { attempt: a2, now: t0 + Duration::from_millis(310) },
+    ) else {
         panic!("expected quiet deferral after late draw");
     };
     assert_eq!(delay, Duration::from_millis(245));
@@ -117,7 +139,12 @@ fn webgpu_probe_tracks_frames_drawn_while_probing_and_caps_wait_at_quiet_limit()
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a1, .. }) = step_one(
         &mut state,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: true, webgl_enabled: true },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: true,
+            webgl_enabled: true,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -131,9 +158,11 @@ fn webgpu_probe_tracks_frames_drawn_while_probing_and_caps_wait_at_quiet_limit()
         step_one(&mut state, &mut seq, GpuStartupEvent::FrameDrawn { at: t0 + Duration::from_millis(240) }),
         None,
     );
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(260) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(260) },
+    ) else {
         panic!("expected quiet wait from in-flight draw");
     };
     assert_eq!(delay, Duration::from_millis(230));
@@ -168,7 +197,12 @@ fn webgpu_success_and_no_webgl_paths_finish_cleanly() {
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a1, delay }) = step_one(
         &mut state,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: true, webgl_enabled: true },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: true,
+            webgl_enabled: true,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -185,7 +219,12 @@ fn webgpu_success_and_no_webgl_paths_finish_cleanly() {
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, .. }) = step_one(
         &mut no_gl,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: true, webgl_enabled: false },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: true,
+            webgl_enabled: false,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -251,7 +290,12 @@ fn no_navigator_gpu_or_sync_webgpu_waits_for_quiet() {
     let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay }) = step_one(
         &mut sync_gpu,
         &mut seq,
-        GpuStartupEvent::FirstPresented { at: t0, has_navigator_gpu: true, compiles_async: false, webgl_enabled: true },
+        GpuStartupEvent::FirstPresented {
+            at: t0,
+            has_navigator_gpu: true,
+            compiles_async: false,
+            webgl_enabled: true,
+        },
     ) else {
         panic!("expected ScheduleCheck");
     };
@@ -278,22 +322,45 @@ fn web_adapter_options_leave_power_preference_unset() {
 }
 
 #[test]
+fn web_adapter_options_forward_explicit_power_preference() {
+    for pref in [
+        wgpu::PowerPreference::None,
+        wgpu::PowerPreference::LowPower,
+        wgpu::PowerPreference::HighPerformance,
+    ] {
+        let opts = adapter_options_with(None, pref);
+        assert_eq!(opts.power_preference, pref);
+        assert!(!opts.force_fallback_adapter);
+        assert!(!opts.apply_limit_buckets);
+        assert!(opts.compatible_surface.is_none());
+    }
+}
+
+#[test]
 fn web_runtime_preserves_on_frame_drawn_hook_and_reads_presented_state() {
-    use crate::{App, AppSpec, Cx, El, Env, el};
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::Arc;
+    use crate::{App, AppSpec, Cx, El, Env, el};
 
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
-    let view = |count: &u32, _: &mut Cx<u32>| -> El { el().key(format!("frame-{count}")).size(40.0, 20.0) };
-    let app = App::new(AppSpec::new("web-hook", (120.0, 80.0), || 1u32, view)).on_frame_drawn(move |rt| {
-        let has_key = rt.elements().iter().any(|e| e.key.as_deref() == Some(&format!("frame-{}", rt.state)));
-        sink.borrow_mut().push((rt.state, has_key));
-    });
+    let view = |count: &u32, _: &mut Cx<u32>| -> El {
+        el().key(format!("frame-{count}")).size(40.0, 20.0)
+    };
+    let app = App::new(AppSpec::new("web-hook", (120.0, 80.0), || 1u32, view))
+        .on_frame_drawn(move |rt| {
+            let has_key = rt.elements().iter().any(|e| e.key.as_deref() == Some(&format!("frame-{}", rt.state)));
+            sink.borrow_mut().push((rt.state, has_key));
+        });
 
-    let (mut rt, _, _, mut on_frame_drawn, _) =
-        start_web_runtime(app, (120.0, 80.0), Env::default(), Arc::new(|| {}), Arc::new(|| {}));
+    let (mut rt, _, _, mut on_frame_drawn, _) = start_web_runtime(
+        app,
+        (120.0, 80.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
     assert!(on_frame_drawn.is_some(), "start_web_runtime must preserve App::on_frame_drawn");
 
     rt.frame(0.0);
@@ -309,22 +376,27 @@ fn web_runtime_preserves_on_frame_drawn_hook_and_reads_presented_state() {
 
     // Without a hook, start_web_runtime leaves on_frame_drawn as None.
     let plain = App::new(AppSpec::new("web-plain", (120.0, 80.0), || 0u32, view));
-    let (_, _, _, plain_hook, _) =
-        start_web_runtime(plain, (120.0, 80.0), Env::default(), Arc::new(|| {}), Arc::new(|| {}));
+    let (_, _, _, plain_hook, _) = start_web_runtime(
+        plain,
+        (120.0, 80.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
     assert!(plain_hook.is_none());
 }
 
 #[test]
 fn web_frame_host_invokes_on_frame_drawn_only_on_drawn_frames() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
     use crate::frame::clock::FrameClock;
     use crate::frame::host_step::{self, Acquire, FrameHost, Gate, Outcome, RenderPrep, StepInfo};
     use crate::runtime::RuntimeCore;
     use crate::time::Instant;
     use crate::window::Missed;
     use crate::{App, AppSpec, Color, Cx, Env, Runtime, el};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-    use std::sync::Arc;
 
     struct HookWebHost {
         rt: Runtime<u32>,
@@ -357,10 +429,9 @@ fn web_frame_host_invokes_on_frame_drawn_only_on_drawn_frames() {
 
         fn is_unchanged(&mut self, info: &StepInfo) -> bool {
             self.draw == WebDrawKind::Gpu
-                && self
-                    .last_presented
-                    .as_ref()
-                    .is_some_and(|p| p.unchanged_core(self.rt.core(), &self.config, info.animating, None))
+                && self.last_presented.as_ref().is_some_and(|p| {
+                    p.unchanged_core(self.rt.core(), &self.config, info.animating, None)
+                })
         }
 
         fn acquire(&mut self) -> Acquire<()> {
@@ -371,9 +442,7 @@ fn web_frame_host_invokes_on_frame_drawn_only_on_drawn_frames() {
                     WebAcquireAction::ReconfigureAndRetry => Acquire::Missed(Missed::Outdated),
                 },
                 WebDrawKind::Cpu | WebDrawKind::HandingOver => Acquire::Ready(()),
-                WebDrawKind::ContextLost | WebDrawKind::TerminalFailed | WebDrawKind::Moving => {
-                    Acquire::Missed(Missed::Unconfigured)
-                }
+                WebDrawKind::ContextLost | WebDrawKind::TerminalFailed | WebDrawKind::Moving => Acquire::Missed(Missed::Unconfigured),
             }
         }
 
@@ -406,9 +475,7 @@ fn web_frame_host_invokes_on_frame_drawn_only_on_drawn_frames() {
         }
 
         fn settle(&mut self, _submitted: Instant, info: &StepInfo) {
-            if self.drawn
-                && let Some(hook) = self.on_frame_drawn.as_mut()
-            {
+            if self.drawn && let Some(hook) = self.on_frame_drawn.as_mut() {
                 hook(&self.rt);
             }
             if self.draw == WebDrawKind::Gpu {
@@ -426,19 +493,21 @@ fn web_frame_host_invokes_on_frame_drawn_only_on_drawn_frames() {
 
     let seen = Rc::new(RefCell::new(Vec::new()));
     let sink = seen.clone();
-    let app = App::new(AppSpec::new(
-        "web-frame-hook",
-        (160.0, 40.0),
-        || 10u32,
-        |s: &u32, _: &mut Cx<u32>| el().child(el().size(*s as f32 + 10.0, 20.0).fill(Color::WHITE)),
-    ))
+    let app = App::new(AppSpec::new("web-frame-hook", (160.0, 40.0), || 10u32, |s: &u32, _: &mut Cx<u32>| {
+        el().child(el().size(*s as f32 + 10.0, 20.0).fill(Color::WHITE))
+    }))
     .on_frame_drawn(move |rt| {
         sink.borrow_mut().push((rt.state, rt.elements().len()));
     });
 
     let start = crate::time::now();
-    let (mut rt, _, _, on_frame_drawn, _) =
-        start_web_runtime(app, (160.0, 40.0), Env::default(), Arc::new(|| {}), Arc::new(|| {}));
+    let (mut rt, _, _, on_frame_drawn, _) = start_web_runtime(
+        app,
+        (160.0, 40.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
     rt.set_system_reduced_motion(false);
     rt.wall_start = Some(start);
 
@@ -572,7 +641,10 @@ fn start_web_runtime_lends_window_text_system_during_setup() {
         assert!(shaped_after_setup >= 1, "web setup must shape directly on the window's TextSystem");
         assert!(rt.text.cached_layout_count() >= 1);
         rt.frame(0.0);
-        assert_eq!(rt.text.shaped, shaped_after_setup, "first web frame must reuse the layout shaped during setup",);
+        assert_eq!(
+            rt.text.shaped, shaped_after_setup,
+            "first web frame must reuse the layout shaped during setup",
+        );
         assert_eq!(rt.state.setup_width, rt.state.view_width.get());
     })
     .join()
@@ -599,9 +671,11 @@ fn gpu_startup_needs_gpu_starts_immediately_from_idle_and_bypasses_quiet_wait() 
         step_one(&mut state, &mut seq, GpuStartupEvent::CheckDue { attempt: a1, now: t0 + Duration::from_millis(1) }),
         Some(GpuStartupEffect::AskWebGpu),
     );
-    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay: gl_delay }) =
-        step_one(&mut state, &mut seq, GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(5) })
-    else {
+    let Some(GpuStartupEffect::ScheduleCheck { attempt: a2, delay: gl_delay }) = step_one(
+        &mut state,
+        &mut seq,
+        GpuStartupEvent::WebGpuFailed { now: t0 + Duration::from_millis(5) },
+    ) else {
         panic!("expected immediate macrotask WebGL2 escalation");
     };
     assert_eq!(gl_delay, Duration::ZERO);
@@ -638,19 +712,11 @@ fn gpu_startup_needs_gpu_starts_immediately_from_idle_and_bypasses_quiet_wait() 
     assert_eq!(urgent_delay, Duration::ZERO);
     // Stale quiet timer is ignored.
     assert_eq!(
-        step_one(
-            &mut state,
-            &mut seq,
-            GpuStartupEvent::CheckDue { attempt: quiet_attempt, now: t0 + Duration::from_millis(300) }
-        ),
+        step_one(&mut state, &mut seq, GpuStartupEvent::CheckDue { attempt: quiet_attempt, now: t0 + Duration::from_millis(300) }),
         None,
     );
     assert_eq!(
-        step_one(
-            &mut state,
-            &mut seq,
-            GpuStartupEvent::CheckDue { attempt: urgent_attempt, now: t0 + Duration::from_millis(21) }
-        ),
+        step_one(&mut state, &mut seq, GpuStartupEvent::CheckDue { attempt: urgent_attempt, now: t0 + Duration::from_millis(21) }),
         Some(GpuStartupEffect::AskWebGl2),
     );
     assert_eq!(state, GpuStartup::Done);

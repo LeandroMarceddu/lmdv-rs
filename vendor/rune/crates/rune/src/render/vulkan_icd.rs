@@ -6,11 +6,13 @@
 //! keeps the discrete GPU out of runtime suspend and adds startup latency and memory.
 //!
 //! This module decides — via a single pure function [`decide`] — whether to try
-//! `VK_LUNARG_direct_driver_loading` (exclusive mode) for the compositor's kernel driver alone,
-//! or to take today's unlimited `wgpu::Instance::new` path unchanged. On any doubt (override
-//! environment variable, debug/validation flags, unpatched `wgpu-hal`, missing extension, unknown
-//! kernel driver, unreadable/malformed/oversized matching manifest, or no matching adapter), it
-//! falls back completely to today's unlimited path.
+//! `VK_LUNARG_direct_driver_loading` (exclusive mode) for the display server's kernel driver
+//! alone (from `zwp_linux_dmabuf_v1` feedback on Wayland, or DRI3 `Open` on the root window on
+//! X11), or to take today's unlimited `wgpu::Instance::new` path unchanged. On any doubt
+//! (override environment variable, debug/validation flags, unpatched `wgpu-hal`, missing
+//! extension, unknown kernel driver, missing/failing DRI3, unreadable/malformed/oversized
+//! matching manifest, or no matching adapter), it falls back completely to today's unlimited
+//! path.
 //!
 //! Manifest discovery runs at most once during instance creation (never on the UI thread during
 //! frames) and enforces strict bounds on directories, directory entries, manifest files, and bytes
@@ -50,7 +52,9 @@ pub(crate) const OVERRIDE_ENV_VARS: &[&str] = &[
 
 /// Returns `true` if any variable in [`OVERRIDE_ENV_VARS`] is set to a non-empty value.
 pub(crate) fn has_override_env(lookup: impl Fn(&str) -> Option<OsString>) -> bool {
-    OVERRIDE_ENV_VARS.iter().any(|name| lookup(name).is_some_and(|val| !val.is_empty()))
+    OVERRIDE_ENV_VARS
+        .iter()
+        .any(|name| lookup(name).is_some_and(|val| !val.is_empty()))
 }
 
 /// Checks [`has_override_env`] against the current process environment.
@@ -90,11 +94,14 @@ pub(crate) struct DirectDriverInput<'a> {
     pub previously_failed: bool,
     /// Whether any variable in [`OVERRIDE_ENV_VARS`] is set.
     pub env_override: bool,
+    /// Whether the app set an explicit GPU power preference (`set_gpu_power_preference`).
+    pub app_power_preference: bool,
     /// Whether the vendored `wgpu-hal` direct-driver hook is compiled in.
     pub hal_hook_available: bool,
     /// Whether the Vulkan loader is eligible to support `VK_LUNARG_direct_driver_loading`.
     pub loader_extension_supported: bool,
-    /// Kernel driver name of the Wayland compositor's main DRM device, if known.
+    /// Kernel driver name of the display server's DRM device (Wayland dmabuf main device or X11
+    /// DRI3 render node), if known.
     pub compositor_driver: Option<&'a str>,
     /// Candidate ICD library paths parsed from matching manifests.
     pub candidate_libraries: &'a [PathBuf],
@@ -107,6 +114,7 @@ pub(crate) enum FallbackReason {
     DebugOrValidation,
     PreviouslyFailed,
     EnvOverride,
+    AppPowerPreference,
     UnpatchedHal,
     ExtensionAbsent,
     UnknownDriver,
@@ -137,6 +145,9 @@ pub(crate) fn decide<'a>(input: &DirectDriverInput<'a>) -> DirectDriverPlan<'a> 
     }
     if input.env_override {
         return DirectDriverPlan::Default(FallbackReason::EnvOverride);
+    }
+    if input.app_power_preference {
+        return DirectDriverPlan::Default(FallbackReason::AppPowerPreference);
     }
     if !input.hal_hook_available {
         return DirectDriverPlan::Default(FallbackReason::UnpatchedHal);
@@ -195,7 +206,10 @@ fn push_unique_icd_dir(out: &mut Vec<PathBuf>, base: &Path) {
 ///
 /// Parameterized over `env` and `target_arch` so tests can exercise every path rule on any
 /// platform without mutating the process environment.
-pub(crate) fn icd_search_dirs(env: impl Fn(&str) -> Option<String>, target_arch: &str) -> Vec<PathBuf> {
+pub(crate) fn icd_search_dirs(
+    env: impl Fn(&str) -> Option<String>,
+    target_arch: &str,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let home = env("HOME").filter(|h| is_xdg_path(h));
 
@@ -276,7 +290,11 @@ pub(crate) enum ParsedManifest {
 /// Parses one Vulkan ICD manifest JSON body, filtering optional `ICD.library_arch` against
 /// `target_pointer_width` (`"64"` or `"32"`) and resolving relative `ICD.library_path`
 /// values against `manifest_dir`.
-pub(crate) fn parse_manifest_json(bytes: &[u8], manifest_dir: &Path, target_pointer_width: &str) -> ParsedManifest {
+pub(crate) fn parse_manifest_json(
+    bytes: &[u8],
+    manifest_dir: &Path,
+    target_pointer_width: &str,
+) -> ParsedManifest {
     let Ok(root) = serde_json::from_slice::<serde_json::Value>(bytes) else {
         return ParsedManifest::Invalid;
     };
@@ -299,7 +317,10 @@ pub(crate) fn parse_manifest_json(bytes: &[u8], manifest_dir: &Path, target_poin
             return ParsedManifest::Skip;
         }
     }
-    let Some(library_path) = icd.get("library_path").and_then(serde_json::Value::as_str).filter(|p| !p.is_empty())
+    let Some(library_path) = icd
+        .get("library_path")
+        .and_then(serde_json::Value::as_str)
+        .filter(|p| !p.is_empty())
     else {
         return ParsedManifest::Invalid;
     };
@@ -423,12 +444,17 @@ pub(crate) fn discover_candidate_libraries(kernel_driver: &str) -> Option<Vec<Pa
 ///   device (case-insensitive).
 /// - On non-PCI SoCs (`compositor_pci` is `None` or empty), at least one non-CPU adapter must
 ///   be present.
-pub(crate) fn direct_adapters_match(compositor_pci: Option<&str>, adapters: &[wgpu::AdapterInfo]) -> bool {
+pub(crate) fn direct_adapters_match(
+    compositor_pci: Option<&str>,
+    adapters: &[wgpu::AdapterInfo],
+) -> bool {
     match compositor_pci {
-        Some(pci) if !pci.is_empty() => adapters
+        Some(pci) if !pci.is_empty() => adapters.iter().any(|info| {
+            !info.device_pci_bus_id.is_empty() && info.device_pci_bus_id.eq_ignore_ascii_case(pci)
+        }),
+        _ => adapters
             .iter()
-            .any(|info| !info.device_pci_bus_id.is_empty() && info.device_pci_bus_id.eq_ignore_ascii_case(pci)),
-        _ => adapters.iter().any(|info| info.device_type != wgpu::DeviceType::Cpu),
+            .any(|info| info.device_type != wgpu::DeviceType::Cpu),
     }
 }
 
@@ -511,7 +537,9 @@ mod direct_vulkan {
     pub(super) fn is_direct_driver_instance(instance: &wgpu::Instance) -> bool {
         // SAFETY: borrows the Vulkan HAL instance handle to inspect its enabled extension list.
         unsafe { instance.as_hal::<wgpu::hal::api::Vulkan>() }.is_some_and(|hal| {
-            hal.shared_instance().extensions().iter().any(|ext| *ext == c"VK_LUNARG_direct_driver_loading")
+            hal.shared_instance()
+                .extensions()
+                .contains(&c"VK_LUNARG_direct_driver_loading")
         })
     }
 }
@@ -522,10 +550,133 @@ pub(crate) fn is_direct_driver_instance(instance: &wgpu::Instance) -> bool {
     direct_vulkan::is_direct_driver_instance(instance)
 }
 
+/// Active Linux display-server session selected from process environment variables, matching
+/// `winit`'s backend priority (`WAYLAND_DISPLAY` / `WAYLAND_SOCKET` first, then `DISPLAY`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) enum DisplaySession {
+    Wayland,
+    X11,
+    None,
+}
+
+/// Classifies the Linux display session from `lookup`, treating empty environment variables as
+/// unset (matching `winit`, so `WAYLAND_DISPLAY=` with a non-empty `DISPLAY` selects X11).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn select_display_session(
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> DisplaySession {
+    let non_empty = |name: &str| lookup(name).is_some_and(|val| !val.is_empty());
+    if non_empty("WAYLAND_DISPLAY") || non_empty("WAYLAND_SOCKET") {
+        DisplaySession::Wayland
+    } else if non_empty("DISPLAY") {
+        DisplaySession::X11
+    } else {
+        DisplaySession::None
+    }
+}
+
+/// Dispatches to the matching display-server DRM device probe for `session`.
+///
+/// On [`DisplaySession::Wayland`], `probe_x11` is never called even if `probe_wayland` returns
+/// `None`, avoiding spawning an on-demand XWayland server during native Wayland startup.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn resolve_display_device<D>(
+    session: DisplaySession,
+    probe_wayland: impl FnOnce() -> Option<D>,
+    probe_x11: impl FnOnce() -> Option<D>,
+) -> Option<D> {
+    match session {
+        DisplaySession::Wayland => probe_wayland(),
+        DisplaySession::X11 => probe_x11(),
+        DisplaySession::None => None,
+    }
+}
+
+/// Validates a DRI3 `QueryVersion` + `Open` reply and `fstat(fd)` result (matching Mesa's
+/// `wsi_dri3_open`): requires DRI3 major version >= 1, `nfd == 1`, and a character-device fd.
+#[cfg_attr(not(all(target_os = "linux", x11)), allow(dead_code))]
+pub(crate) const fn dri3_reply_rdev(
+    major_version: u32,
+    nfd: u8,
+    is_char_device: bool,
+    rdev: u64,
+) -> Option<u64> {
+    if major_version >= 1 && nfd == 1 && is_char_device {
+        Some(rdev)
+    } else {
+        None
+    }
+}
+
+#[cfg(all(target_os = "linux", x11))]
+mod x11_dri3 {
+    use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
+    use x11rb::connection::Connection as _;
+    use x11rb::protocol::dri3::ConnectionExt as _;
+
+    /// Queries the X server's DRM render device `st_rdev` via DRI3 `Open` on the default
+    /// screen's root window (`provider = None`, as Mesa's `wsi_dri3_open` does) over a
+    /// short-lived `x11rb` connection. Returns `None` if connecting fails, DRI3 is absent or
+    /// below 1.0, `Open` fails or returns `nfd != 1` (Xvfb, remote X11, NVIDIA proprietary
+    /// Xorg), or the returned descriptor is not a character device.
+    pub(super) fn main_device_rdev() -> Option<u64> {
+        let (conn, screen_num) = x11rb::connect(None).ok()?;
+        let root = conn.setup().roots.get(screen_num)?.root;
+        let version = conn.dri3_query_version(1, 0).ok()?.reply().ok()?;
+        if version.major_version < 1 {
+            return None;
+        }
+        let reply = conn.dri3_open(root, x11rb::NONE).ok()?.reply().ok()?;
+        if reply.nfd != 1 {
+            return None;
+        }
+        // Transfer ownership of the `OwnedFd` to `File` for safe `fstat` and immediate close on drop.
+        let file = std::fs::File::from(reply.device_fd);
+        let meta = file.metadata().ok()?;
+        super::dri3_reply_rdev(
+            version.major_version,
+            reply.nfd,
+            meta.file_type().is_char_device(),
+            meta.rdev(),
+        )
+    }
+}
+
+/// The X11 server's DRM render device, queried once per process via DRI3 `Open` and sysfs.
+/// Always returns `None` when built without the `x11` feature (Wayland-only builds).
+#[cfg(target_os = "linux")]
+fn x11_display_device() -> Option<crate::gpu::pick::CompositorDevice> {
+    #[cfg(x11)]
+    {
+        static DEVICE: std::sync::OnceLock<Option<crate::gpu::pick::CompositorDevice>> =
+            std::sync::OnceLock::new();
+        DEVICE
+            .get_or_init(|| {
+                x11_dri3::main_device_rdev()
+                    .and_then(crate::gpu::pick::compositor_device_from_dev_t)
+            })
+            .clone()
+    }
+    #[cfg(not(x11))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn display_server_device() -> Option<crate::gpu::pick::CompositorDevice> {
+    resolve_display_device(
+        select_display_session(rune_core::env::var_os),
+        crate::gpu::pick::compositor_device,
+        x11_display_device,
+    )
+}
+
 /// Builds a Linux `wgpu::Instance`: tries `VK_LUNARG_direct_driver_loading` (exclusive mode)
-/// for the Wayland compositor's kernel driver when [`decide`] permits it, accepts it only when
-/// its adapters include the compositor's PCI device (or any non-CPU adapter on non-PCI SoCs),
-/// and otherwise falls back cleanly to `build_unlimited`.
+/// for the display server's kernel driver (Wayland dmabuf feedback or X11 DRI3 `Open`) when
+/// [`decide`] permits it, accepts it only when its adapters include that PCI device (or any
+/// non-CPU adapter on non-PCI SoCs), and otherwise falls back cleanly to `build_unlimited`.
 #[cfg(target_os = "linux")]
 pub(crate) fn create_linux_instance(
     backends: wgpu::Backends,
@@ -536,25 +687,30 @@ pub(crate) fn create_linux_instance(
     let base_desc = make_descriptor(false);
     let debug_or_validation = has_debug_or_validation(base_desc.flags);
     let env_override = has_override_env_process();
+    let app_power_preference = crate::gpu::power::preferred().is_some();
     let hal_hook_available = direct_vulkan::hook_available();
     let compositor = if backends.contains(wgpu::Backends::VULKAN)
         && !debug_or_validation
         && !previously_failed
         && !env_override
+        && !app_power_preference
         && hal_hook_available
     {
-        crate::gpu::pick::compositor_device()
+        display_server_device()
     } else {
         None
     };
     let compositor_pci = compositor.as_ref().and_then(|d| d.pci.as_deref());
     let compositor_driver = compositor.as_ref().and_then(|d| d.driver.as_deref());
-    let candidate_libraries = compositor_driver.and_then(discover_candidate_libraries).unwrap_or_default();
+    let candidate_libraries = compositor_driver
+        .and_then(discover_candidate_libraries)
+        .unwrap_or_default();
     let plan = decide(&DirectDriverInput {
         vulkan_backend: backends.contains(wgpu::Backends::VULKAN),
         debug_or_validation,
         previously_failed,
         env_override,
+        app_power_preference,
         hal_hook_available,
         loader_extension_supported: true,
         compositor_driver,
@@ -584,8 +740,10 @@ pub(crate) fn create_linux_instance(
             if !direct_vulkan::is_direct_driver_instance(instance) {
                 return false;
             }
-            let infos: Vec<_> =
-                pollster::block_on(instance.enumerate_adapters(backends)).into_iter().map(|a| a.get_info()).collect();
+            let infos: Vec<_> = pollster::block_on(instance.enumerate_adapters(backends))
+                .into_iter()
+                .map(|a| a.get_info())
+                .collect();
             direct_adapters_match(compositor_pci, &infos)
         },
         || (build_unlimited.take().expect("build_unlimited called once"))(),

@@ -26,8 +26,7 @@ fn view(s: &App, _: &mut rune::Cx<App>) -> El {
 
 /// Drags the first tab 80 points down, off the strip, and back.
 fn drag_off(tabs: usize, lone: bool) -> rune::Runtime<App> {
-    let mut rt =
-        rune::Runtime::new(App { tabs, lone, ..App::default() }, view, (600.0, 300.0), rune::Env::new(true, 1.0));
+    let mut rt = rune::Runtime::new(App { tabs, lone, ..App::default() }, view, (600.0, 300.0), rune::Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     let r = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t-tab0")).expect("the first tab").rect;
@@ -60,10 +59,7 @@ fn a_tab_among_others_tears_out_either_way() {
 #[test]
 fn a_drag_released_over_its_tab_does_not_swallow_the_next_keyboard_press() {
     #[derive(Default)]
-    struct S {
-        drag: TabDragState,
-        selected: Vec<String>,
-    }
+    struct S { drag: TabDragState, selected: Vec<String> }
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         let k = Kit::neutral(true);
         let tabs = (0..2).map(|i| TabItem::new(format!("tab{i}"), format!("Tab {i}")));
@@ -104,7 +100,10 @@ fn web_a11y_mirror_exposes_tablist_closable_tabs_and_close_buttons() {
     }
     fn strip_view(s: &State, _: &mut rune::Cx<State>) -> El {
         TabStrip::new("tabs", TabOrientation::Horizontal)
-            .tabs([TabItem::new("a", "Alpha").closable(s.closable), TabItem::new("b", "Beta").closable(s.closable)])
+            .tabs([
+                TabItem::new("a", "Alpha").closable(s.closable),
+                TabItem::new("b", "Beta").closable(s.closable),
+            ])
             .active(Some(&s.active))
             .close_tab_stop(true)
             .hover_none(s.hover_none)
@@ -121,14 +120,10 @@ fn web_a11y_mirror_exposes_tablist_closable_tabs_and_close_buttons() {
             rune::Env::new(false, 1.0),
         );
         rt.frame(0.0);
-        for _ in 0..30 {
-            rt.frame(1.0 / 60.0);
-        }
+        for _ in 0..30 { rt.frame(1.0 / 60.0); }
 
         let items: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-        let tablist_idx = items
-            .iter()
-            .position(|e| e["k"] == "group" && e["o"] == "tablist")
+        let tablist_idx = items.iter().position(|e| e["k"] == "group" && e["o"] == "tablist")
             .unwrap_or_else(|| panic!("missing tablist (closable={closable}, hover_none={hover_none}): {items:?}"));
         assert_eq!(items[tablist_idx]["g"], "div");
         assert_eq!(items[tablist_idx]["t"], "Tabs");
@@ -160,30 +155,22 @@ fn tab_width_handles_inverted_and_nan_bounds_without_panicking() {
     assert_eq!(normal.tab_width(400.0, 0, 1, 6.0), 224.0);
 
     // min_width above max_width: minimum wins (CSS min-width beats max-width).
-    let inverted =
-        TabOverflow::ShrinkThenScroll { min_width: 200.0, max_width: 100.0, pinned_width: 36.0, fade_width: 24.0 };
+    let inverted = TabOverflow::ShrinkThenScroll { min_width: 200.0, max_width: 100.0, pinned_width: 36.0, fade_width: 24.0 };
     assert_eq!(inverted.tab_width(500.0, 2, 0, 6.0), 200.0);
     assert_eq!(inverted.tab_width(100.0, 2, 0, 6.0), 200.0);
     assert_eq!(inverted.tab_width(500.0, 0, 0, 6.0), 200.0);
 
     // NaN in either or both bounds never panics.
-    let nan_min =
-        TabOverflow::ShrinkThenScroll { min_width: f32::NAN, max_width: 224.0, pinned_width: 36.0, fade_width: 24.0 };
+    let nan_min = TabOverflow::ShrinkThenScroll { min_width: f32::NAN, max_width: 224.0, pinned_width: 36.0, fade_width: 24.0 };
     assert_eq!(nan_min.tab_width(206.0, 2, 0, 6.0), 100.0);
     assert_eq!(nan_min.tab_width(1000.0, 2, 0, 6.0), 224.0);
     assert_eq!(nan_min.tab_width(400.0, 0, 0, 6.0), 224.0);
 
-    let nan_max =
-        TabOverflow::ShrinkThenScroll { min_width: 28.0, max_width: f32::NAN, pinned_width: 36.0, fade_width: 24.0 };
+    let nan_max = TabOverflow::ShrinkThenScroll { min_width: 28.0, max_width: f32::NAN, pinned_width: 36.0, fade_width: 24.0 };
     assert_eq!(nan_max.tab_width(500.0, 2, 0, 6.0), 28.0);
     assert_eq!(nan_max.tab_width(400.0, 0, 0, 6.0), 28.0);
 
-    let both_nan = TabOverflow::ShrinkThenScroll {
-        min_width: f32::NAN,
-        max_width: f32::NAN,
-        pinned_width: 36.0,
-        fade_width: 24.0,
-    };
+    let both_nan = TabOverflow::ShrinkThenScroll { min_width: f32::NAN, max_width: f32::NAN, pinned_width: 36.0, fade_width: 24.0 };
     assert_eq!(both_nan.tab_width(206.0, 2, 0, 6.0), 100.0);
     assert_eq!(normal.tab_width(f32::NAN, 2, 0, 6.0), 28.0);
 
@@ -218,7 +205,10 @@ fn closing_tab_collapses_its_slot_without_overlapping_neighbours() {
     fn view(s: &S, _: &mut rune::Cx<S>) -> El {
         let k = Kit::neutral(true);
         let items = s.tabs.iter().map(|id| TabItem::new(*id, format!("Tab {id}")));
-        let strip = TabStrip::<S>::new("strip", s.orientation).tabs(items).viewport_width(Some(600.0)).build(&k);
+        let strip = TabStrip::<S>::new("strip", s.orientation)
+            .tabs(items)
+            .viewport_width(Some(600.0))
+            .build(&k);
         col().size(600.0, 300.0).child(strip)
     }
 
@@ -243,18 +233,8 @@ fn closing_tab_collapses_its_slot_without_overlapping_neighbours() {
             let Some((b, _)) = rt.presented("t-b") else { break };
             let (a, _) = rt.presented("t-a").expect("tab a present");
             let (c, _) = rt.presented("t-c").expect("tab c present");
-            assert!(
-                a[axis] + a[2 + axis] <= b[axis] + 0.5,
-                "{orientation:?} f={f}: tab a {:?} overlapped closing tab b {:?}",
-                a,
-                b
-            );
-            assert!(
-                b[axis] + b[2 + axis] <= c[axis] + 0.5,
-                "{orientation:?} f={f}: closing tab b {:?} overlapped tab c {:?}",
-                b,
-                c
-            );
+            assert!(a[axis] + a[2 + axis] <= b[axis] + 0.5, "{orientation:?} f={f}: tab a {:?} overlapped closing tab b {:?}", a, b);
+            assert!(b[axis] + b[2 + axis] <= c[axis] + 0.5, "{orientation:?} f={f}: closing tab b {:?} overlapped tab c {:?}", b, c);
             if b[2 + axis] < init_len * 0.7 {
                 saw_shrunk = true;
             }
@@ -283,10 +263,7 @@ fn closing_tab_collapses_its_slot_without_overlapping_neighbours() {
     run.play(1.2);
     run.quiet();
     run.step_n(4);
-    rune::motion_gate::gate_rows(
-        vec![("tab-strip/close".to_owned(), Box::new(move || run.rec) as rune::motion_gate::Job)],
-        &[],
-    );
+    rune::motion_gate::gate_rows(vec![("tab-strip/close".to_owned(), Box::new(move || run.rec) as rune::motion_gate::Job)], &[]);
 }
 
 /// Four tabs with a break before the first and one before the third.
@@ -301,9 +278,7 @@ struct Broken {
 fn broken_view(s: &Broken, _: &mut rune::Cx<Broken>) -> El {
     let k = Kit::neutral(true);
     let vertical = s.orientation == TabOrientation::Vertical;
-    let mark = |key: &'static str| {
-        if vertical { rune::el().key(key).w_full().h(20.0) } else { rune::el().key(key).size(1.0, 16.0) }
-    };
+    let mark = |key: &'static str| if vertical { rune::el().key(key).w_full().h(20.0) } else { rune::el().key(key).size(1.0, 16.0) };
     let length = if vertical { 20.0 } else { 1.0 };
     let tabs = (0..4).map(|i| TabItem::new(format!("tab{i}"), format!("Tab {i}")));
     let strip = TabStrip::new("strip", s.orientation)
@@ -317,12 +292,7 @@ fn broken_view(s: &Broken, _: &mut rune::Cx<Broken>) -> El {
 }
 
 fn broken(orientation: TabOrientation) -> rune::Runtime<Broken> {
-    let mut rt = rune::Runtime::new(
-        Broken { orientation, ..Broken::default() },
-        broken_view,
-        (600.0, 400.0),
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = rune::Runtime::new(Broken { orientation, ..Broken::default() }, broken_view, (600.0, 400.0), rune::Env::new(true, 1.0));
     for _ in 0..40 {
         rt.frame(1.0 / 60.0);
     }
@@ -331,11 +301,7 @@ fn broken(orientation: TabOrientation) -> rune::Runtime<Broken> {
 
 /// Where the element keyed `key` is laid out.
 fn rect_of(rt: &rune::Runtime<Broken>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("{key} is in the strip"))
-        .rect
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is in the strip")).rect
 }
 
 #[test]
@@ -389,19 +355,11 @@ fn a_drag_stops_at_a_break() {
             }
         };
         drag(&mut rt, 0, 1.0);
-        assert_eq!(
-            rt.state.moves,
-            [(0, 1)],
-            "{orientation:?}: the first tab goes no further than the break before the third"
-        );
+        assert_eq!(rt.state.moves, [(0, 1)], "{orientation:?}: the first tab goes no further than the break before the third");
         drag(&mut rt, 2, -1.0);
         assert_eq!(rt.state.moves, [(0, 1)], "{orientation:?}: the third tab stays behind the break before it");
         drag(&mut rt, 3, -1.0);
-        assert_eq!(
-            rt.state.moves,
-            [(0, 1), (3, 2)],
-            "{orientation:?}: the last tab goes as far as the break before the third"
-        );
+        assert_eq!(rt.state.moves, [(0, 1), (3, 2)], "{orientation:?}: the last tab goes as far as the break before the third");
     }
 }
 
@@ -430,8 +388,7 @@ fn arrow_keys_cross_a_break() {
         col().size(600.0, 400.0).child(strip)
     }
     for vertical in [false, true] {
-        let mut rt =
-            rune::Runtime::new(S { vertical, ..S::default() }, view, (600.0, 400.0), rune::Env::new(true, 1.0));
+        let mut rt = rune::Runtime::new(S { vertical, ..S::default() }, view, (600.0, 400.0), rune::Env::new(true, 1.0));
         for _ in 0..40 {
             rt.frame(1.0 / 60.0);
         }
@@ -445,17 +402,11 @@ fn arrow_keys_cross_a_break() {
         assert_eq!(rt.state.selected, ["tab1"], "vertical: {vertical}");
         rt.state.selected.clear();
         // The arrow takes the focus, and with it the selection, to the third tab, past the break.
-        rt.key(rune::KeyEvent {
-            key: if vertical { rune::Key::Down } else { rune::Key::Right },
-            mods: rune::Mods::default(),
-        });
+        rt.key(rune::KeyEvent { key: if vertical { rune::Key::Down } else { rune::Key::Right }, mods: rune::Mods::default() });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.selected, ["tab2"], "vertical: {vertical}: the arrow crosses the break");
         // And back again.
-        rt.key(rune::KeyEvent {
-            key: if vertical { rune::Key::Up } else { rune::Key::Left },
-            mods: rune::Mods::default(),
-        });
+        rt.key(rune::KeyEvent { key: if vertical { rune::Key::Up } else { rune::Key::Left }, mods: rune::Mods::default() });
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.selected, ["tab2", "tab1"], "vertical: {vertical}: and crosses it back");
     }
@@ -562,11 +513,7 @@ fn tab_item_window_drag_moves_and_zooms_window_while_keeping_close_middle_hover_
     let _ = rt.take_titlebar_action();
     rt.pointer_up(tx, ty);
     rt.pointer_down(tx, ty);
-    assert_eq!(
-        rt.take_titlebar_action(),
-        Some(TitlebarAction::DoubleClick),
-        "window_drag tab emits TitlebarAction::DoubleClick"
-    );
+    assert_eq!(rt.take_titlebar_action(), Some(TitlebarAction::DoubleClick), "window_drag tab emits TitlebarAction::DoubleClick");
     rt.pointer_up(tx, ty);
     rt.frame(1.0 / 60.0);
     assert!(rt.state.doubled.is_empty(), "window_drag tab omits on_double_click");
@@ -644,7 +591,13 @@ fn tab_item_window_drag_moves_and_zooms_window_while_keeping_close_middle_hover_
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.selected, ["tab1"], "normal tab still selects");
 
-    // Rapid second press on normal tab triggers on_double_click, not TitlebarAction::DoubleClick.
+    // Stationary double-click on normal tab triggers on_double_click, not TitlebarAction::DoubleClick.
+    // On Linux (`DEFER_MOUSE_DRAG`), the drag move above latches `Held::moved` so that press is a
+    // drag rather than click 1; advance past `double_click_interval` and perform a clean pair.
+    rt.frame(1.0);
+    rt.pointer_down(x1, y1);
+    assert_eq!(rt.take_titlebar_action(), None);
+    rt.pointer_up(x1, y1);
     rt.pointer_down(x1, y1);
     assert_eq!(rt.take_titlebar_action(), None);
     rt.pointer_up(x1, y1);
@@ -653,8 +606,190 @@ fn tab_item_window_drag_moves_and_zooms_window_while_keeping_close_middle_hover_
 }
 
 #[test]
+fn horizontal_tab_strip_scroll_x_wheel_defaults_on_and_allows_opt_out() {
+    use rune::{ScrollSpec, WheelEvent, el};
+
+    struct S {
+        scroll_x_wheel: Option<bool>,
+    }
+    fn strip_in_page(s: &S, _: &mut rune::Cx<S>) -> El {
+        let k = Kit::neutral(true);
+        let tabs = (0..12).map(|i| TabItem::new(format!("t{i}"), format!("Document Tab {i}")));
+        let mut strip = TabStrip::<S>::new("strip", TabOrientation::Horizontal)
+            .overflow(TabOverflow::Scroll { fade_width: 12.0 })
+            .tab_min_width(80.0)
+            .viewport_width(Some(240.0))
+            .tabs(tabs);
+        if let Some(enabled) = s.scroll_x_wheel {
+            strip = strip.scroll_x_wheel(enabled);
+        }
+        col()
+            .key("page")
+            .size(240.0, 120.0)
+            .scroll(ScrollSpec::default())
+            .child(col().w_full().h(500.0).child(strip.build(&k)).child(el().w_full().h(400.0)))
+    }
+    let tab0_rect = |rt: &rune::Runtime<S>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t-t0")).expect("t-t0").rect
+    };
+
+    // Default (true): plain vertical wheel scrolls the overflowing horizontal strip sideways.
+    let mut rt = rune::Runtime::new(S { scroll_x_wheel: None }, strip_in_page, (240.0, 120.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let before = tab0_rect(&rt);
+    rt.wheel_event(WheelEvent::new(0.0, -60.0).at(before[0] + 10.0, before[1] + before[3] * 0.5).notch(true));
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    let after = tab0_rect(&rt);
+    assert!(after[0] < before[0] - 50.0, "default horizontal TabStrip should scroll sideways: before={before:?} after={after:?}");
+    assert!((after[1] - before[1]).abs() < 0.5, "enclosing page should stay vertically unmoved: before={before:?} after={after:?}");
+
+    // Opt-out (false): plain vertical wheel leaves the strip unmoved and scrolls the enclosing page.
+    let mut rt = rune::Runtime::new(S { scroll_x_wheel: Some(false) }, strip_in_page, (240.0, 120.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let before = tab0_rect(&rt);
+    rt.wheel_event(WheelEvent::new(0.0, -60.0).at(before[0] + 10.0, before[1] + before[3] * 0.5).notch(true));
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    let after = tab0_rect(&rt);
+    assert!((after[0] - before[0]).abs() < 0.5, "opted-out TabStrip should not scroll sideways: before={before:?} after={after:?}");
+    assert!(after[1] < before[1] - 50.0, "enclosing page should scroll vertically on opt-out: before={before:?} after={after:?}");
+}
+
+#[test]
+fn horizontal_tab_strip_reveal_clears_edge_fade_and_clamps_ends() {
+    #[derive(Clone, Copy)]
+    struct Cfg {
+        dir: rune::Direction,
+        viewport: f32,
+        tabs: usize,
+        overflow: Option<TabOverflow>,
+    }
+    fn strip_view(cfg: &Cfg, _: &mut rune::Cx<Cfg>) -> El {
+        let k = Kit::neutral(true);
+        let tabs = (0..cfg.tabs).map(|i| TabItem::new(format!("tab{i}"), format!("Tab {i}")));
+        let mut strip = TabStrip::<Cfg>::new("strip", TabOrientation::Horizontal)
+            .tabs(tabs)
+            .viewport_width(Some(cfg.viewport));
+        if let Some(policy) = cfg.overflow {
+            strip = strip.overflow(policy);
+        }
+        col().size(cfg.viewport, 80.0).dir(cfg.dir).child(strip.build(&k))
+    }
+    fn rect(rt: &rune::Runtime<Cfg>, key: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing element {key:?}"))
+            .rect
+    }
+    fn reveal(rt: &mut rune::Runtime<Cfg>, tab_key: &'static str) {
+        rt.update(move |_, tx| tx.scroll_into_view_in("strip", tab_key));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+    }
+    fn setup(cfg: Cfg) -> rune::Runtime<Cfg> {
+        let mut rt = rune::Runtime::new(cfg, strip_view, (cfg.viewport, 80.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        rt
+    }
+
+    // 1. Default horizontal overflow (24 pt fade) in both LTR and RTL.
+    let default_fade = TabOverflow::HORIZONTAL_DEFAULT.fade();
+    assert_eq!(default_fade, 24.0);
+    for rtl in [false, true] {
+        let dir = if rtl { rune::Direction::Rtl } else { rune::Direction::Ltr };
+        let mut rt = setup(Cfg { dir, viewport: 300.0, tabs: 16, overflow: None });
+        let vp = rect(&rt, "strip-scroll");
+        let (vp_l, vp_r) = (vp[0], vp[0] + vp[2]);
+
+        // Reveal an off-screen middle tab toward the trailing edge.
+        reveal(&mut rt, "t-tab11");
+        let mid_end = rect(&rt, "t-tab11");
+        let trailing_gap = if rtl { mid_end[0] - vp_l } else { vp_r - (mid_end[0] + mid_end[2]) };
+        assert!(
+            trailing_gap >= default_fade - 0.5 && trailing_gap <= default_fade + 0.5,
+            "{dir:?}: middle tab trailing gap should match fade ({default_fade}), got {trailing_gap} (vp={vp:?}, tab={mid_end:?})"
+        );
+
+        // Reveal the very last tab: clamps flush to max (no overshoot past trailing edge).
+        reveal(&mut rt, "t-tab15");
+        let last = rect(&rt, "t-tab15");
+        let last_gap = if rtl { last[0] - vp_l } else { vp_r - (last[0] + last[2]) };
+        assert!(
+            last_gap.abs() <= 0.5,
+            "{dir:?}: last tab should clamp flush to trailing edge, got gap {last_gap} (vp={vp:?}, tab={last:?})"
+        );
+
+        // Reveal a middle tab back toward the leading edge.
+        reveal(&mut rt, "t-tab3");
+        let mid_start = rect(&rt, "t-tab3");
+        let leading_gap = if rtl { vp_r - (mid_start[0] + mid_start[2]) } else { mid_start[0] - vp_l };
+        assert!(
+            leading_gap >= default_fade - 0.5 && leading_gap <= default_fade + 0.5,
+            "{dir:?}: middle tab leading gap should match fade ({default_fade}), got {leading_gap} (vp={vp:?}, tab={mid_start:?})"
+        );
+
+        // Reveal the very first tab: clamps flush to 0 (leading edge).
+        reveal(&mut rt, "t-tab0");
+        let first = rect(&rt, "t-tab0");
+        let first_gap = if rtl { vp_r - (first[0] + first[2]) } else { first[0] - vp_l };
+        assert!(
+            first_gap.abs() <= 0.5,
+            "{dir:?}: first tab should clamp flush to leading edge, got gap {first_gap} (vp={vp:?}, tab={first:?})"
+        );
+    }
+
+    // 2. Zero fade stops revealed middle tabs flush with the viewport edges.
+    let zero_fade = TabOverflow::ShrinkThenScroll { min_width: 60.0, max_width: 60.0, pinned_width: 36.0, fade_width: 0.0 };
+    let mut rt = setup(Cfg { dir: rune::Direction::Ltr, viewport: 240.0, tabs: 10, overflow: Some(zero_fade) });
+    let vp = rect(&rt, "strip-scroll");
+    reveal(&mut rt, "t-tab5");
+    let r5 = rect(&rt, "t-tab5");
+    assert!(((vp[0] + vp[2]) - (r5[0] + r5[2])).abs() <= 0.5, "fade=0 trailing flush: vp={vp:?} tab={r5:?}");
+    reveal(&mut rt, "t-tab9");
+    reveal(&mut rt, "t-tab2");
+    let r2 = rect(&rt, "t-tab2");
+    assert!((r2[0] - vp[0]).abs() <= 0.5, "fade=0 leading flush: vp={vp:?} tab={r2:?}");
+
+    // 3. Tab wider than viewport - 2 * fade splits the remaining space without oscillating.
+    let wide_fit = TabOverflow::ShrinkThenScroll { min_width: 180.0, max_width: 180.0, pinned_width: 36.0, fade_width: 24.0 };
+    let mut rt = setup(Cfg { dir: rune::Direction::Ltr, viewport: 200.0, tabs: 5, overflow: Some(wide_fit) });
+    let vp = rect(&rt, "strip-scroll");
+    reveal(&mut rt, "t-tab2");
+    let first_r = rect(&rt, "t-tab2");
+    assert!((first_r[0] - vp[0] - 10.0).abs() <= 0.5, "splits remaining margin on left: vp={vp:?} tab={first_r:?}");
+    assert!(((vp[0] + vp[2]) - (first_r[0] + first_r[2]) - 10.0).abs() <= 0.5, "splits remaining margin on right: vp={vp:?} tab={first_r:?}");
+    reveal(&mut rt, "t-tab2");
+    let second_r = rect(&rt, "t-tab2");
+    assert!((second_r[0] - first_r[0]).abs() <= 0.5, "repeated reveal stays stable: first={first_r:?} second={second_r:?}");
+
+    // 4. Tab wider than viewport clamps margin to 0 and stays put on repeated reveal.
+    let oversized = TabOverflow::ShrinkThenScroll { min_width: 240.0, max_width: 240.0, pinned_width: 36.0, fade_width: 24.0 };
+    let mut rt = setup(Cfg { dir: rune::Direction::Ltr, viewport: 200.0, tabs: 5, overflow: Some(oversized) });
+    let vp = rect(&rt, "strip-scroll");
+    reveal(&mut rt, "t-tab2");
+    let over_r = rect(&rt, "t-tab2");
+    assert!(((vp[0] + vp[2]) - (over_r[0] + over_r[2])).abs() <= 0.5, "oversized trailing align: vp={vp:?} tab={over_r:?}");
+    reveal(&mut rt, "t-tab2");
+    let over_r2 = rect(&rt, "t-tab2");
+    assert!((over_r2[0] - over_r[0]).abs() <= 0.5, "oversized repeated reveal stays stable: first={over_r:?} second={over_r2:?}");
+}
+
+#[test]
 fn a_five_point_travel_starts_the_tab_reorder() {
-    let lane = super::drag::Lane { index: 0, lo: 0, hi: 2, pitch: 100.0, pinned: false, tear: None };
+    let lane = super::drag::Lane {
+        index: 0,
+        lo: 0,
+        hi: 2,
+        pitch: 100.0,
+        pitches: std::rc::Rc::from([100.0, 100.0, 100.0]),
+        pinned: false,
+        tear: None,
+    };
     let mut drag = TabDragState::new();
     drag.press(&lane, [10.0, 10.0], 0.0);
     assert!(!drag.follow(&lane, 4.0, 0.0, [4.0, 0.0]), "four points stay a press");

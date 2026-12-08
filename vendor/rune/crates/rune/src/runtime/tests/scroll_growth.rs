@@ -1,5 +1,6 @@
 use super::*;
 
+
 #[test]
 fn growth_rows_grow_and_sticky_scroll_lands_at_bottom() {
     use crate::el::{GrowthSpec, ScrollSpec};
@@ -8,9 +9,7 @@ fn growth_rows_grow_and_sticky_scroll_lands_at_bottom() {
         for i in 0..*n {
             stack = stack.child(el().key(format!("r{i}")).h(100.0).w_full());
         }
-        col()
-            .key("root")
-            .child(col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true }).child(stack))
+        col().key("root").child(col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true }).child(stack))
     }
     let mut rt = Runtime::new(10usize, view, (200.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -37,22 +36,17 @@ fn growth_rows_grow_and_sticky_scroll_lands_at_bottom() {
 fn animate_layout_springs_a_growth_row_s_contents() {
     use crate::el::GrowthSpec;
     fn view(s: &(f32, bool), _cx: &mut Cx<(f32, bool)>) -> El {
-        let mut trigger = crate::row()
-            .key("trigger")
-            .h(28.0)
+        let mut trigger = crate::row().key("trigger").h(28.0)
             .child(el().key("label").size(s.0, 16.0).width_leads())
             .child(el().key("chevron").size(14.0, 14.0));
-        if s.1 {
-            trigger = trigger.animate_layout();
-        }
-        col().key("stack").w_full().growth(GrowthSpec::default()).child(col().key("r0").w_full().child(trigger))
+        if s.1 { trigger = trigger.animate_layout(); }
+        col().key("stack").w_full().growth(GrowthSpec::default())
+            .child(col().key("r0").w_full().child(trigger))
     }
-    let chevron_x = |rt: &Runtime<(f32, bool)>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("chevron")).unwrap().rect[0]
-    };
-    let label_w = |rt: &Runtime<(f32, bool)>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("label")).unwrap().rect[2]
-    };
+    let chevron_x = |rt: &Runtime<(f32, bool)>| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some("chevron")).unwrap().rect[0];
+    let label_w = |rt: &Runtime<(f32, bool)>| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some("label")).unwrap().rect[2];
     for animate in [false, true] {
         let mut rt = Runtime::new((53.0, animate), view, (300.0, 100.0), Env::new(true, 2.0));
         rt.frame(0.0);
@@ -63,9 +57,7 @@ fn animate_layout_springs_a_growth_row_s_contents() {
         if animate {
             assert!(x > 53.0 && x < 60.0, "springs from where it was: {x}");
             assert!(w > x, "width_leads still leads inside a growth row: {w} vs {x}");
-            for _ in 0..120 {
-                rt.frame(1.0 / 120.0);
-            }
+            for _ in 0..120 { rt.frame(1.0 / 120.0); }
             assert_eq!(chevron_x(&rt), 88.0);
         } else {
             assert_eq!(x, 88.0, "a growth row's contents snap by default");
@@ -78,27 +70,15 @@ fn animate_layout_in_a_growth_row_leaves_vertical_to_growth() {
     use crate::el::GrowthSpec;
     // (label width, space above the header, a second row)
     fn view(s: &(f32, f32, bool), _cx: &mut Cx<(f32, f32, bool)>) -> El {
-        let head = |k: &str, w: f32| {
-            crate::row()
-                .key(k)
-                .h(28.0)
-                .animate_layout()
-                .child(el().key(format!("{k}-names")).size(w, 16.0))
-                .child(el().key(format!("{k}-chevron")).size(14.0, 14.0))
-        };
-        let mut stack = col()
-            .key("stack")
-            .w_full()
-            .growth(GrowthSpec::default())
+        let head = |k: &str, w: f32| crate::row().key(k).h(28.0).animate_layout()
+            .child(el().key(format!("{k}-names")).size(w, 16.0))
+            .child(el().key(format!("{k}-chevron")).size(14.0, 14.0));
+        let mut stack = col().key("stack").w_full().growth(GrowthSpec::default())
             .child(col().key("r0").w_full().child(el().key("above").w_full().h(s.1)).child(head("h0", s.0)));
-        if s.2 {
-            stack = stack.child(col().key("r1").w_full().child(head("h1", 40.0)));
-        }
+        if s.2 { stack = stack.child(col().key("r1").w_full().child(head("h1", 40.0))); }
         stack
     }
-    let find = |rt: &Runtime<(f32, f32, bool)>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap()
-    };
+    let find = |rt: &Runtime<(f32, f32, bool)>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
     let mut rt = Runtime::new((31.5, 0.0, false), view, (300.0, 200.0), Env::new(true, 2.0));
     rt.frame(0.0);
     rt.update(|s, _| *s = (92.0, 20.0, true));
@@ -113,86 +93,43 @@ fn animate_layout_in_a_growth_row_leaves_vertical_to_growth() {
 #[test]
 fn layout_out_of_sight_before_and_after_moves_at_once() {
     fn view(wide: &bool, _cx: &mut Cx<bool>) -> El {
-        let rows =
-            (0..40).map(|i| el().key(format!("r{i}")).w(if *wide { 200.0 } else { 100.0 }).h(40.0).fill(Color::WHITE));
-        col()
-            .w_full()
-            .h_full()
-            .child(
-                col()
-                    .key("scroll")
-                    .w_full()
-                    .h(100.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .child(col().children(rows)),
-            )
-            .child(
-                el().key("crosser")
-                    .absolute(if *wide { -80.0 } else { 380.0 }, 20.0)
-                    .size(20.0, 20.0)
-                    .fill(Color::WHITE),
-            )
-            .child(
-                col().key("drawer").w_full().h(if *wide { 100.0 } else { 0.0 }).clip_soft(0.0).child(
-                    el().key("inside-closing")
-                        .absolute(10.0, if *wide { 180.0 } else { 20.0 })
-                        .size(40.0, 20.0)
-                        .fill(Color::WHITE),
-                ),
-            )
+        let rows = (0..40).map(|i| el().key(format!("r{i}")).w(if *wide { 200.0 } else { 100.0 }).h(40.0).fill(Color::WHITE));
+        col().w_full().h_full()
+            .child(col().key("scroll").w_full().h(100.0)
+                .scroll(ScrollSpec { stick_bottom: false }).child(col().children(rows)))
+            .child(el().key("crosser").absolute(if *wide { -80.0 } else { 380.0 }, 20.0).size(20.0, 20.0).fill(Color::WHITE))
+            .child(col().key("drawer").w_full().h(if *wide { 100.0 } else { 0.0 }).clip_soft(0.0)
+                .child(el().key("inside-closing").absolute(10.0, if *wide { 180.0 } else { 20.0 }).size(40.0, 20.0).fill(Color::WHITE)))
     }
     let mut rt = Runtime::new(true, view, (300.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
     rt.frame(1.0 / 120.0);
     rt.update(|s, _| *s = false);
     rt.frame(1.0 / 120.0);
-    let rect =
-        |rt: &Runtime<bool>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+    let rect = |rt: &Runtime<bool>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
     assert!(rect(&rt, "r0")[2] > 190.0, "a row in sight springs: {}", rect(&rt, "r0")[2]);
     assert_eq!(rect(&rt, "r30")[2], 100.0, "a row out of sight before and after lands at once");
-    assert!(
-        rect(&rt, "crosser")[0] < 0.0,
-        "an element sweeping across the window animates: {:?}",
-        rect(&rt, "crosser")
-    );
-    assert!(
-        rect(&rt, "inside-closing")[1] > 150.0,
-        "an element entering a still-closing clip animates: {:?}",
-        rect(&rt, "inside-closing")
-    );
+    assert!(rect(&rt, "crosser")[0] < 0.0, "an element sweeping across the window animates: {:?}", rect(&rt, "crosser"));
+    assert!(rect(&rt, "inside-closing")[1] > 150.0, "an element entering a still-closing clip animates: {:?}", rect(&rt, "inside-closing"));
 }
 
 #[test]
 fn animate_layout_lets_a_growth_row_s_new_contents_fade_in() {
     use crate::el::GrowthSpec;
     fn view(s: &(bool, bool), _cx: &mut Cx<(bool, bool)>) -> El {
-        let trigger = crate::row()
-            .key("trigger")
-            .h(28.0)
-            .animate_layout()
+        let trigger = crate::row().key("trigger").h(28.0).animate_layout()
             .child(el().key(if s.0 { "after" } else { "before" }).size(if s.0 { 88.0 } else { 53.0 }, 16.0));
         let mut stack = col().key("stack").w_full().growth(GrowthSpec::default());
-        if s.1 {
-            stack = stack.virtualize(40.0);
-        }
-        col().w_full().h_full().child(
-            col()
-                .key("scroll")
-                .w_full()
-                .h(100.0)
-                .scroll(ScrollSpec { stick_bottom: true })
-                .child(stack.child(col().key("r0").w_full().child(col().key("part").child(trigger)))),
-        )
+        if s.1 { stack = stack.virtualize(40.0); }
+        col().w_full().h_full().child(col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: true })
+            .child(stack.child(col().key("r0").w_full().child(col().key("part").child(trigger)))))
     }
-    let opacity = |rt: &Runtime<(bool, bool)>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.opacity)
-    };
+    let opacity = |rt: &Runtime<(bool, bool)>, key: &str| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some(key)).map(|e| e.opacity);
     for virtualized in [false, true] {
         let mut rt = Runtime::new((false, virtualized), view, (300.0, 100.0), Env::new(true, 2.0));
         rt.frame(0.0);
-        for _ in 0..30 {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..30 { rt.frame(1.0 / 120.0); }
         rt.update(|s, _| s.0 = true);
         rt.frame(1.0 / 120.0);
         let (before, after) = (opacity(&rt, "before").unwrap_or(0.0), opacity(&rt, "after").unwrap());
@@ -206,33 +143,24 @@ fn explicit_transitions_play_inside_a_growth_row() {
     fn view(s: &(bool, bool), _cx: &mut Cx<(bool, bool)>) -> El {
         let mut trigger = crate::row().key("trigger").h(28.0).child(el().key("label").size(53.0, 16.0));
         if s.0 {
-            trigger = trigger.child(
-                el().key("badge")
-                    .size(16.0, 16.0)
-                    .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity())),
-            );
+            trigger = trigger.child(el().key("badge").size(16.0, 16.0)
+                .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity())));
         }
-        if s.1 {
-            trigger = trigger.animate_layout();
-        }
-        col().key("stack").w_full().growth(GrowthSpec::default()).child(col().key("r0").w_full().child(trigger))
+        if s.1 { trigger = trigger.animate_layout(); }
+        col().key("stack").w_full().growth(GrowthSpec::default())
+            .child(col().key("r0").w_full().child(trigger))
     }
-    let badge = |rt: &Runtime<(bool, bool)>| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("badge")).map(|e| (e.opacity, e.exiting))
-    };
+    let badge = |rt: &Runtime<(bool, bool)>| rt.elements().into_iter()
+        .find(|e| e.key.as_deref() == Some("badge")).map(|e| (e.opacity, e.exiting));
     for animate in [false, true] {
         let mut rt = Runtime::new((false, animate), view, (300.0, 100.0), Env::new(true, 2.0));
         rt.frame(0.0);
-        for _ in 0..30 {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..30 { rt.frame(1.0 / 120.0); }
         rt.update(|s, _| s.0 = true);
         rt.frame(1.0 / 120.0);
         let (op, _) = badge(&rt).unwrap();
         assert!(op < 0.5, "animate_layout {animate}: it enters on its transition: {op}");
-        for _ in 0..120 {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..120 { rt.frame(1.0 / 120.0); }
         rt.update(|s, _| s.0 = false);
         rt.frame(1.0 / 120.0);
         let (op, exiting) = badge(&rt).expect("it plays its exit");
@@ -245,19 +173,11 @@ fn explicit_transitions_play_inside_a_growth_row() {
 /// more than two base ems below the clip still paints the ascenders that reach inside.
 #[test]
 fn a_long_scrolled_text_paints_only_its_visible_lines() {
-    use crate::{Span, TextEdit, TextStyle, text, text_input};
-    struct Note {
-        edit: TextEdit,
-    }
+    use crate::{text, text_input, Span, TextEdit, TextStyle};
+    struct Note { edit: TextEdit }
     fn view(s: &Note, _: &mut Cx<Note>) -> El {
-        col().w_full().h_full().child(
-            col().key("viewport").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0))
-                    .key("note")
-                    .w_full()
-                    .on_edit(|s: &mut Note| &mut s.edit),
-            ),
-        )
+        col().w_full().h_full().child(col().key("viewport").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0)).key("note").w_full().on_edit(|s: &mut Note| &mut s.edit)))
     }
     let mut content = "plain lowercase words only\n".repeat(500);
     content += "QUIZ JOKE VEX";
@@ -275,13 +195,8 @@ fn a_long_scrolled_text_paints_only_its_visible_lines() {
     // the ascender reaches up into the clip and must still paint.
     fn span_view(_: &(), _: &mut Cx<()>) -> El {
         let s = "a\n".repeat(15) + "T";
-        col().w_full().h_full().child(
-            col()
-                .w_full()
-                .h(50.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(text(&s).font(TextStyle::new(10.0, 400.0).lh(5.0)).spans(vec![Span::new(30, 31).size(120.0)])),
-        )
+        col().w_full().h_full().child(col().w_full().h(50.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(text(&s).font(TextStyle::new(10.0, 400.0).lh(5.0)).spans(vec![Span::new(30, 31).size(120.0)])))
     }
     let mut rt = Runtime::new((), span_view, (200.0, 200.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -293,19 +208,10 @@ fn a_long_scrolled_text_paints_only_its_visible_lines() {
 fn a_window_resize_lands_rewrapped_rows_under_a_pinned_tail() {
     use crate::el::text;
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().key("viewport").w_full().h_full().scroll(ScrollSpec { stick_bottom: true }).child(
-            col()
-                .key("stack")
-                .w_full()
-                .growth(GrowthSpec::default())
-                .child(
-                    col()
-                        .key("first")
-                        .w_full()
-                        .child(text("Wrap again as the window narrows. ".repeat(40)).wrap().w_full()),
-                )
-                .child(col().key("last").w_full().child(text("The tail stays pinned. ".repeat(20)).wrap().w_full())),
-        )
+        col().key("viewport").w_full().h_full().scroll(ScrollSpec { stick_bottom: true })
+            .child(col().key("stack").w_full().growth(GrowthSpec::default())
+                .child(col().key("first").w_full().child(text("Wrap again as the window narrows. ".repeat(40)).wrap().w_full()))
+                .child(col().key("last").w_full().child(text("The tail stays pinned. ".repeat(20)).wrap().w_full())))
     }
     let mut rt = Runtime::new((), view, (600.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -336,20 +242,12 @@ fn a_window_resize_lands_rewrapped_rows_under_a_pinned_tail() {
 fn rows_all_leaving_a_padded_growth_stack_hold_their_place() {
     use crate::el::GrowthSpec;
     fn view(n: &usize, _cx: &mut Cx<usize>) -> El {
-        let stack = col()
-            .key("stack")
-            .w_full()
-            .padding(8.0)
-            .growth(GrowthSpec::default())
+        let stack = col().key("stack").w_full().padding(8.0).growth(GrowthSpec::default())
             .children((0..*n).map(|i| el().key(format!("r{i}")).h(20.0).w_full().fill(Color::WHITE)));
         col().key("root").size(200.0, 200.0).child(stack)
     }
     let tops = |rt: &Runtime<usize>| -> Vec<f32> {
-        (0..3)
-            .filter_map(|i| {
-                rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*format!("r{i}"))).map(|e| e.rect[1])
-            })
-            .collect()
+        (0..3).filter_map(|i| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*format!("r{i}"))).map(|e| e.rect[1])).collect()
     };
     for left in [0usize, 1] {
         let mut rt = Runtime::new(3usize, view, (200.0, 200.0), Env::new(true, 1.0));
@@ -369,9 +267,7 @@ fn shrinking(n: &usize, _cx: &mut Cx<usize>) -> El {
     for i in 0..*n {
         stack = stack.child(el().key(format!("r{i}")).h(100.0).w_full());
     }
-    col()
-        .key("root")
-        .child(col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true }).child(stack))
+    col().key("root").child(col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true }).child(stack))
 }
 
 /// Twenty `shrinking` rows, read 200 pt above their end.
@@ -380,9 +276,7 @@ fn reading(hz: f64) -> Runtime<usize> {
     rt.frame(0.0);
     rt.frame(1.0 / hz);
     rt.wheel(100.0, 100.0, 200.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / hz);
-    }
+    for _ in 0..30 { rt.frame(1.0 / hz); }
     assert_eq!(rt.scroll.scrolls.values().next().unwrap().offset, 1500.0, "reading 200 pt above the end");
     rt
 }
@@ -412,10 +306,7 @@ fn content_shrinking_under_a_reader_eases_to_its_new_end() {
         let peak = moving.iter().fold(0.0f64, |a, s| a.max(s.abs()));
         let speeds: Vec<i64> = moving.iter().map(|s| s.round() as i64).collect();
         assert!(moving[0].abs() <= onset * peak, "{left} left at {hz} Hz: starts from rest: {speeds:?}");
-        assert!(
-            moving.windows(2).all(|w| (w[1] - w[0]).abs() <= step * peak),
-            "{left} left at {hz} Hz: no speed jumps: {speeds:?}"
-        );
+        assert!(moving.windows(2).all(|w| (w[1] - w[0]).abs() <= step * peak), "{left} left at {hz} Hz: no speed jumps: {speeds:?}");
         let tail = moving.iter().rev().find(|s| s.abs() > 1e-9).unwrap();
         assert!(tail.abs() <= 0.05 * peak, "{left} left at {hz} Hz: lands at rest: {speeds:?}");
     }
@@ -426,17 +317,12 @@ fn content_shrinking_under_a_reader_eases_to_its_new_end() {
 fn a_hand_scroll_mid_shrink_keeps_the_viewport() {
     let mut rt = reading(120.0);
     rt.update(|n, _| *n = 15);
-    for _ in 0..6 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..6 { rt.frame(1.0 / 120.0); }
     assert!(rt.scroll.scrolls.values().next().unwrap().glide().is_some(), "the collapse glides");
     rt.wheel(100.0, 100.0, 10.0);
     for f in 0..120 {
         rt.frame(1.0 / 120.0);
-        assert!(
-            rt.scroll.scrolls.values().next().unwrap().glide().is_none(),
-            "frame {f}: no glide takes the viewport back from the hand"
-        );
+        assert!(rt.scroll.scrolls.values().next().unwrap().glide().is_none(), "frame {f}: no glide takes the viewport back from the hand");
     }
 }
 
@@ -446,9 +332,7 @@ fn a_hand_scroll_mid_shrink_keeps_the_viewport() {
 fn a_shrink_glide_follows_the_end_as_it_moves() {
     let mut rt = reading(120.0);
     rt.update(|n, _| *n = 15);
-    for _ in 0..8 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..8 { rt.frame(1.0 / 120.0); }
     let v = rt.scroll.scrolls.values().next().unwrap().glide().unwrap();
     assert!(v.abs() > 1.0, "gliding at {v}");
     rt.update(|n, _| *n = 10);
@@ -456,24 +340,18 @@ fn a_shrink_glide_follows_the_end_as_it_moves() {
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert_eq!(st.glide_to(), Some(700.0), "the glide aims at the newer end");
     assert!(st.glide().unwrap().abs() >= v.abs() * 0.5, "and keeps its speed: {:?} from {v}", st.glide());
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     assert!((rt.scroll.scrolls.values().next().unwrap().offset - 700.0).abs() < 0.01, "lands on the newer end");
 
     let mut rt = reading(120.0);
     rt.update(|n, _| *n = 15);
-    for _ in 0..8 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..8 { rt.frame(1.0 / 120.0); }
     rt.update(|n, _| *n = 20);
     rt.frame(1.0 / 120.0);
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert!(st.glide().is_none(), "rows coming back past the offset end the glide");
     let at = st.offset;
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.scroll.scrolls.values().next().unwrap().offset, at, "and the viewport stays where it was");
 }
 
@@ -481,19 +359,12 @@ fn a_shrink_glide_follows_the_end_as_it_moves() {
 #[test]
 fn a_kept_row_holds_its_viewport_through_a_shrink() {
     let mut rt = reading(120.0);
-    let top =
-        |rt: &Runtime<usize>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r15")).unwrap().rect[1];
+    let top = |rt: &Runtime<usize>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r15")).unwrap().rect[1];
     let was = top(&rt);
-    rt.update(|n, tx| {
-        *n = 17;
-        tx.keep_on_screen("r15");
-    });
+    rt.update(|n, tx| { *n = 17; tx.keep_on_screen("r15"); });
     for f in 0..20 {
         rt.frame(1.0 / 120.0);
-        assert!(
-            rt.scroll.scrolls.values().next().unwrap().glide().is_none(),
-            "frame {f}: no shrink glide on a kept viewport"
-        );
+        assert!(rt.scroll.scrolls.values().next().unwrap().glide().is_none(), "frame {f}: no shrink glide on a kept viewport");
         assert!((top(&rt) - was).abs() < 0.5, "frame {f}: the kept row holds its place");
     }
 }
@@ -503,14 +374,9 @@ fn a_kept_row_holds_its_viewport_through_a_shrink() {
 fn a_glide_whose_end_shrinks_past_it_lands_there() {
     let mut rt = reading(120.0);
     rt.update(|_, tx| tx.scroll_to("scroll", 0.0, 1000.0));
-    for _ in 0..6 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..6 { rt.frame(1.0 / 120.0); }
     assert!(rt.scroll.scrolls.values().next().unwrap().glide().is_some_and(|v| v.abs() > 100.0), "gliding up");
-    rt.update(|n, tx| {
-        *n = 12;
-        tx.instant();
-    });
+    rt.update(|n, tx| { *n = 12; tx.instant(); });
     let mut low = f64::MAX;
     for _ in 0..60 {
         rt.frame(1.0 / 120.0);
@@ -531,17 +397,13 @@ fn a_reader_landed_on_a_shrunk_end_follows_rows_arriving_in_its_tail() {
     for f in 0.. {
         rt.frame(1.0 / 120.0);
         let st = rt.scroll.scrolls.values().next().unwrap();
-        if st.glide().is_none() && st.max - 1200.0 < 0.5 {
-            break;
-        }
+        if st.glide().is_none() && st.max - 1200.0 < 0.5 { break; }
         assert!(f < 240, "the glide lands and the rows near the end");
     }
     assert!(rt.motion.stacks.values().next().unwrap().moving, "the rows are still settling");
     assert!(rt.scroll.scrolls.values().next().unwrap().pinned(), "the reader sticks to the end");
     rt.update(|n, _| *n = 20);
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert_eq!((st.offset, st.max), (1700.0, 1700.0), "and follows the rows that come back");
 }
@@ -556,11 +418,7 @@ fn a_shrink_glide_never_reports_far_from_the_end_it_heads_for() {
         for i in 0..s.0 {
             stack = stack.child(el().key(format!("r{i}")).h(100.0).w_full());
         }
-        let scroll = col()
-            .key("scroll")
-            .h(300.0)
-            .w_full()
-            .scroll(ScrollSpec { stick_bottom: true })
+        let scroll = col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true })
             .on_far_from_bottom(300.0, |s: &mut (usize, Vec<bool>), far| s.1.push(far));
         col().key("root").child(scroll.child(stack))
     }
@@ -568,14 +426,10 @@ fn a_shrink_glide_never_reports_far_from_the_end_it_heads_for() {
     rt.frame(0.0);
     rt.frame(1.0 / 120.0);
     rt.wheel(100.0, 100.0, 200.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.state.1, [false], "200 above the end is near");
     rt.update(|s, _| s.0 = 15);
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.state.1, [false], "gliding to the new end stays near");
 }
 
@@ -583,8 +437,7 @@ fn a_shrink_glide_never_reports_far_from_the_end_it_heads_for() {
 /// The reader sticks there without the presented end lifting it: the offset never steps up.
 #[test]
 fn a_reader_stuck_in_the_collapse_tail_never_steps_up() {
-    let top =
-        |rt: &Runtime<usize>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r10")).unwrap().rect[1];
+    let top = |rt: &Runtime<usize>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r10")).unwrap().rect[1];
     let mut rt = reading(120.0);
     rt.update(|n, _| *n = 15);
     let (mut offset, mut y) = (rt.scroll.scrolls.values().next().unwrap().offset, top(&rt));
@@ -610,14 +463,8 @@ fn far_reader(s: &(usize, f32, Vec<bool>), _: &mut Cx<(usize, f32, Vec<bool>)>) 
     for i in 0..s.0 {
         stack = stack.child(el().key(format!("r{i}")).h(100.0).w_full());
     }
-    if s.1 > 0.0 {
-        stack = stack.child(el().key("tall").h(s.1).w_full());
-    }
-    let scroll = col()
-        .key("scroll")
-        .h(300.0)
-        .w_full()
-        .scroll(ScrollSpec { stick_bottom: true })
+    if s.1 > 0.0 { stack = stack.child(el().key("tall").h(s.1).w_full()); }
+    let scroll = col().key("scroll").h(300.0).w_full().scroll(ScrollSpec { stick_bottom: true })
         .on_far_from_bottom(300.0, |s: &mut (usize, f32, Vec<bool>), far| s.2.push(far));
     col().key("root").child(scroll.child(stack))
 }
@@ -628,9 +475,7 @@ fn far_reading(rows: usize, tall: f32, up: f32) -> Runtime<(usize, f32, Vec<bool
     rt.frame(0.0);
     rt.frame(1.0 / 120.0);
     rt.wheel(100.0, 100.0, up);
-    for _ in 0..30 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.state.2.last(), Some(&true), "{up} above the end is far");
     rt.state.2.clear();
     rt
@@ -642,9 +487,7 @@ fn far_reading(rows: usize, tall: f32, up: f32) -> Runtime<(usize, f32, Vec<bool
 fn a_landed_glide_over_a_collapsing_tall_row_stays_near() {
     let mut rt = far_reading(10, 3000.0, 2800.0);
     rt.update(|s, _| s.1 = 0.0);
-    for _ in 0..360 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..360 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.scroll.scrolls.values().next().unwrap().offset, 700.0, "the glide lands on the new end");
     assert_eq!(rt.state.2, [false], "a tall row collapsing under a landed glide stays near");
 }
@@ -659,19 +502,12 @@ fn rows_regrowing_under_a_shrink_glide_stay_near() {
         rt.frame(1.0 / 120.0);
         let st = rt.scroll.scrolls.values().next().unwrap();
         assert!(st.glide().is_some() && f < 120, "the glide passes 850");
-        if st.offset < 850.0 {
-            break;
-        }
+        if st.offset < 850.0 { break; }
     }
     rt.update(|s, _| s.0 = 12);
     rt.frame(1.0 / 120.0);
-    assert!(
-        rt.scroll.scrolls.values().next().unwrap().glide().is_none(),
-        "rows coming back past the offset end the glide"
-    );
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    assert!(rt.scroll.scrolls.values().next().unwrap().glide().is_none(), "rows coming back past the offset end the glide");
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.state.2, [false], "the regrown end is near, while the rows still collapse to it");
 }
 
@@ -680,9 +516,7 @@ fn rows_regrowing_under_a_shrink_glide_stay_near() {
 #[test]
 fn virtual_list_prepend_mid_glide_shifts_glide_target() {
     use crate::el::{GrowthSpec, ScrollSpec};
-    struct List {
-        front: usize,
-    }
+    struct List { front: usize }
     fn view(s: &List, _: &mut Cx<List>) -> El {
         let count = s.front + 40;
         let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
@@ -693,9 +527,9 @@ fn virtual_list_prepend_mid_glide_shifts_glide_target() {
             },
             |_: &List, _| el().w_full().h(40.0),
         );
-        col()
-            .size(200.0, 200.0)
-            .child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        col().size(200.0, 200.0).child(
+            col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows),
+        )
     }
     let mut rt = Runtime::new(List { front: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -705,9 +539,7 @@ fn virtual_list_prepend_mid_glide_shifts_glide_target() {
 
     // Glide up toward r10 (currently at 400 pt).
     rt.update(|_, tx| tx.scroll_to("scroll", 0.0, 400.0));
-    for _ in 0..5 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..5 { rt.frame(1.0 / 60.0); }
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert!(st.glide().is_some() && st.offset > 400.0 && st.offset < 800.0, "mid-glide: {:?}", st.offset);
 
@@ -722,9 +554,7 @@ fn virtual_list_prepend_mid_glide_shifts_glide_target() {
         rt.frame(1.0 / 60.0);
         let st = rt.scroll.scrolls.values().next().unwrap();
         low = low.min(st.offset);
-        if st.glide().is_none() {
-            break;
-        }
+        if st.glide().is_none() { break; }
     }
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert!(st.glide().is_none(), "glide settled");
@@ -746,9 +576,9 @@ fn virtual_list_measure_above_mid_glide_shifts_glide_target() {
             |_: &(), i| format!("r{i}").into(),
             |_: &(), i| el().w_full().h(if i < 25 { 50.0 } else { 20.0 }),
         );
-        col()
-            .size(200.0, 200.0)
-            .child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: true }).child(rows))
+        col().size(200.0, 200.0).child(
+            col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: true }).child(rows),
+        )
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -760,9 +590,7 @@ fn virtual_list_measure_above_mid_glide_shifts_glide_target() {
     rt.update(|_, tx| tx.scroll_to("scroll", 0.0, 600.0));
     for _ in 0..240 {
         rt.frame(1.0 / 60.0);
-        if rt.scroll.scrolls.values().next().unwrap().glide().is_none() {
-            break;
-        }
+        if rt.scroll.scrolls.values().next().unwrap().glide().is_none() { break; }
     }
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert!(st.glide().is_none(), "glide settled");
@@ -785,29 +613,25 @@ fn virtual_rows_estimate_change_on_resize_keeps_anchor_over_unmeasured_rows() {
             |_: &(), i| format!("r{i}").into(),
             move |_: &(), _| el().w_full().h(h),
         );
-        col()
-            .w_full()
-            .h_full()
-            .child(col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        col().w_full().h_full().child(
+            col().key("scroll").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows),
+        )
     }
     let mut rt = Runtime::new((), view, (1280.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 300.0 * 128.0));
     rt.frame(1.0 / 60.0);
-    let r300_y =
-        |rt: &Runtime<()>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r300")).map(|e| e.rect[1]);
+    let r300_y = |rt: &Runtime<()>| {
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r300")).map(|e| e.rect[1])
+    };
     assert!(r300_y(&rt).is_some_and(|y| y.abs() < 0.5), "r300 starts at top: {:?}", r300_y(&rt));
 
     rt.set_viewport((1240.0, 400.0), 1.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert!(r300_y(&rt).is_some_and(|y| y.abs() < 0.5), "narrower resize keeps r300 at top: {:?}", r300_y(&rt));
 
     rt.set_viewport((1320.0, 400.0), 1.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert!(r300_y(&rt).is_some_and(|y| y.abs() < 0.5), "wider resize keeps r300 at top: {:?}", r300_y(&rt));
 }
 
@@ -817,16 +641,9 @@ fn virtual_rows_estimate_change_on_resize_keeps_anchor_over_unmeasured_rows() {
 #[test]
 fn virtual_rows_estimate_and_key_change_keeps_surviving_anchor_over_unmeasured_rows() {
     use crate::el::{GrowthSpec, ScrollSpec};
-    struct List {
-        keys: Vec<usize>,
-        version: u64,
-        estimate: f32,
-    }
+    struct List { keys: Vec<usize>, version: u64, estimate: f32 }
     fn view(s: &List, _: &mut Cx<List>) -> El {
-        let rows = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
+        let rows = col().key("rows").w_full().growth(GrowthSpec::default())
             .virtual_rows(
                 s.keys.len(),
                 s.estimate,
@@ -834,9 +651,9 @@ fn virtual_rows_estimate_and_key_change_keeps_surviving_anchor_over_unmeasured_r
                 |_: &List, _| el().w_full().h(80.0),
             )
             .virtual_rows_version(s.version);
-        col()
-            .size(400.0, 300.0)
-            .child(col().key("scroll").size(400.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+        col().size(400.0, 300.0).child(
+            col().key("scroll").size(400.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows),
+        )
     }
     let mut rt = Runtime::new(
         List { keys: (0..600).collect(), version: 0, estimate: 80.0 },
@@ -869,15 +686,11 @@ fn virtual_rows_estimate_and_key_change_keeps_surviving_anchor_over_unmeasured_r
 
     // Prepend unmeasured rows above, bump version, and grow the estimate at once.
     rt.update(|s, _| {
-        for k in 1000..1005 {
-            s.keys.insert(0, k);
-        }
+        for k in 1000..1005 { s.keys.insert(0, k); }
         s.version += 1;
         s.estimate = 90.0;
     });
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert!(
         y_of(&rt, "r301").is_some_and(|y| (y - 80.0).abs() < 0.5),
         "r301 stays at 80 after prepend + estimate change: {:?}",
@@ -886,9 +699,7 @@ fn virtual_rows_estimate_and_key_change_keeps_surviving_anchor_over_unmeasured_r
 
     // Change only the estimate (keys unchanged) in the opposite direction.
     rt.update(|s, _| s.estimate = 70.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
     assert!(
         y_of(&rt, "r301").is_some_and(|y| (y - 80.0).abs() < 0.5),
         "r301 stays at 80 after estimate-only change: {:?}",

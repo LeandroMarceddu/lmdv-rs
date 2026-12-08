@@ -15,10 +15,8 @@ fn a_named_web_canvas_sits_inline_unless_it_covers_the_viewport() {
     assert!(App::new(spec()).canvas_id("view").web_inline(), "canvas_id alone stays inline");
     assert!(App::new(spec()).canvas_id("view").fit_content_height().web_inline());
     assert!(!App::new(spec()).canvas_id("route").full_viewport().web_inline());
-    assert!(
-        App::new(spec()).canvas_id("view").full_viewport().fit_content_height().web_inline(),
-        "sizing to content wins over covering the viewport"
-    );
+    assert!(App::new(spec()).canvas_id("view").full_viewport().fit_content_height().web_inline(),
+        "sizing to content wins over covering the viewport");
 }
 
 #[test]
@@ -40,14 +38,8 @@ fn window_panel_placement_and_pixel_position_are_last_request_wins() {
 #[test]
 fn window_panel_focus_is_local_deduplicated_and_runs_without_frames() {
     let mut rt = Runtime::new(Vec::new(), |_: &Vec<bool>, _: &mut Cx<Vec<bool>>| el(), (100.0, 100.0), Env::default());
-    rt.hooks.on_focus = Some(|seen, focused, tx| {
-        seen.push(focused);
-        if !focused {
-            tx.close_window();
-        }
-    });
-    let mut other =
-        Runtime::new(Vec::new(), |_: &Vec<bool>, _: &mut Cx<Vec<bool>>| el(), (100.0, 100.0), Env::default());
+    rt.hooks.on_focus = Some(|seen, focused, tx| { seen.push(focused); if !focused { tx.close_window(); } });
+    let mut other = Runtime::new(Vec::new(), |_: &Vec<bool>, _: &mut Cx<Vec<bool>>| el(), (100.0, 100.0), Env::default());
     other.hooks.on_focus = rt.hooks.on_focus;
     rt.window_focus(true);
     rt.window_focus(true);
@@ -88,9 +80,30 @@ fn init_closures_replace_the_spec_init_and_scenes_apply_on_top() {
     spec.scenes = &[("big", |n| *n += 100)];
     let captured = 7;
     let (_, state, _, _) = App::new(spec).init(move || captured).into_parts(Some("big"));
-    assert_eq!(state, 107);
+    assert_eq!(*state, 107);
     let (_, state, _, _) = App::new(self::spec()).into_parts(None);
-    assert_eq!(state, 0);
+    assert_eq!(*state, 0);
+}
+
+/// The state is boxed when `init` returns it and the runtime is built in its own allocation, so
+/// an unoptimised build's launch frames don't grow with the state (a large one overflowed Windows'
+/// 1 MB main-thread stack). Optimised builds elide the moves, so debug only.
+#[cfg(debug_assertions)]
+#[test]
+fn a_large_state_launches_on_a_1_mb_stack() {
+    struct Big {
+        bytes: [u8; 256 * 1024],
+    }
+    let launch = std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(|| {
+            let spec = AppSpec::new("big", (100.0, 60.0), || Big { bytes: [1; 256 * 1024] }, |_: &Big, _: &mut Cx<Big>| el());
+            let (spec, state, _, runtime) = App::new(spec).into_parts(None);
+            let rt = crate::tooling::runtime_for_configured(&spec, state, spec.size, Env::new(true, 1.0), std::sync::Arc::new(|| {}), Some(runtime));
+            rt.state.bytes.iter().map(|&b| usize::from(b)).sum::<usize>()
+        })
+        .expect("spawn the launch thread");
+    assert_eq!(launch.join().expect("the launch finishes"), 256 * 1024);
 }
 
 #[test]
@@ -112,9 +125,17 @@ fn handle_requests_queue_before_the_loop_and_wake_it_after() {
     app.shared.connect(Arc::new(move || {
         w.fetch_add(1, Ordering::SeqCst);
     }));
-    assert_eq!(wakes.load(Ordering::SeqCst), 1, "connecting wakes once for queued requests");
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "connecting wakes once for queued requests"
+    );
     let requests = app.shared.take();
-    assert_eq!(requests.window, Some(WindowRequest::Close), "window requests collapse to the latest");
+    assert_eq!(
+        requests.window,
+        Some(WindowRequest::Close),
+        "window requests collapse to the latest"
+    );
     assert!(requests.quit.is_none());
     let mut n = 0;
     for f in requests.updates {
@@ -123,7 +144,11 @@ fn handle_requests_queue_before_the_loop_and_wake_it_after() {
     assert_eq!(n, 10, "updates apply in call order");
     handle.activate("");
     assert_eq!(wakes.load(Ordering::SeqCst), 2);
-    assert_eq!(app.shared.take().window, Some(WindowRequest::Open(None)), "an empty token is no token");
+    assert_eq!(
+        app.shared.take().window,
+        Some(WindowRequest::Open(None)),
+        "an empty token is no token"
+    );
 }
 
 #[test]
@@ -137,9 +162,7 @@ fn a_window_an_update_opens_applies_in_the_same_drain() {
         inner.update(|n, _| *n += 10);
     });
     let mut n = 0;
-    let requests = app.shared.drain(|f| {
-        f(&mut n, &mut Tx::default());
-    });
+    let requests = app.shared.drain(|f| { f(&mut n, &mut Tx::default()); });
     assert_eq!(n, 1);
     assert_eq!(requests.window, Some(WindowRequest::Open(None)), "the open applies this turn");
     let next = app.shared.take();
@@ -157,9 +180,7 @@ fn tray_requests_keep_show_focus_and_geometry_together() {
         handle.set_position((-300, 40));
         handle.show();
         handle.focus();
-    })
-    .join()
-    .unwrap();
+    }).join().unwrap();
     let requests = app.shared.take();
     assert_eq!(requests.window, Some(WindowRequest::Show), "focus must not overwrite show");
     assert_eq!(requests.activation, Some(Activation::Focus));
@@ -173,7 +194,15 @@ fn updates_commit_on_the_next_frame_and_carry_shell_requests() {
     fn view(n: &u32, _: &mut Cx<u32>) -> El {
         crate::el::row().child(el().key("box").size(10.0 + *n as f32, 10.0))
     }
-    let mut rt = Runtime::new(0u32, view, (200.0, 200.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        0u32,
+        view,
+        (200.0, 200.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt.update(|n, tx| {
         *n = 30;
@@ -181,7 +210,11 @@ fn updates_commit_on_the_next_frame_and_carry_shell_requests() {
     });
     assert!(rt.shell_request.is_none());
     rt.frame(1.0 / 120.0);
-    let b = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("box")).unwrap();
+    let b = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("box"))
+        .unwrap();
     assert_eq!(b.rect[2], 40.0, "the update's instant commit lands at once");
     rt.update(|_, tx| tx.close_window());
     rt.update(|_, tx| tx.quit());
@@ -192,11 +225,7 @@ fn updates_commit_on_the_next_frame_and_carry_shell_requests() {
 #[test]
 fn minimize_reaches_the_shell_from_handlers_updates_and_handles() {
     let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env::default());
-    rt.hooks.on_focus = Some(|_, focused, tx| {
-        if !focused {
-            tx.minimize();
-        }
-    });
+    rt.hooks.on_focus = Some(|_, focused, tx| if !focused { tx.minimize(); });
     rt.window_focus(true);
     assert!(!rt.host.minimize.latched());
     rt.window_focus(false);
@@ -215,86 +244,17 @@ fn minimize_reaches_the_shell_from_handlers_updates_and_handles() {
 fn a_handles_minimize_and_focus_are_last_wins_and_hide_close_or_open_cancel_it() {
     let app = App::new(spec());
     let h = app.handle();
-    let after = |calls: &dyn Fn()| {
-        calls();
-        let r = app.shared.take();
-        (r.window_requests.window, r.window_requests.activation)
-    };
-    assert_eq!(
-        after(&|| {
-            h.focus();
-            h.minimize();
-        }),
-        (None, Some(Activation::Minimize)),
-        "focus then minimize stays minimized"
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.focus();
-        }),
-        (None, Some(Activation::Focus))
-    );
-    assert_eq!(
-        after(&|| {
-            h.show();
-            h.minimize();
-        }),
-        (Some(WindowRequest::Show), Some(Activation::Minimize)),
-        "shows, then minimizes"
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.show();
-        }),
-        (Some(WindowRequest::Show), Some(Activation::Minimize))
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.hide();
-        }),
-        (Some(WindowRequest::Hide), None)
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.close();
-        }),
-        (Some(WindowRequest::Close), None)
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.open();
-        }),
-        (Some(WindowRequest::Open(None)), None),
-        "open restores"
-    );
-    assert_eq!(
-        after(&|| {
-            h.focus();
-            h.open();
-        }),
-        (Some(WindowRequest::Open(None)), Some(Activation::Focus)),
-        "open leaves a focus asked first"
-    );
-    assert_eq!(
-        after(&|| {
-            h.focus();
-            h.hide();
-        }),
-        (Some(WindowRequest::Hide), Some(Activation::Focus))
-    );
-    assert_eq!(
-        after(&|| {
-            h.minimize();
-            h.show();
-            h.focus();
-        }),
-        (Some(WindowRequest::Show), Some(Activation::Focus))
-    );
+    let after = |calls: &dyn Fn()| { calls(); let r = app.shared.take(); (r.window_requests.window, r.window_requests.activation) };
+    assert_eq!(after(&|| { h.focus(); h.minimize(); }), (None, Some(Activation::Minimize)), "focus then minimize stays minimized");
+    assert_eq!(after(&|| { h.minimize(); h.focus(); }), (None, Some(Activation::Focus)));
+    assert_eq!(after(&|| { h.show(); h.minimize(); }), (Some(WindowRequest::Show), Some(Activation::Minimize)), "shows, then minimizes");
+    assert_eq!(after(&|| { h.minimize(); h.show(); }), (Some(WindowRequest::Show), Some(Activation::Minimize)));
+    assert_eq!(after(&|| { h.minimize(); h.hide(); }), (Some(WindowRequest::Hide), None));
+    assert_eq!(after(&|| { h.minimize(); h.close(); }), (Some(WindowRequest::Close), None));
+    assert_eq!(after(&|| { h.minimize(); h.open(); }), (Some(WindowRequest::Open(None)), None), "open restores");
+    assert_eq!(after(&|| { h.focus(); h.open(); }), (Some(WindowRequest::Open(None)), Some(Activation::Focus)), "open leaves a focus asked first");
+    assert_eq!(after(&|| { h.focus(); h.hide(); }), (Some(WindowRequest::Hide), Some(Activation::Focus)));
+    assert_eq!(after(&|| { h.minimize(); h.show(); h.focus(); }), (Some(WindowRequest::Show), Some(Activation::Focus)));
 }
 
 #[test]
@@ -303,19 +263,8 @@ fn a_standard_close_or_minimize_key_acts_only_when_no_handler_takes_it() {
     use crate::{Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode as Code};
     let cmd = Mods { cmd: true, ..Mods::default() };
     let press = |rt: &mut Runtime<u32>, code, c, then| {
-        rt.physical_then(
-            PhysicalInput::Key {
-                key: code,
-                mods: cmd,
-                pressed: true,
-                repeat: false,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-            Some(KeyEvent { key: Key::Command(c), mods: cmd }),
-            None,
-            Some(then),
-        );
+        rt.physical_then(PhysicalInput::Key { key: code, mods: cmd, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+            Some(KeyEvent { key: Key::Command(c), mods: cmd }), None, Some(then));
         rt.frame(0.0);
     };
     let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env::default());
@@ -324,16 +273,9 @@ fn a_standard_close_or_minimize_key_acts_only_when_no_handler_takes_it() {
     assert_eq!(rt.shell_request, None, "an unhandled ⌘W must not bypass on_close_request via Shell::Close");
     press(&mut rt, Code::KeyM, 'm', Unhandled::Minimize);
     assert!(rt.minimize_step(crate::window::MinimizeEvent::Taken) && rt.shell_request.is_none());
-    rt.on_key = Some(|n, ev, _| {
-        *n += 1;
-        ev.is_command('w')
-    });
+    rt.on_key = Some(|n, ev, _| { *n += 1; ev.is_command('w') });
     press(&mut rt, Code::KeyW, 'w', Unhandled::Close);
-    assert_eq!(
-        (rt.state, rt.shell_request, rt.take_user_close_request()),
-        (1, None, false),
-        "the app's own ⌘W wins, once"
-    );
+    assert_eq!((rt.state, rt.shell_request, rt.take_user_close_request()), (1, None, false), "the app's own ⌘W wins, once");
     press(&mut rt, Code::KeyM, 'm', Unhandled::Minimize);
     assert_eq!(rt.state, 2, "the app saw ⌘M first");
     assert!(rt.host.minimize.latched(), "and didn't take it");
@@ -348,9 +290,7 @@ fn counted(n: &u32, _: &mut Cx<u32>) -> El {
 
 fn drain(rt: &mut Runtime<u32>, app: &App<u32>) -> bool {
     let mut updated = false;
-    for f in app.shared.take().updates {
-        updated |= rt.update_if(f);
-    }
+    for f in app.shared.take().updates { updated |= rt.update_if(f); }
     updated
 }
 
@@ -370,11 +310,7 @@ fn updates_that_change_nothing_build_nothing() {
     assert_eq!((BUILDS.get() - builds, rt.stats.commits - commits), (0, 0));
 
     handle.update_if(|_, _| false);
-    handle.update_if(|n, tx| {
-        *n = 5;
-        tx.instant();
-        true
-    });
+    handle.update_if(|n, tx| { *n = 5; tx.instant(); true });
     handle.update_if(|_, _| false);
     assert!(drain(&mut rt, &app), "one change in the batch commits it");
     rt.frame(1.0 / 120.0);
@@ -392,20 +328,13 @@ fn updates_that_change_nothing_build_nothing() {
 fn an_update_that_changes_nothing_still_delivers_its_requests() {
     let mut rt = Runtime::new(0u32, counted, (100.0, 100.0), Env::default());
     rt.frame(0.0);
-    assert!(!rt.update_if(|_, tx| {
-        tx.copy("hello");
-        tx.wake_after(std::time::Duration::from_millis(500));
-        false
-    }));
+    assert!(!rt.update_if(|_, tx| { tx.copy("hello"); tx.wake_after(std::time::Duration::from_millis(500)); false }));
     assert!(!rt.stale());
     assert_eq!(rt.copy_request.as_deref(), Some("hello"));
     assert_eq!(rt.wake_deadline(), None, "left for the next frame, as `update` leaves it");
     rt.schedule_pending_wakes();
     assert_eq!(rt.wake_deadline(), Some(rt.clock + 0.5), "or scheduled by a host that runs none");
-    assert!(!rt.update_if(|_, tx| {
-        tx.quit();
-        false
-    }));
+    assert!(!rt.update_if(|_, tx| { tx.quit(); false }));
     assert_eq!(rt.shell_request, Some(Shell::Quit));
 }
 
@@ -416,10 +345,7 @@ fn an_unchanging_updates_next_frame_timer_survives_a_frame() {
     let run = |changed: bool| {
         let mut rt = Runtime::new(0u32, counted, (100.0, 100.0), Env::default());
         rt.frame(0.0);
-        rt.update_if(move |_, tx| {
-            tx.wake_after(std::time::Duration::ZERO);
-            changed
-        });
+        rt.update_if(move |_, tx| { tx.wake_after(std::time::Duration::ZERO); changed });
         rt.update(|n, _| *n += 1);
         rt.frame(1.0);
         rt.wake_deadline()
@@ -431,10 +357,7 @@ fn an_unchanging_updates_next_frame_timer_survives_a_frame() {
 #[test]
 fn a_hidden_window_drains_its_inbox_on_wake_and_shows_it_when_reopened() {
     #[derive(Default)]
-    struct Lock {
-        inbox: Option<std::sync::mpsc::Receiver<u32>>,
-        locked: u32,
-    }
+    struct Lock { inbox: Option<std::sync::mpsc::Receiver<u32>>, locked: u32 }
     fn view(s: &Lock, _: &mut Cx<Lock>) -> El {
         crate::el::row().child(el().key("box").size(10.0 + s.locked as f32, 10.0))
     }
@@ -449,8 +372,7 @@ fn a_hidden_window_drains_its_inbox_on_wake_and_shows_it_when_reopened() {
     let (send, inbox) = std::sync::mpsc::channel();
     rt.state.inbox = Some(inbox);
     rt.frame(0.0);
-    let width =
-        |rt: &Runtime<Lock>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("box")).unwrap().rect[2];
+    let width = |rt: &Runtime<Lock>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("box")).unwrap().rect[2];
     assert_eq!(width(&rt), 10.0);
 
     // Hidden from here: something queues a lock and wakes the loop.
@@ -471,12 +393,8 @@ fn a_hidden_window_drains_its_inbox_on_wake_and_shows_it_when_reopened() {
 /// minimised), arms its timer on the next hidden poll.
 #[test]
 fn an_update_arriving_without_frames_arms_its_timer() {
-    let mut rt =
-        Runtime::new(0_u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env { system_dark: true, scale: 1.0 });
-    rt.poll = Some(|polls: &mut u32, _, _: &mut Tx| {
-        *polls += 1;
-        false
-    });
+    let mut rt = Runtime::new(0_u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env { system_dark: true, scale: 1.0 });
+    rt.poll = Some(|polls: &mut u32, _, _: &mut Tx| { *polls += 1; false });
     rt.wall_start = Some(crate::time::now());
     rt.frame(0.0);
     assert_eq!(rt.wake_deadline(), None);
@@ -494,14 +412,8 @@ fn an_update_arriving_without_frames_arms_its_timer() {
 fn a_hidden_timer_polls_without_building_the_view() {
     use std::time::Duration;
     for with_poll in [true, false] {
-        let mut rt =
-            Runtime::new(0_u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env { system_dark: true, scale: 1.0 });
-        if with_poll {
-            rt.poll = Some(|polls: &mut u32, _, _: &mut Tx| {
-                *polls += 1;
-                true
-            });
-        }
+        let mut rt = Runtime::new(0_u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env { system_dark: true, scale: 1.0 });
+        if with_poll { rt.poll = Some(|polls: &mut u32, _, _: &mut Tx| { *polls += 1; true }); }
         let t0 = crate::time::now();
         rt.wall_start = Some(t0);
         rt.frame(0.0);
@@ -525,9 +437,7 @@ fn app_handle_set_color_scheme_coalesces_wakes_and_takes_independently() {
     let handle = app.handle();
     let wakes = Arc::new(AtomicUsize::new(0));
     let w = wakes.clone();
-    app.shared.connect(Arc::new(move || {
-        w.fetch_add(1, Ordering::Relaxed);
-    }));
+    app.shared.connect(Arc::new(move || { w.fetch_add(1, Ordering::Relaxed); }));
     let before = wakes.load(Ordering::Relaxed);
 
     handle.set_color_scheme(crate::ColorScheme::Light);
@@ -547,15 +457,55 @@ fn app_handle_set_color_scheme_coalesces_wakes_and_takes_independently() {
 }
 
 #[test]
+fn app_handle_activate_token_takes_before_create_without_dropping_other_requests() {
+    let app = App::new(spec());
+    let handle = app.handle();
+
+    // Multiple activate() calls coalesce (last-wins) and coexist with unrelated requests.
+    handle.activate("stale-token");
+    handle.activate("forwarded-xdg-token");
+    handle.set_position((12, 34));
+    handle.set_color_scheme(crate::ColorScheme::Dark);
+    handle.focus();
+    handle.update(|n, _| *n += 1);
+
+    assert_eq!(app.shared.core.take_activation_token().as_deref(), Some("forwarded-xdg-token"));
+    // Second call does not double-consume.
+    assert_eq!(app.shared.core.take_activation_token(), None);
+
+    // WindowRequest::Open(Some(_)) was cleared so startup drain() will not run a redundant open(),
+    // while every other queued request and update stays intact.
+    let rest = app.shared.take();
+    assert_eq!(rest.window, None);
+    assert_eq!(rest.position, Some((12, 34)));
+    assert_eq!(rest.color_scheme, Some(crate::ColorScheme::Dark));
+    assert_eq!(rest.activation, Some(Activation::Focus));
+    assert_eq!(rest.updates.len(), 1);
+
+    // Non-token window requests (open, empty activate, show, hide, close) remain untouched.
+    for (queue, expected) in [
+        ((&|| handle.open()) as &dyn Fn(), WindowRequest::Open(None)),
+        (&|| handle.activate(""), WindowRequest::Open(None)),
+        (&|| handle.show(), WindowRequest::Show),
+        (&|| handle.hide(), WindowRequest::Hide),
+        (&|| handle.close(), WindowRequest::Close),
+        (&|| { handle.activate("overridden-token"); handle.hide(); }, WindowRequest::Hide),
+        (&|| { handle.activate("overridden-token"); handle.close(); }, WindowRequest::Close),
+    ] {
+        queue();
+        assert_eq!(app.shared.core.take_activation_token(), None);
+        assert_eq!(app.shared.take().window, Some(expected));
+    }
+}
+
+#[test]
 fn on_display_close_stores_once_hook_and_replaces_previous() {
     let ran = Arc::new(AtomicUsize::new(0));
     let first_ran = ran.clone();
     let second_ran = ran.clone();
     let owned = String::from("foreign-proxy");
     let mut app = App::new(spec())
-        .on_display_close(move || {
-            first_ran.fetch_add(1, Ordering::Relaxed);
-        })
+        .on_display_close(move || { first_ran.fetch_add(1, Ordering::Relaxed); })
         .on_display_close(move || {
             drop(owned);
             second_ran.fetch_add(10, Ordering::Relaxed);
@@ -578,9 +528,7 @@ fn on_close_request_defaults_to_none_and_keeps_on_close_independent() {
             *n += 1;
             crate::CloseResponse::Close
         })
-        .on_close(|n, _| {
-            *n += 10;
-        });
+        .on_close(|n, _| { *n += 10; });
     assert!(app.on_close_request.is_some());
     assert!(app.on_close.is_some());
     let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env::default());
@@ -604,16 +552,56 @@ fn on_quit_request_defaults_to_none_and_keeps_on_close_request_and_on_quit_indep
             *n += 1;
             crate::QuitResponse::Quit
         })
-        .on_quit(|n, _| {
-            *n += 10;
-        });
+        .on_quit(|n, _| { *n += 10; });
     assert!(app.on_close_request.is_some());
     assert!(app.on_quit_request.is_some());
     assert!(app.on_quit.is_some());
     let mut rt = Runtime::new(0u32, |_: &u32, _: &mut Cx<u32>| el(), (100.0, 100.0), Env::default());
     let mut resp = crate::QuitResponse::Defer;
-    let f = app.on_quit_request.unwrap();
-    rt.update(|s, tx| resp = f(s, tx));
+    let hook = app.on_quit_request.unwrap();
+    rt.update(|s, tx| resp = hook.call(s, crate::QuitReason::User, tx));
     assert_eq!(resp, crate::QuitResponse::Quit);
     assert_eq!(rt.state, 1);
+}
+
+#[test]
+fn task_pool_keep_threads_defaults_to_two_and_updates_pool() {
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::task::set_keep_threads(self.0);
+        }
+    }
+
+    let initial = crate::task::keep_threads();
+    let _restore = Restore(initial);
+    assert_eq!(initial, 2);
+
+    let _app = App::new(spec()).task_pool_keep_threads(0);
+    assert_eq!(crate::task::keep_threads(), 0);
+
+    let _app = App::new(spec()).task_pool_keep_threads(4);
+    assert_eq!(crate::task::keep_threads(), 4);
+}
+
+#[test]
+fn clipboard_keep_alive_defaults_to_none_and_updates_worker() {
+    use std::time::Duration;
+
+    struct Restore(Option<Duration>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::clipboard::set_keep_alive(self.0);
+        }
+    }
+
+    let initial = crate::clipboard::keep_alive();
+    let _restore = Restore(initial);
+    assert_eq!(initial, None);
+
+    let _app = App::new(spec()).clipboard_keep_alive(Some(Duration::from_secs(10)));
+    assert_eq!(crate::clipboard::keep_alive(), Some(Duration::from_secs(10)));
+
+    let _app = App::new(spec()).clipboard_keep_alive(None);
+    assert_eq!(crate::clipboard::keep_alive(), None);
 }

@@ -90,17 +90,8 @@ impl<'a> Ui<'a> {
     }
 
     /// A rect in points. `light` configures its lighting primitive; return `None` to skip it (pure decoration).
-    fn rect(
-        &mut self,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        r: f32,
-        fill: Color,
-        border: Option<(Color, f32)>,
-        light: impl FnOnce(Prim) -> Prim,
-    ) {
+    #[allow(clippy::too_many_arguments)] // Demo geometry reads better flattened than boxed up.
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, fill: Color, border: Option<(Color, f32)>, light: impl FnOnce(Prim) -> Prim) {
         let rect = [x * sc(), y * sc(), w * sc(), h * sc()];
         self.base.push(inst(rect, r * sc(), fill, border.map(|(c, bw)| (c, bw * sc()))));
         self.prims.push(light(Prim::from_rune(rect, [r * sc(); 4]).albedo([fill.r, fill.g, fill.b])));
@@ -130,6 +121,7 @@ impl<'a> Ui<'a> {
         self.ts.measure(s, style, sc()).0
     }
 
+    #[allow(clippy::too_many_arguments)] // A block of copy, one call.
     fn lines(&mut self, x: f32, y: f32, lh: f32, lines: &[&str], size: f32, weight: f32, color: Color) {
         for (i, l) in lines.iter().enumerate() {
             self.text(x, y + i as f32 * lh, l, size, weight, color);
@@ -230,12 +222,11 @@ fn downscale(src: &[u8], w: u32, h: u32, k: u32) -> Vec<u8> {
     out
 }
 
+
 #[path = "light_demos/mod.rs"]
 mod demos;
+pub use demos::{DOT_HUES, DOT0, Frame, Hit, N_CTL, Panel, SLIDER, TOGGLE0, accent_for, chat_scene, flashlight_scene, lin};
 use demos::Demo;
-pub use demos::{
-    DOT_HUES, DOT0, Frame, Hit, N_CTL, Panel, SLIDER, TOGGLE0, accent_for, chat_scene, flashlight_scene, lin,
-};
 
 // ---------------------------------------------------------------- driver
 
@@ -254,33 +245,8 @@ fn render_demo(ctx: &mut Ctx, demo: &mut dyn Demo, out: &Path, frames: Option<u3
     let n = frames.unwrap_or((demo.seconds() * FPS as f32).round() as u32);
     let mp4 = out.join(format!("{name}.mp4"));
     let mut ff = Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            &format!("{W}x{H}"),
-            "-framerate",
-            &FPS.to_string(),
-            "-i",
-            "-",
-        ])
-        .args([
-            "-vf",
-            "scale=out_color_matrix=bt709:out_range=tv",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "medium",
-            "-crf",
-            "18",
-            "-pix_fmt",
-            "yuv420p",
-        ])
+        .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{W}x{H}"), "-framerate", &FPS.to_string(), "-i", "-"])
+        .args(["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"])
         .args(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart"])
         .arg(&mp4)
         .stdin(Stdio::piped())
@@ -335,6 +301,7 @@ fn bench(ctx: &mut Ctx, out: &Path) {
         eprintln!("no TIMESTAMP_QUERY on this adapter");
         return;
     }
+    ctx.light.set_timing(true);
     // 1280×800 pt at 2×: ~100 raised occluders (a dense chat + sidebar), 4 lights.
     let mut ts = TextSystem::default();
     let mut ui = Ui::new(&mut ts, oklch(0.17, 0.006, 265.0));
@@ -343,9 +310,7 @@ fn bench(ctx: &mut Ctx, out: &Path) {
         for j in 0..10 {
             let x = 30.0 + j as f32 * 124.0;
             let y = 20.0 + i as f32 * 78.0;
-            ui.rect(x, y, 104.0 + (i * 7 % 13) as f32, 56.0, 14.0, card, None, |p| {
-                p.raised(7.0 * sc()).bevel(6.0 * sc(), 2.0 * sc()).gloss(0.5, 0.4)
-            });
+            ui.rect(x, y, 104.0 + (i * 7 % 13) as f32, 56.0, 14.0, card, None, |p| p.raised(7.0 * sc()).bevel(6.0 * sc(), 2.0 * sc()).gloss(0.5, 0.4));
             ui.text(x + 12.0, y + 18.0, "Message", 13.0, 400.0, oklch(0.9, 0.0, 0.0));
         }
     }
@@ -367,39 +332,7 @@ fn bench(ctx: &mut Ctx, out: &Path) {
             let lights: Vec<Light> = (0..*nl)
                 .map(|k| {
                     let a = t * 0.8 + k as f32 * 1.7;
-                    let l =
-                        Light::point((640.0 + 420.0 * a.cos()) * sc(), (400.0 + 260.0 * a.sin()) * sc(), 60.0 * sc())
-                            .intensity(1.5)
-                            .radius(10.0 * sc())
-                            .range(1200.0 * sc());
-                    if *shafts { l.shafts(0.4) } else { l }
-                })
-                .collect();
-            let mut p = prims.clone();
-            if *gi {
-                for (k, pr) in p.iter_mut().enumerate() {
-                    if k % 9 == 0 {
-                        *pr = pr.emissive([2.0, 0.6, 0.3]);
-                    }
-                }
-            }
-            let s = Settings {
-                gi: gi.then(|| Gi { bounce: if *nl > 0 { 0.25 } else { 0.0 }, ..Default::default() }),
-                ..Default::default()
-            };
-            ctx.light_frame(&p, &lights, s, false);
-            if let Some(tm) = ctx.light.read_timings(&ctx.device) {
-                if f >= 30 {
-                    runs.push([tm.field, tm.shadows, tm.gi, tm.raster, tm.total, 0.0]);
-                }
-            }
-        }
-        // Wall clock of 120 back-to-back frames with no readback: GPU-bound, an upper bound on the whole lighting pass
-        // (surface + field + shadows + GI + composite), since render-pass timestamps aren't ordered on tile GPUs.
-        let wall = {
-            let lights: Vec<Light> = (0..*nl)
-                .map(|k| {
-                    let l = Light::point((300.0 + k as f32 * 90.0) * sc(), 400.0 * sc(), 60.0 * sc())
+                    let l = Light::point((640.0 + 420.0 * a.cos()) * sc(), (400.0 + 260.0 * a.sin()) * sc(), 60.0 * sc())
                         .intensity(1.5)
                         .radius(10.0 * sc())
                         .range(1200.0 * sc());
@@ -419,6 +352,31 @@ fn bench(ctx: &mut Ctx, out: &Path) {
                 ..Default::default()
             };
             ctx.light_frame(&p, &lights, s, false);
+            if let Some(tm) = ctx.light.read_timings(&ctx.device)
+                && f >= 30
+            {
+                runs.push([tm.field, tm.shadows, tm.gi, tm.raster, tm.total, 0.0]);
+            }
+        }
+        // Wall clock of 120 back-to-back frames with no readback: GPU-bound, an upper bound on the whole lighting pass
+        // (surface + field + shadows + GI + composite), since render-pass timestamps aren't ordered on tile GPUs.
+        let wall = {
+            let lights: Vec<Light> = (0..*nl)
+                .map(|k| {
+                    let l = Light::point((300.0 + k as f32 * 90.0) * sc(), 400.0 * sc(), 60.0 * sc()).intensity(1.5).radius(10.0 * sc()).range(1200.0 * sc());
+                    if *shafts { l.shafts(0.4) } else { l }
+                })
+                .collect();
+            let mut p = prims.clone();
+            if *gi {
+                for (k, pr) in p.iter_mut().enumerate() {
+                    if k % 9 == 0 {
+                        *pr = pr.emissive([2.0, 0.6, 0.3]);
+                    }
+                }
+            }
+            let s = Settings { gi: gi.then(|| Gi { bounce: if *nl > 0 { 0.25 } else { 0.0 }, ..Default::default() }), ..Default::default() };
+            ctx.light_frame(&p, &lights, s, false);
             ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             let t0 = rune::time::now();
             for _ in 0..120 {
@@ -429,10 +387,7 @@ fn bench(ctx: &mut Ctx, out: &Path) {
         };
         let col = |i: usize| median(&mut runs.iter().map(|r| r[i]).collect::<Vec<_>>());
         let (fi, sh, gi_t) = (col(0), col(1), col(2));
-        println!(
-            "{label:>24}: field {fi:.3}  shadows {sh:.3}  gi {gi_t:.3} ms (timestamps)   whole lighting frame {wall:.3} ms (wall, GPU-bound)  ({} prims)",
-            prims.len()
-        );
+        println!("{label:>24}: field {fi:.3}  shadows {sh:.3}  gi {gi_t:.3} ms (timestamps)   whole lighting frame {wall:.3} ms (wall, GPU-bound)  ({} prims)", prims.len());
         report += &format!(
             "  \"{label}\": {{\"field\": {fi:.4}, \"shadows\": {sh:.4}, \"gi\": {gi_t:.4}, \"frame_wall\": {wall:.4}}}{}\n",
             if ci + 1 < cfgs.len() { "," } else { "" }
@@ -479,16 +434,8 @@ fn verify(ctx: &mut Ctx) {
     });
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture: ctx.light.visibility_texture(),
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buf,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(fh) },
-        },
+        wgpu::TexelCopyTextureInfo { texture: ctx.light.visibility_texture(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(fh) } },
         wgpu::Extent3d { width: fw, height: fh, depth_or_array_layers: 1 },
     );
     ctx.queue.submit([enc.finish()]);
@@ -503,11 +450,7 @@ fn verify(ctx: &mut Ctx) {
     // A grid of field texels over the whole frame: the estimator must match the GPU everywhere; in penumbrae
     // (ground truth strictly between 0 and 1) we report how far the fast estimate is from brute force.
     let top_z = |p: [f32; 2]| {
-        prims
-            .iter()
-            .rev()
-            .find(|pr| cpu::field(&[(**pr).raised(1.0).floating(pr.z[0], pr.z[1])], p)[0] < 0.0)
-            .map_or(0.0, |pr| pr.z[1])
+        prims.iter().rev().find(|pr| cpu::field(&[(**pr).raised(1.0).floating(pr.z[0], pr.z[1])], p)[0] < 0.0).map_or(0.0, |pr| pr.z[1])
     };
     let (mut max_est, mut sum_est, mut n_all) = (0.0f32, 0.0f32, 0u32);
     let (mut sum_pen, mut n_pen, mut max_pen) = (0.0f32, 0u32, 0.0f32);

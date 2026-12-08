@@ -7,35 +7,21 @@ use std::{sync::atomic::AtomicUsize, time::Duration};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
-fn app(title: &'static str) -> App<()> {
-    App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el()))
-}
+fn app(title: &'static str) -> App<()> { App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el())) }
 
 /// Pauses this thread just before its next wake, until `resume` is sent.
 fn pause_before_wake(paused: mpsc::Sender<()>, resume: mpsc::Receiver<()>) {
-    BEFORE_WAKE.with(|hook| {
-        *hook.borrow_mut() = Some(Box::new(move || {
-            paused.send(()).unwrap();
-            resume.recv().unwrap();
-        }))
-    });
+    BEFORE_WAKE.with(|hook| *hook.borrow_mut() = Some(Box::new(move || {
+        paused.send(()).unwrap();
+        resume.recv().unwrap();
+    })));
 }
 
 #[test]
 fn a_call_that_finishes_after_its_host_closed_wakes_nothing() {
     let app = app("Closed");
     let wakes = Arc::new(AtomicUsize::new(0));
-    let guard = {
-        let wakes = wakes.clone();
-        Guard::attach(
-            &app.shared,
-            Arc::new(move || {
-                wakes.fetch_add(1, Ordering::Relaxed);
-            }),
-            true,
-            false,
-        )
-    };
+    let guard = { let wakes = wakes.clone(); Guard::attach(&app.shared, Arc::new(move || { wakes.fetch_add(1, Ordering::Relaxed); }), true, false) };
 
     // The call is done with the engine (or, off Linux, has posted its job) and is about to wake.
     let (paused, is_paused) = mpsc::channel();
@@ -67,9 +53,7 @@ fn a_close_releases_a_call_its_own_wake_is_waiting_on() {
         let (armed, handle) = (armed.clone(), app.handle());
         let (nested, nested_answer) = (Mutex::new(Some(nested)), Mutex::new(Some(nested_answer)));
         Arc::new(move || {
-            if !armed.swap(false, Ordering::Relaxed) {
-                return;
-            }
+            if !armed.swap(false, Ordering::Relaxed) { return; }
             // Once the inner call has posted its job and is about to wake, it is waiting on it.
             let nested = nested.lock().unwrap().take().unwrap();
             BEFORE_WAKE.with(|hook| *hook.borrow_mut() = Some(Box::new(move || nested.send(()).unwrap())));
@@ -112,12 +96,8 @@ static PRESS: Mutex<Option<Sink>> = Mutex::new(None);
 struct Accept;
 
 impl Backend for Accept {
-    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> {
-        Ok(())
-    }
-    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> {
-        Ok(())
-    }
+    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> { Ok(()) }
+    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> { Ok(()) }
 }
 
 fn capture(_: bool, sink: Sink) -> Result<NativeBackend, ShortcutError> {
@@ -127,12 +107,7 @@ fn capture(_: bool, sink: Sink) -> Result<NativeBackend, ShortcutError> {
 
 fn counter() -> (Arc<AtomicUsize>, Waker) {
     let count = Arc::new(AtomicUsize::new(0));
-    let wake = {
-        let count = count.clone();
-        Arc::new(move || {
-            count.fetch_add(1, Ordering::Relaxed);
-        })
-    };
+    let wake = { let count = count.clone(); Arc::new(move || { count.fetch_add(1, Ordering::Relaxed); }) };
     (count, wake)
 }
 
@@ -151,18 +126,14 @@ fn a_press_wakes_its_own_host_and_never_a_closed_window() {
     drop(Guard::attach_with(&app.shared, second_wake, false, false, capture));
     let (first_before, second_before) = (first_wakes.load(Ordering::Relaxed), second_wakes.load(Ordering::Relaxed));
 
-    press(id, None);
+    press(id, ShortcutPhase::Pressed, None);
     assert_eq!(second_wakes.load(Ordering::Relaxed), second_before, "a press woke a window that had closed");
-    assert_eq!(
-        first_wakes.load(Ordering::Relaxed),
-        first_before + 1,
-        "a press wakes the host whose engine it came from"
-    );
+    assert_eq!(first_wakes.load(Ordering::Relaxed), first_before + 1, "a press wakes the host whose engine it came from");
     assert_eq!(app.shared.take().updates.len(), 1);
 
     // Once its host has gone too, a press queues and wakes nothing.
     drop(first);
-    press(id, None);
+    press(id, ShortcutPhase::Pressed, None);
     assert_eq!(first_wakes.load(Ordering::Relaxed), first_before + 1, "a press woke its closed host");
     assert!(app.shared.take().updates.is_empty(), "a press for a closed host was queued");
 }

@@ -59,17 +59,14 @@ impl Gags {
             let lp = [q[0] + 80.0, q[1] + 130.0];
             let (a, b) = (px(q), px(lp));
             let h = 260.0;
-            out_light(
-                &mut lights,
-                Light::point(b[0], b[1], h * i.scale)
-                    .color([1.0, 0.95, 0.87])
-                    .intensity(7.0)
-                    .radius(9.0 * i.scale)
-                    .range(1800.0 * i.scale)
-                    .spot([a[0] - b[0], a[1] - b[1], -h * i.scale], 0.56)
-                    .specular(1.3)
-                    .scaled(torch),
-            );
+            out_light(&mut lights, Light::point(b[0], b[1], h * i.scale)
+                .color([1.0, 0.95, 0.87])
+                .intensity(7.0)
+                .radius(9.0 * i.scale)
+                .range(1800.0 * i.scale)
+                .spot([a[0] - b[0], a[1] - b[1], -h * i.scale], 0.56)
+                .specular(1.3)
+                .scaled(torch));
         }
 
         let spot_switched = self.spot.set(p.spotlight, t, rm);
@@ -94,17 +91,14 @@ impl Gags {
                 let lp = [q[0] + 150.0, q[1] - 90.0];
                 let h = 420.0;
                 let (a, b) = (px(q), px(lp));
-                out_light(
-                    &mut lights,
-                    Light::point(b[0], b[1], h * i.scale)
-                        .color([1.0, 0.93, 0.8])
-                        .intensity(4.5)
-                        .radius(5.0 * i.scale)
-                        .range(2400.0 * i.scale)
-                        .spot([a[0] - b[0], a[1] - b[1], -h * i.scale], 0.27)
-                        .specular(1.5)
-                        .scaled(sv),
-                );
+                out_light(&mut lights, Light::point(b[0], b[1], h * i.scale)
+                    .color([1.0, 0.93, 0.8])
+                    .intensity(4.5)
+                    .radius(5.0 * i.scale)
+                    .range(2400.0 * i.scale)
+                    .spot([a[0] - b[0], a[1] - b[1], -h * i.scale], 0.27)
+                    .specular(1.5)
+                    .scaled(sv));
             }
         }
         amb *= mix(1.0, 0.025, sv);
@@ -114,30 +108,24 @@ impl Gags {
         *anim |= self.contrast.moving(t);
         if cv > 0.003 {
             let lp = px([i.vp.x - 90.0, i.vp.y + i.vp.h * 0.32]);
-            out_light(
-                &mut lights,
-                Light::point(lp[0], lp[1], 26.0 * i.scale)
-                    .color([1.0, 0.88, 0.72])
-                    .intensity(6.0)
-                    .radius(12.0 * i.scale)
-                    .range(4000.0 * i.scale)
-                    .specular(1.6)
-                    .scaled(cv),
-            );
+            out_light(&mut lights, Light::point(lp[0], lp[1], 26.0 * i.scale)
+                .color([1.0, 0.88, 0.72])
+                .intensity(6.0)
+                .radius(12.0 * i.scale)
+                .range(4000.0 * i.scale)
+                .specular(1.6)
+                .scaled(cv));
         }
         amb *= mix(1.0, 0.28, cv);
 
         if flash > 0.003 {
             let q = px([flash_at[0] + 30.0, flash_at[1] - 120.0]);
-            out_light(
-                &mut lights,
-                Light::point(q[0], q[1], 300.0 * i.scale)
-                    .color([0.85, 0.9, 1.0])
-                    .intensity(6.0)
-                    .radius(30.0 * i.scale)
-                    .range(5000.0 * i.scale)
-                    .scaled(flash),
-            );
+            out_light(&mut lights, Light::point(q[0], q[1], 300.0 * i.scale)
+                .color([0.85, 0.9, 1.0])
+                .intensity(6.0)
+                .radius(30.0 * i.scale)
+                .range(5000.0 * i.scale)
+                .scaled(flash));
         }
 
         let gloom = darkness.max(sv * 0.85).max(cv * 0.6);

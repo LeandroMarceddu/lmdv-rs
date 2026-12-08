@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_foundation::CGSize;
 use objc2_quartz_core::{CALayer, CAMetalDrawable, CAMetalLayer};
+use objc2::rc::{Retained, autoreleasepool};
 use parking_lot::Mutex;
 use raw_window_metal::Layer;
 use wgpu::custom::*;
@@ -37,41 +37,33 @@ pub(super) unsafe fn create(target: wgpu::SurfaceTargetUnsafe) -> DispatchSurfac
     // SAFETY: the caller hands a live layer or view.
     let layer = unsafe {
         match target {
-            wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer) => {
-                Layer::from_ca_layer(std::ptr::NonNull::new(layer).expect("a CALayer"))
-            }
-            wgpu::SurfaceTargetUnsafe::RawHandle {
-                raw_window_handle: wgpu::rwh::RawWindowHandle::AppKit(handle),
-                ..
-            } => Layer::from_ns_view(handle.ns_view),
-            wgpu::SurfaceTargetUnsafe::RawHandle {
-                raw_window_handle: wgpu::rwh::RawWindowHandle::UiKit(handle),
-                ..
-            } => Layer::from_ui_view(handle.ui_view),
+            wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer) => Layer::from_ca_layer(std::ptr::NonNull::new(layer).expect("a CALayer")),
+            wgpu::SurfaceTargetUnsafe::RawHandle { raw_window_handle: wgpu::rwh::RawWindowHandle::AppKit(handle), .. } => Layer::from_ns_view(handle.ns_view),
+            wgpu::SurfaceTargetUnsafe::RawHandle { raw_window_handle: wgpu::rwh::RawWindowHandle::UiKit(handle), .. } => Layer::from_ui_view(handle.ui_view),
             _ => panic!("RUNE_GPU_BACKEND=metal needs an AppKit or UIKit view or a CALayer"),
         }
     };
     // SAFETY: `into_raw` hands over its retain of a CAMetalLayer.
-    let layer =
-        unsafe { Retained::from_raw(layer.into_raw().as_ptr().cast::<CAMetalLayer>()) }.expect("a CAMetalLayer");
+    let layer = unsafe { Retained::from_raw(layer.into_raw().as_ptr().cast::<CAMetalLayer>()) }.expect("a CAMetalLayer");
     DispatchSurface::custom(MetalSurface { layer, configured: Mutex::new(None) })
 }
 
 impl MetalSurface {
-    pub(super) fn layer(&self) -> &CAMetalLayer {
-        &self.layer
-    }
+    pub(super) fn layer(&self) -> &CAMetalLayer { &self.layer }
 }
 
-/// The `NSWindow` hosting `layer`: the first ancestor layer with a delegate is the backing
-/// `NSView`, and its window is the one.
+/// The `NSWindow` hosting `layer`: the first ancestor layer whose delegate answers `window` is
+/// the backing `NSView`, and its window is the one. Other delegates are skipped.
 #[cfg(target_os = "macos")]
-fn hosting_window(layer: &CALayer) -> Option<Retained<objc2::runtime::NSObject>> {
-    use objc2::{Message, msg_send};
+pub(super) fn hosting_window(layer: &CALayer) -> Option<Retained<objc2::runtime::NSObject>> {
+    use objc2::runtime::NSObjectProtocol;
+    use objc2::{Message, msg_send, sel};
     let mut current = Some(layer.retain());
     while let Some(layer) = current {
-        if let Some(delegate) = layer.delegate() {
-            // SAFETY: a layer's delegate with a `window` is its NSView.
+        if let Some(delegate) = layer.delegate()
+            && delegate.respondsToSelector(sel!(window))
+        {
+            // SAFETY: a layer's delegate that answers `window` is its NSView.
             return unsafe { msg_send![&*delegate, window] };
         }
         current = layer.superlayer();
@@ -86,15 +78,14 @@ fn hosting_window(layer: &CALayer) -> Option<Retained<objc2::runtime::NSObject>>
 fn occluded(layer: &CALayer) -> bool {
     const VISIBLE: usize = 1 << 1;
     let Some(window) = hosting_window(layer) else { return false };
+    if !objc2::runtime::NSObjectProtocol::respondsToSelector(&*window, objc2::sel!(occlusionState)) { return false }
     // SAFETY: `occlusionState` is an NSWindow property returning NSWindowOcclusionState.
     let state: usize = unsafe { objc2::msg_send![&*window, occlusionState] };
     state & VISIBLE == 0
 }
 
 #[cfg(not(target_os = "macos"))]
-fn occluded(_: &CALayer) -> bool {
-    false
-}
+fn occluded(_: &CALayer) -> bool { false }
 
 impl SurfaceInterface for MetalSurface {
     fn get_capabilities(&self, _: &DispatchAdapter) -> wgpu::SurfaceCapabilities {
@@ -106,8 +97,8 @@ impl SurfaceInterface for MetalSurface {
                 .map(|&format| {
                     let mut color_spaces = wgpu::SurfaceColorSpaces::SRGB;
                     if format == F::Rgba16Float {
-                        color_spaces |=
-                            wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR | wgpu::SurfaceColorSpaces::EXTENDED_SRGB;
+                        color_spaces |= wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR
+                            | wgpu::SurfaceColorSpaces::EXTENDED_SRGB;
                     }
                     wgpu::SurfaceFormatCapabilities { format, color_spaces }
                 })
@@ -115,26 +106,25 @@ impl SurfaceInterface for MetalSurface {
             formats,
             present_modes: vec![wgpu::PresentMode::Fifo, wgpu::PresentMode::Immediate],
             alpha_modes: vec![wgpu::CompositeAlphaMode::Opaque, wgpu::CompositeAlphaMode::PostMultiplied],
-            usages: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::TEXTURE_BINDING,
+            usages: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
         }
     }
 
     fn configure(&self, device: &DispatchDevice, config: &wgpu::SurfaceConfiguration) {
         let device = device.as_custom::<MetalDevice>().expect("a Metal device");
-        assert!(
-            matches!(
-                config.color_space,
-                wgpu::SurfaceColorSpace::Auto
-                    | wgpu::SurfaceColorSpace::Srgb
-                    | wgpu::SurfaceColorSpace::ExtendedSrgbLinear
-                    | wgpu::SurfaceColorSpace::ExtendedSrgb
-            ),
-            "RUNE_GPU_BACKEND=metal: surface color space {:?}",
-            config.color_space
-        );
+        if !matches!(
+            config.color_space,
+            wgpu::SurfaceColorSpace::Auto
+                | wgpu::SurfaceColorSpace::Srgb
+                | wgpu::SurfaceColorSpace::ExtendedSrgbLinear
+                | wgpu::SurfaceColorSpace::ExtendedSrgb
+        ) {
+            device.shared.report(
+                wgpu::ErrorFilter::Validation,
+                format!("RUNE_GPU_BACKEND=metal: surface color space {:?}", config.color_space),
+            );
+            return;
+        }
         *self.configured.lock() = Some((device.shared.clone(), config.format));
         let layer = &self.layer;
         layer.setDevice(Some(&device.shared.device));
@@ -191,10 +181,7 @@ impl SurfaceInterface for MetalSurface {
         #[cfg(target_os = "macos")]
         {
             layer.setAllowsNextDrawableTimeout(false);
-            layer.setDisplaySyncEnabled(!matches!(
-                config.present_mode,
-                wgpu::PresentMode::Immediate | wgpu::PresentMode::AutoNoVsync
-            ));
+            layer.setDisplaySyncEnabled(!matches!(config.present_mode, wgpu::PresentMode::Immediate | wgpu::PresentMode::AutoNoVsync));
         }
     }
 
@@ -203,34 +190,29 @@ impl SurfaceInterface for MetalSurface {
             Some((shared, format)) => (Some(shared), format),
             None => (None, wgpu::TextureFormat::Bgra8Unorm),
         };
-        let none = |status, shared| {
-            (
-                None,
-                status,
-                DispatchSurfaceOutputDetail::custom(MetalOutput { drawable: None, transaction: false, shared }),
-            )
-        };
-        if occluded(&self.layer) {
-            return none(wgpu::SurfaceStatus::Occluded, shared);
-        }
+        let none = |status, shared| (None, status, DispatchSurfaceOutputDetail::custom(MetalOutput { drawable: None, transaction: false, shared }));
+        if occluded(&self.layer) { return none(wgpu::SurfaceStatus::Occluded, shared) }
         if let Some(shared) = &shared {
+            // Drop completed `CAMetalDrawable`s before asking the layer for a new one.
+            shared.reap();
             shared.pace();
         }
-        let Some(drawable) = autoreleasepool(|_| self.layer.nextDrawable()) else {
+        let Some((drawable, raw_texture)) = autoreleasepool(|_| {
+            let drawable = self.layer.nextDrawable()?;
+            let texture = drawable.texture();
+            Some((drawable, texture))
+        }) else {
             return none(wgpu::SurfaceStatus::Timeout, shared);
         };
-        let texture = MetalTexture { raw: Arc::new(TextureRaw::drawable(drawable.texture(), format)), shared: None };
-        let output =
-            MetalOutput { drawable: Some(drawable), transaction: self.layer.presentsWithTransaction(), shared };
+        let texture = MetalTexture { raw: Arc::new(TextureRaw::drawable(raw_texture, format)), shared: None };
+        let output = MetalOutput { drawable: Some(drawable), transaction: self.layer.presentsWithTransaction(), shared };
         (Some(DispatchTexture::custom(texture)), wgpu::SurfaceStatus::Good, DispatchSurfaceOutputDetail::custom(output))
     }
 }
 
 impl SurfaceOutputDetailInterface for MetalOutput {
     fn texture_discard(&self) {
-        if let Some(shared) = &self.shared {
-            shared.flush();
-        }
+        if let Some(shared) = &self.shared { shared.flush(); }
     }
     fn texture_release(&self) {}
 }

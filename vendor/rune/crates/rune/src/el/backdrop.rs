@@ -115,10 +115,12 @@ impl El {
     ///             .saturation(1.6),
     ///     );
     /// ```
-    pub fn system_material_with(mut self, material: crate::SystemMaterial, params: crate::MaterialParams) -> Self {
-        if material == crate::SystemMaterial::Glass {
-            self.vis_flags.set(crate::el::VisualFlags::CONTINUOUS_CORNERS, true);
-        }
+    pub fn system_material_with(
+        mut self,
+        material: crate::SystemMaterial,
+        params: crate::MaterialParams,
+    ) -> Self {
+        if material == crate::SystemMaterial::Glass { self.vis_flags.set(crate::el::VisualFlags::CONTINUOUS_CORNERS, true); }
         self.cold_mut().material = Some((material, params));
         self
     }

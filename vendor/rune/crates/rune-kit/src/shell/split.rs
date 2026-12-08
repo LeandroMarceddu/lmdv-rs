@@ -4,12 +4,10 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{
-    Anim, Color, Cursor, Curve, Direction, Drag, Easing, El, Key, KeyEvent, Phase, Spring, Transition, Tx, col, el, row,
-};
+use rune::{Anim, Color, Curve, Cursor, Direction, Drag, Easing, El, Key, KeyEvent, Phase, Spring, Transition, Tx, col, el, row};
 
 use super::pane::{PaneMotion, PaneState, Peek, SidebarPeek};
-use super::toolbar::{TOOLBAR_HEIGHT, Toolbar};
+use super::toolbar::{Toolbar, toolbar_height};
 use crate::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 mod page;
@@ -212,22 +210,12 @@ impl SplitView {
     }
     /// The leading pane. `access` finds its state in the app's; the grip and the toggle button
     /// write to it. `content` is usually a built `Sidebar`.
-    pub fn sidebar<S: 'static>(
-        mut self,
-        state: &PaneState,
-        access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static,
-        content: El,
-    ) -> Self {
+    pub fn sidebar<S: 'static>(mut self, state: &PaneState, access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static, content: El) -> Self {
         self.sidebar = Some(pane(*state, Rc::new(access), content, 1.0, true));
         self
     }
     /// The trailing pane, resized from its leading edge.
-    pub fn inspector<S: 'static>(
-        mut self,
-        state: &PaneState,
-        access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static,
-        content: El,
-    ) -> Self {
+    pub fn inspector<S: 'static>(mut self, state: &PaneState, access: impl for<'a> Fn(&'a mut S) -> &'a mut PaneState + 'static, content: El) -> Self {
         self.inspector = Some(pane(*state, Rc::new(access), content, -1.0, false));
         self
     }
@@ -402,13 +390,10 @@ impl SplitView {
                     // A tween ends where it says; a spring's exit would run on unseen for a while.
                     let dot = el().key("sidebar-toggle-unread").size(7.0, 7.0).radius(3.5).fill(c.bg_accent);
                     let fade = Curve::tween(DOT_FADE, Easing::EASE_IN_OUT);
-                    button = button.child(
-                        dot.absolute(side - 5.0, -2.0).opacity(if open { 0.0 } else { 1.0 }).opacity_motion(fade),
-                    );
+                    button = button.child(dot.absolute(side - 5.0, -2.0).opacity(if open { 0.0 } else { 1.0 }).opacity_motion(fade));
                 }
                 let x = if open && t.in_header { s.width() - self.padding[1] - side } else { lights };
-                let mut b =
-                    tg(button).key("sidebar-toggle").absolute(x, top + (TOOLBAR_HEIGHT - side) / 2.0).motion(spring);
+                let mut b = tg(button).key("sidebar-toggle").absolute(x, top + (toolbar_height(k) - side) / 2.0).motion(spring);
                 if let (Some(pk), Some(h)) = (peek, &hover)
                     && !open
                 {
@@ -427,24 +412,13 @@ impl SplitView {
             if let (Some(pk), Some(h)) = (peek, &hover) {
                 let instant = Transition::none();
                 if shown {
-                    let hold = el()
-                        .key("sidebar-peek-hold")
-                        .pin(Some(0.0), Some(0.0), None, Some(0.0))
-                        .w(s.width() + pk.margin);
-                    zones.push(h(
-                        hold.transition(instant),
-                        Duration::ZERO,
-                        pk.grace,
-                        PeekHover::Hold(PaneState::PEEK_HOLD),
-                    ));
+                    let hold = el().key("sidebar-peek-hold").pin(Some(0.0), Some(0.0), None, Some(0.0)).w(s.width() + pk.margin);
+                    zones.push(h(hold.transition(instant), Duration::ZERO, pk.grace, PeekHover::Hold(PaneState::PEEK_HOLD)));
                     let h = h.clone();
-                    pane_hold = Some(Box::new(move |e: El| {
-                        h(e, Duration::ZERO, pk.grace, PeekHover::Hold(PaneState::PEEK_PANE))
-                    }) as Apply);
+                    pane_hold = Some(Box::new(move |e: El| h(e, Duration::ZERO, pk.grace, PeekHover::Hold(PaneState::PEEK_PANE))) as Apply);
                 } else if !open && !s.is_resizing() {
-                    let below = pk.below.unwrap_or(top + TOOLBAR_HEIGHT);
-                    let edge =
-                        el().key("sidebar-peek-edge").pin(Some(0.0), Some(below), None, Some(0.0)).w(frame + pk.edge);
+                    let below = pk.below.unwrap_or(top + toolbar_height(k));
+                    let edge = el().key("sidebar-peek-edge").pin(Some(0.0), Some(below), None, Some(0.0)).w(frame + pk.edge);
                     zones.push(h(edge.transition(instant), pk.edge_delay, Duration::ZERO, PeekHover::Open(0)));
                 }
             }
@@ -457,33 +431,25 @@ impl SplitView {
             } else {
                 0.0
             };
-            let mut band =
-                row().key("sidebar-titlebar").w_full().h(top + TOOLBAR_HEIGHT).pt(top).center_y().window_drag().child(
-                    el().key("sidebar-titlebar-clear")
-                        .w((clear - self.padding[0]).max(0.0))
-                        .motion(spring)
-                        .a11y_hidden(),
-                );
+            let mut band = row()
+                .key("sidebar-titlebar")
+                .w_full()
+                .h(top + toolbar_height(k))
+                .pt(top)
+                .center_y()
+                .window_drag()
+                .child(el().key("sidebar-titlebar-clear").w((clear - self.padding[0]).max(0.0)).motion(spring).a11y_hidden());
             if toggle && t.in_header {
-                band = band
-                    .child(el().key("sidebar-spacer").grow(1.0).a11y_hidden())
-                    .child(el().key("sidebar-toggle-slot").w(side).ml(8.0).a11y_hidden());
+                band = band.child(el().key("sidebar-spacer").grow(1.0).a11y_hidden()).child(el().key("sidebar-toggle-slot").w(side).ml(8.0).a11y_hidden());
             }
-            let content =
-                Contents { pad: self.padding, slide: peek.is_some(), peek, band: Some(band), hold: pane_hold };
+            let content = Contents { pad: self.padding, slide: peek.is_some(), peek, band: Some(band), hold: pane_hold };
             dock(&d, "sidebar-pane", p, true, content)
         });
         let has_toolbar = self.toolbar.is_some();
         let toolbar = self
             .toolbar
             .unwrap_or_default()
-            .padding(if sidebar_open {
-                12.0
-            } else if self.in_panel {
-                (past_toggle - frame).max(12.0)
-            } else {
-                past_toggle
-            })
+            .padding(if sidebar_open { 12.0 } else if self.in_panel { (past_toggle - frame).max(12.0) } else { past_toggle })
             .build(k)
             .motion(spring);
         let (toolbar, above) = if self.in_panel { (Some(toolbar), None) } else { (None, Some(toolbar)) };
@@ -522,15 +488,7 @@ impl SplitView {
             below = below.child(dock(&d, "inspector-pane", p, false, content));
         }
         let strip = self.in_panel.then(|| el().key("titlebar-strip").w_full().h(frame).window_drag());
-        let main = col()
-            .key("main-column")
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .motion(spring)
-            .children(above)
-            .children(strip)
-            .child(below);
+        let main = col().key("main-column").grow(1.0).min_w(0.0).h_full().motion(spring).children(above).children(strip).child(below);
         let mut split = row().key("split").w_full().h_full().motion(spring);
         if let Some(s) = sidebar {
             split = split.child(s);
@@ -645,16 +603,10 @@ fn pane<S: 'static>(state: PaneState, access: PaneAccess<S>, content: El, sign: 
             let hover_access = access.clone();
             e.hover_delays(enter, leave).on_hover_change(move |s: &mut S, inside, tx: &mut Tx| match mode {
                 PeekHover::Open(zone) => {
-                    if inside {
-                        hover_access(s).peek_from(zone);
-                    } else {
-                        tx.live_only();
-                    }
+                    if inside { hover_access(s).peek_from(zone); } else { tx.live_only(); }
                 }
                 PeekHover::Hold(zone) => {
-                    if !hover_access(s).peek_hover(zone, inside) {
-                        tx.live_only();
-                    }
+                    if !hover_access(s).peek_hover(zone, inside) { tx.live_only(); }
                 }
             })
         }) as Hover
@@ -759,14 +711,8 @@ fn dock(d: &Dock, key: &str, p: Pane, leading: bool, content: Contents) -> El {
     let body = body
         .children(content.band)
         .child(col().key("pane-body").w_full().grow(1.0).min_h(0.0).child(p.content.w_full().h_full()));
-    let mut slot = el()
-        .key(key)
-        .role("region")
-        .label(if leading { "Sidebar" } else { "Inspector" })
-        .w(s.shown_width())
-        .h_full()
-        .motion(spring)
-        .child(body);
+    let mut slot = el().key(key).role("region").label(if leading { "Sidebar" } else { "Inspector" })
+        .w(s.shown_width()).h_full().motion(spring).child(body);
     if !floating {
         slot = slot.clip_soft(0.0);
     }
@@ -777,36 +723,12 @@ fn dock(d: &Dock, key: &str, p: Pane, leading: bool, content: Contents) -> El {
         let instant = Transition::none();
         if leading {
             slot = slot
-                .child(
-                    el().key("pane-open-main")
-                        .size(0.0, 0.0)
-                        .a11y_hidden()
-                        .transition(instant)
-                        .focus_return("main-column"),
-                )
-                .child(
-                    el().key("pane-open")
-                        .size(0.0, 0.0)
-                        .a11y_hidden()
-                        .transition(instant)
-                        .focus_return("sidebar-toggle"),
-                );
+                .child(el().key("pane-open-main").size(0.0, 0.0).a11y_hidden().transition(instant).focus_return("main-column"))
+                .child(el().key("pane-open").size(0.0, 0.0).a11y_hidden().transition(instant).focus_return("sidebar-toggle"));
         } else {
             slot = slot
-                .child(
-                    el().key("pane-open")
-                        .size(0.0, 0.0)
-                        .a11y_hidden()
-                        .transition(instant)
-                        .focus_return("sidebar-toggle"),
-                )
-                .child(
-                    el().key("pane-open-main")
-                        .size(0.0, 0.0)
-                        .a11y_hidden()
-                        .transition(instant)
-                        .focus_return("main-pane"),
-                );
+                .child(el().key("pane-open").size(0.0, 0.0).a11y_hidden().transition(instant).focus_return("sidebar-toggle"))
+                .child(el().key("pane-open-main").size(0.0, 0.0).a11y_hidden().transition(instant).focus_return("main-pane"));
         }
     }
     if open || s.is_resizing() {
@@ -826,11 +748,7 @@ fn dock(d: &Dock, key: &str, p: Pane, leading: bool, content: Contents) -> El {
             .cursor(Cursor::ResizeColumn)
             .fill(Color::TRANSPARENT)
             .transition(Transition::none());
-        grip = if leading {
-            grip.pin(None, Some(0.0), Some(0.0), Some(0.0))
-        } else {
-            grip.pin(Some(0.0), Some(0.0), None, Some(0.0))
-        };
+        grip = if leading { grip.pin(None, Some(0.0), Some(0.0), Some(0.0)) } else { grip.pin(Some(0.0), Some(0.0), None, Some(0.0)) };
         if floating {
             grip = grip.raise();
         }

@@ -7,10 +7,7 @@ type S = (bool, bool, bool);
 fn view(s: &S, cx: &mut Cx<S>) -> El {
     cx.reduced_motion(s.2);
     let rest = if s.0 { 1.0 } else { 0.0 };
-    let mut row = crate::row()
-        .key("row")
-        .size(200.0, 40.0)
-        .hover_group()
+    let mut row = crate::row().key("row").size(200.0, 40.0).hover_group()
         .child(el().key("act").size(10.0, 10.0).fill(Color::WHITE).group_opacity(rest, 1.0));
     if s.1 {
         row = row.child(el().key("new").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0));
@@ -43,10 +40,7 @@ fn a_rest_change_animates_with_the_element() {
 fn a_rest_change_snaps_when_instant_or_reduced() {
     let mut rt = Runtime::new((false, false, false), view, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        tx.instant();
-        s.0 = true
-    });
+    rt.update(|s, tx| { tx.instant(); s.0 = true });
     rt.frame(1.0 / 120.0);
     assert_eq!(alpha(&rt, "act"), 1.0, "an instant change lands in the frame");
     let mut rt = Runtime::new((true, false, true), view, (200.0, 100.0), Env::new(true, 1.0));
@@ -61,26 +55,17 @@ fn a_row_mounting_before_a_hovered_one_draws_its_actions_at_rest() {
     // The new row comes first in the tree but sits away from the still pointer, so every later
     // index shifts under it.
     fn rows(n: &bool, _: &mut Cx<bool>) -> El {
-        let row = |k: &str| {
-            crate::row()
-                .key(k)
-                .size(200.0, 20.0)
-                .hover_group()
-                .child(el().key(format!("{k}-act")).size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0))
-        };
+        let row = |k: &str| crate::row().key(k).size(200.0, 20.0).hover_group()
+            .child(el().key(format!("{k}-act")).size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0));
         let mut list = col().size(200.0, 100.0);
-        if *n {
-            list = list.child(row("new").absolute(0.0, 60.0));
-        }
+        if *n { list = list.child(row("new").absolute(0.0, 60.0)); }
         list.child(row("old"))
     }
     let mut rt = Runtime::new(false, rows, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.pointer_move(100.0, 10.0);
     rt.frame(1.0 / 120.0);
-    let alpha = |rt: &Runtime<bool>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity
-    };
+    let alpha = |rt: &Runtime<bool>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().opacity;
     assert_eq!(alpha(&rt, "old-act"), 1.0);
     rt.update(|n, _| *n = true);
     for f in 0..10 {
@@ -111,8 +96,7 @@ fn adding_or_dropping_group_opacity_fades() {
         let act = if *on { act.group_opacity(0.0, 1.0) } else { act };
         col().size(200.0, 100.0).child(crate::row().key("row").size(200.0, 40.0).hover_group().child(act))
     }
-    let alpha =
-        |rt: &Runtime<bool>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("act")).unwrap().opacity;
+    let alpha = |rt: &Runtime<bool>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("act")).unwrap().opacity;
     let mut rt = Runtime::new(true, view, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(alpha(&rt), 0.0);
@@ -137,26 +121,20 @@ fn adding_or_dropping_group_opacity_fades() {
 fn a_dropped_group_opacity_leaves_nothing_once_it_lands() {
     fn view(s: &(bool, bool), _: &mut Cx<(bool, bool)>) -> El {
         let mut act = el().key("act").size(10.0, 10.0).fill(Color::WHITE);
-        if s.0 {
-            act = act.group_opacity(0.0, 1.0);
-        }
-        if s.1 {
-            act = act.opacity_motion(Anim::INSTANT);
-        }
+        if s.0 { act = act.group_opacity(0.0, 1.0); }
+        if s.1 { act = act.opacity_motion(Anim::INSTANT); }
         col().size(200.0, 100.0).child(crate::row().key("row").size(200.0, 40.0).hover_group().child(act))
     }
     let left = |rt: &Runtime<(bool, bool)>| {
         let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("act")).unwrap();
-        (n.vis.group_opacity, rt.scene.store().has(n.id, P_GROUP_REST), n.group_fade)
+        (n.vis.group_opacity, rt.scene.store().has(n.id, P_GROUP_REST), n.group_fade())
     };
     let mut rt = Runtime::new((true, false), view, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, _| s.0 = false);
     rt.frame(1.0 / 120.0);
     assert_eq!(left(&rt), (None, true, true), "the fade to full runs");
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
     assert!(!rt.animating);
     assert_eq!(left(&rt), (None, false, false), "and leaves nothing once it lands");
 

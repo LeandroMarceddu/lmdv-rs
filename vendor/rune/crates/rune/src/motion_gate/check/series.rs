@@ -22,9 +22,7 @@ pub fn dist(a: &V, b: &V) -> f32 {
 pub fn off_path(p: &V, a: &V, b: &V) -> f32 {
     let ab: Vec<f32> = (0..6).map(|i| b[i] - a[i]).collect();
     let len2: f32 = ab.iter().map(|x| x * x).sum();
-    if len2 < 1e-12 {
-        return dist(p, a);
-    }
+    if len2 < 1e-12 { return dist(p, a); }
     let t = ((0..6).map(|i| (p[i] - a[i]) * ab[i]).sum::<f32>() / len2).clamp(0.0, 1.0);
     let q: V = std::array::from_fn(|i| a[i] + ab[i] * t);
     dist(p, &q)
@@ -61,9 +59,7 @@ pub struct Event {
 pub fn events(vals: &[Option<V>], tune: &Tune, weight: &dyn Fn(usize) -> f32) -> Vec<Event> {
     let n = vals.len();
     let d = |k: usize| -> Option<f32> {
-        if k == 0 || k >= n {
-            return None;
-        }
+        if k == 0 || k >= n { return None; }
         Some(dist(vals[k].as_ref()?, vals[k - 1].as_ref()?))
     };
     let still = |k: usize| d(k).is_none_or(|x| x < tune.still);
@@ -72,25 +68,19 @@ pub fn events(vals: &[Option<V>], tune: &Tune, weight: &dyn Fn(usize) -> f32) ->
     for k in 1..n {
         let Some(step) = d(k) else { continue };
         let w = weight(k);
-        if w <= 0.0 || step * w < tune.flash.min(tune.snap) {
-            continue;
-        }
+        if w <= 0.0 || step * w < tune.flash.min(tune.snap) { continue; }
         let (prev, next) = (d(k - 1).unwrap_or(0.0), d(k + 1).unwrap_or(0.0));
         let (a, b) = (vals[k - 1].unwrap(), vals[k].unwrap());
         // Out of a still state: where it rests within the horizon.
         if prev < step / 4.0 {
             let mut m = k + 1;
-            while m < n.min(k + tune.horizon + 1) && vals[m].is_some() && !(still(m) && still(m + 1)) {
-                m += 1;
-            }
+            while m < n.min(k + tune.horizon + 1) && vals[m].is_some() && !(still(m) && still(m + 1)) { m += 1; }
             let rest = vals[m.min(n - 1)].or(vals[m - 1]).unwrap();
             let e = off_path(&b, &a, &rest);
             if e >= 0.5 * step && e * w >= tune.flash {
                 out.push(Event { kind: "flash", k, span: (k - 1, m.min(n - 1)), size: e });
                 taken[k] = true;
-                if let Some(back) = (k + 1..=m.min(n - 1)).find(|&j| d(j).is_some_and(|x| x >= step / 2.0)) {
-                    taken[back] = true;
-                }
+                if let Some(back) = (k + 1..=m.min(n - 1)).find(|&j| d(j).is_some_and(|x| x >= step / 2.0)) { taken[back] = true; }
                 continue;
             }
         }
@@ -117,30 +107,21 @@ pub fn events(vals: &[Option<V>], tune: &Tune, weight: &dyn Fn(usize) -> f32) ->
     let mut segs: Vec<(usize, usize)> = Vec::new();
     let mut k = 1;
     while k < n {
-        if d(k).is_none_or(|x| x < tune.still) {
-            k += 1;
-            continue;
-        }
+        if d(k).is_none_or(|x| x < tune.still) { k += 1; continue; }
         let a = k;
-        while k < n && d(k).is_some_and(|x| x >= tune.still) {
-            k += 1;
-        }
+        while k < n && d(k).is_some_and(|x| x >= tune.still) { k += 1; }
         segs.push((a, k - 1));
     }
     for w in segs.windows(2) {
         let ((a1, b1), (a2, b2)) = (w[0], w[1]);
         let rest = a2 - b1 - 1;
-        if rest < tune.rest.0 || rest > tune.rest.1 || (a1..=b2).any(|j| vals[j].is_none()) {
-            continue;
-        }
+        if rest < tune.rest.0 || rest > tune.rest.1 || (a1..=b2).any(|j| vals[j].is_none()) { continue; }
         // The second change counts from where the rest ends: a slow tail that creeps on below
         // `still` and then lands is one change.
         let (v0, v1, r, v2) = (vals[a1 - 1].unwrap(), vals[b1].unwrap(), vals[a2 - 1].unwrap(), vals[b2].unwrap());
         let (first, second) = (dist(&v0, &v1), dist(&r, &v2));
         let wk = weight(a2);
-        if first * wk < tune.flash || second * wk < tune.flash {
-            continue;
-        }
+        if first * wk < tune.flash || second * wk < tune.flash { continue; }
         let dot: f32 = (0..6).map(|i| (v1[i] - v0[i]) * (v2[i] - r[i])).sum();
         // Each half one step, so neither is a transition: those are `snap`'s alone.
         if dot > 0.7 * first * second && !(taken[a2] || out.iter().any(|e| e.k == a1 || e.k == a2)) {
@@ -149,6 +130,123 @@ pub fn events(vals: &[Option<V>], tune: &Tune, weight: &dyn Fn(usize) -> f32) ->
     }
     out.sort_by_key(|e| e.k);
     out
+}
+
+/// `transient-dwell`: a non-tooltip ink track or its words reach `op >= 0.35` and vanish or
+/// change again within `< 0.12 s` without user input (streaming prefix appends excepted).
+pub(super) fn transient_dwell(
+    rec: &super::Recording,
+    loops: &std::collections::HashSet<usize>,
+    parents: &std::collections::HashSet<usize>,
+    out: &mut Vec<super::Finding>,
+) {
+    let hz = if rec.hz > 0.0 { rec.hz } else { 60.0 };
+    let min_frames = (f64::from(super::rule("transient-dwell")) * hz).round().max(1.0) as usize;
+    use super::overlap::{in_help_tip, is_tooltip_track};
+
+    for (i, t) in rec.tracks.iter().enumerate() {
+        if loops.contains(&i) || t.frames.is_empty() || is_tooltip_track(&rec.tracks, i) {
+            continue;
+        }
+        // Sub-case A: words change briefly and change again within < 0.12 s.
+        for w in t.words.windows(2) {
+            let ((k0, old), (k1, new)) = (&w[0], &w[1]);
+            if *k0 <= rec.start || *k1 <= *k0 || *k1 - *k0 >= min_frames {
+                continue;
+            }
+            if super::user_input_between(rec, *k0, *k1)
+                || super::starts_with_words(new, old)
+                || super::starts_with_words(old, new)
+                || (!rec.counts_roll && super::ticks(old, new))
+            {
+                continue;
+            }
+            let shown = (*k0..*k1).any(|k| {
+                t.at(k).is_some_and(|s| {
+                    s.op >= 0.35
+                        && super::seen(s, rec.size)
+                        && s.flags & (super::LIVE | super::VIRTUAL) == 0
+                })
+            });
+            if shown {
+                out.push(super::Finding {
+                    kind: "transient-dwell",
+                    element: super::short(&t.path),
+                    frame: *k0,
+                    detail: format!(
+                        "\"{}\" changed to \"{}\" after {:.0} ms (< 120 ms)",
+                        old.chars().take(32).collect::<String>(),
+                        new.chars().take(32).collect::<String>(),
+                        (*k1 - *k0) as f64 / hz * 1000.0
+                    ),
+                });
+            }
+        }
+
+        // Sub-case B: leaf ink track reaches op >= 0.35 after start and drops < 0.15 or unmounts within < 0.12 s.
+        if parents.contains(&i) {
+            continue;
+        }
+        let fs = &t.frames;
+        let mut j = 0usize;
+        while j < fs.len() {
+            let (k_start, s0) = fs[j];
+            let starts_now = k_start > rec.start
+                && s0.op >= 0.35
+                && super::seen(&s0, rec.size)
+                && s0.flags & super::INK != 0
+                && s0.flags & (super::LIVE | super::VIRTUAL) == 0
+                && (j == 0 || fs[j - 1].0 + 1 != k_start || fs[j - 1].1.op < 0.15 || !super::seen(&fs[j - 1].1, rec.size));
+            if !starts_now {
+                j += 1;
+                continue;
+            }
+            let mut m = j + 1;
+            let mut vanished_at: Option<usize> = None;
+            while m < fs.len() {
+                if fs[m].0 != fs[m - 1].0 + 1 {
+                    vanished_at = Some(fs[m - 1].0 + 1);
+                    break;
+                }
+                if fs[m].1.op < 0.15 {
+                    vanished_at = Some(fs[m].0);
+                    break;
+                }
+                m += 1;
+            }
+            if vanished_at.is_none() && fs[m - 1].0 + 1 < rec.frames {
+                vanished_at = Some(fs[m - 1].0 + 1);
+            }
+            if let Some(k_end) = vanished_at
+                && k_end > k_start
+                && k_end - k_start < min_frames
+                && !super::user_input_between(rec, k_start.saturating_sub(1), k_end)
+                && !rec.loads.iter().any(|&l| k_start >= l && k_start <= l + 2)
+                && !in_help_tip(rec, k_start, &s0.vis)
+            {
+                out.push(super::Finding {
+                    kind: "transient-dwell",
+                    element: super::short(&t.path),
+                    frame: k_start,
+                    detail: format!(
+                        "shown for {:.0} ms (< 120 ms) from frame {k_start} to {k_end}",
+                        (k_end - k_start) as f64 / hz * 1000.0
+                    ),
+                });
+            }
+            j = m;
+        }
+    }
+}
+
+pub(crate) fn transient_flap_count(
+    rec: &super::Recording,
+    loops: &std::collections::HashSet<usize>,
+    parents: &std::collections::HashSet<usize>,
+) -> usize {
+    let mut tmp = Vec::new();
+    transient_dwell(rec, loops, parents, &mut tmp);
+    tmp.len()
 }
 
 #[cfg(test)]
@@ -163,12 +261,7 @@ mod tests {
     }
 
     fn ease(from: f32, to: f32, frames: usize) -> Vec<f32> {
-        (1..=frames)
-            .map(|i| {
-                let t = i as f32 / frames as f32;
-                from + (to - from) * t * t * (3.0 - 2.0 * t)
-            })
-            .collect()
+        (1..=frames).map(|i| { let t = i as f32 / frames as f32; from + (to - from) * t * t * (3.0 - 2.0 * t) }).collect()
     }
 
     #[test]
@@ -187,11 +280,7 @@ mod tests {
     #[test]
     fn a_cross_fade_through_a_dip_is_no_flash() {
         // Two layers trading places: the mix dips a little and comes back, smoothly.
-        let xs: Vec<f32> = (0..30)
-            .map(
-                |k| if k < 4 { 1.0 } else { 1.0 - 0.3 * ((k - 4) as f32 / 20.0 * std::f32::consts::PI).sin().max(0.0) },
-            )
-            .collect();
+        let xs: Vec<f32> = (0..30).map(|k| if k < 4 { 1.0 } else { 1.0 - 0.3 * ((k - 4) as f32 / 20.0 * std::f32::consts::PI).sin().max(0.0) }).collect();
         assert!(run(&xs).is_empty(), "{:?}", run(&xs));
     }
 

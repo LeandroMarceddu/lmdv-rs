@@ -3,9 +3,7 @@ use super::probe::{
     HostUnavailableReason, compile_all_acrylic_brushes_with, probe_host_with,
 };
 use super::*;
-use crate::system_material::windows::acrylic::{
-    AcrylicBrushKey, AcrylicRecipe, BrushChoice, FLAT_TINT_DARK, resolve_brush_choice,
-};
+use crate::system_material::windows::acrylic::{AcrylicBrushKey, AcrylicRecipe, BrushChoice, FLAT_TINT_DARK, resolve_brush_choice};
 use crate::{SystemMaterial, WindowBackdrop};
 
 fn base_inputs() -> MaterialInputs {
@@ -20,6 +18,7 @@ fn base_inputs() -> MaterialInputs {
         window_backdrop: WindowBackdrop::None,
         mode: Mode::Synced,
         has_handover: true,
+        composition_topmost: false,
         effects: EffectsPolicy::ENABLED,
     }
 }
@@ -72,9 +71,21 @@ impl FakeProbeSeam {
     }
 
     fn assert_no_leaks(&self, context: &str) {
-        assert!(self.open_brushes.is_empty(), "{context}: leaked acrylic brushes: {:?}", self.open_brushes);
-        assert!(self.open_backdrops.is_empty(), "{context}: leaked backdrop brushes: {:?}", self.open_backdrops);
-        assert!(self.open_compositors.is_empty(), "{context}: leaked compositors: {:?}", self.open_compositors);
+        assert!(
+            self.open_brushes.is_empty(),
+            "{context}: leaked acrylic brushes: {:?}",
+            self.open_brushes
+        );
+        assert!(
+            self.open_backdrops.is_empty(),
+            "{context}: leaked backdrop brushes: {:?}",
+            self.open_backdrops
+        );
+        assert!(
+            self.open_compositors.is_empty(),
+            "{context}: leaked compositors: {:?}",
+            self.open_compositors
+        );
     }
 }
 
@@ -113,7 +124,10 @@ impl HostProbeSeam for FakeProbeSeam {
         Ok(id)
     }
 
-    fn create_host_backdrop_brush(&mut self, compositor: &Self::Compositor) -> Result<Self::BackdropBrush, String> {
+    fn create_host_backdrop_brush(
+        &mut self,
+        compositor: &Self::Compositor,
+    ) -> Result<Self::BackdropBrush, String> {
         assert!(self.open_compositors.contains(compositor));
         self.backdrop_calls += 1;
         if self.fail == Some(ProbeFailAt::HostBackdropBrush) {
@@ -125,12 +139,20 @@ impl HostProbeSeam for FakeProbeSeam {
     }
 
     fn close_backdrop_brush(&mut self, brush: Self::BackdropBrush) {
-        let pos = self.open_backdrops.iter().position(|&id| id == brush).expect("closing an open backdrop brush");
+        let pos = self
+            .open_backdrops
+            .iter()
+            .position(|&id| id == brush)
+            .expect("closing an open backdrop brush");
         self.open_backdrops.remove(pos);
     }
 
     fn close_compositor(&mut self, compositor: Self::Compositor) {
-        let pos = self.open_compositors.iter().position(|&id| id == compositor).expect("closing an open compositor");
+        let pos = self
+            .open_compositors
+            .iter()
+            .position(|&id| id == compositor)
+            .expect("closing an open compositor");
         self.open_compositors.remove(pos);
     }
 }
@@ -157,7 +179,11 @@ impl AcrylicFactorySeam for FakeProbeSeam {
     }
 
     fn close_effect_brush(&mut self, brush: Self::EffectBrush) {
-        let pos = self.open_brushes.iter().position(|&id| id == brush).expect("closing an open acrylic brush");
+        let pos = self
+            .open_brushes
+            .iter()
+            .position(|&id| id == brush)
+            .expect("closing an open acrylic brush");
         self.open_brushes.remove(pos);
     }
 }
@@ -212,7 +238,11 @@ pub(super) fn assert_production_falls_back_when_probe_unavailable(avail: HostAva
     }
 
     let mut ctrl = Controller::new(Mode::Synced, ClipKind::Rectangle, TintMode::Acrylic);
-    let mut seam = UnavailableProbeSeam { avail: avail.clone(), probe_calls: 0, side_effect_calls: 0 };
+    let mut seam = UnavailableProbeSeam {
+        avail: avail.clone(),
+        probe_calls: 0,
+        side_effect_calls: 0,
+    };
 
     // Frame 1: eligible inputs trigger one probe, latch HostUnavailable, keep fallback fill.
     assert!(!ctrl.update(Some(0x1001), base_inputs(), true, &mut seam));
@@ -241,7 +271,13 @@ fn host_probe_reports_each_failure_step_cleanly_without_leaks_and_production_rem
     for build in [None, Some(19045), Some(21999)] {
         let mut seam = FakeProbeSeam::new(build, None);
         let avail = probe_host_with(&mut seam);
-        assert_eq!(avail, HostAvailability::Unavailable { build, reason: HostUnavailableReason::UnsupportedBuild });
+        assert_eq!(
+            avail,
+            HostAvailability::Unavailable {
+                build,
+                reason: HostUnavailableReason::UnsupportedBuild,
+            }
+        );
         assert_eq!(seam.dwm_calls, 0);
         assert_eq!(seam.dq_calls, 0);
         assert_eq!(seam.compositor_calls, 0);
@@ -278,7 +314,10 @@ fn host_probe_reports_each_failure_step_cleanly_without_leaks_and_production_rem
         let avail = probe_host_with(&mut seam);
         assert!(matches!(
             avail,
-            HostAvailability::Unavailable { build: Some(26100), reason: HostUnavailableReason::DispatcherQueue(_) }
+            HostAvailability::Unavailable {
+                build: Some(26100),
+                reason: HostUnavailableReason::DispatcherQueue(_),
+            }
         ));
         assert_eq!(seam.dq_calls, 1);
         assert_eq!(seam.compositor_calls, 0);
@@ -293,7 +332,10 @@ fn host_probe_reports_each_failure_step_cleanly_without_leaks_and_production_rem
         let avail = probe_host_with(&mut seam);
         assert!(matches!(
             avail,
-            HostAvailability::Unavailable { build: Some(26100), reason: HostUnavailableReason::Compositor(_) }
+            HostAvailability::Unavailable {
+                build: Some(26100),
+                reason: HostUnavailableReason::Compositor(_),
+            }
         ));
         assert_eq!(seam.compositor_calls, 1);
         assert_eq!(seam.backdrop_calls, 0);
@@ -308,7 +350,10 @@ fn host_probe_reports_each_failure_step_cleanly_without_leaks_and_production_rem
         let avail = probe_host_with(&mut seam);
         assert!(matches!(
             avail,
-            HostAvailability::Unavailable { build: Some(26100), reason: HostUnavailableReason::HostBackdropBrush(_) }
+            HostAvailability::Unavailable {
+                build: Some(26100),
+                reason: HostUnavailableReason::HostBackdropBrush(_),
+            }
         ));
         assert_eq!(seam.compositor_calls, 1);
         assert_eq!(seam.backdrop_calls, 1);
@@ -392,7 +437,10 @@ fn acrylic_six_brush_compile_and_cache_close_everything_on_midway_failure_and_la
             );
         } else if idx == 3 {
             assert!(res.is_err(), "fourth brush must fail");
-            assert!(open.borrow().is_empty(), "all 3 previously cached brushes must be closed on failure");
+            assert!(
+                open.borrow().is_empty(),
+                "all 3 previously cached brushes must be closed on failure"
+            );
             assert_eq!(
                 resolve_brush_choice(TintMode::Acrylic, material, crate::MaterialParams::new(), dark, false),
                 BrushChoice::FlatTint { argb: FLAT_TINT_DARK }

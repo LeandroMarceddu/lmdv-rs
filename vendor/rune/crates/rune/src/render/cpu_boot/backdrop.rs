@@ -21,9 +21,7 @@ pub(super) fn bounds(i: &Instance, viewport: (u32, u32)) -> [i32; 4] {
     let y0 = r[1].max(c[1]).floor().clamp(0.0, viewport.1 as f32);
     let x1 = (r[0] + r[2]).min(c[2]).ceil().clamp(0.0, viewport.0 as f32);
     let y1 = (r[1] + r[3]).min(c[3]).ceil().clamp(0.0, viewport.1 as f32);
-    if x1 <= x0 || y1 <= y0 {
-        return [0; 4];
-    }
+    if x1 <= x0 || y1 <= y0 { return [0; 4]; }
     [x0 as i32, y0 as i32, x1 as i32, y1 as i32]
 }
 
@@ -35,9 +33,7 @@ struct Level {
 }
 
 impl Level {
-    fn new(w: u32, h: u32) -> Level {
-        Level { w, h, px: vec![[0.0; 4]; (w * h) as usize] }
-    }
+    fn new(w: u32, h: u32) -> Level { Level { w, h, px: vec![[0.0; 4]; (w * h) as usize] } }
 
     /// A linear-filtered sample at `uv`, clamped to the edge, as the pyramid's sampler takes it.
     fn sample(&self, uv: [f32; 2]) -> [f32; 4] {
@@ -82,9 +78,7 @@ fn bilinear(uv: [f32; 2], w: u32, h: u32, texel: impl Fn(u32, u32) -> [f32; 4]) 
 /// Runs `row(y, texels)` for rows `y0..y1` of `out`, in disjoint horizontal bands on `exec`'s
 /// threads.
 fn rows(exec: &dyn Exec, out: &mut Level, y0: u32, y1: u32, row: &(dyn Fn(u32, &mut [[f32; 4]]) + Sync)) {
-    if y1 <= y0 || out.w == 0 {
-        return;
-    }
+    if y1 <= y0 || out.w == 0 { return; }
     let w = out.w as usize;
     let slice = &mut out.px[y0 as usize * w..y1 as usize * w];
     let total = (y1 - y0) as usize;
@@ -121,42 +115,23 @@ pub(super) struct Blurred {
 
 /// Blurs the window's pixels under `rec`: `window(x, y)` reads pixel `(x, y)` as the target
 /// holds it, R, G, B, A in 0..=1.
-pub(super) fn blur(
-    rec: &Record,
-    viewport: (u32, u32),
-    half: super::HalfRounding,
-    exec: &dyn Exec,
-    window: impl Fn(u32, u32) -> [f32; 4] + Sync,
-) -> Blurred {
+pub(super) fn blur(rec: &Record, viewport: (u32, u32), exec: &dyn Exec, window: impl Fn(u32, u32) -> [f32; 4] + Sync) -> Blurred {
     let [pw, ph] = rec.size;
     let extent = [pw as f32 * 2.0, ph as f32 * 2.0];
     let v = [viewport.0 as f32, viewport.1 as f32];
-    let inside = [
-        (rec.region[0] - rec.origin[0]) / extent[0],
-        (rec.region[1] - rec.origin[1]) / extent[1],
-        (rec.region[2] - rec.origin[0]) / extent[0],
-        (rec.region[3] - rec.origin[1]) / extent[1],
-    ];
+    let inside = [(rec.region[0] - rec.origin[0]) / extent[0], (rec.region[1] - rec.origin[1]) / extent[1],
+        (rec.region[2] - rec.origin[0]) / extent[0], (rec.region[3] - rec.origin[1]) / extent[1]];
     let dims = |m: usize| ((pw >> m).max(1), (ph >> m).max(1));
     let scissor = |m: usize| level_scissor(rec.region, rec.origin, rec.size, m);
     let window_region = [rec.region[0] / v[0], rec.region[1] / v[1], rec.region[2] / v[0], rec.region[3] / v[1]];
     let window_map = [extent[0] / v[0], extent[1] / v[1], rec.origin[0] / v[0], rec.origin[1] / v[1]];
     // The region's pixels as floats, once: the first pass reads each a few dozen times. A
     // bilinear read at the region's edge reaches one pixel past it.
-    let (cx0, cy0) =
-        ((rec.region[0].floor() as u32).saturating_sub(1), (rec.region[1].floor() as u32).saturating_sub(1));
-    let (cx1, cy1) =
-        (((rec.region[2].ceil() as u32) + 1).min(viewport.0), ((rec.region[3].ceil() as u32) + 1).min(viewport.1));
+    let (cx0, cy0) = ((rec.region[0].floor() as u32).saturating_sub(1), (rec.region[1].floor() as u32).saturating_sub(1));
+    let (cx1, cy1) = (((rec.region[2].ceil() as u32) + 1).min(viewport.0), ((rec.region[3].ceil() as u32) + 1).min(viewport.1));
     let cw = cx1 - cx0;
-    let cache: Vec<[f32; 4]> =
-        (cy0..cy1).flat_map(|y| (cx0..cx1).map(move |x| (x, y))).map(|(x, y)| window(x, y)).collect();
-    let window = |x: u32, y: u32| {
-        if x >= cx0 && x < cx1 && y >= cy0 && y < cy1 {
-            cache[((y - cy0) * cw + (x - cx0)) as usize]
-        } else {
-            window(x, y)
-        }
-    };
+    let cache: Vec<[f32; 4]> = (cy0..cy1).flat_map(|y| (cx0..cx1).map(move |x| (x, y))).map(|(x, y)| window(x, y)).collect();
+    let window = |x: u32, y: u32| if x >= cx0 && x < cx1 && y >= cy0 && y < cy1 { cache[((y - cy0) * cw + (x - cx0)) as usize] } else { window(x, y) };
     // Every tap's place along x depends on the texel's x alone, and along y on its y: each
     // pass takes them once a column and once a row (the same expressions as a tap would), then
     // filters with them.
@@ -168,56 +143,36 @@ pub(super) fn blur(
         let offsets = [-2.0f32, -1.0, 0.0, 1.0, 2.0];
         if m == 0 {
             let t = [1.0 / v[0], 1.0 / v[1]];
-            let xs: Vec<[Axis; 5]> = (sx0..sx1)
-                .map(|tx| {
-                    let u = (tx as f32 + 0.5) / w as f32;
-                    offsets.map(|o| {
-                        axis(
-                            (u * window_map[0] + window_map[2] + t[0] * o).clamp(window_region[0], window_region[2]),
-                            viewport.0,
-                        )
-                    })
-                })
-                .collect();
-            let ys: Vec<[Axis; 5]> = (sy0..sy1)
-                .map(|ty| {
-                    let u = (ty as f32 + 0.5) / h as f32;
-                    offsets.map(|o| {
-                        axis(
-                            (u * window_map[1] + window_map[3] + t[1] * o).clamp(window_region[1], window_region[3]),
-                            viewport.1,
-                        )
-                    })
-                })
-                .collect();
+            let xs: Vec<[Axis; 5]> = (sx0..sx1).map(|tx| {
+                let u = (tx as f32 + 0.5) / w as f32;
+                offsets.map(|o| axis((u * window_map[0] + window_map[2] + t[0] * o).clamp(window_region[0], window_region[2]), viewport.0))
+            }).collect();
+            let ys: Vec<[Axis; 5]> = (sy0..sy1).map(|ty| {
+                let u = (ty as f32 + 0.5) / h as f32;
+                offsets.map(|o| axis((u * window_map[1] + window_map[3] + t[1] * o).clamp(window_region[1], window_region[3]), viewport.1))
+            }).collect();
             rows(exec, &mut out, sy0, sy1, &|ty, row| {
                 let ay = &ys[(ty - sy0) as usize];
                 for (tx, ax) in (sx0..sx1).zip(&xs) {
-                    row[tx as usize] = down13(|o| tap(&ax[(o[0] + 2.0) as usize], &ay[(o[1] + 2.0) as usize], &window))
-                        .map(|v| f16(v, half));
+                    row[tx as usize] = down13(|o| tap(&ax[(o[0] + 2.0) as usize], &ay[(o[1] + 2.0) as usize], window)).map(f16);
                 }
             });
         } else {
             let src = &down[m - 1];
             let t = [1.0 / src.w as f32, 1.0 / src.h as f32];
-            let xs: Vec<[Axis; 5]> = (sx0..sx1)
-                .map(|tx| {
-                    let u = (tx as f32 + 0.5) / w as f32;
-                    offsets.map(|o| axis((u + t[0] * o).clamp(inside[0], inside[2]), src.w))
-                })
-                .collect();
-            let ys: Vec<[Axis; 5]> = (sy0..sy1)
-                .map(|ty| {
-                    let u = (ty as f32 + 0.5) / h as f32;
-                    offsets.map(|o| axis((u + t[1] * o).clamp(inside[1], inside[3]), src.h))
-                })
-                .collect();
+            let xs: Vec<[Axis; 5]> = (sx0..sx1).map(|tx| {
+                let u = (tx as f32 + 0.5) / w as f32;
+                offsets.map(|o| axis((u + t[0] * o).clamp(inside[0], inside[2]), src.w))
+            }).collect();
+            let ys: Vec<[Axis; 5]> = (sy0..sy1).map(|ty| {
+                let u = (ty as f32 + 0.5) / h as f32;
+                offsets.map(|o| axis((u + t[1] * o).clamp(inside[1], inside[3]), src.h))
+            }).collect();
             let texel = |x: u32, y: u32| src.px[(y * src.w + x) as usize];
             rows(exec, &mut out, sy0, sy1, &|ty, row| {
                 let ay = &ys[(ty - sy0) as usize];
                 for (tx, ax) in (sx0..sx1).zip(&xs) {
-                    row[tx as usize] = down13(|o| tap(&ax[(o[0] + 2.0) as usize], &ay[(o[1] + 2.0) as usize], &texel))
-                        .map(|v| f16(v, half));
+                    row[tx as usize] = down13(|o| tap(&ax[(o[0] + 2.0) as usize], &ay[(o[1] + 2.0) as usize], texel)).map(f16);
                 }
             });
         }
@@ -233,51 +188,34 @@ pub(super) fn blur(
         let t = [1.0 / src.w as f32, 1.0 / src.h as f32];
         let (sx0, sy0, sx1, sy1) = scissor(m);
         // Per column: the coarse level's three taps (−t, 0, +t) and the fine level's one.
-        let xs: Vec<([Axis; 3], Axis)> = (sx0..sx1)
-            .map(|tx| {
-                let u = (tx as f32 + 0.5) / w as f32;
-                (
-                    [-t[0], 0.0, t[0]].map(|o| axis((u + o).clamp(inside[0], inside[2]), src.w)),
-                    axis(u.clamp(inside[0], inside[2]), fine.w),
-                )
-            })
-            .collect();
-        let ys: Vec<([Axis; 3], Axis)> = (sy0..sy1)
-            .map(|ty| {
-                let u = (ty as f32 + 0.5) / h as f32;
-                (
-                    [-t[1], 0.0, t[1]].map(|o| axis((u + o).clamp(inside[1], inside[3]), src.h)),
-                    axis(u.clamp(inside[1], inside[3]), fine.h),
-                )
-            })
-            .collect();
+        let xs: Vec<([Axis; 3], Axis)> = (sx0..sx1).map(|tx| {
+            let u = (tx as f32 + 0.5) / w as f32;
+            ([-t[0], 0.0, t[0]].map(|o| axis((u + o).clamp(inside[0], inside[2]), src.w)), axis(u.clamp(inside[0], inside[2]), fine.w))
+        }).collect();
+        let ys: Vec<([Axis; 3], Axis)> = (sy0..sy1).map(|ty| {
+            let u = (ty as f32 + 0.5) / h as f32;
+            ([-t[1], 0.0, t[1]].map(|o| axis((u + o).clamp(inside[1], inside[3]), src.h)), axis(u.clamp(inside[1], inside[3]), fine.h))
+        }).collect();
         let coarse_texel = |x: u32, y: u32| src.px[(y * src.w + x) as usize];
         let fine_texel = |x: u32, y: u32| fine.px[(y * fine.w + x) as usize];
         rows(exec, &mut out, sy0, sy1, &|ty, row| {
             let ay = &ys[(ty - sy0) as usize];
             for (tx, ax) in (sx0..sx1).zip(&xs) {
                 // `s(dx, dy)`: the coarse level at offset (dx, dy) texels, each −1, 0 or 1.
-                let s = |dx: usize, dy: usize| tap(&ax.0[dx], &ay.0[dy], &coarse_texel);
+                let s = |dx: usize, dy: usize| tap(&ax.0[dx], &ay.0[dy], coarse_texel);
                 let add = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|c| a[c] + b[c]) };
                 let scale = |a: [f32; 4], k: f32| a.map(|v| v * k);
                 // `fs_up`'s sums, in its order.
                 let mut c = scale(s(1, 1), shader_consts::BACKDROP_UP_CENTER_WEIGHT);
-                c = add(
-                    c,
-                    scale(add(add(add(s(2, 1), s(0, 1)), s(1, 2)), s(1, 0)), shader_consts::BACKDROP_UP_AXIAL_WEIGHT),
-                );
+                c = add(c, scale(add(add(add(s(2, 1), s(0, 1)), s(1, 2)), s(1, 0)), shader_consts::BACKDROP_UP_AXIAL_WEIGHT));
                 c = add(c, add(add(add(s(2, 2), s(0, 0)), s(2, 0)), s(0, 2)));
                 let c = c.map(|v| v / shader_consts::BACKDROP_UP_DIVISOR);
-                let f = tap(&ax.1, &ay.1, &fine_texel);
-                row[tx as usize] = std::array::from_fn(|ch| f16(f[ch] * (1.0 - weight) + c[ch] * weight, half));
+                let f = tap(&ax.1, &ay.1, fine_texel);
+                row[tx as usize] = std::array::from_fn(|ch| f16(f[ch] * (1.0 - weight) + c[ch] * weight));
             }
         });
         coarse = Some(out);
-    }
-    Blurred {
-        up: coarse.unwrap_or_else(|| down.swap_remove(0)),
-        place: [rec.origin[0], rec.origin[1], extent[0], extent[1]],
-    }
+    }    Blurred { up: coarse.unwrap_or_else(|| down.swap_remove(0)), place: [rec.origin[0], rec.origin[1], extent[0], extent[1]] }
 }
 
 /// `fs_down`'s 13 taps, `s` sampling at a texel offset, summed in its order.
@@ -296,12 +234,13 @@ fn down13(s: impl Fn([f32; 2]) -> [f32; 4]) -> [f32; 4] {
     })
 }
 
-/// The composite at pixel centre `p`: the blur inside the rounded rect, cut by the clip, at the
-/// record's opacity.
-pub(super) fn composite(b: &Blurred, i: &Instance, clip: &Clip, p: [f32; 2]) -> [f32; 4] {
+/// The composite at pixel centre `p`: the blurred premultiplied sample and the rounded-rect,
+/// clip, and opacity coverage in `0..=1`.
+pub(super) fn composite(b: &Blurred, i: &Instance, clip: &Clip, p: [f32; 2]) -> ([f32; 4], f32) {
     let half = [i.rect[2] * 0.5, i.rect[3] * 0.5];
     let d = sd_rounded([p[0] - i.rect[0] - half[0], p[1] - i.rect[1] - half[1]], half, i.radii);
     let cov = (0.5 - d).clamp(0.0, 1.0) * clip.alpha(p) * i.fill[3];
+    if cov <= 0.0 { return ([0.0; 4], 0.0); }
     let col = b.up.sample([(p[0] - b.place[0]) / b.place[2], (p[1] - b.place[1]) / b.place[3]]);
-    col.map(|v| v * cov)
+    (col, cov)
 }

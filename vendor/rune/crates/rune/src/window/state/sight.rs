@@ -33,15 +33,11 @@ pub(crate) enum Sight {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Sight {
-    pub(crate) fn covered(self) -> bool {
-        matches!(self, Sight::Covered(_))
-    }
+    pub(crate) fn covered(self) -> bool { matches!(self, Sight::Covered(_)) }
 
     /// Whether `cover` is among what covers it.
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    pub(crate) fn has(self, cover: Cover) -> bool {
-        matches!(self, Sight::Covered(set) if set.get() & cover as u8 != 0)
-    }
+    pub(crate) fn has(self, cover: Cover) -> bool { matches!(self, Sight::Covered(set) if set.get() & cover as u8 != 0) }
 
     /// `cover` starts (`on`) or stops covering the window. A notification, either way,
     /// supersedes a refused drawable's guess, which only stood in for one.
@@ -50,9 +46,7 @@ impl Sight {
             Sight::Seen => 0,
             Sight::Covered(set) => set.get(),
         };
-        if cover != Cover::Surface {
-            bits &= !(Cover::Surface as u8);
-        }
+        if cover != Cover::Surface { bits &= !(Cover::Surface as u8); }
         bits = if on { bits | cover as u8 } else { bits & !(cover as u8) };
         NonZeroU8::new(bits).map_or(Sight::Seen, Sight::Covered)
     }

@@ -1,28 +1,16 @@
 use super::*;
 
+
 #[test]
 fn page_keys_reach_an_input_and_scroll_its_scroll_view_by_most_of_a_viewport() {
-    struct State {
-        edit: crate::TextEdit,
-        keys: Vec<crate::Key>,
-    }
+    struct State { edit: crate::TextEdit, keys: Vec<crate::Key> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let field = crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-            .key("field")
-            .size(200.0, 40.0)
+        let field = crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0)).key("field").size(200.0, 40.0)
             .on_edit(|s: &mut State| &mut s.edit)
-            .on_input_key(|s: &mut State, ev, _| {
-                s.keys.push(ev.key.clone());
-                false
-            });
-        let list = col()
-            .key("list")
-            .w_full()
-            .child(field)
+            .on_input_key(|s: &mut State, ev, _| { s.keys.push(ev.key.clone()); false });
+        let list = col().key("list").w_full().child(field)
             .children((0..20).map(|i| el().key(format!("r{i}")).size(200.0, 40.0)));
-        col()
-            .size(200.0, 200.0)
-            .child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
+        col().size(200.0, 200.0).child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
     let mut edit = crate::TextEdit::new("hello");
     edit.focused = true;
@@ -51,20 +39,11 @@ fn page_keys_reach_an_input_and_scroll_its_scroll_view_by_most_of_a_viewport() {
 fn a_focused_scroll_view_scrolls_on_arrows_and_space() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let list = col().key("list").w_full().children((0..20).map(|i| el().key(format!("r{i}")).size(200.0, 40.0)));
-        col().size(200.0, 200.0).child(
-            col()
-                .key("scroll")
-                .size(200.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .focusable(true)
-                .child(list),
-        )
+        col().size(200.0, 200.0).child(col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).focusable(true).child(list))
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    rt.pointer_down(100.0, 100.0);
-    rt.pointer_up(100.0, 100.0);
-    rt.frame(0.05);
+    rt.pointer_down(100.0, 100.0); rt.pointer_up(100.0, 100.0); rt.frame(0.05);
     assert_eq!(rt.elements().iter().find(|e| e.focused).and_then(|e| e.key.as_deref()), Some("scroll"));
     let top = |rt: &Runtime<()>| rt.presented("r0").unwrap().0[1];
     let press = |rt: &mut Runtime<()>, key: crate::Key, shift: bool, t: f64| {
@@ -85,24 +64,16 @@ fn a_focused_scroll_view_scrolls_on_arrows_and_space() {
 
 #[test]
 fn page_keys_keep_paging_the_list_of_a_focused_field_that_scrolled_out() {
-    struct State {
-        edit: crate::TextEdit,
-    }
+    struct State { edit: crate::TextEdit }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let field = crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-            .key("field")
-            .size(100.0, 40.0)
+        let field = crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0)).key("field").size(100.0, 40.0)
             .on_edit(|s: &mut State| &mut s.edit);
-        let rows = col()
-            .key("rows")
-            .w_full()
-            .growth(crate::GrowthSpec::default())
+        let rows = col().key("rows").w_full().growth(crate::GrowthSpec::default())
             .child(col().key("r0").child(field))
             .children((1..100).map(|i| el().key(format!("r{i}")).size(100.0, 40.0)))
             .virtualize(40.0);
         let other = col().key("other").w_full().children((0..100).map(|i| el().key(format!("o{i}")).size(100.0, 40.0)));
-        crate::row()
-            .size(200.0, 200.0)
+        crate::row().size(200.0, 200.0)
             .child(col().key("left").size(100.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
             .child(col().key("right").size(100.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(other))
     }
@@ -125,11 +96,8 @@ fn page_keys_keep_paging_the_list_of_a_focused_field_that_scrolled_out() {
 #[test]
 fn single_line_input_scrolls_to_the_caret_instead_of_wrapping() {
     fn view(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
-        crate::text_input(s, crate::TextStyle::new(16.0, 400.0))
-            .single_line()
-            .key("search")
-            .size(100.0, 24.0)
-            .on_edit(|s: &mut crate::TextEdit| s)
+        crate::text_input(s, crate::TextStyle::new(16.0, 400.0)).single_line()
+            .key("search").size(100.0, 24.0).on_edit(|s: &mut crate::TextEdit| s)
     }
     let text = "a very long search query that keeps going past the edge";
     let mut edit = crate::TextEdit::new(text);
@@ -195,9 +163,7 @@ fn single_line_placeholder_clips_to_the_field_box_like_typed_text() {
                 .color(crate::Color::WHITE)
                 .placeholder(LONG_RTL, crate::Color::WHITE),
         );
-        col()
-            .padding(20.0)
-            .gap(20.0)
+        col().padding(20.0).gap(20.0)
             .child(boxed(&s.typed, "typed", LONG_LTR))
             .child(boxed(&s.empty, "empty", LONG_LTR))
             .child(padded)
@@ -216,9 +182,7 @@ fn single_line_placeholder_clips_to_the_field_box_like_typed_text() {
             let [x, y, w, h] = rt.presented(key).unwrap().0;
             let (x0, x1) = ((x + inset) * scale, (x + w - inset) * scale);
             let (y0, y1) = (y * scale, (y + h) * scale);
-            let glyphs: Vec<_> = rt
-                .instances
-                .iter()
+            let glyphs: Vec<_> = rt.instances.iter()
                 .filter(|i| i.params[1] == crate::render::KIND_GLYPH && i.fill[3] > 0.0)
                 .filter(|i| (y0..y1).contains(&(i.rect[1] + i.rect[3] * 0.5)))
                 .collect();
@@ -234,31 +198,11 @@ fn single_line_placeholder_clips_to_the_field_box_like_typed_text() {
 #[test]
 fn grapheme_arrow_caret_hit_tests_roundtrip_after_single_line_scroll() {
     fn view(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
-        crate::text_input(s, crate::TextStyle::new(16.0, 400.0))
-            .single_line()
-            .key("search")
-            .size(100.0, 40.0)
-            .on_edit(|s: &mut crate::TextEdit| s)
+        crate::text_input(s, crate::TextStyle::new(16.0, 400.0)).single_line()
+            .key("search").size(100.0, 40.0).on_edit(|s: &mut crate::TextEdit| s)
     }
-    let graphemes = [
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        "W",
-        " ",
-        "👨\u{200D}👩\u{200D}👧",
-        "🇯🇵",
-        "👋🏽",
-        "e\u{301}",
-        "❤\u{FE0F}",
-        "Z",
-    ];
+    let graphemes = ["W", "W", "W", "W", "W", "W", "W", "W", "W", "W", " ",
+        "👨\u{200D}👩\u{200D}👧", "🇯🇵", "👋🏽", "e\u{301}", "❤\u{FE0F}", "Z"];
     let mut edit = crate::TextEdit::new(graphemes.concat());
     edit.focused = true;
     let mut rt = Runtime::new(edit, view, (100.0, 40.0), Env::new(true, 1.0));
@@ -284,41 +228,26 @@ fn grapheme_arrow_caret_hit_tests_roundtrip_after_single_line_scroll() {
 #[test]
 fn clipboard_paste_routes_to_window_or_field_and_discards_late_reads() {
     #[derive(Default)]
-    struct State {
-        field: crate::TextEdit,
-        pasted: String,
-    }
+    struct State { field: crate::TextEdit, pasted: String }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(200.0, 100.0)
-            .on_paste(|s: &mut State, text, tx| {
-                s.pasted = text.to_owned();
-                tx.copy_secret(text, std::time::Duration::from_secs(30));
-            })
-            .child(
-                crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0))
-                    .key("field")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut State| &mut s.field),
-            )
+        col().size(200.0, 100.0)
+            .on_paste(|s: &mut State, text, tx| { s.pasted = text.to_owned(); tx.copy_secret(text, std::time::Duration::from_secs(30)); })
+            .child(crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0)).key("field").size(200.0, 40.0)
+                .on_edit(|s: &mut State| &mut s.field))
     }
     let mut rt = Runtime::new(State::default(), view, (200.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.accepts_paste());
-    rt.paste("window fixture");
-    rt.frame(0.0);
+    rt.paste("window fixture"); rt.frame(0.0);
     assert_eq!(rt.state.pasted, "window fixture");
     assert!(rt.events.iter().any(|e| e == "paste window"));
     assert!(!format!("{:?}", rt.copy_request).contains("window fixture"));
-    rt.update(|s, _| s.field.focused = true);
-    rt.frame(0.0);
-    rt.paste_result(None, crate::ClipboardContent::new("late window reply"));
-    rt.frame(0.0);
+    rt.update(|s, _| s.field.focused = true); rt.frame(0.0);
+    rt.paste_result(None, crate::ClipboardContent::new("late window reply")); rt.frame(0.0);
     assert!(rt.state.field.text.is_empty());
     assert_eq!(rt.state.pasted, "window fixture");
     let target = rt.paste_target();
-    rt.paste_result(target, crate::ClipboardContent::new("field fixture"));
-    rt.frame(0.0);
+    rt.paste_result(target, crate::ClipboardContent::new("field fixture")); rt.frame(0.0);
     assert_eq!(rt.state.field.text, "field fixture");
     assert!(rt.events.iter().any(|e| e == "paste field"));
 }
@@ -328,108 +257,56 @@ fn rich_pastes_reach_paste_hooks_and_plain_fields_keep_pasting_text() {
     use crate::ClipboardContent;
     use crate::clipboard::Forms;
     #[derive(Default)]
-    struct State {
-        plain: crate::TextEdit,
-        rich: crate::TextEdit,
-        take: bool,
-        hook: Vec<Option<String>>,
-        changes: u32,
-        window: Vec<ClipboardContent>,
-    }
+    struct State { plain: crate::TextEdit, rich: crate::TextEdit, take: bool, hook: Vec<Option<String>>, changes: u32, window: Vec<ClipboardContent> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let style = crate::TextStyle::new(16.0, 400.0);
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .on_paste_content(|s: &mut State, content, _| s.window.push(content.clone()))
-            .child(
-                crate::text_input(&s.plain, style).key("plain").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.plain),
-            )
-            .child(
-                crate::text_input(&s.rich, style)
-                    .key("rich")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut State| &mut s.rich)
-                    .on_input_change(|s: &mut State, _| s.changes += 1)
-                    .on_input_paste(|s: &mut State, content, _| {
-                        s.hook.push(content.html().map(Into::into));
-                        if s.take {
-                            s.rich.paste("[rich]");
-                        }
-                        s.take
-                    }),
-            )
+            .child(crate::text_input(&s.plain, style).key("plain").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.plain))
+            .child(crate::text_input(&s.rich, style).key("rich").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.rich)
+                .on_input_change(|s: &mut State, _| s.changes += 1)
+                .on_input_paste(|s: &mut State, content, _| {
+                    s.hook.push(content.html().map(Into::into));
+                    if s.take { s.rich.paste("[rich]"); }
+                    s.take
+                }))
     }
     let m = crate::clipboard::memory();
     let mut rt = Runtime::new(State::default(), view, (200.0, 100.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
-    let paste = |rt: &mut Runtime<State>| {
-        rt.update(|_, tx| tx.request_paste());
-        rt.frame(0.0);
-    };
+    let paste = |rt: &mut Runtime<State>| { rt.update(|_, tx| tx.request_paste()); rt.frame(0.0); };
     m.set_content(ClipboardContent::new("Hello").with_html("<b>Hello</b><script>steal()</script>"));
 
     paste(&mut rt);
     let window = rt.state.window.pop().unwrap();
-    assert_eq!(
-        (window.text(), window.html()),
-        ("Hello", Some("<b>Hello</b>")),
-        "the window hears every form, sanitised"
-    );
+    assert_eq!((window.text(), window.html()), ("Hello", Some("<b>Hello</b>")), "the window hears every form, sanitised");
 
-    rt.update(|s, _| s.plain.focused = true);
-    rt.frame(0.0);
+    rt.update(|s, _| s.plain.focused = true); rt.frame(0.0);
     assert_eq!(rt.paste_forms(rt.paste_target().as_deref()), Forms::Text);
     paste(&mut rt);
     assert_eq!(rt.state.plain.text, "Hello", "a field without a hook pastes the text, as before");
 
-    rt.update(|s, _| {
-        s.plain.focused = false;
-        s.rich.focused = true;
-    });
-    rt.frame(0.0);
+    rt.update(|s, _| { s.plain.focused = false; s.rich.focused = true; }); rt.frame(0.0);
     assert_eq!(rt.paste_forms(rt.paste_target().as_deref()), Forms::All);
     paste(&mut rt);
-    assert_eq!(
-        (rt.state.rich.text.as_str(), rt.state.changes),
-        ("Hello", 1),
-        "a declining hook leaves the paste to the editor"
-    );
-    rt.update(|s, _| {
-        s.take = true;
-        s.rich.text.clear();
-        s.rich.anchor = 0;
-        s.rich.focus = 0;
-    });
-    rt.frame(0.0);
+    assert_eq!((rt.state.rich.text.as_str(), rt.state.changes), ("Hello", 1), "a declining hook leaves the paste to the editor");
+    rt.update(|s, _| { s.take = true; s.rich.text.clear(); s.rich.anchor = 0; s.rich.focus = 0; }); rt.frame(0.0);
     paste(&mut rt);
-    assert_eq!(
-        (rt.state.rich.text.as_str(), rt.state.changes),
-        ("[rich]", 2),
-        "a hook that takes it edits the field; on_input_change runs"
-    );
+    assert_eq!((rt.state.rich.text.as_str(), rt.state.changes), ("[rich]", 2), "a hook that takes it edits the field; on_input_change runs");
     assert_eq!(rt.state.hook, vec![Some("<b>Hello</b>".to_owned()); 2]);
 
     // HTML with no plain text: only rich hooks hear it, never a plain field or text handler.
     m.set_content(ClipboardContent::new("").with_html("<i>only</i>"));
-    rt.update(|s, _| s.take = false);
-    rt.frame(0.0);
+    rt.update(|s, _| s.take = false); rt.frame(0.0);
     paste(&mut rt);
-    assert_eq!(
-        (rt.state.rich.text.as_str(), rt.state.hook.last().cloned().flatten().as_deref()),
-        ("[rich]", Some("<i>only</i>"))
-    );
+    assert_eq!((rt.state.rich.text.as_str(), rt.state.hook.last().cloned().flatten().as_deref()), ("[rich]", Some("<i>only</i>")));
     assert!(rt.state.window.is_empty(), "a focused field's paste never falls through to the window");
     assert_eq!(rt.paste_forms(None), Forms::All);
 
-    let mut plain_root = Runtime::new(
-        Vec::<String>::new(),
-        |_: &Vec<String>, _: &mut Cx<Vec<String>>| {
-            col().size(200.0, 100.0).on_paste(|s: &mut Vec<String>, text, _| s.push(text.to_owned()))
-        },
-        (200.0, 100.0),
-        Env::new(true, 1.0),
-    );
+    let mut plain_root = Runtime::new(Vec::<String>::new(), |_: &Vec<String>, _: &mut Cx<Vec<String>>| {
+        col().size(200.0, 100.0).on_paste(|s: &mut Vec<String>, text, _| s.push(text.to_owned()))
+    }, (200.0, 100.0), Env::new(true, 1.0));
     plain_root.use_clipboard(&m);
     plain_root.frame(0.0);
     assert_eq!(plain_root.paste_forms(None), Forms::Text, "a plain root on_paste never requests HTML or RTF");
@@ -440,97 +317,54 @@ fn rich_pastes_reach_paste_hooks_and_plain_fields_keep_pasting_text() {
 
 #[test]
 fn pasted_images_reach_hooks_only() {
-    use crate::clipboard::Forms;
     use crate::{ClipboardContent, ClipboardImage};
+    use crate::clipboard::Forms;
     #[derive(Default)]
-    struct State {
-        plain: crate::TextEdit,
-        rich: crate::TextEdit,
-        hooked: crate::TextEdit,
-        hook: Vec<ClipboardContent>,
-        window: Vec<ClipboardContent>,
-        reads: Vec<ClipboardContent>,
-    }
+    struct State { plain: crate::TextEdit, rich: crate::TextEdit, hooked: crate::TextEdit, hook: Vec<ClipboardContent>, window: Vec<ClipboardContent>, reads: Vec<ClipboardContent> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let style = crate::TextStyle::new(16.0, 400.0);
-        col()
-            .size(200.0, 150.0)
+        col().size(200.0, 150.0)
             .on_paste_content(|s: &mut State, content, _| s.window.push(content.clone()))
-            .child(
-                crate::text_input(&s.plain, style).key("plain").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.plain),
-            )
+            .child(crate::text_input(&s.plain, style).key("plain").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.plain))
             .child(crate::text_input(&s.rich, style).key("rich").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.rich))
-            .child(
-                crate::text_input(&s.hooked, style)
-                    .key("hooked")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut State| &mut s.hooked)
-                    .on_input_paste(|s: &mut State, content, _| {
-                        s.hook.push(content.clone());
-                        let Some(image) = content.image() else { return false };
-                        let (w, h) = image.size();
-                        s.hooked.insert_pill(format!("image:{}", image.png().len()), &format!("{w}×{h}"));
-                        true
-                    }),
-            )
+            .child(crate::text_input(&s.hooked, style).key("hooked").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.hooked)
+                .on_input_paste(|s: &mut State, content, _| {
+                    s.hook.push(content.clone());
+                    let Some(image) = content.image() else { return false };
+                    let (w, h) = image.size();
+                    s.hooked.insert_pill(format!("image:{}", image.png().len()), &format!("{w}×{h}"));
+                    true
+                }))
     }
     let rgba: Vec<u8> = (0..12u8).flat_map(|i| [i * 20, 0, 255 - i * 20, 255]).collect();
     let image = ClipboardImage::from_rgba(4, 3, &rgba).unwrap();
     assert_eq!(image.size(), (4, 3));
     assert!(ClipboardImage::from_png(&b"GIF89a"[..]).is_none());
     let m = crate::clipboard::memory();
-    let mut rt = Runtime::new(
-        State { rich: crate::TextEdit::new("").rich(), hooked: crate::TextEdit::new("").rich(), ..State::default() },
-        view,
-        (200.0, 150.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(State { rich: crate::TextEdit::new("").rich(), hooked: crate::TextEdit::new("").rich(), ..State::default() }, view, (200.0, 150.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
-    let paste = |rt: &mut Runtime<State>| {
-        rt.update(|_, tx| tx.request_paste());
-        rt.frame(0.0);
-    };
+    let paste = |rt: &mut Runtime<State>| { rt.update(|_, tx| tx.request_paste()); rt.frame(0.0); };
     let focus = |rt: &mut Runtime<State>, which: fn(&mut State) -> &mut crate::TextEdit| {
-        rt.update(move |s, _| {
-            s.plain.focused = false;
-            s.rich.focused = false;
-            s.hooked.focused = false;
-            which(s).focused = true;
-        });
+        rt.update(move |s, _| { s.plain.focused = false; s.rich.focused = false; s.hooked.focused = false; which(s).focused = true; });
         rt.frame(0.0);
     };
 
     // A screenshot: an image and no text.
     m.set_content(ClipboardContent::new("").with_image(image.clone()));
     paste(&mut rt);
-    assert_eq!(
-        rt.state.window.pop().and_then(|c| c.image().cloned()).as_ref(),
-        Some(&image),
-        "the root's on_paste_content gets the image"
-    );
+    assert_eq!(rt.state.window.pop().and_then(|c| c.image().cloned()).as_ref(), Some(&image), "the root's on_paste_content gets the image");
     focus(&mut rt, |s| &mut s.plain);
     paste(&mut rt);
     focus(&mut rt, |s| &mut s.rich);
-    assert_eq!(
-        rt.paste_forms(rt.paste_target().as_deref()),
-        Forms::Rich,
-        "a rich field with no hook never fetches the image"
-    );
+    assert_eq!(rt.paste_forms(rt.paste_target().as_deref()), Forms::Rich, "a rich field with no hook never fetches the image");
     paste(&mut rt);
-    assert_eq!(
-        (rt.state.plain.text.as_str(), rt.state.rich.text.as_str()),
-        ("", ""),
-        "an image alone pastes nothing into a field without a hook"
-    );
+    assert_eq!((rt.state.plain.text.as_str(), rt.state.rich.text.as_str()), ("", ""), "an image alone pastes nothing into a field without a hook");
     focus(&mut rt, |s| &mut s.hooked);
     assert_eq!(rt.paste_forms(rt.paste_target().as_deref()), Forms::All);
     paste(&mut rt);
     assert_eq!(rt.state.hooked.text, "4×3");
-    assert_eq!(
-        rt.state.hooked.pills().map(|(_, id)| id.to_owned()).collect::<Vec<_>>(),
-        [format!("image:{}", image.png().len())]
-    );
+    assert_eq!(rt.state.hooked.pills().map(|(_, id)| id.to_owned()).collect::<Vec<_>>(), [format!("image:{}", image.png().len())]);
     assert!(rt.state.window.is_empty(), "a focused field's paste never reaches the root");
 
     // Text beside an image: a declining hook leaves the text to the editor.
@@ -543,29 +377,19 @@ fn pasted_images_reach_hooks_only() {
     rt.update(|_, tx| tx.read_clipboard(|s: &mut State, content, _| s.reads.push(content.clone())));
     rt.frame(0.0);
     rt.frame(0.0);
-    assert_eq!(
-        rt.state.reads.iter().map(|c| (c.text(), c.image().map(ClipboardImage::size))).collect::<Vec<_>>(),
-        [("alt", Some((4, 3)))]
-    );
+    assert_eq!(rt.state.reads.iter().map(|c| (c.text(), c.image().map(ClipboardImage::size))).collect::<Vec<_>>(), [("alt", Some((4, 3)))]);
 }
 
 #[test]
 fn copied_images_and_files_round_trip_and_reach_only_hooks() {
-    use crate::{ClipboardContent, ClipboardImage};
     use std::path::PathBuf;
+    use crate::{ClipboardContent, ClipboardImage};
     #[derive(Default)]
-    struct State {
-        field: crate::TextEdit,
-        rich: crate::TextEdit,
-        reads: Vec<ClipboardContent>,
-    }
+    struct State { field: crate::TextEdit, rich: crate::TextEdit, reads: Vec<ClipboardContent> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let style = crate::TextStyle::new(16.0, 400.0);
-        col()
-            .size(200.0, 100.0)
-            .child(
-                crate::text_input(&s.field, style).key("field").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.field),
-            )
+        col().size(200.0, 100.0)
+            .child(crate::text_input(&s.field, style).key("field").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.field))
             .child(crate::text_input(&s.rich, style).key("rich").size(200.0, 40.0).on_edit(|s: &mut State| &mut s.rich))
     }
     let rgba: Vec<u8> = (0..4u8).flat_map(|i| [i * 60, 0, 0, 255]).collect();
@@ -578,12 +402,7 @@ fn copied_images_and_files_round_trip_and_reach_only_hooks() {
     assert!(!format!("{only_files:?}").contains("fixtures"));
 
     let m = crate::clipboard::memory();
-    let mut rt = Runtime::new(
-        State { rich: crate::TextEdit::new("").rich(), ..State::default() },
-        view,
-        (200.0, 100.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(State { rich: crate::TextEdit::new("").rich(), ..State::default() }, view, (200.0, 100.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
     let copied = ClipboardContent::new("two files").with_image(image.clone()).with_files(files.clone());
@@ -595,50 +414,32 @@ fn copied_images_and_files_round_trip_and_reach_only_hooks() {
 
     rt.update(|_, tx| tx.copy_rich(only_files.clone()));
     for which in [(|s: &mut State| &mut s.field) as fn(&mut State) -> &mut crate::TextEdit, |s| &mut s.rich] {
-        rt.update(move |s, _| {
-            s.field.focused = false;
-            s.rich.focused = false;
-            which(s).focused = true;
-        });
+        rt.update(move |s, _| { s.field.focused = false; s.rich.focused = false; which(s).focused = true; });
         rt.frame(0.0);
         rt.update(|_, tx| tx.request_paste());
         rt.frame(0.0);
     }
-    assert_eq!(
-        (rt.state.field.text.as_str(), rt.state.rich.text.as_str()),
-        ("", ""),
-        "files alone paste nothing into a field without a hook"
-    );
+    assert_eq!((rt.state.field.text.as_str(), rt.state.rich.text.as_str()), ("", ""), "files alone paste nothing into a field without a hook");
 }
 
 #[test]
 fn a_paste_of_files_alone_keeps_the_selection_of_a_field_without_a_hook() {
     use crate::ClipboardContent;
-    struct State {
-        field: crate::TextEdit,
-    }
+    struct State { field: crate::TextEdit }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col().size(200.0, 100.0).child(
-            crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0))
-                .key("field")
-                .size(200.0, 40.0)
-                .on_edit(|s: &mut State| &mut s.field),
-        )
+        col().size(200.0, 100.0).child(crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0)).key("field").size(200.0, 40.0)
+            .on_edit(|s: &mut State| &mut s.field))
     }
     for rich in [false, true] {
         let mut field = crate::TextEdit::new("keep me");
-        if rich {
-            field = field.rich();
-        }
+        if rich { field = field.rich(); }
         field.focused = true;
         field.set_selection(0, 7);
         let m = crate::clipboard::memory();
         let mut rt = Runtime::new(State { field }, view, (200.0, 100.0), Env::new(true, 1.0));
         rt.use_clipboard(&m);
         rt.frame(0.0);
-        rt.update(|_, tx| {
-            tx.copy_rich(ClipboardContent::default().with_files([std::path::PathBuf::from("/fixtures/a.txt")]))
-        });
+        rt.update(|_, tx| tx.copy_rich(ClipboardContent::default().with_files([std::path::PathBuf::from("/fixtures/a.txt")])));
         rt.update(|_, tx| tx.request_paste());
         rt.frame(0.0);
         rt.frame(0.0);
@@ -650,24 +451,16 @@ fn a_paste_of_files_alone_keeps_the_selection_of_a_field_without_a_hook() {
 fn read_clipboard_answers_once_even_when_empty_and_pastes_nowhere() {
     use crate::ClipboardContent;
     #[derive(Default)]
-    struct State {
-        field: crate::TextEdit,
-        reads: Vec<ClipboardContent>,
-    }
+    struct State { field: crate::TextEdit, reads: Vec<ClipboardContent> }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col().size(200.0, 100.0).child(
-            crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0))
-                .key("field")
-                .size(200.0, 40.0)
-                .on_edit(|s: &mut State| &mut s.field),
-        )
+        col().size(200.0, 100.0).child(crate::text_input(&s.field, crate::TextStyle::new(16.0, 400.0)).key("field").size(200.0, 40.0)
+            .on_edit(|s: &mut State| &mut s.field))
     }
     let m = crate::clipboard::memory();
     let mut rt = Runtime::new(State::default(), view, (200.0, 100.0), Env::new(true, 1.0));
     rt.use_clipboard(&m);
     rt.frame(0.0);
-    rt.update(|s, _| s.field.focused = true);
-    rt.frame(0.0);
+    rt.update(|s, _| s.field.focused = true); rt.frame(0.0);
     let read = |rt: &mut Runtime<State>| {
         rt.update(|_, tx| tx.read_clipboard(|s: &mut State, content, _| s.reads.push(content.clone())));
         rt.frame(0.0);
@@ -687,11 +480,9 @@ fn read_clipboard_answers_once_even_when_empty_and_pastes_nowhere() {
 fn clipboard_requests_follow_handler_order_and_are_consumed_once() {
     use crate::edit::{Key, KeyEvent, Mods, TextEdit};
     fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
-        col().child(el().key("copy").size(40.0, 28.0).on_press_tx(|_: &mut TextEdit, tx| tx.copy("response"))).child(
-            crate::el::text_input(edit, crate::tok::TextStyle::new(14.0, 400.0))
-                .key("input")
-                .on_edit(|e: &mut TextEdit| e),
-        )
+        col()
+            .child(el().key("copy").size(40.0, 28.0).on_press_tx(|_: &mut TextEdit, tx| tx.copy("response")))
+            .child(crate::el::text_input(edit, crate::tok::TextStyle::new(14.0, 400.0)).key("input").on_edit(|e: &mut TextEdit| e))
     }
     let mut edit = TextEdit::new("héllo 👋");
     edit.anchor = 0;
@@ -839,7 +630,12 @@ fn el_line_home_end_syncs_to_model_and_preserves_model_setting() {
     managed.set_caret(2);
     managed.focused = true;
     let model_owned = TextEdit::new("one\ntwo").with_line_home_end(true);
-    let mut rt = Runtime::new(State { managed, model_owned, opt_in: true }, view, (120.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        State { managed, model_owned, opt_in: true },
+        view,
+        (120.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     assert!(rt.state.managed.line_home_end(), "El::line_home_end(true) syncs into TextEdit");
     assert!(rt.state.model_owned.line_home_end(), "omitting El::line_home_end preserves model flag");
@@ -974,16 +770,18 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
                     }),
             )
             .child(
-                col().inert().child(
-                    crate::text_input(&s.inert, st)
-                        .key("inert")
-                        .size(300.0, 36.0)
-                        .on_edit(|s: &mut State| &mut s.inert)
-                        .on_input_copy(|s: &mut State, cut, _| {
-                            s.copies.push(cut);
-                            Some(ClipboardContent::new("INERT"))
-                        }),
-                ),
+                col()
+                    .inert()
+                    .child(
+                        crate::text_input(&s.inert, st)
+                            .key("inert")
+                            .size(300.0, 36.0)
+                            .on_edit(|s: &mut State| &mut s.inert)
+                            .on_input_copy(|s: &mut State, cut, _| {
+                                s.copies.push(cut);
+                                Some(ClipboardContent::new("INERT"))
+                            }),
+                    ),
             )
     }
 
@@ -1042,18 +840,12 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
     rt.frame(0.0);
     assert_eq!(rt.state.read_own, [true]);
 
-    rt.update(|s, _| {
-        s.rich.focused = false;
-        s.dest.focused = true;
-    });
+    rt.update(|s, _| { s.rich.focused = false; s.dest.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
     assert_eq!(rt.state.pasted_own, [true]);
-    assert_eq!(
-        rt.state.dest.pills().map(|(r, id)| (r, id.to_owned())).collect::<Vec<_>>(),
-        [(3..7, "tpl:sig".to_owned())]
-    );
+    assert_eq!(rt.state.dest.pills().map(|(r, id)| (r, id.to_owned())).collect::<Vec<_>>(), [(3..7, "tpl:sig".to_owned())]);
 
     rt.update(|s, _| s.dest.focused = false);
     rt.frame(0.0);
@@ -1063,10 +855,7 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
 
     // External HTML with identical pill markup reports has_own_pills() == false.
     board.set_content(ClipboardContent::new("custom:Hi @Sig end").with_html(copied.html().unwrap()));
-    rt.update(|s, _| {
-        s.dest.clear();
-        s.dest.focused = true;
-    });
+    rt.update(|s, _| { s.dest.clear(); s.dest.focused = true; });
     rt.frame(0.0);
     rt.update(|_, tx| tx.request_paste());
     rt.frame(0.0);
@@ -1074,11 +863,7 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
     assert_eq!(rt.state.dest.pills().count(), 0);
 
     // 3. Keyboard Cut invokes on_input_copy(true), deletes selection, fires on_input_change, and records undo.
-    rt.update(|s, _| {
-        s.dest.focused = false;
-        s.rich.focused = true;
-        s.rich.set_selection(0, 7);
-    });
+    rt.update(|s, _| { s.dest.focused = false; s.rich.focused = true; s.rich.set_selection(0, 7); });
     rt.frame(0.0);
     rt.key(cmd('x'));
     rt.frame(0.0);
@@ -1114,10 +899,7 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
     // 5. Returning None falls back to default plain + rich HTML copy on both keyboard and context menu.
     rt.key(cmd('z'));
     rt.frame(0.0);
-    rt.update(|s, _| {
-        s.custom = false;
-        s.rich.set_selection(0, 7);
-    });
+    rt.update(|s, _| { s.custom = false; s.rich.set_selection(0, 7); });
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::ContextMenu));
     rt.frame(0.0);
@@ -1137,11 +919,7 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
     assert_eq!(board.content().unwrap().text(), "from-key-hook");
 
     // 7. Empty selection skips on_input_copy and leaves clipboard unchanged.
-    rt.update(|s, _| {
-        s.intercept_key = false;
-        s.custom = true;
-        s.rich.set_caret(0);
-    });
+    rt.update(|s, _| { s.intercept_key = false; s.custom = true; s.rich.set_caret(0); });
     rt.frame(0.0);
     rt.key(cmd('c'));
     rt.key(cmd('x'));
@@ -1151,11 +929,7 @@ fn on_input_copy_covers_keyboard_and_context_menu_respects_secure_empty_and_has_
     assert_eq!(rt.state.rich.text, "Hi @Sig end");
 
     // 8. Secure fields never invoke on_input_copy or write to the clipboard.
-    rt.update(|s, _| {
-        s.rich.focused = false;
-        s.secret.focused = true;
-        s.secret.set_selection(0, 6);
-    });
+    rt.update(|s, _| { s.rich.focused = false; s.secret.focused = true; s.secret.set_selection(0, 6); });
     rt.frame(0.0);
     rt.key(cmd('c'));
     rt.key(cmd('x'));

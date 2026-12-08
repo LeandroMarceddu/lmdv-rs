@@ -11,10 +11,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         .w_full()
         .child(el().key("head").w_full().h(s.head).sticky_top_showing(20.0))
         .child(el().key("body").w_full().h(1000.0));
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(page))
+    col().w_full().h_full().child(col().key("scroll").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(page))
 }
 
 fn head(rt: &Runtime<S>) -> [f32; 4] {

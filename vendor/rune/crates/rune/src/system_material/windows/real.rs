@@ -12,8 +12,9 @@ use windows::System::{DispatcherQueue, DispatcherQueueController};
 use windows::UI::Color as WinColor;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
-    CompositionBackdropBrush, CompositionColorBrush, CompositionEffectBrush, CompositionGeometricClip,
-    CompositionRoundedRectangleGeometry, Compositor, ContainerVisual, RectangleClip, SpriteVisual,
+    CompositionBackdropBrush, CompositionColorBrush, CompositionEffectBrush,
+    CompositionGeometricClip, CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
+    RectangleClip, SpriteVisual,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
@@ -21,7 +22,10 @@ use windows::core::{HRESULT, Interface};
 
 use super::acrylic::{self, AcrylicBrushKey, AcrylicRecipe, BrushChoice};
 use super::probe::{self, AcrylicBrushCache, HostAvailability, HostProbeSeam};
-use super::{ClipKind, Controller, EffectsPolicy, MaterialInputs, State, TintMode, VisualSpec, WindowsMaterialSeam};
+use super::{
+    ClipKind, Controller, EffectsPolicy, MaterialInputs, State, TintMode, VisualSpec,
+    WindowsMaterialSeam,
+};
 use crate::platform::win32::dcomp_handover::Handover;
 use crate::system_material::{MaterialDraw, Mode};
 
@@ -52,28 +56,39 @@ fn ensure_dispatcher_queue() -> Result<(), String> {
     if DispatcherQueue::GetForCurrentThread().is_ok() {
         return Ok(());
     }
-    type CreateDqc = unsafe extern "system" fn(DispatcherQueueOptions, *mut *mut std::ffi::c_void) -> HRESULT;
-    // SAFETY: loads CoreMessaging.dll exclusively from System32 and calls the documented
-    // `CreateDispatcherQueueController` export from `dispatcherqueue.h`.
-    unsafe {
-        let lib = crate::platform::win32::load_system_dll("CoreMessaging.dll");
-        if lib.is_null() {
-            return Err("CoreMessaging.dll did not load from System32".into());
+    type CreateDqc = unsafe extern "system" fn(
+        DispatcherQueueOptions,
+        *mut *mut std::ffi::c_void,
+    ) -> HRESULT;
+    static CREATE_DQC: OnceLock<Result<CreateDqc, &'static str>> = OnceLock::new();
+    let create = (*CREATE_DQC.get_or_init(|| {
+        // SAFETY: `CoreMessaging.dll` stays loaded in the process-wide cache and
+        // `CreateDispatcherQueueController` matches `dispatcherqueue.h`.
+        unsafe {
+            let lib = crate::platform::win32::load_system_dll("CoreMessaging.dll");
+            if lib.is_null() {
+                return Err("CoreMessaging.dll did not load from System32");
+            }
+            let Some(proc_addr) = windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+                lib,
+                c"CreateDispatcherQueueController".as_ptr().cast(),
+            ) else {
+                return Err("CoreMessaging.dll has no CreateDispatcherQueueController export");
+            };
+            Ok(std::mem::transmute::<unsafe extern "system" fn() -> isize, CreateDqc>(proc_addr))
         }
-        let Some(proc_addr) = windows_sys::Win32::System::LibraryLoader::GetProcAddress(
-            lib,
-            c"CreateDispatcherQueueController".as_ptr().cast(),
-        ) else {
-            return Err("CoreMessaging.dll has no CreateDispatcherQueueController export".into());
-        };
-        let create: CreateDqc = std::mem::transmute(proc_addr);
+    }))?;
+    // SAFETY: calls the cached documented `CreateDispatcherQueueController` export.
+    unsafe {
         let options = DispatcherQueueOptions {
             dw_size: size_of::<DispatcherQueueOptions>() as u32,
             thread_type: DQTYPE_THREAD_CURRENT,
             apartment_type: DQTAT_COM_NONE,
         };
         let mut raw = std::ptr::null_mut();
-        create(options, &mut raw).ok().map_err(|e| format!("CreateDispatcherQueueController: {e}"))?;
+        create(options, &mut raw)
+            .ok()
+            .map_err(|e| format!("CreateDispatcherQueueController: {e}"))?;
         if raw.is_null() {
             return Err("CreateDispatcherQueueController returned null".into());
         }
@@ -97,7 +112,11 @@ fn dwm_composition_enabled() -> Result<bool, String> {
     let mut enabled: BOOL = 0;
     // SAFETY: `DwmIsCompositionEnabled` writes one Win32 `BOOL` and never blocks.
     let hr = unsafe { DwmIsCompositionEnabled(&raw mut enabled) };
-    if hr >= 0 { Ok(enabled != 0) } else { Err(format!("0x{:08x}", hr as u32)) }
+    if hr >= 0 {
+        Ok(enabled != 0)
+    } else {
+        Err(format!("0x{:08x}", hr as u32))
+    }
 }
 
 struct RealProbeSeam;
@@ -122,8 +141,13 @@ impl HostProbeSeam for RealProbeSeam {
         Compositor::new().map_err(|e| format!("Compositor::new: {e}"))
     }
 
-    fn create_host_backdrop_brush(&mut self, compositor: &Self::Compositor) -> Result<Self::BackdropBrush, String> {
-        compositor.CreateHostBackdropBrush().map_err(|e| format!("CreateHostBackdropBrush: {e}"))
+    fn create_host_backdrop_brush(
+        &mut self,
+        compositor: &Self::Compositor,
+    ) -> Result<Self::BackdropBrush, String> {
+        compositor
+            .CreateHostBackdropBrush()
+            .map_err(|e| format!("CreateHostBackdropBrush: {e}"))
     }
 
     fn close_backdrop_brush(&mut self, brush: Self::BackdropBrush) {
@@ -159,7 +183,9 @@ static HOST_AVAILABILITY: OnceLock<HostAvailability> = OnceLock::new();
 /// tests. Runs lazily at most once per process, closes every COM object it creates, and never
 /// panics or hangs.
 pub(super) fn probe_host() -> HostAvailability {
-    HOST_AVAILABILITY.get_or_init(|| probe::probe_host_with(&mut RealProbeSeam)).clone()
+    HOST_AVAILABILITY
+        .get_or_init(|| probe::probe_host_with(&mut RealProbeSeam))
+        .clone()
 }
 
 /// Sets `DwmSetWindowAttribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &enabled, 4)`.
@@ -277,7 +303,9 @@ impl TargetState {
         ) {
             Ok(brush) => brush,
             Err(err) => {
-                eprintln!("rune: Windows Acrylic effect factory unavailable; falling back to flat tint: {err}");
+                eprintln!(
+                    "rune: Windows Acrylic effect factory unavailable; falling back to flat tint: {err}"
+                );
                 None
             }
         }
@@ -327,7 +355,8 @@ impl WindowsMaterialSeam for RealSeam<'_> {
         };
         // SAFETY: `hwnd` is a live window of this process whose non-topmost composition target
         // slot was freed by moving `Handover` to `topmost = true`.
-        let target = match unsafe { interop.CreateDesktopWindowTarget(HWND(hwnd as *mut _), false) } {
+        let target = match unsafe { interop.CreateDesktopWindowTarget(HWND(hwnd as *mut _), false) }
+        {
             Ok(t) => t,
             Err(e) => {
                 compositor.Close().ok();
@@ -379,7 +408,10 @@ impl WindowsMaterialSeam for RealSeam<'_> {
         let Some(ts) = self.target.as_mut() else {
             return Err("no active DesktopWindowTarget".into());
         };
-        let visual = ts.compositor.CreateSpriteVisual().map_err(|e| format!("CreateSpriteVisual: {e}"))?;
+        let visual = ts
+            .compositor
+            .CreateSpriteVisual()
+            .map_err(|e| format!("CreateSpriteVisual: {e}"))?;
         visual.SetBrush(&ts.brush).map_err(|e| format!("SetBrush: {e}"))?;
         visual.SetIsVisible(false).map_err(|e| format!("SetIsVisible: {e}"))?;
         visual.SetOpacity(0.0).map_err(|e| format!("SetOpacity: {e}"))?;
@@ -388,7 +420,10 @@ impl WindowsMaterialSeam for RealSeam<'_> {
             .map_err(|e| format!("root.Children: {e}"))?
             .InsertAtTop(&visual)
             .map_err(|e| format!("InsertAtTop: {e}"))?;
-        ts.visuals.insert(slot_id, RealSlot { visual, clip: RealClip::None, tint: None, applied_brush: None });
+        ts.visuals.insert(
+            slot_id,
+            RealSlot { visual, clip: RealClip::None, tint: None, applied_brush: None },
+        );
         Ok(())
     }
 
@@ -398,8 +433,11 @@ impl WindowsMaterialSeam for RealSeam<'_> {
         };
         // Resolve Acrylic brush before mutably borrowing `slot`.
         let recipe_key = AcrylicRecipe::resolve(spec.material, spec.dark, spec.params).cache_key();
-        let acrylic_brush =
-            if spec.tint_mode == TintMode::Acrylic { ts.ensure_acrylic_brush(recipe_key).cloned() } else { None };
+        let acrylic_brush = if spec.tint_mode == TintMode::Acrylic {
+            ts.ensure_acrylic_brush(recipe_key).cloned()
+        } else {
+            None
+        };
         let choice = acrylic::resolve_brush_choice(
             spec.tint_mode,
             spec.material,
@@ -459,14 +497,8 @@ impl WindowsMaterialSeam for RealSeam<'_> {
                         let rc = ts
                             .compositor
                             .CreateRectangleClipWithSidesAndRadius(
-                                0.0,
-                                0.0,
-                                spec.size[0],
-                                spec.size[1],
-                                radius,
-                                radius,
-                                radius,
-                                radius,
+                                0.0, 0.0, spec.size[0], spec.size[1],
+                                radius, radius, radius, radius,
                             )
                             .map_err(|e| format!("CreateRectangleClipWithSidesAndRadius: {e}"))?;
                         slot.visual.SetClip(&rc).map_err(|e| format!("SetClip(RectangleClip): {e}"))?;
@@ -511,8 +543,10 @@ impl WindowsMaterialSeam for RealSeam<'_> {
                         tint.color = argb;
                     }
                 } else {
-                    let tint_vis =
-                        ts.compositor.CreateSpriteVisual().map_err(|e| format!("tint CreateSpriteVisual: {e}"))?;
+                    let tint_vis = ts
+                        .compositor
+                        .CreateSpriteVisual()
+                        .map_err(|e| format!("tint CreateSpriteVisual: {e}"))?;
                     let brush = ts
                         .compositor
                         .CreateColorBrushWithColor(win_color)
@@ -579,7 +613,10 @@ impl WindowsMaterialSeam for RealSeam<'_> {
             return Ok(());
         };
         // Fire-and-forget commit trigger; DWM processes the batch without blocking the UI thread.
-        let action = ts.compositor.RequestCommitAsync().map_err(|e| format!("RequestCommitAsync: {e}"))?;
+        let action = ts
+            .compositor
+            .RequestCommitAsync()
+            .map_err(|e| format!("RequestCommitAsync: {e}"))?;
         drop(action);
         Ok(())
     }
@@ -602,7 +639,10 @@ impl Default for Materials {
 
 impl Materials {
     pub(crate) fn new() -> Self {
-        Self { controller: Controller::new(Mode::from_env(), ClipKind::from_env(), TintMode::from_env()), target: None }
+        Self {
+            controller: Controller::new(Mode::from_env(), ClipKind::from_env(), TintMode::from_env()),
+            target: None,
+        }
     }
 
     pub(crate) fn mode(&self) -> Mode {
@@ -645,7 +685,11 @@ impl Materials {
     }
 
     /// Handles an OS system-effects policy change event. Returns `true` if the host should redraw.
-    pub(crate) fn on_policy_changed(&mut self, policy: EffectsPolicy, handover: Option<&mut Handover>) -> bool {
+    pub(crate) fn on_policy_changed(
+        &mut self,
+        policy: EffectsPolicy,
+        handover: Option<&mut Handover>,
+    ) -> bool {
         let mut seam = RealSeam { target: &mut self.target, handover };
         self.controller.on_policy_changed(policy, &mut seam)
     }

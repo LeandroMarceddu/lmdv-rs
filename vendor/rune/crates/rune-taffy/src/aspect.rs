@@ -8,8 +8,8 @@
 
 #![forbid(unsafe_code)]
 
-use taffy::geometry::Line;
 use taffy::geometry::{Point, Rect, Size};
+use taffy::geometry::Line;
 use taffy::style::{
     AlignContent, AlignItems, AlignSelf, AvailableSpace, BlockContainerStyle, BoxGenerationMode, BoxSizing, Contain,
     CoreStyle, Dimension, Direction, ExpandedDimension, ExpandedLengthPercentageAuto, FlexDirection, FlexWrap,
@@ -205,10 +205,10 @@ fn flex_parent_resolution(
     let eff_size = ov.map_or_else(|| style.size(), |o| o.size);
     let eff_ratio = ov.map_or_else(|| style.aspect_ratio(), |o| o.aspect_ratio);
 
-    let min_size =
-        apply_aspect(style.min_size().maybe_resolve(parent_size, no_calc), eff_ratio).maybe_add(box_sizing_adjustment);
-    let max_size =
-        apply_aspect(style.max_size().maybe_resolve(parent_size, no_calc), eff_ratio).maybe_add(box_sizing_adjustment);
+    let min_size = apply_aspect(style.min_size().maybe_resolve(parent_size, no_calc), eff_ratio)
+        .maybe_add(box_sizing_adjustment);
+    let max_size = apply_aspect(style.max_size().maybe_resolve(parent_size, no_calc), eff_ratio)
+        .maybe_add(box_sizing_adjustment);
     let clamped_style_size = if ctx.sizing_mode == SizingMode::InherentSize {
         apply_aspect(eff_size.maybe_resolve(parent_size, no_calc), eff_ratio)
             .maybe_add(box_sizing_adjustment)
@@ -220,8 +220,9 @@ fn flex_parent_resolution(
         (Some(min), Some(max)) if max <= min => Some(min),
         _ => None,
     });
-    let node_outer_size =
-        ctx.known_dimensions.or(min_max_definite_size.or(clamped_style_size).maybe_max(padding_border_sum));
+    let node_outer_size = ctx
+        .known_dimensions
+        .or(min_max_definite_size.or(clamped_style_size).maybe_max(padding_border_sum));
 
     let scrollbar_gutter = style.overflow().transpose().map(|overflow| match overflow {
         Overflow::Scroll => style.scrollbar_width(),
@@ -235,11 +236,15 @@ fn flex_parent_resolution(
     }
     let node_inner_size = node_outer_size.maybe_sub(content_box_inset.sum_axes());
 
-    let known_dimensions_are_definite =
-        ctx.known_dimensions_are_definite.zip_map(ctx.known_dimensions, |is_def, kd| is_def || kd.is_none());
+    let known_dimensions_are_definite = ctx
+        .known_dimensions_are_definite
+        .zip_map(ctx.known_dimensions, |is_def, kd| is_def || kd.is_none());
     let known_main_size_is_definite = main_of(known_dimensions_are_definite, dir);
-    let percent_resolution_size =
-        if known_main_size_is_definite { node_inner_size } else { with_main(node_inner_size, dir, None) };
+    let percent_resolution_size = if known_main_size_is_definite {
+        node_inner_size
+    } else {
+        with_main(node_inner_size, dir, None)
+    };
     (dir, node_inner_size, percent_resolution_size)
 }
 
@@ -274,9 +279,12 @@ pub(crate) fn flex_child_aspect_override(
     let res_cross = cross_of(raw_size, dir).maybe_resolve(cross_of(percent_resolution_size, dir), no_calc);
 
     match (res_main, res_cross) {
-        (Some(_), Some(_)) => {
-            Some(FlexAspectOverride { size: raw_size, min_size: raw_min, flex_basis: raw_fb, aspect_ratio: None })
-        }
+        (Some(_), Some(_)) => Some(FlexAspectOverride {
+            size: raw_size,
+            min_size: raw_min,
+            flex_basis: raw_fb,
+            aspect_ratio: None,
+        }),
         (None, None) => None,
         (None, Some(cross_val)) => {
             let min_cross = cross_of(raw_min, dir).maybe_resolve(cross_of(percent_resolution_size, dir), no_calc);
@@ -303,7 +311,12 @@ pub(crate) fn flex_child_aspect_override(
                     let d = if round_height && !row { round_lpa(d) } else { d };
                     set_main(&mut min_size, dir, d);
                 }
-                return Some(FlexAspectOverride { size: raw_size, min_size, flex_basis: raw_fb, aspect_ratio: None });
+                return Some(FlexAspectOverride {
+                    size: raw_size,
+                    min_size,
+                    flex_basis: raw_fb,
+                    aspect_ratio: None,
+                });
             }
 
             if child_style.flex_grow() == 0.0 && child_style.flex_shrink() == 0.0 {
@@ -322,7 +335,12 @@ pub(crate) fn flex_child_aspect_override(
                 _ => raw_fb,
             };
 
-            Some(FlexAspectOverride { size, min_size: raw_min, flex_basis, aspect_ratio: None })
+            Some(FlexAspectOverride {
+                size,
+                min_size: raw_min,
+                flex_basis,
+                aspect_ratio: None,
+            })
         }
         (Some(main_val), None) => {
             if child_style.flex_grow() != 0.0 || child_style.flex_shrink() != 0.0 {
@@ -345,7 +363,12 @@ pub(crate) fn flex_child_aspect_override(
             let main_dim = Dimension::length(clamped_main);
             let main_dim = if round_height && !row { round_dim(main_dim) } else { main_dim };
             set_main(&mut size, dir, main_dim);
-            Some(FlexAspectOverride { size, min_size: raw_min, flex_basis: raw_fb, aspect_ratio: Some(ratio) })
+            Some(FlexAspectOverride {
+                size,
+                min_size: raw_min,
+                flex_basis: raw_fb,
+                aspect_ratio: Some(ratio),
+            })
         }
     }
 }
@@ -360,45 +383,25 @@ pub(crate) struct AspectStyle<'a> {
 impl CoreStyle for AspectStyle<'_> {
     type CustomIdent = <CompactStyle as CoreStyle>::CustomIdent;
     #[inline(always)]
-    fn box_generation_mode(&self) -> BoxGenerationMode {
-        self.style.box_generation_mode()
-    }
+    fn box_generation_mode(&self) -> BoxGenerationMode { self.style.box_generation_mode() }
     #[inline(always)]
-    fn is_block(&self) -> bool {
-        self.style.is_block()
-    }
+    fn is_block(&self) -> bool { self.style.is_block() }
     #[inline(always)]
-    fn is_compressible_replaced(&self) -> bool {
-        self.style.is_compressible_replaced()
-    }
+    fn is_compressible_replaced(&self) -> bool { self.style.is_compressible_replaced() }
     #[inline(always)]
-    fn is_replaced(&self) -> bool {
-        self.style.is_replaced()
-    }
+    fn is_replaced(&self) -> bool { self.style.is_replaced() }
     #[inline(always)]
-    fn box_sizing(&self) -> BoxSizing {
-        self.style.box_sizing()
-    }
+    fn box_sizing(&self) -> BoxSizing { self.style.box_sizing() }
     #[inline(always)]
-    fn direction(&self) -> Direction {
-        self.style.direction()
-    }
+    fn direction(&self) -> Direction { self.style.direction() }
     #[inline(always)]
-    fn overflow(&self) -> Point<Overflow> {
-        self.style.overflow()
-    }
+    fn overflow(&self) -> Point<Overflow> { self.style.overflow() }
     #[inline(always)]
-    fn scrollbar_width(&self) -> f32 {
-        self.style.scrollbar_width()
-    }
+    fn scrollbar_width(&self) -> f32 { self.style.scrollbar_width() }
     #[inline(always)]
-    fn position(&self) -> Position {
-        self.style.position()
-    }
+    fn position(&self) -> Position { self.style.position() }
     #[inline(always)]
-    fn inset(&self) -> Rect<LengthPercentageAuto> {
-        self.style.inset()
-    }
+    fn inset(&self) -> Rect<LengthPercentageAuto> { self.style.inset() }
     #[inline(always)]
     fn size(&self) -> Size<Dimension> {
         match self.aspect {
@@ -407,13 +410,9 @@ impl CoreStyle for AspectStyle<'_> {
         }
     }
     #[inline(always)]
-    fn min_size(&self) -> Size<LengthPercentageAuto> {
-        self.style.min_size()
-    }
+    fn min_size(&self) -> Size<LengthPercentageAuto> { self.style.min_size() }
     #[inline(always)]
-    fn max_size(&self) -> Size<LengthPercentageAuto> {
-        self.style.max_size()
-    }
+    fn max_size(&self) -> Size<LengthPercentageAuto> { self.style.max_size() }
     #[inline(always)]
     fn aspect_ratio(&self) -> Option<f32> {
         match self.aspect {
@@ -422,63 +421,37 @@ impl CoreStyle for AspectStyle<'_> {
         }
     }
     #[inline(always)]
-    fn margin(&self) -> Rect<LengthPercentageAuto> {
-        self.style.margin()
-    }
+    fn margin(&self) -> Rect<LengthPercentageAuto> { self.style.margin() }
     #[inline(always)]
-    fn padding(&self) -> Rect<LengthPercentage> {
-        self.style.padding()
-    }
+    fn padding(&self) -> Rect<LengthPercentage> { self.style.padding() }
     #[inline(always)]
-    fn border(&self) -> Rect<LengthPercentage> {
-        self.style.border()
-    }
+    fn border(&self) -> Rect<LengthPercentage> { self.style.border() }
     #[inline(always)]
-    fn contain(&self) -> Contain {
-        self.style.contain()
-    }
+    fn contain(&self) -> Contain { self.style.contain() }
 }
 
 impl FlexboxContainerStyle for AspectStyle<'_> {
     #[inline(always)]
-    fn flex_direction(&self) -> FlexDirection {
-        self.style.flex_direction()
-    }
+    fn flex_direction(&self) -> FlexDirection { self.style.flex_direction() }
     #[inline(always)]
-    fn flex_wrap(&self) -> FlexWrap {
-        self.style.flex_wrap()
-    }
+    fn flex_wrap(&self) -> FlexWrap { self.style.flex_wrap() }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
-        FlexboxContainerStyle::gap(self.style)
-    }
+    fn gap(&self) -> Size<LengthPercentage> { FlexboxContainerStyle::gap(self.style) }
     #[inline(always)]
-    fn align_content(&self) -> AlignContent {
-        FlexboxContainerStyle::align_content(self.style)
-    }
+    fn align_content(&self) -> AlignContent { FlexboxContainerStyle::align_content(self.style) }
     #[inline(always)]
-    fn align_items(&self) -> AlignItems {
-        FlexboxContainerStyle::align_items(self.style)
-    }
+    fn align_items(&self) -> AlignItems { FlexboxContainerStyle::align_items(self.style) }
     #[inline(always)]
-    fn justify_content(&self) -> JustifyContent {
-        FlexboxContainerStyle::justify_content(self.style)
-    }
+    fn justify_content(&self) -> JustifyContent { FlexboxContainerStyle::justify_content(self.style) }
 }
 
 impl BlockContainerStyle for AspectStyle<'_> {
     #[inline(always)]
-    fn text_align(&self) -> TextAlign {
-        self.style.text_align()
-    }
+    fn text_align(&self) -> TextAlign { self.style.text_align() }
     #[inline(always)]
-    fn align_content(&self) -> AlignContent {
-        BlockContainerStyle::align_content(self.style)
-    }
+    fn align_content(&self) -> AlignContent { BlockContainerStyle::align_content(self.style) }
     #[inline(always)]
-    fn justify_items(&self) -> AlignItems {
-        BlockContainerStyle::justify_items(self.style)
-    }
+    fn justify_items(&self) -> AlignItems { BlockContainerStyle::justify_items(self.style) }
 }
 
 impl GridContainerStyle for AspectStyle<'_> {
@@ -504,65 +477,35 @@ impl GridContainerStyle for AspectStyle<'_> {
         Self: 'a;
 
     #[inline(always)]
-    fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> {
-        self.style.grid_template_rows()
-    }
+    fn grid_template_rows(&self) -> Option<Self::TemplateTrackList<'_>> { self.style.grid_template_rows() }
     #[inline(always)]
-    fn grid_template_columns(&self) -> Option<Self::TemplateTrackList<'_>> {
-        self.style.grid_template_columns()
-    }
+    fn grid_template_columns(&self) -> Option<Self::TemplateTrackList<'_>> { self.style.grid_template_columns() }
     #[inline(always)]
-    fn grid_auto_rows(&self) -> Self::AutoTrackList<'_> {
-        self.style.grid_auto_rows()
-    }
+    fn grid_auto_rows(&self) -> Self::AutoTrackList<'_> { self.style.grid_auto_rows() }
     #[inline(always)]
-    fn grid_auto_columns(&self) -> Self::AutoTrackList<'_> {
-        self.style.grid_auto_columns()
-    }
+    fn grid_auto_columns(&self) -> Self::AutoTrackList<'_> { self.style.grid_auto_columns() }
     #[inline(always)]
-    fn grid_auto_flow(&self) -> GridAutoFlow {
-        self.style.grid_auto_flow()
-    }
+    fn grid_auto_flow(&self) -> GridAutoFlow { self.style.grid_auto_flow() }
     #[inline(always)]
-    fn gap(&self) -> Size<LengthPercentage> {
-        GridContainerStyle::gap(self.style)
-    }
+    fn gap(&self) -> Size<LengthPercentage> { GridContainerStyle::gap(self.style) }
     #[inline(always)]
-    fn align_content(&self) -> AlignContent {
-        GridContainerStyle::align_content(self.style)
-    }
+    fn align_content(&self) -> AlignContent { GridContainerStyle::align_content(self.style) }
     #[inline(always)]
-    fn justify_content(&self) -> JustifyContent {
-        GridContainerStyle::justify_content(self.style)
-    }
+    fn justify_content(&self) -> JustifyContent { GridContainerStyle::justify_content(self.style) }
     #[inline(always)]
-    fn align_items(&self) -> AlignItems {
-        GridContainerStyle::align_items(self.style)
-    }
+    fn align_items(&self) -> AlignItems { GridContainerStyle::align_items(self.style) }
     #[inline(always)]
-    fn justify_items(&self) -> AlignItems {
-        GridContainerStyle::justify_items(self.style)
-    }
+    fn justify_items(&self) -> AlignItems { GridContainerStyle::justify_items(self.style) }
     #[inline(always)]
-    fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> {
-        self.style.grid_template_areas()
-    }
+    fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> { self.style.grid_template_areas() }
     #[inline(always)]
-    fn grid_template_area_row_count(&self) -> u16 {
-        self.style.grid_template_area_row_count()
-    }
+    fn grid_template_area_row_count(&self) -> u16 { self.style.grid_template_area_row_count() }
     #[inline(always)]
-    fn grid_template_area_column_count(&self) -> u16 {
-        self.style.grid_template_area_column_count()
-    }
+    fn grid_template_area_column_count(&self) -> u16 { self.style.grid_template_area_column_count() }
     #[inline(always)]
-    fn grid_template_column_names(&self) -> Option<Self::TemplateLineNames<'_>> {
-        self.style.grid_template_column_names()
-    }
+    fn grid_template_column_names(&self) -> Option<Self::TemplateLineNames<'_>> { self.style.grid_template_column_names() }
     #[inline(always)]
-    fn grid_template_row_names(&self) -> Option<Self::TemplateLineNames<'_>> {
-        self.style.grid_template_row_names()
-    }
+    fn grid_template_row_names(&self) -> Option<Self::TemplateLineNames<'_>> { self.style.grid_template_row_names() }
 }
 
 /// Overridden grid-item fields for a grid child with `aspect_ratio`.
@@ -591,9 +534,12 @@ pub(crate) fn grid_child_aspect_override(child_style: &CompactStyle) -> Option<G
     let h_def = matches!(h_exp, ExpandedDimension::Length(_) | ExpandedDimension::Percent(_));
 
     match (w_def, h_def) {
-        (true, true) => {
-            Some(GridAspectOverride { size: raw_size, min_size: raw_min, max_size: raw_max, aspect_ratio: None })
-        }
+        (true, true) => Some(GridAspectOverride {
+            size: raw_size,
+            min_size: raw_min,
+            max_size: raw_max,
+            aspect_ratio: None,
+        }),
         (false, false) => None,
         (true, false) => {
             let pb_w = if child_style.box_sizing() == BoxSizing::BorderBox {
@@ -603,16 +549,17 @@ pub(crate) fn grid_child_aspect_override(child_style: &CompactStyle) -> Option<G
             };
             let min_w = raw_min.width.maybe_resolve(None, no_calc);
             let max_w = raw_max.width.maybe_resolve(None, no_calc);
-            if let ExpandedDimension::Length(w) = w_exp {
-                if (raw_min.width.is_auto() || min_w.is_some()) && (raw_max.width.is_auto() || max_w.is_some()) {
-                    let cw = w.maybe_clamp(min_w, max_w).max(pb_w);
-                    return Some(GridAspectOverride {
-                        size: Size { width: raw_size.width, height: Dimension::length(cw / ratio) },
-                        min_size: raw_min,
-                        max_size: raw_max,
-                        aspect_ratio: None,
-                    });
-                }
+            if let ExpandedDimension::Length(w) = w_exp
+                && (raw_min.width.is_auto() || min_w.is_some())
+                && (raw_max.width.is_auto() || max_w.is_some())
+            {
+                let cw = w.maybe_clamp(min_w, max_w).max(pb_w);
+                return Some(GridAspectOverride {
+                    size: Size { width: raw_size.width, height: Dimension::length(cw / ratio) },
+                    min_size: raw_min,
+                    max_size: raw_max,
+                    aspect_ratio: None,
+                });
             }
             // Percentage width with length limits: transfer the clamped cross limit into the auto
             // axis so Taffy's `GridItem::minimum_contribution` and `known_dimensions` clamp height
@@ -649,7 +596,12 @@ pub(crate) fn grid_child_aspect_override(child_style: &CompactStyle) -> Option<G
                     _ => {}
                 }
             }
-            changed.then_some(GridAspectOverride { size: raw_size, min_size, max_size, aspect_ratio: Some(ratio) })
+            changed.then_some(GridAspectOverride {
+                size: raw_size,
+                min_size,
+                max_size,
+                aspect_ratio: Some(ratio),
+            })
         }
         (false, true) => {
             let pb_h = if child_style.box_sizing() == BoxSizing::BorderBox {
@@ -659,16 +611,17 @@ pub(crate) fn grid_child_aspect_override(child_style: &CompactStyle) -> Option<G
             };
             let min_h = raw_min.height.maybe_resolve(None, no_calc);
             let max_h = raw_max.height.maybe_resolve(None, no_calc);
-            if let ExpandedDimension::Length(h) = h_exp {
-                if (raw_min.height.is_auto() || min_h.is_some()) && (raw_max.height.is_auto() || max_h.is_some()) {
-                    let ch = h.maybe_clamp(min_h, max_h).max(pb_h);
-                    return Some(GridAspectOverride {
-                        size: Size { width: Dimension::length(ch * ratio), height: raw_size.height },
-                        min_size: raw_min,
-                        max_size: raw_max,
-                        aspect_ratio: None,
-                    });
-                }
+            if let ExpandedDimension::Length(h) = h_exp
+                && (raw_min.height.is_auto() || min_h.is_some())
+                && (raw_max.height.is_auto() || max_h.is_some())
+            {
+                let ch = h.maybe_clamp(min_h, max_h).max(pb_h);
+                return Some(GridAspectOverride {
+                    size: Size { width: Dimension::length(ch * ratio), height: raw_size.height },
+                    min_size: raw_min,
+                    max_size: raw_max,
+                    aspect_ratio: None,
+                });
             }
             let mut min_size = raw_min;
             let mut max_size = raw_max;
@@ -702,7 +655,12 @@ pub(crate) fn grid_child_aspect_override(child_style: &CompactStyle) -> Option<G
                     _ => {}
                 }
             }
-            changed.then_some(GridAspectOverride { size: raw_size, min_size, max_size, aspect_ratio: Some(ratio) })
+            changed.then_some(GridAspectOverride {
+                size: raw_size,
+                min_size,
+                max_size,
+                aspect_ratio: Some(ratio),
+            })
         }
     }
 }
@@ -717,45 +675,25 @@ pub(crate) struct GridChildStyle<'a> {
 impl CoreStyle for GridChildStyle<'_> {
     type CustomIdent = <CompactStyle as CoreStyle>::CustomIdent;
     #[inline(always)]
-    fn box_generation_mode(&self) -> BoxGenerationMode {
-        self.style.box_generation_mode()
-    }
+    fn box_generation_mode(&self) -> BoxGenerationMode { self.style.box_generation_mode() }
     #[inline(always)]
-    fn is_block(&self) -> bool {
-        self.style.is_block()
-    }
+    fn is_block(&self) -> bool { self.style.is_block() }
     #[inline(always)]
-    fn is_compressible_replaced(&self) -> bool {
-        self.style.is_compressible_replaced()
-    }
+    fn is_compressible_replaced(&self) -> bool { self.style.is_compressible_replaced() }
     #[inline(always)]
-    fn is_replaced(&self) -> bool {
-        self.style.is_replaced()
-    }
+    fn is_replaced(&self) -> bool { self.style.is_replaced() }
     #[inline(always)]
-    fn box_sizing(&self) -> BoxSizing {
-        self.style.box_sizing()
-    }
+    fn box_sizing(&self) -> BoxSizing { self.style.box_sizing() }
     #[inline(always)]
-    fn direction(&self) -> Direction {
-        self.style.direction()
-    }
+    fn direction(&self) -> Direction { self.style.direction() }
     #[inline(always)]
-    fn overflow(&self) -> Point<Overflow> {
-        self.style.overflow()
-    }
+    fn overflow(&self) -> Point<Overflow> { self.style.overflow() }
     #[inline(always)]
-    fn scrollbar_width(&self) -> f32 {
-        self.style.scrollbar_width()
-    }
+    fn scrollbar_width(&self) -> f32 { self.style.scrollbar_width() }
     #[inline(always)]
-    fn position(&self) -> Position {
-        self.style.position()
-    }
+    fn position(&self) -> Position { self.style.position() }
     #[inline(always)]
-    fn inset(&self) -> Rect<LengthPercentageAuto> {
-        self.style.inset()
-    }
+    fn inset(&self) -> Rect<LengthPercentageAuto> { self.style.inset() }
     #[inline(always)]
     fn size(&self) -> Size<Dimension> {
         match self.aspect {
@@ -785,40 +723,24 @@ impl CoreStyle for GridChildStyle<'_> {
         }
     }
     #[inline(always)]
-    fn margin(&self) -> Rect<LengthPercentageAuto> {
-        self.style.margin()
-    }
+    fn margin(&self) -> Rect<LengthPercentageAuto> { self.style.margin() }
     #[inline(always)]
-    fn padding(&self) -> Rect<LengthPercentage> {
-        self.style.padding()
-    }
+    fn padding(&self) -> Rect<LengthPercentage> { self.style.padding() }
     #[inline(always)]
-    fn border(&self) -> Rect<LengthPercentage> {
-        self.style.border()
-    }
+    fn border(&self) -> Rect<LengthPercentage> { self.style.border() }
     #[inline(always)]
-    fn contain(&self) -> Contain {
-        self.style.contain()
-    }
+    fn contain(&self) -> Contain { self.style.contain() }
 }
 
 impl GridItemStyle for GridChildStyle<'_> {
     #[inline(always)]
-    fn grid_row(&self) -> Line<GridPlacement<Self::CustomIdent>> {
-        OofItemStyle::grid_row(self.style)
-    }
+    fn grid_row(&self) -> Line<GridPlacement<Self::CustomIdent>> { OofItemStyle::grid_row(self.style) }
     #[inline(always)]
-    fn grid_column(&self) -> Line<GridPlacement<Self::CustomIdent>> {
-        OofItemStyle::grid_column(self.style)
-    }
+    fn grid_column(&self) -> Line<GridPlacement<Self::CustomIdent>> { OofItemStyle::grid_column(self.style) }
     #[inline(always)]
-    fn align_self(&self) -> Option<AlignSelf> {
-        GridItemStyle::align_self(self.style)
-    }
+    fn align_self(&self) -> Option<AlignSelf> { GridItemStyle::align_self(self.style) }
     #[inline(always)]
-    fn justify_self(&self) -> Option<AlignSelf> {
-        GridItemStyle::justify_self(self.style)
-    }
+    fn justify_self(&self) -> Option<AlignSelf> { GridItemStyle::justify_self(self.style) }
 }
 
 /// Runs `taffy::compute_leaf_layout`, clamping a single definite axis against `min_size`/`max_size`
@@ -826,12 +748,15 @@ impl GridItemStyle for GridChildStyle<'_> {
 /// definite) under `SizingMode::InherentSize`. Leaves without `aspect_ratio` forward straight to
 /// `taffy::compute_leaf_layout` with no extra work.
 #[inline]
-pub fn compute_leaf_layout<M>(inputs: LayoutInput, style: &CompactStyle, measure_function: M) -> LayoutOutput
+pub fn compute_leaf_layout<M>(
+    inputs: LayoutInput,
+    style: &CompactStyle,
+    measure_function: M,
+) -> LayoutOutput
 where
     M: FnOnce(Size<Option<f32>>, Size<AvailableSpace>) -> Size<f32>,
 {
-    let Some(aspect) =
-        container_aspect_override(style, inputs.parent_size, inputs.known_dimensions, inputs.sizing_mode)
+    let Some(aspect) = container_aspect_override(style, inputs.parent_size, inputs.known_dimensions, inputs.sizing_mode)
     else {
         return taffy::compute_leaf_layout(inputs, style, no_calc, measure_function);
     };

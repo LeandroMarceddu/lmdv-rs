@@ -183,8 +183,7 @@ fn run_msaa_depth_slot_scene(
 
     let msaa_color = tex(device, wgpu::TextureFormat::Rgba8Unorm, 4, T::RENDER_ATTACHMENT);
     let msaa_depth = tex(device, depth_format, 4, T::RENDER_ATTACHMENT);
-    let resolved_slot =
-        tex(device, wgpu::TextureFormat::Rgba8Unorm, 1, T::RENDER_ATTACHMENT | T::TEXTURE_BINDING | T::COPY_SRC);
+    let resolved_slot = tex(device, wgpu::TextureFormat::Rgba8Unorm, 1, T::RENDER_ATTACHMENT | T::TEXTURE_BINDING | T::COPY_SRC);
     let final_target = tex(device, wgpu::TextureFormat::Rgba8Unorm, 1, T::RENDER_ATTACHMENT | T::COPY_SRC);
 
     let msaa_color_view = msaa_color.create_view(&Default::default());
@@ -248,9 +247,10 @@ fn run_msaa_depth_slot_scene(
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &msaa_depth_view,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                stencil_ops: depth_format
-                    .has_stencil_aspect()
-                    .then_some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                stencil_ops: depth_format.has_stencil_aspect().then_some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0),
+                    store: wgpu::StoreOp::Discard,
+                }),
             }),
             ..Default::default()
         });

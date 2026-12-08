@@ -40,9 +40,7 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
     let current_default_block = |list_stack: &[ListKind], in_pre: usize, in_quote: usize, in_li: usize| -> Block {
         if in_pre > 0 {
             Block::Code
-        } else if in_li > 0
-            && let Some(&kind) = list_stack.last()
-        {
+        } else if in_li > 0 && let Some(&kind) = list_stack.last() {
             let level = (list_stack.len() - 1).min(MAX_LIST_LEVEL as usize) as u8;
             match kind {
                 ListKind::Bullet => Block::Bullet(level),
@@ -59,7 +57,11 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
         if in_pre == 0 {
             for a in active.iter_mut() {
                 if a.start < pos {
-                    marks.push(MarkRange { start: a.start, end: pos, mark: a.mark.clone() });
+                    marks.push(MarkRange {
+                        start: a.start,
+                        end: pos,
+                        mark: a.mark.clone(),
+                    });
                 }
                 a.start = pos;
             }
@@ -156,24 +158,15 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
             }
             let is_closing = raw_tag.starts_with('/');
             let body = raw_tag.trim_start_matches('/').trim_end_matches('/').trim();
-            let tag_end = body.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(body.len());
+            let tag_end = body
+                .find(|c: char| c.is_whitespace() || c == '/')
+                .unwrap_or(body.len());
             let tag = body[..tag_end].to_ascii_lowercase();
             let attrs = &body[tag_end..];
             let self_closing = raw_tag.ends_with('/')
                 || matches!(
                     tag.as_str(),
-                    "area"
-                        | "base"
-                        | "col"
-                        | "embed"
-                        | "hr"
-                        | "img"
-                        | "input"
-                        | "link"
-                        | "meta"
-                        | "source"
-                        | "track"
-                        | "wbr"
+                    "area" | "base" | "col" | "embed" | "hr" | "img" | "input" | "link" | "meta" | "source" | "track" | "wbr"
                 );
 
             if !is_closing && matches!(tag.as_str(), "script" | "style" | "head") {
@@ -288,7 +281,7 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                             in_pre,
                         );
                     }
-                    "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    "p" | "div" => {
                         let blk = current_default_block(&list_stack, in_pre, in_quote, in_li);
                         start_new_paragraph(
                             &mut text,
@@ -302,13 +295,45 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                             in_pre,
                         );
                     }
+                    "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                        let level = tag.as_bytes()[1] - b'0';
+                        let blk = if in_pre > 0 { Block::Code } else { Block::Heading(level) };
+                        start_new_paragraph(
+                            &mut text,
+                            &mut blocks,
+                            &mut active_marks,
+                            &mut marks,
+                            &mut line_has_block,
+                            &mut line_open,
+                            &mut line_has_content,
+                            blk,
+                            in_pre,
+                        );
+                    }
+                    "hr" if in_pre == 0 => {
+                        deferred_br = None;
+                        start_new_paragraph(
+                            &mut text,
+                            &mut blocks,
+                            &mut active_marks,
+                            &mut marks,
+                            &mut line_has_block,
+                            &mut line_open,
+                            &mut line_has_content,
+                            Block::Rule,
+                            in_pre,
+                        );
+                        line_has_block = true;
+                        line_open = false;
+                        line_has_content = true;
+                    }
                     _ => {}
                 }
 
                 let mut to_add = Vec::new();
                 let mut to_suppress = Vec::new();
                 match tag.as_str() {
-                    "b" | "strong" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => to_add.push(Mark::Bold),
+                    "b" | "strong" => to_add.push(Mark::Bold),
                     "i" | "em" => to_add.push(Mark::Italic),
                     "u" | "ins" => to_add.push(Mark::Underline),
                     "s" | "del" | "strike" => to_add.push(Mark::Strike),
@@ -351,13 +376,21 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                 }
 
                 let pos = text.len();
-                let mut frame = TagFrame { tag: tag.clone(), added_marks: Vec::new(), suppressed_marks: Vec::new() };
+                let mut frame = TagFrame {
+                    tag: tag.clone(),
+                    added_marks: Vec::new(),
+                    suppressed_marks: Vec::new(),
+                };
 
                 for rem in to_suppress {
                     if let Some(idx) = active_marks.iter().position(|a| a.mark.same_kind(&rem)) {
                         let popped = active_marks.remove(idx);
                         if in_pre == 0 && popped.start < pos {
-                            marks.push(MarkRange { start: popped.start, end: pos, mark: popped.mark.clone() });
+                            marks.push(MarkRange {
+                                start: popped.start,
+                                end: pos,
+                                mark: popped.mark.clone(),
+                            });
                         }
                         frame.suppressed_marks.push(popped.mark);
                     }
@@ -367,7 +400,11 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                         if active_marks[idx].mark != m {
                             let old = active_marks.remove(idx);
                             if in_pre == 0 && old.start < pos {
-                                marks.push(MarkRange { start: old.start, end: pos, mark: old.mark.clone() });
+                                marks.push(MarkRange {
+                                    start: old.start,
+                                    end: pos,
+                                    mark: old.mark.clone(),
+                                });
                             }
                             frame.suppressed_marks.push(old.mark);
                             active_marks.push(ActiveMark { mark: m.clone(), start: pos });
@@ -397,7 +434,11 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                             if let Some(idx) = active_marks.iter().rposition(|a| a.mark == m) {
                                 let ended = active_marks.remove(idx);
                                 if in_pre == 0 && ended.start < pos {
-                                    marks.push(MarkRange { start: ended.start, end: pos, mark: ended.mark });
+                                    marks.push(MarkRange {
+                                        start: ended.start,
+                                        end: pos,
+                                        mark: ended.mark,
+                                    });
                                 }
                             }
                         }
@@ -473,24 +514,17 @@ pub(crate) fn parse_html(html: &str) -> TextEdit {
                 if !line_open && decoded.chars().all(char::is_whitespace) && (!line_has_block || line_has_content) {
                     continue;
                 }
-                if line_open
-                    && !line_has_content
-                    && decoded.chars().all(char::is_whitespace)
-                    && i < bytes.len()
-                    && html[i..].starts_with('<')
-                {
+                if line_open && !line_has_content && decoded.chars().all(char::is_whitespace) && i < bytes.len() && html[i..].starts_with('<') {
                     // Check if the next tag is a block child like `<p>` or `<li>` inside `<blockquote>` or `<ul>`
                     let rest_tag = html[i + 1..].trim_start();
-                    let next_is_block =
-                        ["p", "div", "ul", "ol", "li", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6"]
-                            .iter()
-                            .any(|b| {
-                                rest_tag.len() >= b.len()
-                                    && rest_tag.is_char_boundary(b.len())
-                                    && rest_tag[..b.len()].eq_ignore_ascii_case(b)
-                                    && rest_tag[b.len()..]
-                                        .starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
-                            });
+                    let next_is_block = ["p", "div", "ul", "ol", "li", "blockquote", "pre", "h1", "h2", "h3", "h4", "h5", "h6", "hr"]
+                        .iter()
+                        .any(|b| {
+                            rest_tag.len() >= b.len()
+                                && rest_tag.is_char_boundary(b.len())
+                                && rest_tag[..b.len()].eq_ignore_ascii_case(b)
+                                && rest_tag[b.len()..].starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                        });
                     if next_is_block {
                         continue;
                     }

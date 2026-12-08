@@ -32,9 +32,7 @@ fn thinning() -> Runtime<Thinning> {
 }
 
 fn thinning_view(s: &Thinning, _: &mut Cx<Thinning>) -> El {
-    if s.gone {
-        return el().key("empty").w_full().h_full();
-    }
+    if s.gone { return el().key("empty").w_full().h_full(); }
     let builds = s.builds.clone();
     let count = if s.short { 3 } else { ROWS };
     let list = col().key("scroll").w(300.0).h(VIEWPORT).scroll(ScrollSpec { stick_bottom: false }).child(
@@ -52,10 +50,9 @@ fn thinning_view(s: &Thinning, _: &mut Cx<Thinning>) -> El {
     );
     // A second viewport, so another scroller can move while the list waits.
     let other = col().key("other").w(80.0).h(VIEWPORT).scroll(ScrollSpec { stick_bottom: false }).child(
-        col()
-            .key("other-rows")
-            .w_full()
-            .children((0..60).map(|i| el().key(format!("o{i}")).w_full().h(ROW_H).fill(Color::WHITE))),
+        col().key("other-rows").w_full().children(
+            (0..60).map(|i| el().key(format!("o{i}")).w_full().h(ROW_H).fill(Color::WHITE)),
+        ),
     );
     crate::row().w_full().h_full().child(list).child(other)
 }
@@ -87,9 +84,7 @@ fn draw_to_wait<S: 'static>(rt: &mut Runtime<S>) -> f64 {
             drew = rt.frame(1.0 / 120.0);
             continue;
         }
-        let Some(due) = rt.wake_deadline() else {
-            panic!("the fill stopped before its bound: {:?}", rt.commit.virtual_fill.state())
-        };
+        let Some(due) = rt.wake_deadline() else { panic!("the fill stopped before its bound: {:?}", rt.commit.virtual_fill.state()) };
         drew = rt.frame((due - rt.clock).max(1.0 / 120.0));
     }
     panic!("the fill never reached its bound");
@@ -119,11 +114,7 @@ fn heights_that_keep_changing_still_fill_every_visible_row() {
         "a visible row is blank after {frames} frames: mounted {:?}, visible {visible:?}",
         v.range
     );
-    assert!(
-        !v.needs_window(offset, pinned),
-        "the fill stopped with rows unmounted after {frames} frames: mounted {:?}, visible {visible:?}",
-        v.range
-    );
+    assert!(!v.needs_window(offset, pinned), "the fill stopped with rows unmounted after {frames} frames: mounted {:?}, visible {visible:?}", v.range);
     assert!(frames > FILL_FRAMES as usize, "the fill needed more than its bound: {frames} frames");
 }
 
@@ -178,11 +169,7 @@ fn a_replacement_list_draws_its_first_fill_frame() {
     rt.update(|s, _| s.gone = false);
     rt.frame(1.0 / 120.0);
     assert_ne!(rt.motion.anim_sources & AnimSource::VIRTUAL_FILL, 0, "the replacement's first fill frame draws");
-    assert!(
-        matches!(rt.commit.virtual_fill.state(), State::Filling { .. }),
-        "and starts a run: {:?}",
-        rt.commit.virtual_fill.state()
-    );
+    assert!(matches!(rt.commit.virtual_fill.state(), State::Filling { .. }), "and starts a run: {:?}", rt.commit.virtual_fill.state());
 }
 
 /// r372: another viewport scrolling is not this list's invalidation, so the fill keeps the budget

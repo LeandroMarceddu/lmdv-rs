@@ -20,10 +20,8 @@ impl RuntimeCore {
     /// Moves a Tx's playground requests to the runtime, for the next commit to apply before its
     /// view.
     pub(super) fn latch_playground(&mut self, app: &mut dyn AppDriver, tx: &mut Tx) {
-        let requests = std::mem::take(&mut tx.playground);
-        if requests.is_empty() {
-            return;
-        }
+        let requests = tx.take_cold(|cold| &mut cold.playground);
+        if requests.is_empty() { return; }
         // The playground swaps whole views: no fades between them.
         tx.commit = tx.commit.instant();
         let Some(playground) = app.playground_mut() else { return };
@@ -37,32 +35,20 @@ impl RuntimeCore {
         self.sync_region(app);
         let (has_pending, swaps, replays_only, was_open) = {
             let Some(playground) = app.playground() else { return };
-            (
-                playground.has_pending(),
-                playground.pending_swaps_stage(),
-                playground.pending_replays_only(),
-                playground.is_open(),
-            )
+            (playground.has_pending(), playground.pending_swaps_stage(), playground.pending_replays_only(), playground.is_open())
         };
-        if !has_pending {
-            return;
-        }
+        if !has_pending { return; }
         let keep = replays_only && self.focused_index().is_some_and(|i| self.tree.under(i, |k| k == "playground-side"));
-        if swaps && !keep && self.kbd.focus.path().is_some() {
-            self.set_focus(app, None, false);
-        }
+        if swaps && !keep && self.kbd.focus.path().is_some() { self.set_focus(app, None, false); }
         let clock = self.clock;
-        if !app.playground_apply(clock) {
-            return;
-        }
+        if !app.playground_apply(clock) { return; }
         self.commit.clear_memo();
-        if swaps {
-            self.leave_stage(app, was_open);
+        if swaps { self.leave_stage(app, was_open); }
+        if let Some(setup) = app.playground_mut().and_then(crate::runtime::driver::PlaygroundDriver::take_scene_setup) {
+            self.frame.merge_scene_setup(setup);
         }
         // A new stage state gets its first poll on the next frame, as an app's does.
-        if app.playground().is_some_and(|p| p.polls()) {
-            self.schedule_wakes([std::time::Duration::ZERO]);
-        }
+        if app.playground().is_some_and(|p| p.polls()) { self.schedule_wakes([std::time::Duration::ZERO]); }
     }
 
     /// The old stage's elements, and the pointer's hold on them, go with its state: their
@@ -70,17 +56,17 @@ impl RuntimeCore {
     /// hover ending, and the time scale it set goes back to the app's.
     fn leave_stage(&mut self, app: &mut dyn AppDriver, was_open: bool) {
         let exiting: Vec<_> = self.tree.nodes.iter().map(|n| n.id).filter(|&id| self.is_exiting(id)).collect();
-        for id in exiting {
-            self.scene.unmount(id);
-        }
+        for id in exiting { self.scene.unmount(id); }
         self.drop_drag_out_request();
         self.select_step(selectable::phase::Event::Release);
         self.edit.clear_input_click();
+        self.stop_drag_edge_scroll();
         self.pointer.clear_for_stage();
         self.host.clear_titlebar();
         let Some(playground) = app.playground_mut() else { return };
         if was_open {
             self.time_scale = playground.app_time_scale();
+            playground.reset_story_time_scale();
         } else {
             playground.set_app_time_scale(self.time_scale);
         }
@@ -96,15 +82,9 @@ impl RuntimeCore {
     /// goes Back.
     pub(super) fn playground_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
         let plain = !ev.mods.cmd && !ev.mods.alt && !ev.mods.ctrl && !ev.mods.shift;
-        if ev.key != crate::Key::Escape || !plain || !app.playground().is_some_and(|p| p.is_open()) {
-            return false;
-        }
+        if ev.key != crate::Key::Escape || !plain || !app.playground().is_some_and(|p| p.is_open()) { return false; }
         self.sync_region(app);
-        if app.playground().is_some_and(|p| p.region() != Region::List) {
-            self.to_list(app);
-        } else {
-            one.close_playground();
-        }
+        if app.playground().is_some_and(|p| p.region() != Region::List) { self.focus_list(app); } else { one.close_playground(); }
         true
     }
 
@@ -114,52 +94,37 @@ impl RuntimeCore {
     pub(super) fn playground_nav(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
         let Some(shortcut) = app.playground().map(|p| p.is_shortcut(ev)) else { return false };
         if shortcut {
-            if !one.key_repeat {
-                one.toggle_playground();
-            }
+            if !one.key_repeat { one.toggle_playground(); }
             return true;
         }
         // Ahead of fields too: route_key doesn't offer it again.
-        if app.playground_typing() && app.has_on_key() && Tx::took(app.on_key(ev, one), one) {
-            return true;
-        }
-        if !app.playground().is_some_and(|p| p.is_open()) {
-            return false;
-        }
+        if app.playground_typing() && app.has_on_key() && Tx::took(app.on_key(ev, one), one) { return true; }
+        if !app.playground().is_some_and(|p| p.is_open()) { return false; }
         self.sync_region(app);
-        if self.focused_input().is_some() {
-            return self.filter_key(app, ev, one);
-        }
+        if self.focused_input().is_some() { return self.filter_key(app, ev, one); }
         if self.on_side_keys() {
             if matches!(ev.key, crate::Key::Escape | crate::Key::Tab) {
-                self.to_list(app);
+                self.focus_list(app);
                 return true;
             }
-            if app.playground_mut().is_some_and(|p| p.side_key(ev, one)) {
-                return true;
-            }
+            if app.playground_mut().is_some_and(|p| p.side_key(ev, one)) { return true; }
         }
         let nav = match app.playground() {
             Some(playground) => playground.nav(ev, playground.region()),
             None => return false,
         };
         let side = self.playground_side();
-        let at =
-            self.kbd.focus.path().filter(|_| !self.kbd.focus.hovered()).and_then(|f| side.iter().position(|p| p == f));
+        let at = self.kbd.focus.path().filter(|_| !self.kbd.focus.hovered()).and_then(|f| side.iter().position(|p| p == f));
         match nav {
             Nav::Pass => false,
             Nav::Stay => true,
             Nav::Request(request) => {
                 let trigger = matches!(request, Request::Trigger(_) | Request::Replay);
-                if !(trigger && one.key_repeat) {
-                    one.playground.push(request);
-                }
+                if !(trigger && one.key_repeat) { one.cold_mut().playground.push(request); }
                 true
             }
             Nav::IntoSide => {
-                if let Some(first) = side.first() {
-                    self.set_focus(app, Some(first.clone()), true);
-                }
+                if let Some(first) = side.first() { self.set_focus(app, Some(first.clone()), true); }
                 self.give_region(app, Region::Side);
                 true
             }
@@ -174,7 +139,7 @@ impl RuntimeCore {
                 true
             }
             Nav::OutOfSide => {
-                self.to_list(app);
+                self.focus_list(app);
                 true
             }
             Nav::SideStep(_) if side.is_empty() => true,
@@ -187,7 +152,7 @@ impl RuntimeCore {
                 };
                 let path = side[to as usize].clone();
                 self.set_focus(app, Some(path.clone()), true);
-                one.scroll_to.push(crate::runtime::ScrollReveal::into_view(None, path));
+                one.cold_mut().scroll_to.push(crate::runtime::ScrollReveal::into_view(None, path));
                 true
             }
         }
@@ -200,9 +165,7 @@ impl RuntimeCore {
     fn filter_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
         use crate::Key::*;
         let plain = !ev.mods.alt && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.shift;
-        if self.focused_index().and_then(|i| self.tree.nodes[i].key.as_deref()) != Some(FILTER) || !plain {
-            return false;
-        }
+        if self.focused_index().and_then(|i| self.tree.nodes[i].key.as_deref()) != Some(FILTER) || !plain { return false; }
         let Some(playground) = app.playground_mut() else { return false };
         let to = match ev.key {
             Escape if playground.clear_filter() => {
@@ -214,15 +177,13 @@ impl RuntimeCore {
             Escape => None,
             _ => return false,
         };
-        if let Some(i) = to {
-            one.playground.push(Request::Select(i));
-        }
+        if let Some(i) = to { one.cold_mut().playground.push(Request::Select(i)); }
         self.set_focus(app, None, true);
         true
     }
 
     /// The list takes the keyboard back: focus leaves the stage or the side column.
-    fn to_list(&mut self, app: &mut dyn AppDriver) {
+    fn focus_list(&mut self, app: &mut dyn AppDriver) {
         self.set_focus(app, None, true);
         self.give_region(app, Region::List);
     }
@@ -231,9 +192,7 @@ impl RuntimeCore {
     fn give_region(&mut self, app: &mut dyn AppDriver, region: Region) {
         let focus = self.kbd.focus.owned();
         let Some(playground) = app.playground_mut() else { return };
-        if playground.moved(Moved::Give { region, seen: focus }) {
-            self.commit.dirty = true;
-        }
+        if playground.moved(Moved::Give { region, seen: focus }) { self.commit.dirty = true; }
     }
 
     /// A press in the open playground gives its column the keyboard.
@@ -247,9 +206,7 @@ impl RuntimeCore {
     /// field focused in the stage, Tab into the side column. Focus a hover moved (a menu-like
     /// row under the pointer) is passed over, and so is focus leaving: the column keeps it.
     fn sync_region(&mut self, app: &mut dyn AppDriver) {
-        if app.playground().is_none_or(|p| p.saw_focus(self.kbd.focus.path())) {
-            return;
-        }
+        if app.playground().is_none_or(|p| p.saw_focus(self.kbd.focus.path())) { return; }
         let at = if self.kbd.focus.hovered() { None } else { self.focused_index() };
         let region = at.map(|i| {
             if self.tree.under(i, |k| k == "playground-side") {
@@ -262,9 +219,7 @@ impl RuntimeCore {
         });
         let focus = self.kbd.focus.owned();
         let Some(playground) = app.playground_mut() else { return };
-        if playground.moved(Moved::Focus { focus, region }) {
-            self.commit.dirty = true;
-        }
+        if playground.moved(Moved::Focus { focus, region }) { self.commit.dirty = true; }
     }
 
     /// Polls the open stage, then queues the keys its steps pressed ([`Play::press`]) behind
@@ -285,22 +240,15 @@ impl RuntimeCore {
     /// Routes a key a step pressed as [`Runtime::route_key`] routes a person's, with the stage
     /// holding the keyboard. Focus outside the stage (the list's filter, a side control) is set
     /// aside for it, and the keyboard goes back where the person left it.
-    pub(super) fn route_stage_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
-        let Some(region) = app.playground().filter(|p| p.is_open()).map(|p| p.region()) else {
-            return self.route_key(app, ev, false, one);
-        };
-        let aside = self
-            .focused_index()
-            .filter(|&i| !self.tree.under(i, crate::playground::is_stage))
-            .and_then(|_| self.kbd.focus.set_aside());
+    pub(super) fn route_stage_key(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> input::KeyOutcome {
+        let Some(region) = app.playground().filter(|p| p.is_open()).map(|p| p.region()) else { return self.route_key(app, ev, false, one) };
+        let aside = self.focused_index().filter(|&i| !self.tree.under(i, crate::playground::is_stage)).and_then(|_| self.kbd.focus.set_aside());
         if let Some(p) = app.playground_mut() {
             p.moved(Moved::Hold(Region::Stage));
             p.set_pressing(true);
         }
         let took = self.route_key(app, ev, false, one);
-        if let Some(p) = app.playground_mut() {
-            p.set_pressing(false);
-        }
+        if let Some(p) = app.playground_mut() { p.set_pressing(false); }
         // Focus goes back only if the key left it where it was: otherwise what it focused stays,
         // and the next look at focus gives that column the keyboard.
         let back = aside.filter(|_| self.kbd.focus.path().is_none());
@@ -321,26 +269,18 @@ impl RuntimeCore {
     /// The keyboard is on the open story's side controls that take keys (`Story::side_keys`),
     /// whose slot is focusable only then.
     fn on_side_keys(&self) -> bool {
-        !self.kbd.focus.hovered()
-            && self
-                .focused_index()
-                .is_some_and(|i| self.tree.nodes[i].key.as_deref().is_some_and(|k| k.starts_with("playground-slot-")))
+        !self.kbd.focus.hovered() && self.focused_index().is_some_and(|i| self.tree.nodes[i].key.as_deref().is_some_and(|k| k.starts_with("playground-slot-")))
     }
 
     /// Tells the keyboard whether the side controls that take keys have focus, so their view
     /// can mark what the keys move; a change rebuilds the view.
     pub(super) fn sync_side_focus(&mut self, app: &mut dyn AppDriver) {
         let slot = self.on_side_keys();
-        if app.playground_mut().is_some_and(|p| p.moved(Moved::Slot(slot))) {
-            self.commit.dirty = true;
-        }
+        if app.playground_mut().is_some_and(|p| p.moved(Moved::Slot(slot))) { self.commit.dirty = true; }
     }
 
     /// The paths of the focusable controls in the playground's side column, in order.
     fn playground_side(&self) -> Vec<String> {
-        (0..self.tree.nodes.len())
-            .filter(|&i| self.can_focus(i) && self.tree.under(i, |k| k == "playground-side"))
-            .map(|i| self.tree.nodes[i].path.clone())
-            .collect()
+        (0..self.tree.nodes.len()).filter(|&i| self.can_focus(i) && self.tree.under(i, |k| k == "playground-side")).map(|i| self.tree.nodes[i].path.clone()).collect()
     }
 }

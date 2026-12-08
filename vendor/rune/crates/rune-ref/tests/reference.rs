@@ -76,10 +76,15 @@ fn provenance_and_diff_name_the_source() {
 
 #[test]
 fn canonical_hashes() {
-    let expected: Vec<(u64, String)> = serde_json::from_str(include_str!("../goldens.json")).unwrap();
+    let expected: Vec<(u64, String)> =
+        serde_json::from_str(include_str!("../goldens.json")).unwrap();
     assert!(!expected.is_empty(), "canonical hashes must be recorded");
     for (seed, hash) in expected {
-        assert_eq!(render(&generate::seeded(seed, 8)).hash(), hash, "seed {seed}");
+        assert_eq!(
+            render(&generate::seeded(seed, 8)).hash(),
+            hash,
+            "seed {seed}"
+        );
     }
 }
 
@@ -89,15 +94,11 @@ fn dashed_rings_translate_and_stay_inside_their_ring() {
         let scene = generate::dashed(seed, 8);
         let original = render(&scene);
         let mut shifted = scene.clone();
-        shifted.width += 4;
-        shifted.height += 6;
+        shifted.width += 4; shifted.height += 6;
         generate::translate(&mut shifted, 4.0, 6.0);
         let actual = render(&shifted);
         for y in 0..64 {
-            assert_eq!(
-                &original.rgba[y * 256..(y + 1) * 256],
-                &actual.rgba[((y + 6) * 68 + 4) * 4..((y + 6) * 68 + 68) * 4]
-            );
+            assert_eq!(&original.rgba[y * 256..(y + 1) * 256], &actual.rgba[((y + 6) * 68 + 4) * 4..((y + 6) * 68 + 68) * 4]);
         }
         // Dashes only ever take coverage away from the solid ring.
         for p in &scene.primitives {
@@ -128,9 +129,7 @@ fn effect_slots_are_accepted_and_draw_nothing() {
             slot.border = [0.0; 4];
             slot.params = [0.0, 12.0, 6.0, 1.0];
             slot.uv = [0.0; 4];
-            if n % 3 == 0 {
-                slot.rect[2] = 0.0;
-            }
+            if n % 3 == 0 { slot.rect[2] = 0.0; }
             slotted.primitives.insert(n, slot);
         }
         let (a, b) = (render(&scene), render(&slotted));
@@ -234,10 +233,7 @@ fn validate_accepts_continuous_corners_and_rejects_unimplemented_kinds() {
     for kind in [7.0, 13.0] {
         let mut unsupported = rect.clone();
         unsupported.params[1] = kind;
-        assert!(
-            Scene { primitives: vec![unsupported], ..base.clone() }.validate().is_err(),
-            "kind {kind} must be rejected"
-        );
+        assert!(Scene { primitives: vec![unsupported], ..base.clone() }.validate().is_err(), "kind {kind} must be rejected");
     }
 }
 
@@ -276,8 +272,14 @@ fn banded_rects_and_shadows_rasterize_only_their_window() {
     let mut banded_ring = scene.clone();
     let (qx0, qy0, qx1, qy1) = (-1.0f32, -1.0f32, 41.0f32, 41.0f32);
     let (hx0, hy0, hx1, hy1) = (10.0f32, 10.0f32, 30.0f32, 30.0f32);
-    for (idx, [x0, y0, x1, y1]) in
-        [[qx0, qy0, qx1, hy0], [qx0, hy0, hx0, hy1], [hx1, hy0, qx1, hy1], [qx0, hy1, qx1, qy1]].into_iter().enumerate()
+    for (idx, [x0, y0, x1, y1]) in [
+        [qx0, qy0, qx1, hy0],
+        [qx0, hy0, hx0, hy1],
+        [hx1, hy0, qx1, hy1],
+        [qx0, hy1, qx1, qy1],
+    ]
+    .into_iter()
+    .enumerate()
     {
         let mut band = whole.clone();
         band.node = idx as u32 + 1;
@@ -432,12 +434,12 @@ fn uncached_and_turned_layers_expand_to_children_and_offscreen_upright_content()
     let mut cached_open = layer(8.0, 0.0);
     cached_open.rect = [20.0, 20.0, 16.0, 16.0];
     cached_open.params[3] = 1.0;
-    let cached = render(&Scene { primitives: vec![cached_open, child, layer(9.0, 0.0)], ..scene.clone() });
-    assert_eq!(
-        &cached.rgba[(12 * 48 + 12) * 4..(12 * 48 + 12) * 4 + 4],
-        &[0, 0, 0, 255],
-        "cached layer must keep its declared bounds"
-    );
+    let cached = render(&Scene {
+        primitives: vec![cached_open, child, layer(9.0, 0.0)],
+        ..scene.clone()
+    });
+    assert_eq!(&cached.rgba[(12 * 48 + 12) * 4..(12 * 48 + 12) * 4 + 4], &[0, 0, 0, 255],
+        "cached layer must keep its declared bounds");
     assert_eq!(&cached.rgba[(22 * 48 + 22) * 4..(22 * 48 + 22) * 4 + 4], &[255, 0, 0, 255]);
 
     // Turned layer whose upright child sits at x = -12..0 and rotates +90° clockwise about (12, 24)
@@ -450,16 +452,16 @@ fn uncached_and_turned_layers_expand_to_children_and_offscreen_upright_content()
     offscreen_child.source = "offscreen-child".into();
     offscreen_child.rect = [-12.0, 20.0, 12.0, 8.0];
     offscreen_child.fill = [0.0, 1.0, 0.0, 1.0];
-    let turned_scene = Scene { primitives: vec![turned, offscreen_child, layer(9.0, 0.0)], ..scene.clone() };
+    let turned_scene = Scene {
+        primitives: vec![turned, offscreen_child, layer(9.0, 0.0)],
+        ..scene.clone()
+    };
     let turned_frame = render(&turned_scene);
     // Upright (-6, 24) rotated +90° CW about (12, 24) lands at (12, 6).
     let rotated_px = &turned_frame.rgba[(6 * 48 + 12) * 4..(6 * 48 + 12) * 4 + 4];
     assert_eq!(rotated_px, &[0, 255, 0, 255], "off-viewport upright child must turn into view");
-    assert_eq!(
-        turned_frame.blame(&turned_scene, 12, 6).unwrap().node,
-        7,
-        "turned layer blame must resolve through the inverse turn to the child"
-    );
+    assert_eq!(turned_frame.blame(&turned_scene, 12, 6).unwrap().node, 7,
+        "turned layer blame must resolve through the inverse turn to the child");
 }
 
 #[test]
@@ -524,7 +526,15 @@ fn translate_moves_fade_origin_turn_pivot_and_layer_hole() {
     turned_child.rect = [24.0, 4.0, 12.0, 12.0];
     turned_child.fill = [0.2, 0.4, 0.9, 1.0];
 
-    scene.primitives = vec![faded, hole_layer, hole_child, layer(9.0, 0.0), turned, turned_child, layer(9.0, 0.0)];
+    scene.primitives = vec![
+        faded,
+        hole_layer,
+        hole_child,
+        layer(9.0, 0.0),
+        turned,
+        turned_child,
+        layer(9.0, 0.0),
+    ];
     let original = render(&scene);
     let mut shifted = scene.clone();
     shifted.width += 6;
@@ -595,7 +605,10 @@ fn nested_layer_holes_cut_every_circle_and_keep_outside_opaque() {
     scene.height = 32;
     scene.clear = [0.0, 0.0, 0.0, 0.0];
 
-    let holes = [[16.0, 16.0, 4.0, 5.0], [48.0, 16.0, 4.0, 5.0]];
+    let holes = [
+        [16.0, 16.0, 4.0, 5.0],
+        [48.0, 16.0, 4.0, 5.0],
+    ];
     let mut outer = layer(8.0, 0.0);
     outer.rect = [0.0, 0.0, 64.0, 32.0];
     outer.radii = holes[0];
@@ -614,4 +627,57 @@ fn nested_layer_holes_cut_every_circle_and_keep_outside_opaque() {
     assert_eq!(px(48, 16), &[0, 0, 0, 0], "second hole centre is clear");
     assert_eq!(px(32, 16), &[255, 255, 255, 255], "midpoint between holes stays opaque");
     assert_eq!(px(4, 4), &[255, 255, 255, 255], "corner outside both holes stays opaque");
+}
+
+#[test]
+fn slanted_rect_border_and_linear_gradient_clip_opposite_corners() {
+    let mut scene = generate::scene(&[]);
+    scene.width = 100;
+    scene.height = 40;
+    scene.clear = [0.0; 4];
+
+    // Positive slant (tan = 0.5 => lean = 20 px): top-left & bottom-right clear, center/TR/BL filled.
+    let mut fill = plain_prim(0.0);
+    fill.rect = [0.0, 0.0, 100.0, 40.0];
+    fill.fill = [1.0, 0.0, 0.0, 1.0];
+    fill.border = [0.0, 1.0, 0.0, 1.0];
+    fill.params = [4.0, 0.0, 0.0, 1.0];
+    fill.uv = [0.5, 0.0, 0.0, -1.0];
+    scene.primitives = vec![fill];
+
+    let frame = render(&scene);
+    let px = |x: usize, y: usize| &frame.rgba[(y * 100 + x) * 4..(y * 100 + x) * 4 + 4];
+    assert_eq!(px(4, 2)[3], 0, "top-left corner clipped");
+    assert_eq!(px(95, 37)[3], 0, "bottom-right corner clipped");
+    assert_eq!(px(50, 20), &[255, 0, 0, 255], "center is red fill");
+    assert_eq!(px(12, 20), &[0, 255, 0, 255], "left slanted border is green");
+    assert_eq!(px(87, 20), &[0, 255, 0, 255], "right slanted border is green");
+
+    // Slanted angled linear gradient (kind 11, uv[2] == 0.0, uv[3] = tan).
+    let mut grad = plain_prim(11.0);
+    grad.rect = [0.0, 0.0, 100.0, 40.0];
+    grad.fill = [1.0, 0.0, 0.0, 1.0];
+    grad.border = [0.0, 0.0, 1.0, 1.0];
+    grad.params = [0.0, 11.0, 0.0, 1.0];
+    grad.uv = [0.01, 0.0, 0.0, -0.5];
+    scene.primitives = vec![grad];
+
+    let gframe = render(&scene);
+    let gpx = |x: usize, y: usize| &gframe.rgba[(y * 100 + x) * 4..(y * 100 + x) * 4 + 4];
+    assert_eq!(gpx(95, 2)[3], 0, "negative slant clips top-right corner");
+    assert_eq!(gpx(4, 37)[3], 0, "negative slant clips bottom-left corner");
+    assert_eq!(gpx(50, 20)[3], 255, "center opaque");
+    assert_eq!(gpx(4, 2)[3], 255, "top-left opaque");
+    assert_eq!(gpx(95, 37)[3], 255, "bottom-right opaque");
+
+    // Positive linear slant validates too; conic (`uv[2] < 0`) and non-positive radial `ry` stay rejected.
+    let check_uv = |uv| {
+        let mut p = scene.primitives[0].clone();
+        p.uv = uv;
+        Scene { primitives: vec![p], ..scene.clone() }.validate()
+    };
+    assert!(check_uv([0.01, 0.0, 0.0, 0.5]).is_ok(), "positive linear slant must validate");
+    assert!(check_uv([0.0, 0.0, -1.0, 0.0]).is_err(), "conic gradient must stay rejected");
+    assert!(check_uv([0.0, 0.0, 4.0, 0.0]).is_err(), "zero radial ry must stay rejected");
+    assert!(check_uv([0.0, 0.0, 4.0, -1.0]).is_err(), "negative radial ry must stay rejected");
 }

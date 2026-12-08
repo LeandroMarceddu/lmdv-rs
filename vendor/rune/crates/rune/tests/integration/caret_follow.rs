@@ -3,18 +3,12 @@
 use rune::runtime::ElementInfo;
 use rune::{Color, El, Env, Ime, Key, KeyEvent, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, text_input};
 
-struct S {
-    draft: TextEdit,
-}
+struct S { draft: TextEdit }
 
 fn view(s: &S) -> El {
     col().w_full().h_full().padding(20.0).child(
-        col().key("viewport").w_full().h(60.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(20.0))
-                .key("input")
-                .w_full()
-                .on_edit(|s: &mut S| &mut s.draft),
-        ),
+        col().key("viewport").w_full().h(60.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(20.0)).key("input").w_full().on_edit(|s: &mut S| &mut s.draft)),
     )
 }
 
@@ -46,9 +40,7 @@ fn editing_scrolls_the_caret_into_its_viewport() {
         rt.ime(Ime::Commit(format!("\nline {n}")));
         rt.frame(1.0 / 60.0);
         let c = assert_visible(&rt, &format!("line {n}"));
-        if n > 3 {
-            assert!((c[1] - last).abs() < 0.01, "pinned to the bottom edge once it overflows");
-        }
+        if n > 3 { assert!((c[1] - last).abs() < 0.01, "pinned to the bottom edge once it overflows"); }
         last = c[1];
     }
     assert!(find(&rt, "input").rect[1] < find(&rt, "viewport").rect[1] - 60.0, "the field scrolled up");
@@ -70,22 +62,14 @@ fn editing_scrolls_the_caret_into_its_viewport() {
     assert_visible(&rt, "typing after a wheel");
 }
 
-fn caret_ink() -> Color {
-    rune::color::hex("#ff0077").unwrap()
-}
+fn caret_ink() -> Color { rune::color::hex("#ff0077").unwrap() }
 
 fn single_line_view(s: &S) -> El {
     col().w_full().h_full().padding(20.0).child(
-        col().key("viewport").w_full().h(60.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().child(el().h(100.0)).child(
-                text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(20.0))
-                    .key("input")
-                    .w(120.0)
-                    .single_line()
-                    .caret(caret_ink(), caret_ink().alpha(0.3))
-                    .on_edit(|s: &mut S| &mut s.draft),
-            ),
-        ),
+        col().key("viewport").w_full().h(60.0).scroll(ScrollSpec { stick_bottom: false })
+            .child(col().child(el().h(100.0))
+                .child(text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(20.0)).key("input").w(120.0)
+                    .single_line().caret(caret_ink(), caret_ink().alpha(0.3)).on_edit(|s: &mut S| &mut s.draft))),
     )
 }
 
@@ -93,12 +77,7 @@ fn single_line_view(s: &S) -> El {
 fn single_line_fields_follow_the_caret_both_ways() {
     let mut draft = TextEdit::new("");
     draft.focused = true;
-    let mut rt = Runtime::new(
-        S { draft },
-        |s: &S, _: &mut rune::Cx<S>| single_line_view(s),
-        (300.0, 300.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(S { draft }, |s: &S, _: &mut rune::Cx<S>| single_line_view(s), (300.0, 300.0), Env::new(true, 2.0));
     rt.set_srgb_blend(false);
     rt.frame(0.0);
     for word in ["a long single line ", "that runs well past ", "the field's width"] {
@@ -109,23 +88,12 @@ fn single_line_fields_follow_the_caret_both_ways() {
     let c = assert_visible(&rt, "below the fold");
     let field = find(&rt, "input").rect;
     assert_eq!(field[3], 20.0, "still one line: {field:?}");
-    assert!(
-        c[0] > field[0] + 60.0 && c[0] + c[2] <= field[0] + field[2] + 0.01,
-        "caret {c:?} at the field's end {field:?}"
-    );
+    assert!(c[0] > field[0] + 60.0 && c[0] + c[2] <= field[0] + field[2] + 0.01, "caret {c:?} at the field's end {field:?}");
     // The reported caret is the drawn one.
     let want = caret_ink().premul(1.0);
-    let drawn = rt
-        .instances
-        .iter()
-        .find(|i| i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3))
-        .expect("drawn caret")
-        .rect;
+    let drawn = rt.instances.iter().find(|i| i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)).expect("drawn caret").rect;
     assert!((drawn[0] / 2.0 - c[0]).abs() < 1.0, "drawn {drawn:?} vs {c:?}");
-    assert!(
-        drawn[1] / 2.0 >= c[1] && (drawn[1] + drawn[3]) / 2.0 <= c[1] + c[3],
-        "drawn {drawn:?} inside the caret line {c:?}"
-    );
+    assert!(drawn[1] / 2.0 >= c[1] && (drawn[1] + drawn[3]) / 2.0 <= c[1] + c[3], "drawn {drawn:?} inside the caret line {c:?}");
     // Home shifts back to the start.
     key(&mut rt, Key::Home);
     let c = assert_visible(&rt, "home");

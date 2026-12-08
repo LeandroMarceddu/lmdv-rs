@@ -3,34 +3,13 @@
 use crate::*;
 
 impl FxLayer {
-    pub fn at(mut self, t: f32) -> Self {
-        self.time = t;
-        self
-    }
-    pub fn seed(mut self, s: u32) -> Self {
-        self.seed = s;
-        self
-    }
-    pub fn over(mut self) -> Self {
-        self.place = Place::Over;
-        self
-    }
-    pub fn under(mut self) -> Self {
-        self.place = Place::Under;
-        self
-    }
-    pub fn reduced(mut self, on: bool) -> Self {
-        self.reduced_motion = on;
-        self
-    }
-    pub fn source(mut self, slot: u32, rect: Rect) -> Self {
-        self.source = Some(Source { slot, rect });
-        self
-    }
-    pub fn opacity(mut self, k: f32) -> Self {
-        self.opacity = k;
-        self
-    }
+    pub fn at(mut self, t: f32) -> Self { self.time = t; self }
+    pub fn seed(mut self, s: u32) -> Self { self.seed = s; self }
+    pub fn over(mut self) -> Self { self.place = Place::Over; self }
+    pub fn under(mut self) -> Self { self.place = Place::Under; self }
+    pub fn reduced(mut self, on: bool) -> Self { self.reduced_motion = on; self }
+    pub fn source(mut self, slot: u32, rect: Rect) -> Self { self.source = Some(Source { slot, rect }); self }
+    pub fn opacity(mut self, k: f32) -> Self { self.opacity = k; self }
 
     /// Whether this layer still changes over time (the frame loop may stop ticking when false).
     /// A layer that draws nothing at any time (zero opacity or amplitude) is not animating.
@@ -61,7 +40,8 @@ impl FxLayer {
 
     /// Whether the layer draws nothing whatever the time: no opacity, or an amplitude of zero.
     fn silent(&self) -> bool {
-        if !(self.opacity > 0.0) {
+        // `!(opacity > 0.0)` was this test: a NaN opacity is as invisible as none.
+        if self.opacity.is_nan() || self.opacity <= 0.0 {
             return true;
         }
         match &self.fx {
@@ -69,9 +49,7 @@ impl FxLayer {
             Fx::Pulse(p) => p.intensity <= 0.0,
             Fx::Electric(p) => p.intensity <= 0.0,
             Fx::Fire(p) => p.intensity <= 0.0,
-            Fx::Distort(DistortParams::HeatHaze { amount, .. } | DistortParams::Shockwave { amount, .. }) => {
-                *amount <= 0.0
-            }
+            Fx::Distort(DistortParams::HeatHaze { amount, .. } | DistortParams::Shockwave { amount, .. }) => *amount <= 0.0,
             Fx::Distort(DistortParams::ChromaSplit { offset, glitch, .. }) => *offset == [0.0, 0.0] && *glitch <= 0.0,
             Fx::Distort(DistortParams::Lens(_) | DistortParams::Crt { .. }) => false,
             Fx::MotionBlur(..) => self.source.is_none(),
@@ -178,12 +156,7 @@ impl FxLayer {
         let looped_t = if rm { CALM_T } else { self.time };
         let (kind, bounds) = match &self.fx {
             Fx::Glow(p) => {
-                i.t[2] = match p.style {
-                    GlowStyle::Soft => 0.0,
-                    GlowStyle::Neon => 1.0,
-                    GlowStyle::Aura => 2.0,
-                    GlowStyle::Mask => 3.0,
-                };
+                i.t[2] = match p.style { GlowStyle::Soft => 0.0, GlowStyle::Neon => 1.0, GlowStyle::Aura => 2.0, GlowStyle::Mask => 3.0 };
                 i.c0 = p.color.v4();
                 i.c1 = p.core.v4();
                 i.c2 = p.third.v4();
@@ -221,10 +194,7 @@ impl FxLayer {
                         }
                         i.aux = [at[0], at[1], 0.0, 0.0];
                         if p.reach <= 0.0 {
-                            let far = corners(r)
-                                .iter()
-                                .map(|c| ((c[0] - at[0]).powi(2) + (c[1] - at[1]).powi(2)).sqrt())
-                                .fold(0.0, f32::max);
+                            let far = corners(r).iter().map(|c| ((c[0] - at[0]).powi(2) + (c[1] - at[1]).powi(2)).sqrt()).fold(0.0, f32::max);
                             i.p0[2] = far;
                         }
                         (4.0, r.inflate(1.0))
@@ -253,10 +223,7 @@ impl FxLayer {
                         i.t[2] = 0.0;
                         i.aux = [a[0], a[1], b[0], b[1]];
                         let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1.0);
-                        (
-                            KIND_ELECTRIC,
-                            Rect::from_points(a, b).inflate(p.glow * 5.0 + p.core_width * 3.0 + cpu::arc_reach(p, len)),
-                        )
+                        (KIND_ELECTRIC, Rect::from_points(a, b).inflate(p.glow * 5.0 + p.core_width * 3.0 + cpu::arc_reach(p, len)))
                     }
                     ElectricStyle::Border => {
                         i.t[2] = 1.0;
@@ -270,12 +237,7 @@ impl FxLayer {
             }
             Fx::Fire(p) => {
                 i.t[0] = looped_t;
-                i.t[2] = match p.style {
-                    FireStyle::Top => 0.0,
-                    FireStyle::Border => 1.0,
-                    FireStyle::Heat => 0.0,
-                    FireStyle::Embers => 3.0,
-                };
+                i.t[2] = match p.style { FireStyle::Top => 0.0, FireStyle::Border => 1.0, FireStyle::Heat => 0.0, FireStyle::Embers => 3.0 };
                 i.c0 = p.low.v4();
                 i.c1 = p.mid.v4();
                 i.c2 = p.hot.v4();
@@ -308,11 +270,7 @@ impl FxLayer {
                         i.t[2] = 0.0;
                         i.p0 = [height, scale, speed, amount];
                         i.p1 = [whole_shape as u32 as f32, 0.0, 0.0, 0.0];
-                        if whole_shape {
-                            r.inflate(amount + 2.0)
-                        } else {
-                            Rect::new(r.x - 4.0, r.y - height - 4.0, r.w + 8.0, height + 12.0)
-                        }
+                        if whole_shape { r.inflate(amount + 2.0) } else { Rect::new(r.x - 4.0, r.y - height - 4.0, r.w + 8.0, height + 12.0) }
                     }
                     DistortParams::Shockwave { at, reach, width, amount, chroma, t0, duration } => {
                         if self.time < t0 || self.time > t0 + duration {
@@ -333,12 +291,7 @@ impl FxLayer {
                         i.p1 = [l.presence.clamp(0.0, 1.0), frost, l.shadow, l.rim];
                         let mut b = r;
                         if let Some(s2) = l.second {
-                            i.p2 = [
-                                l.light_angle,
-                                l.tint_amount,
-                                l.union_k,
-                                s2.radius.min(s2.rect.w * 0.5).min(s2.rect.h * 0.5),
-                            ];
+                            i.p2 = [l.light_angle, l.tint_amount, l.union_k, s2.radius.min(s2.rect.w * 0.5).min(s2.rect.h * 0.5)];
                             i.p3 = s2.rect.xywh();
                             i.shape[3] = l.morph;
                             b = b.union(s2.rect);

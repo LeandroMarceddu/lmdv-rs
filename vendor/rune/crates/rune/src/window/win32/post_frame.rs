@@ -25,17 +25,13 @@ pub(in crate::window) enum Chores {
 /// tool, a test). winit's own wakes are posted messages outside those ranges, and they keep
 /// coming while the app starts, so they don't count. Sent messages aren't dispatched here.
 pub(in crate::window) fn input_waiting() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MSG, PM_NOREMOVE, PM_QS_INPUT, PM_QS_POSTMESSAGE, PeekMessageW, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST,
-        WM_MOUSELAST,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_NOREMOVE, PM_QS_INPUT, PM_QS_POSTMESSAGE, PeekMessageW, WM_KEYFIRST, WM_KEYLAST, WM_MOUSEFIRST, WM_MOUSELAST};
     [(WM_KEYFIRST, WM_KEYLAST), (WM_MOUSEFIRST, WM_MOUSELAST)].into_iter().any(|(first, last)| {
         // SAFETY: `msg` is written only; PM_NOREMOVE leaves the message in the queue, and the
         // PM_QS_* flags keep sent messages from being dispatched.
         unsafe {
             let mut msg: MSG = std::mem::zeroed();
-            PeekMessageW(&mut msg, std::ptr::null_mut(), first, last, PM_NOREMOVE | PM_QS_INPUT | PM_QS_POSTMESSAGE)
-                != 0
+            PeekMessageW(&mut msg, std::ptr::null_mut(), first, last, PM_NOREMOVE | PM_QS_INPUT | PM_QS_POSTMESSAGE) != 0
         }
     })
 }
@@ -43,12 +39,8 @@ pub(in crate::window) fn input_waiting() -> bool {
 impl Host {
     /// One owed piece, unless input waits; true while more are owed, so the loop turns again.
     pub(in crate::window) fn post_frame_turn(&mut self) -> bool {
-        if !self.post_frame_owed() {
-            return false;
-        }
-        if input_waiting() {
-            return true;
-        }
+        if !self.post_frame_owed() { return false; }
+        if input_waiting() { return true; }
         match self.chores {
             Chores::Ready => {
                 self.chores = Chores::Hooks;
@@ -60,10 +52,7 @@ impl Host {
             }
             Chores::Done if self.gpu_owed() => self.cpu_idle(),
             Chores::Done if self.a11y_owed() => self.a11y_after_frame(),
-            Chores::Done => {
-                let _stages = self.observability.scope_stages(None);
-                self.app.text_idle_turn();
-            }
+            Chores::Done => { let _stages = self.observability.scope_stages(None); self.app.text_idle_turn(); }
         }
         self.post_frame_owed()
     }

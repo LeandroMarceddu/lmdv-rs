@@ -4,15 +4,20 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use super::{Pins, PinsEvent, Source};
+use crate::runtime::selectable::virtual_selection::{
+    collect_row_into_pins, collect_virtual_row_selection,
+};
 use crate::El;
-use crate::runtime::selectable::virtual_selection::{collect_row_into_pins, collect_virtual_row_selection};
 
 /// The fixture's offscreen rows, in child order, with their indices. A longer list keys its
 /// later rows `r{i}`.
 const ROWS: [&str; 3] = ["a", "b", "c"];
 
 fn index_of(key: &str) -> usize {
-    ROWS.iter().position(|r| *r == key).or_else(|| key.strip_prefix('r')?.parse().ok()).expect("a fixture row")
+    ROWS.iter()
+        .position(|r| *r == key)
+        .or_else(|| key.strip_prefix('r')?.parse().ok())
+        .expect("a fixture row")
 }
 
 fn key_of(i: usize) -> String {
@@ -21,7 +26,10 @@ fn key_of(i: usize) -> String {
 
 /// The row a builder returns: one selectable text with a copy provider on the row.
 fn row_el(key: &str) -> El {
-    crate::col().key(key.to_owned()).selection_copy(|_| None).child(crate::text("text").key("t0").selectable(true))
+    crate::col()
+        .key(key.to_owned())
+        .selection_copy(|_| None)
+        .child(crate::text("text").key("t0").selectable(true))
 }
 
 /// Collects `key`'s texts the way a commit does, into the state itself.
@@ -150,7 +158,7 @@ fn commit(pins: &mut Pins, kind: Kind, focused: Option<&'static str>, stop: Opti
             catch_unwind(AssertUnwindSafe(|| panic!("row builder"))).ok();
             return;
         }
-        if pins.rows().iter().any(|r| *r == key) {
+        if pins.rows().contains(&key) {
             write(pins, &key);
         }
     }
@@ -169,15 +177,7 @@ fn apply(pins: &mut Pins, event: Ev) {
             } else {
                 let (mut texts, mut providers) = (Vec::new(), Vec::new());
                 collect_virtual_row_selection(
-                    &row_el(key),
-                    "/list",
-                    key,
-                    index_of(key),
-                    None,
-                    false,
-                    false,
-                    &mut texts,
-                    &mut providers,
+                    &row_el(key), "/list", key, index_of(key), None, false, false, &mut texts, &mut providers,
                 );
                 (texts, providers)
             };
@@ -324,11 +324,13 @@ impl Dev {
         }
     }
 
+    #[allow(clippy::type_complexity)]
     fn view(&self) -> (Vec<String>, Vec<(String, String)>, Vec<String>, Option<&'static str>) {
         (self.pinned_rows.clone(), self.texts.clone(), self.providers.clone(), self.source)
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn view(pins: &Pins) -> (Vec<String>, Vec<(String, String)>, Vec<String>, Option<&'static str>) {
     let rows = pins.rows().to_vec();
     let texts = pins.texts().iter().map(|t| (t.row_key.clone(), t.path.clone())).collect();
@@ -375,7 +377,12 @@ fn every_order_of_pins_commits_panics_and_fallbacks_keeps_what_dev_keeps() {
 #[test]
 fn a_stored_commit_orders_texts_by_child_while_an_indexed_one_builds_the_focused_row_first() {
     let (mut pins, mut dev) = (Pins::None, Dev::default());
-    for event in [Ev::Commit(Kind::Stored, None), Ev::Pin("b"), Ev::Pin("a"), Ev::Commit(Kind::Stored, None)] {
+    for event in [
+        Ev::Commit(Kind::Stored, None),
+        Ev::Pin("b"),
+        Ev::Pin("a"),
+        Ev::Commit(Kind::Stored, None),
+    ] {
         apply(&mut pins, event);
         dev.apply(event);
         assert_eq!(view(&pins), dev.view(), "{}", name(event));
@@ -431,7 +438,10 @@ fn a_commit_fallback_and_source_change_keep_the_texts_allocation() {
 
     pins.clear_texts();
     assert!(pins.texts().is_empty());
-    assert!(pins.text_buffers().expect("a committed list").0.capacity() >= capacity, "a commit clears in place");
+    assert!(
+        pins.text_buffers().expect("a committed list").0.capacity() >= capacity,
+        "a commit clears in place"
+    );
 
     pins.set_source(source("rebuild"));
     assert!(
@@ -479,12 +489,12 @@ fn list_row(_: &Lists, i: usize) -> El {
 fn lists_view(_: &Lists, _: &mut crate::Cx<Lists>) -> El {
     let list = |name: &'static str| {
         crate::col().key(format!("s{name}")).w_full().grow(1.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            crate::col().key(name).w_full().growth(crate::GrowthSpec::default()).selection_group(true).virtual_rows(
-                LIST_ROWS,
-                ROW_H,
-                |_: &Lists, i| key_of(i).into(),
-                list_row,
-            ),
+            crate::col()
+                .key(name)
+                .w_full()
+                .growth(crate::GrowthSpec::default())
+                .selection_group(true)
+                .virtual_rows(LIST_ROWS, ROW_H, |_: &Lists, i| key_of(i).into(), list_row),
         )
     };
     crate::col().w_full().h_full().children([list("one"), list("two")])
@@ -543,11 +553,7 @@ fn kept(pins: &Pins) -> Kept {
 
 fn dev_kept(dev: &Dev) -> Kept {
     let row = |path: &String| path.rsplit('/').next().unwrap_or_default().to_owned();
-    (
-        dev.pinned_rows.clone(),
-        dev.texts.iter().map(|(key, _)| key.clone()).collect(),
-        dev.providers.iter().map(row).collect(),
-    )
+    (dev.pinned_rows.clone(), dev.texts.iter().map(|(key, _)| key.clone()).collect(), dev.providers.iter().map(row).collect())
 }
 
 /// The real remount, falling back in the list whose pins it is collecting, keeps what dev's

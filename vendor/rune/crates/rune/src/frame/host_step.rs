@@ -28,7 +28,7 @@ pub(crate) enum Outcome {
     /// Rendering could not prepare its target (e.g. a CPU-boot frame needs the GPU or lacked a
     /// buffer, or the web host rejected unsupported native surfaces) and deferred to the host's
     /// recovery path.
-    #[cfg(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32"))]
+    #[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32"))]
     Aborted,
     /// A frame was drawn, submitted/presented, recorded on the clock and interaction tracker, and
     /// settled.
@@ -92,7 +92,15 @@ pub(crate) enum ReacquireReason {
     /// reconfigure its surface before re-acquiring so the new content presents in the same frame.
     #[cfg(not(target_arch = "wasm32"))]
     ContentResize,
+    /// A Metal surface needs `TextureUsages::COPY_SRC` enabled for a mid-frame backdrop copy or
+    /// staged frame capture introduced during the runtime step; reconfigure before re-acquiring.
+    #[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple"))]
+    SurfaceUsage,
 }
+
+/// Upper bound on post-step drawable re-acquisitions per frame (one each for content resize,
+/// native materials, blend switch, and Metal `COPY_SRC` lazy upgrade).
+pub(crate) const MAX_POST_STEP_REACQUIRES: u8 = 4;
 
 /// Result of [`FrameHost::post_step_check`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +122,7 @@ pub(crate) enum PostStepCheck {
 #[derive(Debug)]
 pub(crate) enum RenderPrep<P> {
     Ready(P),
-    #[cfg(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32"))]
+    #[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32"))]
     Abort,
 }
 
@@ -187,7 +195,7 @@ pub(crate) enum Event {
     ReacquireMissed(Missed),
     Synced,
     Prepared,
-    #[cfg(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32"))]
+    #[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32"))]
     PrepareAborted,
     Rendered,
     Presented,
@@ -211,10 +219,7 @@ pub(crate) enum Effect {
     DropAndMiss(Missed),
     #[cfg(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     DropAndHold,
-    Missed {
-        missed: Missed,
-        stepped: bool,
-    },
+    Missed { missed: Missed, stepped: bool },
     Sync,
     Prepare,
     Render,
@@ -227,7 +232,7 @@ pub(crate) enum Effect {
 ///
 /// The `stepped` flag carried by `PreReblending` and `Acquiring` guarantees that a frame missed
 /// after a quiet pre-step or after a post-step reconfiguration never runs the runtime a second
-/// time. `PostStepChecking` caps re-acquisition to two passes (native materials and blend switch).
+/// time. `PostStepChecking` caps re-acquisition to `MAX_POST_STEP_REACQUIRES` passes.
 #[inline(always)]
 pub(crate) fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
     match (*phase, event) {
@@ -291,7 +296,7 @@ pub(crate) fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             *phase = Phase::Syncing;
             Effects::one(Effect::Sync)
         }
-        (Phase::PostStepChecking { reacquired }, Event::PostStepReacquire(reason)) if reacquired < 2 => {
+        (Phase::PostStepChecking { reacquired }, Event::PostStepReacquire(reason)) if reacquired < MAX_POST_STEP_REACQUIRES => {
             *phase = Phase::Reacquiring { reacquired: reacquired + 1 };
             Effects::one(Effect::DropAndReacquire(reason))
         }
@@ -325,7 +330,7 @@ pub(crate) fn step(phase: &mut Phase, event: Event) -> Effects<Effect> {
             *phase = Phase::Rendering;
             Effects::one(Effect::Render)
         }
-        #[cfg(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32"))]
+        #[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32"))]
         (Phase::Preparing, Event::PrepareAborted) => {
             *phase = Phase::Done(Outcome::Aborted);
             Effects::none()
@@ -369,16 +374,12 @@ pub(crate) trait FrameHost {
 
     /// Whether the surface/renderer blend mode or format needs updating before acquisition.
     #[inline]
-    fn needs_reblend(&self) -> bool {
-        false
-    }
+    fn needs_reblend(&self) -> bool { false }
 
     /// Reconfigures the surface and rebuilds the renderer to match `rt.srgb_blend()`. Returns
     /// `false` when the surface refused the new configuration.
     #[inline]
-    fn reblend(&mut self) -> bool {
-        true
-    }
+    fn reblend(&mut self) -> bool { true }
 
     /// Steps a resting timer frame before acquiring a drawable (only called after
     /// [`Gate::QuietTimer`]).
@@ -389,9 +390,7 @@ pub(crate) trait FrameHost {
 
     /// Whether the quiet timer frame produced identical pixels and needs no presentation.
     #[inline]
-    fn is_unchanged(&mut self, _info: &StepInfo) -> bool {
-        false
-    }
+    fn is_unchanged(&mut self, _info: &StepInfo) -> bool { false }
 
     /// Syncs platform state and stops pacing when a quiet timer frame skips presentation.
     #[inline]
@@ -410,17 +409,13 @@ pub(crate) trait FrameHost {
     /// Checks after stepping whether the acquired drawable must be replaced (macOS native
     /// materials or `Tx::set_srgb_blend`) or treated as missed.
     #[inline]
-    fn post_step_check(&mut self, _info: &mut StepInfo) -> PostStepCheck {
-        PostStepCheck::Keep
-    }
+    fn post_step_check(&mut self, _info: &mut StepInfo) -> PostStepCheck { PostStepCheck::Keep }
 
     /// Rebuilds or reconfigures after [`run`] has dropped the old drawable, right before the
     /// replacement [`Self::acquire`]. Returning `false` ends the frame with
     /// `Missed::Unconfigured`.
     #[inline]
-    fn prepare_reacquire(&mut self, _reason: ReacquireReason, _info: &mut StepInfo) -> bool {
-        true
-    }
+    fn prepare_reacquire(&mut self, _reason: ReacquireReason, _info: &mut StepInfo) -> bool { true }
 
     /// Called immediately after [`run`] drops an acquired drawable early (before post-step
     /// reacquisition, diagnostic miss, or Wayland content-resize hold) so hosts can release
@@ -480,9 +475,7 @@ fn run_acquire<H: FrameHost>(phase: &mut Phase, host: &mut H) -> Option<H::Drawa
             Some(drawable)
         }
         Acquire::Missed(missed) => {
-            let Effects::One(Effect::Missed { missed, stepped }) = step(phase, Event::AcquireMissed(missed)) else {
-                unreachable!()
-            };
+            let Effects::One(Effect::Missed { missed, stepped }) = step(phase, Event::AcquireMissed(missed)) else { unreachable!() };
             host.on_missed(missed, stepped);
             None
         }
@@ -564,16 +557,10 @@ pub(crate) fn run<H: FrameHost>(host: &mut H) -> Outcome {
                 match reacquired {
                     Acquire::Ready(next) => {
                         drawable = next;
-                        let Effects::One(Effect::PostStepCheck) = step(&mut phase, Event::Reacquired) else {
-                            unreachable!()
-                        };
+                        let Effects::One(Effect::PostStepCheck) = step(&mut phase, Event::Reacquired) else { unreachable!() };
                     }
                     Acquire::Missed(missed) => {
-                        let Effects::One(Effect::Missed { missed, stepped }) =
-                            step(&mut phase, Event::ReacquireMissed(missed))
-                        else {
-                            unreachable!()
-                        };
+                        let Effects::One(Effect::Missed { missed, stepped }) = step(&mut phase, Event::ReacquireMissed(missed)) else { unreachable!() };
                         host.on_missed(missed, stepped);
                         return phase.outcome();
                     }
@@ -603,7 +590,7 @@ pub(crate) fn run<H: FrameHost>(host: &mut H) -> Outcome {
             let Effects::One(Effect::Render) = step(&mut phase, Event::Prepared) else { unreachable!() };
             prepared
         }
-        #[cfg(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32"))]
+        #[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos", target_arch = "wasm32"))]
         RenderPrep::Abort => {
             let Effects::None = step(&mut phase, Event::PrepareAborted) else { unreachable!() };
             return phase.outcome();
@@ -645,6 +632,7 @@ pub(crate) fn prepare_gpu_resources_with(
     }
     before_surfaces(renderer, rt);
     renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, size);
+    renderer.set_element_shaders(rt.element_shaders());
     if async_surfaces {
         renderer.set_frame_wake(rt.live_wake());
     }
@@ -689,7 +677,9 @@ fn create_frame_encoder_with<E>(
     mark_lost: impl FnOnce(),
 ) -> E {
     let encoder = create();
-    if should_poll_after_encoder(backend, lost) && matches!(poll(), Err(rune_gpu::health::PollFailed::Lost)) {
+    if should_poll_after_encoder(backend, lost)
+        && matches!(poll(), Err(rune_gpu::health::PollFailed::Lost))
+    {
         mark_lost();
     }
     encoder
@@ -727,6 +717,7 @@ pub(crate) fn draw_ui(
     clear: [f32; 4],
 ) {
     renderer.set_fade_stops(rt.fade_stops());
+    renderer.set_element_shaders(rt.element_shaders());
     renderer.prepare_ui(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
     renderer.draw(encoder, target, clear);
 }

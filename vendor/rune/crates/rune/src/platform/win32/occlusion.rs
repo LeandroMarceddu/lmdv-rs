@@ -15,23 +15,18 @@
 #![allow(unsafe_code)]
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, TRUE};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
-};
+use windows_sys::core::BOOL;
+use windows_sys::Win32::Graphics::Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    COMPLEXREGION, CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, GetWindowRgn, HDC,
-    HMONITOR, HRGN, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RGN_DIFF, RGN_OR, RectInRegion,
+    COMPLEXREGION, CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, GetWindowRgn, HDC, HMONITOR, HRGN,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, RGN_DIFF, RGN_OR, RectInRegion,
 };
-use windows_sys::Win32::System::StationsAndDesktops::{
-    CloseDesktop, DESKTOP_READOBJECTS, GetThreadDesktop, GetUserObjectInformationW, HDESK, OpenInputDesktop, UOI_NAME,
-};
+use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, DESKTOP_READOBJECTS, GetThreadDesktop, GetUserObjectInformationW, HDESK, OpenInputDesktop, UOI_NAME};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetLayeredWindowAttributes, GetWindowLongW, GetWindowPlacement,
-    IsIconic, IsWindowVisible, LWA_ALPHA, LWA_COLORKEY, SW_MAXIMIZE, WINDOWPLACEMENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetLayeredWindowAttributes, GetWindowLongW, GetWindowPlacement, IsIconic, IsWindowVisible,
+    LWA_ALPHA, LWA_COLORKEY, SW_MAXIMIZE, WINDOWPLACEMENT, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows_sys::core::BOOL;
 
 /// What a look found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,12 +45,8 @@ pub(crate) fn look(window: &winit::window::Window) -> Found {
     }
     // SAFETY: plain queries on a live top-level window.
     unsafe {
-        if IsWindowVisible(hwnd) == 0 {
-            return Found::Seen;
-        }
-        if IsIconic(hwnd) != 0 || cloaked(hwnd).is_some_and(|c| c & DWM_CLOAKED_SHELL != 0) {
-            return Found::Covered;
-        }
+        if IsWindowVisible(hwnd) == 0 { return Found::Seen; }
+        if IsIconic(hwnd) != 0 || cloaked(hwnd).is_some_and(|c| c & DWM_CLOAKED_SHELL != 0) { return Found::Covered; }
     }
     walk(hwnd)
 }
@@ -80,13 +71,7 @@ fn desktop() -> Desktop {
         }
         let same = desktop_name(input).is_some_and(|name| ours == Some(name));
         CloseDesktop(input);
-        if same {
-            Desktop::Shown
-        } else if ours.as_deref() == Some(DEFAULT) {
-            Desktop::Locked
-        } else {
-            Desktop::Other
-        }
+        if same { Desktop::Shown } else if ours.as_deref() == Some(DEFAULT) { Desktop::Locked } else { Desktop::Other }
     }
 }
 
@@ -94,24 +79,12 @@ fn desktop() -> Desktop {
 const DEFAULT: &[u16] = &[0x44, 0x65, 0x66, 0x61, 0x75, 0x6C, 0x74];
 
 fn desktop_name(desktop: HDESK) -> Option<Vec<u16>> {
-    if desktop.is_null() {
-        return None;
-    }
+    if desktop.is_null() { return None; }
     let mut name = [0u16; 256];
     let mut needed = 0u32;
     // SAFETY: `name` holds 512 bytes, as passed.
-    let ok = unsafe {
-        GetUserObjectInformationW(
-            desktop,
-            UOI_NAME,
-            name.as_mut_ptr().cast(),
-            std::mem::size_of_val(&name) as u32,
-            &mut needed,
-        )
-    };
-    if ok == 0 {
-        return None;
-    }
+    let ok = unsafe { GetUserObjectInformationW(desktop, UOI_NAME, name.as_mut_ptr().cast(), std::mem::size_of_val(&name) as u32, &mut needed) };
+    if ok == 0 { return None; }
     Some(name.iter().copied().take_while(|&c| c != 0).collect())
 }
 
@@ -169,42 +142,26 @@ fn walk(target: HWND) -> Found {
 fn opaque_rect(hwnd: HWND) -> Option<RECT> {
     // SAFETY: plain queries on a window `EnumWindows` handed over.
     unsafe {
-        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
-            return None;
-        }
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 { return None; }
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         // Clicks fall through it.
-        if ex & WS_EX_TRANSPARENT != 0 {
-            return None;
-        }
+        if ex & WS_EX_TRANSPARENT != 0 { return None; }
         // Floating windows can be larger than what they draw; the taskbar isn't.
-        if (ex & WS_EX_TOOLWINDOW != 0 || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP != 0) && !taskbar(hwnd) {
-            return None;
-        }
+        if (ex & WS_EX_TOOLWINDOW != 0 || GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP != 0) && !taskbar(hwnd) { return None; }
         if ex & WS_EX_LAYERED != 0 {
             let (mut key, mut alpha, mut flags) = (0u32, 0u8, 0u32);
             // Fails for a window drawn with UpdateLayeredWindow: per-pixel alpha.
-            if GetLayeredWindowAttributes(hwnd, &mut key, &mut alpha, &mut flags) == 0 {
-                return None;
-            }
-            if flags & LWA_COLORKEY != 0 || (flags & LWA_ALPHA != 0 && alpha < 255) {
-                return None;
-            }
+            if GetLayeredWindowAttributes(hwnd, &mut key, &mut alpha, &mut flags) == 0 { return None; }
+            if flags & LWA_COLORKEY != 0 || (flags & LWA_ALPHA != 0 && alpha < 255) { return None; }
         }
         let rgn = CreateRectRgn(0, 0, 0, 0);
         let shape = GetWindowRgn(hwnd, rgn);
         DeleteObject(rgn);
-        if shape == COMPLEXREGION {
-            return None;
-        }
+        if shape == COMPLEXREGION { return None; }
         // Shown to no one: on another virtual desktop, or a shell window kept for later.
-        if cloaked(hwnd).is_some_and(|c| c != 0) {
-            return None;
-        }
+        if cloaked(hwnd).is_some_and(|c| c != 0) { return None; }
         let mut r = bounds(hwnd)?;
-        if r.right <= r.left || r.bottom <= r.top {
-            return None;
-        }
+        if r.right <= r.left || r.bottom <= r.top { return None; }
         let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
         placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
         if GetWindowPlacement(hwnd, &mut placement) != 0 && placement.showCmd == SW_MAXIMIZE as u32 {
@@ -212,12 +169,7 @@ fn opaque_rect(hwnd: HWND) -> Option<RECT> {
             info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
             if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) != 0 {
                 let w = info.rcWork;
-                r = RECT {
-                    left: r.left.max(w.left),
-                    top: r.top.max(w.top),
-                    right: r.right.min(w.right),
-                    bottom: r.bottom.min(w.bottom),
-                };
+                r = RECT { left: r.left.max(w.left), top: r.top.max(w.top), right: r.right.min(w.right), bottom: r.bottom.min(w.bottom) };
             }
         }
         Some(r)
@@ -228,14 +180,7 @@ fn opaque_rect(hwnd: HWND) -> Option<RECT> {
 fn bounds(hwnd: HWND) -> Option<RECT> {
     let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: `r` is a RECT, as the attribute's size says.
-    let hr = unsafe {
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
-            (&raw mut r).cast(),
-            std::mem::size_of::<RECT>() as u32,
-        )
-    };
+    let hr = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut r).cast(), std::mem::size_of::<RECT>() as u32) };
     (hr >= 0).then_some(r)
 }
 

@@ -107,7 +107,12 @@ fn on_secondary_press_reaches_text_input_text_area_and_text_field_instead_of_fie
                         .key("ti-inert"),
                 ),
             )
-            .child(TextInput::new(&s.plain).on_edit(|s: &mut State| &mut s.plain).build(&k).key("plain"))
+            .child(
+                TextInput::new(&s.plain)
+                    .on_edit(|s: &mut State| &mut s.plain)
+                    .build(&k)
+                    .key("plain"),
+            )
     }
 
     let mut rt = Runtime::new(
@@ -215,7 +220,12 @@ fn on_input_paste_forwards_text_files_and_disabled_skip_across_kit_fields() {
         field: fn(&mut State) -> &mut TextEdit,
     ) -> impl Fn(&mut State, &ClipboardContent, &mut Tx) -> bool + 'static {
         move |s: &mut State, content: &ClipboardContent, _: &mut Tx| {
-            s.seen.push((name, content.text().to_owned(), content.files().to_vec(), content.html().map(str::to_owned)));
+            s.seen.push((
+                name,
+                content.text().to_owned(),
+                content.files().to_vec(),
+                content.html().map(str::to_owned),
+            ));
             if s.consume {
                 if !content.files().is_empty() {
                     field(s).insert(&format!("[files:{}]", content.files().len()));
@@ -258,7 +268,13 @@ fn on_input_paste_forwards_text_files_and_disabled_skip_across_kit_fields() {
                     .build(&k)
                     .key("tf"),
             )
-            .child(TextArea::new(&s.plain).label("Plain").on_edit(|s: &mut State| &mut s.plain).build(&k).key("plain"))
+            .child(
+                TextArea::new(&s.plain)
+                    .label("Plain")
+                    .on_edit(|s: &mut State| &mut s.plain)
+                    .build(&k)
+                    .key("plain"),
+            )
             .child(
                 TextInput::new(&s.dis_ti)
                     .label("Disabled input")
@@ -391,16 +407,7 @@ fn on_input_paste_forwards_text_files_and_disabled_skip_across_kit_fields() {
     ] {
         rt.update(|s, tx| {
             tx.blur();
-            for f in [
-                &mut s.ti,
-                &mut s.ta,
-                &mut s.tf,
-                &mut s.plain,
-                &mut s.dis_ti,
-                &mut s.dis_ta,
-                &mut s.dis_tf,
-                &mut s.inert_ta,
-            ] {
+            for f in [&mut s.ti, &mut s.ta, &mut s.tf, &mut s.plain, &mut s.dis_ti, &mut s.dis_ta, &mut s.dis_tf, &mut s.inert_ta] {
                 f.focused = false;
             }
         });
@@ -465,7 +472,12 @@ fn text_field_on_submit_fires_on_return_and_skips_when_disabled() {
     let mut single = TextEdit::new("hello");
     single.focused = true;
     let mut rt = Runtime::new(
-        State { single, multi: TextEdit::new("line 1"), disabled: TextEdit::new("locked"), submitted: Vec::new() },
+        State {
+            single,
+            multi: TextEdit::new("line 1"),
+            disabled: TextEdit::new("locked"),
+            submitted: Vec::new(),
+        },
         view,
         (360.0, 260.0),
         Env::new(true, 1.0),
@@ -485,11 +497,8 @@ fn text_field_on_submit_fires_on_return_and_skips_when_disabled() {
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Enter, mods: Mods { shift: true, ..Mods::default() } });
     rt.frame(0.0);
-    assert_eq!(
-        rt.state.multi.text,
-        "line 1
-"
-    );
+    assert_eq!(rt.state.multi.text, "line 1
+");
     assert_eq!(rt.state.submitted, ["single"]);
 
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
@@ -526,7 +535,9 @@ fn text_area_forwards_pill_image_and_line_fills() {
                 TextArea::new(edit)
                     .width(Some(280.0))
                     .pill_style(|_| {
-                        rune::PillStyle::new().ring(rune::Color { r: 0.2, g: 0.5, b: 0.9, a: 1.0 }, 1.0).radius(999.0)
+                        rune::PillStyle::new()
+                            .ring(rune::Color { r: 0.2, g: 0.5, b: 0.9, a: 1.0 }, 1.0)
+                            .radius(999.0)
                     })
                     .pill_image(move |id| (id == "app:gmail").then(|| px.clone()))
                     .line_fill(rune::LineFill::new(*cs, *ce).bg(rune::Color { r: 0.2, g: 0.3, b: 0.5, a: 1.0 }))
@@ -540,9 +551,7 @@ fn text_area_forwards_pill_image_and_line_fills() {
     rt.set_srgb_blend(false);
     rt.frame(0.0);
     assert!(rt.instances.iter().any(|q| q.params[1] == rune::render::KIND_IMAGE));
-    assert!(
-        rt.instances.iter().any(|q| q.params[1] == rune::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5)
-    );
+    assert!(rt.instances.iter().any(|q| q.params[1] == rune::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5));
     assert!(rt.instances.iter().any(|q| {
         q.params[1] == rune::render::KIND_RECT
             && (q.fill[0] - 0.2).abs() < 0.03
@@ -578,11 +587,7 @@ fn text_area_forwards_pill_inline_image() {
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    let img = rt
-        .instances
-        .iter()
-        .find(|q| q.params[1] == rune::render::KIND_IMAGE)
-        .expect("TextArea forwards pill_inline_image");
+    let img = rt.instances.iter().find(|q| q.params[1] == rune::render::KIND_IMAGE).expect("TextArea forwards pill_inline_image");
     assert!((img.rect[2] - 20.0).abs() <= 1.0 && (img.rect[3] - 20.0).abs() <= 1.0, "img rect={:?}", img.rect);
 }
 
@@ -659,7 +664,13 @@ fn on_input_copy_and_pill_copy_text_forward_across_kit_fields() {
 
     let board = rune::clipboard::memory();
     let mut rt = Runtime::new(
-        State { ti: with_mention(), ta: with_mention(), tf: with_mention(), dis_ti: with_mention(), seen: Vec::new() },
+        State {
+            ti: with_mention(),
+            ta: with_mention(),
+            tf: with_mention(),
+            dis_ti: with_mention(),
+            seen: Vec::new(),
+        },
         view,
         (300.0, 320.0),
         Env::new(true, 1.0),
@@ -677,20 +688,14 @@ fn on_input_copy_and_pill_copy_text_forward_across_kit_fields() {
     assert_eq!(board.content().unwrap().text(), "Hi https://example.com/ada");
 
     // TextArea: on_input_copy returns Some(custom).
-    rt.update(|s, _| {
-        s.ti.focused = false;
-        s.ta.focused = true;
-    });
+    rt.update(|s, _| { s.ti.focused = false; s.ta.focused = true; });
     rt.frame(0.0);
     rt.key(cmd_c.clone());
     rt.frame(0.0);
     assert_eq!(board.content().unwrap().text(), "ta-custom");
 
     // TextField: on_input_copy returns None -> falls back to pill_copy_text payload.
-    rt.update(|s, _| {
-        s.ta.focused = false;
-        s.tf.focused = true;
-    });
+    rt.update(|s, _| { s.ta.focused = false; s.tf.focused = true; });
     rt.frame(0.0);
     rt.key(cmd_c.clone());
     rt.frame(0.0);
@@ -797,17 +802,9 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
                     .width(Some(260.0))
                     .disabled(true)
                     .on_edit(|s: &mut State| &mut s.dis_ti)
-                    .on_pill_press(|s: &mut State, id, _, _| {
-                        s.pill_presses.push(("dis_ti", id.to_owned()));
-                        true
-                    })
-                    .on_pill_secondary(|s: &mut State, id, _, _| {
-                        s.pill_secondaries.push(("dis_ti", id.to_owned()));
-                        true
-                    })
-                    .on_input_selection(|s: &mut State, _| {
-                        s.sel_moves.push(("dis_ti", s.dis_ti.anchor, s.dis_ti.focus))
-                    })
+                    .on_pill_press(|s: &mut State, id, _, _| { s.pill_presses.push(("dis_ti", id.to_owned())); true })
+                    .on_pill_secondary(|s: &mut State, id, _, _| { s.pill_secondaries.push(("dis_ti", id.to_owned())); true })
+                    .on_input_selection(|s: &mut State, _| s.sel_moves.push(("dis_ti", s.dis_ti.anchor, s.dis_ti.focus)))
                     .build(&k)
                     .key("dis_ti"),
             )
@@ -817,17 +814,9 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
                     .rows(1)
                     .disabled(true)
                     .on_edit(|s: &mut State| &mut s.dis_ta)
-                    .on_pill_press(|s: &mut State, id, _, _| {
-                        s.pill_presses.push(("dis_ta", id.to_owned()));
-                        true
-                    })
-                    .on_pill_secondary(|s: &mut State, id, _, _| {
-                        s.pill_secondaries.push(("dis_ta", id.to_owned()));
-                        true
-                    })
-                    .on_input_selection(|s: &mut State, _| {
-                        s.sel_moves.push(("dis_ta", s.dis_ta.anchor, s.dis_ta.focus))
-                    })
+                    .on_pill_press(|s: &mut State, id, _, _| { s.pill_presses.push(("dis_ta", id.to_owned())); true })
+                    .on_pill_secondary(|s: &mut State, id, _, _| { s.pill_secondaries.push(("dis_ta", id.to_owned())); true })
+                    .on_input_selection(|s: &mut State, _| s.sel_moves.push(("dis_ta", s.dis_ta.anchor, s.dis_ta.focus)))
                     .build(&k)
                     .key("dis_ta"),
             )
@@ -835,17 +824,9 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
                 TextField::new("Off", &s.dis_tf)
                     .disabled(true)
                     .on_edit(|s: &mut State| &mut s.dis_tf)
-                    .on_pill_press(|s: &mut State, id, _, _| {
-                        s.pill_presses.push(("dis_tf", id.to_owned()));
-                        true
-                    })
-                    .on_pill_secondary(|s: &mut State, id, _, _| {
-                        s.pill_secondaries.push(("dis_tf", id.to_owned()));
-                        true
-                    })
-                    .on_input_selection(|s: &mut State, _| {
-                        s.sel_moves.push(("dis_tf", s.dis_tf.anchor, s.dis_tf.focus))
-                    })
+                    .on_pill_press(|s: &mut State, id, _, _| { s.pill_presses.push(("dis_tf", id.to_owned())); true })
+                    .on_pill_secondary(|s: &mut State, id, _, _| { s.pill_secondaries.push(("dis_tf", id.to_owned())); true })
+                    .on_input_selection(|s: &mut State, _| s.sel_moves.push(("dis_tf", s.dis_tf.anchor, s.dis_tf.focus)))
                     .build(&k)
                     .key("dis_tf"),
             )
@@ -854,17 +835,9 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
                     TextInput::new(&s.inert_ti)
                         .width(Some(260.0))
                         .on_edit(|s: &mut State| &mut s.inert_ti)
-                        .on_pill_press(|s: &mut State, id, _, _| {
-                            s.pill_presses.push(("inert_ti", id.to_owned()));
-                            true
-                        })
-                        .on_pill_secondary(|s: &mut State, id, _, _| {
-                            s.pill_secondaries.push(("inert_ti", id.to_owned()));
-                            true
-                        })
-                        .on_input_selection(|s: &mut State, _| {
-                            s.sel_moves.push(("inert_ti", s.inert_ti.anchor, s.inert_ti.focus))
-                        })
+                        .on_pill_press(|s: &mut State, id, _, _| { s.pill_presses.push(("inert_ti", id.to_owned())); true })
+                        .on_pill_secondary(|s: &mut State, id, _, _| { s.pill_secondaries.push(("inert_ti", id.to_owned())); true })
+                        .on_input_selection(|s: &mut State, _| s.sel_moves.push(("inert_ti", s.inert_ti.anchor, s.inert_ti.focus)))
                         .build(&k)
                         .key("inert_ti"),
                 ),
@@ -891,9 +864,11 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
     rt.frame(0.0);
 
     // 1. Primary and secondary clicks on the leading pill in TextInput, TextArea, TextField.
-    for (suffix, tag, id) in
-        [("ti/value/input", "ti", "id:ti"), ("ta/input", "ta", "id:ta"), ("tf/wrapper/input", "tf", "id:tf")]
-    {
+    for (suffix, tag, id) in [
+        ("ti/value/input", "ti", "id:ti"),
+        ("ta/input", "ta", "id:ta"),
+        ("tf/wrapper/input", "tf", "id:tf"),
+    ] {
         let r = find_path_rect(&rt, suffix);
         let (px, py) = (r[0] + 18.0, r[1] + 10.0);
         rt.pointer_move(px, py);
@@ -926,19 +901,13 @@ fn on_pill_press_on_pill_secondary_and_on_input_selection_forward_and_skip_disab
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.sel_moves.last().map(|&(k, _, f)| (k, f > 0)), Some(("ti", true)));
 
-    rt.update(|s, _| {
-        s.ti.focused = false;
-        s.ta.focused = true;
-    });
+    rt.update(|s, _| { s.ti.focused = false; s.ta.focused = true; });
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Right));
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.sel_moves.last().map(|&(k, _, f)| (k, f > 0)), Some(("ta", true)));
 
-    rt.update(|s, _| {
-        s.ta.focused = false;
-        s.tf.focused = true;
-    });
+    rt.update(|s, _| { s.ta.focused = false; s.tf.focused = true; });
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent::from(Key::Right));
     rt.frame(1.0 / 60.0);
@@ -972,26 +941,9 @@ fn disabled_kit_text_fields_never_open_field_menu_and_fall_through_to_ancestor()
                 col()
                     .disabled(true)
                     .gap(8.0)
-                    .child(
-                        TextInput::new(&s.under_dis_ti)
-                            .label("Ancestor disabled input")
-                            .on_edit(|s: &mut State| &mut s.under_dis_ti)
-                            .build(&k)
-                            .key("anc-ti"),
-                    )
-                    .child(
-                        TextArea::new(&s.under_dis_ta)
-                            .label("Ancestor disabled area")
-                            .on_edit(|s: &mut State| &mut s.under_dis_ta)
-                            .build(&k)
-                            .key("anc-ta"),
-                    )
-                    .child(
-                        TextField::new("Locked", &s.under_dis_tf)
-                            .on_edit(|s: &mut State| &mut s.under_dis_tf)
-                            .build(&k)
-                            .key("anc-tf"),
-                    ),
+                    .child(TextInput::new(&s.under_dis_ti).label("Ancestor disabled input").on_edit(|s: &mut State| &mut s.under_dis_ti).build(&k).key("anc-ti"))
+                    .child(TextArea::new(&s.under_dis_ta).label("Ancestor disabled area").on_edit(|s: &mut State| &mut s.under_dis_ta).build(&k).key("anc-ta"))
+                    .child(TextField::new("Locked", &s.under_dis_tf).on_edit(|s: &mut State| &mut s.under_dis_tf).build(&k).key("anc-tf")),
             )
     }
 

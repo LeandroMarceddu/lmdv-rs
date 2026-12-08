@@ -30,11 +30,7 @@ pub(super) fn link_host(url: &str) -> Option<String> {
     })?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = if host.starts_with('[') {
-        host.split_inclusive(']').next().unwrap_or(host)
-    } else {
-        host.split(':').next().unwrap_or(host)
-    };
+    let host = if host.starts_with('[') { host.split_inclusive(']').next().unwrap_or(host) } else { host.split(':').next().unwrap_or(host) };
     (!host.is_empty()).then(|| host.to_ascii_lowercase())
 }
 
@@ -59,7 +55,7 @@ impl Markdown {
     }
 }
 
-impl Renderer {
+impl Renderer<'_> {
     /// `e`, the text of `inl`, with an icon before each of its links to a web page.
     pub(super) fn link_icons(&self, mut e: El, inl: &Inline) -> El {
         let Some([size, gap]) = self.s.link_icon else { return e };

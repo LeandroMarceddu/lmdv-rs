@@ -10,11 +10,7 @@ struct S {
 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let grow = el()
-        .key("grow")
-        .h(40.0)
-        .w(if s.wide { 200.0 } else { 100.0 })
-        .motion(Spring::new(0.3, 0.0))
+    let grow = el().key("grow").h(40.0).w(if s.wide { 200.0 } else { 100.0 }).motion(Spring::new(0.3, 0.0))
         .opacity(if s.dim { 0.2 } else { 1.0 });
     row().w_full().h_full().child(grow).child(text(s.label).key("label"))
 }

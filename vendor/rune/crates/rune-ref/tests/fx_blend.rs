@@ -18,7 +18,13 @@ fn render(
     fx.prepare_with_slots(
         &gpu.device,
         &gpu.queue,
-        &FxFrame { viewport: [96, 96], scale: 1.0, layers, backdrop, sources: &[] },
+        &FxFrame {
+            viewport: [96, 96],
+            scale: 1.0,
+            layers,
+            backdrop,
+            sources: &[],
+        },
         &[FxSlot::default().blend(mode).backdrop_srgb(srgb)],
     );
     let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -61,7 +67,11 @@ fn soft_glow_coverage_matches_reference_blending_in_both_spaces() {
         (FxBlend::SoftLight, Separable::SoftLight),
     ];
     for srgb in [false, true] {
-        let format = if srgb { wgpu::TextureFormat::Rgba8Unorm } else { wgpu::TextureFormat::Rgba8UnormSrgb };
+        let format = if srgb {
+            wgpu::TextureFormat::Rgba8Unorm
+        } else {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        };
         let mut fx = FxRenderer::new(&gpu.device, format, FxOptions::default());
         fx.set_srgb_blend(srgb);
         let decode = |p: &[u8]| -> [f32; 4] {
@@ -84,16 +94,36 @@ fn soft_glow_coverage_matches_reference_blending_in_both_spaces() {
             .at(0.5)
             .opacity(opacity)];
             // Normal with occlusion=1 yields the same premultiplied source as separable modes.
-            let source = render(&gpu, &mut fx, format, [0.0; 4], &layers, FxBlend::Normal, srgb, None);
-            for (rgb, alpha) in
-                [([0.98, 0.97, 0.95], 1.0), ([0.3, 0.6, 0.8], 1.0), ([0.3, 0.6, 0.8], 0.35), ([0.0; 3], 0.0)]
-            {
+            let source = render(
+                &gpu,
+                &mut fx,
+                format,
+                [0.0; 4],
+                &layers,
+                FxBlend::Normal,
+                srgb,
+                None,
+            );
+            for (rgb, alpha) in [
+                ([0.98, 0.97, 0.95], 1.0),
+                ([0.3, 0.6, 0.8], 1.0),
+                ([0.3, 0.6, 0.8], 0.35),
+                ([0.0; 3], 0.0),
+            ] {
                 let clear = std::array::from_fn(|c| {
-                    if c == 3 { alpha } else { (if srgb { rgb[c] } else { srgb_decode(rgb[c]) }) * alpha }
+                    if c == 3 {
+                        alpha
+                    } else {
+                        (if srgb { rgb[c] } else { srgb_decode(rgb[c]) }) * alpha
+                    }
                 });
                 let backdrop = gpu.device.create_texture(&wgpu::TextureDescriptor {
                     label: None,
-                    size: wgpu::Extent3d { width: 96, height: 96, depth_or_array_layers: 1 },
+                    size: wgpu::Extent3d {
+                        width: 96,
+                        height: 96,
+                        depth_or_array_layers: 1,
+                    },
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
@@ -102,7 +132,16 @@ fn soft_glow_coverage_matches_reference_blending_in_both_spaces() {
                     view_formats: &[],
                 });
                 let backdrop_view = backdrop.create_view(&Default::default());
-                let bytes = render(&gpu, &mut fx, format, clear, &[], FxBlend::Normal, srgb, None);
+                let bytes = render(
+                    &gpu,
+                    &mut fx,
+                    format,
+                    clear,
+                    &[],
+                    FxBlend::Normal,
+                    srgb,
+                    None,
+                );
                 // Upload exactly the quantized pixels used by the destination.
                 gpu.queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
@@ -112,20 +151,43 @@ fn soft_glow_coverage_matches_reference_blending_in_both_spaces() {
                         aspect: wgpu::TextureAspect::All,
                     },
                     &bytes,
-                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(96 * 4), rows_per_image: Some(96) },
-                    wgpu::Extent3d { width: 96, height: 96, depth_or_array_layers: 1 },
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(96 * 4),
+                        rows_per_image: Some(96),
+                    },
+                    wgpu::Extent3d {
+                        width: 96,
+                        height: 96,
+                        depth_or_array_layers: 1,
+                    },
                 );
                 for (mode, oracle) in modes {
-                    let actual = render(&gpu, &mut fx, format, clear, &layers, mode, srgb, Some(&backdrop_view));
+                    let actual = render(
+                        &gpu,
+                        &mut fx,
+                        format,
+                        clear,
+                        &layers,
+                        mode,
+                        srgb,
+                        Some(&backdrop_view),
+                    );
                     let mut partial = 0;
-                    for ((src, dst), got) in
-                        source.chunks_exact(4).zip(bytes.chunks_exact(4)).zip(actual.chunks_exact(4))
+                    for ((src, dst), got) in source
+                        .chunks_exact(4)
+                        .zip(bytes.chunks_exact(4))
+                        .zip(actual.chunks_exact(4))
                     {
                         let src = decode(src);
                         partial += usize::from(src[3] > 0.02 && src[3] < 0.3);
                         let want = composite(oracle, src, decode(dst));
                         for c in 0..4 {
-                            let v = if c < 3 && !srgb { srgb_encode(want[c]) } else { want[c] };
+                            let v = if c < 3 && !srgb {
+                                srgb_encode(want[c])
+                            } else {
+                                want[c]
+                            };
                             let want = (v * 255.0).round().clamp(0.0, 255.0) as u8;
                             assert!(
                                 got[c].abs_diff(want) <= 3,
@@ -134,7 +196,10 @@ fn soft_glow_coverage_matches_reference_blending_in_both_spaces() {
                             );
                         }
                     }
-                    assert!(partial > 100, "exercise soft edges, not just opaque centres");
+                    assert!(
+                        partial > 100,
+                        "exercise soft edges, not just opaque centres"
+                    );
                 }
             }
         }

@@ -31,7 +31,12 @@ impl IntRect {
         x.checked_add(i32::try_from(width).ok()?)?;
         y.checked_add(i32::try_from(height).ok()?)?;
 
-        Some(IntRect { x, y, width: LengthU32::new(width)?, height: LengthU32::new(height)? })
+        Some(IntRect {
+            x,
+            y,
+            width: LengthU32::new(width)?,
+            height: LengthU32::new(height)?,
+        })
     }
 
     /// Creates a new `IntRect`.
@@ -90,7 +95,10 @@ impl IntRect {
 
     /// Checks that the rect is completely includes `other` Rect.
     pub fn contains(&self, other: &Self) -> bool {
-        self.x <= other.x && self.y <= other.y && self.right() >= other.right() && self.bottom() >= other.bottom()
+        self.x <= other.x
+            && self.y <= other.y
+            && self.right() >= other.right()
+            && self.bottom() >= other.bottom()
     }
 
     /// Returns an intersection of two rectangles.
@@ -111,7 +119,12 @@ impl IntRect {
 
     /// Insets the rectangle.
     pub fn inset(&self, dx: i32, dy: i32) -> Option<Self> {
-        IntRect::from_ltrb(self.left() + dx, self.top() + dy, self.right() - dx, self.bottom() - dy)
+        IntRect::from_ltrb(
+            self.left() + dx,
+            self.top() + dy,
+            self.right() - dx,
+            self.bottom() - dy,
+        )
     }
 
     /// Outsets the rectangle.
@@ -230,7 +243,12 @@ impl Rect {
             checked_f32_sub(right.get(), left.get())?;
             checked_f32_sub(bottom.get(), top.get())?;
 
-            Some(Rect { left, top, right, bottom })
+            Some(Rect {
+                left,
+                top,
+                right,
+                bottom,
+            })
         } else {
             None
         }
@@ -362,7 +380,12 @@ impl Rect {
         let min: [f32; 4] = min.0;
         let max: [f32; 4] = max.0;
         if all_finite {
-            Rect::from_ltrb(min[0].min(min[2]), min[1].min(min[3]), max[0].max(max[2]), max[1].max(max[3]))
+            Rect::from_ltrb(
+                min[0].min(min[2]),
+                min[1].min(min[3]),
+                max[0].max(max[2]),
+                max[1].max(max[3]),
+            )
         } else {
             None
         }
@@ -370,7 +393,12 @@ impl Rect {
 
     /// Insets the rectangle by the specified offset.
     pub fn inset(&self, dx: f32, dy: f32) -> Option<Self> {
-        Rect::from_ltrb(self.left() + dx, self.top() + dy, self.right() - dx, self.bottom() - dy)
+        Rect::from_ltrb(
+            self.left() + dx,
+            self.top() + dy,
+            self.right() - dx,
+            self.bottom() - dy,
+        )
     }
 
     /// Outsets the rectangle by the specified offset.
@@ -505,7 +533,12 @@ impl NonZeroRect {
             checked_f32_sub(right.get(), left.get())?;
             checked_f32_sub(bottom.get(), top.get())?;
 
-            Some(Self { left, top, right, bottom })
+            Some(Self {
+                left,
+                top,
+                right,
+                bottom,
+            })
         } else {
             None
         }

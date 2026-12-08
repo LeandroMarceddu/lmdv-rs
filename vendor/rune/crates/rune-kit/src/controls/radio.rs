@@ -2,7 +2,8 @@
 
 use rune::{El, Shadow, TextStyle, Tx, col, el, row, text};
 
-use crate::{Acts, Kit, State};
+use super::{LabelSpec, label_block};
+use crate::{Acts, Kit, State, headless};
 
 /// What a radio group's controls sit on (`@opencode/ui` radio `surface`): the fill of a control
 /// that is neither selected nor invalid.
@@ -46,16 +47,7 @@ impl RadioItem {
         self.description = Some(d.into());
         self
     }
-    pub fn state(mut self, s: State) -> Self {
-        self.state = s;
-        self
-    }
-    pub fn disabled(mut self, d: bool) -> Self {
-        if d {
-            self.state = State::Disabled;
-        }
-        self
-    }
+    state_setters!();
     pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.acts.press(f);
         self
@@ -65,7 +57,7 @@ impl RadioItem {
         self
     }
 
-    pub fn build(self, k: &Kit) -> El {
+    fn into_headless(self, k: &Kit, id: String, key: Option<String>) -> headless::RadioItem {
         let c = &k.c;
         let disabled = self.state == State::Disabled;
         let hover = self.state == State::Hover;
@@ -113,24 +105,37 @@ impl RadioItem {
             control = control.child(k.elevate(indicator, &k.elevation.elements));
         }
         control = k.disabled_dim(control, disabled);
-        let label_color = if disabled { c.text_muted } else { c.text_base };
-        let mut words = col().key("text").shrink().gap(6.0).child(
-            text(self.label.clone()).key("label").font(TextStyle { line_height: 20.0, ..k.ty.ui }).color(label_color),
-        );
-        if let Some(d) = &self.description {
-            let color = if disabled { c.text_faint } else { c.text_muted };
-            words = words.child(text(d.clone()).key("description").font(k.ty.small.lh(11.0)).color(color).wrap());
-        }
-        // Checked follows `focus_selected`; the label and description say what the words do.
-        let root = row()
-            .role("radio")
-            .label(self.label)
-            .description(self.description.unwrap_or_default())
+        let mut root = row()
             .gap(8.0)
             .items_start()
-            .child(el().key("stack").size(16.0, 20.0).child(control).a11y_hidden())
-            .child(words.a11y_hidden());
-        self.acts.apply(root.focusable(!disabled).focus_selected(self.checked).disabled(disabled), !disabled)
+            .child(el().key("stack").size(16.0, k.text_size(20.0)).child(control).a11y_hidden());
+        if let Some(key) = key {
+            root = root.key(key);
+        }
+        let (root, words) = label_block(
+            root,
+            "text",
+            6.0,
+            LabelSpec {
+                label: Some((&self.label, TextStyle { line_height: k.text_size(20.0), ..k.ty.ui }, if disabled { c.text_muted } else { c.text_base })),
+                hide_label: false,
+                desc: self.description.as_deref().map(|d| (d, k.ty.small.lh(k.text_size(11.0)), if disabled { c.text_faint } else { c.text_muted })),
+            },
+        );
+        let root = root.child(words);
+        let mut item = headless::RadioItem::new(id, self.label)
+            .checked(self.checked)
+            .disabled(disabled)
+            .visual(root)
+            .with_acts(self.acts);
+        if let Some(d) = self.description {
+            item = item.description(d);
+        }
+        item
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        self.into_headless(k, String::new(), None).build()
     }
 }
 
@@ -145,14 +150,7 @@ pub struct RadioGroup {
 
 impl RadioGroup {
     pub fn new() -> RadioGroup {
-        RadioGroup {
-            label: None,
-            description: None,
-            items: Vec::new(),
-            disabled: false,
-            invalid: false,
-            surface: RadioSurface::Base,
-        }
+        RadioGroup { label: None, description: None, items: Vec::new(), disabled: false, invalid: false, surface: RadioSurface::Base }
     }
     pub fn label(mut self, l: impl Into<String>) -> Self {
         self.label = Some(l.into());
@@ -182,29 +180,39 @@ impl RadioGroup {
 
     pub fn build(self, k: &Kit) -> El {
         let c = &k.c;
-        let mut root = col().role("radiogroup").focus_group().gap(8.0);
+        let mut root = col().gap(8.0);
         // The group's name and description say its label and the line under it.
         if let Some(l) = &self.label {
-            root = root
-                .label(l.clone())
-                .child(text(l.clone()).key("label").font(k.ty.small.lh(11.0)).color(c.text_faint).a11y_hidden());
-        }
-        if let Some(d) = &self.description {
-            root = root.description(d.clone()).child(
-                text(d.clone()).key("description").font(k.ty.small.lh(13.2)).color(c.text_faint).wrap().a11y_hidden(),
+            root = root.child(
+                text(l.clone()).key("label").font(k.ty.small.lh(k.text_size(11.0))).color(c.text_faint).a11y_hidden(),
             );
         }
-        let mut items = col().key("items").gap(12.0);
-        let n = self.items.len();
-        for (i, mut item) in self.items.into_iter().enumerate() {
+        if let Some(d) = &self.description {
+            root = root.child(
+                text(d.clone()).key("description").font(k.ty.small.lh(k.text_size(13.2))).color(c.text_faint).wrap().a11y_hidden(),
+            );
+        }
+        let items = self.items.into_iter().enumerate().map(|(i, mut item)| {
             if self.disabled {
                 item = item.disabled(true);
             }
             item.invalid = self.invalid;
             item.surface = self.surface;
-            items = items.child(item.build(k).key(format!("item{i}")).position_in_set(i + 1, n));
+            let key = format!("item{i}");
+            item.into_headless(k, key.clone(), Some(key))
+        });
+        let mut group = headless::RadioGroup::new("")
+            .disabled(self.disabled)
+            .container(root)
+            .items_container(col().key("items").gap(12.0))
+            .items(items);
+        if let Some(l) = self.label {
+            group = group.label(l);
         }
-        root.child(items).disabled(self.disabled)
+        if let Some(d) = self.description {
+            group = group.description(d);
+        }
+        group.build()
     }
 }
 
@@ -213,3 +221,7 @@ impl Default for RadioGroup {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "radio_tests.rs"]
+mod tests;

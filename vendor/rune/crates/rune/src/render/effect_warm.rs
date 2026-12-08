@@ -30,14 +30,14 @@ use crate::machine::Effects;
 
 pub use set::PrewarmEffects;
 
-#[cfg(not(target_arch = "wasm32"))]
-use super::{Blend, dxbc, layer_blur, layers};
 use super::{Renderer, backdrop_blur, breaker};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{Blend, dxbc, layer_blur};
 
 /// Warmed pipelines for isolated layers (`breaker::Feature::Isolation`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) struct WarmedIsolation {
-    /// Uber pipeline targeting `layers::FORMAT` (`Rgba16Float`).
+    /// Uber pipeline targeting `Renderer::layer_format()`.
     pub(super) target: wgpu::RenderPipeline,
     /// Layer composite pipelines using the `"vs"` vertex entry; empty when `vertex_entry == "vs"`
     /// because the renderer clones its main / `extra` pipelines instead of compiling duplicates.
@@ -71,38 +71,20 @@ impl WarmedEffects {
     /// Takes in what the worker handed over for one more effect.
     fn merge(&mut self, part: WarmedEffects) {
         self.reported |= part.reported;
-        if part.isolation.is_some() {
-            self.isolation = part.isolation;
-        }
-        if part.plus_lighter.is_some() {
-            self.plus_lighter = part.plus_lighter;
-        }
-        if part.layer_blur.is_some() {
-            self.layer_blur = part.layer_blur;
-        }
-        if part.backdrop_blur.is_some() {
-            self.backdrop_blur = part.backdrop_blur;
-        }
+        if part.isolation.is_some() { self.isolation = part.isolation; }
+        if part.plus_lighter.is_some() { self.plus_lighter = part.plus_lighter; }
+        if part.layer_blur.is_some() { self.layer_blur = part.layer_blur; }
+        if part.backdrop_blur.is_some() { self.backdrop_blur = part.backdrop_blur; }
         #[cfg(test)]
-        if part.refused.is_some() {
-            self.refused = part.refused;
-        }
+        if part.refused.is_some() { self.refused = part.refused; }
     }
 
     /// Drops what the renderer built itself meanwhile.
     fn prune(&mut self, built: PrewarmEffects) {
-        if built.contains(PrewarmEffects::ISOLATION) {
-            self.isolation = None;
-        }
-        if built.contains(PrewarmEffects::PLUS_LIGHTER) {
-            self.plus_lighter = None;
-        }
-        if built.contains(PrewarmEffects::LAYER_BLUR) {
-            self.layer_blur = None;
-        }
-        if built.contains(PrewarmEffects::BACKDROP_BLUR) {
-            self.backdrop_blur = None;
-        }
+        if built.contains(PrewarmEffects::ISOLATION) { self.isolation = None; }
+        if built.contains(PrewarmEffects::PLUS_LIGHTER) { self.plus_lighter = None; }
+        if built.contains(PrewarmEffects::LAYER_BLUR) { self.layer_blur = None; }
+        if built.contains(PrewarmEffects::BACKDROP_BLUR) { self.backdrop_blur = None; }
     }
 }
 
@@ -126,7 +108,11 @@ pub(super) enum State<W = WarmedEffects, H = JoinHandle<()>> {
     Idle,
     /// One background worker waits for the window to rest, then compiles the named, unbuilt
     /// effect pipelines for the current shader, handing each over as it is built.
-    Warming { cancel: Arc<AtomicBool>, receiver: mpsc::Receiver<W>, thread: H },
+    Warming {
+        cancel: Arc<AtomicBool>,
+        receiver: mpsc::Receiver<W>,
+        thread: H,
+    },
     /// Worker finished; unharvested pipelines sit here until their feature is first used.
     Ready(W),
     /// All warmed pipelines were harvested (or warming was not needed / abandoned for this shader).
@@ -139,7 +125,11 @@ pub(super) enum Event<W = WarmedEffects, H = JoinHandle<()>> {
     /// The first frame (or first frame after a shader swap) finished.
     FirstFrameFinished { has_work: bool },
     /// The background worker thread started.
-    WorkerSpawned { cancel: Arc<AtomicBool>, receiver: mpsc::Receiver<W>, thread: H },
+    WorkerSpawned {
+        cancel: Arc<AtomicBool>,
+        receiver: mpsc::Receiver<W>,
+        thread: H,
+    },
     /// Spawning the background worker failed.
     SpawnFailed,
     /// The background worker ended: everything it handed over (or nothing).
@@ -233,7 +223,9 @@ struct WarmJob {
     layout: wgpu::PipelineLayout,
     bind_layout: wgpu::BindGroupLayout,
     shader: dxbc::Shaders,
+    uber_key: super::pipelines::cache::UberKey,
     format: wgpu::TextureFormat,
+    layer_format: wgpu::TextureFormat,
     vertex_entry: &'static str,
     /// The named effects still unbuilt when the worker starts.
     plan: PrewarmEffects,
@@ -281,6 +273,10 @@ pub(super) struct EffectWarm {
     /// (for a frame that meets the worker mid-build).
     #[cfg(test)]
     pub(super) on_build: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Test-only hook invoked on the frame's thread as it begins to wait for an effect the
+    /// worker is in the middle of.
+    #[cfg(test)]
+    pub(super) on_wait: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -298,6 +294,8 @@ impl Default for EffectWarm {
             on_step: None,
             #[cfg(test)]
             on_build: None,
+            #[cfg(test)]
+            on_wait: None,
         }
     }
 }
@@ -362,9 +360,7 @@ impl EffectWarm {
     }
 
     pub(super) fn set_wanted(&mut self, wanted: PrewarmEffects) {
-        if self.wanted == wanted {
-            return;
-        }
+        if self.wanted == wanted { return; }
         self.wanted = wanted;
         // Cancel any in-flight worker and drop unharvested pipelines without blocking the UI
         // thread; the next finished frame plans again from the new set.
@@ -397,9 +393,7 @@ impl EffectWarm {
                 Err(mpsc::TryRecvError::Disconnected) => break true,
             }
         };
-        if ended {
-            self.worker_ended();
-        }
+        if ended { self.worker_ended(); }
     }
 
     /// The warmed pipelines a frame that needs `effect` now may take it from, if the worker
@@ -414,9 +408,9 @@ impl EffectWarm {
         if let State::Warming { receiver, thread, .. } = &self.state
             && !self.partial.reported.contains(effect)
         {
-            if !self.link.as_ref().is_some_and(|link| link.begun_or_claim(effect)) {
-                return None;
-            }
+            if !self.link.as_ref().is_some_and(|link| link.begun_or_claim(effect)) { return None; }
+            #[cfg(test)]
+            if let Some(hook) = &self.on_wait { hook(); }
             let ended = {
                 let _lift = pace::lift(thread);
                 loop {
@@ -424,14 +418,10 @@ impl EffectWarm {
                         Ok(part) => self.partial.merge(part),
                         Err(_) => break true,
                     }
-                    if self.partial.reported.contains(effect) {
-                        break false;
-                    }
+                    if self.partial.reported.contains(effect) { break false; }
                 }
             };
-            if ended {
-                self.worker_ended();
-            }
+            if ended { self.worker_ended(); }
         }
         match &mut self.state {
             State::Warming { .. } => Some(&mut self.partial),
@@ -508,31 +498,56 @@ fn build_isolation(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &dxbc::Shaders,
+    uber_key: super::pipelines::cache::UberKey,
     format: wgpu::TextureFormat,
+    layer_format: wgpu::TextureFormat,
     vertex_entry: &'static str,
     #[cfg(test)] refuse: Option<breaker::Feature>,
 ) -> Result<WarmedIsolation, String> {
+    use super::pipelines::cache;
     #[cfg(test)]
-    let target_format =
-        if refuse == Some(breaker::Feature::Isolation) { wgpu::TextureFormat::Rgba8Snorm } else { layers::FORMAT };
+    let refused = refuse == Some(breaker::Feature::Isolation);
     #[cfg(not(test))]
-    let target_format = layers::FORMAT;
-    checked_build(device, || {
-        let target = Renderer::pipeline(device, layout, shader, target_format, vertex_entry, Blend::SourceOver);
+    let refused = false;
+    let target_format = if refused { wgpu::TextureFormat::Rgba8Snorm } else { layer_format };
+    let device_cache = (!refused).then(|| cache::for_device(device)).flatten();
+    let target_key = cache::UberPipelineKey { uber: uber_key, format: target_format, vertex_entry, blend: Blend::SourceOver };
+    let built = checked_build(device, || {
+        let target = device_cache
+            .as_ref()
+            .and_then(|c| c.get_uber_pipeline(target_key))
+            .unwrap_or_else(|| Renderer::pipeline(device, layout, shader, target_format, vertex_entry, Blend::SourceOver));
         let composites = if vertex_entry == "vs" {
             Vec::new()
         } else {
-            let mut list = vec![(format, Renderer::pipeline(device, layout, shader, format, "vs", Blend::SourceOver))];
-            if format != layers::FORMAT {
-                list.push((
-                    layers::FORMAT,
-                    Renderer::pipeline(device, layout, shader, target_format, "vs", Blend::SourceOver),
-                ));
+            let main_key = cache::UberPipelineKey { uber: uber_key, format, vertex_entry: "vs", blend: Blend::SourceOver };
+            let main_comp = device_cache
+                .as_ref()
+                .and_then(|c| c.get_uber_pipeline(main_key))
+                .unwrap_or_else(|| Renderer::pipeline(device, layout, shader, format, "vs", Blend::SourceOver));
+            let mut list = vec![(format, main_comp)];
+            if format != layer_format {
+                let layer_key = cache::UberPipelineKey { uber: uber_key, format: target_format, vertex_entry: "vs", blend: Blend::SourceOver };
+                let layer_comp = device_cache
+                    .as_ref()
+                    .and_then(|c| c.get_uber_pipeline(layer_key))
+                    .unwrap_or_else(|| Renderer::pipeline(device, layout, shader, target_format, "vs", Blend::SourceOver));
+                list.push((layer_format, layer_comp));
             }
             list
         };
         WarmedIsolation { target, composites }
-    })
+    })?;
+    if let Some(c) = &device_cache {
+        c.put_uber_pipeline(target_key, built.target.clone());
+        for (fmt, pipe) in &built.composites {
+            c.put_uber_pipeline(
+                cache::UberPipelineKey { uber: uber_key, format: *fmt, vertex_entry: "vs", blend: Blend::SourceOver },
+                pipe.clone(),
+            );
+        }
+    }
+    Ok(built)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -540,55 +555,85 @@ fn build_plus_lighter(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &dxbc::Shaders,
+    uber_key: super::pipelines::cache::UberKey,
+    layer_format: wgpu::TextureFormat,
     vertex_entry: &'static str,
     #[cfg(test)] refuse: Option<breaker::Feature>,
 ) -> Result<(wgpu::RenderPipeline, wgpu::RenderPipeline), String> {
+    use super::pipelines::cache;
     #[cfg(test)]
-    let target_format =
-        if refuse == Some(breaker::Feature::PlusLighter) { wgpu::TextureFormat::Rgba8Snorm } else { layers::FORMAT };
+    let refused = refuse == Some(breaker::Feature::PlusLighter);
     #[cfg(not(test))]
-    let target_format = layers::FORMAT;
-    checked_build(device, || {
-        let primary = Renderer::pipeline(device, layout, shader, target_format, vertex_entry, Blend::PlusLighter);
+    let refused = false;
+    let target_format = if refused { wgpu::TextureFormat::Rgba8Snorm } else { layer_format };
+    let device_cache = (!refused).then(|| cache::for_device(device)).flatten();
+    let primary_key = cache::UberPipelineKey { uber: uber_key, format: target_format, vertex_entry, blend: Blend::PlusLighter };
+    let comp_key = cache::UberPipelineKey { uber: uber_key, format: target_format, vertex_entry: "vs", blend: Blend::PlusLighter };
+    let (primary, composite) = checked_build(device, || {
+        let primary = device_cache
+            .as_ref()
+            .and_then(|c| c.get_uber_pipeline(primary_key))
+            .unwrap_or_else(|| Renderer::pipeline(device, layout, shader, target_format, vertex_entry, Blend::PlusLighter));
         let composite = if vertex_entry == "vs" {
             primary.clone()
         } else {
-            Renderer::pipeline(device, layout, shader, target_format, "vs", Blend::PlusLighter)
+            device_cache
+                .as_ref()
+                .and_then(|c| c.get_uber_pipeline(comp_key))
+                .unwrap_or_else(|| Renderer::pipeline(device, layout, shader, target_format, "vs", Blend::PlusLighter))
         };
         (primary, composite)
-    })
+    })?;
+    if let Some(c) = &device_cache {
+        c.put_uber_pipeline(primary_key, primary.clone());
+        if vertex_entry != "vs" {
+            c.put_uber_pipeline(comp_key, composite.clone());
+        }
+    }
+    Ok((primary, composite))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn build_layer_blur(
     device: &wgpu::Device,
+    layer_format: wgpu::TextureFormat,
     #[cfg(test)] refuse: Option<breaker::Feature>,
 ) -> Result<layer_blur::Pipeline, String> {
+    use super::pipelines::cache;
     #[cfg(test)]
-    let target_format =
-        if refuse == Some(breaker::Feature::LayerBlur) { wgpu::TextureFormat::Rgba8Snorm } else { layers::FORMAT };
+    let refused = refuse == Some(breaker::Feature::LayerBlur);
     #[cfg(not(test))]
-    let target_format = layers::FORMAT;
-    checked_build(device, || layer_blur::Pipeline::new(device, target_format))
+    let refused = false;
+    let target_format = if refused { wgpu::TextureFormat::Rgba8Snorm } else { layer_format };
+    let precompiled = cache::pass_precompiled();
+    let device_cache = (!refused).then(|| cache::for_device(device)).flatten();
+    if let Some(cached) = device_cache.as_ref().and_then(|c| c.get_layer_blur(target_format, precompiled)) {
+        return Ok(cached);
+    }
+    let built = checked_build(device, || layer_blur::Pipeline::new_uncached(device, target_format))?;
+    if let Some(c) = &device_cache {
+        c.put_layer_blur(target_format, precompiled, built.clone());
+    }
+    Ok(built)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn build_backdrop_blur(
     device: &wgpu::Device,
     bind_layout: &wgpu::BindGroupLayout,
+    uber_key: super::pipelines::cache::UberKey,
     format: wgpu::TextureFormat,
+    layer_format: wgpu::TextureFormat,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<backdrop_blur::WarmedBackdropBlur> {
     // A cancelled worker stops between the build's steps, so that a renderer that drops waits
     // for one of them at most; what it built so far is dropped with it.
     checked_build(device, || {
-        let mut blur = backdrop_blur::WarmedBackdropBlur::new(device, bind_layout);
-        if cancelled() {
-            return None;
-        }
+        let mut blur = backdrop_blur::WarmedBackdropBlur::new(device, bind_layout, uber_key, layer_format);
+        if cancelled() { return None; }
         blur.ensure_composite(device, format);
-        if format != layers::FORMAT && !cancelled() {
-            blur.ensure_composite(device, layers::FORMAT);
+        if format != layer_format && !cancelled() {
+            blur.ensure_composite(device, layer_format);
         }
         Some(blur)
     })
@@ -603,7 +648,9 @@ fn run_worker(job: WarmJob) {
         layout,
         bind_layout,
         shader,
+        uber_key,
         format,
+        layer_format,
         vertex_entry,
         plan,
         cancel,
@@ -622,41 +669,22 @@ fn run_worker(job: WarmJob) {
     pace::lower();
     // Nothing is compiled while the window still draws: the launch's frames and whatever the
     // app loads behind them come first.
-    if !pace::rest(&link, &cancel, rest.0, rest.1) {
-        return;
-    }
+    if !pace::rest(&link, &cancel, rest.0, rest.1) { return; }
     let wall_start = crate::time::now();
     let cpu_start = crate::frame::host_clock::thread_cpu();
 
-    for effect in [
-        PrewarmEffects::ISOLATION,
-        PrewarmEffects::PLUS_LIGHTER,
-        PrewarmEffects::LAYER_BLUR,
-        PrewarmEffects::BACKDROP_BLUR,
-    ] {
-        if !plan.contains(effect) {
-            continue;
-        }
-        if cancelled() {
-            break;
-        }
+    for effect in [PrewarmEffects::ISOLATION, PrewarmEffects::PLUS_LIGHTER, PrewarmEffects::LAYER_BLUR, PrewarmEffects::BACKDROP_BLUR] {
+        if !plan.contains(effect) { continue; }
+        if cancelled() { break; }
         // A frame that waited for the effect before lent this thread its priority (`pace::lift`).
         pace::lower();
         #[cfg(test)]
-        if let Some(hook) = &on_step {
-            hook();
-        }
-        if cancelled() {
-            break;
-        }
+        if let Some(hook) = &on_step { hook(); }
+        if cancelled() { break; }
         // A frame that needed the effect first builds it itself.
-        if !link.start(effect) {
-            continue;
-        }
+        if !link.start(effect) { continue; }
         #[cfg(test)]
-        if let Some(hook) = &on_build {
-            hook();
-        }
+        if let Some(hook) = &on_build { hook(); }
         let mut part = WarmedEffects {
             reported: effect,
             #[cfg(test)]
@@ -665,36 +693,24 @@ fn run_worker(job: WarmJob) {
         };
         if effect == PrewarmEffects::ISOLATION {
             part.isolation = Some(build_isolation(
-                &device,
-                &layout,
-                &shader,
-                format,
-                vertex_entry,
-                #[cfg(test)]
-                refuse,
+                &device, &layout, &shader, uber_key, format, layer_format, vertex_entry,
+                #[cfg(test)] refuse,
             ));
         } else if effect == PrewarmEffects::PLUS_LIGHTER {
             part.plus_lighter = Some(build_plus_lighter(
-                &device,
-                &layout,
-                &shader,
-                vertex_entry,
-                #[cfg(test)]
-                refuse,
+                &device, &layout, &shader, uber_key, layer_format, vertex_entry,
+                #[cfg(test)] refuse,
             ));
         } else if effect == PrewarmEffects::LAYER_BLUR {
             part.layer_blur = Some(build_layer_blur(
-                &device,
-                #[cfg(test)]
-                refuse,
+                &device, layer_format,
+                #[cfg(test)] refuse,
             ));
         } else {
-            part.backdrop_blur = build_backdrop_blur(&device, &bind_layout, format, &cancelled);
+            part.backdrop_blur = build_backdrop_blur(&device, &bind_layout, uber_key, format, layer_format, &cancelled);
         }
         // Handed over at once: a frame that waits for this effect waits no longer than its build.
-        if cancelled() || sender.send(part).is_err() {
-            break;
-        }
+        if cancelled() || sender.send(part).is_err() { break; }
     }
     let wall_ms = wall_start.elapsed().as_secs_f64() * 1e3;
     let cpu_ms = cpu_start
@@ -738,7 +754,9 @@ impl Renderer {
             layout: self.layout.clone(),
             bind_layout: self.bind_layout.clone(),
             shader: self.shader.clone(),
+            uber_key: self.uber_key,
             format: self.format,
+            layer_format: self.layer_format(),
             vertex_entry: self.vertex_entry,
             plan,
             cancel: cancel.clone(),
@@ -753,12 +771,14 @@ impl Renderer {
             #[cfg(test)]
             on_build: self.effect_warm.on_build.clone(),
         };
-        let spawned = std::thread::Builder::new().name("rune-effect-warm".into()).spawn(move || {
-            #[cfg(target_vendor = "apple")]
-            objc2::rc::autoreleasepool(|_| run_worker(job));
-            #[cfg(not(target_vendor = "apple"))]
-            run_worker(job);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("rune-effect-warm".into())
+            .spawn(move || {
+                #[cfg(target_vendor = "apple")]
+                objc2::rc::autoreleasepool(|_| run_worker(job));
+                #[cfg(not(target_vendor = "apple"))]
+                run_worker(job);
+            });
         let next = match spawned {
             Ok(thread) => Event::WorkerSpawned { cancel, receiver, thread },
             Err(_) => Event::SpawnFailed,
@@ -778,13 +798,9 @@ impl Renderer {
     fn built_effects(&self) -> PrewarmEffects {
         let mut built = PrewarmEffects::NONE;
         for feature in [breaker::Feature::Isolation, breaker::Feature::PlusLighter, breaker::Feature::LayerBlur] {
-            if !matches!(self.breakers.health(feature), breaker::Health::Untried) {
-                built |= effect_of(feature);
-            }
+            if !matches!(self.breakers.health(feature), breaker::Health::Untried) { built |= effect_of(feature); }
         }
-        if self.backdrop_blur.is_some() {
-            built |= PrewarmEffects::BACKDROP_BLUR;
-        }
+        if self.backdrop_blur.is_some() { built |= PrewarmEffects::BACKDROP_BLUR; }
         built
     }
 
@@ -793,9 +809,7 @@ impl Renderer {
     /// was already compiled synchronously, and reaps finished worker handles.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn poll_effect_warm(&mut self) {
-        if let Some(link) = &self.effect_warm.link {
-            link.frame();
-        }
+        if let Some(link) = &self.effect_warm.link { link.frame(); }
         self.effect_warm.poll();
         let built = self.built_effects();
         match &mut self.effect_warm.state {
@@ -826,15 +840,9 @@ impl Renderer {
         #[cfg(test)]
         if refuse == Some(feature) && warmed.refused != Some(feature) {
             match feature {
-                breaker::Feature::Isolation => {
-                    warmed.isolation = None;
-                }
-                breaker::Feature::PlusLighter => {
-                    warmed.plus_lighter = None;
-                }
-                breaker::Feature::LayerBlur => {
-                    warmed.layer_blur = None;
-                }
+                breaker::Feature::Isolation => { warmed.isolation = None; }
+                breaker::Feature::PlusLighter => { warmed.plus_lighter = None; }
+                breaker::Feature::LayerBlur => { warmed.layer_blur = None; }
             }
             self.effect_warm.finish_if_empty();
             return None;
@@ -842,18 +850,21 @@ impl Renderer {
         let verdict = match feature {
             breaker::Feature::Isolation => {
                 let result = warmed.isolation.take()?;
+                let layer_fmt = self.layer_format();
                 match result {
                     Ok(iso) => {
-                        if !self.extra.iter().any(|(f, _)| *f == layers::FORMAT) {
-                            self.extra.push((layers::FORMAT, iso.target));
+                        if layer_fmt != self.format && !self.extra.iter().any(|(f, _)| *f == layer_fmt) {
+                            self.extra.push((layer_fmt, iso.target));
                         }
                         for (fmt, pipe) in iso.composites {
                             if !self.layers.pipelines.iter().any(|(f, _)| *f == fmt) {
                                 self.layers.pipelines.push((fmt, pipe));
                             }
                         }
-                        let formats: Vec<_> =
-                            [self.format].into_iter().chain(self.extra.iter().map(|(f, _)| *f)).collect();
+                        let formats: Vec<_> = [self.format]
+                            .into_iter()
+                            .chain(self.extra.iter().map(|(f, _)| *f))
+                            .collect();
                         for fmt in formats {
                             self.add_layer_format(device, fmt);
                         }

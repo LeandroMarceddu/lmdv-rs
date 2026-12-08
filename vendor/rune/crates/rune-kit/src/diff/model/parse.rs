@@ -25,10 +25,7 @@ pub fn parse(patch: &str) -> Vec<FileDiff> {
             i += 1;
             continue;
         }
-        if l.starts_with("--- ")
-            && lines.get(i + 1).is_some_and(|n| n.starts_with("+++ "))
-            && lines.get(i + 2).is_some_and(|n| n.starts_with("@@ "))
-        {
+        if l.starts_with("--- ") && lines.get(i + 1).is_some_and(|n| n.starts_with("+++ ")) && lines.get(i + 2).is_some_and(|n| n.starts_with("@@ ")) {
             let (a, b) = (path_of(&l[4..]), path_of(&lines[i + 1][4..]));
             match cur.as_mut() {
                 Some(f) if in_header => {
@@ -220,14 +217,7 @@ fn hunk_header(l: &str) -> Option<Hunk> {
         }
     };
     let ((os, oc), (ns, nc)) = (range(old)?, range(new)?);
-    Some(Hunk {
-        old_start: os,
-        old_count: oc,
-        new_start: ns,
-        new_count: nc,
-        section: section.trim().to_owned(),
-        lines: Vec::new(),
-    })
+    Some(Hunk { old_start: os, old_count: oc, new_start: ns, new_count: nc, section: section.trim().to_owned(), lines: Vec::new() })
 }
 
 /// The lines of hunk `h` from `lines[i..]`, read until its counts are used up: the index of

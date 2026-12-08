@@ -55,9 +55,7 @@ pub enum OpticalSize {
 impl std::hash::Hash for OpticalSize {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         std::mem::discriminant(self).hash(state);
-        if let OpticalSize::Fixed(size) = self {
-            crate::color::hash_bits(*size).hash(state)
-        }
+        if let OpticalSize::Fixed(size) = self { crate::color::hash_bits(*size).hash(state) }
     }
 }
 
@@ -84,8 +82,7 @@ pub struct TextStyle {
 /// Hashes as `==` compares, `-0.0` as `0.0`, so a style can be a `memo` version.
 impl std::hash::Hash for TextStyle {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let TextStyle { size, weight, family, line_height, tracking, variations, features, optical_size, italic } =
-            *self;
+        let TextStyle { size, weight, family, line_height, tracking, variations, features, optical_size, italic } = *self;
         [size, weight, line_height, tracking].map(crate::color::hash_bits).hash(state);
         (family, variations, features, optical_size, italic).hash(state);
     }
@@ -93,17 +90,8 @@ impl std::hash::Hash for TextStyle {
 
 impl TextStyle {
     pub const fn new(size: f32, weight: f32) -> TextStyle {
-        TextStyle {
-            size,
-            weight,
-            family: Family::Sans,
-            line_height: 0.0,
-            tracking: 0.0,
-            variations: "",
-            features: "",
-            optical_size: OpticalSize::Auto,
-            italic: false,
-        }
+        TextStyle { size, weight, family: Family::Sans, line_height: 0.0, tracking: 0.0,
+            variations: "", features: "", optical_size: OpticalSize::Auto, italic: false }
     }
     pub const fn italic(self) -> TextStyle {
         TextStyle { italic: true, ..self }

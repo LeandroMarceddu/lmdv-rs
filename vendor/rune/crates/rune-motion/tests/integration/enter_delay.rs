@@ -1,14 +1,13 @@
 //! A delayed entrance (`Scene::insert_delayed`) holds the whole insertion effect, then plays
 //! every part of it on one presence progress.
-use rune_motion::Phase;
 use rune_motion::prelude::*;
+use rune_motion::Phase;
 
 const HZ: f64 = 120.0;
 const RISE: f32 = 12.0;
 
 fn spec() -> NodeSpec {
-    NodeSpec::new(Rect::new(0.0, 0.0, 100.0, 40.0))
-        .transition(Transition::offset(0.0, RISE).combined(Transition::opacity()))
+    NodeSpec::new(Rect::new(0.0, 0.0, 100.0, 40.0)).transition(Transition::offset(0.0, RISE).combined(Transition::opacity()))
 }
 
 fn scene() -> Scene {
@@ -141,12 +140,12 @@ fn a_staggered_list_of_five_enters_in_order() {
     let mut t = 0.0;
     while t < 1.5 {
         s.frame_at(t);
-        for i in 0..5 {
+        for (i, start) in starts.iter_mut().enumerate() {
             let p = s.presented(NodeId(i as u64 + 1)).unwrap();
             let (offset, opacity) = (1.0 - p.rect.y / RISE, p.opacity);
             assert!((offset - opacity).abs() < 2e-3, "row {i} t={t}: {offset} vs {opacity}");
-            if opacity > 0.0 && starts[i].is_none() {
-                starts[i] = Some(t);
+            if opacity > 0.0 && start.is_none() {
+                *start = Some(t);
             }
         }
         t += 1.0 / HZ;

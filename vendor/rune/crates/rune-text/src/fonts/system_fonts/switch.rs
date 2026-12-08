@@ -42,3 +42,4 @@ pub fn system_fonts_enabled() -> bool {
 pub(super) fn from_env(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false" | "no"))
 }
+

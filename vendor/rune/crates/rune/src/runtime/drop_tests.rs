@@ -18,9 +18,7 @@ struct Drops {
 
 fn zone(key: &'static str) -> El {
     el().key(key)
-        .on_drop_files(move |s: &mut Drops, files, _| {
-            s.dropped.push((key, files.iter().map(|f| f.display().to_string()).collect()))
-        })
+        .on_drop_files(move |s: &mut Drops, files, _| s.dropped.push((key, files.iter().map(|f| f.display().to_string()).collect())))
         .on_drop_hover(move |s: &mut Drops, over, _| s.hover.push((key, over)))
 }
 
@@ -28,24 +26,12 @@ fn zone(key: &'static str) -> El {
 /// window whose root takes drops when `root_takes`.
 fn view(s: &Drops, _: &mut Cx<Drops>) -> El {
     let outer = zone("outer").size(200.0, 200.0);
-    let outer = if s.no_inner {
-        outer
-    } else {
-        outer.child(zone("inner").size(100.0, 100.0).accepts_extensions(&["png", ".JPG"]))
-    };
+    let outer = if s.no_inner { outer } else { outer.child(zone("inner").size(100.0, 100.0).accepts_extensions(&["png", ".JPG"])) };
     let mut root = col().w_full().h_full().child(outer);
     if s.modal {
-        root = root.child(
-            zone("modal").absolute(100.0, 50.0).size(200.0, 200.0).modal(false, |s: &mut Drops| s.modal = false),
-        );
+        root = root.child(zone("modal").absolute(100.0, 50.0).size(200.0, 200.0).modal(false, |s: &mut Drops| s.modal = false));
     }
-    if s.root_takes {
-        root.on_drop_files(|s: &mut Drops, files, _| {
-            s.dropped.push(("root", files.iter().map(|f| f.display().to_string()).collect()))
-        })
-    } else {
-        root
-    }
+    if s.root_takes { root.on_drop_files(|s: &mut Drops, files, _| s.dropped.push(("root", files.iter().map(|f| f.display().to_string()).collect()))) } else { root }
 }
 
 fn run(root_takes: bool) -> Runtime<Drops> {
@@ -54,9 +40,7 @@ fn run(root_takes: bool) -> Runtime<Drops> {
     rt
 }
 
-fn files(names: &[&str]) -> Vec<PathBuf> {
-    names.iter().map(PathBuf::from).collect()
-}
+fn files(names: &[&str]) -> Vec<PathBuf> { names.iter().map(PathBuf::from).collect() }
 
 fn drop_at(rt: &mut Runtime<Drops>, names: &[&str], at: (f32, f32)) {
     rt.drag_files(files(names), Some(at));
@@ -103,11 +87,7 @@ fn the_drop_hover_follows_the_drag_and_ends_when_it_leaves_or_drops() {
     assert_eq!(rt.drop_hovered().as_deref(), Some("inner"));
     rt.drag_files_to(Some((150.0, 150.0)));
     rt.frame(2.0 / 60.0);
-    assert_eq!(
-        rt.state.hover[1..],
-        [("inner", false), ("outer", true)],
-        "only the innermost accepting target is hovered"
-    );
+    assert_eq!(rt.state.hover[1..], [("inner", false), ("outer", true)], "only the innermost accepting target is hovered");
     rt.drag_files_leave();
     assert!(!rt.dragging_files());
     rt.frame(3.0 / 60.0);
@@ -203,12 +183,9 @@ fn moving_over_one_target_queues_no_frames() {
 #[test]
 fn a_drop_zone_over_other_elements_leaves_their_menus_and_help() {
     #[derive(Default)]
-    struct S {
-        menus: u32,
-    }
+    struct S { menus: u32 }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             .child(el().key("row").size(100.0, 40.0).help("Row").on_secondary_press(|s: &mut S, _, _| s.menus += 1))
             .child(el().key("zone").absolute(0.0, 0.0).w_full().h_full().on_drop_files(|_: &mut S, _, _| {}))
     }
@@ -244,24 +221,19 @@ struct Picky {
     hover: Vec<(&'static str, bool)>,
 }
 
-fn names(files: &[PathBuf]) -> Vec<String> {
-    files.iter().map(|f| f.display().to_string()).collect()
-}
+fn names(files: &[PathBuf]) -> Vec<String> { files.iter().map(|f| f.display().to_string()).collect() }
 
 /// A zone that takes only exports, and says why it refuses anything else, inside one that takes
 /// anything.
 fn picky(_: &Picky, _: &mut Cx<Picky>) -> El {
-    let exports = el()
-        .key("exports")
-        .size(100.0, 100.0)
+    let exports = el().key("exports").size(100.0, 100.0)
         .on_drop_files(|s: &mut Picky, files, _| s.dropped.push(("exports", names(files))))
         .accepts_extensions(&["json"])
         .on_drop_hover(|s: &mut Picky, over, _| s.hover.push(("exports", over)))
         .on_drop_rejected(|s: &mut Picky, files, _| s.rejected.push(names(files)))
         .on_drop_rejected_hover(|s: &mut Picky, over, _| s.hover.push(("exports-rejected", over)));
     col().w_full().h_full().child(
-        el().key("outer")
-            .size(200.0, 200.0)
+        el().key("outer").size(200.0, 200.0)
             .on_drop_files(|s: &mut Picky, files, _| s.dropped.push(("outer", names(files))))
             .on_drop_hover(|s: &mut Picky, over, _| s.hover.push(("outer", over)))
             .child(exports),
@@ -283,15 +255,8 @@ fn a_target_that_hears_rejected_drops_stops_them_and_shows_its_own_hover() {
     rt.drag_files_to(Some((50.0, 50.0)));
     rt.drop_files(files(&["notes.txt"]), Some((50.0, 50.0)));
     rt.frame(3.0 / 60.0);
-    assert_eq!(
-        rt.state.hover[3..],
-        [("outer", false), ("exports-rejected", true), ("exports-rejected", false)],
-        "dropping ends it"
-    );
-    assert_eq!(
-        (rt.state.rejected.as_slice(), rt.state.dropped.as_slice()),
-        (&[vec!["notes.txt".to_owned()]][..], &[][..])
-    );
+    assert_eq!(rt.state.hover[3..], [("outer", false), ("exports-rejected", true), ("exports-rejected", false)], "dropping ends it");
+    assert_eq!((rt.state.rejected.as_slice(), rt.state.dropped.as_slice()), (&[vec!["notes.txt".to_owned()]][..], &[][..]));
 
     rt.state.hover.clear();
     rt.drag_files(files(&["a.json", "b.txt"]), Some((50.0, 50.0)));
@@ -307,11 +272,7 @@ fn a_target_that_hears_rejected_drops_stops_them_and_shows_its_own_hover() {
     rt.drag_files_leave();
     rt.drag_files(files(&["c.txt"]), Some((50.0, 50.0)));
     rt.frame(7.0 / 60.0);
-    assert_eq!(
-        rt.state.hover[2..],
-        [("exports", true), ("exports", false), ("exports-rejected", true)],
-        "the same target swaps hovers"
-    );
+    assert_eq!(rt.state.hover[2..], [("exports", true), ("exports", false), ("exports-rejected", true)], "the same target swaps hovers");
 
     rt.drag_files_leave();
     rt.frame(8.0 / 60.0);
@@ -319,32 +280,21 @@ fn a_target_that_hears_rejected_drops_stops_them_and_shows_its_own_hover() {
     rt.drag_files(Vec::new(), Some((50.0, 50.0)));
     rt.drop_files(Vec::new(), Some((50.0, 50.0)));
     rt.frame(9.0 / 60.0);
-    assert!(
-        rt.state.hover.is_empty() && rt.drop_rejected_hovered().is_none(),
-        "an empty drag claims no rejected hover"
-    );
+    assert!(rt.state.hover.is_empty() && rt.drop_rejected_hovered().is_none(), "an empty drag claims no rejected hover");
 }
 
 #[test]
 fn a_target_that_follows_the_drag_hears_its_point_on_the_element_and_where_it_dropped() {
     #[derive(Default)]
-    struct Caret {
-        seen: Vec<(&'static str, Option<(f32, f32)>)>,
-    }
+    struct Caret { seen: Vec<(&'static str, Option<(f32, f32)>)> }
     fn view(_: &Caret, _: &mut Cx<Caret>) -> El {
         let local = |tx: &crate::Tx| tx.drop_point().map(|p| (p.x, p.y));
         col().w_full().h_full().children([
             el().size(200.0, 20.0),
-            el().key("doc")
-                .size(200.0, 100.0)
+            el().key("doc").size(200.0, 100.0)
                 .on_drop_files(move |s: &mut Caret, _, tx| s.seen.push(("drop", local(tx))))
-                .on_drop_hover(move |s: &mut Caret, over, tx| {
-                    s.seen.push((if over { "over" } else { "off" }, local(tx)))
-                })
-                .on_drop_move(|s: &mut Caret, p, tx| {
-                    assert_eq!(tx.drop_point(), Some(p));
-                    s.seen.push(("move", Some((p.x, p.y))))
-                }),
+                .on_drop_hover(move |s: &mut Caret, over, tx| s.seen.push((if over { "over" } else { "off" }, local(tx))))
+                .on_drop_move(|s: &mut Caret, p, tx| { assert_eq!(tx.drop_point(), Some(p)); s.seen.push(("move", Some((p.x, p.y)))) }),
             el().key("plain").size(200.0, 100.0).on_drop_files(|_: &mut Caret, _, _| {}),
         ])
     }
@@ -353,11 +303,7 @@ fn a_target_that_follows_the_drag_hears_its_point_on_the_element_and_where_it_dr
     let take = |rt: &mut Runtime<Caret>| std::mem::take(&mut rt.state.seen);
     rt.drag_files(files(&["a.txt"]), Some((30.0, 40.0)));
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        take(&mut rt),
-        [("over", Some((30.0, 20.0))), ("move", Some((30.0, 20.0)))],
-        "points on the element, below its 20 pt neighbour"
-    );
+    assert_eq!(take(&mut rt), [("over", Some((30.0, 20.0))), ("move", Some((30.0, 20.0)))], "points on the element, below its 20 pt neighbour");
 
     assert!(!rt.drag_files_to(Some((30.0, 40.0))), "a drag that didn't move asks for nothing");
     assert!(rt.drag_files_to(Some((50.0, 60.0))), "a move over a target that follows it asks for a frame");
@@ -368,18 +314,12 @@ fn a_target_that_follows_the_drag_hears_its_point_on_the_element_and_where_it_dr
     assert!(rt.drag_files_to(Some((60.0, 150.0))), "onto another target");
     rt.frame(3.0 / 60.0);
     assert_eq!(take(&mut rt), [("off", None)]);
-    assert!(
-        !rt.drag_files_to(Some((70.0, 160.0))),
-        "a target that doesn't follow the drag asks for no frames as it moves"
-    );
+    assert!(!rt.drag_files_to(Some((70.0, 160.0))), "a target that doesn't follow the drag asks for no frames as it moves");
 
     rt.drag_files(files(&["a.txt"]), Some((70.0, 80.0)));
     rt.drop_files(files(&["a.txt"]), Some((70.0, 80.0)));
     rt.frame(4.0 / 60.0);
-    assert_eq!(
-        take(&mut rt),
-        [("over", Some((70.0, 60.0))), ("move", Some((70.0, 60.0))), ("off", None), ("drop", Some((70.0, 60.0)))]
-    );
+    assert_eq!(take(&mut rt), [("over", Some((70.0, 60.0))), ("move", Some((70.0, 60.0))), ("off", None), ("drop", Some((70.0, 60.0)))]);
 }
 
 #[test]
@@ -413,12 +353,7 @@ fn held_file_steps_survive_headless_timer_substeps_below_60_fps() {
     for (label, poll) in [("1s", poll_1s as fn(&mut Drops, f64, &mut Tx) -> bool), ("16ms", poll_16ms)] {
         for fps in [30.0_f64, 45.0] {
             let dt = 1.0 / fps;
-            let mut rt = Runtime::new(
-                Drops { root_takes: true, ..Default::default() },
-                view,
-                (400.0, 300.0),
-                Env::new(true, 1.0),
-            );
+            let mut rt = Runtime::new(Drops { root_takes: true, ..Default::default() }, view, (400.0, 300.0), Env::new(true, 1.0));
             rt.poll = Some(poll);
             rt.frame(0.0);
 
@@ -501,11 +436,7 @@ fn has_drop_targets_tracks_mount_unmount_exiting_modal_root_and_rejects() {
     assert!(!rt.core().has_drop_targets());
 
     // Mount and unmount child on_drop_files.
-    rt.update(|s, _| {
-        s.hover_only = false;
-        s.child_drop = true;
-        s.child_exit = true;
-    });
+    rt.update(|s, _| { s.hover_only = false; s.child_drop = true; s.child_exit = true; });
     rt.frame(1.0 / 60.0);
     assert!(rt.core().has_drop_targets());
 
@@ -516,11 +447,7 @@ fn has_drop_targets_tracks_mount_unmount_exiting_modal_root_and_rejects() {
     assert!(!rt.core().has_drop_targets(), "exiting drop target must not count");
 
     // Modal without drop targets hides a background drop target.
-    rt.update(|s, _| {
-        s.child_drop = true;
-        s.child_exit = false;
-        s.modal = true;
-    });
+    rt.update(|s, _| { s.child_drop = true; s.child_exit = false; s.modal = true; });
     rt.frame(1.0 / 60.0);
     assert!(!rt.core().has_drop_targets(), "modal without drop targets hides background target");
 
@@ -530,20 +457,12 @@ fn has_drop_targets_tracks_mount_unmount_exiting_modal_root_and_rejects() {
     assert!(rt.core().has_drop_targets());
 
     // Root drop target counts.
-    rt.update(|s, _| {
-        s.modal = false;
-        s.modal_drop = false;
-        s.child_drop = false;
-        s.root_drop = true;
-    });
+    rt.update(|s, _| { s.modal = false; s.modal_drop = false; s.child_drop = false; s.root_drop = true; });
     rt.frame(1.0 / 60.0);
     assert!(rt.core().has_drop_targets());
 
     // on_drop_rejected-only target counts.
-    rt.update(|s, _| {
-        s.root_drop = false;
-        s.reject_only = true;
-    });
+    rt.update(|s, _| { s.root_drop = false; s.reject_only = true; });
     rt.frame(1.0 / 60.0);
     assert!(rt.core().has_drop_targets());
 }
@@ -573,9 +492,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
         }
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut folder = el()
-            .key("folder")
-            .size(150.0, 150.0)
+        let mut folder = el().key("folder").size(150.0, 150.0)
             .on_drop_files(|s: &mut S, files, _| s.dropped.push(("folder", names(files))))
             .on_drop_hover(|s: &mut S, over, _| s.hover.push(("folder", over)))
             .accepts_drag(|s: &S, paths| !s.read_only && paths.len() <= 2 && !paths.iter().any(|p| p == &s.self_dir));
@@ -587,8 +504,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
                 .on_drop_rejected(|s: &mut S, files, _| s.rejected.push(names(files)))
                 .on_drop_rejected_hover(|s: &mut S, over, _| s.hover.push(("folder-rejected", over)));
         }
-        el().key("outer")
-            .size(300.0, 200.0)
+        el().key("outer").size(300.0, 200.0)
             .on_drop_files(|s: &mut S, files, _| s.dropped.push(("outer", names(files))))
             .on_drop_hover(|s: &mut S, over, _| s.hover.push(("outer", over)))
             .child(folder)
@@ -607,11 +523,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
     assert_eq!(rt.state.dropped, [("outer", vec!["a.txt".into(), "b.png".into()])]);
 
     // read_only == false: folder takes up to 2 files, not containing self_dir.
-    rt.update(|s, _| {
-        s.read_only = false;
-        s.hover.clear();
-        s.dropped.clear();
-    });
+    rt.update(|s, _| { s.read_only = false; s.hover.clear(); s.dropped.clear(); });
     rt.frame(3.0 / 60.0);
     rt.drag_files(files(&["a.txt", "b.png"]), Some((50.0, 50.0)));
     rt.frame(4.0 / 60.0);
@@ -629,11 +541,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
     rt.frame(7.0 / 60.0);
 
     // Whole-drag checks: >2 files or dragging self_dir onto itself are refused.
-    rt.update(|s, _| {
-        s.read_only = false;
-        s.hover.clear();
-        s.dropped.clear();
-    });
+    rt.update(|s, _| { s.read_only = false; s.hover.clear(); s.dropped.clear(); });
     rt.frame(8.0 / 60.0);
     rt.drag_files(files(&["a.txt", "b.txt", "c.txt"]), Some((50.0, 50.0)));
     rt.drop_files(files(&["a.txt", "b.txt", "c.txt"]), Some((50.0, 50.0)));
@@ -646,14 +554,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
     assert_eq!(rt.state.dropped[1], ("outer", vec!["/dir/folder".into(), "a.txt".into()]));
 
     // Composing accepts_drag with accepts_extensions + on_drop_rejected(_hover).
-    rt.update(|s, _| {
-        s.use_reject = true;
-        s.png_only = true;
-        s.read_only = true;
-        s.hover.clear();
-        s.dropped.clear();
-        s.rejected.clear();
-    });
+    rt.update(|s, _| { s.use_reject = true; s.png_only = true; s.read_only = true; s.hover.clear(); s.dropped.clear(); s.rejected.clear(); });
     rt.frame(11.0 / 60.0);
     rt.drag_files(files(&["a.png"]), Some((50.0, 50.0)));
     rt.frame(12.0 / 60.0);
@@ -663,12 +564,7 @@ fn accepts_drag_reads_state_and_whole_drag_slice() {
     assert_eq!(rt.state.dropped, []);
     assert_eq!(rt.state.rejected, [vec!["a.png".to_owned()]]);
 
-    rt.update(|s, _| {
-        s.read_only = false;
-        s.hover.clear();
-        s.dropped.clear();
-        s.rejected.clear();
-    });
+    rt.update(|s, _| { s.read_only = false; s.hover.clear(); s.dropped.clear(); s.rejected.clear(); });
     rt.frame(14.0 / 60.0);
     rt.drag_files(files(&["a.png", "b.txt"]), Some((50.0, 50.0)));
     rt.drop_files(files(&["a.png", "b.txt"]), Some((50.0, 50.0)));
@@ -685,30 +581,20 @@ fn drag_paths_is_populated_across_drop_callbacks_and_none_elsewhere() {
     struct Seen {
         log: Vec<(&'static str, Option<Vec<String>>)>,
     }
-    fn snap(tx: &Tx) -> Option<Vec<String>> {
-        tx.drag_paths().map(names)
-    }
+    fn snap(tx: &Tx) -> Option<Vec<String>> { tx.drag_paths().map(names) }
     fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        el().key("wrap")
-            .size(300.0, 200.0)
-            .on_drop_hover_within(|s: &mut Seen, over, tx| {
-                s.log.push((if over { "within-on" } else { "within-off" }, snap(tx)))
-            })
+        el().key("wrap").size(300.0, 200.0)
+            .on_drop_hover_within(|s: &mut Seen, over, tx| s.log.push((if over { "within-on" } else { "within-off" }, snap(tx))))
             .on_drop_move_within(|s: &mut Seen, _, tx| s.log.push(("within-move", snap(tx))))
             .child(
-                el().key("zone")
-                    .size(150.0, 150.0)
+                el().key("zone").size(150.0, 150.0)
                     .on_press_tx(|s: &mut Seen, tx| s.log.push(("press", snap(tx))))
                     .on_drop_files(|s: &mut Seen, _, tx| s.log.push(("drop", snap(tx))))
                     .accepts_extensions(&["png"])
-                    .on_drop_hover(|s: &mut Seen, over, tx| {
-                        s.log.push((if over { "hover-on" } else { "hover-off" }, snap(tx)))
-                    })
+                    .on_drop_hover(|s: &mut Seen, over, tx| s.log.push((if over { "hover-on" } else { "hover-off" }, snap(tx))))
                     .on_drop_move(|s: &mut Seen, _, tx| s.log.push(("move", snap(tx))))
                     .on_drop_rejected(|s: &mut Seen, _, tx| s.log.push(("reject", snap(tx))))
-                    .on_drop_rejected_hover(|s: &mut Seen, over, tx| {
-                        s.log.push((if over { "reject-on" } else { "reject-off" }, snap(tx)))
-                    }),
+                    .on_drop_rejected_hover(|s: &mut Seen, over, tx| s.log.push((if over { "reject-on" } else { "reject-off" }, snap(tx)))),
             )
     }
 
@@ -739,7 +625,12 @@ fn drag_paths_is_populated_across_drop_callbacks_and_none_elsewhere() {
     rt.frame(3.0 / 60.0);
     assert_eq!(
         std::mem::take(&mut rt.state.log),
-        [("hover-off", None), ("within-off", None), ("drop", Some(mixed.clone())), ("reject", Some(mixed)),]
+        [
+            ("hover-off", None),
+            ("within-off", None),
+            ("drop", Some(mixed.clone())),
+            ("reject", Some(mixed)),
+        ]
     );
 
     // Rejected-only drag populates drag_paths in on_drop_rejected_hover(true) and clears on leave.
@@ -748,7 +639,11 @@ fn drag_paths_is_populated_across_drop_callbacks_and_none_elsewhere() {
     rt.frame(4.0 / 60.0);
     assert_eq!(
         std::mem::take(&mut rt.state.log),
-        [("reject-on", Some(txt.clone())), ("within-on", Some(txt.clone())), ("within-move", Some(txt)),]
+        [
+            ("reject-on", Some(txt.clone())),
+            ("within-on", Some(txt.clone())),
+            ("within-move", Some(txt)),
+        ]
     );
     rt.drag_files_leave();
     rt.frame(5.0 / 60.0);
@@ -765,15 +660,12 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
         modal: bool,
     }
     fn col_zone(key: &'static str) -> El {
-        el().key(key)
-            .size(150.0, 150.0)
+        el().key(key).size(150.0, 150.0)
             .on_drop_hover(move |s: &mut S, over, _| s.log.push(format!("{key} hover {over}")))
             .on_drop_files(move |s: &mut S, _, _| s.log.push(format!("{key} drop")))
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut strip = crate::row()
-            .key("strip")
-            .size(360.0, 150.0)
+        let mut strip = crate::row().key("strip").size(360.0, 150.0)
             .on_drop_hover(|s: &mut S, over, _| s.log.push(format!("strip hover {over}")))
             .on_drop_files(|s: &mut S, _, _| s.log.push("strip drop".into()))
             .on_drop_hover_within(|s: &mut S, over, tx| {
@@ -789,20 +681,14 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
         if s.inert_strip {
             strip = strip.inert();
         }
-        let mut outer = crate::col()
-            .key("outer")
-            .px(20.0)
-            .py(10.0)
-            .w_full()
-            .h_full()
+        let mut outer = crate::col().key("outer").px(20.0).py(10.0).w_full().h_full()
             .on_drop_hover_within(|s: &mut S, over, _| s.log.push(format!("outer within {over}")))
             .on_drop_move_within(|s: &mut S, p, _| s.log.push(format!("outer move ({},{})", p.x, p.y)));
         if !s.hide_strip {
             outer = outer.child(strip);
         }
         if s.modal {
-            outer = outer
-                .child(el().key("modal").absolute(0.0, 0.0).size(80.0, 80.0).modal(false, |s: &mut S| s.modal = false));
+            outer = outer.child(el().key("modal").absolute(0.0, 0.0).size(80.0, 80.0).modal(false, |s: &mut S| s.modal = false));
         }
         outer
     }
@@ -831,7 +717,12 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
     rt.frame(2.0 / 60.0);
     assert_eq!(
         std::mem::take(&mut rt.state.log),
-        ["column-a hover false", "column-b hover true", "strip move (180,40)", "outer move (200,50)",],
+        [
+            "column-a hover false",
+            "column-b hover true",
+            "strip move (180,40)",
+            "outer move (200,50)",
+        ],
         "strip stays within-hovered across sibling columns without flickering"
     );
 
@@ -839,7 +730,12 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
     rt.frame(3.0 / 60.0);
     assert_eq!(
         std::mem::take(&mut rt.state.log),
-        ["column-b hover false", "strip hover true", "strip move (330,40)", "outer move (350,50)",]
+        [
+            "column-b hover false",
+            "strip hover true",
+            "strip move (330,40)",
+            "outer move (350,50)",
+        ]
     );
 
     // Move back onto column-a and drop: column-a takes the drop, not strip.
@@ -850,7 +746,12 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
     rt.frame(5.0 / 60.0);
     assert_eq!(
         std::mem::take(&mut rt.state.log),
-        ["column-a hover false", "strip within false None", "outer within false", "column-a drop",]
+        [
+            "column-a hover false",
+            "strip within false None",
+            "outer within false",
+            "column-a drop",
+        ]
     );
 
     // Empty drag does not trigger within observers.
@@ -866,20 +767,12 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
     rt.frame(8.0 / 60.0);
     assert!(rt.drag_files_to(Some((50.0, 50.0))));
     rt.frame(9.0 / 60.0);
-    assert!(
-        rt.state.log.iter().any(|l| l == "strip within false None"),
-        "unmounted ancestor hears false: {:?}",
-        rt.state.log
-    );
+    assert!(rt.state.log.iter().any(|l| l == "strip within false None"), "unmounted ancestor hears false: {:?}", rt.state.log);
     rt.drag_files_leave();
     rt.frame(10.0 / 60.0);
 
     // Inert ancestor and modal-blocked ancestor hear nothing.
-    rt.update(|s, _| {
-        s.hide_strip = false;
-        s.inert_strip = true;
-        s.log.clear();
-    });
+    rt.update(|s, _| { s.hide_strip = false; s.inert_strip = true; s.log.clear(); });
     rt.frame(11.0 / 60.0);
     rt.drag_files(p.clone(), Some((50.0, 50.0)));
     rt.frame(12.0 / 60.0);
@@ -887,11 +780,7 @@ fn within_observers_follow_drag_across_child_targets_without_stealing_drop() {
     rt.drag_files_leave();
     rt.frame(13.0 / 60.0);
 
-    rt.update(|s, _| {
-        s.inert_strip = false;
-        s.modal = true;
-        s.log.clear();
-    });
+    rt.update(|s, _| { s.inert_strip = false; s.modal = true; s.log.clear(); });
     rt.frame(14.0 / 60.0);
     rt.drag_files(p, Some((200.0, 50.0)));
     rt.frame(15.0 / 60.0);
@@ -909,13 +798,17 @@ fn within_observers_wake_frames_only_when_needed_and_count_as_drop_targets() {
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         if s.within_only {
-            return el().key("obs").size(200.0, 200.0).on_drop_hover_within(|_: &mut S, _, _| {});
+            return el().key("obs").size(200.0, 200.0)
+                .on_drop_hover_within(|_: &mut S, _, _| {});
         }
-        let mut box_a = el().key("box-a").size(150.0, 150.0).on_drop_hover_within(|_: &mut S, _, _| {});
+        let mut box_a = el().key("box-a").size(150.0, 150.0)
+            .on_drop_hover_within(|_: &mut S, _, _| {});
         if s.with_move {
             box_a = box_a.on_drop_move_within(|s: &mut S, _, _| s.moves += 1);
         }
-        el().key("root").size(300.0, 200.0).on_drop_files(|s: &mut S, files, _| s.dropped += files.len()).child(box_a)
+        el().key("root").size(300.0, 200.0)
+            .on_drop_files(|s: &mut S, files, _| s.dropped += files.len())
+            .child(box_a)
     }
 
     let mut rt = Runtime::new(S::default(), view, (300.0, 200.0), Env::new(true, 1.0));

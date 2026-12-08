@@ -51,17 +51,12 @@ pub(crate) enum CloakEvent {
 pub(crate) enum CloakEffect {
     None,
     /// Cloak the window, disabling DWM transitions first when `suppress_transitions` is true.
-    Cloak {
-        suppress_transitions: bool,
-    },
+    Cloak { suppress_transitions: bool },
     /// Already cloaked: disable DWM transitions until the cloak lifts.
     SuppressTransitions,
     /// Uncloak, flush and restore DWM transitions when `restore_transitions` is true, and
     /// activate the window when the cloak was asked to.
-    Uncloak {
-        activate: bool,
-        restore_transitions: bool,
-    },
+    Uncloak { activate: bool, restore_transitions: bool },
 }
 
 impl CloakState {
@@ -80,20 +75,31 @@ impl CloakState {
                     activate: was || activate,
                     suppress_transitions: was_sup || suppress_transitions,
                 },
-                if !was_sup && suppress_transitions { CloakEffect::SuppressTransitions } else { CloakEffect::None },
+                if !was_sup && suppress_transitions {
+                    CloakEffect::SuppressTransitions
+                } else {
+                    CloakEffect::None
+                },
             ),
-            (CloakState::Held { activate, suppress_transitions, .. }, CloakEvent::Extend { until }) => {
-                (CloakState::Held { until, activate, suppress_transitions }, CloakEffect::None)
-            }
-            (CloakState::Held { activate, suppress_transitions, .. }, CloakEvent::Lift) => {
-                (CloakState::Lifted, CloakEffect::Uncloak { activate, restore_transitions: suppress_transitions })
-            }
+            (CloakState::Held { activate, suppress_transitions, .. }, CloakEvent::Extend { until }) => (
+                CloakState::Held { until, activate, suppress_transitions },
+                CloakEffect::None,
+            ),
+            (CloakState::Held { activate, suppress_transitions, .. }, CloakEvent::Lift) => (
+                CloakState::Lifted,
+                CloakEffect::Uncloak { activate, restore_transitions: suppress_transitions },
+            ),
             (CloakState::Held { suppress_transitions, .. }, CloakEvent::Hidden) => (
                 CloakState::Lifted,
                 CloakEffect::Uncloak { activate: false, restore_transitions: suppress_transitions },
             ),
-            (CloakState::Held { until, activate, suppress_transitions }, CloakEvent::Tick { now }) if until <= now => {
-                (CloakState::Lifted, CloakEffect::Uncloak { activate, restore_transitions: suppress_transitions })
+            (CloakState::Held { until, activate, suppress_transitions }, CloakEvent::Tick { now })
+                if until <= now =>
+            {
+                (
+                    CloakState::Lifted,
+                    CloakEffect::Uncloak { activate, restore_transitions: suppress_transitions },
+                )
             }
             (state, _) => (state, CloakEffect::None),
         }
@@ -113,22 +119,34 @@ struct RealCloakSeam<'a> {
     window: &'a winit::window::Window,
 }
 
-impl CloakSeam for RealCloakSeam<'_> {
+struct KeepCloakedSeam<'a, S> {
+    inner: &'a mut S,
+}
+
+impl<S: CloakSeam> CloakSeam for KeepCloakedSeam<'_, S> {
     fn set_cloaked(&mut self, cloaked: bool) -> bool {
-        set(self.window, cloaked)
+        if !cloaked {
+            return true;
+        }
+        self.inner.set_cloaked(true)
     }
     fn set_transitions_disabled(&mut self, disabled: bool) {
-        set_transitions_disabled(self.window, disabled);
+        self.inner.set_transitions_disabled(disabled);
     }
     fn dwm_flush(&mut self) {
+        self.inner.dwm_flush();
+    }
+    fn activate(&mut self) {}
+}
+
+impl CloakSeam for RealCloakSeam<'_> {
+    fn set_cloaked(&mut self, cloaked: bool) -> bool { set_cloaked(self.window, cloaked) }
+    fn set_transitions_disabled(&mut self, disabled: bool) { set_transitions_disabled(self.window, disabled); }
+    fn dwm_flush(&mut self) {
         // SAFETY: `DwmFlush` takes no arguments and waits for DWM to compose the current frame.
-        unsafe {
-            let _ = DwmFlush();
-        }
+        unsafe { let _ = DwmFlush(); }
     }
-    fn activate(&mut self) {
-        activate(self.window);
-    }
+    fn activate(&mut self) { activate(self.window); }
 }
 
 /// A window's cloak.
@@ -157,9 +175,7 @@ impl Cloak {
         self.hold_without_transitions(window, until, false);
     }
 
-    pub(crate) fn held(&self) -> bool {
-        self.state.get() != CloakState::Lifted
-    }
+    pub(crate) fn held(&self) -> bool { self.state.get() != CloakState::Lifted }
 
     /// Whether a presented frame of `surface` physical pixels matches the window's current
     /// `window_inner` size (respecting `drawable_size`'s zero/texture-limit guard), so lifting a
@@ -184,23 +200,31 @@ impl Cloak {
         }
     }
 
-    /// Uncloaks: its frame landed.
-    pub(crate) fn lift(&self, window: &winit::window::Window) {
-        self.apply(window, CloakEvent::Lift);
+    /// Uncloaks: its frame landed. When `concealed` is true, transitions to `Lifted` (and
+    /// restores any suppressed DWM transitions) without clearing `DWMWA_CLOAK` or activating.
+    pub(crate) fn lift(&self, window: &winit::window::Window, concealed: bool) {
+        self.apply_with_concealed(CloakEvent::Lift, concealed, &mut RealCloakSeam { window });
     }
 
     /// Uncloaks a window that hid, without activating it.
-    pub(crate) fn hidden(&self, window: &winit::window::Window) {
-        self.apply(window, CloakEvent::Hidden);
-    }
+    pub(crate) fn hidden(&self, window: &winit::window::Window) { self.apply(window, CloakEvent::Hidden); }
 
-    /// Uncloaks once `now` is past the deadline.
-    pub(crate) fn lift_if_due(&self, window: &winit::window::Window, now: Instant) {
-        self.apply(window, CloakEvent::Tick { now });
+    /// Uncloaks once `now` is past the deadline. When `concealed` is true, transitions to
+    /// `Lifted` without clearing `DWMWA_CLOAK` or activating.
+    pub(crate) fn lift_if_due(&self, window: &winit::window::Window, now: Instant, concealed: bool) {
+        self.apply_with_concealed(CloakEvent::Tick { now }, concealed, &mut RealCloakSeam { window });
     }
 
     fn apply(&self, window: &winit::window::Window, event: CloakEvent) {
         self.apply_with(event, &mut RealCloakSeam { window });
+    }
+
+    pub(crate) fn apply_with_concealed(&self, event: CloakEvent, concealed: bool, seam: &mut impl CloakSeam) {
+        if concealed {
+            self.apply_with(event, &mut KeepCloakedSeam { inner: seam });
+        } else {
+            self.apply_with(event, seam);
+        }
     }
 
     pub(crate) fn apply_with(&self, event: CloakEvent, seam: &mut impl CloakSeam) {
@@ -210,19 +234,13 @@ impl Cloak {
             // A window DWM won't cloak shows as it is: nothing is held, transitions are restored,
             // and it activates now if requested.
             CloakEffect::Cloak { suppress_transitions } => {
-                if suppress_transitions {
-                    seam.set_transitions_disabled(true);
-                }
+                if suppress_transitions { seam.set_transitions_disabled(true); }
                 if seam.set_cloaked(true) {
                     self.state.set(next);
                 } else {
                     self.state.set(CloakState::Lifted);
-                    if suppress_transitions {
-                        seam.set_transitions_disabled(false);
-                    }
-                    if matches!(next, CloakState::Held { activate: true, .. }) {
-                        seam.activate();
-                    }
+                    if suppress_transitions { seam.set_transitions_disabled(false); }
+                    if matches!(next, CloakState::Held { activate: true, .. }) { seam.activate(); }
                 }
             }
             CloakEffect::SuppressTransitions => {
@@ -237,15 +255,13 @@ impl Cloak {
                     seam.set_transitions_disabled(false);
                 }
                 crate::marks::mark("window.uncloaked");
-                if then {
-                    seam.activate();
-                }
+                if then { seam.activate(); }
             }
         }
     }
 }
 
-fn set(window: &winit::window::Window, cloaked: bool) -> bool {
+pub(crate) fn set_cloaked(window: &winit::window::Window, cloaked: bool) -> bool {
     let Some(hwnd) = super::hwnd(window) else { return false };
     let value = i32::from(cloaked);
     // SAFETY: DWMWA_CLOAK reads one BOOL from `value` for a window this thread owns.
@@ -271,9 +287,7 @@ fn set_transitions_disabled(window: &winit::window::Window, disabled: bool) {
 /// in the background keeps the user's window in front.
 fn activate(window: &winit::window::Window) {
     let Some(hwnd) = super::hwnd(window) else { return };
-    if launch_asks_no_activation() || !take_foreground(hwnd) {
-        return;
-    }
+    if launch_asks_no_activation() || !take_foreground(hwnd) { return; }
     crate::marks::mark("window.activated");
 }
 
@@ -282,12 +296,7 @@ fn activate(window: &winit::window::Window) {
 pub(super) fn take_foreground(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
     // SAFETY: plain calls on this process's id and a window this thread owns.
     unsafe {
-        if windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
-            windows_sys::Win32::System::Threading::GetCurrentProcessId(),
-        ) == 0
-        {
-            return false;
-        }
+        if windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(windows_sys::Win32::System::Threading::GetCurrentProcessId()) == 0 { return false; }
         windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
     }
     true
@@ -298,9 +307,7 @@ fn launch_asks_no_activation() -> bool {
     use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNA, SW_SHOWNOACTIVATE};
     static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-    if !FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        return false;
-    }
+    if !FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) { return false; }
     // SAFETY: GetStartupInfoW fills the struct whose size it's given.
     let info = unsafe {
         let mut info: STARTUPINFOW = std::mem::zeroed();
@@ -308,8 +315,7 @@ fn launch_asks_no_activation() -> bool {
         GetStartupInfoW(&mut info);
         info
     };
-    info.dwFlags & STARTF_USESHOWWINDOW != 0
-        && [SW_SHOWNOACTIVATE, SW_SHOWNA, SW_SHOWMINNOACTIVE, SW_MINIMIZE].contains(&i32::from(info.wShowWindow))
+    info.dwFlags & STARTF_USESHOWWINDOW != 0 && [SW_SHOWNOACTIVATE, SW_SHOWNA, SW_SHOWMINNOACTIVE, SW_MINIMIZE].contains(&i32::from(info.wShowWindow))
 }
 
 #[cfg(test)]

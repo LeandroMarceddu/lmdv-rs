@@ -63,6 +63,72 @@ fn split_pairs_changes_and_keeps_keys() {
 }
 
 #[test]
+fn wrap_setting_applies_to_both_unified_and_split() {
+    let f0 = FileDiff::from_texts("short.txt", "abc\n", "abcd\n");
+    let f1 = FileDiff::from_texts("wide.txt", &"x".repeat(120), &"y".repeat(140));
+    let mut s = DiffState::new(vec![f0, f1]);
+    let font = rune::TextStyle { size: 13.0, line_height: 20.0, ..crate::Kit::neutral(true).ty.mono };
+    let w0 = s.file_code_width(0, font);
+    let w1 = s.file_code_width(1, font);
+    assert!(w0 > 0.0 && w1 > w0 * 10.0, "measured file widths track widest line: w0={w0} w1={w1}");
+    assert!(!s.wrap() && !s.wraps());
+
+    s.set_mode(DiffMode::Split);
+    assert!(!s.wrap() && !s.wraps(), "split mode respects wrap(false)");
+
+    s.set_wrap(true);
+    assert!(s.wrap() && s.wraps(), "split mode wraps when wrap(true)");
+
+    s.set_wrap(false);
+    assert!(!s.wrap() && !s.wraps(), "toggling wrap back off unwraps split mode");
+}
+
+#[test]
+fn file_code_width_measures_actual_font_metrics_tabs_cjk_and_tracking() {
+    let k = crate::Kit::neutral(true);
+    let mono = rune::TextStyle { size: 13.0, line_height: 20.0, ..k.ty.mono };
+    let tracked = rune::TextStyle { tracking: 4.0, ..mono };
+    let sans = rune::TextStyle { size: 13.0, line_height: 20.0, ..k.ty.ui };
+
+    let ascii = "a line too wide for a split column ".repeat(5) + "!";
+    let tabbed = format!("\t\t{}", "x".repeat(40));
+    let cjk = "日本語テスト文字列".repeat(12);
+    let wide_sans = "W".repeat(80);
+    let narrow_sans = "i".repeat(100);
+
+    let files = vec![
+        FileDiff::from_texts("ascii.txt", "short\n", &ascii),
+        FileDiff::from_texts("tab.txt", "short\n", &tabbed),
+        FileDiff::from_texts("cjk.txt", &"a".repeat(60), &cjk),
+        FileDiff::from_texts("prop.txt", &narrow_sans, &wide_sans),
+        FileDiff::from_texts("same.txt", &ascii, &ascii),
+    ];
+    let mut s = DiffState::new(files);
+
+    let expected_ascii = rune::text::measure(&ascii, &[], mono, None).0;
+    assert_eq!(s.file_code_width(0, mono), expected_ascii, "ASCII width matches Parley");
+
+    let expected_tracked = rune::text::measure(&ascii, &[], tracked, None).0;
+    assert_eq!(s.file_code_width(0, tracked), expected_tracked, "tracked font width matches Parley");
+    assert!(expected_tracked > expected_ascii + 500.0, "tracking widens measured width");
+
+    let expected_tab = rune::text::measure(&crate::diff::view::expand_tabs(&tabbed), &[], mono, None).0;
+    assert_eq!(s.file_code_width(1, mono), expected_tab, "tabbed line matches expanded measure");
+
+    let expected_cjk = rune::text::measure(&cjk, &[], mono, None).0;
+    assert_eq!(s.file_code_width(2, mono), expected_cjk, "CJK line beats shorter ASCII upper bound");
+
+    let expected_wide_sans = rune::text::measure(&wide_sans, &[], sans, None).0;
+    assert_eq!(s.file_code_width(3, sans), expected_wide_sans, "proportional font picks wider W run over longer i run");
+
+    assert_eq!(s.file_code_width(4, mono), 0.0, "unchanged file with no hunks has zero code width");
+
+    // Replacing files invalidates cached widths.
+    s.set_files(vec![FileDiff::from_texts("tiny.txt", "a\n", "ab\n")]);
+    assert_eq!(s.file_code_width(0, mono), rune::text::measure("ab", &[], mono, None).0);
+}
+
+#[test]
 fn line_selection_copies_one_side() {
     let old = "keep\nold one\nold two\nend\n";
     let new = "keep\nnew one\nnew two\nend\n";
@@ -167,10 +233,7 @@ fn row_from_follows_the_views_line_height() {
 fn render_diff(state: DiffState) -> rune::Runtime<DiffState> {
     fn view(s: &DiffState, _: &mut rune::Cx<DiffState>) -> rune::El {
         let k = crate::Kit::neutral(true);
-        rune::col()
-            .w_full()
-            .h_full()
-            .child(crate::diff::DiffView::new(|s: &DiffState| s, |s: &mut DiffState| s).build(s, &k))
+        rune::col().w_full().h_full().child(crate::diff::DiffView::new(|s: &DiffState| s, |s: &mut DiffState| s).build(s, &k))
     }
     let mut rt = rune::Runtime::new(state, view, (640.0, 480.0), rune::Env::new(true, 1.0));
     rt.on_key = Some(|s, ev, tx| {
@@ -286,7 +349,12 @@ fn hostile_overlapping_out_of_order_zero_length_and_mismatched_hunks_never_panic
             "+new_2\n",
         ),
         // Zero-length hunks alone (no rows under file header) and at large offsets.
-        concat!("diff --git a/zero.rs b/zero.rs\n", "--- a/zero.rs\n", "+++ b/zero.rs\n", "@@ -0,0 +0,0 @@\n",),
+        concat!(
+            "diff --git a/zero.rs b/zero.rs\n",
+            "--- a/zero.rs\n",
+            "+++ b/zero.rs\n",
+            "@@ -0,0 +0,0 @@\n",
+        ),
         concat!(
             "diff --git a/zero_mid.rs b/zero_mid.rs\n",
             "--- a/zero_mid.rs\n",
@@ -347,8 +415,7 @@ fn hostile_overlapping_out_of_order_zero_length_and_mismatched_hunks_never_panic
 
     // Hunk past EOF on an expandable file (with whole texts): expanding stays bounded to the real file length.
     let mut past = FileDiff::from_texts("short.rs", "let a = 1;\nlet b = 2;\n", "let a = 1;\nlet b = 2;\n");
-    let mut extra =
-        crate::diff::parse("--- a/short.rs\n+++ b/short.rs\n@@ -4294967295,2 +4294967295,2 @@\n-old\n+new\n");
+    let mut extra = crate::diff::parse("--- a/short.rs\n+++ b/short.rs\n@@ -4294967295,2 +4294967295,2 @@\n-old\n+new\n");
     past.hunks.extend(extra.pop().unwrap().hunks);
     let mut st = DiffState::new(vec![past]);
     assert_eq!(st.hidden(0, 0), Some(2));
@@ -368,4 +435,63 @@ fn hostile_overlapping_out_of_order_zero_length_and_mismatched_hunks_never_panic
     let _ = st.highlights(0, Side::Old, u32::MAX);
     assert_unique_keys(&st);
     let _ = render_diff(st);
+}
+
+fn plain_highlighter() -> crate::syntax::Highlighter {
+    crate::syntax::Highlighter::new(|_, _| Vec::new())
+}
+
+fn touch_chunk(s: &DiffState, c: u32) {
+    let _ = s.highlights(0, Side::New, c * layout::CHUNK + 1);
+}
+
+#[test]
+fn chunk_cache_drops_only_the_oldest_past_its_entry_bound() {
+    let mut s = sample();
+    s.set_highlighter(plain_highlighter());
+    for c in 0..600 {
+        touch_chunk(&s, c);
+    }
+    let cache = s.chunks.borrow();
+    assert_eq!(cache.len(), 512, "a full cache drops one chunk per new one, not all of them");
+    assert!(cache.contains(&(0, Side::New, 599)));
+    assert!(cache.contains(&(0, Side::New, 88)));
+    assert!(!cache.contains(&(0, Side::New, 87)));
+}
+
+#[test]
+fn chunk_cache_drops_the_oldest_past_its_byte_bound_but_keeps_the_newest() {
+    let mut s = sample();
+    s.set_highlighter(plain_highlighter());
+    touch_chunk(&s, 0);
+    let one = s.chunks.borrow().bytes();
+    assert!(one > 0);
+    s.chunks = RefCell::new(ChunkCache::with_limits(512, one * 3));
+    for c in 0..10 {
+        touch_chunk(&s, c);
+    }
+    assert_eq!(s.chunks.borrow().len(), 3);
+    assert!(s.chunks.borrow().bytes() <= one * 3);
+    assert!(s.chunks.borrow().contains(&(0, Side::New, 9)));
+    s.chunks = RefCell::new(ChunkCache::with_limits(512, 1));
+    touch_chunk(&s, 0);
+    touch_chunk(&s, 1);
+    assert_eq!(s.chunks.borrow().len(), 1, "the newest chunk stays even alone over the bound");
+    assert!(s.chunks.borrow().contains(&(0, Side::New, 1)));
+}
+
+#[test]
+fn chunk_cache_hits_reuse_the_chunk_and_new_files_or_highlighters_clear_it() {
+    let mut s = sample();
+    s.set_highlighter(plain_highlighter());
+    touch_chunk(&s, 0);
+    let first = s.chunks.borrow().get(&(0, Side::New, 0)).unwrap();
+    touch_chunk(&s, 0);
+    assert!(std::rc::Rc::ptr_eq(&first, &s.chunks.borrow().get(&(0, Side::New, 0)).unwrap()));
+    assert_eq!(s.chunks.borrow().len(), 1);
+    s.set_highlighter(plain_highlighter());
+    assert_eq!(s.chunks.borrow().len(), 0);
+    touch_chunk(&s, 0);
+    s.set_files(vec![FileDiff::from_texts("b.txt", "a\n", "b\n")]);
+    assert_eq!((s.chunks.borrow().len(), s.chunks.borrow().bytes()), (0, 0));
 }

@@ -5,15 +5,14 @@ use crate::{TextEdit, TextStyle, memo, row, text, text_input};
 use std::cell::Cell;
 
 mod live;
+mod text_epoch;
 
 thread_local! {
     static VIEWS: Cell<u32> = const { Cell::new(0) };
     static MEMOS: Cell<u32> = const { Cell::new(0) };
 }
 
-fn ran() {
-    VIEWS.set(VIEWS.get() + 1);
-}
+fn ran() { VIEWS.set(VIEWS.get() + 1); }
 
 /// How many times `f` ran a view.
 fn views(f: impl FnOnce()) -> u32 {
@@ -32,9 +31,7 @@ fn resize<S>(rt: &mut Runtime<S>, width: f32, scale: f32) -> u32 {
 fn paragraphs(n: &u32, _: &mut Cx<u32>) -> El {
     ran();
     let para = "Paragraph text long enough to wrap over several lines as the window narrows.";
-    col()
-        .w_full()
-        .children((0..3 + *n).map(|i| text(format!("{i}. {para}")).w_full().wrap().key(format!("t{i}"))))
+    col().w_full().children((0..3 + *n).map(|i| text(format!("{i}. {para}")).w_full().wrap().key(format!("t{i}"))))
         .child(memo("tail", 0, || {
             MEMOS.set(MEMOS.get() + 1);
             text("tail").key("tail")
@@ -51,17 +48,7 @@ fn content<S>(rt: &Runtime<S>, key: &str) -> String {
 
 /// Every node's path, layout rect and text line count.
 fn layout<S>(rt: &Runtime<S>) -> Vec<(String, [f32; 4], usize)> {
-    rt.tree
-        .nodes
-        .iter()
-        .map(|n| {
-            (
-                n.path.clone(),
-                n.target,
-                n.text_layout.as_ref().and_then(crate::text::TextLayout::single).map_or(0, |l| l.len()),
-            )
-        })
-        .collect()
+    rt.tree.nodes.iter().map(|n| (n.path.clone(), n.target, n.text_layout.as_ref().and_then(crate::text::TextLayout::single).map_or(0, |l| l.len()))).collect()
 }
 
 #[test]
@@ -75,12 +62,7 @@ fn a_resize_alone_lays_the_tree_out_again_without_the_view_as_a_full_commit_woul
         full.invalidate();
         assert_eq!(resize(&mut full, w, 2.0), 1);
         assert_eq!(layout(&rt), layout(&full), "at {w}");
-        if w == 300.0 {
-            assert!(
-                node(&rt, "t0").text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len() > 1,
-                "the narrow window wrapped the text"
-            );
-        }
+        if w == 300.0 { assert!(node(&rt, "t0").text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len() > 1, "the narrow window wrapped the text"); }
     }
 }
 
@@ -157,24 +139,11 @@ fn a_resize_during_an_exit_runs_the_view_and_the_exit_carries_on() {
 fn transcript(sticky: &bool, _: &mut Cx<bool>) -> El {
     ran();
     let rows = col().key("rows").w_full().px(8.0).growth(crate::el::GrowthSpec::default()).virtual_rows(
-        300,
-        40.0,
+        300, 40.0,
         |_: &bool, i| std::borrow::Cow::Owned(format!("m{i}")),
-        |_: &bool, i| {
-            text(format!("{i}. {}", "Words that wrap over more lines as the window narrows. ".repeat(1 + i % 4)))
-                .w_full()
-                .wrap()
-        },
+        |_: &bool, i| text(format!("{i}. {}", "Words that wrap over more lines as the window narrows. ".repeat(1 + i % 4))).w_full().wrap(),
     );
-    col().w_full().h_full().child(
-        col()
-            .key("scroll")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(crate::ScrollSpec { stick_bottom: *sticky })
-            .child(rows),
-    )
+    col().w_full().h_full().child(col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(crate::ScrollSpec { stick_bottom: *sticky }).child(rows))
 }
 
 /// Resizes by the full path: the view runs, as it did before resizes reused the tree.
@@ -189,12 +158,8 @@ fn full_resize<S>(rt: &mut Runtime<S>, size: (f32, f32)) -> u32 {
 /// What shows of each element in the window, by path. A virtual list's extent counts rows it
 /// hasn't mounted at their estimates, so it isn't something that shows.
 fn shown<S>(rt: &Runtime<S>) -> Vec<(String, [i32; 4])> {
-    let mut shown: Vec<_> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0 && !e.virtual_extent)
-        .map(|e| (e.path, e.rect.map(|x| (x * 100.0).round() as i32)))
-        .collect();
+    let mut shown: Vec<_> = rt.elements().into_iter().filter(|e| e.visible[2] > 0.0 && e.visible[3] > 0.0 && !e.virtual_extent)
+        .map(|e| (e.path, e.rect.map(|x| (x * 100.0).round() as i32))).collect();
     shown.sort();
     shown
 }
@@ -202,14 +167,10 @@ fn shown<S>(rt: &Runtime<S>) -> Vec<(String, [i32; 4])> {
 fn scrolled_transcript(sticky: bool) -> Runtime<bool> {
     let mut rt = Runtime::new(sticky, transcript, (700.0, 600.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..8 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..8 { rt.frame(1.0 / 120.0); }
     if !sticky {
         rt.wheel(300.0, 300.0, -3000.0);
-        for _ in 0..30 {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..30 { rt.frame(1.0 / 120.0); }
     }
     rt
 }
@@ -257,12 +218,7 @@ fn a_resize_that_moves_a_virtual_window_runs_the_view() {
     let mut full = scrolled_transcript(false);
     let before = rt.commit.virtuals["#0/scroll/rows"].range.clone();
     rt.set_viewport((700.0, 1800.0), 2.0);
-    assert_eq!(
-        views(|| {
-            rt.frame(1.0 / 120.0);
-        }),
-        1
-    );
+    assert_eq!(views(|| { rt.frame(1.0 / 120.0); }), 1);
     assert_eq!(full_resize(&mut full, (700.0, 1800.0)), 1);
     assert_ne!(rt.commit.virtuals["#0/scroll/rows"].range, before, "the window moved");
     assert_eq!(shown(&rt), shown(&full));
@@ -274,8 +230,7 @@ fn a_resize_that_moves_a_virtual_window_runs_the_view() {
 fn text_leaving_at_a_breakpoint_keeps_its_layout() {
     fn view(_: &u32, cx: &mut Cx<u32>) -> El {
         let narrow = cx.layout_with("root", |r| r[2] < 500.0).unwrap_or(false);
-        let label =
-            (!narrow).then(|| text("Only while wide, long enough to wrap when it has to").key("wide").w_full().wrap());
+        let label = (!narrow).then(|| text("Only while wide, long enough to wrap when it has to").key("wide").w_full().wrap());
         col().key("root").w_full().h_full().children(label).child(text("always").key("always"))
     }
     let mut rt = Runtime::new(0, view, (700.0, 600.0), Env::new(true, 2.0));
@@ -432,7 +387,13 @@ fn a_resize_relayouts_clamped_anchored_fit_overlays_and_submenus_without_running
             .min_w(160.0)
             .children((0..8).map(|i| el().key(format!("sub{i}")).w_full().h(26.0)))
             .anchored_fit("item1", crate::Side::Right, crate::Align::Start, 4.0);
-        col().w_full().h_full().padding(20.0).child(trigger).child(menu).child(submenu)
+        col()
+            .w_full()
+            .h_full()
+            .padding(20.0)
+            .child(trigger)
+            .child(menu)
+            .child(submenu)
     }
     let mut rt = Runtime::new(0, view, (700.0, 600.0), Env::new(true, 1.0));
     let mut full = Runtime::new(0, view, (700.0, 600.0), Env::new(true, 1.0));
@@ -501,10 +462,9 @@ fn a_resize_moves_nodes_keeps_inputs_and_restores_on_virtual_window_fallback() {
     }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         ran();
-        let side =
-            col().key("side").w(180.0).h_full().children(
-                (0..20).map(|i| row().key(format!("s{i}")).w_full().h(24.0).child(text(format!("Item {i}")))),
-            );
+        let side = col().key("side").w(180.0).h_full().children(
+            (0..20).map(|i| row().key(format!("s{i}")).w_full().h(24.0).child(text(format!("Item {i}")))),
+        );
         let list = col().key("rows").w_full().growth(crate::el::GrowthSpec::default()).virtual_rows(
             200,
             32.0,
@@ -514,18 +474,8 @@ fn a_resize_moves_nodes_keeps_inputs_and_restores_on_virtual_window_fallback() {
         row().w_full().h_full().children([
             side,
             col().key("main").grow(1.0).h_full().children([
-                text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                    .key("composer")
-                    .w_full()
-                    .h(36.0)
-                    .on_edit(|a: &mut App| &mut a.edit),
-                col()
-                    .key("scroll")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .scroll(crate::ScrollSpec { stick_bottom: false })
-                    .child(list),
+                text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("composer").w_full().h(36.0).on_edit(|a: &mut App| &mut a.edit),
+                col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(list),
             ]),
         ])
     }
@@ -582,13 +532,13 @@ fn a_commit_picks_its_kind_once_from_what_changed() {
     assert_eq!(plain.commit_kind(&tx), CommitKind::Rebuild, "no virtual rows to remount");
 }
 
-/// Vertical `virtual_rows` nested inside a fixed-width content wrapper under `scroll_xy`
-/// remounts with zero `view` runs, while a direct `scroll_xy` child still falls back to rebuild.
+/// Vertical `virtual_rows` under `scroll_xy` — both wrapped in a content column and placed
+/// directly in the `scroll_xy` viewport — remounts with zero `view` runs.
 #[test]
 fn scroll_xy_remounts_nested_virtual_rows_without_running_view() {
-    use crate::runtime::relayout::CommitKind;
     use std::cell::Cell;
     use std::rc::Rc;
+    use crate::runtime::relayout::CommitKind;
 
     struct Wide {
         nested: bool,
@@ -597,19 +547,33 @@ fn scroll_xy_remounts_nested_virtual_rows_without_running_view() {
 
     fn view(s: &Wide, _: &mut Cx<Wide>) -> El {
         s.views.set(s.views.get() + 1);
-        let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            500,
-            28.0,
-            |_: &Wide, i| std::borrow::Cow::Owned(format!("r{i}")),
-            |_: &Wide, i| row().w_full().h(28.0).child(text(format!("Row {i}"))),
-        );
-        let inner = if s.nested { col().key("content").w(1600.0).child(rows) } else { rows };
-        col().size(400.0, 240.0).child(col().key("viewport").w_full().h(240.0).scroll_xy().child(inner))
+        let rows = col()
+            .key("rows")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                500,
+                28.0,
+                |_: &Wide, i| std::borrow::Cow::Owned(format!("r{i}")),
+                |_: &Wide, i| row().w_full().h(28.0).child(text(format!("Row {i}"))),
+            );
+        let inner = if s.nested {
+            col().key("content").w(1600.0).child(rows)
+        } else {
+            rows
+        };
+        col().size(400.0, 240.0).child(
+            col().key("viewport").w_full().h(240.0).scroll_xy().child(inner),
+        )
     }
 
     let nested_views = Rc::new(Cell::new(0));
-    let mut nested =
-        Runtime::new(Wide { nested: true, views: Rc::clone(&nested_views) }, view, (400.0, 240.0), Env::new(true, 1.0));
+    let mut nested = Runtime::new(
+        Wide { nested: true, views: Rc::clone(&nested_views) },
+        view,
+        (400.0, 240.0),
+        Env::new(true, 1.0),
+    );
     nested.frame(0.0);
     nested.frame(1.0 / 60.0);
     nested.commit.set_state_unchanged(true);
@@ -620,19 +584,29 @@ fn scroll_xy_remounts_nested_virtual_rows_without_running_view() {
     for _ in 0..90 {
         nested.frame(1.0 / 60.0);
     }
-    assert_eq!(
-        nested_views.get(),
-        views_before,
-        "vertical scroll inside scroll_xy wrapper must remount with zero view runs"
-    );
+    assert_eq!(nested_views.get(), views_before, "vertical scroll inside scroll_xy wrapper must remount with zero view runs");
 
-    // Direct child of scroll_xy still takes Rebuild because ScrollXChild mutates its style.
-    let mut direct =
-        Runtime::new(Wide { nested: false, views: Rc::new(Cell::new(0)) }, view, (400.0, 240.0), Env::new(true, 1.0));
+    // Direct child of scroll_xy also takes Remount: its ScrollXChild-mutated style stays on its
+    // taffy node while remount_virtuals updates vertical padding and entering rows.
+    let direct_views = Rc::new(Cell::new(0));
+    let mut direct = Runtime::new(
+        Wide { nested: false, views: Rc::clone(&direct_views) },
+        view,
+        (400.0, 240.0),
+        Env::new(true, 1.0),
+    );
     direct.frame(0.0);
     direct.frame(1.0 / 60.0);
     direct.commit.set_state_unchanged(true);
-    assert_eq!(direct.commit_kind(&Tx::default()), CommitKind::Rebuild);
+    assert_eq!(direct.commit_kind(&Tx::default()), CommitKind::Remount);
+
+    let direct_views_before = direct_views.get();
+    direct.wheel_xy(200.0, 120.0, 0.0, -900.0);
+    for _ in 0..90 {
+        direct.frame(1.0 / 60.0);
+    }
+    assert_eq!(direct_views.get(), direct_views_before, "vertical scroll of direct scroll_xy virtual_rows must remount with zero view runs");
+    assert!(direct.stats.remounts > 0, "direct scroll_xy virtual_rows must record remount commits");
 }
 
 #[test]
@@ -645,40 +619,44 @@ fn nested_virtual_rows_scroll_remounts_without_rebuilding_view_or_outer_row() {
 
     fn view(s: &Nested, _: &mut Cx<Nested>) -> El {
         s.views.set(s.views.get() + 1);
-        let outer = col().key("outer").w_full().growth(GrowthSpec::default()).virtual_rows(
-            40,
-            40.0,
-            |_: &Nested, i| std::borrow::Cow::Owned(if i == 1 { "group".into() } else { format!("o{i}") }),
-            |s: &Nested, i| {
-                if i == 1 {
-                    s.outer_group_builds.set(s.outer_group_builds.get() + 1);
-                    let inner = col().key("inner").w_full().growth(GrowthSpec::default()).virtual_rows(
-                        150,
-                        30.0,
-                        |_: &Nested, j| std::borrow::Cow::Owned(format!("step-{j}")),
-                        |s: &Nested, j| {
-                            s.inner_builds.set(s.inner_builds.get() + 1);
-                            row().w_full().h(30.0).child(text(format!("Step {j}")))
-                        },
-                    );
-                    col().w_full().child(row().key("hdr").w_full().h(28.0).child(text("Group"))).child(inner)
-                } else {
-                    row().w_full().h(40.0).child(text(format!("Outer {i}")))
-                }
-            },
-        );
-        col()
-            .size(400.0, 240.0)
-            .child(col().key("viewport").w_full().h(240.0).scroll(ScrollSpec { stick_bottom: false }).child(outer))
+        let outer = col()
+            .key("outer")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                40,
+                40.0,
+                |_: &Nested, i| std::borrow::Cow::Owned(if i == 1 { "group".into() } else { format!("o{i}") }),
+                |s: &Nested, i| {
+                    if i == 1 {
+                        s.outer_group_builds.set(s.outer_group_builds.get() + 1);
+                        let inner = col()
+                            .key("inner")
+                            .w_full()
+                            .growth(GrowthSpec::default())
+                            .virtual_rows(
+                                150,
+                                30.0,
+                                |_: &Nested, j| std::borrow::Cow::Owned(format!("step-{j}")),
+                                |s: &Nested, j| {
+                                    s.inner_builds.set(s.inner_builds.get() + 1);
+                                    row().w_full().h(30.0).child(text(format!("Step {j}")))
+                                },
+                            );
+                        col().w_full().child(row().key("hdr").w_full().h(28.0).child(text("Group"))).child(inner)
+                    } else {
+                        row().w_full().h(40.0).child(text(format!("Outer {i}")))
+                    }
+                },
+            );
+        col().size(400.0, 240.0).child(
+            col().key("viewport").w_full().h(240.0).scroll(ScrollSpec { stick_bottom: false }).child(outer),
+        )
     }
 
     let (views, outer_builds, inner_builds) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let mut rt = Runtime::new(
-        Nested {
-            views: Rc::clone(&views),
-            outer_group_builds: Rc::clone(&outer_builds),
-            inner_builds: Rc::clone(&inner_builds),
-        },
+        Nested { views: Rc::clone(&views), outer_group_builds: Rc::clone(&outer_builds), inner_builds: Rc::clone(&inner_builds) },
         view,
         (400.0, 240.0),
         Env::new(true, 1.0),
@@ -687,11 +665,7 @@ fn nested_virtual_rows_scroll_remounts_without_rebuilding_view_or_outer_row() {
         rt.frame(1.0 / 60.0);
     }
     rt.commit.set_state_unchanged(true);
-    assert_eq!(
-        rt.commit_kind(&Tx::default()),
-        crate::runtime::relayout::CommitKind::Remount,
-        "nested virtual_rows must take CommitKind::Remount"
-    );
+    assert_eq!(rt.commit_kind(&Tx::default()), crate::runtime::relayout::CommitKind::Remount, "nested virtual_rows must take CommitKind::Remount");
 
     let views_before = views.get();
     let outer_before = outer_builds.get();
@@ -711,28 +685,30 @@ fn nested_virtual_rows_scroll_remounts_without_rebuilding_view_or_outer_row() {
     }
 
     assert_eq!(views.get(), views_before, "scrolling inside nested virtual_rows must not rebuild view");
-    assert_eq!(
-        outer_builds.get(),
-        outer_before,
-        "scrolling inside nested virtual_rows must not rebuild the staying outer group row"
-    );
+    assert_eq!(outer_builds.get(), outer_before, "scrolling inside nested virtual_rows must not rebuild the staying outer group row");
     assert!(inner_builds.get() > inner_before, "inner list must mount entering steps as it scrolls");
     let inner_path = rt.commit.virtuals.keys().find(|p| p.ends_with("/inner")).expect("inner list mounted").clone();
-    assert!(
-        rt.commit.virtuals[&inner_path].range.start > 10,
-        "inner window moved past initial steps: {:?}",
-        rt.commit.virtuals[&inner_path].range
-    );
+    assert!(rt.commit.virtuals[&inner_path].range.start > 10, "inner window moved past initial steps: {:?}", rt.commit.virtuals[&inner_path].range);
 
     // Verify every mounted nested node's geometry matches a fresh rebuild at the same scroll offset.
     let scroll_path = rt.commit.virtuals[&inner_path].scroll_path.clone();
     let scroll_id = rt.tree.path_ids[&scroll_path];
-    let inner_nodes_remount: Vec<(String, [f32; 4])> =
-        rt.tree.nodes.iter().filter(|n| n.path.starts_with(&inner_path)).map(|n| (n.path.clone(), n.target)).collect();
+    let inner_nodes_remount: Vec<(String, [f32; 4])> = rt
+        .tree
+        .nodes
+        .iter()
+        .filter(|n| n.path.starts_with(&inner_path))
+        .map(|n| (n.path.clone(), n.target))
+        .collect();
     rt.invalidate();
     rt.frame(1.0 / 60.0);
-    let inner_nodes_fresh: std::collections::HashMap<String, [f32; 4]> =
-        rt.tree.nodes.iter().filter(|n| n.path.starts_with(&inner_path)).map(|n| (n.path.clone(), n.target)).collect();
+    let inner_nodes_fresh: std::collections::HashMap<String, [f32; 4]> = rt
+        .tree
+        .nodes
+        .iter()
+        .filter(|n| n.path.starts_with(&inner_path))
+        .map(|n| (n.path.clone(), n.target))
+        .collect();
     for (path, rect) in &inner_nodes_remount {
         assert_eq!(inner_nodes_fresh.get(path), Some(rect), "remounted geometry for {path} must match full rebuild");
     }
@@ -751,26 +727,28 @@ fn nested_virtual_rows_scroll_remounts_without_rebuilding_view_or_outer_row() {
     // to Rebuild so flatten preserves its animate_layout-derived child_in_row.
     struct Direct;
     fn direct_view(_: &Direct, _: &mut Cx<Direct>) -> El {
-        let outer = col().key("outer").w_full().growth(GrowthSpec::default()).virtual_rows(
-            2,
-            40.0,
-            |_: &Direct, i| std::borrow::Cow::Owned(format!("o{i}")),
-            |_: &Direct, i| {
-                if i == 0 {
-                    col().w_full().growth(GrowthSpec::default()).virtual_rows(
-                        20,
-                        24.0,
-                        |_: &Direct, j| std::borrow::Cow::Owned(format!("s{j}")),
-                        |_: &Direct, j| row().w_full().h(24.0).child(text(format!("S {j}"))),
-                    )
-                } else {
-                    row().w_full().h(40.0).child(text("Tail"))
-                }
-            },
-        );
-        col()
-            .size(400.0, 200.0)
-            .child(col().key("vp").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(outer))
+        let outer = col()
+            .key("outer")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                2,
+                40.0,
+                |_: &Direct, i| std::borrow::Cow::Owned(format!("o{i}")),
+                |_: &Direct, i| {
+                    if i == 0 {
+                        col().w_full().growth(GrowthSpec::default()).virtual_rows(
+                            20,
+                            24.0,
+                            |_: &Direct, j| std::borrow::Cow::Owned(format!("s{j}")),
+                            |_: &Direct, j| row().w_full().h(24.0).child(text(format!("S {j}"))),
+                        )
+                    } else {
+                        row().w_full().h(40.0).child(text("Tail"))
+                    }
+                },
+            );
+        col().size(400.0, 200.0).child(col().key("vp").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(outer))
     }
     let mut direct = Runtime::new(Direct, direct_view, (400.0, 200.0), Env::new(true, 1.0));
     for _ in 0..10 {

@@ -41,7 +41,7 @@ pub(crate) fn innermost_key(path: &str) -> Option<String> {
         if let Some(decoded) = crate::runtime::element_path::decode_key_segment(own) {
             return Some(decoded.into_owned());
         }
-        let Some((above, _)) = cur.rsplit_once('/') else { return None };
+        let (above, _) = cur.rsplit_once('/')?;
         cur = above;
     }
 }
@@ -109,9 +109,7 @@ impl Tx {
     /// # assert!(over);
     /// ```
     pub fn is_hovered(&self, key: &str) -> bool {
-        if key.is_empty() {
-            return false;
-        }
+        if key.is_empty() { return false; }
         let Some(h) = self.hover.as_deref() else { return false };
         if let Some((path, link)) = h.link.as_ref()
             && crate::flight::selects_under(key, path, link)

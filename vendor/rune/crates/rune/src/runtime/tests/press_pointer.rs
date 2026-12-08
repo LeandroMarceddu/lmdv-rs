@@ -12,44 +12,37 @@ fn press_cursor_is_off_by_default_and_handles_precedence_disabled_and_text_field
         if s.enabled {
             cx.press_cursor(Cursor::Pointer);
         }
-        col()
-            .size(300.0, 360.0)
+        col().size(300.0, 360.0)
             .child(el().key("press").size(200.0, 30.0).on_press(|_: &mut State| {}))
             .child(el().key("double").size(200.0, 30.0).on_double_press(|_: &mut State| {}))
             .child(el().key("explicit").size(200.0, 30.0).cursor(Cursor::Crosshair).on_press(|_: &mut State| {}))
             .child(
-                el().key("grab-bar").size(200.0, 60.0).cursor(Cursor::Grab).child(
-                    col()
-                        .size(200.0, 60.0)
-                        .child(el().key("in-grab").size(100.0, 30.0).on_press(|_: &mut State| {}))
-                        .child(el().key("plain-in-grab").size(100.0, 30.0).hit()),
-                ),
-            )
-            .child(el().key("disabled-press").size(200.0, 30.0).disabled(true).on_press(|_: &mut State| {}))
-            .child(el().key("aria-disabled-press").size(200.0, 30.0).aria_disabled(true).on_press(|_: &mut State| {}))
-            .child(
-                el().key("disabled-explicit")
-                    .size(200.0, 30.0)
-                    .disabled(true)
-                    .cursor(Cursor::NotAllowed)
-                    .on_press(|_: &mut State| {}),
+                el().key("grab-bar").size(200.0, 60.0).cursor(Cursor::Grab)
+                    .child(
+                        col().size(200.0, 60.0)
+                            .child(el().key("in-grab").size(100.0, 30.0).on_press(|_: &mut State| {}))
+                            .child(el().key("plain-in-grab").size(100.0, 30.0).hit()),
+                    ),
             )
             .child(
-                el().key("card")
-                    .size(200.0, 30.0)
-                    .on_press(|_: &mut State| {})
+                el().key("disabled-press").size(200.0, 30.0).disabled(true).on_press(|_: &mut State| {}),
+            )
+            .child(
+                el().key("aria-disabled-press").size(200.0, 30.0).aria_disabled(true).on_press(|_: &mut State| {}),
+            )
+            .child(
+                el().key("disabled-explicit").size(200.0, 30.0).disabled(true).cursor(Cursor::NotAllowed).on_press(|_: &mut State| {}),
+            )
+            .child(
+                el().key("card").size(200.0, 30.0).on_press(|_: &mut State| {})
                     .child(el().key("disabled-child-btn").size(100.0, 30.0).role("button").disabled(true).hit()),
             )
             .child(
                 text_input(&s.field, crate::tok::TextStyle::new(14.0, 400.0))
-                    .key("field")
-                    .size(200.0, 30.0)
-                    .on_edit(|s: &mut State| &mut s.field),
+                    .key("field").size(200.0, 30.0).on_edit(|s: &mut State| &mut s.field),
             )
             .child(
-                el().key("selectable-wrap")
-                    .size(200.0, 30.0)
-                    .on_press(|_: &mut State| {})
+                el().key("selectable-wrap").size(200.0, 30.0).on_press(|_: &mut State| {})
                     .child(text("Copy me").key("sel").selectable(true)),
             )
             .child(el().key("plain").size(200.0, 30.0).hit())
@@ -89,11 +82,7 @@ fn press_cursor_is_off_by_default_and_handles_precedence_disabled_and_text_field
     assert_eq!(at(&mut rt, "disabled-press"), Cursor::Default, "disabled(true) keeps default arrow");
     assert_eq!(at(&mut rt, "aria-disabled-press"), Cursor::Default, "aria_disabled(true) keeps default arrow");
     assert_eq!(at(&mut rt, "disabled-explicit"), Cursor::NotAllowed, "explicit cursor on disabled still wins");
-    assert_eq!(
-        at(&mut rt, "disabled-child-btn"),
-        Cursor::Default,
-        "disabled button inside pressable card does not inherit press_cursor"
-    );
+    assert_eq!(at(&mut rt, "disabled-child-btn"), Cursor::Default, "disabled button inside pressable card does not inherit press_cursor");
     assert_eq!(at(&mut rt, "field"), Cursor::Text, "text_input keeps I-beam");
     assert_eq!(at(&mut rt, "sel"), Cursor::Text, "selectable text keeps I-beam");
     assert_eq!(at(&mut rt, "plain"), Cursor::Default, "plain element stays default");
@@ -124,15 +113,10 @@ fn press_point_reports_local_and_window_coords_across_press_handlers_and_none_fo
         outside_press: Vec<(&'static str, Option<PointerEvent>)>,
     }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(300.0, 260.0)
-            .padding(10.0)
-            .gap(10.0)
+        col().size(300.0, 260.0).padding(10.0).gap(10.0)
             .child(
-                el().key("btn")
-                    .size(120.0, 40.0)
-                    .focusable(true)
-                    .press_on_return()
+                el().key("btn").size(120.0, 40.0)
+                    .focusable(true).press_on_return()
                     .on_press_tx(|s: &mut State, tx| {
                         s.events.push(("press", tx.press_point(), tx.touch_tap(), tx.button()));
                     })
@@ -146,15 +130,21 @@ fn press_point_reports_local_and_window_coords_across_press_handlers_and_none_fo
                         s.outside_press.push(("hover", tx.press_point()));
                     }),
             )
-            .child(el().key("bg").size(120.0, 40.0).on_background_press_tx(|s: &mut State, tx| {
-                s.events.push(("bg", tx.press_point(), tx.touch_tap(), tx.button()));
-            }))
-            .child(el().key("down").size(120.0, 40.0).press_on_down().on_press_tx(|s: &mut State, tx| {
-                s.events.push(("down", tx.press_point(), tx.touch_tap(), tx.button()));
-            }))
             .child(
-                el().key("extra")
-                    .size(120.0, 40.0)
+                el().key("bg").size(120.0, 40.0)
+                    .on_background_press_tx(|s: &mut State, tx| {
+                        s.events.push(("bg", tx.press_point(), tx.touch_tap(), tx.button()));
+                    }),
+            )
+            .child(
+                el().key("down").size(120.0, 40.0)
+                    .press_on_down()
+                    .on_press_tx(|s: &mut State, tx| {
+                        s.events.push(("down", tx.press_point(), tx.touch_tap(), tx.button()));
+                    }),
+            )
+            .child(
+                el().key("extra").size(120.0, 40.0)
                     .pointer_buttons([crate::PointerButton::Back])
                     .on_press_tx(|s: &mut State, tx| {
                         s.events.push(("extra", tx.press_point(), tx.touch_tap(), tx.button()));
@@ -163,9 +153,13 @@ fn press_point_reports_local_and_window_coords_across_press_handlers_and_none_fo
                         s.outside_press.push(("drag", tx.press_point()));
                     }),
             )
-            .child(el().key("default").size(120.0, 30.0).default_button().on_press_tx(|s: &mut State, tx| {
-                s.events.push(("default", tx.press_point(), tx.touch_tap(), tx.button()));
-            }))
+            .child(
+                el().key("default").size(120.0, 30.0)
+                    .default_button()
+                    .on_press_tx(|s: &mut State, tx| {
+                        s.events.push(("default", tx.press_point(), tx.touch_tap(), tx.button()));
+                    }),
+            )
     }
 
     let mut rt = Runtime::new(State::default(), view, (300.0, 260.0), Env::new(true, 1.0));
@@ -232,10 +226,7 @@ fn press_point_reports_local_and_window_coords_across_press_handlers_and_none_fo
     let ep = pt.expect("extra button press carries press_point");
     assert_eq!((kind, btn), ("extra", crate::PointerButton::Back));
     assert_eq!((ep.x, ep.y, ep.window_x, ep.window_y), (35.0, 15.0, 45.0, 175.0));
-    assert!(
-        rt.state.outside_press.iter().all(|(k, p)| *k == "drag" && p.is_none()),
-        "drag handler sees press_point() == None"
-    );
+    assert!(rt.state.outside_press.iter().all(|(k, p)| *k == "drag" && p.is_none()), "drag handler sees press_point() == None");
 
     // 7. Touch tap carries press_point alongside touch_tap() == true.
     rt.touch(1, crate::TouchPhase::Started, 55.0, 25.0, 0.0);
@@ -276,12 +267,12 @@ fn press_point_follows_scroll_and_zoom() {
     }
     fn view(_: &State, cx: &mut Cx<State>) -> El {
         cx.zoom(1.5);
-        col()
-            .size(200.0, 100.0)
-            .scroll(crate::ScrollSpec::default())
-            .key("sc")
+        col().size(200.0, 100.0).scroll(crate::ScrollSpec::default()).key("sc")
             .child(el().size(200.0, 80.0))
-            .child(el().key("target").size(160.0, 50.0).on_press_tx(|s: &mut State, tx| s.point = tx.press_point()))
+            .child(
+                el().key("target").size(160.0, 50.0)
+                    .on_press_tx(|s: &mut State, tx| s.point = tx.press_point()),
+            )
             .child(el().size(200.0, 200.0))
     }
 
@@ -295,12 +286,7 @@ fn press_point_follows_scroll_and_zoom() {
     rt.frame(0.0);
     let p = rt.state.point.expect("press_point on zoomed scrolled element");
     assert!((p.x - 25.0).abs() < 0.01 && (p.y - 15.0).abs() < 0.01, "expected local (25, 15), got ({}, {})", p.x, p.y);
-    assert!(
-        (p.window_x - 25.0).abs() < 0.01 && (p.window_y - 55.0).abs() < 0.01,
-        "expected window (25, 55), got ({}, {})",
-        p.window_x,
-        p.window_y
-    );
+    assert!((p.window_x - 25.0).abs() < 0.01 && (p.window_y - 55.0).abs() < 0.01, "expected window (25, 55), got ({}, {})", p.window_x, p.window_y);
 }
 
 #[test]
@@ -312,22 +298,21 @@ fn hover_tracks_bounds_follows_drag_outside_reenter_and_press_scale_geometry() {
         presses: usize,
     }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col().size(240.0, 160.0).child(
-            // Ancestor WITHOUT hover_tracks_bounds keeps Rune's default held-press retention.
-            el().key("pill")
-                .size(160.0, 60.0)
-                .on_hover_change(|s: &mut State, inside, _| s.pill_hover.push(inside))
-                .child(
-                    el().key("btn")
-                        .size(100.0, 40.0)
-                        .hover(Color::WHITE.alpha(0.1))
-                        .press(Color::WHITE.alpha(0.2))
-                        .press_scale(0.8)
-                        .hover_tracks_bounds()
-                        .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
-                        .on_press(|s: &mut State| s.presses += 1),
-                ),
-        )
+        col().size(240.0, 160.0)
+            .child(
+                // Ancestor WITHOUT hover_tracks_bounds keeps Rune's default held-press retention.
+                el().key("pill").size(160.0, 60.0)
+                    .on_hover_change(|s: &mut State, inside, _| s.pill_hover.push(inside))
+                    .child(
+                        el().key("btn").size(100.0, 40.0)
+                            .hover(Color::WHITE.alpha(0.1))
+                            .press(Color::WHITE.alpha(0.2))
+                            .press_scale(0.8)
+                            .hover_tracks_bounds()
+                            .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
+                            .on_press(|s: &mut State| s.presses += 1),
+                    ),
+            )
     }
 
     let mut rt = Runtime::new(State::default(), view, (240.0, 160.0), Env::new(true, 1.0));
@@ -390,31 +375,29 @@ fn hover_tracks_bounds_handles_coordinateless_pointer_leave_during_capture_witho
         phases: Vec<(Phase, bool)>,
     }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col().size(200.0, 120.0).child(
-            el().key("ancestor")
-                .size(160.0, 80.0)
-                .on_hover_change(|s: &mut State, inside, _| s.ancestor_hover.push(inside))
-                .child(
-                    el().key("edge-btn")
-                        .size(80.0, 40.0)
-                        .cursor(Cursor::Hidden)
-                        .hover(Color::WHITE.alpha(0.1))
-                        .press(Color::WHITE.alpha(0.2))
-                        .hover_tracks_bounds()
-                        .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
-                        .on_press(|s: &mut State| s.presses += 1),
-                )
-                .child(
-                    el().key("drag-btn")
-                        .size(80.0, 40.0)
-                        .cursor(Cursor::Grabbing)
-                        .hover(Color::WHITE.alpha(0.1))
-                        .press(Color::WHITE.alpha(0.2))
-                        .hover_tracks_bounds()
-                        .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
-                        .on_drag(|s: &mut State, d, _| s.phases.push((d.phase, d.cancelled()))),
-                ),
-        )
+        col().size(200.0, 120.0)
+            .child(
+                el().key("ancestor").size(160.0, 80.0)
+                    .on_hover_change(|s: &mut State, inside, _| s.ancestor_hover.push(inside))
+                    .child(
+                        el().key("edge-btn").size(80.0, 40.0)
+                            .cursor(Cursor::Hidden)
+                            .hover(Color::WHITE.alpha(0.1))
+                            .press(Color::WHITE.alpha(0.2))
+                            .hover_tracks_bounds()
+                            .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
+                            .on_press(|s: &mut State| s.presses += 1),
+                    )
+                    .child(
+                        el().key("drag-btn").size(80.0, 40.0)
+                            .cursor(Cursor::Grabbing)
+                            .hover(Color::WHITE.alpha(0.1))
+                            .press(Color::WHITE.alpha(0.2))
+                            .hover_tracks_bounds()
+                            .on_hover_change(|s: &mut State, inside, _| s.btn_hover.push(inside))
+                            .on_drag(|s: &mut State, d, _| s.phases.push((d.phase, d.cancelled()))),
+                    ),
+            )
     }
 
     let mut rt = Runtime::new(State::default(), view, (200.0, 120.0), Env::new(true, 1.0));
@@ -496,24 +479,20 @@ fn hover_tracks_bounds_respects_clip_bounds_and_memo_reuse() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let track = s.track;
-        col().size(200.0, 120.0).child(
-            // Clip to 50x40; child is 100x40 so x in [50..100) is clipped away.
-            row().key("clip-box").size(50.0, 40.0).clip_rounded(0.0).child(crate::memo(
-                "clipped-btn",
-                track,
-                move || {
-                    let mut b = el()
-                        .key("inner")
-                        .size(100.0, 40.0)
-                        .on_press(|_: &mut State| {})
-                        .on_hover_change(|s: &mut State, inside, _| s.inside.push(inside));
-                    if track {
-                        b = b.hover_tracks_bounds();
-                    }
-                    b
-                },
-            )),
-        )
+        col().size(200.0, 120.0)
+            .child(
+                // Clip to 50x40; child is 100x40 so x in [50..100) is clipped away.
+                row().key("clip-box").size(50.0, 40.0).clip_rounded(0.0)
+                    .child(crate::memo("clipped-btn", track, move || {
+                        let mut b = el().key("inner").size(100.0, 40.0)
+                            .on_press(|_: &mut State| {})
+                            .on_hover_change(|s: &mut State, inside, _| s.inside.push(inside));
+                        if track {
+                            b = b.hover_tracks_bounds();
+                        }
+                        b
+                    })),
+            )
     }
 
     let mut rt = Runtime::new(State { track: false, inside: Vec::new() }, view, (200.0, 120.0), Env::new(true, 1.0));
@@ -558,11 +537,15 @@ fn pointer_event_size_reports_layout_dimensions_on_first_move_and_after_resize()
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let sink = s.any_moves.clone();
-        col().w_full().h_full().padding(10.0).child(
-            el().key("screen").w_full().grow(1.0).on_pointer_move_local(|s: &mut State, p, _| s.moves.push(p)).child(
-                el().key("overlay-strip").w_full().h(40.0).on_pointer_move_any(move |p, _| sink.borrow_mut().push(p)),
-            ),
-        )
+        col().w_full().h_full().padding(10.0)
+            .child(
+                el().key("screen").w_full().grow(1.0)
+                    .on_pointer_move_local(|s: &mut State, p, _| s.moves.push(p))
+                    .child(
+                        el().key("overlay-strip").w_full().h(40.0)
+                            .on_pointer_move_any(move |p, _| sink.borrow_mut().push(p)),
+                    ),
+            )
     }
 
     // Window 220x120 with 10 pt padding => screen is 200x100 at (10, 10), strip is 200x40 at (10, 10).
@@ -598,42 +581,30 @@ fn pointer_event_size_stays_in_local_points_under_scale_rotate_scroll_zoom_and_o
         el().size(400.0, 300.0)
             // Scaled box: layout 80x40, scaled 2x about top-left => drawn [20, 20, 160, 80].
             .child(
-                el().key("scaled")
-                    .absolute(20.0, 20.0)
-                    .size(80.0, 40.0)
-                    .scale(2.0)
-                    .origin(0.0, 0.0)
+                el().key("scaled").absolute(20.0, 20.0).size(80.0, 40.0)
+                    .scale(2.0).origin(0.0, 0.0)
                     .on_pointer_move_local(|s: &mut State, p, _| s.last = Some(p))
                     .on_drag(|s: &mut State, d, _| s.drag_size = Some((d.w, d.h))),
             )
             // Live-scaled box: layout 100x50, live_scale 0.5 about top-left => drawn [200, 20, 50, 25].
             .child(
-                el().key("live")
-                    .absolute(200.0, 20.0)
-                    .size(100.0, 50.0)
-                    .live_scale(&s.live_zoom)
-                    .origin(0.0, 0.0)
+                el().key("live").absolute(200.0, 20.0).size(100.0, 50.0)
+                    .live_scale(&s.live_zoom).origin(0.0, 0.0)
                     .on_pointer_move_local(|s: &mut State, p, _| s.last = Some(p)),
             )
             // Rotated box: layout 100x20 at (100, 140), rotated 90 deg CW about center (150, 150).
             .child(
-                el().key("turned")
-                    .absolute(100.0, 140.0)
-                    .size(100.0, 20.0)
+                el().key("turned").absolute(100.0, 140.0).size(100.0, 20.0)
                     .rotate(std::f32::consts::FRAC_PI_2)
                     .on_pointer_move_local(|s: &mut State, p, _| s.last = Some(p)),
             )
             // Scrolled row inside a viewport at (260, 120): row is 120x40 below an 80 pt spacer.
             .child(
-                col()
-                    .key("sc")
-                    .absolute(260.0, 120.0)
-                    .size(120.0, 80.0)
+                col().key("sc").absolute(260.0, 120.0).size(120.0, 80.0)
                     .scroll(crate::ScrollSpec::default())
                     .child(el().size(120.0, 80.0))
                     .child(
-                        el().key("scrolled-row")
-                            .size(120.0, 40.0)
+                        el().key("scrolled-row").size(120.0, 40.0)
                             .on_pointer_move_local(|s: &mut State, p, _| s.last = Some(p)),
                     )
                     .child(el().size(120.0, 120.0)),
@@ -677,10 +648,7 @@ fn pointer_event_size_stays_in_local_points_under_scale_rotate_scroll_zoom_and_o
         rt.frame(0.0);
         let psc = rt.state.last.expect("scrolled move");
         assert!((psc.w - 120.0).abs() < 1e-3 && (psc.h - 40.0).abs() < 1e-3, "overlay={overlay}: {psc:?}");
-        assert!(
-            ((psc.x / psc.w) - 0.25).abs() < 1e-3 && ((psc.y / psc.h) - 0.25).abs() < 1e-3,
-            "overlay={overlay}: {psc:?}"
-        );
+        assert!(((psc.x / psc.w) - 0.25).abs() < 1e-3 && ((psc.y / psc.h) - 0.25).abs() < 1e-3, "overlay={overlay}: {psc:?}");
     }
 }
 
@@ -695,20 +663,17 @@ fn pointer_event_size_populates_across_secondary_any_press_press_point_touch_and
         drop_point: Option<PointerEvent>,
     }
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        el().size(300.0, 200.0).child(
-            el().key("card")
-                .absolute(20.0, 30.0)
-                .size(120.0, 60.0)
-                .on_secondary_press_local(|s: &mut State, p, _| s.secondary = Some(p))
-                .on_any_press(|s: &mut State, _, p, _| s.any_press = Some(p))
-                .on_press_tx(|s: &mut State, tx| {
-                    if let Some(p) = tx.press_point() {
-                        s.press.push(p);
-                    }
-                })
-                .on_drop_move(|s: &mut State, p, _| s.drop_move = Some(p))
-                .on_drop_files(|s: &mut State, _, tx| s.drop_point = tx.drop_point()),
-        )
+        el().size(300.0, 200.0)
+            .child(
+                el().key("card").absolute(20.0, 30.0).size(120.0, 60.0)
+                    .on_secondary_press_local(|s: &mut State, p, _| s.secondary = Some(p))
+                    .on_any_press(|s: &mut State, _, p, _| s.any_press = Some(p))
+                    .on_press_tx(|s: &mut State, tx| {
+                        if let Some(p) = tx.press_point() { s.press.push(p); }
+                    })
+                    .on_drop_move(|s: &mut State, p, _| s.drop_move = Some(p))
+                    .on_drop_files(|s: &mut State, _, tx| s.drop_point = tx.drop_point()),
+            )
     }
 
     let mut rt = Runtime::new(State::default(), view, (300.0, 200.0), Env::new(true, 1.0));

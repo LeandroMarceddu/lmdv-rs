@@ -15,7 +15,14 @@ pub(super) struct Chunk {
     hl: Rc<[Highlight]>,
 }
 
-const CHUNK: u32 = 128;
+impl Chunk {
+    /// The bytes this chunk holds: its line offsets and its highlights.
+    pub(super) fn bytes(&self) -> usize {
+        size_of::<Chunk>() + self.starts.capacity() * size_of::<usize>() + self.hl.len() * size_of::<Highlight>()
+    }
+}
+
+pub(super) const CHUNK: u32 = 128;
 
 impl DiffState {
     /// Line `n` of `side` of file `f`, from its whole text, its hunks or an unchanged range.
@@ -53,12 +60,7 @@ impl DiffState {
     }
 
     /// Colour-only highlights of line `n` of `side` of file `f`, relative to the line.
-    pub(crate) fn highlights(
-        &self,
-        f: usize,
-        side: Side,
-        n: u32,
-    ) -> Vec<(std::ops::Range<usize>, crate::syntax::Paint)> {
+    pub(crate) fn highlights(&self, f: usize, side: Side, n: u32) -> Vec<(std::ops::Range<usize>, crate::syntax::Paint)> {
         let Some(file) = self.files.get(f) else { return Vec::new() };
         if n == 0 {
             return Vec::new();
@@ -69,7 +71,7 @@ impl DiffState {
         }
         let c = (n - 1) / CHUNK;
         let key = (f as u32, side, c);
-        let chunk = self.chunks.borrow().get(&key).cloned();
+        let chunk = self.chunks.borrow().get(&key);
         let chunk = chunk.unwrap_or_else(|| {
             let mut text = String::new();
             let mut starts = Vec::with_capacity(CHUNK as usize + 1);
@@ -84,11 +86,7 @@ impl DiffState {
             starts.push(text.len());
             let hl = self.highlighter.highlight(lang, &text);
             let chunk = Rc::new(Chunk { starts, hl });
-            let mut cache = self.chunks.borrow_mut();
-            if cache.len() > 512 {
-                cache.clear();
-            }
-            cache.insert(key, chunk.clone());
+            self.chunks.borrow_mut().insert(key, chunk.clone());
             chunk
         });
         let k = ((n - 1) % CHUNK) as usize;
@@ -105,13 +103,7 @@ impl DiffState {
     /// Colour-only highlights of `text` at line `n` of `side` of file `f`. Uses the cached
     /// chunk when `side_line` holds `text`, and highlights `text` alone when colliding or
     /// saturated line numbers map `n` to a different line.
-    pub(crate) fn highlights_for(
-        &self,
-        f: usize,
-        side: Side,
-        n: u32,
-        text: &str,
-    ) -> Vec<(std::ops::Range<usize>, crate::syntax::Paint)> {
+    pub(crate) fn highlights_for(&self, f: usize, side: Side, n: u32, text: &str) -> Vec<(std::ops::Range<usize>, crate::syntax::Paint)> {
         if n > 0 && self.side_line(f, side, n) == Some(text) {
             return self.highlights(f, side, n);
         }
@@ -234,9 +226,7 @@ impl DiffState {
                     LineKind::Added => (f, 5, l.new.unwrap_or(0)),
                 }
             }
-            Row::Pair { f, h, del, .. } => {
-                (f, 4, self.files[f as usize].hunks[h as usize].lines[del as usize].old.unwrap_or(0))
-            }
+            Row::Pair { f, h, del, .. } => (f, 4, self.files[f as usize].hunks[h as usize].lines[del as usize].old.unwrap_or(0)),
         }
     }
 }

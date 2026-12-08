@@ -35,8 +35,12 @@ const MAX_LEARNED_WORDS: usize = 4096;
 const MAX_LEARNED_WORD_BYTES: usize = 256;
 
 /// System Hunspell dictionary directories checked after user overrides.
-const SYSTEM_DIRS: &[&str] =
-    &["/usr/local/share/hunspell", "/usr/share/hunspell", "/usr/share/myspell/dicts", "/usr/share/myspell"];
+const SYSTEM_DIRS: &[&str] = &[
+    "/usr/local/share/hunspell",
+    "/usr/share/hunspell",
+    "/usr/share/myspell/dicts",
+    "/usr/share/myspell",
+];
 
 /// A discovered Hunspell dictionary pair on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,12 +120,7 @@ impl LinuxBackend {
 
     /// Returns the loaded dictionaries for `generation` and `active`, reading and parsing any
     /// newly active `.aff`/`.dic` pairs outside the state lock and dropping deselected ones.
-    fn ensure_loaded(
-        &self,
-        generation: u64,
-        active: &[String],
-        current_generation: impl Fn() -> u64,
-    ) -> Vec<Arc<RwLock<spellbook::Dictionary>>> {
+    fn ensure_loaded(&self, generation: u64, active: &[String], current_generation: impl Fn() -> u64) -> Vec<Arc<RwLock<spellbook::Dictionary>>> {
         let (existing, learned) = {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if state.generation == generation {
@@ -174,13 +173,11 @@ impl LinuxBackend {
 
         let (result, extra_learned) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let extra =
-                if state.learned.len() > learned.len() { state.learned[learned.len()..].to_vec() } else { Vec::new() };
+            let extra = if state.learned.len() > learned.len() { state.learned[learned.len()..].to_vec() } else { Vec::new() };
             if state.generation == generation {
                 (state.dicts.iter().map(|d| Arc::clone(&d.dict)).collect(), Vec::new())
             } else if current_generation() == generation {
-                let handles: Vec<Arc<RwLock<spellbook::Dictionary>>> =
-                    next.iter().map(|d| Arc::clone(&d.dict)).collect();
+                let handles: Vec<Arc<RwLock<spellbook::Dictionary>>> = next.iter().map(|d| Arc::clone(&d.dict)).collect();
                 state.generation = generation;
                 state.dicts = next;
                 (handles, extra)
@@ -202,13 +199,7 @@ impl LinuxBackend {
         result
     }
 
-    pub(crate) fn misspelled(
-        &self,
-        generation: u64,
-        active: &[String],
-        text: &str,
-        current_generation: impl Fn() -> u64,
-    ) -> Vec<(usize, usize)> {
+    pub(crate) fn misspelled(&self, generation: u64, active: &[String], text: &str, current_generation: impl Fn() -> u64) -> Vec<(usize, usize)> {
         let dicts = self.ensure_loaded(generation, active, current_generation);
         if dicts.is_empty() {
             return Vec::new();
@@ -218,13 +209,7 @@ impl LinuxBackend {
         hunspell::misspelled(&refs, text)
     }
 
-    pub(crate) fn suggest(
-        &self,
-        generation: u64,
-        active: &[String],
-        word: &str,
-        current_generation: impl Fn() -> u64,
-    ) -> Vec<String> {
+    pub(crate) fn suggest(&self, generation: u64, active: &[String], word: &str, current_generation: impl Fn() -> u64) -> Vec<String> {
         let dicts = self.ensure_loaded(generation, active, current_generation);
         if dicts.is_empty() {
             return Vec::new();
@@ -365,8 +350,7 @@ pub(crate) fn search_dirs_from(var: impl Fn(&str) -> Option<OsString>) -> Vec<Pa
         }
     }
 
-    let xdg_data_home =
-        var("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| is_xdg_absolute(p));
+    let xdg_data_home = var("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| is_xdg_absolute(p));
     if let Some(data_home) = xdg_data_home {
         push_unique(data_home.join("hunspell"));
     } else if let Some(home) = var("HOME").filter(|v| !v.is_empty()).map(PathBuf::from) {

@@ -38,13 +38,7 @@ pub fn exp(x: f32) -> f32 {
     let p = fma(r2, fma(r2, fma(r2, 1.0 / 720.0, c), b), a);
     let bits = ((k as i32 + 127) as u32) << 23;
     let y = p * f32::from_bits(bits);
-    if x < -87.0 {
-        0.0
-    } else if x > 88.0 {
-        f32::INFINITY
-    } else {
-        y
-    }
+    if x < -87.0 { 0.0 } else if x > 88.0 { f32::INFINITY } else { y }
 }
 
 /// `(sin x, cos x)` with an absolute error under 3e-7 for |x| < 1e5.

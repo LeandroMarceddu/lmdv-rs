@@ -338,8 +338,7 @@ mod tests {
         assert_eq!(m.visits.len(), VISITS);
         assert_eq!(m.queue.len(), QUEUE_LEN);
         assert_eq!(m.feed.len(), FEED_LEN);
-        let ids: std::collections::HashSet<u32> =
-            m.queue.iter().map(|c| c.id).chain(m.feed.iter().map(|f| f.id)).collect();
+        let ids: std::collections::HashSet<u32> = m.queue.iter().map(|c| c.id).chain(m.feed.iter().map(|f| f.id)).collect();
         assert_eq!(ids.len(), QUEUE_LEN + FEED_LEN);
     }
 }

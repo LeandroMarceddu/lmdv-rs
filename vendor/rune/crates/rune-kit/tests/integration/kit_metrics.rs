@@ -5,13 +5,8 @@ use rune_kit::*;
 fn tailwind(base: &Kit) -> Kit {
     let mut k = base.clone();
     let b = |height, padding_x| ButtonMetrics { height, padding_x, radius: 8.0, icon: 16.0 };
-    k.metrics.button = Some(BySize {
-        mini: b(24.0, 8.0),
-        small: b(28.0, 10.0),
-        regular: b(32.0, 10.0),
-        large: b(36.0, 12.0),
-        extra_large: b(40.0, 16.0),
-    });
+    k.metrics.button =
+        Some(BySize { mini: b(24.0, 8.0), small: b(28.0, 10.0), regular: b(32.0, 10.0), large: b(36.0, 12.0), extra_large: b(40.0, 16.0) });
     let s = SwitchMetrics { track_width: 32.0, track_height: 18.0, knob_width: 14.0, knob_height: 14.0, inset: 2.0 };
     k.metrics.switch = Some(BySize { mini: s, small: s, regular: s, large: s, extra_large: s });
     k.metrics.field = Some(FieldMetrics { height: 32.0, padding_x: 11.0, radius: 10.0, ..FieldMetrics::kit(base) });
@@ -22,10 +17,7 @@ fn tailwind(base: &Kit) -> Kit {
 fn metrics_default_to_the_built_in_ones() {
     let k = Kit::neutral(true);
     assert_eq!(k.metrics, Metrics::default());
-    assert_eq!(
-        ButtonMetrics::kit(&k).regular,
-        ButtonMetrics { height: 24.0, padding_x: 12.0, radius: k.radius.md, icon: 16.0 }
-    );
+    assert_eq!(ButtonMetrics::kit(&k).regular, ButtonMetrics { height: 24.0, padding_x: 12.0, radius: k.radius.md, icon: 16.0 });
     assert_eq!(IconButtonMetrics::kit(&k).regular, IconButtonMetrics { size: 24.0, radius: k.radius.md, icon: 16.0 });
     assert_eq!(SwitchMetrics::NS_SWITCH.get(ControlSize::Mini).track_width, 36.0);
     assert_eq!(FieldMetrics::kit(&k).height, 28.0);
@@ -160,7 +152,8 @@ fn switch_view(flat: &bool, cx: &mut Cx<bool>) -> El {
     k.elevation.switch_off.clear();
     k.elevation.elements.clear();
     if *flat {
-        k.metrics.switch_look = Some(SwitchLook { track_border: 1.0, track_border_off: RED, ..SwitchLook::flat(&k) });
+        k.metrics.switch_look =
+            Some(SwitchLook { track_border: 1.0, track_border_off: RED, ..SwitchLook::flat(&k) });
     }
     col()
         .child(Switch::new(false).build(&k).key("off"))
@@ -182,10 +175,7 @@ fn switch_look_turns_off_the_sheen_and_rim_and_borders_the_track() {
         let under = |root: &str, key: &str| {
             let path = &els.iter().find(|e| e.key.as_deref() == Some(root)).unwrap().path;
             els.iter()
-                .find(|e| {
-                    e.key.as_deref() == Some(key)
-                        && e.path.strip_prefix(path.as_str()).is_some_and(|r| r.starts_with('/'))
-                })
+                .find(|e| e.key.as_deref() == Some(key) && e.path.strip_prefix(path.as_str()).is_some_and(|r| r.starts_with('/')))
                 .unwrap_or_else(|| panic!("{key} in {root}"))
                 .clone()
         };
@@ -233,48 +223,25 @@ fn frame_signature<S: 'static>(rt: &Runtime<S>) -> (u64, u64, usize, usize) {
         }
         fnv_bytes(&mut lh, &[0]);
         fnv_bytes(&mut lh, e.role.as_bytes());
-        for v in e.rect {
-            fnv_f32(&mut lh, v);
-        }
+        for v in e.rect { fnv_f32(&mut lh, v); }
         fnv_f32(&mut lh, e.radius);
         fnv_color(&mut lh, e.fill);
         match e.border_color {
-            Some(c) => {
-                fnv_bytes(&mut lh, &[1]);
-                fnv_color(&mut lh, c);
-            }
+            Some(c) => { fnv_bytes(&mut lh, &[1]); fnv_color(&mut lh, c); }
             None => fnv_bytes(&mut lh, &[0]),
         }
-        for v in e.inset {
-            fnv_f32(&mut lh, v);
-        }
+        for v in e.inset { fnv_f32(&mut lh, v); }
     }
     let mut ph: u64 = 0xcbf2_9ce4_8422_2325;
     for i in &rt.instances {
-        for v in i.rect {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.radii {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.fill {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.border {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.params {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.uv {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.clip {
-            fnv_f32(&mut ph, v);
-        }
-        for v in i.fade {
-            fnv_bytes(&mut ph, &v.to_le_bytes());
-        }
+        for v in i.rect { fnv_f32(&mut ph, v); }
+        for v in i.radii { fnv_f32(&mut ph, v); }
+        for v in i.fill { fnv_f32(&mut ph, v); }
+        for v in i.border { fnv_f32(&mut ph, v); }
+        for v in i.params { fnv_f32(&mut ph, v); }
+        for v in i.uv { fnv_f32(&mut ph, v); }
+        for v in i.clip { fnv_f32(&mut ph, v); }
+        for v in i.fade { fnv_bytes(&mut ph, &v.to_le_bytes()); }
     }
     (lh, ph, els.len(), rt.instances.len())
 }
@@ -294,8 +261,7 @@ fn explicit_default_kit(base: &Kit) -> Kit {
         label: TextStyle { line_height: 11.0, ..base.ty.small_medium },
     });
     k.metrics.text_area_min_height = Some(80.0);
-    k.metrics.standard_switch =
-        Some(StandardSwitchMetrics { track_width: 28.0, track_height: 16.0, thumb: 14.0, inset: 1.0 });
+    k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: 28.0, track_height: 16.0, thumb: 14.0, inset: 1.0 });
     k.metrics.switch_look = Some(SwitchLook {
         sheen: true,
         knob_depth: true,
@@ -354,10 +320,7 @@ fn default_metrics_match_explicit_kit_defaults_bit_for_bit() {
         ("opencode-light", rune_theme_opencode::kit(false).clone()),
         ("opencode-dark", rune_theme_opencode::kit(true).clone()),
     ] {
-        assert_eq!(
-            SegmentedMetrics::kit(&base),
-            SegmentedMetrics { height: 28.0, padding_x: 12.0, radius: 6.0, inset: 0.0, gap: 0.0 }
-        );
+        assert_eq!(SegmentedMetrics::kit(&base), SegmentedMetrics { height: 28.0, padding_x: 12.0, radius: 6.0, inset: 0.0, gap: 0.0 });
         assert_eq!(ProgressMetrics::kit(&base), ProgressMetrics { height: 8.0, border_width: 1.0, fill_radius: 999.0 });
         assert_eq!(
             KeybindMetrics::kit(&base),
@@ -370,27 +333,13 @@ fn default_metrics_match_explicit_kit_defaults_bit_for_bit() {
                 label: TextStyle { line_height: 11.0, ..base.ty.small_medium },
             }
         );
-        assert_eq!(
-            StandardSwitchMetrics::kit(&base),
-            StandardSwitchMetrics { track_width: 28.0, track_height: 16.0, thumb: 14.0, inset: 1.0 }
-        );
+        assert_eq!(StandardSwitchMetrics::kit(&base), StandardSwitchMetrics { track_width: 28.0, track_height: 16.0, thumb: 14.0, inset: 1.0 });
         assert_eq!(
             SwitchLook::kit(&base),
-            SwitchLook {
-                sheen: true,
-                knob_depth: true,
-                track_border: 0.0,
-                track_border_off: base.c.border_base,
-                track_border_on: base.c.bg_accent
-            }
+            SwitchLook { sheen: true, knob_depth: true, track_border: 0.0, track_border_off: base.c.border_base, track_border_on: base.c.bg_accent }
         );
 
-        let mut rt_def = Runtime::new(
-            StateKit { kit: base.clone(), edit: TextEdit::new("") },
-            view,
-            (420.0, 900.0),
-            Env::new(base.dark, 1.0),
-        );
+        let mut rt_def = Runtime::new(StateKit { kit: base.clone(), edit: TextEdit::new("") }, view, (420.0, 900.0), Env::new(base.dark, 1.0));
         rt_def.frame(0.0);
         rt_def.settle_all();
         rt_def.frame(0.0);
@@ -398,16 +347,10 @@ fn default_metrics_match_explicit_kit_defaults_bit_for_bit() {
         // Pin literal rendered dimensions on the default scene so changing X::kit(&k) cannot
         // silently move both sides together.
         let els = rt_def.elements();
-        let find = |suffix: &str| {
-            els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("{name}: no {suffix}"))
-        };
+        let find = |suffix: &str| els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("{name}: no {suffix}"));
         assert_eq!((find("/seg-fixed").rect[3], find("/seg-fixed").radius), (28.0, 6.0), "{name}: SegmentedControl");
         assert_eq!(find("/seg-fixed/segment0").inset, [12.0, 0.0, 12.0, 0.0], "{name}: SegmentedControl padding_x");
-        assert_eq!(
-            (find("/col-open/trigger").rect[3], find("/col-open/trigger").radius),
-            (32.0, 4.0),
-            "{name}: Collapsible"
-        );
+        assert_eq!((find("/col-open/trigger").rect[3], find("/col-open/trigger").radius), (32.0, 4.0), "{name}: Collapsible");
         assert_eq!(find("/acc/item0/trigger").rect[3], 32.0, "{name}: Accordion");
         assert_eq!(find("/prog/track").rect[3], 8.0, "{name}: Progress height");
         assert!(find("/prog/track").border_color.is_some(), "{name}: Progress 1pt rim");
@@ -418,26 +361,13 @@ fn default_metrics_match_explicit_kit_defaults_bit_for_bit() {
         assert_eq!(find("/kb/key0").inset, [4.0, 0.0, 4.0, 0.0], "{name}: Keybind padding_x");
         assert_eq!(find("/kb/key0").border_color, None, "{name}: Keybind default unbordered");
         assert_eq!(find("/area-plain").rect[3], 80.0, "{name}: TextArea min height");
-        assert_eq!(
-            (find("/sw-std-on/control").rect[2], find("/sw-std-on/control").rect[3]),
-            (28.0, 16.0),
-            "{name}: standard Switch track"
-        );
+        assert_eq!((find("/sw-std-on/control").rect[2], find("/sw-std-on/control").rect[3]), (28.0, 16.0), "{name}: standard Switch track");
         let std_track = find("/sw-std-on/control").rect;
         let std_thumb = find("/sw-std-on/control/thumb").rect;
         assert_eq!((std_thumb[2], std_thumb[3]), (14.0, 14.0), "{name}: standard Switch thumb");
-        assert_eq!(
-            (std_thumb[0] - std_track[0], std_thumb[1] - std_track[1]),
-            (13.0, 1.0),
-            "{name}: standard Switch inset"
-        );
+        assert_eq!((std_thumb[0] - std_track[0], std_thumb[1] - std_track[1]), (13.0, 1.0), "{name}: standard Switch inset");
 
-        let mut rt_exp = Runtime::new(
-            StateKit { kit: explicit_default_kit(&base), edit: TextEdit::new("") },
-            view,
-            (420.0, 900.0),
-            Env::new(base.dark, 1.0),
-        );
+        let mut rt_exp = Runtime::new(StateKit { kit: explicit_default_kit(&base), edit: TextEdit::new("") }, view, (420.0, 900.0), Env::new(base.dark, 1.0));
         rt_exp.frame(0.0);
         rt_exp.settle_all();
         rt_exp.frame(0.0);
@@ -459,9 +389,7 @@ fn radius_scale_flows_into_segmented_collapsible_and_keybind() {
             .gap(12.0)
             .padding(16.0)
             .w(320.0)
-            .child(
-                SegmentedControl::new(&["List", "Grid"], Some(0)).segment_state(0, State::Focus).build(&k).key("seg"),
-            )
+            .child(SegmentedControl::new(&["List", "Grid"], Some(0)).segment_state(0, State::Focus).build(&k).key("seg"))
             .child(Collapsible::new("Details", false).build(&k).key("col"))
             .child(Keybind::new(&["⌘", "K"]).build(&k).key("kb"))
     }
@@ -503,33 +431,27 @@ fn dense_and_roomy_metrics_drive_geometry_hit_areas_focus_rings_and_centering() 
     fn kit_for(roomy: bool) -> Kit {
         let mut k = Kit::neutral(true);
         if roomy {
-            k.metrics.segmented =
-                Some(SegmentedMetrics { height: 44.0, padding_x: 20.0, radius: 12.0, inset: 0.0, gap: 0.0 });
+            k.metrics.segmented = Some(SegmentedMetrics { height: 44.0, padding_x: 20.0, radius: 12.0, inset: 0.0, gap: 0.0 });
             k.metrics.disclosure_header_height = Some(44.0);
             let mut p = ProgressMetrics::kit(&k);
             p.height = 14.0;
             p.border_width = 2.0;
             k.metrics.progress = Some(p);
             k.metrics.divider_thickness = Some(3.0);
-            k.metrics.keybind =
-                Some(KeybindMetrics { height: 22.0, padding_x: 8.0, radius: 6.0, ..KeybindMetrics::kit(&k) });
+            k.metrics.keybind = Some(KeybindMetrics { height: 22.0, padding_x: 8.0, radius: 6.0, ..KeybindMetrics::kit(&k) });
             k.metrics.text_area_min_height = Some(120.0);
-            k.metrics.standard_switch =
-                Some(StandardSwitchMetrics { track_width: 36.0, track_height: 20.0, thumb: 16.0, inset: 2.0 });
+            k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: 36.0, track_height: 20.0, thumb: 16.0, inset: 2.0 });
         } else {
-            k.metrics.segmented =
-                Some(SegmentedMetrics { height: 22.0, padding_x: 6.0, radius: 3.0, inset: 0.0, gap: 0.0 });
+            k.metrics.segmented = Some(SegmentedMetrics { height: 22.0, padding_x: 6.0, radius: 3.0, inset: 0.0, gap: 0.0 });
             k.metrics.disclosure_header_height = Some(24.0);
             let mut p = ProgressMetrics::kit(&k);
             p.height = 4.0;
             p.border_width = 0.0;
             k.metrics.progress = Some(p);
             k.metrics.divider_thickness = Some(0.5);
-            k.metrics.keybind =
-                Some(KeybindMetrics { height: 12.0, padding_x: 2.0, radius: 1.0, ..KeybindMetrics::kit(&k) });
+            k.metrics.keybind = Some(KeybindMetrics { height: 12.0, padding_x: 2.0, radius: 1.0, ..KeybindMetrics::kit(&k) });
             k.metrics.text_area_min_height = Some(40.0);
-            k.metrics.standard_switch =
-                Some(StandardSwitchMetrics { track_width: 18.0, track_height: 16.0, thumb: 14.0, inset: 1.0 });
+            k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: 18.0, track_height: 16.0, thumb: 14.0, inset: 1.0 });
         }
         k
     }
@@ -547,21 +469,10 @@ fn dense_and_roomy_metrics_drive_geometry_hit_areas_focus_rings_and_centering() 
                     .build(&k)
                     .key("seg"),
             )
-            .child(
-                Collapsible::new("Details", s.col_open)
-                    .on_toggle(|s: &mut App| s.col_open = !s.col_open)
-                    .child(text("Body"))
-                    .build(&k)
-                    .key("col"),
-            )
+            .child(Collapsible::new("Details", s.col_open).on_toggle(|s: &mut App| s.col_open = !s.col_open).child(text("Body")).build(&k).key("col"))
             .child(
                 Accordion::new()
-                    .item(
-                        AccordionItem::new("First")
-                            .expanded(s.acc_open)
-                            .on_toggle(|s: &mut App| s.acc_open = !s.acc_open)
-                            .child(text("Body")),
-                    )
+                    .item(AccordionItem::new("First").expanded(s.acc_open).on_toggle(|s: &mut App| s.acc_open = !s.acc_open).child(text("Body")))
                     .build(&k)
                     .key("acc"),
             )
@@ -573,9 +484,7 @@ fn dense_and_roomy_metrics_drive_geometry_hit_areas_focus_rings_and_centering() 
             .child(TextArea::new(&s.edit).rows(1).max_height(200.0).width(Some(240.0)).build(&k).key("area-max"))
             .child(Switch::new(false).standard().label("Std off").build(&k).key("std-off"))
             .child(Switch::new(true).standard().label("Std on").build(&k).key("std-on"))
-            .child(
-                Switch::new(false).standard().label("Std off press").state(State::Pressed).build(&k).key("std-off-p"),
-            )
+            .child(Switch::new(false).standard().label("Std off press").state(State::Pressed).build(&k).key("std-off-p"))
             .child(Switch::new(true).standard().label("Std on press").state(State::Pressed).build(&k).key("std-on-p"))
     }
 
@@ -700,8 +609,7 @@ fn dense_and_roomy_metrics_drive_geometry_hit_areas_focus_rings_and_centering() 
     );
     rt_d.frame(0.0);
     let els_d = rt_d.elements();
-    let find_d =
-        |suffix: &str| els_d.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
+    let find_d = |suffix: &str| els_d.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
     assert_eq!((find_d("/seg").rect[3], find_d("/seg").radius), (22.0, 3.0));
     assert_eq!(find_d("/col/trigger").rect[3], 24.0);
     assert_eq!(find_d("/acc/item0/trigger").rect[3], 24.0);
@@ -754,8 +662,7 @@ fn flat_switch_omits_sheen_rim_and_shadows_and_handles_transparent_track_border(
         col().padding(20.0).child(sw.build(&s.kit).key("sw"))
     }
     let render = |kit: Kit, checked: bool, web: bool, instance_flat: bool| {
-        let mut rt =
-            Runtime::new(SwCfg { kit, checked, web, instance_flat }, view, (160.0, 100.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(SwCfg { kit, checked, web, instance_flat }, view, (160.0, 100.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(0.0);
@@ -768,14 +675,8 @@ fn flat_switch_omits_sheen_rim_and_shadows_and_handles_transparent_track_border(
     for web in [false, true] {
         let rt = render(base.clone(), true, web, false);
         assert!(rt.instances.iter().any(|i| i.params[1] == KIND_GRADIENT), "default web={web} draws gradients");
-        assert!(
-            rt.instances.iter().any(|i| i.params[1] == KIND_SHADOW || i.params[1] == KIND_INSET),
-            "default web={web} draws shadows"
-        );
-        assert!(
-            rt.instances.iter().any(|i| i.params[0] > 0.0 && i.border[3] > 0.0),
-            "default web={web} draws knob rim"
-        );
+        assert!(rt.instances.iter().any(|i| i.params[1] == KIND_SHADOW || i.params[1] == KIND_INSET), "default web={web} draws shadows");
+        assert!(rt.instances.iter().any(|i| i.params[0] > 0.0 && i.border[3] > 0.0), "default web={web} draws knob rim");
     }
 
     // Flat via theme SwitchLook (with elevation cleared) AND via per-instance Switch::flat() on
@@ -789,20 +690,11 @@ fn flat_switch_omits_sheen_rim_and_shadows_and_handles_transparent_track_border(
         for web in [false, true] {
             for checked in [false, true] {
                 let rt = render(kit.clone(), checked, web, inst_flat);
-                assert!(
-                    !rt.instances.iter().any(|i| i.params[1] == KIND_GRADIENT),
-                    "{label} web={web} checked={checked}: no gradients"
-                );
-                assert!(
-                    !rt.instances.iter().any(|i| i.params[1] == KIND_SHADOW || i.params[1] == KIND_INSET),
-                    "{label} web={web} checked={checked}: no shadows"
-                );
+                assert!(!rt.instances.iter().any(|i| i.params[1] == KIND_GRADIENT), "{label} web={web} checked={checked}: no gradients");
+                assert!(!rt.instances.iter().any(|i| i.params[1] == KIND_SHADOW || i.params[1] == KIND_INSET), "{label} web={web} checked={checked}: no shadows");
                 let rects: Vec<_> = rt.instances.iter().filter(|i| i.params[1] == KIND_RECT).collect();
                 assert_eq!(rects.len(), 2, "{label} web={web} checked={checked}: exactly track + knob fills");
-                assert!(
-                    rects.iter().all(|i| i.params[0] == 0.0),
-                    "{label} web={web} checked={checked}: no rim or border"
-                );
+                assert!(rects.iter().all(|i| i.params[0] == 0.0), "{label} web={web} checked={checked}: no rim or border");
             }
         }
     }
@@ -834,8 +726,12 @@ fn flat_switch_omits_sheen_rim_and_shadows_and_handles_transparent_track_border(
 
     // Non-flat switch can also take a track border while keeping its sheen and shadows.
     let mut raised_bordered = base.clone();
-    raised_bordered.metrics.switch_look =
-        Some(SwitchLook { track_border: 1.0, track_border_off: RED, track_border_on: green, ..SwitchLook::kit(&base) });
+    raised_bordered.metrics.switch_look = Some(SwitchLook {
+        track_border: 1.0,
+        track_border_off: RED,
+        track_border_on: green,
+        ..SwitchLook::kit(&base)
+    });
     let rt_rb = render(raised_bordered, true, false, false);
     let rb_ctrl = rt_rb.elements().into_iter().find(|e| e.path.ends_with("/control")).unwrap();
     assert_eq!(rb_ctrl.border_color, Some(green));
@@ -862,10 +758,8 @@ fn flat_switch_preserves_toggle_and_press_motion_and_keyboard() {
         }
         col().padding(20.0).child(sw.build(rune_theme_opencode::kit(true)).key("sw"))
     }
-    let mut rt_raised =
-        Runtime::new(App { on: false, pressed: false, flat: false }, view, (200.0, 100.0), Env::new(true, 1.0));
-    let mut rt_flat =
-        Runtime::new(App { on: false, pressed: false, flat: true }, view, (200.0, 100.0), Env::new(true, 1.0));
+    let mut rt_raised = Runtime::new(App { on: false, pressed: false, flat: false }, view, (200.0, 100.0), Env::new(true, 1.0));
+    let mut rt_flat = Runtime::new(App { on: false, pressed: false, flat: true }, view, (200.0, 100.0), Env::new(true, 1.0));
     rt_raised.frame(0.0);
     rt_flat.frame(0.0);
 
@@ -882,14 +776,8 @@ fn flat_switch_preserves_toggle_and_press_motion_and_keyboard() {
     }
 
     // Toggle off -> on: identical spring trajectory across 40 frames at 120Hz.
-    rt_raised.update(|s, _| {
-        s.pressed = false;
-        s.on = true;
-    });
-    rt_flat.update(|s, _| {
-        s.pressed = false;
-        s.on = true;
-    });
+    rt_raised.update(|s, _| { s.pressed = false; s.on = true; });
+    rt_flat.update(|s, _| { s.pressed = false; s.on = true; });
     let mut saw_moving = false;
     for frame in 0..40 {
         rt_raised.frame(1.0 / 120.0);
@@ -933,8 +821,7 @@ fn flat_switch_knobs_sit_centred_on_device_pixels() {
         let els = rt.elements();
         let drawn = |r: [f32; 4]| {
             let want = [r[0] * scale, r[1] * scale, (r[0] + r[2]) * scale, (r[1] + r[3]) * scale];
-            rt.instances
-                .iter()
+            rt.instances.iter()
                 .filter(|i| i.params[1] == KIND_RECT)
                 .map(|i| [i.rect[0], i.rect[1], i.rect[0] + i.rect[2], i.rect[1] + i.rect[3]])
                 .find(|e| (0..4).all(|k| (e[k] - want[k]).abs() <= 1.01))
@@ -966,8 +853,7 @@ fn negative_and_non_finite_metrics_clamp_to_zero_without_panicking() {
         k.metrics.disclosure_header_height = Some(v);
         k.metrics.progress = Some(ProgressMetrics { height: v, border_width: v, fill_radius: v });
         k.metrics.divider_thickness = Some(v);
-        k.metrics.keybind =
-            Some(KeybindMetrics { height: v, padding_x: v, radius: v, border_width: v, ..KeybindMetrics::kit(&k) });
+        k.metrics.keybind = Some(KeybindMetrics { height: v, padding_x: v, radius: v, border_width: v, ..KeybindMetrics::kit(&k) });
         k.metrics.text_area_min_height = Some(v);
         k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: v, track_height: v, thumb: v, inset: v });
         k.metrics.switch_look = Some(SwitchLook { track_border: v, ..SwitchLook::flat(&k) });
@@ -1016,8 +902,7 @@ fn custom_metrics_stay_idle_at_rest_and_keep_accessibility() {
         k.metrics.divider_thickness = Some(2.0);
         k.metrics.keybind = Some(KeybindMetrics { height: 18.0, ..KeybindMetrics::kit(&k) });
         k.metrics.text_area_min_height = Some(96.0);
-        k.metrics.standard_switch =
-            Some(StandardSwitchMetrics { track_width: 32.0, track_height: 18.0, thumb: 14.0, inset: 2.0 });
+        k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: 32.0, track_height: 18.0, thumb: 14.0, inset: 2.0 });
         k.metrics.switch_look = Some(SwitchLook { track_border: 1.0, ..SwitchLook::flat(&k) });
         all_controls_scene(&k, &s.edit)
     }

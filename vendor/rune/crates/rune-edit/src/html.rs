@@ -40,8 +40,9 @@ fn is_safe_href(url: &str) -> bool {
     if cleaned.is_empty() {
         return false;
     }
-    let scheme_len =
-        cleaned.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))).unwrap_or(cleaned.len());
+    let scheme_len = cleaned
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .unwrap_or(cleaned.len());
     if !cleaned[scheme_len..].starts_with(':') {
         // No scheme: a relative path, `www.example.com` or `#fragment`.
         return true;
@@ -204,7 +205,9 @@ fn parse_style_marks(style: &str, add: &mut Vec<Mark>, remove: &mut Vec<Mark>) {
             } else if v.eq_ignore_ascii_case("normal") {
                 remove.push(Mark::Italic);
             }
-        } else if prop.eq_ignore_ascii_case("text-decoration") || prop.eq_ignore_ascii_case("text-decoration-line") {
+        } else if prop.eq_ignore_ascii_case("text-decoration")
+            || prop.eq_ignore_ascii_case("text-decoration-line")
+        {
             for tok in val.split_whitespace() {
                 if tok.eq_ignore_ascii_case("underline") {
                     add.push(Mark::Underline);

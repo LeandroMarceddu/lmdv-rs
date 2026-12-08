@@ -40,7 +40,11 @@ fn view(s: &PlainUi, _: &mut Cx<PlainUi>) -> El {
             .child(el().size(24.0, 24.0).radius(6.0).fill(oklch(0.65, 0.14, hue)))
             .child(text(format!("Plain row {} (frame {})", i + 1, s.tick)).color(Color::WHITE))
     });
-    col().w_full().h_full().fill(oklch(0.16, 0.01, 260.0)).children(rows)
+    col()
+        .w_full()
+        .h_full()
+        .fill(oklch(0.16, 0.01, 260.0))
+        .children(rows)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -81,11 +85,15 @@ fn sample_memory() -> MemSample {
             cb: u32,
         ) -> i32;
     }
-    let mut counters =
-        ProcessMemoryCountersEx { cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32, ..Default::default() };
+    let mut counters = ProcessMemoryCountersEx {
+        cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
+        ..Default::default()
+    };
     // SAFETY: `GetCurrentProcess` returns the current process pseudo-handle and `counters`
     // is sized to `ProcessMemoryCountersEx`.
-    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) };
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb)
+    };
     if ok == 0 {
         return MemSample::default();
     }
@@ -102,7 +110,9 @@ fn sample_memory() -> MemSample {
     const MIB: f64 = 1024.0 * 1024.0;
     let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: `info` is sized for `RUSAGE_INFO_V4` and read only when `proc_pid_rusage` returns 0.
-    let ok = unsafe { libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast()) };
+    let ok = unsafe {
+        libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast())
+    };
     if ok != 0 {
         return MemSample::default();
     }
@@ -143,7 +153,13 @@ struct Sample {
     drop_ms: f64,
 }
 
-fn render_frame(gpu: &Gpu, renderer: &mut Renderer, target: &Offscreen, rt: &mut Runtime<PlainUi>, tick: usize) {
+fn render_frame(
+    gpu: &Gpu,
+    renderer: &mut Renderer,
+    target: &Offscreen,
+    rt: &mut Runtime<PlainUi>,
+    tick: usize,
+) {
     if tick > 0 {
         rt.update(|s, _| s.tick = tick);
     }
@@ -191,8 +207,8 @@ fn run_sample(warm: bool, frames: usize) {
             renderer.bench_wait_effect_warm();
         }
         if let Err(err) = gpu.device.poll(wgpu::PollType::wait_indefinitely()) {
-            panic!("device poll failed: {err}");
-        }
+        panic!("device poll failed: {err}");
+    }
         std::thread::sleep(Duration::from_millis(50));
         let mem = sample_memory();
         let drop_start = rune::time::now();
@@ -201,7 +217,10 @@ fn run_sample(warm: bool, frames: usize) {
         (mem, drop_ms)
     };
 
-    let (worker_wall_ms, worker_cpu_ms) = timing.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or((0.0, 0.0));
+    let (worker_wall_ms, worker_cpu_ms) = timing
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or((0.0, 0.0));
     println!(
         "SAMPLE adapter={adapter_desc}|wall={worker_wall_ms:.4}|cpu={worker_cpu_ms:.4}|priv={:.4}|rss={:.4}|peak={:.4}|drop={drop_ms:.4}",
         mem.private_mib, mem.rss_mib, mem.peak_mib
@@ -275,8 +294,18 @@ struct Stats {
 fn summarize(mut values: Vec<f64>) -> Stats {
     values.sort_by(f64::total_cmp);
     let n = values.len();
-    let median = if n % 2 == 1 { values[n / 2] } else { 0.5 * (values[n / 2 - 1] + values[n / 2]) };
-    Stats { median, p25: values[n / 4], p75: values[(3 * n) / 4], min: values[0], max: values[n - 1] }
+    let median = if n % 2 == 1 {
+        values[n / 2]
+    } else {
+        0.5 * (values[n / 2 - 1] + values[n / 2])
+    };
+    Stats {
+        median,
+        p25: values[n / 4],
+        p75: values[(3 * n) / 4],
+        min: values[0],
+        max: values[n - 1],
+    }
 }
 
 fn print_metric(name: &str, unit: &str, with: &[f64], without: &[f64]) -> Stats {
@@ -286,19 +315,9 @@ fn print_metric(name: &str, unit: &str, with: &[f64], without: &[f64]) -> Stats 
     let sd = summarize(deltas);
     println!(
         "  {name:<16} with={:.2} [{:.2}..{:.2} IQR {:.2}..{:.2}]  without={:.2} [{:.2}..{:.2}]  delta={:+.2} [{:+.2}..{:+.2} IQR {:+.2}..{:+.2}] {unit}",
-        sw.median,
-        sw.min,
-        sw.max,
-        sw.p25,
-        sw.p75,
-        swo.median,
-        swo.min,
-        swo.max,
-        sd.median,
-        sd.min,
-        sd.max,
-        sd.p25,
-        sd.p75
+        sw.median, sw.min, sw.max, sw.p25, sw.p75,
+        swo.median, swo.min, swo.max,
+        sd.median, sd.min, sd.max, sd.p25, sd.p75
     );
     sd
 }
@@ -311,8 +330,10 @@ fn main() {
         run_sample(warm, frames);
         return;
     }
-    let pairs: usize =
-        rune::env::var("EFFECT_WARM_PAIRS").and_then(|s| s.parse().ok()).filter(|&n| n >= 3).unwrap_or(DEFAULT_PAIRS);
+    let pairs: usize = rune::env::var("EFFECT_WARM_PAIRS")
+        .and_then(|s| s.parse().ok())
+        .filter(|&n| n >= 3)
+        .unwrap_or(DEFAULT_PAIRS);
     let exe = std::env::current_exe().expect("current_exe");
 
     // Warm the OS/driver shader cache once before paired measurements.
@@ -334,24 +355,9 @@ fn main() {
         }
         println!("frames={frames}:");
         let collect = |xs: &[Sample], f: fn(&Sample) -> f64| -> Vec<f64> { xs.iter().map(f).collect() };
-        let _ = print_metric(
-            "worker_wall",
-            "ms",
-            &collect(&with, |s| s.worker_wall_ms),
-            &collect(&without, |s| s.worker_wall_ms),
-        );
-        let _ = print_metric(
-            "worker_cpu",
-            "ms",
-            &collect(&with, |s| s.worker_cpu_ms),
-            &collect(&without, |s| s.worker_cpu_ms),
-        );
-        let _ = print_metric(
-            "settled_private",
-            "MiB",
-            &collect(&with, |s| s.private_mib),
-            &collect(&without, |s| s.private_mib),
-        );
+        let _ = print_metric("worker_wall", "ms", &collect(&with, |s| s.worker_wall_ms), &collect(&without, |s| s.worker_wall_ms));
+        let _ = print_metric("worker_cpu", "ms", &collect(&with, |s| s.worker_cpu_ms), &collect(&without, |s| s.worker_cpu_ms));
+        let _ = print_metric("settled_private", "MiB", &collect(&with, |s| s.private_mib), &collect(&without, |s| s.private_mib));
         let _ = print_metric("settled_rss", "MiB", &collect(&with, |s| s.rss_mib), &collect(&without, |s| s.rss_mib));
         let _ = print_metric("peak_mem", "MiB", &collect(&with, |s| s.peak_mib), &collect(&without, |s| s.peak_mib));
         let _ = print_metric("renderer_drop", "ms", &collect(&with, |s| s.drop_ms), &collect(&without, |s| s.drop_ms));

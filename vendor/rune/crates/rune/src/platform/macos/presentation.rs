@@ -1,12 +1,12 @@
 //! Native panel presentation: prewarm, sharing, and fenced fades. `Presence` decides; this
 //! carries out what it asks of AppKit.
 
-use super::presence::{Effect, Event, Presence};
-use super::{Panel, set_sharing};
-use crate::machine::{Attempt, Effects};
+use std::{cell::Cell, rc::Rc, time::Duration};
 use objc2::{msg_send, rc::Retained};
 use objc2_app_kit::NSPanel;
-use std::{cell::Cell, rc::Rc, time::Duration};
+use crate::machine::{Attempt, Effects};
+use super::{Panel, set_sharing};
+use super::presence::{Effect, Event, Presence};
 
 pub(crate) struct Prewarm {
     presence: Rc<Cell<Presence>>,
@@ -33,14 +33,10 @@ fn carry_out(panel: &Retained<NSPanel>, presence: &Rc<Cell<Presence>>, effects: 
         match effect {
             Effect::SetSharing(exclude) => set_sharing(panel, exclude),
             Effect::RejoinSpaces => rejoin_spaces(panel),
-            Effect::OrderIn { clear_alpha } => {
-                if !panel.isVisible() {
-                    if clear_alpha {
-                        panel.setAlphaValue(0.0);
-                    }
-                    panel.orderFrontRegardless();
-                }
-            }
+            Effect::OrderIn { clear_alpha } => if !panel.isVisible() {
+                if clear_alpha { panel.setAlphaValue(0.0); }
+                panel.orderFrontRegardless();
+            },
             Effect::OrderOut => panel.orderOut(None),
             Effect::SetAlpha(alpha) => panel.setAlphaValue(alpha),
             Effect::IgnoreMouse => panel.setIgnoresMouseEvents(true),
@@ -51,26 +47,32 @@ fn carry_out(panel: &Retained<NSPanel>, presence: &Rc<Cell<Presence>>, effects: 
     }
 }
 
-/// Puts a panel that joins every Space back on all of them before it orders in. After the
-/// app's activation policy changes (its Dock icon shown or hidden), the window server can
-/// tie such a panel to one Space while AppKit still reports the old mask, and setting the
-/// same mask again changes nothing. Clearing it and setting it back makes the window
-/// server apply it again. A panel still shown on another Space orders out first, so `show`
-/// orders it back in on this one.
+/// Ensures a panel lands on the active Space before it orders in.
+///
+/// For `CanJoinAllSpaces` panels (overlays and non-launcher floating panels), an
+/// activation-policy change (its Dock icon shown or hidden) can leave the window server
+/// tying the panel to one Space while AppKit still reports the old mask, and setting the
+/// same mask again changes nothing. Clearing to `Default` and restoring the mask forces
+/// the window server to apply it again, ordering out first if the panel is still shown on
+/// another Space.
+///
+/// For `MoveToActiveSpace` panels (launchers), a panel still shown on another Space orders
+/// out first so `OrderIn` (`orderFrontRegardless`) moves it onto the active Space; an
+/// already hidden panel needs no mask reset.
 fn rejoin_spaces(panel: &NSPanel) {
+    use crate::window::spec::{RejoinAction, rejoin_spaces_action, sanitize_collection_behavior};
     use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
     let behavior = panel.collectionBehavior();
-    if !behavior.contains(Behavior::CanJoinAllSpaces) {
-        return;
-    }
-    if panel.isVisible() {
-        if panel.isOnActiveSpace() {
-            return;
+    match rejoin_spaces_action(behavior.0, panel.isVisible(), panel.isOnActiveSpace()) {
+        RejoinAction::None => {}
+        RejoinAction::OrderOut => panel.orderOut(None),
+        RejoinAction::ResetAllSpaces { order_out } => {
+            if order_out { panel.orderOut(None); }
+            let sanitized = Behavior(sanitize_collection_behavior(behavior.0));
+            panel.setCollectionBehavior(Behavior::Default);
+            panel.setCollectionBehavior(sanitized);
         }
-        panel.orderOut(None);
     }
-    panel.setCollectionBehavior(Behavior::Default);
-    panel.setCollectionBehavior(behavior);
 }
 
 /// Animates the panel's alpha to `alpha`, replacing any fade in flight. Over a length, its
@@ -96,9 +98,7 @@ fn fade(panel: &Retained<NSPanel>, presence: &Rc<Cell<Presence>>, alpha: f64, ov
             let _: () = msg_send![animator, setAlphaValue: alpha];
             let _: () = msg_send![context, endGrouping];
         }
-        if over.is_none() {
-            panel.setAlphaValue(alpha);
-        }
+        if over.is_none() { panel.setAlphaValue(alpha); }
     }
 }
 

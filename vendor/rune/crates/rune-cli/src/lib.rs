@@ -1,7 +1,7 @@
 //! Cross-platform CLI for creating, checking, and running Rune apps with guarded hot reload.
 //!
 //! Workspace lints enforce `deny(unsafe_code)` across the crate; only the leaf process-group
-//! signal helpers in `dev::proc` opt in locally.
+//! signal helpers in `dev::proc` and the Linux `dlopen` probe in `doctor` opt in locally.
 
 pub mod args;
 pub mod config;
@@ -34,7 +34,12 @@ const DEFAULT_PATCHES_CSV: &str = env!("RUNE_DEFAULT_PATCHES");
 
 /// Returns the `[patch.crates-io]` crate names required by Rune at the revision this CLI was built from.
 pub fn default_patches() -> Vec<String> {
-    DEFAULT_PATCHES_CSV.split(',').map(str::trim).filter(|s| !s.is_empty()).map(ToString::to_string).collect()
+    DEFAULT_PATCHES_CSV
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// Structured CLI error carrying a user-facing message and process exit code.
@@ -46,15 +51,24 @@ pub struct CliError {
 
 impl CliError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), exit_code: 1 }
+        Self {
+            message: message.into(),
+            exit_code: 1,
+        }
     }
 
     pub fn usage(message: impl Into<String>) -> Self {
-        Self { message: message.into(), exit_code: 2 }
+        Self {
+            message: message.into(),
+            exit_code: 2,
+        }
     }
 
     pub fn with_code(message: impl Into<String>, exit_code: i32) -> Self {
-        Self { message: message.into(), exit_code }
+        Self {
+            message: message.into(),
+            exit_code,
+        }
     }
 }
 
@@ -75,7 +89,11 @@ pub fn run(argv: &[String]) -> Result<(), CliError> {
             Ok(())
         }
         args::Command::Version => {
-            let shown = if BUILD_REV.is_empty() { DEFAULT_REV } else { BUILD_REV };
+            let shown = if BUILD_REV.is_empty() {
+                DEFAULT_REV
+            } else {
+                BUILD_REV
+            };
             if shown.is_empty() {
                 println!("rune {}", env!("CARGO_PKG_VERSION"));
             } else {

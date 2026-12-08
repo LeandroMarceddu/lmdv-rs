@@ -84,13 +84,7 @@ fn a_sprung_scale_multiplies_with_live_scale_and_press_scale() {
     }
     fn view(m: &M, _: &mut Cx<M>) -> El {
         col().w_full().h_full().items_start().padding(50.0).child(
-            el().key("a")
-                .size(100.0, 40.0)
-                .fill(Color::WHITE)
-                .scale(m.k)
-                .live_scale(&m.live)
-                .press_scale(0.5)
-                .on_press(|_: &mut M| {}),
+            el().key("a").size(100.0, 40.0).fill(Color::WHITE).scale(m.k).live_scale(&m.live).press_scale(0.5).on_press(|_: &mut M| {}),
         )
     }
     let live = rune::Live::new(0.5f32);
@@ -117,15 +111,8 @@ fn an_origin_at_the_bottom_edge_keeps_it_fixed_while_the_scale_springs() {
     }
     fn view(m: &M, _: &mut Cx<M>) -> El {
         col().w_full().h_full().items_start().padding(50.0).child(
-            el().key("a")
-                .size(100.0, 40.0)
-                .fill(Color::WHITE)
-                .motion(Spring::new(0.3, 0.0))
-                .origin(0.5, 1.0)
-                .scale(m.k)
-                .live_scale(&m.live)
-                .press_scale(0.5)
-                .on_press(|_: &mut M| {}),
+            el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0))
+                .origin(0.5, 1.0).scale(m.k).live_scale(&m.live).press_scale(0.5).on_press(|_: &mut M| {}),
         )
     }
     let live = rune::Live::new(1.0f32);
@@ -155,13 +142,8 @@ fn a_transition_scales_about_the_origin() {
     fn view(show: &bool, _: &mut Cx<bool>) -> El {
         let mut root = col().w_full().h_full().items_start().padding(50.0);
         if *show {
-            root = root.child(
-                el().key("a")
-                    .size(100.0, 40.0)
-                    .fill(Color::WHITE)
-                    .origin(0.0, 0.0)
-                    .transition(rune::Transition::scale(0.5)),
-            );
+            root = root.child(el().key("a").size(100.0, 40.0).fill(Color::WHITE).origin(0.0, 0.0)
+                .transition(rune::Transition::scale(0.5)));
         }
         root
     }
@@ -182,12 +164,9 @@ fn shadow_geometry_springs_with_the_element() {
         } else {
             rune::Shadow { x: 4.0, y: 10.0, blur: 20.0, spread: 2.0, color: Color::BLACK.alpha(0.3), inset: false }
         };
-        col()
-            .w_full()
-            .h_full()
-            .items_start()
-            .padding(50.0)
-            .child(el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).box_shadow(sh))
+        col().w_full().h_full().items_start().padding(50.0).child(
+            el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).box_shadow(sh),
+        )
     }
     fn shadow(rt: &Runtime<bool>) -> ([f32; 4], f32) {
         let q = rt.instances.iter().find(|q| q.params[1] == rune::render::KIND_SHADOW).expect("a shadow");
@@ -219,10 +198,7 @@ fn shadow_geometry_springs_with_the_element() {
 fn rotate_springs_turns_the_subtree_in_a_layer_and_hits_where_it_shows() {
     fn view(turned: &bool, _: &mut Cx<bool>) -> El {
         col().w_full().h_full().items_start().padding(50.0).child(
-            el().key("bar")
-                .size(100.0, 20.0)
-                .fill(Color::WHITE)
-                .motion(Spring::new(0.3, 0.0))
+            el().key("bar").size(100.0, 20.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0))
                 .rotate(if *turned { std::f32::consts::FRAC_PI_2 } else { 0.0 })
                 .on_press(|s: &mut bool| *s = !*s)
                 .child(el().key("dot").size(10.0, 10.0).fill(Color::BLACK)),
@@ -244,15 +220,9 @@ fn rotate_springs_turns_the_subtree_in_a_layer_and_hits_where_it_shows() {
     settle(&mut rt);
     assert!((turn(&rt).unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
     let r = rect(&rt, "bar");
-    assert!(
-        r.iter().zip([90.0, 10.0, 20.0, 100.0]).all(|(a, b)| (a - b).abs() < 0.01),
-        "upright bounds of the turned bar: {r:?}"
-    );
+    assert!(r.iter().zip([90.0, 10.0, 20.0, 100.0]).all(|(a, b)| (a - b).abs() < 0.01), "upright bounds of the turned bar: {r:?}");
     let d = rect(&rt, "dot");
-    assert!(
-        d.iter().zip([100.0, 10.0, 10.0, 10.0]).all(|(a, b)| (a - b).abs() < 0.01),
-        "the child turns with it: {d:?}"
-    );
+    assert!(d.iter().zip([100.0, 10.0, 10.0, 10.0]).all(|(a, b)| (a - b).abs() < 0.01), "the child turns with it: {d:?}");
     // Its right end no longer shows there; its new top end does.
     rt.pointer_move(145.0, 60.0);
     rt.pointer_down(145.0, 60.0);
@@ -277,12 +247,8 @@ fn rotate_springs_turns_the_subtree_in_a_layer_and_hits_where_it_shows() {
 fn rotate_and_scale_share_the_origin() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().h_full().items_start().padding(50.0).child(
-            el().key("a")
-                .size(100.0, 20.0)
-                .fill(Color::WHITE)
-                .origin(0.0, 0.0)
-                .rotate(std::f32::consts::FRAC_PI_2)
-                .scale(0.5),
+            el().key("a").size(100.0, 20.0).fill(Color::WHITE).origin(0.0, 0.0)
+                .rotate(std::f32::consts::FRAC_PI_2).scale(0.5),
         )
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
@@ -295,15 +261,15 @@ fn rotate_and_scale_share_the_origin() {
 #[test]
 fn rotated_hit_test_uses_turned_box_not_upright_bounds() {
     fn view(_: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
-        col().w_full().h_full().items_start().padding(50.0).on_press(|s: &mut Vec<&'static str>| s.push("bg")).child(
-            // Centre at (100, 60), 100x20 turned 45° clockwise.
-            // Upright bbox is ~[57.6, 17.6]..[142.4, 102.4], but (130, 30) is in the empty top-right corner.
-            el().key("bar")
-                .size(100.0, 20.0)
-                .fill(Color::WHITE)
-                .rotate(std::f32::consts::FRAC_PI_4)
-                .on_press(|s: &mut Vec<&'static str>| s.push("bar")),
-        )
+        col().w_full().h_full().items_start().padding(50.0)
+            .on_press(|s: &mut Vec<&'static str>| s.push("bg"))
+            .child(
+                // Centre at (100, 60), 100x20 turned 45° clockwise.
+                // Upright bbox is ~[57.6, 17.6]..[142.4, 102.4], but (130, 30) is in the empty top-right corner.
+                el().key("bar").size(100.0, 20.0).fill(Color::WHITE)
+                    .rotate(std::f32::consts::FRAC_PI_4)
+                    .on_press(|s: &mut Vec<&'static str>| s.push("bar")),
+            )
     }
     let mut rt = Runtime::new(Vec::new(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -325,28 +291,19 @@ fn rotated_hit_test_uses_turned_box_not_upright_bounds() {
 #[test]
 fn clip_inside_rotated_element_and_rotated_element_inside_rounded_clip() {
     fn view(_: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .items_start()
-            .padding(50.0)
-            .gap(20.0)
+        col().w_full().h_full().items_start().padding(50.0).gap(20.0)
             .child(
                 // Rotated 90° clockwise about its centre (80, 70): upright 60x40 becomes screen [60..100, 40..100].
                 // Child is 120x40 (sticks out 60pt past the right edge of the 60x40 clip, which turns to y = 100..160).
                 el().key("rot_clip").size(60.0, 40.0).clip_soft(0.0).rotate(std::f32::consts::FRAC_PI_2).child(
-                    el().key("inner")
-                        .size(120.0, 40.0)
-                        .fill(Color::WHITE)
+                    el().key("inner").size(120.0, 40.0).fill(Color::WHITE)
                         .on_press(|s: &mut Vec<&'static str>| s.push("inner")),
                 ),
             )
             .child(
-                el().key("outer_round")
-                    .size(80.0, 40.0)
-                    .radius(12.0)
-                    .clip_rounded(12.0)
-                    .child(el().key("turned_in_round").size(80.0, 20.0).fill(Color::WHITE).rotate(0.4)),
+                el().key("outer_round").size(80.0, 40.0).radius(12.0).clip_rounded(12.0).child(
+                    el().key("turned_in_round").size(80.0, 20.0).fill(Color::WHITE).rotate(0.4),
+                ),
             )
     }
     let mut rt = Runtime::new(Vec::new(), view, (240.0, 240.0), Env::new(true, 1.0));
@@ -366,9 +323,7 @@ fn clip_inside_rotated_element_and_rotated_element_inside_rounded_clip() {
     assert_eq!(rt.state, ["inner"], "protruding part of child is clipped by rotated parent");
 
     // The turned layer inside `outer_round` carries both the turn (`border[1] != 0`) and the packed rounded clip (`fade[3] != 0`).
-    let turned_layer = rt
-        .instances
-        .iter()
+    let turned_layer = rt.instances.iter()
         .find(|q| q.params[1] == rune::render::KIND_LAYER && (q.border[1] - 0.4).abs() < 1e-4)
         .expect("turned layer inside rounded clip");
     assert_ne!(turned_layer.fade[3], 0, "turned layer composite preserves ancestor per-corner rounded clip");
@@ -377,22 +332,8 @@ fn clip_inside_rotated_element_and_rotated_element_inside_rounded_clip() {
 #[test]
 fn shadow_list_length_changes_and_instant_transactions_settle_cleanly() {
     fn view(mode: &u8, _: &mut Cx<u8>) -> El {
-        let s1 = rune::Shadow {
-            x: 0.0,
-            y: if *mode == 1 { 2.0 } else { 10.0 },
-            blur: 12.0,
-            spread: 0.0,
-            color: Color::BLACK.alpha(0.3),
-            inset: false,
-        };
-        let s2 = rune::Shadow {
-            x: 0.0,
-            y: if *mode == 3 { 4.0 } else { 24.0 },
-            blur: 20.0,
-            spread: 2.0,
-            color: Color::BLACK.alpha(0.2),
-            inset: false,
-        };
+        let s1 = rune::Shadow { x: 0.0, y: if *mode == 1 { 2.0 } else { 10.0 }, blur: 12.0, spread: 0.0, color: Color::BLACK.alpha(0.3), inset: false };
+        let s2 = rune::Shadow { x: 0.0, y: if *mode == 3 { 4.0 } else { 24.0 }, blur: 20.0, spread: 2.0, color: Color::BLACK.alpha(0.2), inset: false };
         let mut e = el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).box_shadow(s1);
         if *mode == 0 || *mode == 3 {
             e = e.box_shadow(s2);
@@ -420,17 +361,13 @@ fn shadow_list_length_changes_and_instant_transactions_settle_cleanly() {
 #[test]
 fn press_scale_and_exiting_child_inside_rotated_element_stay_turned() {
     fn view(show_child: &bool, _: &mut Cx<bool>) -> El {
-        let mut bar = el()
-            .key("bar")
-            .size(100.0, 20.0)
-            .fill(Color::WHITE)
+        let mut bar = el().key("bar").size(100.0, 20.0).fill(Color::WHITE)
             .origin(0.0, 0.0)
             .rotate(std::f32::consts::FRAC_PI_2)
             .press_scale(0.5)
             .on_press(|_: &mut bool| {});
         if *show_child {
-            bar =
-                bar.child(el().key("chip").size(20.0, 10.0).fill(Color::BLACK).transition(rune::Transition::opacity()));
+            bar = bar.child(el().key("chip").size(20.0, 10.0).fill(Color::BLACK).transition(rune::Transition::opacity()));
         }
         col().w_full().h_full().items_start().padding(50.0).child(bar)
     }
@@ -451,7 +388,6 @@ fn press_scale_and_exiting_child_inside_rotated_element_stay_turned() {
     // Remove `chip`: while exiting, it must still draw inside `bar`'s turned layer.
     rt.update(|s, _| *s = false);
     rt.frame(1.0 / 60.0);
-    let end_idx =
-        rt.instances.iter().position(|q| q.params[1] == rune::render::KIND_LAYER_END).expect("turned layer end");
+    let end_idx = rt.instances.iter().position(|q| q.params[1] == rune::render::KIND_LAYER_END).expect("turned layer end");
     assert_eq!(end_idx, rt.instances.len() - 1, "exiting child paints before the turned layer closes");
 }

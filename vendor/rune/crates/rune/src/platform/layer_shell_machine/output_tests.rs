@@ -1,5 +1,5 @@
-use super::super::readiness::{self, CloseKind, Effect, Event, State};
 use super::SurfaceOutput;
+use super::super::readiness::{self, CloseKind, Effect, Event, State};
 
 #[test]
 fn pinned_output_matches_only_its_own_global_remove_and_ignores_enter_leave() {

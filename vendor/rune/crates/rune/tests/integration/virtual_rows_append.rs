@@ -1,6 +1,6 @@
-use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, memo, text};
 use std::borrow::Cow;
 use std::cell::Cell;
+use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, memo, text};
 
 thread_local! {
     static KEY_CALLS: Cell<usize> = const { Cell::new(0) };
@@ -13,10 +13,7 @@ struct AppendState {
 }
 
 fn append_view(s: &AppendState, _: &mut Cx<AppendState>) -> El {
-    let mut list = col()
-        .key("rows")
-        .w_full()
-        .growth(GrowthSpec::default())
+    let mut list = col().key("rows").w_full().growth(GrowthSpec::default())
         .virtual_rows(
             s.keys.len(),
             24.0,

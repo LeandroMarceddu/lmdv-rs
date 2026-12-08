@@ -3,7 +3,7 @@ use winit::event::{MouseScrollDelta, TouchPhase};
 use winit::keyboard::ModifiersState;
 
 use super::*;
-use crate::{Cx, El, Env, GesturePhase, Runtime, WheelEvent, el};
+use crate::{Cx, El, Env, GesturePhase, Ime, Runtime, WheelEvent, el};
 
 #[test]
 fn gesture_phase_maps_every_winit_touch_phase() {
@@ -16,15 +16,12 @@ fn gesture_phase_maps_every_winit_touch_phase() {
 #[test]
 fn shared_wheel_translates_pixel_and_line_deltas_with_zoom_and_modifiers() {
     #[derive(Default)]
-    struct S {
-        events: Vec<WheelEvent>,
-    }
+    struct S { events: Vec<WheelEvent> }
     fn view(_: &S, cx: &mut Cx<S>) -> El {
         cx.zoom(2.0);
-        el().size(200.0, 200.0).hit().on_wheel(|s: &mut S, ev, _| {
-            s.events.push(ev);
-            true
-        })
+        el().size(200.0, 200.0)
+            .hit()
+            .on_wheel(|s: &mut S, ev, _| { s.events.push(ev); true })
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::new(true, 2.0));
     rt.frame(0.0);
@@ -32,13 +29,7 @@ fn shared_wheel_translates_pixel_and_line_deltas_with_zoom_and_modifiers() {
     rt.pointer_move(50.0, 50.0);
 
     // PixelDelta(0, -40) at scale 2.0 -> window delta -20 pt -> view delta -10 pt at zoom 2.0.
-    wheel(
-        rt.core_mut(),
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -40.0)),
-        gesture_phase(TouchPhase::Moved),
-        2.0,
-        ModifiersState::ALT,
-    );
+    wheel(rt.core_mut(), MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -40.0)), gesture_phase(TouchPhase::Moved), 2.0, ModifiersState::ALT);
     rt.frame(0.0);
     assert_eq!(rt.state.events.len(), 1);
     let ev = rt.state.events[0];
@@ -59,9 +50,7 @@ fn shared_wheel_translates_pixel_and_line_deltas_with_zoom_and_modifiers() {
 #[test]
 fn shared_modifiers_updates_state_and_notifies_physical_handlers() {
     #[derive(Default)]
-    struct S {
-        seen: Vec<crate::Mods>,
-    }
+    struct S { seen: Vec<crate::Mods> }
     fn view(_: &S, _: &mut Cx<S>) -> El {
         el().key("root").size(100.0, 100.0).focusable(true).on_physical_input(|s: &mut S, ev, _| {
             if let crate::PhysicalInput::Modifiers(m) = ev {
@@ -89,32 +78,16 @@ fn shared_modifiers_updates_state_and_notifies_physical_handlers() {
 #[test]
 fn pointer_wheel_hover_and_ime_area_scale_by_view_zoom() {
     #[derive(Default)]
-    struct S {
-        clicks: Vec<&'static str>,
-        wheels: Vec<WheelEvent>,
-        pinches: Vec<f32>,
-        edit: crate::TextEdit,
-    }
+    struct S { clicks: Vec<&'static str>, wheels: Vec<WheelEvent>, pinches: Vec<f32>, edit: crate::TextEdit }
     fn view(s: &S, cx: &mut Cx<S>) -> El {
         cx.zoom(1.5);
-        crate::col()
-            .size(200.0, 200.0)
-            .on_wheel(|s: &mut S, ev, _| {
-                s.wheels.push(ev);
-                true
-            })
-            .on_magnify(|s: &mut S, ev, _| {
-                s.pinches.push(ev.delta);
-                true
-            })
+        crate::col().size(200.0, 200.0)
+            .on_wheel(|s: &mut S, ev, _| { s.wheels.push(ev); true })
+            .on_magnify(|s: &mut S, ev, _| { s.pinches.push(ev.delta); true })
             .child(el().key("top").size(100.0, 50.0).on_press(|s: &mut S| s.clicks.push("top")))
             .child(el().key("mid").size(100.0, 50.0).on_press(|s: &mut S| s.clicks.push("mid")))
-            .child(
-                crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                    .key("field")
-                    .size(100.0, 40.0)
-                    .on_edit(|s: &mut S| &mut s.edit),
-            )
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("field").size(100.0, 40.0).on_edit(|s: &mut S| &mut s.edit))
     }
     // Scale 2.0, zoom 1.5 -> input_scale = 3.0.
     // "mid" sits at view y in [50, 100), i.e. window y in [75, 150), physical y in [150, 300).
@@ -139,16 +112,7 @@ fn pointer_wheel_hover_and_ime_area_scale_by_view_zoom() {
     rt.frame(0.0);
     assert_eq!(rt.state.clicks, ["mid", "top"]);
 
-    let wheel_in = |dx, dy, mods| WheelInput {
-        dx,
-        dy,
-        ticks: None,
-        mods,
-        phase: GesturePhase::Moved,
-        precise: true,
-        notch: false,
-        pinch: false,
-    };
+    let wheel_in = |dx, dy, mods| WheelInput { dx, dy, ticks: None, unrouted_dy: None, page: false, mods, phase: GesturePhase::Moved, precise: true, notch: false, pinch: false };
     let (redraw, used) = web_wheel(rt.core_mut(), wheel_in(0.0, -30.0, crate::Mods::default()), false, false);
     assert!(redraw && used.is_none());
     rt.frame(0.0);
@@ -185,15 +149,10 @@ fn pointer_wheel_hover_and_ime_area_scale_by_view_zoom() {
 #[test]
 fn web_page_wheel_scales_by_viewport_zoom_and_respects_shift_without_double_swapping() {
     #[derive(Default)]
-    struct S {
-        wheels: Vec<WheelEvent>,
-    }
+    struct S { wheels: Vec<WheelEvent> }
     fn view(_: &S, cx: &mut Cx<S>) -> El {
         cx.zoom(2.0);
-        el().size(200.0, 100.0).hit().on_wheel(|s: &mut S, ev, _| {
-            s.wheels.push(ev);
-            true
-        })
+        el().size(200.0, 100.0).hit().on_wheel(|s: &mut S, ev, _| { s.wheels.push(ev); true })
     }
     // Window viewport 400x200 at zoom 2.0 -> view viewport 200x100.
     let mut rt = Runtime::new(S::default(), view, (400.0, 200.0), Env::new(true, 1.0));
@@ -204,14 +163,7 @@ fn web_page_wheel_scales_by_viewport_zoom_and_respects_shift_without_double_swap
     let (dx, dy) = wheel_page_delta(rt.core(), 0.0, -1.0, false);
     assert!((dx - 0.0).abs() < 1e-4 && (dy - (-175.0)).abs() < 1e-4);
     let page_in = |dx, dy, mods| WheelInput {
-        dx,
-        dy,
-        ticks: None,
-        mods,
-        phase: GesturePhase::Moved,
-        precise: false,
-        notch: true,
-        pinch: false,
+        dx, dy, ticks: None, unrouted_dy: None, page: true, mods, phase: GesturePhase::Moved, precise: false, notch: true, pinch: false,
     };
     let (redraw, _) = web_wheel(rt.core_mut(), page_in(dx, dy, crate::Mods::default()), false, false);
     assert!(redraw);
@@ -232,22 +184,21 @@ fn web_page_wheel_scales_by_viewport_zoom_and_respects_shift_without_double_swap
     // When the browser already swapped axes (dx != 0, dy == 0), Shift must not double-swap.
     let (dx, dy) = wheel_page_delta(rt.core(), -1.0, 0.0, true);
     assert!((dx - (-350.0)).abs() < 1e-4 && dy == 0.0);
-    let (dx_px, dy_px) =
-        crate::runtime::wheel_delta(MouseScrollDelta::PixelDelta(PhysicalPosition::new(-40.0, 0.0)), 1.0, true, 40.0);
+    let (dx_px, dy_px) = crate::runtime::wheel_delta(
+        MouseScrollDelta::PixelDelta(PhysicalPosition::new(-40.0, 0.0)),
+        1.0,
+        true,
+        40.0,
+    );
     assert_eq!((dx_px, dy_px), (-40.0, 0.0));
 }
 
 #[test]
 fn sync_modifiers_observes_changes_updates_press_mods_and_deduplicates_repeats() {
     #[derive(Default)]
-    struct S {
-        physical: Vec<crate::Mods>,
-        click_mods: Vec<crate::Mods>,
-    }
+    struct S { physical: Vec<crate::Mods>, click_mods: Vec<crate::Mods> }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().key("btn")
-            .size(100.0, 100.0)
-            .focusable(true)
+        el().key("btn").size(100.0, 100.0).focusable(true)
             .on_physical_input(|s: &mut S, ev, _| {
                 if let crate::PhysicalInput::Modifiers(m) = ev {
                     s.physical.push(*m);
@@ -305,21 +256,15 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
         input_keys: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let root = crate::col().size(200.0, 100.0).child(
-            crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                .key("field")
-                .size(160.0, 40.0)
-                .on_edit(|s: &mut S| &mut s.edit)
+        let root = crate::col().size(200.0, 100.0)
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("field").size(160.0, 40.0).on_edit(|s: &mut S| &mut s.edit)
                 .on_input_key(|s: &mut S, ev, _| {
                     s.input_keys += 1;
                     s.consume_paste && ev.key == crate::Key::Command('v')
-                }),
-        );
+                }));
         if s.listen_up {
-            root.on_key_up(|s: &mut S, ev, _| {
-                s.ups.push(ev.key.clone());
-                true
-            })
+            root.on_key_up(|s: &mut S, ev, _| { s.ups.push(ev.key.clone()); true })
         } else {
             root
         }
@@ -337,21 +282,17 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
     // Unidentified physical key with repeat: true uses repeat_key (tx.key_repeat() == true).
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: None,
-                logical: Some(crate::KeyEvent { key: crate::Key::Down, mods: crate::Mods::default() }),
-                base: None,
-                mods: crate::Mods::default(),
-                pressed: true,
-                repeat: true,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: None,
+            logical: Some(crate::KeyEvent { key: crate::Key::Down, mods: crate::Mods::default() }),
+            base: None,
+            mods: crate::Mods::default(),
+            pressed: true,
+            repeat: true,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);
@@ -360,52 +301,38 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
     // Unhandled key release with no on_key_up returns false (no redraw).
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: Some(crate::PhysicalKeyCode::ArrowDown),
-                logical: None,
-                base: None,
-                mods: crate::Mods::default(),
-                pressed: false,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: Some(crate::PhysicalKeyCode::ArrowDown),
+            logical: None,
+            base: None,
+            mods: crate::Mods::default(),
+            pressed: false,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(!redraw);
 
     // Physical key press delivers physical_key, key_base, and key_repeat.
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: Some(crate::PhysicalKeyCode::KeyA),
-                logical: Some(crate::KeyEvent {
-                    key: crate::Key::Text("A".into()),
-                    mods: crate::Mods { shift: true, ..Default::default() },
-                }),
-                base: Some('a'),
-                mods: crate::Mods { shift: true, ..Default::default() },
-                pressed: true,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: Some(crate::PhysicalKeyCode::KeyA),
+            logical: Some(crate::KeyEvent { key: crate::Key::Text("A".into()), mods: crate::Mods { shift: true, ..Default::default() } }),
+            base: Some('a'),
+            mods: crate::Mods { shift: true, ..Default::default() },
+            pressed: true,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);
-    assert_eq!(
-        rt.state.keys.last(),
-        Some(&(crate::Key::Text("A".into()), Some(crate::PhysicalKeyCode::KeyA), Some('a'), false))
-    );
+    assert_eq!(rt.state.keys.last(), Some(&(crate::Key::Text("A".into()), Some(crate::PhysicalKeyCode::KeyA), Some('a'), false)));
 
     // Unidentified physical key Command('v') offers on_input_key first, then pastes when declined.
     let (fx, fy) = rt.find("field").unwrap();
@@ -417,21 +344,17 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
     rt.state.consume_paste = true;
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: None,
-                logical: Some(crate::KeyEvent { key: crate::Key::Command('v'), mods: cmd }),
-                base: None,
-                mods: cmd,
-                pressed: true,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: None,
+            logical: Some(crate::KeyEvent { key: crate::Key::Command('v'), mods: cmd }),
+            base: None,
+            mods: cmd,
+            pressed: true,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);
@@ -443,21 +366,17 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
     rt.state.consume_paste = false;
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: None,
-                logical: Some(crate::KeyEvent { key: crate::Key::Command('v'), mods: cmd }),
-                base: None,
-                mods: cmd,
-                pressed: true,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: None,
+            logical: Some(crate::KeyEvent { key: crate::Key::Command('v'), mods: cmd }),
+            base: None,
+            mods: cmd,
+            pressed: true,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);
@@ -471,21 +390,17 @@ fn keyboard_core_handles_unidentified_repeat_paste_fallback_and_release_gating()
     rt.frame(0.0);
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: None,
-                logical: Some(crate::KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() }),
-                base: None,
-                mods: crate::Mods::default(),
-                pressed: false,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: None,
+            logical: Some(crate::KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() }),
+            base: None,
+            mods: crate::Mods::default(),
+            pressed: false,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);
@@ -502,9 +417,7 @@ fn mouse_button_core_handles_macos_ctrl_click_left_down_mods_and_middle_buttons(
         physical_mods: Vec<crate::Mods>,
     }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().key("target")
-            .size(100.0, 100.0)
-            .focusable(true)
+        el().key("target").size(100.0, 100.0).focusable(true)
             .on_press_tx(|s: &mut S, tx| s.primary.push(tx.mods()))
             .on_secondary_press(|s: &mut S, _, _| s.secondary += 1)
             .on_middle_press(|s: &mut S, _| s.middle += 1)
@@ -526,39 +439,19 @@ fn mouse_button_core_handles_macos_ctrl_click_left_down_mods_and_middle_buttons(
     // On macOS (ctrl_click_is_secondary = true), Ctrl+Left is secondary even if Ctrl lifts before mouse-up.
     let down = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Primary,
-                pressed: true,
-                mods: ctrl,
-                ctrl_click_is_secondary: true,
-                queue_mods_on_primary_down: true,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Primary, pressed: true,
+            mods: ctrl, ctrl_click_is_secondary: true, queue_mods_on_primary_down: true,
+        }, &mut control_click)
     };
     assert_eq!(down, ButtonAction::SecondaryDown);
     assert!(control_click);
     let up = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Primary,
-                pressed: false,
-                mods: crate::Mods::default(),
-                ctrl_click_is_secondary: true,
-                queue_mods_on_primary_down: true,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Primary, pressed: false,
+            mods: crate::Mods::default(), ctrl_click_is_secondary: true, queue_mods_on_primary_down: true,
+        }, &mut control_click)
     };
     assert_eq!(up, ButtonAction::SecondaryUp);
     assert!(!control_click);
@@ -568,38 +461,18 @@ fn mouse_button_core_handles_macos_ctrl_click_left_down_mods_and_middle_buttons(
     // Off macOS (ctrl_click_is_secondary = false), Ctrl+Left stays primary and queues modifiers for the newly focused element.
     let down = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Primary,
-                pressed: true,
-                mods: ctrl,
-                ctrl_click_is_secondary: false,
-                queue_mods_on_primary_down: true,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Primary, pressed: true,
+            mods: ctrl, ctrl_click_is_secondary: false, queue_mods_on_primary_down: true,
+        }, &mut control_click)
     };
     assert_eq!(down, ButtonAction::PrimaryDown);
     let up = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Primary,
-                pressed: false,
-                mods: ctrl,
-                ctrl_click_is_secondary: false,
-                queue_mods_on_primary_down: true,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Primary, pressed: false,
+            mods: ctrl, ctrl_click_is_secondary: false, queue_mods_on_primary_down: true,
+        }, &mut control_click)
     };
     assert_eq!(up, ButtonAction::PrimaryUp);
     rt.frame(0.0);
@@ -610,38 +483,18 @@ fn mouse_button_core_handles_macos_ctrl_click_left_down_mods_and_middle_buttons(
     // Middle button routes through button_down / button_up.
     let down = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Middle,
-                pressed: true,
-                mods: crate::Mods::default(),
-                ctrl_click_is_secondary: false,
-                queue_mods_on_primary_down: false,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Middle, pressed: true,
+            mods: crate::Mods::default(), ctrl_click_is_secondary: false, queue_mods_on_primary_down: false,
+        }, &mut control_click)
     };
     assert_eq!(down, ButtonAction::OtherDown(crate::PointerButton::Middle));
     let up = {
         let (core, mut app) = rt.split_mut();
-        mouse_button_core(
-            core,
-            &mut app,
-            MouseButtonInput {
-                x: 50.0,
-                y: 50.0,
-                button: crate::PointerButton::Middle,
-                pressed: false,
-                mods: crate::Mods::default(),
-                ctrl_click_is_secondary: false,
-                queue_mods_on_primary_down: false,
-            },
-            &mut control_click,
-        )
+        mouse_button_core(core, &mut app, MouseButtonInput {
+            x: 50.0, y: 50.0, button: crate::PointerButton::Middle, pressed: false,
+            mods: crate::Mods::default(), ctrl_click_is_secondary: false, queue_mods_on_primary_down: false,
+        }, &mut control_click)
     };
     assert_eq!(up, ButtonAction::OtherUp(crate::PointerButton::Middle));
     rt.frame(0.0);
@@ -657,31 +510,17 @@ fn hide_reset_cancels_drag_commits_ime_releases_keys_and_clears_host_state() {
         focus_lost: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::col()
-            .size(200.0, 200.0)
-            .child(
-                el().key("drag")
-                    .size(100.0, 50.0)
-                    .focusable(true)
-                    .on_drag(|s: &mut S, d: &mut crate::Drag, _| {
-                        if d.cancelled {
-                            s.drag_cancelled = true;
-                        }
-                    })
-                    .on_physical_input(|s: &mut S, ev, _| {
-                        if matches!(ev, crate::PhysicalInput::FocusLost) {
-                            s.focus_lost += 1;
-                            return true;
-                        }
-                        false
-                    }),
-            )
-            .child(
-                crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                    .key("field")
-                    .size(160.0, 40.0)
-                    .on_edit(|s: &mut S| &mut s.edit),
-            )
+        crate::col().size(200.0, 200.0)
+            .child(el().key("drag").size(100.0, 50.0).focusable(true)
+                .on_drag(|s: &mut S, d: &mut crate::Drag, _| {
+                    if d.cancelled { s.drag_cancelled = true; }
+                })
+                .on_physical_input(|s: &mut S, ev, _| {
+                    if matches!(ev, crate::PhysicalInput::FocusLost) { s.focus_lost += 1; return true; }
+                    false
+                }))
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("field").size(160.0, 40.0).on_edit(|s: &mut S| &mut s.edit))
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::default());
     rt.frame(0.0);
@@ -719,15 +558,12 @@ fn hide_reset_cancels_drag_commits_ime_releases_keys_and_clears_host_state() {
 #[test]
 fn pointer_cancel_distinguishes_lost_capture_at_rest_from_active_capture_and_cancel() {
     #[derive(Default)]
-    struct S {
-        cancelled: usize,
-    }
+    struct S { cancelled: usize }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().key("drag").size(100.0, 100.0).on_drag(|s: &mut S, d: &mut crate::Drag, _| {
-            if d.cancelled {
-                s.cancelled += 1;
-            }
-        })
+        el().key("drag").size(100.0, 100.0)
+            .on_drag(|s: &mut S, d: &mut crate::Drag, _| {
+                if d.cancelled { s.cancelled += 1; }
+            })
     }
     let mut rt = Runtime::new(S::default(), view, (100.0, 100.0), Env::default());
     rt.frame(0.0);
@@ -758,16 +594,12 @@ fn pointer_cancel_distinguishes_lost_capture_at_rest_from_active_capture_and_can
 #[test]
 fn ime_sync_state_reset_preserves_mirror_diff_when_empty_field_blurs() {
     #[derive(Default)]
-    struct S {
-        edit: crate::TextEdit,
-    }
+    struct S { edit: crate::TextEdit }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::col().size(200.0, 120.0).child(el().key("btn").size(100.0, 40.0).focusable(true)).child(
-            crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                .key("field")
-                .size(160.0, 40.0)
-                .on_edit(|s: &mut S| &mut s.edit),
-        )
+        crate::col().size(200.0, 120.0)
+            .child(el().key("btn").size(100.0, 40.0).focusable(true))
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("field").size(160.0, 40.0).on_edit(|s: &mut S| &mut s.edit))
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 120.0), Env::default());
     rt.frame(0.0);
@@ -797,24 +629,19 @@ fn ime_sync_state_reset_preserves_mirror_diff_when_empty_field_blurs() {
 #[test]
 fn ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry() {
     #[derive(Default)]
-    struct S {
-        edit: crate::TextEdit,
-    }
+    struct S { edit: crate::TextEdit }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::col().size(240.0, 120.0).child(el().key("btn").size(100.0, 40.0).focusable(true)).child(
-            crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                .key("field")
-                .label("Field")
-                .size(200.0, 40.0)
-                .on_edit(|s: &mut S| &mut s.edit),
-        )
+        crate::col().size(240.0, 120.0)
+            .child(el().key("btn").size(100.0, 40.0).focusable(true))
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("field").label("Field").size(200.0, 40.0).on_edit(|s: &mut S| &mut s.edit))
     }
     let mut rt = Runtime::new(S::default(), view, (240.0, 120.0), Env::default());
     rt.frame(0.0);
 
     let mut ime = ImeSync::default();
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, cursor_area: None });
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: None });
 
     // Focusing a text field enables IME and sends the cursor area once.
     let (fx, fy) = rt.find("field").unwrap();
@@ -829,7 +656,7 @@ fn ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry()
     ime_core(rt.core_mut(), None, Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, cursor_area: None });
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: None });
 
     // Moving the caret sends the updated rectangle once, then rests again.
     ime_core(rt.core_mut(), None, Ime::Commit("abc".into()));
@@ -844,13 +671,13 @@ fn ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry()
     // An IME reset toggles allowance and resends the same rectangle.
     rt.core_mut().edit.ime_reset = true;
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: true, set_allowed: Some(true), cursor_area: Some(moved) });
+    assert_eq!(step, ImeStep { cancel: true, set_allowed: Some(true), set_purpose: None, cursor_area: Some(moved) });
     assert_eq!(ime_sync_step(rt.core_mut(), &mut ime, true).cursor_area, None);
 
     // A platform Ime::Enabled/Disabled invalidates the sent area so a late text_input enter gets it.
     ime.invalidate_area();
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, cursor_area: Some(moved) });
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: Some(moved) });
 
     // Scale factor changes resend even when logical coordinates stay identical (Windows/X11 physical coords).
     rt.core_mut().set_viewport((240.0, 120.0), 2.0);
@@ -862,18 +689,15 @@ fn ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry()
 
     // Unfocused window disables IME and does not send a cursor area; regaining focus resends.
     let step = ime_sync_step(rt.core_mut(), &mut ime, false);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(false), cursor_area: None });
-    assert_eq!(
-        ime_sync_step(rt.core_mut(), &mut ime, false),
-        ImeStep { cancel: false, set_allowed: None, cursor_area: None }
-    );
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(false), set_purpose: None, cursor_area: None });
+    assert_eq!(ime_sync_step(rt.core_mut(), &mut ime, false), ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: None });
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(true), cursor_area: Some(scaled_area) });
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(true), set_purpose: None, cursor_area: Some(scaled_area) });
 
     // Direct clear (focus loss / hide) forgets both allowance and area.
     ime.clear();
     let step = ime_sync_step(rt.core_mut(), &mut ime, true);
-    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(true), cursor_area: Some(scaled_area) });
+    assert_eq!(step, ImeStep { cancel: false, set_allowed: Some(true), set_purpose: None, cursor_area: Some(scaled_area) });
 
     // Blurring the field disables IME without sending an area; refocusing sends it again.
     let (bx, by) = rt.find("btn").unwrap();
@@ -894,14 +718,10 @@ fn ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry()
 #[test]
 fn wheel_ctrl_shift_keeps_vertical_delta_for_pinch_and_on_wheel() {
     #[derive(Default)]
-    struct S {
-        wheels: Vec<WheelEvent>,
-    }
+    struct S { wheels: Vec<WheelEvent> }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().size(200.0, 200.0).hit().on_wheel(|s: &mut S, ev, _| {
-            s.wheels.push(ev);
-            true
-        })
+        el().size(200.0, 200.0).hit()
+            .on_wheel(|s: &mut S, ev, _| { s.wheels.push(ev); true })
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -922,11 +742,10 @@ fn wheel_ctrl_shift_keeps_vertical_delta_for_pinch_and_on_wheel() {
 
 #[test]
 fn ime_sync_skips_unchanged_area_for_app_ime_cursor() {
-    struct S {
-        caret_x: f32,
-    }
+    struct S { caret_x: f32 }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        el().size(200.0, 100.0).child(el().key("caret").absolute(s.caret_x, 20.0).size(2.0, 18.0).ime_cursor())
+        el().size(200.0, 100.0)
+            .child(el().key("caret").absolute(s.caret_x, 20.0).size(2.0, 18.0).ime_cursor())
     }
     let mut rt = Runtime::new(S { caret_x: 16.0 }, view, (200.0, 100.0), Env::default());
     rt.frame(0.0);
@@ -938,21 +757,12 @@ fn ime_sync_skips_unchanged_area_for_app_ime_cursor() {
 
     // Repeated frames with the same El::ime_cursor rect send nothing.
     rt.frame(0.0);
-    assert_eq!(
-        ime_sync_step(rt.core_mut(), &mut ime, true),
-        ImeStep { cancel: false, set_allowed: None, cursor_area: None }
-    );
+    assert_eq!(ime_sync_step(rt.core_mut(), &mut ime, true), ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: None });
 
     // Moving the app-drawn caret sends the new rect once.
-    rt.update(|s, tx| {
-        s.caret_x = 40.0;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.caret_x = 40.0; tx.instant(); });
     rt.frame(0.0);
-    assert_eq!(
-        ime_sync_step(rt.core_mut(), &mut ime, true),
-        ImeStep { cancel: false, set_allowed: None, cursor_area: Some([40.0, 20.0, 2.0, 18.0]) }
-    );
+    assert_eq!(ime_sync_step(rt.core_mut(), &mut ime, true), ImeStep { cancel: false, set_allowed: None, set_purpose: None, cursor_area: Some([40.0, 20.0, 2.0, 18.0]) });
     rt.frame(0.0);
     assert_eq!(ime_sync_step(rt.core_mut(), &mut ime, true).cursor_area, None);
 }
@@ -966,8 +776,7 @@ fn web_primary_up_activates_only_when_release_focuses_an_editable_field() {
         clicks: u32,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::col()
-            .size(240.0, 240.0)
+        crate::col().size(240.0, 240.0)
             .child(crate::text("Recall").key("recall").size(100.0, 32.0).on_press_tx(|s: &mut S, tx| {
                 s.edit.replace_text("Recalled text");
                 s.edit.set_caret(s.edit.text.len());
@@ -983,75 +792,53 @@ fn web_primary_up_activates_only_when_release_focuses_an_editable_field() {
                 s.clicks += 1;
             }))
             .child(el().key("other").size(100.0, 24.0).focusable(true))
-            .child(
-                crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                    .key("editor")
-                    .label("Editor")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut S| &mut s.edit),
-            )
-            .child(
-                crate::text_input(&s.secret, crate::TextStyle::new(14.0, 400.0))
-                    .key("secret")
-                    .label("Secret")
-                    .secure()
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut S| &mut s.secret),
-            )
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("editor").label("Editor").size(200.0, 32.0).on_edit(|s: &mut S| &mut s.edit))
+            .child(crate::text_input(&s.secret, crate::TextStyle::new(14.0, 400.0))
+                .key("secret").label("Secret").secure().size(200.0, 32.0).on_edit(|s: &mut S| &mut s.secret))
     }
     let mut rt = Runtime::new(S::default(), view, (240.0, 240.0), Env::default());
     rt.frame(0.0);
     let mut mirror = crate::runtime::web_runtime::Mirror::default();
     let mut control_click = false;
 
-    let click_release =
-        |rt: &mut Runtime<S>, control_click: &mut bool, mirror: &mut crate::runtime::web_runtime::Mirror, key: &str| {
-            let (x, y) = rt.find(key).unwrap();
-            let down = {
-                let (core, mut app) = rt.split_mut();
-                mouse_button_core(
-                    core,
-                    &mut app,
-                    MouseButtonInput {
-                        x,
-                        y,
-                        button: crate::PointerButton::Primary,
-                        pressed: true,
-                        mods: crate::Mods::default(),
-                        ctrl_click_is_secondary: false,
-                        queue_mods_on_primary_down: false,
-                    },
-                    control_click,
-                )
-            };
-            assert_eq!(down, ButtonAction::PrimaryDown);
-            assert!(web_mouse_activate(down).should_activate(rt.core()));
-            rt.frame(0.0);
-            rt.core().web_context(mirror);
-
-            let up = {
-                let (core, mut app) = rt.split_mut();
-                mouse_button_core(
-                    core,
-                    &mut app,
-                    MouseButtonInput {
-                        x,
-                        y,
-                        button: crate::PointerButton::Primary,
-                        pressed: false,
-                        mods: crate::Mods::default(),
-                        ctrl_click_is_secondary: false,
-                        queue_mods_on_primary_down: false,
-                    },
-                    control_click,
-                )
-            };
-            assert_eq!(up, ButtonAction::PrimaryUp);
-            assert!(rt.core().web_release_needs_frame());
-            rt.frame(0.0);
-            rt.core().web_context(mirror);
-            web_mouse_activate(up).should_activate(rt.core())
+    let click_release = |rt: &mut Runtime<S>, control_click: &mut bool, mirror: &mut crate::runtime::web_runtime::Mirror, key: &str| {
+        let (x, y) = rt.find(key).unwrap();
+        let down = {
+            let (core, mut app) = rt.split_mut();
+            mouse_button_core(core, &mut app, MouseButtonInput {
+                x,
+                y,
+                button: crate::PointerButton::Primary,
+                pressed: true,
+                mods: crate::Mods::default(),
+                ctrl_click_is_secondary: false,
+                queue_mods_on_primary_down: false,
+            }, control_click)
         };
+        assert_eq!(down, ButtonAction::PrimaryDown);
+        assert!(web_mouse_activate(down).should_activate(rt.core()));
+        rt.frame(0.0);
+        rt.core().web_context(mirror);
+
+        let up = {
+            let (core, mut app) = rt.split_mut();
+            mouse_button_core(core, &mut app, MouseButtonInput {
+                x,
+                y,
+                button: crate::PointerButton::Primary,
+                pressed: false,
+                mods: crate::Mods::default(),
+                ctrl_click_is_secondary: false,
+                queue_mods_on_primary_down: false,
+            }, control_click)
+        };
+        assert_eq!(up, ButtonAction::PrimaryUp);
+        assert!(rt.core().web_release_needs_frame());
+        rt.frame(0.0);
+        rt.core().web_context(mirror);
+        web_mouse_activate(up).should_activate(rt.core())
+    };
 
     // Release handler focusing a plain editor must activate the DOM editing proxy with synced text and caret.
     assert!(click_release(&mut rt, &mut control_click, &mut mirror, "recall"));
@@ -1089,14 +876,10 @@ fn web_primary_up_activates_only_when_release_focuses_an_editable_field() {
 #[test]
 fn ctrl_wheel_line_delta_uses_chrome_notch_step_and_keeps_pixel_delta_scale() {
     #[derive(Default)]
-    struct S {
-        pinches: Vec<crate::MagnifyEvent>,
-    }
+    struct S { pinches: Vec<crate::MagnifyEvent> }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        el().size(200.0, 200.0).hit().on_magnify(|s: &mut S, ev, _| {
-            s.pinches.push(ev);
-            true
-        })
+        el().size(200.0, 200.0).hit()
+            .on_magnify(|s: &mut S, ev, _| { s.pinches.push(ev); true })
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -1107,98 +890,51 @@ fn ctrl_wheel_line_delta_uses_chrome_notch_step_and_keeps_pixel_delta_scale() {
     // One backward notch zooms out by 1/1.2x (-1/6) so forward + backward round-trips cleanly.
     wheel(rt.core_mut(), MouseScrollDelta::LineDelta(0.0, -1.0), GesturePhase::Moved, 1.0, ModifiersState::CONTROL);
     // Pixel-precise Ctrl+wheel keeps dy / 200.0 (at scale 2.0, physical 40 -> 20 pt -> 0.1).
-    wheel(
-        rt.core_mut(),
-        MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 40.0)),
-        GesturePhase::Moved,
-        2.0,
-        ModifiersState::CONTROL,
-    );
+    wheel(rt.core_mut(), MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 40.0)), GesturePhase::Moved, 2.0, ModifiersState::CONTROL);
     // Horizontal line-delta wheel does not pinch.
     wheel(rt.core_mut(), MouseScrollDelta::LineDelta(1.0, 0.0), GesturePhase::Moved, 1.0, ModifiersState::CONTROL);
     // Line-delta Ctrl+wheel is independent of scroll-line pixel distance (e.g. WHEEL_PAGESCROLL or 0 lines).
     let ctrl = crate::Mods { ctrl: true, ..crate::Mods::default() };
     assert_eq!(
-        wheel_core(
-            rt.core_mut(),
-            WheelInput {
-                dx: 0.0,
-                dy: 700.0,
-                ticks: Some(1.0),
-                mods: ctrl,
-                phase: GesturePhase::Moved,
-                precise: false,
-                notch: true,
-                pinch: true
-            }
-        ),
+        wheel_core(rt.core_mut(), WheelInput { dx: 0.0, dy: 700.0, ticks: Some(1.0), unrouted_dy: None, page: true, mods: ctrl, phase: GesturePhase::Moved, precise: false, notch: true, pinch: true }),
         WheelOutcome::Pinched,
     );
     assert_eq!(
-        wheel_core(
-            rt.core_mut(),
-            WheelInput {
-                dx: 0.0,
-                dy: 0.0,
-                ticks: Some(1.0),
-                mods: ctrl,
-                phase: GesturePhase::Moved,
-                precise: false,
-                notch: true,
-                pinch: true
-            }
-        ),
+        wheel_core(rt.core_mut(), WheelInput { dx: 0.0, dy: 0.0, ticks: Some(1.0), unrouted_dy: None, page: false, mods: ctrl, phase: GesturePhase::Moved, precise: false, notch: true, pinch: true }),
         WheelOutcome::Pinched,
     );
     rt.frame(0.0);
 
     assert_eq!(rt.state.pinches.len(), 5);
-    let (fwd, back, px, page, zero_lines) =
-        (rt.state.pinches[0], rt.state.pinches[1], rt.state.pinches[2], rt.state.pinches[3], rt.state.pinches[4]);
+    let (fwd, back, px, page, zero_lines) = (
+        rt.state.pinches[0],
+        rt.state.pinches[1],
+        rt.state.pinches[2],
+        rt.state.pinches[3],
+        rt.state.pinches[4],
+    );
     assert!(fwd.wheel && back.wheel && px.wheel && page.wheel && zero_lines.wheel);
     assert!((fwd.delta - 0.2).abs() < 1e-5, "forward notch delta should be +0.2, got {}", fwd.delta);
-    assert!(
-        ((1.0 + fwd.delta) * (1.0 + back.delta) - 1.0).abs() < 1e-5,
-        "forward + backward must round-trip: fwd={}, back={}",
-        fwd.delta,
-        back.delta
-    );
+    assert!(((1.0 + fwd.delta) * (1.0 + back.delta) - 1.0).abs() < 1e-5, "forward + backward must round-trip: fwd={}, back={}", fwd.delta, back.delta);
     assert!((px.delta - 0.1).abs() < 1e-5, "PixelDelta keeps dy / 200.0, got {}", px.delta);
     assert!((page.delta - 0.2).abs() < 1e-5, "page-scroll dy does not inflate Ctrl+wheel zoom, got {}", page.delta);
-    assert!(
-        (zero_lines.delta - 0.2).abs() < 1e-5,
-        "zero scroll lines still zooms by 1.2x per tick, got {}",
-        zero_lines.delta
-    );
+    assert!((zero_lines.delta - 0.2).abs() < 1e-5, "zero scroll lines still zooms by 1.2x per tick, got {}", zero_lines.delta);
 }
 
 #[test]
 fn web_touch_end_does_not_activate_while_popup_menu_is_open_or_touch_ended_in_menu() {
     #[derive(Default)]
-    struct S {
-        edit: crate::TextEdit,
-        secondary: u32,
-    }
+    struct S { edit: crate::TextEdit, secondary: u32 }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        crate::col()
-            .size(240.0, 200.0)
-            .child(
-                crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
-                    .key("editor")
-                    .label("Editor")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut S| &mut s.edit),
-            )
-            .child(crate::text("Custom").key("custom").size(120.0, 32.0).on_secondary_press(|s: &mut S, _, _| {
-                s.secondary += 1;
-            }))
-            .child(crate::text("Menu").key("open_menu").size(120.0, 32.0).on_press_tx(|_: &mut S, tx| {
-                tx.popup_menu(
-                    crate::PopupMenu::new().item(crate::PopupItem::new("a", "A")),
-                    "open_menu",
-                    |_: &mut S, _, _| {},
-                );
-            }))
+        crate::col().size(240.0, 200.0)
+            .child(crate::text_input(&s.edit, crate::TextStyle::new(14.0, 400.0))
+                .key("editor").label("Editor").size(200.0, 32.0).on_edit(|s: &mut S| &mut s.edit))
+            .child(crate::text("Custom").key("custom").size(120.0, 32.0)
+                .on_secondary_press(|s: &mut S, _, _| { s.secondary += 1; }))
+            .child(crate::text("Menu").key("open_menu").size(120.0, 32.0)
+                .on_press_tx(|_: &mut S, tx| {
+                    tx.popup_menu(crate::PopupMenu::new().item(crate::PopupItem::new("a", "A")), "open_menu", |_: &mut S, _, _| {});
+                }))
     }
     let mut rt = Runtime::new(S::default(), view, (240.0, 200.0), Env::default());
     rt.frame(0.0);

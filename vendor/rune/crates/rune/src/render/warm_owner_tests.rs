@@ -7,7 +7,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use super::{FORMAT, Warmed, prepare_on_live_inline, take_from_slot, warm_on_slot};
+use super::{
+    FORMAT, Warmed, prepare_on_live_inline, take_from_slot, warm_on_slot,
+};
 use crate::render::{
     Gpu, Renderer,
     loss_latch::{GpuFailureKind, GpuLossLatch, GpuLossPolicy},
@@ -376,9 +378,7 @@ fn live_gpu_warm_prepare_latches_terminal_on_validation_without_marking_shared_g
 
 #[test]
 fn app_handle_cloned_before_or_after_gpu_loss_policy_shares_latch_and_refuses_warm_after_latch() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el()
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el() }
     let app = App::new(AppSpec::new("WarmHandle", (100.0, 60.0), || (), view));
     let handle_before = app.handle();
     let app = app.gpu_loss_policy(GpuLossPolicy::Terminal);

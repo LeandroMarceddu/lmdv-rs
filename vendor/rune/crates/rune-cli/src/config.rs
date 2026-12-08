@@ -12,7 +12,11 @@ use crate::args::{DevArgs, DevMode};
 pub const DEFAULT_PORT: u16 = 18745;
 
 pub fn default_patch_globs() -> Vec<String> {
-    vec!["src/view.rs".to_string(), "src/ui/**/*.rs".to_string(), "src/main.rs".to_string()]
+    vec![
+        "src/view.rs".to_string(),
+        "src/ui/**/*.rs".to_string(),
+        "src/main.rs".to_string(),
+    ]
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,9 +71,16 @@ pub struct ResolvedDevConfig {
 /// Locates `Cargo.toml` from an explicit `--manifest-path` or by walking up from `start_dir`.
 pub fn find_manifest(explicit: Option<&Path>, start_dir: &Path) -> Result<PathBuf, CliError> {
     if let Some(path) = explicit {
-        let resolved = if path.is_absolute() { path.to_path_buf() } else { start_dir.join(path) };
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            start_dir.join(path)
+        };
         if !resolved.is_file() {
-            return Err(CliError::new(format!("manifest not found: {}", resolved.display())));
+            return Err(CliError::new(format!(
+                "manifest not found: {}",
+                resolved.display()
+            )));
         }
         return canonical_or_self(&resolved);
     }
@@ -92,12 +103,19 @@ pub fn find_manifest(explicit: Option<&Path>, start_dir: &Path) -> Result<PathBu
 /// Finds the enclosing workspace root for `crate_dir`, or `crate_dir` itself if standalone.
 pub fn find_workspace_root(crate_dir: &Path) -> Result<PathBuf, CliError> {
     let manifest_path = crate_dir.join("Cargo.toml");
-    let text = fs::read_to_string(&manifest_path)
-        .map_err(|err| CliError::new(format!("failed to read {}: {err}", manifest_path.display())))?;
+    let text = fs::read_to_string(&manifest_path).map_err(|err| {
+        CliError::new(format!(
+            "failed to read {}: {err}",
+            manifest_path.display()
+        ))
+    })?;
     let doc = parse_toml(&text, &manifest_path)?;
 
-    if let Some(explicit) =
-        doc.get("package").and_then(Item::as_table_like).and_then(|t| t.get("workspace")).and_then(Item::as_str)
+    if let Some(explicit) = doc
+        .get("package")
+        .and_then(Item::as_table_like)
+        .and_then(|t| t.get("workspace"))
+        .and_then(Item::as_str)
     {
         return canonical_or_self(&crate_dir.join(explicit));
     }
@@ -121,24 +139,38 @@ pub fn find_workspace_root(crate_dir: &Path) -> Result<PathBuf, CliError> {
 /// Reads crate and workspace metadata from `manifest_path`.
 pub fn load_crate_meta(manifest_path: &Path) -> Result<CrateMeta, CliError> {
     let manifest_path = canonical_or_self(manifest_path)?;
-    let crate_dir =
-        manifest_path.parent().ok_or_else(|| CliError::new("manifest path has no parent directory"))?.to_path_buf();
+    let crate_dir = manifest_path
+        .parent()
+        .ok_or_else(|| CliError::new("manifest path has no parent directory"))?
+        .to_path_buf();
 
-    let text = fs::read_to_string(&manifest_path)
-        .map_err(|err| CliError::new(format!("failed to read {}: {err}", manifest_path.display())))?;
-    let doc = parse_toml(&text, &manifest_path)?;
-
-    let package = doc.get("package").and_then(Item::as_table_like).ok_or_else(|| {
+    let text = fs::read_to_string(&manifest_path).map_err(|err| {
         CliError::new(format!(
-            "{} has no [package] table (pass --manifest-path to an app crate's Cargo.toml)",
+            "failed to read {}: {err}",
             manifest_path.display()
         ))
     })?;
+    let doc = parse_toml(&text, &manifest_path)?;
+
+    let package = doc
+        .get("package")
+        .and_then(Item::as_table_like)
+        .ok_or_else(|| {
+            CliError::new(format!(
+                "{} has no [package] table (pass --manifest-path to an app crate's Cargo.toml)",
+                manifest_path.display()
+            ))
+        })?;
 
     let package_name = package
         .get("name")
         .and_then(Item::as_str)
-        .ok_or_else(|| CliError::new(format!("{} is missing [package].name", manifest_path.display())))?
+        .ok_or_else(|| {
+            CliError::new(format!(
+                "{} is missing [package].name",
+                manifest_path.display()
+            ))
+        })?
         .to_string();
 
     let workspace_root = find_workspace_root(&crate_dir)?;
@@ -146,16 +178,23 @@ pub fn load_crate_meta(manifest_path: &Path) -> Result<CrateMeta, CliError> {
     let ws_doc = if ws_manifest == manifest_path {
         None
     } else {
-        fs::read_to_string(&ws_manifest).ok().and_then(|s| s.parse::<DocumentMut>().ok())
+        fs::read_to_string(&ws_manifest)
+            .ok()
+            .and_then(|s| s.parse::<DocumentMut>().ok())
     };
 
     let package_version = resolve_version(package, ws_doc.as_ref().unwrap_or(&doc));
 
-    let has_hot_feature = doc.get("features").and_then(Item::as_table_like).is_some_and(|t| t.contains_key("hot"));
+    let has_hot_feature = doc
+        .get("features")
+        .and_then(Item::as_table_like)
+        .is_some_and(|t| t.contains_key("hot"));
 
     let profile_doc = ws_doc.as_ref().unwrap_or(&doc);
-    let has_hot_profile =
-        profile_doc.get("profile").and_then(Item::as_table_like).is_some_and(|t| t.contains_key("rune-hot"));
+    let has_hot_profile = profile_doc
+        .get("profile")
+        .and_then(Item::as_table_like)
+        .is_some_and(|t| t.contains_key("rune-hot"));
 
     let metadata_dev = package
         .get("metadata")
@@ -181,7 +220,10 @@ pub fn load_crate_meta(manifest_path: &Path) -> Result<CrateMeta, CliError> {
 }
 
 /// Loads `rune.toml` beside the crate manifest, falling back to the workspace root.
-pub fn load_rune_toml(crate_dir: &Path, workspace_root: &Path) -> Result<Option<(PathBuf, FileDevConfig)>, CliError> {
+pub fn load_rune_toml(
+    crate_dir: &Path,
+    workspace_root: &Path,
+) -> Result<Option<(PathBuf, FileDevConfig)>, CliError> {
     let crate_cfg = crate_dir.join("rune.toml");
     let chosen = if crate_cfg.is_file() {
         Some(crate_cfg)
@@ -193,8 +235,8 @@ pub fn load_rune_toml(crate_dir: &Path, workspace_root: &Path) -> Result<Option<
     let Some(path) = chosen else {
         return Ok(None);
     };
-    let text =
-        fs::read_to_string(&path).map_err(|err| CliError::new(format!("failed to read {}: {err}", path.display())))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|err| CliError::new(format!("failed to read {}: {err}", path.display())))?;
     let doc = parse_toml(&text, &path)?;
     let dev = doc
         .get("dev")
@@ -241,7 +283,11 @@ pub fn resolve_dev_config(args: &DevArgs, cwd: &Path) -> Result<ResolvedDevConfi
         None
     };
 
-    let package = args.package.clone().or(merged.package).unwrap_or_else(|| meta.package_name.clone());
+    let package = args
+        .package
+        .clone()
+        .or(merged.package)
+        .unwrap_or_else(|| meta.package_name.clone());
     let bin = args.bin.clone().or(merged.bin);
 
     let mut features = merged.features.unwrap_or_default();
@@ -251,8 +297,11 @@ pub fn resolve_dev_config(args: &DevArgs, cwd: &Path) -> Result<ResolvedDevConfi
         }
     }
 
-    let patch =
-        if !args.patch.is_empty() { args.patch.clone() } else { merged.patch.unwrap_or_else(default_patch_globs) };
+    let patch = if !args.patch.is_empty() {
+        args.patch.clone()
+    } else {
+        merged.patch.unwrap_or_else(default_patch_globs)
+    };
 
     let port = args.port.or(merged.port).unwrap_or(DEFAULT_PORT);
     let mode = args.mode.or(merged.mode).unwrap_or(DevMode::Auto);
@@ -261,7 +310,11 @@ pub fn resolve_dev_config(args: &DevArgs, cwd: &Path) -> Result<ResolvedDevConfi
     let target_dir = args
         .target_dir
         .clone()
-        .or_else(|| env::var_os("RUNE_DEV_TARGET_DIR").filter(|v| !v.is_empty()).map(PathBuf::from));
+        .or_else(|| {
+            env::var_os("RUNE_DEV_TARGET_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        });
 
     Ok(ResolvedDevConfig {
         meta,
@@ -296,7 +349,12 @@ fn resolve_version(package: &dyn TableLike, ws_doc: &DocumentMut) -> Option<Stri
     if let Some(s) = ver_item.as_str() {
         return Some(s.to_string());
     }
-    if ver_item.as_table_like().and_then(|t| t.get("workspace")).and_then(Item::as_bool) == Some(true) {
+    if ver_item
+        .as_table_like()
+        .and_then(|t| t.get("workspace"))
+        .and_then(Item::as_bool)
+        == Some(true)
+    {
         return ws_doc
             .get("workspace")
             .and_then(Item::as_table_like)
@@ -319,31 +377,45 @@ fn parse_dev_table(table: &dyn TableLike, path: &Path) -> Result<FileDevConfig, 
         cfg.features = Some(parse_string_array(item, "features", path)?);
     }
     if let Some(item) = table.get("bin") {
-        let s = item.as_str().ok_or_else(|| CliError::new(format!("{}: `bin` must be a string", path.display())))?;
+        let s = item.as_str().ok_or_else(|| {
+            CliError::new(format!("{}: `bin` must be a string", path.display()))
+        })?;
         cfg.bin = Some(s.to_string());
     }
     if let Some(item) = table.get("package") {
-        let s =
-            item.as_str().ok_or_else(|| CliError::new(format!("{}: `package` must be a string", path.display())))?;
+        let s = item.as_str().ok_or_else(|| {
+            CliError::new(format!("{}: `package` must be a string", path.display()))
+        })?;
         cfg.package = Some(s.to_string());
     }
     if let Some(item) = table.get("port") {
-        let n =
-            item.as_integer().ok_or_else(|| CliError::new(format!("{}: `port` must be an integer", path.display())))?;
+        let n = item.as_integer().ok_or_else(|| {
+            CliError::new(format!("{}: `port` must be an integer", path.display()))
+        })?;
         let port = u16::try_from(n)
             .ok()
             .filter(|p| *p > 0)
-            .ok_or_else(|| CliError::new(format!("{}: `port` must be between 1 and 65535", path.display())))?;
+            .ok_or_else(|| {
+                CliError::new(format!(
+                    "{}: `port` must be between 1 and 65535",
+                    path.display()
+                ))
+            })?;
         cfg.port = Some(port);
     }
     if let Some(item) = table.get("mode") {
-        let s = item.as_str().ok_or_else(|| CliError::new(format!("{}: `mode` must be a string", path.display())))?;
+        let s = item.as_str().ok_or_else(|| {
+            CliError::new(format!("{}: `mode` must be a string", path.display()))
+        })?;
         cfg.mode = Some(DevMode::parse(s)?);
     }
     if let Some(item) = table.get("interactive") {
-        let b = item
-            .as_bool()
-            .ok_or_else(|| CliError::new(format!("{}: `interactive` must be a boolean", path.display())))?;
+        let b = item.as_bool().ok_or_else(|| {
+            CliError::new(format!(
+                "{}: `interactive` must be a boolean",
+                path.display()
+            ))
+        })?;
         cfg.interactive = Some(b);
     }
 
@@ -351,21 +423,28 @@ fn parse_dev_table(table: &dyn TableLike, path: &Path) -> Result<FileDevConfig, 
 }
 
 fn parse_string_array(item: &Item, key: &str, path: &Path) -> Result<Vec<String>, CliError> {
-    let arr = item
-        .as_array()
-        .ok_or_else(|| CliError::new(format!("{}: `{key}` must be an array of strings", path.display())))?;
+    let arr = item.as_array().ok_or_else(|| {
+        CliError::new(format!(
+            "{}: `{key}` must be an array of strings",
+            path.display()
+        ))
+    })?;
     let mut values = Vec::with_capacity(arr.len());
     for elem in arr.iter() {
-        let s = elem
-            .as_str()
-            .ok_or_else(|| CliError::new(format!("{}: every entry in `{key}` must be a string", path.display())))?;
+        let s = elem.as_str().ok_or_else(|| {
+            CliError::new(format!(
+                "{}: every entry in `{key}` must be a string",
+                path.display()
+            ))
+        })?;
         values.push(s.to_string());
     }
     Ok(values)
 }
 
 pub(crate) fn parse_toml(text: &str, path: &Path) -> Result<DocumentMut, CliError> {
-    text.parse::<DocumentMut>().map_err(|err| CliError::new(format!("invalid TOML in {}: {err}", path.display())))
+    text.parse::<DocumentMut>()
+        .map_err(|err| CliError::new(format!("invalid TOML in {}: {err}", path.display())))
 }
 
 pub(crate) fn canonical_or_self(path: &Path) -> Result<PathBuf, CliError> {

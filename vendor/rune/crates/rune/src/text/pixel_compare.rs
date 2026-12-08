@@ -83,18 +83,12 @@ impl Reference {
         }
     }
     fn prefix(self) -> &'static str {
-        match self {
-            Reference::Smoothed => "",
-            Reference::Unsmoothed => "flat-",
-        }
+        match self { Reference::Smoothed => "", Reference::Unsmoothed => "flat-" }
     }
     /// Unsmoothed sheets cover the light and dark pairs: without dilation, ink colour changes
     /// only the blend.
     pub fn pairs(self) -> &'static [Pair] {
-        match self {
-            Reference::Smoothed => &PAIRS,
-            Reference::Unsmoothed => &PAIRS[..2],
-        }
+        match self { Reference::Smoothed => &PAIRS, Reference::Unsmoothed => &PAIRS[..2] }
     }
 }
 
@@ -138,19 +132,8 @@ pub fn cases(set: Set) -> Vec<Case> {
             }
             (Family::Sans, rows)
         }
-        Set::Sf => (
-            Family::Named(SYSTEM_FONT),
-            vec![
-                ("sf regular", 400.0, 16.0),
-                ("sf bold", 700.0, 16.0),
-                ("sf bold", 700.0, 28.0),
-                ("sf bold", 700.0, 32.0),
-            ],
-        ),
-        Set::Mono => (
-            Family::SystemMono,
-            [11.0, 12.0, 13.0, 13.5, 14.0, 16.0].iter().map(|&size| ("mono", 400.0, size)).collect(),
-        ),
+        Set::Sf => (Family::Named(SYSTEM_FONT), vec![("sf regular", 400.0, 16.0), ("sf bold", 700.0, 16.0), ("sf bold", 700.0, 28.0), ("sf bold", 700.0, 32.0)]),
+        Set::Mono => (Family::SystemMono, [11.0, 12.0, 13.0, 13.5, 14.0, 16.0].iter().map(|&size| ("mono", 400.0, size)).collect()),
     };
     let mut out = Vec::new();
     let mut y = 4.0f32;
@@ -217,18 +200,10 @@ pub fn refs_dir() -> PathBuf {
 impl Set {
     /// Where this set's sheets and `layout.txt` live.
     pub fn dir(self) -> PathBuf {
-        match self {
-            Set::Inter => refs_dir(),
-            Set::Sf => refs_dir().join("sf"),
-            Set::Mono => refs_dir().join("mono"),
-        }
+        match self { Set::Inter => refs_dir(), Set::Sf => refs_dir().join("sf"), Set::Mono => refs_dir().join("mono") }
     }
     pub fn name(self) -> &'static str {
-        match self {
-            Set::Inter => "Inter",
-            Set::Sf => "San Francisco",
-            Set::Mono => "SF Mono",
-        }
+        match self { Set::Inter => "Inter", Set::Sf => "San Francisco", Set::Mono => "SF Mono" }
     }
 }
 
@@ -240,20 +215,14 @@ pub fn font_paths() -> [PathBuf; 2] {
 
 /// The system font file Rune loads for "System Font", when this machine has one.
 pub fn system_font_path() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
+    if !cfg!(target_os = "macos") { return None; }
     crate::text::fonts::system_fonts::system_font_files(&["sfnsttf"]).into_iter().next()
 }
 
 /// The SF Mono file `Family::SystemMono` loads, when this machine has one.
 pub fn system_mono_path() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    crate::text::fonts::system_fonts::system_font_files(&["sfnsmono"])
-        .into_iter()
-        .find(|p| !p.to_string_lossy().to_lowercase().contains("italic"))
+    if !cfg!(target_os = "macos") { return None; }
+    crate::text::fonts::system_fonts::system_font_files(&["sfnsmono"]).into_iter().find(|p| !p.to_string_lossy().to_lowercase().contains("italic"))
 }
 
 fn text_system() -> Result<TextSystem, String> {
@@ -302,10 +271,7 @@ pub fn available(set: Set) -> Result<(), String> {
     })?;
     let want = layout_file(set)?;
     if have != want {
-        return Err(format!(
-            "{} references are stale (layout.txt {have:?}, now {want:?}): run scripts/coretext-reference.sh",
-            set.name()
-        ));
+        return Err(format!("{} references are stale (layout.txt {have:?}, now {want:?}): run scripts/coretext-reference.sh", set.name()));
     }
     Ok(())
 }
@@ -324,8 +290,7 @@ pub fn export(set: Set, scale: f32) -> Result<serde_json::Value, String> {
     }
     let mut rows = Vec::new();
     for case in cases(set) {
-        let glyphs: Vec<_> =
-            positions(&mut text, &case, scale).into_iter().map(|(id, x, y)| serde_json::json!([id, x, y])).collect();
+        let glyphs: Vec<_> = positions(&mut text, &case, scale).into_iter().map(|(id, x, y)| serde_json::json!([id, x, y])).collect();
         rows.push(serde_json::json!({
             "name": case.name, "font": case.font(), "size": case.size, "weight": case.weight, "opsz": case.size, "glyphs": glyphs,
         }));
@@ -403,7 +368,7 @@ impl Image {
     }
 
     pub fn write_png(&self, path: &Path) -> std::io::Result<()> {
-        let rgba: Vec<u8> = self.rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        let rgba: Vec<u8> = self.rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
         crate::render::write_png(path, self.width, self.height, &rgba)
     }
 
@@ -415,7 +380,7 @@ impl Image {
         enc.set_depth(png::BitDepth::Eight);
         enc.set_compression(png::Compression::High);
         enc.set_filter(png::Filter::Adaptive);
-        let green: Vec<u8> = self.rgb.chunks_exact(3).map(|p| p[1]).collect();
+        let green: Vec<u8> = self.rgb.as_chunks::<3>().0.iter().map(|p| p[1]).collect();
         enc.write_header().and_then(|mut w| w.write_image_data(&green)).map_err(|e| e.to_string())
     }
 }
@@ -437,15 +402,7 @@ impl Harness {
     }
 
     /// `cases` in `pair`'s colours on a `size` (points) canvas at `scale`.
-    pub fn render(
-        &mut self,
-        pair: Pair,
-        scale: f32,
-        srgb_blend: bool,
-        smoothing: FontSmoothing,
-        cases: &[Case],
-        size: [f32; 2],
-    ) -> Image {
+    pub fn render(&mut self, pair: Pair, scale: f32, srgb_blend: bool, smoothing: FontSmoothing, cases: &[Case], size: [f32; 2]) -> Image {
         self.text.set_font_smoothing(smoothing);
         let (fg, bg) = (hex(pair.fg).expect("fg"), hex(pair.bg).expect("bg"));
         let (w, h) = ((size[0] * scale) as u32, (size[1] * scale) as u32);
@@ -458,31 +415,20 @@ impl Harness {
         let fill = crate::runtime::premul(fg, 1.0, srgb_blend);
         // The coverage exponent a window's paint applies, so the sheets are what an app draws.
         let exponent = self.text.coverage_exponent(fill);
-        let instances: Vec<_> = quads
-            .iter()
-            .map(|q| {
-                let mut g = crate::runtime::glyph(q, fill, NO_CLIP, [0.0; 4]);
-                g.params[3] = exponent;
-                g
-            })
-            .collect();
+        let instances: Vec<_> = quads.iter().map(|q| { let mut g = crate::runtime::glyph(q, fill, NO_CLIP, [0.0; 4]); g.params[3] = exponent; g }).collect();
         let format = if srgb_blend { OFFSCREEN_FORMAT } else { OFFSCREEN_FORMAT_LINEAR };
         let renderer = self.renderer.get_or_insert_with(|| Renderer::new(&self.gpu.device, format));
         renderer.set_format(&self.gpu.device, format);
         renderer.set_srgb_blend(srgb_blend);
         let target = Offscreen::with_format(&self.gpu.device, w, h, format);
         renderer.prepare(&self.gpu.device, &self.gpu.queue, &mut self.text.atlas, &instances, (w, h));
-        let clear = if srgb_blend {
-            [srgb_encode(bg.r), srgb_encode(bg.g), srgb_encode(bg.b), 1.0]
-        } else {
-            [bg.r, bg.g, bg.b, 1.0]
-        };
+        let clear = if srgb_blend { [srgb_encode(bg.r), srgb_encode(bg.g), srgb_encode(bg.b), 1.0] } else { [bg.r, bg.g, bg.b, 1.0] };
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &target.view, clear);
         target.copy(&mut encoder);
         renderer.submit(&self.gpu.queue, encoder);
         let rgba = target.read(&self.gpu.device);
-        Image { width: w, height: h, rgb: rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect() }
+        Image { width: w, height: h, rgb: rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect() }
     }
 }
 
@@ -510,20 +456,12 @@ impl Stats {
         self.ink_ref += o.ink_ref;
     }
     /// Mean |difference|.
-    pub fn meanabs(&self) -> f64 {
-        self.abs_sum / self.pixels.max(1) as f64
-    }
+    pub fn meanabs(&self) -> f64 { self.abs_sum / self.pixels.max(1) as f64 }
     /// Rune's ink over CoreText's.
-    pub fn ink_ratio(&self) -> f64 {
-        self.ink_rune / self.ink_ref.max(1.0)
-    }
-    pub fn differing_share(&self) -> f64 {
-        self.differing as f64 / self.pixels.max(1) as f64
-    }
+    pub fn ink_ratio(&self) -> f64 { self.ink_rune / self.ink_ref.max(1.0) }
+    pub fn differing_share(&self) -> f64 { self.differing as f64 / self.pixels.max(1) as f64 }
     /// Share of pixels off by more than 8.
-    pub fn over8_share(&self) -> f64 {
-        self.over8 as f64 / self.pixels.max(1) as f64
-    }
+    pub fn over8_share(&self) -> f64 { self.over8 as f64 / self.pixels.max(1) as f64 }
 }
 
 /// Stats over `[x0, y0, x1, y1)` (px of `reference`), with Rune's image read `shift` px away.
@@ -561,9 +499,7 @@ fn ink_bounds(images: [&Image; 2], [x0, y0, x1, y1]: [u32; 4]) -> Option<[u32; 4
             }
         }
     }
-    (hi.0 > 0).then(|| {
-        [lo.0.saturating_sub(1).max(x0), lo.1.saturating_sub(1).max(y0), (hi.0 + 1).min(x1), (hi.1 + 1).min(y1)]
-    })
+    (hi.0 > 0).then(|| [lo.0.saturating_sub(1).max(x0), lo.1.saturating_sub(1).max(y0), (hi.0 + 1).min(x1), (hi.1 + 1).min(y1)])
 }
 
 /// Compares `case`'s region of two sheets of the same size.
@@ -602,15 +538,9 @@ impl Options {
     pub fn new(set: Set) -> Options {
         Options { set, smoothing: None, srgb_blend: None, reference: None }
     }
-    pub fn smoothing(&self) -> FontSmoothing {
-        self.smoothing.unwrap_or_default()
-    }
-    pub fn srgb_blend(&self) -> bool {
-        self.srgb_blend.unwrap_or(true)
-    }
-    pub fn reference(&self) -> Reference {
-        self.reference.unwrap_or(Reference::for_mode(self.smoothing()))
-    }
+    pub fn smoothing(&self) -> FontSmoothing { self.smoothing.unwrap_or_default() }
+    pub fn srgb_blend(&self) -> bool { self.srgb_blend.unwrap_or(true) }
+    pub fn reference(&self) -> Reference { self.reference.unwrap_or(Reference::for_mode(self.smoothing())) }
 }
 
 /// Every case of every pair at every scale. Errs when the set can't be compared here
@@ -623,13 +553,9 @@ pub fn run(o: Options, mut keep: impl FnMut(Pair, f32, &Image, &Image)) -> Resul
     for scale in SCALES {
         for &pair in o.reference().pairs() {
             let reference = Image::read_png(&reference_path(o.set, o.reference(), pair, scale))?;
-            let rune =
-                harness.render(pair, scale, o.srgb_blend(), o.smoothing(), &cases, [SHEET_WIDTH, sheet_height(o.set)]);
+            let rune = harness.render(pair, scale, o.srgb_blend(), o.smoothing(), &cases, [SHEET_WIDTH, sheet_height(o.set)]);
             if (rune.width, rune.height) != (reference.width, reference.height) {
-                return Err(format!(
-                    "{} {scale}x: reference is {}x{}, Rune {}x{}",
-                    pair.name, reference.width, reference.height, rune.width, rune.height
-                ));
+                return Err(format!("{} {scale}x: reference is {}x{}, Rune {}x{}", pair.name, reference.width, reference.height, rune.width, rune.height));
             }
             keep(pair, scale, &rune, &reference);
             for case in &cases {
@@ -650,8 +576,7 @@ fn line(out: &mut String, label: &str, s: &Stats) {
         s.max,
         s.meanabs(),
         s.ink_ratio()
-    )
-    .ok();
+    ).ok();
 }
 
 /// The paragraph's stats for `pair` at `scale`, the report's headline numbers.
@@ -673,18 +598,8 @@ const HEAD: &str = "case                           differ       >8  max  meanabs
 /// The full table, then a summary per pair and scale.
 pub fn table(o: &Options, rows: &[Row]) -> String {
     let mut out = String::new();
-    let against = match o.reference() {
-        Reference::Smoothed => "smoothing on",
-        Reference::Unsmoothed => "smoothing off",
-    };
-    writeln!(
-        out,
-        "{}: Rune {:?} ({} blending) vs CoreText with {against}",
-        o.set.name(),
-        o.smoothing(),
-        if o.srgb_blend() { "sRGB" } else { "linear" }
-    )
-    .ok();
+    let against = match o.reference() { Reference::Smoothed => "smoothing on", Reference::Unsmoothed => "smoothing off" };
+    writeln!(out, "{}: Rune {:?} ({} blending) vs CoreText with {against}", o.set.name(), o.smoothing(), if o.srgb_blend() { "sRGB" } else { "linear" }).ok();
     for scale in SCALES {
         for pair in o.reference().pairs() {
             writeln!(out, "\n{} ({} on {}), {scale}x", pair.name, pair.fg, pair.bg).ok();
@@ -711,23 +626,11 @@ pub fn table(o: &Options, rows: &[Row]) -> String {
 /// Inter 16/26, wrapped at 567 pt). CSS places the line box differently from Rune, so Rune's
 /// render is moved by the whole-pixel offset (within ±120 px down, ±4 px across) that minimises
 /// the mean difference over the shot's ink bounds; returns that offset and the stats there.
-pub fn compare_shot(
-    shot: &Image,
-    pair: Pair,
-    smoothing: FontSmoothing,
-    srgb_blend: bool,
-) -> Result<([i64; 2], Stats), String> {
+pub fn compare_shot(shot: &Image, pair: Pair, smoothing: FontSmoothing, srgb_blend: bool) -> Result<([i64; 2], Stats), String> {
     let scale = 2.0;
     let mut harness = Harness::new()?;
     let case = paragraph_case(Family::Sans, 0.0);
-    let rune = harness.render(
-        pair,
-        scale,
-        srgb_blend,
-        smoothing,
-        &[case],
-        [shot.width as f32 / scale, shot.height as f32 / scale],
-    );
+    let rune = harness.render(pair, scale, srgb_blend, smoothing, &[case], [shot.width as f32 / scale, shot.height as f32 / scale]);
     let all = [0, 0, shot.width, shot.height];
     let bounds = ink_bounds([shot, shot], all).ok_or("no ink in the screenshot")?;
     let band = [0, bounds[1], shot.width, bounds[3]];
@@ -748,7 +651,7 @@ pub fn compare_shot(
 pub fn heatmap(rune: &Image, reference: &Image) -> Image {
     let (paper_rune, paper_ref) = (rune.px(0, 0)[1] as i32, reference.px(0, 0)[1] as i32);
     let mut rgb = Vec::with_capacity(rune.rgb.len());
-    for (a, b) in rune.rgb.chunks_exact(3).zip(reference.rgb.chunks_exact(3)) {
+    for (a, b) in rune.rgb.as_chunks::<3>().0.iter().zip(reference.rgb.as_chunks::<3>().0.iter()) {
         let (ia, ib) = ((a[1] as i32 - paper_rune).abs(), (b[1] as i32 - paper_ref).abs());
         let k = ((ib - ia).abs() * 4).min(255) as u8;
         rgb.extend_from_slice(&if a[1] == b[1] {

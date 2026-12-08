@@ -1,14 +1,7 @@
 //! Opt-in headless phase timings. No clocks or allocator hooks in ordinary builds.
 //! Commit and Layout include their nested phases; these overlapping times must not be summed.
 #[derive(Clone, Copy)]
-pub(crate) enum Phase {
-    View,
-    Commit,
-    Layout,
-    Text,
-    Paint,
-    Apply,
-}
+pub(crate) enum Phase { View, Commit, Layout, Text, Paint, Apply }
 
 /// Phases timed, each with a wall and a CPU column.
 #[cfg_attr(not(feature = "frame-profile"), allow(dead_code))]
@@ -38,30 +31,34 @@ mod enabled {
         /// Raw thread-CPU units per phase (cycles on Windows, ns on Unix), converted in
         /// [`take`] so phases timed before Windows knows the cycles' rate convert once it does.
         static CPU_RAW: Cell<[u64; PHASES]> = const { Cell::new([0; PHASES]) };
+        static ALLOCATIONS: Cell<[(u64, u64); PHASES]> = const { Cell::new([(0, 0); PHASES]) };
     }
 
-    pub(crate) struct Scope(Phase, Instant, Option<ThreadCpuMark>, bool);
+    pub(crate) struct Scope(Phase, Instant, Option<ThreadCpuMark>, bool, (u64, u64));
     impl Scope {
         pub(crate) fn new(phase: Phase) -> Self {
             let staged = crate::frame::stage::active();
             if staged {
                 crate::frame::stage::emit_phase(phase, crate::frame::stage::StageBoundary::Begin);
             }
-            Self(phase, crate::time::now(), thread_cpu_mark(), staged)
+            Self(phase, crate::time::now(), thread_cpu_mark(), staged, allocation_mark())
         }
     }
     impl Drop for Scope {
         fn drop(&mut self) {
+            let end = allocation_mark();
+            ALLOCATIONS.with(|allocations| {
+                let mut row = allocations.get();
+                row[self.0 as usize].0 += end.0 - self.4.0;
+                row[self.0 as usize].1 += end.1 - self.4.1;
+                allocations.set(row);
+            });
             let wall_ms = self.1.elapsed().as_secs_f64() * 1000.0;
             if self.3 {
                 crate::frame::stage::emit_phase(self.0, crate::frame::stage::StageBoundary::End);
             }
-            if crate::tooling::perf_warn::budget::on() {
-                crate::tooling::perf_warn::budget::add(self.0, wall_ms);
-            }
-            if crate::tooling::interaction::active() {
-                crate::tooling::interaction::add(self.0, wall_ms);
-            }
+            if crate::tooling::perf_warn::budget::on() { crate::tooling::perf_warn::budget::add(self.0, wall_ms); }
+            if crate::tooling::interaction::active() { crate::tooling::interaction::add(self.0, wall_ms); }
             WALL.with(|wall| {
                 let mut row = wall.get();
                 row[self.0 as usize] += wall_ms;
@@ -85,6 +82,14 @@ mod enabled {
             out[PHASES + i] = raw_cpu_ns(raw[i]).map_or(0.0, |ns| ns / 1e6);
         }
         out
+    }
+
+    fn allocation_mark() -> (u64, u64) {
+        (procwatch::alloc::thread_allocations(), procwatch::alloc::thread_allocated_bytes().unwrap_or(0))
+    }
+
+    pub(super) fn take_allocations() -> [(u64, u64); PHASES] {
+        ALLOCATIONS.replace([(0, 0); PHASES])
     }
 }
 
@@ -121,16 +126,26 @@ pub(crate) struct Log {
 impl Log {
     pub(crate) fn new(frames: usize) -> Self {
         install_text_hook();
-        let out = std::env::var_os("RUNE_FRAME_LOG").map(|path| {
-            let file = std::fs::File::create(&path)
-                .unwrap_or_else(|e| panic!("RUNE_FRAME_LOG {}: {e}", path.to_string_lossy()));
-            std::io::BufWriter::new(file)
+        Self::open(std::env::var_os("RUNE_FRAME_LOG").map(std::path::PathBuf::from), frames)
+    }
+
+    /// Opens `path` as the JSON-lines log, or says why it could not and logs nothing: a folder
+    /// that is gone, a read-only disk or a full one must not end a profiling run. The row
+    /// capacity is bounded, so an enormous frame count grows the list as it goes instead of
+    /// asking for it all at once.
+    pub(crate) fn open(path: Option<std::path::PathBuf>, frames: usize) -> Self {
+        let out = path.and_then(|path| match std::fs::File::create(&path) {
+            Ok(file) => Some(std::io::BufWriter::new(file)),
+            Err(error) => {
+                eprintln!("rune: RUNE_FRAME_LOG {}: {error}", path.display());
+                None
+            }
         });
-        Self { rows: Vec::with_capacity(frames), out }
+        Self { rows: Vec::with_capacity(frames.min(65_536)), out }
     }
 
     pub(crate) fn push(&mut self, row: Row) {
-        if let Some(out) = self.out.as_mut() {
+        if self.out.is_some() {
             use std::io::Write;
             let p = &row.phases;
             let mut line = serde_json::json!({
@@ -139,10 +154,12 @@ impl Log {
                 "paint_cpu": p[PHASES + 4], "apply_cpu": p[PHASES + 5], "allocations": row.allocations,
                 "commits": row.commits, "shaped": row.shaped, "animating": row.animating,
             });
-            if row.commits > 0 {
-                line["why"] = crate::runtime::CommitWhy::names(row.why).into();
+            if row.commits > 0 { line["why"] = crate::runtime::CommitWhy::names(row.why).into(); }
+            let wrote = self.out.as_mut().is_some_and(|out| writeln!(out, "{line}").is_ok());
+            if !wrote {
+                eprintln!("rune-frame-profile: the frame log stopped taking writes; keeping the summary only");
+                self.out = None;
             }
-            writeln!(out, "{line}").expect("RUNE_FRAME_LOG write");
         }
         self.rows.push(row);
     }
@@ -158,8 +175,9 @@ impl Log {
         let cpu_n = cpu_count as f64;
         let thread_cpu_ms = (cpu_count > 0).then(|| rows.iter().filter_map(|r| r.cpu_ms).sum::<f64>() / cpu_n);
         let phase_cpu = |i: usize| {
-            (cpu_count > 0)
-                .then(|| rows.iter().filter(|r| r.cpu_ms.is_some()).map(|r| r.phases[PHASES + i]).sum::<f64>() / cpu_n)
+            (cpu_count > 0).then(|| {
+                rows.iter().filter(|r| r.cpu_ms.is_some()).map(|r| r.phases[PHASES + i]).sum::<f64>() / cpu_n
+            })
         };
         serde_json::json!({
             "view_ms": avg(&|r| r.phases[0]), "commit_inclusive_ms": avg(&|r| r.phases[1]),
@@ -186,7 +204,9 @@ impl Log {
                 "resident": mem.as_ref().map(|m| m.resident),
                 "heap_live": mem.as_ref().and_then(|m| m.heap.as_ref()).map(|h| h.live),
             });
-            writeln!(out, "{line}").and_then(|()| out.flush()).expect("RUNE_FRAME_LOG write");
+            if let Err(error) = writeln!(out, "{line}").and_then(|()| out.flush()) {
+                eprintln!("rune-frame-profile: could not close the frame log: {error}");
+            }
         }
     }
 }
@@ -197,6 +217,14 @@ impl Log {
 pub fn take_frame_phases() -> [f64; 2 * PHASES] {
     install_text_hook();
     take()
+}
+
+/// Allocation calls and requested bytes per phase (view, commit, layout, text, paint, apply)
+/// on this thread since the last call. Requires `procwatch::alloc::Counting` as the global
+/// allocator; otherwise both counts are zero. Nested phases overlap, just like the timings.
+#[cfg(feature = "frame-profile")]
+pub fn take_frame_allocations() -> [(u64, u64); PHASES] {
+    enabled::take_allocations()
 }
 
 /// This thread's CPU clock in milliseconds. On Windows its first call waits (at most 50 ms) for the
@@ -225,7 +253,8 @@ pub fn thread_cpu_ns() -> Option<f64> {
 #[derive(Clone, Copy, Debug)]
 pub struct ThreadCpuMark(
     // Only unix/windows CPU clocks or frame-profile read the raw timestamp.
-    #[cfg_attr(not(any(unix, windows, feature = "frame-profile")), allow(dead_code))] u64,
+    #[cfg_attr(not(any(unix, windows, feature = "frame-profile")), allow(dead_code))]
+    u64,
 );
 
 #[cfg(feature = "frame-profile")]
@@ -291,12 +320,8 @@ impl Drop for Scope {
     fn drop(&mut self) {
         if let Some((phase, start)) = self.0 {
             let ms = start.elapsed().as_secs_f64() * 1000.0;
-            if crate::tooling::perf_warn::budget::on() {
-                crate::tooling::perf_warn::budget::add(phase, ms);
-            }
-            if crate::tooling::interaction::active() {
-                crate::tooling::interaction::add(phase, ms);
-            }
+            if crate::tooling::perf_warn::budget::on() { crate::tooling::perf_warn::budget::add(phase, ms); }
+            if crate::tooling::interaction::active() { crate::tooling::interaction::add(phase, ms); }
         }
         if let Some(phase) = self.1 {
             crate::frame::stage::emit_phase(phase, crate::frame::stage::StageBoundary::End);
@@ -308,22 +333,40 @@ thread_local! {
     static TEXT_SCOPES: std::cell::RefCell<Vec<Scope>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+const TEXT_TOKEN_PROFILE: crate::text::profile::Token = 1;
+const TEXT_TOKEN_STAGE_ONLY: crate::text::profile::Token = 2;
+
 fn enter_text_phase() -> crate::text::profile::Token {
     #[cfg(not(feature = "frame-profile"))]
-    if !crate::tooling::perf_warn::budget::on()
-        && !crate::tooling::interaction::active()
-        && !crate::frame::stage::active()
     {
-        return 0;
+        let need_profile =
+            crate::tooling::perf_warn::budget::on() || crate::tooling::interaction::active();
+        if !need_profile {
+            if !crate::frame::stage::active() {
+                return 0;
+            }
+            crate::frame::stage::emit(
+                crate::frame::stage::FrameStage::Text,
+                crate::frame::stage::StageBoundary::Begin,
+            );
+            return TEXT_TOKEN_STAGE_ONLY;
+        }
     }
-    TEXT_SCOPES.with_borrow_mut(|scopes| scopes.push(Scope::new(Phase::Text)));
-    1
+    let scope = Scope::new(Phase::Text);
+    TEXT_SCOPES.with_borrow_mut(|scopes| scopes.push(scope));
+    TEXT_TOKEN_PROFILE
 }
 
-fn exit_text_phase(_token: crate::text::profile::Token) {
-    TEXT_SCOPES.with_borrow_mut(|scopes| {
-        scopes.pop();
-    });
+fn exit_text_phase(token: crate::text::profile::Token) {
+    if token == TEXT_TOKEN_STAGE_ONLY {
+        crate::frame::stage::emit(
+            crate::frame::stage::FrameStage::Text,
+            crate::frame::stage::StageBoundary::End,
+        );
+        return;
+    }
+    let scope = TEXT_SCOPES.with_borrow_mut(|scopes| scopes.pop());
+    drop(scope);
 }
 
 fn enter_text_stage(stage: crate::text::profile::TextStage) -> crate::text::profile::Token {

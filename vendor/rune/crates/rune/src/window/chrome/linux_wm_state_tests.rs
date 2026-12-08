@@ -4,8 +4,10 @@ use std::rc::Rc;
 use super::*;
 use crate::{Cx, El, Env, Runtime, el, memo, row};
 
-const ALL_WAYLAND_CAPS: u16 =
-    WAYLAND_CAP_WINDOW_MENU | WAYLAND_CAP_MAXIMIZE | WAYLAND_CAP_FULLSCREEN | WAYLAND_CAP_MINIMIZE;
+const ALL_WAYLAND_CAPS: u16 = WAYLAND_CAP_WINDOW_MENU
+    | WAYLAND_CAP_MAXIMIZE
+    | WAYLAND_CAP_FULLSCREEN
+    | WAYLAND_CAP_MINIMIZE;
 
 #[test]
 fn pre_configure_returns_all_unknown() {
@@ -20,8 +22,12 @@ fn pre_configure_returns_all_unknown() {
 fn protocol_version_gating_keeps_older_compositors_unknown() {
     // v1 compositor: decoration_mode and client-controlled close are known; tiled edges and
     // compositor-gated capabilities stay Unknown (None) even when sctk defaults capabilities to all().
-    let v1 =
-        decode_wayland_wm_state(Some(gate_wayland_configure(false, [true, false, true, true], ALL_WAYLAND_CAPS, 1)));
+    let v1 = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [true, false, true, true],
+        ALL_WAYLAND_CAPS,
+        1,
+    )));
     assert_eq!(v1.decoration_mode, DecorationMode::Client);
     assert_eq!(v1.tiled_edges, None);
     assert_eq!(v1.actions, WindowActions::default().with_close(Some(true)));
@@ -45,8 +51,12 @@ fn protocol_version_gating_keeps_older_compositors_unknown() {
     }
 
     // v5+ compositor: all five actions are known (close follows window closeable policy).
-    let v5 =
-        decode_wayland_wm_state(Some(gate_wayland_configure(false, [false, false, false, false], ALL_WAYLAND_CAPS, 5)));
+    let v5 = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [false, false, false, false],
+        ALL_WAYLAND_CAPS,
+        5,
+    )));
     assert_eq!(v5.decoration_mode, DecorationMode::Client);
     assert_eq!(v5.tiled_edges, Some(TiledEdges::NONE));
     assert_eq!(
@@ -94,19 +104,31 @@ fn non_resizable_wayland_window_reports_maximize_false_while_keeping_fullscreen_
 #[test]
 fn gnome_ubuntu_wayland_live_fixtures_pass_through_protocol_states_honestly() {
     // Live GNOME 50.1 maximized window sends all four TILED_* states.
-    let maximized =
-        decode_wayland_wm_state(Some(gate_wayland_configure(false, [true, true, true, true], ALL_WAYLAND_CAPS, 5)));
+    let maximized = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [true, true, true, true],
+        ALL_WAYLAND_CAPS,
+        5,
+    )));
     assert_eq!(maximized.tiled_edges, Some(TiledEdges::ALL));
 
     // Ubuntu 26.04 Tiling Assistant half-tiles via vertical maximize, so Mutter only sends
     // TILED_TOP | TILED_BOTTOM on Wayland; Rune reports the compositor's exact states with no guess.
-    let ubuntu_vert_half =
-        decode_wayland_wm_state(Some(gate_wayland_configure(false, [true, false, true, false], ALL_WAYLAND_CAPS, 5)));
+    let ubuntu_vert_half = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [true, false, true, false],
+        ALL_WAYLAND_CAPS,
+        5,
+    )));
     assert_eq!(ubuntu_vert_half.tiled_edges, Some(TiledEdges::new(true, false, true, false)));
 
     // Stock Mutter left-half tile sends TILED_TOP | TILED_BOTTOM | TILED_LEFT.
-    let stock_left =
-        decode_wayland_wm_state(Some(gate_wayland_configure(false, [true, false, true, true], ALL_WAYLAND_CAPS, 5)));
+    let stock_left = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [true, false, true, true],
+        ALL_WAYLAND_CAPS,
+        5,
+    )));
     assert_eq!(stock_left.tiled_edges, Some(TiledEdges::new(true, false, true, true)));
 }
 
@@ -120,22 +142,10 @@ fn decodes_every_tiled_edge_and_capability_bit_independently() {
         closeable: true,
     };
 
-    assert_eq!(
-        decode_wayland_wm_state(Some(mk(false, Some([true, false, false, false]), None))).tiled_edges,
-        Some(TiledEdges::new(true, false, false, false))
-    );
-    assert_eq!(
-        decode_wayland_wm_state(Some(mk(false, Some([false, true, false, false]), None))).tiled_edges,
-        Some(TiledEdges::new(false, true, false, false))
-    );
-    assert_eq!(
-        decode_wayland_wm_state(Some(mk(false, Some([false, false, true, false]), None))).tiled_edges,
-        Some(TiledEdges::new(false, false, true, false))
-    );
-    assert_eq!(
-        decode_wayland_wm_state(Some(mk(false, Some([false, false, false, true]), None))).tiled_edges,
-        Some(TiledEdges::new(false, false, false, true))
-    );
+    assert_eq!(decode_wayland_wm_state(Some(mk(false, Some([true, false, false, false]), None))).tiled_edges, Some(TiledEdges::new(true, false, false, false)));
+    assert_eq!(decode_wayland_wm_state(Some(mk(false, Some([false, true, false, false]), None))).tiled_edges, Some(TiledEdges::new(false, true, false, false)));
+    assert_eq!(decode_wayland_wm_state(Some(mk(false, Some([false, false, true, false]), None))).tiled_edges, Some(TiledEdges::new(false, false, true, false)));
+    assert_eq!(decode_wayland_wm_state(Some(mk(false, Some([false, false, false, true]), None))).tiled_edges, Some(TiledEdges::new(false, false, false, true)));
 
     // Empty capabilities (0) plus higher unknown bits must not affect server decoration_mode.
     let empty_caps = decode_wayland_wm_state(Some(mk(true, Some([false; 4]), Some(0xFFF0))));
@@ -207,7 +217,12 @@ fn decoded_wayland_transitions_drive_headless_runtime_reactivity() {
     assert_eq!(rt.presented("wl-bar").unwrap().0[2], 10.0);
     assert_eq!((builds.get(), memo_builds.get()), (1, 1));
 
-    let initial = decode_wayland_wm_state(Some(gate_wayland_configure(false, [false; 4], ALL_WAYLAND_CAPS, 5)));
+    let initial = decode_wayland_wm_state(Some(gate_wayland_configure(
+        false,
+        [false; 4],
+        ALL_WAYLAND_CAPS,
+        5,
+    )));
     rt.set_window_manager_state(initial);
     assert!(rt.core().stale());
     rt.frame(1.0);

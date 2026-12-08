@@ -67,10 +67,10 @@ pub(super) fn text_input_with_field(_: &G, k: &Kit, _: &mut Vec<El>) -> El {
 /// keyboard navigation (arrows, Shift+arrows, Home/End, word steps), pointer selection, and Copy,
 /// while refusing edits, Cut, Paste, Undo/Redo, and IME.
 pub(super) fn text_input_read_only(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
-    let status = s.pick.get("ro-status").map_or(
-        "Arrows, Shift+arrows, Home/End, Cmd/Ctrl+A and Cmd/Ctrl+C work; typing, Cut and Paste are blocked.",
-        String::as_str,
-    );
+    let status = s
+        .pick
+        .get("ro-status")
+        .map_or("Arrows, Shift+arrows, Home/End, Cmd/Ctrl+A and Cmd/Ctrl+C work; typing, Cut and Paste are blocked.", String::as_str);
     let report = |name: &'static str, idx: usize| {
         move |s: &mut G, _: &mut Tx| {
             let e = &s.read_only_edits[idx];
@@ -281,8 +281,10 @@ pub(super) fn textarea_code_keys(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
     let line_home_end = !s.is("code-keys-native");
     let edit = &s.edits[11];
     let mode = if line_home_end { "line_home_end(true)" } else { "line_home_end(false) (native macOS)" };
-    let status =
-        format!("Mode: {mode} · Caret: {}..{} · Shift+Insert pastes on Linux/Windows.", edit.anchor, edit.focus);
+    let status = format!(
+        "Mode: {mode} · Caret: {}..{} · Shift+Insert pastes on Linux/Windows.",
+        edit.anchor, edit.focus
+    );
     grid(12.0, 340.0)
         .child(
             Checkbox::new(line_home_end)
@@ -297,9 +299,7 @@ pub(super) fn textarea_code_keys(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
                 .control(
                     TextArea::new(edit)
                         .label("Code editor")
-                        .description(
-                            "Home and End jump to visual line edges when enabled; Cmd+Home/End jump to document ends",
-                        )
+                        .description("Home and End jump to visual line edges when enabled; Cmd+Home/End jump to document ends")
                         .width(None)
                         .rows(4)
                         .line_home_end(line_home_end)
@@ -318,8 +318,10 @@ pub(super) fn textarea_focus_caret(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
     let reveal = !s.is("focus-caret-off");
     let edit = &s.focus_caret_edit;
     let mode = if reveal { "reveal_caret_on_focus(true)" } else { "reveal_caret_on_focus(false) (default)" };
-    let status =
-        format!("Mode: {mode} · Caret byte: {} · Press Tab from the buttons or click Focus editor.", edit.focus);
+    let status = format!(
+        "Mode: {mode} · Caret byte: {} · Press Tab from the buttons or click Focus editor.",
+        edit.focus
+    );
     grid(12.0, 360.0)
         .child(
             Checkbox::new(reveal)
@@ -581,15 +583,10 @@ pub(super) fn select_disabled(_: &G, k: &Kit, layer: &mut Vec<El>) -> El {
 /// rest, hover, open and disabled; the 280 x 28 field's rest, hover, keyboard focus, open,
 /// invalid and disabled.
 pub(super) fn select_states(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
-    let pick = |key: &'static str, st: State| {
-        Select::new(key, &FRUITS).label("Fruit").placeholder("Pick a fruit").current(Some("Banana")).state(st)
-    };
-    let line = |name: &str, e: El| {
-        row().gap(16.0).center_y().child(text(name.to_owned()).font(k.ty.small).color(k.c.text_faint).w(72.0)).child(e)
-    };
+    let pick = |key: &'static str, st: State| Select::new(key, &FRUITS).label("Fruit").placeholder("Pick a fruit").current(Some("Banana")).state(st);
+    let line = |name: &str, e: El| row().gap(16.0).center_y().child(text(name.to_owned()).font(k.ty.small).color(k.c.text_faint).w(72.0)).child(e);
     let field = |key: &'static str, st: State| pick(key, st).appearance(SelectAppearance::Field);
-    col()
-        .gap(10.0)
+    col().gap(10.0)
         .child(line("Inline", pick("i1", State::Rest).trigger(k)))
         .child(line("Hover", pick("i2", State::Hover).trigger(k)))
         .child(line("Open", pick("i3", State::Rest).open(true).trigger(k)))
@@ -640,9 +637,50 @@ pub(super) fn select_step_closed(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
             s.open = None;
         })
         .build(k, layer);
-    col().gap(10.0).items_start().child(select).child(
-        text(format!("Selected: {current} — Up/Down steps while closed; Alt+Down or Space opens."))
-            .font(k.ty.small)
-            .color(k.c.text_muted),
-    )
+    col()
+        .gap(10.0)
+        .items_start()
+        .child(select)
+        .child(
+            text(format!("Selected: {current} — Up/Down steps while closed; Alt+Down or Space opens."))
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        )
+}
+
+/// Scrubbable X / Y / Z `NumberField` row: drag any axis prefix sideways (Shift = 10×, Alt = 0.1×,
+/// Escape cancels) or click without moving to type.
+pub(super) fn number_field_scrub(s: &G, k: &Kit, _: &mut Vec<El>) -> El {
+    let status = s.pick.get("nf-scrub-status").map_or(
+        "Drag X, Y, or Z sideways (Shift 10×, Alt 0.1×, Escape cancels); click to focus and type.",
+        String::as_str,
+    );
+    let axis = |idx: usize, name: &'static str, key: &'static str| {
+        NumberField::new(&s.scrub_xyz[idx])
+            .label(name)
+            .prefix(name)
+            .range(-100.0..=100.0)
+            .step(0.1)
+            .decimals(2)
+            .width(Some(112.0))
+            .scrub(true)
+            .on_edit(move |s: &mut G| &mut s.scrub_xyz[idx])
+            .on_scrub(move |s: &mut G, v, phase, _| {
+                s.pick.insert("nf-scrub-status".into(), format!("{name}: {v:.2} ({phase:?})"));
+            })
+            .build(k)
+            .key(key)
+    };
+    col()
+        .gap(10.0)
+        .items_start()
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(axis(0, "X", "scrub-x"))
+                .child(axis(1, "Y", "scrub-y"))
+                .child(axis(2, "Z", "scrub-z")),
+        )
+        .child(text(status).key("nf-scrub-status").font(k.ty.small).color(k.c.text_muted).wrap())
 }

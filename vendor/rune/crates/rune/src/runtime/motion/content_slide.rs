@@ -31,9 +31,7 @@ enum SlidePhase {
 
 impl SlidePhase {
     fn dy(self) -> f32 {
-        match self {
-            SlidePhase::Following { dy, .. } | SlidePhase::Settling { dy, .. } => dy,
-        }
+        match self { SlidePhase::Following { dy, .. } | SlidePhase::Settling { dy, .. } => dy }
     }
 
     /// The phase after row growth `g` took `steps`.
@@ -93,13 +91,7 @@ impl ContentSlides {
 
     /// Steps row `row`'s slides after its growth `g` took `steps`. Whether any still
     /// moves.
-    pub(in crate::runtime) fn step(
-        &mut self,
-        row: NodeId,
-        g: &GrowTrack,
-        spring: Spring,
-        steps: crate::growth::Substeps,
-    ) -> bool {
+    pub(in crate::runtime) fn step(&mut self, row: NodeId, g: &GrowTrack, spring: Spring, steps: crate::growth::Substeps) -> bool {
         for s in self.0.iter_mut().filter(|s| s.row == row) {
             s.phase = s.phase.step(g, spring, steps);
         }
@@ -120,13 +112,9 @@ impl tracks::MotionState {
     pub(in crate::runtime) fn slide_with_row(&mut self, nodes: &[Node], parent: usize, id: NodeId, dy: f32) -> f32 {
         let Some(row) = std::iter::successors(Some(parent), |&p| nodes[p].parent)
             .find(|&r| nodes[r].parent.is_some_and(|c| nodes[c].growth.is_some()))
-        else {
-            return dy;
-        };
+        else { return dy };
         let Some(c) = nodes[row].parent else { return dy };
-        let (Some(stack), Some(g)) = (self.stacks.get_mut(&nodes[c].id), self.grows.get(&nodes[row].id)) else {
-            return dy;
-        };
+        let (Some(stack), Some(g)) = (self.stacks.get_mut(&nodes[c].id), self.grows.get(&nodes[row].id)) else { return dy };
         stack.slides.follow(id, nodes[row].id, g, dy)
     }
 }

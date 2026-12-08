@@ -1,5 +1,3 @@
 #![forbid(unsafe_code)]
 
-fn main() {
-    web_hello::start();
-}
+fn main() { web_hello::start(); }

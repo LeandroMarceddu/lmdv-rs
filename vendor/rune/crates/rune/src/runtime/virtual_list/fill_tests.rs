@@ -33,9 +33,7 @@ fn run_to_bound(fill: &mut Fill, now: f64, missing: usize) -> Option<(f64, Attem
                 return Some((due, attempt));
             }
         }
-        if matches!(fill.state(), State::Idle | State::Stalled) {
-            return None;
-        }
+        if matches!(fill.state(), State::Idle | State::Stalled) { return None; }
     }
     None
 }
@@ -50,9 +48,7 @@ fn frame(fill: &mut Fill, now: f64, missing: usize, deadlines: &mut Vec<f64>) ->
             let effects = fill.step(FillEvent::Frame { now, wanted: true, missing: count, moved: false });
             let drew = effects.clone().into_iter().any(|e| e == FillEffect::Draw);
             for effect in effects {
-                if let FillEffect::WakeAt(due) = effect {
-                    deadlines.push(due);
-                }
+                if let FillEffect::WakeAt(due) = effect { deadlines.push(due); }
             }
             drew
         }
@@ -71,11 +67,13 @@ fn every_run_of_frames_draws_what_dev_draws() {
             let (mut fill, mut dev) = (Fill::default(), Dev { virtual_fill: 0 });
             for (i, wanted) in (0..len).map(|i| (i, bits >> i & 1 == 1)) {
                 let missing = if fill.at_bound() { 1 } else { 0 };
-                let drew = fill
-                    .step(FillEvent::Frame { now: 0.0, wanted, missing, moved: false })
-                    .into_iter()
-                    .any(|e| e == FillEffect::Draw);
-                assert_eq!(drew, dev.frame(wanted), "frame {i} of {walk}: wanted {wanted}, state {:?}", fill.state());
+                let drew = fill.step(FillEvent::Frame { now: 0.0, wanted, missing, moved: false }).into_iter().any(|e| e == FillEffect::Draw);
+                assert_eq!(
+                    drew,
+                    dev.frame(wanted),
+                    "frame {i} of {walk}: wanted {wanted}, state {:?}",
+                    fill.state()
+                );
             }
         }
     }
@@ -88,9 +86,7 @@ fn a_settled_frame_forgets_the_run_and_the_bound_stops_it() {
     let mut fill = Fill::default();
     let frame = |fill: &mut Fill, wanted: bool| {
         let missing = if fill.at_bound() { 8 } else { 0 };
-        fill.step(FillEvent::Frame { now: 0.0, wanted, missing, moved: false })
-            .into_iter()
-            .any(|e| e == FillEffect::Draw)
+        fill.step(FillEvent::Frame { now: 0.0, wanted, missing, moved: false }).into_iter().any(|e| e == FillEffect::Draw)
     };
     let drew: Vec<bool> = (0..FILL_FRAMES as usize + 1).map(|_| frame(&mut fill, true)).collect();
     assert!(drew[..FILL_FRAMES as usize].iter().all(|d| *d), "the first {FILL_FRAMES} frames draw: {drew:?}");
@@ -166,15 +162,11 @@ fn stale_deadlines_never_restart_the_fill() {
     for _ in 0..TICKS {
         now += dt;
         let due = deadlines.iter().any(|d| *d <= now);
-        if !draw && !due {
-            continue;
-        }
+        if !draw && !due { continue; }
         frames += 1;
         deadlines.retain(|d| *d > now);
         draw = frame(&mut fill, now, 8, &mut deadlines);
-        if draw {
-            drawn += 1;
-        }
+        if draw { drawn += 1; }
     }
     assert!(drawn <= 4 * FILL_FRAMES as usize + 4, "the fill stopped drawing: {drawn} frames of {frames}");
     assert_eq!(fill.state(), State::Stalled, "and it stays stalled");
@@ -196,11 +188,8 @@ fn a_wake_after_the_list_is_gone_draws_nothing() {
     assert!(fill.step(FillEvent::Due { attempt, now: due }).is_empty(), "and draws nothing");
     assert_eq!(fill.state(), State::Idle);
     // A list that replaces it starts exactly as one that was never here: its first frame draws.
-    assert!(
-        fill.step(FillEvent::Frame { now: due + 1.0, wanted: true, missing: 8, moved: false })
-            .into_iter()
-            .any(|e| e == FillEffect::Draw)
-    );
+    assert!(fill.step(FillEvent::Frame { now: due + 1.0, wanted: true, missing: 8, moved: false })
+        .into_iter().any(|e| e == FillEffect::Draw));
 }
 
 /// A resume that finds the unfilled range smaller counts as progress and resets the bound, so a
@@ -234,8 +223,7 @@ fn a_moved_viewport_starts_the_fill_again() {
     assert_eq!(fill.state(), State::Stalled);
     assert!(fill.step(FillEvent::Frame { now: now + 1.0, wanted: true, missing: 8, moved: false }).is_empty());
     assert_eq!(fill.state(), State::Stalled, "a redraw leaves it stalled");
-    let effects: Effects<FillEffect> =
-        fill.step(FillEvent::Frame { now: now + 2.0, wanted: true, missing: 8, moved: true });
+    let effects: Effects<FillEffect> = fill.step(FillEvent::Frame { now: now + 2.0, wanted: true, missing: 8, moved: true });
     assert!(effects.into_iter().any(|e| e == FillEffect::Draw), "a scroll starts it again");
     assert!(matches!(fill.state(), State::Filling { frames: 1, resumes: 0, .. }), "{:?}", fill.state());
 }

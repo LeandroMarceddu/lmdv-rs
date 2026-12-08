@@ -2,10 +2,10 @@
 //! of its write: what it reports, and whether `clear_now` ran. A [`Hold`] is one clipboard's
 //! record of the secret it wrote last, so a clone written to two clipboards is cleaned up on each
 //! and neither's report can disarm the other.
-use super::{Notify, Request, Route, lock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use crate::machine::{Attempt, Effects, Seq};
 use crate::time::Instant;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use super::{Notify, Request, Route, lock};
 
 /// What became of a secret copy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -35,9 +35,7 @@ pub(super) enum Secret {
     Cancelled { report: Report, holds: u32 },
 }
 impl Default for Secret {
-    fn default() -> Self {
-        Self::Live { report: Report::Said(SecretState::Pending), holds: 0 }
-    }
+    fn default() -> Self { Self::Live { report: Report::Said(SecretState::Pending), holds: 0 } }
 }
 impl Secret {
     fn report(&self) -> &Report {
@@ -61,9 +59,7 @@ impl Report {
             Self::Refused => SecretState::Failed(REFUSED.into()),
         }
     }
-    fn failed_write(&self) -> bool {
-        matches!(self, Self::Said(SecretState::Failed(_)))
-    }
+    fn failed_write(&self) -> bool { matches!(self, Self::Said(SecretState::Failed(_))) }
 }
 
 /// What a secret reports when the clipboard refused Rune's wipe.
@@ -117,12 +113,8 @@ pub(super) fn step(secret: &mut Secret, event: SecretEvent) -> Effects<SecretEff
         }
         SecretEvent::Dropped => {
             match secret {
-                Secret::Live { report: report @ Report::Said(SecretState::Pending), .. } => {
-                    *report = Report::Said(SecretState::Replaced)
-                }
-                Secret::Cancelled { report: report @ Report::Said(SecretState::Pending), .. } => {
-                    *report = Report::Said(SecretState::Cleared)
-                }
+                Secret::Live { report: report @ Report::Said(SecretState::Pending), .. } => *report = Report::Said(SecretState::Replaced),
+                Secret::Cancelled { report: report @ Report::Said(SecretState::Pending), .. } => *report = Report::Said(SecretState::Cleared),
                 _ => {}
             }
             Effects::none()
@@ -136,41 +128,23 @@ pub(super) struct Slot {
     pub(super) route: OnceLock<Route>,
 }
 impl Slot {
-    fn step(&self, event: SecretEvent) -> Effects<SecretEffect> {
-        step(&mut lock(&self.secret), event)
-    }
-    pub(super) fn set(&self, state: SecretState) {
-        self.step(SecretEvent::Report(state));
-    }
+    fn step(&self, event: SecretEvent) -> Effects<SecretEffect> { step(&mut lock(&self.secret), event) }
+    pub(super) fn set(&self, state: SecretState) { self.step(SecretEvent::Report(state)); }
     /// A write of it failed: a refused wipe isn't one.
-    pub(super) fn failed(&self) -> bool {
-        lock(&self.secret).report().failed_write()
-    }
-    pub(super) fn held(&self) {
-        self.step(SecretEvent::Held);
-    }
-    pub(super) fn released(&self, report: Report) {
-        self.step(SecretEvent::Released(report));
-    }
-    pub(super) fn cancelled(&self) -> bool {
-        matches!(*lock(&self.secret), Secret::Cancelled { .. })
-    }
-    fn state(&self) -> SecretState {
-        lock(&self.secret).report().shown()
-    }
+    pub(super) fn failed(&self) -> bool { lock(&self.secret).report().failed_write() }
+    pub(super) fn held(&self) { self.step(SecretEvent::Held); }
+    pub(super) fn released(&self, report: Report) { self.step(SecretEvent::Released(report)); }
+    pub(super) fn cancelled(&self) -> bool { matches!(*lock(&self.secret), Secret::Cancelled { .. }) }
+    fn state(&self) -> SecretState { lock(&self.secret).report().shown() }
     #[cfg(test)]
-    pub(super) fn snapshot(&self) -> Secret {
-        lock(&self.secret).clone()
-    }
+    pub(super) fn snapshot(&self) -> Secret { lock(&self.secret).clone() }
 }
 
 /// Settles a secret write that was dropped before reaching a clipboard (replaced in its
 /// handler, cancelled, or left in a headless runtime with no clipboard).
 pub(super) struct Unwritten(pub(super) Arc<Slot>);
 impl Drop for Unwritten {
-    fn drop(&mut self) {
-        self.0.step(SecretEvent::Dropped);
-    }
+    fn drop(&mut self) { self.0.step(SecretEvent::Dropped); }
 }
 
 /// A secret copy from `Tx::copy_secret`. It holds no text, and is cheap to clone and send.
@@ -180,29 +154,21 @@ pub struct SecretCopy(pub(super) Arc<Slot>);
 impl SecretCopy {
     /// A copy that is never written and stays `Pending`, for scenes and tests that show a copy
     /// in flight without a `Tx`.
-    pub fn pending() -> Self {
-        Self(Arc::default())
-    }
+    pub fn pending() -> Self { Self(Arc::default()) }
     pub fn state(&self) -> SecretState {
-        if let Some(Route::Memory(m)) = self.0.route.get() {
-            m.tick();
-        }
+        if let Some(Route::Memory(m)) = self.0.route.get() { m.tick(); }
         self.0.state()
     }
     /// Still the last copy Rune wrote, and the clipboard hasn't changed since. The OS
     /// clipboard is checked a few times a second while a secret is held.
-    pub fn holds(&self) -> bool {
-        self.state() == SecretState::Holding
-    }
+    pub fn holds(&self) -> bool { self.state() == SecretState::Holding }
     /// Clear the clipboard now if this copy still holds it, on the clipboard worker. A copy not
     /// yet written is never written. Idempotent.
     pub fn clear_now(&self) {
         for effect in self.0.step(SecretEvent::Cancel) {
             match effect {
                 SecretEffect::Clear => {
-                    if let Some(route) = self.0.route.get() {
-                        route.send(Request::Clear(Some(self.0.clone())));
-                    }
+                    if let Some(route) = self.0.route.get() { route.send(Request::Clear(Some(self.0.clone()))); }
                 }
             }
         }
@@ -245,9 +211,7 @@ pub(super) enum Hold {
     },
 }
 impl Hold {
-    pub(super) fn is_free(&self) -> bool {
-        matches!(self, Self::Free)
-    }
+    pub(super) fn is_free(&self) -> bool { matches!(self, Self::Free) }
     /// Whether a clear of `which`, or of whichever secret is held, applies here.
     pub(super) fn answers(&self, which: Option<&Arc<Slot>>) -> bool {
         match self {
@@ -304,9 +268,7 @@ pub(super) fn step_hold(seq: &mut Seq, hold: &mut Hold, event: HoldEvent) -> Eff
                 print,
             };
             effects.push(HoldEffect::Arm(due.map(|due| Alarm { attempt, due })));
-            if let Some(notify) = notify {
-                effects.push(HoldEffect::Notify(notify));
-            }
+            if let Some(notify) = notify { effects.push(HoldEffect::Notify(notify)); }
             effects
         }
         HoldEvent::Lost => release(hold, said(SecretState::Replaced)),
@@ -322,24 +284,16 @@ pub(super) fn step_hold(seq: &mut Seq, hold: &mut Hold, event: HoldEvent) -> Eff
 
 /// Ends a hold on a clear: wipes only what is still ours.
 fn settle(hold: &mut Hold, ours: bool) -> Effects<HoldEffect> {
-    if hold.is_free() || !ours {
-        return release(hold, said(SecretState::Replaced));
-    }
+    if hold.is_free() || !ours { return release(hold, said(SecretState::Replaced)); }
     Effects::one(HoldEffect::Wipe)
 }
 
-fn said(state: SecretState) -> Report {
-    Report::Said(state)
-}
+fn said(state: SecretState) -> Report { Report::Said(state) }
 
 fn release(hold: &mut Hold, report: Report) -> Effects<HoldEffect> {
     let Hold::Holding { slot, notify, .. } = std::mem::take(hold) else { return Effects::none() };
     let mut effects = Effects::none();
-    if let Some(slot) = slot.upgrade() {
-        effects.push(HoldEffect::Release(slot, report));
-    }
-    if let Some(notify) = notify {
-        effects.push(HoldEffect::Notify(notify));
-    }
+    if let Some(slot) = slot.upgrade() { effects.push(HoldEffect::Release(slot, report)); }
+    if let Some(notify) = notify { effects.push(HoldEffect::Notify(notify)); }
     effects
 }

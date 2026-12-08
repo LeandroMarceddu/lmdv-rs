@@ -26,6 +26,16 @@ fn sd(p: [f32; 2], h: [f32; 2], radii: [f32; 4]) -> f32 {
     let b = q[1].max(0.0);
     q[0].max(q[1]).min(0.0) + sqrtf(a * a + b * b) - r
 }
+fn sd_slanted(p: [f32; 2], h: [f32; 2], radii: [f32; 4], slant: f32) -> f32 {
+    if slant == 0.0 || !slant.is_finite() || h[1] <= 0.0 {
+        return sd(p, h, radii);
+    }
+    let max_t = h[0] / h[1];
+    let t = slant.clamp(-max_t, max_t);
+    let hx = (h[0] - t.abs() * h[1]).max(0.0);
+    let c = 1.0 / sqrtf(1.0 + t * t);
+    sd([(p[0] + t * p[1]) * c, p[1]], [hx * c, h[1]], radii)
+}
 /// Apple's continuous corner: from (K·r, K·r) inside the corner, the curve lies K·r·g(u) away.
 fn sd_continuous(p: [f32; 2], h: [f32; 2], r: f32) -> f32 {
     let e = 1.528_664_8 * r;
@@ -41,7 +51,11 @@ fn sd_continuous(p: [f32; 2], h: [f32; 2], r: f32) -> f32 {
 }
 /// Matches WGSL `sign(r) * max(abs(r) - cut, 0.0)`: zero stays zero even when `cut < 0.0`.
 fn inset_radius(r: f32, cut: f32) -> f32 {
-    if r == 0.0 { 0.0 } else { (r.abs() - cut).max(0.0).copysign(r) }
+    if r == 0.0 {
+        0.0
+    } else {
+        (r.abs() - cut).max(0.0).copysign(r)
+    }
 }
 fn ramp(d: f32, fade: f32) -> f32 {
     if fade == 0.0 {
@@ -81,7 +95,8 @@ fn shadow(p: [f32; 2], h: [f32; 2], sigma: f32, radii: [f32; 4]) -> f32 {
         let scale = sqrtf(0.5) / sigma;
         let left = 0.5 + 0.5 * erf((p[0] - right_reach) * scale);
         let right = 0.5 + 0.5 * erf((p[0] + left_reach) * scale);
-        let gaussian = expf(-(y * y) / (2.0 * sigma * sigma)) / (sqrtf(2.0 * std::f32::consts::PI) * sigma);
+        let gaussian =
+            expf(-(y * y) / (2.0 * sigma * sigma)) / (sqrtf(2.0 * std::f32::consts::PI) * sigma);
         v += (right - left) * gaussian * step;
         y += step;
     }
@@ -125,7 +140,11 @@ fn edge(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> f32 {
     let e = [b[0] - a[0], b[1] - a[1]];
     let l = sqrtf(e[0] * e[0] + e[1] * e[1]).max(1e-6);
     let n = [-e[1] / l, e[0] / l];
-    let s = if (c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1] >= 0.0 { 1.0 } else { -1.0 };
+    let s = if (c[0] - a[0]) * n[0] + (c[1] - a[1]) * n[1] >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
     ((p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]) * s
 }
 
@@ -191,41 +210,21 @@ fn ring_arc(p: [f32; 2], size: [f32; 2], radii: [f32; 4], bw: f32) -> (f32, f32)
     let s = if p[0] > size[0] * 0.5 {
         if p[1] > size[1] * 0.5 {
             let v = [p[0] - (size[0] - e[2]), p[1] - (size[1] - e[2])];
-            if v[0] > 0.0 && v[1] > 0.0 {
-                s_br + atan2f(v[1], v[0]) * rc[2]
-            } else if size[0] - p[0] < size[1] - p[1] {
-                right
-            } else {
-                bottom
-            }
+            if v[0] > 0.0 && v[1] > 0.0 { s_br + atan2f(v[1], v[0]) * rc[2] }
+            else if size[0] - p[0] < size[1] - p[1] { right } else { bottom }
         } else {
             let v = [p[0] - (size[0] - e[1]), p[1] - e[1]];
-            if v[0] > 0.0 && v[1] < 0.0 {
-                s_tr + atan2f(v[0], -v[1]) * rc[1]
-            } else if size[0] - p[0] < p[1] {
-                right
-            } else {
-                top
-            }
+            if v[0] > 0.0 && v[1] < 0.0 { s_tr + atan2f(v[0], -v[1]) * rc[1] }
+            else if size[0] - p[0] < p[1] { right } else { top }
         }
     } else if p[1] > size[1] * 0.5 {
         let v = [p[0] - e[3], p[1] - (size[1] - e[3])];
-        if v[0] < 0.0 && v[1] > 0.0 {
-            s_bl + atan2f(-v[0], v[1]) * rc[3]
-        } else if p[0] < size[1] - p[1] {
-            left
-        } else {
-            bottom
-        }
+        if v[0] < 0.0 && v[1] > 0.0 { s_bl + atan2f(-v[0], v[1]) * rc[3] }
+        else if p[0] < size[1] - p[1] { left } else { bottom }
     } else {
         let v = [p[0] - e[0], p[1] - e[0]];
-        if v[0] < 0.0 && v[1] < 0.0 {
-            s_tl + atan2f(-v[1], -v[0]) * rc[0]
-        } else if p[0] < p[1] {
-            left
-        } else {
-            top
-        }
+        if v[0] < 0.0 && v[1] < 0.0 { s_tl + atan2f(-v[1], -v[0]) * rc[0] }
+        else if p[0] < p[1] { left } else { top }
     };
     (s, s_tl + arc[0])
 }
@@ -241,16 +240,7 @@ fn dash_cov(s: f32, total: f32, d: [f32; 3]) -> f32 {
 
 /// A border over its own background, as CSS paints one (shader.wgsl `border_over`).
 #[allow(clippy::too_many_arguments)]
-fn border_over(
-    fill: [f32; 4],
-    edge: [f32; 4],
-    d: f32,
-    inner_d: f32,
-    soft: f32,
-    bw: f32,
-    opacity: f32,
-    shrink: bool,
-) -> [f32; 4] {
+fn border_over(fill: [f32; 4], edge: [f32; 4], d: f32, inner_d: f32, soft: f32, bw: f32, opacity: f32, shrink: bool) -> [f32; 4] {
     let cov = clamp(0.5 - d / (soft * 2.0));
     let ring = (cov - clamp(0.5 - inner_d / (soft * 2.0))).max(0.0);
     let hide = clamp(edge[3] / opacity.clamp(1e-6, 1.0));
@@ -316,13 +306,15 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
     let mut col = [0.0; 4];
     match kind {
         0 => {
-            let d = sd(q, h, i.radii);
+            let slanted = i.uv[2] == 0.0 && i.uv[3] < 0.0;
+            let d = if slanted { sd_slanted(q, h, i.radii, i.uv[0]) } else { sd(q, h, i.radii) };
             let soft = i.params[2].max(0.5);
             let bw = i.params[0];
             if bw > 0.0 {
-                // Per-side widths (top, right, bottom, left) in `uv`; a band window has uv[2] < 0.
+                // Per-side widths (top, right, bottom, left) in `uv`; a band window has uv[2] < 0;
+                // a slanted rect carries `[tan, 0, 0, -1]`.
                 let w = i.uv;
-                let sides = w[2] >= 0.0 && w != [0.0; 4];
+                let sides = !slanted && w[2] >= 0.0 && w != [0.0; 4];
                 let inner_d = if sides {
                     let ih = [(h[0] - (w[1] + w[3]) * 0.5).max(0.0), (h[1] - (w[0] + w[2]) * 0.5).max(0.0)];
                     let at = [q[0] - (w[3] - w[1]) * 0.5, q[1] - (w[0] - w[2]) * 0.5];
@@ -331,7 +323,7 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
                 } else {
                     d + bw
                 };
-                col = border_over(i.fill, i.border, d, inner_d, soft, bw, i.params[3], !sides && i.radii != [0.0; 4]);
+                col = border_over(i.fill, i.border, d, inner_d, soft, bw, i.params[3], !sides && (slanted || i.radii != [0.0; 4]));
             } else {
                 col = i.fill.map(|c| c * clamp(0.5 - d / (soft * 2.0)));
             }
@@ -362,7 +354,10 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
                     fy,
                 )
             } else {
-                atlas.load((i.uv[0] + floorf(p[0] - i.rect[0])) as i32, (i.uv[1] + floorf(p[1] - i.rect[1])) as i32)
+                atlas.load(
+                    (i.uv[0] + floorf(p[0] - i.rect[0])) as i32,
+                    (i.uv[1] + floorf(p[1] - i.rect[1])) as i32,
+                )
             };
             col = i.fill.map(|c| c * powf(cov, i.params[3]));
         }
@@ -375,7 +370,12 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
                 box_cov(q, ih, i.radii.map(|r| inset_radius(r, spread)))
             } else {
                 let m = ih[0].min(ih[1]);
-                shadow(q, ih, i.params[2], i.radii.map(|r| (r.abs() - spread).min(m).max(0.0)))
+                shadow(
+                    q,
+                    ih,
+                    i.params[2],
+                    i.radii.map(|r| (r.abs() - spread).min(m).max(0.0)),
+                )
             };
             col = i.fill.map(|c| c * cov * (1.0 - clamp(lit)));
         }
@@ -393,8 +393,13 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
             };
         }
         5 => {
-            let cov =
-                segment(screen, [i.radii[0], i.radii[1]], [i.radii[2], i.radii[3]], i.params[0], i.params[2] > 0.5);
+            let cov = segment(
+                screen,
+                [i.radii[0], i.radii[1]],
+                [i.radii[2], i.radii[3]],
+                i.params[0],
+                i.params[2] > 0.5,
+            );
             col = i.fill.map(|c| c * cov);
         }
         6 => {
@@ -418,7 +423,11 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
             col = std::array::from_fn(|c| mix(i.fill[c], i.border[c], t) * cov);
         }
         11 => {
-            let d = sd(q, h, i.radii);
+            let d = if i.uv[2] == 0.0 && i.uv[3] != 0.0 {
+                sd_slanted(q, h, i.radii, i.uv[3])
+            } else {
+                sd(q, h, i.radii)
+            };
             let soft = i.params[2].max(0.5);
             let cov = clamp(0.5 - d / (soft * 2.0));
             let t0_raw = i.params[0];
@@ -435,7 +444,11 @@ pub(crate) fn fragment(i: &Primitive, atlas: &Atlas, screen: [f32; 2]) -> [f32; 
                 0.5 + (q[0] * i.uv[0] + q[1] * i.uv[1])
             };
             if !((lower_open && t < t0) || (upper_open && t >= t1)) {
-                let u = if t1 <= t0 + 1e-6 { if t >= t0 { 1.0 } else { 0.0 } } else { clamp((t - t0) / (t1 - t0)) };
+                let u = if t1 <= t0 + 1e-6 {
+                    if t >= t0 { 1.0 } else { 0.0 }
+                } else {
+                    clamp((t - t0) / (t1 - t0))
+                };
                 col = std::array::from_fn(|c| mix(i.fill[c], i.border[c], u) * cov);
             }
         }
@@ -452,9 +465,7 @@ pub(crate) fn layer_clip_coverage(i: &Primitive, screen: [f32; 2]) -> f32 {
 /// A layer's round hole (`El::cutout_circle`): centre `h[0..2]`, clear within `h[2]`, whole from
 /// `h[3]`, linear between and at least a pixel wide; none when `h[3]` is zero.
 fn hole_alpha(p: [f32; 2], h: [f32; 4]) -> f32 {
-    if h[3] <= 0.0 {
-        return 1.0;
-    }
+    if h[3] <= 0.0 { return 1.0; }
     let (dx, dy) = (p[0] - h[0], p[1] - h[1]);
     clamp((sqrtf(dx * dx + dy * dy) - (h[2] + h[3]) * 0.5) / (h[3] - h[2]).max(1.0) + 0.5)
 }
@@ -474,7 +485,9 @@ pub(crate) fn pack_clip_radii(clip: [f32; 4], radii: [f32; 4]) -> u32 {
     let max_r = clamped.iter().fold(0.0f32, |m, r| m.max(r.abs()));
     let coarse = max_r > 63.5;
     let inv_step = if coarse { 0.5 } else { 2.0 };
-    let mut bits = 0x6000_0000u32 | if continuous { 0x8000_0000 } else { 0 } | if coarse { 0x1000_0000 } else { 0 };
+    let mut bits = 0x6000_0000u32
+        | if continuous { 0x8000_0000 } else { 0 }
+        | if coarse { 0x1000_0000 } else { 0 };
     for (idx, r) in clamped.into_iter().enumerate() {
         let q = roundf(r.abs() * inv_step).clamp(0.0, 127.0) as u32;
         bits |= q << (idx * 7);
@@ -501,22 +514,16 @@ fn clip_coverage(i: &Primitive, screen: [f32; 2]) -> f32 {
     let origin = i.fade_origin.unwrap_or(i.clip);
     let p = screen;
     let hard = [p[0] - i.clip[0], p[1] - i.clip[1], i.clip[2] - p[0], i.clip[3] - p[1]];
-    let mut alpha: f32 = (0..4)
-        .map(|edge| {
-            let width = half::f16::from_f32(i.fade[edge].clamp(-65504.0, 65504.0)).to_f32();
-            let distance = if edge < 2 { i.clip[edge] - origin[edge] } else { origin[edge] - i.clip[edge] };
-            let w = i.fade[edge].abs();
-            let offset = if w > 0.0 { (distance / w).clamp(0.0, 1.0) } else { 0.0 };
-            let offset = libm::floorf(offset * 255.0 + 0.5) / 255.0;
-            if offset >= 1.0 {
-                ramp(hard[edge], 0.0)
-            } else if offset > 0.0 {
-                ramp(hard[edge], 0.0).min(ramp(hard[edge] + offset * width.abs(), width))
-            } else {
-                ramp(hard[edge], width)
-            }
-        })
-        .product();
+    let mut alpha: f32 = (0..4).map(|edge| {
+        let width = half::f16::from_f32(i.fade[edge].clamp(-65504.0, 65504.0)).to_f32();
+        let distance = if edge < 2 { i.clip[edge] - origin[edge] } else { origin[edge] - i.clip[edge] };
+        let w = i.fade[edge].abs();
+        let offset = if w > 0.0 { (distance / w).clamp(0.0, 1.0) } else { 0.0 };
+        let offset = libm::floorf(offset * 255.0 + 0.5) / 255.0;
+        if offset >= 1.0 { ramp(hard[edge], 0.0) }
+        else if offset > 0.0 { ramp(hard[edge], 0.0).min(ramp(hard[edge] + offset * width.abs(), width)) }
+        else { ramp(hard[edge], width) }
+    }).product();
     let radii = if i.params[1] == 8.0 { i.clip_radii.unwrap_or(i.border) } else { i.clip_radii.unwrap_or([0.0; 4]) };
     let packed = pack_clip_radii(i.clip, radii);
     if packed != 0 {
@@ -553,8 +560,8 @@ mod tests {
             let h = bw * 0.5;
             let rc = radii.map(|r: f32| (r.min(size[0].min(size[1]) * 0.5) - h).max(0.0));
             let (_, total) = ring_arc([size[0] * 0.5, h], size, radii, bw);
-            let expected =
-                2.0 * (size[0] + size[1] - 2.0 * bw) - (2.0 - std::f32::consts::FRAC_PI_2) * rc.iter().sum::<f32>();
+            let expected = 2.0 * (size[0] + size[1] - 2.0 * bw)
+                - (2.0 - std::f32::consts::FRAC_PI_2) * rc.iter().sum::<f32>();
             assert!((total - expected).abs() < 1e-3, "{total} vs {expected}");
             // Sample the centre line by marching a point round the inset rounded rect.
             let mut points = Vec::new();

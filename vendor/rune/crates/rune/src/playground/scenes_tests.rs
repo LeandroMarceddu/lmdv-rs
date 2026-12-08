@@ -35,9 +35,7 @@ fn count_up() -> Playground<Real> {
 }
 
 fn run_for(rt: &mut Runtime<Real>, secs: f64) {
-    for _ in 0..(secs * 60.0).round() as usize {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..(secs * 60.0).round() as usize { rt.frame(1.0 / 60.0); }
 }
 
 #[test]

@@ -20,8 +20,7 @@ fn directions_shapes_and_labels() {
         "flowchart LR\n  A[Start] --> B(Round)\n  B --> C([Stadium]) --> D[[Sub]]\n  D --> E[(Database)] & F((Circle))\n  F --> G>Flag] --> H{Decide?} --> I{{Hex}}\n  I --> J[/Lean/] --> K[/Trap\\]\n  K --> L[\\Back\\] --> M[\\Top/] --> N(((Stop)))",
     );
     assert_eq!(f.dir, Dir::Right);
-    let shapes: Vec<(&str, &str, NodeShape)> =
-        f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
+    let shapes: Vec<(&str, &str, NodeShape)> = f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
     assert_eq!(
         shapes,
         vec![
@@ -131,9 +130,7 @@ fn every_v11_shape_name_reads_and_draws() {
 
 #[test]
 fn icons_and_images_draw_as_their_frame() {
-    let f = flow(
-        "flowchart TD\n  A@{ icon: \"fa:user\", form: \"circle\", label: \"User\" }\n  B@{ img: \"https://example.com/a.png\", label: \"Pic\" }\n  A --> B",
-    );
+    let f = flow("flowchart TD\n  A@{ icon: \"fa:user\", form: \"circle\", label: \"User\" }\n  B@{ img: \"https://example.com/a.png\", label: \"Pic\" }\n  A --> B");
     let nodes: Vec<(&str, NodeShape)> = f.nodes.iter().map(|n| (n.label.as_str(), n.shape)).collect();
     assert_eq!(nodes, [("User", NodeShape::Circle), ("Pic", NodeShape::Rect)]);
 }
@@ -216,14 +213,7 @@ fn quoted_labels_breaks_and_dashed_ids() {
 
 #[test]
 fn only_sources_where_nothing_reads_are_rejected() {
-    for src in [
-        "graph TD",
-        "graph TD\nend",
-        "graph TD\n-->",
-        "graph LR\n  this is not valid",
-        "graph TD\n%% just a comment",
-        "notADiagram\nA --> B",
-    ] {
+    for src in ["graph TD", "graph TD\nend", "graph TD\n-->", "graph LR\n  this is not valid", "graph TD\n%% just a comment", "notADiagram\nA --> B"] {
         assert!(crate::parse(src).is_none(), "{src:?}");
     }
 }
@@ -234,8 +224,7 @@ fn an_unclosed_shape_is_a_rectangle_with_its_text_as_written() {
     // so one stray slash doesn't turn the whole chart back into source.
     let src = "flowchart LR\n  A[List + count] --> B[/items split view]\n  B --> C[Details]\n  C --> D[Pause / Resume / Delete]";
     let f = flow(src);
-    let nodes: Vec<(&str, &str, NodeShape)> =
-        f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
+    let nodes: Vec<(&str, &str, NodeShape)> = f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
     assert_eq!(
         nodes,
         [
@@ -262,8 +251,7 @@ fn punctuation_in_labels_is_plain_text() {
     // the unclosed `[/…]` (which Mermaid itself rejects) is a rectangle on purpose.
     let src = "flowchart LR\n  a[setting.some_name] --> b[run_* + /go]\n  c[(store -> row)] --> d[Item.Worker]\n  d --> e[/api/v2/item]";
     let f = flow(src);
-    let nodes: Vec<(&str, &str, NodeShape)> =
-        f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
+    let nodes: Vec<(&str, &str, NodeShape)> = f.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str(), n.shape)).collect();
     assert_eq!(
         nodes,
         [

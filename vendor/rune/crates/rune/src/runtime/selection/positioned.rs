@@ -93,7 +93,7 @@ impl RuntimeCore {
         mark_ranges: &[(usize, usize, usize)],
     ) {
         let collapsed = sel_ranges.is_empty().then(|| self.caret_browse_collapsed_on(i)).flatten();
-        let focused = self.host.window_focused != Some(false);
+        let focused = self.caret_window_focused();
         let s = self.env.scale;
         let srgb = self.paint.srgb_blend();
         let n = &self.tree.nodes[i];
@@ -118,20 +118,14 @@ impl RuntimeCore {
         }
 
         for h in &spec.cold.highlights {
-            if h.bg.a <= 0.0 {
-                continue;
-            }
+            if h.bg.a <= 0.0 { continue; }
             let fill = premul(h.bg, b.o, srgb);
             let radius = h.radius * s * tk;
             let pad = h.pad * s * tk;
             pt.for_each_range_box(h.start as usize, h.end as usize, |r| {
                 let mut pr = tf.pixel_rect(r);
-                if pad > 0.0 {
-                    pr = [pr[0] - pad, pr[1] - pad, pr[2] + 2.0 * pad, pr[3] + 2.0 * pad];
-                }
-                if !super::visibility::rect_in_clip(pr, b.clip) {
-                    return;
-                }
+                if pad > 0.0 { pr = [pr[0] - pad, pr[1] - pad, pr[2] + 2.0 * pad, pr[3] + 2.0 * pad]; }
+                if !super::visibility::rect_in_clip(pr, b.clip) { return; }
                 self.instances.push(rect_inst(pr, fill, radius, b.clip, b.fade));
             });
         }
@@ -146,9 +140,7 @@ impl RuntimeCore {
             for &(_, a, end) in mark_ranges.iter().filter(|m| m.0 == i) {
                 pt.for_each_range_box(a, end, |r| {
                     let pr = tf.pixel_rect(r);
-                    if !super::visibility::rect_in_clip(pr, b.clip) {
-                        return;
-                    }
+                    if !super::visibility::rect_in_clip(pr, b.clip) { return; }
                     self.instances.push(rect_inst(pr, fill, 0.0, b.clip, b.fade));
                 });
             }
@@ -160,27 +152,47 @@ impl RuntimeCore {
             let radius = 2.0 * s * tk;
             pt.for_each_range_box(a, end, |r| {
                 let pr = tf.pixel_rect(r);
-                if !super::visibility::rect_in_clip(pr, b.clip) {
-                    return;
-                }
+                if !super::visibility::rect_in_clip(pr, b.clip) { return; }
                 self.instances.push(rect_inst(pr, fill, radius, b.clip, b.fade));
             });
-        } else if let Some((byte, _)) = collapsed
+        } else if let Some((byte, aff)) = collapsed
             && let Some([cx_s, cy_s, _, ch_s]) = pt.caret(byte)
         {
-            let cx = tf.ox + cx_s * tf.sx;
+            let style = spec.cold.caret_style;
+            let width_pt = style.map_or(crate::CaretStyle::DEFAULT_WIDTH, |st| st.width);
+            let caret_w = if (tk - 1.0).abs() <= 1e-5 {
+                (width_pt * s).round().max(1.0)
+            } else {
+                (width_pt * s * tk).max(1.0)
+            };
+            let half = crate::runtime::paint::helpers::caret_center_offset_px(style, caret_w);
+            let local_x = if half > 0.0 { (cx_s * tf.sx - half).max(0.0) } else { cx_s * tf.sx };
+            let cx = tf.ox + local_x;
+            let caret_x = if (tk - 1.0).abs() <= 1e-5 {
+                let gx = if b.gliding { crate::runtime::paint::pixel_snap::text_glide(b.r[0]) } else { 0.0 };
+                (cx - gx).round() + gx
+            } else {
+                cx
+            };
             let cy = tf.oy + cy_s * tf.sy;
             let ch = (ch_s * tf.sy).max(1.0);
-            let (caret_x, caret_w) = if (tk - 1.0).abs() <= 1e-5 {
-                let gx = if b.gliding { crate::runtime::paint::pixel_snap::text_glide(b.r[0]) } else { 0.0 };
-                ((cx - gx).round() + gx, (1.5 * s).round().max(1.0))
-            } else {
-                (cx, (1.5 * s * tk).max(1.0))
-            };
-            let caret_rect = [caret_x, cy + ch * 0.1, caret_w, ch * 0.8];
+            let (caret_y, caret_h) = crate::runtime::paint::helpers::caret_vertical_span(cy, ch, tk, s, style);
+            let caret_rect = [caret_x, caret_y, caret_w, caret_h];
             if super::visibility::rect_in_clip(caret_rect, b.clip) {
                 let caret_color = spec.cold.caret.unwrap_or_else(|| text_color.unwrap_or(spec.color));
-                self.instances.push(rect_inst(caret_rect, premul(caret_color, b.o, srgb), 0.0, b.clip, b.fade));
+                let target = super::blink::CaretFingerprint::for_browse(n.id, byte, aff);
+                let allow_blink = !spec.flags.has(crate::el::TextFlags::NO_CARET_BLINK);
+                let blink_alpha = self.caret_blink_alpha(target, allow_blink, style.and_then(|st| st.pulse));
+                if blink_alpha > 0.0 {
+                    let radius = crate::runtime::paint::helpers::caret_radius_px(caret_rect, tk, s, style);
+                    self.instances.push(rect_inst(
+                        caret_rect,
+                        premul(caret_color, b.o * blink_alpha, srgb),
+                        radius,
+                        b.clip,
+                        b.fade,
+                    ));
+                }
             }
         }
     }

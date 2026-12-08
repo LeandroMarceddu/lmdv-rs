@@ -24,8 +24,6 @@ pub(super) const SPAN_SLOP: f32 = TOUCH_SLOP * 2.0;
 pub(super) const MIN_SPAN: f32 = 16.0;
 /// Angular turn (degrees) before two-finger rotation emits `Began` (subtracted on activation).
 pub(super) const ROTATE_SLOP_DEG: f32 = 8.0;
-/// A finger held this long (seconds) before lifting throws nothing.
-pub(super) const FLING_HOLD: f64 = 0.1;
 
 /// One active finger on a touchscreen: its platform id and latest window-point position.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,12 +65,7 @@ impl Mode {
         match self {
             Mode::Pending { scroll, .. } => scroll,
             Mode::Pan { scroll, .. } => Some(scroll),
-            Mode::WindowDragPending
-            | Mode::WindowDragging
-            | Mode::Drag
-            | Mode::Edge { .. }
-            | Mode::Cancelled
-            | Mode::Menu => None,
+            Mode::WindowDragPending | Mode::WindowDragging | Mode::Drag | Mode::Edge { .. } | Mode::Cancelled | Mode::Menu => None,
         }
     }
 
@@ -99,12 +92,10 @@ pub(super) struct Finger {
     pub(super) origin: (f32, f32),
     /// Latest window-point position, used as the anchor if a second finger joins.
     pub(super) pos: (f32, f32),
-    /// Travel along the pan's axis (vertical until a pan picks horizontal) at the last event,
-    /// and that event's time.
-    pub(super) last: f32,
+    /// Timestamp of the latest down or move event.
     pub(super) at: f64,
-    /// Points per second along the pan's axis.
-    pub(super) velocity: f32,
+    /// Rolling window of `(time, travel)` along the pan's axis (vertical until a pan picks horizontal).
+    pub(super) vel: crate::runtime::scroll_trackpad::VelocityTrack,
     pub(super) mode: Mode,
 }
 
@@ -177,15 +168,15 @@ impl TwoFinger {
         let initial_mid = midpoint(first.pos, second.pos);
         let initial_span = span(first.pos, second.pos);
         let pan = if targets.wheel { PanChannel::Armed } else { PanChannel::Disabled };
-        let pinch = if targets.magnify { PinchChannel::Armed { initial_span } } else { PinchChannel::Disabled };
+        let pinch = if targets.magnify {
+            PinchChannel::Armed { initial_span }
+        } else {
+            PinchChannel::Disabled
+        };
         let rotate = if targets.rotate {
             if initial_span.is_finite() && initial_span >= MIN_SPAN {
                 let angle = finger_angle_deg(first.pos, second.pos);
-                RotateChannel::Armed {
-                    anchored: angle.is_finite(),
-                    prev_angle: if angle.is_finite() { angle } else { 0.0 },
-                    cumulative: 0.0,
-                }
+                RotateChannel::Armed { anchored: angle.is_finite(), prev_angle: if angle.is_finite() { angle } else { 0.0 }, cumulative: 0.0 }
             } else {
                 RotateChannel::Armed { anchored: false, prev_angle: 0.0, cumulative: 0.0 }
             }
@@ -197,6 +188,7 @@ impl TwoFinger {
 }
 
 /// Whole touchscreen contact lifecycle, stepped by [`step_touch`].
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum TouchState {
     #[default]
@@ -250,9 +242,7 @@ impl TouchState {
     #[inline]
     pub(super) fn single_slop_query(&self, id: u64, pos: (f32, f32)) -> Option<((f32, f32), bool, Option<NodeId>)> {
         let Self::Single(f) = *self else { return None };
-        if f.id != id {
-            return None;
-        }
+        if f.id != id { return None; }
         let Mode::Pending { scroll, edge, .. } = f.mode else { return None };
         let (dx, dy) = (pos.0 - f.origin.0, pos.1 - f.origin.1);
         if dx.hypot(dy) <= TOUCH_SLOP {
@@ -269,17 +259,19 @@ impl TouchState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SlopResolution {
     pub(super) press_drags: bool,
+    pub(super) drag_axis: Option<bool>,
     pub(super) across: Option<NodeId>,
+    pub(super) claim: Option<NodeId>,
 }
 
 /// Events fed into [`step_touch`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TouchInput {
-    StartSingle(Finger),
+    StartSingle { id: u64, pos: (f32, f32), time: f64, mode: Mode },
     SecondDown { id: u64, pos: (f32, f32), targets: TwoFingerTargets },
     Move { id: u64, pos: (f32, f32), time: f64, slop: Option<SlopResolution> },
     End { id: u64, pos: (f32, f32), time: f64, cancelled: bool },
-    HoldFired,
+    HoldFired { lift_drag: bool },
     CancelEdge,
 }
 
@@ -289,59 +281,24 @@ pub(super) enum TouchEffect {
     CancelHold,
     StartWindowDrag,
     ClearTitlebar,
-    BeginPan {
-        origin: (f32, f32),
-        horizontal: bool,
-        vertical: Option<NodeId>,
-    },
-    PanMove {
-        scroll: NodeId,
-        along: f32,
-    },
-    EndScroll {
-        scroll: Option<NodeId>,
-        velocity: f32,
-    },
-    BeginTouchSelectionDrag {
-        origin: (f32, f32),
-    },
+    BeginPan { origin: (f32, f32), horizontal: bool, vertical: Option<NodeId> },
+    PanMove { scroll: NodeId, along: f32 },
+    EndScroll { scroll: Option<NodeId>, velocity: f32 },
+    BeginTouchSelectionDrag { origin: (f32, f32) },
     CommitTap((f32, f32)),
-    CommitWindowDragTap,
+    CommitWindowDragTap { origin: (f32, f32) },
     PointerMove((f32, f32)),
     PointerUp((f32, f32)),
     PointerLeave,
     ReleaseWithoutClick,
+    ClaimDrag { node: NodeId, horizontal: bool },
+    CancelDrag,
     CancelPointer,
-    EdgeDrag {
-        node: NodeId,
-        edge: crate::SwipeEdge,
-        phase: crate::Phase,
-        origin: (f32, f32),
-        pos: (f32, f32),
-        cancelled: bool,
-    },
-    CommitHold {
-        origin: (f32, f32),
-    },
-    EmitTouchWheel {
-        dx: f32,
-        dy: f32,
-        mid: (f32, f32),
-        hit: (f32, f32),
-        phase: GesturePhase,
-    },
-    EmitMagnify {
-        delta: f32,
-        mid: (f32, f32),
-        hit: (f32, f32),
-        phase: GesturePhase,
-    },
-    EmitRotate {
-        degrees: f32,
-        mid: (f32, f32),
-        hit: (f32, f32),
-        phase: GesturePhase,
-    },
+    EdgeDrag { node: NodeId, edge: crate::SwipeEdge, phase: crate::Phase, origin: (f32, f32), pos: (f32, f32), cancelled: bool },
+    CommitHold { origin: (f32, f32) },
+    EmitTouchWheel { dx: f32, dy: f32, mid: (f32, f32), hit: (f32, f32), phase: GesturePhase },
+    EmitMagnify { delta: f32, mid: (f32, f32), hit: (f32, f32), phase: GesturePhase },
+    EmitRotate { degrees: f32, mid: (f32, f32), hit: (f32, f32), phase: GesturePhase },
 }
 
 #[inline]
@@ -374,8 +331,9 @@ pub(super) fn wrap_deg(deg: f32) -> f32 {
 /// Pure transition function for touchscreen contact state.
 pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<TouchEffect> {
     match (*state, input) {
-        (TouchState::Idle, TouchInput::StartSingle(f)) => {
-            *state = TouchState::Single(f);
+        (TouchState::Idle, TouchInput::StartSingle { id, pos, time, mode }) => {
+            let vel = crate::runtime::scroll_trackpad::VelocityTrack::new(time, 0.0);
+            *state = TouchState::Single(Finger { id, origin: pos, pos, at: time, vel, mode });
             Effects::none()
         }
         (TouchState::Single(f), TouchInput::SecondDown { id, pos, targets })
@@ -390,7 +348,9 @@ pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<T
             effects.push(TouchEffect::CancelPointer);
             effects
         }
-        (TouchState::PostPinch(c), TouchInput::SecondDown { id, pos, targets }) if c.id != id && targets.any() => {
+        (TouchState::PostPinch(c), TouchInput::SecondDown { id, pos, targets })
+            if c.id != id && targets.any() =>
+        {
             *state = TouchState::TwoFinger(TwoFinger::new(c, Contact { id, pos }, targets));
             Effects::none()
         }
@@ -425,16 +385,15 @@ pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<T
             *state = TouchState::Idle;
             Effects::none()
         }
-        (TouchState::Single(mut f), TouchInput::HoldFired) if f.mode.hold_eligible() => {
-            let (origin, scroll, was_window_drag) = (f.origin, f.mode.scroll(), f.mode == Mode::WindowDragPending);
-            f.mode = Mode::Menu;
+        (TouchState::Single(mut f), TouchInput::HoldFired { lift_drag }) if f.mode.hold_eligible() => {
+            let (origin, scroll, was_window_drag) =
+                (f.origin, f.mode.scroll(), f.mode == Mode::WindowDragPending);
+            f.mode = if lift_drag { Mode::Drag } else { Mode::Menu };
             *state = TouchState::Single(f);
             let mut effects = Effects::none();
             effects.push(TouchEffect::EndScroll { scroll, velocity: 0.0 });
-            if was_window_drag {
-                effects.push(TouchEffect::ClearTitlebar);
-            }
-            effects.push(TouchEffect::CommitHold { origin });
+            if was_window_drag { effects.push(TouchEffect::ClearTitlebar); }
+            if !lift_drag { effects.push(TouchEffect::CommitHold { origin }); }
             effects
         }
         (TouchState::Single(mut f), TouchInput::CancelEdge) if matches!(f.mode, Mode::Edge { .. }) => {
@@ -446,7 +405,13 @@ pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<T
     }
 }
 
-fn step_single_move(f: &mut Finger, pos: (f32, f32), time: f64, slop: Option<SlopResolution>) -> Effects<TouchEffect> {
+fn step_single_move(
+    f: &mut Finger,
+    pos: (f32, f32),
+    time: f64,
+    slop: Option<SlopResolution>,
+) -> Effects<TouchEffect> {
+    let (prev_pos, prev_at, was_horizontal) = (f.pos, f.at, f.mode.horizontal());
     f.pos = pos;
     let (dx, dy) = (pos.0 - f.origin.0, pos.1 - f.origin.1);
     let mut effects = Effects::none();
@@ -456,8 +421,8 @@ fn step_single_move(f: &mut Finger, pos: (f32, f32), time: f64, slop: Option<Slo
         effects.push(TouchEffect::CancelHold);
     } else if let Mode::Pending { scroll, edge, .. } = f.mode
         && dx.hypot(dy) > TOUCH_SLOP
-        && let Some((node, swipe_edge)) =
-            super::edge_drag::moves_away_edge(dx, dy).and_then(|e| edge[e.index()].map(|node| (node, e)))
+        && let Some((node, swipe_edge)) = super::edge_drag::moves_away_edge(dx, dy)
+            .and_then(|e| edge[e.index()].map(|node| (node, e)))
     {
         f.mode = Mode::Edge { node, edge: swipe_edge };
         effects.push(TouchEffect::CancelHold);
@@ -475,11 +440,30 @@ fn step_single_move(f: &mut Finger, pos: (f32, f32), time: f64, slop: Option<Slo
         && dx.hypot(dy) > TOUCH_SLOP
     {
         let horizontal_bias = dx.abs() > dy.abs();
-        let res = slop.unwrap_or(SlopResolution { press_drags: false, across: None });
-        if res.press_drags {
+        let res = slop.unwrap_or(SlopResolution { press_drags: false, drag_axis: None, across: None, claim: None });
+        if res.press_drags && res.drag_axis.is_none_or(|want_x| want_x == horizontal_bias) {
+            effects.push(TouchEffect::EndScroll { scroll, velocity: 0.0 });
             f.mode = Mode::Drag;
+        } else if let Some(node) = res.claim {
+            effects.push(TouchEffect::EndScroll { scroll, velocity: 0.0 });
+            effects.push(TouchEffect::ClaimDrag { node, horizontal: horizontal_bias });
+            f.mode = Mode::Drag;
+        } else if res.press_drags {
+            effects.push(TouchEffect::CancelDrag);
+            let pan = if horizontal_bias { res.across.map(|id| (id, true)) } else { scroll.map(|id| (id, false)) };
+            if let Some((id, horizontal)) = pan {
+                effects.push(TouchEffect::BeginPan { origin: f.origin, horizontal: horizontal_bias, vertical: scroll });
+                f.mode = Mode::Pan { scroll: id, horizontal };
+            } else {
+                effects.push(TouchEffect::EndScroll { scroll, velocity: 0.0 });
+                f.mode = Mode::Cancelled;
+            }
         } else {
-            effects.push(TouchEffect::BeginPan { origin: f.origin, horizontal: horizontal_bias, vertical: scroll });
+            effects.push(TouchEffect::BeginPan {
+                origin: f.origin,
+                horizontal: horizontal_bias,
+                vertical: scroll,
+            });
             f.mode = match (horizontal_bias.then_some(res.across).flatten(), scroll) {
                 (Some(id), _) => Mode::Pan { scroll: id, horizontal: true },
                 (None, Some(id)) => Mode::Pan { scroll: id, horizontal: false },
@@ -493,12 +477,16 @@ fn step_single_move(f: &mut Finger, pos: (f32, f32), time: f64, slop: Option<Slo
         }
         effects.push(TouchEffect::CancelHold);
     }
-    let along = if f.mode.horizontal() { dx } else { dy };
-    let dt = time - f.at;
-    if dt > 0.0 {
-        f.velocity = (along - f.last) / dt as f32;
+    let horizontal = f.mode.horizontal();
+    let along = if horizontal { dx } else { dy };
+    let prev_along = if horizontal { prev_pos.0 - f.origin.0 } else { prev_pos.1 - f.origin.1 };
+    if horizontal != was_horizontal {
+        f.vel = crate::runtime::scroll_trackpad::VelocityTrack::new(prev_at, prev_along);
     }
-    (f.last, f.at) = (along, time);
+    f.vel.record(time, along - prev_along, along);
+    if time >= f.at {
+        f.at = time;
+    }
     match f.mode {
         Mode::Pan { scroll, .. } => effects.push(TouchEffect::PanMove { scroll, along }),
         Mode::Drag => effects.push(TouchEffect::PointerMove(pos)),
@@ -515,21 +503,33 @@ fn step_single_move(f: &mut Finger, pos: (f32, f32), time: f64, slop: Option<Slo
     effects
 }
 
-fn step_single_end(f: Finger, pos: (f32, f32), time: f64, cancelled: bool) -> Effects<TouchEffect> {
+fn step_single_end(
+    f: Finger,
+    pos: (f32, f32),
+    time: f64,
+    cancelled: bool,
+) -> Effects<TouchEffect> {
     let mut effects = Effects::none();
     effects.push(TouchEffect::CancelHold);
     let pan = matches!(f.mode, Mode::Pan { .. });
-    let velocity = if pan && !cancelled && time - f.at < FLING_HOLD { f.velocity } else { 0.0 };
+    let velocity = if pan && !cancelled { f.vel.release_velocity(time) } else { 0.0 };
     effects.push(TouchEffect::EndScroll { scroll: f.mode.scroll(), velocity });
     if let Mode::Edge { node, edge } = f.mode {
-        effects.push(TouchEffect::EdgeDrag { node, edge, phase: crate::Phase::Up, origin: f.origin, pos, cancelled });
+        effects.push(TouchEffect::EdgeDrag {
+            node,
+            edge,
+            phase: crate::Phase::Up,
+            origin: f.origin,
+            pos,
+            cancelled,
+        });
     }
     if cancelled || f.mode == Mode::WindowDragging {
         effects.push(TouchEffect::CancelPointer);
         return effects;
     }
     if f.mode == Mode::WindowDragPending {
-        effects.push(TouchEffect::CommitWindowDragTap);
+        effects.push(TouchEffect::CommitWindowDragTap { origin: f.origin });
         effects.push(TouchEffect::ReleaseWithoutClick);
         return effects;
     }
@@ -608,7 +608,13 @@ fn step_pan_channel(tf: &mut TwoFinger, effects: &mut Effects<TouchEffect>) {
                 hit: tf.initial_mid,
                 phase: GesturePhase::Began,
             });
-            effects.push(TouchEffect::EmitTouchWheel { dx, dy, mid: tf.mid, hit: tf.mid, phase: GesturePhase::Moved });
+            effects.push(TouchEffect::EmitTouchWheel {
+                dx,
+                dy,
+                mid: tf.mid,
+                hit: tf.mid,
+                phase: GesturePhase::Moved,
+            });
         }
         PanChannel::Active { ref mut prev_mid } => {
             let (dx, dy) = (tf.mid.0 - prev_mid.0, tf.mid.1 - prev_mid.1);
@@ -641,8 +647,11 @@ fn step_pinch_channel(tf: &mut TwoFinger, raw_span: f32, effects: &mut Effects<T
                 }
                 return false;
             }
-            let boundary =
-                if diff > 0.0 { (initial + SPAN_SLOP).max(MIN_SPAN) } else { (initial - SPAN_SLOP).max(MIN_SPAN) };
+            let boundary = if diff > 0.0 {
+                (initial + SPAN_SLOP).max(MIN_SPAN)
+            } else {
+                (initial - SPAN_SLOP).max(MIN_SPAN)
+            };
             let curr = raw_span.max(MIN_SPAN);
             let delta = curr / boundary - 1.0;
             let delta = if delta.is_finite() { delta } else { 0.0 };
@@ -653,7 +662,12 @@ fn step_pinch_channel(tf: &mut TwoFinger, raw_span: f32, effects: &mut Effects<T
                 hit: tf.initial_mid,
                 phase: GesturePhase::Began,
             });
-            effects.push(TouchEffect::EmitMagnify { delta, mid: tf.mid, hit: tf.mid, phase: GesturePhase::Moved });
+            effects.push(TouchEffect::EmitMagnify {
+                delta,
+                mid: tf.mid,
+                hit: tf.mid,
+                phase: GesturePhase::Moved,
+            });
             true
         }
         PinchChannel::Active { ref mut prev_span } => {
@@ -661,7 +675,12 @@ fn step_pinch_channel(tf: &mut TwoFinger, raw_span: f32, effects: &mut Effects<T
             let delta = curr / *prev_span - 1.0;
             let delta = if delta.is_finite() { delta } else { 0.0 };
             *prev_span = curr;
-            effects.push(TouchEffect::EmitMagnify { delta, mid: tf.mid, hit: tf.mid, phase: GesturePhase::Moved });
+            effects.push(TouchEffect::EmitMagnify {
+                delta,
+                mid: tf.mid,
+                hit: tf.mid,
+                phase: GesturePhase::Moved,
+            });
             false
         }
     }
@@ -687,7 +706,11 @@ fn step_rotate_channel(tf: &mut TwoFinger, raw_span: f32, effects: &mut Effects<
                 tf.rotate = RotateChannel::Armed { anchored: true, prev_angle: angle, cumulative: next_cum };
                 return;
             }
-            let excess = if next_cum > 0.0 { next_cum - ROTATE_SLOP_DEG } else { next_cum + ROTATE_SLOP_DEG };
+            let excess = if next_cum > 0.0 {
+                next_cum - ROTATE_SLOP_DEG
+            } else {
+                next_cum + ROTATE_SLOP_DEG
+            };
             tf.rotate = RotateChannel::Active { prev_angle: angle };
             effects.push(TouchEffect::EmitRotate {
                 degrees: 0.0,
@@ -706,7 +729,12 @@ fn step_rotate_channel(tf: &mut TwoFinger, raw_span: f32, effects: &mut Effects<
             let degrees = wrap_deg(angle - *prev_angle);
             *prev_angle = angle;
             if degrees != 0.0 {
-                effects.push(TouchEffect::EmitRotate { degrees, mid: tf.mid, hit: tf.mid, phase: GesturePhase::Moved });
+                effects.push(TouchEffect::EmitRotate {
+                    degrees,
+                    mid: tf.mid,
+                    hit: tf.mid,
+                    phase: GesturePhase::Moved,
+                });
             }
         }
     }
@@ -725,16 +753,36 @@ fn step_two_finger_end(
     } else {
         return None;
     };
-    let mid = if cancelled || !pos.0.is_finite() || !pos.1.is_finite() { tf.mid } else { midpoint(remaining.pos, pos) };
+    let mid = if cancelled || !pos.0.is_finite() || !pos.1.is_finite() {
+        tf.mid
+    } else {
+        midpoint(remaining.pos, pos)
+    };
     let mut effects = Effects::none();
     if matches!(tf.pan, PanChannel::Active { .. }) {
-        effects.push(TouchEffect::EmitTouchWheel { dx: 0.0, dy: 0.0, mid, hit: mid, phase: GesturePhase::Ended });
+        effects.push(TouchEffect::EmitTouchWheel {
+            dx: 0.0,
+            dy: 0.0,
+            mid,
+            hit: mid,
+            phase: GesturePhase::Ended,
+        });
     }
     if matches!(tf.pinch, PinchChannel::Active { .. }) {
-        effects.push(TouchEffect::EmitMagnify { delta: 0.0, mid, hit: mid, phase: GesturePhase::Ended });
+        effects.push(TouchEffect::EmitMagnify {
+            delta: 0.0,
+            mid,
+            hit: mid,
+            phase: GesturePhase::Ended,
+        });
     }
     if matches!(tf.rotate, RotateChannel::Active { .. }) {
-        effects.push(TouchEffect::EmitRotate { degrees: 0.0, mid, hit: mid, phase: GesturePhase::Ended });
+        effects.push(TouchEffect::EmitRotate {
+            degrees: 0.0,
+            mid,
+            hit: mid,
+            phase: GesturePhase::Ended,
+        });
     }
     Some((remaining, effects))
 }

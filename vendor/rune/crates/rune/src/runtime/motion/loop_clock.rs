@@ -25,14 +25,7 @@ pub(in crate::runtime) struct LoopClock {
 impl tracks::MotionState {
     /// Before a frame's commits, which then step `dt` more.
     #[inline]
-    pub(in crate::runtime) fn keep_loops_on_clock(
-        &mut self,
-        scene: &Scene,
-        t: f64,
-        clock: f64,
-        time_scale: f32,
-        dt: f64,
-    ) {
+    pub(in crate::runtime) fn keep_loops_on_clock(&mut self, scene: &Scene, t: f64, clock: f64, time_scale: f32, dt: f64) {
         self.loop_clock.lead = dt * f64::from(time_scale);
         self.catch_loops_up(scene, t, clock, time_scale);
     }
@@ -47,9 +40,7 @@ impl tracks::MotionState {
             c.owed = (c.owed + (clock - last_clock) * k - (end - last_t)).max(-JITTER);
         }
         c.last = Some((clock, end));
-        if c.owed <= JITTER {
-            return;
-        }
+        if c.owed <= JITTER { return; }
         let owed = std::mem::take(&mut c.owed);
         for (id, track) in &mut self.loops {
             track.advance(owed * f64::from(scene.store().node_time_scale(*id)));
@@ -68,26 +59,24 @@ impl tracks::MotionState {
         self.loop_clock.lead = 0.0;
     }
 
+    /// Re-anchors the loop clock after a manual paused single-frame step so `owed` does not drift.
+    #[inline]
+    pub(in crate::runtime) fn note_loop_clock_step(&mut self, clock: f64, t: f64) {
+        self.loop_clock.last = Some((clock, t));
+    }
+
     /// Runs each of `nodes` from `scales.len()` on at its `El::time_scale` times its parent's,
     /// pushing the products onto `scales`. `exiting` nodes drop their own factor, which the app
     /// can no longer change, and follow their parent's. A node whose clock changes keeps its
     /// place: the store rebases its tracks, and its reveal words and loop shift by the same amount.
-    pub(in crate::runtime) fn sync_time_scales(
-        &mut self,
-        scene: &mut Scene,
-        nodes: &[Node],
-        scales: &mut Vec<f32>,
-        exiting: bool,
-    ) {
+    pub(in crate::runtime) fn sync_time_scales(&mut self, scene: &mut Scene, nodes: &[Node], scales: &mut Vec<f32>, exiting: bool) {
         for n in &nodes[scales.len()..] {
             let own = if exiting { 1.0 } else { n.time_scale };
             let k = own * n.parent.and_then(|p| scales.get(p).copied()).unwrap_or(1.0);
             scales.push(k);
             // Unmounted at once this commit: its clock went with it. (Present nodes not yet in
             // the scene get theirs now, before their first tracks.)
-            if exiting && !scene.contains(n.id) {
-                continue;
-            }
+            if exiting && !scene.contains(n.id) { continue; }
             let store = scene.store_mut();
             let before = store.node_time(n.id);
             store.set_node_time_scale(n.id, k);
@@ -96,9 +85,7 @@ impl tracks::MotionState {
                 if let Some(st) = self.reveals.get_mut(&n.id) {
                     st.step(RevealEvent::Shift { shift });
                 }
-                if let Some(l) = self.loops.get_mut(&n.id) {
-                    l.shift(shift);
-                }
+                if let Some(l) = self.loops.get_mut(&n.id) { l.shift(shift); }
             }
         }
     }

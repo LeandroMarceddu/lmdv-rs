@@ -62,7 +62,12 @@ impl CubicCoeff {
         let p3 = points[3].to_f32x2();
         let three = f32x2::splat(3.0);
 
-        CubicCoeff { a: p3 + three * (p1 - p2) - p0, b: three * (p2 - times_2(p1) + p0), c: three * (p1 - p0), d: p0 }
+        CubicCoeff {
+            a: p3 + three * (p1 - p2) - p0,
+            b: three * (p2 - times_2(p1) + p0),
+            c: three * (p1 - p0),
+            d: p0,
+        }
     }
 
     pub fn eval(&self, t: f32x2) -> f32x2 {
@@ -96,7 +101,12 @@ pub fn chop_quad_at(src: &[Point], t: NormalizedF32Exclusive, dst: &mut [Point; 
 // Q = -1/2 (B + sign(B) sqrt[B*B - 4*A*C])
 // x1 = Q / A
 // x2 = C / Q
-pub fn find_unit_quad_roots(a: f32, b: f32, c: f32, roots: &mut [NormalizedF32Exclusive; 3]) -> usize {
+pub fn find_unit_quad_roots(
+    a: f32,
+    b: f32,
+    c: f32,
+    roots: &mut [NormalizedF32Exclusive; 3],
+) -> usize {
     if a == 0.0 {
         if let Some(r) = valid_unit_divide(-c, b) {
             roots[0] = r;
@@ -117,7 +127,11 @@ pub fn find_unit_quad_roots(a: f32, b: f32, c: f32, roots: &mut [NormalizedF32Ex
         return 0;
     }
 
-    let q = if b < 0.0 { -(b - r) / 2.0 } else { -(b + r) / 2.0 };
+    let q = if b < 0.0 {
+        -(b - r) / 2.0
+    } else {
+        -(b + r) / 2.0
+    };
 
     let mut roots_offset = 0;
     if let Some(r) = valid_unit_divide(q, a) {
@@ -242,7 +256,9 @@ pub(crate) fn eval_quad_tangent_at(src: &[Point; 3], tol: NormalizedF32) -> Poin
     // The derivative equation is 2(b - a +(a - 2b +c)t). This returns a
     // zero tangent vector when t is 0 or 1, and the control point is equal
     // to the end point. In this case, use the quad end points to compute the tangent.
-    if (tol == NormalizedF32::ZERO && src[0] == src[1]) || (tol == NormalizedF32::ONE && src[1] == src[2]) {
+    if (tol == NormalizedF32::ZERO && src[0] == src[1])
+        || (tol == NormalizedF32::ONE && src[1] == src[2])
+    {
         return src[2] - src[0];
     }
 
@@ -267,7 +283,10 @@ pub(crate) fn eval_quad_tangent_at(src: &[Point; 3], tol: NormalizedF32) -> Poin
 // F'' = 6Ct + 6B
 //
 // F' dot F'' -> CCt^3 + 3BCt^2 + (2BB + CA)t + AB
-pub fn find_cubic_max_curvature<'a>(src: &[Point; 4], t_values: &'a mut [NormalizedF32; 3]) -> &'a [NormalizedF32] {
+pub fn find_cubic_max_curvature<'a>(
+    src: &[Point; 4],
+    t_values: &'a mut [NormalizedF32; 3],
+) -> &'a [NormalizedF32] {
     let mut coeff_x = formulate_f1_dot_f2(&[src[0].x, src[1].x, src[2].x, src[3].x]);
     let coeff_y = formulate_f1_dot_f2(&[src[0].y, src[1].y, src[2].y, src[3].y]);
 
@@ -335,8 +354,12 @@ fn solve_cubic_poly(coeff: &[f32; 4], t_values: &mut [NormalizedF32; 3]) -> usiz
         let neg2_root_q = -2.0 * q.sqrt();
 
         t_values[0] = NormalizedF32::new_clamped(neg2_root_q * (theta / 3.0).cos() - adiv3);
-        t_values[1] = NormalizedF32::new_clamped(neg2_root_q * ((theta + 2.0 * FLOAT_PI) / 3.0).cos() - adiv3);
-        t_values[2] = NormalizedF32::new_clamped(neg2_root_q * ((theta - 2.0 * FLOAT_PI) / 3.0).cos() - adiv3);
+        t_values[1] = NormalizedF32::new_clamped(
+            neg2_root_q * ((theta + 2.0 * FLOAT_PI) / 3.0).cos() - adiv3,
+        );
+        t_values[2] = NormalizedF32::new_clamped(
+            neg2_root_q * ((theta - 2.0 * FLOAT_PI) / 3.0).cos() - adiv3,
+        );
 
         // now sort the roots
         sort_array3(t_values);
@@ -401,7 +424,11 @@ pub(crate) fn eval_cubic_tangent_at(src: &[Point; 4], t: NormalizedF32) -> Point
     // adjacent control point is equal to the end point. In this case, use the
     // next control point or the end points to compute the tangent.
     if (t.get() == 0.0 && src[0] == src[1]) || (t.get() == 1.0 && src[2] == src[3]) {
-        let mut tangent = if t.get() == 0.0 { src[2] - src[0] } else { src[3] - src[1] };
+        let mut tangent = if t.get() == 0.0 {
+            src[2] - src[0]
+        } else {
+            src[3] - src[1]
+        };
 
         if tangent.x == 0.0 && tangent.y == 0.0 {
             tangent = src[3] - src[0];
@@ -419,7 +446,11 @@ fn eval_cubic_derivative(src: &[Point; 4], t: NormalizedF32) -> Point {
     let p2 = src[2].to_f32x2();
     let p3 = src[3].to_f32x2();
 
-    let coeff = QuadCoeff { a: p3 + f32x2::splat(3.0) * (p1 - p2) - p0, b: times_2(p2 - times_2(p1) + p0), c: p1 - p0 };
+    let coeff = QuadCoeff {
+        a: p3 + f32x2::splat(3.0) * (p1 - p2) - p0,
+        b: times_2(p2 - times_2(p1) + p0),
+        c: p1 - p0,
+    };
 
     Point::from_f32x2(coeff.eval(f32x2::splat(t.get())))
 }
@@ -429,7 +460,13 @@ fn eval_cubic_derivative(src: &[Point; 4], t: NormalizedF32) -> Point {
 // B = 6(a - 2b + c)
 // C = 3(b - a)
 // Solve for t, keeping only those that fit between 0 < t < 1
-pub(crate) fn find_cubic_extrema(a: f32, b: f32, c: f32, d: f32, t_values: &mut [NormalizedF32Exclusive; 3]) -> usize {
+pub(crate) fn find_cubic_extrema(
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    t_values: &mut [NormalizedF32Exclusive; 3],
+) -> usize {
     // we divide A,B,C by 3 to simplify
     let aa = d - a + 3.0 * (b - c);
     let bb = 2.0 * (a - b - b + c);
@@ -459,7 +496,12 @@ pub(crate) fn find_cubic_inflections<'a>(
     let cx = src[3].x + 3.0 * (src[1].x - src[2].x) - src[0].x;
     let cy = src[3].y + 3.0 * (src[1].y - src[2].y) - src[0].y;
 
-    let len = find_unit_quad_roots(bx * cy - by * cx, ax * cy - ay * cx, ax * by - ay * bx, t_values);
+    let len = find_unit_quad_roots(
+        bx * cy - by * cx,
+        ax * cy - ay * cx,
+        ax * by - ay * bx,
+        t_values,
+    );
 
     &t_values[0..len]
 }
@@ -529,7 +571,10 @@ fn on_same_side(src: &[Point; 4], test_index: usize, line_index: usize) -> bool 
 // Returns a constant proportional to the dimensions of the cubic.
 // Constant found through experimentation -- maybe there's a better way....
 fn calc_cubic_precision(src: &[Point; 4]) -> f32 {
-    (src[1].distance_to_sqd(src[0]) + src[2].distance_to_sqd(src[1]) + src[3].distance_to_sqd(src[2])) * 1e-8
+    (src[1].distance_to_sqd(src[0])
+        + src[2].distance_to_sqd(src[1])
+        + src[3].distance_to_sqd(src[2]))
+        * 1e-8
 }
 
 #[derive(Copy, Clone, Default, Debug)]
@@ -540,11 +585,17 @@ pub(crate) struct Conic {
 
 impl Conic {
     pub fn new(pt0: Point, pt1: Point, pt2: Point, weight: f32) -> Self {
-        Conic { points: [pt0, pt1, pt2], weight }
+        Conic {
+            points: [pt0, pt1, pt2],
+            weight,
+        }
     }
 
     pub fn from_points(points: &[Point], weight: f32) -> Self {
-        Conic { points: [points[0], points[1], points[2]], weight }
+        Conic {
+            points: [points[0], points[1], points[2]],
+            weight,
+        }
     }
 
     fn compute_quad_pow2(&self, tolerance: f32) -> Option<u8> {
@@ -552,7 +603,8 @@ impl Conic {
             return None;
         }
 
-        if !self.points[0].is_finite() || !self.points[1].is_finite() || !self.points[2].is_finite() {
+        if !self.points[0].is_finite() || !self.points[1].is_finite() || !self.points[2].is_finite()
+        {
             return None;
         }
 
@@ -618,16 +670,26 @@ impl Conic {
             let w_d = self.weight as f64;
             let w_2 = w_d * 2.0;
             let scale_half = 1.0 / (1.0 + w_d) * 0.5;
-            m_pt.x = ((self.points[0].x as f64 + w_2 * self.points[1].x as f64 + self.points[2].x as f64) * scale_half)
-                as f32;
+            m_pt.x = ((self.points[0].x as f64
+                + w_2 * self.points[1].x as f64
+                + self.points[2].x as f64)
+                * scale_half) as f32;
 
-            m_pt.y = ((self.points[0].y as f64 + w_2 * self.points[1].y as f64 + self.points[2].y as f64) * scale_half)
-                as f32;
+            m_pt.y = ((self.points[0].y as f64
+                + w_2 * self.points[1].y as f64
+                + self.points[2].y as f64)
+                * scale_half) as f32;
         }
 
         (
-            Conic { points: [self.points[0], Point::from_f32x2((p0 + wp1) * scale), m_pt], weight: new_w },
-            Conic { points: [m_pt, Point::from_f32x2((wp1 + p2) * scale), self.points[2]], weight: new_w },
+            Conic {
+                points: [self.points[0], Point::from_f32x2((p0 + wp1) * scale), m_pt],
+                weight: new_w,
+            },
+            Conic {
+                points: [m_pt, Point::from_f32x2((wp1 + p2) * scale), self.points[2]],
+                weight: new_w,
+            },
         )
     }
 
@@ -759,7 +821,11 @@ fn subdivide<'a>(src: &Conic, mut points: &'a mut [Point], mut level: u8) -> &'a
             let mid_y = dst.0.points[2].y;
             if !between(start_y, mid_y, end_y) {
                 // If the computed midpoint is outside the ends, move it to the closer one.
-                let closer_y = if (mid_y - start_y).abs() < (mid_y - end_y).abs() { start_y } else { end_y };
+                let closer_y = if (mid_y - start_y).abs() < (mid_y - end_y).abs() {
+                    start_y
+                } else {
+                    end_y
+                };
                 dst.0.points[2].y = closer_y;
                 dst.1.points[0].y = closer_y;
             }
@@ -778,7 +844,11 @@ fn subdivide<'a>(src: &Conic, mut points: &'a mut [Point], mut level: u8) -> &'a
 
             // Verify that all five points are in order.
             debug_assert!(between(start_y, dst.0.points[1].y, dst.0.points[2].y));
-            debug_assert!(between(dst.0.points[1].y, dst.0.points[2].y, dst.1.points[1].y));
+            debug_assert!(between(
+                dst.0.points[1].y,
+                dst.0.points[2].y,
+                dst.1.points[1].y
+            ));
             debug_assert!(between(dst.0.points[2].y, dst.1.points[1].y, end_y));
         }
 
@@ -794,6 +864,7 @@ fn between(a: f32, b: f32, c: f32) -> bool {
     (a - b) * (c - b) <= 0.0
 }
 
+#[derive(Debug)]
 pub struct AutoConicToQuads {
     pub points: [Point; 64],
     pub len: u8, // the number of quads
@@ -822,8 +893,14 @@ mod tests {
             Point::from_xy(180.0, 155.0),
         ];
 
-        assert_eq!(eval_cubic_pos_at(&src, NormalizedF32::ZERO), Point::from_xy(30.0, 40.0));
-        assert_eq!(eval_cubic_tangent_at(&src, NormalizedF32::ZERO), Point::from_xy(141.0, 5.0));
+        assert_eq!(
+            eval_cubic_pos_at(&src, NormalizedF32::ZERO),
+            Point::from_xy(30.0, 40.0)
+        );
+        assert_eq!(
+            eval_cubic_tangent_at(&src, NormalizedF32::ZERO),
+            Point::from_xy(141.0, 5.0)
+        );
     }
 
     #[test]
@@ -838,6 +915,13 @@ mod tests {
         let mut t_values = [NormalizedF32::ZERO; 3];
         let t_values = find_cubic_max_curvature(&src, &mut t_values);
 
-        assert_eq!(&t_values, &[NormalizedF32::ZERO, NormalizedF32::new_clamped(0.5), NormalizedF32::ONE,]);
+        assert_eq!(
+            &t_values,
+            &[
+                NormalizedF32::ZERO,
+                NormalizedF32::new_clamped(0.5),
+                NormalizedF32::ONE,
+            ]
+        );
     }
 }

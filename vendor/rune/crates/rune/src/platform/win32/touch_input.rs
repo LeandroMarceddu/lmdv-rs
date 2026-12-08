@@ -22,9 +22,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetMessageExtraInfo, GetSystemMetrics, NID_EXTERNAL_TOUCH, NID_INTEGRATED_TOUCH, NID_READY, POINTER_INPUT_TYPE,
-    PT_MOUSE, PT_PEN, PT_TOUCH, PT_TOUCHPAD, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER, SM_MAXIMUMTOUCHES, SM_MOUSEPRESENT,
-    WM_NCDESTROY, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_SETTINGCHANGE, WM_TOUCH,
+    GetMessageExtraInfo, GetSystemMetrics, NID_EXTERNAL_TOUCH, NID_INTEGRATED_TOUCH, NID_READY,
+    POINTER_INPUT_TYPE, PT_MOUSE, PT_PEN, PT_TOUCH, PT_TOUCHPAD, SM_CONVERTIBLESLATEMODE,
+    SM_DIGITIZER, SM_MAXIMUMTOUCHES, SM_MOUSEPRESENT, WM_NCDESTROY, WM_POINTERDOWN, WM_POINTERUP,
+    WM_POINTERUPDATE, WM_SETTINGCHANGE, WM_TOUCH,
 };
 
 use crate::runtime::PrimaryPointer;
@@ -191,26 +192,16 @@ fn query_pointer_type(pointer_id: u32) -> Option<POINTER_INPUT_TYPE> {
     static FN: OnceLock<Option<GetPointerTypeFn>> = OnceLock::new();
     let f = (*FN.get_or_init(|| {
         const USER32: [u16; 11] = [
-            b'u' as u16,
-            b's' as u16,
-            b'e' as u16,
-            b'r' as u16,
-            b'3' as u16,
-            b'2' as u16,
-            b'.' as u16,
-            b'd' as u16,
-            b'l' as u16,
-            b'l' as u16,
-            0,
+            b'u' as u16, b's' as u16, b'e' as u16, b'r' as u16, b'3' as u16,
+            b'2' as u16, b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0,
         ];
         // SAFETY: `user32.dll` is already loaded in every Win32 GUI process; `GetPointerType`
         // has signature `BOOL GetPointerType(UINT32 pointerId, POINTER_INPUT_TYPE *pointerType)`.
         unsafe {
             let m = GetModuleHandleW(USER32.as_ptr());
-            if m.is_null() {
-                return None;
-            }
-            GetProcAddress(m, c"GetPointerType".as_ptr().cast()).map(|p| std::mem::transmute::<_, GetPointerTypeFn>(p))
+            if m.is_null() { return None; }
+            GetProcAddress(m, c"GetPointerType".as_ptr().cast())
+                .map(|p| std::mem::transmute::<_, GetPointerTypeFn>(p))
         }
     }))?;
     let mut kind: POINTER_INPUT_TYPE = 0;
@@ -246,9 +237,7 @@ pub(crate) fn install(window: &winit::window::Window) {
 /// Subclasses `hwnd` directly (for overlays that already hold an `HWND`).
 pub(crate) fn install_hwnd(hwnd: HWND) {
     // SAFETY: the subclass holds no heap state and removes itself on `WM_NCDESTROY`.
-    unsafe {
-        SetWindowSubclass(hwnd, Some(subclass), SUBCLASS, 0);
-    }
+    unsafe { SetWindowSubclass(hwnd, Some(subclass), SUBCLASS, 0); }
 }
 
 unsafe extern "system" fn subclass(
@@ -272,22 +261,16 @@ unsafe extern "system" fn subclass(
             TABLET_SETTING_GEN.fetch_add(1, Ordering::Release);
             // SAFETY: `hwnd` is a live window on this thread; passing null invalidates the client
             // area so winit delivers a redraw to reconcile the updated tablet posture.
-            unsafe {
-                InvalidateRect(hwnd, std::ptr::null(), 0);
-            }
+            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
         } else if crate::platform::languages::is_locale_setting_change_area(area.as_deref()) {
             crate::platform::languages::notify_setting_change();
             // SAFETY: `hwnd` is a live window on this thread; passing null invalidates the client
             // area so winit delivers a redraw to reconcile the updated preferred languages.
-            unsafe {
-                InvalidateRect(hwnd, std::ptr::null(), 0);
-            }
+            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
         }
     } else if message == WM_NCDESTROY {
         // SAFETY: removes this subclass from the window being destroyed.
-        unsafe {
-            RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS);
-        }
+        unsafe { RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS); }
     }
     // SAFETY: forwards to the next procedure in this window's subclass chain.
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }

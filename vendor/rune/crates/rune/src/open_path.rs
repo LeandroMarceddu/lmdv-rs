@@ -102,7 +102,7 @@ impl crate::Tx {
     /// ```
     pub fn open_path(&mut self, path: impl AsRef<Path>) -> Result<(), OpenPathError> {
         let path = check(path.as_ref())?;
-        self.open_paths.push(PathRequest { path, action: PathAction::Open });
+        self.cold_mut().open_paths.push(PathRequest { path, action: PathAction::Open });
         Ok(())
     }
 
@@ -124,7 +124,7 @@ impl crate::Tx {
     /// ```
     pub fn reveal_path(&mut self, path: impl AsRef<Path>) -> Result<(), OpenPathError> {
         let path = check(path.as_ref())?;
-        self.open_paths.push(PathRequest { path, action: PathAction::Reveal });
+        self.cold_mut().open_paths.push(PathRequest { path, action: PathAction::Reveal });
         Ok(())
     }
 }
@@ -192,6 +192,7 @@ impl crate::runtime::HostState {
 impl crate::runtime::RuntimeCore {
     #[inline]
     pub(crate) fn open_paths(&mut self, requests: Vec<PathRequest>) {
+        if crate::compose::offscreen_dialogs_suppressed() { return; }
         self.host.open_paths(requests);
     }
 }
@@ -293,7 +294,11 @@ fn windows_shell_wide_from_units(units: &[u16]) -> Vec<u16> {
 }
 
 /// Resolves relative paths on a background worker thread without touching the UI thread.
-#[cfg(any(target_os = "macos", target_os = "windows", all(unix, not(any(target_os = "ios", target_os = "android"))),))]
+#[cfg(any(
+    target_os = "macos",
+    target_os = "windows",
+    all(unix, not(any(target_os = "ios", target_os = "android"))),
+))]
 fn resolve_path(path: &Path) -> PathBuf {
     if path.is_relative() {
         std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
@@ -382,7 +387,6 @@ fn run_windows(request: &PathRequest) -> Result<(), OpenPathError> {
 }
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn dispatch_native(request: PathRequest) -> Result<(), OpenPathError> {
     use std::sync::{OnceLock, mpsc};
     static WORKER: OnceLock<Result<mpsc::Sender<PathRequest>, String>> = OnceLock::new();
@@ -409,7 +413,6 @@ fn dispatch_native(request: PathRequest) -> Result<(), OpenPathError> {
 }
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn build_macos_file_url(path: &str, is_dir: bool) -> objc2::rc::Retained<objc2_foundation::NSURL> {
     use objc2_foundation::{NSString, NSURL};
     // `fileURLWithPath:isDirectory:` skips the synchronous `stat()` that `fileURLWithPath:` does.
@@ -419,11 +422,7 @@ fn build_macos_file_url(path: &str, is_dir: bool) -> objc2::rc::Retained<objc2_f
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
-    use objc2::{
-        class, msg_send,
-        rc::{Retained, autoreleasepool},
-        runtime::{AnyClass, AnyObject, Bool},
-    };
+    use objc2::{class, msg_send, rc::{Retained, autoreleasepool}, runtime::{AnyClass, AnyObject, Bool}};
     use objc2_foundation::{NSArray, NSError};
 
     // Resolve and stat off the main thread so the UI thread never performs filesystem I/O.
@@ -434,7 +433,10 @@ fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
     }
     .map_err(|e| OpenPathError::Failed(e.to_string()))?;
     let is_dir = meta.is_dir();
-    let path_str = resolved.to_str().ok_or_else(|| OpenPathError::Failed("path is not valid UTF-8".into()))?.to_owned();
+    let path_str = resolved
+        .to_str()
+        .ok_or_else(|| OpenPathError::Failed("path is not valid UTF-8".into()))?
+        .to_owned();
     let action = request.action;
 
     // Hop to the main queue before calling AppKit's `NSWorkspace` (`activateFileViewerSelectingURLs:`
@@ -442,52 +444,48 @@ fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
     autoreleasepool(|_| {
         // SAFETY: dispatches an Objective-C block onto NSOperationQueue.mainQueue so NSWorkspace/NSURL calls run on the main thread.
         unsafe {
-            let block = block2::RcBlock::new(move || {
-                autoreleasepool(|_| {
-                    let url = build_macos_file_url(&path_str, is_dir);
-                    let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
-                    if workspace.is_null() {
-                        eprintln!("rune: {}({path_str}): NSWorkspace unavailable", action.verb());
-                        return;
-                    }
-                    match action {
-                        PathAction::Open => {
-                            if let Some(cfg_cls) = AnyClass::get(c"NSWorkspaceOpenConfiguration") {
-                                let config: *mut AnyObject = msg_send![cfg_cls, configuration];
-                                if !config.is_null() {
-                                    let label_path = path_str.clone();
-                                    let done =
-                                        block2::RcBlock::new(move |_app: *mut AnyObject, error: *mut NSError| {
-                                            if let Some(err) = error.as_ref() {
-                                                eprintln!(
-                                                    "rune: open_path({label_path}): {}",
-                                                    err.localizedDescription()
-                                                );
-                                            }
-                                        });
-                                    let _: () = msg_send![
-                                        workspace,
-                                        openURL: &*url,
-                                        configuration: config,
-                                        completionHandler: &*done
-                                    ];
-                                    return;
-                                }
-                            }
-                            let opened: Bool = msg_send![workspace, openURL: &*url];
-                            if !opened.as_bool() {
-                                eprintln!("rune: open_path({path_str}): no app opened it");
+        let block = block2::RcBlock::new(move || {
+            autoreleasepool(|_| {
+                let url = build_macos_file_url(&path_str, is_dir);
+                let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+                if workspace.is_null() {
+                    eprintln!("rune: {}({path_str}): NSWorkspace unavailable", action.verb());
+                    return;
+                }
+                match action {
+                    PathAction::Open => {
+                        if let Some(cfg_cls) = AnyClass::get(c"NSWorkspaceOpenConfiguration") {
+                            let config: *mut AnyObject = msg_send![cfg_cls, configuration];
+                            if !config.is_null() {
+                                let label_path = path_str.clone();
+                                let done = block2::RcBlock::new(move |_app: *mut AnyObject, error: *mut NSError| {
+                                    if let Some(err) = error.as_ref() {
+                                        eprintln!("rune: open_path({label_path}): {}", err.localizedDescription());
+                                    }
+                                });
+                                let _: () = msg_send![
+                                    workspace,
+                                    openURL: &*url,
+                                    configuration: config,
+                                    completionHandler: &*done
+                                ];
+                                return;
                             }
                         }
-                        PathAction::Reveal => {
-                            let urls = NSArray::from_retained_slice(&[url]);
-                            let _: () = msg_send![workspace, activateFileViewerSelectingURLs: &*urls];
+                        let opened: Bool = msg_send![workspace, openURL: &*url];
+                        if !opened.as_bool() {
+                            eprintln!("rune: open_path({path_str}): no app opened it");
                         }
                     }
-                });
+                    PathAction::Reveal => {
+                        let urls = NSArray::from_retained_slice(&[url]);
+                        let _: () = msg_send![workspace, activateFileViewerSelectingURLs: &*urls];
+                    }
+                }
             });
-            let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
-            let _: () = msg_send![&main, addOperationWithBlock: &*block];
+        });
+        let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
+        let _: () = msg_send![&main, addOperationWithBlock: &*block];
         }
     });
     Ok(())
@@ -495,7 +493,8 @@ fn run_macos(request: PathRequest) -> Result<(), OpenPathError> {
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
 fn dispatch_native(request: PathRequest) -> Result<(), OpenPathError> {
-    crate::platform::portal::spawn(move || run_linux_portal(request)).map_err(OpenPathError::Failed)
+    crate::platform::portal::spawn(move || run_linux_portal(request))
+        .map_err(OpenPathError::Failed)
 }
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
@@ -509,25 +508,22 @@ async fn run_linux_portal(request: PathRequest) {
     let resolved = resolve_path(&request.path);
     let display = resolved.display().to_string();
 
-    let conn = crate::platform::portal::timeout(RPC_TIMEOUT, Connection::session()).await.and_then(Result::ok);
+    let conn = crate::platform::portal::timeout(RPC_TIMEOUT, Connection::session())
+        .await
+        .and_then(Result::ok);
 
     match request.action {
         PathAction::Open => {
             if let Some(conn) = conn {
                 crate::platform::portal::register_app_id(&conn).await;
                 match open_uri_portal(&conn, &resolved, "OpenFile", RPC_TIMEOUT).await {
-                    PortalStep::Done => {
-                        conn.close().await.ok();
-                        return;
-                    }
+                    PortalStep::Done => { conn.close().await.ok(); return; }
                     PortalStep::Failed(msg) => {
                         conn.close().await.ok();
                         eprintln!("rune: {verb}({display}): {msg}");
                         return;
                     }
-                    PortalStep::Fallback => {
-                        conn.close().await.ok();
-                    }
+                    PortalStep::Fallback => { conn.close().await.ok(); }
                 }
             }
             if let Err(e) = spawn_xdg_open(&resolved) {
@@ -556,18 +552,13 @@ async fn run_linux_portal(request: PathRequest) {
                 }
                 crate::platform::portal::register_app_id(&conn).await;
                 match open_uri_portal(&conn, &resolved, "OpenDirectory", RPC_TIMEOUT).await {
-                    PortalStep::Done => {
-                        conn.close().await.ok();
-                        return;
-                    }
+                    PortalStep::Done => { conn.close().await.ok(); return; }
                     PortalStep::Failed(msg) => {
                         conn.close().await.ok();
                         eprintln!("rune: {verb}({display}): {msg}");
                         return;
                     }
-                    PortalStep::Fallback => {
-                        conn.close().await.ok();
-                    }
+                    PortalStep::Fallback => { conn.close().await.ok(); }
                 }
             }
             let target = reveal_fallback_target(&resolved);
@@ -592,19 +583,20 @@ async fn open_uri_portal(
     method: &str,
     rpc_timeout: std::time::Duration,
 ) -> PortalStep {
-    use crate::platform::portal::{self, DEST, PATH, RequestError, RequestTimeouts};
     use std::collections::HashMap;
-    use zbus::{
-        Proxy,
-        zvariant::{Fd, Value},
-    };
+    use zbus::{Proxy, zvariant::{Fd, Value}};
+    use crate::platform::portal::{self, DEST, PATH, RequestError, RequestTimeouts};
 
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return PortalStep::Failed(e.to_string()),
         Err(_) => return PortalStep::Fallback,
     };
-    let proxy = match portal::timeout(rpc_timeout, Proxy::new(conn, DEST, PATH, "org.freedesktop.portal.OpenURI")).await
+    let proxy = match portal::timeout(
+        rpc_timeout,
+        Proxy::new(conn, DEST, PATH, "org.freedesktop.portal.OpenURI"),
+    )
+    .await
     {
         Some(Ok(proxy)) => proxy,
         Some(Err(e)) if portal::is_unavailable(&e) => return PortalStep::Fallback,
@@ -627,7 +619,7 @@ async fn open_uri_portal(
     .await
     {
         // Status 0 = opened, 1 = user cancelled app chooser, 2 = ended otherwise.
-        Ok((0 | 1 | 2, _)) => PortalStep::Done,
+        Ok((0..=2, _)) => PortalStep::Done,
         Ok((status, _)) => PortalStep::Failed(format!("OpenURI portal response {status}")),
         Err(RequestError::Unavailable) => PortalStep::Fallback,
         Err(RequestError::Dbus(e)) if portal::is_unavailable(&e) => PortalStep::Fallback,
@@ -683,9 +675,7 @@ fn spawn_xdg_open(path: &Path) -> Result<(), OpenPathError> {
         .spawn()
         .map_err(|e| OpenPathError::Failed(e.to_string()))?;
     // Reap the child so it does not linger as a zombie.
-    std::thread::spawn(move || {
-        child.wait().ok();
-    });
+    std::thread::spawn(move || { child.wait().ok(); });
     Ok(())
 }
 

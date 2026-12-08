@@ -58,10 +58,7 @@ fn a_press_or_blur_keeps_an_enter_from_starting_but_not_a_shown_hover_from_stayi
     assert_eq!(step(&mut s, Event::Settle { inside: true, may_enter: false, delay: DELAY, now: 0.0 }), Effects::none());
     assert_eq!(s, None);
     let mut shown = Some(Delayed::Shown);
-    assert_eq!(
-        step(&mut shown, Event::Settle { inside: true, may_enter: false, delay: DELAY, now: 0.0 }),
-        Effects::none()
-    );
+    assert_eq!(step(&mut shown, Event::Settle { inside: true, may_enter: false, delay: DELAY, now: 0.0 }), Effects::none());
     assert_eq!(shown, Some(Delayed::Shown));
 }
 
@@ -77,12 +74,7 @@ fn a_press_stops_an_enter_wait_but_not_a_leave_wait() {
 
 #[test]
 fn ending_reports_a_leave_only_to_a_hover_that_heard_the_enter() {
-    for (from, heard) in [
-        (Some(Delayed::Shown), true),
-        (Some(Delayed::LeaveDue { due: 1.0 }), true),
-        (Some(Delayed::EnterDue { due: 1.0 }), false),
-        (None, false),
-    ] {
+    for (from, heard) in [(Some(Delayed::Shown), true), (Some(Delayed::LeaveDue { due: 1.0 }), true), (Some(Delayed::EnterDue { due: 1.0 }), false), (None, false)] {
         let mut s = from;
         let effects: Vec<_> = step(&mut s, Event::Ended).into_iter().collect();
         assert_eq!(effects, if heard { vec![Effect::Report(false)] } else { vec![] }, "from {from:?}");

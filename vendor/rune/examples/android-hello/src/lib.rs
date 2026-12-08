@@ -15,7 +15,10 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { on: false, note: TextEdit::new("") }
+        Self {
+            on: false,
+            note: TextEdit::new(""),
+        }
     }
 }
 
@@ -24,8 +27,15 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(dark);
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
-    let label = text(if s.on { "Lights on" } else { "Lights off" }).font(type_::TITLE).color(t.text);
-    let knob = el().key("knob").size(22.0, 22.0).radius(11.0).fill(t.knob).absolute(if s.on { 24.0 } else { 3.0 }, 3.0);
+    let label = text(if s.on { "Lights on" } else { "Lights off" })
+        .font(type_::TITLE)
+        .color(t.text);
+    let knob = el()
+        .key("knob")
+        .size(22.0, 22.0)
+        .radius(11.0)
+        .fill(t.knob)
+        .absolute(if s.on { 24.0 } else { 3.0 }, 3.0);
     let switch = el()
         .key("switch")
         .role("switch")

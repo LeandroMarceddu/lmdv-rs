@@ -9,7 +9,7 @@ use rune::{Cx, Env, Runtime};
 use super::*;
 
 fn blocks(src: &str, hard_breaks: bool) -> Vec<Block> {
-    parse_doc_with(src, true, hard_breaks).0
+    parse_doc_with(src, Dialect { hard_breaks, ..Dialect::default() }).0
 }
 
 fn find_by_suffix<T: 'static>(rt: &Runtime<T>, suffix: &str) -> rune::ElementInfo {
@@ -135,44 +135,8 @@ fn soft_breaks_in_every_inline_context_match_hard_breaks_and_default_stays_commo
             blk,
             |b: &Block, _: &mut Cx<Block>| {
                 let style = MarkdownStyle::neutral(true);
-                let r = Renderer {
-                    s: style,
-                    highlights: Vec::new(),
-                    reveal: -1.0,
-                    streaming: false,
-                    on_link: None,
-                    on_link_secondary: None,
-                    on_link_hover: None,
-                    link_menu: true,
-                    link_look: None,
-                    link_help: None,
-                    link_ring: None,
-                    code_link: None,
-                    on_task: None,
-                    tasks_read_only: false,
-                    selectable: false,
-                    scroll_wide: false,
-                    wrap_anywhere: false,
-                    hard_breaks: true,
-                    tentative: None,
-                    highlighter: Highlighter::builtin(),
-                    sources: Rc::from([]),
-                    next_source: Cell::new(0),
-                    next_diff: Cell::new(0),
-                    tasks: Rc::from([]),
-                    next_task: Cell::new(0),
-                    current_block_key: RefCell::new("b0".into()),
-                    #[cfg(feature = "mermaid")]
-                    diagram_frame: None,
-                    code_frame: None,
-                    diff_frame: None,
-                    quote_frame: None,
-                    link_favicon: None,
-                    emoji: None,
-                    images: None,
-                    on_image: None,
-                    flow: Cell::default(),
-                };
+                let cfg = Markdown::new("").hard_breaks(true);
+                let r = test_renderer(&cfg, &style, Rc::new(Vec::new()), Rc::new(Vec::new()));
                 let blocks = std::slice::from_ref(b);
                 let dirs = bidi::Dirs::new(blocks);
                 col().w(400.0).child(r.blocks_with_dirs(blocks, None, &[BlockMap::None], &[], true, &dirs).key("md"))
@@ -192,10 +156,7 @@ fn soft_breaks_in_every_inline_context_match_hard_breaks_and_default_stays_commo
     let code_blocks = blocks("`first\nsecond`", true);
     let [Block::Para(code_span)] = code_blocks.as_slice() else { panic!() };
     assert!(!code_span.text.contains('\n'), "code span must not contain newline: {:?}", code_span.text);
-    assert_eq!(
-        blocks("```rust\nlet a = 1;\nlet b = 2;\n```", true),
-        blocks("```rust\nlet a = 1;\nlet b = 2;\n```", false)
-    );
+    assert_eq!(blocks("```rust\nlet a = 1;\nlet b = 2;\n```", true), blocks("```rust\nlet a = 1;\nlet b = 2;\n```", false));
     assert_eq!(blocks("    indented 1\n    indented 2\n", true), blocks("    indented 1\n    indented 2\n", false));
 
     // 9. Break immediately after a lifted block image is still skipped (no leading newline).
@@ -224,8 +185,7 @@ fn parse_cache_and_memo_keep_both_modes_separate_and_invalidate_on_toggle() {
         (),
         |_: &(), _: &mut Cx<()>| {
             let style = MarkdownStyle::neutral(true);
-            col()
-                .w(480.0)
+            col().w(480.0)
                 .child(Markdown::new(SRC).hard_breaks(false).render(&style).key("off"))
                 .child(Markdown::new(SRC).hard_breaks(true).render(&style).key("on"))
         },
@@ -237,23 +197,14 @@ fn parse_cache_and_memo_keep_both_modes_separate_and_invalidate_on_toggle() {
     let el_on = find_by_suffix(&both, "on/b0");
     assert_eq!(el_off.text.as_deref(), Some("Unique cache key line 1 Unique cache key line 2"));
     assert_eq!(el_on.text.as_deref(), Some("Unique cache key line 1\nUnique cache key line 2"));
-    assert!(
-        el_on.rect[3] > el_off.rect[3] * 1.5,
-        "hard_breaks(true) lays out two lines: off={:?} on={:?}",
-        el_off.rect,
-        el_on.rect
-    );
+    assert!(el_on.rect[3] > el_off.rect[3] * 1.5, "hard_breaks(true) lays out two lines: off={:?} on={:?}", el_off.rect, el_on.rect);
     CACHE.with_borrow(|c| {
-        assert!(c.peek(src, false).is_some(), "off mode cached");
-        assert!(c.peek(src, true).is_some(), "on mode cached");
+        assert!(c.peek(src, Dialect::default()).is_some(), "off mode cached");
+        assert!(c.peek(src, Dialect { hard_breaks: true, ..Dialect::default() }).is_some(), "on mode cached");
     });
 
     // Toggling hard_breaks on a live non-streaming Runtime invalidates whole-doc memo (RENDERS).
-    struct Toggle {
-        doc: String,
-        hard: bool,
-        autolink: bool,
-    }
+    struct Toggle { doc: String, hard: bool, autolink: bool }
     fn toggle_view(s: &Toggle, _: &mut Cx<Toggle>) -> El {
         col().w(480.0).child(
             Markdown::new(s.doc.clone())
@@ -274,22 +225,22 @@ fn parse_cache_and_memo_keep_both_modes_separate_and_invalidate_on_toggle() {
     let r0 = RENDERS.with(Cell::get);
     assert_eq!(find_by_suffix(&rt, "md/b0").text.as_deref(), Some("Toggle line 1 Toggle line 2"));
 
-    rt.update(|s, tx| {
-        tx.instant();
-        s.hard = true;
-    });
+    rt.update(|s, tx| { tx.instant(); s.hard = true; });
     rt.frame(1.0 / 60.0);
     assert!(RENDERS.with(Cell::get) > r0, "toggling hard_breaks must miss whole-doc memo");
     assert_eq!(find_by_suffix(&rt, "md/b0").text.as_deref(), Some("Toggle line 1\nToggle line 2"));
 
-    // autolink(false) + hard_breaks(true) takes the uncached parse path and still renders breaks.
+    // autolink(false) + hard_breaks(true) uses the cached parse path and still renders breaks.
     rt.update(|s, tx| {
         tx.instant();
         s.autolink = false;
         s.doc = "Plain\nhttps://example.com".into();
     });
     rt.frame(1.0 / 60.0);
-    assert_eq!(find_by_suffix(&rt, "md/b0").text.as_deref().map(unpadded), Some("Plain\nhttps://example.com".into()),);
+    assert_eq!(
+        find_by_suffix(&rt, "md/b0").text.as_deref().map(unpadded),
+        Some("Plain\nhttps://example.com".into()),
+    );
     assert!(rt.elements().iter().all(|e| e.role != "link"), "autolink(false) keeps URL plain");
 }
 
@@ -297,13 +248,14 @@ fn parse_cache_and_memo_keep_both_modes_separate_and_invalidate_on_toggle() {
 fn streaming_cache_reparses_same_blocks_on_append_and_fresh_parses_on_toggle() {
     // 1. Prefix-by-prefix streaming cache under hard_breaks(true) matches full streaming parse.
     let doc = "Intro **bold\nacross lines** and `code`.\n\n- item one\n  continued\n- item two\n\n> quoted\n> line\n\nlast *words\nstill open";
+    let hard = Dialect { hard_breaks: true, ..Dialect::default() };
     for end in (1..=doc.len()).filter(|&i| doc.is_char_boundary(i)) {
         let src = &doc[..end];
-        let ((blocks, sources, tasks, starts, maps), _) = stream_cached_with_meta(src, true);
-        let (want, want_sources, want_tasks, _, want_starts, want_maps) = parse_streaming_with(src, true, true);
+        let ((blocks, sources, tasks, starts, maps), _) = stream_cached_with_meta(src, hard);
+        let (want, want_sources, want_tasks, _, want_starts, want_maps) = parse_streaming_with(src, hard);
         assert_eq!(*blocks, want, "streaming hard_breaks(true) blocks for {src:?}");
         assert_eq!(
-            (&*sources, &*tasks, &*starts, &*maps),
+            (&sources[..], &tasks[..], &starts[..], &maps[..]),
             (&want_sources[..], &want_tasks[..], &want_starts[..], &want_maps[..]),
             "streaming hard_breaks(true) metadata for {src:?}"
         );
@@ -318,10 +270,7 @@ fn streaming_cache_reparses_same_blocks_on_append_and_fresh_parses_on_toggle() {
         );
         let grown = format!("{base}Tail {tag} line 2\n");
 
-        struct S {
-            src: String,
-            hard: bool,
-        }
+        struct S { src: String, hard: bool }
         let mut rt = Runtime::new(
             S { src: base, hard: hard_breaks },
             |s: &S, _: &mut Cx<S>| {
@@ -341,10 +290,7 @@ fn streaming_cache_reparses_same_blocks_on_append_and_fresh_parses_on_toggle() {
         let p0 = PARSES.get();
         let rb0 = REPARSED_BLOCKS.get();
         reset_block_builds();
-        rt.update(|s, tx| {
-            tx.instant();
-            s.src = grown.clone();
-        });
+        rt.update(|s, tx| { tx.instant(); s.src = grown.clone(); });
         rt.frame(1.0 / 60.0);
         let p1 = PARSES.get();
         let rb1 = REPARSED_BLOCKS.get();
@@ -371,12 +317,12 @@ fn streaming_cache_reparses_same_blocks_on_append_and_fresh_parses_on_toggle() {
 
     // 3. Switching hard_breaks on a live stream does a fresh full parse (never reuses prefix
     // blocks parsed under the other mode) and updates earlier settled blocks immediately.
-    struct Live {
-        src: String,
-        hard: bool,
-    }
+    struct Live { src: String, hard: bool }
     let mut live = Runtime::new(
-        Live { src: "Live para one\nline two.\n\nLive tail line 1\n".into(), hard: false },
+        Live {
+            src: "Live para one\nline two.\n\nLive tail line 1\n".into(),
+            hard: false,
+        },
         |s: &Live, _: &mut Cx<Live>| {
             col().w(480.0).child(
                 Markdown::new(s.src.clone())
@@ -409,6 +355,6 @@ fn streaming_cache_reparses_same_blocks_on_append_and_fresh_parses_on_toggle() {
     assert_eq!(find_by_suffix(&live, "md/b1").text.as_deref(), Some("Live tail line 1\nLive tail line 2"));
 
     STREAMS.with_borrow(|c| {
-        assert!(c.peek("Live para one\nline two.\n\nLive tail line 1\nLive tail line 2\n", true).is_some());
+        assert!(c.peek("Live para one\nline two.\n\nLive tail line 1\nLive tail line 2\n", Dialect { hard_breaks: true, ..Dialect::default() }).is_some());
     });
 }

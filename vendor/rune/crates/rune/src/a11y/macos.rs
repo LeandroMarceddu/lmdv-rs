@@ -25,10 +25,7 @@ impl Adapter {
             (objc2::msg_send![object, class], object.class())
         };
         if !std::ptr::eq(reported, actual) {
-            eprintln!(
-                "rune: accessibility unavailable for a window: its view is already observed ({})",
-                actual.name().to_string_lossy()
-            );
+            eprintln!("rune: accessibility unavailable for a window: its view is already observed ({})", actual.name().to_string_lossy());
             return None;
         }
         let _display_options = DisplayOptions::watch(activation.0.clone());
@@ -39,15 +36,11 @@ impl Adapter {
     }
 
     pub(super) fn update(&mut self, update: accesskit::TreeUpdate) {
-        if let Some(events) = self.adapter.update_if_active(|| update) {
-            events.raise();
-        }
+        if let Some(events) = self.adapter.update_if_active(|| update) { events.raise(); }
     }
 
     pub(super) fn focus(&mut self, focused: bool) {
-        if let Some(events) = self.adapter.update_view_focus_state(focused) {
-            events.raise();
-        }
+        if let Some(events) = self.adapter.update_view_focus_state(focused) { events.raise(); }
     }
 }
 
@@ -69,8 +62,7 @@ impl DisplayOptions {
             let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
             let center: Option<objc2::rc::Retained<AnyObject>> = msg_send![workspace, notificationCenter];
             let Some(center) = center else { return DisplayOptions { center: None, token: None } };
-            let name =
-                objc2_foundation::NSString::from_str("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
+            let name = objc2_foundation::NSString::from_str("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification");
             let token: Option<objc2::rc::Retained<AnyObject>> = msg_send![&*center, addObserverForName: &*name,
                 object: std::ptr::null::<AnyObject>(), queue: std::ptr::null::<AnyObject>(), usingBlock: &*block];
             DisplayOptions { center: Some(center), token }
@@ -82,9 +74,7 @@ impl Drop for DisplayOptions {
     fn drop(&mut self) {
         if let (Some(center), Some(token)) = (&self.center, &self.token) {
             // SAFETY: the token came from this center's addObserverForName.
-            unsafe {
-                let _: () = objc2::msg_send![&**center, removeObserver: &**token];
-            }
+            unsafe { let _: () = objc2::msg_send![&**center, removeObserver: &**token]; }
         }
     }
 }

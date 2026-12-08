@@ -2,10 +2,10 @@
 //! each frame. One analytic growth-spring progress interpolates source to live destination,
 //! so the copy joins the bubble without a second spring lagging behind scroll follow.
 
-use crate::Tx;
+use rune_motion::{Animated, PropClass, Rect};
 use crate::growth::GROWTH;
 use crate::render::Instance;
-use rune_motion::{Animated, PropClass, Rect};
+use crate::Tx;
 
 impl Tx {
     /// Fly the visible text of an existing keyed field to a newly mounted keyed text node.
@@ -14,7 +14,7 @@ impl Tx {
     /// path such as `"msg-42/body"`: the `body` text whose nearest keyed ancestor is `msg-42`,
     /// so every row can reuse the same local keys.
     pub fn fly_text(&mut self, source: impl Into<String>, destination: impl Into<String>) {
-        self.text_flights.push((source.into(), destination.into()));
+        self.cold_mut().text_flights.push((source.into(), destination.into()));
     }
 
     /// Launch an element that mounts in this commit from where another element's text shows,
@@ -26,7 +26,15 @@ impl Tx {
     /// work as in [`Tx::fly_text`]. Under Reduce Motion, or when the destination was already
     /// mounted, it does nothing.
     pub fn launch(&mut self, source: impl Into<String>, destination: impl Into<String>) {
-        self.launches.push((source.into(), destination.into()));
+        self.cold_mut().launches.push((source.into(), destination.into(), None));
+    }
+
+    /// Like [`Self::launch`], and holds `gate` at `0.0` while this launch is waiting or airborne,
+    /// releasing `gate` back to `1.0` on the exact frame the last launch sharing it lands (or
+    /// misses under Reduce Motion). Lets captions such as `Pending` stay invisible while a bubble
+    /// flies through their band and fade in cleanly the moment it settles — with zero timers.
+    pub fn launch_gated(&mut self, source: impl Into<String>, destination: impl Into<String>, gate: crate::Live<f32>) {
+        self.cold_mut().launches.push((source.into(), destination.into(), Some(gate)));
     }
 
     /// The `El::matched` flights this change starts draw outside every clip until they land, as
@@ -34,7 +42,7 @@ impl Tx {
     /// move between parts of the window that clip them, as tabs moving from a titlebar's strip
     /// into a sidebar that opens as they land, where a clip would hide them for most of the way.
     pub fn unclipped_flights(&mut self) {
-        self.unclipped_flights = true;
+        self.cold_mut().unclipped_flights = true;
     }
 }
 
@@ -55,52 +63,25 @@ pub(crate) struct TextFlight {
 }
 
 impl TextFlight {
-    pub fn new(
-        source_key: String,
-        target_key: String,
-        source: Rect,
-        source_clip: [f32; 4],
-        glyphs: Vec<Instance>,
-        scale: f32,
-        now: f64,
-    ) -> Self {
+    pub fn new(source_key: String, target_key: String, source: Rect, source_clip: [f32; 4], glyphs: Vec<Instance>, scale: f32, now: f64) -> Self {
         let mut progress = Animated::new(0.0).with_class(PropClass::Opacity);
         progress.animate_to(1.0, GROWTH, now);
-        Self {
-            source_key,
-            target_key,
-            source,
-            source_clip,
-            glyphs,
-            scale,
-            destination: source,
-            progress,
-            born: now,
-            presented: source,
-            clip: source_clip,
-            source_alpha: 1.0,
-            target_alpha: 0.0,
-        }
+        Self { source_key, target_key, source, source_clip, glyphs, scale,
+            destination: source, progress, born: now, presented: source,
+            clip: source_clip, source_alpha: 1.0, target_alpha: 0.0 }
     }
 
     pub fn progress(&self, now: f64, reduced: bool) -> f32 {
-        if reduced {
-            ((now - self.born) / 0.15).clamp(0.0, 1.0) as f32
-        } else {
-            self.progress.sample(now).clamp(0.0, 1.0)
-        }
+        if reduced { ((now - self.born) / 0.15).clamp(0.0, 1.0) as f32 }
+        else { self.progress.sample(now).clamp(0.0, 1.0) }
     }
 
     pub fn measure(&mut self, target: Rect, now: f64, reduced: bool) -> bool {
         self.destination = target;
         let p = if reduced { 1.0 } else { self.progress(now, false) };
         let from = self.source;
-        self.presented = Rect::new(
-            from.x + (target.x - from.x) * p,
-            from.y + (target.y - from.y) * p,
-            from.w + (target.w - from.w) * p,
-            from.h + (target.h - from.h) * p,
-        );
+        self.presented = Rect::new(from.x + (target.x - from.x) * p, from.y + (target.y - from.y) * p,
+            from.w + (target.w - from.w) * p, from.h + (target.h - from.h) * p);
         if reduced { self.progress(now, true) >= 1.0 } else { self.progress.is_settled(now) }
     }
 
@@ -116,15 +97,11 @@ impl TextFlight {
 
     pub fn alphas(&self, target: Rect, now: f64, reduced: bool) -> (f32, f32) {
         let p = self.progress(now, reduced);
-        if reduced {
-            return (1.0 - p, p);
-        }
+        if reduced { return (1.0 - p, p); }
         let rewrap = (target.h - self.source.h).abs() > 2.0;
         let (out, end) = if rewrap { (0.25, 0.4) } else { (0.4, 0.5) };
-        (
-            (1.0 - p / out).clamp(0.0, 1.0),
-            if rewrap { ((p - 0.1) / (end - 0.1)).clamp(0.0, 1.0) } else { (p / end).clamp(0.0, 1.0) },
-        )
+        ((1.0 - p / out).clamp(0.0, 1.0),
+            if rewrap { ((p - 0.1) / (end - 0.1)).clamp(0.0, 1.0) } else { (p / end).clamp(0.0, 1.0) })
     }
 }
 
@@ -133,9 +110,7 @@ impl TextFlight {
 /// skipped), so repeated row-local keys can be told apart.
 pub(crate) fn selects(selector: &str, path: &str, key: Option<&str>) -> bool {
     let Some(key) = key else { return false };
-    if selector == key {
-        return true;
-    }
+    if selector == key { return true; }
     let Some(scope) = selector.strip_suffix(key).and_then(|s| s.strip_suffix('/')) else { return false };
     let Some((above, own)) = path.rsplit_once('/') else { return false };
     crate::runtime::element_path::segment_matches_key(own, key)
@@ -145,24 +120,14 @@ pub(crate) fn selects(selector: &str, path: &str, key: Option<&str>) -> bool {
 /// Whether `selector` names a highlight keyed `key` in the text at `path`: [`selects`] for
 /// `{path}/{key}`, without building it.
 pub(crate) fn selects_under(selector: &str, path: &str, key: &str) -> bool {
-    if selector == key {
-        return true;
-    }
+    if selector == key { return true; }
     let Some(scope) = selector.strip_suffix(key).and_then(|s| s.strip_suffix('/')) else { return false };
     crate::runtime::element_path::keyed_suffix_matches(path, scope)
 }
 
 /// Transform glyph geometry without changing its atlas footprint. Clip edges share the same
 /// transform; a soft inset handles lines that were only partly visible in the source editor.
-pub(crate) fn transformed(
-    mut q: Instance,
-    from: Rect,
-    to: Rect,
-    scale: f32,
-    alpha: f32,
-    clip: [f32; 4],
-    fade: [f32; 4],
-) -> Instance {
+pub(crate) fn transformed(mut q: Instance, from: Rect, to: Rect, scale: f32, alpha: f32, clip: [f32; 4], fade: [f32; 4]) -> Instance {
     let zoom = to.w / from.w.max(0.01);
     let map = |v: f32, from: f32, to: f32| (to + (v / scale - from) * zoom) * scale;
     if q.kind() == Some(crate::render::Kind::Glyph) && q.radii[3] > 0.0 {
@@ -189,15 +154,8 @@ mod tests {
     use super::*;
 
     fn flight() -> TextFlight {
-        TextFlight::new(
-            "source".into(),
-            "target".into(),
-            Rect::new(40.0, 400.0, 500.0, 40.0),
-            [40.0, 400.0, 540.0, 440.0],
-            Vec::new(),
-            2.0,
-            0.0,
-        )
+        TextFlight::new("source".into(), "target".into(), Rect::new(40.0, 400.0, 500.0, 40.0),
+            [40.0, 400.0, 540.0, 440.0], Vec::new(), 2.0, 0.0)
     }
 
     #[test]
@@ -222,9 +180,7 @@ mod tests {
         fast.measure(target, 0.0, false);
         for i in 1..=30 {
             slow.measure(target, i as f64 / 30.0, false);
-            for j in (i * 4 - 3)..=i * 4 {
-                fast.measure(target, j as f64 / 120.0, false);
-            }
+            for j in (i * 4 - 3)..=i * 4 { fast.measure(target, j as f64 / 120.0, false); }
             assert_eq!(slow.presented, fast.presented);
         }
         let mut f = flight();

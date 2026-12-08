@@ -8,7 +8,7 @@
 //! text as given, whatever folding changed in length.
 //!
 //! The decomposition is `icu_normalizer`'s NFD, which Parley already links; the rest is the few
-//! tables below. No other data. [`markdown::Case::Folded`](crate::markdown::Case::Folded) finds
+//! tables below. No other data. `Case::Folded` finds
 //! the same way in rendered Markdown.
 
 use std::ops::Range;
@@ -85,9 +85,7 @@ impl Folder {
             self.push(&mut out, c, strip);
             // A half-width voiced mark joined the kana before it: that kana's folding now ends
             // where the next character starts.
-            if out.len() == before {
-                continue;
-            }
+            if out.len() == before { continue; }
             map.resize(before, usize::MAX);
             map.push(at);
         }
@@ -176,11 +174,11 @@ fn halfwidth_kana(c: char) -> char {
 fn voice(before: Option<char>, mark: char) -> Option<char> {
     let before = before? as u32;
     let voiced = match (mark as u32, before) {
-        (0xFF9E, 0x30A6) => 0x30F4,                                            // ウ゛ = ヴ
-        (0xFF9E, 0x30AB..=0x30C1) if before % 2 == 1 => before + 1,            // カ..チ: ガ..ヂ
-        (0xFF9E, 0x30C4 | 0x30C6 | 0x30C8) => before + 1,                      // ツテト: ヅデド
-        (0xFF9E, 0x30CF..=0x30DB) if (before - 0x30CF) % 3 == 0 => before + 1, // ハ..ホ: バ..ボ
-        (0xFF9F, 0x30CF..=0x30DB) if (before - 0x30CF) % 3 == 0 => before + 2, // ハ..ホ: パ..ポ
+        (0xFF9E, 0x30A6) => 0x30F4, // ウ゛ = ヴ
+        (0xFF9E, 0x30AB..=0x30C1) if before % 2 == 1 => before + 1, // カ..チ: ガ..ヂ
+        (0xFF9E, 0x30C4 | 0x30C6 | 0x30C8) => before + 1, // ツテト: ヅデド
+        (0xFF9E, 0x30CF..=0x30DB) if (before - 0x30CF).is_multiple_of(3) => before + 1, // ハ..ホ: バ..ボ
+        (0xFF9F, 0x30CF..=0x30DB) if (before - 0x30CF).is_multiple_of(3) => before + 2, // ハ..ホ: パ..ポ
         _ => return None,
     };
     char::from_u32(voiced)

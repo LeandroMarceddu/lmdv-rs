@@ -8,15 +8,36 @@ use super::*;
 #[test]
 fn latch_state_first_reason_wins_and_emits_wake_once() {
     let mut state = LatchState::Armed;
-    let first = step(&mut state, LatchEvent::DeviceLost { destroyed: false, message: "VK_ERROR_DEVICE_LOST".into() });
+    let first = step(
+        &mut state,
+        LatchEvent::DeviceLost {
+            destroyed: false,
+            message: "VK_ERROR_DEVICE_LOST".into(),
+        },
+    );
     assert_eq!(first.into_iter().collect::<Vec<_>>(), vec![LatchEffect::Wake]);
-    assert_eq!(state, LatchState::Failed { kind: GpuFailureKind::DeviceLost, message: "VK_ERROR_DEVICE_LOST".into() });
+    assert_eq!(
+        state,
+        LatchState::Failed {
+            kind: GpuFailureKind::DeviceLost,
+            message: "VK_ERROR_DEVICE_LOST".into(),
+        }
+    );
 
     // Subsequent errors, detach, or rearm never overwrite the first reason or fire Wake again.
     for ev in [
-        LatchEvent::Failure { kind: GpuFailureKind::UncapturedError, message: "cascading validation error".into() },
-        LatchEvent::Failure { kind: GpuFailureKind::SurfaceFailed, message: "surface unconfigured".into() },
-        LatchEvent::DeviceLost { destroyed: true, message: "drop destroyed".into() },
+        LatchEvent::Failure {
+            kind: GpuFailureKind::UncapturedError,
+            message: "cascading validation error".into(),
+        },
+        LatchEvent::Failure {
+            kind: GpuFailureKind::SurfaceFailed,
+            message: "surface unconfigured".into(),
+        },
+        LatchEvent::DeviceLost {
+            destroyed: true,
+            message: "drop destroyed".into(),
+        },
         LatchEvent::Detach,
         LatchEvent::Rearm,
     ] {
@@ -24,7 +45,10 @@ fn latch_state_first_reason_wins_and_emits_wake_once() {
         assert!(eff.is_empty(), "terminal state must emit zero further effects");
         assert_eq!(
             state,
-            LatchState::Failed { kind: GpuFailureKind::DeviceLost, message: "VK_ERROR_DEVICE_LOST".into() }
+            LatchState::Failed {
+                kind: GpuFailureKind::DeviceLost,
+                message: "VK_ERROR_DEVICE_LOST".into(),
+            }
         );
     }
 }
@@ -36,7 +60,16 @@ fn detached_ignores_drop_destroyed_and_rearms_cleanly_while_still_latching_real_
     assert_eq!(state, LatchState::Detached);
 
     // Intentional clean GPU drop fires Destroyed: ignored while Detached.
-    assert!(step(&mut state, LatchEvent::DeviceLost { destroyed: true, message: "device dropped".into() },).is_empty());
+    assert!(
+        step(
+            &mut state,
+            LatchEvent::DeviceLost {
+                destroyed: true,
+                message: "device dropped".into(),
+            },
+        )
+        .is_empty()
+    );
     assert_eq!(state, LatchState::Detached);
 
     // Fresh device attaches: re-armed.
@@ -44,13 +77,25 @@ fn detached_ignores_drop_destroyed_and_rearms_cleanly_while_still_latching_real_
     assert_eq!(state, LatchState::Armed);
 
     // While Armed, Destroyed DOES latch (explicit external device.destroy()).
-    let eff = step(&mut state, LatchEvent::DeviceLost { destroyed: true, message: "explicit destroy".into() });
+    let eff = step(
+        &mut state,
+        LatchEvent::DeviceLost {
+            destroyed: true,
+            message: "explicit destroy".into(),
+        },
+    );
     assert_eq!(eff.into_iter().collect::<Vec<_>>(), vec![LatchEffect::Wake]);
     assert!(matches!(state, LatchState::Failed { kind: GpuFailureKind::DeviceLost, .. }));
 
     // While Detached, a real non-Destroyed loss or failure still latches.
     let mut detached = LatchState::Detached;
-    let eff = step(&mut detached, LatchEvent::DeviceLost { destroyed: false, message: "driver reset".into() });
+    let eff = step(
+        &mut detached,
+        LatchEvent::DeviceLost {
+            destroyed: false,
+            message: "driver reset".into(),
+        },
+    );
     assert_eq!(eff.into_iter().collect::<Vec<_>>(), vec![LatchEffect::Wake]);
     assert!(matches!(detached, LatchState::Failed { kind: GpuFailureKind::DeviceLost, .. }));
 }
@@ -65,7 +110,13 @@ fn all_failure_kinds_latch_and_bound_utf8_reason_length() {
         GpuFailureKind::SurfaceFailed,
     ] {
         let mut state = LatchState::Armed;
-        let eff = step(&mut state, LatchEvent::Failure { kind, message: String::new() });
+        let eff = step(
+            &mut state,
+            LatchEvent::Failure {
+                kind,
+                message: String::new(),
+            },
+        );
         assert_eq!(eff.into_iter().collect::<Vec<_>>(), vec![LatchEffect::Wake]);
         match state {
             LatchState::Failed { kind: got_kind, message } => {
@@ -122,6 +173,58 @@ fn gpu_loss_latch_fast_path_and_one_shot_wake() {
 }
 
 #[test]
+fn wake_id_and_guard_unregister_hooks_and_trip_drains_remaining_hooks() {
+    let latch = GpuLossLatch::new();
+    let removed_calls = Arc::new(AtomicUsize::new(0));
+    let guard_calls = Arc::new(AtomicUsize::new(0));
+    let live_calls = Arc::new(AtomicUsize::new(0));
+
+    let r = Arc::clone(&removed_calls);
+    let id = latch.add_wake(Arc::new(move |_| { r.fetch_add(1, Ordering::SeqCst); }));
+    let g = Arc::clone(&guard_calls);
+    let guard = latch.add_wake_guard(Arc::new(move |_| { g.fetch_add(1, Ordering::SeqCst); }));
+    let l = Arc::clone(&live_calls);
+    let _live_guard = latch.add_wake_guard(Arc::new(move |_| { l.fetch_add(1, Ordering::SeqCst); }));
+    assert_eq!(latch.wake_count(), 3);
+
+    assert!(latch.remove_wake(id));
+    assert!(!latch.remove_wake(id), "second remove_wake for the same id is a no-op");
+    assert_eq!(latch.wake_count(), 2);
+
+    drop(guard);
+    assert_eq!(latch.wake_count(), 1);
+
+    assert!(latch.record_device_lost(false, "device gone"));
+    assert_eq!(removed_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(guard_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(live_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(latch.wake_count(), 0, "tripping the latch drains one-shot hooks");
+
+    // Registering after failure fires immediately once and stores nothing.
+    let late_calls = Arc::new(AtomicUsize::new(0));
+    let late = Arc::clone(&late_calls);
+    let _late_guard = latch.add_wake_guard(Arc::new(move |reason| {
+        assert_eq!(reason, "device gone");
+        late.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert_eq!(late_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(latch.wake_count(), 0);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn app_gpu_loss_policy_terminal_does_not_leak_shared_core_cycle() {
+    fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El { crate::el() }
+    let app = crate::App::new(crate::AppSpec::new("cycle-check", (80.0, 40.0), || (), view))
+        .gpu_loss_policy(GpuLossPolicy::Terminal);
+    let weak_core = Arc::downgrade(&app.shared.core);
+    let weak_latch = Arc::downgrade(app.gpu_loss_latch.as_ref().expect("terminal latch"));
+    drop(app);
+    assert!(weak_core.upgrade().is_none(), "SharedCore must drop with no latch reference cycle");
+    assert!(weak_latch.upgrade().is_none(), "GpuLossLatch must drop once App and SharedCore drop");
+}
+
+#[test]
 fn web_terminal_policy_keeps_page_alive_without_cpu_fallback_or_webgl_restore() {
     use crate::frame::host_step::Gate;
     use crate::platform::web_math::{
@@ -141,10 +244,7 @@ fn web_terminal_policy_keeps_page_alive_without_cpu_fallback_or_webgl_restore() 
             }
         }
     }
-    assert!(
-        !webgl_prevent_default(GpuLossPolicy::Terminal),
-        "Terminal must omit event.preventDefault() on webglcontextlost"
-    );
+    assert!(!webgl_prevent_default(GpuLossPolicy::Terminal), "Terminal must omit event.preventDefault() on webglcontextlost");
     assert!(webgl_prevent_default(GpuLossPolicy::Recover), "Recover keeps event.preventDefault() on webglcontextlost");
     assert!(matches!(web_frame_gate(false, WebDrawKind::TerminalFailed, false), Gate::Skip));
     assert!(matches!(web_frame_gate(false, WebDrawKind::TerminalFailed, true), Gate::Skip));
@@ -190,3 +290,4 @@ fn frame_teardown_state_defers_teardown_until_surface_texture_is_released() {
     assert!(!should_present_after_submit(false, true), "Terminal must not present after validation latch");
     assert!(!should_present_after_submit(true, true));
 }
+

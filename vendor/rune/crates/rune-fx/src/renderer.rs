@@ -2,9 +2,9 @@
 //! instances, one of motion poses. `prepare` uploads and culls; `draw_layer` / `draw_all` encode
 //! into the caller's render pass (target must not be the backdrop texture).
 
+use crate::*;
 use crate::binds::BindSet;
 use crate::pipes::{Passes, Pipes, blend_index};
-use crate::*;
 use wgpu::util::DeviceExt;
 
 #[path = "renderer_prepare.rs"]
@@ -97,6 +97,19 @@ pub(crate) fn alloc_blur_weight(weights: &mut Vec<u32>, frac: f32) -> Option<(us
     Some((slot, true))
 }
 
+/// The load op for blur pyramid attachment `attachment` (bit 0.. down mips, 16.. up mips):
+/// cleared at its first pass of a frame, so a tiled GPU never reads back a stale level, and
+/// loaded after, so a frame that blurs several layers before drawing them keeps the regions
+/// earlier ones wrote. Each pass is scissored to its layer, and reads only that region.
+pub(crate) fn blur_load(cleared: &mut u32, attachment: u32) -> wgpu::LoadOp<wgpu::Color> {
+    let bit = 1 << attachment;
+    if *cleared & bit != 0 {
+        return wgpu::LoadOp::Load;
+    }
+    *cleared |= bit;
+    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+}
+
 /// Group 1's resources: backdrop, source and blurred backdrop views, and the backdrop encoding.
 pub(crate) type Fx1Key = ([wgpu::TextureView; 3], usize);
 
@@ -128,14 +141,7 @@ pub(crate) fn fx1(
 }
 
 /// A blur pass's inputs; the uniform slot is a dynamic offset.
-fn blur_bind(
-    device: &wgpu::Device,
-    bgl: &wgpu::BindGroupLayout,
-    src: &wgpu::TextureView,
-    fine: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-    uniforms: &wgpu::Buffer,
-) -> wgpu::BindGroup {
+fn blur_bind(device: &wgpu::Device, bgl: &wgpu::BindGroupLayout, src: &wgpu::TextureView, fine: &wgpu::TextureView, sampler: &wgpu::Sampler, uniforms: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("fx blur"),
         layout: bgl,
@@ -143,27 +149,13 @@ fn blur_bind(
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(fine) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: uniforms,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(16),
-                }),
-            },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: uniforms, offset: 0, size: wgpu::BufferSize::new(16) }) },
         ],
     })
 }
 
 impl BlurPyramid {
-    fn new(
-        device: &wgpu::Device,
-        viewport: [u32; 2],
-        bgl: &wgpu::BindGroupLayout,
-        dummy: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
-        uniforms: &wgpu::Buffer,
-    ) -> BlurPyramid {
+    fn new(device: &wgpu::Device, viewport: [u32; 2], bgl: &wgpu::BindGroupLayout, dummy: &wgpu::TextureView, sampler: &wgpu::Sampler, uniforms: &wgpu::Buffer) -> BlurPyramid {
         let size = [viewport[0].div_ceil(2).max(1), viewport[1].div_ceil(2).max(1)];
         let mips = BLUR_MIPS.min(32 - size[0].max(size[1]).leading_zeros());
         let make = |label| {
@@ -178,13 +170,7 @@ impl BlurPyramid {
                 view_formats: &[],
             });
             (0..mips)
-                .map(|m| {
-                    t.create_view(&wgpu::TextureViewDescriptor {
-                        base_mip_level: m,
-                        mip_level_count: Some(1),
-                        ..Default::default()
-                    })
-                })
+                .map(|m| t.create_view(&wgpu::TextureViewDescriptor { base_mip_level: m, mip_level_count: Some(1), ..Default::default() }))
                 .collect::<Vec<_>>()
         };
         let down = make("fx blur down");
@@ -193,9 +179,7 @@ impl BlurPyramid {
         let bind = |src, fine| blur_bind(device, bgl, src, fine, sampler, uniforms);
         let m = down.len();
         let down_binds = (1..m).map(|k| bind(&down[k - 1], dummy)).collect();
-        let up_binds = (0..m - 1)
-            .map(|k| (bind(&down[k + 1], &down[k]), (k + 2 < m).then(|| bind(&up[k + 1], &down[k]))))
-            .collect();
+        let up_binds = (0..m - 1).map(|k| (bind(&down[k + 1], &down[k]), (k + 2 < m).then(|| bind(&up[k + 1], &down[k])))).collect();
         BlurPyramid { size: viewport, down, up, result, down_binds, up_binds }
     }
 }
@@ -223,7 +207,10 @@ pub struct FxRenderer {
     /// The mask pyramid's downsampler, built by the first `build_mips`.
     mip: Passes<1>,
     mip_bgl: wgpu::BindGroupLayout,
+    /// Made by a frame with a frosted layer, freed by the next frame without one.
     blur: Option<BlurPyramid>,
+    /// Pyramid attachments already cleared this frame (`blur_load`).
+    blur_cleared: u32,
     /// The backdrop blur's down and up passes, built by the first frame with a frosted layer.
     blur_passes: Passes<2>,
     blur_bgl: wgpu::BindGroupLayout,
@@ -232,7 +219,9 @@ pub struct FxRenderer {
     blur_weights: Vec<u32>,
     viewport: [u32; 2],
     opts: FxOptions,
+    pipeline_cache: Option<wgpu::PipelineCache>,
     sims: Option<crate::sim::Sims>,
+    sims_compiled: usize,
     /// Upload staging, made by the first `prepare`, and the globals it last wrote.
     staging: Option<(rune_staging::Staging, Globals)>,
     /// Packed explicit scroll-fade stops (`rune::Runtime::fade_stops`) uploaded into `backdrop_encoding.zw`.
@@ -268,6 +257,25 @@ impl FxRenderer {
     /// Panics if the device allows fewer storage buffers per shader stage than rune-fx binds (as on
     /// WebGL2). Check `FxRenderer::supported` first on devices that may lack them.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, opts: FxOptions) -> FxRenderer {
+        Self::with_pipeline_cache(device, format, opts, None)
+    }
+
+    /// Like [`Self::new`], passing an optional `wgpu::PipelineCache` to lazily compiled effect,
+    /// mask-pyramid, backdrop-blur, and fire-simulation pipelines on `device`.
+    ///
+    /// Passing `None` behaves identically to [`Self::new`]. Pass `None` when `device` was created
+    /// without `wgpu::Features::PIPELINE_CACHE`.
+    ///
+    /// When sharing a host-managed persistent cache (such as `rune::compose::Frame::pipeline_cache`
+    /// or `rune::render::Gpu::pipeline_cache`), compare [`Self::compiled_pipeline_count`] across
+    /// frames and notify/flush the host cache whenever the count grows.
+    pub fn with_pipeline_cache(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        opts: FxOptions,
+        pipeline_cache: Option<&wgpu::PipelineCache>,
+    ) -> FxRenderer {
+        let pipeline_cache = pipeline_cache.cloned();
         let allowed = device.limits().max_storage_buffers_per_shader_stage;
         if allowed < crate::support::FRAGMENT_STORAGE_BUFFERS {
             panic!("{}", FxUnsupported::StorageBuffers { needed: crate::support::FRAGMENT_STORAGE_BUFFERS, allowed });
@@ -308,15 +316,7 @@ impl FxRenderer {
                 entry(1, fr, tex),
                 entry(2, fr, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
                 entry(3, fr, tex),
-                entry(
-                    4,
-                    fr,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                ),
+                entry(4, fr, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(16) }),
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -331,7 +331,7 @@ impl FxRenderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             })
         });
-        let pipes = Pipes::new(device, layout, format);
+        let pipes = Pipes::new(device, layout, format, pipeline_cache.clone());
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -364,18 +364,14 @@ impl FxRenderer {
         // Mask pyramid downsampler (Rgba16Float levels).
         let mip_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx mip"),
-            entries: &[
-                entry(0, fr, tex),
-                entry(1, fr, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-            ],
+            entries: &[entry(0, fr, tex), entry(1, fr, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))],
         });
         let mip_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx mip"),
             bind_group_layouts: &[Some(&mip_bgl)],
             immediate_size: 0,
         });
-        let mip =
-            Passes::new(device, mip_layout, "fx mip", include_str!("shaders/mip.wgsl"), ["fs"], MaskPyramid::FORMAT);
+        let mip = Passes::new(device, mip_layout, "fx mip", include_str!("shaders/mip.wgsl"), ["fs"], MaskPyramid::FORMAT, pipeline_cache.clone());
 
         // Backdrop blur pyramid (frosted glass).
         let blur_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -384,15 +380,7 @@ impl FxRenderer {
                 entry(0, fr, tex),
                 entry(1, fr, tex),
                 entry(2, fr, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-                entry(
-                    3,
-                    fr,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(16),
-                    },
-                ),
+                entry(3, fr, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: wgpu::BufferSize::new(16) }),
             ],
         });
         let blur_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -400,14 +388,7 @@ impl FxRenderer {
             bind_group_layouts: &[Some(&blur_bgl)],
             immediate_size: 0,
         });
-        let blur_passes = Passes::new(
-            device,
-            blur_layout,
-            "fx blur",
-            include_str!("shaders/blur.wgsl"),
-            ["fs_down", "fs_up"],
-            wgpu::TextureFormat::Rgba16Float,
-        );
+        let blur_passes = Passes::new(device, blur_layout, "fx blur", include_str!("shaders/blur.wgsl"), ["fs_down", "fs_up"], wgpu::TextureFormat::Rgba16Float, pipeline_cache.clone());
         let blur_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx blur params"),
             size: (BLUR_SLOTS * 256) as u64,
@@ -442,17 +423,34 @@ impl FxRenderer {
             mip,
             mip_bgl,
             blur: None,
+            blur_cleared: 0,
             blur_passes,
             blur_bgl,
             blur_uniforms,
             blur_weights: Vec::new(),
             viewport: [0, 0],
             opts,
+            pipeline_cache,
             sims: None,
+            sims_compiled: 0,
             staging: None,
             fade_stops: [0.0; 2],
             uploaded_fade_stops: [0.0; 2],
         }
+    }
+
+    /// The optional `wgpu::PipelineCache` passed to [`Self::with_pipeline_cache`], if any.
+    pub fn pipeline_cache(&self) -> Option<&wgpu::PipelineCache> {
+        self.pipeline_cache.as_ref()
+    }
+
+    /// Monotonic count of pipelines built by this renderer across effect families, mask-pyramid
+    /// passes, backdrop-blur passes, and fire-simulation compute shaders.
+    ///
+    /// Compare across frames to detect lazy pipeline compilation and mark or flush a shared
+    /// `wgpu::PipelineCache`.
+    pub fn compiled_pipeline_count(&self) -> usize {
+        self.pipes.built() + self.mip.built() + self.blur_passes.built() + self.sims_compiled
     }
 
     /// Lets this renderer draw into targets of another format too, so one renderer serves a
@@ -469,6 +467,18 @@ impl FxRenderer {
         self.pipes.warm_all();
         self.mip.get();
         self.blur_passes.get();
+    }
+
+    /// Whether the backdrop blur pyramid is allocated. For tests.
+    #[doc(hidden)]
+    pub fn has_blur_pyramid(&self) -> bool {
+        self.blur.is_some()
+    }
+
+    /// The upload staging's counters; `None` before the first `prepare`. For tests.
+    #[doc(hidden)]
+    pub fn upload_stats(&self) -> Option<rune_staging::Stats> {
+        self.staging.as_ref().map(|(s, _)| s.stats())
     }
 
     /// How many effect pipelines are built so far, across formats. For tests.
@@ -503,7 +513,10 @@ impl FxRenderer {
     /// Off by default; when on, call `simulate` every frame after `prepare` and before drawing.
     pub fn set_fire_sim(&mut self, device: &wgpu::Device, on: bool) {
         match (on, self.sims.is_some()) {
-            (true, false) => self.sims = Some(crate::sim::Sims::new(device)),
+            (true, false) => {
+                self.sims = Some(crate::sim::Sims::new(device, self.pipeline_cache.as_ref()));
+                self.sims_compiled += crate::sim::PIPELINE_COUNT;
+            }
             (false, true) => self.sims = None,
             _ => {}
         }
@@ -517,12 +530,7 @@ impl FxRenderer {
     /// Record this frame's fire simulation steps (fixed 1/60 s steps) as one compute pass. Call
     /// after `prepare`, outside any render pass, before drawing the fire layers. Returns false and
     /// records nothing when no step is due.
-    pub fn simulate(
-        &mut self,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
-    ) -> bool {
+    pub fn simulate(&mut self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>) -> bool {
         self.sims.as_mut().is_some_and(|s| s.record(self.staging.as_ref().map(|(s, _)| s), queue, encoder, timestamps))
     }
 
@@ -543,13 +551,7 @@ impl FxRenderer {
     /// the frame target, `rune::render::EffectSite::origin` inside an isolated layer. Effects are
     /// shaded in window coordinates; the viewport is shifted so they land in that target, so they
     /// take the layer's opacity, blur and clip when it composites. Resets the viewport after.
-    pub fn draw_layer_in(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        format: wgpu::TextureFormat,
-        origin: [f32; 2],
-        layer: usize,
-    ) {
+    pub fn draw_layer_in(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, origin: [f32; 2], layer: usize) {
         let Some(Some(p)) = self.prepared.get(layer) else { return };
         let target = self.pipes.target(format).expect("FxRenderer::add_format first");
         let shifted = origin != [0.0; 2];
@@ -580,20 +582,14 @@ impl FxRenderer {
     /// a frame backdrop, the default expects `EffectSite::backdrop` in the pass's own format.
     pub fn set_layer_backdrop(&mut self, device: &wgpu::Device, backdrop: &wgpu::TextureView, layer: usize) {
         let Some(Some(p)) = self.prepared.get(layer).copied() else { return };
-        if !p.needs_backdrop {
-            return;
-        }
-        let blurred = if p.blur_px > 0.0 { self.blur.as_ref().map_or(&self.dummy, |b| &b.result) } else { &self.dummy };
+        if !p.needs_backdrop { return; }
+        let blurred = if p.blur_px > 0.0 {
+            self.blur.as_ref().map_or(&self.dummy, |b| &b.result)
+        } else {
+            &self.dummy
+        };
         let enc = 2 | usize::from(p.backdrop_srgb);
-        let bind = fx1(
-            &mut self.binds,
-            device,
-            &self.bgl1,
-            &self.sampler,
-            &self.backdrop_encoding,
-            [backdrop, &self.dummy, blurred],
-            enc,
-        );
+        let bind = fx1(&mut self.binds, device, &self.bgl1, &self.sampler, &self.backdrop_encoding, [backdrop, &self.dummy, blurred], enc);
         self.prepared[layer].as_mut().unwrap().bind = bind;
     }
 
@@ -607,14 +603,7 @@ impl FxRenderer {
     /// viewports too small to form a pyramid, or once a frame exceeds 255 distinct fractional blur
     /// weights (same-weight and exact-mip layers share slots); a frosted lens drawn without it
     /// falls back to a small in-shader blur.
-    pub fn blur_backdrop(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        backdrop: &wgpu::TextureView,
-        layer: usize,
-    ) -> bool {
+    pub fn blur_backdrop(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, backdrop: &wgpu::TextureView, layer: usize) -> bool {
         let staging = self.staging(device, queue);
         self.set_layer_backdrop(device, backdrop, layer);
         let Some(Some(p)) = self.prepared.get(layer) else { return false };
@@ -631,20 +620,11 @@ impl FxRenderer {
             return false;
         };
         if upload {
-            staging.write_buffer(
-                &self.blur_uniforms,
-                (frac_slot * 256) as u64,
-                bytemuck::cast_slice(&[frac, 0.0f32, 0.0, 0.0]),
-            );
+            staging.write_buffer(&self.blur_uniforms, (frac_slot * 256) as u64, bytemuck::cast_slice(&[frac, 0.0f32, 0.0, 0.0]));
         }
         let margin = p.blur_px * 3.0 + 8.0;
         let [vw, vh] = self.viewport;
-        let region = [
-            (p.bounds[0] - margin).max(0.0),
-            (p.bounds[1] - margin).max(0.0),
-            (p.bounds[2] + margin).min(vw as f32),
-            (p.bounds[3] + margin).min(vh as f32),
-        ];
+        let region = [(p.bounds[0] - margin).max(0.0), (p.bounds[1] - margin).max(0.0), (p.bounds[2] + margin).min(vw as f32), (p.bounds[3] + margin).min(vh as f32)];
         // Tell the lens shader the pyramid is ready (xf.x), and how much of it to use (xf.y).
         let xf = [1.0f32, (p.blur_px / 3.0).min(1.0), 0.0, 0.0];
         let off = p.instance as usize * INST_SIZE + std::mem::offset_of!(InstRaw, xf);
@@ -660,47 +640,42 @@ impl FxRenderer {
             let y1 = ((region[3] / k).ceil() as u32 + 2).min(h);
             (x0, y0, x1.max(x0 + 1) - x0, y1.max(y0 + 1) - y0)
         };
-        let first = self.blur_binds.find(
-            |k| k == backdrop,
-            || {
-                (
-                    backdrop.clone(),
-                    blur_bind(device, &self.blur_bgl, backdrop, &self.dummy, &self.sampler, &self.blur_uniforms),
-                )
-            },
-        );
+        let first = self.blur_binds.find(|k| k == backdrop, || {
+            (backdrop.clone(), blur_bind(device, &self.blur_bgl, backdrop, &self.dummy, &self.sampler, &self.blur_uniforms))
+        });
         let first = self.blur_binds.get(first);
-        let mut run =
-            |pipe: &wgpu::RenderPipeline, dst: &wgpu::TextureView, bg: &wgpu::BindGroup, slot: usize, m: usize| {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("fx blur"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: dst,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                let (x, y, w, h) = scissor(m);
-                pass.set_scissor_rect(x, y, w, h);
-                pass.set_pipeline(pipe);
-                pass.set_bind_group(0, bg, &[(slot * 256) as u32]);
-                pass.draw(0..3, 0..1);
-            };
+        let cleared = &mut self.blur_cleared;
+        let mut run = |pipe: &wgpu::RenderPipeline, dst: &wgpu::TextureView, bg: &wgpu::BindGroup, slot: usize, m: usize, attachment: u32| {
+            let load = blur_load(cleared, attachment);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fx blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: dst,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let (x, y, w, h) = scissor(m);
+            pass.set_scissor_rect(x, y, w, h);
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, bg, &[(slot * 256) as u32]);
+            pass.draw(0..3, 0..1);
+        };
         let [blur_down, blur_up] = self.blur_passes.get();
         for m in 0..=n {
             let bg = if m == 0 { first } else { &pyr.down_binds[m - 1] };
-            run(blur_down, &pyr.down[m], bg, 0, m);
+            run(blur_down, &pyr.down[m], bg, 0, m, m as u32);
         }
         for m in (0..n).rev() {
             let (from_down, from_up) = &pyr.up_binds[m];
             let bg = if m + 1 == n { from_down } else { from_up.as_ref().unwrap() };
             let slot = if m + 1 == n { frac_slot } else { 0 };
-            run(blur_up, &pyr.up[m], bg, slot, m);
+            run(blur_up, &pyr.up[m], bg, slot, m, 16 + m as u32);
         }
         true
     }
@@ -718,10 +693,7 @@ impl FxRenderer {
                                 binding: 0,
                                 resource: wgpu::BindingResource::TextureView(&pyramid.levels[(lvl - 1) as usize]),
                             },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&self.sampler),
-                            },
+                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                         ],
                     })
                 })
@@ -735,10 +707,7 @@ impl FxRenderer {
                     view: &pyramid.levels[lvl as usize],
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,

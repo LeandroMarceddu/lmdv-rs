@@ -102,18 +102,14 @@ pub(super) fn check(rec: &Recording, out: &mut Vec<Finding>) -> Paired {
         let Some(dst) = rec.tracks[ti].at(k).copied() else {
             let late = rec.tracks[ti].frames.iter().find(|f| f.0 > k).map(|f| f.0);
             let detail = match late {
-                Some(born) => format!(
-                    "matched handover to {to_name}: target arrived {} frame(s) late (frame {born} instead of {k})",
-                    born - k
-                ),
+                Some(born) => format!("matched handover to {to_name}: target arrived {} frame(s) late (frame {born} instead of {k})", born - k),
                 None => format!("matched handover to {to_name}: target did not mount on frame {k}"),
             };
             out.push(Finding { kind: "bad-handover", element: from_name, frame: k, detail });
             continue;
         };
 
-        let vel = k
-            .checked_sub(2)
+        let vel = k.checked_sub(2)
             .and_then(|k2| rec.tracks[fi].at(k2))
             .map(|prev| std::array::from_fn::<f32, 4, _>(|a| src.rect[a] - prev.rect[a]))
             .filter(|v| v.iter().any(|d| d.abs() > 0.5))

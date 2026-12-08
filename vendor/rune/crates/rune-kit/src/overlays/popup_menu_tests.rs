@@ -1,7 +1,8 @@
 use std::cell::Cell;
 
 use rune::{
-    App, AppSpec, Cx, El, Env, Key, KeyEvent, PointerPress, PopupItem, PopupMenu, PopupMenuRequest, Tx, col, el,
+    App, AppSpec, Cx, El, Env, Key, KeyEvent, PointerPress, PopupItem, PopupMenu,
+    PopupMenuRequest, Tx, col, el,
 };
 
 use crate::{Kit, Menu, root};
@@ -23,7 +24,9 @@ fn context_menu_with_sub() -> PopupMenu {
         .separator()
         .submenu(
             "Share",
-            PopupMenu::new().item(PopupItem::new("mail", "Mail")).item(PopupItem::new("messages", "Messages")),
+            PopupMenu::new()
+                .item(PopupItem::new("mail", "Mail"))
+                .item(PopupItem::new("messages", "Messages")),
         )
 }
 
@@ -31,38 +34,27 @@ fn view(s: &Demo, cx: &mut Cx<Demo>) -> El {
     s.views.set(s.views.get() + 1);
     let k = Kit::neutral(cx.system_dark());
     let mut layer = Vec::new();
-    let body = col()
-        .key("body")
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .gap(12.0)
-        .child(el().key("picker-btn").label("Theme").size(120.0, 28.0).focusable(true).on_press_tx(
-            |s: &mut Demo, tx: &mut Tx| {
-                let menu = if s.long_list {
-                    let mut m = PopupMenu::new();
-                    for i in 0..24 {
-                        m = m.item(PopupItem::new(format!("row-{i}"), format!("Option {i}")));
-                    }
-                    m
-                } else {
-                    PopupMenu::picker([("system", "System"), ("light", "Light"), ("dark", "Dark")], &s.theme)
-                };
-                tx.popup_menu(menu, "picker-btn", |s: &mut Demo, p, _| {
-                    s.picks.push(p.map(str::to_owned));
-                    if let Some(id) = p {
-                        s.theme = id.into();
-                    }
-                });
-            },
-        ))
-        .child(el().key("ctx-area").size(240.0, 80.0).on_secondary_press(
-            |_: &mut Demo, p: PointerPress, tx: &mut Tx| {
-                tx.popup_menu(context_menu_with_sub(), p, |s: &mut Demo, picked, _| {
-                    s.picks.push(picked.map(str::to_owned));
-                });
-            },
-        ));
+    let body = col().key("body").w_full().h_full().padding(16.0).gap(12.0)
+        .child(el().key("picker-btn").label("Theme").size(120.0, 28.0).focusable(true).on_press_tx(|s: &mut Demo, tx: &mut Tx| {
+            let menu = if s.long_list {
+                let mut m = PopupMenu::new();
+                for i in 0..24 {
+                    m = m.item(PopupItem::new(format!("row-{i}"), format!("Option {i}")));
+                }
+                m
+            } else {
+                PopupMenu::picker([("system", "System"), ("light", "Light"), ("dark", "Dark")], &s.theme)
+            };
+            tx.popup_menu(menu, "picker-btn", |s: &mut Demo, p, _| {
+                s.picks.push(p.map(str::to_owned));
+                if let Some(id) = p { s.theme = id.into(); }
+            });
+        }))
+        .child(el().key("ctx-area").size(240.0, 80.0).on_secondary_press(|_: &mut Demo, p: PointerPress, tx: &mut Tx| {
+            tx.popup_menu(context_menu_with_sub(), p, |s: &mut Demo, picked, _| {
+                s.picks.push(picked.map(str::to_owned));
+            });
+        }));
     if let Some(req) = &s.popup {
         let _ = Menu::from_popup_menu("pm", req, |s: &mut Demo, picked, tx: &mut Tx| {
             s.popup = None;
@@ -74,10 +66,9 @@ fn view(s: &Demo, cx: &mut Cx<Demo>) -> El {
 }
 
 fn make_rt(size: (f32, f32)) -> rune::Runtime<Demo> {
-    let mut rt =
-        App::new(AppSpec::new("kit-popup-menu", size, || Demo { theme: "system".into(), ..Demo::default() }, view))
-            .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
-            .headless_runtime(size, Env::new(true, 1.0));
+    let mut rt = App::new(AppSpec::new("kit-popup-menu", size, || Demo { theme: "system".into(), ..Demo::default() }, view))
+        .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
+        .headless_runtime(size, Env::new(true, 1.0));
     rt.frame(0.0);
     rt
 }
@@ -88,9 +79,7 @@ fn from_popup_menu_handles_submenus_keyboard_escape_outside_click_a11y_and_tiny_
     // App::on_popup_menu natively; macOS/Windows also verify via force_popup_menu_fallback in
     // rune's tests and directly via state.popup here).
     let mut rt = make_rt((420.0, 320.0));
-    rt.update(|_, tx| {
-        tx.popup_menu(context_menu_with_sub(), (80.0, 100.0), |s: &mut Demo, p, _| s.picks.push(p.map(str::to_owned)))
-    });
+    rt.update(|_, tx| tx.popup_menu(context_menu_with_sub(), (80.0, 100.0), |s: &mut Demo, p, _| s.picks.push(p.map(str::to_owned))));
     rt.frame(0.0);
     let show = if rt.state.popup.is_none() {
         // On native platforms (macOS/Windows), drive Menu::from_popup_menu via an explicit PopupMenuRequest
@@ -191,18 +180,11 @@ fn from_popup_menu_handles_submenus_keyboard_escape_outside_click_a11y_and_tiny_
     tiny.frame(0.0);
     assert!(tiny.state.popup.is_some());
     let rect = tiny.presented("pm-menu").expect("clamped menu rect").0;
-    assert!(
-        rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 240.0 && rect[1] + rect[3] <= 180.0,
-        "clamped inside tiny window: {rect:?}"
-    );
+    assert!(rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 240.0 && rect[1] + rect[3] <= 180.0, "clamped inside tiny window: {rect:?}");
     let views_before = tiny.state.views.get();
     tiny.set_viewport((260.0, 160.0), 1.0);
     tiny.frame(1.0 / 60.0);
-    assert_eq!(
-        tiny.state.views.get(),
-        views_before,
-        "resize with open Menu::from_popup_menu must relayout with 0 view rebuilds (#2308)"
-    );
+    assert_eq!(tiny.state.views.get(), views_before, "resize with open Menu::from_popup_menu must relayout with 0 view rebuilds (#2308)");
     let rect2 = tiny.presented("pm-menu").expect("re-clamped menu rect").0;
     assert!(rect2[1] + rect2[3] <= 160.0, "re-clamped to new 160pt height: {rect2:?}");
 }
@@ -214,12 +196,7 @@ fn from_popup_menu_clamps_under_roomy_menu_metrics() {
     }
     fn roomy_view(s: &Demo, cx: &mut Cx<Demo>) -> El {
         let mut k = Kit::neutral(cx.system_dark());
-        k.metrics.menu = Some(crate::MenuMetrics {
-            padding: 12.0,
-            separator_above: 8.0,
-            separator_below: 8.0,
-            ..crate::MenuMetrics::kit(&k)
-        });
+        k.metrics.menu = Some(crate::MenuMetrics { padding: 12.0, separator_above: 8.0, separator_below: 8.0, ..crate::MenuMetrics::kit(&k) });
         k.metrics.popup_row = Some(crate::PopupRowMetrics { height: 34.0, ..crate::PopupRowMetrics::kit(&k) });
         let mut layer = Vec::new();
         let body = el().key("body").w_full().h_full();
@@ -239,9 +216,7 @@ fn from_popup_menu_clamps_under_roomy_menu_metrics() {
     rt.update(|_, tx| {
         let mut m = PopupMenu::new();
         for i in 0..10 {
-            if i == 4 {
-                m = m.separator();
-            }
+            if i == 4 { m = m.separator(); }
             m = m.item(PopupItem::new(format!("i{i}"), format!("Item {i}")));
         }
         tx.popup_menu(m, (220.0, 170.0), |_: &mut Demo, _, _| {});
@@ -249,19 +224,14 @@ fn from_popup_menu_clamps_under_roomy_menu_metrics() {
     rt.frame(0.0);
     assert!(rt.state.popup.is_some());
     let rect = rt.presented("pm-menu").expect("roomy clamped menu").0;
-    assert!(
-        rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 260.5 && rect[1] + rect[3] <= 200.5,
-        "clamped: {rect:?}"
-    );
+    assert!(rect[0] >= 0.0 && rect[1] >= 0.0 && rect[0] + rect[2] <= 260.5 && rect[1] + rect[3] <= 200.5, "clamped: {rect:?}");
 }
 
 #[test]
 fn rtl_with_anchor_rect_and_positioned_anchor_open_from_start_edge() {
     use crate::{MenuItem, Placement};
     #[derive(Default)]
-    struct S {
-        positioned: bool,
-    }
+    struct S { positioned: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
@@ -286,22 +256,14 @@ fn rtl_with_anchor_rect_and_positioned_anchor_open_from_start_edge() {
     let proxy = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("rtl-anchor-anchor")).unwrap();
     assert!((proxy.rect[0] - 420.0).abs() < 0.5, "anchor proxy must stay unmirrored at x=420: {:?}", proxy.rect);
     let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("rtl-anchor-menu")).unwrap();
-    assert!(
-        (menu.rect[0] + menu.rect[2] - 540.0).abs() < 1.0,
-        "RTL dropdown aligns right edge with anchor start edge 540: {:?}",
-        menu.rect
-    );
+    assert!((menu.rect[0] + menu.rect[2] - 540.0).abs() < 1.0, "RTL dropdown aligns right edge with anchor start edge 540: {:?}", menu.rect);
     assert!((menu.rect[1] - 92.0).abs() < 1.0, "dropdown opens below anchor + gutter: {:?}", menu.rect);
 
     // Positioned anchor_rect: [420, 60, 120, 0] covers from top of anchor, right edge at 540.
     let mut rt = rune::Runtime::new(S { positioned: true }, view, (600.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("rtl-anchor-menu")).unwrap();
-    assert!(
-        (menu.rect[0] + menu.rect[2] - 540.0).abs() < 1.0,
-        "RTL positioned menu aligns right edge with anchor start edge 540: {:?}",
-        menu.rect
-    );
+    assert!((menu.rect[0] + menu.rect[2] - 540.0).abs() < 1.0, "RTL positioned menu aligns right edge with anchor start edge 540: {:?}", menu.rect);
     assert!((menu.rect[1] - 60.0).abs() < 1.0, "positioned menu opens at anchor top y=60: {:?}", menu.rect);
 }
 
@@ -313,37 +275,26 @@ fn from_popup_menu_formats_keycaps_and_positions_from_start_edge_in_rtl() {
     fn rtl_view(s: &Demo, cx: &mut Cx<Demo>) -> El {
         let k = Kit::neutral(cx.system_dark());
         let mut layer = Vec::new();
-        let body = col()
-            .key("body")
-            .w_full()
-            .h_full()
-            .padding(20.0)
+        let body = col().key("body").w_full().h_full().padding(20.0)
             .child(el().key("picker-btn").size(120.0, 28.0).focusable(true).on_press_tx(|s: &mut Demo, tx: &mut Tx| {
                 let menu = PopupMenu::picker([("a", "Alpha"), ("b", "Beta")], &s.theme);
                 tx.popup_menu(menu, "picker-btn", |_: &mut Demo, _, _| {});
             }))
             .child(el().key("ctx-btn").size(120.0, 28.0).on_press_tx(|_: &mut Demo, tx: &mut Tx| {
-                let menu = PopupMenu::new()
-                    .item(PopupItem::new("reset", "Reset Zoom").key_equivalent("ctrl+alt+0".parse().unwrap()));
+                let menu = PopupMenu::new().item(PopupItem::new("reset", "Reset Zoom").key_equivalent("ctrl+alt+0".parse().unwrap()));
                 tx.popup_menu(menu, (400.0, 80.0), |_: &mut Demo, _, _| {});
             }));
         if let Some(req) = &s.popup {
             let _ = Menu::from_popup_menu("pm", req, |s: &mut Demo, picked, tx: &mut Tx| {
                 s.popup = None;
                 tx.resolve_popup_menu(picked);
-            })
-            .build(&k, &mut layer);
+            }).build(&k, &mut layer);
         }
         root(body, layer).dir(rune::Direction::Rtl)
     }
-    let mut rt = App::new(AppSpec::new(
-        "kit-popup-rtl",
-        (600.0, 300.0),
-        || Demo { theme: "a".into(), ..Demo::default() },
-        rtl_view,
-    ))
-    .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
-    .headless_runtime((600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = App::new(AppSpec::new("kit-popup-rtl", (600.0, 300.0), || Demo { theme: "a".into(), ..Demo::default() }, rtl_view))
+        .on_popup_menu(|s: &mut Demo, req: PopupMenuRequest, _| s.popup = Some(req))
+        .headless_runtime((600.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     // 1. Positioned picker opens from the trigger's start (right) edge in RTL.
@@ -355,10 +306,7 @@ fn from_popup_menu_formats_keycaps_and_positions_from_start_edge_in_rtl() {
     let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pm-menu")).unwrap();
     let btn_right = btn.rect[0] + btn.rect[2];
     let menu_right = menu.rect[0] + menu.rect[2];
-    assert!(
-        (menu_right - btn_right).abs() < 1.5,
-        "RTL positioned popup right edge {menu_right} should match trigger start edge {btn_right}"
-    );
+    assert!((menu_right - btn_right).abs() < 1.5, "RTL positioned popup right edge {menu_right} should match trigger start edge {btn_right}");
     rt.key(KeyEvent::from(Key::Escape));
     rt.frame(0.0);
 
@@ -367,13 +315,8 @@ fn from_popup_menu_formats_keycaps_and_positions_from_start_edge_in_rtl() {
     rt.pointer_down(cx, cy);
     rt.pointer_up(cx, cy);
     rt.frame(0.0);
-    let shortcut_el =
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("shortcut")).expect("shortcut text mounted");
-    let expected = "ctrl+alt+0".parse::<rune::Shortcut>().unwrap().menu_keycaps().join(if cfg!(target_os = "macos") {
-        ""
-    } else {
-        "+"
-    });
+    let shortcut_el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("shortcut")).expect("shortcut text mounted");
+    let expected = "ctrl+alt+0".parse::<rune::Shortcut>().unwrap().menu_keycaps().join(if cfg!(target_os = "macos") { "" } else { "+" });
     assert_eq!(shortcut_el.text.as_deref(), Some(expected.as_str()));
     assert_ne!(shortcut_el.text.as_deref(), Some("ctrl+alt+0"));
 }

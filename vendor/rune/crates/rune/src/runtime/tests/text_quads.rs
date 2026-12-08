@@ -1,25 +1,17 @@
 use super::*;
-use crate::text::{Ink, TextSystem};
 use parley::Layout;
+use crate::text::{Ink, TextSystem};
 
 fn label(s: &u32, _: &mut Cx<u32>) -> El {
-    col()
-        .w_full()
-        .child(crate::el::text("a label that stays put").key("label"))
-        .child(crate::el::text(format!("token {s}")).key("body"))
+    col().w_full().child(crate::el::text("a label that stays put").key("label")).child(crate::el::text(format!("token {s}")).key("body"))
 }
 
 /// `a` and `b` draw the same placements, whatever atlas pages their masks landed on.
 fn draws_alike<S>(a: &Runtime<S>, b: &Runtime<S>) -> bool {
     a.instances.len() == b.instances.len()
         && a.instances.iter().zip(&b.instances).all(|(x, y)| {
-            x.rect == y.rect
-                && x.radii == y.radii
-                && x.fill == y.fill
-                && x.border == y.border
-                && x.params == y.params
-                && x.clip == y.clip
-                && x.fade == y.fade
+            x.rect == y.rect && x.radii == y.radii && x.fill == y.fill && x.border == y.border
+                && x.params == y.params && x.clip == y.clip && x.fade == y.fade
         })
 }
 
@@ -45,12 +37,7 @@ fn a_still_text_across_a_commit_copies_its_quads() {
 }
 
 fn paragraph(_: &bool, _: &mut Cx<bool>) -> El {
-    col().w_full().child(
-        crate::el::text("Paragraph text long enough to wrap over several lines as the window narrows.")
-            .w_full()
-            .wrap()
-            .key("para"),
-    )
+    col().w_full().child(crate::el::text("Paragraph text long enough to wrap over several lines as the window narrows.").w_full().wrap().key("para"))
 }
 
 /// A text re-broken in place keeps its address but not its identity: the next frame draws its
@@ -68,6 +55,7 @@ fn a_rebroken_layout_draws_its_own_quads() {
     assert!(instance_bytes(&rt) != before, "wrapped at a new width, the text draws new quads");
 }
 
+#[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
 fn note(s: &Vec<&'static str>, _: &mut Cx<Vec<&'static str>>) -> El {
     col().w_full().child(crate::el::text(s[0]).key("note"))
 }
@@ -147,11 +135,7 @@ fn a_changing_text_replaces_its_previous_quads() {
         rt.update(|s, _| *s = step);
         rt.frame((step as f64 + 1.0) / 120.0);
     }
-    assert!(
-        rt.paint.text_quads.len() <= 2,
-        "expected at most one entry per text node, got {}",
-        rt.paint.text_quads.len()
-    );
+    assert!(rt.paint.text_quads.len() <= 2, "expected at most one entry per text node, got {}", rt.paint.text_quads.len());
     assert!(rt.paint.text_quads.bytes() <= paint::quads::MAX_TEXT_QUAD_BYTES, "tracked bytes stay within budget");
     assert!(rt.paint.quads_copied() > copies, "still sibling still copies its quads across commits");
 
@@ -169,8 +153,7 @@ fn a_changing_live_text_replaces_its_previous_quads() {
         reading: crate::LiveText,
     }
     fn live_view(s: &LiveState, _: &mut Cx<LiveState>) -> El {
-        col()
-            .w_full()
+        col().w_full()
             .child(crate::el::text("pressure").key("tag"))
             .child(crate::el::text("0.00 bar").key("val").live_text(&s.reading))
     }
@@ -285,8 +268,5 @@ fn unused_entries_are_pruned_after_64_frames() {
         rt.frame(f as f64 / 120.0);
     }
     assert_eq!(rt.paint.text_quads.len(), 1, "unmounted nodes pruned after 64 unused frames");
-    assert!(
-        rt.paint.text_quads.bytes() > 0 && rt.paint.text_quads.bytes() < four_bytes,
-        "tracked bytes decreased after prune"
-    );
+    assert!(rt.paint.text_quads.bytes() > 0 && rt.paint.text_quads.bytes() < four_bytes, "tracked bytes decreased after prune");
 }

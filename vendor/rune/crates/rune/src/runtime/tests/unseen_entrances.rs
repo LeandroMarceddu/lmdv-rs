@@ -5,9 +5,7 @@ use crate::el::ScrollSpec;
 fn lit(n: &u32, _cx: &mut Cx<u32>) -> El {
     let fill = if n % 2 == 1 { Color::WHITE } else { Color::TRANSPARENT };
     let rows = (0..40).map(|i| col().key(format!("r{i}")).w_full().h(40.0).fill(fill));
-    col().w_full().h_full().child(
-        col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(col().children(rows)),
-    )
+    col().w_full().h_full().child(col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(col().children(rows)))
 }
 
 #[test]
@@ -31,9 +29,7 @@ fn ticking(n: &u32, _cx: &mut Cx<u32>) -> El {
         let digit = el().key(format!("d{i}-{n}")).size(10.0, 10.0).fill(Color::WHITE).transition(Transition::opacity());
         col().key(format!("r{i}")).w_full().h(40.0).child(digit)
     });
-    col().w_full().h_full().child(
-        col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(col().children(rows)),
-    )
+    col().w_full().h_full().child(col().key("scroll").w_full().h(100.0).scroll(ScrollSpec { stick_bottom: false }).child(col().children(rows)))
 }
 
 #[test]

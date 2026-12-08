@@ -10,9 +10,7 @@ mod builtin;
 fn every_builtin_pipeline_is_precompiled() {
     let Some(gpu) = rune::render::Gpu::test_headless() else { return };
     builtin::build_every_pipeline(&gpu);
-    if std::env::var_os("RUNE_METAL_CAPTURE").is_some() {
-        return;
-    }
+    if std::env::var_os("RUNE_METAL_CAPTURE").is_some() { return }
     let Some(misses) = rune::render::precompiled_misses(&gpu.device) else { return };
     assert_eq!(misses, 0, "{misses} built-in pipelines compiled at runtime; run scripts/precompile-metal-shaders.sh");
 }
@@ -46,14 +44,8 @@ fn every_builtin_shader_source_matches_precompiled_table() {
 
     for (name, bytes) in [
         ("builtin_native.metallib", include_bytes!("../../rune-gpu/src/shaders/builtin_native.metallib").as_slice()),
-        (
-            "builtin_native_ios.metallib",
-            include_bytes!("../../rune-gpu/src/shaders/builtin_native_ios.metallib").as_slice(),
-        ),
-        (
-            "builtin_native_ios_sim.metallib",
-            include_bytes!("../../rune-gpu/src/shaders/builtin_native_ios_sim.metallib").as_slice(),
-        ),
+        ("builtin_native_ios.metallib", include_bytes!("../../rune-gpu/src/shaders/builtin_native_ios.metallib").as_slice()),
+        ("builtin_native_ios_sim.metallib", include_bytes!("../../rune-gpu/src/shaders/builtin_native_ios_sim.metallib").as_slice()),
     ] {
         assert!(
             bytes.starts_with(b"MTLB") && bytes.len() > 1024,
@@ -62,8 +54,11 @@ fn every_builtin_shader_source_matches_precompiled_table() {
     }
 
     let table = include_str!("../../rune-gpu/src/metal/builtin_table.rs");
-    let sources_block =
-        table.split("const SOURCES:").nth(1).and_then(|s| s.split("];").next()).expect("builtin_table.rs SOURCES");
+    let sources_block = table
+        .split("const SOURCES:")
+        .nth(1)
+        .and_then(|s| s.split("];").next())
+        .expect("builtin_table.rs SOURCES");
     let recorded: Vec<&str> = sources_block.split('"').skip(1).step_by(2).collect();
     assert!(!recorded.is_empty(), "builtin_table.rs SOURCES must not be empty");
 
@@ -79,37 +74,19 @@ fn every_builtin_shader_source_matches_precompiled_table() {
         // rune + rune-media + rune-gpu
         ("rune/uber (classic)", format!("{clip}\n{shader}")),
         ("rune/backdrop_blur.wgsl", include_str!("../../rune/src/shaders/backdrop_blur.wgsl").to_owned()),
-        (
-            "rune/backdrop_composite.wgsl",
-            format!("{clip}\n{}", include_str!("../../rune/src/shaders/backdrop_composite.wgsl")),
-        ),
+        ("rune/backdrop_composite.wgsl", format!("{clip}\n{}", include_str!("../../rune/src/shaders/backdrop_composite.wgsl"))),
         ("rune/layer_blur.wgsl", include_str!("../../rune/src/shaders/layer_blur.wgsl").to_owned()),
         ("rune-media/video.wgsl", include_str!("../../rune-media/src/native_surface/video.wgsl").to_owned()),
         ("rune/surface_alpha.wgsl", include_str!("../../rune/src/shaders/surface_alpha.wgsl").to_owned()),
         ("rune/uber+springs", format!("{clip}\n{shader}\n{springs}")),
         // rune-fx
         ("rune-fx/glow.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/glow.wgsl"))),
-        (
-            "rune-fx/pulse.wgsl",
-            format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/pulse.wgsl")),
-        ),
-        (
-            "rune-fx/electric.wgsl",
-            format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/electric.wgsl")),
-        ),
+        ("rune-fx/pulse.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/pulse.wgsl"))),
+        ("rune-fx/electric.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/electric.wgsl"))),
         ("rune-fx/fire.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/fire.wgsl"))),
-        (
-            "rune-fx/distort.wgsl",
-            format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/distort.wgsl")),
-        ),
-        (
-            "rune-fx/motion.wgsl",
-            format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/motion.wgsl")),
-        ),
-        (
-            "rune-fx/extras.wgsl",
-            format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/extras.wgsl")),
-        ),
+        ("rune-fx/distort.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/distort.wgsl"))),
+        ("rune-fx/motion.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/motion.wgsl"))),
+        ("rune-fx/extras.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/extras.wgsl"))),
         ("rune-fx/fill.wgsl", format!("{clip}\n{fx_common}\n{}", include_str!("../../rune-fx/src/shaders/fill.wgsl"))),
         ("rune-fx/mip.wgsl", include_str!("../../rune-fx/src/shaders/mip.wgsl").to_owned()),
         ("rune-fx/blur.wgsl", include_str!("../../rune-fx/src/shaders/blur.wgsl").to_owned()),

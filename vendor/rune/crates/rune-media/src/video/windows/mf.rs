@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::System::Variant::VT_I8;
 use windows::core::{GUID, HRESULT, HSTRING, Interface, PCSTR, PCWSTR};
 
@@ -30,16 +30,9 @@ type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
 type CreateAttributes = unsafe extern "system" fn(*mut *mut core::ffi::c_void, u32) -> HRESULT;
 type CreateMediaType = unsafe extern "system" fn(*mut *mut core::ffi::c_void) -> HRESULT;
 type CreateDeviceManager = unsafe extern "system" fn(*mut u32, *mut *mut core::ffi::c_void) -> HRESULT;
-type CreateFile = unsafe extern "system" fn(
-    MF_FILE_ACCESSMODE,
-    MF_FILE_OPENMODE,
-    MF_FILE_FLAGS,
-    PCWSTR,
-    *mut *mut core::ffi::c_void,
-) -> HRESULT;
+type CreateFile = unsafe extern "system" fn(MF_FILE_ACCESSMODE, MF_FILE_OPENMODE, MF_FILE_FLAGS, PCWSTR, *mut *mut core::ffi::c_void) -> HRESULT;
 type CreateResolver = unsafe extern "system" fn(*mut *mut core::ffi::c_void) -> HRESULT;
-type CreateReaderFromSource =
-    unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> HRESULT;
+type CreateReaderFromSource = unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void, *mut *mut core::ffi::c_void) -> HRESULT;
 
 /// The few flat Media Foundation entry points; everything else is COM.
 pub(super) struct Library {
@@ -59,8 +52,7 @@ pub(super) fn library() -> Result<&'static Library, String> {
 }
 
 fn load() -> Result<Library, String> {
-    let missing =
-        || "Media Foundation isn't installed (a Windows N edition without the Media Feature Pack)".to_string();
+    let missing = || "Media Foundation isn't installed (a Windows N edition without the Media Feature Pack)".to_string();
     let plat = system_library("mfplat.dll").ok_or_else(missing)?;
     let rw = system_library("mfreadwrite.dll").ok_or_else(missing)?;
     // SAFETY: each symbol is looked up by its documented name and cast to its documented signature.
@@ -80,10 +72,9 @@ fn load() -> Result<Library, String> {
     }
 }
 
-/// A DLL from System32 only, never the app's folder or the current directory.
+/// A DLL from System32 only, never the app's folder or the current directory, cached process-wide.
 pub(super) fn system_library(name: &str) -> Option<HMODULE> {
-    // SAFETY: loads a system DLL by name; the handle is kept for the process's life.
-    unsafe { LoadLibraryExW(&HSTRING::from(name), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.ok()
+    rune_gpu::d3d11_interop::load_system_dll(name)
 }
 
 /// `name` from `module` as a function of type `F`.
@@ -102,28 +93,19 @@ impl Library {
     pub(super) fn attributes(&self, count: u32) -> Result<IMFAttributes, String> {
         let mut raw = std::ptr::null_mut();
         // SAFETY: MFCreateAttributes fills `raw` with an owned reference on success.
-        unsafe {
-            (self.create_attributes)(&mut raw, count).ok().map_err(|e| e.message())?;
-            Ok(IMFAttributes::from_raw(raw))
-        }
+        unsafe { (self.create_attributes)(&mut raw, count).ok().map_err(|e| e.message())?; Ok(IMFAttributes::from_raw(raw)) }
     }
 
-    fn media_type(&self) -> Result<IMFMediaType, String> {
+    pub(super) fn media_type(&self) -> Result<IMFMediaType, String> {
         let mut raw = std::ptr::null_mut();
         // SAFETY: as `attributes`.
-        unsafe {
-            (self.create_media_type)(&mut raw).ok().map_err(|e| e.message())?;
-            Ok(IMFMediaType::from_raw(raw))
-        }
+        unsafe { (self.create_media_type)(&mut raw).ok().map_err(|e| e.message())?; Ok(IMFMediaType::from_raw(raw)) }
     }
 
     pub(super) fn device_manager(&self) -> Result<(IMFDXGIDeviceManager, u32), String> {
         let (mut token, mut raw) = (0, std::ptr::null_mut());
         // SAFETY: as `attributes`.
-        unsafe {
-            (self.create_device_manager)(&mut token, &mut raw).ok().map_err(|e| e.message())?;
-            Ok((IMFDXGIDeviceManager::from_raw(raw), token))
-        }
+        unsafe { (self.create_device_manager)(&mut token, &mut raw).ok().map_err(|e| e.message())?; Ok((IMFDXGIDeviceManager::from_raw(raw), token)) }
     }
 
     /// Opens `target` as a media source: a strict local byte stream (bypassing scheme handlers
@@ -139,29 +121,18 @@ impl Library {
             match target {
                 Target::Local { path, ext } => {
                     let mut stream_raw = std::ptr::null_mut();
-                    (self.create_file)(
-                        MF_ACCESSMODE_READ,
-                        MF_OPENMODE_FAIL_IF_NOT_EXIST,
-                        MF_FILEFLAGS_NONE,
-                        PCWSTR(path.as_ptr()),
-                        &mut stream_raw,
-                    )
-                    .ok()
-                    .map_err(open_error)?;
+                    (self.create_file)(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST, MF_FILEFLAGS_NONE, PCWSTR(path.as_ptr()), &mut stream_raw)
+                        .ok()
+                        .map_err(open_error)?;
                     let stream = IMFByteStream::from_raw(stream_raw);
                     // Extension-matched byte-stream handler only: no wildcard handler enumeration
                     // and no process-local plugins; `CreateObjectFromByteStream` skips scheme handlers.
-                    let flags =
-                        (MF_RESOLUTION_MEDIASOURCE | MF_RESOLUTION_READ | MF_RESOLUTION_DISABLE_LOCAL_PLUGINS).0 as u32;
+                    let flags = (MF_RESOLUTION_MEDIASOURCE | MF_RESOLUTION_READ | MF_RESOLUTION_DISABLE_LOCAL_PLUGINS).0 as u32;
                     let hint = HSTRING::from(format!("local.{ext}"));
-                    resolver
-                        .CreateObjectFromByteStream(&stream, &hint, flags, None, &mut kind, &mut object)
-                        .map_err(open_error)?;
+                    resolver.CreateObjectFromByteStream(&stream, &hint, flags, None, &mut kind, &mut object).map_err(open_error)?;
                 }
                 Target::Remote(url) => {
-                    let flags = (MF_RESOLUTION_MEDIASOURCE
-                        | MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE)
-                        .0 as u32;
+                    let flags = (MF_RESOLUTION_MEDIASOURCE | MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE).0 as u32;
                     resolver.CreateObjectFromURL(url, flags, None, &mut kind, &mut object).map_err(open_error)?;
                 }
             }
@@ -173,10 +144,7 @@ impl Library {
         let mut raw = std::ptr::null_mut();
         // SAFETY: as `attributes`; the reader takes its own references to the source and the
         // attributes, and shuts the source down when it goes.
-        unsafe {
-            (self.create_reader)(source.as_raw(), attributes.as_raw(), &mut raw).ok().map_err(open_error)?;
-            Ok(IMFSourceReader::from_raw(raw))
-        }
+        unsafe { (self.create_reader)(source.as_raw(), attributes.as_raw(), &mut raw).ok().map_err(open_error)?; Ok(IMFSourceReader::from_raw(raw)) }
     }
 }
 
@@ -187,9 +155,7 @@ fn open_error(e: windows::core::Error) -> String {
         0x8007_0002 | 0x8007_0003 | 0xC00D_001A => "the clip wasn't found".into(),
         0x8007_0005 => "access to the clip was denied".into(),
         // NS_E_SERVER_NOT_FOUND is what the network source answers for a refused connection.
-        0x8007_2EE7 | 0x8007_2EFD | 0x8007_2EFE | 0xC00D_2EE7 | 0xC00D_0035 => {
-            "the clip's server couldn't be reached".into()
-        }
+        0x8007_2EE7 | 0x8007_2EFD | 0x8007_2EFE | 0xC00D_2EE7 | 0xC00D_0035 => "the clip's server couldn't be reached".into(),
         // MF_E_INVALIDREQUEST from the byte stream: an mp4 cut short, its index never reached.
         0xC00D_36E5 => "the clip is incomplete or damaged".into(),
         _ => format!("Media Foundation couldn't open the clip: {} ({:#010x})", e.message(), e.code().0),
@@ -265,9 +231,7 @@ pub(super) fn step_reader(state: &mut ReaderState, event: ReaderEvent) -> Option
         }
         (ReaderState::Fresh, ReaderEvent::Seek { .. })
         | (ReaderState::Streaming { hardware_video: true }, ReaderEvent::Seek { .. })
-        | (ReaderState::Streaming { hardware_video: false }, ReaderEvent::Seek { has_video: false }) => {
-            Some(SeekAction::InPlace)
-        }
+        | (ReaderState::Streaming { hardware_video: false }, ReaderEvent::Seek { has_video: false }) => Some(SeekAction::InPlace),
         (ReaderState::Streaming { hardware_video: false }, ReaderEvent::Seek { has_video: true }) => {
             *state = ReaderState::Fresh;
             Some(SeekAction::RebuildThenSeek)
@@ -341,7 +305,7 @@ pub(super) enum Decode<'a> {
     Cpu,
 }
 
-fn create_raw_reader(lib: &Library, source: &IMFMediaSource, decode: Decode<'_>) -> Result<IMFSourceReader, String> {
+pub(super) fn create_raw_reader(lib: &Library, source: &IMFMediaSource, decode: Decode<'_>) -> Result<IMFSourceReader, String> {
     let attributes = lib.attributes(5)?;
     // SAFETY: plain attribute writes on an object this thread owns.
     unsafe {
@@ -387,13 +351,7 @@ fn build_reader(
 /// Reads `source` and sets up the streams `kind` plays: for video the first video stream as
 /// NV12 and, when `audio`, the first audio stream as float; for audio only the audio stream.
 /// Takes ownership of `source` and shuts it down when the returned `Reader` drops (or on error).
-pub(super) fn open(
-    lib: &'static Library,
-    source: IMFMediaSource,
-    kind: Kind,
-    decode: Decode<'_>,
-    audio: bool,
-) -> Result<Opened, String> {
+pub(super) fn open(lib: &'static Library, source: IMFMediaSource, kind: Kind, decode: Decode<'_>, audio: bool) -> Result<Opened, String> {
     let manager = match decode {
         Decode::Gpu(m) => Some(m.clone()),
         Decode::Cpu => None,
@@ -457,7 +415,7 @@ pub(super) fn open(
 }
 
 /// Caps the video decoder MFT's internal worker threads before streaming starts.
-unsafe fn cap_decoder_threads(reader: &IMFSourceReader, stream: u32) {
+pub(super) unsafe fn cap_decoder_threads(reader: &IMFSourceReader, stream: u32) {
     let Ok(ex) = reader.cast::<IMFSourceReaderEx>() else { return };
     for index in 0..4 {
         let mut category = GUID::zeroed();
@@ -479,7 +437,7 @@ unsafe fn cap_decoder_threads(reader: &IMFSourceReader, stream: u32) {
 }
 
 /// The indexes of the first video and the first audio stream.
-unsafe fn streams(reader: &IMFSourceReader) -> (Option<u32>, Option<u32>) {
+pub(super) unsafe fn streams(reader: &IMFSourceReader) -> (Option<u32>, Option<u32>) {
     let (mut video, mut audio) = (None, None);
     // SAFETY: native type reads on a live reader; an index past the last stream fails.
     unsafe {
@@ -514,7 +472,7 @@ unsafe fn sound(lib: &Library, reader: &IMFSourceReader, index: u32) -> Result<S
     }
 }
 
-fn no_decoder(e: windows::core::Error, what: &str) -> String {
+pub(super) fn no_decoder(e: windows::core::Error, what: &str) -> String {
     match e.code().0 as u32 {
         // MF_E_TOPO_CODEC_NOT_FOUND, MF_E_INVALIDMEDIATYPE
         0xC00D_5212 | 0xC00D_36B4 => format!("no {what} decoder for this codec (Media Foundation has none installed)"),
@@ -523,7 +481,7 @@ fn no_decoder(e: windows::core::Error, what: &str) -> String {
 }
 
 /// Facts about the decoded picture from the reader's NV12 type.
-unsafe fn picture(t: &IMFMediaType) -> Result<Picture, String> {
+pub(super) unsafe fn picture(t: &IMFMediaType) -> Result<Picture, String> {
     // SAFETY: attribute reads on a live media type.
     unsafe {
         let size = t.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|_| "video track has no size".to_string())?;
@@ -534,13 +492,8 @@ unsafe fn picture(t: &IMFMediaType) -> Result<Picture, String> {
         let mut area = MFVideoArea::default();
         let bytes = std::slice::from_raw_parts_mut((&raw mut area).cast::<u8>(), size_of::<MFVideoArea>());
         let crop = match t.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, bytes, None) {
-            Ok(()) if area.Area.cx > 0 && area.Area.cy > 0 => {
-                let (x, y) = (area.OffsetX.value.max(0) as u32 & !1, area.OffsetY.value.max(0) as u32 & !1);
-                let w = (area.Area.cx as u32).min(coded.0 - x) & !1;
-                let h = (area.Area.cy as u32).min(coded.1 - y) & !1;
-                (x, y, w.max(2), h.max(2))
-            }
-            _ => (0, 0, coded.0 & !1, coded.1 & !1),
+            Ok(()) => super::machine::clamp_aperture(coded, area.OffsetX.value, area.OffsetY.value, area.Area.cx, area.Area.cy),
+            Err(_) => (0, 0, coded.0 & !1, coded.1 & !1),
         };
         let full = t.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).is_ok_and(|r| r == MFNominalRange_0_255.0 as u32);
         // Unknown matrices follow the picture's size, as browsers do: SD is BT.601.
@@ -550,25 +503,17 @@ unsafe fn picture(t: &IMFMediaType) -> Result<Picture, String> {
             _ if crop.3 < 720 => Matrix::Bt601,
             _ => Matrix::Bt709,
         };
-        let par = t
-            .GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO)
-            .ok()
-            .map(|p| ((p >> 32) as f64, (p as u32) as f64))
-            .filter(|(n, d)| *n > 0.0 && *d > 0.0);
+        let par = t.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).ok().map(|p| ((p >> 32) as f64, (p as u32) as f64)).filter(|(n, d)| *n > 0.0 && *d > 0.0);
         let width = par.map_or(crop.2 as f64, |(n, d)| crop.2 as f64 * n / d).round() as u32;
         let orient = rotation(t.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0));
         let natural = orient.upright([width, crop.3]);
-        let rate = t
-            .GetUINT64(&MF_MT_FRAME_RATE)
-            .ok()
-            .map(|r| ((r >> 32) as f64, (r as u32) as f64))
-            .filter(|(n, d)| *n > 0.0 && *d > 0.0);
+        let rate = t.GetUINT64(&MF_MT_FRAME_RATE).ok().map(|r| ((r >> 32) as f64, (r as u32) as f64)).filter(|(n, d)| *n > 0.0 && *d > 0.0);
         Ok(Picture {
             coded,
             crop,
             natural: (natural[0], natural[1]),
             format: if full { Format::Nv12Full } else { Format::Nv12Video },
-            color: ColorInfo { matrix, transfer: Transfer::Bt709 },
+            color: ColorInfo { matrix, transfer: Transfer::Bt709, gamut: rune_image::ColorGamut::Srgb },
             orient,
             frame_duration: rate.map(|(n, d)| d / n),
         })
@@ -587,7 +532,7 @@ fn rotation(degrees: u32) -> Orient {
 }
 
 /// The clip's length in seconds, 0 when it doesn't say (a live stream).
-unsafe fn duration(reader: &IMFSourceReader) -> f64 {
+pub(super) unsafe fn duration(reader: &IMFSourceReader) -> f64 {
     // SAFETY: a presentation attribute read; the PROPVARIANT holds a plain integer.
     unsafe {
         match reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) {
@@ -599,9 +544,7 @@ unsafe fn duration(reader: &IMFSourceReader) -> f64 {
 
 /// Moves the reader to `seconds`; it lands on the key frame at or before it.
 pub(super) fn seek(reader: &mut Reader, seconds: f64) -> Result<(), String> {
-    if step_reader(&mut reader.state, ReaderEvent::Seek { has_video: reader.video.is_some() })
-        == Some(SeekAction::RebuildThenSeek)
-    {
+    if step_reader(&mut reader.state, ReaderEvent::Seek { has_video: reader.video.is_some() }) == Some(SeekAction::RebuildThenSeek) {
         reader.rebuild()?;
     }
     let raw = reader.reader.as_ref().ok_or("no active source reader")?;
@@ -632,9 +575,7 @@ impl Target {
                 let (path, ext) = validate_local_file(&path)?;
                 Ok(Self::Local { path, ext })
             }
-            MediaSource::Url(url) if url.starts_with("http://") || url.starts_with("https://") => {
-                Ok(Self::Remote(HSTRING::from(url.as_str())))
-            }
+            MediaSource::Url(url) if url.starts_with("http://") || url.starts_with("https://") => Ok(Self::Remote(HSTRING::from(url.as_str()))),
             MediaSource::Url(url) => Err(format!("unsupported URL: {url}")),
         }
     }
@@ -658,9 +599,7 @@ fn validate_local_file(path: &Path) -> Result<(HSTRING, String), String> {
     for component in Path::new(raw).components() {
         match component {
             Component::Prefix(prefix) if matches!(prefix.kind(), Prefix::Disk(_)) => {}
-            Component::Prefix(_) => {
-                return Err(format!("local media must be a plain local file path: {}", path.display()));
-            }
+            Component::Prefix(_) => return Err(format!("local media must be a plain local file path: {}", path.display())),
             Component::Normal(seg) => {
                 let Some(seg) = seg.to_str() else {
                     return Err(format!("unsupported local path: {}", path.display()));
@@ -719,34 +658,13 @@ fn is_dos_device_name(segment: &str) -> bool {
     let stem = segment.split('.').next().unwrap_or(segment).trim_end_matches(' ');
     matches!(
         stem.to_ascii_uppercase().as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "CONIN$"
-            | "CONOUT$"
-            | "CLOCK$"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
     ) || matches!(
         stem,
-        "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³" | "com¹" | "com²" | "com³" | "lpt¹" | "lpt²" | "lpt³"
+        "COM¹" | "COM²" | "COM³" | "LPT¹" | "LPT²" | "LPT³"
+            | "com¹" | "com²" | "com³" | "lpt¹" | "lpt²" | "lpt³"
     )
 }
 
@@ -759,51 +677,11 @@ fn local_media_extension(path: &Path) -> Option<String> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     matches!(
         ext.as_str(),
-        "mp4"
-            | "m4v"
-            | "mp4v"
-            | "mov"
-            | "webm"
-            | "mkv"
-            | "mk3d"
-            | "avi"
-            | "wmv"
-            | "mpg"
-            | "mpeg"
-            | "mp2v"
-            | "m2t"
-            | "m2ts"
-            | "mts"
-            | "ts"
-            | "tts"
-            | "vob"
-            | "mod"
-            | "tod"
-            | "3gp"
-            | "3g2"
-            | "3gp2"
-            | "3gpp"
-            | "uvu"
-            | "ogv"
-            | "mp3"
-            | "mpa"
-            | "m4a"
-            | "aac"
-            | "adt"
-            | "adts"
-            | "ac3"
-            | "ec3"
-            | "amr"
-            | "wav"
-            | "aif"
-            | "aiff"
-            | "flac"
-            | "ogg"
-            | "oga"
-            | "opus"
-            | "mka"
-            | "weba"
-            | "wma"
+        "mp4" | "m4v" | "mp4v" | "mov" | "webm" | "mkv" | "mk3d" | "avi" | "wmv"
+            | "mpg" | "mpeg" | "mp2v" | "m2t" | "m2ts" | "mts" | "ts" | "tts" | "vob" | "mod" | "tod"
+            | "3gp" | "3g2" | "3gp2" | "3gpp" | "uvu" | "ogv"
+            | "mp3" | "mpa" | "m4a" | "aac" | "adt" | "adts" | "ac3" | "ec3" | "amr"
+            | "wav" | "aif" | "aiff" | "flac" | "ogg" | "oga" | "opus" | "mka" | "weba" | "wma"
     )
     .then_some(ext)
 }
@@ -871,55 +749,42 @@ pub(super) fn read(reader: &mut Reader, stream: u32) -> Result<Read, String> {
 
 /// A system-memory NV12 sample as packed planes of `picture.crop`'s size.
 pub(super) fn nv12_bytes(sample: &IMFSample, picture: &Picture) -> Result<ByteFrame, String> {
-    // SAFETY: the buffer is locked for the copy and unlocked after it.
+    // SAFETY: the buffer is locked for the copy, bounds-checked against `avail`, and unlocked after.
     unsafe {
         let buffer = sample.ConvertToContiguousBuffer().map_err(|e| e.message())?;
-        let (mut base, mut pitch, mut len) = (std::ptr::null_mut(), 0i32, 0u32);
+        let (mut base, mut start, mut pitch, mut len) = (std::ptr::null_mut(), std::ptr::null_mut(), 0i32, 0u32);
         let two_d = buffer.cast::<IMF2DBuffer2>().ok();
-        let locked = match &two_d {
-            Some(b) => {
-                let mut start = std::ptr::null_mut();
-                b.Lock2DSize(MF2DBuffer_LockFlags_Read, &mut base, &mut pitch, &mut start, &mut len).is_ok()
-            }
-            None => false,
-        };
+        let locked = two_d.as_ref().is_some_and(|b| {
+            b.Lock2DSize(MF2DBuffer_LockFlags_Read, &mut base, &mut pitch, &mut start, &mut len).is_ok()
+        });
         if !locked {
             buffer.Lock(&mut base, None, Some(&mut len)).map_err(|e| e.message())?;
-            pitch = picture.coded.0 as i32;
+            pitch = i32::try_from(picture.coded.0).unwrap_or(0);
         }
-        let pitch = pitch.unsigned_abs() as usize;
-        let (x, y, w, h) = picture.crop;
-        let (w, h, x, y) = (w as usize, h as usize, x as usize, y as usize);
-        // The luma plane's height from the buffer itself (NV12 is 1.5 planes of luma): the media
-        // type's coded height can differ from what the decoder wrote (1088 against 1080 rows), and
-        // reading chroma from there leaves the top rows without colour, a green band.
-        let rows = match len as usize * 2 / (3 * pitch.max(1)) {
-            0 => picture.coded.1 as usize,
-            rows => rows.max(y + h),
+        let avail = if locked && !start.is_null() {
+            (base as usize).checked_sub(start as usize).and_then(|off| (len as usize).checked_sub(off))
+        } else {
+            Some(len as usize)
         };
-        let mut luma = Vec::with_capacity(w * h);
-        let mut chroma = Vec::with_capacity(w * h / 2);
-        for row in y..y + h {
-            luma.extend_from_slice(std::slice::from_raw_parts(base.add(row * pitch + x), w));
-        }
-        let uv = base.add(rows * pitch);
-        for row in y / 2..(y + h) / 2 {
-            chroma.extend_from_slice(std::slice::from_raw_parts(uv.add(row * pitch + x), w));
-        }
+        let res = match avail.filter(|_| !base.is_null()).and_then(|a| super::machine::nv12_luma_rows(pitch, a, picture.coded.1, picture.crop)) {
+            Some(rows) => {
+                let (pitch, (x, y, w, h)) = (pitch as usize, (picture.crop.0 as usize, picture.crop.1 as usize, picture.crop.2 as usize, picture.crop.3 as usize));
+                let (mut luma, mut chroma) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h / 2));
+                for row in y..y + h {
+                    luma.extend_from_slice(std::slice::from_raw_parts(base.add(row * pitch + x), w));
+                }
+                let uv = base.add(rows * pitch);
+                for row in y / 2..(y + h) / 2 {
+                    chroma.extend_from_slice(std::slice::from_raw_parts(uv.add(row * pitch + x), w));
+                }
+                Ok(ByteFrame { width: w as u32, height: h as u32, format: picture.format, color: picture.color, planes: [luma, chroma] })
+            }
+            None => Err("decoded NV12 buffer is smaller than picture".into()),
+        };
         match &two_d {
-            Some(b) if locked => {
-                b.Unlock2D().ok();
-            }
-            _ => {
-                buffer.Unlock().ok();
-            }
+            Some(b) if locked => { b.Unlock2D().ok(); }
+            _ => { buffer.Unlock().ok(); }
         }
-        Ok(ByteFrame {
-            width: w as u32,
-            height: h as u32,
-            format: picture.format,
-            color: picture.color,
-            planes: [luma, chroma],
-        })
+        res
     }
 }

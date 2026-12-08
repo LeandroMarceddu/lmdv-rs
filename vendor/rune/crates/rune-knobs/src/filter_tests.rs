@@ -14,12 +14,7 @@ const G: Knob = Knob::new("Right gap", 0.0, 40.0, 10.0).step(1.0);
 const GROUPS: &[Group] = &[Group::new("Left", "left", &[L]), Group::new("Right", "right", &[R, G])];
 
 fn view(s: &T, _: &mut Cx<T>) -> El {
-    let page = row()
-        .key("cols")
-        .w_full()
-        .h_full()
-        .child(col().key("left").w(300.0).h_full())
-        .child(col().key("right").grow(1.0).h_full());
+    let page = row().key("cols").w_full().h_full().child(col().key("left").w(300.0).h_full()).child(col().key("right").grow(1.0).h_full());
     side(page, &s.knobs, GROUPS, Style::dark(), |s: &mut T| &mut s.knobs)
 }
 
@@ -90,11 +85,7 @@ fn typing_filters_and_the_caret_moves_without_stepping_a_knob() {
     tap(&mut rt, Key::Left);
     tap(&mut rt, Key::Left);
     assert_eq!(rt.state.knobs.values, before.values, "← → step no knob");
-    assert_eq!(
-        (rt.state.knobs.folded.clone(), rt.state.knobs.unfolded.clone()),
-        (before.folded, before.unfolded),
-        "and fold nothing"
-    );
+    assert_eq!((rt.state.knobs.folded.clone(), rt.state.knobs.unfolded.clone()), (before.folded, before.unfolded), "and fold nothing");
     press(&mut rt, Key::Left, Mods { shift: true, ..Mods::default() });
     assert_eq!(caret(&rt), (2, 3), "⇧← extends the selection");
 }

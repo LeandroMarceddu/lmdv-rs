@@ -1,15 +1,11 @@
 #![allow(dead_code)]
 #![allow(unsafe_code)]
 
-use objc2::{
-    class, msg_send,
-    rc::Retained,
-    runtime::{AnyObject, Bool},
-};
-use objc2_foundation::{NSArray, NSPoint, NSString};
-use rune::AppHandle;
 use std::process::Command;
 use std::time::Duration;
+use objc2::{class, msg_send, rc::Retained, runtime::{AnyObject, Bool}};
+use objc2_foundation::{NSArray, NSPoint, NSString};
+use rune::AppHandle;
 
 pub const CUA_DRIVER: &str = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 
@@ -26,7 +22,7 @@ unsafe extern "C" {
     ) -> *mut std::ffi::c_void;
     fn CGEventPost(tap: u32, event: *mut std::ffi::c_void);
     fn CGPreflightPostEventAccess() -> bool;
-    fn CFRelease(object: *mut std::ffi::c_void);
+    fn CFRelease(object: *const std::ffi::c_void);
 }
 
 pub fn on_main<S: 'static, T: Send + 'static>(handle: &AppHandle<S>, f: impl FnOnce() -> T + Send + 'static) -> T {
@@ -64,10 +60,10 @@ pub fn release_real_button() {
     unsafe {
         let here = CGEventCreate(std::ptr::null());
         let at = CGEventGetLocation(here);
-        CFRelease(here);
+        CFRelease(here.cast_const());
         let up = CGEventCreateMouseEvent(std::ptr::null(), 2, at, 0);
         CGEventPost(0, up);
-        CFRelease(up);
+        CFRelease(up.cast_const());
     }
 }
 
@@ -112,8 +108,7 @@ pub fn activate_helper(handle: &AppHandle<()>, pid: i32) {
         on_main(handle, move || {
             // SAFETY: invoked on the AppKit main thread (`on_main`); `app` is checked non-null before querying `isFinishedLaunching`.
             unsafe {
-                let app: *mut AnyObject =
-                    msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+                let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
                 !app.is_null() && {
                     let done: Bool = msg_send![app, isFinishedLaunching];
                     done.as_bool()
@@ -124,8 +119,7 @@ pub fn activate_helper(handle: &AppHandle<()>, pid: i32) {
     on_main(handle, move || {
         // SAFETY: invoked on the AppKit main thread (`on_main`); ObjC safely ignores messaging nil if the helper already exited.
         unsafe {
-            let app: *mut AnyObject =
-                msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+            let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
             // NSApplicationActivateIgnoringOtherApps
             let _: Bool = msg_send![app, activateWithOptions: 1usize << 1];
         }

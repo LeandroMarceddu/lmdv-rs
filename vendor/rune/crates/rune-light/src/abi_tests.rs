@@ -3,12 +3,7 @@ use crate::{Cascade, FLAG_EMISSIVE, FLAG_GI_HINT, FLAG_OCCLUDER, FLAG_RAISED, FL
 
 #[test]
 fn wgsl_uniform_storage_and_flags_match_rust() {
-    use wgpu::naga::{
-        Expression, Literal, Module, TypeInner,
-        front::wgsl,
-        proc::Layouter,
-        valid::{Capabilities, ValidationFlags, Validator},
-    };
+    use wgpu::naga::{Expression, Literal, Module, TypeInner, front::wgsl, proc::Layouter, valid::{Capabilities, ValidationFlags, Validator}};
 
     let parse = |label: &str, source: &str| -> (Module, Layouter) {
         let module = wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
@@ -20,22 +15,21 @@ fn wgsl_uniform_storage_and_flags_match_rust() {
         (module, layouter)
     };
 
-    let check_struct =
-        |label: &str, module: &Module, layouter: &Layouter, name: &str, size: usize, expected: &[(&str, usize)]| {
-            let (handle, ty) = module
-                .types
-                .iter()
-                .find(|(_, t)| t.name.as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("{label}: WGSL struct {name} not found"));
-            assert_eq!(layouter[handle].size as usize, size, "{label} {name} size");
-            let TypeInner::Struct { members, span } = &ty.inner else { panic!("{label}: {name} is not a struct") };
-            assert_eq!(*span as usize, size, "{label} {name} span");
-            assert_eq!(members.len(), expected.len(), "{label} {name} member count");
-            for (member, &(field, offset)) in members.iter().zip(expected) {
-                assert_eq!(member.name.as_deref(), Some(field), "{label} {name}.{field} name");
-                assert_eq!(member.offset as usize, offset, "{label} {name}.{field} offset");
-            }
-        };
+    let check_struct = |label: &str, module: &Module, layouter: &Layouter, name: &str, size: usize, expected: &[(&str, usize)]| {
+        let (handle, ty) = module
+            .types
+            .iter()
+            .find(|(_, t)| t.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("{label}: WGSL struct {name} not found"));
+        assert_eq!(layouter[handle].size as usize, size, "{label} {name} size");
+        let TypeInner::Struct { members, span } = &ty.inner else { panic!("{label}: {name} is not a struct") };
+        assert_eq!(*span as usize, size, "{label} {name} span");
+        assert_eq!(members.len(), expected.len(), "{label} {name} member count");
+        for (member, &(field, offset)) in members.iter().zip(expected) {
+            assert_eq!(member.name.as_deref(), Some(field), "{label} {name}.{field} name");
+            assert_eq!(member.offset as usize, offset, "{label} {name}.{field} offset");
+        }
+    };
 
     let check_u32_const = |label: &str, module: &Module, name: &str, expected: u32| {
         let (_, c) = module
@@ -157,6 +151,9 @@ fn wgsl_uniform_storage_and_flags_match_rust() {
         &glass_layout,
         "GLight",
         std::mem::size_of::<GlassLight>(),
-        &[("pos", std::mem::offset_of!(GlassLight, pos)), ("color", std::mem::offset_of!(GlassLight, color))],
+        &[
+            ("pos", std::mem::offset_of!(GlassLight, pos)),
+            ("color", std::mem::offset_of!(GlassLight, color)),
+        ],
     );
 }

@@ -6,9 +6,9 @@
 //! device, creates a fresh surface, and walks remaining adapters (other hardware first,
 //! software/WARP last; a named adapter is never replaced).
 
-use super::{Gpu, Renderer};
+use super::Gpu;
 #[cfg(not(target_arch = "wasm32"))]
-use super::{gpu_events, prewarm};
+use super::{Renderer, gpu_events, prewarm};
 
 /// Failure from configuring or setting up a surface on a candidate GPU (`Gpu::for_surface_setup`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub(crate) struct SurfaceSetupError {
 }
 
 impl SurfaceSetupError {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn unsupported(message: impl Into<String>) -> Self {
         Self { kind: rune_gpu::fallback::Failure::SurfaceUnsupported, message: message.into() }
     }
@@ -29,7 +30,11 @@ impl SurfaceSetupError {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn from_configure(prefix: &str, error: crate::window::ConfigureError) -> Self {
-        let message = if prefix.is_empty() { error.message } else { format!("{prefix}: {}", error.message) };
+        let message = if prefix.is_empty() {
+            error.message
+        } else {
+            format!("{prefix}: {}", error.message)
+        };
         Self { kind: error.kind.into(), message }
     }
 
@@ -42,9 +47,15 @@ impl SurfaceSetupError {
 /// window error under Wine or Proton. Never switches presentation automatically, and never probes
 /// Wine on the happy path.
 #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
-pub(crate) fn append_wine_hwnd_hint(message: String, swapchain: wgpu::Dx12SwapchainKind, under_wine: bool) -> String {
+pub(crate) fn append_wine_hwnd_hint(
+    message: String,
+    swapchain: wgpu::Dx12SwapchainKind,
+    under_wine: bool,
+) -> String {
     if swapchain == wgpu::Dx12SwapchainKind::DxgiFromVisual && under_wine {
-        format!("{message}; under Wine/Proton without DirectComposition, set WGPU_DX12_PRESENTATION_SYSTEM=hwnd")
+        format!(
+            "{message}; under Wine/Proton without DirectComposition, set WGPU_DX12_PRESENTATION_SYSTEM=hwnd"
+        )
     } else {
         message
     }
@@ -63,7 +74,7 @@ pub(crate) fn with_wine_hwnd_hint(message: String) -> String {
 
 /// Formats a `SurfaceSetupError` for a window error path, appending the Wine HWND hint only when
 /// `Surface::configure` was refused on `DxgiFromVisual` under Wine/Proton.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn format_window_setup_error(err: SurfaceSetupError) -> String {
     #[cfg(target_os = "windows")]
     if err.kind == crate::gpu::fallback::Failure::SurfaceRefused {
@@ -90,8 +101,16 @@ impl Gpu {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn widen_to_unlimited_instance(reason: &str) -> wgpu::Instance {
         Self::mark_direct_vulkan_bypassed();
-        eprintln!(
-            "rune: direct Vulkan driver could not draw this surface ({reason}); retrying with all installed Vulkan drivers"
+        let msg = format!(
+            "direct Vulkan driver could not draw this surface ({reason}); retrying with all installed Vulkan drivers"
+        );
+        eprintln!("rune: {msg}");
+        rune_core::diagnostic::emit(
+            rune_core::diagnostic::DiagnosticSubsystem::Gpu,
+            rune_core::diagnostic::DiagnosticSeverity::Degraded,
+            rune_core::diagnostic::DiagnosticCode::GpuDirectVulkanFallback,
+            None,
+            &msg,
         );
         Self::wgpu_instance_unlimited()
     }
@@ -115,7 +134,10 @@ impl Gpu {
         if can_switch_backend
             && matches!(
                 kind,
-                Failure::DeviceCreate | Failure::SurfaceUnsupported | Failure::SurfaceRefused | Failure::ShaderRejected
+                Failure::DeviceCreate
+                    | Failure::SurfaceUnsupported
+                    | Failure::SurfaceRefused
+                    | Failure::ShaderRejected
             )
         {
             return Some(InstanceFallback::SwitchBackend(Self::fallback_from_native_metal(reason)));
@@ -124,6 +146,17 @@ impl Gpu {
             return Some(InstanceFallback::Widen(Self::widen_to_unlimited_instance(reason)));
         }
         None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn instance_fallback(
+        instance: &wgpu::Instance,
+    ) -> impl FnMut(crate::gpu::fallback::Failure, bool, &str) -> Option<InstanceFallback> + use<> {
+        let can_switch = crate::gpu::backend::native_instance(instance);
+        let can_widen = Self::is_direct_driver_instance(instance);
+        move |kind, allow_widen, reason| {
+            Self::next_instance_fallback(can_switch, can_widen && allow_widen, kind, reason)
+        }
     }
 
     /// Picks (or takes a prewarmed) GPU, creates a surface via `make_surface`, and runs `setup`
@@ -155,17 +188,13 @@ impl Gpu {
         make_surface: impl FnMut(&wgpu::Instance) -> Result<wgpu::Surface<'w>, String>,
         setup: impl FnMut(&Gpu, &wgpu::Surface<'w>, Option<Renderer>) -> Result<T, SurfaceSetupError>,
     ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
-        if let Some(latch) = latch
-            && latch.is_failed()
-        {
+        if let Some(latch) = latch && latch.is_failed() {
             return Err(SurfaceSetupError::device_lost(
                 latch.reason().unwrap_or_else(|| "the GPU device was lost".into()),
             ));
         }
         let early = prewarm::take();
-        if let Some(latch) = latch
-            && latch.is_failed()
-        {
+        if let Some(latch) = latch && latch.is_failed() {
             drop(early);
             return Err(SurfaceSetupError::device_lost(
                 latch.reason().unwrap_or_else(|| "the warmed GPU device was lost".into()),
@@ -183,8 +212,7 @@ impl Gpu {
         mut setup: impl FnMut(&Gpu) -> Result<T, SurfaceSetupError>,
     ) -> Result<(Gpu, T), SurfaceSetupError> {
         let instance = Self::instance_for(wanted);
-        let can_switch = crate::gpu::backend::native_instance(&instance);
-        let can_widen = Self::is_direct_driver_instance(&instance);
+        let fallback = Self::instance_fallback(&instance);
         let (gpu, (), value) = Self::try_setup_on_with_fallback(
             instance,
             (),
@@ -192,9 +220,7 @@ impl Gpu {
             wanted,
             false,
             |_| Ok(()),
-            |kind, allow_widen, reason| {
-                Self::next_instance_fallback(can_switch, can_widen && allow_widen, kind, reason)
-            },
+            fallback,
             |_| None,
             |gpu, _| setup(gpu),
         )?;
@@ -212,8 +238,8 @@ impl Gpu {
     ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
         use crate::gpu::fallback::Failure;
         let instance = Self::instance_for(wanted);
-        let surface =
-            make_surface(&instance).map_err(|message| SurfaceSetupError { kind: Failure::SurfaceCreate, message })?;
+        let surface = make_surface(&instance)
+            .map_err(|message| SurfaceSetupError { kind: Failure::SurfaceCreate, message })?;
         gpu_events::starting();
         let (gpu, surface, value) = Self::try_software_setup_on(
             instance,
@@ -270,11 +296,7 @@ impl Gpu {
     ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
         use crate::gpu::fallback::State;
         let state = State::need_fallbacks(first_error);
-        let can_switch = crate::gpu::backend::native_instance(&instance);
-        let can_widen = Self::is_direct_driver_instance(&instance);
-        let mut fallback = |kind, allow_widen, reason: &str| {
-            Self::next_instance_fallback(can_switch, can_widen && allow_widen, kind, reason)
-        };
+        let mut fallback = Self::instance_fallback(&instance);
         let (gpu, surface, value) = Self::run_fallback_chain(
             instance,
             state,
@@ -314,12 +336,13 @@ impl Gpu {
         mut make_surface: impl FnMut(&wgpu::Instance) -> Result<wgpu::Surface<'w>, String>,
         mut setup: impl FnMut(&Gpu, &wgpu::Surface<'w>, Option<Renderer>) -> Result<T, SurfaceSetupError>,
     ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
-        use crate::gpu::fallback::{self, Decision, Failure, State};
-        let early = early.filter(|(gpu, _)| !gpu.is_lost() && crate::gpu::backend::serves(&gpu.device, wanted));
+        use crate::gpu::fallback::{self, Decision, Failure};
+        let early = early.filter(|(gpu, _)| {
+            !gpu.is_lost() && crate::gpu::backend::serves(&gpu.device, wanted)
+        });
         let (instance, initial_surface) = match early {
             Some((early, renderer)) => {
-                let surface = make_surface(&early.instance)
-                    .map_err(|message| SurfaceSetupError { kind: Failure::SurfaceCreate, message })?;
+                let surface = make_surface(&early.instance).map_err(|m| SurfaceSetupError { kind: Failure::SurfaceCreate, message: m })?;
                 if crate::render::translucency::serves(&early, &surface, wanted, translucent) {
                     early.install_surface_error_policy();
                     match setup(&early, &surface, Some(renderer)) {
@@ -327,11 +350,7 @@ impl Gpu {
                             Self::log_surface_gpu(&early);
                             return Ok((early, surface, value));
                         }
-                        Err(err) => match if allow_fallback {
-                            fallback::decide(crate::gpu::pick::env_policy(), err.kind)
-                        } else {
-                            Decision::Stop
-                        } {
+                        Err(err) => match if allow_fallback { fallback::decide(crate::gpu::pick::env_policy(), err.kind) } else { Decision::Stop } {
                             Decision::Stop => {
                                 drop((surface, early));
                                 return Err(err);
@@ -339,52 +358,41 @@ impl Gpu {
                             Decision::MoveOn => {
                                 let first_info = early.adapter.get_info();
                                 let first_candidate = Self::candidate_info(0, &early.adapter, Some(&surface));
-                                let instance = early.instance.clone();
+                                let instance = Self::current_instance_or(early.instance.clone(), wanted);
                                 drop((surface, early));
                                 gpu_events::starting();
-                                let mut fresh_setup =
-                                    |gpu: &Gpu, surface: &wgpu::Surface<'w>| setup(gpu, surface, None);
-                                let can_switch = crate::gpu::backend::native_instance(&instance);
-                                let can_widen = Self::is_direct_driver_instance(&instance);
-                                let mut fallback = |kind, allow_widen, reason: &str| {
-                                    Self::next_instance_fallback(can_switch, can_widen && allow_widen, kind, reason)
-                                };
-                                let (gpu, surface, value) = Self::run_fallback_chain(
+                                return Self::for_surface_setup_excluding(
                                     instance,
-                                    State::need_fallbacks(err.message),
-                                    err.kind,
-                                    None,
-                                    vec![first_candidate],
+                                    first_candidate,
                                     first_info,
-                                    crate::gpu::pick::compositor_pci(),
+                                    err.kind,
+                                    err.message,
                                     wanted,
                                     translucent,
-                                    &mut make_surface,
-                                    &mut fallback,
-                                    |s| Some(s),
-                                    &mut fresh_setup,
-                                )?;
-                                Self::log_surface_gpu(&gpu);
-                                return Ok((gpu, surface, value));
+                                    make_surface,
+                                    |gpu, surface| setup(gpu, surface, None),
+                                );
                             }
                         },
                     }
-                } else {
+                } else if crate::gpu::health::instance_is_current(&early.instance) {
                     let instance = early.instance.clone();
                     drop((renderer, early));
                     (instance, surface)
+                } else {
+                    drop((surface, renderer, early));
+                    let instance = Self::instance_for(wanted);
+                    (instance.clone(), make_surface(&instance).map_err(|m| SurfaceSetupError { kind: Failure::SurfaceCreate, message: m })?)
                 }
             }
             None => {
                 let instance = Self::instance_for(wanted);
-                let surface = make_surface(&instance)
-                    .map_err(|message| SurfaceSetupError { kind: Failure::SurfaceCreate, message })?;
+                let surface = make_surface(&instance).map_err(|m| SurfaceSetupError { kind: Failure::SurfaceCreate, message: m })?;
                 (instance, surface)
             }
         };
         gpu_events::starting();
-        let can_switch = crate::gpu::backend::native_instance(&instance);
-        let can_widen = Self::is_direct_driver_instance(&instance);
+        let fallback = Self::instance_fallback(&instance);
         let policy_override = (!allow_fallback).then_some(crate::gpu::fallback::Policy::Pinned);
         let (gpu, surface, value) = Self::try_setup_on_with_fallback(
             instance,
@@ -393,71 +401,12 @@ impl Gpu {
             wanted,
             translucent,
             make_surface,
-            |kind, allow_widen, reason| {
-                Self::next_instance_fallback(can_switch, can_widen && allow_widen, kind, reason)
-            },
+            fallback,
             |s| Some(s),
             |gpu, surface| setup(gpu, surface, None),
         )?;
         Self::log_surface_gpu(&gpu);
         Ok((gpu, surface, value))
-    }
-
-    /// Runs the first adapter pick + `setup`, and on a `MoveOn` failure walks the fallback chain
-    /// through `rune_gpu::fallback::step`. Parameterized over the surface handle `S` so offscreen
-    /// GPU tests can exercise adapter fallback without opening a native window.
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn try_setup_on<S, T>(
-        instance: wgpu::Instance,
-        surface: S,
-        policy_override: Option<crate::gpu::fallback::Policy>,
-        wanted: wgpu::Features,
-        translucent: bool,
-        make_surface: impl FnMut(&wgpu::Instance) -> Result<S, String>,
-        surface_ref: impl Fn(&S) -> Option<&wgpu::Surface<'_>>,
-        setup: impl FnMut(&Gpu, &S) -> Result<T, SurfaceSetupError>,
-    ) -> Result<(Gpu, S, T), SurfaceSetupError> {
-        Self::try_setup_on_with_widen(
-            instance,
-            surface,
-            policy_override,
-            wanted,
-            translucent,
-            make_surface,
-            |_| None,
-            surface_ref,
-            setup,
-        )
-    }
-
-    /// Like [`Self::try_setup_on`], also allowing a single-driver Linux Vulkan instance to widen
-    /// via `widen_instance` to an unlimited instance with all installed drivers if the single
-    /// driver fails with an automatic fallback error and leaves no working candidates.
-    #[cfg(all(test, not(target_arch = "wasm32")))]
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn try_setup_on_with_widen<S, T>(
-        instance: wgpu::Instance,
-        surface: S,
-        policy_override: Option<crate::gpu::fallback::Policy>,
-        wanted: wgpu::Features,
-        translucent: bool,
-        make_surface: impl FnMut(&wgpu::Instance) -> Result<S, String>,
-        mut widen_instance: impl FnMut(&str) -> Option<wgpu::Instance>,
-        surface_ref: impl Fn(&S) -> Option<&wgpu::Surface<'_>>,
-        setup: impl FnMut(&Gpu, &S) -> Result<T, SurfaceSetupError>,
-    ) -> Result<(Gpu, S, T), SurfaceSetupError> {
-        Self::try_setup_on_with_fallback(
-            instance,
-            surface,
-            policy_override,
-            wanted,
-            translucent,
-            make_surface,
-            |_, allow_widen, reason| allow_widen.then(|| widen_instance(reason)).flatten().map(InstanceFallback::Widen),
-            surface_ref,
-            setup,
-        )
     }
 
     /// Runs the first adapter pick + `setup`, walking remaining adapters on `MoveOn` failures and
@@ -478,26 +427,46 @@ impl Gpu {
     ) -> Result<(Gpu, S, T), SurfaceSetupError> {
         use crate::gpu::fallback::{self, Effect, Event, Failure, Policy, State};
         let mut widened = false;
+        let mut refreshed_stale = false;
         loop {
-            let (adapter, policy, compositor) =
-                match Self::pick_first_adapter(&instance, surface_ref(&surface), policy_override, translucent) {
-                    Ok(picked) => picked,
-                    Err(err) => {
-                        let allow_widen =
-                            policy_override != Some(Policy::Pinned) && Self::env_fallback_policy() == Policy::Automatic;
-                        if !widened && let Some(next) = fallback_instance(err.kind, allow_widen, &err.message) {
-                            widened = true;
-                            drop(surface);
-                            instance = match next {
-                                InstanceFallback::Widen(inst) | InstanceFallback::SwitchBackend(inst) => inst,
-                            };
-                            surface = make_surface(&instance)
-                                .map_err(|message| SurfaceSetupError { kind: Failure::SurfaceCreate, message })?;
-                            continue;
-                        }
-                        return Err(err);
+            let (adapter, policy, compositor) = match Self::pick_first_adapter(
+                &instance,
+                surface_ref(&surface),
+                policy_override,
+                translucent,
+            ) {
+                Ok(picked) => picked,
+                Err(err) => {
+                    if should_refresh_stale_instance(
+                        refreshed_stale,
+                        policy_override == Some(Policy::Pinned),
+                        err.kind,
+                        crate::gpu::health::instance_is_current(&instance),
+                    ) {
+                        refreshed_stale = true;
+                        drop(surface);
+                        instance = Self::instance_for(wanted);
+                        surface = make_surface(&instance).map_err(|message| {
+                            SurfaceSetupError { kind: Failure::SurfaceCreate, message }
+                        })?;
+                        continue;
                     }
-                };
+                    let allow_widen = policy_override != Some(Policy::Pinned)
+                        && Self::env_fallback_policy() == Policy::Automatic;
+                    if !widened && let Some(next) = fallback_instance(err.kind, allow_widen, &err.message) {
+                        widened = true;
+                        drop(surface);
+                        instance = match next {
+                            InstanceFallback::Widen(inst) | InstanceFallback::SwitchBackend(inst) => inst,
+                        };
+                        surface = make_surface(&instance).map_err(|message| {
+                            SurfaceSetupError { kind: Failure::SurfaceCreate, message }
+                        })?;
+                        continue;
+                    }
+                    return Err(err);
+                }
+            };
             let first_info = adapter.get_info();
             let first_candidate = Self::candidate_info(0, &adapter, surface_ref(&surface));
             let mut state = State::first(policy);
@@ -524,6 +493,20 @@ impl Gpu {
                 }
                 Err(error) => (Failure::DeviceCreate, error, Some(surface)),
             };
+            if should_refresh_stale_instance(
+                refreshed_stale,
+                policy_override == Some(Policy::Pinned),
+                fail_kind,
+                crate::gpu::health::instance_is_current(&instance),
+            ) {
+                refreshed_stale = true;
+                drop(kept_surface);
+                instance = Self::instance_for(wanted);
+                surface = make_surface(&instance).map_err(|message| {
+                    SurfaceSetupError { kind: Failure::SurfaceCreate, message }
+                })?;
+                continue;
+            }
             let effects = fallback::step(&mut state, Event::Failed { kind: fail_kind, error: fail_msg });
             match effects.into_iter().next() {
                 Some(Effect::EnumerateFallbacks) => {
@@ -562,8 +545,9 @@ impl Gpu {
                         widened = true;
                         drop(kept_surface);
                         instance = next;
-                        surface = make_surface(&instance)
-                            .map_err(|err_msg| SurfaceSetupError { kind: Failure::SurfaceCreate, message: err_msg })?;
+                        surface = make_surface(&instance).map_err(|err_msg| {
+                            SurfaceSetupError { kind: Failure::SurfaceCreate, message: err_msg }
+                        })?;
                         continue;
                     }
                     return Err(SurfaceSetupError { kind: fail_kind, message });
@@ -644,13 +628,11 @@ impl Gpu {
                                         if !switched_backend {
                                             let info = gpu.adapter.get_info();
                                             let what = if draws_surfaces { "this surface" } else { "offscreen" };
-                                            eprintln!(
-                                                "rune: {} ({:?}) could not draw {what} ({first_error}); falling back to {} ({:?}, {:?})",
-                                                first_info.name,
-                                                first_info.backend,
-                                                info.name,
-                                                info.backend,
-                                                info.device_type
+                                            report_surface_adapter_fallback(
+                                                &first_info,
+                                                what,
+                                                &first_error,
+                                                &info,
                                             );
                                         }
                                         crate::native_surface::note_device(&gpu.device, draws_surfaces);
@@ -676,8 +658,7 @@ impl Gpu {
                     }
                     Effect::FinishErr(message) => {
                         let kind = if last_stopped { last_kind } else { first_kind };
-                        if !last_stopped
-                            && !widened
+                        if !last_stopped && !widened
                             && let Some(next) = fallback_instance(kind, true, &message)
                         {
                             widened = true;
@@ -690,9 +671,8 @@ impl Gpu {
                                     inst
                                 }
                             };
-                            let surface = make_surface(&instance).map_err(|err_msg| SurfaceSetupError {
-                                kind: Failure::SurfaceCreate,
-                                message: err_msg,
+                            let surface = make_surface(&instance).map_err(|err_msg| {
+                                SurfaceSetupError { kind: Failure::SurfaceCreate, message: err_msg }
                             })?;
                             adapters = Self::enumerate_adapters_serialized(&instance);
                             candidates = adapters
@@ -731,21 +711,6 @@ impl Gpu {
     }
 
     #[cfg(target_arch = "wasm32")]
-    #[allow(dead_code)]
-    pub(crate) fn for_surface_setup<'w, T>(
-        _: wgpu::Features,
-        _: bool,
-        _: impl FnMut(&wgpu::Instance) -> Result<wgpu::Surface<'w>, String>,
-        _: impl FnMut(&Gpu, &wgpu::Surface<'w>, Option<Renderer>) -> Result<T, SurfaceSetupError>,
-    ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
-        Err(SurfaceSetupError {
-            kind: rune_gpu::fallback::Failure::DeviceCreate,
-            message: "synchronous GPU initialization is unsupported on web; use App::run".into(),
-        })
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    #[allow(dead_code)]
     pub(crate) fn for_headless_setup<T>(
         _: wgpu::Features,
         _: impl FnMut(&Gpu) -> Result<T, SurfaceSetupError>,
@@ -755,33 +720,43 @@ impl Gpu {
             message: "synchronous GPU initialization is unsupported on web; use App::run".into(),
         })
     }
+}
 
-    #[cfg(target_arch = "wasm32")]
-    #[allow(dead_code)]
-    pub(crate) fn for_surface_setup_software<'w, T>(
-        _: wgpu::Features,
-        _: impl FnMut(&wgpu::Instance) -> Result<wgpu::Surface<'w>, String>,
-        _: impl FnMut(&Gpu, &wgpu::Surface<'w>, Option<Renderer>) -> Result<T, SurfaceSetupError>,
-    ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
-        Err(SurfaceSetupError::unsupported("synchronous GPU initialization is unsupported on web; use App::run"))
-    }
+/// Whether `try_setup_on_with_fallback` should drop a stale `wgpu::Instance` (whose DXGI factory
+/// reports `IDXGIFactory1::IsCurrent() == FALSE` after a mid-setup driver reinstall or display
+/// change) and retry once with a fresh instance before walking stale adapters or giving up.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const fn should_refresh_stale_instance(
+    already_refreshed: bool,
+    pinned_override: bool,
+    kind: crate::gpu::fallback::Failure,
+    is_current: bool,
+) -> bool {
+    !already_refreshed
+        && !pinned_override
+        && !is_current
+        && !matches!(kind, crate::gpu::fallback::Failure::OutOfMemory)
+}
 
-    #[cfg(target_arch = "wasm32")]
-    #[allow(dead_code)]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn for_surface_setup_excluding<'w, T>(
-        _: wgpu::Instance,
-        _: crate::gpu::fallback::Candidate,
-        _: wgpu::AdapterInfo,
-        _: crate::gpu::fallback::Failure,
-        message: String,
-        _: wgpu::Features,
-        _: bool,
-        _: impl FnMut(&wgpu::Instance) -> Result<wgpu::Surface<'w>, String>,
-        _: impl FnMut(&Gpu, &wgpu::Surface<'w>) -> Result<T, SurfaceSetupError>,
-    ) -> Result<(Gpu, wgpu::Surface<'w>, T), SurfaceSetupError> {
-        Err(SurfaceSetupError { kind: rune_gpu::fallback::Failure::DeviceCreate, message })
-    }
+#[cfg(not(target_arch = "wasm32"))]
+fn report_surface_adapter_fallback(
+    first: &wgpu::AdapterInfo,
+    what: &str,
+    first_error: &str,
+    chosen: &wgpu::AdapterInfo,
+) {
+    let msg = format!(
+        "{} ({:?}) could not draw {what} ({first_error}); falling back to {} ({:?}, {:?})",
+        first.name, first.backend, chosen.name, chosen.backend, chosen.device_type,
+    );
+    eprintln!("rune: {msg}");
+    rune_core::diagnostic::emit(
+        rune_core::diagnostic::DiagnosticSubsystem::Gpu,
+        rune_core::diagnostic::DiagnosticSeverity::Degraded,
+        rune_core::diagnostic::DiagnosticCode::GpuAdapterFallback,
+        None,
+        &msg,
+    );
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

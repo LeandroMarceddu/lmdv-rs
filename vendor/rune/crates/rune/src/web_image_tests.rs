@@ -8,7 +8,8 @@ fn test_env(scale: f32) -> Env {
 fn url_validation_allows_http_https_relative_and_rejects_unsafe_schemes() {
     struct State(&'static str);
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        el().size(200.0, 200.0).child(el().key("img").size(48.0, 48.0).web_image(s.0))
+        el().size(200.0, 200.0)
+            .child(el().key("img").size(48.0, 48.0).web_image(s.0))
     }
 
     for ok in [
@@ -83,11 +84,13 @@ fn layout_border_inset_fit_anchor_filter_and_placeholder_fill() {
 fn scroll_viewport_clips_and_culls_web_images_every_frame() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().size(200.0, 100.0).scroll(ScrollSpec::default()).child(
-            col()
-                .w_full()
-                .child(el().key("top").size(80.0, 60.0).web_image("https://cdn.example.com/1.png"))
-                .child(el().key("mid").size(80.0, 60.0).web_image("https://cdn.example.com/2.png"))
-                .child(el().key("bot").size(80.0, 60.0).web_image("https://cdn.example.com/3.png")),
+            col().w_full().child(
+                el().key("top").size(80.0, 60.0).web_image("https://cdn.example.com/1.png"),
+            ).child(
+                el().key("mid").size(80.0, 60.0).web_image("https://cdn.example.com/2.png"),
+            ).child(
+                el().key("bot").size(80.0, 60.0).web_image("https://cdn.example.com/3.png"),
+            ),
         )
     }
 
@@ -116,29 +119,27 @@ fn scroll_viewport_clips_and_culls_web_images_every_frame() {
 #[test]
 fn enclosing_rounded_clips_and_rotation_and_opacity_compose() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(300.0, 300.0)
-            .child(
-                el().key("card")
-                    .absolute(10.0, 20.0)
-                    .size(120.0, 100.0)
-                    .radius(24.0)
-                    .clip_rounded(24.0)
-                    .opacity(0.5)
-                    .child(
-                        el().key("pic")
-                            .absolute(0.0, 0.0)
-                            .size(120.0, 100.0)
-                            .layer_opacity(0.5)
-                            .web_image("https://cdn.example.com/card.jpg"),
-                    ),
-            )
-            .child(
-                el().key("rot")
-                    .absolute(150.0, 40.0)
-                    .size(40.0, 20.0)
-                    .rotate(std::f32::consts::FRAC_PI_2)
-                    .web_image("https://cdn.example.com/rot.png"),
-            )
+        el().size(300.0, 300.0).child(
+            el().key("card")
+                .absolute(10.0, 20.0)
+                .size(120.0, 100.0)
+                .radius(24.0)
+                .clip_rounded(24.0)
+                .opacity(0.5)
+                .child(
+                    el().key("pic")
+                        .absolute(0.0, 0.0)
+                        .size(120.0, 100.0)
+                        .layer_opacity(0.5)
+                        .web_image("https://cdn.example.com/card.jpg"),
+                ),
+        ).child(
+            el().key("rot")
+                .absolute(150.0, 40.0)
+                .size(40.0, 20.0)
+                .rotate(std::f32::consts::FRAC_PI_2)
+                .web_image("https://cdn.example.com/rot.png"),
+        )
     }
 
     let mut rt = Runtime::new((), view, (300.0, 300.0), test_env(1.0));
@@ -188,16 +189,16 @@ fn paint_keep_and_cache_layer_preserve_web_images_and_memo_updates_url() {
         let u = s.url;
         el().size(200.0, 200.0)
             .child(
-                el().key("cached")
-                    .size(100.0, 100.0)
-                    .cache()
-                    .child(memo("pic-memo", u, move || el().key("pic").size(60.0, 40.0).web_image(u))),
+                el().key("cached").size(100.0, 100.0).cache().child(
+                    memo("pic-memo", u, move || {
+                        el().key("pic").size(60.0, 40.0).web_image(u)
+                    }),
+                ),
             )
             .child(el().key("sibling").absolute(120.0, s.tick as f32).size(10.0, 10.0).fill(Color::WHITE))
     }
 
-    let mut rt =
-        Runtime::new(State { url: "https://cdn.example.com/v1.png", tick: 0 }, view, (200.0, 200.0), test_env(1.0));
+    let mut rt = Runtime::new(State { url: "https://cdn.example.com/v1.png", tick: 0 }, view, (200.0, 200.0), test_env(1.0));
     rt.frame(0.0);
     assert_eq!(rt.web_images().len(), 1);
     assert_eq!(rt.web_images()[0].url.as_ref(), "https://cdn.example.com/v1.png");

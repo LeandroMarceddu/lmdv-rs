@@ -2,12 +2,23 @@
 
 use crate::*;
 
+mod link;
+mod style;
+
+pub use link::{Link, LinkPaint};
+pub use style::{LineHeightMode, SpanFamily, SpanStyle, parse_css_features, push_feature};
+pub(crate) use style::{flatten_span_styles, merge_parley_features};
+
 /// Brush carried through Parley: 0 is unspanned, n is the nth layout-affecting span; glyph
 /// colour is resolved from [`TextSystem::set_glyph_inks`] at emission.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ink(pub u32);
 
 /// A styled byte range of a text element (markdown inline code, bold, links).
+///
+/// `Span` stays literal-constructible; to keep a byte range on one line without inserting
+/// non-breaking spaces (CSS `white-space: nowrap`), attach `El::no_wrap_range` or
+/// `El::no_wrap_ranges` on the text element.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Span {
     pub start: u32,
@@ -79,15 +90,7 @@ impl Span {
 
     /// Non-range fields that affect shaping, line metrics, or decorations.
     pub(crate) fn layout_attr_key(&self) -> (bool, Option<u32>, Option<u32>, bool, bool, Option<u32>, bool) {
-        (
-            self.mono,
-            self.weight.map(f32::to_bits),
-            self.size.map(f32::to_bits),
-            self.italic,
-            self.bg.is_some(),
-            self.bg.map(|_| self.bg_pad.to_bits()),
-            self.underline.is_some(),
-        )
+        (self.mono, self.weight.map(f32::to_bits), self.size.map(f32::to_bits), self.italic, self.bg.is_some(), self.bg.map(|_| self.bg_pad.to_bits()), self.underline.is_some())
     }
 
     /// A rounded `color` background padded by `pad` points, as inline code draws.
@@ -119,6 +122,8 @@ pub struct PillChip {
     pub start: u32,
     pub end: u32,
     pub icon: Option<&'static Icon>,
+    pub icon_anim_rate: Option<crate::AnimRate>,
+    pub icon_playback: Option<crate::AnimPlayback>,
     pub image: Option<rune_image::pixels::Pixels>,
     pub bg: Option<Color>,
     pub fg: Option<Color>,
@@ -195,12 +200,7 @@ pub struct PillMetrics {
 
 impl PillMetrics {
     pub fn new(size: f32) -> Self {
-        Self {
-            margin: (size * 0.12).max(1.5),
-            pad: (size * 0.36).max(3.0),
-            icon: (size * 0.95).round(),
-            icon_gap: (size * 0.22).max(2.0),
-        }
+        Self { margin: (size * 0.12).max(1.5), pad: (size * 0.36).max(3.0), icon: (size * 0.95).round(), icon_gap: (size * 0.22).max(2.0) }
     }
 
     /// Resolves defaults with any per-chip `pad_x` / `margin_x` overrides (clamped to `>= 0.0`).
@@ -238,7 +238,11 @@ pub(crate) const fn pill_index(id: u64) -> usize {
 /// Pill slice index of a leading pill inline box (`side == 0`, not a bare inline icon).
 #[doc(hidden)]
 pub const fn replaced_pill_index(id: u64) -> Option<usize> {
-    if id & PILL_BOX != 0 && id & PILL_BARE == 0 && id & 1 == 0 { Some(pill_index(id)) } else { None }
+    if id & PILL_BOX != 0 && id & PILL_BARE == 0 && id & 1 == 0 {
+        Some(pill_index(id))
+    } else {
+        None
+    }
 }
 
 /// Tags the inline boxes around padded [`SpanBox`] ranges: the rest of the id is the box's index
@@ -307,7 +311,12 @@ impl InlineBox {
     /// Reserves a `width` by `height` box in points, aligned on the [`InlineAlign::Baseline`].
     /// Negative or non-finite dimensions clamp to `0.0`.
     pub const fn new(width: f32, height: f32) -> Self {
-        Self { width: nonneg_pt(width), height: nonneg_pt(height), align: InlineAlign::Baseline, baseline: None }
+        Self {
+            width: nonneg_pt(width),
+            height: nonneg_pt(height),
+            align: InlineAlign::Baseline,
+            baseline: None,
+        }
     }
 
     /// Sets how the box aligns vertically within its line ([`InlineAlign::Baseline`] by default).
@@ -352,6 +361,16 @@ impl InlineBox {
 pub struct InlineBoxRun {
     pub at: u32,
     pub slot: InlineBox,
+    pub child: u32,
+}
+
+/// A full-width block widget reserved below the visual line holding UTF-8 byte offset `at` of a
+/// text field, bound to direct child ordinal `child` (`El::line_widget`).
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineWidgetRun {
+    pub at: u32,
+    pub height: f32,
     pub child: u32,
 }
 
@@ -400,7 +419,13 @@ impl SpanBox {
     /// An empty box with no fill, no border, zero horizontal padding, and the default
     /// [`SPAN_RADIUS`](crate::SPAN_RADIUS) corner radius on all four corners.
     pub const fn new() -> Self {
-        Self { bg: None, pad_left: 0.0, pad_right: 0.0, corners: [crate::SPAN_RADIUS; 4], border: None }
+        Self {
+            bg: None,
+            pad_left: 0.0,
+            pad_right: 0.0,
+            corners: [crate::SPAN_RADIUS; 4],
+            border: None,
+        }
     }
 
     /// Fill colour drawn behind the range and its horizontal padding.
@@ -438,7 +463,12 @@ impl SpanBox {
     /// Per-corner radii in points: `[top_left, top_right, bottom_right, bottom_left]`, matching
     /// CSS `border-radius` order and `El::corners`. Negative or non-finite values become `0.0`.
     pub const fn corners(mut self, corners: [f32; 4]) -> Self {
-        self.corners = [nonneg_pt(corners[0]), nonneg_pt(corners[1]), nonneg_pt(corners[2]), nonneg_pt(corners[3])];
+        self.corners = [
+            nonneg_pt(corners[0]),
+            nonneg_pt(corners[1]),
+            nonneg_pt(corners[2]),
+            nonneg_pt(corners[3]),
+        ];
         self
     }
 
@@ -504,7 +534,11 @@ pub struct SpanBoxRun {
 /// weight, italic, and monospace attributes of all overlapping spans.
 #[doc(hidden)]
 pub fn flatten_spans(spans: &[Span]) -> Vec<Span> {
-    if spans.len() <= 1 || spans.windows(2).all(|w| w[0].start < w[0].end && w[0].end <= w[1].start) {
+    if spans.len() <= 1
+        || spans
+            .windows(2)
+            .all(|w| w[0].start < w[0].end && w[0].end <= w[1].start)
+    {
         return spans.iter().filter(|s| s.start < s.end).cloned().collect();
     }
     let mut bounds = Vec::with_capacity(spans.len() * 2);
@@ -575,143 +609,6 @@ pub fn flatten_spans(spans: &[Span]) -> Vec<Span> {
         }
     }
     out
-}
-
-/// A pressable byte range of a text element: a link, an @mention, a file chip. Attach with
-/// `El::link` and handle with `El::on_link`. Its resting
-/// look is whatever [`Span`]s cover it; [`LinkPaint`]s add the hover, pressed and focus looks.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Link {
-    #[doc(hidden)]
-    pub start: u32,
-    #[doc(hidden)]
-    pub end: u32,
-    #[doc(hidden)]
-    pub id: String,
-    #[doc(hidden)]
-    pub href: Option<String>,
-    #[doc(hidden)]
-    pub role: &'static str,
-    #[doc(hidden)]
-    pub label: Option<String>,
-    #[doc(hidden)]
-    pub hover: LinkPaint,
-    #[doc(hidden)]
-    pub pressed: Option<LinkPaint>,
-    #[doc(hidden)]
-    pub focused: Option<LinkPaint>,
-    #[doc(hidden)]
-    pub help: Option<String>,
-}
-
-impl Link {
-    /// Bytes `range` of the text, reported to `on_link` as `id`. Its role is "link".
-    pub fn new(range: std::ops::Range<usize>, id: impl Into<String>) -> Link {
-        Link {
-            start: range.start as u32,
-            end: range.end as u32,
-            id: id.into(),
-            href: None,
-            role: "link",
-            label: None,
-            hover: LinkPaint::default(),
-            pressed: None,
-            focused: None,
-            help: None,
-        }
-    }
-    /// Real address behind this link (such as an `http:`, `https:` or `mailto:` URL) when `id`
-    /// is an internal key rather than a URL. Used by Rune's default link context menu
-    /// (`Copy Link`) and accessibility metadata; an empty string sets none.
-    ///
-    /// ```
-    /// use rune_text::Link;
-    ///
-    /// let link = Link::new(0..4, "doc-42").href("https://example.com/42");
-    /// assert_eq!(link.href.as_deref(), Some("https://example.com/42"));
-    /// ```
-    pub fn href(mut self, url: impl Into<String>) -> Self {
-        let url = url.into();
-        self.href = (!url.is_empty()).then_some(url);
-        self
-    }
-    /// Accessibility role, such as "button" for a file chip.
-    pub fn role(mut self, role: &'static str) -> Self {
-        self.role = role;
-        self
-    }
-    /// Accessible name; the range's text by default.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-    /// The look while the pointer is over it.
-    pub fn hover(mut self, paint: LinkPaint) -> Self {
-        self.hover = paint;
-        self
-    }
-    /// The look while it is held down; the hover look by default.
-    pub fn pressed(mut self, paint: LinkPaint) -> Self {
-        self.pressed = Some(paint);
-        self
-    }
-    /// The look while it has keyboard focus; the hover look by default, or an underline in
-    /// its text colour when that is empty.
-    pub fn focused(mut self, paint: LinkPaint) -> Self {
-        self.focused = Some(paint);
-        self
-    }
-    /// A tooltip for this link alone, as `El::help` is for an element:
-    /// shown after the hover delay while the pointer rests on the link's glyphs, and hidden
-    /// by a press, scroll, key or the pointer leaving them. An empty string sets none.
-    pub fn help(mut self, text: impl Into<String>) -> Self {
-        let text = text.into();
-        self.help = (!text.is_empty()).then_some(text);
-        self
-    }
-}
-
-/// A link's look in one state, painted over its resting span style without reshaping. Unset
-/// parts keep the span's own.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LinkPaint {
-    #[doc(hidden)]
-    pub color: Option<Color>,
-    #[doc(hidden)]
-    pub bg: Option<Color>,
-    #[doc(hidden)]
-    pub ring: Option<(Color, f32)>,
-    #[doc(hidden)]
-    pub underline: Option<Color>,
-}
-
-impl LinkPaint {
-    pub fn new() -> LinkPaint {
-        LinkPaint::default()
-    }
-    /// Glyph colour.
-    pub fn color(mut self, c: Color) -> Self {
-        self.color = Some(c);
-        self
-    }
-    /// A rounded background behind each line of the range.
-    pub fn bg(mut self, c: Color) -> Self {
-        self.bg = Some(c);
-        self
-    }
-    /// An inset `c` border ring `width` points wide inside the rounded background on each line.
-    pub fn ring(mut self, c: Color, width: f32) -> Self {
-        self.ring = (width > 0.0 && width.is_finite()).then_some((c, width));
-        self
-    }
-    pub fn underline(mut self, c: Color) -> Self {
-        self.underline = Some(c);
-        self
-    }
-    #[doc(hidden)]
-    pub fn is_empty(&self) -> bool {
-        self.color.is_none() && self.bg.is_none() && self.ring.is_none() && self.underline.is_none()
-    }
 }
 
 /// A paint-only highlight over `start..end` UTF-8 bytes of a `text` element.

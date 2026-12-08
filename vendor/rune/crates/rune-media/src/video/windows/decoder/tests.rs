@@ -20,7 +20,7 @@ fn a_seek_past_the_last_picture_goes_back_once_for_it() {
     let mut landing = Landing::at(10.0);
     assert_eq!(kept(&mut landing, &[9.9, 9.9333, 9.9667]), Vec::<f64>::new());
     assert_eq!(landing.ended(), Some(9.9667));
-    assert_eq!(landing.skip_before, 9.9667);
+    assert_eq!(landing.skip_before(), Some(9.9667));
     // The second pass from the key frame keeps exactly the last picture.
     assert_eq!(kept(&mut landing, &[9.9, 9.9333, 9.9667]), vec![9.9667]);
     assert_eq!(landing.ended(), None);
@@ -114,12 +114,7 @@ fn a_decoder_slower_than_the_clip_still_shows_a_picture_every_quarter_second() {
     let presents = layer_presents(0.5, 0.02, 4.0);
     assert!(presents.len() > 10, "{presents:?}");
     for pair in presents.windows(2) {
-        assert!(
-            pair[1].0 - pair[0].0 <= LAYER_STARVED.as_secs_f64() + 0.02 + 1e-9,
-            "presented {:?} then {:?}",
-            pair[0],
-            pair[1]
-        );
+        assert!(pair[1].0 - pair[0].0 <= LAYER_STARVED.as_secs_f64() + 0.02 + 1e-9, "presented {:?} then {:?}", pair[0], pair[1]);
     }
 }
 
@@ -169,8 +164,7 @@ struct Played {
 /// time itself. The sound's stream starts `sound_behind` seconds behind the clock (0: with it).
 fn play(fps: f64, layer: bool, sound_behind: f64, policy: impl Fn(&Reads) -> Option<Stream>) -> Played {
     let frame = 1.0 / fps;
-    let (mut pictures, mut next_picture, mut next_sound, mut sound_until) =
-        (std::collections::VecDeque::new(), 0.0, -sound_behind, -sound_behind);
+    let (mut pictures, mut next_picture, mut next_sound, mut sound_until) = (std::collections::VecDeque::new(), 0.0, -sound_behind, -sound_behind);
     let (mut burst, mut busy_until, mut shown_at) = (0, 0.0, 0.0);
     let mut played = Played { sound_ahead: f64::MAX, picture_gap: 0.0 };
     for step in 0..6000 {
@@ -184,13 +178,7 @@ fn play(fps: f64, layer: bool, sound_behind: f64, policy: impl Fn(&Reads) -> Opt
             if now < busy_until {
                 break;
             }
-            let reads = Reads {
-                sound: sound_until - (now + WRITES_AHEAD) < 1.0,
-                picture: layer || pictures.len() < 3,
-                burst,
-                next_sound,
-                next_picture,
-            };
+            let reads = Reads { sound: sound_until - (now + WRITES_AHEAD) < 1.0, picture: layer || pictures.len() < 3, burst, next_sound, next_picture };
             match policy(&reads) {
                 Some(Stream::Sound) => {
                     burst += 1;
@@ -244,11 +232,7 @@ fn the_decoder_keeps_the_sound_a_second_ahead_at_any_picture_rate_and_on_the_lay
         for layer in [false, true] {
             let played = play(fps, layer, 0.0, for_its_own_need);
             assert!(played.sound_ahead > 0.9, "{fps} fps, layer {layer}: {} s of sound ahead", played.sound_ahead);
-            assert!(
-                played.picture_gap <= 2.0 / fps + 0.002,
-                "{fps} fps, layer {layer}: {} s without a picture",
-                played.picture_gap
-            );
+            assert!(played.picture_gap <= 2.0 / fps + 0.002, "{fps} fps, layer {layer}: {} s without a picture", played.picture_gap);
         }
     }
 }
@@ -354,8 +338,8 @@ fn a_muted_clip_keeps_its_audio_stream_selected_and_with_no_sound_output() {
     // Muted: no WASAPI output opened (matching Chrome's suspended real sink).
     assert!(d.output.is_none());
     // Audio stream stays selected so unmuting mid-clip does not restart from 0.
-    let audio = d.audio.expect("demo/rune.mp4 has an audio track");
-    assert!(d.audio_open, "muted clip deselected its audio stream");
+    let audio = d.audio.index().expect("demo/rune.mp4 has an audio track");
+    assert!(d.audio.is_open(), "muted clip deselected its audio stream");
     // SAFETY: plain selection query on this thread's reader.
     let selected = unsafe { d.reader.raw().GetStreamSelection(audio) }.unwrap();
     assert!(selected.as_bool(), "Media Foundation audio stream was deselected while muted");
@@ -400,17 +384,21 @@ fn muted_audio_target_stays_behind_both_clock_and_video_position() {
 
 #[test]
 fn clip_done_ends_muted_video_with_pictures_and_waits_for_sound_when_unmuted_or_audio_only() {
+    let v_open = StreamTrack::Open { index: 0 };
+    let v_ended = StreamTrack::Ended { index: 0 };
+    let a_open = StreamTrack::Open { index: 1 };
+    let a_ended = StreamTrack::Ended { index: 1 };
     // Muted video ends/loops as soon as video hits EOS even if audio is still open.
-    assert!(clip_done(false, true, true, false));
-    assert!(!clip_done(true, false, true, false));
+    assert!(clip_done(v_ended, a_open, false));
+    assert!(!clip_done(v_open, a_ended, false));
     // Unmuted video waits for both streams.
-    assert!(!clip_done(false, true, true, true));
-    assert!(clip_done(false, false, true, true));
+    assert!(!clip_done(v_ended, a_open, true));
+    assert!(clip_done(v_ended, a_ended, true));
     // Audio-only clip (muted or unmuted) waits for its audio stream.
-    assert!(!clip_done(false, true, false, false));
-    assert!(clip_done(false, false, false, false));
-    assert!(!clip_done(false, true, false, true));
-    assert!(clip_done(false, false, false, true));
+    assert!(!clip_done(StreamTrack::Absent, a_open, false));
+    assert!(clip_done(StreamTrack::Absent, a_ended, false));
+    assert!(!clip_done(StreamTrack::Absent, a_open, true));
+    assert!(clip_done(StreamTrack::Absent, a_ended, true));
 }
 
 #[test]
@@ -538,15 +526,9 @@ fn a_real_clip_keyframe_seek_lands_on_the_first_decoded_frame_without_skipping_f
         }
     };
     assert!((exact_pts - target).abs() <= frame, "exact seek landed at {exact_pts} s for target {target} s");
-    assert!(
-        exact_reads >= fast_reads,
-        "exact seek ({exact_reads}) must read at least as many frames as keyframe seek ({fast_reads})"
-    );
+    assert!(exact_reads >= fast_reads, "exact seek ({exact_reads}) must read at least as many frames as keyframe seek ({fast_reads})");
     if fast_pts + frame * 0.5 < target {
-        assert!(
-            exact_reads > 1,
-            "mid-GOP target {target} s after keyframe {fast_pts} s should decode intermediate frames for exact seek"
-        );
+        assert!(exact_reads > 1, "mid-GOP target {target} s after keyframe {fast_pts} s should decode intermediate frames for exact seek");
     }
 }
 
@@ -709,3 +691,5 @@ fn parallel_cpu_readers_seeking_repeatedly_complete_within_timeout() {
         }
     }
 }
+
+

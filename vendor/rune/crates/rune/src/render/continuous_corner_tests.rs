@@ -1,19 +1,12 @@
-use super::tests::{pixels, rect};
 use super::*;
+use super::tests::{pixels, rect};
 
 // Apple's continuous corner for r = 1, corner at the origin: three cubics from (0, K) to (K, 0),
 // as Core Animation and SwiftUI draw it.
 const CURVE: [[f32; 2]; 10] = [
-    [0.0, 1.528_664_8],
-    [0.0, 1.088_493_2],
-    [0.0, 0.868_407],
-    [0.074_911_41, 0.631_494],
-    [0.169_06, 0.372_824],
-    [0.372_824, 0.169_06],
-    [0.631_494, 0.074_911_41],
-    [0.868_407, 0.0],
-    [1.088_493_2, 0.0],
-    [1.528_664_8, 0.0],
+    [0.0, 1.528_664_8], [0.0, 1.088_493_2], [0.0, 0.868_407], [0.074_911_41, 0.631_494],
+    [0.169_06, 0.372_824], [0.372_824, 0.169_06], [0.631_494, 0.074_911_41],
+    [0.868_407, 0.0], [1.088_493_2, 0.0], [1.528_664_8, 0.0],
 ];
 
 fn polyline(r: f32) -> Vec<[f32; 2]> {
@@ -33,9 +26,7 @@ fn polyline(r: f32) -> Vec<[f32; 2]> {
 /// along both edges.
 fn oracle(p: [f32; 2], line: &[[f32; 2]]) -> f32 {
     let e = line[line.len() - 1][0];
-    if p[0] >= e || p[1] >= e {
-        return (-p[0]).max(-p[1]);
-    }
+    if p[0] >= e || p[1] >= e { return (-p[0]).max(-p[1]); }
     let mut best = (f32::MAX, 0.0);
     for s in line.windows(2) {
         let (a, b) = (s[0], s[1]);
@@ -43,9 +34,7 @@ fn oracle(p: [f32; 2], line: &[[f32; 2]]) -> f32 {
         let ap = [p[0] - a[0], p[1] - a[1]];
         let t = ((ap[0] * ab[0] + ap[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1])).clamp(0.0, 1.0);
         let d = (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t);
-        if d < best.0 {
-            best = (d, ab[0] * ap[1] - ab[1] * ap[0]);
-        }
+        if d < best.0 { best = (d, ab[0] * ap[1] - ab[1] * ap[0]); }
     }
     if best.1 > 0.0 { -best.0 } else { best.0 }
 }

@@ -88,12 +88,8 @@ fn offset_at(secs: i64) -> Option<i32> {
     let utc_ticks = secs.checked_mul(10_000_000).and_then(|t| t.checked_add(EPOCH_TICKS)).filter(|&t| t >= 0)?;
     let utc_file = FILETIME { dwLowDateTime: utc_ticks as u32, dwHighDateTime: (utc_ticks >> 32) as u32 };
     // SAFETY: plain C structs where all-zero bytes are valid.
-    let (mut utc, mut wall, mut zone, mut wall_file): (
-        SYSTEMTIME,
-        SYSTEMTIME,
-        DYNAMIC_TIME_ZONE_INFORMATION,
-        FILETIME,
-    ) = unsafe { std::mem::zeroed() };
+    let (mut utc, mut wall, mut zone, mut wall_file): (SYSTEMTIME, SYSTEMTIME, DYNAMIC_TIME_ZONE_INFORMATION, FILETIME) =
+        unsafe { std::mem::zeroed() };
     // SAFETY: each call reads and writes only the structs passed to it, which outlive the calls.
     // FileTimeToSystemTime fails past year 30827, so `wall_file` stays well inside i64.
     let ok = unsafe {

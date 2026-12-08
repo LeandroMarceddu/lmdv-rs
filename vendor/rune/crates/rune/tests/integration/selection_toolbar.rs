@@ -4,18 +4,10 @@
 //! press on the toolbar leaves the selection and the focus alone.
 use std::cell::RefCell;
 
-use rune::{
-    Cx, El, ElementInfo, Env, Mods, PhysicalInput, Runtime, ScrollSpec, TextEdit, TextStyle, col, text, text_input,
-};
+use rune::{Cx, El, ElementInfo, Env, Mods, PhysicalInput, Runtime, ScrollSpec, TextEdit, TextStyle, col, text, text_input};
 
 #[derive(Default)]
-struct S {
-    heard: Vec<Heard>,
-    presses: u32,
-    read_rects: bool,
-    field: TextEdit,
-    backward: Option<bool>,
-}
+struct S { heard: Vec<Heard>, presses: u32, read_rects: bool, field: TextEdit, backward: Option<bool> }
 
 /// One `on_selection_change` call: the selection's text, and whether a press is making it.
 #[derive(Debug, PartialEq)]
@@ -29,41 +21,22 @@ thread_local! {
 const LONG: &str = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
 
 fn view(s: &S, cx: &mut Cx<S>) -> El {
-    if s.read_rects {
-        RECTS.with_borrow_mut(|r| r.push(cx.selection_rects()));
-    }
+    if s.read_rects { RECTS.with_borrow_mut(|r| r.push(cx.selection_rects())); }
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().wrap().selectable(true);
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(12.0)
-        .child(
-            col().key("scroller").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .key("doc")
-                    .w(280.0)
-                    .gap(12.0)
-                    .selection_group(true)
-                    .on_selection_change(|s: &mut S, c, _| {
-                        s.heard.push(Heard(c.selection().map(|t| t.text().to_owned()), c.dragging()));
-                        s.backward = c.selection().map(|t| t.backward());
-                    })
-                    .child(t("first paragraph", "a"))
-                    .child(t(LONG, "b"))
-                    .child(col().w_full().h(400.0)),
-            ),
-        )
-        .child(
-            col()
-                .key("toolbar")
-                .w(80.0)
-                .h(24.0)
-                .keeps_text_selection()
-                .focusable(true)
-                .on_press(|s: &mut S| s.presses += 1),
-        )
+    col().w_full().h_full().padding(10.0).gap(12.0)
+        .child(col().key("scroller").w(300.0).h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().key("doc").w(280.0).gap(12.0).selection_group(true)
+                .on_selection_change(|s: &mut S, c, _| {
+                    s.heard.push(Heard(c.selection().map(|t| t.text().to_owned()), c.dragging()));
+                    s.backward = c.selection().map(|t| t.backward());
+                })
+                .child(t("first paragraph", "a"))
+                .child(t(LONG, "b"))
+                .child(col().w_full().h(400.0)),
+        ))
+        .child(col().key("toolbar").w(80.0).h(24.0).keeps_text_selection().focusable(true)
+            .on_press(|s: &mut S| s.presses += 1))
         .child(text_input(&s.field, style).single_line().key("field").w(300.0).on_edit(|s: &mut S| &mut s.field))
 }
 
@@ -73,17 +46,13 @@ fn runtime() -> Runtime<S> {
     rt
 }
 
-fn tick(rt: &mut Runtime<S>) {
-    rt.frame(1.0 / 60.0);
-}
+fn tick(rt: &mut Runtime<S>) { rt.frame(1.0 / 60.0); }
 
 fn el(rt: &Runtime<S>, key: &str) -> ElementInfo {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap()
 }
 
-fn heard(rt: &mut Runtime<S>) -> Vec<Heard> {
-    std::mem::take(&mut rt.state.heard)
-}
+fn heard(rt: &mut Runtime<S>) -> Vec<Heard> { std::mem::take(&mut rt.state.heard) }
 
 /// Code's selection is heard, and read, the frame after the handler's commit.
 fn act(rt: &mut Runtime<S>, f: impl FnOnce(&mut rune::Tx)) {
@@ -92,9 +61,7 @@ fn act(rt: &mut Runtime<S>, f: impl FnOnce(&mut rune::Tx)) {
     tick(rt);
 }
 
-fn last_rects() -> Vec<[f32; 4]> {
-    RECTS.with_borrow(|r| r.last().cloned().unwrap_or_default())
-}
+fn last_rects() -> Vec<[f32; 4]> { RECTS.with_borrow(|r| r.last().cloned().unwrap_or_default()) }
 
 /// Drags across text "a" from `from` to `to` (fractions of its width), a frame per step.
 fn drag_a(rt: &mut Runtime<S>, from: f32, to: f32) {
@@ -133,21 +100,13 @@ fn selection_rects_are_the_selected_lines_and_follow_scrolling() {
 
     // Scrolling moves them, and re-runs the view.
     let before = last_rects();
-    let (sx, sy) = {
-        let s = el(&rt, "scroller");
-        (s.rect[0] + 10.0, s.rect[1] + 10.0)
-    };
+    let (sx, sy) = { let s = el(&rt, "scroller"); (s.rect[0] + 10.0, s.rect[1] + 10.0) };
     rt.wheel(sx, sy, -40.0);
-    for _ in 0..30 {
-        tick(&mut rt);
-    }
+    for _ in 0..30 { tick(&mut rt); }
     let after = last_rects();
     assert_eq!(after.len(), before.len());
     let dy = before[0][1] - after[0][1];
-    assert!(
-        dy.abs() > 5.0 && after.iter().zip(&before).all(|(a, b)| (b[1] - a[1] - dy).abs() < 0.5),
-        "{before:?} -> {after:?}"
-    );
+    assert!(dy.abs() > 5.0 && after.iter().zip(&before).all(|(a, b)| (b[1] - a[1] - dy).abs() < 0.5), "{before:?} -> {after:?}");
 
     // Clearing empties them.
     act(&mut rt, |tx| tx.clear_text_selection());

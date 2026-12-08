@@ -2,6 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{PanicTrap, is_nested_run_loop_mode};
+use crate::window::DriverBridge;
 use crate::runtime::{Env, Runtime};
 use crate::window::host::app::{test_app, test_app_with_close_request, test_app_with_requests};
 use crate::{Cx, El, Tx, el};
@@ -57,16 +58,15 @@ fn guard_captures_first_panic_requests_exit_once_and_skips_later_events_and_exit
 
     // Resuming unwind re-raises the original typed payload.
     let payload = trap.take().expect("captured panic payload");
-    let caught = catch_unwind(AssertUnwindSafe(|| resume_unwind(payload))).expect_err("resume_unwind must panic");
+    let caught = catch_unwind(AssertUnwindSafe(|| resume_unwind(payload)))
+        .expect_err("resume_unwind must panic");
     assert_eq!(caught.downcast_ref::<CustomPayload>(), Some(&CustomPayload(924)));
     assert!(!trap.is_panicking());
 }
 
 #[test]
 fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit_hooks() {
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el()
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el() }
 
     static QUIT_COUNT: AtomicUsize = AtomicUsize::new(0);
     QUIT_COUNT.store(0, Ordering::SeqCst);
@@ -74,13 +74,7 @@ fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit
     // 1. on_focus panic through Runtime::window_focus.
     let mut rt = Runtime::new((), view, (100.0, 100.0), Env::default());
     rt.hooks.on_focus = Some(|_, focused, _| panic!("on_focus panic ({focused})"));
-    let mut app = test_app(
-        rt,
-        None,
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
-    );
+    let mut app = test_app(rt, None, Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }));
 
     let mut trap = PanicTrap::default();
     let mut exited = 0;
@@ -94,9 +88,7 @@ fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit
 
     let payload = trap.take().expect("on_focus panic payload");
     let caught = catch_unwind(AssertUnwindSafe(|| resume_unwind(payload))).unwrap_err();
-    let msg = caught
-        .downcast_ref::<String>()
-        .map(String::as_str)
+    let msg = caught.downcast_ref::<String>().map(String::as_str)
         .or_else(|| caught.downcast_ref::<&str>().copied())
         .expect("string panic message");
     assert_eq!(msg, "on_focus panic (true)");
@@ -106,9 +98,7 @@ fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit
     let mut app = test_app(
         rt,
         Some(|_: &mut (), _: &mut Tx| panic!("on_close panic")),
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
+        Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }),
     );
     let mut trap = PanicTrap::default();
     let mut exited = 0;
@@ -130,21 +120,12 @@ fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit
     let mut app = test_app_with_close_request(
         rt,
         Some(|_: &mut (), _: &mut Tx| panic!("on_close_request panic")),
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
+        Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }),
+        Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }),
     );
     let mut trap = PanicTrap::default();
     let mut exited = 0;
-    trap.guard(
-        || exited += 1,
-        || {
-            let _ = app.run_on_close_request();
-        },
-    );
+    trap.guard(|| exited += 1, || { let _ = app.run_on_close_request(); });
     assert_eq!(exited, 1);
     assert!(trap.is_panicking());
     if !trap.is_panicking() {
@@ -163,21 +144,12 @@ fn on_focus_and_on_close_panics_are_captured_with_original_message_and_skip_quit
         rt,
         None,
         Some(|_: &mut (), _: &mut Tx| panic!("on_quit_request panic")),
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
-        Some(|_, _| {
-            QUIT_COUNT.fetch_add(1, Ordering::SeqCst);
-        }),
+        Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }),
+        Some(|_, _| { QUIT_COUNT.fetch_add(1, Ordering::SeqCst); }),
     );
     let mut trap = PanicTrap::default();
     let mut exited = 0;
-    trap.guard(
-        || exited += 1,
-        || {
-            let _ = app.run_on_quit_request();
-        },
-    );
+    trap.guard(|| exited += 1, || { let _ = app.run_on_quit_request(crate::QuitReason::User); });
     assert_eq!(exited, 1);
     assert!(trap.is_panicking());
     if !trap.is_panicking() {

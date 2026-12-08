@@ -9,11 +9,7 @@ use objc2_foundation::{NSObject, NSString};
 
 use super::*;
 
-fn register_layout_class(
-    name: &std::ffi::CStr,
-    superclass: &AnyClass,
-    imp: Option<unsafe extern "C" fn(*mut AnyObject, Sel)>,
-) -> &'static AnyClass {
+fn register_layout_class(name: &std::ffi::CStr, superclass: &AnyClass, imp: Option<unsafe extern "C" fn(*mut AnyObject, Sel)>) -> &'static AnyClass {
     let mut builder = ClassBuilder::new(name, superclass).expect("unique test class");
     if let Some(imp) = imp {
         // SAFETY: matches `-(void)layout`'s C ABI.
@@ -96,10 +92,7 @@ fn inherited_layout_hooks_only_subclass_without_recursion() {
         hold_object(&sub);
 
         let base_imp_after = method_getImplementation(class_getInstanceMethod(base_cls, sel!(layout)));
-        assert_eq!(
-            base_imp_before, base_imp_after,
-            "holding an inheriting subclass must leave its superclass untouched"
-        );
+        assert_eq!(base_imp_before, base_imp_after, "holding an inheriting subclass must leave its superclass untouched");
 
         let _: () = msg_send![&*sub, layout];
         assert_eq!(BASE_CALLS.load(Ordering::Relaxed), 1);

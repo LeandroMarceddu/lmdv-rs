@@ -3,9 +3,9 @@
 
 use rune::{Cx, El, el};
 
-use crate::State;
 use crate::gfx::CHROME;
 use crate::kit::*;
+use crate::State;
 
 const GLYPHS: [&str; 4] = [
     "###....|####...|##.##..|##..##.|##..##.|##.##..|####...|##.##..|##..##.|##...##|##...##",
@@ -82,12 +82,12 @@ pub fn view(s: &State, _: &mut Cx<State>, card: bool) -> El {
     }
     if card {
         let a = ease(t, 0.9, 0.6);
-        root = root.child(el().absolute(0.0, oy + total_h + 46.0 - 8.0 * a).w(W).center().child(mono_a(
-            "github.com/anomalyco/rune",
-            22.0,
-            0xb8bcc6,
-            a,
-        )));
+        root = root.child(
+            el().absolute(0.0, oy + total_h + 46.0 - 8.0 * a)
+                .w(W)
+                .center()
+                .child(mono_a("github.com/anomalyco/rune", 22.0, 0xb8bcc6, a)),
+        );
     }
     root
 }

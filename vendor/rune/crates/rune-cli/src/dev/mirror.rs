@@ -43,9 +43,17 @@ impl ProjectLayout {
             }
         }
         for pkg in &self.package_dirs {
-            let pkg_root = if pkg.is_empty() { self.base.clone() } else { join_posix(&self.base, pkg) };
+            let pkg_root = if pkg.is_empty() {
+                self.base.clone()
+            } else {
+                join_posix(&self.base, pkg)
+            };
             for rel in walk_files(&pkg_root) {
-                let key = if pkg.is_empty() { format!("external/{rel}") } else { format!("external/{pkg}/{rel}") };
+                let key = if pkg.is_empty() {
+                    format!("external/{rel}")
+                } else {
+                    format!("external/{pkg}/{rel}")
+                };
                 let host = join_posix(&pkg_root, &rel);
                 map.insert(key, host);
             }
@@ -57,8 +65,10 @@ impl ProjectLayout {
 /// Discovers the app crate, every transitive local path dependency, and their workspace roots.
 pub fn discover_layout(manifest_path: &Path) -> Result<ProjectLayout, CliError> {
     let manifest_path = canonical_or_self(manifest_path)?;
-    let crate_dir =
-        manifest_path.parent().ok_or_else(|| CliError::new("manifest path has no parent directory"))?.to_path_buf();
+    let crate_dir = manifest_path
+        .parent()
+        .ok_or_else(|| CliError::new("manifest path has no parent directory"))?
+        .to_path_buf();
 
     let mut packages: Vec<PathBuf> = Vec::new();
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -71,12 +81,19 @@ pub fn discover_layout(manifest_path: &Path) -> Result<ProjectLayout, CliError> 
         }
         let pkg_manifest = pkg.join("Cargo.toml");
         if !pkg_manifest.is_file() {
-            return Err(CliError::new(format!("path dependency {} has no Cargo.toml", pkg.display())));
+            return Err(CliError::new(format!(
+                "path dependency {} has no Cargo.toml",
+                pkg.display()
+            )));
         }
         packages.push(pkg.clone());
 
-        let text = fs::read_to_string(&pkg_manifest)
-            .map_err(|err| CliError::new(format!("failed to read {}: {err}", pkg_manifest.display())))?;
+        let text = fs::read_to_string(&pkg_manifest).map_err(|err| {
+            CliError::new(format!(
+                "failed to read {}: {err}",
+                pkg_manifest.display()
+            ))
+        })?;
         let doc = parse_toml(&text, &pkg_manifest)?;
         for dep in path_dependencies(&doc, &pkg) {
             if !packages.contains(&dep) {
@@ -110,11 +127,17 @@ pub fn discover_layout(manifest_path: &Path) -> Result<ProjectLayout, CliError> 
     })?;
 
     let rel_posix = |p: &Path| -> String {
-        p.strip_prefix(&base).map(|r| glob::normalize_rel(&r.to_string_lossy())).unwrap_or_default()
+        p.strip_prefix(&base)
+            .map(|r| glob::normalize_rel(&r.to_string_lossy()))
+            .unwrap_or_default()
     };
 
     let crate_rel = rel_posix(&crate_dir);
-    let crate_key = if crate_rel.is_empty() { "external".to_string() } else { format!("external/{crate_rel}") };
+    let crate_key = if crate_rel.is_empty() {
+        "external".to_string()
+    } else {
+        format!("external/{crate_rel}")
+    };
 
     let mut pkg_set = BTreeSet::new();
     for p in &packages {
@@ -133,7 +156,12 @@ pub fn discover_layout(manifest_path: &Path) -> Result<ProjectLayout, CliError> 
     }
     let top_files: Vec<String> = top_set.into_iter().collect();
 
-    Ok(ProjectLayout { base, crate_key, package_dirs, top_files })
+    Ok(ProjectLayout {
+        base,
+        crate_key,
+        package_dirs,
+        top_files,
+    })
 }
 
 /// Returns the user cache directory used for hot-patch mirrors and default build artifacts.
@@ -180,21 +208,30 @@ pub fn sync_generated_lockfile(
     if host_lock.exists() {
         return Ok(false);
     }
-    if compute_workspace_overrides(&layout.crate_key, snapshot).is_ok_and(|overrides| !overrides.is_empty()) {
+    if compute_workspace_overrides(&layout.crate_key, snapshot)
+        .is_ok_and(|overrides| !overrides.is_empty())
+    {
         return Ok(false);
     }
     let ws_rel = workspace_root
         .strip_prefix(&layout.base)
         .map(|r| glob::normalize_rel(&r.to_string_lossy()))
         .unwrap_or_default();
-    let mirror_lock_key =
-        if ws_rel.is_empty() { "external/Cargo.lock".to_string() } else { format!("external/{ws_rel}/Cargo.lock") };
+    let mirror_lock_key = if ws_rel.is_empty() {
+        "external/Cargo.lock".to_string()
+    } else {
+        format!("external/{ws_rel}/Cargo.lock")
+    };
     let mirror_lock = join_posix(mirror_dir, &mirror_lock_key);
     if !mirror_lock.is_file() {
         return Ok(false);
     }
-    let bytes = fs::read(&mirror_lock)
-        .map_err(|err| CliError::new(format!("failed to read generated {}: {err}", mirror_lock.display())))?;
+    let bytes = fs::read(&mirror_lock).map_err(|err| {
+        CliError::new(format!(
+            "failed to read generated {}: {err}",
+            mirror_lock.display()
+        ))
+    })?;
     atomic_write(&host_lock, &bytes)?;
     Ok(true)
 }
@@ -202,8 +239,9 @@ pub fn sync_generated_lockfile(
 /// Rewrites `[workspace].members` and `[workspace].default-members` in `ws_toml` so only staged
 /// package directories (relative to the workspace root) are listed.
 pub fn prune_workspace_manifest(ws_toml: &str, staged_dirs: &[String]) -> Result<String, CliError> {
-    let mut doc =
-        ws_toml.parse::<DocumentMut>().map_err(|err| CliError::new(format!("invalid workspace Cargo.toml: {err}")))?;
+    let mut doc = ws_toml
+        .parse::<DocumentMut>()
+        .map_err(|err| CliError::new(format!("invalid workspace Cargo.toml: {err}")))?;
 
     let Some(ws) = doc.get_mut("workspace").and_then(Item::as_table_like_mut) else {
         return Ok(ws_toml.to_string());
@@ -212,15 +250,21 @@ pub fn prune_workspace_manifest(ws_toml: &str, staged_dirs: &[String]) -> Result
     let excluded: BTreeSet<String> = ws
         .get("exclude")
         .and_then(Item::as_array)
-        .map(|arr| arr.iter().filter_map(Value::as_str).map(glob::normalize_rel).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(glob::normalize_rel)
+                .collect()
+        })
         .unwrap_or_default();
 
     for key in ["default-members", "members"] {
-        let Some(patterns) = ws
-            .get(key)
-            .and_then(Item::as_array)
-            .map(|arr| arr.iter().filter_map(Value::as_str).map(glob::normalize_rel).collect::<Vec<_>>())
-        else {
+        let Some(patterns) = ws.get(key).and_then(Item::as_array).map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(glob::normalize_rel)
+                .collect::<Vec<_>>()
+        }) else {
             continue;
         };
 
@@ -244,9 +288,17 @@ pub fn prune_workspace_manifest(ws_toml: &str, staged_dirs: &[String]) -> Result
 
 /// Synchronizes `snapshot` into `mirror_dir`, pruning removed files from previous runs while
 /// preserving build metadata and rewriting any staged workspace manifest's member list.
-pub fn sync_mirror(mirror_dir: &Path, crate_key: &str, snapshot: &Snapshot) -> Result<(), CliError> {
-    fs::create_dir_all(mirror_dir)
-        .map_err(|err| CliError::new(format!("failed to create mirror {}: {err}", mirror_dir.display())))?;
+pub fn sync_mirror(
+    mirror_dir: &Path,
+    crate_key: &str,
+    snapshot: &Snapshot,
+) -> Result<(), CliError> {
+    fs::create_dir_all(mirror_dir).map_err(|err| {
+        CliError::new(format!(
+            "failed to create mirror {}: {err}",
+            mirror_dir.display()
+        ))
+    })?;
 
     let inputs_manifest = mirror_dir.join(".inputs.json");
     if let Ok(old_text) = fs::read_to_string(&inputs_manifest)
@@ -265,8 +317,12 @@ pub fn sync_mirror(mirror_dir: &Path, crate_key: &str, snapshot: &Snapshot) -> R
         let bytes = overrides.get(key).unwrap_or(data);
         let dest = join_posix(mirror_dir, key);
         if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|err| CliError::new(format!("failed to create {}: {err}", parent.display())))?;
+            fs::create_dir_all(parent).map_err(|err| {
+                CliError::new(format!(
+                    "failed to create {}: {err}",
+                    parent.display()
+                ))
+            })?;
         }
         let unchanged = fs::read(&dest).is_ok_and(|existing| existing == *bytes);
         if !unchanged {
@@ -275,19 +331,25 @@ pub fn sync_mirror(mirror_dir: &Path, crate_key: &str, snapshot: &Snapshot) -> R
     }
 
     let keys: Vec<&String> = snapshot.keys().collect();
-    let json =
-        serde_json::to_vec(&keys).map_err(|err| CliError::new(format!("failed to serialize mirror index: {err}")))?;
+    let json = serde_json::to_vec(&keys)
+        .map_err(|err| CliError::new(format!("failed to serialize mirror index: {err}")))?;
     atomic_write(&inputs_manifest, &json)?;
     Ok(())
 }
 
 /// Finds the mirrored crate key owning `package`, falling back to `default_crate_key`.
-pub fn resolve_package_crate_key(default_crate_key: &str, snapshot: &Snapshot, package: Option<&str>) -> String {
+pub fn resolve_package_crate_key(
+    default_crate_key: &str,
+    snapshot: &Snapshot,
+    package: Option<&str>,
+) -> String {
     let default_key = default_crate_key.trim_end_matches('/');
     let Some(target_pkg) = package else {
         return default_key.to_string();
     };
-    if manifest_package_name(snapshot, &format!("{default_key}/Cargo.toml")).as_deref() == Some(target_pkg) {
+    if manifest_package_name(snapshot, &format!("{default_key}/Cargo.toml")).as_deref()
+        == Some(target_pkg)
+    {
         return default_key.to_string();
     }
     for key in snapshot.keys() {
@@ -306,7 +368,11 @@ pub fn resolve_package_crate_key(default_crate_key: &str, snapshot: &Snapshot, p
 /// Honors explicit `[[bin]]` targets (with explicit or Cargo-inferred paths),
 /// `[package].default-run`, `[package].autobins`, and Cargo's standard `src/main.rs`,
 /// `src/bin/<name>.rs`, and `src/bin/<name>/main.rs` locations.
-pub fn resolve_bin_entry_keys(crate_key: &str, snapshot: &Snapshot, bin: Option<&str>) -> Vec<String> {
+pub fn resolve_bin_entry_keys(
+    crate_key: &str,
+    snapshot: &Snapshot,
+    bin: Option<&str>,
+) -> Vec<String> {
     let prefix = crate_key.trim_end_matches('/');
     let manifest_key = format!("{prefix}/Cargo.toml");
     let doc = snapshot
@@ -314,17 +380,36 @@ pub fn resolve_bin_entry_keys(crate_key: &str, snapshot: &Snapshot, bin: Option<
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| text.parse::<DocumentMut>().ok());
 
-    let pkg_table = doc.as_ref().and_then(|d| d.get("package")).and_then(Item::as_table_like);
-    let pkg_name = pkg_table.and_then(|p| p.get("name")).and_then(Item::as_str).map(ToString::to_string);
-    let default_run = pkg_table.and_then(|p| p.get("default-run")).and_then(Item::as_str).map(ToString::to_string);
-    let autobins = pkg_table.and_then(|p| p.get("autobins")).and_then(Item::as_bool).unwrap_or(true);
+    let pkg_table = doc
+        .as_ref()
+        .and_then(|d| d.get("package"))
+        .and_then(Item::as_table_like);
+    let pkg_name = pkg_table
+        .and_then(|p| p.get("name"))
+        .and_then(Item::as_str)
+        .map(ToString::to_string);
+    let default_run = pkg_table
+        .and_then(|p| p.get("default-run"))
+        .and_then(Item::as_str)
+        .map(ToString::to_string);
+    let autobins = pkg_table
+        .and_then(|p| p.get("autobins"))
+        .and_then(Item::as_bool)
+        .unwrap_or(true);
 
     let mut candidates: Vec<(Option<String>, String)> = Vec::new();
     let mut seen_keys: BTreeSet<String> = BTreeSet::new();
 
-    if let Some(bins) = doc.as_ref().and_then(|d| d.get("bin")).and_then(Item::as_array_of_tables) {
+    if let Some(bins) = doc
+        .as_ref()
+        .and_then(|d| d.get("bin"))
+        .and_then(Item::as_array_of_tables)
+    {
         for tbl in bins.iter() {
-            let name = tbl.get("name").and_then(Item::as_str).map(ToString::to_string);
+            let name = tbl
+                .get("name")
+                .and_then(Item::as_str)
+                .map(ToString::to_string);
             let explicit_path = tbl.get("path").and_then(Item::as_str);
             let key = if let Some(rel) = explicit_path {
                 let norm = glob::normalize_rel(rel);
@@ -392,7 +477,11 @@ pub fn resolve_bin_entry_keys(crate_key: &str, snapshot: &Snapshot, bin: Option<
     }
 
     let fallback = format!("{prefix}/src/main.rs");
-    if snapshot.contains_key(&fallback) { vec![fallback] } else { Vec::new() }
+    if snapshot.contains_key(&fallback) {
+        vec![fallback]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Rewrites the mirrored binary entry file(s) with identical bytes and advances their mtime so
@@ -422,7 +511,8 @@ pub fn touch_bin_entries(
 
 fn touch_mirror_file(path: &Path) -> Result<(), CliError> {
     let old_mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
-    let bytes = fs::read(path).map_err(|err| CliError::new(format!("failed to read {}: {err}", path.display())))?;
+    let bytes = fs::read(path)
+        .map_err(|err| CliError::new(format!("failed to read {}: {err}", path.display())))?;
     atomic_write(path, &bytes)?;
     let new_mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
     if let (Some(old), Some(new)) = (old_mtime, new_mtime)
@@ -432,7 +522,10 @@ fn touch_mirror_file(path: &Path) -> Result<(), CliError> {
             if let Some(target) = old.checked_add(bump)
                 && let Ok(file) = fs::OpenOptions::new().write(true).open(path)
                 && file.set_modified(target).is_ok()
-                && fs::metadata(path).ok().and_then(|m| m.modified().ok()).is_some_and(|m| m > old)
+                && fs::metadata(path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .is_some_and(|m| m > old)
             {
                 break;
             }
@@ -452,31 +545,52 @@ fn manifest_package_name(snapshot: &Snapshot, manifest_key: &str) -> Option<Stri
         .map(ToString::to_string)
 }
 
-fn infer_named_bin_key(prefix: &str, snapshot: &Snapshot, pkg_name: Option<&str>, bin_name: &str) -> Option<String> {
+fn infer_named_bin_key(
+    prefix: &str,
+    snapshot: &Snapshot,
+    pkg_name: Option<&str>,
+    bin_name: &str,
+) -> Option<String> {
     let mut candidates = Vec::with_capacity(3);
     if pkg_name == Some(bin_name) {
         candidates.push(format!("{prefix}/src/main.rs"));
     }
     candidates.push(format!("{prefix}/src/bin/{bin_name}.rs"));
     candidates.push(format!("{prefix}/src/bin/{bin_name}/main.rs"));
-    candidates.into_iter().find(|key| snapshot.contains_key(key))
+    candidates
+        .into_iter()
+        .find(|key| snapshot.contains_key(key))
 }
 
 /// Atomically writes `bytes` to `dest` via a sibling temporary file.
 pub fn atomic_write(dest: &Path, bytes: &[u8]) -> Result<(), CliError> {
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|err| CliError::new(format!("failed to create {}: {err}", parent.display())))?;
+        fs::create_dir_all(parent).map_err(|err| {
+            CliError::new(format!(
+                "failed to create {}: {err}",
+                parent.display()
+            ))
+        })?;
     }
-    let tmp = dest.with_file_name(format!(".{}.rune-tmp", dest.file_name().and_then(|s| s.to_str()).unwrap_or("file")));
-    fs::write(&tmp, bytes).map_err(|err| CliError::new(format!("failed to write {}: {err}", tmp.display())))?;
+    let tmp = dest.with_file_name(format!(
+        ".{}.rune-tmp",
+        dest.file_name().and_then(|s| s.to_str()).unwrap_or("file")
+    ));
+    fs::write(&tmp, bytes)
+        .map_err(|err| CliError::new(format!("failed to write {}: {err}", tmp.display())))?;
     fs::rename(&tmp, dest).map_err(|err| {
         fs::remove_file(&tmp).ok();
-        CliError::new(format!("failed to replace {}: {err}", dest.display()))
+        CliError::new(format!(
+            "failed to replace {}: {err}",
+            dest.display()
+        ))
     })
 }
 
-fn compute_workspace_overrides(crate_key: &str, snapshot: &Snapshot) -> Result<BTreeMap<String, Vec<u8>>, CliError> {
+fn compute_workspace_overrides(
+    crate_key: &str,
+    snapshot: &Snapshot,
+) -> Result<BTreeMap<String, Vec<u8>>, CliError> {
     let mut overrides = BTreeMap::new();
     let Some(ws_key) = find_staged_workspace_key(crate_key, snapshot) else {
         return Ok(overrides);
@@ -537,7 +651,12 @@ fn path_dependencies(doc: &DocumentMut, dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn collect_paths_from_table(tbl: &dyn TableLike, dir: &Path, inside: bool, out: &mut Vec<PathBuf>) {
+fn collect_paths_from_table(
+    tbl: &dyn TableLike,
+    dir: &Path,
+    inside: bool,
+    out: &mut Vec<PathBuf>,
+) {
     if inside
         && let Some(p) = tbl.get("path").and_then(Item::as_str)
         && let Ok(canon) = canonical_or_self(&dir.join(p))
@@ -545,7 +664,10 @@ fn collect_paths_from_table(tbl: &dyn TableLike, dir: &Path, inside: bool, out: 
         out.push(canon);
     }
     for (key, item) in tbl.iter() {
-        let child_inside = inside || key.ends_with("dependencies") || key == "patch" || key == "replace";
+        let child_inside = inside
+            || key.ends_with("dependencies")
+            || key == "patch"
+            || key == "replace";
         if let Some(sub) = item.as_table_like() {
             collect_paths_from_table(sub, dir, child_inside, out);
         }

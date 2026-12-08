@@ -6,28 +6,15 @@ fn external_struct_update_and_emitted_rust_compile() {
     let _literal = FxLayer {
         fx: Fx::distort(DistortParams::chroma_split([0.0; 2])),
         shape: Shape::rounded(0.0, 0.0, 16.0, 16.0, 0.0),
-        place: Place::Over,
-        time: 0.0,
-        seed: 1,
-        reduced_motion: false,
-        source: None,
-        opacity: 1.0,
+        place: Place::Over, time: 0.0, seed: 1, reduced_motion: false,
+        source: None, opacity: 1.0,
     };
     let card = Shape::rounded(10.0, 10.0, 120.0, 80.0, 12.0);
     let layers = [
         Fx::fill(LiquidMetalParams { flow: 0.9, scale: 80.0, ..LiquidMetalParams::rose() }.border(4.0).intensity(0.8)),
-        Fx::fill(MeshGradientParams {
-            colors: Stops::hex(&[0x1b1f3b, 0xff6f91, 0xffc75f, 0x845ec2]),
-            drift: 0.15,
-            ..MeshGradientParams::dusk()
-        }),
+        Fx::fill(MeshGradientParams { colors: Stops::hex(&[0x1b1f3b, 0xff6f91, 0xffc75f, 0x845ec2]), drift: 0.15, ..MeshGradientParams::dusk() }),
         Fx::fill(DitherParams { pattern: DitherPattern::BlueNoise, pixel: 2.0, ..DitherParams::backdrop() }),
-        Fx::fill(GrainGradientParams {
-            kind: GradientKind::Conic,
-            mono: false,
-            amount: 0.3,
-            ..GrainGradientParams::sweep()
-        }),
+        Fx::fill(GrainGradientParams { kind: GradientKind::Conic, mono: false, amount: 0.3, ..GrainGradientParams::sweep() }),
         Fx::fill(FlutedGlassParams { rib: 10.0, refraction: 7.0, frost: 0.4, ..FlutedGlassParams::reeded() }),
         Fx::fill(MetaballParams { count: 4, gloss: 0.7, ..MetaballParams::mint() }),
         Fx::fill(SwirlParams { twist: -0.8, warp: 1.2, ..SwirlParams::marble() }),
@@ -52,16 +39,14 @@ fn linear_backdrop_views_are_not_double_decoded_in_srgb_frames() {
     let Some(Gpu { device, queue, .. }) = Gpu::test_headless() else { return };
     let mut fx = FxRenderer::new(&device, wgpu::TextureFormat::Rgba8Unorm, FxOptions::default());
     fx.set_srgb_blend(true);
-    let layers = [Fx::distort(DistortParams::chroma_split([1e-6, 0.0])).on(Shape::rounded(0.0, 0.0, 32.0, 32.0, 0.0))];
+    let layers = [Fx::distort(DistortParams::chroma_split([1e-6, 0.0]))
+        .on(Shape::rounded(0.0, 0.0, 32.0, 32.0, 0.0))];
     for format in [wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::TextureFormat::Rgba16Float] {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d { width: 32, height: 32, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
@@ -69,43 +54,26 @@ fn linear_backdrop_views_are_not_double_decoded_in_srgb_frames() {
         // override the pass-copy convention for its own linear or hardware-decoded view.
         for per_slot in [false, true] {
             let target = Offscreen::with_format(&device, 32, 32, wgpu::TextureFormat::Rgba8Unorm);
-            let frame = FxFrame {
-                viewport: [32, 32],
-                scale: 1.0,
-                layers: &layers,
-                backdrop: (!per_slot).then_some(&view),
-                sources: &[],
-            };
+            let frame = FxFrame { viewport: [32, 32], scale: 1.0, layers: &layers,
+                backdrop: (!per_slot).then_some(&view), sources: &[] };
             let slots = if per_slot { vec![FxSlot::default().backdrop_srgb(false)] } else { vec![] };
             assert_eq!(fx.prepare_with_slots(&device, &queue, &frame, &slots).drawn, 1);
             let mut encoder = device.create_command_encoder(&Default::default());
             {
                 let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.25, g: 0.125, b: 0.0625, a: 1.0 }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
+                        view: &view, depth_slice: None, resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.25, g: 0.125, b: 0.0625, a: 1.0 }), store: wgpu::StoreOp::Store },
+                    })], ..Default::default()
                 });
             }
             fx.blur_backdrop(&device, &queue, &mut encoder, &view, 0);
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target.view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
+                        view: &target.view, depth_slice: None, resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })], ..Default::default()
                 });
                 fx.draw_layer(&mut pass, 0);
             }
@@ -156,11 +124,13 @@ fn gpu_fills_are_finite_at_extremes_degenerate_params_and_large_time() {
     let mut draw = |layer: FxLayer| -> Vec<u16> {
         let layers = [layer];
         let sources = [&src_view];
-        let stats = fx.prepare(
-            &device,
-            &queue,
-            &FxFrame { viewport: [w, h], scale: 1.0, layers: &layers, backdrop: Some(&bd_view), sources: &sources },
-        );
+        let stats = fx.prepare(&device, &queue, &FxFrame {
+            viewport: [w, h],
+            scale: 1.0,
+            layers: &layers,
+            backdrop: Some(&bd_view),
+            sources: &sources,
+        });
         assert_eq!(stats.drawn, 1);
         let mut enc = device.create_command_encoder(&Default::default());
         fx.blur_backdrop(&device, &queue, &mut enc, &bd_view, 0);
@@ -171,10 +141,7 @@ fn gpu_fills_are_finite_at_extremes_degenerate_params_and_large_time() {
                     view: &target_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -187,11 +154,7 @@ fn gpu_fills_are_finite_at_extremes_degenerate_params_and_large_time() {
             target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row_bytes),
-                    rows_per_image: Some(h),
-                },
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row_bytes), rows_per_image: Some(h) },
             },
             wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
@@ -247,58 +210,17 @@ fn gpu_fills_are_finite_at_extremes_degenerate_params_and_large_time() {
     // Degenerate cases: conic centre on an exact pixel centre, zero-radius metaballs, extreme mesh sharpness, zero-size source rect,
     // slab extremes (roughness 0/1, dome ±1, bevel and border larger than half the shape, tiny shapes, non-finite fields).
     let pixel_center = Shape::rounded(0.5, 0.5, 20.0, 20.0, 0.0);
-    draw(
-        Fx::fill(GrainGradientParams { kind: GradientKind::Conic, center: [0.5, 0.5], ..GrainGradientParams::sweep() })
-            .on(pixel_center)
-            .at(1.0),
-    );
+    draw(Fx::fill(GrainGradientParams { kind: GradientKind::Conic, center: [0.5, 0.5], ..GrainGradientParams::sweep() }).on(pixel_center).at(1.0));
     draw(Fx::fill(MetaballParams { size: 0.0, ..MetaballParams::lava() }).on(shape).at(1.0));
     draw(Fx::fill(MeshGradientParams { sharpness: 50.0, ..MeshGradientParams::dusk() }).on(shape).at(1.0));
-    draw(
-        Fx::fill(DitherParams { input: FillInput::Image, ..DitherParams::bayer() })
-            .on(shape)
-            .source(0, Rect::new(0.0, 0.0, 0.0, 0.0))
-            .at(1.0),
-    );
+    draw(Fx::fill(DitherParams { input: FillInput::Image, ..DitherParams::bayer() }).on(shape).source(0, Rect::new(0.0, 0.0, 0.0, 0.0)).at(1.0));
     for tiny in [Shape::rounded(2.0, 2.0, 4.0, 4.0, 2.0), Shape::rounded(2.5, 2.5, 1.0, 1.0, 0.5)] {
         draw(Fx::fill(PlasticParams { roughness: 0.0, dome: 1.0, bevel: 48.0, ..PlasticParams::glossy() }).on(tiny));
-        draw(
-            Fx::fill(PlasticParams { roughness: 1.0, dome: -1.0, bevel: 48.0, ..PlasticParams::dished() }.border(20.0))
-                .on(tiny),
-        );
-        draw(
-            Fx::fill(LiquidMetalParams {
-                bevel: 48.0,
-                dome: -1.0,
-                anchor: FillAnchor::Element,
-                ..LiquidMetalParams::chrome()
-            })
-            .on(tiny)
-            .at(1.0),
-        );
+        draw(Fx::fill(PlasticParams { roughness: 1.0, dome: -1.0, bevel: 48.0, ..PlasticParams::dished() }.border(20.0)).on(tiny));
+        draw(Fx::fill(LiquidMetalParams { bevel: 48.0, dome: -1.0, anchor: FillAnchor::Element, ..LiquidMetalParams::chrome() }).on(tiny).at(1.0));
     }
-    draw(
-        Fx::fill(PlasticParams {
-            roughness: f32::NAN,
-            dome: f32::INFINITY,
-            bevel: f32::NAN,
-            angle: f32::NEG_INFINITY,
-            ..PlasticParams::glossy()
-        })
-        .on(shape),
-    );
-    draw(
-        Fx::fill(LiquidMetalParams {
-            flow: f32::NAN,
-            scale: f32::NAN,
-            bevel: f32::INFINITY,
-            dome: f32::NAN,
-            contrast: f32::NAN,
-            ..LiquidMetalParams::chrome()
-        })
-        .on(shape)
-        .at(1.0),
-    );
+    draw(Fx::fill(PlasticParams { roughness: f32::NAN, dome: f32::INFINITY, bevel: f32::NAN, angle: f32::NEG_INFINITY, ..PlasticParams::glossy() }).on(shape));
+    draw(Fx::fill(LiquidMetalParams { flow: f32::NAN, scale: f32::NAN, bevel: f32::INFINITY, dome: f32::NAN, contrast: f32::NAN, ..LiquidMetalParams::chrome() }).on(shape).at(1.0));
 }
 
 /// Draws `layers` at `scale` into a transparent `w`×`h` Rgba16Float target with no dither, and
@@ -330,16 +252,10 @@ fn render_at(w: u32, h: u32, scale: f32, srgb: bool, origin: [f32; 2], layers: &
         view_formats: &[],
     });
     let view = target.create_view(&Default::default());
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: (w * 8 * h) as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+    let readback = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (w * 8 * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let vw = w + origin[0].ceil() as u32;
     let vh = h + origin[1].ceil() as u32;
-    let stats =
-        fx.prepare(&device, &queue, &FxFrame { viewport: [vw, vh], scale, layers, backdrop: None, sources: &[] });
+    let stats = fx.prepare(device, queue, &FxFrame { viewport: [vw, vh], scale, layers, backdrop: None, sources: &[] });
     assert_eq!(stats.drawn as usize, layers.len());
     let mut enc = device.create_command_encoder(&Default::default());
     {
@@ -349,10 +265,7 @@ fn render_at(w: u32, h: u32, scale: f32, srgb: bool, origin: [f32; 2], layers: &
                 view: &view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -365,10 +278,7 @@ fn render_at(w: u32, h: u32, scale: f32, srgb: bool, origin: [f32; 2], layers: &
     }
     enc.copy_texture_to_buffer(
         target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) },
-        },
+        wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) } },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     queue.submit([enc.finish()]);
@@ -404,23 +314,16 @@ fn key() -> Shape {
 /// never adds light past it, at any roughness, intensity or blend mode.
 #[test]
 fn plastic_never_paints_past_its_coverage() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let (w, h, s) = KEY;
     for srgb in [false, true] {
         for roughness in [0.0, 0.05, 0.45, 1.0] {
-            for (color, intensity) in
-                [(rgb(0xffffff), 1.0), (rgb(0xffd60a), 1.0), (rgb(0xd7263d), 0.5), (rgb(0x202226), 1.0)]
-            {
+            for (color, intensity) in [(rgb(0xffffff), 1.0), (rgb(0xffd60a), 1.0), (rgb(0xd7263d), 0.5), (rgb(0x202226), 1.0)] {
                 let p = PlasticParams { color, roughness, ..PlasticParams::glossy() };
                 for layer in [Fx::fill(p.intensity(intensity)).on(key()), Fx::fill(p.border(6.0)).on(key())] {
                     let img = render(w, h, s, srgb, std::slice::from_ref(&layer));
                     let worst = img.iter().map(|p| p[0].max(p[1]).max(p[2]) - p[3]).fold(f32::MIN, f32::max);
-                    assert!(
-                        worst <= 2e-3,
-                        "srgb {srgb} roughness {roughness} {color:?} x{intensity}: rgb exceeds alpha by {worst}"
-                    );
+                    assert!(worst <= 2e-3, "srgb {srgb} roughness {roughness} {color:?} x{intensity}: rgb exceeds alpha by {worst}");
                     let centre = img[(h / 2 * w + w / 2) as usize];
                     assert!(layer_is_border(&layer) || (centre[3] - intensity).abs() < 2e-3, "centre alpha {centre:?}");
                 }
@@ -446,20 +349,12 @@ fn layer_is_border(l: &FxLayer) -> bool {
 /// matte; the rim facing the light is lighter than the rim facing away.
 #[test]
 fn plastic_highlight_follows_roughness_and_light() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let (w, h, s) = KEY;
     let base = rgb(0x3d6fd6);
     let mut peaks = Vec::new();
     for roughness in [0.05, 0.45, 1.0] {
-        let img = render(
-            w,
-            h,
-            s,
-            false,
-            &[Fx::fill(PlasticParams { color: base, roughness, ..PlasticParams::glossy() }).on(key())],
-        );
+        let img = render(w, h, s, false, &[Fx::fill(PlasticParams { color: base, roughness, ..PlasticParams::glossy() }).on(key())]);
         let at = |x: u32, y: u32| img[(y * w + x) as usize];
         let centre = at(w / 2, h / 2);
         // The colour, under at most a faint sheen from a broad highlight.
@@ -484,26 +379,15 @@ fn plastic_highlight_follows_roughness_and_light() {
 /// pixel for pixel, at any time (including folded large times); window-anchored does not.
 #[test]
 fn element_anchored_metal_keys_are_identical() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let keys_at = |anchor: FillAnchor, t: f32, ox: f32, oy: f32| -> Vec<FxLayer> {
-        (0..8)
-            .map(|k| {
-                Fx::fill(LiquidMetalParams::chrome().anchor(anchor))
-                    .on(Shape::rounded(ox + k as f32 * 28.0, oy, 24.0, 24.0, 5.0))
-                    .at(t)
-            })
-            .collect()
+        (0..8).map(|k| Fx::fill(LiquidMetalParams::chrome().anchor(anchor)).on(Shape::rounded(ox + k as f32 * 28.0, oy, 24.0, 24.0, 5.0)).at(t)).collect()
     };
     let (w, h) = (512u32, 64u32);
     // Each key's quad is its rect plus 1 pt: 26 pt = 52 px from (3 + 28k) pt.
     let tile = |img: &[[f32; 4]], k: u32| -> Vec<[u32; 4]> {
         let x0 = 6 + 56 * k;
-        (6..58)
-            .flat_map(|y| (x0..x0 + 52).map(move |x| (x, y)))
-            .map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits))
-            .collect()
+        (6..58).flat_map(|y| (x0..x0 + 52).map(move |x| (x, y))).map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits)).collect()
     };
     for t in [1.3, 1e5 + 0.37] {
         let img = render(w, h, 2.0, false, &keys_at(FillAnchor::Element, t, 4.0, 4.0));
@@ -520,10 +404,7 @@ fn element_anchored_metal_keys_are_identical() {
     let subpx = render(w, h, 2.0, false, &keys_at(FillAnchor::Element, 1.3, 4.25, 4.375));
     let subpx_tile = |img: &[[f32; 4]], k: u32| -> Vec<[u32; 4]> {
         let x0 = 6 + 56 * k;
-        (6..59)
-            .flat_map(|y| (x0..x0 + 53).map(move |x| (x, y)))
-            .map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits))
-            .collect()
+        (6..59).flat_map(|y| (x0..x0 + 53).map(move |x| (x, y))).map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits)).collect()
     };
     let sub0 = subpx_tile(&subpx, 0);
     for k in 1..8 {
@@ -538,10 +419,7 @@ fn element_anchored_metal_keys_are_identical() {
     let scale15 = render(w, h, 1.5, false, &keys_at(FillAnchor::Element, 1.3, 4.0, 4.0));
     let tile15 = |img: &[[f32; 4]], k: u32| -> Vec<[u32; 4]> {
         let x0 = 4 + 42 * k;
-        (4..44)
-            .flat_map(|y| (x0..x0 + 40).map(move |x| (x, y)))
-            .map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits))
-            .collect()
+        (4..44).flat_map(|y| (x0..x0 + 40).map(move |x| (x, y))).map(|(x, y)| img[(y * w + x) as usize].map(f32::to_bits)).collect()
     };
     let s15_0 = tile15(&scale15, 0);
     for k in 1..8 {
@@ -551,33 +429,11 @@ fn element_anchored_metal_keys_are_identical() {
     // Time folding at 512 s and 1024 s turns smoothly without a frame jump.
     for fold in [512.0f32, 1024.0] {
         let dt = 1.0 / 64.0;
-        let before = render(
-            128,
-            64,
-            2.0,
-            false,
-            &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold - dt)],
-        );
-        let at_fold = render(
-            128,
-            64,
-            2.0,
-            false,
-            &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold)],
-        );
-        let after = render(
-            128,
-            64,
-            2.0,
-            false,
-            &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold + dt)],
-        );
+        let before = render(128, 64, 2.0, false, &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold - dt)]);
+        let at_fold = render(128, 64, 2.0, false, &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold)]);
+        let after = render(128, 64, 2.0, false, &[Fx::fill(LiquidMetalParams::chrome()).on(Shape::rounded(4.0, 4.0, 24.0, 24.0, 5.0)).at(fold + dt)]);
         assert_eq!(before, after, "triangle wave is symmetric across {fold}");
-        let step = before
-            .iter()
-            .zip(&at_fold)
-            .flat_map(|(a, b)| (0..4).map(move |c| (a[c] - b[c]).abs()))
-            .fold(0.0f32, f32::max);
+        let step = before.iter().zip(&at_fold).flat_map(|(a, b)| (0..4).map(move |c| (a[c] - b[c]).abs())).fold(0.0f32, f32::max);
         assert!(step < 0.2, "no frame jump at {fold}: max step {step}");
     }
 }

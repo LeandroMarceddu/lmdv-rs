@@ -11,16 +11,11 @@
 use super::*;
 use crate::{Key, Modifier, Mods, PhysicalInput, PhysicalKeyCode as Code};
 
-const ALL: [Modifier; 9] = [
-    Modifier::ShiftLeft,
-    Modifier::ShiftRight,
-    Modifier::ControlLeft,
-    Modifier::ControlRight,
-    Modifier::AltLeft,
-    Modifier::AltRight,
-    Modifier::SuperLeft,
-    Modifier::SuperRight,
-    Modifier::Fn,
+const ALL: [Modifier; 14] = [
+    Modifier::ShiftLeft, Modifier::ShiftRight, Modifier::ControlLeft, Modifier::ControlRight,
+    Modifier::AltLeft, Modifier::AltRight, Modifier::SuperLeft, Modifier::SuperRight,
+    Modifier::HyperLeft, Modifier::HyperRight, Modifier::MetaLeft, Modifier::MetaRight,
+    Modifier::Fn, Modifier::AltGraph,
 ];
 
 #[derive(Default)]
@@ -34,12 +29,44 @@ pub(in crate::runtime) struct ModifierKeys {
     pub(super) rtl_layout_override: Option<bool>,
     /// Bit `i` set while `ALL[i]` is down.
     held: u16,
+    /// Bits of modifiers whose matching physical key-up is already queued later in the same
+    /// frame batch before focus loss, so a leading `PhysicalInput::Modifiers` (Windows
+    /// `WM_KEYUP`/`WM_SYSKEYUP`, X11 XIM replay) lets the real key-up deliver the release.
+    defer_releases: u16,
     /// The last `PhysicalInput::Modifiers`, to see a flag turn off. A flag that was never on
     /// says nothing: AltGr (Right Alt on many layouts) is down without `alt` on X11 and Wayland.
     last: Mods,
 }
 
-fn modifier(code: Code) -> Option<Modifier> {
+/// Modifier keys that have an upcoming physical release in `rest` (the remainder of the current
+/// frame's action queue) before focus loss or a new press of the same key.
+pub(in crate::runtime) fn upcoming_physical_releases(rest: &[Queued]) -> u16 {
+    let mut seen = 0u16;
+    let mut releases = 0u16;
+    for q in rest {
+        match &q.action {
+            Action::Physical(PhysicalInput::Key { key, pressed, repeat: false, .. }, _, logical_mod) => {
+                if let Some(m) = modifier(*key, *logical_mod) {
+                    let b = bit(m);
+                    if seen & b == 0 {
+                        seen |= b;
+                        if !pressed {
+                            releases |= b;
+                        }
+                    }
+                }
+            }
+            Action::Physical(PhysicalInput::FocusLost, _, _) | Action::WindowFocus(false) => break,
+            _ => {}
+        }
+    }
+    releases
+}
+
+fn modifier(code: Code, logical: Option<Modifier>) -> Option<Modifier> {
+    if let Some(m) = logical {
+        return Some(m);
+    }
     Some(match code {
         Code::ShiftLeft => Modifier::ShiftLeft,
         Code::ShiftRight => Modifier::ShiftRight,
@@ -49,14 +76,13 @@ fn modifier(code: Code) -> Option<Modifier> {
         Code::AltRight => Modifier::AltRight,
         Code::SuperLeft => Modifier::SuperLeft,
         Code::SuperRight => Modifier::SuperRight,
+        Code::Hyper => Modifier::HyperLeft,
         Code::Fn => Modifier::Fn,
         _ => return None,
     })
 }
 
-fn bit(m: Modifier) -> u16 {
-    1 << ALL.iter().position(|&a| a == m).unwrap_or(0)
-}
+fn bit(m: Modifier) -> u16 { 1 << ALL.iter().position(|&a| a == m).unwrap_or(0) }
 
 /// Both sides of `m`'s modifier.
 fn pair(m: Modifier) -> u16 {
@@ -66,6 +92,8 @@ fn pair(m: Modifier) -> u16 {
         ControlLeft | ControlRight => bit(ControlLeft) | bit(ControlRight),
         AltLeft | AltRight => bit(AltLeft) | bit(AltRight),
         SuperLeft | SuperRight => bit(SuperLeft) | bit(SuperRight),
+        HyperLeft | HyperRight => bit(HyperLeft) | bit(HyperRight),
+        MetaLeft | MetaRight => bit(MetaLeft) | bit(MetaRight),
         _ => bit(m),
     }
 }
@@ -85,22 +113,12 @@ fn active(mods: Mods, m: Modifier) -> bool {
 /// `mods` with `m`'s modifier set to `on`, including `cmd` (Command on macOS, Ctrl elsewhere).
 fn with(mut mods: Mods, m: Modifier, on: bool) -> Mods {
     use Modifier::*;
-    let mac = cfg!(target_os = "macos");
+    let mac = cfg!(any(target_os = "macos", target_os = "ios"));
     match m {
         ShiftLeft | ShiftRight => mods.shift = on,
-        ControlLeft | ControlRight => {
-            mods.ctrl = on;
-            if !mac {
-                mods.cmd = on;
-            }
-        }
+        ControlLeft | ControlRight => { mods.ctrl = on; if !mac { mods.cmd = on; } }
         AltLeft | AltRight => mods.alt = on,
-        SuperLeft | SuperRight => {
-            mods.logo = on;
-            if mac {
-                mods.cmd = on;
-            }
-        }
+        SuperLeft | SuperRight => { mods.logo = on; if mac { mods.cmd = on; } }
         _ => {}
     }
     mods
@@ -119,29 +137,22 @@ impl ModifierKeys {
 
     /// The keys `event` presses and releases, without changing anything. A press while held,
     /// a release not held and a repeat change nothing. `Modifiers` releases held keys whose
-    /// flag turns off (Fn has none, so only its key-up or focus loss ends it); `FocusLost`
-    /// releases them all.
-    fn changes(&self, event: &PhysicalInput, altgr_clears: bool) -> (u16, u16) {
-        if !self.enabled {
-            return (0, 0);
-        }
+    /// flag turns off (except those in `defer`, whose matching physical key-up is already
+    /// queued right behind it; Fn has no flag, so only its key-up or focus loss ends it);
+    /// `FocusLost` releases them all.
+    fn changes(&self, event: &PhysicalInput, logical_modifier: Option<Modifier>, altgr_clears: bool, defer: u16) -> (u16, u16) {
+        if !self.enabled { return (0, 0); }
         match *event {
-            PhysicalInput::Key { key, pressed, repeat, .. } => match modifier(key) {
-                Some(m) if !repeat && (self.held & bit(m) != 0) != pressed => {
-                    if pressed {
-                        (bit(m), 0)
-                    } else {
-                        (0, bit(m))
-                    }
-                }
+            PhysicalInput::Key { key, pressed, repeat, .. } => match modifier(key, logical_modifier) {
+                Some(m) if !repeat && (self.held & bit(m) != 0) != pressed => if pressed { (bit(m), 0) } else { (0, bit(m)) },
                 _ => (0, 0),
             },
             PhysicalInput::Modifiers(now) => {
-                let altgr = altgr_clears && self.held & bit(Modifier::AltRight) != 0;
+                let altgr = altgr_clears && self.held & (bit(Modifier::AltRight) | bit(Modifier::AltGraph)) != 0;
                 let lifted = ALL.into_iter().filter(|&m| {
                     use Modifier::*;
                     let cleared = altgr && matches!(m, ControlLeft | ControlRight | AltLeft | AltRight);
-                    self.held & bit(m) != 0 && active(self.last, m) && !active(now, m) && !cleared
+                    self.held & bit(m) != 0 && defer & bit(m) == 0 && active(self.last, m) && !active(now, m) && !cleared
                 });
                 (0, lifted.fold(0, |all, m| all | bit(m)))
             }
@@ -150,8 +161,8 @@ impl ModifierKeys {
     }
 
     /// Whether `event` presses or releases a modifier key.
-    fn pending(&self, event: &PhysicalInput) -> bool {
-        self.changes(event, ALTGR_CLEARS_FLAGS) != (0, 0)
+    fn pending(&self, event: &PhysicalInput, logical_modifier: Option<Modifier>) -> bool {
+        self.changes(event, logical_modifier, ALTGR_CLEARS_FLAGS, 0) != (0, 0)
     }
 
     /// Takes `event` in, with the `Key::Modifier` events it makes. None when a physical handler
@@ -159,18 +170,13 @@ impl ModifierKeys {
     /// release or focus loss it took ends held keys silently. That is the one way `on_key` sees
     /// a press without its release: a handler, such as a shortcut recorder that starts while a
     /// modifier is down, takes the key-up.
-    fn apply(&mut self, event: &PhysicalInput, consumed: bool, altgr_clears: bool) -> Vec<KeyEvent> {
-        let (pressed, released) = self.changes(event, altgr_clears);
+    fn apply(&mut self, event: &PhysicalInput, logical_modifier: Option<Modifier>, consumed: bool, altgr_clears: bool) -> Vec<KeyEvent> {
+        let defer = std::mem::take(&mut self.defer_releases);
+        let (pressed, released) = self.changes(event, logical_modifier, altgr_clears, defer);
         let mods = match *event {
             PhysicalInput::Key { mods, .. } => mods,
-            PhysicalInput::Modifiers(now) => {
-                self.last = now;
-                now
-            }
-            PhysicalInput::FocusLost => {
-                self.last = Mods::default();
-                Mods::default()
-            }
+            PhysicalInput::Modifiers(now) => { self.last = now; now }
+            PhysicalInput::FocusLost => { self.last = Mods::default(); Mods::default() }
         };
         let mut out = Vec::new();
         for m in ALL {
@@ -179,9 +185,7 @@ impl ModifierKeys {
                 out.push(self.event(m, true, mods));
             } else if released & bit(m) != 0 {
                 self.held &= !bit(m);
-                if !consumed {
-                    out.push(self.event(m, false, mods));
-                }
+                if !consumed { out.push(self.event(m, false, mods)); }
             }
         }
         out
@@ -195,24 +199,31 @@ impl focus_machine::KeyboardState {
     pub(in crate::runtime) fn set_modifier_keys(&mut self, enabled: bool) {
         if self.modifier_keys.enabled != enabled {
             self.modifier_keys.held = 0;
+            self.modifier_keys.defer_releases = 0;
         }
         self.modifier_keys.enabled = enabled;
     }
 
     #[inline]
-    pub(in crate::runtime) fn modifier_keys(&self) -> bool {
-        self.modifier_keys.enabled
+    pub(in crate::runtime) fn set_defer_modifier_releases(&mut self, mask: u16) {
+        self.modifier_keys.defer_releases = mask;
+        let alt_mask = bit(Modifier::AltLeft) | bit(Modifier::AltRight);
+        self.access_keys.set_defer_alt_release(mask & alt_mask != 0);
     }
+
+    #[inline]
+    pub(in crate::runtime) fn modifier_keys(&self) -> bool { self.modifier_keys.enabled }
 
     /// Whether `event` presses or releases a modifier key, which needs a frame to deliver.
     #[inline]
-    pub(super) fn modifier_pending(&self, event: &PhysicalInput) -> bool {
-        self.modifier_keys.pending(event)
+    pub(super) fn modifier_pending(&self, event: &PhysicalInput, logical_modifier: Option<Modifier>) -> bool {
+        self.modifier_keys.pending(event, logical_modifier)
     }
 
     #[inline]
     pub(super) fn disarm_direction_chord(&mut self) {
         self.modifier_keys.chord = crate::edit::DirChord::Idle;
+        self.access_keys.disarm_alt_tap();
     }
 
     fn has_rtl_layout(&self) -> bool {
@@ -224,7 +235,7 @@ impl focus_machine::KeyboardState {
     }
 
     /// Steps Ctrl+Shift's direction chord; returns the flow direction when the release completes it.
-    pub(super) fn step_direction_chord(&mut self, event: &PhysicalInput) -> Option<crate::el::Flow> {
+    pub(super) fn step_direction_chord(&mut self, event: &PhysicalInput, logical_modifier: Option<Modifier>) -> Option<crate::el::Flow> {
         match *event {
             PhysicalInput::FocusLost => {
                 self.disarm_direction_chord();
@@ -237,7 +248,7 @@ impl focus_machine::KeyboardState {
                 None
             }
             PhysicalInput::Key { key, mods, pressed, repeat, .. } => {
-                let Some(m) = modifier(key) else {
+                let Some(m) = modifier(key, logical_modifier) else {
                     if pressed {
                         self.disarm_direction_chord();
                     }
@@ -247,12 +258,14 @@ impl focus_machine::KeyboardState {
                     return None;
                 }
                 let after = with(mods, m, pressed);
-                if after.alt || after.logo || (pressed && m == Modifier::Fn) {
+                if after.alt || after.logo || (pressed && matches!(
+                    m,
+                    Modifier::Fn | Modifier::AltGraph | Modifier::HyperLeft | Modifier::HyperRight | Modifier::MetaLeft | Modifier::MetaRight
+                )) {
                     self.disarm_direction_chord();
                     return None;
                 }
-                let (next, set) =
-                    crate::edit::step_dir_chord(self.modifier_keys.chord, m, pressed, after.ctrl, after.shift);
+                let (next, set) = crate::edit::step_dir_chord(self.modifier_keys.chord, m, pressed, after.ctrl, after.shift);
                 self.modifier_keys.chord = next;
                 set
             }
@@ -260,8 +273,8 @@ impl focus_machine::KeyboardState {
     }
 
     #[inline]
-    pub(super) fn apply_modifier_keys(&mut self, event: &PhysicalInput, consumed: bool) -> Vec<KeyEvent> {
-        self.modifier_keys.apply(event, consumed, ALTGR_CLEARS_FLAGS)
+    pub(super) fn apply_modifier_keys(&mut self, event: &PhysicalInput, logical_modifier: Option<Modifier>, consumed: bool) -> Vec<KeyEvent> {
+        self.modifier_keys.apply(event, logical_modifier, consumed, ALTGR_CLEARS_FLAGS)
     }
 }
 
@@ -269,62 +282,36 @@ impl RuntimeCore {
     /// Send `Key::Modifier` presses and releases to `on_key` and the focused input's key
     /// handler. Off by default: handlers written before it may act on any key.
     #[inline]
-    pub(crate) fn set_modifier_keys(&mut self, enabled: bool) {
-        self.kbd.set_modifier_keys(enabled);
-    }
+    pub(crate) fn set_modifier_keys(&mut self, enabled: bool) { self.kbd.set_modifier_keys(enabled); }
 
     #[inline]
-    pub(crate) fn modifier_keys(&self) -> bool {
-        self.kbd.modifier_keys()
-    }
+    pub(crate) fn modifier_keys(&self) -> bool { self.kbd.modifier_keys() }
 
     /// Ctrl+Left Shift and Ctrl+Right Shift (Windows with an RTL keyboard layout installed,
     /// matching Chrome): every physical key steps the chord (`edit::direction_keys`), and its
     /// release sets the focused field's direction. Any other key, modifier or focus loss disarms
     /// it. True if it set one.
-    pub(in crate::runtime) fn direction_chord(
-        &mut self,
-        app: &mut dyn AppDriver,
-        event: &PhysicalInput,
-        tx: &mut Tx,
-    ) -> bool {
-        let Some(flow) = self
-            .kbd
-            .step_direction_chord(event)
+    pub(in crate::runtime) fn direction_chord(&mut self, app: &mut dyn AppDriver, event: &PhysicalInput, logical_modifier: Option<Modifier>, tx: &mut Tx) -> bool {
+        let Some(flow) = self.kbd.step_direction_chord(event, logical_modifier)
             .filter(|_| self.focused_input().is_some() && self.kbd.has_rtl_layout())
-        else {
-            return false;
-        };
-        self.with_focused(
-            app,
-            |e| {
-                e.force_dir(flow);
-                crate::edit::EditOutcome::default()
-            },
-            tx,
-        )
+        else { return false };
+        self.with_focused(app, |e| { e.force_dir(flow); crate::edit::EditOutcome::default() }, tx)
     }
 
     /// After the focused physical handler saw `event` (and `consumed` it or not): route the
     /// modifier keys it presses and releases. True if a handler took one.
-    pub(in crate::runtime) fn modifier_dispatch(
-        &mut self,
-        app: &mut dyn AppDriver,
-        event: &PhysicalInput,
-        consumed: bool,
-        tx: &mut Tx,
-        live: &mut Option<bool>,
-    ) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::runtime) fn modifier_dispatch(&mut self, app: &mut dyn AppDriver, event: &PhysicalInput, logical_modifier: Option<Modifier>, consumed: bool, tx: &mut Tx, live: &mut Option<bool>, local: &mut Option<bool>) -> bool {
         let mut ran = false;
-        let code = match *event {
-            PhysicalInput::Key { key, .. } => Some(key),
-            _ => None,
-        };
-        for ev in self.kbd.apply_modifier_keys(event, consumed) {
+        let code = match *event { PhysicalInput::Key { key, .. } => Some(key), _ => None };
+        let inferred = matches!(event, PhysicalInput::Modifiers(_) | PhysicalInput::FocusLost);
+        for ev in self.kbd.apply_modifier_keys(event, logical_modifier, consumed) {
             let mut one = self.transaction(app);
             one.physical_key = code;
+            one.key_inferred = inferred;
             let took = self.route_modifier(app, &ev, &mut one);
             fold_live(live, took, &one);
+            fold_local(local, took, &one);
             ran |= took;
             merge(tx, one);
         }
@@ -334,22 +321,25 @@ impl RuntimeCore {
     /// A modifier key goes to the app and the focused input's key handler, in `route_key`'s
     /// order, and to nothing built in: no editing, selection, focus traversal or focus ring.
     pub(in crate::runtime) fn route_modifier(&mut self, app: &mut dyn AppDriver, ev: &KeyEvent, one: &mut Tx) -> bool {
-        if !self.kbd.modifier_keys() {
-            return false;
+        let mut took = false;
+        if self.kbd.modifier_keys() {
+            one.key_repeat = false;
+            let app_first = self.kbd.focus.path().is_none();
+            if app_first && app.has_on_key() && Tx::took(app.on_key(ev, one), one) {
+                took = true;
+            } else if self.run_input_key(app, ev, one) {
+                took = true;
+            } else if !app_first && app.has_on_key() && Tx::took(app.on_key(ev, one), one) {
+                log_event!(self, "key {:?}", ev.key);
+                took = true;
+            } else if matches!(ev.key, Key::Modifier { pressed: false, .. }) && self.route_key_up(app, ev, one) {
+                took = true;
+            }
         }
-        one.key_repeat = false;
-        let app_first = self.kbd.focus.path().is_none();
-        if app_first && app.has_on_key() && Tx::took(app.on_key(ev, one), one) {
-            return true;
+        if !took && one.physical_key.is_none() {
+            return self.handle_logical_modifier_access_keys(app, ev, one);
         }
-        if self.run_input_key(app, ev, one) {
-            return true;
-        }
-        if !app_first && app.has_on_key() && Tx::took(app.on_key(ev, one), one) {
-            log_event!(self, "key {:?}", ev.key);
-            return true;
-        }
-        matches!(ev.key, Key::Modifier { pressed: false, .. }) && self.route_key_up(app, ev, one)
+        took
     }
 }
 

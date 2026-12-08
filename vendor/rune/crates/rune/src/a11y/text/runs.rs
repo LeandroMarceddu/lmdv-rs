@@ -7,12 +7,12 @@ use crate::text::TextFlow;
 /// One laid-out run or visual line: its bytes in the drawn text and each character's place in points.
 pub(crate) struct Line {
     pub range: std::ops::Range<usize>,
-    /// Substituted spoken text when this run contains labelled replaced inline images (`None`
-    /// means use `&content[self.range]` directly).
+    /// Substituted spoken text when this run contains labelled replaced inline images or omits
+    /// `El::uncopied` bytes (`None` means use `&content[self.range]` directly).
     pub text: Option<String>,
     /// Raw byte offsets in `content` for each character index (`lengths.len() + 1` entries),
     /// populated only when `text.is_some()` so caret/selection mapping stays on char boundaries.
-    raw_offsets: Option<Vec<usize>>,
+    pub(crate) raw_offsets: Option<Vec<usize>>,
     pub rect: [f32; 4],
     pub lengths: Vec<u8>,
     pub positions: Vec<f32>,
@@ -25,17 +25,11 @@ pub(crate) struct Line {
 /// `content`'s BiDi-split `TextRun`s from `layout` (device px at `s`), placed from `origin` in points.
 /// Each visual line splits at directional boundaries (`RightToLeft` runs measure positions from the
 /// run's right edge) and links sibling runs of the same visual line with `continues_line`.
-pub(crate) fn lines(
-    layout: TextFlow<'_>,
-    content: &str,
-    pills: &[crate::text::PillChip],
-    s: f32,
-    origin: [f32; 2],
-) -> Vec<Line> {
+pub(crate) fn lines(layout: TextFlow<'_>, content: &str, pills: &[crate::text::PillChip], s: f32, origin: [f32; 2]) -> Vec<Line> {
     let mut out = Vec::new();
     let waiting = match layout {
         TextFlow::Paragraphs(pl) => pl.waiting_ascii(),
-        TextFlow::Single(_) => None,
+        TextFlow::Single(_) | TextFlow::Columns(_) => None,
     };
     let mut y_acc = 0.0f64;
     for p in layout.pieces() {
@@ -52,36 +46,51 @@ pub(crate) fn lines(
                     break;
                 }
             }
-            if !ok {
-                break;
-            }
+            if !ok { break; }
         } else {
-            push_piece_runs(p, content, pills, s, origin, &mut out);
+            let blank_dx = layout.blank_line_layout_x(&p) / s;
+            push_piece_runs(p, content, pills, s, origin, blank_dx, &mut out);
             y_acc += f64::from(p.height);
         }
     }
     out
 }
 
+/// The lines of a field the app lays out (`El::text_geometry`), placed from `origin` (points)
+/// at the field's drawn scale `z`.
+pub(crate) fn geometry_lines(g: &[crate::el::TextGeometryLine], content: &str, origin: [f32; 2], z: f32) -> Vec<Line> {
+    g.iter()
+        .filter_map(|l| {
+            let words = content.get(l.range.clone())?;
+            let n = words.chars().count();
+            let x0 = *l.carets.first()?;
+            let at = |k: usize| l.carets.get(k).or(l.carets.last()).copied().unwrap_or(x0);
+            Some(Line {
+                range: l.range.clone(),
+                text: None,
+                raw_offsets: None,
+                rect: [origin[0] + l.rect[0] * z, origin[1] + l.rect[1] * z, l.rect[2] * z, l.rect[3] * z],
+                lengths: words.chars().map(|c| c.len_utf8() as u8).collect(),
+                positions: (0..n).map(|k| (at(k) - l.rect[0]) * z).collect(),
+                widths: (0..n).map(|k| (at(k + 1) - at(k)) * z).collect(),
+                word_starts: rune_text::segmenter::non_complex_word_starts(words, n),
+                rtl: false,
+                continues_line: false,
+            })
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn push_waiting_ascii_line(
-    words: &str,
-    (line_start, line_end): (usize, usize),
-    py: f32,
-    ascii: &crate::text::AsciiLine,
-    content: &str,
-    s: f32,
-    origin: [f32; 2],
-    out: &mut Vec<Line>,
+    words: &str, (line_start, line_end): (usize, usize), py: f32, ascii: &crate::text::AsciiLine,
+    content: &str, s: f32, origin: [f32; 2], out: &mut Vec<Line>,
 ) -> bool {
     let n = words.len();
-    let (mut lengths, mut positions, mut widths) =
-        (Vec::with_capacity(n + 1), Vec::with_capacity(n + 1), Vec::with_capacity(n + 1));
+    let (mut lengths, mut positions, mut widths) = (Vec::with_capacity(n + 1), Vec::with_capacity(n + 1), Vec::with_capacity(n + 1));
     let (mut cx, mut max_x) = (0.0f32, 0.0f32);
     for b in words.bytes() {
-        if !(0x20..0x7f).contains(&b) {
-            return false;
-        }
+        if !(0x20..0x7f).contains(&b) { return false; }
         let adv = ascii.advance[(b - 0x20) as usize];
         let (vis_left, vis_w) = (cx / s, adv / s);
         max_x = max_x.max(vis_left + vis_w.max(0.0));
@@ -106,12 +115,7 @@ fn push_waiting_ascii_line(
         text: None,
         raw_offsets: None,
         rect: [origin[0], origin[1] + py / s, max_x, ascii.height / s],
-        lengths,
-        positions,
-        widths,
-        word_starts,
-        rtl: false,
-        continues_line: false,
+        lengths, positions, widths, word_starts, rtl: false, continues_line: false,
     });
     true
 }
@@ -158,33 +162,31 @@ pub(super) fn build_visual_line(
 ) -> Option<Line> {
     let m = line.metrics();
     let range = p.content(line.text_range().start)..p.content(line.text_range().end);
-    if range.end > content.len() {
-        return None;
-    }
+    if range.end > content.len() { return None; }
     let mut raw_clusters = Vec::new();
     let line_rtl = p.flow == crate::el::Flow::Rtl;
-    let mut max_right = m.offset;
+    let line_start = m.inline_min_coord + m.offset;
+    let mut max_right = line_start;
     for run in line.runs() {
-        let mut cx =
-            m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
+        let mut cx = m.inline_min_coord
+            + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
         for cl in run.visual_clusters() {
             let adv = cl.advance();
             let r = cl.text_range();
             let r = p.content(r.start)..p.content(r.end);
             if r.start < range.end && r.end <= range.end && !r.is_empty() {
-                raw_clusters.push((r, (cx - m.offset) / s, adv / s, cl.is_word_boundary()));
+                raw_clusters.push((r, (cx - line_start) / s, adv / s, cl.is_word_boundary()));
             }
             cx += adv;
             max_right = max_right.max(cx);
         }
     }
     raw_clusters.sort_by_key(|(r, _, _, _)| r.start);
-    let (mut lengths, mut positions, mut widths, mut word_starts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut lengths, mut positions, mut widths, mut word_starts) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut at = range.start;
     for (r, vis_pos, vis_w, wb) in raw_clusters {
-        if r.end <= at {
-            continue;
-        }
+        if r.end <= at { continue; }
         let start = r.start.max(at);
         if start > at {
             // Bytes a cluster skipped (an ignorable or BiDi mark) join the character before when
@@ -204,7 +206,7 @@ pub(super) fn build_visual_line(
         at = r.end;
     }
     if at < range.end {
-        let end_x = (max_right - m.offset).max(0.0) / s;
+        let end_x = (max_right - line_start).max(0.0) / s;
         push_span_chunks(content, at..range.end, end_x, 0.0, &mut lengths, &mut positions, &mut widths);
     }
     word_starts.retain(|&w| (w as usize) < lengths.len());
@@ -213,19 +215,8 @@ pub(super) fn build_visual_line(
     }
     let top = (p.y + m.block_min_coord) / s;
     let height = (m.block_max_coord - m.block_min_coord) / s;
-    let rect = [origin[0] + m.offset / s, origin[1] + top, (max_right - m.offset).max(0.0) / s, height];
-    Some(Line {
-        range,
-        text: None,
-        raw_offsets: None,
-        rect,
-        lengths,
-        positions,
-        widths,
-        word_starts,
-        rtl: line_rtl,
-        continues_line: false,
-    })
+    let rect = [origin[0] + line_start / s, origin[1] + top, (max_right - line_start).max(0.0) / s, height];
+    Some(Line { range, text: None, raw_offsets: None, rect, lengths, positions, widths, word_starts, rtl: line_rtl, continues_line: false })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -284,15 +275,14 @@ fn push_bidi_line_runs(
         return false;
     }
     let range = p.content(line.text_range().start)..p.content(line.text_range().end);
-    if range.end > content.len() {
-        return false;
-    }
+    if range.end > content.len() { return false; }
     let top = (p.y + m.block_min_coord) / s;
     let height = (m.block_max_coord - m.block_min_coord) / s;
-    let line_x0 = origin[0] + m.offset / s;
+    let line_start = m.inline_min_coord + m.offset;
+    let line_x0 = origin[0] + line_start / s;
     let line_y0 = origin[1] + top;
 
-    let mut max_right = m.offset;
+    let mut max_right = line_start;
     let has_replaced = piece_pills.iter().any(|pill| pill.bare.as_deref().is_some_and(|b| b.replace.is_some()));
     let mut replaced_boxes: Vec<(std::ops::Range<usize>, f32, f32, Option<&str>)> = Vec::new();
     if has_replaced {
@@ -306,19 +296,20 @@ fn push_bidi_line_runs(
                 let r = p.content(pill.start as usize)..p.content(pill.end as usize);
                 if r.start < range.end && r.end <= range.end && !r.is_empty() {
                     max_right = max_right.max(ib.x + ib.width);
-                    replaced_boxes.push((r, (ib.x - m.offset) / s, ib.width / s, bare.label.as_deref()));
+                    replaced_boxes.push((r, (ib.x - line_start) / s, ib.width / s, bare.label.as_deref()));
                 }
             }
         }
     }
 
+    #[allow(clippy::type_complexity)]
     let mut raw_clusters: Vec<(std::ops::Range<usize>, f32, f32, bool, bool, Option<&str>)> = Vec::new();
     for run in line.runs() {
         if has_replaced && crate::text::is_hidden_size(run.font_size()) {
             continue;
         }
-        let mut cx =
-            m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
+        let mut cx = m.inline_min_coord
+            + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
         for cl in run.visual_clusters() {
             let adv = cl.advance();
             let r = cl.text_range();
@@ -326,7 +317,7 @@ fn push_bidi_line_runs(
             let in_replaced = !replaced_boxes.is_empty()
                 && replaced_boxes.iter().any(|(rr, _, _, _)| rr.start <= r.start && r.end <= rr.end);
             if !in_replaced && r.start < range.end && r.end <= range.end && !r.is_empty() {
-                raw_clusters.push((r, (cx - m.offset) / s, adv / s, cl.is_word_boundary(), cl.is_rtl(), None));
+                raw_clusters.push((r, (cx - line_start) / s, adv / s, cl.is_word_boundary(), cl.is_rtl(), None));
             }
             cx += adv;
             max_right = max_right.max(cx);
@@ -347,7 +338,7 @@ fn push_bidi_line_runs(
             range,
             text: None,
             raw_offsets: None,
-            rect: [line_x0, line_y0, (max_right - m.offset).max(0.0) / s, height],
+            rect: [line_x0, line_y0, (max_right - line_start).max(0.0) / s, height],
             lengths,
             positions,
             widths,
@@ -374,10 +365,7 @@ fn push_bidi_line_runs(
             min_x = min_x.min(vis_left);
             max_x = max_x.max(vis_left + vis_w.max(0.0));
         }
-        if !min_x.is_finite() {
-            min_x = 0.0;
-            max_x = 0.0;
-        }
+        if !min_x.is_finite() { min_x = 0.0; max_x = 0.0; }
         let run_w = (max_x - min_x).max(0.0);
 
         let run_start = cur_byte;
@@ -389,11 +377,12 @@ fn push_bidi_line_runs(
             let mut spoken = String::new();
             let mut raw_offsets = Vec::new();
             for (r, vis_left, vis_w, _, _, label) in slice {
-                if r.end <= cur_byte {
-                    continue;
-                }
-                let pos =
-                    if run_rtl { (max_x - (vis_left + vis_w.max(0.0))).max(0.0) } else { (vis_left - min_x).max(0.0) };
+                if r.end <= cur_byte { continue; }
+                let pos = if run_rtl {
+                    (max_x - (vis_left + vis_w.max(0.0))).max(0.0)
+                } else {
+                    (vis_left - min_x).max(0.0)
+                };
                 let span_start = r.start.max(cur_byte);
                 if span_start > cur_byte {
                     let prev_end = positions.last().zip(widths.last()).map_or(0.0, |(&px, &pw)| px + pw);
@@ -468,11 +457,12 @@ fn push_bidi_line_runs(
             });
         } else {
             for (r, vis_left, vis_w, wb, _, _) in slice {
-                if r.end <= cur_byte {
-                    continue;
-                }
-                let pos =
-                    if run_rtl { (max_x - (vis_left + vis_w.max(0.0))).max(0.0) } else { (vis_left - min_x).max(0.0) };
+                if r.end <= cur_byte { continue; }
+                let pos = if run_rtl {
+                    (max_x - (vis_left + vis_w.max(0.0))).max(0.0)
+                } else {
+                    (vis_left - min_x).max(0.0)
+                };
                 let mut span_start = r.start.max(cur_byte);
                 if span_start > cur_byte {
                     let gap = span_start - cur_byte;
@@ -482,15 +472,7 @@ fn push_bidi_line_runs(
                         span_start = cur_byte;
                     } else {
                         let prev_end = positions.last().zip(widths.last()).map_or(0.0, |(&px, &pw)| px + pw);
-                        push_span_chunks(
-                            content,
-                            cur_byte..span_start,
-                            prev_end,
-                            0.0,
-                            &mut lengths,
-                            &mut positions,
-                            &mut widths,
-                        );
+                        push_span_chunks(content, cur_byte..span_start, prev_end, 0.0, &mut lengths, &mut positions, &mut widths);
                     }
                 }
                 if *wb && (si > 0 || li > 0 || !lengths.is_empty()) && lengths.len() < 256 {
@@ -504,15 +486,7 @@ fn push_bidi_line_runs(
                 if let Some(last) = lengths.last_mut().filter(|l| usize::from(**l) + tail <= 255) {
                     *last += tail as u8;
                 } else {
-                    push_span_chunks(
-                        content,
-                        cur_byte..range.end,
-                        run_w,
-                        0.0,
-                        &mut lengths,
-                        &mut positions,
-                        &mut widths,
-                    );
+                    push_span_chunks(content, cur_byte..range.end, run_w, 0.0, &mut lengths, &mut positions, &mut widths);
                 }
                 cur_byte = range.end;
             }
@@ -542,12 +516,15 @@ fn push_piece_runs(
     pills: &[crate::text::PillChip],
     s: f32,
     origin: [f32; 2],
+    blank_dx: f32,
     out: &mut Vec<Line>,
 ) {
+    let origin = [origin[0] + p.x / s, origin[1]];
     let first = out.len();
     let piece_pills = p.pills(pills);
     if !p.is_blank() {
-        for (li, ln) in p.layout.lines().enumerate() {
+        for li in p.line_range() {
+            let Some(ln) = p.layout.get(li) else { break };
             if !push_bidi_line_runs(&p, ln, li, content, &piece_pills, s, origin, out) {
                 break;
             }
@@ -558,7 +535,7 @@ fn push_piece_runs(
             range: p.start..p.start,
             text: None,
             raw_offsets: None,
-            rect: [origin[0], origin[1] + p.y / s, 0.0, p.height / s],
+            rect: [origin[0] + blank_dx, origin[1] + p.y / s, 0.0, p.height / s],
             lengths: Vec::new(),
             positions: Vec::new(),
             widths: Vec::new(),
@@ -578,9 +555,7 @@ fn finish_piece_newline(
     right_edge_rtl: bool,
     out: &mut Vec<Line>,
 ) {
-    if p.is_whole() || !included_last {
-        return;
-    }
+    if p.is_whole() || !included_last { return; }
     let br = if content.as_bytes().get(p.end..p.end + 2) == Some(b"\r\n") {
         2
     } else if content.as_bytes().get(p.end) == Some(&b'\n') {
@@ -614,7 +589,9 @@ fn finish_piece_newline(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_piece_lines_in(
+    layout: TextFlow<'_>,
     p: crate::text::Piece<'_>,
     content: &str,
     s: f32,
@@ -623,9 +600,9 @@ pub(super) fn push_piece_lines_in(
     max_out: usize,
     out: &mut Vec<Line>,
 ) {
-    if out.len() >= max_out {
-        return;
-    }
+    if out.len() >= max_out { return; }
+    let blank_dx = layout.blank_line_layout_x(&p) / s;
+    let origin = [origin[0] + p.x / s, origin[1]];
     let first = out.len();
     if p.is_blank() {
         if band.is_none_or(|(top_px, bot_px)| p.y + p.height >= top_px && p.y <= bot_px) {
@@ -633,7 +610,7 @@ pub(super) fn push_piece_lines_in(
                 range: p.start..p.start,
                 text: None,
                 raw_offsets: None,
-                rect: [origin[0], origin[1] + p.y / s, 0.0, p.height / s],
+                rect: [origin[0] + blank_dx, origin[1] + p.y / s, 0.0, p.height / s],
                 lengths: Vec::new(),
                 positions: Vec::new(),
                 widths: Vec::new(),
@@ -645,10 +622,12 @@ pub(super) fn push_piece_lines_in(
         }
         return;
     }
-    let total = p.layout.len();
+    let range = p.line_range();
+    let total = range.end.min(p.layout.len());
+    let start = range.start.min(total);
     let lo = match band {
         Some((top_px, _)) => {
-            let (mut l, mut h) = (0usize, total);
+            let (mut l, mut h) = (start, total);
             while l < h {
                 let mid = l + (h - l) / 2;
                 if p.layout.get(mid).is_some_and(|ln| p.y + ln.metrics().block_max_coord < top_px) {
@@ -659,13 +638,11 @@ pub(super) fn push_piece_lines_in(
             }
             l
         }
-        None => 0,
+        None => start,
     };
     let mut last_built = None;
     for li in lo..total {
-        if out.len() >= max_out {
-            break;
-        }
+        if out.len() >= max_out { break; }
         let Some(ln) = p.layout.get(li) else { break };
         if let Some((_, bot_px)) = band
             && p.y + ln.metrics().block_min_coord > bot_px
@@ -679,8 +656,9 @@ pub(super) fn push_piece_lines_in(
             break;
         }
     }
-    if !p.is_whole() && total == 0 && out.len() == first && out.len() < max_out {
-        if band.is_none_or(|(top_px, bot_px)| p.y + p.height >= top_px && p.y <= bot_px) {
+    if !p.is_whole() && total == 0 && out.len() == first && out.len() < max_out
+        && band.is_none_or(|(top_px, bot_px)| p.y + p.height >= top_px && p.y <= bot_px)
+    {
             out.push(Line {
                 range: p.start..p.start,
                 text: None,
@@ -695,7 +673,6 @@ pub(super) fn push_piece_lines_in(
             });
             finish_piece_newline(&p, content, first, true, false, out);
             return;
-        }
     }
     finish_piece_newline(&p, content, first, total > 0 && last_built == Some(total - 1), false, out);
 }
@@ -711,15 +688,14 @@ pub(super) fn layout_end_byte(layout: TextFlow<'_>, content: &str) -> Option<usi
     let p = layout.piece_at(usize::MAX);
     let end = if !p.shaped {
         p.end
-    } else if p.is_blank() || p.layout.len() == 0 {
+    } else if p.is_blank() || p.layout.is_empty() {
         if p.is_whole() { 0 } else { p.start }
     } else {
-        let last_ln = p.layout.get(p.layout.len() - 1)?;
+        let last_ix = p.line_range().end.min(p.layout.len()).checked_sub(1)?;
+        let last_ln = p.layout.get(last_ix)?;
         p.content(last_ln.text_range().end)
     };
-    if end > content.len() {
-        return None;
-    }
+    if end > content.len() { return None; }
     let br = if p.is_whole() {
         0
     } else if content.as_bytes().get(p.end..p.end + 2) == Some(b"\r\n") {
@@ -744,9 +720,7 @@ pub(super) fn position(lines: &[Line], byte: usize) -> Option<(usize, usize)> {
     }
     let mut at = l.range.start;
     for (c, len) in l.lengths.iter().enumerate() {
-        if byte < at + *len as usize {
-            return Some((k, c));
-        }
+        if byte < at + *len as usize { return Some((k, c)); }
         at += *len as usize;
     }
     Some((k, l.lengths.len()))

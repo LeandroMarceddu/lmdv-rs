@@ -1,13 +1,32 @@
 --- a/crates/rune-kit/src/shell/tab_strip/tests.rs
 +++ b/crates/rune-kit/src/shell/tab_strip/tests.rs
-@@ -651,3 +651,62 @@
-     rt.frame(1.0 / 60.0);
-     assert_eq!(rt.state.doubled, ["tab1"], "normal tab still fires on_double_click");
- }
+@@ -361,7 +361,7 @@
+         drag(&mut rt, 3, -1.0);
+         assert_eq!(rt.state.moves, [(0, 1), (3, 2)], "{orientation:?}: the last tab goes as far as the break before the third");
+     }
+-}
++}
+ 
+ #[test]
+ fn arrow_keys_cross_a_break() {
+@@ -777,4 +777,71 @@
+     reveal(&mut rt, "t-tab2");
+     let over_r2 = rect(&rt, "t-tab2");
+     assert!((over_r2[0] - over_r[0]).abs() <= 0.5, "oversized repeated reveal stays stable: first={over_r:?} second={over_r2:?}");
+-}
++}
 +
 +#[test]
 +fn a_five_point_travel_starts_the_tab_reorder() {
-+    let lane = super::drag::Lane { index: 0, lo: 0, hi: 2, pitch: 100.0, pinned: false, tear: None };
++    let lane = super::drag::Lane {
++        index: 0,
++        lo: 0,
++        hi: 2,
++        pitch: 100.0,
++        pitches: std::rc::Rc::from([100.0, 100.0, 100.0]),
++        pinned: false,
++        tear: None,
++    };
 +    let mut drag = TabDragState::new();
 +    drag.press(&lane, [10.0, 10.0], 0.0);
 +    assert!(!drag.follow(&lane, 4.0, 0.0, [4.0, 0.0]), "four points stay a press");

@@ -28,35 +28,20 @@ pub(super) enum Source {
 pub(super) enum Phase {
     Idle,
     /// Checking or asking for microphone access: nothing is open yet.
-    Asking {
-        attempt: Attempt,
-    },
+    Asking { attempt: Attempt },
     /// The device is opening its input.
-    Opening {
-        attempt: Attempt,
-        session: backend::Session,
-    },
+    Opening { attempt: Attempt, session: backend::Session },
     Recording {
         attempt: Attempt,
         source: Source,
         /// (clock, elapsed) when recording last (re)started; set by the first clock reading.
         anchor: Option<(f64, f64)>,
     },
-    Paused {
-        attempt: Attempt,
-        source: Source,
-    },
+    Paused { attempt: Attempt, source: Source },
     /// `stop` is waiting for the device to finish its file. Reads as the phase it left.
-    Stopping {
-        attempt: Attempt,
-        paused: bool,
-    },
+    Stopping { attempt: Attempt, paused: bool },
     /// The input went away; `saved` is what it captured.
-    Interrupted {
-        attempt: Attempt,
-        reason: String,
-        saved: Recording,
-    },
+    Interrupted { attempt: Attempt, reason: String, saved: Recording },
     Stopped,
     Failed(String),
 }
@@ -75,52 +60,25 @@ pub(super) struct Control {
 }
 
 pub(super) enum Event {
-    Start {
-        path: PathBuf,
-        virtual_clock: bool,
-    },
+    Start { path: PathBuf, virtual_clock: bool },
     /// Microphone access for `attempt`: granted, or why not.
-    Permission {
-        attempt: Attempt,
-        granted: Result<(), String>,
-    },
-    FakeOpened {
-        attempt: Attempt,
-        opened: Result<FakeSession, String>,
-    },
-    DeviceOpened {
-        attempt: Attempt,
-        opened: Result<backend::Session, String>,
-    },
+    Permission { attempt: Attempt, granted: Result<(), String> },
+    FakeOpened { attempt: Attempt, opened: Result<FakeSession, String> },
+    DeviceOpened { attempt: Attempt, opened: Result<backend::Session, String> },
     /// The device started capturing.
-    Began {
-        attempt: Attempt,
-    },
+    Began { attempt: Attempt },
     /// The device couldn't open.
-    Failed {
-        attempt: Attempt,
-        error: String,
-    },
+    Failed { attempt: Attempt, error: String },
     /// The device went away after `duration` seconds of audio.
-    Interrupted {
-        attempt: Attempt,
-        reason: String,
-        duration: f64,
-    },
-    Metered {
-        attempt: Attempt,
-        level: Level,
-    },
+    Interrupted { attempt: Attempt, reason: String, duration: f64 },
+    Metered { attempt: Attempt, level: Level },
     /// Catch up to the clock: elapsed time, and a fake input's levels and unplugging.
     Tick,
     Pause,
     Resume,
     Stop,
     /// The device finished its file after `Effect::StopDevice`.
-    Stopped {
-        attempt: Attempt,
-        result: Result<f64, String>,
-    },
+    Stopped { attempt: Attempt, result: Result<f64, String> },
     Cancel,
 }
 
@@ -129,23 +87,16 @@ pub(super) enum Effect {
     Silence,
     Publish(Level),
     /// Check (or ask for) microphone access, then answer with `Event::Permission`.
-    Ask {
-        attempt: Attempt,
-    },
+    Ask { attempt: Attempt },
     /// Open the input: a fake one, answering with `Event::FakeOpened`, or the device,
     /// answering with `Event::DeviceOpened` before anything else steps.
-    Open {
-        attempt: Attempt,
-    },
+    Open { attempt: Attempt },
     /// Catch this recorder up on every headless frame of the current thread.
     FollowHeadless,
     PauseDevice,
     ResumeDevice,
     /// Finish the device's file (blocking), answering with `Event::Stopped`.
-    StopDevice {
-        attempt: Attempt,
-        session: backend::Session,
-    },
+    StopDevice { attempt: Attempt, session: backend::Session },
     /// Stop the device and delete its file.
     CancelDevice(backend::Session),
     RemoveFile(PathBuf),
@@ -227,18 +178,13 @@ impl Control {
 
     /// Recording or paused from a fake microphone.
     pub(super) fn is_fake(&self) -> bool {
-        matches!(
-            &self.phase,
-            Phase::Recording { source: Source::Fake(_), .. } | Phase::Paused { source: Source::Fake(_), .. }
-        )
+        matches!(&self.phase, Phase::Recording { source: Source::Fake(_), .. } | Phase::Paused { source: Source::Fake(_), .. })
     }
 
     /// The device recording or paused now.
     pub(super) fn device(&self) -> Option<&backend::Session> {
         match &self.phase {
-            Phase::Recording { source: Source::Device(s), .. } | Phase::Paused { source: Source::Device(s), .. } => {
-                Some(s)
-            }
+            Phase::Recording { source: Source::Device(s), .. } | Phase::Paused { source: Source::Device(s), .. } => Some(s),
             _ => None,
         }
     }
@@ -266,11 +212,7 @@ impl Control {
         let phase = std::mem::replace(&mut self.phase, Phase::Idle);
         let (phase, effects) = match (phase, event) {
             (
-                phase @ (Phase::Asking { .. }
-                | Phase::Opening { .. }
-                | Phase::Recording { .. }
-                | Phase::Paused { .. }
-                | Phase::Stopping { .. }),
+                phase @ (Phase::Asking { .. } | Phase::Opening { .. } | Phase::Recording { .. } | Phase::Paused { .. } | Phase::Stopping { .. }),
                 Event::Start { .. },
             ) => (phase, Effects::none()),
             (_, Event::Start { path, virtual_clock }) => {
@@ -297,35 +239,26 @@ impl Control {
             },
             // An input opened for an attempt that's gone records for nobody.
             (phase, Event::DeviceOpened { opened: Ok(session), .. }) => (phase, Effects::one(CancelDevice(session))),
-            (Phase::Opening { attempt, session }, Event::Began { attempt: a }) if a == attempt => (
-                Phase::Recording { attempt, source: Source::Device(session), anchor: now.map(|now| (now, 0.0)) },
-                Effects::none(),
-            ),
-            (Phase::Asking { attempt } | Phase::Opening { attempt, .. }, Event::Failed { attempt: a, error })
-                if a == attempt =>
-            {
+            (Phase::Opening { attempt, session }, Event::Began { attempt: a }) if a == attempt => {
+                (Phase::Recording { attempt, source: Source::Device(session), anchor: now.map(|now| (now, 0.0)) }, Effects::none())
+            }
+            (Phase::Asking { attempt } | Phase::Opening { attempt, .. }, Event::Failed { attempt: a, error }) if a == attempt => {
                 (Phase::Failed(error), Effects::none())
             }
 
-            (Phase::Recording { attempt, source, mut anchor }, Event::Interrupted { attempt: a, reason, duration })
-                if a == attempt =>
-            {
+            (Phase::Recording { attempt, source, mut anchor }, Event::Interrupted { attempt: a, reason, duration }) if a == attempt => {
                 advance(&mut self.elapsed, &mut anchor, now);
                 drop(source);
                 let saved = Recording { path: self.path.clone(), duration };
                 (Phase::Interrupted { attempt, reason, saved }, Effects::one(Silence))
             }
-            (
-                Phase::Paused { attempt, .. } | Phase::Stopping { attempt, .. },
-                Event::Interrupted { attempt: a, reason, duration },
-            ) if a == attempt => {
+            (Phase::Paused { attempt, .. } | Phase::Stopping { attempt, .. }, Event::Interrupted { attempt: a, reason, duration }) if a == attempt => {
                 let saved = Recording { path: self.path.clone(), duration };
                 (Phase::Interrupted { attempt, reason, saved }, Effects::one(Silence))
             }
-            (
-                phase @ Phase::Recording { attempt, source: Source::Device(_), .. },
-                Event::Metered { attempt: a, level },
-            ) if a == attempt => (phase, Effects::one(Publish(level))),
+            (phase @ Phase::Recording { attempt, source: Source::Device(_), .. }, Event::Metered { attempt: a, level }) if a == attempt => {
+                (phase, Effects::one(Publish(level)))
+            }
 
             (Phase::Recording { attempt, source, mut anchor }, Event::Tick) => {
                 advance(&mut self.elapsed, &mut anchor, now);
@@ -345,8 +278,7 @@ impl Control {
                 }
             }
             (Phase::Paused { attempt, source }, Event::Resume) => {
-                let effects =
-                    if matches!(source, Source::Device(_)) { Effects::one(ResumeDevice) } else { Effects::none() };
+                let effects = if matches!(source, Source::Device(_)) { Effects::one(ResumeDevice) } else { Effects::none() };
                 (Phase::Recording { attempt, source, anchor: now.map(|now| (now, self.elapsed)) }, effects)
             }
 
@@ -374,18 +306,13 @@ impl Control {
 
             (Phase::Asking { .. }, Event::Cancel) => (Phase::Idle, Effects::one(Silence)),
             (Phase::Opening { session, .. }, Event::Cancel)
-            | (
-                Phase::Recording { source: Source::Device(session), .. }
-                | Phase::Paused { source: Source::Device(session), .. },
-                Event::Cancel,
-            ) => (Phase::Idle, Effects::two(Silence, CancelDevice(session))),
-            (
-                Phase::Recording { source: Source::Fake(fake), .. } | Phase::Paused { source: Source::Fake(fake), .. },
-                Event::Cancel,
-            ) => (Phase::Idle, Effects::two(Silence, RemoveFile(fake.path))),
-            (Phase::Interrupted { saved, .. }, Event::Cancel) => {
-                (Phase::Idle, Effects::two(Silence, RemoveFile(saved.path)))
+            | (Phase::Recording { source: Source::Device(session), .. } | Phase::Paused { source: Source::Device(session), .. }, Event::Cancel) => {
+                (Phase::Idle, Effects::two(Silence, CancelDevice(session)))
             }
+            (Phase::Recording { source: Source::Fake(fake), .. } | Phase::Paused { source: Source::Fake(fake), .. }, Event::Cancel) => {
+                (Phase::Idle, Effects::two(Silence, RemoveFile(fake.path)))
+            }
+            (Phase::Interrupted { saved, .. }, Event::Cancel) => (Phase::Idle, Effects::two(Silence, RemoveFile(saved.path))),
 
             (phase, _) => (phase, Effects::none()),
         };
@@ -401,13 +328,9 @@ impl Control {
             Phase::Paused { attempt, source } => (attempt, source, true),
             Phase::Interrupted { saved, .. } => return (Phase::Stopped, Effects::one(Reply(Ok(saved)))),
             Phase::Asking { .. } => return (Phase::Idle, Effects::one(Reply(Err(STOPPED_EARLY.into())))),
-            Phase::Opening { session, .. } => {
-                return (Phase::Idle, Effects::two(CancelDevice(session), Reply(Err(STOPPED_EARLY.into()))));
-            }
+            Phase::Opening { session, .. } => return (Phase::Idle, Effects::two(CancelDevice(session), Reply(Err(STOPPED_EARLY.into())))),
             Phase::Failed(e) => return (Phase::Failed(e.clone()), Effects::one(Reply(Err(e)))),
-            phase @ (Phase::Idle | Phase::Stopped | Phase::Stopping { .. }) => {
-                return (phase, Effects::one(Reply(Err(NOT_RECORDING.into()))));
-            }
+            phase @ (Phase::Idle | Phase::Stopped | Phase::Stopping { .. }) => return (phase, Effects::one(Reply(Err(NOT_RECORDING.into())))),
         };
         match source {
             Source::Fake(fake) => {
@@ -418,9 +341,7 @@ impl Control {
                 };
                 (phase, Effects::two(Silence, Reply(result)))
             }
-            Source::Device(session) => {
-                (Phase::Stopping { attempt, paused }, Effects::one(StopDevice { attempt, session }))
-            }
+            Source::Device(session) => (Phase::Stopping { attempt, paused }, Effects::one(StopDevice { attempt, session })),
         }
     }
 
@@ -429,9 +350,7 @@ impl Control {
     fn catch_up(&mut self, attempt: Attempt, source: Source, anchor: Option<(f64, f64)>) -> (Phase, Effects<Effect>) {
         let mut fake = match source {
             Source::Fake(fake) => fake,
-            Source::Device(session) => {
-                return (Phase::Recording { attempt, source: Source::Device(session), anchor }, Effects::none());
-            }
+            Source::Device(session) => return (Phase::Recording { attempt, source: Source::Device(session), anchor }, Effects::none()),
         };
         if let Some(unplug) = fake.unplugged(self.elapsed) {
             self.elapsed = unplug;

@@ -37,9 +37,7 @@ fn layer_resize_scale_keeps_window_scale_under_zoom() {
 #[test]
 fn a_shown_overlay_draws_through_the_occluded_reading_right_after_its_order_in() {
     use super::super::{AppSpec, Overlay, OverlaySpec, Presence, frame};
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        el()
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { el() }
     let app = AppSpec::new("reveal", (40.0, 20.0), || (), view);
     let (mut overlay, _) = Overlay::new(OverlaySpec::new("reveal", app.size, view), (), &app);
     overlay.presence = Presence::Shown { occluded: false };
@@ -49,13 +47,8 @@ fn a_shown_overlay_draws_through_the_occluded_reading_right_after_its_order_in()
     overlay.set_occluded(reading);
     assert!(!overlay.presence.occluded(), "the order-in's own occluded reading doesn't count");
     let gate = frame::Gate {
-        prewarm: false,
-        occluded: overlay.presence.occluded(),
-        awaiting_frame: false,
-        dirty: true,
-        idle: false,
-        retry: overlay.backoff.deadline(),
-        missed_this_turn: false,
+        prewarm: false, occluded: overlay.presence.occluded(), awaiting_frame: false, dirty: true,
+        idle: false, retry: overlay.backoff.deadline(), missed_this_turn: false, held: false,
     };
     assert_eq!(frame::turn(gate, crate::time::now), frame::Turn::Draw, "the reveal frame draws at once");
     assert!(!overlay.occlusion_reading(false));
@@ -78,7 +71,10 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
 
     fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
         el().w_full().h_full().child(
-            text_input(edit, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 32.0).on_edit(|e: &mut TextEdit| e),
+            text_input(edit, TextStyle::new(14.0, 400.0))
+                .key("field")
+                .size(200.0, 32.0)
+                .on_edit(|e: &mut TextEdit| e),
         )
     }
 
@@ -97,11 +93,7 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     let queued = sync_layer_ime(rt.core_mut(), &mut ime_sync, true, |step| {
         let mut out = None;
         for effect in text_input::step(&mut ti, Event::Sync(step)) {
-            if let Effect::Ime(ev) = effect {
-                out = Some(ev);
-            } else {
-                wire.push(effect);
-            }
+            if let Effect::Ime(ev) = effect { out = Some(ev); } else { wire.push(effect); }
         }
         out
     });
@@ -116,10 +108,12 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
             other => wire.push(other),
         }
     }
-    assert_eq!(
-        wire,
-        vec![Effect::Enable, Effect::SetContentTypeNormal, Effect::SetCursorRectangle(expected_rect), Effect::Commit,]
-    );
+    assert_eq!(wire, vec![
+        Effect::Enable,
+        Effect::SetContentType(crate::ImePurpose::Normal),
+        Effect::SetCursorRectangle(expected_rect),
+        Effect::Commit,
+    ]);
     wire.clear();
     rt.frame(0.0);
 
@@ -128,11 +122,7 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     let _ = sync_layer_ime(rt.core_mut(), &mut ime_sync, true, |step| {
         let mut out = None;
         for effect in text_input::step(&mut ti, Event::Sync(step)) {
-            if let Effect::Ime(ev) = effect {
-                out = Some(ev);
-            } else {
-                wire.push(effect);
-            }
+            if let Effect::Ime(ev) = effect { out = Some(ev); } else { wire.push(effect); }
         }
         out
     });
@@ -141,9 +131,7 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     // 4. Preedit + done updates the focused field's preedit.
     let _ = text_input::step(&mut ti, Event::Preedit { text: Some("にほん".into()), cursor_begin: 0, cursor_end: 9 });
     for effect in text_input::step(&mut ti, Event::Done) {
-        if let Effect::Ime(ev) = effect {
-            deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev);
-        }
+        if let Effect::Ime(ev) = effect { deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev); }
     }
     rt.frame(0.0);
     assert_eq!(rt.state.preedit(), Some(("にほん", Some((0, 9)))));
@@ -152,9 +140,7 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     let _ = text_input::step(&mut ti, Event::Commit { text: Some("日本".into()) });
     let _ = text_input::step(&mut ti, Event::Preedit { text: Some("ご".into()), cursor_begin: 0, cursor_end: 3 });
     for effect in text_input::step(&mut ti, Event::Done) {
-        if let Effect::Ime(ev) = effect {
-            deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev);
-        }
+        if let Effect::Ime(ev) = effect { deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev); }
     }
     rt.frame(0.0);
     assert_eq!(rt.state.text, "日本");
@@ -163,11 +149,73 @@ fn layer_shell_ime_routes_preedit_commit_and_cursor_rect_through_ime_sync() {
     // 6. Final commit clears preedit and appends the remaining text.
     let _ = text_input::step(&mut ti, Event::Commit { text: Some("語".into()) });
     for effect in text_input::step(&mut ti, Event::Done) {
-        if let Effect::Ime(ev) = effect {
-            deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev);
-        }
+        if let Effect::Ime(ev) = effect { deliver_layer_ime(rt.core_mut(), &mut ime_sync, ev); }
     }
     rt.frame(0.0);
     assert_eq!(rt.state.text, "日本語");
     assert_eq!(rt.state.preedit(), None);
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[test]
+fn surface_input_cancel_cancels_active_drag_without_clicking_and_allows_next_tap() {
+    use super::super::{AppSpec, Overlay, OverlayOptions, OverlaySpec, Presence};
+    use crate::platform::layer_shell::Input;
+    use crate::{Drag, OverlayInput, Phase, col};
+
+    #[derive(Default)]
+    struct S {
+        drag_ups: Vec<bool>,
+        presses: u32,
+        btn_presses: u32,
+    }
+    fn view(_: &S, _: &mut Cx<S>) -> El {
+        col().size(200.0, 120.0)
+            .child(
+                el().key("drag").size(200.0, 60.0).hit()
+                    .on_press(|s: &mut S| s.presses += 1)
+                    .on_drag(|s: &mut S, d: &mut Drag, _| {
+                        if d.phase == Phase::Up { s.drag_ups.push(d.cancelled()); }
+                    }),
+            )
+            .child(
+                el().key("btn").size(200.0, 60.0).hit()
+                    .on_press(|s: &mut S| s.btn_presses += 1),
+            )
+    }
+
+    let app = AppSpec::new("layer-cancel", (200.0, 120.0), S::default, view);
+    let spec = OverlaySpec::new("layer-cancel", app.size, view)
+        .options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
+    let (mut overlay, _) = Overlay::new(spec, S::default(), &app);
+    overlay.presence = Presence::Shown { occluded: false };
+    overlay.rt.set_viewport(app.size, 1.0);
+    overlay.rt.frame(0.0);
+
+    // 1. Touch down + drag + compositor cancel delivers one cancelled Up and no click.
+    for ev in [Input::Move(20.0, 20.0), Input::Button(true), Input::Move(70.0, 20.0)] {
+        overlay.surface_input(ev);
+    }
+    overlay.rt.frame(0.0);
+    overlay.surface_input(Input::Cancel);
+    overlay.rt.frame(0.0);
+    assert_eq!(overlay.rt.state.drag_ups, [true], "Input::Cancel must cancel an active drag");
+    assert_eq!(overlay.rt.state.presses, 0, "Input::Cancel must not fire on_press");
+    assert!(overlay.rt.pointer().is_none(), "Input::Cancel must clear pointer hover");
+    assert!(!overlay.rt.pressing());
+
+    // 2. Cancelled press on a plain button does not fire on_press.
+    overlay.surface_input(Input::Move(20.0, 90.0));
+    overlay.surface_input(Input::Button(true));
+    overlay.rt.frame(0.0);
+    overlay.surface_input(Input::Cancel);
+    overlay.rt.frame(0.0);
+    assert_eq!(overlay.rt.state.btn_presses, 0, "cancelled button touch must not click");
+
+    // 3. A subsequent normal tap after cancel succeeds cleanly.
+    for ev in [Input::Move(20.0, 90.0), Input::Button(true), Input::Button(false), Input::Leave] {
+        overlay.surface_input(ev);
+    }
+    overlay.rt.frame(0.0);
+    assert_eq!(overlay.rt.state.btn_presses, 1, "subsequent tap after cancel must still click");
 }

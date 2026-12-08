@@ -39,17 +39,8 @@ struct Script {
 }
 
 impl Script {
-    const LOADING: Script = Script {
-        on_main: true,
-        make_fails: false,
-        item: Reports::Loading,
-        frame: Frame::Same,
-        item_time: 0.0,
-        current: 0.0,
-        player_rate: 0.0,
-    };
-    const READY: Script =
-        Script { item: Reports::Ready, player_rate: 1.0, item_time: 0.4, current: 0.4, ..Script::LOADING };
+    const LOADING: Script = Script { on_main: true, make_fails: false, item: Reports::Loading, frame: Frame::Same, item_time: 0.0, current: 0.0, player_rate: 0.0 };
+    const READY: Script = Script { item: Reports::Ready, player_rate: 1.0, item_time: 0.4, current: 0.4, ..Script::LOADING };
     const FRAME: Script = Script { frame: Frame::New(0.3), item_time: 0.3, current: 0.3, ..Script::READY };
     const AT_SEEK: Script = Script { item_time: 0.3, current: 0.3, ..Script::READY };
     const END: Script = Script { item_time: 1.0, current: 1.0, ..Script::READY };
@@ -251,26 +242,14 @@ impl Port for Fake {
         self.seeks.push((at, exact));
     }
     fn snap_for_step(&mut self, attempt: Attempt, frames: i32) -> bool {
-        let can = if frames > 0 {
-            self.can_step_forward
-        } else if frames < 0 {
-            self.can_step_backward
-        } else {
-            true
-        };
+        let can = if frames > 0 { self.can_step_forward } else if frames < 0 { self.can_step_backward } else { true };
         if can {
             self.snaps.push((attempt, frames));
         }
         can
     }
     fn step_by(&mut self, frames: i32) -> bool {
-        let can = if frames > 0 {
-            self.can_step_forward
-        } else if frames < 0 {
-            self.can_step_backward
-        } else {
-            true
-        };
+        let can = if frames > 0 { self.can_step_forward } else if frames < 0 { self.can_step_backward } else { true };
         if can {
             self.steps.push(frames);
         }
@@ -313,29 +292,13 @@ struct New {
 }
 
 impl New {
+    // The machine under test is `New`; its constructor is plainly `new`.
+    #[allow(clippy::self_named_constructors)]
     fn new(audio: bool, now: Instant) -> Self {
         let kind = if audio { Kind::Audio } else { Kind::Video };
         Self {
             c: Control { muted: !audio, kind, ..Control::default() },
-            fake: Fake {
-                script: Script::READY,
-                checked: false,
-                surface: !audio,
-                done: None,
-                kept: None,
-                asked: Attempt::default(),
-                pending: Vec::new(),
-                player: false,
-                now,
-                log: Vec::new(),
-                output_devices: Vec::new(),
-                seeks: Vec::new(),
-                snaps: Vec::new(),
-                steps: Vec::new(),
-                can_step_forward: true,
-                can_step_backward: true,
-                poster_pts: 0.0,
-            },
+            fake: Fake { script: Script::READY, checked: false, surface: !audio, done: None, kept: None, asked: Attempt::default(), pending: Vec::new(), player: false, now, log: Vec::new(), output_devices: Vec::new(), seeks: Vec::new(), snaps: Vec::new(), steps: Vec::new(), can_step_forward: true, can_step_backward: true, poster_pts: 0.0 },
         }
     }
 
@@ -449,10 +412,7 @@ impl New {
             drawn: matches!(c.run, Run::Failed { drawn: true, .. }),
             anchor: if let Run::Playing { anchor } = c.run { anchor } else { None },
             rate: c.rate,
-            seek: match c.pending {
-                Some(Pending::Seek(s)) => Some(s.at),
-                _ => None,
-            },
+            seek: match c.pending { Some(Pending::Seek(s)) => Some(s.at), _ => None },
             time: c.time,
             duration: c.duration,
             size: c.size,
@@ -535,43 +495,18 @@ fn walk(prefix: &[Sym], alphabet: &[Sym], depth: usize) {
     }
 }
 
-use Sym::{
-    Apply, Done as Land, Fail, LoadAudio, Looping, Muted, Open, OpenFails, Park, Pause, Play, Preload, Pull, Rate,
-    Seek, Wait,
-};
+use Sym::{Apply, Done as Land, Fail, LoadAudio, Looping, Muted, Open, OpenFails, Park, Pause, Play, Preload, Pull, Rate, Seek, Wait};
 
 #[test]
 fn the_handle_and_the_headless_clock_match_the_old_flags() {
     let clock = Sym::Clock;
-    walk(
-        &[],
-        &[
-            Play,
-            Pause,
-            Seek(0.3),
-            Seek(9.0),
-            Seek(f64::NAN),
-            Rate(2.0),
-            Looping(true),
-            Open,
-            OpenFails,
-            Fail,
-            clock(0.0),
-            clock(0.4),
-            clock(2.0),
-        ],
-        5,
-    );
+    walk(&[], &[Play, Pause, Seek(0.3), Seek(9.0), Seek(f64::NAN), Rate(2.0), Looping(true), Open, OpenFails, Fail, clock(0.0), clock(0.4), clock(2.0)], 5);
 }
 
 #[test]
 fn a_playing_headless_clip_ends_loops_and_rewinds_like_the_old_flags() {
     let clock = Sym::Clock;
-    walk(
-        &[Open, Play],
-        &[Play, Pause, Seek(0.3), Rate(2.0), Looping(true), Looping(false), clock(0.0), clock(0.4), clock(2.0)],
-        6,
-    );
+    walk(&[Open, Play], &[Play, Pause, Seek(0.3), Rate(2.0), Looping(true), Looping(false), clock(0.0), clock(0.4), clock(2.0)], 6);
 }
 
 #[test]
@@ -610,68 +545,28 @@ fn every_report_in_any_order_matches_the_old_flags() {
 fn posters_and_players_race_like_the_old_flags() {
     walk(
         &[],
-        &[
-            Play,
-            Pause,
-            Seek(0.3),
-            Land(Done::Frame),
-            Land(Done::Facts),
-            Preload,
-            Pull(Script::LOADING),
-            Pull(Script::FRAME),
-            Park,
-        ],
+        &[Play, Pause, Seek(0.3), Land(Done::Frame), Land(Done::Facts), Preload, Pull(Script::LOADING), Pull(Script::FRAME), Park],
         7,
     );
 }
 
 #[test]
 fn a_failing_poster_or_frame_stops_the_clip_like_the_old_flags() {
-    walk(
-        &[],
-        &[
-            Play,
-            Land(Done::FrameFails),
-            Land(Done::Frame),
-            Pull(Script::LOADING),
-            Pull(Script::PUSH_FAILS),
-            Pull(Script::FRAME),
-            Park,
-        ],
-        6,
-    );
+    walk(&[], &[Play, Land(Done::FrameFails), Land(Done::Frame), Pull(Script::LOADING), Pull(Script::PUSH_FAILS), Pull(Script::FRAME), Park], 6);
 }
 
 #[test]
 fn a_ready_player_seeks_ends_and_parks_like_the_old_flags() {
     walk(
         &[Open, Play, Pull(Script::READY)],
-        &[
-            Play,
-            Pause,
-            Seek(0.3),
-            Seek(0.31),
-            Rate(2.0),
-            Looping(true),
-            Wait(3),
-            Apply,
-            Park,
-            Pull(Script::FRAME),
-            Pull(Script::AT_SEEK),
-            Pull(Script::END),
-            Pull(Script::STOPPED),
-        ],
+        &[Play, Pause, Seek(0.3), Seek(0.31), Rate(2.0), Looping(true), Wait(3), Apply, Park, Pull(Script::FRAME), Pull(Script::AT_SEEK), Pull(Script::END), Pull(Script::STOPPED)],
         6,
     );
 }
 
 #[test]
 fn a_loading_player_times_out_like_the_old_flags() {
-    walk(
-        &[Play, Land(Done::Facts), Pull(Script::LOADING)],
-        &[Seek(0.3), Muted(false), Pause, Wait(31), Wait(3), Apply, Pull(Script::LOADING), Pull(Script::READY), Park],
-        5,
-    );
+    walk(&[Play, Land(Done::Facts), Pull(Script::LOADING)], &[Seek(0.3), Muted(false), Pause, Wait(31), Wait(3), Apply, Pull(Script::LOADING), Pull(Script::READY), Park], 5);
 }
 
 #[path = "phases_poster_tests.rs"]

@@ -4,11 +4,8 @@
 
 use std::cell::Cell;
 
+use rune::{Color, Cursor, Cx, Drag, El, Env, Key, KeyEvent, Link, Mods, Runtime, TextEdit, TextStyle, col, rich, row, text, text_input};
 use crate::support::{click, drag, find, glyphs, tick, wait};
-use rune::{
-    Color, Cursor, Cx, Drag, El, Env, Key, KeyEvent, Link, Mods, Runtime, TextEdit, TextStyle, col, rich, row, text,
-    text_input,
-};
 
 const ROW: &str = "open the project";
 const DRAG: &str = "drag this card";
@@ -33,44 +30,25 @@ struct S {
 
 thread_local! { static VIEWS: Cell<u32> = const { Cell::new(0) }; }
 
-fn shade() -> Color {
-    Color::WHITE.alpha(0.1)
-}
+fn shade() -> Color { Color::WHITE.alpha(0.1) }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     VIEWS.with(|v| v.set(v.get() + 1));
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let docs = LINKED.find("docs").unwrap();
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(10.0)
-        .child(
-            row()
-                .key("row")
-                .w(300.0)
-                .h(30.0)
-                .hover(shade())
-                .press(shade())
-                .on_press(|s: &mut S| s.row_presses += 1)
-                .on_double_press(|s: &mut S| s.row_doubles += 1)
-                .on_hover(|s: &mut S| s.row_hovers += 1)
-                .on_secondary_press(|s: &mut S, _, _| s.row_menus += 1)
-                .child(text(ROW).key("rowtext").font(style).selectable(true)),
-        )
-        .child(
-            row()
-                .key("dragrow")
-                .w(300.0)
-                .h(30.0)
-                .on_drag(|s: &mut S, _: &mut Drag, _| s.drags += 1)
-                .child(text(DRAG).key("dragtext").font(style).selectable(true)),
-        )
+    let mut root = col().w_full().h_full().padding(10.0).gap(10.0)
+        .child(row().key("row").w(300.0).h(30.0).hover(shade()).press(shade())
+            .on_press(|s: &mut S| s.row_presses += 1)
+            .on_double_press(|s: &mut S| s.row_doubles += 1)
+            .on_hover(|s: &mut S| s.row_hovers += 1)
+            .on_secondary_press(|s: &mut S, _, _| s.row_menus += 1)
+            .child(text(ROW).key("rowtext").font(style).selectable(true)))
+        .child(row().key("dragrow").w(300.0).h(30.0)
+            .on_drag(|s: &mut S, _: &mut Drag, _| s.drags += 1)
+            .child(text(DRAG).key("dragtext").font(style).selectable(true)))
         .child(text(OWN).key("own").font(style).selectable(true).on_press(|s: &mut S| s.own_presses += 1))
-        .child(
-            rich(LINKED, Vec::new()).key("linked").font(style).selectable(true).link(Link::new(docs..docs + 4, "docs")),
-        )
+        .child(rich(LINKED, Vec::new()).key("linked").font(style).selectable(true)
+            .link(Link::new(docs..docs + 4, "docs")))
         .child(text_input(&s.field, style).key("field").w(200.0).on_edit(|s: &mut S| &mut s.field))
         .child(text(LINES).key("lines").font(style).w(200.0).selectable(true));
     if s.stale_shown {
@@ -80,13 +58,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
 }
 
 fn runtime() -> Runtime<S> {
-    let s = S {
-        field: TextEdit::new("field text"),
-        stale: "— a".into(),
-        stale_selectable: true,
-        stale_shown: true,
-        ..S::default()
-    };
+    let s = S { field: TextEdit::new("field text"), stale: "— a".into(), stale_selectable: true, stale_shown: true, ..S::default() };
     let mut rt = Runtime::new(s, view, (500.0, 400.0), Env::new(true, 2.0));
     // The app sees every key first and takes all but plain Cmd+A and Cmd+C, which it leaves to
     // the selection.

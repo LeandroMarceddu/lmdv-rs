@@ -1,14 +1,11 @@
 use super::*;
 
+
 #[test]
 fn secure_input_masks_layout_inspector_and_unicode_pointer_indices() {
     fn view(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
-        crate::text_input(s, crate::TextStyle::new(16.0, 400.0))
-            .single_line()
-            .secure()
-            .key("secret")
-            .size(200.0, 40.0)
-            .on_edit(|s: &mut crate::TextEdit| s)
+        crate::text_input(s, crate::TextStyle::new(16.0, 400.0)).single_line().secure()
+            .key("secret").size(200.0, 40.0).on_edit(|s: &mut crate::TextEdit| s)
     }
     let mut edit = crate::TextEdit::new("hé🙂");
     edit.focused = true;
@@ -25,16 +22,12 @@ fn secure_input_masks_layout_inspector_and_unicode_pointer_indices() {
     rt.frame.queue.push(Action::Focus(path, caret.x0 as f32 + 0.1, ((caret.y0 + caret.y1) * 0.5) as f32));
     rt.frame(0.0);
     assert_eq!(rt.state.focus, 3);
-    rt.paste("界");
-    rt.frame(0.0);
+    rt.paste("界"); rt.frame(0.0);
     assert_eq!(rt.state.text, "hé界🙂");
-    rt.key(KeyEvent { key: crate::Key::Command('a'), mods: Default::default() });
-    rt.frame(0.0);
-    rt.key(KeyEvent { key: crate::Key::Command('c'), mods: Default::default() });
-    rt.frame(0.0);
+    rt.key(KeyEvent { key: crate::Key::Command('a'), mods: Default::default() }); rt.frame(0.0);
+    rt.key(KeyEvent { key: crate::Key::Command('c'), mods: Default::default() }); rt.frame(0.0);
     assert!(rt.copy_request.is_none());
-    rt.ime(Ime::Commit("ignored".into()));
-    rt.frame(0.0);
+    rt.ime(Ime::Commit("ignored".into())); rt.frame(0.0);
     assert_eq!(rt.state.text, "hé界🙂");
     assert!(rt.events.iter().all(|e| !e.contains("hé")));
 }
@@ -43,38 +36,21 @@ fn secure_input_masks_layout_inspector_and_unicode_pointer_indices() {
 /// hold no plaintext from that frame on, yet paint the same dots and no placeholder.
 #[test]
 fn an_exiting_secure_field_paints_dots_without_its_secret() {
-    use crate::{TextEdit, TextStyle, text_input};
-    struct Card {
-        pw: TextEdit,
-        open: bool,
-    }
+    use crate::{text_input, TextEdit, TextStyle};
+    struct Card { pw: TextEdit, open: bool }
     fn view(s: &Card, _: &mut Cx<Card>) -> El {
         let mut root = col().key("root").size(200.0, 100.0);
         if s.open {
-            root = root.child(
-                text_input(&s.pw, TextStyle::new(14.0, 400.0))
-                    .single_line()
-                    .placeholder("Enter your password", Color::WHITE)
-                    .key("pw")
-                    .size(200.0, 40.0)
-                    .transition(Transition::blur_replace())
-                    .on_edit(|s: &mut Card| &mut s.pw),
-            );
+            root = root.child(text_input(&s.pw, TextStyle::new(14.0, 400.0)).single_line()
+                .placeholder("Enter your password", Color::WHITE).key("pw").size(200.0, 40.0)
+                .transition(Transition::blur_replace()).on_edit(|s: &mut Card| &mut s.pw));
         }
         root
     }
-    let mut rt = Runtime::new(
-        Card { pw: TextEdit::new("hunter2").secure(), open: true },
-        view,
-        (200.0, 100.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(Card { pw: TextEdit::new("hunter2").secure(), open: true }, view, (200.0, 100.0), Env::new(true, 2.0));
     rt.frame(0.0);
     let painted = rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count();
-    rt.update(|s, _| {
-        s.pw.clear();
-        s.open = false;
-    });
+    rt.update(|s, _| { s.pw.clear(); s.open = false; });
     assert!(rt.frame(1.0 / 60.0));
     let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("pw")).expect("exiting field stays drawn");
     assert!(rt.is_exiting(n.id));
@@ -83,11 +59,7 @@ fn an_exiting_secure_field_paints_dots_without_its_secret() {
     assert!(!edit.has_history() && !edit.focused);
     assert_eq!(n.text.as_ref().unwrap().content, "•".repeat(7));
     // Exit blur adds balanced layer markers; compare the actual dots, not scope records.
-    assert_eq!(
-        rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(),
-        painted,
-        "the same dots, no placeholder"
-    );
+    assert_eq!(rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(), painted, "the same dots, no placeholder");
     assert!(!format!("{:?}", rt.elements()).contains("hunter2"));
 
     // A revealed secure field must also conceal to bullets on the very first exit frame,
@@ -103,10 +75,7 @@ fn an_exiting_secure_field_paints_dots_without_its_secret() {
     assert_eq!(n_open.text.as_ref().unwrap().content, "hunter2");
     assert!(!format!("{:?}", n_open.input).contains("hunter2"));
     assert!(!format!("{:?}", n_open.text).contains("hunter2"));
-    rt.update(|s, _| {
-        s.pw.clear();
-        s.open = false;
-    });
+    rt.update(|s, _| { s.pw.clear(); s.open = false; });
     assert!(rt.frame(1.0 / 60.0));
     let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("pw")).expect("exiting field stays drawn");
     assert!(rt.is_exiting(n.id));
@@ -114,11 +83,7 @@ fn an_exiting_secure_field_paints_dots_without_its_secret() {
     assert!(!edit.is_revealed(), "conceal resets revealed on exit");
     assert_eq!(edit.text, "•".repeat(7), "only the mask remains");
     assert_eq!(n.text.as_ref().unwrap().content, "•".repeat(7));
-    assert_eq!(
-        rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(),
-        painted,
-        "exiting revealed field paints bullets"
-    );
+    assert_eq!(rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(), painted, "exiting revealed field paints bullets");
     assert!(!format!("{:?}", rt.elements()).contains("hunter2"));
     assert!(!format!("{:?}", n.input).contains("hunter2"));
     assert!(!format!("{:?}", n.text).contains("hunter2"));
@@ -126,36 +91,25 @@ fn an_exiting_secure_field_paints_dots_without_its_secret() {
 
 #[test]
 fn secure_revealed_display_does_not_survive_in_layout_or_raster_caches() {
-    use crate::{TextEdit, TextStyle, text_input};
+    use crate::{text_input, TextEdit, TextStyle};
     fn view(s: &TextEdit, _: &mut Cx<TextEdit>) -> El {
         col().key("cache").cache().size(240.0, 100.0).child(
-            text_input(s, TextStyle::new(16.0, 400.0))
-                .key("secret")
-                .single_line()
-                .size(220.0, 40.0)
-                .selectable(true)
+            text_input(s, TextStyle::new(16.0, 400.0)).key("secret")
+                .single_line().size(220.0, 40.0).selectable(true)
                 .text_case(crate::TextCase::Uppercase)
                 .on_edit(|s: &mut TextEdit| s),
         )
     }
-    let mut rt = Runtime::new(
-        TextEdit::new("sensitive fixture").secure().revealed(true),
-        view,
-        (240.0, 100.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(TextEdit::new("sensitive fixture").secure().revealed(true), view,
+        (240.0, 100.0), Env::new(true, 1.0));
     let cached = rt.text.cached_layout_count();
     rt.frame(0.0);
     let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("secret")).unwrap();
     let n = &rt.tree.nodes[i];
     assert!(!rt.is_selectable(i), "selectable cannot opt secure input into text selection");
     assert_eq!(n.text.as_ref().unwrap().content, "sensitive fixture");
-    assert!(n.text.as_ref().unwrap().source.is_none(), "case conversion is ignored on inputs");
-    assert_eq!(
-        Rc::strong_count(n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap()),
-        1,
-        "only the node owns the shaped run"
-    );
+    assert!(n.text.as_ref().unwrap().cold.source.is_none(), "case conversion is ignored on inputs");
+    assert_eq!(Rc::strong_count(n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap()), 1, "only the node owns the shaped run");
     assert_eq!(rt.text.cached_layout_count(), cached, "measurement and paint leave no cached run");
     assert!(rt.paint.node_caches.is_empty(), "an unfocused secret also disables ancestor raster caches");
     assert!(rt.text.atlas.resident_caches.is_empty());
@@ -170,12 +124,9 @@ fn secure_revealed_display_does_not_survive_in_layout_or_raster_caches() {
     // Application key-up hooks may observe their own events, but Rune must not keep
     // typed secrets in the dev/event log when such a hook handles the release.
     let root = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("cache")).unwrap();
-    rt.tree.nodes[root].focus.key_up = Some(Rc::new(|_, _, _| true));
+    rt.tree.nodes[root].cold_mut().focus.key_up = Some(Rc::new(|_, _, _| true));
     rt.events.clear();
-    assert!(rt.route_key_up(
-        &KeyEvent { key: crate::Key::Text("private fixture".into()), mods: Default::default() },
-        &mut tx
-    ));
+    assert!(rt.route_key_up(&KeyEvent { key: crate::Key::Text("private fixture".into()), mods: Default::default() }, &mut tx));
     assert!(rt.events.iter().any(|e| e == "key-up [redacted]"));
     assert!(!format!("{:?}", rt.events).contains("private fixture"));
     rt.update(|s, _| s.set_revealed(false));
@@ -191,29 +142,16 @@ fn secure_revealed_display_does_not_survive_in_layout_or_raster_caches() {
 
 #[test]
 fn revealed_secure_input_matches_plain_layout_and_keeps_protections() {
-    use crate::{TextEdit, TextStyle, text_input};
+    use crate::{text_input, TextEdit, TextStyle};
     struct Form {
         plain: TextEdit,
         secret: TextEdit,
     }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(16.0, 400.0);
-        col()
-            .size(240.0, 100.0)
-            .child(
-                text_input(&s.plain, style)
-                    .single_line()
-                    .key("plain")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut Form| &mut s.plain),
-            )
-            .child(
-                text_input(&s.secret, style)
-                    .single_line()
-                    .key("secret")
-                    .size(200.0, 40.0)
-                    .on_edit(|s: &mut Form| &mut s.secret),
-            )
+        col().size(240.0, 100.0)
+            .child(text_input(&s.plain, style).single_line().key("plain").size(200.0, 40.0).on_edit(|s: &mut Form| &mut s.plain))
+            .child(text_input(&s.secret, style).single_line().key("secret").size(200.0, 40.0).on_edit(|s: &mut Form| &mut s.secret))
     }
     let mut plain = TextEdit::new("hé🙂 world");
     plain.set_selection(1, 7);
@@ -241,45 +179,27 @@ fn revealed_secure_input_matches_plain_layout_and_keeps_protections() {
     let ls = ns.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().clone();
     assert_eq!(lp.full_width(), ls.full_width(), "revealed layout width matches plain text");
     let secret_caret = secret_el.caret.expect("focused revealed field has caret");
-    let secret_sel: Vec<[f32; 4]> = rt
-        .instances
-        .iter()
-        .filter(|i| {
-            i.params[1] == KIND_RECT
-                && i.rect[1] >= secret_el.rect[1]
-                && i.rect[1] < secret_el.rect[1] + secret_el.rect[3]
-        })
+    let secret_sel: Vec<[f32; 4]> = rt.instances.iter()
+        .filter(|i| i.params[1] == KIND_RECT && i.rect[1] >= secret_el.rect[1] && i.rect[1] < secret_el.rect[1] + secret_el.rect[3])
         .map(|i| [i.rect[0] - secret_el.rect[0], i.rect[1] - secret_el.rect[1], i.rect[2], i.rect[3]])
         .collect();
     assert!(!secret_sel.is_empty());
 
     // Focus the plain field with the same selection and verify caret and selection rects match.
-    rt.update(|s, _| {
-        s.secret.focused = false;
-        s.plain.focused = true;
-    });
+    rt.update(|s, _| { s.secret.focused = false; s.plain.focused = true; });
     rt.frame(0.0);
     let plain_el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("plain")).unwrap();
     let plain_caret = plain_el.caret.expect("focused plain field has caret");
-    assert_eq!(
-        [plain_caret[0] - plain_el.rect[0], plain_caret[1] - plain_el.rect[1], plain_caret[2], plain_caret[3]],
-        [secret_caret[0] - secret_el.rect[0], secret_caret[1] - secret_el.rect[1], secret_caret[2], secret_caret[3]]
-    );
-    let plain_sel: Vec<[f32; 4]> = rt
-        .instances
-        .iter()
-        .filter(|i| {
-            i.params[1] == KIND_RECT && i.rect[1] >= plain_el.rect[1] && i.rect[1] < plain_el.rect[1] + plain_el.rect[3]
-        })
+    assert_eq!([plain_caret[0] - plain_el.rect[0], plain_caret[1] - plain_el.rect[1], plain_caret[2], plain_caret[3]],
+        [secret_caret[0] - secret_el.rect[0], secret_caret[1] - secret_el.rect[1], secret_caret[2], secret_caret[3]]);
+    let plain_sel: Vec<[f32; 4]> = rt.instances.iter()
+        .filter(|i| i.params[1] == KIND_RECT && i.rect[1] >= plain_el.rect[1] && i.rect[1] < plain_el.rect[1] + plain_el.rect[3])
         .map(|i| [i.rect[0] - plain_el.rect[0], i.rect[1] - plain_el.rect[1], i.rect[2], i.rect[3]])
         .collect();
     assert_eq!(plain_sel, secret_sel);
 
     // Refocus secret field: copy, cut, undo and IME must do nothing, and toggling revealed re-measures.
-    rt.update(|s, _| {
-        s.plain.focused = false;
-        s.secret.focused = true;
-    });
+    rt.update(|s, _| { s.plain.focused = false; s.secret.focused = true; });
     rt.frame(0.0);
     for ch in ['c', 'x'] {
         rt.key(KeyEvent { key: crate::Key::Command(ch), mods: crate::Mods { cmd: true, ..Default::default() } });
@@ -298,21 +218,8 @@ fn revealed_secure_input_matches_plain_layout_and_keeps_protections() {
     rt.frame(0.0);
     assert_eq!(rt.state.secret.text, "hX world", "no undo on revealed field");
 
-    let revealed_w = rt
-        .tree
-        .nodes
-        .iter()
-        .find(|n| n.key.as_deref() == Some("secret"))
-        .unwrap()
-        .text_layout
-        .as_ref()
-        .and_then(crate::text::TextLayout::single)
-        .unwrap()
-        .full_width();
-    rt.update(|s, _| {
-        s.secret.set_selection(1, 4);
-        s.secret.set_revealed(false);
-    });
+    let revealed_w = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("secret")).unwrap().text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().full_width();
+    rt.update(|s, _| { s.secret.set_selection(1, 4); s.secret.set_revealed(false); });
     rt.frame(0.0);
     assert_eq!(rt.state.secret.range(), (1, 4), "toggling revealed keeps selection");
     let ns = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("secret")).unwrap();
@@ -323,7 +230,7 @@ fn revealed_secure_input_matches_plain_layout_and_keeps_protections() {
 
 #[test]
 fn multiline_secure_input_hides_length_and_lines_wraps_anywhere_and_conceals_on_exit() {
-    use crate::{TextEdit, TextStyle, text_input};
+    use crate::{text_input, TextEdit, TextStyle};
     struct State {
         secret: TextEdit,
         open: bool,
@@ -351,8 +258,7 @@ fn multiline_secure_input_hides_length_and_lines_wraps_anywhere_and_conceals_on_
 
     let mut short_edit = TextEdit::new(short_secret);
     short_edit.focused = true;
-    let mut rt_short =
-        Runtime::new(State { secret: short_edit, open: true }, view, (240.0, 200.0), Env::new(true, 1.0));
+    let mut rt_short = Runtime::new(State { secret: short_edit, open: true }, view, (240.0, 200.0), Env::new(true, 1.0));
     rt_short.frame(0.0);
 
     let mut long_edit = TextEdit::new(long_secret.clone());
@@ -392,11 +298,7 @@ fn multiline_secure_input_hides_length_and_lines_wraps_anywhere_and_conceals_on_
     let n_rev = rt_long.tree.nodes.iter().find(|n| n.key.as_deref() == Some("secret")).unwrap();
     let l_rev = n_rev.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
     assert!(l_rev.len() > 100, "50 long unbroken lines must wrap into >100 visual lines");
-    assert!(
-        l_rev.full_width() <= 180.5,
-        "wrapped unbroken lines must fit within field width (got {})",
-        l_rev.full_width()
-    );
+    assert!(l_rev.full_width() <= 180.5, "wrapped unbroken lines must fit within field width (got {})", l_rev.full_width());
 
     // Exiting while revealed conceals back to the fixed multi-line mask on the first exit frame.
     rt_long.update(|s, _| s.open = false);
@@ -416,12 +318,7 @@ fn secure_multiline_conceal_snaps_geometry_scroll_and_bypasses_caches() {
     fn view(s: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
         col().cache().w(120.0).child(crate::auto_grow(
             crate::text_input(s, crate::TextStyle::new(14.0, 400.0))
-                .w_full()
-                .key("secret")
-                .on_edit(|s: &mut crate::TextEdit| s),
-            1,
-            3,
-        ))
+                .w_full().key("secret").on_edit(|s: &mut crate::TextEdit| s), 1, 3))
     }
     let mut edit = crate::TextEdit::new("fictional line\n".repeat(60)).secure().revealed(true);
     edit.focused = true;
@@ -460,9 +357,8 @@ fn secure_multiline_conceal_snaps_geometry_scroll_and_bypasses_caches() {
 
 #[test]
 fn wrap_anywhere_wraps_unbroken_tokens_keeps_word_breaks_and_lowers_min_content_width() {
-    use crate::{Span, rich, row, text};
-    const LONG_BASE64: &str =
-        "AAAAB3NzaC1yc2EAAAADAQABAAABAQDfakebase64publickeymaterialwithoutspaces0123456789ABCDEF==";
+    use crate::{rich, row, text, Span};
+    const LONG_BASE64: &str = "AAAAB3NzaC1yc2EAAAADAQABAAABAQDfakebase64publickeymaterialwithoutspaces0123456789ABCDEF==";
     const WORDS: &str = "alpha beta gamma delta epsilon zeta eta theta";
 
     let mut explicit = text("token");
@@ -482,11 +378,7 @@ fn wrap_anywhere_wraps_unbroken_tokens_keeps_word_breaks_and_lowers_min_content_
             .child(col().w(160.0).child(text(WORDS).wrap().key("words_default")))
             .child(col().w(160.0).child(text(WORDS).wrap_anywhere().key("words_anywhere")))
             // Rich text with wrap_anywhere.
-            .child(
-                col()
-                    .w(160.0)
-                    .child(rich(LONG_BASE64, vec![Span::new(0, 16).bold()]).wrap_anywhere().key("rich_anywhere")),
-            )
+            .child(col().w(160.0).child(rich(LONG_BASE64, vec![Span::new(0, 16).bold()]).wrap_anywhere().key("rich_anywhere")))
     }
 
     let mut rt = Runtime::new((), view, (400.0, 500.0), Env::new(true, 1.0));
@@ -505,11 +397,7 @@ fn wrap_anywhere_wraps_unbroken_tokens_keeps_word_breaks_and_lowers_min_content_
     let any_node = node("anywhere_wrap");
     let any_layout = any_node.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
     assert!(any_el.rect[2] <= 160.5, "wrap_anywhere fits 160pt box (got {})", any_el.rect[2]);
-    assert!(
-        el("row_anywhere").rect[2] <= 160.5,
-        "wrap_anywhere shrinks inside 160pt flex row (got {})",
-        el("row_anywhere").rect[2]
-    );
+    assert!(el("row_anywhere").rect[2] <= 160.5, "wrap_anywhere shrinks inside 160pt flex row (got {})", el("row_anywhere").rect[2]);
     assert!(any_layout.len() >= 4, "long base64 wraps across multiple lines (got {})", any_layout.len());
     assert!(any_layout.full_width() <= 160.5, "no line exceeds the 160pt box (got {})", any_layout.full_width());
     for line in any_layout.lines() {
@@ -521,24 +409,10 @@ fn wrap_anywhere_wraps_unbroken_tokens_keeps_word_breaks_and_lowers_min_content_
     }
 
     // Min-content width (max_width = Some(0.0)) shrinks from the full token width to a single character's width.
-    let min_def = rt.text.layout_for_spec(
-        &node("default_wrap").text.as_ref().unwrap().as_text_input(1.0, false),
-        1.0,
-        Some(0.0),
-        parley::Alignment::Start,
-    );
-    let min_any = rt.text.layout_for_spec(
-        &any_node.text.as_ref().unwrap().as_text_input(1.0, false),
-        1.0,
-        Some(0.0),
-        parley::Alignment::Start,
-    );
+    let min_def = rt.text.layout_for_spec(&node("default_wrap").text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(0.0), parley::Alignment::Start);
+    let min_any = rt.text.layout_for_spec(&any_node.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(0.0), parley::Alignment::Start);
     assert!(min_def.full_width() > 400.0);
-    assert!(
-        min_any.full_width() < 20.0,
-        "wrap_anywhere min-content width is a single grapheme (got {})",
-        min_any.full_width()
-    );
+    assert!(min_any.full_width() < 20.0, "wrap_anywhere min-content width is a single grapheme (got {})", min_any.full_width());
 
     // Normal words that fit on a line still break at spaces identically to .wrap().
     let w_def = node("words_default").text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
@@ -554,7 +428,7 @@ fn wrap_anywhere_wraps_unbroken_tokens_keeps_word_breaks_and_lowers_min_content_
 
 #[test]
 fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
-    use crate::{Transition, text};
+    use crate::{text, Transition};
     const SINGLE_SECRET: &str = "sk-fictional-token-987654";
     const MULTI_SECRET: &str = "-----BEGIN FAKE KEY-----\nAAAAB3NzaC1yc2EAAAADAQABAAABAQDfakebase64payload0123456789ABCDEFGH==\n-----END FAKE KEY-----";
 
@@ -577,20 +451,37 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
                         .key("single"),
                 )
                 .child(
-                    text(SINGLE_SECRET).selectable(true).secure().revealed(s.revealed).truncate().w(60.0).key("trunc"),
+                    text(SINGLE_SECRET)
+                        .selectable(true)
+                        .secure()
+                        .revealed(s.revealed)
+                        .truncate()
+                        .w(60.0)
+                        .key("trunc"),
                 )
                 .child(
-                    col().w(140.0).max_h(44.0).scroll(ScrollSpec { stick_bottom: false }).key("scroll").child(
+                    col()
+                        .w(140.0)
+                        .max_h(44.0)
+                        .scroll(ScrollSpec { stick_bottom: false })
+                        .key("scroll")
+                        .child(
+                            text(MULTI_SECRET)
+                                .wrap_anywhere()
+                                .secure()
+                                .revealed(s.revealed)
+                                .transition(Transition::blur_replace())
+                                .key("multi"),
+                        ),
+                )
+                .child(
+                    col().w(140.0).child(
                         text(MULTI_SECRET)
-                            .wrap_anywhere()
                             .secure()
+                            .max_lines(2)
                             .revealed(s.revealed)
-                            .transition(Transition::blur_replace())
-                            .key("multi"),
+                            .key("clamped"),
                     ),
-                )
-                .child(
-                    col().w(140.0).child(text(MULTI_SECRET).secure().max_lines(2).revealed(s.revealed).key("clamped")),
                 );
         }
         root
@@ -615,13 +506,7 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
         for key in ["single", "trunc", "multi", "clamped"] {
             let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some(key)).unwrap();
             let path = rt.tree.nodes[i].path.clone();
-            assert_eq!(
-                Rc::strong_count(
-                    rt.tree.nodes[i].text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap()
-                ),
-                1,
-                "{key} layout owned only by node"
-            );
+            assert_eq!(Rc::strong_count(rt.tree.nodes[i].text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap()), 1, "{key} layout owned only by node");
             assert!(!rt.is_selectable(i), "{key} must not be selectable");
             assert!(!rt.selection_menu(&path, 5.0, 5.0), "{key} must not offer Copy menu");
             let info = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
@@ -661,16 +546,9 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
     let n_trunc = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("trunc")).unwrap();
     assert!(n_trunc.elided.is_some(), "truncate elides overflowing revealed label");
     let n_multi = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("multi")).unwrap();
-    assert!(
-        n_multi.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len() >= 4,
-        "wrap_anywhere wraps revealed multi-line label"
-    );
+    assert!(n_multi.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len() >= 4, "wrap_anywhere wraps revealed multi-line label");
     let n_clamped = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("clamped")).unwrap();
-    assert_eq!(
-        n_clamped.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(),
-        2,
-        "max_lines(2) clamps revealed multi-line label"
-    );
+    assert_eq!(n_clamped.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(), 2, "max_lines(2) clamps revealed multi-line label");
     assert!(n_clamped.elided.is_some());
 
     // Try selecting and copying while revealed: still blocked.
@@ -710,7 +588,7 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
 
     if let Some(dir) = std::env::var_os("RUNE_SECURE_LABEL_STILLS") {
         use crate::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer, write_png};
-        use crate::{TextStyle, oklch, row};
+        use crate::{oklch, row, TextStyle};
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         fn card_view(revealed: &bool, _: &mut Cx<bool>) -> El {
@@ -741,9 +619,7 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
                         .fill(surface)
                         .radius(8.0)
                         .border(1.0, border)
-                        .child(
-                            text("API token (single-line secure label)").font(TextStyle::new(11.0, 500.0)).color(muted),
-                        )
+                        .child(text("API token (single-line secure label)").font(TextStyle::new(11.0, 500.0)).color(muted))
                         .child(
                             text(SINGLE_SECRET)
                                 .font(TextStyle::new(13.0, 400.0).mono())
@@ -760,11 +636,7 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
                         .fill(surface)
                         .radius(8.0)
                         .border(1.0, border)
-                        .child(
-                            text("SSH key (multi-line secure label, wrap_anywhere)")
-                                .font(TextStyle::new(11.0, 500.0))
-                                .color(muted),
-                        )
+                        .child(text("SSH key (multi-line secure label, wrap_anywhere)").font(TextStyle::new(11.0, 500.0)).color(muted))
                         .child(
                             text(MULTI_SECRET)
                                 .font(TextStyle::new(12.0, 400.0).mono())
@@ -797,14 +669,9 @@ fn secure_label_masks_reveals_conceals_and_never_leaks_plaintext() {
 #[test]
 fn secure_rich_labels_have_no_links_flights_or_retained_measure_hashes() {
     fn view(revealed: &bool, _: &mut Cx<bool>) -> El {
-        col()
-            .child(
-                crate::rich("fictional-secret", vec![])
-                    .link(crate::Link::new(0..9, "fictional-url-secret").label("fictional-link-secret"))
-                    .secure()
-                    .revealed(*revealed)
-                    .key("secret"),
-            )
+        col().child(crate::rich("fictional-secret", vec![])
+            .link(crate::Link::new(0..9, "fictional-url-secret").label("fictional-link-secret"))
+            .secure().revealed(*revealed).key("secret"))
             .child(crate::text("destination").key("target"))
     }
     let mut rt = Runtime::new(true, view, (300.0, 100.0), Env::new(true, 1.0));
@@ -825,7 +692,7 @@ fn secure_rich_labels_have_no_links_flights_or_retained_measure_hashes() {
 
 #[test]
 fn hidden_multiline_pristine_composes_with_runtime_and_app_on_change() {
-    use crate::{Key, KeyEvent, Mods, TextEdit, TextStyle, text_input};
+    use crate::{text_input, Key, KeyEvent, Mods, TextEdit, TextStyle};
 
     struct App {
         secret: TextEdit,
@@ -883,8 +750,7 @@ fn hidden_multiline_pristine_composes_with_runtime_and_app_on_change() {
     };
 
     // Case 1: Typing after clicking and pressing arrows replaces the whole value, then appends.
-    let mut rt =
-        Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
     focus_by_click(&mut rt);
     rt.key(KeyEvent { key: Key::Left, mods: Mods::default() });
@@ -909,8 +775,7 @@ fn hidden_multiline_pristine_composes_with_runtime_and_app_on_change() {
     assert_eq!(tabbed.state.secret.text, "t");
 
     // Case 2: Pasting after Show -> Hide (without editing) replaces the whole value, then appends.
-    let mut rt =
-        Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
     focus_by_click(&mut rt);
     rt.update(|s, _| s.revealed = true);
@@ -926,8 +791,7 @@ fn hidden_multiline_pristine_composes_with_runtime_and_app_on_change() {
     assert_eq!(rt.state.secret.text, "pasted-key\nline-2\nline-3");
 
     // Case 3: Backspace while pristine empties the field; subsequent typing starts from "".
-    let mut rt =
-        Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(App::new("old-fictional-private-key\nsecond-line"), view, (240.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
     focus_by_click(&mut rt);
     rt.key(KeyEvent { key: Key::Backspace, mods: Mods::default() });
@@ -941,30 +805,18 @@ fn hidden_multiline_pristine_composes_with_runtime_and_app_on_change() {
 
 #[test]
 fn secure_field_tree_dump_trace_events_and_debug_omit_value_and_length() {
-    use crate::{Key, KeyEvent, Mods, TextEdit, TextStyle, text_input};
+    use crate::{text_input, Key, KeyEvent, Mods, TextEdit, TextStyle};
     struct S {
         single: TextEdit,
         multi: TextEdit,
         handled_keys: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col()
-            .size(300.0, 200.0)
-            .child(
-                text_input(&s.single, TextStyle::new(16.0, 400.0))
-                    .single_line()
-                    .key("pw-one")
-                    .label("Password")
-                    .w(200.0)
-                    .on_edit(|s: &mut S| &mut s.single),
-            )
-            .child(
-                text_input(&s.multi, TextStyle::new(16.0, 400.0))
-                    .key("pw-multi")
-                    .label("Recovery key")
-                    .w(200.0)
-                    .on_edit(|s: &mut S| &mut s.multi),
-            )
+        col().size(300.0, 200.0)
+            .child(text_input(&s.single, TextStyle::new(16.0, 400.0)).single_line().key("pw-one").label("Password").w(200.0)
+                .on_edit(|s: &mut S| &mut s.single))
+            .child(text_input(&s.multi, TextStyle::new(16.0, 400.0)).key("pw-multi").label("Recovery key").w(200.0)
+                .on_edit(|s: &mut S| &mut s.multi))
     }
     const SECRET_ONE: &str = "hunter2secret"; // 13 bytes
     const SECRET_TWO: &str = "recovery-key-nineteen"; // 21 bytes
@@ -972,10 +824,7 @@ fn secure_field_tree_dump_trace_events_and_debug_omit_value_and_length() {
     single.focused = true;
     let multi = TextEdit::new(SECRET_TWO).secure().revealed(true);
     let mut rt = Runtime::new(S { single, multi, handled_keys: 0 }, view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, _, _| {
-        s.handled_keys += 1;
-        true
-    });
+    rt.on_key = Some(|s, _, _| { s.handled_keys += 1; true });
     rt.frame(0.0);
 
     // --tree JSON omits password text, mask dots, caret geometry, and selection/length.
@@ -995,14 +844,8 @@ fn secure_field_tree_dump_trace_events_and_debug_omit_value_and_length() {
     // Debug output of TextEdit and node specs redacts both value and byte-length offsets.
     let dbg_single = format!("{:?}", rt.state.single);
     let dbg_multi = format!("{:?}", rt.state.multi);
-    assert!(
-        !dbg_single.contains(SECRET_ONE) && !dbg_single.contains("13"),
-        "TextEdit Debug leaked secret or length: {dbg_single}"
-    );
-    assert!(
-        !dbg_multi.contains(SECRET_TWO) && !dbg_multi.contains("21"),
-        "TextEdit Debug leaked secret or length: {dbg_multi}"
-    );
+    assert!(!dbg_single.contains(SECRET_ONE) && !dbg_single.contains("13"), "TextEdit Debug leaked secret or length: {dbg_single}");
+    assert!(!dbg_multi.contains(SECRET_TWO) && !dbg_multi.contains("21"), "TextEdit Debug leaked secret or length: {dbg_multi}");
 
     // Event log / trace redacts keys handled by app.on_key while a secure field has focus.
     rt.events.clear();
@@ -1016,7 +859,7 @@ fn secure_field_tree_dump_trace_events_and_debug_omit_value_and_length() {
 #[test]
 fn secure_focus_sync_wipes_old_text_on_growth_shrink_and_clear() {
     use crate::tooling::test_alloc::{ReleaseCheck, watch_release};
-    use crate::{TextEdit, TextStyle, text_input};
+    use crate::{text_input, TextEdit, TextStyle};
 
     struct Form {
         pw: TextEdit,
@@ -1026,41 +869,11 @@ fn secure_focus_sync_wipes_old_text_on_growth_shrink_and_clear() {
     }
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(14.0, 400.0);
-        col()
-            .size(300.0, 200.0)
-            .child(
-                text_input(&s.pw, style)
-                    .single_line()
-                    .key("pw")
-                    .label("Password")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut Form| &mut s.pw),
-            )
-            .child(
-                text_input(&s.view_sec, style)
-                    .single_line()
-                    .secure()
-                    .key("view-sec")
-                    .label("View secret")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut Form| &mut s.view_sec),
-            )
-            .child(
-                text_input(&s.turned_sec, style)
-                    .single_line()
-                    .key("turned-sec")
-                    .label("Turned secret")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut Form| &mut s.turned_sec),
-            )
-            .child(
-                text_input(&s.plain, style)
-                    .single_line()
-                    .key("plain")
-                    .label("Plain")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut Form| &mut s.plain),
-            )
+        col().size(300.0, 200.0)
+            .child(text_input(&s.pw, style).single_line().key("pw").label("Password").size(200.0, 32.0).on_edit(|s: &mut Form| &mut s.pw))
+            .child(text_input(&s.view_sec, style).single_line().secure().key("view-sec").label("View secret").size(200.0, 32.0).on_edit(|s: &mut Form| &mut s.view_sec))
+            .child(text_input(&s.turned_sec, style).single_line().key("turned-sec").label("Turned secret").size(200.0, 32.0).on_edit(|s: &mut Form| &mut s.turned_sec))
+            .child(text_input(&s.plain, style).single_line().key("plain").label("Plain").size(200.0, 32.0).on_edit(|s: &mut Form| &mut s.plain))
     }
     let mut rt = Runtime::new(
         Form {

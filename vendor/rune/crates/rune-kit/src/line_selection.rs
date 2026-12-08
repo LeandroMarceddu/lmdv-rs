@@ -145,9 +145,7 @@ impl<P: LinePoint> LineSelection<P> {
                 let selected = match *self {
                     LineSelection::Idle { .. } => return Effects::none(),
                     LineSelection::Unselecting { .. } => None,
-                    LineSelection::Selecting { selected, .. } | LineSelection::Dragging { selected, .. } => {
-                        Some(selected)
-                    }
+                    LineSelection::Selecting { selected, .. } | LineSelection::Dragging { selected, .. } => Some(selected),
                     // A click on the code selects its line, or clears it when it was the selection.
                     LineSelection::Pressing { origin, before } => {
                         let click = Lines::line(origin);
@@ -161,9 +159,9 @@ impl<P: LinePoint> LineSelection<P> {
                 let before = match *self {
                     LineSelection::Idle { .. } => return Effects::none(),
                     LineSelection::Unselecting { line } => Some(line),
-                    LineSelection::Selecting { before, .. }
-                    | LineSelection::Pressing { before, .. }
-                    | LineSelection::Dragging { before, .. } => before,
+                    LineSelection::Selecting { before, .. } | LineSelection::Pressing { before, .. } | LineSelection::Dragging { before, .. } => {
+                        before
+                    }
                 };
                 *self = LineSelection::Idle { selected: before };
                 Effects::none()
@@ -177,12 +175,7 @@ impl<P: LinePoint> LineSelection<P> {
 /// selection's top (Pierre's `startLineSelectionFromPointerDown`); a selection whose rows aren't
 /// drawn ignores the press, as Pierre does. Pressing the one selected line waits to see whether
 /// the press drags.
-fn press_number<P: LinePoint>(
-    current: Option<Lines<P>>,
-    at: P,
-    shift: bool,
-    row: impl Fn(&P) -> Option<u32>,
-) -> LineSelection<P> {
+fn press_number<P: LinePoint>(current: Option<Lines<P>>, at: P, shift: bool, row: impl Fn(&P) -> Option<u32>) -> LineSelection<P> {
     match current {
         Some(s) if shift && s.start.joins(&at) => {
             let (Some(start), Some(end), Some(here)) = (row(&s.start), row(&s.end), row(&at)) else {

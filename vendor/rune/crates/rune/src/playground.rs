@@ -14,10 +14,7 @@ use std::time::Duration;
 
 use crate::states::{States, StatesRef};
 use crate::tok::{self, Theme, radius, type_};
-use crate::{
-    Color, Cx, El, Icon, Key, KeyEvent, OverlaySpec, ScrollSpec, Shortcut, Tx, col, el, icon, row, spacer, text,
-    text_input,
-};
+use crate::{Color, Cx, El, Icon, Key, KeyEvent, OverlaySpec, ScrollSpec, Shortcut, Tx, col, el, icon, row, spacer, text, text_input};
 
 /// The bar's height when the playground is closed, hairline included.
 pub(crate) const BAR: f32 = 26.0;
@@ -41,24 +38,26 @@ mod region;
 mod stage;
 mod story;
 mod testing;
+mod time;
 mod tree;
 mod variants;
 mod view;
 mod widths;
 
-use folds::Folds;
 pub(crate) use live::{Live, LiveCore};
 use live::{SceneOps, TypedStage};
+use folds::Folds;
+use widths::Widths;
 pub use open::slug;
 pub(crate) use region::{Keyboard, Moved, Region};
 pub(crate) use stage::call;
 pub use stage::{Play, Stage, Step};
 use stage::{SCROLL_MARGIN, Staged, Trigger, View, trigger, trigger_tx};
-use story::OwnStory;
 pub use story::Story;
+use story::OwnStory;
 pub(crate) use testing::stage_element;
+use time::StageTime;
 use tree::Row;
-use widths::Widths;
 
 /// A storybook for one window, given to [`App::playground`](crate::App::playground):
 ///
@@ -181,11 +180,7 @@ impl<S: 'static> Playground<S> {
 
     /// A story with its own state: see [`Story`].
     pub fn story<P: 'static>(mut self, story: Story<P>) -> Self {
-        assert!(
-            story.real().is_none_or(|t| t == std::any::TypeId::of::<S>()),
-            "Story::from_real({:?}) derives from another app state than this playground's",
-            story.name
-        );
+        assert!(story.real().is_none_or(|t| t == std::any::TypeId::of::<S>()), "Story::from_real({:?}) derives from another app state than this playground's", story.name);
         self.pages.push(Page { name: story.name, kind: Kind::Own(Box::new(story)) });
         self
     }
@@ -194,25 +189,13 @@ impl<S: 'static> Playground<S> {
     /// its button in the side column does. An `'r'` trigger runs when the scene is chosen and on
     /// each replay, so its motion plays at once. See
     /// [`Story::trigger`].
-    pub fn trigger(
-        mut self,
-        scene: &'static str,
-        key: char,
-        label: &'static str,
-        run: impl Fn(&mut S, &mut Play<'_, S>) + 'static,
-    ) -> Self {
+    pub fn trigger(mut self, scene: &'static str, key: char, label: &'static str, run: impl Fn(&mut S, &mut Play<'_, S>) + 'static) -> Self {
         self.triggers.push((scene, trigger(key, label, run)));
         self
     }
 
     /// [`Playground::trigger`] with a step that takes just the [`Tx`]. See [`Story::trigger_tx`].
-    pub fn trigger_tx(
-        mut self,
-        scene: &'static str,
-        key: char,
-        label: &'static str,
-        run: impl Fn(&mut S, &mut Tx) + 'static,
-    ) -> Self {
+    pub fn trigger_tx(mut self, scene: &'static str, key: char, label: &'static str, run: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.triggers.push((scene, trigger_tx(key, label, run)));
         self
     }
@@ -242,12 +225,7 @@ impl<S: 'static> Playground<S> {
 
     /// [`Playground::side`] for controls that take keys, for the scene named `scene`. See
     /// [`Story::side_keys`].
-    pub fn side_keys(
-        mut self,
-        scene: &'static str,
-        view: impl Fn(&S, bool, &mut Cx<S>) -> El + 'static,
-        key: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static,
-    ) -> Self {
+    pub fn side_keys(mut self, scene: &'static str, view: impl Fn(&S, bool, &mut Cx<S>) -> El + 'static, key: impl Fn(&mut S, &KeyEvent, &mut Tx) -> bool + 'static) -> Self {
         self.sides.push((scene, Side::Keys(Box::new(view), Box::new(key))));
         self
     }
@@ -340,6 +318,7 @@ impl<S: 'static> Playground<S> {
 /// [`Playground::side_keys`].
 enum Side<S: 'static> {
     Stage(View<S>),
+    #[allow(clippy::type_complexity)]
     Real(Box<dyn Fn(&S, &S, &mut Cx<S>) -> El>),
     Keys(SideView<S>, SideKey<S>),
 }
@@ -388,6 +367,14 @@ pub(crate) enum Request {
     Dark(bool),
     Size(usize),
     ReduceMotion(bool),
+    /// Picks a stage animation speed preset by index into `time::TIME_SCALES`.
+    TimeScale(usize),
+    /// Pauses (`true`, `0×`) or resumes (`false`) the stage animation clock.
+    Paused(bool),
+    /// Advances the paused stage animation clock by one 60 Hz frame at the selected speed.
+    StepFrame,
+    /// Restores the stage animation speed to `1×` and unpauses.
+    ResetTime,
     /// A group's header becomes the list's selection; the stage keeps its story.
     Header(&'static str),
     /// Folds a group (`Some(true)`), unfolds it, or toggles it (`None`).
@@ -397,16 +384,7 @@ pub(crate) enum Request {
 impl Request {
     /// Whether this one changes the stage's state, so handlers built for the old one must go.
     fn swaps_stage(&self) -> bool {
-        matches!(
-            self,
-            Request::Open(_)
-                | Request::OpenAt(..)
-                | Request::Close
-                | Request::Toggle
-                | Request::Select(_)
-                | Request::Replay
-                | Request::Variant(_)
-        )
+        matches!(self, Request::Open(_) | Request::OpenAt(..) | Request::Close | Request::Toggle | Request::Select(_) | Request::Replay | Request::Variant(_))
     }
 }
 
@@ -444,36 +422,32 @@ impl Default for Controls {
 }
 
 /// `attach`'s signature, for `App::attach_playground`.
-pub(crate) type Attach<S> =
-    fn(&mut crate::Runtime<S>, Option<Playground<S>>, &crate::AppSpec<S>, Option<Option<String>>, Option<String>, bool);
+pub(crate) type Attach<S> = fn(&mut crate::Runtime<S>, Option<Playground<S>>, &crate::AppSpec<S>, Option<Option<String>>, Option<String>, bool) -> Result<(), String>;
 
 /// Shows `playground` in `rt`'s window when this run offers it: an enabled playground, in a
 /// window unless `RUNE_PLAYGROUND=0`, or wherever `--playground` asks for it, headless included,
 /// opened at the story it names, on the variant `--variant` names.
-pub(crate) fn attach<S: 'static>(
-    rt: &mut crate::Runtime<S>,
-    playground: Option<Playground<S>>,
-    spec: &crate::AppSpec<S>,
-    open: Option<Option<String>>,
-    variant: Option<String>,
-    windowed: bool,
-) {
-    let Some(mut playground) = playground.filter(Playground::is_enabled) else { return };
-    if open.is_none() && (!windowed || hidden_by_env()) {
-        return;
-    }
+pub(crate) fn attach<S: 'static>(rt: &mut crate::Runtime<S>, playground: Option<Playground<S>>, spec: &crate::AppSpec<S>, open: Option<Option<String>>, variant: Option<String>, windowed: bool) -> Result<(), String> {
+    let Some(mut playground) = playground.filter(Playground::is_enabled) else { return Ok(()) };
+    if open.is_none() && (!windowed || hidden_by_env()) { return Ok(()); }
     playground.widths.attach_prefs(windowed, spec.title);
     let mut live = Live::new(playground, spec, windowed && cfg!(target_os = "macos"));
-    live.core.queue_launch(open, variant);
+    live.core.queue_launch(open, variant)?;
     rt.attach_playground(live);
+    Ok(())
+}
+
+/// Window size in points whose open playground stage area matches `stage` for the attached
+/// playground's loaded column widths (`None` when no enabled playground is attached).
+#[cfg_attr(any(target_arch = "wasm32", not(any(feature = "tooling", debug_assertions))), allow(dead_code))]
+pub(crate) fn window_size_for_stage<S: 'static>(rt: &crate::Runtime<S>, stage: (f32, f32)) -> Option<(f32, f32)> {
+    rt.hooks.playground.as_deref().map(|live| live.window_size_for_stage(stage))
 }
 
 /// `--playground [NAME]`'s optional story name, taking it when the next argument isn't a flag.
 pub(crate) fn arg(argv: &[String], i: &mut usize) -> Option<String> {
     let name = argv.get(*i + 1).filter(|v| !v.starts_with("--")).cloned();
-    if name.is_some() {
-        *i += 1;
-    }
+    if name.is_some() { *i += 1; }
     name
 }
 
@@ -490,28 +464,42 @@ impl Tx {
     /// run that doesn't show it (a release build, `RUNE_PLAYGROUND=0`, a headless render
     /// without `--playground`), nothing happens.
     pub fn open_playground(&mut self) {
-        self.playground.push(Request::Open(None));
+        self.cold_mut().playground.push(Request::Open(None));
     }
 
     /// Back to the app from the playground, as its Back button does.
     pub fn close_playground(&mut self) {
-        self.playground.push(Request::Close);
+        self.cold_mut().playground.push(Request::Close);
     }
 
     /// Runs [`Playground::keep`] now, with the open scene's stage and the real state, as a
     /// switch would before the stage goes. The stage stays.
     pub fn keep_playground(&mut self) {
-        self.playground.push(Request::Keep);
+        self.cold_mut().playground.push(Request::Keep);
     }
 
     pub fn toggle_playground(&mut self) {
-        self.playground.push(Request::Toggle);
+        self.cold_mut().playground.push(Request::Toggle);
     }
 }
 
 /// Whether `key` is the stage's, around the story's root.
 pub(crate) fn is_stage(key: &str) -> bool {
     key.strip_prefix("playground-stage-").is_some_and(|g| g.parse::<u32>().is_ok())
+}
+
+/// Enumerates registered stories without initializing app state, fonts, a GPU or a window.
+pub(crate) fn manifest<S: 'static>(playground: Playground<S>, spec: &crate::AppSpec<S>) -> serde_json::Value {
+    let live = Live::new(playground, spec, false);
+    serde_json::Value::Array(live.core.order.iter().map(|&i| {
+        let s = &live.core.stories[i];
+        serde_json::json!({
+            "path": s.path, "group": s.group, "name": s.name,
+            "layout": match s.layout { Stage::Center => "center", Stage::Scroll => "scroll", Stage::Fill => "fill" },
+            "frame": s.frame, "hasTriggers": s.has_triggers, "triggers": s.triggers,
+            "variants": s.variants, "sideKeys": s.side_keys, "isLivePage": s.is_live_page,
+        })
+    }).collect())
 }
 
 #[cfg(test)]

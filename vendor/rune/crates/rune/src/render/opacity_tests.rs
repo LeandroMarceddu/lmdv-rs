@@ -5,9 +5,10 @@
 
 use super::instance::OpacityFields;
 use super::{
-    Gpu, Instance, KIND_BACKDROP_BLUR, KIND_DASHED, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT, KIND_IMAGE, KIND_INSET,
-    KIND_LAYER, KIND_RADIAL, KIND_RECT, KIND_SEGMENT, KIND_SHADOW, KIND_TRIANGLE, Kind, LayerSpec, NO_CLIP,
-    OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer, cpu_boot, end_layer,
+    Gpu, Instance, KIND_BACKDROP_BLUR, KIND_DASHED, KIND_EFFECT, KIND_GLYPH, KIND_GRADIENT,
+    KIND_IMAGE, KIND_INSET, KIND_LAYER, KIND_RADIAL, KIND_RECT, KIND_SEGMENT, KIND_SHADOW,
+    KIND_TRIANGLE, Kind, LayerSpec, NO_CLIP, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR,
+    Offscreen, Renderer, cpu_boot, end_layer,
 };
 
 #[test]
@@ -38,21 +39,9 @@ fn faded_wrapped_and_tiled_images_keep_exact_placement_in_end_layer_springs_and_
         let wrap_box = |inner: El| el().size(24.0, 24.0).layer_opacity(*opacity).child(inner);
         row()
             .child(wrap_box(el().size(24.0, 24.0).pixels_tile(px, [8.0, 8.0]).image_filter(ImageFilter::Nearest)))
-            .child(wrap_box(
-                el().size(24.0, 24.0)
-                    .pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Repeat)
-                    .image_filter(ImageFilter::Nearest),
-            ))
-            .child(wrap_box(
-                el().size(24.0, 24.0)
-                    .pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Mirror)
-                    .image_filter(ImageFilter::Nearest),
-            ))
-            .child(wrap_box(
-                el().size(24.0, 24.0)
-                    .pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Extend)
-                    .image_filter(ImageFilter::Nearest),
-            ))
+            .child(wrap_box(el().size(24.0, 24.0).pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Repeat).image_filter(ImageFilter::Nearest)))
+            .child(wrap_box(el().size(24.0, 24.0).pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Mirror).image_filter(ImageFilter::Nearest)))
+            .child(wrap_box(el().size(24.0, 24.0).pixels_wrap(px, [8.0, 8.0, 8.0, 8.0], PixelsWrap::Extend).image_filter(ImageFilter::Nearest)))
     }
 
     let mut rt_full = Runtime::new((tile.clone(), 1.0), view, (w as f32, h as f32), Env::new(true, 1.0));
@@ -107,7 +96,10 @@ fn faded_wrapped_and_tiled_images_keep_exact_placement_in_end_layer_springs_and_
                         let lin = crate::color::srgb_decode(a[c] as f32 / 255.0) * 0.5;
                         (crate::color::srgb_encode(lin) * 255.0).round() as u8
                     };
-                    assert!(b[c].abs_diff(want) <= 2, "{format:?} ({x},{y}) ch {c}: full={a:?} half={b:?} want={want}",);
+                    assert!(
+                        b[c].abs_diff(want) <= 2,
+                        "{format:?} ({x},{y}) ch {c}: full={a:?} half={b:?} want={want}",
+                    );
                 }
             }
         }
@@ -173,7 +165,11 @@ fn faded_wrapped_and_tiled_images_keep_exact_placement_in_end_layer_springs_and_
         r_shifted.submit(&gpu.queue, enc);
         let px_shifted = t_shifted.read(&gpu.device);
 
-        let moved_node = Node { x: Track::constant(4.0), y: Track::constant(2.0), opacity: Track::constant(0.5) };
+        let moved_node = Node {
+            x: Track::constant(4.0),
+            y: Track::constant(2.0),
+            opacity: Track::constant(0.5),
+        };
         let mut r_moved = Renderer::with_springs(&gpu.device, format, &[moved_node], &ids);
         r_moved.prepare(&gpu.device, &gpu.queue, &mut rt_full.text.atlas, &rt_full.instances, (sw, sh));
         r_moved.upload_images(&gpu.device, &gpu.queue, &mut rt_full.images);
@@ -196,10 +192,8 @@ fn faded_wrapped_and_tiled_images_keep_exact_placement_in_end_layer_springs_and_
     }
 
     // CPU boot painter parity on the flattened 0.5-opacity wrapped/tiled scene.
-    let half = cpu_boot::HalfRounding::of_vendor(gpu.adapter.get_info().vendor);
     let scene = cpu_boot::Scene::new(&rt_half.instances, &rt_half.text.atlas, &rt_half.images, (w, h), clear)
-        .srgb_blend(true)
-        .half_rounding(half);
+        .srgb_blend(true);
     let mut cpu_px = vec![0u8; (w * h * 4) as usize];
     cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut cpu_px, w, h), 1).expect("cpu_boot paints");
 
@@ -286,18 +280,10 @@ fn every_kind_declares_opacity_fields_and_end_layer_preserves_non_colour_payload
         if matches!(kind, Kind::Effect | Kind::BackdropBlur) {
             // Faded effect slots and backdrop blurs stay inside isolated layers.
             assert_eq!(list.len(), 3, "{kind:?} must keep an isolated layer when opacity < 1");
-            assert_eq!(
-                bytemuck::bytes_of(&list[1]),
-                bytemuck::bytes_of(&canary),
-                "{kind:?} inside isolated layer must stay unmodified"
-            );
+            assert_eq!(bytemuck::bytes_of(&list[1]), bytemuck::bytes_of(&canary), "{kind:?} inside isolated layer must stay unmodified");
         } else {
             assert_eq!(list.len(), 1, "{kind:?} must flatten cleanly via end_layer");
-            assert_eq!(
-                bytemuck::bytes_of(&list[0]),
-                bytemuck::bytes_of(&scaled),
-                "{kind:?}: end_layer must match Instance::scale_opacity"
-            );
+            assert_eq!(bytemuck::bytes_of(&list[0]), bytemuck::bytes_of(&scaled), "{kind:?}: end_layer must match Instance::scale_opacity");
         }
     }
 
@@ -328,7 +314,7 @@ fn every_kind_declares_opacity_fields_and_end_layer_preserves_non_colour_payload
 
 #[test]
 fn springs_wgsl_opacity_rules_match_kind_opacity_fields_and_gpu_parity() {
-    use crate::gpu::springs::{Node, SHADER as SPRINGS_SHADER, Track};
+    use crate::gpu::springs::{Node, Track, SHADER as SPRINGS_SHADER};
 
     // Guard against reintroducing a blocklist `border *= alpha` fallback in `springs.wgsl`.
     let border_scales = SPRINGS_SHADER.matches("i.border *= alpha;").count();
@@ -367,148 +353,81 @@ fn springs_wgsl_opacity_rules_match_kind_opacity_fields_and_gpu_parity() {
     let base = [
         // Kinds whose `border` IS a colour: Rect, Gradient, Dashed, Radial.
         Instance {
-            rect: [4.0, 4.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.8, 0.2, 0.2, 0.9],
-            border: [0.2, 0.9, 0.3, 1.0],
-            params: [2.0, KIND_RECT, 0.5, 1.0],
-            uv: [0.0; 4],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [4.0, 4.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.8, 0.2, 0.2, 0.9], border: [0.2, 0.9, 0.3, 1.0],
+            params: [2.0, KIND_RECT, 0.5, 1.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [40.0, 4.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.1, 0.2, 0.7, 0.8],
-            border: [0.9, 0.8, 0.2, 1.0],
-            params: [2.0, KIND_GRADIENT, 0.5, 1.0],
-            uv: [0.7, 0.2, 0.9, 0.9],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [40.0, 4.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.1, 0.2, 0.7, 0.8], border: [0.9, 0.8, 0.2, 1.0],
+            params: [2.0, KIND_GRADIENT, 0.5, 1.0], uv: [0.7, 0.2, 0.9, 0.9], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [76.0, 4.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.9, 0.7, 0.1, 1.0],
-            border: [0.2, 0.8, 0.9, 1.0],
-            params: [3.0, KIND_DASHED, 0.0, 1.0],
-            uv: [6.0, 4.0, 0.0, 0.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [76.0, 4.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.9, 0.7, 0.1, 1.0], border: [0.2, 0.8, 0.9, 1.0],
+            params: [3.0, KIND_DASHED, 0.0, 1.0], uv: [6.0, 4.0, 0.0, 0.0], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [112.0, 4.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.9, 0.3, 0.2, 1.0],
-            border: [0.1, 0.4, 0.9, 0.8],
-            params: [0.0, KIND_RADIAL, 0.0, 1.0],
-            uv: [16.0, 12.0, 16.0, 12.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [112.0, 4.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.9, 0.3, 0.2, 1.0], border: [0.1, 0.4, 0.9, 0.8],
+            params: [0.0, KIND_RADIAL, 0.0, 1.0], uv: [16.0, 12.0, 16.0, 12.0], clip: NO_CLIP, fade: [0; 4],
         },
         // Non-colour `border` kinds carrying non-zero sentinels: Shadow, Inset, Segment, Triangle, Glyph.
         Instance {
-            rect: [4.0, 36.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.1, 0.1, 0.2, 0.8],
-            border: [99.0, 88.0, 77.0, 66.0],
-            params: [0.0, KIND_SHADOW, 4.0, 0.0],
-            uv: [0.0; 4],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [4.0, 36.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.1, 0.1, 0.2, 0.8], border: [99.0, 88.0, 77.0, 66.0],
+            params: [0.0, KIND_SHADOW, 4.0, 0.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [40.0, 36.0, 32.0, 24.0],
-            radii: [4.0; 4],
-            fill: [0.1, 0.2, 0.4, 0.8],
-            border: [99.0, 88.0, 77.0, 66.0],
-            params: [2.0, KIND_INSET, 3.0, 0.0],
-            uv: [1.0, 2.0, 0.0, 0.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [40.0, 36.0, 32.0, 24.0], radii: [4.0; 4],
+            fill: [0.1, 0.2, 0.4, 0.8], border: [99.0, 88.0, 77.0, 66.0],
+            params: [2.0, KIND_INSET, 3.0, 0.0], uv: [1.0, 2.0, 0.0, 0.0], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [76.0, 36.0, 32.0, 24.0],
-            radii: [80.0, 40.0, 104.0, 56.0],
-            fill: [0.9, 0.5, 0.2, 1.0],
-            border: [99.0, 88.0, 77.0, 66.0],
-            params: [2.5, KIND_SEGMENT, 1.0, 0.0],
-            uv: [0.0; 4],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [76.0, 36.0, 32.0, 24.0], radii: [80.0, 40.0, 104.0, 56.0],
+            fill: [0.9, 0.5, 0.2, 1.0], border: [99.0, 88.0, 77.0, 66.0],
+            params: [2.5, KIND_SEGMENT, 1.0, 0.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [112.0, 36.0, 32.0, 24.0],
-            radii: [116.0, 56.0, 136.0, 40.0],
-            fill: [0.5, 0.3, 0.9, 0.9],
-            border: [99.0, 88.0, 77.0, 66.0],
-            params: [7.0, KIND_TRIANGLE, 0.0, 0.0],
-            uv: [140.0, 56.0, 0.0, 0.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [112.0, 36.0, 32.0, 24.0], radii: [116.0, 56.0, 136.0, 40.0],
+            fill: [0.5, 0.3, 0.9, 0.9], border: [99.0, 88.0, 77.0, 66.0],
+            params: [7.0, KIND_TRIANGLE, 0.0, 0.0], uv: [140.0, 56.0, 0.0, 0.0], clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [152.0, 36.0, 16.0, 16.0],
-            radii: [0.0; 4],
-            fill: [0.95, 0.95, 0.85, 1.0],
-            border: [4172.0, 128.0, 0.25, 1.0],
-            params: [0.0, KIND_GLYPH, 0.0, 1.45],
-            uv: [0.0, 0.0, 16.0, 16.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [152.0, 36.0, 16.0, 16.0], radii: [0.0; 4],
+            fill: [0.95, 0.95, 0.85, 1.0], border: [4172.0, 128.0, 0.25, 1.0],
+            params: [0.0, KIND_GLYPH, 0.0, 1.45], uv: [0.0, 0.0, 16.0, 16.0], clip: NO_CLIP, fade: [0; 4],
         },
         // Wrapped images (Repeat, Mirror, Extend) + non-rasterized Effect slot sentinel.
         Instance {
-            rect: [4.0, 72.0, 40.0, 40.0],
-            radii: [4.0; 4],
-            fill: [0.0, 0.0, 0.0, 1.0],
-            border: [12.0, 80.0, 16.0, 16.0],
+            rect: [4.0, 72.0, 40.0, 40.0], radii: [4.0; 4],
+            fill: [0.0, 0.0, 0.0, 1.0], border: [12.0, 80.0, 16.0, 16.0],
             params: [placed.page as f32, KIND_IMAGE, 4.0, 3.0],
-            uv: placed.rect.map(|v| v as f32),
-            clip: NO_CLIP,
-            fade: [0; 4],
+            uv: placed.rect.map(|v| v as f32), clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [52.0, 72.0, 40.0, 40.0],
-            radii: [4.0; 4],
-            fill: [0.0, 0.0, 0.0, 1.0],
-            border: [60.0, 80.0, 16.0, 16.0],
+            rect: [52.0, 72.0, 40.0, 40.0], radii: [4.0; 4],
+            fill: [0.0, 0.0, 0.0, 1.0], border: [60.0, 80.0, 16.0, 16.0],
             params: [placed.page as f32, KIND_IMAGE, 4.0, 4.0],
-            uv: placed.rect.map(|v| v as f32),
-            clip: NO_CLIP,
-            fade: [0; 4],
+            uv: placed.rect.map(|v| v as f32), clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [100.0, 72.0, 40.0, 40.0],
-            radii: [4.0; 4],
-            fill: [0.0, 0.0, 0.0, 1.0],
-            border: [108.0, 80.0, 16.0, 16.0],
+            rect: [100.0, 72.0, 40.0, 40.0], radii: [4.0; 4],
+            fill: [0.0, 0.0, 0.0, 1.0], border: [108.0, 80.0, 16.0, 16.0],
             params: [placed.page as f32, KIND_IMAGE, 4.0, 2.0],
-            uv: placed.rect.map(|v| v as f32),
-            clip: NO_CLIP,
-            fade: [0; 4],
+            uv: placed.rect.map(|v| v as f32), clip: NO_CLIP, fade: [0; 4],
         },
         Instance {
-            rect: [148.0, 72.0, 32.0, 32.0],
-            radii: [0.0; 4],
-            fill: [0.0, 0.0, 0.0, 1.0],
-            border: [123.0, 456.0, 0.0, 0.0],
-            params: [0.0, KIND_EFFECT, 0.0, 2.0],
-            uv: [1.0, 2.0, 3.0, 4.0],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [148.0, 72.0, 32.0, 32.0], radii: [0.0; 4],
+            fill: [0.0, 0.0, 0.0, 1.0], border: [123.0, 456.0, 0.0, 0.0],
+            params: [0.0, KIND_EFFECT, 0.0, 2.0], uv: [1.0, 2.0, 3.0, 4.0], clip: NO_CLIP, fade: [0; 4],
         },
         // Non-rasterized BackdropBlur placeholder (size 0 in uber shader when drawn directly) is
         // exercised by `every_kind_declares_opacity_fields_and_end_layer_preserves_non_colour_payloads`.
         Instance {
-            rect: [0.0; 4],
-            radii: [0.0; 4],
-            fill: [0.0, 0.0, 0.0, 0.0],
-            border: [0.0; 4],
-            params: [0.0, KIND_BACKDROP_BLUR, 0.0, 1.0],
-            uv: [0.0; 4],
-            clip: NO_CLIP,
-            fade: [0; 4],
+            rect: [0.0; 4], radii: [0.0; 4],
+            fill: [0.0, 0.0, 0.0, 0.0], border: [0.0; 4],
+            params: [0.0, KIND_BACKDROP_BLUR, 0.0, 1.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4],
         },
     ];
 

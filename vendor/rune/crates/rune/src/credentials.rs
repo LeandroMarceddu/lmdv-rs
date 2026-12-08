@@ -115,14 +115,10 @@ impl Credential {
     }
 
     /// The account name it was written with.
-    pub fn account(&self) -> &str {
-        &self.account
-    }
+    pub fn account(&self) -> &str { &self.account }
 
     /// The secret's bytes.
-    pub fn secret(&self) -> &[u8] {
-        &self.secret
-    }
+    pub fn secret(&self) -> &[u8] { &self.secret }
 }
 
 impl fmt::Debug for Credential {
@@ -158,22 +154,16 @@ impl Credentials {
     /// The platform's credential store; for headless work (see the [module docs](self)) and under
     /// `RUNE_CREDENTIALS=memory`, one in-memory store shared by the process.
     pub fn system() -> Self {
-        if !headless() {
-            return Self { store: Store::System };
-        }
+        if !headless() { return Self { store: Store::System } }
         static SHARED: OnceLock<Memory> = OnceLock::new();
         Self { store: Store::Memory(SHARED.get_or_init(Memory::default).clone()) }
     }
 
     /// A store that lives only as long as this value and its clones, for tests.
-    pub fn memory() -> Self {
-        Self { store: Store::Memory(Memory::default()) }
-    }
+    pub fn memory() -> Self { Self { store: Store::Memory(Memory::default()) } }
 
     /// Whether this store outlives the process: false for in-memory stores.
-    pub fn is_persistent(&self) -> bool {
-        matches!(self.store, Store::System)
-    }
+    pub fn is_persistent(&self) -> bool { matches!(self.store, Store::System) }
 
     /// Stores `secret` for `service` under `account`, replacing what `service` held; a failed write
     /// leaves it as it was. Blocks; call it off the UI thread.
@@ -188,9 +178,7 @@ impl Credentials {
     /// [`CredentialError::Failed`] and changes nothing; [`delete`](Self::delete) clears them.
     pub fn write(&self, service: &str, account: &str, secret: &[u8]) -> Result<(), CredentialError> {
         check(service)?;
-        if account.contains('\0') {
-            return Err(CredentialError::Invalid);
-        }
+        if account.contains('\0') { return Err(CredentialError::Invalid) }
         match &self.store {
             Store::Memory(map) => {
                 lock(map).insert(service.to_owned(), Credential::new(account.to_owned(), secret.to_vec()));
@@ -229,26 +217,64 @@ static HEADLESS_RUNTIME: AtomicBool = AtomicBool::new(false);
 // Per test thread, so tests that start headless runs don't change what other tests see.
 #[cfg(test)]
 thread_local!(static HEADLESS_RUNTIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+// Thread-local scope for fallible `try_run*` headless runs across all builds (including
+// integration tests and downstream `cargo test`, where `cfg!(test)` inside `rune` is false).
+thread_local!(static SCOPED_HEADLESS_RUNTIME: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) });
+
+/// Scopes headless runtime and headless audio flags to the current thread, restoring both on drop
+/// (including during unwind) without latching the process-wide atomics.
+#[cfg_attr(any(target_arch = "wasm32", not(any(feature = "tooling", debug_assertions))), allow(dead_code))]
+#[must_use = "hold the guard for the duration of the scoped headless run"]
+pub(crate) struct HeadlessRuntimeGuard {
+    prev_runtime: Option<bool>,
+    prev_audio: Option<bool>,
+}
+
+#[cfg_attr(any(target_arch = "wasm32", not(any(feature = "tooling", debug_assertions))), allow(dead_code))]
+impl HeadlessRuntimeGuard {
+    pub(crate) fn enter() -> Self {
+        let prev_runtime = SCOPED_HEADLESS_RUNTIME.with(|slot| slot.replace(Some(true)));
+        let prev_audio = crate::audio::swap_headless_audio_for_thread(Some(true));
+        Self { prev_runtime, prev_audio }
+    }
+}
+
+impl Drop for HeadlessRuntimeGuard {
+    fn drop(&mut self) {
+        crate::audio::set_headless_audio_for_thread(self.prev_audio);
+        SCOPED_HEADLESS_RUNTIME.with(|slot| slot.set(self.prev_runtime));
+    }
+}
 
 /// Called by Rune's headless entry points (a scripted or snapshot run, the HTML export,
 /// `App::headless_runtime`) before the app's state is made: from then on
 /// [`Credentials::system`] is the in-memory store. Never called for a window, an overlay or an
 /// app's own `Runtime::new`.
 pub(crate) fn note_headless_runtime() {
+    if SCOPED_HEADLESS_RUNTIME.with(std::cell::Cell::get) == Some(true) {
+        return;
+    }
     #[cfg(not(test))]
-    HEADLESS_RUNTIME.store(true, Ordering::Relaxed);
+    {
+        HEADLESS_RUNTIME.store(true, Ordering::Relaxed);
+        crate::audio::set_headless_audio(true);
+    }
     #[cfg(test)]
-    HEADLESS_RUNTIME.with(|h| h.set(true));
+    {
+        HEADLESS_RUNTIME.with(|h| h.set(true));
+        crate::audio::set_headless_audio_for_thread(Some(true));
+    }
 }
 
-/// Whether [`note_headless_runtime`] ran (in tests, on this thread).
-#[cfg(not(test))]
+/// Whether [`note_headless_runtime`] ran (or a scoped headless run is active on this thread).
 pub(crate) fn headless_runtime_noted() -> bool {
-    HEADLESS_RUNTIME.load(Ordering::Relaxed)
-}
-#[cfg(test)]
-pub(crate) fn headless_runtime_noted() -> bool {
-    HEADLESS_RUNTIME.with(std::cell::Cell::get)
+    if let Some(scoped) = SCOPED_HEADLESS_RUNTIME.with(std::cell::Cell::get) {
+        return scoped;
+    }
+    #[cfg(not(test))]
+    { HEADLESS_RUNTIME.load(Ordering::Relaxed) }
+    #[cfg(test)]
+    { HEADLESS_RUNTIME.with(std::cell::Cell::get) }
 }
 
 fn headless() -> bool {
@@ -260,12 +286,8 @@ fn headless() -> bool {
 }
 
 fn check(service: &str) -> Result<(), CredentialError> {
-    if service.is_empty() {
-        return Err(CredentialError::Empty);
-    }
-    if service.contains('\0') {
-        return Err(CredentialError::Invalid);
-    }
+    if service.is_empty() { return Err(CredentialError::Empty) }
+    if service.contains('\0') { return Err(CredentialError::Invalid) }
     Ok(())
 }
 
@@ -284,13 +306,7 @@ use windows as system;
 mod system {
     use super::{Credential, CredentialError};
 
-    pub(super) fn write(_: &str, _: &str, _: &[u8]) -> Result<(), CredentialError> {
-        Err(CredentialError::Unsupported)
-    }
-    pub(super) fn read(_: &str) -> Result<Option<Credential>, CredentialError> {
-        Err(CredentialError::Unsupported)
-    }
-    pub(super) fn delete(_: &str) -> Result<(), CredentialError> {
-        Err(CredentialError::Unsupported)
-    }
+    pub(super) fn write(_: &str, _: &str, _: &[u8]) -> Result<(), CredentialError> { Err(CredentialError::Unsupported) }
+    pub(super) fn read(_: &str) -> Result<Option<Credential>, CredentialError> { Err(CredentialError::Unsupported) }
+    pub(super) fn delete(_: &str) -> Result<(), CredentialError> { Err(CredentialError::Unsupported) }
 }

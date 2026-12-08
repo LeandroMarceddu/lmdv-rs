@@ -1,7 +1,7 @@
 use super::*;
-use rune::accesskit::Role;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use rune::accesskit::{Action, ActionData};
+use rune::accesskit::Role;
 use std::sync::Arc;
 
 fn test_viewer(clip: Player) -> Viewer {
@@ -32,12 +32,7 @@ fn scrub_bar_exposes_slider_a11y_and_seeks_on_drag_and_a11y_action() {
     rt.frame(0.0);
 
     let tree = rt.accessibility_tree();
-    let slider = tree
-        .nodes
-        .iter()
-        .find(|(_, n)| n.role() == Role::Slider)
-        .map(|(_, n)| n)
-        .expect("scrub slider in accessibility tree");
+    let slider = tree.nodes.iter().find(|(_, n)| n.role() == Role::Slider).map(|(_, n)| n).expect("scrub slider in accessibility tree");
     assert_eq!(slider.label(), Some("Playback position"));
     assert!(slider.numeric_value().is_some());
     let bounds = slider.bounds().expect("scrub slider bounds");
@@ -77,8 +72,7 @@ fn frame_step_buttons_keys_and_readout_work_and_stay_accessible() {
     rt.frame(0.0);
 
     let tree = rt.accessibility_tree();
-    let labels: Vec<_> =
-        tree.nodes.iter().filter(|(_, n)| n.role() == Role::Button).filter_map(|(_, n)| n.label()).collect();
+    let labels: Vec<_> = tree.nodes.iter().filter(|(_, n)| n.role() == Role::Button).filter_map(|(_, n)| n.label()).collect();
     assert!(labels.contains(&"Previous frame"), "missing Previous frame button: {labels:?}");
     assert!(labels.contains(&"Next frame"), "missing Next frame button: {labels:?}");
 
@@ -176,11 +170,9 @@ fn filmstrip_exposes_accessible_tiles_hover_preview_and_click_to_seek() {
         let tree = rt.accessibility_tree();
         let has_group = tree.nodes.iter().any(|(_, n)| n.role() == Role::Group && n.label() == Some("Video filmstrip"));
         assert!(has_group, "filmstrip group present in accessibility tree");
-        let seek_buttons = tree
-            .nodes
-            .iter()
-            .filter(|(_, n)| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Seek to ")))
-            .count();
+        let seek_buttons = tree.nodes.iter().filter(|(_, n)| {
+            n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("Seek to "))
+        }).count();
         assert_eq!(seek_buttons, FILMSTRIP_COUNT);
 
         // Hovering the scrub bar shows the thumbnail preview.
@@ -190,8 +182,7 @@ fn filmstrip_exposes_accessible_tiles_hover_preview_and_click_to_seek() {
         rt.frame(0.0);
         assert!(rt.state.hover_thumb.is_some());
         let tree = rt.accessibility_tree();
-        let has_preview =
-            tree.nodes.iter().any(|(_, n)| n.role() == Role::Group && n.label() == Some("Thumbnail preview"));
+        let has_preview = tree.nodes.iter().any(|(_, n)| n.role() == Role::Group && n.label() == Some("Thumbnail preview"));
         assert!(has_preview, "hover thumbnail preview appears in accessibility tree");
 
         // Clicking a filmstrip tile seeks the clip.

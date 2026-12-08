@@ -46,7 +46,11 @@ impl State {
                 footer: format!("layer-{} · scale-settle 100ms · 120 Hz", (i % 4) + 1),
             })
             .collect();
-        State { zoom: Live::new(1.0), font_scale: 1.0, cards }
+        State {
+            zoom: Live::new(1.0),
+            font_scale: 1.0,
+            cards,
+        }
     }
 }
 
@@ -93,7 +97,12 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         .h_full()
         .fill(BG)
         .padding(32.0)
-        .child(el().key("canvas").size(1200.0, 740.0).live_scale(&s.zoom).child(grid))
+        .child(
+            el().key("canvas")
+                .size(1200.0, 740.0)
+                .live_scale(&s.zoom)
+                .child(grid),
+        )
 }
 
 fn percentile(v: &mut [f64], p: f64) -> f64 {
@@ -183,7 +192,11 @@ fn run_case(gpu: &Gpu, out: &Offscreen, case: &str) {
         assert!(glyphs >= 1000, "all glyphs present at scale 1 after 1,200-scale sweep (got {glyphs})");
     }
 
-    for (name, mut samples) in [("frame_ms", frame_ms), ("build_ms", build_ms), ("encode_ms", encode_ms)] {
+    for (name, mut samples) in [
+        ("frame_ms", frame_ms),
+        ("build_ms", build_ms),
+        ("encode_ms", encode_ms),
+    ] {
         let med = percentile(&mut samples, 0.50);
         let p95 = percentile(&mut samples, 0.95);
         println!("METRIC case={case} metric={name} median={med:.4} p95={p95:.4} n={FRAMES_10S}");

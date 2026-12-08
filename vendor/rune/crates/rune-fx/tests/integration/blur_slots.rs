@@ -33,7 +33,11 @@ fn make_striped_backdrop(gpu: &Gpu, w: u32, h: u32, cell: u32) -> (wgpu::Texture
             aspect: wgpu::TextureAspect::All,
         },
         &pixels,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(w * 4),
+            rows_per_image: Some(h),
+        },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     let view = tex.create_view(&Default::default());
@@ -41,19 +45,19 @@ fn make_striped_backdrop(gpu: &Gpu, w: u32, h: u32, cell: u32) -> (wgpu::Texture
 }
 
 fn lens(x: f32, y: f32, w: f32, h: f32, frost: f32) -> FxLayer {
-    Fx::lens(LensParams { frost, depth: 0.0, magnification: 1.0, shadow: 0.0, rim: 0.0, ..Default::default() })
-        .on(Shape::rounded(x, y, w, h, 8.0))
-        .at(1.0)
+    Fx::lens(LensParams {
+        frost,
+        depth: 0.0,
+        magnification: 1.0,
+        shadow: 0.0,
+        rim: 0.0,
+        ..Default::default()
+    })
+    .on(Shape::rounded(x, y, w, h, 8.0))
+    .at(1.0)
 }
 
-fn render_lenses(
-    gpu: &Gpu,
-    fx: &mut FxRenderer,
-    w: u32,
-    h: u32,
-    bd: &wgpu::TextureView,
-    layers: &[FxLayer],
-) -> (Vec<bool>, Vec<u8>) {
+fn render_lenses(gpu: &Gpu, fx: &mut FxRenderer, w: u32, h: u32, bd: &wgpu::TextureView, layers: &[FxLayer]) -> (Vec<bool>, Vec<u8>) {
     let target = Offscreen::with_format(&gpu.device, w, h, FORMAT);
     let stats = fx.prepare(
         &gpu.device,
@@ -112,12 +116,18 @@ fn twelve_frosted_lenses_all_blur_their_backdrop() {
         }
     }
     let (blurred_fwd, img_fwd) = render_lenses(&gpu, &mut fx, w, h, &bd, &forward);
-    assert!(blurred_fwd.iter().all(|&ok| ok), "all 12 frosted lenses must build their blur pyramid: {blurred_fwd:?}");
+    assert!(
+        blurred_fwd.iter().all(|&ok| ok),
+        "all 12 frosted lenses must build their blur pyramid: {blurred_fwd:?}"
+    );
 
     // 8 px right of each cell's cyan/dark step edge: the pyramid frosts bright cyan deeply into
     // the dark half, evenly across all 12 lenses.
     let first = px(&img_fwd, w, cell + 40, cell + 32);
-    assert!(first[1] > 80 && first[2] > 90, "lens 0 blurs cyan into the dark half: {first:?}");
+    assert!(
+        first[1] > 80 && first[2] > 90,
+        "lens 0 blurs cyan into the dark half: {first:?}"
+    );
     for idx in 1..forward.len() {
         let col = idx as u32 % cols + 1;
         let row = idx as u32 / cols + 1;
@@ -149,30 +159,10 @@ fn twenty_four_mixed_sigma_lenses_and_fluted_glass_all_blur() {
     // 24 distinct frost values across Lens and FlutedGlass, including exact mip levels
     // (blur_px = 4, 8, 16 -> frac = 1.0) and a tiny frost (frac = 0.0).
     let frosts: [f32; 24] = [
-        0.05,
-        4.0 / 18.0,
-        0.28,
-        0.33,
-        0.39,
-        8.0 / 18.0,
-        0.48,
-        0.52,
-        0.56,
-        0.60,
-        0.64,
-        0.68,
-        0.72,
-        0.76,
-        0.80,
-        0.84,
-        16.0 / 18.0,
-        0.91,
-        0.93,
-        0.95,
-        0.97,
-        0.98,
-        0.99,
-        1.0,
+        0.05, 4.0 / 18.0, 0.28, 0.33, 0.39, 8.0 / 18.0,
+        0.48, 0.52, 0.56, 0.60, 0.64, 0.68,
+        0.72, 0.76, 0.80, 0.84, 16.0 / 18.0, 0.91,
+        0.93, 0.95, 0.97, 0.98, 0.99, 1.0,
     ];
     let layers: Vec<FxLayer> = frosts
         .iter()
@@ -198,10 +188,16 @@ fn twenty_four_mixed_sigma_lenses_and_fluted_glass_all_blur() {
         .collect();
 
     let (blurred, img) = render_lenses(&gpu, &mut fx, w, h, &bd, &layers);
-    assert!(blurred.iter().all(|&ok| ok), "all 24 mixed-sigma layers must blur: {blurred:?}");
+    assert!(
+        blurred.iter().all(|&ok| ok),
+        "all 24 mixed-sigma layers must blur: {blurred:?}"
+    );
     // The last layer (index 23, frost = 1.0) blurs cyan deeply into its dark half.
     let last = px(&img, w, 5 * cell + 40, 3 * cell + 32);
-    assert!(last[1] > 80 && last[2] > 90, "24th mixed-sigma lens blurs its backdrop: {last:?}");
+    assert!(
+        last[1] > 80 && last[2] > 90,
+        "24th mixed-sigma lens blurs its backdrop: {last:?}"
+    );
 }
 
 #[test]
@@ -212,7 +208,9 @@ fn repeated_and_exact_mip_weights_exceed_256_lenses_without_fallback() {
     let mut fx = FxRenderer::new(&gpu.device, FORMAT, FxOptions::default());
 
     let palette = [1.0, 0.6, 0.85, 8.0 / 18.0, 16.0 / 18.0];
-    let layers: Vec<FxLayer> = (0..300).map(|i| lens(8.0, 8.0, 48.0, 48.0, palette[i % palette.len()])).collect();
+    let layers: Vec<FxLayer> = (0..300)
+        .map(|i| lens(8.0, 8.0, 48.0, 48.0, palette[i % palette.len()]))
+        .collect();
     fx.prepare(
         &gpu.device,
         &gpu.queue,
@@ -252,25 +250,32 @@ fn distinct_weights_past_blur_slots_fall_back_gracefully_and_reset_next_frame() 
     for frame_idx in 0..2 {
         let (blurred, img) = render_lenses(&gpu, &mut fx, w, h, &bd, &layers);
         let ok_count = blurred.iter().filter(|&&b| b).count();
-        assert_eq!(ok_count, 255, "frame {frame_idx}: first 255 distinct fractional weights fit slots 1..=255");
+        assert_eq!(
+            ok_count, 255,
+            "frame {frame_idx}: first 255 distinct fractional weights fit slots 1..=255"
+        );
         assert!(blurred[..255].iter().all(|&b| b));
-        assert!(blurred[255..].iter().all(|&b| !b), "frame {frame_idx}: layers past BLUR_SLOTS fall back cleanly");
+        assert!(
+            blurred[255..].iter().all(|&b| !b),
+            "frame {frame_idx}: layers past BLUR_SLOTS fall back cleanly"
+        );
         // The last layer still rendered via the 8-tap fallback without panicking or blanking.
         let center = px(&img, w, 32, 32);
-        assert!(center.iter().any(|&c| c > 20), "frame {frame_idx}: fallback layer still renders backdrop: {center:?}");
+        assert!(
+            center.iter().any(|&c| c > 20),
+            "frame {frame_idx}: fallback layer still renders backdrop: {center:?}"
+        );
     }
 }
 
 #[test]
 fn twelve_frosted_lenses_through_draw_with_backdrop() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
+    use std::sync::{Arc, Mutex};
     use rune::color::hex;
     use rune::compose::{Compositor, Frame};
     use rune::render::{EffectPhase, EffectSite, KIND_EFFECT};
     use rune::{App, AppSpec, Cx, El, effect, el};
-    use std::sync::{Arc, Mutex};
 
     struct TwelveLenses {
         fx: Option<FxRenderer>,
@@ -280,13 +285,14 @@ fn twelve_frosted_lenses_through_draw_with_backdrop() {
     impl Compositor<()> for TwelveLenses {
         fn render(&mut self, f: &mut Frame<'_, ()>) {
             let (device, queue, size) = (f.device, f.queue, f.size);
-            let slots: Vec<(u32, rune::render::Instance)> =
-                f.rt.instances
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, i)| i.params[1] == KIND_EFFECT)
-                    .map(|(n, i)| (n as u32, *i))
-                    .collect();
+            let slots: Vec<(u32, rune::render::Instance)> = f
+                .rt
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.params[1] == KIND_EFFECT)
+                .map(|(n, i)| (n as u32, *i))
+                .collect();
             let layers: Vec<FxLayer> = slots
                 .iter()
                 .map(|(_, i)| {
@@ -297,8 +303,7 @@ fn twelve_frosted_lenses_through_draw_with_backdrop() {
                 .collect();
             let fx = self.fx.get_or_insert_with(|| FxRenderer::new(device, f.format, FxOptions::default()));
             fx.set_srgb_blend(f.srgb_blend());
-            let placements: Vec<_> =
-                slots.iter().map(|(_, i)| FxSlot::default().scale(i.params[3]).clip(i.clip, i.fade)).collect();
+            let placements: Vec<_> = slots.iter().map(|(_, i)| FxSlot::default().scale(i.params[3]).clip(i.clip, i.fade)).collect();
             fx.prepare_with_slots(
                 device,
                 queue,
@@ -331,7 +336,11 @@ fn twelve_frosted_lenses_through_draw_with_backdrop() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let mut root = el().size(W, H).fill(hex("#141414").unwrap());
         for col in 0..(COLS + 2) {
-            root = root.child(el().absolute(col as f32 * CELL, 0.0).size(CELL * 0.5, H).fill(hex("#00e5ff").unwrap()));
+            root = root.child(
+                el().absolute(col as f32 * CELL, 0.0)
+                    .size(CELL * 0.5, H)
+                    .fill(hex("#00e5ff").unwrap()),
+            );
         }
         let mut mark = 1u32;
         for row in 0..ROWS {
@@ -357,8 +366,7 @@ fn twelve_frosted_lenses_through_draw_with_backdrop() {
         .args(["--snap".to_string(), path.to_str().unwrap().to_string(), "--scale".to_string(), "1".to_string()])
         .try_run()
         .unwrap();
-    let mut reader =
-        png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info().unwrap();
+    let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info().unwrap();
     let mut buf = vec![0u8; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut buf).unwrap();
     buf.truncate(info.buffer_size());

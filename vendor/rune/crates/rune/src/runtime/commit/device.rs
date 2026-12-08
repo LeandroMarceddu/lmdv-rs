@@ -16,10 +16,5 @@ pub(super) fn disc(style: &mut CompactStyle, [ascent, descent, line]: [f32; 3], 
     let end = two_thirds + 7.0 - diameter;
     style.set_width(length(diameter / scale));
     style.set_height(length(diameter / scale));
-    style.set_absolute_inset(Rect {
-        left: auto(),
-        right: length(end / scale),
-        top: length(top / scale),
-        bottom: auto(),
-    });
+    style.set_absolute_inset(Rect { left: auto(), right: length(end / scale), top: length(top / scale), bottom: auto() });
 }

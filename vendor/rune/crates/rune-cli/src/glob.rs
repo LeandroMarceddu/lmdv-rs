@@ -25,8 +25,16 @@ pub fn normalize_rel(path: &str) -> String {
 pub fn matches(path: &str, pattern: &str) -> bool {
     let norm_path = normalize_rel(path);
     let norm_pat = normalize_rel(pattern);
-    let path_segs: Vec<&str> = if norm_path.is_empty() { Vec::new() } else { norm_path.split('/').collect() };
-    let pat_segs: Vec<&str> = if norm_pat.is_empty() { Vec::new() } else { norm_pat.split('/').collect() };
+    let path_segs: Vec<&str> = if norm_path.is_empty() {
+        Vec::new()
+    } else {
+        norm_path.split('/').collect()
+    };
+    let pat_segs: Vec<&str> = if norm_pat.is_empty() {
+        Vec::new()
+    } else {
+        norm_pat.split('/').collect()
+    };
     match_segments(&path_segs, &pat_segs)
 }
 
@@ -96,7 +104,11 @@ fn match_class(ch: Option<char>, p: &[char]) -> Option<(bool, &[char])> {
     if p.len() < 3 || p[0] != '[' {
         return None;
     }
-    let (negated, mut idx) = if p[1] == '!' || p[1] == '^' { (true, 2) } else { (false, 1) };
+    let (negated, mut idx) = if p[1] == '!' || p[1] == '^' {
+        (true, 2)
+    } else {
+        (false, 1)
+    };
     let start = idx;
     let mut close = None;
     while idx < p.len() {

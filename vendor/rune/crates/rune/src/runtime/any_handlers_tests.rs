@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use super::*;
 use crate::{
-    Cx, El, Env, GesturePhase, Key, KeyEvent, Live, MagnifyEvent, Mods, PointerButton, ScrollSpec, TextEdit, TextStyle,
-    TouchPhase, WheelEvent, col, el, row, text, text_input,
+    Cx, El, Env, GesturePhase, Key, KeyEvent, Live, MagnifyEvent, Mods, PointerButton, ScrollSpec,
+    TextEdit, TextStyle, TouchPhase, WheelEvent, col, el, row, text, text_input,
 };
 
 #[derive(Default)]
@@ -199,14 +199,22 @@ fn on_layout_any_reports_initial_resize_zero_size_scale_and_live_only_skips_comm
             .w_full()
             .h_full()
             .padding(10.0)
-            .child(el().key("card").size(s.w, 40.0).on_layout_any(move |rect, tx| {
-                seen.borrow_mut().push((rect, tx.scale()));
-                tx.live_only();
-            }))
-            .child(el().key("empty").size(0.0, 0.0).on_layout_any(move |rect, tx| {
-                zero.borrow_mut().push(rect);
-                tx.live_only();
-            }))
+            .child(
+                el().key("card")
+                    .size(s.w, 40.0)
+                    .on_layout_any(move |rect, tx| {
+                        seen.borrow_mut().push((rect, tx.scale()));
+                        tx.live_only();
+                    }),
+            )
+            .child(
+                el().key("empty")
+                    .size(0.0, 0.0)
+                    .on_layout_any(move |rect, tx| {
+                        zero.borrow_mut().push(rect);
+                        tx.live_only();
+                    }),
+            )
     }
 
     let mut rt = Runtime::new(
@@ -259,9 +267,11 @@ fn on_layout_any_commits_when_not_live_only_and_records_debug_caller_site() {
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let c = s.calls.clone();
-        col().size(200.0, 100.0).child(el().key("box").size(80.0, 40.0).on_layout_any(move |_, _| {
-            *c.borrow_mut() += 1;
-        }))
+        col().size(200.0, 100.0).child(
+            el().key("box").size(80.0, 40.0).on_layout_any(move |_, _| {
+                *c.borrow_mut() += 1;
+            }),
+        )
     }
 
     let mut rt = Runtime::new(S { calls: calls_ref }, view, (200.0, 100.0), Env::new(true, 1.0));
@@ -296,21 +306,27 @@ fn on_visible_any_tracks_scroll_viewport_live_only_and_wake_after() {
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let l = s.log.clone();
-        col().size(300.0, 200.0).child(
-            col()
-                .key("scroller")
-                .size(300.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(el().size(300.0, 300.0))
-                .child(el().key("target").size(300.0, 100.0).on_visible_any(move |on, tx| {
-                    l.borrow_mut().push(on);
-                    if !on {
-                        tx.wake_after(Duration::from_millis(50));
-                    }
-                    tx.live_only();
-                }))
-                .child(el().size(300.0, 400.0)),
-        )
+        col()
+            .size(300.0, 200.0)
+            .child(
+                col()
+                    .key("scroller")
+                    .size(300.0, 200.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().size(300.0, 300.0))
+                    .child(
+                        el().key("target")
+                            .size(300.0, 100.0)
+                            .on_visible_any(move |on, tx| {
+                                l.borrow_mut().push(on);
+                                if !on {
+                                    tx.wake_after(Duration::from_millis(50));
+                                }
+                                tx.live_only();
+                            }),
+                    )
+                    .child(el().size(300.0, 400.0)),
+            )
     }
 
     let mut rt = Runtime::new(S { log: log_ref }, view, (300.0, 200.0), Env::new(true, 1.0));
@@ -420,13 +436,16 @@ fn on_key_any_preserves_nesting_click_focus_tx_took_text_field_and_modal_inert_g
             })
             .child(mid);
 
-        col().size(300.0, 200.0).child(outer).children(s.modal_open.then(|| {
-            col()
-                .key("dialog")
-                .size(200.0, 100.0)
-                .modal(false, |s: &mut S| s.modal_open = false)
-                .child(el().key("dialog-btn").size(80.0, 30.0).focusable(true))
-        }))
+        col()
+            .size(300.0, 200.0)
+            .child(outer)
+            .children(s.modal_open.then(|| {
+                col()
+                    .key("dialog")
+                    .size(200.0, 100.0)
+                    .modal(false, |s: &mut S| s.modal_open = false)
+                    .child(el().key("dialog-btn").size(80.0, 30.0).focusable(true))
+            }))
     }
 
     let mut rt = Runtime::new(
@@ -465,7 +484,10 @@ fn on_key_any_preserves_nesting_click_focus_tx_took_text_field_and_modal_inert_g
 
     // on_key_preview still runs before on_key_any.
     send_key(&mut rt, Key::Escape);
-    assert_eq!(*log.borrow(), vec!["inner Right", "mid Left", "outer Up #1", "preview Escape"]);
+    assert_eq!(
+        *log.borrow(),
+        vec!["inner Right", "mid Left", "outer Up #1", "preview Escape"]
+    );
     log.borrow_mut().clear();
 
     // Focused text field keeps its keys (ancestor on_key_any does not steal Left/Right).
@@ -508,7 +530,9 @@ fn on_key_any_preserves_nesting_click_focus_tx_took_text_field_and_modal_inert_g
 #[derive(Default)]
 struct SurfaceLog {
     presses: RefCell<Vec<(PointerButton, bool)>>,
+    #[allow(clippy::type_complexity)]
     wheels: RefCell<Vec<(f32, f32, f32, f32, bool)>>,
+    #[allow(clippy::type_complexity)]
     magnifies: RefCell<Vec<(f32, f32, f32, GesturePhase, bool)>>,
 }
 
@@ -530,23 +554,18 @@ fn reusable_surface(log: &Rc<SurfaceLog>, zoom: &Live<f32>) -> El {
             tx.live_only();
             true
         })
-        .child(el().key("close-btn").size(60.0, 32.0).label("Dismiss").on_press_tx_any(move |tx| {
-            l_press.presses.borrow_mut().push((tx.button(), tx.press_point().is_some()));
-            tx.live_only();
-        }))
+        .child(
+            el().key("close-btn").size(60.0, 32.0).label("Dismiss").on_press_tx_any(move |tx| {
+                l_press.presses.borrow_mut().push((tx.button(), tx.press_point().is_some()));
+                tx.live_only();
+            }),
+        )
 }
 
 #[test]
 fn single_component_with_press_wheel_magnify_any_mounts_under_distinct_hosts() {
-    struct HostA {
-        log: Rc<SurfaceLog>,
-        zoom: Live<f32>,
-    }
-    struct HostB {
-        log: Rc<SurfaceLog>,
-        zoom: Live<f32>,
-        _extra: String,
-    }
+    struct HostA { log: Rc<SurfaceLog>, zoom: Live<f32> }
+    struct HostB { log: Rc<SurfaceLog>, zoom: Live<f32>, _extra: String }
 
     fn exercise<S: 'static>(rt: &mut Runtime<S>, log: &Rc<SurfaceLog>, zoom: &Live<f32>) {
         rt.frame(0.0);
@@ -610,25 +629,21 @@ fn on_press_tx_any_preserves_button_role_keyboard_touch_live_only_and_guards() {
                 .disabled(s.disabled_btn)
                 .on_press_tx_any(move |tx| {
                     l1.borrow_mut().push(("dismiss", tx.press_point().is_some()));
-                    if live_only {
-                        tx.live_only();
-                    }
+                    if live_only { tx.live_only(); }
                 });
-            if s.inert_btn {
-                btn = btn.inert();
-            }
+            if s.inert_btn { btn = btn.inert(); }
             col()
                 .size(240.0, 160.0)
                 .child(btn)
-                .child(el().key("custom-role").size(80.0, 32.0).role("tab").label("Tab").on_press_tx_any(move |tx| {
-                    l2.borrow_mut().push(("tab", tx.press_point().is_some()));
-                    tx.live_only();
-                }))
-                .children(
-                    s.modal_open.then(|| {
-                        el().key("modal").absolute(0.0, 0.0).size(240.0, 160.0).modal(false, |_: &mut App| {})
+                .child(
+                    el().key("custom-role").size(80.0, 32.0).role("tab").label("Tab").on_press_tx_any(move |tx| {
+                        l2.borrow_mut().push(("tab", tx.press_point().is_some()));
+                        tx.live_only();
                     }),
                 )
+                .children(s.modal_open.then(|| {
+                    el().key("modal").absolute(0.0, 0.0).size(240.0, 160.0).modal(false, |_: &mut App| {})
+                }))
         },
         (240.0, 160.0),
         Env::new(true, 1.0),
@@ -686,10 +701,7 @@ fn on_press_tx_any_preserves_button_role_keyboard_touch_live_only_and_guards() {
     assert!(log.borrow().is_empty(), "modal blocks on_press_tx_any behind it");
 
     // Disabled blocks keyboard focus/activation; inert blocks pointer activation too.
-    rt.update(|s, _| {
-        s.modal_open = false;
-        s.disabled_btn = true;
-    });
+    rt.update(|s, _| { s.modal_open = false; s.disabled_btn = true; });
     rt.frame(1.0 / 60.0);
     send_key(&mut rt, Key::Tab);
     assert_ne!(focused_key(&rt).as_deref(), Some("dismiss"));
@@ -697,10 +709,7 @@ fn on_press_tx_any_preserves_button_role_keyboard_touch_live_only_and_guards() {
     send_key(&mut rt, Key::Enter);
     assert!(log.borrow().is_empty(), "disabled on_press_tx_any does not take focus or keyboard activation");
 
-    rt.update(|s, _| {
-        s.disabled_btn = false;
-        s.inert_btn = true;
-    });
+    rt.update(|s, _| { s.disabled_btn = false; s.inert_btn = true; });
     rt.frame(1.0 / 60.0);
     click(&mut rt, pt);
     assert!(log.borrow().is_empty(), "inert on_press_tx_any does not fire");
@@ -714,50 +723,45 @@ fn on_wheel_any_declines_to_native_scroll_and_momentum_or_consumes_and_bubbles()
         modal_open: bool,
         inert_strip: bool,
         outer_wheels: Vec<(f32, f32)>,
+        #[allow(clippy::type_complexity)]
         inner_log: Rc<RefCell<Vec<(f32, f32, f32, f32, bool, bool)>>>,
     }
 
     let inner_log = Rc::new(RefCell::new(Vec::new()));
-    let mut rt =
-        Runtime::new(
-            App {
-                consume: false,
-                outer_consume: false,
-                modal_open: false,
-                inert_strip: false,
-                outer_wheels: Vec::new(),
-                inner_log: inner_log.clone(),
-            },
-            |s, _| {
-                let (log, consume) = (s.inner_log.clone(), s.consume);
-                let mut strip = row()
-                    .key("strip")
-                    .size(200.0, 80.0)
-                    .scroll(ScrollSpec::default())
-                    .scroll_x()
-                    .on_wheel_any(move |ev, tx| {
-                        log.borrow_mut().push((ev.dx, ev.dy, ev.x, ev.y, ev.momentum, ev.touch));
-                        tx.live_only();
-                        consume
-                    })
-                    .child(el().key("wide").size(800.0, 80.0));
-                if s.inert_strip {
-                    strip = strip.inert();
-                }
-                el().key("outer")
-                    .size(300.0, 120.0)
-                    .on_wheel(|s: &mut App, ev, _| {
-                        s.outer_wheels.push((ev.dx, ev.dy));
-                        s.outer_consume
-                    })
-                    .child(strip)
-                    .children(s.modal_open.then(|| {
-                        el().key("modal").absolute(0.0, 0.0).size(300.0, 120.0).modal(false, |_: &mut App| {})
-                    }))
-            },
-            (300.0, 120.0),
-            Env::new(true, 1.0),
-        );
+    let mut rt = Runtime::new(
+        App {
+            consume: false,
+            outer_consume: false,
+            modal_open: false,
+            inert_strip: false,
+            outer_wheels: Vec::new(),
+            inner_log: inner_log.clone(),
+        },
+        |s, _| {
+            let (log, consume) = (s.inner_log.clone(), s.consume);
+            let mut strip = row()
+                .key("strip")
+                .size(200.0, 80.0)
+                .scroll(ScrollSpec::default())
+                .scroll_x()
+                .on_wheel_any(move |ev, tx| {
+                    log.borrow_mut().push((ev.dx, ev.dy, ev.x, ev.y, ev.momentum, ev.touch));
+                    tx.live_only();
+                    consume
+                })
+                .child(el().key("wide").size(800.0, 80.0));
+            if s.inert_strip { strip = strip.inert(); }
+            el().key("outer")
+                .size(300.0, 120.0)
+                .on_wheel(|s: &mut App, ev, _| { s.outer_wheels.push((ev.dx, ev.dy)); s.outer_consume })
+                .child(strip)
+                .children(s.modal_open.then(|| {
+                    el().key("modal").absolute(0.0, 0.0).size(300.0, 120.0).modal(false, |_: &mut App| {})
+                }))
+        },
+        (300.0, 120.0),
+        Env::new(true, 1.0),
+    );
     rt.check_live_only(false);
     rt.frame(0.0);
 
@@ -770,8 +774,12 @@ fn on_wheel_any_declines_to_native_scroll_and_momentum_or_consumes_and_bubbles()
     rt.frame(1.0 / 60.0);
     rt.wheel_event(WheelEvent::new(0.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Ended).precise(true));
     rt.frame(1.0 / 60.0);
-    rt.wheel_event(WheelEvent::new(-20.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Began).momentum(true).precise(true));
-    rt.wheel_event(WheelEvent::new(0.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Ended).momentum(true).precise(true));
+    rt.wheel_event(
+        WheelEvent::new(-20.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Began).momentum(true).precise(true),
+    );
+    rt.wheel_event(
+        WheelEvent::new(0.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Ended).momentum(true).precise(true),
+    );
     rt.frame(1.0 / 60.0);
 
     assert_eq!(inner_log.borrow().len(), 1, "once scroll owns the phased gesture, native scroll + momentum run");
@@ -784,10 +792,7 @@ fn on_wheel_any_declines_to_native_scroll_and_momentum_or_consumes_and_bubbles()
 
     // 1b. When inner declines after calling live_only and outer consumes, Tx::took clears live_only
     //     so outer commits. Advance past the momentum window first so this starts a fresh gesture.
-    rt.update(|s, _| {
-        s.outer_consume = true;
-        s.outer_wheels.clear();
-    });
+    rt.update(|s, _| { s.outer_consume = true; s.outer_wheels.clear(); });
     rt.frame(0.5);
     let commits_before = rt.stats.commits;
     rt.wheel_event(WheelEvent::new(-10.0, 0.0).at(50.0, 40.0).phase(GesturePhase::Began).precise(true));
@@ -798,10 +803,7 @@ fn on_wheel_any_declines_to_native_scroll_and_momentum_or_consumes_and_bubbles()
 
     // 2. Consuming on_wheel_any stops bubbling, skips native scroll, respects live_only, and locks
     //    the phased gesture owner even when the pointer drifts outside.
-    rt.update(|s, _| {
-        s.consume = true;
-        s.outer_wheels.clear();
-    });
+    rt.update(|s, _| { s.consume = true; s.outer_wheels.clear(); });
     rt.frame(0.5);
     inner_log.borrow_mut().clear();
 
@@ -840,10 +842,7 @@ fn on_wheel_any_declines_to_native_scroll_and_momentum_or_consumes_and_bubbles()
     rt.frame(1.0 / 60.0);
     assert!(inner_log.borrow().is_empty(), "modal blocks on_wheel_any behind it");
 
-    rt.update(|s, _| {
-        s.modal_open = false;
-        s.inert_strip = true;
-    });
+    rt.update(|s, _| { s.modal_open = false; s.inert_strip = true; });
     rt.frame(1.0 / 60.0);
     rt.wheel_event(WheelEvent::new(-12.0, 0.0).at(50.0, 40.0));
     rt.frame(1.0 / 60.0);
@@ -857,47 +856,45 @@ fn on_magnify_any_consumes_pinch_ctrl_wheel_and_touch_pinch_or_bubbles() {
         modal_open: bool,
         inert_canvas: bool,
         outer_magnifies: Vec<(f32, bool)>,
+        #[allow(clippy::type_complexity)]
         inner_log: Rc<RefCell<Vec<(f32, f32, f32, GesturePhase, bool)>>>,
         zoom: Live<f32>,
     }
 
     let (inner_log, zoom) = (Rc::new(RefCell::new(Vec::new())), Live::new(1.0_f32));
-    let mut rt =
-        Runtime::new(
-            App {
-                consume: true,
-                modal_open: false,
-                inert_canvas: false,
-                outer_magnifies: Vec::new(),
-                inner_log: inner_log.clone(),
-                zoom: zoom.clone(),
-            },
-            |s, _| {
-                let (log, z, consume) = (s.inner_log.clone(), s.zoom.clone(), s.consume);
-                let mut canvas =
-                    el().key("canvas").absolute(40.0, 20.0).size(160.0, 140.0).on_magnify_any(move |ev, tx| {
-                        log.borrow_mut().push((ev.delta, ev.x, ev.y, ev.phase, ev.wheel));
-                        z.set(z.get() * (1.0 + ev.delta));
-                        tx.live_only();
-                        consume
-                    });
-                if s.inert_canvas {
-                    canvas = canvas.inert();
-                }
-                el().key("outer")
-                    .size(300.0, 200.0)
-                    .on_magnify(|s: &mut App, ev, _| {
-                        s.outer_magnifies.push((ev.delta, ev.wheel));
-                        true
-                    })
-                    .child(canvas)
-                    .children(s.modal_open.then(|| {
-                        el().key("modal").absolute(0.0, 0.0).size(300.0, 200.0).modal(false, |_: &mut App| {})
-                    }))
-            },
-            (300.0, 200.0),
-            Env::new(true, 1.0),
-        );
+    let mut rt = Runtime::new(
+        App {
+            consume: true,
+            modal_open: false,
+            inert_canvas: false,
+            outer_magnifies: Vec::new(),
+            inner_log: inner_log.clone(),
+            zoom: zoom.clone(),
+        },
+        |s, _| {
+            let (log, z, consume) = (s.inner_log.clone(), s.zoom.clone(), s.consume);
+            let mut canvas = el()
+                .key("canvas")
+                .absolute(40.0, 20.0)
+                .size(160.0, 140.0)
+                .on_magnify_any(move |ev, tx| {
+                    log.borrow_mut().push((ev.delta, ev.x, ev.y, ev.phase, ev.wheel));
+                    z.set(z.get() * (1.0 + ev.delta));
+                    tx.live_only();
+                    consume
+                });
+            if s.inert_canvas { canvas = canvas.inert(); }
+            el().key("outer")
+                .size(300.0, 200.0)
+                .on_magnify(|s: &mut App, ev, _| { s.outer_magnifies.push((ev.delta, ev.wheel)); true })
+                .child(canvas)
+                .children(s.modal_open.then(|| {
+                    el().key("modal").absolute(0.0, 0.0).size(300.0, 200.0).modal(false, |_: &mut App| {})
+                }))
+        },
+        (300.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.check_live_only(false);
     rt.frame(0.0);
 
@@ -949,20 +946,14 @@ fn on_magnify_any_consumes_pinch_ctrl_wheel_and_touch_pinch_or_bubbles() {
     assert_eq!(rt.state.outer_magnifies, vec![(0.15, false)]);
 
     // 5. Modal and inert guards block on_magnify_any.
-    rt.update(|s, _| {
-        s.consume = true;
-        s.modal_open = true;
-    });
+    rt.update(|s, _| { s.consume = true; s.modal_open = true; });
     rt.frame(1.0 / 60.0);
     inner_log.borrow_mut().clear();
     rt.magnify_event(MagnifyEvent::new(0.2).at(100.0, 70.0).phase(GesturePhase::Began));
     rt.frame(1.0 / 60.0);
     assert!(inner_log.borrow().is_empty(), "modal blocks on_magnify_any behind it");
 
-    rt.update(|s, _| {
-        s.modal_open = false;
-        s.inert_canvas = true;
-    });
+    rt.update(|s, _| { s.modal_open = false; s.inert_canvas = true; });
     rt.frame(1.0 / 60.0);
     rt.magnify_event(MagnifyEvent::new(0.2).at(100.0, 70.0).phase(GesturePhase::Began));
     rt.frame(1.0 / 60.0);

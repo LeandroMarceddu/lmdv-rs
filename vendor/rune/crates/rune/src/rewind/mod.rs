@@ -56,9 +56,7 @@ pub struct Rewind {
 }
 
 impl Default for Rewind {
-    fn default() -> Self {
-        Self::new()
-    }
+    fn default() -> Self { Self::new() }
 }
 
 impl std::fmt::Debug for Rewind {
@@ -97,25 +95,17 @@ impl Rewind {
         self.lock().paused = false;
     }
 
-    pub fn is_paused(&self) -> bool {
-        self.lock().paused
-    }
+    pub fn is_paused(&self) -> bool { self.lock().paused }
 
     /// Frames held.
-    pub fn frames(&self) -> usize {
-        self.lock().frames.len()
-    }
+    pub fn frames(&self) -> usize { self.lock().frames.len() }
 
     /// Bytes the recording holds, roughly.
-    pub fn bytes(&self) -> usize {
-        self.lock().bytes()
-    }
+    pub fn bytes(&self) -> usize { self.lock().bytes() }
 
     /// A window at rest (`window::rest`): what the recording no longer refers to goes.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn rest(&self) {
-        self.lock().rest();
-    }
+    pub(crate) fn rest(&self) { self.lock().rest(); }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, tape::Tape> {
         self.tape.lock().unwrap_or_else(PoisonError::into_inner)

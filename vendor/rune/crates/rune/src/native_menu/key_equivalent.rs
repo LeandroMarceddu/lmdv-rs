@@ -27,34 +27,19 @@ impl KeyEquivalent {
     pub(crate) fn new(shortcut: &Shortcut) -> Self {
         use PhysicalKeyCode::*;
         let scalar = match shortcut.physical_key() {
-            Escape => 0x1b,
-            Enter => 0x0d,
-            Tab => 9,
-            Backspace => 8,
-            Space => 32,
-            ArrowUp => 0xf700,
-            ArrowDown => 0xf701,
-            ArrowLeft => 0xf702,
-            ArrowRight => 0xf703,
-            Insert => 0xf727,
-            Delete => 0xf728,
-            Home => 0xf729,
-            End => 0xf72b,
-            PageUp => 0xf72c,
-            PageDown => 0xf72d,
+            Escape => 0x1b, Enter => 0x0d, Tab => 9, Backspace => 8, Space => 32,
+            ArrowUp => 0xf700, ArrowDown => 0xf701, ArrowLeft => 0xf702, ArrowRight => 0xf703,
+            Insert => 0xf727, Delete => 0xf728, Home => 0xf729, End => 0xf72b, PageUp => 0xf72c, PageDown => 0xf72d,
             PrintScreen => 0xf72e,
             key if (F1..=F24).contains(&key) => 0xf704 + key as u32 - F1 as u32,
             _ => 0,
         };
         // A letter, digit or symbol: its menu keycap ("B", "="), lowercased.
-        let key = char::from_u32(scalar)
-            .filter(|_| scalar != 0)
-            .map_or_else(|| shortcut.menu_keycaps().pop().unwrap_or_default().to_lowercase(), String::from);
+        let key = char::from_u32(scalar).filter(|_| scalar != 0).map_or_else(
+            || shortcut.menu_keycaps().pop().unwrap_or_default().to_lowercase(), String::from);
         let mods = shortcut.modifiers();
         let mask = [(mods.ctrl, CONTROL), (mods.alt, OPTION), (mods.shift, SHIFT), (mods.logo, COMMAND)]
-            .into_iter()
-            .filter(|(on, _)| *on)
-            .fold(0, |mask, (_, bit)| mask | bit);
+            .into_iter().filter(|(on, _)| *on).fold(0, |mask, (_, bit)| mask | bit);
         Self { key, mask }
     }
 }

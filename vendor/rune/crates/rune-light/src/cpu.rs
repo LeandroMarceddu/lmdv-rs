@@ -18,8 +18,7 @@ fn sd_continuous(p: [f32; 2], half: [f32; 2], r: f32) -> f32 {
     }
     let u = v[1].atan2(v[0]) * (4.0 / std::f32::consts::PI) - 1.0;
     let u2 = u * u;
-    (v[0] * v[0] + v[1] * v[1]).sqrt()
-        - e * (1.146_022_95 + u2 * (-0.375_731_61 + u2 * (0.307_966_09 - 0.077_243_54 * u2)))
+    (v[0] * v[0] + v[1] * v[1]).sqrt() - e * (1.146_022_9 + u2 * (-0.375_731_61 + u2 * (0.307_966_09 - 0.077_243_54 * u2)))
 }
 
 fn sd_rrect(p: [f32; 2], half: [f32; 2], radii: [f32; 4]) -> f32 {
@@ -135,8 +134,7 @@ pub fn ground_truth(prims: &[Prim], light: &Light, p: [f32; 3], n: u32) -> f32 {
     let wl = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
     let w = [w[0] / wl, w[1] / wl, w[2] / wl];
     let up = if w[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
-    let cross =
-        |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     let u = cross(w, up);
     let ul = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
     let u = [u[0] / ul, u[1] / ul, u[2] / ul];

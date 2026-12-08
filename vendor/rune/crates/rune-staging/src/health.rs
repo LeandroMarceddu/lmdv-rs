@@ -11,8 +11,7 @@ pub fn removed(device: &wgpu::Device) -> bool {
     #[cfg(target_os = "windows")]
     {
         // SAFETY: the device's D3D12 interface, asked whether it was removed.
-        unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
-            .is_some_and(|d| unsafe { d.raw_device().GetDeviceRemovedReason() }.is_err())
+        unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }.is_some_and(|d| unsafe { d.raw_device().GetDeviceRemovedReason() }.is_err())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -54,11 +53,7 @@ pub fn poll(device: &wgpu::Device, kind: wgpu::PollType) -> Result<wgpu::PollSta
         Ok(Err(_)) if removed(device) => Err(PollFailed::Lost),
         Ok(Err(error)) => Err(PollFailed::Wait(error)),
         Err(panic) => {
-            let message = panic
-                .downcast_ref::<String>()
-                .map(String::as_str)
-                .or_else(|| panic.downcast_ref::<&str>().copied())
-                .unwrap_or("");
+            let message = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("");
             if message.starts_with("Error in Device::poll") {
                 return Err(PollFailed::Lost);
             }

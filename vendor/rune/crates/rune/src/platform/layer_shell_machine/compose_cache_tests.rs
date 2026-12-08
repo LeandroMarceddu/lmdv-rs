@@ -6,10 +6,7 @@ use std::thread;
 use super::{ComposePool, Lookup, MAX_LOCALES, TableCache, compile_for_locale};
 
 #[derive(Debug, PartialEq, Eq)]
-struct FakeTable {
-    locale: String,
-    compile_id: usize,
-}
+struct FakeTable { locale: String, compile_id: usize }
 
 #[test]
 fn table_cache_compiles_once_per_locale_shares_c_fallback_and_evicts_lru_at_cap() {
@@ -18,9 +15,7 @@ fn table_cache_compiles_once_per_locale_shares_c_fallback_and_evicts_lru_at_cap(
     let mut compile = |locale: &str| -> Option<Arc<FakeTable>> {
         let id = compiles.get() + 1;
         compiles.set(id);
-        if locale == "C" {
-            c_compiles.set(c_compiles.get() + 1);
-        }
+        if locale == "C" { c_compiles.set(c_compiles.get() + 1); }
         matches!(locale, "en_US.UTF-8" | "fr_FR.UTF-8" | "C")
             .then(|| Arc::new(FakeTable { locale: locale.to_owned(), compile_id: id }))
     };
@@ -46,10 +41,7 @@ fn table_cache_compiles_once_per_locale_shares_c_fallback_and_evicts_lru_at_cap(
     // Negative misses are cached too so missing system tables do not re-probe disk.
     let mut fail_cache: TableCache<Arc<FakeTable>> = TableCache::new(MAX_LOCALES);
     let mut calls = Vec::new();
-    let mut fail = |loc: &str| {
-        calls.push(loc.to_owned());
-        None
-    };
+    let mut fail = |loc: &str| { calls.push(loc.to_owned()); None };
     assert!(fail_cache.resolve("en_US.UTF-8", &mut fail).is_none());
     assert!(fail_cache.resolve("en_US.UTF-8", &mut fail).is_none());
     assert!(fail_cache.resolve("C", &mut fail).is_none());
@@ -65,37 +57,25 @@ fn compose_pool_warms_off_thread_deduplicates_and_bounds_in_flight_jobs() {
     let gate = Arc::new((Mutex::new(false), Condvar::new()));
 
     let (wt, wc, wg) = (Arc::clone(&worker_thread), Arc::clone(&compiles), Arc::clone(&gate));
-    assert!(pool.warm(
-        "en_US.UTF-8",
-        |t| t,
-        move |loc, try_c| {
-            *wt.lock().unwrap() = Some(thread::current().id());
-            let mut open = wg.0.lock().unwrap();
-            while !*open {
-                open = wg.1.wait(open).unwrap();
-            }
-            compile_for_locale(loc, try_c, |l| {
-                let id = wc.fetch_add(1, Ordering::SeqCst) + 1;
-                Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: id }))
-            })
-        }
-    ));
+    assert!(pool.warm("en_US.UTF-8", |t| t, move |loc, try_c| {
+        *wt.lock().unwrap() = Some(thread::current().id());
+        let mut open = wg.0.lock().unwrap();
+        while !*open { open = wg.1.wait(open).unwrap(); }
+        compile_for_locale(loc, try_c, |l| {
+            let id = wc.fetch_add(1, Ordering::SeqCst) + 1;
+            Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: id }))
+        })
+    }));
     assert!(!pool.warm("en_US.UTF-8", |t| t, |_, _| panic!("duplicate warm")));
     assert_eq!(pool.try_get("en_US.UTF-8", |t| t, |_, _| panic!("dup"), |_| panic!("ui sync")), Lookup::Pending);
 
     // Fill second slot and verify in-flight cap rejects a third concurrent job.
     let wg2 = Arc::clone(&gate);
-    assert!(pool.warm(
-        "fr_FR.UTF-8",
-        |t| t,
-        move |loc, try_c| {
-            let mut open = wg2.0.lock().unwrap();
-            while !*open {
-                open = wg2.1.wait(open).unwrap();
-            }
-            compile_for_locale(loc, try_c, |l| Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: 2 })))
-        }
-    ));
+    assert!(pool.warm("fr_FR.UTF-8", |t| t, move |loc, try_c| {
+        let mut open = wg2.0.lock().unwrap();
+        while !*open { open = wg2.1.wait(open).unwrap(); }
+        compile_for_locale(loc, try_c, |l| Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: 2 })))
+    }));
     assert_eq!(pool.in_flight_len(), 2);
     assert!(!pool.warm("de_DE.UTF-8", |t| t, |_, _| panic!("exceeded cap")));
 
@@ -110,16 +90,13 @@ fn compose_pool_warms_off_thread_deduplicates_and_bounds_in_flight_jobs() {
     // Subsequent shows hit cache immediately with zero compilations.
     assert!(!pool.warm("en_US.UTF-8", |t| t, |_, _| panic!("cached warm")));
     let Lookup::Ready(Some(second)) = pool.try_get("en_US.UTF-8", |t| t, |_, _| panic!("cached"), |_| panic!("sync"))
-    else {
-        panic!("expected immediate cache hit")
-    };
+        else { panic!("expected immediate cache hit") };
     assert!(Arc::ptr_eq(&first, &second));
     assert_eq!(compiles.load(Ordering::SeqCst), 1);
 
     // A panicking worker wakes waiters cleanly and falls back instead of deadlocking.
     assert!(pool.warm("panic_loc", |t| t, |_, _| panic!("worker boom")));
-    let recovered =
-        pool.wait("panic_loc", |t| t, |l| Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: 9 })));
+    let recovered = pool.wait("panic_loc", |t| t, |l| Some(Arc::new(FakeTable { locale: l.to_owned(), compile_id: 9 })));
     assert_eq!((recovered.expect("fallback").compile_id, pool.cached_len()), (9, 2));
     pool.clear();
     assert_eq!((pool.cached_len(), pool.in_flight_len()), (0, 0));

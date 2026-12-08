@@ -59,7 +59,10 @@ mod windows_display_step {
         let Some(pts) = v.presented_time() else {
             panic!("missing presented_time after seek({target})");
         };
-        assert!((pts - expected_pts).abs() < 1e-3, "seek({target}) landed on {pts}, expected {expected_pts}");
+        assert!(
+            (pts - expected_pts).abs() < 1e-3,
+            "seek({target}) landed on {pts}, expected {expected_pts}"
+        );
     }
 
     #[test]

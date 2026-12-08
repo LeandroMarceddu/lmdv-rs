@@ -29,13 +29,17 @@ struct CoveredTabApp {
 
 fn covered_tab_view(_: &CoveredTabApp, _: &mut Cx<CoveredTabApp>) -> El {
     let btn = |key: &'static str| {
-        el().key(key).role("button").label(key).focusable(true).size(60.0, 20.0).child(text(key)).on_focus_change(
-            move |s: &mut CoveredTabApp, focused, tx: &mut Tx| {
+        el().key(key)
+            .role("button")
+            .label(key)
+            .focusable(true)
+            .size(60.0, 20.0)
+            .child(text(key))
+            .on_focus_change(move |s: &mut CoveredTabApp, focused, tx: &mut Tx| {
                 if focused {
                     s.focuses.push((key, tx.clock()));
                 }
-            },
-        )
+            })
     };
     col().children([btn("one"), btn("two"), btn("three"), btn("four"), btn("five"), btn("six")])
 }
@@ -68,7 +72,12 @@ fn covered_window_poll_send_key_delivers_each_key_in_same_wake_with_poll_clock()
     #[cfg(feature = "test-gpu-counters")]
     let gpu_snapshot = |g: &crate::render::Gpu| {
         let c = g.device.get_internal_counters().hal;
-        (c.command_encoders.read(), c.textures.read(), c.buffers.read(), c.bind_groups.read())
+        (
+            c.command_encoders.read(),
+            c.textures.read(),
+            c.buffers.read(),
+            c.bind_groups.read(),
+        )
     };
     #[cfg(feature = "test-gpu-counters")]
     let gpu_before = gpu.as_ref().map(&gpu_snapshot);
@@ -109,7 +118,12 @@ fn covered_window_poll_send_key_delivers_each_key_in_same_wake_with_poll_clock()
             "Tab {}: focus handler must run in the same covered wake as its poll",
             i + 1
         );
-        assert_eq!(rt.state.focuses[i], (button, poll_clock), "Tab {}: focus handler must see the poll's clock", i + 1);
+        assert_eq!(
+            rt.state.focuses[i],
+            (button, poll_clock),
+            "Tab {}: focus handler must see the poll's clock",
+            i + 1
+        );
         assert!(!rt.has_input_waiting(), "Tab {}: queued input drained in the same wake", i + 1);
     }
 
@@ -135,10 +149,16 @@ fn covered_window_poll_send_key_delivers_each_key_in_same_wake_with_poll_clock()
 fn covered_window_playground_play_press_delivers_in_same_wake_with_poll_clock() {
     type Scene = (&'static str, fn(&mut CoveredTabApp));
     static SCENES: &[Scene] = &[("Repro/CoveredPlay", |_| {})];
-    let mut spec = crate::AppSpec::new("covered_play", (800.0, 400.0), CoveredTabApp::default, covered_tab_view);
+    let mut spec = crate::AppSpec::new(
+        "covered_play",
+        (800.0, 400.0),
+        CoveredTabApp::default,
+        covered_tab_view,
+    );
     spec.scenes = SCENES;
-    let playground =
-        crate::Playground::new().enabled(true).trigger("Repro/CoveredPlay", 'r', "Three Tabs", |_, play| {
+    let playground = crate::Playground::new()
+        .enabled(true)
+        .trigger("Repro/CoveredPlay", 'r', "Three Tabs", |_, play| {
             play.focus("one", true);
             play.after(0.5, |s: &mut CoveredTabApp, play| {
                 s.polls.push(play.clock());
@@ -161,7 +181,10 @@ fn covered_window_playground_play_press_delivers_in_same_wake_with_poll_clock() 
     rt.frame(0.0);
     rt.open_playground("Repro/CoveredPlay", None);
     rt.frame(crate::frame::clock::RESUME_STEP);
-    assert_eq!(rt.playground_state::<CoveredTabApp>().unwrap().focuses.last().map(|(k, _)| *k), Some("one"),);
+    assert_eq!(
+        rt.playground_state::<CoveredTabApp>().unwrap().focuses.last().map(|(k, _)| *k),
+        Some("one"),
+    );
 
     // Cover the window while the three Play::after steps run.
     rt.set_live_visible(false);
@@ -207,11 +230,13 @@ fn hidden_wake_drains_chained_keys_with_bound_and_honors_handler_timers() {
 
     fn chain_view(_: &ChainApp, _: &mut Cx<ChainApp>) -> El {
         let btn = |key: &'static str| {
-            el().key(key).role("button").label(key).focusable(true).size(60.0, 20.0).on_focus_change(
-                move |s: &mut ChainApp, focused, tx: &mut Tx| {
-                    if !focused {
-                        return;
-                    }
+            el().key(key)
+                .role("button")
+                .label(key)
+                .focusable(true)
+                .size(60.0, 20.0)
+                .on_focus_change(move |s: &mut ChainApp, focused, tx: &mut Tx| {
+                    if !focused { return; }
                     s.focuses.push((key, tx.clock()));
                     if s.loop_forever || std::mem::take(&mut s.chain_once) {
                         tx.send_key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -222,8 +247,7 @@ fn hidden_wake_drains_chained_keys_with_bound_and_honors_handler_timers() {
                     if std::mem::take(&mut s.arm_zero_timer) {
                         tx.wake_after(Duration::ZERO);
                     }
-                },
-            )
+                })
         };
         col().children([btn("a"), btn("b"), btn("c"), btn("d"), btn("e"), btn("f"), btn("g")])
     }
@@ -334,19 +358,22 @@ fn hidden_wake_covers_paste_and_motion_settles_on_uncover() {
     }
 
     fn view(s: &PasteMotionApp, _: &mut Cx<PasteMotionApp>) -> El {
-        col()
-            .size(200.0, 100.0)
+        col().size(200.0, 100.0)
             .on_paste(|s: &mut PasteMotionApp, text: &str, tx: &mut Tx| {
                 s.pasted.push((text.to_owned(), tx.clock()));
             })
-            .child(el().key("mover").role("button").focusable(true).size(40.0, 20.0).on_focus_change(
-                |s: &mut PasteMotionApp, focused, tx: &mut Tx| {
-                    if focused {
-                        s.box_x = 80.0;
-                        tx.motion(Spring::new(0.3, 0.0));
-                    }
-                },
-            ))
+            .child(
+                el().key("mover")
+                    .role("button")
+                    .focusable(true)
+                    .size(40.0, 20.0)
+                    .on_focus_change(|s: &mut PasteMotionApp, focused, tx: &mut Tx| {
+                        if focused {
+                            s.box_x = 80.0;
+                            tx.motion(Spring::new(0.3, 0.0));
+                        }
+                    }),
+            )
             .child(el().key("box").absolute(s.box_x, 40.0).size(10.0, 10.0))
     }
 
@@ -357,7 +384,7 @@ fn hidden_wake_covers_paste_and_motion_settles_on_uncover() {
     rt.set_tab_visits_controls(true);
     rt.poll = Some(|s, _, tx| {
         if std::mem::take(&mut s.trigger_paste) {
-            tx.paste = true;
+            tx.request_paste();
         }
         if std::mem::take(&mut s.trigger_move_key) {
             tx.send_key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -397,11 +424,16 @@ fn hidden_wake_covers_paste_and_motion_settles_on_uncover() {
 #[test]
 fn pure_hidden_wake_state_machine_and_web_hidden_tab_policy() {
     use crate::platform::web_math::{web_hidden_timer_target, web_wake_covered};
-    use frame::drain::{DrainEffect, DrainEvent, DrainOutcome, DrainState, MAX_POLL_ROUNDS, drain_turn, step_drain};
+    use frame::drain::{
+        DrainEffect, DrainEvent, DrainOutcome, DrainState, MAX_POLL_ROUNDS, drain_turn, step_drain,
+    };
 
     // No work waiting: transitions directly to Done { capped: false } with zero follow-ups.
     let mut s = DrainState::Active;
-    assert_eq!(step_drain(&mut s, DrainEvent::StepDone { more: false }).into_iter().collect::<Vec<_>>(), [],);
+    assert_eq!(
+        step_drain(&mut s, DrainEvent::StepDone { more: false }).into_iter().collect::<Vec<_>>(),
+        [],
+    );
     assert_eq!(s, DrainState::Done { capped: false });
 
     // Repeated work: emits 1..=MAX_POLL_ROUNDS follow-ups, then Capped -> Done { capped: true }.
@@ -427,7 +459,10 @@ fn pure_hidden_wake_state_machine_and_web_hidden_tab_policy() {
 
     let mut infinite = 100usize;
     let out = drain_turn(&mut infinite, |r| *r > 0, |r, _| *r -= 1);
-    assert_eq!((out, infinite), (DrainOutcome { rounds: MAX_POLL_ROUNDS, capped: true }, 100 - MAX_POLL_ROUNDS),);
+    assert_eq!(
+        (out, infinite),
+        (DrainOutcome { rounds: MAX_POLL_ROUNDS, capped: true }, 100 - MAX_POLL_ROUNDS),
+    );
 
     // Web hidden tab and suspended canvas policy.
     assert!(!web_wake_covered(false, false));

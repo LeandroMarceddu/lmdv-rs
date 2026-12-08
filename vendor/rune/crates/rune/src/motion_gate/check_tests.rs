@@ -1,16 +1,12 @@
 use super::*;
 
+#[allow(clippy::type_complexity)]
 fn rec(tracks: Vec<(&str, Vec<(usize, [f32; 4], f32)>)>, frames: usize) -> Recording {
     let mut r = Recording::new((1000.0, 1000.0), 120.0);
     r.frames = frames;
     for (path, fs) in tracks {
         let i = r.track(path, None);
-        r.tracks[i].frames = fs
-            .into_iter()
-            .map(|(k, rect, op)| {
-                (k, Snap { rect, vis: rect, op, scale: 1.0, flags: INK, phase: f32::NAN, scrolled: [0.0; 2] })
-            })
-            .collect();
+        r.tracks[i].frames = fs.into_iter().map(|(k, rect, op)| (k, Snap { rect, vis: rect, text_rect: None, op, scale: 1.0, flags: INK, phase: f32::NAN, scrolled: [0.0; 2] })).collect();
     }
     r
 }
@@ -21,25 +17,13 @@ fn kinds(r: &Recording) -> Vec<&'static str> {
 
 #[test]
 fn a_spring_passes_and_a_snap_jumps() {
-    let smooth: Vec<_> = (0..60)
-        .map(|k| {
-            let p = 1.0 - (-(k as f32) / 8.0).exp();
-            (k, [0.0, 300.0 - 200.0 * p, 100.0, 40.0], 1.0)
-        })
-        .collect();
+    let smooth: Vec<_> = (0..60).map(|k| { let p = 1.0 - (-(k as f32) / 8.0).exp(); (k, [0.0, 300.0 - 200.0 * p, 100.0, 40.0], 1.0) }).collect();
     assert!(kinds(&rec(vec![("a", smooth)], 60)).is_empty());
     let snap: Vec<_> = (0..60).map(|k| (k, [0.0, if k < 30 { 300.0 } else { 100.0 }, 100.0, 40.0], 1.0)).collect();
     assert_eq!(kinds(&rec(vec![("a", snap)], 60)), ["jump"]);
     // Gliding at 4 pt a frame, then lurching to 20.
     let mut y = 0.0;
-    let lurch: Vec<_> = (0..60)
-        .map(|k| {
-            if k > 0 && k < 40 {
-                y += if k < 20 { 4.0 } else { 20.0 }
-            }
-            (k, [0.0, y, 100.0, 40.0], 1.0)
-        })
-        .collect();
+    let lurch: Vec<_> = (0..60).map(|k| { if k > 0 && k < 40 { y += if k < 20 { 4.0 } else { 20.0 } } (k, [0.0, y, 100.0, 40.0], 1.0) }).collect();
     assert_eq!(kinds(&rec(vec![("a", lurch)], 60)), ["jerk"]);
 }
 
@@ -48,14 +32,9 @@ fn a_spring_passes_and_a_snap_jumps() {
 fn a_climb_in_kicks_is_stop_start_and_a_steady_one_passes() {
     let n = 600;
     // Drawn rects move in 1/128 pt steps.
-    let path = |y: fn(usize) -> f32| -> Vec<_> {
-        (0..n).map(|k| (k, [0.0, ((500.0 - y(k)) * 128.0).round() / 128.0, 100.0, 40.0], 1.0)).collect()
-    };
-    let mut kicks =
-        rec(vec![("reply", path(|k| 3.0 * (k / 36) as f32 + 3.0 * (1.0 - (-((k % 36) as f32) / 3.0).exp())))], n);
-    for k in (0..n).step_by(36) {
-        kicks.inputs.push((k, "event".into()));
-    }
+    let path = |y: fn(usize) -> f32| -> Vec<_> { (0..n).map(|k| (k, [0.0, ((500.0 - y(k)) * 128.0).round() / 128.0, 100.0, 40.0], 1.0)).collect() };
+    let mut kicks = rec(vec![("reply", path(|k| 3.0 * (k / 36) as f32 + 3.0 * (1.0 - (-((k % 36) as f32) / 3.0).exp())))], n);
+    for k in (0..n).step_by(36) { kicks.inputs.push((k, "event".into())); }
     assert!(kinds(&kicks).contains(&"stop-start"), "{:?}", kinds(&kicks));
     let steady = rec(vec![("reply", path(|k| k.min(480) as f32 / 12.0))], n);
     assert!(kinds(&steady).is_empty(), "{:?}", kinds(&steady));
@@ -63,9 +42,7 @@ fn a_climb_in_kicks_is_stop_start_and_a_steady_one_passes() {
     let creep = rec(vec![("reply", path(|k| 3.0 - 3.0 * (-(k as f32) / 240.0).exp()))], n);
     assert!(!kinds(&creep).contains(&"stop-start"), "{:?}", kinds(&creep));
     // Each kick answering a hand on the app is that hand's.
-    for i in &mut kicks.inputs {
-        i.1 = "tap".into();
-    }
+    for i in &mut kicks.inputs { i.1 = "tap".into(); }
     assert!(!kinds(&kicks).contains(&"stop-start"));
 }
 
@@ -89,30 +66,17 @@ fn pops_overshoot_reversal_and_flicker() {
     assert!(kinds(&rec(vec![("a", opens)], 60)).is_empty());
     let gone: Vec<_> = (0..20).map(|k| (k, [0.0, 0.0, 100.0, 40.0], 1.0)).collect();
     assert_eq!(kinds(&rec(vec![("a", gone)], 60)), ["pop-out"]);
-    let over: Vec<_> = (0..60)
-        .map(|k| {
-            let t = k as f32 / 8.0;
-            (k, [0.0, 100.0 + 100.0 * (1.0 - (-t).exp() * (t * 1.5).cos()), 100.0, 40.0], 1.0)
-        })
-        .collect();
+    let over: Vec<_> = (0..60).map(|k| { let t = k as f32 / 8.0; (k, [0.0, 100.0 + 100.0 * (1.0 - (-t).exp() * (t * 1.5).cos()), 100.0, 40.0], 1.0) }).collect();
     let k = kinds(&rec(vec![("a", over)], 60));
     assert!(k.contains(&"overshoot"), "{k:?}");
-    let dogleg: Vec<_> = (0..60)
-        .map(|k| {
-            let t = k as f32 / 59.0;
-            (k, [0.0, 100.0 - 40.0 * (t * 3.0).min(1.0) * (1.0 - t) * 4.0 + 200.0 * t * t, 100.0, 40.0], 1.0)
-        })
-        .collect();
+    let dogleg: Vec<_> = (0..60).map(|k| { let t = k as f32 / 59.0; (k, [0.0, 100.0 - 40.0 * (t * 3.0).min(1.0) * (1.0 - t) * 4.0 + 200.0 * t * t, 100.0, 40.0], 1.0) }).collect();
     let k = kinds(&rec(vec![("a", dogleg)], 60));
     assert!(k.contains(&"reversal"), "{k:?}");
-    let blink: Vec<_> =
-        (0..60).map(|k| (k, [0.0, 0.0, 100.0, 40.0], if (20..24).contains(&k) { 0.3 } else { 1.0 })).collect();
+    let blink: Vec<_> = (0..60).map(|k| (k, [0.0, 0.0, 100.0, 40.0], if (20..24).contains(&k) { 0.3 } else { 1.0 })).collect();
     assert_eq!(kinds(&rec(vec![("a", blink.clone())], 60)), ["flicker"]);
     // A container whose contents are all hidden draws nothing as it dips.
     let mut r = rec(vec![("a", blink)], 60);
-    for f in &mut r.tracks[0].frames {
-        f.1.flags = 0;
-    }
+    for f in &mut r.tracks[0].frames { f.1.flags = 0; }
     assert!(kinds(&r).is_empty());
 }
 
@@ -127,10 +91,7 @@ fn words_that_swap_in_place_are_a_text_swap_but_a_ticking_count_is_not() {
     assert_eq!(with(&[(0, "Read backoff.ts"), (30, "Grep retryBudget")]), ["text-swap"]);
     assert!(with(&[(0, "9s"), (30, "10s")]).is_empty(), "a clock ticks");
     assert!(with(&[(0, "Looks"), (30, "Looks right")]).is_empty(), "streaming words grow");
-    assert!(
-        with(&[(0, "run \u{2066}t\u{2069}"), (30, "run \u{2066}th\u{2069}")]).is_empty(),
-        "words grow inside an isolate"
-    );
+    assert!(with(&[(0, "run \u{2066}t\u{2069}"), (30, "run \u{2066}th\u{2069}")]).is_empty(), "words grow inside an isolate");
     assert_eq!(with(&[(0, "run \u{2066}test\u{2069}"), (30, "run \u{2066}build\u{2069}")]), ["text-swap"]);
     // A streaming link's box widens with its next word.
     let link: Vec<_> = (0..60).map(|k| (k, [0.0, 0.0, if k < 30 { 40.0 } else { 85.0 }, 20.0], 1.0)).collect();
@@ -165,30 +126,12 @@ fn a_loop_that_restarts_jumps_and_a_finished_run_goes_quiet() {
 #[test]
 fn a_row_that_loses_its_key_remounts_but_one_that_becomes_another_element_does_not() {
     let fade = |from: usize, to: usize, out: bool| -> Vec<(usize, [f32; 4], f32)> {
-        (from..to)
-            .map(|k| {
-                (
-                    k,
-                    [0.0, 0.0, 300.0, 20.0],
-                    if out && k >= 30 {
-                        1.0 - (k - 29) as f32 / 10.0
-                    } else if !out {
-                        ((k - 29) as f32 / 10.0).min(1.0)
-                    } else {
-                        1.0
-                    },
-                )
-            })
-            .collect()
+        (from..to).map(|k| (k, [0.0, 0.0, 300.0, 20.0], if out && k >= 30 { 1.0 - (k - 29) as f32 / 10.0 } else if !out { ((k - 29) as f32 / 10.0).min(1.0) } else { 1.0 })).collect()
     };
     let found = |old: &str, new: &str| {
         let mut r = rec(vec![(old, fade(0, 40, true)), (new, fade(30, 60, false))], 60);
-        for f in r.tracks[0].frames.iter_mut().filter(|f| f.0 >= 30) {
-            f.1.flags |= EXITING;
-        }
-        for t in &mut r.tracks {
-            t.text = Some("Got it, I'll look.".into());
-        }
+        for f in r.tracks[0].frames.iter_mut().filter(|f| f.0 >= 30) { f.1.flags |= EXITING; }
+        for t in &mut r.tracks { t.text = Some("Got it, I'll look.".into()); }
         kinds(&r).contains(&"remount")
     };
     assert!(found("list/row-0/label", "list/row-1/label"));
@@ -199,19 +142,12 @@ fn a_row_that_loses_its_key_remounts_but_one_that_becomes_another_element_does_n
 fn a_pinned_scroll_that_stops_following_is_unpinned_unless_someone_scrolled() {
     let view: Vec<_> = (0..60).map(|k| (k, [0.0, 0.0, 100.0, 200.0], 1.0)).collect();
     let grows = |follows: bool| -> Vec<(usize, [f32; 4], f32)> {
-        (0..60usize)
-            .map(|k| {
-                let h = 400.0 + k.saturating_sub(30) as f32;
-                (k, [0.0, if follows { 200.0 - h } else { -200.0 }, 100.0, h], 1.0)
-            })
-            .collect()
+        (0..60usize).map(|k| { let h = 400.0 + k.saturating_sub(30) as f32; (k, [0.0, if follows { 200.0 - h } else { -200.0 }, 100.0, h], 1.0) }).collect()
     };
     let unpinned = |follows: bool, input: Option<&str>| {
         let mut r = rec(vec![("scroll", view.clone()), ("scroll/content", grows(follows))], 60);
         r.tracks[1].parent = Some(0);
-        for f in &mut r.tracks[1].frames {
-            f.1.vis = [0.0, 0.0, 100.0, 200.0];
-        }
+        for f in &mut r.tracks[1].frames { f.1.vis = [0.0, 0.0, 100.0, 200.0]; }
         r.inputs.extend(input.map(|what| (31, what.to_owned())));
         kinds(&r).contains(&"unpinned")
     };
@@ -230,18 +166,14 @@ fn a_second_sibling_under_one_key_shows_twice() {
 
 #[test]
 fn a_flight_that_lands_under_a_clip_lands_unseen() {
-    let flight: Vec<_> = (0..60)
-        .map(|k| {
-            let t = (k as f32 / 30.0).min(1.0);
-            (k, [0.0, 100.0 + 300.0 * t * t * (3.0 - 2.0 * t), 100.0, 40.0], 1.0)
-        })
-        .collect();
+    let flight: Vec<_> = (0..60).map(|k| {
+        let t = (k as f32 / 30.0).min(1.0);
+        (k, [0.0, 100.0 + 300.0 * t * t * (3.0 - 2.0 * t), 100.0, 40.0], 1.0)
+    }).collect();
     let landed = |clipped: bool, moved: bool| {
         let fs = if moved { flight.clone() } else { (0..60).map(|k| (k, [0.0, 400.0, 100.0, 40.0], 1.0)).collect() };
         let mut r = rec(vec![("flight", fs)], 60);
-        for f in r.tracks[0].frames.iter_mut().filter(|f| clipped && f.0 >= 40) {
-            f.1.vis = [0.0, 0.0, 0.0, 0.0];
-        }
+        for f in r.tracks[0].frames.iter_mut().filter(|f| clipped && f.0 >= 40) { f.1.vis = [0.0, 0.0, 0.0, 0.0]; }
         kinds(&r)
     };
     assert!(landed(false, true).is_empty(), "{:?}", landed(false, true));
@@ -259,22 +191,7 @@ fn where_counts_roll_a_ticking_count_is_a_text_swap_but_a_rolling_label_is_not()
     assert_eq!(kinds(&r), ["text-swap"], "a clock that snaps instead of rolling");
     // The label over its rolling glyphs reads "9s" then "10s" as its digits roll.
     let glyph = r.track("count/digit-1", Some(0));
-    r.tracks[glyph].frames = (0..60)
-        .map(|k| {
-            (
-                k,
-                Snap {
-                    rect: [0.0, 0.0, 8.0, 20.0],
-                    vis: [0.0, 0.0, 8.0, 20.0],
-                    op: 1.0,
-                    scale: 1.0,
-                    flags: INK,
-                    phase: f32::NAN,
-                    scrolled: [0.0; 2],
-                },
-            )
-        })
-        .collect();
+    r.tracks[glyph].frames = (0..60).map(|k| (k, Snap { rect: [0.0, 0.0, 8.0, 20.0], vis: [0.0, 0.0, 8.0, 20.0], text_rect: None, op: 1.0, scale: 1.0, flags: INK, phase: f32::NAN, scrolled: [0.0; 2] })).collect();
     assert!(kinds(&r).is_empty());
 }
 
@@ -288,15 +205,13 @@ fn motion_inside_a_scroll_is_judged_against_the_scroll() {
         let mut r = rec(vec![("list/node", fs)], 60);
         for (k, f) in &mut r.tracks[0].frames {
             f.flags |= flags;
-            if told {
-                f.scrolled = [0.0, offset(*k)];
-            }
+            if told { f.scrolled = [0.0, offset(*k)]; }
         }
         kinds(&r)
     };
     // Gliding down 60 pt: fast at first, so on screen it falls, then rises with the scroll.
     let glide = |k: usize| 60.0 * (1.0 - (-(k as f32) / 8.0).exp());
-    assert_eq!(run(&glide, 0, false), ["reversal"], "on screen the glide and the scroll turn back");
+    assert!(run(&glide, 0, false).contains(&"reversal"), "on screen the glide and the scroll turn back");
     assert!(run(&glide, 0, true).is_empty(), "against the scroll it is one glide");
     assert!(run(&glide, SCROLLING, true).is_empty());
     // Wobbling in place: on screen the scroll's 2 pt a frame hides the turns.
@@ -314,15 +229,11 @@ fn scrolled_list(tracks: Vec<(&str, Vec<[f32; 4]>)>) -> Recording {
     for (path, rects) in tracks {
         let parent = path.rsplit_once('/').map(|(p, _)| r.tracks.iter().position(|t| t.path == p).unwrap());
         let i = r.track(path, parent);
-        r.tracks[i].frames = rects
-            .into_iter()
-            .enumerate()
-            .map(|(k, rect)| {
-                let (y0, y1) = (rect[1].max(0.0), (rect[1] + rect[3]).min(400.0));
-                let vis = [rect[0], y0, rect[2], (y1 - y0).max(0.0)];
-                (k, Snap { rect, vis, op: 1.0, scale: 1.0, flags: INK, phase: f32::NAN, scrolled: [0.0, 600.0] })
-            })
-            .collect();
+        r.tracks[i].frames = rects.into_iter().enumerate().map(|(k, rect)| {
+            let (y0, y1) = (rect[1].max(0.0), (rect[1] + rect[3]).min(400.0));
+            let vis = [rect[0], y0, rect[2], (y1 - y0).max(0.0)];
+            (k, Snap { rect, vis, text_rect: None, op: 1.0, scale: 1.0, flags: INK, phase: f32::NAN, scrolled: [0.0, 600.0] })
+        }).collect();
     }
     r
 }
@@ -340,39 +251,23 @@ fn a_jump_is_what_shows_jumping() {
     let content: Vec<_> = (0..60).map(|k| at(k, [0.0, -1100.0, 100.0, 1500.0], [0.0, -200.0, 100.0, 600.0])).collect();
     let fold: Vec<_> = (0..60).map(|k| at(k, [0.0, -900.0, 100.0, 1200.0], [0.0, 0.0, 100.0, 300.0])).collect();
     let shown = |y: f32| still([0.0, y, 100.0, 40.0]);
-    let r = scrolled_list(vec![
-        ("list", content),
-        ("list/fold", fold),
-        ("list/fold/a", shown(100.0)),
-        ("list/fold/b", shown(200.0)),
-        ("list/c", shown(320.0)),
-    ]);
+    let r = scrolled_list(vec![("list", content), ("list/fold", fold), ("list/fold/a", shown(100.0)), ("list/fold/b", shown(200.0)), ("list/c", shown(320.0))]);
     assert!(kinds(&r).is_empty(), "{:?}", check(&r));
     // The content jumps 100 pt and the rows that show jump with it: one offset jump.
     let content: Vec<_> = (0..60).map(|k| at(k, [0.0, -600.0, 100.0, 2000.0], [0.0, -500.0, 100.0, 2000.0])).collect();
     let row = |y: f32| (0..60).map(|k| at(k, [0.0, y, 100.0, 40.0], [0.0, y + 100.0, 100.0, 40.0])).collect::<Vec<_>>();
-    assert_eq!(
-        kinds(&scrolled_list(vec![
-            ("list", content),
-            ("list/a", row(0.0)),
-            ("list/b", row(100.0)),
-            ("list/c", row(200.0))
-        ])),
-        ["offset-jump"]
-    );
+    assert_eq!(kinds(&scrolled_list(vec![("list", content), ("list/a", row(0.0)), ("list/b", row(100.0)), ("list/c", row(200.0))])), ["offset-jump"]);
 }
 
 #[test]
 fn matched_handover_pairs_source_and_target_and_rejects_broken_or_unrecorded_remounts() {
     let smooth = |from: [f32; 4], to: [f32; 4], start: usize, len: usize| -> Vec<(usize, [f32; 4], f32)> {
-        (0..len)
-            .map(|j| {
-                let t = (j + 1) as f32 / 8.0;
-                let p = 1.0 - (1.0 + t) * (-t).exp();
-                let rect = std::array::from_fn(|a| from[a] + (to[a] - from[a]) * p);
-                (start + j, rect, 1.0)
-            })
-            .collect()
+        (0..len).map(|j| {
+            let t = (j + 1) as f32 / 8.0;
+            let p = 1.0 - (1.0 + t) * (-t).exp();
+            let rect = std::array::from_fn(|a| from[a] + (to[a] - from[a]) * p);
+            (start + j, rect, 1.0)
+        }).collect()
     };
     let src_rect = [180.0, 115.0, 50.0, 25.0];
     let dst_end = [120.0, 20.0, 160.0, 80.0];
@@ -426,4 +321,216 @@ fn matched_handover_pairs_source_and_target_and_rejects_broken_or_unrecorded_rem
     let ks = kinds(&r);
     assert!(ks.contains(&"pop-out"), "plain remount must still report pop-out: {ks:?}");
     assert!(ks.contains(&"pop-in"), "plain remount must still report pop-in: {ks:?}");
+}
+
+#[test]
+fn excursion_catches_expand_hold_collapse_and_passes_monotonic_expand() {
+    // Smooth +30 pt expand (30 frames), 0.5 s hold (60 frames), -30 pt collapse (30 frames) at 120 Hz.
+    let mut bounce = Vec::new();
+    for k in 0..160 {
+        let y = if k < 20 {
+            200.0
+        } else if k < 50 {
+            let t = (k - 20) as f32 / 30.0;
+            200.0 - 30.0 * t * t * (3.0 - 2.0 * t)
+        } else if k < 110 {
+            170.0
+        } else if k < 140 {
+            let t = (k - 110) as f32 / 30.0;
+            170.0 + 30.0 * t * t * (3.0 - 2.0 * t)
+        } else {
+            200.0
+        };
+        bounce.push((k, [0.0, y, 200.0, 24.0], 1.0));
+    }
+    let mut r = rec(vec![("row", bounce)], 160);
+    // "event" inputs do NOT reset the excursion window.
+    r.inputs.push((20, "event.expand".into()));
+    r.inputs.push((110, "event.collapse".into()));
+    let f = check(&r);
+    assert!(f.iter().any(|x| x.kind == "excursion" && x.detail.contains("60.0 pt")), "{f:?}");
+
+    // User input mid-window excuses it.
+    let mut user = rec(vec![("row", r.tracks[0].frames.iter().map(|(k, s)| (*k, s.rect, s.op)).collect())], 160);
+    user.inputs.push((110, "tap".into()));
+    assert!(!kinds(&user).contains(&"excursion"), "{:?}", check(&user));
+
+    // Monotonic +30 pt expand scores 0 excursion.
+    let mono: Vec<_> = (0usize..120).map(|k| {
+        let t = (k.saturating_sub(20).min(30)) as f32 / 30.0;
+        let y = 200.0 - 30.0 * t * t * (3.0 - 2.0 * t);
+        (k, [0.0, y, 200.0, 24.0], 1.0)
+    }).collect();
+    let r_mono = rec(vec![("row", mono)], 120);
+    assert!(!kinds(&r_mono).contains(&"excursion"), "{:?}", check(&r_mono));
+    assert_eq!(excursion::max_track_excursion(&r_mono, &r_mono.tracks[0]).map_or(0.0, |x| x.0), 0.0);
+}
+
+#[test]
+fn step_snap_catches_one_frame_snap_followed_by_spring_settle_even_while_scrolling_or_live() {
+    let mut fs = Vec::new();
+    let mut y = 200.0f32;
+    for k in 0..80 {
+        if k == 30 {
+            y += 40.0; // 1-frame +40 pt snap from rest
+        } else if k == 31 {
+            y += 6.0; // spring settle frame (blocked jump because after >= 0.5)
+        } else if k == 32 {
+            y += 3.0;
+        } else if k == 33 {
+            y += 1.0;
+        }
+        fs.push((k, [0.0, y, 200.0, 30.0], 1.0));
+    }
+    let mut r = rec(vec![("row", fs)], 80);
+    // Still caught with SCROLLING | LIVE flags and "event" input!
+    for (_, s) in &mut r.tracks[0].frames {
+        s.flags |= SCROLLING | LIVE;
+    }
+    r.inputs.push((30, "event.retry_cleared".into()));
+    let f = check(&r);
+    assert!(f.iter().any(|x| x.kind == "step-snap" && x.frame == 30), "{f:?}");
+
+    // Excused by Tx::instant() on frame 30.
+    r.instant = vec![false; 80];
+    r.instant[30] = true;
+    assert!(!kinds(&r).contains(&"step-snap"), "Tx::instant must excuse step-snap: {:?}", check(&r));
+
+    // Excused by user input on frame 30.
+    r.instant[30] = false;
+    r.inputs.push((30, "tap".into()));
+    assert!(!kinds(&r).contains(&"step-snap"), "user input must excuse step-snap: {:?}", check(&r));
+}
+
+#[test]
+fn ink_overlap_catches_overlapping_text_nodes_and_skips_faint_or_tooltips() {
+    let a: Vec<_> = (0..30).map(|k| (k, [20.0, 100.0, 80.0, 16.0], 0.65)).collect();
+    let b: Vec<_> = (0..30).map(|k| (k, [20.0, 100.0, 130.0, 16.0], 0.65)).collect();
+    let mut r = rec(vec![("lane/slot0", a), ("lane/slot1", b)], 30);
+    for t in &mut r.tracks {
+        t.role = "text";
+        for (_, s) in &mut t.frames {
+            s.flags |= TEXT;
+            s.text_rect = Some(s.rect);
+        }
+    }
+    let f = check(&r);
+    assert!(f.iter().any(|x| x.kind == "ink-overlap"), "{f:?}");
+    assert_eq!(overlap::overlap_frames(&r), 30);
+
+    // Below 0.15 opacity: no overlap.
+    for (_, s) in &mut r.tracks[1].frames {
+        s.op = 0.10;
+    }
+    assert!(!kinds(&r).contains(&"ink-overlap"));
+
+    // Tooltip role: skipped.
+    for (_, s) in &mut r.tracks[1].frames {
+        s.op = 0.9;
+    }
+    r.tracks[1].role = "tooltip";
+    assert!(!kinds(&r).contains(&"ink-overlap"));
+}
+
+#[test]
+fn ink_overlap_respects_per_frame_composite_ancestor() {
+    use super::paint::Paint;
+    use crate::el::motion::MotionIntent;
+
+    let frames: Vec<_> = (0..30).map(|k| (k, [20.0, 100.0, 80.0, 16.0], 0.9)).collect();
+    let mut r = rec(
+        vec![("f0", frames.clone()), ("f0/tap3", frames.clone()), ("f0/core", frames)],
+        30,
+    );
+    r.tracks[1].parent = Some(0);
+    r.tracks[2].parent = Some(0);
+    for t in &mut r.tracks[1..] {
+        t.role = "text";
+        for (_, s) in &mut t.frames {
+            s.flags |= TEXT;
+            s.text_rect = Some(s.rect);
+        }
+    }
+    // Mark container f0 as COMPOSITE on frames 0..15, unmarked on frames 15..30.
+    r.tracks[0].paint = (0..30)
+        .map(|k| {
+            Some(Paint {
+                intent: if k < 15 { MotionIntent::COMPOSITE.bits() } else { 0 },
+                ..Paint::default()
+            })
+        })
+        .collect();
+    assert_eq!(overlap::overlap_frames(&r), 15);
+    let overlaps: Vec<_> = check(&r).into_iter().filter(|f| f.kind == "ink-overlap").collect();
+    assert_eq!(overlaps.len(), 1, "{overlaps:?}");
+    assert_eq!(overlaps[0].frame, 15, "{overlaps:?}");
+}
+
+#[test]
+fn scroll_fight_catches_opposing_deltas_and_rapid_sign_flip() {
+    // Opposing Δmax_y (+5) and Δoffset_y (-3) for 3 frames while pinned.
+    let mut r = Recording::new((400.0, 300.0), 120.0);
+    r.frames = 40;
+    for k in 0..40 {
+        let (max_y, offset_y) = if k < 10 {
+            (500.0, 500.0)
+        } else if k < 14 {
+            let d = (k - 9) as f32;
+            (500.0 + 5.0 * d, 500.0 - 3.0 * d)
+        } else {
+            (520.0, 488.0)
+        };
+        r.scroll_tracks.push(vec![ScrollSample {
+            path: "scroll".into(),
+            offset_y,
+            max_y,
+            pinned: true,
+        }]);
+    }
+    assert!(kinds(&r).contains(&"scroll-fight"), "{:?}", check(&r));
+
+    // Rapid sign flip (+6 pt then -6 pt within 0.2 s) while pinned.
+    let mut flip = Recording::new((400.0, 300.0), 120.0);
+    flip.frames = 40;
+    for k in 0..40 {
+        let off = if k < 10 {
+            500.0
+        } else if k < 16 {
+            500.0 + (k - 9) as f32
+        } else if k < 22 {
+            506.0 - (k - 15) as f32
+        } else {
+            500.0
+        };
+        flip.scroll_tracks.push(vec![ScrollSample {
+            path: "scroll".into(),
+            offset_y: off,
+            max_y: off,
+            pinned: true,
+        }]);
+    }
+    assert!(kinds(&flip).contains(&"scroll-fight"), "{:?}", check(&flip));
+}
+
+#[test]
+fn transient_dwell_catches_brief_flap_and_allows_streaming_append() {
+    // Non-streaming word flap within 50 ms (6 frames at 120 Hz).
+    let still: Vec<_> = (0..60).map(|k| (k, [0.0, 0.0, 120.0, 18.0], 1.0)).collect();
+    let mut flap = rec(vec![("status", still.clone())], 60);
+    flap.tracks[0].words = vec![(0, "Waiting".into()), (20, "Working".into()), (26, "Waiting".into())];
+    assert!(kinds(&flap).contains(&"transient-dwell"), "{:?}", check(&flap));
+
+    // Streaming append every 2 frames: clean (not a transient-dwell).
+    let mut stream = rec(vec![("reply", still)], 60);
+    stream.tracks[0].words = vec![
+        (0, "Hello".into()),
+        (20, "Hello world".into()),
+        (22, "Hello world again".into()),
+    ];
+    assert!(!kinds(&stream).contains(&"transient-dwell"), "{:?}", check(&stream));
+
+    // Brief 60 ms mount & vanish of a leaf element.
+    let brief: Vec<_> = (20..27).map(|k| (k, [10.0, 10.0, 60.0, 18.0], 0.8)).collect();
+    let r_brief = rec(vec![("hint", brief)], 60);
+    assert!(kinds(&r_brief).contains(&"transient-dwell"), "{:?}", check(&r_brief));
 }

@@ -5,8 +5,11 @@ use super::super::thumbnails::{DecodedFrame, ThumbnailPrecision};
 use super::super::{Kind, MediaSource, Meta, nv12};
 use super::mf::{self, Decode, Picture};
 use crate::native_surface::ByteFrame;
-use windows::Win32::Media::MediaFoundation::MF_SOURCE_READERF_ENDOFSTREAM;
+use windows::Win32::Media::MediaFoundation::{MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+
+/// Consecutive sample-less `ReadSample` iterations (stream ticks, format notices) before giving up.
+const MAX_EMPTY_READS: usize = 64;
 
 pub(crate) struct Still {
     reader: mf::Reader,
@@ -26,16 +29,9 @@ pub(super) fn open(source: &MediaSource, kind: Kind) -> Result<(Option<Still>, M
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().ok();
     let lib = mf::library()?;
     let opened = mf::open(lib, lib.resolve(&target)?, kind, Decode::Cpu, false)?;
-    let meta = Meta {
-        duration: opened.duration,
-        size: opened.picture.map(|p| p.natural),
-        frame: opened.picture.and_then(|p| p.frame_duration),
-        sound: opened.has_sound,
-    };
+    let meta = Meta { duration: opened.duration, size: opened.picture.map(|p| p.natural), frame: opened.picture.and_then(|p| p.frame_duration), sound: opened.has_sound };
     let still = match (opened.video, opened.picture) {
-        (Some(video), Some(picture)) => {
-            Some(Still { reader: opened.reader, video, picture, current: None, next: None })
-        }
+        (Some(video), Some(picture)) => Some(Still { reader: opened.reader, video, picture, current: None, next: None }),
         _ => None,
     };
     Ok((still, meta))
@@ -52,29 +48,43 @@ impl Still {
         }
         if let Some((t, _)) = &self.next {
             if !shows(*t) {
-                return self
-                    .current
-                    .as_ref()
-                    .map(|(t, f)| (copy(f), *t))
-                    .ok_or_else(|| "no picture at that time".into());
+                return self.current.as_ref().map(|(t, f)| (copy(f), *t)).ok_or_else(|| "no picture at that time".into());
             }
             self.current = self.next.take();
         }
+        self.scan_until(at)?;
+        self.current.as_ref().map(|(t, f)| (copy(f), *t)).ok_or_else(|| "no picture at that time".into())
+    }
+
+    fn scan_until(&mut self, max_time: f64) -> Result<(), String> {
+        let shows = |t: f64| t <= max_time + 1e-6;
+        let mut empty_reads = 0usize;
         loop {
             let read = mf::read(&mut self.reader, self.video)?;
+            if read.flags & MF_SOURCE_READERF_ERROR.0 != 0 {
+                return Err("the decoder stopped with an error".into());
+            }
             if let Some(sample) = &read.sample {
+                empty_reads = 0;
                 let frame = mf::nv12_bytes(sample, &self.picture)?;
                 if !shows(read.time) && self.current.is_some() {
                     self.next = Some((read.time, frame));
                     break;
                 }
                 self.current = Some((read.time, frame));
+            } else if read.flags & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
+                break;
+            } else {
+                empty_reads += 1;
+                if empty_reads >= MAX_EMPTY_READS {
+                    break;
+                }
             }
             if read.flags & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
                 break;
             }
         }
-        self.current.as_ref().map(|(t, f)| (copy(f), *t)).ok_or_else(|| "no picture at that time".into())
+        Ok(())
     }
 }
 
@@ -82,13 +92,14 @@ fn copy(f: &ByteFrame) -> ByteFrame {
     ByteFrame { width: f.width, height: f.height, format: f.format, color: f.color, planes: f.planes.clone() }
 }
 
+
 /// Balances `CoInitializeEx` on a thumbnail worker thread after COM objects drop.
 #[allow(unsafe_code)]
-struct ComGuard(bool);
+pub(super) struct ComGuard(bool);
 
 #[allow(unsafe_code)]
 impl ComGuard {
-    fn enter() -> Self {
+    pub(super) fn enter() -> Self {
         // SAFETY: initialize MTA COM for this worker thread; matched in `Drop` when `is_ok()`.
         Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
     }
@@ -146,8 +157,9 @@ impl ThumbnailDecoder {
         let (uw, uh, rgba) = nv12::byte_frame_to_rgba(&frame, self.still.picture.orient)?;
         let (nw, nh) = self.still.picture.natural;
         let (tw, th) = rune_image::scaled_dimensions(nw.max(1), nh.max(1), max_size);
-        let (width, height, rgba) = rune_image::downsample_rgba(uw, uh, rgba, tw, th).map_err(|e| e.to_string())?;
-        Ok(DecodedFrame { width, height, rgba, actual_time: pts.max(0.0) })
+        let (width, height, rgba) = rune_image::downsample_rgba(uw, uh, rgba, tw, th)
+            .map_err(|e| e.to_string())?;
+        Ok(DecodedFrame { width, height, rgba, gamut: frame.color.gamut, actual_time: pts.max(0.0) })
     }
 
     fn decode_exact(&mut self, target: f64) -> Result<(ByteFrame, f64), String> {
@@ -172,21 +184,7 @@ impl ThumbnailDecoder {
     fn seek_and_scan_last(&mut self, seek_to: f64, max_time: f64) -> Result<Option<(ByteFrame, f64)>, String> {
         mf::seek(&mut self.still.reader, seek_to)?;
         (self.still.current, self.still.next) = (None, None);
-        let shows = |t: f64| t <= max_time + 1e-6;
-        loop {
-            let read = mf::read(&mut self.still.reader, self.still.video)?;
-            if let Some(sample) = &read.sample {
-                let frame = mf::nv12_bytes(sample, &self.still.picture)?;
-                if !shows(read.time) && self.still.current.is_some() {
-                    self.still.next = Some((read.time, frame));
-                    break;
-                }
-                self.still.current = Some((read.time, frame));
-            }
-            if read.flags & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
-                break;
-            }
-        }
+        self.still.scan_until(max_time)?;
         Ok(self.still.current.as_ref().map(|(t, f)| (copy(f), *t)))
     }
 
@@ -217,13 +215,21 @@ impl ThumbnailDecoder {
 
     fn read_first_after_seek(&mut self, seek_to: f64) -> Result<Option<(ByteFrame, f64)>, String> {
         mf::seek(&mut self.still.reader, seek_to)?;
+        let mut empty_reads = 0usize;
         loop {
             let read = mf::read(&mut self.still.reader, self.still.video)?;
+            if read.flags & MF_SOURCE_READERF_ERROR.0 != 0 {
+                return Err("the decoder stopped with an error".into());
+            }
             if let Some(sample) = &read.sample {
                 let frame = mf::nv12_bytes(sample, &self.still.picture)?;
                 return Ok(Some((frame, read.time)));
             }
             if read.flags & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
+                return Ok(None);
+            }
+            empty_reads += 1;
+            if empty_reads >= MAX_EMPTY_READS {
                 return Ok(None);
             }
         }

@@ -112,11 +112,13 @@ fn android_haptic_flush_delivers_each_request_once_in_fifo_order() {
     let mut rt = Runtime::new(
         (),
         |_, _| {
-            el().key("submit").size(40.0, 40.0).on_press_tx(|_: &mut (), tx| {
-                tx.haptic(Haptic::Notify(HapticOutcome::Success));
-                tx.haptic(Haptic::Selection);
-                tx.haptic(Haptic::Selection); // coalesced within 30 ms cooldown
-            })
+            el().key("submit")
+                .size(40.0, 40.0)
+                .on_press_tx(|_: &mut (), tx| {
+                    tx.haptic(Haptic::Notify(HapticOutcome::Success));
+                    tx.haptic(Haptic::Selection);
+                    tx.haptic(Haptic::Selection); // coalesced within 30 ms cooldown
+                })
         },
         (40.0, 40.0),
         Env::default(),

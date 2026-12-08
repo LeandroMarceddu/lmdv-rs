@@ -1,4 +1,4 @@
-use swash::zeno::Cap;
+use zeno::Cap;
 
 use super::anim::{self, AnimState, CompileOutcome};
 use super::dash::{self, DashArray, DashOutcome, StrokeDashSpec};
@@ -143,18 +143,9 @@ fn smil_stroke_dashoffset_draw_in_and_erase_out_negative_offset() {
     let (c100, st100) = plan.render_test(px, 1.0);
 
     assert_eq!(ink_sum(&c0), 0, "offset=1 starts blank");
-    assert!(
-        region_ink(&c25, px, 8..24, 0..px) > 1000 && region_ink(&c25, px, 25..44, 0..px) == 0,
-        "offset=0.5 draws left half"
-    );
-    assert!(
-        region_ink(&c50, px, 8..24, 0..px) > 1000 && region_ink(&c50, px, 24..40, 0..px) > 1000,
-        "offset=0 draws full line"
-    );
-    assert!(
-        region_ink(&c75, px, 4..23, 0..px) == 0 && region_ink(&c75, px, 24..40, 0..px) > 1000,
-        "offset=-0.5 draws right half"
-    );
+    assert!(region_ink(&c25, px, 8..24, 0..px) > 1000 && region_ink(&c25, px, 25..44, 0..px) == 0, "offset=0.5 draws left half");
+    assert!(region_ink(&c50, px, 8..24, 0..px) > 1000 && region_ink(&c50, px, 24..40, 0..px) > 1000, "offset=0 draws full line");
+    assert!(region_ink(&c75, px, 4..23, 0..px) == 0 && region_ink(&c75, px, 24..40, 0..px) > 1000, "offset=-0.5 draws right half");
     assert_eq!(ink_sum(&c100), 0, "offset=-1 finishes blank");
     assert_eq!(st100, AnimState::Finished);
 }
@@ -171,14 +162,8 @@ fn smil_stroke_dasharray_animation_and_modes() {
     let (c100, st100) = plan.render_test(px, 1.0);
 
     assert_eq!(ink_sum(&c0), 0, "0 1 butt cap should be blank");
-    assert!(
-        region_ink(&c50, px, 8..24, 0..px) > 1000 && region_ink(&c50, px, 25..44, 0..px) == 0,
-        "0.5 0.5 draws left half"
-    );
-    assert!(
-        region_ink(&c100, px, 8..24, 0..px) > 1000 && region_ink(&c100, px, 24..40, 0..px) > 1000,
-        "1 0 draws full line"
-    );
+    assert!(region_ink(&c50, px, 8..24, 0..px) > 1000 && region_ink(&c50, px, 25..44, 0..px) == 0, "0.5 0.5 draws left half");
+    assert!(region_ink(&c100, px, 8..24, 0..px) > 1000 && region_ink(&c100, px, 24..40, 0..px) > 1000, "1 0 draws full line");
     assert_eq!(st100, AnimState::Finished);
 
     // Odd-to-even LCM interpolation: from="1" ([1,1]) to="0 1" ([0,1]).
@@ -322,8 +307,11 @@ fn hostile_and_edge_case_dash_inputs_are_bounded_and_safe() {
     assert!(matches!(dash::apply_dash(&path, &tiny, Cap::Butt, 2.0), DashOutcome::Solid));
 
     // All-zero dasharray draws solid per SVG 2.
-    let zeros =
-        StrokeDashSpec { array: dash::parse_dash_array("0 0", 24.0, false).unwrap(), offset: 0.0, path_length: None };
+    let zeros = StrokeDashSpec {
+        array: dash::parse_dash_array("0 0", 24.0, false).unwrap(),
+        offset: 0.0,
+        path_length: None,
+    };
     assert!(matches!(dash::apply_dash(&path, &zeros, Cap::Butt, 2.0), DashOutcome::Solid));
 
     // pathLength="0" with leading positive dash draws solid; leading 0 with Butt draws empty.

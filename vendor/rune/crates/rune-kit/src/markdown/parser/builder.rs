@@ -63,6 +63,14 @@ pub(super) enum Container {
     Table(Table, Vec<Inline>, Vec<SpanMap>, Vec<Vec<SpanMap>>, Vec<SpanMap>),
 }
 
+pub(super) type OpenTable<'a> = (
+    &'a mut Table,
+    &'a mut Vec<Inline>,
+    &'a mut Vec<SpanMap>,
+    &'a mut Vec<Vec<SpanMap>>,
+    &'a mut Vec<SpanMap>,
+);
+
 #[derive(Clone, Copy)]
 pub(super) enum InlineKind {
     Para,
@@ -81,8 +89,12 @@ pub(super) struct Builder {
     /// The source range of the last paragraph started at the root.
     pub(super) last_root_para: Option<Range<usize>>,
     pub(super) sources: Vec<Source>,
-    /// One entry per [`Tag::Item`] in document order (`Some(checked)` for GFM task items).
-    pub(super) tasks: Vec<Option<(bool, usize)>>,
+    /// One entry per [`Tag::Item`] in document order (`Some((state, box_offset))` for task items).
+    pub(super) tasks: Vec<Option<(TaskState, usize)>>,
+    /// The open item's `[~]` box while its text has not passed it: `(task, box start, text start)`.
+    pub(super) active: Option<(usize, usize, usize)>,
+    /// A strikethrough opened by the `~` of a `[~]` box: its end is dropped too.
+    pub(super) skip_strike_end: bool,
     pub(super) block_starts: Vec<usize>,
     pub(super) root_start: usize,
     pub(super) cuts: Vec<Cut>,
@@ -107,6 +119,8 @@ impl Builder {
             last_root_para: None,
             sources: Vec::new(),
             tasks: Vec::new(),
+            active: None,
+            skip_strike_end: false,
             block_starts: Vec::new(),
             root_start: 0,
             cuts: Vec::new(),
@@ -116,6 +130,29 @@ impl Builder {
             image_dests: Vec::new(),
             skip_cell: false,
             tail: Tail::None,
+        }
+    }
+
+    /// What of a text event at `range` to keep while an item's `[~]` box is pending: `Some(0)`
+    /// all of it, `Some(n)` its bytes from `n` on, `None` none (it is all box and blanks).
+    pub(super) fn past_active(&mut self, range: &Range<usize>) -> Option<usize> {
+        let Some((_, at, end)) = self.active else { return Some(0) };
+        if !(at..end).contains(&range.start) {
+            // Text outside the box first: the item is not `- [~] text` after all.
+            self.drop_active();
+            return Some(0);
+        }
+        if range.end >= end {
+            self.active = None;
+        }
+        let cut = end - range.start;
+        (cut < range.len()).then_some(cut)
+    }
+
+    /// Forgets a pending `[~]` box, and that its item was a task.
+    pub(super) fn drop_active(&mut self) {
+        if let Some((task, ..)) = self.active.take() {
+            self.tasks[task] = None;
         }
     }
 
@@ -255,10 +292,20 @@ impl Builder {
                 s.1 = s.1.min(trimmed);
                 s.0 < s.1
             });
+            let images: Vec<(usize, usize)> = self
+                .image_ranges
+                .drain(..)
+                .filter_map(|(a, b)| {
+                    let (a, b) = (a.min(trimmed), b.min(trimmed));
+                    (a < b).then_some((a, b))
+                })
+                .collect();
             if self.autolink {
-                autolink_inline(&mut inl, &self.image_ranges);
+                autolink_inline(&mut inl, &images);
             }
-            self.image_ranges.clear();
+            if !images.is_empty() {
+                map.1 = images.into_boxed_slice();
+            }
             self.image_starts.clear();
             if let InlineKind::Cell = kind {
                 // Empty cells still hold their column, up to MAX_TABLE_COLUMNS.
@@ -298,9 +345,7 @@ impl Builder {
                     item_maps.push(maps);
                 }
             }
-            Container::List(start, items, item_maps) => {
-                self.push(Block::List { start, items }, BlockMap::List(item_maps))
-            }
+            Container::List(start, items, item_maps) => self.push(Block::List { start, items }, BlockMap::List(item_maps)),
             Container::Quote => self.push(Block::Quote(blocks), BlockMap::Quote(maps)),
             Container::Table(mut t, cells, head, mut rows, cell_maps) => {
                 if !cells.is_empty() {
@@ -329,9 +374,7 @@ impl Builder {
             if !overlap.is_empty() {
                 let source = if src.len() == out.len() {
                     src.start + (overlap.start - out.start)..src.start + (overlap.end - out.start)
-                } else {
-                    src.clone()
-                };
+                } else { src.clone() };
                 alt_map.push(source, overlap.start - start..overlap.end - start);
             }
         }
@@ -351,9 +394,7 @@ impl Builder {
         true
     }
 
-    pub(super) fn table(
-        &mut self,
-    ) -> Option<(&mut Table, &mut Vec<Inline>, &mut Vec<SpanMap>, &mut Vec<Vec<SpanMap>>, &mut Vec<SpanMap>)> {
+    pub(super) fn table(&mut self) -> Option<OpenTable<'_>> {
         match self.stack.last_mut() {
             Some((Container::Table(t, cells, head, rows, cell_maps), _, _)) => Some((t, cells, head, rows, cell_maps)),
             _ => None,
@@ -425,10 +466,7 @@ pub(in crate::markdown) fn build_deep_tail(src: &str, range: Range<usize>) -> (B
         }
         pos = if nl < end { nl + 1 } else { end };
     }
-    (
-        Block::Para(Inline { text: out, spans: Vec::new(), links: Vec::new() }),
-        BlockMap::DeepTail { lines: lines.max(1), map },
-    )
+    (Block::Para(Inline { text: out, spans: Vec::new(), links: Vec::new() }), BlockMap::DeepTail { lines: lines.max(1), map })
 }
 
 pub(in crate::markdown) fn line_indent_cols(line: &[u8]) -> (usize, bool, bool) {
@@ -436,20 +474,12 @@ pub(in crate::markdown) fn line_indent_cols(line: &[u8]) -> (usize, bool, bool) 
     let mut cols = 0usize;
     while i < line.len() {
         match line[i] {
-            b' ' => {
-                cols += 1;
-                i += 1;
-            }
-            b'\t' => {
-                cols += 4;
-                i += 1;
-            }
+            b' ' => { cols += 1; i += 1; }
+            b'\t' => { cols += 4; i += 1; }
             b'>' => {
                 cols += 2;
                 i += 1;
-                if i < line.len() && line[i] == b' ' {
-                    i += 1;
-                }
+                if i < line.len() && line[i] == b' ' { i += 1; }
             }
             b'\r' => i += 1,
             _ => break,

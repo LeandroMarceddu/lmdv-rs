@@ -26,10 +26,7 @@ fn chipped(_: &(), _: &mut Cx<()>) -> El {
     let big = TextStyle::new(11.0, 400.0).lh(14.0);
     let hl = rune::color::hex("#3080ff").unwrap().alpha(0.3);
     let chip = row().padding(6.0).child(text("abc").font(big).selectable(true).selection_color(hl));
-    row()
-        .w_full()
-        .padding(10.0)
-        .selection_group(true)
+    row().w_full().padding(10.0).selection_group(true)
         .child(text("one ").font(style).selectable(true).selection_color(hl))
         .child(chip)
         .child(text(" two").font(style).selectable(true).selection_color(hl))

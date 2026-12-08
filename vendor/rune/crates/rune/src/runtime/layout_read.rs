@@ -28,14 +28,15 @@
 use std::any::TypeId;
 use std::rc::Rc;
 
-use super::key_index::{self, KeyIndex};
 use super::*;
+use super::key_index::{self, KeyIndex};
 
+mod reports;
 #[path = "selection/rects.rs"]
 mod selection_rects;
 pub(crate) use selection_rects::{
-    FieldSelection, SELECTION, SelectedRange, boxes_moved, field_selection_key, field_selection_of,
-    field_selection_read_key,
+    FieldSelection, SELECTION, SelectedRange, boxes_moved, field_selection_key,
+    field_selection_of, field_selection_read_key,
 };
 
 /// Extra measurements one commit may take while a read moves.
@@ -55,9 +56,7 @@ pub(super) enum Feedback {
 }
 
 impl Default for Feedback {
-    fn default() -> Self {
-        Feedback::Open { run: 0 }
-    }
+    fn default() -> Self { Feedback::Open { run: 0 } }
 }
 
 /// What a frame's commits say about layout feedback.
@@ -76,18 +75,18 @@ impl Feedback {
         match (self, event) {
             (_, FeedbackEvent::Reopened) => Feedback::Open { run: 0 },
             (_, FeedbackEvent::Commit { other: true, .. }) => Feedback::Open { run: 0 },
-            (Feedback::Open { run }, FeedbackEvent::Commit { feedback: true, .. }) => match run + 1 {
-                run if run < ECHOES => Feedback::Open { run },
-                _ => Feedback::Quiet,
-            },
+            (Feedback::Open { run }, FeedbackEvent::Commit { feedback: true, .. }) => {
+                match run + 1 {
+                    run if run < ECHOES => Feedback::Open { run },
+                    _ => Feedback::Quiet,
+                }
+            }
             (state, FeedbackEvent::Commit { .. }) => state,
         }
     }
 
     /// Whether feedback may still cause a commit.
-    pub(in crate::runtime) fn open(self) -> bool {
-        matches!(self, Feedback::Open { .. })
-    }
+    pub(in crate::runtime) fn open(self) -> bool { matches!(self, Feedback::Open { .. }) }
 }
 /// A rect counts as moved when an edge moves more than this (points).
 const MOVED: f32 = 0.5;
@@ -172,47 +171,34 @@ pub(crate) fn note_read(reads: &mut LayoutReads, key: &str, same: Option<Same>) 
 }
 
 /// [`note_read`] of a read made at `at`.
-pub(crate) fn note_read_at(
-    reads: &mut LayoutReads,
-    key: &str,
-    same: Option<Same>,
-    at: Option<&'static std::panic::Location<'static>>,
-) {
-    let counted = reads.iter().any(|r| {
-        r.key == key
-            && match (&r.same, &same) {
-                (None, None) => true,
-                (Some(a), Some(b)) => a.is(b),
-                _ => false,
-            }
+pub(crate) fn note_read_at(reads: &mut LayoutReads, key: &str, same: Option<Same>, at: Option<&'static std::panic::Location<'static>>) {
+    let counted = reads.iter().any(|r| r.key == key && match (&r.same, &same) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.is(b),
+        _ => false,
     });
-    if !counted {
-        reads.push(LayoutRead { key: key.to_owned(), same, at });
-    }
+    if !counted { reads.push(LayoutRead { key: key.to_owned(), same, at }); }
 }
 
 /// What each key a view read resolved to, as last given to the view, resolved anchor placements
 /// ([`Cx::anchor_placement`]), and the selection's line boxes when it read them ([`SELECTION`]
-/// and [`Cx::field_selection_rects`]).
+/// and [`Cx::field_selection_rects`]). A commit hands the rects to its view, its memo and its
+/// context, so they're shared until one of them changes.
 #[derive(Clone, Default)]
 pub(crate) struct LayoutRects {
-    rects: HashMap<String, Option<[f32; 4]>>,
-    pub(crate) placements: HashMap<String, Option<(crate::Side, crate::Align)>>,
+    rects: Rc<HashMap<String, Option<[f32; 4]>>>,
+    pub(crate) placements: Rc<HashMap<String, Option<(crate::Side, crate::Align)>>>,
     pub(crate) selection: Rc<[[f32; 4]]>,
     pub(crate) field_selection: FieldSelection,
 }
 
 impl std::ops::Deref for LayoutRects {
     type Target = HashMap<String, Option<[f32; 4]>>;
-    fn deref(&self) -> &Self::Target {
-        &self.rects
-    }
+    fn deref(&self) -> &Self::Target { &self.rects }
 }
 
 impl std::ops::DerefMut for LayoutRects {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.rects
-    }
+    fn deref_mut(&mut self) -> &mut Self::Target { Rc::make_mut(&mut self.rects) }
 }
 
 /// The last view's layout reads, and what each key resolved to.
@@ -251,11 +237,7 @@ impl cx::CxCore {
     }
 
     #[track_caller]
-    pub(crate) fn layout_with<T: PartialEq + 'static>(
-        &self,
-        key: &str,
-        f: impl Fn([f32; 4]) -> T + 'static,
-    ) -> Option<T> {
+    pub(crate) fn layout_with<T: PartialEq + 'static>(&self, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
         let rect = seen_rect(&self.layout, key);
         let value = rect.map(&f);
         let same = Same::new(f);
@@ -275,12 +257,33 @@ impl cx::CxCore {
     }
 
     #[track_caller]
-    pub(crate) fn window_layout_with<T: PartialEq + 'static>(
-        &self,
-        key: &str,
-        f: impl Fn([f32; 4]) -> T + 'static,
-    ) -> Option<T> {
+    pub(crate) fn window_layout_with<T: PartialEq + 'static>(&self, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
         self.layout_with(&window_key(key), f)
+    }
+
+    #[track_caller]
+    pub(crate) fn layout_in(&self, scope: &str, key: &str) -> Option<[f32; 4]> {
+        self.layout(&scoped_key(scope, key))
+    }
+
+    #[track_caller]
+    pub(crate) fn layout_in_with<T: PartialEq + 'static>(&self, scope: &str, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
+        self.layout_with(&scoped_key(scope, key), f)
+    }
+
+    #[track_caller]
+    pub(crate) fn layout_size_in(&self, scope: &str, key: &str) -> Option<[f32; 2]> {
+        self.layout_with(&scoped_key(scope, key), size)
+    }
+
+    #[track_caller]
+    pub(crate) fn window_layout_in(&self, scope: &str, key: &str) -> Option<[f32; 4]> {
+        self.layout(&window_key(&scoped_key(scope, key)))
+    }
+
+    #[track_caller]
+    pub(crate) fn window_layout_in_with<T: PartialEq + 'static>(&self, scope: &str, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
+        self.layout_with(&window_key(&scoped_key(scope, key)), f)
     }
 
     #[track_caller]
@@ -364,12 +367,47 @@ impl<S> Cx<S> {
     /// past the top of the window, not on every frame of the scroll.
     #[track_caller]
     #[inline(always)]
-    pub fn window_layout_with<T: PartialEq + 'static>(
-        &self,
-        key: &str,
-        f: impl Fn([f32; 4]) -> T + 'static,
-    ) -> Option<T> {
+    pub fn window_layout_with<T: PartialEq + 'static>(&self, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
         self.core.window_layout_with(key, f)
+    }
+
+    /// [`Self::layout`] for the first element keyed `key` inside the element keyed `scope`, or
+    /// `None` when `scope` is missing or contains no matching element. Mirrors
+    /// [`Tx::scroll_into_view_in`](crate::Tx::scroll_into_view_in) when two subtrees reuse keys.
+    #[track_caller]
+    #[inline(always)]
+    pub fn layout_in(&self, scope: &str, key: &str) -> Option<[f32; 4]> {
+        self.core.layout_in(scope, key)
+    }
+
+    /// [`Self::layout_with`] for the first element keyed `key` inside the element keyed `scope`.
+    #[track_caller]
+    #[inline(always)]
+    pub fn layout_in_with<T: PartialEq + 'static>(&self, scope: &str, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
+        self.core.layout_in_with(scope, key, f)
+    }
+
+    /// [`Self::layout_size`] for the first element keyed `key` inside the element keyed `scope`.
+    #[track_caller]
+    #[inline(always)]
+    pub fn layout_size_in(&self, scope: &str, key: &str) -> Option<[f32; 2]> {
+        self.core.layout_size_in(scope, key)
+    }
+
+    /// [`Self::window_layout`] for the first element keyed `key` inside the element keyed
+    /// `scope`, after its viewports' scrolling.
+    #[track_caller]
+    #[inline(always)]
+    pub fn window_layout_in(&self, scope: &str, key: &str) -> Option<[f32; 4]> {
+        self.core.window_layout_in(scope, key)
+    }
+
+    /// [`Self::window_layout_with`] for the first element keyed `key` inside the element keyed
+    /// `scope`, re-running the view only when `f` of that scoped element's rect changes.
+    #[track_caller]
+    #[inline(always)]
+    pub fn window_layout_in_with<T: PartialEq + 'static>(&self, scope: &str, key: &str, f: impl Fn([f32; 4]) -> T + 'static) -> Option<T> {
+        self.core.window_layout_in_with(scope, key, f)
     }
 
     /// The resolved `(Side, Align)` of the [`El::anchored`](crate::El::anchored) overlay keyed
@@ -418,8 +456,26 @@ pub(crate) fn anchor_read_key(key: &str) -> Option<&str> {
     key.strip_prefix(ANCHOR)
 }
 
+/// The layout-read key a read of `key` inside the element keyed `scope` is noted under.
+pub(crate) fn scoped_key(scope: &str, key: &str) -> String {
+    format!("{SCOPE}{scope}{SCOPE_SEP}{key}")
+}
+
+/// Splits a scoped layout-read key (after stripping [`WINDOW`]) into `(Some(scope), key)`,
+/// or `(None, key)` for an unscoped read.
+pub(crate) fn split_scoped_key(key: &str) -> (Option<&str>, &str) {
+    match key.strip_prefix(SCOPE).and_then(|rest| rest.split_once(SCOPE_SEP)) {
+        Some((scope, target)) => (Some(scope), target),
+        None => (None, key),
+    }
+}
+
 /// The prefix of a window-position read's key, which no element key starts with.
 const WINDOW: &str = "\u{1}window:";
+/// The prefix of a subtree-scoped read's key, which no element key starts with.
+const SCOPE: &str = "\u{1}scope:";
+/// Separator between the scope and target key in a scoped read's key.
+const SCOPE_SEP: char = '\u{2}';
 /// The prefix of an anchor-placement read's key, which no element key starts with.
 const ANCHOR: &str = "\u{1}anchor:";
 
@@ -443,8 +499,8 @@ impl types::TreeState {
     /// `El::origin` and `El::rotate`.
     pub(super) fn static_layout(&self, i: usize) -> [f32; 4] {
         let t = self.nodes[i].target;
-        let (k, turn) =
-            std::iter::successors(Some(i), |&p| self.nodes[p].parent).fold((1.0_f32, 0.0_f32), |(k, a), p| {
+        let (k, turn) = std::iter::successors(Some(i), |&p| self.nodes[p].parent)
+            .fold((1.0_f32, 0.0_f32), |(k, a), p| {
                 let [ox, oy] = self.nodes[p].vis.origin.unwrap_or([0.5, 0.5]);
                 (k * self.nodes[p].static_scale, a + self.nodes[p].vis.rotate + (ox - 0.5) + (oy - 0.5))
             });
@@ -460,14 +516,9 @@ impl RuntimeCore {
 
     /// [`Self::laid_out`], or when not `scrolled`, where it would be with every viewport
     /// scrolled to its origin, which only a commit moves.
-    fn placed(&self, nodes: &[Node], i: usize, scrolled: bool) -> [f32; 4] {
+    pub(in crate::runtime) fn placed(&self, nodes: &[Node], i: usize, scrolled: bool) -> [f32; 4] {
         let unscrolled;
-        let scrolls = if scrolled {
-            &self.scroll.scrolls
-        } else {
-            unscrolled = HashMap::default();
-            &unscrolled
-        };
+        let scrolls = if scrolled { &self.scroll.scrolls } else { unscrolled = HashMap::default(); &unscrolled };
         let t = nodes[i].target;
         let (mut dx, mut dy) = (0.0, 0.0);
         let mut up = nodes[i].parent.filter(|_| nodes[i].above.is_none() && scrolled);
@@ -480,11 +531,11 @@ impl RuntimeCore {
         }
         if let Some(anc) = std::iter::successors(Some(i), |&p| nodes[p].parent).find(|&p| nodes[p].above.is_some())
             && let Some(a) = &nodes[anc].above
-            && let Some(k) = anchor_index(&nodes, anc, a)
+            && let Some(k) = anchor_index(nodes, anc, a)
         {
-            let at = sticky::anchored_target(nodes, scrolls, k, self.viewport);
+            let at = sticky::anchored_target(nodes, scrolls, &self.commit.virtuals, k, self.viewport);
             let b = anchor::boundary_index(nodes, anc);
-            let bounds = anchor::anchor_bounds(nodes, scrolls, b, self.viewport);
+            let bounds = anchor::anchor_bounds(nodes, scrolls, &self.commit.virtuals, b, self.viewport);
             let (w, h) = (nodes[anc].target[2] - nodes[anc].target[0], nodes[anc].target[3] - nodes[anc].target[1]);
             let (ax, ay, _, _) = anchor_position(a, at, (w, h), bounds);
             dx -= ax - nodes[anc].target[0];
@@ -495,18 +546,17 @@ impl RuntimeCore {
     }
 
     pub(super) fn layout_of(&self, nodes: &[Node], index: Option<&KeyIndex>, key: &str) -> Option<[f32; 4]> {
-        if key == SELECTION || key.starts_with(ANCHOR) || field_selection_read_key(key).is_some() {
-            return None;
-        }
+        if key == SELECTION || key.starts_with(ANCHOR) || field_selection_read_key(key).is_some() { return None; }
         let (key, scrolled) = key.strip_prefix(WINDOW).map_or((key, false), |key| (key, true));
+        let (scope, key) = split_scoped_key(key);
         let first = match index {
-            Some(index) => index.first(nodes, key),
-            None => key_index::scan_first(nodes, key),
+            Some(index) => index.first_in(nodes, scope, key),
+            None => key_index::scan_first_in(nodes, scope, key),
         };
         if let Some(i) = first {
             return Some(self.placed(nodes, i, scrolled));
         }
-        let (i, [x0, y0, x1, y1]) = self.highlight_target_with(nodes, index, None, key)?;
+        let (i, [x0, y0, x1, y1]) = self.highlight_target_with(nodes, index, scope, key)?;
         let node_rect = self.placed(nodes, i, scrolled);
         let t = nodes[i].target;
         Some([node_rect[0] + (x0 - t[0]), node_rect[1] + (y0 - t[1]), x1 - x0, y1 - y0])
@@ -515,13 +565,7 @@ impl RuntimeCore {
     /// The resolved `(Side, Align)` of the anchored node named `key`; when `live_scroll` is true
     /// and a viewport is scrolled, re-evaluates against current scroll offsets so a scroll that
     /// flips the overlay wakes readers while a non-flipping scroll does not.
-    fn anchor_placement_of(
-        &self,
-        nodes: &[Node],
-        index: Option<&KeyIndex>,
-        key: &str,
-        live_scroll: bool,
-    ) -> Option<(crate::Side, crate::Align)> {
+    fn anchor_placement_of(&self, nodes: &[Node], index: Option<&KeyIndex>, key: &str, live_scroll: bool) -> Option<(crate::Side, crate::Align)> {
         let i = match index {
             Some(index) => index.first(nodes, key),
             None => key_index::scan_first(nodes, key),
@@ -534,19 +578,14 @@ impl RuntimeCore {
         let a = n.above.as_ref()?;
         let j = anchor_index(nodes, i, a)?;
         let b = anchor::boundary_index(nodes, i);
-        Some(anchor::resolved_placement(nodes, &self.scroll.scrolls, i, j, b, a, (n.local.w, n.local.h), self.viewport))
+        Some(anchor::resolved_placement(nodes, &self.scroll.scrolls, &self.commit.virtuals, i, j, b, a, (n.local.w, n.local.h), self.viewport))
     }
 
     /// Checks `reads` (the last view's when `None`) against `nodes` (the current frame's when
     /// `None`), by what each read depends on. When one moved, or when `force`, the next view
     /// gets the current rects; otherwise it keeps what the reads last saw, so drift below a
     /// read's threshold adds up. Returns whether one moved.
-    pub(super) fn layout_moved(
-        &mut self,
-        reads: Option<LayoutReads>,
-        pass: Option<(&[Node], &[SelectedRange])>,
-        force: bool,
-    ) -> bool {
+    pub(super) fn layout_moved(&mut self, reads: Option<LayoutReads>, pass: Option<(&[Node], &[SelectedRange])>, force: bool) -> bool {
         let reads = reads.unwrap_or_else(|| std::mem::take(&mut self.commit.layout_seen.reads));
         #[cfg(debug_assertions)]
         let nodes_given = pass.is_some();
@@ -565,20 +604,15 @@ impl RuntimeCore {
         let now: Vec<Option<[f32; 4]>> = reads.iter().map(|r| self.layout_of(nodes, index, &r.key)).collect();
         let has_anchor = reads.iter().any(|r| r.key.starts_with(ANCHOR));
         let now_placements = has_anchor.then(|| {
-            reads
-                .iter()
-                .map(|r| {
-                    r.key.strip_prefix(ANCHOR).and_then(|k| self.anchor_placement_of(nodes, index, k, pass.is_none()))
-                })
+            reads.iter()
+                .map(|r| r.key.strip_prefix(ANCHOR).and_then(|k| self.anchor_placement_of(nodes, index, k, pass.is_none())))
                 .collect::<Vec<_>>()
         });
         let boxes = reads.iter().any(|r| r.key == SELECTION).then(|| match pass {
             Some((nodes, ranges)) => self.selection_boxes_in(nodes, ranges),
             None => self.selection_boxes(),
         });
-        let field_boxes = reads
-            .iter()
-            .any(|r| field_selection_read_key(&r.key).is_some())
+        let field_boxes = reads.iter().any(|r| field_selection_read_key(&r.key).is_some())
             .then(|| self.field_selection_boxes_in(nodes));
         // The first commit's layout, checking rects the last launch read (`layout_seed`).
         let seed = self.seed_unchecked();
@@ -595,62 +629,47 @@ impl RuntimeCore {
             }
         });
         let field_moved = field_boxes.as_ref().is_some_and(|now_fs| {
-            reads
-                .iter()
-                .filter_map(|r| field_selection_read_key(&r.key))
-                .any(|k| boxes_moved(field_selection_of(&rects.field_selection, k), field_selection_of(now_fs, k)))
+            reads.iter().filter_map(|r| field_selection_read_key(&r.key)).any(|k| {
+                boxes_moved(field_selection_of(&rects.field_selection, k), field_selection_of(now_fs, k))
+            })
         });
-        let changed =
-            moved.is_some() || boxes.as_ref().is_some_and(|b| boxes_moved(&rects.selection, b)) || field_moved;
+        let changed = moved.is_some()
+            || boxes.as_ref().is_some_and(|b| boxes_moved(&rects.selection, b))
+            || field_moved;
         if seed && moved.is_some() {
             for (r, rect) in reads.iter().zip(&now) {
-                if r.key.starts_with(ANCHOR) || field_selection_read_key(&r.key).is_some() {
-                    continue;
-                }
+                if r.key.starts_with(ANCHOR) || field_selection_read_key(&r.key).is_some() { continue; }
                 let seeded = rects.get(&r.key).copied();
-                if seeded.is_none_or(|old| r.moved(old, *rect)) {
-                    super::layout_seed::log_moved(&r.key, seeded, *rect);
-                }
+                if seeded.is_none_or(|old| r.moved(old, *rect)) { super::layout_seed::log_moved(&r.key, seeded, *rect); }
             }
         }
         // The once-a-frame check names the read for the scroll warning.
         #[cfg(debug_assertions)]
-        if !nodes_given && let Some(k) = moved {
-            self.commit.watch.meter.read(&reads[k].key, reads[k].at);
-        }
+        if !nodes_given && let Some(k) = moved { self.commit.watch.meter.read(&reads[k].key, reads[k].at); }
         if changed || force {
-            if let Some(b) = boxes {
-                rects.selection = b.into();
-            }
-            if let Some(fs) = field_boxes {
-                rects.field_selection = fs;
-            }
+            if let Some(b) = boxes { rects.selection = b.into(); }
+            if let Some(fs) = field_boxes { rects.field_selection = fs; }
             for (idx, (r, rect)) in reads.iter().zip(now).enumerate() {
-                if field_selection_read_key(&r.key).is_some() {
-                    continue;
-                }
+                if field_selection_read_key(&r.key).is_some() { continue; }
                 if let Some(k) = r.key.strip_prefix(ANCHOR) {
                     let p = now_placements.as_ref().and_then(|v| v[idx]);
-                    match rects.placements.get_mut(k) {
-                        Some(seen) => *seen = p,
-                        None => {
-                            rects.placements.insert(k.to_owned(), p);
+                    if rects.placements.get(k).copied() != Some(p) {
+                        let placements = Rc::make_mut(&mut rects.placements);
+                        match placements.get_mut(k) {
+                            Some(seen) => *seen = p,
+                            None => { placements.insert(k.to_owned(), p); }
                         }
                     }
                 } else {
                     match rects.get_mut(&r.key) {
                         Some(seen) => *seen = rect,
-                        None => {
-                            rects.insert(r.key.clone(), rect);
-                        }
+                        None => { rects.insert(r.key.clone(), rect); }
                     }
                 }
             }
         }
         self.commit.layout_seen.reads = reads;
-        if seed {
-            self.seed_checked(!changed);
-        }
+        if seed { self.seed_checked(!changed); }
         changed
     }
 
@@ -659,33 +678,21 @@ impl RuntimeCore {
     pub(super) fn refresh_layout_seen(&mut self) {
         let has_field_sel = self.commit.layout_seen.reads.iter().any(|r| field_selection_read_key(&r.key).is_some());
         let len = self.commit.layout_seen.rects.len() + self.commit.layout_seen.rects.placements.len();
-        if len == 0 && !has_field_sel {
-            return;
-        }
+        if len == 0 && !has_field_sel { return; }
         if len > 0 {
             self.tree.prepare_key_index(self.commit.commit_gen(), len);
             let index = self.tree.key_index_for(&self.tree.nodes, self.commit.commit_gen());
-            let now: Vec<_> =
-                self.commit.layout_seen.rects.keys().map(|k| self.layout_of(&self.tree.nodes, index, k)).collect();
-            for (seen, rect) in self.commit.layout_seen.rects.values_mut().zip(now) {
-                *seen = rect;
-            }
+            let now: Vec<_> = self.commit.layout_seen.rects.keys().map(|k| self.layout_of(&self.tree.nodes, index, k)).collect();
+            for (seen, rect) in self.commit.layout_seen.rects.values_mut().zip(now) { *seen = rect; }
             if !self.commit.layout_seen.rects.placements.is_empty() {
-                let now_p: Vec<_> = self
-                    .commit
-                    .layout_seen
-                    .rects
-                    .placements
-                    .keys()
+                let now_p: Vec<_> = self.commit.layout_seen.rects.placements.keys()
                     .map(|k| self.anchor_placement_of(&self.tree.nodes, index, k, true))
                     .collect();
-                for (seen, p) in self.commit.layout_seen.rects.placements.values_mut().zip(now_p) {
-                    *seen = p;
+                if self.commit.layout_seen.rects.placements.values().zip(&now_p).any(|(seen, p)| seen != p) {
+                    for (seen, p) in Rc::make_mut(&mut self.commit.layout_seen.rects.placements).values_mut().zip(now_p) { *seen = p; }
                 }
             }
-            if self.commit.layout_seen.rects.contains_key(SELECTION) {
-                self.commit.layout_seen.rects.selection = self.selection_boxes().into();
-            }
+            if self.commit.layout_seen.rects.contains_key(SELECTION) { self.commit.layout_seen.rects.selection = self.selection_boxes().into(); }
         }
         if has_field_sel {
             self.commit.layout_seen.rects.field_selection = self.field_selection_boxes_in(&self.tree.nodes);
@@ -695,15 +702,9 @@ impl RuntimeCore {
     /// Once a frame: whether a layout read moved, so the view re-runs. Scrolling reopens
     /// feedback first, so the first scroll frame after feedback stopped still checks.
     pub(super) fn layout_reads_moved(&mut self) -> bool {
-        if self.commit.layout_seen.is_empty() {
-            return false;
-        }
-        if self.scrolling() {
-            self.commit.step_feedback(FeedbackEvent::Reopened);
-        }
-        if self.selection_read_moved() || self.field_selection_read_moved() {
-            self.commit.dirty = true;
-        }
+        if self.commit.layout_seen.is_empty() { return false; }
+        if self.scrolling() { self.commit.step_feedback(FeedbackEvent::Reopened); }
+        if self.selection_read_moved() || self.field_selection_read_moved() { self.commit.dirty = true; }
         self.layout_feedback_open() && self.layout_moved(None, None, false)
     }
 
@@ -718,33 +719,21 @@ impl RuntimeCore {
         }
         let mut settled = false;
         for _ in 0..PASSES {
-            if !self.layout_moved(
-                Some(std::mem::take(&mut measured.layout_reads)),
-                Some((&measured.nodes, &measured.selection)),
-                false,
-            ) {
+            if !self.layout_moved(Some(std::mem::take(&mut measured.layout_reads)), Some((&measured.nodes, &measured.selection)), false) {
                 settled = true;
                 break;
             }
             self.discard_measured(measured);
             measured = self.measure(app, tx);
         }
-        if !settled {
-            self.layout_moved(
-                Some(std::mem::take(&mut measured.layout_reads)),
-                Some((&measured.nodes, &measured.selection)),
-                true,
-            );
-        }
+        if !settled { self.layout_moved(Some(std::mem::take(&mut measured.layout_reads)), Some((&measured.nodes, &measured.selection)), true); }
         let LayoutSeen { rects, reads, .. } = &mut self.commit.layout_seen;
         rects.retain(|k, _| reads.iter().any(|r| r.key == *k));
-        rects.placements.retain(|k, _| reads.iter().any(|r| r.key.strip_prefix(ANCHOR) == Some(k.as_str())));
-        if !rects.contains_key(SELECTION) {
-            rects.selection = Rc::default();
+        if rects.placements.keys().any(|k| !reads.iter().any(|r| r.key.strip_prefix(ANCHOR) == Some(k.as_str()))) {
+            Rc::make_mut(&mut rects.placements).retain(|k, _| reads.iter().any(|r| r.key.strip_prefix(ANCHOR) == Some(k.as_str())));
         }
-        if !reads.iter().any(|r| field_selection_read_key(&r.key).is_some()) {
-            rects.field_selection = None;
-        }
+        if !rects.contains_key(SELECTION) { rects.selection = Rc::default(); }
+        if !reads.iter().any(|r| field_selection_read_key(&r.key).is_some()) { rects.field_selection = None; }
         measured
     }
 
@@ -756,8 +745,7 @@ impl RuntimeCore {
     /// Counts a frame's commit toward [`ECHOES`]: `feedback` when layout reads or `on_layout`
     /// caused it, `other` when anything else did.
     pub(super) fn count_layout_echo(&mut self, feedback: bool, other: bool) {
-        let event =
-            if other || self.scrolling() { FeedbackEvent::Reopened } else { FeedbackEvent::Commit { feedback, other } };
+        let event = if other || self.scrolling() { FeedbackEvent::Reopened } else { FeedbackEvent::Commit { feedback, other } };
         self.commit.step_feedback(event);
     }
 
@@ -770,7 +758,7 @@ impl RuntimeCore {
     /// pending direct scroll, momentum coast, glide, or wheel ease). Unlike [`Self::scrolling`],
     /// this does not stay true from the one-step `hand.scrolling` latch after a scroll finishes
     /// and no later frame steps it.
-    #[cfg_attr(not(any(target_arch = "wasm32", target_os = "android", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_arch = "wasm32", target_os = "android", target_os = "macos", all(feature = "accessibility", target_os = "ios"), test)), allow(dead_code))]
     pub(crate) fn a11y_scroll_active(&self) -> bool {
         self.pointer.touch_scroll().is_some()
             || self.scroll.scrolls.values().any(|st| {
@@ -782,162 +770,6 @@ impl RuntimeCore {
                     || st.x.carried()
             })
     }
-
-    /// Queues `on_layout` and `on_screen_layout` for elements whose laid-out rect changed (or
-    /// that were just laid out).
-    pub(super) fn report_layout(&mut self) {
-        let quiet = !self.layout_feedback_open();
-        self.report_rects(quiet, false);
-        self.report_rects(quiet, true);
-    }
-
-    /// The host's window content moved to `origin`, its top-left in global screen points.
-    /// Queues `on_screen_layout` for the elements that moved with it; true when it queued any,
-    /// so the host draws a frame to deliver them. A window move is outside feedback, like a
-    /// scroll, so it reopens layout feedback (see the module docs).
-    pub(crate) fn set_window_origin(&mut self, origin: (f32, f32)) -> bool {
-        if !self.host.set_window_origin(origin) {
-            return false;
-        }
-        self.commit.step_feedback(FeedbackEvent::Reopened);
-        self.report_rects(false, true)
-    }
-
-    /// Queues `on_drawn_layout` for elements whose drawn rect moved or whose display scale
-    /// changed since it last reported, once their own and their ancestors' springs rest. A move
-    /// its laid-out rect explains is layout feedback and falls quiet with the rest of it; one it
-    /// doesn't (a live value) always reports, as scrolling reopens feedback. True when it queued
-    /// any.
-    pub(super) fn report_drawn(&mut self) -> bool {
-        if !self.tree.has_drawn_layout() && self.commit.drawn_fired_empty() {
-            return false;
-        }
-        let mut queued = false;
-        let quiet = !self.layout_feedback_open();
-        let scale = self.env.scale.to_bits();
-        let last = self.commit.take_drawn_fired();
-        let mut fired = HashMap::with_capacity_and_hasher(last.len(), Default::default());
-        for i in 0..self.tree.nodes.len() {
-            let n = &self.tree.nodes[i];
-            if n.handlers.get().is_none_or(|h| h.on_drawn_layout.is_none()) || self.subtree_exiting(i) {
-                continue;
-            }
-            let Some(&drawn) = self.paint.drawn.get(i) else { continue };
-            let id = n.id;
-            if self.rect_springing(i) {
-                if let Some(old) = last.get(&id) {
-                    fired.insert(id, *old);
-                }
-                continue;
-            }
-            let laid = self.tree.static_layout(i);
-            let old = last.get(&id).copied();
-            let rect_moved = moved(old.map(|o| o.0), Some(drawn));
-            let scale_changed = old.is_some_and(|o| o.2 != scale);
-            if !rect_moved && !scale_changed {
-                fired.insert(id, old.unwrap_or((drawn, laid, scale)));
-                continue;
-            }
-            let external = rect_moved && old.is_some_and(|(_, l, _)| !moved(Some(l), Some(laid)));
-            if quiet && !external {
-                fired.insert(id, (drawn, laid, scale));
-                continue;
-            }
-            let path = n.path.clone();
-            self.frame.queue.retain(|a| !matches!(a, Action::DrawnLayout(p, ..) if *p == path));
-            self.frame.queue.push(Action::DrawnLayout(path, drawn, external));
-            fired.insert(id, (drawn, laid, scale));
-            queued = true;
-        }
-        self.commit.set_drawn_fired(fired);
-        queued
-    }
-
-    /// Writes each element's drawn rect to its `El::drawn_rect_into` value, on every frame it
-    /// moves (scrolls, glides and springs included), with no handler and no commit. True when
-    /// one this window binds changed, so the next frame shows what follows it.
-    pub(super) fn write_drawn_rects(&mut self) -> bool {
-        if !self.tree.has_drawn_layout() {
-            return false;
-        }
-        let mut wrote = false;
-        for (i, n) in self.tree.nodes.iter().enumerate() {
-            let Some(live) = n.handlers.get().and_then(|h| h.drawn_rect.as_ref()) else { continue };
-            if let Some(&drawn) = self.paint.drawn.get(i)
-                && !self.subtree_exiting(i)
-            {
-                wrote |= live.set(drawn);
-            }
-        }
-        wrote && self.live_pending()
-    }
-
-    /// Whether a spring is moving node `i`'s drawn rect: its own, its anchor's, or an ancestor's.
-    pub(super) fn rect_springing(&self, i: usize) -> bool {
-        let store = self.scene.store();
-        let n = &self.tree.nodes[i];
-        self.motion.flights().iter().any(|f| f.lands(&n.path, n.key.as_deref()))
-            || anchor_ancestors(&self.tree.nodes, i).any(|p| {
-                let id = self.tree.nodes[p].id;
-                store.is_animating(id, prop::FRAME)
-                    || store.is_animating(id, prop::TRAVEL)
-                    || store.is_animating(id, prop::PRESENCE)
-                    || store.is_animating(id, prop::OFFSET)
-                    || store.is_animating(id, prop::SCALE)
-                    || store.is_animating(id, P_PRESS_SCALE)
-                    || store.is_animating(id, P_PRESS_OX)
-                    || store.is_animating(id, P_PRESS_OY)
-                    || store.is_animating(id, P_SCALE)
-                    || store.is_animating(id, prop::ROTATION)
-                    || self.motion.grows.get(&id).is_some_and(|g| g.moving())
-                    || self.motion.stacks.get(&id).is_some_and(|s| s.moving)
-                    || self.scroll.scrolls.get(&id).is_some_and(|s| s.slack.height() > 0.0 || s.glide().is_some())
-            })
-    }
-
-    /// Queues `on_layout`, or `on_screen_layout` when `screen`, for rects that moved (or, for
-    /// `on_layout`, whose display scale changed); true when it queued any.
-    fn report_rects(&mut self, quiet: bool, screen: bool) -> bool {
-        let last = self.commit.take_layout_fired(screen);
-        // On screen, the view's points are the window's over its zoom.
-        let ((ox, oy), k) = if screen { (self.host.window_origin(), self.host.zoom()) } else { ((0.0, 0.0), 1.0) };
-        let scale = self.env.scale.to_bits();
-        let mut fired = HashMap::with_capacity_and_hasher(last.len(), Default::default());
-        let mut queued = false;
-        for i in 0..self.tree.nodes.len() {
-            let n = &self.tree.nodes[i];
-            if n.handlers
-                .get()
-                .is_none_or(|h| if screen { h.on_screen_layout.is_none() } else { h.on_layout.is_none() })
-                || self.subtree_exiting(i)
-            {
-                continue;
-            }
-            let id = n.id;
-            let [x, y, w, h] = self.laid_out(&self.tree.nodes, i);
-            let r = [x * k + ox, y * k + oy, w * k, h * k];
-            let old = last.get(&id).copied();
-            let scale_changed = !screen && old.is_some_and(|(_, s)| s != scale);
-            if !quiet && (moved(old.map(|(r, _)| r), Some(r)) || scale_changed) {
-                let path = self.tree.nodes[i].path.clone();
-                queued = true;
-                if screen {
-                    // Several moves between frames (a window drag) deliver only the latest.
-                    self.frame.queue.retain(|a| !matches!(a, Action::ScreenLayout(p, _) if *p == path));
-                    self.frame.queue.push(Action::ScreenLayout(path, r));
-                } else {
-                    self.frame.queue.push(Action::Layout(path, r));
-                }
-            } else if let Some(old) = old.filter(|_| !quiet) {
-                // Unchanged: keep the rect last reported, so drift below the threshold adds up.
-                fired.insert(id, old);
-                continue;
-            }
-            fired.insert(id, (r, scale));
-        }
-        self.commit.set_layout_fired(screen, fired);
-        queued
-    }
 }
 
 #[cfg(test)]
@@ -945,38 +777,24 @@ mod tests {
     use crate::{Env, Runtime, col, el};
 
     #[derive(Default)]
-    struct S {
-        screen: Vec<[f32; 4]>,
-        local: Vec<[f32; 4]>,
-    }
+    struct S { screen: Vec<[f32; 4]>, local: Vec<[f32; 4]> }
 
     fn view(_: &S, _: &mut crate::Cx<S>) -> crate::El {
-        col().w_full().h_full().padding(10.0).child(
-            el().key("card")
-                .w(100.0)
-                .h(40.0)
-                .on_layout(|s: &mut S, r| s.local.push(r))
-                .on_screen_layout(|s: &mut S, r| s.screen.push(r)),
-        )
+        col().w_full().h_full().padding(10.0).child(el().key("card").w(100.0).h(40.0)
+            .on_layout(|s: &mut S, r| s.local.push(r))
+            .on_screen_layout(|s: &mut S, r| s.screen.push(r)))
     }
 
     fn frames(rt: &mut Runtime<S>, n: usize) {
-        for _ in 0..n {
-            rt.frame(1.0 / 120.0);
-        }
+        for _ in 0..n { rt.frame(1.0 / 120.0); }
     }
 
     #[test]
     fn reads_of_one_key_count_once_per_function_and_once_for_the_whole_rect() {
         use super::{LayoutRead, Same, note_read, size};
         let mut reads: Vec<LayoutRead> = Vec::new();
-        for _ in 0..3 {
-            note_read(&mut reads, "a", Some(Same::new(size)));
-        }
-        assert!(
-            matches!(reads[..], [LayoutRead { same: Some(Same::Static(..)), .. }]),
-            "no allocation, one dependency"
-        );
+        for _ in 0..3 { note_read(&mut reads, "a", Some(Same::new(size))); }
+        assert!(matches!(reads[..], [LayoutRead { same: Some(Same::Static(..)), .. }]), "no allocation, one dependency");
         let top = 3.0;
         note_read(&mut reads, "a", Some(Same::new(move |r: [f32; 4]| r[1] < top)));
         assert!(matches!(reads[1].same, Some(Same::Shared(_))));
@@ -984,11 +802,7 @@ mod tests {
         note_read(&mut reads, "a", None);
         note_read(&mut reads, "a", Some(Same::new(size)));
         let kept: Vec<_> = reads.iter().map(|r| (r.key.as_str(), r.same.is_some())).collect();
-        assert_eq!(
-            kept,
-            [("a", true), ("a", true), ("b", true), ("a", false)],
-            "a whole-rect read keeps the value reads"
-        );
+        assert_eq!(kept, [("a", true), ("a", true), ("b", true), ("a", false)], "a whole-rect read keeps the value reads");
     }
 
     #[test]
@@ -1037,12 +851,9 @@ mod tests {
 
     #[test]
     fn a_window_move_with_no_screen_handler_asks_for_no_frame() {
-        let mut rt = Runtime::new(
-            S::default(),
-            |_: &S, _: &mut crate::Cx<S>| el().key("card").w(100.0).h(40.0).on_layout(|s: &mut S, r| s.local.push(r)),
-            (300.0, 200.0),
-            Env::new(true, 2.0),
-        );
+        let mut rt = Runtime::new(S::default(), |_: &S, _: &mut crate::Cx<S>| {
+            el().key("card").w(100.0).h(40.0).on_layout(|s: &mut S, r| s.local.push(r))
+        }, (300.0, 200.0), Env::new(true, 2.0));
         rt.frame(0.0);
         frames(&mut rt, 2);
         assert!(!rt.set_window_origin((50.0, 50.0)));

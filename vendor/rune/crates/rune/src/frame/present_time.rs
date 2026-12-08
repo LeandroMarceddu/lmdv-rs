@@ -8,12 +8,12 @@
 //! `present_ms`, with `present_dt_ms` from the previous presented frame. Other platforms
 //! have no reliable source and write neither.
 
-use crate::machine::Effects;
-use crate::time::Instant;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
+use crate::machine::Effects;
+use crate::time::Instant;
 
 /// A drawable's sequence number and when it reached the screen, or `None` when the system
 /// skipped it.
@@ -143,9 +143,7 @@ impl Presents {
     /// Queues a frame's line (without its closing brace) and writes every line now complete.
     /// `seq`: the drawable the frame presented, if the source tracks it.
     pub(crate) fn push(&mut self, line: String, seq: Option<u64>, continuous: bool, out: &mut impl std::io::Write) {
-        for p in &mut self.pending {
-            p.age += 1;
-        }
+        for p in &mut self.pending { p.age += 1; }
         self.pending.push_back(Pending { line, present: Present::new(seq), continuous, age: 0 });
         self.poll();
         self.write_ready(out, false);
@@ -178,9 +176,7 @@ impl Presents {
 
     fn write_ready(&mut self, out: &mut impl std::io::Write, all: bool) {
         while let Some(p) = self.pending.front() {
-            if !(all || !matches!(p.present, Present::Waiting { .. }) || p.age >= WAIT_FRAMES) {
-                break;
-            }
+            if !(all || !matches!(p.present, Present::Waiting { .. }) || p.age >= WAIT_FRAMES) { break; }
             let p = self.pending.pop_front().unwrap();
             let line = self.finish(p);
             writeln!(out, "{line}").ok();
@@ -193,9 +189,7 @@ impl Presents {
             match field {
                 Field::At { at, dt } => {
                     write!(line, r#","present_ms":{at}"#).ok();
-                    if let Some(dt) = dt {
-                        write!(line, r#","present_dt_ms":{dt}"#).ok();
-                    }
+                    if let Some(dt) = dt { write!(line, r#","present_dt_ms":{dt}"#).ok(); }
                 }
                 Field::Null => line.push_str(r#","present_ms":null"#),
             }
@@ -215,9 +209,7 @@ pub(crate) struct Spread {
 
 impl Spread {
     fn of(mut values: Vec<f64>) -> Option<Spread> {
-        if values.is_empty() {
-            return None;
-        }
+        if values.is_empty() { return None; }
         values.sort_by(f64::total_cmp);
         let rank = |p: f64| values[((p * values.len() as f64).ceil() as usize).clamp(1, values.len()) - 1];
         Some(Spread { p50: rank(0.5), p95: rank(0.95), max: values[values.len() - 1] })
@@ -261,27 +253,15 @@ impl Summary {
             }
             let Some(present) = frame.get("present_ms") else { continue };
             timed = true;
-            let Some(present) = present.as_f64() else {
-                skipped += 1;
-                continue;
-            };
+            let Some(present) = present.as_f64() else { skipped += 1; continue };
             presented += 1;
-            if let Some(dt) = frame["present_dt_ms"].as_f64() {
-                intervals.push(dt);
-            }
-            if let Some(target) = frame["target_ms"].as_f64() {
-                lags.push(present - target);
-            }
+            if let Some(dt) = frame["present_dt_ms"].as_f64() { intervals.push(dt); }
+            if let Some(target) = frame["target_ms"].as_f64() { lags.push(present - target); }
         }
-        if !timed {
-            return None;
-        }
+        if !timed { return None; }
         let missed_ms = 1.5 * 1000.0 / hz;
         Some(Summary {
-            hz,
-            frames,
-            presented,
-            skipped,
+            hz, frames, presented, skipped,
             bunched: intervals.iter().filter(|dt| **dt < BUNCHED_MS).count(),
             missed: intervals.iter().filter(|dt| **dt > missed_ms).count(),
             interval: Spread::of(intervals),
@@ -292,70 +272,78 @@ impl Summary {
 
 impl std::fmt::Display for Summary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let spread = |s: Option<Spread>| {
-            s.map_or("none".into(), |s| format!("p50 {:.2} p95 {:.2} max {:.2} ms", s.p50, s.p95, s.max))
-        };
-        write!(
-            f,
-            "present: {} frames, {} presented, {} skipped at {:.0} Hz; interval {}; {} bunched (<{} ms), {} missed (>{:.2} ms); lag {}",
-            self.frames,
-            self.presented,
-            self.skipped,
-            self.hz,
-            spread(self.interval),
-            self.bunched,
-            BUNCHED_MS,
-            self.missed,
-            1.5 * 1000.0 / self.hz,
-            spread(self.lag)
-        )
+        let spread = |s: Option<Spread>| s.map_or("none".into(), |s| format!("p50 {:.2} p95 {:.2} max {:.2} ms", s.p50, s.p95, s.max));
+        write!(f, "present: {} frames, {} presented, {} skipped at {:.0} Hz; interval {}; {} bunched (<{} ms), {} missed (>{:.2} ms); lag {}",
+            self.frames, self.presented, self.skipped, self.hz, spread(self.interval), self.bunched, BUNCHED_MS,
+            self.missed, 1.5 * 1000.0 / self.hz, spread(self.lag))
     }
 }
 
 /// How long a finished trace waits for its last frames' present times.
 pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
-#[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
-pub(crate) mod metal {
-    //! Present times from a CAMetalLayer. wgpu acquires and presents the drawable itself and
-    //! exposes neither, so the traced window's layer becomes an instance of a subclass of its
-    //! own class whose `nextDrawable` adds a Metal presented handler to each drawable it
-    //! returns. Only that layer changes, only while tracing, while `App::on_frame_presented`
-    //! is set, or while a transparent window with a shadow needs to know when its frames land
-    //! (`macos_window_shape`), and it gets its class back when the hook drops.
+/// The instant of host time `media` (`CACurrentMediaTime` seconds), given both clocks now.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn instant_at(now: Instant, media_now: f64, media: f64) -> Instant {
+    let delta = Duration::from_secs_f64((media - media_now).abs());
+    if media >= media_now { now + delta } else { now.checked_sub(delta).unwrap_or(now) }
+}
 
-    use super::{Presented, Source};
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, ProtocolObject, Sel};
-    use objc2::{Message, msg_send, sel};
-    use objc2_metal::MTLDrawable;
+/// Converts a raw Metal `MTLDrawable.presentedTime` (host seconds; `0.0` when Metal skipped the
+/// drawable) into an optional scanout [`Instant`], returning `None` for skipped (`<= 0.0` or
+/// non-finite) drawables.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn metal_presented_instant(
+    now: Instant,
+    media_now: f64,
+    presented_time: f64,
+) -> Option<Instant> {
+    (presented_time.is_finite() && presented_time > 0.0)
+        .then(|| instant_at(now, media_now, presented_time))
+}
+
+/// Converts a macOS Metal drawable completion (`Some(at)` when `presentedTime > 0.0`, `None`
+/// when Metal skipped the drawable with `presentedTime == 0.0`) into [`crate::PresentedOutcome`].
+///
+/// Unlike clockless platforms where `Presented(None)` means presentation was confirmed without a
+/// scanout clock, a Metal `presentedTime` of `0.0` means the drawable was never displayed, so it
+/// maps to [`crate::PresentedOutcome::Discarded`].
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn metal_drawable_outcome(presented_at: Option<Instant>) -> crate::PresentedOutcome {
+    match presented_at {
+        Some(at) => crate::PresentedOutcome::Presented(Some(at)),
+        None => crate::PresentedOutcome::Discarded,
+    }
+}
+
+/// Converts a raw Metal `MTLDrawable.presentedTime` directly into [`crate::PresentedOutcome`]:
+/// positive timestamps become `Presented(Some(at))`, whereas `0.0` (skipped) becomes `Discarded`.
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) fn metal_presented_outcome(
+    now: Instant,
+    media_now: f64,
+    presented_time: f64,
+) -> crate::PresentedOutcome {
+    metal_drawable_outcome(metal_presented_instant(now, media_now, presented_time))
+}
+
+/// Pure-Rust Metal drawable completion log shared by macOS (`metal::Log`) and host-runnable unit
+/// tests (clock-injected instead of calling `CACurrentMediaTime` directly).
+#[cfg(all(not(target_arch = "wasm32"), any(test, target_os = "macos")))]
+pub(crate) mod metal_log {
+    #[cfg(target_os = "macos")]
+    use super::Presented;
+    use super::{instant_at, metal_presented_instant};
+    use crate::time::Instant;
     use std::collections::VecDeque;
-    use std::ffi::CString;
-    use std::ptr::NonNull;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
 
-    #[link(name = "QuartzCore", kind = "framework")]
-    unsafe extern "C" {
-        fn CACurrentMediaTime() -> f64;
-    }
+    use crate::platform::present_drain::{PACING_RING_CAP, PacingRing};
 
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFRunLoopGetMain() -> *mut std::ffi::c_void;
-        fn CFRunLoopWakeUp(run_loop: *mut std::ffi::c_void);
-    }
-
-    /// Wakes the main run loop for another turn. Callable from any thread.
-    pub(crate) fn wake_main() {
-        // SAFETY: CFRunLoopWakeUp is thread-safe; the main run loop lives as long as the process.
-        unsafe { CFRunLoopWakeUp(CFRunLoopGetMain()) }
-    }
-
-    /// Bounded completion buffer and wake flag for `App::on_frame_presented`, synchronized under
-    /// one mutex so turning the watch off once drained never races a Metal presented handler.
+    /// Bounded completion buffer and wake flag for `App::on_frame_presented` and
+    /// `Tx::after_presented`, synchronized under one mutex so turning the watch off once drained
+    /// never races a Metal presented handler.
     #[derive(Default)]
     struct CallbackBuffer {
         entries: VecDeque<(u64, f64)>,
@@ -364,29 +352,43 @@ pub(crate) mod metal {
 
     /// Drawables acquired and presented on a hooked layer.
     pub(crate) struct Log {
+        #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
         next: AtomicU64,
+        #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
         acquired: AtomicU64,
         /// `(seq, presentedTime)`: host seconds, 0 for a skipped drawable. Kept only while tracing.
         presented: Mutex<Vec<(u64, f64)>>,
         traced: bool,
-        /// `(seq, presentedTime)` for `App::on_frame_presented`, independent of tracing and shadow.
+        /// `(seq, presentedTime)` for `App::on_frame_presented` and `Tx::after_presented`,
+        /// independent of tracing and shadow.
         callback_presented: Mutex<CallbackBuffer>,
-        callbacks: bool,
-        /// The newest drawable that reached the screen.
+        /// True when `App::on_frame_presented` is permanently registered on this log.
+        callbacks_permanent: bool,
+        /// True while completions should be buffered into `callback_presented` (either
+        /// permanently for `App::on_frame_presented`, or temporarily for `Tx::after_presented`).
+        callbacks: AtomicBool,
+        /// The newest drawable that reached the screen (`presentedTime > 0.0`).
         on_screen: AtomicU64,
+        /// The newest drawable Metal reported skipped (`presentedTime == 0.0`).
+        skipped: AtomicU64,
         /// Wake the main run loop when a drawable reaches the screen (`Shadow`).
         watch: AtomicBool,
+        /// Wake the main run loop when a drawable is reported skipped during launch
+        /// (`LaunchDisplay`).
+        watch_skip: AtomicBool,
+        /// Recent `(seq, presentedTime)` completions for display-link queue draining.
+        pacing: Mutex<PacingRing>,
     }
 
     impl Default for Log {
-        fn default() -> Self {
-            Self::new(true, false)
-        }
+        fn default() -> Self { Self::new(true, false) }
     }
 
     impl Log {
         /// A log recording for `--trace` (`traced`), `App::on_frame_presented` (`callbacks`),
-        /// and/or transparent shadow resampling (always tracked via `on_screen` / `watch`).
+        /// `Tx::after_presented` (toggled via [`set_after_presented_active`]), launch display
+        /// tracking (`on_screen` / `skipped` / `frame.first.on_display`), and/or transparent
+        /// shadow resampling (`on_screen` / `watch`).
         pub(crate) fn new(traced: bool, callbacks: bool) -> Self {
             Log {
                 next: AtomicU64::new(0),
@@ -394,119 +396,251 @@ pub(crate) mod metal {
                 presented: Mutex::new(Vec::new()),
                 traced,
                 callback_presented: Mutex::new(CallbackBuffer::default()),
-                callbacks,
+                callbacks_permanent: callbacks,
+                callbacks: AtomicBool::new(callbacks),
                 on_screen: AtomicU64::new(0),
+                skipped: AtomicU64::new(0),
                 watch: AtomicBool::new(false),
+                watch_skip: AtomicBool::new(false),
+                pacing: Mutex::new(PacingRing::default()),
             }
         }
 
-        /// A log that only tracks which drawable is on screen, for a window that isn't traced and
-        /// has no `App::on_frame_presented` callback.
-        pub(crate) fn untraced() -> Self {
-            Self::new(false, false)
+        /// A log that tracks displayed/skipped drawables and `frame.first.on_display` without
+        /// tracing or a permanent `App::on_frame_presented` hook.
+        pub(crate) fn untraced() -> Self { Self::new(false, false) }
+
+        /// Allocates and stores the next acquired drawable sequence number.
+        #[cfg(target_os = "macos")]
+        pub(super) fn claim_drawable(&self) -> u64 {
+            let seq = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+            self.acquired.store(seq, Ordering::Release);
+            seq
         }
 
-        /// Records one completed drawable `(seq, presentedTime)` and returns whether the main
-        /// run loop should be woken (`wake_main`).
-        pub(crate) fn record_presented(&self, seq: u64, at: f64) -> bool {
-            if self.traced {
-                self.presented.lock().unwrap().push((seq, at));
-            }
+        /// Records one completed drawable `(seq, presentedTime)` using `clock` for host-time
+        /// conversion, returning whether the main run loop should be woken (`wake_main`).
+        pub(crate) fn record_presented_with(
+            &self,
+            seq: u64,
+            at: f64,
+            clock: impl FnOnce() -> (Instant, f64),
+        ) -> bool {
+            if self.traced { crate::sync::lock_unpoisoned(&self.presented).push((seq, at)); }
+            crate::sync::lock_unpoisoned(&self.pacing).push(seq, at);
             let mut wake = false;
-            if self.callbacks {
-                let mut buf = self.callback_presented.lock().unwrap();
+            if self.callbacks.load(Ordering::Acquire) {
+                let mut buf = crate::sync::lock_unpoisoned(&self.callback_presented);
                 if buf.entries.len() >= crate::frame::presented::MAX_PENDING {
                     buf.entries.pop_front();
                 }
                 buf.entries.push_back((seq, at));
                 wake |= buf.watch;
             }
-            if at > 0.0 {
-                record_first_on_display(at);
+            if at.is_finite() && at > 0.0 {
+                crate::marks::on_display(|| {
+                    let (now, media_now) = clock();
+                    instant_at(now, media_now, at)
+                });
                 self.on_screen.fetch_max(seq, Ordering::AcqRel);
                 wake |= self.watch.load(Ordering::Acquire);
+            } else {
+                self.skipped.fetch_max(seq, Ordering::AcqRel);
+                wake |= self.watch_skip.load(Ordering::Acquire);
             }
             wake
         }
 
+        /// Drains traced completions into `out` using `clock`.
+        #[cfg(target_os = "macos")]
+        pub(super) fn take_with(
+            &self,
+            out: &mut Vec<Presented>,
+            clock: impl FnOnce() -> (Instant, f64),
+        ) {
+            let mut presented = crate::sync::lock_unpoisoned(&self.presented);
+            if presented.is_empty() { return; }
+            let (now, media_now) = clock();
+            out.extend(
+                presented
+                    .drain(..)
+                    .map(|(seq, at)| (seq, metal_presented_instant(now, media_now, at))),
+            );
+        }
+
+        /// Drains callback completions into `out` and updates `watch`.
+        pub(crate) fn poll_and_watch_with(
+            &self,
+            out: &mut Vec<(u64, Option<Instant>)>,
+            watch: bool,
+            clock: impl FnOnce() -> (Instant, f64),
+        ) {
+            let mut buf = crate::sync::lock_unpoisoned(&self.callback_presented);
+            buf.watch = watch;
+            if buf.entries.is_empty() { return; }
+            let (now, media_now) = clock();
+            out.extend(
+                buf.entries
+                    .drain(..)
+                    .map(|(seq, at)| (seq, metal_presented_instant(now, media_now, at))),
+            );
+        }
+
+        /// Drains recent `(drawable_seq, presented_at)` completions for display-link queue
+        /// draining without heap allocation or run-loop wakes.
+        pub(crate) fn poll_pacing_with(
+            &self,
+            mut on_entry: impl FnMut(u64, Option<Instant>),
+            clock: impl FnOnce() -> (Instant, f64),
+        ) {
+            let mut raw = [(0u64, 0.0f64); PACING_RING_CAP];
+            let count = crate::sync::lock_unpoisoned(&self.pacing).drain_into(&mut raw);
+            if count == 0 { return; }
+            let (now, media_now) = clock();
+            for &(seq, at) in &raw[..count] {
+                on_entry(seq, metal_presented_instant(now, media_now, at));
+            }
+        }
+
+        /// Discards unconsumed display-link pacing completions (e.g. after surface replacement).
+        pub(crate) fn clear_pacing(&self) {
+            crate::sync::lock_unpoisoned(&self.pacing).clear();
+        }
+
+        /// Updates the callback watch flag directly.
+        #[cfg(target_os = "macos")]
+        pub(crate) fn set_callback_watch(&self, watch: bool) {
+            crate::sync::lock_unpoisoned(&self.callback_presented).watch = watch;
+        }
+
+        /// Enables or disables temporary callback buffering for one-shot `Tx::after_presented`
+        /// waits when no permanent `App::on_frame_presented` hook is registered.
+        pub(crate) fn set_after_presented_active(&self, active: bool) {
+            if self.callbacks_permanent {
+                return;
+            }
+            let mut buf = crate::sync::lock_unpoisoned(&self.callback_presented);
+            if active {
+                buf.watch = true;
+                self.callbacks.store(true, Ordering::Release);
+            } else {
+                self.callbacks.store(false, Ordering::Release);
+                buf.watch = false;
+                buf.entries.clear();
+            }
+        }
+
         /// The drawable the last `nextDrawable` returned, once.
+        #[cfg(target_os = "macos")]
         pub(crate) fn acquired(&self) -> Option<u64> {
             Some(self.acquired.swap(0, Ordering::AcqRel)).filter(|seq| *seq != 0)
         }
 
         /// The drawable the last `nextDrawable` returned (0 before the first).
-        pub(crate) fn last_acquired(&self) -> u64 {
-            self.next.load(Ordering::Acquire)
-        }
+        #[cfg(target_os = "macos")]
+        pub(crate) fn last_acquired(&self) -> u64 { self.next.load(Ordering::Acquire) }
 
         /// The newest drawable Metal reported on screen (0 before the first).
-        pub(crate) fn on_screen(&self) -> u64 {
-            self.on_screen.load(Ordering::Acquire)
-        }
+        pub(crate) fn on_screen(&self) -> u64 { self.on_screen.load(Ordering::Acquire) }
+
+        /// The newest drawable Metal reported skipped (`presentedTime == 0.0`, 0 before the first).
+        pub(crate) fn skipped(&self) -> u64 { self.skipped.load(Ordering::Acquire) }
 
         /// While on, each drawable that reaches the screen wakes the main run loop (`Shadow`).
-        pub(crate) fn watch(&self, on: bool) {
-            self.watch.store(on, Ordering::Release);
-        }
+        #[cfg(target_os = "macos")]
+        pub(crate) fn watch(&self, on: bool) { self.watch.store(on, Ordering::Release); }
+
+        /// While on, a skipped drawable (`presentedTime == 0.0`) wakes the main run loop so
+        /// launch recovery can react without waiting for another event.
+        pub(crate) fn watch_skip(&self, on: bool) { self.watch_skip.store(on, Ordering::Release); }
 
         #[cfg(test)]
         pub(crate) fn callback_watching(&self) -> bool {
-            self.callback_presented.lock().unwrap().watch
+            crate::sync::lock_unpoisoned(&self.callback_presented).watch
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub(crate) mod metal {
+    //! Present times from a CAMetalLayer. wgpu acquires and presents the drawable itself and
+    //! exposes neither, so the window's layer becomes an instance of a subclass of its own class
+    //! whose `nextDrawable` adds a Metal presented handler to each drawable it returns. Only that
+    //! layer changes, while tracing, while `App::on_frame_presented` or `Tx::after_presented` is
+    //! active, while a transparent window with a shadow needs to know when its frames land
+    //! (`macos_window_shape`), or briefly at launch until the first drawable reaches the display
+    //! (`frame.first.on_display` and launch recovery), and it gets its class back when the hook
+    //! drops.
+
+    pub(crate) use super::instant_at;
+    pub(crate) use super::metal_log::Log;
+    use super::{Presented, Source};
+    use objc2_metal::MTLDrawable;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, ProtocolObject, Sel};
+    use objc2::{Message, msg_send, sel};
+    use std::ffi::CString;
+    use std::ptr::NonNull;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    #[link(name = "QuartzCore", kind = "framework")]
+    unsafe extern "C" { fn CACurrentMediaTime() -> f64; }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRunLoopGetMain() -> *mut std::ffi::c_void;
+        fn CFRunLoopWakeUp(run_loop: *mut std::ffi::c_void);
+    }
+
+    fn media_clock() -> (Instant, f64) {
+        // SAFETY: CACurrentMediaTime has no preconditions.
+        (crate::time::now(), unsafe { CACurrentMediaTime() })
+    }
+
+    /// Wakes the main run loop for another turn. Callable from any thread.
+    pub(crate) fn wake_main() {
+        // SAFETY: CFRunLoopWakeUp is thread-safe; the main run loop lives as long as the process.
+        unsafe { CFRunLoopWakeUp(CFRunLoopGetMain()) }
+    }
+
+    impl Log {
+        /// Records one completed drawable `(seq, presentedTime)` and returns whether the main
+        /// run loop should be woken (`wake_main`).
+        pub(crate) fn record_presented(&self, seq: u64, at: f64) -> bool {
+            self.record_presented_with(seq, at, media_clock)
+        }
+
+        /// Drains callback completions into `out` and updates `watch`.
+        pub(crate) fn poll_callbacks(&self, out: &mut Vec<(u64, Option<Instant>)>, watch: bool) {
+            self.poll_and_watch_with(out, watch, media_clock);
+        }
+
+        /// Drains recent `(drawable_seq, presented_at)` completions for display-link queue draining.
+        pub(crate) fn poll_pacing(&self, on_entry: impl FnMut(u64, Option<Instant>)) {
+            self.poll_pacing_with(on_entry, media_clock);
         }
     }
 
     impl Source for Log {
         fn take(&self, out: &mut Vec<Presented>) {
-            let mut presented = self.presented.lock().unwrap();
-            if presented.is_empty() {
-                return;
-            }
-            // SAFETY: CACurrentMediaTime has no preconditions.
-            let (now, media_now) = (crate::time::now(), unsafe { CACurrentMediaTime() });
-            out.extend(presented.drain(..).map(|(seq, at)| (seq, (at > 0.0).then(|| instant_at(now, media_now, at)))));
+            self.take_with(out, media_clock);
         }
     }
 
     impl crate::frame::presented::PresentSource for Log {
         fn poll_and_watch(&self, out: &mut Vec<(u64, Option<Instant>)>, watch: bool) {
-            let mut buf = self.callback_presented.lock().unwrap();
-            buf.watch = watch;
-            if buf.entries.is_empty() {
-                return;
-            }
-            // SAFETY: CACurrentMediaTime has no preconditions.
-            let (now, media_now) = (crate::time::now(), unsafe { CACurrentMediaTime() });
-            out.extend(
-                buf.entries.drain(..).map(|(seq, at)| (seq, (at > 0.0).then(|| instant_at(now, media_now, at)))),
-            );
+            self.poll_and_watch_with(out, watch, media_clock);
         }
 
         fn set_watch(&self, watch: bool) {
-            self.callback_presented.lock().unwrap().watch = watch;
+            self.set_callback_watch(watch);
         }
     }
 
-    /// Records the first presented drawable's real display time as `frame.first.on_display`.
-    fn record_first_on_display(media: f64) {
-        crate::marks::on_display(|| {
-            // SAFETY: CACurrentMediaTime has no preconditions.
-            let (now, media_now) = (crate::time::now(), unsafe { CACurrentMediaTime() });
-            instant_at(now, media_now, media)
-        });
-    }
-
-    /// The instant of host time `media` (CACurrentMediaTime seconds), given both clocks now.
-    pub(crate) fn instant_at(now: Instant, media_now: f64, media: f64) -> Instant {
-        let delta = Duration::from_secs_f64((media - media_now).abs());
-        if media >= media_now { now + delta } else { now.checked_sub(delta).unwrap_or(now) }
-    }
-
     /// A hooked layer: its address, original class and log.
-    struct Hooked {
-        addr: usize,
-        base: &'static AnyClass,
-        log: Arc<Log>,
-    }
+    struct Hooked { addr: usize, base: &'static AnyClass, log: Arc<Log> }
 
     static LAYERS: Mutex<Vec<Hooked>> = Mutex::new(Vec::new());
 
@@ -522,14 +656,11 @@ pub(crate) mod metal {
         // SAFETY: `base` is the layer's original CAMetalLayer class; the result is +0.
         let drawable: *mut AnyObject = unsafe { msg_send![super(this, base), nextDrawable] };
         if let (Some((_, log)), Some(raw)) = (hooked, NonNull::new(drawable)) {
-            let seq = log.next.fetch_add(1, Ordering::Relaxed) + 1;
-            log.acquired.store(seq, Ordering::Release);
+            let seq = log.claim_drawable();
             let handler = block2::RcBlock::new(move |d: NonNull<ProtocolObject<dyn MTLDrawable>>| {
                 // SAFETY: Metal passes the presented drawable for the handler's duration.
                 let at = unsafe { d.as_ref() }.presentedTime();
-                if log.record_presented(seq, at) {
-                    wake_main();
-                }
+                if log.record_presented(seq, at) { wake_main(); }
             });
             // SAFETY: nextDrawable returns a CAMetalDrawable, which conforms to MTLDrawable;
             // Metal copies the block.
@@ -548,9 +679,7 @@ pub(crate) mod metal {
         let mut hooked = None;
         let mut next = Some(class);
         while let Some(class) = next {
-            if class.name().to_bytes().starts_with(HOOKED_PREFIX.as_bytes()) {
-                hooked = Some(class);
-            }
+            if class.name().to_bytes().starts_with(HOOKED_PREFIX.as_bytes()) { hooked = Some(class); }
             next = class.superclass();
         }
         hooked.and_then(AnyClass::superclass).expect("next_drawable only runs on a hooked class")
@@ -561,16 +690,12 @@ pub(crate) mod metal {
         static CLASSES: Mutex<Vec<(usize, &'static AnyClass)>> = Mutex::new(Vec::new());
         let mut classes = CLASSES.lock().unwrap();
         let key = base as *const AnyClass as usize;
-        if let Some((_, class)) = classes.iter().find(|(k, _)| *k == key) {
-            return Some(class);
-        }
+        if let Some((_, class)) = classes.iter().find(|(k, _)| *k == key) { return Some(class); }
         let name = CString::new(format!("{HOOKED_PREFIX}{}", base.name().to_str().ok()?)).ok()?;
         let class = match ClassBuilder::new(&name, base) {
             Some(mut builder) => {
                 // SAFETY: the signature matches -[CAMetalLayer nextDrawable].
-                unsafe {
-                    builder.add_method(sel!(nextDrawable), next_drawable as unsafe extern "C-unwind" fn(_, _) -> _);
-                }
+                unsafe { builder.add_method(sel!(nextDrawable), next_drawable as unsafe extern "C-unwind" fn(_, _) -> _); }
                 builder.register()
             }
             None => AnyClass::get(&name)?,
@@ -599,17 +724,13 @@ pub(crate) mod metal {
             let metal = AnyClass::get(c"CAMetalLayer")?;
             // SAFETY: isKindOfClass: takes any class.
             let is_metal: bool = unsafe { msg_send![&*layer, isKindOfClass: metal] };
-            if !is_metal {
-                return None;
-            }
+            if !is_metal { return None; }
             Self::hook_instance(layer, log)
         }
 
         pub(super) fn hook_instance(layer: Retained<AnyObject>, log: Arc<Log>) -> Option<Self> {
             // SAFETY: `layer` is a live ObjC object; never place a subclass above KVO's.
-            if unsafe { crate::platform::macos::kvo_observed(&layer) } {
-                return None;
-            }
+            if unsafe { crate::platform::macos::kvo_observed(&layer) } { return None; }
             let (base, class) = if crate::platform::macos::has_subclass(&layer, HOOKED_PREFIX.as_bytes()) {
                 let top = layer.class();
                 (original_class(top), top)
@@ -643,8 +764,8 @@ pub(crate) mod metal {
     #[test]
     fn host_time_maps_onto_instants() {
         let now = crate::time::now();
-        assert_eq!(instant_at(now, 100.0, 100.008), now + Duration::from_millis(8));
-        assert_eq!(instant_at(now, 100.0, 99.992), now - Duration::from_millis(8));
+        assert_eq!(instant_at(now, 100.0, 100.008), now + std::time::Duration::from_millis(8));
+        assert_eq!(instant_at(now, 100.0, 99.992), now - std::time::Duration::from_millis(8));
     }
 }
 

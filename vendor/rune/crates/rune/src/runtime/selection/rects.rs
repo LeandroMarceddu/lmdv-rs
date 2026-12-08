@@ -28,9 +28,7 @@ pub(crate) type FieldSelection = Option<(Rc<str>, Rc<[[f32; 4]]>)>;
 /// Whether focused field path `path` matches `key`, mirroring [`Cx::caret`] (the field's own
 /// key or an ancestor's key) plus key paths such as `"composer/input"`.
 pub(crate) fn field_path_matches(path: &str, key: &str) -> bool {
-    if key.is_empty() {
-        return false;
-    }
+    if key.is_empty() { return false; }
     path == key
         || path.split('/').any(|seg| element_path::segment_matches_key(seg, key))
         || (key.contains('/') && element_path::keyed_suffix_matches(path, key))
@@ -137,9 +135,7 @@ impl RuntimeCore {
     /// The selection's line boxes laid out in the last commit's nodes.
     pub(super) fn selection_boxes(&self) -> Vec<[f32; 4]> {
         let mut out = Vec::new();
-        for (i, a, b) in self.selection_ranges() {
-            self.text_boxes(&self.tree.nodes, i, a, b, &mut out);
-        }
+        for (i, a, b) in self.selection_ranges() { self.text_boxes(&self.tree.nodes, i, a, b, &mut out); }
         out
     }
 
@@ -154,9 +150,7 @@ impl RuntimeCore {
     pub(super) fn selection_boxes_in(&self, nodes: &[Node], ranges: &[SelectedRange]) -> Vec<[f32; 4]> {
         let mut out = Vec::new();
         for (path, a, b) in ranges {
-            if let Some(j) = nodes.iter().position(|n| n.path == *path) {
-                self.text_boxes(nodes, j, *a, *b, &mut out);
-            }
+            if let Some(j) = nodes.iter().position(|n| n.path == *path) { self.text_boxes(nodes, j, *a, *b, &mut out); }
         }
         out
     }
@@ -168,12 +162,9 @@ impl RuntimeCore {
         if let Some(pt) = spec.positioned() {
             let len = pt.len();
             let (a, b) = (a.min(len), b.min(len));
-            if a >= b {
-                return;
-            }
+            if a >= b { return; }
             let [x, y, w, h] = self.laid_out(nodes, j);
-            let tf =
-                super::selection::positioned::PositionedTransform::from_window_box(n, pt, [x, y, x + w, y + h], 1.0);
+            let tf = super::selection::positioned::PositionedTransform::from_window_box(n, pt, [x, y, x + w, y + h], 1.0);
             pt.for_each_range_box(a, b, |r| out.push(tf.rect_xywh(r)));
             return;
         }
@@ -181,9 +172,7 @@ impl RuntimeCore {
         let flow = laid.view();
         let len = spec.content.len();
         let (a, b) = (a.min(len), b.min(len));
-        if a >= b {
-            return;
-        }
+        if a >= b { return; }
         let (a, b) = n.elided.map_or((a, b), |e| e.range(a, b));
         let [x, y, w, h] = self.laid_out(nodes, j);
         let s = self.env.scale;
@@ -198,40 +187,29 @@ impl RuntimeCore {
     pub(super) fn field_selection_boxes_in(&self, nodes: &[Node]) -> FieldSelection {
         let live_tree = std::ptr::eq(nodes, self.tree.nodes.as_slice());
         let i = nodes.iter().enumerate().position(|(i, n)| {
-            (!live_tree || !self.subtree_exiting(i)) && n.input.as_ref().is_some_and(|inp| inp.edit.focused)
+            (!live_tree || !self.subtree_exiting(i))
+                && n.input.as_ref().is_some_and(|inp| inp.edit.focused)
         })?;
         let boxes = self.field_selection_boxes_of(nodes, i);
-        if boxes.is_empty() {
-            return None;
-        }
+        if boxes.is_empty() { return None; }
         Some((Rc::from(nodes[i].path.as_str()), boxes.into()))
     }
 
     /// Selection line boxes of focused non-secure text field `i` in `nodes`.
     fn field_selection_boxes_of(&self, nodes: &[Node], i: usize) -> Vec<[f32; 4]> {
         let n = &nodes[i];
-        if n.is_secure() {
-            return Vec::new();
-        }
+        if n.is_secure() { return Vec::new(); }
         let (Some(inp), Some(spec), Some(laid)) = (n.input.as_ref(), n.text.as_ref(), n.text_layout.as_ref()) else {
             return Vec::new();
         };
-        if !inp.edit.focused || inp.edit.preedit().is_some() {
-            return Vec::new();
-        }
+        if !inp.edit.focused || inp.edit.preedit().is_some() { return Vec::new(); }
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         let (a, b) = inp.edit.range();
-        if a != b {
-            ranges.push((a, b));
-        }
+        if a != b { ranges.push((a, b)); }
         for (sa, sf, _) in inp.edit.secondary_carets() {
-            if sa != sf {
-                ranges.push((sa.min(sf), sa.max(sf)));
-            }
+            if sa != sf { ranges.push((sa.min(sf), sa.max(sf))); }
         }
-        if ranges.is_empty() {
-            return Vec::new();
-        }
+        if ranges.is_empty() { return Vec::new(); }
         ranges.sort_unstable();
         let [ox, oy] = self.field_text_origin(nodes, i, inp, spec, laid);
         let flow = laid.view();
@@ -239,9 +217,7 @@ impl RuntimeCore {
         let mut out = Vec::new();
         for (ra, rb) in ranges {
             let (da, db) = inp.edit.display_selection_range(ra, rb);
-            if da >= db {
-                continue;
-            }
+            if da >= db { continue; }
             for (bb, _) in flow.range_boxes(da, db, true) {
                 out.push([
                     ox + bb.x0 as f32 / s,
@@ -266,9 +242,7 @@ impl RuntimeCore {
     pub(in crate::runtime) fn field_selection_read_moved(&self) -> bool {
         let seen = &self.commit.layout_seen;
         let mut keys = seen.reads.iter().filter_map(|r| field_selection_read_key(&r.key)).peekable();
-        if keys.peek().is_none() {
-            return false;
-        }
+        if keys.peek().is_none() { return false; }
         let now = self.field_selection_boxes_in(&self.tree.nodes);
         keys.any(|k| boxes_moved(field_selection_of(&seen.rects.field_selection, k), field_selection_of(&now, k)))
     }

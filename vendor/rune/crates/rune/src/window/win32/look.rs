@@ -59,10 +59,7 @@ impl Look {
             (_, LookEvent::Frame { .. }) => (self, LookEffect::Look),
             (_, LookEvent::Found { seen: true, now, .. }) => (Look::Seen { at: now }, LookEffect::None),
             (state, LookEvent::Found { seen: false, moving, now }) => {
-                let wait = match state {
-                    Look::Covered { again: Some((_, wait)) } => (wait * 2).min(AGAIN_MAX),
-                    _ => AGAIN,
-                };
+                let wait = match state { Look::Covered { again: Some((_, wait)) } => (wait * 2).min(AGAIN_MAX), _ => AGAIN };
                 (Look::Covered { again: moving.then(|| (now + wait, wait)) }, LookEffect::None)
             }
             (_, LookEvent::Stale) => (Look::Due, LookEffect::None),
@@ -73,30 +70,25 @@ impl Look {
     /// `Host::wake_deadline` and `Host::new_events_in_turn` both read this so hiding or uncovering
     /// a covered window never leaves an expired `WaitUntil` armed that `new_events` won't run.
     pub(in crate::window) fn deadline(self, life: Life) -> Option<Instant> {
-        if !life.covered() {
-            return None;
-        }
+        if !life.covered() { return None; }
         match self {
             Look::Covered { again } => again.map(|(at, _)| at),
             Look::Due | Look::Seen { .. } => None,
         }
     }
+
 }
 
 impl crate::window::host::Host {
     /// Before a frame draws: looks whether other windows cover the window when the last look is
     /// stale, and covers or uncovers it (`Cover::Windows`).
     pub(in crate::window) fn look(&mut self) {
-        if !self.life.shown() {
-            return;
-        }
+        if !self.life.shown() { return; }
         let Some(w) = self.win.as_mut() else { return };
         let now = crate::time::now();
         let (look, effect) = w.native.look.step(LookEvent::Frame { now });
         w.native.look = look;
-        if effect == LookEffect::None {
-            return;
-        }
+        if effect == LookEffect::None { return; }
         let seen = crate::platform::win32::occlusion::look(&w.window) == crate::platform::win32::occlusion::Found::Seen;
         let moving = self.app.rt().loops_shown();
         self.look_found(seen, moving, now);
@@ -104,29 +96,21 @@ impl crate::window::host::Host {
 
     /// The window's own event: its next frame looks.
     pub(in crate::window) fn look_stale(&mut self) {
-        if let Some(w) = self.win.as_mut() {
-            w.native.look = w.native.look.step(LookEvent::Stale).0;
-        }
+        if let Some(w) = self.win.as_mut() { w.native.look = w.native.look.step(LookEvent::Stale).0; }
     }
 
     /// The pointer reached the window, so some of it shows: no look needed.
     pub(in crate::window) fn sighted(&mut self) {
-        if self.win.is_none() {
-            return;
-        }
+        if self.win.is_none() { return; }
         self.look_found(true, false, crate::time::now());
     }
 
     fn look_found(&mut self, seen: bool, moving: bool, now: Instant) {
         let Some(w) = self.win.as_mut() else { return };
         w.native.look = w.native.look.step(LookEvent::Found { seen, moving, now }).0;
-        if self.life.covered_by(crate::window::state::Cover::Windows) != seen {
-            return;
-        }
+        if self.life.covered_by(crate::window::state::Cover::Windows) != seen { return; }
         // Covered mid-move: land, so the window comes back at its new place.
-        if !seen {
-            self.land_frame();
-        }
+        if !seen { self.land_frame(); }
         self.set_cover(crate::window::state::Cover::Windows, !seen);
     }
 }

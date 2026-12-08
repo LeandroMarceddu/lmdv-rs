@@ -22,21 +22,15 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
     cx.zoom(s.zoom);
     let wide = cx.layout_with("main", |r| r[2] >= 300.0).unwrap_or(false);
     let side = cx.layout_size("side").map_or(0.0, |[w, _]| w);
-    row().w_full().h_full().child(el().key("side").w(s.side).h_full()).child(
-        col()
-            .key("main")
-            .grow(1.0)
-            .h_full()
-            .child(text(if wide { format!("wide beside {side:.0}") } else { "narrow".to_owned() }).key("label")),
-    )
+    row().w_full().h_full()
+        .child(el().key("side").w(s.side).h_full())
+        .child(col().key("main").grow(1.0).h_full().child(text(if wide { format!("wide beside {side:.0}") } else { "narrow".to_owned() }).key("label")))
 }
 
 /// A runtime at `size`, given `seed`, after its first frame; and how often that frame ran the view.
 fn first_frame(side: f32, zoom: f32, size: (f32, f32), seed: Option<LayoutSeed>) -> (Runtime<S>, u32) {
     let mut rt = Runtime::new(S { side, zoom }, view, size, Env::new(true, 1.0));
-    if let Some(seed) = seed {
-        rt.core_mut().offer_layout_seed(seed);
-    }
+    if let Some(seed) = seed { rt.core_mut().offer_layout_seed(seed); }
     let before = RUNS.with(Cell::get);
     rt.frame(0.0);
     (rt, RUNS.with(Cell::get) - before)

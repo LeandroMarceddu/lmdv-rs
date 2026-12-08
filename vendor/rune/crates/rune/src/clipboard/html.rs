@@ -12,44 +12,18 @@ pub(crate) const MAX_RICH_BYTES: usize = 4 * 1024 * 1024;
 
 /// Elements dropped with everything inside them.
 const DROP_WITH_CONTENT: &[&str] = &[
-    "script",
-    "iframe",
-    "object",
-    "applet",
-    "noscript",
-    "noembed",
-    "noframes",
-    "template",
-    "frameset",
-    "svg",
-    "math",
-    "xml",
-    "portal",
-    "fencedframe",
+    "script", "iframe", "object", "applet", "noscript", "noembed", "noframes", "template", "frameset",
+    "svg", "math", "xml", "portal", "fencedframe",
 ];
 /// Elements dropped on their own; their content (if any) is sanitised as ordinary markup.
-const DROP_TAG: &[&str] =
-    &["base", "link", "meta", "embed", "frame", "param", "form", "title", "textarea", "xmp", "plaintext", "listing"];
+const DROP_TAG: &[&str] = &[
+    "base", "link", "meta", "embed", "frame", "param", "form",
+    "title", "textarea", "xmp", "plaintext", "listing",
+];
 /// Attributes that hold a URL (or, for `srcset`, a list of them).
 const URL_ATTRIBUTES: &[&str] = &[
-    "href",
-    "src",
-    "xlink:href",
-    "background",
-    "poster",
-    "cite",
-    "longdesc",
-    "lowsrc",
-    "dynsrc",
-    "data",
-    "codebase",
-    "ping",
-    "srcset",
-    "manifest",
-    "icon",
-    "profile",
-    "classid",
-    "archive",
+    "href", "src", "xlink:href", "background", "poster", "cite", "longdesc", "lowsrc",
+    "dynsrc", "data", "codebase", "ping", "srcset", "manifest", "icon", "profile", "classid", "archive",
 ];
 const DROP_ATTRIBUTES: &[&str] = &["srcdoc", "http-equiv", "action", "formaction"];
 
@@ -113,45 +87,31 @@ pub fn sanitize_html(raw: &str) -> String {
 }
 
 fn clamp_utf8(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
+    if s.len() <= max { return s; }
     let mut end = max;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
+    while end > 0 && !s.is_char_boundary(end) { end -= 1; }
     &s[..end]
 }
 
 /// Byte length of an HTML5 comment starting with `<!--`, including abrupt `<!-->` / `<!--->`
 /// and `--!>` closers.
 fn comment_end(rest: &str) -> Option<usize> {
-    if rest.starts_with("<!-->") {
-        return Some(5);
-    }
-    if rest.starts_with("<!--->") {
-        return Some(6);
-    }
+    if rest.starts_with("<!-->") { return Some(5); }
+    if rest.starts_with("<!--->") { return Some(6); }
     let body = rest.get(4..)?;
     let bytes = body.as_bytes();
     let mut j = 0;
     while j + 2 < bytes.len() {
         if bytes[j] == b'-' && bytes[j + 1] == b'-' {
-            if bytes[j + 2] == b'>' {
-                return Some(4 + j + 3);
-            }
-            if bytes[j + 2] == b'!' && bytes.get(j + 3) == Some(&b'>') {
-                return Some(4 + j + 4);
-            }
+            if bytes[j + 2] == b'>' { return Some(4 + j + 3); }
+            if bytes[j + 2] == b'!' && bytes.get(j + 3) == Some(&b'>') { return Some(4 + j + 4); }
         }
         j += 1;
     }
     None
 }
 
-fn dropped(name: &str) -> bool {
-    DROP_WITH_CONTENT.contains(&name) || DROP_TAG.contains(&name)
-}
+fn dropped(name: &str) -> bool { DROP_WITH_CONTENT.contains(&name) || DROP_TAG.contains(&name) }
 
 /// The text before `</name`, and the byte length through that end tag's `>`. Scans in place
 /// without allocating a lowercase copy of the remaining document.
@@ -188,8 +148,7 @@ impl Tag {
     /// A tag starting at its name; `None` when it never ends.
     fn parse(s: &str) -> Option<Tag> {
         let b = s.as_bytes();
-        let name_len =
-            b.iter().position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b'-' | b':' | b'_'))).unwrap_or(b.len());
+        let name_len = b.iter().position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b'-' | b':' | b'_'))).unwrap_or(b.len());
         let name = s[..name_len].to_ascii_lowercase();
         let (mut i, mut attributes, mut closed) = (name_len, Vec::new(), false);
         loop {
@@ -203,22 +162,14 @@ impl Tag {
                 _ => closed = false,
             }
             let start = i;
-            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'/' | b'>' | b'=') {
-                i += 1;
-            }
-            if i == start {
-                i += 1;
-            } // A stray `=`.
+            while i < b.len() && !b[i].is_ascii_whitespace() && !matches!(b[i], b'/' | b'>' | b'=') { i += 1; }
+            if i == start { i += 1; } // A stray `=`.
             let attr = s[start..i].to_ascii_lowercase();
-            while i < b.len() && b[i].is_ascii_whitespace() {
-                i += 1;
-            }
+            while i < b.len() && b[i].is_ascii_whitespace() { i += 1; }
             let mut value = None;
             if b.get(i) == Some(&b'=') {
                 i += 1;
-                while i < b.len() && b[i].is_ascii_whitespace() {
-                    i += 1;
-                }
+                while i < b.len() && b[i].is_ascii_whitespace() { i += 1; }
                 match b.get(i) {
                     Some(&q) if q == b'"' || q == b'\'' => {
                         let end = s[i + 1..].find(q as char)? + i + 1;
@@ -227,16 +178,12 @@ impl Tag {
                     }
                     _ => {
                         let start = i;
-                        while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
-                            i += 1;
-                        }
+                        while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' { i += 1; }
                         value = Some(s[start..i].to_owned());
                     }
                 }
             }
-            if keep_attribute(&attr, value.as_deref()) {
-                attributes.push((attr, value));
-            }
+            if keep_attribute(&attr, value.as_deref()) { attributes.push((attr, value)); }
         }
     }
 
@@ -259,9 +206,7 @@ impl Tag {
                 out.push('"');
             }
         }
-        if self.closed {
-            out.push_str(" /");
-        }
+        if self.closed { out.push_str(" /"); }
         out.push('>');
     }
 }
@@ -270,19 +215,11 @@ fn keep_attribute(name: &str, value: Option<&str>) -> bool {
     if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b':' | b'_' | b'.')) {
         return false;
     }
-    if name.starts_with("on") || DROP_ATTRIBUTES.contains(&name) {
-        return false;
-    }
+    if name.starts_with("on") || DROP_ATTRIBUTES.contains(&name) { return false; }
     let value = value.unwrap_or("");
-    if name == "style" {
-        return css_is_inert(value) && css_is_inert(&decode_entities(value));
-    }
-    if name == "srcset" {
-        return srcset_is_safe(value);
-    }
-    if URL_ATTRIBUTES.contains(&name) {
-        return url_is_safe(value, name == "src");
-    }
+    if name == "style" { return css_is_inert(value) && css_is_inert(&decode_entities(value)); }
+    if name == "srcset" { return srcset_is_safe(value); }
+    if URL_ATTRIBUTES.contains(&name) { return url_is_safe(value, name == "src"); }
     true
 }
 
@@ -291,25 +228,18 @@ fn keep_attribute(name: &str, value: Option<&str>) -> bool {
 fn srcset_is_safe(raw: &str) -> bool {
     let decoded = decode_entities(raw);
     let mut rest = decoded.trim();
-    if rest.is_empty() {
-        return false;
-    }
+    if rest.is_empty() { return false; }
     while !rest.is_empty() {
         rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
-        if rest.is_empty() {
-            break;
-        }
+        if rest.is_empty() { break; }
         let url_end = if rest.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) {
             // A `data:` URL ends at whitespace (before a width/density descriptor) or after its payload's comma.
             let after_comma = rest.find(',').map_or(0, |c| c + 1);
-            after_comma
-                + rest[after_comma..].find(|c: char| c.is_whitespace() || c == ',').unwrap_or(rest.len() - after_comma)
+            after_comma + rest[after_comma..].find(|c: char| c.is_whitespace() || c == ',').unwrap_or(rest.len() - after_comma)
         } else {
             rest.find(|c: char| c.is_whitespace() || c == ',').unwrap_or(rest.len())
         };
-        if !url_is_safe(&rest[..url_end], true) {
-            return false;
-        }
+        if !url_is_safe(&rest[..url_end], true) { return false; }
         rest = &rest[url_end..];
         if let Some(comma) = rest.find(',') {
             rest = &rest[comma + 1..];
@@ -336,34 +266,16 @@ fn css_is_inert(css: &str) -> bool {
 }
 
 fn css_tokens_clean(css: &str) -> bool {
-    let plain: String =
-        css.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase();
-    ![
-        "expression(",
-        "javascript:",
-        "vbscript:",
-        "data:",
-        "@import",
-        "url(",
-        "image-set(",
-        "behavior:",
-        "-moz-binding",
-        "</",
-        "\\",
-        "<",
-    ]
-    .iter()
-    .any(|bad| plain.contains(bad))
+    let plain: String = css.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_ascii_lowercase();
+    !["expression(", "javascript:", "vbscript:", "data:", "@import", "url(", "image-set(", "behavior:", "-moz-binding", "</", "\\", "<"]
+        .iter()
+        .any(|bad| plain.contains(bad))
 }
 
 /// A relative URL, or one whose scheme is web, mail, phone or an attachment; `image` also
 /// allows raster `data:` images.
 fn url_is_safe(raw: &str, image: bool) -> bool {
-    let url: String = decode_entities(raw)
-        .chars()
-        .filter(|c| !c.is_control() && !c.is_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let url: String = decode_entities(raw).chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
     let Some(colon) = url.find(':') else {
         // Reject un-decoded `&` entities that could hide a colon, or protocol-relative `//` / `\\`.
         return !url.starts_with("//") && !url.starts_with("\\\\") && !url.contains('&');
@@ -373,13 +285,10 @@ fn url_is_safe(raw: &str, image: bool) -> bool {
     }
     match &url[..colon] {
         "http" | "https" | "mailto" | "tel" | "cid" => true,
-        "data" => {
-            image
-                && ["png", "jpeg", "jpg", "gif", "webp"].iter().any(|t| {
-                    let prefix = format!("data:image/{t}");
-                    url.starts_with(&prefix) && matches!(url.as_bytes().get(prefix.len()), Some(b';' | b','))
-                })
-        }
+        "data" => image && ["png", "jpeg", "jpg", "gif", "webp"].iter().any(|t| {
+            let prefix = format!("data:image/{t}");
+            url.starts_with(&prefix) && matches!(url.as_bytes().get(prefix.len()), Some(b';' | b','))
+        }),
         _ => false,
     }
 }
@@ -411,28 +320,11 @@ fn decode_entities(s: &str) -> String {
             }
         } else {
             let named = match body.to_ascii_lowercase().as_str() {
-                "colon" => Some(':'),
-                "tab" => Some('\t'),
-                "newline" => Some('\n'),
-                "lpar" => Some('('),
-                "rpar" => Some(')'),
-                "sol" => Some('/'),
-                "bsol" => Some('\\'),
-                "amp" => Some('&'),
-                "lt" | "nvlt" => Some('<'),
-                "gt" | "nvgt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                "nbsp" => Some(' '),
-                "num" => Some('#'),
-                "period" => Some('.'),
-                "commat" => Some('@'),
-                "semi" => Some(';'),
-                "equals" => Some('='),
-                "grave" => Some('`'),
-                "plus" => Some('+'),
-                "comma" => Some(','),
-                "dollar" => Some('$'),
+                "colon" => Some(':'), "tab" => Some('\t'), "newline" => Some('\n'), "lpar" => Some('('), "rpar" => Some(')'),
+                "sol" => Some('/'), "bsol" => Some('\\'), "amp" => Some('&'), "lt" | "nvlt" => Some('<'), "gt" | "nvgt" => Some('>'),
+                "quot" => Some('"'), "apos" => Some('\''), "nbsp" => Some(' '), "num" => Some('#'), "period" => Some('.'),
+                "commat" => Some('@'), "semi" => Some(';'), "equals" => Some('='), "grave" => Some('`'),
+                "plus" => Some('+'), "comma" => Some(','), "dollar" => Some('$'),
                 _ => None,
             };
             named.map(|c| (c, body.len()))
@@ -441,9 +333,7 @@ fn decode_entities(s: &str) -> String {
             Some((c, used)) => {
                 out.push(c);
                 rest = &rest[1 + used..];
-                if rest.starts_with(';') {
-                    rest = &rest[1..];
-                }
+                if rest.starts_with(';') { rest = &rest[1..]; }
             }
             None => {
                 out.push('&');
@@ -459,7 +349,7 @@ fn decode_entities(s: &str) -> String {
 /// offsets (`StartHTML`, `EndHTML`, `StartFragment`, `EndFragment`) are UTF-8 byte offsets
 /// from the start of the payload, including the header. arboard writes Windows copies itself;
 /// this builds payloads for [`unpack_cf_html`]'s tests.
-#[cfg(test)]
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
 pub(crate) fn pack_cf_html(fragment: &str) -> String {
     const PREFIX: &str = "<html>\r\n<body>\r\n<!--StartFragment-->";
     const SUFFIX: &str = "<!--EndFragment-->\r\n</body>\r\n</html>";
@@ -483,9 +373,7 @@ pub(crate) fn pack_cf_html(fragment: &str) -> String {
 pub(crate) fn unpack_cf_html(raw: &[u8]) -> Option<String> {
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len()).min(MAX_RICH_BYTES);
     let raw = &raw[..len];
-    if raw.is_empty() {
-        return None;
-    }
+    if raw.is_empty() { return None; }
     let text = std::str::from_utf8(raw).ok()?;
 
     let (mut start_html, mut end_html, mut start_frag, mut end_frag) = (None, None, None, None);
@@ -493,9 +381,7 @@ pub(crate) fn unpack_cf_html(raw: &[u8]) -> Option<String> {
     let mut saw_header = false;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim_end_matches(['\r', '\n']);
-        if trimmed.starts_with('<') {
-            break;
-        }
+        if trimmed.starts_with('<') { break; }
         let Some((key, val)) = trimmed.split_once(':') else { break };
         saw_header = true;
         header_end += line.len();
@@ -510,13 +396,9 @@ pub(crate) fn unpack_cf_html(raw: &[u8]) -> Option<String> {
     }
 
     let slice = |s: usize, e: usize| {
-        (s >= header_end && s <= e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e))
-            .then(|| &text[s..e])
+        (s >= header_end && s <= e && e <= text.len() && text.is_char_boundary(s) && text.is_char_boundary(e)).then(|| &text[s..e])
     };
-    if let (Some(s), Some(e)) = (start_frag, end_frag)
-        && let Some(frag) = slice(s, e)
-        && !frag.is_empty()
-    {
+    if let (Some(s), Some(e)) = (start_frag, end_frag) && let Some(frag) = slice(s, e) && !frag.is_empty() {
         return Some(frag.to_owned());
     }
     const START_MARK: &str = "<!--StartFragment-->";
@@ -526,14 +408,22 @@ pub(crate) fn unpack_cf_html(raw: &[u8]) -> Option<String> {
     {
         return Some(text[s..e].to_owned());
     }
-    if let (Some(s), Some(e)) = (start_html, end_html)
-        && let Some(doc) = slice(s, e)
-        && !doc.is_empty()
-    {
+    if let (Some(s), Some(e)) = (start_html, end_html) && let Some(doc) = slice(s, e) && !doc.is_empty() {
         return Some(doc.to_owned());
     }
     let body = if saw_header { &text[header_end..] } else { text }.trim();
     (!body.is_empty()).then(|| body.to_owned())
+}
+
+/// Browsers and WebKit read pasteboard HTML without a charset declaration as Latin-1; prepend
+/// `<meta charset="utf-8">` when absent in the first 1 KiB.
+#[cfg_attr(not(any(test, target_os = "macos", target_os = "ios")), allow(dead_code))]
+pub(crate) fn declare_utf8(html: &str) -> Cow<'_, str> {
+    let head = &html.as_bytes()[..html.len().min(1024)];
+    if head.windows(7).any(|w| w.eq_ignore_ascii_case(b"charset")) {
+        return Cow::Borrowed(html);
+    }
+    Cow::Owned(format!("<meta charset=\"utf-8\">{html}"))
 }
 
 #[cfg(test)]

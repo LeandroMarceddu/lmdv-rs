@@ -43,7 +43,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .gap(8.0)
         .child(
-            el().key("toggle-states")
+            el()
+                .key("toggle-states")
                 .role("button")
                 .label("Toggle states")
                 .focusable(true)
@@ -60,7 +61,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 }),
         )
         .child(
-            el().key("disabled-btn")
+            el()
+                .key("disabled-btn")
                 .role("button")
                 .label("Disabled button")
                 .disabled(s.locked)
@@ -72,7 +74,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(text("Disabled button").font(type_::LABEL).color(t.text_secondary)),
         )
         .child(
-            el().key("focus-slider")
+            el()
+                .key("focus-slider")
                 .role("button")
                 .label("Focus volume")
                 .focusable(true)
@@ -130,7 +133,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .focus_group()
                 .gap(6.0)
                 .child(
-                    el().key("tab-day")
+                    el()
+                        .key("tab-day")
                         .role("tab")
                         .label("Day")
                         .focusable(true)
@@ -144,7 +148,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .on_press(|s: &mut State| s.tab = 0),
                 )
                 .child(
-                    el().key("tab-week")
+                    el()
+                        .key("tab-week")
                         .role("tab")
                         .label("Week")
                         .focus_selected(s.tab == 1)
@@ -209,7 +214,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .on_press(|_: &mut State| {})
                 .child(text("main.rs").font(type_::BODY).color(t.text).grow(1.0))
                 .child(
-                    el().key("preview-btn")
+                    el()
+                        .key("preview-btn")
                         .role("button")
                         .label("Preview")
                         .focusable(true)
@@ -238,22 +244,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("row")
                 .w_full()
                 .gap(12.0)
-                .child(
-                    row()
-                        .key("col-metric")
-                        .role("columnheader")
-                        .label("Metric")
-                        .h(22.0)
-                        .child(text("Metric").font(type_::LABEL).color(t.text)),
-                )
-                .child(
-                    row()
-                        .key("col-val")
-                        .role("columnheader")
-                        .label("Value")
-                        .h(22.0)
-                        .child(text("Value").font(type_::LABEL).color(t.text)),
-                ),
+                .child(row().key("col-metric").role("columnheader").label("Metric").h(22.0).child(text("Metric").font(type_::LABEL).color(t.text)))
+                .child(row().key("col-val").role("columnheader").label("Value").h(22.0).child(text("Value").font(type_::LABEL).color(t.text))),
         )
         .child(
             row()
@@ -261,16 +253,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .role("row")
                 .w_full()
                 .gap(12.0)
-                .child(
-                    row()
-                        .key("cell-name")
-                        .role("gridcell")
-                        .h(22.0)
-                        .child(text("Latency").font(type_::BODY).color(t.text)),
-                )
-                .child(
-                    row().key("cell-val").role("gridcell").h(22.0).child(text("12 ms").font(type_::BODY).color(t.text)),
-                ),
+                .child(row().key("cell-name").role("gridcell").h(22.0).child(text("Latency").font(type_::BODY).color(t.text)))
+                .child(row().key("cell-val").role("gridcell").h(22.0).child(text("12 ms").font(type_::BODY).color(t.text))),
         );
 
     let form = col()
@@ -291,7 +275,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(text("Filter controls").font(type_::BODY).color(t.text_secondary)),
         )
         .child(
-            el().key("volume")
+            el()
+                .key("volume")
                 .role("slider")
                 .label("Volume")
                 .range_value(s.volume, 0.0, 100.0)
@@ -303,7 +288,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .fill(t.control_off),
         )
         .child(
-            el().key("retries")
+            el()
+                .key("retries")
                 .role("spinbutton")
                 .label("Retries")
                 .range_value(s.retries, 1.0, 10.0)

@@ -21,9 +21,7 @@ struct S {
 fn view(s: &S, _: &mut Cx<S>) -> El {
     col().size(200.0, 200.0).children([
         memo("card", s.version, || {
-            counted(col().child(
-                el().key("button").size(40.0, 40.0).fill(crate::Color::WHITE).on_press(|s: &mut S| s.presses += 1),
-            ))
+            counted(col().child(el().key("button").size(40.0, 40.0).fill(crate::Color::WHITE).on_press(|s: &mut S| s.presses += 1)))
         }),
         text(format!("tick {}", s.ticks)).key("tick"),
     ])
@@ -70,20 +68,42 @@ fn an_unchanged_version_reuses_the_subtree_and_a_new_version_or_theme_builds() {
 }
 
 #[test]
+fn increased_contrast_rebuilds_memo_that_reads_nothing() {
+    BUILDS.set(0);
+    fn empty_memo_view(_: &(), _: &mut Cx<()>) -> El {
+        col().size(200.0, 200.0).child(memo("static", 0u32, || counted(text("hello").key("t"))))
+    }
+    let mut rt = Runtime::new((), empty_memo_view, (200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert_eq!(BUILDS.get(), 1);
+
+    commit(&mut rt);
+    assert_eq!(BUILDS.get(), 1, "unrelated commit reuses memo");
+
+    rt.set_system_increased_contrast(false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(BUILDS.get(), 1, "unchanged increased contrast does not rebuild");
+
+    rt.set_system_increased_contrast(true);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(BUILDS.get(), 2, "turning increased contrast on rebuilds memo");
+
+    commit(&mut rt);
+    assert_eq!(BUILDS.get(), 2, "steady increased contrast reuses memo");
+
+    rt.set_system_increased_contrast(true);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(BUILDS.get(), 2, "redundant true does not rebuild");
+
+    rt.set_system_increased_contrast(false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(BUILDS.get(), 3, "turning increased contrast off rebuilds memo");
+}
+
+#[test]
 fn a_view_panicking_inside_a_memo_leaves_no_scope_for_the_next_build() {
     let panicked = std::panic::catch_unwind(|| {
-        let _scope = enter(
-            MemoCache::default(),
-            Env::new(true, 1.0),
-            crate::SystemAccent::DEFAULT,
-            false,
-            false,
-            0,
-            true,
-            [0; 5],
-            None,
-            LayoutRects::default(),
-        );
+        let _scope = enter(MemoCache::default(), Env::new(true, 1.0), crate::SystemAccent::DEFAULT, false, false, false, 0, true, [0; 6], (200.0, 200.0), None, LayoutRects::default());
         memo("outer", 0, || memo("inner", 0, || panic!("view panicked")))
     });
     assert!(panicked.is_err());
@@ -100,10 +120,7 @@ fn a_memo_inside_a_reused_memo_survives_to_the_outer_ones_next_build() {
     BUILDS.set(0);
     fn view(s: &(u32, u32), _: &mut Cx<(u32, u32)>) -> El {
         col().child(memo("outer", s.0, || {
-            counted(
-                col()
-                    .children([memo("inner", s.1, || counted(text("inner").key("t"))), text(format!("outer {}", s.0))]),
-            )
+            counted(col().children([memo("inner", s.1, || counted(text("inner").key("t"))), text(format!("outer {}", s.0))]))
         }))
     }
     let mut rt = Runtime::new((0, 0), view, (200.0, 200.0), Env::default());
@@ -139,10 +156,7 @@ fn an_id_used_twice_in_one_build_builds_both() {
 
 #[test]
 fn a_colliding_memo_still_propagates_reads_to_its_enclosing_memo() {
-    struct State {
-        width: f32,
-        ticks: u32,
-    }
+    struct State { width: f32, ticks: u32 }
     fn view(s: &State, cx: &mut Cx<State>) -> El {
         col().size(300.0, 300.0).children([
             el().key("probe").w(s.width).h(10.0),
@@ -160,16 +174,11 @@ fn a_colliding_memo_still_propagates_reads_to_its_enclosing_memo() {
     }
     let mut rt = Runtime::new(State { width: 80.0, ticks: 0 }, view, (300.0, 300.0), Env::default());
     rt.frame(0.0);
-    let t2 =
-        |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t2")).and_then(|e| e.text);
+    let t2 = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t2")).and_then(|e| e.text);
     assert_eq!(t2(&rt).as_deref(), Some("w 80"));
     rt.state.width = 140.0;
     commit(&mut rt);
-    assert_eq!(
-        t2(&rt).as_deref(),
-        Some("w 140"),
-        "reads made inside an uncached colliding memo propagate to the enclosing memo"
-    );
+    assert_eq!(t2(&rt).as_deref(), Some("w 140"), "reads made inside an uncached colliding memo propagate to the enclosing memo");
 }
 
 #[cfg(debug_assertions)]
@@ -183,7 +192,10 @@ fn as_next_build_reuses_same_memo_id_without_collision_warning() {
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::default());
     rt.frame(0.0);
-    let log: Vec<_> = crate::tooling::perf_warn::take_log().into_iter().filter(|m| m.contains("step-id")).collect();
+    let log: Vec<_> = crate::tooling::perf_warn::take_log()
+        .into_iter()
+        .filter(|m| m.contains("step-id"))
+        .collect();
     assert!(log.is_empty(), "as_next_build advances pass so reusing the same id does not collide: {log:?}");
 }
 
@@ -196,10 +208,7 @@ struct Rows {
 fn row(i: usize) -> El {
     col().w_full().h(72.0).padding(8.0).gap(4.0).children([
         text(format!("Message {i}")).key("title"),
-        text(format!("Body of message {i}, a line of text that is long enough to wrap twice"))
-            .wrap()
-            .w_full()
-            .key("body"),
+        text(format!("Body of message {i}, a line of text that is long enough to wrap twice")).wrap().w_full().key("body"),
         text(format!("{i} min ago")).key("time"),
     ])
 }
@@ -221,11 +230,7 @@ fn virtual_rows_scroll_out_and_back_in_without_building() {
     let mut rt = Runtime::new(Rows { n: 500, tick: 0, memo: true }, rows, (400.0, 600.0), Env::default());
     rt.frame(0.0);
     assert_eq!(BUILDS.get(), 500, "a miss builds in the view, mounted or not");
-    assert!(
-        rt.tree.nodes.len() < 200,
-        "offscreen rows' children never reach the element tree: {}",
-        rt.tree.nodes.len()
-    );
+    assert!(rt.tree.nodes.len() < 200, "offscreen rows' children never reach the element tree: {}", rt.tree.nodes.len());
     for _ in 0..5 {
         rt.state.tick += 1;
         commit(&mut rt);
@@ -247,21 +252,16 @@ fn virtual_rows_scroll_out_and_back_in_without_building() {
 #[test]
 fn a_focused_field_in_an_offscreen_memo_row_keeps_focus_and_typing() {
     use crate::{TextEdit, TextStyle, text_input};
+    #[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
     fn view(s: &Vec<TextEdit>, _: &mut Cx<Vec<TextEdit>>) -> El {
-        col().key("viewport").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).clip_soft(0.0).child(
-            col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(40.0).children(
-                s.iter().enumerate().map(|(i, edit)| {
+        col().key("viewport").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).clip_soft(0.0)
+            .child(col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(40.0)
+                .children(s.iter().enumerate().map(|(i, edit)| {
                     memo(format!("row-{i}"), edit, || {
-                        col().size(200.0, 40.0).child(
-                            text_input(edit, TextStyle::new(14.0, 400.0))
-                                .key("field")
-                                .size(200.0, 40.0)
-                                .on_edit(move |s: &mut Vec<TextEdit>| &mut s[i]),
-                        )
+                        col().size(200.0, 40.0).child(text_input(edit, TextStyle::new(14.0, 400.0)).key("field")
+                            .size(200.0, 40.0).on_edit(move |s: &mut Vec<TextEdit>| &mut s[i]))
                     })
-                }),
-            ),
-        )
+                })))
     }
     let mut state: Vec<_> = (0..100).map(|_| TextEdit::new("")).collect();
     state[0].focused = true;
@@ -359,9 +359,7 @@ fn a_size_read_inside_a_memo_rebuilds_it_only_when_the_size_changes() {
     BUILDS.set(0);
     let mut rt = Runtime::new(Moving { top: 0.0, width: 100.0, ticks: 0 }, moving, (300.0, 300.0), Env::default());
     rt.frame(0.0);
-    let shown = |rt: &Runtime<Moving>, key| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text)
-    };
+    let shown = |rt: &Runtime<Moving>, key| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text);
     assert_eq!(shown(&rt, "cx").as_deref(), Some("Some([100.0, 10.0])"), "settled on the first commit");
     assert_eq!(shown(&rt, "free"), shown(&rt, "cx"));
     let builds = BUILDS.get();
@@ -472,10 +470,16 @@ fn region_debug_check_redacts_secure_text() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let _ = s.tick;
         let secret = s.secret;
-        region("sec-region-redaction-test", move || text(secret).secure())
+        region("sec-region-redaction-test", move || {
+            text(secret).secure()
+        })
     }
-    let mut rt =
-        Runtime::new(State { secret: "alpha-region-secret", tick: 0 }, view, (200.0, 100.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        State { secret: "alpha-region-secret", tick: 0 },
+        view,
+        (200.0, 100.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.update(|s, _| {
         s.secret = "beta-region-secret";
@@ -487,6 +491,37 @@ fn region_debug_check_redacts_secure_text() {
         warnings.iter().all(|w| !w.contains("alpha-region-secret") && !w.contains("beta-region-secret")),
         "region debug warnings leaked secure text: {warnings:?}"
     );
+}
+
+#[test]
+fn dedup_states_preserves_sorted_unique_and_keeps_latest_version_on_duplicates() {
+    let mut sorted = vec![(1, 0), (2, 4), (5, 1)];
+    dedup_states(&mut sorted);
+    assert_eq!(sorted, vec![(1, 0), (2, 4), (5, 1)]);
+
+    let mut dupes = vec![(5, 1), (2, 3), (5, 4), (2, 7), (1, 0), (5, 2)];
+    dedup_states(&mut dupes);
+    assert_eq!(dupes, vec![(1, 0), (2, 7), (5, 4)]);
+}
+
+#[test]
+fn digest_hashes_input_in_a_single_pass_with_distinct_lanes() {
+    struct Counted<'a> {
+        payload: &'a str,
+        passes: std::cell::Cell<usize>,
+    }
+    impl Hash for Counted<'_> {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            self.passes.set(self.passes.get() + 1);
+            self.payload.hash(state);
+        }
+    }
+    let item = Counted { payload: "single-pass-memo-digest", passes: std::cell::Cell::new(0) };
+    let (h1, h2) = digest(&item);
+    assert_eq!(item.passes.get(), 1, "digest must traverse input exactly once");
+    assert_ne!(h1, h2, "two independent SipHash lanes should differ");
+    assert_eq!((h1, h2), digest(&"single-pass-memo-digest"));
+    assert_ne!((h1, h2), digest(&"other-memo-digest"));
 }
 
 /// `cargo test -p rune --profile perf --lib memo_build_time -- --ignored --nocapture`

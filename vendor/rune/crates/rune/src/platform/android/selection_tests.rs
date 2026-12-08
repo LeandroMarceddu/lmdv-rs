@@ -1,8 +1,11 @@
 use super::selection::{
-    self, CARET_HANDLE_TIMEOUT_SECS, Effect, Event, HANDLE_TARGET_DP, HandleKind, HandlePose, Mode, Presentation,
-    State, TOOLBAR_COPY, TOOLBAR_CUT, TOOLBAR_SELECT_ALL, ToolbarActions, step,
+    self, CARET_HANDLE_TIMEOUT_SECS, Effect, Event, HANDLE_TARGET_DP, HandleKind, HandlePose,
+    Mode, Presentation, State, TOOLBAR_COPY, TOOLBAR_CUT, TOOLBAR_SELECT_ALL, ToolbarActions,
+    step,
 };
-use crate::runtime::selection::touch_ui::{HandleAnchor, TouchSelectionKind, TouchSelectionSnapshot};
+use crate::runtime::selection::touch_ui::{
+    HandleAnchor, TouchSelectionKind, TouchSelectionSnapshot,
+};
 use crate::{PopupItem, PopupMenu};
 
 fn anchor(x: f32, top: f32, bottom: f32, visible: bool) -> HandleAnchor {
@@ -40,26 +43,14 @@ fn caret_handle_shows_for_four_seconds_after_tap_and_reappears_on_next_tap() {
     let mut st = State::default();
 
     // Revision 0 (initial auto-focus before any tap) stays hidden.
-    let eff0: Vec<_> = step(
-        &mut st,
-        Event::Sync { now: 1.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 0)), menu: None },
-    )
-    .into_iter()
-    .collect();
+    let eff0: Vec<_> = step(&mut st, Event::Sync { now: 1.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 0)), menu: None }).into_iter().collect();
     assert!(eff0.is_empty());
     assert_eq!(st.mode, Mode::Hidden);
 
     // Tap bumps revision to 1 -> caret handle appears with a 4.0s hide wake.
-    let eff1: Vec<_> = step(
-        &mut st,
-        Event::Sync { now: 2.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None },
-    )
-    .into_iter()
-    .collect();
+    let eff1: Vec<_> = step(&mut st, Event::Sync { now: 2.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None }).into_iter().collect();
     assert_eq!(st.wake_after_secs(2.0), Some(CARET_HANDLE_TIMEOUT_SECS));
-    assert!(
-        matches!(eff1.as_slice(), [Effect::Apply(p)] if p.caret == Some(HandlePose { x: 40.0, top: 10.0, bottom: 30.0 }))
-    );
+    assert!(matches!(eff1.as_slice(), [Effect::Apply(p)] if p.caret == Some(HandlePose { x: 40.0, top: 10.0, bottom: 30.0 })));
 
     // Early tick at 5.9s keeps handle visible.
     assert!(step(&mut st, Event::Tick { now: 5.9 }).into_iter().next().is_none());
@@ -71,23 +62,10 @@ fn caret_handle_shows_for_four_seconds_after_tap_and_reappears_on_next_tap() {
     assert_eq!(st.mode, Mode::Hidden);
 
     // Subsequent idle sync with same revision 1 stays hidden.
-    assert!(
-        step(
-            &mut st,
-            Event::Sync { now: 6.5, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None }
-        )
-        .into_iter()
-        .next()
-        .is_none()
-    );
+    assert!(step(&mut st, Event::Sync { now: 6.5, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None }).into_iter().next().is_none());
 
     // Fresh tap bumps revision to 2 -> caret handle reappears for 4s.
-    let eff3: Vec<_> = step(
-        &mut st,
-        Event::Sync { now: 7.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 2)), menu: None },
-    )
-    .into_iter()
-    .collect();
+    let eff3: Vec<_> = step(&mut st, Event::Sync { now: 7.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 2)), menu: None }).into_iter().collect();
     assert_eq!(st.wake_after_secs(7.0), Some(4.0));
     assert!(matches!(eff3.as_slice(), [Effect::Apply(p)] if p.caret.is_some()));
 }
@@ -96,10 +74,8 @@ fn caret_handle_shows_for_four_seconds_after_tap_and_reappears_on_next_tap() {
 fn toolbar_content_rect_clears_foot_of_48dp_handle_targets() {
     let mut st = State::default();
     let actions = ToolbarActions(ToolbarActions::CUT | ToolbarActions::COPY | ToolbarActions::PASTE);
-    let snap =
-        range_snap(anchor(20.0, 100.0, 120.0, true), anchor(110.0, 100.0, 120.0, true), [20.0, 100.0, 110.0, 120.0]);
-    let eff: Vec<_> =
-        step(&mut st, Event::Sync { now: 1.0, snapshot: Some(snap), menu: Some(actions) }).into_iter().collect();
+    let snap = range_snap(anchor(20.0, 100.0, 120.0, true), anchor(110.0, 100.0, 120.0, true), [20.0, 100.0, 110.0, 120.0]);
+    let eff: Vec<_> = step(&mut st, Event::Sync { now: 1.0, snapshot: Some(snap), menu: Some(actions) }).into_iter().collect();
     let [Effect::Apply(p)] = eff.as_slice() else { panic!("expected single Apply, got {eff:?}") };
     assert_eq!(p.toolbar_actions, actions);
     assert_eq!(p.toolbar_rect, [20.0, 100.0, 110.0, 120.0 + HANDLE_TARGET_DP]);
@@ -113,17 +89,10 @@ fn dragging_handle_hides_toolbar_tracks_magnifier_and_reopens_toolbar_on_release
     let _ = step(&mut st, Event::Sync { now: 1.0, snapshot: Some(snap), menu: Some(actions) });
 
     // Grabbing End dismisses open text menu, grabs runtime handle, hides toolbar, shows magnifier.
-    let grab: Vec<_> =
-        step(&mut st, Event::HandleGrab { handle: HandleKind::End, x: 90.0, y: 60.0 }).into_iter().collect();
+    let grab: Vec<_> = step(&mut st, Event::HandleGrab { handle: HandleKind::End, x: 90.0, y: 60.0 }).into_iter().collect();
     assert!(grab.contains(&Effect::ResolveTextMenu(None)));
     assert!(grab.contains(&Effect::GrabHandle { handle: HandleKind::End, x: 90.0, y: 60.0 }));
-    let applied = grab
-        .iter()
-        .find_map(|e| match e {
-            Effect::Apply(p) => Some(*p),
-            _ => None,
-        })
-        .unwrap();
+    let applied = grab.iter().find_map(|e| match e { Effect::Apply(p) => Some(*p), _ => None }).unwrap();
     assert!(applied.toolbar_actions.is_empty(), "toolbar hides during handle drag");
     assert_eq!(applied.magnifier, Some((90.0, 60.0)), "magnifier tracks active handle midpoint");
 
@@ -132,21 +101,13 @@ fn dragging_handle_hides_toolbar_tracks_magnifier_and_reopens_toolbar_on_release
     assert_eq!(mv, [Effect::MoveHandle { x: 140.0, y: 80.0 }]);
     let snap2 = range_snap(anchor(20.0, 50.0, 70.0, true), anchor(140.0, 70.0, 90.0, true), [20.0, 50.0, 140.0, 90.0]);
     let sync: Vec<_> = step(&mut st, Event::Sync { now: 1.1, snapshot: Some(snap2), menu: None }).into_iter().collect();
-    assert!(
-        matches!(sync.as_slice(), [Effect::Apply(p)] if p.magnifier == Some((140.0, 80.0)) && p.toolbar_actions.is_empty())
-    );
+    assert!(matches!(sync.as_slice(), [Effect::Apply(p)] if p.magnifier == Some((140.0, 80.0)) && p.toolbar_actions.is_empty()));
 
     // Release hides magnifier and asks runtime for a fresh text menu.
     let rel: Vec<_> = step(&mut st, Event::HandleRelease { now: 1.2 }).into_iter().collect();
     assert!(rel.contains(&Effect::ReleaseHandle));
     assert!(rel.contains(&Effect::RequestTextMenu));
-    let rel_p = rel
-        .iter()
-        .find_map(|e| match e {
-            Effect::Apply(p) => Some(*p),
-            _ => None,
-        })
-        .unwrap();
+    let rel_p = rel.iter().find_map(|e| match e { Effect::Apply(p) => Some(*p), _ => None }).unwrap();
     assert_eq!(rel_p.magnifier, None);
 }
 
@@ -159,14 +120,12 @@ fn clipped_handles_hide_and_reappear_when_scrolled_back() {
 
     // Scrolled completely offscreen: both handles and toolbar hide.
     let off = range_snap(anchor(20.0, -40.0, -20.0, false), anchor(90.0, -40.0, -20.0, false), [0.0; 4]);
-    let eff_off: Vec<_> =
-        step(&mut st, Event::Sync { now: 1.1, snapshot: Some(off), menu: None }).into_iter().collect();
+    let eff_off: Vec<_> = step(&mut st, Event::Sync { now: 1.1, snapshot: Some(off), menu: None }).into_iter().collect();
     assert_eq!(eff_off, [Effect::Apply(Presentation::default())]);
 
     // Scrolled back into view: handles and toolbar reappear automatically.
     let back = range_snap(anchor(20.0, 60.0, 80.0, true), anchor(90.0, 60.0, 80.0, true), [20.0, 60.0, 90.0, 80.0]);
-    let eff_back: Vec<_> =
-        step(&mut st, Event::Sync { now: 1.2, snapshot: Some(back), menu: None }).into_iter().collect();
+    let eff_back: Vec<_> = step(&mut st, Event::Sync { now: 1.2, snapshot: Some(back), menu: None }).into_iter().collect();
     let [Effect::Apply(p)] = eff_back.as_slice() else { panic!("expected Apply") };
     assert!(p.start.is_some() && p.end.is_some());
     assert_eq!(p.toolbar_actions, actions);
@@ -186,18 +145,10 @@ fn suspend_and_resume_survive_home_and_rotation() {
 
     // Resume + post-rotation Sync restores handles at new coordinates and requests fresh toolbar.
     let _ = step(&mut st, Event::Resume);
-    let rotated =
-        range_snap(anchor(30.0, 80.0, 100.0, true), anchor(120.0, 80.0, 100.0, true), [30.0, 80.0, 120.0, 100.0]);
-    let res: Vec<_> =
-        step(&mut st, Event::Sync { now: 2.0, snapshot: Some(rotated), menu: None }).into_iter().collect();
+    let rotated = range_snap(anchor(30.0, 80.0, 100.0, true), anchor(120.0, 80.0, 100.0, true), [30.0, 80.0, 120.0, 100.0]);
+    let res: Vec<_> = step(&mut st, Event::Sync { now: 2.0, snapshot: Some(rotated), menu: None }).into_iter().collect();
     assert!(res.contains(&Effect::RequestTextMenu), "toolbar must restore after Home/rotation");
-    let p = res
-        .iter()
-        .find_map(|e| match e {
-            Effect::Apply(p) => Some(*p),
-            _ => None,
-        })
-        .unwrap();
+    let p = res.iter().find_map(|e| match e { Effect::Apply(p) => Some(*p), _ => None }).unwrap();
     assert_eq!(p.start, Some(HandlePose { x: 30.0, top: 80.0, bottom: 100.0 }));
     assert_eq!(p.end, Some(HandlePose { x: 120.0, top: 80.0, bottom: 100.0 }));
 }
@@ -205,19 +156,13 @@ fn suspend_and_resume_survive_home_and_rotation() {
 #[test]
 fn caret_tap_toggles_toolbar_and_select_all_reopens_toolbar() {
     let mut st = State::default();
-    let _ = step(
-        &mut st,
-        Event::Sync { now: 1.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None },
-    );
+    let _ = step(&mut st, Event::Sync { now: 1.0, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: None });
     let tap: Vec<_> = step(&mut st, Event::CaretHandleTapped { now: 1.5 }).into_iter().collect();
     assert_eq!(tap, [Effect::RequestTextMenu]);
 
     // Toolbar opens -> caret auto-hide timer suspends while toolbar is open.
     let paste_all = ToolbarActions(ToolbarActions::PASTE | ToolbarActions::SELECT_ALL);
-    let _ = step(
-        &mut st,
-        Event::Sync { now: 1.6, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: Some(paste_all) },
-    );
+    let _ = step(&mut st, Event::Sync { now: 1.6, snapshot: Some(caret_snap(anchor(40.0, 10.0, 30.0, true), 1)), menu: Some(paste_all) });
     assert_eq!(st.wake_after_secs(1.6), None);
 
     // Picking Select All resolves select-all and reopens toolbar on the next range Sync.

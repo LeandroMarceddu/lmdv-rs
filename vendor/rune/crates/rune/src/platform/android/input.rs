@@ -60,6 +60,7 @@ pub(crate) const KEYCODE_PAGE_UP: i32 = 92;
 pub(crate) const KEYCODE_PAGE_DOWN: i32 = 93;
 pub(crate) const KEYCODE_ESCAPE: i32 = 111;
 pub(crate) const KEYCODE_FORWARD_DEL: i32 = 112;
+pub(crate) const KEYCODE_CAPS_LOCK: i32 = 115;
 pub(crate) const KEYCODE_SCROLL_LOCK: i32 = 116;
 pub(crate) const KEYCODE_SYSRQ: i32 = 120;
 pub(crate) const KEYCODE_BREAK: i32 = 121;
@@ -71,6 +72,7 @@ pub(crate) const KEYCODE_MEDIA_PLAY: i32 = 126;
 pub(crate) const KEYCODE_MEDIA_PAUSE: i32 = 127;
 pub(crate) const KEYCODE_F1: i32 = 131;
 pub(crate) const KEYCODE_F12: i32 = 142;
+pub(crate) const KEYCODE_NUM_LOCK: i32 = 143;
 pub(crate) const KEYCODE_NUMPAD_0: i32 = 144;
 pub(crate) const KEYCODE_NUMPAD_9: i32 = 153;
 pub(crate) const KEYCODE_NUMPAD_DIVIDE: i32 = 154;
@@ -112,7 +114,13 @@ pub(crate) const fn map_mods(meta_state: i32) -> Mods {
     let alt = (meta_state & META_ALT_MASK) != 0;
     let ctrl = (meta_state & META_CTRL_MASK) != 0;
     let logo = (meta_state & META_META_MASK) != 0;
-    Mods { shift, cmd: ctrl, alt, ctrl, logo }
+    Mods {
+        shift,
+        cmd: ctrl,
+        alt,
+        ctrl,
+        logo,
+    }
 }
 
 fn decode_unicode_char(code: i32) -> Option<char> {
@@ -145,6 +153,8 @@ fn named_key(key_code: i32) -> Option<Key> {
         KEYCODE_PAGE_UP => Key::PageUp,
         KEYCODE_PAGE_DOWN => Key::PageDown,
         KEYCODE_ESCAPE => Key::Escape,
+        KEYCODE_CAPS_LOCK => Key::CapsLock,
+        KEYCODE_NUM_LOCK => Key::NumLock,
         KEYCODE_SCROLL_LOCK => Key::ScrollLock,
         KEYCODE_SYSRQ => Key::PrintScreen,
         KEYCODE_BREAK => Key::Pause,
@@ -240,9 +250,15 @@ pub(crate) fn map_key_event(
     }
 
     if key_code == KEYCODE_SPACE {
-        let ch =
-            if !mods.cmd && !mods.alt && !mods.logo { decode_unicode_char(unicode_char).unwrap_or(' ') } else { ' ' };
-        return Some(KeyEvent { key: Key::Text(ch.to_string()), mods });
+        let ch = if !mods.cmd && !mods.alt && !mods.logo {
+            decode_unicode_char(unicode_char).unwrap_or(' ')
+        } else {
+            ' '
+        };
+        return Some(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods,
+        });
     }
 
     if mods.cmd {
@@ -251,7 +267,10 @@ pub(crate) fn map_key_event(
             .filter(|c| c.is_ascii() && *c != ' ')
             .map(|c| c.to_ascii_lowercase())
             .or_else(|| us_base_char(key_code))?;
-        return Some(KeyEvent { key: Key::Command(ch), mods });
+        return Some(KeyEvent {
+            key: Key::Command(ch),
+            mods,
+        });
     }
 
     // Combining accent (dead key): wait for the composed character instead of emitting text.
@@ -260,15 +279,28 @@ pub(crate) fn map_key_event(
     }
 
     if let Some(ch) = decode_unicode_char(unicode_char) {
-        return Some(KeyEvent { key: Key::Text(ch.to_string()), mods });
+        return Some(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods,
+        });
     }
 
     if let Some(ch) = decode_unicode_char(unmodified_char) {
-        return Some(KeyEvent { key: Key::Text(ch.to_string()), mods });
+        return Some(KeyEvent {
+            key: Key::Text(ch.to_string()),
+            mods,
+        });
     }
 
-    let ch = if mods.shift { us_shifted_char(key_code) } else { us_base_char(key_code) }?;
-    Some(KeyEvent { key: Key::Text(ch.to_string()), mods })
+    let ch = if mods.shift {
+        us_shifted_char(key_code)
+    } else {
+        us_base_char(key_code)
+    }?;
+    Some(KeyEvent {
+        key: Key::Text(ch.to_string()),
+        mods,
+    })
 }
 
 /// Maps an Android `EditorInfo.IME_ACTION_*` code from `InputConnection.performEditorAction`
@@ -276,11 +308,19 @@ pub(crate) fn map_key_event(
 pub(crate) fn map_editor_action(action_code: i32) -> Option<KeyEvent> {
     match action_code {
         IME_ACTION_NONE => None,
-        IME_ACTION_UNSPECIFIED | IME_ACTION_GO | IME_ACTION_SEARCH | IME_ACTION_SEND | IME_ACTION_DONE => {
-            Some(KeyEvent::from(Key::Enter))
-        }
+        IME_ACTION_UNSPECIFIED
+        | IME_ACTION_GO
+        | IME_ACTION_SEARCH
+        | IME_ACTION_SEND
+        | IME_ACTION_DONE => Some(KeyEvent::from(Key::Enter)),
         IME_ACTION_NEXT => Some(KeyEvent::from(Key::Tab)),
-        IME_ACTION_PREVIOUS => Some(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } }),
+        IME_ACTION_PREVIOUS => Some(KeyEvent {
+            key: Key::Tab,
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        }),
         _ => None,
     }
 }
@@ -360,7 +400,9 @@ pub(super) mod jni {
     use std::ffi::c_void;
     use std::ptr;
 
-    use jni_sys::{JNI_FALSE, JNI_TRUE, JNIEnv, JNINativeMethod, jboolean, jint, jintArray, jobject, jstring};
+    use jni_sys::{
+        JNI_FALSE, JNI_TRUE, JNIEnv, JNINativeMethod, jboolean, jint, jintArray, jobject, jstring,
+    };
 
     use super::{TextInputAction, map_editor_action, map_key_event};
     use crate::platform::android::ime_window::ImeEdit;
@@ -388,7 +430,11 @@ pub(super) mod jni {
                 c"(II)V",
                 native_set_composing_region as *const () as *mut c_void,
             ),
-            bridge::jni_method(c"nativeSetSelection", c"(II)V", native_set_selection as *const () as *mut c_void),
+            bridge::jni_method(
+                c"nativeSetSelection",
+                c"(II)V",
+                native_set_selection as *const () as *mut c_void,
+            ),
             bridge::jni_method(
                 c"nativeDeleteSurroundingText",
                 c"(II)V",
@@ -419,17 +465,39 @@ pub(super) mod jni {
                 c"()Ljava/lang/String;",
                 native_get_window_text as *const () as *mut c_void,
             ),
-            bridge::jni_method(c"nativeGetSelection", c"()[I", native_get_selection as *const () as *mut c_void),
-            bridge::jni_method(c"nativeEditorAction", c"(I)Z", native_editor_action as *const () as *mut c_void),
-            bridge::jni_method(c"nativeKeyDown", c"(IIIIZ)Z", native_key_down as *const () as *mut c_void),
-            bridge::jni_method(c"nativeKeyUp", c"(IIII)Z", native_key_up as *const () as *mut c_void),
+            bridge::jni_method(
+                c"nativeGetSelection",
+                c"()[I",
+                native_get_selection as *const () as *mut c_void,
+            ),
+            bridge::jni_method(
+                c"nativeEditorAction",
+                c"(I)Z",
+                native_editor_action as *const () as *mut c_void,
+            ),
+            bridge::jni_method(
+                c"nativeKeyDown",
+                c"(IIIIZ)Z",
+                native_key_down as *const () as *mut c_void,
+            ),
+            bridge::jni_method(
+                c"nativeKeyUp",
+                c"(IIII)Z",
+                native_key_up as *const () as *mut c_void,
+            ),
         ]
     }
 
-    unsafe extern "system" fn native_commit_text(env: *mut JNIEnv, _this: jobject, text: jstring) {
-        // SAFETY: `env` and `text` are valid JNI handles on the UI thread.
-        let text = unsafe { bridge::from_jstring(env, text) }.unwrap_or_default();
-        let _ = host::deliver_ime_edit(env, ImeEdit::CommitText(text));
+    unsafe extern "system" fn native_commit_text(
+        env: *mut JNIEnv,
+        _this: jobject,
+        text: jstring,
+    ) {
+        bridge::jni_guard((), || {
+            // SAFETY: `env` and `text` are valid JNI handles on the UI thread.
+            let text = unsafe { bridge::from_jstring(env, text) }.unwrap_or_default();
+            let _ = host::deliver_ime_edit(env, ImeEdit::CommitText(text));
+        });
     }
 
     unsafe extern "system" fn native_set_composing_text(
@@ -438,21 +506,45 @@ pub(super) mod jni {
         text: jstring,
         new_cursor_position: jint,
     ) {
-        // SAFETY: `env` and `text` are valid JNI handles on the UI thread.
-        let text = unsafe { bridge::from_jstring(env, text) }.unwrap_or_default();
-        let _ = host::deliver_ime_edit(env, ImeEdit::SetComposingText { text, new_cursor_position });
+        bridge::jni_guard((), || {
+            // SAFETY: `env` and `text` are valid JNI handles on the UI thread.
+            let text = unsafe { bridge::from_jstring(env, text) }.unwrap_or_default();
+            let _ = host::deliver_ime_edit(
+                env,
+                ImeEdit::SetComposingText {
+                    text,
+                    new_cursor_position,
+                },
+            );
+        });
     }
 
     unsafe extern "system" fn native_finish_composing_text(env: *mut JNIEnv, _this: jobject) {
-        let _ = host::deliver_ime_edit(env, ImeEdit::FinishComposingText);
+        bridge::jni_guard((), || {
+            let _ = host::deliver_ime_edit(env, ImeEdit::FinishComposingText);
+        });
     }
 
-    unsafe extern "system" fn native_set_composing_region(env: *mut JNIEnv, _this: jobject, start: jint, end: jint) {
-        let _ = host::deliver_ime_edit(env, ImeEdit::SetComposingRegion { start, end });
+    unsafe extern "system" fn native_set_composing_region(
+        env: *mut JNIEnv,
+        _this: jobject,
+        start: jint,
+        end: jint,
+    ) {
+        bridge::jni_guard((), || {
+            let _ = host::deliver_ime_edit(env, ImeEdit::SetComposingRegion { start, end });
+        });
     }
 
-    unsafe extern "system" fn native_set_selection(env: *mut JNIEnv, _this: jobject, start: jint, end: jint) {
-        let _ = host::deliver_ime_edit(env, ImeEdit::SetSelection { start, end });
+    unsafe extern "system" fn native_set_selection(
+        env: *mut JNIEnv,
+        _this: jobject,
+        start: jint,
+        end: jint,
+    ) {
+        bridge::jni_guard((), || {
+            let _ = host::deliver_ime_edit(env, ImeEdit::SetSelection { start, end });
+        });
     }
 
     unsafe extern "system" fn native_delete_surrounding_text(
@@ -461,7 +553,16 @@ pub(super) mod jni {
         before: jint,
         after: jint,
     ) {
-        let _ = host::deliver_ime_edit(env, ImeEdit::DeleteSurrounding { before, after, in_code_points: false });
+        bridge::jni_guard((), || {
+            let _ = host::deliver_ime_edit(
+                env,
+                ImeEdit::DeleteSurrounding {
+                    before,
+                    after,
+                    in_code_points: false,
+                },
+            );
+        });
     }
 
     unsafe extern "system" fn native_delete_surrounding_text_in_code_points(
@@ -470,7 +571,16 @@ pub(super) mod jni {
         before: jint,
         after: jint,
     ) {
-        let _ = host::deliver_ime_edit(env, ImeEdit::DeleteSurrounding { before, after, in_code_points: true });
+        bridge::jni_guard((), || {
+            let _ = host::deliver_ime_edit(
+                env,
+                ImeEdit::DeleteSurrounding {
+                    before,
+                    after,
+                    in_code_points: true,
+                },
+            );
+        });
     }
 
     unsafe fn return_opt_jstring(env: *mut JNIEnv, text: Option<String>) -> jstring {
@@ -481,47 +591,80 @@ pub(super) mod jni {
         unsafe { bridge::to_jstring(env, &s) }.unwrap_or(ptr::null_mut())
     }
 
-    unsafe extern "system" fn native_get_text_before_cursor(env: *mut JNIEnv, _this: jobject, n: jint) -> jstring {
-        let text = host::query_ime_window(|w| w.text_before_cursor(n)).flatten();
-        // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
-        unsafe { return_opt_jstring(env, text) }
+    unsafe extern "system" fn native_get_text_before_cursor(
+        env: *mut JNIEnv,
+        _this: jobject,
+        n: jint,
+    ) -> jstring {
+        bridge::jni_guard(ptr::null_mut(), || {
+            let text = host::query_ime_window(|w| w.text_before_cursor(n)).flatten();
+            // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
+            unsafe { return_opt_jstring(env, text) }
+        })
     }
 
-    unsafe extern "system" fn native_get_text_after_cursor(env: *mut JNIEnv, _this: jobject, n: jint) -> jstring {
-        let text = host::query_ime_window(|w| w.text_after_cursor(n)).flatten();
-        // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
-        unsafe { return_opt_jstring(env, text) }
+    unsafe extern "system" fn native_get_text_after_cursor(
+        env: *mut JNIEnv,
+        _this: jobject,
+        n: jint,
+    ) -> jstring {
+        bridge::jni_guard(ptr::null_mut(), || {
+            let text = host::query_ime_window(|w| w.text_after_cursor(n)).flatten();
+            // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
+            unsafe { return_opt_jstring(env, text) }
+        })
     }
 
-    unsafe extern "system" fn native_get_selected_text(env: *mut JNIEnv, _this: jobject) -> jstring {
-        let text = host::query_ime_window(|w| w.selected_text()).flatten();
-        // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
-        unsafe { return_opt_jstring(env, text) }
+    unsafe extern "system" fn native_get_selected_text(
+        env: *mut JNIEnv,
+        _this: jobject,
+    ) -> jstring {
+        bridge::jni_guard(ptr::null_mut(), || {
+            let text = host::query_ime_window(|w| w.selected_text()).flatten();
+            // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
+            unsafe { return_opt_jstring(env, text) }
+        })
     }
 
-    unsafe extern "system" fn native_get_window_text(env: *mut JNIEnv, _this: jobject) -> jstring {
-        let text = host::query_ime_window(|w| w.window_text()).flatten();
-        // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
-        unsafe { return_opt_jstring(env, text) }
+    unsafe extern "system" fn native_get_window_text(
+        env: *mut JNIEnv,
+        _this: jobject,
+    ) -> jstring {
+        bridge::jni_guard(ptr::null_mut(), || {
+            let text = host::query_ime_window(|w| w.window_text()).flatten();
+            // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
+            unsafe { return_opt_jstring(env, text) }
+        })
     }
 
-    unsafe extern "system" fn native_get_selection(env: *mut JNIEnv, _this: jobject) -> jintArray {
-        let Some(sel) = host::query_ime_window(|w| w.selection_state()).flatten() else {
-            return ptr::null_mut();
-        };
-        // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
-        unsafe { bridge::to_jint_array(env, &sel.to_array()) }.unwrap_or(ptr::null_mut())
+    unsafe extern "system" fn native_get_selection(
+        env: *mut JNIEnv,
+        _this: jobject,
+    ) -> jintArray {
+        bridge::jni_guard(ptr::null_mut(), || {
+            let Some(sel) = host::query_ime_window(|w| w.selection_state()).flatten() else {
+                return ptr::null_mut();
+            };
+            // SAFETY: `env` is a valid UI-thread `JNIEnv*`.
+            unsafe { bridge::to_jint_array(env, &sel.to_array()) }.unwrap_or(ptr::null_mut())
+        })
     }
 
-    unsafe extern "system" fn native_editor_action(env: *mut JNIEnv, _this: jobject, action_code: jint) -> jboolean {
-        let Some(event) = map_editor_action(action_code) else {
-            return JNI_FALSE;
-        };
-        if host::deliver_text_input(env, TextInputAction::KeyDown { event, repeat: false }) {
-            JNI_TRUE
-        } else {
-            JNI_FALSE
-        }
+    unsafe extern "system" fn native_editor_action(
+        env: *mut JNIEnv,
+        _this: jobject,
+        action_code: jint,
+    ) -> jboolean {
+        bridge::jni_guard(JNI_FALSE, || {
+            let Some(event) = map_editor_action(action_code) else {
+                return JNI_FALSE;
+            };
+            if host::deliver_text_input(env, TextInputAction::KeyDown { event, repeat: false }) {
+                JNI_TRUE
+            } else {
+                JNI_FALSE
+            }
+        })
     }
 
     unsafe extern "system" fn native_key_down(
@@ -533,14 +676,24 @@ pub(super) mod jni {
         unmodified_char: jint,
         repeat: jboolean,
     ) -> jboolean {
-        let Some(event) = map_key_event(key_code, meta_state, unicode_char, unmodified_char) else {
-            return JNI_FALSE;
-        };
-        if host::deliver_text_input(env, TextInputAction::KeyDown { event, repeat: repeat != JNI_FALSE }) {
-            JNI_TRUE
-        } else {
-            JNI_FALSE
-        }
+        bridge::jni_guard(JNI_FALSE, || {
+            let Some(event) =
+                map_key_event(key_code, meta_state, unicode_char, unmodified_char)
+            else {
+                return JNI_FALSE;
+            };
+            if host::deliver_text_input(
+                env,
+                TextInputAction::KeyDown {
+                    event,
+                    repeat: repeat != JNI_FALSE,
+                },
+            ) {
+                JNI_TRUE
+            } else {
+                JNI_FALSE
+            }
+        })
     }
 
     unsafe extern "system" fn native_key_up(
@@ -551,9 +704,17 @@ pub(super) mod jni {
         unicode_char: jint,
         unmodified_char: jint,
     ) -> jboolean {
-        let Some(event) = map_key_event(key_code, meta_state, unicode_char, unmodified_char) else {
-            return JNI_FALSE;
-        };
-        if host::deliver_key_up(env, event) { JNI_TRUE } else { JNI_FALSE }
+        bridge::jni_guard(JNI_FALSE, || {
+            let Some(event) =
+                map_key_event(key_code, meta_state, unicode_char, unmodified_char)
+            else {
+                return JNI_FALSE;
+            };
+            if host::deliver_key_up(env, event) {
+                JNI_TRUE
+            } else {
+                JNI_FALSE
+            }
+        })
     }
 }

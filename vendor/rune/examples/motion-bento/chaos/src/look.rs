@@ -70,8 +70,12 @@ pub mod color {
     pub const WARM: Lch = lch(0.78, 0.14, 70.0);
 
     /// Each scene's mood: its swatch, and the glow it casts on the header.
-    pub const SCENE: [Lch; 4] =
-        [lch(0.66, 0.17, ACCENT_HUE), lch(0.74, 0.13, 175.0), lch(0.78, 0.14, 70.0), lch(0.6, 0.17, 295.0)];
+    pub const SCENE: [Lch; 4] = [
+        lch(0.66, 0.17, ACCENT_HUE),
+        lch(0.74, 0.13, 175.0),
+        lch(0.78, 0.14, 70.0),
+        lch(0.6, 0.17, 295.0),
+    ];
 }
 
 /// The window and the grid, in points.

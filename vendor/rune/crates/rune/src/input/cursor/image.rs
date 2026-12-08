@@ -58,13 +58,10 @@ pub(crate) fn decode(image: CursorImage, scale: f32) -> Result<Decoded, String> 
     let (width, height) = (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1));
     let rgba = match ((width, height) == (w, h), image.crisp()) {
         (true, _) => src.into_raw(),
-        (false, true) => {
-            ::image::imageops::resize(&src, width, height, ::image::imageops::FilterType::Nearest).into_raw()
-        }
+        (false, true) => ::image::imageops::resize(&src, width, height, ::image::imageops::FilterType::Nearest).into_raw(),
         (false, false) => resample(src, width, height),
     };
-    let hot = [(image.hot()[0], width), (image.hot()[1], height)]
-        .map(|(p, side)| ((p * scale).floor().max(0.0) as u32).min(side - 1));
+    let hot = [(image.hot()[0], width), (image.hot()[1], height)].map(|(p, side)| ((p * scale).floor().max(0.0) as u32).min(side - 1));
     Ok(Decoded { rgba, width, height, hot, scale })
 }
 
@@ -73,16 +70,12 @@ pub(crate) fn decode(image: CursorImage, scale: f32) -> Result<Decoded, String> 
 fn resample(mut src: ::image::RgbaImage, width: u32, height: u32) -> Vec<u8> {
     for p in src.pixels_mut() {
         let a = p[3] as u32;
-        for c in &mut p.0[..3] {
-            *c = ((*c as u32 * a + 127) / 255) as u8;
-        }
+        for c in &mut p.0[..3] { *c = ((*c as u32 * a + 127) / 255) as u8; }
     }
     let mut out = ::image::imageops::resize(&src, width, height, ::image::imageops::FilterType::Triangle);
     for p in out.pixels_mut() {
         let a = p[3] as u32;
-        for c in &mut p.0[..3] {
-            *c = if a == 0 { 0 } else { ((*c as u32 * 255 + a / 2) / a).min(255) as u8 };
-        }
+        for c in &mut p.0[..3] { *c = ((*c as u32 * 255 + a / 2).checked_div(a).unwrap_or(0)).min(255) as u8; }
     }
     out.into_raw()
 }
@@ -121,15 +114,8 @@ impl<T: Clone> ImageCursors<T> {
     }
 
     /// The OS cursor for `image` at `scale`, decoded and handed to `make` the first time.
-    pub fn get(
-        &mut self,
-        image: CursorImage,
-        scale: f32,
-        make: impl FnOnce(&Decoded) -> Result<T, String>,
-    ) -> Option<T> {
-        if let Some(cursor) = self.cached(image, scale) {
-            return cursor;
-        }
+    pub fn get(&mut self, image: CursorImage, scale: f32, make: impl FnOnce(&Decoded) -> Result<T, String>) -> Option<T> {
+        if let Some(cursor) = self.cached(image, scale) { return cursor; }
         self.decodes += 1;
         let made = decode(image, scale).and_then(|d| make(&d).map(|cursor| (cursor, d.rgba.len())));
         let (cursor, bytes) = match made {

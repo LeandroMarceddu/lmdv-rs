@@ -208,8 +208,13 @@ fn animated_exit_prunes_on_final_frame_and_remount_allocates_fresh_id() {
     drop(scene.take_trace());
 
     let text = buf.contents();
-    let metas: Vec<u32> =
-        text.lines().skip(1).flat_map(meta_entries).filter(|(_, nm, _)| nm == "toast").map(|(id, _, _)| id).collect();
+    let metas: Vec<u32> = text
+        .lines()
+        .skip(1)
+        .flat_map(meta_entries)
+        .filter(|(_, nm, _)| nm == "toast")
+        .map(|(id, _, _)| id)
+        .collect();
     assert_eq!(metas, [1, 2], "remount after animated exit must allocate a new monotonic id");
     let gone: Vec<u32> = text.lines().skip(1).flat_map(|l| int_array(l, "g")).collect();
     assert_eq!(gone, [1]);

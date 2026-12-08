@@ -117,7 +117,9 @@ impl Fill {
                 self.wake = Some((attempt, due));
                 Effects::one(FillEffect::WakeAt(due))
             }
-            (State::Waiting { .. } | State::Stalled, FillEvent::Frame { wanted: true, .. }) => Effects::none(),
+            (State::Waiting { .. } | State::Stalled, FillEvent::Frame { wanted: true, .. }) => {
+                Effects::none()
+            }
             (State::Waiting { attempt, due, best, resumes }, FillEvent::Due { attempt: a, now })
                 if attempt == a && now >= due =>
             {

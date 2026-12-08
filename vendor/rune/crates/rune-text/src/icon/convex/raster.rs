@@ -2,16 +2,14 @@
 //! pixel drawn where its centre is inside (on an edge, only a top or left one), its attributes
 //! interpolated there, and each triangle blended over what's below.
 
-use super::fill::EdgeMesh;
 use super::tess::Mesh;
+use super::fill::EdgeMesh;
 
 /// Covers `out` (`px` × `px`, cleared first) with `mesh`, its coverage interpolated, whose
 /// points are `origin` device pixels off the canvas's.
 pub(in super::super) fn fill_triangles(mesh: &Mesh, origin: [f32; 2], px: u32, out: &mut [u8]) {
     let pts: Vec<[f32; 2]> = mesh.pts.iter().map(|p| [p.x, p.y]).collect();
-    rasterize(&pts, &mesh.indices, origin, px, out, |tri, w| {
-        (0..3).map(|k| w[k] * mesh.coverage[tri[k]] as f64).sum::<f64>() as f32
-    });
+    rasterize(&pts, &mesh.indices, origin, px, out, |tri, w| (0..3).map(|k| w[k] * mesh.coverage[tri[k]] as f64).sum::<f64>() as f32);
 }
 
 /// Covers `out` with `mesh` as Ganesh's `QuadEdgeEffect` shades it: per pixel, the edge's
@@ -25,10 +23,7 @@ pub(in super::super) fn fill_quad_edges(mesh: &EdgeMesh, origin: [f32; 2], px: u
         if e[2] > 0.0 && e[3] > 0.0 {
             return (e[2].min(e[3]) + 0.5).min(1.0);
         }
-        let (du, dv) = (
-            gradient(&pts, tri, |i| mesh.verts[i].edge[0], origin),
-            gradient(&pts, tri, |i| mesh.verts[i].edge[1], origin),
-        );
+        let (du, dv) = (gradient(&pts, tri, |i| mesh.verts[i].edge[0], origin), gradient(&pts, tri, |i| mesh.verts[i].edge[1], origin));
         let g = [2.0 * e[0] * du[0] - dv[0], 2.0 * e[0] * du[1] - dv[1]];
         let f = e[0] * e[0] - e[1];
         (0.5 - f / g[0].hypot(g[1]).max(1e-6)).clamp(0.0, 1.0)
@@ -37,12 +32,7 @@ pub(in super::super) fn fill_quad_edges(mesh: &EdgeMesh, origin: [f32; 2], px: u
 
 /// How the attribute `a` of triangle `tri` changes per device pixel in x and in y.
 pub(super) fn gradient(pts: &[[f32; 2]], tri: [usize; 3], a: impl Fn(usize) -> f32, origin: [f32; 2]) -> [f32; 2] {
-    let p = tri.map(|i| {
-        [
-            ((pts[i][0] - origin[0]) * 256.0).round() as f64 / 256.0,
-            ((pts[i][1] - origin[1]) * 256.0).round() as f64 / 256.0,
-        ]
-    });
+    let p = tri.map(|i| [((pts[i][0] - origin[0]) * 256.0).round() as f64 / 256.0, ((pts[i][1] - origin[1]) * 256.0).round() as f64 / 256.0]);
     let v = tri.map(|i| a(i) as f64);
     let det = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
     if det == 0.0 {
@@ -55,14 +45,7 @@ pub(super) fn gradient(pts: &[[f32; 2]], tri: [usize; 3], a: impl Fn(usize) -> f
 
 /// Each triangle of `indices` over `pts` (device pixels, `origin` off the canvas), shaded by
 /// `shade(triangle, barycentric weights)` and blended over.
-pub(super) fn rasterize(
-    pts: &[[f32; 2]],
-    indices: &[usize],
-    origin: [f32; 2],
-    px: u32,
-    out: &mut [u8],
-    shade: impl Fn([usize; 3], [f64; 3]) -> f32,
-) {
+pub(super) fn rasterize(pts: &[[f32; 2]], indices: &[usize], origin: [f32; 2], px: u32, out: &mut [u8], shade: impl Fn([usize; 3], [f64; 3]) -> f32) {
     let n = px as usize;
     let mut acc = vec![0f32; n * n];
     // Fixed point, 8 bits of subpixel; guard extreme coordinates before integer conversion so
@@ -100,8 +83,7 @@ pub(super) fn rasterize(
                 if !(inside(wa, b, c) && inside(wb, c, a) && inside(wc, a, b)) {
                     continue;
                 }
-                let cov = shade(tri, [wa as f64 / area as f64, wb as f64 / area as f64, wc as f64 / area as f64])
-                    .clamp(0.0, 1.0);
+                let cov = shade(tri, [wa as f64 / area as f64, wb as f64 / area as f64, wc as f64 / area as f64]).clamp(0.0, 1.0);
                 let d = &mut acc[y as usize * n + x as usize];
                 *d = cov + *d * (1.0 - cov);
             }

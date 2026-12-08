@@ -38,9 +38,7 @@ impl BarWait {
     /// A window start asks for the standard items. True while the bar waits: they come at
     /// its end.
     pub(crate) fn standard(&mut self, opt_in: bool) -> bool {
-        if self.waits {
-            self.standard = Some(self.standard.unwrap_or(false) || opt_in);
-        }
+        if self.waits { self.standard = Some(self.standard.unwrap_or(false) || opt_in); }
         self.waits
     }
 

@@ -10,21 +10,15 @@ struct S {
 }
 
 fn view(_: &S, _: &mut Cx<S>) -> El {
-    col().w_full().h_full().child(
-        el().key("handle")
-            .w(100.0)
-            .h(40.0)
+    col().w_full().h_full()
+        .child(el().key("handle").w(100.0).h(40.0)
             .on_drag(|s: &mut S, d, _| s.drags.push((d.phase, d.cancelled(), d.dx)))
-            .on_press(|s: &mut S| s.presses += 1),
-    )
+            .on_press(|s: &mut S| s.presses += 1))
 }
 
 fn held() -> Runtime<S> {
     let mut rt = Runtime::new(S::default(), view, (300.0, 300.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        s.keys.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.keys.push(ev.key.clone()); true });
     rt.frame(0.0);
     rt.pointer_down(10.0, 10.0);
     rt.pointer_move(40.0, 10.0);
@@ -66,12 +60,7 @@ fn losing_window_focus_cancels_a_held_drag() {
 fn physical_escape_cancels_a_held_drag_too() {
     let mut rt = held();
     rt.physical_input(rune::PhysicalInput::Key {
-        key: rune::PhysicalKeyCode::Escape,
-        mods: Mods::default(),
-        pressed: true,
-        repeat: false,
-        text: None,
-        consumed_mods: Default::default(),
+        key: rune::PhysicalKeyCode::Escape, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default(),
     });
     rt.frame(0.0);
     assert_eq!(rt.state.drags.last(), Some(&(Phase::Up, true, 30.0)));

@@ -3,70 +3,35 @@
 //! offers Copy. Selecting never moves layout, a press elsewhere clears it, links still open, and
 //! the highlight is drawn exactly as a text field's.
 
+use rune::{Color, Cursor, Cx, El, Env, Link, Mods, PhysicalInput, Runtime, Span, TextEdit, TextStyle, col, el, rich, text, text_input};
 use crate::support::{centre, click, command, drag, find, glyphs, tick, wait};
-use rune::{
-    Color, Cursor, Cx, El, Env, Link, Mods, PhysicalInput, Runtime, Span, TextEdit, TextStyle, col, el, rich, text,
-    text_input,
-};
 
 const CMD: &str = "opencode --port 4096";
 const PARA: &str = "first line\nsecond line that wraps around";
 const LINKED: &str = "read the docs today";
 const BIDI: &str = "abc שלום def";
 
-struct S {
-    field: TextEdit,
-    presses: u32,
-    opened: Vec<String>,
-}
+struct S { field: TextEdit, presses: u32, opened: Vec<String> }
 
-fn highlight() -> Color {
-    rune::color::hex("#3080ff").unwrap().alpha(0.3)
-}
+fn highlight() -> Color { rune::color::hex("#3080ff").unwrap().alpha(0.3) }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let docs = LINKED.find("docs").unwrap();
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(10.0)
+    col().w_full().h_full().padding(10.0).gap(10.0)
         .child(text(CMD).key("cmd").font(style.mono()).selectable(true).selection_color(highlight()))
-        .child(
-            rich(PARA, vec![Span { color: Some(Color::WHITE), ..Span::new(0, 5) }])
-                .key("para")
-                .font(style)
-                .w(140.0)
-                .selectable(true)
-                .selection_color(highlight()),
-        )
-        .child(
-            rich(LINKED, Vec::new())
-                .key("linked")
-                .font(style)
-                .selectable(true)
-                .link(Link::new(docs..docs + 4, "docs"))
-                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-        )
+        .child(rich(PARA, vec![Span { color: Some(Color::WHITE), ..Span::new(0, 5) }]).key("para").font(style).w(140.0)
+            .selectable(true).selection_color(highlight()))
+        .child(rich(LINKED, Vec::new()).key("linked").font(style).selectable(true)
+            .link(Link::new(docs..docs + 4, "docs"))
+            .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())))
         .child(text(BIDI).key("bidi").font(style).selectable(true))
-        .child(
-            text_input(&s.field, style)
-                .key("field")
-                .w(200.0)
-                .selection_color(highlight())
-                .on_edit(|s: &mut S| &mut s.field),
-        )
+        .child(text_input(&s.field, style).key("field").w(200.0).selection_color(highlight()).on_edit(|s: &mut S| &mut s.field))
         .child(el().key("other").size(80.0, 30.0).on_press(|s: &mut S| s.presses += 1))
 }
 
 fn runtime() -> Runtime<S> {
-    let mut rt = Runtime::new(
-        S { field: TextEdit::new("field text"), presses: 0, opened: Vec::new() },
-        view,
-        (500.0, 400.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(S { field: TextEdit::new("field text"), presses: 0, opened: Vec::new() }, view, (500.0, 400.0), Env::new(true, 2.0));
     rt.set_srgb_blend(false);
     rt.frame(0.0);
     rt
@@ -79,11 +44,7 @@ fn rects(rt: &Runtime<S>) -> Vec<(Option<String>, [f32; 4])> {
 /// Instances filled with `c` (the selection boxes): their rect heights and corner radii.
 fn boxes(rt: &Runtime<S>, c: Color) -> Vec<(f32, f32)> {
     let want = c.premul(1.0);
-    rt.instances
-        .iter()
-        .filter(|i| i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3))
-        .map(|i| (i.rect[3], i.radii[0]))
-        .collect()
+    rt.instances.iter().filter(|i| i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)).map(|i| (i.rect[3], i.radii[0])).collect()
 }
 
 #[test]

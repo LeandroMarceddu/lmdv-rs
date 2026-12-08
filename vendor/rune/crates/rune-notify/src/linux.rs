@@ -8,15 +8,15 @@
 //! The first call connects and probes the active backend; `available` is whether one answered.
 
 use super::linux_format::{
-    Caps, FdoSound, PortalShown, actions_for, body_for, click_for, fdo_sound, in_flatpak, portal_action_unwire,
-    portal_payload,
+    Caps, FdoSound, PortalShown, actions_for, body_for, click_for, fdo_sound, in_flatpak,
+    permission_for_available, portal_action_unwire, portal_payload,
 };
-use super::{Notification, deliver};
+use super::{Notification, Permission, deliver};
 use async_channel::{Receiver, Sender, unbounded};
 use futures_lite::{FutureExt, StreamExt};
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 use zbus::proxy::SignalStream;
 use zbus::zvariant::{OwnedValue, Value};
@@ -51,8 +51,9 @@ enum Command {
     Remove(Vec<String>),
 }
 
+static BACKEND: OnceLock<Option<Sender<Command>>> = OnceLock::new();
+
 fn backend() -> Option<&'static Sender<Command>> {
-    static BACKEND: OnceLock<Option<Sender<Command>>> = OnceLock::new();
     BACKEND.get_or_init(start).as_ref()
 }
 
@@ -73,9 +74,37 @@ fn start() -> Option<Sender<Command>> {
     }
 }
 
+fn backend_available(backend: Option<&Sender<Command>>) -> bool {
+    backend.is_some_and(|commands| !commands.is_closed())
+}
+
 /// The worker drops its end when the connection is gone, which closes the channel.
 pub(crate) fn available() -> bool {
-    backend().is_some_and(|commands| !commands.is_closed())
+    backend_available(backend())
+}
+
+/// Reports notification permission without blocking the calling thread: if the D-Bus backend has
+/// already been probed, answers immediately; otherwise probes on a background thread.
+pub(crate) fn permission(cb: impl FnOnce(Permission) + Send + 'static) {
+    if let Some(cached) = BACKEND.get() {
+        cb(permission_for_available(backend_available(cached.as_ref())));
+        return;
+    }
+    let slot = Arc::new(Mutex::new(Some(cb)));
+    let worker = Arc::clone(&slot);
+    if std::thread::Builder::new()
+        .name("rune-notify-perm".into())
+        .spawn(move || {
+            let perm = permission_for_available(available());
+            if let Some(cb) = worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                cb(perm);
+            }
+        })
+        .is_err()
+        && let Some(cb) = slot.lock().unwrap_or_else(|e| e.into_inner()).take()
+    {
+        cb(Permission::Unavailable);
+    }
 }
 
 pub(crate) fn post(n: &Notification) -> bool {
@@ -138,16 +167,22 @@ async fn connect_fdo(conn: &Connection) -> zbus::Result<Connected> {
     let proxy = Proxy::new(conn, FDO_NAME, FDO_PATH, FDO_NAME).await?;
     // One stream for every signal, so `ActivationToken` stays ahead of its `ActionInvoked`;
     // only the server's, so no other peer on the bus can fake a click.
-    let rule =
-        MatchRule::builder().msg_type(Type::Signal).sender(FDO_NAME)?.interface(FDO_NAME)?.path(FDO_PATH)?.build();
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(FDO_NAME)?
+        .interface(FDO_NAME)?
+        .path(FDO_PATH)?
+        .build();
     let signals = Box::new(MessageStream::for_match_rule(rule, conn, None).await?);
     let caps: Vec<String> = proxy.call("GetCapabilities", &()).await?;
     Ok(Connected::Fdo { proxy, signals, caps: Caps::from_list(&caps) })
 }
 
 async fn run(commands: Receiver<Command>, ready: mpsc::SyncSender<bool>) {
-    let sandboxed =
-        in_flatpak(std::env::var_os("FLATPAK_ID").as_deref(), std::path::Path::new("/.flatpak-info").exists());
+    let sandboxed = in_flatpak(
+        std::env::var_os("FLATPAK_ID").as_deref(),
+        std::path::Path::new("/.flatpak-info").exists(),
+    );
     let setup = async {
         let conn = Connection::session().await?;
         let connected = if sandboxed {
@@ -203,7 +238,9 @@ async fn run_portal(
                 }
             }
             Event::Signal(Some(message)) => {
-                let Ok((id, action, params)) = message.body().deserialize::<(String, String, Vec<OwnedValue>)>() else {
+                let Ok((id, action, params)) =
+                    message.body().deserialize::<(String, String, Vec<OwnedValue>)>()
+                else {
                     continue;
                 };
                 let key = portal_action_unwire(&action);
@@ -214,7 +251,12 @@ async fn run_portal(
     }
 }
 
-async fn run_fdo(commands: Receiver<Command>, proxy: Proxy<'static>, mut signals: MessageStream, caps: Caps) {
+async fn run_fdo(
+    commands: Receiver<Command>,
+    proxy: Proxy<'static>,
+    mut signals: MessageStream,
+    caps: Caps,
+) {
     enum Event {
         Command(Option<Command>),
         /// One of the server's signals, or the stream's error for a message it couldn't read; None
@@ -234,8 +276,16 @@ async fn run_fdo(commands: Receiver<Command>, proxy: Proxy<'static>, mut signals
                 let actions = actions_for(&post.n, caps);
                 let body = body_for(&post.n.body, caps);
                 let hints = fdo_hints(&post.n, post.desktop_entry.as_deref());
-                let args =
-                    (post.app_name.as_str(), replaces, "", post.n.title.as_str(), body.as_str(), actions, hints, -1i32);
+                let args = (
+                    post.app_name.as_str(),
+                    replaces,
+                    "",
+                    post.n.title.as_str(),
+                    body.as_str(),
+                    actions,
+                    hints,
+                    -1i32,
+                );
                 if let Some(Ok(server)) = timeout(RPC_TIMEOUT, proxy.call::<_, _, u32>("Notify", &args)).await {
                     shown.insert(post.n.id, Shown { server, info: post.n.info, token: None });
                 }

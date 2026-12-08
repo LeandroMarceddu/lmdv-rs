@@ -23,33 +23,19 @@ struct Seen {
 }
 
 fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-    el().size(100.0, 100.0).child(
-        el().key("button").size(40.0, 40.0).on_press_tx(|s: &mut Seen, tx: &mut Tx| s.presses.push(tx.input_time())),
-    )
+    el().size(100.0, 100.0)
+        .child(el().key("button").size(40.0, 40.0).on_press_tx(|s: &mut Seen, tx: &mut Tx| s.presses.push(tx.input_time())))
 }
 
 fn app() -> Runtime<Seen> {
     let mut rt = Runtime::new(Seen::default(), view, (100.0, 100.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, e, tx| {
-        s.keys.push((e.key.clone(), tx.input_time()));
-        true
-    });
+    rt.on_key = Some(|s, e, tx| { s.keys.push((e.key.clone(), tx.input_time())); true });
     rt.frame(0.0);
     rt
 }
 
 fn physical(code: PhysicalKeyCode, key: Key) -> (PhysicalInput, Option<KeyEvent>) {
-    (
-        PhysicalInput::Key {
-            key: code,
-            mods: Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key, mods: Mods::default() }),
-    )
+    (PhysicalInput::Key { key: code, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() }, Some(KeyEvent { key, mods: Mods::default() }))
 }
 
 #[test]
@@ -81,10 +67,7 @@ fn input_that_piles_up_between_frames_keeps_each_event_s_time() {
 #[test]
 fn handlers_no_input_caused_see_no_input_time() {
     let mut rt = app();
-    rt.poll = Some(|s, _, tx| {
-        s.polls.push(tx.input_time());
-        false
-    });
+    rt.poll = Some(|s, _, tx| { s.polls.push(tx.input_time()); false });
     {
         // A frame run while a host dispatches input still polls without its time.
         let _input = scope(Some(crate::time::now()));
@@ -109,15 +92,13 @@ fn window_events_classify_every_live_user_input_kind() {
     };
 
     let device = DeviceId::dummy();
-    let touch = |phase| {
-        WindowEvent::Touch(Touch {
-            device_id: device,
-            phase,
-            location: PhysicalPosition::new(10.0, 20.0),
-            force: None,
-            id: 1,
-        })
-    };
+    let touch = |phase| WindowEvent::Touch(Touch {
+        device_id: device,
+        phase,
+        location: PhysicalPosition::new(10.0, 20.0),
+        force: None,
+        id: 1,
+    });
 
     let stamped = [
         ("touch started", touch(WinitTouchPhase::Started)),
@@ -129,25 +110,12 @@ fn window_events_classify_every_live_user_input_kind() {
         ("hovered file cancelled", WindowEvent::HoveredFileCancelled),
         ("ime commit", WindowEvent::Ime(WinitIme::Commit("hi".into()))),
         ("modifiers changed", WindowEvent::ModifiersChanged(Modifiers::default())),
-        (
-            "mouse input",
-            WindowEvent::MouseInput { device_id: device, state: ElementState::Pressed, button: MouseButton::Left },
-        ),
+        ("mouse input", WindowEvent::MouseInput { device_id: device, state: ElementState::Pressed, button: MouseButton::Left }),
         ("cursor moved", WindowEvent::CursorMoved { device_id: device, position: PhysicalPosition::new(5.0, 5.0) }),
         ("cursor left", WindowEvent::CursorLeft { device_id: device }),
-        (
-            "mouse wheel",
-            WindowEvent::MouseWheel {
-                device_id: device,
-                delta: MouseScrollDelta::LineDelta(0.0, 1.0),
-                phase: WinitTouchPhase::Moved,
-            },
-        ),
+        ("mouse wheel", WindowEvent::MouseWheel { device_id: device, delta: MouseScrollDelta::LineDelta(0.0, 1.0), phase: WinitTouchPhase::Moved }),
         ("pinch gesture", WindowEvent::PinchGesture { device_id: device, delta: 0.1, phase: WinitTouchPhase::Moved }),
-        (
-            "rotation gesture",
-            WindowEvent::RotationGesture { device_id: device, delta: 1.0, phase: WinitTouchPhase::Moved },
-        ),
+        ("rotation gesture", WindowEvent::RotationGesture { device_id: device, delta: 1.0, phase: WinitTouchPhase::Moved }),
         ("double tap gesture", WindowEvent::DoubleTapGesture { device_id: device }),
     ];
     for (label, event) in &stamped {
@@ -255,38 +223,16 @@ fn touch_tap_via_arrived_stamps_input_time_while_headless_stays_none() {
 #[test]
 fn web_dom_input_classification_covers_every_user_input_kind() {
     for kind in [
-        "edit",
-        "preedit",
-        "selection",
-        "secure",
-        "secure_replace",
-        "key",
-        "paste",
-        "a11y_press",
-        "a11y_link",
-        "leave",
-        "wheel_page",
-        "hover",
+        "edit", "preedit", "selection", "ime", "secure", "secure_replace",
+        "key", "paste", "a11y_press", "a11y_link", "a11y_custom", "a11y_value", "leave", "wheel_page", "hover",
+        "file_drag_over", "file_drag_leave", "file_drop",
     ] {
         assert!(is_web_dom_input(kind), "web dom kind {kind:?} must stamp arrival time");
     }
     for kind in [
-        "init",
-        "viewport",
-        "dpr",
-        "motion",
-        "languages",
-        "primary_pointer",
-        "contrast",
-        "focus",
-        "visibility",
-        "sync",
-        "secondary_browser",
-        "a11y_flush",
-        "menu",
-        "scroll",
-        "scroll_x",
-        "touch_hold_confirm",
+        "init", "viewport", "dpr", "motion", "languages", "primary_pointer", "contrast",
+        "focus", "visibility", "sync", "secondary_browser", "a11y_flush",
+        "menu", "scroll", "scroll_x", "touch_hold_confirm",
     ] {
         assert!(!is_web_dom_input(kind), "web dom kind {kind:?} must not stamp arrival time");
     }

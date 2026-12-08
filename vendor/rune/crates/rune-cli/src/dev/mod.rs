@@ -5,6 +5,7 @@ pub mod hot;
 pub mod mirror;
 pub mod proc;
 pub mod restart;
+pub mod state;
 
 use std::path::PathBuf;
 
@@ -15,8 +16,13 @@ use crate::dx::{self, DxStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectedMode {
-    Hot { dx_path: PathBuf, windows_opt_in_notice: bool },
-    Restart { reason: Option<String> },
+    Hot {
+        dx_path: PathBuf,
+        windows_opt_in_notice: bool,
+    },
+    Restart {
+        reason: Option<String>,
+    },
 }
 
 /// Decides whether `rune dev` runs guarded `dx` hot patching or watch-and-restart `cargo run`.
@@ -35,9 +41,10 @@ pub fn select_mode(
                 ));
             }
             match dx_status {
-                DxStatus::Ready { path, .. } => {
-                    Ok(SelectedMode::Hot { dx_path: path.clone(), windows_opt_in_notice: is_windows })
-                }
+                DxStatus::Ready { path, .. } => Ok(SelectedMode::Hot {
+                    dx_path: path.clone(),
+                    windows_opt_in_notice: is_windows,
+                }),
                 DxStatus::WrongVersion { path, version } => Err(CliError::new(format!(
                     "expected dioxus-cli {} for `--mode hot`, found '{}' at {} (the Deno `dx` command is unrelated). Install with: {} (or set RUNE_DX / RUNE_DX_UNPINNED=1 for a custom/newer dx build)",
                     crate::REQUIRED_DX_VERSION,
@@ -68,9 +75,10 @@ pub fn select_mode(
                 });
             }
             match dx_status {
-                DxStatus::Ready { path, .. } => {
-                    Ok(SelectedMode::Hot { dx_path: path.clone(), windows_opt_in_notice: false })
-                }
+                DxStatus::Ready { path, .. } => Ok(SelectedMode::Hot {
+                    dx_path: path.clone(),
+                    windows_opt_in_notice: false,
+                }),
                 DxStatus::WrongVersion { path, version } => Ok(SelectedMode::Restart {
                     reason: Some(format!(
                         "found '{}' at {} instead of dioxus-cli {}; running in watch-and-restart mode (install with: {}, or set RUNE_DX / RUNE_DX_UNPINNED=1)",
@@ -92,14 +100,39 @@ pub fn select_mode(
     }
 }
 
+/// Hot mode hands the app's arguments to `dx`, which can't carry every one (see
+/// [`hot::dx_unsplittable_arg`]). For one it can't, an explicit `--mode hot` stops with why, and
+/// auto mode runs watch-and-restart, which passes arguments to `cargo run` as given.
+fn fit_app_args(selected: SelectedMode, requested: DevMode, app_args: &[String]) -> Result<SelectedMode, CliError> {
+    let SelectedMode::Hot { .. } = selected else { return Ok(selected) };
+    let Some(arg) = hot::dx_unsplittable_arg(app_args) else { return Ok(selected) };
+    let why = format!(
+        "dx {} splits app arguments on whitespace, so {arg:?} can't reach the app as given",
+        crate::REQUIRED_DX_VERSION
+    );
+    if requested == DevMode::Hot {
+        return Err(CliError::new(format!("{why}; run `rune dev --mode restart` to pass it intact")));
+    }
+    Ok(SelectedMode::Restart { reason: Some(format!("{why}; running in watch-and-restart mode")) })
+}
+
 /// Resolves project config and runs `rune dev`.
 pub fn run(args: &DevArgs) -> Result<(), CliError> {
-    let cwd = std::env::current_dir().map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
+    let cwd = std::env::current_dir()
+        .map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
     let cfg: ResolvedDevConfig = resolve_dev_config(args, &cwd)?;
-    let dx_status = if cfg.mode == DevMode::Restart { DxStatus::Missing } else { dx::detect() };
+    let dx_status = if cfg.mode == DevMode::Restart {
+        DxStatus::Missing
+    } else {
+        dx::detect()
+    };
 
-    match select_mode(cfg.mode, cfg!(windows), cfg.meta.has_hot_feature, &dx_status)? {
-        SelectedMode::Hot { dx_path, windows_opt_in_notice } => {
+    let selected = select_mode(cfg.mode, cfg!(windows), cfg.meta.has_hot_feature, &dx_status)?;
+    match fit_app_args(selected, cfg.mode, &cfg.app_args)? {
+        SelectedMode::Hot {
+            dx_path,
+            windows_opt_in_notice,
+        } => {
             if windows_opt_in_notice {
                 eprintln!(
                     "rune dev: --mode hot on Windows is opt-in while stock upstream dx {} has known Windows patching bugs (set RUNE_DX or RUNE_DX_UNPINNED=1 to use a patched/newer dx)",
@@ -116,3 +149,6 @@ pub fn run(args: &DevArgs) -> Result<(), CliError> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

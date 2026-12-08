@@ -5,11 +5,7 @@ extern "C" {
     #[wasm_bindgen(js_name = writeClipboard)]
     pub(crate) fn write_clipboard(text: &str, html: &str, png: &[u8]) -> js_sys::Promise;
     #[wasm_bindgen(js_name = writeClipboardImage)]
-    pub(crate) fn write_clipboard_image(
-        extract: &js_sys::Function,
-        check_outcome: &js_sys::Function,
-        max_bytes: u32,
-    ) -> js_sys::Promise;
+    pub(crate) fn write_clipboard_image(extract: &js_sys::Function, check_outcome: &js_sys::Function, max_bytes: u32) -> js_sys::Promise;
     #[wasm_bindgen(js_name = readClipboard)]
     pub(crate) fn read_clipboard(rich: bool, image: bool, max_image: u32) -> js_sys::Promise;
     #[wasm_bindgen(catch, js_name = openLink)]
@@ -38,11 +34,13 @@ extern "C" {
     pub(super) fn style_inline_canvas(canvas: &web_sys::HtmlCanvasElement, spec_height: f32, fit_height: bool);
     #[wasm_bindgen(js_name = nextIdle)]
     pub(crate) fn next_idle(timeout: u32) -> js_sys::Promise;
-    pub(super) fn viewport(
-        canvas: &web_sys::HtmlCanvasElement,
-        callback: &js_sys::Function,
-        embedded: bool,
-    ) -> js_sys::Function;
+    pub(super) fn viewport(canvas: &web_sys::HtmlCanvasElement, callback: &js_sys::Function, embedded: bool) -> js_sys::Function;
     #[wasm_bindgen(js_name = preferredLanguages)]
     pub(crate) fn preferred_languages() -> js_sys::Array;
+    #[wasm_bindgen(catch, js_name = printPdf)]
+    pub(crate) fn print_pdf(bytes: &[u8], title: &str) -> Result<bool, JsValue>;
+    #[wasm_bindgen(catch, js_name = printHtml)]
+    pub(crate) fn print_html(html: &str) -> Result<bool, JsValue>;
+    #[wasm_bindgen(catch, js_name = printRgbaPages)]
+    pub(crate) fn print_rgba_pages(dims: &js_sys::Uint32Array, buffers: &js_sys::Array, css: &str, title: &str) -> Result<bool, JsValue>;
 }

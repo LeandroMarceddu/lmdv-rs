@@ -19,11 +19,9 @@ pub fn is_id_start(mem: &mut [u8], ptr: i32, len: i32) -> i32 {
 }
 
 pub fn is_id_continue(mem: &mut [u8], ptr: i32, len: i32) -> i32 {
-    char_at(mem, ptr, len).is_some_and(|c| {
-        matches!(c, '\u{200c}' | '\u{200d}')
-            || unicode_ident::is_xid_continue(c)
-            || ID_CONTINUE_ONLY.contains(&(c as u32))
-    }) as i32
+    char_at(mem, ptr, len)
+        .is_some_and(|c| matches!(c, '\u{200c}' | '\u{200d}') || unicode_ident::is_xid_continue(c) || ID_CONTINUE_ONLY.contains(&(c as u32)))
+        as i32
 }
 
 fn char_at(mem: &[u8], ptr: i32, len: i32) -> Option<char> {

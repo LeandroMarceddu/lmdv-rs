@@ -75,27 +75,14 @@ pub(super) const fn uber_bind_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
         multisampled: false,
     };
     [
-        wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: uniform,
-            count: None,
-        },
+        wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: uniform, count: None },
         wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: texture, count: None },
         wgpu::BindGroupLayoutEntry { binding: 2, visibility: wgpu::ShaderStages::FRAGMENT, ty: texture, count: None },
-        wgpu::BindGroupLayoutEntry {
-            binding: 3,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: uniform,
-            count: None,
-        },
+        wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty: uniform, count: None },
     ]
 }
 
-pub(super) fn uber_pipeline_layout<'a>(
-    layouts: &'a [Option<&'a wgpu::BindGroupLayout>; 2],
-    springs: bool,
-) -> wgpu::PipelineLayoutDescriptor<'a> {
+pub(super) fn uber_pipeline_layout<'a>(layouts: &'a [Option<&'a wgpu::BindGroupLayout>; 2], springs: bool) -> wgpu::PipelineLayoutDescriptor<'a> {
     wgpu::PipelineLayoutDescriptor {
         label: None,
         bind_group_layouts: &layouts[..if springs { 2 } else { 1 }],
@@ -137,11 +124,7 @@ pub(super) const fn abi_hash_of(entries: &[wgpu::BindGroupLayoutEntry]) -> u64 {
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
-const fn layout_hash(
-    entries: &[wgpu::BindGroupLayoutEntry],
-    vertex: &wgpu::VertexBufferLayout<'_>,
-    primitive: wgpu::PrimitiveState,
-) -> u64 {
+const fn layout_hash(entries: &[wgpu::BindGroupLayoutEntry], vertex: &wgpu::VertexBufferLayout<'_>, primitive: wgpu::PrimitiveState) -> u64 {
     // The normal uber pipeline has one group and no immediates; the springs pipeline has a
     // second group and never uses the precompiled shaders.
     descriptor_hash(entries, vertex, primitive, 1, 0)
@@ -152,43 +135,24 @@ const fn layout_hash(
 /// knows the layout's hash, so a launch compares nothing. Destructured whole, so a field wgpu
 /// adds doesn't compile until it's hashed too.
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
-const fn descriptor_hash(
-    entries: &[wgpu::BindGroupLayoutEntry],
-    vertex: &wgpu::VertexBufferLayout<'_>,
-    primitive: wgpu::PrimitiveState,
-    groups: usize,
-    immediate_size: u32,
-) -> u64 {
+const fn descriptor_hash(entries: &[wgpu::BindGroupLayoutEntry], vertex: &wgpu::VertexBufferLayout<'_>, primitive: wgpu::PrimitiveState, groups: usize, immediate_size: u32) -> u64 {
     let mut h = Fnv(0xcbf29ce484222325).word(entries.len() as u64);
     let mut i = 0;
     while i < entries.len() {
         let wgpu::BindGroupLayoutEntry { binding, visibility, ty, count } = entries[i];
-        h = h.word(binding as u64).word(visibility.bits() as u64).word(match count {
-            Some(n) => n.get() as u64,
-            None => 0,
-        });
+        h = h.word(binding as u64).word(visibility.bits() as u64).word(match count { Some(n) => n.get() as u64, None => 0 });
         h = match ty {
-            wgpu::BindingType::Buffer { ty, has_dynamic_offset, min_binding_size } => h
-                .word(1)
-                .word(match ty {
-                    wgpu::BufferBindingType::Uniform => 0,
-                    wgpu::BufferBindingType::Storage { read_only } => 1 + read_only as u64,
-                })
-                .word(has_dynamic_offset as u64)
-                .word(match min_binding_size {
-                    Some(n) => n.get(),
-                    None => 0,
-                }),
-            wgpu::BindingType::Texture { sample_type, view_dimension, multisampled } => h
-                .word(2)
+            wgpu::BindingType::Buffer { ty, has_dynamic_offset, min_binding_size } => h.word(1)
+                .word(match ty { wgpu::BufferBindingType::Uniform => 0, wgpu::BufferBindingType::Storage { read_only } => 1 + read_only as u64 })
+                .word(has_dynamic_offset as u64).word(match min_binding_size { Some(n) => n.get(), None => 0 }),
+            wgpu::BindingType::Texture { sample_type, view_dimension, multisampled } => h.word(2)
                 .word(match sample_type {
                     wgpu::TextureSampleType::Float { filterable } => filterable as u64,
                     wgpu::TextureSampleType::Depth => 2,
                     wgpu::TextureSampleType::Sint => 3,
                     wgpu::TextureSampleType::Uint => 4,
                 })
-                .word(view_dimension as u64)
-                .word(multisampled as u64),
+                .word(view_dimension as u64).word(multisampled as u64),
             _ => panic!("audit a new uber binding type before precompiling a shader for it"),
         };
         i += 1;
@@ -201,31 +165,10 @@ const fn descriptor_hash(
         h = h.word(format as u64).word(offset).word(shader_location as u64);
         i += 1;
     }
-    let wgpu::PrimitiveState {
-        topology,
-        strip_index_format,
-        front_face,
-        cull_mode,
-        unclipped_depth,
-        polygon_mode,
-        conservative,
-    } = primitive;
-    h.word(topology as u64)
-        .word(match strip_index_format {
-            Some(f) => 1 + f as u64,
-            None => 0,
-        })
-        .word(front_face as u64)
-        .word(match cull_mode {
-            Some(f) => 1 + f as u64,
-            None => 0,
-        })
-        .word(unclipped_depth as u64)
-        .word(polygon_mode as u64)
-        .word(conservative as u64)
-        .word(groups as u64)
-        .word(immediate_size as u64)
-        .0
+    let wgpu::PrimitiveState { topology, strip_index_format, front_face, cull_mode, unclipped_depth, polygon_mode, conservative } = primitive;
+    h.word(topology as u64).word(match strip_index_format { Some(f) => 1 + f as u64, None => 0 }).word(front_face as u64)
+        .word(match cull_mode { Some(f) => 1 + f as u64, None => 0 }).word(unclipped_depth as u64).word(polygon_mode as u64)
+        .word(conservative as u64).word(groups as u64).word(immediate_size as u64).0
 }
 
 /// FNV-1a, a word at a time, for constants.
@@ -271,9 +214,7 @@ pub(super) fn uber_shader_and_pipeline(
     #[cfg(target_os = "macos")]
     if !refuse_classic
         && metallib_enabled()
-        && let Some((shader, pipeline)) = try_uber_metallib(device, uber_metallib(device), UBER_WGSL_BLAKE3, |shader| {
-            make_pipeline(&super::dxbc::Shaders::one(shader.clone()))
-        })
+        && let Some((shader, pipeline)) = try_uber_metallib(device, uber_metallib(device), UBER_WGSL_BLAKE3, |shader| make_pipeline(&super::dxbc::Shaders::one(shader.clone())))
     {
         METALLIB_LOADS.with(|n| n.set(n.get() + 1));
         return Ok((super::dxbc::Shaders::one(shader), pipeline));
@@ -307,23 +248,16 @@ pub(super) fn thread_loads() -> usize {
 #[cfg(target_os = "macos")]
 fn native(device: &wgpu::Device) -> bool {
     #[cfg(feature = "metal-backend")]
-    {
-        crate::gpu::metal::raw_device(device).is_some()
-    }
+    { crate::gpu::metal::raw_device(device).is_some() }
     #[cfg(not(feature = "metal-backend"))]
-    {
-        let _ = device;
-        false
-    }
+    { let _ = device; false }
 }
 
 /// The library built for `device`'s backend.
 #[cfg(target_os = "macos")]
 fn uber_metallib(device: &wgpu::Device) -> &'static [u8] {
     #[cfg(feature = "metal-backend")]
-    if native(device) {
-        return UBER_NATIVE_METALLIB;
-    }
+    if native(device) { return UBER_NATIVE_METALLIB; }
     #[cfg(not(feature = "metal-backend"))]
     let _ = device;
     UBER_METALLIB
@@ -367,8 +301,14 @@ fn try_uber_metallib<T>(
         device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
             label: Some("uber"),
             entry_points: std::borrow::Cow::Borrowed(&[
-                wgpu::PassthroughShaderEntryPoint { name: std::borrow::Cow::Borrowed("vs"), workgroup_size: (0, 0, 0) },
-                wgpu::PassthroughShaderEntryPoint { name: std::borrow::Cow::Borrowed("fs"), workgroup_size: (0, 0, 0) },
+                wgpu::PassthroughShaderEntryPoint {
+                    name: std::borrow::Cow::Borrowed("vs"),
+                    workgroup_size: (0, 0, 0),
+                },
+                wgpu::PassthroughShaderEntryPoint {
+                    name: std::borrow::Cow::Borrowed("fs"),
+                    workgroup_size: (0, 0, 0),
+                },
             ]),
             metallib: Some(std::borrow::Cow::Borrowed(metallib)),
             ..Default::default()
@@ -419,12 +359,7 @@ fn uber_msl(wgsl_src: &str, attrs: &[wgpu::VertexAttribute], stride: u32) -> (St
 
 /// [`uber_msl`] for another uber variant's bindings (render/variant.rs).
 #[cfg(all(test, target_os = "macos"))]
-fn uber_msl_with(
-    wgsl_src: &str,
-    bind_entries: &[wgpu::BindGroupLayoutEntry],
-    attrs: &[wgpu::VertexAttribute],
-    stride: u32,
-) -> (String, String, u64) {
+fn uber_msl_with(wgsl_src: &str, bind_entries: &[wgpu::BindGroupLayoutEntry], attrs: &[wgpu::VertexAttribute], stride: u32) -> (String, String, u64) {
     use wgpu::naga::{
         self,
         back::{msl, pipeline_constants::process_overrides},
@@ -434,11 +369,14 @@ fn uber_msl_with(
     };
 
     let module = wgsl::parse_str(wgsl_src).expect("parse uber WGSL");
-    let info = Validator::new(ValidationFlags::all(), Capabilities::default())
-        .subgroup_stages(naga::valid::ShaderStages::all())
-        .subgroup_operations(SubgroupOperationSet::all())
-        .validate(&module)
-        .expect("validate uber WGSL");
+    let info = Validator::new(
+        ValidationFlags::all(),
+        Capabilities::default(),
+    )
+    .subgroup_stages(naga::valid::ShaderStages::all())
+    .subgroup_operations(SubgroupOperationSet::all())
+    .validate(&module)
+    .expect("validate uber WGSL");
 
     // Follow HAL's per-stage allocation, using the renderer's actual entries. Fail closed if
     // the shader gains storage/arrays: passthrough cannot provide their sized-binding metadata.
@@ -451,9 +389,7 @@ fn uber_msl_with(
         let mut entries = bind_entries.to_vec();
         entries.sort_by_key(|entry| entry.binding);
         for entry in entries {
-            if !entry.visibility.contains(stage) {
-                continue;
-            }
+            if !entry.visibility.contains(stage) { continue; }
             assert!(entry.count.is_none(), "passthrough binding arrays need an audit");
             let mut target = msl::BindTarget::default();
             match entry.ty {
@@ -469,9 +405,7 @@ fn uber_msl_with(
             }
             result.resources.insert(naga::ResourceBinding { group: 0, binding: entry.binding }, target);
         }
-        if stage == wgpu::ShaderStages::VERTEX {
-            result.sizes_buffer = Some(buffer);
-        }
+        if stage == wgpu::ShaderStages::VERTEX { result.sizes_buffer = Some(buffer); }
         result
     };
     let vs_resources = resources(wgpu::ShaderStages::VERTEX);
@@ -501,7 +435,8 @@ fn uber_msl_with(
                      resources: msl::EntryPointResources,
                      vertex_buffer_mappings: Vec<msl::VertexBufferMapping>| {
         let (ep_module, ep_info) =
-            process_overrides(&module, &info, Some((stage, ep)), &Default::default()).expect("process overrides");
+            process_overrides(&module, &info, Some((stage, ep)), &Default::default())
+                .expect("process overrides");
         let options = msl::Options {
             lang_version: (2, 3),
             inline_samplers: Default::default(),
@@ -532,9 +467,13 @@ fn uber_msl_with(
             binding_array_length_map: Default::default(),
         };
         let (msl, translation_info) =
-            msl::write_string(&ep_module, &ep_info, &options, &pipeline_options).expect("translate uber WGSL to MSL");
+            msl::write_string(&ep_module, &ep_info, &options, &pipeline_options)
+                .expect("translate uber WGSL to MSL");
+        let Some(entry_point) = translation_info.entry_point_names.first() else {
+            panic!("translate uber WGSL to MSL: no entry point named");
+        };
         assert_eq!(
-            translation_info.entry_point_names[0].as_deref(),
+            entry_point.as_deref(),
             Ok(ep),
             "MSL entry point name must match WGSL entry point"
         );

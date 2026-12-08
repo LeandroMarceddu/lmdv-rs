@@ -11,8 +11,12 @@ pub(in crate::window) mod configure;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) mod corners;
 pub(crate) mod damage;
+#[cfg(any(test, target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android"))))]
+pub(crate) mod frame_cap;
 #[cfg(all(not(target_arch = "wasm32"), any(test, target_os = "macos")))]
 pub(in crate::window) mod hidden_drawable;
+#[cfg(all(not(target_arch = "wasm32"), any(test, target_os = "macos")))]
+pub(in crate::window) mod launch_display;
 #[cfg(target_os = "macos")]
 pub(in crate::window) mod launch_drawables;
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,44 +30,66 @@ pub(in crate::window) mod presented;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) mod redraw;
 #[cfg(not(target_arch = "wasm32"))]
+pub(in crate::window) mod retries;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::window) mod setup;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::window) mod usage;
+#[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) mod win;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use backoff::{Backoff, BackoffEffect, BackoffEvent};
-#[cfg(target_arch = "wasm32")]
-pub(crate) use configure::configure_then;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use configure::{ConfigureError, configure, configure_checked};
+pub(crate) use configure::{ConfigureError, configure, configure_checked, generation as surface_generation};
 #[cfg(test)]
 pub(crate) use configure::{ConfigureErrorKind, classify_scope_error};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use configure::configure_then;
 #[cfg(target_os = "macos")]
 pub(crate) use hidden_drawable::{HiddenDrawable, HiddenDrawableEffect, HiddenDrawableEvent};
 #[cfg(target_os = "macos")]
+pub(crate) use launch_display::{
+    LaunchDisplay, LaunchDisplayEffect, LaunchDisplayEvent, should_attach_launch_hook,
+    should_detach_temporary_hook,
+};
+#[cfg(target_os = "macos")]
 pub(crate) use launch_drawables::LaunchDrawables;
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::window) use loop_frame::LoopFrame;
+pub(in crate::window) use loop_frame::{LoopFrame, LoopGate};
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) use native::Native;
-#[cfg(test)]
-pub(crate) use pacing::{
-    HIDDEN_REFRESH, OCCLUDED_MAX, OCCLUDED_RETRY, TIMEOUT_RETRY, TIMER_FRAME_STALL, timer_deadline, timer_wants_frame,
-    wall_wake_deadline,
-};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pacing::{
-    HiddenPace, TimerFrame, acquire, acquire_checked, poll_timer_deadline_core, timer_deadline_core,
-    timer_wants_frame_core,
+    HiddenPace, TimerFrame, acquire, acquire_checked, poll_timer_deadline_core,
+    timer_deadline_core, timer_wants_frame_core,
 };
 pub(crate) use pacing::{Missed, TIMER_FRAME};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use pacing::{motion_wake_wall_core, poll_wake_wall_core};
+#[cfg(test)]
+pub(crate) use pacing::{
+    HIDDEN_REFRESH, OCCLUDED_MAX, OCCLUDED_RETRY, TIMEOUT_RETRY, TIMER_FRAME_STALL, timer_deadline,
+    timer_wants_frame, wall_wake_deadline,
+};
 pub(crate) use presented::Presented;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use setup::{SurfaceParams, alpha_pass, build_renderer, configure_surface};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use usage::initial_surface_usage;
+#[cfg(target_vendor = "apple")]
+pub(crate) use usage::{
+    MetalCopySrc, frame_needs_drawable_copy_src, sync_metal_copy_src_before_acquire,
+    upgrade_metal_copy_src,
+};
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use usage::COPY_SRC_IDLE_FRAMES;
 #[cfg(test)]
 pub(in crate::window) use presented::composing;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::window) use redraw::{Redraw, RedrawEffect, RedrawEvent};
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::window) use win::{SURFACE_TRIES, SurfaceRetries, SurfaceStep, Win};
+pub(in crate::window) use win::{SurfaceRetries, SurfaceStep, SURFACE_TRIES, Win};
 
 #[cfg(test)]
 #[path = "surface/backoff_tests.rs"]
@@ -89,7 +115,11 @@ pub(crate) const FRAME_LATENCY: u32 = if cfg!(target_os = "windows") { 1 } else 
 /// drawables and `2` = 3 drawables); Windows, Linux, and the web ignore it and keep
 /// `default_latency`.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const fn effective_frame_latency(requested: Option<u32>, is_macos: bool, default_latency: u32) -> u32 {
+pub(crate) const fn effective_frame_latency(
+    requested: Option<u32>,
+    is_macos: bool,
+    default_latency: u32,
+) -> u32 {
     if !is_macos {
         return default_latency;
     }
@@ -117,7 +147,7 @@ pub(in crate::window) const CPU_MAX_SURFACE_DIM: u32 = 16_384;
 /// The largest 2D surface side the active GPU accepts, or `CPU_MAX_SURFACE_DIM` while no GPU is
 /// attached yet.
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::window) fn max_surface_dim(gpu: Option<&Gpu>) -> u32 {
+pub(crate) fn max_surface_dim(gpu: Option<&Gpu>) -> u32 {
     gpu.map_or(CPU_MAX_SURFACE_DIM, |gpu| gpu.device.limits().max_texture_dimension_2d.max(1))
 }
 
@@ -129,7 +159,7 @@ pub(in crate::window) fn max_surface_dim(gpu: Option<&Gpu>) -> u32 {
 /// surface, viewport and CPU buffer keep the previous size until a valid resize arrives; when
 /// creating a surface (`None`), each edge is clamped to `1..=max_dim`.
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::window) fn drawable_size(current: Option<(u32, u32)>, reported: (u32, u32), max_dim: u32) -> (u32, u32) {
+pub(crate) fn drawable_size(current: Option<(u32, u32)>, reported: (u32, u32), max_dim: u32) -> (u32, u32) {
     let max_dim = max_dim.max(1);
     if reported.0 > 0 && reported.1 > 0 && reported.0 <= max_dim && reported.1 <= max_dim {
         return reported;
@@ -140,22 +170,88 @@ pub(in crate::window) fn drawable_size(current: Option<(u32, u32)>, reported: (u
     }
 }
 
-/// Picks the swap-chain presentation mode from the surface's advertised `modes`.
-///
-/// Surfaces that already pace every commit on Wayland's `wl_surface.frame` callback
-/// (`frame_callback_paced == true`) prefer [`wgpu::PresentMode::Mailbox`] when offered: Wayland
-/// compositors latch buffers atomically and never tear, and `Mailbox` stops the Vulkan WSI driver
-/// from adding a `wp_fifo_v1` FIFO barrier on top of the frame callback (which can stall commits
-/// mid-animation until unrelated compositor activity on compositors such as Mutter). Surfaces
-/// without frame-callback pacing, or drivers that do not advertise `Mailbox`, keep
-/// [`wgpu::PresentMode::AutoVsync`].
+/// Whether the current target is a desktop platform that honours `vsync(false)`
+/// ([`wgpu::PresentMode::AutoNoVsync`]): macOS, Windows, and desktop Unix (Linux/BSD). Mobile
+/// platforms (iOS, Android) and the web ignore it.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn present_mode(modes: &[wgpu::PresentMode], frame_callback_paced: bool) -> wgpu::PresentMode {
-    if frame_callback_paced && modes.contains(&wgpu::PresentMode::Mailbox) {
+pub(crate) const ALLOW_NO_VSYNC: bool = cfg!(any(
+    target_os = "macos",
+    target_os = "windows",
+    all(unix, not(target_os = "ios"), not(target_os = "android")),
+));
+
+/// What paces a non-display-link surface's frames for [`crate::SurfaceStats`].
+///
+/// An idle surface always reports [`crate::Pacing::Idle`] (it draws nothing). A moving surface
+/// configured with [`wgpu::PresentMode::AutoNoVsync`] or [`wgpu::PresentMode::Immediate`] reports
+/// [`crate::Pacing::Unpaced`] instead of [`crate::Pacing::Vsync`].
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) const fn pacing_for_present_mode(
+    moving: bool,
+    present_mode: wgpu::PresentMode,
+) -> crate::Pacing {
+    if !moving {
+        crate::Pacing::Idle
+    } else if matches!(present_mode, wgpu::PresentMode::AutoNoVsync | wgpu::PresentMode::Immediate) {
+        crate::Pacing::Unpaced
+    } else {
+        crate::Pacing::Vsync
+    }
+}
+
+/// Picks the swap-chain presentation mode from the surface's advertised `modes`, honouring an
+/// opt-in `vsync == false` request (`App::vsync(false)`) where `allow_no_vsync` is true (every
+/// desktop platform: macOS, Windows, and desktop Unix/Linux).
+///
+/// When `!vsync && allow_no_vsync`, selects [`wgpu::PresentMode::AutoNoVsync`], which `wgpu`
+/// resolves against `modes` in `Immediate -> Mailbox -> Fifo` order (and disables
+/// `CAMetalLayer.displaySyncEnabled` on both Rune's native Metal backend and `wgpu-hal`'s Metal
+/// backend). On mobile platforms (iOS, Android) or when `vsync` is true, keeps the default policy:
+/// surfaces that pace every commit on Wayland's `wl_surface.frame` callback
+/// (`frame_callback_paced == true`) prefer [`wgpu::PresentMode::Mailbox`] when offered (so the
+/// Vulkan WSI driver does not stack a `wp_fifo_v1` FIFO barrier on top of the frame callback),
+/// and all others keep [`wgpu::PresentMode::AutoVsync`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn present_mode_with(
+    modes: &[wgpu::PresentMode],
+    frame_callback_paced: bool,
+    vsync: bool,
+    allow_no_vsync: bool,
+) -> wgpu::PresentMode {
+    if !vsync && allow_no_vsync {
+        wgpu::PresentMode::AutoNoVsync
+    } else if frame_callback_paced && modes.contains(&wgpu::PresentMode::Mailbox) {
         wgpu::PresentMode::Mailbox
     } else {
         wgpu::PresentMode::AutoVsync
     }
+}
+
+/// Picks the default (vsync-enabled) swap-chain presentation mode from the surface's advertised
+/// `modes`: [`wgpu::PresentMode::Mailbox`] on Wayland frame-callback-paced surfaces when offered,
+/// otherwise [`wgpu::PresentMode::AutoVsync`].
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn present_mode(
+    modes: &[wgpu::PresentMode],
+    frame_callback_paced: bool,
+) -> wgpu::PresentMode {
+    present_mode_with(modes, frame_callback_paced, true, ALLOW_NO_VSYNC)
+}
+
+/// Whether `present_mode` maintains a display-synced FIFO presentation queue that should feed
+/// macOS `PresentDrain` lag recovery.
+///
+/// [`present_mode_with`] stores [`wgpu::PresentMode::AutoVsync`] in `wgpu::SurfaceConfiguration`
+/// by default; `wgpu` resolves `AutoVsync` to `Fifo` only inside `Surface::configure` (Metal
+/// advertises `Fifo` and `Immediate`), while `config.present_mode` keeps `AutoVsync`. Both `Fifo`
+/// and `AutoVsync` therefore accumulate a `CAMetalLayer` FIFO backlog after a slow frame, whereas
+/// `Immediate`, `AutoNoVsync`, `Mailbox`, and `FifoRelaxed` stay excluded.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+pub(crate) const fn present_mode_tracks_fifo_drain(present_mode: wgpu::PresentMode) -> bool {
+    matches!(present_mode, wgpu::PresentMode::Fifo | wgpu::PresentMode::AutoVsync)
 }
 
 /// Whether `config` is an active wide-color extended-range linear sRGB surface
@@ -166,29 +262,39 @@ pub(crate) const fn is_wide_color_config(config: &wgpu::SurfaceConfiguration) ->
         && matches!(config.color_space, wgpu::SurfaceColorSpace::ExtendedSrgbLinear)
 }
 
+/// Whether `caps` advertises an opt-in wide-color extended-range linear sRGB surface
+/// (`Rgba16Float` listed in `caps.formats` with `SurfaceColorSpaces::EXTENDED_SRGB_LINEAR`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn supports_wide_color(caps: &wgpu::SurfaceCapabilities) -> bool {
+    caps.formats.contains(&wgpu::TextureFormat::Rgba16Float)
+        && caps.format_capabilities.iter().any(|fc| {
+            fc.format == wgpu::TextureFormat::Rgba16Float
+                && fc.color_spaces.contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR)
+        })
+}
+
 /// Selects the surface `(format, view_formats, color_space)` from `caps` for `srgb_blend` and
 /// optional `wide_color`.
 ///
-/// When `wide_color && allow_wide_color` and `caps` advertises `EXTENDED_SRGB_LINEAR` on
-/// `Rgba16Float` (macOS Metal / wgpu-hal Metal), chooses `Rgba16Float` with
-/// `SurfaceColorSpace::ExtendedSrgbLinear` so out-of-sRGB-gamut Display P3 colours render in
-/// linear light without clamping. Otherwise keeps the standard 8-bit sRGB / non-sRGB choice.
+/// When `wide_color` is true and `caps` advertises `EXTENDED_SRGB_LINEAR` on `Rgba16Float`
+/// (macOS/iOS Metal, Windows DX12 scRGB, or Vulkan drivers advertising
+/// `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT` such as Wayland `wp_color_management_v1`), chooses
+/// `Rgba16Float` with `SurfaceColorSpace::ExtendedSrgbLinear` so out-of-sRGB-gamut Display P3
+/// colours render in linear light without clamping. Otherwise falls back to the standard 8-bit
+/// sRGB / non-sRGB choice (`SurfaceColorSpace::Auto`).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn select_surface_format(
     caps: &wgpu::SurfaceCapabilities,
     srgb_blend: bool,
     wide_color: bool,
-    allow_wide_color: bool,
 ) -> Option<(wgpu::TextureFormat, Vec<wgpu::TextureFormat>, wgpu::SurfaceColorSpace)> {
     let first = *caps.formats.first()?;
-    if wide_color && allow_wide_color {
-        let supports_wide = caps.format_capabilities.iter().any(|fc| {
-            fc.format == wgpu::TextureFormat::Rgba16Float
-                && fc.color_spaces.contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR)
-        });
-        if supports_wide {
-            return Some((wgpu::TextureFormat::Rgba16Float, Vec::new(), wgpu::SurfaceColorSpace::ExtendedSrgbLinear));
-        }
+    if wide_color && supports_wide_color(caps) {
+        return Some((
+            wgpu::TextureFormat::Rgba16Float,
+            Vec::new(),
+            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+        ));
     }
     let srgb = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(first);
     if srgb_blend {
@@ -216,12 +322,18 @@ pub(crate) fn surface_config(
     srgb_blend: bool,
     frame_callback_paced: bool,
 ) -> Option<(wgpu::SurfaceConfiguration, Option<wgpu::CompositeAlphaMode>)> {
-    surface_config_with(surface, adapter, size, srgb_blend, frame_callback_paced, false)
+    surface_config_with(surface, adapter, size, srgb_blend, frame_callback_paced, false, true)
 }
 
-/// [`surface_config`] with opt-in wide-color (`App::wide_color`): on macOS, selects
-/// `Rgba16Float` with `SurfaceColorSpace::ExtendedSrgbLinear` when advertised; otherwise falls
-/// back to standard sRGB without changing defaults.
+/// [`surface_config`] with opt-in wide-color (`App::wide_color`) and vsync opt-out
+/// (`App::vsync`): `wide_color` selects `Rgba16Float` with
+/// `SurfaceColorSpace::ExtendedSrgbLinear` whenever the surface's capabilities advertise it
+/// (macOS/iOS Metal, Windows DX12 scRGB, and Vulkan surfaces exposing
+/// `VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT`), falling back to standard 8-bit SDR sRGB when
+/// unsupported; on every desktop platform (macOS, Windows, and desktop Unix/Linux),
+/// `vsync == false` selects `PresentMode::AutoNoVsync` (resolving `Immediate -> Mailbox -> Fifo`
+/// per surface capabilities, and disabling `CAMetalLayer.displaySyncEnabled` on macOS). Mobile
+/// platforms and the web keep default vsync pacing.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn surface_config_with(
     surface: &wgpu::Surface,
@@ -230,6 +342,7 @@ pub(crate) fn surface_config_with(
     srgb_blend: bool,
     frame_callback_paced: bool,
     wide_color: bool,
+    vsync: bool,
 ) -> Option<(wgpu::SurfaceConfiguration, Option<wgpu::CompositeAlphaMode>)> {
     let (width, height) = drawable_size(None, (width, height), adapter.limits().max_texture_dimension_2d);
     // The surface is asked what it can do once. A Vulkan driver answers each part of that with a
@@ -240,7 +353,7 @@ pub(crate) fn surface_config_with(
     // `get_default_config`'s answer.
     let caps = surface.get_capabilities(adapter);
     let (format, view_formats, color_space) =
-        select_surface_format(&caps, srgb_blend, wide_color, cfg!(target_os = "macos"))?;
+        select_surface_format(&caps, srgb_blend, wide_color)?;
     let mut config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
@@ -252,16 +365,23 @@ pub(crate) fn surface_config_with(
         alpha_mode: wgpu::CompositeAlphaMode::Auto,
         view_formats,
     };
-    // Backdrop copies read the drawable mid-frame (`ActivePass::split`: backdrop blur, effect
-    // backdrops, rune-fx blend modes). On Metal it costs `framebufferOnly`, but without it they
-    // quietly fall back.
-    config.usage |= caps.usages & wgpu::TextureUsages::COPY_SRC;
-    // A frame that redrew part of itself is copied in whole from the one the renderer keeps
-    // (`render::damaged`).
-    config.usage |= caps.usages & wgpu::TextureUsages::COPY_DST;
-    config.present_mode = present_mode(&caps.present_modes, frame_callback_paced);
+    // On Metal, omit dead `COPY_DST` (retained damage restores through the fullscreen `Blit`
+    // pipeline on Metal, #4136) and defer `COPY_SRC` so `CAMetalLayer.framebufferOnly` starts
+    // `true` (preserving Apple Silicon AFBC compression, #4388). Hosts lazily upgrade `COPY_SRC`
+    // only when a frame needs backdrop sampling (`ActivePass::split`) or staged frame capture.
+    // Other backends keep eager `COPY_SRC | COPY_DST` as advertised by `caps.usages`.
+    config.usage = initial_surface_usage(caps.usages, adapter.get_info().backend);
+    config.present_mode = present_mode_with(&caps.present_modes, frame_callback_paced, vsync, ALLOW_NO_VSYNC);
     config.desired_maximum_frame_latency = FRAME_LATENCY;
     Some((config, crate::render::translucency::mode_of(&caps, adapter)))
+}
+
+/// The format Rune renders into on a surface configured as `format`: its non-sRGB view when the
+/// window blends in sRGB space (`srgb_blend`), so blending happens on gamma-encoded values, else
+/// the surface's own format, which encodes linear results.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn blend_target(format: wgpu::TextureFormat, srgb_blend: bool) -> wgpu::TextureFormat {
+    if srgb_blend { format.remove_srgb_suffix() } else { format }
 }
 
 /// Follows a blend switch (`Tx::set_srgb_blend`) on a configured surface: reconfigures it for
@@ -269,14 +389,10 @@ pub(crate) fn surface_config_with(
 /// and rebuilds the `alpha` pass (when there is one) for the new format. Returns false when the
 /// surface can't be configured.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn reblend_core(
-    surface: &wgpu::Surface,
-    gpu: &Gpu,
-    config: &mut wgpu::SurfaceConfiguration,
-    renderer: &mut Renderer,
-    alpha: &mut Option<crate::render::surface_alpha::AlphaSurface>,
-    rt: &mut RuntimeCore,
-) -> bool {
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reblend_core(surface: &wgpu::Surface, gpu: &Gpu, config: &mut wgpu::SurfaceConfiguration,
+    renderer: &mut Renderer, alpha: &mut Option<crate::render::surface_alpha::AlphaSurface>, rt: &mut RuntimeCore,
+    meter: Option<&mut crate::frame::surface_stats::SurfaceMeter>) -> bool {
     // Wide-color `Rgba16Float` + `ExtendedSrgbLinear` surfaces always blend in linear light so
     // out-of-sRGB-gamut channels (negative or > 1.0) are preserved without sRGB clamping.
     if is_wide_color_config(config) {
@@ -291,40 +407,63 @@ pub(crate) fn reblend_core(
         (config.width, config.height),
         srgb,
         config.present_mode == wgpu::PresentMode::Mailbox,
-    ) else {
-        return false;
-    };
+    ) else { return false };
     if (config.format, &config.view_formats) != (next.format, &next.view_formats) {
         (config.format, config.view_formats) = (next.format, next.view_formats);
         if let Err(error) = configure(surface, gpu, config) {
             eprintln!("rune: could not reconfigure a surface for a blend switch: {error}");
             return false;
         }
+        if let Some(meter) = meter {
+            meter.configured();
+        }
     }
-    let target = if srgb { config.format.remove_srgb_suffix() } else { config.format };
+    let old_layer_fmt = renderer.layer_format();
+    let target = blend_target(config.format, srgb);
     if let Err(error) = renderer.try_set_format(&gpu.device, target) {
         eprintln!("rune: could not rebuild the renderer pipeline for a blend switch: {error}");
         return false;
     }
     renderer.set_srgb_blend(rt.srgb_blend());
+    if renderer.layer_format() != old_layer_fmt && !rt.text.atlas.resident_caches.is_empty() {
+        rt.text.atlas.resident_caches.clear();
+        rt.invalidate();
+    }
     renderer.attach_text(&mut rt.text.atlas);
     if alpha.is_some() {
-        *alpha =
-            Some(crate::render::surface_alpha::AlphaSurface::new(&gpu.device, target, (config.width, config.height)));
+        *alpha = Some(crate::render::surface_alpha::AlphaSurface::new(&gpu.device, target, (config.width, config.height)));
     }
     true
 }
 
 /// Switches `renderer` to `target` when its format changed, keeping its atlases, layer targets
 /// and extra pipelines, and sets its blend mode to `rt`'s.
-pub(crate) fn rebuild_renderer_core(
-    device: &wgpu::Device,
-    renderer: &mut Renderer,
-    target: wgpu::TextureFormat,
-    rt: &mut RuntimeCore,
-) {
+pub(crate) fn rebuild_renderer_core(device: &wgpu::Device, renderer: &mut Renderer, target: wgpu::TextureFormat, rt: &mut RuntimeCore) {
+    let old_layer_fmt = renderer.layer_format();
     renderer.set_format(device, target);
     renderer.set_srgb_blend(rt.srgb_blend());
+    if renderer.layer_format() != old_layer_fmt && !rt.text.atlas.resident_caches.is_empty() {
+        rt.text.atlas.resident_caches.clear();
+        rt.invalidate();
+    }
     // Before the first frame, so its glyph masks go to the GPU fill when the renderer has one.
     renderer.attach_text(&mut rt.text.atlas);
+}
+
+/// A renderer that drew a hand-over frame went without taking the window (a failed CPU-to-GPU
+/// hand-over), and the CPU draws on. Its first frame took the atlases' dirty rows, so the next
+/// try's renderer, whose textures start empty, gets every placed row and image again; the text
+/// system queues masks for the CPU fill again, and any mask the GPU filled (its CPU copy holds
+/// zeros) goes back in the CPU's queue.
+#[cfg_attr(not(any(test, target_os = "windows", target_os = "linux", target_arch = "wasm32")), allow(dead_code))]
+pub(crate) fn cpu_takes_atlases_back(rt: &mut RuntimeCore) {
+    let atlas = &mut rt.text.atlas;
+    crate::render::cpu_boot::attach_text(atlas);
+    let had_caches = !atlas.resident_caches.is_empty();
+    atlas.refill_gpu_masks();
+    atlas.invalidate();
+    rt.images.invalidate();
+    if had_caches {
+        rt.invalidate();
+    }
 }

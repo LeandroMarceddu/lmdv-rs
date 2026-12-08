@@ -32,18 +32,8 @@ impl FillParams {
             FillStyle::LiquidMetal(p) => {
                 i.c0 = p.tint.v4();
                 i.c1 = p.light.v4();
-                i.p0 = [
-                    fin(p.flow, 0.0).max(0.0),
-                    fin(p.scale, 100.0).max(1.0),
-                    fin(p.speed, 0.0),
-                    fin(p.bevel, 0.0).max(0.0),
-                ];
-                i.p1 = [
-                    fin(p.dome, 0.0),
-                    fin(p.angle, 0.0),
-                    fin(p.iridescence, 0.0).max(0.0),
-                    fin(p.contrast, 1.0).max(0.1),
-                ];
+                i.p0 = [fin(p.flow, 0.0).max(0.0), fin(p.scale, 100.0).max(1.0), fin(p.speed, 0.0), fin(p.bevel, 0.0).max(0.0)];
+                i.p1 = [fin(p.dome, 0.0), fin(p.angle, 0.0), fin(p.iridescence, 0.0).max(0.0), fin(p.contrast, 1.0).max(0.1)];
                 i.p2 = [(p.anchor == FillAnchor::Element) as u32 as f32, 0.0, 0.0, 0.0];
             }
             FillStyle::MeshGradient(p) => {
@@ -98,12 +88,7 @@ impl FillParams {
             }
             FillStyle::Plastic(p) => {
                 i.c0 = p.color.v4();
-                i.p0 = [
-                    fin(p.roughness, 0.15).clamp(0.0, 1.0),
-                    fin(p.dome, 0.0),
-                    fin(p.bevel, 0.0).max(0.0),
-                    fin(p.angle, 0.0),
-                ];
+                i.p0 = [fin(p.roughness, 0.15).clamp(0.0, 1.0), fin(p.dome, 0.0), fin(p.bevel, 0.0).max(0.0), fin(p.angle, 0.0)];
             }
         }
         Some(r.inflate(1.0))

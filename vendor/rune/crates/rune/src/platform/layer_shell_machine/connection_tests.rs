@@ -60,9 +60,7 @@ fn watch_loop_wakes_on_prequeued_and_read_events_releases_guard_before_wait_and_
     impl Driver for FakeDriver {
         type Guard = Guard;
 
-        fn stopped(&self) -> bool {
-            self.stopped
-        }
+        fn stopped(&self) -> bool { self.stopped }
 
         fn prepare_read(&mut self) -> Option<Guard> {
             assert_eq!(self.live_guards.get(), 0, "must not nest read guards");
@@ -180,7 +178,10 @@ fn watch_loop_wakes_on_prequeued_and_read_events_releases_guard_before_wait_and_
     assert_eq!(hangup.steps.len(), 1);
     assert_eq!(hangup.live_guards.get(), 0);
 
-    let mut inner_err = FakeDriver::new([Step::PreQueued(Dispatch::Error), Step::PreQueued(Dispatch::Events(1))]);
+    let mut inner_err = FakeDriver::new([
+        Step::PreQueued(Dispatch::Error),
+        Step::PreQueued(Dispatch::Events(1)),
+    ]);
     run(&mut inner_err);
     assert_eq!(inner_err.inner_dispatches, 1);
     assert_eq!(inner_err.wakes, 0);

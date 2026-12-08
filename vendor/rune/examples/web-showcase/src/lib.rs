@@ -41,24 +41,14 @@ fn switch(s: &State) -> El {
     let t = tok::theme(true);
     let (w, h, k) = (44.0, 26.0, 22.0);
     let inset = (h - k) / 2.0;
-    el().key("switch")
-        .role("switch")
-        .label("Lights")
-        .checked(s.on)
-        .focusable(true)
-        .size(w, h)
-        .radius(h / 2.0)
+    el().key("switch").role("switch").label("Lights").checked(s.on).focusable(true)
+        .size(w, h).radius(h / 2.0)
         .fill(if s.on { ink() } else { t.control_off })
         .motion(SPRINGS[s.spring].1)
         .on_press(|s: &mut State| s.on = !s.on)
-        .child(
-            el().key("knob")
-                .size(k, k)
-                .radius(k / 2.0)
-                .fill(t.knob)
-                .absolute(if s.on { w - k - inset } else { inset }, inset)
-                .shadow(1.0, 3.0, t.knob_shadow),
-        )
+        .child(el().key("knob").size(k, k).radius(k / 2.0).fill(t.knob)
+            .absolute(if s.on { w - k - inset } else { inset }, inset)
+            .shadow(1.0, 3.0, t.knob_shadow))
 }
 
 fn picker(s: &State, seg: f32) -> El {
@@ -68,33 +58,18 @@ fn picker(s: &State, seg: f32) -> El {
     for (i, (name, _)) in SPRINGS.into_iter().enumerate() {
         let selected = i == s.spring;
         segs = segs.child(
-            el().key(name)
-                .role("segment")
-                .label(name)
-                .checked(selected)
-                .focusable(true)
-                .size(seg, h - 2.0 * pad)
-                .center()
+            el().key(name).role("segment").label(name).checked(selected).focusable(true)
+                .size(seg, h - 2.0 * pad).center()
                 .on_press(move |s: &mut State| s.spring = i)
-                .child(text(name).font(TextStyle::new(13.0, 500.0)).color(if selected {
-                    t.text
-                } else {
-                    t.text_secondary
-                })),
+                .child(text(name).font(TextStyle::new(13.0, 500.0))
+                    .color(if selected { t.text } else { t.text_secondary })),
         );
     }
-    el().key("picker")
-        .size(seg * 3.0 + 2.0 * pad, h)
-        .radius(h / 2.0)
-        .fill(t.control_track)
-        .child(
-            el().key("thumb")
-                .size(seg, h - 2.0 * pad)
-                .radius((h - 2.0 * pad) / 2.0)
-                .absolute(pad + seg * s.spring as f32, pad)
-                .fill(oklcha(1.0, 0.0, 0.0, 0.12))
-                .motion(SPRINGS[s.spring].1),
-        )
+    el().key("picker").size(seg * 3.0 + 2.0 * pad, h).radius(h / 2.0).fill(t.control_track)
+        .child(el().key("thumb").size(seg, h - 2.0 * pad).radius((h - 2.0 * pad) / 2.0)
+            .absolute(pad + seg * s.spring as f32, pad)
+            .fill(oklcha(1.0, 0.0, 0.0, 0.12))
+            .motion(SPRINGS[s.spring].1))
         .child(segs.absolute(pad, pad))
 }
 
@@ -105,18 +80,10 @@ fn track(s: &State, track_w: f32) -> El {
     let mut stops = row().key("stops").w(travel).h(PUCK).absolute(PUCK / 2.0, 0.0);
     for i in 0..STOPS {
         let x = travel * i as f32 / (STOPS - 1) as f32;
-        stops = stops.child(
-            el().key(format!("stop-{i}"))
-                .size(4.0, 4.0)
-                .radius(2.0)
-                .fill(oklcha(1.0, 0.0, 0.0, 0.22))
-                .absolute(x - 2.0, PUCK / 2.0 - 2.0),
-        );
+        stops = stops.child(el().key(format!("stop-{i}")).size(4.0, 4.0).radius(2.0)
+            .fill(oklcha(1.0, 0.0, 0.0, 0.22)).absolute(x - 2.0, PUCK / 2.0 - 2.0));
     }
-    el().key("track")
-        .role("slider")
-        .label("Puck")
-        .range_value(f64::from(s.at), 0.0, 1.0)
+    el().key("track").role("slider").label("Puck").range_value(f64::from(s.at), 0.0, 1.0)
         .a11y_value(format!("{}%", (s.at * 100.0).round()))
         .range_step(1.0 / (STOPS - 1) as f64)
         .on_step(|s: &mut State, steps, _| s.at = snap(s.at + steps as f32 / (STOPS - 1) as f32).clamp(0.0, 1.0))
@@ -142,40 +109,19 @@ fn track(s: &State, track_w: f32) -> El {
                 s.at = if d.cancelled() { d.data } else { snap(s.at) };
             }
         })
-        .child(
-            el().key("rail")
-                .size(travel, 2.0)
-                .radius(1.0)
-                .fill(t.control_off)
-                .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0)
-                .a11y_hidden(),
-        )
-        .child(
-            el().key("lit")
-                .size(travel * s.at, 2.0)
-                .radius(1.0)
-                .fill(ink())
-                .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0)
-                .a11y_hidden(),
-        )
+        .child(el().key("rail").size(travel, 2.0).radius(1.0).fill(t.control_off)
+            .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0).a11y_hidden())
+        .child(el().key("lit").size(travel * s.at, 2.0).radius(1.0).fill(ink())
+            .absolute(PUCK / 2.0, PUCK / 2.0 - 1.0).a11y_hidden())
         .child(stops.a11y_hidden())
-        .child(
-            el().key("puck")
-                .size(PUCK, PUCK)
-                .radius(PUCK / 2.0)
-                .fill(t.knob)
-                .absolute(travel * s.at, 0.0)
-                .shadow(2.0, 8.0, oklcha(0.0, 0.0, 0.0, 0.5))
-                .a11y_hidden(),
-        )
+        .child(el().key("puck").size(PUCK, PUCK).radius(PUCK / 2.0).fill(t.knob)
+            .absolute(travel * s.at, 0.0)
+            .shadow(2.0, 8.0, oklcha(0.0, 0.0, 0.0, 0.5)).a11y_hidden())
 }
 
 fn line(label: &str, control: El) -> El {
     let t = tok::theme(true);
-    row()
-        .w_full()
-        .h(36.0)
-        .center_y()
+    row().w_full().h(36.0).center_y()
         .child(text(label.to_string()).font(TextStyle::new(14.0, 400.0)).color(t.text_secondary).grow(1.0))
         .child(control)
 }
@@ -187,12 +133,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let pad = if card_w < CARD_W { 20.0 } else { 32.0 };
     let inner = card_w - 2.0 * pad;
     let seg = ((inner - 76.0) / 3.0).min(88.0);
-    let card = col()
-        .key("card")
-        .w(card_w)
-        .padding(pad)
-        .gap(16.0)
-        .radius(20.0)
+    let card = col().key("card").w(card_w).padding(pad).gap(16.0).radius(20.0)
         .fill(oklch(0.17, 0.006, 265.0))
         .border(1.0, oklcha(1.0, 0.0, 0.0, 0.08))
         .child(line("Lights", switch(s)))

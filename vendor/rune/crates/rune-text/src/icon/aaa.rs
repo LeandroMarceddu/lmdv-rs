@@ -21,13 +21,13 @@ use blit::{blit_trapezoid_row, fixed_to_alpha};
 use edge::{ACCURACY, Edge, Fixed, MAX, ONE, build_edges, ceil_to_fixed, ceil_to_int, floor_to_int};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Rule {
+pub(crate) enum Rule {
     NonZero,
     EvenOdd,
 }
 
 /// Covers `out` (`w` × `h`, row-major, cleared first) with `path` in device pixels.
-pub(super) fn fill(path: &Path, rule: Rule, w: usize, h: usize, out: &mut [u8]) {
+pub(crate) fn fill(path: &Path, rule: Rule, w: usize, h: usize, out: &mut [u8]) {
     out.iter_mut().for_each(|b| *b = 0);
     let b = path.bounds();
     let ir = [b.left().floor() as i32, b.top().floor() as i32, b.right().ceil() as i32, b.bottom().ceil() as i32];
@@ -211,10 +211,7 @@ fn insert_new_edges(e: &mut [Edge], mut new: usize, y: Fixed, nn: &mut Fixed) {
 }
 
 fn edges_too_close(e: &[Edge], prev: usize, next: usize, lower_y: Fixed) -> bool {
-    next != usize::MAX
-        && prev != usize::MAX
-        && e[next].upper_y < lower_y
-        && e[prev].x.saturating_add(ONE) >= e[next].x.saturating_sub(e[next].dx.saturating_abs())
+    next != usize::MAX && prev != usize::MAX && e[next].upper_y < lower_y && e[prev].x.saturating_add(ONE) >= e[next].x.saturating_sub(e[next].dx.saturating_abs())
 }
 
 fn edges_too_close_rite(prev_rite: i32, ul: Fixed, ll: Fixed) -> bool {
@@ -223,16 +220,7 @@ fn edges_too_close_rite(prev_rite: i32, ul: Fixed, ll: Fixed) -> bool {
 
 /// `aaa_walk_edges`, for a non-inverse fill into a mask.
 #[allow(clippy::too_many_arguments)]
-fn walk_edges(
-    e: &mut [Edge],
-    rule: Rule,
-    mask: &mut Mask,
-    start_y: i32,
-    stop_y: i32,
-    left_clip: Fixed,
-    right_clip: Fixed,
-    skip_intersect: bool,
-) {
+fn walk_edges(e: &mut [Edge], rule: Rule, mask: &mut Mask, start_y: i32, stop_y: i32, left_clip: Fixed, right_clip: Fixed, skip_intersect: bool) {
     const HEAD: usize = 0;
     e[HEAD].x = left_clip;
     e[HEAD].upper_x = left_clip;
@@ -284,8 +272,7 @@ fn walk_edges(
                 let rite = right_clip.min(rite);
                 let next_rite = right_clip.min(e[curr].x);
                 let close = full_alpha == 0xFF
-                    && (edges_too_close_rite(prev_rite, left, e[left_e].x)
-                        || edges_too_close(e, curr, e[curr].next, next_y));
+                    && (edges_too_close_rite(prev_rite, left, e[left_e].x) || edges_too_close(e, curr, e[curr].next, next_y));
                 blit_trapezoid_row(mask, row, left, rite, next_left, next_rite, left_dy, e[curr].dy, full_alpha, close);
                 prev_rite = ceil_to_int(rite.max(e[curr].x));
             } else {
@@ -324,18 +311,7 @@ fn walk_edges(
         }
         if in_interval {
             let close = full_alpha == 0xFF && edges_too_close(e, e[left_e].prev, left_e, next_y);
-            blit_trapezoid_row(
-                mask,
-                row,
-                left,
-                right_clip,
-                left_clip.max(e[left_e].x),
-                right_clip,
-                left_dy,
-                0,
-                full_alpha,
-                close,
-            );
+            blit_trapezoid_row(mask, row, left, right_clip, left_clip.max(e[left_e].x), right_clip, left_dy, 0, full_alpha, close);
         }
         y = next_y;
         if y >= stop_y << 16 {

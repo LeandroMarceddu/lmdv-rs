@@ -7,12 +7,8 @@ const LINK_HOVER_MD: &str = "Rest the pointer over [@alex](mention:alex), inspec
 fn preview_copy(url: &str) -> (&'static str, &'static str) {
     match url {
         "mention:alex" => ("@alex", "Maintainer · Online — hover card anchored to inline mention"),
-        "https://github.com/anomalyco/rune/issues/867" => {
-            ("Issue #867", "Markdown link hover callback with hovered URL and rect")
-        }
-        "https://rune.dev/docs/links" => {
-            ("Wrapped link", "Anchored to whichever line box of the wrapped link the pointer entered")
-        }
+        "https://github.com/anomalyco/rune/issues/867" => ("Issue #867", "Markdown link hover callback with hovered URL and rect"),
+        "https://rune.dev/docs/links" => ("Wrapped link", "Anchored to whichever line box of the wrapped link the pointer entered"),
         _ => ("Link preview", "Hovered inline link"),
     }
 }
@@ -20,8 +16,16 @@ fn preview_copy(url: &str) -> (&'static str, &'static str) {
 pub(super) fn markdown_link_hover(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
     if let Some((url, rect)) = &s.link_hover {
         let (title, summary) = preview_copy(url);
-        let coords = format!("rect: [{:.1}, {:.1}, {:.1}, {:.1}]", rect[0], rect[1], rect[2], rect[3]);
-        layer.push(el().key("link-hover-anchor").absolute(rect[0], rect[1]).size(rect[2], rect[3]).a11y_hidden());
+        let coords = format!(
+            "rect: [{:.1}, {:.1}, {:.1}, {:.1}]",
+            rect[0], rect[1], rect[2], rect[3]
+        );
+        layer.push(
+            el().key("link-hover-anchor")
+                .absolute(rect[0], rect[1])
+                .size(rect[2], rect[3])
+                .a11y_hidden(),
+        );
         let card = popover::raised(
             k,
             col()
@@ -36,7 +40,13 @@ pub(super) fn markdown_link_hover(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
         )
         .key("link-hover-card")
         .hover_passes_below();
-        layer.push(popover::anchored(k, card, "link-hover-anchor", Placement::BottomStart, 6.0));
+        layer.push(popover::anchored(
+            k,
+            card,
+            "link-hover-anchor",
+            Placement::BottomStart,
+            6.0,
+        ));
     }
 
     let status = match &s.link_hover {
@@ -80,23 +90,32 @@ mod tests {
     #[test]
     fn link_hover_story_anchors_preview_card_on_hover_and_clears_on_leave() {
         let mut g = init();
-        let (_, setup) =
-            stories::SCENES.iter().find(|(id, _)| *id == "rune-markdown--link-hover").expect("link-hover scene");
+        let (_, setup) = stories::SCENES
+            .iter()
+            .find(|(id, _)| *id == "rune-markdown--link-hover")
+            .expect("link-hover scene");
         setup(&mut g);
 
         let mut rt = Runtime::new(g, view, (640.0, 360.0), Env::new(true, 1.0));
         rt.frame(0.0);
         settle(&mut rt);
 
-        let alex = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("mention:alex")).expect("@alex link");
+        let alex = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("mention:alex"))
+            .expect("@alex link");
         rt.pointer_move(alex.rect[0] + alex.rect[2] * 0.5, alex.rect[1] + alex.rect[3] * 0.5);
         settle(&mut rt);
 
         let (url, rect) = rt.state.link_hover.as_ref().expect("hover preview open");
         assert_eq!(url, "mention:alex");
         assert!((rect[0] - alex.rect[0]).abs() < 0.5 && (rect[1] - alex.rect[1]).abs() < 0.5);
-        let card =
-            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("link-hover-card")).expect("preview card");
+        let card = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("link-hover-card"))
+            .expect("preview card");
         assert!((card.rect[1] - (rect[1] + rect[3] + 6.0)).abs() < 1.5);
 
         rt.pointer_leave();

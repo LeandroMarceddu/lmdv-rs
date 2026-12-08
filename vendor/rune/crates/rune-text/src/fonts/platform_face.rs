@@ -73,9 +73,7 @@ thread_local! {
 
 fn id_of(unit: Unit) -> u32 {
     UNITS.with_borrow_mut(|u| {
-        if let Some(&id) = u.ids.get(&unit) {
-            return id;
-        }
+        if let Some(&id) = u.ids.get(&unit) { return id; }
         let id = u.units.len() as u32 + BLANK + 1;
         u.units.push(unit.clone());
         u.ids.insert(unit, id);
@@ -101,11 +99,7 @@ fn shape(run: &PlatformText<'_>, out: &mut Vec<PlatformGlyph>) {
         let graphemes = &run.graphemes[first..last];
         // The word without its trailing white space.
         let mut inked = graphemes.len();
-        while inked > 0
-            && run.text[graphemes[inked - 1] as usize..end_of(first + inked, run.graphemes)]
-                .chars()
-                .all(char::is_whitespace)
-        {
+        while inked > 0 && run.text[graphemes[inked - 1] as usize..end_of(first + inked, run.graphemes)].chars().all(char::is_whitespace) {
             inked -= 1;
         }
         let word_end = end_of(first + inked, run.graphemes).min(end);
@@ -118,9 +112,7 @@ fn shape(run: &PlatformText<'_>, out: &mut Vec<PlatformGlyph>) {
             ends.push(utf16);
         }
         let widths = if word.is_empty() { Vec::new() } else { measure_prefixes(&font, word, run.rtl, lang, &ends) };
-        let unit = |text: &str| {
-            id_of(Unit { text: text.to_owned(), weight, italic: run.italic, rtl: run.rtl, lang: lang.to_owned() })
-        };
+        let unit = |text: &str| id_of(Unit { text: text.to_owned(), weight, italic: run.italic, rtl: run.rtl, lang: lang.to_owned() });
         // A word whose letters join or stack across graphemes is drawn whole, its image on its
         // first glyph in visual order; any other draws grapheme by grapheme where the word's
         // prefixes put each, so a selection or a colour can start inside it.
@@ -188,53 +180,27 @@ fn font() -> Vec<u8> {
     let be32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_be_bytes());
 
     let mut os2 = Vec::new();
-    for x in [4u16, UPEM / 2, 400, 5, 0] {
-        be16(&mut os2, x);
-    }
-    for x in [UPEM / 2, UPEM / 2, 0, 2048, UPEM / 2, UPEM / 2, 0, 6144, 819, 4096] {
-        be16(&mut os2, x);
-    }
+    for x in [4u16, UPEM / 2, 400, 5, 0] { be16(&mut os2, x); }
+    for x in [UPEM / 2, UPEM / 2, 0, 2048, UPEM / 2, UPEM / 2, 0, 6144, 819, 4096] { be16(&mut os2, x); }
     be16(&mut os2, 0);
     os2.extend_from_slice(&[0; 10]);
-    for _ in 0..4 {
-        be32(&mut os2, u32::MAX);
-    }
+    for _ in 0..4 { be32(&mut os2, u32::MAX); }
     os2.extend_from_slice(b"RUNE");
-    for x in [0x00C0u16, 0x20, 0xFFFF, ASCENT as u16, DESCENT as u16, 0, ASCENT as u16, (-DESCENT) as u16] {
-        be16(&mut os2, x);
-    }
+    for x in [0x00C0u16, 0x20, 0xFFFF, ASCENT as u16, DESCENT as u16, 0, ASCENT as u16, (-DESCENT) as u16] { be16(&mut os2, x); }
     be32(&mut os2, 1);
     be32(&mut os2, 0);
-    for x in [8192u16, 11469, 0, 32, 1] {
-        be16(&mut os2, x);
-    }
+    for x in [8192u16, 11469, 0, 32, 1] { be16(&mut os2, x); }
 
     // Every character a font could draw, in runs of at most 65,534, each to glyphs 1 on.
-    const COVERED: &[(u32, u32)] = &[
-        (0x20, 0x7E),
-        (0xA0, 0x200A),
-        (0x2010, 0x2027),
-        (0x202F, 0x205F),
-        (0x2070, 0xD7FF),
-        (0xF900, 0xFDFF),
-        (0xFE10, 0xFEFE),
-        (0xFF00, 0xFFFD),
-        (0x10000, 0xDFFFF),
-    ];
-    let groups: Vec<(u32, u32)> =
-        COVERED.iter().flat_map(|&(a, b)| (a..=b).step_by(65534).map(move |s| (s, (s + 65533).min(b)))).collect();
+    const COVERED: &[(u32, u32)] = &[(0x20, 0x7E), (0xA0, 0x200A), (0x2010, 0x2027), (0x202F, 0x205F), (0x2070, 0xD7FF),
+        (0xF900, 0xFDFF), (0xFE10, 0xFEFE), (0xFF00, 0xFFFD), (0x10000, 0xDFFFF)];
+    let groups: Vec<(u32, u32)> = COVERED.iter().flat_map(|&(a, b)| (a..=b).step_by(65534).map(move |s| (s, (s + 65533).min(b)))).collect();
     let mut cmap = Vec::new();
-    for x in [0u16, 2, 0, 4] {
-        be16(&mut cmap, x);
-    }
+    for x in [0u16, 2, 0, 4] { be16(&mut cmap, x); }
     be32(&mut cmap, 20);
-    for x in [3u16, 10] {
-        be16(&mut cmap, x);
-    }
+    for x in [3u16, 10] { be16(&mut cmap, x); }
     be32(&mut cmap, 20);
-    for x in [12u16, 0] {
-        be16(&mut cmap, x);
-    }
+    for x in [12u16, 0] { be16(&mut cmap, x); }
     be32(&mut cmap, 16 + 12 * groups.len() as u32);
     be32(&mut cmap, 0);
     be32(&mut cmap, groups.len() as u32);
@@ -245,40 +211,22 @@ fn font() -> Vec<u8> {
     }
 
     let mut fvar = Vec::new();
-    for x in [1u16, 0, 16, 2, 1, 20, 0, 8] {
-        be16(&mut fvar, x);
-    }
+    for x in [1u16, 0, 16, 2, 1, 20, 0, 8] { be16(&mut fvar, x); }
     fvar.extend_from_slice(b"wght");
-    for x in [100u32, 400, 900] {
-        be32(&mut fvar, x << 16);
-    }
-    for x in [0u16, 256] {
-        be16(&mut fvar, x);
-    }
+    for x in [100u32, 400, 900] { be32(&mut fvar, x << 16); }
+    for x in [0u16, 256] { be16(&mut fvar, x); }
 
     let mut head = Vec::new();
-    for x in [0x0001_0000u32, 0x0001_0000, 0, 0x5F0F_3CF5] {
-        be32(&mut head, x);
-    }
-    for x in [0x0003u16, UPEM] {
-        be16(&mut head, x);
-    }
+    for x in [0x0001_0000u32, 0x0001_0000, 0, 0x5F0F_3CF5] { be32(&mut head, x); }
+    for x in [0x0003u16, UPEM] { be16(&mut head, x); }
     head.extend_from_slice(&[0; 16]);
-    for x in [0i16, DESCENT, UPEM as i16, ASCENT] {
-        be16(&mut head, x as u16);
-    }
-    for x in [0u16, 8, 2, 0, 0] {
-        be16(&mut head, x);
-    }
+    for x in [0i16, DESCENT, UPEM as i16, ASCENT] { be16(&mut head, x as u16); }
+    for x in [0u16, 8, 2, 0, 0] { be16(&mut head, x); }
 
     let mut hhea = Vec::new();
     be32(&mut hhea, 0x0001_0000);
-    for x in [ASCENT, DESCENT, 0] {
-        be16(&mut hhea, x as u16);
-    }
-    for x in [UPEM, 0, 0, UPEM, 1, 0, 0, 0, 0, 0, 0, 0, 1] {
-        be16(&mut hhea, x);
-    }
+    for x in [ASCENT, DESCENT, 0] { be16(&mut hhea, x as u16); }
+    for x in [UPEM, 0, 0, UPEM, 1, 0, 0, 0, 0, 0, 0, 0, 1] { be16(&mut hhea, x); }
 
     let mut hmtx = vec![0u8; 4 + 2 * (GLYPHS as usize - 1)];
     hmtx[..2].copy_from_slice(&UPEM.to_be_bytes());
@@ -287,51 +235,27 @@ fn font() -> Vec<u8> {
     be32(&mut maxp, 0x0000_5000);
     be16(&mut maxp, GLYPHS);
 
-    let names: [(u16, &str); 5] =
-        [(1, "Rune Platform"), (2, "Regular"), (4, "Rune Platform"), (6, "RunePlatform"), (256, "Weight")];
+    let names: [(u16, &str); 5] = [(1, "Rune Platform"), (2, "Regular"), (4, "Rune Platform"), (6, "RunePlatform"), (256, "Weight")];
     let mut name = Vec::new();
     let mut strings = Vec::new();
-    for x in [0u16, names.len() as u16, 6 + 12 * names.len() as u16] {
-        be16(&mut name, x);
-    }
+    for x in [0u16, names.len() as u16, 6 + 12 * names.len() as u16] { be16(&mut name, x); }
     for (id, s) in names {
         let at = strings.len() as u16;
-        for unit in s.encode_utf16() {
-            be16(&mut strings, unit);
-        }
-        for x in [3u16, 1, 0x409, id, strings.len() as u16 - at, at] {
-            be16(&mut name, x);
-        }
+        for unit in s.encode_utf16() { be16(&mut strings, unit); }
+        for x in [3u16, 1, 0x409, id, strings.len() as u16 - at, at] { be16(&mut name, x); }
     }
     name.extend(strings);
 
     let mut post = Vec::new();
-    for x in [0x0003_0000u32, 0] {
-        be32(&mut post, x);
-    }
-    for x in [-1638i16, 819] {
-        be16(&mut post, x as u16);
-    }
-    for _ in 0..5 {
-        be32(&mut post, 0);
-    }
+    for x in [0x0003_0000u32, 0] { be32(&mut post, x); }
+    for x in [-1638i16, 819] { be16(&mut post, x as u16); }
+    for _ in 0..5 { be32(&mut post, 0); }
 
-    let tables: [(&[u8; 4], Vec<u8>); 9] = [
-        (b"OS/2", os2),
-        (b"cmap", cmap),
-        (b"fvar", fvar),
-        (b"head", head),
-        (b"hhea", hhea),
-        (b"hmtx", hmtx),
-        (b"maxp", maxp),
-        (b"name", name),
-        (b"post", post),
-    ];
+    let tables: [(&[u8; 4], Vec<u8>); 9] = [(b"OS/2", os2), (b"cmap", cmap), (b"fvar", fvar), (b"head", head), (b"hhea", hhea),
+        (b"hmtx", hmtx), (b"maxp", maxp), (b"name", name), (b"post", post)];
     let mut out = Vec::new();
     be32(&mut out, 0x0001_0000);
-    for x in [tables.len() as u16, 128, 3, 16 * tables.len() as u16 - 128] {
-        be16(&mut out, x);
-    }
+    for x in [tables.len() as u16, 128, 3, 16 * tables.len() as u16 - 128] { be16(&mut out, x); }
     let mut offset = 12 + 16 * tables.len() as u32;
     for (tag, data) in &tables {
         out.extend_from_slice(*tag);

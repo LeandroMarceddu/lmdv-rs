@@ -6,9 +6,7 @@ impl RuntimeCore {
     /// virtual clock headless.
     pub(crate) fn now_clock(&self) -> f64 {
         #[cfg(test)]
-        if let Some(now) = self.frame.test_clock_now() {
-            return now;
-        }
+        if let Some(now) = self.frame.test_clock_now() { return now; }
         self.wall_start.map_or(self.clock, |t| t.elapsed().as_secs_f64())
     }
 
@@ -22,6 +20,18 @@ impl RuntimeCore {
         self.now_clock()
     }
 
+    /// The window's content size in view points for [`Cx::window_size`]: `self.viewport`, except
+    /// in `App::web_document` page mode where `self.viewport.1` is the overscan canvas band and
+    /// the layout viewport's height is `page.view / zoom`.
+    #[inline]
+    pub(in crate::runtime) fn cx_window_size(&self) -> (f32, f32) {
+        let h = match self.host.page {
+            Some(page) if page.view > 0.0 => page.view / self.host.zoom.k,
+            _ => self.viewport.1,
+        };
+        (self.viewport.0, h)
+    }
+
     /// The window's size in its points and its scale. The view lays out in them over its zoom
     /// ([`Cx::zoom`]), at the scale times the zoom.
     pub fn set_viewport(&mut self, viewport: (f32, f32), scale: f32) {
@@ -31,9 +41,7 @@ impl RuntimeCore {
             self.commit.relayout = true;
             self.commit.set_viewport_stepped(false);
         }
-        if self.change_viewport(viewport, scale) {
-            self.commit.set_viewport_stepped(false);
-        }
+        if self.change_viewport(viewport, scale) { self.commit.set_viewport_stepped(false); }
     }
 
     /// The viewport one frame of the window's own resize animation moved it to. Unlike a
@@ -43,9 +51,7 @@ impl RuntimeCore {
         (self.host.zoom.window, self.host.zoom.window_scale) = (viewport, scale);
         let (viewport, scale) = self.host.zoom.view();
         let fresh = !self.commit.relayout;
-        if self.change_viewport(viewport, scale) && fresh {
-            self.commit.set_viewport_stepped(true);
-        }
+        if self.change_viewport(viewport, scale) && fresh { self.commit.set_viewport_stepped(true); }
     }
 
     /// Whether the change needs a layout.
@@ -77,26 +83,27 @@ impl RuntimeCore {
     /// Losing focus is also `keys_lost`. Returns whether the window's focus state changed.
     pub(crate) fn window_focus(&mut self, app: &mut dyn AppDriver, focused: bool) -> bool {
         // Every focus gain, even one a hide without blur left unreported.
-        if focused {
-            self.kbd.keys_lost = false;
-            self.kbd.focus_lost_sent = false;
-        }
+        if focused { self.kbd.keys_lost = false; self.kbd.focus_lost_sent = false; }
+        self.host.press_activation.on_focus(focused);
+        self.sync_pointer_focus(focused);
         let changed = self.host.window_focused != Some(focused);
         if changed {
             // Refocused, the pointer where it was hovers again; blurred, it waits for a move.
-            if focused && self.host.window_focused == Some(false) {
-                self.pointer.hover_paused = false;
-            }
+            if focused && self.host.window_focused == Some(false) { self.pointer.hover_paused = false; }
             // A selection takes its active or inactive pair (`El::selection_style`): a focused
             // field's, or a selectable text's.
             if self.host.window_focused.is_some()
-                && (self.focused_input().is_some_and(|i| i.selection_style.is_some())
-                    || self.text_selection().is_some_and(|(_, r)| !r.is_empty()))
+                && (self.focused_input().is_some_and(|i| i.selection_style.is_some()) || self.text_selection().is_some_and(|(_, r)| !r.is_empty()))
             {
                 self.commit.dirty = true;
             }
+            if focused {
+                self.edit.caret_blink.activity();
+            } else if !self.host.nonactivating_overlay {
+                self.edit.caret_blink.deactivate();
+            }
             // A focused field's caret goes while the window is inactive and comes back with it.
-            if self.focused_input().is_some() {
+            if self.focused_input().is_some() || self.caret_browsing_focused_host().is_some() {
                 self.commit.dirty = true;
             }
             // Back to the front: a field's keyboard-entry ring stays off until the keys move focus.
@@ -107,8 +114,19 @@ impl RuntimeCore {
             self.host.window_focused = Some(focused);
             if app.has_on_focus() {
                 let (mut one, stall) = self.begin_update(app);
-                app.on_focus(focused, &mut one);
-                self.finish_update(app, stall, one, true, false);
+                if self.panic_recovery_enabled() {
+                    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.on_focus(focused, &mut one))) {
+                        Ok(()) => { self.finish_update(app, stall, one, true, false); }
+                        Err(payload) => {
+                            drop(one);
+                            stall.end_named("on_focus");
+                            self.handle_caught_panic(app, panic_recovery::PanicPhase::Handler, payload);
+                        }
+                    }
+                } else {
+                    app.on_focus(focused, &mut one);
+                    self.finish_update(app, stall, one, true, false);
+                }
             }
             // Deliver the cancelled Up before FocusLost can commit a view that removes its
             // grip (or the focus callback clears the app's drag state).
@@ -117,10 +135,7 @@ impl RuntimeCore {
                 self.cancel_pointer();
                 self.kbd.held = physical_dispatch::Activation::Up;
             }
-            if self.commit.commits == 0
-                || self.commit.dirty
-                || self.tree.nodes.get(self.app_root()).is_some_and(|n| n.handlers.on_window_focus.is_some())
-            {
+            if self.commit.commits == 0 || self.commit.dirty || self.tree.nodes.get(self.app_root()).is_some_and(|n| n.handlers.on_window_focus.is_some()) {
                 self.frame.queue.push(Action::WindowFocus(focused));
             }
             if !focused {
@@ -132,54 +147,35 @@ impl RuntimeCore {
                 self.pointer.hover_paused = true;
             }
         }
-        if !focused {
-            self.edit.clear_input_click();
-            self.wheel_lost();
-        }
+        if !focused { self.edit.clear_input_click(); self.wheel_lost(); }
         changed
     }
 
     /// The last focus change the window reported was a gain.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn window_has_focus(&self) -> bool {
-        self.host.window_focused == Some(true)
-    }
+    pub(crate) fn window_has_focus(&self) -> bool { self.host.window_focused == Some(true) }
 
     /// The window gets no more keys: it lost focus or hid, which may never report a blur. The
     /// focused physical handler hears `FocusLost` and held modifier keys are released, once
     /// until the window has focus again. A hidden host steps `hidden_timer_frame` while
     /// `keys_queued` to deliver them.
     pub(crate) fn keys_lost(&mut self) {
-        if std::mem::replace(&mut self.kbd.keys_lost, true) {
-            return;
-        }
+        if std::mem::replace(&mut self.kbd.keys_lost, true) { return; }
         self.physical_input(crate::PhysicalInput::FocusLost);
     }
 
-    /// Keyboard input, a focus change, a file drag step, a file dialog answer or an
-    /// `open_url_then` result is queued for the next frame. A browser that comes to the front
-    /// can hide the window, and its result still has to reach the app.
+    /// Keyboard input, a focus change, a file drag step, a file dialog answer, a share answer or
+    /// an `open_url_then` result is queued for the next frame. A browser or share sheet that comes
+    /// to the front can hide the window, and its result still has to reach the app.
     pub(crate) fn keys_queued(&self) -> bool {
-        self.frame.queue.iter().any(|a| {
-            matches!(
-                a,
-                Action::Physical(..)
-                    | Action::Key { .. }
-                    | Action::KeyUp(_)
-                    | Action::WindowFocus(_)
-                    | Action::Files(_)
-                    | Action::FileDialog(..)
-                    | Action::UrlOpened(..)
-            )
-        })
+        self.has_share_answers()
+            || self.frame.queue.iter().any(|a| matches!(a, Action::Physical(..) | Action::Key { .. } | Action::KeyUp(_) | Action::WindowFocus(_) | Action::Files(_) | Action::FileDialog(..) | Action::Shared(..) | Action::UserPresence(..) | Action::UrlOpened(..)))
     }
 
     /// Host time on the logical clock.
     pub(in crate::runtime) fn wall_clock(&self) -> Option<f64> {
         #[cfg(test)]
-        if let Some(now) = self.frame.test_clock_now() {
-            return Some(now);
-        }
+        if let Some(now) = self.frame.test_clock_now() { return Some(now); }
         self.wall_start.map(|t0| t0.elapsed().as_secs_f64())
     }
 
@@ -187,12 +183,23 @@ impl RuntimeCore {
     /// frame or hidden poll comes to. The clock stays at the last poll, so the frame-interval
     /// floor on timers (`window::timer_deadline`) still counts from that poll.
     pub(crate) fn schedule_pending_wakes(&mut self) {
-        let wakes = std::mem::take(&mut self.frame.pending.wakes);
-        self.schedule_wakes_from(self.now_clock(), wakes);
+        let now = self.now_clock();
+        self.frame.schedule_pending_wakes_from(now);
+    }
+
+    /// Schedules both unkeyed and keyed wakes drained from `tx` relative to `self.clock`.
+    pub(in crate::runtime) fn schedule_tx_wakes(&mut self, tx: &mut Tx) {
+        let now = self.clock;
+        if !tx.wakes.is_empty() {
+            self.frame.schedule_wakes_from(now, tx.wakes.drain(..));
+        }
+        if let Some(cold) = tx.cold.as_deref_mut() && !cold.keyed_wakes.is_empty() {
+            self.frame.schedule_keyed_wakes_from(now, cold.keyed_wakes.drain(..));
+        }
     }
 
     /// Sorted, de-duplicated deadlines on the logical clock.
-    pub(in crate::runtime) fn schedule_wakes(&mut self, wakes: impl IntoIterator<Item = std::time::Duration>) {
+    pub(crate) fn schedule_wakes(&mut self, wakes: impl IntoIterator<Item = std::time::Duration>) {
         self.schedule_wakes_from(self.clock, wakes);
     }
 
@@ -200,26 +207,36 @@ impl RuntimeCore {
     /// deadline already past wakes the next frame), for the runtime's own timers.
     #[cfg_attr(feature = "frame-profile", track_caller)]
     pub(in crate::runtime) fn wake_at(&mut self, due: f64) {
+        // A deadline no clock can reach (infinite or NaN) never wakes.
+        let Some(delay) = Tx::wake_delay(due, self.clock) else { return };
         #[cfg(feature = "frame-profile")]
-        crate::frame::live_log::waker(
-            std::panic::Location::caller(),
-            std::time::Duration::from_secs_f64((due - self.clock).max(0.0)),
-        );
-        self.schedule_wakes_from(due, [std::time::Duration::ZERO]);
+        crate::frame::live_log::waker(std::panic::Location::caller(), delay);
+        let clock = self.clock;
+        self.schedule_wakes_from(clock, [delay]);
     }
 
     #[inline]
-    pub(in crate::runtime) fn schedule_wakes_from(
-        &mut self,
-        now: f64,
-        wakes: impl IntoIterator<Item = std::time::Duration>,
-    ) {
+    pub(in crate::runtime) fn schedule_wakes_from(&mut self, now: f64, wakes: impl IntoIterator<Item = std::time::Duration>) {
         self.frame.schedule_wakes_from(now, wakes);
+    }
+
+    /// Schedules an immediate wake at `now_clock()` so an async host callback (such as a
+    /// Wayland `open_url_then` completion) still runs via `covered_wake` if the window's
+    /// `wl_surface.frame` callback stalls while covered.
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+    pub(crate) fn wake_now(&mut self) {
+        let now = self.now_clock();
+        self.schedule_wakes_from(now, [std::time::Duration::ZERO]);
     }
 
     /// Next requested wake on the unscaled app clock. None lets the shell sleep indefinitely.
     pub fn wake_deadline(&self) -> Option<f64> {
         self.logical_wake_deadline()
+    }
+
+    /// Includes wakes queued by handlers that have not yet been scheduled on the clock.
+    pub(crate) fn has_pending_wakes(&self) -> bool {
+        self.frame.pending.has_arming_wakes() || self.wake_deadline().is_some()
     }
 
     /// The native window or overlay's frame counts; `None` headless.
@@ -236,9 +253,27 @@ impl RuntimeCore {
         self.poll_wake_deadline().into_iter().chain(self.motion.loop_wake().map(|w| w.0)).min_by(f64::total_cmp)
     }
 
-    /// The next due timer of `poll`'s (or an armed touch hold), on `wake_deadline`'s clock.
+    /// Earliest wake deadline used by coarse headless timer sub-stepping, skipping any
+    /// scheduled keyed wake already cancelled or moved later in `self.frame.pending`.
+    pub(in crate::runtime) fn timer_step_wake_deadline(&self) -> Option<f64> {
+        self.poll_wake_deadline_with(self.frame.next_unshadowed_wake_deadline(self.clock))
+            .into_iter()
+            .chain(self.motion.loop_wake().map(|w| w.0))
+            .min_by(f64::total_cmp)
+    }
+
+    /// The next due timer of `poll`'s (or an armed touch hold or waiting tooltip), on
+    /// `wake_deadline`'s clock.
     pub(crate) fn poll_wake_deadline(&self) -> Option<f64> {
-        self.frame.next_wake_deadline().into_iter().chain(self.pointer.touch_hold_deadline()).min_by(f64::total_cmp)
+        self.poll_wake_deadline_with(self.frame.next_wake_deadline())
+    }
+
+    fn poll_wake_deadline_with(&self, next_frame_wake: Option<f64>) -> Option<f64> {
+        next_frame_wake.into_iter()
+            .chain(self.pointer.touch_hold_deadline())
+            .chain(self.pointer.help_wake_deadline(self.clock))
+            .chain(self.pointer.press_repeat_deadline())
+            .min_by(f64::total_cmp)
     }
 
     /// The next frame motion asks for at its own cadence (a loop's next step, a video's next
@@ -248,3 +283,7 @@ impl RuntimeCore {
         self.motion.loop_wake().map(|w| w.0)
     }
 }
+
+#[cfg(test)]
+#[path = "wakes_tests.rs"]
+mod tests;

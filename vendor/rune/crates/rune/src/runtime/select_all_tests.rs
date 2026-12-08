@@ -3,21 +3,12 @@ use super::*;
 use crate::{Cx, El, Env, Key, KeyEvent, Mods, TextEdit, TextStyle, col, el, text, text_input};
 
 #[derive(Default)]
-struct S {
-    two: bool,
-    field: TextEdit,
-    app_takes: bool,
-    app_saw: u32,
-}
+struct S { two: bool, field: TextEdit, app_takes: bool, app_saw: u32 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w(200.0).selectable(true);
-    let mut root = col()
-        .key("root")
-        .size(300.0, 300.0)
-        .padding(10.0)
-        .focusable(true)
+    let mut root = col().key("root").size(300.0, 300.0).padding(10.0).focusable(true)
         .on_key(|s: &mut S, ev: &KeyEvent, _: &mut Tx| {
             let hit = s.app_takes && ev.key == Key::Command('a');
             s.app_saw += u32::from(hit);
@@ -25,9 +16,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         })
         .child(col().key("one").selection_group(true).child(t("alpha one", "a0")).child(t("alpha two", "a1")));
     if s.two {
-        root = root.child(
-            col().key("two").selection_group(true).mt(10.0).child(t("beta one", "b0")).child(t("beta two", "b1")),
-        );
+        root = root.child(col().key("two").selection_group(true).mt(10.0).child(t("beta one", "b0")).child(t("beta two", "b1")));
     }
     root.child(text_input(&s.field, style).key("field").size(200.0, 24.0).mt(10.0).on_edit(|s: &mut S| &mut s.field))
         .child(el().key("blank").size(200.0, 60.0))

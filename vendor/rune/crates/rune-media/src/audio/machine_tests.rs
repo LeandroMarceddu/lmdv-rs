@@ -43,13 +43,19 @@ fn lifecycle_paused_playing_draining_ended_and_flush_reset() {
     assert_eq!(phase.heard_at(t2, RATE), 3_840);
 
     let t3 = t2 + Duration::from_millis(20);
-    assert_eq!(run(&mut phase, Event::DrainPoll { latency: 0, now: t3 }), vec![Effect::Emit(AudioEvent::Ended)]);
+    assert_eq!(
+        run(&mut phase, Event::DrainPoll { latency: 0, now: t3 }),
+        vec![Effect::Emit(AudioEvent::Ended)]
+    );
     assert_eq!(phase.public_state(), AudioOutputState::Ended);
     assert!(!phase.is_playing());
     assert_eq!(phase.heard_at(t3 + Duration::from_secs(5), RATE), 4_800);
 
     // Flush from Ended returns to Paused with clock reset to 0.
-    assert_eq!(run(&mut phase, Event::Flush { now: t3 }), vec![Effect::ClearBuffer, Effect::WakeWorker]);
+    assert_eq!(
+        run(&mut phase, Event::Flush { now: t3 }),
+        vec![Effect::ClearBuffer, Effect::WakeWorker]
+    );
     assert_eq!(phase.public_state(), AudioOutputState::Paused);
     assert!(!phase.rejects_push_draining());
     assert_eq!(phase.heard_at(t3, RATE), 0);
@@ -92,7 +98,10 @@ fn pause_snaps_clock_rewinds_exact_unheard_tail_and_resumes_monotonically() {
     assert_eq!(phase.heard_at(t1 + Duration::from_secs(5), RATE), 2_880);
 
     // Worker queries device latency = 1_920 (so 4_800 - 1_920 = 2_880 heard, 1_920 unheard) and flushes.
-    assert_eq!(run(&mut phase, Event::PauseFlushed { latency: 1_920 }), vec![Effect::RewindTail(1_920)]);
+    assert_eq!(
+        run(&mut phase, Event::PauseFlushed { latency: 1_920 }),
+        vec![Effect::RewindTail(1_920)]
+    );
     assert_eq!(phase.heard_at(t1 + Duration::from_secs(5), RATE), 2_880);
     assert_eq!(phase.pending_device(), None);
 
@@ -119,7 +128,10 @@ fn play_immediately_after_pause_still_flushes_and_rewinds_before_writing() {
     assert!(matches!(phase.pending_device(), Some(PendingDevice::PauseRewind { .. })));
 
     // Worker completes the pending pause flush + rewind and anchors segment_base at 1_200.
-    assert_eq!(run(&mut phase, Event::PauseFlushed { latency: 1_200 }), vec![Effect::RewindTail(1_200)]);
+    assert_eq!(
+        run(&mut phase, Event::PauseFlushed { latency: 1_200 }),
+        vec![Effect::RewindTail(1_200)]
+    );
     assert_eq!(phase.pending_device(), None);
     assert_eq!(phase.heard_at(t0, RATE), 1_200);
 }
@@ -133,7 +145,10 @@ fn flush_while_playing_preserves_playing_and_suppresses_spurious_underrun() {
     assert_eq!(phase.heard_at(t0, RATE), 1_440);
 
     let t1 = t0 + Duration::from_millis(5);
-    assert_eq!(run(&mut phase, Event::Flush { now: t1 }), vec![Effect::ClearBuffer, Effect::WakeWorker]);
+    assert_eq!(
+        run(&mut phase, Event::Flush { now: t1 }),
+        vec![Effect::ClearBuffer, Effect::WakeWorker]
+    );
     assert_eq!(phase.public_state(), AudioOutputState::Playing);
     assert_eq!(phase.heard_at(t1, RATE), 0);
     run(&mut phase, Event::DeviceFlushed);

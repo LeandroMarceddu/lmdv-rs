@@ -14,7 +14,9 @@
 //!   cargo run --profile perf -p rune --example sticky -- --bench
 
 use rune::tok::{self, type_};
-use rune::{AppSpec, Color, Cx, El, Env, Runtime, ScrollSpec, Shadow, TextStyle, Tx, col, oklch, row, text};
+use rune::{
+    AppSpec, Color, Cx, El, Env, Runtime, ScrollSpec, Shadow, TextStyle, Tx, col, oklch, row, text,
+};
 
 struct Group {
     title: &'static str,
@@ -113,7 +115,11 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(text(g.title).font(TextStyle::new(13.0, 600.0)).color(theme.text).grow(1.0))
             .child(text(g.badge).font(type_::LABEL).color(theme.text_secondary));
 
-        let mut sec = col().key(format!("sec-{i}")).w_full().pb(6.0).child(header);
+        let mut sec = col()
+            .key(format!("sec-{i}"))
+            .w_full()
+            .pb(6.0)
+            .child(header);
 
         if !collapsed {
             let mut body = col().key(format!("body-{i}")).w_full().px(16.0).pt(10.0).gap(8.0);
@@ -129,8 +135,16 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                         .radius(8.0)
                         .fill(card_bg)
                         .border(1.0, border)
-                        .child(text(*kind).font(TextStyle::new(11.0, 600.0).mono()).color(accent))
-                        .child(text(*detail).font(TextStyle::new(12.0, 400.0).mono()).color(theme.text_secondary)),
+                        .child(
+                            text(*kind)
+                                .font(TextStyle::new(11.0, 600.0).mono())
+                                .color(accent),
+                        )
+                        .child(
+                            text(*detail)
+                                .font(TextStyle::new(12.0, 400.0).mono())
+                                .color(theme.text_secondary),
+                        ),
                 );
             }
             sec = sec.child(body);
@@ -138,9 +152,19 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         timeline = timeline.child(sec);
     }
 
-    col().w_full().h_full().fill(bg).child(
-        col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(timeline),
-    )
+    col()
+        .w_full()
+        .h_full()
+        .fill(bg)
+        .child(
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(timeline),
+        )
 }
 
 fn bench_view(sticky: &bool, _: &mut Cx<bool>) -> El {

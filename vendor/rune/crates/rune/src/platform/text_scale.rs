@@ -26,10 +26,7 @@ pub(crate) fn sanitize(scale: f32) -> Option<f32> {
 
 /// Converts a double-precision scale factor (Linux portal/GSettings, WinRT `TextScaleFactor`)
 /// into a sanitized `f32`.
-#[cfg_attr(
-    not(any(test, target_os = "windows", target_os = "linux", target_os = "ios", target_arch = "wasm32")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(test, target_os = "windows", target_os = "linux", target_os = "ios", target_arch = "wasm32")), allow(dead_code))]
 pub(crate) fn from_f64(scale: f64) -> Option<f32> {
     (scale.is_finite() && scale > 0.0).then(|| (scale as f32).clamp(MIN, MAX))
 }
@@ -92,12 +89,8 @@ pub(crate) fn preset() -> Option<f32> {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn current() -> f32 {
     #[cfg(test)]
-    if let Some(v) = test_overrides::get() {
-        return v;
-    }
-    if let Some(p) = preset() {
-        return p;
-    }
+    if let Some(v) = test_overrides::get() { return v; }
+    if let Some(p) = preset() { return p; }
     platform_current()
 }
 
@@ -106,12 +99,8 @@ pub(crate) fn current() -> f32 {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn cached() -> f32 {
     #[cfg(test)]
-    if let Some(v) = test_overrides::get() {
-        return v;
-    }
-    if let Some(p) = preset() {
-        return p;
-    }
+    if let Some(v) = test_overrides::get() { return v; }
+    if let Some(p) = preset() { return p; }
     platform_cached()
 }
 
@@ -134,24 +123,16 @@ pub(crate) fn follow_waker(waker: crate::Waker) {
 }
 
 #[cfg(target_os = "windows")]
-fn platform_current() -> f32 {
-    win::current()
-}
+fn platform_current() -> f32 { win::current() }
 
 #[cfg(target_os = "windows")]
-fn platform_cached() -> f32 {
-    win::cached()
-}
+fn platform_cached() -> f32 { win::cached() }
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
-fn platform_current() -> f32 {
-    crate::platform::portal_appearance::text_scale()
-}
+fn platform_current() -> f32 { crate::platform::portal_appearance::text_scale() }
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
-fn platform_cached() -> f32 {
-    crate::platform::portal_appearance::text_scale()
-}
+fn platform_cached() -> f32 { crate::platform::portal_appearance::text_scale() }
 
 #[cfg(all(target_os = "linux", not(feature = "dbus")))]
 fn platform_current() -> f32 {
@@ -159,40 +140,27 @@ fn platform_current() -> f32 {
 }
 
 #[cfg(all(target_os = "linux", not(feature = "dbus")))]
-fn platform_cached() -> f32 {
-    platform_current()
-}
+fn platform_cached() -> f32 { platform_current() }
 
 #[cfg(target_os = "ios")]
-fn platform_current() -> f32 {
-    ios::current()
-}
+fn platform_current() -> f32 { ios::current() }
 
 #[cfg(target_os = "ios")]
-fn platform_cached() -> f32 {
-    ios::cached()
-}
+fn platform_cached() -> f32 { ios::cached() }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "ios")))]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn platform_current() -> f32 {
-    DEFAULT
-}
+fn platform_current() -> f32 { DEFAULT }
 
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "ios")))]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn platform_cached() -> f32 {
-    DEFAULT
-}
+fn platform_cached() -> f32 { DEFAULT }
 
 // ── Windows ───────────────────────────────────────────────────────────────────────────────────────
 
 #[cfg(target_os = "windows")]
 mod win {
-    use std::sync::{
-        Arc, Mutex, OnceLock, Weak,
-        atomic::{AtomicU32, Ordering},
-    };
+    use std::sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU32, Ordering}};
     use winit::window::Window;
 
     use super::{DEFAULT, from_f64, from_windows_percent};
@@ -242,7 +210,7 @@ mod win {
     /// Reads `Windows.UI.ViewManagement.UISettings::TextScaleFactor` directly.
     #[cfg(test)]
     pub(super) fn read_ui_settings() -> Option<f32> {
-        let settings = windows::UI::ViewManagement::UISettings::new().ok()?;
+        let settings = crate::platform::win32::winrt::new_ui_settings().ok()?;
         settings.TextScaleFactor().ok().and_then(from_f64)
     }
 
@@ -253,7 +221,10 @@ mod win {
         drop(windows);
         // Subscribe off the UI thread so cold launch never waits on WinRT activation.
         WATCH_STARTED.get_or_init(|| {
-            std::thread::Builder::new().name("rune-text-scale".into()).spawn(subscribe_ui_settings).ok();
+            std::thread::Builder::new()
+                .name("rune-text-scale".into())
+                .spawn(subscribe_ui_settings)
+                .ok();
         });
     }
 
@@ -262,7 +233,7 @@ mod win {
         use windows::UI::ViewManagement::UISettings;
         use windows::core::IInspectable;
 
-        let Ok(settings) = UISettings::new() else { return };
+        let Ok(settings) = crate::platform::win32::winrt::new_ui_settings() else { return };
         if let Ok(factor) = settings.TextScaleFactor()
             && let Some(scale) = from_f64(factor)
             && store(scale)
@@ -352,6 +323,9 @@ impl CachedTextScale {
 /// Called at most once per process, on a background worker thread.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_linux_fallback() -> Option<f32> {
+    if crate::platform::preferences::left_to_app() {
+        return None;
+    }
     // SAFETY: `gnome_text_scaling_factor` dynamically resolves GIO symbols, checks every pointer
     // for null, and releases each GLib object before returning.
     unsafe { gnome_text_scaling_factor() }
@@ -380,16 +354,9 @@ unsafe fn gnome_text_scaling_factor() -> Option<f32> {
 #[cfg(target_os = "ios")]
 mod ios {
     use std::ffi::{CStr, c_char};
-    use std::sync::{
-        Arc, Mutex, Weak,
-        atomic::{AtomicU32, Ordering},
-    };
+    use std::sync::{Arc, Mutex, Weak, atomic::{AtomicU32, Ordering}};
 
-    use objc2::{
-        MainThreadMarker, msg_send,
-        rc::Retained,
-        runtime::{AnyClass, AnyObject},
-    };
+    use objc2::{MainThreadMarker, msg_send, rc::Retained, runtime::{AnyClass, AnyObject}};
     use objc2_foundation::NSString;
 
     #[cfg(target_pointer_width = "64")]
@@ -405,9 +372,7 @@ mod ios {
     static WAKERS: Mutex<Vec<crate::Waker>> = Mutex::new(Vec::new());
 
     fn read_dynamic_type() -> Option<f32> {
-        if MainThreadMarker::new().is_none() {
-            return None;
-        }
+        if MainThreadMarker::new().is_none() { return None; }
         // Prefer UIFont's live body point size (follows Apple's Dynamic Type curve automatically),
         // falling back to UIApplication.preferredContentSizeCategory.
         // SAFETY: main thread checked above; runtime class lookup returns None if UIKit is not
@@ -472,9 +437,7 @@ mod ios {
         std::thread_local! {
             static WATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
-        if MainThreadMarker::new().is_none() || WATCHING.with(|c| c.replace(true)) {
-            return;
-        }
+        if MainThreadMarker::new().is_none() || WATCHING.with(|c| c.replace(true)) { return; }
         let _ = current();
         let block = block2::RcBlock::new(|_: *mut AnyObject| {
             let scale = read_dynamic_type().unwrap_or(DEFAULT);
@@ -520,9 +483,7 @@ pub(crate) mod test_overrides {
         static SCALE: Cell<Option<f32>> = const { Cell::new(None) };
     }
 
-    pub(super) fn get() -> Option<f32> {
-        SCALE.with(Cell::get)
-    }
+    pub(super) fn get() -> Option<f32> { SCALE.with(Cell::get) }
 
     pub(crate) struct Guard {
         prev: Option<f32>,

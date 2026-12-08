@@ -20,10 +20,7 @@ impl Host {
     /// (`window/host/create.rs`), and is still opaque to Rune: its clear colour, its root fill and its
     /// device are an opaque window's, and only those corner pixels are transparent (`winit` keeps
     /// the rest of the window an opaque region).
-    #[cfg_attr(
-        not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))),
-        allow(unused_variables)
-    )]
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(unused_variables))]
     pub(in crate::window) fn client_frame(&self, window: &winit::window::Window) -> bool {
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         if self.wayland {

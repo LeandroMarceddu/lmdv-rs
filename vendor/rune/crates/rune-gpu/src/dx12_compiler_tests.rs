@@ -110,7 +110,10 @@ fn pick_is_cached_and_never_returns_bare_dll_name() {
     let second = pick();
     match (&first, &second) {
         (wgpu::Dx12Compiler::Fxc, wgpu::Dx12Compiler::Fxc) => {}
-        (wgpu::Dx12Compiler::DynamicDxc { dxc_path: a }, wgpu::Dx12Compiler::DynamicDxc { dxc_path: b }) => {
+        (
+            wgpu::Dx12Compiler::DynamicDxc { dxc_path: a },
+            wgpu::Dx12Compiler::DynamicDxc { dxc_path: b },
+        ) => {
             assert_eq!(a, b);
             assert!(Path::new(a).is_absolute(), "picked dxc_path must be absolute: {a}");
             assert_ne!(a, DXC_DLL, "picked dxc_path must never be a bare DLL name");

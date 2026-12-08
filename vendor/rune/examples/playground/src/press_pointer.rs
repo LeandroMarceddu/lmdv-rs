@@ -45,87 +45,42 @@ pub(crate) fn view(s: &PressPointerDemo, cx: &mut Cx<PressPointerDemo>) -> El {
     let accent_hover = rune::color::hex("#274DEA").unwrap_or(accent);
     let accent_press = rune::color::hex("#1A34A8").unwrap_or(accent);
 
-    let toggle_cursor = row()
-        .key("toggle-cursor")
-        .h(28.0)
-        .px(12.0)
-        .center()
-        .radius(radius::SM)
+    let toggle_cursor = row().key("toggle-cursor").h(28.0).px(12.0).center().radius(radius::SM)
         .fill(if s.pointer_default { accent } else { t.control_track })
         .hover_fill(if s.pointer_default { accent_hover } else { t.hover })
-        .role("switch")
-        .label("App-wide press_cursor(Pointer)")
-        .checked(s.pointer_default)
-        .focusable(true)
+        .role("switch").label("App-wide press_cursor(Pointer)").checked(s.pointer_default).focusable(true)
         .on_press(|s: &mut PressPointerDemo| s.pointer_default = !s.pointer_default)
         .child(text("press_cursor").font(type_::LABEL).color(if s.pointer_default { Color::WHITE } else { t.text }));
 
-    let grab_header = row()
-        .key("grab-header")
-        .w_full()
-        .h(40.0)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .justify_between()
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .cursor(Cursor::Grab)
-        .hit()
+    let grab_header = row().key("grab-header").w_full().h(40.0).px(12.0).gap(8.0).center_y().justify_between()
+        .radius(radius::MD).fill(t.card).border(1.0, t.card_border)
+        .cursor(Cursor::Grab).hit()
         .child(text("Grab header").font(type_::LABEL).color(t.text_secondary))
         .child(
-            row()
-                .gap(6.0)
-                .center_y()
+            row().gap(6.0).center_y()
                 .child(
-                    row()
-                        .key("header-action")
-                        .h(26.0)
-                        .px(10.0)
-                        .center()
-                        .radius(radius::SM)
-                        .fill(t.control_track)
-                        .hover_fill(t.hover)
-                        .role("button")
-                        .label("Header action")
-                        .focusable(true)
+                    row().key("header-action").h(26.0).px(10.0).center().radius(radius::SM)
+                        .fill(t.control_track).hover_fill(t.hover)
+                        .role("button").label("Header action").focusable(true)
                         .on_press_tx(|s: &mut PressPointerDemo, tx: &mut Tx| {
                             s.record(tx.press_point(), true);
                         })
                         .child(text("Action").font(type_::LABEL).color(t.text)),
                 )
                 .child(
-                    row()
-                        .key("explicit-cursor")
-                        .h(26.0)
-                        .px(10.0)
-                        .center()
-                        .radius(radius::SM)
-                        .fill(t.control_track)
-                        .hover_fill(t.hover)
+                    row().key("explicit-cursor").h(26.0).px(10.0).center().radius(radius::SM)
+                        .fill(t.control_track).hover_fill(t.hover)
                         .cursor(Cursor::Crosshair)
-                        .role("button")
-                        .label("Explicit crosshair")
-                        .focusable(true)
+                        .role("button").label("Explicit crosshair").focusable(true)
                         .on_press_tx(|s: &mut PressPointerDemo, tx: &mut Tx| {
                             s.record(tx.press_point(), true);
                         })
                         .child(text("Crosshair").font(type_::LABEL).color(t.text)),
                 )
                 .child(
-                    row()
-                        .key("disabled-action")
-                        .h(26.0)
-                        .px(10.0)
-                        .center()
-                        .radius(radius::SM)
-                        .fill(t.control_track)
-                        .opacity(0.5)
-                        .role("button")
-                        .label("Disabled button")
-                        .disabled(true)
-                        .hit()
+                    row().key("disabled-action").h(26.0).px(10.0).center().radius(radius::SM)
+                        .fill(t.control_track).opacity(0.5)
+                        .role("button").label("Disabled button").disabled(true).hit()
                         .child(text("Disabled").font(type_::LABEL).color(t.text_secondary)),
                 ),
         );
@@ -134,41 +89,20 @@ pub(crate) fn view(s: &PressPointerDemo, cx: &mut Cx<PressPointerDemo>) -> El {
         el().key(key).size(8.0, 8.0).radius(4.0).fill(if on { on_color } else { off_color })
     };
 
-    let bounds_card = col()
-        .key("bounds-pill")
-        .w_full()
-        .padding(12.0)
-        .gap(10.0)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, if s.pill_inside { accent } else { t.card_border })
+    let bounds_card = col().key("bounds-pill").w_full().padding(12.0).gap(10.0)
+        .radius(radius::MD).fill(t.card).border(1.0, if s.pill_inside { accent } else { t.card_border })
         .on_hover_change(|s: &mut PressPointerDemo, inside, _| s.pill_inside = inside)
         .child(
-            row()
-                .w_full()
-                .justify_between()
-                .center_y()
+            row().w_full().justify_between().center_y()
                 .child(text("Default container (holds hover through press)").font(type_::LABEL).color(t.text_secondary))
                 .child(indicator("pill-state", s.pill_inside, accent, t.control_track)),
         )
         .child(
-            row()
-                .key("bounds-btn")
-                .w_full()
-                .h(52.0)
-                .px(14.0)
-                .center_y()
-                .justify_between()
-                .radius(radius::SM)
-                .fill(accent)
-                .hover_fill(accent_hover)
-                .press_fill(accent_press)
+            row().key("bounds-btn").w_full().h(52.0).px(14.0).center_y().justify_between().radius(radius::SM)
+                .fill(accent).hover_fill(accent_hover).press_fill(accent_press)
                 .press_scale(0.97)
                 .hover_tracks_bounds()
-                .role("button")
-                .label("Press & drag outside bounds")
-                .focusable(true)
-                .press_on_return()
+                .role("button").label("Press & drag outside bounds").focusable(true).press_on_return()
                 .on_hover_change(|s: &mut PressPointerDemo, inside, _| s.card_inside = inside)
                 .on_press_tx(|s: &mut PressPointerDemo, tx: &mut Tx| {
                     s.record(tx.press_point(), true);
@@ -184,59 +118,21 @@ pub(crate) fn view(s: &PressPointerDemo, cx: &mut Cx<PressPointerDemo>) -> El {
         );
 
     col().w_full().h_full().center().padding(16.0).child(
-        col()
-            .w_full()
-            .max_w(420.0)
-            .gap(10.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .center_y()
-                    .child(
-                        text("Cx::press_cursor · Tx::press_point · El::hover_tracks_bounds")
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
-                    )
-                    .child(toggle_cursor),
-            )
+        col().w_full().max_w(420.0).gap(10.0)
+            .child(row().w_full().justify_between().center_y()
+                .child(text("Cx::press_cursor · Tx::press_point · El::hover_tracks_bounds").font(type_::LABEL).color(t.text_secondary))
+                .child(toggle_cursor))
             .child(grab_header)
             .child(bounds_card)
             .child(
-                row()
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
+                row().w_full().gap(8.0).center_y()
+                    .child(text({
+                        let p = s.last_point.unwrap_or_default();
+                        format!("presses {} · local {:.0},{:.0} · win {:.0},{:.0}", s.presses, p.x, p.y, p.window_x, p.window_y)
+                    }).key("press-readout").w(292.0).font(type_::LABEL).color(t.text).instant_changes())
                     .child(
-                        text({
-                            let p = s.last_point.unwrap_or_default();
-                            format!(
-                                "presses {} · local {:.0},{:.0} · win {:.0},{:.0}",
-                                s.presses, p.x, p.y, p.window_x, p.window_y
-                            )
-                        })
-                        .key("press-readout")
-                        .w(292.0)
-                        .font(type_::LABEL)
-                        .color(t.text)
-                        .instant_changes(),
-                    )
-                    .child(
-                        row()
-                            .w(120.0)
-                            .h(28.0)
-                            .px(8.0)
-                            .center_y()
-                            .radius(radius::SM)
-                            .fill(t.card)
-                            .border(1.0, t.card_border)
-                            .child(
-                                text_input(&s.field, type_::LABEL)
-                                    .key("cursor-field")
-                                    .w_full()
-                                    .color(t.text)
-                                    .on_edit(|s: &mut PressPointerDemo| &mut s.field),
-                            ),
+                        row().w(120.0).h(28.0).px(8.0).center_y().radius(radius::SM).fill(t.card).border(1.0, t.card_border)
+                            .child(text_input(&s.field, type_::LABEL).key("cursor-field").w_full().color(t.text).on_edit(|s: &mut PressPointerDemo| &mut s.field)),
                     ),
             ),
     )
@@ -298,29 +194,15 @@ mod tests {
         let rt = Runtime::new(PressPointerDemo::default(), view, (520.0, 320.0), Env::new(true, 1.0));
         let mut run = rune::motion_gate::Run::new(rt, 120.0);
         run.idle(0.1);
-        run.act("hover bounds", |rt| {
-            let (x, y) = rt.find("bounds-btn").unwrap();
-            rt.pointer_move(x, y);
-        });
+        run.act("hover bounds", |rt| { let (x, y) = rt.find("bounds-btn").unwrap(); rt.pointer_move(x, y); });
         run.play(0.15);
-        run.act("press bounds", |rt| {
-            let (x, y) = rt.find("bounds-btn").unwrap();
-            rt.pointer_down(x, y);
-        });
+        run.act("press bounds", |rt| { let (x, y) = rt.find("bounds-btn").unwrap(); rt.pointer_down(x, y); });
         run.play(0.15);
-        run.act("drag outside", |rt| {
-            rt.pointer_move(4.0, 4.0);
-        });
+        run.act("drag outside", |rt| { rt.pointer_move(4.0, 4.0); });
         run.play(0.15);
-        run.act("drag back inside", |rt| {
-            let (x, y) = rt.find("bounds-btn").unwrap();
-            rt.pointer_move(x, y);
-        });
+        run.act("drag back inside", |rt| { let (x, y) = rt.find("bounds-btn").unwrap(); rt.pointer_move(x, y); });
         run.play(0.15);
-        run.act("release bounds", |rt| {
-            let (x, y) = rt.find("bounds-btn").unwrap();
-            rt.pointer_up(x, y);
-        });
+        run.act("release bounds", |rt| { let (x, y) = rt.find("bounds-btn").unwrap(); rt.pointer_up(x, y); });
         run.play(0.3);
         run.quiet();
         run.play(0.2);

@@ -20,7 +20,10 @@ fn sheet_view(s: &Sheet, _: &mut Cx<Sheet>) -> El {
             }
             false
         })
-        .children(s.shown.then(|| el().key("sheet").size(80.0, 40.0).transition(Transition::opacity())))
+        .children(
+            s.shown
+                .then(|| el().key("sheet").size(80.0, 40.0).transition(Transition::opacity())),
+        )
 }
 
 /// A sheet whose Close button, pressed with the pointer, closes it.
@@ -36,7 +39,12 @@ fn dialog_view(s: &Dialog, _: &mut Cx<Dialog>) -> El {
                 .key("sheet")
                 .size(160.0, 120.0)
                 .transition(Transition::opacity())
-                .child(row().key("close").size(80.0, 24.0).on_press(|s: &mut Dialog| s.shown = false)),
+                .child(
+                    row()
+                        .key("close")
+                        .size(80.0, 24.0)
+                        .on_press(|s: &mut Dialog| s.shown = false),
+                ),
         );
     }
     root
@@ -60,7 +68,10 @@ fn moving_view(s: &Moving, _: &mut Cx<Moving>) -> El {
             false
         })
         .child(el().key("box").absolute(s.x, 0.0).size(10.0, 10.0))
-        .children(s.shown.then(|| el().key("sheet").size(80.0, 40.0).transition(Transition::opacity())))
+        .children(
+            s.shown
+                .then(|| el().key("sheet").size(80.0, 40.0).transition(Transition::opacity())),
+        )
 }
 
 fn find<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<ElementInfo> {
@@ -70,8 +81,15 @@ fn find<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<ElementInfo> {
 /// The sheet is mounted, exiting, and mid-fade rather than unmounted in the settle frame.
 fn assert_exiting<S: 'static>(rt: &Runtime<S>) {
     let sheet = find(rt, "sheet").expect("the sheet stays mounted while its exit plays");
-    assert!(sheet.exiting, "it is exiting, not unmounted in the settle frame: {sheet:?}");
-    assert!(sheet.opacity > 0.0 && sheet.opacity < 1.0, "mid-fade: {}", sheet.opacity);
+    assert!(
+        sheet.exiting,
+        "it is exiting, not unmounted in the settle frame: {sheet:?}"
+    );
+    assert!(
+        sheet.opacity > 0.0 && sheet.opacity < 1.0,
+        "mid-fade: {}",
+        sheet.opacity
+    );
 }
 
 fn assert_gone<S: 'static>(rt: &mut Runtime<S>) {
@@ -83,7 +101,12 @@ fn assert_gone<S: 'static>(rt: &mut Runtime<S>) {
 
 #[test]
 fn a_settle_with_input_still_exits_the_element_that_input_removes() {
-    let mut rt = Runtime::new(Sheet { shown: true }, sheet_view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Sheet { shown: true },
+        sheet_view,
+        (200.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
@@ -99,7 +122,12 @@ fn a_settle_with_input_still_exits_the_element_that_input_removes() {
 /// before the settle moved ahead of the input.
 #[test]
 fn an_unhandled_key_on_a_settle_frame_still_reports_settled() {
-    let mut rt = Runtime::new(Sheet { shown: true }, sheet_view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Sheet { shown: true },
+        sheet_view,
+        (200.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
@@ -112,7 +140,12 @@ fn an_unhandled_key_on_a_settle_frame_still_reports_settled() {
 
 #[test]
 fn a_settle_with_a_press_still_exits_the_sheet_that_press_closes() {
-    let mut rt = Runtime::new(Dialog { shown: true }, dialog_view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Dialog { shown: true },
+        dialog_view,
+        (200.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     let close = find(&rt, "close").expect("the Close button").rect;
     let (x, y) = (close[0] + close[2] / 2.0, close[1] + close[3] / 2.0);
@@ -126,7 +159,12 @@ fn a_settle_with_a_press_still_exits_the_sheet_that_press_closes() {
 
 #[test]
 fn a_settle_lands_running_motion_and_the_input_still_exits() {
-    let mut rt = Runtime::new(Moving { x: 0.0, shown: true }, moving_view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Moving { x: 0.0, shown: true },
+        moving_view,
+        (200.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
@@ -141,7 +179,11 @@ fn a_settle_lands_running_motion_and_the_input_still_exits() {
     rt.settle_all();
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
-    assert_eq!(rt.presented("box").unwrap().0[0], 80.0, "the settle lands the spring in its frame");
+    assert_eq!(
+        rt.presented("box").unwrap().0[0],
+        80.0,
+        "the settle lands the spring in its frame"
+    );
     assert_exiting(&rt);
     assert_gone(&mut rt);
 }

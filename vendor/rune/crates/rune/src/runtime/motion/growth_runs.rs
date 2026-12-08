@@ -46,15 +46,10 @@ impl GrowthRun {
         let GrowthRun::Formed { rows, targets, track, .. } = self else { return false };
         let aims = rows.iter().zip(&*targets).all(|(id, &t)| grows.get(id).is_none_or(|g| (g.target - t).abs() < 1e-4));
         let present: Vec<usize> = rows.iter().filter_map(|id| order.iter().position(|o| o == id)).collect();
-        if aims && present.windows(2).all(|w| w[1] == w[0] + 1) {
-            return true;
-        }
+        if aims && present.windows(2).all(|w| w[1] == w[0] + 1) { return true; }
         let speed = track.v;
         for id in rows.iter() {
-            if let Some(g) = grows.get_mut(id)
-                && g.h > 1e-4
-                && g.h < g.target.max(g.h) - 1e-4
-            {
+            if let Some(g) = grows.get_mut(id) && g.h > 1e-4 && g.h < g.target.max(g.h) - 1e-4 {
                 g.v = speed;
             }
         }
@@ -77,13 +72,7 @@ impl GrowthRun {
 
     /// Steps the block and gives each row its share: rows above the edge whole, the row at the
     /// edge its part and the feather, rows past it nothing. Returns how far the rows grew.
-    fn step(
-        &mut self,
-        steps: crate::growth::Substeps,
-        spring: rune_motion::Spring,
-        edge: &crate::growth::StreamEdge,
-        grows: &mut HashMap<NodeId, GrowTrack>,
-    ) -> f32 {
+    fn step(&mut self, steps: crate::growth::Substeps, spring: rune_motion::Spring, edge: &crate::growth::StreamEdge, grows: &mut HashMap<NodeId, GrowTrack>) -> f32 {
         let GrowthRun::Formed { rows, extents, track, .. } = self else { return 0.0 };
         for dt in steps {
             track.step_by(dt, spring, edge, false);
@@ -107,26 +96,17 @@ impl tracks::MotionState {
     /// At a commit, after the stack's rows have their new targets: breaks blocks this commit
     /// changed and forms new ones from runs of rows in `order` that were `opened` (new fold rows
     /// growing from nothing) or `shut` (fold rows that left) by it.
-    pub(in crate::runtime) fn link_growth_runs(
-        &mut self,
-        stack: &mut Stack,
-        order: &[NodeId],
-        opened: &[NodeId],
-        shut: &[NodeId],
-    ) {
+    pub(in crate::runtime) fn link_growth_runs(&mut self, stack: &mut Stack, order: &[NodeId], opened: &[NodeId], shut: &[NodeId]) {
         let grows = &mut self.grows;
         stack.runs.retain_mut(|run| run.commit(order, grows));
         for id in shut {
-            if let Some(g) = grows.get_mut(id) {
-                g.retarget(0.0);
-            }
+            if let Some(g) = grows.get_mut(id) { g.retarget(0.0); }
         }
         let fold = |g: &GrowTrack| (g.glide(), g.feather());
         for set in [opened, shut] {
             let mut block: Vec<NodeId> = Vec::new();
             for id in order.iter().map(Some).chain([None]) {
-                let eligible = id
-                    .filter(|id| set.contains(id))
+                let eligible = id.filter(|id| set.contains(id))
                     .and_then(|id| grows.get(id))
                     .filter(|g| g.glide().is_some() && !g.staged() && g.lift() == 0.0);
                 if let (Some(g), Some(id)) = (eligible, id)
@@ -135,27 +115,18 @@ impl tracks::MotionState {
                     block.push(*id);
                     continue;
                 }
-                if block.len() > 1
-                    && let Some(run) = GrowthRun::link(&block, grows)
-                {
+                if block.len() > 1 && let Some(run) = GrowthRun::link(&block, grows) {
                     stack.runs.push(run);
                 }
                 block.clear();
-                if let (Some(_), Some(id)) = (eligible, id) {
-                    block.push(*id);
-                }
+                if let (Some(_), Some(id)) = (eligible, id) { block.push(*id); }
             }
         }
     }
 
     /// Steps a stack's blocks before its rows, and returns the rows they moved (which skip their
     /// own step this frame) and how far they grew.
-    pub(in crate::runtime) fn step_growth_runs(
-        stack: &mut Stack,
-        grows: &mut HashMap<NodeId, GrowTrack>,
-        steps: crate::growth::Substeps,
-        spec: crate::el::GrowthSpec,
-    ) -> (Vec<NodeId>, f32) {
+    pub(in crate::runtime) fn step_growth_runs(stack: &mut Stack, grows: &mut HashMap<NodeId, GrowTrack>, steps: crate::growth::Substeps, spec: crate::el::GrowthSpec) -> (Vec<NodeId>, f32) {
         let (mut rows, mut grown) = (Vec::new(), 0.0);
         stack.runs.retain_mut(|run| {
             grown += run.step(steps, spec.spring, &spec.edge, grows);

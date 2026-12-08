@@ -103,10 +103,11 @@ impl ReopenState {
         self.maximized_before_full_screen = false;
         if track_size {
             let size = if use_physical_size {
-                state.physical_size.filter(|&(w, h)| w > 0 && h > 0).map(|(w, h)| RestoredSize::Physical(w, h))
+                state.physical_size
+                    .filter(|&(w, h)| w > 0 && h > 0)
+                    .map(|(w, h)| RestoredSize::Physical(w, h))
             } else {
-                state
-                    .logical_size
+                state.logical_size
                     .filter(|&(w, h)| w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite())
                     .map(|(w, h)| RestoredSize::Logical(w, h))
             };
@@ -143,7 +144,11 @@ impl ReopenState {
     }
 
     /// Seeds initial restored bounds before first creation (from `App::window_placement`).
-    pub(in crate::window) fn seed_initial(&mut self, position: Option<Position>, size: Option<RestoredSize>) {
+    pub(in crate::window) fn seed_initial(
+        &mut self,
+        position: Option<Position>,
+        size: Option<RestoredSize>,
+    ) {
         if let Some(pos) = position {
             self.restored_position = Some(pos);
         }
@@ -153,8 +158,16 @@ impl ReopenState {
     }
 
     pub(in crate::window) fn create_plan(&self, resizable: bool, panel: bool) -> CreatePlan {
-        let open_as = if resizable && !panel { self.open_as } else { OpenAs::Normal };
-        CreatePlan { open_as, size: self.restored_size, position: self.restored_position }
+        let open_as = if resizable && !panel {
+            self.open_as
+        } else {
+            OpenAs::Normal
+        };
+        CreatePlan {
+            open_as,
+            size: self.restored_size,
+            position: self.restored_position,
+        }
     }
 }
 

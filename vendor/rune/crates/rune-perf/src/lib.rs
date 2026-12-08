@@ -7,6 +7,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod incident;
+pub mod live;
 mod recorder;
 #[cfg(not(target_arch = "wasm32"))]
 mod stats;
@@ -27,9 +28,7 @@ pub(crate) const LARGE_BYTES: u64 = 8 << 20;
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
 #[allow(clippy::disallowed_methods)]
-pub(crate) fn now() -> std::time::Instant {
-    std::time::Instant::now()
-}
+pub(crate) fn now() -> std::time::Instant { std::time::Instant::now() }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[inline]
@@ -92,11 +91,7 @@ pub enum Outcome {
 
 impl Outcome {
     fn name(self) -> &'static str {
-        match self {
-            Self::Drawn => "drawn",
-            Self::Unchanged => "unchanged",
-            Self::Skipped => "skipped",
-        }
+        match self { Self::Drawn => "drawn", Self::Unchanged => "unchanged", Self::Skipped => "skipped" }
     }
 }
 
@@ -158,9 +153,7 @@ impl Frame {
     }
 
     /// Update plus compositor time, when both were measured.
-    pub fn work_ms(self) -> Option<f64> {
-        self.update_ms.zip(self.render_ms).map(|(u, r)| u + r).filter(|v| v.is_finite())
-    }
+    pub fn work_ms(self) -> Option<f64> { self.update_ms.zip(self.render_ms).map(|(u, r)| u + r).filter(|v| v.is_finite()) }
 
     fn sanitize(mut self) -> Self {
         for t in [&mut self.update_ms, &mut self.render_ms, &mut self.input_to_frame_ms, &mut self.gpu_ms] {
@@ -183,10 +176,7 @@ pub fn take_allocated_bytes() -> Option<u64> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Sample {
-    at_ms: u64,
-    frame: Frame,
-}
+pub(crate) struct Sample { at_ms: u64, frame: Frame }
 
 impl Sample {
     fn anomaly(self) -> bool {

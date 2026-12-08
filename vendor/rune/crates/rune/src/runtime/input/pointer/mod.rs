@@ -1,0 +1,24 @@
+//! Pointer press, drag, drag-out, cursor and wheel/fling input entry.
+
+use super::*;
+
+pub(in crate::runtime) mod claim;
+mod cursor;
+mod drag;
+mod map;
+mod press;
+pub(in crate::runtime) mod velocity;
+mod wheel;
+
+/// How far (points, per axis) a mouse or pen click may travel and still count as a click or
+/// pair into a multi-click.
+pub(in crate::runtime) const CLICK_SLOP: f32 = 4.0;
+
+/// How far (points, Euclidean distance) successive touch taps may land apart and still pair into
+/// a double- or triple-tap (5× `TOUCH_SLOP`, matching platform touch double-tap slop).
+pub(in crate::runtime) const TOUCH_MULTI_TAP_SLOP: f32 = 40.0;
+
+#[cfg(test)]
+mod control_click_presses_tests;
+#[cfg(test)]
+mod map_tests;

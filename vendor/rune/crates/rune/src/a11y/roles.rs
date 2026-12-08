@@ -33,7 +33,8 @@ pub(crate) enum AkRole {
     Button,
     /// Decorative icon: `Role::Image` when labelled or keyed, omitted otherwise.
     Icon,
-    /// A rule between sections is decoration; one that drags (`cx.pressable`) is a splitter.
+    /// Separator: `Role::Splitter` when pressable, focusable, labelled, or keyed; omitted when
+    /// bare so purely decorative unlabelled hairlines stay out of the tree.
     Separator,
     /// Wrapper around a text field: kept as a group when keyed, omitted otherwise.
     TextBoxWrapper,
@@ -41,7 +42,7 @@ pub(crate) enum AkRole {
     Omit,
     /// Plain layout container (`"group"`), resolved from context via `group(cx)`.
     Group,
-    /// Role with no fixed AccessKit mapping (e.g. `"scrollbar"`): uses the unknown-role fallback.
+    /// Role with no fixed AccessKit mapping: uses the unknown-role fallback.
     Fallback,
 }
 
@@ -179,7 +180,7 @@ pub(crate) const ROLES: &[RoleSpec] = &[
     RoleSpec::role("blockquote", Role::Blockquote),
     RoleSpec::role("menuitemcheckbox", Role::MenuItemCheckBox).warn_nameless().web_control().pointer(),
     RoleSpec::role("menuitemradio", Role::MenuItemRadio).warn_nameless().web_control().pointer(),
-    RoleSpec::new("scrollbar", AkRole::Fallback).pointer(),
+    RoleSpec::role("scrollbar", Role::ScrollBar).warn_nameless().web_control().pointer(),
     RoleSpec::role("spinbutton", Role::SpinButton).warn_nameless().web_control().pointer(),
     RoleSpec::role("tabpanel", Role::TabPanel).aria_container(),
     RoleSpec::role("article", Role::Article).container("article"),
@@ -206,6 +207,9 @@ pub(crate) const ROLES: &[RoleSpec] = &[
     RoleSpec::role("menubar", Role::MenuBar).aria_container(),
     RoleSpec::role("timer", Role::Timer),
     RoleSpec::role("meter", Role::Meter),
+    RoleSpec::role("description-list", Role::DescriptionList).container("dl"),
+    RoleSpec::role("term", Role::Term).container("dt"),
+    RoleSpec::role("definition", Role::Definition).container("dd"),
     RoleSpec::new("sidebar-grip", AkRole::Separator),
     RoleSpec::new("presentation", AkRole::Omit),
 ];
@@ -214,14 +218,10 @@ const _: () = assert!(ROLES.len() < u8::MAX as usize);
 
 const fn str_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
-    if a.len() != b.len() {
-        return false;
-    }
+    if a.len() != b.len() { return false; }
     let mut i = 0;
     while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
+        if a[i] != b[i] { return false; }
         i += 1;
     }
     true
@@ -231,9 +231,7 @@ const fn str_eq(a: &str, b: &str) -> bool {
 pub(crate) const fn index(role: &str) -> Option<u8> {
     let mut i = 0;
     while i < ROLES.len() {
-        if str_eq(ROLES[i].name, role) {
-            return Some(i as u8);
-        }
+        if str_eq(ROLES[i].name, role) { return Some(i as u8); }
         i += 1;
     }
     None
@@ -250,31 +248,21 @@ pub(crate) fn spec(role: &str) -> Option<&'static RoleSpec> {
 /// a plain layout box).
 pub(crate) fn map(role: &str, cx: &RoleCtx) -> Option<Role> {
     if cx.input {
-        return Some(if cx.secure {
-            Role::PasswordInput
-        } else if role == "searchbox" {
-            Role::SearchInput
-        } else if role == "combobox" {
-            Role::EditableComboBox
-        } else if role == "spinbutton" {
-            Role::SpinButton
-        } else if cx.multiline {
-            Role::MultilineTextInput
-        } else {
-            Role::TextInput
-        });
+        return Some(if cx.secure { Role::PasswordInput }
+            else if role == "searchbox" { Role::SearchInput }
+            else if role == "combobox" { Role::EditableComboBox }
+            else if role == "spinbutton" { Role::SpinButton }
+            else if cx.multiline { Role::MultilineTextInput } else { Role::TextInput });
     }
     match spec(role).map_or(AkRole::Fallback, |s| s.ak) {
         AkRole::Fixed(r) => Some(r),
         AkRole::Button => Some(if cx.default_button { Role::DefaultButton } else { Role::Button }),
         AkRole::Icon => (cx.labelled || cx.keyed).then_some(Role::Image),
-        AkRole::Separator => cx.pressable.then_some(Role::Splitter),
+        AkRole::Separator => (cx.pressable || cx.focusable || cx.labelled || cx.keyed).then_some(Role::Splitter),
         AkRole::TextBoxWrapper => cx.keyed.then_some(Role::Group),
         AkRole::Omit => None,
         AkRole::Group => group(cx),
-        AkRole::Fallback => {
-            Some(if cx.pressable && cx.focusable { Role::Button } else { group(cx).unwrap_or(Role::Group) })
-        }
+        AkRole::Fallback => Some(if cx.pressable && cx.focusable { Role::Button } else { group(cx).unwrap_or(Role::Group) }),
     }
 }
 
@@ -284,21 +272,11 @@ pub(crate) fn map(role: &str, cx: &RoleCtx) -> Option<Role> {
 /// that only takes a pointer's press (a pane that clears a selection, a scrim that closes a
 /// popover) is no button, as a `<div onclick>` isn't: it keeps its press as an action.
 fn group(cx: &RoleCtx) -> Option<Role> {
-    if cx.modal {
-        return Some(Role::Dialog);
-    }
-    if cx.pressable && cx.focusable {
-        return Some(if cx.default_button { Role::DefaultButton } else { Role::Button });
-    }
-    if cx.scrolls {
-        return Some(Role::ScrollView);
-    }
-    if cx.has_text {
-        return Some(Role::Label);
-    }
-    if cx.image && (cx.keyed || cx.labelled) {
-        return Some(Role::Image);
-    }
+    if cx.modal { return Some(Role::Dialog); }
+    if cx.pressable && cx.focusable { return Some(if cx.default_button { Role::DefaultButton } else { Role::Button }); }
+    if cx.scrolls { return Some(Role::ScrollView); }
+    if cx.has_text { return Some(Role::Label); }
+    if cx.image && (cx.keyed || cx.labelled) { return Some(Role::Image); }
     (cx.keyed || cx.labelled).then_some(Role::Group)
 }
 
@@ -355,26 +333,11 @@ impl AkRoleMeta {
         focus_role: "group",
     };
 
-    const fn focus(mut self, role: &'static str) -> Self {
-        self.focus_role = role;
-        self
-    }
-    const fn content_name(mut self) -> Self {
-        self.named_from_content = true;
-        self
-    }
-    const fn selectable(mut self) -> Self {
-        self.selectable_item = true;
-        self
-    }
-    const fn leaf(mut self) -> Self {
-        self.leaf_control = true;
-        self
-    }
-    const fn ak_named(mut self) -> Self {
-        self.named_by_accesskit = true;
-        self
-    }
+    const fn focus(mut self, role: &'static str) -> Self { self.focus_role = role; self }
+    const fn content_name(mut self) -> Self { self.named_from_content = true; self }
+    const fn selectable(mut self) -> Self { self.selectable_item = true; self }
+    const fn leaf(mut self) -> Self { self.leaf_control = true; self }
+    const fn ak_named(mut self) -> Self { self.named_by_accesskit = true; self }
 }
 
 const fn ak_meta(role: Role) -> AkRoleMeta {
@@ -399,11 +362,10 @@ const fn ak_meta(role: Role) -> AkRoleMeta {
         Role::Cell => D.focus("gridcell").content_name(),
         Role::ColumnHeader | Role::RowHeader | Role::Tooltip | Role::Status | Role::Alert => D.content_name(),
         Role::Heading => D.focus("heading").content_name(),
-        Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::PasswordInput | Role::Terminal => {
-            D.focus("textbox")
-        }
+        Role::TextInput | Role::MultilineTextInput | Role::SearchInput | Role::PasswordInput | Role::Terminal => D.focus("textbox"),
         Role::Slider => D.focus("slider"),
         Role::SpinButton => D.focus("spinbutton"),
+        Role::ScrollBar => D.focus("scrollbar"),
         Role::ComboBox | Role::EditableComboBox => D.focus("combobox"),
         Role::Article => D.focus("article"),
         Role::Feed => D.focus("feed"),
@@ -411,6 +373,8 @@ const fn ak_meta(role: Role) -> AkRoleMeta {
         Role::Dialog => D.focus("dialog"),
         Role::AlertDialog => D.focus("alertdialog"),
         Role::Region => D.focus("region"),
+        Role::Term => D.focus("term"),
+        Role::Definition => D.focus("definition"),
         Role::Image => D.focus("img"),
         _ => D,
     }
@@ -427,6 +391,13 @@ pub(crate) fn named_from_content(role: Role) -> bool {
 /// Roles whose items carry a selected state (UIA SelectionItem, AX selected).
 pub(crate) fn selectable_item(role: Role) -> bool {
     ak_meta(role).selectable_item
+}
+
+/// Roles where `El::checked` maps to selection (AccessKit `selected`, ARIA `aria-selected`)
+/// rather than a toggle state (`toggled` / `aria-checked`), matching the web mirror's
+/// `checked_attr`.
+pub(crate) fn checked_as_selected(role: Role) -> bool {
+    matches!(role, Role::ListBoxOption | Role::MenuListOption | Role::Tab)
 }
 
 /// Controls a reader hears as one thing: Chromium makes the content of a button, checkbox, radio
@@ -526,9 +497,7 @@ pub(crate) fn name(role: Role) -> String {
     let mut out = String::with_capacity(debug.len() + 4);
     for (i, c) in debug.chars().enumerate() {
         if c.is_ascii_uppercase() {
-            if i > 0 {
-                out.push('-');
-            }
+            if i > 0 { out.push('-'); }
             out.push(c.to_ascii_lowercase());
         } else {
             out.push(c);
@@ -538,205 +507,5 @@ pub(crate) fn name(role: Role) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-
-    fn cx() -> RoleCtx {
-        RoleCtx {
-            pressable: false,
-            focusable: false,
-            input: false,
-            multiline: false,
-            secure: false,
-            scrolls: false,
-            modal: false,
-            default_button: false,
-            labelled: false,
-            keyed: false,
-            has_text: false,
-            image: false,
-        }
-    }
-
-    #[test]
-    fn maps_aria_roles_and_rune_component_roles() {
-        assert_eq!(map("button", &cx()), Some(Role::Button));
-        assert_eq!(map("button", &RoleCtx { default_button: true, ..cx() }), Some(Role::DefaultButton));
-        assert_eq!(map("switch", &cx()), Some(Role::Switch));
-        assert_eq!(map("option", &cx()), Some(Role::ListBoxOption));
-        assert_eq!(map("progressbar", &cx()), Some(Role::ProgressIndicator));
-        assert_eq!(map("segmented", &cx()), Some(Role::RadioGroup));
-        assert_eq!(map("none", &RoleCtx { pressable: true, ..cx() }), None);
-        assert_eq!(map("scrollbar", &cx()), Some(Role::Group));
-    }
-
-    #[test]
-    fn text_fields_take_their_kind_from_the_editor() {
-        let field = RoleCtx { input: true, ..cx() };
-        assert_eq!(map("textbox", &field), Some(Role::TextInput));
-        assert_eq!(map("searchbox", &field), Some(Role::SearchInput));
-        assert_eq!(map("combobox", &field), Some(Role::EditableComboBox));
-        assert_eq!(map("spinbutton", &field), Some(Role::SpinButton));
-        assert_eq!(map("combobox", &cx()), Some(Role::ComboBox));
-        assert_eq!(map("textbox", &RoleCtx { multiline: true, ..field }), Some(Role::MultilineTextInput));
-        assert_eq!(map("textbox", &RoleCtx { secure: true, ..field }), Some(Role::PasswordInput));
-        assert_eq!(map("combobox", &RoleCtx { secure: true, ..field }), Some(Role::PasswordInput));
-        assert_eq!(map("spinbutton", &RoleCtx { secure: true, ..field }), Some(Role::PasswordInput));
-        assert_eq!(focus_role(Role::EditableComboBox), "combobox");
-        assert_eq!(focus_role(Role::SpinButton), "spinbutton");
-    }
-
-    #[test]
-    fn plain_boxes_join_their_parent_unless_they_mean_something() {
-        assert_eq!(map("group", &cx()), None);
-        assert_eq!(map("group", &RoleCtx { keyed: true, ..cx() }), Some(Role::Group));
-        assert_eq!(map("group", &RoleCtx { scrolls: true, ..cx() }), Some(Role::ScrollView));
-        assert_eq!(map("group", &RoleCtx { pressable: true, focusable: true, ..cx() }), Some(Role::Button));
-        assert_eq!(map("group", &RoleCtx { pressable: true, ..cx() }), None);
-        assert_eq!(map("group", &RoleCtx { modal: true, ..cx() }), Some(Role::Dialog));
-        assert_eq!(map("icon", &cx()), None);
-        assert_eq!(map("icon", &RoleCtx { labelled: true, ..cx() }), Some(Role::Image));
-        assert_eq!(map("whatever", &RoleCtx { pressable: true, focusable: true, ..cx() }), Some(Role::Button));
-        assert_eq!(map("whatever", &RoleCtx { pressable: true, ..cx() }), Some(Role::Group));
-    }
-
-    #[test]
-    fn names_are_kebab_case() {
-        assert_eq!(name(Role::ListBoxOption), "list-box-option");
-        assert_eq!(name(Role::Button), "button");
-    }
-
-    #[test]
-    fn canonical_table_is_unique_complete_and_consistent() {
-        let mut seen = HashSet::new();
-        for (i, row) in ROLES.iter().enumerate() {
-            assert!(seen.insert(row.name), "duplicate role in ROLES: {}", row.name);
-            assert_eq!(index(row.name), Some(i as u8), "index mismatch for {}", row.name);
-            let tag = crate::el::RoleTag::of(row.name).expect("RoleTag covers every ROLES row");
-            assert_eq!(tag.name(), Some(row.name));
-            if let Some(aria) = row.container_aria {
-                assert_eq!(row.container_tag, Some("div"), "container_aria role {} should use div tag", row.name);
-                assert_eq!(aria, row.name);
-            }
-            if let Some(ctrl) = row.web_control_role {
-                assert_eq!(ctrl, row.name);
-                assert!(row.warn_nameless, "web control role {} should warn when nameless", row.name);
-                if let AkRole::Fixed(ak) = row.ak {
-                    assert_eq!(focus_role(ak), ctrl, "focus_role disagrees with web_control_role for {}", row.name);
-                }
-            }
-            if let AkRole::Fixed(ak) = row.ak {
-                assert!(
-                    !(named_from_content(ak) && named_by_accesskit(ak)),
-                    "role {ak:?} cannot be named both by Rune and by AccessKit"
-                );
-            }
-        }
-        assert!(!(named_from_content(Role::Button) && named_by_accesskit(Role::Button)));
-        assert!(!(named_from_content(Role::DefaultButton) && named_by_accesskit(Role::DefaultButton)));
-    }
-
-    #[test]
-    fn canonical_table_preserves_web_and_warning_projections() {
-        let warn: Vec<&str> = ROLES.iter().filter(|r| r.warn_nameless).map(|r| r.name).collect();
-        assert_eq!(warn.len(), 18);
-        for name in [
-            "button",
-            "toggle",
-            "swatch",
-            "sidebar-toggle",
-            "checkbox",
-            "switch",
-            "radio",
-            "segment",
-            "link",
-            "tab",
-            "menuitem",
-            "menuitemcheckbox",
-            "menuitemradio",
-            "option",
-            "treeitem",
-            "slider",
-            "combobox",
-            "spinbutton",
-        ] {
-            assert!(warn_nameless(name), "expected warn_nameless({name})");
-        }
-        let pointer: Vec<&str> = ROLES.iter().filter(|r| r.takes_pointer).map(|r| r.name).collect();
-        assert_eq!(pointer.len(), 16);
-        for name in [
-            "button",
-            "link",
-            "tab",
-            "checkbox",
-            "switch",
-            "radio",
-            "combobox",
-            "option",
-            "menuitem",
-            "menuitemcheckbox",
-            "menuitemradio",
-            "slider",
-            "spinbutton",
-            "scrollbar",
-            "textbox",
-            "searchbox",
-        ] {
-            assert!(takes_pointer(name), "expected takes_pointer({name})");
-        }
-        assert_eq!(container_tag("navigation"), Some("nav"));
-        assert_eq!(container_tag("banner"), Some("header"));
-        assert_eq!(container_tag("contentinfo"), Some("footer"));
-        assert_eq!(container_tag("region"), Some("section"));
-        assert_eq!(container_tag("complementary"), Some("aside"));
-        assert_eq!(container_tag("list"), Some("ul"));
-        assert_eq!(container_tag("listitem"), Some("li"));
-        assert_eq!(container_tag("dialog"), Some("div"));
-        assert_eq!(container_aria("dialog"), Some("dialog"));
-        assert_eq!(container_tag("menu"), Some("div"));
-        assert_eq!(container_aria("menu"), Some("menu"));
-        assert_eq!(container_tag("tablist"), Some("div"));
-        assert_eq!(container_aria("tablist"), Some("tablist"));
-        assert_eq!(container_tag("radiogroup"), Some("div"));
-        assert_eq!(container_aria("radiogroup"), Some("radiogroup"));
-        assert_eq!(container_tag("status"), Some("div"));
-        assert_eq!(container_aria("status"), Some("status"));
-        assert_eq!(container_tag("alert"), Some("div"));
-        assert_eq!(container_aria("alert"), Some("alert"));
-        assert_eq!(container_tag("log"), Some("div"));
-        assert_eq!(container_aria("log"), Some("log"));
-        assert_eq!(container_tag("feed"), Some("div"));
-        assert_eq!(container_aria("feed"), Some("feed"));
-        assert_eq!(map("feed", &cx()), Some(Role::Feed));
-        assert!(ordered_set(Role::Feed));
-        assert_eq!(default_live("feed"), None);
-        assert_eq!(focus_role(Role::Article), "article");
-        assert_eq!(focus_role(Role::Feed), "feed");
-        assert_eq!(focus_role(Role::Log), "log");
-        assert_eq!(container_aria("table"), Some("table"));
-        for role in [
-            "menu", "menubar", "tree", "treegrid", "tabpanel", "toolbar", "grid", "gridcell", "rowgroup", "form",
-            "search",
-        ] {
-            assert_eq!(container_tag(role), Some("div"), "expected div container_tag({role})");
-            assert_eq!(container_aria(role), Some(role), "expected container_aria({role})");
-        }
-        assert_eq!(container_aria("main"), None);
-        assert_eq!(web_control_role("option"), Some("option"));
-        assert_eq!(web_control_role("combobox"), Some("combobox"));
-        assert_eq!(web_control_role("slider"), Some("slider"));
-        assert_eq!(web_control_role("spinbutton"), Some("spinbutton"));
-        assert_eq!(web_control_role("button"), None);
-        assert_eq!(default_live("status"), Some(LiveRegion::Polite));
-        assert_eq!(default_live("log"), Some(LiveRegion::Polite));
-        assert_eq!(default_live("alert"), Some(LiveRegion::Assertive));
-        assert_eq!(default_live("region"), None);
-        assert_eq!(focus_role(Role::DefaultButton), "button");
-        assert_eq!(focus_role(Role::Terminal), "textbox");
-        assert_eq!(focus_role(Role::Cell), "gridcell");
-        assert_eq!(focus_role(Role::Image), "img");
-        assert_eq!(focus_role(Role::List), "group");
-    }
-}
+#[path = "roles_tests.rs"]
+mod tests;

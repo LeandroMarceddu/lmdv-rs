@@ -21,14 +21,7 @@ fn args(list: &[&str]) -> Vec<String> {
 #[test]
 fn launch_arguments_and_open_uris_sort_alike() {
     // A desktop entry's `Exec=myapp %U`, a later launch's socket message and `Open` all come here.
-    let launch = args(&[
-        "myapp://open?id=1",
-        "file:///tmp/a.torrent",
-        "file://elsewhere/b",
-        "/tmp/plain",
-        "--flag",
-        "https://example.com/",
-    ]);
+    let launch = args(&["myapp://open?id=1", "file:///tmp/a.torrent", "file://elsewhere/b", "/tmp/plain", "--flag", "https://example.com/"]);
     let (links, files) = sort_with(&launch, None);
     assert_eq!(links, ["myapp://open?id=1", "https://example.com/"], "no file: URI is a link");
     assert_eq!(files, [PathBuf::from("/tmp/a.torrent")], "a plain path stays an argument");

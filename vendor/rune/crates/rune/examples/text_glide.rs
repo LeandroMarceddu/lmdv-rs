@@ -12,12 +12,7 @@ struct Card {
 
 fn view(s: &Card, _: &mut Cx<Card>) -> El {
     let label = text("Quiet harbor glides").font(TextStyle::new(13.0, 500.0)).color(Color::WHITE);
-    let card = col()
-        .key("card")
-        .absolute(40.0, 60.0)
-        .padding(12.0)
-        .radius(10.0)
-        .fill(oklch(0.3, 0.02, 250.0))
+    let card = col().key("card").absolute(40.0, 60.0).padding(12.0).radius(10.0).fill(oklch(0.3, 0.02, 250.0))
         .border(1.0, oklch(0.42, 0.02, 250.0))
         .offset(0.0, if s.down { 2.5 } else { 0.0 })
         .offset_motion(Spring::new(1.2, 0.0))

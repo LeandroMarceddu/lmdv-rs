@@ -24,7 +24,11 @@ impl LayeredSeam for FakeLayeredSeam {
             return Err(err.clone());
         }
         let (width, height) = header.dimensions();
-        Ok(FakeSurface { width, height, pixels: vec![0u8; width as usize * height as usize * 4] })
+        Ok(FakeSurface {
+            width,
+            height,
+            pixels: vec![0u8; width as usize * height as usize * 4],
+        })
     }
 
     fn surface_pixels<'a>(&self, surface: &'a mut Self::Surface) -> (&'a mut [u8], usize) {
@@ -36,7 +40,12 @@ impl LayeredSeam for FakeLayeredSeam {
         (surface.width, surface.height)
     }
 
-    fn update_layered(&mut self, hwnd: isize, _surface: &Self::Surface, update: LayeredUpdate) -> Result<(), String> {
+    fn update_layered(
+        &mut self,
+        hwnd: isize,
+        _surface: &Self::Surface,
+        update: LayeredUpdate,
+    ) -> Result<(), String> {
         self.updates.push((hwnd, update));
         if let Some(err) = &self.fail_update {
             return Err(err.clone());
@@ -112,7 +121,11 @@ fn presenter_uses_full_dirty_on_first_resize_dpi_show_and_fade_and_partial_on_st
     // Steady frame with partial dirty rects: reuses DIB and passes single bounding prcDirty.
     let (_, _, reallocated) = presenter.ensure_surface((320, 220)).unwrap();
     assert!(!reallocated, "steady size must reuse DIB without reallocating");
-    assert!(presenter.present_frame(hwnd, (100, 50), (320, 220), 255, &[[10, 20, 40, 50], [30, 10, 90, 60]]).unwrap());
+    assert!(
+        presenter
+            .present_frame(hwnd, (100, 50), (320, 220), 255, &[[10, 20, 40, 50], [30, 10, 90, 60]])
+            .unwrap()
+    );
     assert_eq!(presenter.seam().created.len(), 1);
     assert_eq!(presenter.seam().updates.len(), 2);
     assert_eq!(presenter.seam().updates[1].1.dirty, Some([10, 10, 90, 60]));
@@ -216,14 +229,12 @@ fn hit_test_respects_ulw_alpha_zero_click_through_and_overlay_input_modes() {
 
 #[test]
 fn seam_errors_propagate_cleanly_for_fallback() {
-    let mut seam = FakeLayeredSeam::default();
-    seam.fail_create = Some("GDI exhausted".into());
+    let seam = FakeLayeredSeam { fail_create: Some("GDI exhausted".into()), ..Default::default() };
     let mut presenter = LayeredPresenter::new(seam);
     assert!(presenter.ensure_surface((64, 64)).is_err());
     assert!(!presenter.has_surface());
 
-    let mut seam = FakeLayeredSeam::default();
-    seam.fail_update = Some("Winlogon desktop".into());
+    let seam = FakeLayeredSeam { fail_update: Some("Winlogon desktop".into()), ..Default::default() };
     let mut presenter = LayeredPresenter::new(seam);
     presenter.ensure_surface((64, 64)).unwrap();
     let err = presenter.present_frame(1, (0, 0), (64, 64), 255, &[[0, 0, 64, 64]]).unwrap_err();

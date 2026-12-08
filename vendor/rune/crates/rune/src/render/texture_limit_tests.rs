@@ -18,8 +18,7 @@ fn small_gpu() -> Option<Gpu> {
         experimental_features: Default::default(),
         memory_hints: Default::default(),
         trace: Default::default(),
-    }))
-    .expect("a device with a 2048 texture limit");
+    })).expect("a device with a 2048 texture limit");
     Some(Gpu::from_device(base.instance.clone(), base.adapter.clone(), device, queue))
 }
 
@@ -31,9 +30,7 @@ fn scoped<T>(gpu: &Gpu, f: impl FnOnce() -> T) -> (T, Option<String>) {
 
 #[test]
 fn an_image_larger_than_the_device_s_largest_texture_draws_from_a_mip_that_fits() {
-    fn view(s: &Pixels, _: &mut Cx<Pixels>) -> El {
-        el().size(64.0, 64.0).pixels(s)
-    }
+    fn view(s: &Pixels, _: &mut Cx<Pixels>) -> El { el().size(64.0, 64.0).pixels(s) }
     let Some(gpu) = small_gpu() else { return };
     let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     let cache = ImageCache::new(Arc::new(|| {}));

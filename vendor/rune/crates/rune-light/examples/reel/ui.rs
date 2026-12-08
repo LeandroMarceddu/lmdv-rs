@@ -40,17 +40,7 @@ impl<'a> Ui<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn rect(
-        &mut self,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        r: f32,
-        fill: Color,
-        border: Option<(Color, f32)>,
-        light: impl FnOnce(Prim, f32) -> Prim,
-    ) {
+    pub(super) fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, fill: Color, border: Option<(Color, f32)>, light: impl FnOnce(Prim, f32) -> Prim) {
         let rect = self.px(x, y, w, h);
         let rr = self.d(r);
         self.base.push(inst(rect, rr, fill, border.map(|(c, bw)| (c, bw * S))));
@@ -64,6 +54,7 @@ impl<'a> Ui<'a> {
         self.base.push(inst(rect, rr, fill, None));
     }
 
+    #[allow(clippy::too_many_arguments)] // Demo geometry reads better flattened than boxed up.
     pub(super) fn shadow(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, sigma: f32, color: Color) {
         let mut i = inst(self.px(x, y, w, h), self.d(r), color, None);
         i.params = [0.0, KIND_SHADOW, self.d(sigma), 1.0];
@@ -74,13 +65,7 @@ impl<'a> Ui<'a> {
         let style = TextStyle::new(size, weight);
         let scale = S * self.k;
         let mut quads = Vec::new();
-        self.ts.glyphs(
-            s,
-            style,
-            scale,
-            [((self.o[0] + x * self.k) * S).round(), ((self.o[1] + y * self.k) * S).round()],
-            &mut quads,
-        );
+        self.ts.glyphs(s, style, scale, [((self.o[0] + x * self.k) * S).round(), ((self.o[1] + y * self.k) * S).round()], &mut quads);
         for q in quads {
             self.text.push(Instance {
                 rect: q.rect,
@@ -140,8 +125,7 @@ pub(super) fn state(t: f32) -> St {
     let done = 6.1;
     let pflash = if t > done { (-(t - done) / 0.5).exp() * rise(t, done, 0.1) } else { 0.0 };
     // Fills, floods on completion, then cools to a low resting glow.
-    let prog_glow =
-        warm(0.5) * (0.7 + 0.3 * rise(t, click, 0.6)) * (1.0 - 0.7 * rise(t, done + 0.4, 1.6)) + 1.4 * pflash;
+    let prog_glow = warm(0.5) * (0.7 + 0.3 * rise(t, click, 0.6)) * (1.0 - 0.7 * rise(t, done + 0.4, 1.6)) + 1.4 * pflash;
     let toast_x = keys(420.0, &[(1.2, 0.0, sp(0.75, 0.12))]).at(t);
     let toast_glow = warm(1.0);
     let arc_in = rise(t, T_ARC, 0.35);
@@ -189,19 +173,10 @@ fn build(ui: &mut Ui, st: &St) {
         ui.paint(20.0 + i as f32 * 18.0, 20.0, 11.0, 11.0, 5.5, oklcha(c.to_oklab()[0], 0.02, 268.0, 0.9));
     }
     ui.text(22.0, 52.0, "OpenCode", 16.0, 600.0, txt);
-    ui.rect(16.0, 86.0, 212.0, 36.0, 10.0, card, Some((hair, 1.0)), |p, k| {
-        p.raised(3.0 * k).bevel(3.0 * k, 1.2 * k).gloss(0.5, 0.45)
-    });
+    ui.rect(16.0, 86.0, 212.0, 36.0, 10.0, card, Some((hair, 1.0)), |p, k| p.raised(3.0 * k).bevel(3.0 * k, 1.2 * k).gloss(0.5, 0.45));
     ui.text(32.0, 95.0, "+  New session", 13.0, 500.0, txt);
     ui.text(22.0, 146.0, "TODAY", 11.0, 600.0, txt3);
-    let sessions = [
-        "Radiance cascades for UI",
-        "Thick glass optics",
-        "Electric arcs into GI",
-        "Theme tokens codegen",
-        "Scroll momentum",
-        "Slug text spike",
-    ];
+    let sessions = ["Radiance cascades for UI", "Thick glass optics", "Electric arcs into GI", "Theme tokens codegen", "Scroll momentum", "Slug text spike"];
     for (i, s) in sessions.iter().enumerate() {
         let y = 170.0 + i as f32 * 38.0;
         if i == 0 {
@@ -210,9 +185,7 @@ fn build(ui: &mut Ui, st: &St) {
         ui.text(24.0, y, s, 13.0, if i == 0 { 500.0 } else { 400.0 }, if i == 0 { txt } else { txt2 });
     }
     // Status pill with a green light.
-    ui.rect(16.0, 740.0, 212.0, 40.0, 20.0, card, Some((hair, 1.0)), |p, k| {
-        p.raised(3.0 * k).bevel(5.0 * k, 1.5 * k).gloss(0.5, 0.4)
-    });
+    ui.rect(16.0, 740.0, 212.0, 40.0, 20.0, card, Some((hair, 1.0)), |p, k| p.raised(3.0 * k).bevel(5.0 * k, 1.5 * k).gloss(0.5, 0.4));
     let green = oklch(0.80, 0.19, 150.0);
     let g = 3.2 * st.status;
     ui.rect(34.0, 755.0, 10.0, 10.0, 5.0, green, None, |p, k| p.on(3.0 * k).emissive(scaled(green, g)));
@@ -222,9 +195,7 @@ fn build(ui: &mut Ui, st: &St) {
     ui.text(272.0, 22.0, "Radiance cascades for UI", 15.0, 600.0, txt);
     let model = "claude-opus-5.5";
     let mw = ui.measure(model, 12.0, 500.0);
-    ui.rect(900.0 - mw - 26.0, 16.0, mw + 26.0, 28.0, 14.0, card, Some((hair, 1.0)), |p, k| {
-        p.raised(2.0 * k).bevel(4.0 * k, 1.0 * k).gloss(0.5, 0.4)
-    });
+    ui.rect(900.0 - mw - 26.0, 16.0, mw + 26.0, 28.0, 14.0, card, Some((hair, 1.0)), |p, k| p.raised(2.0 * k).bevel(4.0 * k, 1.0 * k).gloss(0.5, 0.4));
     ui.text(900.0 - mw - 13.0, 22.0, model, 12.0, 500.0, txt2);
     ui.paint(245.0, 60.0, 1035.0, 1.0, 0.0, hair);
 
@@ -265,16 +236,12 @@ fn build(ui: &mut Ui, st: &St) {
     ui.rect(cx + 22.0, 380.0, cw - 44.0, 10.0, 5.0, oklch(0.19, 0.01, 268.0), None, |p, k| p.on(6.0 * k));
     let cyan = oklch(0.82, 0.14, 205.0);
     let pg = 1.7 * st.prog_glow;
-    ui.rect(cx + 22.0, 380.0, (cw - 44.0) * st.prog, 10.0, 5.0, cyan, None, |p, k| {
-        p.on(6.0 * k).emissive(scaled(cyan, pg))
-    });
+    ui.rect(cx + 22.0, 380.0, (cw - 44.0) * st.prog, 10.0, 5.0, cyan, None, |p, k| p.on(6.0 * k).emissive(scaled(cyan, pg)));
 
     // Code card
     ui.rect(cx, 432.0, cw, 156.0, 16.0, card, Some((hair, 1.0)), raise);
     ui.text(cx + 22.0, 448.0, "Glowing elements are lights:", 14.0, 400.0, txt);
-    ui.rect(cx + 18.0, 478.0, cw - 36.0, 92.0, 10.0, oklch(0.18, 0.01, 268.0), Some((hair, 1.0)), |p, k| {
-        p.on(6.0 * k).gloss(0.2, 0.5)
-    });
+    ui.rect(cx + 18.0, 478.0, cw - 36.0, 92.0, 10.0, oklch(0.18, 0.01, 268.0), Some((hair, 1.0)), |p, k| p.on(6.0 * k).gloss(0.2, 0.5));
     let code = [
         ("let send = Prim::from_rune(rect, radii)", oklch(0.84, 0.07, 230.0)),
         ("    .emissive(ACCENT * glow);", oklch(0.80, 0.09, 300.0)),
@@ -285,9 +252,7 @@ fn build(ui: &mut Ui, st: &St) {
     }
 
     // Composer with the recording dot and the send button.
-    ui.rect(cx, 652.0, cw, 112.0, 20.0, card, Some((oklcha(1.0, 0.0, 0.0, 0.1), 1.0)), |p, k| {
-        p.raised(9.0 * k).bevel(7.0 * k, 2.5 * k).gloss(0.6, 0.38)
-    });
+    ui.rect(cx, 652.0, cw, 112.0, 20.0, card, Some((oklcha(1.0, 0.0, 0.0, 0.1), 1.0)), |p, k| p.raised(9.0 * k).bevel(7.0 * k, 2.5 * k).gloss(0.6, 0.38));
     ui.text(cx + 22.0, 672.0, "Ask anything…", 14.0, 400.0, txt3);
     let red = oklch(0.66, 0.22, 25.0);
     let rg = 6.0 * st.rec;
@@ -296,9 +261,7 @@ fn build(ui: &mut Ui, st: &St) {
     ui.text(cx + 44.0, 722.0, &format!("Recording  0:{secs:02}"), 12.0, 500.0, oklch(0.78, 0.09, 25.0));
     let accent = oklch(0.70, 0.19, 275.0);
     let sg = 3.4 * st.send;
-    ui.rect(cx + cw - 58.0, 712.0, 38.0, 38.0, 19.0, accent, None, |p, k| {
-        p.on(9.0 * k).raised(3.0 * k).emissive(scaled(accent, sg))
-    });
+    ui.rect(cx + cw - 58.0, 712.0, 38.0, 38.0, 19.0, accent, None, |p, k| p.on(9.0 * k).raised(3.0 * k).emissive(scaled(accent, sg)));
     let aw = ui.measure("↑", 17.0, 700.0);
     ui.text(cx + cw - 39.0 - aw * 0.5, 719.0, "↑", 17.0, 700.0, oklch(0.99, 0.01, 275.0));
 
@@ -331,17 +294,13 @@ fn build(ui: &mut Ui, st: &St) {
     ui.text(rx + 20.0, 516.0, "GPU per frame", 14.0, 600.0, txt);
     for i in 0..10 {
         let h = 30.0 + 90.0 * (0.5 + 0.5 * ((i as f32 * 0.9).sin() * 0.7 + (i as f32 * 0.37).cos() * 0.3));
-        ui.rect(rx + 24.0 + i as f32 * 29.0, 720.0 - h, 16.0, h, 4.0, oklch(0.34, 0.03, 268.0), None, |p, k| {
-            p.on(6.0 * k).raised(2.0 * k)
-        });
+        ui.rect(rx + 24.0 + i as f32 * 29.0, 720.0 - h, 16.0, h, 4.0, oklch(0.34, 0.03, 268.0), None, |p, k| p.on(6.0 * k).raised(2.0 * k));
     }
     ui.text(rx + 20.0, 734.0, "GI · composite · glass", 11.0, 500.0, txt3);
 
     // Toast: slides in from the right edge; its icon glows amber.
     let tx = rx + st.toast_x;
-    ui.rect(tx, 76.0, rw, 56.0, 14.0, card2, Some((oklcha(1.0, 0.0, 0.0, 0.1), 1.0)), |p, k| {
-        p.floating(10.0 * k, 16.0 * k).bevel(6.0 * k, 2.0 * k).gloss(0.6, 0.38)
-    });
+    ui.rect(tx, 76.0, rw, 56.0, 14.0, card2, Some((oklcha(1.0, 0.0, 0.0, 0.1), 1.0)), |p, k| p.floating(10.0 * k, 16.0 * k).bevel(6.0 * k, 2.0 * k).gloss(0.6, 0.38));
     let amber = oklch(0.80, 0.16, 70.0);
     let ag = 2.8 * st.toast_glow;
     ui.rect(tx + 16.0, 92.0, 24.0, 24.0, 12.0, amber, None, |p, k| p.on(16.0 * k).emissive(scaled(amber, ag)));

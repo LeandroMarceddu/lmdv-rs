@@ -115,9 +115,7 @@ impl SimLink {
     /// Processes a pending `WakeEvent::DisplayTick` on the main thread, returning whether a frame
     /// drew and presented.
     fn handle_display_tick(&mut self, now: Instant, frame_work: Duration) -> bool {
-        if !self.pending_wake {
-            return false;
-        }
+        if !self.pending_wake { return false; }
         self.pending_wake = false;
         if self.core.paced() {
             self.attempt_draw(now, frame_work)
@@ -158,11 +156,14 @@ impl SimLink {
 
     /// Advances the hardware clock up to `until`, firing ticks and handling main-thread wakes.
     /// Any tick while `Coasting` must draw nothing and present nothing.
-    fn advance_until(&mut self, until: Instant, frame_work: Duration, mut on_draw: impl FnMut(Instant)) {
+    fn advance_until(
+        &mut self,
+        until: Instant,
+        frame_work: Duration,
+        mut on_draw: impl FnMut(Instant),
+    ) {
         while let Some(tick_at) = self.next_hw_tick {
-            if tick_at > until {
-                break;
-            }
+            if tick_at > until { break; }
             let coasting_before = matches!(self.core.state(), LinkState::Coasting { .. });
             let draws_before = self.total_draws;
             let presents_before = self.total_presents;
@@ -212,11 +213,7 @@ fn coasting_keeps_120hz_and_118hz_wheel_scrolls_paced_without_stop_start_or_idle
     }
     assert_eq!(steady.hw_starts, 1, "steady 120 Hz wheel gesture must start the link once and never restart");
     assert_eq!(steady.hw_stops, 0, "steady 120 Hz wheel gesture must not stop the link between deltas");
-    assert!(
-        steady.tick_opportunities >= 590,
-        "steady wheel deltas should hit Opportunity::Tick directly, got {}",
-        steady.tick_opportunities
-    );
+    assert!(steady.tick_opportunities >= 590, "steady wheel deltas should hit Opportunity::Tick directly, got {}", steady.tick_opportunities);
     assert_eq!(steady.draws_during_coast, 0, "coasting ticks must draw nothing");
     assert_eq!(steady.presents_during_coast, 0, "coasting ticks must present nothing");
 
@@ -225,10 +222,7 @@ fn coasting_keeps_120hz_and_118hz_wheel_scrolls_paced_without_stop_start_or_idle
     if steady.core.paced() {
         steady.advance_until(now + period * 2, frame_work, |_| drawn += 1);
     }
-    assert!(
-        matches!(steady.core.state(), LinkState::Coasting { .. }),
-        "window must settle into Coasting after the final delta"
-    );
+    assert!(matches!(steady.core.state(), LinkState::Coasting { .. }), "window must settle into Coasting after the final delta");
     assert_eq!(drawn, 600, "all 600 wheel deltas must draw");
     let draws_at_end = steady.total_draws;
     let presents_at_end = steady.total_presents;
@@ -261,26 +255,19 @@ fn coasting_keeps_120hz_and_118hz_wheel_scrolls_paced_without_stop_start_or_idle
         let delta_at = t0 + Duration::from_micros((base_us + jitter_us).max(0) as u64);
         jittery.advance_until(delta_at, frame_work, |at| {
             jitter_draws += 1;
-            if let Some(prev) = last_draw_at {
-                max_gap = max_gap.max(at.saturating_duration_since(prev));
-            }
+            if let Some(prev) = last_draw_at { max_gap = max_gap.max(at.saturating_duration_since(prev)); }
             last_draw_at = Some(at);
         });
         last_t = delta_at;
         if jittery.attempt_draw(delta_at, frame_work) {
             jitter_draws += 1;
-            if let Some(prev) = last_draw_at {
-                max_gap = max_gap.max(delta_at.saturating_duration_since(prev));
-            }
+            if let Some(prev) = last_draw_at { max_gap = max_gap.max(delta_at.saturating_duration_since(prev)); }
             last_draw_at = Some(delta_at);
         }
     }
     assert_eq!(jittery.hw_starts, 1, "118 Hz jittery scroll must have 0 Start/Stop toggles during the gesture");
     assert_eq!(jittery.hw_stops, 0, "118 Hz jittery scroll must not stop between wheel deltas");
-    assert!(
-        jitter_draws >= 570,
-        "jittery 118 Hz scroll should draw nearly every delta without cold-start stalls, got {jitter_draws}"
-    );
+    assert!(jitter_draws >= 570, "jittery 118 Hz scroll should draw nearly every delta without cold-start stalls, got {jitter_draws}");
     assert!(max_gap < period * 3, "no 2+ refresh cold-start stall during scroll (max_gap = {max_gap:?})");
     assert_eq!(jittery.draws_during_coast, 0);
     assert_eq!(jittery.presents_during_coast, 0);
@@ -304,9 +291,10 @@ fn coasting_draws_all_50fps_and_40fps_native_surface_pushes_at_60hz_without_over
     let period_60 = Duration::from_nanos(1_000_000_000 / 60); // 16.667 ms
     let frame_work = Duration::from_micros(1_100); // 1.1 ms from #1141
 
-    for (rate_label, push_interval, total_pushes) in
-        [("50 fps", Duration::from_millis(20), 250u32), ("40 fps", Duration::from_millis(25), 200u32)]
-    {
+    for (rate_label, push_interval, total_pushes) in [
+        ("50 fps", Duration::from_millis(20), 250u32),
+        ("40 fps", Duration::from_millis(25), 200u32),
+    ] {
         let mut sim = SimLink::new(period_60);
         // Latest-wins slot matching NativeSurface::replace: holds the latest un-drawn frame id.
         let mut pending_frame: Option<u32> = None;
@@ -377,16 +365,9 @@ fn coasting_reports_idle_pacing_keeps_timers_awake_and_hard_stops_immediately() 
 
     assert_eq!(core.coast(), Effects::one(LinkEffect::ArmCoast { ticks_left: 18 }));
     assert_eq!(core.state(), LinkState::Coasting { ticks_left: 18 });
-    assert!(
-        !core.paced(),
-        "paced() must be false in Coasting so wake_deadline fires timers and DisplayTick does not redraw"
-    );
+    assert!(!core.paced(), "paced() must be false in Coasting so wake_deadline fires timers and DisplayTick does not redraw");
     assert!(core.hardware_running(), "underlying CVDisplayLink stays running during Coasting");
-    assert_eq!(
-        pacing_of(Some(core.state()), None, false),
-        Pacing::Idle,
-        "SurfaceMeter must report Pacing::Idle while Coasting"
-    );
+    assert_eq!(pacing_of(Some(core.state()), None, false), Pacing::Idle, "SurfaceMeter must report Pacing::Idle while Coasting");
 
     // Quiet timer firing after rest during Coasting defers bumping back to Active.
     core.presented(t0);
@@ -621,22 +602,30 @@ fn ambient_fps_never_caps_pointer_drag_wheel_scroll_key_or_touch_following_finge
     // Each input modality drives motion for 2.5 s (300 ticks, past both 600 ms and 2 s),
     // followed by a 1.2 s unbroken glide/spring tail after release (144 ticks).
     for (label, input_every_ticks) in [
-        ("pointer drag", 2u32),          // ~60 Hz mouse moves while dragging
-        ("wheel/trackpad scroll", 1u32), // 120 Hz wheel deltas + glide tail
-        ("keyboard input", 4u32),        // ~30 Hz key repeats
-        ("touch / finger spring", 1u32), // 120 Hz touch moves + spring settle tail
+        ("pointer drag", 2u32),         // ~60 Hz mouse moves while dragging
+        ("wheel/trackpad scroll", 1u32),// 120 Hz wheel deltas + glide tail
+        ("keyboard input", 4u32),       // ~30 Hz key repeats
+        ("touch / finger spring", 1u32),// 120 Hz touch moves + spring settle tail
     ] {
         let mut core = DisplayLinkCore::new(period_120);
         core.set_ambient_period(cap_60);
         let active_ticks = 300u32; // 2.5 s of active user steering
-        let tail_ticks = 144u32; // 1.2 s unbroken settle/glide after last input (< 2 s max)
+        let tail_ticks = 144u32;   // 1.2 s unbroken settle/glide after last input (< 2 s max)
         let total = active_ticks + tail_ticks;
 
-        let (draws, waits) = drive_stream(&mut core, t0, period_120, frame_work, total, 0..total, |core, i, now| {
-            if i < active_ticks && i % input_every_ticks == 0 {
-                core.note_input(now);
-            }
-        });
+        let (draws, waits) = drive_stream(
+            &mut core,
+            t0,
+            period_120,
+            frame_work,
+            total,
+            0..total,
+            |core, i, now| {
+                if i < active_ticks && i % input_every_ticks == 0 {
+                    core.note_input(now);
+                }
+            },
+        );
         assert_eq!(draws, total, "{label}: must stay at full 120 Hz throughout input and release tail");
         assert_eq!(waits, 0, "{label}: ambient cap must never drop a steered 120 Hz tick");
     }
@@ -652,12 +641,19 @@ fn ambient_fps_unbroken_steered_run_holds_120hz_until_2s_ceiling_then_caps() {
 
     // Single input at t = 0; unbroken animation presents from tick 0 through 3 s (360 ticks).
     // Ticks 0..240 cover [0, 2.0 s): stays at 120 Hz past the 600 ms idle window.
-    let (draws_first_2s, waits_first_2s) =
-        drive_stream(&mut core, t0, period_120, frame_work, 240, 0..240, |core, i, now| {
+    let (draws_first_2s, waits_first_2s) = drive_stream(
+        &mut core,
+        t0,
+        period_120,
+        frame_work,
+        240,
+        0..240,
+        |core, i, now| {
             if i == 0 {
                 core.note_input(now);
             }
-        });
+        },
+    );
     assert_eq!(draws_first_2s, 240, "unbroken steered run must stay at 120 Hz through 2 s");
     assert_eq!(waits_first_2s, 0);
 
@@ -756,9 +752,7 @@ fn ambient_fps_composes_monotonically_with_low_power_mode_and_rates() {
     lpm_steered.set_capped(true);
     lpm_steered.set_ambient_period(crate::app::ambient_period_from_fps(30.0));
     let (draws, waits) = drive_stream(&mut lpm_steered, t0, period_120, frame_work, 120, 0..120, |core, i, now| {
-        if i % 2 == 0 {
-            core.note_input(now);
-        }
+        if i % 2 == 0 { core.note_input(now); }
     });
     assert_eq!(draws, 60, "steered input in Low Power Mode lifts ambient 30 Hz back to Low Power 60 Hz");
     assert_eq!(waits, 60);
@@ -805,4 +799,61 @@ fn steering_state_machine_handles_boundaries_and_re_input() {
     // Present past STEERED_IDLE with no active run transitions cleanly to Ambient.
     let _ = step_steering(&mut s, SteeringEvent::Presented { at: ms(802) });
     assert_eq!(s, Steering::Ambient);
+}
+
+#[test]
+fn heavy_60hz_frames_avoid_30hz_cliff_while_bursts_skip() {
+    let t0 = crate::time::now();
+    let period = Duration::from_nanos(1_000_000_000 / 60);
+    // CoreVideo's output.hostTime sits ~24 ms ahead of the tick. Frames finishing at 10-14 ms
+    // (leaving 2.67-6.67 ms > 2 ms) must admit the next on-time 60 Hz tick instead of halving
+    // to 30 Hz.
+    let first_target = t0 + Duration::from_millis(24);
+    let next_now = t0 + period;
+    let next_target = first_target + period;
+    for work_ms in [10u64, 13, 14] {
+        let first_present = t0 + Duration::from_millis(work_ms);
+        assert!(
+            permits(Some(first_present), Some(first_target), next_target, next_now, period),
+            "{work_ms} ms frame at 60 Hz leaves > 2 ms and must admit the next vsync tick"
+        );
+    }
+
+    // Sustained 14 ms frames at 60 Hz hold 60/60 ticks without dropping to 30 Hz.
+    let mut core = DisplayLinkCore::new(period);
+    let (draws, waits) = drive_stream(&mut core, t0, period, Duration::from_millis(14), 60, 0..60, |_, _, _| {});
+    assert_eq!((draws, waits), (60, 0), "14 ms frames must stay at 60 Hz");
+
+    // Duplicate/burst presents <= 2 ms before the next tick still skip.
+    for gap_us in [1_500u64, 2_000] {
+        let late_present = next_now - Duration::from_micros(gap_us);
+        assert!(
+            !permits(Some(late_present), Some(first_target), next_target, next_now, period),
+            "burst present {gap_us} us (<= 2 ms) before next tick must still skip"
+        );
+    }
+
+    // Above 125 Hz (e.g. 240 Hz, period = 4.17 ms), min_present_gap scales down to period / 4 (~1.04 ms).
+    let p240 = Duration::from_nanos(1_000_000_000 / 240);
+    let t240_next = t0 + p240;
+    assert!(permits(Some(t240_next - Duration::from_micros(1_200)), Some(t0 + p240), t0 + p240 * 2, t240_next, p240));
+    assert!(!permits(Some(t240_next - Duration::from_micros(900)), Some(t0 + p240), t0 + p240 * 2, t240_next, p240));
+}
+
+#[test]
+fn stale_coasting_ticks_are_rejected_while_fresh_and_active_ticks_pass() {
+    let p60 = Duration::from_nanos(1_000_000_000 / 60);
+    let p120 = Duration::from_nanos(1_000_000_000 / 120);
+
+    // Resuming from Coasting rejects ticks older than hw_period / 4 (4.17 ms at 60 Hz, 2.08 ms at 120 Hz).
+    assert!(tick_is_fresh(Duration::from_millis(2), p60, true));
+    assert!(!tick_is_fresh(Duration::from_millis(6), p60, true));
+    assert!(tick_is_fresh(Duration::from_millis(2), p120, true));
+    assert!(!tick_is_fresh(Duration::from_millis(3), p120, true));
+
+    // Active ticks tolerate up to hw_period / 2 before being treated as stale.
+    assert!(tick_is_fresh(Duration::from_millis(6), p60, false));
+    assert!(!tick_is_fresh(Duration::from_millis(10), p60, false));
+    assert!(tick_is_fresh(Duration::from_millis(3), p120, false));
+    assert!(!tick_is_fresh(Duration::from_millis(5), p120, false));
 }

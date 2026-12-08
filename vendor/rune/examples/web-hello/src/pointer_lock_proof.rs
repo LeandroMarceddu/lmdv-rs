@@ -23,7 +23,14 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { enabled: true, yaw: 0.0, pitch: 0.0, samples: 0, resets: 0, clicks: 0 }
+        Self {
+            enabled: true,
+            yaw: 0.0,
+            pitch: 0.0,
+            samples: 0,
+            resets: 0,
+            clicks: 0,
+        }
     }
 }
 
@@ -63,11 +70,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
         .child(text("Reset HUD").font(type_::LABEL).color(t.text));
 
-    let reticle = el().key("reticle").absolute(rx - 8.0, ry - 8.0).size(16.0, 16.0).radius(8.0).fill(if locked {
-        accent
-    } else {
-        t.text_secondary
-    });
+    let reticle = el()
+        .key("reticle")
+        .absolute(rx - 8.0, ry - 8.0)
+        .size(16.0, 16.0)
+        .radius(8.0)
+        .fill(if locked { accent } else { t.text_secondary });
 
     let mut viewport = col()
         .key("look-viewport")
@@ -78,12 +86,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .fill(t.card)
         .outline(if locked { 1.5 } else { 1.0 }, 0.0, if locked { accent } else { t.card_border })
         .on_press(|s: &mut State| s.clicks += 1)
-        .child(
-            text(format!("yaw {:.1} · pitch {:.1}", s.yaw, s.pitch))
-                .key("look-readout")
-                .font(type_::TITLE)
-                .color(t.text),
-        )
+        .child(text(format!("yaw {:.1} · pitch {:.1}", s.yaw, s.pitch)).key("look-readout").font(type_::TITLE).color(t.text))
         .child(text(status).key("look-hint").font(type_::LABEL).color(if locked { accent } else { t.text_secondary }))
         .child(reticle)
         .child(hud_reset);
@@ -107,22 +110,29 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .label("Toggle pointer lock")
         .focusable(true)
         .on_press(|s: &mut State| s.enabled = !s.enabled)
-        .child(text(if s.enabled { "Enabled" } else { "Disabled" }).font(type_::LABEL).color(if s.enabled {
-            Color::WHITE
-        } else {
-            t.text
-        }));
+        .child(text(if s.enabled { "Enabled" } else { "Disabled" }).font(type_::LABEL).color(if s.enabled { Color::WHITE } else { t.text }));
 
-    let summary = format!("locked={locked} deltas={} presses={} resets={}", s.samples, s.clicks, s.resets);
+    let summary = format!(
+        "locked={locked} deltas={} presses={} resets={}",
+        s.samples, s.clicks, s.resets
+    );
 
-    col().key("pointer-lock-proof").w_full().h_full().padding(16.0).gap(12.0).fill(t.bg).child(viewport).child(
-        row()
-            .w(360.0)
-            .justify_between()
-            .center_y()
-            .child(toggle)
-            .child(text(summary).key("lock-summary").font(type_::LABEL).color(t.text_secondary)),
-    )
+    col()
+        .key("pointer-lock-proof")
+        .w_full()
+        .h_full()
+        .padding(16.0)
+        .gap(12.0)
+        .fill(t.bg)
+        .child(viewport)
+        .child(
+            row()
+                .w(360.0)
+                .justify_between()
+                .center_y()
+                .child(toggle)
+                .child(text(summary).key("lock-summary").font(type_::LABEL).color(t.text_secondary)),
+        )
 }
 
 pub fn run() {

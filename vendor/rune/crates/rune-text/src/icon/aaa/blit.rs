@@ -94,18 +94,7 @@ pub(super) fn compute_alpha_below_line(alphas: &mut [u8], l: Fixed, r: Fixed, dy
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn blit_aaa_trapezoid_row(
-    mask: &mut Mask,
-    y: i32,
-    ul: Fixed,
-    ur: Fixed,
-    ll: Fixed,
-    lr: Fixed,
-    l_dy: Fixed,
-    r_dy: Fixed,
-    full: u8,
-    no_real: bool,
-) {
+pub(super) fn blit_aaa_trapezoid_row(mask: &mut Mask, y: i32, ul: Fixed, ur: Fixed, ll: Fixed, lr: Fixed, l_dy: Fixed, r_dy: Fixed, full: u8, no_real: bool) {
     let (l, r) = (floor_to_int(ul), ceil_to_int(lr));
     let len = r - l;
     if len == 1 {
@@ -158,18 +147,7 @@ pub(super) fn blit_aaa_trapezoid_row(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn blit_trapezoid_row(
-    mask: &mut Mask,
-    y: i32,
-    mut ul: Fixed,
-    mut ur: Fixed,
-    mut ll: Fixed,
-    mut lr: Fixed,
-    l_dy: Fixed,
-    r_dy: Fixed,
-    full: u8,
-    no_real: bool,
-) {
+pub(super) fn blit_trapezoid_row(mask: &mut Mask, y: i32, mut ul: Fixed, mut ur: Fixed, mut ll: Fixed, mut lr: Fixed, l_dy: Fixed, r_dy: Fixed, full: u8, no_real: bool) {
     if ul > ur {
         return;
     }

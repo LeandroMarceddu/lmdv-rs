@@ -10,13 +10,12 @@ struct Pad {
 }
 
 fn pad(s: &Pad, _: &mut Cx<Pad>) -> El {
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(text(format!("count {}", s.count)).key("count"))
         .child(el().key("inc").size(40.0, 20.0).on_press(|s: &mut Pad| s.count += 1))
 }
 
+#[allow(clippy::type_complexity)]
 static SCENES: &[(&str, fn(&mut Pad))] = &[("Pad/Empty", |_| {}), ("Pad/Full", |s| s.count = 10)];
 
 #[derive(Default)]
@@ -75,11 +74,7 @@ fn a_story_opens_by_path_and_its_r_trigger_runs_at_once() {
     assert!(rt.playground_state::<Upload>().is_none(), "closed until opened");
     rt.open_playground("Progress/Upload", None);
     assert_eq!(phase(&rt), "sending");
-    assert_eq!(
-        rt.playground_element("upload").and_then(|e| e.text).as_deref(),
-        Some("sending 10"),
-        "on its first variant"
-    );
+    assert_eq!(rt.playground_element("upload").and_then(|e| e.text).as_deref(), Some("sending 10"), "on its first variant");
     assert!(rt.playground_state::<Pad>().is_none(), "the stage's type is the story's own");
 }
 
@@ -183,14 +178,12 @@ fn beat(p: &mut Pulse, play: &mut Play<'_, Pulse>) {
 }
 
 fn pulse() -> Story<Pulse> {
-    Story::new("Motion/Pulse", Pulse::default, pulse_view).trigger('r', "Pulse", beat).trigger(
-        's',
-        "Settle",
-        |_, play| {
+    Story::new("Motion/Pulse", Pulse::default, pulse_view)
+        .trigger('r', "Pulse", beat)
+        .trigger('s', "Settle", |_, play| {
             play.clear();
             play.after(0.2, |p, _| p.settled = true);
-        },
-    )
+        })
 }
 
 #[test]
@@ -218,13 +211,11 @@ struct Glow {
 
 #[test]
 fn replays_land_their_steps_on_the_same_frame_every_time() {
-    let glow = Story::new("Motion/Glow", Glow::default, |g: &Glow, _: &mut Cx<Glow>| {
-        text(if g.lit { "lit" } else { "dark" }).key("glow")
-    })
-    .trigger('r', "Glow", |g, play| {
-        g.lit = false;
-        play.after(0.4, |g, _| g.lit = true);
-    });
+    let glow = Story::new("Motion/Glow", Glow::default, |g: &Glow, _: &mut Cx<Glow>| text(if g.lit { "lit" } else { "dark" }).key("glow"))
+        .trigger('r', "Glow", |g, play| {
+            g.lit = false;
+            play.after(0.4, |g, _| g.lit = true);
+        });
     let mut rt = runtime(playground().story(glow));
     rt.open_playground("Motion/Glow", None);
     let dt = 1.0 / 120.0;

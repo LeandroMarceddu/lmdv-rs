@@ -27,6 +27,21 @@ pub(crate) type Answer = Arc<Mutex<Option<Option<String>>>>;
 #[cfg(target_arch = "wasm32")]
 pub(crate) type WakeSlot = Arc<Mutex<Option<crate::Waker>>>;
 
+/// Pops browser WebGPU error scopes into a shared [`Answer`] and wakes `wake` once resolved.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn pop_scope_answer(scopes: crate::platform::web::health::Scopes, wake: &WakeSlot) -> Answer {
+    let answer = Answer::default();
+    let to = answer.clone();
+    let wake = wake.clone();
+    scopes.pop(move |error| {
+        *to.lock().unwrap_or_else(|e| e.into_inner()) = Some(error);
+        if let Some(wake) = wake.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            wake();
+        }
+    });
+    answer
+}
+
 /// Why creating the last-resort uber shader or pipeline failed, separating transient out-of-memory
 /// pressure from a driver/validation rejection so the adapter fallback chain knows whether to move
 /// on to another adapter.
@@ -82,9 +97,14 @@ pub(crate) fn classify_scope_error(
     if let Some(error) = internal.or(validation) {
         let kind = match error {
             wgpu::Error::OutOfMemory { .. } => ShaderErrorKind::OutOfMemory,
-            wgpu::Error::Internal { .. } | wgpu::Error::Validation { .. } => ShaderErrorKind::Rejected,
+            wgpu::Error::Internal { .. } | wgpu::Error::Validation { .. } => {
+                ShaderErrorKind::Rejected
+            }
         };
-        return Some(ShaderError { kind, message: format!("the GPU rejected Rune's shader: {error}") });
+        return Some(ShaderError {
+            kind,
+            message: format!("the GPU rejected Rune's shader: {error}"),
+        });
     }
     None
 }
@@ -94,7 +114,10 @@ pub(crate) fn classify_scope_error(
 /// device rejects the shader or pipeline. On browser WebGPU, wgpu's own error scopes panic on
 /// `GPUInternalError`, so the outer JS error scopes (`platform::web::health::Scopes`) check the
 /// build asynchronously instead.
-pub(super) fn checked_sync<T>(device: &wgpu::Device, build: impl FnOnce() -> T) -> Result<T, ShaderError> {
+pub(super) fn checked_sync<T>(
+    device: &wgpu::Device,
+    build: impl FnOnce() -> T,
+) -> Result<T, ShaderError> {
     #[cfg(target_arch = "wasm32")]
     if device.as_webgpu().is_some() {
         return Ok(build());
@@ -137,7 +160,11 @@ pub(crate) enum UberCheckEffect {
 
 impl UberCheck {
     #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
-    pub(crate) fn step(&mut self, seq: &mut Seq, event: UberCheckEvent) -> Effects<UberCheckEffect> {
+    pub(crate) fn step(
+        &mut self,
+        seq: &mut Seq,
+        event: UberCheckEvent,
+    ) -> Effects<UberCheckEffect> {
         match (&*self, event) {
             (Self::Failed { .. }, _) => Effects::none(),
             (_, UberCheckEvent::Started(answer)) => {
@@ -190,7 +217,8 @@ impl UberCheck {
 }
 
 #[cfg(test)]
-pub(super) const INVALID_WGSL: &str = "@vertex fn vs() -> @builtin(position) vec4<f32> { return missing_symbol; }";
+pub(super) const INVALID_WGSL: &str =
+    "@vertex fn vs() -> @builtin(position) vec4<f32> { return missing_symbol; }";
 
 #[cfg(test)]
 std::thread_local! {

@@ -18,9 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
-use windows::Win32::UI::Shell::{
-    ITaskbarList3, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_PAUSED, TBPFLAG, TaskbarList,
-};
+use windows::Win32::UI::Shell::{ITaskbarList3, TBPF_ERROR, TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_PAUSED, TBPFLAG, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::HICON;
 use windows::core::PCWSTR;
 
@@ -46,9 +44,7 @@ fn worker() -> &'static std::sync::Mutex<Sender<Job>> {
     static WORKER: OnceLock<std::sync::Mutex<Sender<Job>>> = OnceLock::new();
     WORKER.get_or_init(|| {
         let (to, from) = channel();
-        if let Err(e) = std::thread::Builder::new().name("rune-taskbar".into()).spawn(move || run(from)) {
-            eprintln!("rune: taskbar: {e}");
-        }
+        if let Err(e) = std::thread::Builder::new().name("rune-taskbar".into()).spawn(move || run(from)) { eprintln!("rune: taskbar: {e}"); }
         std::sync::Mutex::new(to)
     })
 }
@@ -58,14 +54,10 @@ pub(crate) fn set(window: &winit::window::Window, state: Taskbar) {
     let Some(hwnd) = super::hwnd(window) else { return };
     let key = hwnd as isize;
     let before = SHOWN.with_borrow(|s| s.get(&key).cloned());
-    if before.as_ref().unwrap_or(&Taskbar::default()) == &state {
-        return;
-    }
+    if before.as_ref().unwrap_or(&Taskbar::default()) == &state { return; }
     if before.is_none() {
         // SAFETY: the subclass keeps no pointer and goes at WM_NCDESTROY.
-        unsafe {
-            windows_sys::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0);
-        }
+        unsafe { windows_sys::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(procedure), SUBCLASS, 0); }
     }
     SHOWN.with_borrow_mut(|s| s.insert(key, state.clone()));
     send(Job { hwnd: key, before: before.unwrap_or_default(), state });
@@ -77,9 +69,7 @@ fn send(job: Job) {
 
 fn run(from: Receiver<Job>) {
     // SAFETY: this thread's own single-threaded apartment, for the shell's object.
-    if unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_err() {
-        return;
-    }
+    if unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_err() { return; }
     let started = crate::time::now();
     let Some(list) = list() else { return };
     eprintln!("rune: taskbar: the shell's object in {} µs off the UI thread", started.elapsed().as_micros());
@@ -92,22 +82,12 @@ fn run(from: Receiver<Job>) {
 /// or stops it (`on` false). Nothing flashes while Focus Assist (Do not disturb) holds
 /// notifications back, or for a window in front.
 pub(crate) fn flash(window: &winit::window::Window, on: bool) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FLASHW_STOP, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetForegroundWindow,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FLASHW_STOP, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetForegroundWindow};
     let Some(hwnd) = super::hwnd(window) else { return };
     // SAFETY: plain calls on a live window this thread owns.
     unsafe {
-        if on && (GetForegroundWindow() == hwnd || !accepts_notifications()) {
-            return;
-        }
-        let info = FLASHWINFO {
-            cbSize: size_of::<FLASHWINFO>() as u32,
-            hwnd,
-            dwFlags: if on { FLASHW_TRAY } else { FLASHW_STOP },
-            uCount: if on { 2 } else { 0 },
-            dwTimeout: 0,
-        };
+        if on && (GetForegroundWindow() == hwnd || !accepts_notifications()) { return; }
+        let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: if on { FLASHW_TRAY } else { FLASHW_STOP }, uCount: if on { 2 } else { 0 }, dwTimeout: 0 };
         FlashWindowEx(&info);
     }
 }
@@ -142,9 +122,7 @@ fn apply(list: &ITaskbarList3, icons: &mut HashMap<(u32, i32), isize>, hwnd: HWN
                 TaskbarProgress::Error => TBPF_ERROR,
             };
             // A paused or failed bar shows its value: full.
-            if matches!(state.progress, TaskbarProgress::Paused | TaskbarProgress::Error) {
-                list.SetProgressValue(hwnd, 1, 1).ok();
-            }
+            if matches!(state.progress, TaskbarProgress::Paused | TaskbarProgress::Error) { list.SetProgressValue(hwnd, 1, 1).ok(); }
             list.SetProgressState(hwnd, flag).ok();
         }
         if before.badge != state.badge {
@@ -159,21 +137,10 @@ fn apply(list: &ITaskbarList3, icons: &mut HashMap<(u32, i32), isize>, hwnd: HWN
 fn button_created() -> u32 {
     static MESSAGE: OnceLock<u32> = OnceLock::new();
     // SAFETY: the name is NUL-terminated.
-    *MESSAGE.get_or_init(|| unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(
-            "TaskbarButtonCreated\0".encode_utf16().collect::<Vec<u16>>().as_ptr(),
-        )
-    })
+    *MESSAGE.get_or_init(|| unsafe { windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW("TaskbarButtonCreated\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
 }
 
-unsafe extern "system" fn procedure(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    msg: u32,
-    w: usize,
-    l: isize,
-    _: usize,
-    _: usize,
-) -> isize {
+unsafe extern "system" fn procedure(hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, w: usize, l: isize, _: usize, _: usize) -> isize {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY;
     if msg == WM_NCDESTROY {
@@ -197,76 +164,58 @@ fn badge_icon(icons: &mut HashMap<(u32, i32), isize>, hwnd: HWND, count: u32) ->
     // SAFETY: reads the window's scale and a system metric.
     let size = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(hwnd.0).max(96)) }.max(16);
     let count = count.min(10);
-    *icons.entry((count, size)).or_insert_with(|| draw_badge(count, size))
+    if let Some(&icon) = icons.get(&(count, size)) { return icon; }
+    // An icon GDI couldn't make shows no badge, and is tried again the next time it's asked for.
+    let Some(icon) = draw_badge(count, size) else { return 0 };
+    icons.insert((count, size), icon);
+    icon
 }
 
 /// A `size` square icon: the disc, and `count` (10 reads "9+") in white, its glyphs' coverage
-/// from GDI's grayscale anti-aliasing.
-fn draw_badge(count: u32, size: i32) -> isize {
+/// from GDI's grayscale anti-aliasing. None when GDI can't make one (out of GDI objects or memory).
+fn draw_badge(count: u32, size: i32) -> Option<isize> {
     use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
     let label: Vec<u16> = (if count >= 10 { "9+".to_owned() } else { count.to_string() }).encode_utf16().collect();
     // SAFETY: a plain C struct, all zeroes valid.
     let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
-    info.bmiHeader = BITMAPINFOHEADER {
-        biSize: size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: size,
-        biHeight: -size,
-        biPlanes: 1,
-        biBitCount: 32,
-        biCompression: BI_RGB,
-        biSizeImage: 0,
-        biXPelsPerMeter: 0,
-        biYPelsPerMeter: 0,
-        biClrUsed: 0,
-        biClrImportant: 0,
-    };
+    info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: size, biHeight: -size, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, biSizeImage: 0, biXPelsPerMeter: 0, biYPelsPerMeter: 0, biClrUsed: 0, biClrImportant: 0 };
     let n = (size * size) as usize;
-    // SAFETY: GDI objects made, used and deleted here; each DIB section holds `n` 32-bit pixels.
+    // SAFETY: GDI objects made, used and deleted here; each DIB section, made, holds `n` 32-bit
+    // pixels at its non-null bits pointer.
     unsafe {
         let dc = CreateCompatibleDC(std::ptr::null_mut());
+        if dc.is_null() { return None; }
         let mut text_bits = std::ptr::null_mut();
         let text = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut text_bits, std::ptr::null_mut(), 0);
+        if text.is_null() || text_bits.is_null() {
+            if !text.is_null() { DeleteObject(text); }
+            DeleteDC(dc);
+            return None;
+        }
         let old = SelectObject(dc, text);
         let height = -(f64::from(size) * if label.len() > 1 { 0.62 } else { 0.78 }).round() as i32;
         let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
-        let font = CreateFontW(
-            height,
-            0,
-            0,
-            0,
-            FW_BOLD as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET as u32,
-            OUT_DEFAULT_PRECIS as u32,
-            CLIP_DEFAULT_PRECIS as u32,
-            ANTIALIASED_QUALITY as u32,
-            DEFAULT_PITCH as u32,
-            face.as_ptr(),
-        );
+        let font = CreateFontW(height, 0, 0, 0, FW_BOLD as i32, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, ANTIALIASED_QUALITY as u32, DEFAULT_PITCH as u32, face.as_ptr());
         let old_font = SelectObject(dc, font);
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, 0x00FF_FFFF);
         let mut rect = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: size, bottom: size };
         let mut label = label;
-        DrawTextW(
-            dc,
-            label.as_mut_ptr(),
-            label.len() as i32,
-            &mut rect,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
+        DrawTextW(dc, label.as_mut_ptr(), label.len() as i32, &mut rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         GdiFlush();
-        let coverage: Vec<u8> =
-            std::slice::from_raw_parts(text_bits.cast::<u8>(), n * 4).chunks_exact(4).map(|p| p[1]).collect();
+        let coverage: Vec<u8> = std::slice::from_raw_parts(text_bits.cast::<u8>(), n * 4).chunks_exact(4).map(|p| p[1]).collect();
         SelectObject(dc, old_font);
         DeleteObject(font);
         SelectObject(dc, old);
         DeleteObject(text);
         let mut bits = std::ptr::null_mut();
         let color = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+        if color.is_null() || bits.is_null() {
+            if !color.is_null() { DeleteObject(color); }
+            DeleteDC(dc);
+            return None;
+        }
         let out = std::slice::from_raw_parts_mut(bits.cast::<u8>(), n * 4);
         let r = f64::from(size) / 2.0;
         for (i, p) in out.chunks_exact_mut(4).enumerate() {
@@ -275,18 +224,13 @@ fn draw_badge(count: u32, size: i32) -> isize {
             let t = f64::from(coverage[i]) / 255.0;
             let mix = |disc: u8| (f64::from(disc) * (1.0 - t) + 255.0 * t) * a;
             // Premultiplied BGRA.
-            p.copy_from_slice(&[
-                mix(DISC[2]).round() as u8,
-                mix(DISC[1]).round() as u8,
-                mix(DISC[0]).round() as u8,
-                (a * 255.0).round() as u8,
-            ]);
+            p.copy_from_slice(&[mix(DISC[2]).round() as u8, mix(DISC[1]).round() as u8, mix(DISC[0]).round() as u8, (a * 255.0).round() as u8]);
         }
         let mask = CreateBitmap(size, size, 1, 1, std::ptr::null());
         let icon = CreateIconIndirect(&ICONINFO { fIcon: 1, xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color });
         DeleteObject(mask);
         DeleteObject(color);
         DeleteDC(dc);
-        icon as isize
+        (!icon.is_null()).then_some(icon as isize)
     }
 }

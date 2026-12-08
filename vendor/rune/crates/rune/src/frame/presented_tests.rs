@@ -4,8 +4,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::*;
@@ -26,17 +26,11 @@ impl FakeSource {
         self.ready.lock().unwrap().push((drawable_seq, at));
     }
 
-    fn watching(&self) -> bool {
-        self.watch.load(Ordering::Acquire)
-    }
+    fn watching(&self) -> bool { self.watch.load(Ordering::Acquire) }
 
-    fn polls(&self) -> usize {
-        self.poll_calls.load(Ordering::Acquire)
-    }
+    fn polls(&self) -> usize { self.poll_calls.load(Ordering::Acquire) }
 
-    fn transitions(&self) -> Vec<bool> {
-        self.watch_transitions.lock().unwrap().clone()
-    }
+    fn transitions(&self) -> Vec<bool> { self.watch_transitions.lock().unwrap().clone() }
 }
 
 impl PresentSource for FakeSource {
@@ -100,7 +94,7 @@ fn correlates_drawable_seq_to_frame_encoded_seq_in_submission_order() {
     // Frame 1: Unchanged (no drawable)
     encoded.unchanged(Some(t(16)));
     // Frame 2: Skipped (no drawable)
-    encoded.skipped();
+    encoded.skipped(crate::FrameSkip::Covered);
     // Frame 3: Drawn (drawable 2)
     let s3 = encoded.drawn(Some(t(25)), Some(t(33)), t(24), 0.5).unwrap();
     presented.push_and_drain(2, s3);
@@ -122,11 +116,12 @@ fn correlates_drawable_seq_to_frame_encoded_seq_in_submission_order() {
     assert_eq!(presented.pending_len(), 0);
     assert!(!source.watching() && !presented.is_watching());
 
-    let got: Vec<_> =
-        seen.borrow().iter().map(|p| (p.seq(), p.window().map(str::to_owned), p.presented_at())).collect();
-    assert_eq!(got, vec![(0, Some("editor".to_owned()), Some(t(9))), (3, Some("editor".to_owned()), Some(t(34))),]);
-    let drawn_seqs: Vec<u64> =
-        encoded_log.borrow().iter().filter(|f| f.outcome() == FrameOutcome::Drawn).map(FrameEncoded::seq).collect();
+    let got: Vec<_> = seen.borrow().iter().map(|p| (p.seq(), p.window().map(str::to_owned), p.presented_at())).collect();
+    assert_eq!(got, vec![
+        (0, Some("editor".to_owned()), Some(t(9))),
+        (3, Some("editor".to_owned()), Some(t(34))),
+    ]);
+    let drawn_seqs: Vec<u64> = encoded_log.borrow().iter().filter(|f| f.outcome() == FrameOutcome::Drawn).map(FrameEncoded::seq).collect();
     assert_eq!(drawn_seqs, vec![0, 3]);
 }
 
@@ -285,21 +280,18 @@ fn only_on_frame_presented_without_on_frame_encoded_numbers_seq_without_stamping
     assert!(!reports.wanted(), "no refresh_hz query when on_frame_encoded is unset");
     assert_eq!(reports.drawn(None, None, base, 0.0), Some(0));
     reports.unchanged(None);
-    reports.skipped();
+    reports.skipped(crate::FrameSkip::Covered);
     assert_eq!(reports.drawn(None, None, base, 0.0), Some(3));
 }
 
 #[test]
 fn window_spec_keeps_app_on_frame_presented_until_overridden() {
-    fn spec() -> AppSpec<()> {
-        AppSpec::new("test", (100.0, 100.0), || (), |_, _| crate::el())
-    }
+    fn spec() -> AppSpec<()> { AppSpec::new("test", (100.0, 100.0), || (), |_, _| crate::el()) }
     let calls = Rc::new(RefCell::new(Vec::new()));
     let (app_calls, win_calls) = (calls.clone(), calls.clone());
     let source = Arc::new(FakeSource::default());
 
-    let w1 =
-        WindowSpec::from_app("main", App::new(spec()).on_frame_presented(move |_| app_calls.borrow_mut().push("app")));
+    let w1 = WindowSpec::from_app("main", App::new(spec()).on_frame_presented(move |_| app_calls.borrow_mut().push("app")));
     let mut r1 = FramePresentReports::new(w1.app.on_frame_presented, Some("main"));
     r1.set_source(source.clone());
     source.complete(1, Some(crate::time::now()));
@@ -462,10 +454,10 @@ fn metal_log_separates_trace_callbacks_and_shadow_watches_and_bounds_buffer() {
 #[test]
 #[allow(unsafe_code)]
 fn metal_layer_hook_attaches_to_offscreen_metal_surface_and_tracks_acquired_drawables() {
-    use crate::frame::present_time::metal;
-    use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::msg_send;
+    use crate::frame::present_time::metal;
 
     let Some(gpu) = crate::render::Gpu::test_headless() else { return };
     let layer_cls = AnyClass::get(c"CAMetalLayer").expect("CAMetalLayer class");
@@ -476,31 +468,28 @@ fn metal_layer_hook_attaches_to_offscreen_metal_surface_and_tracks_acquired_draw
     // SAFETY: layer is a live CAMetalLayer retained for the surface's lifetime.
     let surface = unsafe {
         gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
-            Retained::as_ptr(&layer) as *mut std::ffi::c_void
+            Retained::as_ptr(&layer) as *mut std::ffi::c_void,
         ))
     }
     .expect("create off-screen CAMetalLayer surface");
 
     let caps = surface.get_capabilities(&gpu.adapter);
     let format = caps.formats.first().copied().unwrap_or(wgpu::TextureFormat::Bgra8Unorm);
-    surface.configure(
-        &gpu.device,
-        &wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: 16,
-            height: 16,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque),
-            view_formats: vec![],
-            color_space: Default::default(),
-        },
-    );
+    surface.configure(&gpu.device, &wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: 16,
+        height: 16,
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque),
+        view_formats: vec![],
+        color_space: Default::default(),
+    });
 
     let log = Arc::new(metal::Log::new(false, true));
-    let hook =
-        metal::LayerHook::attach(&surface, log.clone()).expect("LayerHook must attach to off-screen Metal surface");
+    let hook = metal::LayerHook::attach(&surface, log.clone())
+        .expect("LayerHook must attach to off-screen Metal surface");
     assert!(
         layer.class().name().to_bytes().starts_with(b"RunePresentTimed_"),
         "LayerHook swaps CAMetalLayer isa to RunePresentTimed subclass"
@@ -535,8 +524,12 @@ fn presented_delivery_records_first_on_display_launch_mark_with_real_timestamp()
     // Skipped drawable (None) must not stamp frame.first.on_display; the first landed one stamps it.
     source.complete(1, None);
     reports.push_and_drain(1, 1);
-    let find_mark =
-        || crate::marks::marks().into_iter().find(|(name, _)| *name == "frame.first.on_display").map(|(_, at)| at);
+    let find_mark = || {
+        crate::marks::marks()
+            .into_iter()
+            .find(|(name, _)| *name == "frame.first.on_display")
+            .map(|(_, at)| at)
+    };
     assert_eq!(find_mark(), None, "skipped drawable must not record frame.first.on_display");
 
     source.complete(2, Some(landed_at));

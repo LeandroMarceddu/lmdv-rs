@@ -1,9 +1,12 @@
 use super::policy::{
-    BlurState, CompositorProtocol, EXT_CAPABILITY_BLUR, SurfaceBlurTracker, WaylandBackdropInputs, WaylandBlurSeam,
-    choose_protocol, eligible_backdrop, ext_capabilities_has_blur, needs_opaque_fallback, supported_mask,
-    surface_supports_blur,
+    BlurState, CompositorProtocol, EXT_CAPABILITY_BLUR, SurfaceBlurTracker, WaylandBackdropInputs,
+    WaylandBlurSeam, choose_protocol, eligible_backdrop, ext_capabilities_has_blur,
+    needs_opaque_fallback, supported_mask, surface_supports_blur,
 };
-use super::region::{RegionRect, RegionSpec, build_blur_rects, logical_surface_size, normalize_bottom_corner_radius};
+use super::region::{
+    RegionRect, RegionSpec, build_blur_rects, logical_surface_size,
+    normalize_bottom_corner_radius,
+};
 use crate::WindowBackdrop;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,13 +56,20 @@ impl WaylandBlurSeam for FakeSeam {
     }
 
     fn region_destroy(&mut self, region: Self::Region) {
-        let pos = self.live_regions.iter().position(|&id| id == region).expect("destroyed region must be live");
+        let pos = self
+            .live_regions
+            .iter()
+            .position(|&id| id == region)
+            .expect("destroyed region must be live");
         self.live_regions.remove(pos);
         self.ops.push(Op::RegionDestroy(region));
     }
 
     fn ext_get_background_effect(&mut self) -> bool {
-        assert!(!self.ext_effect_live, "protocol error: background_effect_exists (get_background_effect called twice)");
+        assert!(
+            !self.ext_effect_live,
+            "protocol error: background_effect_exists (get_background_effect called twice)"
+        );
         self.ops.push(Op::ExtGetBackgroundEffect);
         if self.fail_ext_get {
             return false;
@@ -133,8 +143,14 @@ fn protocol_selection_and_capability_bitfield_decode() {
     assert!(!ext_capabilities_has_blur((1 << 1) | (1 << 4)));
 
     // Prefer ext when both ext and KDE are advertised, even when ext disables blur.
-    assert_eq!(choose_protocol(true, true, true), CompositorProtocol::ExtBackgroundEffect { blur_capable: true });
-    assert_eq!(choose_protocol(true, false, true), CompositorProtocol::ExtBackgroundEffect { blur_capable: false });
+    assert_eq!(
+        choose_protocol(true, true, true),
+        CompositorProtocol::ExtBackgroundEffect { blur_capable: true }
+    );
+    assert_eq!(
+        choose_protocol(true, false, true),
+        CompositorProtocol::ExtBackgroundEffect { blur_capable: false }
+    );
     assert!(!choose_protocol(true, false, true).supports_blur());
     // Fall back to KDE only when ext is absent from the registry.
     assert_eq!(choose_protocol(false, false, true), CompositorProtocol::KdeKwinBlur);
@@ -191,7 +207,10 @@ fn eligibility_matrix_covers_wayland_x11_alpha_cpu_variants_and_protocols() {
     assert_eq!(eligible_backdrop(kde), Some(WindowBackdrop::Blur));
     assert!(surface_supports_blur(kde));
 
-    for unsupported in [CompositorProtocol::None, CompositorProtocol::ExtBackgroundEffect { blur_capable: false }] {
+    for unsupported in [
+        CompositorProtocol::None,
+        CompositorProtocol::ExtBackgroundEffect { blur_capable: false },
+    ] {
         let i = WaylandBackdropInputs { protocol: unsupported, ..base };
         assert_eq!(eligible_backdrop(i), None, "{unsupported:?}");
         assert!(!surface_supports_blur(i), "{unsupported:?}");
@@ -230,13 +249,32 @@ fn default_none_and_opaque_make_zero_wayland_blur_calls() {
     assert!(!out.needs_commit);
     assert!(seam.ops.is_empty());
 
-    // Opaque window requesting Blur makes zero calls and reports unsupported.
-    let opaque = WaylandBackdropInputs { transparent: false, ..wayland_ext_inputs(WindowBackdrop::Blur) };
+    // Opaque GPU window requesting Blur makes zero wire calls and stays inactive, while reporting
+    // compositor blur capability so settings UIs can offer Blur before switching transparency.
+    let opaque = WaylandBackdropInputs {
+        transparent: false,
+        alpha_mode: Some(wgpu::CompositeAlphaMode::Opaque),
+        ..wayland_ext_inputs(WindowBackdrop::Blur)
+    };
     let out = tracker.sync(opaque, spec, false, false, &mut seam);
     assert_eq!(out.active, WindowBackdrop::None);
-    assert_eq!(out.supported_mask, 0);
+    assert_eq!(out.supported_mask, WindowBackdrop::Blur.support_bit());
     assert!(!out.opaque_fallback);
     assert!(seam.ops.is_empty());
+
+    // Opaque window on CPU painter, without a configured GPU surface, or with revoked capability
+    // still reports supported_mask == 0.
+    let opaque_cpu = WaylandBackdropInputs { cpu_painter: true, ..opaque };
+    assert_eq!(supported_mask(opaque_cpu), 0);
+    let opaque_no_surf = WaylandBackdropInputs { alpha_mode: None, ..opaque };
+    assert_eq!(supported_mask(opaque_no_surf), 0);
+    let opaque_x11 = WaylandBackdropInputs { is_wayland: false, ..opaque };
+    assert_eq!(supported_mask(opaque_x11), 0);
+    let opaque_revoked = WaylandBackdropInputs {
+        protocol: CompositorProtocol::ExtBackgroundEffect { blur_capable: false },
+        ..opaque
+    };
+    assert_eq!(supported_mask(opaque_revoked), 0);
 }
 
 #[test]
@@ -334,8 +372,10 @@ fn runtime_capability_revocation_and_regrant_updates_state_and_fallback() {
 
     // Compositor revokes Capability::Blur (e.g. KWin Blur effect turned off at runtime).
     seam.ops.clear();
-    let revoked =
-        WaylandBackdropInputs { protocol: CompositorProtocol::ExtBackgroundEffect { blur_capable: false }, ..granted };
+    let revoked = WaylandBackdropInputs {
+        protocol: CompositorProtocol::ExtBackgroundEffect { blur_capable: false },
+        ..granted
+    };
     let out = tracker.sync(revoked, spec, false, false, &mut seam);
     assert_eq!(out.active, WindowBackdrop::None);
     assert_eq!(out.supported_mask, 0);
@@ -359,8 +399,10 @@ fn runtime_capability_revocation_and_regrant_updates_state_and_fallback() {
 fn kde_fallback_request_order_square_rounded_resize_and_unset_release() {
     let mut tracker = SurfaceBlurTracker::default();
     let mut seam = FakeSeam::default();
-    let kde_inputs =
-        WaylandBackdropInputs { protocol: CompositorProtocol::KdeKwinBlur, ..wayland_ext_inputs(WindowBackdrop::Blur) };
+    let kde_inputs = WaylandBackdropInputs {
+        protocol: CompositorProtocol::KdeKwinBlur,
+        ..wayland_ext_inputs(WindowBackdrop::Blur)
+    };
     let square = RegionSpec::from_surface((800, 600), 1.0, 0.0);
 
     // Square surface under KDE uses set_region(None) + commit with zero wl_region allocations.
@@ -421,9 +463,13 @@ fn hide_show_recreation_uses_fresh_tracker_without_stale_state() {
 fn region_geometry_scales_csd_corners_and_degenerate_sizes() {
     // Surface-local logical coordinates stay identical across 1x, 1.25x, 1.5x, 2x, 3x scales
     // (unaffected by Cx::zoom).
-    for (phys, scale) in
-        [((960, 640), 1.0f32), ((1200, 800), 1.25), ((1440, 960), 1.5), ((1920, 1280), 2.0), ((2880, 1920), 3.0)]
-    {
+    for (phys, scale) in [
+        ((960, 640), 1.0f32),
+        ((1200, 800), 1.25),
+        ((1440, 960), 1.5),
+        ((1920, 1280), 2.0),
+        ((2880, 1920), 3.0),
+    ] {
         assert_eq!(logical_surface_size(phys, scale), (960, 640), "scale={scale}");
     }
 
@@ -437,7 +483,10 @@ fn region_geometry_scales_csd_corners_and_degenerate_sizes() {
     // Square surface emits exactly one rect [0, 0, w, h].
     let sq = RegionSpec::from_surface((800, 600), 1.0, 0.0);
     assert!(sq.is_square());
-    assert_eq!(build_blur_rects(sq), vec![RegionRect { x: 0, y: 0, width: 800, height: 600 }]);
+    assert_eq!(
+        build_blur_rects(sq),
+        vec![RegionRect { x: 0, y: 0, width: 800, height: 600 }]
+    );
 
     // CSD rounded bottom corners: symmetric 1-pt horizontal spans clipped strictly inside
     // [0, 0, w, h] and strictly inside the bottom quarter-circles of radius `r`.

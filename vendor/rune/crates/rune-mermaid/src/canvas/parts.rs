@@ -126,9 +126,7 @@ impl Canvas {
     pub(crate) fn runs(&self) -> Vec<(Option<&Part>, std::ops::Range<usize>, std::ops::Range<usize>)> {
         let mut out = Vec::new();
         let mut at = (0, 0, None);
-        for (o, l, p) in
-            self.marks.iter().map(|(o, l, p)| (*o, *l, p.as_ref())).chain([(self.ops.len(), self.labels.len(), None)])
-        {
+        for (o, l, p) in self.marks.iter().map(|(o, l, p)| (*o, *l, p.as_ref())).chain([(self.ops.len(), self.labels.len(), None)]) {
             if o > at.0 || l > at.1 {
                 out.push((at.2, at.0..o, at.1..l));
             }
@@ -191,8 +189,7 @@ pub(crate) fn pieces(c: &Canvas, map: impl Fn([f32; 2]) -> [f32; 2]) -> (Vec<Pie
 
 fn piece(ops: &[Op], key: String, kind: Option<Kind>, map: &impl Fn([f32; 2]) -> [f32; 2]) -> Option<Piece> {
     let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    let mut add =
-        |p: [f32; 2], r: f32| b = [b[0].min(p[0] - r), b[1].min(p[1] - r), b[2].max(p[0] + r), b[3].max(p[1] + r)];
+    let mut add = |p: [f32; 2], r: f32| b = [b[0].min(p[0] - r), b[1].min(p[1] - r), b[2].max(p[0] + r), b[3].max(p[1] + r)];
     for op in ops {
         match op {
             Op::Fill(points, _) => points.iter().for_each(|&p| add(map(p), 0.0)),
@@ -209,9 +206,7 @@ fn piece(ops: &[Op], key: String, kind: Option<Kind>, map: &impl Fn([f32; 2]) ->
     };
     let shape = ops.iter().fold(Shape::new(), |s, op| match op {
         Op::Fill(points, color) => s.fill(points.iter().map(|&p| local(p)).collect::<Vec<_>>(), *color),
-        Op::Stroke { points, closed, width, cap, color } => {
-            s.stroke_with(points.iter().map(|&p| local(p)).collect::<Vec<_>>(), *closed, *width, *cap, *color)
-        }
+        Op::Stroke { points, closed, width, cap, color } => s.stroke_with(points.iter().map(|&p| local(p)).collect::<Vec<_>>(), *closed, *width, *cap, *color),
     });
     let size = [(b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0)];
     // Coordinates stretch with the piece, so a frame or lifeline that grows springs to its new
@@ -228,12 +223,7 @@ impl Piece {
             None if streaming => Transition::opacity(),
             _ => Transition::none(),
         };
-        canvas(self.shape.clone())
-            .key(self.key.clone())
-            .absolute(0.0, 0.0)
-            .offset(self.at[0] * scale, self.at[1] * scale)
-            .size(self.size[0] * scale, self.size[1] * scale)
-            .transition(enter)
+        canvas(self.shape.clone()).key(self.key.clone()).absolute(0.0, 0.0).offset(self.at[0] * scale, self.at[1] * scale).size(self.size[0] * scale, self.size[1] * scale).transition(enter)
     }
 }
 

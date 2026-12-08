@@ -50,9 +50,7 @@ pub(crate) enum MinimizeEffect {
 impl Minimize {
     /// Whether an ask waits at all, held or not.
     #[cfg(test)]
-    pub(crate) fn latched(self) -> bool {
-        !matches!(self, Minimize::None)
-    }
+    pub(crate) fn latched(self) -> bool { !matches!(self, Minimize::None) }
 
     /// What waits for a shell now, dev's `minimize_request`. An ask a hidden poll holds is out
     /// of it until that poll's shell is done.
@@ -74,61 +72,31 @@ pub(crate) fn step(state: &mut Minimize, event: MinimizeEvent) -> Effects<Minimi
     use Minimize as M;
     use MinimizeEvent as E;
     match (*state, event) {
-        (M::None, E::Asked) => {
-            *state = M::Asked;
-            Effects::none()
-        }
+        (M::None, E::Asked) => { *state = M::Asked; Effects::none() }
         (M::None, _) => Effects::none(),
         (M::Asked, E::Asked) => Effects::none(),
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Asked, E::HeldForShow) => {
-            *state = M::Held { field: false };
-            Effects::none()
-        }
+        (M::Asked, E::HeldForShow) => { *state = M::Held { field: false }; Effects::none() }
         // A second poll in the turn would take the field again, and hold what it finds.
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { field: true }, E::HeldForShow) => {
-            *state = M::Held { field: false };
-            Effects::none()
-        }
+        (M::Held { field: true }, E::HeldForShow) => { *state = M::Held { field: false }; Effects::none() }
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { field: false }, E::HeldForShow) => {
-            *state = M::None;
-            Effects::none()
-        }
+        (M::Held { field: false }, E::HeldForShow) => { *state = M::None; Effects::none() }
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { .. }, E::Asked) => {
-            *state = M::Held { field: true };
-            Effects::none()
-        }
+        (M::Held { .. }, E::Asked) => { *state = M::Held { field: true }; Effects::none() }
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Asked, E::Taken) => {
-            *state = M::None;
-            Effects::one(MinimizeEffect::Minimize)
-        }
+        (M::Asked, E::Taken) => { *state = M::None; Effects::one(MinimizeEffect::Minimize) }
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { field: true }, E::Taken) => {
-            *state = M::Held { field: false };
-            Effects::one(MinimizeEffect::Minimize)
-        }
+        (M::Held { field: true }, E::Taken) => { *state = M::Held { field: false }; Effects::one(MinimizeEffect::Minimize) }
         #[cfg(not(target_arch = "wasm32"))]
         (M::Held { field: false }, E::Taken) => Effects::none(),
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { .. }, E::Returned) => {
-            *state = M::Asked;
-            Effects::none()
-        }
+        (M::Held { .. }, E::Returned) => { *state = M::Asked; Effects::none() }
         #[cfg(not(target_arch = "wasm32"))]
         (M::Asked, E::Returned) => Effects::none(),
-        (M::Asked, E::Lost) => {
-            *state = M::None;
-            Effects::none()
-        }
+        (M::Asked, E::Lost) => { *state = M::None; Effects::none() }
         #[cfg(not(target_arch = "wasm32"))]
-        (M::Held { .. }, E::Lost) => {
-            *state = M::Held { field: false };
-            Effects::none()
-        }
+        (M::Held { .. }, E::Lost) => { *state = M::Held { field: false }; Effects::none() }
     }
 }
 
@@ -140,14 +108,9 @@ impl crate::runtime::RuntimeCore {
         let effects = step(&mut state, event);
         self.host.minimize = state;
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            effects.into_iter().any(|effect| effect == MinimizeEffect::Minimize)
-        }
+        { effects.into_iter().any(|effect| effect == MinimizeEffect::Minimize) }
         #[cfg(target_arch = "wasm32")]
-        {
-            let _ = effects;
-            false
-        }
+        { let _ = effects; false }
     }
 }
 
@@ -162,9 +125,7 @@ pub(crate) struct HiddenPoll {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl HiddenPoll {
-    pub(crate) fn new(shows: bool) -> Self {
-        Self { shows }
-    }
+    pub(crate) fn new(shows: bool) -> Self { Self { shows } }
 
     /// Before its shell: the ask is out of the shell's hands; only an ask that arrives during
     /// the shell (a pop-up's callback) is in them.
@@ -174,9 +135,7 @@ impl HiddenPoll {
     }
 
     pub(crate) fn enter_core(&self, rt: &mut RuntimeCore) {
-        if self.shows {
-            rt.minimize_step(MinimizeEvent::HeldForShow);
-        }
+        if self.shows { rt.minimize_step(MinimizeEvent::HeldForShow); }
     }
 
     /// After it: the held ask is due again, so the shell after the show takes it.
@@ -186,9 +145,7 @@ impl HiddenPoll {
     }
 
     pub(crate) fn leave_core(&self, rt: &mut RuntimeCore) {
-        if self.shows {
-            rt.minimize_step(MinimizeEvent::Returned);
-        }
+        if self.shows { rt.minimize_step(MinimizeEvent::Returned); }
     }
 }
 

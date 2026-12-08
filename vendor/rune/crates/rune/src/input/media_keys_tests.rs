@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    Chord, Cx, El, Env, Key, KeyEvent, KeyPlatform, Keybind, MediaKey, Mods, Runtime, TextEdit, TextStyle, col, el,
-    text_input,
-};
+use crate::{Chord, Cx, El, Env, Key, KeyEvent, KeyPlatform, Keybind, MediaKey, Mods, Runtime, TextEdit, TextStyle, col, el, text_input};
 
 const fn pack_data1(key_code: u32, key_state: u32, repeat: bool) -> isize {
     let flags = (key_state << 8) | if repeat { 1 } else { 0 };
@@ -95,8 +92,7 @@ struct PlayerState {
 }
 
 fn player_view(s: &PlayerState, _: &mut Cx<PlayerState>) -> El {
-    col()
-        .size(320.0, 240.0)
+    col().size(320.0, 240.0)
         .on_key_preview(|s: &mut PlayerState, ev, _| {
             if matches!(ev.key, Key::Media(_)) {
                 s.preview.push(ev.key.clone());
@@ -125,22 +121,37 @@ fn player_view(s: &PlayerState, _: &mut Cx<PlayerState>) -> El {
                 .size(200.0, 32.0)
                 .on_edit(|s: &mut PlayerState| &mut s.ro_edit),
         )
-        .child(el().key("disabled-target").size(60.0, 24.0).focusable(true).disabled(true).on_key(
-            |s: &mut PlayerState, _, _| {
-                s.disabled_hits += 1;
-                true
-            },
-        ))
-        .child(el().key("inert-wrap").inert().child(el().key("inert-target").size(60.0, 24.0).focusable(true).on_key(
-            |s: &mut PlayerState, _, _| {
-                s.inert_hits += 1;
-                true
-            },
-        )))
+        .child(
+            el().key("disabled-target")
+                .size(60.0, 24.0)
+                .focusable(true)
+                .disabled(true)
+                .on_key(|s: &mut PlayerState, _, _| {
+                    s.disabled_hits += 1;
+                    true
+                }),
+        )
+        .child(
+            el().key("inert-wrap")
+                .inert()
+                .child(
+                    el().key("inert-target")
+                        .size(60.0, 24.0)
+                        .focusable(true)
+                        .on_key(|s: &mut PlayerState, _, _| {
+                            s.inert_hits += 1;
+                            true
+                        }),
+                ),
+        )
 }
 
 fn player_runtime(enabled: bool) -> Runtime<PlayerState> {
-    let state = PlayerState { edit: TextEdit::new("track"), ro_edit: TextEdit::new("fixed"), ..PlayerState::default() };
+    let state = PlayerState {
+        edit: TextEdit::new("track"),
+        ro_edit: TextEdit::new("fixed"),
+        ..PlayerState::default()
+    };
     let mut rt = Runtime::new(state, player_view, (320.0, 240.0), Env::new(true, 1.0));
     rt.set_media_keys(enabled);
     rt.on_key = Some(|s, ev, tx| {
@@ -163,8 +174,7 @@ fn off_by_default_apps_receive_no_media_keys_and_no_redraws() {
     assert!(!rt.media_keys());
     rt.frame(0.1);
 
-    let decoded =
-        decode_system_defined(SUBTYPE_AUX_CONTROL_BUTTONS, pack_data1(NX_KEYTYPE_PLAY, NX_KEYDOWN, false)).unwrap();
+    let decoded = decode_system_defined(SUBTYPE_AUX_CONTROL_BUTTONS, pack_data1(NX_KEYTYPE_PLAY, NX_KEYDOWN, false)).unwrap();
     let redraw = {
         let (core, mut app) = rt.split_mut();
         deliver_decoded(core, &mut app, decoded, Mods::default())
@@ -198,7 +208,10 @@ fn opted_in_media_keys_reach_on_key_chord_key_up_and_bypass_text_fields() {
     }
     assert_eq!(
         rt.state.seen,
-        [(Key::Media(MediaKey::PlayPause), false, false), (Key::Media(MediaKey::Next), true, true),],
+        [
+            (Key::Media(MediaKey::PlayPause), false, false),
+            (Key::Media(MediaKey::Next), true, true),
+        ],
     );
     assert_eq!(rt.state.up, [Key::Media(MediaKey::PlayPause)]);
     assert_eq!(rt.state.chord_hits, 1);
@@ -242,38 +255,29 @@ fn opted_in_media_keys_reach_on_key_chord_key_up_and_bypass_text_fields() {
 
 #[test]
 fn host_keyboard_core_gates_media_keys_on_opt_in_and_delivers_physical_code() {
-    use crate::PhysicalKeyCode;
     use crate::input::host_events::{KeyInput, keyboard_core};
+    use crate::PhysicalKeyCode;
 
     type Seen = Vec<(Key, Option<PhysicalKeyCode>)>;
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        el().size(100.0, 100.0)
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { el().size(100.0, 100.0) }
     let mut rt = Runtime::new(Seen::new(), view, (100.0, 100.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, tx| {
-        s.push((ev.key.clone(), tx.physical_key()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.push((ev.key.clone(), tx.physical_key())); true });
     rt.frame(0.0);
 
     let media_ev = KeyEvent::from(Key::Media(MediaKey::PlayPause));
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: None,
-                logical: Some(media_ev.clone()),
-                base: None,
-                mods: Mods::default(),
-                pressed: true,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: None,
+            logical: Some(media_ev.clone()),
+            base: None,
+            mods: Mods::default(),
+            pressed: true,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(!redraw);
     assert!(!rt.frame(0.0));
@@ -282,21 +286,17 @@ fn host_keyboard_core_gates_media_keys_on_opt_in_and_delivers_physical_code() {
     rt.set_media_keys(true);
     let redraw = {
         let (core, mut app) = rt.split_mut();
-        keyboard_core(
-            core,
-            &mut app,
-            KeyInput {
-                physical: Some(PhysicalKeyCode::MediaPlayPause),
-                logical: Some(media_ev),
-                base: None,
-                mods: Mods::default(),
-                pressed: true,
-                repeat: false,
-                unhandled: None,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-        )
+        keyboard_core(core, &mut app, KeyInput {
+            physical: Some(PhysicalKeyCode::MediaPlayPause),
+            logical: Some(media_ev),
+            base: None,
+            mods: Mods::default(),
+            pressed: true,
+            repeat: false,
+            unhandled: None,
+            text: None,
+            consumed_mods: Default::default(),
+        })
     };
     assert!(redraw);
     rt.frame(0.0);

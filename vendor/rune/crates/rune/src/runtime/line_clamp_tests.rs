@@ -7,24 +7,18 @@ use unicode_segmentation::UnicodeSegmentation;
 const TITLE: &str = "Move the sidebar's search into the toolbar, keep its results in the list, and let the \
     filter chips wrap onto a second row when the window is narrow enough that they would overflow";
 
-fn style() -> TextStyle {
-    TextStyle::new(13.0, 400.0).lh(16.0)
-}
+fn style() -> TextStyle { TextStyle::new(13.0, 400.0).lh(16.0) }
 
 /// Content, the line limit, and a byte range that is both a coloured span and a link.
 type S = (&'static str, usize, Option<(usize, usize)>);
 
-fn mark() -> Color {
-    crate::color::hex("#e6339a").unwrap()
-}
+fn mark() -> Color { crate::color::hex("#e6339a").unwrap() }
 
 fn clamp(content: &'static str, lines: usize, marked: Option<(usize, usize)>, width: f32) -> Runtime<S> {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let spans = s.2.map(|(a, b)| Span { color: Some(mark()), ..Span::new(a, b) }).into_iter().collect();
         let mut t = rich(s.0, spans).key("t").font(style()).selectable(true).max_lines(s.1);
-        if let Some((a, b)) = s.2 {
-            t = t.link(Link::new(a..b, "marked")).on_link(|_: &mut S, _, _| {});
-        }
+        if let Some((a, b)) = s.2 { t = t.link(Link::new(a..b, "marked")).on_link(|_: &mut S, _, _| {}); }
         col().w_full().child(t)
     }
     let mut rt = Runtime::new((content, lines, marked), view, (width, 400.0), Env::new(true, 2.0));
@@ -33,7 +27,7 @@ fn clamp(content: &'static str, lines: usize, marked: Option<(usize, usize)>, wi
     rt
 }
 
-fn node<'a>(rt: &'a Runtime<S>) -> &'a Node {
+fn node(rt: &Runtime<S>) -> &Node {
     rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap()
 }
 
@@ -45,12 +39,7 @@ fn drawn(rt: &Runtime<S>) -> (String, Option<Elision>, usize, f32) {
         Some(e) => [&content[..e.head], "…", &content[e.tail..]].concat(),
         None => content.clone(),
     };
-    (
-        shown,
-        n.elided,
-        n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(),
-        n.target[3] - n.target[1],
-    )
+    (shown, n.elided, n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(), n.target[3] - n.target[1])
 }
 
 #[test]
@@ -98,8 +87,7 @@ fn a_line_break_before_the_cut_is_dropped() {
 
 #[test]
 fn cuts_fall_between_graphemes() {
-    const MIXED: &str =
-        "👩‍👩‍👧‍👦 cafe\u{301} שלום עולם 🇯🇵 नमस्ते e\u{301}e\u{301}e\u{301} 👩‍👩‍👧‍👦 done and some more words to wrap 👩‍👩‍👧‍👦";
+    const MIXED: &str = "👩‍👩‍👧‍👦 cafe\u{301} שלום עולם 🇯🇵 नमस्ते e\u{301}e\u{301}e\u{301} 👩‍👩‍👧‍👦 done and some more words to wrap 👩‍👩‍👧‍👦";
     let bounds: Vec<usize> = MIXED.grapheme_indices(true).map(|(i, _)| i).chain([MIXED.len()]).collect();
     let mut rt = clamp(MIXED, 2, None, 60.0);
     let mut cuts = 0;
@@ -152,13 +140,7 @@ const TOKEN: &str = "line_clamp_measures_the_whole_identifier_before_it_decides_
 /// The drawn last line's width and the element's, in points.
 fn widths(rt: &Runtime<S>) -> (f32, f32) {
     let n = node(rt);
-    (
-        last_line_width(
-            n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap(),
-            n.text.as_ref().unwrap().max_lines.max(1),
-        ) / 2.0,
-        n.target[2] - n.target[0],
-    )
+    (last_line_width(n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap(), (n.text.as_ref().unwrap().max_lines as usize).max(1)) / 2.0, n.target[2] - n.target[0])
 }
 
 #[test]
@@ -198,20 +180,14 @@ fn a_wrapped_word_fills_the_last_line() {
     let e = n.elided.expect("the token wraps past two lines at 200 pt");
     let l = n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
     assert_eq!(l.len(), 2, "wraps onto two lines before cutting");
-    assert!(
-        e.head > 40 && l.full_width() <= 400.5,
-        "both lines fill the 200 pt box: head={}, width={}",
-        e.head,
-        l.full_width()
-    );
+    assert!(e.head > 40 && l.full_width() <= 400.5, "both lines fill the 200 pt box: head={}, width={}", e.head, l.full_width());
 }
 
 /// A field's caret and selection index its own text, so it takes no cut.
 #[test]
 fn a_text_field_ignores_the_clamp_and_truncation() {
     fn view(e: &crate::TextEdit, _: &mut Cx<crate::TextEdit>) -> El {
-        col()
-            .w_full()
+        col().w_full()
             .child(crate::text_input(e, style()).key("t").w_full().max_lines(1))
             .child(crate::text_input(e, style()).key("u").w_full().truncate_middle())
     }
@@ -269,8 +245,7 @@ fn max_lines_elide_middle_keeps_extension_measures_n_lines_and_is_order_independ
     use crate::text;
     fn view(width: &f32, _: &mut Cx<f32>) -> El {
         col().w_full().child(
-            col()
-                .w(*width)
+            col().w(*width)
                 .child(text(FILE_NAME).key("end").font(style()).selectable(true).max_lines(2))
                 .child(text(FILE_NAME).key("mid_after").font(style()).selectable(true).max_lines(2).elide_middle())
                 .child(text(FILE_NAME).key("mid_before").font(style()).selectable(true).elide_middle().max_lines(2))
@@ -287,10 +262,7 @@ fn max_lines_elide_middle_keeps_extension_measures_n_lines_and_is_order_independ
             None => content.clone(),
         };
         let l = n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
-        let max_line_w = l
-            .lines()
-            .map(|line| (line.metrics().advance - line.metrics().hanging_advance) / 2.0)
-            .fold(0.0f32, f32::max);
+        let max_line_w = l.lines().map(|line| (line.metrics().advance - line.metrics().hanging_advance) / 2.0).fold(0.0f32, f32::max);
         (shown, n.elided, l.len(), n.target[3] - n.target[1], max_line_w)
     };
 
@@ -303,19 +275,12 @@ fn max_lines_elide_middle_keeps_extension_measures_n_lines_and_is_order_independ
 
     let (ma_shown, ma_e, ma_lines, ma_h, ma_w) = shown_of(&rt, "mid_after");
     let (mb_shown, mb_e, mb_lines, mb_h, mb_w) = shown_of(&rt, "mid_before");
-    assert_eq!(
-        (ma_shown.as_str(), ma_e, ma_lines, ma_h),
-        (mb_shown.as_str(), mb_e, mb_lines, mb_h),
-        "order independent"
-    );
+    assert_eq!((ma_shown.as_str(), ma_e, ma_lines, ma_h), (mb_shown.as_str(), mb_e, mb_lines, mb_h), "order independent");
     let e = ma_e.expect("long file name overflows 2 lines at 120 pt");
     assert_eq!((ma_lines, ma_h), (2, 32.0), "two 16 pt lines: {ma_shown}");
     assert!(ma_w <= 120.25 && mb_w <= 120.25, "every line fits 120 pt box: {ma_w} / {mb_w}: {ma_shown}");
     assert!(ma_shown.starts_with("Quarterly") && ma_shown.ends_with(".xlsx") && ma_shown.contains('…'), "{ma_shown}");
-    assert!(
-        !FILE_NAME[..e.head].ends_with(' ') && !FILE_NAME[e.tail..].starts_with(' '),
-        "no spaces beside ellipsis: {ma_shown}"
-    );
+    assert!(!FILE_NAME[..e.head].ends_with(' ') && !FILE_NAME[e.tail..].starts_with(' '), "no spaces beside ellipsis: {ma_shown}");
 
     // ElementInfo::text and AccessKit keep the full authored string.
     let el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("mid_after")).unwrap();
@@ -356,8 +321,7 @@ fn max_lines_elide_head_keeps_end_and_is_order_independent() {
     const PATH: &str = "~/Projects/rune/crates/rune-kit/src/components/settings/appearance_panel.rs";
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().child(
-            col()
-                .w(140.0)
+            col().w(140.0)
                 .child(text(PATH).key("ha").font(style()).wrap_anywhere().max_lines(2).elide_head())
                 .child(text(PATH).key("hb").font(style()).wrap_anywhere().elide_head().max_lines(2)),
         )
@@ -370,10 +334,7 @@ fn max_lines_elide_head_keeps_end_and_is_order_independent() {
         let e = n.elided.expect("overflowing path elides");
         let shown = [&content[..e.head], "…", &content[e.tail..]].concat();
         let l = n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
-        let max_line_w = l
-            .lines()
-            .map(|line| (line.metrics().advance - line.metrics().hanging_advance) / 2.0)
-            .fold(0.0f32, f32::max);
+        let max_line_w = l.lines().map(|line| (line.metrics().advance - line.metrics().hanging_advance) / 2.0).fold(0.0f32, f32::max);
         (shown, e, l.len(), n.target[3] - n.target[1], max_line_w)
     };
     let (sa, ea, la, ha, wa) = info("ha");
@@ -443,8 +404,7 @@ fn max_lines_elide_middle_and_head_unicode_graphemes_and_rtl() {
 
     fn view(w: &f32, _: &mut Cx<f32>) -> El {
         col().w_full().child(
-            col()
-                .w(*w)
+            col().w(*w)
                 .child(text(MIXED).key("m_mid").font(style()).max_lines(2).elide_middle())
                 .child(text(MIXED).key("m_head").font(style()).max_lines(2).elide_head())
                 .child(text(RTL).key("r_mid").dir(crate::Direction::Rtl).font(style()).max_lines(2).elide_middle())
@@ -456,9 +416,7 @@ fn max_lines_elide_middle_and_head_unicode_graphemes_and_rtl() {
     for w in (60..280).step_by(19) {
         rt.update(move |s, _| *s = w as f32);
         rt.frame(0.1);
-        for (key, bounds) in
-            [("m_mid", &mixed_bounds), ("m_head", &mixed_bounds), ("r_mid", &rtl_bounds), ("r_head", &rtl_bounds)]
-        {
+        for (key, bounds) in [("m_mid", &mixed_bounds), ("m_head", &mixed_bounds), ("r_mid", &rtl_bounds), ("r_head", &rtl_bounds)] {
             let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key)).unwrap();
             let l = n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap();
             assert!(l.len() <= 2, "{key} at {w}: {} lines", l.len());
@@ -476,8 +434,7 @@ fn max_lines_elide_cache_separates_end_middle_and_head() {
     use crate::text;
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().child(
-            col()
-                .w(120.0)
+            col().w(120.0)
                 .child(text(FILE_NAME).key("end").font(style()).max_lines(2))
                 .child(text(FILE_NAME).key("mid").font(style()).max_lines(2).elide_middle())
                 .child(text(FILE_NAME).key("head").font(style()).max_lines(2).elide_head()),
@@ -514,29 +471,14 @@ fn max_lines_elide_edges_empty_zero_narrow_huge_live_and_text_input() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         col().w_full().child(
-            col()
-                .w(120.0)
+            col().w(120.0)
                 .child(text("").key("empty").font(style()).max_lines(2).elide_middle())
                 .child(text(FILE_NAME).key("zero_lines").font(style()).max_lines(0).elide_middle())
                 .child(text(FILE_NAME).key("zero_w").w(0.0).font(style()).max_lines(2).elide_middle())
                 .child(text(FILE_NAME).key("narrow").w(5.0).font(style()).max_lines(2).elide_middle())
                 .child(text(s.huge.as_str()).key("huge").font(style()).max_lines(2).elide_middle())
-                .child(
-                    text("Superlongfirstword alpha beta gamma delta epsilon zeta.xlsx")
-                        .key("wide_first")
-                        .font(style())
-                        .max_lines(2)
-                        .elide_middle(),
-                )
-                .child(
-                    text("init")
-                        .key("live_mid")
-                        .size(120.0, 32.0)
-                        .font(style())
-                        .max_lines(2)
-                        .elide_middle()
-                        .live_text(&s.live),
-                )
+                .child(text("Superlongfirstword alpha beta gamma delta epsilon zeta.xlsx").key("wide_first").font(style()).max_lines(2).elide_middle())
+                .child(text("init").key("live_mid").size(120.0, 32.0).font(style()).max_lines(2).elide_middle().live_text(&s.live))
                 .child(text_input(&s.edit, style()).key("inp_mid").label("Mid").w_full().elide_middle())
                 .child(text_input(&s.edit, style()).key("inp_head").label("Head").w_full().elide_head()),
         )
@@ -555,17 +497,13 @@ fn max_lines_elide_edges_empty_zero_narrow_huge_live_and_text_input() {
     assert!(huge[huge_e.tail..].ends_with(".xlsx"));
 
     let wf = find(&rt, "wide_first");
-    assert_eq!(
-        wf.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(),
-        2,
-        "wide first word still fills 2 lines"
-    );
+    assert_eq!(wf.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(), 2, "wide first word still fills 2 lines");
     assert!(wf.elided.is_some());
 
     // text_input ignores elide_middle / elide_head.
     for key in ["inp_mid", "inp_head"] {
         let n = find(&rt, key);
-        assert!(n.elided.is_none() && n.text.as_ref().unwrap().elide == crate::el::Elide::End, "{key}");
+        assert!(n.elided.is_none() && n.text.as_ref().unwrap().elide() == crate::el::Elide::End, "{key}");
     }
 
     // live_text with max_lines(2).elide_middle() elides without polluting elision cache.
@@ -578,12 +516,9 @@ fn max_lines_elide_edges_empty_zero_narrow_huge_live_and_text_input() {
     assert_eq!(rt.text.cached_elision_count(), cached_before, "live_text bypasses shared elision cache");
 
     // Zero-width elided text draws zero glyphs, narrow box clips glyphs.
-    let mut zero = Runtime::new(
-        (),
-        |_: &(), _: &mut Cx<()>| col().w(0.0).child(text(FILE_NAME).key("z").font(style()).max_lines(2).elide_middle()),
-        (0.0, 200.0),
-        Env::new(true, 2.0),
-    );
+    let mut zero = Runtime::new((), |_: &(), _: &mut Cx<()>| {
+        col().w(0.0).child(text(FILE_NAME).key("z").font(style()).max_lines(2).elide_middle())
+    }, (0.0, 200.0), Env::new(true, 2.0));
     zero.frame(0.0);
     assert_eq!(zero.instances.iter().filter(|i| i.params[1] == KIND_GLYPH).count(), 0);
 }

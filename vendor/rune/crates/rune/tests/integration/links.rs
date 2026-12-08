@@ -2,72 +2,38 @@
 //! hand, paints its hover and pressed looks, is a Tab stop pressed by Enter or Space, and is
 //! reported to tools with its role.
 
-use crate::support::{centre, click, drag, find, tick, wait};
 use rune::runtime::ElementInfo;
-use rune::{
-    Color, Cursor, Cx, El, Env, Key, KeyEvent, Link, LinkPaint, Mark, MarkRange, Mods, Runtime, Span, TextEdit,
-    TextStyle, col, rich, text_input,
-};
+use rune::{Color, Cursor, Cx, El, Env, Key, KeyEvent, Link, LinkPaint, Mark, MarkRange, Mods, Runtime, Span, TextEdit, TextStyle, col, rich, text_input};
+use crate::support::{centre, click, drag, find, tick, wait};
 
 const TEXT: &str = "Hi @kit see docs and notes.md ok";
 const WRAPS: &str = "go to a very long link that wraps";
 
-struct S {
-    draft: TextEdit,
-    opened: Vec<String>,
-}
+struct S { draft: TextEdit, opened: Vec<String> }
 
 fn at(s: &str, part: &str) -> std::ops::Range<usize> {
     let i = s.find(part).unwrap();
     i..i + part.len()
 }
 
-fn hover_bg() -> Color {
-    rune::color::hex("#ff0055").unwrap()
-}
-fn pressed_bg() -> Color {
-    rune::color::hex("#00ff55").unwrap()
-}
+fn hover_bg() -> Color { rune::color::hex("#ff0055").unwrap() }
+fn pressed_bg() -> Color { rune::color::hex("#00ff55").unwrap() }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let accent = rune::color::hex("#3080ff").unwrap();
-    let spans = ["@kit", "docs", "notes.md"]
-        .map(|p| {
-            let r = at(TEXT, p);
-            Span { color: Some(accent), ..Span::new(r.start, r.end) }
-        })
-        .to_vec();
+    let spans = ["@kit", "docs", "notes.md"].map(|p| { let r = at(TEXT, p); Span { color: Some(accent), ..Span::new(r.start, r.end) } }).to_vec();
     let paint = LinkPaint::new().bg(hover_bg()).underline(accent);
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(10.0)
+    col().w_full().h_full().padding(10.0).gap(10.0)
         .child(text_input(&s.draft, style).key("composer").w_full().on_edit(|s: &mut S| &mut s.draft))
-        .child(
-            rich(TEXT, spans)
-                .key("message")
-                .font(style)
-                .w(400.0)
-                .link(
-                    Link::new(at(TEXT, "@kit"), "user:kit")
-                        .label("Kit")
-                        .hover(paint)
-                        .pressed(LinkPaint::new().bg(pressed_bg())),
-                )
-                .link(Link::new(at(TEXT, "docs"), "https://docs").hover(paint))
-                .link(Link::new(at(TEXT, "notes.md"), "file:notes.md").role("button").hover(paint))
-                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-        )
-        .child(
-            rich(WRAPS, Vec::new())
-                .key("wrapped")
-                .font(style)
-                .w(90.0)
-                .link(Link::new(at(WRAPS, "a very long link"), "long"))
-                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-        )
+        .child(rich(TEXT, spans).key("message").font(style).w(400.0)
+            .link(Link::new(at(TEXT, "@kit"), "user:kit").label("Kit").hover(paint).pressed(LinkPaint::new().bg(pressed_bg())))
+            .link(Link::new(at(TEXT, "docs"), "https://docs").hover(paint))
+            .link(Link::new(at(TEXT, "notes.md"), "file:notes.md").role("button").hover(paint))
+            .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())))
+        .child(rich(WRAPS, Vec::new()).key("wrapped").font(style).w(90.0)
+            .link(Link::new(at(WRAPS, "a very long link"), "long"))
+            .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())))
 }
 
 fn key(rt: &mut Runtime<S>, key: Key, shift: bool) {
@@ -99,11 +65,7 @@ fn links_hit_by_their_glyphs_press_and_take_keyboard_focus() {
     assert_eq!((notes.role, notes.label.as_deref()), ("button", Some("notes.md")));
     for l in [&kit, &docs, &notes] {
         assert!(l.focusable && l.rect[2] > 10.0 && l.rect[3] > 10.0, "{l:?}");
-        assert!(
-            l.rect[0] >= message.rect[0] && l.rect[0] + l.rect[2] <= message.rect[0] + message.rect[2],
-            "{l:?} in {:?}",
-            message.rect
-        );
+        assert!(l.rect[0] >= message.rect[0] && l.rect[0] + l.rect[2] <= message.rect[0] + message.rect[2], "{l:?} in {:?}", message.rect);
     }
     assert!(kit.rect[0] + kit.rect[2] < docs.rect[0] && docs.rect[0] + docs.rect[2] < notes.rect[0], "in text order");
     assert!(!message.focusable, "the links are the stops, not the paragraph");
@@ -180,56 +142,31 @@ fn links_hit_by_their_glyphs_press_and_take_keyboard_focus() {
 const EMOJI: &str = "😀😀 @kit 🎉 docs";
 const CENTRED: &str = "go to a very long link that wraps";
 
-fn link_ink() -> Color {
-    rune::color::hex("#ff8800").unwrap()
-}
+fn link_ink() -> Color { rune::color::hex("#ff8800").unwrap() }
 
 fn emoji_view(_: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let paint = LinkPaint::new().color(link_ink());
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(10.0)
-        .child(
-            rich(EMOJI, Vec::new())
-                .key("emoji")
-                .font(style)
-                .w(300.0)
-                .link(Link::new(at(EMOJI, "@kit"), "user:kit").hover(paint))
-                .link(Link::new(at(EMOJI, "🎉 docs"), "party").hover(paint))
-                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-        )
-        .child(
-            rich(CENTRED, Vec::new())
-                .key("centred")
-                .font(style)
-                .w(120.0)
-                .align(rune::Align::Center)
-                .link(Link::new(at(CENTRED, "a very long link"), "long").hover(paint))
-                .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())),
-        )
+    col().w_full().h_full().padding(10.0).gap(10.0)
+        .child(rich(EMOJI, Vec::new()).key("emoji").font(style).w(300.0)
+            .link(Link::new(at(EMOJI, "@kit"), "user:kit").hover(paint))
+            .link(Link::new(at(EMOJI, "🎉 docs"), "party").hover(paint))
+            .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())))
+        .child(rich(CENTRED, Vec::new()).key("centred").font(style).w(120.0).align(rune::Align::Center)
+            .link(Link::new(at(CENTRED, "a very long link"), "long").hover(paint))
+            .on_link(|s: &mut S, id, _| s.opened.push(id.to_owned())))
 }
 
 /// Device-px rects `[x, y, w, h]` of glyphs drawn in `c`, and of colour emoji images.
 fn drawn(rt: &Runtime<S>, c: Color) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
     let want = c.premul(1.0);
-    let glyphs = rt
-        .instances
-        .iter()
-        .filter(|i| {
-            i.params[1] == rune::render::KIND_GLYPH && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)
-        })
-        .map(|i| i.rect)
-        .collect();
+    let glyphs = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_GLYPH
+        && i.fill.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3)).map(|i| i.rect).collect();
     let images = rt.instances.iter().filter(|i| i.params[1] == rune::render::KIND_IMAGE).map(|i| i.rect).collect();
     (glyphs, images)
 }
 
-fn mid(r: [f32; 4], s: f32) -> (f32, f32) {
-    ((r[0] + r[2] / 2.0) / s, (r[1] + r[3] / 2.0) / s)
-}
+fn mid(r: [f32; 4], s: f32) -> (f32, f32) { ((r[0] + r[2] / 2.0) / s, (r[1] + r[3] / 2.0) / s) }
 
 fn inside((x, y): (f32, f32), e: &ElementInfo) -> bool {
     x >= e.rect[0] && x <= e.rect[0] + e.rect[2] && y >= e.rect[1] && y <= e.rect[1] + e.rect[3]
@@ -243,12 +180,7 @@ fn hovers(rt: &mut Runtime<S>, (x, y): (f32, f32)) -> bool {
 
 #[test]
 fn link_boxes_match_drawn_glyphs_beside_emoji_and_in_centred_lines() {
-    let mut rt = Runtime::new(
-        S { draft: TextEdit::new(""), opened: Vec::new() },
-        emoji_view,
-        (500.0, 300.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(S { draft: TextEdit::new(""), opened: Vec::new() }, emoji_view, (500.0, 300.0), Env::new(true, 2.0));
     rt.set_srgb_blend(false);
     rt.frame(0.0);
     let s = 2.0;
@@ -296,15 +228,10 @@ fn link_boxes_match_drawn_glyphs_beside_emoji_and_in_centred_lines() {
 
 #[test]
 fn text_input_with_link_mark_takes_presses_anywhere_in_field() {
-    struct Form {
-        edit: TextEdit,
-    }
+    struct Form { edit: TextEdit }
     fn form_view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .w_full()
-            .h_full()
-            .padding(10.0)
+        col().w_full().h_full().padding(10.0)
             .child(text_input(&s.edit, style).key("field").label("Field").w_full().on_edit(|s: &mut Form| &mut s.edit))
     }
 
@@ -341,15 +268,10 @@ fn text_input_with_link_mark_takes_presses_anywhere_in_field() {
 
 #[test]
 fn text_input_link_click_opens_and_shows_pointer_cursor() {
-    struct Form {
-        edit: TextEdit,
-        opened: Vec<String>,
-        handle_links: bool,
-    }
+    struct Form { edit: TextEdit, opened: Vec<String>, handle_links: bool }
     fn form_view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        let mut field =
-            text_input(&s.edit, style).key("field").label("Field").w_full().on_edit(|s: &mut Form| &mut s.edit);
+        let mut field = text_input(&s.edit, style).key("field").label("Field").w_full().on_edit(|s: &mut Form| &mut s.edit);
         if s.handle_links {
             field = field.on_link(|s: &mut Form, id, _| s.opened.push(id.to_owned()));
         }
@@ -420,10 +342,7 @@ fn text_input_link_click_opens_and_shows_pointer_cursor() {
 
 #[test]
 fn text_input_link_drag_selects_without_opening() {
-    struct Form {
-        edit: TextEdit,
-        opened: Vec<String>,
-    }
+    struct Form { edit: TextEdit, opened: Vec<String> }
     fn form_view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         col().w_full().h_full().padding(10.0).child(
@@ -438,7 +357,12 @@ fn text_input_link_drag_selects_without_opening() {
 
     let link = MarkRange::new(8..25, Mark::Link("https://example.com".into()));
     let edit = TextEdit::from_parts("See the documentation link here", vec![link], vec![]);
-    let mut rt = Runtime::new(Form { edit, opened: Vec::new() }, form_view, (500.0, 120.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(
+        Form { edit, opened: Vec::new() },
+        form_view,
+        (500.0, 120.0),
+        Env::new(true, 2.0),
+    );
     rt.frame(0.0);
 
     let field = find(&rt, "field");
@@ -502,41 +426,33 @@ fn tx_focus_targets_rich_text_links_by_id_and_text_key() {
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let mut root = col()
-            .size(400.0, 300.0)
-            .gap(10.0)
-            .child(row().key("go").role("button").label("Go").focusable(true).size(100.0, 30.0).on_press_tx(
-                |s: &mut State, tx| {
-                    if s.use_return {
-                        tx.return_focus(s.target, s.ring);
-                    } else {
-                        tx.focus(s.target, s.ring);
-                    }
-                },
-            ))
+        let mut root = col().size(400.0, 300.0).gap(10.0)
             .child(
-                rich("3 open shifts need cover list", Vec::new())
-                    .key("para")
-                    .w(300.0)
+                row().key("go").role("button").label("Go").focusable(true).size(100.0, 30.0)
+                    .on_press_tx(|s: &mut State, tx| {
+                        if s.use_return {
+                            tx.return_focus(s.target, s.ring);
+                        } else {
+                            tx.focus(s.target, s.ring);
+                        }
+                    }),
+            )
+            .child(
+                rich("3 open shifts need cover list", Vec::new()).key("para").w(300.0)
                     .link(Link::new(0..13, "open-shifts"))
                     .link(Link::new(19..29, "cover-list"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned())),
             );
         if s.show_late {
             root = root.child(
-                rich("Late details here", Vec::new())
-                    .key("late")
-                    .w(300.0)
+                rich("Late details here", Vec::new()).key("late").w(300.0)
                     .link(Link::new(5..12, "late-link"))
                     .on_link(|s: &mut State, id, _| s.opened.push(id.to_owned())),
             );
         }
         if s.popup {
             root = root.child(
-                col()
-                    .key("popup")
-                    .size(120.0, 40.0)
-                    .focus_return("cover-list")
+                col().key("popup").size(120.0, 40.0).focus_return("cover-list")
                     .child(row().key("popup-item").role("button").label("Item").focusable(true).size(100.0, 30.0)),
             );
         }
@@ -568,7 +484,9 @@ fn tx_focus_targets_rich_text_links_by_id_and_text_key() {
         rt.key(KeyEvent { key, mods: Mods::default() });
         rt.frame(1.0 / 60.0);
     };
-    let focused_el = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.focused);
+    let focused_el = |rt: &Runtime<State>| {
+        rt.elements().into_iter().find(|e| e.focused)
+    };
     let press_go = |rt: &mut Runtime<State>| {
         let (x, y) = rt.find("go").unwrap();
         rt.pointer_down(x, y);
@@ -673,15 +591,10 @@ fn tx_focus_ignores_mark_link_inside_text_input() {
 
     fn view(s: &Form, _: &mut Cx<Form>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
-        col()
-            .size(400.0, 150.0)
-            .gap(10.0)
+        col().size(400.0, 150.0).gap(10.0)
             .child(row().key("btn").role("button").label("Btn").focusable(true).size(100.0, 30.0))
             .child(
-                text_input(&s.edit, style)
-                    .key("field")
-                    .label("Field")
-                    .w_full()
+                text_input(&s.edit, style).key("field").label("Field").w_full()
                     .on_edit(|s: &mut Form| &mut s.edit)
                     .on_link(|s: &mut Form, id, _| s.opened.push(id.to_owned())),
             )
@@ -689,8 +602,12 @@ fn tx_focus_ignores_mark_link_inside_text_input() {
 
     let link = MarkRange::new(8..12, Mark::Link("https://example.com".into()));
     let edit = TextEdit::from_parts("See the docs here", vec![link], vec![]);
-    let mut rt =
-        Runtime::new(Form { edit, opened: Vec::new(), seen: Vec::new() }, view, (400.0, 150.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Form { edit, opened: Vec::new(), seen: Vec::new() },
+        view,
+        (400.0, 150.0),
+        Env::new(true, 1.0),
+    );
     rt.on_key = Some(|s, _, tx| {
         s.seen.push(tx.focused().map(str::to_owned));
         false

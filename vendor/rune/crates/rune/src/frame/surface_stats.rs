@@ -3,11 +3,11 @@
 //! a second for more than two seconds is a bug (it spins a core and, on wgpu 30.0.1, leaks a
 //! texture id per failed acquisition), so the meter says so once, in release builds too.
 
-use crate::time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
+use crate::time::Instant;
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::machine::Effects;
@@ -37,13 +37,13 @@ pub struct SurfaceCounts {
     pub turns: u64,
     /// Turns a deadline or poll started, rather than an event.
     pub wakes: u64,
+    /// Successful `wgpu::Surface::configure` calls on this surface.
+    pub configures: u64,
 }
 
 impl SurfaceCounts {
     /// Every `get_current_texture` call that gave no drawable.
-    pub fn failed(&self) -> u64 {
-        self.occluded + self.timeouts + self.outdated
-    }
+    pub fn failed(&self) -> u64 { self.occluded + self.timeouts + self.outdated }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn since(&self, earlier: &SurfaceCounts) -> SurfaceCounts {
@@ -57,6 +57,7 @@ impl SurfaceCounts {
             outdated: self.outdated - earlier.outdated,
             turns: self.turns - earlier.turns,
             wakes: self.wakes - earlier.wakes,
+            configures: self.configures - earlier.configures,
         }
     }
 
@@ -65,15 +66,9 @@ impl SurfaceCounts {
     fn per(&self, secs: f64) -> SurfaceCounts {
         let r = |n: u64| (n as f64 / secs).round() as u64;
         SurfaceCounts {
-            redraws: r(self.redraws),
-            unpaced: r(self.unpaced),
-            presents: r(self.presents),
-            skipped: r(self.skipped),
-            occluded: r(self.occluded),
-            timeouts: r(self.timeouts),
-            outdated: r(self.outdated),
-            turns: r(self.turns),
-            wakes: r(self.wakes),
+            redraws: r(self.redraws), unpaced: r(self.unpaced), presents: r(self.presents), skipped: r(self.skipped),
+            occluded: r(self.occluded), timeouts: r(self.timeouts), outdated: r(self.outdated), turns: r(self.turns), wakes: r(self.wakes),
+            configures: r(self.configures),
         }
     }
 }
@@ -87,7 +82,8 @@ pub enum Pacing {
     Idle,
     /// A running display link (macOS).
     DisplayLink,
-    /// Moving with no display link running: a frame-interval timer paces it (macOS).
+    /// Moving without vsync or a display link: a frame-interval timer paces it on macOS when no
+    /// display link is running, or the surface opted out via `App::vsync(false)` on Windows/Linux.
     Unpaced,
     /// The present queue paces it (platforms without a display link).
     Vsync,
@@ -124,9 +120,7 @@ pub struct SurfaceStats {
 impl SurfaceStats {
     /// Rates older than two seconds describe a surface that has since gone quiet.
     fn aged(mut self, now: Instant) -> Self {
-        if self.published.is_none_or(|at| now.saturating_duration_since(at) > STALE) {
-            self.per_second = SurfaceCounts::default();
-        }
+        if self.published.is_none_or(|at| now.saturating_duration_since(at) > STALE) { self.per_second = SurfaceCounts::default(); }
         self
     }
 
@@ -134,22 +128,9 @@ impl SurfaceStats {
     pub fn summary(&self) -> String {
         let (t, r) = (&self.totals, &self.per_second);
         format!(
-            "{}: {} redraws/s ({} unpaced), {} presents/s, {} failed acquires/s (occluded {}, timeout {}, outdated {}), {} skipped/s, {} loop turns/s ({} wakes); totals {} presents, {} failed, {} skipped; pacing: {}",
-            self.name,
-            r.redraws,
-            r.unpaced,
-            r.presents,
-            r.failed(),
-            r.occluded,
-            r.timeouts,
-            r.outdated,
-            r.skipped,
-            r.turns,
-            r.wakes,
-            t.presents,
-            t.failed(),
-            t.skipped,
-            self.pacing,
+            "{}: {} redraws/s ({} unpaced), {} presents/s, {} failed acquires/s (occluded {}, timeout {}, outdated {}), {} skipped/s, {} loop turns/s ({} wakes); totals {} presents, {} failed, {} skipped, {} configures; pacing: {}",
+            self.name, r.redraws, r.unpaced, r.presents, r.failed(), r.occluded, r.timeouts, r.outdated, r.skipped, r.turns, r.wakes,
+            t.presents, t.failed(), t.skipped, t.configures, self.pacing,
         )
     }
 }
@@ -225,44 +206,37 @@ fn step(spin: &mut Spin, event: Rolled) -> Effects<SpinEffect> {
 #[cfg(not(target_arch = "wasm32"))]
 impl SurfaceMeter {
     pub(crate) fn new(name: &str, shared: Arc<Mutex<SurfaceStats>>) -> Self {
-        shared.lock().unwrap().name = name.to_owned();
+        crate::sync::lock_unpoisoned(&shared).name = name.to_owned();
         Self {
-            totals: SurfaceCounts::default(),
-            base: SurfaceCounts::default(),
-            started: crate::time::now(),
-            pacing: Pacing::Idle,
-            waited: false,
-            spin: Spin::Calm,
-            shared,
+            totals: SurfaceCounts::default(), base: SurfaceCounts::default(), started: crate::time::now(), pacing: Pacing::Idle,
+            waited: false, spin: Spin::Calm, shared,
         }
     }
 
-    pub(crate) fn shared(&self) -> Arc<Mutex<SurfaceStats>> {
-        self.shared.clone()
-    }
-    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-    pub(crate) fn totals(&self) -> SurfaceCounts {
-        self.totals
-    }
+    pub(crate) fn shared(&self) -> Arc<Mutex<SurfaceStats>> { self.shared.clone() }
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn totals(&self) -> SurfaceCounts { self.totals }
 
     /// A redraw. `paced` when a display tick or vsync paces it; otherwise it's unpaced unless
     /// a timer or event (`waited`) came since the last one.
     pub(crate) fn redraw(&mut self, paced: bool) {
         self.totals.redraws += 1;
-        if !paced && !self.waited {
-            self.totals.unpaced += 1;
-        }
+        if !paced && !self.waited { self.totals.unpaced += 1; }
         self.waited = false;
         self.tick(crate::time::now());
     }
 
     /// An event the surface's host handled, which may ask for the next redraw.
-    pub(crate) fn waited(&mut self) {
-        self.waited = true;
-    }
+    pub(crate) fn waited(&mut self) { self.waited = true; }
 
     pub(crate) fn presented(&mut self) {
         self.totals.presents += 1;
+        self.tick(crate::time::now());
+    }
+
+    /// Records a successful `wgpu::Surface::configure` call on this surface.
+    pub(crate) fn configured(&mut self) {
+        self.totals.configures += 1;
         self.tick(crate::time::now());
     }
 
@@ -287,16 +261,14 @@ impl SurfaceMeter {
     /// was still ahead when the loop slept (`waited`) paces the redraw it asks for.
     pub(crate) fn turn(&mut self, woke: bool, waited: bool) {
         self.totals.turns += 1;
-        if woke {
-            self.totals.wakes += 1;
-        }
+        if woke { self.totals.wakes += 1; }
         self.waited |= waited;
         self.tick(crate::time::now());
     }
 
     pub(crate) fn set_pacing(&mut self, pacing: Pacing) {
         self.pacing = pacing;
-        self.shared.lock().unwrap().pacing = pacing;
+        crate::sync::lock_unpoisoned(&self.shared).pacing = pacing;
     }
 
     /// Publishes the totals, and rolls the rates over once a second has passed; the spin
@@ -304,16 +276,13 @@ impl SurfaceMeter {
     fn tick(&mut self, now: Instant) -> Option<String> {
         let elapsed = now.saturating_duration_since(self.started);
         let (summary, effects) = {
-            let mut stats = self.shared.lock().unwrap();
+            let mut stats = crate::sync::lock_unpoisoned(&self.shared);
             stats.totals = self.totals;
-            if elapsed < WINDOW {
-                return None;
-            }
+            if elapsed < WINDOW { return None; }
             stats.per_second = self.totals.since(&self.base).per(elapsed.as_secs_f64());
             stats.published = Some(now);
             let rates = stats.per_second;
-            let effects =
-                step(&mut self.spin, Rolled { spinning: rates.failed() > SPIN_RATE || rates.unpaced > SPIN_RATE });
+            let effects = step(&mut self.spin, Rolled { spinning: rates.failed() > SPIN_RATE || rates.unpaced > SPIN_RATE });
             (stats.summary(), effects)
         };
         self.base = self.totals;
@@ -338,7 +307,7 @@ pub(crate) fn slept(cause: winit::event::StartCause) -> bool {
 
 /// The published stats, with rates zeroed once they are stale.
 pub(crate) fn read(shared: &Mutex<SurfaceStats>) -> SurfaceStats {
-    shared.lock().unwrap().clone().aged(crate::time::now())
+    crate::sync::lock_unpoisoned(shared).clone().aged(crate::time::now())
 }
 
 #[cfg(test)]

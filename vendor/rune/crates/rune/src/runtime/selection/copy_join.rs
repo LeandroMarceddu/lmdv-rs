@@ -23,9 +23,7 @@ pub(crate) struct CopyJoin {
 
 impl CopyJoin {
     /// The text so far.
-    pub(crate) fn text(&self) -> &str {
-        &self.out
-    }
+    pub(crate) fn text(&self) -> &str { &self.out }
 
     /// Adds `piece`, what bytes `range` of `spec` copy as. `beside`: it sits beside the last
     /// piece, as a table row's next cell does. `true` when `cap` bytes cut it short.
@@ -84,7 +82,10 @@ pub(super) fn is_whole_copied(spec: &TextSpec, range: &Range<usize>) -> bool {
     if range.is_empty() || len == 0 {
         return false;
     }
-    let (first, last) =
-        if spec.cold.uncopied.is_empty() { (0, len) } else { trim_uncopied(&spec.cold.uncopied, (0, len)) };
+    let (first, last) = if spec.cold.uncopied.is_empty() {
+        (0, len)
+    } else {
+        trim_uncopied(&spec.cold.uncopied, (0, len))
+    };
     range.start <= first && range.end >= last
 }

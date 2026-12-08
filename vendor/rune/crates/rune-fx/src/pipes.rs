@@ -9,7 +9,11 @@ use std::sync::OnceLock;
 use crate::FxBlend;
 use crate::pack::KINDS;
 
-pub(crate) const CLIP: &str = include_str!("../../rune/src/shaders/clip.wgsl");
+// Crate-local copy of `crates/rune/src/shaders/clip.wgsl` (kept byte-identical by
+// `tests::clip_wgsl_matches_rune`) so `rune-fx` builds without reaching outside its crate root
+// under name-version vendoring (e.g. Nix `importCargoLock`) or `cargo package`, while keeping
+// `rune-fx` free of a runtime dependency on `rune`.
+pub(crate) const CLIP: &str = include_str!("shaders/clip.wgsl");
 pub(crate) const COMMON: &str = include_str!("shaders/common.wgsl");
 pub(crate) const SOURCES: [(&str, &str); KINDS] = [
     ("glow", include_str!("shaders/glow.wgsl")),
@@ -56,13 +60,19 @@ pub(crate) struct Target {
 pub(crate) struct Pipes {
     device: wgpu::Device,
     layout: wgpu::PipelineLayout,
+    cache: Option<wgpu::PipelineCache>,
     modules: [OnceLock<wgpu::ShaderModule>; KINDS],
     targets: Vec<Target>,
 }
 
 impl Pipes {
-    pub(crate) fn new(device: &wgpu::Device, layout: wgpu::PipelineLayout, format: wgpu::TextureFormat) -> Pipes {
-        let mut pipes = Pipes { device: device.clone(), layout, modules: Default::default(), targets: Vec::new() };
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        layout: wgpu::PipelineLayout,
+        format: wgpu::TextureFormat,
+        cache: Option<wgpu::PipelineCache>,
+    ) -> Pipes {
+        let mut pipes = Pipes { device: device.clone(), layout, cache, modules: Default::default(), targets: Vec::new() };
         pipes.add(format);
         pipes
     }
@@ -88,8 +98,7 @@ impl Pipes {
     /// there's more than one.
     pub(crate) fn warm(&self, format: wgpu::TextureFormat, wanted: impl IntoIterator<Item = (usize, usize)>) {
         let Some(target) = self.target(format) else { return };
-        let mut missing: Vec<(usize, usize)> =
-            wanted.into_iter().filter(|&(k, b)| target.built[k][b].get().is_none()).collect();
+        let mut missing: Vec<(usize, usize)> = wanted.into_iter().filter(|&(k, b)| target.built[k][b].get().is_none()).collect();
         missing.sort_unstable();
         missing.dedup();
         in_parallel(&missing, |&(k, b)| {
@@ -124,12 +133,7 @@ impl Pipes {
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(SOURCES[kind].0),
             layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
-                module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
+            vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
             depth_stencil: None,
             multisample: Default::default(),
@@ -137,14 +141,10 @@ impl Pipes {
                 module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(blend_state(blend)),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(blend_state(blend)), write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: self.cache.as_ref(),
         })
     }
 }
@@ -154,6 +154,7 @@ impl Pipes {
 pub(crate) struct Passes<const N: usize> {
     device: wgpu::Device,
     layout: wgpu::PipelineLayout,
+    cache: Option<wgpu::PipelineCache>,
     label: &'static str,
     source: &'static str,
     entries: [&'static str; N],
@@ -169,16 +170,18 @@ impl<const N: usize> Passes<N> {
         source: &'static str,
         entries: [&'static str; N],
         format: wgpu::TextureFormat,
+        cache: Option<wgpu::PipelineCache>,
     ) -> Self {
-        Passes { device: device.clone(), layout, label, source, entries, format, built: OnceLock::new() }
+        Passes { device: device.clone(), layout, cache, label, source, entries, format, built: OnceLock::new() }
+    }
+
+    pub(crate) fn built(&self) -> usize {
+        if self.built.get().is_some() { N } else { 0 }
     }
 
     pub(crate) fn get(&self) -> &[wgpu::RenderPipeline; N] {
         self.built.get_or_init(|| {
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(self.label),
-                source: wgpu::ShaderSource::Wgsl(self.source.into()),
-            });
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(self.label), source: wgpu::ShaderSource::Wgsl(self.source.into()) });
             let slots: [OnceLock<wgpu::RenderPipeline>; N] = std::array::from_fn(|_| OnceLock::new());
             let indices: [usize; N] = std::array::from_fn(|i| i);
             in_parallel(&indices, |&i| {
@@ -186,12 +189,7 @@ impl<const N: usize> Passes<N> {
                 let pipeline = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(if N == 1 { self.label } else { entry }),
                     layout: Some(&self.layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
+                    vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
                     primitive: Default::default(),
                     depth_stencil: None,
                     multisample: Default::default(),
@@ -199,14 +197,10 @@ impl<const N: usize> Passes<N> {
                         module: &module,
                         entry_point: Some(entry),
                         compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: self.format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
+                        targets: &[Some(wgpu::ColorTargetState { format: self.format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
                     }),
                     multiview_mask: None,
-                    cache: None,
+                    cache: self.cache.as_ref(),
                 });
                 slots[i].set(pipeline).ok();
             });

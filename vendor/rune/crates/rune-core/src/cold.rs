@@ -13,9 +13,7 @@ pub trait Empty: Clone + 'static {
 pub struct Cold<T: Empty>(Option<Rc<T>>);
 
 impl<T: Empty> Default for Cold<T> {
-    fn default() -> Self {
-        Cold(None)
-    }
+    fn default() -> Self { Cold(None) }
 }
 
 impl<T: Empty> Cold<T> {
@@ -63,9 +61,7 @@ impl<T: Empty + std::fmt::Debug> std::fmt::Debug for Cold<T> {
 impl<T: Empty> Deref for Cold<T> {
     type Target = T;
     #[inline(always)]
-    fn deref(&self) -> &T {
-        self.0.as_deref().unwrap_or(T::EMPTY)
-    }
+    fn deref(&self) -> &T { self.0.as_deref().unwrap_or(T::EMPTY) }
 }
 
 impl<T: Empty> DerefMut for Cold<T> {
@@ -79,29 +75,19 @@ impl<T: Empty> DerefMut for Cold<T> {
 pub struct SharedBox<T: Clone>(Rc<T>);
 
 impl<T: Clone> SharedBox<T> {
-    pub fn new(value: T) -> Self {
-        Self(Rc::new(value))
-    }
+    pub fn new(value: T) -> Self { Self(Rc::new(value)) }
 
     /// The value, copied only when something else shares it.
-    pub fn into_inner(self) -> T {
-        Rc::unwrap_or_clone(self.0)
-    }
+    pub fn into_inner(self) -> T { Rc::unwrap_or_clone(self.0) }
 
-    pub fn ptr_eq(a: &Self, b: &Self) -> bool {
-        Rc::ptr_eq(&a.0, &b.0)
-    }
+    pub fn ptr_eq(a: &Self, b: &Self) -> bool { Rc::ptr_eq(&a.0, &b.0) }
 }
 
 impl<T: Clone> Deref for SharedBox<T> {
     type Target = T;
-    fn deref(&self) -> &T {
-        &self.0
-    }
+    fn deref(&self) -> &T { &self.0 }
 }
 
 impl<T: Clone> DerefMut for SharedBox<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        Rc::make_mut(&mut self.0)
-    }
+    fn deref_mut(&mut self) -> &mut T { Rc::make_mut(&mut self.0) }
 }

@@ -24,8 +24,10 @@ fn shrink_to_live_compacts_unmounted_nodes_and_tracks_preserving_live_state() {
     }
     scene.frame_at(1.0);
     assert_eq!(scene.len(), 4);
-    let before: Vec<_> =
-        std::iter::once(root).chain(kept).map(|id| (id, scene.world(id), scene.presented(id))).collect();
+    let before: Vec<_> = std::iter::once(root)
+        .chain(kept)
+        .map(|id| (id, scene.world(id), scene.presented(id)))
+        .collect();
 
     scene.shrink_to_live();
     assert!(scene.nodes.capacity() <= 64, "nodes capacity shrank: {}", scene.nodes.capacity());
@@ -38,11 +40,7 @@ fn shrink_to_live_compacts_unmounted_nodes_and_tracks_preserving_live_state() {
         assert_eq!(scene.world(id), w);
         assert_eq!(scene.presented(id), p);
     }
-    scene.set_frame(
-        kept[0],
-        Rect::new(20.0, 40.0, 220.0, 28.0),
-        LayoutAnim::new(Anim::from(Spring::snappy(0.25, 0.0))),
-    );
+    scene.set_frame(kept[0], Rect::new(20.0, 40.0, 220.0, 28.0), LayoutAnim::new(Anim::from(Spring::snappy(0.25, 0.0))));
     let out = scene.frame_at(1.016);
     assert!(out.animating, "compacted live node still animates cleanly");
 

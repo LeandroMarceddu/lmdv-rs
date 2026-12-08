@@ -18,8 +18,7 @@ struct ExportPlan {
 
 fn prepare_export(spec_size: (f32, f32), args: &Args) -> Result<ExportPlan, String> {
     let out = args.html.clone().expect("--html");
-    let mut widths =
-        if args.html_widths.is_empty() { vec![args.size.unwrap_or(spec_size).0] } else { args.html_widths.clone() };
+    let mut widths = if args.html_widths.is_empty() { vec![args.size.unwrap_or(spec_size).0] } else { args.html_widths.clone() };
     widths.sort_by(f32::total_cmp);
     widths.dedup();
     let height = args.size.unwrap_or(spec_size).1;
@@ -33,21 +32,16 @@ fn prepare_export(spec_size: (f32, f32), args: &Args) -> Result<ExportPlan, Stri
 }
 
 #[inline]
-pub(crate) fn export<S: 'static>(app: crate::app::App<S>, args: &Args) -> Result<(), String> {
-    let plan = prepare_export(app.spec.size, args)?;
+pub(crate) fn export<S: 'static>(app: crate::app::App<S>, window_key: &str, args: &Args) -> Result<(), StartError> {
+    let plan = prepare_export(app.spec.size, args).map_err(StartError::Window)?;
     let (fit_height, document) = (app.fit_content_height, app.web_document);
     crate::credentials::note_headless_runtime();
-    let (spec, state, _shared, runtime) = app.into_parts(args.scene.as_deref());
-    let mut rt = runtime_for_configured(
-        &spec,
-        state,
-        (plan.widths[0], plan.height),
-        Env::new(plan.dark, plan.scale),
-        std::sync::Arc::new(|| {}),
-        Some(runtime),
-    );
+    let (spec, state, _shared, mut runtime) = app.try_into_parts(args.scene.as_deref()).map_err(StartError::Headless)?;
+    runtime.respect_user_font_smoothing = false;
+    let mut rt = runtime_for_configured(&spec, state, (plan.widths[0], plan.height), Env::new(plan.dark, plan.scale), std::sync::Arc::new(|| {}), Some(runtime));
+    rt.core_mut().set_window_key(Some(window_key));
     let (core, mut driver) = rt.split_mut();
-    export_core(core, &mut driver, fit_height, document, plan)
+    export_core(core, &mut driver, fit_height, document, plan).map_err(StartError::Window)
 }
 
 fn export_core(
@@ -58,9 +52,7 @@ fn export_core(
     plan: ExportPlan,
 ) -> Result<(), String> {
     core.host.set_fit_height(fit_height);
-    if document {
-        core.page_mode();
-    }
+    if document { core.page_mode(); }
     let mut taken: Vec<(f32, Vec<ExportNode>)> = Vec::with_capacity(plan.widths.len());
     for &w in &plan.widths {
         core.set_viewport((w, plan.height), plan.scale);
@@ -68,8 +60,7 @@ fn export_core(
         taken.push((w, core.export_nodes()));
     }
     let (body, css) = page(&taken);
-    std::fs::write(&plan.out, fill(&plan.template, &css, &body))
-        .map_err(|e| format!("--html {}: {e}", plan.out.display()))?;
+    std::fs::write(&plan.out, fill(&plan.template, &css, &body)).map_err(|e| format!("--html {}: {e}", plan.out.display()))?;
     eprintln!("rune: wrote {} ({} elements, widths {:?})", plan.out.display(), taken[0].1.len(), plan.widths);
     Ok(())
 }
@@ -80,9 +71,7 @@ fn settle_core(core: &mut crate::runtime::RuntimeCore, app: &mut dyn crate::runt
     core.settle_all();
     core.frame(app, 0.0);
     for _ in 0..SETTLE_FRAMES {
-        if !core.animating && !core.stale() {
-            break;
-        }
+        if !core.animating && !core.stale() { break; }
         core.frame(app, 1.0 / 60.0);
     }
 }
@@ -98,9 +87,7 @@ pub(crate) fn fill(template: &str, css: &str, body: &str) -> String {
     } else {
         format!("{style}{template}")
     };
-    if with_css.contains(BODY_MARK) {
-        return with_css.replacen(BODY_MARK, body, 1);
-    }
+    if with_css.contains(BODY_MARK) { return with_css.replacen(BODY_MARK, body, 1); }
     let at = with_css.find("<body").and_then(|b| with_css[b..].find('>').map(|e| b + e + 1));
     match at {
         Some(at) => format!("{}{body}{}", &with_css[..at], &with_css[at..]),

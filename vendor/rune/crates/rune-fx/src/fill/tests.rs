@@ -28,18 +28,8 @@ fn idle_fills_are_culled() {
         assert!(Fx::fill(p.fill().border(-1.0)).on(card()).pack().is_none());
         assert!(Fx::fill(p.fill().border(f32::NAN)).on(card()).pack().is_none());
         assert!(Fx::fill(p.fill().border(f32::INFINITY)).on(card()).pack().is_none());
-        assert!(
-            Fx::fill(p.fill()).on(Shape::rounded(10.0, 10.0, 0.0, 40.0, 0.0)).pack().is_none(),
-            "{} {}: zero width",
-            s.id,
-            p.id
-        );
-        assert!(
-            Fx::fill(p.fill()).on(Shape::rounded(10.0, 10.0, 40.0, 0.0, 0.0)).pack().is_none(),
-            "{} {}: zero height",
-            s.id,
-            p.id
-        );
+        assert!(Fx::fill(p.fill()).on(Shape::rounded(10.0, 10.0, 0.0, 40.0, 0.0)).pack().is_none(), "{} {}: zero width", s.id, p.id);
+        assert!(Fx::fill(p.fill()).on(Shape::rounded(10.0, 10.0, 40.0, 0.0, 0.0)).pack().is_none(), "{} {}: zero height", s.id, p.id);
         assert!(Fx::fill(p.fill()).on(card()).pack().is_some());
     }
 }
@@ -128,8 +118,7 @@ fn backdrop_and_placement_follow_the_input() {
 fn element_anchor_only_moves_the_anchor_slot() {
     assert_eq!(LiquidMetalParams::default().anchor, FillAnchor::World);
     let world = packed(&Fx::fill(LiquidMetalParams::gold()).on(card()).at(3.0)).unwrap().0;
-    let element =
-        packed(&Fx::fill(LiquidMetalParams::gold().anchor(FillAnchor::Element)).on(card()).at(3.0)).unwrap().0;
+    let element = packed(&Fx::fill(LiquidMetalParams::gold().anchor(FillAnchor::Element)).on(card()).at(3.0)).unwrap().0;
     assert_eq!(world.p2, [0.0; 4]);
     assert_eq!(element.p2, [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(bits(&InstRaw { p2: [0.0; 4], ..element }), bits(&world));
@@ -142,13 +131,7 @@ fn plastic_holds_still() {
         assert!(!Fx::fill(p).on(card()).at(2.0).is_animating());
         assert_eq!(Fx::fill(p).cost(), FxCost { passes: 1, samples: 0, alu: 0, backdrop: false, source: false });
     }
-    let non_finite_plastic = PlasticParams {
-        roughness: f32::NAN,
-        dome: f32::INFINITY,
-        bevel: f32::NEG_INFINITY,
-        angle: f32::NAN,
-        ..PlasticParams::glossy()
-    };
+    let non_finite_plastic = PlasticParams { roughness: f32::NAN, dome: f32::INFINITY, bevel: f32::NEG_INFINITY, angle: f32::NAN, ..PlasticParams::glossy() };
     let non_finite_metal = LiquidMetalParams {
         flow: f32::NAN,
         scale: f32::NAN,
@@ -191,10 +174,7 @@ fn blue_noise_tile_ranks_every_pixel_once() {
     // Blue: 2x2 box means stay near 0.5 (white noise would spread them far wider).
     let n = cpu::BLUE_N;
     let at = |x: usize, y: usize| t[(y % n * n + x % n) / 4][(y % n * n + x % n) % 4];
-    let worst = (0..n * n)
-        .map(|i| (i % n, i / n))
-        .map(|(x, y)| ((at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0 - 0.5).abs())
-        .fold(0.0f32, f32::max);
+    let worst = (0..n * n).map(|i| (i % n, i / n)).map(|(x, y)| ((at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4.0 - 0.5).abs()).fold(0.0f32, f32::max);
     assert!(worst < 0.36, "{worst}");
 }
 

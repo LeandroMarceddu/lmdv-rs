@@ -11,7 +11,11 @@ struct ListState {
 
 fn list_view(s: &ListState, _cx: &mut Cx<ListState>) -> El {
     let rows = (0..s.rows).map(|i| {
-        col().key(format!("r{i}")).w_full().h(40.0).child(el().key(format!("d{i}")).size(10.0, 10.0).fill(Color::WHITE))
+        col()
+            .key(format!("r{i}"))
+            .w_full()
+            .h(40.0)
+            .child(el().key(format!("d{i}")).size(10.0, 10.0).fill(Color::WHITE))
     });
     let mut root = col().w_full().h_full().child(
         col()
@@ -23,10 +27,11 @@ fn list_view(s: &ListState, _cx: &mut Cx<ListState>) -> El {
     );
     if s.show_badge {
         root = root.child(
-            el().key("badge").size(20.0, 20.0).fill(Color::WHITE).transition(
-                Transition::opacity()
-                    .springs(rune_motion::SpringPair { enter: Spring::new(0.6, 0.0), exit: Spring::new(0.6, 0.0) }),
-            ),
+            el()
+                .key("badge")
+                .size(20.0, 20.0)
+                .fill(Color::WHITE)
+                .transition(Transition::opacity().springs(rune_motion::SpringPair { enter: Spring::new(0.6, 0.0), exit: Spring::new(0.6, 0.0) })),
         );
     }
     root
@@ -34,8 +39,12 @@ fn list_view(s: &ListState, _cx: &mut Cx<ListState>) -> El {
 
 #[test]
 fn motion_frame_inspects_no_unseen_nodes_when_nothing_is_exiting() {
-    let mut rt =
-        Runtime::new(ListState { rows: 400, show_badge: true }, list_view, (300.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        ListState { rows: 400, show_badge: true },
+        list_view,
+        (300.0, 300.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.frame(1.0 / 120.0);
 
@@ -44,7 +53,11 @@ fn motion_frame_inspects_no_unseen_nodes_when_nothing_is_exiting() {
     for _ in 0..10 {
         rt.frame(1.0 / 120.0);
     }
-    assert_eq!(rt.motion.unseen_exit_checks - before, 0, "frames with nothing exiting must not inspect unseen rows");
+    assert_eq!(
+        rt.motion.unseen_exit_checks - before,
+        0,
+        "frames with nothing exiting must not inspect unseen rows"
+    );
 
     // Removing one visible badge inspects only that one exiting node per frame, not the 400 rows.
     rt.update(|s, tx| {
@@ -88,8 +101,7 @@ fn unseen_exit_under_hidden_group_ends_at_once_while_visible_exit_plays_on() {
     }
 
     fn view(s: &State, _cx: &mut Cx<State>) -> El {
-        let slow_exit = Transition::opacity()
-            .springs(rune_motion::SpringPair { enter: Spring::new(1.5, 0.0), exit: Spring::new(1.5, 0.0) });
+        let slow_exit = Transition::opacity().springs(rune_motion::SpringPair { enter: Spring::new(1.5, 0.0), exit: Spring::new(1.5, 0.0) });
         let mut group = col().key("group").size(100.0, 40.0).live_opacity(&s.group_opacity);
         if s.show_rows {
             group = group.child(
@@ -103,7 +115,13 @@ fn unseen_exit_under_hidden_group_ends_at_once_while_visible_exit_plays_on() {
         }
         let mut root = col().w_full().h_full().child(group);
         if s.show_rows {
-            root = root.child(el().key("visible_row").size(80.0, 30.0).fill(Color::WHITE).transition(slow_exit));
+            root = root.child(
+                el()
+                    .key("visible_row")
+                    .size(80.0, 30.0)
+                    .fill(Color::WHITE)
+                    .transition(slow_exit),
+            );
         }
         root
     }
@@ -159,8 +177,7 @@ fn exit_scrolled_out_of_clip_ends_at_once_and_unmounts() {
     }
 
     fn view(s: &State, _cx: &mut Cx<State>) -> El {
-        let slow_exit = Transition::opacity()
-            .springs(rune_motion::SpringPair { enter: Spring::new(1.5, 0.0), exit: Spring::new(1.5, 0.0) });
+        let slow_exit = Transition::opacity().springs(rune_motion::SpringPair { enter: Spring::new(1.5, 0.0), exit: Spring::new(1.5, 0.0) });
         let mut items = Vec::new();
         if s.show_first {
             items.push(
@@ -209,8 +226,5 @@ fn exit_scrolled_out_of_clip_ends_at_once_and_unmounts() {
 
     assert!(!rt.scene.contains(leaving_id), "clipped-out exit ends and unmounts from the scene");
     assert!(!rt.scene.contains(child_id), "clipped-out exit's child unmounts with it");
-    assert!(
-        !rt.tree.nodes.iter().any(|n| n.id == leaving_id || n.id == child_id),
-        "clipped-out exit is pruned from the tree"
-    );
+    assert!(!rt.tree.nodes.iter().any(|n| n.id == leaving_id || n.id == child_id), "clipped-out exit is pruned from the tree");
 }

@@ -14,25 +14,16 @@ fn chat(rows: &Rows, cx: &mut Cx<Rows>) -> El {
 }
 
 fn chat_in(rows: &Rows, _: &mut Cx<Rows>, pinned: bool) -> El {
-    let stack = col()
-        .key("stack")
-        .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .growth(GrowthSpec::default())
+    let stack = col().key("stack").w_full().padding(12.0).gap(8.0).growth(GrowthSpec::default())
         .children(rows.iter().map(|&(k, h)| el().key(k).w_full().h(h).fill(Color::WHITE)));
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(col().key("scroll").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: pinned }).child(stack))
 }
 
 fn settled(rows: Rows) -> Runtime<Rows> {
     let mut rt = Runtime::new(rows, chat, (300.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     assert!(!rt.animating);
     rt
 }
@@ -42,11 +33,7 @@ fn y(rt: &Runtime<Rows>, key: &str) -> f32 {
 }
 
 fn offset_tracked(rt: &Runtime<Rows>, key: &str) -> bool {
-    rt.tree
-        .nodes
-        .iter()
-        .find(|n| n.path.ends_with(&format!("/{key}")))
-        .is_some_and(|n| rt.scene.store().has(n.id, prop::OFFSET))
+    rt.tree.nodes.iter().find(|n| n.path.ends_with(&format!("/{key}"))).is_some_and(|n| rt.scene.store().has(n.id, prop::OFFSET))
 }
 
 fn swap_last_two(rows: &mut Rows) {
@@ -56,12 +43,7 @@ fn swap_last_two(rows: &mut Rows) {
 
 /// Each row's top every frame for `frames` frames at 120 Hz.
 fn trace(rt: &mut Runtime<Rows>, keys: &[&str], frames: usize) -> Vec<Vec<f32>> {
-    (0..frames)
-        .map(|_| {
-            rt.frame(1.0 / 120.0);
-            keys.iter().map(|k| y(rt, k)).collect()
-        })
-        .collect()
+    (0..frames).map(|_| { rt.frame(1.0 / 120.0); keys.iter().map(|k| y(rt, k)).collect() }).collect()
 }
 
 /// Asserts `ys` leaves `from` without a jump, heads one way to `to` in steps no bigger than
@@ -94,11 +76,7 @@ fn a_reordered_growth_row_and_the_row_it_passes_slide_into_place() {
     let (p1, w1) = (mid[11][0], mid[11][1]);
     rt.update(|rows, _| swap_last_two(rows));
     let back = trace(&mut rt, &["p", "w"], 120);
-    assert!(
-        (back[0][0] - p1).abs() <= 8.0 && (back[0][1] - w1).abs() <= 8.0,
-        "no jump turning around: {:?} from {p1}, {w1}",
-        back[0]
-    );
+    assert!((back[0][0] - p1).abs() <= 8.0 && (back[0][1] - w1).abs() <= 8.0, "no jump turning around: {:?} from {p1}, {w1}", back[0]);
     assert!((back[119][0] - (p0 + 85.0)).abs() < 0.01 && (back[119][1] - p0).abs() < 0.01, "{:?}", back[119]);
 }
 
@@ -108,12 +86,7 @@ fn an_instant_or_reduced_motion_reorder_lands_at_once() {
         let mut rt = settled(chat_rows());
         rt.set_system_reduced_motion(reduced);
         let p0 = y(&rt, "p");
-        rt.update(|rows, tx| {
-            if !reduced {
-                tx.instant();
-            }
-            swap_last_two(rows)
-        });
+        rt.update(|rows, tx| { if !reduced { tx.instant(); } swap_last_two(rows) });
         rt.frame(1.0 / 120.0);
         assert_eq!((y(&rt, "w"), y(&rt, "p")), (p0, p0 + 85.0), "reduced={reduced}");
         assert!(!offset_tracked(&rt, "p") && !offset_tracked(&rt, "w"));
@@ -126,9 +99,7 @@ fn rows_reordered_out_of_sight_land_at_once() {
     let rows = vec![("m0", 400.0), ("p", 36.0), ("w", 77.0)];
     let mut rt = Runtime::new(rows, |rows, cx| chat_in(rows, cx, false), (300.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     let p0 = y(&rt, "p");
     assert!(p0 >= 400.0, "{p0}");
     rt.update(|rows, _| swap_last_two(rows));
@@ -142,10 +113,7 @@ fn a_row_moved_past_others_slides_them_and_only_them() {
     let mut rt = settled(chat_rows());
     let before: Vec<f32> = ["m0", "m1", "m2", "p", "w"].iter().map(|k| y(&rt, k)).collect();
     // m1 moves below m2 and p; m0 and w keep their places.
-    rt.update(|rows, _| {
-        let r = rows.remove(1);
-        rows.insert(3, r);
-    });
+    rt.update(|rows, _| { let r = rows.remove(1); rows.insert(3, r); });
     let frames = trace(&mut rt, &["m0", "m1", "m2", "p", "w"], 120);
     let col = |k: usize| frames.iter().map(|f| f[k]).collect::<Vec<_>>();
     slides("m1", before[1], before[1] + 90.0 + 36.0 + 16.0, &col(1), 12.0);
@@ -161,13 +129,7 @@ fn rows_inserted_or_removed_above_a_row_move_it_on_growth_not_a_slide() {
     for insert in [true, false] {
         let mut rt = settled(chat_rows());
         let (p0, w0) = (y(&rt, "p"), y(&rt, "w"));
-        rt.update(|rows, _| {
-            if insert {
-                rows.insert(3, ("n", 50.0))
-            } else {
-                rows.remove(2);
-            }
-        });
+        rt.update(|rows, _| if insert { rows.insert(3, ("n", 50.0)) } else { rows.remove(2); });
         let frames = trace(&mut rt, &["p", "w"], 120);
         let mut last = (p0, w0);
         for f in &frames {
@@ -184,13 +146,7 @@ fn reorder_measures_only_rows_that_changed_order() {
     let h = |id: NodeId| Some(id.0 as f32 * 10.0);
     let mut r = Reorder::default();
     // Inserting, removing and keeping order: nothing moves.
-    r.measure(
-        true,
-        &ids,
-        &[ids[0], NodeId(9), ids[1], ids[3], ids[4]],
-        2.0,
-        |id| if id.0 == 9 { Some(0.0) } else { h(id) },
-    );
+    r.measure(true, &ids, &[ids[0], NodeId(9), ids[1], ids[3], ids[4]], 2.0, |id| if id.0 == 9 { Some(0.0) } else { h(id) });
     assert!(r.jumps.is_empty());
     // Moving the first row last passes every other row.
     r.measure(true, &ids, &[ids[1], ids[2], ids[3], ids[4], ids[0]], 2.0, h);
@@ -204,30 +160,19 @@ fn reorder_measures_only_rows_that_changed_order() {
 
 /// 30 virtual rows of alternating heights, in a 300 pt viewport.
 fn list(rows: &Rows, _: &mut Cx<Rows>) -> El {
-    let stack = col()
-        .key("stack")
-        .w_full()
-        .gap(4.0)
-        .growth(GrowthSpec::default())
-        .virtualize(40.0)
+    let stack = col().key("stack").w_full().gap(4.0).growth(GrowthSpec::default()).virtualize(40.0)
         .children(rows.iter().map(|&(k, h)| el().key(k).w_full().h(h).fill(Color::WHITE)));
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(col().key("scroll").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).child(stack))
 }
 
 fn virtual_rows() -> Runtime<Rows> {
-    const KEYS: [&str; 30] = [
-        "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16",
-        "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29",
-    ];
+    const KEYS: [&str; 30] = ["v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", "v14",
+        "v15", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29"];
     let rows = KEYS.iter().enumerate().map(|(i, &k)| (k, if i % 2 == 0 { 36.0 } else { 77.0 })).collect();
     let mut rt = Runtime::new(rows, list, (300.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     rt
 }
 
@@ -249,13 +194,8 @@ fn reordered_virtual_rows_slide_and_a_scroll_moves_none() {
     }
     // Scrolling shifts the window and mounts rows: nothing slides.
     let mut rt = virtual_rows();
-    for _ in 0..30 {
-        rt.wheel(100.0, 100.0, -40.0);
-        rt.frame(1.0 / 120.0);
-    }
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..30 { rt.wheel(100.0, 100.0, -40.0); rt.frame(1.0 / 120.0); }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     assert!(rt.elements().iter().all(|e| e.key.as_deref() != Some("v0")), "scrolled past the first rows");
     let keys: Vec<&str> = rt.state.iter().map(|r| r.0).collect();
     assert!(keys.iter().all(|k| !offset_tracked(&rt, k)), "a window shift slides no row");
@@ -266,11 +206,7 @@ fn a_row_that_moves_and_grows_slides_without_a_step() {
     // A delivered prompt grows from 53 to 77 pt and moves above the Working row in one commit.
     let mut rt = settled(vec![("m0", 120.0), ("m1", 60.0), ("m2", 90.0), ("w", 77.0), ("a", 53.0), ("b", 53.0)]);
     let (a0, w0, b0) = (y(&rt, "a"), y(&rt, "w"), y(&rt, "b"));
-    rt.update(|rows, _| {
-        rows[4].1 = 77.0;
-        let a = rows.remove(4);
-        rows.insert(3, a);
-    });
+    rt.update(|rows, _| { rows[4].1 = 77.0; let a = rows.remove(4); rows.insert(3, a); });
     let frames = trace(&mut rt, &["a", "w", "b"], 120);
     assert!(!rt.animating);
     let col = |k: usize| frames.iter().map(|f| f[k]).collect::<Vec<_>>();
@@ -288,27 +224,12 @@ fn a_row_that_moves_and_grows_slides_without_a_step() {
 /// Three rows whose contents sit under a gap, with a foot under each body; the middle row's gap
 /// and body height are the state.
 fn gapped(&(gap, body): &(f32, f32), _: &mut Cx<(f32, f32)>) -> El {
-    let row = |k: &'static str, pt: f32, h: f32| {
-        col()
-            .key(k)
-            .w_full()
-            .pt(pt)
-            .child(el().key(format!("{k}-body")).w_full().h(h).fill(Color::WHITE))
-            .child(el().key(format!("{k}-foot")).w_full().h(20.0).mt(4.0).fill(Color::WHITE))
-    };
-    let stack = col()
-        .key("stack")
-        .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .growth(GrowthSpec::default())
-        .child(row("a", 16.0, 37.0))
-        .child(row("b", gap, body))
-        .child(row("c", 16.0, 37.0));
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w_full().h(400.0).scroll(ScrollSpec { stick_bottom: false }).child(stack))
+    let row = |k: &'static str, pt: f32, h: f32| col().key(k).w_full().pt(pt)
+        .child(el().key(format!("{k}-body")).w_full().h(h).fill(Color::WHITE))
+        .child(el().key(format!("{k}-foot")).w_full().h(20.0).mt(4.0).fill(Color::WHITE));
+    let stack = col().key("stack").w_full().padding(12.0).gap(8.0).growth(GrowthSpec::default())
+        .child(row("a", 16.0, 37.0)).child(row("b", gap, body)).child(row("c", 16.0, 37.0));
+    col().w_full().h_full().child(col().key("scroll").w_full().h(400.0).scroll(ScrollSpec { stick_bottom: false }).child(stack))
 }
 
 #[test]
@@ -316,21 +237,12 @@ fn contents_whose_gap_in_their_row_changes_slide_from_where_they_were_drawn() {
     // A steer stops joining the prompt above it: its gap grows from 4 to 16 pt.
     let mut rt = Runtime::new((4.0f32, 37.0f32), gapped, (300.0, 400.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
-    let at = |rt: &Runtime<(f32, f32)>, k: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k) && !e.exiting).unwrap().rect[1]
-    };
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
+    let at = |rt: &Runtime<(f32, f32)>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k) && !e.exiting).unwrap().rect[1];
     let keys = ["b-body", "b-foot", "c-body"];
     let ys0 = keys.map(|k| at(&rt, k));
     rt.update(|s, _| s.0 = 16.0);
-    let frames: Vec<[f32; 3]> = (0..120)
-        .map(|_| {
-            rt.frame(1.0 / 120.0);
-            keys.map(|k| at(&rt, k))
-        })
-        .collect();
+    let frames: Vec<[f32; 3]> = (0..120).map(|_| { rt.frame(1.0 / 120.0); keys.map(|k| at(&rt, k)) }).collect();
     assert!(!rt.animating);
     for (k, key) in keys.iter().enumerate() {
         slides(key, ys0[k], ys0[k] + 12.0, &frames.iter().map(|f| f[k]).collect::<Vec<_>>(), 3.0);
@@ -341,10 +253,7 @@ fn contents_whose_gap_in_their_row_changes_slide_from_where_they_were_drawn() {
     rt.frame(1.0 / 120.0);
     assert_eq!(at(&rt, "b-foot"), foot + 40.0);
     // Instant, the gap lands at once.
-    rt.update(|s, tx| {
-        tx.instant();
-        s.0 = 4.0
-    });
+    rt.update(|s, tx| { tx.instant(); s.0 = 4.0 });
     rt.frame(1.0 / 120.0);
     assert_eq!(at(&rt, "b-body"), ys0[0]);
 }
@@ -352,24 +261,12 @@ fn contents_whose_gap_in_their_row_changes_slide_from_where_they_were_drawn() {
 /// A tall row, then a last row whose contents sit under a gap it fits around, in a list pinned to
 /// its end; the gap is the state.
 fn pinned_gap(&gap: &f32, _: &mut Cx<f32>) -> El {
-    let last = col()
-        .key("b")
-        .w_full()
-        .pt(gap)
+    let last = col().key("b").w_full().pt(gap)
         .child(el().key("b-body").w_full().h(37.0).fill(Color::WHITE))
         .child(el().key("b-foot").w_full().h(20.0).mt(4.0).fill(Color::WHITE));
-    let stack = col()
-        .key("stack")
-        .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .growth(GrowthSpec::default())
-        .child(el().key("a").w_full().h(400.0).fill(Color::WHITE))
-        .child(last);
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("scroll").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: true }).child(stack))
+    let stack = col().key("stack").w_full().padding(12.0).gap(8.0).growth(GrowthSpec::default())
+        .child(el().key("a").w_full().h(400.0).fill(Color::WHITE)).child(last);
+    col().w_full().h_full().child(col().key("scroll").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: true }).child(stack))
 }
 
 #[test]
@@ -378,26 +275,82 @@ fn contents_whose_gap_opens_as_their_row_grows_at_a_pinned_end_hold_still() {
     // its row rises 12 pt and its contents keep their place on every frame.
     let mut rt = Runtime::new(4.0f32, pinned_gap, (300.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
-    let at = |rt: &Runtime<f32>, k: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k) && !e.exiting).unwrap().rect[1]
-    };
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
+    let at = |rt: &Runtime<f32>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k) && !e.exiting).unwrap().rect[1];
     let (row0, body0, foot0) = (at(&rt, "b"), at(&rt, "b-body"), at(&rt, "b-foot"));
     rt.update(|s, _| *s = 16.0);
-    let frames: Vec<[f32; 3]> = (0..120)
-        .map(|_| {
-            rt.frame(1.0 / 120.0);
-            ["b", "b-body", "b-foot"].map(|k| at(&rt, k))
-        })
-        .collect();
+    let frames: Vec<[f32; 3]> = (0..120).map(|_| { rt.frame(1.0 / 120.0); ["b", "b-body", "b-foot"].map(|k| at(&rt, k)) }).collect();
     assert!(!rt.animating);
     slides("b", row0, row0 - 12.0, &frames.iter().map(|f| f[0]).collect::<Vec<_>>(), 3.0);
     for (f, ys) in frames.iter().enumerate() {
-        assert!(
-            (ys[1] - body0).abs() < 1.0 / 64.0 && (ys[2] - foot0).abs() < 1.0 / 64.0,
-            "the contents move at frame {f}: {frames:?}"
-        );
+        assert!((ys[1] - body0).abs() < 1.0 / 64.0 && (ys[2] - foot0).abs() < 1.0 / 64.0, "the contents move at frame {f}: {frames:?}");
     }
+}
+
+#[test]
+fn live_rect_children_in_growth_row_do_not_slide_on_commit() {
+    struct State {
+        slot: crate::Live<[f32; 4]>,
+        track: crate::Live<[f32; 4]>,
+        pad: f32,
+        tick: usize,
+    }
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let track = el().key("track").absolute(0.0, 0.0).live_rect(&s.track)
+            .child(el().key("slot").absolute(0.0, 0.0).live_rect(&s.slot).fill(Color::WHITE))
+            .child(el().key("sibling").w(10.0).h(10.0).fill(Color::WHITE));
+        let box_with_pad = col().key("outer").w_full().h(200.0).pt(s.pad)
+            .child(el().key("body").w_full().h(160.0).fill(Color::WHITE))
+            .child(track);
+        let row = col().key("row").w_full()
+            .child(el().key("header").w_full().h(20.0 + (s.tick as f32) * 4.0).fill(Color::WHITE))
+            .child(box_with_pad);
+        let stack = col().key("stack").w_full().growth(GrowthSpec::default()).child(row);
+        col().w_full().h_full()
+            .child(col().key("scroll").w_full().h(400.0).scroll(ScrollSpec { stick_bottom: false }).child(stack))
+    }
+    let state = State {
+        slot: crate::Live::new([0.0, 96.0, 8.0, 40.0]),
+        track: crate::Live::new([280.0, 4.0, 12.0, 192.0]),
+        pad: 4.0,
+        tick: 0,
+    };
+    let mut rt = Runtime::new(state, view, (300.0, 400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    for _ in 0..60 { rt.frame(1.0 / 120.0); }
+    let elem = |rt: &Runtime<State>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k) && !e.exiting).unwrap();
+    let slot_rel0 = elem(&rt, "slot").rect[1] - elem(&rt, "track").rect[1];
+    let sib_rel0 = elem(&rt, "sibling").rect[1] - elem(&rt, "track").rect[1];
+    assert_eq!(slot_rel0, 96.0);
+    assert_eq!(sib_rel0, 0.0);
+
+    // Repeated commits (e.g. streaming text growth) must not throw `slot` or its sibling.
+    for next in 1..=4 {
+        rt.update(|s, _| s.tick = next);
+        for f in 0..4 {
+            rt.frame(1.0 / 120.0);
+            let slot_rel = elem(&rt, "slot").rect[1] - elem(&rt, "track").rect[1];
+            let sib_rel = elem(&rt, "sibling").rect[1] - elem(&rt, "track").rect[1];
+            assert!((slot_rel - 96.0).abs() < 1e-3, "commit {next} frame {f}: slot jumped to {slot_rel}");
+            assert!(sib_rel.abs() < 1e-3, "commit {next} frame {f}: sibling jumped to {sib_rel}");
+        }
+    }
+
+    // When `outer`'s top padding grows, its in-flow `body` still slides, while the `live_rect`
+    // `track` stays anchored to its live rect without being double-slid.
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
+    let body0 = elem(&rt, "body").rect[1];
+    let track_rel0 = elem(&rt, "track").rect[1] - elem(&rt, "outer").rect[1];
+    assert_eq!(track_rel0, 4.0);
+    rt.update(|s, _| s.pad = 16.0);
+    let mut body_mid = false;
+    for f in 0..120 {
+        rt.frame(1.0 / 120.0);
+        let track_rel = elem(&rt, "track").rect[1] - elem(&rt, "outer").rect[1];
+        assert!((track_rel - 4.0).abs() < 1e-3, "frame {f}: live_rect track slid to {track_rel}");
+        let by = elem(&rt, "body").rect[1];
+        if by > body0 + 0.5 && by < body0 + 11.5 { body_mid = true; }
+    }
+    assert!(body_mid, "in-flow child still slides when its parent's top padding changes");
+    assert!((elem(&rt, "body").rect[1] - (body0 + 12.0)).abs() < 1e-2);
 }

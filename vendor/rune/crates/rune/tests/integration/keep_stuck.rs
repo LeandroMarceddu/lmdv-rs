@@ -37,8 +37,8 @@ fn group(s: &Fold) -> El {
     let mut g = col().key("group").w_full().child(hdr);
     let laid = if s.drop_steps { shown } else { STEPS };
     if laid > 0 {
-        let steps =
-            col().key("steps").w_full().children((0..laid).map(|k| el().key(format!("step-{k}")).w_full().h(STEP_H)));
+        let steps = col().key("steps").w_full()
+            .children((0..laid).map(|k| el().key(format!("step-{k}")).w_full().h(STEP_H)));
         let held = col().key("steps-box").w_full();
         g = g.child(if shown == laid { held } else { held.h(shown as f32 * STEP_H) }.child(steps));
     }
@@ -60,9 +60,7 @@ fn view(s: &Fold, _: &mut Cx<Fold>) -> El {
         let keys = ["before", "turn", "after", "tail"];
         stack = stack.virtual_rows(4, 100.0, move |_: &Fold, i| keys[i].into(), row);
     } else {
-        for i in 0..4 {
-            stack = stack.child(row(s, i));
-        }
+        for i in 0..4 { stack = stack.child(row(s, i)); }
     }
     col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: true }).child(stack)
 }
@@ -88,9 +86,7 @@ fn shut(init: Fold, into: f32, left: usize) -> Vec<Frame> {
     let mut rt = Runtime::new(init, view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(move |_, tx| tx.scroll_to_instant("scroll", 0.0, GROUP_TOP + into));
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     let hdr = find(&rt.elements(), "hdr").unwrap();
     assert_eq!(hdr.rect[1], (-into).max(0.0), "{init:?}");
     assert!((hdr.stuck - into.max(0.0)).abs() < 0.5, "{init:?}: stuck {}", hdr.stuck);
@@ -100,18 +96,12 @@ fn shut(init: Fold, into: f32, left: usize) -> Vec<Frame> {
         let after = find(&els, "after").map(|a| a.rect[1]);
         let to = after.unwrap_or(f32::INFINITY);
         let steps = (0..STEPS)
-            .filter_map(|k| {
-                find(&els, &format!("step-{k}")).filter(|e| shows(e, hdr + HDR_H, to) > 0.5).map(|e| (k, e.rect[1]))
-            })
+            .filter_map(|k| find(&els, &format!("step-{k}")).filter(|e| shows(e, hdr + HDR_H, to) > 0.5).map(|e| (k, e.rect[1])))
             .collect();
         (hdr, after, steps)
     };
     let mut frames = vec![sample(&rt)];
-    rt.update(move |s, tx| {
-        s.open = false;
-        s.left = left;
-        tx.keep_on_screen("hdr");
-    });
+    rt.update(move |s, tx| { s.open = false; s.left = left; tx.keep_on_screen("hdr"); });
     for _ in 0..240 {
         rt.frame(1.0 / 120.0);
         frames.push(sample(&rt));
@@ -124,23 +114,16 @@ fn shut(init: Fold, into: f32, left: usize) -> Vec<Frame> {
 fn first_break(frames: &[Frame], at: f32, after: f32) -> Option<String> {
     for (f, w) in frames.windows(2).enumerate() {
         let ((h0, a0, s0), (h1, a1, s1)) = (&w[0], &w[1]);
-        if (h1 - at).abs() >= 0.5 {
-            return Some(format!("frame {f}: the header moved from {h0} to {h1}"));
-        }
+        if (h1 - at).abs() >= 0.5 { return Some(format!("frame {f}: the header moved from {h0} to {h1}")); }
         // The steps under the header stay put while the fold covers them: none flashes in.
         for (k, y) in s1 {
             let was = s0.iter().find(|(j, _)| j == k).map(|s| s.1);
             if !was.is_some_and(|was| (y - was).abs() < 0.5) {
-                return Some(format!(
-                    "frame {f}: step {k} showed at {y} (was {was:?}; first step before {:?})",
-                    s0.first()
-                ));
+                return Some(format!("frame {f}: step {k} showed at {y} (was {was:?}; first step before {:?})", s0.first()));
             }
         }
         // The rows below only rise, at the growth spring's pace, never dipping first.
-        if let (Some(a0), Some(a1)) = (a0, a1)
-            && !(-12.0..0.5).contains(&(a1 - a0))
-        {
+        if let (Some(a0), Some(a1)) = (a0, a1) && !(-12.0..0.5).contains(&(a1 - a0)) {
             return Some(format!("frame {f}: the row below went from {a0} to {a1}"));
         }
     }
@@ -166,9 +149,7 @@ fn check(into: f32, left: usize) {
                 let at = (-into).max(0.0);
                 let bottom = GROUP_TOP + HDR_H + left as f32 * STEP_H;
                 let after = (bottom - GROUP_TOP - into).max(at + HDR_H);
-                if let Some(b) = first_break(&frames, at, after) {
-                    breaks.push(format!("{init:?}: {b}"));
-                }
+                if let Some(b) = first_break(&frames, at, after) { breaks.push(format!("{init:?}: {b}")); }
             }
         }
     }

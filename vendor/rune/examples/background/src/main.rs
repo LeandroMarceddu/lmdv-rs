@@ -27,8 +27,8 @@ use std::time::Duration;
 
 use rune::tok::{self, radius, space, type_};
 use rune::{
-    App, AppHandle, Availability, Cx, El, Key, KeyEvent, OverlayHandle, OverlayOptions, TextEdit, Tray, TrayEvent,
-    TrayIcon, TrayItem, TraySpec, Tx, col, el, row, text, text_input,
+    App, AppHandle, Availability, Cx, El, Key, KeyEvent, OverlayHandle, OverlayOptions, TextEdit,
+    Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx, col, el, row, text, text_input,
 };
 
 struct Background {
@@ -76,10 +76,13 @@ fn view(s: &Background, cx: &mut Cx<Background>) -> El {
         .gap(space::S3)
         .child(text("Background app").key("title").font(type_::TITLE).color(t.text))
         .child(
-            text(format!("{} ticks from a background thread, window closed {} times", s.ticks, s.closes))
-                .key("ticks")
-                .font(type_::BODY)
-                .color(t.text_secondary),
+            text(format!(
+                "{} ticks from a background thread, window closed {} times",
+                s.ticks, s.closes
+            ))
+            .key("ticks")
+            .font(type_::BODY)
+            .color(t.text_secondary),
         )
         .child(
             text(match &s.hud_failure {
@@ -112,14 +115,10 @@ fn view(s: &Background, cx: &mut Cx<Background>) -> El {
                 .key("actions")
                 .gap(space::S2)
                 .child(button("hud-show", "Show HUD", t, |s, _| {
-                    if let Some(hud) = &s.hud {
-                        hud.show();
-                    }
+                    if let Some(hud) = &s.hud { hud.show(); }
                 }))
                 .child(button("hud-hide", "Hide HUD", t, |s, _| {
-                    if let Some(hud) = &s.hud {
-                        hud.hide();
-                    }
+                    if let Some(hud) = &s.hud { hud.hide(); }
                 }))
                 .child(button("close", "Close window", t, |_, tx| tx.close_window()))
                 .child(button("quit", "Quit", t, |_, tx| tx.quit())),
@@ -168,11 +167,7 @@ fn on_hud_availability(h: &mut Hud, availability: Availability, _: &mut Tx) {
 }
 
 fn hud(h: &Hud, _: &mut Cx<Hud>) -> El {
-    let label = if h.transcribing {
-        "Transcribing".to_owned()
-    } else {
-        format!("Recording {}:{:02}", h.seconds / 60, h.seconds % 60)
-    };
+    let label = if h.transcribing { "Transcribing".to_owned() } else { format!("Recording {}:{:02}", h.seconds / 60, h.seconds % 60) };
     row().key("hud").w_full().h_full().center().child(
         row()
             .key("pill")
@@ -183,44 +178,24 @@ fn hud(h: &Hud, _: &mut Cx<Hud>) -> El {
             .radius(18.0)
             .fill(rune::oklch(0.2, 0.0, 0.0))
             .border(1.0, rune::oklch(0.3, 0.0, 0.0))
-            .child(el().key("dot").size(8.0, 8.0).radius(4.0).fill(if h.seconds.is_multiple_of(2) {
-                rune::oklch(0.65, 0.2, 25.0)
-            } else {
-                rune::oklch(0.45, 0.12, 25.0)
-            }))
+            .child(el().key("dot").size(8.0, 8.0).radius(4.0).fill(if h.seconds.is_multiple_of(2) { rune::oklch(0.65, 0.2, 25.0) } else { rune::oklch(0.45, 0.12, 25.0) }))
             .child(text(label).key("label").font(type_::LABEL).color(rune::oklch(0.93, 0.0, 0.0))),
     )
 }
 
 fn capsule(presses: &u32, _: &mut Cx<u32>) -> El {
     let t = tok::theme(true);
-    row()
-        .key("capsule")
-        .w_full()
-        .h_full()
-        .px(space::S2)
-        .gap(space::S2)
-        .center()
-        .radius(24.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .child(text(format!("Pressed {presses} times")).key("presses").font(type_::LABEL).color(t.text))
-        .child(
-            row()
-                .key("press")
-                .role("button")
-                .h(28.0)
-                .px(space::S3)
-                .center()
-                .radius(radius::MD)
-                .fill(t.control_off)
-                .hover(t.hover)
-                .on_press(|n: &mut u32| {
-                    *n += 1;
-                    eprintln!("background: capsule pressed {n}");
-                })
-                .child(text("Press").font(type_::LABEL).color(t.text)),
-        )
+    row().key("capsule").w_full().h_full().px(space::S2).gap(space::S2).center().radius(24.0).fill(t.card).border(1.0, t.card_border).child(
+        text(format!("Pressed {presses} times")).key("presses").font(type_::LABEL).color(t.text),
+    )
+    .child(
+        row().key("press").role("button").h(28.0).px(space::S3).center().radius(radius::MD).fill(t.control_off).hover(t.hover)
+            .on_press(|n: &mut u32| {
+                *n += 1;
+                eprintln!("background: capsule pressed {n}");
+            })
+            .child(text("Press").font(type_::LABEL).color(t.text)),
+    )
 }
 
 fn main() {
@@ -306,21 +281,7 @@ fn main() {
     let tray_slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
     let hud_visible = Arc::new(AtomicBool::new(false));
     let alert_on = Arc::new(AtomicBool::new(false));
-    let headless = std::env::args().any(|a| {
-        matches!(
-            a.as_str(),
-            "--snap"
-                | "--tree"
-                | "--script"
-                | "--list-scenes"
-                | "--list-windows"
-                | "--trace"
-                | "--strip"
-                | "--video"
-                | "--html"
-                | "--desktop"
-        )
-    });
+    let headless = std::env::args().any(|a| matches!(a.as_str(), "--snap" | "--tree" | "--script" | "--list-scenes" | "--list-windows" | "--trace" | "--strip" | "--video" | "--html" | "--desktop"));
     if std::env::args().any(|a| a == "--tray") && !headless {
         let tray_app = app.handle();
         let tray_hud = overlay.clone();
@@ -332,9 +293,7 @@ fn main() {
             .menu(tray_menu(false, false));
         match Tray::new(spec, move |event| match event {
             TrayEvent::Activate { token } => {
-                if let Ok(guard) = tray_for_cb.lock()
-                    && let Some(tray) = guard.as_ref()
-                {
+                if let Ok(guard) = tray_for_cb.lock() && let Some(tray) = guard.as_ref() {
                     eprintln!("background: tray activate rect {:?}", tray.rect());
                 }
                 if let Some(token) = token {
@@ -347,29 +306,17 @@ fn main() {
                 "open" => tray_app.open(),
                 "hud" => {
                     let next = !hud_for_cb.fetch_xor(true, Ordering::Relaxed);
-                    if next {
-                        tray_hud.show();
-                    } else {
-                        tray_hud.hide();
-                    }
+                    if next { tray_hud.show(); } else { tray_hud.hide(); }
                     let alert = alert_for_cb.load(Ordering::Relaxed);
-                    if let Ok(guard) = tray_for_cb.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_for_cb.lock() && let Some(tray) = guard.as_ref() {
                         tray.set_menu(tray_menu(next, alert));
-                        tray.set_tooltip(if next {
-                            "Rune Background — HUD visible"
-                        } else {
-                            "Rune Background — click to open"
-                        });
+                        tray.set_tooltip(if next { "Rune Background — HUD visible" } else { "Rune Background — click to open" });
                     }
                 }
                 "alert" => {
                     let next = !alert_for_cb.fetch_xor(true, Ordering::Relaxed);
                     let hud = hud_for_cb.load(Ordering::Relaxed);
-                    if let Ok(guard) = tray_for_cb.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_for_cb.lock() && let Some(tray) = guard.as_ref() {
                         if let Err(err) = tray.set_icon(tray_icon(next)) {
                             eprintln!("background: set_icon failed: {err}");
                         }
@@ -382,9 +329,7 @@ fn main() {
             },
             _ => {}
         }) {
-            Ok(tray) => {
-                *tray_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray);
-            }
+            Ok(tray) => { *tray_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray); }
             Err(err) => eprintln!("background: tray unavailable: {err}"),
         }
     }
@@ -409,11 +354,7 @@ fn main() {
                 (Some("activate"), Some(token)) => commands.activate(token),
                 (Some("close"), _) => commands.close(),
                 (Some("quit"), _) => commands.quit(),
-                (Some("status"), _) => eprintln!(
-                    "background: visible {}, window error {:?}",
-                    commands.is_visible(),
-                    commands.window_error()
-                ),
+                (Some("status"), _) => eprintln!("background: visible {}, window error {:?}", commands.is_visible(), commands.window_error()),
                 (Some("dock"), Some(on)) => commands.set_dock_icon(on == "on"),
                 (Some("hud"), Some("show")) => overlay.show(),
                 (Some("hud"), Some("hide")) => overlay.hide(),
@@ -429,17 +370,13 @@ fn main() {
                 (Some("capsule"), Some("status")) => eprintln!("background: capsule {:?}", capsule.availability()),
                 (Some("tray"), Some("tooltip")) => {
                     let tip: Vec<&str> = words.collect();
-                    if let Ok(guard) = tray_cmd.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_cmd.lock() && let Some(tray) = guard.as_ref() {
                         tray.set_tooltip(tip.join(" "));
                     }
                 }
                 (Some("tray"), Some("title")) => {
                     let title: Vec<&str> = words.collect();
-                    if let Ok(guard) = tray_cmd.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_cmd.lock() && let Some(tray) = guard.as_ref() {
                         tray.set_title(title.join(" "));
                     }
                 }
@@ -447,9 +384,7 @@ fn main() {
                     let alert = words.next() == Some("alert");
                     alert_cmd.store(alert, Ordering::Relaxed);
                     let hud = hud_cmd.load(Ordering::Relaxed);
-                    if let Ok(guard) = tray_cmd.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_cmd.lock() && let Some(tray) = guard.as_ref() {
                         if let Err(err) = tray.set_icon(tray_icon(alert)) {
                             eprintln!("background: set_icon failed: {err}");
                         }
@@ -458,23 +393,17 @@ fn main() {
                 }
                 (Some("tray"), Some("icon-name")) => {
                     let name: Vec<&str> = words.collect();
-                    if let Ok(guard) = tray_cmd.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_cmd.lock() && let Some(tray) = guard.as_ref() {
                         tray.set_icon_name(name.join(" "));
                     }
                 }
                 (Some("tray"), Some("rect")) => {
-                    if let Ok(guard) = tray_cmd.lock()
-                        && let Some(tray) = guard.as_ref()
-                    {
+                    if let Ok(guard) = tray_cmd.lock() && let Some(tray) = guard.as_ref() {
                         eprintln!("background: tray rect {:?}", tray.rect());
                     }
                 }
                 (Some(other), _) => {
-                    eprintln!(
-                        "background: unknown command {other:?} (open | show | hide | focus | position X Y | activate TOKEN | close | dock on|off | hud show|hide|top|bottom|recording|transcribing|status | capsule show|hide|left|wide|status | tray tooltip|title|icon|icon-name|rect | quit)"
-                    )
+                    eprintln!("background: unknown command {other:?} (open | show | hide | focus | position X Y | activate TOKEN | close | dock on|off | hud show|hide|top|bottom|recording|transcribing|status | capsule show|hide|left|wide|status | tray tooltip|title|icon|icon-name|rect | quit)")
                 }
                 (None, _) => {}
             }

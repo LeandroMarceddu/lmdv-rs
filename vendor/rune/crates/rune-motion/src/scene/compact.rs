@@ -24,7 +24,10 @@ impl Scene {
             || self.free.capacity() > 64
             || self.index.capacity() > node_floor
             || self.order.capacity() > node_floor
+            || self.order_pos.capacity() > node_floor
+            || self.dirty_slots.capacity() > node_floor
             || self.out.capacity() > node_floor
+            || self.paint_changed.capacity() > node_floor
             || self.late.capacity() > 64
             || self.exiting.capacity() > 64
             || self.to_remove.capacity() > 64
@@ -47,7 +50,9 @@ impl Scene {
                 new_nodes.push(node);
                 new_rests.push(rest);
             }
-            let map_slot = |slot: u32| -> u32 { if slot == NONE { NONE } else { remap[slot as usize] } };
+            let map_slot = |slot: u32| -> u32 {
+                if slot == NONE { NONE } else { remap[slot as usize] }
+            };
             let mut new_index = FxMap::with_capacity_and_hasher(live, Default::default());
             for (i, node) in new_nodes.iter_mut().enumerate() {
                 node.parent = map_slot(node.parent);
@@ -65,8 +70,17 @@ impl Scene {
             self.free = Vec::new();
             self.order.clear();
             shrink_vec(&mut self.order, live.max(16));
+            self.order_pos.clear();
+            shrink_vec(&mut self.order_pos, live.max(16));
+            self.dirty_slots.retain_mut(|slot| {
+                let mapped = map_slot(*slot);
+                *slot = mapped;
+                mapped != NONE
+            });
+            shrink_vec(&mut self.dirty_slots, live.max(16));
             self.order_dirty = true;
             shrink_vec(&mut self.out, live.max(16));
+            shrink_vec(&mut self.paint_changed, live.max(16));
             shrink_vec(&mut self.late, 16);
             shrink_vec(&mut self.exiting, 16);
             self.exited.shrink();
@@ -84,9 +98,7 @@ impl Scene {
             for node in &mut self.nodes {
                 for slot in &mut node.tracks {
                     if let Some(id) = slot {
-                        if let Some(&new_idx) = track_remap.get(id.index_usize())
-                            && new_idx != NONE
-                        {
+                        if let Some(&new_idx) = track_remap.get(id.index_usize()) && new_idx != NONE {
                             id.set_index(new_idx);
                         } else {
                             *slot = None;

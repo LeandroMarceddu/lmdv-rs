@@ -45,10 +45,7 @@ fn the_gate_wants_perf_or_a_loopback_collector() {
     use gate::{loopback, wanted};
     assert!(wanted(Some("1"), None, true, true), "RUNE_PERF=1 turns it on, headless too");
     assert!(wanted(Some("1"), None, false, false), "RUNE_PERF=1 turns it on in release builds too");
-    assert!(
-        wanted(Some("1"), Some("http://127.0.0.1:4318"), true, false),
-        "RUNE_PERF=1 turns it on headless in release"
-    );
+    assert!(wanted(Some("1"), Some("http://127.0.0.1:4318"), true, false), "RUNE_PERF=1 turns it on headless in release");
     assert!(!wanted(Some("0"), Some("http://127.0.0.1:27686"), false, true), "RUNE_PERF=0 wins");
     assert!(wanted(None, Some("http://127.0.0.1:27686"), false, true));
     assert!(wanted(None, Some("http://localhost:4318/"), false, true));
@@ -72,9 +69,7 @@ fn rollup_quantiles_land_within_a_bucket() {
     let mut names = Names::default();
     let (route, control) = (names.fixed("root"), names.fixed("save"));
     let mut rollup = Rollup::default();
-    for i in 1..=100 {
-        rollup.add(&route, &control, "on_press", i as f64, i > 98, false);
-    }
+    for i in 1..=100 { rollup.add(&route, &control, "on_press", i as f64, i > 98, false); }
     let rolls = rollup.take();
     assert_eq!(rolls.len(), 1);
     let r = &rolls[0];
@@ -93,23 +88,12 @@ struct App {
 
 fn view(s: &App, _: &mut Cx<App>) -> El {
     let list = (0..30).fold(col().key("list"), |c, i| c.child(el().key(format!("row-{i}")).h(4.0)));
-    col()
-        .key("settings")
-        .w_full()
-        .h_full()
+    col().key("settings").w_full().h_full()
         .child(el().key("save-42").size(80.0, 30.0).on_press(|s: &mut App| {
             s.presses += 1;
-            if s.slow {
-                std::thread::sleep(Duration::from_millis(25));
-            }
+            if s.slow { std::thread::sleep(Duration::from_millis(25)); }
         }))
-        .child(
-            text_input(&s.note, TextStyle::new(14.0, 400.0))
-                .single_line()
-                .key("note")
-                .size(200.0, 24.0)
-                .on_edit(|s: &mut App| &mut s.note),
-        )
+        .child(text_input(&s.note, TextStyle::new(14.0, 400.0)).single_line().key("note").size(200.0, 24.0).on_edit(|s: &mut App| &mut s.note))
         .child(el().key("count").child(crate::text(format!("{}", s.presses))))
         .child(list)
 }
@@ -124,16 +108,10 @@ fn runtime(slow: bool) -> Runtime<App> {
     rt
 }
 
-fn force_on() {
-    gate::force_on();
-}
+fn force_on() { gate::force_on(); }
 
-fn s_route(rt: &mut Runtime<App>) -> Name {
-    rt.interaction_tracker().names.route(Some("#0/settings"), None)
-}
-fn s_control(rt: &mut Runtime<App>) -> Name {
-    rt.interaction_tracker().names.control("#0/settings/save-42")
-}
+fn s_route(rt: &mut Runtime<App>) -> Name { rt.interaction_tracker().names.route(Some("#0/settings"), None) }
+fn s_control(rt: &mut Runtime<App>) -> Name { rt.interaction_tracker().names.control("#0/settings/save-42") }
 
 fn click(rt: &mut Runtime<App>, key: &str) {
     let (x, y) = rt.find(key).unwrap();
@@ -156,9 +134,7 @@ fn a_slow_click_names_its_page_and_control() {
     assert!(rt.interaction_tracker().breached(&note), "a slow signature is sampled sooner next time");
     assert!(s.commits >= 1 && s.why & crate::runtime::CommitWhy::INPUT != 0);
     assert!(s.phases[Phase::View as usize] > 0.0, "the view phase timed itself");
-    assert!(
-        s.present >= s.submitted && s.submitted >= s.built && s.built >= s.frame_start && s.frame_start >= s.arrived
-    );
+    assert!(s.present >= s.submitted && s.submitted >= s.built && s.built >= s.frame_start && s.frame_start >= s.arrived);
     assert_eq!(s.rebuilt.first().map(|r| &*r.0), Some("settings"), "nothing is memoized: the whole page rebuilt");
     assert!(!active(), "phases stop timing once the frame is built");
 }
@@ -177,11 +153,7 @@ fn a_slow_click_says_whose_time_it_took() {
     let mut rt = runtime(true);
     click(&mut rt, "save-42");
     OVERLOADED.set(false);
-    assert_eq!(
-        SENT.take().pop().unwrap().cause,
-        Cause::SchedulerWait,
-        "on a busy machine, the same frame is the machine's"
-    );
+    assert_eq!(SENT.take().pop().unwrap().cause, Cause::SchedulerWait, "on a busy machine, the same frame is the machine's");
     let tracker = rt.interaction_tracker();
     let rolls = tracker.rollup.take();
     assert_eq!((rolls[0].slow, rolls[0].contended), (0, 1), "not counted against the app");
@@ -244,9 +216,7 @@ fn slow_spans_carry_the_signature_and_stretches() {
     let names: Vec<_> = spans.iter().map(|s| s["name"].as_str().unwrap()).collect();
     assert_eq!(names[0], "ui.interaction");
     assert!(names.contains(&"update"));
-    let attr = |key: &str| {
-        spans[0]["attributes"].as_array().unwrap().iter().find(|a| a["key"] == key).map(|a| a["value"].clone())
-    };
+    let attr = |key: &str| spans[0]["attributes"].as_array().unwrap().iter().find(|a| a["key"] == key).map(|a| a["value"].clone());
     assert_eq!(attr("rune.route").unwrap()["stringValue"], "settings");
     assert_eq!(attr("rune.control").unwrap()["stringValue"], "settings/save-*");
     let root = spans[0]["spanId"].clone();

@@ -17,7 +17,9 @@ fn map_entries(entries: &[PopupEntry], live: bool, open_sub: Option<&str>) -> Ve
             PopupEntry::Item(item) => {
                 let id = item.id().to_owned();
                 let title = item.title().to_owned();
-                let mut row_item = MenuItem::new(title.clone()).key(format!("fm-{id}")).disabled(!item.is_enabled());
+                let mut row_item = MenuItem::new(title.clone())
+                    .key(format!("fm-{id}"))
+                    .disabled(!item.is_enabled());
                 if item.is_checked() {
                     row_item = row_item.checked(true);
                 }
@@ -40,15 +42,16 @@ fn map_entries(entries: &[PopupEntry], live: bool, open_sub: Option<&str>) -> Ve
                 let is_open = open_sub == Some(sub_title.as_str());
                 let sub_entries = map_entries(menu.entries(), live, None);
                 MenuEntry::item(
-                    MenuItem::new(title.clone()).disabled(!*enabled).submenu(sub_entries, is_open).on_select(
-                        move |s: &mut G| {
+                    MenuItem::new(title.clone())
+                        .disabled(!*enabled)
+                        .submenu(sub_entries, is_open)
+                        .on_select(move |s: &mut G| {
                             if s.pick.get("fm-sub").map(String::as_str) == Some(sub_title.as_str()) {
                                 s.pick.remove("fm-sub");
                             } else {
                                 s.pick.insert("fm-sub".into(), sub_title.clone());
                             }
-                        },
-                    ),
+                        }),
                 )
             }
             _ => MenuEntry::Separator,
@@ -60,18 +63,20 @@ fn map_entries(entries: &[PopupEntry], live: bool, open_sub: Option<&str>) -> Ve
 pub(crate) fn mount_live_field_menu(s: &G, k: &Kit, layer: &mut Vec<El>) {
     let Some(req) = &s.field_menu else { return };
     let open_sub = s.pick.get("fm-sub").map(String::as_str);
-    let mut menu =
-        Menu::new("field-menu-fallback").label("Text field menu").at(req.point().x, req.point().y).open(true).on_close(
-            |s: &mut G| {
-                s.field_menu = None;
-                s.pick.remove("fm-sub");
-            },
-        );
+    let mut menu = Menu::new("field-menu-fallback")
+        .label("Text field menu")
+        .at(req.point().x, req.point().y)
+        .open(true)
+        .on_close(|s: &mut G| {
+            s.field_menu = None;
+            s.pick.remove("fm-sub");
+        });
     for entry in map_entries(req.menu().entries(), true, open_sub) {
         menu = match entry {
             MenuEntry::Item(i) => menu.item(*i),
             MenuEntry::Separator => menu.separator(),
             MenuEntry::Label(l) => menu.group_label(l),
+            MenuEntry::Custom(e) => menu.custom(e),
         };
     }
     let _ = menu.build(k, layer);
@@ -91,9 +96,9 @@ pub(super) fn menu_submenu_small_window(s: &G, k: &Kit, layer: &mut Vec<El>) -> 
             }))
         })
         .collect();
-    let point = s
-        .menu_at
-        .or_else(|| (s.story == "rune-menu--submenu-small-window").then_some(PointerPress { x: 130.0, y: 60.0 }));
+    let point = s.menu_at.or_else(|| {
+        (s.story == "rune-menu--submenu-small-window").then_some(PointerPress { x: 130.0, y: 60.0 })
+    });
     let trigger = context_menu("small-ctx", el().size(360.0, 220.0), point)
         .label("File actions")
         .item(MenuItem::new("Open"))
@@ -145,17 +150,17 @@ pub(super) fn menu_field_menu_fallback(s: &G, k: &Kit, layer: &mut Vec<El>) -> E
             .item(PopupItem::new("select-all", "Select All"))
             .separator()
             .item(PopupItem::new("spellcheck", "Spellcheck").checked(true));
-        let mut menu =
-            Menu::new("fm-preview-menu").label("Field menu preview").trigger(preview_btn).open(true).on_close(
-                |s: &mut G| {
-                    s.on.remove("fm-preview");
-                },
-            );
+        let mut menu = Menu::new("fm-preview-menu")
+            .label("Field menu preview")
+            .trigger(preview_btn)
+            .open(true)
+            .on_close(|s: &mut G| { s.on.remove("fm-preview"); });
         for entry in map_entries(sample.entries(), false, None) {
             menu = match entry {
                 MenuEntry::Item(i) => menu.item(*i),
                 MenuEntry::Separator => menu.separator(),
                 MenuEntry::Label(l) => menu.group_label(l),
+                MenuEntry::Custom(e) => menu.custom(e),
             };
         }
         menu.build(k, layer)

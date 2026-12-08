@@ -43,10 +43,7 @@ fn mix(fg: f32, bg: f32, a: f32) -> f32 {
 /// A contrast button's skin, 100 points tall: #242424 under white fading from 20% to 0, over a
 /// 20%-black drop shadow and a crisp 30%-white edge half a point up, at `dim` on `page`.
 fn button(page: u8, dim: f32, sheen: bool) -> El {
-    let mut b = el()
-        .size(100.0, 100.0)
-        .radius(8.0)
-        .fill(byte(0x24))
+    let mut b = el().size(100.0, 100.0).radius(8.0).fill(byte(0x24))
         .box_shadow(Shadow { y: 1.0, blur: 1.5, color: Color::BLACK.alpha(0.2), ..Shadow::default() })
         .box_shadow(Shadow { y: -0.5, color: Color::WHITE.alpha(0.3), ..Shadow::default() });
     if sheen {
@@ -58,22 +55,14 @@ fn button(page: u8, dim: f32, sheen: bool) -> El {
 #[test]
 fn a_dimmed_button_fades_as_css_opacity_does() {
     let Some(gpu) = Gpu::test_headless() else { return };
-    fn plain_light(_: &(), _: &mut Cx<()>) -> El {
-        button(0xff, 0.4, false)
-    }
-    fn plain_dark(_: &(), _: &mut Cx<()>) -> El {
-        button(0x16, 0.4, false)
-    }
-    fn sheened(_: &(), _: &mut Cx<()>) -> El {
-        button(0xff, 0.4, true)
-    }
+    fn plain_light(_: &(), _: &mut Cx<()>) -> El { button(0xff, 0.4, false) }
+    fn plain_dark(_: &(), _: &mut Cx<()>) -> El { button(0x16, 0.4, false) }
+    fn sheened(_: &(), _: &mut Cx<()>) -> El { button(0xff, 0.4, true) }
     for (view, page) in [(plain_light as fn(&(), &mut Cx<()>) -> El, 255.0), (plain_dark, 22.0)] {
         for srgb in [true, false] {
             // No shadow shows through the faded fill, in either blend mode.
             let got = pixel(&render(&gpu, view, srgb, false), 60, 60)[0] as f32;
-            let fill = if srgb {
-                mix(36.0, page, 0.4)
-            } else {
+            let fill = if srgb { mix(36.0, page, 0.4) } else {
                 srgb_encode(mix(srgb_decode(36.0 / 255.0), srgb_decode(page / 255.0), 0.4)) * 255.0
             };
             assert!((got - fill).abs() <= 1.0, "page {page}, sRGB blending {srgb}: {got} vs {fill}");
@@ -93,24 +82,13 @@ fn a_dimmed_button_fades_as_css_opacity_does() {
 fn a_shadow_paints_its_authored_alpha() {
     // A card with a shadow 40 points down: well below the card the shadow is at full strength.
     fn card(_: &(), _: &mut Cx<()>) -> El {
-        el().size(W as f32, H as f32).padding(10.0).child(
-            el().size(100.0, 60.0).fill(Color::WHITE).box_shadow(Shadow {
-                y: 40.0,
-                blur: 4.0,
-                color: Color::BLACK.alpha(31.0 / 255.0),
-                ..Shadow::default()
-            }),
-        )
+        el().size(W as f32, H as f32).padding(10.0).child(el().size(100.0, 60.0).fill(Color::WHITE)
+            .box_shadow(Shadow { y: 40.0, blur: 4.0, color: Color::BLACK.alpha(31.0 / 255.0), ..Shadow::default() }))
     }
-    fn page(_: &(), cx: &mut Cx<()>) -> El {
-        card(&(), cx).fill(Color::WHITE)
-    }
+    fn page(_: &(), cx: &mut Cx<()>) -> El { card(&(), cx).fill(Color::WHITE) }
     let Some(gpu) = Gpu::test_headless() else { return };
     let over_window = pixel(&render(&gpu, card, true, true), 60, 85);
-    assert!(
-        over_window[..3] == [0, 0, 0] && over_window[3].abs_diff(31) <= 1,
-        "over a transparent window, the authored #0000001f: {over_window:?}"
-    );
+    assert!(over_window[..3] == [0, 0, 0] && over_window[3].abs_diff(31) <= 1, "over a transparent window, the authored #0000001f: {over_window:?}");
     let over_page = pixel(&render(&gpu, page, true, false), 60, 85)[0] as f32;
     assert!((over_page - mix(0.0, 255.0, 31.0 / 255.0)).abs() <= 1.0, "over white: {over_page}");
 }

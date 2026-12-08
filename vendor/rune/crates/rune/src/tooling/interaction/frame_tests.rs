@@ -13,15 +13,8 @@ struct Old {
 
 #[derive(Debug, PartialEq)]
 struct OldTimed {
-    arrived: Instant,
-    frame_start: Instant,
-    handler_ms: f64,
-    rank: u8,
-    why: u16,
-    commits: u32,
-    built: Option<(Instant, [f64; PHASES], u32)>,
-    cpu: (Option<f64>, Option<f64>),
-    stacks: Option<u32>,
+    arrived: Instant, frame_start: Instant, handler_ms: f64, rank: u8, why: u16, commits: u32,
+    built: Option<(Instant, [f64; PHASES], u32)>, cpu: (Option<f64>, Option<f64>), stacks: Option<u32>,
 }
 
 type Report = (OldTimed, Instant, Instant);
@@ -42,23 +35,12 @@ impl Old {
             Some(t) if t.built.is_none() => {
                 t.arrived = t.arrived.min(arrived);
                 t.handler_ms += handler.as_secs_f64() * 1000.0;
-                if rank > t.rank {
-                    t.rank = rank;
-                }
+                if rank > t.rank { t.rank = rank; }
             }
             _ => {
                 let cpu = (self.began.and_then(|b| b.1), None);
-                self.timed = Some(OldTimed {
-                    arrived,
-                    frame_start,
-                    handler_ms: handler.as_secs_f64() * 1000.0,
-                    rank,
-                    why: 0,
-                    commits: 0,
-                    built: None,
-                    cpu,
-                    stacks: None,
-                });
+                self.timed = Some(OldTimed { arrived, frame_start, handler_ms: handler.as_secs_f64() * 1000.0,
+                    rank, why: 0, commits: 0, built: None, cpu, stacks: None });
                 self.times = [0.0; PHASES];
                 self.active = true;
             }
@@ -73,14 +55,7 @@ impl Old {
         }
     }
 
-    fn build(
-        &mut self,
-        shaped: u32,
-        now: Instant,
-        cpu: Option<f64>,
-        stacks: Option<u32>,
-        slow_ms: f64,
-    ) -> Option<(Instant, Instant, u16, u32)> {
+    fn build(&mut self, shaped: u32, now: Instant, cpu: Option<f64>, stacks: Option<u32>, slow_ms: f64) -> Option<(Instant, Instant, u16, u32)> {
         let why = self.frame_why;
         self.frame_start = None;
         let began = self.began.take();
@@ -112,10 +87,8 @@ fn compare(got: Option<Finished>, expected: Option<Report>) {
         assert_eq!(Some((f.built, f.phases, f.shaped)), t.built);
         assert_eq!((f.cpu_ms, f.stacks.map(|s| s.taken)), (t.cpu.1, t.stacks));
         let g = f.timed;
-        assert_eq!(
-            (g.arrived, g.frame_start, g.handler_ms, g.note.rank, g.why, g.commits),
-            (t.arrived, t.frame_start, t.handler_ms, t.rank, t.why, t.commits)
-        );
+        assert_eq!((g.arrived, g.frame_start, g.handler_ms, g.note.rank, g.why, g.commits),
+                   (t.arrived, t.frame_start, t.handler_ms, t.rank, t.why, t.commits));
     }
 }
 
@@ -143,12 +116,7 @@ fn frame_phase_walk() {
                     let at = (e == 3).then_some(base);
                     let handler = Duration::from_micros(i);
                     old.noted(rank, at, now, handler);
-                    let note = Note {
-                        rank,
-                        route: tracker.names.fixed("page"),
-                        control: tracker.names.fixed("button"),
-                        action: "press",
-                    };
+                    let note = Note { rank, route: tracker.names.fixed("page"), control: tracker.names.fixed("button"), action: "press" };
                     tracker.noted(note, at, now, handler);
                 }
                 4 => {
@@ -174,12 +142,8 @@ fn frame_phase_walk() {
                 }
                 _ => unreachable!(),
             }
-            if old.active {
-                old.times[Phase::Paint as usize] += i as f64;
-            }
-            if active() {
-                add(Phase::Paint, i as f64);
-            }
+            if old.active { old.times[Phase::Paint as usize] += i as f64; }
+            if active() { add(Phase::Paint, i as f64); }
             assert_eq!((active(), TIMES.get()), (old.active, old.times));
             match (&tracker.frame, &old.timed) {
                 (Frame::Idle, None) => assert!(old.began.is_none()),
@@ -189,24 +153,10 @@ fn frame_phase_walk() {
                 }
                 (Frame::Open { timed, input_start, cpu }, Some(t)) => {
                     assert!(t.built.is_none());
-                    assert_eq!(
-                        (
-                            *input_start,
-                            *cpu,
-                            timed.arrived,
-                            timed.frame_start,
-                            timed.note.rank,
-                            timed.handler_ms,
-                            timed.why,
-                            timed.commits
-                        ),
-                        (old.frame_start, t.cpu.0, t.arrived, t.frame_start, t.rank, t.handler_ms, t.why, t.commits)
-                    );
+                    assert_eq!((*input_start, *cpu, timed.arrived, timed.frame_start, timed.note.rank, timed.handler_ms, timed.why, timed.commits),
+                              (old.frame_start, t.cpu.0, t.arrived, t.frame_start, t.rank, t.handler_ms, t.why, t.commits));
                 }
-                (Frame::Built(b), Some(t)) => assert_eq!(
-                    (Some((b.at, b.phases, b.shaped)), b.cpu_ms, b.stacks.as_ref().map(|s| s.taken)),
-                    (t.built, t.cpu.1, t.stacks)
-                ),
+                (Frame::Built(b), Some(t)) => assert_eq!((Some((b.at, b.phases, b.shaped)), b.cpu_ms, b.stacks.as_ref().map(|s| s.taken)), (t.built, t.cpu.1, t.stacks)),
                 _ => panic!("phase mismatch"),
             }
         }

@@ -50,7 +50,8 @@ struct State {
 }
 
 fn display_name(path: &Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+    path.file_name()
+        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 fn names(files: &[PathBuf]) -> String {
@@ -96,53 +97,24 @@ fn trigger_path(s: &mut State, tx: &mut Tx, path: &Path, action: PathAction) {
 fn zone(s: &State, accent: Color, key: &'static str, title: &str, detail: &str, rejected: bool) -> El {
     let t = tok::theme(true);
     let over = s.over == Some(key);
-    let fill = if rejected {
-        REJECT_RED.alpha(0.18)
-    } else if over {
-        accent.alpha(0.18)
-    } else {
-        t.card
-    };
-    let border = if rejected {
-        REJECT_RED
-    } else if over {
-        accent
-    } else {
-        t.card_border
-    };
-    col()
-        .key(key)
-        .size(190.0, 116.0)
-        .padding(space::S3)
-        .gap(space::S1)
-        .radius(radius::LG)
-        .center()
+    let fill = if rejected { REJECT_RED.alpha(0.18) } else if over { accent.alpha(0.18) } else { t.card };
+    let border = if rejected { REJECT_RED } else if over { accent } else { t.card_border };
+    col().key(key).size(190.0, 116.0).padding(space::S3).gap(space::S1).radius(radius::LG).center()
         .fill(fill)
         .border(if over || rejected { 2.0 } else { 1.0 }, border)
         .child(text(title).font(type_::TITLE).color(t.text))
         .child(text(detail).font(type_::LABEL).color(t.text_secondary))
         .on_drop_files(move |s: &mut State, files, _| dropped(s, key, files))
         .on_drop_hover(move |s: &mut State, over, _| {
-            if over {
-                s.over = Some(key)
-            } else if s.over == Some(key) {
-                s.over = None
-            }
+            if over { s.over = Some(key) } else if s.over == Some(key) { s.over = None }
         })
 }
 
 fn action_button(key: String, label: &str, accessible: String, path: PathBuf, action: PathAction) -> El {
     let t = tok::theme(true);
-    el().key(key)
-        .role("button")
-        .label(accessible)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
-        .px(space::S2)
-        .py(space::S1)
-        .radius(radius::SM)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+    el().key(key).role("button").label(accessible).focusable(true).cursor(Cursor::Pointer)
+        .px(space::S2).py(space::S1).radius(radius::SM)
+        .fill(t.card).border(1.0, t.card_border)
         .child(text(label).font(type_::LABEL).color(t.text))
         .on_press_tx(move |s: &mut State, tx| trigger_path(s, tx, &path, action))
 }
@@ -150,31 +122,11 @@ fn action_button(key: String, label: &str, accessible: String, path: PathBuf, ac
 fn file_row(index: usize, path: &Path) -> El {
     let t = tok::theme(true);
     let name = display_name(path);
-    row()
-        .key(format!("file-{index}"))
-        .w(594.0)
-        .items_center()
-        .gap(space::S2)
-        .px(space::S2)
-        .py(space::S1)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+    row().key(format!("file-{index}")).w(594.0).items_center().gap(space::S2)
+        .px(space::S2).py(space::S1).radius(radius::MD).fill(t.card).border(1.0, t.card_border)
         .child(text(&name).font(type_::LABEL).color(t.text).grow(1.0))
-        .child(action_button(
-            format!("open-{index}"),
-            "Open",
-            format!("Open {name}"),
-            path.to_path_buf(),
-            PathAction::Open,
-        ))
-        .child(action_button(
-            format!("reveal-{index}"),
-            "Reveal",
-            format!("Reveal {name}"),
-            path.to_path_buf(),
-            PathAction::Reveal,
-        ))
+        .child(action_button(format!("open-{index}"), "Open", format!("Open {name}"), path.to_path_buf(), PathAction::Open))
+        .child(action_button(format!("reveal-{index}"), "Reveal", format!("Reveal {name}"), path.to_path_buf(), PathAction::Reveal))
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -203,11 +155,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let folder_detail = if s.read_only { "Read-only (refuses drops)" } else { "Writable (max 2 files)" };
     let toggle_label = if s.read_only { "Folder: Read-only" } else { "Folder: Writable" };
 
-    let strip = row()
-        .key("strip")
-        .padding(space::S3)
-        .gap(space::S3)
-        .radius(radius::LG)
+    let strip = row().key("strip").padding(space::S3).gap(space::S3).radius(radius::LG)
         .fill(if s.strip_over { accent.alpha(0.08) } else { Color::TRANSPARENT })
         .border(if s.strip_over { 1.5 } else { 1.0 }, if s.strip_over { accent.alpha(0.7) } else { t.card_border })
         .on_drop_hover_within(|s: &mut State, over, tx| {
@@ -225,52 +173,30 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 s.dragging = paths.to_vec();
             }
         })
-        .child(
-            zone(s, accent, "pictures", "Pictures", "PNG, JPEG, GIF or HEIC", false)
-                .accepts_extensions(&["png", "jpg", "jpeg", "gif", "heic"]),
-        )
-        .child(
-            zone(s, accent, "folder", "Folder", folder_detail, s.folder_rejected)
-                .accepts_drag(|s: &State, paths| !s.read_only && paths.len() <= 2)
-                .on_drop_rejected_hover(|s: &mut State, over, _| s.folder_rejected = over)
-                .on_drop_rejected(|s: &mut State, files, _| {
-                    s.rejected_msg = Some(if s.read_only {
-                        format!("Folder is read-only; refused {}", names(files))
-                    } else {
-                        format!("Folder takes at most 2 files (got {})", files.len())
-                    });
-                }),
-        )
+        .child(zone(s, accent, "pictures", "Pictures", "PNG, JPEG, GIF or HEIC", false)
+            .accepts_extensions(&["png", "jpg", "jpeg", "gif", "heic"]))
+        .child(zone(s, accent, "folder", "Folder", folder_detail, s.folder_rejected)
+            .accepts_drag(|s: &State, paths| !s.read_only && paths.len() <= 2)
+            .on_drop_rejected_hover(|s: &mut State, over, _| s.folder_rejected = over)
+            .on_drop_rejected(|s: &mut State, files, _| {
+                s.rejected_msg = Some(if s.read_only {
+                    format!("Folder is read-only; refused {}", names(files))
+                } else {
+                    format!("Folder takes at most 2 files (got {})", files.len())
+                });
+            }))
         .child(zone(s, accent, "anything", "Anything", "Any file", false));
 
-    let toggle = row()
-        .key("read-only")
-        .px(space::S3)
-        .py(space::S2)
-        .radius(radius::MD)
-        .center()
-        .role("switch")
-        .label("Read-only folder")
-        .checked(s.read_only)
-        .focusable(true)
+    let toggle = row().key("read-only").px(space::S3).py(space::S2).radius(radius::MD).center()
+        .role("switch").label("Read-only folder").checked(s.read_only).focusable(true)
         .fill(if s.read_only { REJECT_RED.alpha(0.22) } else { t.card })
         .border(1.0, if s.read_only { REJECT_RED } else { t.card_border })
         .child(text(toggle_label).font(type_::LABEL).color(t.text))
         .on_press(|s: &mut State| s.read_only = !s.read_only);
 
-    let open_files = el()
-        .key("open-files")
-        .role("button")
-        .label("Open multiple files")
-        .focusable(true)
-        .px(space::S3)
-        .py(space::S2)
-        .radius(radius::MD)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .hover(t.hover)
-        .press(t.press)
-        .cursor(Cursor::Pointer)
+    let open_files = el().key("open-files").role("button").label("Open multiple files").focusable(true)
+        .px(space::S3).py(space::S2).radius(radius::MD)
+        .fill(t.card).border(1.0, t.card_border).hover(t.hover).press(t.press).cursor(Cursor::Pointer)
         .child(text("Open multiple files").font(type_::LABEL).color(t.text))
         .on_press_tx(|_: &mut State, tx: &mut Tx| {
             let options = FileDialogOptions { title: "Open files".into(), ..Default::default() };
@@ -281,20 +207,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             });
         });
 
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .center()
-        .gap(space::S3)
-        .padding(space::S3)
-        .fill(t.bg)
+    let mut root = col().w_full().h_full().center().gap(space::S3).padding(space::S3).fill(t.bg)
         .child(row().gap(space::S2).child(toggle).child(open_files))
         .child(strip)
-        .child(text(preview).key("preview").font(type_::LABEL).color(if s.strip_over {
-            accent
-        } else {
-            t.text_secondary
-        }))
+        .child(text(preview).key("preview").font(type_::LABEL).color(if s.strip_over { accent } else { t.text_secondary }))
         .child(text(status).key("status").role("status").font(type_::BODY).color(t.text_secondary));
     if let Some((_, files)) = &s.last {
         let mut list = col().key("dropped-list").gap(space::S1);
@@ -321,7 +237,9 @@ fn main() {
         ],
         ..AppSpec::new("Drop Files", (680.0, 420.0), State::default, view)
     };
-    App::new(spec).on_open_files(|s, files, _| opened_with_app(s, files)).run();
+    App::new(spec)
+        .on_open_files(|s, files, _| opened_with_app(s, files))
+        .run();
 }
 
 #[cfg(test)]
@@ -402,11 +320,9 @@ mod tests {
         rt.frame(1.0 / 60.0);
 
         let tree = rt.accessibility_tree();
-        let has_button = |name: &str| {
-            tree.nodes
-                .iter()
-                .any(|(_, node)| node.role() == rune::accesskit::Role::Button && node.label() == Some(name))
-        };
+        let has_button = |name: &str| tree.nodes.iter().any(|(_, node)| {
+            node.role() == rune::accesskit::Role::Button && node.label() == Some(name)
+        });
         assert!(has_button("Open report.pdf"), "Open button must appear in accessibility tree");
         assert!(has_button("Reveal report.pdf"), "Reveal button must appear in accessibility tree");
 
@@ -435,8 +351,7 @@ mod tests {
     fn open_multiple_files_button_opens_multi_select_dialog_and_handles_pick_and_cancel() {
         let mut rt = run();
         let tree = rt.accessibility_tree();
-        let (_, btn) =
-            tree.nodes.iter().find(|(_, n)| n.author_id() == Some("open-files")).expect("open-files in a11y tree");
+        let (_, btn) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("open-files")).expect("open-files in a11y tree");
         assert_eq!(btn.role(), rune::accesskit::Role::Button);
         assert_eq!(btn.label(), Some("Open multiple files"));
 
@@ -479,10 +394,9 @@ mod tests {
                 && n.label() == Some("Opened with app (2 files): archive.torrent, readme.md")
         });
         assert!(has_status, "status must report files opened with the app");
-        let has_open_btn = tree
-            .nodes
-            .iter()
-            .any(|(_, n)| n.role() == rune::accesskit::Role::Button && n.label() == Some("Open archive.torrent"));
+        let has_open_btn = tree.nodes.iter().any(|(_, n)| {
+            n.role() == rune::accesskit::Role::Button && n.label() == Some("Open archive.torrent")
+        });
         assert!(has_open_btn, "Open button for app-opened file must appear in accessibility tree");
     }
 }

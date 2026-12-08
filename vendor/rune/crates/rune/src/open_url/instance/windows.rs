@@ -4,32 +4,32 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA,
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, HWND,
-    INVALID_HANDLE_VALUE, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_BUSY,
+    ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
-    WriteFile,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, WaitNamedPipeW,
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, GetCurrentProcessId, INFINITE, OpenEventW, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent,
-    WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, GetCurrentProcessId, INFINITE, OpenEventW, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForMultipleObjects,
+    WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 
 use crate::machine::{Effects, Seq};
 
-use super::handoff::{ACCEPTED, ANSWER_WITHIN, HANDED_WAIT, MAGIC, MAX_MESSAGE, QUITTING, REACH_FOR, relaunched};
+use super::handoff::{ACCEPTED, ANSWER_WITHIN, DecodedMessage, HANDED_WAIT, MAX_MESSAGE, QUITTING, REACH_FOR, relaunched};
+#[cfg(test)]
+use super::handoff::{MAGIC, MAGIC_V3};
 
 #[path = "session.rs"]
 mod session;
@@ -101,18 +101,8 @@ struct Listener {
 }
 
 impl Listener {
-    fn start(
-        pipe: HANDLE,
-        timeout: Duration,
-        on_launch: impl Fn(Vec<String>) -> bool + Send + 'static,
-    ) -> Option<Self> {
-        Self::start_inner(
-            pipe,
-            timeout,
-            on_launch,
-            #[cfg(test)]
-            None,
-        )
+    fn start(pipe: HANDLE, timeout: Duration, on_launch: impl Fn(DecodedMessage) -> bool + Send + 'static) -> Option<Self> {
+        Self::start_inner(pipe, timeout, on_launch, #[cfg(test)] None)
     }
 
     #[cfg(test)]
@@ -120,7 +110,7 @@ impl Listener {
         pipe: HANDLE,
         timeout: Duration,
         on_reading: std::sync::mpsc::Sender<()>,
-        on_launch: impl Fn(Vec<String>) -> bool + Send + 'static,
+        on_launch: impl Fn(DecodedMessage) -> bool + Send + 'static,
     ) -> Option<Self> {
         Self::start_inner(pipe, timeout, on_launch, Some(on_reading))
     }
@@ -128,7 +118,7 @@ impl Listener {
     fn start_inner(
         pipe: HANDLE,
         timeout: Duration,
-        on_launch: impl Fn(Vec<String>) -> bool + Send + 'static,
+        on_launch: impl Fn(DecodedMessage) -> bool + Send + 'static,
         #[cfg(test)] on_reading: Option<std::sync::mpsc::Sender<()>>,
     ) -> Option<Self> {
         let Some(stop) = StopEvent::new().map(Arc::new) else {
@@ -139,14 +129,7 @@ impl Listener {
         let pipe_raw = pipe as usize;
         let stop_thread = Arc::clone(&stop);
         let spawned = std::thread::Builder::new().name("rune-instance".into()).spawn(move || {
-            serve(
-                pipe_raw as HANDLE,
-                timeout,
-                &stop_thread,
-                &on_launch,
-                #[cfg(test)]
-                on_reading.as_ref(),
-            );
+            serve(pipe_raw as HANDLE, timeout, &stop_thread, &on_launch, #[cfg(test)] on_reading.as_ref());
         });
         match spawned {
             Ok(thread) => Some(Self { stop, thread: Some(thread) }),
@@ -254,9 +237,7 @@ pub(super) fn claim(id: &str) -> bool {
                 // it's hung. Each ask it didn't answer it also didn't act on (`listen`).
                 // A relaunch has already waited `CLAIM_WAIT` for the copy it restarts (`single_instance`):
                 // a copy that still holds the name and doesn't answer is hung, and is passed over now.
-                Sent::Busy
-                    if crate::relaunch::relaunched_after().is_none()
-                        && crate::time::now() < *slow.get_or_insert_with(|| crate::time::now() + LIVE_WAIT) => {}
+                Sent::Busy if crate::relaunch::relaunched_after().is_none() && crate::time::now() < *slow.get_or_insert_with(|| crate::time::now() + LIVE_WAIT) => {}
                 Sent::Busy | Sent::Nobody => break,
             }
         }
@@ -371,20 +352,10 @@ fn user_sid() -> String {
     // SAFETY: this process's token, queried into a buffer of `size_of_val(&buf)` bytes (8-aligned,
     // as TOKEN_USER needs), closed after; the SID it points at lives in that buffer.
     unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return String::new();
-        }
-        let ok = GetTokenInformation(
-            token,
-            TokenUser,
-            buf.as_mut_ptr().cast(),
-            std::mem::size_of_val(&buf) as u32,
-            &mut len,
-        ) != 0;
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 { return String::new(); }
+        let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), std::mem::size_of_val(&buf) as u32, &mut len) != 0;
         CloseHandle(token);
-        if !ok {
-            return String::new();
-        }
+        if !ok { return String::new(); }
         let sid = (*(buf.as_ptr() as *const TOKEN_USER)).User.Sid;
         let bytes = std::slice::from_raw_parts(sid as *const u8, GetLengthSid(sid) as usize);
         bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -439,7 +410,7 @@ fn serve(
     pipe: HANDLE,
     timeout: Duration,
     stop: &StopEvent,
-    on_launch: &impl Fn(Vec<String>) -> bool,
+    on_launch: &impl Fn(DecodedMessage) -> bool,
     #[cfg(test)] on_reading: Option<&std::sync::mpsc::Sender<()>>,
 ) {
     let mut seq = Seq::default();
@@ -491,12 +462,11 @@ fn serve(
                     hold();
                     let stopping = stop.is_set();
                     let quitting = crate::quit::quitting() || stopping;
-                    next.extend(session::step(
-                        &mut seq,
-                        &mut state,
-                        timeout,
-                        session::Event::Held { now: crate::time::now(), stopping, quitting },
-                    ));
+                    next.extend(session::step(&mut seq, &mut state, timeout, session::Event::Held {
+                        now: crate::time::now(),
+                        stopping,
+                        quitting,
+                    }));
                 }
                 session::Effect::WriteAnswer { attempt, byte, deadline, cancellable } => {
                     let buf = [byte];
@@ -539,22 +509,13 @@ fn serve(
                     next.extend(session::step(&mut seq, &mut state, timeout, ev));
                 }
                 session::Effect::AnswerFailed { phase, err } => {
-                    eprintln!(
-                        "rune-instance: a launch gave up before it read its answer ({phase} failed, error {err}); not acted on"
-                    );
+                    eprintln!("rune-instance: a launch gave up before it read its answer ({phase} failed, error {err}); not acted on");
                 }
-                session::Effect::Deliver(args) => {
-                    let acted = on_launch(args);
+                session::Effect::Deliver(msg) => {
+                    let acted = on_launch(msg);
                     // Counted by the harness (no arguments: they may hold what the person typed).
                     if HOLD.get().is_some_and(|ms| *ms > 0) {
-                        eprintln!(
-                            "rune-instance: {}",
-                            if acted {
-                                "acted on a launch"
-                            } else {
-                                "a launch asked again after it was acted on; skipped"
-                            }
-                        );
+                        eprintln!("rune-instance: {}", if acted { "acted on a launch" } else { "a launch asked again after it was acted on; skipped" });
                     }
                 }
                 session::Effect::Disconnect => {
@@ -578,10 +539,7 @@ static HOLD: OnceLock<u64> = OnceLock::new();
 
 fn hold() {
     let ms = *HOLD.get_or_init(|| {
-        rune_core::env::var("RUNE_DIRS_ROOT")
-            .and(rune_core::env::var("RUNE_INSTANCE_HOLD_MS"))
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(0)
+        rune_core::env::var("RUNE_DIRS_ROOT").and(rune_core::env::var("RUNE_INSTANCE_HOLD_MS")).and_then(|v| v.parse().ok()).unwrap_or(0)
     });
     if ms > 0 {
         std::thread::sleep(Duration::from_millis(ms));
@@ -611,17 +569,7 @@ fn send(name: &[u16], within: Duration) -> Sent {
     let pipe = loop {
         // SAFETY: `name` is NUL-terminated; opens the pipe's client end, overlapped so the
         // answer can be waited for with a deadline.
-        let pipe = unsafe {
-            CreateFileW(
-                name.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                0,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
-                std::ptr::null_mut(),
-            )
-        };
+        let pipe = unsafe { CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, std::ptr::null_mut()) };
         if pipe != INVALID_HANDLE_VALUE {
             break pipe;
         }
@@ -702,9 +650,7 @@ fn io_result(
     stop: Option<HANDLE>,
     start: impl FnOnce(*mut OVERLAPPED) -> i32,
 ) -> Result<u32, u32> {
-    if let Some(until) = deadline
-        && crate::time::now() >= until
-    {
+    if let Some(until) = deadline && crate::time::now() >= until {
         return Err(WAIT_TIMEOUT);
     }
     // SAFETY: a manual-reset event, unnamed; closed once below.

@@ -1,7 +1,7 @@
 use rune::ScrollBars;
 
-use super::tests::{HOVER_RUNS, frames, hover_view, info, opacity, rect, view};
 use super::*;
+use super::tests::{HOVER_RUNS, frames, hover_view, info, opacity, rect, view};
 
 #[test]
 fn every_scroll_bar_setting_and_automatic_device_style_behave_as_specified() {
@@ -59,16 +59,14 @@ fn live_preference_and_pointing_device_changes_update_mounted_scroll_bars() {
     fn memo_view(rows: &usize, _: &mut rune::Cx<usize>) -> El {
         rune::memo("pane", *rows, || {
             let k = Kit::neutral(true);
-            col().size(200.0, 100.0).child(
-                k.scroll_bar(
-                    col()
-                        .key("memo-scroll")
-                        .w(200.0)
-                        .h(100.0)
-                        .scroll(rune::ScrollSpec { stick_bottom: false })
-                        .child(col().children((0..*rows).map(|i| el().key(format!("row{i}")).w_full().h(20.0)))),
-                ),
-            )
+            col().size(200.0, 100.0).child(k.scroll_bar(
+                col()
+                    .key("memo-scroll")
+                    .w(200.0)
+                    .h(100.0)
+                    .scroll(rune::ScrollSpec { stick_bottom: false })
+                    .child(col().children((0..*rows).map(|i| el().key(format!("row{i}")).w_full().h(20.0)))),
+            ))
         })
     }
     let mut rt = rune::Runtime::new(20usize, memo_view, (200.0, 100.0), rune::Env::new(true, 1.0));
@@ -270,7 +268,10 @@ fn a_pulse_is_due_at_its_hold_and_fade_summed_before_now() {
     assert_eq!(state.pulse_until(), 1.4000000000000001);
     // An instant content-size change at exactly 1.4 s lands inside it and renews it.
     let effects = follow(&mut state, 1.4, false, true, true);
-    assert!(effects.into_iter().any(|e| matches!(e, Effect::Opacity(Opacity::Pulse { .. }))), "the pulse renewed");
+    assert!(
+        effects.into_iter().any(|e| matches!(e, Effect::Opacity(Opacity::Pulse { .. }))),
+        "the pulse renewed"
+    );
     // Letting go after a hold at 0.3 s gives the same deadline.
     let mut held = BarState::Overlay { phase: Phase::Held, glide: Glide::Idle };
     step(&mut held, Event::LetGo { pressed: false, revealed: false, area_reveals: false, now: 0.3, hold });
@@ -309,11 +310,7 @@ fn area_reveals_post_scroll_hold_survives_idle_clock_gap() {
     rt.frame(1.0 / 60.0);
     rt.pointer_leave();
     frames(&mut rt, 12); // ~200 ms after leave
-    assert!(
-        opacity(&rt, "scroll-bar") > 0.99,
-        "area_reveals keeps post-scroll hold after 5 s clock/t skew: {}",
-        opacity(&rt, "scroll-bar")
-    );
+    assert!(opacity(&rt, "scroll-bar") > 0.99, "area_reveals keeps post-scroll hold after 5 s clock/t skew: {}", opacity(&rt, "scroll-bar"));
     frames(&mut rt, 90); // past 800 ms hold + fade
     assert_eq!(opacity(&rt, "scroll-bar"), 0.0, "then fades out cleanly");
 
@@ -367,11 +364,7 @@ fn scroll_only_thumb_hover_holds_after_idle_clock_gap() {
     rt.pointer_move(tr[0] + tr[2] / 2.0, tr[1] + tr[3] / 2.0);
     // Stay on the thumb for 1.5 s (past the 1.15 s pulse deadline): must stay held visible.
     frames(&mut rt, 90);
-    assert!(
-        opacity(&rt, "scroll-bar") > 0.99,
-        "scroll_only thumb hover stays visible after 5 s clock/t skew: {}",
-        opacity(&rt, "scroll-bar")
-    );
+    assert!(opacity(&rt, "scroll-bar") > 0.99, "scroll_only thumb hover stays visible after 5 s clock/t skew: {}", opacity(&rt, "scroll-bar"));
     // Leave thumb: hides cleanly.
     rt.pointer_move(100.0, 50.0);
     frames(&mut rt, 90);
@@ -443,10 +436,7 @@ fn scroll_view_bar_fades_in_and_out_on_the_css_ease_curve() {
     let shown = samples.iter().rev().find(|(t, o)| *t < scrolled && *o == 0.0).unwrap().0;
     check("fade in", shown, false);
     let held = samples.iter().rev().find(|(t, o)| *t > scrolled && *o == 1.0).unwrap().0;
-    assert!(
-        (held - (scrolled + 0.8)).abs() <= 0.002,
-        "held 800 ms after the scroll: until {held:.3} s, scrolled at {scrolled:.3} s"
-    );
+    assert!((held - (scrolled + 0.8)).abs() <= 0.002, "held 800 ms after the scroll: until {held:.3} s, scrolled at {scrolled:.3} s");
     check("fade out", held, true);
 }
 
@@ -470,9 +460,7 @@ fn scroll_view_bar_fade_rests_at_exactly_zero() {
         let o = opacity(&rt, "scroll-bar");
         fading |= o > 0.0 && o < 1.0 && last.is_some_and(|l: f32| o < l);
         last = Some(o);
-        if fading && !wants {
-            break;
-        }
+        if fading && !wants { break; }
     }
     assert!(fading, "the bar faded out");
     assert_eq!(last, Some(0.0), "the last frame drawn shows the bar at exactly 0");
@@ -484,12 +472,7 @@ fn always_visible_keeps_native_and_preset_bars_shown_when_overflowing_and_hidden
     const HOVER_C: Color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
 
     #[derive(Clone, Copy)]
-    enum Preset {
-        NativeAlways,
-        NativeDefault,
-        KitAlways,
-        MenuAlways,
-    }
+    enum Preset { NativeAlways, NativeDefault, KitAlways, MenuAlways }
 
     fn pane(s: &(usize, Preset), _: &mut rune::Cx<(usize, Preset)>) -> El {
         let k = Kit::neutral(true);
@@ -544,8 +527,7 @@ fn always_visible_keeps_native_and_preset_bars_shown_when_overflowing_and_hidden
     assert!(rect(&rt, "thumb")[3] > 0.0);
 
     // 2. Unchanged preset: native() without always_visible() still rests at opacity 0.0.
-    let mut default_native =
-        rune::Runtime::new((20, Preset::NativeDefault), pane, (200.0, 100.0), rune::Env::new(true, 1.0));
+    let mut default_native = rune::Runtime::new((20, Preset::NativeDefault), pane, (200.0, 100.0), rune::Env::new(true, 1.0));
     default_native.frame(0.0);
     assert_eq!(opacity(&default_native, "scroll-bar"), 0.0, "native() default unchanged");
 
@@ -577,13 +559,7 @@ fn track_and_track_hover_paint_trough_at_rest_and_on_hover_without_view_runs() {
     const TROUGH_HOVER: Color = Color { r: 0.4, g: 0.5, b: 0.6, a: 1.0 };
 
     #[derive(Clone, Copy)]
-    enum Mode {
-        Both,
-        RestOnly,
-        HoverOnly,
-        Neither,
-        KitSmooth,
-    }
+    enum Mode { Both, RestOnly, HoverOnly, Neither, KitSmooth }
 
     fn pane(mode: &Mode, _: &mut rune::Cx<Mode>) -> El {
         RUNS.set(RUNS.get() + 1);
@@ -594,12 +570,21 @@ fn track_and_track_hover_paint_trough_at_rest_and_on_hover_without_view_runs() {
                 .always_visible()
                 .track(TROUGH)
                 .track_hover(TROUGH_HOVER),
-            Mode::RestOnly => ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C).inside().always_visible().track(TROUGH),
-            Mode::HoverOnly => {
-                ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C).inside().always_visible().track_hover(TROUGH_HOVER)
-            }
-            Mode::Neither => ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C).inside().always_visible(),
-            Mode::KitSmooth => ScrollBarStyle::from_kit(&k).always_visible().track(TROUGH).track_hover(TROUGH_HOVER),
+            Mode::RestOnly => ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C)
+                .inside()
+                .always_visible()
+                .track(TROUGH),
+            Mode::HoverOnly => ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C)
+                .inside()
+                .always_visible()
+                .track_hover(TROUGH_HOVER),
+            Mode::Neither => ScrollBarStyle::native(THUMB_C, THUMB_HOVER_C)
+                .inside()
+                .always_visible(),
+            Mode::KitSmooth => ScrollBarStyle::from_kit(&k)
+                .always_visible()
+                .track(TROUGH)
+                .track_hover(TROUGH_HOVER),
         };
         col().size(200.0, 100.0).child(
             col()

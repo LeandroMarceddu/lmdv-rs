@@ -25,20 +25,14 @@ fn the_first_picture_starts_the_clock_of_a_playing_clip() {
     let target = rune_core::time::now();
     let mut phase = Phase::Buffering { at: 3.0, play: true, seeking: false };
     let clock = Anchor { at: target, pos: 3.5, rate: 2.0 };
-    assert_eq!(
-        effects(&mut phase, Event::Shown { pts: 3.0, target, lead: 0.5, rate: 2.0 }),
-        vec![Effect::Clock(Some(clock))]
-    );
+    assert_eq!(effects(&mut phase, Event::Shown { pts: 3.0, target, lead: 0.5, rate: 2.0 }), vec![Effect::Clock(Some(clock))]);
     assert_eq!(phase, Phase::Playing { clock });
 }
 
 #[test]
 fn the_first_picture_holds_on_a_paused_clip() {
     let mut phase = Phase::Buffering { at: 3.0, play: false, seeking: false };
-    assert_eq!(
-        effects(&mut phase, Event::Shown { pts: 3.02, target: rune_core::time::now(), lead: 0.0, rate: 1.0 }),
-        vec![]
-    );
+    assert_eq!(effects(&mut phase, Event::Shown { pts: 3.02, target: rune_core::time::now(), lead: 0.0, rate: 1.0 }), vec![]);
     assert_eq!(phase, Phase::Paused { at: 3.02 });
 }
 
@@ -52,10 +46,7 @@ fn a_pause_stops_the_clock_at_the_picture_on_screen() {
 #[test]
 fn a_seek_while_playing_stops_the_clock_and_plays_on_from_the_target() {
     let (mut phase, _) = playing(5.0);
-    assert_eq!(
-        effects(&mut phase, Event::Seek { to: 9.0, exact: true }),
-        vec![Effect::Clock(None), Effect::Seek { to: 9.0, exact: true }]
-    );
+    assert_eq!(effects(&mut phase, Event::Seek { to: 9.0, exact: true }), vec![Effect::Clock(None), Effect::Seek { to: 9.0, exact: true }]);
     assert_eq!(phase, Phase::Buffering { at: 9.0, play: true, seeking: true });
     assert!(phase.is_seeking());
 }
@@ -63,10 +54,7 @@ fn a_seek_while_playing_stops_the_clock_and_plays_on_from_the_target() {
 #[test]
 fn a_seek_while_paused_or_ended_waits_for_its_picture_paused() {
     for mut phase in [Phase::Paused { at: 5.0 }, Phase::Ended { at: 5.0 }] {
-        assert_eq!(
-            effects(&mut phase, Event::Seek { to: 9.0, exact: true }),
-            vec![Effect::Seek { to: 9.0, exact: true }]
-        );
+        assert_eq!(effects(&mut phase, Event::Seek { to: 9.0, exact: true }), vec![Effect::Seek { to: 9.0, exact: true }]);
         assert_eq!(phase, Phase::Buffering { at: 9.0, play: false, seeking: true });
         assert!(phase.is_seeking());
     }
@@ -134,10 +122,7 @@ fn seek_fast_propagates_exact_false_and_tracks_is_seeking_until_shown() {
     // Parked -> seek_fast -> Open -> Opened -> Shown.
     let mut phase = Phase::Idle { at: 1.0, seek: None };
     assert!(!phase.is_seeking());
-    assert_eq!(
-        effects(&mut phase, Event::Seek { to: 6.4, exact: false }),
-        vec![Effect::Seek { to: 6.4, exact: false }]
-    );
+    assert_eq!(effects(&mut phase, Event::Seek { to: 6.4, exact: false }), vec![Effect::Seek { to: 6.4, exact: false }]);
     assert_eq!(phase, Phase::Idle { at: 6.4, seek: Some(SeekMode::Keyframe) });
     assert!(phase.is_seeking());
     assert_eq!(effects(&mut phase, Event::Open { play: false }), vec![Effect::Open { at: 6.4, exact: false }]);
@@ -152,10 +137,7 @@ fn seek_fast_propagates_exact_false_and_tracks_is_seeking_until_shown() {
 
     // Playing -> seek_fast -> Play/Pause preserve seeking -> Shown clears it.
     let (mut phase, _) = playing(2.0);
-    assert_eq!(
-        effects(&mut phase, Event::Seek { to: 7.5, exact: false }),
-        vec![Effect::Clock(None), Effect::Seek { to: 7.5, exact: false }]
-    );
+    assert_eq!(effects(&mut phase, Event::Seek { to: 7.5, exact: false }), vec![Effect::Clock(None), Effect::Seek { to: 7.5, exact: false }]);
     assert_eq!(phase, Phase::Buffering { at: 7.5, play: true, seeking: true });
     assert_eq!(effects(&mut phase, Event::Pause { at: 7.5 }), vec![]);
     assert_eq!(phase, Phase::Buffering { at: 7.5, play: false, seeking: true });
@@ -163,10 +145,7 @@ fn seek_fast_propagates_exact_false_and_tracks_is_seeking_until_shown() {
     assert_eq!(effects(&mut phase, Event::Play { target: now, lead: 0.0, rate: 1.0 }), vec![]);
     assert_eq!(phase, Phase::Buffering { at: 7.5, play: true, seeking: true });
     assert!(phase.is_seeking());
-    assert_eq!(
-        effects(&mut phase, Event::Shown { pts: 6.0, target: now, lead: 0.0, rate: 1.0 }),
-        vec![Effect::Clock(Some(Anchor { at: now, pos: 6.0, rate: 1.0 }))]
-    );
+    assert_eq!(effects(&mut phase, Event::Shown { pts: 6.0, target: now, lead: 0.0, rate: 1.0 }), vec![Effect::Clock(Some(Anchor { at: now, pos: 6.0, rate: 1.0 }))]);
     assert!(!phase.is_seeking());
 }
 
@@ -195,10 +174,7 @@ fn step_always_pauses_and_issues_exact_seek_across_every_phase() {
     let now = rune_core::time::now();
     // Playing -> stops clock, pauses (play: false), exact seek, is_seeking == true.
     let (mut phase, _) = playing(2.0);
-    assert_eq!(
-        effects(&mut phase, Event::Step { to: 2.0 + 1.0 / 30.0 }),
-        vec![Effect::Clock(None), Effect::Seek { to: 2.0 + 1.0 / 30.0, exact: true }]
-    );
+    assert_eq!(effects(&mut phase, Event::Step { to: 2.0 + 1.0 / 30.0 }), vec![Effect::Clock(None), Effect::Seek { to: 2.0 + 1.0 / 30.0, exact: true }]);
     assert_eq!(phase, Phase::Buffering { at: 2.0 + 1.0 / 30.0, play: false, seeking: true });
     assert!(phase.is_seeking());
     assert_eq!(effects(&mut phase, Event::Shown { pts: 2.0 + 1.0 / 30.0, target: now, lead: 0.0, rate: 1.0 }), vec![]);

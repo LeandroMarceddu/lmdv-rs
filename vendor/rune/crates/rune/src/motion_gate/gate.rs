@@ -1,8 +1,8 @@
 //! Running an app's cells and reporting their findings against its allowlist.
 
+use super::check::{Finding, RULES, Recording, check, dump};
 #[cfg(not(target_arch = "wasm32"))]
 use super::check::sheet;
-use super::check::{Finding, RULES, Recording, check, dump};
 
 /// A finding that is the design: `(kind, element contains, cell contains, why)`, the first three
 /// matched as substrings ("" for any). Every row needs its reason.
@@ -76,13 +76,16 @@ pub fn run(cells: Vec<(String, Job)>, filter: &str) -> Vec<Cell> {
     let jobs: Vec<(usize, (String, Job))> = cells.into_iter().filter(|c| c.0.contains(filter)).enumerate().collect();
     let jobs = std::sync::Mutex::new(jobs);
     let out = std::sync::Mutex::new(Vec::new());
+    let one = |name: String, job: Job| {
+        let rec = job();
+        evidence(&name, &rec, rune_core::env::var("MOTION_GATE_OUT"));
+        let findings = check(&rec);
+        Cell { skipped: rec.frames < 10, frames: rec.frames, findings, name }
+    };
     #[cfg(target_arch = "wasm32")]
     {
         for (i, (name, job)) in jobs.into_inner().unwrap() {
-            let rec = job();
-            evidence(&name, &rec, rune_core::env::var("MOTION_GATE_OUT"));
-            let cell = Cell { skipped: rec.frames < 10, frames: rec.frames, findings: check(&rec), name };
-            out.lock().unwrap().push((i, cell));
+            out.lock().unwrap().push((i, one(name, job)));
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -92,15 +95,10 @@ pub fn run(cells: Vec<(String, Job)>, filter: &str) -> Vec<Cell> {
             for _ in 0..threads {
                 std::thread::Builder::new()
                     .stack_size(64 << 20)
-                    .spawn_scoped(scope, || {
-                        loop {
-                            let Some((i, (name, job))) = jobs.lock().unwrap().pop() else { break };
-                            let rec = job();
-                            evidence(&name, &rec, rune_core::env::var("MOTION_GATE_OUT"));
-                            let cell =
-                                Cell { skipped: rec.frames < 10, frames: rec.frames, findings: check(&rec), name };
-                            out.lock().unwrap().push((i, cell));
-                        }
+                    .spawn_scoped(scope, || loop {
+                        let Some((i, (name, job))) = jobs.lock().unwrap().pop() else { break };
+                        let cell = one(name, job);
+                        out.lock().unwrap().push((i, cell));
                     })
                     .unwrap();
             }
@@ -198,17 +196,12 @@ fn report_with(cells: &[Cell], rows: &[AllowRow], list_allowed: bool, whole: boo
         }
     }
     let ran = |r: &AllowRow| cells.iter().any(|c| !c.skipped && r.in_cell(&c.name));
-    let unused: Vec<&AllowRow> =
-        rows.iter().zip(&used).filter(|(r, n)| whole && **n == 0 && ran(r)).map(|(r, _)| r).collect();
+    let unused: Vec<&AllowRow> = rows.iter().zip(&used).filter(|(r, n)| whole && **n == 0 && ran(r)).map(|(r, _)| r).collect();
     for r in &unused {
         text += &format!("unused allow row (\"{}\", \"{}\", \"{}\"): {}\n", r.kind, r.element, r.cell, r.why);
     }
     let frames: usize = cells.iter().map(|c| c.frames).sum();
-    let summary = format!(
-        "motion gate: {} cells, {frames} frames, {failing} findings ({allowed_n} allowed, {} unused allow rows) in {secs:.1} s\n",
-        cells.len(),
-        unused.len()
-    );
+    let summary = format!("motion gate: {} cells, {frames} frames, {failing} findings ({allowed_n} allowed, {} unused allow rows) in {secs:.1} s\n", cells.len(), unused.len());
     failed_kinds.sort();
     failed_kinds.dedup();
     for r in RULES.iter().filter(|r| failed_kinds.contains(&r.kind)) {
@@ -229,16 +222,11 @@ pub fn gate_rows(cells: Vec<(String, Job)>, allow: &[AllowRow]) {
     let filter = rune_core::env::var("MOTION_GATE").unwrap_or_default();
     let started = crate::time::now();
     let cells = run(cells, &filter);
-    let r = report_with(
-        &cells,
-        allow,
-        std::env::var_os("MOTION_GATE_ALLOWED").is_some(),
-        filter.is_empty(),
-        started.elapsed().as_secs_f32(),
-    );
+    let r = report_with(&cells, allow, std::env::var_os("MOTION_GATE_ALLOWED").is_some(), filter.is_empty(), started.elapsed().as_secs_f32());
     if let Some(path) = rune_core::env::var("MOTION_GATE_OUT") {
         std::fs::write(path, &r.text).unwrap();
     }
     assert!(r.failing == 0, "{}", r.text);
     eprint!("{}", r.summary);
 }
+

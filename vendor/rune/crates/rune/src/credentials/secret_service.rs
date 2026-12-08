@@ -70,7 +70,11 @@ async fn unlock_with<O: SecretOps>(ops: &O, objects: &[String]) -> Result<(), Cr
     if prompt != "/" {
         unlocked.extend(ops.prompt_unlock(&prompt).await?);
     }
-    if objects.iter().all(|path| unlocked.contains(path)) { Ok(()) } else { Err(CredentialError::Denied) }
+    if objects.iter().all(|path| unlocked.contains(path)) {
+        Ok(())
+    } else {
+        Err(CredentialError::Denied)
+    }
 }
 
 /// The items stored for `service`: every one, unlocked (with the service's prompt), or with
@@ -113,7 +117,11 @@ async fn collection_with<O: SecretOps>(ops: &O) -> Result<String, CredentialErro
 /// Deletes the service's items, or with `keep_path`, every unlocked item for the service whose
 /// object path is not `keep_path` (a write's tidy-up, which removes duplicates in other
 /// collections even when they carry the same account, without prompting to unlock locked ones).
-async fn delete_with<O: SecretOps>(ops: &O, service: &str, keep_path: Option<&str>) -> Result<(), CredentialError> {
+async fn delete_with<O: SecretOps>(
+    ops: &O,
+    service: &str,
+    keep_path: Option<&str>,
+) -> Result<(), CredentialError> {
     for item in items_with(ops, service, keep_path.is_none()).await? {
         if keep_path == Some(item.as_str()) {
             continue;
@@ -182,7 +190,9 @@ mod dbus {
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
     use zbus::{Connection, Proxy};
 
-    use super::{SCHEMA, SecretOps, SecretPayload, delete_all_with, read_with, write_with};
+    use super::{
+        SCHEMA, SecretOps, SecretPayload, delete_all_with, read_with, write_with,
+    };
     use crate::credentials::{Credential, CredentialError};
     use crate::platform::portal::timeout;
 
@@ -247,8 +257,13 @@ mod dbus {
         }
 
         async fn close(self) {
-            if let Ok(session) =
-                Proxy::new(self.conn, DEST, self.path.as_str().to_owned(), "org.freedesktop.Secret.Session").await
+            if let Ok(session) = Proxy::new(
+                self.conn,
+                DEST,
+                self.path.as_str().to_owned(),
+                "org.freedesktop.Secret.Session",
+            )
+            .await
             {
                 let _ = timeout(RPC, session.call::<_, _, ()>("Close", &())).await;
             }
@@ -280,9 +295,7 @@ mod dbus {
             let Some(result) = self.prompt(prompt).await? else { return Ok(Vec::new()) };
             Vec::<OwnedObjectPath>::try_from(result)
                 .map(|paths| paths.into_iter().map(|p| p.to_string()).collect())
-                .map_err(|e| {
-                    CredentialError::Failed(format!("Secret Service unlock prompt returned unexpected result: {e}"))
-                })
+                .map_err(|e| CredentialError::Failed(format!("Secret Service unlock prompt returned unexpected result: {e}")))
         }
 
         async fn read_alias(&self, alias: &str) -> Result<String, CredentialError> {

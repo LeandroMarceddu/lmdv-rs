@@ -19,12 +19,9 @@ fn sh(y: f32) -> Shadow {
 
 fn card(on: &bool, _: &mut Cx<bool>) -> El {
     let shadow = sh(if *on { 12.0 } else { 2.0 });
-    col()
-        .w_full()
-        .h_full()
-        .items_start()
-        .padding(50.0)
-        .child(el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).box_shadow(shadow))
+    col().w_full().h_full().items_start().padding(50.0).child(
+        el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).box_shadow(shadow),
+    )
 }
 
 #[test]
@@ -51,11 +48,8 @@ fn a_shadow_only_step_reports_moving_until_it_lands() {
 fn a_rotation_only_step_reports_moving_until_it_lands() {
     fn view(on: &bool, _: &mut Cx<bool>) -> El {
         col().w_full().h_full().items_start().padding(50.0).child(
-            el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0)).rotate(if *on {
-                1.0
-            } else {
-                0.0
-            }),
+            el().key("a").size(100.0, 40.0).fill(Color::WHITE).motion(Spring::new(0.3, 0.0))
+                .rotate(if *on { 1.0 } else { 0.0 }),
         )
     }
     let mut rt = Runtime::new(false, view, (200.0, 200.0), Env::new(true, 1.0));
@@ -77,15 +71,14 @@ fn a_rotation_only_step_reports_moving_until_it_lands() {
 struct Hits(Vec<&'static str>);
 
 fn bar(_: &Hits, _: &mut Cx<Hits>) -> El {
-    col().w_full().h_full().items_start().padding(50.0).on_press(|s: &mut Hits| s.0.push("bg")).child(
-        // 100x20 about (100, 60), turned 45°.
-        el().key("bar")
-            .size(100.0, 20.0)
-            .fill(Color::WHITE)
-            .rotate(FRAC_PI_4)
-            .on_press(|s: &mut Hits| s.0.push("bar"))
-            .child(el().key("inner").size(10.0, 10.0)),
-    )
+    col().w_full().h_full().items_start().padding(50.0)
+        .on_press(|s: &mut Hits| s.0.push("bg"))
+        .child(
+            // 100x20 about (100, 60), turned 45°.
+            el().key("bar").size(100.0, 20.0).fill(Color::WHITE).rotate(FRAC_PI_4)
+                .on_press(|s: &mut Hits| s.0.push("bar"))
+                .child(el().key("inner").size(10.0, 10.0)),
+        )
 }
 
 fn key_at(rt: &Runtime<Hits>, x: f32, y: f32) -> Option<String> {
@@ -123,31 +116,19 @@ fn element_at_follows_the_turned_box_and_agrees_with_presses() {
 #[test]
 fn a_canvas_handler_picks_its_last_presented_children_before_rebuilding() {
     #[derive(Default)]
-    struct Canvas {
-        point: (f32, f32),
-        picked: Option<String>,
-        hide: bool,
-    }
+    struct Canvas { point: (f32, f32), picked: Option<String>, hide: bool }
     fn view(s: &Canvas, _: &mut Cx<Canvas>) -> El {
-        el().w_full()
-            .h_full()
-            .child(
-                col()
-                    .key("canvas")
-                    .w_full()
-                    .h_full()
-                    .items_start()
-                    .padding(50.0)
-                    .on_pointer_move_local(|s: &mut Canvas, p, _| s.point = (p.window_x, p.window_y))
-                    .on_press_tx(|s: &mut Canvas, tx| {
-                        s.hide = true;
-                        tx.element_at_in("canvas", s.point.0, s.point.1, |s: &mut Canvas, p, tx| {
-                            s.picked = p.and_then(|p| p.key().map(str::to_owned));
-                            tx.instant();
-                        });
-                    })
-                    .children((!s.hide).then(|| el().key("bar").size(100.0, 20.0).rotate(FRAC_PI_4))),
-            )
+        el().w_full().h_full()
+            .child(col().key("canvas").w_full().h_full().items_start().padding(50.0)
+                .on_pointer_move_local(|s: &mut Canvas, p, _| s.point = (p.window_x, p.window_y))
+                .on_press_tx(|s: &mut Canvas, tx| {
+                    s.hide = true;
+                    tx.element_at_in("canvas", s.point.0, s.point.1, |s: &mut Canvas, p, tx| {
+                        s.picked = p.and_then(|p| p.key().map(str::to_owned));
+                        tx.instant();
+                    });
+                })
+                .children((!s.hide).then(|| el().key("bar").size(100.0, 20.0).rotate(FRAC_PI_4))))
             // This paints last, but has no input handlers. Scoped picking ignores it.
             .child(el().key("overlay").w_full().h_full().absolute(0.0, 0.0))
     }
@@ -167,11 +148,10 @@ fn a_canvas_handler_picks_its_last_presented_children_before_rebuilding() {
 #[test]
 fn picking_uses_raise_cache_scale_origin_offset_and_ancestor_clip() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().w_full()
-            .h_full()
-            .child(col().key("clip").size(100.0, 100.0).items_start().clip_rounded(0.0).child(
-                el().key("raised").size(80.0, 40.0).scale(2.0).origin(0.0, 0.0).offset(20.0, 20.0).raise().cache(),
-            ))
+        el().w_full().h_full()
+            .child(col().key("clip").size(100.0, 100.0).items_start().clip_rounded(0.0)
+                .child(el().key("raised").size(80.0, 40.0).scale(2.0).origin(0.0, 0.0)
+                    .offset(20.0, 20.0).raise().cache()))
             .child(el().key("later").size(100.0, 100.0).absolute(0.0, 0.0))
             .child(el().key("hidden").w_full().h_full().opacity(0.0).absolute(0.0, 0.0))
     }
@@ -186,9 +166,7 @@ fn picking_uses_raise_cache_scale_origin_offset_and_ancestor_clip() {
 #[test]
 fn a_shadow_colour_only_step_settles() {
     fn view(on: &bool, _: &mut Cx<bool>) -> El {
-        el().key("a")
-            .size(40.0, 40.0)
-            .motion(Spring::new(0.3, 0.0))
+        el().key("a").size(40.0, 40.0).motion(Spring::new(0.3, 0.0))
             .box_shadow(Shadow { color: if *on { Color::WHITE } else { Color::BLACK }, ..sh(2.0) })
     }
     let mut rt = Runtime::new(false, view, (100.0, 100.0), Env::new(true, 1.0));
@@ -206,7 +184,8 @@ fn a_shadow_colour_only_step_settles() {
 fn an_icon_turn_only_step_settles() {
     fn view(on: &bool, _: &mut Cx<bool>) -> El {
         static DOT: rune::Icon = rune::Icon { name: "dot", view: 24.0, body: "<circle cx=\"12\" cy=\"12\" r=\"8\"/>" };
-        rune::icon(&DOT, 40.0).key("a").motion(Spring::new(0.3, 0.0)).icon_rotation(if *on { 1.0 } else { 0.0 })
+        rune::icon(&DOT, 40.0).key("a").motion(Spring::new(0.3, 0.0))
+            .icon_rotation(if *on { 1.0 } else { 0.0 })
     }
     let mut rt = Runtime::new(false, view, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -222,14 +201,9 @@ fn an_icon_turn_only_step_settles() {
 #[test]
 fn pose_and_element_moving_agree_for_loops_and_an_anchors_shadow() {
     fn view(on: &bool, _: &mut Cx<bool>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(el().key("anchor").size(40.0, 40.0).motion(Spring::new(0.3, 0.0)).box_shadow(sh(if *on {
-                12.0
-            } else {
-                2.0
-            })))
+        col().w_full().h_full()
+            .child(el().key("anchor").size(40.0, 40.0).motion(Spring::new(0.3, 0.0))
+                .box_shadow(sh(if *on { 12.0 } else { 2.0 })))
             .child(el().key("popup").size(20.0, 20.0).above("anchor", 0.0))
             .child(el().key("loop").size(20.0, 20.0).looping(rune::LoopSpec::rotation(1.0)))
     }
@@ -250,10 +224,7 @@ fn pose_and_element_moving_agree_for_loops_and_an_anchors_shadow() {
 fn a_turned_ancestor_clips_its_child_in_layer_coordinates() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().h_full().padding(50.0).items_start().child(
-            el().key("clip")
-                .size(100.0, 100.0)
-                .rotate(FRAC_PI_4)
-                .clip_rounded(0.0)
+            el().key("clip").size(100.0, 100.0).rotate(FRAC_PI_4).clip_rounded(0.0)
                 .child(el().key("child").size(200.0, 100.0).absolute(0.0, 0.0)),
         )
     }
@@ -269,21 +240,15 @@ fn a_turned_ancestor_clips_its_child_in_layer_coordinates() {
 fn sticky_and_anchored_elements_pick_in_paint_order_after_scrolling() {
     fn view(_: &Hits, _: &mut Cx<Hits>) -> El {
         col().w_full().h_full().child(
-            col().key("scroll").size(100.0, 100.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .w_full()
-                    .h(300.0)
-                    .child(
-                        el().key("header").w_full().h(30.0).sticky_top(0.0).on_press(|s: &mut Hits| s.0.push("header")),
-                    )
-                    .child(el().key("row").w_full().h(270.0).on_press(|s: &mut Hits| s.0.push("row")))
-                    .child(
-                        el().key("popup")
-                            .size(60.0, 20.0)
-                            .anchored("header", rune::Side::Bottom, rune::Align::Start, 0.0)
-                            .on_press(|s: &mut Hits| s.0.push("popup")),
-                    ),
-            ),
+            col().key("scroll").size(100.0, 100.0).scroll(rune::ScrollSpec { stick_bottom: false })
+                .child(col().w_full().h(300.0)
+                    .child(el().key("header").w_full().h(30.0).sticky_top(0.0)
+                        .on_press(|s: &mut Hits| s.0.push("header")))
+                    .child(el().key("row").w_full().h(270.0)
+                        .on_press(|s: &mut Hits| s.0.push("row")))
+                    .child(el().key("popup").size(60.0, 20.0)
+                        .anchored("header", rune::Side::Bottom, rune::Align::Start, 0.0)
+                        .on_press(|s: &mut Hits| s.0.push("popup")))),
         )
     }
     let mut rt = Runtime::new(Hits::default(), view, (200.0, 200.0), Env::new(true, 1.0));
@@ -303,23 +268,15 @@ fn sticky_and_anchored_elements_pick_in_paint_order_after_scrolling() {
 #[test]
 fn pick_transparent_finds_opacity_zero_elements_but_not_exiting_ones() {
     #[derive(Default)]
-    struct S {
-        plain: Option<String>,
-        with: Option<String>,
-        gone: bool,
-    }
+    struct S { plain: Option<String>, with: Option<String>, gone: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         el().w_full().h_full().child(
-            col()
-                .key("canvas")
-                .w_full()
-                .h_full()
-                .items_start()
+            col().key("canvas").w_full().h_full().items_start()
                 .child(el().key("clear").size(50.0, 50.0).opacity(0.0))
-                .child(el().key("parent").size(50.0, 50.0).opacity(0.0).child(el().key("kid").size(20.0, 20.0)))
-                .children((!s.gone).then(|| {
-                    el().key("leaver").size(50.0, 50.0).fill(Color::WHITE).transition(rune::Transition::opacity())
-                })),
+                .child(el().key("parent").size(50.0, 50.0).opacity(0.0)
+                    .child(el().key("kid").size(20.0, 20.0)))
+                .children((!s.gone).then(|| el().key("leaver").size(50.0, 50.0).fill(Color::WHITE)
+                    .transition(rune::Transition::opacity()))),
         )
     }
     let mut rt = Runtime::new(S::default(), view, (200.0, 200.0), Env::new(true, 1.0));
@@ -328,10 +285,7 @@ fn pick_transparent_finds_opacity_zero_elements_but_not_exiting_ones() {
     let key = |p: Option<rune::Picked>| p.and_then(|p| p.key().map(str::to_owned));
     // `clear` is at y 0..50, `parent` (and `kid`) at 50..100.
     assert_ne!(key(rt.element_at(10.0, 10.0)).as_deref(), Some("clear"));
-    assert_eq!(
-        key(rt.element_at_with(10.0, 10.0, rune::Pick::default())).as_deref(),
-        key(rt.element_at(10.0, 10.0)).as_deref()
-    );
+    assert_eq!(key(rt.element_at_with(10.0, 10.0, rune::Pick::default())).as_deref(), key(rt.element_at(10.0, 10.0)).as_deref());
     assert_eq!(key(rt.element_at_with(10.0, 10.0, on)).as_deref(), Some("clear"));
     assert_eq!(key(rt.element_at_in_with("canvas", 10.0, 10.0, on)).as_deref(), Some("clear"));
     assert_ne!(key(rt.element_at_in("canvas", 10.0, 10.0)).as_deref(), Some("clear"));
@@ -352,10 +306,7 @@ fn pick_transparent_finds_opacity_zero_elements_but_not_exiting_ones() {
         let _ = s;
         tx.element_at_in_with("canvas", 10.0, 10.0, on, f);
     }
-    rt.update(|s, tx| {
-        read(s, false, tx);
-        read(s, true, tx);
-    });
+    rt.update(|s, tx| { read(s, false, tx); read(s, true, tx); });
     rt.frame(0.0);
     assert_ne!(rt.state.plain.as_deref(), Some("clear"));
     assert_eq!(rt.state.with.as_deref(), Some("clear"));
@@ -371,26 +322,15 @@ fn pick_transparent_finds_opacity_zero_elements_but_not_exiting_ones() {
 #[test]
 fn pick_interactive_skips_passive_layers_and_matches_presses() {
     #[derive(Default)]
-    struct S {
-        pressed: bool,
-    }
+    struct S { pressed: bool }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .size(300.0, 200.0)
-            .child(
-                col().key("rows").child(
-                    el().key("row-1")
-                        .size(300.0, 30.0)
-                        .on_press(|s: &mut S| s.pressed = true)
-                        .child(el().key("row-label").size(120.0, 20.0)),
-                ),
-            )
-            .child(
-                col()
-                    .key("layer")
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .child(el().key("bar").w(6.0).h_full()),
-            )
+        col().size(300.0, 200.0)
+            .child(col().key("rows")
+                .child(el().key("row-1").size(300.0, 30.0)
+                    .on_press(|s: &mut S| s.pressed = true)
+                    .child(el().key("row-label").size(120.0, 20.0))))
+            .child(col().key("layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .child(el().key("bar").w(6.0).h_full()))
     }
     let mut rt = Runtime::new(S::default(), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -434,22 +374,17 @@ fn pick_drop_targets_and_combined_paint_order() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         el().size(300.0, 200.0)
             // Left half: drop zone painted below an interactive button.
-            .child(
-                el().key("zone-under")
-                    .absolute(10.0, 10.0)
-                    .size(120.0, 80.0)
-                    .on_drop_files(|_: &mut (), _, _| {})
-                    .child(
-                        el().key("inner-drop")
-                            .absolute(10.0, 10.0)
-                            .size(40.0, 30.0)
-                            .on_drop_files(|_: &mut (), _, _| {}),
-                    ),
-            )
-            .child(el().key("btn-over").absolute(60.0, 20.0).size(60.0, 40.0).on_press(|_: &mut ()| {}))
+            .child(el().key("zone-under").absolute(10.0, 10.0).size(120.0, 80.0)
+                .on_drop_files(|_: &mut (), _, _| {})
+                .child(el().key("inner-drop").absolute(10.0, 10.0).size(40.0, 30.0)
+                    .on_drop_files(|_: &mut (), _, _| {})))
+            .child(el().key("btn-over").absolute(60.0, 20.0).size(60.0, 40.0)
+                .on_press(|_: &mut ()| {}))
             // Right half: interactive button painted below a drop zone.
-            .child(el().key("btn-under").absolute(160.0, 10.0).size(120.0, 80.0).on_press(|_: &mut ()| {}))
-            .child(el().key("zone-over").absolute(180.0, 20.0).size(80.0, 40.0).on_drop_files(|_: &mut (), _, _| {}))
+            .child(el().key("btn-under").absolute(160.0, 10.0).size(120.0, 80.0)
+                .on_press(|_: &mut ()| {}))
+            .child(el().key("zone-over").absolute(180.0, 20.0).size(80.0, 40.0)
+                .on_drop_files(|_: &mut (), _, _| {}))
             // Passive full-size overlay over everything.
             .child(el().key("passive-cover").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
     }
@@ -492,38 +427,20 @@ fn pick_drop_targets_and_combined_paint_order() {
 #[test]
 fn pick_filters_respect_inert_modal_exiting_opacity_and_edges() {
     #[derive(Default)]
-    struct S {
-        modal_open: bool,
-        gone: bool,
-    }
+    struct S { modal_open: bool, gone: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         el().size(300.0, 200.0)
-            .child(
-                col()
-                    .key("inert-group")
-                    .absolute(0.0, 0.0)
-                    .size(100.0, 60.0)
-                    .inert()
-                    .child(el().key("inert-btn").size(50.0, 30.0).on_press(|_: &mut S| {}))
-                    .child(el().key("inert-drop").size(50.0, 30.0).on_drop_files(|_: &mut S, _, _| {})),
-            )
+            .child(col().key("inert-group").absolute(0.0, 0.0).size(100.0, 60.0).inert()
+                .child(el().key("inert-btn").size(50.0, 30.0).on_press(|_: &mut S| {}))
+                .child(el().key("inert-drop").size(50.0, 30.0).on_drop_files(|_: &mut S, _, _| {})))
             .child(el().key("live-btn").absolute(110.0, 10.0).size(60.0, 40.0).on_press(|_: &mut S| {}))
             .child(el().key("live-drop").absolute(180.0, 10.0).size(60.0, 40.0).on_drop_files(|_: &mut S, _, _| {}))
             .child(el().key("clear-btn").absolute(10.0, 80.0).size(60.0, 40.0).opacity(0.0).on_press(|_: &mut S| {}))
             .child(el().key("zero-btn").absolute(100.0, 80.0).size(0.0, 0.0).on_press(|_: &mut S| {}))
-            .children((!s.gone).then(|| {
-                el().key("leaving-btn")
-                    .absolute(120.0, 80.0)
-                    .size(60.0, 40.0)
-                    .fill(Color::WHITE)
-                    .transition(rune::Transition::opacity())
-                    .on_press(|_: &mut S| {})
-            }))
+            .children((!s.gone).then(|| el().key("leaving-btn").absolute(120.0, 80.0).size(60.0, 40.0)
+                .fill(Color::WHITE).transition(rune::Transition::opacity()).on_press(|_: &mut S| {})))
             .children(s.modal_open.then(|| {
-                el().key("dialog")
-                    .absolute(80.0, 130.0)
-                    .size(140.0, 50.0)
-                    .modal_trap()
+                el().key("dialog").absolute(80.0, 130.0).size(140.0, 50.0).modal_trap()
                     .child(el().key("modal-btn").size(60.0, 40.0).on_press(|_: &mut S| {}))
             }))
     }
@@ -559,10 +476,7 @@ fn pick_filters_respect_inert_modal_exiting_opacity_and_edges() {
     // Opening a modal blocks background interactive and drop targets, while modal controls match.
     assert_eq!(rt.element_at_with(130.0, 25.0, inter).unwrap().key(), Some("live-btn"));
     assert_eq!(rt.element_at_with(200.0, 25.0, drops).unwrap().key(), Some("live-drop"));
-    rt.update(|s, tx| {
-        s.modal_open = true;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.modal_open = true; tx.instant(); });
     rt.frame(0.0);
     assert_eq!(rt.element_at(130.0, 25.0).unwrap().key(), Some("live-btn"));
     assert_eq!(rt.element_at_with(130.0, 25.0, inter), None);
@@ -580,47 +494,29 @@ fn picked_rect_and_local_match_pointer_events_under_scroll_scale_and_rotate() {
     fn view(_: &S, _: &mut Cx<S>) -> El {
         el().size(400.0, 300.0)
             // Scrolled list at (10, 10)
-            .child(
-                col()
-                    .key("scroller")
-                    .absolute(10.0, 10.0)
-                    .size(140.0, 80.0)
-                    .scroll(rune::ScrollSpec { stick_bottom: false })
-                    .child(
-                        col().w_full().h(240.0).child(el().key("pad-top").w_full().h(60.0)).child(
-                            el().key("scroll-row")
-                                .w_full()
-                                .h(40.0)
-                                .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y]))
-                                .on_press_tx(|_: &mut S, tx| {
-                                    tx.element_at_in_with(
-                                        "scroller",
-                                        45.0,
-                                        55.0,
-                                        rune::Pick::new().interactive(true),
-                                        |s: &mut S, p, _| s.tx_picked = p,
-                                    );
-                                }),
-                        ),
-                    ),
-            )
+            .child(col().key("scroller").absolute(10.0, 10.0).size(140.0, 80.0)
+                .scroll(rune::ScrollSpec { stick_bottom: false })
+                .child(col().w_full().h(240.0)
+                    .child(el().key("pad-top").w_full().h(60.0))
+                    .child(el().key("scroll-row").w_full().h(40.0)
+                        .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y]))
+                        .on_press_tx(|_: &mut S, tx| {
+                            tx.element_at_in_with(
+                                "scroller",
+                                45.0,
+                                55.0,
+                                rune::Pick::new().interactive(true),
+                                |s: &mut S, p, _| s.tx_picked = p,
+                            );
+                        }))))
             // Scaled box at (180, 20), layout 80x40 scaled 2x about origin (0, 0) -> drawn [180, 20, 160, 80]
-            .child(
-                el().key("scaled")
-                    .absolute(180.0, 20.0)
-                    .size(80.0, 40.0)
-                    .scale(2.0)
-                    .origin(0.0, 0.0)
-                    .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y])),
-            )
+            .child(el().key("scaled").absolute(180.0, 20.0).size(80.0, 40.0)
+                .scale(2.0).origin(0.0, 0.0)
+                .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y])))
             // Rotated box at (100, 160), layout 100x20 rotated 90 deg CW about center (150, 170)
-            .child(
-                el().key("turned")
-                    .absolute(100.0, 160.0)
-                    .size(100.0, 20.0)
-                    .rotate(std::f32::consts::FRAC_PI_2)
-                    .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y])),
-            )
+            .child(el().key("turned").absolute(100.0, 160.0).size(100.0, 20.0)
+                .rotate(std::f32::consts::FRAC_PI_2)
+                .on_pointer_move_local(|s: &mut S, p, _| s.last_local = Some([p.x, p.y])))
             // Passive cover over everything
             .child(el().key("cover").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
     }
@@ -635,8 +531,9 @@ fn picked_rect_and_local_match_pointer_events_under_scroll_scale_and_rotate() {
         rt.frame(0.0);
 
         let inter = rune::Pick::new().interactive(true);
-        let elem_rect =
-            |rt: &Runtime<S>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect;
+        let elem_rect = |rt: &Runtime<S>, k: &str| {
+            rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap().rect
+        };
 
         // 1. Scrolled row: scroller at y=10, pad-top=60, scrolled by 30 => row drawn at y=40..80.
         let p = rt.element_at_with(45.0, 55.0, inter).unwrap();
@@ -675,11 +572,8 @@ fn picked_rect_and_local_match_pointer_events_under_scroll_scale_and_rotate() {
         let pt = rt.element_at_with(150.0, 200.0, inter).unwrap();
         assert_eq!(pt.key(), Some("turned"));
         assert_eq!(pt.rect(), elem_rect(&rt, "turned"));
-        assert!(
-            (pt.local()[0] - 80.0).abs() < 1e-2 && (pt.local()[1] - 10.0).abs() < 1e-2,
-            "scale={scale}: rotated local={:?}",
-            pt.local()
-        );
+        assert!((pt.local()[0] - 80.0).abs() < 1e-2 && (pt.local()[1] - 10.0).abs() < 1e-2,
+            "scale={scale}: rotated local={:?}", pt.local());
         rt.state.last_local = None;
         rt.pointer_move(150.0, 200.0);
         rt.frame(0.0);
@@ -687,3 +581,281 @@ fn picked_rect_and_local_match_pointer_events_under_scroll_scale_and_rotate() {
         assert!((ev[0] - pt.local()[0]).abs() < 1e-3 && (ev[1] - pt.local()[1]).abs() < 1e-3);
     }
 }
+
+#[test]
+fn elements_at_returns_stack_topmost_first_with_scope_clips_visibility_and_raise() {
+    #[derive(Default)]
+    struct S {
+        show_leaving: bool,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        col().key("root").size(300.0, 200.0)
+            .child(
+                col().key("board").size(200.0, 120.0)
+                    .child(el().key("raised").raise().pin(Some(10.0), Some(10.0), None, None).size(60.0, 60.0))
+                    .child(el().key("slot").pin(Some(10.0), Some(10.0), None, None).size(60.0, 60.0))
+                    .child(el().key("clear").opacity(0.0).pin(Some(10.0), Some(10.0), None, None).size(60.0, 60.0))
+                    .child(el().key("card").pin(Some(10.0), Some(10.0), None, None).size(60.0, 60.0))
+                    .child(
+                        col().key("clipper").clip_rounded(0.0).pin(Some(100.0), Some(10.0), None, None).size(40.0, 40.0)
+                            .child(el().key("clipped-child").size(80.0, 40.0)),
+                    )
+                    .children(s.show_leaving.then(|| {
+                        el().key("leaving")
+                            .transition(rune::Transition::opacity())
+                            .pin(Some(10.0), Some(10.0), None, None)
+                            .size(60.0, 60.0)
+                    })),
+            )
+            .child(el().key("overlay").pin(Some(0.0), Some(0.0), None, None).size(300.0, 200.0))
+    }
+
+    let keys = |v: Vec<rune::Picked>| -> Vec<String> {
+        v.into_iter().filter_map(|p| p.key().map(str::to_owned)).collect()
+    };
+
+    let mut rt = Runtime::new(S { show_leaving: true }, view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Full stack at (30, 30): raised paints above unraised elements, overlay sits above board.
+    let all = rt.elements_at(30.0, 30.0);
+    assert_eq!(all.first(), rt.element_at(30.0, 30.0).as_ref());
+    assert_eq!(keys(all), ["raised", "overlay", "leaving", "card", "slot", "board", "root"]);
+
+    // Scoped to board: overlay and root are excluded, missing scope returns empty.
+    let in_board = rt.elements_at_in("board", 30.0, 30.0);
+    assert_eq!(in_board.first(), rt.element_at_in("board", 30.0, 30.0).as_ref());
+    let slot = in_board.iter().find(|p| p.key() == Some("slot")).unwrap();
+    assert_eq!(slot.rect(), [10.0, 10.0, 60.0, 60.0]);
+    assert_eq!(slot.local(), [20.0, 20.0]);
+    assert_eq!(keys(in_board), ["raised", "leaving", "card", "slot", "board"]);
+    assert!(rt.elements_at_in("absent", 30.0, 30.0).is_empty());
+
+    // Pick::transparent includes opacity-0 layer in its paint position.
+    let with_clear = rt.elements_at_in_with("board", 30.0, 30.0, rune::Pick::new().transparent(true));
+    assert_eq!(with_clear.first(), rt.element_at_in_with("board", 30.0, 30.0, rune::Pick::new().transparent(true)).as_ref());
+    assert_eq!(keys(with_clear), ["raised", "leaving", "card", "clear", "slot", "board"]);
+
+    // Clipped child is included inside clipper (120, 25), excluded outside clipper (160, 25).
+    assert_eq!(keys(rt.elements_at_in("board", 120.0, 25.0)), ["clipped-child", "clipper", "board"]);
+    assert_eq!(keys(rt.elements_at_in("board", 160.0, 25.0)), ["board"]);
+
+    // Exiting element is skipped even with transparent(true).
+    rt.update(|s, _| s.show_leaving = false);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(keys(rt.elements_at_in("board", 30.0, 30.0)), ["raised", "card", "slot", "board"]);
+    assert_eq!(
+        keys(rt.elements_at_in_with("board", 30.0, 30.0, rune::Pick::new().transparent(true))),
+        ["raised", "card", "clear", "slot", "board"]
+    );
+
+    // Non-finite and out-of-bounds coordinates return empty.
+    assert!(rt.elements_at(f32::NAN, 10.0).is_empty());
+    assert!(rt.elements_at(10.0, f32::INFINITY).is_empty());
+    assert!(rt.elements_at(500.0, 500.0).is_empty());
+}
+
+#[test]
+fn elements_at_with_interactive_and_drop_targets_preserves_order_and_dedups() {
+    #[derive(Default)]
+    struct S {
+        modal: bool,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        col().key("root").size(300.0, 200.0)
+            .child(
+                col().key("board").size(200.0, 120.0)
+                    // 1. Bottom interactive button
+                    .child(el().key("btn-bottom").pin(Some(10.0), Some(10.0), None, None).size(80.0, 80.0).on_press(|_: &mut S| {}))
+                    // 2. Drop-only zone
+                    .child(el().key("drop-mid").pin(Some(10.0), Some(10.0), None, None).size(80.0, 80.0).on_drop_files(|_: &mut S, _, _| {}))
+                    // 3. Both interactive and drop target (must appear once, not twice)
+                    .child(
+                        el().key("both-layer")
+                            .pin(Some(10.0), Some(10.0), None, None)
+                            .size(80.0, 80.0)
+                            .on_press(|_: &mut S| {})
+                            .on_drop_files(|_: &mut S, _, _| {}),
+                    )
+                    // 4. Top interactive button
+                    .child(el().key("btn-top").pin(Some(10.0), Some(10.0), None, None).size(80.0, 80.0).on_press(|_: &mut S| {}))
+                    // 5. Passive cover on top of all of them
+                    .child(el().key("passive").pin(Some(10.0), Some(10.0), None, None).size(80.0, 80.0))
+                    // Inert interactive button
+                    .child(
+                        col().inert().pin(Some(120.0), Some(10.0), None, None).size(50.0, 50.0)
+                            .child(el().key("inert-btn").size(50.0, 50.0).on_press(|_: &mut S| {})),
+                    ),
+            )
+            .children(s.modal.then(|| {
+                col().key("modal").modal_trap()
+                    .pin(Some(0.0), Some(130.0), None, None).size(100.0, 40.0)
+                    .child(el().key("modal-btn").size(100.0, 40.0).on_press(|_: &mut S| {}))
+            }))
+    }
+
+    let keys = |v: Vec<rune::Picked>| -> Vec<String> {
+        v.into_iter().filter_map(|p| p.key().map(str::to_owned)).collect()
+    };
+
+    let inter = rune::Pick::new().interactive(true);
+    let drops = rune::Pick::new().drop_targets(true);
+    let both = rune::Pick::new().interactive(true).drop_targets(true);
+
+    let mut rt = Runtime::new(S::default(), view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Interactive only skips passive cover and drop-only layer.
+    let hi = rt.elements_at_with(40.0, 40.0, inter);
+    assert_eq!(hi.first(), rt.element_at_with(40.0, 40.0, inter).as_ref());
+    assert_eq!(keys(hi), ["btn-top", "both-layer", "btn-bottom"]);
+
+    // Drop targets only skips passive cover and press-only layers.
+    let hd = rt.elements_at_with(40.0, 40.0, drops);
+    assert_eq!(hd.first(), rt.element_at_with(40.0, 40.0, drops).as_ref());
+    assert_eq!(keys(hd), ["both-layer", "drop-mid"]);
+
+    // Both merges hits and drop_hits in exact reverse paint order without duplicating both-layer.
+    let hb = rt.elements_at_with(40.0, 40.0, both);
+    assert_eq!(hb.first(), rt.element_at_with(40.0, 40.0, both).as_ref());
+    assert_eq!(keys(hb), ["btn-top", "both-layer", "drop-mid", "btn-bottom"]);
+
+    // Scoped with filter matches.
+    assert_eq!(keys(rt.elements_at_in_with("board", 40.0, 40.0, both)), ["btn-top", "both-layer", "drop-mid", "btn-bottom"]);
+    assert!(rt.elements_at_in_with("missing", 40.0, 40.0, both).is_empty());
+
+    // Inert subtree skipped by interactive filter, still visible to default pick.
+    assert!(rt.elements_at_with(140.0, 30.0, inter).is_empty());
+    assert!(keys(rt.elements_at(140.0, 30.0)).contains(&"inert-btn".to_owned()));
+
+    // Active modal blocks background interactive/drop picks, leaves modal interactive pickable.
+    rt.update(|s, tx| { s.modal = true; tx.instant(); });
+    rt.frame(0.0);
+    assert!(rt.elements_at_with(40.0, 40.0, both).is_empty());
+    assert_eq!(keys(rt.elements_at_with(40.0, 150.0, inter)), ["modal-btn", "modal"]);
+}
+
+#[test]
+fn tx_elements_at_typed_and_any_find_targets_under_dragged_card() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Clone, Debug, PartialEq)]
+    struct SlotId(u32);
+
+    #[derive(Default)]
+    struct S {
+        drag_offset: [f32; 2],
+        typed_under: Vec<String>,
+        typed_slots: Vec<u32>,
+        log: Vec<&'static str>,
+        nested_seen: usize,
+        any_under: Rc<RefCell<Vec<String>>>,
+        any_with_under: Rc<RefCell<Vec<String>>>,
+        any_all: Rc<RefCell<Vec<String>>>,
+        any_all_with: Rc<RefCell<Vec<String>>>,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let sink_in = s.any_under.clone();
+        let sink_in_with = s.any_with_under.clone();
+        let sink_all = s.any_all.clone();
+        let sink_all_with = s.any_all_with.clone();
+
+        col().key("root").size(300.0, 200.0)
+            .child(
+                col().key("board").size(240.0, 140.0)
+                    .child(el().key("slot-1").data(SlotId(1)).pin(Some(10.0), Some(10.0), None, None).size(80.0, 60.0).on_drop_files(|_: &mut S, _, _| {}))
+                    .child(el().key("slot-2").data(SlotId(2)).pin(Some(110.0), Some(10.0), None, None).size(80.0, 60.0).on_drop_files(|_: &mut S, _, _| {}))
+                    .child(
+                        el().key("card")
+                            .pin(Some(10.0), Some(10.0), None, None)
+                            .offset(s.drag_offset[0], s.drag_offset[1])
+                            .size(80.0, 60.0)
+                            .on_drag(move |s: &mut S, d, tx| {
+                                s.drag_offset = [d.dx, d.dy];
+                                if d.phase == rune::Phase::Move {
+                                    let [wx, wy] = d.window_point();
+                                    tx.element_at_in("board", wx, wy, |s: &mut S, _, _| {
+                                        s.log.push("single");
+                                    });
+                                    tx.elements_at_in("board", wx, wy, move |s: &mut S, stack, tx| {
+                                        s.log.push("stack");
+                                        s.typed_under = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+                                        s.typed_slots = stack.iter().filter_map(|p| p.data::<SlotId>().map(|id| id.0)).collect();
+                                        // Nested query waits until the next frame.
+                                        tx.elements_at(wx, wy, |s: &mut S, nested, _| {
+                                            s.nested_seen = nested.len();
+                                        });
+                                    });
+                                    let sink_in = sink_in.clone();
+                                    tx.elements_at_in_any("board", wx, wy, move |stack, _| {
+                                        *sink_in.borrow_mut() = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+                                    });
+                                    let sink_in_with = sink_in_with.clone();
+                                    tx.elements_at_in_with_any("board", wx, wy, rune::Pick::new().drop_targets(true), move |stack, _| {
+                                        *sink_in_with.borrow_mut() = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+                                    });
+                                    let sink_all = sink_all.clone();
+                                    tx.elements_at_any(wx, wy, move |stack, _| {
+                                        *sink_all.borrow_mut() = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+                                    });
+                                    let sink_all_with = sink_all_with.clone();
+                                    tx.elements_at_with_any(wx, wy, rune::Pick::new().drop_targets(true), move |stack, _| {
+                                        *sink_all_with.borrow_mut() = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+                                    });
+                                }
+                            }),
+                    ),
+            )
+            .child(el().key("hud").pin(Some(0.0), Some(0.0), None, None).size(300.0, 200.0))
+    }
+
+    let mut rt = Runtime::new(S::default(), view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    // Drag card from slot-1 (50, 40) over slot-2 (150, 40):
+    // Move once to place the card over slot-2, drain its deferred nested read, then move again
+    // so the presented frame has card over slot-2 and no stale pending read exists.
+    rt.pointer_down(50.0, 40.0);
+    rt.frame(0.0);
+    rt.pointer_move(150.0, 40.0);
+    rt.frame(0.0);
+    rt.frame(0.0);
+    rt.state.log.clear();
+    rt.state.nested_seen = 0;
+    rt.pointer_move(152.0, 40.0);
+    rt.frame(0.0);
+
+    // Card is topmost inside board, slot-2 is directly beneath it, board is below that.
+    assert_eq!(rt.state.typed_under, ["card", "slot-2", "board"]);
+    assert_eq!(rt.state.typed_slots, [2]);
+    assert_eq!(rt.state.log, ["single", "stack"], "FIFO order with element_at");
+    assert_eq!(*rt.state.any_under.borrow(), ["card", "slot-2", "board"]);
+    assert_eq!(*rt.state.any_with_under.borrow(), ["slot-2"]);
+    assert_eq!(*rt.state.any_all.borrow(), ["hud", "card", "slot-2", "board", "root"]);
+    assert_eq!(*rt.state.any_all_with.borrow(), ["slot-2"]);
+    assert_eq!(rt.state.nested_seen, 0, "nested query waits until next frame");
+
+    // Next frame drains the nested query.
+    rt.frame(0.0);
+    assert!(rt.state.nested_seen >= 5);
+
+    // Also verify Tx::elements_at_with and Tx::elements_at_in_with with typed state.
+    rt.pointer_up(152.0, 40.0);
+    rt.frame(0.0);
+    rt.update(|_, tx| {
+        tx.elements_at_with(152.0, 40.0, rune::Pick::new().drop_targets(true), |s: &mut S, stack, _| {
+            s.typed_under = stack.iter().filter_map(|p| p.key().map(str::to_owned)).collect();
+        });
+        tx.elements_at_in_with("board", 152.0, 40.0, rune::Pick::new().interactive(true), |s: &mut S, stack, _| {
+            s.typed_slots = vec![stack.len() as u32];
+        });
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.typed_under, ["slot-2"]);
+    assert_eq!(rt.state.typed_slots, [1]);
+}
+

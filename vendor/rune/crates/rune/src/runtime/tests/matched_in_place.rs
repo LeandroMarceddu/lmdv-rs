@@ -93,7 +93,11 @@ fn seg_view(s: &SegApp, _: &mut Cx<SegApp>) -> El {
         .child(seg)
         .child(el().key("tail").size(400.0, if s.scroll { 300.0 } else { 20.0 }));
     if s.scroll {
-        host = col().key("scroll").size(400.0, 160.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(host);
+        host = col()
+            .key("scroll")
+            .size(400.0, 160.0)
+            .scroll(crate::ScrollSpec { stick_bottom: false })
+            .child(host);
     }
     root = root.child(host);
     root
@@ -111,8 +115,7 @@ fn approx_color(inst: &crate::render::Instance, c: Color) -> bool {
 #[test]
 fn matched_in_place_paints_before_following_siblings_while_interpolating_and_default_still_lifts() {
     // 1. In-place flight: pill emits BEFORE sibling label glyphs while flying and interpolates smoothly.
-    let mut rt =
-        Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let start = rt.presented("pill-0").unwrap().0;
     assert!((start[0] - 0.0).abs() < 0.5 && (start[2] - 100.0).abs() < 0.5, "start={start:?}");
@@ -124,12 +127,10 @@ fn matched_in_place_paints_before_following_siblings_while_interpolating_and_def
     let mid = rt.presented("pill-2").unwrap().0;
     assert!(mid[0] > 70.0 && mid[0] < 130.0, "mid-flight pill x should interpolate smoothly: {mid:?}");
 
-    let pill_idx = rt
-        .instances
-        .iter()
-        .position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
+    let pill_idx = rt.instances.iter().position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
         .expect("flying pill rect emitted");
-    let first_glyph_idx = rt.instances.iter().position(|q| q.params[1] == KIND_GLYPH).expect("label glyphs emitted");
+    let first_glyph_idx = rt.instances.iter().position(|q| q.params[1] == KIND_GLYPH)
+        .expect("label glyphs emitted");
     assert!(
         pill_idx < first_glyph_idx,
         "matched_in_place pill ({pill_idx}) must emit before following sibling label glyphs ({first_glyph_idx})"
@@ -144,20 +145,16 @@ fn matched_in_place_paints_before_following_siblings_while_interpolating_and_def
     assert!((end[0] - 200.0).abs() < 0.5 && (end[2] - 100.0).abs() < 0.5, "end={end:?}");
 
     // 2. Default El::matched (without matched_in_place) still lifts above following sibling labels.
-    let mut rt_lifted =
-        Runtime::new(SegApp { in_place: false, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt_lifted = Runtime::new(SegApp { in_place: false, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
     rt_lifted.frame(0.0);
     rt_lifted.update(|s, _| s.active = 2);
     rt_lifted.frame(0.0);
     rt_lifted.frame(0.12);
     assert!(!rt_lifted.motion.flying.is_empty());
-    let lifted_pill_idx = rt_lifted
-        .instances
-        .iter()
-        .position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
+    let lifted_pill_idx = rt_lifted.instances.iter().position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
         .expect("lifted pill rect emitted");
-    let last_glyph_idx =
-        rt_lifted.instances.iter().rposition(|q| q.params[1] == KIND_GLYPH).expect("label glyphs emitted");
+    let last_glyph_idx = rt_lifted.instances.iter().rposition(|q| q.params[1] == KIND_GLYPH)
+        .expect("label glyphs emitted");
     assert!(
         lifted_pill_idx > last_glyph_idx,
         "default El::matched pill ({lifted_pill_idx}) must still lift after label glyphs ({last_glyph_idx})"
@@ -181,10 +178,7 @@ fn matched_in_place_keeps_ancestor_opacity_layer_and_rounded_clip_open() {
 
     let layer_start = rt.instances.iter().position(|q| q.params[1] == KIND_LAYER).expect("ancestor layer opened");
     let layer_end = rt.instances.iter().position(|q| q.params[1] == KIND_LAYER_END).expect("ancestor layer closed");
-    let pill_idx = rt
-        .instances
-        .iter()
-        .position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
+    let pill_idx = rt.instances.iter().position(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
         .expect("flying pill rect emitted");
     let glyph_idx = rt.instances.iter().position(|q| q.params[1] == KIND_GLYPH).expect("glyph emitted");
     assert!(
@@ -204,10 +198,7 @@ fn matched_in_place_keeps_ancestor_opacity_layer_and_rounded_clip_open() {
     rt_clip.frame(0.0);
     rt_clip.frame(0.10);
     assert!(!rt_clip.motion.flying.is_empty());
-    let pill_inst = rt_clip
-        .instances
-        .iter()
-        .find(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
+    let pill_inst = rt_clip.instances.iter().find(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
         .expect("flying pill rect emitted");
     // Rounded clip corners are packed into fade[3] (round_clip_corners).
     assert_ne!(pill_inst.fade[3], 0, "in-place flight must retain ancestor clip_rounded mask");
@@ -217,7 +208,12 @@ fn matched_in_place_keeps_ancestor_opacity_layer_and_rounded_clip_open() {
 fn matched_in_place_retargets_smoothly_under_zoom_and_keeps_hit_order_and_paint_keep() {
     // Zoomed & panned ancestor + mid-flight retarget + hit test under following sibling + PaintKeep after landing.
     let mut rt = Runtime::new(
-        SegApp { in_place: true, zoom: Live::new(1.5), pan: Live::new([10.0, 5.0]), ..Default::default() },
+        SegApp {
+            in_place: true,
+            zoom: Live::new(1.5),
+            pan: Live::new([10.0, 5.0]),
+            ..Default::default()
+        },
         seg_view,
         (400.0, 300.0),
         Env::new(true, 1.0),
@@ -272,8 +268,7 @@ fn matched_in_place_retargets_smoothly_under_zoom_and_keeps_hit_order_and_paint_
 #[test]
 fn matched_in_place_respects_reduced_motion_and_exiting_parent() {
     // 1. Reduced motion: no flight starts.
-    let mut rt =
-        Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.set_system_reduced_motion(true);
     rt.frame(0.0);
     rt.update(|s, _| s.active = 2);
@@ -281,8 +276,7 @@ fn matched_in_place_respects_reduced_motion_and_exiting_parent() {
     assert!(rt.motion.flying.is_empty(), "reduced motion must not start a matched flight");
 
     // 2. Removing the parent mid-flight lets the in-place flight fade cleanly with its parent and prune.
-    let mut rt =
-        Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(SegApp { in_place: true, ..Default::default() }, seg_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|s, _| s.active = 2);
     rt.frame(0.0);
@@ -323,24 +317,14 @@ fn matched_in_place_respects_ancestor_scroll_viewport_clip_and_offset() {
     let mid = rt.presented("pill-2").unwrap().0;
     assert!(mid[0] > start[0] + 50.0 && mid[0] < slot2[0] - 50.0, "interpolates horizontally inside scroll: {mid:?}");
     assert!((mid[1] - start[1]).abs() < 0.5, "stays at scrolled y while flying: {mid:?} vs {start:?}");
-    let pill_inst = rt
-        .instances
-        .iter()
-        .find(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
+    let pill_inst = rt.instances.iter().find(|q| q.params[1] == KIND_RECT && approx_color(q, PILL_COLOR))
         .expect("flying pill rect emitted");
-    assert!(
-        pill_inst.clip[3] <= 160.5,
-        "in-place flight stays clipped to 160 pt scroll viewport: {:?}",
-        pill_inst.clip
-    );
+    assert!(pill_inst.clip[3] <= 160.5, "in-place flight stays clipped to 160 pt scroll viewport: {:?}", pill_inst.clip);
 
     for _ in 0..30 {
         rt.frame(1.0 / 60.0);
     }
     assert!(rt.motion.flying.is_empty());
     let end = rt.presented("pill-2").unwrap().0;
-    assert!(
-        (end[0] - slot2[0]).abs() < 0.5 && (end[1] - slot2[1]).abs() < 0.5,
-        "lands at scrolled slot: {end:?} vs {slot2:?}"
-    );
+    assert!((end[0] - slot2[0]).abs() < 0.5 && (end[1] - slot2[1]).abs() < 0.5, "lands at scrolled slot: {end:?} vs {slot2:?}");
 }

@@ -8,12 +8,7 @@ struct Doc {
 }
 
 fn view(s: &Doc, _: &mut Cx<Doc>) -> El {
-    col().w_full().children(
-        s.paras
-            .iter()
-            .enumerate()
-            .map(|(i, p)| crate::text(p.clone()).wrap().w_full().reveal(0.3).key(format!("p{i}"))),
-    )
+    col().w_full().children(s.paras.iter().enumerate().map(|(i, p)| crate::text(p.clone()).wrap().w_full().reveal(0.3).key(format!("p{i}"))))
 }
 
 fn words(n: usize) -> String {

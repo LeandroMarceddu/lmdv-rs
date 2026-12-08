@@ -1,4 +1,4 @@
-//! `RUNE_LOOP_CHECK=2` (Windows): a loop-only frame's picture against the whole frame's. After a
+//! `RUNE_LOOP_CHECK=2` (desktop): a loop-only frame's picture against the whole frame's. After a
 //! loop-only frame redraws its rectangles into the kept texture (`draw_armed`), the same instances
 //! are drawn whole into a scratch texture in the same encoder and both are copied out; the next
 //! frame of any kind (`damage_drawn`, once the encoding frame was submitted), or the next loop-only
@@ -19,9 +19,7 @@ use super::*;
 static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `RUNE_LOOP_CHECK=2` is set and a check found a differing picture: the process's exit code is 3.
-pub(crate) fn failed() -> bool {
-    on() && FAILED.load(std::sync::atomic::Ordering::Relaxed)
-}
+pub(crate) fn failed() -> bool { on() && FAILED.load(std::sync::atomic::Ordering::Relaxed) }
 
 /// frame-profile, `RUNE_LOOP_CHECK_SPOIL=1`: loop-only frames skip their redraw (`draw_armed`).
 #[cfg(feature = "frame-profile")]
@@ -52,12 +50,7 @@ pub(super) struct Check {
 }
 
 impl Check {
-    fn new(
-        device: &wgpu::Device,
-        size: (u32, u32),
-        format: wgpu::TextureFormat,
-        view_format: wgpu::TextureFormat,
-    ) -> Check {
+    fn new(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat, view_format: wgpu::TextureFormat) -> Check {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("loop pixel check"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -68,8 +61,7 @@ impl Check {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[view_format],
         });
-        let view =
-            texture.create_view(&wgpu::TextureViewDescriptor { format: Some(view_format), ..Default::default() });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(view_format), ..Default::default() });
         let kept = rune_staging::Readback::new(device, "loop pixel check: kept", size.0, size.1, 4);
         let whole = rune_staging::Readback::new(device, "loop pixel check: whole", size.0, size.1, 4);
         Check { device: device.clone(), size, format, texture, view, kept, whole, pending: None, checks: 0, differ: 0 }
@@ -82,9 +74,7 @@ impl Check {
         let (a, b) = (self.kept.buffer().slice(..), self.whole.buffer().slice(..));
         a.map_async(wgpu::MapMode::Read, |_| {});
         b.map_async(wgpu::MapMode::Read, |_| {});
-        if rune_gpu::health::poll(&device, wgpu::PollType::wait_indefinitely()).is_err() {
-            return;
-        }
+        if rune_gpu::health::poll(&device, wgpu::PollType::wait_indefinitely()).is_err() { return; }
         let row = self.kept.padded_row();
         let row_bytes = self.kept.row_bytes();
         let (mut any, mut far, mut bounds) = (0u64, 0u64, [u32::MAX, u32::MAX, 0, 0]);
@@ -97,14 +87,10 @@ impl Check {
             for y in 0..self.size.1 {
                 let at = (y * row) as usize;
                 let (kr, wr) = (&ka[at..at + row_bytes], &wb[at..at + row_bytes]);
-                if kr == wr {
-                    continue;
-                }
+                if kr == wr { continue; }
                 for x in 0..self.size.0 as usize {
                     let (p, q) = (&kr[x * 4..x * 4 + 4], &wr[x * 4..x * 4 + 4]);
-                    if p == q {
-                        continue;
-                    }
+                    if p == q { continue; }
                     any += 1;
                     if p.iter().zip(q).any(|(u, v)| u.abs_diff(*v) > 2) {
                         far += 1;
@@ -120,17 +106,10 @@ impl Check {
         if any > 0 {
             self.differ += 1;
             FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
-            eprintln!(
-                "rune: loop pixel check: {any} pixels differ from the whole frame, {far} by more than 2/255{}; the frame's rectangles {rects:?}",
-                if far > 0 { format!(" within {bounds:?}") } else { String::new() }
-            );
+            eprintln!("rune: loop pixel check: {any} pixels differ from the whole frame, {far} by more than 2/255{}; the frame's rectangles {rects:?}",
+                if far > 0 { format!(" within {bounds:?}") } else { String::new() });
         }
-        if self.checks % 240 == 0 {
-            eprintln!(
-                "rune: loop pixel check: {} loop-only frames compared with whole frames, {} differ",
-                self.checks, self.differ
-            );
-        }
+        if self.checks.is_multiple_of(240) { eprintln!("rune: loop pixel check: {} loop-only frames compared with whole frames, {} differ", self.checks, self.differ); }
     }
 }
 
@@ -140,21 +119,14 @@ impl Check {
     pub(super) fn frame_ended(&mut self) {
         let Some((_, age)) = self.pending.as_mut() else { return };
         *age += 1;
-        if *age >= 2 {
-            self.resolve();
-        }
+        if *age >= 2 { self.resolve(); }
     }
 }
 
 impl Drop for Check {
     fn drop(&mut self) {
         self.resolve();
-        if self.checks > 0 {
-            eprintln!(
-                "rune: loop pixel check: {} loop-only frames compared with whole frames, {} differ (at the end)",
-                self.checks, self.differ
-            );
-        }
+        if self.checks > 0 { eprintln!("rune: loop pixel check: {} loop-only frames compared with whole frames, {} differ (at the end)", self.checks, self.differ); }
     }
 }
 
@@ -162,30 +134,41 @@ impl Renderer {
     /// `arm_loop`'s part: compares the last loop-only frame's pictures, and has a scratch target
     /// for this frame's.
     pub(super) fn pixel_check_arm(&self, device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) {
-        let mut d = self.damage.lock().unwrap();
-        if let Some(c) = d.pixel.as_mut() {
+        // Resolving waits on the GPU and `Check::new` creates textures: never hold the damage lock.
+        let mut pixel = self.lock_damage().pixel.take();
+        if let Some(c) = pixel.as_mut() {
             c.resolve();
         }
-        if d.pixel.as_ref().is_none_or(|c| c.size != size || c.format != format) {
-            d.pixel = Some(Check::new(device, size, format, self.format));
+        if pixel.as_ref().is_none_or(|c| c.size != size || c.format != format) {
+            drop(pixel);
+            pixel = Some(Check::new(device, size, format, self.format));
         }
-        d.looped = true;
+        let stale = {
+            let mut d = self.lock_damage();
+            d.looped = true;
+            if d.pixel.as_ref().is_none_or(|c| c.size != size || c.format != format) {
+                d.pixel.replace(pixel.expect("fresh or matching Check"))
+            } else {
+                pixel
+            }
+        };
+        drop(stale);
     }
 
     /// `draw_armed`'s part, after a loop-only frame redrew `kept`: the whole frame into the scratch
     /// target, and both copied out for the next `pixel_check_arm`.
-    pub(super) fn pixel_check_encode(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        c: &mut Check,
-        kept: &wgpu::Texture,
-        clear: [f32; 4],
-        rects: &[[u32; 4]],
-    ) {
-        if (kept.width(), kept.height()) != c.size {
-            return;
+    /// `hook`: an opted-in compositor's (`Compositor::partial_frames`), whose effect slots the
+    /// whole frame paints as its partial one did.
+    pub(super) fn pixel_check_encode(&self, encoder: &mut wgpu::CommandEncoder, c: &mut Check, kept: &wgpu::Texture, clear: [f32; 4], rects: &[[u32; 4]], hook: Option<&mut EffectBackdropHook<'_>>) {
+        if (kept.width(), kept.height()) != c.size { return; }
+        match hook {
+            Some(hook) => {
+                self.encode_layers_with_backdrop(encoder, hook);
+                let clear = wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 };
+                self.draw_target_range_with(encoder, &c.view, self.format, wgpu::LoadOp::Clear(clear), 0..self.count, hook);
+            }
+            None => self.draw_timed(encoder, &c.view, clear, None),
         }
-        self.draw_timed(encoder, &c.view, clear, None);
         c.kept.copy_from(encoder, kept);
         c.whole.copy_from(encoder, &c.texture);
         c.pending = Some((rects.to_vec(), 0));

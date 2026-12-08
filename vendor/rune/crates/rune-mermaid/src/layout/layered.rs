@@ -25,6 +25,9 @@ pub struct Graph {
     pub clusters: Vec<GCluster>,
     /// Each node's name, which a build of a diagram streaming in knows it by (empty: by index).
     pub ids: Vec<String>,
+    /// Whether the layout's cross-rank axis is vertical on screen (`LR`/`RL`), where single ports
+    /// stay centred instead of sliding across the node face.
+    pub across: bool,
 }
 
 pub struct GEdge {
@@ -183,6 +186,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
             rank[v] = succ[v].iter().map(|&i| rank[ends(i).1] - span(i)).min().unwrap_or(rank[v]);
         }
     }
+    lift_into_clusters(g, &chains, &live, &ends, &pred, &topo, &span, &mut rank);
     if let Some(m) = held {
         for &v in &topo {
             let floor = rank[v].max(m.rank.get(v).copied().unwrap_or(0));
@@ -202,14 +206,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
         return None;
     }
     let mut nodes: Vec<LNode> = (0..n)
-        .map(|v| LNode {
-            kind: Kind::Real(v),
-            rank: rank[v],
-            size: g.sizes[v],
-            cluster: g.node_cluster[v],
-            preds: Vec::new(),
-            succs: Vec::new(),
-        })
+        .map(|v| LNode { kind: Kind::Real(v), rank: rank[v], size: g.sizes[v], cluster: g.node_cluster[v], preds: Vec::new(), succs: Vec::new() })
         .collect();
     let mut edge_chain: Vec<Vec<usize>> = vec![Vec::new(); g.edges.len()];
     for &i in &live {
@@ -331,11 +328,9 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
     let mut y = vec![0.0f32; ranks];
     let mut at = 0.0;
     for r in 0..ranks {
-        let opening: f32 =
-            (0..g.clusters.len()).filter(|&c| first[c] == r).map(|c| sp.cluster + g.clusters[c].lead[1]).sum();
+        let opening: f32 = (0..g.clusters.len()).filter(|&c| first[c] == r).map(|c| sp.cluster + g.clusters[c].lead[1]).sum();
         if r > 0 {
-            let closing = (0..g.clusters.len()).filter(|&c| last[c] == r - 1 && first[c] != usize::MAX).count() as f32
-                * sp.cluster;
+            let closing = (0..g.clusters.len()).filter(|&c| last[c] == r - 1 && first[c] != usize::MAX).count() as f32 * sp.cluster;
             at += heights[r - 1] / 2.0 + sp.rank / 2.0 + closing;
         }
         at += opening;
@@ -351,8 +346,9 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
     // twice as far along the ranks as across them, so it leaves nodes and subgraph borders
     // steeply instead of squeezed.
     let drawn = |v: usize| matches!(nodes[v].kind, Kind::Real(_) | Kind::Dummy(_, true));
-    // How far a port can slide toward the other end: a node's ports spread across its middle.
-    let slide = |v: usize| if matches!(nodes[v].kind, Kind::Real(_)) { nodes[v].size[0] / 4.0 } else { 0.0 };
+    // How far a port can slide toward the other end: across top/bottom faces in vertical layouts,
+    // none on left/right faces where single ports stay vertically centred.
+    let slide = |v: usize| if !g.across && matches!(nodes[v].kind, Kind::Real(_)) { nodes[v].size[0] / 4.0 } else { 0.0 };
     let base = y.clone();
     let mut grown = 0.0;
     for r in 1..ranks {
@@ -398,8 +394,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
             }
             let lead = g.clusters[c].lead;
             let min_span = g.clusters[c].min_span;
-            let mut padded =
-                [b[0] - sp.cluster - lead[0], b[1] - sp.cluster - lead[1], b[2] + sp.cluster, b[3] + sp.cluster];
+            let mut padded = [b[0] - sp.cluster - lead[0], b[1] - sp.cluster - lead[1], b[2] + sp.cluster, b[3] + sp.cluster];
             for axis in [0, 1] {
                 let cur = padded[axis + 2] - padded[axis];
                 if cur < min_span[axis] {
@@ -535,8 +530,7 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
             }
             for (layer, sep) in layers.iter().zip(&seps) {
                 let want: Vec<f32> = layer.iter().map(|&v| x[v]).collect();
-                let placed =
-                    isotonic_above(want, vec![1.0; layer.len()], sep, layer.iter().map(|&v| floor(v).copied()));
+                let placed = isotonic_above(want, vec![1.0; layer.len()], sep, layer.iter().map(|&v| floor(v).copied()));
                 for (&v, p) in layer.iter().zip(placed) {
                     x[v] = p;
                 }
@@ -582,13 +576,52 @@ fn place(g: &Graph, sp: &Spacing, held: Option<&Memo>) -> Option<(Placed, Memo)>
         .iter()
         .map(|b| if b[0] <= b[2] { [b[0] - lo[0], b[1] - lo[1], b[2] - lo[0], b[3] - lo[1]] } else { [0.0; 4] })
         .collect();
-    let memo = Memo {
-        rank,
-        along: (0..n).map(|v| Some(x[v] - lo[0])).collect(),
-        depth: y.iter().map(|d| d - lo[1]).collect(),
-        ..Memo::default()
-    };
+    let memo = Memo { rank, along: (0..n).map(|v| Some(x[v] - lo[0])).collect(), depth: y.iter().map(|d| d - lo[1]).collect(), ..Memo::default() };
     Some((Placed { centers, paths, labels, clusters }, memo))
+}
+
+/// A subgraph starts where it's entered: a member nothing leads into ranks with the first member
+/// an edge from outside reaches, not ahead of it, so a subgraph downstream of another sits after
+/// it in its own band of ranks instead of straddling it (and the subgraphs shoved apart across
+/// layers leave a void). Whatever follows a lifted node moves on with it.
+#[allow(clippy::too_many_arguments, reason = "the ranking step's working state")]
+fn lift_into_clusters(
+    g: &Graph,
+    chains: &[Vec<usize>],
+    live: &[usize],
+    ends: &dyn Fn(usize) -> (usize, usize),
+    pred: &[Vec<usize>],
+    topo: &[usize],
+    span: &dyn Fn(usize) -> usize,
+    rank: &mut [usize],
+) {
+    if g.clusters.is_empty() {
+        return;
+    }
+    let chain_of = |c: Option<usize>| c.map_or(&[][..], |c| chains[c].as_slice());
+    let mut entry = vec![usize::MAX; g.clusters.len()];
+    for &i in live {
+        let (a, b) = ends(i);
+        let from = chain_of(g.node_cluster[a]);
+        for &c in chain_of(g.node_cluster[b]).iter().filter(|c| !from.contains(c)) {
+            entry[c] = entry[c].min(rank[b]);
+        }
+    }
+    let mut lifted = false;
+    for v in (0..rank.len()).filter(|&v| pred[v].is_empty()) {
+        let lo = chain_of(g.node_cluster[v]).iter().map(|&c| entry[c]).filter(|&e| e != usize::MAX).max();
+        if let Some(lo) = lo.filter(|&lo| lo > rank[v]) {
+            rank[v] = lo;
+            lifted = true;
+        }
+    }
+    if lifted {
+        for &v in topo {
+            for &i in &pred[v] {
+                rank[v] = rank[v].max(rank[ends(i).0] + span(i));
+            }
+        }
+    }
 }
 
 /// How hard a node streaming in holds its place along its rank against its neighbours' pull
@@ -597,12 +630,7 @@ const HOLD: f32 = 1000.0;
 
 /// [`isotonic`], with places some nodes never go below: those that end up below theirs are
 /// pinned there, the rest solved again around them.
-fn isotonic_above(
-    mut want: Vec<f32>,
-    mut w: Vec<f32>,
-    sep: &[f32],
-    floors: impl Iterator<Item = Option<f32>>,
-) -> Vec<f32> {
+fn isotonic_above(mut want: Vec<f32>, mut w: Vec<f32>, sep: &[f32], floors: impl Iterator<Item = Option<f32>>) -> Vec<f32> {
     // A floor also lifts the floors after it by the room between them.
     let (mut gap, mut lift) = (0.0, f32::MIN);
     let floors: Vec<Option<f32>> = floors

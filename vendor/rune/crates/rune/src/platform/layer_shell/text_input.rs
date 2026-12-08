@@ -20,12 +20,12 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         let ev = match event {
-            zwp_text_input_v3::Event::Enter { surface } => {
-                Event::Enter { ours: state.surface.as_ref() == Some(&surface) }
-            }
-            zwp_text_input_v3::Event::Leave { surface } => {
-                Event::Leave { ours: state.surface.as_ref() == Some(&surface) }
-            }
+            zwp_text_input_v3::Event::Enter { surface } => Event::Enter {
+                ours: state.surface.as_ref() == Some(&surface),
+            },
+            zwp_text_input_v3::Event::Leave { surface } => Event::Leave {
+                ours: state.surface.as_ref() == Some(&surface),
+            },
             zwp_text_input_v3::Event::PreeditString { text, cursor_begin, cursor_end } => {
                 Event::Preedit { text, cursor_begin, cursor_end }
             }
@@ -41,7 +41,14 @@ fn apply_wire(ti: &ZwpTextInputV3, effect: &Effect) -> bool {
     match effect {
         Effect::Enable => ti.enable(),
         Effect::Disable => ti.disable(),
-        Effect::SetContentTypeNormal => ti.set_content_type(ContentHint::None, ContentPurpose::Normal),
+        Effect::SetContentType(purpose) => {
+            let (hint, purpose) = match purpose {
+                crate::ImePurpose::Normal => (ContentHint::None, ContentPurpose::Normal),
+                crate::ImePurpose::Password => (ContentHint::SensitiveData, ContentPurpose::Password),
+                crate::ImePurpose::Terminal => (ContentHint::None, ContentPurpose::Terminal),
+            };
+            ti.set_content_type(hint, purpose);
+        }
         Effect::SetCursorRectangle(rect) => ti.set_cursor_rectangle(rect.x, rect.y, rect.width, rect.height),
         Effect::Commit => ti.commit(),
         Effect::Ime(_) | Effect::ResetCompose => return false,
@@ -52,9 +59,7 @@ fn apply_wire(ti: &ZwpTextInputV3, effect: &Effect) -> bool {
 impl State {
     pub(super) fn step_text_input(&mut self, event: Event) {
         for effect in text_input::step(&mut self.text_input_state, event) {
-            if let Some(ti) = &self.text_input
-                && apply_wire(ti, &effect)
-            {
+            if let Some(ti) = &self.text_input && apply_wire(ti, &effect) {
                 continue;
             }
             match effect {
@@ -62,7 +67,7 @@ impl State {
                 Effect::ResetCompose => self.reset_compose(),
                 Effect::Enable
                 | Effect::Disable
-                | Effect::SetContentTypeNormal
+                | Effect::SetContentType(_)
                 | Effect::SetCursorRectangle(_)
                 | Effect::Commit => {}
             }
@@ -79,9 +84,7 @@ impl State {
         let mut sent = false;
         let mut out_ime = None;
         for effect in text_input::step(&mut self.text_input_state, Event::Sync(step)) {
-            if let Some(ti) = &self.text_input
-                && apply_wire(ti, &effect)
-            {
+            if let Some(ti) = &self.text_input && apply_wire(ti, &effect) {
                 sent = true;
                 continue;
             }
@@ -90,7 +93,7 @@ impl State {
                 Effect::ResetCompose => self.reset_compose(),
                 Effect::Enable
                 | Effect::Disable
-                | Effect::SetContentTypeNormal
+                | Effect::SetContentType(_)
                 | Effect::SetCursorRectangle(_)
                 | Effect::Commit => {}
             }
@@ -103,9 +106,7 @@ impl State {
     pub(super) fn drain_text_input(&mut self) -> bool {
         let mut sent = false;
         for effect in text_input::step(&mut self.text_input_state, Event::Drain) {
-            if let Some(ti) = &self.text_input
-                && apply_wire(ti, &effect)
-            {
+            if let Some(ti) = &self.text_input && apply_wire(ti, &effect) {
                 sent = true;
             }
         }

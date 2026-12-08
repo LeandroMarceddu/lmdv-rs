@@ -3,12 +3,12 @@
 use std::sync::OnceLock;
 
 use fixed_decimal::{Decimal, FloatPrecision, SignedRoundingMode, UnsignedRoundingMode};
-use icu_decimal::DecimalFormatter;
 use icu_decimal::options::DecimalFormatterOptions;
+use icu_decimal::DecimalFormatter;
 use icu_list::ListFormatter;
 use icu_list::options::{ListFormatterOptions, ListLength};
 use icu_locale::Locale;
-use icu_plurals::PluralRules;
+use icu_plurals::{PluralOperands, PluralRules};
 use writeable::Writeable;
 
 /// A CLDR plural category, in the order the generated plural tables use.
@@ -61,6 +61,7 @@ pub(crate) struct Formats {
     plurals: OnceLock<Option<PluralRules>>,
     decimal: OnceLock<Option<DecimalFormatter>>,
     list: OnceLock<Option<ListFormatter>>,
+    list_or: OnceLock<Option<ListFormatter>>,
 }
 
 impl Formats {
@@ -70,20 +71,39 @@ impl Formats {
             plurals: OnceLock::new(),
             decimal: OnceLock::new(),
             list: OnceLock::new(),
+            list_or: OnceLock::new(),
         }
     }
 
     pub(crate) fn root() -> Self {
-        Self { locale: Locale::UNKNOWN, plurals: OnceLock::new(), decimal: OnceLock::new(), list: OnceLock::new() }
+        Self {
+            locale: Locale::UNKNOWN,
+            plurals: OnceLock::new(),
+            decimal: OnceLock::new(),
+            list: OnceLock::new(),
+            list_or: OnceLock::new(),
+        }
     }
 
     pub(crate) fn plural(&self, count: u64) -> PluralCategory {
+        self.plural_operands(count)
+    }
+
+    pub(crate) fn plural_i64(&self, count: i64) -> PluralCategory {
+        self.plural_operands(count.unsigned_abs())
+    }
+
+    pub(crate) fn plural_decimal(&self, count: &Decimal) -> PluralCategory {
+        self.plural_operands(count)
+    }
+
+    fn plural_operands(&self, operands: impl Into<PluralOperands>) -> PluralCategory {
         let rules = self.plurals.get_or_init(|| {
             PluralRules::try_new_cardinal((&self.locale).into())
                 .or_else(|_| PluralRules::try_new_cardinal(Locale::UNKNOWN.into()))
                 .ok()
         });
-        rules.as_ref().map_or(PluralCategory::Other, |rules| PluralCategory::from_icu(rules.category_for(count)))
+        rules.as_ref().map_or(PluralCategory::Other, |rules| PluralCategory::from_icu(rules.category_for(operands)))
     }
 
     /// `n` with the locale's digits and grouping, as `Intl.NumberFormat(locale)` shows an integer.
@@ -116,6 +136,24 @@ impl Formats {
         }
     }
 
+    /// The items joined as the locale's long disjunction (`a, b, or c`, `a, b oder c`).
+    pub(crate) fn list_or<'a>(&self, items: impl Iterator<Item = &'a str> + Clone) -> String {
+        let formatter = self.list_or.get_or_init(|| {
+            let options = ListFormatterOptions::default().with_length(ListLength::Wide);
+            ListFormatter::try_new_or((&self.locale).into(), options)
+                .or_else(|_| ListFormatter::try_new_or(Locale::UNKNOWN.into(), options))
+                .ok()
+        });
+        match formatter {
+            Some(formatter) => formatter.format(items).write_to_string().into_owned(),
+            None => items.collect::<Vec<_>>().join(", "),
+        }
+    }
+
+    pub(crate) fn format_decimal(&self, value: &Decimal) -> String {
+        self.format(value)
+    }
+
     fn format(&self, value: &Decimal) -> String {
         let formatter = self.decimal.get_or_init(|| {
             DecimalFormatter::try_new((&self.locale).into(), DecimalFormatterOptions::default())
@@ -128,3 +166,73 @@ impl Formats {
         }
     }
 }
+
+/// CLDR plural selection, number formatting, and list formatting for one BCP 47 locale tag,
+/// usable without a generated [`Catalog`](crate::Catalog).
+///
+/// Each underlying ICU4X formatter is built on first use. An empty or invalid tag falls back to
+/// the CLDR root locale (`und`).
+pub struct LocaleFormats(Formats);
+
+impl core::fmt::Debug for LocaleFormats {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LocaleFormats").field("locale", &self.0.locale).finish()
+    }
+}
+
+impl LocaleFormats {
+    /// Formatters for the BCP 47 locale tag `tag`, falling back to the root locale (`und`) if
+    /// `tag` is empty or invalid.
+    pub fn new(tag: &str) -> Self {
+        Self(Formats::new(tag))
+    }
+
+    /// The CLDR cardinal plural category for `count` in this locale.
+    pub fn plural(&self, count: u64) -> PluralCategory {
+        self.0.plural(count)
+    }
+
+    /// The CLDR cardinal plural category for signed integer `count` in this locale (uses
+    /// `count.unsigned_abs()`, so negative values including `i64::MIN` never overflow).
+    pub fn plural_i64(&self, count: i64) -> PluralCategory {
+        self.0.plural_i64(count)
+    }
+
+    /// The CLDR cardinal plural category for `count` in this locale, preserving visible fractional
+    /// digits and trailing zeros (CLDR `v`/`w`/`f`/`t` operands, so `1.0` differs from `1` where
+    /// the locale's plural rules distinguish them).
+    pub fn plural_decimal(&self, count: &Decimal) -> PluralCategory {
+        self.0.plural_decimal(count)
+    }
+
+    /// `n` with this locale's digits and grouping (`1,234`, `1.234`, `१,२३४`).
+    pub fn integer(&self, n: i64) -> String {
+        self.0.integer(n)
+    }
+
+    /// `n` rounded half away from zero to at most `max_fraction` fraction digits in this locale,
+    /// with trailing fractional zeros dropped (`1.5`, `1,5`).
+    pub fn decimal(&self, n: f64, max_fraction: u8) -> String {
+        self.0.decimal_to(n, max_fraction)
+    }
+
+    /// `value` formatted with this locale's digits, grouping, and decimal separator, keeping its
+    /// exact scale and trailing fractional zeros.
+    pub fn format_decimal(&self, value: &Decimal) -> String {
+        self.0.format_decimal(value)
+    }
+
+    /// `items` joined as this locale's long conjunction list (`a, b, and c`, `a, b und c`).
+    pub fn list<S: AsRef<str>>(&self, items: &[S]) -> String {
+        self.0.list(items.iter().map(AsRef::as_ref))
+    }
+
+    /// `items` joined as this locale's long disjunction list (`a, b, or c`, `a, b oder c`).
+    pub fn list_or<S: AsRef<str>>(&self, items: &[S]) -> String {
+        self.0.list_or(items.iter().map(AsRef::as_ref))
+    }
+}
+
+#[cfg(test)]
+#[path = "format_tests.rs"]
+mod tests;

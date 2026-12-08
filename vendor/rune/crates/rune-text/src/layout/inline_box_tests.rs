@@ -5,9 +5,10 @@ use parley::{Alignment, PositionedInlineBox, PositionedLayoutItem};
 use rune_core::tok::TextStyle;
 
 use crate::{
-    Direction, INLINE_BOX, InlineAlign, InlineBox, InlineBoxRun, RichLayoutOptions, TextInput, TextSystem,
-    cursor_from_point, cursor_geometry, measure, measure_inline, measure_inline_with, measure_with, mix_inline_boxes,
-    range_boxes, shape_key, spec_height, text_width,
+    Direction, INLINE_BOX, InlineAlign, InlineBox, InlineBoxRun, RichLayoutOptions,
+    TextInput, TextSystem, cursor_from_point, cursor_geometry, measure, measure_inline,
+    measure_inline_with, measure_with, mix_inline_boxes, range_boxes, shape_key, spec_height,
+    text_width,
 };
 
 fn positioned_boxes(layout: &parley::Layout<crate::Ink>) -> Vec<(usize, PositionedInlineBox)> {
@@ -142,12 +143,7 @@ fn all_inline_align_variants_and_custom_baseline_position_correctly() {
     let plain = ts.layout_rich(body, &[], style, scale, None);
     let plain_h = plain.height();
     let (l_tall, m_tall, b_tall) = run(&mut ts, InlineBox::new(24.0, 36.0).align(InlineAlign::TextCenter));
-    assert!(
-        l_tall.height() > plain_h + 10.0,
-        "taller TextCenter box grows line height: {} vs {}",
-        l_tall.height(),
-        plain_h
-    );
+    assert!(l_tall.height() > plain_h + 10.0, "taller TextCenter box grows line height: {} vs {}", l_tall.height(), plain_h);
     let above_baseline = m_tall.baseline - b_tall.y;
     let below_baseline = (b_tall.y + b_tall.height) - m_tall.baseline;
     assert!(
@@ -281,12 +277,7 @@ fn caret_hit_test_and_selection_pass_over_inline_box_like_inline_block() {
     let sel = range_boxes(&l, 0, body.len(), true);
     assert_eq!(sel.len(), 2, "selection splits cleanly around the atomic inline box: {sel:?}");
     assert!(sel[0].0.x1 <= f64::from(b.x) + 1.0, "left selection stops at box start: {:?} vs {}", sel[0].0, b.x);
-    assert!(
-        sel[1].0.x0 >= f64::from(b.x + b.width) - 1.0,
-        "right selection starts after box: {:?} vs {}",
-        sel[1].0,
-        b.x + b.width
-    );
+    assert!(sel[1].0.x0 >= f64::from(b.x + b.width) - 1.0, "right selection starts after box: {:?} vs {}", sel[1].0, b.x + b.width);
 
     // Link range_boxes(..., false) also excludes the inline box and keeps exact glyph bounds.
     let link_left = range_boxes(&l, 0, 4, false);
@@ -302,8 +293,15 @@ fn caret_hit_test_and_selection_pass_over_inline_box_like_inline_block() {
     assert!(bb.x0.is_finite() && (bb.x0 - f64::from(b.x)).abs() <= 1.5);
 
     // Box-only empty string: clicking left, inside, or right of the box stays at byte 0 without panicking.
-    let l_solo =
-        lay(&mut ts, "", &[InlineBoxRun { at: 0, slot, child: 0 }], style, 1.0, None, RichLayoutOptions::default());
+    let l_solo = lay(
+        &mut ts,
+        "",
+        &[InlineBoxRun { at: 0, slot, child: 0 }],
+        style,
+        1.0,
+        None,
+        RichLayoutOptions::default(),
+    );
     assert_eq!(cursor_from_point(&l_solo, -5.0, 5.0).index(), 0);
     assert_eq!(cursor_from_point(&l_solo, 25.0, 5.0).index(), 0);
     assert_eq!(cursor_from_point(&l_solo, 999.0, 5.0).index(), 0);
@@ -316,7 +314,10 @@ fn measure_inline_matches_layout_to_the_bit() {
     let b0 = InlineBox::new(64.0, 18.0).align(InlineAlign::TextCenter);
     let b1 = InlineBox::new(16.0, 24.0).align(InlineAlign::Baseline);
     let pairs = [(5, b0), (16, b1)];
-    let runs = [InlineBoxRun { at: 5, slot: b0, child: 0 }, InlineBoxRun { at: 16, slot: b1, child: 1 }];
+    let runs = [
+        InlineBoxRun { at: 5, slot: b0, child: 0 },
+        InlineBoxRun { at: 16, slot: b1, child: 1 },
+    ];
     let mut ts = TextSystem::default();
     for max_w in [None, Some(220.0), Some(110.0), Some(0.0)] {
         let measured = crate::lend(&mut ts, || measure_inline(body, &[], &pairs, style, max_w));
@@ -324,14 +325,20 @@ fn measure_inline_matches_layout_to_the_bit() {
             content: body,
             spans: &[],
             blocks: &[],
+            code_block: crate::CodeBlockLayout::DEFAULT,
             pills: &[],
             span_boxes: &[],
             inline_boxes: &runs,
+        line_widgets: &[],
+        no_wrap_ranges: &[], span_styles: &[], element_features: &[], mono_tab_columns: crate::DEFAULT_MONO_TAB_COLUMNS, line_height_mode: crate::LineHeightMode::Relative,
             text_indent: 0.0,
+        hanging_indent: crate::HangingIndent::None,
+        line_layouts: &[],
             style,
             shape_key: None,
             wrap_anywhere: false,
             pretty: false,
+            total_fit: false,
             redacted: false,
             by_line: false,
             by_paragraph: false,

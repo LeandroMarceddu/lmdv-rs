@@ -3,8 +3,8 @@ use std::cell::Cell;
 use super::*;
 use crate::color::Color;
 use crate::memo::memo;
-use crate::overlay::OverlaySpec;
 use crate::overlay::options::{ConfiguredOverlay, OverlayOptions};
+use crate::overlay::OverlaySpec;
 use crate::render::cpu_boot::{NeedsGpu, attach_text};
 use crate::render::{Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_RECT, LayerSpec, NO_CLIP};
 use crate::runtime::{Cx, Env, Runtime};
@@ -45,7 +45,11 @@ impl LayeredSeam for TestLayeredSeam {
             return Err(err.clone());
         }
         let (width, height) = header.dimensions();
-        Ok(TestSurface { width, height, pixels: vec![0u8; width as usize * height as usize * 4] })
+        Ok(TestSurface {
+            width,
+            height,
+            pixels: vec![0u8; width as usize * height as usize * 4],
+        })
     }
 
     fn surface_pixels<'a>(&self, surface: &'a mut Self::Surface) -> (&'a mut [u8], usize) {
@@ -57,7 +61,12 @@ impl LayeredSeam for TestLayeredSeam {
         (surface.width, surface.height)
     }
 
-    fn update_layered(&mut self, hwnd: isize, surface: &Self::Surface, update: LayeredUpdate) -> Result<(), String> {
+    fn update_layered(
+        &mut self,
+        hwnd: isize,
+        surface: &Self::Surface,
+        update: LayeredUpdate,
+    ) -> Result<(), String> {
         self.updates.push((hwnd, update));
         self.last_pixels = surface.pixels.clone();
         if let Some(err) = &self.fail_update {
@@ -71,6 +80,7 @@ impl LayeredSeam for TestLayeredSeam {
 struct RecordingBackdropSeam {
     backdrop_calls: Vec<(isize, i32)>,
     dark_calls: Vec<(isize, bool)>,
+    nc_rendering_calls: Vec<(isize, i32)>,
 }
 
 impl BackdropSeam for RecordingBackdropSeam {
@@ -82,14 +92,24 @@ impl BackdropSeam for RecordingBackdropSeam {
         self.dark_calls.push((hwnd, dark));
         0
     }
+    fn set_nc_rendering_policy(&mut self, hwnd: isize, policy: i32) -> i32 {
+        self.nc_rendering_calls.push((hwnd, policy));
+        0
+    }
 }
 
 #[test]
 fn selection_policy_covers_platforms_compositor_and_one_shot_failure() {
     // Default RendererKind::Gpu always stays on GPU everywhere.
     for target in [OverlayTarget::Windows, OverlayTarget::MacOs, OverlayTarget::Linux, OverlayTarget::Other] {
-        assert_eq!(select_overlay_backend(target, RendererKind::Gpu, false, false), OverlayBackendChoice::Gpu);
-        assert_eq!(select_overlay_backend(target, RendererKind::Gpu, false, false).renderer_kind(), RendererKind::Gpu);
+        assert_eq!(
+            select_overlay_backend(target, RendererKind::Gpu, false, false),
+            OverlayBackendChoice::Gpu
+        );
+        assert_eq!(
+            select_overlay_backend(target, RendererKind::Gpu, false, false).renderer_kind(),
+            RendererKind::Gpu
+        );
     }
 
     // Windows opt-in enters CPU layered only when no compositor and no prior failure.
@@ -137,8 +157,11 @@ fn configured_overlay_renderer_defaults_to_gpu_and_builder_sets_cpu() {
 #[test]
 fn default_gpu_overlay_makes_zero_layered_setup_and_leaves_core_gpu_path_unchanged() {
     let spec = crate::tooling::AppSpec::new("host", (300.0, 200.0), || (), |_, _| el());
-    let (overlay, handle) =
-        crate::overlay::app::Overlay::new(OverlaySpec::new("gpu-default", (240.0, 80.0), |_: &(), _| el()), (), &spec);
+    let (overlay, handle) = crate::overlay::app::Overlay::new(
+        OverlaySpec::new("gpu-default", (240.0, 80.0), |_: &(), _| el()),
+        (),
+        &spec,
+    );
     assert_eq!(overlay.core.requested_renderer, RendererKind::Gpu);
     assert_eq!(overlay.rt.core().renderer_kind(), RendererKind::Gpu);
     assert!(overlay.core.gpu.is_none());
@@ -166,6 +189,10 @@ fn cpu_overlay_window_backdrop_always_reports_none_and_makes_zero_dwm_calls() {
     }
     assert!(seam.backdrop_calls.is_empty(), "CPU overlay must never call DwmSetWindowAttribute");
     assert!(seam.dark_calls.is_empty());
+    assert!(
+        seam.nc_rendering_calls.is_empty(),
+        "CPU overlay must never call DwmSetWindowAttribute(DWMWA_NCRENDERING_POLICY)",
+    );
 }
 
 #[test]
@@ -237,6 +264,7 @@ fn needs_gpu_classification_covers_every_degradable_and_non_degradable_variant()
         NeedsGpu::LinearBlend,
         NeedsGpu::NativeSurface,
         NeedsGpu::LayerBlur,
+        NeedsGpu::ElementShader,
         NeedsGpu::TurnedLayer,
         NeedsGpu::BackdropBlur,
         NeedsGpu::Effect,
@@ -247,7 +275,12 @@ fn needs_gpu_classification_covers_every_degradable_and_non_degradable_variant()
         assert!(format_surface_description(Some(why)).contains("degraded:"));
     }
 
-    let non_degradable = [NeedsGpu::SlugText, NeedsGpu::OutlineGlyph, NeedsGpu::UnknownKind, NeedsGpu::Target];
+    let non_degradable = [
+        NeedsGpu::SlugText,
+        NeedsGpu::OutlineGlyph,
+        NeedsGpu::UnknownKind,
+        NeedsGpu::Target,
+    ];
     for why in non_degradable {
         assert_eq!(classify_needs_gpu(why, false), NeedsGpuAction::UnavailableFrameOne(why));
         assert_eq!(classify_needs_gpu(why, true), NeedsGpuAction::HoldPreviousFrame(why));
@@ -274,15 +307,21 @@ fn engine_paints_degradable_gpu_features_live_and_clears_degraded_status_when_go
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
     assert_eq!(
         out,
-        CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::LayerBlur), newly_logged: Some(NeedsGpu::LayerBlur) }
+        CpuPaintOutcome::Presented {
+            degraded: Some(NeedsGpu::LayerBlur),
+            newly_logged: Some(NeedsGpu::LayerBlur),
+        }
     );
-    assert_eq!(format_surface_description(engine.active_degraded()), "CpuPainter (Win32 layered, degraded: LayerBlur)");
+    assert_eq!(
+        format_surface_description(engine.active_degraded()),
+        "CpuPainter (Win32 layered, degraded: LayerBlur)"
+    );
     // Transparent background corner (outside 48x24 card in 64x32 target) stayed zero alpha;
     // premultiplied BGRA invariant holds everywhere.
     let px = &engine.presenter().seam().last_pixels;
     let corner = ((28 * 64 + 60) * 4) as usize;
     assert_eq!(&px[corner..corner + 4], &[0, 0, 0, 0]);
-    for p in px.chunks_exact(4) {
+    for p in px.as_chunks::<4>().0 {
         assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3], "premul BGRA violated: {p:?}");
     }
 
@@ -292,11 +331,7 @@ fn engine_paints_degradable_gpu_features_live_and_clears_degraded_status_when_go
     rt.settle_all();
     rt.frame(0.0);
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
-    assert!(matches!(
-        out,
-        CpuPaintOutcome::Presented { degraded: None, newly_logged: None }
-            | CpuPaintOutcome::Unchanged { degraded: None }
-    ));
+    assert!(matches!(out, CpuPaintOutcome::Presented { degraded: None, newly_logged: None } | CpuPaintOutcome::Unchanged { degraded: None }));
     assert_eq!(format_surface_description(engine.active_degraded()), "CpuPainter (Win32 layered, ULW_ALPHA)");
 
     // Test every other degradable GPU-only construct directly on instances:
@@ -315,11 +350,7 @@ fn engine_paints_degradable_gpu_features_live_and_clears_degraded_status_when_go
     turned.border[1] = 0.5; // ~28.6 deg
     rt.core_mut().instances = vec![turned, card_inst, Instance::end_layer()];
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
-    assert!(matches!(
-        out,
-        CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::TurnedLayer), .. }
-            | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::TurnedLayer) }
-    ));
+    assert!(matches!(out, CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::TurnedLayer), .. } | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::TurnedLayer) }));
     assert_eq!(engine.active_degraded(), Some(NeedsGpu::TurnedLayer));
 
     // 2. Nested BackdropBlur inside a layer
@@ -340,22 +371,14 @@ fn engine_paints_degradable_gpu_features_live_and_clears_degraded_status_when_go
         Instance::end_layer(),
     ];
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
-    assert!(matches!(
-        out,
-        CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::BackdropBlur), .. }
-            | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::BackdropBlur) }
-    ));
+    assert!(matches!(out, CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::BackdropBlur), .. } | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::BackdropBlur) }));
     assert_eq!(engine.active_degraded(), Some(NeedsGpu::BackdropBlur));
 
     // 3. LinearBlend (srgb_blend == false)
     rt.core_mut().instances = vec![card_inst];
     rt.core_mut().set_srgb_blend(false);
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
-    assert!(matches!(
-        out,
-        CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::LinearBlend), .. }
-            | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::LinearBlend) }
-    ));
+    assert!(matches!(out, CpuPaintOutcome::Presented { degraded: Some(NeedsGpu::LinearBlend), .. } | CpuPaintOutcome::Unchanged { degraded: Some(NeedsGpu::LinearBlend) }));
     assert_eq!(engine.active_degraded(), Some(NeedsGpu::LinearBlend));
     rt.core_mut().set_srgb_blend(true);
 
@@ -363,16 +386,18 @@ fn engine_paints_degradable_gpu_features_live_and_clears_degraded_status_when_go
     let effect_inst = Instance { params: [0.0, KIND_EFFECT, 0.0, 1.0], ..card_inst };
     rt.core_mut().instances = vec![effect_inst, card_inst];
     let out = engine.paint_and_present("test", 1, (0, 0), (64, 32), 255, rt.core_mut());
-    assert!(matches!(
-        out,
-        CpuPaintOutcome::Presented { degraded: None, .. } | CpuPaintOutcome::Unchanged { degraded: None }
-    ));
+    assert!(matches!(out, CpuPaintOutcome::Presented { degraded: None, .. } | CpuPaintOutcome::Unchanged { degraded: None }));
 }
 
 #[test]
 fn engine_handles_non_degradable_needs_gpu_on_frame_one_and_mid_session() {
     // Frame 1 non-degradable (SlugText): fails Availability::Unavailable, never presents blank.
-    let mut rt = Runtime::new((), |_, _| el().size(40.0, 20.0).fill(Color::WHITE), (64.0, 32.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        (),
+        |_, _| el().size(40.0, 20.0).fill(Color::WHITE),
+        (64.0, 32.0),
+        Env::new(true, 1.0),
+    );
     rt.core_mut().set_font_smoothing(FontSmoothing::Slug);
     rt.frame(0.0);
     let mut engine = CpuPaintEngine::new(TestLayeredSeam::default(), 1);
@@ -390,11 +415,7 @@ fn engine_handles_non_degradable_needs_gpu_on_frame_one_and_mid_session() {
     rt.core_mut().set_font_smoothing(FontSmoothing::Slug);
     let out2 = engine.paint_and_present("slug-overlay", 1, (0, 0), (64, 32), 255, rt.core_mut());
     assert_eq!(out2, CpuPaintOutcome::HeldPreviousFrame { reason: NeedsGpu::SlugText, newly_logged: false });
-    assert_eq!(
-        engine.presenter().seam().updates.len(),
-        updates_after_1,
-        "must hold previous frame without overwriting"
-    );
+    assert_eq!(engine.presenter().seam().updates.len(), updates_after_1, "must hold previous frame without overwriting");
 }
 
 #[test]
@@ -440,9 +461,57 @@ fn engine_steady_fade_dpi_hide_and_initial_seam_failure() {
     assert!(!engine.presenter().has_surface());
 
     // Initial seam failure signals fallback cleanly.
-    let mut fail_seam = TestLayeredSeam::default();
-    fail_seam.fail_update = Some("ERROR_INVALID_PARAMETER".into());
+    let fail_seam = TestLayeredSeam { fail_update: Some("ERROR_INVALID_PARAMETER".into()), ..Default::default() };
     let mut fail_engine = CpuPaintEngine::new(fail_seam, 1);
     let out_fail = fail_engine.paint_and_present("pill", 42, (0, 0), (64, 32), 255, rt.core_mut());
     assert!(matches!(out_fail, CpuPaintOutcome::SeamFailed { initial: true, .. }));
+}
+
+#[test]
+fn cpu_overlay_subscribes_text_scale_and_repaints_on_system_text_scale_change() {
+    let tracked = Cell::new(false);
+    let followed = Cell::new(false);
+    subscribe_cpu_window(
+        &99u32,
+        |w| {
+            assert_eq!(*w, 99);
+            tracked.set(true);
+        },
+        |w| {
+            assert_eq!(*w, 99);
+            followed.set(true);
+        },
+    );
+    assert!(tracked.get(), "prepare_cpu must track displays");
+    assert!(followed.get(), "prepare_cpu must follow OS text_scale updates");
+
+    let mut rt = Runtime::new(
+        Cell::new(0.0f32),
+        |seen: &Cell<f32>, cx: &mut Cx<Cell<f32>>| {
+            let ts = cx.system_text_scale();
+            seen.set(ts);
+            el().size(80.0, 32.0).child(
+                el().pin(Some(2.0), Some(2.0), None, None)
+                    .size((20.0 * ts).round(), 12.0)
+                    .fill(Color { r: 0.2, g: 0.7, b: 0.4, a: 1.0 }),
+            )
+        },
+        (80.0, 32.0),
+        Env::new(true, 1.0),
+    );
+    rt.core_mut().transparent = true;
+    attach_text(&mut rt.core_mut().text.atlas);
+    rt.frame(0.0);
+    assert_eq!(rt.state.get(), 1.0);
+
+    let mut engine = CpuPaintEngine::new(TestLayeredSeam::default(), 1);
+    let first = engine.paint_and_present("scale-pill", 7, (0, 0), (80, 32), 255, rt.core_mut());
+    assert!(matches!(first, CpuPaintOutcome::Presented { degraded: None, .. }));
+
+    rt.set_system_text_scale(1.5);
+    rt.frame(1.0);
+    assert_eq!(rt.state.get(), 1.5);
+    let resized = engine.paint_and_present("scale-pill", 7, (0, 0), (80, 32), 255, rt.core_mut());
+    assert!(matches!(resized, CpuPaintOutcome::Presented { degraded: None, .. }));
+    assert_eq!(engine.presenter().seam().updates.len(), 2);
 }

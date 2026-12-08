@@ -5,8 +5,8 @@ use super::{LockEffect, LockEvent, LockState, PointerLock, step};
 use crate::runtime::input::action::Action;
 use crate::tooling::{Kind, ScriptEvent, load_script, script_input};
 use crate::{
-    Cx, Drag, El, Env, Key, KeyEvent, Live, Mods, Phase, PhysicalInput, PhysicalKeyCode, PointerButton, Runtime, col,
-    el, memo, text,
+    Cx, Drag, El, Env, Key, KeyEvent, Live, Mods, Phase, PhysicalInput, PhysicalKeyCode,
+    PointerButton, Runtime, col, el, memo, text,
 };
 
 #[derive(Default)]
@@ -37,7 +37,11 @@ struct Scene {
 
 impl Scene {
     fn playing() -> Self {
-        Self { playing: true, card_clickable: true, ..Self::default() }
+        Self {
+            playing: true,
+            card_clickable: true,
+            ..Self::default()
+        }
     }
 }
 
@@ -55,9 +59,17 @@ fn fixture_view(s: &Scene, cx: &mut Cx<Scene>) -> El {
         text(if locked { "Locked" } else { "Click to look" })
     });
 
-    let toolbar = el().key("toolbar").size(300.0, 40.0).on_hover(|s: &mut Scene| s.toolbar_hovers += 1).child(hint);
+    let toolbar = el()
+        .key("toolbar")
+        .size(300.0, 40.0)
+        .on_hover(|s: &mut Scene| s.toolbar_hovers += 1)
+        .child(hint);
 
-    let hud = el().key("hud").absolute(10.0, 10.0).size(60.0, 30.0).on_press(|s: &mut Scene| s.hud_presses += 1);
+    let hud = el()
+        .key("hud")
+        .absolute(10.0, 10.0)
+        .size(60.0, 30.0)
+        .on_press(|s: &mut Scene| s.hud_presses += 1);
 
     let mut viewport = el()
         .key("viewport")
@@ -95,16 +107,28 @@ fn fixture_view(s: &Scene, cx: &mut Cx<Scene>) -> El {
         viewport = viewport.inert();
     }
 
-    let mut card = el().key("card").absolute(220.0, 140.0).size(80.0, 60.0).hit();
+    let mut card = el()
+        .key("card")
+        .absolute(220.0, 140.0)
+        .size(80.0, 60.0)
+        .hit();
     if s.card_clickable {
         card = card.on_press(|s: &mut Scene| s.card_presses += 1);
     }
 
     let modal = s.modal_open.then(|| {
-        el().key("modal").absolute(40.0, 40.0).size(220.0, 120.0).modal(true, |s: &mut Scene| s.modal_open = false)
+        el().key("modal")
+            .absolute(40.0, 40.0)
+            .size(220.0, 120.0)
+            .modal(true, |s: &mut Scene| s.modal_open = false)
     });
 
-    col().size(300.0, 200.0).child(toolbar).child(viewport).child(card).children(modal)
+    col()
+        .size(300.0, 200.0)
+        .child(toolbar)
+        .child(viewport)
+        .child(card)
+        .children(modal)
 }
 
 fn make_rt(scene: Scene) -> Runtime<Scene> {
@@ -303,7 +327,13 @@ fn eight_motions_before_a_frame_coalesce_to_one_queued_action() {
     for k in 1..=8 {
         rt.pointer_motion(k as f32, -(k as f32) * 0.5);
     }
-    let queued = rt.core().frame.queue.iter().filter(|a| matches!(a, Action::PointerLockMotion(..))).count();
+    let queued = rt
+        .core()
+        .frame
+        .queue
+        .iter()
+        .filter(|a| matches!(a, Action::PointerLockMotion(..)))
+        .count();
     assert_eq!(queued, 1, "eight consecutive motions coalesce into one action");
 
     rt.frame(0.0);
@@ -340,14 +370,7 @@ fn escape_releases_and_consumes_on_logical_and_physical_paths_with_drag_preceden
     assert_eq!(rt.core_mut().take_pointer_lock_effect(), Some(LockEffect::Grab));
     let mods = Mods::default();
     rt.physical_key_input(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::Escape,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
+        PhysicalInput::Key { key: PhysicalKeyCode::Escape, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
         KeyEvent::from(Key::Escape),
         None,
     );
@@ -440,10 +463,7 @@ fn focus_loss_unmount_modal_disabled_and_inert_release_lock() {
     rt.pointer_down(150.0, 100.0);
     assert!(!rt.pointer_locked());
 
-    rt.update(|s, _| {
-        s.viewport_disabled = false;
-        s.viewport_inert = true;
-    });
+    rt.update(|s, _| { s.viewport_disabled = false; s.viewport_inert = true; });
     rt.frame(0.0);
     rt.pointer_down(150.0, 100.0);
     assert!(!rt.pointer_locked());
@@ -523,7 +543,13 @@ fn apps_without_pointer_lock_keep_flag_false_and_role_unchanged() {
     // An element with pointer_lock does not implicitly become a button in the a11y tree.
     let locked_rt = make_rt(Scene::playing());
     assert!(locked_rt.core().tree.has_pointer_lock);
-    let vp = locked_rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some("viewport")).expect("viewport node");
+    let vp = locked_rt
+        .core()
+        .tree
+        .nodes
+        .iter()
+        .find(|n| n.key.as_deref() == Some("viewport"))
+        .expect("viewport node");
     assert_eq!(vp.role, "button", "viewport has on_press so role is button");
     let mut plain_lock = Runtime::new(
         (),
@@ -532,7 +558,13 @@ fn apps_without_pointer_lock_keep_flag_false_and_role_unchanged() {
         Env::new(true, 1.0),
     );
     plain_lock.frame(0.0);
-    let cam = plain_lock.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some("cam")).expect("cam node");
+    let cam = plain_lock
+        .core()
+        .tree
+        .nodes
+        .iter()
+        .find(|n| n.key.as_deref() == Some("cam"))
+        .expect("cam node");
     assert_eq!(cam.role, "group", "pointer_lock alone leaves role unchanged");
 }
 

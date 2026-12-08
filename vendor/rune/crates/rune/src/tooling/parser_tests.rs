@@ -79,6 +79,54 @@ fn script_events_open_files_with_the_app() {
 }
 
 #[test]
+fn script_events_service_parses_all_fields_and_rejects_malformed() {
+    let script = parse_script(json!([
+        {
+            "t": 0.1,
+            "service": {
+                "message": "catchFromService",
+                "text": "selected",
+                "urls": ["https://rune.dev"],
+                "files": ["/tmp/note.md"],
+                "image": [1, 2, 255],
+                "user_data": "tag"
+            }
+        },
+        {"t": 0.2, "service": {"message": "minimal"}},
+    ]));
+    assert_eq!(script.len(), 2);
+    let ScriptEvent::Service { ref message, ref input } = script[0].public().event else {
+        panic!("public event lost service");
+    };
+    assert_eq!(message, "catchFromService");
+    assert_eq!(input.text.as_deref(), Some("selected"));
+    assert_eq!(input.urls, vec!["https://rune.dev"]);
+    assert_eq!(input.files, vec![std::path::PathBuf::from("/tmp/note.md")]);
+    assert_eq!(input.image.as_deref(), Some(&[1u8, 2, 255][..]));
+    assert_eq!(input.user_data.as_deref(), Some("tag"));
+
+    let ScriptEvent::Service { message: ref m2, input: ref i2 } = script[1].public().event else {
+        panic!("public event lost minimal service");
+    };
+    assert_eq!(m2, "minimal");
+    assert_eq!(*i2, crate::ServiceInput::default());
+
+    let mut rt = Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el(), (100.0, 100.0), Env::default());
+    let (core, mut app) = rt.split_mut();
+    assert!(!script_input(core, &mut app, &script[0].kind, (0.0, 0.0)));
+
+    for bad in [
+        json!([{"t": 0.0, "service": "not-an-object"}]),
+        json!([{"t": 0.0, "service": {"message": ""}}]),
+        json!([{"t": 0.0, "service": {"text": "missing-message"}}]),
+        json!([{"t": 0.0, "service": {"message": "ok", "urls": "not-array"}}]),
+        json!([{"t": 0.0, "service": {"message": "ok", "image": [256]}}]),
+    ] {
+        assert!(try_parse_script(bad).is_err());
+    }
+}
+
+#[test]
 fn script_events_close_request_reaches_headless_host() {
     let script = parse_script(json!([
         {"t": 0.15, "close_request": true},
@@ -97,15 +145,26 @@ fn script_events_close_request_reaches_headless_host() {
 fn script_events_quit_request_reaches_headless_host() {
     let script = parse_script(json!([
         {"t": 0.25, "quit_request": true},
+        {"t": 0.50, "quit_request": "user"},
+        {"t": 0.75, "quit_request": "session_end"},
+        {"t": 1.00, "quit_request": "session-end"},
+        {"t": 1.25, "quit_request": "unknown"},
+        {"t": 1.50, "quit_request": true, "reason": "session_end"},
     ]));
-    assert_eq!(script.len(), 1);
+    assert_eq!(script.len(), 6);
     assert_eq!(script[0].t, 0.25);
     assert!(matches!(script[0].public().event, ScriptEvent::QuitRequest));
-    assert!(matches!(script[0].kind, Kind::QuitRequest));
+    assert!(matches!(script[0].kind, Kind::QuitRequest(None)));
+    assert!(matches!(script[1].public().event, ScriptEvent::QuitRequestWithReason(crate::QuitReason::User)));
+    assert!(matches!(script[2].public().event, ScriptEvent::QuitRequestWithReason(crate::QuitReason::SessionEnd)));
+    assert!(matches!(script[3].public().event, ScriptEvent::QuitRequestWithReason(crate::QuitReason::SessionEnd)));
+    assert!(matches!(script[4].public().event, ScriptEvent::QuitRequestWithReason(crate::QuitReason::Unknown)));
+    assert!(matches!(script[5].public().event, ScriptEvent::QuitRequestWithReason(crate::QuitReason::SessionEnd)));
 
     let mut rt = Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el(), (100.0, 100.0), Env::default());
     let (core, mut app) = rt.split_mut();
     assert!(!script_input(core, &mut app, &script[0].kind, (0.0, 0.0)), "quit_request is handled at the headless host, not script_input");
+    assert!(!script_input(core, &mut app, &script[2].kind, (0.0, 0.0)), "quit_request with reason is handled at the headless host");
 }
 
 #[test]
@@ -306,4 +365,13 @@ fn keyed_events_with_wait_s_emit_await_key_before_the_event() {
     let mut rt = Runtime::new((), |_: &(), _: &mut crate::Cx<()>| crate::el(), (100.0, 100.0), Env::default());
     let (core, mut app) = rt.split_mut();
     assert!(!script_input(core, &mut app, &script[0].kind, (0.0, 0.0)));
+}
+
+#[test]
+fn a_script_wait_is_held_to_a_deadline_the_clock_can_reach() {
+    let now = crate::time::now();
+    assert_eq!(script::wait_until(now, 3.5), Ok(now + std::time::Duration::from_secs_f64(3.5)));
+    assert!(script::wait_until(now, 1e300).is_err(), "a wait too long for a Duration reports");
+    assert!(script::wait_until(now, f64::INFINITY).is_err(), "an infinite wait reports");
+    assert!(script::wait_until(now, -5.0).is_ok(), "a negative wait becomes no wait");
 }

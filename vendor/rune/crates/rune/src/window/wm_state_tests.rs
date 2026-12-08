@@ -13,15 +13,22 @@ fn bits_stays_within_17_bits_and_distinguishes_every_state_transition() {
 
     // All three decoration modes produce distinct bit patterns.
     let modes = [DecorationMode::Unknown, DecorationMode::Server, DecorationMode::Client];
-    let mode_bits: HashSet<u32> =
-        modes.iter().map(|&m| WindowManagerState::default().with_decoration_mode(m).bits()).collect();
+    let mode_bits: HashSet<u32> = modes
+        .iter()
+        .map(|&m| WindowManagerState::default().with_decoration_mode(m).bits())
+        .collect();
     assert_eq!(mode_bits.len(), 3);
 
     // None (unknown) vs Some(TiledEdges::NONE) (known untiled) vs every 4-edge bitmask (17 total).
     let mut edge_bits = HashSet::new();
     assert!(edge_bits.insert(WindowManagerState::default().with_tiled_edges(None).bits()));
     for mask in 0u8..16 {
-        let edges = TiledEdges::new(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0, mask & 8 != 0);
+        let edges = TiledEdges::new(
+            mask & 1 != 0,
+            mask & 2 != 0,
+            mask & 4 != 0,
+            mask & 8 != 0,
+        );
         let bits = WindowManagerState::default().with_tiled_edges(Some(edges)).bits();
         assert!(bits < (1 << 17));
         assert!(edge_bits.insert(bits), "duplicate bit pattern for mask {mask:#x}");
@@ -112,8 +119,7 @@ fn wm_state_rebuilds_reading_view_and_memos_only_on_change_and_clears_for_staged
             Some(true) => 30.0,
         };
         let memo_builds = c.memo_builds.clone();
-        row()
-            .size(300.0, 40.0)
+        row().size(300.0, 40.0)
             .child(el().key("mode").size(mode_w, 10.0))
             .child(el().key("edges").size(edges_w, 10.0))
             .child(el().key("action").size(action_w, 10.0))

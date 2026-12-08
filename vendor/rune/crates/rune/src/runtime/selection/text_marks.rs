@@ -23,17 +23,11 @@ impl TextMark {
         TextMark { path: path.into(), range, text: text.into() }
     }
     /// The text's path.
-    pub fn path(&self) -> &str {
-        &self.path
-    }
+    pub fn path(&self) -> &str { &self.path }
     /// The marked bytes of the text's content.
-    pub fn range(&self) -> Range<usize> {
-        self.range.clone()
-    }
+    pub fn range(&self) -> Range<usize> { self.range.clone() }
     /// What the marked bytes held.
-    pub fn text(&self) -> &str {
-        &self.text
-    }
+    pub fn text(&self) -> &str { &self.text }
 }
 
 impl cx::CxCore {
@@ -62,19 +56,13 @@ impl RuntimeCore {
     /// The marks the view declared, as (node, start, end) for each mounted text that still
     /// holds its marked bytes, in node order.
     pub(in crate::runtime) fn mark_ranges(&self) -> Vec<(usize, usize, usize)> {
-        if self.commit.defaults.marks.is_empty() {
-            return Vec::new();
-        }
+        if self.commit.defaults.marks.is_empty() { return Vec::new(); }
         let mut by_path: HashMap<&str, Vec<&TextMark>> = HashMap::default();
-        for m in self.commit.defaults.marks.iter() {
-            by_path.entry(m.path.as_str()).or_default().push(m);
-        }
+        for m in self.commit.defaults.marks.iter() { by_path.entry(m.path.as_str()).or_default().push(m); }
         let mut out = Vec::new();
         for (i, n) in self.tree.nodes.iter().enumerate() {
             let Some(marks) = by_path.get(n.path.as_str()) else { continue };
-            if self.subtree_exiting(i) {
-                continue;
-            }
+            if self.subtree_exiting(i) { continue; }
             let content = self.content_of(i);
             for m in marks {
                 if !m.range.is_empty() && content.get(m.range.clone()) == Some(m.text.as_str()) {
@@ -91,27 +79,15 @@ impl RuntimeCore {
 /// without the newline that may end it.
 /// `laid` maps content bytes to the layout's (an elided text's differ).
 #[allow(clippy::too_many_arguments)]
-pub(in crate::runtime) fn push_mark(
-    out: &mut Vec<Instance>,
-    flow: TextFlow<'_>,
-    content: &str,
-    (a, b): (usize, usize),
-    laid: impl Fn(usize, usize) -> (usize, usize),
-    origin: [f32; 2],
-    k: f32,
-    fill: [f32; 4],
-    clip: [f32; 4],
-    fade: [f32; 4],
-) {
+pub(in crate::runtime) fn push_mark(out: &mut Vec<Instance>, flow: TextFlow<'_>, content: &str, (a, b): (usize, usize), laid: impl Fn(usize, usize) -> (usize, usize),
+    origin: [f32; 2], k: f32, fill: [f32; 4], clip: [f32; 4], fade: [f32; 4]) {
     let Some(marked) = content.get(a..b) else { return };
     let mut at = a;
     for line in marked.split_inclusive('\n') {
         let (from, to) = laid(at, at + line.trim_end_matches(['\n', '\r']).len());
         for (bb, _) in flow.range_boxes(from, to, true) {
             let rect = pixel_rect(origin, bb, k);
-            if !super::visibility::rect_in_clip(rect, clip) {
-                continue;
-            }
+            if !super::visibility::rect_in_clip(rect, clip) { continue; }
             out.push(rect_inst(rect, fill, 0.0, clip, fade));
         }
         at += line.len();
@@ -121,12 +97,6 @@ pub(in crate::runtime) fn push_mark(
 /// A highlight's box from text at `origin` drawn `k` times its size, its edges on the device grid,
 /// as Chromium snaps a selection's rect: hard-edged wherever the text's origin falls.
 pub(in crate::runtime) fn pixel_rect(origin: [f32; 2], bb: parley::BoundingBox, k: f32) -> [f32; 4] {
-    let [x0, y0, x1, y1] = [
-        origin[0] + bb.x0 as f32 * k,
-        origin[1] + bb.y0 as f32 * k,
-        origin[0] + bb.x1 as f32 * k,
-        origin[1] + bb.y1 as f32 * k,
-    ]
-    .map(f32::round);
+    let [x0, y0, x1, y1] = [origin[0] + bb.x0 as f32 * k, origin[1] + bb.y0 as f32 * k, origin[0] + bb.x1 as f32 * k, origin[1] + bb.y1 as f32 * k].map(f32::round);
     [x0, y0, x1 - x0, y1 - y0]
 }

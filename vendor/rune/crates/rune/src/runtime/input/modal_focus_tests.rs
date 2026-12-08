@@ -6,43 +6,27 @@ fn button(key: &str) -> El {
 
 fn press<S: 'static>(rt: &mut Runtime<S>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
-    for _ in 0..30 {
-        rt.frame(0.016);
-    }
+    for _ in 0..30 { rt.frame(0.016); }
 }
 
 fn focused_element<S: 'static>(rt: &Runtime<S>) -> Option<(String, bool)> {
-    rt.elements().into_iter().find(|e| e.focused).map(|e| (e.key.unwrap_or_default(), e.focusable))
+    rt.elements().into_iter().find(|e| e.focused)
+        .map(|e| (e.key.unwrap_or_default(), e.focusable))
 }
 
 #[test]
 fn modal_whose_action_disables_opener_does_not_return_focus_to_disabled_opener() {
     #[derive(Default)]
-    struct S {
-        open: bool,
-        reset_done: bool,
-    }
+    struct S { open: bool, reset_done: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().w_full().h_full().child(button("before").on_press(|_: &mut S| {})).child(
-            button("reset-all").disabled(s.reset_done).on_press(|s: &mut S| {
-                if !s.reset_done {
-                    s.open = true;
-                }
-            }),
-        );
+        let mut root = col().w_full().h_full()
+            .child(button("before").on_press(|_: &mut S| {}))
+            .child(button("reset-all").disabled(s.reset_done)
+                .on_press(|s: &mut S| if !s.reset_done { s.open = true; }));
         if s.open {
-            root = root.child(
-                col()
-                    .key("confirm")
-                    .size(200.0, 100.0)
-                    .role("dialog")
-                    .label("Reset everything?")
-                    .modal(true, |s: &mut S| s.open = false)
-                    .child(button("reset").on_press(|s: &mut S| {
-                        s.reset_done = true;
-                        s.open = false;
-                    })),
-            );
+            root = root.child(col().key("confirm").size(200.0, 100.0).role("dialog").label("Reset everything?")
+                .modal(true, |s: &mut S| s.open = false)
+                .child(button("reset").on_press(|s: &mut S| { s.reset_done = true; s.open = false; })));
         }
         root
     }
@@ -68,39 +52,22 @@ fn modal_whose_action_disables_opener_does_not_return_focus_to_disabled_opener()
 #[test]
 fn modal_whose_action_makes_opener_or_ancestor_inert_does_not_return_focus_to_it() {
     #[derive(Default)]
-    struct S {
-        open: bool,
-        inert_self: bool,
-        inert_parent: bool,
-    }
+    struct S { open: bool, inert_self: bool, inert_parent: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().w_full().h_full().child(button("before").on_press(|_: &mut S| {})).child({
-            let mut opener = button("opener").on_press(|s: &mut S| s.open = true);
-            if s.inert_self {
-                opener = opener.inert();
-            }
-            let mut section = col().key("section").child(opener);
-            if s.inert_parent {
-                section = section.inert();
-            }
-            section
-        });
+        let mut root = col().w_full().h_full()
+            .child(button("before").on_press(|_: &mut S| {}))
+            .child({
+                let mut opener = button("opener").on_press(|s: &mut S| s.open = true);
+                if s.inert_self { opener = opener.inert(); }
+                let mut section = col().key("section").child(opener);
+                if s.inert_parent { section = section.inert(); }
+                section
+            });
         if s.open {
-            root = root.child(
-                col()
-                    .key("confirm")
-                    .size(200.0, 100.0)
-                    .role("dialog")
-                    .modal(true, |s: &mut S| s.open = false)
-                    .child(button("close-self").on_press(|s: &mut S| {
-                        s.inert_self = true;
-                        s.open = false;
-                    }))
-                    .child(button("close-parent").on_press(|s: &mut S| {
-                        s.inert_parent = true;
-                        s.open = false;
-                    })),
-            );
+            root = root.child(col().key("confirm").size(200.0, 100.0).role("dialog")
+                .modal(true, |s: &mut S| s.open = false)
+                .child(button("close-self").on_press(|s: &mut S| { s.inert_self = true; s.open = false; }))
+                .child(button("close-parent").on_press(|s: &mut S| { s.inert_parent = true; s.open = false; })));
         }
         root
     }
@@ -126,39 +93,24 @@ fn modal_whose_action_makes_opener_or_ancestor_inert_does_not_return_focus_to_it
 
 #[test]
 fn nested_modal_whose_action_disables_opener_falls_back_inside_outer_modal() {
-    struct S {
-        outer: bool,
-        inner: bool,
-        disabled: bool,
-    }
+    struct S { outer: bool, inner: bool, disabled: bool }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let mut root = col().w_full().h_full().child(button("page"));
         if s.outer {
-            root = root.child(
-                col()
-                    .key("outer")
-                    .size(300.0, 200.0)
-                    .role("dialog")
-                    .modal(true, |s: &mut S| s.outer = false)
-                    .child(button("open-inner").disabled(s.disabled).on_press(|s: &mut S| s.inner = true))
-                    .child(button("other").on_press(|_: &mut S| {})),
-            );
+            root = root.child(col().key("outer").size(300.0, 200.0).role("dialog")
+                .modal(true, |s: &mut S| s.outer = false)
+                .child(button("open-inner").disabled(s.disabled).on_press(|s: &mut S| s.inner = true))
+                .child(button("other").on_press(|_: &mut S| {})));
         }
         if s.inner {
-            root = root.child(
-                col().key("inner").size(200.0, 100.0).role("dialog").modal(true, |s: &mut S| s.inner = false).child(
-                    button("confirm").on_press(|s: &mut S| {
-                        s.disabled = true;
-                        s.inner = false;
-                    }),
-                ),
-            );
+            root = root.child(col().key("inner").size(200.0, 100.0).role("dialog")
+                .modal(true, |s: &mut S| s.inner = false)
+                .child(button("confirm").on_press(|s: &mut S| { s.disabled = true; s.inner = false; })));
         }
         root
     }
 
-    let mut rt =
-        Runtime::new(S { outer: true, inner: false, disabled: false }, view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(S { outer: true, inner: false, disabled: false }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.016);
     assert_eq!(focused_element(&rt), Some(("open-inner".into(), true)));
     press(&mut rt, Key::Text(" ".into()));
@@ -174,9 +126,7 @@ fn nested_modal_whose_action_disables_opener_falls_back_inside_outer_modal() {
 }
 
 fn find_a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    if node["key"] == key {
-        return Some(node);
-    }
+    if node["key"] == key { return Some(node); }
     node["children"].as_array()?.iter().find_map(|c| find_a11y(c, key))
 }
 
@@ -201,14 +151,11 @@ fn open_modal_makes_post_modal_siblings_inert_to_focus_a11y_and_pointer() {
         bg_pop_presses: usize,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = row().key("root").size(600.0, 300.0).gap(16.0).child(button("before"));
+        let mut root = row().key("root").size(600.0, 300.0).gap(16.0)
+            .child(button("before"));
         if s.open {
             root = root.child(
-                col()
-                    .key("dialog")
-                    .size(160.0, 140.0)
-                    .role("dialog")
-                    .label("Dialog")
+                col().key("dialog").size(160.0, 140.0).role("dialog").label("Dialog")
                     .modal(s.click_outside, |s: &mut S| s.open = false)
                     .child(button("first"))
                     .child(button("last"))
@@ -218,11 +165,7 @@ fn open_modal_makes_post_modal_siblings_inert_to_focus_a11y_and_pointer() {
         root = root.child(
             button("after")
                 .on_press(|s: &mut S| s.after_presses += 1)
-                .on_hover_change(|s: &mut S, on, _| {
-                    if on {
-                        s.after_hovers += 1;
-                    }
-                })
+                .on_hover_change(|s: &mut S, on, _| if on { s.after_hovers += 1; })
                 .on_pointer_move(|s: &mut S, _| s.after_moves += 1)
                 .on_secondary_press(|s: &mut S, _, _| s.after_secondary += 1),
         );
@@ -230,28 +173,17 @@ fn open_modal_makes_post_modal_siblings_inert_to_focus_a11y_and_pointer() {
             // A popover anchored inside the modal stays live even when mounted after the modal,
             // while a popover anchored to a background element stays inert.
             root = root
-                .child(
-                    col().key("pop-layer").child(
-                        col()
-                            .key("pop")
-                            .size(120.0, 40.0)
-                            .anchored("pop-trigger", Side::Bottom, Align::Start, 4.0)
-                            .child(button("pop-item").on_press(|s: &mut S| s.pop_presses += 1)),
-                    ),
-                )
-                .child(
-                    col()
-                        .key("bg-pop")
-                        .size(120.0, 40.0)
-                        .anchored("before", Side::Bottom, Align::Start, 4.0)
-                        .child(button("bg-pop-item").on_press(|s: &mut S| s.bg_pop_presses += 1)),
-                );
+                .child(col().key("pop-layer").child(
+                    col().key("pop").size(120.0, 40.0).anchored("pop-trigger", Side::Bottom, Align::Start, 4.0)
+                        .child(button("pop-item").on_press(|s: &mut S| s.pop_presses += 1)),
+                ))
+                .child(col().key("bg-pop").size(120.0, 40.0).anchored("before", Side::Bottom, Align::Start, 4.0)
+                    .child(button("bg-pop-item").on_press(|s: &mut S| s.bg_pop_presses += 1)));
         }
         root
     }
 
-    let mut rt =
-        Runtime::new(S { open: true, click_outside: false, ..S::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(S { open: true, click_outside: false, ..S::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
     rt.set_full_keyboard_access(true);
     rt.frame(0.0);
     rt.frame(0.016);
@@ -276,10 +208,7 @@ fn open_modal_makes_post_modal_siblings_inert_to_focus_a11y_and_pointer() {
     let web_a11y = rt.a11y_json();
     assert!(!web_a11y.contains(r#""after""#), "sibling after modal must leave web a11y mirror");
     assert!(!web_a11y.contains(r#""bg-pop-item""#), "background popover must leave web a11y mirror");
-    assert!(
-        web_a11y.contains(r#""first""#) && web_a11y.contains(r#""pop-item""#),
-        "modal and anchored popover stay in web a11y mirror"
-    );
+    assert!(web_a11y.contains(r#""first""#) && web_a11y.contains(r#""pop-item""#), "modal and anchored popover stay in web a11y mirror");
 
     // Tab and Shift+Tab wrap strictly inside the modal and its anchored popover.
     assert_eq!(focused_element(&rt).map(|(k, _)| k), Some("first".into()));
@@ -330,48 +259,36 @@ fn open_modal_makes_post_modal_siblings_inert_to_focus_a11y_and_pointer() {
 
 #[test]
 fn playground_stage_modal_makes_side_column_inert_and_traps_tab() {
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
     use crate::{App, AppSpec, Playground, Story, text};
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
 
     struct Root;
-    struct S {
-        side_presses: Arc<AtomicUsize>,
-    }
+    struct S { side_presses: Arc<AtomicUsize> }
 
-    fn root_view(_: &Root, _: &mut Cx<Root>) -> El {
-        el()
-    }
+    fn root_view(_: &Root, _: &mut Cx<Root>) -> El { el() }
     fn stage_btn(key: &'static str) -> El {
         el().key(key).role("button").label(key).focusable(true).size(90.0, 24.0).child(text(key))
     }
     fn stage(_: &S, _: &mut Cx<S>) -> El {
-        col().child(stage_btn("before")).child(
-            col()
-                .key("dialog")
-                .role("dialog")
-                .label("Dialog")
-                .modal(false, |_: &mut S| {})
-                .child(stage_btn("first"))
-                .child(stage_btn("last")),
-        )
+        col()
+            .child(stage_btn("before"))
+            .child(
+                col().key("dialog").role("dialog").label("Dialog")
+                    .modal(false, |_: &mut S| {})
+                    .child(stage_btn("first"))
+                    .child(stage_btn("last")),
+            )
     }
     fn side(_: &S, _: &mut Cx<S>) -> El {
-        col().child(stage_btn("side-button").on_press(|s: &mut S| {
-            s.side_presses.fetch_add(1, Ordering::SeqCst);
-        }))
+        col().child(stage_btn("side-button").on_press(|s: &mut S| { s.side_presses.fetch_add(1, Ordering::SeqCst); }))
     }
 
     let side_presses = Arc::new(AtomicUsize::new(0));
     let side_presses_story = Arc::clone(&side_presses);
     let spec = AppSpec::new("repro", (1000.0, 600.0), || Root, root_view);
-    let playground = Playground::<Root>::new().enabled(true).story(
-        Story::new("Repro/Modal", move || S { side_presses: Arc::clone(&side_presses_story) }, stage)
-            .side(side)
-            .variant("Only", |_| {}),
-    );
+    let playground = Playground::<Root>::new()
+        .enabled(true)
+        .story(Story::new("Repro/Modal", move || S { side_presses: Arc::clone(&side_presses_story) }, stage).side(side).variant("Only", |_| {}));
     let mut rt = App::new(spec).playground(playground).headless_runtime((1000.0, 600.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.open_playground("Repro/Modal", None);
@@ -393,11 +310,7 @@ fn playground_stage_modal_makes_side_column_inert_and_traps_tab() {
     }
 
     press(&mut rt, Key::Tab);
-    assert_eq!(
-        focused_element(&rt).map(|(k, _)| k),
-        Some("first".into()),
-        "Tab wraps inside the dialog instead of reaching the side column"
-    );
+    assert_eq!(focused_element(&rt).map(|(k, _)| k), Some("first".into()), "Tab wraps inside the dialog instead of reaching the side column");
     press(&mut rt, Key::Tab);
     assert_eq!(focused_element(&rt).map(|(k, _)| k), Some("last".into()));
 
@@ -405,41 +318,26 @@ fn playground_stage_modal_makes_side_column_inert_and_traps_tab() {
     rt.pointer_down(sx, sy);
     rt.pointer_up(sx, sy);
     rt.frame(0.016);
-    assert_eq!(
-        side_presses.load(Ordering::SeqCst),
-        0,
-        "side column button must ignore clicks while stage modal is open"
-    );
+    assert_eq!(side_presses.load(Ordering::SeqCst), 0, "side column button must ignore clicks while stage modal is open");
 }
 
 #[test]
 fn modal_trap_blocks_background_ignores_escape_and_restores_focus() {
     #[derive(Default)]
-    struct S {
-        open: bool,
-        behind_presses: usize,
-        root_escapes: usize,
-    }
+    struct S { open: bool, behind_presses: usize, root_escapes: usize }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let mut root = col()
             .on_key(|s: &mut S, ev, _| {
-                if ev.key == Key::Escape {
-                    s.root_escapes += 1;
-                    return true;
-                }
+                if ev.key == Key::Escape { s.root_escapes += 1; return true; }
                 false
             })
-            .child(button("opener").on_press(|s: &mut S| {
-                s.behind_presses += 1;
-                s.open = true;
-            }));
+            .child(
+                button("opener").on_press(|s: &mut S| { s.behind_presses += 1; s.open = true; }),
+            );
         if s.open {
             root = root.child(
-                col()
-                    .key("trap")
-                    .absolute(120.0, 0.0)
-                    .size(160.0, 120.0)
+                col().key("trap").absolute(120.0, 0.0).size(160.0, 120.0)
                     .modal_trap()
                     .child(button("stay"))
                     .child(button("done").on_press(|s: &mut S| s.open = false)),
@@ -509,7 +407,7 @@ fn outside_secondary_policy_table_matches_chrome_per_os() {
     ];
     for (platform, is_menu, can_dismiss_outside, expected) in cases {
         assert_eq!(
-            outside_secondary_policy(platform, is_menu, can_dismiss_outside),
+            outside_secondary_policy(platform, is_menu, can_dismiss_outside, None),
             expected,
             "platform={platform:?} is_menu={is_menu} can_dismiss_outside={can_dismiss_outside}",
         );
@@ -521,65 +419,25 @@ fn outside_secondary_press_runtime_repost_and_swallow_branches_all_platforms() {
     use crate::runtime::input::secondary::SecondaryPlatform::{Linux, MacOs, Web, Windows};
 
     #[derive(Clone, Copy, Debug)]
-    enum ModalKind {
-        MenuSelf,
-        MenuChild,
-        Dialog,
-        SelectListbox,
-        MenuLocked,
-        MenuTrap,
-    }
-    struct S {
-        kind: ModalKind,
-        open: bool,
-        closes: usize,
-        bg_hits: usize,
-        bg_other_hits: usize,
-    }
+    enum ModalKind { MenuSelf, MenuChild, Dialog, SelectListbox, MenuLocked, MenuTrap }
+    struct S { kind: ModalKind, open: bool, closes: usize, bg_hits: usize, bg_other_hits: usize }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col()
-            .w_full()
-            .h_full()
-            .child(
-                el().key("bg")
-                    .absolute(0.0, 0.0)
-                    .size(120.0, 60.0)
-                    .on_secondary_press(|s: &mut S, _, _| s.bg_hits += 1),
-            )
-            .child(
-                el().key("bg-other")
-                    .absolute(0.0, 80.0)
-                    .size(120.0, 60.0)
-                    .on_secondary_press(|s: &mut S, _, _| s.bg_other_hits += 1),
-            );
+        let mut root = col().w_full().h_full()
+            .child(el().key("bg").absolute(0.0, 0.0).size(120.0, 60.0)
+                .on_secondary_press(|s: &mut S, _, _| s.bg_hits += 1))
+            .child(el().key("bg-other").absolute(0.0, 80.0).size(120.0, 60.0)
+                .on_secondary_press(|s: &mut S, _, _| s.bg_other_hits += 1));
         if s.open {
             let m = col().key("modal").absolute(200.0, 0.0).size(140.0, 120.0);
             let modal = match s.kind {
-                ModalKind::MenuSelf => m.role("menu").modal(true, |s: &mut S| {
-                    s.open = false;
-                    s.closes += 1;
-                }),
-                ModalKind::MenuChild => m
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.closes += 1;
-                    })
+                ModalKind::MenuSelf => m.role("menu").modal(true, |s: &mut S| { s.open = false; s.closes += 1; }),
+                ModalKind::MenuChild => m.modal(true, |s: &mut S| { s.open = false; s.closes += 1; })
                     .child(col().key("inner-menu").role("menu").size(140.0, 120.0)),
-                ModalKind::Dialog => m.role("dialog").modal(true, |s: &mut S| {
-                    s.open = false;
-                    s.closes += 1;
-                }),
-                ModalKind::SelectListbox => m
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.closes += 1;
-                    })
+                ModalKind::Dialog => m.role("dialog").modal(true, |s: &mut S| { s.open = false; s.closes += 1; }),
+                ModalKind::SelectListbox => m.modal(true, |s: &mut S| { s.open = false; s.closes += 1; })
                     .child(col().key("listbox").role("listbox").size(140.0, 120.0)),
-                ModalKind::MenuLocked => m.role("menu").modal(false, |s: &mut S| {
-                    s.open = false;
-                    s.closes += 1;
-                }),
+                ModalKind::MenuLocked => m.role("menu").modal(false, |s: &mut S| { s.open = false; s.closes += 1; }),
                 ModalKind::MenuTrap => m.role("menu").modal_trap(),
             };
             root = root.child(modal);
@@ -607,11 +465,7 @@ fn outside_secondary_press_runtime_repost_and_swallow_branches_all_platforms() {
             rt.frame(0.0);
             rt.core_mut().secondary_down_for(20.0, 20.0, platform);
             if !repost {
-                assert_eq!(
-                    rt.secondary_claim(),
-                    "app",
-                    "swallowed modal press suppresses browser context menu ({platform:?}, {kind:?})"
-                );
+                assert_eq!(rt.secondary_claim(), "app", "swallowed modal press suppresses browser context menu ({platform:?}, {kind:?})");
             }
             rt.secondary_up(20.0, 20.0);
             rt.frame(0.016);
@@ -647,17 +501,11 @@ fn outside_secondary_press_runtime_repost_and_swallow_branches_all_platforms() {
         );
         rt.frame(0.0);
         rt.core_mut().secondary_down_for(20.0, 20.0, Windows);
-        if cross_frame {
-            rt.frame(0.016);
-        }
+        if cross_frame { rt.frame(0.016); }
         rt.secondary_up(20.0, 100.0);
         rt.frame(0.016);
         assert!(!rt.state.open);
-        assert_eq!(
-            (rt.state.bg_hits, rt.state.bg_other_hits),
-            (0, 0),
-            "drag-off cancels repost (cross_frame={cross_frame})"
-        );
+        assert_eq!((rt.state.bg_hits, rt.state.bg_other_hits), (0, 0), "drag-off cancels repost (cross_frame={cross_frame})");
     }
 }
 
@@ -666,13 +514,7 @@ fn windows_menu_secondary_repost_guards_refuse_new_modal_inert_and_inside_non_bu
     use crate::runtime::input::secondary::SecondaryPlatform::Windows;
 
     #[derive(Clone, Copy)]
-    enum Mode {
-        RefuseClose,
-        OpenNewModal,
-        InertTarget,
-        NestedInDialog,
-        InsideNonBubbling,
-    }
+    enum Mode { RefuseClose, OpenNewModal, InertTarget, NestedInDialog, InsideNonBubbling }
     struct S {
         mode: Mode,
         outer_open: bool,
@@ -685,43 +527,32 @@ fn windows_menu_secondary_repost_guards_refuse_new_modal_inert_and_inside_non_bu
     }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut bg =
-            el().key("bg").absolute(0.0, 0.0).size(120.0, 80.0).on_secondary_press(|s: &mut S, _, _| s.bg_hits += 1);
+        let mut bg = el().key("bg").absolute(0.0, 0.0).size(120.0, 80.0)
+            .on_secondary_press(|s: &mut S, _, _| s.bg_hits += 1);
         if matches!(s.mode, Mode::InertTarget) {
             bg = bg.inert();
         }
         let mut root = col().w_full().h_full().child(bg);
         if matches!(s.mode, Mode::NestedInDialog) && s.outer_open {
             root = root.child(
-                col()
-                    .key("outer")
-                    .absolute(150.0, 0.0)
-                    .size(200.0, 200.0)
-                    .role("dialog")
+                col().key("outer").absolute(150.0, 0.0).size(200.0, 200.0).role("dialog")
                     .modal(false, |s: &mut S| s.outer_open = false)
                     .child(el().key("inner").size(100.0, 60.0).on_secondary_press(|s: &mut S, _, _| s.inner_hits += 1)),
             );
         }
         if s.menu_open {
-            let menu =
-                col().key("menu").absolute(260.0, 120.0).size(120.0, 60.0).role("menu").modal(true, |s: &mut S| {
+            let menu = col().key("menu").absolute(260.0, 120.0).size(120.0, 60.0).role("menu")
+                .modal(true, |s: &mut S| {
                     s.dismisses += 1;
                     match s.mode {
                         Mode::RefuseClose => {}
-                        Mode::OpenNewModal => {
-                            s.menu_open = false;
-                            s.new_modal = true;
-                        }
+                        Mode::OpenNewModal => { s.menu_open = false; s.new_modal = true; }
                         _ => s.menu_open = false,
                     }
                 });
             if matches!(s.mode, Mode::InsideNonBubbling) {
                 root = root.child(
-                    col()
-                        .key("parent")
-                        .absolute(0.0, 0.0)
-                        .w_full()
-                        .h_full()
+                    col().key("parent").absolute(0.0, 0.0).w_full().h_full()
                         .on_secondary_press(|s: &mut S, _, _| s.parent_hits += 1)
                         .child(menu),
                 );
@@ -731,11 +562,7 @@ fn windows_menu_secondary_repost_guards_refuse_new_modal_inert_and_inside_non_bu
         }
         if s.new_modal {
             root = root.child(
-                col()
-                    .key("confirm")
-                    .absolute(0.0, 0.0)
-                    .size(120.0, 80.0)
-                    .role("dialog")
+                col().key("confirm").absolute(0.0, 0.0).size(120.0, 80.0).role("dialog")
                     .modal(true, |s: &mut S| s.new_modal = false)
                     .on_secondary_press(|s: &mut S, _, _| s.inner_hits += 1),
             );
@@ -743,31 +570,17 @@ fn windows_menu_secondary_repost_guards_refuse_new_modal_inert_and_inside_non_bu
         root
     }
 
-    let make = |mode| S {
-        mode,
-        outer_open: true,
-        menu_open: true,
-        new_modal: false,
-        dismisses: 0,
-        bg_hits: 0,
-        inner_hits: 0,
-        parent_hits: 0,
-    };
+    let make = |mode| S { mode, outer_open: true, menu_open: true, new_modal: false, dismisses: 0, bg_hits: 0, inner_hits: 0, parent_hits: 0 };
 
     // 1. Refusing to close drops the repost (both same-frame and cross-frame).
     for cross in [false, true] {
         let mut rt = Runtime::new(make(Mode::RefuseClose), view, (400.0, 220.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.core_mut().secondary_down_for(20.0, 20.0, Windows);
-        if cross {
-            rt.frame(0.016);
-        }
+        if cross { rt.frame(0.016); }
         rt.secondary_up(20.0, 20.0);
         rt.frame(0.016);
-        assert!(
-            rt.state.menu_open && rt.state.dismisses == 1 && rt.state.bg_hits == 0,
-            "refuse close drops repost (cross={cross})"
-        );
+        assert!(rt.state.menu_open && rt.state.dismisses == 1 && rt.state.bg_hits == 0, "refuse close drops repost (cross={cross})");
     }
 
     // 2. Dismissing menu opens a new modal under the pointer: repost is dropped.
@@ -775,15 +588,10 @@ fn windows_menu_secondary_repost_guards_refuse_new_modal_inert_and_inside_non_bu
         let mut rt = Runtime::new(make(Mode::OpenNewModal), view, (400.0, 220.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.core_mut().secondary_down_for(20.0, 20.0, Windows);
-        if cross {
-            rt.frame(0.016);
-        }
+        if cross { rt.frame(0.016); }
         rt.secondary_up(20.0, 20.0);
         rt.frame(0.016);
-        assert!(
-            !rt.state.menu_open && rt.state.new_modal && rt.state.bg_hits == 0 && rt.state.inner_hits == 0,
-            "new modal drops repost (cross={cross})"
-        );
+        assert!(!rt.state.menu_open && rt.state.new_modal && rt.state.bg_hits == 0 && rt.state.inner_hits == 0, "new modal drops repost (cross={cross})");
     }
 
     // 3. Inert target behind menu does not receive the reposted secondary press.
@@ -823,28 +631,15 @@ fn entering_modal_at_zero_opacity_does_not_dismiss_on_inside_primary_or_secondar
     use crate::runtime::input::secondary::SecondaryPlatform::{Linux, MacOs, Web, Windows};
 
     #[derive(Default)]
-    struct S {
-        open: bool,
-        dismisses: usize,
-        bg_secondary: usize,
-    }
+    struct S { open: bool, dismisses: usize, bg_secondary: usize }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col()
-            .key("root")
-            .w_full()
-            .h_full()
+        let mut root = col().key("root").w_full().h_full()
             .on_secondary_press(|s: &mut S, _, _| s.bg_secondary += 1)
             .child(button("opener").on_press(|s: &mut S| s.open = true));
         if s.open {
             root = root.child(
-                col()
-                    .key("modal")
-                    .absolute(100.0, 0.0)
-                    .size(100.0, 120.0)
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.dismisses += 1;
-                    })
+                col().key("modal").absolute(100.0, 0.0).size(100.0, 120.0)
+                    .modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
                     .child(button("one")),
             );
         }
@@ -885,40 +680,20 @@ fn modal_replacing_modal_in_same_commit_returns_focus_to_original_opener() {
     use crate::{TextEdit, TextStyle, text_input};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Mode {
-        InitialFirst,
-        InitialAutofocus,
-        SelfFocusField,
-        SelfFocusTx,
-        TrapModal,
-    }
+    enum Mode { InitialFirst, InitialAutofocus, SelfFocusField, SelfFocusTx, TrapModal }
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Active {
-        None,
-        A,
-        B,
-    }
-    struct S {
-        mode: Mode,
-        active: Active,
-        field: TextEdit,
-    }
+    enum Active { None, A, B }
+    struct S { mode: Mode, active: Active, field: TextEdit }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col()
-            .key("root")
-            .w_full()
-            .h_full()
+        let mut root = col().key("root").w_full().h_full()
             .child(button("before").on_press(|_: &mut S| {}))
             .child(button("opener").on_press(|s: &mut S| s.active = Active::A));
         match s.active {
             Active::None => {}
             Active::A => {
                 root = root.child(
-                    col()
-                        .key("modal-a")
-                        .size(200.0, 120.0)
-                        .role("menu")
+                    col().key("modal-a").size(200.0, 120.0).role("menu")
                         .modal(true, |s: &mut S| s.active = Active::None)
                         .child(button("pick").on_press_tx(|s: &mut S, tx| {
                             s.active = Active::B;
@@ -933,25 +708,20 @@ fn modal_replacing_modal_in_same_commit_returns_focus_to_original_opener() {
             Active::B => {
                 let b_first = button("b-first").on_press(|s: &mut S| s.active = Active::None);
                 let mut b_second = button("b-second").on_press(|s: &mut S| s.active = Active::None);
-                if s.mode == Mode::InitialAutofocus {
-                    b_second = b_second.autofocus();
-                }
-                let mut modal = col().key("modal-b").size(200.0, 120.0).role("dialog").child(b_first).child(b_second);
+                if s.mode == Mode::InitialAutofocus { b_second = b_second.autofocus(); }
+                let mut modal = col().key("modal-b").size(200.0, 120.0).role("dialog")
+                    .child(b_first)
+                    .child(b_second);
                 if s.mode == Mode::SelfFocusField {
                     modal = modal.child(
-                        text_input(&s.field, TextStyle::new(14.0, 400.0))
-                            .key("b-field")
-                            .size(160.0, 28.0)
+                        text_input(&s.field, TextStyle::new(14.0, 400.0)).key("b-field").size(160.0, 28.0)
                             .on_edit(|s: &mut S| &mut s.field),
                     );
                 }
                 let modal = if s.mode == Mode::TrapModal {
                     modal.modal_trap()
                 } else {
-                    modal.modal(true, |s: &mut S| {
-                        s.active = Active::None;
-                        s.field.focused = false;
-                    })
+                    modal.modal(true, |s: &mut S| { s.active = Active::None; s.field.focused = false; })
                 };
                 root = root.child(modal);
             }
@@ -966,12 +736,7 @@ fn modal_replacing_modal_in_same_commit_returns_focus_to_original_opener() {
         (Mode::SelfFocusTx, "b-second"),
         (Mode::TrapModal, "b-first"),
     ] {
-        let mut rt = Runtime::new(
-            S { mode, active: Active::None, field: TextEdit::new("") },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { mode, active: Active::None, field: TextEdit::new("") }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.016);
         press(&mut rt, Key::Tab);
         press(&mut rt, Key::Tab);
@@ -1005,32 +770,17 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
     use crate::{TextEdit, TextStyle, text_input};
 
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Step {
-        None,
-        A,
-        B,
-        C,
-    }
-    struct S {
-        outer: bool,
-        step: Step,
-        field: TextEdit,
-    }
+    enum Step { None, A, B, C }
+    struct S { outer: bool, step: Step, field: TextEdit }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col()
-            .key("root")
-            .w_full()
-            .h_full()
+        let mut root = col().key("root").w_full().h_full()
             .child(button("before").on_press(|_: &mut S| {}))
             .child(button("opener").on_press(|s: &mut S| s.step = Step::A))
             .child(button("open-outer").on_press(|s: &mut S| s.outer = true));
         if s.outer {
             root = root.child(
-                col()
-                    .key("outer")
-                    .size(300.0, 200.0)
-                    .role("dialog")
+                col().key("outer").size(300.0, 200.0).role("dialog")
                     .modal(true, |s: &mut S| s.outer = false)
                     .child(button("outer-first").on_press(|_: &mut S| {}))
                     .child(button("open-a").on_press(|s: &mut S| s.step = Step::A)),
@@ -1040,49 +790,24 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
             Step::None => {}
             Step::A => {
                 root = root.child(
-                    col()
-                        .key("modal-a")
-                        .size(200.0, 120.0)
-                        .role("menu")
+                    col().key("modal-a").size(200.0, 120.0).role("menu")
                         .modal(true, |s: &mut S| s.step = Step::None)
-                        .child(button("to-b").on_press(|s: &mut S| {
-                            s.step = Step::B;
-                            s.field.focused = true;
-                        }))
-                        .child(button("replace-both").on_press(|s: &mut S| {
-                            s.outer = false;
-                            s.step = Step::C;
-                        })),
+                        .child(button("to-b").on_press(|s: &mut S| { s.step = Step::B; s.field.focused = true; }))
+                        .child(button("replace-both").on_press(|s: &mut S| { s.outer = false; s.step = Step::C; })),
                 );
             }
             Step::B => {
                 root = root.child(
-                    col()
-                        .key("modal-b")
-                        .size(200.0, 120.0)
-                        .role("dialog")
-                        .modal(true, |s: &mut S| {
-                            s.step = Step::None;
-                            s.field.focused = false;
-                        })
-                        .child(
-                            text_input(&s.field, TextStyle::new(14.0, 400.0))
-                                .key("b-field")
-                                .size(160.0, 28.0)
-                                .on_edit(|s: &mut S| &mut s.field),
-                        )
-                        .child(button("to-c").on_press(|s: &mut S| {
-                            s.field.focused = false;
-                            s.step = Step::C;
-                        })),
+                    col().key("modal-b").size(200.0, 120.0).role("dialog")
+                        .modal(true, |s: &mut S| { s.step = Step::None; s.field.focused = false; })
+                        .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).key("b-field").size(160.0, 28.0)
+                            .on_edit(|s: &mut S| &mut s.field))
+                        .child(button("to-c").on_press(|s: &mut S| { s.field.focused = false; s.step = Step::C; })),
                 );
             }
             Step::C => {
                 root = root.child(
-                    col()
-                        .key("modal-c")
-                        .size(200.0, 120.0)
-                        .role("dialog")
+                    col().key("modal-c").size(200.0, 120.0).role("dialog")
                         .modal(true, |s: &mut S| s.step = Step::None)
                         .child(button("c-first"))
                         .child(button("c-auto").autofocus()),
@@ -1093,12 +818,7 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
     }
 
     // 1. Top-level chain of three: opener -> A -> B (self-focused field) -> C (autofocus) -> opener.
-    let mut rt = Runtime::new(
-        S { outer: false, step: Step::None, field: TextEdit::new("") },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { outer: false, step: Step::None, field: TextEdit::new("") }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.016);
     press(&mut rt, Key::Tab);
     press(&mut rt, Key::Tab);
@@ -1115,12 +835,7 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
     assert_eq!(focused_element(&rt), Some(("opener".into(), true)), "chain of three returns to original opener");
 
     // 2. Nested [Outer, A] -> [Outer, B] preserves Outer's opener (not outer-first), then Outer -> open-outer.
-    let mut rt = Runtime::new(
-        S { outer: false, step: Step::None, field: TextEdit::new("") },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { outer: false, step: Step::None, field: TextEdit::new("") }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.016);
     press(&mut rt, Key::Tab);
     press(&mut rt, Key::Tab);
@@ -1134,11 +849,7 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
     press(&mut rt, Key::Text(" ".into()));
     assert_eq!(focused_element(&rt).map(|(k, _)| k), Some("b-field".into()));
     press(&mut rt, Key::Escape);
-    assert_eq!(
-        focused_element(&rt),
-        Some(("open-a".into(), true)),
-        "closing nested replacement returns to inner opener"
-    );
+    assert_eq!(focused_element(&rt), Some(("open-a".into(), true)), "closing nested replacement returns to inner opener");
     press(&mut rt, Key::Escape);
     assert_eq!(focused_element(&rt), Some(("open-outer".into(), true)), "closing outer returns to page opener");
 
@@ -1152,83 +863,44 @@ fn modal_replacement_chain_of_three_and_nested_replacements_preserve_restore() {
     assert!(!rt.state.outer && rt.state.step == Step::C);
     assert_eq!(focused_element(&rt), Some(("c-auto".into(), true)));
     press(&mut rt, Key::Escape);
-    assert_eq!(
-        focused_element(&rt),
-        Some(("open-outer".into(), true)),
-        "replacing two popped modals carries outermost restore"
-    );
+    assert_eq!(focused_element(&rt), Some(("open-outer".into(), true)), "replacing two popped modals carries outermost restore");
 }
 
 #[test]
 fn modal_replacement_with_removed_disabled_or_inert_opener_keeps_focus_sensible() {
     #[derive(Clone, Copy, Debug)]
-    enum OpenerLoss {
-        DisabledAtReplace,
-        RemovedAtReplace,
-        InertAtReplace,
-        DisabledAtClose,
-        RemovedAtClose,
-    }
+    enum OpenerLoss { DisabledAtReplace, RemovedAtReplace, InertAtReplace, DisabledAtClose, RemovedAtClose }
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Active {
-        None,
-        A,
-        B,
-    }
-    struct S {
-        loss: OpenerLoss,
-        outer: bool,
-        active: Active,
-        lost: bool,
-    }
+    enum Active { None, A, B }
+    struct S { loss: OpenerLoss, outer: bool, active: Active, lost: bool }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let make_opener = |key: &str| -> Option<El> {
             let removed = s.lost && matches!(s.loss, OpenerLoss::RemovedAtReplace | OpenerLoss::RemovedAtClose);
-            if removed {
-                return None;
-            }
+            if removed { return None; }
             let disabled = s.lost && matches!(s.loss, OpenerLoss::DisabledAtReplace | OpenerLoss::DisabledAtClose);
             let mut b = button(key).disabled(disabled).on_press(|s: &mut S| s.active = Active::A);
-            if s.lost && matches!(s.loss, OpenerLoss::InertAtReplace) {
-                b = b.inert();
-            }
+            if s.lost && matches!(s.loss, OpenerLoss::InertAtReplace) { b = b.inert(); }
             Some(b)
         };
-        let mut root = col().key("root").w_full().h_full().child(button("before").on_press(|_: &mut S| {}));
-        if !s.outer
-            && let Some(op) = make_opener("opener")
-        {
-            root = root.child(op);
-        }
+        let mut root = col().key("root").w_full().h_full()
+            .child(button("before").on_press(|_: &mut S| {}));
+        if !s.outer && let Some(op) = make_opener("opener") { root = root.child(op); }
         if s.outer {
-            let mut outer = col()
-                .key("outer")
-                .size(300.0, 200.0)
-                .role("dialog")
+            let mut outer = col().key("outer").size(300.0, 200.0).role("dialog")
                 .modal(true, |s: &mut S| s.outer = false)
                 .child(button("other").on_press(|_: &mut S| {}));
-            if let Some(op) = make_opener("open-a") {
-                outer = outer.child(op);
-            }
+            if let Some(op) = make_opener("open-a") { outer = outer.child(op); }
             root = root.child(outer);
         }
         match s.active {
             Active::None => {}
             Active::A => {
                 root = root.child(
-                    col()
-                        .key("modal-a")
-                        .size(200.0, 120.0)
-                        .role("menu")
+                    col().key("modal-a").size(200.0, 120.0).role("menu")
                         .modal(true, |s: &mut S| s.active = Active::None)
                         .child(button("pick").on_press(|s: &mut S| {
-                            if matches!(
-                                s.loss,
-                                OpenerLoss::DisabledAtReplace
-                                    | OpenerLoss::RemovedAtReplace
-                                    | OpenerLoss::InertAtReplace
-                            ) {
+                            if matches!(s.loss, OpenerLoss::DisabledAtReplace | OpenerLoss::RemovedAtReplace | OpenerLoss::InertAtReplace) {
                                 s.lost = true;
                             }
                             s.active = Active::B;
@@ -1237,10 +909,7 @@ fn modal_replacement_with_removed_disabled_or_inert_opener_keeps_focus_sensible(
             }
             Active::B => {
                 root = root.child(
-                    col()
-                        .key("modal-b")
-                        .size(200.0, 120.0)
-                        .role("dialog")
+                    col().key("modal-b").size(200.0, 120.0).role("dialog")
                         .modal(true, |s: &mut S| {
                             if matches!(s.loss, OpenerLoss::DisabledAtClose | OpenerLoss::RemovedAtClose) {
                                 s.lost = true;
@@ -1268,12 +937,7 @@ fn modal_replacement_with_removed_disabled_or_inert_opener_keeps_focus_sensible(
     ] {
         // Top-level: focus enters B while B is open, does not return to disabled/inert/removed opener on close,
         // and Tab cleanly lands on the remaining enabled control.
-        let mut rt = Runtime::new(
-            S { loss, outer: false, active: Active::None, lost: false },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { loss, outer: false, active: Active::None, lost: false }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.016);
         press(&mut rt, Key::Tab);
         press(&mut rt, Key::Tab);
@@ -1288,12 +952,7 @@ fn modal_replacement_with_removed_disabled_or_inert_opener_keeps_focus_sensible(
         assert_eq!(focused_element(&rt), Some(("before".into(), true)), "Tab reaches remaining control ({loss:?})");
 
         // Nested inside Outer: closing B falls back inside Outer to "other", never nowhere.
-        let mut rt = Runtime::new(
-            S { loss, outer: true, active: Active::None, lost: false },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { loss, outer: true, active: Active::None, lost: false }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.016);
         press(&mut rt, Key::Tab);
         assert_eq!(focused_element(&rt), Some(("open-a".into(), true)));
@@ -1301,10 +960,6 @@ fn modal_replacement_with_removed_disabled_or_inert_opener_keeps_focus_sensible(
         press(&mut rt, Key::Text(" ".into()));
         assert_eq!(focused_element(&rt), Some(("b-ok".into(), true)), "nested focus enters B ({loss:?})");
         press(&mut rt, Key::Escape);
-        assert_eq!(
-            focused_element(&rt),
-            Some(("other".into(), true)),
-            "nested close falls back inside Outer ({loss:?})"
-        );
+        assert_eq!(focused_element(&rt), Some(("other".into(), true)), "nested close falls back inside Outer ({loss:?})");
     }
 }

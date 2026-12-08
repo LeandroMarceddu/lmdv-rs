@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::el::{ElementsReadFn, PickRead};
+use crate::states::StateAccess;
 use crate::{ElementInfo, Tx};
 
 impl Tx {
@@ -37,10 +38,20 @@ impl Tx {
     /// ```
     pub fn read_elements<S: 'static>(&mut self, f: impl FnOnce(&mut S, &[ElementInfo], &mut Tx) + 'static) {
         let f: ElementsReadFn = Box::new(move |s, elements, tx| {
-            if let Some(s) = s.cast::<S>() {
-                f(s, elements, tx);
-            }
+            if let Some(s) = s.cast::<S>() { f(s, elements, tx); }
         });
-        self.pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
+        self.cold_mut().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
+    }
+
+    /// [`Self::read_elements`] delivering the active state via [`StateAccess`] so non-generic
+    /// handlers can inspect presented elements without naming `S`.
+    ///
+    /// Call [`StateAccess::cast`] inside `f` to skip cleanly if a playground stage was dropped.
+    pub fn read_elements_erased(
+        &mut self,
+        f: impl FnOnce(StateAccess<'_>, &[ElementInfo], &mut Tx) + 'static,
+    ) {
+        let f: ElementsReadFn = Box::new(move |s, elements, tx| f(StateAccess::new(s), elements, tx));
+        self.cold_mut().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
     }
 }

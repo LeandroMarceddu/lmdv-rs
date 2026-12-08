@@ -24,7 +24,7 @@ fn initial(prop: &str) -> &'static str {
         "flex-wrap" => "nowrap",
         "flex-grow" | "row-gap" | "column-gap" | "border-radius" => "0",
         "flex-shrink" | "opacity" => "1",
-        "background" | "box-shadow" | "filter" | "backdrop-filter" => "none",
+        "background" | "box-shadow" | "filter" | "backdrop-filter" | "clip-path" => "none",
         _ => "unset",
     }
 }
@@ -46,35 +46,24 @@ pub(crate) fn page(widths: &[(f32, Vec<ExportNode>)]) -> (String, String) {
         let mut props: Vec<&'static str> = Vec::new();
         for n in found.iter().flatten() {
             for (p, _) in &n.decls {
-                if !props.contains(p) {
-                    props.push(p);
-                }
+                if !props.contains(p) { props.push(p); }
             }
         }
-        if found.iter().any(Option::is_none) && !props.contains(&"display") {
-            props.push("display");
-        }
+        if found.iter().any(Option::is_none) && !props.contains(&"display") { props.push("display"); }
         let mut mine = Vec::new();
         let mut last: Option<String> = None;
         for (k, n) in found.iter().enumerate() {
             let text = match n {
                 None => "display:none".to_owned(),
-                Some(n) => props
-                    .iter()
-                    .map(|p| {
-                        let v = n.decls.iter().rev().find(|(q, _)| q == p).map_or(initial(p), |(_, v)| v.as_str());
-                        format!("{p}:{v}")
-                    })
-                    .collect::<Vec<_>>()
-                    .join(";"),
+                Some(n) => props.iter().map(|p| {
+                    let v = n.decls.iter().rev().find(|(q, _)| q == p).map_or(initial(p), |(_, v)| v.as_str());
+                    format!("{p}:{v}")
+                }).collect::<Vec<_>>().join(";"),
             };
             // Only the base width writes a rule that sets nothing.
             if last.as_deref() != Some(&text) && !(k == 0 && text.is_empty()) {
                 let next = classes[k].len();
-                let name = classes[k]
-                    .entry(text.clone())
-                    .or_insert_with(|| format!("{}{}", RANGE_PREFIX[k], base36(next)))
-                    .clone();
+                let name = classes[k].entry(text.clone()).or_insert_with(|| format!("{}{}", RANGE_PREFIX[k], base36(next))).clone();
                 mine.push(name);
             }
             last = Some(text);
@@ -86,35 +75,25 @@ pub(crate) fn page(widths: &[(f32, Vec<ExportNode>)]) -> (String, String) {
         let mut block = String::new();
         let mut sorted: Vec<(&String, &String)> = rules.iter().collect();
         sorted.sort_by(|a, b| a.1.len().cmp(&b.1.len()).then(a.1.cmp(b.1)));
-        for (decls, name) in sorted {
-            write!(block, ".{name}{{{decls}}}").ok();
-        }
-        if k == 0 {
-            css.push_str(&block);
-        } else if !block.is_empty() {
+        for (decls, name) in sorted { write!(block, ".{name}{{{decls}}}").ok(); }
+        if k == 0 { css.push_str(&block); } else if !block.is_empty() {
             write!(css, "@media (min-width:{}px){{{block}}}", widths[k].0).ok();
         }
     }
     let mut body = String::new();
     let mut open: Vec<&'static str> = Vec::new();
     for (node, cls) in primary.iter().zip(&node_classes) {
-        while open.len() > node.depth {
-            write!(body, "</{}>", open.pop().unwrap()).ok();
-        }
+        while open.len() > node.depth { write!(body, "</{}>", open.pop().unwrap()).ok(); }
         let names: Vec<&str> = node.text.then_some("t").into_iter().chain(cls.iter().map(String::as_str)).collect();
         let class = if names.is_empty() { String::new() } else { format!(" class=\"{}\"", names.join(" ")) };
         let root = if node.depth == 0 { " data-rune-static" } else { "" };
         let sizes = if node.attrs.contains(" srcset=") { sizes(node, widths, &by_path) } else { String::new() };
         write!(body, "<{}{root}{class}{}{sizes}>", node.tag, node.attrs).ok();
-        if node.tag == "img" {
-            continue;
-        }
+        if node.tag == "img" { continue; }
         body.push_str(&node.inner);
         open.push(node.tag);
     }
-    while let Some(tag) = open.pop() {
-        write!(body, "</{tag}>").ok();
-    }
+    while let Some(tag) = open.pop() { write!(body, "</{tag}>").ok(); }
     (body, css)
 }
 
@@ -124,9 +103,7 @@ fn sizes(node: &ExportNode, widths: &[(f32, Vec<ExportNode>)], by_path: &[HashMa
     let vw = |k: usize| by_path[k].get(node.path.as_str()).map(|n| (n.width / widths[k].0 * 100.0).ceil());
     let mut parts: Vec<String> = Vec::new();
     for k in (1..widths.len()).rev() {
-        if let Some(v) = vw(k) {
-            parts.push(format!("(min-width:{}px) {v}vw", widths[k].0));
-        }
+        if let Some(v) = vw(k) { parts.push(format!("(min-width:{}px) {v}vw", widths[k].0)); }
     }
     parts.push(format!("{}vw", vw(0).unwrap_or(100.0)));
     format!(" sizes=\"{}\"", parts.join(","))
@@ -138,9 +115,7 @@ fn base36(mut n: usize) -> String {
     loop {
         out.push(digits[n % 36]);
         n /= 36;
-        if n == 0 {
-            break;
-        }
+        if n == 0 { break; }
     }
     out.reverse();
     String::from_utf8(out).unwrap()

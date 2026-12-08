@@ -3,6 +3,8 @@ use std::cell::Cell;
 use rune::{Cx, El, Env, Runtime};
 use rune_kit::{Kit, RollingText};
 
+use super::rolling_text::{columns, roll};
+
 struct State {
     value: u32,
     reads: bool,
@@ -19,31 +21,24 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     rune::col()
         .padding(20.0)
         .child(rune::el().key("probe").size(s.value as f32 * 10.0, 10.0))
-        .child(RollingText::new("retry-count", s.value.to_string()).value(s.value as f64).build(&Kit::neutral(true)))
+        .child(RollingText::new("retry-count", s.value.to_string()).build(&Kit::neutral(true)))
 }
 
 #[test]
-fn layout_read_retries_keep_the_changed_glyphs_enter_and_direction() {
+fn layout_read_retries_keep_the_roll_and_its_direction() {
     for reads in [true, false] {
-        let mut rt =
-            Runtime::new(State { value: 9, reads, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0));
+        let mut rt = Runtime::new(State { value: 9, reads, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0));
         rt.frame(0.0);
         for value in [8, 9] {
+            let start = roll(&rt, &columns(&rt, "retry-count")[0]);
             let before = rt.state.views.get();
             rt.update(|s, _| s.value = value);
-            rt.frame(1.0 / 120.0);
+            rt.frame(1.0 / 60.0);
             assert!(rt.state.views.get() >= before + 2, "the layout read retried the view");
-            let digit = rt
-                .elements()
-                .into_iter()
-                .find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("retry-count.")))
-                .unwrap();
-            assert!(digit.opacity < 0.5, "the new digit fades in, even after a retry: {}", digit.opacity);
-            let dy = digit.rect[1] - digit.target[1];
-            assert!(if value == 8 { dy < -1.0 } else { dy > 1.0 }, "the digit rolls in the value's direction: {dy}");
-            for _ in 0..120 {
-                rt.frame(1.0 / 120.0);
-            }
+            let moved = roll(&rt, &columns(&rt, "retry-count")[0]) - start;
+            assert!(if value == 8 { moved < -0.02 } else { moved > 0.02 }, "the wheel rolls the value's way, even after a retry: {moved}");
+            assert!(moved.abs() < 0.9, "and doesn't jump: {moved}");
+            for _ in 0..120 { rt.frame(1.0 / 120.0); }
         }
     }
 }
@@ -52,28 +47,14 @@ fn layout_read_retries_keep_the_changed_glyphs_enter_and_direction() {
 fn rolling_text_retry_motion_gate() {
     use rune::motion_gate::{self, Run};
 
-    motion_gate::gate_rows(
-        vec![(
-            "rolling-text/layout-read-retry".into(),
-            Box::new(|| {
-                let mut r = Run::new(
-                    Runtime::new(
-                        State { value: 9, reads: true, views: Cell::new(0) },
-                        view,
-                        (400.0, 120.0),
-                        Env::new(true, 2.0),
-                    ),
-                    120.0,
-                );
-                r.idle(0.5);
-                r.step();
-                r.act("down", |rt| rt.update(|s, _| s.value = 8));
-                r.play(0.8);
-                r.act("up", |rt| rt.update(|s, _| s.value = 9));
-                r.play(1.0);
-                r.rec
-            }),
-        )],
-        &[],
-    );
+    motion_gate::gate_rows(vec![("rolling-text/layout-read-retry".into(), Box::new(|| {
+        let mut r = Run::new(Runtime::new(State { value: 9, reads: true, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0)), 120.0);
+        r.idle(0.5);
+        r.step();
+        r.act("down", |rt| rt.update(|s, _| s.value = 8));
+        r.play(0.8);
+        r.act("up", |rt| rt.update(|s, _| s.value = 9));
+        r.play(1.0);
+        r.rec
+    }))], &[]);
 }

@@ -12,9 +12,9 @@ impl El {
     /// Ranges are UTF-8 bytes of the string `f` is given; an empty one, or one that ends past
     /// the text or off a char boundary, is skipped. Text fields, secure ([`El::secure`]) and
     /// live ([`El::live_text`]) texts are left alone and `f` isn't called for them. It sees the
-    /// subtree as built so far: [`memo`](crate::memo) subtrees (key their deps on the query
-    /// instead) and rows that [`virtual_rows`](crate::virtual_rows) builds later are not visited,
-    /// so call it inside those builders too.
+    /// subtree as built so far: [`memo`](crate::memo()) subtrees (key their deps on the query
+    /// instead) and rows that [`virtual_rows`](crate::El::virtual_rows) builds later are not
+    /// visited, so call it inside those builders too.
     ///
     /// ```
     /// use rune::{Span, TextHighlight, col, oklch, rich, text};
@@ -31,10 +31,7 @@ impl El {
     ///     });
     /// # let _ = page;
     /// ```
-    pub fn highlight_texts<I: IntoIterator<Item = crate::text::TextHighlight>>(
-        mut self,
-        mut f: impl FnMut(&str) -> I,
-    ) -> Self {
+    pub fn highlight_texts<I: IntoIterator<Item = crate::text::TextHighlight>>(mut self, mut f: impl FnMut(&str) -> I) -> Self {
         let mut each = |s: &str| f(s).into_iter().collect::<Vec<_>>();
         self.highlight_texts_in(&mut each);
         self

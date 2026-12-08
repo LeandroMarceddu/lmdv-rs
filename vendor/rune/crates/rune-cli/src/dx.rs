@@ -8,8 +8,14 @@ use crate::REQUIRED_DX_VERSION;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DxStatus {
-    Ready { path: PathBuf, version: String },
-    WrongVersion { path: PathBuf, version: String },
+    Ready {
+        path: PathBuf,
+        version: String,
+    },
+    WrongVersion {
+        path: PathBuf,
+        version: String,
+    },
     Missing,
 }
 
@@ -29,7 +35,9 @@ impl DxStatus {
 /// non-Dioxus binaries such as Deno's `dx`).
 pub fn detect() -> DxStatus {
     let unpinned = is_unpinned_env();
-    let explicit = env::var_os("RUNE_DX").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let explicit = env::var_os("RUNE_DX")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     if let Some(path) = explicit {
         if !path.is_file() {
             return DxStatus::Missing;
@@ -72,7 +80,9 @@ pub fn is_required_dioxus_version(version_output: &str) -> bool {
     // Match exact token `0.7.10` (avoiding e.g. `0.7.100`).
     lower
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
-        .any(|tok| tok == REQUIRED_DX_VERSION || tok.strip_prefix('v') == Some(REQUIRED_DX_VERSION))
+        .any(|tok| {
+            tok == REQUIRED_DX_VERSION || tok.strip_prefix('v') == Some(REQUIRED_DX_VERSION)
+        })
 }
 
 /// Returns `true` if `version_output` identifies any Dioxus CLI build (excluding unrelated
@@ -94,11 +104,16 @@ pub fn accepts_version(version_output: &str, explicit_override: bool, unpinned: 
 
 /// Parses an env-var flag value for `RUNE_DX_UNPINNED` (`1`, `true`, `yes`, `on`).
 pub fn parse_unpinned_flag(value: &str) -> bool {
-    matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "1" | "true" | "yes" | "on"
+    )
 }
 
 fn is_unpinned_env() -> bool {
-    env::var_os("RUNE_DX_UNPINNED").and_then(|v| v.into_string().ok()).is_some_and(|v| parse_unpinned_flag(&v))
+    env::var_os("RUNE_DX_UNPINNED")
+        .and_then(|v| v.into_string().ok())
+        .is_some_and(|v| parse_unpinned_flag(&v))
 }
 
 fn read_version(path: &Path) -> String {
@@ -148,5 +163,8 @@ fn auto_candidate_paths() -> Vec<PathBuf> {
 }
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
-    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).filter(|v| !v.is_empty()).map(PathBuf::from)
+    env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }

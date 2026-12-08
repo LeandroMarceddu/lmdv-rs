@@ -1,6 +1,4 @@
-use crate::{
-    Cx, El, Env, GrowthSpec, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, col, text_input,
-};
+use crate::{Cx, El, Env, GrowthSpec, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, col, text_input};
 
 fn make_blocks(count: usize, focus_at: Option<usize>) -> Vec<TextEdit> {
     (0..count)
@@ -19,27 +17,40 @@ fn make_blocks(count: usize, focus_at: Option<usize>) -> Vec<TextEdit> {
         .collect()
 }
 
+#[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
 fn blocks_view(s: &Vec<TextEdit>, _: &mut Cx<Vec<TextEdit>>) -> El {
     let style = TextStyle::new(15.0, 400.0);
     let children = s.iter().enumerate().map(|(i, edit)| {
-        text_input(edit, style).key(format!("b{i}")).w_full().on_edit(move |s: &mut Vec<TextEdit>| &mut s[i]).on_submit(
-            move |s: &mut Vec<TextEdit>, _| {
-                let _ = s[i].insert("\n");
-            },
-        )
+        text_input(edit, style)
+            .key(format!("b{i}"))
+            .w_full()
+            .on_edit(move |s: &mut Vec<TextEdit>| &mut s[i])
+            .on_submit(move |s: &mut Vec<TextEdit>, _| {
+                s[i].insert("\n");
+            })
     });
     col().w_full().h_full().padding(20.0).child(
-        col().key("viewport").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").w_full().gap(10.0).children(children).growth(GrowthSpec::default()).virtualize(36.0),
-        ),
+        col()
+            .key("viewport")
+            .w_full()
+            .grow(1.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(
+                col()
+                    .key("rows")
+                    .w_full()
+                    .gap(10.0)
+                    .children(children)
+                    .growth(GrowthSpec::default())
+                    .virtualize(36.0),
+            ),
     )
 }
 
 fn assert_caret_aligned(rt: &Runtime<Vec<TextEdit>>, key: &str, step: &str) {
     let els = rt.elements();
     let viewport = els.iter().find(|e| e.key.as_deref() == Some("viewport")).expect("viewport").rect;
-    let field =
-        els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{step}: {key} not mounted"));
+    let field = els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{step}: {key} not mounted"));
     assert!(field.focused, "{step}: {key} should be focused");
     let caret = field.caret.unwrap_or_else(|| panic!("{step}: {key} missing ElementInfo::caret"));
     assert!(
@@ -66,23 +77,13 @@ fn growth_gap_is_painted_and_included_in_scroll_extent() {
     // Cover both a plain growth column and a virtual window. Fixed row heights make
     // the expected painted spacing independent of text shaping and estimates.
     for virtualized in [false, true] {
-        let mut rt = Runtime::new(
-            virtualized,
-            |virtualized: &bool, _: &mut Cx<bool>| {
-                let mut rows = col()
-                    .key("rows")
-                    .w_full()
-                    .gaps(7.0, 19.0)
-                    .growth(GrowthSpec::default())
-                    .children((0..100).map(|i| crate::el().key(format!("r{i}")).h(20.0).w_full()));
-                if *virtualized {
-                    rows = rows.virtualize(20.0);
-                }
-                col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows)
-            },
-            (300.0, 120.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(virtualized, |virtualized: &bool, _: &mut Cx<bool>| {
+            let mut rows = col().key("rows").w_full().gaps(7.0, 19.0)
+                .growth(GrowthSpec::default())
+                .children((0..100).map(|i| crate::el().key(format!("r{i}")).h(20.0).w_full()));
+            if *virtualized { rows = rows.virtualize(20.0); }
+            col().w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(rows)
+        }, (300.0, 120.0), Env::new(true, 1.0));
         rt.frame(0.0);
         let elements = rt.elements();
         let a = elements.iter().find(|e| e.key.as_deref() == Some("r0")).unwrap();
@@ -113,15 +114,10 @@ fn offscreen_focus_is_deterministic_and_does_not_resurrect_after_blur_or_removal
     rt.update(|s, _| s[190].focused = true);
     rt.frame(0.0);
     assert!(rt.state[190].focused);
-    rt.update(|s, _| {
-        s.truncate(100);
-    });
+    rt.update(|s, _| { s.truncate(100); });
     rt.frame(0.0);
     assert!(rt.kbd.focus.path().is_none(), "deleted offscreen input loses focus");
-    rt.update(|s, tx| {
-        s.extend(make_blocks(140, None));
-        tx.scroll_into_view("b190");
-    });
+    rt.update(|s, tx| { s.extend(make_blocks(140, None)); tx.scroll_into_view("b190"); });
     rt.frame(0.0);
     assert!(!rt.state[190].focused, "reusing a deleted path must not restore focus");
 }
@@ -226,7 +222,9 @@ fn virtual_growth_stack_scrolling_away_and_back_keeps_focus_and_caret_in_rect() 
 #[test]
 fn virtual_growth_stack_arrow_key_follow_caret_tracks_drawn_caret() {
     let mut blocks = make_blocks(220, None);
-    blocks[160] = TextEdit::new(&(0..16).map(|l| format!("tall block line {l}")).collect::<Vec<_>>().join("\n"));
+    blocks[160] = TextEdit::new(
+        (0..16).map(|l| format!("tall block line {l}")).collect::<Vec<_>>().join("\n"),
+    );
     blocks[160].focused = true;
     blocks[160].set_caret(0);
     let mut rt = Runtime::new(blocks, blocks_view, (640.0, 500.0), Env::new(true, 2.0));
@@ -250,27 +248,12 @@ fn virtual_growth_stack_arrow_key_follow_caret_tracks_drawn_caret() {
 fn follow_caret_leaves_the_scroll_margin_clear_until_the_content_ends() {
     let mut edit = TextEdit::new((0..40).map(|l| format!("line {l}")).collect::<Vec<_>>().join("\n"));
     edit.focused = true;
-    let mut rt = Runtime::new(
-        edit,
-        |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col().w_full().h_full().child(
-                col()
-                    .key("viewport")
-                    .w_full()
-                    .h(160.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .scroll_margin(16.0)
-                    .child(
-                        text_input(e, TextStyle::new(13.0, 400.0).lh(20.0))
-                            .key("field")
-                            .w_full()
-                            .on_edit(|s: &mut TextEdit| s),
-                    ),
-            )
-        },
-        (300.0, 400.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(edit, |e: &TextEdit, _: &mut Cx<TextEdit>| {
+        col().w_full().h_full().child(
+            col().key("viewport").w_full().h(160.0).scroll(ScrollSpec { stick_bottom: false }).scroll_margin(16.0)
+                .child(text_input(e, TextStyle::new(13.0, 400.0).lh(20.0)).key("field").w_full().on_edit(|s: &mut TextEdit| s)),
+        )
+    }, (300.0, 400.0), Env::new(true, 2.0));
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Text("!".into()), mods: Mods::default() });
     rt.frame(1.0 / 120.0);
@@ -299,18 +282,17 @@ fn on_input_key_edit_and_caret_move_follow_caret_while_noop_leaves_scroll() {
     }
     let mut edit = TextEdit::new((0..40).map(|l| format!("line {l}")).collect::<Vec<_>>().join("\n"));
     edit.focused = true;
-    let mut rt = Runtime::new(
-        S { edit, noops: 0 },
-        |s: &S, _: &mut Cx<S>| {
-            col().w_full().h_full().child(
-                col().key("viewport").w_full().h(160.0).scroll(ScrollSpec { stick_bottom: false }).child(
+    let mut rt = Runtime::new(S { edit, noops: 0 }, |s: &S, _: &mut Cx<S>| {
+        col().w_full().h_full().child(
+            col().key("viewport").w_full().h(160.0).scroll(ScrollSpec { stick_bottom: false })
+                .child(
                     text_input(&s.edit, TextStyle::new(13.0, 400.0).lh(20.0))
                         .key("field")
                         .w_full()
                         .on_edit(|s: &mut S| &mut s.edit)
                         .on_input_key(|s: &mut S, ev, _| match &ev.key {
                             Key::Enter => {
-                                let _ = s.edit.insert("\n");
+                                s.edit.insert("\n");
                                 true
                             }
                             Key::Command('k') => {
@@ -324,11 +306,8 @@ fn on_input_key_edit_and_caret_move_follow_caret_while_noop_leaves_scroll() {
                             _ => false,
                         }),
                 ),
-            )
-        },
-        (300.0, 400.0),
-        Env::new(true, 2.0),
-    );
+        )
+    }, (300.0, 400.0), Env::new(true, 2.0));
     rt.frame(0.0);
 
     let rects = |rt: &Runtime<S>| {
@@ -395,34 +374,27 @@ fn on_input_key_edit_and_caret_move_follow_caret_while_noop_leaves_scroll() {
 
 #[test]
 fn on_input_key_removing_field_does_not_panic() {
-    struct S {
-        renaming: Option<TextEdit>,
-    }
+    struct S { renaming: Option<TextEdit> }
     let mut edit = TextEdit::new("draft");
     edit.focused = true;
-    let mut rt = Runtime::new(
-        S { renaming: Some(edit) },
-        |s: &S, _: &mut Cx<S>| {
-            let mut root = col().w_full().h_full();
-            if let Some(edit) = &s.renaming {
-                root = root.child(
-                    text_input(edit, TextStyle::new(13.0, 400.0))
-                        .key("rename")
-                        .on_edit(|s: &mut S| s.renaming.as_mut().unwrap())
-                        .on_input_key(|s: &mut S, ev, _| {
-                            if ev.key == Key::Escape {
-                                s.renaming = None;
-                                return true;
-                            }
-                            false
-                        }),
-                );
-            }
-            root
-        },
-        (300.0, 200.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { renaming: Some(edit) }, |s: &S, _: &mut Cx<S>| {
+        let mut root = col().w_full().h_full();
+        if let Some(edit) = &s.renaming {
+            root = root.child(
+                text_input(edit, TextStyle::new(13.0, 400.0))
+                    .key("rename")
+                    .on_edit(|s: &mut S| s.renaming.as_mut().unwrap())
+                    .on_input_key(|s: &mut S, ev, _| {
+                        if ev.key == Key::Escape {
+                            s.renaming = None;
+                            return true;
+                        }
+                        false
+                    }),
+            );
+        }
+        root
+    }, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.has_focus());
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
@@ -431,9 +403,7 @@ fn on_input_key_removing_field_does_not_panic() {
     assert!(!rt.has_focus());
 }
 
-fn mono_style() -> TextStyle {
-    TextStyle::new(13.0, 400.0).lh(20.0).mono()
-}
+fn mono_style() -> TextStyle { TextStyle::new(13.0, 400.0).lh(20.0).mono() }
 
 #[test]
 fn nowrap_multiline_text_input_keeps_lines_unwrapped_at_natural_width_and_edits() {
@@ -450,25 +420,18 @@ fn nowrap_multiline_text_input_keeps_lines_unwrapped_at_natural_width_and_edits(
     assert!(!in_place.wraps() && !in_place.cold.input.as_ref().unwrap().single_line);
     assert!(in_place.wrap().wraps());
 
-    let mut rt = Runtime::new(
-        edit,
-        |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col().w_full().h_full().child(
-                col().key("viewport").size(200.0, 100.0).scroll_xy().child(
-                    text_input(e, mono_style())
-                        .key("field")
-                        .label("Code editor")
-                        .nowrap()
-                        .on_edit(|s: &mut TextEdit| s)
-                        .on_submit(|s: &mut TextEdit, _| {
-                            let _ = s.insert("\n");
-                        }),
-                ),
-            )
-        },
-        (240.0, 140.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(edit, |e: &TextEdit, _: &mut Cx<TextEdit>| {
+        col().w_full().h_full().child(
+            col().key("viewport").size(200.0, 100.0).scroll_xy().child(
+                text_input(e, mono_style())
+                    .key("field")
+                    .label("Code editor")
+                    .nowrap()
+                    .on_edit(|s: &mut TextEdit| s)
+                    .on_submit(|s: &mut TextEdit, _| { s.insert("\n"); }),
+            ),
+        )
+    }, (240.0, 140.0), Env::new(true, 2.0));
     rt.frame(0.0);
 
     let field_node = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap();
@@ -506,16 +469,13 @@ fn nowrap_multiline_text_input_scrolls_horizontally_and_vertically_with_follow_c
     edit.focused = true;
     edit.set_caret(0);
 
-    let mut rt = Runtime::new(
-        edit,
-        |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col().w_full().h_full().child(col().key("viewport").size(200.0, 80.0).scroll_xy().scroll_margin(8.0).child(
+    let mut rt = Runtime::new(edit, |e: &TextEdit, _: &mut Cx<TextEdit>| {
+        col().w_full().h_full().child(
+            col().key("viewport").size(200.0, 80.0).scroll_xy().scroll_margin(8.0).child(
                 text_input(e, mono_style()).key("field").label("Code").nowrap().px(8.0).on_edit(|s: &mut TextEdit| s),
-            ))
-        },
-        (240.0, 120.0),
-        Env::new(true, 2.0),
-    );
+            ),
+        )
+    }, (240.0, 120.0), Env::new(true, 2.0));
     rt.frame(0.0);
 
     let scroll_state = |rt: &Runtime<TextEdit>| {
@@ -535,10 +495,7 @@ fn nowrap_multiline_text_input_scrolls_horizontally_and_vertically_with_follow_c
     let els = rt.elements();
     let vp = els.iter().find(|e| e.key.as_deref() == Some("viewport")).unwrap().rect;
     let caret = els.iter().find(|e| e.key.as_deref() == Some("field")).unwrap().caret.unwrap();
-    assert!(
-        caret[0] >= vp[0] - 1.0 && caret[0] + caret[2] <= vp[0] + vp[2] + 2.0,
-        "caret {caret:?} inside viewport {vp:?}"
-    );
+    assert!(caret[0] >= vp[0] - 1.0 && caret[0] + caret[2] <= vp[0] + vp[2] + 2.0, "caret {caret:?} inside viewport {vp:?}");
 
     // Typing past the end advances horizontal scroll further.
     for ch in ["_", "m", "o", "r", "e", "_", "t", "e", "x", "t"] {
@@ -549,10 +506,7 @@ fn nowrap_multiline_text_input_scrolls_horizontally_and_vertically_with_follow_c
     assert!(sx2 > sx1, "typing at end extends horizontal scroll: {sx1} -> {sx2}");
     let els = rt.elements();
     let caret = els.iter().find(|e| e.key.as_deref() == Some("field")).unwrap().caret.unwrap();
-    assert!(
-        caret[0] >= vp[0] - 1.0 && caret[0] + caret[2] <= vp[0] + vp[2] + 2.0,
-        "caret {caret:?} inside viewport {vp:?}"
-    );
+    assert!(caret[0] >= vp[0] - 1.0 && caret[0] + caret[2] <= vp[0] + vp[2] + 2.0, "caret {caret:?} inside viewport {vp:?}");
 
     // Home scrolls back to x = 0.
     rt.key(KeyEvent { key: Key::Home, mods: Mods::default() });
@@ -578,20 +532,13 @@ fn nowrap_multiline_text_input_hit_tests_clicks_past_initial_viewport_width() {
     let line0 = "0123456789".repeat(8);
     let line1 = "abcdefghij".repeat(8);
     let text = format!("{line0}\n{line1}");
-    let mut rt = Runtime::new(
-        TextEdit::new(&text),
-        |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col().w_full().h_full().child(
-                col()
-                    .key("viewport")
-                    .size(200.0, 80.0)
-                    .scroll_xy()
-                    .child(text_input(e, mono_style()).key("field").nowrap().on_edit(|s: &mut TextEdit| s)),
-            )
-        },
-        (240.0, 120.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(TextEdit::new(&text), |e: &TextEdit, _: &mut Cx<TextEdit>| {
+        col().w_full().h_full().child(
+            col().key("viewport").size(200.0, 80.0).scroll_xy().child(
+                text_input(e, mono_style()).key("field").nowrap().on_edit(|s: &mut TextEdit| s),
+            ),
+        )
+    }, (240.0, 120.0), Env::new(true, 2.0));
     rt.frame(0.0);
 
     // Scroll right by 300 pt so bytes past the initial 200 pt viewport sit inside the viewport.
@@ -606,19 +553,14 @@ fn nowrap_multiline_text_input_hit_tests_clicks_past_initial_viewport_width() {
 
     assert!(rt.state.focused);
     let line1_start = line0.len() + 1;
-    assert!(
-        rt.state.focus > line1_start + 40 && rt.state.focus <= text.len(),
+    assert!(rt.state.focus > line1_start + 40 && rt.state.focus <= text.len(),
         "click at scrolled x=120 (content x=420) lands deep in line 1, got byte {} (line1 starts at {})",
-        rt.state.focus,
-        line1_start
-    );
+        rt.state.focus, line1_start);
 }
 
 #[test]
 fn nowrap_multiline_text_input_edges_empty_disabled_inert_and_rtl() {
-    fn sans_style() -> TextStyle {
-        TextStyle::new(13.0, 400.0).lh(20.0)
-    }
+    fn sans_style() -> TextStyle { TextStyle::new(13.0, 400.0).lh(20.0) }
     struct State {
         empty: TextEdit,
         disabled: TextEdit,
@@ -631,58 +573,24 @@ fn nowrap_multiline_text_input_edges_empty_disabled_inert_and_rtl() {
         inert: TextEdit::new("inert line"),
         rtl: TextEdit::new("שלום עולם שורה ראשונה ארוכה מאוד שלא אמורה להישבר בכלל\nשורה שנייה"),
     };
-    let mut rt = Runtime::new(
-        init,
-        |s: &State, _: &mut Cx<State>| {
-            col()
-                .w_full()
-                .h_full()
-                .gap(4.0)
-                .child(
-                    col().key("vp-empty").size(180.0, 40.0).scroll_xy().child(
-                        text_input(&s.empty, sans_style())
-                            .key("empty")
-                            .label("Empty")
-                            .nowrap()
-                            .on_edit(|s: &mut State| &mut s.empty),
-                    ),
-                )
-                .child(col().key("vp-dis").size(180.0, 40.0).scroll_xy().child(
-                    text_input(&s.disabled, sans_style()).key("disabled").label("Disabled").nowrap().disabled(true),
-                ))
-                .child(
-                    col().key("vp-inert").size(180.0, 40.0).scroll_xy().inert().child(
-                        text_input(&s.inert, sans_style())
-                            .key("inert")
-                            .label("Inert")
-                            .nowrap()
-                            .on_edit(|s: &mut State| &mut s.inert),
-                    ),
-                )
-                .child(
-                    col().key("vp-rtl").dir(crate::Direction::Rtl).size(180.0, 60.0).scroll_xy().child(
-                        text_input(&s.rtl, sans_style())
-                            .key("rtl")
-                            .label("RTL")
-                            .nowrap()
-                            .on_edit(|s: &mut State| &mut s.rtl),
-                    ),
-                )
-        },
-        (220.0, 220.0),
-        Env::new(true, 2.0),
-    );
+    let mut rt = Runtime::new(init, |s: &State, _: &mut Cx<State>| {
+        col().w_full().h_full().gap(4.0)
+            .child(col().key("vp-empty").size(180.0, 40.0).scroll_xy()
+                .child(text_input(&s.empty, sans_style()).key("empty").label("Empty").nowrap().on_edit(|s: &mut State| &mut s.empty)))
+            .child(col().key("vp-dis").size(180.0, 40.0).scroll_xy()
+                .child(text_input(&s.disabled, sans_style()).key("disabled").label("Disabled").nowrap().disabled(true)))
+            .child(col().key("vp-inert").size(180.0, 40.0).scroll_xy().inert()
+                .child(text_input(&s.inert, sans_style()).key("inert").label("Inert").nowrap().on_edit(|s: &mut State| &mut s.inert)))
+            .child(col().key("vp-rtl").dir(crate::Direction::Rtl).size(180.0, 60.0).scroll_xy()
+                .child(text_input(&s.rtl, sans_style()).key("rtl").label("RTL").nowrap().on_edit(|s: &mut State| &mut s.rtl)))
+    }, (220.0, 220.0), Env::new(true, 2.0));
     rt.frame(0.0);
 
     let els = rt.elements();
     let empty_el = els.iter().find(|e| e.key.as_deref() == Some("empty")).unwrap();
     assert!((empty_el.rect[2] - 180.0).abs() < 1.0, "empty field fills viewport min-width: {:?}", empty_el.rect);
     let rtl_node = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("rtl")).unwrap();
-    assert_eq!(
-        rtl_node.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(),
-        2,
-        "RTL nowrap keeps 2 logical lines"
-    );
+    assert_eq!(rtl_node.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().len(), 2, "RTL nowrap keeps 2 logical lines");
 
     // Clicking disabled or inert nowrap fields does not focus or edit them.
     for key in ["disabled", "inert"] {

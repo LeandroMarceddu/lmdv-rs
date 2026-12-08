@@ -18,7 +18,10 @@ fn dialog_view(s: &DialogApp, _: &mut Cx<DialogApp>) -> El {
     let mut root = col().key("root").size(400.0, 300.0);
     // A sibling whose layout shifts on the same commit.
     root = root.child(
-        el().key("mover").absolute(if s.moved { 160.0 } else { 20.0 }, 20.0).size(60.0, 30.0).fill(Color::WHITE),
+        el().key("mover")
+            .absolute(if s.moved { 160.0 } else { 20.0 }, 20.0)
+            .size(60.0, 30.0)
+            .fill(Color::WHITE),
     );
     if s.show_other {
         root = root.child(
@@ -41,7 +44,10 @@ fn dialog_view(s: &DialogApp, _: &mut Cx<DialogApp>) -> El {
             d = d.enter_delay(s.delay);
         }
         if s.timed {
-            d = d.transition_motion(Curve::tween(0.2, Easing::LINEAR), Curve::tween(0.15, Easing::LINEAR));
+            d = d.transition_motion(
+                Curve::tween(0.2, Easing::LINEAR),
+                Curve::tween(0.15, Easing::LINEAR),
+            );
         }
         if s.in_instant_changes {
             root = root.child(col().key("ic").instant_changes().child(d));
@@ -58,7 +64,12 @@ fn dialog_view(s: &DialogApp, _: &mut Cx<DialogApp>) -> El {
                 .transition(Transition::scale(0.9).combined(Transition::opacity())),
         );
     }
-    root = root.child(crate::el::text("secret-token").key("secret").secure().revealed(s.revealed));
+    root = root.child(
+        crate::el::text("secret-token")
+            .key("secret")
+            .secure()
+            .revealed(s.revealed),
+    );
     root
 }
 
@@ -114,10 +125,7 @@ fn enter_in_instant_plays_entrance_in_tx_instant_while_snapping_layout_and_exits
     rt.frame(1.0 / 60.0);
     assert_eq!(rect_of(&rt, "mover").unwrap()[0], 20.0);
     let op_mid = opacity_of(&rt, "dialog").unwrap();
-    assert!(
-        op_mid > op_early && op_mid < 0.99,
-        "entrance keeps running across unrelated Tx::instant: {op_early} -> {op_mid}"
-    );
+    assert!(op_mid > op_early && op_mid < 0.99, "entrance keeps running across unrelated Tx::instant: {op_early} -> {op_mid}");
 
     // Let it settle to rest.
     for _ in 0..90 {
@@ -149,27 +157,18 @@ fn enter_in_instant_lands_immediately_on_first_frame_settle_concealing_and_unpro
     assert!((scale_of(&rt, "dialog").unwrap() - 1.0).abs() < 1e-4);
 
     // Unmount first.
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = false;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = false; });
     rt.frame(1.0 / 60.0);
     assert_eq!(opacity_of(&rt, "dialog"), None);
 
     // 2. Tx::settle() lands immediately.
-    rt.update(|s, tx| {
-        tx.settle();
-        s.open = true;
-    });
+    rt.update(|s, tx| { tx.settle(); s.open = true; });
     rt.frame(1.0 / 120.0);
     assert_eq!(opacity_of(&rt, "dialog"), Some(1.0), "Tx::settle must land immediately");
     assert!((scale_of(&rt, "dialog").unwrap() - 1.0).abs() < 1e-4);
 
     // Unmount again.
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = false;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = false; });
     rt.frame(1.0 / 60.0);
 
     // 3. Concealing commit (secret text revealed -> concealed) lands immediately.
@@ -183,10 +182,7 @@ fn enter_in_instant_lands_immediately_on_first_frame_settle_concealing_and_unpro
     assert!((scale_of(&rt, "dialog").unwrap() - 1.0).abs() < 1e-4);
 
     // Unmount again.
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = false;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = false; });
     rt.frame(1.0 / 60.0);
 
     // 4. Unprompted commit (motion_needs_cause without input) lands immediately.
@@ -206,10 +202,7 @@ fn enter_in_instant_respects_reduced_motion_instant_changes_delay_and_default_tr
     let mut rt = Runtime::new(DialogApp::default(), dialog_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.set_system_reduced_motion(true);
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = true;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = true; });
     rt.frame(1.0 / 120.0);
     let op = opacity_of(&rt, "dialog").unwrap();
     let sc = scale_of(&rt, "dialog").unwrap();
@@ -224,10 +217,7 @@ fn enter_in_instant_respects_reduced_motion_instant_changes_delay_and_default_tr
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = true;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = true; });
     rt.frame(1.0 / 120.0);
     assert_eq!(opacity_of(&rt, "dialog"), Some(1.0), "ancestor instant_changes still lands child");
 
@@ -239,10 +229,7 @@ fn enter_in_instant_respects_reduced_motion_instant_changes_delay_and_default_tr
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    rt.update(|s, tx| {
-        tx.instant();
-        s.open = true;
-    });
+    rt.update(|s, tx| { tx.instant(); s.open = true; });
     rt.frame(0.05);
     assert!(opacity_of(&rt, "dialog").unwrap() < 0.01, "held at 0 during enter_delay");
     rt.frame(0.15); // 0.20 s total -> 0.10 s into 0.20 s linear tween (~0.5)
@@ -259,10 +246,7 @@ fn enter_in_instant_respects_reduced_motion_instant_changes_delay_and_default_tr
     }
     let mut rt = Runtime::new(false, bare_view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    rt.update(|open, tx| {
-        tx.instant();
-        *open = true;
-    });
+    rt.update(|open, tx| { tx.instant(); *open = true; });
     rt.frame(1.0 / 120.0);
     let bare_op = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("bare")).unwrap().opacity;
     assert!(bare_op < 0.5, "default Transition::opacity plays with bare enter_in_instant: {bare_op}");

@@ -6,7 +6,9 @@
 
 use crate::PopupMenu;
 use crate::machine::{Attempt, Effects, Seq};
-use crate::runtime::selection::touch_ui::{Handle, HandleAnchor, TouchSelectionKind, TouchSelectionSnapshot};
+use crate::runtime::selection::touch_ui::{
+    Handle, HandleAnchor, TouchSelectionKind, TouchSelectionSnapshot,
+};
 
 /// Minimum touch target size (in logical dp) of each handle `PopupWindow` (48dp x 48dp), and
 /// how far below a visible handle's caret foot the floating toolbar's content rect extends so
@@ -17,6 +19,7 @@ pub(crate) const HANDLE_TARGET_DP: f32 = 48.0;
 pub(crate) const CARET_HANDLE_TIMEOUT_SECS: f64 = 4.0;
 
 /// JNI action code passed by `RuneSelectionOverlay` when `ActionMode` is dismissed.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const TOOLBAR_DISMISSED: i32 = 0;
 /// JNI action code for `android.R.id.cut`.
 pub(crate) const TOOLBAR_CUT: i32 = 1;
@@ -50,6 +53,7 @@ impl ToolbarActions {
     }
 
     #[inline]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) const fn contains(self, bit: u32) -> bool {
         (self.0 & bit) != 0
     }
@@ -183,7 +187,12 @@ pub(crate) enum Mode {
         content_rect: [f32; 4],
     },
     /// Showing a range selection's start/end handles, optionally with the floating toolbar.
-    Range { start: Option<HandlePose>, end: Option<HandlePose>, toolbar: ToolbarActions, content_rect: [f32; 4] },
+    Range {
+        start: Option<HandlePose>,
+        end: Option<HandlePose>,
+        toolbar: ToolbarActions,
+        content_rect: [f32; 4],
+    },
     /// Actively dragging a handle: toolbar hidden, magnifier tracking the active line.
     Dragging {
         handle: HandleKind,
@@ -251,7 +260,14 @@ impl State {
                 } else {
                     toolbar_avoidance_rect(content_rect, [None, None, caret])
                 };
-                Presentation { start: None, end: None, caret, magnifier: None, toolbar_actions, toolbar_rect }
+                Presentation {
+                    start: None,
+                    end: None,
+                    caret,
+                    magnifier: None,
+                    toolbar_actions,
+                    toolbar_rect,
+                }
             }
             Mode::Range { start, end, toolbar, content_rect } => {
                 let any_visible = start.is_some() || end.is_some() || rect_non_empty(content_rect);
@@ -261,7 +277,14 @@ impl State {
                 } else {
                     toolbar_avoidance_rect(content_rect, [start, end, None])
                 };
-                Presentation { start, end, caret: None, magnifier: None, toolbar_actions, toolbar_rect }
+                Presentation {
+                    start,
+                    end,
+                    caret: None,
+                    magnifier: None,
+                    toolbar_actions,
+                    toolbar_rect,
+                }
             }
             Mode::Dragging { start, end, caret, magnifier, .. } => Presentation {
                 start,
@@ -280,7 +303,11 @@ impl State {
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) enum Event {
     /// Post-frame synchronization with Rune's live selection geometry and any newly taken text menu.
-    Sync { now: f64, snapshot: Option<TouchSelectionSnapshot>, menu: Option<ToolbarActions> },
+    Sync {
+        now: f64,
+        snapshot: Option<TouchSelectionSnapshot>,
+        menu: Option<ToolbarActions>,
+    },
     /// Clock tick checking whether the 4-second caret handle timeout has elapsed.
     Tick { now: f64 },
     /// Finger grabbed a native handle `PopupWindow` at `(x, y)` in logical dp.
@@ -375,8 +402,12 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                     };
                     (start, end, None, active.map(|p| (p.x, p.mid_y())).or(Some((x, y))))
                 }
-                Mode::Caret { caret, .. } => (None, None, caret, caret.map(|p| (p.x, p.mid_y())).or(Some((x, y)))),
-                Mode::Dragging { start, end, caret, magnifier, .. } => (start, end, caret, magnifier.or(Some((x, y)))),
+                Mode::Caret { caret, .. } => {
+                    (None, None, caret, caret.map(|p| (p.x, p.mid_y())).or(Some((x, y))))
+                }
+                Mode::Dragging { start, end, caret, magnifier, .. } => {
+                    (start, end, caret, magnifier.or(Some((x, y))))
+                }
                 Mode::Hidden => (None, None, None, Some((x, y))),
             };
             state.restore_toolbar = false;
@@ -418,7 +449,12 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                 }
                 HandleKind::Start | HandleKind::End => {
                     let rect = toolbar_avoidance_rect([0.0; 4], [start, end, None]);
-                    state.mode = Mode::Range { start, end, toolbar: ToolbarActions::NONE, content_rect: rect };
+                    state.mode = Mode::Range {
+                        start,
+                        end,
+                        toolbar: ToolbarActions::NONE,
+                        content_rect: rect,
+                    };
                     if reopen_toolbar {
                         state.restore_toolbar = true;
                         effects.push(Effect::RequestTextMenu);
@@ -597,7 +633,12 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
                         _ => ToolbarActions::NONE,
                     };
                     let toolbar = menu_actions.unwrap_or(prev_toolbar);
-                    state.mode = Mode::Range { start, end, toolbar, content_rect: snap.content_rect };
+                    state.mode = Mode::Range {
+                        start,
+                        end,
+                        toolbar,
+                        content_rect: snap.content_rect,
+                    };
                     if menu_actions.is_some() {
                         state.restore_toolbar = false;
                     } else if state.restore_toolbar && !state.suspended {

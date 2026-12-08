@@ -61,21 +61,11 @@ impl RuntimeCore {
     /// launch. `None` when the view reads no rect.
     pub fn layout_seed(&self) -> Option<LayoutSeed> {
         let seen = &self.commit.layout_seen;
-        if seen.is_empty() {
-            return None;
-        }
-        let mut rects: Vec<_> =
-            seen.rects.iter().filter(|(k, _)| k.as_str() != SELECTION).map(|(k, r)| (k.clone(), *r)).collect();
-        if rects.is_empty() {
-            return None;
-        }
+        if seen.is_empty() { return None; }
+        let mut rects: Vec<_> = seen.rects.iter().filter(|(k, _)| k.as_str() != SELECTION).map(|(k, r)| (k.clone(), *r)).collect();
+        if rects.is_empty() { return None; }
         rects.sort_by(|a, b| a.0.cmp(&b.0));
-        Some(LayoutSeed {
-            viewport: [self.viewport.0, self.viewport.1],
-            scale: self.env.scale,
-            zoom: self.host.zoom(),
-            rects,
-        })
+        Some(LayoutSeed { viewport: [self.viewport.0, self.viewport.1], scale: self.env.scale, zoom: self.host.zoom(), rects })
     }
 
     /// What the FIRST commit's view read, as its layout settled them: what a launch's first view
@@ -99,26 +89,20 @@ impl RuntimeCore {
     /// hold a seed's rects, which no layout stands behind yet.
     pub(super) fn seed_layout_reads(&mut self) -> bool {
         #[cfg(target_arch = "wasm32")]
-        {
-            false
-        }
+        { false }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.commit.commits > 0 {
-                return false;
-            }
+            if self.commit.commits > 0 { return false; }
             let Seeded::Offered(_) = self.commit.layout_seen.seeded else {
                 return matches!(self.commit.layout_seen.seeded, Seeded::Given);
             };
             let Seeded::Offered(seed) = std::mem::take(&mut self.commit.layout_seen.seeded) else { return false };
-            // The zoom the view will ask for, so its first run is laid out at it.
-            self.apply_zoom(seed.zoom);
-            let fits = seed.scale == self.env.scale
-                && (seed.viewport[0] - self.viewport.0).abs() < 0.01
-                && (seed.viewport[1] - self.viewport.1).abs() < 0.01;
-            if !fits || seed.rects.is_empty() {
-                return false;
-            }
+        // The zoom the view will ask for, so its first run is laid out at it.
+        self.apply_zoom(seed.zoom);
+        let fits = seed.scale == self.env.scale
+            && (seed.viewport[0] - self.viewport.0).abs() < 0.01
+            && (seed.viewport[1] - self.viewport.1).abs() < 0.01;
+        if !fits || seed.rects.is_empty() { return false; }
             self.commit.layout_seen.rects.extend(seed.rects);
             self.commit.layout_seen.seeded = Seeded::Given;
             true
@@ -130,9 +114,7 @@ impl RuntimeCore {
     pub(super) fn seed_checked(&mut self, held: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !matches!(self.commit.layout_seen.seeded, Seeded::Given) {
-                return;
-            }
+            if !matches!(self.commit.layout_seen.seeded, Seeded::Given) { return; }
             self.commit.layout_seen.seeded = Seeded::Checked;
             crate::marks::mark(if held { "layout.seed.held" } else { "layout.seed.moved" });
         }
@@ -143,22 +125,16 @@ impl RuntimeCore {
     /// Whether the first commit's layout has yet to check a seed's rects.
     pub(super) fn seed_unchecked(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            matches!(self.commit.layout_seen.seeded, Seeded::Given)
-        }
+        { matches!(self.commit.layout_seen.seeded, Seeded::Given) }
         #[cfg(target_arch = "wasm32")]
-        {
-            false
-        }
+        { false }
     }
 }
 
 /// `RUNE_LAYOUT_SEED=log`: each read the seed got wrong, on stderr.
 pub(super) fn log_moved(key: &str, seeded: Option<Option<[f32; 4]>>, now: Option<[f32; 4]>) {
     static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*LOG.get_or_init(|| crate::env::var("RUNE_LAYOUT_SEED").is_some_and(|v| v == "log")) {
-        return;
-    }
+    if !*LOG.get_or_init(|| crate::env::var("RUNE_LAYOUT_SEED").is_some_and(|v| v == "log")) { return; }
     match seeded {
         Some(seeded) => eprintln!("rune: layout seed: {key:?} moved: seeded {seeded:?}, laid out {now:?}"),
         None => eprintln!("rune: layout seed: {key:?} was not in the seed, laid out {now:?}"),

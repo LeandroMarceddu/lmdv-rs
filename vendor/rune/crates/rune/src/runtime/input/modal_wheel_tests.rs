@@ -1,55 +1,38 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::{
-    Align, Cx, El, Env, GesturePhase, Key, KeyEvent, Mods, Runtime, ScrollSpec, Side, WheelEvent, col, el, row,
-};
+use crate::{Align, Cx, El, Env, GesturePhase, Key, KeyEvent, Mods, Runtime, ScrollSpec, Side, WheelEvent, col, el, row};
 
 fn scroll_offset<S: 'static>(rt: &Runtime<S>, key: &str) -> (f64, f64) {
-    let id = rt
-        .tree
-        .nodes
-        .iter()
-        .find(|n| n.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing scroll viewport {key}"))
-        .id;
+    let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("missing scroll viewport {key}")).id;
     let st = &rt.scroll.scrolls[&id];
     (st.offset, st.x.offset)
 }
 
 fn find_a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    if node["key"] == key {
-        return Some(node);
-    }
+    if node["key"] == key { return Some(node); }
     node["children"].as_array()?.iter().find_map(|c| find_a11y(c, key))
 }
 
 #[test]
 fn outside_wheel_dismisses_modal_and_scrolls_viewport_beneath() {
     #[derive(Default)]
-    struct S {
-        open: bool,
-        dismisses: usize,
-        use_tx: bool,
-    }
+    struct S { open: bool, dismisses: usize, use_tx: bool }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().key("root").w_full().h_full().child(
-            col().key("list").absolute(0.0, 0.0).size(200.0, 200.0).scroll_xy().child(el().size(1000.0, 1000.0)),
-        );
+        let mut root = col().key("root").w_full().h_full()
+            .child(
+                col().key("list").absolute(0.0, 0.0).size(200.0, 200.0)
+                    .scroll_xy()
+                    .child(el().size(1000.0, 1000.0)),
+            );
         if s.open {
             let pop = col().key("popover").absolute(220.0, 20.0).size(140.0, 120.0).role("dialog").label("Popover");
             let pop = if s.use_tx {
-                pop.modal_tx(true, |s: &mut S, tx| {
-                    s.open = false;
-                    s.dismisses += 1;
-                    tx.instant();
-                })
+                pop.modal_tx(true, |s: &mut S, tx| { s.open = false; s.dismisses += 1; tx.instant(); })
             } else {
-                pop.modal(true, |s: &mut S| {
-                    s.open = false;
-                    s.dismisses += 1;
-                })
+                pop.modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
             };
             root = root.child(pop.modal_wheel_outside(true));
         }
@@ -66,10 +49,7 @@ fn outside_wheel_dismisses_modal_and_scrolls_viewport_beneath() {
     assert_eq!(scroll_offset(&rt, "list"), (45.0, 0.0));
 
     // 2. Horizontal wheel_xy with modal_tx dismisses and scrolls horizontally.
-    rt.update(|s, _| {
-        s.open = true;
-        s.use_tx = true;
-    });
+    rt.update(|s, _| { s.open = true; s.use_tx = true; });
     rt.frame(0.016);
     rt.wheel_xy(50.0, 80.0, -60.0, 0.0);
     rt.frame(0.016);
@@ -100,16 +80,10 @@ fn outside_wheel_dismisses_modal_and_scrolls_viewport_beneath() {
     rt.update(|s, _| s.open = true);
     rt.frame(0.2);
     rt.wheel_event(WheelEvent::new(0.0, -100.0).at(50.0, 80.0).notch(true));
-    for _ in 0..40 {
-        rt.frame(0.016);
-    }
+    for _ in 0..40 { rt.frame(0.016); }
     assert!(!rt.state.open);
     assert_eq!(rt.state.dismisses, 5);
-    assert!(
-        (scroll_offset(&rt, "list").0 - 210.0).abs() < 1.0,
-        "notched wheel reaches target after dismiss: {:?}",
-        scroll_offset(&rt, "list")
-    );
+    assert!((scroll_offset(&rt, "list").0 - 210.0).abs() < 1.0, "notched wheel reaches target after dismiss: {:?}", scroll_offset(&rt, "list"));
 }
 
 #[test]
@@ -124,25 +98,19 @@ fn outside_wheel_dismisses_modal_and_routes_to_on_wheel_beneath() {
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         s.views.set(s.views.get() + 1);
-        let mut root = col().key("root").w_full().h_full().child(
-            el().key("canvas").absolute(20.0, 30.0).size(160.0, 140.0).on_wheel(|s: &mut S, ev, tx| {
-                s.received.push(ev);
-                if s.live_only {
-                    tx.live_only();
-                }
-                true
-            }),
-        );
+        let mut root = col().key("root").w_full().h_full()
+            .child(
+                el().key("canvas").absolute(20.0, 30.0).size(160.0, 140.0)
+                    .on_wheel(|s: &mut S, ev, tx| {
+                        s.received.push(ev);
+                        if s.live_only { tx.live_only(); }
+                        true
+                    }),
+            );
         if s.open {
             root = root.child(
-                col()
-                    .key("popover")
-                    .absolute(220.0, 20.0)
-                    .size(140.0, 120.0)
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.dismisses += 1;
-                    })
+                col().key("popover").absolute(220.0, 20.0).size(140.0, 120.0)
+                    .modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
                     .modal_wheel_outside(true),
             );
         }
@@ -169,10 +137,7 @@ fn outside_wheel_dismisses_modal_and_routes_to_on_wheel_beneath() {
     assert_eq!(ev.mods, mods);
 
     // Reposted on_wheel calling tx.live_only() skips a second view rebuild after the dismiss commit.
-    rt.update(|s, _| {
-        s.open = true;
-        s.live_only = true;
-    });
+    rt.update(|s, _| { s.open = true; s.live_only = true; });
     rt.frame(0.016);
     let views_before = views.get();
     rt.wheel_event(WheelEvent::new(0.0, -10.0).at(60.0, 80.0));
@@ -184,46 +149,30 @@ fn outside_wheel_dismisses_modal_and_routes_to_on_wheel_beneath() {
 
 #[test]
 fn inside_wheel_scrolls_modal_and_anchored_popover_without_dismissing() {
-    struct S {
-        open: bool,
-        dismisses: usize,
-    }
+    struct S { open: bool, dismisses: usize }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().key("root").w_full().h_full().child(
-            col()
-                .key("bg-list")
-                .absolute(0.0, 0.0)
-                .size(400.0, 260.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(el().w_full().h(1000.0)),
-        );
+        let mut root = col().key("root").w_full().h_full()
+            .child(
+                col().key("bg-list").absolute(0.0, 0.0).size(400.0, 260.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().w_full().h(1000.0)),
+            );
         if s.open {
             root = root
                 .child(
-                    col()
-                        .key("modal")
-                        .absolute(200.0, 10.0)
-                        .size(160.0, 120.0)
-                        .modal(true, |s: &mut S| {
-                            s.open = false;
-                            s.dismisses += 1;
-                        })
+                    col().key("modal").absolute(200.0, 10.0).size(160.0, 120.0)
+                        .modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
                         .modal_wheel_outside(true)
                         .child(el().key("modal-anchor").size(160.0, 20.0))
                         .child(
-                            col()
-                                .key("modal-list")
-                                .w_full()
-                                .h(100.0)
+                            col().key("modal-list").w_full().h(100.0)
                                 .scroll(ScrollSpec { stick_bottom: false })
                                 .child(el().w_full().h(600.0)),
                         ),
                 )
                 .child(
-                    col()
-                        .key("sub-pop")
-                        .size(100.0, 60.0)
+                    col().key("sub-pop").size(100.0, 60.0)
                         .anchored("modal-anchor", Side::Left, Align::Start, 6.0)
                         .scroll(ScrollSpec { stick_bottom: false })
                         .child(el().w_full().h(300.0)),
@@ -276,57 +225,32 @@ fn inside_wheel_scrolls_modal_and_anchored_popover_without_dismissing() {
     assert!(rt.state.open);
     rt.wheel_event(WheelEvent::new(0.0, -40.0).at(30.0, 200.0));
     rt.frame(0.016);
-    assert!(
-        !rt.state.open && rt.state.dismisses == 1,
-        "unphased outside wheel immediately after inside wheel dismisses"
-    );
+    assert!(!rt.state.open && rt.state.dismisses == 1, "unphased outside wheel immediately after inside wheel dismisses");
     assert_eq!(scroll_offset(&rt, "bg-list").0, 40.0);
 }
 
 #[test]
 fn default_modal_wheel_outside_false_and_modal_trap_block_outside_wheels() {
     #[derive(Clone, Copy)]
-    enum Mode {
-        DefaultFalse,
-        ToggledOff,
-        Trap,
-        WheelOnlyNoClick,
-    }
-    struct S {
-        mode: Mode,
-        open: bool,
-        dismisses: usize,
-    }
+    enum Mode { DefaultFalse, ToggledOff, Trap, WheelOnlyNoClick }
+    struct S { mode: Mode, open: bool, dismisses: usize }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().key("root").w_full().h_full().child(
-            col()
-                .key("bg")
-                .absolute(0.0, 0.0)
-                .size(200.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(el().w_full().h(1000.0)),
-        );
+        let mut root = col().key("root").w_full().h_full()
+            .child(
+                col().key("bg").absolute(0.0, 0.0).size(200.0, 200.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().w_full().h(1000.0)),
+            );
         if s.open {
             let m = col().key("modal").absolute(220.0, 20.0).size(140.0, 120.0);
             let m = match s.mode {
-                Mode::DefaultFalse => m.modal(true, |s: &mut S| {
-                    s.open = false;
-                    s.dismisses += 1;
-                }),
-                Mode::ToggledOff => m
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.dismisses += 1;
-                    })
+                Mode::DefaultFalse => m.modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; }),
+                Mode::ToggledOff => m.modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
                     .modal_wheel_outside(true)
                     .modal_wheel_outside(false),
                 Mode::Trap => m.modal_trap().modal_wheel_outside(true),
-                Mode::WheelOnlyNoClick => m
-                    .modal(false, |s: &mut S| {
-                        s.open = false;
-                        s.dismisses += 1;
-                    })
+                Mode::WheelOnlyNoClick => m.modal(false, |s: &mut S| { s.open = false; s.dismisses += 1; })
                     .modal_wheel_outside(true),
             };
             root = root.child(m);
@@ -344,12 +268,7 @@ fn default_modal_wheel_outside_false_and_modal_trap_block_outside_wheels() {
     }
 
     // modal(false, ..).modal_wheel_outside(true): outside click stays blocked, outside wheel dismisses and scrolls.
-    let mut rt = Runtime::new(
-        S { mode: Mode::WheelOnlyNoClick, open: true, dismisses: 0 },
-        view,
-        (400.0, 220.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { mode: Mode::WheelOnlyNoClick, open: true, dismisses: 0 }, view, (400.0, 220.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.pointer_down(50.0, 50.0);
     rt.pointer_up(50.0, 50.0);
@@ -363,30 +282,19 @@ fn default_modal_wheel_outside_false_and_modal_trap_block_outside_wheels() {
 
 #[test]
 fn zero_delta_and_momentum_wheels_do_not_dismiss_modal() {
-    struct S {
-        open: bool,
-        dismisses: usize,
-    }
+    struct S { open: bool, dismisses: usize }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = col().key("root").w_full().h_full().child(
-            col()
-                .key("bg")
-                .absolute(0.0, 0.0)
-                .size(200.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(el().w_full().h(1000.0)),
-        );
+        let mut root = col().key("root").w_full().h_full()
+            .child(
+                col().key("bg").absolute(0.0, 0.0).size(200.0, 200.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(el().w_full().h(1000.0)),
+            );
         if s.open {
             root = root.child(
-                col()
-                    .key("modal")
-                    .absolute(220.0, 20.0)
-                    .size(140.0, 120.0)
-                    .modal(true, |s: &mut S| {
-                        s.open = false;
-                        s.dismisses += 1;
-                    })
+                col().key("modal").absolute(220.0, 20.0).size(140.0, 120.0)
+                    .modal(true, |s: &mut S| { s.open = false; s.dismisses += 1; })
                     .modal_wheel_outside(true)
                     .scroll(ScrollSpec { stick_bottom: false })
                     .child(el().w_full().h(600.0)),
@@ -435,12 +343,7 @@ fn zero_delta_and_momentum_wheels_do_not_dismiss_modal() {
 #[test]
 fn wheel_repost_guards_refused_replaced_nested_and_inert() {
     #[derive(Clone, Copy)]
-    enum Mode {
-        RefuseClose,
-        OpenNewModal,
-        NestedInOuter,
-        InertTarget,
-    }
+    enum Mode { RefuseClose, OpenNewModal, NestedInOuter, InertTarget }
     struct S {
         mode: Mode,
         outer_open: bool,
@@ -452,15 +355,9 @@ fn wheel_repost_guards_refused_replaced_nested_and_inert() {
     }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut bg = col()
-            .key("bg")
-            .absolute(0.0, 0.0)
-            .size(120.0, 200.0)
+        let mut bg = col().key("bg").absolute(0.0, 0.0).size(120.0, 200.0)
             .scroll(ScrollSpec { stick_bottom: false })
-            .on_wheel(|s: &mut S, _, _| {
-                s.bg_wheels += 1;
-                false
-            })
+            .on_wheel(|s: &mut S, _, _| { s.bg_wheels += 1; false })
             .child(el().w_full().h(1000.0));
         if matches!(s.mode, Mode::InertTarget) {
             bg = bg.inert();
@@ -468,17 +365,10 @@ fn wheel_repost_guards_refused_replaced_nested_and_inert() {
         let mut root = col().key("root").w_full().h_full().child(bg);
         if matches!(s.mode, Mode::NestedInOuter) && s.outer_open {
             root = root.child(
-                col()
-                    .key("outer")
-                    .absolute(140.0, 0.0)
-                    .size(140.0, 200.0)
-                    .role("dialog")
+                col().key("outer").absolute(140.0, 0.0).size(140.0, 200.0).role("dialog")
                     .modal(false, |s: &mut S| s.outer_open = false)
                     .child(
-                        col()
-                            .key("outer-list")
-                            .w_full()
-                            .h_full()
+                        col().key("outer-list").w_full().h_full()
                             .scroll(ScrollSpec { stick_bottom: false })
                             .child(el().w_full().h(1000.0)),
                     ),
@@ -486,19 +376,12 @@ fn wheel_repost_guards_refused_replaced_nested_and_inert() {
         }
         if s.inner_open {
             root = root.child(
-                col()
-                    .key("inner")
-                    .absolute(300.0, 20.0)
-                    .size(90.0, 100.0)
-                    .role("dialog")
+                col().key("inner").absolute(300.0, 20.0).size(90.0, 100.0).role("dialog")
                     .modal(true, |s: &mut S| {
                         s.dismisses += 1;
                         match s.mode {
                             Mode::RefuseClose => {}
-                            Mode::OpenNewModal => {
-                                s.inner_open = false;
-                                s.new_modal = true;
-                            }
+                            Mode::OpenNewModal => { s.inner_open = false; s.new_modal = true; }
                             _ => s.inner_open = false,
                         }
                     })
@@ -507,16 +390,9 @@ fn wheel_repost_guards_refused_replaced_nested_and_inert() {
         }
         if s.new_modal {
             root = root.child(
-                col()
-                    .key("confirm")
-                    .absolute(0.0, 0.0)
-                    .size(120.0, 200.0)
-                    .role("dialog")
+                col().key("confirm").absolute(0.0, 0.0).size(120.0, 200.0).role("dialog")
                     .modal(true, |s: &mut S| s.new_modal = false)
-                    .on_wheel(|s: &mut S, _, _| {
-                        s.new_modal_wheels += 1;
-                        true
-                    }),
+                    .on_wheel(|s: &mut S, _, _| { s.new_modal_wheels += 1; true }),
             );
         }
         root
@@ -580,42 +456,27 @@ fn wheel_repost_guards_refused_replaced_nested_and_inert() {
 #[test]
 fn outside_wheel_dismissal_restores_focus_and_accessibility_tree() {
     #[derive(Default)]
-    struct S {
-        open: bool,
-    }
+    struct S { open: bool }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let mut root = row().key("root").w_full().h_full().gap(12.0).child(
-            col()
-                .key("list")
-                .size(180.0, 200.0)
-                .role("region")
-                .label("Files")
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(
-                    el().key("opener")
-                        .size(120.0, 32.0)
-                        .role("button")
-                        .label("Open details")
-                        .focusable(true)
-                        .on_press(|s: &mut S| s.open = true),
-                )
-                .child(el().w_full().h(800.0)),
-        );
+        let mut root = row().key("root").w_full().h_full().gap(12.0)
+            .child(
+                col().key("list").size(180.0, 200.0).role("region").label("Files")
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(
+                        el().key("opener").size(120.0, 32.0).role("button").label("Open details")
+                            .focusable(true)
+                            .on_press(|s: &mut S| s.open = true),
+                    )
+                    .child(el().w_full().h(800.0)),
+            );
         if s.open {
             root = root.child(
-                col()
-                    .key("popover")
-                    .size(160.0, 120.0)
-                    .role("dialog")
-                    .label("Details")
+                col().key("popover").size(160.0, 120.0).role("dialog").label("Details")
                     .modal(true, |s: &mut S| s.open = false)
                     .modal_wheel_outside(true)
                     .child(
-                        el().key("close-btn")
-                            .size(100.0, 32.0)
-                            .role("button")
-                            .label("Close")
+                        el().key("close-btn").size(100.0, 32.0).role("button").label("Close")
                             .focusable(true)
                             .on_press(|s: &mut S| s.open = false),
                     ),
@@ -635,10 +496,7 @@ fn outside_wheel_dismissal_restores_focus_and_accessibility_tree() {
     rt.frame(0.016);
     assert!(rt.state.open);
     assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key), Some("close-btn".into()));
-    assert!(
-        find_a11y(&rt.accessibility_json(), "opener").is_none(),
-        "background hidden from a11y tree while modal open"
-    );
+    assert!(find_a11y(&rt.accessibility_json(), "opener").is_none(), "background hidden from a11y tree while modal open");
     assert!(!rt.a11y_json().contains(r#""Open details""#), "background hidden from web a11y mirror while modal open");
     assert!(rt.a11y_json().contains(r#""Close""#), "modal controls visible in web a11y mirror while modal open");
 
@@ -647,11 +505,129 @@ fn outside_wheel_dismissal_restores_focus_and_accessibility_tree() {
     rt.frame(0.016);
     assert!(!rt.state.open);
     assert_eq!(scroll_offset(&rt, "list").0, 16.0);
-    assert_eq!(
-        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key),
-        Some("opener".into()),
-        "focus returns to opener after outside wheel dismiss"
-    );
+    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key), Some("opener".into()), "focus returns to opener after outside wheel dismiss");
     assert!(find_a11y(&rt.accessibility_json(), "opener").is_some(), "background restored to a11y tree");
     assert!(rt.a11y_json().contains(r#""Open details""#), "background restored to web a11y mirror");
+}
+
+#[test]
+fn scrim_wheel_dismiss_below_dismisses_and_forwards_without_stealing_focus() {
+    struct S {
+        open: bool,
+        wheel_below: bool,
+        refuse: bool,
+        dismisses: usize,
+        canvas_wheels: usize,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let mut root = el().key("root").w_full().h_full()
+            .child(
+                col().key("bg-list").absolute(0.0, 0.0).size(180.0, 220.0)
+                    .scroll_xy()
+                    .child(el().key("bg-tall").size(800.0, 800.0)),
+            )
+            .child(
+                el().key("canvas").absolute(190.0, 140.0).size(180.0, 80.0)
+                    .on_wheel(|s: &mut S, _, _| { s.canvas_wheels += 1; true }),
+            )
+            .child(
+                el().key("outside-focus").absolute(200.0, 10.0).size(80.0, 24.0)
+                    .role("button").label("Anchor").focusable(true),
+            );
+        if s.open {
+            let scrim = el().key("scrim").role("none").absolute(0.0, 0.0).w_full().h_full()
+                .on_press(|s: &mut S| {
+                    s.dismisses += 1;
+                    if !s.refuse { s.open = false; }
+                })
+                .wheel_dismiss_below(s.wheel_below);
+            let pop = col().key("pop").size(150.0, 90.0)
+                .anchored("outside-focus", Side::Bottom, Align::Start, 4.0)
+                .transition(crate::Transition::scale(0.96))
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(el().w_full().h(500.0));
+            root = root.child(scrim).child(pop);
+        }
+        root
+    }
+
+    // 1. Default wheel_dismiss_below(false) swallows outside wheel.
+    let mut rt = Runtime::new(
+        S { open: true, wheel_below: false, refuse: false, dismisses: 0, canvas_wheels: 0 },
+        view,
+        (400.0, 240.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    rt.wheel(50.0, 80.0, -40.0);
+    rt.frame(0.016);
+    assert!(rt.state.open && rt.state.dismisses == 0);
+    assert_eq!(scroll_offset(&rt, "bg-list"), (0.0, 0.0));
+
+    // 2. wheel_dismiss_below(true) dismisses, forwards wheel, and keeps focus on outside control.
+    rt.set_full_keyboard_access(true);
+    rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+    rt.frame(0.016);
+    assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key), Some("outside-focus".into()));
+    rt.update(|s, _| s.wheel_below = true);
+    rt.frame(0.016);
+    rt.wheel(50.0, 80.0, -45.0);
+    rt.frame(0.016);
+    assert!(!rt.state.open && rt.state.dismisses == 1);
+    assert_eq!(scroll_offset(&rt, "bg-list"), (45.0, 0.0));
+    assert_eq!(
+        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key),
+        Some("outside-focus".into()),
+        "non-modal scrim dismissal must not blur outside focus",
+    );
+
+    // 3. Dynamic reopen: frame-0 inside wheel during opacity entrance fade must not dismiss.
+    rt.update(|s, _| s.open = true);
+    rt.frame(0.0);
+    rt.wheel_event(WheelEvent::new(0.0, -25.0).at(240.0, 70.0));
+    rt.frame(0.016);
+    assert!(rt.state.open && rt.state.dismisses == 1, "frame-0 inside wheel must not dismiss");
+    assert_eq!(scroll_offset(&rt, "pop"), (25.0, 0.0));
+    assert_eq!(scroll_offset(&rt, "bg-list"), (45.0, 0.0));
+
+    // Once visible, inside wheel scrolls the overlay itself without dismissing.
+    rt.frame(0.2);
+    rt.wheel_event(WheelEvent::new(0.0, -30.0).at(240.0, 70.0));
+    rt.frame(0.016);
+    assert!(rt.state.open && rt.state.dismisses == 1);
+    assert_eq!(scroll_offset(&rt, "pop"), (55.0, 0.0));
+    assert_eq!(scroll_offset(&rt, "bg-list"), (45.0, 0.0));
+
+    // 4. Momentum and zero-delta wheels never dismiss.
+    rt.wheel_event(WheelEvent::new(0.0, -30.0).at(50.0, 80.0).momentum(true));
+    rt.wheel_event(WheelEvent::new(0.0, 0.0).at(50.0, 80.0));
+    rt.frame(0.016);
+    assert!(rt.state.open && rt.state.dismisses == 1);
+    assert_eq!(scroll_offset(&rt, "bg-list"), (45.0, 0.0));
+
+    // 5. Refused dismissal keeps scrim mounted and drops the reposted wheel.
+    rt.update(|s, _| s.refuse = true);
+    rt.frame(0.016);
+    rt.wheel(50.0, 80.0, -50.0);
+    rt.frame(0.016);
+    assert!(rt.state.open && rt.state.dismisses == 2);
+    assert_eq!(scroll_offset(&rt, "bg-list"), (45.0, 0.0));
+
+    // 6. Two same-frame outside wheels dismiss once and both deltas scroll beneath.
+    rt.update(|s, _| s.refuse = false);
+    rt.frame(0.016);
+    rt.wheel_event(WheelEvent::new(0.0, -20.0).at(50.0, 80.0));
+    rt.wheel_event(WheelEvent::new(0.0, -15.0).at(50.0, 80.0));
+    rt.frame(0.016);
+    assert!(!rt.state.open && rt.state.dismisses == 3, "same-frame outside wheels dismiss once");
+    assert_eq!(scroll_offset(&rt, "bg-list"), (80.0, 0.0));
+
+    // 7. Outside wheel over an on_wheel handler beneath dismisses and delivers to it.
+    rt.update(|s, _| s.open = true);
+    rt.frame(0.2);
+    rt.wheel_event(WheelEvent::new(0.0, -20.0).at(240.0, 180.0));
+    rt.frame(0.016);
+    assert!(!rt.state.open && rt.state.dismisses == 4);
+    assert_eq!(rt.state.canvas_wheels, 1);
 }

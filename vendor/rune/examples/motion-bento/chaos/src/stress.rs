@@ -31,10 +31,7 @@ const ASPECT: f32 = 1.5;
 pub enum Load {
     Fixed(usize),
     /// Each level for `hold` seconds, the first from [`START`].
-    Ramp {
-        levels: Vec<usize>,
-        hold: f64,
-    },
+    Ramp { levels: Vec<usize>, hold: f64 },
 }
 
 impl Load {
@@ -204,10 +201,7 @@ impl Metrics {
 }
 
 fn mix(seed: u64, id: u32, salt: u32, epoch: u64) -> u64 {
-    let mut z = seed
-        ^ (id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
-        ^ ((salt as u64) << 40)
-        ^ epoch.wrapping_mul(0xd6e8_feb8_6659_fd93);
+    let mut z = seed ^ (id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ ((salt as u64) << 40) ^ epoch.wrapping_mul(0xd6e8_feb8_6659_fd93);
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
@@ -261,18 +255,7 @@ impl Wall {
         self.cells.truncate(n);
         while self.cells.len() < n {
             let id = self.cells.len() as u32;
-            self.cells.push(Cell {
-                id,
-                rect: [0.0; 4],
-                wide: false,
-                hue: 0.0,
-                on: false,
-                hot: false,
-                bars: [0.0; BARS],
-                progress: 0.0,
-                status: "",
-                reading: 0.0,
-            });
+            self.cells.push(Cell { id, rect: [0.0; 4], wide: false, hue: 0.0, on: false, hot: false, bars: [0.0; BARS], progress: 0.0, status: "", reading: 0.0 });
         }
         let e = epoch(t, SHUFFLE, 0.5);
         if self.order_epoch != Some((e, n)) {
@@ -330,12 +313,7 @@ impl Wall {
         for &id in &self.order {
             let c = &mut self.cells[id as usize];
             let span = if c.wide && col + 2 <= cols { 2 } else { 1 };
-            c.rect = [
-                ax + col as f32 * (cw + gap),
-                ay + row as f32 * (ch + gap),
-                span as f32 * cw + (span - 1) as f32 * gap,
-                ch,
-            ];
+            c.rect = [ax + col as f32 * (cw + gap), ay + row as f32 * (ch + gap), span as f32 * cw + (span - 1) as f32 * gap, ch];
             col += span;
             if col >= cols {
                 col = 0;
@@ -373,11 +351,7 @@ mod tests {
             assert_eq!(a.cells(), b.cells(), "{n} controls");
             for c in a.cells() {
                 let [x, y, w, h] = c.rect;
-                assert!(
-                    x >= ax - 0.01 && y >= ay - 0.01 && x + w <= ax + aw + 0.01 && y + h <= ay + ah + 0.01,
-                    "{n}: {:?}",
-                    c.rect
-                );
+                assert!(x >= ax - 0.01 && y >= ay - 0.01 && x + w <= ax + aw + 0.01 && y + h <= ay + ah + 0.01, "{n}: {:?}", c.rect);
             }
             assert_eq!(a.cells().iter().filter(|c| c.wide).count(), n / WIDE_SHARE);
         }

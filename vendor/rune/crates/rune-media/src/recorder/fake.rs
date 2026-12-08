@@ -120,9 +120,7 @@ impl FakeMicrophone {
         Ok(match &self.signal {
             Signal::Swell => Input { rate: RATE, kind: Kind::Swell },
             Signal::Silence => Input { rate: RATE, kind: Kind::Silence },
-            Signal::Sine { hz, amplitude } => {
-                Input { rate: RATE, kind: Kind::Sine { hz: *hz as f64, amplitude: *amplitude as f64 } }
-            }
+            Signal::Sine { hz, amplitude } => Input { rate: RATE, kind: Kind::Sine { hz: *hz as f64, amplitude: *amplitude as f64 } },
             Signal::Samples { rate, samples } => Input { rate: *rate, kind: Kind::Samples(samples.clone()) },
             Signal::Wav(path) => {
                 let (rate, samples) = read_wav(path)?;
@@ -162,10 +160,7 @@ impl Input {
 /// Writes the first `frames` samples of `input` to a 16-bit mono WAV.
 pub(super) fn write_wav(path: &Path, input: &Input, frames: u64) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("couldn't write {}: {e}", path.display());
-    let bytes = frames
-        .checked_mul(2)
-        .filter(|b| *b <= u32::MAX as u64 - 36)
-        .ok_or_else(|| "the recording is too long for a WAV file".to_string())?;
+    let bytes = frames.checked_mul(2).filter(|b| *b <= u32::MAX as u64 - 36).ok_or_else(|| "the recording is too long for a WAV file".to_string())?;
     let mut out = BufWriter::new(std::fs::File::create(path).map_err(fail)?);
     out.write_all(&wav_header(input.rate, bytes as u32)).map_err(fail)?;
     for i in 0..frames {
@@ -179,13 +174,13 @@ fn wav_header(rate: u32, data: u32) -> [u8; 44] {
     let mut h = [0u8; 44];
     let put = |h: &mut [u8; 44], at: usize, b: &[u8]| h[at..at + b.len()].copy_from_slice(b);
     put(&mut h, 0, b"RIFF");
-    put(&mut h, 4, &(36 + data).to_le_bytes());
+    put(&mut h, 4, &36u32.saturating_add(data).to_le_bytes());
     put(&mut h, 8, b"WAVEfmt ");
     put(&mut h, 16, &16u32.to_le_bytes());
     put(&mut h, 20, &1u16.to_le_bytes()); // PCM
     put(&mut h, 22, &1u16.to_le_bytes()); // mono
     put(&mut h, 24, &rate.to_le_bytes());
-    put(&mut h, 28, &(rate * 2).to_le_bytes());
+    put(&mut h, 28, &rate.saturating_mul(2).to_le_bytes());
     put(&mut h, 32, &2u16.to_le_bytes());
     put(&mut h, 34, &16u16.to_le_bytes());
     put(&mut h, 36, b"data");
@@ -196,9 +191,7 @@ fn wav_header(rate: u32, data: u32) -> [u8; 44] {
 /// Reads a PCM or float WAV, mixed to mono: (sample rate, samples).
 pub(crate) fn read_wav(path: &Path) -> Result<(u32, Vec<f32>), String> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|mut f| f.read_to_end(&mut bytes))
-        .map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
+    std::fs::File::open(path).and_then(|mut f| f.read_to_end(&mut bytes)).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
     parse_wav(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -227,7 +220,7 @@ pub(super) fn parse_wav(b: &[u8]) -> Result<(u32, Vec<f32>), &'static str> {
     }
     let (channels, rate, bits) = (u16_at(f + 2) as usize, u32_at(f + 4), u16_at(f + 14));
     let width = bits as usize / 8;
-    if channels == 0 || rate == 0 || width == 0 {
+    if channels == 0 || rate == 0 || rate > 768_000 || width == 0 {
         return Err("invalid fmt chunk");
     }
     let sample: fn(&[u8]) -> f32 = match (format, bits) {
@@ -239,7 +232,13 @@ pub(super) fn parse_wav(b: &[u8]) -> Result<(u32, Vec<f32>), &'static str> {
         _ => return Err("unsupported WAV sample format (use PCM or 32-bit float)"),
     };
     let frame = width * channels;
-    let samples =
-        b[data].chunks_exact(frame).map(|f| f.chunks_exact(width).map(sample).sum::<f32>() / channels as f32).collect();
+    let samples = b[data]
+        .chunks_exact(frame)
+        .map(|f| f.chunks_exact(width).map(sample).sum::<f32>() / channels as f32)
+        .collect();
     Ok((rate, samples))
 }
+
+#[cfg(test)]
+#[path = "fake_tests.rs"]
+mod tests;

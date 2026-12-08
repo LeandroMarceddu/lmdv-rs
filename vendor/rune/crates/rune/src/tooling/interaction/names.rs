@@ -32,9 +32,7 @@ pub(crate) struct Name {
 
 impl Names {
     /// The control name for `path`.
-    pub(crate) fn control(&mut self, path: &str) -> Name {
-        self.intern(|out| normalize(path, CONTROL_SEGMENTS, out))
-    }
+    pub(crate) fn control(&mut self, path: &str) -> Name { self.intern(|out| normalize(path, CONTROL_SEGMENTS, out)) }
 
     /// A route: a page, and the modal open over it.
     pub(crate) fn route(&mut self, page: Option<&str>, modal: Option<&str>) -> Name {
@@ -43,24 +41,18 @@ impl Names {
                 Some(page) => normalize(page, PAGE_SEGMENTS, out),
                 None => out.push_str("root"),
             }
-            if out.is_empty() {
-                out.push_str("root");
-            }
+            if out.is_empty() { out.push_str("root"); }
             if let Some(modal) = modal {
                 out.push_str("+modal:");
                 let at = out.len();
                 normalize(modal, 1, out);
-                if out.len() == at {
-                    out.push('*');
-                }
+                if out.len() == at { out.push('*'); }
             }
         })
     }
 
     /// A fixed name (`window` for a key nothing focused took).
-    pub(crate) fn fixed(&mut self, name: &str) -> Name {
-        self.intern(|out| out.push_str(name))
-    }
+    pub(crate) fn fixed(&mut self, name: &str) -> Name { self.intern(|out| out.push_str(name)) }
 
     fn intern(&mut self, write: impl FnOnce(&mut String)) -> Name {
         let mut scratch = std::mem::take(&mut self.scratch);
@@ -80,9 +72,7 @@ pub(crate) fn normalize(path: &str, keep: usize, out: &mut String) {
     let keyed = path.split('/').filter_map(crate::runtime::element_path::decode_key_segment);
     let skip = keyed.clone().count().saturating_sub(keep);
     for (i, seg) in keyed.skip(skip).enumerate() {
-        if i > 0 {
-            out.push('/');
-        }
+        if i > 0 { out.push('/'); }
         segment(&seg, out);
     }
 }
@@ -123,7 +113,5 @@ fn word(w: &str, out: &mut String) {
 }
 
 fn star(out: &mut String) {
-    if !out.ends_with('*') {
-        out.push('*');
-    }
+    if !out.ends_with('*') { out.push('*'); }
 }

@@ -1,19 +1,14 @@
-use super::{HOOK_FRESH, HookTracker, resolve_pointer};
+use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+use std::time::Duration;
 use crate::input::pointer_observer::Observer;
 use crate::overlay::options::contains;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
-use std::time::Duration;
+use super::{HOOK_FRESH, HookTracker, resolve_pointer};
 
 #[test]
 fn stale_cursor_after_hook_move_onto_hit_region_keeps_hook_point_and_does_not_requeue_stale() {
     let wakes = Arc::new(AtomicUsize::new(0));
     let count = wakes.clone();
-    let observer = Observer::new(Some(Arc::new(move || {
-        count.fetch_add(1, Ordering::Relaxed);
-    })));
+    let observer = Observer::new(Some(Arc::new(move || { count.fetch_add(1, Ordering::Relaxed); })));
     observer.configure([0, 0, 100, 100], vec![[0, 0, 200, 200]], false);
     let tracker = Mutex::new(HookTracker::default());
     let hit_region = [40.0, 40.0, 80.0, 80.0];
@@ -58,10 +53,7 @@ fn stale_cursor_after_hook_move_off_hit_region_uses_new_outside_point() {
     let resolved = resolve_pointer(&tracker, || Some(inside), t0 + Duration::from_millis(1));
     assert_eq!(resolved, Some(outside));
     let (x, y) = resolved.unwrap();
-    assert!(
-        !contains(hit_region, x as f32, y as f32),
-        "moving off a region must not stay hit-tested on stale GetCursorPos"
-    );
+    assert!(!contains(hit_region, x as f32, y as f32), "moving off a region must not stay hit-tested on stale GetCursorPos");
 }
 
 #[test]

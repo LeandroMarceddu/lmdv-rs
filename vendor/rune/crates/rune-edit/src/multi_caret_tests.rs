@@ -1,11 +1,7 @@
 use super::*;
 
-fn key(k: Key) -> KeyEvent {
-    KeyEvent::from(k)
-}
-fn shift(k: Key) -> KeyEvent {
-    KeyEvent { key: k, mods: Mods { shift: true, ..Mods::default() } }
-}
+fn key(k: Key) -> KeyEvent { KeyEvent::from(k) }
+fn shift(k: Key) -> KeyEvent { KeyEvent { key: k, mods: Mods { shift: true, ..Mods::default() } } }
 fn cmd(c: char) -> KeyEvent {
     KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), ..Mods::default() } }
 }
@@ -39,11 +35,9 @@ fn add_carets_deduplicates_merges_overlaps_and_keeps_abutting_selections() {
 
 #[test]
 fn add_caret_above_below_and_simultaneous_typing_backspace_delete_undo_redo() {
-    let mut e = TextEdit::new(
-        "alpha
+    let mut e = TextEdit::new("alpha
 beta
-gamma",
-    );
+gamma");
     e.set_caret(2); // "al|pha"
     assert!(!e.add_caret_above(None), "already on first line");
     assert!(e.add_caret_below(None)); // "be|ta" -> offset 6+2 = 8
@@ -54,49 +48,34 @@ gamma",
     // Simultaneous typing joins into one undo run.
     e.key(&key(Key::Text("X".into())), None);
     e.key(&key(Key::Text("Y".into())), None);
-    assert_eq!(
-        e.text,
-        "alXYpha
+    assert_eq!(e.text, "alXYpha
 beXYta
-gaXYmma"
-    );
+gaXYmma");
     assert_eq!(e.carets(), vec![Caret::caret(4), Caret::caret(12), Caret::caret(19)]);
 
     // Single undo restores both text AND all 3 caret positions.
     e.undo();
-    assert_eq!(
-        e.text,
-        "alpha
+    assert_eq!(e.text, "alpha
 beta
-gamma"
-    );
+gamma");
     assert_eq!(e.carets(), vec![Caret::caret(2), Caret::caret(8), Caret::caret(13)]);
 
     // Redo restores text AND all 3 caret positions.
     e.redo();
-    assert_eq!(
-        e.text,
-        "alXYpha
+    assert_eq!(e.text, "alXYpha
 beXYta
-gaXYmma"
-    );
+gaXYmma");
     assert_eq!(e.carets(), vec![Caret::caret(4), Caret::caret(12), Caret::caret(19)]);
 
     // Simultaneous Backspace and Delete.
     e.key(&key(Key::Backspace), None);
-    assert_eq!(
-        e.text,
-        "alXpha
+    assert_eq!(e.text, "alXpha
 beXta
-gaXmma"
-    );
+gaXmma");
     e.key(&key(Key::Delete), None);
-    assert_eq!(
-        e.text,
-        "alXha
+    assert_eq!(e.text, "alXha
 beXa
-gaXma"
-    );
+gaXma");
 
     // History JSON roundtrip preserves secondary carets.
     let json = e.history_json(128, 1024 * 1024).expect("history json");
@@ -104,12 +83,9 @@ gaXma"
     restored.set_carets(Caret::caret(3), [Caret::caret(9), Caret::caret(14)]);
     assert!(restored.restore_history_json(&json));
     restored.undo();
-    assert_eq!(
-        restored.text,
-        "alXYpha
+    assert_eq!(restored.text, "alXYpha
 beXYta
-gaXYmma"
-    );
+gaXYmma");
     assert_eq!(restored.carets(), vec![Caret::caret(4), Caret::caret(12), Caret::caret(19)]);
 }
 
@@ -127,21 +103,14 @@ fn add_next_occurrence_copy_cut_paste_and_escape_collapse() {
 
     // Copy joins non-empty selections in document order with newline.
     let out = e.key(&cmd('c'), None);
-    assert_eq!(
-        out.copy.as_deref(),
-        Some(
-            "foo
+    assert_eq!(out.copy.as_deref(), Some("foo
 foo
-foo"
-        )
-    );
+foo"));
 
     // Line-matched paste distributes one line per caret.
-    e.paste(
-        "one
+    e.paste("one
 two
-three",
-    );
+three");
     assert_eq!(e.text, "one bar two baz three");
     assert_eq!(e.carets(), vec![Caret::caret(3), Caret::caret(11), Caret::caret(21)]);
 
@@ -152,13 +121,8 @@ three",
     // Cut copies all selections and deletes them in one undo step.
     e.set_carets(Caret::selection(0, 3), [Caret::selection(9, 12)]);
     let cut = e.key(&cmd('x'), None);
-    assert_eq!(
-        cut.copy.as_deref(),
-        Some(
-            "one
-two"
-        )
-    );
+    assert_eq!(cut.copy.as_deref(), Some("one
+two"));
     assert_eq!(e.text, "! bar ! baz three!");
     e.undo();
     assert_eq!(e.text, "one! bar two! baz three!");
@@ -174,10 +138,8 @@ two"
 
 #[test]
 fn multi_navigation_merges_collisions_and_ime_commit_and_secure_guard() {
-    let mut e = TextEdit::new(
-        "ab
-cd",
-    );
+    let mut e = TextEdit::new("ab
+cd");
     e.set_caret(1);
     e.add_caret(4);
     e.key(&shift(Key::Right), None);
@@ -185,11 +147,8 @@ cd",
 
     // IME commit replaces at every active caret.
     e.ime(&Ime::Commit("Z".into()));
-    assert_eq!(
-        e.text,
-        "aZ
-cZ"
-    );
+    assert_eq!(e.text, "aZ
+cZ");
 
     // Moving all carets to document start merges them into one caret at 0.
     for _ in 0..5 {
@@ -215,5 +174,75 @@ fn browser_keys_are_ignored_by_text_edit() {
         assert_eq!(out, EditOutcome::default());
         assert_eq!(e.text, "hello");
         assert_eq!((e.anchor, e.focus), (2, 2));
+    }
+}
+
+#[test]
+fn stale_extra_carets_after_a_direct_text_replacement_are_clamped_before_slicing() {
+    // `TextEdit::text` and the caret fields are public, so an app may replace the text and leave
+    // extra carets past its end or inside a character. Typing and pasting clamp each caret first.
+    let mut e = TextEdit::new("héllo");
+    e.set_caret(0);
+    assert!(e.add_caret(5));
+    e.text.truncate(1); // "h": the extra caret is now out of bounds
+    e.insert("x");
+    assert_eq!(e.text, "xhx");
+    assert_eq!(e.carets(), vec![Caret::caret(1), Caret::caret(3)], "both carets stay after their own insert");
+
+    // A stale offset that lands inside a multi-byte character floors to its start.
+    let mut e = TextEdit::new("abc");
+    e.set_caret(0);
+    assert!(e.add_caret(2));
+    e.text = "aé".to_owned(); // the second caret's byte is now the middle of "é"
+    e.paste("y");
+    assert_eq!(e.text, "yayé");
+    for c in e.carets() {
+        assert!(c.anchor <= e.text.len() && e.text.is_char_boundary(c.anchor), "caret {c:?} in {:?}", e.text);
+        assert!(c.focus <= e.text.len() && e.text.is_char_boundary(c.focus), "caret {c:?} in {:?}", e.text);
+    }
+}
+
+#[test]
+fn rich_paste_and_pill_replace_drop_extra_carets() {
+    // Both edit one range at the primary caret; extra carets would be left pointing at text the
+    // paste never went into.
+    let mut e = TextEdit::new("hello world").rich();
+    e.set_caret(0);
+    assert!(e.add_caret(6));
+    e.paste_html("<b>x</b>", "x");
+    assert_eq!(e.text, "xhello world");
+    assert!(!e.has_extra_carets(), "a rich paste is one caret's edit");
+    e.insert("T");
+    assert_eq!((e.text.as_str(), e.carets()), ("xThello world", vec![Caret::caret(2)]), "typing lands after the paste");
+
+    let mut e = TextEdit::new("a b").rich();
+    e.set_selection(0, 1);
+    assert!(e.add_selection(2, 3));
+    e.replace_with_pill(0..1, "file:1", "@f");
+    assert_eq!(e.text, "@f b");
+    assert!(!e.has_extra_carets(), "a pill replaces one range");
+}
+
+#[test]
+fn a_two_byte_replacement_under_two_carets_still_inserts_and_pastes() {
+    // Two carets on a seven-byte document, then the app replaces `text` with "é".
+    let mut e = TextEdit::new("one\ntwo");
+    e.set_caret(0);
+    assert!(e.add_caret(7));
+    e.text = "é".into();
+    e.insert("y");
+    assert_eq!(e.text, "yéy");
+    assert_eq!(e.carets(), vec![Caret::caret(1), Caret::caret(4)]);
+
+    let mut e = TextEdit::new("one\ntwo");
+    e.set_caret(0);
+    assert!(e.add_caret(7));
+    e.text = "é".into();
+    e.paste("z");
+    assert_eq!(e.text, "zéz");
+    assert_eq!(e.carets(), vec![Caret::caret(1), Caret::caret(4)]);
+    for c in e.carets() {
+        assert!(c.anchor <= e.text.len() && e.text.is_char_boundary(c.anchor), "caret {c:?} in {:?}", e.text);
+        assert!(c.focus <= e.text.len() && e.text.is_char_boundary(c.focus), "caret {c:?} in {:?}", e.text);
     }
 }

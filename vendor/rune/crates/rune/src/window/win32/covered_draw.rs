@@ -40,12 +40,9 @@ impl CoveredDraw {
     pub(in crate::window) fn step(self, event: CoveredDrawEvent) -> CoveredDraw {
         match (self, event) {
             (CoveredDraw::Current, CoveredDrawEvent::Asked(now)) => CoveredDraw::Owed { first: now, at: now + QUIET },
-            (CoveredDraw::Owed { first, .. }, CoveredDrawEvent::Asked(now)) => {
-                CoveredDraw::Owed { first, at: (now + QUIET).min(first + LONGEST) }
-            }
+            (CoveredDraw::Owed { first, .. }, CoveredDrawEvent::Asked(now)) => CoveredDraw::Owed { first, at: (now + QUIET).min(first + LONGEST) },
             (CoveredDraw::Owed { .. }, CoveredDrawEvent::Due) => CoveredDraw::Drawing,
-            (CoveredDraw::Drawing, CoveredDrawEvent::Asked(_))
-            | (CoveredDraw::Current | CoveredDraw::Drawing, CoveredDrawEvent::Due) => self,
+            (CoveredDraw::Drawing, CoveredDrawEvent::Asked(_)) | (CoveredDraw::Current | CoveredDraw::Drawing, CoveredDrawEvent::Due) => self,
             (_, CoveredDrawEvent::Drawn) => CoveredDraw::Current,
         }
     }

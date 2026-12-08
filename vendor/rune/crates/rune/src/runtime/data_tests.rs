@@ -14,9 +14,9 @@ struct Tag(&'static str);
 #[test]
 fn a_second_value_of_a_type_replaces_the_first_and_other_types_sit_beside_it() {
     let view = |_: &(), _: &mut Cx<()>| {
-        col()
-            .size(200.0, 40.0)
-            .child(el().key("zone").size(200.0, 40.0).data(Folder(1)).data(Tag("tile")).data(Folder(2)))
+        col().size(200.0, 40.0).child(
+            el().key("zone").size(200.0, 40.0).data(Folder(1)).data(Tag("tile")).data(Folder(2)),
+        )
     };
     let mut rt = Runtime::new((), view, (200.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -30,11 +30,9 @@ fn a_second_value_of_a_type_replaces_the_first_and_other_types_sit_beside_it() {
 #[test]
 fn data_is_read_from_the_nearest_ancestor_that_holds_the_type() {
     let view = |_: &(), _: &mut Cx<()>| {
-        col()
-            .size(200.0, 40.0)
-            .data(Folder(1))
-            .data(Tag("window"))
-            .child(col().size(200.0, 40.0).data(Folder(9)).child(el().key("label").size(100.0, 20.0)))
+        col().size(200.0, 40.0).data(Folder(1)).data(Tag("window")).child(
+            col().size(200.0, 40.0).data(Folder(9)).child(el().key("label").size(100.0, 20.0)),
+        )
     };
     let mut rt = Runtime::new((), view, (200.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -53,8 +51,7 @@ struct MemoState {
 
 fn memo_view(s: &MemoState, _: &mut Cx<MemoState>) -> El {
     let folder = s.folder;
-    col()
-        .size(200.0, 80.0)
+    col().size(200.0, 80.0)
         .child(memo("zone", s.version, move || {
             col().size(200.0, 40.0).data(Folder(folder)).child(el().key("zone-label").size(100.0, 20.0))
         }))
@@ -63,8 +60,7 @@ fn memo_view(s: &MemoState, _: &mut Cx<MemoState>) -> El {
 
 #[test]
 fn data_survives_memo_reuse_and_follows_a_new_version() {
-    let mut rt =
-        Runtime::new(MemoState { version: 0, folder: 3, other: 0 }, memo_view, (200.0, 80.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(MemoState { version: 0, folder: 3, other: 0 }, memo_view, (200.0, 80.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.element_at(10.0, 10.0).unwrap().data::<Folder>(), Some(&Folder(3)));
 
@@ -112,14 +108,14 @@ fn tx_element_at_delivers_data_to_its_callback() {
         calls: usize,
     }
     let view = |_: &State, _: &mut Cx<State>| {
-        col().size(200.0, 80.0).child(el().key("zone").size(200.0, 40.0).data(Folder(5))).child(
-            el().key("button").size(200.0, 40.0).on_press_tx(|_: &mut State, tx| {
+        col().size(200.0, 80.0)
+            .child(el().key("zone").size(200.0, 40.0).data(Folder(5)))
+            .child(el().key("button").size(200.0, 40.0).on_press_tx(|_: &mut State, tx| {
                 tx.element_at::<State>(10.0, 10.0, |s, picked, _| {
                     s.calls += 1;
                     s.seen = picked.and_then(|p| p.data::<Folder>().map(|f| f.0));
                 });
-            }),
-        )
+            }))
     };
     let mut rt = Runtime::new(State::default(), view, (200.0, 80.0), Env::new(true, 1.0));
     rt.frame(0.0);

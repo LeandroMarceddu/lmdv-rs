@@ -111,8 +111,12 @@ fn demo_emoji_font() -> &'static [u8] {
         }
 
         // CPAL v0 with 4 BGRA colours: #009FFF, #EF3B44, #009C3B, #FFDF00.
-        let palette: [[u8; 4]; 4] =
-            [[0xFF, 0x9F, 0x00, 0xFF], [0x44, 0x3B, 0xEF, 0xFF], [0x3B, 0x9C, 0x00, 0xFF], [0x00, 0xDF, 0xFF, 0xFF]];
+        let palette: [[u8; 4]; 4] = [
+            [0xFF, 0x9F, 0x00, 0xFF],
+            [0x44, 0x3B, 0xEF, 0xFF],
+            [0x3B, 0x9C, 0x00, 0xFF],
+            [0x00, 0xDF, 0xFF, 0xFF],
+        ];
         let mut cpal = Vec::with_capacity(14 + palette.len() * 4);
         cpal.extend_from_slice(&0u16.to_be_bytes()); // version
         cpal.extend_from_slice(&(palette.len() as u16).to_be_bytes()); // numPaletteEntries
@@ -149,8 +153,13 @@ fn demo_emoji_font() -> &'static [u8] {
 
         // Format 0 name table for DEMO_FAMILY.
         let ps = DEMO_FAMILY.replace(' ', "");
-        let entries: [(u16, &str); 5] =
-            [(1, DEMO_FAMILY), (2, "Regular"), (4, DEMO_FAMILY), (6, &ps), (16, DEMO_FAMILY)];
+        let entries: [(u16, &str); 5] = [
+            (1, DEMO_FAMILY),
+            (2, "Regular"),
+            (4, DEMO_FAMILY),
+            (6, &ps),
+            (16, DEMO_FAMILY),
+        ];
         let mut str_data = Vec::new();
         let mut records = Vec::new();
         for (name_id, val) in entries {
@@ -312,47 +321,20 @@ pub(crate) fn view(s: &EmojiFamilyDemo, cx: &mut Cx<EmojiFamilyDemo>) -> El {
                     .child(
                         col()
                             .gap(2.0)
-                            .child(
-                                text("Covered by demo COLR font (default, U+FE0F, flag)")
-                                    .font(type_::LABEL)
-                                    .color(t.text_secondary),
-                            )
-                            .child(
-                                text("Launch 🚀  Heart ❤️  Brazil 🇧🇷")
-                                    .key("sample-covered")
-                                    .font(sample_style)
-                                    .color(t.text),
-                            ),
+                            .child(text("Covered by demo COLR font (default, U+FE0F, flag)").font(type_::LABEL).color(t.text_secondary))
+                            .child(text("Launch 🚀  Heart ❤️  Brazil 🇧🇷").key("sample-covered").font(sample_style).color(t.text)),
                     )
                     .child(
                         col()
                             .gap(2.0)
-                            .child(
-                                text("Uncovered emoji falls back to system emoji font")
-                                    .font(type_::LABEL)
-                                    .color(t.text_secondary),
-                            )
-                            .child(
-                                text("Party 🎉  Rainbow 🏳\u{FE0F}\u{200D}🌈")
-                                    .key("sample-fallback")
-                                    .font(sample_style)
-                                    .color(t.text),
-                            ),
+                            .child(text("Uncovered emoji falls back to system emoji font").font(type_::LABEL).color(t.text_secondary))
+                            .child(text("Party 🎉  Rainbow 🏳\u{FE0F}\u{200D}🌈").key("sample-fallback").font(sample_style).color(t.text)),
                     )
                     .child(
                         col()
                             .gap(2.0)
-                            .child(
-                                text("Monochrome text symbols stay on the text font")
-                                    .font(type_::LABEL)
-                                    .color(t.text_secondary),
-                            )
-                            .child(
-                                text("Plain heart ❤  Text smile ☺\u{FE0E}")
-                                    .key("sample-mono")
-                                    .font(sample_style)
-                                    .color(t.text),
-                            ),
+                            .child(text("Monochrome text symbols stay on the text font").font(type_::LABEL).color(t.text_secondary))
+                            .child(text("Plain heart ❤  Text smile ☺\u{FE0E}").key("sample-mono").font(sample_style).color(t.text)),
                     ),
             ),
     )

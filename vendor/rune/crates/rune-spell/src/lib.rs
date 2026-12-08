@@ -25,9 +25,6 @@ pub mod pause;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod platform;
-#[cfg(all(target_arch = "wasm32", feature = "hunspell"))]
-#[path = "web.rs"]
-mod platform;
 #[cfg(target_os = "windows")]
 #[path = "windows.rs"]
 mod platform;
@@ -38,31 +35,21 @@ mod platform;
 )))]
 mod platform {
     pub(super) const OFF_THREAD: bool = false;
-    pub(super) fn misspelled(_: &str) -> Vec<(usize, usize)> {
-        Vec::new()
-    }
-    pub(super) fn suggest(_: &str) -> Vec<String> {
-        Vec::new()
-    }
+    pub(super) fn misspelled(_: &str) -> Vec<(usize, usize)> { Vec::new() }
+    pub(super) fn suggest(_: &str) -> Vec<String> { Vec::new() }
     pub(super) fn learn(_: &str) {}
-    pub(super) fn available() -> Vec<String> {
-        Vec::new()
-    }
-    pub(super) fn preferred() -> Vec<String> {
-        Vec::new()
-    }
-    pub(super) fn english_name(tag: &str) -> String {
-        tag.to_owned()
-    }
-    pub(super) fn name_in(_: &str, _: &str) -> Option<String> {
-        None
-    }
-    pub(super) fn sort_in<T>(_: &mut [(String, T)], _: &str) -> bool {
-        false
-    }
+    pub(super) fn available() -> Vec<String> { Vec::new() }
+    pub(super) fn preferred() -> Vec<String> { Vec::new() }
+    pub(super) fn english_name(tag: &str) -> String { tag.to_owned() }
+    pub(super) fn name_in(_: &str, _: &str) -> Option<String> { None }
+    pub(super) fn sort_in<T>(_: &mut [(String, T)], _: &str) -> bool { false }
 }
+#[cfg(any(test, all(target_arch = "wasm32", feature = "hunspell")))]
+mod web;
 #[cfg(all(target_os = "linux", feature = "hunspell"))]
 use linux as platform;
+#[cfg(all(target_arch = "wasm32", feature = "hunspell"))]
+use web as platform;
 
 /// The most suggestions a field's menu offers, as Chromium's.
 const MAX_SUGGESTIONS: usize = 5;
@@ -133,10 +120,7 @@ pub fn set_languages(tags: &[String]) {
 /// A language tag's English name as a browser's `Intl.DisplayNames` gives it: `en-US` is
 /// "American English", `fr-FR` "French (France)".
 pub fn language_name(tag: &str) -> String {
-    DIALECTS
-        .iter()
-        .find(|(t, _)| tags_match(t, tag))
-        .map_or_else(|| platform::english_name(tag), |(_, name)| (*name).to_owned())
+    DIALECTS.iter().find(|(t, _)| tags_match(t, tag)).map_or_else(|| platform::english_name(tag), |(_, name)| (*name).to_owned())
 }
 
 /// A language tag's name in `locale`'s language as a browser's `Intl.DisplayNames(locale)`
@@ -229,7 +213,11 @@ fn resolve_languages(available: &[String], chosen: &[String], preferred: &[Strin
 /// being consulted without needing to unload them.
 #[cfg_attr(not(any(test, all(target_arch = "wasm32", feature = "hunspell"))), allow(dead_code))]
 pub(crate) fn active_dicts<'a, T>(loaded: &'a [(String, T)], active: &[String]) -> Vec<&'a T> {
-    loaded.iter().filter(|(tag, _)| active.iter().any(|wanted| tags_match(tag, wanted))).map(|(_, dict)| dict).collect()
+    loaded
+        .iter()
+        .filter(|(tag, _)| active.iter().any(|wanted| tags_match(tag, wanted)))
+        .map(|(_, dict)| dict)
+        .collect()
 }
 
 /// Desktop's `defaultSpellcheckLanguages` (spellcheck-languages.ts): one dictionary per preferred
@@ -254,9 +242,7 @@ fn default_languages(available: &[String], preferred: &[String]) -> Vec<String> 
 }
 
 /// The current generation, for a thread's checkers to know when to start over.
-pub(crate) fn generation() -> u64 {
-    GENERATION.load(Ordering::Relaxed)
-}
+pub(crate) fn generation() -> u64 { GENERATION.load(Ordering::Relaxed) }
 
 /// The byte ranges of `text`'s misspelled words. Where the platform's checker is slow to call
 /// (Windows' answers from another process, a cross-process call per misspelled word), the words
@@ -328,31 +314,21 @@ fn by_words(text: &str, wake: Option<&std::sync::Arc<rune_core::live::Wake>>) ->
             *w = Words { generation: self::generation(), ..Words::default() };
         }
         w.take_done();
-        if w.lines.len() > MAX_WORDS {
-            w.lines.clear();
-        }
+        if w.lines.len() > MAX_WORDS { w.lines.clear(); }
         // The lines without a kept answer, and their words.
         // Each line is hashed once: a key in a 2,000-line draft hashes its lines, not twice.
         let keys: Vec<u64> = text.split('\n').map(line_key).collect();
         let mut open: Vec<(usize, &str, u64)> = Vec::new();
         let mut at = 0;
         for (line, &k) in text.split('\n').zip(&keys) {
-            if !w.lines.contains_key(&k) {
-                open.push((at, line, k));
-            }
+            if !w.lines.contains_key(&k) { open.push((at, line, k)); }
             at += line.len() + 1;
         }
-        let mut fresh: Vec<&str> = open
-            .iter()
-            .flat_map(|&(_, l, _)| words(l).map(|(_, s)| s))
-            .filter(|s| !w.known.contains_key(*s) && !w.asked.contains(*s))
-            .collect();
+        let mut fresh: Vec<&str> = open.iter().flat_map(|&(_, l, _)| words(l).map(|(_, s)| s)).filter(|s| !w.known.contains_key(*s) && !w.asked.contains(*s)).collect();
         fresh.sort_unstable();
         fresh.dedup();
         if !fresh.is_empty() {
-            if w.known.len() + fresh.len() > MAX_WORDS {
-                w.known.clear();
-            }
+            if w.known.len() + fresh.len() > MAX_WORDS { w.known.clear(); }
             if platform::OFF_THREAD {
                 w.asked.extend(fresh.iter().map(|&s| Box::<str>::from(s)));
                 worker::ask(w.generation, fresh.iter().map(|&s| s.to_owned()).collect(), wake);
@@ -363,11 +339,7 @@ fn by_words(text: &str, wake: Option<&std::sync::Arc<rune_core::live::Wake>>) ->
         let mut whole = true;
         for &(_, line, k) in &open {
             if words(line).all(|(_, s)| w.known.contains_key(s)) {
-                let parts: Box<[(u32, u32)]> = words(line)
-                    .flat_map(|(o, s)| {
-                        w.known.get(s).into_iter().flatten().map(move |&(a, b)| (o as u32 + a, o as u32 + b))
-                    })
-                    .collect();
+                let parts: Box<[(u32, u32)]> = words(line).flat_map(|(o, s)| w.known.get(s).into_iter().flatten().map(move |&(a, b)| (o as u32 + a, o as u32 + b))).collect();
                 w.lines.insert(k, parts);
             } else {
                 whole = false;
@@ -378,9 +350,7 @@ fn by_words(text: &str, wake: Option<&std::sync::Arc<rune_core::live::Wake>>) ->
         for (line, k) in text.split('\n').zip(&keys) {
             match w.lines.get(k) {
                 Some(parts) => found.extend(parts.iter().map(|&(a, b)| (at + a as usize, at + b as usize))),
-                None => found.extend(words(line).flat_map(|(o, s)| {
-                    w.known.get(s).into_iter().flatten().map(move |&(a, b)| (at + o + a as usize, at + o + b as usize))
-                })),
+                None => found.extend(words(line).flat_map(|(o, s)| w.known.get(s).into_iter().flatten().map(move |&(a, b)| (at + o + a as usize, at + o + b as usize)))),
             }
             at += line.len() + 1;
         }
@@ -392,26 +362,22 @@ fn words(line: &str) -> impl Iterator<Item = (usize, &str)> + '_ {
     line.split_whitespace().map(move |s| (s.as_ptr() as usize - line.as_ptr() as usize, s))
 }
 
+/// A word's misspelled parts, as byte ranges in it.
+type Parts = Box<[(u32, u32)]>;
+
 /// `words`' misspelled parts, as byte ranges in each word, from one call to the checker: each
 /// call costs about the same whatever it's given.
-fn check_words<S: AsRef<str>>(words: &[S]) -> Vec<(Box<str>, Box<[(u32, u32)]>)> {
+fn check_words<S: AsRef<str>>(words: &[S]) -> Vec<(Box<str>, Parts)> {
     let batch = words.iter().map(AsRef::as_ref).collect::<Vec<_>>().join("\n");
     let found = platform::misspelled(&batch);
     let mut start = 0;
-    words
-        .iter()
-        .map(|word| {
-            let word = word.as_ref();
-            let end = start + word.len();
-            let parts = found
-                .iter()
-                .filter(|&&(a, b)| a >= start && b <= end)
-                .map(|&(a, b)| ((a - start) as u32, (b - start) as u32))
-                .collect();
-            start = end + 1;
-            (word.into(), parts)
-        })
-        .collect()
+    words.iter().map(|word| {
+        let word = word.as_ref();
+        let end = start + word.len();
+        let parts = found.iter().filter(|&&(a, b)| a >= start && b <= end).map(|&(a, b)| ((a - start) as u32, (b - start) as u32)).collect();
+        start = end + 1;
+        (word.into(), parts)
+    }).collect()
 }
 
 /// A thread's checked words, for one generation of the chosen dictionaries.
@@ -419,9 +385,9 @@ fn check_words<S: AsRef<str>>(words: &[S]) -> Vec<(Box<str>, Box<[(u32, u32)]>)>
 struct Words {
     generation: u64,
     /// Each checked word's misspelled parts, as byte ranges in the word.
-    known: HashMap<Box<str>, Box<[(u32, u32)]>>,
+    known: HashMap<Box<str>, Parts>,
     /// Each line's misspelled words once all its words are checked, by the line's hash.
-    lines: HashMap<u64, Box<[(u32, u32)]>>,
+    lines: HashMap<u64, Parts>,
     /// Words on the checker thread.
     asked: std::collections::HashSet<Box<str>>,
 }
@@ -440,9 +406,7 @@ impl Words {
 }
 
 /// How many times the checker thread has brought words back, for a window to draw them.
-pub(crate) fn arrivals() -> u64 {
-    worker::ARRIVED.load(Ordering::Acquire)
-}
+pub(crate) fn arrivals() -> u64 { worker::ARRIVED.load(Ordering::Acquire) }
 
 /// The checker thread, where the platform's checker is slow to call.
 mod worker {
@@ -457,7 +421,7 @@ mod worker {
     }
 
     /// Words checked and not taken in yet: generation, word, its misspelled parts.
-    pub(super) static DONE: Mutex<Vec<(u64, Box<str>, Box<[(u32, u32)]>)>> = Mutex::new(Vec::new());
+    pub(super) static DONE: Mutex<Vec<(u64, Box<str>, super::Parts)>> = Mutex::new(Vec::new());
     pub(super) static ARRIVED: AtomicU64 = AtomicU64::new(0);
     static JOBS: OnceLock<Option<mpsc::Sender<Job>>> = OnceLock::new();
 
@@ -486,9 +450,7 @@ mod worker {
             if !words.is_empty() {
                 let found = super::check_words(&words);
                 marks = found.iter().any(|(_, parts)| !parts.is_empty());
-                DONE.lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .extend(found.into_iter().map(|(w, p)| (generation, w, p)));
+                DONE.lock().unwrap_or_else(|e| e.into_inner()).extend(found.into_iter().map(|(w, p)| (generation, w, p)));
                 // The count a window's next frame compares to draw again (`pause::tick`): only
                 // what marks a word counts.
                 if marks {

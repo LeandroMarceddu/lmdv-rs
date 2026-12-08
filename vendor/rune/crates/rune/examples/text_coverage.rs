@@ -23,15 +23,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let note = |content: &str| text(content).font(TextStyle::new(12.0, 400.0)).color(t.text_secondary);
     // A card shows the element's width, so each line's alignment inside it is visible.
     let para = |content: &str, align: Align| {
-        text(content)
-            .font(TextStyle::new(13.0, 400.0))
-            .color(t.text)
-            .wrap()
-            .w_full()
-            .align(align)
-            .fill(t.card)
-            .padding(8.0)
-            .radius(6.0)
+        text(content).font(TextStyle::new(13.0, 400.0)).color(t.text).wrap().w_full().align(align)
+            .fill(t.card).padding(8.0).radius(6.0)
     };
     let pair = |a: El, b: El| row().w_full().gap(12.0).children(vec![a.w(250.0), b.w(250.0)]);
     let rows: Vec<El> = match s.scene {
@@ -68,11 +61,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 
 fn main() {
     rune::run(AppSpec::<State> {
-        scenes: &[
-            ("emoji", |s| s.scene = Scene::Emoji),
-            ("math", |s| s.scene = Scene::Math),
-            ("align", |s| s.scene = Scene::Align),
-        ],
+        scenes: &[("emoji", |s| s.scene = Scene::Emoji), ("math", |s| s.scene = Scene::Math),
+            ("align", |s| s.scene = Scene::Align)],
         ..AppSpec::new("Text coverage", (560.0, 360.0), State::default, view)
     });
 }

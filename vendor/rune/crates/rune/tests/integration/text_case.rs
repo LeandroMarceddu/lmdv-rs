@@ -2,35 +2,18 @@
 use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Link, Runtime, Span, TextCase, TextEdit, TextStyle, col, rich, text, text_input};
 
-struct S {
-    edit: TextEdit,
-}
+struct S { edit: TextEdit }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let red = rune::color::hex("#ff0000").unwrap();
-    col()
-        .w_full()
-        .h_full()
-        .gap(10.0)
+    col().w_full().h_full().gap(10.0)
         .child(text("Straße").key("cased").font(style).text_case(TextCase::Uppercase))
         .child(text("STRASSE").key("typed").font(style))
-        .child(
-            rich("ß link", vec![Span { color: Some(red), ..Span::new(3, 7) }])
-                .key("rich")
-                .font(style)
-                .w(200.0)
-                .text_case(TextCase::Uppercase)
-                .link(Link::new(3..7, "go")),
-        )
+        .child(rich("ß link", vec![Span { color: Some(red), ..Span::new(3, 7) }]).key("rich").font(style).w(200.0)
+            .text_case(TextCase::Uppercase).link(Link::new(3..7, "go")))
         .child(rich("SS LINK", Vec::new()).key("rich-typed").font(style).w(200.0).link(Link::new(3..7, "go-typed")))
-        .child(
-            text_input(&s.edit, style)
-                .key("field")
-                .w(200.0)
-                .text_case(TextCase::Uppercase)
-                .on_edit(|s: &mut S| &mut s.edit),
-        )
+        .child(text_input(&s.edit, style).key("field").w(200.0).text_case(TextCase::Uppercase).on_edit(|s: &mut S| &mut s.edit))
 }
 
 fn find(rt: &Runtime<S>, key: &str) -> ElementInfo {

@@ -94,19 +94,9 @@ fn cpu_now() -> (f64, f64) {
     let secs = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 * 1e-7;
     let (mut created, mut exited, mut kernel, mut user) = (zero(), zero(), zero(), zero());
     // SAFETY: the pseudo-handles need no closing; each call only writes the structs it's given.
-    let thread =
-        if unsafe { GetThreadTimes(GetCurrentThread(), &mut created, &mut exited, &mut kernel, &mut user) } != 0 {
-            secs(kernel) + secs(user)
-        } else {
-            f64::NAN
-        };
+    let thread = if unsafe { GetThreadTimes(GetCurrentThread(), &mut created, &mut exited, &mut kernel, &mut user) } != 0 { secs(kernel) + secs(user) } else { f64::NAN };
     // SAFETY: as above.
-    let process =
-        if unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) } != 0 {
-            secs(kernel) + secs(user)
-        } else {
-            f64::NAN
-        };
+    let process = if unsafe { GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) } != 0 { secs(kernel) + secs(user) } else { f64::NAN };
     (thread, process)
 }
 
@@ -115,11 +105,7 @@ fn cpu_now() -> (f64, f64) {
 fn cpu_now() -> (f64, f64) {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: both calls only write the struct they're given.
-    let thread = if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0 {
-        ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9
-    } else {
-        f64::NAN
-    };
+    let thread = if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0 { ts.tv_sec as f64 + ts.tv_nsec as f64 * 1e-9 } else { f64::NAN };
     let mut ru = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     // SAFETY: as above.
     let process = if unsafe { libc::getrusage(libc::RUSAGE_SELF, ru.as_mut_ptr()) } == 0 {
@@ -214,8 +200,7 @@ impl Meter {
         let s = self.seconds_at(start);
         let (show, load) = self.tag;
         let cpu = cpu_now();
-        let (cpu_ms, proc_ms) =
-            (((cpu.0 - self.cpu_last.0) * 1000.0) as f32, ((cpu.1 - self.cpu_last.1) * 1000.0) as f32);
+        let (cpu_ms, proc_ms) = (((cpu.0 - self.cpu_last.0) * 1000.0) as f32, ((cpu.1 - self.cpu_last.1) * 1000.0) as f32);
         self.cpu_last = cpu;
         self.frames.push(Frame { start: s, work_ms: work_ms as f32, build_ms, show, load, cpu_ms, proc_ms });
         if s - self.footprint_at >= 0.5 {
@@ -308,9 +293,7 @@ impl Meter {
     /// The summary as JSON, with the build's notes.
     pub fn json(&mut self) -> String {
         let s = self.summary();
-        let arr = |v: [f64; 4]| {
-            format!("{{\"p50\": {:.3}, \"p95\": {:.3}, \"p99\": {:.3}, \"max\": {:.3}}}", v[0], v[1], v[2], v[3])
-        };
+        let arr = |v: [f64; 4]| format!("{{\"p50\": {:.3}, \"p95\": {:.3}, \"p99\": {:.3}, \"max\": {:.3}}}", v[0], v[1], v[2], v[3]);
         let mut out = String::from("{\n");
         out.push_str(&format!("  \"framework\": \"{}\",\n", self.framework));
         out.push_str(&format!("  \"refresh_hz\": {:.2},\n", self.refresh_hz));
@@ -338,9 +321,7 @@ impl Meter {
 
     /// The last `n` frames' show time and build time (work where the build can't split it).
     pub fn tail(&self, n: usize) -> impl Iterator<Item = (f32, f32)> + '_ {
-        self.frames[self.frames.len().saturating_sub(n)..]
-            .iter()
-            .map(|f| (f.show, if f.build_ms.is_nan() { f.work_ms } else { f.build_ms }))
+        self.frames[self.frames.len().saturating_sub(n)..].iter().map(|f| (f.show, if f.build_ms.is_nan() { f.work_ms } else { f.build_ms }))
     }
 
     /// Every frame as CSV, one line each: `show_s,load,build_ms,work_ms,start_s,cpu_ms,proc_ms`
@@ -348,10 +329,7 @@ impl Meter {
     pub fn frames_csv(&self) -> String {
         let mut out = String::from("show_s,load,build_ms,work_ms,start_s,cpu_ms,proc_ms\n");
         for f in &self.frames {
-            out.push_str(&format!(
-                "{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4}\n",
-                f.show, f.load, f.build_ms, f.work_ms, f.start, f.cpu_ms, f.proc_ms
-            ));
+            out.push_str(&format!("{:.4},{},{:.4},{:.4},{:.4},{:.4},{:.4}\n", f.show, f.load, f.build_ms, f.work_ms, f.start, f.cpu_ms, f.proc_ms));
         }
         out
     }

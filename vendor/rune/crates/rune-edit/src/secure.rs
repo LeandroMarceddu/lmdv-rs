@@ -50,14 +50,9 @@ impl TextEdit {
 
     /// Password editing: masked display, no undo, copy, cut or IME. All model buffers are
     /// wiped on drop; secure replacements also wipe the previous allocation before freeing it.
-    pub fn secure(mut self) -> Self {
-        self.set_secure(true);
-        self
-    }
+    pub fn secure(mut self) -> Self { self.set_secure(true); self }
 
-    pub fn is_secure(&self) -> bool {
-        self.secure
-    }
+    pub fn is_secure(&self) -> bool { self.secure }
 
     pub fn set_secure(&mut self, secure: bool) {
         self.secure = secure;
@@ -70,12 +65,15 @@ impl TextEdit {
             self.marks.clear();
             self.blocks.clear();
             self.soft_breaks.clear();
+            self.concealed.clear();
+            self.replacements.clear();
+            self.plain_map.forget();
             self.typing = Typing::Inherited;
             self.cancel_composition();
         } else if let Group::Unrecorded = self.group {
             // A group opened while secure starts recording from here.
             self.sync_invariants();
-            self.group = Group::Open(self.snapshot_now());
+            self.group = Group::Open(self.snapshot_now(), Vec::new());
         }
     }
 
@@ -84,18 +82,11 @@ impl TextEdit {
     /// and zeroized buffers.
     /// Rune-owned source buffers are wiped; third-party shaping scratch used while revealed
     /// is released after shaping but is not guaranteed zeroized.
-    pub fn revealed(mut self, revealed: bool) -> Self {
-        self.set_revealed(revealed);
-        self
-    }
+    pub fn revealed(mut self, revealed: bool) -> Self { self.set_revealed(revealed); self }
 
-    pub fn is_revealed(&self) -> bool {
-        self.revealed
-    }
+    pub fn is_revealed(&self) -> bool { self.revealed }
 
-    pub fn set_revealed(&mut self, revealed: bool) {
-        self.revealed = revealed;
-    }
+    pub fn set_revealed(&mut self, revealed: bool) { self.revealed = revealed; }
 
     #[doc(hidden)]
     pub fn is_single_line(&self) -> bool {
@@ -131,9 +122,7 @@ impl TextEdit {
     /// the field paints the same dots (no placeholder) through the exit with no plaintext.
     #[doc(hidden)]
     pub fn conceal(&mut self) {
-        if !self.secure {
-            return;
-        }
+        if !self.secure { return; }
         self.revealed = false;
         let mask = self.masked_display();
         self.replace_text(mask);
@@ -146,17 +135,17 @@ impl TextEdit {
     #[doc(hidden)]
     pub fn display_index(&self, byte: usize) -> usize {
         match self.masking() {
-            Masking::Hidden { multiline: true } => {
-                if self.text.is_empty() {
-                    0
+            Masking::Hidden { multiline: true } => if self.text.is_empty() { 0 } else { MULTILINE_SECURE_MASK.len() },
+            Masking::Hidden { multiline: false } => {
+                self.text[..Self::clamp_char_boundary(&self.text, byte)].chars().count() * '•'.len_utf8()
+            }
+            Masking::Plain | Masking::Shown => {
+                if self.has_display_transforms() {
+                    self.transform_model_to_display(byte)
                 } else {
-                    MULTILINE_SECURE_MASK.len()
+                    byte.min(self.text.len())
                 }
             }
-            Masking::Hidden { multiline: false } => {
-                self.text[..byte.min(self.text.len())].chars().count() * '•'.len_utf8()
-            }
-            Masking::Plain | Masking::Shown => byte.min(self.text.len()),
         }
     }
 
@@ -167,7 +156,13 @@ impl TextEdit {
             Masking::Hidden { multiline: false } => {
                 self.text.char_indices().nth(byte / '•'.len_utf8()).map_or(self.text.len(), |(i, _)| i)
             }
-            Masking::Plain | Masking::Shown => byte.min(self.text.len()),
+            Masking::Plain | Masking::Shown => {
+                if self.has_display_transforms() {
+                    self.transform_display_to_model(byte)
+                } else {
+                    byte.min(self.text.len())
+                }
+            }
         }
     }
 
@@ -175,8 +170,12 @@ impl TextEdit {
     pub fn display_selection_range(&self, a: usize, b: usize) -> (usize, usize) {
         if self.is_hidden_multiline() {
             if a == b || self.text.is_empty() { (0, 0) } else { (0, MULTILINE_SECURE_MASK.len()) }
-        } else {
+        } else if a == b || !self.has_replacements() {
             (self.display_index(a), self.display_index(b))
+        } else if a < b {
+            (self.transform_model_to_display(a), self.transform_model_to_display_end(b))
+        } else {
+            (self.transform_model_to_display_end(a), self.transform_model_to_display(b))
         }
     }
 

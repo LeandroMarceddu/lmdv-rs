@@ -7,13 +7,7 @@ use rune::{Color, Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, row, te
 const FADE: f32 = 24.0;
 
 #[derive(Default)]
-struct S {
-    nested: bool,
-    xy: bool,
-    prose: bool,
-    widths: bool,
-    virtual_rows: bool,
-}
+struct S { nested: bool, xy: bool, prose: bool, widths: bool, virtual_rows: bool }
 
 /// Ten 100 pt tiles in a 300 pt viewport: 700 pt to scroll.
 fn strip() -> El {
@@ -23,9 +17,8 @@ fn strip() -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     if s.xy {
-        let grid = (0..6).fold(col(), |c, r| {
-            c.child((0..6).fold(row(), |row, i| row.child(el().key(format!("cell{r}-{i}")).w(100.0).h(100.0))))
-        });
+        let grid = (0..6).fold(col(), |c, r| c.child(
+            (0..6).fold(row(), |row, i| row.child(el().key(format!("cell{r}-{i}")).w(100.0).h(100.0)))));
         return col().w_full().h_full().child(col().key("grid").w_full().h(200.0).scroll_xy().child(grid));
     }
     if s.prose {
@@ -35,34 +28,20 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     if s.widths {
         // A set width narrower than the viewport stays; `w_full` content grows past it.
         let narrow = col().key("narrow").w_full().h(60.0).scroll_x().child(el().key("small").w(120.0).h(50.0));
-        let full = col()
-            .key("full")
-            .w_full()
-            .h(100.0)
-            .scroll_xy()
+        let full = col().key("full").w_full().h(100.0).scroll_xy()
             .child(col().key("filled").w_full().child(el().key("wide").w(900.0).h(400.0)));
         return col().w_full().h_full().child(narrow).child(full);
     }
     if s.virtual_rows {
         // Virtual rows in a viewport scrolling both ways; row 80 alone reaches far to the right.
-        let rows = col().key("rows").growth(GrowthSpec::default()).virtual_rows(
-            100,
-            40.0,
-            |_: &S, i| format!("r{i}").into(),
-            |_: &S, i| el().w(if i == 80 { 100.0 } else { 400.0 }).ml(if i == 80 { 800.0 } else { 0.0 }).h(40.0),
-        );
+        let rows = col().key("rows").growth(GrowthSpec::default()).virtual_rows(100, 40.0, |_: &S, i| format!("r{i}").into(),
+            |_: &S, i| el().w(if i == 80 { 100.0 } else { 400.0 }).ml(if i == 80 { 800.0 } else { 0.0 }).h(40.0));
         return col().w_full().h_full().child(col().key("table").w_full().h(200.0).scroll_xy().child(rows));
     }
-    if !s.nested {
-        return col().w_full().h_full().child(strip());
-    }
-    let rows = (0..20).fold(col().w_full().child(el().key("head").w_full().h(100.0)).child(strip()), |c, i| {
-        c.child(el().key(format!("row{i}")).w_full().h(40.0))
-    });
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("page").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    if !s.nested { return col().w_full().h_full().child(strip()); }
+    let rows = (0..20).fold(col().w_full().child(el().key("head").w_full().h(100.0)).child(strip()),
+        |c, i| c.child(el().key(format!("row{i}")).w_full().h(40.0)));
+    col().w_full().h_full().child(col().key("page").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
 fn app(s: S) -> Runtime<S> {
@@ -80,18 +59,12 @@ fn y_of(rt: &Runtime<S>, key: &str) -> f32 {
 }
 
 fn settle(rt: &mut Runtime<S>) {
-    for _ in 0..600 {
-        if !rt.frame(1.0 / 60.0) {
-            return;
-        }
-    }
+    for _ in 0..600 { if !rt.frame(1.0 / 60.0) { return; } }
     panic!("never settled");
 }
 
 /// A pause long enough that the next delta starts a new gesture (the headless clock is virtual).
-fn new_gesture(rt: &mut Runtime<S>) {
-    rt.frame(0.15);
-}
+fn new_gesture(rt: &mut Runtime<S>) { rt.frame(0.15); }
 
 #[test]
 fn the_content_takes_its_natural_width_and_scrolls_clamped() {
@@ -248,8 +221,7 @@ fn wrapping_text_inside_keeps_to_one_line_and_the_viewport_fits_it() {
 #[test]
 fn a_set_width_stays_and_w_full_content_grows_past_the_viewport() {
     let mut rt = app(S { widths: true, ..S::default() });
-    let find =
-        |rt: &Runtime<S>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
+    let find = |rt: &Runtime<S>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap().rect;
     assert_eq!(find(&rt, "small")[2], 120.0, "not stretched to the viewport's 300");
     assert_eq!(find(&rt, "filled")[2], 900.0, "w_full content takes the width of what it holds");
     let y = find(&rt, "full")[1] + 50.0;
@@ -269,9 +241,7 @@ fn scroll_into_view_of_a_virtual_row_reaches_past_the_width_before_it_mounted() 
 }
 
 /// The strip in the nested view, at (150, y).
-fn strip_y(rt: &Runtime<S>) -> f32 {
-    y_of(rt, "tile0") + 50.0
-}
+fn strip_y(rt: &Runtime<S>) -> f32 { y_of(rt, "tile0") + 50.0 }
 
 #[test]
 fn shift_wheel_then_the_plain_wheel_each_scroll_at_once() {
@@ -282,19 +252,11 @@ fn shift_wheel_then_the_plain_wheel_each_scroll_at_once() {
     rt.wheel_xy(150.0, y, 0.0, -10.0);
     rt.wheel_xy(150.0, y, 0.0, -10.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        (x_of(&rt, "tile0"), y_of(&rt, "head")),
-        (tile - 40.0, head - 20.0),
-        "Shift let go: the next tick scrolls the page"
-    );
+    assert_eq!((x_of(&rt, "tile0"), y_of(&rt, "head")), (tile - 40.0, head - 20.0), "Shift let go: the next tick scrolls the page");
     let y = strip_y(&rt);
     rt.wheel_xy(150.0, y, -40.0, 0.0);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        (x_of(&rt, "tile0"), y_of(&rt, "head")),
-        (tile - 80.0, head - 20.0),
-        "Shift held again: the strip at once"
-    );
+    assert_eq!((x_of(&rt, "tile0"), y_of(&rt, "head")), (tile - 80.0, head - 20.0), "Shift held again: the strip at once");
 }
 
 #[test]
@@ -358,24 +320,13 @@ fn a_gesture_begun_outside_the_strip_stays_vertical_over_it() {
 #[test]
 fn glyphs_scrolled_out_of_sight_are_not_drawn() {
     let mut rt = app(S { prose: true, ..S::default() });
-    let drawn = |rt: &Runtime<S>| {
-        rt.instances
-            .iter()
-            .filter(|i| i.params[1] == KIND_GLYPH)
-            .map(|i| (i.rect[0], i.rect[0] + i.rect[2]))
-            .collect::<Vec<_>>()
-    };
-    let all = "Wrapping text in a horizontal viewport keeps to one line and scrolls instead."
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .count();
+    let drawn = |rt: &Runtime<S>| rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH)
+        .map(|i| (i.rect[0], i.rect[0] + i.rect[2])).collect::<Vec<_>>();
+    let all = "Wrapping text in a horizontal viewport keeps to one line and scrolls instead.".chars().filter(|c| !c.is_whitespace()).count();
     for _ in 0..2 {
         let glyphs = drawn(&rt);
         assert!(!glyphs.is_empty() && glyphs.len() < all * 2 / 3, "{} of {all}", glyphs.len());
-        assert!(
-            glyphs.iter().all(|&(a, b)| b >= 0.0 && a <= 200.0),
-            "each draws inside the 200 pt viewport: {glyphs:?}"
-        );
+        assert!(glyphs.iter().all(|&(a, b)| b >= 0.0 && a <= 200.0), "each draws inside the 200 pt viewport: {glyphs:?}");
         rt.update(|_, tx| tx.scroll_to_x("line", 10_000.0));
         rt.frame(1.0 / 60.0);
     }

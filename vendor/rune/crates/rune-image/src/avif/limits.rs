@@ -2,60 +2,41 @@
 //! before `rav1d` or the browser allocates raster buffers.
 use std::borrow::Cow;
 
+use crate::header::{be_u32, be_u64, bytes_at};
 use crate::{ImageError, ImageLimits};
 pub(super) const ALPHA_AUX_URN: &[u8] = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha";
 
-pub(super) fn too_large() -> ImageError {
-    ImageError("AVIF is too large".into())
-}
+pub(super) fn too_large() -> ImageError { ImageError("AVIF is too large".into()) }
 
-fn invalid(msg: &str) -> ImageError {
-    ImageError(format!("AVIF: {msg}"))
-}
+fn invalid(msg: &str) -> ImageError { ImageError(format!("AVIF: {msg}")) }
 
 fn check_dimensions(w: u32, h: u32, bytes_per_pixel: u64, limits: ImageLimits) -> Result<(), ImageError> {
-    if !limits.fits(w, h, bytes_per_pixel) {
-        return Err(too_large());
-    }
+    if !limits.fits(w, h, bytes_per_pixel) { return Err(too_large()); }
     Ok(())
 }
 
 #[cfg(test)]
-pub(super) fn check(bytes: &[u8]) -> Result<(), ImageError> {
-    check_with(bytes, ImageLimits::new())
-}
+pub(super) fn check(bytes: &[u8]) -> Result<(), ImageError> { check_with(bytes, ImageLimits::new()) }
 
-pub(super) fn check_with(bytes: &[u8], limits: ImageLimits) -> Result<(), ImageError> {
-    inspect_with(bytes, limits).map(|_| ())
-}
+pub(super) fn check_with(bytes: &[u8], limits: ImageLimits) -> Result<(), ImageError> { inspect_with(bytes, limits).map(|_| ()) }
 
 #[cfg(test)]
-pub(super) fn inspect(bytes: &[u8]) -> Result<Option<&[u8]>, ImageError> {
-    inspect_with(bytes, ImageLimits::new())
-}
+pub(super) fn inspect(bytes: &[u8]) -> Result<Option<&[u8]>, ImageError> { inspect_with(bytes, ImageLimits::new()) }
 
 pub(super) fn inspect_with(bytes: &[u8], limits: ImageLimits) -> Result<Option<&[u8]>, ImageError> {
     let mut top = BoxIter::new(bytes, 0);
     let first = top.next_box()?.ok_or_else(|| invalid("empty file"))?;
-    if first.kind != *b"ftyp" {
-        return Err(invalid("ftyp box must occur first"));
-    }
+    if first.kind != *b"ftyp" { return Err(invalid("ftyp box must occur first")); }
     let brand = first.data.get(..4).ok_or_else(|| invalid("truncated ftyp"))?;
-    if brand == b"avis" {
-        return Err(invalid("animated AVIF is not supported"));
-    }
-    if brand != b"avif" {
-        return Err(invalid("ftyp major brand must be avif"));
-    }
+    if brand == b"avis" { return Err(invalid("animated AVIF is not supported")); }
+    if brand != b"avif" { return Err(invalid("ftyp major brand must be avif")); }
 
     let mut meta = None;
     let mut mdats = Vec::new();
     while let Some(b) = top.next_box()? {
         match &b.kind {
             b"meta" => {
-                if meta.is_some() {
-                    return Err(invalid("duplicate meta box"));
-                }
+                if meta.is_some() { return Err(invalid("duplicate meta box")); }
                 meta = Some(parse_meta(b.data)?);
             }
             b"mdat" if !b.data.is_empty() => mdats.push(Mdat { offset: b.file_offset, data: b.data }),
@@ -64,18 +45,14 @@ pub(super) fn inspect_with(bytes: &[u8], limits: ImageLimits) -> Result<Option<&
     }
     let meta = meta.ok_or_else(|| invalid("missing meta box"))?;
     let primary_id = meta.primary_item_id.ok_or_else(|| invalid("missing pitm box"))?;
-    let alpha_id = meta
-        .auxl_refs
-        .iter()
+    let alpha_id = meta.auxl_refs.iter()
         .filter(|&&(_, to)| to == primary_id)
         .map(|&(from, _)| from)
         .find(|&id| meta.has_alpha_aux(id));
 
     let mut icc = None;
     for &(item_id, prop_idx) in &meta.associations {
-        if item_id != primary_id && Some(item_id) != alpha_id {
-            continue;
-        }
+        if item_id != primary_id && Some(item_id) != alpha_id { continue; }
         match meta.properties.get(prop_idx) {
             Some(&Property::Ispe(w, h)) => check_dimensions(w, h, 4, limits)?,
             Some(&Property::ColrIcc(p)) if item_id == primary_id && icc.is_none() => icc = Some(p),
@@ -86,8 +63,8 @@ pub(super) fn inspect_with(bytes: &[u8], limits: ImageLimits) -> Result<Option<&
     let iloc = meta.iloc.ok_or_else(|| invalid("missing iloc box"))?;
     let (primary_extents, alpha_extents) = parse_iloc(iloc, primary_id, alpha_id)?;
     let primary = resolve_extents(&primary_extents, &mdats, bytes.len())?;
-    let alpha =
-        (!alpha_extents.is_empty()).then(|| resolve_extents(&alpha_extents, &mdats, bytes.len())).transpose()?;
+    let alpha = (!alpha_extents.is_empty())
+        .then(|| resolve_extents(&alpha_extents, &mdats, bytes.len())).transpose()?;
 
     check_av1_bitstream(&primary, false, alpha.is_some(), limits)?;
     if let Some(alpha) = &alpha {
@@ -109,39 +86,29 @@ struct BoxIter<'a> {
 }
 
 impl<'a> BoxIter<'a> {
-    fn new(bytes: &'a [u8], base: u64) -> Self {
-        Self { bytes, pos: 0, base }
-    }
+    fn new(bytes: &'a [u8], base: u64) -> Self { Self { bytes, pos: 0, base } }
 
     fn next_box(&mut self) -> Result<Option<BmffBox<'a>>, ImageError> {
-        if self.pos == self.bytes.len() {
-            return Ok(None);
-        }
-        let header = self.bytes.get(self.pos..self.pos + 8).ok_or_else(|| invalid("truncated box header"))?;
-        let size32 = u32::from_be_bytes(header[0..4].try_into().unwrap());
-        let kind: [u8; 4] = header[4..8].try_into().unwrap();
+        if self.pos == self.bytes.len() { return Ok(None); }
+        let truncated = || invalid("truncated box header");
+        let header = self.bytes.get(self.pos..self.pos + 8).ok_or_else(truncated)?;
+        let size32 = be_u32(header, 0).ok_or_else(truncated)?;
+        let kind: [u8; 4] = bytes_at(header, 4).ok_or_else(truncated)?;
         let (size64, mut hdr) = match size32 {
             0 => return Err(invalid("unknown sized box")),
             1 => {
                 let wide = self.bytes.get(self.pos + 8..self.pos + 16).ok_or_else(|| invalid("truncated wide box"))?;
-                let s = u64::from_be_bytes(wide.try_into().unwrap());
-                if s < 16 {
-                    return Err(invalid("malformed wide box size"));
-                }
+                let s = be_u64(wide, 0).ok_or_else(|| invalid("truncated wide box"))?;
+                if s < 16 { return Err(invalid("malformed wide box size")); }
                 (s, 16usize)
             }
             s if s < 8 => return Err(invalid("malformed box size")),
             s => (u64::from(s), 8usize),
         };
         let size = usize::try_from(size64).map_err(|_| invalid("box size exceeds input"))?;
-        let end = self
-            .pos
-            .checked_add(size)
-            .filter(|&end| end <= self.bytes.len())
+        let end = self.pos.checked_add(size).filter(|&end| end <= self.bytes.len())
             .ok_or_else(|| invalid("box extends past input"))?;
-        if kind == *b"uuid" && size >= hdr + 16 {
-            hdr += 16;
-        }
+        if kind == *b"uuid" && size >= hdr + 16 { hdr += 16; }
         let file_offset = self.base + (self.pos + hdr) as u64;
         let data = &self.bytes[self.pos + hdr..end];
         self.pos = end;
@@ -150,9 +117,7 @@ impl<'a> BoxIter<'a> {
 }
 
 fn split_fullbox(data: &[u8]) -> Result<(u8, u32, &[u8]), ImageError> {
-    if data.len() < 4 {
-        return Err(invalid("truncated full box"));
-    }
+    if data.len() < 4 { return Err(invalid("truncated full box")); }
     let flags = (u32::from(data[1]) << 16) | (u32::from(data[2]) << 8) | u32::from(data[3]);
     Ok((data[0], flags, &data[4..]))
 }
@@ -174,17 +139,15 @@ struct Meta<'a> {
 
 impl Meta<'_> {
     fn has_alpha_aux(&self, item_id: u32) -> bool {
-        self.associations
-            .iter()
-            .any(|&(id, prop_idx)| id == item_id && matches!(self.properties.get(prop_idx), Some(Property::AlphaAux)))
+        self.associations.iter().any(|&(id, prop_idx)| {
+            id == item_id && matches!(self.properties.get(prop_idx), Some(Property::AlphaAux))
+        })
     }
 }
 
 fn parse_meta(data: &[u8]) -> Result<Meta<'_>, ImageError> {
     let (version, flags, rest) = split_fullbox(data)?;
-    if version != 0 || flags != 0 {
-        return Err(invalid("unsupported meta header"));
-    }
+    if version != 0 || flags != 0 { return Err(invalid("unsupported meta header")); }
     let mut meta = Meta {
         primary_item_id: None,
         iloc: None,
@@ -196,13 +159,9 @@ fn parse_meta(data: &[u8]) -> Result<Meta<'_>, ImageError> {
     while let Some(b) = iter.next_box()? {
         match &b.kind {
             b"pitm" => {
-                if meta.primary_item_id.is_some() {
-                    return Err(invalid("duplicate pitm box"));
-                }
+                if meta.primary_item_id.is_some() { return Err(invalid("duplicate pitm box")); }
                 let (v, f, d) = split_fullbox(b.data)?;
-                if f != 0 {
-                    return Err(invalid("unexpected pitm flags"));
-                }
+                if f != 0 { return Err(invalid("unexpected pitm flags")); }
                 let id = match v {
                     0 => u32::from(read_u16(&mut &*d)?),
                     1 => read_u32(&mut &*d)?,
@@ -212,23 +171,17 @@ fn parse_meta(data: &[u8]) -> Result<Meta<'_>, ImageError> {
             }
             b"iinf" => {
                 let (v, f, mut d) = split_fullbox(b.data)?;
-                if f != 0 {
-                    return Err(invalid("unexpected iinf flags"));
-                }
+                if f != 0 { return Err(invalid("unexpected iinf flags")); }
                 let count = match v {
                     0 => usize::from(read_u16(&mut d)?),
                     1 => usize::try_from(read_u32(&mut d)?).map_err(|_| invalid("iinf count overflow"))?,
                     _ => return Err(invalid("unsupported iinf version")),
                 };
                 // Each infe v2/v3 entry is at least 20 bytes; reject inflated counts before avif-parse allocates.
-                if count > d.len() / 12 {
-                    return Err(invalid("iinf entry count exceeds box size"));
-                }
+                if count > d.len() / 12 { return Err(invalid("iinf entry count exceeds box size")); }
             }
             b"iloc" => {
-                if meta.iloc.is_some() {
-                    return Err(invalid("duplicate iloc box"));
-                }
+                if meta.iloc.is_some() { return Err(invalid("duplicate iloc box")); }
                 meta.iloc = Some(b.data);
             }
             b"iref" => parse_iref(b.data, &mut meta.auxl_refs)?,
@@ -241,9 +194,7 @@ fn parse_meta(data: &[u8]) -> Result<Meta<'_>, ImageError> {
 
 fn parse_iref(data: &[u8], auxl_refs: &mut Vec<(u32, u32)>) -> Result<(), ImageError> {
     let (version, flags, rest) = split_fullbox(data)?;
-    if version > 1 || flags != 0 {
-        return Err(invalid("unsupported iref header"));
-    }
+    if version > 1 || flags != 0 { return Err(invalid("unsupported iref header")); }
     let mut iter = BoxIter::new(rest, 0);
     while let Some(b) = iter.next_box()? {
         let mut d = b.data;
@@ -251,22 +202,14 @@ fn parse_iref(data: &[u8], auxl_refs: &mut Vec<(u32, u32)>) -> Result<(), ImageE
         let count = read_u16(&mut d)?;
         for _ in 0..count {
             let to = if version == 0 { u32::from(read_u16(&mut d)?) } else { read_u32(&mut d)? };
-            if from == to {
-                return Err(invalid("self-referential iref"));
-            }
-            if &b.kind == b"auxl" {
-                auxl_refs.push((from, to));
-            }
+            if from == to { return Err(invalid("self-referential iref")); }
+            if &b.kind == b"auxl" { auxl_refs.push((from, to)); }
         }
     }
     Ok(())
 }
 
-fn parse_iprp<'a>(
-    data: &'a [u8],
-    properties: &mut Vec<Property<'a>>,
-    associations: &mut Vec<(u32, usize)>,
-) -> Result<(), ImageError> {
+fn parse_iprp<'a>(data: &'a [u8], properties: &mut Vec<Property<'a>>, associations: &mut Vec<(u32, usize)>) -> Result<(), ImageError> {
     let mut iter = BoxIter::new(data, 0);
     while let Some(b) = iter.next_box()? {
         match &b.kind {
@@ -277,24 +220,18 @@ fn parse_iprp<'a>(
                     let prop = match &p.kind {
                         b"ispe" => {
                             let (v, f, mut d) = split_fullbox(p.data)?;
-                            if v != 0 || f != 0 {
-                                return Err(invalid("unsupported ispe header"));
-                            }
+                            if v != 0 || f != 0 { return Err(invalid("unsupported ispe header")); }
                             let w = read_u32(&mut d)?;
                             let h = read_u32(&mut d)?;
                             Property::Ispe(w, h)
                         }
                         b"auxC" => {
                             let (v, f, d) = split_fullbox(p.data)?;
-                            if v != 0 || f != 0 {
-                                return Err(invalid("unsupported auxC header"));
-                            }
+                            if v != 0 || f != 0 { return Err(invalid("unsupported auxC header")); }
                             let urn = d.split(|&b| b == 0).next().unwrap_or(d);
                             if urn == ALPHA_AUX_URN { Property::AlphaAux } else { Property::Other }
                         }
-                        b"colr" => p
-                            .data
-                            .split_at_checked(4)
+                        b"colr" => p.data.split_at_checked(4)
                             .filter(|(t, d)| matches!(*t, b"prof" | b"rICC") && !d.is_empty())
                             .map_or(Property::Other, |(_, d)| Property::ColrIcc(d)),
                         _ => Property::Other,
@@ -313,8 +250,11 @@ fn parse_iprp<'a>(
                     let item_id = if v == 0 { u32::from(read_u16(&mut d)?) } else { read_u32(&mut d)? };
                     let assoc_count = read_u8(&mut d)?;
                     for _ in 0..assoc_count {
-                        let prop_index =
-                            if f & 1 != 0 { read_u16(&mut d)? & 0x7fff } else { u16::from(read_u8(&mut d)? & 0x7f) };
+                        let prop_index = if f & 1 != 0 {
+                            read_u16(&mut d)? & 0x7fff
+                        } else {
+                            u16::from(read_u8(&mut d)? & 0x7f)
+                        };
                         if prop_index != 0 {
                             associations.push((item_id, usize::from(prop_index - 1)));
                         }
@@ -334,9 +274,7 @@ struct Extent {
 
 fn parse_iloc(data: &[u8], primary_id: u32, alpha_id: Option<u32>) -> Result<(Vec<Extent>, Vec<Extent>), ImageError> {
     let (v, f, mut d) = split_fullbox(data)?;
-    if v > 2 || f != 0 {
-        return Err(invalid("unsupported iloc header"));
-    }
+    if v > 2 || f != 0 { return Err(invalid("unsupported iloc header")); }
     let b0 = read_u8(&mut d)?;
     let b1 = read_u8(&mut d)?;
     let offset_size = field_size(b0 >> 4)?;
@@ -344,11 +282,7 @@ fn parse_iloc(data: &[u8], primary_id: u32, alpha_id: Option<u32>) -> Result<(Ve
     let base_offset_size = field_size(b1 >> 4)?;
     let index_size = if v == 0 { 0 } else { field_size(b1 & 0x0f)? };
     let item_count = if v < 2 { u32::from(read_u16(&mut d)?) } else { read_u32(&mut d)? };
-    let min_item = match v {
-        0 => 6usize,
-        1 => 8,
-        _ => 10,
-    };
+    let min_item = match v { 0 => 6usize, 1 => 8, _ => 10 };
     if usize::try_from(item_count).ok().is_none_or(|n| n > d.len() / min_item) {
         return Err(invalid("iloc item count exceeds box size"));
     }
@@ -359,14 +293,10 @@ fn parse_iloc(data: &[u8], primary_id: u32, alpha_id: Option<u32>) -> Result<(Ve
         let item_id = if v < 2 { u32::from(read_u16(&mut d)?) } else { read_u32(&mut d)? };
         let method = if v == 0 { 0 } else { read_u16(&mut d)? & 0x0f };
         let data_ref = read_u16(&mut d)?;
-        if data_ref != 0 {
-            return Err(invalid("external iloc references are not supported"));
-        }
+        if data_ref != 0 { return Err(invalid("external iloc references are not supported")); }
         let base_offset = read_var_u64(&mut d, base_offset_size)?;
         let extent_count = read_u16(&mut d)?;
-        if extent_count == 0 {
-            return Err(invalid("iloc item has zero extents"));
-        }
+        if extent_count == 0 { return Err(invalid("iloc item has zero extents")); }
         let mut target = if item_id == primary_id {
             Some(&mut primary)
         } else if Some(item_id) == alpha_id {
@@ -397,9 +327,7 @@ fn parse_iloc(data: &[u8], primary_id: u32, alpha_id: Option<u32>) -> Result<(Ve
             }
         }
     }
-    if !d.is_empty() {
-        return Err(invalid("trailing bytes in iloc"));
-    }
+    if !d.is_empty() { return Err(invalid("trailing bytes in iloc")); }
     Ok((primary, alpha))
 }
 
@@ -416,23 +344,17 @@ struct Mdat<'a> {
 }
 
 fn resolve_extents<'a>(extents: &[Extent], mdats: &[Mdat<'a>], max_len: usize) -> Result<Cow<'a, [u8]>, ImageError> {
-    if extents.is_empty() {
-        return Err(invalid("item has no iloc extents"));
-    }
+    if extents.is_empty() { return Err(invalid("item has no iloc extents")); }
     let slice_of = |ext: &Extent| -> Result<&'a [u8], ImageError> {
         for m in mdats {
             let Some(rel) = ext.start.checked_sub(m.offset) else { continue };
             let Ok(rel) = usize::try_from(rel) else { continue };
-            if rel >= m.data.len() {
-                continue;
-            }
+            if rel >= m.data.len() { continue; }
             return match ext.len {
                 None => Ok(&m.data[rel..]),
                 Some(len) => {
                     let len = usize::try_from(len).map_err(|_| invalid("extent exceeds mdat"))?;
-                    let end = rel
-                        .checked_add(len)
-                        .filter(|&end| end <= m.data.len())
+                    let end = rel.checked_add(len).filter(|&end| end <= m.data.len())
                         .ok_or_else(|| invalid("extent crosses mdat boundary"))?;
                     Ok(&m.data[rel..end])
                 }
@@ -483,18 +405,11 @@ struct SeqHdr {
     monochrome: bool,
 }
 
-fn check_av1_bitstream(
-    mut data: &[u8],
-    is_alpha: bool,
-    has_alpha: bool,
-    limits: ImageLimits,
-) -> Result<(), ImageError> {
+fn check_av1_bitstream(mut data: &[u8], is_alpha: bool, has_alpha: bool, limits: ImageLimits) -> Result<(), ImageError> {
     let mut seq: Option<(SeqHdr, u64)> = None;
     while !data.is_empty() {
         let b0 = read_u8(&mut data)?;
-        if b0 & 0x80 != 0 {
-            return Err(invalid("invalid AV1 OBU forbidden bit"));
-        }
+        if b0 & 0x80 != 0 { return Err(invalid("invalid AV1 OBU forbidden bit")); }
         let obu_type = (b0 >> 3) & 0x0f;
         let has_extension = b0 & 0x04 != 0;
         let has_size = b0 & 0x02 != 0;
@@ -504,7 +419,11 @@ fn check_av1_bitstream(
         } else {
             (0, 0)
         };
-        let obu_size = if has_size { read_leb128(&mut data)? } else { data.len() };
+        let obu_size = if has_size {
+            read_leb128(&mut data)?
+        } else {
+            data.len()
+        };
         let payload = data.get(..obu_size).ok_or_else(|| invalid("truncated AV1 OBU"))?;
         data = &data[obu_size..];
 
@@ -512,15 +431,14 @@ fn check_av1_bitstream(
             1 => {
                 let hdr = parse_seq_hdr(payload)?;
                 let sample_bytes = if hdr.high_bit_depth { 2u64 } else { 1 };
+                // Budget the planes `rav1d` actually allocates: an alpha item is mono by spec but
+                // may declare 4:2:0/4:2:2/4:4:4, which costs three samples a pixel at its bit
+                // depth, and the primary carries one more plane when an alpha item exists.
+                let plane_channels = if hdr.monochrome { 1u64 } else { 3 };
                 let bpp = if is_alpha {
-                    sample_bytes
+                    plane_channels * sample_bytes
                 } else {
-                    let channels = match (hdr.monochrome, has_alpha) {
-                        (_, true) => 4u64,
-                        (false, false) => 3,
-                        (true, false) => 1,
-                    };
-                    (channels * sample_bytes).max(4)
+                    ((plane_channels + u64::from(has_alpha)) * sample_bytes).max(4)
                 };
                 check_dimensions(hdr.max_width, hdr.max_height, bpp, limits)?;
                 seq = Some((hdr, bpp));
@@ -532,23 +450,17 @@ fn check_av1_bitstream(
             _ => {}
         }
     }
-    if seq.is_none() {
-        return Err(invalid("missing AV1 sequence header"));
-    }
+    if seq.is_none() { return Err(invalid("missing AV1 sequence header")); }
     Ok(())
 }
 
 fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
     let mut b = Bits::new(payload);
     let profile = b.read_u32(3)? as u8;
-    if profile > 2 {
-        return Err(invalid("invalid AV1 profile"));
-    }
+    if profile > 2 { return Err(invalid("invalid AV1 profile")); }
     let still_picture = b.read_bit()?;
     let reduced = b.read_bit()?;
-    if reduced && !still_picture {
-        return Err(invalid("invalid AV1 reduced still header"));
-    }
+    if reduced && !still_picture { return Err(invalid("invalid AV1 reduced still header")); }
 
     let mut decoder_model_info_present = false;
     let mut equal_picture_interval = false;
@@ -562,9 +474,7 @@ fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
         if b.read_bit()? {
             b.skip(64)?;
             equal_picture_interval = b.read_bit()?;
-            if equal_picture_interval {
-                let _ = b.read_uvlc()?;
-            }
+            if equal_picture_interval { let _ = b.read_uvlc()?; }
             decoder_model_info_present = b.read_bit()?;
             if decoder_model_info_present {
                 buffer_delay_length = b.read_u32(5)? as u8 + 1;
@@ -579,16 +489,12 @@ fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
         for _ in 0..op_count {
             let idc = b.read_u32(12)? as u16;
             let level = b.read_u32(5)? as u8;
-            if level > 7 {
-                b.skip(1)?;
-            }
+            if level > 7 { b.skip(1)?; }
             let op_decoder_model = if decoder_model_info_present { b.read_bit()? } else { false };
             if op_decoder_model {
                 b.skip(usize::from(buffer_delay_length) * 2 + 1)?;
             }
-            if display_model_info_present && b.read_bit()? {
-                b.skip(4)?;
-            }
+            if display_model_info_present && b.read_bit()? { b.skip(4)?; }
             operating_points.push((idc, op_decoder_model));
         }
     }
@@ -611,9 +517,7 @@ fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
     } else {
         b.skip(4)?;
         let order_hint = b.read_bit()?;
-        if order_hint {
-            b.skip(2)?;
-        }
+        if order_hint { b.skip(2)?; }
         let sct = if b.read_bit()? {
             AdaptiveBool::Adaptive
         } else if b.read_bit()? {
@@ -637,9 +541,7 @@ fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
     };
     b.skip(3)?;
     let mut hbd = u8::from(b.read_bit()?);
-    if profile == 2 && hbd != 0 {
-        hbd += u8::from(b.read_bit()?);
-    }
+    if profile == 2 && hbd != 0 { hbd += u8::from(b.read_bit()?); }
     let monochrome = if profile != 1 { b.read_bit()? } else { false };
 
     Ok(SeqHdr {
@@ -667,21 +569,10 @@ fn parse_seq_hdr(payload: &[u8]) -> Result<SeqHdr, ImageError> {
 
 /// Checks an AV1 frame header's `frame_size_override` dimensions: rav1d reads `width_bits` /
 /// `height_bits` without clamping against the sequence header's `max_width` / `max_height`.
-fn check_frame_hdr(
-    payload: &[u8],
-    seq: &SeqHdr,
-    temporal_id: u8,
-    spatial_id: u8,
-    bpp: u64,
-    limits: ImageLimits,
-) -> Result<(), ImageError> {
-    if seq.reduced {
-        return Ok(());
-    }
+fn check_frame_hdr(payload: &[u8], seq: &SeqHdr, temporal_id: u8, spatial_id: u8, bpp: u64, limits: ImageLimits) -> Result<(), ImageError> {
+    if seq.reduced { return Ok(()); }
     let mut b = Bits::new(payload);
-    if b.read_bit()? {
-        return Ok(());
-    }
+    if b.read_bit()? { return Ok(()); }
     let frame_type = b.read_u32(2)? as u8;
     let show_frame = b.read_bit()?;
     if show_frame {
@@ -698,28 +589,17 @@ fn check_frame_hdr(
         AdaptiveBool::On => true,
         AdaptiveBool::Off => false,
     };
-    if allow_screen_content && seq.force_integer_mv == AdaptiveBool::Adaptive {
-        b.skip(1)?;
-    }
-    if seq.frame_id_numbers_present {
-        b.skip(usize::from(seq.frame_id_bits))?;
-    }
+    if allow_screen_content && seq.force_integer_mv == AdaptiveBool::Adaptive { b.skip(1)?; }
+    if seq.frame_id_numbers_present { b.skip(usize::from(seq.frame_id_bits))?; }
     let frame_size_override = if frame_type == 3 { true } else { b.read_bit()? };
-    if !frame_size_override {
-        return Ok(());
-    }
+    if !frame_size_override { return Ok(()); }
 
-    if seq.order_hint {
-        b.skip(usize::from(seq.order_hint_bits))?;
-    }
+    if seq.order_hint { b.skip(usize::from(seq.order_hint_bits))?; }
     let is_inter_or_switch = frame_type == 1 || frame_type == 3;
-    if !error_resilient && is_inter_or_switch {
-        b.skip(3)?;
-    }
+    if !error_resilient && is_inter_or_switch { b.skip(3)?; }
     if seq.decoder_model_info_present && b.read_bit()? {
         for &(idc, param_present) in &seq.operating_points {
-            if param_present && (idc == 0 || (((idc >> temporal_id) & 1 != 0) && ((idc >> (spatial_id + 8)) & 1 != 0)))
-            {
+            if param_present && (idc == 0 || (((idc >> temporal_id) & 1 != 0) && ((idc >> (spatial_id + 8)) & 1 != 0))) {
                 b.skip(usize::from(seq.buffer_removal_delay_length))?;
             }
         }
@@ -730,29 +610,17 @@ fn check_frame_hdr(
             b.skip(8 * usize::from(seq.order_hint_bits))?;
         }
     } else {
-        if frame_type != 3 {
-            b.skip(8)?;
-        }
-        if error_resilient && seq.order_hint {
-            b.skip(8 * usize::from(seq.order_hint_bits))?;
-        }
+        if frame_type != 3 { b.skip(8)?; }
+        if error_resilient && seq.order_hint { b.skip(8 * usize::from(seq.order_hint_bits))?; }
         let short_signaling = seq.order_hint && b.read_bit()?;
-        if short_signaling {
-            b.skip(6)?;
-        }
+        if short_signaling { b.skip(6)?; }
         for _ in 0..7 {
-            if !short_signaling {
-                b.skip(3)?;
-            }
-            if seq.frame_id_numbers_present {
-                b.skip(usize::from(seq.delta_frame_id_bits))?;
-            }
+            if !short_signaling { b.skip(3)?; }
+            if seq.frame_id_numbers_present { b.skip(usize::from(seq.delta_frame_id_bits))?; }
         }
         if !error_resilient {
             for _ in 0..7 {
-                if b.read_bit()? {
-                    return Ok(());
-                }
+                if b.read_bit()? { return Ok(()); }
             }
         }
     }
@@ -767,9 +635,7 @@ struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, bit_pos: 0 }
-    }
+    fn new(bytes: &'a [u8]) -> Self { Self { bytes, bit_pos: 0 } }
 
     fn read_bit(&mut self) -> Result<bool, ImageError> {
         let byte = *self.bytes.get(self.bit_pos / 8).ok_or_else(|| invalid("truncated AV1 header"))?;
@@ -780,17 +646,13 @@ impl<'a> Bits<'a> {
 
     fn read_u32(&mut self, n: u8) -> Result<u32, ImageError> {
         let mut v = 0u32;
-        for _ in 0..n {
-            v = (v << 1) | u32::from(self.read_bit()?);
-        }
+        for _ in 0..n { v = (v << 1) | u32::from(self.read_bit()?); }
         Ok(v)
     }
 
     fn skip(&mut self, n: usize) -> Result<(), ImageError> {
         let next = self.bit_pos.checked_add(n).ok_or_else(|| invalid("truncated AV1 header"))?;
-        if next > self.bytes.len().saturating_mul(8) {
-            return Err(invalid("truncated AV1 header"));
-        }
+        if next > self.bytes.len().saturating_mul(8) { return Err(invalid("truncated AV1 header")); }
         self.bit_pos = next;
         Ok(())
     }
@@ -799,9 +661,7 @@ impl<'a> Bits<'a> {
         let mut zeros = 0u8;
         while !self.read_bit()? {
             zeros += 1;
-            if zeros >= 32 {
-                return Err(invalid("invalid AV1 uvlc"));
-            }
+            if zeros >= 32 { return Err(invalid("invalid AV1 uvlc")); }
         }
         let val = self.read_u32(zeros)?;
         Ok(val + ((1u32 << zeros) - 1))
@@ -814,9 +674,7 @@ fn read_leb128(data: &mut &[u8]) -> Result<usize, ImageError> {
         let b = read_u8(data)?;
         val |= u64::from(b & 0x7f) << (7 * i);
         if b & 0x80 == 0 {
-            if val > u64::from(u32::MAX) {
-                return Err(invalid("AV1 OBU size overflow"));
-            }
+            if val > u64::from(u32::MAX) { return Err(invalid("AV1 OBU size overflow")); }
             return usize::try_from(val).map_err(|_| invalid("AV1 OBU size overflow"));
         }
     }
@@ -832,13 +690,15 @@ fn read_u8(data: &mut &[u8]) -> Result<u8, ImageError> {
 fn read_u16(data: &mut &[u8]) -> Result<u16, ImageError> {
     let (head, rest) = data.split_at_checked(2).ok_or_else(|| invalid("unexpected EOF"))?;
     *data = rest;
-    Ok(u16::from_be_bytes(head.try_into().unwrap()))
+    let [a, b] = head else { return Err(invalid("unexpected EOF")) };
+    Ok(u16::from_be_bytes([*a, *b]))
 }
 
 fn read_u32(data: &mut &[u8]) -> Result<u32, ImageError> {
     let (head, rest) = data.split_at_checked(4).ok_or_else(|| invalid("unexpected EOF"))?;
     *data = rest;
-    Ok(u32::from_be_bytes(head.try_into().unwrap()))
+    let [a, b, c, d] = head else { return Err(invalid("unexpected EOF")) };
+    Ok(u32::from_be_bytes([*a, *b, *c, *d]))
 }
 
 fn read_var_u64(data: &mut &[u8], bytes: u8) -> Result<u64, ImageError> {
@@ -848,7 +708,8 @@ fn read_var_u64(data: &mut &[u8], bytes: u8) -> Result<u64, ImageError> {
         8 => {
             let (head, rest) = data.split_at_checked(8).ok_or_else(|| invalid("unexpected EOF"))?;
             *data = rest;
-            Ok(u64::from_be_bytes(head.try_into().unwrap()))
+            let raw: [u8; 8] = bytes_at(head, 0).ok_or_else(|| invalid("unexpected EOF"))?;
+            Ok(u64::from_be_bytes(raw))
         }
         _ => Err(invalid("invalid iloc field size")),
     }

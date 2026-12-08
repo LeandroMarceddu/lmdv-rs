@@ -1,5 +1,5 @@
-use super::touch_machine::{PAN_SLOP, ROTATE_SLOP_DEG};
 use super::*;
+use super::touch_machine::{PAN_SLOP, ROTATE_SLOP_DEG};
 use crate::{GesturePhase, Live, MagnifyEvent, Phase, RotateEvent, ScrollSpec, WheelEvent, col, el};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,8 +55,11 @@ impl CanvasState {
 }
 
 fn canvas_view(s: &CanvasState, _: &mut Cx<CanvasState>) -> El {
-    let mut chart =
-        el().key("chart").absolute(50.0, 50.0).size(200.0, 200.0).on_press(|s: &mut CanvasState| s.taps += 1);
+    let mut chart = el()
+        .key("chart")
+        .absolute(50.0, 50.0)
+        .size(200.0, 200.0)
+        .on_press(|s: &mut CanvasState| s.taps += 1);
     if s.enable_wheel {
         chart = chart.on_wheel(|s: &mut CanvasState, ev: WheelEvent, tx| {
             s.log.push(EvKind::Wheel(ev));
@@ -156,15 +159,7 @@ fn two_finger_parallel_drag_delivers_touch_wheel_events_without_magnify_or_outer
     rt.touch(1, TouchPhase::Ended, 130.0, 150.0, 0.07);
     rt.frame(1.0 / 60.0);
 
-    let wheels: Vec<WheelEvent> = rt
-        .state
-        .log
-        .iter()
-        .filter_map(|e| match *e {
-            EvKind::Wheel(w) => Some(w),
-            _ => None,
-        })
-        .collect();
+    let wheels: Vec<WheelEvent> = rt.state.log.iter().filter_map(|e| match *e { EvKind::Wheel(w) => Some(w), _ => None }).collect();
     assert!(!wheels.is_empty());
     assert_eq!(wheels.first().map(|w| (w.phase, w.dx, w.dy)), Some((GesturePhase::Began, 0.0, 0.0)));
     assert_eq!(wheels.last().map(|w| (w.phase, w.dx, w.dy)), Some((GesturePhase::Ended, 0.0, 0.0)));
@@ -221,9 +216,7 @@ fn simultaneous_pinch_and_pan_emits_wheel_before_magnify_and_pins_both_finger_wo
     rt2.touch(2, TouchPhase::Moved, 200.0, 150.0, 0.03); // mid (150, 150) dist 0 <= 8, span 100 diff 20 > 16!
     rt2.frame(1.0 / 60.0);
     assert_eq!(rt2.state.log.len(), 3, "Wheel(Began 0,0), Magnify(Began), Magnify(Moved): {:?}", rt2.state.log);
-    assert!(
-        matches!(rt2.state.log[0], EvKind::Wheel(w) if w.phase == GesturePhase::Began && w.dx == 0.0 && w.dy == 0.0 && w.touch)
-    );
+    assert!(matches!(rt2.state.log[0], EvKind::Wheel(w) if w.phase == GesturePhase::Began && w.dx == 0.0 && w.dy == 0.0 && w.touch));
     assert!(matches!(rt2.state.log[1], EvKind::Magnify(m) if m.phase == GesturePhase::Began && m.delta == 0.0));
     assert!(matches!(rt2.state.log[2], EvKind::Magnify(m) if m.phase == GesturePhase::Moved));
 }
@@ -239,10 +232,7 @@ fn pure_pinch_with_five_degree_twist_skips_rotate_while_twist_past_eight_degrees
     rt.touch(2, TouchPhase::Moved, 100.0 + 140.0 * rad5.cos(), 150.0 - 140.0 * rad5.sin(), 0.02);
     rt.frame(1.0 / 60.0);
     assert!(rt.state.log.iter().any(|e| matches!(e, EvKind::Magnify(_))));
-    assert!(
-        rt.state.log.iter().all(|e| !matches!(e, EvKind::Rotate(_))),
-        "5 deg twist <= {ROTATE_SLOP_DEG} deg stays silent"
-    );
+    assert!(rt.state.log.iter().all(|e| !matches!(e, EvKind::Rotate(_))), "5 deg twist <= {ROTATE_SLOP_DEG} deg stays silent");
 
     // Twist further CCW to +20 deg total (excess past 8 deg slop = +12 deg).
     let rad20 = 20.0_f32.to_radians();
@@ -254,15 +244,7 @@ fn pure_pinch_with_five_degree_twist_skips_rotate_while_twist_past_eight_degrees
     rt.touch(1, TouchPhase::Ended, 100.0, 150.0, 0.06);
     rt.frame(1.0 / 60.0);
 
-    let rots: Vec<RotateEvent> = rt
-        .state
-        .log
-        .iter()
-        .filter_map(|e| match *e {
-            EvKind::Rotate(r) => Some(r),
-            _ => None,
-        })
-        .collect();
+    let rots: Vec<RotateEvent> = rt.state.log.iter().filter_map(|e| match *e { EvKind::Rotate(r) => Some(r), _ => None }).collect();
     assert_eq!(rots.len(), 4, "Began + 2 Moved + Ended: {rots:?}");
     assert_eq!((rots[0].phase, rots[0].degrees), (GesturePhase::Began, 0.0));
     assert_eq!(rots[1].phase, GesturePhase::Moved);
@@ -313,8 +295,7 @@ fn two_finger_rotation_wraps_across_180_branch_cut_and_ignores_coincident_finger
 #[test]
 fn declining_touch_wheel_and_magnify_only_canvas_never_scroll_outer_scroll_view() {
     // 1. on_wheel returns false during two-finger touch -> never falls through to outer scroll list.
-    let mut rt =
-        rig(CanvasState { accept_wheel: false, enable_magnify: false, enable_rotate: false, ..CanvasState::all() });
+    let mut rt = rig(CanvasState { accept_wheel: false, enable_magnify: false, enable_rotate: false, ..CanvasState::all() });
     rt.touch(1, TouchPhase::Started, 110.0, 150.0, 0.0);
     rt.touch(2, TouchPhase::Started, 190.0, 150.0, 0.01);
     rt.touch(1, TouchPhase::Moved, 110.0, 90.0, 0.02);
@@ -332,8 +313,7 @@ fn declining_touch_wheel_and_magnify_only_canvas_never_scroll_outer_scroll_view(
     assert_eq!(list_offset(&rt), 0.0, "direct touch WheelEvent never falls through to scroll view");
 
     // 3. on_magnify-only element inside col().scroll never scrolls outer list when midpoint moves vertically.
-    let mut rt2 =
-        rig(CanvasState { enable_wheel: false, enable_magnify: true, enable_rotate: false, ..CanvasState::all() });
+    let mut rt2 = rig(CanvasState { enable_wheel: false, enable_magnify: true, enable_rotate: false, ..CanvasState::all() });
     rt2.touch(1, TouchPhase::Started, 110.0, 150.0, 0.0);
     rt2.touch(2, TouchPhase::Started, 190.0, 150.0, 0.01);
     rt2.touch(1, TouchPhase::Moved, 90.0, 90.0, 0.02);
@@ -373,13 +353,15 @@ fn touch_pan_owner_locks_across_bounds_and_live_only_skips_commits_for_all_three
 #[test]
 fn plain_scroll_area_without_canvas_handlers_ignores_second_finger_and_keeps_panning_and_flinging() {
     #[derive(Default)]
-    struct ListOnly {
-        taps: usize,
-    }
+    struct ListOnly { taps: usize }
     fn list_view(_: &ListOnly, _: &mut Cx<ListOnly>) -> El {
-        col().key("list").size(300.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).children(
-            (0..30).map(|i| el().key(format!("r{i}")).w_full().h(40.0).on_press(|s: &mut ListOnly| s.taps += 1)),
-        )
+        col()
+            .key("list")
+            .size(300.0, 300.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .children((0..30).map(|i| {
+                el().key(format!("r{i}")).w_full().h(40.0).on_press(|s: &mut ListOnly| s.taps += 1)
+            }))
     }
     let mut rt = Runtime::new(ListOnly::default(), list_view, (300.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -396,9 +378,7 @@ fn plain_scroll_area_without_canvas_handlers_ignores_second_finger_and_keeps_pan
     rt.touch(1, TouchPhase::Moved, 100.0, 140.0, 0.06);
     rt.touch(1, TouchPhase::Ended, 100.0, 140.0, 0.065);
     let lifted = rt.scroll.scrolls[&id].offset;
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert!(rt.scroll.scrolls[&id].offset > lifted + 30.0, "single-finger pan and fling stay uninterrupted");
     assert_eq!(rt.state.taps, 0);
 }
@@ -419,14 +399,8 @@ fn active_edge_drag_ignores_second_finger_over_on_wheel_and_on_rotate_while_pend
             .child(
                 el().key("pane")
                     .size(300.0, 300.0)
-                    .on_wheel(|s: &mut EdgeMulti, ev, _| {
-                        s.wheels.push(ev);
-                        true
-                    })
-                    .on_rotate(|s: &mut EdgeMulti, ev, _| {
-                        s.rotates.push(ev);
-                        true
-                    }),
+                    .on_wheel(|s: &mut EdgeMulti, ev, _| { s.wheels.push(ev); true })
+                    .on_rotate(|s: &mut EdgeMulti, ev, _| { s.rotates.push(ev); true }),
             )
     }
     let mut rt = Runtime::new(EdgeMulti::default(), edge_multi_view, (300.0, 300.0), Env::new(true, 1.0));
@@ -460,30 +434,14 @@ fn active_edge_drag_ignores_second_finger_over_on_wheel_and_on_rotate_while_pend
 #[test]
 fn split_ancestor_owners_and_phased_trackpad_rotate_lock_independently() {
     #[derive(Default)]
-    struct Split {
-        outer_wheels: Vec<WheelEvent>,
-        inner_magnifies: Vec<MagnifyEvent>,
-        inner_rotates: Vec<RotateEvent>,
-    }
+    struct Split { outer_wheels: Vec<WheelEvent>, inner_magnifies: Vec<MagnifyEvent>, inner_rotates: Vec<RotateEvent> }
     fn split_view(_: &Split, _: &mut Cx<Split>) -> El {
-        el().key("outer")
-            .size(300.0, 300.0)
-            .on_wheel(|s: &mut Split, ev, _| {
-                s.outer_wheels.push(ev);
-                true
-            })
+        el().key("outer").size(300.0, 300.0)
+            .on_wheel(|s: &mut Split, ev, _| { s.outer_wheels.push(ev); true })
             .child(
-                el().key("inner")
-                    .absolute(40.0, 40.0)
-                    .size(160.0, 160.0)
-                    .on_magnify(|s: &mut Split, ev, _| {
-                        s.inner_magnifies.push(ev);
-                        true
-                    })
-                    .on_rotate(|s: &mut Split, ev, _| {
-                        s.inner_rotates.push(ev);
-                        true
-                    }),
+                el().key("inner").absolute(40.0, 40.0).size(160.0, 160.0)
+                    .on_magnify(|s: &mut Split, ev, _| { s.inner_magnifies.push(ev); true })
+                    .on_rotate(|s: &mut Split, ev, _| { s.inner_rotates.push(ev); true }),
             )
     }
     let mut rt = Runtime::new(Split::default(), split_view, (300.0, 300.0), Env::new(true, 1.0));

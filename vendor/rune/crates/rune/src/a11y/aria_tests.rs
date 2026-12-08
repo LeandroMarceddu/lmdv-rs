@@ -4,41 +4,14 @@
 use accesskit::{Action as Ak, HasPopup as AkHasPopup, Orientation as AkOrientation};
 use serde_json::{Value, json};
 
-use crate::edit::{Key, KeyEvent, Mods};
+use crate::edit::Key;
 use crate::runtime::web_a11y::A11yMirror;
 use crate::{AccessibilityLink, Cx, El, Env, HasPopup, Orientation, Runtime, col, el, row, text};
-
-fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    if v["key"] == key {
-        return Some(v);
-    }
-    v["children"].as_array()?.iter().find_map(|c| find(c, key))
-}
-
-fn states(v: &Value) -> Vec<&str> {
-    v["states"].as_array().map_or(Vec::new(), |s| s.iter().filter_map(Value::as_str).collect())
-}
-
-fn actions(v: &Value) -> Vec<&str> {
-    v["actions"].as_array().map_or(Vec::new(), |s| s.iter().filter_map(Value::as_str).collect())
-}
-
-fn ak_node<'a>(tree: &'a accesskit::TreeUpdate, key: &str) -> (accesskit::NodeId, &'a accesskit::Node) {
-    tree.nodes
-        .iter()
-        .find(|(_, n)| n.author_id() == Some(key))
-        .map(|(id, n)| (*id, n))
-        .unwrap_or_else(|| panic!("missing AccessKit node keyed {key:?}"))
-}
+use super::tests_support::{actions, ak_node, find, press_key, states};
 
 fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
     let tree = rt.accessibility_tree();
     tree.nodes.iter().find(|(id, _)| *id == tree.focus).and_then(|(_, n)| n.author_id().map(str::to_owned))
-}
-
-fn press_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
-    rt.frame(0.0);
 }
 
 #[test]
@@ -51,15 +24,10 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
         pending: bool,
     }
     fn view(s: &Pending, _: &mut Cx<Pending>) -> El {
-        col()
-            .w_full()
-            .gap(8.0)
+        col().w_full().gap(8.0)
             // Focusable then aria_disabled.
             .child(
-                row()
-                    .key("pending-a")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("pending-a").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .aria_disabled(s.pending)
                     .on_hover_change(|s: &mut Pending, on, _| s.hovered_a = on)
@@ -67,10 +35,7 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
             )
             // aria_disabled then focusable (order-independent).
             .child(
-                row()
-                    .key("pending-b")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("pending-b").role("button").size(120.0, 32.0)
                     .aria_disabled(s.pending)
                     .focusable(true)
                     .on_hover_change(|s: &mut Pending, on, _| s.hovered_b = on)
@@ -78,10 +43,7 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
             )
             // Pending button that mistakenly left on_press attached: activation still suppressed in a11y.
             .child(
-                row()
-                    .key("pending-with-handler")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("pending-with-handler").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .aria_disabled(s.pending)
                     .expanded(false)
@@ -91,20 +53,14 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
             )
             // Both disabled(true) and aria_disabled(true): stays out of Tab order (either order).
             .child(
-                row()
-                    .key("hard-disabled-first")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("hard-disabled-first").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .disabled(true)
                     .aria_disabled(true)
                     .child(text("Hard A")),
             )
             .child(
-                row()
-                    .key("hard-disabled-second")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("hard-disabled-second").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .aria_disabled(true)
                     .disabled(true)
@@ -112,27 +68,20 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
             )
             // aria_disabled alone does not imply focusable.
             .child(
-                row()
-                    .key("unfocusable-aria")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("unfocusable-aria").role("button").size(120.0, 32.0)
                     .aria_disabled(true)
                     .child(text("Not focusable")),
             )
             // Ordinary disabled(true) stays unfocusable and unchanged.
             .child(
-                row()
-                    .key("plain-disabled")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("plain-disabled").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .disabled(true)
                     .child(text("Plain disabled")),
             )
     }
 
-    let mut rt =
-        Runtime::new(Pending { pending: true, ..Default::default() }, view, (320.0, 360.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Pending { pending: true, ..Default::default() }, view, (320.0, 360.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     let tree = rt.accessibility_tree();
@@ -172,11 +121,7 @@ fn aria_disabled_keeps_focusability_order_independently_and_emits_focus_action()
     press_key(&mut rt, Key::Tab);
     assert_eq!(focused_key(&rt).as_deref(), Some("pending-with-handler"));
     press_key(&mut rt, Key::Tab);
-    assert_eq!(
-        focused_key(&rt).as_deref(),
-        Some("pending-a"),
-        "hard-disabled and unfocusable buttons stay out of Tab order"
-    );
+    assert_eq!(focused_key(&rt).as_deref(), Some("pending-a"), "hard-disabled and unfocusable buttons stay out of Tab order");
 
     // Hover still works on aria_disabled buttons.
     let (x, y) = rt.find("pending-a").unwrap();
@@ -233,15 +178,9 @@ fn wai_aria_setters_reach_accesskit_and_accessibility_json() {
         orient: Orientation,
     }
     fn view(s: &Scene, _: &mut Cx<Scene>) -> El {
-        let mut root = col()
-            .w_full()
-            .gap(8.0)
+        let mut root = col().w_full().gap(8.0)
             .child(
-                row()
-                    .key("trigger")
-                    .role("button")
-                    .label("Fruit")
-                    .size(120.0, 32.0)
+                row().key("trigger").role("button").label("Fruit").size(120.0, 32.0)
                     .focusable(true)
                     .expanded(s.open)
                     .has_popup(s.popup)
@@ -249,62 +188,46 @@ fn wai_aria_setters_reach_accesskit_and_accessibility_json() {
                     .child(text("Fruit")),
             )
             .child(
-                row()
-                    .key("combo-owner")
-                    .role("combobox")
-                    .label("Picker")
-                    .size(140.0, 32.0)
+                row().key("combo-owner").role("combobox").label("Picker").size(140.0, 32.0)
                     .focusable(true)
                     .required(s.req)
                     .owns("popup-list")
                     .child(text("Picker")),
             )
-            .child(row().key("pop-menu").role("button").label("Menu").size(80.0, 28.0).has_popup(HasPopup::Menu))
-            .child(row().key("pop-tree").role("button").label("Tree").size(80.0, 28.0).has_popup(HasPopup::Tree))
-            .child(row().key("pop-grid").role("button").label("Grid").size(80.0, 28.0).has_popup(HasPopup::Grid))
-            .child(row().key("pop-dialog").role("button").label("Dialog").size(80.0, 28.0).has_popup(HasPopup::Dialog))
-            .child(row().key("tabs").role("tablist").label("Sections").orientation(s.orient).focus_group().child(
-                row().key("tab-1").role("tab").size(60.0, 24.0).focusable(true).focus_selected(true).child(text("One")),
-            ))
+            .child(
+                row().key("pop-menu").role("button").label("Menu").size(80.0, 28.0).has_popup(HasPopup::Menu),
+            )
+            .child(
+                row().key("pop-tree").role("button").label("Tree").size(80.0, 28.0).has_popup(HasPopup::Tree),
+            )
+            .child(
+                row().key("pop-grid").role("button").label("Grid").size(80.0, 28.0).has_popup(HasPopup::Grid),
+            )
+            .child(
+                row().key("pop-dialog").role("button").label("Dialog").size(80.0, 28.0).has_popup(HasPopup::Dialog),
+            )
+            .child(
+                row().key("tabs").role("tablist").label("Sections").orientation(s.orient).focus_group()
+                    .child(row().key("tab-1").role("tab").size(60.0, 24.0).focusable(true).focus_selected(true).child(text("One"))),
+            )
             // A focus_group without explicit .orientation(..) must leave orientation unset.
             .child(
-                col()
-                    .key("default-group")
-                    .role("listbox")
-                    .label("Default")
-                    .focus_group()
+                col().key("default-group").role("listbox").label("Default").focus_group()
                     .child(row().key("dg-1").role("option").size(60.0, 24.0).focusable(true).child(text("Item"))),
             )
             // Plain control without any of the six setters stays completely unchanged.
-            .child(row().key("plain").role("button").label("Plain").size(80.0, 24.0).focusable(true));
+            .child(
+                row().key("plain").role("button").label("Plain").size(80.0, 24.0).focusable(true),
+            );
         // Root-attached overlay popup: not a descendant of trigger or combo-owner.
         if s.open {
             root = root.child(
-                col()
-                    .key("popup-list")
-                    .role("listbox")
-                    .label("Fruit options")
+                col().key("popup-list").role("listbox").label("Fruit options")
                     .multiselectable(s.multi)
                     .required(s.req)
                     .orientation(Orientation::Vertical)
-                    .child(
-                        row()
-                            .key("opt-apple")
-                            .role("option")
-                            .size(100.0, 24.0)
-                            .focusable(true)
-                            .focus_selected(true)
-                            .child(text("Apple")),
-                    )
-                    .child(
-                        row()
-                            .key("opt-banana")
-                            .role("option")
-                            .size(100.0, 24.0)
-                            .focusable(true)
-                            .focus_selected(true)
-                            .child(text("Banana")),
-                    ),
+                    .child(row().key("opt-apple").role("option").size(100.0, 24.0).focusable(true).focus_selected(true).child(text("Apple")))
+                    .child(row().key("opt-banana").role("option").size(100.0, 24.0).focusable(true).focus_selected(true).child(text("Banana"))),
             );
         }
         root
@@ -418,60 +341,48 @@ fn controls_and_owns_scope_resolution_and_edge_cases() {
         if s.hide_target {
             target = target.a11y_hidden();
         }
-        col()
-            .w_full()
-            .gap(4.0)
+        col().w_full().gap(4.0)
             // Component A: trigger controls its own sibling "panel", not component B's "panel".
             .child(
-                col()
-                    .key("comp-a")
+                col().key("comp-a")
                     .child(row().key("tab-a").role("tab").label("Tab A").size(60.0, 20.0).controls("panel"))
                     .child(col().key("panel").role("tabpanel").label("Panel A").size(60.0, 20.0)),
             )
             // Component B: its own "panel".
             .child(
-                col()
-                    .key("comp-b")
+                col().key("comp-b")
                     .child(row().key("tab-b").role("tab").label("Tab B").size(60.0, 20.0).controls("panel"))
                     .child(col().key("panel").role("tabpanel").label("Panel B").size(60.0, 20.0)),
             )
             // Self-reference must not resolve to itself.
             .child(
-                row()
-                    .key("self-ref")
-                    .role("button")
-                    .label("Self")
-                    .size(60.0, 20.0)
+                row().key("self-ref").role("button").label("Self").size(60.0, 20.0)
                     .controls("self-ref")
                     .owns("self-ref"),
             )
             // Clearing a previously set key with "" produces no relation.
             .child(
-                row()
-                    .key("cleared")
-                    .role("button")
-                    .label("Cleared")
-                    .size(60.0, 20.0)
-                    .controls("opt-target")
-                    .controls("")
-                    .owns("opt-target")
-                    .owns(""),
+                row().key("cleared").role("button").label("Cleared").size(60.0, 20.0)
+                    .controls("opt-target").controls("")
+                    .owns("opt-target").owns(""),
             )
             // Target that can be hidden (a11y_hidden), role("none"), or missing.
             .child(
-                row()
-                    .key("watch-hidden")
-                    .role("button")
-                    .label("Watch")
-                    .size(60.0, 20.0)
+                row().key("watch-hidden").role("button").label("Watch").size(60.0, 20.0)
                     .controls("opt-target")
                     .owns("omitted-role"),
             )
             // Slash-separated key path resolution.
-            .child(row().key("slash-ref").role("button").label("Slash").size(60.0, 20.0).controls("overlay/list"))
+            .child(
+                row().key("slash-ref").role("button").label("Slash").size(60.0, 20.0)
+                    .controls("overlay/list"),
+            )
             .child(target)
             .child(col().key("omitted-role").role("none").size(40.0, 20.0))
-            .child(col().key("overlay").child(col().key("list").role("listbox").label("Overlay list").size(60.0, 20.0)))
+            .child(
+                col().key("overlay")
+                    .child(col().key("list").role("listbox").label("Overlay list").size(60.0, 20.0)),
+            )
     }
 
     let mut rt = Runtime::new(Scopes { hide_target: true }, view, (320.0, 320.0), Env::new(true, 1.0));
@@ -479,15 +390,11 @@ fn controls_and_owns_scope_resolution_and_edge_cases() {
     let tree = rt.accessibility_tree();
 
     // Nearest scope wins for duplicate "panel" keys.
-    let panel_a_id = tree
-        .nodes
-        .iter()
+    let panel_a_id = tree.nodes.iter()
         .find(|(_, n)| n.author_id() == Some("panel") && n.label() == Some("Panel A"))
         .map(|(id, _)| *id)
         .unwrap();
-    let panel_b_id = tree
-        .nodes
-        .iter()
+    let panel_b_id = tree.nodes.iter()
         .find(|(_, n)| n.author_id() == Some("panel") && n.label() == Some("Panel B"))
         .map(|(id, _)| *id)
         .unwrap();
@@ -529,24 +436,16 @@ fn web_mirror_and_focus_proxy_reflect_aria_disabled_and_wai_aria_setters() {
         presses: u32,
     }
     fn view(s: &WebDemo, _: &mut Cx<WebDemo>) -> El {
-        let mut root = col()
-            .w_full()
-            .gap(8.0)
+        let mut root = col().w_full().gap(8.0)
             .child(
-                row()
-                    .key("pending-btn")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("pending-btn").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .aria_disabled(s.pending)
                     .on_press(|s: &mut WebDemo| s.presses += 1)
                     .child(text("Save")),
             )
             .child(
-                row()
-                    .key("popup-btn")
-                    .role("button")
-                    .size(120.0, 32.0)
+                row().key("popup-btn").role("button").size(120.0, 32.0)
                     .focusable(true)
                     .expanded(s.open)
                     .has_popup(HasPopup::Listbox)
@@ -557,18 +456,12 @@ fn web_mirror_and_focus_proxy_reflect_aria_disabled_and_wai_aria_setters() {
             );
         if s.open {
             root = root.child(
-                col()
-                    .key("fruit-list")
-                    .role("listbox")
-                    .label("Fruit")
+                col().key("fruit-list").role("listbox").label("Fruit")
                     .multiselectable(true)
                     .orientation(Orientation::Vertical)
                     .required(true)
                     .child(
-                        row()
-                            .key("opt-a")
-                            .role("option")
-                            .size(100.0, 24.0)
+                        row().key("opt-a").role("option").size(100.0, 24.0)
                             .focusable(true)
                             .on_press(|_: &mut WebDemo| {})
                             .child(text("Apple")),
@@ -578,8 +471,7 @@ fn web_mirror_and_focus_proxy_reflect_aria_disabled_and_wai_aria_setters() {
         root
     }
 
-    let mut rt =
-        Runtime::new(WebDemo { pending: true, open: true, presses: 0 }, view, (320.0, 240.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(WebDemo { pending: true, open: true, presses: 0 }, view, (320.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     let mut mirror = A11yMirror::default();
@@ -631,8 +523,7 @@ fn web_mirror_and_focus_proxy_reflect_aria_disabled_and_wai_aria_setters() {
         s.open = false;
     });
     rt.frame(0.0);
-    let patch: Value =
-        serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("incremental patch")).unwrap();
+    let patch: Value = serde_json::from_str(rt.core().web_a11y_patch(&mut patch_mirror).expect("incremental patch")).unwrap();
     assert!(patch.get("d").is_some(), "closed popup should be removed in patch: {patch}");
     let upserts = patch["u"].as_array().expect("updated buttons in patch");
     let save_u = upserts.iter().find(|v| v["t"] == "Save").expect("Save updated in patch");
@@ -702,15 +593,15 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
             .controls("tree-popup")
             .child(text("Tree"));
 
-        let mut root = col().w_full().h_full().child(menu_btn).child(other_btn).child(dlg_trigger).child(tree_trigger);
+        let mut root = col().w_full().h_full()
+            .child(menu_btn)
+            .child(other_btn)
+            .child(dlg_trigger)
+            .child(tree_trigger);
 
         if s.menu {
             root = root.child(
-                col()
-                    .key("menu")
-                    .role("menu")
-                    .label("Edit")
-                    .transition(crate::Transition::none())
+                col().key("menu").role("menu").label("Edit").transition(crate::Transition::none())
                     .anchored_fit("menu-button", crate::Side::Bottom, crate::Align::Start, 0.0)
                     .modal(true, |s: &mut Scene| s.menu = false)
                     .child(item("copy", "menuitem").on_press(|s: &mut Scene| s.copy_presses += 1)),
@@ -728,14 +619,15 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
                 .controls("list")
                 .on_press(|s: &mut Scene| s.list = !s.list)
                 .child(text("Fruit"));
-            let save =
-                el().key("save-btn").role("button").label("Save").focusable(true).size(80.0, 24.0).child(text("Save"));
+            let save = el()
+                .key("save-btn")
+                .role("button")
+                .label("Save")
+                .focusable(true)
+                .size(80.0, 24.0)
+                .child(text("Save"));
             root = root.child(
-                col()
-                    .key("dialog")
-                    .role("dialog")
-                    .label("Settings")
-                    .transition(crate::Transition::none())
+                col().key("dialog").role("dialog").label("Settings").transition(crate::Transition::none())
                     .absolute(200.0, 40.0)
                     .modal(true, |s: &mut Scene| s.dialog = false)
                     .child(select)
@@ -743,11 +635,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
             );
             if s.list {
                 root = root.child(
-                    col()
-                        .key("list")
-                        .role("listbox")
-                        .label("Fruit")
-                        .transition(crate::Transition::none())
+                    col().key("list").role("listbox").label("Fruit").transition(crate::Transition::none())
                         .anchored_fit("fruit", crate::Side::Bottom, crate::Align::Start, 0.0)
                         .modal(true, |s: &mut Scene| s.list = false)
                         .child(item("apple", "option")),
@@ -756,11 +644,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
         }
         if s.anchored_dialog {
             root = root.child(
-                col()
-                    .key("anchored-dialog")
-                    .role("dialog")
-                    .label("Sure?")
-                    .transition(crate::Transition::none())
+                col().key("anchored-dialog").role("dialog").label("Sure?").transition(crate::Transition::none())
                     .anchored_fit("dialog-trigger", crate::Side::Bottom, crate::Align::Start, 0.0)
                     .modal(true, |s: &mut Scene| s.anchored_dialog = false)
                     .child(item("ok", "button")),
@@ -768,11 +652,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
         }
         if s.tree_popup {
             root = root.child(
-                col()
-                    .key("tree-popup")
-                    .role("tree")
-                    .label("Files")
-                    .transition(crate::Transition::none())
+                col().key("tree-popup").role("tree").label("Files").transition(crate::Transition::none())
                     .anchored_fit("tree-trigger", crate::Side::Bottom, crate::Align::Start, 0.0)
                     .modal(true, |s: &mut Scene| s.tree_popup = false)
                     .child(item("leaf", "treeitem")),
@@ -828,9 +708,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
     // and unrelated page buttons stay hidden.
     let mut mirror = A11yMirror::default();
     let web_items: Vec<Value> = serde_json::from_str(rt.web_a11y(&mut mirror).expect("web mirror")).unwrap();
-    let web_trigger = web_items
-        .iter()
-        .find(|v| v["t"] == "Edit" && v["k"] == "button")
+    let web_trigger = web_items.iter().find(|v| v["t"] == "Edit" && v["k"] == "button")
         .unwrap_or_else(|| panic!("menu-button missing in web mirror: {web_items:?}"));
     assert_eq!(web_trigger["x"], true);
     assert_eq!(web_trigger["hp"], "menu");
@@ -852,8 +730,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
 
     // 2. A select's listbox modal inside an outer dialog keeps both the dialog and the expanded
     //    combobox trigger readable while pruning outside page controls and unrelated dialog siblings.
-    let mut rt =
-        Runtime::new(Scene { dialog: true, list: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Scene { dialog: true, list: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     let json = rt.accessibility_json();
@@ -872,13 +749,9 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
     assert!(!rt.accessibility_action("fruit", Ak::Click, None));
 
     let web_items: Vec<Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-    let dlg_i = web_items
-        .iter()
-        .position(|v| v["k"] == "group" && v["o"] == "dialog" && v["t"] == "Settings")
+    let dlg_i = web_items.iter().position(|v| v["k"] == "group" && v["o"] == "dialog" && v["t"] == "Settings")
         .unwrap_or_else(|| panic!("outer dialog missing in web mirror: {web_items:?}"));
-    let web_fruit = web_items
-        .iter()
-        .find(|v| v["o"] == "combobox" && v["t"] == "Fruit")
+    let web_fruit = web_items.iter().find(|v| v["o"] == "combobox" && v["t"] == "Fruit")
         .unwrap_or_else(|| panic!("combobox trigger missing in web mirror: {web_items:?}"));
     assert_eq!(web_fruit["a"], dlg_i, "combobox stays inside outer dialog in web mirror: {web_items:?}");
     assert_eq!(web_fruit["x"], true);
@@ -888,8 +761,7 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
     assert!(!web_items.iter().any(|v| v["t"] == "Save"), "unrelated dialog sibling pruned in web mirror");
 
     // 3. An anchored modal dialog is still a modal dialog: it announces modal and hides its trigger.
-    let mut rt =
-        Runtime::new(Scene { anchored_dialog: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Scene { anchored_dialog: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     let json = rt.accessibility_json();
@@ -897,14 +769,10 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
     assert!(states(adlg).contains(&"modal"), "anchored dialog announces modal: {adlg}");
     assert!(find(&json, "dialog-trigger").is_none(), "anchored dialog hides its trigger: {json}");
     let web_items: Vec<Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-    assert!(
-        !web_items.iter().any(|v| v["t"] == "Confirm"),
-        "anchored dialog hides trigger in web mirror: {web_items:?}"
-    );
+    assert!(!web_items.iter().any(|v| v["t"] == "Confirm"), "anchored dialog hides trigger in web mirror: {web_items:?}");
 
     // 4. Other WAI-ARIA popup roles (tree) follow the same rule.
-    let mut rt =
-        Runtime::new(Scene { tree_popup: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(Scene { tree_popup: true, ..Scene::default() }, view, (600.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
     let json = rt.accessibility_json();
@@ -913,4 +781,101 @@ fn anchored_popup_modal_keeps_trigger_and_outer_dialog_readable_while_blocking_i
     assert_eq!(tbtn["controls"], json!(["tree-popup"]));
     assert!(actions(tbtn).is_empty());
     assert!(!states(find(&json, "tree-popup").unwrap()).contains(&"modal"));
+}
+
+#[test]
+fn scrollbar_role_maps_to_accesskit_scrollbar_for_plain_and_interactive_elements() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col()
+            .key("root")
+            .size(300.0, 200.0)
+            .child(
+                el().key("bar-plain")
+                    .role("scrollbar")
+                    .label("Document position")
+                    .a11y_value("Line 25 of 100")
+                    .range_value(25.0, 0.0, 100.0)
+                    .range_step(1.0)
+                    .orientation(Orientation::Vertical)
+                    .controls("content")
+                    .size(12.0, 160.0),
+            )
+            .child(
+                el().key("bar-interactive")
+                    .role("scrollbar")
+                    .label("Code position")
+                    .a11y_value("Line 25 of 100")
+                    .range_value(25.0, 0.0, 100.0)
+                    .range_step(1.0)
+                    .orientation(Orientation::Vertical)
+                    .focusable(true)
+                    .on_drag(|_: &mut (), _, _| {})
+                    .size(12.0, 160.0),
+            )
+            .child(
+                el().key("slider-ref")
+                    .role("slider")
+                    .label("Slider reference")
+                    .range_value(25.0, 0.0, 100.0)
+                    .orientation(Orientation::Vertical)
+                    .focusable(true)
+                    .on_drag(|_: &mut (), _, _| {})
+                    .size(12.0, 160.0),
+            )
+            .child(
+                el().key("unknown-role")
+                    .role("custom-widget")
+                    .label("Fallback")
+                    .focusable(true)
+                    .on_press(|_: &mut ()| {})
+                    .size(60.0, 20.0),
+            )
+            .child(el().key("content").role("document").size(200.0, 160.0))
+    }
+
+    let mut rt = Runtime::new((), view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    let tree = rt.accessibility_tree();
+    let (content_id, _) = ak_node(&tree, "content");
+
+    let (_, plain) = ak_node(&tree, "bar-plain");
+    assert_eq!(plain.role(), accesskit::Role::ScrollBar);
+    assert_eq!(plain.label(), Some("Document position"));
+    assert_eq!(plain.value(), Some("Line 25 of 100"));
+    assert_eq!(plain.numeric_value(), Some(25.0));
+    assert_eq!(plain.min_numeric_value(), Some(0.0));
+    assert_eq!(plain.max_numeric_value(), Some(100.0));
+    assert_eq!(plain.numeric_value_step(), Some(1.0));
+    assert_eq!(plain.orientation(), Some(AkOrientation::Vertical));
+    assert_eq!(plain.controls(), &[content_id]);
+
+    let (_, interactive) = ak_node(&tree, "bar-interactive");
+    assert_eq!(interactive.role(), accesskit::Role::ScrollBar);
+    assert_eq!(interactive.label(), Some("Code position"));
+    assert_eq!(interactive.value(), Some("Line 25 of 100"));
+    assert_eq!(interactive.numeric_value(), Some(25.0));
+    assert_eq!(interactive.min_numeric_value(), Some(0.0));
+    assert_eq!(interactive.max_numeric_value(), Some(100.0));
+    assert_eq!(interactive.numeric_value_step(), Some(1.0));
+    assert_eq!(interactive.orientation(), Some(AkOrientation::Vertical));
+    assert!(interactive.supports_action(Ak::Focus));
+
+    // Existing slider and unknown-role fallback defaults stay unchanged.
+    let (_, slider) = ak_node(&tree, "slider-ref");
+    assert_eq!(slider.role(), accesskit::Role::Slider);
+    let (_, unknown) = ak_node(&tree, "unknown-role");
+    assert_eq!(unknown.role(), accesskit::Role::Button);
+
+    let dump = rt.accessibility_json();
+    let plain_json = find(&dump, "bar-plain").expect("bar-plain in accessibility_json");
+    assert_eq!(plain_json["role"], "scroll-bar");
+    assert_eq!(plain_json["name"], "Document position");
+    assert_eq!(plain_json["value"], "Line 25 of 100");
+    assert_eq!(plain_json["range"], json!([25.0, 0.0, 100.0, 1.0]));
+    assert_eq!(plain_json["orientation"], "vertical");
+    assert_eq!(plain_json["controls"], json!(["content"]));
+
+    let interactive_json = find(&dump, "bar-interactive").expect("bar-interactive in accessibility_json");
+    assert_eq!(interactive_json["role"], "scroll-bar");
 }

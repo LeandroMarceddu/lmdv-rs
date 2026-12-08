@@ -7,8 +7,8 @@ mod lighting;
 use std::f32::consts::{PI, TAU};
 
 use rune_fx::{
-    BlurMode, DistortParams, ElectricParams, ElectricStyle, FireParams, FireStyle, Fx, FxLayer, GlowParams, LensParams,
-    MotionBlurParams, MotionSamples, OneShots, Pose, PulseParams, PulseStyle, Rect, Rgb, Shape, rgb,
+    BlurMode, DistortParams, ElectricParams, ElectricStyle, FireParams, FireStyle, Fx, FxLayer, GlowParams,
+    LensParams, MotionBlurParams, MotionSamples, OneShots, Pose, PulseParams, PulseStyle, Rect, Rgb, Shape, rgb,
 };
 use rune_light::{Light, Settings};
 use rune_motion::{Animated, Spring, Vec2};
@@ -269,11 +269,8 @@ impl Gags {
         let tg = &i.targets;
         let light_ui = !i.dark_theme;
         // Emissive light vanishes on a white window: there it reads as ink, deep and opaque.
-        let (volt, volt_core, volt_occ, volt_k) = if light_ui {
-            (rgb(0x1f5cff), rgb(0x7fa6ff), 0.95, 1.5)
-        } else {
-            (rgb(0x5a9bff), rgb(0xeaf3ff), 0.12, 1.0)
-        };
+        let (volt, volt_core, volt_occ, volt_k) =
+            if light_ui { (rgb(0x1f5cff), rgb(0x7fa6ff), 0.95, 1.5) } else { (rgb(0x5a9bff), rgb(0xeaf3ff), 0.12, 1.0) };
         let mut lays: Vec<Lay> = Vec::new();
         let mut anim = false;
         let mut push = |layer: FxLayer, anchor: Anchor| lays.push(Lay { layer: layer.at(t).reduced(rm), anchor });
@@ -287,9 +284,7 @@ impl Gags {
         if let Some((a, alpha)) = tg.allowed {
             let g = self.fire.at(t).max(0.0);
             let since = self.fire.since(t);
-            if self.fire.is_on()
-                && since < 0.8
-                && !rm
+            if self.fire.is_on() && since < 0.8 && !rm
                 && let Some((sw, _)) = tg.firewall
             {
                 // The spark: winds up, shoots from the switch to the card's edge, blooms there.
@@ -336,14 +331,8 @@ impl Gags {
                     Anchor::Under(node::ALLOWED),
                 );
                 push(
-                    Fx::distort(DistortParams::HeatHaze {
-                        height: 70.0 * g,
-                        scale: 10.0,
-                        speed: 2.0,
-                        amount: 1.3 * g * alpha,
-                        whole_shape: false,
-                    })
-                    .on(Shape::rounded(x0, a.y - 30.0 * g, (x1 - x0).max(14.0), a.h, 8.0)),
+                    Fx::distort(DistortParams::HeatHaze { height: 70.0 * g, scale: 10.0, speed: 2.0, amount: 1.3 * g * alpha, whole_shape: false })
+                        .on(Shape::rounded(x0, a.y - 30.0 * g, (x1 - x0).max(14.0), a.h, 8.0)),
                     Anchor::Over(node::ALLOWED),
                 );
             }
@@ -401,8 +390,7 @@ impl Gags {
             let v = self.fence.at(t);
             let since = self.fence.since(t);
             let blue = volt;
-            if self.fence.is_on()
-                && since < 0.45
+            if self.fence.is_on() && since < 0.45
                 && let Some((sw, _)) = tg.fence
             {
                 let a = center(sw);
@@ -475,17 +463,9 @@ impl Gags {
                             Anchor::Top,
                         );
                         push(
-                            Fx::glow(GlowParams {
-                                color: blue,
-                                core: volt_core,
-                                radius: 6.0,
-                                intensity: k,
-                                hot: 0.8,
-                                occlusion: if light_ui { 0.6 } else { 0.0 },
-                                ..Default::default()
-                            })
-                            .on(Shape::circle(q[0], q[1], 2.5))
-                            .over(),
+                            Fx::glow(GlowParams { color: blue, core: volt_core, radius: 6.0, intensity: k, hot: 0.8, occlusion: if light_ui { 0.6 } else { 0.0 }, ..Default::default() })
+                                .on(Shape::circle(q[0], q[1], 2.5))
+                                .over(),
                             Anchor::Top,
                         );
                         anim = true;
@@ -558,32 +538,15 @@ impl Gags {
                     let full = Shape::rounded(i.vp.x, i.vp.y, i.vp.w, i.vp.h, 0.0);
                     let t1 = t0 + windup;
                     push(
-                        Fx::distort(DistortParams::Shockwave {
-                            at: b,
-                            reach: 420.0,
-                            width: 26.0,
-                            amount: 12.0,
-                            chroma: 0.2,
-                            t0: t1,
-                            duration: 1.1,
-                        })
-                        .on(full),
+                        Fx::distort(DistortParams::Shockwave { at: b, reach: 420.0, width: 26.0, amount: 12.0, chroma: 0.2, t0: t1, duration: 1.1 }).on(full),
                         Anchor::Top,
                     );
                 }
                 // The switch stays hot for a moment.
                 let ember = (-u / 0.5).exp() * alpha;
                 push(
-                    Fx::glow(GlowParams {
-                        color: rgb(0x8fb8ff),
-                        core: rgb(0xffffff),
-                        radius: 4.0,
-                        intensity: 0.6 * ember,
-                        hot: 0.7,
-                        occlusion: if light_ui { 0.6 } else { 0.15 },
-                        ..Default::default()
-                    })
-                    .on(Shape::rounded(sw.x, sw.y, sw.w, sw.h, 4.0)),
+                    Fx::glow(GlowParams { color: rgb(0x8fb8ff), core: rgb(0xffffff), radius: 4.0, intensity: 0.6 * ember, hot: 0.7, occlusion: if light_ui { 0.6 } else { 0.15 }, ..Default::default() })
+                        .on(Shape::rounded(sw.x, sw.y, sw.w, sw.h, 4.0)),
                     Anchor::Top,
                 );
                 flash = e;
@@ -652,25 +615,13 @@ impl Gags {
                 );
                 let ht = FireParams::heat();
                 push(
-                    Fx::fire(FireParams {
-                        intensity: ht.intensity * 1.5 * h * alpha,
-                        height: 13.0 * h,
-                        occlusion: if light_theme { 1.0 } else { 0.1 },
-                        ..ht
-                    })
-                    .on(rounded(b, 6.0))
-                    .seed(2),
+                    Fx::fire(FireParams { intensity: ht.intensity * 1.5 * h * alpha, height: 13.0 * h, occlusion: if light_theme { 1.0 } else { 0.1 }, ..ht })
+                        .on(rounded(b, 6.0))
+                        .seed(2),
                     Anchor::Under(node::RELOAD),
                 );
                 push(
-                    Fx::distort(DistortParams::HeatHaze {
-                        height: 52.0,
-                        scale: 9.0,
-                        speed: 2.2,
-                        amount: 1.1 * h * alpha,
-                        whole_shape: false,
-                    })
-                    .on(rounded(b, 6.0)),
+                    Fx::distort(DistortParams::HeatHaze { height: 52.0, scale: 9.0, speed: 2.2, amount: 1.1 * h * alpha, whole_shape: false }).on(rounded(b, 6.0)),
                     Anchor::Over(node::RELOAD),
                 );
             }
@@ -691,17 +642,9 @@ impl Gags {
             let at = sh.data;
             let full = Shape::rounded(i.vp.x, i.vp.y, i.vp.w, i.vp.h, 0.0);
             push(
-                Fx::distort(DistortParams::Shockwave {
-                    at,
-                    reach: 320.0,
-                    width: 22.0,
-                    amount: 13.0,
-                    chroma: 0.5,
-                    t0: sh.t0,
-                    duration: 1.15,
-                })
-                .on(full)
-                .opacity(k),
+                Fx::distort(DistortParams::Shockwave { at, reach: 320.0, width: 22.0, amount: 13.0, chroma: 0.5, t0: sh.t0, duration: 1.15 })
+                    .on(full)
+                    .opacity(k),
                 Anchor::Top,
             );
             push(

@@ -23,29 +23,31 @@
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use parley::{Alignment, Layout, PositionedLayoutItem};
+use parley::{Alignment, Layout};
 use rune_core::HashMap;
 use rune_core::tok::{Family, OpticalSize, TextStyle};
 
 use crate::atlas::glyph_emit::Face;
 use crate::{Ink, Keep, TextSystem};
 
+mod probe;
 mod tables;
 #[cfg(test)]
 mod tests;
 
+use probe::*;
+
 /// Maximum byte length eligible for tabular-digit templating.
 pub(crate) const MAX_TABULAR_LEN: usize = 64;
 /// Maximum cached masks (observed, verified, or ineligible) kept per `TextSystem`.
-pub(crate) const MAX_TABULAR_TEMPLATES: usize = 256;
+pub(crate) const MAX_TABULAR_TEMPLATES: usize = 128;
 /// Byte budget for cached tabular templates.
-const MAX_TABULAR_BYTES: usize = 2 << 20;
+const MAX_TABULAR_BYTES: usize = 1 << 20;
 
 /// 102-byte order-2 De Bruijn sequence over ASCII `'0'..='9'` with a leading `'0'` so all 100
 /// ordered digit pairs `(a, b)` occur strictly interior (at indices `0..101`, never depending on
 /// trailing end-of-line letter-spacing handling at index `101`).
-const DE_BRUIJN_DIGITS: &str =
-    "009989796959493929190887868584838281807767574737271706656463626160554535251504434241403323130221201100";
+const DE_BRUIJN_DIGITS: &str = "009989796959493929190887868584838281807767574737271706656463626160554535251504434241403323130221201100";
 
 /// Process-wide monotonic value ID for `TabularGlyphs`, starting at 1 (0 is reserved for
 /// non-tabular text in paint's copied-quad cache key).
@@ -210,7 +212,11 @@ impl TabularGlyphs {
 }
 
 enum EntryState {
-    Observed { first_width_bits: u32, first_bytes: [u8; MAX_TABULAR_LEN], len: u8 },
+    Observed {
+        first_width_bits: u32,
+        first_bytes: [u8; MAX_TABULAR_LEN],
+        len: u8,
+    },
     Verified(Rc<TabularTemplate>),
     Ineligible,
 }
@@ -278,197 +284,6 @@ impl TabularCache {
             }
         }
     }
-}
-
-/// Snapshot of one shaped single-line layout extracted from Parley for bit-exact verification.
-struct ProbeSnapshot {
-    full_width_bits: u32,
-    width_bits: u32,
-    height_bits: u32,
-    line_metrics: [u32; 12],
-    block_min: f32,
-    block_max: f32,
-    runs: Vec<RunMeta>,
-    faces: Vec<TabularFace>,
-    glyphs: Vec<GlyphSnap>,
-    clusters: Vec<ClusterSnap>,
-}
-
-#[derive(PartialEq, Eq)]
-struct RunMeta {
-    text_start: usize,
-    text_end: usize,
-    font_id: u64,
-    font_index: u32,
-    font_size_bits: u32,
-    synthesis_skew_bits: Option<u32>,
-    synthesis_embolden: bool,
-    coords: Vec<i16>,
-    offset_bits: u32,
-    baseline_bits: u32,
-    brush: u32,
-}
-
-#[derive(Clone, Copy)]
-struct GlyphSnap {
-    face: u16,
-    id: u32,
-    rel: f32,
-    x: f32,
-    y: f32,
-    advance: f32,
-    byte: u32,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct ClusterSnap {
-    start: u32,
-    end: u32,
-    advance_bits: u32,
-    visual_offset_bits: Option<u32>,
-    word_boundary: bool,
-    space_or_nbsp: bool,
-}
-
-fn line_metrics_bits(m: &parley::LineMetrics) -> [u32; 12] {
-    let parley::LineMetrics {
-        line_height,
-        baseline,
-        offset,
-        indent,
-        advance,
-        hanging_advance,
-        inline_min_coord,
-        inline_max_coord,
-        block_min_coord,
-        block_max_coord,
-        content_block_min_coord,
-        content_block_max_coord,
-    } = *m;
-    [
-        line_height,
-        baseline,
-        offset,
-        indent,
-        advance,
-        hanging_advance,
-        inline_min_coord,
-        inline_max_coord,
-        block_min_coord,
-        block_max_coord,
-        content_block_min_coord,
-        content_block_max_coord,
-    ]
-    .map(f32::to_bits)
-}
-
-fn extract_snapshot(layout: &Layout<Ink>, expected_len: usize) -> Option<ProbeSnapshot> {
-    if layout.len() != 1 || layout.is_rtl() || layout.inline_boxes().next().is_some() {
-        return None;
-    }
-    let line = layout.get(0)?;
-    if line.text_range() != (0..expected_len) {
-        return None;
-    }
-    let m = line.metrics();
-    let line_metrics = line_metrics_bits(m);
-    let mut runs = Vec::new();
-    let mut faces = Vec::new();
-    let mut glyphs = Vec::with_capacity(expected_len);
-    let mut clusters = Vec::with_capacity(expected_len);
-    let mut expected_byte = 0usize;
-
-    for item in line.items() {
-        let PositionedLayoutItem::GlyphRun(gr) = item else { return None };
-        let run = gr.run();
-        if run.is_rtl() || crate::is_hidden_size(run.font_size()) {
-            return None;
-        }
-        let mut coords = Vec::new();
-        let face = Face::of(&gr, &mut coords);
-        let synthesis = run.synthesis();
-        let meta = RunMeta {
-            text_start: run.text_range().start,
-            text_end: run.text_range().end,
-            font_id: face.font.data.id(),
-            font_index: face.font.index,
-            font_size_bits: face.size.to_bits(),
-            synthesis_skew_bits: synthesis.skew().map(f32::to_bits),
-            synthesis_embolden: synthesis.embolden(),
-            coords: coords.clone(),
-            offset_bits: gr.offset().to_bits(),
-            baseline_bits: gr.baseline().to_bits(),
-            brush: gr.style().brush.0,
-        };
-        let face_idx = u16::try_from(faces.len()).ok()?;
-        runs.push(meta);
-        faces.push(TabularFace { face, coords });
-
-        // Verify strict 1-to-1 LTR cluster-to-glyph correspondence for every byte in this run.
-        let mut cluster_count = 0usize;
-        for cl in run.visual_clusters() {
-            if cl.is_rtl() || cl.is_hard_line_break() {
-                return None;
-            }
-            let r = cl.text_range();
-            if r.start != expected_byte || r.end != expected_byte + 1 {
-                return None;
-            }
-            if cl.glyphs().count() != 1 {
-                return None;
-            }
-            clusters.push(ClusterSnap {
-                start: r.start as u32,
-                end: r.end as u32,
-                advance_bits: cl.advance().to_bits(),
-                visual_offset_bits: cl.visual_offset().map(f32::to_bits),
-                word_boundary: cl.is_word_boundary(),
-                space_or_nbsp: cl.is_space_or_nbsp(),
-            });
-            expected_byte += 1;
-            cluster_count += 1;
-        }
-
-        let mut rel = gr.offset();
-        let mut glyph_count = 0usize;
-        let run_start_byte = expected_byte - cluster_count;
-        for g in gr.glyphs() {
-            if glyph_count >= cluster_count {
-                return None;
-            }
-            glyphs.push(GlyphSnap {
-                face: face_idx,
-                id: g.id,
-                rel,
-                x: g.x,
-                y: g.y,
-                advance: g.advance,
-                byte: (run_start_byte + glyph_count) as u32,
-            });
-            rel += g.advance;
-            glyph_count += 1;
-        }
-        if glyph_count != cluster_count {
-            return None;
-        }
-    }
-
-    if expected_byte != expected_len || glyphs.len() != expected_len || clusters.len() != expected_len {
-        return None;
-    }
-
-    Some(ProbeSnapshot {
-        full_width_bits: layout.full_width().to_bits(),
-        width_bits: layout.width().to_bits(),
-        height_bits: layout.height().to_bits(),
-        line_metrics,
-        block_min: m.block_min_coord,
-        block_max: m.block_max_coord,
-        runs,
-        faces,
-        glyphs,
-        clusters,
-    })
 }
 
 impl TextSystem {
@@ -609,7 +424,12 @@ impl TextSystem {
 
     /// Proves tabular-digit invariance for `mask` in `style` at `scale` directly from Parley's
     /// output and the font's OpenType tables. Returns `None` on any discrepancy.
-    fn verify_tabular_mask(&mut self, mask: &[u8], style: TextStyle, scale: f32) -> Option<Rc<TabularTemplate>> {
+    fn verify_tabular_mask(
+        &mut self,
+        mask: &[u8],
+        style: TextStyle,
+        scale: f32,
+    ) -> Option<Rc<TabularTemplate>> {
         let len = mask.len();
         let mut digit_positions = Vec::new();
         let mut byte_to_digit_slot = [u8::MAX; MAX_TABULAR_LEN];
@@ -729,7 +549,10 @@ impl TextSystem {
             for (k, &b) in db_bytes.iter().enumerate() {
                 let d = (b - b'0') as usize;
                 let g = db.glyphs[k];
-                if g.id != ref_digits[d] || g.x.to_bits() != ref_g.x.to_bits() || g.y.to_bits() != ref_g.y.to_bits() {
+                if g.id != ref_digits[d]
+                    || g.x.to_bits() != ref_g.x.to_bits()
+                    || g.y.to_bits() != ref_g.y.to_bits()
+                {
                     return None;
                 }
                 // All 100 ordered pairs (a, b) occur strictly inside indices 0..last_idx.

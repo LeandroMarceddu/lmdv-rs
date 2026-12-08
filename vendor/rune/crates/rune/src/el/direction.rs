@@ -32,6 +32,34 @@ impl El {
         self
     }
 
+    /// Draws this [`text`](crate::text()), [`rich`], or
+    /// [`text_input`] strictly left-to-right in logical byte order when
+    /// `enabled` is true, bypassing UAX #9 bidirectional reordering so RTL scripts and explicit
+    /// bidi controls (such as U+202E RIGHT-TO-LEFT OVERRIDE) never reverse visual order.
+    ///
+    /// Caret movement, selection, and hit-testing follow the same strict logical left-to-right
+    /// order. Intended for code, hex, protocol, and security-sensitive editors/viewers.
+    pub fn text_byte_order(mut self, enabled: bool) -> Self {
+        if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            inp.edit.set_byte_order(enabled);
+            inp.byte_order_override = Some(enabled);
+        }
+        if let Some(t) = &mut self.text {
+            let next = if enabled {
+                TextDir::ByteOrder
+            } else if t.dir() == TextDir::ByteOrder {
+                TextDir::Auto
+            } else {
+                t.dir()
+            };
+            if t.dir() != next {
+                t.set_dir(next);
+                t.clear_shape();
+            }
+        }
+        self
+    }
+
     /// Keeps this element where left-to-right layout puts it inside a right-to-left parent,
     /// unmirrored, as a CSS physical `left` or `right` inset stays put under `dir="rtl"`: room
     /// kept clear of the window's own controls (Windows' caption buttons stay on the right,
@@ -47,6 +75,7 @@ impl El {
     /// `data-directional` icons do. Icons that don't point keep their drawing. A turned element
     /// or icon (`El::rotate`, `El::icon_rotation`) turns the other way, as a CSS `scaleX(-1)`
     /// outside its rotation: a collapsed disclosure's chevron turned to point right points left.
+    /// Diagonal resize cursors (`Cursor::ResizeNwse` and `Cursor::ResizeNesw`) swap in kind.
     pub fn mirror_in_rtl(mut self) -> Self {
         self.vis.cold_mut().mirror_rtl = true;
         self
@@ -80,6 +109,12 @@ pub(crate) enum DirEvent<'a> {
 
 impl<'a> DirEvent<'a> {
     pub(crate) fn of(el: &'a El) -> DirEvent<'a> {
+        // Byte-order text/fields stay strictly LTR regardless of ancestor direction or Ctrl+Shift.
+        if el.text.as_ref().is_some_and(|t| t.dir() == TextDir::ByteOrder)
+            || el.cold.input.as_ref().is_some_and(|i| i.edit.is_byte_order())
+        {
+            return DirEvent::Set(Flow::Ltr);
+        }
         // A field Ctrl+Shift set lays out that way, its padding and placeholder with it.
         if let Some(flow) = el.cold.input.as_ref().and_then(|i| i.edit.forced_dir()) {
             return DirEvent::Set(flow);
@@ -131,12 +166,10 @@ fn first_strong(el: &El) -> Option<Direction> {
     // lines, each mention pill (a `dir="auto"` span) skipped, and none while it's empty (its
     // placeholder is another element).
     if let (Some(t), Some(_)) = (&el.text, el.cold.input.as_ref())
-        && matches!(t.dir, TextDir::Plaintext(_))
+        && matches!(t.dir(), TextDir::Plaintext(_))
     {
         let mut at = 0;
-        for p in
-            t.cold.pills.iter().map(|p| (p.start as usize, p.end as usize)).chain([(t.content.len(), t.content.len())])
-        {
+        for p in t.cold.pills.iter().map(|p| (p.start as usize, p.end as usize)).chain([(t.content.len(), t.content.len())]) {
             if let Some(d) = t.content.get(at..p.0).and_then(|s| first_strong_char(s, true)) {
                 return Some(d);
             }
@@ -168,10 +201,7 @@ pub(crate) fn mirror_visual(vis: &mut Visual) {
     }
     let Some(cold) = vis.cold.get() else { return };
     let turns = cold.mirror_rtl && (cold.rotate != 0.0 || cold.icon_turn != 0.0);
-    let flips = turns
-        || cold.border_sides.is_some()
-        || cold.clip.is_some()
-        || cold.clip_corners.is_some()
+    let flips = turns || cold.border_sides.is_some() || cold.clip.is_some() || cold.clip_corners.is_some()
         || cold.radial.as_ref().is_some_and(|r| matches!(r.geometry, GradientGeometry::Linear { .. }));
     if !flips {
         return;

@@ -10,8 +10,8 @@ use crate::platform::embed_frame::step_and_flush;
 use crate::{Cx, El, Env, Runtime, el};
 
 use super::picker::{
-    PickAction, PickAnswer, PickStep, PickedDocument, create_mime_type, deliver_pick, fallback_display_name,
-    open_mime_types, take_pick,
+    PickAction, PickAnswer, PickStep, PickedDocument, create_mime_type, deliver_pick,
+    fallback_display_name, open_mime_types, take_pick,
 };
 
 #[derive(Default)]
@@ -54,7 +54,10 @@ impl FileHandleProvider for MemoryDoc {
     fn writer(&self) -> io::Result<Box<dyn Write + Send>> {
         let mut guard = self.store.docs.lock().unwrap();
         guard.insert(self.uri.clone(), Vec::new());
-        Ok(Box::new(MemoryDocWriter { store: Arc::clone(&self.store), uri: self.uri.clone() }))
+        Ok(Box::new(MemoryDocWriter {
+            store: Arc::clone(&self.store),
+            uri: self.uri.clone(),
+        }))
     }
 }
 
@@ -76,7 +79,10 @@ fn make_rt() -> Runtime<AppState> {
 #[test]
 fn pick_file_starts_open_document_and_delivers_readable_provider_handle() {
     let store = Arc::new(Store::default());
-    store.docs.lock().unwrap().insert("content://docs/1".into(), b"hello from android saf".to_vec());
+    store.docs.lock().unwrap().insert(
+        "content://docs/1".into(),
+        b"hello from android saf".to_vec(),
+    );
     let mut rt = make_rt();
     rt.update(|_, tx| {
         let opts = FileDialogOptions::default().filter("Images", &["png"]);
@@ -99,7 +105,10 @@ fn pick_file_starts_open_document_and_delivers_readable_provider_handle() {
     deliver_pick(
         rt.core_mut(),
         req.id,
-        PickAnswer::Picked(vec![PickedDocument { uri: "content://docs/1".into(), name: "photo.png".into() }]),
+        PickAnswer::Picked(vec![PickedDocument {
+            uri: "content://docs/1".into(),
+            name: "photo.png".into(),
+        }]),
         move |uri| MemoryDoc { store: Arc::clone(&provider_store), uri },
     );
     assert!(rt.has_pending_input());
@@ -162,7 +171,10 @@ fn pick_save_file_starts_create_document_and_delivers_writable_handle() {
     let store = Arc::new(Store::default());
     let mut rt = make_rt();
     rt.update(|_, tx| {
-        let opts = FileDialogOptions { file_name: Some("note.txt".into()), ..Default::default() };
+        let opts = FileDialogOptions {
+            file_name: Some("note.txt".into()),
+            ..Default::default()
+        };
         tx.pick_save_file(opts, |s: &mut AppState, res, _| {
             s.single.push(res.map_err(|e| e.0));
         });
@@ -179,7 +191,10 @@ fn pick_save_file_starts_create_document_and_delivers_writable_handle() {
     deliver_pick(
         rt.core_mut(),
         req.id,
-        PickAnswer::Picked(vec![PickedDocument { uri: "content://docs/created".into(), name: "note.txt".into() }]),
+        PickAnswer::Picked(vec![PickedDocument {
+            uri: "content://docs/created".into(),
+            name: "note.txt".into(),
+        }]),
         move |uri| MemoryDoc { store: Arc::clone(&provider_store), uri },
     );
     rt.frame(1.0 / 60.0);
@@ -206,7 +221,10 @@ fn cancel_empty_selection_and_error_deliver_expected_outcomes() {
     });
     let PickStep::Start(req) = take_pick(rt.core_mut()) else { panic!() };
     let s1 = Arc::clone(&store);
-    deliver_pick(rt.core_mut(), req.id, PickAnswer::Cancelled, move |uri| MemoryDoc { store: Arc::clone(&s1), uri });
+    deliver_pick(rt.core_mut(), req.id, PickAnswer::Cancelled, move |uri| MemoryDoc {
+        store: Arc::clone(&s1),
+        uri,
+    });
     rt.frame(1.0 / 60.0);
     assert!(rt.state.single.pop().unwrap().unwrap().is_none());
 
@@ -233,9 +251,12 @@ fn cancel_empty_selection_and_error_deliver_expected_outcomes() {
     });
     let PickStep::Start(req) = take_pick(rt.core_mut()) else { panic!() };
     let s3 = Arc::clone(&store);
-    deliver_pick(rt.core_mut(), req.id, PickAnswer::Error("no document picker activity".into()), move |uri| {
-        MemoryDoc { store: Arc::clone(&s3), uri }
-    });
+    deliver_pick(
+        rt.core_mut(),
+        req.id,
+        PickAnswer::Error("no document picker activity".into()),
+        move |uri| MemoryDoc { store: Arc::clone(&s3), uri },
+    );
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.single.pop().unwrap().unwrap_err(), "no document picker activity");
 }
@@ -300,7 +321,10 @@ fn stale_request_id_does_not_close_or_answer_newer_dialog() {
     });
     let PickStep::Start(first) = take_pick(rt.core_mut()) else { panic!() };
     let s1 = Arc::clone(&store);
-    deliver_pick(rt.core_mut(), first.id, PickAnswer::Cancelled, move |uri| MemoryDoc { store: Arc::clone(&s1), uri });
+    deliver_pick(rt.core_mut(), first.id, PickAnswer::Cancelled, move |uri| MemoryDoc {
+        store: Arc::clone(&s1),
+        uri,
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.single.len(), 1);
 
@@ -315,10 +339,12 @@ fn stale_request_id_does_not_close_or_answer_newer_dialog() {
 
     // A late answer for `first.id` must be ignored and leave `second` open.
     let s2 = Arc::clone(&store);
-    deliver_pick(rt.core_mut(), first.id, PickAnswer::Error("stale error".into()), move |uri| MemoryDoc {
-        store: Arc::clone(&s2),
-        uri,
-    });
+    deliver_pick(
+        rt.core_mut(),
+        first.id,
+        PickAnswer::Error("stale error".into()),
+        move |uri| MemoryDoc { store: Arc::clone(&s2), uri },
+    );
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.single.len(), 1);
     assert!(rt.file_dialog().is_some());
@@ -328,7 +354,10 @@ fn stale_request_id_does_not_close_or_answer_newer_dialog() {
     deliver_pick(
         rt.core_mut(),
         second.id,
-        PickAnswer::Picked(vec![PickedDocument { uri: "content://docs/new".into(), name: "fresh.txt".into() }]),
+        PickAnswer::Picked(vec![PickedDocument {
+            uri: "content://docs/new".into(),
+            name: "fresh.txt".into(),
+        }]),
         move |uri| MemoryDoc { store: Arc::clone(&s3), uri },
     );
     rt.frame(1.0 / 60.0);
@@ -344,15 +373,20 @@ fn mime_mapping_covers_single_multi_wildcards_unknown_and_save_fallbacks() {
     let single = vec![("PNG".into(), vec!["*.PNG".into()])];
     assert_eq!(open_mime_types(&single), ("image/png".into(), Vec::new()));
 
-    let multi =
-        vec![("Images".into(), vec![".jpg".into(), "jpeg".into(), "webp".into()]), ("Docs".into(), vec!["pdf".into()])];
+    let multi = vec![
+        ("Images".into(), vec![".jpg".into(), "jpeg".into(), "webp".into()]),
+        ("Docs".into(), vec!["pdf".into()]),
+    ];
     assert_eq!(
         open_mime_types(&multi),
         ("*/*".into(), vec!["image/jpeg".into(), "image/webp".into(), "application/pdf".into()]),
     );
 
     // Wildcard or unknown extension relaxes filter to */* so DocumentsUI never hides valid files.
-    let with_wildcard = vec![("Text".into(), vec!["txt".into()]), ("All".into(), vec!["*".into()])];
+    let with_wildcard = vec![
+        ("Text".into(), vec!["txt".into()]),
+        ("All".into(), vec!["*".into()]),
+    ];
     assert_eq!(open_mime_types(&with_wildcard), ("*/*".into(), Vec::new()));
 
     let with_unknown = vec![("Custom".into(), vec!["json".into(), "runeproj".into()])];
@@ -364,22 +398,20 @@ fn mime_mapping_covers_single_multi_wildcards_unknown_and_save_fallbacks() {
     // Save MIME: file_name extension > first concrete filter > application/octet-stream.
     assert_eq!(create_mime_type("export.csv", &[]), "text/csv");
     assert_eq!(create_mime_type("untitled", &[("JSON".into(), vec!["json".into()])]), "application/json");
-    assert_eq!(
-        create_mime_type("raw.unknown", &[("Any image".into(), vec!["image/*".into()])]),
-        "application/octet-stream"
-    );
+    assert_eq!(create_mime_type("raw.unknown", &[("Any image".into(), vec!["image/*".into()])]), "application/octet-stream");
     assert_eq!(create_mime_type("", &[]), "application/octet-stream");
 }
 
 #[test]
 fn fallback_display_name_decodes_saf_uris_and_handles_empty_names() {
     assert_eq!(
-        fallback_display_name(
-            "content://com.android.externalstorage.documents/document/primary%3ADownloads%2Fmy%20note.txt"
-        ),
+        fallback_display_name("content://com.android.externalstorage.documents/document/primary%3ADownloads%2Fmy%20note.txt"),
         "my note.txt",
     );
-    assert_eq!(fallback_display_name("content://provider/document/primary%3A%E5%BD%95%E9%9F%B3.txt?foo=1"), "录音.txt",);
+    assert_eq!(
+        fallback_display_name("content://provider/document/primary%3A%E5%BD%95%E9%9F%B3.txt?foo=1"),
+        "录音.txt",
+    );
     assert_eq!(fallback_display_name("content://provider/"), "document");
 
     // Empty name in PickedDocument falls back to decoded URI name.

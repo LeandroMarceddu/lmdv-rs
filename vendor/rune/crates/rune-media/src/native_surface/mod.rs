@@ -5,8 +5,10 @@
 
 #[cfg(test)]
 mod completion_tests;
-#[cfg(target_os = "windows")]
-mod dxbc;
+#[cfg(any(target_os = "linux", test))]
+mod dmabuf_barrier;
+#[cfg(test)]
+mod dmabuf_barrier_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod gpu_tests;
@@ -14,24 +16,31 @@ mod gpu_tests;
 mod importer_tests;
 #[cfg(target_os = "linux")]
 pub mod linux;
-#[cfg(target_os = "macos")]
-pub mod macos;
-mod pipeline;
+#[cfg(test)]
+mod observer_tests;
 #[cfg(test)]
 mod place_tests;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "windows")]
+mod dxbc;
+mod pipeline;
 #[cfg(test)]
 mod transfer_tests;
 #[cfg(target_os = "windows")]
 pub mod windows;
-#[doc(hidden)]
-pub use pipeline::Building;
 pub use pipeline::ImportedSurface;
 pub use pipeline::SurfaceImporter;
 pub use pipeline::SurfaceRenderer;
-use rune_core::time::Instant;
+#[doc(hidden)]
+pub use pipeline::Building;
+pub use rune_image::ColorGamut;
 #[doc(hidden)]
 pub use rune_image::place;
+pub use rune_image::place::ImageFilter;
 pub use rune_image::place::SurfaceFit;
+pub use rune_image::place::SurfacePlace;
+use rune_core::time::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -63,10 +72,11 @@ pub enum Format {
 pub struct ColorInfo {
     pub matrix: Matrix,
     pub transfer: Transfer,
+    pub gamut: ColorGamut,
 }
 impl Default for ColorInfo {
     fn default() -> Self {
-        Self { matrix: Matrix::Bt709, transfer: Transfer::Srgb }
+        Self { matrix: Matrix::Bt709, transfer: Transfer::Srgb, gamut: ColorGamut::Srgb }
     }
 }
 
@@ -77,6 +87,18 @@ pub struct ByteFrame {
     pub format: Format,
     pub color: ColorInfo,
     pub planes: [Vec<u8>; 2],
+}
+
+/// A browser `<video>` element whose current decoded frame is copied into a pooled `Rgba8Unorm`
+/// texture by `SurfaceImporter` on `wasm32` when `web-video` is enabled.
+#[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+pub(crate) struct WebVideoFrame(web_sys::HtmlVideoElement);
+
+#[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+impl WebVideoFrame {
+    pub(crate) fn video(&self) -> &web_sys::HtmlVideoElement {
+        &self.0
+    }
 }
 
 pub(crate) enum Source {
@@ -90,6 +112,9 @@ pub(crate) enum Source {
     Decoded(Arc<windows::DecodedPlanes>, u64),
     #[cfg(target_os = "linux")]
     Dmabuf(linux::Dmabuf),
+    /// A browser `<video>` frame copied via `Queue::copy_external_image_to_texture`.
+    #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+    WebVideo(WebVideoFrame),
 }
 #[doc(hidden)]
 pub struct Frame {
@@ -124,8 +149,7 @@ impl Orient {
     pub fn from_transform(a: f64, b: f64, c: f64, d: f64) -> Self {
         let m = [a, b, c, d].map(|v| v.round());
         let unit = m.iter().all(|v| v.abs() <= 1.0) && m.iter().zip([a, b, c, d]).all(|(r, v)| (r - v).abs() < 1e-3);
-        let quarter = (m[0] != 0.0 && m[3] != 0.0 && m[1] == 0.0 && m[2] == 0.0)
-            || (m[0] == 0.0 && m[3] == 0.0 && m[1] != 0.0 && m[2] != 0.0);
+        let quarter = (m[0] != 0.0 && m[3] != 0.0 && m[1] == 0.0 && m[2] == 0.0) || (m[0] == 0.0 && m[3] == 0.0 && m[1] != 0.0 && m[2] != 0.0);
         // Orthogonal, so the inverse is the transpose: [a b; c d].
         if unit && quarter { Self(m.map(|v| v as i8)) } else { Self::UP }
     }
@@ -187,7 +211,7 @@ impl Default for State {
 }
 /// Clones share a single bounded slot; pushing never queues frames behind the decoder.
 #[derive(Clone, Default)]
-pub struct NativeSurface(Arc<Mutex<State>>, place::SurfacePlace);
+pub struct NativeSurface(Arc<Mutex<State>>, place::SurfacePlace, ImageFilter);
 impl std::fmt::Debug for NativeSurface {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("NativeSurface").field(&self.key()).finish()
@@ -200,60 +224,65 @@ impl NativeSurface {
     /// A handle to the same frames that draws with `place`; the element sets it per draw.
     #[doc(hidden)]
     pub fn placed(&self, place: place::SurfacePlace) -> Self {
-        NativeSurface(self.0.clone(), place)
+        NativeSurface(self.0.clone(), place, self.2)
     }
     #[doc(hidden)]
     pub fn place(&self) -> place::SurfacePlace {
         self.1
     }
+    /// A handle to the same frames that samples with `filter`; the element sets it per draw.
+    #[doc(hidden)]
+    pub fn filtered(&self, filter: ImageFilter) -> Self {
+        NativeSurface(self.0.clone(), self.1, filter)
+    }
+    #[doc(hidden)]
+    pub fn filter(&self) -> ImageFilter {
+        self.2
+    }
     pub(crate) fn with_video(video: Arc<crate::video::Shared>) -> Self {
         let surface = Self::default();
-        surface.0.lock().unwrap().video = Some(video);
+        surface.0.lock().unwrap_or_else(|e| e.into_inner()).video = Some(video);
         surface
     }
     #[doc(hidden)]
     pub fn video(&self) -> Option<Arc<crate::video::Shared>> {
-        self.0.lock().unwrap().video.clone()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).video.clone()
     }
     /// Pull this frame's picture from the surface's video, if it has one.
     #[doc(hidden)]
-    pub fn pull_video(
-        &self,
-        clock: crate::video::Clock,
-        wake: &Arc<rune_core::live::Wake>,
-    ) -> Option<crate::video::Pulled> {
+    pub fn pull_video(&self, clock: crate::video::Clock, wake: &Arc<rune_core::live::Wake>) -> Option<crate::video::Pulled> {
         let video = self.video()?;
         Some(video.pull(self, clock, wake))
     }
     pub fn set_waker(&self, waker: rune_core::Waker) {
         // The replaced waker's captures drop after the lock: one may read this surface's counts
         // and would deadlock here.
-        let old = self.0.lock().unwrap().waker.replace(waker);
+        let old = self.0.lock().unwrap_or_else(|e| e.into_inner()).waker.replace(waker);
         drop(old);
     }
     pub fn set_observer(&self, observer: FrameObserver) {
-        let old = self.0.lock().unwrap().observer.replace(observer);
+        let old = self.0.lock().unwrap_or_else(|e| e.into_inner()).observer.replace(observer);
         drop(old);
     }
     /// Whether an observer listens: only then does a draw read GPU times.
     #[doc(hidden)]
     pub fn observed(&self) -> bool {
-        self.0.lock().unwrap().observer.is_some()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).observer.is_some()
     }
     pub fn timing(&self) -> Option<FrameTiming> {
-        self.0.lock().unwrap().timing.clone()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).timing.clone()
     }
     /// Counts draws submitted/completed (the same source frame may be drawn more than once).
     pub fn counts(&self) -> (u64, u64) {
-        let s = self.0.lock().unwrap();
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         (s.submitted, s.completed)
     }
     pub fn last_error(&self) -> Option<String> {
-        self.0.lock().unwrap().error.clone()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).error.clone()
     }
     pub fn clear(&self) {
         let (old, wake) = {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
             let old = s.latest.take();
             if old.is_some() {
                 s.revision = next_revision();
@@ -277,7 +306,7 @@ impl NativeSurface {
     /// ```
     pub fn set_mirrored(&self, mirrored: bool) {
         let wake = {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
             if s.mirrored == mirrored {
                 return;
             }
@@ -290,7 +319,7 @@ impl NativeSurface {
         }
     }
     pub fn is_mirrored(&self) -> bool {
-        self.0.lock().unwrap().mirrored
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).mirrored
     }
     pub fn push_bytes(&self, frame: ByteFrame, frame_id: u64) -> Result<(), String> {
         self.push_bytes_oriented(frame, frame_id, Orient::UP)
@@ -328,12 +357,7 @@ impl NativeSurface {
         self.push_oriented(buffer, frame_id, Orient::UP)
     }
     #[cfg(target_os = "macos")]
-    pub(crate) fn push_oriented(
-        &self,
-        buffer: macos::PixelBuffer,
-        frame_id: u64,
-        orient: Orient,
-    ) -> Result<(), String> {
+    pub(crate) fn push_oriented(&self, buffer: macos::PixelBuffer, frame_id: u64, orient: Orient) -> Result<(), String> {
         let (size, format, color) = buffer.info()?;
         self.replace(Frame { id: frame_id, source: Source::PixelBuffer(buffer), size, format, color, orient });
         Ok(())
@@ -377,44 +401,56 @@ impl NativeSurface {
     /// Shows a decoded NV12 picture (`video::windows`), sampled in place once its fence reaches
     /// `value`.
     #[cfg(target_os = "windows")]
-    pub(crate) fn push_decoded(
-        &self,
-        planes: Arc<windows::DecodedPlanes>,
-        value: u64,
-        frame_id: u64,
-        format: Format,
-        color: ColorInfo,
-        orient: Orient,
-    ) {
+    pub(crate) fn push_decoded(&self, planes: Arc<windows::DecodedPlanes>, value: u64, frame_id: u64, format: Format, color: ColorInfo, orient: Orient) {
         let size = planes.size;
         self.replace(Frame { id: frame_id, size, format, color, orient, source: Source::Decoded(planes, value) });
     }
+    /// Shows the current decoded frame of a browser `<video>` element (`video::web`), copied into
+    /// a pooled `Rgba8Unorm` GPU texture when imported.
+    #[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+    pub(crate) fn push_web_video(&self, video: web_sys::HtmlVideoElement, size: [u32; 2], frame_id: u64) -> Result<Option<rune_core::Waker>, String> {
+        if size.contains(&0) || size.iter().any(|v| *v > 16384) {
+            return Err("video size must be 1..16384".into());
+        }
+        // The player calls the waker after releasing its locks.
+        Ok(self.publish(Frame {
+            id: frame_id,
+            size,
+            format: Format::Bgra,
+            color: ColorInfo::default(),
+            orient: Orient::UP,
+            source: Source::WebVideo(WebVideoFrame(video)),
+        }))
+    }
     fn replace(&self, frame: Frame) {
+        if let Some(wake) = self.publish(frame) {
+            wake();
+        }
+    }
+    fn publish(&self, frame: Frame) -> Option<rune_core::Waker> {
         let (old, wake) = {
-            let mut s = self.0.lock().unwrap();
+            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
             s.revision = next_revision();
             (s.latest.replace(Arc::new(frame)), s.waker.clone())
         };
         drop(old); // CoreVideo release never runs under the mailbox lock.
-        if let Some(wake) = wake {
-            wake();
-        }
+        wake
     }
     #[doc(hidden)]
     pub fn latest(&self) -> Option<Arc<Frame>> {
-        self.0.lock().unwrap().latest.clone()
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).latest.clone()
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "web-video"))]
     fn latest_mirrored(&self) -> Option<(Arc<Frame>, bool)> {
-        let s = self.0.lock().unwrap();
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         s.latest.clone().map(|f| (f, s.mirrored))
     }
     pub(crate) fn latest_snapshot(&self) -> Option<(Arc<Frame>, bool, u64)> {
-        let s = self.0.lock().unwrap();
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         s.latest.clone().map(|f| (f, s.mirrored, s.revision))
     }
     pub(crate) fn set_error(&self, error: Option<String>) {
-        self.0.lock().unwrap().error = error;
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).error = error;
     }
     #[doc(hidden)]
     pub fn key(&self) -> usize {
@@ -424,9 +460,9 @@ impl NativeSurface {
     /// unique across surfaces and bumped whenever what draws changes.
     #[doc(hidden)]
     pub fn revision(&self) -> u64 {
-        self.0.lock().unwrap().revision
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).revision
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "web-video"))]
     fn report(&self, timing: FrameTiming) {
         let observer = {
             // Called from wgpu's work-done callbacks, where a panic could abort the process.
@@ -442,7 +478,7 @@ impl NativeSurface {
             s.observer.clone()
         };
         if let Some(f) = observer {
-            f(timing);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(timing))).ok();
         }
     }
 }
@@ -497,6 +533,7 @@ pub struct SurfaceDraw {
 pub struct SurfaceStamp {
     revision: u64,
     place: place::SurfacePlace,
+    filter: ImageFilter,
     fit: SurfaceFit,
     before_instance: u32,
     rect: [u32; 4],
@@ -507,11 +544,23 @@ pub struct SurfaceStamp {
 }
 
 impl SurfaceDraw {
+    /// Sets how this draw samples the surface when scaled (`ImageFilter::Linear` by default).
+    pub fn with_image_filter(mut self, filter: ImageFilter) -> Self {
+        self.surface = self.surface.filtered(filter);
+        self
+    }
+
+    /// How this draw samples the surface when scaled (`ImageFilter::Linear` by default).
+    pub fn image_filter(&self) -> ImageFilter {
+        self.surface.filter()
+    }
+
     #[doc(hidden)]
     pub fn stamp(&self) -> SurfaceStamp {
         SurfaceStamp {
             revision: self.surface.revision(),
             place: self.surface.place(),
+            filter: self.surface.filter(),
             fit: self.fit,
             before_instance: self.before_instance,
             rect: self.rect.map(f32::to_bits),
@@ -523,7 +572,7 @@ impl SurfaceDraw {
     }
 }
 
-/// Independent scalar colour oracle: encoded YCbCr -> linear RGB.
+/// Independent scalar colour oracle: encoded YCbCr -> extended-range linear sRGB.
 pub fn nv12_reference(y: u8, cb: u8, cr: u8, format: Format, color: ColorInfo) -> [f32; 3] {
     let (y, u, v) = if format == Format::Nv12Video {
         ((y as f32 - 16.0) / 219.0, (cb as f32 - 128.0) / 224.0, (cr as f32 - 128.0) / 224.0)
@@ -537,7 +586,12 @@ pub fn nv12_reference(y: u8, cb: u8, cr: u8, format: Format, color: ColorInfo) -
     let r = y + 2.0 * (1.0 - kr) * v;
     let b = y + 2.0 * (1.0 - kb) * u;
     let g = (y - kr * r - kb * b) / (1.0 - kr - kb);
-    [r, g, b].map(|x| linear(x.clamp(0.0, 1.0), color.transfer))
+    let lin = [r, g, b].map(|x| linear(x.clamp(0.0, 1.0), color.transfer));
+    if color.gamut == ColorGamut::DisplayP3 {
+        rune_core::color::linear_p3_to_srgb(lin)
+    } else {
+        lin
+    }
 }
 pub fn linear(x: f32, transfer: Transfer) -> f32 {
     match transfer {
@@ -554,7 +608,7 @@ pub fn linear(x: f32, transfer: Transfer) -> f32 {
 
 /// Synthetic bars, gradient and one-pixel text-like strokes. No decoded content is copied by import.
 pub fn synthetic(width: u32, height: u32, phase: u64) -> ByteFrame {
-    assert!(width > 0 && height > 0 && width.is_multiple_of(2) && height.is_multiple_of(2));
+    let (w, h) = ((width.clamp(2, 16384) & !1) as usize, (height.clamp(2, 16384) & !1) as usize);
     let bars = [
         [235, 128, 128],
         [210, 16, 146],
@@ -565,34 +619,34 @@ pub fn synthetic(width: u32, height: u32, phase: u64) -> ByteFrame {
         [41, 240, 110],
         [16, 128, 128],
     ];
-    let mut y = vec![0; (width * height) as usize];
-    let mut uv = vec![128; (width * height / 2) as usize];
-    for row in 0..height {
-        for x in 0..width {
-            y[(row * width + x) as usize] = if row < height / 3 {
-                bars[(x * 8 / width) as usize][0]
-            } else if row < 2 * height / 3 {
-                (16 + x * 219 / width) as u8
-            } else if (x + phase as u32).is_multiple_of(8) || row.is_multiple_of(9) {
+    let mut y = vec![0; w * h];
+    let mut uv = vec![128; w * h / 2];
+    for row in 0..h {
+        for x in 0..w {
+            y[row * w + x] = if row < h / 3 {
+                bars[x * 8 / w][0]
+            } else if row < 2 * h / 3 {
+                (16 + x * 219 / w) as u8
+            } else if (x as u64).wrapping_add(phase).is_multiple_of(8) || row.is_multiple_of(9) {
                 235
             } else {
                 16
             };
         }
     }
-    for row in 0..height / 6 {
-        for x in 0..width / 2 {
-            let bar = bars[(x * 16 / width) as usize];
-            let i = (row * width + x * 2) as usize;
+    for row in 0..h / 6 {
+        for x in 0..w / 2 {
+            let bar = bars[x * 16 / w];
+            let i = row * w + x * 2;
             uv[i] = bar[1];
             uv[i + 1] = bar[2];
         }
     }
     ByteFrame {
-        width,
-        height,
+        width: w as u32,
+        height: h as u32,
         format: Format::Nv12Video,
-        color: ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709 },
+        color: ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709, gamut: ColorGamut::Srgb },
         planes: [y, uv],
     }
 }
@@ -624,16 +678,36 @@ mod tests {
     }
     #[test]
     fn range_endpoints_and_neutral_chroma() {
-        for matrix in [Matrix::Bt601, Matrix::Bt709] {
-            for transfer in [Transfer::Srgb, Transfer::Bt709] {
-                let c = ColorInfo { matrix, transfer };
-                assert_eq!(nv12_reference(16, 128, 128, Format::Nv12Video, c), [0.0; 3]);
-                for v in nv12_reference(235, 128, 128, Format::Nv12Video, c) {
-                    assert!((v - 1.0).abs() < 1e-6);
+        for gamut in [ColorGamut::Srgb, ColorGamut::DisplayP3] {
+            for matrix in [Matrix::Bt601, Matrix::Bt709] {
+                for transfer in [Transfer::Srgb, Transfer::Bt709] {
+                    let c = ColorInfo { matrix, transfer, gamut };
+                    assert_eq!(nv12_reference(16, 128, 128, Format::Nv12Video, c), [0.0; 3]);
+                    for v in nv12_reference(235, 128, 128, Format::Nv12Video, c) {
+                        assert!((v - 1.0).abs() < 1e-6, "{c:?}: white={v}");
+                    }
+                    assert_eq!(nv12_reference(0, 128, 128, Format::Nv12Full, c), [0.0; 3]);
                 }
-                assert_eq!(nv12_reference(0, 128, 128, Format::Nv12Full, c), [0.0; 3]);
             }
         }
+        // Display P3 primary red in NV12 full-range produces extended linear sRGB matching Color::p3.
+        let srgb_red = nv12_reference(
+            54,
+            99,
+            255,
+            Format::Nv12Full,
+            ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb, gamut: ColorGamut::Srgb },
+        );
+        let p3_red = nv12_reference(
+            54,
+            99,
+            255,
+            Format::Nv12Full,
+            ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Srgb, gamut: ColorGamut::DisplayP3 },
+        );
+        assert_eq!(p3_red, rune_core::color::linear_p3_to_srgb(srgb_red));
+        assert!(p3_red[0] > 1.2, "Display P3 red must exceed 1.2 linear sRGB: {p3_red:?}");
+        assert!(p3_red[1] < -0.04, "Display P3 red green channel must be negative: {p3_red:?}");
     }
     #[test]
     fn srgb_linear_matches_reference_formula_bit_for_bit() {
@@ -699,6 +773,11 @@ mod tests {
         let mut placed = base.clone();
         placed.surface = a.placed(place::SurfacePlace { anchor: [place::Align::Start; 2], unscaled: true });
         assert_ne!(s0, placed.stamp(), "place change changes stamp");
+
+        assert_eq!(base.image_filter(), ImageFilter::Linear);
+        let nearest = base.clone().with_image_filter(ImageFilter::Nearest);
+        assert_eq!(nearest.image_filter(), ImageFilter::Nearest);
+        assert_ne!(s0, nearest.stamp(), "filter change changes stamp");
 
         a.push_bytes(synthetic(16, 16, 1), 2).unwrap();
         assert_ne!(s0, base.stamp(), "push_bytes changes stamp");

@@ -6,9 +6,9 @@ use std::collections::HashMap;
 
 use rune::Color;
 
+pub(crate) use draw::draw;
 use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::{MAX_DEPTH, clean, clean_quoted, parse_color_spec};
-pub(crate) use draw::draw;
 
 #[derive(Debug)]
 pub(crate) struct Participant {
@@ -78,11 +78,7 @@ pub(crate) enum Event {
     /// `autonumber [start [step]]` from here on, or `autonumber off` (`None`).
     Number(Option<(u32, u32)>),
     /// A frame (`Some(kind)`) or a `rect` highlight band (`None`, with optional colour).
-    Open {
-        kind: Option<String>,
-        label: String,
-        fill: Option<Color>,
-    },
+    Open { kind: Option<String>, label: String, fill: Option<Color> },
     Else(String),
     End,
 }
@@ -260,12 +256,7 @@ impl Parser {
         if let Some(&i) = self.ids.get(name) {
             return Some(i);
         }
-        self.s.participants.push(Participant {
-            id: name.to_owned(),
-            label: clean(name),
-            kind: Kind::Box,
-            group: self.active_box,
-        });
+        self.s.participants.push(Participant { id: name.to_owned(), label: clean(name), kind: Kind::Box, group: self.active_box });
         self.ids.insert(name.to_owned(), self.s.participants.len() - 1);
         Some(self.s.participants.len() - 1)
     }
@@ -311,16 +302,7 @@ impl Parser {
             _ => (false, false, rest),
         };
         let (from, to) = (self.id(from)?, self.id(to)?);
-        self.s.events.push(Event::Message(Message {
-            from,
-            to,
-            text: clean(text),
-            dotted,
-            tip,
-            both,
-            activate,
-            deactivate,
-        }));
+        self.s.events.push(Event::Message(Message { from, to, text: clean(text), dotted, tip, both, activate, deactivate }));
         Some(())
     }
 }

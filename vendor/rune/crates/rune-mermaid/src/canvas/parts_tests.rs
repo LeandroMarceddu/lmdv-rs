@@ -1,10 +1,9 @@
-use rune::{Cx, El, ElementInfo, Env, Runtime, col};
+use rune::{Cx, El, Env, ElementInfo, Runtime, col};
 
 use crate::{DiagramStyle, Hover, render_streaming, render_with_hover, scene};
 
 fn keys(src: &str) -> Vec<String> {
-    let s = scene(src, &DiagramStyle::neutral(true), Some((Hover::Edges, DiagramStyle::neutral(true).text)))
-        .expect("draws");
+    let s = scene(src, &DiagramStyle::neutral(true), Some((Hover::Edges, DiagramStyle::neutral(true).text))).expect("draws");
     s.pieces.iter().map(|p| p.key.clone()).chain(s.label_keys.iter().map(|k| k.0.clone())).collect()
 }
 
@@ -29,9 +28,7 @@ fn flowchart_pieces_are_keyed_by_mermaid_id_across_rebuilds() {
 fn sequence_and_state_pieces_keep_their_keys_as_lines_arrive() {
     let a = keys("sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n");
     assert!(has(&a, &["n:p0", "n:p1", "n:p0.end", "g:life0", "e:m0", "e:m0.t0"]), "{a:?}");
-    let b = keys(
-        "sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n  B-->>A: hello\n  Note over A,B: done\n",
-    );
+    let b = keys("sequenceDiagram\n  participant A\n  participant B\n  A->>B: hi\n  B-->>A: hello\n  Note over A,B: done\n");
     assert!(a.iter().all(|k| b.contains(k)), "{a:?} → {b:?}");
     assert!(has(&b, &["e:m1", "n:note2"]), "{b:?}");
 
@@ -59,11 +56,7 @@ fn a_finished_diagram_shows_whole_the_frame_it_mounts() {
     rt.update(|s, _| s.0 = TWO.to_owned());
     rt.frame(0.0);
     // Everything but the hover groups, which stay unlit until hovered.
-    let shown: Vec<ElementInfo> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_none_or(|k| !k.starts_with("hover:") && k != "lit"))
-        .collect();
+    let shown: Vec<ElementInfo> = rt.elements().into_iter().filter(|e| e.key.as_deref().is_none_or(|k| !k.starts_with("hover:") && k != "lit")).collect();
     assert!(find(&rt, "n:C").is_some() && find(&rt, "e:B>C").is_some());
     for e in shown.iter().filter(|e| !e.path.contains("/hover:")) {
         assert_eq!((e.opacity, e.scale), (1.0, 1.0), "{:?} fades or grows in", e.key);
@@ -101,16 +94,13 @@ fn a_streaming_diagram_brings_new_nodes_in_and_glides_the_rest() {
 fn a_streaming_diagram_glides_inside_a_growth_row() {
     use rune::GrowthSpec;
     // A reply's row in a timeline snaps its contents' layout; the pieces still glide.
+    #[allow(clippy::ptr_arg)] // The runtime's view takes its state type, which is a String here.
     fn view(s: &String, _: &mut Cx<String>) -> El {
         let paint = DiagramStyle::neutral(true);
-        col()
-            .key("stack")
-            .w_full()
-            .growth(GrowthSpec::default())
+        col().key("stack").w_full().growth(GrowthSpec::default())
             .child(col().key("row").w_full().children(render_streaming(s, &paint, Hover::Edges, paint.text)))
     }
-    let find =
-        |rt: &Runtime<String>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+    let find = |rt: &Runtime<String>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
     let mut rt = Runtime::new(TWO.to_owned(), view, (600.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let before = find(&rt, "n:B").rect;
@@ -125,8 +115,5 @@ fn a_streaming_diagram_glides_inside_a_growth_row() {
     rt.update(|s, _| s.push_str("  Z[First] --> A\n"));
     rt.frame(1.0 / 60.0);
     let mid = find(&rt, "n:B").rect;
-    assert!(
-        (mid[1] - before[1]).abs() < (after[1] - before[1]).abs() - 1.0,
-        "B glides, never jumps: {before:?} {mid:?} {after:?}"
-    );
+    assert!((mid[1] - before[1]).abs() < (after[1] - before[1]).abs() - 1.0, "B glides, never jumps: {before:?} {mid:?} {after:?}");
 }

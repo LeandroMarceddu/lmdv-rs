@@ -32,31 +32,18 @@ pub struct Choice {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParamKind {
     /// A float; `step` is a sensible slider step.
-    Number {
-        min: f32,
-        max: f32,
-        step: f32,
-        unit: Unit,
-    },
+    Number { min: f32, max: f32, step: f32, unit: Unit },
     /// A whole number.
-    Count {
-        min: u32,
-        max: u32,
-    },
+    Count { min: u32, max: u32 },
     Toggle,
     Choice(&'static [Choice]),
     Color,
     /// An ordered colour list (`Stops`).
-    Colors {
-        min: usize,
-        max: usize,
-    },
+    Colors { min: usize, max: usize },
     /// A point in the shape's rect, 0..1 on each axis.
     Point,
     /// Up to `max` points in the shape's rect (one per colour of a `Colors` param).
-    Points {
-        max: usize,
-    },
+    Points { max: usize },
 }
 
 /// A tunable param. Its default is whatever the style's `Default` (or a preset) holds: read it
@@ -388,11 +375,7 @@ impl FillParams {
             }
         }
         let (_, preset, diff) = best.expect("every style has a preset");
-        let mut s = if diff.is_empty() {
-            preset.rust.to_string()
-        } else {
-            format!("{} {{ {}, ..{} }}", info.rust, diff.join(", "), preset.rust)
-        };
+        let mut s = if diff.is_empty() { preset.rust.to_string() } else { format!("{} {{ {}, ..{} }}", info.rust, diff.join(", "), preset.rust) };
         if self.border != 0.0 {
             s += &format!(".border({})", float(self.border));
         }

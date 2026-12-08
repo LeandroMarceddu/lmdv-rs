@@ -70,7 +70,7 @@ pub(super) fn shortcodes(inl: &Inline) -> Vec<(Range<usize>, &str)> {
     out
 }
 
-impl Renderer {
+impl Renderer<'_> {
     /// The shortcodes in `inl` the app has a picture for, left to right, none sharing a colon.
     fn emoji_hits(&self, inl: &Inline) -> Vec<(Range<usize>, Pixels)> {
         let Some(f) = &self.emoji else { return Vec::new() };
@@ -89,14 +89,11 @@ impl Renderer {
     /// Each of [`Self::emoji_hits`] with the width it draws at in `font`.
     fn emoji_sized(&self, inl: &Inline, font: TextStyle) -> Vec<(Range<usize>, Pixels, f32)> {
         let h = font.size * HEIGHT_EM;
-        self.emoji_hits(inl)
-            .into_iter()
-            .map(|(range, px)| {
-                let (pw, ph) = px.size();
-                let w = if pw > 0 && ph > 0 { h * pw as f32 / ph as f32 } else { h };
-                (range, px, w)
-            })
-            .collect()
+        self.emoji_hits(inl).into_iter().map(|(range, px)| {
+            let (pw, ph) = px.size();
+            let w = if pw > 0 && ph > 0 { h * pw as f32 / ph as f32 } else { h };
+            (range, px, w)
+        }).collect()
     }
 
     /// `e`, the text of `inl` in `font`, with each shortcode the app has a picture for drawn as it.

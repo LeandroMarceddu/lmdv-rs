@@ -6,7 +6,7 @@
 
 use super::El;
 use super::geom::{V, distance_to_segment_sqd, nearly_zero};
-use swash::zeno::Transform;
+use zeno::Transform;
 
 /// One vertex: device position, and the shader's `(u, v, d0, d1)`.
 #[derive(Clone, Copy)]
@@ -297,8 +297,7 @@ fn distance_to_line(pt: V, a: V, b: V) -> f32 {
 
 /// `GrPathUtils::QuadUVMatrix::set`: the map from device points to the quad's `(u, v)`.
 pub(super) fn quad_uv_matrix(q: [V; 3]) -> [f32; 6] {
-    let (x0, y0, x1, y1, x2, y2) =
-        (q[0].x as f64, q[0].y as f64, q[1].x as f64, q[1].y as f64, q[2].x as f64, q[2].y as f64);
+    let (x0, y0, x1, y1, x2, y2) = (q[0].x as f64, q[0].y as f64, q[1].x as f64, q[1].y as f64, q[2].x as f64, q[2].y as f64);
     let (a2, a5, a8) = (x1 * y2 - x2 * y1, x2 * y0 - x0 * y2, x0 * y1 - x1 * y0);
     let det = a2 + a5 + a8;
     if !det.is_finite() || (det as f32).abs() <= (1.0 / 4096.0) * (1.0 / 4096.0) {

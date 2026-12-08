@@ -3,7 +3,10 @@ use super::native::Worker;
 use super::*;
 
 fn sample_png() -> Vec<u8> {
-    ClipboardImage::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).expect("valid sample PNG").png().to_vec()
+    ClipboardImage::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255])
+        .expect("valid sample PNG")
+        .png()
+        .to_vec()
 }
 
 #[test]
@@ -12,25 +15,34 @@ fn android_prepare_form_selects_secret_image_html_text_and_refuses_files_only() 
     assert_eq!(prepare_form(&plain), Ok(AndroidForm::Text("hello")));
 
     let html = ClipboardWrite::new(ClipboardContent::new("hi").with_html("<b>hi</b>"));
-    assert_eq!(prepare_form(&html), Ok(AndroidForm::Html { text: "hi", html: "<b>hi</b>" }),);
+    assert_eq!(
+        prepare_form(&html),
+        Ok(AndroidForm::Html { text: "hi", html: "<b>hi</b>" }),
+    );
 
     let png = sample_png();
     let img = ClipboardImage::from_png(png.clone()).unwrap();
-    let rich_img = ClipboardWrite::new(ClipboardContent::new("caption").with_html("<img src=\"x\">").with_image(img));
+    let rich_img = ClipboardWrite::new(
+        ClipboardContent::new("caption")
+            .with_html("<img src=\"x\">")
+            .with_image(img),
+    );
     assert_eq!(prepare_form(&rich_img), Ok(AndroidForm::Image(&png)));
 
     let (secret, _handle) = ClipboardWrite::secret("top-secret".into(), Duration::from_secs(30));
     assert_eq!(prepare_form(&secret), Ok(AndroidForm::Secret("top-secret")));
 
-    let files_only =
-        ClipboardWrite::new(ClipboardContent::new("").with_files([std::path::PathBuf::from("/data/local/tmp/a.txt")]));
+    let files_only = ClipboardWrite::new(
+        ClipboardContent::new("").with_files([std::path::PathBuf::from("/data/local/tmp/a.txt")]),
+    );
     assert!(
         prepare_form(&files_only).is_err(),
         "files-only write must error instead of wiping the Android clipboard with empty text",
     );
 
-    let files_with_text =
-        ClipboardWrite::new(ClipboardContent::new("fallback").with_files([std::path::PathBuf::from("/tmp/a.txt")]));
+    let files_with_text = ClipboardWrite::new(
+        ClipboardContent::new("fallback").with_files([std::path::PathBuf::from("/tmp/a.txt")]),
+    );
     assert_eq!(prepare_form(&files_with_text), Ok(AndroidForm::Text("fallback")));
 }
 
@@ -119,7 +131,11 @@ fn android_form_backend_falls_back_cleanly_when_image_provider_absent() {
         }
         fn content(&mut self, all: bool) -> Option<ClipboardContent> {
             let s = self.0.lock().unwrap();
-            assemble_content(s.text.clone(), s.html.clone(), if all { s.png.clone() } else { None })
+            assemble_content(
+                s.text.clone(),
+                s.html.clone(),
+                if all { s.png.clone() } else { None },
+            )
         }
         fn revision(&self) -> Option<u64> {
             Some(self.0.lock().unwrap().rev)
@@ -142,7 +158,11 @@ fn android_form_backend_falls_back_cleanly_when_image_provider_absent() {
     // 1. Write plain text first and wait for the worker to commit it before queuing the image.
     worker.send_write(ClipboardWrite::new(ClipboardContent::new("keep me")), None, Some(0));
     let (sync0_tx, sync0_rx) = mpsc::channel();
-    worker.sender.send(Request::Read { purpose: Purpose::Read(0), reply: sync0_tx, wake: Arc::new(|| {}) }).unwrap();
+    worker.sender.send(Request::Read {
+        purpose: Purpose::Read(0),
+        reply: sync0_tx,
+        wake: Arc::new(|| {}),
+    }).unwrap();
     let _ = sync0_rx.recv_timeout(Duration::from_secs(5)).unwrap();
 
     // 2. Attempt image copy while provider_declared == false -> CopyImageError::Failed and text preserved.
@@ -173,7 +193,11 @@ fn android_form_backend_falls_back_cleanly_when_image_provider_absent() {
     }
 
     let (read_tx, read_rx) = mpsc::channel();
-    worker.sender.send(Request::Read { purpose: Purpose::Read(7), reply: read_tx, wake: Arc::new(|| {}) }).unwrap();
+    worker.sender.send(Request::Read {
+        purpose: Purpose::Read(7),
+        reply: read_tx,
+        wake: Arc::new(|| {}),
+    }).unwrap();
     match read_rx.recv_timeout(Duration::from_secs(5)).unwrap() {
         Reply::Content { purpose: Purpose::Read(7), content } => {
             assert_eq!(content.image().map(ClipboardImage::size), Some((2, 1)));
@@ -186,7 +210,11 @@ fn android_form_backend_falls_back_cleanly_when_image_provider_absent() {
     secret_write.bind(Route::System(worker.sender.clone()));
     worker.send_write(secret_write, None, None);
     let (sync_tx, sync_rx) = mpsc::channel();
-    worker.sender.send(Request::Read { purpose: Purpose::Read(8), reply: sync_tx, wake: Arc::new(|| {}) }).unwrap();
+    worker.sender.send(Request::Read {
+        purpose: Purpose::Read(8),
+        reply: sync_tx,
+        wake: Arc::new(|| {}),
+    }).unwrap();
     let _ = sync_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     {
         let s = state.lock().unwrap();

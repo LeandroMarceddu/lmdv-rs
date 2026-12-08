@@ -12,7 +12,7 @@
 //! presented handler reports it (`present_time::metal`). Calling earlier would sample the old
 //! pixels again; ordinary frames never call it.
 
-use crate::frame::present_time::metal::{Log, wake_main};
+use crate::frame::present_time::metal::{wake_main, Log};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -30,12 +30,7 @@ unsafe extern "C" {
 /// Rounds the window's content layer when the options ask for it and the window is
 /// transparent and borderless. Runs on each native creation, after wgpu adds its layer.
 #[allow(unsafe_code)]
-pub(crate) fn apply_corners(
-    window: &winit::window::Window,
-    options: &crate::MacWindowOptions,
-    transparent: bool,
-    borderless: bool,
-) {
+pub(crate) fn apply_corners(window: &winit::window::Window, options: &crate::MacWindowOptions, transparent: bool, borderless: bool) {
     let Some(radius) = options.corner_radius.filter(|_| transparent && borderless) else { return };
     let Some(view) = crate::platform::macos::content_view(window) else { return };
     // SAFETY: AppKit and Core Animation calls on the main thread; the layer is the view's own.
@@ -64,40 +59,28 @@ impl Resample {
     /// Ordered in or revealed. The last presented drawable (0 for none) will do, since a
     /// reveal of cached pixels draws nothing new. A frame already awaited stays awaited.
     pub(crate) fn shown(&mut self, last: u64) {
-        if *self == Resample::Idle {
-            *self = if last > 0 { Resample::OnScreen(last) } else { Resample::NextFrame };
-        }
+        if *self == Resample::Idle { *self = if last > 0 { Resample::OnScreen(last) } else { Resample::NextFrame }; }
     }
 
     /// Resized, rescaled or prewarmed: only a frame drawn for the new state will do.
-    pub(crate) fn redraw(&mut self) {
-        *self = Resample::NextFrame;
-    }
+    pub(crate) fn redraw(&mut self) { *self = Resample::NextFrame; }
 
     /// Drawable `n` was presented.
     pub(crate) fn presented(&mut self, n: u64) {
-        if *self == Resample::NextFrame {
-            *self = Resample::OnScreen(n);
-        }
+        if *self == Resample::NextFrame { *self = Resample::OnScreen(n); }
     }
 
-    pub(crate) fn hidden(&mut self) {
-        *self = Resample::Idle;
-    }
+    pub(crate) fn hidden(&mut self) { *self = Resample::Idle; }
 
     /// A run loop turn, with the newest drawable on screen. True once: re-sample now.
     pub(crate) fn turn(&mut self, on_screen: u64) -> bool {
         let due = self.due(on_screen);
-        if due {
-            *self = Resample::Idle;
-        }
+        if due { *self = Resample::Idle; }
         due
     }
 
     /// Whether the drawable it awaits is already on screen.
-    fn due(self, on_screen: u64) -> bool {
-        matches!(self, Resample::OnScreen(n) if on_screen >= n)
-    }
+    fn due(self, on_screen: u64) -> bool { matches!(self, Resample::OnScreen(n) if on_screen >= n) }
 }
 
 /// Whether a window re-samples its shadow: transparent, with the system shadow on.
@@ -117,28 +100,14 @@ pub(crate) struct Shadow {
 impl Shadow {
     /// `first`: the window is on screen (or prewarming) and its first frame is coming.
     pub(crate) fn new(window: &winit::window::Window, log: Arc<Log>, first: bool) -> Option<Self> {
-        let shadow = Shadow {
-            window: crate::platform::macos::ns_window(window)?,
-            log,
-            state: Cell::default(),
-            last: Cell::new(0),
-        };
-        if first {
-            shadow.update(Resample::redraw);
-        }
+        let shadow = Shadow { window: crate::platform::macos::ns_window(window)?, log, state: Cell::default(), last: Cell::new(0) };
+        if first { shadow.update(Resample::redraw); }
         Some(shadow)
     }
 
-    pub(crate) fn shown(&self) {
-        let last = self.last.get();
-        self.update(|r| r.shown(last));
-    }
-    pub(crate) fn redraw(&self) {
-        self.update(Resample::redraw);
-    }
-    pub(crate) fn hidden(&self) {
-        self.update(Resample::hidden);
-    }
+    pub(crate) fn shown(&self) { let last = self.last.get(); self.update(|r| r.shown(last)); }
+    pub(crate) fn redraw(&self) { self.update(Resample::redraw); }
+    pub(crate) fn hidden(&self) { self.update(Resample::hidden); }
 
     pub(crate) fn presented(&self) {
         let n = self.log.last_acquired();
@@ -149,9 +118,7 @@ impl Shadow {
     /// At the start of each run loop turn.
     pub(crate) fn turn(&self) {
         let mut state = self.state.get();
-        if state == Resample::Idle {
-            return;
-        }
+        if state == Resample::Idle { return; }
         if state.turn(self.log.on_screen()) {
             self.window.invalidateShadow();
         }
@@ -165,9 +132,7 @@ impl Shadow {
         self.state.set(state);
         self.log.watch(state != Resample::Idle);
         // Its drawable already landed, so no presented handler will wake the next turn.
-        if state.due(self.log.on_screen()) {
-            wake_main();
-        }
+        if state.due(self.log.on_screen()) { wake_main(); }
     }
 }
 

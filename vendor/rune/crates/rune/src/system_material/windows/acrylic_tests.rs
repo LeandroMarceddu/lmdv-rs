@@ -1,7 +1,8 @@
 use super::*;
 use crate::system_material::windows::acrylic::{
-    AcrylicRecipe, D2D1_BLEND_MODE_COLOR_VALUE, D2D1_BLEND_MODE_LUMINOSITY_VALUE, FLAT_TINT_DARK, FLAT_TINT_LIGHT,
-    flat_tint_color, simulate_acrylic_srgb, simulate_flat_tint_srgb, wcag_contrast,
+    AcrylicRecipe, D2D1_BLEND_MODE_COLOR_VALUE, D2D1_BLEND_MODE_LUMINOSITY_VALUE,
+    FLAT_TINT_DARK, FLAT_TINT_LIGHT, flat_tint_color, simulate_acrylic_srgb,
+    simulate_flat_tint_srgb, wcag_contrast,
 };
 use crate::{Color, Env, Runtime, SystemMaterial, WindowBackdrop, el};
 use rune_motion::NodeId;
@@ -18,6 +19,7 @@ fn base_inputs() -> MaterialInputs {
         window_backdrop: WindowBackdrop::None,
         mode: Mode::Synced,
         has_handover: true,
+        composition_topmost: false,
         effects: EffectsPolicy::ENABLED,
     }
 }
@@ -136,8 +138,7 @@ fn windows_acrylic_fill_rules_match_wayland_and_keep_opaque_idle() {
     const TRANSLUCENT_TINT: Color = Color { r: 0.20, g: 0.40, b: 0.80, a: 0.35 };
 
     fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             // (a) Opaque fill (e.g. rune-kit::Toolbar): stays opaque, no shadow hole, no Acrylic visual.
             .child(
                 el().key("opaque-toolbar")
@@ -183,7 +184,10 @@ fn windows_acrylic_fill_rules_match_wayland_and_keep_opaque_idle() {
 
     // Inspect painted rect fill instances by y position:
     let fill_at = |y: f32| {
-        rt.instances.iter().find(|inst| inst.params[1] == 0.0 && (inst.rect[1] - y).abs() < 1.0).map(|inst| inst.fill)
+        rt.instances
+            .iter()
+            .find(|inst| inst.params[1] == 0.0 && (inst.rect[1] - y).abs() < 1.0)
+            .map(|inst| inst.fill)
     };
     let opaque_fill = fill_at(10.0).expect("opaque toolbar keeps its fill");
     assert!((opaque_fill[3] - 1.0).abs() < 1e-4, "opaque toolbar stays opaque: {opaque_fill:?}");
@@ -208,8 +212,7 @@ fn windows_acrylic_fill_rules_match_wayland_and_keep_opaque_idle() {
     rt.frame(0.0);
     assert_eq!(rt.system_materials().len(), 3);
     assert_eq!(rt.paint.windows_material_draws().len(), 2);
-    let unfilled_fallback = rt
-        .instances
+    let unfilled_fallback = rt.instances
         .iter()
         .find(|inst| inst.params[1] == 0.0 && (inst.rect[1] - 140.0).abs() < 1.0)
         .expect("unfilled pill draws fallback_fill when Acrylic is inactive");
@@ -220,46 +223,24 @@ fn windows_acrylic_fill_rules_match_wayland_and_keep_opaque_idle() {
 fn opaque_only_material_window_stays_idle_with_zero_seam_calls() {
     const TOOLBAR_BG: Color = Color { r: 0.16, g: 0.16, b: 0.18, a: 1.0 };
     fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        el().key("toolbar").size(300.0, 44.0).fill(TOOLBAR_BG).system_material(SystemMaterial::Sidebar)
+        el().key("toolbar")
+            .size(300.0, 44.0)
+            .fill(TOOLBAR_BG)
+            .system_material(SystemMaterial::Sidebar)
     }
 
     #[derive(Default)]
     struct CountingSeam(usize);
     impl WindowsMaterialSeam for CountingSeam {
-        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn create_target(&mut self, _: isize) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn destroy_target(&mut self) {
-            self.0 += 1;
-        }
-        fn create_visual(&mut self, _: usize) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn update_visual(&mut self, _: usize, _: VisualSpec) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn hide_visual(&mut self, _: usize) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
-        fn remove_visual(&mut self, _: usize) {
-            self.0 += 1;
-        }
-        fn commit(&mut self) -> Result<(), String> {
-            self.0 += 1;
-            Ok(())
-        }
+        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn create_target(&mut self, _: isize) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn destroy_target(&mut self) { self.0 += 1; }
+        fn create_visual(&mut self, _: usize) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn update_visual(&mut self, _: usize, _: VisualSpec) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn hide_visual(&mut self, _: usize) -> Result<(), String> { self.0 += 1; Ok(()) }
+        fn remove_visual(&mut self, _: usize) { self.0 += 1; }
+        fn commit(&mut self) -> Result<(), String> { self.0 += 1; Ok(()) }
     }
 
     let mut rt = Runtime::new((), view, (300.0, 44.0), Env::new(true, 1.0));
@@ -284,31 +265,18 @@ fn theme_and_material_changes_update_visual_once_and_idle_frames_emit_zero_calls
         commits: usize,
     }
     impl WindowsMaterialSeam for RecordingSeam {
-        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> {
-            Ok(())
-        }
-        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> {
-            Ok(())
-        }
-        fn create_target(&mut self, _: isize) -> Result<(), String> {
-            Ok(())
-        }
+        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> { Ok(()) }
+        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> { Ok(()) }
+        fn create_target(&mut self, _: isize) -> Result<(), String> { Ok(()) }
         fn destroy_target(&mut self) {}
-        fn create_visual(&mut self, _: usize) -> Result<(), String> {
-            Ok(())
-        }
+        fn create_visual(&mut self, _: usize) -> Result<(), String> { Ok(()) }
         fn update_visual(&mut self, _: usize, spec: VisualSpec) -> Result<(), String> {
             self.updates.push(spec);
             Ok(())
         }
-        fn hide_visual(&mut self, _: usize) -> Result<(), String> {
-            Ok(())
-        }
+        fn hide_visual(&mut self, _: usize) -> Result<(), String> { Ok(()) }
         fn remove_visual(&mut self, _: usize) {}
-        fn commit(&mut self) -> Result<(), String> {
-            self.commits += 1;
-            Ok(())
-        }
+        fn commit(&mut self) -> Result<(), String> { self.commits += 1; Ok(()) }
     }
 
     let mut ctrl = Controller::new(Mode::Synced, ClipKind::Rectangle, TintMode::Acrylic);
@@ -429,8 +397,9 @@ fn brush_choice_degrades_gracefully_to_wcag_flat_tint_on_factory_failure() {
 fn real_acrylic_effect_factory_compiles_all_six_brushes_without_window() {
     match real::probe_host() {
         probe::HostAvailability::Available { .. } => {
-            let compiled = real::compile_all_acrylic_brushes()
-                .expect("probe reported host available, so all 6 D2dEffect Acrylic brushes must compile");
+            let compiled = real::compile_all_acrylic_brushes().expect(
+                "probe reported host available, so all 6 D2dEffect Acrylic brushes must compile",
+            );
             assert_eq!(compiled, 6);
         }
         avail @ probe::HostAvailability::Unavailable { .. } => {
@@ -446,7 +415,11 @@ fn real_acrylic_effect_factory_succeeds_across_parallel_threads_and_same_thread_
     match real::probe_host() {
         probe::HostAvailability::Available { .. } => {
             // Same thread twice: second run reuses the thread's existing DispatcherQueue cleanly.
-            assert_eq!(real::compile_all_acrylic_brushes().expect("first same-thread Acrylic compile must succeed"), 6);
+            assert_eq!(
+                real::compile_all_acrylic_brushes()
+                    .expect("first same-thread Acrylic compile must succeed"),
+                6
+            );
             assert_eq!(
                 real::compile_all_acrylic_brushes()
                     .expect("second same-thread Acrylic compile must reuse DispatcherQueue"),
@@ -471,7 +444,10 @@ fn real_acrylic_effect_factory_succeeds_across_parallel_threads_and_same_thread_
             }
         }
         avail @ probe::HostAvailability::Unavailable { .. } => {
-            eprintln!("skipping parallel/repeat live Windows Acrylic COM test: {}", avail.summary());
+            eprintln!(
+                "skipping parallel/repeat live Windows Acrylic COM test: {}",
+                avail.summary()
+            );
             probe_tests::assert_production_falls_back_when_probe_unavailable(avail);
         }
     }
@@ -496,7 +472,10 @@ fn material_params_override_acrylic_recipe_and_saturation_matrix_is_exact() {
     }
 
     // Partial override keeps theme tint RGB while overriding tint_opacity, luminosity_opacity, and saturation.
-    let params = MaterialParams::new().tint_opacity(0.08).luminosity_opacity(0.65).saturation(1.8);
+    let params = MaterialParams::new()
+        .tint_opacity(0.08)
+        .luminosity_opacity(0.65)
+        .saturation(1.8);
     let dark_glass = AcrylicRecipe::resolve(SystemMaterial::Glass, true, params);
     let light_glass = AcrylicRecipe::resolve(SystemMaterial::Glass, false, params);
     assert_eq!(dark_glass.tint, [0x2C, 0x2C, 0x2C], "unset tint tracks dark theme");
@@ -554,10 +533,7 @@ fn material_params_override_acrylic_recipe_and_saturation_matrix_is_exact() {
         AcrylicRecipe::resolve(SystemMaterial::Glass, true, MaterialParams::new().saturation(0.0)),
         muted_blue,
     );
-    assert!(
-        chroma(boosted_out) > chroma(neutral_out) * 1.3,
-        "saturation boost must increase backdrop chroma: {neutral_out:?} -> {boosted_out:?}"
-    );
+    assert!(chroma(boosted_out) > chroma(neutral_out) * 1.3, "saturation boost must increase backdrop chroma: {neutral_out:?} -> {boosted_out:?}");
     assert!(chroma(mono_out) < 1e-4, "saturation 0.0 with neutral tint must be monochrome: {mono_out:?}");
 }
 
@@ -571,31 +547,18 @@ fn material_params_change_updates_visual_once_and_idle_stays_silent() {
         commits: usize,
     }
     impl WindowsMaterialSeam for RecordingSeam {
-        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> {
-            Ok(())
-        }
-        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> {
-            Ok(())
-        }
-        fn create_target(&mut self, _: isize) -> Result<(), String> {
-            Ok(())
-        }
+        fn set_handover_topmost(&mut self, _: isize, _: bool) -> Result<(), String> { Ok(()) }
+        fn set_host_backdrop_brush(&mut self, _: isize, _: bool) -> Result<(), String> { Ok(()) }
+        fn create_target(&mut self, _: isize) -> Result<(), String> { Ok(()) }
         fn destroy_target(&mut self) {}
-        fn create_visual(&mut self, _: usize) -> Result<(), String> {
-            Ok(())
-        }
+        fn create_visual(&mut self, _: usize) -> Result<(), String> { Ok(()) }
         fn update_visual(&mut self, _: usize, spec: VisualSpec) -> Result<(), String> {
             self.updates.push(spec);
             Ok(())
         }
-        fn hide_visual(&mut self, _: usize) -> Result<(), String> {
-            Ok(())
-        }
+        fn hide_visual(&mut self, _: usize) -> Result<(), String> { Ok(()) }
         fn remove_visual(&mut self, _: usize) {}
-        fn commit(&mut self) -> Result<(), String> {
-            self.commits += 1;
-            Ok(())
-        }
+        fn commit(&mut self) -> Result<(), String> { self.commits += 1; Ok(()) }
     }
 
     let mut ctrl = Controller::new(Mode::Synced, ClipKind::Rectangle, TintMode::Acrylic);
@@ -624,7 +587,10 @@ fn material_params_change_updates_visual_once_and_idle_stays_silent() {
     assert_eq!(seam.commits, 0);
 
     // Updating params updates the visual once and commits once.
-    let tuned_draw = MaterialDraw { params: base_draw.params.tint_opacity(0.18).saturation(2.2), ..base_draw };
+    let tuned_draw = MaterialDraw {
+        params: base_draw.params.tint_opacity(0.18).saturation(2.2),
+        ..base_draw
+    };
     assert!(ctrl.present(&[tuned_draw], true, &mut seam, || {}));
     assert_eq!(seam.updates.len(), 1);
     assert_eq!(seam.commits, 1);

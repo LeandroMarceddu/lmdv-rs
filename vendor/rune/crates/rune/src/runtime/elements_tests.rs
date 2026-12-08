@@ -26,9 +26,7 @@ fn elements_focus_key<S: 'static>(rt: &Runtime<S>) -> Option<String> {
 #[test]
 fn element_info_reports_description_separately_from_help() {
     let view = |_: &(), _: &mut Cx<()>| {
-        col()
-            .key("root")
-            .size(300.0, 200.0)
+        col().key("root").size(300.0, 200.0)
             .child(el().key("owned").size(40.0, 20.0).description(String::from("2 running · 1 paused")))
             .child(el().key("static").size(40.0, 20.0).description_static("Static explanation"))
             .child(el().key("empty").size(40.0, 20.0).description("").help("Tooltip text"))
@@ -64,9 +62,7 @@ fn element_info_reports_description_separately_from_help() {
 #[test]
 fn element_info_reports_border_color_only_when_bordered() {
     let view = |_: &(), _: &mut Cx<()>| {
-        col()
-            .key("root")
-            .size(300.0, 200.0)
+        col().key("root").size(300.0, 200.0)
             .child(el().key("plain").size(40.0, 20.0).fill(RED))
             .child(el().key("zero").size(40.0, 20.0).border(0.0, RED))
             .child(el().key("bordered").size(40.0, 20.0).border(2.0, RED))
@@ -105,35 +101,38 @@ fn tx_read_elements_runs_lazily_from_handlers_and_defers_nested_reads() {
         nest: bool,
     }
     let view = |_: &State, _: &mut Cx<State>| {
-        col()
-            .key("root")
-            .size(240.0, 160.0)
+        col().key("root").size(240.0, 160.0)
             .child(el().key("plain").size(80.0, 30.0))
-            .child(el().key("card").size(120.0, 40.0).border(1.5, ACCENT).on_press_tx(|s: &mut State, tx| {
-                let nest = s.nest;
-                tx.element_at::<State>(10.0, 10.0, |s, picked, _| {
-                    s.log.push(format!("pick:{}", picked.and_then(|p| p.key().map(str::to_owned)).unwrap_or_default()));
-                });
-                tx.read_elements::<State>(move |s, elements, tx| {
-                    s.log.push(format!("read1:{}", elements.len()));
-                    s.bordered =
-                        elements.iter().find(|e| e.key.as_deref() == Some("card")).and_then(|e| e.border_color);
-                    if nest {
-                        tx.read_elements::<State>(|s, elements, _| {
-                            s.nested_seen = elements.len();
-                            s.log.push("nested".into());
+            .child(
+                el().key("card").size(120.0, 40.0).border(1.5, ACCENT)
+                    .on_press_tx(|s: &mut State, tx| {
+                        let nest = s.nest;
+                        tx.element_at::<State>(10.0, 10.0, |s, picked, _| {
+                            s.log.push(format!("pick:{}", picked.and_then(|p| p.key().map(str::to_owned)).unwrap_or_default()));
                         });
-                    }
-                });
-                tx.read_elements::<State>(|s, elements, _| {
-                    s.log.push(format!("read2:{}", elements.len()));
-                });
-            }))
-            .child(el().key("pick-only").size(120.0, 40.0).on_press_tx(|_: &mut State, tx| {
-                tx.element_at::<State>(10.0, 10.0, |s, _, _| {
-                    s.log.push("pick-only".into());
-                });
-            }))
+                        tx.read_elements::<State>(move |s, elements, tx| {
+                            s.log.push(format!("read1:{}", elements.len()));
+                            s.bordered = elements.iter().find(|e| e.key.as_deref() == Some("card")).and_then(|e| e.border_color);
+                            if nest {
+                                tx.read_elements::<State>(|s, elements, _| {
+                                    s.nested_seen = elements.len();
+                                    s.log.push("nested".into());
+                                });
+                            }
+                        });
+                        tx.read_elements::<State>(|s, elements, _| {
+                            s.log.push(format!("read2:{}", elements.len()));
+                        });
+                    }),
+            )
+            .child(
+                el().key("pick-only").size(120.0, 40.0)
+                    .on_press_tx(|_: &mut State, tx| {
+                        tx.element_at::<State>(10.0, 10.0, |s, _, _| {
+                            s.log.push("pick-only".into());
+                        });
+                    }),
+            )
     };
 
     let mut rt = Runtime::new(State::default(), view, (240.0, 160.0), Env::new(true, 1.0));
@@ -182,7 +181,9 @@ fn tx_read_elements_works_from_poll_and_update() {
         poll_border: Option<Color>,
         update_count: Option<usize>,
     }
-    let view = |_: &State, _: &mut Cx<State>| el().key("box").size(80.0, 40.0).border(1.0, GREEN);
+    let view = |_: &State, _: &mut Cx<State>| {
+        el().key("box").size(80.0, 40.0).border(1.0, GREEN)
+    };
     let poll = |s: &mut State, _t: f64, tx: &mut Tx| -> bool {
         if std::mem::take(&mut s.want_poll_read) {
             tx.read_elements::<State>(|s, elements, _| {
@@ -219,10 +220,7 @@ fn presented_focus_key_matches_elements_across_navigation_exits_and_links() {
         cut_link: bool,
     }
     let view = |s: &State, _: &mut Cx<State>| {
-        let mut root = col()
-            .key("root")
-            .size(320.0, 260.0)
-            .gap(4.0)
+        let mut root = col().key("root").size(320.0, 260.0).gap(4.0)
             .child(el().key("btn-a").size(80.0, 24.0).focusable(true).role("button").label("A"))
             .child(el().key("btn-b").size(80.0, 24.0).focusable(true).role("button").label("B"))
             .child(el().size(80.0, 24.0).focusable(true).role("button").label("Unkeyed"))
@@ -235,26 +233,28 @@ fn presented_focus_key_matches_elements_across_navigation_exits_and_links() {
                         .on_link(|_: &mut State, _, _| {}),
                 ),
             )
-            .child(col().key("scroller").size(200.0, 60.0).scroll(ScrollSpec::default()).child(
-                col().key("vlist").w_full().growth(GrowthSpec::default()).virtual_rows(
-                    30,
-                    40.0,
-                    |_: &State, i| Cow::Owned(format!("row-{i}")),
-                    |s: &State, i| {
-                        if i == 0 {
-                            row().size(180.0, 32.0).child(
-                                text_input(&s.virt_edit, TextStyle::new(13.0, 400.0))
-                                    .key("virt-field")
-                                    .label("Virtual field")
-                                    .size(180.0, 32.0)
-                                    .on_edit(|s: &mut State| &mut s.virt_edit),
-                            )
-                        } else {
-                            el().size(180.0, 32.0)
-                        }
-                    },
+            .child(
+                col().key("scroller").size(200.0, 60.0).scroll(ScrollSpec::default()).child(
+                    col().key("vlist").w_full().growth(GrowthSpec::default()).virtual_rows(
+                        30,
+                        40.0,
+                        |_: &State, i| Cow::Owned(format!("row-{i}")),
+                        |s: &State, i| {
+                            if i == 0 {
+                                row().size(180.0, 32.0).child(
+                                    text_input(&s.virt_edit, TextStyle::new(13.0, 400.0))
+                                        .key("virt-field")
+                                        .label("Virtual field")
+                                        .size(180.0, 32.0)
+                                        .on_edit(|s: &mut State| &mut s.virt_edit),
+                                )
+                            } else {
+                                el().size(180.0, 32.0)
+                            }
+                        },
+                    ),
                 ),
-            ));
+            );
         if s.show_exiting {
             root = root.child(
                 el().key("leaving")
@@ -309,29 +309,18 @@ fn presented_focus_key_matches_elements_across_navigation_exits_and_links() {
     assert_agrees(&rt, Some("guide-link"), "Tab to inline link");
 
     // 5. Truncate the link away so it has no presented line box.
-    rt.update(|s, tx| {
-        s.cut_link = true;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.cut_link = true; tx.instant(); });
     rt.frame(0.0);
     assert_agrees(&rt, None, "focused inline link with no presented line box");
 
     // Restore link width.
-    rt.update(|s, tx| {
-        s.cut_link = false;
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.cut_link = false; tx.instant(); });
     rt.frame(0.0);
 
     // 6. Accessibility Focus action.
     let tree = rt.accessibility_tree();
     let (id, _) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("leaving")).expect("leaving a11y node");
-    assert!(rt.a11y_action(&ActionRequest {
-        action: Ak::Focus,
-        target_tree: TreeId::ROOT,
-        target_node: *id,
-        data: None
-    }));
+    assert!(rt.a11y_action(&ActionRequest { action: Ak::Focus, target_tree: TreeId::ROOT, target_node: *id, data: None }));
     rt.frame(0.0);
     assert_agrees(&rt, Some("leaving"), "a11y Focus on leaving");
 
@@ -341,11 +330,7 @@ fn presented_focus_key_matches_elements_across_navigation_exits_and_links() {
             let mut root = col().key("root").size(160.0, 80.0);
             if *show {
                 root = root.child(
-                    el().key("leaving")
-                        .size(80.0, 24.0)
-                        .focusable(true)
-                        .role("button")
-                        .label("Leaving")
+                    el().key("leaving").size(80.0, 24.0).focusable(true).role("button").label("Leaving")
                         .transition(Transition::opacity()),
                 );
             }
@@ -359,10 +344,7 @@ fn presented_focus_key_matches_elements_across_navigation_exits_and_links() {
         exit_rt.frame(0.0);
         assert_eq!(exit_rt.presented_focus_key(), Some("leaving"));
         let leaving_path = exit_rt.elements().into_iter().find(|e| e.key.as_deref() == Some("leaving")).unwrap().path;
-        exit_rt.update(|show, tx| {
-            *show = false;
-            tx.animated();
-        });
+        exit_rt.update(|show, tx| { *show = false; tx.animated(); });
         exit_rt.frame(1.0 / 60.0);
         // Even if focus points directly at the exiting path, presented_focus_key matches elements() and returns None.
         exit_rt.set_focus(Some(leaving_path), false);
@@ -396,49 +378,16 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
     }
     let view = |s: &State, _: &mut Cx<State>| {
         let style = TextStyle::new(13.0, 400.0);
-        let mut root = col()
-            .key("root")
-            .size(400.0, 400.0)
-            .gap(4.0)
+        let mut root = col().key("root").size(400.0, 400.0).gap(4.0)
             .child(el().key("plain").size(50.0, 20.0))
-            .child(
-                el().key("padded")
-                    .size(100.0, 40.0)
-                    .pl(8.0)
-                    .pt(4.0)
-                    .pr(12.0)
-                    .pb(6.0)
-                    .border(2.0, Color::WHITE)
-                    .border_layout(),
-            )
-            .child(
-                row()
-                    .key("overflow-box")
-                    .w(60.0)
-                    .child(text("A label that is much wider than its box").key("overflow").w(60.0).font(style)),
-            )
-            .child(
-                row()
-                    .key("trunc-cut-box")
-                    .w(60.0)
-                    .child(text("A label that is much wider than its box").key("trunc-cut").font(style).truncate()),
-            )
+            .child(el().key("padded").size(100.0, 40.0).pl(8.0).pt(4.0).pr(12.0).pb(6.0).border(2.0, Color::WHITE).border_layout())
+            .child(row().key("overflow-box").w(60.0).child(text("A label that is much wider than its box").key("overflow").w(60.0).font(style)))
+            .child(row().key("trunc-cut-box").w(60.0).child(text("A label that is much wider than its box").key("trunc-cut").font(style).truncate()))
             .child(row().key("trunc-fit-box").w(240.0).child(text("Short").key("trunc-fit").font(style).truncate()))
-            .child(
-                row()
-                    .key("fade-cut-box")
-                    .w(60.0)
-                    .child(text("A label that is much wider than its box").key("fade-cut").font(style).truncate_fade()),
-            )
+            .child(row().key("fade-cut-box").w(60.0).child(text("A label that is much wider than its box").key("fade-cut").font(style).truncate_fade()))
             .child(row().key("fade-fit-box").w(240.0).child(text("Short").key("fade-fit").font(style).truncate_fade()))
-            .child(
-                col()
-                    .w(80.0)
-                    .child(text("One two three four five six seven eight nine ten").key("wrapped").font(style).wrap()),
-            )
-            .child(col().w(80.0).child(
-                text("One two three four five six seven eight nine ten").key("clamped").font(style).wrap().max_lines(2),
-            ))
+            .child(col().w(80.0).child(text("One two three four five six seven eight nine ten").key("wrapped").font(style).wrap()))
+            .child(col().w(80.0).child(text("One two three four five six seven eight nine ten").key("clamped").font(style).wrap().max_lines(2)))
             .child(col().w(240.0).child(text("Short line").key("clamped-fit").font(style).wrap().max_lines(2)))
             .child(text("A").key("run-cell").font(style).advance_in(&s.run, 0))
             .child(text("secret-label").key("secure-text").font(style).secure().truncate())
@@ -451,10 +400,7 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
             .child(el().key("raised").size(80.0, 40.0).raise())
             .child(
                 col().dir(Direction::Rtl).child(
-                    el().key("rtl-pad")
-                        .size(100.0, 30.0)
-                        .pl(4.0)
-                        .pr(12.0)
+                    el().key("rtl-pad").size(100.0, 30.0).pl(4.0).pr(12.0)
                         .child(text("مرحبا بالعالم").key("rtl-text").font(style)),
                 ),
             )
@@ -472,10 +418,7 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
             );
         if s.show_wipe {
             root = root.child(
-                el().key("wipe-masked")
-                    .absolute(260.0, 10.0)
-                    .size(80.0, 40.0)
-                    .transition(Transition::reveal(Edge::Top)),
+                el().key("wipe-masked").absolute(260.0, 10.0).size(80.0, 40.0).transition(Transition::reveal(Edge::Top)),
             );
         }
         root
@@ -493,10 +436,7 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
         );
         rt.frame(0.0);
         // Trigger reveal transition on wipe-masked so p.mask is active mid-flight.
-        rt.update(|s, tx| {
-            s.show_wipe = true;
-            tx.animated();
-        });
+        rt.update(|s, tx| { s.show_wipe = true; tx.animated(); });
         rt.frame(1.0 / 60.0);
 
         let els = rt.elements();
@@ -515,11 +455,7 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
         // Untruncated overflowing text: text_size wider than box, truncate == false, text_cut == false.
         let overflow = info(&els, "overflow");
         let ov_sz = overflow.text_size.expect("overflow text_size");
-        assert!(
-            ov_sz[0] > 150.0 && ov_sz[0] > overflow.rect[2],
-            "scale={scale}: text_size {ov_sz:?} vs rect {:?}",
-            overflow.rect
-        );
+        assert!(ov_sz[0] > 150.0 && ov_sz[0] > overflow.rect[2], "scale={scale}: text_size {ov_sz:?} vs rect {:?}", overflow.rect);
         assert!(ov_sz[1] >= style.line_px() - 0.5, "scale={scale}: height {ov_sz:?}");
         assert!(!overflow.wrap && !overflow.truncate && !overflow.text_cut);
 
@@ -540,10 +476,7 @@ fn element_info_reports_laid_out_text_truncation_inset_clips_scroll_axes_and_rai
         // Wrapped and max_lines clamped text.
         let wrapped = info(&els, "wrapped");
         assert!(wrapped.wrap && !wrapped.truncate && !wrapped.text_cut);
-        assert!(
-            wrapped.text_size.unwrap()[1] > style.line_px() * 1.5,
-            "scale={scale}: wrapped text should span multiple lines"
-        );
+        assert!(wrapped.text_size.unwrap()[1] > style.line_px() * 1.5, "scale={scale}: wrapped text should span multiple lines");
         let clamped = info(&els, "clamped");
         assert!(clamped.wrap && clamped.truncate && clamped.text_cut);
         let clamped_fit = info(&els, "clamped-fit");
@@ -610,18 +543,13 @@ fn element_info_reports_composed_layer_opacity_separately_from_opacity() {
         if *dimmed {
             group = group.layer_opacity(0.65);
         }
-        col()
-            .key("root")
-            .size(300.0, 240.0)
+        col().key("root").size(300.0, 240.0)
             .child(el().key("plain").size(40.0, 20.0))
             .child(
                 group
                     .child(text("Hi").key("label"))
                     .child(
-                        col()
-                            .key("nested")
-                            .size(80.0, 20.0)
-                            .layer_opacity(0.5)
+                        col().key("nested").size(80.0, 20.0).layer_opacity(0.5)
                             .child(el().key("grandchild").size(20.0, 10.0)),
                     )
                     .child(
@@ -680,18 +608,18 @@ fn element_info_reports_backdrop_blur_without_inheriting_and_respects_reduced_tr
         if *frosted {
             bar = bar.backdrop_blur(24.0);
         }
-        col()
-            .key("root")
-            .size(300.0, 240.0)
+        col().key("root").size(300.0, 240.0)
             .child(el().key("plain").size(40.0, 20.0))
             .child(
-                bar.child(el().key("child").size(40.0, 20.0)).child(
-                    text("Go docs mark")
-                        .key("para")
-                        .backdrop_blur(10.0)
-                        .link(Link::new(3..7, "docs"))
-                        .text_highlight(TextHighlight::new(8..12, HL_YELLOW).key("mk")),
-                ),
+                bar
+                    .child(el().key("child").size(40.0, 20.0))
+                    .child(
+                        text("Go docs mark")
+                            .key("para")
+                            .backdrop_blur(10.0)
+                            .link(Link::new(3..7, "docs"))
+                            .text_highlight(TextHighlight::new(8..12, HL_YELLOW).key("mk")),
+                    ),
             )
             .child(el().key("both").size(40.0, 20.0).blur(6.0).backdrop_blur(12.0))
     };
@@ -736,52 +664,30 @@ fn element_info_reports_backdrop_blur_without_inheriting_and_respects_reduced_tr
 #[test]
 fn presented_pose_includes_active_stuck_shadows_at_current_fade() {
     use crate::Shadow;
-    const BASE: Shadow = Shadow {
-        x: 0.0,
-        y: 1.0,
-        blur: 2.0,
-        spread: 0.0,
-        color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.2 },
-        inset: false,
-    };
-    const DROP: Shadow = Shadow {
-        x: 0.0,
-        y: 4.0,
-        blur: 12.0,
-        spread: 0.0,
-        color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.4 },
-        inset: false,
-    };
-    const HAIRLINE: Shadow =
-        Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.2 }, inset: true };
-    const FOOTER_SH: Shadow = Shadow {
-        x: 0.0,
-        y: -3.0,
-        blur: 8.0,
-        spread: 0.0,
-        color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.5 },
-        inset: false,
-    };
+    const BASE: Shadow = Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.2 }, inset: false };
+    const DROP: Shadow = Shadow { x: 0.0, y: 4.0, blur: 12.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.4 }, inset: false };
+    const HAIRLINE: Shadow = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.2 }, inset: true };
+    const FOOTER_SH: Shadow = Shadow { x: 0.0, y: -3.0, blur: 8.0, spread: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.5 }, inset: false };
     let view = |_: &(), _: &mut Cx<()>| {
-        let bar =
-            row().key("bar").w_full().h(54.0).fill(Color::WHITE).backdrop_blur(24.0).sticky_top(0.0).stuck_shadow(DROP);
-        let combo = row()
-            .key("combo")
-            .w_full()
-            .h(30.0)
-            .fill(Color::WHITE)
+        let bar = row().key("bar").w_full().h(54.0).fill(Color::WHITE)
+            .backdrop_blur(24.0)
+            .sticky_top(0.0)
+            .stuck_shadow(DROP);
+        let combo = row().key("combo").w_full().h(30.0).fill(Color::WHITE)
             .box_shadow(BASE)
             .sticky_top(0.0)
             .stuck_shadow(DROP)
             .stuck_shadow(HAIRLINE);
-        let footer = row().key("footer").w_full().h(24.0).fill(Color::WHITE).sticky_bottom(0.0).stuck_shadow(FOOTER_SH);
-        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec::default()).child(
-            col()
-                .w_full()
-                .child(col().w_full().child(bar).child(el().key("body").w_full().h(400.0).fill(BLUE)))
-                .child(col().w_full().child(combo).child(el().w_full().h(400.0)))
-                .child(footer),
-        )
+        let footer = row().key("footer").w_full().h(24.0).fill(Color::WHITE)
+            .sticky_bottom(0.0)
+            .stuck_shadow(FOOTER_SH);
+        col().key("scroll").size(300.0, 200.0).scroll(ScrollSpec::default())
+            .child(
+                col().w_full()
+                    .child(col().w_full().child(bar).child(el().key("body").w_full().h(400.0).fill(BLUE)))
+                    .child(col().w_full().child(combo).child(el().w_full().h(400.0)))
+                    .child(footer),
+            )
     };
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::new(false, 1.0));
     rt.frame(0.0);
@@ -810,17 +716,11 @@ fn presented_pose_includes_active_stuck_shadows_at_current_fade() {
     assert_eq!(half_pose.shadows().len(), 1);
     assert_eq!(half_pose.shadows()[0].y, DROP.y);
     assert_eq!(half_pose.shadows()[0].blur, DROP.blur);
-    assert!(
-        (half_pose.shadows()[0].color.a - DROP.color.a * 0.5).abs() < 1e-4,
-        "half fade: {:?}",
-        half_pose.shadows()[0]
-    );
+    assert!((half_pose.shadows()[0].color.a - DROP.color.a * 0.5).abs() < 1e-4, "half fade: {:?}", half_pose.shadows()[0]);
 
     // Past the ramp (stuck == 60pt): stuck shadow is at full alpha.
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 60.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     let els = rt.elements();
     assert!((info(&els, "bar").stuck - 60.0).abs() < 1e-3);
     assert_eq!(info(&els, "bar").backdrop_blur, 24.0);
@@ -833,4 +733,39 @@ fn presented_pose_includes_active_stuck_shadows_at_current_fade() {
     rt.frame(1.0 / 120.0);
     let combo_pose = rt.presented_pose("combo").unwrap();
     assert_eq!(combo_pose.shadows(), &[BASE, DROP, HAIRLINE]);
+}
+#[test]
+fn element_info_reports_busy_and_clears_when_false() {
+    let view = |busy: &bool, _: &mut Cx<bool>| {
+        col().key("root").size(300.0, 200.0)
+            .child(el().key("plain").size(40.0, 20.0))
+            .child(el().key("explicit-false").size(40.0, 20.0).busy(false))
+            .child(el().key("loading").role("list").label("Items").size(40.0, 20.0).busy(*busy))
+            .child(
+                text("Click docs or mark")
+                    .key("busy-text")
+                    .busy(*busy)
+                    .link(Link::new(6..10, "docs"))
+                    .text_highlight(TextHighlight::new(14..18, HL_YELLOW).key("mk")),
+            )
+    };
+
+    let mut rt = Runtime::new(true, view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let els = rt.elements();
+
+    assert!(!info(&els, "plain").busy);
+    assert!(!info(&els, "explicit-false").busy);
+    assert!(info(&els, "loading").busy);
+    assert!(info(&els, "busy-text").busy);
+    assert!(!info(&els, "docs").busy, "inline link must not inherit parent busy");
+    assert!(!info(&els, "mk").busy, "inline mark must not inherit parent busy");
+    assert!(!ElementInfo::stub("stub").busy);
+    assert!(!ElementInfo::default().busy);
+
+    rt.update(|busy, _| *busy = false);
+    rt.frame(1.0 / 60.0);
+    let els = rt.elements();
+    assert!(!info(&els, "loading").busy);
+    assert!(!info(&els, "busy-text").busy);
 }

@@ -291,13 +291,7 @@ impl Old {
                 if !self.opened() {
                     self.open(Ok(old_meta()));
                 }
-                if current
-                    && !self.overtaken()
-                    && done != Done::Facts
-                    && surface
-                    && self.player.is_none()
-                    && self.poster == OldPoster::Due
-                {
+                if current && !self.overtaken() && done != Done::Facts && surface && self.player.is_none() && self.poster == OldPoster::Due {
                     let id = self.next_frame_id();
                     if done == Done::FrameFails {
                         self.fail("poster push failed".into());
@@ -361,14 +355,7 @@ impl Old {
         if self.time > 0.0 && self.seek.is_none() {
             self.seek = Some(self.time);
         }
-        self.player = Some(OldPlayer {
-            rate: 0.0,
-            muted: false,
-            ready: false,
-            created: now,
-            settle: OldSettle::Still,
-            shown: None,
-        });
+        self.player = Some(OldPlayer { rate: 0.0, muted: false, ready: false, created: now, settle: OldSettle::Still, shown: None });
         // A video player fences the poster requests before it.
         if !self.audio {
             self.fence += 1;
@@ -388,8 +375,7 @@ impl Old {
             && let Some(t) = self.seek.take()
         {
             self.log.push(Cmd::Seek(t));
-            let same_frame = !self.playing
-                && self.meta.zip(p.shown).is_some_and(|(m, shown)| m.frame_index(shown) == m.frame_index(t));
+            let same_frame = !self.playing && self.meta.zip(p.shown).is_some_and(|(m, shown)| m.frame_index(shown) == m.frame_index(t));
             p.settle.seek(t, same_frame, now);
         }
         if p.ready {

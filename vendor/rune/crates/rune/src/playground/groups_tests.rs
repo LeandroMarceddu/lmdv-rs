@@ -11,11 +11,7 @@ fn a_click_on_a_header_folds_its_group_and_another_unfolds_it() {
     tap(&mut rt, "playground-group-2");
     assert!(!shown(&rt, 2) && !shown(&rt, 5), "Motion's stories are hidden");
     assert!(shown(&rt, 3), "other groups aren't");
-    assert_eq!(
-        (header(&rt), selected(&rt)),
-        (Some("Motion"), 0),
-        "the header is the selection; the stage keeps its story"
-    );
+    assert_eq!((header(&rt), selected(&rt)), (Some("Motion"), 0), "the header is the selection; the stage keeps its story");
     tap(&mut rt, "playground-group-2");
     assert!(shown(&rt, 2) && shown(&rt, 5));
 }
@@ -58,7 +54,7 @@ fn folding_the_open_storys_group_selects_its_header_and_stays_folded_after_close
 fn choosing_a_story_by_name_unfolds_its_group() {
     let mut rt = runtime(Some(Some("big".into())));
     tap(&mut rt, "playground-group-2");
-    rt.update(|_, tx| tx.playground.push(Request::Open(Some("Fade".into()))));
+    rt.update(|_, tx| tx.cold_mut().playground.push(Request::Open(Some("Fade".into()))));
     rt.frame(DT);
     assert!(shown(&rt, 5));
     assert_eq!((header(&rt), selected(&rt)), (None, 5));

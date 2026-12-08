@@ -95,8 +95,7 @@ pub fn pointer_at(t: f64, start: [f32; 2], path: &[(f64, f32, f32)], taps: &[f64
     let ky: Vec<(f64, f32, Spring)> = path.iter().map(|&(tk, _, y)| (tk, y, s)).collect();
     let x = track(t, start[0], &kx);
     let y = track(t, start[1], &ky);
-    let k: Vec<(f64, f32, Spring)> =
-        taps.iter().flat_map(|&tp| [(tp, 1.0, sp(0.12, 0.0)), (tp + 0.14, 0.0, sp(0.3, 0.4))]).collect();
+    let k: Vec<(f64, f32, Spring)> = taps.iter().flat_map(|&tp| [(tp, 1.0, sp(0.12, 0.0)), (tp + 0.14, 0.0, sp(0.3, 0.4))]).collect();
     pointer(x, y, track(t, 0.0, &k))
 }
 
@@ -106,7 +105,11 @@ pub fn pressed(t: f64, tp: f64) -> f32 {
 }
 
 pub fn avatar(letter: &str, color: u32, size: f32) -> El {
-    el().size(size, size).radius(size / 2.0).fill(c(color)).center().child(t(letter, size * 0.42, 600.0, 0x0b0b0d))
+    el().size(size, size)
+        .radius(size / 2.0)
+        .fill(c(color))
+        .center()
+        .child(t(letter, size * 0.42, 600.0, 0x0b0b0d))
 }
 
 pub fn dot(color: u32, size: f32) -> El {

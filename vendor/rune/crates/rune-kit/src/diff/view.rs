@@ -7,23 +7,29 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{Color, Cursor, Drag, El, GrowthSpec, Icon, Phase, ScrollSpec, Tx, col, icon, memo, rich, row, text};
+use rune::{Drag, El, GrowthSpec, Icon, ScrollSpec, TextHighlight, Tx, col, memo, row};
 
 use super::model::{LineKind, Side};
-use super::state::{Annotation, DiffMode, DiffState, Expand, HEADER_H, LineRange, LineRef, Row};
-use crate::{Kit, ScrollBar, ScrollBarStyle};
+use super::state::{Annotation, DiffMode, DiffState, Expand, LineRange, LineRef, Row};
+use crate::{FindHighlightColors, Kit, ScrollBar, ScrollBarStyle};
 
+mod actions;
 mod chrome;
 mod labels;
 mod line_info;
 mod look;
+mod marks;
+mod rows;
 mod spans;
 
 pub use labels::DiffLabel;
 pub use line_info::FoldRow;
+pub use look::DiffLook;
+pub use marks::Mark;
+pub(crate) use spans::expand_tabs;
 
+use actions::*;
 use look::Look;
-use spans::{layer, tabbed};
 
 static PLUS: Icon = Icon {
     name: "kit-diff-plus",
@@ -45,20 +51,14 @@ type SelectFn<S> = Rc<dyn Fn(&mut S, Option<LineRange>, &mut Tx)>;
 type CommentFn<S> = Rc<dyn Fn(&mut S, LineRange, &mut Tx)>;
 type CommentFilterFn = Rc<dyn Fn(usize, LineRef) -> bool>;
 type VisibleFileFn<S> = Rc<dyn Fn(&mut S, usize)>;
-
-#[derive(Clone, Copy)]
-struct GutterDrag {
-    file: usize,
-    at: LineRef,
-    side: Side,
-    unified: bool,
-    row_at: u32,
-}
+type FileToggleFn<S> = Rc<dyn Fn(&mut S, usize, bool, &mut Tx)>;
 
 trait DiffBind {
     fn has_comment(&self) -> bool;
     fn can_comment(&self, f: usize, at: LineRef) -> bool;
     fn has_annotation(&self) -> bool;
+    fn has_highlights(&self) -> bool;
+    fn line_highlights(&self, s: &dyn Any, f: usize, at: LineRef, colors: Option<&FindHighlightColors>) -> Vec<TextHighlight>;
     fn file_header(&self, s: &dyn Any, f: usize, collapsed: bool) -> Option<El>;
     fn header_action(&self, s: &dyn Any, f: usize) -> Option<El>;
     fn annotation(&self, s: &dyn Any, a: &Annotation) -> Option<El>;
@@ -81,17 +81,21 @@ struct DiffHandlers<S> {
     on_comment: Option<CommentFn<S>>,
     comment_filter: Option<CommentFilterFn>,
     on_visible_file: Option<VisibleFileFn<S>>,
+    on_file_toggle: Option<FileToggleFn<S>>,
+    marks: Option<marks::MarksFn<S>>,
+    text_highlights: Option<marks::HighlightsFn<S>>,
 }
 
 impl<S: 'static> DiffBind for DiffHandlers<S> {
-    fn has_comment(&self) -> bool {
-        self.on_comment.is_some()
-    }
+    fn has_comment(&self) -> bool { self.on_comment.is_some() }
     fn can_comment(&self, f: usize, at: LineRef) -> bool {
         self.on_comment.is_some() && self.comment_filter.as_ref().is_none_or(|allow| allow(f, at))
     }
-    fn has_annotation(&self) -> bool {
-        self.annotation.is_some()
+    fn has_annotation(&self) -> bool { self.annotation.is_some() }
+    fn has_highlights(&self) -> bool { self.marks.is_some() || self.text_highlights.is_some() }
+    fn line_highlights(&self, s: &dyn Any, f: usize, at: LineRef, colors: Option<&FindHighlightColors>) -> Vec<TextHighlight> {
+        let s = s.downcast_ref::<S>().expect("diff view state type mismatch");
+        marks::collect_line_highlights(s, f, at, self.marks.as_ref(), self.text_highlights.as_ref(), colors)
     }
 
     fn file_header(&self, s: &dyn Any, f: usize, collapsed: bool) -> Option<El> {
@@ -110,8 +114,7 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
     }
 
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El {
-        let (get, row_get, vis_mut, on_file) =
-            (self.get.clone(), self.get.clone(), self.get_mut.clone(), self.on_visible_file.clone());
+        let (get, row_get, vis_mut, on_file) = (self.get.clone(), self.get.clone(), self.get_mut.clone(), self.on_visible_file.clone());
         list.virtual_rows(count, view.look.line_h(), keys(get), move |s: &S, i| view.row(s, row_get(s), i))
             .on_visible_rows(move |s: &mut S, rows| {
                 let (reported, sticky_changed) = vis_mut(s).set_visible_rows(rows);
@@ -150,9 +153,7 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
     fn bind_code_hover(&self, el: El, side: Side, cell: String) -> El {
         let get = self.get_mut.clone();
         el.on_hover_change(move |s: &mut S, inside, tx: &mut Tx| {
-            if !get(s).hover_text(side, &cell, inside) {
-                tx.live_only();
-            }
+            if !get(s).hover_text(side, &cell, inside) { tx.live_only(); }
         })
     }
 
@@ -170,11 +171,19 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
     }
 
     fn bind_toggle_file(&self, el: El, f: usize, sticky: bool) -> El {
-        let get = self.get_mut.clone();
-        el.on_press_tx(move |s: &mut S, tx| toggle_file(get(s), f, sticky, tx))
+        let (get, on_toggle) = (self.get_mut.clone(), self.on_file_toggle.clone());
+        el.on_press_tx(move |s: &mut S, tx| {
+            if let Some(expanded) = toggle_file(get(s), f, sticky, tx)
+                && let Some(cb) = &on_toggle
+            {
+                cb(s, f, expanded, tx);
+            }
+        })
     }
 }
 
+// `Copy` per-view builder value; boxing would heap-allocate on every view build.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Default)]
 enum DiffScrollBar {
     #[default]
@@ -208,6 +217,8 @@ enum DiffScrollBar {
 pub struct DiffView<S> {
     key: String,
     fold_row: FoldRow,
+    header_height: Option<f32>,
+    trailing_space_on_double_click: bool,
     look: look::LookSpec,
     labels: Option<labels::LabelsFn>,
     scroll_bar: DiffScrollBar,
@@ -215,13 +226,12 @@ pub struct DiffView<S> {
 }
 
 impl<S: 'static> DiffView<S> {
-    pub fn new(
-        get: impl Fn(&S) -> &DiffState + 'static,
-        get_mut: impl Fn(&mut S) -> &mut DiffState + 'static,
-    ) -> DiffView<S> {
+    pub fn new(get: impl Fn(&S) -> &DiffState + 'static, get_mut: impl Fn(&mut S) -> &mut DiffState + 'static) -> DiffView<S> {
         DiffView {
             key: "diff".into(),
             fold_row: FoldRow::default(),
+            header_height: None,
+            trailing_space_on_double_click: false,
             look: look::LookSpec::default(),
             labels: None,
             scroll_bar: DiffScrollBar::None,
@@ -235,20 +245,27 @@ impl<S: 'static> DiffView<S> {
                 on_comment: None,
                 comment_filter: None,
                 on_visible_file: None,
+                on_file_toggle: None,
+                marks: None,
+                text_highlights: None,
             },
         }
     }
 
     /// The view's element key (`"diff"` by default); give each diff in a window its own.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
+    pub fn key(mut self, key: impl Into<String>) -> Self { self.key = key.into(); self }
 
     /// How folded unchanged lines draw: [`FoldRow::Summary`] by default, or Pierre's
     /// [`FoldRow::LineInfo`] as OpenCode Desktop's review has them.
-    pub fn fold_row(mut self, fold_row: FoldRow) -> Self {
-        self.fold_row = fold_row;
+    pub fn fold_row(mut self, fold_row: FoldRow) -> Self { self.fold_row = fold_row; self }
+
+    /// Whether double-clicking a word in a code line on Windows also selects immediately following
+    /// spaces and tabs
+    /// ([`El::trailing_space_on_double_click`](rune::El::trailing_space_on_double_click)).
+    /// Defaults to `false` so code words select without trailing whitespace; pass `true` to
+    /// restore Windows' prose default. Comment annotations are unaffected.
+    pub fn trailing_space_on_double_click(mut self, on: bool) -> Self {
+        self.trailing_space_on_double_click = on;
         self
     }
 
@@ -280,18 +297,19 @@ impl<S: 'static> DiffView<S> {
 
     /// Build each [`Annotation`] under its line. Rows holding annotations are built every
     /// commit, so a widget can read app state (a composer's text) freely.
-    pub fn annotation(mut self, f: impl Fn(&S, &Annotation) -> El + 'static) -> Self {
-        self.handlers.annotation = Some(Rc::new(f));
-        self
-    }
+    pub fn annotation(mut self, f: impl Fn(&S, &Annotation) -> El + 'static) -> Self { self.handlers.annotation = Some(Rc::new(f)); self }
 
-    /// Replace the inner built-in file header for each file (called with the app state, the
+    /// Replace the built-in file header for each file (called with the app state, the
     /// file's index in [`DiffState::files`], and whether it is currently collapsed).
     ///
-    /// `DiffView` keeps the 44-point header row, its heading accessible label, horizontal
-    /// left-pinning in unwrapped mode, and the sticky top header overlay. Collapse files from
-    /// the custom header via [`DiffState::set_collapsed`]. When set, [`Self::header_actions`]
-    /// is ignored.
+    /// The built-in header background fill and top/bottom 1-point rules are omitted so the app
+    /// owns the band's chrome (give the custom header an opaque fill so scrolled code does not
+    /// show through behind the sticky overlay). The band defaults to 44 points (scaled by
+    /// `Kit::text_scale`); call [`Self::header_height`] to match a custom header's height or
+    /// `0.0` to hide file headers altogether. `DiffView` keeps the heading accessible label,
+    /// horizontal left-pinning in unwrapped mode, and the sticky top header overlay while the
+    /// height is positive. Collapse files from the custom header via
+    /// [`DiffState::set_collapsed`]. When set, [`Self::header_actions`] is ignored.
     ///
     /// ```
     /// # use rune::{row, text};
@@ -316,23 +334,14 @@ impl<S: 'static> DiffView<S> {
     }
 
     /// Extra controls at the end of each file's header (a "viewed" toggle, a menu), by file.
-    pub fn header_actions(mut self, f: impl Fn(&S, usize) -> El + 'static) -> Self {
-        self.handlers.header = Some(Rc::new(f));
-        self
-    }
+    pub fn header_actions(mut self, f: impl Fn(&S, usize) -> El + 'static) -> Self { self.handlers.header = Some(Rc::new(f)); self }
 
     /// Called when a click, shift-click or drag on the line numbers ends, with the selection.
-    pub fn on_select(mut self, f: impl Fn(&mut S, Option<LineRange>, &mut Tx) + 'static) -> Self {
-        self.handlers.on_select = Some(Rc::new(f));
-        self
-    }
+    pub fn on_select(mut self, f: impl Fn(&mut S, Option<LineRange>, &mut Tx) + 'static) -> Self { self.handlers.on_select = Some(Rc::new(f)); self }
 
     /// Show a "+" by the line numbers of the hovered line, and call `f` with the lines it
     /// stands for when pressed: the selection when the line is in it, else that line.
-    pub fn on_comment(mut self, f: impl Fn(&mut S, LineRange, &mut Tx) + 'static) -> Self {
-        self.handlers.on_comment = Some(Rc::new(f));
-        self
-    }
+    pub fn on_comment(mut self, f: impl Fn(&mut S, LineRange, &mut Tx) + 'static) -> Self { self.handlers.on_comment = Some(Rc::new(f)); self }
 
     /// Restrict which lines show the "+" comment button (when [`Self::on_comment`] is set) and
     /// can invoke it. `file` is the index in [`DiffState::files`] and `at` is the candidate
@@ -362,15 +371,42 @@ impl<S: 'static> DiffView<S> {
 
     /// Called when the file at the top of the view changes as it scrolls, to follow it in a
     /// file tree.
-    pub fn on_visible_file(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.handlers.on_visible_file = Some(Rc::new(f));
+    pub fn on_visible_file(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self { self.handlers.on_visible_file = Some(Rc::new(f)); self }
+
+    /// Called when the user expands (`expanded == true`) or collapses (`expanded == false`) a
+    /// file through the built-in file header or sticky header toggle button (pointer, keyboard,
+    /// or assistive `Click` / `Expand` / `Collapse` action), after [`DiffState`] has updated and
+    /// any sticky-header scroll-to-file has been queued.
+    ///
+    /// Does not fire on programmatic [`DiffState::set_collapsed`] or
+    /// [`DiffState::scroll_to_line`] calls, and is unused when [`Self::file_header`] replaces
+    /// the built-in header.
+    ///
+    /// ```
+    /// # use rune_kit::{Kit, diff::{DiffState, DiffView}};
+    /// # struct App { diff: DiffState }
+    /// # impl App { fn load_patch(&mut self, _: usize) {} }
+    /// # let s = &App { diff: DiffState::default() };
+    /// # let k = Kit::neutral(true);
+    /// # let _ =
+    /// DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff)
+    ///     .on_file_toggle(|s: &mut App, file, expanded, _| {
+    ///         if expanded {
+    ///             s.load_patch(file);
+    ///         }
+    ///     })
+    ///     .build(s, &k)
+    /// # ;
+    /// ```
+    pub fn on_file_toggle(mut self, f: impl Fn(&mut S, usize, bool, &mut Tx) + 'static) -> Self {
+        self.handlers.on_file_toggle = Some(Rc::new(f));
         self
     }
 
     /// Draws kit scroll bars on the diff's viewport using [`ScrollBarStyle::from_kit`] when `on`
-    /// is true, following [`rune::system_scroll_bars`]. In unwrapped unified mode, both vertical
-    /// and horizontal bars are attached; when lines wrap (or in [`DiffMode::Split`]), only a
-    /// vertical bar is attached. Off by default.
+    /// is true, following [`rune::system_scroll_bars`]. When lines are unwrapped (unified or
+    /// split), both vertical and horizontal bars are attached; when lines wrap, only a vertical
+    /// bar is attached. Off by default.
     ///
     /// ```
     /// # use rune_kit::{Kit, diff::{DiffState, DiffView}};
@@ -389,9 +425,9 @@ impl<S: 'static> DiffView<S> {
     }
 
     /// Draws scroll bars on the diff's viewport in `style`, following
-    /// [`rune::system_scroll_bars`]. In unwrapped unified mode, the vertical bar uses `style`
-    /// and the horizontal bar uses `style.horizontal()`; when lines wrap (or in
-    /// [`DiffMode::Split`]), only the vertical bar is attached.
+    /// [`rune::system_scroll_bars`]. When lines are unwrapped (unified or split), the vertical
+    /// bar uses `style` and the horizontal bar uses `style.horizontal()`; when lines wrap, only
+    /// the vertical bar is attached.
     ///
     /// ```
     /// # use rune_kit::{Kit, ScrollBarStyle, diff::{DiffState, DiffView}};
@@ -417,12 +453,16 @@ impl<S: 'static> DiffView<S> {
             DiffScrollBar::Kit => Some(ScrollBarStyle::from_kit(k)),
             DiffScrollBar::Styled(style) => Some(style),
         };
+        let find_colors = self.handlers.marks.is_some().then(|| FindHighlightColors::from_kit(k));
         let view = Rc::new(View {
             look: Look::new(k, self.look),
             fold_row: self.fold_row,
+            header_height: self.header_height,
+            trailing_space_on_double_click: self.trailing_space_on_double_click,
             labels: self.labels,
             labels_version,
             scroll_bar,
+            find_colors,
             bind: Box::new(self.handlers),
         });
         view.build_root(st, self.key, s)
@@ -455,18 +495,26 @@ impl Cell<'_> {
             _ => (Side::New, 1),
         }
     }
+
 }
 
 struct View {
     look: Look,
     fold_row: FoldRow,
+    header_height: Option<f32>,
+    trailing_space_on_double_click: bool,
     labels: Option<labels::LabelsFn>,
     labels_version: u64,
     scroll_bar: Option<ScrollBarStyle>,
+    find_colors: Option<FindHighlightColors>,
     bind: Box<dyn DiffBind>,
 }
 
 impl View {
+    pub(super) fn header_h(&self) -> f32 {
+        self.header_height.unwrap_or_else(|| self.look.header_h())
+    }
+
     pub(super) fn label(&self, label: DiffLabel<'_>) -> String {
         labels::resolve(self.labels.as_ref(), label)
     }
@@ -495,54 +543,84 @@ impl View {
 
     fn build_root(self: &Rc<Self>, st: &DiffState, key: String, s: &dyn Any) -> El {
         let wrap = st.wraps();
-        let scroll_path = if self.scroll_bar.is_some() {
-            format!("{key}/scroll-scroll-area/scroll")
-        } else {
-            format!("{key}/scroll")
-        };
+        let split_unwrapped = !wrap && st.mode() == DiffMode::Split;
+        let scroll_path = if self.scroll_bar.is_some() { format!("{key}/scroll-scroll-area/scroll") } else { format!("{key}/scroll") };
         if !wrap && let Some(r) = rune::memo::layout(&scroll_path) {
             st.set_viewport(r);
         }
         st.set_line_height(self.look.line_h());
+        st.set_header_height(self.header_height);
+        st.set_text_scale(self.look.scale);
+        st.set_view_scope(&key, &scroll_path);
         let count = st.rows.len();
-        let mut list = col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
-            .selection_group(true)
-            .role("list")
-            .label(self.label(DiffLabel::List));
+        let mut list = col().key("rows").w_full().growth(GrowthSpec::default()).selection_group(true).role("list").label(self.label(DiffLabel::List));
         if !wrap {
             list = list.min_w(self.content_width(st).max(st.view_width()));
         }
         let list = self.bind.bind_list(list, count, self.clone()).virtual_rows_version(st.keys_rev);
         let scroll = col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
-        let scroll = if wrap { scroll } else { scroll.scroll_xy() };
+        let scroll = if wrap {
+            scroll
+        } else if split_unwrapped {
+            let sx = st.split_scroll_x().clone();
+            scroll.scroll_xy().on_scroll_offset(move |at| {
+                sx.set([-at.offset[0], 0.0]);
+            })
+        } else {
+            scroll.scroll_xy()
+        };
         let scroll = scroll.child(list);
         let scroll = match self.scroll_bar {
             None => scroll,
             Some(style) => {
-                // Keep the vertical track below the 44 pt sticky file header unless the caller
+                // Keep the vertical track below the sticky file header unless the caller
                 // set a custom top offset, so the sticky overlay never covers the top of the thumb.
-                let v =
-                    if style.top_offset() == 0.0 { style.track_offset(HEADER_H, style.end_offset()) } else { style };
+                let v = if style.top_offset() == 0.0 { style.track_offset(self.header_h(), style.end_offset()) } else { style };
                 if wrap { scroll.scroll_bar_styled(v) } else { scroll.scroll_bars_xy_styled(v, style.horizontal()) }
             }
         };
         // Code reads left to right in any window: gutters at the left, old before new.
-        let mut root =
-            col().key(key).dir(rune::Direction::Ltr).w_full().grow(1.0).min_h(0.0).fill(self.look.bg).child(scroll);
+        let mut root = col().key(key).dir(rune::Direction::Ltr).w_full().grow(1.0).min_h(0.0).fill(self.look.bg).child(scroll);
         if let Some(f) = st.sticky() {
             root = root.child(self.file_header(s, st, f, true).key("sticky").absolute(0.0, 0.0).w_full());
         }
         root
     }
 
-    /// How wide unwrapped (unified) content is, so the list doesn't change width as rows are built.
+    /// How wide unwrapped content is, so the list doesn't change width as rows are built.
+    /// Uses measured rendered line widths (cached per `(font, font_epoch)`) so the trailing end
+    /// of every line is reachable regardless of platform monospace metrics, wide scripts, tabs,
+    /// or custom `code_font` settings.
+    /// In split mode, both panes stay inside the viewport while the list grows by the widest
+    /// pane's horizontal overflow so `scroll_xy` drives synchronized horizontal scrolling.
     fn content_width(&self, st: &DiffState) -> f32 {
         let l = &self.look;
-        let digits = (0..st.files().len()).map(|f| st.digits(f)).max().unwrap_or(3);
-        BAR + 2.0 * l.number_w(digits) + st.columns() as f32 * l.adv + CODE_PAD.0 + CODE_PAD.1
+        if st.mode() == DiffMode::Split {
+            let w = st.view_width();
+            let half_w = ((w - 1.0) / 2.0).max(0.0);
+            let overflow = (0..st.files().len())
+                .map(|f| {
+                    let line_w = st.file_code_width(f, l.font);
+                    if line_w <= 0.0 {
+                        return 0.0;
+                    }
+                    let code_w = line_w + CODE_PAD.0 + CODE_PAD.1;
+                    let col_w = if st.single_column(f).is_some() { w } else { half_w };
+                    let avail = (col_w - self.gutter_w(st, f)).max(0.0);
+                    (code_w - avail).max(0.0)
+                })
+                .fold(0.0f32, f32::max);
+            return w + overflow;
+        }
+        (0..st.files().len())
+            .map(|f| {
+                let line_w = st.file_code_width(f, l.font);
+                if line_w <= 0.0 {
+                    return 0.0;
+                }
+                BAR + 2.0 * l.number_w(st.digits(f)) + line_w + CODE_PAD.0 + CODE_PAD.1
+            })
+            .fold(0.0f32, f32::max)
     }
 
     /// The most a full-width part of a row (a header, an annotation) spans: the viewport, not
@@ -557,42 +635,38 @@ impl View {
         let key = st.keys[i].as_str();
         match r {
             Row::File(f) => self.file_header(s, st, f as usize, false),
-            Row::Note(f) => {
-                memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.labels_version), || {
-                    self.note(st, f as usize)
-                })
-            }
-            Row::Gap { f, gap } => memo(
-                key,
-                (self.look.version, st.rev, st.view_width().to_bits(), self.fold_row, self.labels_version),
-                || match self.fold_row {
-                    FoldRow::Summary => self.gap(st, f as usize, gap as usize),
-                    FoldRow::LineInfo => self.line_info(st, f as usize, gap as usize),
-                },
-            ),
+            Row::Note(f) => memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.labels_version), || self.note(st, f as usize)),
+            Row::Gap { f, gap } => memo(key, (self.look.version, st.rev, st.view_width().to_bits(), self.fold_row, self.labels_version), || match self.fold_row {
+                FoldRow::Summary => self.gap(st, f as usize, gap as usize),
+                FoldRow::LineInfo => self.line_info(st, f as usize, gap as usize),
+            }),
             _ if !st.annotations().is_empty() && self.bind.has_annotation() && self.annotated(st, r) => {
-                self.line(s, st, i)
+                let highlights = self.row_highlights(s, st, r);
+                self.line(s, st, i, highlights)
             }
             _ => {
+                let split_w = if !st.wraps() && st.mode() == DiffMode::Split { st.view_width().to_bits() } else { 0 };
+                let highlights = self.row_highlights(s, st, r);
                 let version = (
                     self.look.version,
                     st.rev,
+                    split_w,
                     st.row_selected(i, None),
                     st.copy_side(),
                     st.selection().map(|s| s.start.side),
                     self.comment_sides(st, r),
                     self.labels_version,
+                    self.trailing_space_on_double_click,
+                    highlights.version(),
                 );
-                memo(key, version, || self.line(s, st, i))
+                memo(key, version, move || self.line(s, st, i, highlights))
             }
         }
     }
 
     fn annotated(&self, st: &DiffState, r: Row) -> bool {
         let f = r.file();
-        [Side::Old, Side::New].into_iter().any(|side| {
-            st.row_line(r, side).is_some_and(|n| st.annotations_at(f, LineRef::new(side, n)).next().is_some())
-        })
+        [Side::Old, Side::New].into_iter().any(|side| st.row_line(r, side).is_some_and(|n| st.annotations_at(f, LineRef::new(side, n)).next().is_some()))
     }
 
     fn cells<'a>(&self, st: &'a DiffState, r: Row) -> (Option<Cell<'a>>, Option<Cell<'a>>) {
@@ -602,18 +676,8 @@ impl View {
         };
         match r {
             Row::Ctx { f, old, new } => {
-                let text = st
-                    .side_line(f as usize, Side::New, new)
-                    .or_else(|| st.side_line(f as usize, Side::Old, old))
-                    .unwrap_or("");
-                let c = Cell {
-                    kind: LineKind::Context,
-                    old: Some(old),
-                    new: Some(new),
-                    text,
-                    changes: &[],
-                    no_newline: false,
-                };
+                let text = st.side_line(f as usize, Side::New, new).or_else(|| st.side_line(f as usize, Side::Old, old)).unwrap_or("");
+                let c = Cell { kind: LineKind::Context, old: Some(old), new: Some(new), text, changes: &[], no_newline: false };
                 (Some(c), None)
             }
             Row::Line { f, h, i } => (Some(of(f, h, i)), None),
@@ -622,13 +686,13 @@ impl View {
         }
     }
 
-    fn line(&self, s: &dyn Any, st: &DiffState, i: usize) -> El {
+    fn line(&self, s: &dyn Any, st: &DiffState, i: usize, highlights: marks::RowHighlights) -> El {
         let r = st.rows[i];
         let f = r.file();
         let (a, b) = self.cells(st, r);
         let Some(a) = a else { return col() };
         let line = match st.mode() {
-            DiffMode::Unified => self.unified(st, i, f, a),
+            DiffMode::Unified => self.unified(st, i, f, a, highlights.new),
             DiffMode::Split => {
                 let (old, new) = match (b, a.kind) {
                     (Some(b), _) => (Some(a), Some(b)),
@@ -636,7 +700,7 @@ impl View {
                     (None, LineKind::Added) => (None, Some(a)),
                     (None, LineKind::Context) => (Some(a), Some(a)),
                 };
-                self.split(st, i, f, old, new)
+                self.split(st, i, f, old, new, highlights)
             }
         };
         if !self.bind.has_annotation() {
@@ -666,11 +730,7 @@ impl View {
                     .row_line(r, Side::Old)
                     .into_iter()
                     .flat_map(|n| st.annotations_at(f, LineRef::new(Side::Old, n)))
-                    .chain(
-                        st.row_line(r, Side::New)
-                            .into_iter()
-                            .flat_map(|n| st.annotations_at(f, LineRef::new(Side::New, n))),
-                    )
+                    .chain(st.row_line(r, Side::New).into_iter().flat_map(|n| st.annotations_at(f, LineRef::new(Side::New, n))))
                     .filter(|a| seen.insert(a.id.clone()));
                 out = out.child(c.children(all.filter_map(|a| self.bind.annotation(s, a).map(|el| note(el, a)))));
             }
@@ -683,7 +743,10 @@ impl View {
                     }
                     c.children(els)
                 };
-                let notes = row().key("notes").w_full().items_start();
+                let mut notes = row().key("notes").w_full().items_start();
+                if let Some(w) = self.view_w(st, false) {
+                    notes = notes.w(w).sticky_left(0.0);
+                }
                 out = out.child(match single {
                     Some(Side::Old) => notes.child(half("old", old)),
                     Some(Side::New) => notes.child(half("new", new)),
@@ -693,270 +756,4 @@ impl View {
         }
         out
     }
-
-    fn unified(&self, st: &DiffState, i: usize, f: usize, c: Cell<'_>) -> El {
-        let l = &self.look;
-        let selected = st.row_selected(i, None);
-        let tints = l.tints(c.kind);
-        let fill = if selected { l.selected } else { tints.map_or(l.bg, |t| t.line) };
-        let digits = st.digits(f);
-        let copy = match c.kind {
-            LineKind::Context => true,
-            LineKind::Added => st.copy_side() == Side::New,
-            LineKind::Removed => st.copy_side() == Side::Old,
-        };
-        let hover_side = if c.kind == LineKind::Removed { Side::Old } else { Side::New };
-        // The marker, numbers and "+" hold to the viewport's left edge while the code scrolls
-        // sideways under them, on the gutter's own opaque fill.
-        let mut gutter = row()
-            .key("gutter")
-            .self_stretch()
-            .items_stretch()
-            .fill(l.gutter_fill(c.kind, selected))
-            .child(self.bar(c.kind))
-            .child(self.number(st, i, f, c.old, Side::Old, c.kind, selected, digits).key("no"))
-            .child(self.number(st, i, f, c.new, Side::New, c.kind, selected, digits).key("nn"));
-        if let Some(at) = self.unified_comment_target(f, c) {
-            gutter = gutter.child(self.plus(f, at).absolute(BAR + 2.0 * l.number_w(digits) - 10.0, l.plus_y()));
-        }
-        if !st.wraps() {
-            gutter = gutter.sticky_left(0.0);
-        }
-        l.apply_hover_motion(
-            row()
-                .w_full()
-                .min_h(l.line_h())
-                .items_start()
-                .fill(fill)
-                .hover(l.hover)
-                .hover_group()
-                .role("listitem")
-                .label(self.cell_label(&c))
-                .child(gutter)
-                .child(self.code(st, f, &c, copy, hover_side, &st.keys[i]).key("code")),
-        )
-    }
-
-    fn split<'a>(&self, st: &'a DiffState, i: usize, f: usize, old: Option<Cell<'a>>, new: Option<Cell<'a>>) -> El {
-        let digits = st.digits(f);
-        let single = st.single_column(f);
-        let half = |side: Side, c: Option<Cell<'a>>| -> El {
-            let l = &self.look;
-            let key = if side == Side::Old { "old" } else { "new" };
-            let mut h = row()
-                .key(key)
-                .w_frac(if single.is_some() { 1.0 } else { 0.5 })
-                .min_w(0.0)
-                .min_h(l.line_h())
-                .items_start()
-                .self_stretch();
-            let Some(c) = c else {
-                return h.fill(l.empty_bg);
-            };
-            // An unchanged line shows on both sides as context.
-            let kind = c.kind;
-            let selected = st.row_selected(i, Some(side));
-            let fill = if selected { l.selected } else { l.tints(kind).map_or(l.bg, |t| t.line) };
-            let n = if side == Side::Old { c.old } else { c.new };
-            let mut cell = c;
-            if kind == LineKind::Context
-                && let Some(line) = n
-            {
-                cell.text = st.side_line(f, side, line).unwrap_or(c.text);
-            }
-            let copy = st.copy_side() == side;
-            let number = n.unwrap_or_else(|| cell.source().1);
-            h = l
-                .apply_hover_motion(h.fill(fill).hover(l.hover).hover_group())
-                .role("listitem")
-                .label(self.label(DiffLabel::Line { kind: cell.kind, number, text: cell.text }))
-                .child(self.bar(kind))
-                .child(self.number(st, i, f, n, side, kind, selected, digits).key("n"))
-                .child(self.code(st, f, &cell, copy, side, &st.keys[i]).key("code"));
-            if let Some(at) = n.map(|n| LineRef::new(side, n)).filter(|&at| self.bind.can_comment(f, at)) {
-                h = h.child(self.plus(f, at).absolute(BAR + l.number_w(digits) - 10.0, l.plus_y()));
-            }
-            h
-        };
-        let line = row().w_full().min_h(self.look.line_h()).items_stretch();
-        // An added or deleted file has one side: it takes the whole width, as one column.
-        match single {
-            Some(Side::Old) => line.child(half(Side::Old, old)),
-            Some(Side::New) => line.child(half(Side::New, new)),
-            None => {
-                let divider = col().key("divider").w(1.0).self_stretch().fill(self.look.border);
-                line.child(half(Side::Old, old)).child(divider).child(half(Side::New, new))
-            }
-        }
-    }
-
-    fn bar(&self, kind: LineKind) -> El {
-        let b = col().key("bar").w(BAR).self_stretch().a11y_hidden();
-        match self.look.tints(kind) {
-            Some(t) => b.fill(t.bar),
-            None => b,
-        }
-    }
-
-    /// A line-number cell: pressing it selects the line, shift-pressing extends the selection
-    /// to it, and dragging down the numbers selects the lines passed.
-    #[allow(clippy::too_many_arguments)]
-    fn number(
-        &self,
-        st: &DiffState,
-        i: usize,
-        f: usize,
-        n: Option<u32>,
-        side: Side,
-        kind: LineKind,
-        selected: bool,
-        digits: u32,
-    ) -> El {
-        let l = &self.look;
-        let unified = st.mode() == DiffMode::Unified;
-        let mut c = row()
-            .w(l.number_w(digits))
-            .min_h(l.line_h())
-            .self_stretch()
-            .px(8.0)
-            .justify_end()
-            .items_start()
-            .a11y_hidden();
-        if !unified {
-            c = c.fill(l.gutter_fill(kind, selected));
-        }
-        if let Some(n) = n {
-            let color = if selected { l.text } else { l.tints(kind).map_or(l.faint, |t| t.number) };
-            c = c.child(text(n.to_string()).font(l.font).color(color));
-        }
-        let at = n.map(|n| LineRef::new(side, n)).or_else(|| {
-            let other = if side == Side::Old { Side::New } else { Side::Old };
-            unified.then(|| st.row_line(st.rows[i], other).map(|n| LineRef::new(other, n))).flatten()
-        });
-        let Some(at) = at else { return c };
-        self.bind
-            .bind_number_drag(c.cursor(Cursor::Pointer), GutterDrag { file: f, at, side, unified, row_at: i as u32 })
-    }
-
-    /// The "+" that appears by the numbers of the hovered line.
-    fn plus(&self, f: usize, at: LineRef) -> El {
-        let l = &self.look;
-        let button = row()
-            .key("plus")
-            .size(16.0, 16.0)
-            .center()
-            .radius(4.0)
-            .fill(l.accent)
-            .group_opacity(0.0, 1.0)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(self.label(DiffLabel::CommentLine))
-            .child(icon(&PLUS, 12.0).color(l.on_accent));
-        self.bind.bind_plus(button, f, at)
-    }
-
-    /// The code of a line: syntax colours under word changes, tabs padded to four columns.
-    fn code(&self, st: &DiffState, f: usize, c: &Cell<'_>, copy: bool, side: Side, row_key: &str) -> El {
-        let l = &self.look;
-        let (src, n) = match (side, c.old, c.new) {
-            (Side::Old, Some(n), _) => (Side::Old, n),
-            (Side::New, _, Some(n)) => (Side::New, n),
-            _ => c.source(),
-        };
-        let syntax: Vec<(Range<usize>, Color)> =
-            st.highlights_for(f, src, n, c.text).into_iter().map(|(r, p)| (r, l.syntax.paint(p))).collect();
-        let word = l.tints(c.kind).map(|t| t.word);
-        let spans = layer(c.text.len(), &syntax, word.map_or(&[][..], |_| c.changes), word);
-        let (shown, spans, pads) = tabbed(c.text, spans, st.wraps());
-        let mut t = rich(shown, spans).font(l.font).color(l.text).key("text");
-        t = if st.wraps() { t.w_full() } else { t.single_line() };
-        if copy {
-            t = t.selectable(true).selection_color(l.selection);
-            t = pads.into_iter().fold(t, |t, r| t.uncopied(r));
-        }
-        let mut code = self.bind.bind_code_hover(
-            col().grow(1.0).min_w(0.0).pl(CODE_PAD.0).pr(CODE_PAD.1).child(t),
-            side,
-            format!("{row_key}.{}", side as u8),
-        );
-        if c.no_newline {
-            code = code.child(
-                text(self.label(DiffLabel::NoNewlineAtEndOfFile))
-                    .font(l.small)
-                    .color(l.muted)
-                    .opacity(0.6)
-                    .key("eof")
-                    .pb(2.0),
-            );
-        }
-        code
-    }
-
-    fn gutter_w(&self, st: &DiffState, f: usize) -> f32 {
-        let n = self.look.number_w(st.digits(f));
-        BAR + if st.mode() == DiffMode::Unified { 2.0 * n } else { n }
-    }
-}
-
-fn number_drag(st: &mut DiffState, d: &Drag, tx: &Tx, drag: GutterDrag) -> Option<Option<LineRange>> {
-    let GutterDrag { file: f, at, side, unified, row_at } = drag;
-    match d.phase {
-        Phase::Down => {
-            st.press_line(f, at, tx.mods().shift);
-            None
-        }
-        Phase::Move => {
-            let Some(r) = st.row_from(row_at, d.y) else { return None };
-            let r = st.rows[r as usize];
-            if r.file() != f {
-                return None;
-            }
-            // Unified rows hold one side or both: keep to the pressed side where it can.
-            let to = st.row_line(r, side).map(|n| LineRef::new(side, n)).or_else(|| {
-                let other = if side == Side::Old { Side::New } else { Side::Old };
-                unified.then(|| st.row_line(r, other).map(|n| LineRef::new(other, n))).flatten()
-            });
-            if let Some(to) = to {
-                st.drag_to(f, to);
-            }
-            None
-        }
-        Phase::Up => {
-            if d.cancelled() {
-                st.cancel_line();
-                return None;
-            }
-            Some(st.release_line())
-        }
-    }
-}
-
-fn comment_lines(st: &DiffState, f: usize, at: LineRef) -> LineRange {
-    match st.selection() {
-        Some(sel) if sel.file == f && st.contains(&sel, at) => sel,
-        _ => LineRange::line(f, at),
-    }
-}
-
-fn expand_ends(st: &mut DiffState, f: usize, gap: usize, first: bool, last: bool) {
-    let ends: &[Expand] = match (first, last) {
-        (true, _) => &[Expand::Up],
-        (_, true) => &[Expand::Down],
-        _ => &[Expand::Down, Expand::Up],
-    };
-    for &how in ends {
-        st.expand(f, gap, how);
-    }
-}
-
-fn toggle_file(st: &mut DiffState, f: usize, sticky: bool, tx: &mut Tx) {
-    st.set_collapsed(f, !st.collapsed(f));
-    if sticky {
-        st.scroll_to_file(f, tx);
-    }
-}
-
-/// An annotation's widget, keyed by its id so it keeps its state as rows come and go.
-fn note(el: El, a: &Annotation) -> El {
-    col().key(format!("a.{}", a.id)).w_full().child(el)
 }

@@ -2,15 +2,17 @@
 //! custom file headers in list rows and sticky overlays, live syntax theme switches invalidating
 //! memoised rows, and split-mode rendering, selection and copying with per-side original text.
 
+use rune::runtime::ElementInfo;
 #[cfg(feature = "syntax")]
 use rune::Color;
-use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, row, text};
 use rune_kit::Kit;
 use rune_kit::diff::{DiffMode, DiffOptions, DiffState, DiffView, Expand, FileDiff, LineRange, LineRef, Side};
 #[cfg(feature = "syntax")]
 use rune_kit::syntax::Syntax;
 use rune_kit::syntax::SyntaxTheme;
+
+use crate::support::tick;
 
 struct App {
     diff: DiffState,
@@ -57,10 +59,6 @@ fn mount(app: App, size: (f32, f32)) -> Runtime<App> {
     rt
 }
 
-fn tick(rt: &mut Runtime<App>) {
-    rt.frame(1.0 / 60.0);
-}
-
 fn settle(rt: &mut Runtime<App>) {
     for _ in 0..40 {
         tick(rt);
@@ -102,8 +100,10 @@ fn file_header_replaces_built_in_header_in_list_and_sticky_overlay_and_toggles_c
     let wide = "x".repeat(220);
     let old: String = (1..=35).map(|i| format!("let line_{i} = \"{wide}\";\n")).collect();
     let new = old.replace("let line_2 =", "let changed_2 =").replace("let line_30 =", "let changed_30 =");
-    let files =
-        vec![FileDiff::from_texts("src/first.rs", &old, &new), FileDiff::from_texts("src/second.rs", "a\n", "b\n")];
+    let files = vec![
+        FileDiff::from_texts("src/first.rs", &old, &new),
+        FileDiff::from_texts("src/second.rs", "a\n", "b\n"),
+    ];
     let mut rt = mount(
         App { diff: DiffState::new(files), custom_header: true, syntax_theme: None, header_clicks: 0 },
         (600.0, 320.0),
@@ -123,11 +123,7 @@ fn file_header_replaces_built_in_header_in_list_and_sticky_overlay_and_toggles_c
     rt.wheel_xy(300.0, 160.0, -240.0, 0.0);
     settle(&mut rt);
     let pinned = find(&rt, "df0");
-    assert!(
-        pinned.rect[0].abs() < 0.5 && (pinned.rect[2] - 600.0).abs() < 0.5,
-        "custom header stays pinned horizontally: {:?}",
-        pinned.rect
-    );
+    assert!(pinned.rect[0].abs() < 0.5 && (pinned.rect[2] - 600.0).abs() < 0.5, "custom header stays pinned horizontally: {:?}", pinned.rect);
 
     // Scroll down past file 0's header: sticky overlay uses the custom header at y = 0.
     for _ in 0..8 {
@@ -136,9 +132,7 @@ fn file_header_replaces_built_in_header_in_list_and_sticky_overlay_and_toggles_c
     }
     settle(&mut rt);
     let sticky = find(&rt, "sticky");
-    assert!(
-        (sticky.rect[1]).abs() < 0.5 && (sticky.rect[2] - 600.0).abs() < 0.5 && (sticky.rect[3] - 44.0).abs() < 0.5
-    );
+    assert!((sticky.rect[1]).abs() < 0.5 && (sticky.rect[2] - 600.0).abs() < 0.5 && (sticky.rect[3] - 44.0).abs() < 0.5);
     assert_eq!(find(&rt, "sticky/inner/custom-header-0/title").text.as_deref(), Some("src/first.rs [open]"));
 
     // Pressing the custom header toggles collapse via DiffState::set_collapsed.
@@ -180,12 +174,7 @@ fn syntax_theme_overrides_token_colours_and_invalidates_row_memos() {
     let theme_b = SyntaxTheme::neutral(true).with(Syntax::Keyword, lime);
 
     let mut rt = mount(
-        App {
-            diff: DiffState::new(vec![FileDiff::from_texts("main.rs", old, new)]),
-            custom_header: false,
-            syntax_theme: None,
-            header_clicks: 0,
-        },
+        App { diff: DiffState::new(vec![FileDiff::from_texts("main.rs", old, new)]), custom_header: false, syntax_theme: None, header_clicks: 0 },
         (800.0, 300.0),
     );
     assert!(!has_instance_color(&rt, magenta), "default theme does not paint custom magenta");
@@ -227,7 +216,10 @@ fn ignore_edge_whitespace_split_renders_selects_and_copies_per_side_text() {
     state.set_mode(DiffMode::Split);
     state.expand(0, 1, Expand::All);
 
-    let mut rt = mount(App { diff: state, custom_header: false, syntax_theme: None, header_clicks: 0 }, (900.0, 500.0));
+    let mut rt = mount(
+        App { diff: state, custom_header: false, syntax_theme: None, header_clicks: 0 },
+        (900.0, 500.0),
+    );
 
     // Hunk context line 1: old half has 3 spaces, new half has tab (padded for display, uncopied pad).
     assert_eq!(find(&rt, "df0.c1/old/code/text").text.as_deref(), Some("   keep"));
@@ -240,17 +232,9 @@ fn ignore_edge_whitespace_split_renders_selects_and_copies_per_side_text() {
     assert_eq!(find(&rt, "df0.c5/new/code/text").text.as_deref(), Some("\t   gap_ws"));
 
     // Gutter line selection copies each side's original text.
-    rt.state.diff.set_selection(Some(LineRange {
-        file: 0,
-        start: LineRef::new(Side::Old, 1),
-        end: LineRef::new(Side::Old, 2),
-    }));
+    rt.state.diff.set_selection(Some(LineRange { file: 0, start: LineRef::new(Side::Old, 1), end: LineRef::new(Side::Old, 2) }));
     assert_eq!(rt.state.diff.selected_text().as_deref(), Some("   keep\n  old"));
-    rt.state.diff.set_selection(Some(LineRange {
-        file: 0,
-        start: LineRef::new(Side::New, 1),
-        end: LineRef::new(Side::New, 2),
-    }));
+    rt.state.diff.set_selection(Some(LineRange { file: 0, start: LineRef::new(Side::New, 1), end: LineRef::new(Side::New, 2) }));
     assert_eq!(rt.state.diff.selected_text().as_deref(), Some("\tkeep\n  new"));
     rt.state.diff.set_selection(None);
     rt.invalidate();

@@ -43,13 +43,7 @@ impl Slots {
 }
 
 fn picture(generation: u32, pts: f64) -> Decoded {
-    let bytes = ByteFrame {
-        width: 2,
-        height: 2,
-        format: Format::Nv12Video,
-        color: ColorInfo::default(),
-        planes: [vec![0; 4], vec![0; 2]],
-    };
+    let bytes = ByteFrame { width: 2, height: 2, format: Format::Nv12Video, color: ColorInfo::default(), planes: [vec![0; 4], vec![0; 2]] };
     Decoded { generation, pts, picture: Pic::Cpu(bytes) }
 }
 

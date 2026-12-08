@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::myers::{self, Op};
 use super::pairs;
+use super::state::LineRef;
 
 mod parse;
 
@@ -112,8 +113,7 @@ impl Hunk {
     /// The header line as a patch writes it, `@@ -1,4 +1,5 @@ section`.
     pub fn header(&self) -> String {
         let range = |start: u32, count: u32| if count == 1 { format!("{start}") } else { format!("{start},{count}") };
-        let mut h =
-            format!("@@ -{} +{} @@", range(self.old_start, self.old_count), range(self.new_start, self.new_count));
+        let mut h = format!("@@ -{} +{} @@", range(self.old_start, self.old_count), range(self.new_start, self.new_count));
         if !self.section.is_empty() {
             h.push(' ');
             h.push_str(&self.section);
@@ -162,23 +162,15 @@ impl FileDiff {
         let new = self.new_path.as_deref().or(self.old_path.as_deref()).unwrap_or_default();
         let mut out = format!("diff --git a/{old} b/{new}\n");
         match self.status {
-            FileStatus::Added => {
-                out.push_str(&format!("new file mode {}\n", self.new_mode.as_deref().unwrap_or("100644")))
-            }
-            FileStatus::Deleted => {
-                out.push_str(&format!("deleted file mode {}\n", self.old_mode.as_deref().unwrap_or("100644")))
-            }
+            FileStatus::Added => out.push_str(&format!("new file mode {}\n", self.new_mode.as_deref().unwrap_or("100644"))),
+            FileStatus::Deleted => out.push_str(&format!("deleted file mode {}\n", self.old_mode.as_deref().unwrap_or("100644"))),
             FileStatus::Renamed | FileStatus::Copied => {
                 let verb = if self.status == FileStatus::Renamed { "rename" } else { "copy" };
-                if let Some(s) = self.similarity {
-                    out.push_str(&format!("similarity index {s}%\n"));
-                }
+                if let Some(s) = self.similarity { out.push_str(&format!("similarity index {s}%\n")); }
                 out.push_str(&format!("{verb} from {old}\n{verb} to {new}\n"));
             }
             FileStatus::Modified => {
-                if let (Some(a), Some(b)) = (&self.old_mode, &self.new_mode)
-                    && a != b
-                {
+                if let (Some(a), Some(b)) = (&self.old_mode, &self.new_mode) && a != b {
                     out.push_str(&format!("old mode {a}\nnew mode {b}\n"));
                 }
             }
@@ -187,9 +179,7 @@ impl FileDiff {
             out.push_str(&format!("Binary files a/{old} and b/{new} differ\n"));
             return out;
         }
-        if self.hunks.is_empty() {
-            return out;
-        }
+        if self.hunks.is_empty() { return out; }
         let from = if self.status == FileStatus::Added { "/dev/null".to_owned() } else { format!("a/{old}") };
         let to = if self.status == FileStatus::Deleted { "/dev/null".to_owned() } else { format!("b/{new}") };
         out.push_str(&format!("--- {from}\n+++ {to}\n"));
@@ -197,16 +187,10 @@ impl FileDiff {
             out.push_str(&hunk.header());
             out.push('\n');
             for line in &hunk.lines {
-                out.push(match line.kind {
-                    LineKind::Context => ' ',
-                    LineKind::Added => '+',
-                    LineKind::Removed => '-',
-                });
+                out.push(match line.kind { LineKind::Context => ' ', LineKind::Added => '+', LineKind::Removed => '-' });
                 out.push_str(&line.text);
                 out.push('\n');
-                if line.no_newline {
-                    out.push_str("\\ No newline at end of file\n");
-                }
+                if line.no_newline { out.push_str("\\ No newline at end of file\n"); }
             }
         }
         out
@@ -355,13 +339,7 @@ impl FileDiff {
     }
 
     /// [`FileDiff::between`] with `context` unchanged lines around each change.
-    pub fn between_with_context(
-        old_path: Option<String>,
-        new_path: Option<String>,
-        old: &str,
-        new: &str,
-        context: u32,
-    ) -> FileDiff {
+    pub fn between_with_context(old_path: Option<String>, new_path: Option<String>, old: &str, new: &str, context: u32) -> FileDiff {
         FileDiff::between_with(old_path, new_path, old, new, DiffOptions::new().context(context))
     }
 
@@ -380,13 +358,7 @@ impl FileDiff {
     /// assert_eq!(file.side_text_line(Side::Old, 1), Some("   keep"));
     /// assert_eq!(file.side_text_line(Side::New, 1), Some("\tkeep"));
     /// ```
-    pub fn between_with(
-        old_path: Option<String>,
-        new_path: Option<String>,
-        old: &str,
-        new: &str,
-        options: DiffOptions,
-    ) -> FileDiff {
+    pub fn between_with(old_path: Option<String>, new_path: Option<String>, old: &str, new: &str, options: DiffOptions) -> FileDiff {
         let mut f = FileDiff::empty(old_path, new_path);
         f.status = match (&f.old_path, &f.new_path) {
             (None, _) => FileStatus::Added,
@@ -472,10 +444,7 @@ impl FileDiff {
             return self;
         }
         let text = |side: Side| {
-            let kept = |l: &&Line| {
-                l.kind == LineKind::Context
-                    || l.kind == if side == Side::Old { LineKind::Removed } else { LineKind::Added }
-            };
+            let kept = |l: &&Line| l.kind == LineKind::Context || l.kind == if side == Side::Old { LineKind::Removed } else { LineKind::Added };
             h.lines.iter().filter(kept).fold(String::new(), |mut s, l| {
                 s.push_str(&l.text);
                 if !l.no_newline {
@@ -486,26 +455,21 @@ impl FileDiff {
         };
         let (old, new) = (Rc::new(Source::new(&text(Side::Old))), Rc::new(Source::new(&text(Side::New))));
         let lines = std::mem::take(&mut self.hunks).pop().map(|h| h.lines).unwrap_or_default();
-        let ranges = lines.iter().enumerate().filter(|(_, l)| l.kind != LineKind::Context).fold(
-            Vec::<(usize, usize)>::new(),
-            |mut out, (i, _)| {
-                let (start, end) =
-                    (i.saturating_sub(context as usize), i.saturating_add(context as usize).min(lines.len() - 1));
-                match out.last_mut() {
-                    Some(r) if start <= r.1.saturating_add(1) => r.1 = end,
-                    _ => out.push((start, end)),
-                }
-                out
-            },
-        );
+        let ranges = lines.iter().enumerate().filter(|(_, l)| l.kind != LineKind::Context).fold(Vec::<(usize, usize)>::new(), |mut out, (i, _)| {
+            let (start, end) = (i.saturating_sub(context as usize), i.saturating_add(context as usize).min(lines.len() - 1));
+            match out.last_mut() {
+                Some(r) if start <= r.1.saturating_add(1) => r.1 = end,
+                _ => out.push((start, end)),
+            }
+            out
+        });
         let before = |side: Side, i: usize| lines[..i].iter().filter(|l| l.number(side).is_some()).count() as u32;
         self.hunks = ranges
             .into_iter()
             .map(|(start, end)| {
                 let lines = lines[start..=end].to_vec();
                 let count = |side: Side| lines.iter().filter(|l| l.number(side).is_some()).count() as u32;
-                let (ob, nb, oc, nc) =
-                    (before(Side::Old, start), before(Side::New, start), count(Side::Old), count(Side::New));
+                let (ob, nb, oc, nc) = (before(Side::Old, start), before(Side::New, start), count(Side::Old), count(Side::New));
                 Hunk {
                     old_start: if oc == 0 { ob } else { ob.saturating_add(1) },
                     old_count: oc,
@@ -553,6 +517,37 @@ impl FileDiff {
         }
     }
 
+    /// The raw (unexpanded) text of line `at` (`1`-based), read from the stored whole texts
+    /// when available ([`FileDiff::from_texts`], [`FileDiff::fold`]) or from [`Self::hunks`]
+    /// for parsed patches ([`parse`]).
+    ///
+    /// Returns `None` when the line is not present in this diff (or `at.line == 0`).
+    ///
+    /// ```
+    /// use rune_kit::diff::{FileDiff, LineRef, Side, parse};
+    ///
+    /// let file = FileDiff::from_texts("a.txt", "old\n", "new\n");
+    /// assert_eq!(file.line_text(LineRef::new(Side::Old, 1)), Some("old"));
+    /// assert_eq!(file.line_text(LineRef::new(Side::New, 1)), Some("new"));
+    ///
+    /// let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n";
+    /// let parsed = parse(patch);
+    /// assert_eq!(parsed[0].line_text(LineRef::new(Side::New, 1)), Some("new"));
+    /// ```
+    pub fn line_text(&self, at: LineRef) -> Option<&str> {
+        if at.line == 0 {
+            return None;
+        }
+        if let Some(line) = self.side_text_line(at.side, at.line) {
+            return Some(line);
+        }
+        self.hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .find(|l| l.number(at.side) == Some(at.line))
+            .map(|l| l.text.as_str())
+    }
+
     /// Unchanged line `n` of the old side (with `new` its number on the new side), from
     /// whichever whole text the diff has.
     pub(crate) fn context_line(&self, old: u32, new: u32) -> Option<&str> {
@@ -570,15 +565,25 @@ impl FileDiff {
         Some((i64::from(t.len()) - added + removed).clamp(0, i64::from(u32::MAX)) as u32)
     }
 
-    /// The widest line it can show, in columns with tabs stopping every four.
-    pub(crate) fn columns(&self) -> u32 {
-        let hunks = self.hunks.iter().flat_map(|h| &h.lines).map(|l| columns(&l.text));
-        let texts = [&self.old_text, &self.new_text]
-            .into_iter()
-            .flatten()
-            .flat_map(|t| (1..=t.len()).filter_map(|n| t.line(n)))
-            .map(columns);
-        hunks.chain(texts).max().unwrap_or(0)
+    /// Calls `f` with every code line this file can display (its hunk lines and, when expandable,
+    /// its stored old and new texts). Files with no hunks display only a note row, so `f` is not
+    /// called for them.
+    pub(crate) fn for_each_line<'a>(&'a self, mut f: impl FnMut(&'a str)) {
+        if self.hunks.is_empty() {
+            return;
+        }
+        for h in &self.hunks {
+            for l in &h.lines {
+                f(&l.text);
+            }
+        }
+        for t in [&self.old_text, &self.new_text].into_iter().flatten() {
+            for n in 1..=t.len() {
+                if let Some(line) = t.line(n) {
+                    f(line);
+                }
+            }
+        }
     }
 
     /// The largest line number either side shows.
@@ -587,8 +592,7 @@ impl FileDiff {
             .hunks
             .iter()
             .map(|h| {
-                let end =
-                    h.end_u64(Side::Old).max(h.end_u64(Side::New)).saturating_sub(1).min(u64::from(u32::MAX)) as u32;
+                let end = h.end_u64(Side::Old).max(h.end_u64(Side::New)).saturating_sub(1).min(u64::from(u32::MAX)) as u32;
                 let lines = h.lines.iter().filter_map(|l| l.old.max(l.new)).max().unwrap_or(0);
                 end.max(lines)
             })
@@ -599,19 +603,13 @@ impl FileDiff {
     }
 }
 
-/// Columns `line` takes with tabs stopping every four.
-pub(crate) fn columns(line: &str) -> u32 {
-    line.chars().fold(0, |col, c| if c == '\t' { col + 4 - col % 4 } else { col + 1 })
-}
-
 /// Hunks of `old` to `new` with `options.context` lines around each change, merged when their
 /// context would touch.
 fn hunks(old: &Source, new: &Source, options: DiffOptions) -> Vec<Hunk> {
     let context = options.context;
     // Intern lines; a last line without its break differs from the same text with one.
     let mut ids: HashMap<(&str, bool), u32> = HashMap::new();
-    let (a, b) =
-        (intern(old, &mut ids, options.ignore_edge_whitespace), intern(new, &mut ids, options.ignore_edge_whitespace));
+    let (a, b) = (intern(old, &mut ids, options.ignore_edge_whitespace), intern(new, &mut ids, options.ignore_edge_whitespace));
     let ops = myers::diff(&a, &b);
     // Changes as (old range, new range), 0-based.
     let changes: Vec<(Range<u32>, Range<u32>)> = {
@@ -661,10 +659,7 @@ fn hunks(old: &Source, new: &Source, options: DiffOptions) -> Vec<Hunk> {
             let (mut i, mut j) = (os, ns);
             for c in &g {
                 while i < c.0.start {
-                    lines.push(Line {
-                        text: line(old, i),
-                        ..Line::new(LineKind::Context, Some(i + 1), Some(j + 1), "")
-                    });
+                    lines.push(Line { text: line(old, i), ..Line::new(LineKind::Context, Some(i + 1), Some(j + 1), "") });
                     i += 1;
                     j += 1;
                 }

@@ -9,7 +9,10 @@ fn part(module: &'static str, items: &'static [Item]) -> Part<Item> {
 
 #[test]
 fn orders_by_module_then_own_order() {
-    let parts = [part("app::b", &[Item("b1", 0), Item("b2", 0)]), part("app::a", &[Item("a1", 0)])];
+    let parts = [
+        part("app::b", &[Item("b1", 0), Item("b2", 0)]),
+        part("app::a", &[Item("a1", 0)]),
+    ];
     let names: Vec<_> = collect(&parts).iter().map(|i| i.0).collect();
     assert_eq!(names, ["a1", "b1", "b2"]);
 }

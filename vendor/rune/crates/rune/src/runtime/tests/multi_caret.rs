@@ -7,7 +7,8 @@ const SEL_COLOR: Color = Color { r: 0.2, g: 0.5, b: 0.9, a: 0.4 };
 fn color_matches(fill: [f32; 4], expected: Color) -> bool {
     let lin = expected.premul(1.0);
     let srgb = expected.premul_srgb(1.0);
-    (0..4).all(|k| (fill[k] - lin[k]).abs() < 0.02) || (0..4).all(|k| (fill[k] - srgb[k]).abs() < 0.02)
+    (0..4).all(|k| (fill[k] - lin[k]).abs() < 0.02)
+        || (0..4).all(|k| (fill[k] - srgb[k]).abs() < 0.02)
 }
 
 #[test]
@@ -39,11 +40,9 @@ fn multi_caret_paints_all_carets_and_selection_rects_and_handles_clipboard_and_e
         )
     }
 
-    let mut edit = TextEdit::new(
-        "alpha
+    let mut edit = TextEdit::new("alpha
 beta
-gamma",
-    );
+gamma");
     edit.focused = true;
     edit.set_caret(2);
     assert!(edit.add_caret(8));
@@ -61,10 +60,16 @@ gamma",
 
     // 1. All 3 collapsed carets paint as caret-coloured rect instances.
     let caret_count = |rt: &Runtime<State>| {
-        rt.instances.iter().filter(|inst| inst.params[1] == 0.0 && color_matches(inst.fill, CARET_COLOR)).count()
+        rt.instances
+            .iter()
+            .filter(|inst| inst.params[1] == 0.0 && color_matches(inst.fill, CARET_COLOR))
+            .count()
     };
     let sel_count = |rt: &Runtime<State>| {
-        rt.instances.iter().filter(|inst| inst.params[1] == 0.0 && color_matches(inst.fill, SEL_COLOR)).count()
+        rt.instances
+            .iter()
+            .filter(|inst| inst.params[1] == 0.0 && color_matches(inst.fill, SEL_COLOR))
+            .count()
     };
     assert_eq!(caret_count(&rt), 3, "should paint primary + 2 secondary carets");
 
@@ -81,12 +86,9 @@ gamma",
     rt.key(KeyEvent::from(Key::BrowserForward));
     rt.frame(0.0);
     assert_eq!(rt.state.browser_keys, vec![Key::BrowserBack, Key::BrowserForward]);
-    assert_eq!(
-        rt.state.edit.text,
-        "alpha
+    assert_eq!(rt.state.edit.text, "alpha
 beta
-gamma"
-    );
+gamma");
     assert_eq!(rt.state.edit.carets().len(), 3);
 
     // 4. Shift+Right extends all 3 carets into selections; paints 3 selection rects and hides carets.
@@ -105,14 +107,9 @@ gamma"
     };
     rt.key(copy_ev);
     rt.frame(0.0);
-    assert_eq!(
-        board.text().as_deref().map(String::as_str),
-        Some(
-            "ph
+    assert_eq!(board.text().as_deref().map(String::as_str), Some("ph
 ta
-mm"
-        )
-    );
+mm"));
 
     // 6. Escape collapses extra carets, keeps focus, and fires on_input_selection.
     let before_sel = rt.state.sel_changes;

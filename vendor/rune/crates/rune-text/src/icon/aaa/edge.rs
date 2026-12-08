@@ -1,9 +1,7 @@
 //! Skia's analytic edges (`SkAnalyticEdge.cpp`, `SkAnalyticEdge.h`) and its edge builder for an
 //! unclipped path (`SkEdgeBuilder.cpp`), with the 16.16 fixed point they step in.
 
-use tiny_skia_path::path_geometry::{
-    chop_cubic_at2, chop_quad_at, find_unit_quad_roots, new_t_values, valid_unit_divide,
-};
+use tiny_skia_path::path_geometry::{chop_cubic_at2, chop_quad_at, find_unit_quad_roots, new_t_values, valid_unit_divide};
 use tiny_skia_path::{NormalizedF32Exclusive, Path, PathVerb, Point};
 
 pub(super) type Fixed = i32;
@@ -187,14 +185,7 @@ impl Edge {
     }
 
     /// `SkAnalyticEdge::updateLine`.
-    pub(super) fn update_line(
-        &mut self,
-        mut x0: Fixed,
-        mut y0: Fixed,
-        mut x1: Fixed,
-        mut y1: Fixed,
-        slope: Fixed,
-    ) -> bool {
+    pub(super) fn update_line(&mut self, mut x0: Fixed, mut y0: Fixed, mut x1: Fixed, mut y1: Fixed, slope: Fixed) -> bool {
         if y0 > y1 {
             std::mem::swap(&mut x0, &mut x1);
             std::mem::swap(&mut y0, &mut y1);
@@ -225,8 +216,7 @@ impl Edge {
     /// `SkAnalyticQuadraticEdge::setQuadratic`.
     pub(super) fn set_quad(&mut self, pts: &[Point]) -> bool {
         let f = |v: f32| to_fdot6(v, ACCURACY);
-        let (mut x0, mut y0, x1, y1, mut x2, mut y2) =
-            (f(pts[0].x), f(pts[0].y), f(pts[1].x), f(pts[1].y), f(pts[2].x), f(pts[2].y));
+        let (mut x0, mut y0, x1, y1, mut x2, mut y2) = (f(pts[0].x), f(pts[0].y), f(pts[1].x), f(pts[1].y), f(pts[2].x), f(pts[2].y));
         let mut winding = 1;
         if y0 > y2 {
             std::mem::swap(&mut x0, &mut x2);
@@ -255,16 +245,7 @@ impl Edge {
         self.qddy = a >> (shift - 1);
         self.last_x = fdot6_to_fixed(x2);
         self.last_y = fdot6_to_fixed(y2);
-        for v in [
-            &mut self.qx,
-            &mut self.qy,
-            &mut self.qdx,
-            &mut self.qdy,
-            &mut self.qddx,
-            &mut self.qddy,
-            &mut self.last_x,
-            &mut self.last_y,
-        ] {
+        for v in [&mut self.qx, &mut self.qy, &mut self.qdx, &mut self.qdy, &mut self.qddx, &mut self.qddy, &mut self.last_x, &mut self.last_y] {
             *v >>= ACCURACY;
         }
         self.qy = snap_y(self.qy);
@@ -288,9 +269,7 @@ impl Edge {
             if count > 0 {
                 newx = oldx + (dx >> shift);
                 newy = oldy + (dy >> shift);
-                if (dy >> shift).unsigned_abs() as i64 >= (ONE * 2) as i64
-                    && ((dy.unsigned_abs() as i64) << 6) > dx.unsigned_abs() as i64
-                {
+                if (dy >> shift).unsigned_abs() as i64 >= (ONE * 2) as i64 && ((dy.unsigned_abs() as i64) << 6) > dx.unsigned_abs() as i64 {
                     let diff_y = fixed_to_fdot6(newy - self.snapped_y);
                     slope = if diff_y != 0 { quick_div(fixed_to_fdot6(newx - self.snapped_x), diff_y) } else { MAX };
                     new_sy = self.last_y.min(round_to_fixed(newy));
@@ -373,18 +352,7 @@ impl Edge {
         };
         (self.qx, self.qdx, self.qddx, self.qdddx, self.last_x) = coeffs(x0, x1, x2, x3);
         (self.qy, self.qdy, self.qddy, self.qdddy, self.last_y) = coeffs(y0, y1, y2, y3);
-        for v in [
-            &mut self.qx,
-            &mut self.qy,
-            &mut self.qdx,
-            &mut self.qdy,
-            &mut self.qddx,
-            &mut self.qddy,
-            &mut self.qdddx,
-            &mut self.qdddy,
-            &mut self.last_x,
-            &mut self.last_y,
-        ] {
+        for v in [&mut self.qx, &mut self.qy, &mut self.qdx, &mut self.qdy, &mut self.qddx, &mut self.qddy, &mut self.qdddx, &mut self.qdddy, &mut self.last_x, &mut self.last_y] {
             *v >>= ACCURACY;
         }
         self.qy = snap_y(self.qy);
@@ -464,8 +432,7 @@ impl Edge {
             self.x = sat_add(self.x, self.dx);
             self.y = y;
         } else if y != self.y {
-            self.x = (self.upper_x as i64 + ((self.dx as i64 * (y as i64 - self.upper_y as i64)) >> 16))
-                .clamp(MIN as i64, MAX as i64) as i32;
+            self.x = (self.upper_x as i64 + ((self.dx as i64 * (y as i64 - self.upper_y as i64)) >> 16)).clamp(MIN as i64, MAX as i64) as i32;
             self.y = y;
         }
     }
@@ -562,9 +529,7 @@ pub(super) fn build_edges(path: &Path) -> Vec<Edge> {
             PathVerb::Conic => {
                 let w = path.weights()[weight];
                 weight += 1;
-                if let Some(q) =
-                    tiny_skia_path::path_geometry::AutoConicToQuads::compute(last, pts[i], pts[i + 1], w, 0.25)
-                {
+                if let Some(q) = tiny_skia_path::path_geometry::AutoConicToQuads::compute(last, pts[i], pts[i + 1], w, 0.25) {
                     for k in 0..q.len as usize {
                         add_quad(&mut list, [q.points[2 * k], q.points[2 * k + 1], q.points[2 * k + 2]]);
                     }

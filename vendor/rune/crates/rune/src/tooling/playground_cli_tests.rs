@@ -15,6 +15,7 @@ fn pad(p: &Pad, _: &mut Cx<Pad>) -> crate::El {
     crate::el().w_full().h_full().child(crate::el().key("puck").absolute(p.x, 10.0).size(p.size, p.size).fill(fill))
 }
 
+#[allow(clippy::type_complexity)]
 static SCENES: &[(&str, fn(&mut Pad))] = &[("Motion/Slide", |p| p.size = 20.0)];
 
 fn app() -> crate::App<Pad> {
@@ -33,10 +34,7 @@ fn run(dir: &std::path::Path, name: &str, args: &[&str]) -> std::path::PathBuf {
     let out = dir.join(name);
     std::fs::create_dir_all(&out).unwrap();
     let snap = out.join("snap.png");
-    let mut argv: Vec<String> =
-        ["--playground", "Motion/Slide", "--scale", "2", "--fps", "30", "--snap", snap.to_str().unwrap()]
-            .map(String::from)
-            .into();
+    let mut argv: Vec<String> = ["--playground", "Motion/Slide", "--scale", "2", "--fps", "30", "--snap", snap.to_str().unwrap()].map(String::from).into();
     argv.extend(args.iter().map(|a| a.replace("{out}", out.to_str().unwrap())));
     headless(app(), Args::parse_from(argv));
     out
@@ -45,16 +43,7 @@ fn run(dir: &std::path::Path, name: &str, args: &[&str]) -> std::path::PathBuf {
 fn bytes(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     files.sort();
-    files
-        .into_iter()
-        .flat_map(|p| {
-            if p.is_dir() {
-                bytes(&p)
-            } else {
-                vec![(p.file_name().unwrap().to_string_lossy().into(), std::fs::read(&p).unwrap())]
-            }
-        })
-        .collect()
+    files.into_iter().flat_map(|p| if p.is_dir() { bytes(&p) } else { vec![(p.file_name().unwrap().to_string_lossy().into(), std::fs::read(&p).unwrap())] }).collect()
 }
 
 fn png_size(path: &std::path::Path) -> (u32, u32) {
@@ -65,21 +54,16 @@ fn png_size(path: &std::path::Path) -> (u32, u32) {
 
 #[test]
 fn a_playground_scene_renders_its_script_the_same_every_run() {
-    if !crate::render::Gpu::test_adapter_available() {
-        return;
-    }
+    if !crate::render::Gpu::test_adapter_available() { return; }
     let _turn = headless_run::test_turn();
     let dir = std::env::temp_dir().join(format!("rune-playground-cli-{}", std::process::id()));
     let script = dir.join("script.json");
     std::fs::create_dir_all(&dir).unwrap();
     // G's trigger runs at 0.5 s on the logical clock, after the slide 'r' started on choosing.
-    std::fs::write(&script, r#"[{"t": 0.5, "type": "type", "text": "g"}, {"t": 1.2, "type": "mark", "name": "end"}]"#)
-        .unwrap();
+    std::fs::write(&script, r#"[{"t": 0.5, "type": "type", "text": "g"}, {"t": 1.2, "type": "mark", "name": "end"}]"#).unwrap();
     let video = std::process::Command::new("ffprobe").arg("-version").output().is_ok();
     let mut args = vec!["--script", script.to_str().unwrap(), "--at", "1.0", "--out", "{out}/frames", "--every", "6"];
-    if video {
-        args.extend(["--video", "{out}/clip.mp4"]);
-    }
+    if video { args.extend(["--video", "{out}/clip.mp4"]); }
     let first = bytes(&run(&dir, "first", &args));
     let second = bytes(&run(&dir, "second", &args));
     assert!(first.iter().any(|(n, _)| n == "snap.png") && first.iter().any(|(n, _)| n.starts_with("frame_")));
@@ -98,20 +82,11 @@ fn a_playground_scene_renders_its_script_the_same_every_run() {
 
 #[test]
 fn variant_and_crop_pick_a_storys_variant_and_crop_the_snap_to_an_element() {
-    if !crate::render::Gpu::test_adapter_available() {
-        return;
-    }
+    if !crate::render::Gpu::test_adapter_available() { return; }
     let _turn = headless_run::test_turn();
     let dir = std::env::temp_dir().join(format!("rune-playground-crop-{}", std::process::id()));
-    let parsed = Args::parse_from(
-        ["--playground", "--snap", "s.png", "--crop", "1,2,3,4", "--crop", "puck", "--variant", "Big"]
-            .map(String::from)
-            .into(),
-    );
-    assert_eq!(
-        (parsed.crops, parsed.crop_key.as_deref(), parsed.variant.as_deref()),
-        (vec![[1.0, 2.0, 3.0, 4.0]], Some("puck"), Some("Big"))
-    );
+    let parsed = Args::parse_from(["--playground", "--snap", "s.png", "--crop", "1,2,3,4", "--crop", "puck", "--variant", "Big"].map(String::from).into());
+    assert_eq!((parsed.crops, parsed.crop_key.as_deref(), parsed.variant.as_deref()), (vec![[1.0, 2.0, 3.0, 4.0]], Some("puck"), Some("Big")));
     let small = run(&dir, "small", &["--variant", "1", "--crop", "puck"]);
     let big = run(&dir, "big", &["--variant", "Big", "--crop", "puck"]);
     let again = run(&dir, "again", &["--variant", "big", "--crop", "puck"]);
@@ -123,9 +98,7 @@ fn variant_and_crop_pick_a_storys_variant_and_crop_the_snap_to_an_element() {
 
 #[test]
 fn whole_window_snaps_the_list_and_side_column_and_crops_to_their_keys() {
-    if !crate::render::Gpu::test_adapter_available() {
-        return;
-    }
+    if !crate::render::Gpu::test_adapter_available() { return; }
     let _turn = headless_run::test_turn();
     let dir = std::env::temp_dir().join(format!("rune-playground-whole-{}", std::process::id()));
     let stage = run(&dir, "stage", &["--at", "0"]);
@@ -138,10 +111,7 @@ fn whole_window_snaps_the_list_and_side_column_and_crops_to_their_keys() {
     assert_eq!(stage_px.dimensions(), (988, 480), "by default the stage only: 960 - 200 - 264 - 2 pt, at 2x");
     assert_eq!(whole_px.dimensions(), (1920, 480), "--whole-window: the whole window");
     // The stage sits after the 200 pt list and its 1 pt separator.
-    assert!(
-        image::imageops::crop_imm(&whole_px, 402, 0, 988, 480).to_image() == stage_px,
-        "the same stage inside the whole window"
-    );
+    assert!(image::imageops::crop_imm(&whole_px, 402, 0, 988, 480).to_image() == stage_px, "the same stage inside the whole window");
     let varied = |x: u32, w: u32| {
         let region = image::imageops::crop_imm(&whole_px, x, 0, w, 480).to_image();
         region.pixels().any(|p| p != region.get_pixel(0, 0))
@@ -150,5 +120,50 @@ fn whole_window_snaps_the_list_and_side_column_and_crops_to_their_keys() {
     assert!(bytes(&whole) == bytes(&again), "the same every run");
     assert_eq!(png_size(&group.join("snap.png")), (368, 48), "a group header: the list's 184 pt by 24 pt, at 2x");
     assert_eq!(png_size(&side.join("snap.png")), (528, 480), "the side column's 264 pt");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn stage_flag_writes_exact_stage_png_for_snap_and_stage_only() {
+    if !crate::render::Gpu::test_adapter_available() { return; }
+    let _turn = headless_run::test_turn();
+    let dir = std::env::temp_dir().join(format!("rune-playground-stage-size-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fill_app = |widths: Option<(f32, f32)>| {
+        let mut pg = crate::Playground::<Pad>::new()
+            .enabled(true)
+            .stage("Slide", crate::Stage::Fill);
+        if let Some((sb, sd)) = widths {
+            pg = pg.widths(move || (sb, sd), |_, _| {});
+        }
+        let mut spec = AppSpec::new("pad", (960.0, 240.0), Pad::default, pad);
+        spec.scenes = SCENES;
+        crate::App::new(spec).playground(pg)
+    };
+
+    let default_snap = dir.join("default.png");
+    headless(fill_app(None), Args::parse_from(
+        ["--playground", "Motion/Slide", "--stage", "840x900", "--scale", "2", "--snap", default_snap.to_str().unwrap()].map(String::from).into(),
+    ));
+    assert_eq!(png_size(&default_snap), (1680, 1800), "default columns: exact 840x900 pt stage at 2x");
+
+    let custom_snap = dir.join("custom.png");
+    headless(fill_app(Some((240.0, 310.0))), Args::parse_from(
+        ["--playground", "Motion/Slide", "--stage", "840x900", "--scale", "2", "--snap", custom_snap.to_str().unwrap()].map(String::from).into(),
+    ));
+    assert_eq!(png_size(&custom_snap), (1680, 1800), "custom columns: stage PNG dimensions stay 1680x1800");
+
+    let whole_snap = dir.join("whole.png");
+    headless(fill_app(Some((240.0, 310.0))), Args::parse_from(
+        ["--playground", "Motion/Slide", "--stage", "840x900", "--scale", "2", "--whole-window", "--snap", whole_snap.to_str().unwrap()].map(String::from).into(),
+    ));
+    assert_eq!(png_size(&whole_snap), (2784, 1800), "--whole-window captures (240 + 310 + 2 + 840)x900 pt at 2x");
+
+    let frames_dir = dir.join("frames");
+    headless(fill_app(None), Args::parse_from(
+        ["--playground", "Motion/Slide", "--stage", "840x900", "--scale", "2", "--stage-only", "--frames", "1", "--out", frames_dir.to_str().unwrap()].map(String::from).into(),
+    ));
+    assert_eq!(png_size(&frames_dir.join("frame_0000.png")), (1680, 1800), "--stage-only frame matches 840x900 pt at 2x");
+
     std::fs::remove_dir_all(dir).unwrap();
 }

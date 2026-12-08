@@ -58,25 +58,17 @@ impl AdapterMirror {
         self.prune_unreachable();
         let mut announced = Vec::new();
         for id in added {
-            if !self.nodes.contains_key(&id) {
-                continue;
-            }
+            if !self.nodes.contains_key(&id) { continue; }
             let live = self.effective_live(id);
-            if live != Live::Off
-                && let Some(label) = self.spoken_label(id)
-            {
+            if live != Live::Off && let Some(label) = self.spoken_label(id) {
                 announced.push((label, live));
             }
         }
         for id in updated {
-            if !self.nodes.contains_key(&id) {
-                continue;
-            }
+            if !self.nodes.contains_key(&id) { continue; }
             let live = self.effective_live(id);
             let label = self.spoken_label(id);
-            if live != Live::Off
-                && let Some(text) = label
-            {
+            if live != Live::Off && let Some(text) = label {
                 let (old_label, old_live) = old_state.get(&id).cloned().unwrap_or((None, Live::Off));
                 if old_label.as_deref() != Some(text.as_str()) || live != old_live {
                     announced.push((text, live));
@@ -91,9 +83,7 @@ impl AdapterMirror {
         let mut reachable = FxHashSet::default();
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
-            if !reachable.insert(id) {
-                continue;
-            }
+            if !reachable.insert(id) { continue; }
             if let Some(node) = self.nodes.get(&id) {
                 stack.extend_from_slice(node.children());
             }
@@ -105,9 +95,7 @@ impl AdapterMirror {
     fn effective_live(&self, mut id: NodeId) -> Live {
         loop {
             let Some(node) = self.nodes.get(&id) else { return Live::Off };
-            if let Some(live) = node.live() {
-                return live;
-            }
+            if let Some(live) = node.live() { return live; }
             let Some(&parent) = self.parent.get(&id) else { return Live::Off };
             id = parent;
         }
@@ -115,7 +103,11 @@ impl AdapterMirror {
 
     fn spoken_label(&self, id: NodeId) -> Option<String> {
         let node = self.nodes.get(&id)?;
-        if node.role() == Role::Label { node.value().map(str::to_owned) } else { node.label().map(str::to_owned) }
+        if node.role() == Role::Label {
+            node.value().map(str::to_owned)
+        } else {
+            node.label().map(str::to_owned)
+        }
     }
 
     fn by_key(&self, key: &str) -> Option<(NodeId, &Node)> {
@@ -130,31 +122,16 @@ struct StatusModal {
 }
 
 fn status_modal_view(s: &StatusModal, _: &mut Cx<StatusModal>) -> El {
-    let mut root =
-        col().size(400.0, 400.0).padding(s.pad).child(text(s.status.as_str()).key("status").role("status")).child(
-            row()
-                .key("more")
-                .role("button")
-                .label("More")
-                .size(80.0, 30.0)
-                .on_press(|s: &mut StatusModal| s.open = true),
-        );
+    let mut root = col().size(400.0, 400.0).padding(s.pad)
+        .child(text(s.status.as_str()).key("status").role("status"))
+        .child(row().key("more").role("button").label("More").size(80.0, 30.0)
+            .on_press(|s: &mut StatusModal| s.open = true));
     if s.open {
         root = root.child(
-            col()
-                .key("sheet")
-                .role("dialog")
-                .label("Options")
-                .size(200.0, 100.0)
+            col().key("sheet").role("dialog").label("Options").size(200.0, 100.0)
                 .modal(true, |s: &mut StatusModal| s.open = false)
-                .child(
-                    row()
-                        .key("close")
-                        .role("button")
-                        .label("Close")
-                        .size(60.0, 30.0)
-                        .on_press(|s: &mut StatusModal| s.open = false),
-                ),
+                .child(row().key("close").role("button").label("Close").size(60.0, 30.0)
+                    .on_press(|s: &mut StatusModal| s.open = false)),
         );
     }
     root
@@ -256,38 +233,23 @@ fn closing_modal_handles_container_live_regions_and_stacked_modals() {
         banner: String,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let mut root = col()
-            .size(400.0, 400.0)
+        let mut root = col().size(400.0, 400.0)
             .child(
-                col()
-                    .key("log")
-                    .role("log")
-                    .size(300.0, 100.0)
+                col().key("log").role("log").size(300.0, 100.0)
                     .children(s.lines.iter().enumerate().map(|(i, l)| text(l.as_str()).key(format!("l{i}")))),
             )
             .child(
-                row()
-                    .key("banner")
-                    .role("status")
-                    .size(300.0, 30.0)
+                row().key("banner").role("status").size(300.0, 30.0)
                     .child(text(s.banner.as_str()).key("words"))
                     .child(text("2m ago").key("when").live_region(LiveRegion::Off)),
             );
         if s.modal1 {
-            let mut m1 = col()
-                .key("m1")
-                .role("dialog")
-                .label("First")
-                .size(200.0, 120.0)
+            let mut m1 = col().key("m1").role("dialog").label("First").size(200.0, 120.0)
                 .modal(true, |s: &mut State| s.modal1 = false)
                 .child(text("Step 1").key("m1-status").role("status"));
             if s.modal2 {
                 m1 = m1.child(
-                    col()
-                        .key("m2")
-                        .role("dialog")
-                        .label("Second")
-                        .size(150.0, 80.0)
+                    col().key("m2").role("dialog").label("Second").size(150.0, 80.0)
                         .modal(true, |s: &mut State| s.modal2 = false)
                         .child(text("Confirm").key("m2-text")),
                 );
@@ -396,9 +358,7 @@ fn activating_while_modal_open_does_not_announce_unchanged_background_on_close()
 }
 
 fn find_json<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    if v["key"] == key {
-        return Some(v);
-    }
+    if v["key"] == key { return Some(v); }
     v["children"].as_array()?.iter().find_map(|c| find_json(c, key))
 }
 
@@ -406,19 +366,15 @@ fn find_json<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::
 fn virtual_list_headings_take_no_position_and_options_set_list_size() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         col().size(300.0, 600.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            col().key("list").role("listbox").label("Files").growth(crate::GrowthSpec::default()).virtual_rows(
-                20,
-                24.0,
-                |_: &(), i| format!("r{i}").into(),
-                |_: &(), i| {
+            col().key("list").role("listbox").label("Files").growth(crate::GrowthSpec::default())
+                .virtual_rows(20, 24.0, |_: &(), i| format!("r{i}").into(), |_: &(), i| {
                     if i == 0 || i == 11 {
                         text(format!("Group {i}")).h(24.0).role("heading")
                     } else {
                         let pos = if i < 11 { i } else { i - 1 };
                         text(format!("Item {i}")).h(24.0).role("option").position_in_set(pos, 18)
                     }
-                },
-            ),
+                }),
         )
     }
     let mut rt = Runtime::new((), view, (300.0, 600.0), Env::new(true, 1.0));
@@ -443,19 +399,15 @@ fn virtual_list_headings_take_no_position_and_options_set_list_size() {
 fn item_set_size_never_overwrites_non_set_row_or_shallower_tree_level() {
     fn grid_view(_: &(), _: &mut Cx<()>) -> El {
         col().size(600.0, 300.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            col().key("grid").role("grid").label("Icons").growth(crate::GrowthSpec::default()).virtual_rows(
-                5,
-                30.0,
-                |_: &(), i| format!("line{i}").into(),
-                |_: &(), i| {
+            col().key("grid").role("grid").label("Icons").growth(crate::GrowthSpec::default())
+                .virtual_rows(5, 30.0, |_: &(), i| format!("line{i}").into(), |_: &(), i| {
                     row().h(30.0).role("row").children((0..4).map(move |c| {
                         text(format!("tile {}", i * 4 + c))
                             .key(format!("c{c}"))
                             .role("gridcell")
                             .position_in_set(i * 4 + c + 1, 20)
                     }))
-                },
-            ),
+                }),
         )
     }
     let mut rt = Runtime::new((), grid_view, (600.0, 300.0), Env::new(true, 1.0));
@@ -474,15 +426,8 @@ fn item_set_size_never_overwrites_non_set_row_or_shallower_tree_level() {
     fn tree_view(_: &(), _: &mut Cx<()>) -> El {
         const ROWS: [(&str, u32, usize, usize); 3] = [("fruits", 1, 1, 2), ("apple", 2, 1, 3), ("banana", 2, 2, 3)];
         col().key("tree").role("tree").label("Food").children(ROWS.iter().map(|&(key, level, pos, size)| {
-            crate::el()
-                .key(key)
-                .role("treeitem")
-                .label(key)
-                .focusable(true)
-                .level(level)
-                .position_in_set(pos, size)
-                .size(140.0, 20.0)
-                .child(text(key))
+            crate::el().key(key).role("treeitem").label(key).focusable(true).level(level).position_in_set(pos, size)
+                .size(140.0, 20.0).child(text(key))
         }))
     }
     let mut rt = Runtime::new((), tree_view, (300.0, 200.0), Env::new(true, 1.0));
@@ -501,13 +446,13 @@ fn grid_counts_and_cell_indices_reach_accesskit_json_and_incremental_updates() {
     }
     fn view(s: &GridState, _: &mut Cx<GridState>) -> El {
         col().size(400.0, 200.0).child(
-            col().key("sheet").role("grid").label("Files").row_count(s.rows).column_count(s.cols).child(
-                row()
-                    .key("r50k")
-                    .role("row")
-                    .row_index(s.row_idx)
-                    .child(text("Size").key("col-c").role("gridcell").row_index(s.row_idx).column_index(s.col_idx)),
-            ),
+            col().key("sheet").role("grid").label("Files")
+                .row_count(s.rows)
+                .column_count(s.cols)
+                .child(
+                    row().key("r50k").role("row").row_index(s.row_idx)
+                        .child(text("Size").key("col-c").role("gridcell").row_index(s.row_idx).column_index(s.col_idx)),
+                ),
         )
     }
     let mut rt = Runtime::new(
@@ -527,21 +472,13 @@ fn grid_counts_and_cell_indices_reach_accesskit_json_and_incremental_updates() {
     let (_, row_node) = mirror.by_key("r50k").unwrap();
     assert_eq!(row_node.row_index(), Some(49_999), "AccessKit row_index is 0-based");
     let (_, cell_node) = mirror.by_key("col-c").unwrap();
-    assert_eq!(
-        (cell_node.row_index(), cell_node.column_index()),
-        (Some(49_999), Some(2)),
-        "AccessKit indices are 0-based"
-    );
+    assert_eq!((cell_node.row_index(), cell_node.column_index()), (Some(49_999), Some(2)), "AccessKit indices are 0-based");
 
     let json = rt.accessibility_json();
     let sheet_j = find_json(&json, "sheet").unwrap();
     assert_eq!((sheet_j["rowCount"].as_u64(), sheet_j["columnCount"].as_u64()), (Some(100_000), Some(5)));
     let cell_j = find_json(&json, "col-c").unwrap();
-    assert_eq!(
-        (cell_j["rowIndex"].as_u64(), cell_j["columnIndex"].as_u64()),
-        (Some(50_000), Some(3)),
-        "JSON indices are 1-based"
-    );
+    assert_eq!((cell_j["rowIndex"].as_u64(), cell_j["columnIndex"].as_u64()), (Some(50_000), Some(3)), "JSON indices are 1-based");
 
     // Mutating grid counts and indices updates the sent tree via fingerprint checks.
     rt.update(|s, _| {
@@ -566,36 +503,22 @@ fn flat_tree_levelled_items_carry_their_own_level_set_size_and_stay_flat() {
         treegrid: bool,
     }
     fn view(s: &TreeState, _: &mut Cx<TreeState>) -> El {
-        let tree =
-            col().key("tree").role("tree").label("Food").children(s.rows.iter().map(|&(key, level, pos, size)| {
-                crate::el()
-                    .key(key)
-                    .role("treeitem")
-                    .label(key)
-                    .focusable(true)
-                    .level(level)
-                    .position_in_set(pos, size)
-                    .size(140.0, 20.0)
-                    .child(text(key))
-            }));
+        let tree = col().key("tree").role("tree").label("Food").children(
+            s.rows.iter().map(|&(key, level, pos, size)| {
+                crate::el().key(key).role("treeitem").label(key).focusable(true)
+                    .level(level).position_in_set(pos, size)
+                    .size(140.0, 20.0).child(text(key))
+            }),
+        );
         // Unlevelled list: items must keep size_of_set on the container only.
-        let flat_list = col()
-            .key("plain-list")
-            .role("listbox")
-            .label("Colors")
+        let flat_list = col().key("plain-list").role("listbox").label("Colors")
             .child(crate::el().key("red").role("option").label("Red").position_in_set(1, 2).size(100.0, 20.0))
             .child(crate::el().key("blue").role("option").label("Blue").position_in_set(2, 2).size(100.0, 20.0));
         // Levelled tree without explicit position_in_set: items take no size_of_set.
-        let uncounted = col()
-            .key("uncounted")
-            .role("tree")
-            .label("Outline")
+        let uncounted = col().key("uncounted").role("tree").label("Outline")
             .child(crate::el().key("u1").role("treeitem").label("One").level(1).size(100.0, 20.0));
         // Levelled row whose container switches between grid and treegrid tests parent-role invalidation.
-        let grid = col()
-            .key("maybe-treegrid")
-            .role(if s.treegrid { "treegrid" } else { "grid" })
-            .label("Grid")
+        let grid = col().key("maybe-treegrid").role(if s.treegrid { "treegrid" } else { "grid" }).label("Grid")
             .child(row().key("grow").role("row").label("Sub").level(2).position_in_set(1, 4).size(120.0, 20.0));
         col().size(300.0, 400.0).child(tree).child(flat_list).child(uncounted).child(grid)
     }
@@ -624,22 +547,20 @@ fn flat_tree_levelled_items_carry_their_own_level_set_size_and_stay_flat() {
     let json = rt.accessibility_json();
     let tree = find_json(&json, "tree").unwrap();
     assert_eq!(tree["setSize"], 2);
-    let direct_keys: Vec<&str> =
-        tree["children"].as_array().unwrap().iter().filter_map(|c| c["key"].as_str()).collect();
-    assert_eq!(
-        direct_keys,
-        vec!["fruits", "apple", "banana", "cherry", "vegetables"],
-        "flat tree items must stay direct children of tree with no synthetic groups"
-    );
-    for (key, level, pos, size) in
-        [("fruits", 1, 1, 2), ("apple", 2, 1, 3), ("banana", 2, 2, 3), ("cherry", 2, 3, 3), ("vegetables", 1, 2, 2)]
-    {
+    let direct_keys: Vec<&str> = tree["children"].as_array().unwrap().iter()
+        .filter_map(|c| c["key"].as_str()).collect();
+    assert_eq!(direct_keys, vec!["fruits", "apple", "banana", "cherry", "vegetables"],
+        "flat tree items must stay direct children of tree with no synthetic groups");
+    for (key, level, pos, size) in [
+        ("fruits", 1, 1, 2),
+        ("apple", 2, 1, 3),
+        ("banana", 2, 2, 3),
+        ("cherry", 2, 3, 3),
+        ("vegetables", 1, 2, 2),
+    ] {
         let item = find_json(&json, key).unwrap();
-        assert_eq!(
-            (item["level"].as_u64(), item["position"].as_u64(), item["setSize"].as_u64()),
-            (Some(level), Some(pos), Some(size)),
-            "{key}: {item}"
-        );
+        assert_eq!((item["level"].as_u64(), item["position"].as_u64(), item["setSize"].as_u64()),
+            (Some(level), Some(pos), Some(size)), "{key}: {item}");
         let (_, ak) = mirror.by_key(key).unwrap();
         assert_eq!(ak.size_of_set(), Some(size as usize), "AccessKit node {key} carries its level set size");
     }
@@ -670,22 +591,14 @@ fn live_text_updates_a11y_tree_without_commit_and_only_announces_live_regions() 
         cased: crate::LiveText,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(400.0, 300.0)
+        col().size(400.0, 300.0)
             .child(text("00:00").key("clock").live_text(&s.clock))
             .child(
-                col()
-                    .key("live-box")
-                    .live_region(LiveRegion::Polite)
-                    .size(300.0, 30.0)
+                col().key("live-box").live_region(LiveRegion::Polite).size(300.0, 30.0)
                     .child(text("idle").key("status").live_text(&s.status)),
             )
             .child(
-                row()
-                    .key("tab")
-                    .role("tab")
-                    .focusable(true)
-                    .size(120.0, 30.0)
+                row().key("tab").role("tab").focusable(true).size(120.0, 30.0)
                     .on_press(|_: &mut State| {})
                     .child(text("0").key("count").live_text(&s.count)),
             )
@@ -765,25 +678,16 @@ fn live_text_updates_a11y_tree_without_commit_and_only_announces_live_regions() 
 
 #[test]
 fn live_range_value_updates_a11y_tree_without_commit_and_survives_a_commit() {
-    struct State {
-        done: crate::Live<f32>,
-        label: &'static str,
-    }
+    struct State { done: crate::Live<f32>, label: &'static str }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         col().size(400.0, 300.0).child(
-            row()
-                .key("bar")
-                .role("progressbar")
-                .label(s.label)
-                .size(200.0, 8.0)
-                .range_value(0.0, 0.0, 1.0)
-                .live_range_value(&s.done),
+            row().key("bar").role("progressbar").label(s.label).size(200.0, 8.0)
+                .range_value(0.0, 0.0, 1.0).live_range_value(&s.done),
         )
     }
 
     let done = crate::Live::new(0.0_f32);
-    let mut rt =
-        Runtime::new(State { done: done.clone(), label: "Copying" }, view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(State { done: done.clone(), label: "Copying" }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let mut link = AccessibilityLink::new();
     link.activate();
@@ -820,12 +724,10 @@ fn virtual_articles_in_log_region_and_feed_report_set_size_and_update_incrementa
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         col().size(400.0, 240.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            col().key("rows").role(s.role).label("Activity").growth(crate::GrowthSpec::default()).virtual_rows(
-                s.count,
-                40.0,
-                |_: &State, i| format!("row-{i}").into(),
-                |_: &State, i| crate::el().role("article").label(format!("Row {i}")).focusable(true).h(40.0),
-            ),
+            col().key("rows").role(s.role).label("Activity").growth(crate::GrowthSpec::default())
+                .virtual_rows(s.count, 40.0, |_: &State, i| format!("row-{i}").into(), |_: &State, i| {
+                    crate::el().role("article").label(format!("Row {i}")).focusable(true).h(40.0)
+                }),
         )
     }
 
@@ -843,10 +745,7 @@ fn virtual_articles_in_log_region_and_feed_report_set_size_and_update_incrementa
     assert_eq!(rows["role"], "log");
     assert!(rows["setSize"].is_null(), "log must not carry container setSize: {rows}");
     let r0 = find_json(&json, "row-0").unwrap();
-    assert_eq!(
-        (&r0["role"], r0["position"].as_u64(), r0["setSize"].as_u64()),
-        (&serde_json::json!("article"), Some(1), Some(400))
-    );
+    assert_eq!((&r0["role"], r0["position"].as_u64(), r0["setSize"].as_u64()), (&serde_json::json!("article"), Some(1), Some(400)));
     assert_eq!(mirror.by_key("row-0").unwrap().1.size_of_set(), Some(400));
     assert_eq!(mirror.by_key("row-0").unwrap().1.position_in_set(), Some(0));
 
@@ -882,18 +781,14 @@ fn virtual_articles_in_log_region_and_feed_report_set_size_and_update_incrementa
     // 5. Explicit position_in_set overrides virtual_rows count in a log; headings stay uncounted.
     fn mixed_log(_: &(), _: &mut Cx<()>) -> El {
         col().size(300.0, 400.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-            col().key("mixed").role("log").label("Events").growth(crate::GrowthSpec::default()).virtual_rows(
-                10,
-                30.0,
-                |_: &(), i| format!("m{i}").into(),
-                |_: &(), i| {
+            col().key("mixed").role("log").label("Events").growth(crate::GrowthSpec::default())
+                .virtual_rows(10, 30.0, |_: &(), i| format!("m{i}").into(), |_: &(), i| {
                     if i == 0 {
                         text("Today").role("heading").h(30.0)
                     } else {
                         crate::el().role("article").label(format!("Event {i}")).position_in_set(i, 9).h(30.0)
                     }
-                },
-            ),
+                }),
         )
     }
     let mut rt2 = Runtime::new((), mixed_log, (300.0, 400.0), Env::new(true, 1.0));
@@ -908,10 +803,7 @@ fn virtual_articles_in_log_region_and_feed_report_set_size_and_update_incrementa
     // 6. Non-virtual article with explicit position_in_set inside a log keeps its setSize.
     fn static_log(_: &(), _: &mut Cx<()>) -> El {
         col().size(300.0, 200.0).child(
-            col()
-                .key("slog")
-                .role("log")
-                .label("Static")
+            col().key("slog").role("log").label("Static")
                 .child(crate::el().key("a3").role("article").label("Third").position_in_set(3, 10).h(24.0)),
         )
     }
@@ -921,4 +813,38 @@ fn virtual_articles_in_log_region_and_feed_report_set_size_and_update_incrementa
     assert!(find_json(&sj, "slog").unwrap()["setSize"].is_null());
     assert_eq!(find_json(&sj, "a3").unwrap()["position"], 3);
     assert_eq!(find_json(&sj, "a3").unwrap()["setSize"], 10);
+}
+
+/// A merged cell's spans reach AccessKit (each platform's table-cell span: AX index ranges, UIA
+/// GridItem, AT-SPI TableCell) and the JSON, and follow a change.
+#[test]
+fn a_merged_cells_row_and_column_spans_reach_accesskit_and_follow_changes() {
+    struct S {
+        rows: usize,
+    }
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        col().size(400.0, 200.0).child(
+            col().key("t").role("table").label("Income").row_count(3).column_count(3)
+                .child(text("Wages").key("merged").role("cell").row_index(1).column_index(1).row_span(s.rows).column_span(2))
+                .child(text("1,200").key("plain").role("cell").row_index(1).column_index(3)),
+        )
+    }
+    let mut rt = Runtime::new(S { rows: 2 }, view, (400.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let mut link = AccessibilityLink::new();
+    link.activate();
+    let mut mirror = AdapterMirror::default();
+    mirror.init(link.service(&mut rt, "Window").expect("initial tree"));
+    let (_, merged) = mirror.by_key("merged").unwrap();
+    assert_eq!((merged.row_span(), merged.column_span()), (Some(2), Some(2)));
+    let (_, plain) = mirror.by_key("plain").unwrap();
+    assert_eq!((plain.row_span(), plain.column_span()), (None, None), "unset: a single cell");
+    let json = rt.accessibility_json();
+    let j = find_json(&json, "merged").unwrap();
+    assert_eq!((j["rowSpan"].as_u64(), j["columnSpan"].as_u64()), (Some(2), Some(2)));
+
+    rt.update(|s, _| s.rows = 3);
+    rt.frame(1.0 / 60.0);
+    mirror.apply(link.service(&mut rt, "Window").expect("the span changed"));
+    assert_eq!(mirror.by_key("merged").unwrap().1.row_span(), Some(3));
 }

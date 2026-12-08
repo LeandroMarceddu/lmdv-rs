@@ -158,14 +158,21 @@ fn mock_resolve_all(file: &str) -> Option<PathBuf> {
 }
 
 fn names_of(paths: Vec<PathBuf>) -> Vec<String> {
-    paths.into_iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    paths
+        .into_iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect()
 }
 
 #[test]
 fn parses_android_14_weights_italics_and_aliases() {
     let cfg = FontConfig::parse(SAMPLE_ANDROID_14_FONTS_XML, mock_resolve_all);
 
-    let sans = cfg.families.iter().find(|f| f.name.as_deref() == Some("sans-serif")).expect("sans-serif family");
+    let sans = cfg
+        .families
+        .iter()
+        .find(|f| f.name.as_deref() == Some("sans-serif"))
+        .expect("sans-serif family");
     assert_eq!(sans.fonts.len(), 12);
     assert!(sans.fonts.iter().any(|f| f.weight == 500 && !f.italic && f.file_name == "Roboto-Medium.ttf"));
     assert!(sans.fonts.iter().any(|f| f.weight == 500 && f.italic && f.file_name == "Roboto-MediumItalic.ttf"));
@@ -186,7 +193,12 @@ fn parses_android_14_weights_italics_and_aliases() {
     assert_eq!(names_of(cfg.monospace_files()), vec!["DroidSansMono.ttf"]);
     assert_eq!(
         names_of(cfg.family_files(&["Times New Roman"])),
-        vec!["NotoSerif-Regular.ttf", "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSerif-BoldItalic.ttf",]
+        vec![
+            "NotoSerif-Regular.ttf",
+            "NotoSerif-Bold.ttf",
+            "NotoSerif-Italic.ttf",
+            "NotoSerif-BoldItalic.ttf",
+        ]
     );
 }
 
@@ -198,7 +210,11 @@ fn parses_android_15_variable_axes_deduplicates_files_and_skips_ignored() {
     let sans_files = names_of(cfg.family_files(&["sans-serif"]));
     assert_eq!(sans_files, vec!["Roboto-Regular.ttf", "Roboto-Italic.ttf"]);
 
-    let sans = cfg.families.iter().find(|f| f.name.as_deref() == Some("sans-serif")).expect("sans-serif");
+    let sans = cfg
+        .families
+        .iter()
+        .find(|f| f.name.as_deref() == Some("sans-serif"))
+        .expect("sans-serif");
     assert_eq!(sans.fonts[0].wght_axis_values, vec![400]);
     assert_eq!(sans.fonts[2].wght_axis_values, vec![700]);
     assert!(sans.fonts[1].italic);
@@ -215,7 +231,10 @@ fn parses_android_15_variable_axes_deduplicates_files_and_skips_ignored() {
     assert_eq!(jp.fonts[0].index, 0);
     let hans = cfg.families.iter().find(|f| f.langs.iter().any(|l| l.script.as_deref() == Some("hans"))).unwrap();
     assert_eq!(hans.fonts[0].index, 2);
-    assert_eq!(names_of(cfg.fallback_family_files(&['\u{6F22}'], Some("ja"))), vec!["NotoSansCJK-Regular.ttc"]);
+    assert_eq!(
+        names_of(cfg.fallback_family_files(&['\u{6F22}'], Some("ja"))),
+        vec!["NotoSansCJK-Regular.ttc"]
+    );
 }
 
 #[test]
@@ -229,7 +248,10 @@ fn family_lookup_by_file_name_and_base_stem_avoids_prefix_collisions() {
     assert_eq!(names_of(cfg.family_files(&["Noto Color Emoji"])), vec!["NotoColorEmoji.ttf"]);
     assert_eq!(
         names_of(cfg.family_files(&["Noto Sans Symbols"])),
-        vec!["NotoSansSymbols-Regular-Subsetted.ttf", "NotoSansSymbols-Regular-Subsetted2.ttf",]
+        vec![
+            "NotoSansSymbols-Regular-Subsetted.ttf",
+            "NotoSansSymbols-Regular-Subsetted2.ttf",
+        ]
     );
     assert_eq!(names_of(cfg.family_files(&["Noto Sans Math"])), vec!["NotoSansMath-Regular.ttf"]);
     assert_eq!(names_of(cfg.family_files(&["Droid Sans Mono"])), vec!["DroidSansMono.ttf"]);
@@ -310,7 +332,10 @@ fn script_variant_locale_emoji_symbols_and_math_fallbacks() {
     assert_eq!(names_of(cfg.emoji_files()), vec!["NotoColorEmoji.ttf"]);
     assert_eq!(
         names_of(cfg.fallback_family_files(&['\u{2318}'], None)),
-        vec!["NotoSansSymbols-Regular-Subsetted.ttf", "NotoSansSymbols-Regular-Subsetted2.ttf",]
+        vec![
+            "NotoSansSymbols-Regular-Subsetted.ttf",
+            "NotoSansSymbols-Regular-Subsetted2.ttf",
+        ]
     );
     assert_eq!(names_of(cfg.fallback_family_files(&['\u{211D}'], None)), vec!["NotoSansMath-Regular.ttf"]);
 
@@ -388,7 +413,7 @@ fn malformed_xml_cycles_entities_and_non_familyset_documents() {
 fn load_from_paths_prefers_font_fallback_xml_and_rejects_parent_traversal() {
     let tmp = std::env::temp_dir().join(format!("rune-android-fonts-test-{}", std::process::id()));
     let fonts_dir = tmp.join("fonts");
-    let _ = std::fs::remove_dir_all(&tmp);
+    drop(std::fs::remove_dir_all(&tmp));
     std::fs::create_dir_all(&fonts_dir).unwrap();
 
     let bundled = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../rune/assets");
@@ -425,7 +450,10 @@ fn load_from_paths_prefers_font_fallback_xml_and_rejects_parent_traversal() {
     .unwrap();
 
     // Prefers font_fallback.xml over fonts.xml.
-    let cfg = FontConfig::load_from_paths(&[fallback_xml.as_path(), legacy_xml.as_path()], &[fonts_dir.as_path()]);
+    let cfg = FontConfig::load_from_paths(
+        &[fallback_xml.as_path(), legacy_xml.as_path()],
+        &[fonts_dir.as_path()],
+    );
     assert_eq!(
         names_of(cfg.family_files(&["sans-serif"])),
         vec!["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf"]
@@ -434,8 +462,10 @@ fn load_from_paths_prefers_font_fallback_xml_and_rejects_parent_traversal() {
 
     // Falls back to fonts.xml when font_fallback.xml is absent or invalid.
     std::fs::write(&fallback_xml, "<html>not a familyset</html>").unwrap();
-    let legacy_cfg =
-        FontConfig::load_from_paths(&[fallback_xml.as_path(), legacy_xml.as_path()], &[fonts_dir.as_path()]);
+    let legacy_cfg = FontConfig::load_from_paths(
+        &[fallback_xml.as_path(), legacy_xml.as_path()],
+        &[fonts_dir.as_path()],
+    );
     assert_eq!(names_of(legacy_cfg.family_files(&["sans-serif"])), vec!["Inter-Regular.ttf"]);
 
     // installed_families() reads real SFNT family names, weights, and monospace flags,
@@ -489,7 +519,7 @@ fn load_from_paths_prefers_font_fallback_xml_and_rejects_parent_traversal() {
     assert!(!inter_meta.monospace);
     assert_eq!(inter_meta.weight_class, Some(600));
 
-    let _ = std::fs::remove_dir_all(&tmp);
+    drop(std::fs::remove_dir_all(&tmp));
 }
 
 #[test]

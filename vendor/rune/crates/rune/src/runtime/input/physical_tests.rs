@@ -2,109 +2,44 @@ use super::*;
 use crate::{Cx, El, Env, Key, Mods, PhysicalKeyCode, TextEdit, TextStyle, col, el, text_input};
 
 #[derive(Default)]
-struct State {
-    capture: bool,
-    physical: usize,
-    logical: usize,
-    dismissed: usize,
-    edit: TextEdit,
-    gone: bool,
-}
+struct State { capture: bool, physical: usize, logical: usize, dismissed: usize, edit: TextEdit, gone: bool }
 fn view(s: &State, _: &mut Cx<State>) -> El {
-    let recorder = el()
-        .key("recorder")
-        .size(100.0, 40.0)
-        .focusable(true)
+    let recorder = el().key("recorder").size(100.0, 40.0).focusable(true)
         .on_press(|s: &mut State| s.capture = true)
         .on_physical_input(|s: &mut State, _, _| {
-            if s.capture {
-                s.physical += 1;
-                true
-            } else {
-                false
-            }
+            if s.capture { s.physical += 1; true } else { false }
         });
-    col()
-        .key("modal")
-        .size(300.0, 200.0)
-        .modal(false, |s: &mut State| s.dismissed += 1)
+    col().key("modal").size(300.0, 200.0).modal(false, |s: &mut State| s.dismissed += 1)
         .children((!s.gone).then_some(recorder))
-        .child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                .key("edit")
-                .size(200.0, 40.0)
-                .on_edit(|s: &mut State| &mut s.edit),
-        )
+        .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("edit").size(200.0, 40.0)
+            .on_edit(|s: &mut State| &mut s.edit))
 }
 #[test]
 fn physical_dispatch_precedes_modal_app_and_paste_after_same_frame_click() {
     let mut rt = Runtime::new(State::default(), view, (300.0, 200.0), Env { system_dark: true, scale: 1.0 });
-    rt.on_key = Some(|s, _, _| {
-        s.logical += 1;
-        true
-    });
+    rt.on_key = Some(|s, _, _| { s.logical += 1; true });
     rt.frame(0.0);
-    let (x, y) = rt.find("recorder").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+    let (x, y) = rt.find("recorder").unwrap(); rt.pointer_down(x, y); rt.pointer_up(x, y);
     let mods = Mods { cmd: true, ..Mods::default() };
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyV,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Command('v'), mods }),
-    );
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::Escape,
-            mods: Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Escape, mods: Mods::default() }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::KeyV, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Command('v'), mods }));
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Escape, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Escape, mods: Mods::default() }));
     rt.frame(0.0);
     assert_eq!((rt.state.physical, rt.state.logical, rt.state.dismissed), (2, 0, 0));
     assert_eq!(rt.state.edit.text, "");
     assert!(rt.edit.paste_request.is_none(), "capture must not read the clipboard");
     rt.state.capture = false;
-    let (x, y) = rt.find("edit").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyV,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Command('v'), mods }),
-    );
+    let (x, y) = rt.find("edit").unwrap(); rt.pointer_down(x, y); rt.pointer_up(x, y);
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::KeyV, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Command('v'), mods }));
     rt.frame(0.0);
     let target = rt.edit.paste_request.take().expect("paste requested");
     rt.paste_result(target, crate::ClipboardContent::new("paste"));
     rt.frame(0.0);
     assert_eq!(rt.state.edit.text, "paste");
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::Escape,
-            mods: Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Escape, mods: Mods::default() }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Escape, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Escape, mods: Mods::default() }));
     rt.frame(0.0);
     assert_eq!(rt.state.dismissed, 1);
 }
@@ -114,14 +49,7 @@ fn modifier_and_release_redraws_require_consumption_and_keep_queued_focus_order(
     let mut rt = Runtime::new(State::default(), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let modifiers = PhysicalInput::Modifiers(Mods { shift: true, ..Mods::default() });
-    let release = PhysicalInput::Key {
-        key: PhysicalKeyCode::ShiftLeft,
-        mods: Mods::default(),
-        pressed: false,
-        repeat: false,
-        text: None,
-        consumed_mods: Default::default(),
-    };
+    let release = PhysicalInput::Key { key: PhysicalKeyCode::ShiftLeft, mods: Mods::default(), pressed: false, repeat: false, text: None, consumed_mods: Default::default() };
     for event in [modifiers.clone(), release.clone()] {
         assert!(!rt.physical_with_fallback(event, None));
         assert!(rt.frame.queue.is_empty() && !rt.commit.dirty, "unused input must not schedule work");
@@ -172,57 +100,28 @@ fn a_modifier_change_after_an_update_waits_for_the_new_view() {
 }
 
 #[derive(Default)]
-struct Fields {
-    first: TextEdit,
-    second: TextEdit,
-    secure: bool,
-    keys: usize,
-    app_keys: usize,
-}
+struct Fields { first: TextEdit, second: TextEdit, secure: bool, keys: usize, app_keys: usize }
 fn fields(s: &Fields, _: &mut Cx<Fields>) -> El {
-    let first = text_input(&s.first, TextStyle::new(14.0, 400.0))
-        .single_line()
-        .key("first")
-        .size(100.0, 32.0)
-        .on_edit(|s: &mut Fields| &mut s.first)
-        .on_input_key(|s: &mut Fields, _, _| {
-            s.keys += 1;
-            false
-        });
-    col().size(300.0, 200.0).child(if s.secure { first.secure() } else { first }).child(
-        text_input(&s.second, TextStyle::new(14.0, 400.0))
-            .key("second")
-            .size(100.0, 32.0)
-            .on_edit(|s: &mut Fields| &mut s.second),
-    )
+    let first = text_input(&s.first, TextStyle::new(14.0, 400.0)).single_line()
+        .key("first").size(100.0, 32.0).on_edit(|s: &mut Fields| &mut s.first)
+        .on_input_key(|s: &mut Fields, _, _| { s.keys += 1; false });
+    col().size(300.0, 200.0)
+        .child(if s.secure { first.secure() } else { first })
+        .child(text_input(&s.second, TextStyle::new(14.0, 400.0)).key("second")
+            .size(100.0, 32.0).on_edit(|s: &mut Fields| &mut s.second))
 }
 fn click<S: 'static>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+    let (x, y) = rt.find(key).unwrap(); rt.pointer_down(x, y); rt.pointer_up(x, y);
 }
 fn key<S: 'static>(rt: &mut Runtime<S>, physical: PhysicalKeyCode, key: Key) {
     let mods = Mods { cmd: matches!(key, Key::Command(_)), ..Mods::default() };
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: physical,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key, mods }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: physical, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key, mods }));
 }
 fn fields_runtime(secure: bool) -> Runtime<Fields> {
     let mut rt = Runtime::new(Fields { secure, ..Fields::default() }, fields, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, _, _| {
-        s.app_keys += 1;
-        true
-    });
-    rt.frame(0.0);
-    rt
+    rt.on_key = Some(|s, _, _| { s.app_keys += 1; true });
+    rt.frame(0.0); rt
 }
 
 #[test]
@@ -283,60 +182,28 @@ fn physical_fallback_edits_single_line_and_preserves_secure_copy_protection() {
 }
 
 #[derive(Default)]
-struct Held {
-    edit: TextEdit,
-    other: TextEdit,
-    input: Vec<bool>,
-    app: Vec<(Key, bool)>,
-}
+struct Held { edit: TextEdit, other: TextEdit, input: Vec<bool>, app: Vec<(Key, bool)> }
 fn held(s: &Held, _: &mut Cx<Held>) -> El {
-    col()
-        .size(300.0, 200.0)
-        .child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                .single_line()
-                .key("field")
-                .size(200.0, 32.0)
-                .on_edit(|s: &mut Held| &mut s.edit)
-                .on_input_key(|s: &mut Held, _, tx| {
-                    s.input.push(tx.key_repeat());
-                    false
-                }),
-        )
-        .child(
-            text_input(&s.other, TextStyle::new(14.0, 400.0))
-                .single_line()
-                .key("other")
-                .size(200.0, 32.0)
-                .on_edit(|s: &mut Held| &mut s.other),
-        )
+    col().size(300.0, 200.0)
+        .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).single_line().key("field").size(200.0, 32.0)
+            .on_edit(|s: &mut Held| &mut s.edit)
+            .on_input_key(|s: &mut Held, _, tx| { s.input.push(tx.key_repeat()); false }))
+        .child(text_input(&s.other, TextStyle::new(14.0, 400.0)).single_line().key("other").size(200.0, 32.0)
+            .on_edit(|s: &mut Held| &mut s.other))
 }
 fn focused(rt: &Runtime<Held>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
 }
 fn press<S: 'static>(rt: &mut Runtime<S>, physical: PhysicalKeyCode, key: Key, repeat: bool) {
     let mods = Mods::default();
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: physical,
-            mods,
-            pressed: true,
-            repeat,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key, mods }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: physical, mods, pressed: true, repeat, text: None, consumed_mods: Default::default() }, Some(KeyEvent { key, mods }));
     rt.frame(0.0);
 }
 
 #[test]
 fn key_handlers_see_a_held_keys_repeats_and_editing_keeps_repeating() {
     let mut rt = Runtime::new(Held::default(), held, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, tx| {
-        s.app.push((ev.key.clone(), tx.key_repeat()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.app.push((ev.key.clone(), tx.key_repeat())); true });
     rt.frame(0.0);
     // No focus: the app handler gets first refusal, so it sees both presses.
     press(&mut rt, PhysicalKeyCode::Enter, Key::Enter, false);
@@ -360,10 +227,7 @@ fn key_handlers_see_a_held_keys_repeats_and_editing_keeps_repeating() {
 #[test]
 fn a_queued_repeat_reaches_the_app_handler_with_the_flag_set() {
     let mut rt = Runtime::new(Held::default(), held, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, tx| {
-        s.app.push((ev.key.clone(), tx.key_repeat()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.app.push((ev.key.clone(), tx.key_repeat())); true });
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Text("s".into()), mods: Mods::default() });
     rt.repeat_key(KeyEvent { key: Key::Text("s".into()), mods: Mods::default() });
@@ -383,58 +247,24 @@ fn key_handlers_see_the_physical_key_whatever_the_layout_types() {
         ups: Vec<Option<PhysicalKeyCode>>,
         change: Vec<Option<PhysicalKeyCode>>,
     }
-    let view = |s: &Codes, _: &mut Cx<Codes>| {
-        col()
-            .size(300.0, 200.0)
-            .on_key_up(|s: &mut Codes, _, tx| {
-                s.ups.push(tx.physical_key());
-                true
-            })
-            .child(
-                text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                    .key("field")
-                    .size(200.0, 32.0)
-                    .on_edit(|s: &mut Codes| &mut s.edit)
-                    .on_input_change(|s: &mut Codes, tx| s.change.push(tx.physical_key()))
-                    .on_input_key(|s: &mut Codes, _, tx| {
-                        s.input.push(tx.physical_key());
-                        false
-                    }),
-            )
-    };
+    let view = |s: &Codes, _: &mut Cx<Codes>| col().size(300.0, 200.0)
+        .on_key_up(|s: &mut Codes, _, tx| { s.ups.push(tx.physical_key()); true })
+        .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 32.0)
+            .on_edit(|s: &mut Codes| &mut s.edit)
+            .on_input_change(|s: &mut Codes, tx| s.change.push(tx.physical_key()))
+            .on_input_key(|s: &mut Codes, _, tx| { s.input.push(tx.physical_key()); false }));
     let mut rt = Runtime::new(Codes::default(), view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, tx| {
-        s.app.push((ev.key.clone(), tx.physical_key(), tx.key_repeat()));
-        true
-    });
+    rt.on_key = Some(|s, ev, tx| { s.app.push((ev.key.clone(), tx.physical_key(), tx.key_repeat())); true });
     rt.frame(0.0);
     click(&mut rt, "field");
     rt.frame(0.0);
     // ⌘⇧7 on a German layout types '/', on a US one '&'; both are the 7 key (press, repeat, key-up).
     let mods = Mods { cmd: true, shift: true, ..Mods::default() };
     for (c, repeat) in [('/', false), ('&', true)] {
-        rt.physical_with_fallback(
-            PhysicalInput::Key {
-                key: PhysicalKeyCode::Digit7,
-                mods,
-                pressed: true,
-                repeat,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-            Some(KeyEvent { key: Key::Command(c), mods }),
-        );
-        rt.physical_with_fallback(
-            PhysicalInput::Key {
-                key: PhysicalKeyCode::Digit7,
-                mods,
-                pressed: false,
-                repeat: false,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-            Some(KeyEvent { key: Key::Command(c), mods }),
-        );
+        rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Digit7, mods, pressed: true, repeat, text: None, consumed_mods: Default::default() },
+            Some(KeyEvent { key: Key::Command(c), mods }));
+        rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Digit7, mods, pressed: false, repeat: false, text: None, consumed_mods: Default::default() },
+            Some(KeyEvent { key: Key::Command(c), mods }));
         rt.frame(0.0);
     }
     let seven = Some(PhysicalKeyCode::Digit7);
@@ -444,17 +274,8 @@ fn key_handlers_see_the_physical_key_whatever_the_layout_types() {
     // A logical key with no physical origin has none, and non-key callbacks (`on_input_change`)
     // never inherit the key handler's physical key.
     rt.key(KeyEvent { key: Key::Command('&'), mods });
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyA,
-            mods: Mods::default(),
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::KeyA, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() }));
     rt.frame(0.0);
     assert_eq!(rt.state.app.last(), Some(&(Key::Command('&'), None, false)));
     assert_eq!(rt.state.change, [None]);
@@ -463,48 +284,24 @@ fn key_handlers_see_the_physical_key_whatever_the_layout_types() {
 #[test]
 fn a_format_chord_the_field_does_not_allow_goes_to_the_app() {
     #[derive(Default)]
-    struct Rich {
-        edit: TextEdit,
-        app: Vec<Key>,
-    }
-    let view = |s: &Rich, _: &mut Cx<Rich>| {
-        col().size(300.0, 200.0).child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                .key("field")
-                .size(200.0, 32.0)
-                .on_edit(|s: &mut Rich| &mut s.edit),
-        )
-    };
+    struct Rich { edit: TextEdit, app: Vec<Key> }
+    let view = |s: &Rich, _: &mut Cx<Rich>| col().size(300.0, 200.0)
+        .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 32.0).on_edit(|s: &mut Rich| &mut s.edit));
     let edit = TextEdit::new("ab").rich().allow_marks([crate::Mark::Bold]);
     let mut rt = Runtime::new(Rich { edit, app: Vec::new() }, view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, ev, _| {
-        s.app.push(ev.key.clone());
-        true
-    });
+    rt.on_key = Some(|s, ev, _| { s.app.push(ev.key.clone()); true });
     rt.frame(0.0);
     click(&mut rt, "field");
     rt.frame(0.0);
     let cmd = |c| KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } };
-    for c in ['a', 'u', 'b'] {
-        rt.key(cmd(c));
-    }
+    for c in ['a', 'u', 'b'] { rt.key(cmd(c)); }
     rt.frame(0.0);
     assert_eq!(rt.state.app, [Key::Command('u')]);
     assert!(rt.state.edit.marks().iter().all(|m| m.mark == crate::Mark::Bold) && !rt.state.edit.marks().is_empty());
 }
 
 fn release<S: 'static>(rt: &mut Runtime<S>, physical: PhysicalKeyCode) {
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: physical,
-            mods: Mods::default(),
-            pressed: false,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        None,
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: physical, mods: Mods::default(), pressed: false, repeat: false, text: None, consumed_mods: Default::default() }, None);
     rt.frame(0.0);
 }
 
@@ -522,8 +319,7 @@ fn a_held_arrow_keeps_repeating_after_an_escape_tap_moves_focus() {
     assert_eq!(rt.state.app_keys, before + 2, "the held arrow's repeats still arrive");
     // The same without a release, from a script: only Escape's own repeats are dropped.
     click(&mut rt, "first");
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-    rt.frame(0.0);
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); rt.frame(0.0);
     rt.repeat_key(KeyEvent { key: Key::Down, mods: Mods::default() });
     rt.repeat_key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(0.0);
@@ -545,58 +341,35 @@ fn a_released_key_and_a_pointer_focus_change_leave_later_repeats_alone() {
 }
 
 #[derive(Default)]
-struct Opener {
-    modal: bool,
-    go_repeats: usize,
-    sink: usize,
-}
+struct Opener { modal: bool, go_repeats: usize, sink: usize }
 fn opener(s: &Opener, _: &mut Cx<Opener>) -> El {
-    let mut root = col()
-        .size(300.0, 200.0)
-        .child(
-            el().key("go")
-                .size(40.0, 30.0)
-                .focusable(true)
-                .role("button")
-                .on_press(|s: &mut Opener| s.modal = true)
-                .on_physical_input(|s: &mut Opener, e, _| {
-                    if matches!(e, PhysicalInput::Key { repeat: true, .. }) {
-                        s.go_repeats += 1;
-                    }
-                    false
-                }),
-        )
-        .child(el().key("grab").size(40.0, 30.0).focusable(true).on_physical_input(|s: &mut Opener, e, _| match e {
-            PhysicalInput::Key { key: PhysicalKeyCode::Enter, pressed: true, repeat: false, .. } => {
-                s.modal = true;
-                true
-            }
-            _ => false,
-        }));
+    let mut root = col().size(300.0, 200.0)
+        .child(el().key("go").size(40.0, 30.0).focusable(true).role("button")
+            .on_press(|s: &mut Opener| s.modal = true)
+            .on_physical_input(|s: &mut Opener, e, _| {
+                if matches!(e, PhysicalInput::Key { repeat: true, .. }) { s.go_repeats += 1; }
+                false
+            }))
+        .child(el().key("grab").size(40.0, 30.0).focusable(true)
+            .on_physical_input(|s: &mut Opener, e, _| match e {
+                PhysicalInput::Key { key: PhysicalKeyCode::Enter, pressed: true, repeat: false, .. } => { s.modal = true; true }
+                _ => false,
+            }));
     if s.modal {
-        root = root.child(
-            col()
-                .key("modal")
-                .absolute(100.0, 0.0)
-                .size(100.0, 100.0)
-                .modal(true, |s: &mut Opener| s.modal = false)
-                .child(el().key("sink").size(40.0, 30.0).focusable(true).on_physical_input(|s: &mut Opener, e, _| {
-                    if matches!(e, PhysicalInput::Key { pressed: true, .. }) {
-                        s.sink += 1;
-                    }
+        root = root.child(col().key("modal").absolute(100.0, 0.0).size(100.0, 100.0)
+            .modal(true, |s: &mut Opener| s.modal = false)
+            .child(el().key("sink").size(40.0, 30.0).focusable(true)
+                .on_physical_input(|s: &mut Opener, e, _| {
+                    if matches!(e, PhysicalInput::Key { pressed: true, .. }) { s.sink += 1; }
                     true
-                })),
-        );
+                })));
     }
     root
 }
 fn opener_focused_on(tabs: usize) -> Runtime<Opener> {
     let mut rt = Runtime::new(Opener::default(), opener, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..tabs {
-        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-        rt.frame(0.0);
-    }
+    for _ in 0..tabs { rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() }); rt.frame(0.0); }
     rt
 }
 fn focused_key<S: 'static>(rt: &Runtime<S>) -> Option<String> {
@@ -626,28 +399,10 @@ fn repeats_never_reach_physical_handlers_after_their_key_moved_focus() {
 fn a_repeat_queued_in_the_same_frame_sees_the_focus_its_press_moved() {
     let mut rt = opener_focused_on(1);
     let mods = Mods::default();
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::Space,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Text(" ".into()), mods }),
-    );
-    rt.physical_with_fallback(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::Space,
-            mods,
-            pressed: true,
-            repeat: true,
-            text: None,
-            consumed_mods: Default::default(),
-        },
-        Some(KeyEvent { key: Key::Text(" ".into()), mods }),
-    );
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Space, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Text(" ".into()), mods }));
+    rt.physical_with_fallback(PhysicalInput::Key { key: PhysicalKeyCode::Space, mods, pressed: true, repeat: true, text: None, consumed_mods: Default::default() },
+        Some(KeyEvent { key: Key::Text(" ".into()), mods }));
     rt.frame(0.0);
     assert_eq!(focused_key(&rt).as_deref(), Some("sink"));
     assert_eq!((rt.state.go_repeats, rt.state.sink), (0, 0), "the repeat went nowhere");
@@ -657,37 +412,15 @@ fn a_repeat_queued_in_the_same_frame_sees_the_focus_its_press_moved() {
 /// which runs only when neither takes it (and on each repeat, as a menu equivalent does).
 #[test]
 fn a_menu_item_handing_over_its_key_runs_only_when_no_handler_takes_it() {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
     let mut rt = fields_runtime(false);
-    rt.on_key = Some(|s, ev, _| {
-        s.app_keys += 1;
-        ev.is_command(']')
-    });
+    rt.on_key = Some(|s, ev, _| { s.app_keys += 1; ev.is_command(']') });
     let ran = Arc::new(AtomicUsize::new(0));
-    let item = {
-        let ran = ran.clone();
-        Unhandled::Menu(Arc::new(move || {
-            ran.fetch_add(1, Ordering::Relaxed);
-        }))
-    };
+    let item = { let ran = ran.clone(); Unhandled::Menu(Arc::new(move || { ran.fetch_add(1, Ordering::Relaxed); })) };
     let mods = Mods { cmd: true, ..Mods::default() };
     let chord = |rt: &mut Runtime<Fields>, code, c, repeat| {
-        rt.physical_then(
-            PhysicalInput::Key {
-                key: code,
-                mods,
-                pressed: true,
-                repeat,
-                text: None,
-                consumed_mods: Default::default(),
-            },
-            Some(KeyEvent { key: Key::Command(c), mods }),
-            None,
-            Some(item.clone()),
-        );
+        rt.physical_then(PhysicalInput::Key { key: code, mods, pressed: true, repeat, text: None, consumed_mods: Default::default() },
+            Some(KeyEvent { key: Key::Command(c), mods }), None, Some(item.clone()));
         rt.frame(0.0);
         ran.load(Ordering::Relaxed)
     };
@@ -729,48 +462,32 @@ fn focused_input_on_key_intercepts_paste_and_edit_chords_before_editor() {
         root_pasted: Vec<String>,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        col().size(300.0, 200.0).on_paste(|s: &mut S, text, _| s.root_pasted.push(text.to_owned())).child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                .key("field")
-                .label("Field")
-                .size(200.0, 40.0)
+        col().size(300.0, 200.0)
+            .on_paste(|s: &mut S, text, _| s.root_pasted.push(text.to_owned()))
+            .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).key("field").label("Field").size(200.0, 40.0)
                 .on_edit(|s: &mut S| &mut s.edit)
                 .on_input_key(|s: &mut S, ev, tx| {
                     s.seen.push((ev.key.clone(), tx.physical_key()));
                     if s.consume {
-                        if ev.key == Key::Command('v') {
-                            s.edit.insert("[handled]");
-                        }
+                        if ev.key == Key::Command('v') { s.edit.insert("[handled]"); }
                         true
                     } else {
                         false
                     }
-                }),
-        )
+                }))
     }
-    let primary =
-        Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"), ..Mods::default() };
+    let primary = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"), ..Mods::default() };
     let primary_shift = Mods { shift: true, ..primary };
     let send = |rt: &mut Runtime<S>, physical: PhysicalKeyCode, c: char, mods: Mods| {
         rt.physical_with_fallback(
-            PhysicalInput::Key {
-                key: physical,
-                mods,
-                pressed: true,
-                repeat: false,
-                text: None,
-                consumed_mods: Default::default(),
-            },
+            PhysicalInput::Key { key: physical, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
             Some(KeyEvent { key: Key::Command(c), mods }),
         );
         rt.frame(0.0);
     };
 
     let mut rt = Runtime::new(S { consume: true, ..S::default() }, view, (300.0, 200.0), Env::new(true, 1.0));
-    rt.on_key = Some(|s, _, _| {
-        s.app_keys += 1;
-        s.consume
-    });
+    rt.on_key = Some(|s, _, _| { s.app_keys += 1; s.consume });
     rt.frame(0.0);
 
     // Without focus, app.on_key sees Command('v') before root on_paste.
@@ -852,11 +569,10 @@ fn focused_input_on_key_intercepts_paste_and_edit_chords_before_editor() {
 fn runtime_key_with_delivers_physical_key_base_and_matches_keybind() {
     #[derive(Default)]
     struct Seen {
+        #[allow(clippy::type_complexity)]
         keys: Vec<(Key, Option<PhysicalKeyCode>, Option<char>, bool, bool)>,
     }
-    fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        col().size(300.0, 200.0)
-    }
+    fn view(_: &Seen, _: &mut Cx<Seen>) -> El { col().size(300.0, 200.0) }
     let mut rt = Runtime::new(Seen::default(), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.on_key = Some(|s, ev, tx| {
         let matched = crate::Keybind::new("j").matches_tx(ev, tx);
@@ -866,21 +582,26 @@ fn runtime_key_with_delivers_physical_key_base_and_matches_keybind() {
     rt.frame(0.0);
 
     // Non-ASCII layout ("о" on the J key) with explicit base character.
-    rt.key_with(KeyEvent { key: Key::Text("о".into()), mods: Mods::default() }, PhysicalKeyCode::KeyJ, Some('j'));
+    rt.key_with(
+        KeyEvent { key: Key::Text("о".into()), mods: Mods::default() },
+        PhysicalKeyCode::KeyJ,
+        Some('j'),
+    );
     // Same press without a base character still matches via physical_key fallback.
-    rt.key_with(KeyEvent { key: Key::Text("о".into()), mods: Mods::default() }, PhysicalKeyCode::KeyJ, None);
+    rt.key_with(
+        KeyEvent { key: Key::Text("о".into()), mods: Mods::default() },
+        PhysicalKeyCode::KeyJ,
+        None,
+    );
     // Plain Runtime::key stays unchanged: neither physical_key nor key_base is set.
     rt.key(KeyEvent { key: Key::Text("о".into()), mods: Mods::default() });
     rt.frame(0.0);
 
-    assert_eq!(
-        rt.state.keys,
-        [
-            (Key::Text("о".into()), Some(PhysicalKeyCode::KeyJ), Some('j'), false, true),
-            (Key::Text("о".into()), Some(PhysicalKeyCode::KeyJ), None, false, true),
-            (Key::Text("о".into()), None, None, false, false),
-        ]
-    );
+    assert_eq!(rt.state.keys, [
+        (Key::Text("о".into()), Some(PhysicalKeyCode::KeyJ), Some('j'), false, true),
+        (Key::Text("о".into()), Some(PhysicalKeyCode::KeyJ), None, false, true),
+        (Key::Text("о".into()), None, None, false, false),
+    ]);
 }
 
 #[test]
@@ -893,16 +614,16 @@ fn runtime_physical_key_input_delivers_repeats_releases_and_physical_handlers() 
         ups: Vec<(Key, Option<PhysicalKeyCode>, Option<char>)>,
     }
     fn view(_: &Seen, _: &mut Cx<Seen>) -> El {
-        col()
-            .size(300.0, 200.0)
+        col().size(300.0, 200.0)
             .on_key_up(|s: &mut Seen, ev, tx| {
                 s.ups.push((ev.key.clone(), tx.physical_key(), tx.key_base()));
                 true
             })
-            .child(el().key("cap").size(100.0, 40.0).focusable(true).on_physical_input(|s: &mut Seen, ev, _| {
-                s.physical.push(ev.clone());
-                s.consume
-            }))
+            .child(el().key("cap").size(100.0, 40.0).focusable(true)
+                .on_physical_input(|s: &mut Seen, ev, _| {
+                    s.physical.push(ev.clone());
+                    s.consume
+                }))
     }
     let mut rt = Runtime::new(Seen::default(), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.on_key = Some(|s, ev, tx| {
@@ -913,82 +634,46 @@ fn runtime_physical_key_input_delivers_repeats_releases_and_physical_handlers() 
 
     let mods = Mods { alt: true, ..Mods::default() };
     rt.physical_key_input(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyA,
-            mods,
-            pressed: true,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
+        PhysicalInput::Key { key: PhysicalKeyCode::KeyA, mods, pressed: true, repeat: false, text: None, consumed_mods: Default::default() },
         KeyEvent { key: Key::Text("å".into()), mods },
         Some('a'),
     );
     rt.physical_key_input(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyA,
-            mods,
-            pressed: true,
-            repeat: true,
-            text: None,
-            consumed_mods: Default::default(),
-        },
+        PhysicalInput::Key { key: PhysicalKeyCode::KeyA, mods, pressed: true, repeat: true, text: None, consumed_mods: Default::default() },
         KeyEvent { key: Key::Text("å".into()), mods },
         Some('a'),
     );
     rt.physical_key_input(
-        PhysicalInput::Key {
-            key: PhysicalKeyCode::KeyA,
-            mods,
-            pressed: false,
-            repeat: false,
-            text: None,
-            consumed_mods: Default::default(),
-        },
+        PhysicalInput::Key { key: PhysicalKeyCode::KeyA, mods, pressed: false, repeat: false, text: None, consumed_mods: Default::default() },
         KeyEvent { key: Key::Text("å".into()), mods },
         Some('a'),
     );
     rt.frame(0.0);
 
-    assert_eq!(
-        rt.state.downs,
-        [
-            (Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a'), false),
-            (Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a'), true),
-        ]
-    );
-    assert_eq!(rt.state.ups, [(Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a')),]);
+    assert_eq!(rt.state.downs, [
+        (Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a'), false),
+        (Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a'), true),
+    ]);
+    assert_eq!(rt.state.ups, [
+        (Key::Text("å".into()), Some(PhysicalKeyCode::KeyA), Some('a')),
+    ]);
 
     // Focused physical handler sees the event first and blocks logical fallback when consumed.
     click(&mut rt, "cap");
     rt.frame(0.0);
     rt.state.consume = true;
-    let press = PhysicalInput::Key {
-        key: PhysicalKeyCode::KeyJ,
-        mods: Mods::default(),
-        pressed: true,
-        repeat: false,
-        text: None,
-        consumed_mods: Default::default(),
-    };
+    let press = PhysicalInput::Key { key: PhysicalKeyCode::KeyJ, mods: Mods::default(), pressed: true, repeat: false, text: None, consumed_mods: Default::default() };
     rt.physical_key_input(press, KeyEvent { key: Key::Text("j".into()), mods: Mods::default() }, Some('j'));
     rt.frame(0.0);
-    assert!(matches!(
-        rt.state.physical.last(),
-        Some(PhysicalInput::Key { key: PhysicalKeyCode::KeyJ, pressed: true, repeat: false, .. })
-    ));
+    assert!(matches!(rt.state.physical.last(), Some(PhysicalInput::Key { key: PhysicalKeyCode::KeyJ, pressed: true, repeat: false, .. })));
     assert_eq!(rt.state.downs.len(), 2, "consumed physical event must not fall through to on_key");
 }
 
 #[test]
 fn a_press_without_platform_text_takes_its_logical_text() {
     let press = |pressed, text: Option<&str>| PhysicalInput::Key {
-        key: PhysicalKeyCode::KeyA,
-        mods: Mods::default(),
-        pressed,
-        repeat: false,
-        text: text.map(str::to_owned),
-        consumed_mods: Mods { shift: true, ..Mods::default() },
+        key: PhysicalKeyCode::KeyA, mods: Mods::default(), pressed, repeat: false,
+        text: text.map(str::to_owned), consumed_mods: Mods { shift: true, ..Mods::default() },
     };
     let typed = KeyEvent { key: Key::Text("a".into()), mods: Mods::default() };
     let text_of = |ev: &PhysicalInput| match ev {
@@ -1012,4 +697,281 @@ fn a_press_without_platform_text_takes_its_logical_text() {
     assert_eq!(text_of(&ev), None, "only Key::Text is paired");
     pair_text(&mut ev, None);
     assert_eq!(text_of(&ev), None);
+}
+
+#[test]
+fn physical_input_key_fallback_distinguishes_handed_over_actions_and_respects_repeats() {
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use crate::{KeyFallback, PhysicalKeyCode as Code, Tx};
+    use crate::runtime::WindowMenu;
+    use crate::window::MinimizeEvent;
+
+    assert_eq!(Tx::default().key_fallback(), None, "default Tx has no pending fallback");
+
+    #[derive(Default)]
+    struct Console {
+        grab_all: bool,
+        seen: Vec<Option<KeyFallback>>,
+        forwarded: Vec<(Code, bool, bool)>,
+    }
+
+    fn view(_: &Console, _: &mut Cx<Console>) -> El {
+        el().key("console").size(120.0, 80.0).focusable(true).on_physical_input(|s: &mut Console, ev, tx| {
+            s.seen.push(tx.key_fallback());
+            if !s.grab_all && tx.key_fallback().is_some() {
+                return false;
+            }
+            if let PhysicalInput::Key { key, pressed, repeat, .. } = ev {
+                s.forwarded.push((*key, *pressed, *repeat));
+                return true;
+            }
+            false
+        })
+    }
+
+    let mut rt = Runtime::new(Console::default(), view, (120.0, 80.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    click(&mut rt, "console");
+    rt.frame(0.0);
+
+    let cmd = Mods { cmd: true, ..Mods::default() };
+    let alt = Mods { alt: true, ..Mods::default() };
+    let key_ev = |key: Code, mods: Mods, pressed: bool, repeat: bool| PhysicalInput::Key {
+        key, mods, pressed, repeat, text: None, consumed_mods: Default::default(),
+    };
+
+    // Ordinary key, modifiers, and focus loss report None; ordinary key is forwarded and consumed.
+    rt.physical_then(key_ev(Code::KeyA, Mods::default(), true, false), Some(KeyEvent { key: Key::Text("a".into()), mods: Mods::default() }), Some('a'), None);
+    rt.physical_then(key_ev(Code::KeyC, cmd, true, false), Some(KeyEvent { key: Key::Command('c'), mods: cmd }), Some('c'), None);
+    rt.physical_input(PhysicalInput::Modifiers(cmd));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [None, None, None]);
+    assert_eq!(rt.state.forwarded, [(Code::KeyA, true, false), (Code::KeyC, true, false)]);
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+
+    // Close: initial press reports Some(Close) and triggers user close when declined; repeat reports None and does not close.
+    rt.physical_then(key_ev(Code::KeyW, cmd, true, false), Some(KeyEvent { key: Key::Command('w'), mods: cmd }), Some('w'), Some(Unhandled::Close));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [Some(KeyFallback::Close)]);
+    assert!(rt.state.forwarded.is_empty(), "Close press was declined, not forwarded");
+    assert!(rt.take_user_close_request(), "declined Close press triggers user close");
+
+    rt.physical_then(key_ev(Code::KeyW, cmd, true, true), Some(KeyEvent { key: Key::Command('w'), mods: cmd }), Some('w'), Some(Unhandled::Close));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen.last(), Some(&None), "Close does not fire on repeat");
+    assert_eq!(rt.state.forwarded, [(Code::KeyW, true, true)]);
+    assert!(!rt.take_user_close_request(), "Close repeat must not request close");
+
+    // Synthetic menu click (Window > Close): key-down has Close fallback, immediately following key-up has None.
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+    rt.physical_then(key_ev(Code::KeyW, cmd, true, false), Some(KeyEvent { key: Key::Command('w'), mods: cmd }), Some('w'), Some(Unhandled::Close));
+    rt.physical_then(key_ev(Code::KeyW, Mods::default(), false, false), None, None, None);
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [Some(KeyFallback::Close), None]);
+    assert!(rt.take_user_close_request());
+
+    // Minimize: initial press reports Some(Minimize) and minimizes; repeat reports None and does not minimize.
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+    rt.physical_then(key_ev(Code::KeyM, cmd, true, false), Some(KeyEvent { key: Key::Command('m'), mods: cmd }), Some('m'), Some(Unhandled::Minimize));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [Some(KeyFallback::Minimize)]);
+    assert!(rt.state.forwarded.is_empty());
+    assert!(rt.minimize_step(MinimizeEvent::Taken), "declined Minimize press triggers minimize");
+
+    rt.physical_then(key_ev(Code::KeyM, cmd, true, true), Some(KeyEvent { key: Key::Command('m'), mods: cmd }), Some('m'), Some(Unhandled::Minimize));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen.last(), Some(&None));
+    assert!(!rt.minimize_step(MinimizeEvent::Taken), "Minimize repeat must not minimize");
+
+    // WindowMenu (Alt+Space): initial press reports Some(WindowMenu) and opens window menu; repeat reports None.
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+    rt.physical_then(key_ev(Code::Space, alt, true, false), Some(KeyEvent { key: Key::Text(" ".into()), mods: alt }), Some(' '), Some(Unhandled::WindowMenu));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [Some(KeyFallback::WindowMenu)]);
+    assert!(rt.state.forwarded.is_empty());
+    assert_eq!(rt.take_window_menu(), Some(WindowMenu::Keyboard));
+
+    rt.physical_then(key_ev(Code::Space, alt, true, true), Some(KeyEvent { key: Key::Text(" ".into()), mods: alt }), Some(' '), Some(Unhandled::WindowMenu));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen.last(), Some(&None));
+    assert_eq!(rt.take_window_menu(), None);
+
+    // Menu (MenuItem::keys_first): BOTH initial press and repeat report Some(Menu) and run the menu item.
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+    let menu_runs = Arc::new(AtomicUsize::new(0));
+    let menu_cb = {
+        let runs = Arc::clone(&menu_runs);
+        Unhandled::Menu(Arc::new(move || { runs.fetch_add(1, Ordering::Relaxed); }))
+    };
+    rt.physical_then(key_ev(Code::BracketLeft, cmd, true, false), Some(KeyEvent { key: Key::Command('['), mods: cmd }), Some('['), Some(menu_cb.clone()));
+    rt.physical_then(key_ev(Code::BracketLeft, cmd, true, true), Some(KeyEvent { key: Key::Command('['), mods: cmd }), Some('['), Some(menu_cb.clone()));
+    // Key release never carries a pending fallback even if passed with Unhandled.
+    rt.physical_then(key_ev(Code::BracketLeft, cmd, false, false), Some(KeyEvent { key: Key::Command('['), mods: cmd }), Some('['), Some(menu_cb.clone()));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [Some(KeyFallback::Menu), Some(KeyFallback::Menu), None]);
+    assert_eq!(menu_runs.load(Ordering::Relaxed), 2, "keys_first Menu runs on initial press and repeat, not release");
+    assert_eq!(rt.state.forwarded, [(Code::BracketLeft, false, false)]);
+
+    // Grab mode: returning true even when key_fallback is Some still suppresses every fallback action.
+    rt.state.grab_all = true;
+    rt.state.seen.clear();
+    rt.state.forwarded.clear();
+    rt.physical_then(key_ev(Code::KeyW, cmd, true, false), Some(KeyEvent { key: Key::Command('w'), mods: cmd }), Some('w'), Some(Unhandled::Close));
+    rt.physical_then(key_ev(Code::KeyM, cmd, true, false), Some(KeyEvent { key: Key::Command('m'), mods: cmd }), Some('m'), Some(Unhandled::Minimize));
+    rt.physical_then(key_ev(Code::Space, alt, true, false), Some(KeyEvent { key: Key::Text(" ".into()), mods: alt }), Some(' '), Some(Unhandled::WindowMenu));
+    rt.physical_then(key_ev(Code::BracketLeft, cmd, true, false), Some(KeyEvent { key: Key::Command('['), mods: cmd }), Some('['), Some(menu_cb));
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [
+        Some(KeyFallback::Close),
+        Some(KeyFallback::Minimize),
+        Some(KeyFallback::WindowMenu),
+        Some(KeyFallback::Menu),
+    ]);
+    assert_eq!(rt.state.forwarded.len(), 4);
+    assert!(!rt.take_user_close_request());
+    assert!(!rt.minimize_step(MinimizeEvent::Taken));
+    assert_eq!(rt.take_window_menu(), None);
+    assert_eq!(menu_runs.load(Ordering::Relaxed), 2);
+
+    // FocusLost reports None.
+    rt.state.seen.clear();
+    rt.physical_input(PhysicalInput::FocusLost);
+    rt.frame(0.0);
+    assert_eq!(rt.state.seen, [None]);
+}
+
+#[test]
+fn physical_input_key_fallback_propagates_to_logical_handlers_and_headless_api() {
+    use crate::{KeyFallback, PhysicalKeyCode as Code};
+    use crate::input::host_events::{KeyInput, keyboard_core};
+    use crate::runtime::WindowMenu;
+    use crate::window::MinimizeEvent;
+
+    #[derive(Default)]
+    struct Trace {
+        consume_app: bool,
+        log: Vec<(&'static str, Option<KeyFallback>)>,
+    }
+
+    fn view(_: &Trace, _: &mut Cx<Trace>) -> El {
+        el().key("pane").size(120.0, 80.0).focusable(true)
+            .on_physical_input(|s: &mut Trace, _, tx| {
+                s.log.push(("physical", tx.key_fallback()));
+                false
+            })
+            .on_key_preview(|s: &mut Trace, _, tx| {
+                s.log.push(("preview", tx.key_fallback()));
+                false
+            })
+            .on_key(|s: &mut Trace, _, tx| {
+                s.log.push(("el_key", tx.key_fallback()));
+                false
+            })
+    }
+
+    let mut rt = Runtime::new(Trace::default(), view, (120.0, 80.0), Env::new(true, 1.0));
+    rt.hooks.on_key_capture = Some(|s, _, tx| { s.log.push(("capture", tx.key_fallback())); false });
+    rt.on_key = Some(|s, _, tx| { s.log.push(("app_key", tx.key_fallback())); s.consume_app });
+    rt.frame(0.0);
+    click(&mut rt, "pane");
+    rt.frame(0.0);
+
+    let cmd = Mods { cmd: true, ..Mods::default() };
+    let alt = Mods { alt: true, ..Mods::default() };
+    let key_ev = |key: Code, mods: Mods, pressed: bool, repeat: bool| PhysicalInput::Key {
+        key, mods, pressed, repeat, text: None, consumed_mods: Default::default(),
+    };
+
+    // Public headless API: physical_key_input_with_fallback delivers KeyFallback across the whole chain.
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::KeyW, cmd, true, false),
+        KeyEvent { key: Key::Command('w'), mods: cmd },
+        Some('w'),
+        KeyFallback::Close,
+    );
+    rt.frame(0.0);
+    assert_eq!(rt.state.log, [
+        ("physical", Some(KeyFallback::Close)),
+        ("capture", Some(KeyFallback::Close)),
+        ("preview", Some(KeyFallback::Close)),
+        ("el_key", Some(KeyFallback::Close)),
+        ("app_key", Some(KeyFallback::Close)),
+    ]);
+    assert!(rt.take_user_close_request(), "unconsumed Close fires user close request");
+
+    // When a logical handler consumes the key, fallback does not fire.
+    rt.state.log.clear();
+    rt.state.consume_app = true;
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::KeyW, cmd, true, false),
+        KeyEvent { key: Key::Command('w'), mods: cmd },
+        Some('w'),
+        KeyFallback::Close,
+    );
+    rt.frame(0.0);
+    assert_eq!(rt.state.log.last(), Some(&("app_key", Some(KeyFallback::Close))));
+    assert!(!rt.take_user_close_request(), "consumed key suppresses fallback");
+
+    // Public headless API covers Minimize, WindowMenu, and Menu (including repeat + release rules).
+    rt.state.consume_app = false;
+    rt.state.log.clear();
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::KeyM, cmd, true, false),
+        KeyEvent { key: Key::Command('m'), mods: cmd },
+        Some('m'),
+        KeyFallback::Minimize,
+    );
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::Space, alt, true, false),
+        KeyEvent { key: Key::Text(" ".into()), mods: alt },
+        Some(' '),
+        KeyFallback::WindowMenu,
+    );
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::BracketLeft, cmd, true, true),
+        KeyEvent { key: Key::Command('['), mods: cmd },
+        Some('['),
+        KeyFallback::Menu,
+    );
+    rt.physical_key_input_with_fallback(
+        key_ev(Code::KeyW, cmd, false, false),
+        KeyEvent { key: Key::Command('w'), mods: cmd },
+        Some('w'),
+        KeyFallback::Close,
+    );
+    rt.frame(0.0);
+    let physical_seen: Vec<_> = rt.state.log.iter().filter(|(stage, _)| *stage == "physical").map(|(_, f)| *f).collect();
+    assert_eq!(physical_seen, [
+        Some(KeyFallback::Minimize),
+        Some(KeyFallback::WindowMenu),
+        Some(KeyFallback::Menu),
+        None,
+    ]);
+    assert!(rt.minimize_step(MinimizeEvent::Taken));
+    assert_eq!(rt.take_window_menu(), Some(WindowMenu::Keyboard));
+    assert!(!rt.take_user_close_request());
+
+    // Host event bridge (keyboard_core) preserves KeyInput::unhandled into Tx::key_fallback().
+    rt.state.log.clear();
+    rt.with_scoped_driver(|core, app| {
+        keyboard_core(core, app, KeyInput {
+            physical: Some(Code::Space),
+            logical: Some(KeyEvent { key: Key::Text(" ".into()), mods: alt }),
+            base: Some(' '),
+            mods: alt,
+            pressed: true,
+            repeat: false,
+            unhandled: Some(Unhandled::WindowMenu),
+            text: None,
+            consumed_mods: Mods::default(),
+        });
+    });
+    rt.frame(0.0);
+    assert_eq!(rt.state.log.first(), Some(&("physical", Some(KeyFallback::WindowMenu))));
+    assert_eq!(rt.take_window_menu(), Some(WindowMenu::Keyboard));
 }

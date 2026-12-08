@@ -226,26 +226,28 @@ fn scroll_x_with_multiple_children_unwraps_w_full_text_column() {
     let wide = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("wide")).unwrap();
     let short = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("short")).unwrap();
     assert_eq!(badge.rect[2], 40.0);
-    assert!(
-        wide.rect[2] > 400.0,
-        "w_full column in multi-child scroll_x unwraps past viewport width, got {}",
-        wide.rect[2]
-    );
+    assert!(wide.rect[2] > 400.0, "w_full column in multi-child scroll_x unwraps past viewport width, got {}", wide.rect[2]);
     assert_eq!(short.rect[2], 200.0, "w_full child keeps min-width 100% of viewport when narrower");
 }
+
 
 #[test]
 fn scroll_into_view_of_a_virtual_row_taller_than_the_viewport_lands_its_end_from_above() {
     // Short rows, one 500pt row in a 200pt viewport, and a varying tail after it.
     fn view(tail: &usize, _: &mut Cx<usize>) -> El {
         let n = 31 + *tail;
-        let stack = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            n,
-            20.0,
-            |_: &usize, i| format!("r{i}").into(),
-            |_: &usize, i| row().w_full().h(if i == 30 { 500.0 } else { 20.0 }),
-        );
-        col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(stack)
+        let stack = col()
+            .key("rows")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(n, 20.0, |_: &usize, i| format!("r{i}").into(), |_: &usize, i| {
+                row().w_full().h(if i == 30 { 500.0 } else { 20.0 })
+            });
+        col()
+            .key("scroll")
+            .size(200.0, 200.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(stack)
     }
     for tail in [0usize, 1, 2, 5] {
         let mut rt = Runtime::new(tail, view, (200.0, 200.0), Env::new(true, 1.0));
@@ -266,24 +268,16 @@ fn scroll_into_view_of_a_virtual_row_taller_than_the_viewport_lands_its_end_from
 #[test]
 fn raised_and_anchored_overlays_occlude_horizontal_wheel_touch_fling_and_autoscroll() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(300.0, 200.0)
+        col().size(300.0, 200.0)
             .child(
-                col()
-                    .key("bg")
-                    .size(300.0, 200.0)
-                    .scroll(ScrollSpec { stick_bottom: false })
-                    .scroll_xy()
+                col().key("bg").size(300.0, 200.0)
+                    .scroll(ScrollSpec { stick_bottom: false }).scroll_xy()
                     .child(el().size(1000.0, 1000.0)),
             )
             .child(el().key("panel").absolute(0.0, 0.0).size(150.0, 150.0).raise().fill(Color::WHITE))
             .child(el().key("anchor").absolute(160.0, 0.0).size(20.0, 20.0))
-            .child(el().key("pop").size(80.0, 80.0).fill(Color::WHITE).anchored(
-                "anchor",
-                crate::Side::Bottom,
-                crate::Align::Start,
-                0.0,
-            ))
+            .child(el().key("pop").size(80.0, 80.0).fill(Color::WHITE)
+                .anchored("anchor", crate::Side::Bottom, crate::Align::Start, 0.0))
     }
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -310,11 +304,7 @@ fn raised_and_anchored_overlays_occlude_horizontal_wheel_touch_fling_and_autoscr
     rt.touch(1, crate::TouchPhase::Moved, 10.0, 10.0, 0.04);
     rt.touch(1, crate::TouchPhase::Ended, 10.0, 10.0, 0.06);
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        (rt.scroll.scrolls[&bg].x.offset, rt.scroll.scrolls[&bg].offset),
-        (0.0, 0.0),
-        "touch over panel must not scroll bg"
-    );
+    assert_eq!((rt.scroll.scrolls[&bg].x.offset, rt.scroll.scrolls[&bg].offset), (0.0, 0.0), "touch over panel must not scroll bg");
 
     // Middle-click autoscroll over the raised panel must not latch onto bg.
     if cfg!(any(target_os = "windows", target_os = "linux")) {
@@ -328,26 +318,14 @@ fn keep_on_screen_virtual_row_in_scaled_viewport_holds_its_position() {
     fn view(inserted: &usize, _: &mut Cx<usize>) -> El {
         let ins = *inserted;
         let n = 60 + ins;
-        let stack = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-            n,
-            50.0,
-            move |_: &usize, i| {
-                if i < 2 {
-                    format!("r{i}").into()
-                } else if i < 2 + ins {
-                    format!("ins-{}", i - 2).into()
-                } else {
-                    format!("r{}", i - ins).into()
-                }
-            },
-            |_: &usize, _| el().w_full().h(50.0),
-        );
+        let stack = col().key("rows").w_full().growth(GrowthSpec::default())
+            .virtual_rows(n, 50.0, move |_: &usize, i| {
+                if i < 2 { format!("r{i}").into() }
+                else if i < 2 + ins { format!("ins-{}", i - 2).into() }
+                else { format!("r{}", i - ins).into() }
+            }, |_: &usize, _| el().w_full().h(50.0));
         col().size(1200.0, 1200.0).child(
-            col()
-                .key("scroll")
-                .size(200.0, 200.0)
-                .scale(4.0)
-                .origin(0.0, 0.0)
+            col().key("scroll").size(200.0, 200.0).scale(4.0).origin(0.0, 0.0)
                 .scroll(ScrollSpec { stick_bottom: false })
                 .child(stack),
         )

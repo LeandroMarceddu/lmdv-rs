@@ -18,24 +18,22 @@ use rav1d::Dav1dResult;
 use rav1d::include::dav1d::data::Dav1dData;
 use rav1d::include::dav1d::dav1d::{Dav1dContext, Dav1dLogger, Dav1dSettings};
 use rav1d::include::dav1d::headers::{
-    DAV1D_MC_BT470BG, DAV1D_MC_BT601, DAV1D_MC_BT709, DAV1D_MC_BT2020_CL, DAV1D_MC_BT2020_NCL, DAV1D_MC_FCC,
-    DAV1D_MC_IDENTITY, DAV1D_MC_SMPTE_YCGCO, DAV1D_MC_SMPTE240, DAV1D_MC_UNKNOWN, DAV1D_PIXEL_LAYOUT_I400,
-    DAV1D_PIXEL_LAYOUT_I420, DAV1D_PIXEL_LAYOUT_I422, DAV1D_PIXEL_LAYOUT_I444, Dav1dMatrixCoefficients,
-    Dav1dPixelLayout, Dav1dSequenceHeader,
+    DAV1D_MC_BT470BG, DAV1D_MC_BT601, DAV1D_MC_BT709, DAV1D_MC_BT2020_CL, DAV1D_MC_BT2020_NCL,
+    DAV1D_MC_FCC, DAV1D_MC_IDENTITY, DAV1D_MC_SMPTE_YCGCO, DAV1D_MC_SMPTE240, DAV1D_MC_UNKNOWN,
+    DAV1D_PIXEL_LAYOUT_I400, DAV1D_PIXEL_LAYOUT_I420, DAV1D_PIXEL_LAYOUT_I422,
+    DAV1D_PIXEL_LAYOUT_I444, Dav1dMatrixCoefficients, Dav1dPixelLayout, Dav1dSequenceHeader,
 };
 use rav1d::include::dav1d::picture::Dav1dPicture;
 use rav1d::src::lib::{
-    dav1d_close, dav1d_data_create, dav1d_data_unref, dav1d_default_settings, dav1d_get_picture, dav1d_open,
-    dav1d_picture_unref, dav1d_send_data,
+    dav1d_close, dav1d_data_create, dav1d_data_unref, dav1d_default_settings, dav1d_get_picture,
+    dav1d_open, dav1d_picture_unref, dav1d_send_data,
 };
 use yuv::{YuvPlanarImage, YuvRange, YuvStandardMatrix};
 
 use super::limits::too_large;
 use crate::{ImageError, ImageLimits};
 
-fn invalid(msg: &str) -> ImageError {
-    ImageError(format!("AVIF: {msg}"))
-}
+fn invalid(msg: &str) -> ImageError { ImageError(format!("AVIF: {msg}")) }
 
 /// Decodes an AVIF still to straight-alpha RGBA8 under `limits`.
 pub(super) fn decode_avif(bytes: &[u8], limits: ImageLimits) -> Result<(u32, u32, Vec<u8>), ImageError> {
@@ -58,10 +56,7 @@ pub(super) fn decode_avif(bytes: &[u8], limits: ImageLimits) -> Result<(u32, u32
 }
 
 #[cfg(test)]
-pub(super) fn decode_av1_frame_with_limit(
-    av1_bytes: &[u8],
-    limits: ImageLimits,
-) -> Result<(u32, u32, Vec<u8>), ImageError> {
+pub(super) fn decode_av1_frame_with_limit(av1_bytes: &[u8], limits: ImageLimits) -> Result<(u32, u32, Vec<u8>), ImageError> {
     let frame_size_limit = limits.rav1d_frame_size_limit().ok_or_else(too_large)?;
     let mut decoder = Rav1dDecoder::open(frame_size_limit)?;
     let pic = decoder.decode_still(av1_bytes)?;
@@ -218,7 +213,11 @@ fn seq_hdr(pic: &Dav1dPicture) -> Option<&Dav1dSequenceHeader> {
 }
 
 fn picture_range(pic: &Dav1dPicture) -> YuvRange {
-    if seq_hdr(pic).is_some_and(|h| h.color_range != 0) { YuvRange::Full } else { YuvRange::Limited }
+    if seq_hdr(pic).is_some_and(|h| h.color_range != 0) {
+        YuvRange::Full
+    } else {
+        YuvRange::Limited
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -270,13 +269,7 @@ fn plane_dims(w: usize, h: usize, plane: usize, chroma: Chroma) -> (usize, usize
     ((w + sx) >> sx, (h + sy) >> sy)
 }
 
-fn plane_u8(
-    pic: &Dav1dPicture,
-    plane: usize,
-    w: usize,
-    h: usize,
-    chroma: Chroma,
-) -> Result<(&[u8], usize), ImageError> {
+fn plane_u8(pic: &Dav1dPicture, plane: usize, w: usize, h: usize, chroma: Chroma) -> Result<(&[u8], usize), ImageError> {
     let ptr = pic.data[plane].ok_or_else(|| invalid("missing picture plane"))?;
     let (pw, ph) = plane_dims(w, h, plane, chroma);
     let stride_bytes = pic.stride[usize::from(plane != 0)];
@@ -294,13 +287,7 @@ fn plane_u8(
     Ok((slice, stride))
 }
 
-fn plane_u16(
-    pic: &Dav1dPicture,
-    plane: usize,
-    w: usize,
-    h: usize,
-    chroma: Chroma,
-) -> Result<(Cow<'_, [u16]>, usize), ImageError> {
+fn plane_u16(pic: &Dav1dPicture, plane: usize, w: usize, h: usize, chroma: Chroma) -> Result<(Cow<'_, [u16]>, usize), ImageError> {
     let ptr = pic.data[plane].ok_or_else(|| invalid("missing picture plane"))?;
     let (pw, ph) = plane_dims(w, h, plane, chroma);
     let stride_bytes = pic.stride[usize::from(plane != 0)];

@@ -27,7 +27,6 @@ fn nested_commits_and_unwinds_restore_the_outer_scope() {
         let _inner = enter();
         assert_eq!(*snapshot("item", &8), 8);
         panic!("discard inner scope");
-    })
-    .ok();
+    }).ok();
     assert_eq!(*snapshot("item", &7), 9);
 }

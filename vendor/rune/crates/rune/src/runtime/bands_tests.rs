@@ -2,28 +2,17 @@ use super::*;
 use crate::render::{KIND_RECT, KIND_SHADOW, NO_CLIP};
 
 fn shadow(rect: [f32; 4], sigma: f32) -> Instance {
-    Instance {
-        rect,
-        radii: [16.0; 4],
-        fill: [0.0, 0.0, 0.0, 0.3],
-        border: [0.0; 4],
-        params: [0.0, KIND_SHADOW, sigma, 1.0],
-        uv: [0.0; 4],
-        clip: NO_CLIP,
-        fade: [0; 4],
-    }
+    Instance { rect, radii: [16.0; 4], fill: [0.0, 0.0, 0.0, 0.3], border: [0.0; 4], params: [0.0, KIND_SHADOW, sigma, 1.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4] }
 }
 
 /// Each band's window in absolute device px, as `base_vs` clamps the grown quad to it.
 fn windows(out: &[Instance], grow: f32) -> Vec<[f32; 4]> {
-    out.iter()
-        .map(|i| {
-            let [x, y, w, h] = i.rect;
-            let [u0, v0, u1, v1] = i.uv;
-            assert!(u1 < 0.0, "every band carries the mark");
-            [(x - grow).max(x + u0), (y - grow).max(y + v0), (x + w + grow).min(x - u1), (y + h + grow).min(y + v1)]
-        })
-        .collect()
+    out.iter().map(|i| {
+        let [x, y, w, h] = i.rect;
+        let [u0, v0, u1, v1] = i.uv;
+        assert!(u1 < 0.0, "every band carries the mark");
+        [(x - grow).max(x + u0), (y - grow).max(y + v0), (x + w + grow).min(x - u1), (y + h + grow).min(y + v1)]
+    }).collect()
 }
 
 fn area(r: [f32; 4]) -> f32 {
@@ -46,11 +35,7 @@ fn a_big_shadow_draws_as_four_bands_around_the_box() {
         assert_eq!(area([a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]), 0.0, "bands never overlap");
     }
     let whole = shadow([100.0, 104.0, 1000.0, 600.0], 4.0);
-    assert!(
-        out.iter().all(|i| (i.rect, i.radii, i.fill, i.params, i.clip)
-            == (whole.rect, whole.radii, whole.fill, whole.params, whole.clip)),
-        "each band shades as the whole did"
-    );
+    assert!(out.iter().all(|i| (i.rect, i.radii, i.fill, i.params, i.clip) == (whole.rect, whole.radii, whole.fill, whole.params, whole.clip)), "each band shades as the whole did");
 }
 
 #[test]
@@ -72,16 +57,7 @@ fn a_shadow_with_a_hole_already_stays_one_quad() {
 #[test]
 fn a_big_border_ring_draws_as_bands_and_a_filled_box_never_asks() {
     let mut out = Vec::new();
-    let ring = Instance {
-        rect: [10.0, 10.0, 800.0, 500.0],
-        radii: [-16.0; 4],
-        fill: [0.0; 4],
-        border: [1.0; 4],
-        params: [1.0, KIND_RECT, 0.0, 1.0],
-        uv: [0.0; 4],
-        clip: NO_CLIP,
-        fade: [0; 4],
-    };
+    let ring = Instance { rect: [10.0, 10.0, 800.0, 500.0], radii: [-16.0; 4], fill: [0.0; 4], border: [1.0; 4], params: [1.0, KIND_RECT, 0.0, 1.0], uv: [0.0; 4], clip: NO_CLIP, fade: [0; 4] };
     push_ring(&mut out, ring);
     assert_eq!(out.len(), 4);
     let bands = windows(&out, 1.0);

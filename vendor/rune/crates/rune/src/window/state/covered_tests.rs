@@ -8,11 +8,7 @@ use crate::{Cx, El, Env, Spring, el, text};
 thread_local! { static BUILDS: Cell<u32> = const { Cell::new(0) }; }
 
 #[derive(Default)]
-struct Chat {
-    messages: u32,
-    read: u32,
-    polls: u32,
-}
+struct Chat { messages: u32, read: u32, polls: u32 }
 
 fn view(chat: &Chat, _: &mut Cx<Chat>) -> El {
     BUILDS.set(BUILDS.get() + 1);
@@ -29,12 +25,7 @@ fn shown_text(rt: &Runtime<Chat>) -> Option<String> {
 #[test]
 fn a_covered_window_builds_nothing_until_it_uncovers() {
     let mut rt = Runtime::new(Chat::default(), view, (200.0, 50.0), Env { system_dark: true, scale: 1.0 });
-    rt.poll = Some(|chat, _, _| {
-        chat.polls += 1;
-        let unread = chat.read < chat.messages;
-        chat.read = chat.messages;
-        unread
-    });
+    rt.poll = Some(|chat, _, _| { chat.polls += 1; let unread = chat.read < chat.messages; chat.read = chat.messages; unread });
     let start = crate::time::now();
     rt.wall_start = Some(start);
     rt.frame(0.0);
@@ -43,10 +34,7 @@ fn a_covered_window_builds_nothing_until_it_uncovers() {
     rt.set_live_visible(false);
     let (builds, commits, polls) = (BUILDS.get(), rt.stats.commits, rt.state.polls);
     for k in 1..=100 {
-        rt.update(|chat, tx| {
-            chat.messages += 1;
-            tx.wake_after(Duration::from_millis(10));
-        });
+        rt.update(|chat, tx| { chat.messages += 1; tx.wake_after(Duration::from_millis(10)); });
         covered_step(&mut rt);
         // Its timer comes due before the next message.
         rt.wall_start = Some(start - k * Duration::from_millis(20));
@@ -91,20 +79,14 @@ fn a_covered_window_lands_its_motion_when_it_uncovers() {
     let x = |rt: &Runtime<f32>| rt.presented("box").unwrap().0[0];
     let mut rt = Runtime::new(0.0_f32, view, (100.0, 100.0), Env { system_dark: true, scale: 1.0 });
     rt.frame(0.0);
-    rt.update(|x, tx| {
-        *x = 80.0;
-        tx.motion(Spring::new(0.3, 0.0));
-    });
+    rt.update(|x, tx| { *x = 80.0; tx.motion(Spring::new(0.3, 0.0)); });
     rt.frame(1.0 / 120.0);
     rt.frame(0.05);
     let mid = x(&rt);
     assert!(mid > 0.0 && mid < 80.0 && rt.animating, "in flight: {mid}");
     rt.set_live_visible(false);
     let commits = rt.stats.commits;
-    rt.update(|x, tx| {
-        *x = 40.0;
-        tx.motion(Spring::new(0.3, 0.0));
-    });
+    rt.update(|x, tx| { *x = 40.0; tx.motion(Spring::new(0.3, 0.0)); });
     covered_step(&mut rt);
     assert_eq!(x(&rt), mid, "nothing moves while covered");
     assert_eq!(rt.stats.commits, commits, "or builds");
@@ -124,19 +106,9 @@ fn a_poll_hears_each_visibility_change_once() {
     use super::sight::{Cover, Sight};
 
     #[derive(Default)]
-    struct Seen {
-        visible: Vec<bool>,
-    }
-    let mut rt = Runtime::new(
-        Seen::default(),
-        |_: &Seen, _: &mut Cx<Seen>| el(),
-        (100.0, 50.0),
-        Env { system_dark: true, scale: 1.0 },
-    );
-    rt.poll = Some(|seen, _, tx| {
-        seen.visible.push(tx.window_visible());
-        false
-    });
+    struct Seen { visible: Vec<bool> }
+    let mut rt = Runtime::new(Seen::default(), |_: &Seen, _: &mut Cx<Seen>| el(), (100.0, 50.0), Env { system_dark: true, scale: 1.0 });
+    rt.poll = Some(|seen, _, tx| { seen.visible.push(tx.window_visible()); false });
     rt.frame(0.0);
     assert_eq!(std::mem::take(&mut rt.state.visible), [true]);
     let mut sight = Sight::Seen;
@@ -145,9 +117,7 @@ fn a_poll_hears_each_visibility_change_once() {
     let step = |rt: &mut Runtime<Seen>, sight: Sight, minimized: bool| {
         rt.set_live_visible(!sight.covered() && !minimized);
         let woken = rt.wake_deadline().is_some_and(|due| due <= rt.clock);
-        if woken {
-            covered_step(rt);
-        }
+        if woken { covered_step(rt); }
         (woken, std::mem::take(&mut rt.state.visible))
     };
     sight = sight.step(Cover::System, true);
@@ -167,12 +137,7 @@ fn a_poll_hears_each_visibility_change_once() {
 #[test]
 fn a_covered_window_with_a11y_skips_ordinary_builds_and_updates_on_uncover() {
     let mut rt = Runtime::new(Chat::default(), view, (200.0, 50.0), Env { system_dark: true, scale: 1.0 });
-    rt.poll = Some(|chat, _, _| {
-        chat.polls += 1;
-        let unread = chat.read < chat.messages;
-        chat.read = chat.messages;
-        unread
-    });
+    rt.poll = Some(|chat, _, _| { chat.polls += 1; let unread = chat.read < chat.messages; chat.read = chat.messages; unread });
     let start = crate::time::now();
     rt.wall_start = Some(start);
     rt.frame(0.0);
@@ -182,10 +147,7 @@ fn a_covered_window_with_a11y_skips_ordinary_builds_and_updates_on_uncover() {
     rt.set_live_visible(false);
     let (builds, commits, polls) = (BUILDS.get(), rt.stats.commits, rt.state.polls);
     for k in 1..=30 {
-        rt.update(|chat, tx| {
-            chat.messages += 1;
-            tx.wake_after(Duration::from_millis(10));
-        });
+        rt.update(|chat, tx| { chat.messages += 1; tx.wake_after(Duration::from_millis(10)); });
         covered_step(&mut rt);
         rt.wall_start = Some(start - k * Duration::from_millis(20));
         covered_step(&mut rt);
@@ -213,11 +175,7 @@ fn a_covered_window_with_a11y_skips_ordinary_builds_and_updates_on_uncover() {
 #[test]
 fn a_covered_window_with_a11y_builds_once_on_first_activation() {
     let mut rt = Runtime::new(Chat::default(), view, (200.0, 50.0), Env { system_dark: true, scale: 1.0 });
-    rt.poll = Some(|chat, _, _| {
-        let unread = chat.read < chat.messages;
-        chat.read = chat.messages;
-        unread
-    });
+    rt.poll = Some(|chat, _, _| { let unread = chat.read < chat.messages; chat.read = chat.messages; unread });
     rt.frame(0.0);
     rt.set_live_visible(false);
 
@@ -267,20 +225,19 @@ fn a_covered_window_with_a11y_builds_once_on_first_activation() {
 #[test]
 fn a_covered_window_with_a11y_builds_once_for_assistive_action() {
     #[derive(Default)]
-    struct Counter {
-        messages: u32,
-        clicks: u32,
-    }
+    struct Counter { messages: u32, clicks: u32 }
     fn counter_view(s: &Counter, _: &mut Cx<Counter>) -> El {
         BUILDS.set(BUILDS.get() + 1);
-        crate::col().child(text(format!("m={} c={}", s.messages, s.clicks)).key("status")).child(
-            el().key("btn")
-                .size(40.0, 20.0)
-                .focusable(true)
-                .role("button")
-                .label("Act")
-                .on_press(|s: &mut Counter| s.clicks += 1),
-        )
+        crate::col()
+            .child(text(format!("m={} c={}", s.messages, s.clicks)).key("status"))
+            .child(
+                el().key("btn")
+                    .size(40.0, 20.0)
+                    .focusable(true)
+                    .role("button")
+                    .label("Act")
+                    .on_press(|s: &mut Counter| s.clicks += 1),
+            )
     }
 
     let mut rt = Runtime::new(Counter::default(), counter_view, (200.0, 80.0), Env { system_dark: true, scale: 1.0 });
@@ -333,12 +290,20 @@ fn a_covered_window_with_a11y_builds_once_for_programmatic_focus_request() {
             .child(el().key("prompt").size(80.0, 20.0).focusable(true).label("Prompt"));
         if s.permission_open {
             root = root.child(
-                el().key("perm-card").size(120.0, 40.0).focusable(true).role("region").label("Permission required"),
+                el().key("perm-card")
+                    .size(120.0, 40.0)
+                    .focusable(true)
+                    .role("region")
+                    .label("Permission required"),
             );
         }
         if s.second_open {
             root = root.child(
-                el().key("second-card").size(120.0, 40.0).focusable(true).role("region").label("Second permission"),
+                el().key("second-card")
+                    .size(120.0, 40.0)
+                    .focusable(true)
+                    .role("region")
+                    .label("Second permission"),
             );
         }
         root
@@ -379,11 +344,7 @@ fn a_covered_window_with_a11y_builds_once_for_programmatic_focus_request() {
     assert_eq!(BUILDS.get() - builds, 1, "programmatic Tx::focus builds once");
     let update = rt.a11y_update().expect("a11y tree updates with focused permission card");
     let focused = update.nodes.iter().find(|(id, _)| *id == update.focus).map(|(_, n)| (n.author_id(), n.label()));
-    assert_eq!(
-        focused,
-        Some((Some("perm-card"), Some("Permission required"))),
-        "focus reaches the permission card while covered"
-    );
+    assert_eq!(focused, Some((Some("perm-card"), Some("Permission required"))), "focus reaches the permission card while covered");
 
     // Ordinary updates afterwards do zero builds again.
     for _ in 0..5 {
@@ -399,4 +360,76 @@ fn a_covered_window_with_a11y_builds_once_for_programmatic_focus_request() {
     let update2 = rt.a11y_update().expect("a11y tree updates with second focused card");
     let focused2 = update2.nodes.iter().find(|(id, _)| *id == update2.focus).map(|(_, n)| (n.author_id(), n.label()));
     assert_eq!(focused2, Some((Some("second-card"), Some("Second permission"))));
+}
+
+/// Switching away from a window (covering/occluding it) and returning settles running motion
+/// without re-pinning a scrolled-up `stick_bottom` viewport to the bottom — even when new rows
+/// arrive while covered or when a virtual list is active — while a viewport that was already
+/// pinned at the bottom continues to follow and land on the latest row.
+#[test]
+fn uncovering_a_window_preserves_scrolled_up_stick_bottom_position() {
+    use crate::{GrowthSpec, ScrollSpec, col};
+
+    fn list_view(rows: &usize, _: &mut Cx<usize>) -> El {
+        let mut stack = col().key("stack").w_full().growth(GrowthSpec::default()).virtualize(40.0);
+        for i in 0..*rows {
+            stack = stack.child(el().key(format!("r{i}")).w_full().h(40.0));
+        }
+        col()
+            .key("scroll")
+            .size(200.0, 200.0)
+            .scroll(ScrollSpec { stick_bottom: true })
+            .child(stack)
+    }
+
+    let mut rt = Runtime::new(60usize, list_view, (200.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.scroll_at_bottom("scroll"), Some(true));
+
+    // Scroll up into the middle of the list and let the wheel settle.
+    for _ in 0..5 {
+        rt.wheel(100.0, 100.0, 240.0);
+        rt.frame(1.0 / 120.0);
+    }
+    for _ in 0..60 {
+        rt.frame(1.0 / 120.0);
+    }
+    let scroll_y = |rt: &Runtime<usize>| -> f64 {
+        let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("scroll")).unwrap().id;
+        rt.scroll.scrolls[&id].offset
+    };
+    assert_eq!(rt.scroll_at_bottom("scroll"), Some(false));
+    let before_offset = scroll_y(&rt);
+    assert!(before_offset > 0.0 && before_offset < 2000.0, "scrolled up: {before_offset}");
+
+    // Window becomes covered (e.g. macOS WindowEvent::Occluded(true)) while new rows arrive.
+    rt.set_live_visible(false);
+    rt.update(|rows, _| *rows = 65);
+    covered_step(&mut rt);
+
+    // Window uncovers (WindowEvent::Occluded(false)) and also receives focus on the same frame.
+    rt.set_live_visible(true);
+    rt.settle_reveal();
+    rt.window_focus(true);
+    rt.frame(1.0 / 120.0);
+
+    assert_eq!(rt.scroll_at_bottom("scroll"), Some(false), "uncover must not re-pin a scrolled-up viewport");
+    let after_offset = scroll_y(&rt);
+    assert!((after_offset - before_offset).abs() < 0.5, "scroll position drifted across uncover: {before_offset} -> {after_offset}");
+
+    // Now test the pinned case: a reader already at the bottom stays pinned across uncover.
+    rt.update(|_, tx| tx.scroll_to_bottom_instant("scroll"));
+    rt.frame(1.0 / 120.0);
+    assert_eq!(rt.scroll_at_bottom("scroll"), Some(true));
+
+    rt.set_live_visible(false);
+    rt.update(|rows, _| *rows = 75);
+    covered_step(&mut rt);
+    rt.set_live_visible(true);
+    rt.settle_reveal();
+    rt.frame(1.0 / 120.0);
+
+    assert_eq!(rt.scroll_at_bottom("scroll"), Some(true), "an already-pinned viewport still lands at the bottom on uncover");
+    assert!(!rt.animating, "uncovering lands growth without leftover motion");
 }

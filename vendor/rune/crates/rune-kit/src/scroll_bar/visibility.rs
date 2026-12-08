@@ -243,9 +243,7 @@ fn follow(state: &mut BarState, f: Follow) -> Effects<Effect> {
         return effects;
     }
 
-    let pulse = |f: &Follow| {
-        (Phase::Pulsing { until: f.now + (f.hold.as_secs_f64() + FADE_TAIL) }, Some(Opacity::Pulse { hold: f.hold }))
-    };
+    let pulse = |f: &Follow| (Phase::Pulsing { until: f.now + (f.hold.as_secs_f64() + FADE_TAIL) }, Some(Opacity::Pulse { hold: f.hold }));
     let (phase, opacity) = match prev {
         BarState::Always { .. } => {
             if f.scrolled && !f.instant {

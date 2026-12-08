@@ -1,8 +1,8 @@
 //! The desktop's light/dark, contrast, reduced-motion and double-click preferences on Linux, from
 //! the XDG desktop portal (`org.freedesktop.portal.Settings`: `org.freedesktop.appearance`
 //! `color-scheme`, `contrast` and `reduced-motion`, `org.gnome.desktop.interface`
-//! `enable-animations` for portals such as `xdg-desktop-portal-gtk` and older GNOME that expose
-//! animations there, and `org.gnome.desktop.peripherals.mouse` `double-click` in milliseconds).
+//! `enable-animations` / `overlay-scrolling` (for portals such as `xdg-desktop-portal-gtk`
+//! and GNOME), and `org.gnome.desktop.peripherals.mouse` `double-click` in milliseconds).
 //! winit reports no theme on Wayland unless the app set one, so hosts ask here before falling back
 //! to dark. One worker thread, started when the event loop is made (`begin`), so that a portal
 //! that is up has answered before the first window asks, reads the settings once and follows
@@ -11,7 +11,7 @@
 //! redraw, which rereads the cached atomics without touching disk or D-Bus on the UI thread. The
 //! same worker reads and follows the keys an app asked for (`desktop_settings`).
 
-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::{OnceLock, atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering}};
 
 use crate::platform::preferences::{DEFAULT_DOUBLE_CLICK_MS, clamp_double_click_ms};
 use crate::platform::text_scale::{DEFAULT as DEFAULT_TEXT_SCALE, from_f64 as text_scale_from_f64};
@@ -73,9 +73,7 @@ fn record_fallback_scheme(slot: &AtomicU8, dark: bool) -> bool {
     let value = if dark { DARK } else { LIGHT };
     let mut prev = slot.load(Ordering::Relaxed);
     loop {
-        if has_portal_scheme(prev) {
-            return false;
-        }
+        if has_portal_scheme(prev) { return false; }
         match slot.compare_exchange_weak(prev, value, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return (prev & SCHEME_VALUE_MASK) != value,
             Err(actual) => prev = actual,
@@ -151,54 +149,48 @@ fn record_fallback_reduced_motion(slot: &AtomicU8, reduced: bool) -> bool {
     })
 }
 
-/// Contrast bitfield in an `AtomicU8`:
-/// - `PORTAL_CONTRAST_KNOWN` / `PORTAL_CONTRAST_MORE`: `org.freedesktop.appearance` `contrast` (`1` = higher contrast)
-/// - `FALLBACK_CONTRAST_MORE`: one-shot fallback read on the worker thread when the portal did not answer `contrast`
-const PORTAL_CONTRAST_KNOWN: u8 = 1 << 0;
-const PORTAL_CONTRAST_MORE: u8 = 1 << 1;
-const FALLBACK_CONTRAST_MORE: u8 = 1 << 2;
+/// Bitfield for portal boolean `u32` flags (`contrast`, `reduced-transparency`): `1` = enabled,
+/// `0` / unknown = no preference. Once the portal answers (`PORTAL_FLAG_KNOWN`), it overrides the
+/// one-shot fallback (`FALLBACK_FLAG_ON`).
+const PORTAL_FLAG_KNOWN: u8 = 1 << 0;
+const PORTAL_FLAG_ON: u8 = 1 << 1;
+const FALLBACK_FLAG_ON: u8 = 1 << 2;
 
-/// Whether the Settings portal has answered `org.freedesktop.appearance` `contrast`.
-fn has_portal_contrast(bits: u8) -> bool {
-    bits & PORTAL_CONTRAST_KNOWN != 0
+fn has_portal_flag(bits: u8) -> bool { bits & PORTAL_FLAG_KNOWN != 0 }
+fn resolved_flag(bits: u8) -> bool {
+    if has_portal_flag(bits) { bits & PORTAL_FLAG_ON != 0 } else { bits & FALLBACK_FLAG_ON != 0 }
 }
-
-/// Resolves the stored contrast bits to the effective increased-contrast preference.
-/// Once the portal key answers, it is authoritative (`contrast == 1` requests higher contrast);
-/// otherwise the one-shot fallback value applies.
-fn resolved_contrast(bits: u8) -> bool {
-    if has_portal_contrast(bits) { bits & PORTAL_CONTRAST_MORE != 0 } else { bits & FALLBACK_CONTRAST_MORE != 0 }
-}
-
-fn update_contrast(slot: &AtomicU8, update: impl Fn(u8) -> u8) -> bool {
+fn update_flag(slot: &AtomicU8, update: impl Fn(u8) -> u8) -> bool {
     let mut prev = slot.load(Ordering::Relaxed);
     loop {
         let next = update(prev);
         match slot.compare_exchange_weak(prev, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return resolved_contrast(prev) != resolved_contrast(next),
+            Ok(_) => return resolved_flag(prev) != resolved_flag(next),
             Err(actual) => prev = actual,
         }
     }
 }
-
-/// Records `org.freedesktop.appearance` `contrast` (`1` = higher contrast, `0` and unknown
-/// values = no preference per the XDG Settings portal spec). Returns whether the effective
-/// increased-contrast state changed.
-fn record_contrast(slot: &AtomicU8, value: u32) -> bool {
-    update_contrast(slot, |bits| {
-        let bits = (bits | PORTAL_CONTRAST_KNOWN) & !PORTAL_CONTRAST_MORE;
-        if value == 1 { bits | PORTAL_CONTRAST_MORE } else { bits }
+fn record_flag(slot: &AtomicU8, value: u32) -> bool {
+    update_flag(slot, |b| {
+        let b = (b | PORTAL_FLAG_KNOWN) & !PORTAL_FLAG_ON;
+        if value == 1 { b | PORTAL_FLAG_ON } else { b }
+    })
+}
+fn record_fallback_flag(slot: &AtomicU8, on: bool) -> bool {
+    update_flag(slot, |b| {
+        let b = b & !FALLBACK_FLAG_ON;
+        if on { b | FALLBACK_FLAG_ON } else { b }
     })
 }
 
-/// Records the one-shot fallback result (read off the UI thread when the portal did not answer
-/// `contrast`). Returns whether the effective increased-contrast state changed.
-fn record_fallback_contrast(slot: &AtomicU8, more: bool) -> bool {
-    update_contrast(slot, |bits| {
-        let bits = bits & !FALLBACK_CONTRAST_MORE;
-        if more { bits | FALLBACK_CONTRAST_MORE } else { bits }
-    })
-}
+fn has_portal_contrast(bits: u8) -> bool { has_portal_flag(bits) }
+fn resolved_contrast(bits: u8) -> bool { resolved_flag(bits) }
+fn record_contrast(slot: &AtomicU8, value: u32) -> bool { record_flag(slot, value) }
+fn record_fallback_contrast(slot: &AtomicU8, more: bool) -> bool { record_fallback_flag(slot, more) }
+fn has_portal_reduced_transparency(bits: u8) -> bool { has_portal_flag(bits) }
+fn resolved_reduced_transparency(bits: u8) -> bool { resolved_flag(bits) }
+fn record_reduced_transparency(slot: &AtomicU8, value: u32) -> bool { record_flag(slot, value) }
+fn record_fallback_reduced_transparency(slot: &AtomicU8, reduced: bool) -> bool { record_fallback_flag(slot, reduced) }
 
 /// Stored double-click interval in an `AtomicU32`:
 /// - `0` (`DOUBLE_CLICK_UNKNOWN`) when neither the portal nor fallback has answered
@@ -242,9 +234,7 @@ fn record_fallback_double_click(slot: &AtomicU32, ms: u32) -> bool {
     let Some(clamped) = clamp_double_click_ms(ms) else { return false };
     let mut prev = slot.load(Ordering::Relaxed);
     loop {
-        if has_portal_double_click(prev) {
-            return false;
-        }
+        if has_portal_double_click(prev) { return false; }
         match slot.compare_exchange_weak(prev, clamped, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return effective_double_click_ms(prev) != clamped,
             Err(actual) => prev = actual,
@@ -289,9 +279,7 @@ fn record_fallback_text_scale(slot: &AtomicU64, scale: f32) -> bool {
     let next = u64::from(clamped.to_bits());
     let mut prev = slot.load(Ordering::Relaxed);
     loop {
-        if has_portal_text_scale(prev) {
-            return false;
-        }
+        if has_portal_text_scale(prev) { return false; }
         match slot.compare_exchange_weak(prev, next, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return effective_text_scale(prev).to_bits() != clamped.to_bits(),
             Err(actual) => prev = actual,
@@ -299,46 +287,87 @@ fn record_fallback_text_scale(slot: &AtomicU64, scale: f32) -> bool {
     }
 }
 
+const APPEARANCE_NAMESPACE: &str = "org.freedesktop.appearance";
+const COLOR_SCHEME_KEY: &str = "color-scheme";
+const ACCENT_COLOR_KEY: &str = "accent-color";
+const CONTRAST_KEY: &str = "contrast";
+const REDUCED_MOTION_KEY: &str = "reduced-motion";
+const REDUCED_TRANSPARENCY_KEY: &str = "reduced-transparency";
+const BUTTON_PLACEMENT_KEY: &str = "button-placement";
+const GNOME_INTERFACE_NAMESPACE: &str = "org.gnome.desktop.interface";
+const ENABLE_ANIMATIONS_KEY: &str = "enable-animations";
+const TEXT_SCALING_FACTOR_KEY: &str = "text-scaling-factor";
+const CURSOR_BLINK_KEY: &str = "cursor-blink";
+const CURSOR_BLINK_TIME_KEY: &str = "cursor-blink-time";
+const OVERLAY_SCROLLING_KEY: &str = "overlay-scrolling";
+const MOUSE_NAMESPACE: &str = "org.gnome.desktop.peripherals.mouse";
+const DOUBLE_CLICK_KEY: &str = "double-click";
+const WM_NAMESPACE: &str = "org.gnome.desktop.wm.preferences";
+const BUTTON_LAYOUT_KEY: &str = "button-layout";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PortalKey { ColorScheme, AccentColor, Contrast, ReducedMotion, ReducedTransparency, ButtonPlacement, EnableAnimations, TextScalingFactor, CursorBlink, CursorBlinkTime, OverlayScrolling, DoubleClick, ButtonLayout }
+
+/// Maps a Settings portal `(namespace, key)` to the internal Rune preference it drives, returning
+/// `None` when `left_to_app` is enabled or for keys Rune does not track internally.
+fn rune_key(namespace: &str, key: &str, left_to_app: bool) -> Option<PortalKey> {
+    if left_to_app { return None; }
+    match (namespace, key) {
+        (APPEARANCE_NAMESPACE, COLOR_SCHEME_KEY) => Some(PortalKey::ColorScheme),
+        (APPEARANCE_NAMESPACE, ACCENT_COLOR_KEY) => Some(PortalKey::AccentColor),
+        (APPEARANCE_NAMESPACE, CONTRAST_KEY) => Some(PortalKey::Contrast),
+        (APPEARANCE_NAMESPACE, REDUCED_MOTION_KEY) => Some(PortalKey::ReducedMotion),
+        (APPEARANCE_NAMESPACE, REDUCED_TRANSPARENCY_KEY) => Some(PortalKey::ReducedTransparency),
+        (APPEARANCE_NAMESPACE, BUTTON_PLACEMENT_KEY) => Some(PortalKey::ButtonPlacement),
+        (GNOME_INTERFACE_NAMESPACE, ENABLE_ANIMATIONS_KEY) => Some(PortalKey::EnableAnimations),
+        (GNOME_INTERFACE_NAMESPACE, TEXT_SCALING_FACTOR_KEY) => Some(PortalKey::TextScalingFactor),
+        (GNOME_INTERFACE_NAMESPACE, CURSOR_BLINK_KEY) => Some(PortalKey::CursorBlink),
+        (GNOME_INTERFACE_NAMESPACE, CURSOR_BLINK_TIME_KEY) => Some(PortalKey::CursorBlinkTime),
+        (GNOME_INTERFACE_NAMESPACE, OVERLAY_SCROLLING_KEY) => Some(PortalKey::OverlayScrolling),
+        (MOUSE_NAMESPACE, DOUBLE_CLICK_KEY) => Some(PortalKey::DoubleClick),
+        (WM_NAMESPACE, BUTTON_LAYOUT_KEY) => Some(PortalKey::ButtonLayout),
+        _ => None,
+    }
+}
+
+/// Starts the one-shot portal worker unless preferences are left to the app and the caller is not
+/// `rune::desktop_setting`. Returns whether `start` ran on this call.
+fn start_worker_once(watch: &OnceLock<()>, for_desktop_setting: bool, start: impl FnOnce()) -> bool {
+    if !for_desktop_setting && crate::platform::preferences::left_to_app() { return false; }
+    let mut started = false;
+    watch.get_or_init(|| { started = true; start(); });
+    started
+}
+
 #[cfg(all(target_os = "linux", feature = "dbus"))]
 mod dbus {
     use futures_lite::{FutureExt, StreamExt};
-    use std::{
-        sync::{
-            Arc, Mutex, OnceLock, Weak,
-            atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering},
-            mpsc,
-        },
-        time::{Duration, Instant},
-    };
+    use std::{sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering}, mpsc}, time::{Duration, Instant}};
     use winit::window::Window;
-    use zbus::{
-        Connection, Proxy,
-        zvariant::{OwnedValue, Value},
-    };
+    use zbus::{Connection, Proxy, zvariant::{OwnedValue, Value}};
 
     use super::{
-        DOUBLE_CLICK_UNKNOWN, TEXT_SCALE_UNKNOWN, UNKNOWN, effective_text_scale, has_portal_contrast,
-        has_portal_double_click, has_portal_motion, has_portal_scheme, has_portal_text_scale, record_contrast,
-        record_double_click, record_enable_animations, record_fallback_contrast, record_fallback_double_click,
-        record_fallback_reduced_motion, record_fallback_scheme, record_fallback_text_scale, record_reduced_motion,
-        record_scheme, record_text_scale, resolved_contrast, resolved_reduced_motion, seed_reduced_motion, seed_scheme,
-        stored_dark, stored_double_click_secs,
+        ACCENT_COLOR_KEY, APPEARANCE_NAMESPACE, BUTTON_LAYOUT_KEY, BUTTON_PLACEMENT_KEY,
+        COLOR_SCHEME_KEY, CONTRAST_KEY, CURSOR_BLINK_KEY, CURSOR_BLINK_TIME_KEY,
+        DEFAULT_TEXT_SCALE, DOUBLE_CLICK_KEY, DOUBLE_CLICK_UNKNOWN, ENABLE_ANIMATIONS_KEY,
+        GNOME_INTERFACE_NAMESPACE, MOUSE_NAMESPACE, OVERLAY_SCROLLING_KEY, PortalKey, REDUCED_MOTION_KEY,
+        REDUCED_TRANSPARENCY_KEY, TEXT_SCALE_UNKNOWN, TEXT_SCALING_FACTOR_KEY, UNKNOWN,
+        WM_NAMESPACE, effective_text_scale, has_portal_contrast, has_portal_double_click,
+        has_portal_motion, has_portal_reduced_transparency, has_portal_scheme,
+        has_portal_text_scale, record_contrast, record_double_click, record_enable_animations,
+        record_fallback_contrast, record_fallback_double_click, record_fallback_reduced_motion,
+        record_fallback_reduced_transparency, record_fallback_scheme, record_fallback_text_scale,
+        record_reduced_motion, record_reduced_transparency, record_scheme, record_text_scale,
+        resolved_contrast, resolved_reduced_motion, resolved_reduced_transparency, rune_key,
+        seed_reduced_motion, seed_scheme, start_worker_once, stored_dark, stored_double_click_secs,
     };
+    use crate::platform::accent::{PortalAccent, parse_portal_accent};
+    use crate::platform::caret_blink::{CaretBlinkTiming, PortalCaretBlink};
+    use crate::platform::preferences::{Appearance, left_to_app};
+    use crate::platform::scroll_bars::{PortalOverlayScrolling, ScrollBars};
     use crate::platform::portal::{self, DEST, PATH};
-    use crate::platform::preferences::Appearance;
 
     const INTERFACE: &str = "org.freedesktop.portal.Settings";
-    const APPEARANCE_NAMESPACE: &str = "org.freedesktop.appearance";
-    const COLOR_SCHEME_KEY: &str = "color-scheme";
-    const CONTRAST_KEY: &str = "contrast";
-    const REDUCED_MOTION_KEY: &str = "reduced-motion";
-    const GNOME_INTERFACE_NAMESPACE: &str = "org.gnome.desktop.interface";
-    const ENABLE_ANIMATIONS_KEY: &str = "enable-animations";
-    const TEXT_SCALING_FACTOR_KEY: &str = "text-scaling-factor";
-    const MOUSE_NAMESPACE: &str = "org.gnome.desktop.peripherals.mouse";
-    const DOUBLE_CLICK_KEY: &str = "double-click";
-    const WM_NAMESPACE: &str = "org.gnome.desktop.wm.preferences";
-    const BUTTON_LAYOUT_KEY: &str = "button-layout";
     /// How long the portal has for its first answer, from when the worker starts, before the
     /// first window stops waiting for it (as sctk-adwaita waits for its frame's); a slower answer
     /// redraws the windows when it arrives.
@@ -347,10 +376,14 @@ mod dbus {
     const RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
     static SCHEME: AtomicU8 = AtomicU8::new(UNKNOWN);
+    static ACCENT: PortalAccent = PortalAccent::new();
     static CONTRAST: AtomicU8 = AtomicU8::new(0);
     static MOTION: AtomicU8 = AtomicU8::new(0);
+    static REDUCED_TRANSPARENCY: AtomicU8 = AtomicU8::new(0);
     static DOUBLE_CLICK: AtomicU32 = AtomicU32::new(DOUBLE_CLICK_UNKNOWN);
     static TEXT_SCALE: AtomicU64 = AtomicU64::new(TEXT_SCALE_UNKNOWN);
+    static CURSOR_BLINK: PortalCaretBlink = PortalCaretBlink::new();
+    static OVERLAY_SCROLLING: PortalOverlayScrolling = PortalOverlayScrolling::new();
     static WATCH: OnceLock<()> = OnceLock::new();
     /// The worker's first answer on its way, and when the worker started: the first ask takes
     /// it and waits for what is left of `FIRST_ANSWER`; an ask meanwhile waits behind it.
@@ -365,25 +398,19 @@ mod dbus {
     /// `rune::last_appearance`: `last` is what the first frame draws with until the portal
     /// answers, and `keep` gets every answer that differs from what it last had, on the worker.
     pub(crate) fn last(last: Option<Appearance>, keep: Box<dyn FnMut(Appearance) + Send>) {
+        if left_to_app() { return; }
         *KEEP.lock().unwrap_or_else(|e| e.into_inner()) = Some((keep, last));
         let Some(last) = last else { return };
-        if let Some(dark) = last.dark {
-            seed_scheme(&SCHEME, dark);
-        }
+        if let Some(dark) = last.dark { seed_scheme(&SCHEME, dark); }
         seed_reduced_motion(&MOTION, last.reduced_motion);
         SEEDED.store(true, Ordering::Relaxed);
     }
 
     /// Gives the keeper the appearance as it stands, when it isn't what the keeper last had.
     fn keep_now() {
-        let now = Appearance {
-            dark: stored_dark(SCHEME.load(Ordering::Relaxed)),
-            reduced_motion: resolved_reduced_motion(MOTION.load(Ordering::Relaxed)),
-        };
+        let now = Appearance { dark: stored_dark(SCHEME.load(Ordering::Relaxed)), reduced_motion: resolved_reduced_motion(MOTION.load(Ordering::Relaxed)) };
         let mut keeper = KEEP.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((keep, had)) = keeper.as_mut()
-            && *had != Some(now)
-        {
+        if let Some((keep, had)) = keeper.as_mut() && *had != Some(now) {
             keep(now);
             *had = Some(now);
         }
@@ -392,20 +419,26 @@ mod dbus {
     /// Starts the worker, if it isn't started, without waiting for it. An event loop calls this
     /// before it is built: the worker's connection, its reads and its fallback (which loads
     /// GSettings) then run beside the app's setup, not in the first window's creation.
+    /// Skipped when the app called `leave_preferences_to_app()`.
     pub(crate) fn begin() {
-        WATCH.get_or_init(start);
+        start_worker_once(&WATCH, false, start);
+    }
+
+    /// Starts the portal worker for an explicit `rune::desktop_setting` watch even when
+    /// `leave_preferences_to_app()` is set.
+    pub(crate) fn begin_for_desktop_setting() {
+        start_worker_once(&WATCH, true, start);
     }
 
     /// The first ask: waits for the worker's first answer, until `FIRST_ANSWER` after it started.
     /// With the last run's appearance to draw with (`last`) it doesn't wait: the answer, when it
-    /// differs, redraws the windows.
+    /// differs, redraws the windows. Skipped when the app called `leave_preferences_to_app()`.
     fn first_answer() {
-        WATCH.get_or_init(start);
+        if left_to_app() { return; }
+        start_worker_once(&WATCH, false, start);
         let mut first = FIRST.lock().unwrap_or_else(|e| e.into_inner());
         let Some((answer, started)) = first.take() else { return };
-        if SEEDED.load(Ordering::Relaxed) {
-            return;
-        }
+        if SEEDED.load(Ordering::Relaxed) { return; }
         answer.recv_timeout(FIRST_ANSWER.saturating_sub(started.elapsed())).ok();
     }
     static WINDOWS: Mutex<Vec<Weak<Window>>> = Mutex::new(Vec::new());
@@ -413,6 +446,7 @@ mod dbus {
     /// Some(true) when the desktop prefers dark, Some(false) light (including portal `0` "no
     /// preference", which GNOME's Default style reports), or None when no portal has answered.
     pub(crate) fn dark() -> Option<bool> {
+        if left_to_app() { return None; }
         first_answer();
         stored_dark(SCHEME.load(Ordering::Relaxed))
     }
@@ -420,22 +454,38 @@ mod dbus {
     /// Whether the desktop asks for reduced motion, cached from the Settings portal (or a
     /// one-shot off-UI-thread fallback when the portal answers neither motion key).
     pub(crate) fn reduced_motion() -> bool {
+        if left_to_app() { return false; }
         first_answer();
         resolved_reduced_motion(MOTION.load(Ordering::Relaxed))
     }
 
-    /// Whether the desktop asks for higher contrast, cached from the Settings portal
-    /// (`org.freedesktop.appearance` `contrast`) or a one-shot off-UI-thread fallback when the
-    /// portal does not answer that key.
+    /// Cached `org.freedesktop.appearance` `accent-color`, or `None` if unanswered/left to app.
+    pub(crate) fn accent() -> Option<crate::SystemAccent> {
+        if left_to_app() { return None; }
+        first_answer();
+        ACCENT.get()
+    }
+
+    /// Whether the desktop asks for higher contrast (`org.freedesktop.appearance` `contrast`).
     pub(crate) fn increased_contrast() -> bool {
+        if left_to_app() { return false; }
         first_answer();
         resolved_contrast(CONTRAST.load(Ordering::Relaxed))
+    }
+
+    /// Whether the desktop asks to reduce transparency (`org.freedesktop.appearance`
+    /// `reduced-transparency` or off-portal KDE `kwinrc` fallback).
+    pub(crate) fn reduced_transparency() -> bool {
+        if left_to_app() { return false; }
+        first_answer();
+        resolved_reduced_transparency(REDUCED_TRANSPARENCY.load(Ordering::Relaxed))
     }
 
     /// The desktop's configured double-click interval in seconds, cached from the Settings portal
     /// (`org.gnome.desktop.peripherals.mouse` `double-click`) or a one-shot off-UI-thread
     /// fallback when the portal does not answer that key, or `None` when neither answered.
     pub(crate) fn double_click_interval() -> Option<f64> {
+        if left_to_app() { return None; }
         first_answer();
         stored_double_click_secs(DOUBLE_CLICK.load(Ordering::Relaxed))
     }
@@ -444,13 +494,30 @@ mod dbus {
     /// `text-scaling-factor`), cached from the Settings portal or a one-shot off-UI-thread
     /// GSettings fallback, defaulting to `1.0` when neither answered.
     pub(crate) fn text_scale() -> f32 {
+        if left_to_app() { return DEFAULT_TEXT_SCALE; }
         first_answer();
         effective_text_scale(TEXT_SCALE.load(Ordering::Relaxed))
+    }
+
+    /// The desktop's configured caret blink timing (`org.gnome.desktop.interface` `cursor-blink`
+    /// and `cursor-blink-time`), or `None` when neither the portal nor fallback has answered.
+    pub(crate) fn caret_blink() -> Option<Option<CaretBlinkTiming>> {
+        if left_to_app() { return None; }
+        first_answer();
+        CURSOR_BLINK.resolved()
+    }
+
+    /// GNOME's `org.gnome.desktop.interface` `overlay-scrolling` setting mapped to [`ScrollBars`].
+    pub(crate) fn scroll_bars() -> ScrollBars {
+        if left_to_app() { return ScrollBars::WhenScrolling; }
+        first_answer();
+        OVERLAY_SCROLLING.bars()
     }
 
     /// Redraws `window` whenever a watched portal preference changes; its redraw rereads
     /// [`dark`], [`increased_contrast`], [`reduced_motion`] and [`double_click_interval`].
     pub(crate) fn follow(window: &Arc<Window>) {
+        if left_to_app() { return; }
         let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         windows.retain(|w| w.strong_count() > 0);
         windows.push(Arc::downgrade(window));
@@ -493,64 +560,14 @@ mod dbus {
         }
     }
 
-    fn store_scheme(value: &Value<'_>) {
-        let Some(scheme) = scheme(value) else { return };
-        if record_scheme(&SCHEME, scheme) {
-            redraw_windows();
-        }
-    }
-
-    fn store_fallback_scheme(dark: bool) {
-        if record_fallback_scheme(&SCHEME, dark) {
-            redraw_windows();
-        }
-    }
-
-    fn store_contrast(value: &Value<'_>) {
-        let Some(contrast) = scheme(value) else { return };
-        if record_contrast(&CONTRAST, contrast) {
-            redraw_windows();
-        }
-    }
-
-    fn store_fallback_contrast(more: bool) {
-        if record_fallback_contrast(&CONTRAST, more) {
-            redraw_windows();
-        }
-    }
-
-    fn store_reduced_motion(value: &Value<'_>) {
-        let Some(reduced) = scheme(value) else { return };
-        if record_reduced_motion(&MOTION, reduced) {
-            redraw_windows();
-        }
-    }
-
-    fn store_enable_animations(value: &Value<'_>) {
-        let Some(enabled) = bool_value(value) else { return };
-        if record_enable_animations(&MOTION, enabled) {
-            redraw_windows();
-        }
-    }
-
-    fn store_fallback_reduced_motion(reduced: bool) {
-        if record_fallback_reduced_motion(&MOTION, reduced) {
-            redraw_windows();
-        }
-    }
-
-    fn store_double_click(value: &Value<'_>) {
-        let Some(ms) = millis_value(value) else { return };
-        if record_double_click(&DOUBLE_CLICK, ms) {
-            redraw_windows();
-        }
-    }
-
-    fn store_fallback_double_click(ms: u32) {
-        if record_fallback_double_click(&DOUBLE_CLICK, ms) {
-            redraw_windows();
-        }
-    }
+    fn store_scheme(value: &Value<'_>) { if let Some(v) = scheme(value) && record_scheme(&SCHEME, v) { redraw_windows(); } }
+    fn store_accent(value: &Value<'_>) { if let Some(c) = parse_portal_accent(value) && ACCENT.record(c) { redraw_windows(); } }
+    fn store_contrast(value: &Value<'_>) { if let Some(v) = scheme(value) && record_contrast(&CONTRAST, v) { redraw_windows(); } }
+    fn store_reduced_motion(value: &Value<'_>) { if let Some(v) = scheme(value) && record_reduced_motion(&MOTION, v) { redraw_windows(); } }
+    fn store_reduced_transparency(value: &Value<'_>) { if let Some(v) = scheme(value) && record_reduced_transparency(&REDUCED_TRANSPARENCY, v) { redraw_windows(); } }
+    fn store_enable_animations(value: &Value<'_>) { if let Some(v) = bool_value(value) && record_enable_animations(&MOTION, v) { redraw_windows(); } }
+    fn store_overlay_scrolling(value: &Value<'_>) { if let Some(v) = bool_value(value) && OVERLAY_SCROLLING.record_portal(v) { redraw_windows(); } }
+    fn store_double_click(value: &Value<'_>) { if let Some(v) = millis_value(value) && record_double_click(&DOUBLE_CLICK, v) { redraw_windows(); } }
 
     /// Unwraps a floating-point portal value (`org.gnome.desktop.interface`
     /// `text-scaling-factor`).
@@ -564,17 +581,25 @@ mod dbus {
         }
     }
 
-    fn store_text_scale(value: &Value<'_>) {
-        let Some(scale) = f64_value(value) else { return };
-        if record_text_scale(&TEXT_SCALE, scale) {
-            redraw_windows();
+    fn store_text_scale(value: &Value<'_>) { if let Some(s) = f64_value(value) && record_text_scale(&TEXT_SCALE, s) { redraw_windows(); } }
+
+    fn blink_time_value(value: &Value<'_>) -> Option<u32> {
+        match value {
+            Value::I32(ms) => Some(if *ms <= 0 { 0 } else { *ms as u32 }),
+            Value::U32(ms) => Some(*ms),
+            Value::Value(inner) => blink_time_value(inner),
+            _ => None,
         }
     }
 
-    fn store_fallback_text_scale(scale: f32) {
-        if record_fallback_text_scale(&TEXT_SCALE, scale) {
-            redraw_windows();
-        }
+    fn store_cursor_blink(value: &Value<'_>) {
+        let Some(enabled) = bool_value(value) else { return };
+        if CURSOR_BLINK.record_portal_on(enabled) { redraw_windows(); }
+    }
+
+    fn store_cursor_blink_time(value: &Value<'_>) {
+        let Some(ms) = blink_time_value(value) else { return };
+        if CURSOR_BLINK.record_portal_time(ms) { redraw_windows(); }
     }
 
     /// Unwraps a string portal value (`org.gnome.desktop.wm.preferences` `button-layout`).
@@ -587,11 +612,15 @@ mod dbus {
     }
 
     /// The caption buttons a window with Rune's own frame draws (`titlebar::linux`).
+    fn store_button_placement(value: &Value<'_>) -> bool {
+        let Some(layout) = crate::titlebar::linux::parse_portal_button_placement(value) else { return false };
+        if crate::titlebar::linux::set_desktop_layout_placement(layout) { redraw_windows(); }
+        true
+    }
+
     fn store_button_layout(value: &Value<'_>) {
         let Some(layout) = string_value(value) else { return };
-        if crate::titlebar::linux::set_desktop_layout(layout) {
-            redraw_windows();
-        }
+        if crate::titlebar::linux::set_desktop_layout(layout) { redraw_windows(); }
     }
 
     fn start() {
@@ -599,9 +628,7 @@ mod dbus {
         let worker = std::thread::Builder::new().name("rune-appearance-portal".into()).spawn(move || {
             async_io::block_on(watch(ready));
         });
-        if worker.is_ok() {
-            *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some((first, crate::time::now()));
-        }
+        if worker.is_ok() { *FIRST.lock().unwrap_or_else(|e| e.into_inner()) = Some((first, crate::time::now())); }
     }
 
     async fn read_setting(portal: &Proxy<'_>, namespace: &str, key: &str) -> Result<OwnedValue, bool> {
@@ -615,89 +642,97 @@ mod dbus {
     }
 
     async fn watch(ready: mpsc::SyncSender<()>) {
+        let app_owns_prefs = left_to_app();
         let setup = portal::timeout(RPC_TIMEOUT, async {
             let conn = Connection::session().await.ok()?;
             let portal = Proxy::new(&conn, DEST, PATH, INTERFACE).await.ok()?;
             // Subscribe first, so a change between the read and the subscription isn't lost.
             let changes = portal.receive_signal("SettingChanged").await.ok()?;
-            let scheme_res = read_setting(&portal, APPEARANCE_NAMESPACE, COLOR_SCHEME_KEY).await;
-            if let Ok(v) = &scheme_res {
-                store_scheme(v);
+            if app_owns_prefs {
+                return Some((conn, portal, changes));
             }
+            let scheme_res = read_setting(&portal, APPEARANCE_NAMESPACE, COLOR_SCHEME_KEY).await;
+            if let Ok(v) = &scheme_res { store_scheme(v); }
             let (read_ok, unavailable) = if matches!(scheme_res, Err(true)) {
                 (false, true)
             } else {
+                let accent_res = read_setting(&portal, APPEARANCE_NAMESPACE, ACCENT_COLOR_KEY).await;
+                if let Ok(v) = &accent_res { store_accent(v); }
                 let contrast_res = read_setting(&portal, APPEARANCE_NAMESPACE, CONTRAST_KEY).await;
-                if let Ok(v) = &contrast_res {
-                    store_contrast(v);
-                }
+                if let Ok(v) = &contrast_res { store_contrast(v); }
                 let reduced_res = read_setting(&portal, APPEARANCE_NAMESPACE, REDUCED_MOTION_KEY).await;
-                if let Ok(v) = &reduced_res {
-                    store_reduced_motion(v);
-                }
+                if let Ok(v) = &reduced_res { store_reduced_motion(v); }
+                let transparency_res = read_setting(&portal, APPEARANCE_NAMESPACE, REDUCED_TRANSPARENCY_KEY).await;
+                if let Ok(v) = &transparency_res { store_reduced_transparency(v); }
                 let anim_res = read_setting(&portal, GNOME_INTERFACE_NAMESPACE, ENABLE_ANIMATIONS_KEY).await;
-                if let Ok(v) = &anim_res {
-                    store_enable_animations(v);
-                }
+                if let Ok(v) = &anim_res { store_enable_animations(v); }
                 let dbl_res = read_setting(&portal, MOUSE_NAMESPACE, DOUBLE_CLICK_KEY).await;
-                if let Ok(v) = &dbl_res {
-                    store_double_click(v);
-                }
+                if let Ok(v) = &dbl_res { store_double_click(v); }
                 let text_scale_res = read_setting(&portal, GNOME_INTERFACE_NAMESPACE, TEXT_SCALING_FACTOR_KEY).await;
-                if let Ok(v) = &text_scale_res {
-                    store_text_scale(v);
-                }
-                // Only a Wayland session's windows can have Rune's own frame, whose caption
-                // buttons this lays out: an X11 session doesn't ask.
-                if crate::env::var_os("WAYLAND_DISPLAY").is_some()
-                    && let Ok(v) = read_setting(&portal, WM_NAMESPACE, BUTTON_LAYOUT_KEY).await
-                {
-                    store_button_layout(&v);
-                }
-                let read_ok = scheme_res.is_ok()
-                    || contrast_res.is_ok()
-                    || reduced_res.is_ok()
-                    || anim_res.is_ok()
-                    || dbl_res.is_ok()
-                    || text_scale_res.is_ok();
-                let unavailable = matches!(scheme_res, Err(true))
-                    && matches!(contrast_res, Err(true))
-                    && matches!(reduced_res, Err(true))
-                    && matches!(anim_res, Err(true))
-                    && matches!(dbl_res, Err(true))
-                    && matches!(text_scale_res, Err(true));
-                (read_ok, unavailable)
+                if let Ok(v) = &text_scale_res { store_text_scale(v); }
+                let blink_res = read_setting(&portal, GNOME_INTERFACE_NAMESPACE, CURSOR_BLINK_KEY).await;
+                if let Ok(v) = &blink_res { store_cursor_blink(v); }
+                let blink_time_res = read_setting(&portal, GNOME_INTERFACE_NAMESPACE, CURSOR_BLINK_TIME_KEY).await;
+                if let Ok(v) = &blink_time_res { store_cursor_blink_time(v); }
+                let overlay_scroll_res = read_setting(&portal, GNOME_INTERFACE_NAMESPACE, OVERLAY_SCROLLING_KEY).await;
+                if let Ok(v) = &overlay_scroll_res { store_overlay_scrolling(v); }
+                // Prefer standard XDG `button-placement` (`(asas)`); fall back to GNOME `button-layout`.
+                let placement_res = read_setting(&portal, APPEARANCE_NAMESPACE, BUTTON_PLACEMENT_KEY).await;
+                let layout_res = if placement_res.as_ref().is_ok_and(|v| store_button_placement(v)) {
+                    Err(false)
+                } else {
+                    let res = read_setting(&portal, WM_NAMESPACE, BUTTON_LAYOUT_KEY).await;
+                    if let Ok(v) = &res { store_button_layout(v); }
+                    res
+                };
+                let results = [&scheme_res, &accent_res, &contrast_res, &reduced_res, &transparency_res, &anim_res, &dbl_res, &text_scale_res, &blink_res, &blink_time_res, &overlay_scroll_res, &placement_res, &layout_res];
+                (results.iter().any(|r| r.is_ok()), results.iter().all(|r| matches!(r, Err(true))))
             };
             if !portal::should_watch_settings(read_ok, unavailable) {
                 conn.close().await.ok();
                 return None;
             }
             Some((conn, portal, changes))
-        })
-        .await
-        .flatten();
-        if !has_portal_scheme(SCHEME.load(Ordering::Relaxed))
-            && let Some(dark) = crate::platform::linux_color_scheme::read_color_scheme_fallback()
-        {
-            store_fallback_scheme(dark);
+        }).await.flatten();
+        if !app_owns_prefs && !left_to_app() {
+            if !has_portal_scheme(SCHEME.load(Ordering::Relaxed))
+                && let Some(dark) = crate::platform::linux_color_scheme::read_color_scheme_fallback()
+                && record_fallback_scheme(&SCHEME, dark)
+            { redraw_windows(); }
+            if !has_portal_contrast(CONTRAST.load(Ordering::Relaxed))
+                && record_fallback_contrast(&CONTRAST, crate::platform::preferences::read_increased_contrast_fallback())
+            { redraw_windows(); }
+            if !has_portal_motion(MOTION.load(Ordering::Relaxed))
+                && record_fallback_reduced_motion(&MOTION, crate::platform::preferences::read_reduced_motion_fallback())
+            { redraw_windows(); }
+            if !has_portal_reduced_transparency(REDUCED_TRANSPARENCY.load(Ordering::Relaxed))
+                && record_fallback_reduced_transparency(&REDUCED_TRANSPARENCY, crate::platform::preferences::read_reduced_transparency_fallback())
+            { redraw_windows(); }
+            if !has_portal_double_click(DOUBLE_CLICK.load(Ordering::Relaxed))
+                && let Some(ms) = crate::platform::preferences::read_double_click_fallback()
+                && record_fallback_double_click(&DOUBLE_CLICK, ms)
+            { redraw_windows(); }
+            if !has_portal_text_scale(TEXT_SCALE.load(Ordering::Relaxed))
+                && let Some(scale) = crate::platform::text_scale::read_linux_fallback()
+                && record_fallback_text_scale(&TEXT_SCALE, scale)
+            { redraw_windows(); }
+            if !CURSOR_BLINK.has_portal_on() || !CURSOR_BLINK.has_portal_time() {
+                let fb = crate::platform::caret_blink::read_linux_fallback();
+                let mut changed = false;
+                if let Some(enabled) = fb.enabled { changed |= CURSOR_BLINK.record_fallback_on(enabled); }
+                if let Some(ms) = fb.cycle_ms { changed |= CURSOR_BLINK.record_fallback_time(ms); }
+                if changed { redraw_windows(); }
+            }
+            if !OVERLAY_SCROLLING.has_portal()
+                && let Some(overlay) = crate::platform::scroll_bars::read_linux_fallback()
+                && OVERLAY_SCROLLING.record_fallback(overlay)
+            { redraw_windows(); }
+            if !crate::titlebar::linux::has_portal_desktop_layout()
+                && let Some(layout) = crate::titlebar::linux::read_button_layout_fallback()
+                && crate::titlebar::linux::set_desktop_layout_fallback(layout)
+            { redraw_windows(); }
+            keep_now();
         }
-        if !has_portal_contrast(CONTRAST.load(Ordering::Relaxed)) {
-            store_fallback_contrast(crate::platform::preferences::read_increased_contrast_fallback());
-        }
-        if !has_portal_motion(MOTION.load(Ordering::Relaxed)) {
-            store_fallback_reduced_motion(crate::platform::preferences::read_reduced_motion_fallback());
-        }
-        if !has_portal_double_click(DOUBLE_CLICK.load(Ordering::Relaxed))
-            && let Some(ms) = crate::platform::preferences::read_double_click_fallback()
-        {
-            store_fallback_double_click(ms);
-        }
-        if !has_portal_text_scale(TEXT_SCALE.load(Ordering::Relaxed))
-            && let Some(scale) = crate::platform::text_scale::read_linux_fallback()
-        {
-            store_fallback_text_scale(scale);
-        }
-        keep_now();
         ready.send(()).ok();
         let Some((_conn, portal, mut changes)) = setup else { return };
         // Keys an app follows (`rune::desktop_setting`) are read here, between signals, so a read
@@ -716,8 +751,7 @@ mod dbus {
                 Next::Signal(Some(message)) => message,
                 Next::Signal(None) => return,
                 Next::Read((namespace, key)) => {
-                    if let Some(Ok(value)) = portal::timeout(RPC_TIMEOUT, read_setting(&portal, &namespace, &key)).await
-                    {
+                    if let Some(Ok(value)) = portal::timeout(RPC_TIMEOUT, read_setting(&portal, &namespace, &key)).await {
                         crate::platform::desktop_settings::changed(&namespace, &key, &value);
                     }
                     continue;
@@ -726,24 +760,22 @@ mod dbus {
             let Ok((namespace, key, value)) = message.body().deserialize::<(String, String, OwnedValue)>() else {
                 continue;
             };
-            match (namespace.as_str(), key.as_str()) {
-                (APPEARANCE_NAMESPACE, COLOR_SCHEME_KEY) => {
-                    store_scheme(&value);
-                    keep_now();
+            if let Some(key_kind) = rune_key(&namespace, &key, left_to_app()) {
+                match key_kind {
+                    PortalKey::ColorScheme => { store_scheme(&value); keep_now(); }
+                    PortalKey::AccentColor => store_accent(&value),
+                    PortalKey::Contrast => store_contrast(&value),
+                    PortalKey::ReducedMotion => { store_reduced_motion(&value); keep_now(); }
+                    PortalKey::ReducedTransparency => store_reduced_transparency(&value),
+                    PortalKey::ButtonPlacement => { store_button_placement(&value); }
+                    PortalKey::EnableAnimations => { store_enable_animations(&value); keep_now(); }
+                    PortalKey::TextScalingFactor => store_text_scale(&value),
+                    PortalKey::CursorBlink => store_cursor_blink(&value),
+                    PortalKey::CursorBlinkTime => store_cursor_blink_time(&value),
+                    PortalKey::OverlayScrolling => store_overlay_scrolling(&value),
+                    PortalKey::DoubleClick => store_double_click(&value),
+                    PortalKey::ButtonLayout => store_button_layout(&value),
                 }
-                (APPEARANCE_NAMESPACE, CONTRAST_KEY) => store_contrast(&value),
-                (APPEARANCE_NAMESPACE, REDUCED_MOTION_KEY) => {
-                    store_reduced_motion(&value);
-                    keep_now();
-                }
-                (GNOME_INTERFACE_NAMESPACE, ENABLE_ANIMATIONS_KEY) => {
-                    store_enable_animations(&value);
-                    keep_now();
-                }
-                (GNOME_INTERFACE_NAMESPACE, TEXT_SCALING_FACTOR_KEY) => store_text_scale(&value),
-                (MOUSE_NAMESPACE, DOUBLE_CLICK_KEY) => store_double_click(&value),
-                (WM_NAMESPACE, BUTTON_LAYOUT_KEY) => store_button_layout(&value),
-                _ => {}
             }
             // Rune's own keys first; the app's callbacks run on their own thread.
             crate::platform::desktop_settings::changed(&namespace, &key, &value);
@@ -758,9 +790,7 @@ mod dbus {
 }
 
 #[cfg(all(target_os = "linux", feature = "dbus"))]
-pub(crate) use dbus::{
-    begin, dark, double_click_interval, follow, increased_contrast, last, reduced_motion, text_scale,
-};
+pub(crate) use dbus::{accent, begin, begin_for_desktop_setting, caret_blink, dark, double_click_interval, follow, increased_contrast, last, reduced_motion, reduced_transparency, scroll_bars, text_scale};
 
 #[cfg(test)]
 #[path = "portal_appearance_tests.rs"]

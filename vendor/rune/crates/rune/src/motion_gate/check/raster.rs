@@ -25,14 +25,11 @@ const Q: f32 = 8192.0;
 
 impl Grid {
     fn new(w: usize, h: usize, cells: &[[f32; 4]]) -> Grid {
-        let lab = cells
-            .iter()
-            .map(|&c| {
-                let [r, g, b, _] = over(c, [0.0, 0.0, 0.0, 1.0]);
-                let [l, a, bb, _] = Color { r, g, b, a: 1.0 }.to_oklab();
-                [l, a, bb].map(|v| (v * Q).round().clamp(-32767.0, 32767.0) as i16)
-            })
-            .collect();
+        let lab = cells.iter().map(|&c| {
+            let [r, g, b, _] = over(c, [0.0, 0.0, 0.0, 1.0]);
+            let [l, a, bb, _] = Color { r, g, b, a: 1.0 }.to_oklab();
+            [l, a, bb].map(|v| (v * Q).round().clamp(-32767.0, 32767.0) as i16)
+        }).collect();
         Grid { w, h, lab }
     }
 
@@ -91,20 +88,12 @@ fn lerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 fn draws(q: &Instance, apron: bool) -> Vec<Draw> {
     let outer = boxed(q.rect);
     let solid = |color: [f32; 4], density: f32| Draw { outer, hole: None, density, color, bottom: None };
-    let ring = |color: [f32; 4], width: f32, density: f32| Draw {
-        outer,
-        hole: Some(grow(outer, -width)),
-        density,
-        color,
-        bottom: None,
-    };
+    let ring = |color: [f32; 4], width: f32, density: f32| Draw { outer, hole: Some(grow(outer, -width)), density, color, bottom: None };
     let mut out = Vec::new();
     match q.kind() {
         Some(Kind::Rect) => {
             out.push(solid(q.fill, 1.0));
-            if q.params[0] > 0.0 {
-                out.push(ring(q.border, q.params[0], 1.0));
-            }
+            if q.params[0] > 0.0 { out.push(ring(q.border, q.params[0], 1.0)); }
         }
         Some(Kind::Gradient) => {
             if q.params[0] > 0.0 {
@@ -116,11 +105,7 @@ fn draws(q: &Instance, apron: bool) -> Vec<Draw> {
         Some(Kind::Glyph) => {
             // Off the pixel grid an icon samples one transparent texel past each edge, which it
             // drops on the grid (`icon_inst`): leave that apron out, so it covers the same cells.
-            let t = if apron && q.uv[2] > 2.0 && q.uv[3] > 2.0 {
-                [q.rect[2] / q.uv[2], q.rect[3] / q.uv[3]]
-            } else {
-                [0.0; 2]
-            };
+            let t = if apron && q.uv[2] > 2.0 && q.uv[3] > 2.0 { [q.rect[2] / q.uv[2], q.rect[3] / q.uv[3]] } else { [0.0; 2] };
             let core = [outer[0] + t[0], outer[1] + t[1], outer[2] - t[0], outer[3] - t[1]];
             out.push(Draw { outer: core, ..solid(q.fill, 0.35) });
         }
@@ -154,20 +139,10 @@ fn draws(q: &Instance, apron: bool) -> Vec<Draw> {
             let [u0, u1, u2, u3] = q.uv;
             // A negative `uv.z` gives the band of the shadow this instance draws; any other `uv` a
             // hole it leaves over the box casting it.
-            let window = if u2 < 0.0 {
-                [q.rect[0] + u0, q.rect[1] + u1, q.rect[0] - u2, q.rect[1] + u3]
-            } else {
-                [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY]
-            };
+            let window = if u2 < 0.0 { [q.rect[0] + u0, q.rect[1] + u1, q.rect[0] - u2, q.rect[1] + u3] } else { [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY] };
             let hole = (u2 > 0.0).then(|| [q.rect[0] + u0, q.rect[1] + u1, q.rect[0] + u0 + u2, q.rect[1] + u1 + u3]);
             for d in [-sigma, 0.0, sigma] {
-                out.push(Draw {
-                    outer: meet(grow(outer, d), window),
-                    hole,
-                    density: 1.0 / 3.0,
-                    color: q.fill,
-                    bottom: None,
-                });
+                out.push(Draw { outer: meet(grow(outer, d), window), hole, density: 1.0 / 3.0, color: q.fill, bottom: None });
             }
         }
         Some(Kind::Inset | Kind::Layer | Kind::LayerEnd | Kind::Effect | Kind::BackdropBlur) | None => {}
@@ -189,13 +164,7 @@ pub fn rasterize(instances: &[Instance], size: (f32, f32), scale: f32) -> Grid {
 
 /// [`rasterize`], knowing which glyphs are icons drawn through their apron (`apron_key`), and
 /// how far a gliding glyph's ink sits down its quad (`TextSystem::glyph_shifts`).
-pub(crate) fn rasterize_with(
-    instances: &[Instance],
-    size: (f32, f32),
-    scale: f32,
-    aprons: &[[u32; 3]],
-    shifts: &std::collections::HashMap<[u32; 3], f32>,
-) -> Grid {
+pub(crate) fn rasterize_with(instances: &[Instance], size: (f32, f32), scale: f32, aprons: &[[u32; 3]], shifts: &std::collections::HashMap<[u32; 3], f32>) -> Grid {
     let (w, h) = dims(size);
     let px = CELL * scale;
     let full = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
@@ -225,17 +194,11 @@ pub(crate) fn rasterize_with(
         let key = (q.kind() == Some(Kind::Glyph)).then(|| crate::runtime::apron_key(q));
         let apron = key.is_some_and(|k| aprons.contains(&k));
         let mut q = *q;
-        if let Some(dy) = key.and_then(|k| shifts.get(&k)) {
-            q.rect[1] += dy;
-        }
+        if let Some(dy) = key.and_then(|k| shifts.get(&k)) { q.rect[1] += dy; }
         for d in draws(&q, apron) {
-            if d.color[3] <= 1e-4 || d.density <= 0.0 {
-                continue;
-            }
+            if d.color[3] <= 1e-4 || d.density <= 0.0 { continue; }
             let b = meet(d.outer, clip);
-            if b[2] <= b[0] || b[3] <= b[1] {
-                continue;
-            }
+            if b[2] <= b[0] || b[3] <= b[1] { continue; }
             let (cx0, cy0) = ((b[0] / px).floor().max(0.0) as usize, (b[1] / px).floor().max(0.0) as usize);
             let (cx1, cy1) = (((b[2] / px).ceil() as usize).min(w), ((b[3] / px).ceil() as usize).min(h));
             let height = (d.outer[3] - d.outer[1]).max(1e-3);
@@ -243,17 +206,11 @@ pub(crate) fn rasterize_with(
                 for cx in cx0..cx1 {
                     let cell = [cx as f32 * px, cy as f32 * px, (cx + 1) as f32 * px, (cy + 1) as f32 * px];
                     let mut cover = overlap(b, cell);
-                    if let Some(hole) = d.hole {
-                        cover -= overlap(meet(hole, b), cell);
-                    }
+                    if let Some(hole) = d.hole { cover -= overlap(meet(hole, b), cell); }
                     let k = (cover / cell_area).clamp(0.0, 1.0) * d.density;
-                    if k <= 0.0 {
-                        continue;
-                    }
+                    if k <= 0.0 { continue; }
                     let color = match d.bottom {
-                        Some(bottom) => {
-                            lerp(d.color, bottom, (((cell[1] + cell[3]) / 2.0 - d.outer[1]) / height).clamp(0.0, 1.0))
-                        }
+                        Some(bottom) => lerp(d.color, bottom, (((cell[1] + cell[3]) / 2.0 - d.outer[1]) / height).clamp(0.0, 1.0)),
                         None => d.color,
                     };
                     let i = cy * w + cx;
@@ -265,9 +222,7 @@ pub(crate) fn rasterize_with(
     while stack.len() > 1 {
         let top = stack.pop().unwrap();
         let parent = &mut stack.last_mut().unwrap().cells;
-        for (d, s) in parent.iter_mut().zip(&top.cells) {
-            *d = over(s.map(|v| v * top.opacity), *d);
-        }
+        for (d, s) in parent.iter_mut().zip(&top.cells) { *d = over(s.map(|v| v * top.opacity), *d); }
     }
     Grid::new(w, h, &stack[0].cells)
 }
@@ -282,23 +237,18 @@ pub fn from_pixels(rgba: &[u8], pw: u32, ph: u32, size: (f32, f32)) -> Grid {
     for cy in 0..h {
         for cx in 0..w {
             let (x0, y0) = ((cx as f32 * CELL * sx) as u32, (cy as f32 * CELL * sy) as u32);
-            let (x1, y1) =
-                ((((cx + 1) as f32 * CELL * sx) as u32).min(pw), (((cy + 1) as f32 * CELL * sy) as u32).min(ph));
+            let (x1, y1) = ((((cx + 1) as f32 * CELL * sx) as u32).min(pw), (((cy + 1) as f32 * CELL * sy) as u32).min(ph));
             // Every other pixel each way: a cell's mean needs no more.
             let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
             for y in (y0..y1).step_by(2) {
                 for x in (x0..x1).step_by(2) {
                     let p = ((y * pw + x) * 4) as usize;
                     let a = rgba[p + 3] as f32 / 255.0;
-                    for c in 0..3 {
-                        sum[c] += lut[rgba[p + c] as usize] * a;
-                    }
+                    for c in 0..3 { sum[c] += lut[rgba[p + c] as usize] * a; }
                     n += 1.0;
                 }
             }
-            if n > 0.0 {
-                cells[cy * w + cx] = [sum[0] / n, sum[1] / n, sum[2] / n, 1.0];
-            }
+            if n > 0.0 { cells[cy * w + cx] = [sum[0] / n, sum[1] / n, sum[2] / n, 1.0]; }
         }
     }
     Grid::new(w, h, &cells)
@@ -311,13 +261,7 @@ mod tests {
     use bytemuck::Zeroable;
 
     fn rect(r: [f32; 4], c: Color, op: f32) -> Instance {
-        Instance {
-            rect: r,
-            fill: c.premul(op),
-            params: [0.0, KIND_RECT, 0.0, 0.0],
-            clip: [-1e9, -1e9, 1e9, 1e9],
-            ..Instance::zeroed()
-        }
+        Instance { rect: r, fill: c.premul(op), params: [0.0, KIND_RECT, 0.0, 0.0], clip: [-1e9, -1e9, 1e9, 1e9], ..Instance::zeroed() }
     }
 
     #[test]
@@ -341,19 +285,12 @@ mod tests {
         // `icon_inst`: on the grid it loads its 16 texels directly; off it, the quad and its
         // span grow by one transparent texel each side for filtering.
         let glyph = |r: [f32; 4], span: f32| Instance {
-            rect: r,
-            fill: Color::WHITE.premul(1.0),
-            params: [0.0, KIND_GLYPH, 0.0, 1.0],
-            uv: [7.0, 9.0, span, span],
-            clip: [-1e9, -1e9, 1e9, 1e9],
-            ..Instance::zeroed()
+            rect: r, fill: Color::WHITE.premul(1.0), params: [0.0, KIND_GLYPH, 0.0, 1.0], uv: [7.0, 9.0, span, span],
+            clip: [-1e9, -1e9, 1e9, 1e9], ..Instance::zeroed()
         };
         let (on, off) = (glyph([48.0, 24.0, 16.0, 16.0], 0.0), glyph([47.0, 23.0, 18.0, 18.0], 18.0));
         let aprons = [crate::runtime::apron_key(&off)];
-        let (a, b) = (
-            rasterize_with(&[on], (96.0, 72.0), 1.0, &aprons, &Default::default()),
-            rasterize_with(&[off], (96.0, 72.0), 1.0, &aprons, &Default::default()),
-        );
+        let (a, b) = (rasterize_with(&[on], (96.0, 72.0), 1.0, &aprons, &Default::default()), rasterize_with(&[off], (96.0, 72.0), 1.0, &aprons, &Default::default()));
         let ink = |g: &Grid| (0..g.w * g.h).map(|i| g.lab(i)[0]).collect::<Vec<_>>();
         for (i, (a, b)) in ink(&a).iter().zip(ink(&b)).enumerate() {
             assert!((a - b).abs() < 0.01, "cell {i}: {a} on the grid, {b} off it");
@@ -366,9 +303,7 @@ mod tests {
     #[test]
     fn a_gpu_frame_averages_into_the_same_cells() {
         let mut px = vec![0u8; 24 * 24 * 4];
-        for p in px.chunks_mut(4).take(24 * 12) {
-            p.copy_from_slice(&[255, 255, 255, 255]);
-        }
+        for p in px.chunks_mut(4).take(24 * 12) { p.copy_from_slice(&[255, 255, 255, 255]); }
         let g = from_pixels(&px, 24, 24, (24.0, 24.0));
         assert_eq!((g.w, g.h), (2, 2));
         assert!(g.lab(0)[0] > 0.99 && g.lab(3)[0] < 0.01);

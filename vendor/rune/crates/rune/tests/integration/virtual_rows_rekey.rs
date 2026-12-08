@@ -1,5 +1,5 @@
-use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, memo, text};
 use std::borrow::Cow;
+use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, memo, text};
 
 struct RekeyState {
     keys: Vec<String>,
@@ -9,10 +9,7 @@ struct RekeyState {
 
 fn rekey_view(s: &RekeyState, _: &mut Cx<RekeyState>) -> El {
     col().key("scroll").w_full().h_full().scroll(ScrollSpec::default()).child(
-        col()
-            .key("rows")
-            .w_full()
-            .growth(GrowthSpec::default())
+        col().key("rows").w_full().growth(GrowthSpec::default())
             .virtual_rows(
                 s.keys.len(),
                 20.0,
@@ -26,17 +23,19 @@ fn rekey_view(s: &RekeyState, _: &mut Cx<RekeyState>) -> El {
 #[test]
 fn virtual_rows_rekey_preserves_anchor_on_prepend_and_clears_on_disjoint_replace() {
     let keys = (0..2_000).map(|i| format!("r{i}")).collect();
-    let mut rt =
-        Runtime::new(RekeyState { keys, version: 0, row_height: 36.0 }, rekey_view, (400.0, 400.0), Env::default());
+    let mut rt = Runtime::new(
+        RekeyState { keys, version: 0, row_height: 36.0 },
+        rekey_view,
+        (400.0, 400.0),
+        Env::default(),
+    );
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 10_000.0));
     for _ in 0..8 {
         rt.frame(1.0 / 60.0);
     }
 
-    let before = rt
-        .elements()
-        .into_iter()
+    let before = rt.elements().into_iter()
         .find(|e| e.path.starts_with("scroll/rows/r") && e.visible[3] > 0.0)
         .expect("visible row");
     let before_top = before.rect[1];
@@ -49,8 +48,9 @@ fn virtual_rows_rekey_preserves_anchor_on_prepend_and_clears_on_disjoint_replace
         s.version += 1;
     });
     rt.frame(1.0 / 60.0);
-    let after =
-        rt.elements().into_iter().find(|e| e.path == before.path).expect("anchor row stays mounted after prepend");
+    let after = rt.elements().into_iter()
+        .find(|e| e.path == before.path)
+        .expect("anchor row stays mounted after prepend");
     assert!(
         (after.rect[1] - before_top).abs() < 0.5,
         "prepend shifted anchor row from {before_top} to {}",
@@ -71,16 +71,10 @@ fn virtual_rows_rekey_preserves_anchor_on_prepend_and_clears_on_disjoint_replace
 
 #[test]
 fn virtual_rows_rekey_renames_duplicate_keys_without_panicking() {
-    struct S {
-        keys: Vec<String>,
-        version: u32,
-    }
+    struct S { keys: Vec<String>, version: u32 }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec::default()).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,

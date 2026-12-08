@@ -119,7 +119,10 @@ impl CompactStyle {
             return;
         }
         self.modify_cold(|s| {
-            s.gap = Size { width: LengthPercentage::length(column), height: LengthPercentage::length(row) };
+            s.gap = Size {
+                width: LengthPercentage::length(column),
+                height: LengthPercentage::length(row),
+            };
         });
     }
 
@@ -251,6 +254,33 @@ impl CompactStyle {
         });
     }
 
+    /// A grid of these columns, each `(min, share)`: `minmax(min, share fr)`, or exactly `min`
+    /// with no share. Rows are automatic.
+    #[inline(always)]
+    pub fn set_grid_columns(&mut self, tracks: &[(f32, f32)]) {
+        self.modify_cold(|s| {
+            s.display = Display::Grid;
+            s.grid_template_columns = tracks
+                .iter()
+                .map(|&(min, share)| {
+                    let min = if min.is_finite() { min.max(0.0) } else { 0.0 };
+                    if share.is_finite() && share > 0.0 { minmax(length(min), fr(share)) } else { length(min) }
+                })
+                .collect();
+        });
+    }
+
+    /// In a grid, over columns `col..col + cols` and rows `row..row + rows` (0-based).
+    #[inline(always)]
+    pub fn set_grid_place(&mut self, col: usize, cols: usize, row: usize, rows: usize) {
+        let at = |i: usize| (i.min(i16::MAX as usize - 1) + 1) as i16;
+        let over = |n: usize| n.clamp(1, u16::MAX as usize) as u16;
+        self.modify_cold(|s| {
+            s.grid_column = Line { start: line(at(col)), end: span(over(cols)) };
+            s.grid_row = Line { start: line(at(row)), end: span(over(rows)) };
+        });
+    }
+
     #[inline(always)]
     fn set_auto_columns(&mut self, count: RepetitionCount, min_width: f32) {
         self.modify_cold(|s| {
@@ -276,8 +306,14 @@ impl CompactStyle {
     #[inline(always)]
     pub fn set_grid_cell(&mut self, column: usize) {
         self.modify_cold(|s| {
-            s.grid_column = Line { start: line(column as i16 + 1), end: span(1) };
-            s.grid_row = Line { start: line(1), end: span(1) };
+            s.grid_column = Line {
+                start: line(column as i16 + 1),
+                end: span(1),
+            };
+            s.grid_row = Line {
+                start: line(1),
+                end: span(1),
+            };
         });
     }
 
@@ -305,67 +341,47 @@ impl CompactStyle {
     /// content lay out inside.
     #[inline(always)]
     pub fn set_border(&mut self, [top, right, bottom, left]: [f32; 4]) {
-        if self.extra.is_none() && top == 0.0 && right == 0.0 && bottom == 0.0 && left == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && top == 0.0 && right == 0.0 && bottom == 0.0 && left == 0.0 { return; }
         let l = LengthPercentage::length;
         self.modify_cold(|s| s.border = Rect { left: l(left), right: l(right), top: l(top), bottom: l(bottom) });
     }
 
     #[inline(always)]
     pub fn set_margin_left(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         self.modify_cold(|s| s.margin.left = LengthPercentageAuto::length(m));
     }
 
     #[inline(always)]
     pub fn set_margin_right(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         self.modify_cold(|s| s.margin.right = LengthPercentageAuto::length(m));
     }
 
     #[inline(always)]
     pub fn set_margin_top(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         self.modify_cold(|s| s.margin.top = LengthPercentageAuto::length(m));
     }
 
     #[inline(always)]
     pub fn set_margin_bottom(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         self.modify_cold(|s| s.margin.bottom = LengthPercentageAuto::length(m));
     }
 
     #[inline(always)]
     pub fn set_margin_x(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         let v = LengthPercentageAuto::length(m);
-        self.modify_cold(|s| {
-            s.margin.left = v;
-            s.margin.right = v;
-        });
+        self.modify_cold(|s| { s.margin.left = v; s.margin.right = v; });
     }
 
     #[inline(always)]
     pub fn set_margin_y(&mut self, m: f32) {
-        if self.extra.is_none() && m == 0.0 {
-            return;
-        }
+        if self.extra.is_none() && m == 0.0 { return; }
         let v = LengthPercentageAuto::length(m);
-        self.modify_cold(|s| {
-            s.margin.top = v;
-            s.margin.bottom = v;
-        });
+        self.modify_cold(|s| { s.margin.top = v; s.margin.bottom = v; });
     }
 
     /// Moves this style's outer box sizing and placement onto a fresh column wrapper style and

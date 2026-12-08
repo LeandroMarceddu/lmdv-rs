@@ -11,9 +11,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         let row = el().key(format!("row{i}")).w_full().h(40.0).fill(Color::BLACK);
         c.child(if i == 3 { row.drawn_rect_into(&s.ring) } else { row })
     });
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(col().key("scroll").w(300.0).h(400.0).mt(50.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
         .child(el().key("ring").pin(Some(0.0), Some(0.0), None, None).live_rect(&s.ring).fill(Color::WHITE))
 }
@@ -37,14 +35,8 @@ fn follow(rt: &mut Runtime<S>, n: usize, each: impl Fn(&mut Runtime<S>)) -> usiz
         let row = rect(rt, "row3");
         let ring = rt.state.ring.get();
         assert!(near(ring, row), "frame {f}: the value {ring:?} is where row 3 drew, {row:?}");
-        assert!(
-            near(rect(rt, "ring"), last),
-            "frame {f}: the ring {:?} follows row 3 a frame behind, {last:?}",
-            rect(rt, "ring")
-        );
-        if (row[1] - last[1]).abs() > 0.01 {
-            moved += 1;
-        }
+        assert!(near(rect(rt, "ring"), last), "frame {f}: the ring {:?} follows row 3 a frame behind, {last:?}", rect(rt, "ring"));
+        if (row[1] - last[1]).abs() > 0.01 { moved += 1; }
         last = row;
     }
     moved
@@ -60,10 +52,7 @@ fn a_drawn_rect_follows_a_scroll_and_a_glide_with_no_commit() {
     let wheeled = follow(&mut rt, 30, |rt| rt.wheel(150.0, 200.0, -8.0));
     assert!(wheeled > 20, "the wheel scrolled it ({wheeled} frames)");
     assert!(rect(&rt, "row3")[1] < 120.0);
-    rt.update_if(|_, tx| {
-        tx.scroll_to("scroll", 0.0, 0.0);
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_to("scroll", 0.0, 0.0); false });
     let glided = follow(&mut rt, 120, |_| {});
     assert!(glided > 5, "the glide carried it ({glided} frames)");
     assert!(near(rt.state.ring.get(), [0.0, 170.0, 300.0, 40.0]), "it lands back at the top");

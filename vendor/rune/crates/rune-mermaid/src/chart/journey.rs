@@ -3,7 +3,7 @@
 
 use rune::{Align, oklch};
 
-use super::{bold, dark, hue, ink, small, soft, solid, strong};
+use super::{bold, dark, hue, section_bands, small, soft, solid, strong};
 use crate::canvas::{Canvas, Measured, Scene, arc, arrowhead, ellipse, measure, measure_wrap, rounded_rect};
 use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::{DiagramStyle, clean, word};
@@ -66,12 +66,7 @@ pub(crate) fn parse(body: &[SourceLine<'_>], max_items: usize) -> Result<Journey
                 actors.push(i);
             }
         }
-        j.tasks.push(Task {
-            name: clean(name),
-            score: score.clamp(1.0, 5.0),
-            actors,
-            section: j.sections.len().checked_sub(1),
-        });
+        j.tasks.push(Task { name: clean(name), score: score.clamp(1.0, 5.0), actors, section: j.sections.len().checked_sub(1) });
     }
     if j.tasks.is_empty() {
         return Err(skipped.into_no_items());
@@ -118,13 +113,7 @@ pub(crate) fn draw(j: &Journey, paint: &DiagramStyle) -> Option<Scene> {
     if !j.sections.is_empty() {
         let titles: Vec<Measured> = j.sections.iter().map(|s| measure_wrap(s, head, 3.0 * COL)).collect();
         let band = titles.iter().map(|m| m.size[1]).fold(0.0, f32::max) + 14.0;
-        for (s, m) in titles.iter().enumerate() {
-            let cols: Vec<usize> = (0..j.tasks.len()).filter(|&i| j.tasks[i].section == Some(s)).collect();
-            let (Some(&a), Some(&b)) = (cols.first(), cols.last()) else { continue };
-            let fill = solid(paint, hue(s));
-            c.fill(rounded_rect(x_of(a), y, x_of(b) + COL, y + band, 6.0), fill);
-            c.label(m, [(x_of(a) + x_of(b) + COL) / 2.0, y + band / 2.0], head, ink(fill), Align::Center);
-        }
+        section_bands(&mut c, &titles, j.tasks.len(), |i| j.tasks[i].section, x_of, COL, y, band, head, paint);
         y += band + 8.0;
     }
 
@@ -141,12 +130,7 @@ pub(crate) fn draw(j: &Journey, paint: &DiagramStyle) -> Option<Scene> {
         c.shape(rounded_rect(x, y, x + COL, y + box_h, 6.0), soft(paint, h), strong(paint, h), 1.0);
         c.label(m, [mid, y + box_h / 2.0 + 2.0], paint.font, paint.text, Align::Center);
         for (k, &a) in t.actors.iter().enumerate() {
-            c.shape(
-                ellipse([x + 12.0 + k as f32 * (2.0 * DOT + 4.0), y], DOT, DOT),
-                solid(paint, actor_hue(a)),
-                paint.surface,
-                1.5,
-            );
+            c.shape(ellipse([x + 12.0 + k as f32 * (2.0 * DOT + 4.0), y], DOT, DOT), solid(paint, actor_hue(a)), paint.surface, 1.5);
         }
         draw_face(&mut c, face, t.score, paint);
     }

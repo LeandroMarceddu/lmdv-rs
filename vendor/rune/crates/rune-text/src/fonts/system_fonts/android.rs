@@ -13,6 +13,7 @@ mod xml;
 
 use xml::parse_familyset;
 
+use super::coverage::script_tags;
 use super::installed::{RawFamily, push_weight_range, reader_sfnt_meta};
 
 const SYSTEM_CONFIG_PATHS: &[&str] = &["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"];
@@ -234,7 +235,9 @@ impl FontConfig {
             let mut matched = false;
             for fam in &self.families {
                 for font in &fam.fonts {
-                    if font.file_name.eq_ignore_ascii_case(name) || (!norm.is_empty() && font.base_stem == norm) {
+                    if font.file_name.eq_ignore_ascii_case(name)
+                        || (!norm.is_empty() && font.base_stem == norm)
+                    {
                         push_unique(&mut out, &font.path);
                         matched = true;
                     }
@@ -265,7 +268,10 @@ impl FontConfig {
     pub(super) fn emoji_files(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         for fam in &self.families {
-            let is_zsye = fam.langs.iter().any(|t| t.script.as_deref() == Some("zsye"));
+            let is_zsye = fam
+                .langs
+                .iter()
+                .any(|t| t.script.as_deref() == Some("zsye"));
             if is_zsye {
                 push_sans_fallback_fonts(fam, &mut out);
             }
@@ -299,7 +305,9 @@ impl FontConfig {
                 needs_emoji = true;
             } else if fallback::is_math_alphanumeric(ch) {
                 needs_math = true;
-            } else if fallback::needs_symbols(ch) || (!ch.is_ascii() && char_script_is_common_or_inherited(ch)) {
+            } else if fallback::needs_symbols(ch)
+                || (!ch.is_ascii() && char_script_is_common_or_inherited(ch))
+            {
                 needs_symbols = true;
             }
         }
@@ -363,10 +371,23 @@ impl FontConfig {
             Some(l) if l.lang == "ko" || l.script.as_deref() == Some("kore") => {
                 &[CjkBucket::Kore, CjkBucket::Hans, CjkBucket::Hant, CjkBucket::Jpan]
             }
-            Some(l) if l.lang == "zh" && matches!(l.region.as_deref(), Some("hk" | "mo")) => {
-                &[CjkBucket::HantHk, CjkBucket::Hant, CjkBucket::Hans, CjkBucket::Jpan, CjkBucket::Kore]
+            Some(l)
+                if l.lang == "zh"
+                    && matches!(l.region.as_deref(), Some("hk" | "mo")) =>
+            {
+                &[
+                    CjkBucket::HantHk,
+                    CjkBucket::Hant,
+                    CjkBucket::Hans,
+                    CjkBucket::Jpan,
+                    CjkBucket::Kore,
+                ]
             }
-            Some(l) if l.lang == "zh" && (l.script.as_deref() == Some("hant") || l.region.as_deref() == Some("tw")) => {
+            Some(l)
+                if l.lang == "zh"
+                    && (l.script.as_deref() == Some("hant")
+                        || l.region.as_deref() == Some("tw")) =>
+            {
                 &[CjkBucket::Hant, CjkBucket::Hans, CjkBucket::Jpan, CjkBucket::Kore]
             }
             _ => &[CjkBucket::Hans, CjkBucket::Hant, CjkBucket::Jpan, CjkBucket::Kore],
@@ -461,8 +482,8 @@ impl FontConfig {
             let Some(xml_name) = fam.name.as_deref() else {
                 continue;
             };
-            let xml_mono =
-                xml_name.eq_ignore_ascii_case("monospace") || xml_name.eq_ignore_ascii_case("serif-monospace");
+            let xml_mono = xml_name.eq_ignore_ascii_case("monospace")
+                || xml_name.eq_ignore_ascii_case("serif-monospace");
             for font in &fam.fonts {
                 if !seen_faces.insert((font.path.clone(), font.index)) {
                     continue;
@@ -483,7 +504,11 @@ impl FontConfig {
                 }
                 let entry = sfnt_map.entry(meta.family.to_lowercase()).or_default();
                 push_unique(entry, &font.path);
-                raw.push(RawFamily { name: meta.family, monospace: meta.monospace || xml_mono, weights });
+                raw.push(RawFamily {
+                    name: meta.family,
+                    monospace: meta.monospace || xml_mono,
+                    weights,
+                });
             }
         }
 
@@ -515,35 +540,24 @@ fn tag_matches_cjk(tag: &LangTag, bucket: CjkBucket) -> bool {
                     && tag.script.is_none()
                     && matches!(tag.region.as_deref(), Some("tw" | "hk" | "mo")))
         }
-        CjkBucket::HantHk => tag.lang == "zh" && matches!(tag.region.as_deref(), Some("hk" | "mo")),
-        CjkBucket::Jpan => tag.lang == "ja" || matches!(tag.script.as_deref(), Some("jpan" | "hira" | "kana")),
-        CjkBucket::Kore => tag.lang == "ko" || matches!(tag.script.as_deref(), Some("kore" | "hang")),
+        CjkBucket::HantHk => {
+            tag.lang == "zh" && matches!(tag.region.as_deref(), Some("hk" | "mo"))
+        }
+        CjkBucket::Jpan => {
+            tag.lang == "ja" || matches!(tag.script.as_deref(), Some("jpan" | "hira" | "kana"))
+        }
+        CjkBucket::Kore => {
+            tag.lang == "ko" || matches!(tag.script.as_deref(), Some("kore" | "hang"))
+        }
     }
 }
 
 const GENERIC_LANG_SCRIPTS: &[(&str, &str)] = &[
-    ("ar", "arab"),
-    ("he", "hebr"),
-    ("iw", "hebr"),
-    ("hi", "deva"),
-    ("bn", "beng"),
-    ("th", "thai"),
-    ("lo", "laoo"),
-    ("my", "mymr"),
-    ("km", "khmr"),
-    ("bo", "tibt"),
-    ("am", "ethi"),
-    ("ta", "taml"),
-    ("te", "telu"),
-    ("kn", "knda"),
-    ("ml", "mlym"),
-    ("gu", "gujr"),
-    ("pa", "guru"),
-    ("or", "orya"),
-    ("si", "sinh"),
-    ("ka", "geor"),
-    ("hy", "armn"),
-    ("el", "grek"),
+    ("ar", "arab"), ("he", "hebr"), ("iw", "hebr"), ("hi", "deva"), ("bn", "beng"),
+    ("th", "thai"), ("lo", "laoo"), ("my", "mymr"), ("km", "khmr"), ("bo", "tibt"),
+    ("am", "ethi"), ("ta", "taml"), ("te", "telu"), ("kn", "knda"), ("ml", "mlym"),
+    ("gu", "gujr"), ("pa", "guru"), ("or", "orya"), ("si", "sinh"), ("ka", "geor"),
+    ("hy", "armn"), ("el", "grek"),
 ];
 
 fn default_script_for_lang(lang: &str) -> Option<&'static str> {
@@ -572,9 +586,17 @@ fn sans_fallback_fonts(fam: &XmlFamily) -> Vec<&XmlFont> {
     let default_fonts: Vec<&XmlFont> = fam
         .fonts
         .iter()
-        .filter(|f| f.fallback_for.as_deref().is_none_or(|t| t.eq_ignore_ascii_case("sans-serif")))
+        .filter(|f| {
+            f.fallback_for
+                .as_deref()
+                .is_none_or(|t| t.eq_ignore_ascii_case("sans-serif"))
+        })
         .collect();
-    if !default_fonts.is_empty() { default_fonts } else { fam.fonts.iter().collect() }
+    if !default_fonts.is_empty() {
+        default_fonts
+    } else {
+        fam.fonts.iter().collect()
+    }
 }
 
 fn push_sans_fallback_fonts(fam: &XmlFamily, out: &mut Vec<PathBuf>) {
@@ -607,36 +629,26 @@ fn resolve_font_in_dirs(file: &str, font_dirs: &[&Path]) -> Option<PathBuf> {
 }
 
 fn normalize_query(name: &str) -> String {
-    name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+    name.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 fn normalize_base_stem(file_name: &str) -> String {
-    let stem = file_name.rsplit_once('.').map_or(file_name, |(base, _)| base);
-    let base = stem.split(['-', '[']).next().unwrap_or(stem);
+    let stem = file_name
+        .rsplit_once('.')
+        .map_or(file_name, |(base, _)| base);
+    let base = stem
+        .split(['-', '['])
+        .next()
+        .unwrap_or(stem);
     normalize_query(base)
 }
 
 fn parse_weight(raw: &str) -> Option<u16> {
     let w = raw.trim().parse::<u16>().ok()?;
     (1..=1000).contains(&w).then(|| w.clamp(100, 900))
-}
-
-fn script_tags(chars: &[char]) -> Vec<[u8; 4]> {
-    use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script as UScript};
-    let names = PropertyNamesShort::<UScript>::new();
-    let mut scripts: Vec<[u8; 4]> = Vec::new();
-    for &ch in chars {
-        let script = CodePointMapData::<UScript>::new().get(ch);
-        if matches!(script, UScript::Common | UScript::Inherited | UScript::Unknown) {
-            continue;
-        }
-        let Some(tag) = names.get_locale_script(script) else { continue };
-        let Ok(bytes) = <[u8; 4]>::try_from(tag.as_str().as_bytes()) else { continue };
-        if !scripts.contains(&bytes) {
-            scripts.push(bytes);
-        }
-    }
-    scripts
 }
 
 fn char_script_is_common_or_inherited(ch: char) -> bool {

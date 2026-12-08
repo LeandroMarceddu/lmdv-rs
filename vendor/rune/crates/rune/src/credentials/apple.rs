@@ -201,8 +201,8 @@ mod native {
     use std::ffi::c_void;
 
     use super::{
-        CFDataRef, CFDictionaryRef, CFIndex, CFStringRef, CFTypeRef, Constants, KeychainOps, OSStatus, delete_with,
-        read_with, write_with,
+        CFDataRef, CFDictionaryRef, CFIndex, CFStringRef, CFTypeRef, Constants, KeychainOps, OSStatus,
+        delete_with, read_with, write_with,
     };
     use crate::credentials::{Credential, CredentialError};
 
@@ -357,7 +357,11 @@ mod native {
             // SAFETY: `d` is a non-null CFData with length `len > 0` checked by the caller.
             unsafe {
                 let start = CFDataGetBytePtr(d);
-                if start.is_null() { Vec::new() } else { std::slice::from_raw_parts(start, len).to_vec() }
+                if start.is_null() {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(start, len).to_vec()
+                }
             }
         }
 

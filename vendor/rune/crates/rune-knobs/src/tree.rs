@@ -103,20 +103,13 @@ pub(crate) fn plan(k: &Knobs, groups: &[Group], seen: BTreeSet<usize>) -> Plan {
     // `lead`: open by default while on screen; otherwise folded until it's opened.
     let sub = |g: usize, full: bool, lead: bool| {
         let s = seen.contains(&g);
-        Sub {
-            g,
-            open: !k.is_folded(groups[g].name, !(s && lead)),
-            seen: s,
-            knobs: (0..groups[g].knobs.len()).collect(),
-            full,
-        }
+        Sub { g, open: !k.is_folded(groups[g].name, !(s && lead)), seen: s, knobs: (0..groups[g].knobs.len()).collect(), full }
     };
     let mut plan = Plan::default();
     if !words.is_empty() {
         let subs = (0..groups.len())
             .filter_map(|g| {
-                let knobs: Vec<usize> =
-                    (0..groups[g].knobs.len()).filter(|&i| matches(&groups[g], i, &words)).collect();
+                let knobs: Vec<usize> = (0..groups[g].knobs.len()).filter(|&i| matches(&groups[g], i, &words)).collect();
                 (!knobs.is_empty()).then(|| Sub { open: true, knobs, ..sub(g, true, true) })
             })
             .collect();
@@ -131,43 +124,21 @@ pub(crate) fn plan(k: &Knobs, groups: &[Group], seen: BTreeSet<usize>) -> Plan {
                 let gs = of(p);
                 let lit = gs.iter().any(|g| seen.contains(g));
                 if gs.len() == 1 && groups[gs[0]].under.is_empty() {
-                    plan.sections.push(Section {
-                        head: Head::Bare,
-                        open: true,
-                        seen: lit,
-                        subs: vec![sub(gs[0], false, false)],
-                    });
+                    plan.sections.push(Section { head: Head::Bare, open: true, seen: lit, subs: vec![sub(gs[0], false, false)] });
                 } else {
                     // A page opens with the group left open in it.
-                    let holds = gs
-                        .iter()
-                        .any(|&g| k.group.as_deref() == Some(groups[g].name) && k.unfolded.contains(groups[g].name));
-                    plan.sections.push(Section {
-                        head: Head::Page(p),
-                        open: !k.is_folded(p, !holds),
-                        seen: lit,
-                        subs: gs.iter().map(|&g| sub(g, false, false)).collect(),
-                    });
+                    let holds = gs.iter().any(|&g| k.group.as_deref() == Some(groups[g].name) && k.unfolded.contains(groups[g].name));
+                    plan.sections.push(Section { head: Head::Page(p), open: !k.is_folded(p, !holds), seen: lit, subs: gs.iter().map(|&g| sub(g, false, false)).collect() });
                 }
             }
         }
         Layout::OnScreen => {
             let (on, off): (Vec<usize>, Vec<usize>) = (0..groups.len()).partition(|g| seen.contains(g));
             if !on.is_empty() {
-                plan.sections.push(Section {
-                    head: Head::Caption(SEEN),
-                    open: true,
-                    seen: true,
-                    subs: on.into_iter().map(|g| sub(g, true, true)).collect(),
-                });
+                plan.sections.push(Section { head: Head::Caption(SEEN), open: true, seen: true, subs: on.into_iter().map(|g| sub(g, true, true)).collect() });
             }
             if !off.is_empty() {
-                plan.sections.push(Section {
-                    head: Head::Caption(REST),
-                    open: true,
-                    seen: false,
-                    subs: off.into_iter().map(|g| sub(g, true, true)).collect(),
-                });
+                plan.sections.push(Section { head: Head::Caption(REST), open: true, seen: false, subs: off.into_iter().map(|g| sub(g, true, true)).collect() });
             }
         }
         Layout::Tabs => {
@@ -176,12 +147,7 @@ pub(crate) fn plan(k: &Knobs, groups: &[Group], seen: BTreeSet<usize>) -> Plan {
             let tab = picked.or(plan.tabs.iter().find(|(_, on)| *on)).or(plan.tabs.first()).map(|(p, _)| *p);
             plan.tab = tab;
             if let Some(t) = tab {
-                plan.sections.push(Section {
-                    head: Head::Bare,
-                    open: true,
-                    seen: true,
-                    subs: of(t).into_iter().map(|g| sub(g, false, true)).collect(),
-                });
+                plan.sections.push(Section { head: Head::Bare, open: true, seen: true, subs: of(t).into_iter().map(|g| sub(g, false, true)).collect() });
             }
         }
     }
@@ -268,9 +234,7 @@ impl Knobs {
                     }
                     Some(n @ (Node::Group(_) | Node::Page(_))) => {
                         let (name, open) = match n {
-                            Node::Group(g) => {
-                                (groups[g].name, plan.sections.iter().flat_map(|s| &s.subs).any(|s| s.g == g && s.open))
-                            }
+                            Node::Group(g) => (groups[g].name, plan.sections.iter().flat_map(|s| &s.subs).any(|s| s.g == g && s.open)),
                             Node::Page(p) => (p, plan.sections.iter().any(|s| s.head == Head::Page(p) && s.open)),
                             Node::Knob(..) => unreachable!(),
                         };
@@ -406,11 +370,7 @@ impl Knobs {
             Key::Tab => {
                 let heads: Vec<usize> = (0..rows.len()).filter(|&i| !matches!(rows[i], Node::Knob(..))).collect();
                 let at = here.unwrap_or(0);
-                let next = if ev.mods.shift {
-                    heads.iter().rev().find(|&&i| i < at).or(heads.last())
-                } else {
-                    heads.iter().find(|&&i| i > at).or(heads.first())
-                };
+                let next = if ev.mods.shift { heads.iter().rev().find(|&&i| i < at).or(heads.last()) } else { heads.iter().find(|&&i| i > at).or(heads.first()) };
                 if let Some(&i) = next {
                     self.set_at(Some(rows[i]), groups);
                 }

@@ -35,14 +35,10 @@ impl PaintedDeco {
 
 impl std::ops::Deref for PaintedDeco {
     type Target = Deco;
-    fn deref(&self) -> &Deco {
-        &self.deco
-    }
+    fn deref(&self) -> &Deco { &self.deco }
 }
 impl std::ops::DerefMut for PaintedDeco {
-    fn deref_mut(&mut self) -> &mut Deco {
-        &mut self.deco
-    }
+    fn deref_mut(&mut self) -> &mut Deco { &mut self.deco }
 }
 
 pub(crate) trait Decoration {
@@ -51,30 +47,20 @@ pub(crate) trait Decoration {
     fn extend_to(&mut self, _byte: u32) {}
 }
 impl Decoration for Deco {
-    fn new(deco: Deco, _: Option<(Color, f32)>, _: u32) -> Self {
-        deco
-    }
-    fn paint(&mut self) -> (&mut Deco, Option<(Color, f32)>) {
-        (self, None)
-    }
+    fn new(deco: Deco, _: Option<(Color, f32)>, _: u32) -> Self { deco }
+    fn paint(&mut self) -> (&mut Deco, Option<(Color, f32)>) { (self, None) }
 }
 impl Decoration for PaintedDeco {
-    fn new(deco: Deco, ring: Option<(Color, f32)>, byte: u32) -> Self {
-        Self { deco, ring, corners: None, byte }
-    }
-    fn paint(&mut self) -> (&mut Deco, Option<(Color, f32)>) {
-        (&mut self.deco, self.ring)
-    }
-    fn extend_to(&mut self, byte: u32) {
-        self.byte = self.byte.max(byte);
-    }
+    fn new(deco: Deco, ring: Option<(Color, f32)>, byte: u32) -> Self { Self { deco, ring, corners: None, byte } }
+    fn paint(&mut self) -> (&mut Deco, Option<(Color, f32)>) { (&mut self.deco, self.ring) }
+    fn extend_to(&mut self, byte: u32) { self.byte = self.byte.max(byte); }
 }
 
 impl TextSystem {
     /// Backgrounds and underlines for `spans` (device px, layout top-left at `origin`). Touching
     /// runs with the same background merge into one rect rounded by [`SPAN_RADIUS`].
     pub fn decorations(&self, layout: &Layout<Ink>, spans: &[Span], scale: f32, origin: [f32; 2], out: &mut Vec<Deco>) {
-        self.decorations_into(layout, spans, &[], SPAN_RADIUS, scale, origin, out);
+        self.decorations_into(layout, 0..layout.len(), spans, &[], SPAN_RADIUS, scale, origin, out);
     }
 
     /// [`Self::decorations`] with backgrounds rounded by `radius` points, plus inset border
@@ -91,29 +77,40 @@ impl TextSystem {
         origin: [f32; 2],
         out: &mut Vec<PaintedDeco>,
     ) {
-        self.decorations_into(layout, spans, rings, radius, scale, origin, out);
+        self.decorations_into(layout, 0..layout.len(), spans, rings, radius, scale, origin, out);
     }
 
+    /// Like [`Self::decorations_with_rings`], restricted to visual lines inside `lines`.
     #[allow(clippy::too_many_arguments)]
-    fn decorations_into<D: Decoration>(
+    #[doc(hidden)]
+    pub fn decorations_with_rings_in_lines(
         &self,
         layout: &Layout<Ink>,
+        lines: std::ops::Range<usize>,
         spans: &[Span],
         rings: &[(u32, u32, Color, f32)],
         radius: f32,
         scale: f32,
         origin: [f32; 2],
-        out: &mut Vec<D>,
+        out: &mut Vec<PaintedDeco>,
     ) {
-        if spans.iter().all(|s| s.bg.is_none() && s.underline.is_none()) {
+        self.decorations_into(layout, lines, spans, rings, radius, scale, origin, out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn decorations_into<D: Decoration>(
+        &self, layout: &Layout<Ink>, lines: std::ops::Range<usize>, spans: &[Span], rings: &[(u32, u32, Color, f32)],
+        radius: f32, scale: f32, origin: [f32; 2], out: &mut Vec<D>,
+    ) {
+        if lines.is_empty() || spans.iter().all(|s| s.bg.is_none() && s.underline.is_none()) {
             return;
         }
         let layout_spans: Vec<&Span> = super::span::layout_spans(spans).collect();
         let mut ring_lookup = RingLookup::new(rings);
         let radius = radius * scale;
-        let mut last_bg = None;
-        for line in layout.lines() {
-            let m = line.metrics();
+        let mut last_bg: Option<(usize, f32)> = None;
+        for li in lines.start..lines.end.min(layout.len()) {
+            let Some(line) = layout.get(li) else { continue };
             let mut line_end = None;
             for item in line.items() {
                 let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
@@ -124,6 +121,7 @@ impl TextSystem {
                 let Some(&s) = layout_spans.get(ink as usize - 1) else { continue };
                 let x0 = origin[0] + gr.offset();
                 let w = gr.advance();
+                let run_base = gr.baseline();
                 if let Some(bg) = s.bg {
                     let ring = ring_lookup.get(ink, s.start, s.end, scale);
                     let pad = s.bg_pad * scale;
@@ -132,7 +130,7 @@ impl TextSystem {
                     // rounded to device px. Other spans balance on the cap height. Whole device pixels.
                     let fm = gr.run().font_metrics();
                     let cap = fm.cap_height.unwrap_or(gr.run().font_size() * 0.7);
-                    let base = origin[1] + m.baseline;
+                    let base = origin[1] + run_base;
                     let (top, bot) = if s.mono {
                         (base.round() - fm.ascent.round(), base.round() + fm.descent.round())
                     } else {
@@ -140,21 +138,23 @@ impl TextSystem {
                     };
                     let (l, r) = ((x0 - pad).round(), (x0 + w + pad).round());
                     let rect = [l, top, r - l, bot - top];
-                    // Touching runs with the same background and ring on one line (a span split by
-                    // style, or inline code and its padding spaces in the body font) share one rect,
-                    // as tall as its widest run, so a thin run in another font doesn't poke out as a sliver.
+                    // Touching runs with the same background, ring and baseline on one line (a span
+                    // split by style, or inline code and its padding spaces in the body font) share
+                    // one rect, as tall as its widest run, so a thin run in another font doesn't
+                    // poke out as a sliver.
                     let byte = (gr.run().text_range().end as u32).min(s.end).saturating_sub(1);
-                    let merge = last_bg.is_some_and(|i: usize| {
+                    let merge_idx = last_bg.and_then(|(i, last_base)| {
                         let (d, old_ring) = out[i].paint();
-                        d.color == bg
-                            && old_ring == ring
+                        ((last_base - run_base).abs() < 0.5
+                            && d.color == bg && old_ring == ring
                             && (d.radius - radius).abs() < 1e-3
                             && d.rect[1] < bot
                             && top < d.rect[1] + d.rect[3]
-                            && (d.rect[0] + d.rect[2] - rect[0] - 2.0 * pad).abs() < 1.5
+                            && (d.rect[0] + d.rect[2] - rect[0] - 2.0 * pad).abs() < 1.5)
+                            .then_some(i)
                     });
-                    if merge {
-                        let painted = &mut out[last_bg.unwrap()];
+                    if let Some(prev_idx) = merge_idx {
+                        let painted = &mut out[prev_idx];
                         let (d, _) = painted.paint();
                         if rect[2] > d.rect[2] {
                             (d.rect[1], d.rect[3]) = (rect[1], rect[3]);
@@ -162,15 +162,14 @@ impl TextSystem {
                         d.rect[2] = rect[0] + rect[2] - d.rect[0];
                         painted.extend_to(byte);
                     } else {
-                        last_bg = Some(out.len());
+                        last_bg = Some((out.len(), run_base));
                         out.push(D::new(Deco { rect, color: bg, radius }, ring, byte));
                     }
                 }
                 if let Some(uc) = s.underline.filter(|c| c.a > 0.0) {
-                    let y = (origin[1] + m.baseline + 2.0 * scale).round();
+                    let y = (origin[1] + run_base + 2.0 * scale).round();
                     let end = *line_end.get_or_insert_with(|| super::underline::line_end(&line));
-                    let (l, r) =
-                        super::underline::underline_edges_with_end(end, origin[0], gr.offset(), gr.offset() + w);
+                    let (l, r) = super::underline::underline_edges_with_end(end, origin[0], gr.offset(), gr.offset() + w);
                     out.push(D::new(Deco { rect: [l, y, r - l, scale.max(1.0)], color: uc, radius: 0.0 }, None, 0));
                 }
             }
@@ -181,16 +180,62 @@ impl TextSystem {
     #[allow(clippy::too_many_arguments)]
     #[doc(hidden)]
     pub fn strike_decorations(
-        &self,
-        layout: &Layout<Ink>,
-        spans: &[Span],
-        strikes: &[(u32, u32, Option<Color>)],
-        default_color: Color,
-        scale: f32,
-        origin: [f32; 2],
-        out: &mut Vec<PaintedDeco>,
+        &self, layout: &Layout<Ink>, spans: &[Span], strikes: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
     ) {
-        self.line_decorations(layout, spans, strikes, default_color, scale, origin, LineDecoKind::Strike, out);
+        self.line_decorations(layout, 0..layout.len(), spans, strikes, default_color, scale, origin, LineDecoKind::Strike, out);
+    }
+
+    /// Like [`Self::strike_decorations`], restricted to visual lines inside `lines`.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn strike_decorations_in_lines(
+        &self, layout: &Layout<Ink>, lines: std::ops::Range<usize>, spans: &[Span], strikes: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, lines, spans, strikes, default_color, scale, origin, LineDecoKind::Strike, out);
+    }
+
+    /// Double strikethrough pairs for `strikes` (`(start_byte, end_byte, color)`) in device px,
+    /// centered around the font's strikethrough midpoint on whole device pixels.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn double_strike_decorations(
+        &self, layout: &Layout<Ink>, spans: &[Span], strikes: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, 0..layout.len(), spans, strikes, default_color, scale, origin, LineDecoKind::DoubleStrike, out);
+    }
+
+    /// Like [`Self::double_strike_decorations`], restricted to visual lines inside `lines`.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn double_strike_decorations_in_lines(
+        &self, layout: &Layout<Ink>, lines: std::ops::Range<usize>, spans: &[Span], strikes: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, lines, spans, strikes, default_color, scale, origin, LineDecoKind::DoubleStrike, out);
+    }
+
+    /// Double underline pairs for `underlines` (`(start_byte, end_byte, color)`) in device px,
+    /// starting at the font's underline offset below the baseline on whole device pixels.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn double_underline_decorations(
+        &self, layout: &Layout<Ink>, spans: &[Span], underlines: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, 0..layout.len(), spans, underlines, default_color, scale, origin, LineDecoKind::DoubleUnderline, out);
+    }
+
+    /// Like [`Self::double_underline_decorations`], restricted to visual lines inside `lines`.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn double_underline_decorations_in_lines(
+        &self, layout: &Layout<Ink>, lines: std::ops::Range<usize>, spans: &[Span], underlines: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, lines, spans, underlines, default_color, scale, origin, LineDecoKind::DoubleUnderline, out);
     }
 
     /// Overline lines for `overlines` (`(start_byte, end_byte, color)`) in device px, drawn along
@@ -199,22 +244,27 @@ impl TextSystem {
     #[allow(clippy::too_many_arguments)]
     #[doc(hidden)]
     pub fn overline_decorations(
-        &self,
-        layout: &Layout<Ink>,
-        spans: &[Span],
-        overlines: &[(u32, u32, Option<Color>)],
-        default_color: Color,
-        scale: f32,
-        origin: [f32; 2],
-        out: &mut Vec<PaintedDeco>,
+        &self, layout: &Layout<Ink>, spans: &[Span], overlines: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
     ) {
-        self.line_decorations(layout, spans, overlines, default_color, scale, origin, LineDecoKind::Overline, out);
+        self.line_decorations(layout, 0..layout.len(), spans, overlines, default_color, scale, origin, LineDecoKind::Overline, out);
+    }
+
+    /// Like [`Self::overline_decorations`], restricted to visual lines inside `lines`.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn overline_decorations_in_lines(
+        &self, layout: &Layout<Ink>, lines: std::ops::Range<usize>, spans: &[Span], overlines: &[(u32, u32, Option<Color>)],
+        default_color: Color, scale: f32, origin: [f32; 2], out: &mut Vec<PaintedDeco>,
+    ) {
+        self.line_decorations(layout, lines, spans, overlines, default_color, scale, origin, LineDecoKind::Overline, out);
     }
 
     #[allow(clippy::too_many_arguments)]
     fn line_decorations(
         &self,
         layout: &Layout<Ink>,
+        lines: std::ops::Range<usize>,
         spans: &[Span],
         ranges: &[(u32, u32, Option<Color>)],
         default_color: Color,
@@ -223,7 +273,7 @@ impl TextSystem {
         kind: LineDecoKind,
         out: &mut Vec<PaintedDeco>,
     ) {
-        if ranges.is_empty() {
+        if ranges.is_empty() || lines.is_empty() {
             return;
         }
         let mut span_index: Option<StrikeSpanIndex> = None;
@@ -251,6 +301,9 @@ impl TextSystem {
             let boxes = range_boxes(layout, a, b, false);
             let use_cache = multi || boxes.len() > 1;
             for (bb, line_idx) in boxes {
+                if !lines.contains(&line_idx) {
+                    continue;
+                }
                 let w = (bb.x1 - bb.x0) as f32;
                 if w <= 0.0 {
                     continue;
@@ -266,20 +319,32 @@ impl TextSystem {
                 } else {
                     scan_line_deco(&line, a, b, bx0, bx1, scale, kind)
                 };
-                let fallback_off = match kind {
-                    LineDecoKind::Strike => m.line_height * 0.25,
-                    LineDecoKind::Overline => m.line_height * 0.8,
+                let fallback = match kind {
+                    LineDecoKind::Strike => (m.line_height * 0.25, scale.round().max(1.0), 0.0),
+                    LineDecoKind::Overline => (m.line_height * 0.8, scale.round().max(1.0), 0.0),
+                    LineDecoKind::DoubleUnderline => {
+                        let (h, gap) = double_stroke_and_gap(0.0, scale);
+                        (-2.0 * scale, h, gap)
+                    }
+                    LineDecoKind::DoubleStrike => {
+                        let (h, gap) = double_stroke_and_gap(0.0, scale);
+                        let top_off = m.line_height * 0.25 - scale * 0.5 + (2.0 * h + gap) * 0.5;
+                        (top_off, h, gap)
+                    }
                 };
-                let (off, h) = best.unwrap_or((fallback_off, scale.round().max(1.0)));
+                let (base, (off, h, gap)) = best.unwrap_or((m.baseline, fallback));
                 let x0 = origin[0] + bb.x0 as f32;
-                let y = (origin[1] + m.baseline - off).round();
+                let y = (origin[1] + base - off).round();
                 out.push(PaintedDeco::new(Deco { rect: [x0, y, w, h], color, radius: 0.0 }, None, 0));
+                if gap > 0.0 {
+                    out.push(PaintedDeco::new(Deco { rect: [x0, y + h + gap, w, h], color, radius: 0.0 }, None, 0));
+                }
             }
         }
     }
 
     /// Rounded background fills and rings for `highlights` in device px.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn highlight_decorations(
         &self,
         layout: &Layout<Ink>,
@@ -289,18 +354,10 @@ impl TextSystem {
         origin: [f32; 2],
         out: &mut Vec<PaintedDeco>,
     ) {
-        self.highlight_decorations_flow(
-            TextFlow::Single(layout),
-            highlights,
-            len,
-            scale,
-            origin,
-            f32::NEG_INFINITY..f32::INFINITY,
-            out,
-        );
+        self.highlight_decorations_flow(TextFlow::Single(layout), highlights, len, scale, origin, f32::NEG_INFINITY..f32::INFINITY, out);
     }
 
-    /// [`Self::highlight_decorations`] over a [`TextFlow`] in visible device rows `rows`,
+    /// `highlight_decorations` over a [`TextFlow`] in visible device rows `rows`,
     /// preserving the trailing newline highlight box where a multi-line highlight crosses `\n`.
     #[allow(clippy::too_many_arguments)]
     #[doc(hidden)]
@@ -331,90 +388,50 @@ impl TextSystem {
             match flow {
                 TextFlow::Single(l) => {
                     let boxes = range_boxes(l, a, b, false);
-                    push_highlight_boxes(
-                        l,
-                        0,
-                        cache.as_mut(),
-                        boxes,
-                        a..b,
-                        origin,
-                        pad,
-                        vpad,
-                        radius,
-                        h.bg,
-                        ring,
-                        byte,
-                        None,
-                        out,
-                    );
+                    push_highlight_boxes(l, 0, cache.as_mut(), boxes, a..b, origin, pad, vpad, radius, h.bg, ring, byte, None, out);
                 }
-                TextFlow::Paragraphs(pl) => {
-                    let from = pl.paragraphs.partition_point(|q| q.end < a);
-                    for (k, q) in pl.paragraphs.iter().enumerate().skip(from).take_while(|(_, q)| q.start <= b) {
-                        if q.y + q.height < rows.start || q.y > rows.end {
+                TextFlow::Columns(cl) => {
+                    let all_boxes = range_boxes(&cl.layout, a, b, false);
+                    for (ci, col) in cl.columns.iter().enumerate() {
+                        if col.height < rows.start || 0.0 > rows.end {
                             continue;
                         }
-                        let p = Piece::of_paragraph(k, q, pl.disjoint_spans);
-                        let clipped = p.clip(a, b);
-                        let mut boxes = clipped.map_or_else(Vec::new, |(sa, sb)| range_boxes(p.layout, sa, sb, false));
-                        if k + 1 < pl.paragraphs.len() && a <= p.end && p.end < b {
-                            if let Some((li, line)) = p.layout.lines().enumerate().last().filter(|_| !p.is_blank()) {
-                                let m = line.metrics();
-                                let (top, bot) = (
-                                    m.block_min_coord.min(m.content_block_min_coord) as f64,
-                                    m.block_max_coord.max(m.content_block_max_coord) as f64,
-                                );
-                                let ws = line.runs().last().map_or(pl.newline as f64, |r| {
-                                    let fm = r.font_metrics();
-                                    (fm.ascent as f64 + fm.descent as f64) * 0.25
-                                });
-                                let rtl = p.flow == crate::Flow::Rtl;
-                                let on_line = boxes.iter_mut().filter(|(_, idx)| *idx == li);
-                                let edge = if rtl {
-                                    on_line.min_by(|l, r| l.0.x0.total_cmp(&r.0.x0))
-                                } else {
-                                    on_line.max_by(|l, r| l.0.x1.total_cmp(&r.0.x1))
-                                };
-                                let x = (m.inline_min_coord + m.offset) as f64;
-                                match (edge, rtl) {
-                                    (Some((bb, _)), false) => bb.x1 += ws,
-                                    (Some((bb, _)), true) => bb.x0 -= ws,
-                                    (None, false) => boxes.push((
-                                        parley::BoundingBox::new(
-                                            x + m.advance as f64,
-                                            top,
-                                            x + m.advance as f64 + ws,
-                                            bot,
-                                        ),
-                                        li,
-                                    )),
-                                    (None, true) => boxes.push((parley::BoundingBox::new(x - ws, top, x, bot), li)),
-                                }
-                            } else {
-                                let x = flow.blank_start(&p, pl.newline) as f64;
-                                boxes.push((
-                                    parley::BoundingBox::new(x, 0.0, x + pl.newline as f64, p.height as f64),
-                                    0,
-                                ));
-                            }
+                        let col_boxes: Vec<_> = all_boxes
+                            .iter()
+                            .copied()
+                            .filter(|&(_, li)| col.lines.contains(&li))
+                            .collect();
+                        if col_boxes.is_empty() {
+                            continue;
                         }
-                        let (sa, sb) = clipped.unwrap_or((p.shaped(p.end), p.shaped(p.end)));
                         push_highlight_boxes(
-                            p.layout,
-                            k,
+                            &cl.layout,
+                            ci,
                             cache.as_mut(),
-                            boxes,
-                            sa..sb,
-                            [origin[0], origin[1] + p.y],
+                            col_boxes,
+                            a..b,
+                            [origin[0] + col.x, origin[1] + col.y_offset],
                             pad,
                             vpad,
                             radius,
                             h.bg,
                             ring,
                             byte,
-                            Some(pl.blank_box),
+                            None,
                             out,
                         );
+                    }
+                }
+                TextFlow::Paragraphs(pl) => {
+                    for p in pl.paragraph_window(a, b) {
+                        if p.y + p.height < rows.start || p.y > rows.end {
+                            continue;
+                        }
+                        let clipped = p.clip(a, b);
+                        let mut boxes = clipped.map_or_else(Vec::new, |(sa, sb)| range_boxes(p.layout, sa, sb, false));
+                        flow.push_newline_box(pl, &p, a, b, &mut boxes);
+                        let (sa, sb) = clipped.unwrap_or((p.shaped(p.end), p.shaped(p.end)));
+                        push_highlight_boxes(p.layout, p.index, cache.as_mut(), boxes, sa..sb, [origin[0], origin[1] + p.y], pad, vpad, radius, h.bg, ring, byte, Some(pl.blank_box), out);
                     }
                 }
             }
@@ -449,14 +466,17 @@ fn push_highlight_boxes(
         let x0 = origin[0] + bb.x0 as f32;
         let (mut top, mut bot) = ((origin[1] + bb.y0 as f32).round(), (origin[1] + bb.y1 as f32).round());
         if let Some(l) = layout.get(line_idx) {
+            let bx = (bb.x0 as f32, bb.x1 as f32);
             let span_y = if let Some((_, m)) = last_line_metrics.filter(|&(li, _)| li == line_idx) {
                 m
             } else {
-                let m = match cache.as_deref_mut() {
-                    Some(c) => c.metrics(layout, &l, para_idx, line_idx, range.clone()),
-                    None => scan_highlight_line(layout, &l, range.clone()),
+                let (m, has_shift) = match cache.as_deref_mut() {
+                    Some(c) => c.metrics(layout, &l, para_idx, line_idx, range.clone(), bx),
+                    None => scan_highlight_line(layout, &l, range.clone(), bx),
                 };
-                last_line_metrics = Some((line_idx, m));
+                if !has_shift {
+                    last_line_metrics = Some((line_idx, m));
+                }
                 m
             };
             if let Some((y0, y1)) = span_y {
@@ -524,33 +544,23 @@ enum RingLookup<'a> {
 
 impl<'a> RingLookup<'a> {
     fn new(rings: &'a [(u32, u32, Color, f32)]) -> Self {
-        if rings.is_empty() {
-            return Self::Empty;
-        }
-        if rings.len() == 1 {
-            return Self::Single(rings[0]);
-        }
+        if rings.is_empty() { return Self::Empty; }
+        if rings.len() == 1 { return Self::Single(rings[0]); }
         let mut raw = Vec::with_capacity(rings.len());
         let mut degenerate = Vec::new();
         let (mut disjoint, mut last_end) = (true, 0u32);
         for (i, &(ra, rb, _, rw)) in rings.iter().enumerate() {
             count_visit(Visit::DecoRing);
-            if rw <= 0.0 {
-                continue;
-            }
+            if rw <= 0.0 { continue; }
             if ra >= rb {
                 degenerate.push(i as u32);
                 continue;
             }
-            if ra < last_end {
-                disjoint = false;
-            }
+            if ra < last_end { disjoint = false; }
             last_end = last_end.max(rb);
             raw.push((ra, rb, i as u32));
         }
-        if raw.is_empty() && degenerate.is_empty() {
-            return Self::Empty;
-        }
+        if raw.is_empty() && degenerate.is_empty() { return Self::Empty; }
         let entries = if disjoint || raw.len() <= 1 {
             raw
         } else {
@@ -573,9 +583,7 @@ impl<'a> RingLookup<'a> {
                 (*rw > 0.0 && *ra < end && start < *rb).then_some((*c, *rw * scale))
             }
             Self::Indexed { rings, entries, degenerate, cursor, by_ink } => {
-                if let Some(&cached) = by_ink.get(&ink) {
-                    return cached;
-                }
+                if let Some(&cached) = by_ink.get(&ink) { return cached; }
                 let lo = seek_cursor(entries, cursor, Visit::DecoRing, |e| e.1 <= start);
                 let mut best: Option<u32> = None;
                 for e in entries[lo..].iter().take_while(|e| e.0 < end) {
@@ -583,20 +591,12 @@ impl<'a> RingLookup<'a> {
                     best = Some(best.map_or(e.2, |b| b.max(e.2)));
                 }
                 for &idx in degenerate.iter().rev() {
-                    if best.is_some_and(|b| b >= idx) {
-                        break;
-                    }
+                    if best.is_some_and(|b| b >= idx) { break; }
                     count_visit(Visit::DecoRing);
                     let (ra, rb, _, _) = rings[idx as usize];
-                    if ra < end && start < rb {
-                        best = Some(idx);
-                        break;
-                    }
+                    if ra < end && start < rb { best = Some(idx); break; }
                 }
-                let res = best.map(|idx| {
-                    let (_, _, c, rw) = rings[idx as usize];
-                    (c, rw * scale)
-                });
+                let res = best.map(|idx| { let (_, _, c, rw) = rings[idx as usize]; (c, rw * scale) });
                 by_ink.insert(ink, res);
                 res
             }
@@ -605,67 +605,66 @@ impl<'a> RingLookup<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum LineDecoKind {
-    Strike,
-    Overline,
+enum LineDecoKind { Strike, DoubleStrike, DoubleUnderline, Overline }
+
+/// Whole device-pixel stroke thickness and inter-stroke gap (`>= 1.0` each) so double lines stay
+/// crisp and separated across integer and fractional scales.
+fn double_stroke_and_gap(raw_size: f32, scale: f32) -> (f32, f32) {
+    let base = if raw_size > 0.0 { raw_size } else { scale };
+    let h = base.max(scale * 0.75).round().max(1.0);
+    let gap = h.max(scale.round()).max(1.0);
+    (h, gap)
 }
 
-fn line_deco_metrics(fm: &parley::FontMetrics, scale: f32, kind: LineDecoKind) -> (f32, f32) {
+/// Returns `(offset_above_baseline, stroke_height, gap)` in device px (`gap == 0.0` for single
+/// strokes; `gap >= 1.0` emits a second parallel stroke at `y + stroke_height + gap`).
+fn line_deco_metrics(fm: &parley::FontMetrics, scale: f32, kind: LineDecoKind) -> (f32, f32, f32) {
     match kind {
         LineDecoKind::Strike => {
             let off = if fm.strikethrough_offset != 0.0 { fm.strikethrough_offset } else { fm.ascent * 0.32 };
-            (off, fm.strikethrough_size.max(scale).round().max(1.0))
+            (off, fm.strikethrough_size.max(scale).round().max(1.0), 0.0)
+        }
+        LineDecoKind::DoubleStrike => {
+            let raw_off = if fm.strikethrough_offset != 0.0 { fm.strikethrough_offset } else { fm.ascent * 0.32 };
+            let raw_size = if fm.strikethrough_size > 0.0 { fm.strikethrough_size } else { scale };
+            let (h, gap) = double_stroke_and_gap(fm.strikethrough_size, scale);
+            // Center the two-stroke band on the single strikethrough's vertical midpoint.
+            let top_off = raw_off - raw_size * 0.5 + (2.0 * h + gap) * 0.5;
+            (top_off, h, gap)
+        }
+        LineDecoKind::DoubleUnderline => {
+            // OpenType/Parley `underline_offset` is negative below the baseline; keep at least 1 px clear.
+            let off = if fm.underline_offset < 0.0 { fm.underline_offset.min(-1.0) } else { -2.0 * scale };
+            let (h, gap) = double_stroke_and_gap(fm.underline_size, scale);
+            (off, h, gap)
         }
         LineDecoKind::Overline => {
             let h = if fm.underline_size > 0.0 { fm.underline_size } else { scale };
-            (fm.ascent, h.max(scale).round().max(1.0))
+            (fm.ascent, h.max(scale).round().max(1.0), 0.0)
         }
     }
 }
 
-fn scan_line_deco(
-    line: &parley::Line<'_, Ink>,
-    a: usize,
-    b: usize,
-    bx0: f32,
-    bx1: f32,
-    scale: f32,
-    kind: LineDecoKind,
-) -> Option<(f32, f32)> {
-    let mut best: Option<(f32, f32, f32)> = None;
+type LineDecoHit = (f32, (f32, f32, f32));
+
+fn scan_line_deco(line: &parley::Line<'_, Ink>, a: usize, b: usize, bx0: f32, bx1: f32, scale: f32, kind: LineDecoKind) -> Option<LineDecoHit> {
+    let mut best: Option<(f32, LineDecoHit)> = None;
     for item in line.items() {
         count_visit(Visit::StrikeItem);
         let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
-        if is_hidden_size(gr.run().font_size()) {
-            continue;
-        }
+        if is_hidden_size(gr.run().font_size()) { continue; }
         let run = gr.run().text_range();
-        if run.end <= a || b <= run.start {
-            continue;
-        }
+        if run.end <= a || b <= run.start { continue; }
         let overlap = (gr.offset() + gr.advance()).min(bx1) - gr.offset().max(bx0);
-        if best.is_none_or(|(prev, _, _)| overlap > prev) {
-            let (off, h) = line_deco_metrics(gr.run().font_metrics(), scale, kind);
-            best = Some((overlap, off, h));
+        if best.is_none_or(|(prev, _)| overlap > prev) {
+            best = Some((overlap, (gr.baseline(), line_deco_metrics(gr.run().font_metrics(), scale, kind))));
         }
     }
-    best.map(|(_, off, h)| (off, h))
+    best.map(|(_, hit)| hit)
 }
 
-struct StrikeRun {
-    order: usize,
-    start: usize,
-    end: usize,
-    x0: f32,
-    x1: f32,
-    max_x1: f32,
-    strike_off: f32,
-    h: f32,
-}
-struct StrikeLine {
-    runs: Vec<StrikeRun>,
-    cursor: usize,
-}
+struct StrikeRun { order: usize, start: usize, end: usize, x0: f32, x1: f32, max_x1: f32, baseline: f32, strike_off: f32, h: f32, gap: f32 }
+struct StrikeLine { runs: Vec<StrikeRun>, cursor: usize }
 
 impl StrikeLine {
     fn new(line: &parley::Line<'_, Ink>, scale: f32, kind: LineDecoKind) -> Self {
@@ -674,73 +673,49 @@ impl StrikeLine {
         for (order, item) in line.items().enumerate() {
             count_visit(Visit::StrikeItem);
             let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
-            if is_hidden_size(gr.run().font_size()) {
-                continue;
-            }
+            if is_hidden_size(gr.run().font_size()) { continue; }
             let r = gr.run().text_range();
             let (x0, x1) = (gr.offset(), gr.offset() + gr.advance());
-            if x0 < prev_x0 {
-                sorted = false;
-            }
+            if x0 < prev_x0 { sorted = false; }
             prev_x0 = x0;
-            let (strike_off, h) = line_deco_metrics(gr.run().font_metrics(), scale, kind);
-            runs.push(StrikeRun { order, start: r.start, end: r.end, x0, x1, max_x1: x1, strike_off, h });
+            let (strike_off, h, gap) = line_deco_metrics(gr.run().font_metrics(), scale, kind);
+            runs.push(StrikeRun { order, start: r.start, end: r.end, x0, x1, max_x1: x1, baseline: gr.baseline(), strike_off, h, gap });
         }
         if !sorted {
             runs.sort_unstable_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.order.cmp(&b.order)));
         }
         let mut max_x1 = f32::NEG_INFINITY;
-        for r in &mut runs {
-            max_x1 = max_x1.max(r.x1);
-            r.max_x1 = max_x1;
-        }
+        for r in &mut runs { max_x1 = max_x1.max(r.x1); r.max_x1 = max_x1; }
         Self { runs, cursor: 0 }
     }
 
-    fn best(&mut self, a: usize, b: usize, bx0: f32, bx1: f32) -> Option<(f32, f32)> {
+    fn best(&mut self, a: usize, b: usize, bx0: f32, bx1: f32) -> Option<LineDecoHit> {
         let first = seek_cursor(&self.runs, &mut self.cursor, Visit::StrikeItem, |r| r.max_x1 <= bx0);
-        let mut best: Option<(f32, usize, f32, f32)> = None;
+        let mut best: Option<(f32, usize, LineDecoHit)> = None;
         for r in &self.runs[first..] {
-            if r.x0 >= bx1 {
-                break;
-            }
+            if r.x0 >= bx1 { break; }
             count_visit(Visit::StrikeItem);
-            if r.end <= a || b <= r.start || r.x1 <= bx0 {
-                continue;
-            }
+            if r.end <= a || b <= r.start || r.x1 <= bx0 { continue; }
             let overlap = r.x1.min(bx1) - r.x0.max(bx0);
-            if best.is_none_or(|(ov, ord, _, _)| overlap > ov || (overlap == ov && r.order < ord)) {
-                best = Some((overlap, r.order, r.strike_off, r.h));
+            if best.is_none_or(|(ov, ord, _)| overlap > ov || (overlap == ov && r.order < ord)) {
+                best = Some((overlap, r.order, (r.baseline, (r.strike_off, r.h, r.gap))));
             }
         }
-        if let Some((_, _, off, h)) = best {
-            return Some((off, h));
-        }
+        if let Some((_, _, hit)) = best { return Some(hit); }
         for r in &self.runs {
             count_visit(Visit::StrikeItem);
-            if r.end <= a || b <= r.start {
-                continue;
-            }
+            if r.end <= a || b <= r.start { continue; }
             let overlap = r.x1.min(bx1) - r.x0.max(bx0);
-            if best.is_none_or(|(ov, ord, _, _)| overlap > ov || (overlap == ov && r.order < ord)) {
-                best = Some((overlap, r.order, r.strike_off, r.h));
+            if best.is_none_or(|(ov, ord, _)| overlap > ov || (overlap == ov && r.order < ord)) {
+                best = Some((overlap, r.order, (r.baseline, (r.strike_off, r.h, r.gap))));
             }
         }
-        best.map(|(_, _, off, h)| (off, h))
+        best.map(|(_, _, hit)| hit)
     }
 }
 
-struct ColoredSpan {
-    start: usize,
-    end: usize,
-    max_end: usize,
-    order: usize,
-    color: Color,
-}
-struct StrikeSpanIndex {
-    spans: Vec<ColoredSpan>,
-    cursor: usize,
-}
+struct ColoredSpan { start: usize, end: usize, max_end: usize, order: usize, color: Color }
+struct StrikeSpanIndex { spans: Vec<ColoredSpan>, cursor: usize }
 
 impl StrikeSpanIndex {
     fn new(spans: &[Span]) -> Self {
@@ -750,24 +725,15 @@ impl StrikeSpanIndex {
             count_visit(Visit::StrikeSpan);
             let Some(color) = sp.color else { continue };
             let (start, end) = (sp.start as usize, sp.end as usize);
-            if start >= end {
-                continue;
-            }
-            if start < prev_start {
-                sorted = false;
-            }
+            if start >= end { continue; }
+            if start < prev_start { sorted = false; }
             prev_start = start;
             let order = colored.len();
             colored.push(ColoredSpan { start, end, max_end: end, order, color });
         }
-        if !sorted {
-            colored.sort_unstable_by_key(|s| (s.start, s.order));
-        }
+        if !sorted { colored.sort_unstable_by_key(|s| (s.start, s.order)); }
         let mut max_end = 0usize;
-        for s in &mut colored {
-            max_end = max_end.max(s.end);
-            s.max_end = max_end;
-        }
+        for s in &mut colored { max_end = max_end.max(s.end); s.max_end = max_end; }
         Self { spans: colored, cursor: 0 }
     }
 
@@ -775,162 +741,114 @@ impl StrikeSpanIndex {
         let first = seek_cursor(&self.spans, &mut self.cursor, Visit::StrikeSpan, |s| s.max_end < b);
         let mut best: Option<(usize, Color)> = None;
         for s in &self.spans[first..] {
-            if s.start > a {
-                break;
-            }
+            if s.start > a { break; }
             count_visit(Visit::StrikeSpan);
             if s.end >= b && best.is_none_or(|(ord, _)| s.order < ord) {
                 best = Some((s.order, s.color));
-                if s.order == 0 {
-                    break;
-                }
+                if s.order == 0 { break; }
             }
         }
         best.map(|(_, c)| c)
     }
 }
 
-fn scan_highlight_line(
-    layout: &Layout<Ink>,
-    l: &parley::Line<'_, Ink>,
-    range: std::ops::Range<usize>,
-) -> Option<(f32, f32)> {
-    let base = l.metrics().baseline;
+fn scan_highlight_line(layout: &Layout<Ink>, l: &parley::Line<'_, Ink>, range: std::ops::Range<usize>, bx: (f32, f32)) -> (Option<(f32, f32)>, bool) {
+    let line_base = l.metrics().baseline;
+    let mut has_shift = false;
     let (mut y0, mut y1) = (f32::INFINITY, f32::NEG_INFINITY);
-    for run in l.runs() {
+    let (mut xy0, mut xy1) = (f32::INFINITY, f32::NEG_INFINITY);
+    for item in l.items() {
+        let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
         count_visit(Visit::HighlightRun);
-        if is_hidden_size(run.font_size()) {
-            continue;
-        }
+        let run = gr.run();
+        if is_hidden_size(run.font_size()) { continue; }
+        let base = gr.baseline();
+        if base != line_base { has_shift = true; }
         let r = run.text_range();
         if (r.start < range.end && range.start < r.end) || (range.is_empty() && r.end == range.end) {
             let fm = run.font_metrics();
-            y0 = y0.min(base - fm.ascent);
-            y1 = y1.max(base + fm.descent.abs());
-        }
-    }
-    if layout.inline_boxes().next().is_some() {
-        for item in l.items() {
-            if let PositionedLayoutItem::InlineBox(ib) = item
-                && ib.id & PILL_BOX != 0
-                && ib.id & 1 == 0
-                && ib.width > 0.0
-                && let Some(meta) = layout.inline_boxes().find(|b| b.id == ib.id && b.baseline.is_some())
-            {
-                let end_idx = layout.inline_boxes().find(|t| t.id == (ib.id | 1)).map_or(meta.index + 1, |t| t.index);
-                if (meta.index < range.end && range.start < end_idx) || (range.is_empty() && end_idx == range.end) {
-                    y0 = y0.min(ib.y);
-                    y1 = y1.max(ib.y + ib.height);
-                }
+            let (ry0, ry1) = (base - fm.ascent, base + fm.descent.abs());
+            y0 = y0.min(ry0);
+            y1 = y1.max(ry1);
+            if range.is_empty() || bx.1 <= bx.0 || gr.advance() <= 0.0 || (gr.offset() + gr.advance() > bx.0 + 1e-3 && gr.offset() < bx.1 - 1e-3) {
+                xy0 = xy0.min(ry0);
+                xy1 = xy1.max(ry1);
             }
         }
     }
-    (y0 <= y1).then_some((y0, y1))
+    let (mut out0, mut out1) = if has_shift && xy0 <= xy1 { (xy0, xy1) } else { (y0, y1) };
+    super::cursor::for_each_pill_box(layout, l, true, |ib, start, end| {
+        if let Some(end) = end && ((start < range.end && range.start < end) || (range.is_empty() && end == range.end)) {
+            (out0, out1) = (out0.min(ib.y), out1.max(ib.y + ib.height));
+        }
+    });
+    ((out0 <= out1).then_some((out0, out1)), has_shift)
 }
 
-struct HighlightRun {
-    start: usize,
-    end: usize,
-    max_end: usize,
-    y0: f32,
-    y1: f32,
-}
-struct HighlightLine {
-    runs: Vec<HighlightRun>,
-    cursor: usize,
-}
+struct HighlightRun { start: usize, end: usize, max_end: usize, x0: f32, x1: f32, y0: f32, y1: f32 }
+struct HighlightLine { runs: Vec<HighlightRun>, cursor: usize, has_shift: bool }
 
 impl HighlightLine {
     fn new(layout: &Layout<Ink>, l: &parley::Line<'_, Ink>) -> Self {
-        let base = l.metrics().baseline;
+        let line_base = l.metrics().baseline;
+        let mut has_shift = false;
         let mut runs = Vec::new();
         let (mut sorted, mut prev_start) = (true, 0usize);
-        for run in l.runs() {
+        for item in l.items() {
+            let PositionedLayoutItem::GlyphRun(gr) = item else { continue };
             count_visit(Visit::HighlightRun);
-            if is_hidden_size(run.font_size()) {
-                continue;
-            }
+            let run = gr.run();
+            if is_hidden_size(run.font_size()) { continue; }
+            let base = gr.baseline();
+            if base != line_base { has_shift = true; }
             let r = run.text_range();
-            if r.start < prev_start {
-                sorted = false;
-            }
+            if r.start < prev_start { sorted = false; }
             prev_start = r.start;
             let fm = run.font_metrics();
-            runs.push(HighlightRun {
-                start: r.start,
-                end: r.end,
-                max_end: r.end,
-                y0: base - fm.ascent,
-                y1: base + fm.descent.abs(),
-            });
+            let (x0, x1) = (gr.offset(), gr.offset() + gr.advance());
+            runs.push(HighlightRun { start: r.start, end: r.end, max_end: r.end, x0, x1, y0: base - fm.ascent, y1: base + fm.descent.abs() });
         }
-        if layout.inline_boxes().next().is_some() {
-            for item in l.items() {
-                if let PositionedLayoutItem::InlineBox(ib) = item
-                    && ib.id & PILL_BOX != 0
-                    && ib.id & 1 == 0
-                    && ib.width > 0.0
-                    && let Some(meta) = layout.inline_boxes().find(|b| b.id == ib.id && b.baseline.is_some())
-                {
-                    let end_idx =
-                        layout.inline_boxes().find(|t| t.id == (ib.id | 1)).map_or(meta.index + 1, |t| t.index);
-                    if meta.index < prev_start {
-                        sorted = false;
-                    }
-                    prev_start = meta.index;
-                    runs.push(HighlightRun {
-                        start: meta.index,
-                        end: end_idx,
-                        max_end: end_idx,
-                        y0: ib.y,
-                        y1: ib.y + ib.height,
-                    });
-                }
+        super::cursor::for_each_pill_box(layout, l, true, |ib, start, end| {
+            if let Some(end) = end {
+                if start < prev_start { sorted = false; }
+                prev_start = start;
+                runs.push(HighlightRun { start, end, max_end: end, x0: ib.x, x1: ib.x + ib.width, y0: ib.y, y1: ib.y + ib.height });
             }
-        }
-        if !sorted {
-            runs.sort_unstable_by_key(|r| r.start);
-        }
+        });
+        if !sorted { runs.sort_unstable_by_key(|r| r.start); }
         let mut max_end = 0usize;
-        for r in &mut runs {
-            max_end = max_end.max(r.end);
-            r.max_end = max_end;
-        }
-        Self { runs, cursor: 0 }
+        for r in &mut runs { max_end = max_end.max(r.end); r.max_end = max_end; }
+        Self { runs, cursor: 0, has_shift }
     }
 
-    fn metrics(&mut self, range: std::ops::Range<usize>) -> Option<(f32, f32)> {
+    fn metrics(&mut self, range: std::ops::Range<usize>, bx: (f32, f32)) -> (Option<(f32, f32)>, bool) {
         let (mut y0, mut y1) = (f32::INFINITY, f32::NEG_INFINITY);
         if range.is_empty() {
             let pos = range.end;
-            let first = self.runs.partition_point(|r| {
-                count_visit(Visit::HighlightRun);
-                r.max_end < pos
-            });
+            let first = self.runs.partition_point(|r| { count_visit(Visit::HighlightRun); r.max_end < pos });
             for r in &self.runs[first..] {
-                if r.start > pos {
-                    break;
-                }
+                if r.start > pos { break; }
                 count_visit(Visit::HighlightRun);
-                if r.end == pos {
-                    y0 = y0.min(r.y0);
-                    y1 = y1.max(r.y1);
-                }
+                if r.end == pos { y0 = y0.min(r.y0); y1 = y1.max(r.y1); }
             }
-            return (y0 <= y1).then_some((y0, y1));
+            return ((y0 <= y1).then_some((y0, y1)), self.has_shift);
         }
+        let (mut xy0, mut xy1) = (f32::INFINITY, f32::NEG_INFINITY);
         let first = seek_cursor(&self.runs, &mut self.cursor, Visit::HighlightRun, |r| r.max_end <= range.start);
         for r in &self.runs[first..] {
-            if r.start >= range.end {
-                break;
-            }
+            if r.start >= range.end { break; }
             count_visit(Visit::HighlightRun);
             if r.end > range.start {
                 y0 = y0.min(r.y0);
                 y1 = y1.max(r.y1);
+                if self.has_shift && (bx.1 <= bx.0 || r.x1 <= r.x0 || (r.x1 > bx.0 + 1e-3 && r.x0 < bx.1 - 1e-3)) {
+                    xy0 = xy0.min(r.y0);
+                    xy1 = xy1.max(r.y1);
+                }
             }
         }
-        (y0 <= y1).then_some((y0, y1))
+        let out = if self.has_shift && xy0 <= xy1 { Some((xy0, xy1)) } else { (y0 <= y1).then_some((y0, y1)) };
+        (out, self.has_shift)
     }
 }
 
@@ -940,25 +858,13 @@ struct HighlightLineCache {
 }
 
 impl HighlightLineCache {
-    fn metrics(
-        &mut self,
-        layout: &Layout<Ink>,
-        l: &parley::Line<'_, Ink>,
-        para_idx: usize,
-        line_idx: usize,
-        range: std::ops::Range<usize>,
-    ) -> Option<(f32, f32)> {
-        self.lines.entry((para_idx, line_idx)).or_insert_with(|| HighlightLine::new(layout, l)).metrics(range)
+    fn metrics(&mut self, layout: &Layout<Ink>, l: &parley::Line<'_, Ink>, para_idx: usize, line_idx: usize, range: std::ops::Range<usize>, bx: (f32, f32)) -> (Option<(f32, f32)>, bool) {
+        self.lines.entry((para_idx, line_idx)).or_insert_with(|| HighlightLine::new(layout, l)).metrics(range, bx)
     }
 }
 
 #[derive(Clone, Copy)]
-enum Visit {
-    DecoRing,
-    StrikeItem,
-    StrikeSpan,
-    HighlightRun,
-}
+enum Visit { DecoRing, StrikeItem, StrikeSpan, HighlightRun }
 
 #[cfg(test)]
 thread_local! {
@@ -970,32 +876,19 @@ thread_local! {
 
 #[cfg(test)]
 #[inline]
-fn count_visit(kind: Visit) {
-    VISITS.with(|v| {
-        let c = &v[kind as usize];
-        c.set(c.get() + 1);
-    });
-}
+fn count_visit(kind: Visit) { VISITS.with(|v| { let c = &v[kind as usize]; c.set(c.get() + 1); }); }
 #[cfg(not(test))]
 #[inline]
 fn count_visit(_: Visit) {}
 
 #[cfg(test)]
-fn add_deco_ring_visits(n: usize) {
-    VISITS.with(|v| v[0].set(v[0].get() + n));
-}
+fn add_deco_ring_visits(n: usize) { VISITS.with(|v| v[0].set(v[0].get() + n)); }
 #[cfg(test)]
-fn take_deco_ring_visits() -> usize {
-    VISITS.with(|v| v[0].replace(0))
-}
+fn take_deco_ring_visits() -> usize { VISITS.with(|v| v[0].replace(0)) }
 #[cfg(test)]
-fn take_strike_visits() -> (usize, usize) {
-    VISITS.with(|v| (v[1].replace(0), v[2].replace(0)))
-}
+fn take_strike_visits() -> (usize, usize) { VISITS.with(|v| (v[1].replace(0), v[2].replace(0))) }
 #[cfg(test)]
-fn take_highlight_run_visits() -> usize {
-    VISITS.with(|v| v[3].replace(0))
-}
+fn take_highlight_run_visits() -> usize { VISITS.with(|v| v[3].replace(0)) }
 
 #[cfg(test)]
 #[path = "decorations_tests.rs"]

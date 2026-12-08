@@ -8,18 +8,14 @@ use crate::el::{El, SelectionCopy, TextSpec};
 
 /// Where an offscreen row comes from: the view's row builder, or the row the view built itself
 /// and the list kept by index. One or the other, never both.
+#[derive(Default)]
 pub(crate) enum Source {
     /// `El::virtual_rows`: a row is built when selection needs it.
     Rebuild(std::rc::Rc<crate::el::virtual_rows::RowSource>),
     /// Rows the view built; the ones outside the window are kept in
     /// [`PinnedSelection::stored`].
+    #[default]
     Stored,
-}
-
-impl Default for Source {
-    fn default() -> Self {
-        Source::Stored
-    }
 }
 
 impl Source {
@@ -69,6 +65,9 @@ pub(crate) struct PinnedSelection {
     /// pins so a source change doesn't drop it.
     pub stored: HashMap<usize, El>,
     pub scope: Scope,
+    /// Opt-in flag from `El::virtual_selection_skip_eager`: skip building unmounted rows when
+    /// preparing `Tx::text_selection` and `El::on_selection_change` snapshots.
+    pub skip_eager_selection: bool,
 }
 
 impl std::fmt::Debug for PinnedSelection {
@@ -109,9 +108,16 @@ pub(crate) enum PinsEvent<'a> {
     Clear,
     /// The selection's anchor and focus rows in this list (each `None` when that end is not a row
     /// of it). They become the pins; texts of other rows go.
-    Select { anchor: Option<&'a str>, focus: Option<&'a str> },
+    Select {
+        anchor: Option<&'a str>,
+        focus: Option<&'a str>,
+    },
     /// A selection request pinned `key` and built the texts for it.
-    Pin { key: String, texts: Vec<OffscreenText>, providers: Vec<(String, SelectionCopy)> },
+    Pin {
+        key: String,
+        texts: Vec<OffscreenText>,
+        providers: Vec<(String, SelectionCopy)>,
+    },
 }
 
 impl Pins {
@@ -175,7 +181,10 @@ impl Pins {
 
     /// The vectors a commit collects a built row's texts into, borrowed from the state so a
     /// panic, an early return or a fallback keeps what came before.
-    pub(crate) fn text_buffers(&mut self) -> Option<(&mut Vec<OffscreenText>, &mut Vec<(String, SelectionCopy)>)> {
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn text_buffers(
+        &mut self,
+    ) -> Option<(&mut Vec<OffscreenText>, &mut Vec<(String, SelectionCopy)>)> {
         match self {
             Pins::None => None,
             Pins::Pinned { texts, providers, .. } => Some((texts, providers)),
@@ -186,7 +195,12 @@ impl Pins {
     pub(crate) fn set_source(&mut self, source: Source) {
         match self {
             Pins::None => {
-                *self = Pins::Pinned { rows: Vec::new(), texts: Vec::new(), providers: Vec::new(), source };
+                *self = Pins::Pinned {
+                    rows: Vec::new(),
+                    texts: Vec::new(),
+                    providers: Vec::new(),
+                    source,
+                };
             }
             Pins::Pinned { source: current, .. } => *current = source,
         }
@@ -231,12 +245,22 @@ impl Pins {
 
     /// The mutable parts, turning `None` into a pinned state with a default source when a
     /// selection needs one.
+    #[allow(clippy::type_complexity)]
     fn fields(
         &mut self,
-    ) -> (&mut Vec<String>, &mut Vec<OffscreenText>, &mut Vec<(String, SelectionCopy)>, &mut Source) {
+    ) -> (
+        &mut Vec<String>,
+        &mut Vec<OffscreenText>,
+        &mut Vec<(String, SelectionCopy)>,
+        &mut Source,
+    ) {
         if let Pins::None = self {
-            *self =
-                Pins::Pinned { rows: Vec::new(), texts: Vec::new(), providers: Vec::new(), source: Source::default() };
+            *self = Pins::Pinned {
+                rows: Vec::new(),
+                texts: Vec::new(),
+                providers: Vec::new(),
+                source: Source::default(),
+            };
         }
         let Pins::Pinned { rows, texts, providers, source } = self else { unreachable!() };
         (rows, texts, providers, source)

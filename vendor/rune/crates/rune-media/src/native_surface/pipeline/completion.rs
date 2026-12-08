@@ -140,9 +140,12 @@ impl CompletionWorker {
     pub(crate) fn spawn_with(
         mut poll: impl FnMut() -> Result<wgpu::PollStatus, rune_gpu::health::PollFailed> + Send + 'static,
     ) -> Self {
-        let shared = Arc::new(Shared { state: Mutex::new(Signal::Idle), condvar: Condvar::new() });
+        let shared = Arc::new(Shared {
+            state: Mutex::new(Signal::Idle),
+            condvar: Condvar::new(),
+        });
         let worker_shared = shared.clone();
-        let thread = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("rune-video-completion".into())
             .spawn(move || {
                 // Declared first so `poll` (and the `wgpu::Device` it owns) drops before
@@ -150,9 +153,38 @@ impl CompletionWorker {
                 let _exit = ExitGuard(worker_shared.clone());
                 run_loop(&worker_shared, &mut poll);
                 drop(poll);
-            })
-            .expect("video completion thread");
-        Self { wake: CompletionWake { shared }, thread: Some(thread) }
+            });
+        Self::from_spawn_result(shared, spawned)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_spawn_result_for_test(spawned: std::io::Result<JoinHandle<()>>) -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(Signal::Idle),
+            condvar: Condvar::new(),
+        });
+        Self::from_spawn_result(shared, spawned)
+    }
+
+    fn from_spawn_result(
+        shared: Arc<Shared>,
+        spawned: std::io::Result<JoinHandle<()>>,
+    ) -> Self {
+        let thread = match spawned {
+            Ok(thread) => Some(thread),
+            Err(err) => {
+                static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("rune: couldn't spawn video completion thread: {err}");
+                }
+                *shared.state.lock().unwrap_or_else(|e| e.into_inner()) = Signal::Stopped;
+                None
+            }
+        };
+        Self {
+            wake: CompletionWake { shared },
+            thread,
+        }
     }
 
     pub(crate) fn wake(&self) {
@@ -196,7 +228,10 @@ impl Drop for CompletionWorker {
     }
 }
 
-fn run_loop(shared: &Shared, poll: &mut impl FnMut() -> Result<wgpu::PollStatus, rune_gpu::health::PollFailed>) {
+fn run_loop(
+    shared: &Shared,
+    poll: &mut impl FnMut() -> Result<wgpu::PollStatus, rune_gpu::health::PollFailed>,
+) {
     // Nonblocking poll releases wgpu's snatch lock before sleeping. A fence wait here
     // would keep that read lock and serialize queue.present's write lock behind GPU work.
     // Wakeups are coalesced; the final frame still completes after the window goes idle.
@@ -330,19 +365,26 @@ pub(crate) struct ReadWorker<T: Send + 'static> {
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl<T: Send + 'static> ReadWorker<T> {
-    pub(crate) fn spawn(name: &str, run: impl FnMut(T) -> ControlFlow<()> + Send + 'static) -> std::io::Result<Self> {
-        let shared =
-            Arc::new(ReadShared { state: Mutex::new(QueueState::Running(VecDeque::new())), condvar: Condvar::new() });
+    pub(crate) fn spawn(
+        name: &str,
+        run: impl FnMut(T) -> ControlFlow<()> + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let shared = Arc::new(ReadShared {
+            state: Mutex::new(QueueState::Running(VecDeque::new())),
+            condvar: Condvar::new(),
+        });
         let worker_shared = shared.clone();
-        let thread = std::thread::Builder::new().name(name.into()).spawn(move || {
-            // Declared first so `run` (and any `wgpu::Device` it owns) drops before
-            // `ReadExitGuard::drop` transitions to `Stopped` and notifies waiters, on both
-            // normal exit and panic unwind.
-            let _exit = ReadExitGuard(worker_shared.clone());
-            let mut run = run;
-            run_queue(&worker_shared, &mut run);
-            drop(run);
-        })?;
+        let thread = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                // Declared first so `run` (and any `wgpu::Device` it owns) drops before
+                // `ReadExitGuard::drop` transitions to `Stopped` and notifies waiters, on both
+                // normal exit and panic unwind.
+                let _exit = ReadExitGuard(worker_shared.clone());
+                let mut run = run;
+                run_queue(&worker_shared, &mut run);
+                drop(run);
+            })?;
         Ok(Self { shared, thread: Some(thread) })
     }
 
@@ -406,7 +448,11 @@ impl<T: Send + 'static> Drop for ReadWorker<T> {
 impl ReadWorker<(wgpu::SubmissionIndex, OnRead)> {
     /// Spawns a worker named `name` that waits on `device` for each queued submission (up to
     /// `timeout`) and calls its `OnRead` callback, exiting if the device is lost.
-    pub(crate) fn spawn_device(name: &str, device: wgpu::Device, timeout: Duration) -> std::io::Result<Self> {
+    pub(crate) fn spawn_device(
+        name: &str,
+        device: wgpu::Device,
+        timeout: Duration,
+    ) -> std::io::Result<Self> {
         Self::spawn(name, move |(submission, f): (wgpu::SubmissionIndex, OnRead)| {
             let done = rune_gpu::health::poll(
                 &device,

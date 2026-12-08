@@ -9,12 +9,9 @@
 
 #![forbid(unsafe_code)]
 
-use rune::tok::{self, type_};
-use rune::{
-    AppSpec, Color, Curve, Cx, Easing, El, ImageCache, Key, KeyEvent, LiveRegion, MotionIntent, Pixels, SurfaceFit,
-    TextStyle, Transition, Tx, Waker, col, el, row, text,
-};
 use std::sync::Arc;
+use rune::tok::{self, type_};
+use rune::{AppSpec, Color, Curve, Cx, Easing, El, ImageCache, Key, KeyEvent, LiveRegion, MotionIntent, Pixels, SurfaceFit, TextStyle, Transition, Tx, Waker, col, el, row, text};
 
 struct State {
     picked: usize,
@@ -47,9 +44,7 @@ const NAMES: [&str; 4] = ["Dusk", "Lake", "Haze", "Dune"];
 fn picture(i: usize) -> Pixels {
     let (w, h) = (320u32, 240u32);
     let (sky, ground, sun) = SCENES[i];
-    let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
-        a.map(|v| v as f32).iter().zip(b).map(|(a, b)| a + (b as f32 - a) * t).collect::<Vec<_>>()
-    };
+    let mix = |a: [u8; 3], b: [u8; 3], t: f32| a.map(|v| v as f32).iter().zip(b).map(|(a, b)| a + (b as f32 - a) * t).collect::<Vec<_>>();
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
@@ -78,7 +73,7 @@ fn fill_checkerboard(buf: &mut Vec<u8>, phase: u32) {
     buf.resize(len, 0);
     for y in 0..BOARD_SIDE {
         for x in 0..BOARD_SIDE {
-            let v = if (x + y + phase) % 2 == 0 { 0 } else { 255 };
+            let v = if (x + y + phase).is_multiple_of(2) { 0 } else { 255 };
             let i = ((y * BOARD_SIDE + x) * 4) as usize;
             buf[i..i + 4].copy_from_slice(&[v, v, v, 255]);
         }
@@ -99,9 +94,7 @@ impl State {
         }
         if wait_mips {
             let (tx, rx) = std::sync::mpsc::channel();
-            let cache = ImageCache::new(Arc::new(move || {
-                tx.send(()).ok();
-            }));
+            let cache = ImageCache::new(Arc::new(move || { tx.send(()).ok(); }));
             cache.rgba_into(&self.mipmapped, BOARD_SIDE, BOARD_SIDE, mip_bytes);
             rx.recv_timeout(std::time::Duration::from_secs(10)).ok();
         } else if let Some(cache) = &self.cache {
@@ -147,34 +140,30 @@ fn setup(s: &mut State, waker: Waker) {
 
 fn tile(s: &State, i: usize) -> El {
     let id = format!("tile-{}", i + 1);
-    let mut t = el()
-        .key(id.as_str())
-        .matched(id.as_str())
-        .grow(1.0)
-        .radius(20.0)
-        .clip_rounded(20.0)
+    let mut t = el().key(id.as_str()).matched(id.as_str()).grow(1.0).radius(20.0).clip_rounded(20.0)
         .fill(Color::BLACK)
-        .on_press(move |s: &mut State| if s.zoomed { s.zoomed = false } else { (s.picked, s.zoomed) = (i, true) })
+        .on_press(move |s: &mut State| {
+            if s.zoomed { s.zoomed = false } else { (s.picked, s.zoomed) = (i, true) }
+        })
         .child(el().w_full().h_full().pixels_fit(&s.pictures[i], SurfaceFit::Fill))
-        .child(
-            text(format!("{}  {}", i + 1, NAMES[i]))
-                .font(TextStyle::new(22.0, 600.0))
-                .color(Color::WHITE)
-                .absolute(18.0, 14.0),
-        );
+        .child(text(format!("{}  {}", i + 1, NAMES[i])).font(TextStyle::new(22.0, 600.0)).color(Color::WHITE).absolute(18.0, 14.0));
     if s.timed {
         t = t
             .matched_motion(Curve::tween(0.24, Easing::EASE_IN_OUT))
             .press(Color::WHITE.alpha(0.10))
             .press_scale(0.97)
-            .press_motion(Curve::tween(0.12, Easing::EASE_OUT), Curve::tween(0.16, Easing::EASE_OUT));
+            .press_motion(
+                Curve::tween(0.12, Easing::EASE_OUT),
+                Curve::tween(0.16, Easing::EASE_OUT),
+            );
     }
     if s.picked == i {
         let mut ring = el().absolute(0.0, 0.0).w_full().h_full().radius(20.0).border(3.0, Color::WHITE);
         if s.timed {
-            ring = ring
-                .transition(Transition::opacity())
-                .transition_motion(Curve::tween(0.18, Easing::EASE_OUT), Curve::tween(0.16, Easing::EASE_OUT));
+            ring = ring.transition(Transition::opacity()).transition_motion(
+                Curve::tween(0.18, Easing::EASE_OUT),
+                Curve::tween(0.16, Easing::EASE_OUT),
+            );
         }
         t = t.child(ring);
     }
@@ -182,89 +171,40 @@ fn tile(s: &State, i: usize) -> El {
 }
 
 fn mips_card(title: &str, subtitle: &str, pixels: &Pixels, theme: &tok::Theme) -> El {
-    col()
-        .grow(1.0)
-        .padding(18.0)
-        .gap(14.0)
-        .radius(16.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
+    col().grow(1.0).padding(18.0).gap(14.0).radius(16.0).fill(theme.card).border(1.0, theme.card_border)
         .child(text(title).font(TextStyle::new(16.0, 600.0)).color(theme.text))
         .child(text(subtitle).font(type_::LABEL).color(theme.text_secondary))
         .child(
-            row()
-                .gap(16.0)
-                .items_end()
-                .child(
-                    col()
-                        .gap(6.0)
-                        .child(el().size(37.0, 37.0).radius(4.0).clip_rounded(4.0).pixels(pixels))
-                        .child(text("37×37 pt").font(type_::LABEL).color(theme.text_secondary)),
-                )
-                .child(
-                    col()
-                        .gap(6.0)
-                        .child(el().size(64.0, 64.0).radius(6.0).clip_rounded(6.0).pixels(pixels))
-                        .child(text("64×64 pt").font(type_::LABEL).color(theme.text_secondary)),
-                )
-                .child(
-                    col()
-                        .gap(6.0)
-                        .child(el().size(112.0, 112.0).radius(8.0).clip_rounded(8.0).pixels(pixels))
-                        .child(text("112×112 pt").font(type_::LABEL).color(theme.text_secondary)),
-                ),
+            row().gap(16.0).items_end()
+                .child(col().gap(6.0)
+                    .child(el().size(37.0, 37.0).radius(4.0).clip_rounded(4.0).pixels(pixels))
+                    .child(text("37×37 pt").font(type_::LABEL).color(theme.text_secondary)))
+                .child(col().gap(6.0)
+                    .child(el().size(64.0, 64.0).radius(6.0).clip_rounded(6.0).pixels(pixels))
+                    .child(text("64×64 pt").font(type_::LABEL).color(theme.text_secondary)))
+                .child(col().gap(6.0)
+                    .child(el().size(112.0, 112.0).radius(8.0).clip_rounded(8.0).pixels(pixels))
+                    .child(text("112×112 pt").font(type_::LABEL).color(theme.text_secondary))),
         )
 }
 
 fn mips_view(s: &State, theme: &tok::Theme) -> El {
-    let sample = s
-        .streamed
-        .with_rgba(|w, h, bytes| {
-            format!("{w}×{h} px · pixel[0]=({}, {}, {}, {})", bytes[0], bytes[1], bytes[2], bytes[3])
-        })
-        .unwrap_or_else(|| "empty".into());
+    let sample = s.streamed.with_rgba(|w, h, bytes| {
+        format!("{w}×{h} px · pixel[0]=({}, {}, {}, {})", bytes[0], bytes[1], bytes[2], bytes[3])
+    }).unwrap_or_else(|| "empty".into());
     let stream_info = format!("frame {} · recycled {}× · with_rgba: {sample}", s.frame, s.reused);
-    let mip_info = format!(
-        "{}×{} px · with_rgba: {:?}",
-        s.mipmapped.size().0,
-        s.mipmapped.size().1,
-        s.mipmapped.with_rgba(|_, _, _| ())
-    );
-    let next_btn = el()
-        .key("next-frame")
-        .px(12.0)
-        .py(6.0)
-        .radius(8.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
-        .role("button")
-        .label("Next frame")
+    let mip_info = format!("{}×{} px · with_rgba: {:?}", s.mipmapped.size().0, s.mipmapped.size().1, s.mipmapped.with_rgba(|_, _, _| ()));
+    let next_btn = el().key("next-frame").px(12.0).py(6.0).radius(8.0).fill(theme.card).border(1.0, theme.card_border)
+        .role("button").label("Next frame")
         .on_press(|s: &mut State| s.step_stream(false))
         .child(text("Next frame (R)").font(type_::LABEL).color(theme.text));
-    col()
-        .key("mips-stage")
-        .w_full()
-        .grow(1.0)
-        .gap(16.0)
-        .child(
-            row()
-                .gap(12.0)
-                .items_center()
-                .child(
-                    text("256×256 1 px checkerboard downscaled on one Pixels handle")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                )
-                .child(next_btn),
-        )
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .gap(16.0)
-                .child(mips_card("Pixels::replace (unmipped stream)", &stream_info, &s.streamed, theme))
-                .child(mips_card("ImageCache::rgba_into (mipmapped)", &mip_info, &s.mipmapped, theme)),
-        )
+    col().key("mips-stage").w_full().grow(1.0).gap(16.0)
+        .child(row().gap(12.0).items_center()
+            .child(text("256×256 1 px checkerboard downscaled on one Pixels handle").font(type_::LABEL).color(theme.text_secondary))
+            .child(next_btn))
+        .child(row().w_full().grow(1.0).gap(16.0)
+            .child(mips_card("Pixels::replace (unmipped stream)", &stream_info, &s.streamed, theme))
+            .child(mips_card("ImageCache::rgba_into (mipmapped)", &mip_info, &s.mipmapped, theme)))
 }
 
 const SEGMENTS: [&str; 3] = ["Overview", "Details", "Activity"];
@@ -358,14 +298,19 @@ fn in_place_view(s: &State, theme: &tok::Theme) -> El {
         .gap(10.0)
         .items_center()
         .child(
-            el().key("instant-bar-track").w(44.0).h(6.0).radius(3.0).fill(theme.control_off).child(
-                el().key("instant-bar")
-                    .w((((s.toast_seq % 4) + 1) as f32) * 11.0)
-                    .h(6.0)
-                    .radius(3.0)
-                    .fill(accent)
-                    .motion_intent(MotionIntent::STEP),
-            ),
+            el().key("instant-bar-track")
+                .w(44.0)
+                .h(6.0)
+                .radius(3.0)
+                .fill(theme.control_off)
+                .child(
+                    el().key("instant-bar")
+                        .w((((s.toast_seq % 4) + 1) as f32) * 11.0)
+                        .h(6.0)
+                        .radius(3.0)
+                        .fill(accent)
+                        .motion_intent(MotionIntent::STEP),
+                ),
         )
         .child(
             text(format!("Instant commits: {}", s.toast_seq))
@@ -389,7 +334,9 @@ fn in_place_view(s: &State, theme: &tok::Theme) -> El {
                 .live_region(LiveRegion::Polite)
                 .motion_intent(MotionIntent::CUT)
                 .transition(
-                    Transition::scale(0.95).combined(Transition::offset(0.0, 6.0)).combined(Transition::opacity()),
+                    Transition::scale(0.95)
+                        .combined(Transition::offset(0.0, 6.0))
+                        .combined(Transition::opacity()),
                 )
                 .enter_in_instant()
                 .child(text(format!("Toast #{n} entered during Tx::instant()")).font(type_::LABEL).color(theme.text)),
@@ -427,29 +374,20 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
         bar = bar.frame_motion(Curve::tween(0.20, Easing::EASE_OUT));
     }
     let pick_track = el().key("pick-track").w(96.0).h(4.0).radius(2.0).fill(theme.control_off).child(bar);
-    let mut mode = row()
-        .key("mode")
-        .gap(8.0)
-        .px(10.0)
-        .py(4.0)
-        .radius(8.0)
+    let mut mode = row().key("mode").gap(8.0).px(10.0).py(4.0).radius(8.0)
         .fill(theme.card)
         .press(theme.text.alpha(0.12))
         .press_scale(0.97)
         .on_press(|s: &mut State| s.timed = !s.timed)
         .child(text("Spring").font(type_::LABEL).color(if !s.timed { theme.text } else { theme.text_secondary }))
-        .child(text("Timed").font(type_::LABEL).color(if s.timed {
-            tok::accent(0, true)
-        } else {
-            theme.text_secondary
-        }));
+        .child(text("Timed").font(type_::LABEL).color(if s.timed { tok::accent(0, true) } else { theme.text_secondary }));
     if s.timed {
-        mode = mode.press_motion(Curve::tween(0.12, Easing::EASE_OUT), Curve::tween(0.16, Easing::EASE_OUT));
+        mode = mode.press_motion(
+            Curve::tween(0.12, Easing::EASE_OUT),
+            Curve::tween(0.16, Easing::EASE_OUT),
+        );
     }
-    let header = row()
-        .w_full()
-        .center_y()
-        .justify_between()
+    let header = row().w_full().center_y().justify_between()
         .child(hint)
         .child(row().gap(12.0).center_y().child(pick_track).child(mode));
     let stage = if s.mips_mode {
@@ -462,13 +400,14 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
             stage.child(tile(s, s.picked))
         } else {
             // The grid's own entrance and exit; the matched tile rides above it.
-            let pair =
-                |a: usize| row().key(format!("row-{a}")).grow(1.0).gap(12.0).child(tile(s, a)).child(tile(s, a + 1));
-            let mut grid =
-                col().key("grid").grow(1.0).gap(12.0).transition(Transition::scale(0.96)).child(pair(0)).child(pair(2));
+            let pair = |a: usize| row().key(format!("row-{a}")).grow(1.0).gap(12.0).child(tile(s, a)).child(tile(s, a + 1));
+            let mut grid = col().key("grid").grow(1.0).gap(12.0).transition(Transition::scale(0.96))
+                .child(pair(0)).child(pair(2));
             if s.timed {
-                grid =
-                    grid.transition_motion(Curve::tween(0.20, Easing::EASE_OUT), Curve::tween(0.18, Easing::EASE_OUT));
+                grid = grid.transition_motion(
+                    Curve::tween(0.20, Easing::EASE_OUT),
+                    Curve::tween(0.18, Easing::EASE_OUT),
+                );
             }
             stage.child(grid)
         }
@@ -479,35 +418,16 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
 fn on_key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     match &e.key {
         Key::Text(t) if t.eq_ignore_ascii_case("m") => {
-            if s.mips_mode {
-                s.mips_mode = false;
-            } else {
-                s.in_place_mode = false;
-                s.enter_mips(false);
-            }
+            if s.mips_mode { s.mips_mode = false; } else { s.in_place_mode = false; s.enter_mips(false); }
         }
         Key::Text(t) if t.eq_ignore_ascii_case("i") => {
             s.in_place_mode = !s.in_place_mode;
-            if s.in_place_mode {
-                s.mips_mode = false;
-            }
+            if s.in_place_mode { s.mips_mode = false; }
         }
         Key::Text(t) if s.mips_mode && t.eq_ignore_ascii_case("r") => s.step_stream(false),
-        Key::Text(t)
-            if s.in_place_mode
-                && let Some(n @ 1..=3) = t.parse::<usize>().ok() =>
-        {
-            s.segment = n - 1
-        }
+        Key::Text(t) if s.in_place_mode && let Some(n @ 1..=3) = t.parse::<usize>().ok() => s.segment = n - 1,
         Key::Text(t) if s.in_place_mode && t == " " => toggle_toast(s, tx),
-        Key::Text(t)
-            if !s.mips_mode
-                && !s.in_place_mode
-                && !s.zoomed
-                && let Some(n @ 1..=4) = t.parse::<usize>().ok() =>
-        {
-            s.picked = n - 1
-        }
+        Key::Text(t) if !s.mips_mode && !s.in_place_mode && !s.zoomed && let Some(n @ 1..=4) = t.parse::<usize>().ok() => s.picked = n - 1,
         Key::Text(t) if !s.mips_mode && t.eq_ignore_ascii_case("t") => s.timed = !s.timed,
         Key::Enter if !s.mips_mode && !s.in_place_mode => s.zoomed = true,
         Key::Escape if s.mips_mode => s.mips_mode = false,
@@ -525,10 +445,7 @@ fn main() {
             ("grid", |_| {}),
             ("one", |s| s.zoomed = true),
             ("timed", |s| s.timed = true),
-            ("in-place", |s| {
-                s.in_place_mode = true;
-                s.mips_mode = false;
-            }),
+            ("in-place", |s| { s.in_place_mode = true; s.mips_mode = false; }),
             ("mips", |s| s.enter_mips(true)),
         ],
         on_key: Some(on_key),
@@ -564,13 +481,7 @@ mod tests {
         let mut s = init();
         s.enter_mips(true);
         assert!(s.reused >= 1, "replace must recycle the previous frame buffer");
-        assert!(
-            s.streamed
-                .with_rgba(|w, h, bytes| w == BOARD_SIDE
-                    && h == BOARD_SIDE
-                    && bytes.len() == (BOARD_SIDE * BOARD_SIDE * 4) as usize)
-                .unwrap()
-        );
+        assert!(s.streamed.with_rgba(|w, h, bytes| w == BOARD_SIDE && h == BOARD_SIDE && bytes.len() == (BOARD_SIDE * BOARD_SIDE * 4) as usize).unwrap());
         assert_eq!(s.mipmapped.size(), (BOARD_SIDE, BOARD_SIDE));
         assert_eq!(s.mipmapped.with_rgba(|_, _, _| ()), None);
 
@@ -589,10 +500,7 @@ mod tests {
         st.timed = true;
         let mut rt = Runtime::new(st, view, (720.0, 480.0), Env::new(true, 2.0));
         rt.frame(0.0);
-        rt.update(|s, _| {
-            s.picked = 1;
-            s.zoomed = true;
-        });
+        rt.update(|s, _| { s.picked = 1; s.zoomed = true; });
         rt.frame(0.0);
         rt.frame(0.11);
         let mid = rt.presented("tile-2").unwrap().0;

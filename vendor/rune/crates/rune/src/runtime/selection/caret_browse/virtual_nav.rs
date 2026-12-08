@@ -4,7 +4,6 @@
 use super::pending::{self, Effect, Event, Landing, Scope, Target};
 use super::{horiz_dist, pill_ranges, snap_out_of_pill};
 use crate::edit::CaretMove;
-use crate::runtime::selectable::phase;
 use crate::runtime::selectable::virtual_selection::EndRef;
 use crate::runtime::{AppDriver, Commit, RuntimeCore, Tx, scroll_edge};
 
@@ -46,22 +45,32 @@ impl RuntimeCore {
         out
     }
 
-    /// Mounted selectable text nodes belonging to `host` inside row `row_key` of `list_path`.
-    fn mounted_row_texts(&self, host: usize, list_path: &str, row_key: &str) -> Vec<usize> {
-        let Some(list_node) = self.live(list_path) else {
-            return Vec::new();
-        };
+    /// Mounted direct row node for `row_key` inside virtual list `list_path`, if live.
+    pub(super) fn mounted_row_node(&self, list_path: &str, row_key: &str) -> Option<usize> {
+        let list_node = self.live(list_path)?;
         let row_path = crate::runtime::flatten::node_path(list_path, Some(row_key), 0);
-        let Some(row_node) = self.tree.direct_child_by_path(list_node, self.tree.nodes.len(), &row_path) else {
+        self.tree
+            .direct_child_by_path(list_node, self.tree.nodes.len(), &row_path)
+            .filter(|&r| !self.subtree_exiting(r))
+    }
+
+    /// Mounted selectable text nodes belonging to `host` inside row `row_key` of `list_path`.
+    pub(super) fn mounted_row_texts(&self, host: usize, list_path: &str, row_key: &str) -> Vec<usize> {
+        let Some(row_node) = self.mounted_row_node(list_path, row_key) else {
             return Vec::new();
         };
         let row_end = self.tree.subtree_end(row_node);
-        (row_node..=row_end).filter(|&j| self.caret_browsing_contains(host, j)).collect()
+        (row_node..=row_end)
+            .filter(|&j| self.caret_browsing_contains(host, j))
+            .collect()
     }
 
     /// Whether mounted text nodes `a` and `b` live inside the same virtual row.
     pub(super) fn same_virtual_row(&self, a: usize, b: usize) -> bool {
-        match (self.virtual_end_of(EndRef::Mounted(a), 0), self.virtual_end_of(EndRef::Mounted(b), 0)) {
+        match (
+            self.virtual_end_of(EndRef::Mounted(a), 0),
+            self.virtual_end_of(EndRef::Mounted(b), 0),
+        ) {
             (Some(va), Some(vb)) => va.list_path == vb.list_path && va.row_key == vb.row_key,
             _ => false,
         }
@@ -187,13 +196,7 @@ impl RuntimeCore {
 
     /// Target for `DocStart` (`!end`) or `DocEnd` (`end`) when the document's first/last row lies
     /// unmounted inside a virtual list under `host`.
-    pub(super) fn virtual_doc_edge_target(
-        &self,
-        host: usize,
-        texts: &[usize],
-        end: bool,
-        shift: bool,
-    ) -> Option<Target> {
+    pub(super) fn virtual_doc_edge_target(&self, host: usize, texts: &[usize], end: bool, shift: bool) -> Option<Target> {
         let lists = self.host_virtual_lists(host);
         if lists.is_empty() {
             return None;
@@ -281,10 +284,9 @@ impl RuntimeCore {
         }
         let vp_node = self.live(&v.scroll_path)?;
         let vp_h = (self.tree.nodes[vp_node].target[3] - self.tree.nodes[vp_node].target[1]).max(1.0);
-        let cur_y = self.caret_unscrolled_pos(focus_node, focus_byte, affinity).map_or_else(
-            || (self.tree.nodes[focus_node].target[1] + self.tree.nodes[focus_node].target[3]) * 0.5,
-            |p| p[1],
-        );
+        let cur_y = self
+            .caret_unscrolled_pos(focus_node, focus_byte, affinity)
+            .map_or_else(|| (self.tree.nodes[focus_node].target[1] + self.tree.nodes[focus_node].target[3]) * 0.5, |p| p[1]);
         let list_top = self.tree.nodes[list_node].target[1];
         let target_y = cur_y + if down { vp_h } else { -vp_h };
         let target_in_list = target_y - list_top;
@@ -299,9 +301,7 @@ impl RuntimeCore {
         }
 
         let mut target_row = v.row_at(target_in_list)?;
-        if let Some(cr) = cur_row
-            && target_row == cr
-        {
+        if let Some(cr) = cur_row && target_row == cr {
             if down && cr + 1 < v.keys.len() && self.tree.nodes[focus_node].target[3] < target_y {
                 target_row = cr + 1;
             } else if !down && cr > 0 && self.tree.nodes[focus_node].target[1] > target_y {
@@ -327,13 +327,7 @@ impl RuntimeCore {
     }
 
     /// Target for collapsing a selection back onto an offscreen pinned virtual-row anchor.
-    pub(super) fn virtual_offscreen_collapse_target(
-        &self,
-        host: usize,
-        vi: usize,
-        ti: usize,
-        offset: usize,
-    ) -> Option<Target> {
+    pub(super) fn virtual_offscreen_collapse_target(&self, host: usize, vi: usize, ti: usize, offset: usize) -> Option<Target> {
         let t = self.offscreen_text(vi, ti);
         let v = self.commit.virtuals.get(&t.list_path)?;
         let row_index = v.index_of(&t.row_key)?;
@@ -381,16 +375,13 @@ impl RuntimeCore {
                 let r = (cur_row + 1).min(v.keys.len().saturating_sub(1));
                 (r, if mov == CaretMove::WordRight { Landing::WordForward } else { Landing::Start }, 1)
             }
-            CaretMove::Left | CaretMove::WordLeft => (
-                cur_row.saturating_sub(1),
-                if mov == CaretMove::WordLeft { Landing::WordBackward } else { Landing::End },
-                -1,
-            ),
+            CaretMove::Left | CaretMove::WordLeft => {
+                (cur_row.saturating_sub(1), if mov == CaretMove::WordLeft { Landing::WordBackward } else { Landing::End }, -1)
+            }
             CaretMove::PageDown | CaretMove::PageUp => {
                 let down = mov == CaretMove::PageDown;
-                let vp_h = self.live(&v.scroll_path).map_or(v.viewport.max(1.0), |vp| {
-                    (self.tree.nodes[vp].target[3] - self.tree.nodes[vp].target[1]).max(1.0)
-                });
+                let vp_h = self.live(&v.scroll_path)
+                    .map_or(v.viewport.max(1.0), |vp| (self.tree.nodes[vp].target[3] - self.tree.nodes[vp].target[1]).max(1.0));
                 let cur_y = v.pad_top + v.prefix(cur_row) + v.height(&t.row_key) * 0.5;
                 let target_y = cur_y + if down { vp_h } else { -vp_h };
                 let r = v.row_at(target_y).unwrap_or(cur_row);
@@ -424,12 +415,7 @@ impl RuntimeCore {
 
     /// Starts a pending virtual-row caret move and drives it to landing (or cancellation) within
     /// the bounded `MAX_SEEK_HOPS` scroll/remount rounds.
-    pub(super) fn request_and_drive_pending_caret(
-        &mut self,
-        app: &mut dyn AppDriver,
-        mut target: Target,
-        scope: Scope,
-    ) {
+    pub(super) fn request_and_drive_pending_caret(&mut self, app: &mut dyn AppDriver, mut target: Target, scope: Scope) {
         target.scope = scope;
         let effects = pending::step(&mut self.edit.selectable.pending_move, Event::Request(target));
         for eff in effects {
@@ -442,12 +428,13 @@ impl RuntimeCore {
     /// belongs to a focused `El::caret_browsing(true)` host or an active plain selection.
     fn pending_target_host(&self, target: &Target) -> Option<usize> {
         match target.scope {
-            Scope::FocusedCaretHost => {
-                self.caret_browsing_focused_host().filter(|&h| self.tree.nodes[h].path == target.host_path)
-            }
+            Scope::FocusedCaretHost => self
+                .caret_browsing_focused_host()
+                .filter(|&h| self.tree.nodes[h].path == target.host_path),
             Scope::ActiveSelection => {
                 self.selection_holder_end()?;
-                self.live(&target.host_path).filter(|&h| self.tree.nodes[h].selection_group || self.is_selectable(h))
+                self.live(&target.host_path)
+                    .filter(|&h| self.tree.nodes[h].selection_group() || self.is_selectable(h))
             }
         }
     }
@@ -482,9 +469,7 @@ impl RuntimeCore {
                 next_in_scan: None,
             };
         };
-        let Some(v) =
-            self.commit.virtuals.get(&target.list_path).filter(|_| self.virtual_list_allowed(&target.list_path))
-        else {
+        let Some(v) = self.commit.virtuals.get(&target.list_path).filter(|_| self.virtual_list_allowed(&target.list_path)) else {
             return Event::Check {
                 host_valid: false,
                 current_index: None,
@@ -505,12 +490,22 @@ impl RuntimeCore {
         let mounted = v.range.contains(&idx);
         let has_selectable = mounted && !self.mounted_row_texts(host, &target.list_path, &target.row_key).is_empty();
         let next_in_scan = if mounted && !has_selectable && target.scan_dir != 0 {
-            let ni = if target.scan_dir > 0 { (idx + 1 < v.keys.len()).then_some(idx + 1) } else { idx.checked_sub(1) };
+            let ni = if target.scan_dir > 0 {
+                (idx + 1 < v.keys.len()).then_some(idx + 1)
+            } else {
+                idx.checked_sub(1)
+            };
             ni.and_then(|r| v.keys.get(r).map(|k| (r, k.clone())))
         } else {
             None
         };
-        Event::Check { host_valid: true, current_index: Some(idx), mounted, has_selectable, next_in_scan }
+        Event::Check {
+            host_valid: true,
+            current_index: Some(idx),
+            mounted,
+            has_selectable,
+            next_in_scan,
+        }
     }
 
     fn run_pending_effect(&mut self, app: &mut dyn AppDriver, effect: Effect) {
@@ -524,7 +519,7 @@ impl RuntimeCore {
         }
     }
 
-    fn scroll_and_mount_virtual_row(
+    pub(super) fn scroll_and_mount_virtual_row(
         &mut self,
         app: &mut dyn AppDriver,
         list_path: &str,
@@ -643,7 +638,7 @@ impl RuntimeCore {
             Landing::Start => (first, 0, parley::Affinity::Downstream),
             Landing::End => (last, self.content_of(last).len(), parley::Affinity::Downstream),
             Landing::WordForward => {
-                let byte = if cfg!(target_os = "macos")
+                let byte = if cfg!(any(target_os = "macos", target_os = "ios"))
                     && let Some(spec) = self.tree.nodes[first].text.as_ref()
                 {
                     let pills = pill_ranges(spec);
@@ -713,29 +708,6 @@ impl RuntimeCore {
             }
         };
 
-        let dest_path = self.tree.nodes[dest_node].path.clone();
-        let dest_content = self.content_of(dest_node).to_owned();
-        let dest_byte = dest_content.floor_char_boundary(dest_byte.min(dest_content.len()));
-
-        if target.shift
-            && let Some(anchor_end) = self.selection_holder_end()
-        {
-            let far = (EndRef::Mounted(dest_node) != anchor_end).then(|| phase::Far::new(dest_path, dest_content));
-            self.select_step(phase::Event::SetFocus { focus: dest_byte, far });
-            #[cfg(any(target_os = "linux", test))]
-            if self.has_nonempty_selection() {
-                self.primary_selection_changed();
-            }
-        } else {
-            self.select_step(phase::Event::Select(phase::Selection::new(
-                dest_path,
-                dest_content,
-                (dest_byte, dest_byte),
-                (dest_byte, dest_byte),
-            )));
-        }
-        self.edit.selectable.goal_x = target.goal_x;
-        self.edit.selectable.affinity = dest_aff;
-        self.edit.caret_follow = true;
+        self.land_caret(dest_node, dest_byte, dest_aff, target.goal_x, target.shift.then(|| self.selection_holder_end()).flatten());
     }
 }

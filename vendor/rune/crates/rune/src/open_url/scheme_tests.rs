@@ -14,8 +14,7 @@ fn ready(mut f: RegisterUrlScheme) -> Option<Result<(), UrlSchemeError>> {
 fn only_url_schemes_are_claimed() {
     assert_eq!(check("rork-companion").as_deref(), Ok("rork-companion"));
     assert_eq!(check("MyApp+x.y-1").as_deref(), Ok("myapp+x.y-1"));
-    for bad in ["", "1app", "-app", "my app", "myapp:", "myapp://", "my/app", "my_app", "ü", &"a".repeat(MAX_LEN + 1)]
-    {
+    for bad in ["", "1app", "-app", "my app", "myapp:", "myapp://", "my/app", "my_app", "ü", &"a".repeat(MAX_LEN + 1)] {
         assert_eq!(check(bad), Err(UrlSchemeError::Invalid), "{bad:?}");
     }
 }
@@ -26,11 +25,7 @@ fn headless_runs_record_the_scheme_and_claim_nothing() {
     let handle = AppHandle { shared: shared.clone() };
     let mut rt = Runtime::new((), |_: &(), _: &mut Cx<()>| el(), (100.0, 100.0), Env::default());
     let mut claim = handle.register_url_scheme("Rork-Companion");
-    assert_eq!(
-        Pin::new(&mut claim).poll(&mut Context::from_waker(Waker::noop())),
-        Poll::Pending,
-        "answers once the UI thread runs it"
-    );
+    assert_eq!(Pin::new(&mut claim).poll(&mut Context::from_waker(Waker::noop())), Poll::Pending, "answers once the UI thread runs it");
     assert_eq!(ready(handle.register_url_scheme("not a scheme")), Some(Err(UrlSchemeError::Invalid)));
     shared.drain_window(&mut rt, |_| {});
     assert_eq!(ready(claim), Some(Ok(())));

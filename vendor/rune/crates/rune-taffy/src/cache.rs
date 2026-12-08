@@ -126,7 +126,11 @@ struct CompactMeasureEntry {
 }
 
 impl CompactMeasureEntry {
-    const ZERO: Self = Self { kd_available_space: 0, parent_size: 0, size: Size::ZERO };
+    const ZERO: Self = Self {
+        kd_available_space: 0,
+        parent_size: 0,
+        size: Size::ZERO,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -170,7 +174,11 @@ struct CacheOverflow {
 
 impl Default for CacheOverflow {
     fn default() -> Self {
-        Self { measures: [CompactMeasureEntry::ZERO; OVERFLOW_MEASURES], kd_defs: 0, cold_final: None }
+        Self {
+            measures: [CompactMeasureEntry::ZERO; OVERFLOW_MEASURES],
+            kd_defs: 0,
+            cold_final: None,
+        }
     }
 }
 
@@ -207,7 +215,10 @@ impl CompactCache {
             0 => ((self.final_entry.meta >> M0_DEF_SHIFT) & 0b11) as u8,
             1 => ((self.final_entry.meta >> M1_DEF_SHIFT) & 0b11) as u8,
             CACHE_SIZE => ((self.final_entry.meta >> FINAL_DEF_SHIFT) & 0b11) as u8,
-            _ => self.overflow.as_ref().map_or(0, |ov| ((ov.kd_defs >> ((slot - INLINE_MEASURES) * 2)) & 0b11) as u8),
+            _ => self
+                .overflow
+                .as_ref()
+                .map_or(0, |ov| ((ov.kd_defs >> ((slot - INLINE_MEASURES) * 2)) & 0b11) as u8),
         }
     }
 
@@ -218,8 +229,7 @@ impl CompactCache {
             0 => self.final_entry.meta = (self.final_entry.meta & !(0b11 << M0_DEF_SHIFT)) | (bits << M0_DEF_SHIFT),
             1 => self.final_entry.meta = (self.final_entry.meta & !(0b11 << M1_DEF_SHIFT)) | (bits << M1_DEF_SHIFT),
             CACHE_SIZE => {
-                self.final_entry.meta =
-                    (self.final_entry.meta & !(0b11 << FINAL_DEF_SHIFT)) | (bits << FINAL_DEF_SHIFT);
+                self.final_entry.meta = (self.final_entry.meta & !(0b11 << FINAL_DEF_SHIFT)) | (bits << FINAL_DEF_SHIFT);
             }
             _ => {
                 let shift = (slot - INLINE_MEASURES) * 2;
@@ -236,7 +246,8 @@ impl CompactCache {
 
     #[inline(always)]
     fn set_next_measure_entry(&mut self, next: u8) {
-        self.final_entry.meta = (self.final_entry.meta & !(0xF << NEXT_SHIFT)) | (((next & 0xF) as u32) << NEXT_SHIFT);
+        self.final_entry.meta =
+            (self.final_entry.meta & !(0xF << NEXT_SHIFT)) | (((next & 0xF) as u32) << NEXT_SHIFT);
     }
 
     #[inline(always)]
@@ -246,7 +257,8 @@ impl CompactCache {
 
     #[inline(always)]
     fn set_mode(&mut self, mode: u8) {
-        self.final_entry.meta = (self.final_entry.meta & !(0x7 << MODE_SHIFT)) | (((mode & 0x7) as u32) << MODE_SHIFT);
+        self.final_entry.meta =
+            (self.final_entry.meta & !(0x7 << MODE_SHIFT)) | (((mode & 0x7) as u32) << MODE_SHIFT);
     }
 
     #[inline(always)]
@@ -291,7 +303,10 @@ impl CompactCache {
                     Some(c) => (c.overflow_lt, c.baseline_last),
                     None => (Point::ZERO, None),
                 };
-                let baselines = Baselines { first: (!by0.is_nan()).then_some(by0), last: baseline_last };
+                let baselines = Baselines {
+                    first: (!by0.is_nan()).then_some(by0),
+                    last: baseline_last,
+                };
                 let rect = Rect {
                     left: lt.x,
                     top: lt.y,
@@ -381,7 +396,10 @@ impl CompactCache {
                     kd_available_space: key.kd_available_space,
                     parent_size: key.parent_size,
                     size: layout_output.size,
-                    overflow_br: Size { width: r.right, height: r.bottom },
+                    overflow_br: Size {
+                        width: r.right,
+                        height: r.bottom,
+                    },
                     baseline_first: layout_output.baselines.first.unwrap_or(f32::NAN),
                     meta,
                 };
@@ -477,7 +495,10 @@ impl CompactCache {
 
     pub fn heap_bytes(&self) -> usize {
         self.overflow.as_ref().map_or(0, |ov| {
-            let oof_bytes = ov.cold_final.as_ref().map_or(0, |c| core::mem::size_of_val(c.oof_candidates.as_slice()));
+            let oof_bytes = ov
+                .cold_final
+                .as_ref()
+                .map_or(0, |c| core::mem::size_of_val(c.oof_candidates.as_slice()));
             core::mem::size_of::<CacheOverflow>() + oof_bytes
         })
     }

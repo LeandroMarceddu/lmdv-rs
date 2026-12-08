@@ -24,15 +24,7 @@ impl Grid {
 
     pub(super) fn new_mapped<T>(items: &[T], rect: impl Fn(&T) -> [f32; 4]) -> Self {
         if items.is_empty() {
-            return Grid {
-                min: [0.0; 2],
-                max: [0.0; 2],
-                inv_cell: [1.0; 2],
-                nx: 0,
-                ny: 0,
-                offsets: Vec::new(),
-                entries: Vec::new(),
-            };
+            return Grid { min: [0.0; 2], max: [0.0; 2], inv_cell: [1.0; 2], nx: 0, ny: 0, offsets: Vec::new(), entries: Vec::new() };
         }
         let mut min = [f32::MAX; 2];
         let mut max = [f32::MIN; 2];
@@ -44,15 +36,7 @@ impl Grid {
             }
         }
         if min[0] > max[0] {
-            return Grid {
-                min: [0.0; 2],
-                max: [0.0; 2],
-                inv_cell: [1.0; 2],
-                nx: 0,
-                ny: 0,
-                offsets: Vec::new(),
-                entries: Vec::new(),
-            };
+            return Grid { min: [0.0; 2], max: [0.0; 2], inv_cell: [1.0; 2], nx: 0, ny: 0, offsets: Vec::new(), entries: Vec::new() };
         }
         let w = (max[0] - min[0]).max(1.0);
         let h = (max[1] - min[1]).max(1.0);
@@ -104,13 +88,7 @@ impl Grid {
     }
 
     pub(super) fn query(&self, q: [f32; 4], mut f: impl FnMut(usize)) {
-        if self.nx == 0
-            || self.ny == 0
-            || q[2] < self.min[0]
-            || q[0] > self.max[0]
-            || q[3] < self.min[1]
-            || q[1] > self.max[1]
-        {
+        if self.nx == 0 || self.ny == 0 || q[2] < self.min[0] || q[0] > self.max[0] || q[3] < self.min[1] || q[1] > self.max[1] {
             return;
         }
         let cx0 = (((q[0] - self.min[0]) * self.inv_cell[0]).floor() as isize).clamp(0, self.nx as isize - 1) as usize;

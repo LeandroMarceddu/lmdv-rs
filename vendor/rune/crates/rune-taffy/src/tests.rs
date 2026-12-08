@@ -37,7 +37,12 @@ fn compact_style_round_trips_all_length_variants() {
                 size: Size { width: w, height: h },
                 min_size: Size { width: length(10.0), height: percent(0.25) },
                 max_size: Size { width: auto(), height: length(500.0) },
-                padding: Rect { left: length(4.0), right: percent(0.125), top: length(8.0), bottom: length(12.0) },
+                padding: Rect {
+                    left: length(4.0),
+                    right: percent(0.125),
+                    top: length(8.0),
+                    bottom: length(12.0),
+                },
                 gap: Size { width: length(6.0), height: percent(0.25) },
                 flex_basis: Dimension::ZERO,
                 flex_grow: 1.5,
@@ -77,7 +82,12 @@ fn compact_style_round_trips_all_length_variants() {
                 size: Size { width: w, height: h },
                 min_size: Size { width: length(10.0), height: percent(0.25) },
                 max_size: Size { width: auto(), height: length(500.0) },
-                padding: Rect { left: length(4.0), right: percent(0.1), top: length(8.0), bottom: length(12.0) },
+                padding: Rect {
+                    left: length(4.0),
+                    right: percent(0.1),
+                    top: length(8.0),
+                    bottom: length(12.0),
+                },
                 gap: Size { width: length(6.0), height: percent(0.05) },
                 flex_basis: w,
                 flex_grow: 1.5,
@@ -139,7 +149,12 @@ fn compact_cache_preserves_second_chance_and_overflow_semantics() {
 
 #[test]
 fn compact_style_setters_match_taffy_style() {
-    for dir in [FlexDirection::Row, FlexDirection::Column, FlexDirection::RowReverse, FlexDirection::ColumnReverse] {
+    for dir in [
+        FlexDirection::Row,
+        FlexDirection::Column,
+        FlexDirection::RowReverse,
+        FlexDirection::ColumnReverse,
+    ] {
         let mut cs = CompactStyle::rune_base(dir);
         let mut ts = Style {
             display: Display::Flex,
@@ -288,29 +303,27 @@ fn commit_and_assert_parity(
 
     let eval_leaf = |inputs: LayoutInput, ctx: Option<usize>, style: &CompactStyle, log: &mut Vec<u64>| {
         let mut baselines = Baselines::NONE;
-        let mut out = taffy::compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.0,
-            |known, avail| {
-                let Some(i) = ctx else { return Size::ZERO };
-                log.push(entries[i].key);
-                let (full_w, line_h, baseline) = entries[i].leaf.expect("ctx must point to measured leaf");
-                let max_w = known.width.or(match avail.width {
-                    AvailableSpace::Definite(w) => Some(w),
-                    AvailableSpace::MinContent => Some((full_w * 0.25).max(20.0)),
-                    AvailableSpace::MaxContent => None,
-                });
-                let (w, lines) = match max_w {
-                    Some(limit) if full_w > limit && limit > 0.0 => (limit, (full_w / limit).ceil().max(1.0)),
-                    _ => (full_w, 1.0),
-                };
-                if baseline > 0.0 {
-                    baselines = Baselines { first: Some(baseline), last: Some((lines - 1.0) * line_h + baseline) };
-                }
-                Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(lines * line_h) }
-            },
-        );
+        let mut out = taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
+            let Some(i) = ctx else { return Size::ZERO };
+            log.push(entries[i].key);
+            let (full_w, line_h, baseline) = entries[i].leaf.expect("ctx must point to measured leaf");
+            let max_w = known.width.or(match avail.width {
+                AvailableSpace::Definite(w) => Some(w),
+                AvailableSpace::MinContent => Some((full_w * 0.25).max(20.0)),
+                AvailableSpace::MaxContent => None,
+            });
+            let (w, lines) = match max_w {
+                Some(limit) if full_w > limit && limit > 0.0 => (limit, (full_w / limit).ceil().max(1.0)),
+                _ => (full_w, 1.0),
+            };
+            if baseline > 0.0 {
+                baselines = Baselines { first: Some(baseline), last: Some((lines - 1.0) * line_h + baseline) };
+            }
+            Size {
+                width: known.width.unwrap_or(w),
+                height: known.height.unwrap_or(lines * line_h),
+            }
+        });
         out.baselines = baselines;
         out
     };
@@ -349,7 +362,12 @@ fn differential_flex_grid_oof_scroll_text_baselines_reorder_and_removal() {
             leaf: Some(if scaled { (2, 310.0, 20.0, 15.5) } else { (1, 240.0, 18.0, 14.0) }),
             children: vec![],
         };
-        let t2 = SpecNode { key: 12, style: text_style.clone(), leaf: Some((3, 95.5, 22.0, 17.0)), children: vec![] };
+        let t2 = SpecNode {
+            key: 12,
+            style: text_style.clone(),
+            leaf: Some((3, 95.5, 22.0, 17.0)),
+            children: vec![],
+        };
         let flex_row = SpecNode {
             key: 10,
             style: Style {
@@ -419,11 +437,7 @@ fn differential_flex_grid_oof_scroll_text_baselines_reorder_and_removal() {
             children: vec![
                 SpecNode {
                     key: 31,
-                    style: Style {
-                        size: Size { width: percent(1.0), height: length(420.0) },
-                        flex_shrink: 0.0,
-                        ..Style::DEFAULT
-                    },
+                    style: Style { size: Size { width: percent(1.0), height: length(420.0) }, flex_shrink: 0.0, ..Style::DEFAULT },
                     leaf: None,
                     children: vec![],
                 },
@@ -456,7 +470,10 @@ fn differential_flex_grid_oof_scroll_text_baselines_reorder_and_removal() {
         }
     };
 
-    let room = Size { width: AvailableSpace::Definite(360.0), height: AvailableSpace::Definite(240.0) };
+    let room = Size {
+        width: AvailableSpace::Definite(360.0),
+        height: AvailableSpace::Definite(240.0),
+    };
     // `flex_row` has `width: auto` and its unclamped flex-basis sum exceeds 360 pt (t1's
     // `flex_basis` is 240/310 before `max_width: 180`), so `LayoutStore` runs one extra
     // `MinContent` probe over its two children to enforce CSS fit-content clamping where
@@ -515,7 +532,10 @@ fn large_to_small_swap_shrinks_retained_memory_and_matches_baseline() {
         }
     };
 
-    let room = Size { width: AvailableSpace::Definite(1000.0), height: AvailableSpace::Definite(900.0) };
+    let room = Size {
+        width: AvailableSpace::Definite(1000.0),
+        height: AvailableSpace::Definite(900.0),
+    };
     commit_and_assert_parity(&make_list(500), room, &mut comp, &mut base);
     let b_stats_500 = base.storage_stats();
     let c_stats_500 = comp.storage_stats();
@@ -581,7 +601,11 @@ fn differential_hoisted_oof_aspect_fit_anchored_fit_and_cache_hits() {
             },
             SpecNode {
                 key: 20,
-                style: Style { flex_grow: 1.0, size: Size { width: percent(1.0), height: auto() }, ..Style::DEFAULT },
+                style: Style {
+                    flex_grow: 1.0,
+                    size: Size { width: percent(1.0), height: auto() },
+                    ..Style::DEFAULT
+                },
                 leaf: None,
                 children: vec![],
             },
@@ -604,7 +628,10 @@ fn differential_hoisted_oof_aspect_fit_anchored_fit_and_cache_hits() {
         ],
     };
 
-    let room = Size { width: AvailableSpace::Definite(400.0), height: AvailableSpace::Definite(300.0) };
+    let room = Size {
+        width: AvailableSpace::Definite(400.0),
+        height: AvailableSpace::Definite(300.0),
+    };
     let (_, c_cold, b_cold) = commit_and_assert_parity(&scene, room, &mut comp, &mut base);
     assert!(!c_cold.is_empty());
     assert_eq!(c_cold, b_cold, "measure call count mismatch on cold pass");
@@ -652,26 +679,16 @@ fn differential_hoisted_oof_aspect_fit_anchored_fit_and_cache_hits() {
     let mut c_pass2 = 0usize;
     let mut b_pass2 = 0usize;
     comp.compute_layout(entries[0].comp_slot, room, |inputs, _ctx, style| {
-        taffy::compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.0,
-            |known, _| {
-                c_pass2 += 1;
-                Size { width: known.width.unwrap_or(160.0), height: known.height.unwrap_or(320.0) }
-            },
-        )
+        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| {
+            c_pass2 += 1;
+            Size { width: known.width.unwrap_or(160.0), height: known.height.unwrap_or(320.0) }
+        })
     });
     base.compute_layout(entries[0].base_slot, room, |inputs, _ctx, style| {
-        taffy::compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.0,
-            |known, _| {
-                b_pass2 += 1;
-                Size { width: known.width.unwrap_or(160.0), height: known.height.unwrap_or(320.0) }
-            },
-        )
+        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| {
+            b_pass2 += 1;
+            Size { width: known.width.unwrap_or(160.0), height: known.height.unwrap_or(320.0) }
+        })
     });
     assert_eq!(c_pass2, b_pass2, "measure call count mismatch after aspect_fit + anchored_fit refit");
     for (i, e) in entries.iter().enumerate() {
@@ -698,11 +715,7 @@ fn layout_store_carries_cache_across_commits_and_matches_upstream_bit_for_bit() 
         children: vec![
             SpecNode {
                 key: id_base + 1,
-                style: Style {
-                    size: Size { width: length(16.0), height: length(16.0) },
-                    flex_shrink: 0.0,
-                    ..Style::DEFAULT
-                },
+                style: Style { size: Size { width: length(16.0), height: length(16.0) }, flex_shrink: 0.0, ..Style::DEFAULT },
                 leaf: None,
                 children: vec![],
             },
@@ -761,11 +774,7 @@ fn layout_store_carries_cache_across_commits_and_matches_upstream_bit_for_bit() 
         };
         let static_oof = SpecNode {
             key: 20,
-            style: Style {
-                position: Position::Static,
-                size: Size { width: percent(1.0), height: length(10.0) },
-                ..Style::DEFAULT
-            },
+            style: Style { position: Position::Static, size: Size { width: percent(1.0), height: length(10.0) }, ..Style::DEFAULT },
             leaf: None,
             children: vec![SpecNode {
                 key: 21,
@@ -781,11 +790,7 @@ fn layout_store_carries_cache_across_commits_and_matches_upstream_bit_for_bit() 
         };
         let hidden = SpecNode {
             key: 30,
-            style: Style {
-                display: Display::None,
-                size: Size { width: length(90.0), height: length(90.0) },
-                ..Style::DEFAULT
-            },
+            style: Style { display: Display::None, size: Size { width: length(90.0), height: length(90.0) }, ..Style::DEFAULT },
             leaf: None,
             children: vec![make_row(31, 100.0, 31)],
         };
@@ -809,12 +814,14 @@ fn layout_store_carries_cache_across_commits_and_matches_upstream_bit_for_bit() 
 
     let mut comp = LayoutStore::new();
     let mut base = BaselineLayoutStore::new();
-    let room = |vp_w: f32| Size { width: AvailableSpace::Definite(vp_w), height: AvailableSpace::Definite(500.0) };
+    let room = |vp_w: f32| Size {
+        width: AvailableSpace::Definite(vp_w),
+        height: AvailableSpace::Definite(500.0),
+    };
     let rows_1: Vec<SpecNode> = (0..8).map(|i| make_row(100 + i * 10, 220.0 + (i as f32) * 35.0, 1000 + i)).collect();
 
     // Commit 1 (Cold): measures leaves and matches BaselineLayoutStore bit-for-bit.
-    let (entries_1, keys_1, _) =
-        commit_and_assert_parity(&make_tree(rows_1.clone(), 360.0), room(360.0), &mut comp, &mut base);
+    let (entries_1, keys_1, _) = commit_and_assert_parity(&make_tree(rows_1.clone(), 360.0), room(360.0), &mut comp, &mut base);
     assert!(keys_1.len() >= 9);
     let mut raw_base = BaselineTaffyTree::<usize>::new();
     let raw_leaf = raw_base.new_leaf(Style::DEFAULT).unwrap();
@@ -917,8 +924,12 @@ fn memo_reuse_and_retry_mutation_guard_match_baseline() {
 #[test]
 fn compact_style_flex_wrap_round_trips_and_gates_whole_rows_column() {
     for wrap in [FlexWrap::NoWrap, FlexWrap::Wrap, FlexWrap::WrapReverse] {
-        let s =
-            Style { display: Display::Flex, flex_direction: FlexDirection::Column, flex_wrap: wrap, ..Style::DEFAULT };
+        let s = Style {
+            display: Display::Flex,
+            flex_direction: FlexDirection::Column,
+            flex_wrap: wrap,
+            ..Style::DEFAULT
+        };
         let mut cs = CompactStyle::from_style(s.clone());
         assert_eq!(cs.heap_bytes(), 0);
         assert_eq!(cs.flex_wrap(), wrap);

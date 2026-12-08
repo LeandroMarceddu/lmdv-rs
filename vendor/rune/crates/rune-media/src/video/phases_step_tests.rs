@@ -31,13 +31,7 @@ fn presented_time_tracks_frame_pts_distinct_from_paused_seek_target_and_survives
     assert_eq!(new.c.presented, Some(0.0), "previous frame remains shown while seek is in flight");
 
     // Frame 959 lands with its own PTS while AVPlayer.currentTime() still reads the seek target.
-    let landed = Script {
-        frame: Frame::New(frame_959_pts),
-        item_time: target,
-        current: target,
-        player_rate: 0.0,
-        ..Script::READY
-    };
+    let landed = Script { frame: Frame::New(frame_959_pts), item_time: target, current: target, player_rate: 0.0, ..Script::READY };
     new.run(Pull(landed));
     assert!(!new.c.is_seeking());
     assert!((new.c.time - target).abs() < 1e-9, "Player::time keeps currentTime when paused");
@@ -135,8 +129,7 @@ fn step_on_ready_player_pauses_uses_step_by_and_falls_back_when_unsupported() {
     assert_eq!(new.fake.steps, [1], "step_by declined backward step");
     assert_eq!(new.fake.seeks, [(0.375, true)], "exact seek to frame 1 centre");
     assert!(new.c.is_seeking());
-    let f1_back =
-        Script { frame: Frame::New(0.25), item_time: 0.375, current: 0.375, player_rate: 0.0, ..Script::READY };
+    let f1_back = Script { frame: Frame::New(0.25), item_time: 0.375, current: 0.375, player_rate: 0.0, ..Script::READY };
     new.run(Pull(f1_back));
     assert!(!new.c.is_seeking());
     assert_eq!(new.c.presented, Some(0.25));
@@ -283,6 +276,7 @@ fn step_works_on_poster_and_parked_clips_and_ignores_audio_and_failed() {
     assert!(!new.c.is_seeking());
 }
 
+
 #[test]
 fn step_after_exact_seek_snaps_once_then_steps_directly_with_no_extra_frame() {
     let now = rune_core::time::now();
@@ -317,13 +311,7 @@ fn step_after_exact_seek_snaps_once_then_steps_directly_with_no_extra_frame() {
         new.send(Event::Seek { to: seek_at, exact: true });
         new.run(Apply);
         assert_eq!(new.fake.seeks, [(seek_at, true)]);
-        new.run(Pull(Script {
-            frame: Frame::New(pts),
-            item_time: seek_at,
-            current: seek_at,
-            player_rate: 0.0,
-            ..Script::READY
-        }));
+        new.run(Pull(Script { frame: Frame::New(pts), item_time: seek_at, current: seek_at, player_rate: 0.0, ..Script::READY }));
         assert!(!new.c.is_seeking());
         assert_eq!(new.c.presented, Some(pts));
 
@@ -338,8 +326,7 @@ fn step_after_exact_seek_snaps_once_then_steps_directly_with_no_extra_frame() {
         assert!(new.c.is_seeking());
 
         // A pull while snapping must NOT push any frame to the surface or clear is_seeking.
-        let spurious =
-            Script { frame: Frame::New(pts), item_time: pts, current: pts, player_rate: 0.0, ..Script::READY };
+        let spurious = Script { frame: Frame::New(pts), item_time: pts, current: pts, player_rate: 0.0, ..Script::READY };
         new.run(Pull(spurious));
         assert_eq!(new.c.frame_id, frame_id_before, "snapping must not push an extra frame");
         assert!(new.c.is_seeking(), "snapping must not clear is_seeking before snap completes");
@@ -352,13 +339,7 @@ fn step_after_exact_seek_snaps_once_then_steps_directly_with_no_extra_frame() {
 
         // Target frame lands: exactly one new frame pushed.
         let next_pts = f64::from(k + delta) * fd;
-        new.run(Pull(Script {
-            frame: Frame::New(next_pts),
-            item_time: next_pts,
-            current: next_pts,
-            player_rate: 0.0,
-            ..Script::READY
-        }));
+        new.run(Pull(Script { frame: Frame::New(next_pts), item_time: next_pts, current: next_pts, player_rate: 0.0, ..Script::READY }));
         assert!(!new.c.is_seeking());
         assert_eq!(new.c.frame_id, frame_id_before + 1);
         assert_eq!(new.c.presented, Some(next_pts));
@@ -373,13 +354,7 @@ fn step_after_exact_seek_snaps_once_then_steps_directly_with_no_extra_frame() {
         assert!(new.fake.seeks.is_empty(), "step-after-step must not seek");
         assert_eq!(new.fake.steps, [delta]);
         let next2_pts = f64::from(k + 2 * delta) * fd;
-        new.run(Pull(Script {
-            frame: Frame::New(next2_pts),
-            item_time: next2_pts,
-            current: next2_pts,
-            player_rate: 0.0,
-            ..Script::READY
-        }));
+        new.run(Pull(Script { frame: Frame::New(next2_pts), item_time: next2_pts, current: next2_pts, player_rate: 0.0, ..Script::READY }));
         assert!(!new.c.is_seeking());
     }
 }
@@ -404,13 +379,7 @@ fn seek_play_interruption_and_timeout_during_snap_cancel_stale_attempt() {
     assert!(new.fake.steps.is_empty(), "seek cancelled the snap attempt immediately");
     new.run(Apply);
     assert_eq!(new.fake.seeks, [(0.80, true)]);
-    new.run(Pull(Script {
-        frame: Frame::New(0.75),
-        item_time: 0.80,
-        current: 0.80,
-        player_rate: 0.0,
-        ..Script::READY
-    }));
+    new.run(Pull(Script { frame: Frame::New(0.75), item_time: 0.80, current: 0.80, player_rate: 0.0, ..Script::READY }));
     assert!(!new.c.is_seeking());
 
     // 2. Play arrives while snap is in flight: cancels snap; stale SnapDone changes nothing.
@@ -439,13 +408,7 @@ fn seek_play_interruption_and_timeout_during_snap_cancel_stale_attempt() {
     assert!(new.fake.steps.is_empty(), "interrupted snap must not call step_by");
     assert_eq!(new.fake.seeks, [(0.625, true)], "interrupted snap falls back to exact seek");
     assert!(new.c.is_seeking());
-    new.run(Pull(Script {
-        frame: Frame::New(0.50),
-        item_time: 0.625,
-        current: 0.625,
-        player_rate: 0.0,
-        ..Script::READY
-    }));
+    new.run(Pull(Script { frame: Frame::New(0.50), item_time: 0.625, current: 0.625, player_rate: 0.0, ..Script::READY }));
 
     // 4. Same-frame paused seek (Settle::Holding) still snaps before stepping (important for VFR).
     new.fake.snaps.clear();
@@ -481,13 +444,7 @@ fn vfr_clip_steps_via_snap_then_native_step_by_without_assuming_constant_frame_d
     // Exact seek to 0.40 s (second half of long frame 1 [0.125, 0.500)): shown = 0.125.
     new.send(Event::Seek { to: 0.40, exact: true });
     new.run(Apply);
-    new.run(Pull(Script {
-        frame: Frame::New(0.125),
-        item_time: 0.40,
-        current: 0.40,
-        player_rate: 0.0,
-        ..Script::READY
-    }));
+    new.run(Pull(Script { frame: Frame::New(0.125), item_time: 0.40, current: 0.40, player_rate: 0.0, ..Script::READY }));
     assert_eq!(new.c.presented, Some(0.125));
 
     // Step(+1): snaps to 0.125 then calls native step_by(+1) (which lands on VFR frame 2 at 0.500,
@@ -502,13 +459,7 @@ fn vfr_clip_steps_via_snap_then_native_step_by_without_assuming_constant_frame_d
     new.snap_done(new.fake.snaps[0].0, true);
     assert_eq!(new.fake.steps, [1]);
     assert!(new.fake.seeks.is_empty());
-    new.run(Pull(Script {
-        frame: Frame::New(0.500),
-        item_time: 0.500,
-        current: 0.500,
-        player_rate: 0.0,
-        ..Script::READY
-    }));
+    new.run(Pull(Script { frame: Frame::New(0.500), item_time: 0.500, current: 0.500, player_rate: 0.0, ..Script::READY }));
     assert_eq!(new.c.presented, Some(0.500));
 
     // Follow-up step(-1) is step-after-step (Aligned): direct step_by(-1) with no snap.

@@ -4,35 +4,18 @@
 use rune::{Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el};
 
 #[derive(Default)]
-struct S {
-    banner: bool,
-    rows: usize,
-    end: bool,
-    virtualized: bool,
-    pad: f32,
-}
+struct S { banner: bool, rows: usize, end: bool, virtualized: bool, pad: f32 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let mut stack = col().key("stack").w_full().pb(s.pad).growth(GrowthSpec::default());
-    if s.end {
-        stack = stack.grow(1.0).justify_end();
-    }
-    if s.virtualized {
-        stack = stack.virtualize(50.0);
-    }
+    if s.end { stack = stack.grow(1.0).justify_end(); }
+    if s.virtualized { stack = stack.virtualize(50.0); }
     for i in 0..s.rows {
         stack = stack.child(el().key(format!("r{i}")).w_full().h(50.0));
     }
-    col().w_full().h_full().child(el().key("banner").w_full().h(if s.banner { 55.0 } else { 0.0 })).child(
-        col()
-            .key("scroll")
-            .w_full()
-            .grow(1.0)
-            .shrink()
-            .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: true })
-            .child(stack),
-    )
+    col().w_full().h_full()
+        .child(el().key("banner").w_full().h(if s.banner { 55.0 } else { 0.0 }))
+        .child(col().key("scroll").w_full().grow(1.0).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: true }).child(stack))
 }
 
 /// The drawn bottom edge of row `key`.
@@ -45,9 +28,7 @@ fn bottom(rt: &Runtime<S>, key: &str) -> f32 {
 fn run(state: S, change: fn(&mut S)) -> Vec<(f32, f32)> {
     let mut rt = Runtime::new(state, view, (300.0, 400.0), Env::new(true, 2.0));
     rt.frame(0.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 120.0); }
     let sample = |rt: &Runtime<S>| (bottom(rt, "r0"), bottom(rt, &format!("r{}", rt.state.rows - 1)));
     let mut out = vec![sample(&rt)];
     change(&mut rt.state);
@@ -75,10 +56,7 @@ fn rows_stay_put_across_the_fit_overflow_boundary() {
             // Bottom-aligned rows (a chat that fills from the bottom) hold the bottom edge.
             let frames = run(S { rows: 7, banner, end: true, virtualized, pad }, change);
             let worst = frames.iter().fold(0.0f32, |m, f| m.max((f.1 - (400.0 - pad)).abs()));
-            assert!(
-                worst < 0.6,
-                "end, virtual {virtualized}, pad {pad}, banner {what}: the last row left the bottom by {worst}: {frames:?}"
-            );
+            assert!(worst < 0.6, "end, virtual {virtualized}, pad {pad}, banner {what}: the last row left the bottom by {worst}: {frames:?}");
 
             // Top-aligned rows move between the top and the bottom, but glide there.
             let frames = run(S { rows: 7, banner, end: false, virtualized, pad }, change);
@@ -86,10 +64,7 @@ fn rows_stay_put_across_the_fit_overflow_boundary() {
             assert!(step < 4.0, "top, virtual {virtualized}, pad {pad}, banner {what}: rows jumped {step}: {frames:?}");
             let last = frames.last().unwrap().1;
             let rest = if banner { 350.0 } else { 400.0 - pad };
-            assert!(
-                (last - rest).abs() < 0.05,
-                "top, virtual {virtualized}, pad {pad}, banner {what}: lands at {last}"
-            );
+            assert!((last - rest).abs() < 0.05, "top, virtual {virtualized}, pad {pad}, banner {what}: lands at {last}");
         }
     }
 }

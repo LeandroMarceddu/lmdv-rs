@@ -71,13 +71,7 @@ impl LiquidMetalParams {
         LiquidMetalParams { tint: rgb(0xf2b7a2), light: rgb(0xfff0ea), iridescence: 0.05, ..Self::chrome() }
     }
     pub fn gunmetal() -> Self {
-        LiquidMetalParams {
-            tint: rgb(0x8d949e),
-            light: rgb(0xe8f0ff),
-            contrast: 1.35,
-            iridescence: 0.12,
-            ..Self::chrome()
-        }
+        LiquidMetalParams { tint: rgb(0x8d949e), light: rgb(0xe8f0ff), contrast: 1.35, iridescence: 0.12, ..Self::chrome() }
     }
 }
 
@@ -154,8 +148,7 @@ pub struct MeshGradientParams {
     pub warp: f32,
 }
 
-const MESH_POINTS: [[f32; 2]; MAX_STOPS] =
-    [[0.12, 0.18], [0.86, 0.12], [0.5, 0.55], [0.14, 0.9], [0.9, 0.86], [0.62, 0.3]];
+const MESH_POINTS: [[f32; 2]; MAX_STOPS] = [[0.12, 0.18], [0.86, 0.12], [0.5, 0.55], [0.14, 0.9], [0.9, 0.86], [0.62, 0.3]];
 
 impl Default for MeshGradientParams {
     fn default() -> Self {
@@ -165,32 +158,16 @@ impl Default for MeshGradientParams {
 
 impl MeshGradientParams {
     pub fn dusk() -> Self {
-        MeshGradientParams {
-            colors: Stops::hex(&[0x2b1b5a, 0xff6f91, 0xffc46b, 0x6a4cff, 0xff9a5a]),
-            points: MESH_POINTS,
-            drift: 0.12,
-            speed: 0.25,
-            sharpness: 1.6,
-            warp: 0.35,
-        }
+        MeshGradientParams { colors: Stops::hex(&[0x2b1b5a, 0xff6f91, 0xffc46b, 0x6a4cff, 0xff9a5a]), points: MESH_POINTS, drift: 0.12, speed: 0.25, sharpness: 1.6, warp: 0.35 }
     }
     pub fn lagoon() -> Self {
         MeshGradientParams { colors: Stops::hex(&[0x0b3d5c, 0x2ec4b6, 0xcbf3f0, 0x1b6ca8]), ..Self::dusk() }
     }
     pub fn orchid() -> Self {
-        MeshGradientParams {
-            colors: Stops::hex(&[0xf9d5e5, 0xc06c84, 0x6c5b7b, 0xf8b195, 0x355c7d, 0xeeac99]),
-            sharpness: 2.0,
-            ..Self::dusk()
-        }
+        MeshGradientParams { colors: Stops::hex(&[0xf9d5e5, 0xc06c84, 0x6c5b7b, 0xf8b195, 0x355c7d, 0xeeac99]), sharpness: 2.0, ..Self::dusk() }
     }
     pub fn graphite() -> Self {
-        MeshGradientParams {
-            colors: Stops::hex(&[0x15171c, 0x3a3f4b, 0x8a93a3, 0x22262e]),
-            drift: 0.08,
-            warp: 0.2,
-            ..Self::dusk()
-        }
+        MeshGradientParams { colors: Stops::hex(&[0x15171c, 0x3a3f4b, 0x8a93a3, 0x22262e]), drift: 0.08, warp: 0.2, ..Self::dusk() }
     }
 }
 
@@ -232,49 +209,19 @@ impl Default for DitherParams {
 impl DitherParams {
     /// One-bit Bayer 4×4 over a diagonal ramp.
     pub fn bayer() -> Self {
-        DitherParams {
-            pattern: DitherPattern::Bayer4,
-            input: FillInput::Linear,
-            colors: Stops::hex(&[0x14161c, 0xe8e4d8]),
-            pixel: 2.0,
-            angle: 0.6,
-            scale: 90.0,
-            speed: 0.2,
-            bias: 0.0,
-            contrast: 1.0,
-        }
+        DitherParams { pattern: DitherPattern::Bayer4, input: FillInput::Linear, colors: Stops::hex(&[0x14161c, 0xe8e4d8]), pixel: 2.0, angle: 0.6, scale: 90.0, speed: 0.2, bias: 0.0, contrast: 1.0 }
     }
     /// Four greens, Bayer 8×8, over drifting noise.
     pub fn handheld() -> Self {
-        DitherParams {
-            pattern: DitherPattern::Bayer8,
-            input: FillInput::Noise,
-            colors: Stops::hex(&[0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f]),
-            pixel: 3.0,
-            ..Self::bayer()
-        }
+        DitherParams { pattern: DitherPattern::Bayer8, input: FillInput::Noise, colors: Stops::hex(&[0x0f380f, 0x306230, 0x8bac0f, 0x9bbc0f]), pixel: 3.0, ..Self::bayer() }
     }
     /// Blue-noise one-bit over a radial ramp.
     pub fn grain() -> Self {
-        DitherParams {
-            pattern: DitherPattern::BlueNoise,
-            input: FillInput::Radial,
-            colors: Stops::hex(&[0x1b1530, 0xffd7a8]),
-            pixel: 1.0,
-            ..Self::bayer()
-        }
+        DitherParams { pattern: DitherPattern::BlueNoise, input: FillInput::Radial, colors: Stops::hex(&[0x1b1530, 0xffd7a8]), pixel: 1.0, ..Self::bayer() }
     }
     /// Re-tones whatever is behind the layer in two inks.
     pub fn backdrop() -> Self {
-        DitherParams {
-            pattern: DitherPattern::Bayer4,
-            input: FillInput::Backdrop,
-            colors: Stops::hex(&[0x101418, 0xf2efe6]),
-            pixel: 2.0,
-            contrast: 1.35,
-            bias: -0.1,
-            ..Self::bayer()
-        }
+        DitherParams { pattern: DitherPattern::Bayer4, input: FillInput::Backdrop, colors: Stops::hex(&[0x101418, 0xf2efe6]), pixel: 2.0, contrast: 1.35, bias: -0.1, ..Self::bayer() }
     }
 }
 
@@ -318,33 +265,13 @@ impl Default for GrainGradientParams {
 
 impl GrainGradientParams {
     pub fn ember() -> Self {
-        GrainGradientParams {
-            kind: GradientKind::Linear,
-            colors: Stops::hex(&[0x1a0b2e, 0xc2185b, 0xff8a3d, 0xffe1a8]),
-            angle: 1.2,
-            center: [0.5, 0.5],
-            amount: 0.4,
-            size: 0.5,
-            mono: true,
-            fps: 12.0,
-        }
+        GrainGradientParams { kind: GradientKind::Linear, colors: Stops::hex(&[0x1a0b2e, 0xc2185b, 0xff8a3d, 0xffe1a8]), angle: 1.2, center: [0.5, 0.5], amount: 0.4, size: 0.5, mono: true, fps: 12.0 }
     }
     pub fn halo() -> Self {
-        GrainGradientParams {
-            kind: GradientKind::Radial,
-            colors: Stops::hex(&[0xe9f1ff, 0x7aa2ff, 0x2a2f7a, 0x0b0d1f]),
-            center: [0.5, 0.35],
-            ..Self::ember()
-        }
+        GrainGradientParams { kind: GradientKind::Radial, colors: Stops::hex(&[0xe9f1ff, 0x7aa2ff, 0x2a2f7a, 0x0b0d1f]), center: [0.5, 0.35], ..Self::ember() }
     }
     pub fn sweep() -> Self {
-        GrainGradientParams {
-            kind: GradientKind::Conic,
-            colors: Stops::hex(&[0x00c2a8, 0x3a86ff, 0x8338ec, 0xff006e, 0xffbe0b]),
-            angle: -1.57,
-            mono: false,
-            ..Self::ember()
-        }
+        GrainGradientParams { kind: GradientKind::Conic, colors: Stops::hex(&[0x00c2a8, 0x3a86ff, 0x8338ec, 0xff006e, 0xffbe0b]), angle: -1.57, mono: false, ..Self::ember() }
     }
 }
 
@@ -387,16 +314,7 @@ impl Default for FlutedGlassParams {
 
 impl FlutedGlassParams {
     pub fn reeded() -> Self {
-        FlutedGlassParams {
-            rib: 14.0,
-            angle: 0.0,
-            refraction: 9.0,
-            frost: 0.0,
-            dispersion: 0.15,
-            highlight: 0.5,
-            tint: rgb(0xffffff),
-            tint_amount: 0.0,
-        }
+        FlutedGlassParams { rib: 14.0, angle: 0.0, refraction: 9.0, frost: 0.0, dispersion: 0.15, highlight: 0.5, tint: rgb(0xffffff), tint_amount: 0.0 }
     }
     pub fn fine() -> Self {
         FlutedGlassParams { rib: 6.0, refraction: 5.0, ..Self::reeded() }
@@ -442,14 +360,7 @@ impl Default for MetaballParams {
 
 impl MetaballParams {
     pub fn lava() -> Self {
-        MetaballParams {
-            colors: Stops::hex(&[0xff5e3a, 0xff9a3c, 0xff2d6f]),
-            base: rgb(0x1a0f1f),
-            count: 6,
-            size: 0.2,
-            speed: 0.4,
-            gloss: 0.5,
-        }
+        MetaballParams { colors: Stops::hex(&[0xff5e3a, 0xff9a3c, 0xff2d6f]), base: rgb(0x1a0f1f), count: 6, size: 0.2, speed: 0.4, gloss: 0.5 }
     }
     pub fn mint() -> Self {
         MetaballParams { colors: Stops::hex(&[0x7cf2c4, 0x37d0e8, 0xb8f36b]), base: rgb(0x0d1b1e), ..Self::lava() }
@@ -486,22 +397,10 @@ impl Default for SwirlParams {
 
 impl SwirlParams {
     pub fn ink() -> Self {
-        SwirlParams {
-            colors: Stops::hex(&[0x0b1026, 0x3b2c85, 0x2fb3c9, 0xf2f6ff]),
-            scale: 140.0,
-            speed: 0.2,
-            twist: 0.6,
-            warp: 1.0,
-        }
+        SwirlParams { colors: Stops::hex(&[0x0b1026, 0x3b2c85, 0x2fb3c9, 0xf2f6ff]), scale: 140.0, speed: 0.2, twist: 0.6, warp: 1.0 }
     }
     pub fn marble() -> Self {
-        SwirlParams {
-            colors: Stops::hex(&[0xf4f1ea, 0xc9c2b4, 0x6f6a61, 0xf4f1ea]),
-            scale: 90.0,
-            twist: 0.3,
-            warp: 1.6,
-            ..Self::ink()
-        }
+        SwirlParams { colors: Stops::hex(&[0xf4f1ea, 0xc9c2b4, 0x6f6a61, 0xf4f1ea]), scale: 90.0, twist: 0.3, warp: 1.6, ..Self::ink() }
     }
 }
 
@@ -536,24 +435,10 @@ impl Default for VoronoiParams {
 
 impl VoronoiParams {
     pub fn cells() -> Self {
-        VoronoiParams {
-            colors: Stops::hex(&[0x1f2a44, 0x2c3e66, 0x3d5a8a, 0x5577b0]),
-            edge_color: rgb(0x0b0f1a),
-            scale: 36.0,
-            speed: 0.25,
-            edge: 1.5,
-            depth: 0.4,
-        }
+        VoronoiParams { colors: Stops::hex(&[0x1f2a44, 0x2c3e66, 0x3d5a8a, 0x5577b0]), edge_color: rgb(0x0b0f1a), scale: 36.0, speed: 0.25, edge: 1.5, depth: 0.4 }
     }
     pub fn stained() -> Self {
-        VoronoiParams {
-            colors: Stops::hex(&[0xd7263d, 0xf46036, 0x2e294e, 0x1b998b, 0xc5d86d]),
-            edge_color: rgb(0x111111),
-            scale: 20.0,
-            edge: 2.0,
-            depth: 0.25,
-            ..Self::cells()
-        }
+        VoronoiParams { colors: Stops::hex(&[0xd7263d, 0xf46036, 0x2e294e, 0x1b998b, 0xc5d86d]), edge_color: rgb(0x111111), scale: 20.0, edge: 2.0, depth: 0.25, ..Self::cells() }
     }
 }
 
@@ -590,23 +475,10 @@ impl Default for WaveParams {
 
 impl WaveParams {
     pub fn sea() -> Self {
-        WaveParams {
-            colors: Stops::hex(&[0xbfe7ff, 0x5fb3e8, 0x2a7bbf, 0x154a85, 0x0a2649]),
-            amplitude: 0.05,
-            frequency: 1.6,
-            speed: 0.4,
-            angle: 0.0,
-            softness: 0.006,
-        }
+        WaveParams { colors: Stops::hex(&[0xbfe7ff, 0x5fb3e8, 0x2a7bbf, 0x154a85, 0x0a2649]), amplitude: 0.05, frequency: 1.6, speed: 0.4, angle: 0.0, softness: 0.006 }
     }
     pub fn dunes() -> Self {
-        WaveParams {
-            colors: Stops::hex(&[0xfde6c4, 0xf4b77c, 0xe08a4f, 0xb35a3a, 0x6e3226]),
-            amplitude: 0.07,
-            frequency: 1.1,
-            speed: 0.15,
-            ..Self::sea()
-        }
+        WaveParams { colors: Stops::hex(&[0xfde6c4, 0xf4b77c, 0xe08a4f, 0xb35a3a, 0x6e3226]), amplitude: 0.07, frequency: 1.1, speed: 0.15, ..Self::sea() }
     }
 }
 
@@ -647,18 +519,7 @@ impl Default for HalftoneParams {
 
 impl HalftoneParams {
     pub fn print() -> Self {
-        HalftoneParams {
-            input: FillInput::Radial,
-            ink: rgb(0x1b1b1f),
-            base: rgb(0xf1ece1),
-            cell: 6.0,
-            angle: 0.785,
-            ramp_angle: 0.6,
-            scale: 90.0,
-            speed: 0.2,
-            bias: 0.0,
-            contrast: 1.0,
-        }
+        HalftoneParams { input: FillInput::Radial, ink: rgb(0x1b1b1f), base: rgb(0xf1ece1), cell: 6.0, angle: 0.785, ramp_angle: 0.6, scale: 90.0, speed: 0.2, bias: 0.0, contrast: 1.0 }
     }
     /// Re-screens whatever is behind the layer.
     pub fn backdrop() -> Self {

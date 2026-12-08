@@ -79,7 +79,10 @@ const fn resets_grouping_scope(role: Role) -> bool {
 /// or heading overrides (`Label`, `Image`, or a grouping role mapped to `android.view.View`).
 #[inline]
 pub(crate) fn needs_flag_lookup(class_name: &str) -> bool {
-    matches!(class_name, "android.widget.TextView" | "android.view.View" | "android.widget.ImageView")
+    matches!(
+        class_name,
+        "android.widget.TextView" | "android.view.View" | "android.widget.ImageView"
+    )
 }
 
 /// Android class name matching `accesskit_android::node::NodeWrapper::class_name`.
@@ -118,7 +121,9 @@ pub(crate) fn android_class_name(node: &Node) -> &'static str {
         Role::Meter | Role::ProgressIndicator => "android.widget.ProgressBar",
         Role::TabList => "android.widget.TabWidget",
         Role::Grid | Role::Table | Role::TreeGrid => "android.widget.GridView",
-        Role::DescriptionList | Role::List | Role::ListBox | Role::ScrollView => "android.widget.ListView",
+        Role::DescriptionList | Role::List | Role::ListBox | Role::ScrollView => {
+            "android.widget.ListView"
+        }
         Role::Dialog => "android.app.Dialog",
         Role::RootWebArea => "android.webkit.WebView",
         Role::MenuItem | Role::MenuItemCheckBox | Role::MenuItemRadio => "android.view.MenuItem",
@@ -141,6 +146,7 @@ pub(crate) struct NodeQuery<'a> {
 
 #[derive(Clone, Debug)]
 struct IndexedNode {
+    #[cfg_attr(not(test), allow(dead_code))]
     id: NodeId,
     class_name: &'static str,
     bounds_px: Option<[i32; 4]>,
@@ -188,6 +194,7 @@ impl AndroidTreeIndex {
     }
 
     /// Direct per-node classification lookup (primarily for host-side unit tests).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn props_for_node(&mut self, id: NodeId) -> AndroidNodeProps {
         self.ensure_indexed();
         self.props_by_id.get(&id.0).copied().unwrap_or_default()
@@ -301,15 +308,17 @@ impl AndroidTreeIndex {
         }
 
         let filtered_children = self.filtered_children(&node);
-        let focusable = (node.supports_action(Action::Focus) || (is_focused && !is_root)) && role != Role::ScrollView;
+        let focusable =
+            (node.supports_action(Action::Focus) || (is_focused && !is_root)) && role != Role::ScrollView;
         let clickable = node.supports_action(Action::Click);
-        let range_control = node.supports_action(Action::Increment) || node.supports_action(Action::Decrement);
+        let range_control =
+            node.supports_action(Action::Increment) || node.supports_action(Action::Decrement);
         let actionable = focusable || clickable || range_control || is_text_input(role);
 
         let content_description = self.android_content_description(&node);
         let text = self.android_text(&node);
-        let has_own_spoken =
-            content_description.as_deref().is_some_and(non_blank) || text.as_deref().is_some_and(non_blank);
+        let has_own_spoken = content_description.as_deref().is_some_and(non_blank)
+            || text.as_deref().is_some_and(non_blank);
 
         let props = if is_root || role == Role::Window {
             AndroidNodeProps::default()
@@ -332,12 +341,21 @@ impl AndroidTreeIndex {
             } else {
                 false
             };
-            AndroidNodeProps { screen_reader_focusable: srf, heading: role == Role::Heading }
+            AndroidNodeProps {
+                screen_reader_focusable: srf,
+                heading: role == Role::Heading,
+            }
         } else if role == Role::Label {
-            AndroidNodeProps { screen_reader_focusable: !in_group && !actionable && has_own_spoken, heading: false }
+            AndroidNodeProps {
+                screen_reader_focusable: !in_group && !actionable && has_own_spoken,
+                heading: false,
+            }
         } else if role == Role::Image {
             AndroidNodeProps {
-                screen_reader_focusable: !in_group && !actionable && filtered_children.is_empty() && has_own_spoken,
+                screen_reader_focusable: !in_group
+                    && !actionable
+                    && filtered_children.is_empty()
+                    && has_own_spoken,
                 heading: false,
             }
         } else {
@@ -405,9 +423,11 @@ impl AndroidTreeIndex {
         let role = node.role();
         let is_focused = self.focus == Some(id);
         let is_root = self.root == Some(id);
-        let focusable = (node.supports_action(Action::Focus) || (is_focused && !is_root)) && role != Role::ScrollView;
+        let focusable =
+            (node.supports_action(Action::Focus) || (is_focused && !is_root)) && role != Role::ScrollView;
         let clickable = node.supports_action(Action::Click);
-        let range = node.supports_action(Action::Increment) || node.supports_action(Action::Decrement);
+        let range =
+            node.supports_action(Action::Increment) || node.supports_action(Action::Decrement);
         focusable || clickable || range || is_text_input(role)
     }
 
@@ -434,7 +454,9 @@ impl AndroidTreeIndex {
             }
             if role == Role::Image {
                 let grand = self.filtered_children(child);
-                if grand.is_empty() && self.android_content_description(child).as_deref().is_some_and(non_blank) {
+                if grand.is_empty()
+                    && self.android_content_description(child).as_deref().is_some_and(non_blank)
+                {
                     return true;
                 }
                 continue;
@@ -507,7 +529,11 @@ impl AndroidTreeIndex {
             let Some(other) = self.nodes.get(&ref_id.0) else {
                 continue;
             };
-            let piece = if other.role() == Role::Label { other.value() } else { other.label() };
+            let piece = if other.role() == Role::Label {
+                other.value()
+            } else {
+                other.label()
+            };
             if let Some(p) = piece {
                 if !out.is_empty() {
                     out.push(' ');

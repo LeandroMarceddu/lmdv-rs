@@ -1,12 +1,10 @@
-use super::clear_corners;
+use super::{NextCpuFrame, clear_corners, next_cpu_frame};
 
 const W: u32 = 64;
 const H: u32 = 48;
 const STRIDE: usize = W as usize * 4 + 16;
 
-fn frame() -> Vec<u8> {
-    vec![200; STRIDE * H as usize]
-}
+fn frame() -> Vec<u8> { vec![200; STRIDE * H as usize] }
 
 fn pixel(bytes: &[u8], x: u32, y: u32) -> [u8; 4] {
     let at = y as usize * STRIDE + x as usize * 4;
@@ -30,9 +28,7 @@ fn outside_the_arcs_composites_nothing_and_inside_keeps_its_pixels() {
     assert_eq!(pixel(&bytes, 0, H - 1), [0; 4]);
     assert_eq!(pixel(&bytes, W - 1, H - 1), [0; 4]);
     // On the edges where the arcs meet them, and everywhere inside, nothing changes.
-    for (x, y) in
-        [(12, H - 1), (0, H - 13), (W - 13, H - 1), (W - 1, H - 13), (6, H - 6), (W / 2, H - 1), (0, 0), (W - 1, 0)]
-    {
+    for (x, y) in [(12, H - 1), (0, H - 13), (W - 13, H - 1), (W - 1, H - 13), (6, H - 6), (W / 2, H - 1), (0, 0), (W - 1, 0)] {
         assert_eq!(pixel(&bytes, x, y), [200; 4], "({x}, {y})");
     }
     // The row padding past the frame's width is no pixel.
@@ -80,4 +76,16 @@ fn a_radius_between_pixels_clears_no_pixel_whose_centre_is_past_the_arcs_centre(
     assert_eq!(pixel(&bytes, 0, H - 1), [0; 4]);
     assert_eq!(pixel(&bytes, 8, H - 1), [200; 4]);
     assert_eq!(pixel(&bytes, 0, H - 9), [200; 4]);
+}
+
+#[test]
+fn next_cpu_frame_requests_redraw_when_paced_and_not_idle() {
+    assert_eq!(next_cpu_frame(true, true), NextCpuFrame::Idle);
+    assert_eq!(next_cpu_frame(true, false), NextCpuFrame::Idle);
+    assert_eq!(
+        next_cpu_frame(false, true),
+        NextCpuFrame::RequestRedraw,
+        "Wayland CPU-first frame must request_redraw when not idle so frame callback delivers the follow-up redraw"
+    );
+    assert_eq!(next_cpu_frame(false, false), NextCpuFrame::Backoff);
 }

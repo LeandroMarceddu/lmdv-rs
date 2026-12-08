@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use parley::{Layout, PositionedLayoutItem};
 
-use super::hash;
 use crate::{Entry, Face, Ink, TextSystem};
+use super::hash;
 use rune_core::tok::TextStyle;
 
 /// A string that several text cells each show one grapheme of (see `El::advance_in`), hashed
@@ -70,10 +70,9 @@ impl RunLayout {
                 let face = faces.len() as u16 - 1;
                 // Glyphs belong to the cluster they were shaped in (by count, not by x), so a
                 // zero-advance mark stays with its base.
-                let mut owners = glyph_run
-                    .run()
-                    .visual_clusters()
-                    .flat_map(|cl| std::iter::repeat_n(cl.text_range().start as u32, cl.glyphs().count()));
+                let mut owners = glyph_run.run().visual_clusters().flat_map(|cl| {
+                    std::iter::repeat_n(cl.text_range().start as u32, cl.glyphs().count())
+                });
                 let mut x = glyph_run.offset();
                 for cl in glyph_run.run().visual_clusters() {
                     let gi = grapheme_of(cl.text_range().start as u32);

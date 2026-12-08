@@ -71,9 +71,11 @@ impl PropClass {
             return curve;
         }
         match self {
-            PropClass::Spatial | PropClass::Scale | PropClass::Rotation | PropClass::Shape | PropClass::Blur => {
-                Curve::Instant
-            }
+            PropClass::Spatial
+            | PropClass::Scale
+            | PropClass::Rotation
+            | PropClass::Shape
+            | PropClass::Blur => Curve::Instant,
             PropClass::Opacity | PropClass::Color | PropClass::Presence => match curve {
                 Curve::Tween { duration, .. } | Curve::Hermite { duration, .. } if duration < REDUCED_FADE_DURATION => {
                     Curve::Tween { duration, easing: Easing::EASE_IN_OUT }
@@ -81,6 +83,29 @@ impl PropClass {
                 _ => REDUCED_FADE,
             },
             PropClass::Gesture | PropClass::Other => curve,
+        }
+    }
+
+    /// Like [`Self::reduce`], except a positive-duration [`Curve::Tween`] on
+    /// [`PropClass::Opacity`] or [`PropClass::Presence`] keeps its own [`Easing`] when
+    /// [`Easing::is_monotonic_unit`] is `true`, while still capping duration at `REDUCED_FADE`
+    /// (0.18 s).
+    ///
+    /// Non-monotonic, overshooting, or stepped easings (such as [`Easing::OVERSHOOT`] and
+    /// [`Easing::Steps`]), non-tween curves, and all other property classes behave identically
+    /// to [`Self::reduce`] (spatial, scale, rotation, shape, and blur still snap to
+    /// [`Curve::Instant`]).
+    pub fn reduce_preserving_easing(self, curve: Curve) -> Curve {
+        if curve.is_instant() {
+            return Curve::Instant;
+        }
+        match (self, curve) {
+            (PropClass::Opacity | PropClass::Presence, Curve::Tween { duration, easing })
+                if easing.is_monotonic_unit() =>
+            {
+                Curve::Tween { duration: duration.min(REDUCED_FADE_DURATION), easing }
+            }
+            _ => self.reduce(curve),
         }
     }
 }

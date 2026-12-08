@@ -8,12 +8,23 @@ pub fn scene(records: &[[u8; 32]]) -> Scene {
         height: 64,
         clear: [0.025, 0.04, 0.06, 1.0],
         primitives: Vec::new(),
-        atlas: Atlas { width: 32, height: 32, data: (0..1024).map(|n| ((n * 73 + n / 32 * 19) % 256) as u8).collect() },
+        atlas: Atlas {
+            width: 32,
+            height: 32,
+            data: (0..1024)
+                .map(|n| ((n * 73 + n / 32 * 19) % 256) as u8)
+                .collect(),
+        },
     };
     for (index, b) in records.iter().take(32).enumerate() {
         let a = b[9] as f32 / 255.0;
         let color = |start: usize| {
-            [b[start] as f32 / 255.0 * a, b[start + 1] as f32 / 255.0 * a, b[start + 2] as f32 / 255.0 * a, a]
+            [
+                b[start] as f32 / 255.0 * a,
+                b[start + 1] as f32 / 255.0 * a,
+                b[start + 2] as f32 / 255.0 * a,
+                a,
+            ]
         };
         let kind = (b[0] % 5) as f32;
         let mut p = Primitive {
@@ -28,7 +39,12 @@ pub fn scene(records: &[[u8; 32]]) -> Scene {
             radii: std::array::from_fn(|n| b[20 + n] as f32 / 8.0),
             fill: color(6),
             border: color(10),
-            params: [b[13] as f32 / 32.0, kind, b[14] as f32 / 32.0, 0.7 + b[15] as f32 / 255.0],
+            params: [
+                b[13] as f32 / 32.0,
+                kind,
+                b[14] as f32 / 32.0,
+                0.7 + b[15] as f32 / 255.0,
+            ],
             uv: [0.0; 4],
             clip: NO_CLIP,
             fade: [0.0; 4],
@@ -37,7 +53,12 @@ pub fn scene(records: &[[u8; 32]]) -> Scene {
             clip_radii: None,
         };
         if b[16] & 1 != 0 {
-            p.clip = [b[17] as f32 / 8.0, b[18] as f32 / 8.0, 32.0 + b[19] as f32 / 8.0, 32.0 + b[24] as f32 / 8.0];
+            p.clip = [
+                b[17] as f32 / 8.0,
+                b[18] as f32 / 8.0,
+                32.0 + b[19] as f32 / 8.0,
+                32.0 + b[24] as f32 / 8.0,
+            ];
             p.fade = std::array::from_fn(|n| (b[25 + n] % 32) as f32 / 4.0);
         }
         match kind as u32 {
@@ -63,7 +84,14 @@ pub fn scene(records: &[[u8; 32]]) -> Scene {
                     p.rect[3] *= scale;
                 }
             }
-            3 => p.uv = [b[30] as f32 / 32.0 - 4.0, b[31] as f32 / 32.0 - 4.0, 0.0, 0.0],
+            3 => {
+                p.uv = [
+                    b[30] as f32 / 32.0 - 4.0,
+                    b[31] as f32 / 32.0 - 4.0,
+                    0.0,
+                    0.0,
+                ]
+            }
             // Kinds 2 and 3 are the only other readers of bytes 29..32.
             4 => p.uv = color(29),
             _ => {}
@@ -115,9 +143,7 @@ pub fn dashed(seed: u64, count: usize) -> Scene {
             gap += 0.25;
         }
         p.uv = [dash, gap, (b(1) % 32) as f32 * 0.75 - 6.0, 0.0];
-        if b(0) % 3 == 0 {
-            p.border = p.fill;
-        }
+        if b(0) % 3 == 0 { p.border = p.fill; }
     }
     scene
 }

@@ -21,14 +21,11 @@ impl Renderer {
     /// Hands text's new outline records to the GPU, growing the texture first if they don't fit.
     pub(super) fn upload_outlines(&mut self, device: &wgpu::Device, staging: &Staging, atlas: &mut Atlas) {
         let store = &mut atlas.outlines;
+        let max_rows = self.max_texture_dim;
         let variant::Uber::Windfoil { outlines, .. } = &mut self.uber else { return };
-        let max_rows = device.limits().max_texture_dimension_2d;
         store.limit_rows(max_rows);
         // Rows past the device's limit start again next frame (`limit_rows`); none go up.
-        if store.rows() > max_rows {
-            store.take_dirty();
-            return;
-        }
+        if store.rows() > max_rows { store.take_dirty(); return; }
         if store.rows() > outlines.height() {
             *outlines = Self::outline_texture(device, store.rows().next_power_of_two().min(max_rows));
             store.invalidate();
@@ -43,8 +40,7 @@ impl Renderer {
     /// Every bind group again, for a new shader or outline texture.
     pub(super) fn rebind_all(&mut self, device: &wgpu::Device) {
         let outlines = self.uber.outlines();
-        self.bind_group =
-            Self::bind_group(device, &self.bind_layout, &self.globals, outlines, &self.atlas, &self.stand_in, None);
+        self.bind_group = Self::bind_group(device, &self.bind_layout, &self.globals, outlines, &self.atlas, &self.stand_in, None);
         for page in 0..self.atlas_pages.len() {
             let texture = &self.atlas_pages[page].0;
             let bind = Self::bind_group(device, &self.bind_layout, &self.globals, outlines, texture, texture, None);
@@ -53,21 +49,11 @@ impl Renderer {
         for page in 0..self.images.len() {
             let Some((texture, _)) = &self.images[page] else { continue };
             let bind = Self::bind_group(device, &self.bind_layout, &self.globals, outlines, &self.atlas, texture, None);
-            if let Some(slot) = &mut self.images[page] {
-                slot.1 = bind;
-            }
+            if let Some(slot) = &mut self.images[page] { slot.1 = bind; }
         }
         self.rebind_layers(device);
         if let variant::Uber::Windfoil { outlines, fill, .. } = &mut self.uber {
-            fill.rebind(
-                device,
-                fill::FillBindings {
-                    layout: &self.bind_layout,
-                    globals: &self.globals,
-                    outlines,
-                    stand_in: &self.stand_in,
-                },
-            );
+            fill.rebind(device, fill::FillBindings { layout: &self.bind_layout, globals: &self.globals, outlines, stand_in: &self.stand_in });
         }
     }
 }

@@ -1,19 +1,11 @@
 //! Overlay pointer sampling, hit testing, and native mouse monitors.
 
-use super::{
-    Panel,
-    cursor::set_ns_cursor,
-    geometry::{contains_pointer, screen_id},
-    hold::{self, Effect, Event, Hold, Point},
-};
-use crate::{OverlayInput, OverlaySupport};
+use std::{cell::{Cell, RefCell}, time::{Duration, Instant}};
 use objc2::{ClassType, MainThreadMarker, msg_send, rc::Retained};
 use objc2_app_kit::{NSEvent, NSPanel, NSScreen, NSWindow};
 use objc2_foundation::{NSObject, NSPoint};
-use std::{
-    cell::{Cell, RefCell},
-    time::{Duration, Instant},
-};
+use crate::{OverlayInput, OverlaySupport};
+use super::{Panel, cursor::set_ns_cursor, geometry::{contains_pointer, screen_id}, hold::{self, Effect, Event, Hold, Point}};
 
 #[derive(Default)]
 pub(crate) struct PointerState {
@@ -44,27 +36,18 @@ impl PointerState {
     #[allow(unsafe_code)]
     fn trace(&self, panel: &NSPanel, source: &str, event: Option<&NSEvent>) {
         static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        if !*ENABLED.get_or_init(|| std::env::var_os("RUNE_OVERLAY_TRACE_INPUT").is_some()) {
-            return;
-        }
+        if !*ENABLED.get_or_init(|| std::env::var_os("RUNE_OVERLAY_TRACE_INPUT").is_some()) { return; }
         let cursor = NSEvent::mouseLocation();
         let frame = panel.frame();
         let local = (cursor.x - frame.origin.x, frame.origin.y + frame.size.height - cursor.y);
         // SAFETY: `event` is a live `NSEvent` on the main thread; `type` returns `NSEventType` (`usize`).
         let kind: usize = event.map_or(0, |event| unsafe { msg_send![event, type] });
         // SAFETY: `event` is a live `NSEvent` on the main thread; `locationInWindow` returns `NSPoint`.
-        let event_point: NSPoint =
-            event.map_or(NSPoint::new(0.0, 0.0), |event| unsafe { msg_send![event, locationInWindow] });
+        let event_point: NSPoint = event.map_or(NSPoint::new(0.0, 0.0), |event| unsafe { msg_send![event, locationInWindow] });
         // SAFETY: class property read on `NSEvent` on the main thread; returns a bitmask (`usize`).
         let buttons: usize = unsafe { msg_send![NSEvent::class(), pressedMouseButtons] };
-        eprintln!(
-            "overlay-input source={source} window={} kind={kind} event={event_point:?} cursor={cursor:?} local={local:?} frame={frame:?} input={:?} buttons={buttons} captured={} ignore={} regions={:?}",
-            panel.windowNumber(),
-            self.input.get(),
-            self.captured(),
-            panel.ignoresMouseEvents(),
-            self.regions.borrow()
-        );
+        eprintln!("overlay-input source={source} window={} kind={kind} event={event_point:?} cursor={cursor:?} local={local:?} frame={frame:?} input={:?} buttons={buttons} captured={} ignore={} regions={:?}",
+            panel.windowNumber(), self.input.get(), self.captured(), panel.ignoresMouseEvents(), self.regions.borrow());
     }
     /// Carries a transition out; the point of a click winit dispatched.
     fn step(&self, event: Event) -> Option<Point> {
@@ -73,18 +56,12 @@ impl PointerState {
             match effect {
                 Effect::Deliver(at) => delivered = Some(at),
                 // The first is the press the runtime holds; later ones have nothing left to end.
-                Effect::ReleaseLost(at) => {
-                    if self.recovered_release.get().is_none() {
-                        self.recovered_release.set(Some(at));
-                    }
-                }
+                Effect::ReleaseLost(at) => if self.recovered_release.get().is_none() { self.recovered_release.set(Some(at)); },
             }
         }
         delivered
     }
-    pub(crate) fn captured(&self) -> bool {
-        self.hold.borrow().captured()
-    }
+    pub(crate) fn captured(&self) -> bool { self.hold.borrow().captured() }
     /// When the loop must sample next. Covered, the recurring `poll` rests; a lost release's
     /// one-shot deadline doesn't, or nothing would end its press.
     pub(crate) fn deadline(&self, poll: Option<Instant>, occluded: bool) -> Option<Instant> {
@@ -97,18 +74,14 @@ impl PointerState {
             _ => false,
         }
     }
-    pub(crate) fn hit(&self, x: f32, y: f32) -> bool {
-        self.captured() || self.over(x, y)
-    }
+    pub(crate) fn hit(&self, x: f32, y: f32) -> bool { self.captured() || self.over(x, y) }
     pub(crate) fn record_click(&self, down: bool, x: f32, y: f32) {
         self.step(Event::Seen { down, at: (x, y), over: self.over(x, y) });
     }
     /// winit dispatched a press or release: a lost release to land before it, and its point.
     pub(crate) fn take_edge(&self, down: bool) -> (Option<Point>, Option<Point>) {
         let point = self.step(Event::Dispatched { down });
-        if down {
-            self.matched.set(point.is_some() && !self.hold.borrow().queued());
-        }
+        if down { self.matched.set(point.is_some() && !self.hold.borrow().queued()); }
         (self.recovered_release.take(), point)
     }
     /// A lost release to land before a position winit or a sample is about to report.
@@ -124,27 +97,19 @@ impl PointerState {
     pub(crate) fn read(&self, buttons: usize, now: Instant, at: Point, inside: bool, display_changed: bool) -> bool {
         self.observe_release(buttons, now, at);
         let was_inside = self.inside.replace(inside);
-        if !(inside || was_inside || self.captured() || display_changed) || self.last.replace(Some(at)) == Some(at) {
-            return false;
-        }
+        if !(inside || was_inside || self.captured() || display_changed) || self.last.replace(Some(at)) == Some(at) { return false; }
         self.pending.set(Some(at));
         true
     }
-    pub(crate) fn released(&self) {
-        self.step(Event::Released);
-    }
+    pub(crate) fn released(&self) { self.step(Event::Released); }
     /// Whether the button is known to be up for the press the runtime holds. Not for a press the
     /// hold didn't match: a stale Up ahead of it in the queue belongs to an earlier press.
-    pub(crate) fn button_up(&self) -> bool {
-        self.matched.get() && self.hold.borrow().button_up()
-    }
+    pub(crate) fn button_up(&self) -> bool { self.matched.get() && self.hold.borrow().button_up() }
     fn observe_release(&self, buttons: usize, now: Instant, at: (f32, f32)) {
         self.step(Event::Sampled { button_down: buttons & 1 != 0, now, at });
     }
     /// winit's view was out of the panel, so the clicks recorded meanwhile never reached it.
-    pub(crate) fn view_lost(&self) {
-        self.step(Event::ViewLost { last: self.last.get() });
-    }
+    pub(crate) fn view_lost(&self) { self.step(Event::ViewLost { last: self.last.get() }); }
     /// Sets the cursor again after a mouse event, which may have let another window's cursor
     /// rects replace it. The arrow once the pointer is off the hit area.
     fn reapply_cursor(&self, panel: &NSPanel) {
@@ -153,12 +118,8 @@ impl PointerState {
         let frame = panel.frame();
         let (x, y) = ((pointer.x - frame.origin.x) as f32, (frame.origin.y + frame.size.height - pointer.y) as f32);
         let inside = x >= 0.0 && y >= 0.0 && x < frame.size.width as f32 && y < frame.size.height as f32;
-        if inside && self.hit(x, y) {
-            set_ns_cursor(cursor);
-        } else {
-            self.cursor.set(None);
-            set_ns_cursor(crate::el::Cursor::Default);
-        }
+        if inside && self.hit(x, y) { set_ns_cursor(cursor); }
+        else { self.cursor.set(None); set_ns_cursor(crate::el::Cursor::Default); }
     }
     /// Whether a sample can tell the overlay anything: one passing every click through, holding
     /// no press, showing no cursor and following nothing never reads the pointer.
@@ -176,32 +137,24 @@ impl PointerState {
     /// Arms the poll when visible and needed; disarms it otherwise.
     pub(crate) fn sync_poll(&self, visible: bool, now: Instant) {
         if visible && self.needs_poll() {
-            if self.poll.get().is_none() {
-                self.poll.set(Some(now));
-            }
+            if self.poll.get().is_none() { self.poll.set(Some(now)); }
         } else {
             self.poll.set(None);
         }
     }
     /// Replaces the hit regions and updates the poll state; true if the regions changed.
     pub(crate) fn set_regions(&self, regions: &[[f32; 4]], visible: bool, now: Instant) -> bool {
-        if self.regions.borrow().as_slice() == regions {
-            return false;
-        }
+        if self.regions.borrow().as_slice() == regions { return false; }
         *self.regions.borrow_mut() = regions.to_vec();
         self.sync_poll(visible, now);
         true
     }
-    pub(crate) fn poll_due(&self, now: Instant) -> bool {
-        self.poll.get().is_some_and(|at| at <= now)
-    }
+    pub(crate) fn poll_due(&self, now: Instant) -> bool { self.poll.get().is_some_and(|at| at <= now) }
     /// Schedules the next poll tick if still needed, or disarms it.
     pub(crate) fn rearm_poll(&self, now: Instant) {
         self.poll.set(self.needs_poll().then(|| now + Duration::from_secs_f64(1.0 / 120.0)));
     }
-    pub(crate) fn poll_deadline(&self, occluded: bool) -> Option<Instant> {
-        self.deadline(self.poll.get(), occluded)
-    }
+    pub(crate) fn poll_deadline(&self, occluded: bool) -> Option<Instant> { self.deadline(self.poll.get(), occluded) }
     #[allow(unsafe_code)]
     pub(super) fn observe(&self, panel: &NSPanel, wake: Option<&crate::Waker>) {
         let pointer = NSEvent::mouseLocation();
@@ -210,37 +163,28 @@ impl PointerState {
         let frame = panel.frame();
         let (x, y) = ((pointer.x - frame.origin.x) as f32, (frame.origin.y + frame.size.height - pointer.y) as f32);
         let inside = x >= 0.0 && y >= 0.0 && x < frame.size.width as f32 && y < frame.size.height as f32;
-        let display_changed = self.follow.get()
-            && MainThreadMarker::new().is_some_and(|mtm| {
-                NSScreen::screens(mtm)
-                    .iter()
-                    .find(|s| contains_pointer(s, pointer))
-                    .is_some_and(|s| self.display.replace(Some(screen_id(&s))) != Some(screen_id(&s)))
-            });
+        let display_changed = self.follow.get() && MainThreadMarker::new().is_some_and(|mtm| {
+            NSScreen::screens(mtm).iter().find(|s| contains_pointer(s, pointer))
+                .is_some_and(|s| self.display.replace(Some(screen_id(&s))) != Some(screen_id(&s)))
+        });
         let moved = self.read(buttons, crate::time::now(), (x, y), inside, display_changed);
         let ignore = !self.hit(x, y);
         if panel.ignoresMouseEvents() != ignore {
             panel.setIgnoresMouseEvents(ignore);
             self.trace(panel, "flip", None);
         }
-        if moved && let Some(wake) = wake {
-            wake();
-        }
+        if moved && let Some(wake) = wake { wake(); }
     }
 }
 
-pub(super) struct MouseMonitors {
-    tokens: Vec<Retained<NSObject>>,
-}
+pub(super) struct MouseMonitors { tokens: Vec<Retained<NSObject>> }
 
 impl Drop for MouseMonitors {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
         for token in &self.tokens {
             // SAFETY: each token was returned by NSEvent and is removed exactly once on main.
-            unsafe {
-                let _: () = msg_send![NSEvent::class(), removeMonitor: &**token];
-            }
+            unsafe { let _: () = msg_send![NSEvent::class(), removeMonitor: &**token]; }
         }
     }
 }
@@ -248,29 +192,17 @@ impl Drop for MouseMonitors {
 impl Panel {
     pub fn global_pointer(&self) -> OverlaySupport {
         if (self.follow_pointer.get() || self.pointer.input.get() == OverlayInput::Regions)
-            && self.monitors.borrow().as_ref().is_none_or(|m| m.tokens.len() != 2)
-        {
-            OverlaySupport::Failed
-        } else {
-            OverlaySupport::Supported
-        }
+            && self.monitors.borrow().as_ref().is_none_or(|m| m.tokens.len() != 2) { OverlaySupport::Failed }
+        else { OverlaySupport::Supported }
     }
-    pub(crate) fn pointer_state(&self) -> std::rc::Rc<PointerState> {
-        self.pointer.clone()
-    }
-    pub fn pointer_captured(&self) -> bool {
-        self.pointer.captured()
-    }
+    pub(crate) fn pointer_state(&self) -> std::rc::Rc<PointerState> { self.pointer.clone() }
+    pub fn pointer_captured(&self) -> bool { self.pointer.captured() }
     pub fn pointer_released(&self) {
         self.pointer.released();
         self.refresh_monitors();
-        if self.presence.get().visible() {
-            self.pointer.observe(&self.panel, self.wake.as_ref());
-        }
+        if self.presence.get().visible() { self.pointer.observe(&self.panel, self.wake.as_ref()); }
     }
-    pub fn pointer_deadline(&self, occluded: bool) -> Option<Instant> {
-        self.pointer.poll_deadline(occluded)
-    }
+    pub fn pointer_deadline(&self, occluded: bool) -> Option<Instant> { self.pointer.poll_deadline(occluded) }
     /// Samples the pointer if its poll is due; true if it did.
     fn poll_pointer(&self, now: Instant) -> bool {
         if self.pointer.poll_due(now) {
@@ -286,17 +218,13 @@ impl Panel {
     pub fn observe_pointer(&self, now: Instant, poll: bool) {
         self.keep_view();
         let visible = self.presence.get().visible();
-        if visible && self.pointer.wanted() && !(poll && self.poll_pointer(now)) {
-            self.pointer.observe(&self.panel, None);
-        }
+        if visible && self.pointer.wanted() && !(poll && self.poll_pointer(now)) { self.pointer.observe(&self.panel, None); }
         self.pointer.sync_poll(visible, now);
     }
     pub fn set_input(&self, input: OverlayInput) {
         self.pointer.input.set(input);
         self.refresh_monitors();
-        if self.presence.get().visible() {
-            self.pointer.observe(&self.panel, self.wake.as_ref());
-        }
+        if self.presence.get().visible() { self.pointer.observe(&self.panel, self.wake.as_ref()); }
     }
     /// AppKit applies cursor rects (winit's cursor) only in the key window, and an overlay is
     /// rarely key. While the pointer is over its hit area (`Some`), set the cursor directly and
@@ -308,49 +236,30 @@ impl Panel {
             None if was.is_some() => set_ns_cursor(crate::el::Cursor::Default),
             None => {}
         }
-        if was.is_some() != cursor.is_some() {
-            self.refresh_monitors();
-        }
+        if was.is_some() != cursor.is_some() { self.refresh_monitors(); }
     }
-    pub fn set_follow_pointer(&self, follow: bool) {
-        self.follow_pointer.set(follow);
-        self.pointer.follow.set(follow);
-        self.refresh_monitors();
-    }
+    pub fn set_follow_pointer(&self, follow: bool) { self.follow_pointer.set(follow); self.pointer.follow.set(follow); self.refresh_monitors(); }
     pub(super) fn refresh_monitors(&self) {
-        if !self.presence.get().visible() {
-            return;
-        }
+        if !self.presence.get().visible() { return; }
         self.pointer.sync_poll(true, crate::time::now());
-        if self.needs_monitors() {
-            self.start_monitors();
-        } else {
-            self.monitors.borrow_mut().take();
-        }
+        if self.needs_monitors() { self.start_monitors(); }
+        else { self.monitors.borrow_mut().take(); }
     }
     pub fn set_regions(&self, regions: &[[f32; 4]]) {
         let visible = self.presence.get().visible();
-        if !self.pointer.set_regions(regions, visible, crate::time::now()) {
-            return;
-        }
+        if !self.pointer.set_regions(regions, visible, crate::time::now()) { return; }
         self.pointer.trace(&self.panel, "regions", None);
-        if visible {
-            self.pointer.observe(&self.panel, None);
-        }
+        if visible { self.pointer.observe(&self.panel, None); }
     }
 
     fn needs_monitors(&self) -> bool {
-        self.follow_pointer.get()
-            || self.pointer.input.get() == OverlayInput::Regions
-            || self.pointer.captured()
+        self.follow_pointer.get() || self.pointer.input.get() == OverlayInput::Regions || self.pointer.captured()
             || self.pointer.cursor.get().is_some()
     }
 
     #[allow(unsafe_code)]
     fn start_monitors(&self) {
-        if self.monitors.borrow().is_some() || !self.needs_monitors() {
-            return;
-        }
+        if self.monitors.borrow().is_some() || !self.needs_monitors() { return; }
         // Monitors wake the loop; position/button state is sampled there. A local down
         // owns its drag until winit has delivered Up, including outside the hit region.
         let movement = (1usize << 5) | (1 << 6) | (1 << 7) | (1 << 27);
@@ -360,9 +269,7 @@ impl Panel {
             // SAFETY: AppKit passes a valid `NSEvent` pointer (or null) for the monitor callback on the main thread.
             pointer.trace(&panel, "global", unsafe { event.as_ref() });
             pointer.reapply_cursor(&panel);
-            if let Some(wake) = &wake {
-                wake();
-            }
+            if let Some(wake) = &wake { wake(); }
         });
         let (pointer, panel, wake) = (self.pointer.clone(), self.panel.clone(), self.wake.clone());
         let local = block2::RcBlock::new(move |event: *mut NSEvent| -> *mut NSEvent {
@@ -380,20 +287,16 @@ impl Panel {
                     pointer.record_click(kind == 1, x, y);
                 }
             }
-            if let Some(wake) = &wake {
-                wake();
-            }
+            if let Some(wake) = &wake { wake(); }
             event
         });
         let mut tokens = Vec::new();
         // SAFETY: main-thread AppKit calls; `global` and `local` are valid `RcBlock`s copied by AppKit,
         // and the returned monitor tokens are removed in `MouseMonitors::drop`.
         unsafe {
-            let token: Option<Retained<NSObject>> =
-                msg_send![NSEvent::class(), addGlobalMonitorForEventsMatchingMask: mask, handler: &*global];
+            let token: Option<Retained<NSObject>> = msg_send![NSEvent::class(), addGlobalMonitorForEventsMatchingMask: mask, handler: &*global];
             tokens.extend(token);
-            let token: Option<Retained<NSObject>> =
-                msg_send![NSEvent::class(), addLocalMonitorForEventsMatchingMask: mask, handler: &*local];
+            let token: Option<Retained<NSObject>> = msg_send![NSEvent::class(), addLocalMonitorForEventsMatchingMask: mask, handler: &*local];
             tokens.extend(token);
         }
         *self.monitors.borrow_mut() = Some(MouseMonitors { tokens });

@@ -18,7 +18,7 @@ fn keyed_churn_prunes_dictionaries_and_never_reuses_retired_ids() {
             .size(100.0, 100.0)
             .child(crate::el().key("pinned").size(20.0, 20.0))
             .child(crate::el().key(format!("row-{n}")).size(20.0, 20.0));
-        if (n / 20) % 2 == 0 {
+        if (n / 20).is_multiple_of(2) {
             root = root.child(crate::el().key("toggle").size(20.0, 20.0));
         }
         root
@@ -98,9 +98,7 @@ fn keyed_churn_prunes_dictionaries_and_never_reuses_retired_ids() {
 fn trace_records_refresh_rate_changes_for_present_summary() {
     struct Presents(std::sync::Mutex<Vec<crate::frame::present_time::Presented>>);
     impl crate::frame::present_time::Source for Presents {
-        fn take(&self, out: &mut Vec<crate::frame::present_time::Presented>) {
-            out.append(&mut self.0.lock().unwrap());
-        }
+        fn take(&self, out: &mut Vec<crate::frame::present_time::Presented>) { out.append(&mut self.0.lock().unwrap()); }
     }
     let view = |_: &bool, _: &mut Cx<bool>| crate::el().key("box").size(20.0, 20.0);
     let mut rt = Runtime::new(false, view, (100.0, 100.0), Env { scale: 1.0, system_dark: true });
@@ -132,10 +130,7 @@ fn trace_records_refresh_rate_changes_for_present_summary() {
     assert!(frames[3].get("hz").is_none(), "steady rate is omitted: {}", frames[3]);
     let summary = crate::frame::present_time::Summary::of_trace(&text).unwrap();
     assert_eq!((summary.hz, summary.frames, summary.presented, summary.missed), (120.0, 4, 4, 1));
-    assert!(
-        summary.to_string().contains("at 120 Hz") && summary.to_string().contains("1 missed (>12.50 ms)"),
-        "{summary}"
-    );
+    assert!(summary.to_string().contains("at 120 Hz") && summary.to_string().contains("1 missed (>12.50 ms)"), "{summary}");
 }
 
 #[test]
@@ -173,13 +168,15 @@ fn element_info_and_tree_report_resolved_text_style_and_fallbacks() {
             .lh(22.5)
             .tracking(0.45)
             .italic();
-        let named_miss = crate::TextStyle::new(16.0, 400.0).family(crate::Family::Named("MissingFontOnly"));
-        let empty_hit = crate::TextStyle::new(14.0, 500.0).family(crate::Family::Named("MissingFont, IBM Plex Mono"));
-        let empty_miss = crate::TextStyle::new(12.0, 400.0).family(crate::Family::Named("MissingFontOnly"));
+        let named_miss = crate::TextStyle::new(16.0, 400.0)
+            .family(crate::Family::Named("MissingFontOnly"));
+        let empty_hit = crate::TextStyle::new(14.0, 500.0)
+            .family(crate::Family::Named("MissingFont, IBM Plex Mono"));
+        let empty_miss = crate::TextStyle::new(12.0, 400.0)
+            .family(crate::Family::Named("MissingFontOnly"));
         let rich_style = crate::TextStyle::new(13.0, 500.0).mono().tracking(-0.25);
         let input_style = crate::TextStyle::new(14.0, 400.0).family(crate::Family::Named("MissingFont, IBM Plex Mono"));
-        let secret_style =
-            crate::TextStyle::new(13.0, 400.0).family(crate::Family::Named("MissingFont, IBM Plex Mono"));
+        let secret_style = crate::TextStyle::new(13.0, 400.0).family(crate::Family::Named("MissingFont, IBM Plex Mono"));
         crate::col().key("root").size(400.0, 400.0).children([
             crate::el().key("plain-box").size(30.0, 20.0).radius(6.0),
             crate::text("Hit").key("named-hit").font(named_hit),
@@ -199,9 +196,7 @@ fn element_info_and_tree_report_resolved_text_style_and_fallbacks() {
     let tree = tree_json(&rt, 0.0);
     let tree_els = tree["elements"].as_array().unwrap();
     let el = |key: &str| els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing {key}"));
-    let json_el = |key: &str| {
-        tree_els.iter().find(|e| e["key"].as_str() == Some(key)).unwrap_or_else(|| panic!("missing json {key}"))
-    };
+    let json_el = |key: &str| tree_els.iter().find(|e| e["key"].as_str() == Some(key)).unwrap_or_else(|| panic!("missing json {key}"));
 
     // Non-text element has text_style: None and omits textStyle in --tree.
     assert_eq!(el("plain-box").text_style, None);
@@ -278,13 +273,14 @@ fn element_info_and_tree_report_resolved_text_style_and_fallbacks() {
 #[test]
 fn trace_records_matched_handover_with_ids_and_rects() {
     fn view(open: &bool, _: &mut Cx<bool>) -> El {
-        let card = |w: f32, h: f32| crate::el().key("card").matched("card").size(w, h).fill(crate::Color::WHITE);
+        let card = |w: f32, h: f32| {
+            crate::el().key("card").matched("card").size(w, h).fill(crate::Color::WHITE)
+        };
         let mut root = crate::el().key("root").size(400.0, 300.0);
         if *open {
             root = root.child(card(160.0, 80.0).absolute(120.0, 20.0));
         } else {
-            root =
-                root.child(crate::el().key("board").size(400.0, 300.0).child(card(100.0, 50.0).absolute(40.0, 40.0)));
+            root = root.child(crate::el().key("board").size(400.0, 300.0).child(card(100.0, 50.0).absolute(40.0, 40.0)));
         }
         root
     }
@@ -325,25 +321,24 @@ fn trace_records_matched_handover_with_ids_and_rects() {
 
 #[test]
 fn tree_json_emits_material_fallback_only_when_exceeding_cap() {
-    let view =
-        |_: &(), _: &mut Cx<()>| {
-            crate::el()
-                .key("root")
-                .size(240.0, 120.0)
-                .children((0..crate::MAX_NATIVE_MATERIALS + 1).map(|k| {
-                    crate::el().key(format!("mat-{k}")).absolute(k as f32 * 30.0, 0.0).size(24.0, 24.0).system_material(
-                        if k == 0 { crate::SystemMaterial::Sidebar } else { crate::SystemMaterial::Glass },
-                    )
-                }))
-                .child(
-                    crate::el()
-                        .key("mat-dim")
-                        .absolute(180.0, 0.0)
-                        .size(24.0, 24.0)
-                        .dim(0.0)
-                        .system_material(crate::SystemMaterial::Popover),
-                )
-        };
+    let view = |_: &(), _: &mut Cx<()>| {
+        crate::el().key("root").size(240.0, 120.0)
+            .children((0..crate::MAX_NATIVE_MATERIALS + 1).map(|k| {
+                crate::el()
+                    .key(format!("mat-{k}"))
+                    .absolute(k as f32 * 30.0, 0.0)
+                    .size(24.0, 24.0)
+                    .system_material(if k == 0 { crate::SystemMaterial::Sidebar } else { crate::SystemMaterial::Glass })
+            }))
+            .child(
+                crate::el()
+                    .key("mat-dim")
+                    .absolute(180.0, 0.0)
+                    .size(24.0, 24.0)
+                    .dim(0.0)
+                    .system_material(crate::SystemMaterial::Popover),
+            )
+    };
     let mut rt = Runtime::new((), view, (240.0, 120.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let tree = tree_json(&rt, 0.0);
@@ -369,9 +364,7 @@ fn tree_json_emits_material_fallback_only_when_exceeding_cap() {
 fn tree_json_emits_description_and_border_color_when_present() {
     const ACCENT: crate::Color = crate::Color { r: 0.2, g: 0.4, b: 0.8, a: 1.0 };
     let view = |_: &(), _: &mut Cx<()>| {
-        crate::col()
-            .key("root")
-            .size(240.0, 120.0)
+        crate::col().key("root").size(240.0, 120.0)
             .child(crate::el().key("plain").size(40.0, 20.0))
             .child(crate::el().key("described").size(40.0, 20.0).description("2 running").help("Tooltip"))
             .child(crate::el().key("empty-desc").size(40.0, 20.0).description(""))
@@ -394,15 +387,10 @@ fn tree_json_emits_description_and_border_color_when_present() {
 #[test]
 fn tree_json_emits_layer_opacity_matching_element_info() {
     let view = |_: &(), _: &mut Cx<()>| {
-        crate::col()
-            .key("root")
-            .size(240.0, 160.0)
+        crate::col().key("root").size(240.0, 160.0)
             .child(crate::el().key("plain").size(40.0, 20.0))
             .child(
-                crate::col()
-                    .key("box")
-                    .size(100.0, 40.0)
-                    .layer_opacity(0.65)
+                crate::col().key("box").size(100.0, 40.0).layer_opacity(0.65)
                     .child(crate::text("Hi").key("label"))
                     .child(crate::el().key("nested").size(40.0, 20.0).layer_opacity(0.5)),
             )
@@ -446,22 +434,18 @@ fn tree_json_emits_backdrop_blur_stuck_and_shadows_matching_presented_state() {
         inset: true,
     };
     let view = |_: &(), _: &mut Cx<()>| {
-        let bar = crate::row()
-            .key("bar")
-            .w_full()
-            .h(54.0)
-            .fill(crate::Color::WHITE)
+        let bar = crate::row().key("bar").w_full().h(54.0).fill(crate::Color::WHITE)
             .backdrop_blur(24.0)
             .sticky_top(0.0)
             .stuck_shadow(DROP);
-        crate::col().key("scroll").size(300.0, 200.0).scroll(crate::ScrollSpec::default()).child(
-            crate::col()
-                .w_full()
-                .child(bar)
-                .child(crate::el().key("plain").w_full().h(40.0))
-                .child(crate::el().key("ringed").w_full().h(40.0).box_shadow(RING))
-                .child(crate::el().key("body").w_full().h(800.0)),
-        )
+        crate::col().key("scroll").size(300.0, 200.0).scroll(crate::ScrollSpec::default())
+            .child(
+                crate::col().w_full()
+                    .child(bar)
+                    .child(crate::el().key("plain").w_full().h(40.0))
+                    .child(crate::el().key("ringed").w_full().h(40.0).box_shadow(RING))
+                    .child(crate::el().key("body").w_full().h(800.0)),
+            )
     };
     let mut rt = Runtime::new((), view, (300.0, 200.0), Env::new(false, 1.0));
     rt.frame(0.0);
@@ -485,12 +469,9 @@ fn tree_json_emits_backdrop_blur_stuck_and_shadows_matching_presented_state() {
     assert!(bar_rest.get("shadows").is_none());
 
     let ringed = find_in(&tree, "ringed");
-    assert_eq!(
-        ringed["shadows"],
-        serde_json::json!([{
-            "x": 0.0, "y": 1.0, "blur": 0.0, "spread": 0.5, "color": RING.color.hex(), "inset": true,
-        }])
-    );
+    assert_eq!(ringed["shadows"], serde_json::json!([{
+        "x": 0.0, "y": 1.0, "blur": 0.0, "spread": 0.5, "color": RING.color.hex(), "inset": true,
+    }]));
 
     // Halfway through the 8pt sticky shadow ramp: stuck is 4 and shadow alpha is halved.
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 4.0));
@@ -499,30 +480,22 @@ fn tree_json_emits_backdrop_blur_stuck_and_shadows_matching_presented_state() {
     let bar_half = find_in(&tree_half, "bar");
     assert_eq!(bar_half["stuck"], serde_json::json!(4.0));
     assert_eq!(bar_half["backdropBlur"], serde_json::json!(24.0));
-    assert_eq!(
-        bar_half["shadows"],
-        serde_json::json!([{
-            "x": 0.0, "y": 4.0, "blur": 12.0, "spread": 0.0,
-            "color": DROP.color.alpha(DROP.color.a * 0.5).hex(), "inset": false,
-        }])
-    );
+    assert_eq!(bar_half["shadows"], serde_json::json!([{
+        "x": 0.0, "y": 4.0, "blur": 12.0, "spread": 0.0,
+        "color": DROP.color.alpha(DROP.color.a * 0.5).hex(), "inset": false,
+    }]));
 
     // Fully stuck at 60pt: stuck is 60 and shadow is at full alpha.
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 60.0));
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     let tree_full = tree_json(&rt, 0.05);
     let bar_full = find_in(&tree_full, "bar");
     assert_eq!(bar_full["stuck"], serde_json::json!(60.0));
     assert_eq!(bar_full["backdropBlur"], serde_json::json!(24.0));
-    assert_eq!(
-        bar_full["shadows"],
-        serde_json::json!([{
-            "x": 0.0, "y": 4.0, "blur": 12.0, "spread": 0.0,
-            "color": DROP.color.hex(), "inset": false,
-        }])
-    );
+    assert_eq!(bar_full["shadows"], serde_json::json!([{
+        "x": 0.0, "y": 4.0, "blur": 12.0, "spread": 0.0,
+        "color": DROP.color.hex(), "inset": false,
+    }]));
 
     // Under Reduce Transparency, backdropBlur reports 0.0 while stuck and shadows stay intact.
     rt.set_system_reduced_transparency(true);
@@ -572,6 +545,7 @@ fn tree_json_reports_the_pointer_and_the_cursor_on_the_element_it_is_read_from()
 #[cfg(not(target_arch = "wasm32"))]
 struct GatedSink {
     gate: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+    #[allow(clippy::type_complexity)]
     written: std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, Vec<u8>)>>>,
 }
 
@@ -624,10 +598,7 @@ fn trace_lines_are_written_by_another_thread_and_a_stalled_disk_holds_no_frame()
     let text: Vec<u8> = written.iter().flat_map(|(_, bytes)| bytes.clone()).collect();
     assert_eq!(String::from_utf8(text).unwrap(), "{\"t\":0,\"n\":1}\n{\"t\":1,\"n\":2}\n{\"t\":2,\"n\":3}\n");
     assert_eq!(written.len(), 3, "one write a line, whole lines");
-    assert!(
-        written.iter().all(|(thread, _)| *thread != frames_thread && *thread != std::thread::current().id()),
-        "the sink is written by the writer's own thread"
-    );
+    assert!(written.iter().all(|(thread, _)| *thread != frames_thread && *thread != std::thread::current().id()), "the sink is written by the writer's own thread");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -642,11 +613,7 @@ fn trace_file_holds_every_line_after_a_flush_and_after_the_drop() {
     writeln!(out, "second").unwrap();
     write!(out, "an unfinished line").unwrap();
     drop(out);
-    assert_eq!(
-        std::fs::read_to_string(&tmp.0).unwrap(),
-        "first\nsecond\nan unfinished line",
-        "the drop writes what is left and waits for it"
-    );
+    assert_eq!(std::fs::read_to_string(&tmp.0).unwrap(), "first\nsecond\nan unfinished line", "the drop writes what is left and waits for it");
 }
 
 #[test]
@@ -665,4 +632,162 @@ fn settled_trace_file_holds_every_frame_while_the_trace_is_still_open() {
     assert_eq!(text.lines().count(), 41, "the header and all forty frames, before the trace is dropped");
     assert!(text.ends_with('\n'), "whole lines");
     drop(trace);
+}
+
+#[test]
+fn tree_json_emits_text_size_truncation_and_clips_matching_element_info() {
+    struct State {
+        show_wipe: bool,
+        plain_edit: crate::TextEdit,
+        secret_edit: crate::TextEdit,
+    }
+    let view = |s: &State, _: &mut Cx<State>| {
+        let style = crate::TextStyle::new(13.0, 400.0);
+        let mut root = crate::col().key("root").size(320.0, 320.0).gap(4.0)
+            .child(crate::el().key("plain").size(40.0, 20.0))
+            .child(crate::text("Plain label").key("untruncated").font(style))
+            .child(crate::text("A synthetic long label that must truncate").key("cut").w(24.0).font(style).truncate())
+            .child(crate::text("Short").key("trunc-fit").w(200.0).font(style).truncate())
+            .child(crate::text("A synthetic long label that must fade").key("fade-cut").w(24.0).font(style).truncate_fade())
+            .child(crate::text("Short").key("fade-fit").w(200.0).font(style).truncate_fade())
+            .child(crate::col().w(60.0).child(crate::text("One two three four five six seven eight").key("clamped-cut").font(style).wrap().max_lines(2)))
+            .child(crate::col().w(200.0).child(crate::text("Short line").key("clamped-fit").font(style).wrap().max_lines(2)))
+            .child(crate::text_input(&s.plain_edit, style).key("plain-input").size(120.0, 24.0))
+            .child(crate::text("top-secret-value-long").key("secure-text").w(24.0).font(style).secure().truncate())
+            .child(crate::text_input(&s.secret_edit, style).key("secure-input").size(40.0, 24.0))
+            .child(crate::el().key("soft").size(24.0, 24.0).clip_soft(2.0).child(crate::el().size(40.0, 40.0)))
+            .child(crate::el().key("rounded").size(24.0, 24.0).clip_rounded(4.0).child(crate::el().size(40.0, 40.0)))
+            .child(crate::el().key("corners").size(24.0, 24.0).clip_corners([4.0, 2.0, 4.0, 2.0]).child(crate::el().size(40.0, 40.0)))
+            .child(crate::el().key("fade").size(24.0, 24.0).clip_fade(2.0, 0.0, 2.0, 0.0).child(crate::el().size(40.0, 40.0)))
+            .child(crate::el().key("scroll").size(40.0, 24.0).scroll(crate::ScrollSpec::default()));
+        if s.show_wipe {
+            root = root.child(
+                crate::el().key("wipe").absolute(200.0, 10.0).size(60.0, 30.0).transition(crate::Transition::reveal(crate::Edge::Top)),
+            );
+        }
+        root
+    };
+
+    for scale in [1.0f32, 2.0] {
+        let mut secret_edit = crate::TextEdit::new("super-secret-password");
+        secret_edit.set_secure(true);
+        let mut rt = Runtime::new(
+            State { show_wipe: false, plain_edit: crate::TextEdit::new("hello"), secret_edit },
+            view,
+            (320.0, 320.0),
+            Env::new(true, scale),
+        );
+        rt.frame(0.0);
+        rt.update(|s, tx| { s.show_wipe = true; tx.animated(); });
+        rt.frame(1.0 / 60.0);
+
+        let els = rt.elements();
+        let tree = tree_json(&rt, 1.0 / 60.0);
+        let tree_els = tree["elements"].as_array().unwrap();
+        let info = |key: &str| els.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing info {key}"));
+        let json_el = |key: &str| tree_els.iter().find(|e| e["key"].as_str() == Some(key)).unwrap_or_else(|| panic!("missing json {key}"));
+
+        // Plain element omits all four fields and keeps defaults untouched.
+        let plain = json_el("plain");
+        assert!(plain.get("textSize").is_none(), "scale={scale}: {plain}");
+        assert!(plain.get("truncate").is_none(), "scale={scale}: {plain}");
+        assert!(plain.get("textCut").is_none(), "scale={scale}: {plain}");
+        assert!(plain.get("clips").is_none(), "scale={scale}: {plain}");
+        assert_eq!(plain["opacity"], serde_json::json!(1.0));
+        assert_eq!(plain["layerOpacity"], serde_json::json!(1.0));
+        assert_eq!(plain["radius"], serde_json::json!(0.0));
+
+        // Untruncated text and plain text_input emit textSize matching ElementInfo, omit truncate/textCut/clips.
+        for key in ["untruncated", "plain-input"] {
+            let e = info(key);
+            let node = json_el(key);
+            let expected = e.text_size.expect("text_size").map(r2);
+            assert_eq!(node["textSize"], serde_json::json!(expected), "scale={scale} {key}: {node}");
+            assert!(node.get("truncate").is_none(), "scale={scale} {key}: {node}");
+            assert!(node.get("textCut").is_none(), "scale={scale} {key}: {node}");
+            assert!(node.get("clips").is_none(), "scale={scale} {key}: {node}");
+        }
+
+        // Truncated text that is cut emits textSize, truncate: true, and textCut: true.
+        for key in ["cut", "fade-cut", "clamped-cut"] {
+            let e = info(key);
+            let node = json_el(key);
+            assert!(e.truncate && e.text_cut);
+            let expected = e.text_size.expect("text_size").map(r2);
+            assert_eq!(node["textSize"], serde_json::json!(expected), "scale={scale} {key}: {node}");
+            assert_eq!(node["truncate"], serde_json::json!(true), "scale={scale} {key}: {node}");
+            assert_eq!(node["textCut"], serde_json::json!(true), "scale={scale} {key}: {node}");
+        }
+
+        // Truncated text that fits emits textSize and truncate: true, and omits textCut.
+        for key in ["trunc-fit", "fade-fit", "clamped-fit"] {
+            let e = info(key);
+            let node = json_el(key);
+            assert!(e.truncate && !e.text_cut);
+            let expected = e.text_size.expect("text_size").map(r2);
+            assert_eq!(node["textSize"], serde_json::json!(expected), "scale={scale} {key}: {node}");
+            assert_eq!(node["truncate"], serde_json::json!(true), "scale={scale} {key}: {node}");
+            assert!(node.get("textCut").is_none(), "scale={scale} {key}: {node}");
+        }
+
+        // Secure text and secure input never expose textSize or textCut.
+        let sec_text = json_el("secure-text");
+        assert_eq!(sec_text["secure"], serde_json::json!(true));
+        assert!(sec_text.get("textSize").is_none(), "scale={scale} secure-text must omit textSize: {sec_text}");
+        assert!(sec_text.get("textCut").is_none(), "scale={scale} secure-text must omit textCut: {sec_text}");
+        assert_eq!(sec_text["truncate"], serde_json::json!(true), "scale={scale} secure-text keeps authored truncate");
+
+        let sec_input = json_el("secure-input");
+        assert_eq!(sec_input["secure"], serde_json::json!(true));
+        assert!(sec_input.get("textSize").is_none(), "scale={scale} secure-input must omit textSize: {sec_input}");
+        assert!(sec_input.get("textCut").is_none(), "scale={scale} secure-input must omit textCut: {sec_input}");
+        assert!(sec_input.get("truncate").is_none(), "scale={scale} secure-input: {sec_input}");
+
+        // Visual clip containers emit clips: true matching ElementInfo::clips.
+        for key in ["soft", "rounded", "corners", "fade", "scroll", "wipe"] {
+            let e = info(key);
+            let node = json_el(key);
+            assert!(e.clips, "scale={scale} {key} should clip");
+            assert_eq!(node["clips"], serde_json::json!(true), "scale={scale} {key}: {node}");
+            assert!(node.get("textSize").is_none(), "scale={scale} {key}: {node}");
+            assert!(node.get("truncate").is_none(), "scale={scale} {key}: {node}");
+            assert!(node.get("textCut").is_none(), "scale={scale} {key}: {node}");
+        }
+    }
+}
+#[test]
+fn tree_json_emits_busy_only_when_true() {
+    fn find_a11y<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        if v["key"] == key { return Some(v); }
+        v["children"].as_array()?.iter().find_map(|c| find_a11y(c, key))
+    }
+
+    let view = |busy: &bool, _: &mut Cx<bool>| {
+        crate::col().key("root").size(240.0, 120.0)
+            .child(crate::el().key("plain").role("list").label("Plain").size(40.0, 20.0).child(crate::text("a")))
+            .child(crate::el().key("not-busy").role("list").label("Idle").busy(false).size(40.0, 20.0).child(crate::text("b")))
+            .child(crate::el().key("busy-list").role("list").label("Items").busy(*busy).size(40.0, 20.0).child(crate::text("c")))
+    };
+
+    let mut rt = Runtime::new(true, view, (240.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let tree = tree_json(&rt, 0.0);
+    let tree_els = tree["elements"].as_array().unwrap();
+    let find_el = |key: &str| tree_els.iter().find(|e| e["key"].as_str() == Some(key)).unwrap();
+
+    assert!(find_el("plain").get("busy").is_none());
+    assert!(find_el("not-busy").get("busy").is_none());
+    assert_eq!(find_el("busy-list")["busy"], serde_json::json!(true));
+
+    assert!(find_a11y(&tree["accessibility"], "plain").unwrap().get("states").is_none());
+    assert!(find_a11y(&tree["accessibility"], "not-busy").unwrap().get("states").is_none());
+    assert_eq!(find_a11y(&tree["accessibility"], "busy-list").unwrap()["states"], serde_json::json!(["busy"]));
+
+    rt.update(|busy, _| *busy = false);
+    rt.frame(1.0 / 60.0);
+    let tree = tree_json(&rt, 1.0 / 60.0);
+    let tree_els = tree["elements"].as_array().unwrap();
+    let cleared = tree_els.iter().find(|e| e["key"].as_str() == Some("busy-list")).unwrap();
+    assert!(cleared.get("busy").is_none(), "cleared busy must omit busy in --tree elements: {cleared}");
+    assert!(find_a11y(&tree["accessibility"], "busy-list").unwrap().get("states").is_none());
 }

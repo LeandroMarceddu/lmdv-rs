@@ -1,9 +1,10 @@
 //! SplitView::flat_main, Page::flat_main, and localized SidebarToggle::labels.
 
-use rune::runtime::ElementInfo;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, col, el};
 use rune_kit::Kit;
 use rune_kit::shell::{Page, PaneState, SidebarToggle, SplitView, Toolbar, is_sidebar_toggle};
+
+use crate::support::find;
 
 struct S {
     sidebar: PaneState,
@@ -88,13 +89,6 @@ fn runtime(s: S) -> Runtime<S> {
     rt
 }
 
-fn find(rt: &Runtime<S>, key: &str) -> ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .unwrap_or_else(|| panic!("no {key}"))
-}
-
 fn premul(srgb: bool, c: rune::Color) -> [f32; 4] {
     if srgb { c.premul_srgb(1.0) } else { c.premul(1.0) }
 }
@@ -113,10 +107,12 @@ fn main_pane_instance(rt: &Runtime<S>, k: &Kit) -> (f32, [f32; 4], [f32; 4], [f3
 #[test]
 fn default_split_view_keeps_rounded_card_inset_and_full_border() {
     let k = Kit::neutral(true);
-    let mut s = S::default();
-    s.sidebar = PaneState::new(240.0).collapsed();
-    s.inspector = PaneState::new(220.0).collapsed();
-    s.overflow_probe = true;
+    let s = S {
+        sidebar: PaneState::new(240.0).collapsed(),
+        inspector: PaneState::new(220.0).collapsed(),
+        overflow_probe: true,
+        ..S::default()
+    };
     let rt = runtime(s);
 
     let pane = find(&rt, "main-pane");
@@ -229,19 +225,10 @@ fn flat_main_mirrors_pane_hairlines_in_rtl() {
 
     let sidebar = find(&rt, "sidebar-pane");
     let pane = find(&rt, "main-pane");
-    assert!(
-        sidebar.rect[0] > pane.rect[0],
-        "RTL places sidebar on the right: sidebar={:?} main={:?}",
-        sidebar.rect,
-        pane.rect
-    );
+    assert!(sidebar.rect[0] > pane.rect[0], "RTL places sidebar on the right: sidebar={:?} main={:?}", sidebar.rect, pane.rect);
     let (bw, uv, radii, _) = main_pane_instance(&rt, &k);
     assert_eq!(radii, [0.0; 4]);
-    assert_eq!(
-        (bw, uv),
-        (1.0, [0.0, 1.0, 0.0, 0.0]),
-        "RTL mirrors the sidebar hairline to the right edge of main-pane"
-    );
+    assert_eq!((bw, uv), (1.0, [0.0, 1.0, 0.0, 0.0]), "RTL mirrors the sidebar hairline to the right edge of main-pane");
 }
 
 #[test]
@@ -263,12 +250,7 @@ fn page_flat_main_forwards_flat_styling_and_frame_inset() {
         page.build(&k)
     }
     let k = Kit::neutral(true);
-    let mut rt = Runtime::new(
-        P { flat: true, in_panel: false, frame_inset: None },
-        page_view,
-        (960.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(P { flat: true, in_panel: false, frame_inset: None }, page_view, (960.0, 600.0), Env::new(true, 1.0));
     rt.set_system_reduced_motion(true);
     rt.frame(0.0);
 
@@ -414,15 +396,19 @@ fn split_grip_tab_stop_keyboard_resize_rtl_reset_and_focus_ring() {
 
     fn grip_view(s: &G, _: &mut Cx<G>) -> El {
         let k = Kit::neutral(true);
-        let main = col().key("body").w_full().h_full().child(
-            el().key("default-btn")
-                .size(80.0, 28.0)
-                .role("button")
-                .label("Apply")
-                .focusable(true)
-                .default_button()
-                .on_press(|s: &mut G| s.default_clicks += 1),
-        );
+        let main = col()
+            .key("body")
+            .w_full()
+            .h_full()
+            .child(
+                el().key("default-btn")
+                    .size(80.0, 28.0)
+                    .role("button")
+                    .label("Apply")
+                    .focusable(true)
+                    .default_button()
+                    .on_press(|s: &mut G| s.default_clicks += 1),
+            );
         let apply_opts = |mut split: SplitView| {
             split = split.grip_tab_stop(s.tab_stop);
             if let Some((fine, coarse)) = s.step {
@@ -437,11 +423,9 @@ fn split_grip_tab_stop_keyboard_resize_rtl_reset_and_focus_ring() {
         if s.opts_first {
             split = apply_opts(split);
         }
-        split = split.sidebar(&s.sidebar, |s: &mut G| &mut s.sidebar, col().key("side-body")).inspector(
-            &s.inspector,
-            |s: &mut G| &mut s.inspector,
-            col().key("insp-body"),
-        );
+        split = split
+            .sidebar(&s.sidebar, |s: &mut G| &mut s.sidebar, col().key("side-body"))
+            .inspector(&s.inspector, |s: &mut G| &mut s.inspector, col().key("insp-body"));
         if !s.opts_first {
             split = apply_opts(split);
         }
@@ -488,16 +472,11 @@ fn split_grip_tab_stop_keyboard_resize_rtl_reset_and_focus_ring() {
     for _ in 0..8 {
         send(&mut rt, Key::Tab, false);
         if let Some(k) = focused_key(&rt) {
-            if visited.first() == Some(&k) {
-                break;
-            }
+            if visited.first() == Some(&k) { break; }
             visited.push(k);
         }
     }
-    assert!(
-        !visited.iter().any(|k| k == "sidebar-grip" || k == "inspector-grip"),
-        "default Tab order skips grips: {visited:?}"
-    );
+    assert!(!visited.iter().any(|k| k == "sidebar-grip" || k == "inspector-grip"), "default Tab order skips grips: {visited:?}");
     let sb = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-grip")).unwrap();
     let insp = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("inspector-grip")).unwrap();
     assert_eq!(sb.label.as_deref(), Some("Resize sidebar"));
@@ -519,20 +498,12 @@ fn split_grip_tab_stop_keyboard_resize_rtl_reset_and_focus_ring() {
         for _ in 0..6 {
             send(&mut rt, Key::Tab, false);
             if let Some(k) = focused_key(&rt) {
-                if stops.first() == Some(&k) {
-                    break;
-                }
+                if stops.first() == Some(&k) { break; }
                 stops.push(k);
             }
         }
-        assert!(
-            stops.contains(&"sidebar-grip".to_owned()),
-            "opts_first={opts_first}: sidebar-grip in Tab order: {stops:?}"
-        );
-        assert!(
-            stops.contains(&"inspector-grip".to_owned()),
-            "opts_first={opts_first}: inspector-grip in Tab order: {stops:?}"
-        );
+        assert!(stops.contains(&"sidebar-grip".to_owned()), "opts_first={opts_first}: sidebar-grip in Tab order: {stops:?}");
+        assert!(stops.contains(&"inspector-grip".to_owned()), "opts_first={opts_first}: inspector-grip in Tab order: {stops:?}");
 
         // Localized labels.
         let sb = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-grip")).unwrap();
@@ -622,15 +593,14 @@ fn split_grip_tab_stop_keyboard_resize_rtl_reset_and_focus_ring() {
     assert_eq!(rt.state.inspector.width(), 180.0, "RTL inspector sits on left: Shift+Left narrows and clamps");
 
     // 4. Blank grip_labels and non-positive/NaN grip_step fall back safely to defaults.
-    let mut rt = make(G { tab_stop: true, step: Some((f32::NAN, -10.0)), labels: Some(("   ", "")), ..G::default() });
-    assert_eq!(
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-grip")).unwrap().label.as_deref(),
-        Some("Resize sidebar")
-    );
-    assert_eq!(
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("inspector-grip")).unwrap().label.as_deref(),
-        Some("Resize inspector")
-    );
+    let mut rt = make(G {
+        tab_stop: true,
+        step: Some((f32::NAN, -10.0)),
+        labels: Some(("   ", "")),
+        ..G::default()
+    });
+    assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-grip")).unwrap().label.as_deref(), Some("Resize sidebar"));
+    assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("inspector-grip")).unwrap().label.as_deref(), Some("Resize inspector"));
     while focused_key(&rt).as_deref() != Some("sidebar-grip") {
         send(&mut rt, Key::Tab, false);
     }

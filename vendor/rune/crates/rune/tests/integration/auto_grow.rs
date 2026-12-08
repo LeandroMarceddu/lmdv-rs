@@ -5,15 +5,10 @@ use rune::{Cx, El, Env, Ime, Key, KeyEvent, Mods, Runtime, TextEdit, TextStyle, 
 
 const LINE: f32 = 20.0;
 
-struct S {
-    draft: TextEdit,
-}
+struct S { draft: TextEdit }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let field = text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(LINE))
-        .key("input")
-        .w_full()
-        .on_edit(|s: &mut S| &mut s.draft);
+    let field = text_input(&s.draft, TextStyle::new(14.0, 400.0).lh(LINE)).key("input").w_full().on_edit(|s: &mut S| &mut s.draft);
     col().w_full().h_full().padding(20.0).child(col().key("composer").w_full().child(auto_grow(field, 2, 4)))
 }
 
@@ -28,9 +23,7 @@ fn newline(rt: &mut Runtime<S>, text: &str) {
 }
 
 fn settle(rt: &mut Runtime<S>) {
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..90 { rt.frame(1.0 / 60.0); }
 }
 
 #[test]
@@ -47,16 +40,11 @@ fn a_plain_field_fits_its_lines_springs_and_then_scrolls() {
     assert_eq!(shell.target[3], 3.0 * LINE, "targets three lines");
     assert!(shell.rect[3] > 2.0 * LINE + 0.5 && shell.rect[3] < 3.0 * LINE - 0.5, "mid-spring: {:?}", shell.rect);
 
-    for n in 4..=7 {
-        newline(&mut rt, &format!("line {n}"));
-    }
+    for n in 4..=7 { newline(&mut rt, &format!("line {n}")); }
     settle(&mut rt);
     assert_eq!(find(&rt, "composer").rect[3], 4.0 * LINE, "capped at four lines");
     let (viewport, input) = (find(&rt, "scroll"), find(&rt, "input"));
     let caret = input.caret.expect("caret");
-    assert!(
-        caret[1] >= viewport.rect[1] - 0.01 && caret[1] + caret[3] <= viewport.rect[1] + viewport.rect[3] + 0.01,
-        "caret {caret:?} inside {:?}",
-        viewport.rect
-    );
+    assert!(caret[1] >= viewport.rect[1] - 0.01 && caret[1] + caret[3] <= viewport.rect[1] + viewport.rect[3] + 0.01,
+        "caret {caret:?} inside {:?}", viewport.rect);
 }

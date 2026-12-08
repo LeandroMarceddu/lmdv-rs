@@ -121,7 +121,13 @@ fn color_btn(k: &Kit, key: &str, label: &'static str, code: &'static str, active
         })
 }
 
-fn bar_btn(k: &Kit, key: &str, label: &str, active: bool, on_press: impl Fn(&mut State) + 'static) -> El {
+fn bar_btn(
+    k: &Kit,
+    key: &str,
+    label: &str,
+    active: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
     Button::new(label)
         .control_size(ControlSize::Small)
         .variant(if active { ButtonVariant::Contrast } else { ButtonVariant::Ghost })

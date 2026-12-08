@@ -1,7 +1,7 @@
 #![cfg(feature = "gpu")]
 use rune::render::{
-    Blend, Instance, KIND_EFFECT, KIND_INSET, KIND_RECT, KIND_SEGMENT, KIND_SHADOW, KIND_TRIANGLE, LayerSpec, NO_CLIP,
-    pack_clip_radii,
+    Blend, Instance, KIND_EFFECT, KIND_INSET, KIND_RECT, KIND_SEGMENT, KIND_SHADOW, KIND_TRIANGLE,
+    LayerSpec, NO_CLIP, pack_clip_radii,
 };
 use rune_ref::{Frame, Primitive, Scene, compare, generate, gpu::GpuRenderer};
 
@@ -59,10 +59,15 @@ fn cpu_gpu_banded_rects_and_shadows() {
     let bands = |inst: Instance, q: [f32; 4], hole: [f32; 4]| -> Vec<Instance> {
         let [qx0, qy0, qx1, qy1] = q;
         let [hx0, hy0, hx1, hy1] = hole;
-        [[qx0, qy0, qx1, hy0], [qx0, hy0, hx0, hy1], [hx1, hy0, qx1, hy1], [qx0, hy1, qx1, qy1]]
-            .into_iter()
-            .map(|[x0, y0, x1, y1]| Instance { uv: [x0, y0, -x1, y1], ..inst })
-            .collect()
+        [
+            [qx0, qy0, qx1, hy0],
+            [qx0, hy0, hx0, hy1],
+            [hx1, hy0, qx1, hy1],
+            [qx0, hy1, qx1, qy1],
+        ]
+        .into_iter()
+        .map(|[x0, y0, x1, y1]| Instance { uv: [x0, y0, -x1, y1], ..inst })
+        .collect()
     };
     let ring_bands = bands(ring, [-1.0, -1.0, 49.0, 49.0], [16.0, 16.0, 32.0, 32.0]);
     let shadow_bands = bands(shadow, [-10.0, -10.0, 46.0, 46.0], [8.0, 8.0, 28.0, 28.0]);
@@ -218,7 +223,11 @@ fn cpu_gpu_layer_expansion_offscreen_turns_and_scissor_inline() {
 
     // 1. Uncached opacity layer with small initial rect containing a child + outer drop shadow.
     let expanded = [
-        Instance::begin_layer([24.0, 24.0, 8.0, 8.0], NO_CLIP, LayerSpec { opacity: 0.65, ..Default::default() }),
+        Instance::begin_layer(
+            [24.0, 24.0, 8.0, 8.0],
+            NO_CLIP,
+            LayerSpec { opacity: 0.65, ..Default::default() },
+        ),
         Instance {
             rect: [16.0, 16.0, 28.0, 24.0],
             radii: [6.0; 4],
@@ -354,13 +363,21 @@ fn cpu_gpu_nested_cutout_circles_match_reference() {
     let mut rt = rune::Runtime::new(
         (),
         |_: &(), _: &mut rune::Cx<()>| {
-            rune::el().size(96.0, 48.0).fill(rune::Color { r: 0.15, g: 0.3, b: 0.6, a: 1.0 }).child(
-                rune::el().size(96.0, 48.0).radius(10.0).clip_rounded(10.0).fill(rune::Color::WHITE).cutout_circles([
-                    ([0.0, 24.0], 7.0, 8.0),
-                    ([48.0, 24.0], 6.0, 7.0),
-                    ([96.0, 24.0], 7.0, 8.0),
-                ]),
-            )
+            rune::el()
+                .size(96.0, 48.0)
+                .fill(rune::Color { r: 0.15, g: 0.3, b: 0.6, a: 1.0 })
+                .child(
+                    rune::el()
+                        .size(96.0, 48.0)
+                        .radius(10.0)
+                        .clip_rounded(10.0)
+                        .fill(rune::Color::WHITE)
+                        .cutout_circles([
+                            ([0.0, 24.0], 7.0, 8.0),
+                            ([48.0, 24.0], 6.0, 7.0),
+                            ([96.0, 24.0], 7.0, 8.0),
+                        ]),
+                )
         },
         (96.0, 48.0),
         rune::Env::new(true, 1.0),

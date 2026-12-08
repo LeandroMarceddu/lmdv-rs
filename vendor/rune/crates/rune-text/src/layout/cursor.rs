@@ -21,7 +21,7 @@ pub(crate) fn line_has_mixed_dir(line: &parley::Line<'_, Ink>, base_rtl: bool) -
 /// Visual line holding byte `at` with `affinity`, resolving line breaks by byte range rather than
 /// Parley's `visual_clusters` / `is_end_of_line` (which misplaces RTL line-0 byte 0 before an
 /// explicit break and wrapped pills).
-fn line_for_cursor(
+pub(crate) fn line_for_cursor(
     layout: &Layout<Ink>,
     at: usize,
     affinity: parley::layout::Affinity,
@@ -65,8 +65,8 @@ fn line_clusters(line: &parley::Line<'_, Ink>) -> Vec<VisCluster> {
     let m = line.metrics();
     let mut out = Vec::new();
     for run in line.runs() {
-        let mut cx =
-            m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
+        let mut cx = m.inline_min_coord
+            + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
         for cl in run.visual_clusters() {
             let adv = cl.advance();
             if !cl.is_hard_line_break() {
@@ -91,7 +91,12 @@ fn line_clusters(line: &parley::Line<'_, Ink>) -> Vec<VisCluster> {
 /// `BidiAdjustment`: at a boundary between opposite-direction runs, attaches to the lower-level
 /// enclosing run; at a line start or end whose adjacent run runs opposite to `base_rtl`, places
 /// the caret at the line's leading or trailing edge in `base_rtl`.
-fn primary_x_on_line(clusters: &[VisCluster], base_rtl: bool, line: &parley::Line<'_, Ink>, at: usize) -> f32 {
+fn primary_x_on_line(
+    clusters: &[VisCluster],
+    base_rtl: bool,
+    line: &parley::Line<'_, Ink>,
+    at: usize,
+) -> f32 {
     let m = line.metrics();
     if clusters.is_empty() {
         return m.inline_min_coord + m.offset;
@@ -135,7 +140,11 @@ fn primary_x_on_line(clusters: &[VisCluster], base_rtl: bool, line: &parley::Lin
     }
 }
 
-fn line_stops(clusters: &[VisCluster], base_rtl: bool, line: &parley::Line<'_, Ink>) -> Vec<(usize, f32)> {
+fn line_stops(
+    clusters: &[VisCluster],
+    base_rtl: bool,
+    line: &parley::Line<'_, Ink>,
+) -> Vec<(usize, f32)> {
     if clusters.is_empty() {
         let m = line.metrics();
         return vec![(line.text_range().start, m.inline_min_coord + m.offset)];
@@ -147,15 +156,23 @@ fn line_stops(clusters: &[VisCluster], base_rtl: bool, line: &parley::Line<'_, I
     }
     bytes.sort_unstable();
     bytes.dedup();
-    let mut stops: Vec<(usize, f32)> =
-        bytes.into_iter().map(|b| (b, primary_x_on_line(clusters, base_rtl, line, b))).collect();
-    stops.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| if base_rtl { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) }));
+    let mut stops: Vec<(usize, f32)> = bytes
+        .into_iter()
+        .map(|b| (b, primary_x_on_line(clusters, base_rtl, line, b)))
+        .collect();
+    stops.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then_with(|| if base_rtl { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) })
+    });
     stops
 }
 
 /// Vertical line-box extent `(block_min_coord, block_max_coord)` in layout device px of the visual
 /// line holding `cursor`, matching `TextFlow::line_span` and `TextFlow::block_lines`.
-pub(crate) fn line_block_bounds(cursor: &parley::editing::Cursor, layout: &Layout<Ink>) -> Option<(f32, f32)> {
+pub(crate) fn line_block_bounds(
+    cursor: &parley::editing::Cursor,
+    layout: &Layout<Ink>,
+) -> Option<(f32, f32)> {
     let (_, line) = line_for_cursor(layout, cursor.index(), cursor.affinity())?;
     let m = line.metrics();
     Some((m.block_min_coord, m.block_max_coord))
@@ -165,7 +182,11 @@ pub(crate) fn line_block_bounds(cursor: &parley::editing::Cursor, layout: &Layou
 /// bidi boundaries at their primary (enclosing-direction) visual edge. Also adds
 /// `line.metrics().inline_min_coord` for indented blocks and moves carets outside pill chips.
 #[doc(hidden)]
-pub fn cursor_geometry(cursor: &parley::editing::Cursor, layout: &Layout<Ink>, size: f32) -> parley::BoundingBox {
+pub fn cursor_geometry(
+    cursor: &parley::editing::Cursor,
+    layout: &Layout<Ink>,
+    size: f32,
+) -> parley::BoundingBox {
     let at = cursor.index();
     let Some((_, line)) = line_for_cursor(layout, at, cursor.affinity()) else {
         return parley::BoundingBox::default();
@@ -219,14 +240,38 @@ fn pill_edge(layout: &Layout<Ink>, line: &parley::Line<'_, Ink>, at: usize) -> O
 }
 
 pub(crate) fn line_for_offset(layout: &Layout<Ink>, offset: f32) -> Option<(usize, parley::Line<'_, Ink>)> {
-    if offset < 0.0 {
-        return Some((0, layout.get(0)?));
+    line_for_offset_in(layout, 0..layout.len(), offset)
+}
+
+pub(crate) fn line_for_offset_in(
+    layout: &Layout<Ink>,
+    lines: std::ops::Range<usize>,
+    offset: f32,
+) -> Option<(usize, parley::Line<'_, Ink>)> {
+    let end = lines.end.min(layout.len());
+    let start = lines.start.min(end);
+    if start >= end {
+        return None;
     }
-    for (i, line) in layout.lines().enumerate() {
+    let first = layout.get(start)?;
+    if offset < first.metrics().block_min_coord {
+        return Some((start, first));
+    }
+    let mut prev: Option<(usize, f32)> = None;
+    for i in start..end {
+        let Some(line) = layout.get(i) else { break };
         let m = line.metrics();
-        if (m.block_min_coord..m.block_max_coord).contains(&offset) {
+        if offset < m.block_min_coord {
+            let best = match prev {
+                Some((pi, pmax)) if offset - pmax <= m.block_min_coord - offset => pi,
+                _ => i,
+            };
+            return Some((best, layout.get(best)?));
+        }
+        if offset < m.block_max_coord {
             return Some((i, line));
         }
+        prev = Some((i, m.block_max_coord));
     }
     None
 }
@@ -237,32 +282,54 @@ pub(crate) fn line_for_offset(layout: &Layout<Ink>, offset: f32) -> Option<(usiz
 /// width into the following cluster).
 #[doc(hidden)]
 pub fn cursor_from_point(layout: &Layout<Ink>, x: f32, y: f32) -> parley::editing::Cursor {
-    use parley::{BreakReason, editing::Cursor, layout::Affinity};
     let rtl = layout.is_rtl();
     let mixed = layout.lines().any(|l| line_has_mixed_dir(&l, rtl));
     if !mixed && layout.inline_boxes().next().is_none() && layout.lines().all(|l| l.metrics().inline_min_coord == 0.0) {
-        return Cursor::from_point(layout, x, y);
+        return parley::editing::Cursor::from_point(layout, x, y);
     }
-    if layout.len() == 0 {
+    cursor_from_point_in_lines(layout, 0..layout.len(), x, y)
+}
+
+/// Like [`cursor_from_point`], clamped strictly to visual lines inside `lines` (used by
+/// multi-column hit-testing so clicks above or below a column never escape into a neighbour).
+pub(crate) fn cursor_from_point_in_lines(
+    layout: &Layout<Ink>,
+    lines: std::ops::Range<usize>,
+    x: f32,
+    y: f32,
+) -> parley::editing::Cursor {
+    use parley::{BreakReason, editing::Cursor, layout::Affinity};
+    let end = lines.end.min(layout.len());
+    let start = lines.start.min(end);
+    if start >= end {
         return Cursor::from_byte_index(layout, 0, Affinity::Downstream);
     }
-    let first = layout.get(0).unwrap();
+    let rtl = layout.is_rtl();
+    let first = layout.get(start).unwrap();
     let fm = first.metrics();
-    if !rtl && y <= fm.block_min_coord && x <= fm.inline_min_coord + fm.offset {
-        return Cursor::from_byte_index(layout, 0, Affinity::Downstream);
+    let fr = first.text_range();
+    if !rtl && fr.start <= fr.end && y <= fm.block_min_coord && x <= fm.inline_min_coord + fm.offset {
+        return Cursor::from_byte_index(layout, fr.start, Affinity::Downstream);
     }
-    let last_idx = layout.len() - 1;
+    let last_idx = end - 1;
     let last = layout.get(last_idx).unwrap();
     let lm = last.metrics();
-    if !rtl && y >= lm.block_max_coord && x >= lm.inline_min_coord + lm.offset + lm.advance {
-        return Cursor::from_byte_index(layout, last.text_range().end, Affinity::Upstream);
+    let lr_last = last.text_range();
+    if !rtl && lr_last.start <= lr_last.end && y >= lm.block_max_coord && x >= lm.inline_min_coord + lm.offset + lm.advance {
+        if last.break_reason() == BreakReason::Explicit
+            && lr_last.end > lr_last.start
+            && let Some(cl) = parley::Cluster::from_byte_index(layout, lr_last.end - 1)
+        {
+            return Cursor::from_byte_index(layout, cl.text_range().start, Affinity::Downstream);
+        }
+        return Cursor::from_byte_index(layout, lr_last.end, Affinity::Upstream);
     }
     let (line_ix, line) = if y <= fm.block_min_coord {
-        (0, first)
+        (start, first)
     } else if y >= lm.block_max_coord {
         (last_idx, last)
     } else {
-        line_for_offset(layout, y).unwrap_or((last_idx, last))
+        line_for_offset_in(layout, start..end, y).unwrap_or((last_idx, last))
     };
     let m = line.metrics();
     let r = line.text_range();
@@ -277,15 +344,14 @@ pub fn cursor_from_point(layout: &Layout<Ink>, x: f32, y: f32) -> parley::editin
                 // visual box inside the leading `PILL_BOX` (`baseline.is_some()`); clicking its
                 // trailing half places the caret after the pill, matching glyph hit-testing.
                 if b.id & PILL_BOX != 0 && b.id & 1 == 0 && ib.baseline.is_some() {
-                    let trail_left = line
-                        .items()
-                        .find_map(|it| match it {
-                            PositionedLayoutItem::InlineBox(t) if t.id == (b.id | 1) => Some(t.x <= b.x),
-                            _ => None,
-                        })
-                        .unwrap_or(rtl);
+                    let trail_left = line.items().find_map(|it| match it {
+                        PositionedLayoutItem::InlineBox(t) if t.id == (b.id | 1) => Some(t.x <= b.x),
+                        _ => None,
+                    }).unwrap_or(rtl);
                     let trailing_half = if trail_left { x < b.x + b.width * 0.5 } else { x > b.x + b.width * 0.5 };
-                    if trailing_half && let Some(trail) = layout.inline_boxes().find(|t| t.id == (b.id | 1)) {
+                    if trailing_half
+                        && let Some(trail) = layout.inline_boxes().find(|t| t.id == (b.id | 1))
+                    {
                         return Cursor::from_byte_index(layout, trail.index, Affinity::Upstream);
                     }
                 }
@@ -315,14 +381,14 @@ pub fn cursor_from_point(layout: &Layout<Ink>, x: f32, y: f32) -> parley::editin
                 _ => None,
             })
         } else {
-            line.items()
-                .filter_map(|it| match it {
-                    PositionedLayoutItem::InlineBox(b) => Some(b.id),
-                    _ => None,
-                })
-                .last()
+            line.items().filter_map(|it| match it {
+                PositionedLayoutItem::InlineBox(b) => Some(b.id),
+                _ => None,
+            }).last()
         };
-        let idx = edge_box.and_then(|id| layout.inline_boxes().find(|ib| ib.id == id)).map_or(0, |ib| ib.index);
+        let idx = edge_box
+            .and_then(|id| layout.inline_boxes().find(|ib| ib.id == id))
+            .map_or(0, |ib| ib.index);
         return Cursor::from_byte_index(layout, idx, Affinity::Downstream);
     }
     if line_has_mixed_dir(&line, rtl) {
@@ -349,15 +415,10 @@ pub fn cursor_from_point(layout: &Layout<Ink>, x: f32, y: f32) -> parley::editin
     }
     // Left of a right-to-left line is its end, and right of it its start.
     if x <= m.inline_min_coord + m.offset {
-        return if rtl {
-            Cursor::from_byte_index(layout, r.end, Affinity::Upstream)
-        } else {
-            Cursor::from_byte_index(layout, r.start, Affinity::Downstream)
-        };
+        return if rtl { Cursor::from_byte_index(layout, r.end, Affinity::Upstream) } else { Cursor::from_byte_index(layout, r.start, Affinity::Downstream) };
     }
     for run in line.runs() {
-        let mut cx =
-            m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
+        let mut cx = m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset);
         for cl in run.visual_clusters() {
             let adv = cl.advance();
             if x <= cx + adv {
@@ -378,16 +439,13 @@ pub fn cursor_from_point(layout: &Layout<Ink>, x: f32, y: f32) -> parley::editin
             cx += adv;
         }
     }
-    if line.break_reason() == BreakReason::Explicit && r.end > r.start {
-        if let Some(cl) = parley::Cluster::from_byte_index(layout, r.end - 1) {
-            return Cursor::from_byte_index(layout, cl.text_range().start, Affinity::Downstream);
-        }
+    if line.break_reason() == BreakReason::Explicit
+        && r.end > r.start
+        && let Some(cl) = parley::Cluster::from_byte_index(layout, r.end - 1)
+    {
+        return Cursor::from_byte_index(layout, cl.text_range().start, Affinity::Downstream);
     }
-    if rtl {
-        Cursor::from_byte_index(layout, r.start, Affinity::Downstream)
-    } else {
-        Cursor::from_byte_index(layout, r.end, Affinity::Upstream)
-    }
+    if rtl { Cursor::from_byte_index(layout, r.start, Affinity::Downstream) } else { Cursor::from_byte_index(layout, r.end, Affinity::Upstream) }
 }
 
 /// Start (`!end`) or end (`end`) byte of the visual line containing `byte`.
@@ -427,19 +485,31 @@ pub fn line_edge_with_affinity(
     }
 }
 
+/// The caret a hit at `x` on line `idx` puts down, at that line's vertical middle: where a run of
+/// Up and Down lands.
+pub(crate) fn hit_line_middle(layout: &Layout<Ink>, idx: usize, x: f32) -> Option<parley::editing::Cursor> {
+    let m = *layout.get(idx)?.metrics();
+    Some(cursor_from_point(layout, x, (m.block_min_coord + m.block_max_coord) * 0.5))
+}
+
+/// The column a vertical step keeps: `goal`'s x when the run already has one, else the caret's
+/// own, and the caret's line middle.
+fn caret_column(layout: &Layout<Ink>, byte: usize, side: parley::layout::Affinity, goal: Option<f32>) -> (f32, f32) {
+    let cur = parley::editing::Cursor::from_byte_index(layout, byte, side);
+    let bb = cursor_geometry(&cur, layout, 0.0);
+    (goal.unwrap_or(bb.x0 as f32), ((bb.y0 + bb.y1) * 0.5) as f32)
+}
+
 /// Byte index on the previous (`!down`) or next (`down`) visual line at `goal`'s x (the column
 /// a run of Up and Down keeps), else `byte`'s, and that x; the start on the first line moving
 /// up, `None` on the last moving down.
 #[doc(hidden)]
 pub fn move_line(layout: &Layout<Ink>, byte: usize, down: bool, goal: Option<f32>) -> Option<(usize, f32)> {
-    use parley::{editing::Cursor, layout::Affinity};
-    if layout.len() == 0 {
+    use parley::layout::Affinity;
+    if layout.is_empty() {
         return None;
     }
-    let cur = Cursor::from_byte_index(layout, byte, Affinity::Downstream);
-    let bb = cursor_geometry(&cur, layout, 0.0);
-    let x = goal.unwrap_or(bb.x0 as f32);
-    let y = ((bb.y0 + bb.y1) * 0.5) as f32;
+    let (x, y) = caret_column(layout, byte, Affinity::Downstream, goal);
     let limit = layout.len() - 1;
     let idx = line_for_offset(layout, y).map_or(limit, |(ix, _)| ix);
     if !down && idx == 0 {
@@ -448,9 +518,7 @@ pub fn move_line(layout: &Layout<Ink>, byte: usize, down: bool, goal: Option<f32
     if down && idx >= limit {
         return None;
     }
-    let line = layout.get(if down { idx + 1 } else { idx - 1 })?;
-    let m = line.metrics();
-    Some((cursor_from_point(layout, x, (m.block_min_coord + m.block_max_coord) * 0.5).index(), x))
+    Some((hit_line_middle(layout, if down { idx + 1 } else { idx - 1 }, x)?.index(), x))
 }
 
 /// Like [`move_line`], but respects `side` affinity on wrapped lines and returns `None` at both
@@ -464,22 +532,61 @@ pub fn move_line_strict(
     down: bool,
     goal: Option<f32>,
 ) -> Option<(usize, parley::layout::Affinity, f32)> {
-    use parley::editing::Cursor;
-    if layout.len() == 0 {
+    if layout.is_empty() {
         return None;
     }
-    let cur = Cursor::from_byte_index(layout, byte, side);
-    let bb = cursor_geometry(&cur, layout, 0.0);
-    let x = goal.unwrap_or(bb.x0 as f32);
+    let (x, _) = caret_column(layout, byte, side, goal);
     let (idx, _) = line_for_cursor(layout, byte, side)?;
     if (!down && idx == 0) || (down && idx + 1 >= layout.len()) {
         return None;
     }
-    let target_idx = if down { idx + 1 } else { idx - 1 };
-    let line = layout.get(target_idx)?;
-    let m = line.metrics();
-    let hit = cursor_from_point(layout, x, (m.block_min_coord + m.block_max_coord) * 0.5);
+    let hit = hit_line_middle(layout, if down { idx + 1 } else { idx - 1 }, x)?;
     Some((hit.index(), hit.affinity(), x))
+}
+
+/// Horizontal width of a selected/highlighted line break from font metrics (or line's last run).
+pub(crate) fn font_newline_width(fm: &parley::FontMetrics) -> f64 { (fm.ascent as f64 + fm.descent as f64) * 0.25 }
+pub(crate) fn newline_width(line: &parley::Line<'_, Ink>, fallback: f32) -> f64 {
+    line.runs().last().map_or(fallback as f64, |r| font_newline_width(r.font_metrics()))
+}
+
+#[cfg(test)]
+thread_local! { static RANGE_BOX_LINE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+#[cfg(test)]
+#[inline]
+fn count_range_box_line_visit() { RANGE_BOX_LINE_VISITS.with(|c| c.set(c.get() + 1)); }
+#[cfg(not(test))]
+#[inline]
+fn count_range_box_line_visit() {}
+#[cfg(test)]
+pub(crate) fn take_range_box_line_visits() -> usize { RANGE_BOX_LINE_VISITS.with(|c| c.replace(0)) }
+
+pub(crate) type PillBoxLookup = FxHashMap<u64, (usize, bool)>;
+
+/// Visits positive-width [`PILL_BOX`] inline boxes on `line` as `(ib, start, replaced_end)`.
+/// When `replaced_only`, skips non-replaced boxes without scanning `layout.inline_boxes()`.
+pub(crate) fn for_each_pill_box(layout: &Layout<Ink>, line: &parley::Line<'_, Ink>, replaced_only: bool, f: impl FnMut(parley::PositionedInlineBox, usize, Option<usize>)) {
+    let mut lookup = None;
+    for_each_pill_box_with_lookup(layout, line, replaced_only, &mut lookup, f);
+}
+
+pub(crate) fn for_each_pill_box_with_lookup(layout: &Layout<Ink>, line: &parley::Line<'_, Ink>, replaced_only: bool, lookup: &mut Option<PillBoxLookup>, mut f: impl FnMut(parley::PositionedInlineBox, usize, Option<usize>)) {
+    if layout.inline_boxes().next().is_none() { return; }
+    for item in line.items() {
+        if let PositionedLayoutItem::InlineBox(ib) = item && ib.id & PILL_BOX != 0 && (!replaced_only || ib.id & 1 == 0) && ib.width > 0.0 {
+            let map = lookup.get_or_insert_with(|| {
+                let mut m = FxHashMap::default();
+                for b in layout.inline_boxes().filter(|b| b.id & PILL_BOX != 0) {
+                    m.entry(b.id).or_insert((b.index, b.baseline.is_some()));
+                }
+                m
+            });
+            let Some(&(index, has_baseline)) = map.get(&ib.id) else { continue };
+            if replaced_only && !has_baseline { continue; }
+            let replaced_end = (ib.id & 1 == 0 && has_baseline).then(|| map.get(&(ib.id | 1)).map_or(index + 1, |&(ti, _)| ti));
+            f(ib, index, replaced_end);
+        }
+    }
 }
 
 /// Line boxes (`(BoundingBox, line_idx)`) covering bytes `a..b` of `layout`. When `pill_boxes`
@@ -488,33 +595,62 @@ pub fn move_line_strict(
 /// are excluded while replaced inline-image boxes (`InlineImage`) are included with their own
 /// vertical extent so highlights and links cover the image instead of leaving a gap.
 #[doc(hidden)]
-pub fn range_boxes(layout: &Layout<Ink>, a: usize, b: usize, pill_boxes: bool) -> Vec<(parley::BoundingBox, usize)> {
+pub fn range_boxes(
+    layout: &Layout<Ink>,
+    a: usize,
+    b: usize,
+    pill_boxes: bool,
+) -> Vec<(parley::BoundingBox, usize)> {
     use parley::BreakReason;
-    if a >= b {
-        return Vec::new();
-    }
-    let range = a..b;
-    let plain = layout.inline_boxes().next().is_none();
-    let justified = layout.alignment() == Some(Alignment::Justify);
-    let mut rects = Vec::new();
-    for (line_ix, line) in layout.lines().enumerate() {
+    let n = layout.len();
+    if a >= b || n == 0 { return Vec::new(); }
+    let (range, plain, justified) = (a..b, layout.inline_boxes().next().is_none(), layout.alignment() == Some(Alignment::Justify));
+    let (mut pill_lookup, mut rects) = (None, Vec::new());
+
+    // Binary-search the first line with `line.text_range().end > a` (probing past `usize::MAX..0` inline-only lines).
+    let (mut lo, mut hi) = (0usize, n);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        count_range_box_line_visit();
+        let Some(line) = layout.get(mid) else { break };
         let lr = line.text_range();
-        if lr.end <= a || lr.start >= b {
-            continue;
+        if lr.start <= lr.end {
+            if lr.end <= a { lo = mid + 1; } else { hi = mid; }
+        } else {
+            let found = ((mid + 1)..hi).find_map(|p| {
+                count_range_box_line_visit();
+                let pr = layout.get(p)?.text_range();
+                (pr.start <= pr.end).then_some((p, pr))
+            });
+            match found {
+                Some((p, pr)) if pr.end <= a => lo = p + 1,
+                Some((p, pr)) if pr.start <= a => (lo, hi) = (p, p),
+                _ => hi = mid,
+            }
         }
+    }
+
+    for line_ix in lo..n {
+        count_range_box_line_visit();
+        let Some(line) = layout.get(line_ix) else { break };
+        let lr = line.text_range();
+        if lr.start > lr.end { continue; }
+        if lr.start >= b { break; }
+        if lr.end <= a { continue; }
         let m = line.metrics();
         let line_min = m.block_min_coord.min(m.content_block_min_coord) as f64;
         let line_max = m.block_max_coord.max(m.content_block_max_coord) as f64;
-        let (newline_ws, newline_rtl) =
-            if line.break_reason() == BreakReason::Explicit && lr.end > lr.start && range.contains(&(lr.end - 1)) {
-                parley::Cluster::from_byte_index(layout, lr.end - 1).map_or((0.0, false), |c| {
-                    let run = c.run();
-                    let fm = run.font_metrics();
-                    ((fm.ascent as f64 + fm.descent as f64) * 0.25, c.is_rtl())
-                })
-            } else {
-                (0.0, false)
-            };
+        let (newline_ws, newline_rtl) = if line.break_reason() == BreakReason::Explicit
+            && lr.end > lr.start
+            && range.contains(&(lr.end - 1))
+        {
+            parley::Cluster::from_byte_index(layout, lr.end - 1).map_or((0.0, false), |c| {
+                let run = c.run();
+                (font_newline_width(run.font_metrics()), c.is_rtl())
+            })
+        } else {
+            (0.0, false)
+        };
         let start = (m.inline_min_coord + m.offset) as f64;
         let end = if justified && plain {
             start + line.runs().map(|r| r.advance() as f64).sum::<f64>()
@@ -529,9 +665,7 @@ pub fn range_boxes(layout: &Layout<Ink>, a: usize, b: usize, pill_boxes: bool) -
                 if is_hidden_size(run.font_size()) {
                     continue;
                 }
-                let mut cx = (m.inline_min_coord
-                    + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset))
-                    as f64;
+                let mut cx = (m.inline_min_coord + run.visual_clusters().next().and_then(|c| c.visual_offset()).unwrap_or(m.offset)) as f64;
                 for cl in run.visual_clusters() {
                     let adv = cl.advance() as f64;
                     if range.contains(&cl.text_range().start) && adv > 0.0 {
@@ -540,36 +674,20 @@ pub fn range_boxes(layout: &Layout<Ink>, a: usize, b: usize, pill_boxes: bool) -
                     cx += adv;
                 }
             }
-            for item in line.items() {
-                if let PositionedLayoutItem::InlineBox(ib) = item
-                    && ib.id & PILL_BOX != 0
-                    && ib.width > 0.0
-                    && let Some(b_meta) = layout.inline_boxes().find(|b| b.id == ib.id)
-                {
-                    let replaced = ib.id & 1 == 0 && b_meta.baseline.is_some();
-                    if replaced {
-                        let end_idx =
-                            layout.inline_boxes().find(|t| t.id == (ib.id | 1)).map_or(b_meta.index + 1, |t| t.index);
-                        if b_meta.index < b && a < end_idx {
-                            let (y0, y1) = if pill_boxes {
-                                (line_min.min(ib.y as f64), line_max.max((ib.y + ib.height) as f64))
-                            } else {
-                                (ib.y as f64, (ib.y + ib.height) as f64)
-                            };
-                            intervals.push((ib.x as f64, (ib.x + ib.width) as f64, y0, y1));
-                        }
-                    } else if pill_boxes {
-                        let covered = if ib.id & 1 == 0 {
-                            range.contains(&b_meta.index)
+            for_each_pill_box_with_lookup(layout, &line, !pill_boxes, &mut pill_lookup, |ib, index, replaced_end| {
+                if let Some(end_idx) = replaced_end {
+                    if index < b && a < end_idx {
+                        let (y0, y1) = if pill_boxes {
+                            (line_min.min(ib.y as f64), line_max.max((ib.y + ib.height) as f64))
                         } else {
-                            b_meta.index > 0 && range.contains(&(b_meta.index - 1))
+                            (ib.y as f64, (ib.y + ib.height) as f64)
                         };
-                        if covered {
-                            intervals.push((ib.x as f64, (ib.x + ib.width) as f64, line_min, line_max));
-                        }
+                        intervals.push((ib.x as f64, (ib.x + ib.width) as f64, y0, y1));
                     }
+                } else if pill_boxes && if ib.id & 1 == 0 { range.contains(&index) } else { index > 0 && range.contains(&(index - 1)) } {
+                    intervals.push((ib.x as f64, (ib.x + ib.width) as f64, line_min, line_max));
                 }
-            }
+            });
         }
         if newline_ws > 0.0 {
             intervals.push(if newline_rtl {
@@ -603,22 +721,36 @@ pub fn range_boxes(layout: &Layout<Ink>, a: usize, b: usize, pill_boxes: bool) -
 /// used by [`TextFlow::hit`] so double-click word selection picks the clicked cluster even
 /// when primary-caret hit-testing maps the boundary to the opposite side of an embedded run.
 pub(crate) fn cluster_start_at_point(layout: &Layout<Ink>, x: f32, y: f32) -> Option<usize> {
-    if layout.len() == 0 {
+    cluster_start_at_point_in_lines(layout, 0..layout.len(), x, y)
+}
+
+pub(crate) fn cluster_start_at_point_in_lines(
+    layout: &Layout<Ink>,
+    lines: std::ops::Range<usize>,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    let end = lines.end.min(layout.len());
+    let start = lines.start.min(end);
+    if start >= end {
         return None;
     }
-    let first = layout.get(0)?;
-    let last = layout.get(layout.len() - 1)?;
+    let first = layout.get(start)?;
+    let last = layout.get(end - 1)?;
     let line = if y <= first.metrics().block_min_coord {
         first
     } else if y >= last.metrics().block_max_coord {
         last
     } else {
-        line_for_offset(layout, y).map_or(last, |(_, l)| l)
+        line_for_offset_in(layout, start..end, y).map_or(last, |(_, l)| l)
     };
     if !line_has_mixed_dir(&line, layout.is_rtl()) {
         return None;
     }
-    line_clusters(&line).into_iter().find(|c| x >= c.x0 && x <= c.x1).map(|c| c.start)
+    line_clusters(&line)
+        .into_iter()
+        .find(|c| x >= c.x0 && x <= c.x1)
+        .map(|c| c.start)
 }
 
 /// One visual step left (`!right`) or right (`right`), by cluster or `word`, across the line
@@ -639,11 +771,7 @@ pub fn visual_step(
     let snapped = clusters.iter().find(|c| c.start < at && at < c.end).map_or(at, |c| c.start);
     let mut pos = stops.iter().position(|&(b, _)| b == snapped).unwrap_or_else(|| {
         let x = primary_x_on_line(&clusters, rtl, &line, snapped);
-        stops
-            .iter()
-            .enumerate()
-            .min_by(|(_, a), (_, b)| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
-            .map_or(0, |(i, _)| i)
+        stops.iter().enumerate().min_by(|(_, a), (_, b)| (a.1 - x).abs().total_cmp(&(b.1 - x).abs())).map_or(0, |(i, _)| i)
     });
     let r = line.text_range();
     let stop_aff = |byte: usize| {
@@ -680,8 +808,11 @@ pub fn visual_step(
         if word && clusters.len() + 1 == stops.len() {
             while pos + 1 < stops.len() {
                 let (left, right_cl) = (&clusters[pos - 1], &clusters[pos]);
-                let hit =
-                    if left.rtl { left.word_boundary && !left.space } else { right_cl.word_boundary && !left.space };
+                let hit = if left.rtl {
+                    left.word_boundary && !left.space
+                } else {
+                    right_cl.word_boundary && !left.space
+                };
                 if hit {
                     break;
                 }
@@ -703,9 +834,7 @@ pub fn space_ahead(layout: &Layout<Ink>, at: usize, side: parley::layout::Affini
     let stops = line_stops(&clusters, rtl, &line);
     if clusters.len() + 1 != stops.len() {
         let c = parley::editing::Cursor::from_byte_index(layout, at, side);
-        return c.visual_clusters(layout)[usize::from(right)]
-            .as_ref()
-            .is_some_and(|cl| cl.is_space_or_nbsp() && cl.is_rtl() != right);
+        return c.visual_clusters(layout)[usize::from(right)].as_ref().is_some_and(|cl| cl.is_space_or_nbsp() && cl.is_rtl() != right);
     }
     let snapped = clusters.iter().find(|c| c.start < at && at < c.end).map_or(at, |c| c.start);
     let Some(pos) = stops.iter().position(|&(b, _)| b == snapped) else { return false };

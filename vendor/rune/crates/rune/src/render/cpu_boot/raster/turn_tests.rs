@@ -34,29 +34,16 @@ fn quarter_turned_layer_paints_as_its_contents_turned() {
     // A 32 × 16 box, red on the left and green on the right, turned 90° clockwise about its
     // centre: a 16 × 32 box, red on top.
     let r = [16.0, 24.0, 32.0, 16.0];
-    let layer = turned(
-        r,
-        FRAC_PI_2,
-        [32.0, 32.0],
-        &[rect([16.0, 24.0, 16.0, 16.0], RED), rect([32.0, 24.0, 16.0, 16.0], GREEN)],
-    );
+    let layer = turned(r, FRAC_PI_2, [32.0, 32.0], &[rect([16.0, 24.0, 16.0, 16.0], RED), rect([32.0, 24.0, 16.0, 16.0], GREEN)]);
     let (atlas, images) = (Atlas::new(), ImageAtlas::default());
     assert_eq!(Scene::new(&layer, &atlas, &images, SIZE, CLEAR).needs_gpu(), None);
     let direct = [rect([24.0, 16.0, 16.0, 16.0], RED), rect([24.0, 32.0, 16.0, 16.0], GREEN)];
     assert!(painted(&layer).unwrap() == painted(&direct).unwrap(), "a quarter-turned layer paints its contents turned");
 
     // A three-quarter turn (as -90°) puts red at the bottom.
-    let layer = turned(
-        r,
-        -FRAC_PI_2,
-        [32.0, 32.0],
-        &[rect([16.0, 24.0, 16.0, 16.0], RED), rect([32.0, 24.0, 16.0, 16.0], GREEN)],
-    );
+    let layer = turned(r, -FRAC_PI_2, [32.0, 32.0], &[rect([16.0, 24.0, 16.0, 16.0], RED), rect([32.0, 24.0, 16.0, 16.0], GREEN)]);
     let direct = [rect([24.0, 32.0, 16.0, 16.0], RED), rect([24.0, 16.0, 16.0, 16.0], GREEN)];
-    assert!(
-        painted(&layer).unwrap() == painted(&direct).unwrap(),
-        "a -90° layer paints its contents turned the other way"
-    );
+    assert!(painted(&layer).unwrap() == painted(&direct).unwrap(), "a -90° layer paints its contents turned the other way");
 }
 
 #[test]
@@ -76,15 +63,12 @@ fn other_turns_still_need_the_gpu() {
 #[test]
 fn live_painter_repaints_a_turned_layer_whose_contents_change() {
     let (atlas, images) = (Atlas::new(), ImageAtlas::default());
-    let frame =
-        |fill| turned([16.0, 24.0, 32.0, 16.0], FRAC_PI_2, [32.0, 32.0], &[rect([16.0, 24.0, 32.0, 16.0], fill)]);
+    let frame = |fill| turned([16.0, 24.0, 32.0, 16.0], FRAC_PI_2, [32.0, 32.0], &[rect([16.0, 24.0, 32.0, 16.0], fill)]);
     let mut painter = CpuPainter::new(1);
     let mut px = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
     for fill in [RED, GREEN, RED] {
         let f = frame(fill);
-        painter
-            .paint(&Scene::new(&f, &atlas, &images, SIZE, CLEAR), &mut Target::new(&mut px, SIZE.0, SIZE.1))
-            .unwrap();
+        painter.paint(&Scene::new(&f, &atlas, &images, SIZE, CLEAR), &mut Target::new(&mut px, SIZE.0, SIZE.1)).unwrap();
         assert!(px == painted(&f).unwrap(), "the live painter's frame matches a full paint");
     }
 }
@@ -113,9 +97,7 @@ fn rotated_text_label_paints_on_the_cpu() {
         for y in 0..h {
             for x in 0..w {
                 let at = ((y * w + x) * 4) as usize;
-                if px[at..at + 4] != bg {
-                    b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)];
-                }
+                if px[at..at + 4] != bg { b = [b[0].min(x), b[1].min(y), b[2].max(x + 1), b[3].max(y + 1)]; }
             }
         }
         assert!(b[2] > b[0], "rotate = {rotate}: the label drew");
@@ -124,10 +106,7 @@ fn rotated_text_label_paints_on_the_cpu() {
     let (upright, rotated) = (extent(false), extent(true));
     assert!(upright.0 > upright.1, "{upright:?}");
     assert!(rotated.1 > rotated.0, "{rotated:?}");
-    assert!(
-        rotated.0.abs_diff(upright.1) <= 1 && rotated.1.abs_diff(upright.0) <= 1,
-        "{upright:?} turned is {rotated:?}"
-    );
+    assert!(rotated.0.abs_diff(upright.1) <= 1 && rotated.1.abs_diff(upright.0) <= 1, "{upright:?} turned is {rotated:?}");
 }
 
 #[test]
@@ -137,8 +116,7 @@ fn quarter_turned_layer_keeps_a_wrapped_image_in_place() {
     // image's corner: a wrong placement shifts the pattern.
     let mut images = ImageAtlas::default();
     let tile = crate::pixels::Pixels::new();
-    let rgba: Vec<u8> =
-        (0..4u8).flat_map(|y| (0..4u8).flat_map(move |x| [x * 75 + 20, y * 75 + 20, 40, 255])).collect();
+    let rgba: Vec<u8> = (0..4u8).flat_map(|y| (0..4u8).flat_map(move |x| [x * 75 + 20, y * 75 + 20, 40, 255])).collect();
     tile.set(4, 4, rgba);
     let placed = images.place(&tile, [4.0, 4.0]).expect("places the tile");
     let atlas = Atlas::new();
@@ -153,14 +131,10 @@ fn quarter_turned_layer_keeps_a_wrapped_image_in_place() {
     };
     let draw = |instances: &[Instance]| {
         let mut px = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
-        paint(&Scene::new(instances, &atlas, &images, SIZE, CLEAR), &mut Target::new(&mut px, SIZE.0, SIZE.1), 1)
-            .expect("paints");
+        paint(&Scene::new(instances, &atlas, &images, SIZE, CLEAR), &mut Target::new(&mut px, SIZE.0, SIZE.1), 1).expect("paints");
         px
     };
-    let at = |px: &[u8], x: u32, y: u32| {
-        let i = ((y * SIZE.0 + x) * 4) as usize;
-        [px[i], px[i + 1], px[i + 2], px[i + 3]]
-    };
+    let at = |px: &[u8], x: u32, y: u32| { let i = ((y * SIZE.0 + x) * 4) as usize; [px[i], px[i + 1], px[i + 2], px[i + 3]] };
     let upright = draw(&[image]);
     assert_ne!(at(&upright, 30, 30), [0, 0, 0, 255], "the image draws");
     // Turned 90° clockwise about (33, 33). The layer's buffer starts at (16, 24) (the image's
@@ -178,19 +152,10 @@ fn quarter_turned_layer_keeps_a_wrapped_image_in_place() {
 #[test]
 fn layer_inside_a_turned_layer_keeps_what_the_turn_brings_into_the_window() {
     // Upright, the faded layer's box reaches 8 px left of the window; turned, it's all inside.
-    let faded = |r: [f32; 4]| {
-        vec![
-            Instance::begin_layer(r, NO_CLIP, crate::render::LayerSpec { opacity: 0.5, ..Default::default() }),
-            rect(r, RED),
-            Instance::end_layer(),
-        ]
-    };
+    let faded = |r: [f32; 4]| vec![Instance::begin_layer(r, NO_CLIP, crate::render::LayerSpec { opacity: 0.5, ..Default::default() }), rect(r, RED), Instance::end_layer()];
     let layer = turned([8.0, 40.0, 24.0, 8.0], FRAC_PI_2, [12.0, 44.0], &faded([-8.0, 40.0, 40.0, 8.0]));
     let (got, want) = (painted(&layer).unwrap(), painted(&faded([8.0, 24.0, 8.0, 40.0])).unwrap());
-    let at = |px: &[u8], x: u32, y: u32| {
-        let i = ((y * SIZE.0 + x) * 4) as usize;
-        [px[i], px[i + 1], px[i + 2], px[i + 3]]
-    };
+    let at = |px: &[u8], x: u32, y: u32| { let i = ((y * SIZE.0 + x) * 4) as usize; [px[i], px[i + 1], px[i + 2], px[i + 3]] };
     assert_ne!(at(&got, 12, 26), [0, 0, 0, 255], "the part that was left of the window draws");
     // The turned contents are kept in 8 bits, the faded layer's own target in half floats.
     let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
@@ -210,8 +175,5 @@ fn turned_layer_inside_a_turned_layer_turns_twice() {
     let r = [-50.0, 40.0, 10.0, 8.0];
     let inner = turned(r, FRAC_PI_2, [4.0, 32.0], &[rect(r, RED)]);
     let layer = turned(r, FRAC_PI_2, [4.0, 32.0], &inner);
-    assert!(
-        painted(&layer).unwrap() == painted(&[rect([48.0, 16.0, 10.0, 8.0], RED)]).unwrap(),
-        "the inner turn's frame is its parent's"
-    );
+    assert!(painted(&layer).unwrap() == painted(&[rect([48.0, 16.0, 10.0, 8.0], RED)]).unwrap(), "the inner turn's frame is its parent's");
 }

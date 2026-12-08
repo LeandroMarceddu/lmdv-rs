@@ -7,8 +7,9 @@ use rune::{Family, TextStyle};
 use serde_json::json;
 use std::path::Path;
 
-// Experimental swash oracle, independent of the production atlas/cache. Used only when
+// Experimental skrifa+zeno oracle, independent of the production atlas/cache. Used only when
 // OUT FONT FAMILY HINT EMBOLDEN is supplied; HINT is auto/on/off, EMBOLDEN in device px.
+#[allow(clippy::too_many_arguments)]
 fn experimental(
     layout: &parley::Layout<rune::text::Ink>,
     scale: f32,
@@ -19,10 +20,25 @@ fn experimental(
     cursor: &mut [u32; 3],
     out: &mut Vec<rune::text::GlyphQuad>,
 ) {
+    use skrifa::MetadataProvider;
+    use skrifa::instance::{LocationRef, NormalizedCoord, Size};
+    use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target};
+    use zeno::{Command, Format, Mask, Origin, Scratch, Stroke, Vector};
+    struct Pen(Vec<Command>);
+    impl OutlinePen for Pen {
+        fn move_to(&mut self, x: f32, y: f32) { self.0.push(Command::MoveTo([x, y].into())); }
+        fn line_to(&mut self, x: f32, y: f32) { self.0.push(Command::LineTo([x, y].into())); }
+        fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) { self.0.push(Command::QuadTo([cx0, cy0].into(), [x, y].into())); }
+        fn curve_to(&mut self, c0x: f32, c0y: f32, c1x: f32, c1y: f32, x: f32, y: f32) { self.0.push(Command::CurveTo([c0x, c0y].into(), [c1x, c1y].into(), [x, y].into())); }
+        fn close(&mut self) { self.0.push(Command::Close); }
+    }
     atlas.data.resize((ATLAS_SIZE * ATLAS_SIZE) as usize, 0);
-    use swash::scale::{Render, ScaleContext, Source};
-    use swash::zeno::{Format, Vector};
-    let mut cx = ScaleContext::new();
+    let mut scratch = Scratch::new();
+    let do_hint = match hint {
+        "on" => true,
+        "off" => false,
+        _ => scale < 1.5,
+    };
     for line in layout.lines() {
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(gr) = item else {
@@ -30,30 +46,70 @@ fn experimental(
             };
             let run = gr.run();
             let font = run.font();
-            let font = swash::FontRef::from_index(font.data.as_ref(), font.index as usize).unwrap();
-            let mut scaler = cx
-                .builder(font)
-                .size(run.font_size())
-                .hint(match hint {
-                    "on" => true,
-                    "off" => false,
-                    _ => scale < 1.5,
-                })
-                .normalized_coords(run.normalized_coords().iter().map(|c| c.to_bits()))
-                .build();
+            let font = skrifa::FontRef::from_index(font.data.as_ref(), font.index).unwrap();
+            let coords: Vec<NormalizedCoord> = run.normalized_coords().iter().map(|c| NormalizedCoord::from_bits(c.to_bits())).collect();
+            let outlines = font.outline_glyphs();
+            let hinter = do_hint.then(|| {
+                let opts = HintingOptions {
+                    engine: Engine::AutoFallback,
+                    target: Target::Smooth { mode: SmoothMode::Lcd, symmetric_rendering: true, preserve_linear_metrics: true },
+                };
+                HintingInstance::new(&outlines, Size::new(run.font_size()), LocationRef::new(&coords), opts).ok()
+            }).flatten();
             let mut rel = gr.offset();
             for g in gr.glyphs() {
                 let x = ((origin[0] + rel + g.x) * 4.0).round() / 4.0;
                 rel += g.advance;
-                let Some(image) = Render::new(&[Source::Outline])
-                    .format(Format::Alpha)
-                    .embolden(embolden)
-                    .offset(Vector::new(x.fract() - embolden, -embolden))
-                    .render(&mut scaler, g.id as u16)
-                else {
+                let Some(og) = outlines.get(skrifa::GlyphId::new(g.id)) else {
                     continue;
                 };
-                let p = image.placement;
+                let mut pen = Pen(Vec::new());
+                let settings = match &hinter {
+                    Some(h) => DrawSettings::hinted(h, false),
+                    None => DrawSettings::unhinted(Size::new(run.font_size()), LocationRef::new(&coords)),
+                };
+                if og.draw(settings, &mut pen).is_err() || pen.0.is_empty() {
+                    continue;
+                }
+                let offset = Vector::new(x.fract() - embolden, -embolden);
+                let mut data = Vec::new();
+                let p = if embolden > 0.0 {
+                    let (mut stroke_data, sp) = Mask::with_scratch(&pen.0[..], &mut scratch)
+                        .format(Format::Alpha)
+                        .origin(Origin::BottomLeft)
+                        .style(Stroke::new(embolden * 2.0))
+                        .offset(offset)
+                        .render_offset(offset)
+                        .inspect(|_, _, _| {})
+                        .render();
+                    let (fill_data, fp) = Mask::with_scratch(&pen.0[..], &mut scratch)
+                        .format(Format::Alpha)
+                        .origin(Origin::BottomLeft)
+                        .offset(offset)
+                        .render_offset(offset)
+                        .inspect(|_, _, _| {})
+                        .render();
+                    let (dx, dy) = (fp.left - sp.left, sp.top - fp.top);
+                    for r in 0..fp.height as i32 {
+                        for c in 0..fp.width as i32 {
+                            let (tx, ty) = (c + dx, r + dy);
+                            if tx >= 0 && ty >= 0 && tx < sp.width as i32 && ty < sp.height as i32 {
+                                let dst = &mut stroke_data[(ty * sp.width as i32 + tx) as usize];
+                                *dst = (*dst).max(fill_data[(r * fp.width as i32 + c) as usize]);
+                            }
+                        }
+                    }
+                    data = stroke_data;
+                    sp
+                } else {
+                    Mask::with_scratch(&pen.0[..], &mut scratch)
+                        .format(Format::Alpha)
+                        .origin(Origin::BottomLeft)
+                        .offset(offset)
+                        .render_offset(offset)
+                        .inspect(|fmt, w, h| data.resize(fmt.buffer_size(w, h), 0))
+                        .render_into(&mut data[..], None)
+                };
                 if p.width == 0 || p.height == 0 {
                     continue;
                 }
@@ -62,11 +118,15 @@ fn experimental(
                     cursor[1] += cursor[2] + 1;
                     cursor[2] = 0;
                 }
-                assert!(cursor[1] + p.height + 1 < ATLAS_SIZE, "experimental atlas full");
+                assert!(
+                    cursor[1] + p.height + 1 < ATLAS_SIZE,
+                    "experimental atlas full"
+                );
                 for y in 0..p.height {
                     let dst = ((cursor[1] + y) * ATLAS_SIZE + cursor[0]) as usize;
-                    atlas.data[dst..dst + p.width as usize]
-                        .copy_from_slice(&image.data[(y * p.width) as usize..((y + 1) * p.width) as usize]);
+                    atlas.data[dst..dst + p.width as usize].copy_from_slice(
+                        &data[(y * p.width) as usize..((y + 1) * p.width) as usize],
+                    );
                 }
                 out.push(rune::text::GlyphQuad {
                     rect: [
@@ -94,9 +154,14 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = Path::new(args.get(1).expect("text_quality OUT [FONT FAMILY]"));
     std::fs::create_dir_all(out).unwrap();
-    let path = args.get(2).map(String::as_str).unwrap_or("crates/rune/assets/Inter-Regular.ttf");
+    let path = args
+        .get(2)
+        .map(String::as_str)
+        .unwrap_or("crates/rune/assets/Inter-Regular.ttf");
     let family = args.get(3).map(String::as_str).unwrap_or("Inter");
-    let experiment = args.get(4).map(|hint| (hint.as_str(), args.get(5).unwrap().parse::<f32>().unwrap()));
+    let experiment = args
+        .get(4)
+        .map(|hint| (hint.as_str(), args.get(5).unwrap().parse::<f32>().unwrap()));
     let data: &'static [u8] = Box::leak(std::fs::read(path).unwrap().into_boxed_slice());
     let gpu = Gpu::new(Gpu::instance(), None);
     let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT_LINEAR);
@@ -126,15 +191,20 @@ fn main() {
                     tracking: 0.0,
                     ..TextStyle::new(size, 400.0)
                 };
-                if rune::env::var("RUNE_TEXT_OPSZ").as_deref() == Some("point") {
-                    style = style.optical_size(size);
-                }
-                if rune::env::var("RUNE_TEXT_OPSZ").as_deref() == Some("legacy") {
-                    style = style.optical_sizing(rune::OpticalSize::FontDefault);
-                }
+                if rune::env::var("RUNE_TEXT_OPSZ").as_deref() == Some("point") { style = style.optical_size(size); }
+                if rune::env::var("RUNE_TEXT_OPSZ").as_deref() == Some("legacy") { style = style.optical_sizing(rune::OpticalSize::FontDefault); }
                 let layout = text.layout_rich(string, &[], style, scale, None);
                 if let Some((hint, embolden)) = experiment {
-                    experimental(&layout, scale, origin, hint, embolden, &mut text.atlas, &mut cursor, &mut quads);
+                    experimental(
+                        &layout,
+                        scale,
+                        origin,
+                        hint,
+                        embolden,
+                        &mut text.atlas,
+                        &mut cursor,
+                        &mut quads,
+                    );
                 } else {
                     text.glyphs_for_layout(&layout, scale, origin, false, &mut quads);
                 }
@@ -154,10 +224,10 @@ fn main() {
                     }
                 }
                 rows.push(json!({"size":size,"text":string,"top":origin[1],"glyphs":glyphs,
-                "advance":layout.full_width(),"opsz":match style.optical_size {
-                    rune::OpticalSize::Auto => Some(size), rune::OpticalSize::Fixed(value) => Some(value),
-                    rune::OpticalSize::FontDefault => None,
-                }}));
+                    "advance":layout.full_width(),"opsz":match style.optical_size {
+                        rune::OpticalSize::Auto => Some(size), rune::OpticalSize::Fixed(value) => Some(value),
+                        rune::OpticalSize::FontDefault => None,
+                    }}));
             }
         }
         for dark in [false, true] {
@@ -186,20 +256,21 @@ fn main() {
             target.copy(&mut encoder);
             gpu.queue.submit([encoder.finish()]);
             let name = format!("{}-{}x", if dark { "dark" } else { "light" }, scale);
-            write_png(&out.join(format!("rune-{name}.png")), w, h, &target.read(&gpu.device)).unwrap();
-            std::fs::write(
-                out.join(format!("{name}.json")),
-                serde_json::to_vec_pretty(&json!({
-                    "font":std::fs::canonicalize(path).unwrap(),"family":family,"scale":scale,"width":w,"height":h,
-                    "fg":if dark {238} else {24},"bg":if dark {24} else {238},"gamma":gamma,"rows":rows
-                }))
-                .unwrap(),
+            write_png(
+                &out.join(format!("rune-{name}.png")),
+                w,
+                h,
+                &target.read(&gpu.device),
             )
             .unwrap();
+            std::fs::write(out.join(format!("{name}.json")),serde_json::to_vec_pretty(&json!({
+                "font":std::fs::canonicalize(path).unwrap(),"family":family,"scale":scale,"width":w,"height":h,
+                "fg":if dark {238} else {24},"bg":if dark {24} else {238},"gamma":gamma,"rows":rows
+            })).unwrap()).unwrap();
         }
         // Raw coverage, independent of gamma/blending, for offline experiments.
         let mut raw = vec![0u8; (w * h * 4) as usize];
-        for p in raw.chunks_exact_mut(4) {
+        for p in raw.as_chunks_mut::<4>().0 {
             p[3] = 255;
         }
         for q in &quads {
@@ -212,7 +283,8 @@ fn main() {
                     if dx >= w || dy >= h {
                         continue;
                     }
-                    let v = data[((uv[1] as u32 + y) * ATLAS_SIZE + uv[0] as u32 + x) as usize];
+                    let v = data
+                        [((uv[1] as u32 + y) * ATLAS_SIZE + uv[0] as u32 + x) as usize];
                     let p = ((dy * w + dx) * 4) as usize;
                     for c in 0..3 {
                         raw[p + c] = v;
@@ -241,7 +313,16 @@ fn main() {
             quads.clear();
             let origin = [x, frame as f32 * 40.0 + 2.0];
             if let Some((hint, embolden)) = experiment {
-                experimental(&layout, scale, origin, hint, embolden, &mut text.atlas, &mut cursor, &mut quads);
+                experimental(
+                    &layout,
+                    scale,
+                    origin,
+                    hint,
+                    embolden,
+                    &mut text.atlas,
+                    &mut cursor,
+                    &mut quads,
+                );
             } else {
                 text.glyphs_for_layout(&layout, scale, origin, false, &mut quads);
             }
@@ -259,12 +340,28 @@ fn main() {
             }
             frames.push(json!({"x":x,"instances":instances.len()-start}));
         }
-        renderer.prepare(&gpu.device, &gpu.queue, &mut text.atlas, &instances, (sw, sh));
+        renderer.prepare(
+            &gpu.device,
+            &gpu.queue,
+            &mut text.atlas,
+            &instances,
+            (sw, sh),
+        );
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &sweep.view, [0.0, 0.0, 0.0, 1.0]);
         sweep.copy(&mut encoder);
         gpu.queue.submit([encoder.finish()]);
-        write_png(&out.join(format!("phases-{scale}x.png")), sw, sh, &sweep.read(&gpu.device)).unwrap();
-        std::fs::write(out.join(format!("phases-{scale}x.json")), serde_json::to_vec(&frames).unwrap()).unwrap();
+        write_png(
+            &out.join(format!("phases-{scale}x.png")),
+            sw,
+            sh,
+            &sweep.read(&gpu.device),
+        )
+        .unwrap();
+        std::fs::write(
+            out.join(format!("phases-{scale}x.json")),
+            serde_json::to_vec(&frames).unwrap(),
+        )
+        .unwrap();
     }
 }

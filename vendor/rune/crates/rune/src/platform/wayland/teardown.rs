@@ -18,10 +18,7 @@ pub(crate) const SYNC_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Result of a bounded Wayland teardown sync roundtrip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))),
-    allow(dead_code)
-)]
+#[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
 pub(crate) enum SyncOutcome {
     /// The compositor answered `wl_callback.done`; every preceding destroy request was processed.
     Answered,
@@ -37,22 +34,25 @@ pub(crate) enum SyncOutcome {
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
 pub(crate) fn shutdown_globals() {
     crate::platform::wayland::primary_selection::wire::shutdown();
+    #[cfg(all(feature = "native-file-dialog", target_os = "linux"))]
+    crate::platform::wayland::foreign::wire::shutdown();
     crate::platform::wayland::drop::shutdown();
     crate::platform::wayland::backdrop::shutdown();
     crate::platform::wayland::presentation::shutdown();
     crate::platform::wayland::serial::wire::shutdown();
+    crate::platform::wayland::transient::shutdown();
 }
 
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
 mod wire {
     use std::io::ErrorKind;
     use std::os::fd::AsRawFd;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
+    use winit::raw_window_handle::RawDisplayHandle;
     use wayland_backend::client::{Backend, WaylandError};
     use wayland_client::protocol::wl_callback::{self, WlCallback};
     use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
-    use winit::raw_window_handle::RawDisplayHandle;
 
     use super::SyncOutcome;
 
@@ -87,7 +87,7 @@ mod wire {
             conn.backend().destroy_object(&callback.id()).ok();
         }
         while matches!(queue.dispatch_pending(state), Ok(n) if n > 0) {}
-        let _ = queue.flush();
+        queue.flush().ok();
     }
 
     /// Sends `wl_display.sync` on winit's `wl_display`, flushes all queued destroy requests, and
@@ -113,8 +113,7 @@ mod wire {
         let mut queue = conn.new_event_queue::<SyncState>();
         let callback = conn.display().sync(&queue.handle(), ());
         let mut state = SyncState::default();
-        let deadline = Instant::now() + timeout;
-        let mut want_write = false;
+        let deadline = crate::time::now() + timeout;
 
         let outcome = loop {
             match queue.dispatch_pending(&mut state) {
@@ -123,13 +122,11 @@ mod wire {
                 Err(_) => break SyncOutcome::Failed,
             }
 
-            match queue.flush() {
-                Ok(()) => want_write = false,
-                Err(WaylandError::Io(err)) if err.kind() == ErrorKind::WouldBlock => {
-                    want_write = true;
-                }
+            let want_write = match queue.flush() {
+                Ok(()) => false,
+                Err(WaylandError::Io(err)) if err.kind() == ErrorKind::WouldBlock => true,
                 Err(_) => break SyncOutcome::Failed,
-            }
+            };
 
             if conn.backend().last_error().is_some() {
                 break SyncOutcome::Failed;
@@ -139,13 +136,17 @@ mod wire {
                 continue;
             };
 
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(crate::time::now()) else {
                 drop(guard);
                 break SyncOutcome::TimedOut;
             };
             let wait_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as i32;
             let events = libc::POLLIN | if want_write { libc::POLLOUT } else { 0 };
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events, revents: 0 };
+            let mut pfd = libc::pollfd {
+                fd: guard.connection_fd().as_raw_fd(),
+                events,
+                revents: 0,
+            };
             // SAFETY: `pfd.fd` is the live display socket borrowed by `guard`.
             let ret = unsafe { libc::poll(&mut pfd, 1, wait_ms) };
             if ret < 0 {
@@ -179,10 +180,10 @@ mod wire {
     }
 }
 
-#[cfg(all(test, unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-pub(crate) use wire::sync_connection;
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
 pub(crate) use wire::sync_display;
+#[cfg(all(test, unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+pub(crate) use wire::sync_connection;
 
 #[cfg(test)]
 #[path = "teardown_tests.rs"]

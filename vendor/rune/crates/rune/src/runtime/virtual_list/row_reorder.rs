@@ -25,24 +25,12 @@ impl Reorder {
     /// Measures a commit taking the stack from `old` to `new` presented order, given each row's
     /// presented height (`None` for a row with none) and the gap between rows. A commit that
     /// lands its changes (`animates` false) moves nothing.
-    pub(in crate::runtime) fn measure(
-        &mut self,
-        animates: bool,
-        old: &[NodeId],
-        new: &[NodeId],
-        gap: f32,
-        h: impl Fn(NodeId) -> Option<f32>,
-    ) {
+    pub(in crate::runtime) fn measure(&mut self, animates: bool, old: &[NodeId], new: &[NodeId], gap: f32, h: impl Fn(NodeId) -> Option<f32>) {
         self.jumps.clear();
-        if !animates || old == new {
-            return;
-        }
-        let old_at: HashMap<NodeId, usize> =
-            old.iter().enumerate().filter(|(_, id)| h(**id).is_some()).map(|(k, id)| (*id, k)).collect();
+        if !animates || old == new { return; }
+        let old_at: HashMap<NodeId, usize> = old.iter().enumerate().filter(|(_, id)| h(**id).is_some()).map(|(k, id)| (*id, k)).collect();
         let kept: Vec<(NodeId, usize)> = new.iter().filter_map(|id| old_at.get(id).map(|&k| (*id, k))).collect();
-        if kept.windows(2).all(|w| w[0].1 < w[1].1) {
-            return;
-        }
+        if kept.windows(2).all(|w| w[0].1 < w[1].1) { return; }
         let mut before: Vec<(usize, NodeId)> = kept.iter().map(|&(id, k)| (k, id)).collect();
         before.sort_unstable_by_key(|&(k, _)| k);
         let mut top = 0.0;
@@ -54,9 +42,7 @@ impl Reorder {
         let mut top = 0.0;
         for (id, _) in kept {
             let jump = was[&id] - top;
-            if jump.abs() > 1.0 / 64.0 {
-                self.jumps.insert(id, jump);
-            }
+            if jump.abs() > 1.0 / 64.0 { self.jumps.insert(id, jump); }
             top += h(id).unwrap_or(0.0) + gap;
         }
     }
@@ -76,64 +62,33 @@ pub(in crate::runtime) struct LiveRow {
 }
 
 impl RuntimeCore {
-    pub(in crate::runtime) fn live_row(
-        &self,
-        row: &Node,
-        reorder: &Reorder,
-        ink: bool,
-        joins: bool,
-        list: &crate::el::virtual_list::VirtualList,
-        range: &std::ops::Range<usize>,
-    ) -> Option<(NodeId, LiveRow)> {
+    pub(in crate::runtime) fn live_row(&self, row: &Node, reorder: &Reorder, ink: bool, joins: bool, list: &crate::el::virtual_list::VirtualList, range: &std::ops::Range<usize>) -> Option<(NodeId, LiveRow)> {
         let jump = reorder.jump(row.id);
         let shift = (jump != 0.0 || ink && self.motion.grows.get(&row.id).is_some_and(|g| g.moving())).then_some(jump);
-        if shift.is_none() && !joins {
-            return None;
-        }
+        if shift.is_none() && !joins { return None; }
         let key = row.key.as_deref()?;
-        (range.contains(&list.index_of(key)?) && list.drawn.iter().any(|old| old == key))
-            .then_some((row.id, LiveRow { ink, shift, joins }))
+        (range.contains(&list.index_of(key)?) && list.drawn.iter().any(|old| old == key)).then_some((row.id, LiveRow { ink, shift, joins }))
     }
 
     /// Only a virtual list already showing its tail, in the same viewport, can grow it for a
     /// live arrival. If its viewport changes height too (a tray closing under it), landing
     /// both together avoids first moving by the tray's height and then back by the row's.
-    pub(in crate::runtime) fn live_tail(
-        &self,
-        nodes: &[Node],
-        i: usize,
-        tx: &Tx,
-        stack: &mut Stack,
-    ) -> Option<std::ops::Range<usize>> {
+    pub(in crate::runtime) fn live_tail(&self, nodes: &[Node], i: usize, tx: &Tx, stack: &mut Stack) -> Option<std::ops::Range<usize>> {
         let node = &nodes[i];
-        if tx.commit != Commit::Unprompted
-            || node.instant_changes
-            || !tx.live_growth.iter().any(|(key, _)| node.named(key))
-        {
-            return None;
-        }
+        if !matches!(tx.commit, Commit::Animate | Commit::Unprompted) || node.instant_changes() || !tx.growth_asked().iter().any(|(key, _)| node.named(key)) { return None; }
         let list = self.commit.virtuals.get(&node.path)?;
         let scroll = self.tree.id_of_path(&list.scroll_path)?;
-        if list.nested || list.replaced_view() || list.drawn.is_empty() || !self.scroll.scrolls.get(&scroll)?.pinned() {
-            return None;
-        }
+        if list.nested || list.replaced_view() || list.drawn.is_empty() || !self.scroll.scrolls.get(&scroll)?.pinned() { return None; }
         // The list's own tail is the viewport's tail only if nothing extends below it.
         // A toolbar *after* the list may cover even its last overscanned rows.
         let parent = node.parent?;
-        if nodes[parent].id != scroll
-            || nodes[i + 1..]
-                .iter()
-                .take_while(|n| n.parent >= Some(parent))
-                .any(|n| n.parent == Some(parent) && n.target[3] > node.target[3])
-        {
-            return None;
-        }
+        if nodes[parent].id != scroll || nodes[i + 1..].iter().take_while(|n| n.parent >= Some(parent))
+            .any(|n| n.parent == Some(parent) && n.target[3] > node.target[3]) { return None; }
         let range = list.visible_range(0.0, true);
-        if (stack.viewport_height - list.viewport).abs() >= 1.0 / 64.0 {
-            let (_, row, room) = tx.tail_rooms.iter().rev().find(|(key, _, _)| node.named(key))?;
-            if !range.contains(&list.index_of(row)?) {
-                return None;
-            }
+        if (stack.viewport_height - list.viewport).abs() >= 1.0 / 64.0
+            && let Some((_, row, room)) = tx.tail_rooms_asked().iter().rev().find(|(key, _, _)| node.named(key))
+        {
+            if !range.contains(&list.index_of(row)?) { return None; }
             stack.handoff = self.tree.tail_handoff(&self.scene, &self.motion.grows, nodes, i, parent, row, room)?;
         }
         Some(range)

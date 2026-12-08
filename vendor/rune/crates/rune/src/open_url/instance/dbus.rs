@@ -97,25 +97,17 @@ impl Application {
         }
         if !loop_started() {
             keep_token(token);
-            for link in links {
-                super::super::incoming::receive(link);
-            }
-            if !files.is_empty() {
-                super::super::incoming::receive_files(files);
-            }
+            for link in links { super::super::incoming::receive(link); }
+            if !files.is_empty() { super::super::incoming::receive_files(files); }
             return;
         }
-        deliver(Launch { args: restart_arguments(&uris), links, files, token });
+        let args = restart_arguments(&uris).into_iter().map(Into::into).collect();
+        deliver(Launch { args, cwd: None, links, files, token, deliver_args: false });
     }
 
     /// Rune has no named app actions: an action reopens the app, as a jump list entry's launch
     /// without a link does on Windows.
-    fn activate_action(
-        &self,
-        _action_name: String,
-        _parameter: Vec<OwnedValue>,
-        platform_data: HashMap<String, OwnedValue>,
-    ) {
+    fn activate_action(&self, _action_name: String, _parameter: Vec<OwnedValue>, platform_data: HashMap<String, OwnedValue>) {
         reopen(token(&platform_data));
     }
 }
@@ -126,26 +118,20 @@ fn reopen(token: Option<String>) {
         keep_token(token);
         return;
     }
-    deliver(Launch { args: Vec::new(), links: Vec::new(), files: Vec::new(), token });
+    deliver(Launch { args: Vec::new(), cwd: None, links: Vec::new(), files: Vec::new(), token, deliver_args: false });
 }
 
 /// The activation token in a call's platform data.
 fn token(platform_data: &HashMap<String, OwnedValue>) -> Option<String> {
-    ["activation-token", "desktop-startup-id"].into_iter().find_map(|key| {
-        platform_data.get(key).and_then(|v| <&str>::try_from(v).ok()).filter(|t| !t.is_empty()).map(str::to_owned)
-    })
+    ["activation-token", "desktop-startup-id"]
+        .into_iter()
+        .find_map(|key| platform_data.get(key).and_then(|v| <&str>::try_from(v).ok()).filter(|t| !t.is_empty()).map(str::to_owned))
 }
 
 /// What starts the app again with an `Open` (while it quits, or once its loop has ended): the
 /// URIs that sorted as links or files, as received, so the new process sorts them the same way.
 fn restart_arguments(uris: &[String]) -> Vec<String> {
-    uris.iter()
-        .filter(|uri| {
-            let (links, files) = super::sort_arguments(std::slice::from_ref(uri));
-            !links.is_empty() || !files.is_empty()
-        })
-        .cloned()
-        .collect()
+    uris.iter().filter(|uri| { let (links, files) = super::sort_arguments(std::slice::from_ref(uri)); !links.is_empty() || !files.is_empty() }).cloned().collect()
 }
 
 /// The object path the interface is served at: `/` plus `id` with its dots as slashes and its

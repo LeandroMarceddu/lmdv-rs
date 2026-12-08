@@ -55,8 +55,7 @@ pub fn dock_h() -> f32 {
 
 fn energy(s: &State, k: &Kit, h: f32) -> (El, El) {
     let bars_h = h - 22.0;
-    let mut bars =
-        row().key("bars").w_full().h(bars_h).items_end().gap(6.0).on_press(|s: &mut State| s.act(Action::Energy));
+    let mut bars = row().key("bars").w_full().h(bars_h).items_end().gap(6.0).on_press(|s: &mut State| s.act(Action::Energy));
     let mut days = row().w_full().gap(6.0);
     for (i, v) in s.m.energy.iter().enumerate() {
         let peak = s.m.energy.iter().cloned().fold(0.0, f32::max) == *v;
@@ -65,27 +64,19 @@ fn energy(s: &State, k: &Kit, h: f32) -> (El, El) {
                 .w(0.0)
                 .h(10.0 + v * (bars_h - 10.0))
                 .radius(6.0)
-                .gradient(
-                    c(if peak { lch(0.8, 0.13, 240.0) } else { lch(0.5, 0.1, 250.0) }),
-                    c(if peak { color::ACCENT } else { lch(0.36, 0.07, 255.0) }),
-                )
+                .gradient(c(if peak { lch(0.8, 0.13, 240.0) } else { lch(0.5, 0.1, 250.0) }), c(if peak { color::ACCENT } else { lch(0.36, 0.07, 255.0) }))
                 .motion(spring(s.springs.travel)),
         );
         days = days.child(row().grow(1.0).w(0.0).center().child(caption(DAYS[i])));
     }
-    let aside = RollingText::new("kwh", format!("{} kWh", s.m.energy_kwh()))
-        .value(s.m.kwh_tenths as f64)
-        .font(nums(12.0, 560.0))
-        .color(c(color::TEXT_2))
-        .build(k);
+    let aside = RollingText::new("kwh", format!("{} kWh", s.m.energy_kwh())).value(s.m.kwh_tenths as f64).font(nums(12.0, 560.0)).color(c(color::TEXT_2)).build(k);
     (aside, col().w_full().gap(6.0).child(bars).child(days))
 }
 
 fn chips(s: &State, _k: &Kit) -> (El, El) {
     let snap = spring(s.springs.snap);
     let mut wrap = row().w_full().flex_wrap().gap(6.0).motion(spring(s.springs.layout));
-    for i in 0..s.m.chips_shown() {
-        let on = s.m.chips[i];
+    for (i, &on) in s.m.chips.iter().take(s.m.chips_shown()).enumerate() {
         wrap = wrap.child(
             row()
                 .key(format!("chip{i}"))
@@ -98,12 +89,7 @@ fn chips(s: &State, _k: &Kit) -> (El, El) {
                 .press_scale(0.94)
                 .transition(Transition::scale(0.8))
                 .on_press(move |s: &mut State| s.act(Action::Chip(i as u8)))
-                .child(
-                    text(CHIPS[i])
-                        .font(font(13.0, 540.0))
-                        .color(c(if on { color::ON_ACCENT } else { color::TEXT_2 }))
-                        .motion(snap),
-                )
+                .child(text(CHIPS[i]).font(font(13.0, 540.0)).color(c(if on { color::ON_ACCENT } else { color::TEXT_2 })).motion(snap))
                 .motion(snap),
         );
     }
@@ -115,12 +101,7 @@ fn chips(s: &State, _k: &Kit) -> (El, El) {
         .center()
         .hover(c(color::WELL))
         .on_press(|s: &mut State| s.act(Action::ChipsMore))
-        .child(
-            RollingText::new("more-label", if s.m.chips_open { "Less" } else { "More" })
-                .font(font(12.0, 560.0))
-                .color(c(color::ACCENT))
-                .build(_k),
-        );
+        .child(RollingText::new("more-label", if s.m.chips_open { "Less" } else { "More" }).font(font(12.0, 560.0)).color(c(color::ACCENT)).build(_k));
     (more, wrap)
 }
 
@@ -137,17 +118,8 @@ fn orb(s: &State, k: &Kit, h: f32) -> (El, El) {
         .rotate(o.turn.to_radians())
         .motion(spring(s.springs.morph))
         .on_press(|s: &mut State| s.act(Action::Orb))
-        .child(
-            el().size(side * 0.34, side * 0.34)
-                .absolute(side * 0.14, side * 0.14)
-                .radius(side * 0.17)
-                .fill(c(lch(1.0, 0.0, 0.0).alpha(0.28))),
-        );
-    let aside = RollingText::new("hue", format!("{:.0}°", o.hue))
-        .value(o.hue as f64)
-        .font(nums(12.0, 560.0))
-        .color(c(color::TEXT_2))
-        .build(k);
+        .child(el().size(side * 0.34, side * 0.34).absolute(side * 0.14, side * 0.14).radius(side * 0.17).fill(c(lch(1.0, 0.0, 0.0).alpha(0.28))));
+    let aside = RollingText::new("hue", format!("{:.0}°", o.hue)).value(o.hue as f64).font(nums(12.0, 560.0)).color(c(color::TEXT_2)).build(k);
     (aside, row().w_full().h(h).center().child(shape))
 }
 
@@ -170,32 +142,17 @@ fn transfers(s: &State, k: &Kit) -> (El, El) {
                         .center_y()
                         .child(text(*name).font(font(13.0, 500.0)).color(c(color::TEXT)).truncate())
                         .child(spacer())
-                        .child(
-                            RollingText::new(format!("pct{i}"), label)
-                                .value(p as f64)
-                                .font(nums(12.0, 560.0))
-                                .color(c(if done { color::GOOD } else { color::TEXT_2 }))
-                                .trailing()
-                                .build(k),
-                        ),
+                        .child(RollingText::new(format!("pct{i}"), label).value(p as f64).font(nums(12.0, 560.0)).color(c(if done { color::GOOD } else { color::TEXT_2 })).trailing().build(k)),
                 )
                 .child(
                     el().w_full().h(6.0).radius(3.0).fill(c(color::WELL)).child(
-                        el().w_frac(p.max(0.02))
-                            .h(6.0)
-                            .radius(3.0)
-                            .fill(c(if done { color::GOOD } else { color::ACCENT }))
-                            .motion(travel),
+                        el().w_frac(p.max(0.02)).h(6.0).radius(3.0).fill(c(if done { color::GOOD } else { color::ACCENT })).motion(travel),
                     ),
                 ),
         );
     }
     let active = s.m.transfers.iter().filter(|p| **p < 1.0).count();
-    let aside = RollingText::new("active", format!("{active} active"))
-        .value(active as f64)
-        .font(font(12.0, 460.0))
-        .color(c(color::TEXT_3))
-        .build(k);
+    let aside = RollingText::new("active", format!("{active} active")).value(active as f64).font(font(12.0, 460.0)).color(c(color::TEXT_3)).build(k);
     (aside, rows)
 }
 
@@ -203,7 +160,7 @@ fn thousands(n: u32) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -212,13 +169,10 @@ fn thousands(n: u32) -> String {
 }
 
 fn visitors(s: &State, k: &Kit, h: f32) -> (El, El) {
-    let count = row().key("count").on_press(|s: &mut State| s.act(Action::Visitors)).child(
-        RollingText::new("visitors", thousands(s.m.visitors))
-            .value(s.m.visitors as f64)
-            .font(nums(40.0, 660.0))
-            .color(c(color::TEXT))
-            .build(k),
-    );
+    let count = row()
+        .key("count")
+        .on_press(|s: &mut State| s.act(Action::Visitors))
+        .child(RollingText::new("visitors", thousands(s.m.visitors)).value(s.m.visitors as f64).font(nums(40.0, 660.0)).color(c(color::TEXT)).build(k));
     let chart_h = h - 52.0 - 18.0 - 14.0;
     let newest = s.m.visits.last().map(|v| v.id);
     let mut chart = row().w_full().h(chart_h).items_end().gap(4.0).motion(spring(s.springs.layout));
@@ -235,8 +189,7 @@ fn visitors(s: &State, k: &Kit, h: f32) -> (El, El) {
         );
     }
     let body = col().gap(4.0).child(count).child(caption("Unique visitors today")).child(el().h(10.0)).child(chart);
-    let live =
-        row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(c(color::GOOD))).child(caption("Live"));
+    let live = row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(c(color::GOOD))).child(caption("Live"));
     (live, body)
 }
 

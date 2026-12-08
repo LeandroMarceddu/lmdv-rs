@@ -2,27 +2,12 @@ use super::Resample;
 
 /// A window's drawables: presents number them, Metal reports them on screen later.
 #[derive(Default)]
-struct Sim {
-    state: Resample,
-    acquired: u64,
-    on_screen: u64,
-    resamples: usize,
-}
+struct Sim { state: Resample, acquired: u64, on_screen: u64, resamples: usize }
 
 impl Sim {
-    fn present(&mut self) -> u64 {
-        self.acquired += 1;
-        self.state.presented(self.acquired);
-        self.acquired
-    }
-    fn land(&mut self, n: u64) {
-        self.on_screen = self.on_screen.max(n);
-    }
-    fn turn(&mut self) {
-        if self.state.turn(self.on_screen) {
-            self.resamples += 1;
-        }
-    }
+    fn present(&mut self) -> u64 { self.acquired += 1; self.state.presented(self.acquired); self.acquired }
+    fn land(&mut self, n: u64) { self.on_screen = self.on_screen.max(n); }
+    fn turn(&mut self) { if self.state.turn(self.on_screen) { self.resamples += 1; } }
     /// Present a frame, let a turn pass before it lands, then land it and turn again.
     fn frame(&mut self) {
         let n = self.present();
@@ -51,16 +36,12 @@ fn first_show_resamples_once_its_first_frame_is_on_screen() {
 #[test]
 fn ordinary_frames_never_resample() {
     let mut sim = Sim::default();
-    for _ in 0..20 {
-        sim.frame();
-    }
+    for _ in 0..20 { sim.frame(); }
     assert_eq!(sim.resamples, 0);
     sim.state.shown(sim.acquired);
     sim.turn();
     assert_eq!(sim.resamples, 1);
-    for _ in 0..20 {
-        sim.frame();
-    }
+    for _ in 0..20 { sim.frame(); }
     assert_eq!(sim.resamples, 1, "frames after the resample don't repeat it");
 }
 

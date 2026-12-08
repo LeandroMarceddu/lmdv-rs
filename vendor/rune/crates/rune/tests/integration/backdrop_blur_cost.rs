@@ -12,28 +12,12 @@ struct Bar {
 }
 
 fn view(s: &Bar, _: &mut Cx<Bar>) -> El {
-    let rows = (0..200).map(|i| {
-        row()
-            .w_full()
-            .h(56.0)
-            .px(16.0)
-            .gap(12.0)
-            .center_y()
-            .child(el().size(40.0, 40.0).radius(12.0).fill(oklch(0.7, 0.16, (i as f32 * 47.0) % 360.0)))
-            .child(el().size(180.0, 12.0).radius(6.0).fill(oklch(0.4, 0.0, 0.0)))
-    });
+    let rows = (0..200).map(|i| row().w_full().h(56.0).px(16.0).gap(12.0).center_y()
+        .child(el().size(40.0, 40.0).radius(12.0).fill(oklch(0.7, 0.16, (i as f32 * 47.0) % 360.0)))
+        .child(el().size(180.0, 12.0).radius(6.0).fill(oklch(0.4, 0.0, 0.0))));
     let bar = el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(60.0).fill(Color::WHITE.alpha(0.6));
-    el().w_full()
-        .h_full()
-        .fill(Color::WHITE)
-        .child(
-            col()
-                .key("list")
-                .w_full()
-                .h_full()
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(col().w_full().children(rows)),
-        )
+    el().w_full().h_full().fill(Color::WHITE)
+        .child(col().key("list").w_full().h_full().scroll(ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
         .child(if s.blur { bar.backdrop_blur(20.0) } else { bar })
 }
 
@@ -43,9 +27,7 @@ fn view(s: &Bar, _: &mut Cx<Bar>) -> El {
 fn gpu_time(gpu: &Gpu, mut draw: impl FnMut(&mut wgpu::CommandEncoder)) -> f64 {
     const K: u32 = 24;
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    for _ in 0..K {
-        draw(&mut enc);
-    }
+    for _ in 0..K { draw(&mut enc); }
     let commands = enc.finish();
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     let t0 = rune::time::now();
@@ -67,20 +49,15 @@ fn frosted_bar_cost() {
     for (w, h) in [(390.0f32, 844.0f32), (1280.0, 800.0)] {
         let size = ((w * 2.0) as u32, (h * 2.0) as u32);
         let target = Offscreen::new(&gpu.device, size.0, size.1);
-        let mut sides: Vec<_> = [false, true]
-            .into_iter()
-            .map(|blur| {
-                let mut rt = Runtime::new(Bar { blur }, view, (w, h), Env::new(false, 2.0));
-                rt.frame(0.0);
-                for _ in 0..4 {
-                    rt.frame(1.0 / 120.0);
-                }
-                let idle = !rt.frame(1.0 / 120.0);
-                let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-                renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
-                (blur, rt, renderer, idle, Vec::new(), Vec::new(), Vec::new(), Vec::new())
-            })
-            .collect();
+        let mut sides: Vec<_> = [false, true].into_iter().map(|blur| {
+            let mut rt = Runtime::new(Bar { blur }, view, (w, h), Env::new(false, 2.0));
+            rt.frame(0.0);
+            for _ in 0..4 { rt.frame(1.0 / 120.0); }
+            let idle = !rt.frame(1.0 / 120.0);
+            let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
+            renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
+            (blur, rt, renderer, idle, Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        }).collect();
         // Alternate the two sides so clock and thermal drift hit both alike.
         for round in 0..12 {
             for (_, rt, renderer, _, still, scroll, frame_ms, encode_ms) in &mut sides {
@@ -107,14 +84,8 @@ fn frosted_bar_cost() {
             }
         }
         for (blur, _, _, idle, still, scroll, frame_ms, encode_ms) in sides {
-            eprintln!(
-                "{w}x{h} pt @2x blur={blur}: idle frame asks for redraw: {}; gpu still {:.4} ms, scrolling {:.4} ms; cpu frame {:.4} ms, prepare+encode {:.4} ms",
-                !idle,
-                median(still),
-                median(scroll),
-                median(frame_ms),
-                median(encode_ms)
-            );
+            eprintln!("{w}x{h} pt @2x blur={blur}: idle frame asks for redraw: {}; gpu still {:.4} ms, scrolling {:.4} ms; cpu frame {:.4} ms, prepare+encode {:.4} ms",
+                !idle, median(still), median(scroll), median(frame_ms), median(encode_ms));
         }
     }
 }

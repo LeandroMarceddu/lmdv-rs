@@ -20,9 +20,10 @@ use rune::tok::{self, type_};
 use std::path::PathBuf;
 
 use rune::{
-    Align, App, AppHandle, AppSpec, CloseResponse, Color, Cx, DisplayTarget, El, Image, ImageCache, Key, KeyEvent,
-    MacWindowOptions, OverlayPlacement, QuitResponse, ResizeEdge, ScreenEdge, SurfaceFit, TextEdit, Tx, Waker,
-    WindowOptions, WindowSpec, col, el, row, spacer, text, text_input,
+    Align, App, AppHandle, AppSpec, CloseResponse, Color, Cx, DisplayTarget, El, Image, ImageCache,
+    Key, KeyEvent, MacWindowOptions, OverlayPlacement, QuitResponse, ResizeEdge, ScreenEdge,
+    SurfaceFit, TextEdit, Tx, Waker, WindowOptions, WindowSpec, col, el, row, spacer, text,
+    text_input,
 };
 
 /// Recording with `--desktop`: there is no native chrome, so the app draws its own.
@@ -127,9 +128,7 @@ impl Notes {
             self.cache = Some(cache);
         }
         if wait {
-            for icon in &self.icons {
-                icon.wait().ok();
-            }
+            for icon in &self.icons { icon.wait().ok(); }
         }
     }
 }
@@ -151,9 +150,7 @@ impl Launcher {
             self.cache = Some(cache);
         }
         if wait {
-            for icon in &self.icons {
-                icon.wait().ok();
-            }
+            for icon in &self.icons { icon.wait().ok(); }
         }
     }
 }
@@ -170,7 +167,8 @@ fn item_icon(icon: Option<&Image>, title: &str, on: bool, t: &tok::Theme) -> El 
     let initial = title.chars().next().unwrap_or('•').to_string();
     let bg = if on { Color::WHITE.alpha(0.22) } else { t.control_off.alpha(0.75) };
     let fg = if on { Color::WHITE } else { t.text_secondary };
-    let box_el = el().size(18.0, 18.0).radius(4.0).fill(bg).center().child(text(initial).font(type_::LABEL).color(fg));
+    let box_el = el().size(18.0, 18.0).radius(4.0).fill(bg).center()
+        .child(text(initial).font(type_::LABEL).color(fg));
     if icon.is_some_and(Image::is_not_found) { box_el } else { box_el.opacity(0.6) }
 }
 
@@ -180,58 +178,27 @@ fn notes_view(s: &Notes, _: &mut Cx<Notes>) -> El {
     let entry = &NOTES[s.selected];
     let edited = s.edited[s.selected];
     let light = |c: (f32, f32, f32), dot: bool| {
-        let base = el().size(12.0, 12.0).radius(6.0).center().fill(if s.focused {
-            Color { r: c.0, g: c.1, b: c.2, a: 1.0 }
-        } else {
-            t.control_off
-        });
+        let base = el().size(12.0, 12.0).radius(6.0).center()
+            .fill(if s.focused { Color { r: c.0, g: c.1, b: c.2, a: 1.0 } } else { t.control_off });
         if dot { base.child(el().size(4.0, 4.0).radius(2.0).fill(Color::BLACK.alpha(0.55))) } else { base }
     };
     let bar_title = if s.represented_attached { entry.file } else { "Notes" };
-    let title_bar = row()
-        .h(38.0)
-        .px(14.0)
-        .gap(8.0)
-        .center_y()
-        .child(light((1.0, 0.37, 0.34), edited))
-        .child(light((1.0, 0.74, 0.18), false))
-        .child(light((0.16, 0.79, 0.25), false))
-        .child(spacer())
-        .child(text(bar_title).font(type_::TITLE).color(t.text_secondary))
-        .child(spacer())
+    let title_bar = row().h(38.0).px(14.0).gap(8.0).center_y()
+        .child(light((1.0, 0.37, 0.34), edited)).child(light((1.0, 0.74, 0.18), false)).child(light((0.16, 0.79, 0.25), false))
+        .child(spacer()).child(text(bar_title).font(type_::TITLE).color(t.text_secondary)).child(spacer())
         .child(el().w(52.0));
     let mut list = col().key("list").w(170.0).h_full().px(8.0).gap(2.0);
     for (i, entry) in NOTES.iter().enumerate() {
         let on = i == s.selected;
         let suffix = if s.edited[i] { " •" } else { "" };
-        list = list.child(
-            row()
-                .key(format!("note-{i}"))
-                .h(30.0)
-                .px(10.0)
-                .gap(8.0)
-                .radius(6.0)
-                .center_y()
-                .fill(if on { accent.alpha(0.85) } else { Color::TRANSPARENT })
-                .child(item_icon(s.icons.get(i), entry.title, on, &t))
-                .child(text(format!("{}{suffix}", entry.title)).font(type_::BODY).color(if on {
-                    Color::WHITE
-                } else {
-                    t.text
-                }))
-                .on_press_tx(move |s: &mut Notes, tx| s.select_note(i, tx)),
-        );
+        list = list.child(row().key(format!("note-{i}")).h(30.0).px(10.0).gap(8.0).radius(6.0).center_y()
+            .fill(if on { accent.alpha(0.85) } else { Color::TRANSPARENT })
+            .child(item_icon(s.icons.get(i), entry.title, on, &t))
+            .child(text(format!("{}{suffix}", entry.title)).font(type_::BODY).color(if on { Color::WHITE } else { t.text }))
+            .on_press_tx(move |s: &mut Notes, tx| s.select_note(i, tx)));
     }
     let chip = |key: &'static str, label: &'static str, active: bool| {
-        row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .h(26.0)
-            .px(10.0)
-            .radius(6.0)
-            .center_y()
+        row().key(key).role("button").label(label).focusable(true).h(26.0).px(10.0).radius(6.0).center_y()
             .fill(if active { accent.alpha(0.85) } else { t.control_off.alpha(0.75) })
             .child(text(label).font(type_::LABEL).color(if active { Color::WHITE } else { t.text }))
     };
@@ -255,23 +222,14 @@ fn notes_view(s: &Notes, _: &mut Cx<Notes>) -> El {
     } else {
         "No represented file · accepts_first_mouse: false".to_owned()
     };
-    let page = col()
-        .key("page")
-        .grow(1.0)
-        .h_full()
-        .padding(20.0)
-        .gap(10.0)
-        .fill(t.bg)
+    let page = col().key("page").grow(1.0).h_full().padding(20.0).gap(10.0).fill(t.bg)
         .child(text(entry.title).font(type_::TITLE.lh(22.0)).color(t.text))
         .child(text(entry.body).font(type_::BODY.lh(20.0)).color(t.text_secondary))
         .child(spacer())
         .child(row().gap(8.0).child(toggle_edited).child(toggle_file))
         .child(text(doc_status).font(type_::LABEL).color(t.text_secondary.alpha(0.75)))
         .child(text("⌘Space to search").font(type_::LABEL).color(t.text_secondary.alpha(0.7)));
-    let mut root = col()
-        .w_full()
-        .h_full()
-        .fill(t.card)
+    let mut root = col().w_full().h_full().fill(t.card)
         .child(if DESKTOP.load(Ordering::Relaxed) { title_bar } else { el().h(28.0) })
         .child(row().w_full().grow(1.0).child(list).child(page));
     if s.prompt != UnsavedPrompt::None {
@@ -283,25 +241,23 @@ fn notes_view(s: &Notes, _: &mut Cx<Notes>) -> El {
         } else {
             format!("{unsaved} notes have unsaved changes. Save before {verb}?")
         };
-        let (discard_label, save_label) =
-            if is_quit { ("Discard & Quit", "Save & Quit") } else { ("Discard & Close", "Save & Close") };
-        let cancel = chip("close-cancel", "Cancel", false).on_press(|s: &mut Notes| s.prompt = UnsavedPrompt::None);
-        let discard = chip("close-discard", discard_label, false).on_press_tx(move |s: &mut Notes, tx| {
-            s.clear_unsaved(tx);
-            if is_quit {
-                tx.quit();
-            } else {
-                tx.close_window();
-            }
-        });
-        let save = chip("close-save", save_label, true).on_press_tx(move |s: &mut Notes, tx| {
-            s.clear_unsaved(tx);
-            if is_quit {
-                tx.quit();
-            } else {
-                tx.close_window();
-            }
-        });
+        let (discard_label, save_label) = if is_quit {
+            ("Discard & Quit", "Save & Quit")
+        } else {
+            ("Discard & Close", "Save & Close")
+        };
+        let cancel = chip("close-cancel", "Cancel", false)
+            .on_press(|s: &mut Notes| s.prompt = UnsavedPrompt::None);
+        let discard = chip("close-discard", discard_label, false)
+            .on_press_tx(move |s: &mut Notes, tx| {
+                s.clear_unsaved(tx);
+                if is_quit { tx.quit(); } else { tx.close_window(); }
+            });
+        let save = chip("close-save", save_label, true)
+            .on_press_tx(move |s: &mut Notes, tx| {
+                s.clear_unsaved(tx);
+                if is_quit { tx.quit(); } else { tx.close_window(); }
+            });
         let dialog = col()
             .key("close-confirm-dialog")
             .role("dialog")
@@ -331,13 +287,8 @@ fn launcher_view(s: &Launcher, _: &mut Cx<Launcher>) -> El {
     let t = tok::theme(true);
     let accent = tok::accent(0, true);
     let found = matches(&s.query.text);
-    let field = text_input(&s.query, type_::BODY.lh(26.0))
-        .key("query")
-        .label("Search notes")
-        .single_line()
-        .grow(1.0)
-        .color(t.text)
-        .placeholder("Search notes", t.text_secondary)
+    let field = text_input(&s.query, type_::BODY.lh(26.0)).key("query").label("Search notes").single_line().grow(1.0)
+        .color(t.text).placeholder("Search notes", t.text_secondary)
         .on_edit(|s: &mut Launcher| &mut s.query)
         .on_input_key(|s: &mut Launcher, ev: &KeyEvent, tx: &mut Tx| {
             let n = matches(&s.query.text).len();
@@ -351,98 +302,37 @@ fn launcher_view(s: &Launcher, _: &mut Cx<Launcher>) -> El {
         })
         .on_input_change(|s: &mut Launcher, _| s.picked = 0)
         .on_submit(open_picked);
-    let mut panel = col()
-        .key("panel")
-        .w_full()
-        .grow(1.0)
-        .radius(14.0)
-        .clip_rounded(14.0)
-        .fill(t.card)
-        .border(1.0, Color::WHITE.alpha(0.1))
-        .child(
-            row()
-                .h(56.0)
-                .px(18.0)
-                .gap(12.0)
-                .center_y()
-                .window_drag()
-                .child(text("⌕").font(type_::TITLE.lh(26.0)).color(t.text_secondary))
-                .child(field),
-        );
+    let mut panel = col().key("panel").w_full().grow(1.0).radius(14.0).clip_rounded(14.0)
+        .fill(t.card).border(1.0, Color::WHITE.alpha(0.1))
+        .child(row().h(56.0).px(18.0).gap(12.0).center_y().window_drag()
+            .child(text("⌕").font(type_::TITLE.lh(26.0)).color(t.text_secondary))
+            .child(field));
     if !found.is_empty() {
         let mut results = col().key("results").padding(6.0).gap(2.0);
         for (row_i, &i) in found.iter().enumerate() {
             let on = row_i == s.picked;
-            results = results.child(
-                row()
-                    .key(format!("result-{i}"))
-                    .h(36.0)
-                    .px(12.0)
-                    .gap(10.0)
-                    .radius(8.0)
-                    .center_y()
-                    .fill(if on { accent.alpha(0.85) } else { Color::TRANSPARENT })
-                    .child(item_icon(s.icons.get(i), NOTES[i].title, on, &t))
-                    .child(text(NOTES[i].title).font(type_::BODY).color(if on { Color::WHITE } else { t.text })),
-            );
+            results = results.child(row().key(format!("result-{i}")).h(36.0).px(12.0).gap(10.0).radius(8.0).center_y()
+                .fill(if on { accent.alpha(0.85) } else { Color::TRANSPARENT })
+                .child(item_icon(s.icons.get(i), NOTES[i].title, on, &t))
+                .child(text(NOTES[i].title).font(type_::BODY).color(if on { Color::WHITE } else { t.text })));
         }
         panel = panel.child(el().h(1.0).w_full().fill(t.separator)).child(results);
     }
     // 8-way interactive resize strips around the borderless launcher window.
     const EDGE: f32 = 6.0;
     const CORNER: f32 = 12.0;
-    let corner_grip = el()
-        .key("resize-se")
-        .pin(None, None, Some(0.0), Some(0.0))
-        .size(CORNER, CORNER)
+    let corner_grip = el().key("resize-se").pin(None, None, Some(0.0), Some(0.0)).size(CORNER, CORNER)
         .window_resize(ResizeEdge::SouthEast)
         .child(el().pin(None, None, Some(4.0), Some(4.0)).size(5.0, 5.0).radius(2.5).fill(Color::WHITE.alpha(0.22)));
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(panel)
-        .child(
-            el().key("resize-n")
-                .pin(Some(CORNER), Some(0.0), Some(CORNER), None)
-                .h(EDGE)
-                .window_resize(ResizeEdge::North),
-        )
-        .child(
-            el().key("resize-s")
-                .pin(Some(CORNER), None, Some(CORNER), Some(0.0))
-                .h(EDGE)
-                .window_resize(ResizeEdge::South),
-        )
-        .child(
-            el().key("resize-w")
-                .pin(Some(0.0), Some(CORNER), None, Some(CORNER))
-                .w(EDGE)
-                .window_resize(ResizeEdge::West),
-        )
-        .child(
-            el().key("resize-e")
-                .pin(None, Some(CORNER), Some(0.0), Some(CORNER))
-                .w(EDGE)
-                .window_resize(ResizeEdge::East),
-        )
-        .child(
-            el().key("resize-nw")
-                .pin(Some(0.0), Some(0.0), None, None)
-                .size(CORNER, CORNER)
-                .window_resize(ResizeEdge::NorthWest),
-        )
-        .child(
-            el().key("resize-ne")
-                .pin(None, Some(0.0), Some(0.0), None)
-                .size(CORNER, CORNER)
-                .window_resize(ResizeEdge::NorthEast),
-        )
-        .child(
-            el().key("resize-sw")
-                .pin(Some(0.0), None, None, Some(0.0))
-                .size(CORNER, CORNER)
-                .window_resize(ResizeEdge::SouthWest),
-        )
+        .child(el().key("resize-n").pin(Some(CORNER), Some(0.0), Some(CORNER), None).h(EDGE).window_resize(ResizeEdge::North))
+        .child(el().key("resize-s").pin(Some(CORNER), None, Some(CORNER), Some(0.0)).h(EDGE).window_resize(ResizeEdge::South))
+        .child(el().key("resize-w").pin(Some(0.0), Some(CORNER), None, Some(CORNER)).w(EDGE).window_resize(ResizeEdge::West))
+        .child(el().key("resize-e").pin(None, Some(CORNER), Some(0.0), Some(CORNER)).w(EDGE).window_resize(ResizeEdge::East))
+        .child(el().key("resize-nw").pin(Some(0.0), Some(0.0), None, None).size(CORNER, CORNER).window_resize(ResizeEdge::NorthWest))
+        .child(el().key("resize-ne").pin(None, Some(0.0), Some(0.0), None).size(CORNER, CORNER).window_resize(ResizeEdge::NorthEast))
+        .child(el().key("resize-sw").pin(Some(0.0), None, None, Some(0.0)).size(CORNER, CORNER).window_resize(ResizeEdge::SouthWest))
         .child(corner_grip)
 }
 
@@ -457,19 +347,10 @@ fn open_picked(s: &mut Launcher, tx: &mut Tx) {
 fn menu_bar_view(_: &(), _: &mut Cx<()>) -> El {
     let ink = Color::WHITE.alpha(0.92);
     let item = |s: &'static str| text(s).font(type_::BODY).color(ink);
-    row()
-        .w_full()
-        .h_full()
-        .px(14.0)
-        .gap(18.0)
-        .center_y()
-        .fill(Color::BLACK.alpha(0.22))
+    row().w_full().h_full().px(14.0).gap(18.0).center_y().fill(Color::BLACK.alpha(0.22))
         .child(text("◆").font(type_::TITLE).color(ink))
         .child(text("Notes").font(type_::TITLE).color(ink))
-        .child(item("File"))
-        .child(item("Edit"))
-        .child(item("View"))
-        .child(item("Window"))
+        .child(item("File")).child(item("Edit")).child(item("View")).child(item("Window"))
         .child(spacer())
         .child(item("Sat 9:41"))
 }
@@ -537,17 +418,12 @@ fn main() {
                 Launcher { query, picked: 0, me, notes: notes_handle, cache: None, icons: Vec::new() }
             })
             .global_shortcut("cmd+space", |s, _| {
-                s.me.place(
-                    DisplayTarget::Primary,
-                    OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: 150.0, align: Align::Center, inset: 0.0 },
-                );
+                s.me.place(DisplayTarget::Primary, OverlayPlacement::Edge {
+                    edge: ScreenEdge::Top, margin: 150.0, align: Align::Center, inset: 0.0,
+                });
                 s.me.show();
             })
-            .on_focus(|_, focused, tx| {
-                if !focused {
-                    tx.close_window()
-                }
-            });
+            .on_focus(|_, focused, tx| if !focused { tx.close_window() });
         let launcher_options = if cfg!(target_os = "macos") {
             WindowOptions::launcher_panel()
         } else {
@@ -558,31 +434,20 @@ fn main() {
                 resizable: true,
                 min_size: Some((360.0, 140.0)),
                 ..Default::default()
-            }
-            .into()
+            }.into()
         };
         let mut windows: Vec<rune::AnyWindowSpec> = vec![
             WindowSpec::from_app("notes", notes).into(),
             WindowSpec::from_app("launcher", launcher).configured_options(launcher_options).into(),
         ];
-        if DESKTOP.load(Ordering::Relaxed)
-            && let Some(d) = displays.iter().find(|d| d.primary).or(displays.first())
-        {
+        if DESKTOP.load(Ordering::Relaxed) && let Some(d) = displays.iter().find(|d| d.primary).or(displays.first()) {
             let bar = WindowOptions {
-                transparent: true,
-                borderless: true,
-                click_through: true,
-                always_on_top: true,
-                position: Some(d.position),
-                physical_size: Some((d.size.0, (24.0 * d.scale).round() as u32)),
-                min_size: Some((0.0, 0.0)),
-                ..Default::default()
+                transparent: true, borderless: true, click_through: true, always_on_top: true,
+                position: Some(d.position), physical_size: Some((d.size.0, (24.0 * d.scale).round() as u32)),
+                min_size: Some((0.0, 0.0)), ..Default::default()
             };
-            windows.push(
-                WindowSpec::new("menu-bar", AppSpec::new("Menu bar", (0.0, 24.0), || (), menu_bar_view))
-                    .configured_options(bar.macos(MacWindowOptions::default().shadow(false)))
-                    .into(),
-            );
+            windows.push(WindowSpec::new("menu-bar", AppSpec::new("Menu bar", (0.0, 24.0), || (), menu_bar_view))
+                .configured_options(bar.macos(MacWindowOptions::default().shadow(false))).into());
         }
         windows
     });
@@ -680,16 +545,10 @@ mod tests {
 
         // Accessibility tree exposes the dialog and its action buttons.
         let tree = rt.accessibility_tree();
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.role() == rune::accesskit::Role::Dialog && n.label() == Some("Unsaved changes"))
-        );
+        assert!(tree.nodes.iter().any(|(_, n)| n.role() == rune::accesskit::Role::Dialog && n.label() == Some("Unsaved changes")));
         for expected in ["Cancel", "Discard & Close", "Save & Close"] {
             assert!(
-                tree.nodes
-                    .iter()
-                    .any(|(_, n)| n.role() == rune::accesskit::Role::Button && n.label() == Some(expected)),
+                tree.nodes.iter().any(|(_, n)| n.role() == rune::accesskit::Role::Button && n.label() == Some(expected)),
                 "missing dialog button {expected}",
             );
         }
@@ -746,16 +605,10 @@ mod tests {
         assert!(rt.find("close-confirm-dialog").is_some());
 
         let tree = rt.accessibility_tree();
-        assert!(
-            tree.nodes
-                .iter()
-                .any(|(_, n)| n.role() == rune::accesskit::Role::Dialog && n.label() == Some("Unsaved changes"))
-        );
+        assert!(tree.nodes.iter().any(|(_, n)| n.role() == rune::accesskit::Role::Dialog && n.label() == Some("Unsaved changes")));
         for expected in ["Cancel", "Discard & Quit", "Save & Quit"] {
             assert!(
-                tree.nodes
-                    .iter()
-                    .any(|(_, n)| n.role() == rune::accesskit::Role::Button && n.label() == Some(expected)),
+                tree.nodes.iter().any(|(_, n)| n.role() == rune::accesskit::Role::Button && n.label() == Some(expected)),
                 "missing dialog button {expected}",
             );
         }

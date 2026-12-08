@@ -3,13 +3,11 @@ use super::*;
 #[test]
 fn texts_make_hunks_with_three_lines_of_context() {
     let old: String = (1..=20).map(|n| format!("line {n}\n")).collect();
-    let new =
-        old.replace("line 5\n", "line five\n").replace("line 17\n", "").replace("line 20\n", "line 20\nline 21\n");
+    let new = old.replace("line 5\n", "line five\n").replace("line 17\n", "").replace("line 20\n", "line 20\nline 21\n");
     let f = FileDiff::from_texts("a.txt", &old, &new);
     let headers: Vec<String> = f.hunks.iter().map(Hunk::header).collect();
     assert_eq!(headers, vec!["@@ -2,7 +2,7 @@ line 1", "@@ -14,7 +14,7 @@ line 13"]);
-    let second: Vec<(LineKind, Option<u32>, Option<u32>)> =
-        f.hunks[1].lines.iter().map(|l| (l.kind, l.old, l.new)).collect();
+    let second: Vec<(LineKind, Option<u32>, Option<u32>)> = f.hunks[1].lines.iter().map(|l| (l.kind, l.old, l.new)).collect();
     assert_eq!(second[3], (LineKind::Removed, Some(17), None));
     assert_eq!(second.last(), Some(&(LineKind::Added, None, Some(20))));
     assert_eq!((f.additions(), f.deletions()), (2, 2));
@@ -21,19 +19,11 @@ fn texts_make_hunks_with_three_lines_of_context() {
 #[test]
 fn a_missing_final_newline_is_a_change() {
     let f = FileDiff::from_texts("a", "one\ntwo", "one\ntwo\n");
-    let l: Vec<(LineKind, &str, bool)> =
-        f.hunks[0].lines.iter().map(|l| (l.kind, l.text.as_str(), l.no_newline)).collect();
-    assert_eq!(
-        l,
-        vec![(LineKind::Context, "one", false), (LineKind::Removed, "two", true), (LineKind::Added, "two", false)]
-    );
+    let l: Vec<(LineKind, &str, bool)> = f.hunks[0].lines.iter().map(|l| (l.kind, l.text.as_str(), l.no_newline)).collect();
+    assert_eq!(l, vec![(LineKind::Context, "one", false), (LineKind::Removed, "two", true), (LineKind::Added, "two", false)]);
     let both_missing = FileDiff::from_texts("a", "one\ntwo", "one\nthree");
-    let l2: Vec<(LineKind, &str, bool)> =
-        both_missing.hunks[0].lines.iter().map(|l| (l.kind, l.text.as_str(), l.no_newline)).collect();
-    assert_eq!(
-        l2,
-        vec![(LineKind::Context, "one", false), (LineKind::Removed, "two", true), (LineKind::Added, "three", true)]
-    );
+    let l2: Vec<(LineKind, &str, bool)> = both_missing.hunks[0].lines.iter().map(|l| (l.kind, l.text.as_str(), l.no_newline)).collect();
+    assert_eq!(l2, vec![(LineKind::Context, "one", false), (LineKind::Removed, "two", true), (LineKind::Added, "three", true)]);
     assert!(FileDiff::from_texts("a", "same\n", "same\n").hunks.is_empty());
     assert!(FileDiff::from_texts("a", "same", "same").hunks.is_empty());
     // CRLF normalizes line endings while preserving changes.
@@ -150,8 +140,7 @@ fn diff_options_default_matches_existing_constructors() {
     assert_eq!(plain.hunks, with_default.hunks);
     assert_eq!((plain.additions(), plain.deletions()), (2, 2));
 
-    let renamed =
-        FileDiff::between_with(Some("old.txt".into()), Some("new.txt".into()), old, new, DiffOptions::new().context(0));
+    let renamed = FileDiff::between_with(Some("old.txt".into()), Some("new.txt".into()), old, new, DiffOptions::new().context(0));
     assert_eq!(renamed.status, FileStatus::Renamed);
     assert_eq!(renamed.hunks.len(), 1);
 }

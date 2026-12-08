@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use super::bench::{clear, gpu};
 use super::resource::MetalBuffer;
@@ -8,13 +8,9 @@ use super::*;
 const W: u32 = 64;
 const H: u32 = 32;
 
-fn shared(device: &wgpu::Device) -> Arc<Shared> {
-    device.as_custom::<MetalDevice>().unwrap().shared.clone()
-}
+fn shared(device: &wgpu::Device) -> Arc<Shared> { device.as_custom::<MetalDevice>().unwrap().shared.clone() }
 
-fn last(device: &wgpu::Device) -> u64 {
-    shared(device).state.lock().last
-}
+fn last(device: &wgpu::Device) -> u64 { shared(device).state.lock().last }
 
 fn wgpu_metal() -> (wgpu::Device, wgpu::Queue) {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -26,21 +22,10 @@ fn wgpu_metal() -> (wgpu::Device, wgpu::Queue) {
     pollster::block_on(adapter.request_device(&desc)).unwrap()
 }
 
-fn texture(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-    (width, height): (u32, u32),
-    usage: wgpu::TextureUsages,
-) -> wgpu::Texture {
+fn texture(device: &wgpu::Device, format: wgpu::TextureFormat, (width, height): (u32, u32), usage: wgpu::TextureUsages) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage,
-        view_formats: &[],
+        label: None, size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
+        dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[],
     })
 }
 
@@ -49,14 +34,9 @@ fn buffer(device: &wgpu::Device, size: u64, usage: wgpu::BufferUsages) -> wgpu::
 }
 
 fn copy_out(encoder: &mut wgpu::CommandEncoder, from: &wgpu::Texture, to: &wgpu::Buffer) {
-    encoder.copy_texture_to_buffer(
-        from.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: to,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(H) },
-        },
-        from.size(),
-    );
+    encoder.copy_texture_to_buffer(from.as_image_copy(), wgpu::TexelCopyBufferInfo {
+        buffer: to, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(H) },
+    }, from.size());
 }
 
 fn read(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Vec<u8> {
@@ -104,93 +84,30 @@ struct FOut { @location(0) color: vec4<f32>, @location(1) mask: vec4<f32> };
 /// target (through a texture-to-texture copy) and the mask target, as read back.
 fn scene(device: &wgpu::Device, queue: &wgpu::Queue) -> (Vec<u8>, Vec<u8>) {
     use wgpu::{BufferUsages as B, ShaderStages as S, TextureUsages as T};
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("scene"),
-        source: wgpu::ShaderSource::Wgsl(SCENE.into()),
-    });
-    let uniform = |dynamic| wgpu::BindGroupLayoutEntry {
-        binding: 0,
-        visibility: S::VERTEX_FRAGMENT,
-        count: None,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Uniform,
-            has_dynamic_offset: dynamic,
-            min_binding_size: None,
-        },
-    };
-    let globals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            uniform(true),
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: S::FRAGMENT,
-                count: None,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            },
-        ],
-    });
-    let images = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: S::FRAGMENT,
-                count: None,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: S::FRAGMENT,
-                count: None,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            },
-        ],
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&globals), Some(&images)],
-        immediate_size: 0,
-    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("scene"), source: wgpu::ShaderSource::Wgsl(SCENE.into()) });
+    let uniform = |dynamic| wgpu::BindGroupLayoutEntry { binding: 0, visibility: S::VERTEX_FRAGMENT, count: None,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: dynamic, min_binding_size: None } };
+    let globals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
+        uniform(true),
+        wgpu::BindGroupLayoutEntry { binding: 1, visibility: S::FRAGMENT, count: None,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None } },
+    ] });
+    let images = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
+        wgpu::BindGroupLayoutEntry { binding: 0, visibility: S::FRAGMENT, count: None, ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false } },
+        wgpu::BindGroupLayoutEntry { binding: 1, visibility: S::FRAGMENT, count: None, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) },
+    ] });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&globals), Some(&images)], immediate_size: 0 });
     let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("scene"),
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: 32,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &attributes,
-            })],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[
-                Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                }),
-                Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::R8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                }),
-            ],
-        }),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 32, step_mode: wgpu::VertexStepMode::Instance, attributes: &attributes })] },
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[
+            Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
+            Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+        ] }),
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
         depth_stencil: None,
         multisample: Default::default(),
@@ -210,48 +127,17 @@ fn scene(device: &wgpu::Device, queue: &wgpu::Queue) -> (Vec<u8>, Vec<u8>) {
     queue.write_buffer(&instances, 0, bytemuck::cast_slice(&rects));
     let image = texture(device, wgpu::TextureFormat::Rgba8Unorm, (2, 2), T::TEXTURE_BINDING | T::COPY_DST);
     let texels: [u8; 16] = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128];
-    queue.write_texture(
-        image.as_image_copy(),
-        &texels,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8), rows_per_image: None },
-        image.size(),
-    );
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        ..Default::default()
-    });
+    queue.write_texture(image.as_image_copy(), &texels, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(8), rows_per_image: None }, image.size());
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
     let image_view = image.create_view(&Default::default());
-    let group0 = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &globals,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &uniforms,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(32),
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &weights,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(16),
-                }),
-            },
-        ],
-    });
-    let group1 = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &images,
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&image_view) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-        ],
-    });
+    let group0 = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &globals, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: 0, size: wgpu::BufferSize::new(32) }) },
+        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &weights, offset: 0, size: wgpu::BufferSize::new(16) }) },
+    ] });
+    let group1 = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &images, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&image_view) },
+        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+    ] });
     let color = texture(device, wgpu::TextureFormat::Rgba8Unorm, (W, H), T::RENDER_ATTACHMENT | T::COPY_SRC);
     let mask = texture(device, wgpu::TextureFormat::R8Unorm, (W, H), T::RENDER_ATTACHMENT | T::COPY_SRC);
     let copy = texture(device, wgpu::TextureFormat::Rgba8Unorm, (W, H), T::COPY_DST | T::COPY_SRC);
@@ -259,19 +145,11 @@ fn scene(device: &wgpu::Device, queue: &wgpu::Queue) -> (Vec<u8>, Vec<u8>) {
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_buffer_to_buffer(&staging, 0, &weights, 0, 32);
     {
-        let attachment = |view, load| {
-            Some(wgpu::RenderPassColorAttachment {
-                view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-            })
-        };
+        let attachment = |view, load| Some(wgpu::RenderPassColorAttachment { view, resolve_target: None, depth_slice: None,
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[
-                attachment(&color_view, wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.2, b: 0.3, a: 1.0 })),
-                attachment(&mask_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK)),
-            ],
+            color_attachments: &[attachment(&color_view, wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.2, b: 0.3, a: 1.0 })),
+                attachment(&mask_view, wgpu::LoadOp::Clear(wgpu::Color::BLACK))],
             ..Default::default()
         });
         // Groups before the pipeline: they land at the slots it reads.
@@ -283,10 +161,7 @@ fn scene(device: &wgpu::Device, queue: &wgpu::Queue) -> (Vec<u8>, Vec<u8>) {
         pass.draw(0..4, 0..2);
     }
     encoder.copy_texture_to_texture(color.as_image_copy(), copy.as_image_copy(), color.size());
-    let (color_out, mask_out) = (
-        buffer(device, 256 * u64::from(H), B::COPY_DST | B::MAP_READ),
-        buffer(device, 256 * u64::from(H), B::COPY_DST | B::MAP_READ),
-    );
+    let (color_out, mask_out) = (buffer(device, 256 * u64::from(H), B::COPY_DST | B::MAP_READ), buffer(device, 256 * u64::from(H), B::COPY_DST | B::MAP_READ));
     copy_out(&mut encoder, &copy, &color_out);
     copy_out(&mut encoder, &mask, &mask_out);
     queue.submit([encoder.finish()]);
@@ -303,16 +178,8 @@ fn a_scene_matches_wgpus_pixel_for_pixel() {
     assert_ne!(color[at(20, 12)..at(20, 12) + 4], [26, 51, 77, 255], "the quads drew");
     assert_eq!(&color[at(0, 0)..at(0, 0) + 4], &[26, 51, 77, 255], "the scissor kept the clear");
     assert_eq!(mask[(12 * 256 + 20) as usize], 128, "the shader saw four weights");
-    assert!(
-        color == want_color,
-        "color differs from wgpu's at {:?}",
-        color.iter().zip(&want_color).position(|(a, b)| a != b)
-    );
-    assert!(
-        mask == want_mask,
-        "mask differs from wgpu's at {:?}",
-        mask.iter().zip(&want_mask).position(|(a, b)| a != b)
-    );
+    assert!(color == want_color, "color differs from wgpu's at {:?}", color.iter().zip(&want_color).position(|(a, b)| a != b));
+    assert!(mask == want_mask, "mask differs from wgpu's at {:?}", mask.iter().zip(&want_mask).position(|(a, b)| a != b));
 }
 
 const IMMEDIATE_SCENE: &str = r#"
@@ -335,47 +202,19 @@ var<immediate> i: I;
 /// after the immediates'), the second changing only part of them. Returns the target, read back.
 fn immediate_scene(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     use wgpu::{BufferUsages as B, ShaderStages as S, TextureUsages as T};
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("immediates"),
-        source: wgpu::ShaderSource::Wgsl(IMMEDIATE_SCENE.into()),
-    });
-    let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: None,
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: S::FRAGMENT,
-            count: None,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-        }],
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&group_layout)],
-        immediate_size: 32,
-    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("immediates"), source: wgpu::ShaderSource::Wgsl(IMMEDIATE_SCENE.into()) });
+    let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[wgpu::BindGroupLayoutEntry {
+        binding: 0, visibility: S::FRAGMENT, count: None,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+    }] });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&group_layout)], immediate_size: 32 });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("immediates"),
         layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[
+            Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
+        ] }),
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
         depth_stencil: None,
         multisample: Default::default(),
@@ -384,25 +223,16 @@ fn immediate_scene(device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
     });
     let uniform = buffer(device, 16, B::UNIFORM | B::COPY_DST);
     queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&[1.0f32, 0.8, 0.5, 1.0]));
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &group_layout,
-        entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
-    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &group_layout, entries: &[
+        wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+    ] });
     let target = texture(device, wgpu::TextureFormat::Rgba8Unorm, (W, H), T::RENDER_ATTACHMENT | T::COPY_SRC);
     let view = target.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.2, b: 0.3, a: 1.0 }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, resolve_target: None, depth_slice: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.2, b: 0.3, a: 1.0 }), store: wgpu::StoreOp::Store } })],
             ..Default::default()
         });
         // The group before the pipeline: it lands after the immediates' slot.
@@ -426,16 +256,13 @@ fn immediates_match_wgpus_pixel_for_pixel() {
     let adapter = pollster::block_on(instance().request_adapter(&Default::default())).unwrap();
     assert!(adapter.features().contains(wgpu::Features::IMMEDIATES));
     assert_eq!(adapter.limits().max_immediate_size, 4096, "what setVertexBytes takes");
+    assert_eq!(adapter.limits().max_texture_array_layers, 2048, "Metal Apple/Mac 2 family array layer limit");
     let (device, queue) = gpu();
     let pixels = immediate_scene(&device, &queue);
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::METAL;
     let theirs = pollster::block_on(wgpu::Instance::new(descriptor).request_adapter(&Default::default())).unwrap();
-    let desc = wgpu::DeviceDescriptor {
-        required_features: wgpu::Features::IMMEDIATES,
-        required_limits: theirs.limits(),
-        ..Default::default()
-    };
+    let desc = wgpu::DeviceDescriptor { required_features: wgpu::Features::IMMEDIATES, required_limits: theirs.limits(), ..Default::default() };
     let (wgpu_device, wgpu_queue) = pollster::block_on(theirs.request_device(&desc)).unwrap();
     let want = immediate_scene(&wgpu_device, &wgpu_queue);
     let at = |x: u32, y: u32| (y * 256 + x * 4) as usize;
@@ -448,8 +275,7 @@ fn immediates_match_wgpus_pixel_for_pixel() {
 #[allow(unsafe_code)]
 fn a_frame_is_one_command_buffer_and_writes_land() {
     let (device, queue) = gpu();
-    let target =
-        texture(&device, wgpu::TextureFormat::Bgra8UnormSrgb, (64, 64), wgpu::TextureUsages::RENDER_ATTACHMENT);
+    let target = texture(&device, wgpu::TextureFormat::Bgra8UnormSrgb, (64, 64), wgpu::TextureUsages::RENDER_ATTACHMENT);
     queue.submit([]);
     assert_eq!(last(&device), 0, "a lazy-cleared render target queues no eager zeroing upload");
     let empty = device.create_command_encoder(&Default::default());
@@ -472,12 +298,7 @@ fn a_frame_is_one_command_buffer_and_writes_land() {
 #[test]
 fn a_map_waits_for_the_work_before_it() {
     let (device, queue) = gpu();
-    let source = texture(
-        &device,
-        wgpu::TextureFormat::Rgba8Unorm,
-        (W, H),
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-    );
+    let source = texture(&device, wgpu::TextureFormat::Rgba8Unorm, (W, H), wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
     let out = buffer(&device, 256 * u64::from(H), wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
     let view = source.create_view(&Default::default());
     let mut encoder = device.create_command_encoder(&Default::default());
@@ -486,11 +307,7 @@ fn a_map_waits_for_the_work_before_it() {
     let index = queue.submit([encoder.finish()]);
     let mapped = Arc::new(AtomicBool::new(false));
     let flag = mapped.clone();
-    out.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-        if r.is_ok() {
-            flag.store(true, Ordering::SeqCst)
-        }
-    });
+    out.slice(..).map_async(wgpu::MapMode::Read, move |r| { if r.is_ok() { flag.store(true, Ordering::SeqCst) } });
     assert!(!mapped.load(Ordering::SeqCst), "callbacks wait for a poll after their work");
     device.poll(wgpu::PollType::Wait { submission_index: Some(index), timeout: None }).unwrap();
     assert!(mapped.load(Ordering::SeqCst), "the callback runs once the work completed");
@@ -526,7 +343,7 @@ fn resources_stay_alive_until_command_buffer_completes() {
     // Gate the queue so both the zeroing upload CB and the render CB stay in flight while we
     // grab handles to them and drop the caller's own texture and view handles.
     let gate = sh.device.newSharedEvent().unwrap();
-    let wait = sh.command_buffer();
+    let wait = sh.command_buffer().unwrap();
     wait.encodeWaitForEvent_value(ProtocolObject::<dyn MTLEvent>::from_ref(&*gate), 1);
     wait.commit();
 
@@ -573,11 +390,7 @@ fn resources_stay_alive_until_command_buffer_completes() {
     for _ in 0..256 {
         sh.retire();
         if tex_weak.strong_count() == 0 || view_weak.strong_count() == 0 {
-            assert!(
-                completed(&render_cb),
-                "resource dropped before render CB reached Completed ({:?})",
-                render_cb.status()
-            );
+            assert!(completed(&render_cb), "resource dropped before render CB reached Completed ({:?})", render_cb.status());
             break;
         }
         std::hint::spin_loop();
@@ -597,8 +410,7 @@ fn an_encoder_dropped_mid_frame_frees_its_buffer_before_its_targets() {
     let raws = std::thread::spawn({
         let device = device.clone();
         move || {
-            let target =
-                texture(&device, wgpu::TextureFormat::Rgba8Unorm, (W, H), wgpu::TextureUsages::RENDER_ATTACHMENT);
+            let target = texture(&device, wgpu::TextureFormat::Rgba8Unorm, (W, H), wgpu::TextureUsages::RENDER_ATTACHMENT);
             let view = target.create_view(&Default::default());
             let raw = view.as_custom::<super::resource::MetalView>().unwrap().raw.clone();
             let mut encoder = device.create_command_encoder(&Default::default());
@@ -659,6 +471,63 @@ fn an_empty_poll_has_run_every_callback() {
     }
 }
 
+/// While one thread is executing a popped callback outside the state lock, another thread polling
+/// the device must not observe `QueueEmpty` (in any poll mode); once the callback returns or
+/// unwinds, the queue reads empty again.
+#[test]
+fn poll_is_not_queue_empty_while_another_thread_runs_a_callback() {
+    let (device, queue) = gpu();
+    let source = texture(
+        &device,
+        wgpu::TextureFormat::Rgba8Unorm,
+        (W, H),
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
+    let out = buffer(&device, 256 * u64::from(H), wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+    let view = source.create_view(&Default::default());
+    let mut encoder = device.create_command_encoder(&Default::default());
+    drop(clear(&mut encoder, &view));
+    copy_out(&mut encoder, &source, &out);
+    queue.submit([encoder.finish()]);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let done = Arc::new(AtomicBool::new(false));
+    let flag = done.clone();
+    out.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        assert!(r.is_ok());
+        entered_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        flag.store(true, Ordering::Release);
+    });
+
+    let worker_device = device.clone();
+    let worker = std::thread::spawn(move || worker_device.poll(wgpu::PollType::wait_indefinitely()).unwrap());
+
+    // Wait until the worker thread has popped and entered the map callback.
+    entered_rx.recv().unwrap();
+    assert!(!done.load(Ordering::Acquire));
+    assert_eq!(device.poll(wgpu::PollType::Poll).unwrap(), wgpu::PollStatus::Poll);
+    assert_eq!(
+        device
+            .poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::ZERO) })
+            .unwrap(),
+        wgpu::PollStatus::WaitSucceeded
+    );
+    assert_eq!(device.poll(wgpu::PollType::wait_indefinitely()).unwrap(), wgpu::PollStatus::WaitSucceeded);
+
+    release_tx.send(()).unwrap();
+    assert_eq!(worker.join().unwrap(), wgpu::PollStatus::QueueEmpty);
+    assert!(done.load(Ordering::Acquire));
+    assert_eq!(device.poll(wgpu::PollType::Poll).unwrap(), wgpu::PollStatus::QueueEmpty);
+
+    // An unwinding callback must still decrement `running` so subsequent polls read `QueueEmpty`.
+    queue.on_submitted_work_done(|| panic!("expected test unwind"));
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.poll(wgpu::PollType::Poll)));
+    assert!(panicked.is_err(), "callback panic should unwind out of poll");
+    assert_eq!(device.poll(wgpu::PollType::Poll).unwrap(), wgpu::PollStatus::QueueEmpty);
+}
+
 #[test]
 fn adapters_are_the_ones_wgpu_picks() {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -667,19 +536,16 @@ fn adapters_are_the_ones_wgpu_picks() {
     let theirs = wgpu::Instance::new(descriptor);
     for power_preference in [wgpu::PowerPreference::LowPower, wgpu::PowerPreference::HighPerformance] {
         let options = wgpu::RequestAdapterOptions { power_preference, ..Default::default() };
-        let name =
-            |instance: &wgpu::Instance| pollster::block_on(instance.request_adapter(&options)).unwrap().get_info().name;
+        let name = |instance: &wgpu::Instance| pollster::block_on(instance.request_adapter(&options)).unwrap().get_info().name;
         assert_eq!(name(&ours), name(&theirs), "{power_preference:?}");
     }
-    let count =
-        |instance: &wgpu::Instance| pollster::block_on(instance.enumerate_adapters(wgpu::Backends::METAL)).len();
+    let count = |instance: &wgpu::Instance| pollster::block_on(instance.enumerate_adapters(wgpu::Backends::METAL)).len();
     assert_eq!(count(&ours), count(&theirs));
 }
 
 /// Any command buffer of a submission that fails loses a stock wgpu Metal device (the vendored
 /// wgpu-hal), not only the last: here the internal one that waits for an event nothing signals,
 /// which Metal times out after about 5 s, while the submission's own work completes.
-#[test]
 #[allow(unsafe_code)]
 fn a_failed_command_buffer_loses_a_stock_wgpu_metal_device() {
     use objc2_metal::MTLDevice;
@@ -688,9 +554,7 @@ fn a_failed_command_buffer_loses_a_stock_wgpu_metal_device() {
     let into = heard.clone();
     device.set_device_lost_callback(move |_, message| into.lock().unwrap().push(message));
     // SAFETY: the hal device and queue are only read, to make an event and stage a wait on it.
-    let event = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }
-        .and_then(|d| d.raw_device().newSharedEvent())
-        .expect("a Metal shared event");
+    let event = unsafe { device.as_hal::<wgpu::hal::api::Metal>() }.and_then(|d| d.raw_device().newSharedEvent()).expect("a Metal shared event");
     // SAFETY: the hal queue is only read to stage a wait on `event`, which stays alive below.
     unsafe { queue.as_hal::<wgpu::hal::api::Metal>() }.expect("a Metal queue").add_wait_event(event.clone(), 1);
     queue.submit([device.create_command_encoder(&Default::default()).finish()]);
@@ -724,11 +588,8 @@ fn an_encoder_waits_for_and_signals_events_across_queues() {
     let (device, queue) = gpu();
     let sh = shared(&device);
     let other = sh.device.newCommandQueue().expect("a second Metal queue");
-    let (ready, read, seen) =
-        (sh.device.newSharedEvent().unwrap(), sh.device.newSharedEvent().unwrap(), sh.device.newSharedEvent().unwrap());
-    fn event(e: &Obj<dyn MTLSharedEvent>) -> &ProtocolObject<dyn MTLEvent> {
-        ProtocolObject::from_ref(&**e)
-    }
+    let (ready, read, seen) = (sh.device.newSharedEvent().unwrap(), sh.device.newSharedEvent().unwrap(), sh.device.newSharedEvent().unwrap());
+    fn event(e: &Obj<dyn MTLSharedEvent>) -> &ProtocolObject<dyn MTLEvent> { ProtocolObject::from_ref(&**e) }
     let usage = wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
     let src = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage, mapped_at_creation: false });
     let dst = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage, mapped_at_creation: false });
@@ -747,7 +608,7 @@ fn an_encoder_waits_for_and_signals_events_across_queues() {
     cb.encodeSignalEvent_value(event(&seen), 1);
     cb.commit();
     assert!(seen.waitUntilSignaledValue_timeoutMS(1, 2000), "the encoder's signal came");
-    let raw = dst.as_custom::<MetalBuffer>().unwrap().store.current();
+    let raw = dst.as_custom::<MetalBuffer>().unwrap().store.current().unwrap();
     // SAFETY: shared storage of 16 bytes, which the GPU finished writing (`read` reached 1).
     let bytes = unsafe { std::slice::from_raw_parts(raw.raw.contents().as_ptr() as *const u8, 16) };
     assert_eq!(bytes, [7; 16], "the signal came after the copy");
@@ -767,21 +628,29 @@ fn events_need_this_backends_encoder() {
 
 /// A command buffer that fails loses the device before anything sees its work retired: a thread
 /// that retires it and another that runs the callbacks hear the loss before the work-done callback.
-#[test]
-fn a_failed_command_buffer_is_heard_lost_before_its_work_is_done() {
+/// Mappings that complete after a loss fail too, as WebGPU says (their data can't be right): one
+/// asked before the failed work retired and one asked after. Both on one failing command buffer.
+fn failed_command_buffer_orders_loss_mappings_and_work_done() {
     use objc2_metal::{MTLCommandBuffer, MTLDevice, MTLEvent};
     let (device, queue) = gpu();
     let sh = shared(&device);
     let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
     let into = heard.clone();
-    device.set_device_lost_callback(move |_, _| into.lock().unwrap().push("lost"));
+    device.set_device_lost_callback(move |_, _| into.lock().unwrap().push("lost".to_owned()));
+    let buffer = |label| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 16, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let (before, after) = (buffer("before"), buffer("after"));
     // A wait for an event nothing signals: Metal times it out after about 5 s, an error.
     let never = sh.device.newSharedEvent().unwrap();
-    let cb = sh.command_buffer();
+    let cb = sh.command_buffer().unwrap();
     cb.encodeWaitForEvent_value(ProtocolObject::<dyn MTLEvent>::from_ref(&*never), 1);
     sh.commit(cb);
+    let map = |b: &wgpu::Buffer, name: &'static str| {
+        let into = heard.clone();
+        b.slice(..).map_async(wgpu::MapMode::Read, move |r| into.lock().unwrap().push(format!("{name} {}", if r.is_ok() { "mapped" } else { "failed" })));
+    };
+    map(&before, "before");
     let into = heard.clone();
-    queue.on_submitted_work_done(move || into.lock().unwrap().push("done"));
+    queue.on_submitted_work_done(move || into.lock().unwrap().push("done".to_owned()));
     let (_, failing) = sh.pending_cbs().pop().expect("tracked");
     failing.waitUntilCompleted();
     assert_eq!(failing.status(), objc2_metal::MTLCommandBufferStatus::Error);
@@ -789,47 +658,24 @@ fn a_failed_command_buffer_is_heard_lost_before_its_work_is_done() {
     assert!(sh.retire_one());
     assert!(sh.lost.lock().message.is_some(), "lost as it retires");
     sh.retire();
-    assert_eq!(*heard.lock().unwrap(), ["lost", "done"]);
-}
-
-/// Mappings that complete after a loss fail, as WebGPU says (their data can't be right): one asked
-/// before the failed work retired and one asked after; work-done callbacks still run, after the loss.
-#[test]
-fn mappings_fail_once_the_device_is_lost() {
-    use objc2_metal::{MTLCommandBuffer, MTLDevice, MTLEvent};
-    let (device, queue) = gpu();
-    let sh = shared(&device);
-    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let into = heard.clone();
-    device.set_device_lost_callback(move |_, _| into.lock().unwrap().push("lost".to_owned()));
-    let buffer = |label| {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size: 16,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
-    };
-    let (before, after) = (buffer("before"), buffer("after"));
-    // A wait for an event nothing signals: Metal times it out after about 5 s, an error.
-    let never = sh.device.newSharedEvent().unwrap();
-    let cb = sh.command_buffer();
-    cb.encodeWaitForEvent_value(ProtocolObject::<dyn MTLEvent>::from_ref(&*never), 1);
-    sh.commit(cb);
-    let map = |b: &wgpu::Buffer, name: &'static str| {
-        let into = heard.clone();
-        b.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-            into.lock().unwrap().push(format!("{name} {}", if r.is_ok() { "mapped" } else { "failed" }))
-        });
-    };
-    map(&before, "before");
-    let into = heard.clone();
-    queue.on_submitted_work_done(move || into.lock().unwrap().push("done".to_owned()));
-    let (_, failing) = sh.pending_cbs().pop().expect("tracked");
-    failing.waitUntilCompleted();
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
     map(&after, "after");
     assert_eq!(*heard.lock().unwrap(), ["lost", "before failed", "done", "after failed"]);
+}
+
+/// Both failing command buffers above wait out the same ~5 s Metal watchdog (the timeout that ends
+/// a command buffer waiting on an event nothing signals), so they run on two threads at once and
+/// the test costs one watchdog rather than two in a row, even under `--test-threads=1`. Each thread
+/// makes its own device, and a panic in either fails the test.
+#[test]
+fn failed_command_buffers_lose_their_devices_concurrently() {
+    let merged = std::thread::spawn(failed_command_buffer_orders_loss_mappings_and_work_done);
+    let stock = std::thread::spawn(a_failed_command_buffer_loses_a_stock_wgpu_metal_device);
+    for join in [merged, stock] {
+        if let Err(payload) = join.join() {
+            std::panic::resume_unwind(payload);
+        }
+    }
 }
 
 /// `Device::destroy` marks the native Metal device lost once with `DeviceLostReason::Destroyed`,
@@ -843,12 +689,18 @@ fn destroying_a_device_loses_it_with_destroyed_reason_once_and_fails_mappings() 
     device.set_device_lost_callback(move |reason, message| into.lock().unwrap().push((reason, message)));
     device.destroy();
     device.destroy();
-    assert_eq!(*heard.lock().unwrap(), [(wgpu::DeviceLostReason::Destroyed, "Device was destroyed.".to_owned())]);
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [(wgpu::DeviceLostReason::Destroyed, "Device was destroyed.".to_owned())]
+    );
 
     let late = Arc::new(std::sync::Mutex::new(Vec::new()));
     let into = late.clone();
     device.set_device_lost_callback(move |reason, message| into.lock().unwrap().push((reason, message)));
-    assert_eq!(*late.lock().unwrap(), [(wgpu::DeviceLostReason::Destroyed, "Device was destroyed.".to_owned())]);
+    assert_eq!(
+        *late.lock().unwrap(),
+        [(wgpu::DeviceLostReason::Destroyed, "Device was destroyed.".to_owned())]
+    );
 
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("after-destroy"),
@@ -1006,3 +858,39 @@ fn metal_surface_configure_supports_extended_srgb_linear() {
     assert!(!layer.wantsExtendedDynamicRangeContent());
     drop(surface);
 }
+
+/// An empty metallib is refused by its length: an empty slice's pointer isn't null.
+#[test]
+fn an_empty_metallib_is_refused() {
+    let (device, _queue) = gpu();
+    assert_eq!(super::shader::library(&shared(&device), &[]).err().as_deref(), Some("an empty metallib"));
+}
+
+#[test]
+fn record_lost_is_idempotent_and_enqueues_lost_callback_ahead_of_pending_work() {
+    let (device, _queue) = gpu();
+    let order = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+    let o_lost = order.clone();
+    device.set_device_lost_callback(move |reason, msg| {
+        o_lost.lock().push(format!("lost:{reason:?}:{msg}"));
+    });
+    let sh = shared(&device);
+    {
+        let mut st = sh.state.lock();
+        let o_work = order.clone();
+        st.callbacks.push_back((0, super::submit::Callback::Done(Box::new(move || {
+            o_work.lock().push("work".into());
+        }))));
+        assert!(sh.record_lost(&mut st, wgpu::DeviceLostReason::Destroyed, "first-loss".into()));
+        assert!(!sh.record_lost(&mut st, wgpu::DeviceLostReason::Unknown, "second-loss".into()));
+    }
+    sh.dispatch();
+    assert_eq!(
+        *order.lock(),
+        vec!["lost:Destroyed:first-loss".to_owned(), "work".to_owned()],
+    );
+    let lost = sh.lost.lock();
+    assert_eq!(lost.reason, wgpu::DeviceLostReason::Destroyed);
+    assert_eq!(lost.message.as_deref(), Some("first-loss"));
+}
+

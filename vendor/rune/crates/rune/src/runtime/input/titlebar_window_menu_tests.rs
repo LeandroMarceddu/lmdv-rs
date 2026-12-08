@@ -11,24 +11,14 @@ fn linux_wayland_window_menu_opens_on_secondary_press_without_windows_caption() 
     }
 
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(480.0, 200.0)
-            .child(
-                row()
-                    .key("band")
-                    .size(480.0, 44.0)
-                    .window_drag()
-                    .child(el().key("title-box").size(100.0, 44.0).child(text("Title")))
-                    .child(el().key("btn").size(60.0, 44.0).on_press(|s: &mut State| s.button_clicks += 1))
-                    .child(
-                        el().key("ctx")
-                            .size(60.0, 44.0)
-                            .on_secondary_press(|s: &mut State, _, _| s.context_clicks += 1),
-                    )
-                    .child(el().key("nodrag").size(60.0, 44.0).no_window_drag())
-                    .child(el().key("sel-box").size(80.0, 44.0).child(text("Copyable").selectable(true)))
-                    .child(el().key("bare").grow(1.0).h(44.0)),
-            )
+        col().size(480.0, 200.0)
+            .child(row().key("band").size(480.0, 44.0).window_drag()
+                .child(el().key("title-box").size(100.0, 44.0).child(text("Title")))
+                .child(el().key("btn").size(60.0, 44.0).on_press(|s: &mut State| s.button_clicks += 1))
+                .child(el().key("ctx").size(60.0, 44.0).on_secondary_press(|s: &mut State, _, _| s.context_clicks += 1))
+                .child(el().key("nodrag").size(60.0, 44.0).no_window_drag())
+                .child(el().key("sel-box").size(80.0, 44.0).child(text("Copyable").selectable(true)))
+                .child(el().key("bare").grow(1.0).h(44.0)))
             .child(el().key("body").size(480.0, 156.0))
     }
 
@@ -99,20 +89,10 @@ fn linux_x11_window_menu_opens_on_secondary_release_without_windows_caption() {
     }
 
     fn view(_: &State, _: &mut Cx<State>) -> El {
-        col()
-            .size(400.0, 200.0)
-            .child(
-                row()
-                    .key("band")
-                    .size(400.0, 44.0)
-                    .window_drag()
-                    .child(
-                        el().key("ctx")
-                            .size(80.0, 44.0)
-                            .on_secondary_press(|s: &mut State, _, _| s.context_clicks += 1),
-                    )
-                    .child(el().key("bare").grow(1.0).h(44.0)),
-            )
+        col().size(400.0, 200.0)
+            .child(row().key("band").size(400.0, 44.0).window_drag()
+                .child(el().key("ctx").size(80.0, 44.0).on_secondary_press(|s: &mut State, _, _| s.context_clicks += 1))
+                .child(el().key("bare").grow(1.0).h(44.0)))
             .child(el().key("body").size(400.0, 156.0))
     }
 
@@ -149,8 +129,7 @@ fn linux_x11_window_menu_opens_on_secondary_release_without_windows_caption() {
 #[test]
 fn windows_caption_keeps_release_trigger_and_touch_long_press_works_for_linux_triggers() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(400.0, 200.0)
+        col().size(400.0, 200.0)
             .child(el().key("band").size(400.0, 44.0).window_drag())
             .child(el().key("body").size(400.0, 156.0))
     }
@@ -186,16 +165,10 @@ fn windows_caption_keeps_release_trigger_and_touch_long_press_works_for_linux_tr
 #[test]
 fn deferred_primary_drag_and_secondary_window_menu_interactions() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col()
-            .size(400.0, 200.0)
-            .child(
-                row()
-                    .key("band")
-                    .size(400.0, 44.0)
-                    .window_drag()
-                    .child(el().key("btn").size(60.0, 44.0).on_press(|_: &mut ()| {}))
-                    .child(el().key("bare").grow(1.0).h(44.0)),
-            )
+        col().size(400.0, 200.0)
+            .child(row().key("band").size(400.0, 44.0).window_drag()
+                .child(el().key("btn").size(60.0, 44.0).on_press(|_: &mut ()| {}))
+                .child(el().key("bare").grow(1.0).h(44.0)))
             .child(el().key("body").size(400.0, 156.0))
     }
 
@@ -274,11 +247,7 @@ fn deferred_primary_drag_and_secondary_window_menu_interactions() {
         rt.pointer_move(220.0, 22.0);
         assert_eq!(rt.take_titlebar_action(), None, "secondary press on button also cancelled Holding ({trigger:?})");
         rt.secondary_up(220.0, 22.0);
-        assert_eq!(
-            rt.take_window_menu(),
-            None,
-            "releasing on bare region after button press opens nothing ({trigger:?})"
-        );
+        assert_eq!(rt.take_window_menu(), None, "releasing on bare region after button press opens nothing ({trigger:?})");
         rt.pointer_up(220.0, 22.0);
 
         rt.frame.test_clock_mut().unwrap().seek(4.0);

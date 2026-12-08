@@ -51,25 +51,16 @@ fn svg(panels: &[Panel], cols: usize, pw: f32, ph: f32, title: &str) -> String {
             y1 = y0 + span;
         }
         let px = |x: f32| l + (x - x0) / (x1 - x0) * (r - l);
-        let py =
-            |y: f32| if p.equal_axes { t + (y - y0) / (y1 - y0) * (b - t) } else { b - (y - y0) / (y1 - y0) * (b - t) };
-        write!(s, r##"<rect x="{l}" y="{t}" width="{}" height="{}" fill="#fafbfc" stroke="#e3e6ea"/>"##, r - l, b - t)
-            .ok();
-        write!(s, r##"<text x="{l}" y="{}" font-size="12" font-weight="600" fill="#333">{}</text>"##, t - 9.0, p.title)
-            .ok();
+        let py = |y: f32| if p.equal_axes { t + (y - y0) / (y1 - y0) * (b - t) } else { b - (y - y0) / (y1 - y0) * (b - t) };
+        write!(s, r##"<rect x="{l}" y="{t}" width="{}" height="{}" fill="#fafbfc" stroke="#e3e6ea"/>"##, r - l, b - t).ok();
+        write!(s, r##"<text x="{l}" y="{}" font-size="12" font-weight="600" fill="#333">{}</text>"##, t - 9.0, p.title).ok();
         if !p.equal_axes {
             for v in [0.0f32, 1.0] {
                 if v >= y0 && v <= y1 {
                     write!(s, r##"<line x1="{l}" x2="{r}" y1="{0}" y2="{0}" stroke="#d5d9de" stroke-dasharray="3 3"/><text x="{1}" y="{2}" font-size="9" fill="#888" text-anchor="end">{v}</text>"##, py(v), l - 4.0, py(v) + 3.0).ok();
                 }
             }
-            write!(
-                s,
-                r##"<text x="{r}" y="{}" font-size="9" fill="#888" text-anchor="end">{:.2} s</text>"##,
-                b + 14.0,
-                x1
-            )
-            .ok();
+            write!(s, r##"<text x="{r}" y="{}" font-size="9" fill="#888" text-anchor="end">{:.2} s</text>"##, b + 14.0, x1).ok();
         }
         for m in &p.marks {
             write!(s, r##"<line x1="{0}" x2="{0}" y1="{t}" y2="{b}" stroke="{RED}" stroke-width="1" stroke-dasharray="2 3"/>"##, px(*m)).ok();
@@ -83,14 +74,7 @@ fn svg(panels: &[Panel], cols: usize, pw: f32, ph: f32, title: &str) -> String {
             write!(s, r#"<path d="{d}" fill="none" stroke="{}" stroke-width="1.8"{dash}/>"#, se.color).ok();
             if !se.label.is_empty() {
                 let ly = t + 12.0 + k as f32 * 12.0;
-                write!(
-                    s,
-                    r#"<text x="{}" y="{ly}" font-size="9" fill="{}" text-anchor="end">{}</text>"#,
-                    r - 4.0,
-                    se.color,
-                    se.label
-                )
-                .ok();
+                write!(s, r#"<text x="{}" y="{ly}" font-size="9" fill="{}" text-anchor="end">{}</text>"#, r - 4.0, se.color, se.label).ok();
             }
         }
     }
@@ -152,8 +136,7 @@ fn curve_panel(name: &str, anim: Anim, from: f32, to: f32, t_max: f32) -> Panel 
 }
 
 fn main() {
-    let out =
-        std::env::args().nth(1).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../demo/motion").into());
+    let out = std::env::args().nth(1).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../demo/motion").into());
     std::fs::create_dir_all(&out).unwrap();
     let write = |name: &str, s: String| {
         let path = format!("{out}/{name}");
@@ -167,10 +150,7 @@ fn main() {
         panels.push(spring_panel(name, pair.enter, 1.2));
         panels.push(spring_panel(&format!("{name} exit"), pair.exit, 1.2));
     }
-    write(
-        "tokens.svg",
-        svg(&panels, 4, 300.0, 170.0, "Kit motion tokens: position (blue), velocity (orange), duration (red)"),
-    );
+    write("tokens.svg", svg(&panels, 4, 300.0, 170.0, "Kit motion tokens: position (blue), velocity (orange), duration (red)"));
 
     let panels = vec![
         spring_panel(".smooth", Spring::SMOOTH, 1.5),
@@ -188,20 +168,8 @@ fn main() {
         curve_panel("Kit CSS enter 150 ms", motion::CSS_ENTER.into(), 0.0, 1.0, 0.3),
         curve_panel("Kit CSS exit 110 ms", motion::CSS_EXIT.into(), 0.0, 1.0, 0.3),
         curve_panel("overshoot bezier", Curve::tween(0.5, Easing::OVERSHOOT).into(), 0.0, 1.0, 0.7),
-        curve_panel(
-            "steps(4)",
-            Curve::tween(0.6, Easing::Steps(4, rune_motion::StepPosition::End)).into(),
-            0.0,
-            1.0,
-            0.8,
-        ),
-        curve_panel(
-            "linear() piecewise",
-            Curve::tween(0.6, Easing::Piecewise(&[[0.0, 0.0], [0.3, 0.7], [0.6, 0.9], [1.0, 1.0]])).into(),
-            0.0,
-            1.0,
-            0.8,
-        ),
+        curve_panel("steps(4)", Curve::tween(0.6, Easing::Steps(4, rune_motion::StepPosition::End)).into(), 0.0, 1.0, 0.8),
+        curve_panel("linear() piecewise", Curve::tween(0.6, Easing::Piecewise(&[[0.0, 0.0], [0.3, 0.7], [0.6, 0.9], [1.0, 1.0]])).into(), 0.0, 1.0, 0.8),
         {
             const X: Prop<f32> = Prop::custom(64, PropClass::Gesture);
             let mut st = AnimationStore::new();
@@ -301,10 +269,7 @@ fn main() {
             equal_axes: false,
         });
     }
-    write(
-        "retarget.svg",
-        svg(&panels, 3, 380.0, 220.0, "Retargeting at the red lines: position and velocity stay continuous"),
-    );
+    write("retarget.svg", svg(&panels, 3, 380.0, 220.0, "Retargeting at the red lines: position and velocity stay continuous"));
 
     // 4. Presence: blur-replace enter, exit, revive mid-exit.
     let mut scene = Scene::new();

@@ -5,10 +5,17 @@ use rune::color::{hex, srgb_encode};
 use rune::compose::{Compositor, Frame};
 use rune::native_surface::{ByteFrame, ColorInfo, Format};
 use rune::render::{Gpu, KIND_RADIAL, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer};
-use rune::{App, AppSpec, Color, Cx, El, Env, Image, ImageCache, NativeSurface, Pixels, Runtime, SurfaceFit, el};
+use rune::{
+    App, AppSpec, Color, Cx, El, Env, Image, ImageCache,
+    NativeSurface, Pixels, Runtime, SurfaceFit, el,
+};
 
 fn render_rt<S: 'static>(gpu: &Gpu, rt: &mut Runtime<S>, size: (u32, u32)) -> Vec<u8> {
-    let format = if rt.srgb_blend() { OFFSCREEN_FORMAT } else { OFFSCREEN_FORMAT_LINEAR };
+    let format = if rt.srgb_blend() {
+        OFFSCREEN_FORMAT
+    } else {
+        OFFSCREEN_FORMAT_LINEAR
+    };
     let mut renderer = Renderer::new(&gpu.device, format);
     renderer.set_srgb_blend(rt.srgb_blend());
     let target = Offscreen::with_format(&gpu.device, size.0, size.1, format);
@@ -26,8 +33,12 @@ fn snap_app<S: 'static>(app: App<S>, name: &str, extra_args: &[&str]) -> (u32, u
     let dir = std::env::temp_dir().join(format!("rune-radial-srgb-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let png_path = dir.join("snap.png");
-    let mut args =
-        vec!["--snap".to_string(), png_path.to_str().unwrap().to_string(), "--scale".to_string(), "1".to_string()];
+    let mut args = vec![
+        "--snap".to_string(),
+        png_path.to_str().unwrap().to_string(),
+        "--scale".to_string(),
+        "1".to_string(),
+    ];
     for a in extra_args {
         args.push((*a).to_string());
     }
@@ -50,7 +61,11 @@ fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> [u8; 4] {
 #[test]
 fn radial_gradient_centre_edge_and_monotonic_falloff() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(120.0, 120.0).radial_gradient([0.5, 0.5], 50.0, [(0.0, Color::WHITE), (1.0, Color::BLACK)])
+        el().size(120.0, 120.0).radial_gradient(
+            [0.5, 0.5],
+            50.0,
+            [(0.0, Color::WHITE), (1.0, Color::BLACK)],
+        )
     }
 
     let mut rt = Runtime::new((), view, (120.0, 120.0), Env::new(true, 1.0));
@@ -81,10 +96,14 @@ fn radial_gradient_centre_edge_and_monotonic_falloff() {
 #[test]
 fn radial_gradient_multi_stop_elliptical_quad_shrinking_and_validation() {
     fn multi_view(swap: &bool, _: &mut Cx<bool>) -> El {
-        let mid =
-            if *swap { Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 } } else { Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 } };
+        let mid = if *swap {
+            Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 }
+        } else {
+            Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
+        };
         el().size(140.0, 100.0).child(
-            el().absolute(10.0, 10.0)
+            el()
+                .absolute(10.0, 10.0)
                 .size(120.0, 80.0)
                 .radius(20.0)
                 .fill(Color { r: 0.1, g: 0.1, b: 0.1, a: 1.0 })
@@ -146,13 +165,11 @@ fn radial_gradient_multi_stop_elliptical_quad_shrinking_and_validation() {
     // Half-valid radii (e.g. [10.0, 0.0]) are dropped and never fall through to linear_gradient;
     // Stops beyond the sixteenth do not add segments.
     fn edge_cases(_: &(), _: &mut Cx<()>) -> El {
-        let stops: Vec<(f32, Color)> = (0..18).map(|i| (i as f32 / 17.0, Color::WHITE)).collect();
+        let stops: Vec<(f32, Color)> = (0..18)
+            .map(|i| (i as f32 / 17.0, Color::WHITE))
+            .collect();
         el().size(100.0, 100.0)
-            .child(el().size(50.0, 50.0).radial_gradient(
-                [0.5, 0.5],
-                [10.0, 0.0],
-                [(0.0, Color::WHITE), (1.0, Color::BLACK)],
-            ))
+            .child(el().size(50.0, 50.0).radial_gradient([0.5, 0.5], [10.0, 0.0], [(0.0, Color::WHITE), (1.0, Color::BLACK)]))
             .child(el().size(50.0, 50.0).radial_gradient([0.5, 0.5], 25.0, stops))
     }
     let mut rt_edge = Runtime::new((), edge_cases, (100.0, 100.0), Env::new(true, 1.0));
@@ -166,7 +183,11 @@ fn radial_gradient_multi_stop_elliptical_quad_shrinking_and_validation() {
         let a = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
         let b = Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 };
         let card = el().size(80.0, 60.0).radius(8.0);
-        if *angled { card.linear_gradient(PI, [(0.0, a), (1.0, b)]) } else { card.gradient(a, b) }
+        if *angled {
+            card.linear_gradient(PI, [(0.0, a), (1.0, b)])
+        } else {
+            card.gradient(a, b)
+        }
     }
     let mut rt_v = Runtime::new(false, linear_pair, (80.0, 60.0), Env::new(true, 1.0));
     let mut rt_l = Runtime::new(true, linear_pair, (80.0, 60.0), Env::new(true, 1.0));
@@ -174,11 +195,15 @@ fn radial_gradient_multi_stop_elliptical_quad_shrinking_and_validation() {
     rt_l.frame(0.0);
     let px_v = render_rt(&gpu, &mut rt_v, (80, 60));
     let px_l = render_rt(&gpu, &mut rt_l, (80, 60));
-    assert!(px_v.iter().zip(&px_l).all(|(a, b)| a.abs_diff(*b) <= 1), "linear_gradient(PI) matches gradient()");
+    assert!(
+        px_v.iter().zip(&px_l).all(|(a, b)| a.abs_diff(*b) <= 1),
+        "linear_gradient(PI) matches gradient()"
+    );
 
     fn diag_blurred(_: &(), _: &mut Cx<()>) -> El {
         el().size(80.0, 80.0).child(
-            el().absolute(10.0, 10.0)
+            el()
+                .absolute(10.0, 10.0)
                 .size(60.0, 60.0)
                 .linear_gradient(FRAC_PI_4, [(0.0, Color::WHITE), (1.0, Color::BLACK)])
                 .blur(2.0),
@@ -192,9 +217,7 @@ fn radial_gradient_multi_stop_elliptical_quad_shrinking_and_validation() {
 
 #[test]
 fn srgb_blend_matches_css_and_core_animation_glow_reference() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     let bg = hex("#100e11").unwrap();
     let glow = hex("#40bf80").unwrap().alpha(0.16);
 
@@ -205,9 +228,13 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
     fn shadow_glow_view(_: &(), _: &mut Cx<()>) -> El {
         let bg = hex("#100e11").unwrap();
         let glow = hex("#40bf80").unwrap().alpha(0.16);
-        el().size(240.0, 240.0)
-            .fill(bg)
-            .child(el().absolute(60.0, 60.0).size(120.0, 120.0).radius(24.0).shadow(0.0, 30.0, glow))
+        el().size(240.0, 240.0).fill(bg).child(
+            el()
+                .absolute(60.0, 60.0)
+                .size(120.0, 120.0)
+                .radius(24.0)
+                .shadow(0.0, 30.0, glow),
+        )
     }
 
     let (_, _, px_linear) = snap_app(
@@ -222,8 +249,9 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
     );
 
     // At the centre (120, 120), the shadow weight is ~1.0 so effective alpha is 0.16.
-    let expected_center: [u8; 3] =
-        std::array::from_fn(|c| ((glow_srgb[c] * 0.16 + bg_srgb[c] * (1.0 - 0.16)) * 255.0).round() as u8);
+    let expected_center: [u8; 3] = std::array::from_fn(|c| {
+        ((glow_srgb[c] * 0.16 + bg_srgb[c] * (1.0 - 0.16)) * 255.0).round() as u8
+    });
     assert_eq!(expected_center, [24, 42, 35]);
 
     let linear_center = pixel(&px_linear, 240, 120, 120);
@@ -233,7 +261,8 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
     // Hardware and software sRGB transfer approximations may shift a channel by 1 LSB (R = 29.37 -> 30).
     let expected_linear_center = [29u8, 83, 56];
     assert!(
-        linear_center[3] == 255 && (0..3).all(|c| linear_center[c].abs_diff(expected_linear_center[c]) <= 1),
+        linear_center[3] == 255
+            && (0..3).all(|c| linear_center[c].abs_diff(expected_linear_center[c]) <= 1),
         "linear centre within 1 LSB: got {linear_center:?}, expected {expected_linear_center:?}"
     );
     // UNORM8 blenders may quantize the premultiplied source before blending, shifting the centre by 1 LSB per channel.
@@ -258,8 +287,9 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
         let scale = 0.5f32.sqrt() / sigma;
         let w = 0.5 * (erf((px + 60.0) * scale) - erf((px - 60.0) * scale));
         let a = 0.16 * w;
-        let ref_rgb: [u8; 3] =
-            std::array::from_fn(|c| ((glow_srgb[c] * a + bg_srgb[c] * (1.0 - a)) * 255.0).round() as u8);
+        let ref_rgb: [u8; 3] = std::array::from_fn(|c| {
+            ((glow_srgb[c] * a + bg_srgb[c] * (1.0 - a)) * 255.0).round() as u8
+        });
         let p_lin = pixel(&px_linear, 240, x, 120);
         let p_srgb = pixel(&px_srgb, 240, x, 120);
         for c in 0..3 {
@@ -274,9 +304,14 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
     fn blur_glow_view(_: &(), _: &mut Cx<()>) -> El {
         let bg = hex("#100e11").unwrap();
         let glow = hex("#40bf80").unwrap().alpha(0.16);
-        el().size(240.0, 240.0)
-            .fill(bg)
-            .child(el().absolute(60.0, 60.0).size(120.0, 120.0).radius(24.0).fill(glow).blur(15.0))
+        el().size(240.0, 240.0).fill(bg).child(
+            el()
+                .absolute(60.0, 60.0)
+                .size(120.0, 120.0)
+                .radius(24.0)
+                .fill(glow)
+                .blur(15.0),
+        )
     }
     let (_, _, px_blur_srgb) = snap_app(
         App::new(AppSpec::new("blur-srgb", (240.0, 240.0), || (), blur_glow_view)).srgb_blend(true),
@@ -294,9 +329,7 @@ fn srgb_blend_matches_css_and_core_animation_glow_reference() {
 
 #[test]
 fn srgb_blend_images_surfaces_keycaps_and_compositor() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
+    if !Gpu::test_adapter_available() { return; }
     #[derive(Clone)]
     struct MediaState {
         premul_img: Image,
@@ -342,7 +375,12 @@ fn srgb_blend_images_surfaces_keycaps_and_compositor() {
             )
             .unwrap();
 
-        MediaState { premul_img, straight_px, bgra_surface, nv12_surface }
+        MediaState {
+            premul_img,
+            straight_px,
+            bgra_surface,
+            nv12_surface,
+        }
     }
 
     fn media_view(s: &MediaState, _: &mut Cx<MediaState>) -> El {
@@ -353,7 +391,10 @@ fn srgb_blend_images_surfaces_keycaps_and_compositor() {
             .child(el().absolute(44.0, 4.0).size(16.0, 16.0).native_surface(&s.bgra_surface, SurfaceFit::Fill))
             .child(el().absolute(64.0, 4.0).size(16.0, 16.0).native_surface(&s.nv12_surface, SurfaceFit::Fill))
             .child(
-                el().absolute(84.0, 4.0).size(16.0, 16.0).native_surface(&s.bgra_surface, SurfaceFit::Fill).blur(0.5),
+                el().absolute(84.0, 4.0)
+                    .size(16.0, 16.0)
+                    .native_surface(&s.bgra_surface, SurfaceFit::Fill)
+                    .blur(0.5),
             )
     }
 
@@ -390,9 +431,7 @@ fn srgb_blend_images_surfaces_keycaps_and_compositor() {
         "NV12 surface 50% grey in srgb_blend should be 128 ± 1, got {p_nv12:?}"
     );
     assert!(
-        p_layer_surface[0].abs_diff(128) <= 1
-            && p_layer_surface[1].abs_diff(128) <= 1
-            && p_layer_surface[2].abs_diff(128) <= 1,
+        p_layer_surface[0].abs_diff(128) <= 1 && p_layer_surface[1].abs_diff(128) <= 1 && p_layer_surface[2].abs_diff(128) <= 1,
         "Blurred Rgba16Float layer surface 50% grey in srgb_blend should be 128 ± 1, got {p_layer_surface:?}"
     );
 
@@ -406,13 +445,8 @@ fn srgb_blend_images_surfaces_keycaps_and_compositor() {
     )
     .unwrap();
     let (_, _, px_keys_srgb) = snap_app(
-        App::new(AppSpec::new(
-            "keys-srgb",
-            (160.0, 80.0),
-            || (),
-            |_, _| el().size(160.0, 80.0).fill(hex("#808080").unwrap()),
-        ))
-        .srgb_blend(true),
+        App::new(AppSpec::new("keys-srgb", (160.0, 80.0), || (), |_, _| el().size(160.0, 80.0).fill(hex("#808080").unwrap())))
+            .srgb_blend(true),
         "keys-srgb",
         &[
             "--script",
@@ -445,14 +479,9 @@ fn srgb_blend_images_surfaces_keycaps_and_compositor() {
         }
     }
     let _ = snap_app(
-        App::new(AppSpec::new(
-            "comp-srgb",
-            (64.0, 64.0),
-            || (),
-            |_, _| el().size(64.0, 64.0).fill(hex("#808080").unwrap()),
-        ))
-        .compositor(CheckComp)
-        .srgb_blend(true),
+        App::new(AppSpec::new("comp-srgb", (64.0, 64.0), || (), |_, _| el().size(64.0, 64.0).fill(hex("#808080").unwrap())))
+            .compositor(CheckComp)
+            .srgb_blend(true),
         "comp-srgb",
         &[],
     );

@@ -58,9 +58,7 @@ fn a_panicking_job_panics_on_the_owners_thread() {
     assert_eq!(message.ok(), Some("device lost"));
     let ran = Arc::new(AtomicUsize::new(0));
     let flag = ran.clone();
-    worker.run(move || {
-        flag.store(1, Ordering::SeqCst);
-    });
+    worker.run(move || { flag.store(1, Ordering::SeqCst); });
     worker.wait();
     assert_eq!(ran.load(Ordering::SeqCst), 1, "later jobs run on the caller's thread");
 }
@@ -84,17 +82,12 @@ impl Old {
     fn spawn() -> Option<Old> {
         let (jobs, inbox) = std::sync::mpsc::channel::<OldJob>();
         let (finished, done) = std::sync::mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("old present".into())
-            .spawn(move || {
-                while let Ok(job) = inbox.recv() {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                    if finished.send(result).is_err() {
-                        break;
-                    }
-                }
-            })
-            .ok()?;
+        let thread = std::thread::Builder::new().name("old present".into()).spawn(move || {
+            while let Ok(job) = inbox.recv() {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                if finished.send(result).is_err() { break; }
+            }
+        }).ok()?;
         Some(Old { jobs: Some(jobs), done, in_flight: false, thread: Some(thread) })
     }
 
@@ -108,9 +101,7 @@ impl Old {
     }
 
     fn wait(&mut self) {
-        if !std::mem::take(&mut self.in_flight) {
-            return;
-        }
+        if !std::mem::take(&mut self.in_flight) { return; }
         if let Ok(Err(panic)) = self.done.recv() {
             self.jobs = None;
             std::panic::resume_unwind(panic);
@@ -120,13 +111,9 @@ impl Old {
 
 impl Drop for Old {
     fn drop(&mut self) {
-        if self.in_flight && !std::thread::panicking() {
-            self.wait();
-        }
+        if self.in_flight && !std::thread::panicking() { self.wait(); }
         self.jobs = None;
-        if let Some(thread) = self.thread.take() {
-            thread.join().ok();
-        }
+        if let Some(thread) = self.thread.take() { thread.join().ok(); }
     }
 }
 
@@ -144,9 +131,7 @@ fn job(log: &Log, id: usize, panics: bool) -> impl FnOnce() + Send + 'static {
     let (log, caller) = (log.clone(), std::thread::current().id());
     move || {
         log.lock().unwrap().push((id, std::thread::current().id() == caller));
-        if panics {
-            std::panic::panic_any(id);
-        }
+        if panics { std::panic::panic_any(id); }
     }
 }
 
@@ -177,22 +162,54 @@ fn walk(events: &[Ev]) {
     assert_eq!(*new_log.lock().unwrap(), *old_log.lock().unwrap(), "after drop of {events:?}");
 }
 
+/// Each sequence spawns its own two workers, so the sequences are spread over a few threads
+/// (each takes the next unrun one); the failure reported is the lowest-numbered, as a serial
+/// loop's is, and every sequence must have run.
 #[test]
 fn every_sequence_of_jobs_and_waits_runs_as_the_old_worker_did() {
     const ALPHABET: [Ev; 3] = [Ev::Run, Ev::RunPanicking, Ev::Wait];
     const LEN: u32 = 6;
-    let mut seq = Vec::with_capacity(LEN as usize);
-    for len in 0..=LEN {
-        for n in 0..ALPHABET.len().pow(len) {
-            seq.clear();
-            let mut n = n;
-            for _ in 0..len {
-                seq.push(ALPHABET[n % ALPHABET.len()]);
-                n /= ALPHABET.len();
-            }
-            walk(&seq);
+    // Every sequence up to `LEN`, shortest first, in the order the serial loop walked them.
+    let seqs: Vec<Vec<Ev>> = (0..=LEN)
+        .flat_map(|len| {
+            (0..ALPHABET.len().pow(len)).map(move |mut n| {
+                (0..len)
+                    .map(|_| {
+                        let ev = ALPHABET[n % ALPHABET.len()];
+                        n /= ALPHABET.len();
+                        ev
+                    })
+                    .collect()
+            })
+        })
+        .collect();
+    assert_eq!(seqs.len(), (0..=LEN).map(|len| ALPHABET.len().pow(len)).sum::<usize>());
+    let next = AtomicUsize::new(0);
+    let walked = AtomicUsize::new(0);
+    let lowest = AtomicUsize::new(usize::MAX);
+    let failures = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(seq) = seqs.get(i) else { break };
+                if i > lowest.load(Ordering::Relaxed) { continue; }
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| walk(seq))) {
+                    Ok(()) => { walked.fetch_add(1, Ordering::Relaxed); }
+                    Err(panic) => {
+                        let why = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+                        lowest.fetch_min(i, Ordering::Relaxed);
+                        failures.lock().unwrap().push((i, why));
+                    }
+                }
+            });
         }
-    }
+    });
+    let mut failures = failures.into_inner().unwrap();
+    failures.sort_by_key(|&(i, _)| i);
+    if let Some((i, why)) = failures.first() { panic!("sequence {i} {:?}: {why}", seqs[*i]); }
+    assert_eq!(walked.into_inner(), seqs.len(), "every sequence ran");
 }
 
 #[test]

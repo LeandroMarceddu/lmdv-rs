@@ -18,8 +18,7 @@ fn unflipped_placement_reports_authored_side_and_align() {
     }
     fn view(s: &S, cx: &mut Cx<S>) -> El {
         s.seen.set(cx.anchor_placement("pop"));
-        col()
-            .size(400.0, 300.0)
+        col().size(400.0, 300.0)
             .child(el().key("trigger").absolute(40.0, 40.0).size(80.0, 24.0))
             .child(col().key("pop").size(100.0, 60.0).anchored("trigger", Side::Bottom, Align::Start, 4.0))
     }
@@ -50,17 +49,11 @@ fn side_flips_report_resolved_side() {
         }
         fn view(s: &S, cx: &mut Cx<S>) -> El {
             s.seen.set(cx.anchor_placement("pop"));
-            col()
-                .size(400.0, 300.0)
+            col().size(400.0, 300.0)
                 .child(el().key("trigger").absolute(s.pos.0, s.pos.1).size(60.0, 24.0))
                 .child(col().key("pop").size(100.0, 80.0).anchored("trigger", s.side, Align::Start, 4.0))
         }
-        let mut rt = Runtime::new(
-            S { pos: c.pos, side: c.side, seen: Cell::new(None) },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { pos: c.pos, side: c.side, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert_eq!(rt.state.seen.get(), Some((c.expected, Align::Start)), "authored {:?} at {:?}", c.side, c.pos);
     }
@@ -93,17 +86,11 @@ fn align_flips_report_resolved_align() {
         }
         fn view(s: &S, cx: &mut Cx<S>) -> El {
             s.seen.set(cx.anchor_placement("pop"));
-            col()
-                .size(400.0, 300.0)
+            col().size(400.0, 300.0)
                 .child(el().key("trigger").absolute(s.pos.0, s.pos.1).size(40.0, 24.0))
                 .child(col().key("pop").size(120.0, 80.0).anchored("trigger", s.side, s.align, 4.0))
         }
-        let mut rt = Runtime::new(
-            S { pos: c.pos, side: c.side, align: c.align, seen: Cell::new(None) },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { pos: c.pos, side: c.side, align: c.align, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert_eq!(rt.state.seen.get(), Some(c.expected), "authored ({:?}, {:?}) at {:?}", c.side, c.align, c.pos);
     }
@@ -120,49 +107,27 @@ fn rtl_mirrored_anchor_reports_physical_resolved_placement() {
     }
     fn view(s: &S, cx: &mut Cx<S>) -> El {
         s.seen.set(cx.anchor_placement("pop"));
-        col()
-            .dir(Direction::Rtl)
-            .size(400.0, 300.0)
+        col().dir(Direction::Rtl).size(400.0, 300.0)
             .child(el().key("trigger").absolute(s.inset, 80.0).size(40.0, 24.0))
             .child(col().key("pop").size(120.0, 60.0).anchored("trigger", s.side, s.align, 4.0))
     }
 
     // RTL inset 40 -> physical x = 400 - 40 - 40 = 320. Authored Right mirrors to physical Left (fits at x = 196).
-    let mut rt = Runtime::new(
-        S { inset: 40.0, side: Side::Right, align: Align::Start, seen: Cell::new(None) },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { inset: 40.0, side: Side::Right, align: Align::Start, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.state.seen.get(), Some((Side::Left, Align::Start)));
 
     // RTL inset 340 -> physical x = 400 - 340 - 40 = 20. Authored Right mirrors to physical Left, overflows left edge, flips to physical Right!
-    let mut rt = Runtime::new(
-        S { inset: 340.0, side: Side::Right, align: Align::Start, seen: Cell::new(None) },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { inset: 340.0, side: Side::Right, align: Align::Start, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.state.seen.get(), Some((Side::Right, Align::Start)));
 
     // Bottom/Start in RTL mirrors align to physical End; near left edge (x = 20) flips back to physical Start.
-    let mut rt = Runtime::new(
-        S { inset: 40.0, side: Side::Bottom, align: Align::Start, seen: Cell::new(None) },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { inset: 40.0, side: Side::Bottom, align: Align::Start, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.state.seen.get(), Some((Side::Bottom, Align::End)));
 
-    let mut rt = Runtime::new(
-        S { inset: 340.0, side: Side::Bottom, align: Align::Start, seen: Cell::new(None) },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { inset: 340.0, side: Side::Bottom, align: Align::Start, seen: Cell::new(None) }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(rt.state.seen.get(), Some((Side::Bottom, Align::Start)));
 }
@@ -179,16 +144,14 @@ fn chained_submenu_reads_parent_placement_and_follows_flip() {
         s.parent_seen.set(parent_p);
         s.sub_seen.set(cx.anchor_placement("submenu"));
         let sub_side = parent_p.map_or(Side::Right, |(side, _)| side);
-        let parent_menu = col()
-            .key("parent-menu")
-            .size(120.0, 80.0)
+        let parent_menu = col().key("parent-menu").size(120.0, 80.0)
             .anchored("btn", Side::Right, Align::Start, 4.0)
             .child(el().key("item").size(120.0, 30.0));
-        let submenu = col().key("submenu").size(100.0, 50.0).anchored("item", sub_side, Align::Start, 4.0);
+        let submenu = col().key("submenu").size(100.0, 50.0)
+            .anchored("item", sub_side, Align::Start, 4.0);
         // Trigger near right edge of 500pt window: parent flips Right -> Left (x = 420 - 120 - 4 = 296),
         // submenu reads parent's Side::Left and opens to the left of parent (x = 296 - 100 - 4 = 192).
-        col()
-            .size(500.0, 300.0)
+        col().size(500.0, 300.0)
             .child(el().key("btn").absolute(420.0, 60.0).size(60.0, 24.0))
             .child(parent_menu)
             .child(submenu)
@@ -216,9 +179,7 @@ fn memo_and_view_invalidate_only_when_placement_flips_across_scroll() {
         let seen = s.seen.clone();
         let rows = col().key("rows").children((0..30).map(|i| {
             let mut r = el().key(format!("row-{i}")).w(200.0).h(30.0);
-            if i == 8 {
-                r = r.key("trigger");
-            }
+            if i == 8 { r = r.key("trigger"); }
             r
         }));
         let scroller = col().key("scroller").size(220.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows);
@@ -236,12 +197,7 @@ fn memo_and_view_invalidate_only_when_placement_flips_across_scroll() {
             let p = crate::memo::anchor_placement("pop");
             text(format!("{p:?}"))
         });
-        col()
-            .size(400.0, 300.0)
-            .child(scroller)
-            .child(pop)
-            .child(cx_badge)
-            .child(free_badge)
+        col().size(400.0, 300.0).child(scroller).child(pop).child(cx_badge).child(free_badge)
             .child(text(format!("{}", s.tick)))
     }
 
@@ -270,18 +226,14 @@ fn memo_and_view_invalidate_only_when_placement_flips_across_scroll() {
 
     // Small wheel scroll (20pt down): trigger moves to y = 220..250 -> below still overflows (334 > 292), stays Top.
     rt.wheel(100.0, 100.0, -20.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.stats.commits, commits_1, "non-flipping scroll causes zero commits");
     assert_eq!(rt.state.cx_builds.load(Ordering::Relaxed), cx_b0, "non-flipping scroll causes zero memo rebuilds");
     assert_eq!(rt.state.memo_builds.load(Ordering::Relaxed), memo_b0);
 
     // Larger wheel scroll (140pt more down -> 160pt total): trigger moves to y = 80..110 -> below fits, flips to Bottom!
     rt.wheel(100.0, 100.0, -140.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.state.seen.get(), Some((Side::Bottom, Align::Start)));
     assert_eq!(rt.stats.commits, commits_1 + 1, "flipping scroll triggers exactly one commit");
     assert_eq!(rt.state.cx_builds.load(Ordering::Relaxed), cx_b0 + 1, "cx memo rebuilt once on flip");
@@ -291,9 +243,7 @@ fn memo_and_view_invalidate_only_when_placement_flips_across_scroll() {
     // Further wheel scroll staying on Bottom (20pt more down -> 180pt total) causes zero additional commits or rebuilds.
     let commits_2 = rt.stats.commits;
     rt.wheel(100.0, 100.0, -20.0);
-    for _ in 0..4 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..4 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.stats.commits, commits_2, "staying on Bottom after scroll causes zero commits");
     assert_eq!(rt.state.cx_builds.load(Ordering::Relaxed), cx_b0 + 1);
     assert_eq!(rt.state.memo_builds.load(Ordering::Relaxed), memo_b0 + 1);
@@ -315,8 +265,7 @@ fn missing_plain_unresolved_and_cyclic_return_none_without_extra_passes() {
         s.plain.set(cx.anchor_placement("plain-box"));
         s.unresolved.set(cx.anchor_placement("orphan"));
         s.cyclic.set(cx.anchor_placement("cyc-a"));
-        col()
-            .size(400.0, 300.0)
+        col().size(400.0, 300.0)
             .child(el().key("plain-box").size(40.0, 20.0))
             .child(col().key("orphan").size(40.0, 20.0).anchored("no-anchor", Side::Bottom, Align::Start, 4.0))
             .child(col().key("cyc-a").size(40.0, 20.0).anchored("cyc-b", Side::Bottom, Align::Start, 4.0))
@@ -342,9 +291,7 @@ fn window_resize_flipping_overlay_wakes_reader() {
     fn view(s: &S, cx: &mut Cx<S>) -> El {
         s.views.set(s.views.get() + 1);
         s.seen.set(cx.anchor_placement("pop"));
-        col()
-            .w_full()
-            .h_full()
+        col().w_full().h_full()
             .child(el().key("trigger").absolute(300.0, 60.0).size(40.0, 24.0))
             .child(col().key("pop").size(120.0, 50.0).anchored("trigger", Side::Right, Align::Start, 4.0))
     }

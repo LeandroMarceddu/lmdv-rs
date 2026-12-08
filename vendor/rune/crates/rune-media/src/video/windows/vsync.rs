@@ -4,6 +4,7 @@
 
 #![allow(unsafe_code)]
 
+use crate::lock::lock;
 use rune_core::time::Instant;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -29,7 +30,7 @@ static GRID: Mutex<Option<Grid>> = Mutex::new(None);
 
 fn grid() -> Option<Grid> {
     let now = rune_core::time::now();
-    let mut slot = GRID.lock().unwrap();
+    let mut slot = lock(&GRID);
     if let Some(g) = *slot
         && now.saturating_duration_since(g.read) < FRESH
     {
@@ -43,9 +44,7 @@ fn grid() -> Option<Grid> {
 fn read(now: Instant) -> Option<Grid> {
     static TIMING: std::sync::OnceLock<Option<GetTiming>> = std::sync::OnceLock::new();
     // SAFETY: dwmapi's documented entry point at its documented signature.
-    let get = (*TIMING.get_or_init(|| unsafe {
-        super::mf::symbol(super::mf::system_library("dwmapi.dll")?, c"DwmGetCompositionTimingInfo")
-    }))?;
+    let get = (*TIMING.get_or_init(|| unsafe { super::mf::symbol(super::mf::system_library("dwmapi.dll")?, c"DwmGetCompositionTimingInfo") }))?;
     // SAFETY: `DWM_TIMING_INFO` is a plain Win32 C struct where all-zero bytes are valid.
     let mut info: DWM_TIMING_INFO = unsafe { std::mem::zeroed() };
     info.cbSize = size_of::<DWM_TIMING_INFO>() as u32;
@@ -65,11 +64,7 @@ fn read(now: Instant) -> Option<Grid> {
     let period = ticks(info.qpcRefreshPeriod as i64);
     let ago = qpc - info.qpcVBlank as i64;
     let vblank = if ago >= 0 { now - ticks(ago) } else { now + ticks(-ago) };
-    (Duration::from_micros(2_000)..Duration::from_millis(100)).contains(&period).then_some(Grid {
-        read: now,
-        vblank,
-        period,
-    })
+    (Duration::from_micros(2_000)..Duration::from_millis(100)).contains(&period).then_some(Grid { read: now, vblank, period })
 }
 
 /// The display's refresh period.

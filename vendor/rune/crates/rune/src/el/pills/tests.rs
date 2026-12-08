@@ -1,8 +1,8 @@
 use crate::color::Color;
 use crate::el::{PillStyle, rich, text, text_input};
 use crate::text::{Span, TextSystem};
-use crate::{TextEdit, TextStyle};
 use parley::Alignment;
+use crate::{TextEdit, TextStyle};
 
 const INK: Color = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
 const CHIP: Color = Color { r: 0.0, g: 0.0, b: 1.0, a: 0.2 };
@@ -22,23 +22,14 @@ fn pills_record_sorted_chips_and_skip_bad_ranges() {
         (0..body.len() + 1, PillStyle::new()),
     ]);
     let t = e.text.as_ref().unwrap();
-    let got: Vec<(u32, u32, Option<Color>, Option<Color>)> =
-        t.cold.pills.iter().map(|p| (p.start, p.end, p.bg, p.fg)).collect();
-    assert_eq!(
-        got,
-        [
-            (agent.start as u32, agent.end as u32, None, Some(INK)),
-            (file.start as u32, file.end as u32, Some(CHIP), None)
-        ]
-    );
+    let got: Vec<(u32, u32, Option<Color>, Option<Color>)> = t.cold.pills.iter().map(|p| (p.start, p.end, p.bg, p.fg)).collect();
+    assert_eq!(got, [(agent.start as u32, agent.end as u32, None, Some(INK)), (file.start as u32, file.end as u32, Some(CHIP), None)]);
 }
 
 #[test]
 fn a_pill_colours_its_label_and_keeps_it_through_later_spans() {
     let body = "ask @reviewer to look";
-    let e = rich(body, vec![Span::new(0, 3).bold()])
-        .pill(4..13, PillStyle::new().fg(INK))
-        .spans(vec![Span::new(14, 16).italic()]);
+    let e = rich(body, vec![Span::new(0, 3).bold()]).pill(4..13, PillStyle::new().fg(INK)).spans(vec![Span::new(14, 16).italic()]);
     let t = e.text.as_ref().unwrap();
     let ink: Vec<(u32, u32)> = t.spans.iter().filter(|s| s.color == Some(INK)).map(|s| (s.start, s.end)).collect();
     assert_eq!(ink, [(4, 13)]);
@@ -47,8 +38,7 @@ fn a_pill_colours_its_label_and_keeps_it_through_later_spans() {
 
 #[test]
 fn a_field_ignores_static_pills() {
-    let e =
-        text_input(&TextEdit::new("ask @reviewer"), TextStyle::new(14.0, 400.0)).pill(4..13, PillStyle::new().fg(INK));
+    let e = text_input(&TextEdit::new("ask @reviewer"), TextStyle::new(14.0, 400.0)).pill(4..13, PillStyle::new().fg(INK));
     assert!(e.text.as_ref().unwrap().cold.pills.is_empty());
 }
 
@@ -60,29 +50,17 @@ fn a_pill_label_stays_on_one_line_and_takes_room() {
     let mut ts = TextSystem::default();
     let plain = text(body).wrap();
     let pilled = text(body).wrap().pill(at..end, PillStyle::new());
-    let mut width = |e: &crate::El, w| {
-        ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, w, Alignment::Start).full_width()
-    };
+    let mut width = |e: &crate::El, w| ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, w, Alignment::Start).full_width();
     let (wide_plain, wide_pill) = (width(&plain, None), width(&pilled, None));
     assert!(wide_pill > wide_plain + 4.0, "the chip's padding takes room: {wide_plain} vs {wide_pill}");
     // Narrow enough that plain text breaks at the label's hyphens, wide enough for the pill.
-    let layout = ts.layout_for_spec(
-        &pilled.text.as_ref().unwrap().as_text_input(1.0, false),
-        1.0,
-        Some(210.0),
-        Alignment::Start,
-    );
+    let layout = ts.layout_for_spec(&pilled.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(210.0), Alignment::Start);
     let split = layout.lines().any(|l| {
         let r = l.text_range();
         r.start > at && r.start < end
     });
     assert!(!split, "a label that fits a line never splits across lines");
-    let narrow = ts.layout_for_spec(
-        &pilled.text.as_ref().unwrap().as_text_input(1.0, false),
-        1.0,
-        Some(110.0),
-        Alignment::Start,
-    );
+    let narrow = ts.layout_for_spec(&pilled.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(110.0), Alignment::Start);
     assert!(narrow.width() <= 110.5, "one wider than the line wraps inside it: {}", narrow.width());
 }
 
@@ -97,9 +75,7 @@ fn an_inline_image_replaces_its_bytes_on_the_baseline_and_grows_the_line() {
     let body = "so $e^x$ grows";
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let mut ts = TextSystem::default();
-    let mut lay = |e: &crate::El, w| {
-        ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(2.0, false), 2.0, w, Alignment::Start)
-    };
+    let mut lay = |e: &crate::El, w| ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(2.0, false), 2.0, w, Alignment::Start);
     let plain = lay(&text(body).font(style), None);
     let flat = text(body).font(style).inline_image(3..8, crate::InlineImage::new(image(40, 20), 20.0, 8.0, 2.0));
     let with = lay(&flat, None);
@@ -119,8 +95,7 @@ fn an_inline_image_replaces_its_bytes_on_the_baseline_and_grows_the_line() {
     // Its top is its ascent above the baseline.
     assert!((at[1] + 16.0 - baseline).abs() <= 1.0, "{at:?} vs baseline {baseline}");
     // A tall, deep one grows the line both ways.
-    let tall =
-        lay(&text(body).font(style).inline_image(3..8, crate::InlineImage::new(image(40, 60), 20.0, 18.0, 12.0)), None);
+    let tall = lay(&text(body).font(style).inline_image(3..8, crate::InlineImage::new(image(40, 60), 20.0, 18.0, 12.0)), None);
     assert!(tall.height() >= 60.0, "{}", tall.height());
 }
 
@@ -131,13 +106,9 @@ fn an_inline_image_too_wide_for_the_rest_of_a_line_moves_whole_to_the_next() {
     let end = body.rfind('$').unwrap() + 1;
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let mut ts = TextSystem::default();
-    let e =
-        text(body).font(style).wrap().inline_image(at..end, crate::InlineImage::new(image(120, 40), 60.0, 14.0, 6.0));
-    let w = ts
-        .layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, None, Alignment::Start)
-        .full_width();
-    let narrow =
-        ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(w - 50.0), Alignment::Start);
+    let e = text(body).font(style).wrap().inline_image(at..end, crate::InlineImage::new(image(120, 40), 60.0, 14.0, 6.0));
+    let w = ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, None, Alignment::Start).full_width();
+    let narrow = ts.layout_for_spec(&e.text.as_ref().unwrap().as_text_input(1.0, false), 1.0, Some(w - 50.0), Alignment::Start);
     let starts: Vec<usize> = narrow.lines().map(|l| l.text_range().start).collect();
     assert!(starts.contains(&at), "the image starts a line: {starts:?}");
     assert!(!starts.iter().any(|&s| s > at && s < end), "never split: {starts:?}");
@@ -158,8 +129,7 @@ mod live {
     }
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        let t =
-            text(s.body.clone()).key("t").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(s.width).wrap().selectable(true);
+        let t = text(s.body.clone()).key("t").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(s.width).wrap().selectable(true);
         col().key("root").padding(10.0).child(t.pills(s.pills.iter().map(|r| (r.clone(), PillStyle::new()))))
     }
 
@@ -177,13 +147,7 @@ mod live {
     /// Each line's byte range in the text's layout.
     fn lines(rt: &Runtime<S>) -> Vec<Range<usize>> {
         let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap();
-        n.text_layout
-            .as_ref()
-            .and_then(crate::text::TextLayout::single)
-            .unwrap()
-            .lines()
-            .map(|l| l.text_range())
-            .collect()
+        n.text_layout.as_ref().and_then(crate::text::TextLayout::single).unwrap().lines().map(|l| l.text_range()).collect()
     }
 
     fn drag(rt: &mut Runtime<S>, from: (f32, f32), to: (f32, f32)) {
@@ -196,7 +160,7 @@ mod live {
     #[test]
     fn a_selection_and_copy_across_a_pill_give_its_label_text() {
         let body = "ask @reviewer to look";
-        let mut rt = runtime(body, &[4..13], 400.0);
+        let mut rt = runtime(body, std::slice::from_ref(&(4..13)), 400.0);
         let r = rect(&rt);
         let y = r[1] + r[3] * 0.5;
         drag(&mut rt, (r[0] + 1.0, y), (r[0] + r[2] - 1.0, y));
@@ -230,15 +194,11 @@ mod live {
 
     #[test]
     fn pills_survive_streaming_appends_and_bad_ranges_are_ignored() {
-        let mut rt = runtime("ask @reviewer", &[4..13], 400.0);
+        let mut rt = runtime("ask @reviewer", std::slice::from_ref(&(4..13)), 400.0);
         let pilled = |rt: &Runtime<S>| {
             let n = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap();
             let t = n.text.as_ref().unwrap();
-            t.cold
-                .pills
-                .iter()
-                .map(|p| (p.start..p.end, t.content[p.start as usize..p.end as usize].to_owned()))
-                .collect::<Vec<_>>()
+            t.cold.pills.iter().map(|p| (p.start..p.end, t.content[p.start as usize..p.end as usize].to_owned())).collect::<Vec<_>>()
         };
         let mut w = rect(&rt)[2];
         for more in [" to", " look at", " the é diff"] {
@@ -298,18 +258,14 @@ mod live {
         }
         fn anim_view(s: &Anim, _: &mut Cx<Anim>) -> El {
             let mut body = "line
-"
-            .repeat(s.prefix_lines);
+".repeat(s.prefix_lines);
             let at = body.len();
             body.push_str("go");
             let style = TextStyle::new(14.0, 400.0).lh(20.0);
             let t = if s.as_icon {
                 text(body).key("t").font(style).inline_icon(at, crate::InlineIcon::image(s.px.clone()).size(12.0))
             } else {
-                text(body)
-                    .key("t")
-                    .font(style)
-                    .inline_image(at..at + 2, crate::InlineImage::new(s.px.clone(), 12.0, 10.0, 2.0))
+                text(body).key("t").font(style).inline_image(at..at + 2, crate::InlineImage::new(s.px.clone(), 12.0, 10.0, 2.0))
             };
             let mut inner = col().key("inner").w(200.0);
             if s.mounted {
@@ -357,9 +313,7 @@ mod live {
             assert!(rt.wake_deadline().is_some(), "as_icon={as_icon}: back in view, it wakes again");
             rt.update(|s, _| s.mounted = false);
             // Its exit fade may still draw it; once that ends, nothing is left.
-            for _ in 0..30 {
-                rt.frame(0.1);
-            }
+            for _ in 0..30 { rt.frame(0.1); }
             assert_eq!(placed_rgba(&rt), None, "as_icon={as_icon}: unmounted inline image draws nothing");
             assert_eq!(rt.wake_deadline(), None, "as_icon={as_icon}: unmounted inline image must not wake");
         }
@@ -372,10 +326,7 @@ mod live {
             Env::new(true, 1.0),
         );
         rt.frame(0.0);
-        assert!(
-            rt.instances.iter().all(|q| q.params[1] != crate::render::KIND_LAYER),
-            "cached ancestor must draw live for inline images"
-        );
+        assert!(rt.instances.iter().all(|q| q.params[1] != crate::render::KIND_LAYER), "cached ancestor must draw live for inline images");
         assert_eq!(placed_rgba(&rt), Some(red), "cached: frame 0");
         rt.frame(0.1);
         assert_eq!(placed_rgba(&rt), Some(green), "cached: advances to frame 1");
@@ -423,11 +374,15 @@ mod live {
         edit.insert_pill("app:gmail", "@Gmail");
         edit.insert(" now");
         let view = |s: &FieldState, _: &mut Cx<FieldState>| {
-            let mut field =
-                crate::el::text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0)).key("field").w(320.0).h(40.0);
+            let mut field = crate::el::text_input(&s.edit, TextStyle::new(14.0, 400.0).lh(20.0))
+                .key("field")
+                .w(320.0)
+                .h(40.0);
             if s.use_style {
                 let px = s.logo.clone();
-                field = field.pill_style(|_| CAPSULE).pill_image(move |id| (id == "app:gmail").then(|| px.clone()));
+                field = field
+                    .pill_style(|_| CAPSULE)
+                    .pill_image(move |id| (id == "app:gmail").then(|| px.clone()));
             }
             col().key("root").padding(8.0).child(field)
         };
@@ -450,63 +405,39 @@ mod live {
         let a11y_styled = rt.accessibility_tree();
 
         let field_value = |tree: &accesskit::TreeUpdate| {
-            tree.nodes
-                .iter()
-                .find(|(_, n)| {
-                    n.role() == accesskit::Role::MultilineTextInput || n.role() == accesskit::Role::TextInput
-                })
+            tree.nodes.iter().find(|(_, n)| n.role() == accesskit::Role::MultilineTextInput || n.role() == accesskit::Role::TextInput)
                 .and_then(|(_, n)| n.value().map(str::to_owned))
         };
         assert_eq!(field_value(&a11y_styled), field_value(&a11y_plain));
 
-        let ringed = rt
-            .instances
-            .iter()
-            .find(|q| q.params[1] == crate::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5)
+        let ringed = rt.instances.iter().find(|q| q.params[1] == crate::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5)
             .expect("pill with PillStyle::ring emits a bordered rect instance");
         assert!((ringed.params[0] - 1.0).abs() < 0.01);
-        assert!(
-            (ringed.radii[0] - ringed.rect[3] * 0.5).abs() < 0.5,
-            "capsule radius clamped to half height: {:?}",
-            ringed
-        );
+        assert!((ringed.radii[0] - ringed.rect[3] * 0.5).abs() < 0.5, "capsule radius clamped to half height: {:?}", ringed);
 
-        let img = rt
-            .instances
-            .iter()
-            .find(|q| q.params[1] == crate::render::KIND_IMAGE)
-            .expect("pill_image emits a KIND_IMAGE instance");
+        let img = rt.instances.iter().find(|q| q.params[1] == crate::render::KIND_IMAGE).expect("pill_image emits a KIND_IMAGE instance");
         assert!(
             img.rect[0] >= ringed.rect[0] - 0.5
                 && img.rect[0] + img.rect[2] <= ringed.rect[0] + ringed.rect[2] + 0.5
                 && img.rect[1] >= ringed.rect[1] - 0.5
                 && img.rect[1] + img.rect[3] <= ringed.rect[1] + ringed.rect[3] + 0.5,
-            "logo {:?} sits inside pill chip {:?}",
-            img.rect,
-            ringed.rect
+            "logo {:?} sits inside pill chip {:?}", img.rect, ringed.rect
         );
 
         let mut rt_static = Runtime::new(
             logo,
             |px: &crate::Pixels, _: &mut Cx<crate::Pixels>| {
                 col().key("root").padding(8.0).child(
-                    text("open @Gmail now").font(TextStyle::new(14.0, 400.0).lh(20.0)).pill_with_image(
-                        5..11,
-                        CAPSULE,
-                        px.clone(),
-                    ),
+                    text("open @Gmail now")
+                        .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                        .pill_with_image(5..11, CAPSULE, px.clone()),
                 )
             },
             (320.0, 60.0),
             Env::new(true, 1.0),
         );
         rt_static.frame(0.0);
-        assert!(
-            rt_static
-                .instances
-                .iter()
-                .any(|q| q.params[1] == crate::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5)
-        );
+        assert!(rt_static.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT && q.params[0] > 0.5 && q.border[3] > 0.5));
         assert!(rt_static.instances.iter().any(|q| q.params[1] == crate::render::KIND_IMAGE));
     }
 
@@ -540,32 +471,12 @@ mod live {
         let mut rt_def = Runtime::new(PillStyle::new().bg(BG), static_view, (320.0, 60.0), Env::new(true, 1.0));
         rt_def.frame(0.0);
         let def_rect = chip_rect(&rt_def);
-        let def_w = rt_def
-            .tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("t"))
-            .unwrap()
-            .text_layout
-            .as_ref()
-            .unwrap()
-            .view()
-            .full_width();
+        let def_w = rt_def.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout.as_ref().unwrap().view().full_width();
 
         let mut rt_tight = Runtime::new(TIGHT.bg(BG), static_view, (320.0, 60.0), Env::new(true, 1.0));
         rt_tight.frame(0.0);
         let tight_rect = chip_rect(&rt_tight);
-        let tight_w = rt_tight
-            .tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("t"))
-            .unwrap()
-            .text_layout
-            .as_ref()
-            .unwrap()
-            .view()
-            .full_width();
+        let tight_w = rt_tight.tree.nodes.iter().find(|n| n.key.as_deref() == Some("t")).unwrap().text_layout.as_ref().unwrap().view().full_width();
 
         // Default at 15pt: pad=5.4, margin=1.8 (14.4pt total). Tight: pad=2.0, margin=0.0 (4.0pt total).
         let expected_chip_shrink = 2.0 * ((15.0f32 * 0.36).max(3.0) - 2.0);
@@ -675,17 +586,15 @@ mod live {
             if s.inline_first {
                 field = field
                     .pill_inline_image(move |id| {
-                        (id == "emoji:gato")
-                            .then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 20.0, 16.0, 4.0)))
-                            .flatten()
+                        (id == "emoji:gato").then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 20.0, 16.0, 4.0))).flatten()
                     })
                     .pill_style(|_| PillStyle::new().bg(BG));
             } else {
-                field = field.pill_style(|_| PillStyle::new().bg(BG)).pill_inline_image(move |id| {
-                    (id == "emoji:gato")
-                        .then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 20.0, 16.0, 4.0)))
-                        .flatten()
-                });
+                field = field
+                    .pill_style(|_| PillStyle::new().bg(BG))
+                    .pill_inline_image(move |id| {
+                        (id == "emoji:gato").then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 20.0, 16.0, 4.0))).flatten()
+                    });
             }
             col().key("root").padding(8.0).child(field)
         };
@@ -693,13 +602,7 @@ mod live {
         // 1. Both builder orders produce the same replaced emoji + styled mention pill.
         for inline_first in [false, true] {
             let mut rt = Runtime::new(
-                ChatState {
-                    edit: edit.clone(),
-                    emoji: Some(emoji_px.clone()),
-                    pressed: Vec::new(),
-                    secondary: Vec::new(),
-                    inline_first,
-                },
+                ChatState { edit: edit.clone(), emoji: Some(emoji_px.clone()), pressed: Vec::new(), secondary: Vec::new(), inline_first },
                 view,
                 (360.0, 100.0),
                 Env::new(true, 1.0),
@@ -712,25 +615,17 @@ mod live {
             let img = images[0].rect;
             assert!((img[2] - 20.0).abs() <= 1.0 && (img[3] - 20.0).abs() <= 1.0, "emoji rect={img:?}");
 
-            let chip_rects: Vec<_> =
-                rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && q.fill[3] > 0.1).collect();
+            let chip_rects: Vec<_> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && q.fill[3] > 0.1).collect();
             assert_eq!(chip_rects.len(), 1, "inline_first={inline_first}: only @ada draws a chip rect, not :gato:");
             assert!(chip_rects[0].rect[0] > img[0] + img[2], "@ada chip sits to the right of :gato: image");
 
             // Accessibility value keeps the full shortcode text and adds no spurious Image child.
             let tree = rt.accessibility_tree();
-            let field_node = tree
-                .nodes
-                .iter()
-                .find(|(_, n)| {
-                    n.role() == accesskit::Role::MultilineTextInput || n.role() == accesskit::Role::TextInput
-                })
-                .expect("field a11y node");
+            let field_node = tree.nodes.iter().find(|(_, n)| {
+                n.role() == accesskit::Role::MultilineTextInput || n.role() == accesskit::Role::TextInput
+            }).expect("field a11y node");
             assert_eq!(field_node.1.value(), Some("oi :gato: @ada tudo"));
-            assert!(
-                !tree.nodes.iter().any(|(_, n)| n.role() == accesskit::Role::Image),
-                "replaced field pill emits no extra Image a11y node"
-            );
+            assert!(!tree.nodes.iter().any(|(_, n)| n.role() == accesskit::Role::Image), "replaced field pill emits no extra Image a11y node");
 
             // Primary and secondary clicks on the emoji image hit `emoji:gato`.
             let (ex, ey) = (img[0] + img[2] * 0.5, img[1] + img[3] * 0.5);
@@ -767,9 +662,7 @@ mod live {
                     .on_edit(|s: &mut ChatState| &mut s.edit)
                     .pill_style(|_| PillStyle::new().bg(BG))
                     .pill_inline_image(move |id| {
-                        (id == "emoji:gato")
-                            .then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 24.0, 22.0, 6.0)))
-                            .flatten()
+                        (id == "emoji:gato").then(|| emoji.as_ref().map(|px| crate::InlineImage::new(px.clone(), 24.0, 22.0, 6.0))).flatten()
                     }),
             )
         };
@@ -781,42 +674,15 @@ mod live {
         );
         rt.frame(0.0);
         assert!(!rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_IMAGE), "no image before emoji loads");
-        let h_before = rt
-            .tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("field"))
-            .unwrap()
-            .text_layout
-            .as_ref()
-            .unwrap()
-            .view()
-            .height();
+        let h_before = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap().text_layout.as_ref().unwrap().view().height();
 
         // Emoji finishes loading: switches from chip to taller 24x28 replaced image.
         rt.update(|s, _| s.emoji = Some(emoji_px.clone()));
         rt.frame(0.0);
-        let img =
-            rt.instances.iter().find(|q| q.params[1] == crate::render::KIND_IMAGE).expect("emoji image drawn").rect;
-        let h_after = rt
-            .tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("field"))
-            .unwrap()
-            .text_layout
-            .as_ref()
-            .unwrap()
-            .view()
-            .height();
-        assert!(
-            h_after > h_before + 4.0,
-            "taller inline emoji grew multi-paragraph height: before={h_before} after={h_after}"
-        );
-        assert!(
-            !rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT && q.fill[3] > 0.1),
-            "chip rect disappears once replaced by image"
-        );
+        let img = rt.instances.iter().find(|q| q.params[1] == crate::render::KIND_IMAGE).expect("emoji image drawn").rect;
+        let h_after = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap().text_layout.as_ref().unwrap().view().height();
+        assert!(h_after > h_before + 4.0, "taller inline emoji grew multi-paragraph height: before={h_before} after={h_after}");
+        assert!(!rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT && q.fill[3] > 0.1), "chip rect disappears once replaced by image");
 
         // Click left half -> caret before `:gato:`; click right half -> caret after `:gato:`.
         let mid_y = img[1] + img[3] * 0.5;
@@ -848,9 +714,7 @@ mod live {
         assert_eq!(rt.state.edit.range(), (pill_start, pill_end));
         assert_eq!(rt.state.edit.selected(), ":gato:");
         assert!(
-            rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT
-                && q.rect[2] >= img[2] - 1.5
-                && (q.rect[0] - img[0]).abs() <= 2.0),
+            rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT && q.rect[2] >= img[2] - 1.5 && (q.rect[0] - img[0]).abs() <= 2.0),
             "selection highlight covers replaced emoji image",
         );
 

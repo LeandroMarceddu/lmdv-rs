@@ -43,9 +43,7 @@ impl Link {
     /// The worker is about to build `effect`: false when a frame claimed it first.
     pub(super) fn start(&self, effect: PrewarmEffects) -> bool {
         let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
-        if progress.claimed.contains(effect) {
-            return false;
-        }
+        if progress.claimed.contains(effect) { return false; }
         progress.started |= effect;
         true
     }
@@ -54,9 +52,7 @@ impl Link {
     /// rest of that build. False when it has not: the frame builds it, and the worker skips it.
     pub(super) fn begun_or_claim(&self, effect: PrewarmEffects) -> bool {
         let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
-        if progress.started.contains(effect) {
-            return true;
-        }
+        if progress.started.contains(effect) { return true; }
         progress.claimed |= effect;
         false
     }
@@ -65,9 +61,7 @@ impl Link {
 /// How long the worker still waits before it compiles: `None` once the window has prepared no
 /// frame for `quiet`, or once `limit` has passed since the worker started.
 pub(super) fn rest_left(still: Duration, waited: Duration, quiet: Duration, limit: Duration) -> Option<Duration> {
-    if still >= quiet || waited >= limit {
-        return None;
-    }
+    if still >= quiet || waited >= limit { return None; }
     Some((quiet - still).min(limit - waited))
 }
 
@@ -78,9 +72,7 @@ pub(super) fn rest(link: &Link, cancel: &AtomicBool, quiet: Duration, limit: Dur
     let mut still = began;
     let mut seen = link.frames.load(Ordering::Relaxed);
     loop {
-        if cancel.load(Ordering::Acquire) {
-            return false;
-        }
+        if cancel.load(Ordering::Acquire) { return false; }
         let frames = link.frames.load(Ordering::Relaxed);
         if frames != seen {
             seen = frames;
@@ -117,9 +109,7 @@ mod qos {
 pub(super) fn lower() {
     #[cfg(target_os = "windows")]
     {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-        };
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
         // SAFETY: `GetCurrentThread` returns the calling thread's pseudo-handle.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
     }
@@ -153,8 +143,7 @@ pub(super) fn lift(thread: &JoinHandle<()>) -> Lift {
     {
         use std::os::unix::thread::JoinHandleExt;
         // SAFETY: `thread` is not joined yet, so its pthread is valid; the token is ended in `Drop`.
-        let token =
-            unsafe { qos::pthread_override_qos_class_start_np(thread.as_pthread_t(), qos::USER_INTERACTIVE, 0) };
+        let token = unsafe { qos::pthread_override_qos_class_start_np(thread.as_pthread_t(), qos::USER_INTERACTIVE, 0) };
         Lift { token }
     }
     #[cfg(not(any(target_os = "windows", target_vendor = "apple")))]
@@ -168,9 +157,7 @@ pub(super) fn lift(thread: &JoinHandle<()>) -> Lift {
 #[allow(unsafe_code)]
 impl Drop for Lift {
     fn drop(&mut self) {
-        if self.token.is_null() {
-            return;
-        }
+        if self.token.is_null() { return; }
         // SAFETY: the token `pthread_override_qos_class_start_np` returned, ended once.
         unsafe { qos::pthread_override_qos_class_end_np(self.token) };
     }

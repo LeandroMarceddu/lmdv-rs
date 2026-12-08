@@ -13,14 +13,19 @@ pub(in crate::runtime) struct CaretFollowCheck {
 
 impl CaretFollowCheck {
     pub(in crate::runtime) fn new(path: String, edit: &crate::TextEdit) -> Self {
-        Self { path, text: crate::edit::Wiped(edit.text.clone()), carets: edit.carets(), affinity: edit.affinity }
+        Self {
+            path,
+            text: crate::edit::Wiped(edit.text.clone()),
+            carets: edit.carets(),
+            affinity: edit.affinity,
+        }
     }
 
     pub(in crate::runtime) fn changed(&self, path: &str, edit: &crate::TextEdit) -> bool {
-        if self.path != path {
-            return false;
-        }
-        self.carets != edit.carets() || self.affinity != edit.affinity || self.text.as_str() != edit.text.as_str()
+        if self.path != path { return false; }
+        self.carets != edit.carets()
+            || self.affinity != edit.affinity
+            || self.text.as_str() != edit.text.as_str()
     }
 }
 
@@ -43,6 +48,8 @@ pub(crate) struct TextInputState {
     pub(in crate::runtime) touch_selection_rev: u64,
     /// Sideways scroll of focused single-line fields, in points, keyed by node path.
     pub(crate) input_scroll: HashMap<String, f32>,
+    /// Explicit state machine (`selection::blink`) for focused-caret blinking.
+    pub(in crate::runtime) caret_blink: super::blink::CaretBlink,
     /// The focused field's caret (path, window rect) the next view sees through `Cx::caret`.
     pub(in crate::runtime) caret: Option<(String, [f32; 4])>,
     /// The last view read the caret, so it re-runs when the caret moves.
@@ -55,10 +62,21 @@ pub(crate) struct TextInputState {
     pub(in crate::runtime) caret_follow_check: Option<CaretFollowCheck>,
     /// The composition `App::on_ime` currently has open.
     app_ime_comp: app_ime::AppComposition,
+    /// Node path of the `El::ime_cursor` that opened `app_ime_comp` through a targeted keyboard
+    /// session, if any, so a closed session drops only its own abandoned composition.
+    pub(in crate::runtime) app_ime_owner: Option<String>,
+    /// Monotonic counter bumped whenever Rune itself finishes an open composition
+    /// (`reset_ime == true`), invalidating any in-flight platform input session for that target.
+    pub(in crate::runtime) composition_gen: u64,
     /// The `El::ime_cursor` that has the input method asks for Option as Alt (`El::ime_option_as_alt` / `El::ime_option_as_alt_mode`).
     pub(crate) ime_option_as_alt: crate::OptionAsAlt,
+    /// Content purpose hint advertised by the active `El::ime_cursor` (`El::ime_purpose`).
+    pub(crate) ime_purpose: crate::ImePurpose,
     /// The shell cancels native composition before enabling the new text focus.
     pub(crate) ime_reset: bool,
+    /// A pointer press landed since the last host IME sync, so XKB/host dead-key tracking clears
+    /// pending accents even when keyboard focus stayed on the same target.
+    pub(crate) dead_key_reset: bool,
     /// A finger tap landed on an editable text field since the host last polled it, so mobile
     /// hosts can re-show a soft keyboard hidden by Back while the field kept focus.
     pub(crate) field_tap: bool,
@@ -71,12 +89,27 @@ pub(crate) struct TextInputState {
     pub(crate) paste_request: Option<Option<String>>,
     /// `Tx::read_clipboard` reads for the shell to start, by id.
     pub(crate) read_requests: Vec<u64>,
+    /// `Tx::clipboard_formats` requests for the shell to start, by id.
+    pub(crate) format_list_requests: Vec<u64>,
+    /// `Tx::read_clipboard_format` requests for the shell to start, by (id, mime).
+    pub(crate) format_read_requests: Vec<(u64, String)>,
+    /// `Tx::read_primary_selection` requests for the shell to start, by id.
+    pub(crate) primary_read_requests: Vec<u64>,
+    /// `Tx::read_primary_selection_format` requests for the shell to start, by (id, mime).
+    pub(crate) primary_format_read_requests: Vec<(u64, String)>,
     /// Their callbacks, until the clipboard answers.
     pub(in crate::runtime) clipboard_reads: Vec<(u64, crate::el::ReadFn)>,
+    /// Pending `Tx::read_primary_selection` callbacks.
+    pub(in crate::runtime) primary_reads: Vec<(u64, crate::el::PrimaryReadFn)>,
+    /// Pending `Tx::clipboard_formats` callbacks.
+    pub(in crate::runtime) clipboard_formats_reads: Vec<(u64, crate::el::FormatsFn)>,
+    /// Pending `Tx::read_clipboard_format` and `Tx::read_primary_selection_format` callbacks.
+    pub(in crate::runtime) clipboard_format_reads: Vec<(u64, crate::el::FormatReadFn)>,
     /// Pending `Tx::copy_image_then` callbacks, until the clipboard worker or browser settles.
     pub(in crate::runtime) copy_image_callbacks: Vec<(u64, crate::el::CopyImageFn)>,
     /// The plain text and pill ranges of this runtime's last copy that held pills, for web
     /// clipboard pastes where the OS worker does not own the pasteboard.
+    #[allow(clippy::type_complexity)]
     pub(in crate::runtime) pill_copy: Option<(zeroize::Zeroizing<String>, Vec<(std::ops::Range<usize>, String)>)>,
     pub(in crate::runtime) next_clipboard_read: u64,
     pub(crate) clear_secret_request: bool,
@@ -85,6 +118,11 @@ pub(crate) struct TextInputState {
 }
 
 impl TextInputState {
+    pub(in crate::runtime) fn rest(&mut self) {
+        crate::runtime::rest::shrink_map(&mut self.input_scroll, 16);
+        self.sel_heard.rest();
+    }
+
     // Single-caller constructor for `RuntimeCore::new`; inlined so it stays in its caller's
     // codegen unit instead of shifting partitioning and dropping inlining in the paint walk.
     #[inline]
@@ -98,20 +136,32 @@ impl TextInputState {
             handle_drag: Default::default(),
             touch_selection_rev: 0,
             input_scroll: HashMap::default(),
+            caret_blink: Default::default(),
             caret: None,
             caret_watch: false,
             caret_follow: false,
             caret_follow_check: None,
             app_ime_comp: Default::default(),
+            app_ime_owner: None,
+            composition_gen: 0,
             ime_option_as_alt: crate::OptionAsAlt::None,
+            ime_purpose: crate::ImePurpose::Normal,
             ime_reset: false,
+            dead_key_reset: false,
             field_tap: false,
             spell_watch: None,
             #[cfg(any(target_os = "linux", test))]
             primary: Default::default(),
             paste_request: None,
             read_requests: Vec::new(),
+            format_list_requests: Vec::new(),
+            format_read_requests: Vec::new(),
+            primary_read_requests: Vec::new(),
+            primary_format_read_requests: Vec::new(),
             clipboard_reads: Vec::new(),
+            primary_reads: Vec::new(),
+            clipboard_formats_reads: Vec::new(),
+            clipboard_format_reads: Vec::new(),
             copy_image_callbacks: Vec::new(),
             pill_copy: None,
             next_clipboard_read: 0,
@@ -123,6 +173,18 @@ impl TextInputState {
     #[inline]
     pub(in crate::runtime) fn app_ime_composing(&self) -> bool {
         self.app_ime_comp.composing()
+    }
+
+    #[inline]
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn app_preedit(&self) -> Option<&str> {
+        self.app_ime_comp.preedit()
+    }
+
+    #[inline]
+    #[cfg_attr(not(any(target_os = "ios", test)), allow(dead_code))]
+    pub(crate) fn caret_rect(&self) -> Option<[f32; 4]> {
+        self.caret.as_ref().map(|(_, r)| *r)
     }
 
     #[inline]
@@ -162,9 +224,7 @@ impl TextInputState {
             (None, None) => true,
             _ => false,
         };
-        if same {
-            return false;
-        }
+        if same { return false; }
         self.caret = next.map(|(path, r)| (path.to_owned(), r));
         true
     }
@@ -173,6 +233,24 @@ impl TextInputState {
     pub(in crate::runtime) fn take_clipboard_read(&mut self, id: u64) -> Option<crate::el::ReadFn> {
         let i = self.clipboard_reads.iter().position(|(read, _)| *read == id)?;
         Some(self.clipboard_reads.remove(i).1)
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn take_primary_read(&mut self, id: u64) -> Option<crate::el::PrimaryReadFn> {
+        let i = self.primary_reads.iter().position(|(read, _)| *read == id)?;
+        Some(self.primary_reads.remove(i).1)
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn take_clipboard_formats_read(&mut self, id: u64) -> Option<crate::el::FormatsFn> {
+        let i = self.clipboard_formats_reads.iter().position(|(read, _)| *read == id)?;
+        Some(self.clipboard_formats_reads.remove(i).1)
+    }
+
+    #[inline]
+    pub(in crate::runtime) fn take_clipboard_format_read(&mut self, id: u64) -> Option<crate::el::FormatReadFn> {
+        let i = self.clipboard_format_reads.iter().position(|(read, _)| *read == id)?;
+        Some(self.clipboard_format_reads.remove(i).1)
     }
 
     #[inline]
@@ -213,17 +291,11 @@ impl RuntimeCore {
             let Some(stack) = self.motion.stacks.get(&nodes[c].id) else { continue };
             if applied && let Some(&top) = stack.tops.get(&nodes[r].id) {
                 let mut count = 0usize;
-                let before_r: f32 = stack
-                    .order
-                    .iter()
+                let before_r: f32 = stack.order.iter()
                     .take_while(|&&id| id != nodes[r].id)
                     .filter_map(|id| self.motion.grows.get(id))
-                    .map(|g| {
-                        count += 1;
-                        g.h
-                    })
-                    .sum::<f32>()
-                    + stack.gap * count as f32;
+                    .map(|g| { count += 1; g.h })
+                    .sum::<f32>() + stack.gap * count as f32;
                 dy += stack.pad_top + before_r - top;
             } else if stack.moving {
                 for j in (c + 1..r).filter(|&j| nodes[j].parent == Some(c)) {
@@ -249,15 +321,13 @@ impl RuntimeCore {
         let n = &nodes[i];
         let layout = laid.view();
         let s = self.env.scale;
-        let t = sticky::anchored_target(nodes, &self.scroll.scrolls, i, self.viewport);
+        let t = sticky::anchored_target(nodes, &self.scroll.scrolls, &self.commit.virtuals, i, self.viewport);
         let y = t[1] + self.stack_row_dy(nodes, i);
         let tw = text_width(layout.full_width()) / s;
         let (x0, x1) = (t[0] + n.inset[0], t[2] - n.inset[2]);
         let (y0, y1) = (y + n.inset[1], y + (t[3] - t[1]) - n.inset[3]);
         let mut x = text_x(spec, x0, x1, tw, layout.flow());
-        if inp.single_line
-            && let Some(l) = laid.single()
-        {
+        if inp.single_line && let Some(l) = laid.single() {
             let prev = self.edit.single_line_scroll(&n.path);
             x -= single_line_offset(prev, inp, &spec.content, l, s, (x1 - x0) * s) / s;
         }
@@ -270,20 +340,34 @@ impl RuntimeCore {
     pub(in crate::runtime) fn caret_rect(&self, nodes: &[Node], i: usize) -> Option<[f32; 4]> {
         let n = &nodes[i];
         if let Some(inp) = n.input.as_ref() {
-            if !inp.edit.focused {
-                return None;
+            if !inp.edit.focused { return None; }
+            let style = inp.caret_style;
+            let width_pt = style.map_or(crate::CaretStyle::DEFAULT_WIDTH, |st| st.width);
+            let half = crate::runtime::paint::helpers::caret_center_offset_px(style, width_pt);
+            if let Some(g) = inp.geometry.as_deref() {
+                let spec = n.text.as_ref()?;
+                let [x, y, h] = crate::el::TextGeometryLine::caret(g, &spec.content, caret_index(&inp.edit, &spec.content))?;
+                let lx = if half > 0.0 { (x - half).max(0.0) } else { x };
+                // From where the field is drawn (an ancestor's offset or live offset included), as
+                // its input method area and screen-reader runs are: the layout box leaves those
+                // out, and put the caret above the drawn line. The layout box before a first paint.
+                if let Some(r) = self.paint.drawn.get(i).copied().filter(|r| r[2] > 0.0 || r[3] > 0.0) {
+                    let z = self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4);
+                    return Some([r[0] + lx * z, r[1] + y * z, width_pt, h * z]);
+                }
+                let t = sticky::anchored_target(nodes, &self.scroll.scrolls, &self.commit.virtuals, i, self.viewport);
+                return Some([t[0] + lx, t[1] + self.stack_row_dy(nodes, i) + y, width_pt, h]);
             }
             let (spec, laid) = (n.text.as_ref()?, n.text_layout.as_ref()?);
             let [x, y] = self.field_text_origin(nodes, i, inp, spec, laid);
             let s = self.env.scale;
-            let bb = laid.view().caret(caret_index(&inp.edit, &spec.content), inp.edit.affinity, 1.5 * s);
+            let bb = laid.view().caret(caret_index(&inp.edit, &spec.content), inp.edit.affinity, width_pt * s);
             let h = if bb.y1 > bb.y0 { (bb.y1 - bb.y0) as f32 / s } else { spec.style.line_px() };
-            return Some([x + bb.x0 as f32 / s, y + bb.y0 as f32 / s, 1.5, h]);
+            let lx = if half > 0.0 { (bb.x0 as f32 / s - half).max(0.0) } else { bb.x0 as f32 / s };
+            return Some([x + lx, y + bb.y0 as f32 / s, width_pt, h]);
         }
         let (fi, byte, affinity) = self.caret_browse_focus_in(nodes)?;
-        if fi != i {
-            return None;
-        }
+        if fi != i { return None; }
         self.caret_browse_node_rect(nodes, i, byte, affinity)
     }
 
@@ -295,7 +379,7 @@ impl RuntimeCore {
         if self.focused_index().is_none()
             && let Some(path) = self.kbd.focus.owned().filter(|p| self.commit.virtual_inputs.contains_key(p))
         {
-            self.reveal_row(app, &ScrollReveal::into_view(None, path), true);
+            self.reveal_row(app, &ScrollReveal::into_view(None, path), true, &[]);
             self.step_scroll(0.0);
         }
         let follow_target = |rt: &Self| -> Option<(usize, [f32; 4])> {
@@ -314,38 +398,25 @@ impl RuntimeCore {
         let mut scrolled = false;
         for horizontal in [false, true] {
             let mut cur = Some(i);
-            while let Some(v) =
-                cur.and_then(|p| self.tree.nodes[p].parent.filter(|_| self.tree.nodes[p].above.is_none()))
-            {
+            while let Some(v) = cur.and_then(|p| self.tree.nodes[p].parent.filter(|_| self.tree.nodes[p].above.is_none())) {
                 cur = Some(v);
                 if !(self.tree.nodes[v].scroll.is_some() && self.tree.nodes[v].scroll_axes.has(horizontal)) {
                     continue;
                 }
                 let Some((_, r)) = follow_target(self) else { return };
                 let a = usize::from(!horizontal);
-                let mut start = scroll_offsets(&self.scroll.scrolls, &self.tree.nodes, v)
-                    .fold(self.tree.nodes[v].target[a], |p, o| p - o[a]);
+                let mut start = scroll_offsets(&self.scroll.scrolls, &self.tree.nodes, v).fold(self.tree.nodes[v].target[a], |p, o| p - o[a]);
                 let mut end = start + (self.tree.nodes[v].target[a + 2] - self.tree.nodes[v].target[a]);
-                let visible_y = self.host.visual_viewport_y.or_else(|| {
-                    let kb = self.host.keyboard_inset();
-                    (kb > 0.0).then(|| (0.0, (self.viewport.1 - kb).max(0.0)))
-                });
-                if !horizontal && let Some((vis_top, vis_bottom)) = visible_y {
-                    let zoom = self.host.zoom().max(1e-3);
-                    let clipped_start = start.max(vis_top / zoom);
-                    let clipped_end = end.min(vis_bottom / zoom);
-                    if clipped_end > clipped_start {
-                        start = clipped_start;
-                        end = clipped_end;
-                    }
+                if !horizontal {
+                    let (clipped_start, clipped_end) = self.clip_visible_y(f64::from(start), f64::from(end));
+                    start = clipped_start as f32;
+                    end = clipped_end as f32;
                 }
                 let view = f64::from(end - start);
                 let (at, len) = (f64::from(r[a] - start), f64::from(r[a + 2]));
                 let margin = f64::from(self.tree.nodes[v].scroll_edges.margin);
                 let delta = scroll_edge::reveal(0.0, at, len, view, margin);
-                if delta == 0.0 {
-                    continue;
-                }
+                if delta == 0.0 { continue; }
                 let stick = self.tree.nodes[v].scroll.is_some_and(|s| s.stick_bottom);
                 let Some(st) = self.scroll.scrolls.get_mut(&self.tree.nodes[v].id) else { continue };
                 let moved = if horizontal {
@@ -362,9 +433,7 @@ impl RuntimeCore {
                     m
                 };
                 st.moved();
-                if moved {
-                    st.note_source(crate::ScrollSource::Programmatic);
-                }
+                if moved { st.note_source(crate::ScrollSource::Programmatic); }
             }
         }
         if scrolled && self.virtual_window_changed() {
@@ -374,8 +443,8 @@ impl RuntimeCore {
     }
 
     /// Updates the visible vertical band of the host's visual viewport in window points (or `None`
-    /// when the full layout viewport is visible) so `follow_caret` reveals focused fields above an
-    /// on-screen keyboard without resizing the layout viewport.
+    /// when the full layout viewport is visible) so `follow_caret` and scroll reveals keep targets
+    /// clear of an on-screen keyboard without resizing the layout viewport.
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn set_visual_viewport_y(&mut self, band: Option<(f32, f32)>) {
         self.host.visual_viewport_y = band;
@@ -404,9 +473,7 @@ impl RuntimeCore {
     /// Returns whether it moved.
     pub(in crate::runtime) fn caret_moved(&mut self, nodes: Option<&[Node]>) -> bool {
         let nodes = nodes.unwrap_or(&self.tree.nodes);
-        let next = nodes
-            .iter()
-            .position(|n| n.input.as_ref().is_some_and(|inp| inp.edit.focused))
+        let next = nodes.iter().position(|n| n.input.as_ref().is_some_and(|inp| inp.edit.focused))
             .or_else(|| self.caret_browse_focus_in(nodes).map(|(fi, _, _)| fi))
             .and_then(|i| Some((i, self.caret_rect(nodes, i)?)));
         let next = next.map(|(i, r)| (nodes[i].path.as_str(), r));

@@ -27,7 +27,9 @@ impl RuntimeCore {
     pub(in crate::runtime) fn tell_scroll_offsets(&mut self, instant: bool) -> bool {
         let now = self.clock;
         let mut calls = Vec::new();
-        for n in &self.tree.nodes {
+        let lists = self.node_lists();
+        for &i in &lists.on_scroll_offset {
+            let n = &self.tree.nodes[i];
             let Some(h) = n.handlers.get() else { continue };
             let Some(f) = h.on_scroll_offset.as_ref() else { continue };
             let Some(st) = self.scroll.scrolls.get_mut(&n.id) else { continue };
@@ -37,22 +39,13 @@ impl RuntimeCore {
                 let near = |drawn: f32, target: f32| if (drawn - target).abs() > 0.05 { drawn } else { target };
                 [near(p.rect.w, viewport[0]), near(p.rect.h, viewport[1])]
             });
-            let direction = match n.flow {
-                crate::el::Flow::Ltr => crate::Direction::Ltr,
-                crate::el::Flow::Rtl => crate::Direction::Rtl,
-            };
+            let direction = match n.flow { crate::el::Flow::Ltr => crate::Direction::Ltr, crate::el::Flow::Rtl => crate::Direction::Rtl };
             let (by_hand, source) = match scroll_mode::step(&mut st.mode, ModeEvent::Take).into_iter().next() {
                 Some(scroll_mode::Effect::Tell { by_hand, source }) => (by_hand, source),
                 None => (false, crate::ScrollSource::None),
             };
-            let at = crate::ScrollPos {
-                offset: [st.x.offset as f32, st.offset as f32 + st.slack.height()],
-                max: [st.x.max as f32, st.max as f32],
-                viewport,
-                drawn,
-                direction,
-                source,
-            };
+            let at = crate::ScrollPos { offset: [st.x.offset as f32, st.offset as f32 + st.slack.height()], max: [st.x.max as f32, st.max as f32],
+                viewport, drawn, direction, source };
             for effect in step(&mut st.watch, Event::Seen { at, handler: Some(f), by_hand }) {
                 let Effect::Tell { at, scrolled } = effect;
                 calls.push((f.clone(), at, scrolled));
@@ -116,10 +109,9 @@ pub(in crate::runtime) fn step(watch: &mut Watch, event: Event<'_>) -> Effects<E
         return Effects::none();
     }
     watch.told = Some(at);
-    let scrolled = by_hand
-        && prev.is_some_and(|old| {
-            (old.offset[0] - at.offset[0]).abs() > 0.01 || (old.offset[1] - at.offset[1]).abs() > 0.01
-        });
+    let scrolled = by_hand && prev.is_some_and(|old| {
+        (old.offset[0] - at.offset[0]).abs() > 0.01 || (old.offset[1] - at.offset[1]).abs() > 0.01
+    });
     Effects::one(Effect::Tell { at, scrolled })
 }
 

@@ -2,11 +2,13 @@
 
 #![allow(unsafe_code)]
 
-#[cfg(target_os = "linux")]
-use super::mip_chain_with_intrinsic;
-#[cfg(not(target_arch = "wasm32"))]
-use super::{DecodeFailure, Decoded, mip_chain};
 use super::{Image, ImageCache, ImageError, Input};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{DecodeFailure, Decoded};
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+use crate::mips::mip_chain;
+#[cfg(target_os = "linux")]
+use crate::mips::mip_chain_with_intrinsic;
 
 impl ImageCache {
     /// The Finder icon for an app bundle or any file path, rasterized at 2× `size_pt`.
@@ -54,26 +56,15 @@ unsafe extern "C" {}
 /// chain (`index.theme`, `Inherits`, `hicolor`, then `pixmaps`), rasterizing PNG or SVG to
 /// fit `px`; a non-square pixmap keeps its aspect ratio.
 pub fn app_icon_rgba(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), ImageError> {
-    if px == 0 || px > 1024 {
-        return Err(ImageError("app icon size must be 1..=1024 pixels".into()));
-    }
+    if px == 0 || px > 1024 { return Err(ImageError("app icon size must be 1..=1024 pixels".into())); }
     #[cfg(target_os = "macos")]
-    {
-        macos_icon(path, px)
-    }
+    { macos_icon(path, px) }
     #[cfg(target_os = "windows")]
-    {
-        windows_icon(path, px).map_err(|f| f.error)
-    }
+    { windows_icon(path, px).map_err(|f| f.error) }
     #[cfg(target_os = "linux")]
-    {
-        linux_icon(path, px, 1, px).map(|(w, h, _, rgba)| (w, h, rgba)).map_err(|f| f.error)
-    }
+    { linux_icon(path, px, 1, px).map(|(w, h, _, rgba)| (w, h, rgba)).map_err(|f| f.error) }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = path;
-        Err(ImageError("app_icon is unsupported on this platform".into()))
-    }
+    { let _ = path; Err(ImageError("app_icon is unsupported on this platform".into())) }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -117,25 +108,19 @@ pub(crate) fn app_icon_decoded(
 fn windows_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), DecodeFailure> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-        GetDIBits, GetObjectW,
+        BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, GetIconInfo, HICON, ICONINFO, PrivateExtractIconsW,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, PrivateExtractIconsW};
     let err = |what: &str| DecodeFailure::from(ImageError(format!("{what}: {}", path.display())));
     // PrivateExtractIconsW reads a fixed MAX_PATH buffer.
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    if wide.len() > 260 {
-        return Err(err("icon path is longer than MAX_PATH"));
-    }
+    if wide.len() > 260 { return Err(err("icon path is longer than MAX_PATH")); }
     let mut buffer = [0u16; 260];
     buffer[..wide.len()].copy_from_slice(&wide);
     let side = px.min(256) as i32;
     let mut icon: HICON = std::ptr::null_mut();
     // SAFETY: `buffer` is NUL-terminated within MAX_PATH and `&mut icon` holds the 1 requested handle.
-    let extracted =
-        unsafe { PrivateExtractIconsW(buffer.as_ptr(), 0, side, side, &mut icon, std::ptr::null_mut(), 1, 0) };
+    let extracted = unsafe { PrivateExtractIconsW(buffer.as_ptr(), 0, side, side, &mut icon, std::ptr::null_mut(), 1, 0) };
     if extracted == 0 || extracted == u32::MAX || icon.is_null() {
         return Err(DecodeFailure::not_found(format!("no icon: {}", path.display())));
     }
@@ -148,9 +133,7 @@ fn windows_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), 
         return Err(err("unreadable icon"));
     }
     let result = (|| {
-        if info.hbmColor.is_null() {
-            return Err(err("monochrome icon"));
-        }
+        if info.hbmColor.is_null() { return Err(err("monochrome icon")); }
         // SAFETY: `BITMAP` is a plain Win32 C struct whose all-zero representation is valid.
         let mut bitmap: BITMAP = unsafe { std::mem::zeroed() };
         // SAFETY: `info.hbmColor` is a live non-null `HBITMAP` and `&raw mut bitmap` holds `size_of::<BITMAP>()` writable bytes.
@@ -158,9 +141,7 @@ fn windows_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), 
             return Err(err("unreadable icon bitmap"));
         }
         let (w, h) = (bitmap.bmWidth, bitmap.bmHeight);
-        if w <= 0 || h <= 0 || w > 1024 || h > 1024 {
-            return Err(err("icon bitmap has no pixels"));
-        }
+        if w <= 0 || h <= 0 || w > 1024 || h > 1024 { return Err(err("icon bitmap has no pixels")); }
         let mut header = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -179,32 +160,22 @@ fn windows_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), 
         // SAFETY: passing null creates a screen-compatible memory DC (or null on failure), deleted below.
         let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
         // SAFETY: `info.hbmColor` is a live `w`×`h` bitmap, `pixels` holds `w * h * 4` writable bytes for the 32-bpp `header`, and a null `dc` returns 0.
-        let rows = unsafe {
-            GetDIBits(dc, info.hbmColor, 0, h as u32, pixels.as_mut_ptr().cast(), &mut header, DIB_RGB_COLORS)
-        };
+        let rows = unsafe { GetDIBits(dc, info.hbmColor, 0, h as u32, pixels.as_mut_ptr().cast(), &mut header, DIB_RGB_COLORS) };
         // SAFETY: `dc` came from `CreateCompatibleDC` above and is not used afterwards.
         unsafe { DeleteDC(dc) };
-        if rows == 0 {
-            return Err(err("unreadable icon pixels"));
-        }
+        if rows == 0 { return Err(err("unreadable icon pixels")); }
         // BGRA with straight alpha; icons without an alpha channel leave it zero and draw opaque.
         let opaque = pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0);
         for p in pixels.as_chunks_mut::<4>().0 {
             p.swap(0, 2);
-            if opaque {
-                p[3] = 255;
-            }
+            if opaque { p[3] = 255; }
         }
         Ok((w as u32, h as u32, pixels))
     })();
     // SAFETY: `hbmColor` and `hbmMask` (when non-null) were created by `GetIconInfo`, and `icon` by `PrivateExtractIconsW`; none are used again.
     unsafe {
-        if !info.hbmColor.is_null() {
-            DeleteObject(info.hbmColor);
-        }
-        if !info.hbmMask.is_null() {
-            DeleteObject(info.hbmMask);
-        }
+        if !info.hbmColor.is_null() { DeleteObject(info.hbmColor); }
+        if !info.hbmMask.is_null() { DeleteObject(info.hbmMask); }
         DestroyIcon(icon);
     }
     result
@@ -230,8 +201,8 @@ fn linux_icon(
 
 #[cfg(target_os = "macos")]
 fn macos_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), ImageError> {
-    use objc2::msg_send;
     use objc2::runtime::{AnyObject, Bool};
+    use objc2::msg_send;
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     let path = path.to_str().ok_or_else(|| ImageError("app icon path is not UTF-8".into()))?;
     let workspace = macos_class(c"NSWorkspace")?;
@@ -241,21 +212,15 @@ fn macos_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), Im
     objc2::rc::autoreleasepool(|_| unsafe {
         let workspace: *mut AnyObject = msg_send![workspace, sharedWorkspace];
         let icon: *mut AnyObject = msg_send![workspace, iconForFile: &*NSString::from_str(path)];
-        if icon.is_null() {
-            return Err(ImageError("NSWorkspace returned no icon".into()));
-        }
+        if icon.is_null() { return Err(ImageError("NSWorkspace returned no icon".into())); }
         let zero = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
         // IconServices picks its rendition by the size asked for, and on macOS 26 and later a
         // small size of an app without a modern icon is the "legacy" one: a shrunken tile in a
         // grey frame. Draw at 256 pixels or more, then scale down.
         let big = px.max(256);
         // NSCompositingOperationCopy (1); a zero fromRect draws the whole best-fit representation.
-        let large = macos_bitmap(big, |_, rect| {
-            let _: () = msg_send![icon, drawInRect: rect, fromRect: zero, operation: 1usize, fraction: 1.0f64];
-        })?;
-        let small = if big == px {
-            large
-        } else {
+        let large = macos_bitmap(big, |_, rect| { let _: () = msg_send![icon, drawInRect: rect, fromRect: zero, operation: 1usize, fraction: 1.0f64]; })?;
+        let small = if big == px { large } else {
             macos_bitmap(px, |ctx, rect| {
                 // NSImageInterpolationHigh.
                 let _: () = msg_send![ctx, setImageInterpolation: 3usize];
@@ -266,16 +231,13 @@ fn macos_icon(path: &std::path::Path, px: u32) -> Result<(u32, u32, Vec<u8>), Im
         let side = px as isize;
         let data: *const u8 = msg_send![small, bitmapData];
         let stride: isize = msg_send![small, bytesPerRow];
-        if data.is_null() || stride < side * 4 {
-            return Err(ImageError("icon bitmap has no pixel data".into()));
-        }
+        if data.is_null() || stride < side * 4 { return Err(ImageError("icon bitmap has no pixel data".into())); }
         let mut out = Vec::with_capacity((px * px * 4) as usize);
         for y in 0..side {
             let row = std::slice::from_raw_parts(data.offset(y * stride), (side * 4) as usize);
-            for p in row.chunks_exact(4) {
+            for p in row.as_chunks::<4>().0 {
                 let a = p[3];
-                let straight =
-                    |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
+                let straight = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8 };
                 out.extend_from_slice(&[straight(p[0]), straight(p[1]), straight(p[2]), a]);
             }
         }
@@ -295,12 +257,11 @@ unsafe fn macos_bitmap(
     side: u32,
     draw: impl FnOnce(*mut objc2::runtime::AnyObject, objc2_foundation::NSRect),
 ) -> Result<*mut objc2::runtime::AnyObject, ImageError> {
-    use objc2::msg_send;
-    use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
+    use objc2::rc::{Allocated, Retained};
+    use objc2::msg_send;
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-    let (bitmap, context, color_space) =
-        (macos_class(c"NSBitmapImageRep")?, macos_class(c"NSGraphicsContext")?, macos_class(c"NSColorSpace")?);
+    let (bitmap, context, color_space) = (macos_class(c"NSBitmapImageRep")?, macos_class(c"NSGraphicsContext")?, macos_class(c"NSColorSpace")?);
     let n = side as isize;
     // SAFETY: AppKit bitmap and context calls on objects this function retains or that live in
     // the caller's autorelease pool.
@@ -318,9 +279,7 @@ unsafe fn macos_bitmap(
         let tagged: *mut AnyObject = msg_send![&*rep, bitmapImageRepByRetaggingWithColorSpace: srgb];
         let tagged = if tagged.is_null() { Retained::autorelease_return(rep) } else { tagged };
         let ctx: *mut AnyObject = msg_send![context, graphicsContextWithBitmapImageRep: tagged];
-        if ctx.is_null() {
-            return Err(ImageError("could not create an icon context".into()));
-        }
+        if ctx.is_null() { return Err(ImageError("could not create an icon context".into())); }
         let _: () = msg_send![context, saveGraphicsState];
         let _: () = msg_send![context, setCurrentContext: ctx];
         draw(ctx, NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(side as f64, side as f64)));

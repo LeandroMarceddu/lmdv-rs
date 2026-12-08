@@ -37,21 +37,13 @@ impl NodeIndex {
     #[inline]
     pub(in crate::runtime) fn get(&self, id: &NodeId) -> Option<&usize> {
         let (stored, i) = self.slots.get(id.0 as usize & self.slots.len().wrapping_sub(1))?;
-        if *stored == *id && *i != usize::MAX {
-            Some(i)
-        } else if self.overflow.is_empty() {
-            None
-        } else {
-            self.overflow.get(id)
-        }
+        if *stored == *id && *i != usize::MAX { Some(i) }
+        else if self.overflow.is_empty() { None }
+        else { self.overflow.get(id) }
     }
 
-    pub(in crate::runtime) fn contains_key(&self, id: &NodeId) -> bool {
-        self.get(id).is_some()
-    }
-    pub(in crate::runtime) fn len(&self) -> usize {
-        self.len
-    }
+    pub(in crate::runtime) fn contains_key(&self, id: &NodeId) -> bool { self.get(id).is_some() }
+    pub(in crate::runtime) fn len(&self) -> usize { self.len }
 
     pub(in crate::runtime) fn rest(&mut self, nodes: &[super::Node]) {
         let target_slots = nodes.len().max(1).next_power_of_two();
@@ -73,7 +65,5 @@ impl NodeIndex {
 
 impl std::ops::Index<&NodeId> for NodeIndex {
     type Output = usize;
-    fn index(&self, id: &NodeId) -> &usize {
-        self.get(id).expect("node not indexed")
-    }
+    fn index(&self, id: &NodeId) -> &usize { self.get(id).expect("node not indexed") }
 }

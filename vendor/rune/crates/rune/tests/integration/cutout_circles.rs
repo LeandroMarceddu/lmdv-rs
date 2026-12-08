@@ -3,7 +3,8 @@
 //! intersected circular holes per element).
 
 use rune::render::{
-    Gpu, Instance, KIND_LAYER, KIND_LAYER_END, NO_CLIP, OFFSCREEN_FORMAT, Offscreen, Renderer, cpu_boot,
+    Gpu, Instance, KIND_LAYER, KIND_LAYER_END, NO_CLIP, OFFSCREEN_FORMAT, Offscreen, Renderer,
+    cpu_boot,
 };
 use rune::{Color, Cx, El, Env, Runtime, col, el, memo};
 
@@ -13,7 +14,8 @@ const CHILD_COLOR: Color = Color { r: 0.85, g: 0.25, b: 0.20, a: 1.0 };
 fn render_cpu<S>(rt: &Runtime<S>, w: u32, h: u32) -> Vec<u8> {
     let scene = cpu_boot::Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (w, h), [0.0; 4]);
     let mut buf = vec![0u8; (w * h * 4) as usize];
-    cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut buf, w, h), 1).expect("cpu_boot paints cutout scene");
+    cpu_boot::paint(&scene, &mut cpu_boot::Target::new(&mut buf, w, h), 1)
+        .expect("cpu_boot paints cutout scene");
     buf
 }
 
@@ -57,9 +59,9 @@ fn cutout_circle_replaces_previous_and_matches_single_entry_cutout_circles() {
             Mode::None => base,
             Mode::EmptyIter => base.cutout_circles(std::iter::empty()),
             Mode::OneCircle => base.cutout_circle([60.0, 20.0], 4.0, 5.0),
-            Mode::TwoCutoutCircleCalls => {
-                base.cutout_circle([20.0, 20.0], 4.0, 5.0).cutout_circle([60.0, 20.0], 4.0, 5.0)
-            }
+            Mode::TwoCutoutCircleCalls => base
+                .cutout_circle([20.0, 20.0], 4.0, 5.0)
+                .cutout_circle([60.0, 20.0], 4.0, 5.0),
             Mode::OneViaCircles => base.cutout_circles([([60.0, 20.0], 4.0, 5.0)]),
         }
     }
@@ -83,7 +85,10 @@ fn cutout_circle_replaces_previous_and_matches_single_entry_cutout_circles() {
     let single_iter = build(Mode::OneViaCircles);
     assert_eq!(layer_markers(&one.instances).len(), 1);
     assert_eq!(layer_end_count(&one.instances), 1);
-    assert_eq!(layer_markers(&one.instances)[0].radii, [60.0, 20.0, 4.0, 5.0]);
+    assert_eq!(
+        layer_markers(&one.instances)[0].radii,
+        [60.0, 20.0, 4.0, 5.0]
+    );
     assert_eq!(
         bytemuck::cast_slice::<Instance, u8>(&one.instances),
         bytemuck::cast_slice::<Instance, u8>(&replaced.instances),
@@ -144,7 +149,12 @@ fn cutout_circles_emit_nested_layers_with_clip_transfer_chaining_and_edges() {
 
     // Chaining cutout_circle followed by cutout_circles appends; trailing cutout_circle replaces.
     let mut chained = Runtime::new(
-        State { holes: vec![([100.0, 30.0], 5.0, 6.0)], prefix_single: true, suffix_single: false, rounded: false },
+        State {
+            holes: vec![([100.0, 30.0], 5.0, 6.0)],
+            prefix_single: true,
+            suffix_single: false,
+            rounded: false,
+        },
         view,
         (140.0, 100.0),
         Env::new(true, 1.0),
@@ -156,7 +166,12 @@ fn cutout_circles_emit_nested_layers_with_clip_transfer_chaining_and_edges() {
     assert_eq!(chained_opens[1].radii, [110.0, 42.0, 5.0, 6.0]);
 
     let mut replaced = Runtime::new(
-        State { holes: vec![([100.0, 30.0], 5.0, 6.0)], prefix_single: true, suffix_single: true, rounded: false },
+        State {
+            holes: vec![([100.0, 30.0], 5.0, 6.0)],
+            prefix_single: true,
+            suffix_single: true,
+            rounded: false,
+        },
         view,
         (140.0, 100.0),
         Env::new(true, 1.0),
@@ -204,7 +219,9 @@ fn cutout_circles_invalidate_memo_reuse_when_holes_change() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let holes = s.holes.clone();
         el().size(120.0, 60.0).child(memo("card", s.version, move || {
-            el().size(120.0, 60.0).fill(Color::WHITE).cutout_circles(holes.iter().copied())
+            el().size(120.0, 60.0)
+                .fill(Color::WHITE)
+                .cutout_circles(holes.iter().copied())
         }))
     }
 
@@ -309,8 +326,12 @@ fn two_and_four_cutout_circles_punch_holes_and_reveal_backdrop_on_cpu_and_gpu() 
 
     // 2. Four punched holes over a coloured backdrop: backdrop shines cleanly through every hole,
     // including through the child band at y=40.
-    let four_holes =
-        vec![([25.0, 40.0], 6.0, 7.0), ([60.0, 40.0], 6.0, 7.0), ([100.0, 40.0], 6.0, 7.0), ([135.0, 40.0], 6.0, 7.0)];
+    let four_holes = vec![
+        ([25.0, 40.0], 6.0, 7.0),
+        ([60.0, 40.0], 6.0, 7.0),
+        ([100.0, 40.0], 6.0, 7.0),
+        ([135.0, 40.0], 6.0, 7.0),
+    ];
     let mut rt4 = Runtime::new(
         State { holes: four_holes, backdrop: Some(BACKDROP), pressed: 0 },
         view,
@@ -354,11 +375,10 @@ fn two_and_four_cutout_circles_punch_holes_and_reveal_backdrop_on_cpu_and_gpu() 
 #[test]
 fn repeated_cutout_circle_still_punches_only_last_hole_on_cpu_and_gpu() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        el().size(120.0, 40.0).fill(Color::WHITE).cutout_circle([30.0, 20.0], 8.0, 9.0).cutout_circle(
-            [90.0, 20.0],
-            8.0,
-            9.0,
-        )
+        el().size(120.0, 40.0)
+            .fill(Color::WHITE)
+            .cutout_circle([30.0, 20.0], 8.0, 9.0)
+            .cutout_circle([90.0, 20.0], 8.0, 9.0)
     }
     let mut rt = Runtime::new((), view, (120.0, 40.0), Env::new(true, 1.0));
     rt.frame(0.0);

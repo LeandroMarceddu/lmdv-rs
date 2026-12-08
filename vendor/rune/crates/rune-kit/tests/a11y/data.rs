@@ -14,12 +14,8 @@ fn lists(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
     let mut picker = List::new().active(None);
     for (i, name) in ["Inbox", "Drafts", "Sent"].into_iter().enumerate() {
-        picker = picker.item(
-            ListItem::new(name)
-                .group(if i < 2 { "Mail" } else { "Other" })
-                .selected(s.picked == Some(i))
-                .on_select(move |s: &mut App, _| s.picked = Some(i)),
-        );
+        picker = picker.item(ListItem::new(name).group(if i < 2 { "Mail" } else { "Other" }).selected(s.picked == Some(i))
+            .on_select(move |s: &mut App, _| s.picked = Some(i)));
     }
     col()
         .gap(8.0)
@@ -102,11 +98,7 @@ fn a_table_reads_its_headers_rows_and_selection() {
     press_key(&mut rt, Key::Up);
     let tree = rt.accessibility_json();
     assert!(has(node(&tree, "f2"), "selected"));
-    assert_eq!(
-        node(&tree, "table")["activeDescendant"],
-        "f2",
-        "focus stays on the table; a reader follows the cursor row"
-    );
+    assert_eq!(node(&tree, "table")["activeDescendant"], "f2", "focus stays on the table; a reader follows the cursor row");
     press_key(&mut rt, Key::Enter);
     assert_eq!(rt.state.chosen.as_deref(), Some("f2"));
 }
@@ -127,22 +119,69 @@ fn a_card_is_a_group_named_by_its_title() {
     let tree = rt.accessibility_json();
     let card = node(&tree, "card");
     assert_eq!(said(card), ("group", "Build failed"));
-    assert!(
-        find(card, "rule").is_none() && with_role(card, "image").is_empty(),
-        "the accent rule and icon are decoration"
-    );
+    assert!(find(card, "rule").is_none() && with_role(card, "image").is_empty(), "the accent rule and icon are decoration");
     assert_eq!(said(node(card, "description")), ("label", "3 tests failed on Linux"));
     assert_eq!(named(card, "Retry")[0]["role"], "button");
     golden("card", &tree);
 }
 
+#[test]
+fn a_callout_reads_its_role_title_body_actions_and_live_overrides() {
+    fn view(_: &App, _: &mut Cx<App>) -> El {
+        let k = kit();
+        col()
+            .gap(8.0)
+            .child(
+                Callout::warning()
+                    .title("Unsaved changes")
+                    .description("Save before closing.")
+                    .action(Button::new("Save").on_press(|s: &mut App| s.presses += 1).build(&k))
+                    .on_close(|s: &mut App| s.open = true)
+                    .build(&k)
+                    .key("warn-callout"),
+            )
+            .child(
+                Callout::danger()
+                    .role("alert")
+                    .title("Save failed")
+                    .description("Disk full.")
+                    .build(&k)
+                    .key("alert-callout"),
+            )
+            .child(
+                Callout::success()
+                    .role("status")
+                    .description("All checks passed.")
+                    .build(&k)
+                    .key("status-callout"),
+            )
+    }
+
+    let mut rt = mount(App::default(), view);
+    let tree = rt.accessibility_json();
+
+    let warn = node(&tree, "warn-callout");
+    assert_eq!(said(warn), ("note", "Unsaved changes"));
+    assert!(find(warn, "icon").is_none() && with_role(warn, "image").is_empty(), "callout icon is decoration");
+    assert_eq!(said(node(warn, "description")), ("label", "Save before closing."));
+    assert_eq!(named(warn, "Save")[0]["role"], "button");
+    assert_eq!(said(node(warn, "close")), ("button", "Close"));
+
+    let alert = node(&tree, "alert-callout");
+    assert_eq!(said(alert), ("alert", "Save failed"));
+    assert!(has(alert, "live-assertive"));
+
+    let status = node(&tree, "status-callout");
+    assert_eq!(said(status).0, "status");
+    assert!(has(status, "live-polite"));
+
+    assert!(act(&mut rt, "close", Action::Click));
+    assert!(rt.state.open, "callout close button responds to assistive click");
+}
+
 fn diff(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
-    col()
-        .w_full()
-        .h(400.0)
-        .child(DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff).build(s, &k))
-        .child(text("end"))
+    col().w_full().h(400.0).child(DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff).build(s, &k)).child(text("end"))
 }
 
 #[test]
@@ -151,9 +190,7 @@ fn a_diff_reads_its_file_header_and_lines() {
     let new = "fn main() {\n    println!(\"hello\");\n}\n";
     let state = DiffState::new(vec![FileDiff::from_texts("src/main.rs", old, new)]);
     let mut rt = mount(App { diff: state, ..App::default() }, diff);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     let tree = rt.accessibility_json();
     let lines = with_role(&tree, "list");
     let list = lines.iter().find(|l| l["name"] == "Diff").expect("the diff's rows are a list");
@@ -163,10 +200,7 @@ fn a_diff_reads_its_file_header_and_lines() {
     assert!(has(toggle, "expanded") && can(toggle, "collapse"));
     let items = with_role(list, "list-item");
     assert!(!items.is_empty() && items.iter().all(|i| i["name"].as_str().is_some_and(|n| !n.is_empty())));
-    assert!(
-        with_role(list, "button").iter().all(|b| b["name"].as_str().is_some_and(|n| !n.is_empty())),
-        "no nameless buttons"
-    );
+    assert!(with_role(list, "button").iter().all(|b| b["name"].as_str().is_some_and(|n| !n.is_empty())), "no nameless buttons");
     golden("diff", &tree);
     assert!(rt.accessibility_action("toggle", Action::Collapse, None));
     settle(&mut rt);
@@ -264,27 +298,22 @@ fn diff_labels_and_comment_filter_reach_the_accessibility_tree() {
     assert!(!named(&tree, "44 lignes identiques").is_empty());
     let pair = node(&tree, "df0.o1");
     assert!(with_role(node(pair, "old"), "button").is_empty(), "split old half omits filtered comment button");
-    assert_eq!(
-        named(node(pair, "new"), "Commenter cette ligne").len(),
-        1,
-        "split new half keeps localized comment button"
-    );
+    assert_eq!(named(node(pair, "new"), "Commenter cette ligne").len(), 1, "split new half keeps localized comment button");
 }
 
 fn rtl_and_blank_diff(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
-    let view =
-        DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff).on_comment(|_, _, _| {}).labels(
-            |label| match label {
-                DiffLabel::List => Some("الفروقات".into()),
-                DiffLabel::ExpandFile => Some("توسيع الملف".into()),
-                DiffLabel::CollapseFile => Some("طي الملف".into()),
-                // Blank strings must fall back to English so controls are never unnamed.
-                DiffLabel::CommentLine => Some("   ".into()),
-                DiffLabel::FileSummary { .. } => Some(String::new()),
-                _ => None,
-            },
-        );
+    let view = DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff)
+        .on_comment(|_, _, _| {})
+        .labels(|label| match label {
+            DiffLabel::List => Some("الفروقات".into()),
+            DiffLabel::ExpandFile => Some("توسيع الملف".into()),
+            DiffLabel::CollapseFile => Some("طي الملف".into()),
+            // Blank strings must fall back to English so controls are never unnamed.
+            DiffLabel::CommentLine => Some("   ".into()),
+            DiffLabel::FileSummary { .. } => Some(String::new()),
+            _ => None,
+        });
     col().w_full().h(400.0).child(view.build(s, &k))
 }
 
@@ -354,10 +383,11 @@ fn custom_file_header_and_edge_whitespace_diff_reach_the_accessibility_tree() {
 
 fn diff_with_scroll_bars(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
-    col()
-        .w_full()
-        .h(300.0)
-        .child(DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff).scroll_bar(true).build(s, &k))
+    col().w_full().h(300.0).child(
+        DiffView::new(|s: &App| &s.diff, |s: &mut App| &mut s.diff)
+            .scroll_bar(true)
+            .build(s, &k),
+    )
 }
 
 fn xy_box_with_scroll_bars(_: &App, _: &mut Cx<App>) -> El {
@@ -376,14 +406,8 @@ fn xy_box_with_scroll_bars(_: &App, _: &mut Cx<App>) -> El {
 #[test]
 fn diff_view_and_scroll_bars_xy_hide_bar_chrome_from_a11y() {
     let long = "let x = some_long_function_call_that_overflows_horizontally_in_unified_mode(1, 2, 3, 4, 5, 6);";
-    let old: String = (1..=30)
-        .map(|i| {
-            format!(
-                "fn f{i}() {{ {long} }}
-"
-            )
-        })
-        .collect();
+    let old: String = (1..=30).map(|i| format!("fn f{i}() {{ {long} }}
+")).collect();
     let new = old.replace("fn f2()", "fn f2_updated()");
     let state = DiffState::new(vec![FileDiff::from_texts("src/long.rs", &old, &new)]);
     let mut rt = mount(App { diff: state, ..App::default() }, diff_with_scroll_bars);
@@ -411,4 +435,49 @@ fn diff_view_and_scroll_bars_xy_hide_bar_chrome_from_a11y() {
     assert!(find(&xy_tree, "thumb").is_none());
     assert_eq!(node(&xy_tree, "cell")["name"], "Board cell");
     no_echo(&xy_tree);
+}
+
+fn charts(_: &App, _: &mut Cx<App>) -> El {
+    let k = kit();
+    col()
+        .w(400.0)
+        .gap(16.0)
+        .child(
+            LineChart::new("usage")
+                .label("Usage")
+                .labels(["Mon", "Tue", "Wed"])
+                .series("CPU", [12.0, f32::NAN, 41.0])
+                .series("Memory", [40.0, 42.0, 45.0])
+                .format(|v| format!("{v:.0}%"))
+                .build(&k),
+        )
+        .child(BarChart::new("files").label("Files").bar("Rust", 412.0).bar("Docs", f32::NAN).build(&k))
+        .child(BarChart::new("langs").label("Languages").bar("Rust", 3.0).bar("Lua", 1.0).horizontal().build(&k))
+}
+
+#[test]
+fn charts_read_each_band_as_a_list_item_with_its_values() {
+    let rt = mount(App::default(), charts);
+    let tree = rt.accessibility_json();
+    let items = |key: &str| -> Vec<(String, String, u64)> {
+        let chart = node(&tree, key);
+        assert_eq!(said(chart).0, "group");
+        let list = node(chart, "bands");
+        assert_eq!(said(list).0, "list");
+        with_role(list, "list-item")
+            .into_iter()
+            .map(|n| (said(n).0.to_owned(), said(n).1.to_owned(), n["position"].as_u64().unwrap_or(0)))
+            .collect()
+    };
+    let li = |name: &str, at: u64| ("list-item".to_owned(), name.to_owned(), at);
+    assert_eq!(said(node(&tree, "usage")).1, "Usage");
+    assert_eq!(
+        items("usage"),
+        vec![li("Mon: CPU 12%, Memory 40%", 1), li("Tue: CPU –, Memory 42%", 2), li("Wed: CPU 41%, Memory 45%", 3)],
+        "a gap reads as a dash, not through the app's format"
+    );
+    assert_eq!(items("files"), vec![li("Rust: 412", 1), li("Docs: –", 2)]);
+    assert_eq!(items("langs"), vec![li("Rust: 3", 1), li("Lua: 1", 2)]);
+    no_echo(&tree);
+    golden("charts", &tree);
 }

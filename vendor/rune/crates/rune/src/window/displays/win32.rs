@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, RegisterClassW, SPI_SETWORKAREA,
-    SetWindowLongPtrW, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+    RegisterClassW, SPI_SETWORKAREA, SetWindowLongPtrW, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 
 use crate::runtime::Waker;
@@ -62,7 +63,10 @@ impl Win32DisplayWatch {
             return None;
         }
         let queued = Arc::new(AtomicBool::new(false));
-        let state = Box::into_raw(Box::new(WatcherState { queued: queued.clone(), wake }));
+        let state = Box::into_raw(Box::new(WatcherState {
+            queued: queued.clone(),
+            wake,
+        }));
         // SAFETY: `hwnd` is a live window owned by this thread and `state` remains valid
         // until `Drop` clears `GWLP_USERDATA` and destroys `hwnd`.
         unsafe {
@@ -99,7 +103,12 @@ fn should_notify_setting_change(wparam: WPARAM, lparam: LPARAM) -> bool {
     wparam == SPI_SETWORKAREA as WPARAM || (wparam == 0 && lparam == 0)
 }
 
-unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn procedure(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let notify = match message {
         WM_DISPLAYCHANGE | WM_DPICHANGED => true,
         WM_SETTINGCHANGE => should_notify_setting_change(wparam, lparam),
@@ -110,6 +119,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
         // `Win32DisplayWatch::new` on this thread.
         let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WatcherState;
         if !ptr.is_null() {
+            // SAFETY: non-null `GWLP_USERDATA` points to the live `WatcherState` installed on this window.
             let state = unsafe { &*ptr };
             if !state.queued.swap(true, Ordering::AcqRel) {
                 (state.wake)();

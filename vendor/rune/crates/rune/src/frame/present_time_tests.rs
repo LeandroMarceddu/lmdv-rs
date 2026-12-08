@@ -4,9 +4,7 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct Fake(Mutex<Vec<Presented>>);
 impl Source for Fake {
-    fn take(&self, out: &mut Vec<Presented>) {
-        out.append(&mut self.0.lock().unwrap());
-    }
+    fn take(&self, out: &mut Vec<Presented>) { out.append(&mut self.0.lock().unwrap()); }
 }
 
 fn written(out: &[u8]) -> Vec<serde_json::Value> {
@@ -56,9 +54,7 @@ fn idle_gaps_and_lost_presents_do_not_count_as_intervals() {
     fake.0.lock().unwrap().push((2, Some(start + Duration::from_millis(500))));
     // Never reported: written without a present after WAIT_FRAMES later frames.
     presents.push(r#"{"t":508"#.into(), Some(3), true, &mut out);
-    for k in 0..WAIT_FRAMES {
-        presents.push(format!(r#"{{"t":{}"#, 600 + k), None, true, &mut out);
-    }
+    for k in 0..WAIT_FRAMES { presents.push(format!(r#"{{"t":{}"#, 600 + k), None, true, &mut out); }
     let lines = written(&out);
     assert_eq!(lines.len(), 3 + WAIT_FRAMES as usize);
     assert!(lines[1].get("present_dt_ms").is_none(), "an idle gap is not cadence");
@@ -67,6 +63,7 @@ fn idle_gaps_and_lost_presents_do_not_count_as_intervals() {
 
 /// Frames `(seq, continuous, present ms)` around a gap; `None` present: never reported.
 /// Returns the last line, which presented 508 ms in, right after the frame before it.
+#[allow(clippy::type_complexity)]
 fn after_gap(frames: &[(Option<u64>, bool, Option<Option<u64>>)]) -> serde_json::Value {
     let start = crate::time::now();
     let fake = Arc::new(Fake::default());
@@ -108,8 +105,7 @@ fn a_present_that_never_came_breaks_the_interval() {
     assert_eq!(after_gap(&[(Some(1), true, Some(Some(500)))])["present_dt_ms"], 8.0);
 }
 
-const HEADER: &str =
-    r#"{"type":"header","launch":"rune","width":480,"height":120,"hz":120.0,"scale":2,"clock":"wall"}"#;
+const HEADER: &str = r#"{"type":"header","launch":"rune","width":480,"height":120,"hz":120.0,"scale":2,"clock":"wall"}"#;
 
 #[test]
 fn summary_counts_bunched_and_missed_intervals_and_lag() {
@@ -118,18 +114,16 @@ fn summary_counts_bunched_and_missed_intervals_and_lag() {
     let frames: [(f64, Option<f64>, Option<f64>); 7] = [
         (8.0, Some(25.0), None),
         (16.4, Some(33.3), Some(8.3)),
-        (24.7, Some(33.8), Some(0.5)),  // bunched
-        (33.0, Some(34.6), Some(0.8)),  // bunched
+        (24.7, Some(33.8), Some(0.5)), // bunched
+        (33.0, Some(34.6), Some(0.8)), // bunched
         (41.4, Some(58.3), Some(23.7)), // missed (> 12.5 ms)
-        (49.7, None, None),             // skipped
+        (49.7, None, None), // skipped
         (58.0, Some(66.7), Some(8.4)),
     ];
     for (k, (target, present, dt)) in frames.into_iter().enumerate() {
         let mut line = serde_json::json!({ "t": k, "n": 1, "target_ms": target });
         line["present_ms"] = present.into();
-        if let Some(dt) = dt {
-            line["present_dt_ms"] = dt.into();
-        }
+        if let Some(dt) = dt { line["present_dt_ms"] = dt.into(); }
         trace.push(line.to_string());
     }
     let s = Summary::of_trace(&trace.join("\n")).unwrap();
@@ -143,8 +137,7 @@ fn summary_counts_bunched_and_missed_intervals_and_lag() {
 
 #[test]
 fn traces_without_present_times_have_no_summary() {
-    let old = [HEADER, r#"{"t":0,"n":1,"quality":{"cpu_ms":0.2}}"#, r#"{"t":8.33,"n":1,"e":[[1,0,0,10,10,1,0,0]]}"#]
-        .join("\n");
+    let old = [HEADER, r#"{"t":0,"n":1,"quality":{"cpu_ms":0.2}}"#, r#"{"t":8.33,"n":1,"e":[[1,0,0,10,10,1,0,0]]}"#].join("\n");
     assert_eq!(Summary::of_trace(&old), None);
     // A trace with targets but no present source (another platform) has none either.
     let targets = [HEADER, r#"{"t":0,"n":1,"target_ms":8.0}"#].join("\n");
@@ -154,8 +147,7 @@ fn traces_without_present_times_have_no_summary() {
 
 #[test]
 fn summary_uses_settled_frame_refresh_rate_over_initial_header() {
-    let header =
-        r#"{"type":"header","launch":"rune","width":480,"height":120,"hz":60.0000024000001,"scale":2,"clock":"wall"}"#;
+    let header = r#"{"type":"header","launch":"rune","width":480,"height":120,"hz":60.0000024000001,"scale":2,"clock":"wall"}"#;
     let trace = [
         header,
         r#"{"t":0,"n":1,"present_ms":16.0}"#,
@@ -164,8 +156,7 @@ fn summary_uses_settled_frame_refresh_rate_over_initial_header() {
         r#"{"t":33.3,"n":1,"present_ms":41.0,"present_dt_ms":16.67}"#,
         r#"{"t":41.6,"n":1,"hz":0,"present_ms":49.33,"present_dt_ms":8.33}"#,
         r#"{"t":66.6,"n":1,"present_ms":74.83,"present_dt_ms":25.5}"#,
-    ]
-    .join("\n");
+    ].join("\n");
     let s = Summary::of_trace(&trace).unwrap();
     assert_eq!((s.hz, s.frames, s.presented, s.skipped, s.missed), (120.0, 6, 5, 1, 2));
     assert!(s.to_string().contains("at 120 Hz") && s.to_string().contains("2 missed (>12.50 ms)"), "{s}");
@@ -228,4 +219,126 @@ fn kvo_observed_layer_hook_in_both_orders() {
         assert!(std::ptr::eq(above.class(), kvo_class), "KVO's class must stay on top");
         let _: () = msg_send![&*above, removeObserver: &*observer, forKeyPath: &*key];
     }
+}
+
+#[test]
+fn metal_presented_time_zero_maps_to_discarded_not_presented_none() {
+    let now = crate::time::now();
+    // Skipped Metal drawables report presentedTime == 0.0 (or non-positive / non-finite).
+    assert_eq!(metal_presented_instant(now, 100.0, 0.0), None);
+    assert_eq!(metal_presented_outcome(now, 100.0, 0.0), crate::PresentedOutcome::Discarded);
+    assert_eq!(metal_presented_outcome(now, 100.0, -1.0), crate::PresentedOutcome::Discarded);
+    assert_eq!(metal_presented_outcome(now, 100.0, f64::NAN), crate::PresentedOutcome::Discarded);
+    assert_eq!(metal_drawable_outcome(None), crate::PresentedOutcome::Discarded);
+
+    // Positive presentedTime maps onto Presented(Some(instant)).
+    let expected = now + Duration::from_millis(8);
+    assert_eq!(metal_presented_instant(now, 100.0, 100.008), Some(expected));
+    assert_eq!(
+        metal_presented_outcome(now, 100.0, 100.008),
+        crate::PresentedOutcome::Presented(Some(expected))
+    );
+    assert_eq!(
+        metal_drawable_outcome(Some(expected)),
+        crate::PresentedOutcome::Presented(Some(expected))
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn metal_log_records_first_on_display_without_present_hook() {
+    let _marks = crate::marks::test_scope();
+    // Untraced log with no App::on_frame_presented hook registered (`traced = false`, `callbacks = false`).
+    let log = metal_log::Log::untraced();
+    let now = crate::time::now();
+    let find_mark = || {
+        crate::marks::marks()
+            .into_iter()
+            .find(|(name, _)| *name == "frame.first.on_display")
+            .map(|(_, at)| at)
+    };
+
+    assert!(!crate::marks::on_display_recorded());
+    assert_eq!(find_mark(), None);
+
+    // Skipped pre-order-in drawable (presentedTime == 0.0) must NOT stamp frame.first.on_display.
+    assert!(!log.record_presented_with(1, 0.0, || (now, 100.0)));
+    assert_eq!(log.on_screen(), 0);
+    assert_eq!(log.skipped(), 1);
+    assert!(!crate::marks::on_display_recorded());
+    assert_eq!(find_mark(), None);
+
+    // First displayed drawable stamps frame.first.on_display even without a present hook.
+    let expected = now - Duration::from_millis(4);
+    assert!(!log.record_presented_with(2, 99.996, || (now, 100.0)));
+    assert_eq!(log.on_screen(), 2);
+    assert!(crate::marks::on_display_recorded());
+    assert_eq!(find_mark(), Some(expected));
+
+    // Subsequent displayed drawables advance on_screen without overwriting frame.first.on_display.
+    assert!(!log.record_presented_with(3, 100.012, || (now, 100.0)));
+    assert_eq!(log.on_screen(), 3);
+    assert_eq!(find_mark(), Some(expected));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn metal_log_tracks_skipped_drawables_and_watch_skip_wake() {
+    let _marks = crate::marks::test_scope();
+    let log = metal_log::Log::untraced();
+    let now = crate::time::now();
+
+    assert!(!log.record_presented_with(1, 0.0, || (now, 50.0)));
+    assert_eq!(log.skipped(), 1);
+
+    log.watch_skip(true);
+    assert!(
+        log.record_presented_with(2, 0.0, || (now, 50.0)),
+        "skipped drawable wakes the main loop while launch watch_skip is armed"
+    );
+    assert_eq!(log.skipped(), 2);
+
+    log.watch_skip(false);
+    assert!(!log.record_presented_with(3, 0.0, || (now, 50.0)));
+    assert_eq!(log.skipped(), 3);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn metal_log_after_presented_active_records_and_clears_without_present_hook() {
+    let _marks = crate::marks::test_scope();
+    let log = metal_log::Log::untraced();
+    let now = crate::time::now();
+
+    // Inactive by default: records nothing into callback buffer.
+    assert!(!log.callback_watching());
+    assert!(!log.record_presented_with(1, 0.0, || (now, 200.0)));
+    let mut out = Vec::new();
+    log.poll_and_watch_with(&mut out, false, || (now, 200.0));
+    assert!(out.is_empty());
+
+    // Activating for one-shot Tx::after_presented buffers both skipped and displayed drawables and wakes.
+    log.set_after_presented_active(true);
+    assert!(log.callback_watching());
+    assert!(log.record_presented_with(2, 0.0, || (now, 200.0)));
+    assert!(log.record_presented_with(3, 200.010, || (now, 200.0)));
+    log.poll_and_watch_with(&mut out, true, || (now, 200.0));
+    let outcomes: Vec<_> = out
+        .drain(..)
+        .map(|(seq, at)| (seq, metal_drawable_outcome(at)))
+        .collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            (2, crate::PresentedOutcome::Discarded),
+            (3, crate::PresentedOutcome::Presented(Some(now + Duration::from_millis(10)))),
+        ]
+    );
+
+    // Deactivating clears watch and stops buffering so idle windows never wake.
+    log.set_after_presented_active(false);
+    assert!(!log.callback_watching());
+    assert!(!log.record_presented_with(4, 200.020, || (now, 200.0)));
+    log.poll_and_watch_with(&mut out, false, || (now, 200.0));
+    assert!(out.is_empty());
 }

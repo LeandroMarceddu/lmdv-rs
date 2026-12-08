@@ -55,11 +55,7 @@ pub(super) fn order_layers(
                 .enumerate()
                 .map(|(i, &v)| {
                     let nb = if down { &nodes[v].preds } else { &nodes[v].succs };
-                    if nb.is_empty() {
-                        i as f32
-                    } else {
-                        nb.iter().map(|&u| pos[u] as f32).sum::<f32>() / nb.len() as f32
-                    }
+                    if nb.is_empty() { i as f32 } else { nb.iter().map(|&u| pos[u] as f32).sum::<f32>() / nb.len() as f32 }
                 })
                 .collect();
             layers[r] = grouped_order(layer, &keys, node_chains);
@@ -145,8 +141,7 @@ fn grouped(layer: &[usize], keys: &[f32], chains: &[&[usize]], rank: Option<&[f3
         keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
         if let Some(rank) = rank {
             let slots: Vec<usize> = (0..keyed.len()).filter(|&i| keyed[i].1.is_some()).collect();
-            let mut held: Vec<(usize, Items)> =
-                slots.iter().map(|&i| (keyed[i].1.unwrap_or(0), std::mem::take(&mut keyed[i].2))).collect();
+            let mut held: Vec<(usize, Items)> = slots.iter().map(|&i| (keyed[i].1.unwrap_or(0), std::mem::take(&mut keyed[i].2))).collect();
             held.sort_by(|a, b| rank[a.0].total_cmp(&rank[b.0]));
             for (&i, (c, members)) in slots.iter().zip(held) {
                 (keyed[i].1, keyed[i].2) = (Some(c), members);
@@ -208,7 +203,9 @@ fn align_clusters(layers: &mut [Vec<usize>], chains: &[&[usize]], parents: &[Opt
         }
     }
     // Siblings that come after more of the others sort later; where layers tie, mean place decides.
-    let rank: Vec<f32> = (0..k).map(|c| behind[c] as f32 + 0.5 * mean[c].0 / mean[c].1.max(1) as f32).collect();
+    let rank: Vec<f32> = (0..k)
+        .map(|c| behind[c] as f32 + 0.5 * mean[c].0 / mean[c].1.max(1) as f32)
+        .collect();
     for layer in layers.iter_mut() {
         let keys: Vec<f32> = (0..layer.len()).map(|i| i as f32).collect();
         *layer = grouped(layer, &keys, chains, Some(&rank));

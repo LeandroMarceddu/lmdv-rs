@@ -14,32 +14,39 @@ fn make_app<S: 'static>(
 ) -> (TypedHeadlessApp<S>, crate::AppHandle<S>, crate::native_menu::MenuGuard) {
     let app = App::new(spec);
     let handle = app.handle();
-    let (on_close_request, on_quit_request, on_close, on_quit, on_reopen, on_open_url, on_open_files) = (
+    let (on_close_request, on_quit_request, on_close, on_quit, on_reopen, on_power, on_open_url, on_open_files) = (
         app.on_close_request,
         app.on_quit_request,
         app.on_close,
         app.on_quit,
         app.on_reopen,
+        app.on_power,
         app.on_open_url,
         app.on_open_files,
     );
     let (spec, state, shared, _) = app.into_parts(None);
     shared.core.connect(wake.waker());
     let menus = crate::native_menu::MenuGuard::attach(&shared, true);
-    let mut rt = Runtime::new(state, spec.view, spec.size, Env::new(true, 1.0));
+    let mut rt = Runtime::new(*state, spec.view, spec.size, Env::new(true, 1.0));
     rt.poll = spec.poll;
     rt.set_live_waker(wake.waker());
     let typed = TypedHeadlessApp {
-        rt,
+        rt: rt.into(),
         shared: Arc::clone(&shared),
+        shared_waker: Arc::new(|| {}),
+        shared_defaults: None,
         comp: None,
         on_close_request,
         on_quit_request,
         on_close,
         on_quit,
+        on_quit_cleanup: None,
+        keep_visible_during_quit_cleanup: false,
         on_reopen,
+        on_power,
         on_open_url,
         on_open_files,
+        on_services: Default::default(),
         settle_ready: None,
     };
     (typed, handle, menus)
@@ -48,8 +55,9 @@ fn make_app<S: 'static>(
 #[test]
 fn await_key_returns_immediately_when_element_already_exists() {
     let wake = HeadlessWake::default();
-    let spec =
-        AppSpec::new("present", (100.0, 100.0), || (), |_: &(), _: &mut Cx<()>| el().key("ready").size(40.0, 20.0));
+    let spec = AppSpec::new("present", (100.0, 100.0), || (), |_: &(), _: &mut Cx<()>| {
+        el().key("ready").size(40.0, 20.0)
+    });
     let (mut app, _handle, _menus) = make_app(spec, &wake);
     app.rt.frame(0.0);
 
@@ -68,7 +76,11 @@ fn await_key_waits_for_async_update_with_stopped_clock() {
 
     let wake = HeadlessWake::default();
     let spec = AppSpec::new("async", (100.0, 100.0), State::default, |s: &State, _: &mut Cx<State>| {
-        if s.mounted { el().key("late").size(50.0, 30.0) } else { el().key("loading").size(50.0, 30.0) }
+        if s.mounted {
+            el().key("late").size(50.0, 30.0)
+        } else {
+            el().key("loading").size(50.0, 30.0)
+        }
     });
     let (mut app, handle, mut menus) = make_app(spec, &wake);
     app.rt.frame(0.0);
@@ -192,9 +204,12 @@ fn await_key_stops_for_scrolled_out_element_so_script_point_reports_visibility_e
     assert!(!waited);
 
     // script_point still reports its own "not shown" diagnostic instead of a timeout.
-    let ev =
-        crate::tooling::Ev { t: 0.0, kind: crate::tooling::Kind::Move, pos: crate::tooling::Pos::Key("row-15".into()) };
-    let err = crate::tooling::script_point(app.rt(), &ev, (0.0, 0.0)).expect_err("scrolled out");
+    let ev = crate::tooling::Ev {
+        t: 0.0,
+        kind: crate::tooling::Kind::Move,
+        pos: crate::tooling::Pos::Key("row-15".into()),
+    };
+    let err = crate::tooling::script_point(app.rt(), &ev, (0.0, 0.0), &mut None).expect_err("scrolled out");
     assert!(err.contains("is not shown"), "{err}");
 }
 
@@ -215,7 +230,10 @@ fn headless_script_wait_s_taps_delayed_element_and_reports_timeout() {
         let mut root = col().w_full().h_full().fill(Color::BLACK);
         if s.mounted {
             root = root.child(
-                el().key("delayed-btn").size(60.0, 40.0).fill(Color::WHITE).on_press(|s: &mut State| s.clicked = true),
+                el().key("delayed-btn")
+                    .size(60.0, 40.0)
+                    .fill(Color::WHITE)
+                    .on_press(|s: &mut State| s.clicked = true),
             );
         }
         if s.clicked {
@@ -231,7 +249,11 @@ fn headless_script_wait_s_taps_delayed_element_and_reports_timeout() {
     // 1. Success: delayed element mounts after 30 ms, tap lands and triggers on_press.
     let script_ok = dir.join("ok.json");
     let tree_ok = dir.join("ok-tree.json");
-    std::fs::write(&script_ok, r#"[{"t": 0.0, "type": "tap", "key": "delayed-btn", "wait_s": 2.0}]"#).unwrap();
+    std::fs::write(
+        &script_ok,
+        r#"[{"t": 0.0, "type": "tap", "key": "delayed-btn", "wait_s": 2.0}]"#,
+    )
+    .unwrap();
     let app = App::new(AppSpec::new("wait-ok", (80.0, 80.0), State::default, view));
     let handle = app.handle();
     let worker = std::thread::spawn(move || {
@@ -264,7 +286,11 @@ fn headless_script_wait_s_taps_delayed_element_and_reports_timeout() {
 
     // 2. Timeout: element never mounts, returns clear timeout error.
     let script_timeout = dir.join("timeout.json");
-    std::fs::write(&script_timeout, r#"[{"t": 0.0, "type": "tap", "key": "never-mounts", "wait_s": 0.05}]"#).unwrap();
+    std::fs::write(
+        &script_timeout,
+        r#"[{"t": 0.0, "type": "tap", "key": "never-mounts", "wait_s": 0.05}]"#,
+    )
+    .unwrap();
     let app = App::new(AppSpec::new("wait-timeout", (80.0, 80.0), State::default, view));
     let args = crate::tooling::Args::parse_from(vec![
         "--script".into(),

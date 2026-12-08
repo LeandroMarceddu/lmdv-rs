@@ -3,14 +3,23 @@ use crate::NativeDisplayId;
 use crate::window::spec::native_bounds_for;
 
 fn bounds(resolved: ResolvedOutput) -> [f64; 4] {
-    native_bounds_for(Some(NativeDisplayId::Wayland(1)), resolved.position, resolved.size, resolved.scale)
+    native_bounds_for(
+        Some(NativeDisplayId::Wayland(1)),
+        resolved.position,
+        resolved.size,
+        resolved.scale,
+    )
 }
 
 #[test]
 fn issue_1700_fractional_125_and_rotated_outputs() {
     // 1836x996 at 1.25x: compositor advertises wl_output.scale = 2 and logical_size = 1469x797.
     // winit reports untransformed mode 1836x996, integer scale 2, and logical_position * 2.
-    let winit_fallback = ResolvedOutput { position: (2938, 0), size: (1836, 996), scale: 2.0 };
+    let winit_fallback = ResolvedOutput {
+        position: (2938, 0),
+        size: (1836, 996),
+        scale: 2.0,
+    };
 
     let normal = resolve(
         Some(&RawOutput {
@@ -32,9 +41,12 @@ fn issue_1700_fractional_125_and_rotated_outputs() {
     assert_eq!(b[3].round() as i32, 797);
 
     // Same panel rotated 90 and 270 degrees: logical_size becomes 797x1469, mode stays 1836x996.
-    for transform in
-        [OutputTransform::Rotate90, OutputTransform::Rotate270, OutputTransform::Flipped90, OutputTransform::Flipped270]
-    {
+    for transform in [
+        OutputTransform::Rotate90,
+        OutputTransform::Rotate270,
+        OutputTransform::Flipped90,
+        OutputTransform::Flipped270,
+    ] {
         let rotated = resolve(
             Some(&RawOutput {
                 mode: Some((1836, 996)),
@@ -104,11 +116,7 @@ fn table_scales_and_transforms_match_compositor_logical_bounds() {
 
             assert_eq!(resolved.position, logical_pos, "scale={expected_scale} transform={transform:?}");
             assert_eq!(resolved.size, (expected_pw, expected_ph), "scale={expected_scale} transform={transform:?}");
-            assert!(
-                (resolved.scale - expected_scale).abs() < 1e-12,
-                "scale={expected_scale} transform={transform:?} got {}",
-                resolved.scale
-            );
+            assert!((resolved.scale - expected_scale).abs() < 1e-12, "scale={expected_scale} transform={transform:?} got {}", resolved.scale);
 
             let b = bounds(resolved);
             assert_eq!(b, [f64::from(logical_pos.0), f64::from(logical_pos.1), f64::from(lw), f64::from(lh)]);

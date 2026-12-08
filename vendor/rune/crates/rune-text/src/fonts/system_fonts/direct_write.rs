@@ -55,9 +55,7 @@ pub(super) fn family_files(names: &[&str]) -> Vec<PathBuf> {
             let (mut index, mut exists) = (0u32, BOOL(0));
             // SAFETY: the system collection, asked by name; the family's face references read only.
             unsafe {
-                if dw.collection.FindFamilyName(&HSTRING::from(*name), &mut index, &mut exists).is_err()
-                    || !exists.as_bool()
-                {
+                if dw.collection.FindFamilyName(&HSTRING::from(*name), &mut index, &mut exists).is_err() || !exists.as_bool() {
                     continue;
                 }
                 let Ok(family) = dw.collection.GetFontFamily(index) else { continue };
@@ -124,12 +122,11 @@ unsafe fn localized_family_name(family: &IDWriteFontFamily1) -> Option<String> {
             return None;
         }
         let (mut index, mut exists) = (0u32, BOOL(0));
-        let index =
-            if names.FindLocaleName(&HSTRING::from("en-US"), &mut index, &mut exists).is_ok() && exists.as_bool() {
-                index
-            } else {
-                0
-            };
+        let index = if names.FindLocaleName(&HSTRING::from("en-US"), &mut index, &mut exists).is_ok() && exists.as_bool() {
+            index
+        } else {
+            0
+        };
         let len = names.GetStringLength(index).ok()? as usize;
         let mut buf = vec![0u16; len + 1];
         names.GetString(index, &mut buf).ok()?;
@@ -207,28 +204,19 @@ fn mapped_files(chars: &[char], locale: Option<&str>, whole_family: bool) -> Vec
                 break;
             }
             // SAFETY: as above.
-            let path = font
-                .as_ref()
-                .and_then(|f| f.cast::<IDWriteFont3>().ok())
-                .and_then(|f| unsafe { f.GetFontFaceReference() }.ok())
-                .and_then(|r| unsafe { path_of(&r) });
+            let path = font.as_ref().and_then(|f| f.cast::<IDWriteFont3>().ok()).and_then(|f| unsafe { f.GetFontFaceReference() }.ok()).and_then(|r| unsafe { path_of(&r) });
             if let Some(path) = path
                 && !out.contains(&path)
             {
                 out.push(path);
             }
             // SAFETY: the mapped font's family and its face references, read only.
-            if whole_family
-                && let Some(family) = font
-                    .and_then(|f| unsafe { f.GetFontFamily() }.ok())
-                    .and_then(|f| f.cast::<IDWriteFontFamily1>().ok())
-            {
+            if whole_family && let Some(family) = font.and_then(|f| unsafe { f.GetFontFamily() }.ok()).and_then(|f| f.cast::<IDWriteFontFamily1>().ok()) {
                 // SAFETY: `family` is a valid `IDWriteFontFamily1` returned by DirectWrite.
                 for i in 0..unsafe { family.GetFontCount() } {
                     // SAFETY: `i` is below `family.GetFontCount()`, and `path_of` reads only the
                     // reference key owned by `r`'s font file.
-                    if let Some(path) =
-                        unsafe { family.GetFontFaceReference(i) }.ok().and_then(|r| unsafe { path_of(&r) })
+                    if let Some(path) = unsafe { family.GetFontFaceReference(i) }.ok().and_then(|r| unsafe { path_of(&r) })
                         && !out.contains(&path)
                     {
                         out.push(path);
@@ -323,12 +311,7 @@ impl IDWriteTextAnalysisSource_Impl for Source_Impl {
         Ok(())
     }
 
-    fn GetNumberSubstitution(
-        &self,
-        at: u32,
-        len: *mut u32,
-        substitution: windows::core::OutRef<IDWriteNumberSubstitution>,
-    ) -> windows::core::Result<()> {
+    fn GetNumberSubstitution(&self, at: u32, len: *mut u32, substitution: windows::core::OutRef<IDWriteNumberSubstitution>) -> windows::core::Result<()> {
         // SAFETY: as above.
         unsafe { *len = self.len.saturating_sub(at) };
         substitution.write(None)

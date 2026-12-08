@@ -63,13 +63,9 @@ pub(crate) struct Cap {
 impl Cap {
     pub(crate) fn label(&self) -> String {
         if self.typing {
-            if self.text.trim().is_empty() {
-                return "␣".repeat(self.text.chars().count().min(TYPED));
-            }
+            if self.text.trim().is_empty() { return "␣".repeat(self.text.chars().count().min(TYPED)); }
             let n = self.text.chars().count();
-            if n <= TYPED {
-                return self.text.clone();
-            }
+            if n <= TYPED { return self.text.clone(); }
             return format!("…{}", self.text.chars().skip(n - (TYPED - 1)).collect::<String>());
         }
         if self.count > 1 { format!("{} ×{}", self.text, self.count) } else { self.text.clone() }
@@ -86,9 +82,7 @@ pub(crate) struct Keycaps {
 impl Keycaps {
     /// A logical key from the script.
     pub(crate) fn key(&mut self, t: f64, ev: &KeyEvent) {
-        if matches!(ev.key, Key::Modifier { pressed: false, .. }) {
-            return;
-        }
+        if matches!(ev.key, Key::Modifier { pressed: false, .. }) { return; }
         let (label, typing) = key_label(ev);
         self.push(t, label, typing);
     }
@@ -97,11 +91,7 @@ impl Keycaps {
     pub(crate) fn chord(&mut self, t: f64, shortcut: &crate::Shortcut) {
         let name = shortcut.to_string();
         let key = name.rsplit('+').next().unwrap_or_default();
-        self.push(
-            t,
-            format!("{}{}", key_table::modifier_glyphs(shortcut.modifiers()), key_table::overlay_named_label(key)),
-            false,
-        );
+        self.push(t, format!("{}{}", key_table::modifier_glyphs(shortcut.modifiers()), key_table::overlay_named_label(key)), false);
     }
 
     fn push(&mut self, t: f64, label: String, typing: bool) {
@@ -110,11 +100,7 @@ impl Keycaps {
             && last.typing == typing
             && (typing || last.text == label)
         {
-            if typing {
-                last.text.push_str(&label)
-            } else {
-                last.count += 1
-            }
+            if typing { last.text.push_str(&label) } else { last.count += 1 }
             last.last = t;
             return;
         }
@@ -146,6 +132,9 @@ fn key_label(ev: &KeyEvent) -> (String, bool) {
         Key::Function(n) => format!("F{n}"),
         // Its own flag is already in `mods`.
         Key::Modifier { modifier: crate::Modifier::Fn, .. } => "fn".into(),
+        Key::Modifier { modifier: crate::Modifier::AltGraph, .. } => "AltGr".into(),
+        Key::Modifier { modifier: crate::Modifier::HyperLeft | crate::Modifier::HyperRight, .. } => "Hyper".into(),
+        Key::Modifier { modifier: crate::Modifier::MetaLeft | crate::Modifier::MetaRight, .. } => "Meta".into(),
         Key::Modifier { .. } => return (key_table::modifier_glyphs(m), false),
         other => key_table::overlay_key_label(other).unwrap_or("").to_owned(),
     };
@@ -177,22 +166,22 @@ pub(crate) fn parse_theme(s: &str) -> Option<Option<bool>> {
 pub(crate) struct Overlay {
     rt: Runtime<Scene>,
     keys: Option<Keycaps>,
+    #[allow(clippy::type_complexity)]
     ripples: Option<(Vec<(u64, f32, f32, f64)>, u64)>,
     theme: Option<bool>,
 }
 
 #[cfg(any(debug_assertions, feature = "keys-overlay"))]
 impl Overlay {
-    pub(crate) fn new(
-        size: (f32, f32),
-        scale: f32,
-        keys: Option<Corner>,
-        theme: Option<bool>,
-        pointer: bool,
-    ) -> Overlay {
+    #[cfg(test)]
+    pub(crate) fn new(size: (f32, f32), scale: f32, keys: Option<Corner>, theme: Option<bool>, pointer: bool) -> Overlay {
+        Self::try_new(size, scale, keys, theme, pointer).unwrap()
+    }
+
+    pub(crate) fn try_new(size: (f32, f32), scale: f32, keys: Option<Corner>, theme: Option<bool>, pointer: bool) -> Result<Overlay, String> {
         let scene = Scene { corner: keys.unwrap_or_default(), ..Scene::default() };
         let rt = Runtime::new(scene, view, size, Env::new(true, scale));
-        Overlay { rt, keys: keys.map(|_| Keycaps::default()), ripples: pointer.then(|| (Vec::new(), 0)), theme }
+        Ok(Overlay { rt, keys: keys.map(|_| Keycaps::default()), ripples: pointer.then(|| (Vec::new(), 0)), theme })
     }
 
     pub(crate) fn set_srgb_blend(&mut self, enabled: bool) {
@@ -200,15 +189,11 @@ impl Overlay {
     }
 
     pub(crate) fn key(&mut self, t: f64, ev: &KeyEvent) {
-        if let Some(k) = &mut self.keys {
-            k.key(t, ev)
-        }
+        if let Some(k) = &mut self.keys { k.key(t, ev) }
     }
 
     pub(crate) fn chord(&mut self, t: f64, shortcut: &crate::Shortcut) {
-        if let Some(k) = &mut self.keys {
-            k.chord(t, shortcut)
-        }
+        if let Some(k) = &mut self.keys { k.chord(t, shortcut) }
     }
 
     pub(crate) fn press(&mut self, t: f64, x: f32, y: f32) {
@@ -222,22 +207,14 @@ impl Overlay {
     /// the instances to draw.
     pub(crate) fn frame(&mut self, t: f64, dt: f64, app_dark: bool) -> &mut Runtime<Scene> {
         let dark = self.theme.unwrap_or(app_dark);
-        let caps =
-            self.keys.as_mut().map(|k| k.visible(t).iter().map(|c| (c.id, c.label())).collect()).unwrap_or_default();
+        let caps = self.keys.as_mut().map(|k| k.visible(t).iter().map(|c| (c.id, c.label())).collect()).unwrap_or_default();
         let ripples = match &mut self.ripples {
-            Some((r, _)) => {
-                r.retain(|&(.., t0)| t - t0 < RIPPLE);
-                r.iter().map(|&(id, x, y, _)| (id, x, y)).collect()
-            }
+            Some((r, _)) => { r.retain(|&(.., t0)| t - t0 < RIPPLE); r.iter().map(|&(id, x, y, _)| (id, x, y)).collect() }
             None => Vec::new(),
         };
         let s = &self.rt.state;
         if s.caps != caps || s.ripples != ripples || s.dark != dark {
-            self.rt.update(move |s, _| {
-                s.caps = caps;
-                s.ripples = ripples;
-                s.dark = dark;
-            });
+            self.rt.update(move |s, _| { s.caps = caps; s.ripples = ripples; s.dark = dark; });
         }
         self.rt.frame(dt);
         &mut self.rt
@@ -267,10 +244,7 @@ fn cap(id: u64, label: &str, dark: bool) -> El {
     } else {
         (oklcha(0.99, 0.0, 0.0, 0.96), oklcha(0.0, 0.0, 0.0, 0.12), oklcha(0.2, 0.0, 0.0, 1.0), 0.18)
     };
-    el().key(format!("cap-{id}"))
-        .px(12.0)
-        .py(6.0)
-        .radius(9.0)
+    el().key(format!("cap-{id}")).px(12.0).py(6.0).radius(9.0)
         .fill(fill)
         .border(1.0, border)
         .shadow(4.0, 14.0, oklcha(0.0, 0.0, 0.0, shadow))
@@ -282,10 +256,7 @@ fn cap(id: u64, label: &str, dark: bool) -> El {
 #[cfg(any(debug_assertions, feature = "keys-overlay"))]
 fn ripple(id: u64, x: f32, y: f32) -> El {
     const R: f32 = 14.0;
-    el().key(format!("ripple-{id}"))
-        .absolute(x - R, y - R)
-        .size(2.0 * R, 2.0 * R)
-        .radius(R)
+    el().key(format!("ripple-{id}")).absolute(x - R, y - R).size(2.0 * R, 2.0 * R).radius(R)
         // Mid grey with a white rim and a dark halo reads over light and dark apps alike.
         .fill(oklcha(0.5, 0.0, 0.0, 0.3))
         .border(2.0, oklcha(1.0, 0.0, 0.0, 0.95))
@@ -297,20 +268,14 @@ fn ripple(id: u64, x: f32, y: f32) -> El {
 mod tests {
     use super::*;
 
-    fn typed(c: &str) -> KeyEvent {
-        KeyEvent { key: Key::Text(c.into()), mods: Mods::default() }
-    }
+    fn typed(c: &str) -> KeyEvent { KeyEvent { key: Key::Text(c.into()), mods: Mods::default() } }
 
-    fn labels(k: &mut Keycaps, t: f64) -> Vec<String> {
-        k.visible(t).iter().map(Cap::label).collect()
-    }
+    fn labels(k: &mut Keycaps, t: f64) -> Vec<String> { k.visible(t).iter().map(Cap::label).collect() }
 
     #[test]
     fn bursts_of_typing_share_one_cap_and_chords_get_their_own() {
         let mut k = Keycaps::default();
-        for (i, c) in "Hi there".chars().enumerate() {
-            k.key(0.1 * i as f64, &typed(&c.to_string()));
-        }
+        for (i, c) in "Hi there".chars().enumerate() { k.key(0.1 * i as f64, &typed(&c.to_string())); }
         assert_eq!(labels(&mut k, 0.8), ["Hi there"]);
         let cmd_k = KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } };
         k.key(0.9, &cmd_k);
@@ -327,15 +292,10 @@ mod tests {
     fn repeated_chords_count_and_named_keys_use_glyphs() {
         let mut k = Keycaps::default();
         let down = KeyEvent { key: Key::Down, mods: Mods::default() };
-        for i in 0..3 {
-            k.key(0.2 * i as f64, &down);
-        }
+        for i in 0..3 { k.key(0.2 * i as f64, &down); }
         let shift_tab = KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } };
         k.key(0.6, &shift_tab);
-        let all = KeyEvent {
-            key: Key::Text(" ".into()),
-            mods: Mods { ctrl: true, alt: true, shift: true, cmd: true, logo: true },
-        };
+        let all = KeyEvent { key: Key::Text(" ".into()), mods: Mods { ctrl: true, alt: true, shift: true, cmd: true, logo: true } };
         k.key(0.7, &all);
         assert_eq!(labels(&mut k, 0.7), ["↓ ×3", "⇧⇥", "⌃⌥⇧⌘␣"]);
         k.chord(0.8, &"cmd+space".parse().unwrap());
@@ -359,18 +319,13 @@ mod tests {
         let ctrl = |s: &str| KeyEvent { key: Key::Text(s.into()), mods: Mods { ctrl: true, ..Mods::default() } };
         k.key(0.2, &ctrl("SPACE"));
         assert_eq!(labels(&mut k, 0.2), ["⌥⇧K", "⌥F12", "⌃Space"]);
-        assert_eq!(
-            (key_table::title_case("ı"), key_table::title_case("ß"), key_table::title_case("capslock")),
-            ("ı".into(), "ß".into(), "Capslock".into())
-        );
+        assert_eq!((key_table::title_case("ı"), key_table::title_case("ß"), key_table::title_case("capslock")), ("ı".into(), "ß".into(), "Capslock".into()));
     }
 
     #[test]
     fn long_typing_elides_its_start_and_spaces_alone_show_as_glyphs() {
         let mut k = Keycaps::default();
-        for (i, c) in "the quick brown fox jumps over".chars().enumerate() {
-            k.key(0.05 * i as f64, &typed(&c.to_string()));
-        }
+        for (i, c) in "the quick brown fox jumps over".chars().enumerate() { k.key(0.05 * i as f64, &typed(&c.to_string())); }
         assert_eq!(labels(&mut k, 1.5), ["…ck brown fox jumps over"]);
         let mut k = Keycaps::default();
         k.key(0.0, &typed(" "));
@@ -381,10 +336,8 @@ mod tests {
     fn corners_and_themes_parse() {
         assert_eq!(Corner::parse("top-right"), Some(Corner::TopRight));
         assert_eq!(Corner::parse("middle"), None);
-        assert_eq!(
-            (parse_theme("auto"), parse_theme("light"), parse_theme("dark"), parse_theme("blue")),
-            (Some(None), Some(Some(false)), Some(Some(true)), None)
-        );
+        assert_eq!((parse_theme("auto"), parse_theme("light"), parse_theme("dark"), parse_theme("blue")),
+            (Some(None), Some(Some(false)), Some(Some(true)), None));
     }
 
     #[cfg(any(debug_assertions, feature = "keys-overlay"))]
@@ -424,26 +377,14 @@ pub(crate) struct Overlay(std::convert::Infallible);
 
 #[cfg(not(any(debug_assertions, feature = "keys-overlay")))]
 impl Overlay {
-    pub(crate) fn new(_: (f32, f32), _: f32, _: Option<Corner>, _: Option<bool>, _: bool) -> Overlay {
-        crate::tooling::die(
-            "--keys and --pointer need Rune's `keys-overlay` feature in a release build (rune = { ..., features = [\"keys-overlay\"] }); debug builds always have it",
-        )
+    pub(crate) fn try_new(_: (f32, f32), _: f32, _: Option<Corner>, _: Option<bool>, _: bool) -> Result<Overlay, String> {
+        Err("--keys and --pointer need Rune's `keys-overlay` feature in a release build (rune = { ..., features = [\"keys-overlay\"] }); debug builds always have it".into())
     }
-    pub(crate) fn set_srgb_blend(&mut self, _: bool) {
-        match self.0 {}
-    }
-    pub(crate) fn key(&mut self, _: f64, _: &KeyEvent) {
-        match self.0 {}
-    }
-    pub(crate) fn chord(&mut self, _: f64, _: &crate::Shortcut) {
-        match self.0 {}
-    }
-    pub(crate) fn press(&mut self, _: f64, _: f32, _: f32) {
-        match self.0 {}
-    }
-    pub(crate) fn frame(&mut self, _: f64, _: f64, _: bool) -> &mut Runtime<Scene> {
-        match self.0 {}
-    }
+    pub(crate) fn set_srgb_blend(&mut self, _: bool) { match self.0 {} }
+    pub(crate) fn key(&mut self, _: f64, _: &KeyEvent) { match self.0 {} }
+    pub(crate) fn chord(&mut self, _: f64, _: &crate::Shortcut) { match self.0 {} }
+    pub(crate) fn press(&mut self, _: f64, _: f32, _: f32) { match self.0 {} }
+    pub(crate) fn frame(&mut self, _: f64, _: f64, _: bool) -> &mut Runtime<Scene> { match self.0 {} }
 }
 
 /// The type the overlay's frame names; never built without the feature.

@@ -2,7 +2,7 @@
 //! A press, a drag, a release and the ways a selection is made at once or cleared are events, and
 //! [`step`] moves between the three; what resolving the selection's texts asks for afterwards
 //! (pinning its virtual rows, sealing the texts between its ends) comes back as effects.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::machine::Effects;
 
@@ -32,6 +32,22 @@ pub(in crate::runtime) struct TextSel {
     pub(in crate::runtime) affinity: parley::Affinity,
     /// Explicit state machine for caret-browsing moves crossing into unmounted virtual rows.
     pub(in crate::runtime) pending_move: super::caret_browse::pending::State,
+    /// Pollable monotonic revision bumped whenever the active selection changes, clamps, or drops.
+    pub(in crate::runtime) revision: u64,
+    /// Monotonic revision bumped whenever host-driven edge scrolling moves a scroll viewport.
+    pub(in crate::runtime) edge_scroll_rev: u64,
+    /// Accumulated view-point scroll delta `[dx, dy]` from host-driven edge scrolling.
+    pub(in crate::runtime) host_scroll_delta: [f32; 2],
+    /// Canonical tree paths of `El::selection_group` nodes whose Rune highlight and selectable
+    /// `touch_selection_snapshot` are hidden while an embedding host draws native selection UI.
+    pub(in crate::runtime) hidden_ui_groups: HashSet<String>,
+}
+
+impl TextSel {
+    #[inline]
+    pub(in crate::runtime) fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
 }
 
 impl Default for TextSel {
@@ -46,6 +62,10 @@ impl Default for TextSel {
             goal_x: None,
             affinity: parley::Affinity::Downstream,
             pending_move: super::caret_browse::pending::State::Idle,
+            revision: 0,
+            edge_scroll_rev: 0,
+            host_scroll_delta: [0.0, 0.0],
+            hidden_ui_groups: HashSet::default(),
         }
     }
 }
@@ -91,9 +111,7 @@ impl Phase {
     }
 
     /// The held press is extending the selection.
-    pub(in crate::runtime) fn dragging(&self) -> bool {
-        matches!(self, Phase::Dragging { .. })
-    }
+    pub(in crate::runtime) fn dragging(&self) -> bool { matches!(self, Phase::Dragging { .. }) }
 
     /// A held press is actively dragging or armed on a list marker waiting for drag motion.
     pub(in crate::runtime) fn drag_active(&self) -> bool {
@@ -130,17 +148,16 @@ pub(in crate::runtime) struct Selection {
     /// content), taken when the selection changes, so a commit that rewrites, adds or removes
     /// one drops it.
     pub(in crate::runtime) between: u64,
+    /// True when installed by an embedding host via `Runtime::set_virtual_selection`: unmounted
+    /// endpoints stay symbolic (never pinned/built per commit) and kept/reused row keys clamp on
+    /// mount or copy instead of dropping on content edits.
+    pub(in crate::runtime) host_owned: bool,
 }
 
 impl Selection {
     /// `anchor..focus` in text `path` reading `content`, made from the unit range `origin`.
-    pub(in crate::runtime) fn new(
-        path: String,
-        content: String,
-        (anchor, focus): (usize, usize),
-        origin: (usize, usize),
-    ) -> Self {
-        Self { path, content, anchor, focus, origin, anchor_end: None, far: None, between: 0 }
+    pub(in crate::runtime) fn new(path: String, content: String, (anchor, focus): (usize, usize), origin: (usize, usize)) -> Self {
+        Self { path, content, anchor, focus, origin, anchor_end: None, far: None, between: 0, host_owned: false }
     }
 }
 
@@ -154,9 +171,7 @@ pub(in crate::runtime) struct Far {
 }
 
 impl Far {
-    pub(in crate::runtime) fn new(path: String, content: String) -> Self {
-        Self { path, content, end: None }
-    }
+    pub(in crate::runtime) fn new(path: String, content: String) -> Self { Self { path, content, end: None } }
 }
 
 /// Where a drag's focus landed: the anchor's text, or another text of its group.
@@ -204,18 +219,14 @@ pub(in crate::runtime) fn step(phase: &mut Phase, event: Event<'_>) -> Effects<E
         }
         Event::Arm { path, content, at, wait_slop } => {
             let prior = match std::mem::take(phase) {
-                Phase::Placed(prev) | Phase::Keyboard(prev) if prev.anchor == prev.focus && prev.far.is_none() => {
-                    Some(Box::new(prev))
-                }
+                Phase::Placed(prev) | Phase::Keyboard(prev) if prev.anchor == prev.focus && prev.far.is_none() => Some(Box::new(prev)),
                 _ => None,
             };
             *phase = Phase::Armed { selection: Selection::new(path, content, (at, at), (at, at)), prior, wait_slop };
             Effects::one(Effect::SyncPins)
         }
         Event::Extend { focus, far } => {
-            let (Phase::Placed(selection) | Phase::Keyboard(selection) | Phase::Dragging { selection, .. }) =
-                std::mem::take(phase)
-            else {
+            let (Phase::Placed(selection) | Phase::Keyboard(selection) | Phase::Dragging { selection, .. }) = std::mem::take(phase) else {
                 return Effects::none();
             };
             let mut selection = selection;
@@ -245,37 +256,33 @@ pub(in crate::runtime) fn step(phase: &mut Phase, event: Event<'_>) -> Effects<E
                 Reach::Anchor => sel.far.is_none(),
                 Reach::Far { path, .. } => sel.far.as_ref().is_some_and(|f| f.path == path),
             };
-            if (sel.anchor, sel.focus) == (anchor, focus) && same_far {
-                return Effects::none();
-            }
+            if (sel.anchor, sel.focus) == (anchor, focus) && same_far { return Effects::none(); }
             (sel.anchor, sel.focus) = (anchor, focus);
             match reach {
                 Reach::Anchor => sel.far = None,
-                Reach::Far { path, content } if !same_far => {
-                    sel.far = Some(Far::new(path.to_owned(), content.to_owned()))
-                }
+                Reach::Far { path, content } if !same_far => sel.far = Some(Far::new(path.to_owned(), content.to_owned())),
                 Reach::Far { .. } => {}
             }
             Effects::one(if same_far { Effect::SyncPins } else { Effect::Seal })
         }
-        Event::Release => match std::mem::take(phase) {
-            Phase::Dragging { selection, .. } => {
-                *phase = Phase::Placed(selection);
-                Effects::none()
+        Event::Release => {
+            match std::mem::take(phase) {
+                Phase::Dragging { selection, .. } => {
+                    *phase = Phase::Placed(selection);
+                    Effects::none()
+                }
+                Phase::Armed { prior, .. } => {
+                    *phase = prior.map_or(Phase::Empty, |p| Phase::Placed(*p));
+                    Effects::one(Effect::SyncPins)
+                }
+                other => {
+                    *phase = other;
+                    Effects::none()
+                }
             }
-            Phase::Armed { prior, .. } => {
-                *phase = prior.map_or(Phase::Empty, |p| Phase::Placed(*p));
-                Effects::one(Effect::SyncPins)
-            }
-            other => {
-                *phase = other;
-                Effects::none()
-            }
-        },
+        }
         Event::SetFocus { focus, far } => {
-            let (Phase::Placed(selection) | Phase::Keyboard(selection) | Phase::Dragging { selection, .. }) =
-                std::mem::take(phase)
-            else {
+            let (Phase::Placed(selection) | Phase::Keyboard(selection) | Phase::Dragging { selection, .. }) = std::mem::take(phase) else {
                 return Effects::none();
             };
             let mut selection = selection;

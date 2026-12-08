@@ -5,8 +5,8 @@ use bytemuck::Zeroable;
 
 use super::{Effect, Event, PrewarmEffects, State, pace, step};
 use crate::render::{
-    Blend, Gpu, Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_RECT, LayerSpec, NO_CLIP, OFFSCREEN_FORMAT, Offscreen,
-    Renderer, breaker, layers, variant,
+    Blend, Gpu, Instance, KIND_BACKDROP_BLUR, KIND_EFFECT, KIND_RECT, LayerSpec, NO_CLIP,
+    OFFSCREEN_FORMAT, Offscreen, Renderer, breaker, variant,
 };
 
 fn rect(bounds: [f32; 4], fill: [f32; 4]) -> Instance {
@@ -69,9 +69,7 @@ fn state_machine_walks_idle_warming_ready_consumed_and_handles_shader_swap_and_s
     // WorkerSpawned transitions Idle -> Warming.
     let cancel = Arc::new(AtomicBool::new(false));
     let (_tx, rx) = mpsc::channel();
-    let fx: Vec<_> = step(&mut state, Event::WorkerSpawned { cancel: cancel.clone(), receiver: rx, thread: 1 })
-        .into_iter()
-        .collect();
+    let fx: Vec<_> = step(&mut state, Event::WorkerSpawned { cancel: cancel.clone(), receiver: rx, thread: 1 }).into_iter().collect();
     assert!(fx.is_empty());
     assert!(matches!(state, State::Warming { .. }));
 
@@ -129,12 +127,7 @@ fn prewarm_effects_set_names_each_effect_and_converts_from_bool() {
     assert!(PrewarmEffects::NONE.is_empty());
     assert_eq!(PrewarmEffects::from(true), PrewarmEffects::ALL);
     assert_eq!(PrewarmEffects::from(false), PrewarmEffects::NONE);
-    let each = [
-        PrewarmEffects::ISOLATION,
-        PrewarmEffects::PLUS_LIGHTER,
-        PrewarmEffects::LAYER_BLUR,
-        PrewarmEffects::BACKDROP_BLUR,
-    ];
+    let each = [PrewarmEffects::ISOLATION, PrewarmEffects::PLUS_LIGHTER, PrewarmEffects::LAYER_BLUR, PrewarmEffects::BACKDROP_BLUR];
     assert_eq!(each.into_iter().fold(PrewarmEffects::NONE, |all, one| all | one), PrewarmEffects::ALL);
     for (i, one) in each.into_iter().enumerate() {
         assert!(!one.is_empty() && PrewarmEffects::ALL.contains(one));
@@ -177,9 +170,7 @@ fn a_window_that_never_rests_is_warmed_within_a_second() {
         let step = left.min(frame - still);
         waited += step;
         still += step;
-        if still == frame {
-            still = Duration::ZERO;
-        }
+        if still == frame { still = Duration::ZERO; }
     }
     assert!(waited <= Duration::from_secs(1), "a window that never rests waited {waited:?} for its effects");
     assert!(waited > pace::QUIET, "the limit is no shorter than the rest it bounds: {waited:?}");
@@ -250,8 +241,7 @@ fn app_and_window_spec_prewarm_effects_default_none_and_opt_in() {
     let win_on = crate::WindowSpec::new("secondary", spec()).prewarm_effects(true);
     assert_eq!(win_on.app.prewarm_effects, PrewarmEffects::ALL, "WindowSpec::prewarm_effects(true) names every effect");
 
-    let win_glass = crate::WindowSpec::new("secondary", spec())
-        .prewarm_effects(PrewarmEffects::BACKDROP_BLUR | PrewarmEffects::ISOLATION);
+    let win_glass = crate::WindowSpec::new("secondary", spec()).prewarm_effects(PrewarmEffects::BACKDROP_BLUR | PrewarmEffects::ISOLATION);
     assert_eq!(win_glass.app.prewarm_effects, PrewarmEffects::BACKDROP_BLUR | PrewarmEffects::ISOLATION);
 }
 
@@ -298,7 +288,7 @@ fn first_frame_starts_no_effect_compilation_before_completion() {
     let plain = [rect([0.0, 0.0, 32.0, 16.0], [0.2, 0.4, 0.8, 1.0])];
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &plain, (32, 16));
     assert!(renderer.effect_warm.is_idle(), "first frame prepare must not start effect warming");
-    assert!(!renderer.extra.iter().any(|(f, _)| *f == layers::FORMAT));
+    assert!(!renderer.extra.iter().any(|(f, _)| *f == renderer.layer_format()));
     assert!(renderer.backdrop_blur.is_none());
     assert!(renderer.layers.additive.is_none());
     assert!(renderer.layers.blur.is_none());
@@ -330,15 +320,10 @@ fn worker_builds_only_the_named_effects() {
     renderer.warm_effects(&gpu.device);
     renderer.wait_effect_warm();
     renderer.wait_pinned();
-    let State::Ready(warmed) = &renderer.effect_warm.state else {
-        panic!("the named effect is held aside until first use")
-    };
+    let State::Ready(warmed) = &renderer.effect_warm.state else { panic!("the named effect is held aside until first use") };
     assert_eq!(warmed.reported, PrewarmEffects::BACKDROP_BLUR, "the worker answers for the named effect alone");
     assert!(warmed.backdrop_blur.is_some());
-    assert!(
-        warmed.isolation.is_none() && warmed.plus_lighter.is_none() && warmed.layer_blur.is_none(),
-        "unnamed effects are never compiled ahead"
-    );
+    assert!(warmed.isolation.is_none() && warmed.plus_lighter.is_none() && warmed.layer_blur.is_none(), "unnamed effects are never compiled ahead");
 
     // The first backdrop blur frame takes the warmed pipelines and compiles none.
     #[cfg(feature = "test-gpu-counters")]
@@ -352,11 +337,7 @@ fn worker_builds_only_the_named_effects() {
     #[cfg(feature = "test-gpu-counters")]
     assert_eq!(live_render_pipelines(&gpu.device) - before, 0, "first backdrop blur frame reuses the warmed pipelines");
     let seam = ((36 * 64 + 32) * 4) as usize;
-    assert!(
-        pixels[seam] > 20 && pixels[seam + 2] > 20,
-        "backdrop blur blended across seam: {:?}",
-        &pixels[seam..seam + 4]
-    );
+    assert!(pixels[seam] > 20 && pixels[seam + 2] > 20, "backdrop blur blended across seam: {:?}", &pixels[seam..seam + 4]);
     assert!(renderer.effect_warm.is_consumed(), "the one named effect was harvested");
 
     // An unnamed effect still compiles on the frame that first draws it.
@@ -410,11 +391,7 @@ fn worker_compiles_nothing_while_the_window_draws_and_a_drop_ends_its_rest_at_on
     assert!(resting.effect_warm.is_warming());
     let dropping = crate::time::now();
     drop(resting);
-    assert!(
-        dropping.elapsed() < Duration::from_secs(20),
-        "drop woke the resting worker instead of waiting out its rest: {:?}",
-        dropping.elapsed()
-    );
+    assert!(dropping.elapsed() < Duration::from_secs(20), "drop woke the resting worker instead of waiting out its rest: {:?}", dropping.elapsed());
 }
 
 /// A Windows window that opens on the CPU names its effects when its hand-over to the GPU is
@@ -455,9 +432,7 @@ fn frame_that_meets_the_worker_mid_build_waits_for_it_and_compiles_nothing_twice
     let builds_worker = builds.clone();
     let gate_worker = gate.clone();
     renderer.effect_warm.on_build = Some(Arc::new(move || {
-        if builds_worker.fetch_add(1, Ordering::SeqCst) > 0 {
-            return;
-        }
+        if builds_worker.fetch_add(1, Ordering::SeqCst) > 0 { return; }
         let (lock, cv) = &*gate_worker;
         let mut guard = lock.lock().unwrap();
         guard.0 = true;
@@ -481,11 +456,24 @@ fn frame_that_meets_the_worker_mid_build_waits_for_it_and_compiles_nothing_twice
     #[cfg(feature = "test-gpu-counters")]
     let before = live_render_pipelines(&gpu.device);
 
-    // The worker goes on a moment after the frame began to wait for it.
+    // The worker goes on once the frame has begun to wait for it.
+    let waiting = Arc::new((Mutex::new(false), Condvar::new()));
+    let waiting_frame = waiting.clone();
+    renderer.effect_warm.on_wait = Some(Arc::new(move || {
+        let (lock, cv) = &*waiting_frame;
+        *lock.lock().unwrap() = true;
+        cv.notify_all();
+    }));
     let releaser = {
-        let gate = gate.clone();
+        let (gate, waiting) = (gate.clone(), waiting.clone());
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            {
+                let (lock, cv) = &*waiting;
+                let mut waits = lock.lock().unwrap();
+                while !*waits {
+                    waits = cv.wait(waits).unwrap();
+                }
+            }
             let (lock, cv) = &*gate;
             let mut guard = lock.lock().unwrap();
             guard.1 = true;
@@ -496,14 +484,18 @@ fn frame_that_meets_the_worker_mid_build_waits_for_it_and_compiles_nothing_twice
     // worker's pipeline, takes it, and draws the exact half-opacity pixel.
     let iso = group([4.0, 4.0, 24.0, 8.0], LayerSpec { opacity: 0.5, ..Default::default() }, [1.0; 4]);
     let pixels = render_offscreen(&gpu, &mut renderer, &target, &mut atlas, &iso);
+    // A frame that never waited leaves the releaser waiting: let it go, then say so.
+    let waited = {
+        let (lock, cv) = &*waiting;
+        let mut waits = lock.lock().unwrap();
+        cv.notify_all();
+        std::mem::replace(&mut *waits, true)
+    };
     releaser.join().unwrap();
+    assert!(waited, "the frame waited for the worker mid-build");
     assert!(renderer.breakers.health(breaker::Feature::Isolation).working());
     let mid = ((8 * 32 + 16) * 4) as usize;
-    assert!(
-        (pixels[mid + 3] as i16 - 128).abs() <= 2,
-        "isolated layer pixel taken from the worker: {:?}",
-        &pixels[mid..mid + 4]
-    );
+    assert!((pixels[mid + 3] as i16 - 128).abs() <= 2, "isolated layer pixel taken from the worker: {:?}", &pixels[mid..mid + 4]);
 
     // Isolation was compiled once, by the worker: with the `vs` entry that is the one
     // `Rgba16Float` uber pipeline (its composites are clones), then backdrop blur's own.
@@ -512,20 +504,19 @@ fn frame_that_meets_the_worker_mid_build_waits_for_it_and_compiles_nothing_twice
     #[cfg(feature = "test-gpu-counters")]
     {
         let with_wait = live_render_pipelines(&gpu.device) - before;
-        // The same two effects warmed with no frame in the way compile the same pipelines.
-        let mut plain = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-        plain.set_prewarm_effects(PrewarmEffects::ISOLATION | PrewarmEffects::BACKDROP_BLUR);
-        let _ = render_offscreen(&gpu, &mut plain, &target, &mut atlas, &[rect([0.0, 0.0, 32.0, 16.0], [0.0; 4])]);
-        plain.wait_pinned();
-        let before_plain = live_render_pipelines(&gpu.device);
-        plain.warm_effects(&gpu.device);
-        plain.wait_effect_warm();
-        let _ = render_offscreen(&gpu, &mut plain, &target, &mut atlas, &iso);
-        assert_eq!(
-            with_wait,
-            live_render_pipelines(&gpu.device) - before_plain,
-            "a frame that waits for the worker compiles nothing a second time"
-        );
+        // The same two effects warmed cold on a fresh device compile the same pipelines.
+        if let Some(plain_gpu) = Gpu::test_headless() {
+            let plain_target = Offscreen::new(&plain_gpu.device, 32, 16);
+            let mut plain = Renderer::new(&plain_gpu.device, OFFSCREEN_FORMAT);
+            plain.set_prewarm_effects(PrewarmEffects::ISOLATION | PrewarmEffects::BACKDROP_BLUR);
+            let _ = render_offscreen(&plain_gpu, &mut plain, &plain_target, &mut atlas, &[rect([0.0, 0.0, 32.0, 16.0], [0.0; 4])]);
+            plain.wait_pinned();
+            let before_plain = live_render_pipelines(&plain_gpu.device);
+            plain.warm_effects(&plain_gpu.device);
+            plain.wait_effect_warm();
+            let _ = render_offscreen(&plain_gpu, &mut plain, &plain_target, &mut atlas, &iso);
+            assert_eq!(with_wait, live_render_pipelines(&plain_gpu.device) - before_plain, "a frame that waits for the worker compiles nothing a second time");
+        }
     }
     assert!(renderer.effect_warm.is_ready(), "backdrop blur stays held aside until first use");
 }
@@ -564,23 +555,12 @@ fn first_effect_frames_reuse_warmed_pipelines_without_synchronous_compilation() 
         "first backdrop blur frame must reuse warmed pipelines without compiling"
     );
     assert!(renderer.backdrop_blur.is_some());
-    assert!(
-        !renderer.extra.iter().any(|(f, _)| *f == layers::FORMAT),
-        "glass-only frame must not add Rgba16Float to extra"
-    );
-    assert!(
-        !renderer.backdrops.iter().any(|b| b.format == layers::FORMAT),
-        "glass-only frame must not allocate an Rgba16Float backdrop"
-    );
+    assert!(renderer.extra.is_empty(), "glass-only frame must not add layer format to extra");
     assert_eq!(renderer.backdrops.len(), 1);
     assert_eq!(renderer.backdrops[0].format, OFFSCREEN_FORMAT);
     // Seam at x=32 inside the blurred bottom bar should blend red and blue.
     let seam = ((36 * 64 + 32) * 4) as usize;
-    assert!(
-        pixels[seam] > 20 && pixels[seam + 2] > 20,
-        "backdrop blur blended across seam: {:?}",
-        &pixels[seam..seam + 4]
-    );
+    assert!(pixels[seam] > 20 && pixels[seam + 2] > 20, "backdrop blur blended across seam: {:?}", &pixels[seam..seam + 4]);
 
     // Frame 3: first isolated layer (opacity 0.5). Zero synchronous pipeline compiles.
     #[cfg(feature = "test-gpu-counters")]
@@ -616,11 +596,7 @@ fn first_effect_frames_reuse_warmed_pipelines_without_synchronous_compilation() 
     assert!(renderer.breakers.health(breaker::Feature::LayerBlur).working());
     assert!(renderer.effect_warm.is_consumed(), "all warmed pipelines harvested");
     let glow_outside = ((6 * 64 + 24) * 4) as usize;
-    assert!(
-        pixels[glow_outside + 3] > 0,
-        "layer blur spreads past rect edge: {:?}",
-        &pixels[glow_outside..glow_outside + 4]
-    );
+    assert!(pixels[glow_outside + 3] > 0, "layer blur spreads past rect edge: {:?}", &pixels[glow_outside..glow_outside + 4]);
 }
 
 #[test]
@@ -639,8 +615,7 @@ fn glass_only_effect_backdrop_frame_allocates_zero_rgba16float_backdrops() {
     let mut glass_slot = rect([0.0, 0.0, 16.0, 16.0], [0.0, 0.0, 0.0, 1.0]);
     glass_slot.params = [1.0, KIND_EFFECT, 0.0, 1.0];
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &[glass_slot], (32, 32));
-    assert!(!renderer.extra.iter().any(|(f, _)| *f == layers::FORMAT));
-    assert!(!renderer.backdrops.iter().any(|b| b.format == layers::FORMAT));
+    assert!(renderer.extra.is_empty());
     assert_eq!(renderer.backdrops.len(), 1);
     assert_eq!(renderer.backdrops[0].format, OFFSCREEN_FORMAT);
 }
@@ -655,23 +630,19 @@ fn add_layer_format_and_plus_lighter_clone_when_vertex_entry_is_vs() {
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &[], (32, 16));
     renderer.wait_pinned();
     assert!(renderer.effect_warm.is_idle());
-    // Frame 1 (no warming yet): synchronous isolation should create only 1 pipeline (Rgba16Float
-    // target) and clone both the main-format and Rgba16Float layer composites.
+    // Frame 1 (no warming yet): synchronous isolation on OFFSCREEN_FORMAT shares the main
+    // Rgba8Unorm uber pipeline and clones composites (0 new pipelines).
     let before_iso = live_render_pipelines(&gpu.device);
     let iso = group([4.0, 4.0, 24.0, 8.0], LayerSpec { opacity: 0.5, ..Default::default() }, [1.0; 4]);
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &iso, (32, 16));
     assert_eq!(
         live_render_pipelines(&gpu.device) - before_iso,
-        1,
-        "isolation with vs entry compiles only Rgba16Float uber pipeline and clones composites"
+        0,
+        "isolation with vs entry on OFFSCREEN_FORMAT reuses Rgba8Unorm uber pipeline and clones composites"
     );
     // Synchronous PlusLighter should create only 1 pipeline and clone its composite.
     let before_add = live_render_pipelines(&gpu.device);
-    let add = group(
-        [4.0, 4.0, 24.0, 8.0],
-        LayerSpec { opacity: 0.5, blend: Blend::PlusLighter, ..Default::default() },
-        [1.0; 4],
-    );
+    let add = group([4.0, 4.0, 24.0, 8.0], LayerSpec { opacity: 0.5, blend: Blend::PlusLighter, ..Default::default() }, [1.0; 4]);
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &add, (32, 16));
     assert_eq!(
         live_render_pipelines(&gpu.device) - before_add,
@@ -732,11 +703,7 @@ fn synchronous_fallback_works_while_worker_is_in_flight() {
     renderer.wait_effect_warm();
     renderer.poll_effect_warm();
     let State::Ready(warmed) = &renderer.effect_warm.state else { panic!("remaining unbuilt features stay ready") };
-    assert_eq!(
-        warmed.reported,
-        PrewarmEffects::ALL.without(PrewarmEffects::ISOLATION),
-        "the worker never builds what a frame claimed"
-    );
+    assert_eq!(warmed.reported, PrewarmEffects::ALL.without(PrewarmEffects::ISOLATION), "the worker never builds what a frame claimed");
     assert!(warmed.isolation.is_none());
 }
 
@@ -771,7 +738,7 @@ fn breaker_refusal_on_background_worker_drops_invalid_pipelines() {
         }
         assert!(matches!(renderer.breakers.health(feature), breaker::Health::Broken));
         match feature {
-            breaker::Feature::Isolation => assert!(!renderer.extra.iter().any(|(f, _)| *f == layers::FORMAT)),
+            breaker::Feature::Isolation => assert!(!renderer.extra.iter().any(|(f, _)| *f == renderer.layer_format())),
             breaker::Feature::PlusLighter => assert!(renderer.layers.additive.is_none()),
             breaker::Feature::LayerBlur => assert!(renderer.layers.blur.is_none()),
         }

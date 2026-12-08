@@ -57,38 +57,12 @@ mod bare {
     /// What the process keeps alive until it ends.
     enum Gpu {
         None,
-        D3d11Device {
-            _device: ID3D11Device,
-            _ctx: ID3D11DeviceContext,
-        },
-        D3d11 {
-            device: ID3D11Device,
-            ctx: ID3D11DeviceContext,
-            swap: IDXGISwapChain1,
-            draws: bool,
-        },
-        D3d12Device {
-            _device: ID3D12Device,
-        },
-        D3d12Queue {
-            _device: ID3D12Device,
-            _queue: ID3D12CommandQueue,
-        },
-        D3d12Swap {
-            _device: ID3D12Device,
-            _queue: ID3D12CommandQueue,
-            _swap: IDXGISwapChain3,
-        },
-        D3d12 {
-            device: ID3D12Device,
-            queue: ID3D12CommandQueue,
-            alloc: ID3D12CommandAllocator,
-            list: ID3D12GraphicsCommandList,
-            swap: IDXGISwapChain3,
-            heap: ID3D12DescriptorHeap,
-            fence: ID3D12Fence,
-            value: u64,
-        },
+        D3d11Device { _device: ID3D11Device, _ctx: ID3D11DeviceContext },
+        D3d11 { device: ID3D11Device, ctx: ID3D11DeviceContext, swap: IDXGISwapChain1, draws: bool },
+        D3d12Device { _device: ID3D12Device },
+        D3d12Queue { _device: ID3D12Device, _queue: ID3D12CommandQueue },
+        D3d12Swap { _device: ID3D12Device, _queue: ID3D12CommandQueue, _swap: IDXGISwapChain3 },
+        D3d12 { device: ID3D12Device, queue: ID3D12CommandQueue, alloc: ID3D12CommandAllocator, list: ID3D12GraphicsCommandList, swap: IDXGISwapChain3, heap: ID3D12DescriptorHeap, fence: ID3D12Fence, value: u64 },
     }
 
     thread_local! {
@@ -132,24 +106,13 @@ mod bare {
                         let barrier = |before, after| D3D12_RESOURCE_BARRIER {
                             Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
                             Anonymous: D3D12_RESOURCE_BARRIER_0 {
-                                Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
-                                    pResource: std::mem::transmute_copy(&back),
-                                    Subresource: 0,
-                                    StateBefore: before,
-                                    StateAfter: after,
-                                }),
+                                Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER { pResource: std::mem::transmute_copy(&back), Subresource: 0, StateBefore: before, StateAfter: after }),
                             },
                             ..Default::default()
                         };
-                        list.ResourceBarrier(&[barrier(
-                            D3D12_RESOURCE_STATE_PRESENT,
-                            D3D12_RESOURCE_STATE_RENDER_TARGET,
-                        )]);
+                        list.ResourceBarrier(&[barrier(D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
                         list.ClearRenderTargetView(rtv, &BG, None);
-                        list.ResourceBarrier(&[barrier(
-                            D3D12_RESOURCE_STATE_RENDER_TARGET,
-                            D3D12_RESOURCE_STATE_PRESENT,
-                        )]);
+                        list.ResourceBarrier(&[barrier(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT)]);
                         list.Close().unwrap();
                         queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
                         swap.Present(0, DXGI_PRESENT(0)).ok().ok();
@@ -209,43 +172,16 @@ mod bare {
             SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).ok();
             let instance = GetModuleHandleW(None).unwrap();
             let class = w!("hello-floor-bare");
-            let wc = WNDCLASSW {
-                lpfnWndProc: Some(proc),
-                hInstance: instance.into(),
-                lpszClassName: class,
-                hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
-                hbrBackground: CreateSolidBrush(COLORREF(0x001e1e1e)),
-                ..Default::default()
-            };
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_ARROW).unwrap(), hbrBackground: CreateSolidBrush(COLORREF(0x001e1e1e)), ..Default::default() };
             RegisterClassW(&wc);
             let scale = GetDpiForSystem() as f32 / 96.0;
             let (cw, ch) = ((480.0 * scale) as i32, (320.0 * scale) as i32);
             let style = WS_OVERLAPPEDWINDOW;
             let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
             AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), GetDpiForSystem()).ok();
-            let hwnd = CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                class,
-                w!("Hello floor (bare)"),
-                style,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                r.right - r.left,
-                r.bottom - r.top,
-                None,
-                None,
-                Some(instance.into()),
-                None,
-            )
-            .unwrap();
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), class, w!("Hello floor (bare)"), style, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, None, None, Some(instance.into()), None).unwrap();
             let on = windows::core::BOOL(1);
-            windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-                hwnd,
-                windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&raw const on).cast(),
-                4,
-            )
-            .ok();
+            windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const on).cast(), 4).ok();
             let factory = || -> IDXGIFactory2 { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).unwrap() };
             let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: cw as u32,
@@ -261,30 +197,13 @@ mod bare {
                 let factory = factory();
                 (0..)
                     .map_while(|i| factory.EnumAdapters1(i).ok())
-                    .find(|a| {
-                        want.as_ref().is_none_or(|w| {
-                            a.GetDesc1().is_ok_and(|d| {
-                                String::from_utf16_lossy(&d.Description).to_lowercase().contains(w.as_str())
-                            })
-                        })
-                    })
+                    .find(|a| want.as_ref().is_none_or(|w| a.GetDesc1().is_ok_and(|d| String::from_utf16_lossy(&d.Description).to_lowercase().contains(w.as_str()))))
                     .expect("no adapter with that name")
             };
             match api.as_str() {
                 "d3d11" => {
                     let (mut device, mut ctx) = (None, None);
-                    D3D11CreateDevice(
-                        &adapter(),
-                        D3D_DRIVER_TYPE_UNKNOWN,
-                        HMODULE::default(),
-                        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                        None,
-                        D3D11_SDK_VERSION,
-                        Some(&mut device),
-                        None,
-                        Some(&mut ctx),
-                    )
-                    .unwrap();
+                    D3D11CreateDevice(&adapter(), D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut ctx)).unwrap();
                     let (device, ctx): (ID3D11Device, ID3D11DeviceContext) = (device.unwrap(), ctx.unwrap());
                     if step <= Step::Queue {
                         GPU.set(Gpu::D3d11Device { _device: device, _ctx: ctx });
@@ -300,32 +219,18 @@ mod bare {
                     if step == Step::Device {
                         GPU.set(Gpu::D3d12Device { _device: device });
                     } else {
-                        let queue: ID3D12CommandQueue = device
-                            .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
-                                Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                ..Default::default()
-                            })
-                            .unwrap();
+                        let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default() }).unwrap();
                         if step == Step::Queue {
                             GPU.set(Gpu::D3d12Queue { _device: device, _queue: queue });
                             return show(hwnd);
                         }
-                        let swap: IDXGISwapChain3 =
-                            factory().CreateSwapChainForHwnd(&queue, hwnd, &desc, None, None).unwrap().cast().unwrap();
+                        let swap: IDXGISwapChain3 = factory().CreateSwapChainForHwnd(&queue, hwnd, &desc, None, None).unwrap().cast().unwrap();
                         if step == Step::SwapChain {
                             GPU.set(Gpu::D3d12Swap { _device: device, _queue: queue, _swap: swap });
                         } else {
-                            let heap: ID3D12DescriptorHeap = device
-                                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
-                                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-                                    NumDescriptors: 1,
-                                    ..Default::default()
-                                })
-                                .unwrap();
-                            let alloc: ID3D12CommandAllocator =
-                                device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
-                            let list: ID3D12GraphicsCommandList =
-                                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).unwrap();
+                            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors: 1, ..Default::default() }).unwrap();
+                            let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+                            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).unwrap();
                             list.Close().unwrap();
                             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
                             GPU.set(Gpu::D3d12 { device, queue, alloc, list, swap, heap, fence, value: 0 });

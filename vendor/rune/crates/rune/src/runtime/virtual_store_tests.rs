@@ -47,17 +47,13 @@ fn list(s: &List, _: &mut Cx<List>) -> El {
             let row = el().key(format!("r{i}")).w_full().h(ROW_H).fill(Color::WHITE);
             if i == HELD_ROW {
                 let held = held.clone();
-                row.on_press(move |_: &mut List| {
-                    let _ = &held;
-                })
+                row.on_press(move |_: &mut List| { let _ = &held; })
             } else {
                 row
             }
         }))
     };
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(col().key("scroll").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(stack))
 }
 

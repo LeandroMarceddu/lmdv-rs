@@ -69,13 +69,9 @@ pub const SLIDE_TIME: Knob = Knob::new("Knobs slide", 0.1, 0.8, 0.3).label("Pane
 pub const SLIDE_BOUNCE: Knob = Knob::new("Knobs slide bounce", 0.0, 0.4, 0.0).label("Panel slide bounce");
 /// How the side panel lays its groups out, for comparing: a tree of pages and their parts,
 /// what's on screen first, or a tab per page.
-pub const LAYOUT: Knob = Knob::choice("Knobs layout", &["Tree", "On screen", "Tabs"], 0)
-    .label("Panel layout")
-    .about("How this panel lists its parts: a folding tree, what's on screen first, or a tab per page");
+pub const LAYOUT: Knob = Knob::choice("Knobs layout", &["Tree", "On screen", "Tabs"], 0).label("Panel layout").about("How this panel lists its parts: a folding tree, what's on screen first, or a tab per page");
 /// How long a section takes to fold or open.
-pub const FOLD_TIME: Knob = Knob::new("Knobs fold", 0.05, 0.6, 0.2)
-    .label("Section fold time")
-    .about("How long a section of this panel takes to fold or open");
+pub const FOLD_TIME: Knob = Knob::new("Knobs fold", 0.05, 0.6, 0.2).label("Section fold time").about("How long a section of this panel takes to fold or open");
 /// The side panel's width until its edge is dragged, and the range it can be dragged in.
 pub const SIDE_W: f32 = 340.0;
 pub const SIDE_MIN: f32 = 280.0;
@@ -182,11 +178,7 @@ impl Knob {
     pub fn hint(&self, i: usize) -> &'static str {
         let own = self.hints.get(i).copied().unwrap_or("");
         let label = self.labels.get(i).copied().unwrap_or("");
-        note(self.name)
-            .and_then(|n| n.hints.iter().find(|(l, _)| *l == label))
-            .map(|(_, h)| *h)
-            .filter(|h| !h.is_empty())
-            .unwrap_or(own)
+        note(self.name).and_then(|n| n.hints.iter().find(|(l, _)| *l == label)).map(|(_, h)| *h).filter(|h| !h.is_empty()).unwrap_or(own)
     }
     pub const fn step(mut self, step: f32) -> Self {
         self.step = step;
@@ -194,20 +186,11 @@ impl Knob {
     }
     /// One of `labels`, stored as its index.
     pub const fn choice(name: &'static str, labels: &'static [&'static str], default: usize) -> Self {
-        Self {
-            name,
-            label: "",
-            min: 0.0,
-            max: (labels.len().saturating_sub(1)) as f32,
-            default: default as f32,
-            step: 1.0,
-            labels,
-            about: "",
-            hints: &[],
-        }
+        Self { name, label: "", min: 0.0, max: (labels.len().saturating_sub(1)) as f32, default: default as f32, step: 1.0, labels, about: "", hints: &[] }
     }
     fn clamp(&self, v: f32) -> f32 {
-        if !(self.min < self.max) {
+        // `!(min < max)` was this test: an inverted or NaN pair has no range to clamp into.
+        if self.min.is_nan() || self.max.is_nan() || self.min >= self.max {
             return if !self.min.is_nan() {
                 self.min
             } else if !self.max.is_nan() {
@@ -506,9 +489,7 @@ impl Knobs {
                 let at = self.cursor.min(n - 1) as i32 + if ev.key == Key::Down { 1 } else { -1 };
                 self.cursor = at.rem_euclid(n as i32) as usize;
             }
-            Key::Left | Key::Right if n > 0 => {
-                self.step(&g.knobs[self.cursor.min(n - 1)], ev.key == Key::Right, ev.mods.shift)
-            }
+            Key::Left | Key::Right if n > 0 => self.step(&g.knobs[self.cursor.min(n - 1)], ev.key == Key::Right, ev.mods.shift),
             Key::Tab | Key::Text(_) => {
                 let back = match &ev.key {
                     Key::Tab => ev.mods.shift,
@@ -528,13 +509,7 @@ impl Knobs {
 
     /// One step of `d` up or down (⇧ for 10×; a choice moves one option), undoable.
     pub(crate) fn step(&mut self, d: &Knob, up: bool, big: bool) {
-        let unit = if !d.labels.is_empty() {
-            1.0
-        } else if d.step > 0.0 {
-            d.step
-        } else {
-            (d.max - d.min) / 100.0
-        };
+        let unit = if !d.labels.is_empty() { 1.0 } else if d.step > 0.0 { d.step } else { (d.max - d.min) / 100.0 };
         let unit = if big && d.labels.is_empty() { unit * 10.0 } else { unit };
         let before = self.get(d);
         self.checkpoint();
@@ -546,8 +521,7 @@ impl Knobs {
 
     /// Anything Reset would change in `g`.
     pub fn can_reset(&self, g: &Group) -> bool {
-        g.knobs.iter().any(|k| (self.get(k) - k.default).abs() > 1e-4)
-            || self.active.get(g.name).is_some_and(|a| self.drifted(g, a))
+        g.knobs.iter().any(|k| (self.get(k) - k.default).abs() > 1e-4) || self.active.get(g.name).is_some_and(|a| self.drifted(g, a))
     }
 
     /// Remembers the values for Undo, once per change: call it before a change the panel makes
@@ -626,8 +600,7 @@ impl Knobs {
     pub fn random(&mut self, g: &Group) {
         self.checkpoint();
         if self.seed == 0 {
-            self.seed =
-                rune::time::system_now().duration_since(rune::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
+            self.seed = rune::time::system_now().duration_since(rune::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
         }
         for k in g.knobs {
             // xorshift64
@@ -756,10 +729,7 @@ pub fn key(k: &mut Knobs, ev: &KeyEvent) -> bool {
 /// [`Knobs::panel_key`] as the keys of a playground story's side column, for
 /// `rune::Story::side_keys` beside [`inline`]: ↑ ↓ pick a knob, ← → step it (⇧ for 10×), `[`
 /// and `]` switch groups. It leaves Esc and Tab to the playground, which leaves the column.
-pub fn side_key<S: 'static>(
-    groups: &'static [Group],
-    lens: fn(&mut S) -> &mut Knobs,
-) -> impl Fn(&mut S, &KeyEvent, &mut rune::Tx) -> bool + 'static {
+pub fn side_key<S: 'static>(groups: &'static [Group], lens: fn(&mut S) -> &mut Knobs) -> impl Fn(&mut S, &KeyEvent, &mut rune::Tx) -> bool + 'static {
     move |s, ev, tx| {
         if matches!(ev.key, rune::Key::Escape | rune::Key::Tab) {
             return false;
@@ -785,13 +755,7 @@ pub fn inline<S: 'static>(_: &Knobs, _: &'static [Group], _: Style, _: fn(&mut S
 
 /// Without the `panel` feature the page shows alone.
 #[cfg(not(feature = "panel"))]
-pub fn side<S: 'static>(
-    page: rune::El,
-    _: &Knobs,
-    _: &'static [Group],
-    _: Style,
-    _: fn(&mut S) -> &mut Knobs,
-) -> rune::El {
+pub fn side<S: 'static>(page: rune::El, _: &Knobs, _: &'static [Group], _: Style, _: fn(&mut S) -> &mut Knobs) -> rune::El {
     page
 }
 

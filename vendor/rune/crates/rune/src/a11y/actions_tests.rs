@@ -2,7 +2,7 @@
 
 use accesskit::{Action as Ak, ActionData, ActionRequest, TreeId};
 
-use crate::{Cx, El, Env, Runtime, TextEdit, col, el, text_input};
+use crate::{Cx, El, Env, Runtime, TextEdit, col, el, row, text_input};
 
 struct Slider {
     value: f64,
@@ -329,10 +329,7 @@ fn on_set_value_ignores_unusable_bounds_and_non_finite_targets_without_panicking
         });
         assert!(!direct_node_supports(&rt, Ak::SetValue), "{label}: unusable bounds must not advertise SetValue");
         for target in [5.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(
-                !rt.accessibility_action("slider", Ak::SetValue, Some(ActionData::NumericValue(target))),
-                "{label} target {target}"
-            );
+            assert!(!rt.accessibility_action("slider", Ak::SetValue, Some(ActionData::NumericValue(target))), "{label} target {target}");
         }
         rt.frame(0.0);
         assert!(rt.state.seen.is_empty(), "{label}: on_set_value must not run");
@@ -387,20 +384,15 @@ fn spinbutton_with_on_set_value_handles_both_numeric_and_text_set_value() {
                 .on_step(|s: &mut Spin, d, _| {
                     s.steps.push(d);
                     s.value = (s.value + f64::from(d)).clamp(1.0, 64.0);
-                    s.text = TextEdit::new(&s.value.to_string());
+                    s.text = TextEdit::new(s.value.to_string());
                 })
                 .on_set_value(|s: &mut Spin, v, _| {
                     s.value = v;
-                    s.text = TextEdit::new(&v.to_string());
+                    s.text = TextEdit::new(v.to_string());
                 }),
         )
     }
-    let mut rt = Runtime::new(
-        Spin { text: TextEdit::new("10.5"), value: 10.5, steps: Vec::new() },
-        view,
-        (200.0, 60.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(Spin { text: TextEdit::new("10.5"), value: 10.5, steps: Vec::new() }, view, (200.0, 60.0), Env::new(true, 1.0));
     rt.frame(0.0);
     assert!(rt.accessibility_action("spin", Ak::SetValue, Some(ActionData::NumericValue(14.0))));
     rt.frame(0.0);
@@ -454,12 +446,7 @@ fn delegated_a11y_action_advertises_click_on_composite_items_and_delivers_key() 
     }
 
     // Without on_a11y_action, baseline behaviour is unchanged.
-    let mut plain = Runtime::new(
-        ListState { delegate: false, log: Vec::new(), container_presses: 0 },
-        view,
-        (300.0, 240.0),
-        Env::new(true, 1.0),
-    );
+    let mut plain = Runtime::new(ListState { delegate: false, log: Vec::new(), container_presses: 0 }, view, (300.0, 240.0), Env::new(true, 1.0));
     plain.frame(0.0);
     assert!(!node_by_key(&plain.accessibility_tree(), "o1").supports_action(Ak::Click));
     assert!(!plain.accessibility_action("o1", Ak::Click, None));
@@ -467,12 +454,7 @@ fn delegated_a11y_action_advertises_click_on_composite_items_and_delivers_key() 
     assert!(plain.state.log.is_empty());
 
     // With on_a11y_action, options advertise Click and route to the container with their key.
-    let mut rt = Runtime::new(
-        ListState { delegate: true, log: Vec::new(), container_presses: 0 },
-        view,
-        (300.0, 240.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(ListState { delegate: true, log: Vec::new(), container_presses: 0 }, view, (300.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let tree = rt.accessibility_tree();
     assert!(node_by_key(&tree, "o0").supports_action(Ak::Click));
@@ -523,9 +505,7 @@ fn delegated_a11y_action_covers_all_composite_item_roles_and_other_actions() {
             })
             .children(ROLES.iter().map(|&(k, r)| {
                 let mut item = el().key(k).role(r).label(k).h(20.0).w_full();
-                if r == "treeitem" {
-                    item = item.expanded(false);
-                }
+                if r == "treeitem" { item = item.expanded(false); }
                 item
             }))
     }
@@ -541,7 +521,11 @@ fn delegated_a11y_action_covers_all_composite_item_roles_and_other_actions() {
     rt.frame(0.016);
     assert_eq!(
         rt.state,
-        vec![("tree".to_owned(), Ak::Expand), ("row".to_owned(), Ak::ShowContextMenu), ("opt".to_owned(), Ak::Focus),]
+        vec![
+            ("tree".to_owned(), Ak::Expand),
+            ("row".to_owned(), Ak::ShowContextMenu),
+            ("opt".to_owned(), Ak::Focus),
+        ]
     );
 }
 
@@ -638,7 +622,9 @@ fn delegated_a11y_action_blocks_disabled_inert_and_modal_occluded_targets() {
             })
             .child(el().key("ok").role("option").label("Enabled").h(20.0).w_full())
             .child(el().key("off").role("option").label("Disabled").disabled(true).h(20.0).w_full())
-            .child(col().inert().child(el().key("in").role("option").label("Inert").h(20.0).w_full()));
+            .child(
+                col().inert().child(el().key("in").role("option").label("Inert").h(20.0).w_full()),
+            );
         if s.modal_open {
             list = list.child(
                 col()
@@ -652,12 +638,7 @@ fn delegated_a11y_action_blocks_disabled_inert_and_modal_occluded_targets() {
         col().w_full().h_full().child(list)
     }
 
-    let mut rt = Runtime::new(
-        Guard { container_disabled: false, modal_open: false, log: Vec::new() },
-        view,
-        (260.0, 180.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(Guard { container_disabled: false, modal_open: false, log: Vec::new() }, view, (260.0, 180.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let tree = rt.accessibility_tree();
     assert!(node_by_key(&tree, "ok").supports_action(Ak::Click));
@@ -677,10 +658,7 @@ fn delegated_a11y_action_blocks_disabled_inert_and_modal_occluded_targets() {
     assert!(rt.state.log.is_empty());
 
     // Open modal inside the container does not cross the modal boundary to the occluded ancestor.
-    rt.update(|s, _| {
-        s.container_disabled = false;
-        s.modal_open = true;
-    });
+    rt.update(|s, _| { s.container_disabled = false; s.modal_open = true; });
     rt.frame(0.064);
     let tree = rt.accessibility_tree();
     assert!(!node_by_key(&tree, "modal-opt").supports_action(Ak::Click));
@@ -728,8 +706,9 @@ fn delegated_a11y_action_unkeyed_target_uses_path_and_toggling_updates_link() {
 
     // Unkeyed option delivers its non-empty path.
     let tree = rt.accessibility_tree();
-    let (unkeyed_id, unkeyed_node) =
-        tree.nodes.iter().find(|(_, n)| n.label() == Some("Unkeyed")).expect("unkeyed option");
+    let (unkeyed_id, unkeyed_node) = tree.nodes.iter()
+        .find(|(_, n)| n.label() == Some("Unkeyed"))
+        .expect("unkeyed option");
     assert!(unkeyed_node.supports_action(Ak::Click));
     assert!(rt.a11y_action(&ActionRequest {
         action: Ak::Click,
@@ -803,4 +782,94 @@ fn delegated_a11y_action_mirrors_and_dispatches_on_web() {
     assert!(!rt.web_a11y_action(&json!({"kind": "a11y_press", "path": disabled_path})));
     rt.frame(0.016);
     assert_eq!(rt.state.log, vec![("o1".to_owned(), Ak::Click), ("t1".to_owned(), Ak::Click)]);
+}
+
+#[test]
+fn indexed_a11y_actions_resolve_click_caret_browse_and_scroll_without_touching_exiting_nodes() {
+    struct A11yIdx {
+        clicks: usize,
+        epoch: u32,
+    }
+    fn view(s: &A11yIdx, _: &mut Cx<A11yIdx>) -> El {
+        col()
+            .size(240.0, 160.0)
+            .child(
+                el().key("btn")
+                    .size(80.0, 28.0)
+                    .label("Go")
+                    .on_press(|s: &mut A11yIdx| s.clicks += 1),
+            )
+            .child(
+                col()
+                    .key(format!("sc-{}", s.epoch))
+                    .size(200.0, 60.0)
+                    .scroll(crate::ScrollSpec { stick_bottom: false })
+                    .transition(crate::Transition::opacity())
+                    .child(el().key("tall").size(200.0, 300.0).min_h(300.0)),
+            )
+    }
+
+    let mut rt = Runtime::new(A11yIdx { clicks: 0, epoch: 0 }, view, (240.0, 160.0), Env::default());
+    rt.frame(0.0);
+
+    assert!(rt.accessibility_action("btn", Ak::Click, None));
+    assert!(rt.accessibility_action(
+        "sc-0",
+        Ak::ScrollDown,
+        Some(ActionData::ScrollUnit(accesskit::ScrollUnit::Item)),
+    ));
+    rt.frame(0.016);
+    assert_eq!(rt.state.clicks, 1);
+    let tall_el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tall")).unwrap();
+    assert!(tall_el.scrolled[1] > 0.0, "tall scrolled={:?}", tall_el.scrolled);
+
+    // Unmount `sc-0` into an exiting fade and verify `a11y_action` rejects the exiting node id.
+    let sc0_node = rt
+        .accessibility_tree()
+        .nodes
+        .iter()
+        .find(|(_, n)| n.author_id() == Some("sc-0"))
+        .map(|(id, _)| *id)
+        .unwrap();
+    rt.update(|s, _| s.epoch = 1);
+    rt.frame(0.016);
+    assert!(!rt.core_mut().a11y_action(&accesskit::ActionRequest {
+        action: Ak::ScrollDown,
+        target_tree: accesskit::TreeId::ROOT,
+        target_node: sc0_node,
+        data: None,
+    }));
+}
+
+#[test]
+fn scroll_actions_match_the_axes_a_viewport_can_actually_scroll() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col()
+            .size(240.0, 120.0)
+            .child(row().key("strip").size(200.0, 40.0).scroll_x().child(el().w(600.0).h(40.0)))
+            .child(el().key("fixed").role("group").label("Fixed").size(200.0, 40.0))
+    }
+    let mut rt = Runtime::new((), view, (240.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    // The scroll step lands the viewport limits after the first layout.
+    rt.frame(0.5 / 60.0);
+    let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("strip")).expect("strip").id;
+    assert!(rt.scroll.scrolls[&id].x.max > 0.0, "fixture must overflow horizontally");
+    assert_eq!(rt.scroll.scrolls[&id].max, 0.0, "fixture must not overflow vertically");
+
+    let item = || Some(ActionData::ScrollUnit(accesskit::ScrollUnit::Item));
+    // Nothing to reveal vertically: the strip takes neither vertical action.
+    assert!(!rt.accessibility_action("strip", Ak::ScrollDown, item()));
+    assert!(!rt.accessibility_action("strip", Ak::ScrollUp, item()));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.scroll.scrolls[&id].offset, 0.0);
+
+    // A viewport with no scroll at all takes neither axis.
+    assert!(!rt.accessibility_action("fixed", Ak::ScrollDown, item()));
+    assert!(!rt.accessibility_action("fixed", Ak::ScrollRight, item()));
+
+    // The overflowing horizontal axis still scrolls.
+    assert!(rt.accessibility_action("strip", Ak::ScrollRight, item()));
+    rt.frame(2.0 / 60.0);
+    assert!(rt.scroll.scrolls[&id].x.offset > 0.0, "ScrollRight reveals the right of the strip");
 }

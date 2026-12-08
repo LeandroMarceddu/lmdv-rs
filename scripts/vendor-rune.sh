@@ -61,7 +61,11 @@ rsync -a --exclude=.git --exclude=target --exclude=demo --exclude='*.mp4' --excl
 # numbered patches apply to a deterministic baseline. This is a managed
 # divergence from upstream formatting, not a functional change.
 cp "$ROOT/rustfmt.toml" "$DEST/rustfmt.toml"
-cargo fmt --manifest-path "$DEST/Cargo.toml" --all
+
+# Only rune-kit carries local patches, so only it needs the deterministic
+# rustfmt baseline. Formatting the whole workspace makes rustfmt resolve
+# Rune's test-only Win32 module aliases on non-Windows hosts and fail.
+cargo fmt --manifest-path "$DEST/Cargo.toml" -p rune-kit
 
 ACTUAL="$(git -C "$SRC" rev-parse HEAD)"
 cat >"$DEST/UPSTREAM.md" <<EOF

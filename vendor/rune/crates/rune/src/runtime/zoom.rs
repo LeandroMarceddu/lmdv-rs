@@ -70,9 +70,7 @@ impl window_requests::HostState {
     #[inline]
     pub(super) fn set_zoom(&mut self, k: f32) -> Option<((f32, f32), f32)> {
         let k = clamp(k);
-        if k == self.zoom.k {
-            return None;
-        }
+        if k == self.zoom.k { return None; }
         self.zoom.k = k;
         Some(self.zoom.view())
     }

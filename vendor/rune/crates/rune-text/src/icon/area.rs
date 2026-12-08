@@ -25,7 +25,7 @@
 //! to the path renderers rather than the circle op. SVG path arcs keep their conic weights.
 
 use super::convex::{El, V};
-use swash::zeno::{Cap, Fill, Join, Point, Transform};
+use zeno::{Cap, Fill, Join, Point, Transform};
 
 /// An icon element as Chromium hands it to Skia: a path, or a shape Blink draws as itself.
 pub(super) enum Shape<'a> {
@@ -116,9 +116,8 @@ pub(super) fn op(shape: &Shape<'_>, ctm: Transform, pen: Option<&Pen>) -> Op {
             match (pen, path) {
                 // `AALinearizingConvexPathRenderer` takes these, a device pixel wide to twenty.
                 (Some(p), _) if linearizes(p, scale, ctm) && super::convex::closed_convex(path) => Op::ConvexStroke,
-                (Some(p), [El::Move(a), El::Line(b)]) => {
-                    line(at(ctm, *a), at(ctm, *b), p.cap, hw, upright).unwrap_or_else(|| thin(pen, scale))
-                }
+                (Some(p), [El::Move(a), El::Line(b)]) => line(at(ctm, *a), at(ctm, *b), p.cap, hw, upright)
+                    .unwrap_or_else(|| thin(pen, scale)),
                 _ => thin(pen, scale),
             }
         }
@@ -171,16 +170,8 @@ fn thin(pen: Option<&Pen>, scale: f32) -> Op {
 /// A round rect filled (no `hw`) or stroked `2 hw` wide.
 fn ring(shape: Round, hw: Option<f32>) -> Op {
     let Some(hw) = hw else { return Op::Round { outer: shape, inner: None } };
-    let outer = Round {
-        lo: Point::new(shape.lo.x - hw, shape.lo.y - hw),
-        hi: Point::new(shape.hi.x + hw, shape.hi.y + hw),
-        r: shape.r + hw,
-    };
-    let inner = Round {
-        lo: Point::new(shape.lo.x + hw, shape.lo.y + hw),
-        hi: Point::new(shape.hi.x - hw, shape.hi.y - hw),
-        r: (shape.r - hw).max(0.0),
-    };
+    let outer = Round { lo: Point::new(shape.lo.x - hw, shape.lo.y - hw), hi: Point::new(shape.hi.x + hw, shape.hi.y + hw), r: shape.r + hw };
+    let inner = Round { lo: Point::new(shape.lo.x + hw, shape.lo.y + hw), hi: Point::new(shape.hi.x - hw, shape.hi.y - hw), r: (shape.r - hw).max(0.0) };
     let hollow = inner.hi.x > inner.lo.x && inner.hi.y > inner.lo.y;
     Op::Round { outer, inner: hollow.then_some(inner) }
 }
@@ -194,13 +185,7 @@ fn line(a: Point, b: Point, cap: Cap, hw: f32, upright: bool) -> Option<Op> {
     let (ext, thin) = (if cap == Cap::Butt { 0.0 } else { hw }, hw * 2.0 < 1.0 - 1.0 / 256.0);
     let (lo, hi) = (Point::new(a.x.min(b.x), a.y.min(b.y)), Point::new(a.x.max(b.x), a.y.max(b.y)));
     if upright && (a.x == b.x || a.y == b.y) {
-        let (ox, oy) = if a.y == b.y && a.x != b.x {
-            (ext, hw)
-        } else if a.x == b.x && a.y != b.y {
-            (hw, ext)
-        } else {
-            (ext, ext)
-        };
+        let (ox, oy) = if a.y == b.y && a.x != b.x { (ext, hw) } else if a.x == b.x && a.y != b.y { (hw, ext) } else { (ext, ext) };
         let (lo, hi) = (Point::new(lo.x - ox, lo.y - oy), Point::new(hi.x + ox, hi.y + oy));
         return match cap {
             _ if hi.x <= lo.x || hi.y <= lo.y => None,
@@ -216,12 +201,7 @@ fn line(a: Point, b: Point, cap: Cap, hw: f32, upright: bool) -> Option<Op> {
     let (ux, uy) = ((b.x - a.x) / len, (b.y - a.y) / len);
     let (a, b) = (Point::new(a.x - ux * ext, a.y - uy * ext), Point::new(b.x + ux * ext, b.y + uy * ext));
     let (nx, ny) = (-uy * hw, ux * hw);
-    Some(Op::Quad([
-        Point::new(a.x + nx, a.y + ny),
-        Point::new(b.x + nx, b.y + ny),
-        Point::new(b.x - nx, b.y - ny),
-        Point::new(a.x - nx, a.y - ny),
-    ]))
+    Some(Op::Quad([Point::new(a.x + nx, a.y + ny), Point::new(b.x + nx, b.y + ny), Point::new(b.x - nx, b.y - ny), Point::new(a.x - nx, a.y - ny)]))
 }
 
 impl Op {
@@ -232,9 +212,7 @@ impl Op {
             for x in 0..n {
                 let q = Point::new(x as f32 + 0.5, y as f32 + 0.5);
                 let c = match self {
-                    Op::Rect { outer, inner } => {
-                        ramp(inside_rect(outer, q)) - inner.as_ref().map_or(0.0, |r| ramp(inside_rect(r, q)))
-                    }
+                    Op::Rect { outer, inner } => ramp(inside_rect(outer, q)) - inner.as_ref().map_or(0.0, |r| ramp(inside_rect(r, q))),
                     Op::StrokeRect { outside, inside, hw } => {
                         // The four nested rects: the outer ramp from `outset` beyond the stroke to
                         // `inset` in, the inner one likewise, each a pixel across.
@@ -309,15 +287,7 @@ fn inside_quad(quad: &[Point; 4], q: Point) -> f32 {
 /// Covers `out` (`px` × `px`, cleared first) with `shape` under `ctm` as Skia's analytic scan
 /// converter does (`super::aaa`): stroked first, if `pen`, as Skia strokes (in user space, its
 /// curves approximated for the device scale, then mapped to device pixels).
-pub(super) fn render_aaa(
-    shape: &Shape<'_>,
-    pen: Option<&Pen>,
-    fill: Fill,
-    ctm: Transform,
-    origin: Point,
-    px: u32,
-    out: &mut [u8],
-) {
+pub(super) fn render_aaa(shape: &Shape<'_>, pen: Option<&Pen>, fill: Fill, ctm: Transform, origin: Point, px: u32, out: &mut [u8]) {
     out.iter_mut().for_each(|b| *b = 0);
     if !super::ctm_is_safe(ctm) {
         return;
@@ -384,12 +354,11 @@ pub(super) fn render_aaa(
     let (fx, fy) = (ctm.x - ctm.x.floor(), ctm.y - ctm.y.floor());
     let frac = tiny_skia_path::Transform::from_row(ctm.xx, ctm.xy, ctm.yx, ctm.yy, fx, fy);
     let b = outline.bounds();
-    let corners =
-        [(b.left(), b.top()), (b.right(), b.top()), (b.left(), b.bottom()), (b.right(), b.bottom())].map(|(x, y)| {
-            let mut p = [tiny_skia_path::Point::from_xy(x, y)];
-            frac.map_points(&mut p);
-            p[0]
-        });
+    let corners = [(b.left(), b.top()), (b.right(), b.top()), (b.left(), b.bottom()), (b.right(), b.bottom())].map(|(x, y)| {
+        let mut p = [tiny_skia_path::Point::from_xy(x, y)];
+        frac.map_points(&mut p);
+        p[0]
+    });
     let (l, t) = corners.iter().fold((f32::MAX, f32::MAX), |(l, t), p| (l.min(p.x), t.min(p.y)));
     let (r, btm) = corners.iter().fold((f32::MIN, f32::MIN), |(r, b), p| (r.max(p.x), b.max(p.y)));
     if !(l.is_finite() && t.is_finite() && r.is_finite() && btm.is_finite()) {
@@ -465,12 +434,7 @@ fn skia_path(shape: &Shape<'_>, tolerance: f32, keep_conics: bool) -> Option<tin
                 }
             }
         }
-        Shape::Oval { center, radii } => b.push_oval(tiny_skia_path::Rect::from_ltrb(
-            center.x - radii.x,
-            center.y - radii.y,
-            center.x + radii.x,
-            center.y + radii.y,
-        )?),
+        Shape::Oval { center, radii } => b.push_oval(tiny_skia_path::Rect::from_ltrb(center.x - radii.x, center.y - radii.y, center.x + radii.x, center.y + radii.y)?),
         Shape::Rounded { lo, hi, r } => push_round_rect(&mut b, *lo, *hi, *r),
     }
     b.finish()

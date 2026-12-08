@@ -19,15 +19,17 @@ fn the_thumb_is_as_long_as_the_share_shown_and_travels_the_track() {
 
 pub(super) fn view(rows: &usize, _: &mut rune::Cx<usize>) -> El {
     let k = Kit::neutral(true);
-    col().size(200.0, 100.0).child(
-        col()
-            .key("scroll")
-            .w_full()
-            .h(100.0)
-            .scroll(rune::ScrollSpec { stick_bottom: false })
-            .child(col().children((0..*rows).map(|i| el().key(format!("row{i}")).w_full().h(20.0))))
-            .scroll_bar(&k),
-    )
+    col()
+        .size(200.0, 100.0)
+        .child(
+            col()
+                .key("scroll")
+                .w_full()
+                .h(100.0)
+                .scroll(rune::ScrollSpec { stick_bottom: false })
+                .child(col().children((0..*rows).map(|i| el().key(format!("row{i}")).w_full().h(20.0))))
+                .scroll_bar(&k),
+        )
 }
 
 pub(super) fn info<S>(rt: &rune::Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -57,11 +59,12 @@ fn a_wrapped_viewport_lays_out_as_the_bare_one_in_a_grow_column_without_min_h() 
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(col().children((0..2000).map(|i| el().key(format!("row{i}")).w_full().h(20.0))));
         col().size(200.0, 100.0).child(
-            col().key("pane").w_full().grow(1.0).child(el().key("header").w_full().h(20.0)).child(if *wrapped {
-                viewport.scroll_bar(&k)
-            } else {
-                viewport
-            }),
+            col()
+                .key("pane")
+                .w_full()
+                .grow(1.0)
+                .child(el().key("header").w_full().h(20.0))
+                .child(if *wrapped { viewport.scroll_bar(&k) } else { viewport }),
         )
     }
     let rects = |wrapped: bool| {
@@ -127,23 +130,28 @@ fn a_wheel_over_the_bar_scrolls_the_viewport_it_follows() {
 }
 
 #[test]
-fn a_track_press_pages_toward_itself_while_held_and_option_jumps() {
-    let alt = |rt: &mut rune::Runtime<usize>, down: bool| {
-        rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods { alt: down, ..Default::default() }))
+fn a_track_press_pages_toward_itself_while_held_and_jump_modifier_jumps() {
+    let jump_mod = |rt: &mut rune::Runtime<usize>, down: bool| {
+        let mods = if cfg!(target_os = "windows") {
+            rune::Mods { shift: down, ..Default::default() }
+        } else {
+            rune::Mods { alt: down, ..Default::default() }
+        };
+        rt.physical_input(rune::PhysicalInput::Modifiers(mods))
     };
-    let press = |jumps: bool, option: bool, hold: usize| {
+    let press = |jumps: bool, modifier: bool, hold: usize| {
         let mut rt = rune::Runtime::new(20usize, hover_view, (200.0, 100.0), rune::Env::new(true, 1.0));
         rt.set_system_scroll_bars(ScrollBars::Always);
         rt.set_system_scroller_jumps(jumps);
         rt.check_live_only(false);
         frames(&mut rt, 2);
         let (runs, generation) = (HOVER_RUNS.get(), rune::commit_generation());
-        alt(&mut rt, option);
+        jump_mod(&mut rt, modifier);
         rt.pointer_move(195.0, 95.0);
         rt.pointer_down(195.0, 95.0);
         frames(&mut rt, hold);
         rt.pointer_up(195.0, 95.0);
-        alt(&mut rt, false);
+        jump_mod(&mut rt, false);
         frames(&mut rt, 30);
         assert_eq!((HOVER_RUNS.get(), rune::commit_generation()), (runs, generation), "paging never runs the view");
         assert!(rt.live_only_warnings().is_empty(), "{:#?}", rt.live_only_warnings());
@@ -152,9 +160,9 @@ fn a_track_press_pages_toward_itself_while_held_and_option_jumps() {
     assert_eq!(press(false, false, 1), -90.0, "a click below the thumb pages down once, 90% of the viewport");
     assert_eq!(press(false, false, 12), -90.0, "and waits before paging again");
     assert_eq!(press(false, false, 60), -300.0, "held, it pages on to the end");
-    assert_eq!(press(false, true, 1), -300.0, "Option-click jumps to the spot");
+    assert_eq!(press(false, true, 1), -300.0, "jump-modifier click jumps to the spot");
     assert_eq!(press(true, false, 1), -300.0, "as a click does when set to jump");
-    assert_eq!(press(true, true, 1), -90.0, "where Option-click pages");
+    assert_eq!(press(true, true, 1), -90.0, "where jump-modifier click pages");
 
     // Held above the thumb, paging stops once the thumb reaches the pointer.
     let mut rt = rune::Runtime::new(40usize, view, (200.0, 100.0), rune::Env::new(true, 1.0));
@@ -169,6 +177,52 @@ fn a_track_press_pages_toward_itself_while_held_and_option_jumps() {
     let thumb = rect(&rt, "thumb");
     assert!(thumb[1] <= 40.0 && 40.0 <= thumb[1] + thumb[3], "the thumb stops under the pointer: {thumb:?}");
     rt.pointer_up(195.0, 40.0);
+}
+
+#[test]
+fn a_horizontal_kit_track_press_pages_and_jumps_with_the_platform_modifier() {
+    fn h_view(_: &(), _: &mut rune::Cx<()>) -> El {
+        let k = Kit::neutral(true);
+        col().size(200.0, 100.0).child(
+            rune::row()
+                .key("hscroll")
+                .w_full()
+                .h(100.0)
+                .scroll_x()
+                .child(el().key("wide").w(800.0).h(100.0))
+                .scroll_bar_styled(ScrollBarStyle::from_kit(&k).horizontal()),
+        )
+    }
+    let jump_mod = |rt: &mut rune::Runtime<()>, down: bool| {
+        let mods = if cfg!(target_os = "windows") {
+            rune::Mods { shift: down, ..Default::default() }
+        } else {
+            rune::Mods { alt: down, ..Default::default() }
+        };
+        rt.physical_input(rune::PhysicalInput::Modifiers(mods))
+    };
+    let press = |jumps: bool, modifier: bool, hold: usize| {
+        let mut rt = rune::Runtime::new((), h_view, (200.0, 100.0), rune::Env::new(true, 1.0));
+        rt.set_system_scroll_bars(ScrollBars::Always);
+        rt.set_system_scroller_jumps(jumps);
+        rt.check_live_only(false);
+        frames(&mut rt, 2);
+        jump_mod(&mut rt, modifier);
+        rt.pointer_move(190.0, 94.0);
+        rt.pointer_down(190.0, 94.0);
+        frames(&mut rt, hold);
+        rt.pointer_up(190.0, 94.0);
+        jump_mod(&mut rt, false);
+        frames(&mut rt, 10);
+        assert!(rt.live_only_warnings().is_empty(), "{:#?}", rt.live_only_warnings());
+        rect(&rt, "wide")[0]
+    };
+    assert_eq!(press(false, false, 1), -180.0, "a plain horizontal track click pages by 90% of viewport width");
+    assert_eq!(press(false, false, 12), -180.0, "and waits before paging again");
+    assert_eq!(press(false, false, 60), -600.0, "held, it pages on to the horizontal end");
+    assert_eq!(press(false, true, 1), -600.0, "jump-modifier click jumps straight to the spot");
+    assert_eq!(press(true, false, 1), -600.0, "as a plain click does when set to jump");
+    assert_eq!(press(true, true, 1), -180.0, "where jump-modifier click pages");
 }
 
 #[test]
@@ -254,9 +308,14 @@ fn hidden_overlay_bar_passes_presses_through_to_right_edge_content() {
             .w(200.0)
             .h(100.0)
             .scroll(rune::ScrollSpec { stick_bottom: false })
-            .child(col().children(
-                (0..10).map(|i| el().key(format!("row{i}")).w_full().h(24.0).on_press(|c: &mut usize| *c += 1)),
-            ))
+            .child(
+                col().children((0..10).map(|i| {
+                    el().key(format!("row{i}"))
+                        .w_full()
+                        .h(24.0)
+                        .on_press(|c: &mut usize| *c += 1)
+                })),
+            )
             .scroll_bar(&k)
     }
     let mut rt = rune::Runtime::new(0usize, pressable, (200.0, 100.0), rune::Env::new(true, 1.0));
@@ -312,7 +371,10 @@ fn two_panes_with_the_same_viewport_key_have_independent_scroll_bars_and_drag_ta
     };
     let scrolled_in = |rt: &rune::Runtime<()>, prefix: &str| {
         let es = rt.elements();
-        let vp = es.iter().position(|e| e.key.as_deref() == Some("viewport") && e.path.starts_with(prefix)).unwrap();
+        let vp = es
+            .iter()
+            .position(|e| e.key.as_deref() == Some("viewport") && e.path.starts_with(prefix))
+            .unwrap();
         es.iter().find(|c| c.parent == Some(vp)).unwrap().scrolled[1]
     };
 
@@ -418,7 +480,10 @@ fn two_panes_with_the_same_key_and_scroll_bar_hover_reveal_only_their_own_bar() 
 fn escaped_viewport_keys_and_moved_memo_scroll_bars_target_their_own_viewport() {
     fn scrolled_in<S>(rt: &rune::Runtime<S>, prefix: &str, key: &str) -> f32 {
         let es = rt.elements();
-        let vp = es.iter().position(|e| e.key.as_deref() == Some(key) && e.path.starts_with(prefix)).unwrap();
+        let vp = es
+            .iter()
+            .position(|e| e.key.as_deref() == Some(key) && e.path.starts_with(prefix))
+            .unwrap();
         es.iter().find(|c| c.parent == Some(vp)).unwrap().scrolled[1]
     }
     fn thumb_in<S>(rt: &rune::Runtime<S>, prefix: &str) -> [f32; 4] {
@@ -532,7 +597,9 @@ fn track_inset_adjusts_thumb_travel_endpoints_without_changing_thumb_width() {
     assert_eq!(rect(&rt, "thumb")[3], 0.0);
 
     // Preserves webkit_parts strip width and thumb border while overriding only track inset.
-    let parts = ScrollBarStyle::native(Color::WHITE, Color::WHITE).webkit_parts(10.0, 2.0, 4.0).track_inset(8.0);
+    let parts = ScrollBarStyle::native(Color::WHITE, Color::WHITE)
+        .webkit_parts(10.0, 2.0, 4.0)
+        .track_inset(8.0);
     assert_eq!(parts.strip(), 10.0);
     assert_eq!((parts.width, parts.hover_width, parts.track.border, parts.track.inset), (6.0, 6.0, 2.0, 8.0));
 }

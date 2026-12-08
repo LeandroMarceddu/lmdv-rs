@@ -60,17 +60,13 @@ impl std::fmt::Debug for ImageMenu {
         let mut s = f.debug_struct("ImageMenu");
         s.field("image", &self.image);
         match &self.save {
-            Some(SaveSource::Bytes(b)) => {
-                s.field("save_bytes", &b.len());
-            }
-            Some(SaveSource::Path(p)) => {
-                s.field("save_path", p);
-            }
-            None => {
-                s.field("save", &None::<()>);
-            }
+            Some(SaveSource::Bytes(b)) => { s.field("save_bytes", &b.len()); }
+            Some(SaveSource::Path(p)) => { s.field("save_path", p); }
+            None => { s.field("save", &None::<()>); }
         }
-        s.field("file_name", &self.file_name).field("address", &self.address).finish()
+        s.field("file_name", &self.file_name)
+            .field("address", &self.address)
+            .finish()
     }
 }
 
@@ -94,7 +90,12 @@ impl ImageMenu {
     /// [`Self::save_bytes`] or [`Self::save_path`] to offer **Save Image As…** on native targets,
     /// and [`Self::address`] to offer **Copy Image Address**.
     pub fn new(image: &crate::Image) -> Self {
-        Self { image: image.clone(), save: None, file_name: None, address: None }
+        Self {
+            image: image.clone(),
+            save: None,
+            file_name: None,
+            address: None,
+        }
     }
 
     /// Original encoded bytes written verbatim on a background thread when the user picks
@@ -180,7 +181,9 @@ impl crate::El {
 }
 
 #[cfg(any(not(target_arch = "wasm32"), test))]
-const KNOWN_IMAGE_EXTS: [&str; 11] = ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg", "svgz", "bmp", "ico", "icns"];
+const KNOWN_IMAGE_EXTS: [&str; 12] = [
+    "png", "jpg", "jpeg", "webp", "gif", "avif", "jxl", "svg", "svgz", "bmp", "ico", "icns",
+];
 
 /// Sanitizes a single filename component: drops directory prefixes, strips path separators,
 /// control characters and `..`, and trims spaces/dots.
@@ -225,6 +228,11 @@ pub(crate) fn infer_image_ext(bytes: &[u8]) -> &'static str {
         if head.windows(4).any(|w| w == b"avif" || w == b"avis") {
             return "avif";
         }
+    }
+    if bytes.starts_with(&[0xFF, 0x0A])
+        || bytes.starts_with(&[0x00, 0x00, 0x00, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A])
+    {
+        return "jxl";
     }
     if bytes.len() >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B {
         return "svgz";
@@ -286,8 +294,10 @@ pub(crate) fn suggested_file_name(
         return (name, ext);
     }
     if let Some(name) = path_name {
-        let ext =
-            known_ext_of(&name).or_else(|| url_name.as_deref().and_then(known_ext_of)).or(magic_ext).unwrap_or("png");
+        let ext = known_ext_of(&name)
+            .or_else(|| url_name.as_deref().and_then(known_ext_of))
+            .or(magic_ext)
+            .unwrap_or("png");
         return (name, ext);
     }
     if let Some(name) = url_name {
@@ -306,6 +316,7 @@ pub(crate) fn save_filter(ext: &'static str) -> (&'static str, &'static [&'stati
         "webp" => ("WebP Image", &["webp"]),
         "gif" => ("GIF Image", &["gif"]),
         "avif" => ("AVIF Image", &["avif"]),
+        "jxl" => ("JPEG XL Image", &["jxl"]),
         "svg" => ("SVG Image", &["svg"]),
         "svgz" => ("Compressed SVG Image", &["svgz"]),
         "bmp" => ("BMP Image", &["bmp"]),
@@ -421,9 +432,7 @@ impl RuntimeCore {
             .take_while(|&j| self.allowed(j) && !self.subtree_exiting(j))
             .find_map(|j| {
                 let n = &self.tree.nodes[j];
-                if self.node_disabled(j) {
-                    return None;
-                }
+                if self.node_disabled(j) { return None; }
                 let raw = n.a11y.more.as_deref()?.href.as_deref()?;
                 let url = crate::open_url::check(raw).ok()?;
                 Some((url, n.handlers.on_press.clone()))
@@ -433,22 +442,23 @@ impl RuntimeCore {
     /// Opens the opt-in image context menu for node `path` at `(x, y)`, composing with any
     /// enclosing link (in browser order: link items, separator, image items) and selectable text.
     /// Returns `false` when node `path` has an explicit `on_secondary_press` or no `image_menu`.
-    pub(in crate::runtime) fn open_image_menu_at(&mut self, app: &dyn ViewDriver, path: &str, x: f32, y: f32) -> bool {
+    pub(in crate::runtime) fn open_image_menu_at(
+        &mut self,
+        app: &dyn ViewDriver,
+        path: &str,
+        x: f32,
+        y: f32,
+    ) -> bool {
         let Some(i) = self.live(path) else { return false };
-        if self.node_disabled(i) {
-            return false;
-        }
+        if self.node_disabled(i) { return false; }
         let n = &self.tree.nodes[i];
-        if n.handlers.on_secondary_press.is_some() {
-            return false;
-        }
+        if n.handlers.on_secondary_press.is_some() { return false; }
         let Some(img_menu) = n.vis.cold.get().and_then(|c| c.image_menu.clone()) else {
             return false;
         };
         let link = self.enclosing_href_link(i);
         let selectable = self.is_selectable(i);
-        let text = selectable.then(|| self.copy_text(app)).flatten();
-        let html = text.as_ref().and_then(|_| self.copy_html());
+        let (text, html) = selectable.then(|| self.copy_content(app)).flatten().map_or((None, None), |(t, h)| (Some(t), h));
         let can_save = !cfg!(target_arch = "wasm32");
         let img_target = img_menu.target(can_save);
         let Some(menu) = build_context_menu(ContextMenuTarget {
@@ -457,14 +467,16 @@ impl RuntimeCore {
             image: Some(img_target),
             selectable,
             copy_enabled: text.is_some(),
-        }) else {
-            return false;
-        };
+        }) else { return false };
         let address = img_menu.valid_address().map(str::to_owned);
         let image = img_menu.image.clone();
         #[cfg(not(target_arch = "wasm32"))]
         let save_info = img_menu.save.clone().map(|source| {
-            let (name, ext) = suggested_file_name(img_menu.file_name.as_deref(), Some(&source), address.as_deref());
+            let (name, ext) = suggested_file_name(
+                img_menu.file_name.as_deref(),
+                Some(&source),
+                address.as_deref(),
+            );
             (source, name, ext)
         });
         log_event!(self, "image menu {path}");
@@ -484,9 +496,7 @@ impl RuntimeCore {
                 }
                 Some("copy-image") => {
                     tx.copy_image_any(&image, |res, tx| {
-                        if let Err(err) = res
-                            && !matches!(err, crate::CopyImageError::Superseded)
-                        {
+                        if let Err(err) = res && !matches!(err, crate::CopyImageError::Superseded) {
                             eprintln!("rune: copy image: {err}");
                             tx.announce(format!("Couldn't copy image: {err}"), crate::LiveRegion::Assertive);
                         }
@@ -505,8 +515,7 @@ impl RuntimeCore {
                             title: crate::labels::label(crate::Label::SaveImageAs),
                             file_name: Some(name),
                             ..Default::default()
-                        }
-                        .filter(filter_name, exts);
+                        }.filter(filter_name, exts);
                         tx.save_file_any(options, move |result, tx| match result {
                             Ok(Some(dest)) => write_saved_image(source, dest),
                             Ok(None) => {}
@@ -519,10 +528,7 @@ impl RuntimeCore {
                 }
                 Some("copy") => {
                     if let Some(text) = text {
-                        match html {
-                            Some(html) => tx.copy_rich(crate::ClipboardContent::new(text).with_html(html)),
-                            None => tx.copy(text),
-                        }
+                        tx.copy_text_or_html(text, html);
                     }
                 }
                 _ => {}

@@ -10,11 +10,9 @@ const THEME: &str = r##"{ "name": "Test", "blend": { "mode": "srgb", "over": "bg
   "dark":  { "bg": "#161616", "border": "#ffffff1a" } }"##;
 
 fn view(t: &Theme, _: &mut Cx<Theme>) -> El {
-    el().size(40.0, 40.0).fill(t.color("bg")).child(el().size(20.0, 20.0).fill(t.color("border"))).child(memo(
-        "row",
-        (),
-        || el().size(10.0, 10.0).fill(t.color("border")),
-    ))
+    el().size(40.0, 40.0).fill(t.color("bg"))
+        .child(el().size(20.0, 20.0).fill(t.color("border")))
+        .child(memo("row", (), || el().size(10.0, 10.0).fill(t.color("border"))))
 }
 
 fn runtime(dark: bool, srgb: bool) -> Runtime<Theme> {
@@ -28,13 +26,7 @@ fn runtime(dark: bool, srgb: bool) -> Runtime<Theme> {
 
 /// The token in the `side`-point box composited over the backdrop, as sRGB bytes.
 fn composited(rt: &Runtime<Theme>, side: f32) -> [f32; 3] {
-    let fill = |w: f32| {
-        rt.instances
-            .iter()
-            .find(|i| i.rect[2] == w && i.fill[3] > 0.0)
-            .unwrap_or_else(|| panic!("a {w}-point box"))
-            .fill
-    };
+    let fill = |w: f32| rt.instances.iter().find(|i| i.rect[2] == w && i.fill[3] > 0.0).unwrap_or_else(|| panic!("a {w}-point box")).fill;
     let px = over(fill(side), fill(40.0));
     let encode = |v: f32| if rt.srgb_blend() { v } else { srgb_encode(v) };
     [0, 1, 2].map(|i| encode(px[i]) * 255.0)

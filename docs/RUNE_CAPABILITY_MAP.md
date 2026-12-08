@@ -1,7 +1,7 @@
 # Rune capability map for lmdv (native Markdown viewer)
 
 **Audited source:** Rune rev `d6d04d3e64180ba34ed4a976bb5fec9ff6769ad0` (2026-11-12),
-`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
+`rust-toolchain.toml` = 1.99.1. **Current vendor pin:** `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
 (2026-11-28). `docs/RUNE_PIN.md` has the pin and vendor instructions. This file is a research
 snapshot from the audited rev; re-check rows touched by the bump (text metrics, focus, a11y, wheel)
 before relying on them. `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` are the current design.
@@ -633,7 +633,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
+- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
   (2026-11-28), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
 - Rune's workspace patches eight crates: `wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`,
   `accesskit_windows`, `accesskit_atspi_common`, `accesskit_macos` (with `vendor/*.patch`). **A
@@ -645,7 +645,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
   `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
   `crates/rune-kit/Cargo.toml:16`).
 - Patching Rune itself: the four core patches are retired upstream (#2743), but
-  seven small rune-kit patches are carried locally at `39a8c3fb` for T-01/T-03/D-04
+  seven small rune-kit patches are carried locally at `f22ab04` for T-01/T-03/D-04
   (flex toolbar centre, measured tab widths, Saved status, 5 pt slop).
   `scripts/apply-rune-patches.sh --check` verifies them and
   `scripts/test-rune-patches.sh` runs the upstream feature tests.
@@ -656,7 +656,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329",
+rune = { git = "https://github.com/anomalyco/rune", rev = "f22ab04cad8ea08f2fd7641c376a8e48e7aa1989",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }

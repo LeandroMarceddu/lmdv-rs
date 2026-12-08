@@ -13,11 +13,11 @@ use std::pin::Pin;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 
+use objc2_foundation::{NSError, NSString};
+use objc2_metal::{MTLCompileOptions, MTLDevice, MTLFunction, MTLLibrary};
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2_foundation::{NSError, NSString};
-use objc2_metal::{MTLCompileOptions, MTLDevice, MTLFunction, MTLLibrary};
 use wgpu::custom::*;
 use wgpu::naga::{
     self,
@@ -30,12 +30,9 @@ use super::{Obj, Shared, builtin, send_sync};
 
 #[derive(Debug)]
 pub(crate) enum ShaderModule {
-    Naga(Ir),
+    Naga(Box<Ir>),
     /// A precompiled library, or why Metal refused it, and its entry points' workgroup sizes.
-    Library {
-        library: Result<Obj<dyn MTLLibrary>, String>,
-        entries: Vec<(String, [u32; 3])>,
-    },
+    Library { library: Result<Obj<dyn MTLLibrary>, String>, entries: Vec<(String, [u32; 3])> },
 }
 send_sync!(ShaderModule);
 
@@ -58,6 +55,8 @@ pub(super) struct Compiled {
     pub(super) workgroup: [u32; 3],
     /// Byte size of each `var<workgroup>` global used by a compute entry point, in Naga's MSL parameter order.
     pub(super) workgroup_memory: Vec<u32>,
+    /// True when loaded from `builtin_native.metallib` so pipeline creation can retry from WGSL if rejected.
+    pub(super) from_builtin: bool,
 }
 
 /// One stage of a pipeline, as `compile` needs it.
@@ -86,12 +85,7 @@ pub(super) struct Msl {
 
 #[link(name = "System")]
 unsafe extern "C" {
-    fn dispatch_data_create(
-        buffer: NonNull<c_void>,
-        size: usize,
-        queue: *mut c_void,
-        destructor: *mut c_void,
-    ) -> *mut AnyObject;
+    fn dispatch_data_create(buffer: NonNull<c_void>, size: usize, queue: *mut c_void, destructor: *mut c_void) -> *mut AnyObject;
     fn dispatch_release(object: *mut AnyObject);
 }
 
@@ -101,28 +95,19 @@ impl Ir {
     pub(super) fn new(shared: &Shared, label: &str, source: &str, checks: wgpu::ShaderRuntimeChecks) -> Self {
         let hash = source_hash(source);
         let ir = Ir { label: label.into(), source: source.into(), hash, parsed: OnceLock::new(), checks };
-        if !builtin::known(&hash)
-            && let Err(error) = ir.try_parsed()
-            && !shared.capture_error(wgpu::ErrorFilter::Validation, error.clone())
-        {
-            panic!("{error}");
+        if !builtin::known(&hash) && let Err(error) = ir.try_parsed() {
+            shared.report(wgpu::ErrorFilter::Validation, error.clone());
         }
         ir
     }
 
     pub(super) fn parse(label: &str, source: &str, checks: wgpu::ShaderRuntimeChecks) -> Self {
-        let ir = Ir {
-            label: label.into(),
-            source: source.into(),
-            hash: source_hash(source),
-            parsed: OnceLock::new(),
-            checks,
-        };
+        let ir = Ir { label: label.into(), source: source.into(), hash: source_hash(source), parsed: OnceLock::new(), checks };
         ir.parsed();
         ir
     }
 
-    fn try_parsed(&self) -> Result<&(naga::Module, naga::valid::ModuleInfo), String> {
+    pub(super) fn try_parsed(&self) -> Result<&(naga::Module, naga::valid::ModuleInfo), String> {
         self.parsed
             .get_or_init(|| {
                 let (label, source) = (&self.label, &self.source);
@@ -141,15 +126,8 @@ impl Ir {
         self.try_parsed().unwrap_or_else(|error| panic!("{error}"))
     }
 
-    pub(super) fn parts(&self) -> (&naga::Module, &naga::valid::ModuleInfo) {
-        let (module, info) = self.parsed();
-        (module, info)
-    }
-
     #[cfg(test)]
-    pub(super) fn was_parsed(&self) -> bool {
-        self.parsed.get().is_some()
-    }
+    pub(super) fn was_parsed(&self) -> bool { self.parsed.get().is_some() }
 }
 
 /// BLAKE3 of `source` with each `\r\n` read as `\n`: a built-in shader's WGSL from a checkout
@@ -161,34 +139,21 @@ fn source_hash(source: &str) -> blake3::Hash {
     }
     let mut hasher = blake3::Hasher::new();
     for (i, line) in source.split("\r\n").enumerate() {
-        if i > 0 {
-            hasher.update(b"\n");
-        }
+        if i > 0 { hasher.update(b"\n"); }
         hasher.update(line.as_bytes());
     }
     hasher.finalize()
 }
 
 impl ShaderModule {
-    pub(crate) fn new(
-        shared: &Shared,
-        desc: wgpu::ShaderModuleDescriptor<'_>,
-        checks: wgpu::ShaderRuntimeChecks,
-    ) -> Self {
+    pub(crate) fn new(shared: &Shared, desc: wgpu::ShaderModuleDescriptor<'_>, checks: wgpu::ShaderRuntimeChecks) -> Self {
         let wgpu::ShaderSource::Wgsl(source) = desc.source else { super::unsupported!("shaders other than WGSL") };
-        ShaderModule::Naga(Ir::new(shared, desc.label.unwrap_or("shader"), &source, checks))
+        ShaderModule::Naga(Box::new(Ir::new(shared, desc.label.unwrap_or("shader"), &source, checks)))
     }
 
     pub(crate) fn passthrough(shared: &Shared, desc: &wgpu::ShaderModuleDescriptorPassthrough<'_>) -> Self {
-        let bytes = desc
-            .metallib
-            .as_deref()
-            .unwrap_or_else(|| super::unsupported!("passthrough shaders other than a metallib"));
-        let entries = desc
-            .entry_points
-            .iter()
-            .map(|e| (e.name.to_string(), [e.workgroup_size.0, e.workgroup_size.1, e.workgroup_size.2]))
-            .collect();
+        let bytes = desc.metallib.as_deref().unwrap_or_else(|| super::unsupported!("passthrough shaders other than a metallib"));
+        let entries = desc.entry_points.iter().map(|e| (e.name.to_string(), [e.workgroup_size.0, e.workgroup_size.1, e.workgroup_size.2])).collect();
         ShaderModule::Library { library: library(shared, bytes), entries }
     }
 
@@ -212,12 +177,7 @@ impl ShaderModuleInterface for ShaderModule {
     }
 }
 
-pub(super) fn compile(
-    shared: &Shared,
-    stage: &Stage<'_>,
-    resources: &msl::EntryPointResources,
-    points: bool,
-) -> Result<Compiled, String> {
+pub(super) fn compile(shared: &Shared, stage: &Stage<'_>, resources: &msl::EntryPointResources, points: bool) -> Result<Compiled, String> {
     let shader = stage.module.as_custom::<ShaderModule>().expect("a Metal shader module");
     match shader {
         ShaderModule::Naga(ir) => {
@@ -227,21 +187,32 @@ pub(super) fn compile(
                 return Ok(compiled);
             }
             builtin::capture(ir, &point, resources, points, &key);
-            let (lang, version) = shared.msl;
-            let msl = translate(ir, &point, resources, points, lang)?;
-            let compile = MTLCompileOptions::new();
-            compile.setLanguageVersion(version);
-            compile.setPreserveInvariance(true);
-            let library = shared
-                .device
-                .newLibraryWithSource_options_error(&NSString::from_str(&msl.source), Some(&compile))
-                .map_err(|e| format!("{}: Metal: {}", msl.function, e.localizedDescription()))?;
+            let start = shared.msl_lang();
+            let ((library, msl), used) = crate::msl_version::compile_with_fallback(start, |lang| {
+                let msl = translate(ir, &point, resources, points, lang)
+                    .map_err(crate::msl_version::AttemptError::Translate)?;
+                let compile = MTLCompileOptions::new();
+                compile.setLanguageVersion(super::device::metal_language_version(lang));
+                compile.setPreserveInvariance(true);
+                let library = shared.device
+                    .newLibraryWithSource_options_error(&NSString::from_str(&msl.source), Some(&compile))
+                    .map_err(|e| {
+                        let raw = e.localizedDescription().to_string();
+                        let formatted = format!("{}: Metal: {raw}", msl.function);
+                        crate::msl_version::AttemptError::Compile { raw, formatted }
+                    })?;
+                Ok((library, msl))
+            })?;
+            if used < start {
+                shared.lower_msl_lang(used);
+            }
             let function = function(&library, &msl.function)?;
             Ok(Compiled {
                 function,
                 sized: msl.sized,
                 workgroup: msl.workgroup,
                 workgroup_memory: msl.workgroup_memory,
+                from_builtin: false,
             })
         }
         ShaderModule::Library { library, entries } => {
@@ -250,38 +221,31 @@ pub(super) fn compile(
                 return Err("a precompiled library can't read storage buffers' sizes".into());
             }
             let (name, workgroup) = match stage.entry {
-                Some(name) => {
-                    entries.iter().find(|(n, _)| n == name).ok_or_else(|| format!("no entry point {name}"))?
-                }
+                Some(name) => entries.iter().find(|(n, _)| n == name).ok_or_else(|| format!("no entry point {name}"))?,
                 None => match entries.as_slice() {
                     [entry] => entry,
                     _ => return Err(format!("no single {:?} entry point", stage.kind)),
                 },
             };
-            Ok(Compiled {
-                function: function(library, name)?,
-                sized: Vec::new(),
-                workgroup: *workgroup,
-                workgroup_memory: Vec::new(),
-            })
+            Ok(Compiled { function: function(library, name)?, sized: Vec::new(), workgroup: *workgroup, workgroup_memory: Vec::new(), from_builtin: false })
         }
     }
 }
 
 /// The library a `.metallib`'s bytes hold, or why Metal refused it.
 pub(super) fn library(shared: &Shared, bytes: &[u8]) -> Result<Obj<dyn MTLLibrary>, String> {
-    NonNull::new(bytes.as_ptr().cast_mut()).ok_or_else(|| "an empty metallib".to_string()).and_then(|buffer| {
-        // SAFETY: dispatch copies `bytes` (the default destructor), and the data object is
-        // released after Metal has read it.
-        unsafe {
-            let data = dispatch_data_create(buffer.cast(), bytes.len(), std::ptr::null_mut(), std::ptr::null_mut());
-            assert!(!data.is_null(), "dispatch data for a metallib");
-            let library: Result<Retained<ProtocolObject<dyn MTLLibrary>>, Retained<NSError>> =
-                msg_send![&*shared.device, newLibraryWithData: data, error: _];
-            dispatch_release(data);
-            library.map_err(|e| e.localizedDescription().to_string())
-        }
-    })
+    // A slice's pointer is never null, even when it is empty, so emptiness is checked by length.
+    if bytes.is_empty() { return Err("an empty metallib".into()) }
+    // SAFETY: `bytes` is valid for its nonzero length; dispatch copies it (the default
+    // destructor), and the data object is released after Metal has read it.
+    unsafe {
+        let data = dispatch_data_create(NonNull::from(bytes).cast(), bytes.len(), std::ptr::null_mut(), std::ptr::null_mut());
+        assert!(!data.is_null(), "dispatch data for a metallib");
+        let library: Result<Retained<ProtocolObject<dyn MTLLibrary>>, Retained<NSError>> =
+            msg_send![&*shared.device, newLibraryWithData: data, error: _];
+        dispatch_release(data);
+        library.map_err(|e| e.localizedDescription().to_string())
+    }
 }
 
 pub(super) fn function(library: &ProtocolObject<dyn MTLLibrary>, name: &str) -> Result<Obj<dyn MTLFunction>, String> {
@@ -289,13 +253,7 @@ pub(super) fn function(library: &ProtocolObject<dyn MTLLibrary>, name: &str) -> 
 }
 
 /// Translates `point` to MSL `lang`, binding `resources`.
-pub(super) fn translate(
-    ir: &Ir,
-    point: &Point<'_>,
-    resources: &msl::EntryPointResources,
-    points: bool,
-    lang: (u8, u8),
-) -> Result<Msl, String> {
+pub(super) fn translate(ir: &Ir, point: &Point<'_>, resources: &msl::EntryPointResources, points: bool, lang: (u8, u8)) -> Result<Msl, String> {
     let (module, info) = ir.try_parsed()?;
     let checks = &ir.checks;
     let name = match point.entry {
@@ -318,12 +276,7 @@ pub(super) fn translate(
         spirv_cross_compatibility: false,
         fake_missing_bindings: false,
         per_entry_point_map: msl::EntryPointResourceMap::from([(name.clone(), resources.clone())]),
-        bounds_check_policies: BoundsCheckPolicies {
-            index: policy,
-            buffer: policy,
-            image_load: policy,
-            binding_array: BoundsCheckPolicy::Unchecked,
-        },
+        bounds_check_policies: BoundsCheckPolicies { index: policy, buffer: policy, image_load: policy, binding_array: BoundsCheckPolicy::Unchecked },
         zero_initialize_workgroup_memory: true,
         force_loop_bounding: checks.force_loop_bounding,
         task_dispatch_limits: None,
@@ -338,13 +291,12 @@ pub(super) fn translate(
         vertex_buffer_mappings: Vec::new(),
         binding_array_length_map: Default::default(),
     };
-    let (source, translated) =
-        msl::write_string(&module, &info, &options, &pipeline).map_err(|e| format!("{name}: MSL: {e:?}"))?;
-    let function = translated.entry_point_names[0].as_ref().map_err(|e| format!("{name}: {e}"))?.clone();
+    let (source, translated) = msl::write_string(&module, &info, &options, &pipeline).map_err(|e| format!("{name}: MSL: {e:?}"))?;
+    let function = translated.entry_point_names.first()
+        .ok_or_else(|| format!("{name}: no translated entry point"))?
+        .as_ref().map_err(|e| format!("{name}: {e}"))?.clone();
     // The sizes buffer holds one length per global that needs it, in global order, as naga reads it.
-    let sized = module
-        .global_variables
-        .iter()
+    let sized = module.global_variables.iter()
         .filter(|(_, g)| matches!(g.space, naga::AddressSpace::Uniform | naga::AddressSpace::Storage { .. }))
         .filter(|(_, g)| module.types[g.ty].inner.needs_host_buffer_byte_size(&module.types))
         .filter_map(|(_, g)| g.binding)
@@ -357,9 +309,7 @@ pub(super) fn translate(
         && let Some(ep_index) = ep_index
     {
         let ep_info = info.get_entry_point(ep_index);
-        module
-            .global_variables
-            .iter()
+        module.global_variables.iter()
             .filter(|&(handle, var)| var.space == naga::AddressSpace::WorkGroup && !ep_info[handle].is_empty())
             .map(|(_, var)| module.types[var.ty].inner.size(module.to_ctx()))
             .collect()

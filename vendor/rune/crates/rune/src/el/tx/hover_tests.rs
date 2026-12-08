@@ -1,5 +1,6 @@
 use crate::{
-    Anim, Color, Cx, El, Env, Key, KeyEvent, Link, Runtime, ScrollSpec, TouchPhase, Transition, Tx, col, el, text,
+    Anim, Color, Cx, El, Env, Key, KeyEvent, Link, Runtime, ScrollSpec, TouchPhase, Transition, Tx,
+    col, el, text,
 };
 
 fn tab<S: 'static>(rt: &mut Runtime<S>) {
@@ -36,14 +37,9 @@ fn hover_or_focus_visible_keeps_lift_across_focus_loss_and_hover_leave() {
     }
 
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .gap(8.0)
+        col().w_full().h_full().gap(8.0)
             .child(
-                col()
-                    .key("card")
-                    .size(160.0, 60.0)
+                col().key("card").size(160.0, 60.0)
                     .on_hover_change(|s: &mut S, inside, tx| {
                         s.lifted = inside || (tx.focus_within("card") && tx.focus_visible());
                         s.events.push(("hover", inside, tx.is_hovered("card")));
@@ -111,27 +107,31 @@ fn handles_key_paths_unkeyed_descendants_escaped_keys_and_links() {
 
     fn btn(key: Option<&'static str>, label: &'static str) -> El {
         let b = el().size(140.0, 22.0).on_press(|_: &mut S| {}).child(text(label));
-        match key {
-            Some(k) => b.key(k),
-            None => b,
-        }
+        match key { Some(k) => b.key(k), None => b }
     }
 
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .padding(4.0)
-            .gap(4.0)
+        col().w_full().h_full().padding(4.0).gap(4.0)
             .child(
-                col().key("popover").child(btn(Some("close"), "Close popover")).child(btn(None, "Unkeyed in popover")),
+                col().key("popover")
+                    .child(btn(Some("close"), "Close popover"))
+                    .child(btn(None, "Unkeyed in popover")),
             )
-            .child(col().key("page").child(btn(Some("close"), "Close page")))
-            .child(col().key("list").child(col().key("row/0").child(btn(Some("edit"), "Edit row"))))
             .child(
-                col()
-                    .key("article")
-                    .child(text("Read docs").key("body").size(140.0, 22.0).link(Link::new(0..9, "docs-link"))),
+                col().key("page")
+                    .child(btn(Some("close"), "Close page")),
+            )
+            .child(
+                col().key("list")
+                    .child(col().key("row/0").child(btn(Some("edit"), "Edit row"))),
+            )
+            .child(
+                col().key("article").child(
+                    text("Read docs")
+                        .key("body")
+                        .size(140.0, 22.0)
+                        .link(Link::new(0..9, "docs-link")),
+                ),
             )
             .child(el().size(140.0, 22.0).on_press(|_: &mut S| {}))
     }
@@ -214,24 +214,15 @@ fn non_hit_elements_passthrough_overlays_occlusion_hover_below_and_overhang() {
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let mut toast = col().absolute(0.0, 0.0).w_full().h_full();
-        if s.keyed_overlay {
-            toast = toast.key("toast-layer");
-        }
+        if s.keyed_overlay { toast = toast.key("toast-layer"); }
 
         let mut layer = el().key("layer").absolute(0.0, 120.0).size(120.0, 40.0).on_press(|_: &mut S| {});
-        if s.passes_below {
-            layer = layer.hover_passes_below();
-        }
+        if s.passes_below { layer = layer.hover_passes_below(); }
 
-        el().w_full()
-            .h_full()
+        el().w_full().h_full()
             // Plain non-hit card with hover styling only (no hit handler).
             .child(
-                col()
-                    .key("card")
-                    .absolute(0.0, 0.0)
-                    .size(120.0, 40.0)
-                    .hover(Color::WHITE.alpha(0.1))
+                col().key("card").absolute(0.0, 0.0).size(120.0, 40.0).hover(Color::WHITE.alpha(0.1))
                     .child(el().key("badge").size(40.0, 20.0)),
             )
             // Fully transparent overlay over card: must not steal hover.
@@ -243,10 +234,7 @@ fn non_hit_elements_passthrough_overlays_occlusion_hover_below_and_overhang() {
             // Overhanging hit child: bar-1 hangs over row-0.
             .child(col().key("row-0").absolute(0.0, 50.0).size(120.0, 30.0).hover(Color::WHITE.alpha(0.1)))
             .child(
-                col()
-                    .key("row-1")
-                    .absolute(0.0, 80.0)
-                    .size(120.0, 30.0)
+                col().key("row-1").absolute(0.0, 80.0).size(120.0, 30.0)
                     .child(el().key("bar-1").absolute(60.0, -15.0).size(40.0, 20.0).hit()),
             )
             // hover_passes_below layer over tab, with menu above both.
@@ -256,7 +244,12 @@ fn non_hit_elements_passthrough_overlays_occlusion_hover_below_and_overhang() {
     }
 
     for keyed_overlay in [false, true] {
-        let mut rt = Runtime::new(S { passes_below: true, keyed_overlay }, view, (200.0, 180.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(
+            S { passes_below: true, keyed_overlay },
+            view,
+            (200.0, 180.0),
+            Env::new(true, 1.0),
+        );
         rt.frame(0.0);
 
         // Non-hit card & badge under pass-through toast layer and invisible element.
@@ -322,18 +315,15 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let mut root = el().w_full().h_full();
         if s.show_card {
-            let mut card = col().key("card").size(160.0, 60.0).on_focus_within_change(|st: &mut S, focused, tx| {
-                if !focused {
-                    st.focus_loss_saw_card = Some(tx.is_hovered("card"));
-                    st.focus_loss_saw_btn = Some(tx.is_hovered("btn"));
-                }
-            });
-            if s.inert_card {
-                card = card.inert();
-            }
-            if s.exiting_card {
-                card = card.transition(Transition::opacity());
-            }
+            let mut card = col().key("card").size(160.0, 60.0)
+                .on_focus_within_change(|st: &mut S, focused, tx| {
+                    if !focused {
+                        st.focus_loss_saw_card = Some(tx.is_hovered("card"));
+                        st.focus_loss_saw_btn = Some(tx.is_hovered("btn"));
+                    }
+                });
+            if s.inert_card { card = card.inert(); }
+            if s.exiting_card { card = card.transition(Transition::opacity()); }
             if s.show_btn {
                 card = card.child(el().key("btn").size(80.0, 30.0).focusable(true).on_press(|_: &mut S| {}));
             }
@@ -341,11 +331,7 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
         }
         if s.modal_open {
             root = root.child(
-                col()
-                    .key("dialog")
-                    .absolute(100.0, 0.0)
-                    .size(100.0, 60.0)
-                    .modal(false, |_: &mut S| {})
+                col().key("dialog").absolute(100.0, 0.0).size(100.0, 60.0).modal(false, |_: &mut S| {})
                     .child(el().key("modal-btn").size(80.0, 30.0).focusable(true).on_press(|_: &mut S| {})),
             );
         }
@@ -353,8 +339,12 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
     }
 
     // Case 1: unmounting only child btn keeps parent card hovered during mid-commit focus loss.
-    let mut rt =
-        Runtime::new(S { show_card: true, show_btn: true, ..S::default() }, view, (240.0, 100.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        S { show_card: true, show_btn: true, ..S::default() },
+        view,
+        (240.0, 100.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     tab(&mut rt);
     rt.pointer_move(40.0, 15.0);
@@ -368,11 +358,7 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
     assert_eq!(rt.state.focus_loss_saw_card, Some(true), "live parent stays hovered when only child unmounts");
 
     // Case 2: unmounting whole card clears card hover immediately in mid-commit focus loss.
-    rt.update(|s, _| {
-        s.show_btn = true;
-        s.focus_loss_saw_card = None;
-        s.focus_loss_saw_btn = None;
-    });
+    rt.update(|s, _| { s.show_btn = true; s.focus_loss_saw_card = None; s.focus_loss_saw_btn = None; });
     rt.frame(1.0 / 60.0);
     tab(&mut rt);
     rt.pointer_move(40.0, 15.0);
@@ -384,10 +370,7 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
     assert!(!check_hover(&mut rt, "card"));
 
     // Case 3: exiting card (with opacity transition) stops hovering immediately.
-    rt.update(|s, _| {
-        s.show_card = true;
-        s.exiting_card = true;
-    });
+    rt.update(|s, _| { s.show_card = true; s.exiting_card = true; });
     rt.frame(1.0 / 60.0);
     rt.pointer_move(40.0, 15.0);
     rt.frame(1.0 / 60.0);
@@ -397,18 +380,11 @@ fn modals_inert_exiting_and_unmounted_clear_hover_even_mid_commit() {
     assert!(!check_hover(&mut rt, "card"), "exiting card must not report hovered");
 
     // Case 4: inert and modal block hover.
-    rt.update(|s, _| {
-        s.show_card = true;
-        s.exiting_card = false;
-        s.inert_card = true;
-    });
+    rt.update(|s, _| { s.show_card = true; s.exiting_card = false; s.inert_card = true; });
     rt.frame(1.0 / 60.0);
     assert!(!check_hover(&mut rt, "card"), "inert card must not hover");
 
-    rt.update(|s, _| {
-        s.inert_card = false;
-        s.modal_open = true;
-    });
+    rt.update(|s, _| { s.inert_card = false; s.modal_open = true; });
     rt.frame(1.0 / 60.0);
     rt.pointer_move(40.0, 15.0);
     rt.frame(1.0 / 60.0);
@@ -430,15 +406,17 @@ fn pointer_leave_cancel_pointer_touch_and_held_press_capture() {
 
     fn view(s: &S, _: &mut Cx<S>) -> El {
         let cancel = s.cancel_on_press;
-        col()
-            .size(240.0, 160.0)
-            .child(col().key("pill").size(160.0, 60.0).child(
-                el().key("btn").size(100.0, 40.0).press_scale(0.8).on_press_tx(move |_: &mut S, tx| {
-                    if cancel {
-                        tx.cancel_pointer();
-                    }
-                }),
-            ))
+        col().size(240.0, 160.0)
+            .child(
+                col().key("pill").size(160.0, 60.0)
+                    .child(
+                        el().key("btn").size(100.0, 40.0)
+                            .press_scale(0.8)
+                            .on_press_tx(move |_: &mut S, tx| {
+                                if cancel { tx.cancel_pointer(); }
+                            }),
+                    ),
+            )
             .child(el().key("other").size(100.0, 40.0).on_press(|_: &mut S| {}))
     }
 
@@ -510,9 +488,7 @@ fn hover_hold_keeps_initial_row_hovered_during_programmatic_glide() {
 
     fn view(_: &S, _: &mut Cx<S>) -> El {
         let rows = (0..40).map(|i| {
-            el().key(format!("row-{i}"))
-                .w_full()
-                .h(30.0)
+            el().key(format!("row-{i}")).w_full().h(30.0)
                 .hover(Color::WHITE.alpha(0.1))
                 .hover_motion(Anim::INSTANT, Anim::INSTANT)
                 .on_press(|_: &mut S| {})
@@ -556,15 +532,17 @@ fn hover_change_poll_and_multiple_runtimes_stay_consistent_and_isolated() {
     }
 
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(el().key("a").size(100.0, 40.0).on_hover_change(|s: &mut S, inside, tx| {
-                s.changes.push(("a", inside, tx.is_hovered("a"), tx.is_hovered("b"), tx.hovered().map(str::to_owned)));
-            }))
-            .child(el().key("b").size(100.0, 40.0).on_hover_change(|s: &mut S, inside, tx| {
-                s.changes.push(("b", inside, tx.is_hovered("a"), tx.is_hovered("b"), tx.hovered().map(str::to_owned)));
-            }))
+        col().w_full().h_full()
+            .child(
+                el().key("a").size(100.0, 40.0).on_hover_change(|s: &mut S, inside, tx| {
+                    s.changes.push(("a", inside, tx.is_hovered("a"), tx.is_hovered("b"), tx.hovered().map(str::to_owned)));
+                }),
+            )
+            .child(
+                el().key("b").size(100.0, 40.0).on_hover_change(|s: &mut S, inside, tx| {
+                    s.changes.push(("b", inside, tx.is_hovered("a"), tx.is_hovered("b"), tx.hovered().map(str::to_owned)));
+                }),
+            )
     }
 
     fn poll(s: &mut S, _: f64, tx: &mut Tx) -> bool {
@@ -594,7 +572,10 @@ fn hover_change_poll_and_multiple_runtimes_stay_consistent_and_isolated() {
     rt1.frame(1.0 / 60.0);
     assert_eq!(
         rt1.state.changes,
-        [("a", false, false, true, Some("b".into())), ("b", true, false, true, Some("b".into())),]
+        [
+            ("a", false, false, true, Some("b".into())),
+            ("b", true, false, true, Some("b".into())),
+        ]
     );
     assert_eq!(rt1.state.poll_hovered.as_deref(), Some("b"));
     assert!(rt1.state.poll_over_b);

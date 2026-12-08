@@ -28,9 +28,7 @@ pub(super) fn localized(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
         .search_label("Rechercher des modèles")
         .empty_message("Aucun modèle")
         .current(s.pick.get("modele").map(String::as_str))
-        .on_choose(|s, id, _| {
-            s.pick.insert("modele".into(), id.into());
-        })
+        .on_choose(|s, id, _| { s.pick.insert("modele".into(), id.into()); })
         .build(k, layer)
 }
 
@@ -41,8 +39,10 @@ pub(super) fn key_preview(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
     let tip_open = s.is("kp-tip");
     let list_open = s.is("kp-list");
     let query = s.key_preview_edit.text.trim().to_lowercase();
-    let matches: Vec<&str> =
-        OPTIONS.into_iter().filter(|o| query.is_empty() || o.to_lowercase().contains(&query)).collect();
+    let matches: Vec<&str> = OPTIONS
+        .into_iter()
+        .filter(|o| query.is_empty() || o.to_lowercase().contains(&query))
+        .collect();
     let last_event = s.picked("kp-log", "Focus input and press Escape twice");
 
     let field = TextInput::new(&s.key_preview_edit)
@@ -164,14 +164,9 @@ fn models(
     access: impl for<'a> Fn(&'a mut G) -> &'a mut rune_kit::ComboboxState + 'static,
     animate: bool,
 ) -> Combobox<G> {
-    let options: Vec<_> =
-        (0..200).map(|i| ComboboxOption::new(format!("model-{i}"), format!("Model {i:03}"))).collect();
+    let options: Vec<_> = (0..200).map(|i| ComboboxOption::new(format!("model-{i}"), format!("Model {i:03}"))).collect();
     Combobox::new(key, state, &options, access)
-        .label("Model")
-        .placeholder("Choose model")
-        .current(s.pick.get(key).map(String::as_str))
+        .label("Model").placeholder("Choose model").current(s.pick.get(key).map(String::as_str))
         .animate_filtering(animate)
-        .on_choose(move |s, id, _| {
-            s.pick.insert(key.into(), id.into());
-        })
+        .on_choose(move |s, id, _| { s.pick.insert(key.into(), id.into()); })
 }

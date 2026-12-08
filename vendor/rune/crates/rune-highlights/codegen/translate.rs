@@ -18,10 +18,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use wasmparser::{
-    BlockType, DataKind, ElementItems, ElementKind, ExternalKind, FunctionBody, Operator, Parser, Payload, TypeRef,
-    ValType,
-};
+use wasmparser::{BlockType, DataKind, ElementItems, ElementKind, ExternalKind, FunctionBody, Operator, Parser, Payload, TypeRef, ValType};
 
 /// The Rust source for `wasm`: `mod generated` with `Wasm` (`Wasm::new()` and one method per
 /// exported function, in snake case).
@@ -46,15 +43,7 @@ pub fn translate(wasm: &[u8]) -> Result<String, String> {
     out.push_str("        }\n    }\n");
     for (name, f) in &m.exports {
         let sig = m.sig_of(*f);
-        writeln!(
-            out,
-            "\n    pub fn {}(&mut self{}){} {{\n        f{f}(self{})\n    }}",
-            snake(name),
-            params(&sig.params, ""),
-            ret(&sig.results)?,
-            args(sig.params.len())
-        )
-        .ok();
+        writeln!(out, "\n    pub fn {}(&mut self{}){} {{\n        f{f}(self{})\n    }}", snake(name), params(&sig.params, ""), ret(&sig.results)?, args(sig.params.len())).ok();
     }
     out.push_str("}\n\n");
     let mut indirect = BTreeSet::new();
@@ -64,13 +53,7 @@ pub fn translate(wasm: &[u8]) -> Result<String, String> {
     }
     for t in indirect {
         let sig = &m.types[t as usize];
-        writeln!(
-            out,
-            "fn call_indirect_{t}(m: &mut Wasm, at: i32{}){} {{\n    match at {{",
-            params(&sig.params, ""),
-            ret(&sig.results)?
-        )
-        .ok();
+        writeln!(out, "fn call_indirect_{t}(m: &mut Wasm, at: i32{}){} {{\n    match at {{", params(&sig.params, ""), ret(&sig.results)?).ok();
         for (i, f) in m.table.iter().enumerate() {
             if let Some(f) = f
                 && m.sig_of(*f) == sig
@@ -147,17 +130,7 @@ struct Module<'a> {
 
 impl<'a> Module<'a> {
     fn read(wasm: &'a [u8]) -> Result<Module<'a>, String> {
-        let mut m = Module {
-            types: vec![],
-            imports: vec![],
-            funcs: vec![],
-            globals: vec![],
-            exports: vec![],
-            table: vec![],
-            pages: 0,
-            data: vec![],
-            bodies: vec![],
-        };
+        let mut m = Module { types: vec![], imports: vec![], funcs: vec![], globals: vec![], exports: vec![], table: vec![], pages: 0, data: vec![], bodies: vec![] };
         for payload in Parser::new(0).parse_all(wasm) {
             match payload.map_err(|e| e.to_string())? {
                 Payload::TypeSection(r) => {
@@ -207,12 +180,8 @@ impl<'a> Module<'a> {
                 Payload::ElementSection(r) => {
                     for e in r {
                         let e = e.map_err(|e| e.to_string())?;
-                        let ElementKind::Active { offset_expr, .. } = e.kind else {
-                            return Err("passive element segment".into());
-                        };
-                        let Ok(Operator::I32Const { value }) = offset_expr.get_operators_reader().read() else {
-                            return Err("element offset".into());
-                        };
+                        let ElementKind::Active { offset_expr, .. } = e.kind else { return Err("passive element segment".into()) };
+                        let Ok(Operator::I32Const { value }) = offset_expr.get_operators_reader().read() else { return Err("element offset".into()) };
                         let ElementItems::Functions(items) = e.items else { return Err("element expressions".into()) };
                         for (k, f) in items.into_iter().enumerate() {
                             let at = value as usize + k;
@@ -226,12 +195,8 @@ impl<'a> Module<'a> {
                 Payload::DataSection(r) => {
                     for d in r {
                         let d = d.map_err(|e| e.to_string())?;
-                        let DataKind::Active { offset_expr, .. } = d.kind else {
-                            return Err("passive data segment".into());
-                        };
-                        let Ok(Operator::I32Const { value }) = offset_expr.get_operators_reader().read() else {
-                            return Err("data offset".into());
-                        };
+                        let DataKind::Active { offset_expr, .. } = d.kind else { return Err("passive data segment".into()) };
+                        let Ok(Operator::I32Const { value }) = offset_expr.get_operators_reader().read() else { return Err("data offset".into()) };
                         m.data.push((value as u32, d.data));
                     }
                 }
@@ -281,9 +246,7 @@ fn ret(results: &[Ty]) -> Result<String, String> {
 }
 
 fn snake(name: &str) -> String {
-    name.chars()
-        .flat_map(|c| if c.is_ascii_uppercase() { vec!['_', c.to_ascii_lowercase()] } else { vec![c] })
-        .collect()
+    name.chars().flat_map(|c| if c.is_ascii_uppercase() { vec!['_', c.to_ascii_lowercase()] } else { vec![c] }).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -317,13 +280,7 @@ struct Func<'m> {
 }
 
 impl<'m> Func<'m> {
-    fn emit(
-        out: &mut String,
-        m: &'m Module<'m>,
-        index: u32,
-        body: &FunctionBody,
-        indirect: &mut BTreeSet<u32>,
-    ) -> Result<(), String> {
+    fn emit(out: &mut String, m: &'m Module<'m>, index: u32, body: &FunctionBody, indirect: &mut BTreeSet<u32>) -> Result<(), String> {
         let sig = m.sig_of(index);
         let mut locals = sig.params.clone();
         let mut lr = body.get_locals_reader().map_err(|e| e.to_string())?;
@@ -331,16 +288,7 @@ impl<'m> Func<'m> {
             let (n, t) = lr.read().map_err(|e| e.to_string())?;
             locals.extend(std::iter::repeat_n(Ty::of(t)?, n as usize));
         }
-        let mut f = Func {
-            m,
-            locals,
-            body: String::new(),
-            stack: vec![],
-            labels: vec![],
-            slots: BTreeSet::new(),
-            next_label: 1,
-            indent: 1,
-        };
+        let mut f = Func { m, locals, body: String::new(), stack: vec![], labels: vec![], slots: BTreeSet::new(), next_label: 1, indent: 1 };
         f.labels.push(Label { kind: Kind::Func, id: 0, height: 0, params: vec![], results: sig.results.clone() });
         f.line("'l0: {".into());
         f.indent += 1;
@@ -636,11 +584,7 @@ impl<'m> Func<'m> {
             O::I32Load8U { memarg } => self.unop(Ty::I32, |a| format!("m.ld8u({a}, {})", memarg.offset))?,
             O::I32Load16U { memarg } => self.unop(Ty::I32, |a| format!("m.ld16u({a}, {})", memarg.offset))?,
             O::I32Load16S { memarg } => self.unop(Ty::I32, |a| format!("m.ld16s({a}, {})", memarg.offset))?,
-            O::I32Store { memarg }
-            | O::I64Store { memarg }
-            | O::V128Store { memarg }
-            | O::I32Store8 { memarg }
-            | O::I32Store16 { memarg } => {
+            O::I32Store { memarg } | O::I64Store { memarg } | O::V128Store { memarg } | O::I32Store8 { memarg } | O::I32Store16 { memarg } => {
                 let name = match op {
                     O::I32Store { .. } => "st32",
                     O::I64Store { .. } => "st64",

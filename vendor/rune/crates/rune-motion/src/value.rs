@@ -231,7 +231,8 @@ impl Default for Transform {
 }
 
 impl Transform {
-    pub const IDENTITY: Transform = Transform { translate: Vec2::ZERO, scale: Vec2 { x: 1.0, y: 1.0 }, rotate: 0.0 };
+    pub const IDENTITY: Transform =
+        Transform { translate: Vec2::ZERO, scale: Vec2 { x: 1.0, y: 1.0 }, rotate: 0.0 };
 
     /// The 2×3 affine matrix `[a, b, c, d, tx, ty]` (column-major like CGAffineTransform) that
     /// applies this transform about `anchor` (in the same space as the translate).

@@ -15,15 +15,9 @@ struct Card {
 fn card(s: &Card, _: &mut Cx<Card>) -> El {
     let label = crate::text("Quiet harbor glides").font(TextStyle::new(13.0, 500.0)).color(Color::WHITE);
     el().size(240.0, 120.0).child(
-        col()
-            .absolute(20.0, 30.0)
-            .padding(12.0)
-            .radius(10.0)
-            .fill(Color::WHITE.mix(Color::BLACK, 0.8))
+        col().absolute(20.0, 30.0).padding(12.0).radius(10.0).fill(Color::WHITE.mix(Color::BLACK, 0.8))
             .border(1.0, Color::WHITE.mix(Color::BLACK, 0.6))
-            .offset(s.at[0], s.at[1])
-            .offset_motion(Spring::new(s.spring, 0.0))
-            .child(label),
+            .offset(s.at[0], s.at[1]).offset_motion(Spring::new(s.spring, 0.0)).child(label),
     )
 }
 
@@ -85,9 +79,7 @@ fn text_glides_with_its_box() {
     for (spring, hz) in [(0.08, 120), (0.08, 60), (0.3, 60), (1.0, 120)] {
         for axis in [1, 0] {
             let (spread, travel, masks) = glide(axis, spring, hz);
-            eprintln!(
-                "spring {spring} s at {hz} Hz, axis {axis}: the ink spreads {spread:.3} px against the card over {travel:.2} px of travel; {masks} new masks"
-            );
+            eprintln!("spring {spring} s at {hz} Hz, axis {axis}: the ink spreads {spread:.3} px against the card over {travel:.2} px of travel; {masks} new masks");
             assert!(travel > 4.5, "the card moves five device px: {travel}");
             if spread > 0.3 {
                 ticks.push((spring, hz, axis, spread));
@@ -125,3 +117,4 @@ fn a_glide_lands_on_the_resting_frame() {
     let bytes = |rt: &Runtime<Card>| bytemuck::cast_slice::<_, u8>(&rt.instances).to_vec();
     assert!(bytes(&rt) == bytes(&still), "the landed card draws as a still one");
 }
+

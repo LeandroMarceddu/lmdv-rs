@@ -10,6 +10,9 @@ use rune::{Color, Cx, El, Env, Runtime, ScrollBars, col};
 use rune_kit::diff::{DiffMode, DiffState, DiffView, FileDiff};
 use rune_kit::{Kit, ScrollBarStyle};
 
+use crate::support::find_key;
+
+#[allow(clippy::large_enum_variant)]
 enum BarCfg {
     Default,
     Off,
@@ -44,27 +47,17 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
 
 fn wide_tall_diff() -> DiffState {
     let long = "let very_long_identifier_for_horizontal_overflow = compute_something_with_many_arguments(alpha, beta, gamma, delta, epsilon, zeta, eta);";
-    let old: String = (1..=60)
-        .map(|i| {
-            format!(
-                "fn line_{i:02}() {{ {long} }}
-"
-            )
-        })
-        .collect();
+    let old: String = (1..=60).map(|i| format!("fn line_{i:02}() {{ {long} }}
+")).collect();
     let new = old.replace("fn line_05()", "fn line_05_changed()").replace("fn line_40()", "fn line_40_changed()");
     let f1 = FileDiff::from_texts("src/wide.rs", &old, &new);
-    let f2 = FileDiff::from_texts(
-        "src/second.rs",
-        "a
+    let f2 = FileDiff::from_texts("src/second.rs", "a
 b
 c
-",
-        "a
+", "a
 B
 c
-",
-    );
+");
     DiffState::new(vec![f1, f2])
 }
 
@@ -72,10 +65,6 @@ fn frames<S>(rt: &mut Runtime<S>, n: usize) {
     for _ in 0..n {
         rt.frame(1.0 / 60.0);
     }
-}
-
-fn find_key<S>(rt: &Runtime<S>, key: &str) -> Option<ElementInfo> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))
 }
 
 fn find_suffix<S>(rt: &Runtime<S>, suffix: &str) -> Option<ElementInfo> {
@@ -161,14 +150,24 @@ fn wrap_split_styled_and_empty_diff_view_scroll_bar_modes() {
     assert!(find_key(&rt, "scroll-bar-x").is_none(), "wrapped mode drops horizontal bar");
     assert!(v_wrap_h > v_dual_h + 10.0, "vertical bar reclaims corner clearance: dual={v_dual_h} wrap={v_wrap_h}");
 
-    // Split mode always wraps and keeps vertical-only.
+    // Split mode respects wrap: unwrapped mounts both vertical and horizontal bars; wrapped drops horizontal.
     rt.update(|s, _| {
         s.diff.set_wrap(false);
         s.diff.set_mode(DiffMode::Split);
     });
     frames(&mut rt, 40);
     assert!(find_key(&rt, "scroll-bar").is_some());
-    assert!(find_key(&rt, "scroll-bar-x").is_none(), "split mode has no horizontal bar");
+    let split_h = find_key(&rt, "scroll-bar-x").expect("unwrapped split mounts horizontal bar").rect;
+    assert!(split_h[2] > 200.0, "unwrapped split horizontal track overflows: {split_h:?}");
+
+    rt.update(|s, _| s.diff.set_wrap(true));
+    frames(&mut rt, 40);
+    assert!(find_key(&rt, "scroll-bar").is_some());
+    assert!(find_key(&rt, "scroll-bar-x").is_none(), "wrapped split drops horizontal bar");
+
+    rt.update(|s, _| s.diff.set_wrap(false));
+    frames(&mut rt, 40);
+    assert!(find_key(&rt, "scroll-bar-x").is_some(), "unwrapping split restores horizontal bar");
 
     // Back to unified unwrapped restores both bars with corner clearance.
     rt.update(|s, _| s.diff.set_mode(DiffMode::Unified));
@@ -184,8 +183,7 @@ fn wrap_split_styled_and_empty_diff_view_scroll_bar_modes() {
         .hover_width(8.0)
         .track(TROUGH)
         .track_offset(10.0, 0.0);
-    let mut rt =
-        Runtime::new(App::new(wide_tall_diff(), BarCfg::Styled(custom)), view, (480.0, 260.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(App::new(wide_tall_diff(), BarCfg::Styled(custom)), view, (480.0, 260.0), Env::new(true, 1.0));
     rt.set_system_scroll_bars(ScrollBars::WhenScrolling);
     frames(&mut rt, 3);
     let vt = find_key(&rt, "scroll-bar").unwrap();
@@ -197,8 +195,7 @@ fn wrap_split_styled_and_empty_diff_view_scroll_bar_modes() {
     assert!((find_thumb(&rt, "scroll-bar-x").rect[3] - 8.0).abs() < 0.5);
 
     // Empty diff hides both thumbs cleanly.
-    let mut rt =
-        Runtime::new(App::new(DiffState::new(Vec::new()), BarCfg::Kit), view, (480.0, 260.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(App::new(DiffState::new(Vec::new()), BarCfg::Kit), view, (480.0, 260.0), Env::new(true, 1.0));
     rt.set_system_scroll_bars(ScrollBars::Always);
     frames(&mut rt, 3);
     assert_eq!(find_key(&rt, "scroll-bar").unwrap().rect[3], 0.0);

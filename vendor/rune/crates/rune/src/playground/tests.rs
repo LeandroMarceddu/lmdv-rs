@@ -20,24 +20,17 @@ struct Real {
 }
 
 fn view(s: &Real, _: &mut Cx<Real>) -> El {
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .on_paste(|s: &mut Real, text: &str, _| s.pastes.push(text.into()))
         .on_drop_files(|s: &mut Real, files: &[std::path::PathBuf], _| s.drops += files.len())
         .on_window_focus(|s: &mut Real, focused, _| s.focus.push(focused))
         .child(text(format!("count {}", s.count)).key("count"))
         .child(el().key("inc").size(40.0, 20.0).on_press(|s: &mut Real| s.count += 1))
-        .child(
-            text_input(&s.field, TextStyle::new(14.0, 400.0))
-                .key("field")
-                .size(200.0, 24.0)
-                .on_edit(|s: &mut Real| &mut s.field),
-        )
+        .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 24.0).on_edit(|s: &mut Real| &mut s.field))
 }
 
-static SCENES: &[(&str, fn(&mut Real))] =
-    &[("big", |s| s.count = 100), ("holding", |s| s.holds_escape = true), ("Motion/Still", |_| {})];
+#[allow(clippy::type_complexity)]
+static SCENES: &[(&str, fn(&mut Real))] = &[("big", |s| s.count = 100), ("holding", |s| s.holds_escape = true), ("Motion/Still", |_| {})];
 
 #[derive(Default)]
 struct Lab {
@@ -46,9 +39,7 @@ struct Lab {
 }
 
 fn lab(p: &Lab, _: &mut Cx<Lab>) -> El {
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(text(format!("ticks {} presses {}", p.ticks, p.presses)).key("lab"))
         .child(el().key("bump").size(40.0, 20.0).on_press(|p: &mut Lab| p.presses += 1))
 }
@@ -106,10 +97,7 @@ fn runtime_in(open: Option<Option<String>>, windowed: bool) -> Runtime<Real> {
 fn runtime_with(playground: Playground<Real>, open: Option<Option<String>>, windowed: bool) -> Runtime<Real> {
     let mut spec = AppSpec::new("playground", (800.0, 500.0), Real::default, view);
     spec.scenes = SCENES;
-    spec.poll = Some(|s, _, _| {
-        s.polls += 1;
-        false
-    });
+    spec.poll = Some(|s, _, _| { s.polls += 1; false });
     spec.on_key = Some(|s, ev, _| match &ev.key {
         Key::Text(t) if s.typing => {
             s.typed.push_str(t);
@@ -118,7 +106,7 @@ fn runtime_with(playground: Playground<Real>, open: Option<Option<String>>, wind
         key => s.holds_escape && *key == Key::Escape,
     });
     let mut rt = crate::tooling::runtime_for(&spec, (spec.init)(), spec.size, Env::new(false, 1.0), Arc::new(|| {}));
-    attach(&mut rt, Some(playground), &spec, open, None, windowed);
+    attach(&mut rt, Some(playground), &spec, open, None, windowed).unwrap();
     rt.frame(0.0);
     rt
 }
@@ -129,9 +117,7 @@ fn runtime(open: Option<Option<String>>) -> Runtime<Real> {
 
 #[test]
 fn replacing_stage_cancels_titlebar_press() {
-    fn bar(_: &Real, _: &mut Cx<Real>) -> El {
-        el().key("bar").size(120.0, 50.0).window_drag()
-    }
+    fn bar(_: &Real, _: &mut Cx<Real>) -> El { el().key("bar").size(120.0, 50.0).window_drag() }
     let mut rt = runtime_with(base().page("First", bar).page("Second", bar), None, true);
     rt.set_caption(Some(crate::titlebar::Caption::new(28.0)));
     rt.open_playground("First", None);
@@ -254,9 +240,7 @@ fn a_page_keeps_its_own_state_and_timer_while_open() {
     let mut rt = runtime(Some(Some("lab".into())));
     tap(&mut rt, "bump");
     tap(&mut rt, "bump");
-    for _ in 0..70 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..70 { rt.frame(1.0 / 60.0); }
     assert_eq!(shows(&rt, "lab"), "ticks 1 presses 2");
     tap(&mut rt, "playground-item-0");
     tap(&mut rt, "playground-item-4");
@@ -286,9 +270,7 @@ fn a_live_page_draws_and_changes_the_real_state() {
 fn the_real_state_keeps_polling_while_open() {
     let mut rt = runtime(Some(None));
     let before = rt.state.polls;
-    for _ in 0..5 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..5 { rt.frame(1.0 / 60.0); }
     assert!(rt.state.polls >= before + 5);
     let scene = rt.hooks.playground.as_ref().and_then(|p| p.scene()).map(|s| s.state.polls);
     assert!(scene.is_some_and(|n| n >= 5), "the scene polls too");
@@ -301,7 +283,7 @@ fn without_the_bar_the_app_lays_out_untouched() {
     rt.frame(0.0);
     let plain: Vec<_> = rt.elements().into_iter().map(|e| (e.path, e.rect)).collect();
     let mut rt = crate::tooling::runtime_for(&spec, (spec.init)(), spec.size, Env::new(false, 1.0), Arc::new(|| {}));
-    attach(&mut rt, Some(Playground::new().enabled(true).bar(false)), &spec, None, None, true);
+    attach(&mut rt, Some(Playground::new().enabled(true).bar(false)), &spec, None, None, true).unwrap();
     rt.frame(0.0);
     let barless: Vec<_> = rt.elements().into_iter().map(|e| (e.path, e.rect)).collect();
     assert_eq!(plain, barless);
@@ -315,16 +297,7 @@ fn keys_walk_the_stories_in_their_groups_order() {
         assert_eq!(find(&rt, &format!("playground-group-{i}")).is_some(), group, "story {i}");
     }
     // Headers are rows too; on one, the stage keeps its story.
-    let walk = [
-        (Key::Down, 1, None),
-        (Key::Down, 1, Some("Motion")),
-        (Key::Down, 2, None),
-        (Key::Down, 5, None),
-        (Key::Down, 5, Some("Live")),
-        (Key::Down, 3, None),
-        (Key::Up, 3, Some("Live")),
-        (Key::Up, 5, None),
-    ];
+    let walk = [(Key::Down, 1, None), (Key::Down, 1, Some("Motion")), (Key::Down, 2, None), (Key::Down, 5, None), (Key::Down, 5, Some("Live")), (Key::Down, 3, None), (Key::Up, 3, Some("Live")), (Key::Up, 5, None)];
     for (key, at, on) in walk {
         press(&mut rt, key);
         assert_eq!((selected(&rt), header(&rt)), (at, on));
@@ -354,23 +327,13 @@ fn a_replay_runs_its_steps_on_the_logical_clock_the_same_every_time() {
         rt.frame(dt);
         letter(&mut rt, "r");
         // A second R part way starts over rather than queueing another run.
-        for _ in 0..4 {
-            rt.frame(dt);
-        }
+        for _ in 0..4 { rt.frame(dt); }
         letter(&mut rt, "r");
         rt.frame(dt);
         assert_eq!(shows(&rt, "fade"), "[\"start\"]", "the replay made the state again");
-        for _ in 0..(1.0 / dt) as usize {
-            rt.frame(dt);
-        }
+        for _ in 0..(1.0 / dt) as usize { rt.frame(dt); }
         let log = rt.hooks.playground.as_ref().and_then(|p| p.own()).map(|(own, stage)| {
-            own.state_ref(stage)
-                .downcast_ref::<Fade>()
-                .unwrap()
-                .log
-                .iter()
-                .map(|(n, t)| (*n, (t * 1e6).round() as i64))
-                .collect::<Vec<_>>()
+            own.state_ref(stage).downcast_ref::<Fade>().unwrap().log.iter().map(|(n, t)| (*n, (t * 1e6).round() as i64)).collect::<Vec<_>>()
         });
         logs.push(log.unwrap());
     }
@@ -421,13 +384,9 @@ fn leaving_a_story_part_way_drops_its_queued_steps() {
     let mut rt = runtime(Some(Some("Fade".into())));
     letter(&mut rt, "r");
     letter(&mut rt, "j");
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     letter(&mut rt, "k");
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 60.0); }
     assert_eq!(shows(&rt, "fade"), "[\"start\"]", "no burst of overdue steps on return");
 }
 
@@ -452,13 +411,10 @@ fn scene_state(rt: &Runtime<Real>) -> &Real {
 fn a_view_that_panics_falls_back_to_the_open_story() {
     thread_local! { static PANICS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
     fn flaky(_: &Lab, _: &mut Cx<Lab>) -> El {
-        if PANICS.replace(PANICS.get().saturating_sub(1)) > 0 {
-            panic!("a patched view panicked");
-        }
+        if PANICS.replace(PANICS.get().saturating_sub(1)) > 0 { panic!("a patched view panicked"); }
         text("steady").key("flaky")
     }
-    let mut rt =
-        runtime_with(base().story(Story::new("Fixes/Flaky", Lab::default, flaky)), Some(Some("Flaky".into())), true);
+    let mut rt = runtime_with(base().story(Story::new("Fixes/Flaky", Lab::default, flaky)), Some(Some("Flaky".into())), true);
     assert_eq!(shows(&rt, "flaky"), "steady");
     PANICS.set(1);
     rt.update(|s, _| s.count += 1);
@@ -473,9 +429,7 @@ struct Tip {
 }
 
 fn tip(p: &Tip, _: &mut Cx<Tip>) -> El {
-    let tip = (!p.hidden).then(|| {
-        el().key("tip").size(120.0, 120.0).transition(Transition::opacity()).on_hover_change(|_: &mut Tip, _, _| {})
-    });
+    let tip = (!p.hidden).then(|| el().key("tip").size(120.0, 120.0).transition(Transition::opacity()).on_hover_change(|_: &mut Tip, _, _| {}));
     col().w_full().h_full().children(tip)
 }
 
@@ -507,10 +461,7 @@ fn root_handlers_reach_the_app_above_the_bar_and_the_stage() {
     rt.frame(DT);
     rt.window_focus(false);
     rt.frame(DT);
-    assert_eq!(
-        (rt.state.pastes.as_slice(), rt.state.drops, rt.state.focus.last()),
-        (&["hi".to_owned()][..], 1, Some(&false))
-    );
+    assert_eq!((rt.state.pastes.as_slice(), rt.state.drops, rt.state.focus.last()), (&["hi".to_owned()][..], 1, Some(&false)));
     rt.update(|_, tx| tx.open_playground());
     rt.frame(DT);
     rt.paste("staged");
@@ -520,10 +471,7 @@ fn root_handlers_reach_the_app_above_the_bar_and_the_stage() {
     rt.window_focus(true);
     rt.frame(DT);
     let scene = scene_state(&rt);
-    assert_eq!(
-        (scene.pastes.as_slice(), scene.drops, scene.focus.as_slice()),
-        (&["staged".to_owned()][..], 2, &[true][..])
-    );
+    assert_eq!((scene.pastes.as_slice(), scene.drops, scene.focus.as_slice()), (&["staged".to_owned()][..], 2, &[true][..]));
     assert_eq!((rt.state.pastes.len(), rt.state.drops), (1, 1), "the real state is untouched");
 }
 
@@ -545,17 +493,12 @@ struct Tray {
 }
 
 fn tray(_: &Tray, _: &mut Cx<Tray>) -> El {
-    el().key("tray")
-        .w_full()
-        .h_full()
-        .on_drop_files(|_: &mut Tray, _, _| {})
-        .on_drop_hover(|p: &mut Tray, on, _| p.hovering = on)
+    el().key("tray").w_full().h_full().on_drop_files(|_: &mut Tray, _, _| {}).on_drop_hover(|p: &mut Tray, on, _| p.hovering = on)
 }
 
 #[test]
 fn a_new_stage_forgets_what_the_pointer_held_in_the_old_one() {
-    let mut rt =
-        runtime_with(base().story(Story::new("Fixes/Tray", Tray::default, tray)), Some(Some("Tray".into())), true);
+    let mut rt = runtime_with(base().story(Story::new("Fixes/Tray", Tray::default, tray)), Some(Some("Tray".into())), true);
     let at = center(&rt, "tray");
     rt.drag_files(vec!["a.txt".into()], Some(at));
     rt.frame(DT);
@@ -579,8 +522,7 @@ fn slow(_: &Lab, cx: &mut Cx<Lab>) -> El {
 
 #[test]
 fn a_storys_time_scale_stays_with_it() {
-    let mut rt =
-        runtime_with(base().story(Story::new("Fixes/Slow", Lab::default, slow)), Some(Some("Slow".into())), true);
+    let mut rt = runtime_with(base().story(Story::new("Fixes/Slow", Lab::default, slow)), Some(Some("Slow".into())), true);
     assert_eq!(rt.time_scale, 0.25);
     letter(&mut rt, "j");
     assert_eq!(rt.time_scale, 1.0, "the next story starts at the app's");
@@ -597,17 +539,14 @@ struct Knob {
 }
 
 fn knob(k: &Knob, _: &mut Cx<Knob>) -> El {
-    col()
-        .w_full()
-        .h_full()
+    col().w_full().h_full()
         .child(text(format!("value {}", k.value)).key("value"))
         .child(el().key("knob").size(60.0, 20.0).on_step(|k: &mut Knob, by, _| k.value += by))
 }
 
 #[test]
 fn an_element_focused_in_the_stage_keeps_its_keys_until_escape() {
-    let mut rt =
-        runtime_with(base().story(Story::new("Fixes/Knob", Knob::default, knob)), Some(Some("Knob".into())), true);
+    let mut rt = runtime_with(base().story(Story::new("Fixes/Knob", Knob::default, knob)), Some(Some("Knob".into())), true);
     let at = selected(&rt);
     tap(&mut rt, "knob");
     assert_eq!(focused(&rt).as_deref(), Some("knob"));
@@ -668,10 +607,7 @@ fn a_long_story_list_scrolls_and_reaches_what_was_off_screen() {
     let (x2, y2) = center(&rt, &item);
     assert!(y2 < y && y2 < 500.0, "the wheel scrolled the list up to the last story");
     let hit = rt.element_at(x2, y2).and_then(|p| p.key().map(str::to_owned));
-    assert!(
-        hit.is_some_and(|k| k == item || find(&rt, &k).is_some_and(|e| e.rect[1] >= y2 - 28.0)),
-        "the last story is hittable"
-    );
+    assert!(hit.is_some_and(|k| k == item || find(&rt, &k).is_some_and(|e| e.rect[1] >= y2 - 28.0)), "the last story is hittable");
 }
 
 #[path = "groups_tests.rs"]
@@ -703,3 +639,6 @@ mod press;
 
 #[path = "widths_tests.rs"]
 mod widths_tests;
+
+#[path = "time_tests.rs"]
+mod time_tests;

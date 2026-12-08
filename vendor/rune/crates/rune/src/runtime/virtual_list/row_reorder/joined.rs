@@ -42,21 +42,21 @@ impl RuntimeCore {
         let mut saved = paint_tracks::Finder::default();
         for (at, &r) in rows.iter().enumerate() {
             let Some(key) = nodes[r].vis.row_face else { continue };
-            if !nodes[r].whole || nodes[r].streaming || nodes[r].instant_changes {
+            if !nodes[r].whole() || nodes[r].streaming() || nodes[r].instant_changes() {
                 previous = None;
                 continue;
             }
-            let Some(i) = (r..nodes.len())
-                .take_while(|&j| j == r || nodes[j].parent.is_some_and(|p| p >= r))
-                .find(|&j| nodes[j].named(key))
+            let Some(i) =
+                (r..nodes.len()).take_while(|&j| j == r || nodes[j].parent.is_some_and(|p| p >= r)).find(|&j| nodes[j].named(key))
             else {
                 previous = None;
                 continue;
             };
             let face = Face { row: nodes[r].id, ink: nodes[i].id, height: nodes[i].local.h };
-            let seen = nodes[r].key.as_deref().is_some_and(|k| {
-                list.index_of(k).is_some_and(|p| range.contains(&p)) && list.drawn.iter().any(|s| s == k)
-            });
+            let seen = nodes[r]
+                .key
+                .as_deref()
+                .is_some_and(|k| list.index_of(k).is_some_and(|p| range.contains(&p)) && list.drawn.iter().any(|s| s == k));
             let Some(ink) = saved
                 .find(&self.tree.nodes, face.ink)
                 .and_then(|oi| self.paint.drawn.get(oi))
@@ -77,11 +77,8 @@ impl RuntimeCore {
             }
             let from = ink[1] - edge;
             let raw = kept.map_or(from, |s| s.raw);
-            let boundary = if joined {
-                Boundary::Joined { raw_from: raw }
-            } else {
-                Boundary::Opening { between: nodes[rows[prev + 1]].id }
-            };
+            let boundary =
+                if joined { Boundary::Joined { raw_from: raw } } else { Boundary::Opening { between: nodes[rows[prev + 1]].id } };
             stack.seams.push(Seam { top, bottom: face, from, raw, boundary });
         }
     }
@@ -98,24 +95,16 @@ impl RuntimeCore {
                 let top = |row: usize, ink: usize, dy: &[f32]| {
                     self.scene.presented(self.tree.nodes[ink].id).map(|p| {
                         p.rect.y
-                            + std::iter::successors(Some(ink), |&k| self.tree.nodes[k].parent.filter(|&q| q >= row))
-                                .map(|k| dy[k])
-                                .sum::<f32>()
+                            + std::iter::successors(Some(ink), |&k| self.tree.nodes[k].parent.filter(|&q| q >= row)).map(|k| dy[k]).sum::<f32>()
                     })
                 };
-                let (Some(ay), Some(by)) = (top(a, i, &self.paint.row_dy), top(b, j, &self.paint.row_dy)) else {
-                    continue;
-                };
+                let (Some(ay), Some(by)) = (top(a, i, &self.paint.row_dy), top(b, j, &self.paint.row_dy)) else { continue };
                 let end = ay + self.tree.nodes[i].local.h;
                 let raw = by - end;
                 let goal = self.tree.nodes[j].target[1] - self.tree.nodes[i].target[3];
                 let want = match seam.boundary {
                     Boundary::Joined { raw_from } => {
-                        let left = if (raw_from - goal).abs() < 0.01 {
-                            0.0
-                        } else {
-                            ((raw - goal) / (raw_from - goal)).clamp(0.0, 1.0)
-                        };
+                        let left = if (raw_from - goal).abs() < 0.01 { 0.0 } else { ((raw - goal) / (raw_from - goal)).clamp(0.0, 1.0) };
                         goal + (seam.from - goal) * left
                     }
                     Boundary::Opening { between } => {
@@ -138,9 +127,10 @@ impl RuntimeCore {
                 }
             }
             if !stack.moving
-                && !stack.seams.iter().any(|s| {
-                    [s.top.row, s.bottom.row].iter().any(|&id| self.scene.store().is_animating(id, prop::OFFSET))
-                })
+                && !stack
+                    .seams
+                    .iter()
+                    .any(|s| [s.top.row, s.bottom.row].iter().any(|&id| self.scene.store().is_animating(id, prop::OFFSET)))
             {
                 stack.seams.clear();
             }

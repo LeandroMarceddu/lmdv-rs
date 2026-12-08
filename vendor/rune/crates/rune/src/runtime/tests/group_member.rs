@@ -10,22 +10,9 @@ const DT: f64 = 1.0 / 120.0;
 /// only the pointer lights the row.
 fn view(pointer: &bool, _: &mut Cx<bool>) -> El {
     let fade = Curve::tween(0.15, Easing::LINEAR);
-    let chevron = el()
-        .key("chevron")
-        .size(10.0, 10.0)
-        .fill(Color::WHITE)
-        .group_opacity(0.0, 1.0)
-        .group_focus_within("toggle")
-        .group_motion(fade, fade);
-    let toggle =
-        crate::row().key("toggle").focusable(true).size(100.0, 40.0).on_press(|_: &mut bool| {}).child(chevron);
-    let menu = el()
-        .key("menu")
-        .focusable(true)
-        .size(20.0, 20.0)
-        .fill(Color::WHITE)
-        .on_press(|_: &mut bool| {})
-        .group_opacity(0.0, 1.0);
+    let chevron = el().key("chevron").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0).group_focus_within("toggle").group_motion(fade, fade);
+    let toggle = crate::row().key("toggle").focusable(true).size(100.0, 40.0).on_press(|_: &mut bool| {}).child(chevron);
+    let menu = el().key("menu").focusable(true).size(20.0, 20.0).fill(Color::WHITE).on_press(|_: &mut bool| {}).group_opacity(0.0, 1.0);
     let row = crate::row().key("row").size(200.0, 40.0).hover_motion(Anim::INSTANT, Anim::INSTANT);
     let row = if *pointer { row.hover_group_pointer() } else { row.hover_group() };
     col().size(200.0, 100.0).child(row.child(toggle).child(menu))
@@ -41,12 +28,7 @@ fn tab(rt: &mut Runtime<bool>) {
 
 /// `key`'s opacity over the next `frames` frames.
 fn run(rt: &mut Runtime<bool>, key: &str, frames: usize) -> Vec<f32> {
-    (0..frames)
-        .map(|_| {
-            rt.frame(DT);
-            alpha(rt, key)
-        })
-        .collect()
+    (0..frames).map(|_| { rt.frame(DT); alpha(rt, key) }).collect()
 }
 
 #[test]
@@ -106,11 +88,9 @@ fn a_hover_group_still_lights_for_focus_inside_it() {
 #[test]
 fn a_named_ancestor_is_the_nearest_one_with_that_key() {
     fn nested(_: &bool, _: &mut Cx<bool>) -> El {
-        let mark =
-            el().key("mark").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0).group_focus_within("outer");
+        let mark = el().key("mark").size(10.0, 10.0).fill(Color::WHITE).group_opacity(0.0, 1.0).group_focus_within("outer");
         let inner = crate::row().key("inner").size(50.0, 20.0).child(mark);
-        let outer =
-            crate::row().key("outer").focusable(true).size(100.0, 20.0).on_press(|_: &mut bool| {}).child(inner);
+        let outer = crate::row().key("outer").focusable(true).size(100.0, 20.0).on_press(|_: &mut bool| {}).child(inner);
         let other = crate::row().key("other").focusable(true).size(100.0, 20.0).on_press(|_: &mut bool| {});
         col().key("list").size(200.0, 100.0).hover_group_pointer().child(outer).child(other)
     }
@@ -118,19 +98,11 @@ fn a_named_ancestor_is_the_nearest_one_with_that_key() {
     rt.frame(0.0);
     assert_eq!(alpha(&rt, "mark"), 0.0);
     tab(&mut rt);
-    for _ in 0..4 {
-        rt.frame(DT);
-    }
+    for _ in 0..4 { rt.frame(DT); }
     assert_eq!(rt.focused_key().as_deref(), Some("outer"));
-    assert_eq!(
-        alpha(&rt, "mark"),
-        1.0,
-        "focus on the ancestor two levels up shows it, at once without curves of its own"
-    );
+    assert_eq!(alpha(&rt, "mark"), 1.0, "focus on the ancestor two levels up shows it, at once without curves of its own");
     tab(&mut rt);
-    for _ in 0..4 {
-        rt.frame(DT);
-    }
+    for _ in 0..4 { rt.frame(DT); }
     assert_eq!(rt.focused_key().as_deref(), Some("other"));
     assert_eq!(alpha(&rt, "mark"), 0.0, "focus elsewhere in the pointer group doesn't");
 }

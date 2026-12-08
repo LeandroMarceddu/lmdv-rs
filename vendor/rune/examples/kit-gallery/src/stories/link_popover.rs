@@ -17,8 +17,16 @@ fn link_card_copy(url: &str) -> (&'static str, &'static str) {
 pub(super) fn markdown_link_popover(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
     if let Some((url, rect)) = &s.link_popover {
         let (title, summary) = link_card_copy(url);
-        let coords = format!("rect: [{:.1}, {:.1}, {:.1}, {:.1}]", rect[0], rect[1], rect[2], rect[3]);
-        layer.push(el().key("link-popover-anchor").absolute(rect[0], rect[1]).size(rect[2], rect[3]).a11y_hidden());
+        let coords = format!(
+            "rect: [{:.1}, {:.1}, {:.1}, {:.1}]",
+            rect[0], rect[1], rect[2], rect[3]
+        );
+        layer.push(
+            el().key("link-popover-anchor")
+                .absolute(rect[0], rect[1])
+                .size(rect[2], rect[3])
+                .a11y_hidden(),
+        );
         let card = popover::raised(
             k,
             col()
@@ -48,7 +56,13 @@ pub(super) fn markdown_link_popover(s: &G, k: &Kit, layer: &mut Vec<El>) -> El {
         .role("dialog")
         .label(format!("{title} preview"))
         .modal(true, |s: &mut G| s.link_popover = None);
-        layer.push(popover::anchored(k, card, "link-popover-anchor", Placement::BottomStart, 6.0));
+        layer.push(popover::anchored(
+            k,
+            card,
+            "link-popover-anchor",
+            Placement::BottomStart,
+            6.0,
+        ));
     }
 
     let status = match &s.link_popover {
@@ -119,8 +133,10 @@ mod tests {
     #[test]
     fn link_popover_story_opens_beside_link_on_click_and_keyboard() {
         let mut g = init();
-        let (_, setup) =
-            stories::SCENES.iter().find(|(id, _)| *id == "rune-markdown--link-popover").expect("link-popover scene");
+        let (_, setup) = stories::SCENES
+            .iter()
+            .find(|(id, _)| *id == "rune-markdown--link-popover")
+            .expect("link-popover scene");
         setup(&mut g);
 
         let mut rt = Runtime::new(g, view, (640.0, 360.0), Env::new(true, 1.0));
@@ -128,7 +144,11 @@ mod tests {
         settle(&mut rt);
 
         // Pointer click on @alex opens the popover below @alex.
-        let alex = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("mention:alex")).expect("@alex link");
+        let alex = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("mention:alex"))
+            .expect("@alex link");
         rt.pointer_down(alex.rect[0] + alex.rect[2] * 0.5, alex.rect[1] + alex.rect[3] * 0.5);
         rt.pointer_up(alex.rect[0] + alex.rect[2] * 0.5, alex.rect[1] + alex.rect[3] * 0.5);
         settle(&mut rt);
@@ -136,8 +156,11 @@ mod tests {
         let (url, rect) = rt.state.link_popover.as_ref().expect("popover from click");
         assert_eq!(url, "mention:alex");
         assert!((rect[0] - alex.rect[0]).abs() < 0.5 && (rect[1] - alex.rect[1]).abs() < 0.5);
-        let card =
-            rt.elements().into_iter().find(|e| e.key.as_deref() == Some("link-popover-card")).expect("popover card");
+        let card = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("link-popover-card"))
+            .expect("popover card");
         assert!((card.rect[1] - (rect[1] + rect[3] + 6.0)).abs() < 1.0);
 
         // Escape dismisses, then keyboard Enter on #2061 opens beside #2061.
@@ -145,7 +168,11 @@ mod tests {
         settle(&mut rt);
         assert!(rt.state.link_popover.is_none());
 
-        let issue = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("ref:2061")).expect("#2061 link");
+        let issue = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("ref:2061"))
+            .expect("#2061 link");
         rt.update(|_, tx| tx.focus("ref:2061", true));
         settle(&mut rt);
         rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });

@@ -75,12 +75,10 @@ fn dashes_antialias_like_the_solid_border_and_show_the_fill_between() {
     assert!(px(&solid, 30, 8)[3] > 250 && px(&solid, 30, 9)[3] > 250);
     // Round the top-right corner (centre line radius 13 about (114, 22)) the pattern goes on:
     // the gap that started on the top edge, then a dash.
-    let corner: Vec<u8> = (0..=16)
-        .map(|n| {
-            let a = n as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
-            px(&dashed, (114.0 + 13.0 * a.sin()) as usize, (22.0 - 13.0 * a.cos()) as usize)[3]
-        })
-        .collect();
+    let corner: Vec<u8> = (0..=16).map(|n| {
+        let a = n as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+        px(&dashed, (114.0 + 13.0 * a.sin()) as usize, (22.0 - 13.0 * a.cos()) as usize)[3]
+    }).collect();
     assert!(corner[..2].iter().all(|a| *a == 0) && corner[6..14].iter().all(|a| *a > 150), "{corner:?}");
 
     let filled = pixels(&gpu, &mut frame(Mode::FilledDashed));

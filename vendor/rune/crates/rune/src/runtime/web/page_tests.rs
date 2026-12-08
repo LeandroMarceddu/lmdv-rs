@@ -1,8 +1,7 @@
 use super::*;
 
 fn tall(_: &u32, _: &mut Cx<u32>) -> El {
-    crate::col()
-        .w_full()
+    crate::col().w_full()
         .child(crate::col().key("top").w_full().h(300.0))
         .child(crate::col().key("button").w_full().h(100.0).on_press(|n: &mut u32| *n += 1))
         .child(crate::col().key("bottom").w_full().h(600.0))
@@ -34,8 +33,7 @@ fn a_page_lays_out_at_its_height_and_draws_the_band_it_is_scrolled_to() {
 #[test]
 fn negative_scroll_rubber_bands_the_page_downward() {
     fn doc(_: &u32, _: &mut Cx<u32>) -> El {
-        crate::col()
-            .w_full()
+        crate::col().w_full()
             .child(crate::text("Top of the page").key("top").w_full().h(300.0))
             .child(crate::col().key("bottom").w_full().h(600.0))
     }
@@ -133,27 +131,20 @@ fn a_mirror_keeps_its_document_position_across_band_anchors() {
 #[test]
 fn a_band_knows_which_part_of_it_the_window_shows() {
     fn tall_visible(_: &u32, _: &mut Cx<u32>) -> El {
-        crate::col()
-            .w_full()
-            .child(
-                crate::col().key("button").w_full().h(100.0).on_visible(|s: &mut u32, on: bool, _| *s = u32::from(on)),
-            )
+        crate::col().w_full()
+            .child(crate::col().key("button").w_full().h(100.0).on_visible(|s: &mut u32, on: bool, _| *s = u32::from(on)))
             .child(crate::col().key("fill").w_full().h(900.0))
     }
     let mut rt = Runtime::new(0u32, tall_visible, (400.0, 200.0), Env::default());
     rt.page_mode();
     rt.set_band(712.0, 200.0);
-    for _ in 0..3 {
-        rt.frame(0.0);
-    }
+    for _ in 0..3 { rt.frame(0.0); }
     assert_eq!(rt.state, 1, "the button is on screen at the top");
 
     // Inside the skirt no frame is drawn at all: the window moves within the band, and the band
     // still holds the button where it drew it.
     assert!(!rt.set_page_scroll(380.0));
-    for _ in 0..3 {
-        rt.frame(0.0);
-    }
+    for _ in 0..3 { rt.frame(0.0); }
     assert_eq!(rt.page_window(), (380.0, 200.0), "the window is inside the band, not at its top");
     assert_eq!(rt.drawn_box(1)[1], 0.0, "the band still draws it where it was drawn");
     assert_eq!(rt.state, 0, "but the window has moved past it");

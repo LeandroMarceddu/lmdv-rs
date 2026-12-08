@@ -16,8 +16,8 @@
 
 use rune::tok::{self, type_};
 use rune::{
-    App, AppSpec, Cx, Drag, El, Key, KeyEvent, MediaKey, MediaSource, Phase, Player, PlayerState, PointerEvent,
-    SurfaceFit, ThumbnailPrecision, Thumbnails, Tx, Waker, col, el, row, text,
+    App, AppSpec, Cx, Drag, El, Key, KeyEvent, MediaKey, MediaSource, Phase, Player, PlayerState,
+    PointerEvent, SurfaceFit, ThumbnailPrecision, Thumbnails, Tx, Waker, col, el, row, text,
 };
 use std::time::Duration;
 
@@ -105,8 +105,10 @@ fn ensure_filmstrip(s: &mut Viewer) -> bool {
     }
     let Some(dur) = s.clip.duration().filter(|d| *d > 0.0) else { return false };
     let times = (0..FILMSTRIP_COUNT).map(|i| (i as f64 + 0.5) * dur / FILMSTRIP_COUNT as f64);
-    let mut req =
-        Thumbnails::request(s.source.clone()).times(times).max_size(160).precision(ThumbnailPrecision::NearestKeyframe);
+    let mut req = Thumbnails::request(s.source.clone())
+        .times(times)
+        .max_size(160)
+        .precision(ThumbnailPrecision::NearestKeyframe);
     if let Some(waker) = s.waker.clone() {
         req = req.waker(waker);
     }
@@ -188,8 +190,11 @@ fn scrub_bar(s: &Viewer, t: &tok::Theme) -> El {
     let travel = WIDTH - KNOB;
     let step = if duration > 0.0 { (duration / 20.0).clamp(0.1, 5.0) } else { 1.0 };
     let to_time = move |x: f32, dur: f64| f64::from(((x - KNOB / 2.0) / travel).clamp(0.0, 1.0)) * dur;
-    let value_text =
-        if duration > 0.0 { format!("{shown_time:.2} / {duration:.2} s") } else { format!("{shown_time:.2} s") };
+    let value_text = if duration > 0.0 {
+        format!("{shown_time:.2} / {duration:.2} s")
+    } else {
+        format!("{shown_time:.2} s")
+    };
     el().key("scrub")
         .role("slider")
         .label("Playback position")
@@ -298,7 +303,9 @@ fn filmstrip_row(s: &Viewer, strip: &Thumbnails, t: &tok::Theme) -> El {
             }
         }));
     box_col = box_col.child(strip_row);
-    if all_failed && let Some(err) = strip.frame(0).and_then(|f| f.error()) {
+    if all_failed
+        && let Some(err) = strip.frame(0).and_then(|f| f.error())
+    {
         box_col = box_col.child(text(err).font(type_::LABEL).color(t.text_secondary));
     }
     if let Some(idx) = s.hover_thumb
@@ -315,7 +322,10 @@ fn filmstrip_row(s: &Viewer, strip: &Thumbnails, t: &tok::Theme) -> El {
                 .radius(6.0)
                 .pixels_fit(thumb.pixels(), SurfaceFit::Fit)
         } else {
-            el().key("hover-thumb-image").size(PREVIEW_W, PREVIEW_H).radius(6.0).fill(t.control_track)
+            el().key("hover-thumb-image")
+                .size(PREVIEW_W, PREVIEW_H)
+                .radius(6.0)
+                .fill(t.control_track)
         };
         let center_x = (idx as f32 + 0.5) * tile_w;
         let card_w = PREVIEW_W + 8.0;
@@ -393,9 +403,7 @@ fn view(s: &Viewer, _: &mut Cx<Viewer>) -> El {
                 .on_press(move |s: &mut Viewer| s.clip.step(delta))
                 .child(text(title).font(type_::LABEL).color(t.text))
         };
-        let mut controls = row()
-            .gap(8.0)
-            .items_center()
+        let mut controls = row().gap(8.0).items_center()
             .child(step_btn("step-back", "-1f", "Previous frame", -1))
             .child(step_btn("step-forward", "+1f", "Next frame", 1));
         if !readout.is_empty() {
@@ -412,12 +420,7 @@ fn view(s: &Viewer, _: &mut Cx<Viewer>) -> El {
 }
 
 fn main() {
-    let spec = AppSpec {
-        setup: Some(setup),
-        poll: Some(poll),
-        on_key: Some(on_key),
-        ..AppSpec::new("Video player", (520.0, 440.0), state, view)
-    };
+    let spec = AppSpec { setup: Some(setup), poll: Some(poll), on_key: Some(on_key), ..AppSpec::new("Video player", (520.0, 440.0), state, view) };
     App::new(spec).media_keys().run();
 }
 

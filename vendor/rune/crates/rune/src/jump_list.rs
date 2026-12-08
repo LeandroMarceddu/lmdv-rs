@@ -43,9 +43,7 @@ pub struct JumpList {
 }
 
 impl JumpList {
-    pub fn new() -> Self {
-        Self::default()
-    }
+    pub fn new() -> Self { Self::default() }
 
     pub fn task(mut self, item: JumpItem) -> Self {
         self.tasks.push(item);
@@ -61,9 +59,7 @@ impl JumpList {
 
     /// A category of entries under `name`; an empty one isn't shown.
     pub fn category(mut self, name: impl Into<String>, items: Vec<JumpItem>) -> Self {
-        if !items.is_empty() {
-            self.categories.push((name.into(), items));
-        }
+        if !items.is_empty() { self.categories.push((name.into(), items)); }
         self
     }
 }
@@ -71,9 +67,7 @@ impl JumpList {
 /// Replaces the app's jump list with `list`: on Windows off the UI thread, on macOS as the Dock
 /// menu (call it on the main thread). Does nothing elsewhere, and for headless runs.
 pub fn set_jump_list(list: JumpList) {
-    if crate::is_headless() {
-        return;
-    }
+    if crate::is_headless() { return; }
     #[cfg(target_os = "windows")]
     crate::platform::win32::jump_list::set(list);
     #[cfg(target_os = "macos")]

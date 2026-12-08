@@ -3,13 +3,9 @@
 use super::*;
 use crate::{App, AppSpec, el};
 
-fn app(title: &'static str) -> App<()> {
-    App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el()))
-}
+fn app(title: &'static str) -> App<()> { App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el())) }
 
-fn chord(text: &str) -> Shortcut {
-    text.parse().unwrap()
-}
+fn chord(text: &str) -> Shortcut { text.parse().unwrap() }
 
 #[test]
 fn a_closed_service_refuses_and_a_new_host_starts_empty() {
@@ -54,11 +50,7 @@ fn static_shortcuts_wait_for_the_next_attach_whatever_the_state() {
     let guard = Guard::attach(&app.shared, Arc::new(|| {}), true, false);
     app.shared.shortcuts.fire(&chord("ctrl+alt+w")).unwrap();
     app.shared.shortcuts.fire(&chord("ctrl+alt+q")).unwrap();
-    assert_eq!(
-        app.shared.shortcuts.fire(&chord("ctrl+alt+p")),
-        Err(ShortcutError::UnknownId),
-        "consumed by the first host"
-    );
+    assert_eq!(app.shared.shortcuts.fire(&chord("ctrl+alt+p")), Err(ShortcutError::UnknownId), "consumed by the first host");
     assert!(matches!(app.handle().take_shortcut_errors().as_slice(), [ShortcutError::InvalidAccelerator(_)]));
     drop(guard);
 }
@@ -68,14 +60,7 @@ fn static_shortcuts_wait_for_the_next_attach_whatever_the_state() {
 fn closing_releases_callers_waiting_for_the_owner() {
     let app = app("Waiting");
     let (wake, woke) = mpsc::channel();
-    let guard = Guard::attach(
-        &app.shared,
-        Arc::new(move || {
-            wake.send(()).ok();
-        }),
-        true,
-        false,
-    );
+    let guard = Guard::attach(&app.shared, Arc::new(move || { wake.send(()).ok(); }), true, false);
     let handle = app.handle();
     let caller = std::thread::spawn(move || handle.register_shortcut("ctrl+alt+c".parse().unwrap(), |_, _| {}));
     woke.recv().unwrap();
@@ -89,20 +74,10 @@ fn closing_releases_callers_waiting_for_the_owner() {
 fn a_second_host_keeps_waiting_callers_and_either_close_ends_the_service() {
     let app = app("Second");
     let (first_wake, first_woke) = mpsc::channel();
-    let first = Guard::attach(
-        &app.shared,
-        Arc::new(move || {
-            first_wake.send(()).ok();
-        }),
-        true,
-        false,
-    );
+    let first = Guard::attach(&app.shared, Arc::new(move || { first_wake.send(()).ok(); }), true, false);
     let handle = app.handle();
     let chord = chord("ctrl+alt+s");
-    let caller = {
-        let (handle, chord) = (handle.clone(), chord.clone());
-        std::thread::spawn(move || handle.register_shortcut(chord, |_, _| {}))
-    };
+    let caller = { let (handle, chord) = (handle.clone(), chord.clone()); std::thread::spawn(move || handle.register_shortcut(chord, |_, _| {})) };
     first_woke.recv().unwrap();
 
     let second = Guard::attach(&app.shared, Arc::new(|| {}), true, false);

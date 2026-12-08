@@ -6,7 +6,13 @@ fn bgra_frame(width: u32, height: u32, bgra: [u8; 4]) -> ByteFrame {
     for _ in 0..(width * height) {
         pixels.extend_from_slice(&bgra);
     }
-    ByteFrame { width, height, format: Format::Bgra, color: ColorInfo::default(), planes: [pixels, Vec::new()] }
+    ByteFrame {
+        width,
+        height,
+        format: Format::Bgra,
+        color: ColorInfo::default(),
+        planes: [pixels, Vec::new()],
+    }
 }
 
 /// Samples a single `Bgra8Unorm` texture in a custom pipeline and reads back the center pixel.
@@ -45,7 +51,11 @@ fn fs() -> @location(0) vec4<f32> {
             module: &shader,
             entry_point: Some("fs"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
         }),
         primitive: Default::default(),
         depth_stencil: None,
@@ -72,10 +82,7 @@ fn fs() -> @location(0) vec4<f32> {
                 view: &target.view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
@@ -119,10 +126,7 @@ fn surface_importer_imports_bgra_and_nv12_and_caches_by_frame() {
     // Sampling the imported texture in a custom pipeline yields the pushed colour
     // (Offscreen uses Rgba8UnormSrgb, so linear values from Bgra8Unorm are sRGB-encoded on write).
     let sampled = sample_bgra(&gpu, first.texture(), OFFSCREEN_FORMAT);
-    assert!(
-        sampled[0] > sampled[1] && sampled[1] > sampled[2] && sampled[3] == 255,
-        "unexpected BGRA sample: {sampled:?}"
-    );
+    assert!(sampled[0] > sampled[1] && sampled[1] > sampled[2] && sampled[3] == 255, "unexpected BGRA sample: {sampled:?}");
 
     // Unchanged frame hits the cache (identical wgpu::Texture handle).
     let cached = importer.import(&gpu.queue, &surface).unwrap().expect("cached BGRA");
@@ -144,7 +148,7 @@ fn surface_importer_imports_bgra_and_nv12_and_caches_by_frame() {
     assert_eq!(nv12.size(), [16, 10]);
     assert_eq!(nv12.upright_size(), [10, 16], "90-degree orientation swaps upright dimensions");
     assert_eq!(nv12.orient(), Orient([0, 1, -1, 0]));
-    assert_eq!(nv12.color(), ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709 });
+    assert_eq!(nv12.color(), ColorInfo { matrix: Matrix::Bt709, transfer: Transfer::Bt709, gamut: ColorGamut::Srgb });
     assert_eq!(nv12.frame_id(), 8);
     assert_eq!(nv12.planes().len(), 2);
     assert_eq!(nv12.texture().format(), wgpu::TextureFormat::R8Unorm);
@@ -235,10 +239,7 @@ fn surface_importer_imports_macos_iosurface_pixel_buffer_zero_copy() {
     assert_eq!(importer.live_planes(), 1);
 
     let sampled = sample_bgra(&gpu, imported.texture(), OFFSCREEN_FORMAT);
-    assert!(
-        sampled[0] > sampled[1] && sampled[1] > sampled[2] && sampled[3] == 255,
-        "unexpected IOSurface sample: {sampled:?}"
-    );
+    assert!(sampled[0] > sampled[1] && sampled[1] > sampled[2] && sampled[3] == 255, "unexpected IOSurface sample: {sampled:?}");
 
     drop(imported);
     surface.clear();
@@ -261,6 +262,7 @@ fn surface_importer_imports_windows_shared_texture_and_signals_fence() {
 
     let Some(gpu) = Gpu::headless_wgpu() else { return };
     #[allow(unsafe_code)]
+    // SAFETY: borrows the live DX12 device to create a shared texture and shared fence for this test.
     let (tex_name, _tex_res, tex_handle, fence_name, fence, fence_handle) = unsafe {
         let hal = gpu.device.as_hal::<wgpu::hal::api::Dx12>().expect("DX12 backend");
         let raw = hal.raw_device();
@@ -280,29 +282,21 @@ fn surface_importer_imports_windows_shared_texture_and_signals_fence() {
             Flags: D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
         };
         let mut resource: Option<ID3D12Resource> = None;
-        raw.CreateCommittedResource(
-            &heap,
-            D3D12_HEAP_FLAG_SHARED,
-            &desc,
-            D3D12_RESOURCE_STATE_COMMON,
-            None,
-            &mut resource,
-        )
-        .expect("shared texture");
+        raw.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut resource)
+            .expect("shared texture");
         let resource = resource.expect("resource");
-        let tex_handle =
-            raw.CreateSharedHandle(&resource, None, GENERIC_ALL.0, &HSTRING::from(&tex_name)).expect("tex handle");
+        let tex_handle = raw.CreateSharedHandle(&resource, None, GENERIC_ALL.0, &HSTRING::from(&tex_name)).expect("tex handle");
 
         let fence_name = format!("Local\\rune-importer-test-fence-{pid}");
         let fence: ID3D12Fence = raw.CreateFence(0, D3D12_FENCE_FLAG_SHARED).expect("shared fence");
-        let fence_handle =
-            raw.CreateSharedHandle(&fence, None, GENERIC_ALL.0, &HSTRING::from(&fence_name)).expect("fence handle");
+        let fence_handle = raw.CreateSharedHandle(&fence, None, GENERIC_ALL.0, &HSTRING::from(&fence_name)).expect("fence handle");
         (tex_name, resource, tex_handle, fence_name, fence, fence_handle)
     };
     struct CloseOnDrop(HANDLE);
     impl Drop for CloseOnDrop {
         #[allow(unsafe_code)]
         fn drop(&mut self) {
+            // SAFETY: `self.0` is a valid NT handle created by `CreateSharedHandle` and owned uniquely here.
             unsafe { CloseHandle(self.0) }.ok();
         }
     }
@@ -310,7 +304,9 @@ fn surface_importer_imports_windows_shared_texture_and_signals_fence() {
 
     let mut importer = SurfaceImporter::new(&gpu.device);
     let surface = NativeSurface::new();
-    surface.push_shared(windows::SharedTexture::named(&tex_name, 16, 16).release_fence(&fence_name, 5), 5).unwrap();
+    surface
+        .push_shared(windows::SharedTexture::named(&tex_name, 16, 16).release_fence(&fence_name, 5), 5)
+        .unwrap();
 
     let imported = importer.import(&gpu.queue, &surface).unwrap().expect("shared texture imported");
     assert_eq!(imported.format(), Format::Bgra);
@@ -320,6 +316,7 @@ fn surface_importer_imports_windows_shared_texture_and_signals_fence() {
     importer.submit(&gpu.queue, gpu.device.create_command_encoder(&Default::default()));
     gpu.device.poll(wgpu::PollType::wait_indefinitely()).ok();
     #[allow(unsafe_code)]
+    // SAFETY: plain read of the completed fence value on the live shared D3D12 fence.
     let completed = unsafe { fence.GetCompletedValue() };
     assert!(completed >= 5, "release fence should reach 5, got {completed}");
 

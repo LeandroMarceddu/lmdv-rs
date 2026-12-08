@@ -166,7 +166,7 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | M-12 | Full Mermaid 11 | 17 native families; unsupported → code block | **substitute** |
 | R-20/X-03 | Rich copy of a selection | `Ctrl+C` on an article selection maps its top-level blocks to the source range and exports the rich fragment + selected text; block-granular. `Ctrl+Shift+C` stays whole-document | **done** |
 | R-07 | Space pages the article even with a control focused | Keyboard focus on an interactive control keeps Space activation (accessibility-first); PageDown always pages and Space pages with the article/block focused | **substitute** (OI-161, user 2026-11-20) |
-| R-19 | Click-to-source centring and landing flash | Owning block as the hit proxy, 40 pt horizontal reveal margin, static 1.2 s landing band | **substitute** (OI-163, user 2026-11-20) |
+| R-19 | Find reveal centring and landing flash | Find reveal centres from painted highlight boxes (including exact inner-scroller x); the static 1.2 s landing band and the outline list wrapper remain accepted substitutes | **substitute** (OI-163, geometry halves fixed) |
 | T-17 | Tab strip wheel translation and overflow timing | Plain vertical wheel scrolls the strip horizontally; the ⌄ is predicted on the first eligible frame. T-09's keyCode fallback stays upstream | **done** (OI-166 wheel half) |
 | E-32 / S-16 | Native spelling suggestions menu | Underlines and engine suggestions appended to Rune's built-in field menu in source and block fields | **done** (OI-174) |
 | P-11 | Flat `editor-spell` key | Stored as `prefs.json` `editor.spellcheck`; off survives restart | **substitute** (OI-175) |

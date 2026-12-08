@@ -10,10 +10,11 @@ use crate::git_rev;
 use crate::{CliError, DEFAULT_REPO_URL, DEFAULT_REV, default_patches};
 
 const RUST_KEYWORDS: &[&str] = &[
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
-    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self",
-    "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "abstract", "become",
-    "box", "do", "final", "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield", "gen",
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+    "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+    "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
+    "type", "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final",
+    "macro", "override", "priv", "try", "typeof", "unsized", "virtual", "yield", "gen",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +31,9 @@ pub fn validate_package_name(name: &str) -> Result<(), CliError> {
     let mut chars = name.chars();
     let first = chars.next().unwrap_or('\0');
     if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err(CliError::usage(format!("invalid package name '{name}': must start with an ASCII letter or '_'")));
+        return Err(CliError::usage(format!(
+            "invalid package name '{name}': must start with an ASCII letter or '_'"
+        )));
     }
     if !chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err(CliError::usage(format!(
@@ -47,22 +50,35 @@ pub fn validate_package_name(name: &str) -> Result<(), CliError> {
 
 /// Executes `rune new`, writing a ready-to-run Rune app to `opts.target`.
 pub fn run(opts: &NewArgs) -> Result<(), CliError> {
-    let cwd = std::env::current_dir().map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
-    let target_dir = if opts.target.is_absolute() { opts.target.clone() } else { cwd.join(&opts.target) };
+    let cwd = std::env::current_dir()
+        .map_err(|err| CliError::new(format!("cannot read current directory: {err}")))?;
+    let target_dir = if opts.target.is_absolute() {
+        opts.target.clone()
+    } else {
+        cwd.join(&opts.target)
+    };
 
     let pkg_name = match &opts.name {
         Some(n) => n.clone(),
         None => target_dir
             .file_name()
             .and_then(|s| s.to_str())
-            .ok_or_else(|| CliError::usage("could not infer package name from path; pass --name <package>"))?
+            .ok_or_else(|| {
+                CliError::usage(
+                    "could not infer package name from path; pass --name <package>",
+                )
+            })?
             .to_string(),
     };
     validate_package_name(&pkg_name)?;
 
     if target_dir.exists() && !opts.force {
-        let mut entries = fs::read_dir(&target_dir)
-            .map_err(|err| CliError::new(format!("failed to inspect {}: {err}", target_dir.display())))?;
+        let mut entries = fs::read_dir(&target_dir).map_err(|err| {
+            CliError::new(format!(
+                "failed to inspect {}: {err}",
+                target_dir.display()
+            ))
+        })?;
         if entries.next().is_some() {
             return Err(CliError::new(format!(
                 "destination {} already exists and is not empty (pass --force to overwrite)",
@@ -72,7 +88,11 @@ pub fn run(opts: &NewArgs) -> Result<(), CliError> {
     }
 
     let source = if let Some(rune_path) = &opts.rune_path {
-        let resolved = if rune_path.is_absolute() { rune_path.clone() } else { cwd.join(rune_path) };
+        let resolved = if rune_path.is_absolute() {
+            rune_path.clone()
+        } else {
+            cwd.join(rune_path)
+        };
         let resolved = crate::config::canonical_or_self(&resolved)?;
         if !resolved.join("crates/rune/Cargo.toml").is_file() {
             return Err(CliError::new(format!(
@@ -82,7 +102,10 @@ pub fn run(opts: &NewArgs) -> Result<(), CliError> {
         }
         RuneSource::LocalPath(resolved)
     } else {
-        let url = opts.git.clone().unwrap_or_else(|| DEFAULT_REPO_URL.to_string());
+        let url = opts
+            .git
+            .clone()
+            .unwrap_or_else(|| DEFAULT_REPO_URL.to_string());
         let rev = git_rev::resolve_git_rev(
             opts.rev.as_deref(),
             &url,
@@ -106,18 +129,35 @@ pub fn run(opts: &NewArgs) -> Result<(), CliError> {
     };
 
     let src_dir = target_dir.join("src");
-    fs::create_dir_all(&src_dir)
-        .map_err(|err| CliError::new(format!("failed to create {}: {err}", src_dir.display())))?;
+    fs::create_dir_all(&src_dir).map_err(|err| {
+        CliError::new(format!(
+            "failed to create {}: {err}",
+            src_dir.display()
+        ))
+    })?;
 
-    write_file(&target_dir.join("Cargo.toml"), &render_cargo_toml(&pkg_name, &source, &patches))?;
+    write_file(
+        &target_dir.join("Cargo.toml"),
+        &render_cargo_toml(&pkg_name, &source, &patches),
+    )?;
     write_file(&target_dir.join("rune.toml"), &render_rune_toml(&pkg_name))?;
-    write_file(&src_dir.join("main.rs"), &render_main_rs(&display_title(&pkg_name)))?;
+    write_file(
+        &src_dir.join("main.rs"),
+        &render_main_rs(&display_title(&pkg_name)),
+    )?;
     write_file(&src_dir.join("view.rs"), RENDER_VIEW_RS)?;
     write_file(&target_dir.join(".gitignore"), "/target\n")?;
-    write_file(&target_dir.join("README.md"), &render_readme(&pkg_name, &source))?;
+    write_file(
+        &target_dir.join("README.md"),
+        &render_readme(&pkg_name, &source),
+    )?;
 
     if !opts.no_git && !inside_git_repo(&target_dir) {
-        Command::new("git").args(["init", "-q"]).current_dir(&target_dir).status().ok();
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&target_dir)
+            .status()
+            .ok();
     }
 
     if !opts.no_lockfile {
@@ -179,7 +219,9 @@ pub fn render_cargo_toml(pkg_name: &str, source: &RuneSource, patches: &[String]
 }
 
 pub fn render_rune_toml(pkg_name: &str) -> String {
-    format!("[dev]\npatch = [\"src/view.rs\", \"src/ui/**/*.rs\"]\nfeatures = []\nbin = \"{pkg_name}\"\n")
+    format!(
+        "[dev]\npatch = [\"src/view.rs\", \"src/ui/**/*.rs\"]\nfeatures = []\nbin = \"{pkg_name}\"\n"
+    )
 }
 
 fn render_main_rs(title: &str) -> String {
@@ -357,18 +399,26 @@ pub fn generate_lockfile(manifest_path: &Path) -> Result<(), String> {
 /// Runs `<cargo_bin> generate-lockfile` for `manifest_path`.
 pub fn generate_lockfile_with(cargo_bin: &OsStr, manifest_path: &Path) -> Result<(), String> {
     let mut cmd = Command::new(cargo_bin);
-    cmd.arg("generate-lockfile").arg("--manifest-path").arg(manifest_path);
+    cmd.arg("generate-lockfile")
+        .arg("--manifest-path")
+        .arg(manifest_path);
     if let Some(dir) = manifest_path.parent() {
         cmd.current_dir(dir);
     }
-    let status = cmd.status().map_err(|err| format!("failed to invoke cargo: {err}"))?;
+    let status = cmd
+        .status()
+        .map_err(|err| format!("failed to invoke cargo: {err}"))?;
     if status.success() {
         Ok(())
     } else {
-        Err(format!("cargo generate-lockfile exited with status {}", status.code().unwrap_or(1)))
+        Err(format!(
+            "cargo generate-lockfile exited with status {}",
+            status.code().unwrap_or(1)
+        ))
     }
 }
 
 fn write_file(path: &Path, content: &str) -> Result<(), CliError> {
-    fs::write(path, content).map_err(|err| CliError::new(format!("failed to write {}: {err}", path.display())))
+    fs::write(path, content)
+        .map_err(|err| CliError::new(format!("failed to write {}: {err}", path.display())))
 }

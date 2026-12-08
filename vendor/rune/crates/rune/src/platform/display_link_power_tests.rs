@@ -63,9 +63,7 @@ fn thermal_state_fair_caps_unsteered_motion_while_preserving_full_steered_rate()
     let mut steered_120 = DisplayLinkCore::new(period_120);
     steered_120.set_thermal(ThermalState::Fair);
     let (draws, waits) = drive_ticks(&mut steered_120, t0, period_120, frame_work, 120, |c, i, now| {
-        if i % 2 == 0 {
-            c.note_input(now);
-        }
+        if i % 2 == 0 { c.note_input(now); }
     });
     assert_eq!(draws, 120, "Fair thermal pressure keeps user-steered input at full 120 Hz");
     assert_eq!(waits, 0);
@@ -96,9 +94,7 @@ fn thermal_state_serious_and_critical_step_down_steered_and_unsteered_rates() {
     let mut serious_120_steered = DisplayLinkCore::new(period_120);
     serious_120_steered.set_thermal(ThermalState::Serious);
     let (draws, _) = drive_ticks(&mut serious_120_steered, t0, period_120, frame_work, 120, |c, i, now| {
-        if i % 2 == 0 {
-            c.note_input(now);
-        }
+        if i % 2 == 0 { c.note_input(now); }
     });
     assert_eq!(draws, 60, "Serious thermal pressure caps steered 120 Hz to 60 Hz");
 
@@ -126,9 +122,7 @@ fn thermal_state_serious_and_critical_step_down_steered_and_unsteered_rates() {
     let mut crit_120_steered = DisplayLinkCore::new(period_120);
     crit_120_steered.set_thermal(ThermalState::Critical);
     let (draws, _) = drive_ticks(&mut crit_120_steered, t0, period_120, frame_work, 120, |c, i, now| {
-        if i % 2 == 0 {
-            c.note_input(now);
-        }
+        if i % 2 == 0 { c.note_input(now); }
     });
     assert_eq!(draws, 30, "Critical thermal pressure caps steered 120 Hz to 30 Hz");
 }
@@ -214,9 +208,7 @@ fn unfocused_fps_caps_visible_unfocused_window_without_pausing_and_lifts_on_inpu
     // lifts the cap immediately back to full 120 Hz.
     let t2 = t1 + period_120 * 120;
     let (draws, waits) = drive_ticks(&mut core, t2, period_120, frame_work, 120, |c, i, now| {
-        if i % 2 == 0 {
-            c.note_input(now);
-        }
+        if i % 2 == 0 { c.note_input(now); }
     });
     assert_eq!(draws, 120, "live scroll/pointer input over an unfocused window stays at 120 Hz");
     assert_eq!(waits, 0);

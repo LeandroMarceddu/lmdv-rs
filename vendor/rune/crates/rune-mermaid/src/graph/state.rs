@@ -7,10 +7,13 @@ use rune::Color;
 use super::lenient::{Lenient, Reader};
 use crate::canvas::parts::Names;
 use crate::canvas::{Measured, Scene, measure_balanced};
-use crate::error::{ParseFail, SourceLine};
 use crate::layout::draw::{ClusterSpec, Dir, DrawNode, Edge, Head, Line, NodeShape, layered_canvas, node_size};
+use crate::error::{ParseFail, SourceLine};
 use crate::layout::layered::Spacing;
-use crate::{DiagramStyle, EdgeStyle, Hover, MAX_DEPTH, NodeStyle, StyleSheet, clean_quoted, statements};
+use crate::{
+    DiagramStyle, EdgeStyle, Hover, MAX_DEPTH, NodeStyle, StyleSheet, clean_quoted, keyword,
+    parse_title_rest, statements,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StateKind {
@@ -49,11 +52,7 @@ pub(crate) struct StateDiagram {
     pub composites: Vec<Composite>,
 }
 
-pub(crate) fn parse(
-    header: SourceLine<'_>,
-    body: &[SourceLine<'_>],
-    max_items: usize,
-) -> Result<StateDiagram, ParseFail> {
+pub(crate) fn parse(header: SourceLine<'_>, body: &[SourceLine<'_>], max_items: usize) -> Result<StateDiagram, ParseFail> {
     let mut p = Parser {
         d: StateDiagram { title: None, dir: Dir::Down, states: Vec::new(), edges: Vec::new(), composites: Vec::new() },
         ids: HashMap::new(),
@@ -100,11 +99,7 @@ struct Parser {
 enum Mode {
     Reading,
     /// A multi-line note being read: its state, side and lines so far.
-    InNote {
-        target: String,
-        side: Side,
-        lines: Vec<String>,
-    },
+    InNote { target: String, side: Side, lines: Vec<String> },
 }
 
 /// One thing the parser steps through: a source line, or the end of the input.
@@ -134,8 +129,7 @@ impl Lenient for Parser {
 
 impl Parser {
     fn budget(&mut self) -> Option<()> {
-        if self.limit.is_none() && self.d.states.len() + self.d.edges.len() + self.d.composites.len() >= self.max_items
-        {
+        if self.limit.is_none() && self.d.states.len() + self.d.edges.len() + self.d.composites.len() >= self.max_items {
             self.limit = Some(ParseFail::ItemLimit { limit: self.max_items, kind: "items" });
         }
         self.limit.is_none().then_some(())
@@ -189,11 +183,10 @@ impl Parser {
         if s == "--" {
             return self.divide();
         }
-        let word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+        let word = keyword(s);
         match word {
             "title" => {
-                let t = clean_quoted(s["title".len()..].trim());
-                if !t.is_empty() {
+                if let Some(t) = parse_title_rest(s) {
                     self.d.title = Some(t);
                 }
             }
@@ -328,14 +321,11 @@ impl Parser {
     /// Where an edge meets composite `cid`: it enters at the first state of each region and leaves
     /// from the last, the first region's being the one drawn.
     fn composite_ends(&self, cid: usize, leaving: bool) -> Vec<usize> {
-        let regions: Vec<usize> = (0..self.d.composites.len())
-            .filter(|&r| self.d.composites[r].region && self.d.composites[r].parent == Some(cid))
-            .collect();
+        let regions: Vec<usize> = (0..self.d.composites.len()).filter(|&r| self.d.composites[r].region && self.d.composites[r].parent == Some(cid)).collect();
         let scopes = if regions.is_empty() { vec![cid] } else { regions };
         let pick = |scope: usize| {
-            let mut members = (0..self.d.states.len())
-                .filter(|&i| self.d.states[i].kind != StateKind::Note && self.within(self.d.states[i].cluster, scope));
-            if leaving { members.filter(|&i| self.d.states[i].kind != StateKind::Start).last() } else { members.next() }
+            let mut members = (0..self.d.states.len()).filter(|&i| self.d.states[i].kind != StateKind::Note && self.within(self.d.states[i].cluster, scope));
+            if leaving { members.rfind(|&i| self.d.states[i].kind != StateKind::Start) } else { members.next() }
         };
         scopes.into_iter().filter_map(pick).collect()
     }
@@ -361,14 +351,7 @@ impl Parser {
             let scope = self.stack.last().copied();
             let key = format!("__pseudo_{}_{}_{:?}", if is_start { "start" } else { "end" }, self.pseudo_seq, scope);
             let kind = if is_start { StateKind::Start } else { StateKind::End };
-            self.d.states.push(StateNode {
-                id: key,
-                label: String::new(),
-                desc: Vec::new(),
-                kind,
-                cluster: scope,
-                style: NodeStyle::default(),
-            });
+            self.d.states.push(StateNode { id: key, label: String::new(), desc: Vec::new(), kind, cluster: scope, style: NodeStyle::default() });
             return Some(vec![self.d.states.len() - 1]);
         }
         let id = self.styles.strip_inline(raw)?;
@@ -478,10 +461,9 @@ impl Parser {
         let lower = place.to_ascii_lowercase();
         let (side, target) = if let Some(t) = lower.strip_prefix("right of ") {
             (Side::Right, &place[place.len() - t.len()..])
-        } else if let Some(t) = lower.strip_prefix("left of ") {
-            (Side::Left, &place[place.len() - t.len()..])
         } else {
-            return None;
+            let t = lower.strip_prefix("left of ")?;
+            (Side::Left, &place[place.len() - t.len()..])
         };
         let target = target.trim();
         if !valid_state_id(target) {
@@ -502,28 +484,11 @@ impl Parser {
         self.budget()?;
         let cluster = self.d.states[at].cluster;
         let id = format!("__note_{}", self.d.states.len());
-        self.d.states.push(StateNode {
-            id,
-            label: text.to_owned(),
-            desc: Vec::new(),
-            kind: StateKind::Note,
-            cluster,
-            style: NodeStyle::default(),
-        });
+        self.d.states.push(StateNode { id, label: text.to_owned(), desc: Vec::new(), kind: StateKind::Note, cluster, style: NodeStyle::default() });
         let note = self.d.states.len() - 1;
         let (from, to) = if side == Side::Left { (note, at) } else { (at, note) };
         self.budget()?;
-        self.d.edges.push(Edge {
-            from,
-            to,
-            label: None,
-            line: Line::Dotted,
-            start: Head::None,
-            end: Head::None,
-            minlen: 1,
-            style: EdgeStyle::default(),
-            on_cluster: [None; 2],
-        });
+        self.d.edges.push(Edge { from, to, label: None, line: Line::Dotted, start: Head::None, end: Head::None, minlen: 1, style: EdgeStyle::default(), on_cluster: [None; 2] });
         Some(())
     }
 
@@ -593,30 +558,16 @@ pub(crate) fn draw(d: &StateDiagram, paint: &DiagramStyle, hover: Option<(Hover,
             },
             StateKind::Note => {
                 let label = measure_balanced(&s.label, paint.font);
-                DrawNode::Shape {
-                    shape: NodeShape::Note,
-                    size: node_size(NodeShape::Note, label.size),
-                    label,
-                    cluster: s.cluster,
-                    style: s.style,
-                }
+                DrawNode::Shape { shape: NodeShape::Note, size: node_size(NodeShape::Note, label.size), label, cluster: s.cluster, style: s.style }
             }
             StateKind::Normal => {
-                let full =
-                    if s.desc.is_empty() { s.label.clone() } else { format!("{}\n{}", s.label, s.desc.join("\n")) };
+                let full = if s.desc.is_empty() { s.label.clone() } else { format!("{}\n{}", s.label, s.desc.join("\n")) };
                 let label = measure_balanced(&full, paint.font);
-                DrawNode::Shape {
-                    shape: NodeShape::Round,
-                    size: node_size(NodeShape::Round, label.size),
-                    label,
-                    cluster: s.cluster,
-                    style: s.style,
-                }
+                DrawNode::Shape { shape: NodeShape::Round, size: node_size(NodeShape::Round, label.size), label, cluster: s.cluster, style: s.style }
             }
         })
         .collect();
-    let clusters: Vec<ClusterSpec> =
-        d.composites.iter().map(|c| ClusterSpec { title: c.title.clone(), parent: c.parent }).collect();
+    let clusters: Vec<ClusterSpec> = d.composites.iter().map(|c| ClusterSpec { title: c.title.clone(), parent: c.parent }).collect();
     let names = Names::new(d.states.iter().map(|s| s.id.clone()).collect(), &d.edges, Vec::new());
     let mut c = layered_canvas(d.dir, &nodes, &names.nodes, &d.edges, &clusters, &SPACING, paint, hover)?;
     c.names = names;

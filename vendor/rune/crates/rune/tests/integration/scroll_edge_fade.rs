@@ -7,33 +7,19 @@ const SCALE: f32 = 2.0;
 const FADE: f32 = 24.0;
 
 #[derive(Default)]
-struct List {
-    rows: usize,
-    selected: usize,
-    stick: bool,
-    virtual_list: bool,
-    margin: f32,
-}
+struct List { rows: usize, selected: usize, stick: bool, virtual_list: bool, margin: f32 }
 
 fn view(s: &List, _: &mut Cx<List>) -> El {
     let mut stack = col().w_full();
-    if s.virtual_list {
-        stack = stack.growth(GrowthSpec::default()).virtualize(20.0);
-    }
+    if s.virtual_list { stack = stack.growth(GrowthSpec::default()).virtualize(20.0); }
     for i in 0..s.rows {
         let fill = if i == s.selected { Color::WHITE } else { Color::WHITE.alpha(0.999) };
         stack = stack.child(el().key(format!("row{i}")).w_full().h(20.0).fill(fill));
     }
-    col().w_full().h_full().child(
-        col()
-            .key("scroll")
-            .w_full()
-            .h(200.0)
-            .scroll(ScrollSpec { stick_bottom: s.stick })
-            .scroll_edge_fade(FADE)
-            .scroll_margin(s.margin)
-            .child(stack),
-    )
+    col().w_full().h_full().child(col().key("scroll").w_full().h(200.0)
+        .scroll(ScrollSpec { stick_bottom: s.stick })
+        .scroll_edge_fade(FADE).scroll_margin(s.margin)
+        .child(stack))
 }
 
 fn list(s: List) -> Runtime<List> {
@@ -51,11 +37,7 @@ fn edges(rt: &Runtime<List>) -> ([f32; 2], [f32; 2]) {
 }
 
 fn settle(rt: &mut Runtime<List>) {
-    for _ in 0..120 {
-        if !rt.frame(1.0 / 60.0) {
-            return;
-        }
-    }
+    for _ in 0..120 { if !rt.frame(1.0 / 60.0) { return; } }
     panic!("never settled");
 }
 
@@ -70,10 +52,7 @@ fn each_edge_fades_only_once_content_is_hidden_under_it() {
     rt.wheel(100.0, 100.0, -7.5);
     rt.frame(1.0 / 60.0);
     let (w, o) = edges(&rt);
-    assert!(
-        (o[0] - 0.5).abs() < 0.01 && ((1.0 - o[0]) * w[0] - FADE * SCALE).abs() < 0.5,
-        "half strength: {w:?} {o:?}"
-    );
+    assert!((o[0] - 0.5).abs() < 0.01 && ((1.0 - o[0]) * w[0] - FADE * SCALE).abs() < 0.5, "half strength: {w:?} {o:?}");
     rt.wheel(100.0, 100.0, -7.5);
     rt.frame(1.0 / 60.0);
     assert_eq!(edges(&rt), ([FADE * SCALE; 2], [0.0; 2]), "15 pt hidden: full strength");
@@ -101,9 +80,7 @@ fn stuck_and_virtual_lists_follow_their_bottom() {
 fn keyboard_selection_stops_clear_of_the_fade() {
     let mut rt = list(List { rows: 40, margin: FADE, ..Default::default() });
     let viewport = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("scroll")).unwrap().rect;
-    let row = |rt: &Runtime<List>, i: usize| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*format!("row{i}"))).unwrap().rect
-    };
+    let row = |rt: &Runtime<List>, i: usize| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&*format!("row{i}"))).unwrap().rect;
     // What an arrow-key handler does: move the selection and reveal it.
     let step = |rt: &mut Runtime<List>, down: bool| {
         rt.update(|s, tx| {
@@ -112,24 +89,15 @@ fn keyboard_selection_stops_clear_of_the_fade() {
         });
         rt.frame(1.0 / 60.0);
     };
-    for _ in 0..12 {
-        step(&mut rt, true);
-    }
+    for _ in 0..12 { step(&mut rt, true); }
     settle(&mut rt);
     let r = row(&rt, 12);
-    assert!(
-        (viewport[1] + viewport[3] - (r[1] + r[3]) - FADE).abs() < 0.01,
-        "row 12 stops {FADE} pt above the bottom: {r:?} in {viewport:?}"
-    );
-    for _ in 0..8 {
-        step(&mut rt, false);
-    }
+    assert!((viewport[1] + viewport[3] - (r[1] + r[3]) - FADE).abs() < 0.01, "row 12 stops {FADE} pt above the bottom: {r:?} in {viewport:?}");
+    for _ in 0..8 { step(&mut rt, false); }
     settle(&mut rt);
     let r = row(&rt, 4);
     assert!((r[1] - viewport[1] - FADE).abs() < 0.01, "row 4 stops {FADE} pt below the top: {r:?}");
-    for _ in 0..4 {
-        step(&mut rt, false);
-    }
+    for _ in 0..4 { step(&mut rt, false); }
     settle(&mut rt);
     assert_eq!(row(&rt, 0)[1], viewport[1], "the first row still lands flush, where nothing is hidden");
     assert_eq!(edges(&rt).0[0], 0.0, "so the top edge is hard and the selection unfaded");

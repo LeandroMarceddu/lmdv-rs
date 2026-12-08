@@ -13,50 +13,34 @@
 #![allow(unsafe_code)]
 
 #[cfg(not(target_os = "macos"))]
-fn main() {
-    eprintln!("macOS only");
-}
+fn main() { eprintln!("macOS only"); }
 
 #[cfg(target_os = "macos")]
-fn main() {
-    mac::run();
-}
+fn main() { mac::run(); }
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2::rc::{Retained, autoreleasepool};
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
     use objc2::{msg_send, sel};
-    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use rune::*;
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     #[derive(Default)]
-    struct State {
-        n: u32,
-    }
+    struct State { n: u32 }
 
     fn bar(label: &str, color: Color) -> El {
         row().w_full().h(44.0).center().fill(color).child(text(label).color(Color::WHITE))
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .fill(oklch(0.22, 0.02, 260.0))
-            .border(2.0, oklch(0.75, 0.18, 145.0))
+        col().w_full().h_full().fill(oklch(0.22, 0.02, 260.0)).border(2.0, oklch(0.75, 0.18, 145.0))
             .child(bar("top edge", oklch(0.5, 0.15, 260.0)))
-            .child(
-                col()
-                    .w_full()
-                    .grow(1.0)
-                    .center()
-                    .gap(8.0)
-                    .child(text("Drag any edge").font(tok::type_::TITLE).color(Color::WHITE))
-                    .child(text(format!("frame {}", s.n)).color(Color::WHITE)),
-            )
+            .child(col().w_full().grow(1.0).center().gap(8.0)
+                .child(text("Drag any edge").font(tok::type_::TITLE).color(Color::WHITE))
+                .child(text(format!("frame {}", s.n)).color(Color::WHITE)))
             .child(bar("bottom edge", oklch(0.55, 0.2, 25.0)))
     }
 
@@ -65,9 +49,7 @@ mod mac {
     impl Compositor<State> for Slow {
         fn render(&mut self, f: &mut Frame<'_, State>) {
             let start = rune::time::now();
-            while start.elapsed() < self.0 {
-                std::hint::spin_loop();
-            }
+            while start.elapsed() < self.0 { std::hint::spin_loop(); }
             f.draw_ui();
         }
     }
@@ -77,19 +59,10 @@ mod mac {
         Mark(&'static str),
         /// The content view's frame changed, after winit's own observer of it handled the change:
         /// its size in pixels, and whether the user is resizing.
-        Resized {
-            at: Instant,
-            px: (f64, f64),
-            live: bool,
-        },
+        Resized { at: Instant, px: (f64, f64), live: bool },
         /// `nextDrawable`: the drawable's size, whether it presents with the transaction, and
         /// how long the call blocked.
-        Acquire {
-            at: Instant,
-            px: (f64, f64),
-            sync: bool,
-            wait: Duration,
-        },
+        Acquire { at: Instant, px: (f64, f64), sync: bool, wait: Duration },
     }
 
     static LOG: Mutex<Vec<Ev>> = Mutex::new(Vec::new());
@@ -98,9 +71,7 @@ mod mac {
     static FRAME: Mutex<[f64; 4]> = Mutex::new([0.0; 4]);
     static FAILED: Mutex<bool> = Mutex::new(false);
 
-    fn log(ev: Ev) {
-        LOG.lock().unwrap().push(ev);
-    }
+    fn log(ev: Ev) { LOG.lock().unwrap().push(ev); }
 
     unsafe extern "C-unwind" fn next_drawable(this: &AnyObject, _: Sel) -> *mut AnyObject {
         // SAFETY: CAMetalLayer property reads and its own nextDrawable, on the main thread.
@@ -109,12 +80,7 @@ mod mac {
             let sync: Bool = msg_send![this, presentsWithTransaction];
             let start = rune::time::now();
             let drawable: *mut AnyObject = msg_send![super(this, *LAYER_BASE.get().unwrap()), nextDrawable];
-            log(Ev::Acquire {
-                at: rune::time::now(),
-                px: (size.width, size.height),
-                sync: sync.as_bool(),
-                wait: start.elapsed(),
-            });
+            log(Ev::Acquire { at: rune::time::now(), px: (size.width, size.height), sync: sync.as_bool(), wait: start.elapsed() });
             drawable
         }
     }
@@ -149,11 +115,7 @@ mod mac {
                 let frame: CGRect = msg_send![view, frame];
                 let scale: f64 = msg_send![window, backingScaleFactor];
                 let live: Bool = msg_send![window, inLiveResize];
-                log(Ev::Resized {
-                    at: rune::time::now(),
-                    px: (frame.size.width * scale, frame.size.height * scale),
-                    live: live.as_bool(),
-                });
+                log(Ev::Resized { at: rune::time::now(), px: (frame.size.width * scale, frame.size.height * scale), live: live.as_bool() });
                 store_frame(window);
             }
         });
@@ -168,31 +130,19 @@ mod mac {
     }
 
     fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
-        if ok {
-            println!("PASS {name}");
-        } else {
-            println!("FAIL {name}: {detail}");
-            *FAILED.lock().unwrap() = true;
-        }
+        if ok { println!("PASS {name}"); } else { println!("FAIL {name}: {detail}"); *FAILED.lock().unwrap() = true; }
     }
 
-    fn class_name(o: &AnyObject) -> String {
-        o.class().name().to_string_lossy().into_owned()
-    }
+    fn class_name(o: &AnyObject) -> String { o.class().name().to_string_lossy().into_owned() }
 
     fn metal_layer(layer: &AnyObject) -> Option<Retained<AnyObject>> {
         // SAFETY: CALayer reads on the main thread.
         unsafe {
-            if class_name(layer).contains("MetalLayer") {
-                return Retained::retain(layer as *const AnyObject as *mut AnyObject);
-            }
+            if class_name(layer).contains("MetalLayer") { return Retained::retain(layer as *const AnyObject as *mut AnyObject); }
             let subs: Option<Retained<AnyObject>> = msg_send![layer, sublayers];
             let subs = subs?;
             let count: usize = msg_send![&*subs, count];
-            (0..count).find_map(|i| {
-                let s: Retained<AnyObject> = msg_send![&*subs, objectAtIndex: i];
-                metal_layer(&s)
-            })
+            (0..count).find_map(|i| { let s: Retained<AnyObject> = msg_send![&*subs, objectAtIndex: i]; metal_layer(&s) })
         }
     }
 
@@ -206,9 +156,7 @@ mod mac {
             (0..count).find_map(|i| {
                 let w: Retained<AnyObject> = msg_send![&*windows, objectAtIndex: i];
                 let visible: Bool = msg_send![&*w, isVisible];
-                if !visible.as_bool() {
-                    return None;
-                }
+                if !visible.as_bool() { return None; }
                 let view: Retained<AnyObject> = msg_send![&*w, contentView];
                 let layer: Option<Retained<AnyObject>> = msg_send![&*view, layer];
                 let layer = layer?;
@@ -260,20 +208,13 @@ mod mac {
 
     fn on_main(handle: &AppHandle<State>, f: impl FnOnce(&mut State, &mut Tx) + Send + 'static) {
         let (tx, rx) = std::sync::mpsc::channel();
-        handle.update(move |s, t| {
-            f(s, t);
-            tx.send(()).ok();
-        });
+        handle.update(move |s, t| { f(s, t); tx.send(()).ok(); });
         rx.recv_timeout(Duration::from_secs(5)).expect("the app answers");
     }
 
-    fn near(a: (f64, f64), b: (f64, f64)) -> bool {
-        (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0
-    }
+    fn near(a: (f64, f64), b: (f64, f64)) -> bool { (a.0 - b.0).abs() <= 1.0 && (a.1 - b.1).abs() <= 1.0 }
 
-    fn ms(d: Duration) -> f64 {
-        d.as_secs_f64() * 1000.0
-    }
+    fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1000.0 }
 
     /// One drag's sizes: each line says whether its frame was drawn before AppKit carried on.
     fn report(name: &str, events: &[Ev]) {
@@ -282,18 +223,11 @@ mod mac {
         let mut since = Vec::new();
         for (i, ev) in events.iter().enumerate() {
             match ev {
-                Ev::Acquire { px, sync, wait: w, .. } => {
-                    since.push((*px, *sync));
-                    wait = wait.max(*w);
-                }
+                Ev::Acquire { px, sync, wait: w, .. } => { since.push((*px, *sync)); wait = wait.max(*w); }
                 Ev::Resized { at, px, live } => {
                     let drew = std::mem::take(&mut since);
-                    if !live {
-                        continue;
-                    }
-                    if let Some(last) = last {
-                        gap = gap.max(*at - last);
-                    }
+                    if !live { continue; }
+                    if let Some(last) = last { gap = gap.max(*at - last); }
                     last = Some(*at);
                     sizes += 1;
                     if drew.iter().any(|&(p, sync)| sync && near(p, *px)) {
@@ -303,19 +237,13 @@ mod mac {
                     }
                     // How long the window showed an older frame at this size: until a drawable
                     // this size, or the next resize.
-                    let next = events[i + 1..]
-                        .iter()
-                        .find_map(|e| match e {
-                            Ev::Acquire { at: a, px: p, .. } if near(*p, *px) => Some(Some(*a - *at)),
-                            Ev::Resized { .. } => Some(None),
-                            _ => None,
-                        })
-                        .flatten();
+                    let next = events[i + 1..].iter().find_map(|e| match e {
+                        Ev::Acquire { at: a, px: p, .. } if near(*p, *px) => Some(Some(*a - *at)),
+                        Ev::Resized { .. } => Some(None),
+                        _ => None,
+                    }).flatten();
                     let shown = match next {
-                        Some(d) => {
-                            late.push(d);
-                            format!("an older frame stretched to it for {:.1} ms", ms(d))
-                        }
+                        Some(d) => { late.push(d); format!("an older frame stretched to it for {:.1} ms", ms(d)) }
                         None => "never drawn: an older frame stretched to it until the next size".into(),
                     };
                     println!("  {name} {:>4}x{:<4} px  {shown}", px.0, px.1);
@@ -323,76 +251,34 @@ mod mac {
                 Ev::Mark(_) => {}
             }
         }
-        let late_note = if late.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "; {} drawn late, by {:.1} ms on average",
-                late.len(),
-                ms(late.iter().sum::<Duration>()) / late.len() as f64
-            )
+        let late_note = if late.is_empty() { String::new() } else {
+            format!("; {} drawn late, by {:.1} ms on average", late.len(), ms(late.iter().sum::<Duration>()) / late.len() as f64)
         };
-        check(
-            &format!("{name}: every size the drag reached is drawn with its resize"),
-            sizes > 0 && drawn == sizes,
-            format!("{drawn} of {sizes} drawn{late_note}"),
-        );
-        check(
-            &format!("{name}: no drawable wait stalls the drag"),
-            wait < Duration::from_millis(50),
-            format!("waited {:.1} ms", ms(wait)),
-        );
-        println!(
-            "  {name}: {sizes} sizes, longest between sizes {:.1} ms, longest drawable wait {:.1} ms",
-            ms(gap),
-            ms(wait)
-        );
+        check(&format!("{name}: every size the drag reached is drawn with its resize"), sizes > 0 && drawn == sizes,
+            format!("{drawn} of {sizes} drawn{late_note}"));
+        check(&format!("{name}: no drawable wait stalls the drag"), wait < Duration::from_millis(50), format!("waited {:.1} ms", ms(wait)));
+        println!("  {name}: {sizes} sizes, longest between sizes {:.1} ms, longest drawable wait {:.1} ms", ms(gap), ms(wait));
     }
 
     /// A resize the user didn't drag: it ends with a frame at the window's final size, and no
     /// drawable wait stalls it.
     fn settles(name: &str, events: &[Ev]) {
-        let size = events.iter().rev().find_map(|e| match e {
-            Ev::Resized { px, .. } => Some(*px),
-            _ => None,
-        });
-        let drawn = events.iter().rev().find_map(|e| match e {
-            Ev::Acquire { px, .. } => Some(*px),
-            _ => None,
-        });
-        let wait = events
-            .iter()
-            .filter_map(|e| match e {
-                Ev::Acquire { wait, .. } => Some(*wait),
-                _ => None,
-            })
-            .max()
-            .unwrap_or_default();
+        let size = events.iter().rev().find_map(|e| match e { Ev::Resized { px, .. } => Some(*px), _ => None });
+        let drawn = events.iter().rev().find_map(|e| match e { Ev::Acquire { px, .. } => Some(*px), _ => None });
+        let wait = events.iter().filter_map(|e| match e { Ev::Acquire { wait, .. } => Some(*wait), _ => None }).max().unwrap_or_default();
         let sizes = events.iter().filter(|e| matches!(e, Ev::Resized { .. })).count();
         let live = events.iter().filter(|e| matches!(e, Ev::Resized { live: true, .. })).count();
-        check(
-            &format!("{name}: ends drawn at the window's size"),
-            size.is_some() && size.zip(drawn).is_some_and(|(a, b)| near(a, b)),
-            format!("window {size:?}, last frame {drawn:?}"),
-        );
-        check(
-            &format!("{name}: no drawable wait stalls it"),
-            wait < Duration::from_millis(50),
-            format!("waited {:.1} ms", ms(wait)),
-        );
+        check(&format!("{name}: ends drawn at the window's size"), size.is_some() && size.zip(drawn).is_some_and(|(a, b)| near(a, b)),
+            format!("window {size:?}, last frame {drawn:?}"));
+        check(&format!("{name}: no drawable wait stalls it"), wait < Duration::from_millis(50), format!("waited {:.1} ms", ms(wait)));
         println!("  {name}: {sizes} sizes, {live} of them in a live resize, longest drawable wait {:.1} ms", ms(wait));
     }
 
     pub fn run() {
         let slow = rune::env::var("RUNE_LIVE_RESIZE_SLOW_MS").and_then(|ms| ms.parse().ok()).map(Duration::from_millis);
-        let spec = AppSpec {
-            min_size: Some((200.0, 200.0)),
-            ..AppSpec::new("Live resize check", (480.0, 400.0), State::default, view)
-        };
+        let spec = AppSpec { min_size: Some((200.0, 200.0)), ..AppSpec::new("Live resize check", (480.0, 400.0), State::default, view) };
         let mut app = App::new(spec).args(vec![]);
-        if let Some(slow) = slow {
-            app = app.compositor(Slow(slow));
-        }
+        if let Some(slow) = slow { app = app.compositor(Slow(slow)); }
         let handle = app.handle();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(1500));
@@ -408,15 +294,10 @@ mod mac {
                     let scale: f64 = msg_send![&*layer, contentsScale];
                     let backing: f64 = msg_send![&*window, backingScaleFactor];
                     let want = if flipped.as_bool() { "bottomLeft" } else { "topLeft" };
-                    check(
-                        "late frames stay at the window's top left",
-                        gravity == want,
-                        format!("contentsGravity {gravity}, contents flipped: {}", flipped.as_bool()),
-                    );
+                    check("late frames stay at the window's top left", gravity == want, format!("contentsGravity {gravity}, contents flipped: {}", flipped.as_bool()));
                     check("the layer's scale is the window's", scale == backing, format!("{scale} vs {backing}"));
                     let number: isize = msg_send![&*window, windowNumber];
-                    let app: Retained<AnyObject> =
-                        msg_send![AnyClass::get(c"NSApplication").unwrap(), sharedApplication];
+                    let app: Retained<AnyObject> = msg_send![AnyClass::get(c"NSApplication").unwrap(), sharedApplication];
                     let _: () = msg_send![&*app, activateIgnoringOtherApps: true];
                     let _: () = msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
                     store_frame(&window);
@@ -446,11 +327,7 @@ mod mac {
                 let (_, _, layer) = window().expect("Rune's window and its Metal layer");
                 // SAFETY: `layer` is a live `CAMetalLayer` queried on the AppKit main thread.
                 let sync: Bool = unsafe { msg_send![&*layer, presentsWithTransaction] };
-                check(
-                    "ending the drag clears presentsWithTransaction while idle",
-                    !sync.as_bool(),
-                    format!("presentsWithTransaction: {}", sync.as_bool()),
-                );
+                check("ending the drag clears presentsWithTransaction while idle", !sync.as_bool(), format!("presentsWithTransaction: {}", sync.as_bool()));
                 s.n += 1;
             });
             std::thread::sleep(Duration::from_millis(300));
@@ -462,15 +339,11 @@ mod mac {
             std::thread::sleep(Duration::from_millis(1200));
             // Into full screen and out.
             log(Ev::Mark("full screen"));
-            let toggle = || {
-                on_main(&handle, |_, _| {
-                    let (window, ..) = window().expect("Rune's window");
-                    // SAFETY: an NSWindow action on the main thread.
-                    unsafe {
-                        let _: () = msg_send![&*window, toggleFullScreen: std::ptr::null::<AnyObject>()];
-                    }
-                })
-            };
+            let toggle = || on_main(&handle, |_, _| {
+                let (window, ..) = window().expect("Rune's window");
+                // SAFETY: an NSWindow action on the main thread.
+                unsafe { let _: () = msg_send![&*window, toggleFullScreen: std::ptr::null::<AnyObject>()]; }
+            });
             toggle();
             std::thread::sleep(Duration::from_millis(2500));
             toggle();
@@ -480,26 +353,18 @@ mod mac {
             std::thread::sleep(Duration::from_millis(300));
             on_main(&handle, |_, _| {
                 let events = std::mem::take(&mut *LOG.lock().unwrap());
-                if std::env::var_os("RUNE_LIVE_RESIZE_EVENTS").is_some() {
-                    eprintln!("{events:#?}");
-                }
+                if std::env::var_os("RUNE_LIVE_RESIZE_EVENTS").is_some() { eprintln!("{events:#?}"); }
                 let at = |name| events.iter().position(|e| matches!(e, Ev::Mark(m) if *m == name)).unwrap();
                 let after = at("after");
                 report("right edge", &events[at("right")..at("bottom")]);
                 report("bottom edge", &events[at("bottom")..at("left")]);
                 report("left edge", &events[at("left")..at("top")]);
                 report("top edge", &events[at("top")..after]);
-                let next = events[after..].iter().find_map(|e| match e {
-                    Ev::Acquire { sync, .. } => Some(*sync),
-                    _ => None,
-                });
+                let next = events[after..].iter().find_map(|e| match e { Ev::Acquire { sync, .. } => Some(*sync), _ => None });
                 check("a frame after the drag presents on its own", next == Some(false), format!("{next:?}"));
                 settles("resize_window", &events[at("animated")..at("full screen")]);
                 settles("full screen", &events[at("full screen")..at("end")]);
-                let next = events[at("end")..].iter().find_map(|e| match e {
-                    Ev::Acquire { sync, .. } => Some(*sync),
-                    _ => None,
-                });
+                let next = events[at("end")..].iter().find_map(|e| match e { Ev::Acquire { sync, .. } => Some(*sync), _ => None });
                 check("a frame after full screen presents on its own", next == Some(false), format!("{next:?}"));
                 std::process::exit(i32::from(*FAILED.lock().unwrap()));
             });

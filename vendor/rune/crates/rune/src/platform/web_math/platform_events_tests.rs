@@ -1,9 +1,9 @@
-use super::*;
-use crate::app::SharedCore;
-use crate::{App, AppSpec, Cx, El, Env, Runtime, el};
-use serde_json::json;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use serde_json::json;
+use crate::{App, AppSpec, Cx, El, Env, Runtime, el};
+use crate::app::SharedCore;
+use super::*;
 
 #[derive(Default)]
 struct State {
@@ -15,17 +15,26 @@ struct State {
 fn test_runtime() -> (Runtime<State>, Arc<SharedCore>, Arc<AtomicUsize>) {
     let views = Arc::new(AtomicUsize::new(0));
     let counter = views.clone();
-    let spec =
-        AppSpec::new("web-platform-events", (390.0, 844.0), State::default, |s: &State, _: &mut Cx<State>| -> El {
+    let spec = AppSpec::new(
+        "web-platform-events",
+        (390.0, 844.0),
+        State::default,
+        |s: &State, _: &mut Cx<State>| -> El {
             s.views.fetch_add(1, Ordering::Relaxed);
             el().size(100.0, 40.0)
-        });
+        },
+    );
     let app = App::new(spec)
         .init(move || State { views: counter.clone(), ..Default::default() })
         .on_focus(|s, focused, _| s.focus_events.push(focused))
         .on_visibility(|s, visible, _| s.visibility_events.push(visible));
-    let (rt, shared, _, _, _) =
-        super::super::start_web_runtime(app, (390.0, 844.0), Env::default(), Arc::new(|| {}), Arc::new(|| {}));
+    let (rt, shared, _, _, _) = super::super::start_web_runtime(
+        app,
+        (390.0, 844.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
     shared.core.set_visible(true);
     (rt, shared.core.clone(), views)
 }
@@ -46,14 +55,8 @@ fn motion_contrast_languages_and_focus_short_circuit_unchanged_values() {
     assert!(apply_transparency(rt.core_mut(), &json!({ "kind": "transparency", "reduced": false })));
 
     let colors = json!([
-        [0, 0, 0],
-        [255, 255, 255],
-        [0, 120, 215],
-        [255, 255, 255],
-        [128, 128, 128],
-        [32, 32, 32],
-        [255, 255, 255],
-        [80, 160, 255]
+        [0, 0, 0], [255, 255, 255], [0, 120, 215], [255, 255, 255],
+        [128, 128, 128], [32, 32, 32], [255, 255, 255], [80, 160, 255]
     ]);
     assert!(!apply_contrast(rt.core_mut(), &json!({ "kind": "contrast", "colors": null, "increased": false })));
     assert!(!rt.core().system_increased_contrast());
@@ -87,10 +90,7 @@ fn motion_contrast_languages_and_focus_short_circuit_unchanged_values() {
     assert_eq!(rt.system_text_scale(), 1.0);
 
     assert!(apply_languages(rt.core_mut(), &json!({ "kind": "languages", "languages": ["fr-FR", "en-US"] })));
-    assert!(!apply_languages(
-        rt.core_mut(),
-        &json!({ "kind": "languages", "languages": [" fr-FR ", "", "en-US", "fr-FR"] })
-    ));
+    assert!(!apply_languages(rt.core_mut(), &json!({ "kind": "languages", "languages": [" fr-FR ", "", "en-US", "fr-FR"] })));
     assert!(apply_languages(rt.core_mut(), &json!({ "kind": "languages", "languages": ["de-DE"] })));
 
     // Focus transitions None -> Some(true) once, then no-ops on duplicate true, then flips to false.
@@ -129,12 +129,7 @@ fn visibility_short_circuits_unchanged_state_and_preserves_transitions() {
             FocusChange { focused: true, changed: true }
         );
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": true, "focused": true })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": true, "focused": true })),
             VisibilityAction::NoOp
         );
         // Unfocused -> visible+focused with same visibility still triggers focus gain redraw.
@@ -143,52 +138,27 @@ fn visibility_short_circuits_unchanged_state_and_preserves_transitions() {
             FocusChange { focused: false, changed: true }
         );
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": true, "focused": true })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": true, "focused": true })),
             VisibilityAction::Redraw
         );
         // Repeating visible+focused now no-ops.
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": true, "focused": true })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": true, "focused": true })),
             VisibilityAction::NoOp
         );
         // Visible -> hidden returns Hide; duplicate hidden returns NoOp.
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": false, "focused": false })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": false, "focused": false })),
             VisibilityAction::Hide
         );
         assert!(!shared.is_visible());
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": false, "focused": false })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": false, "focused": false })),
             VisibilityAction::NoOp
         );
         // Hidden -> visible returns Show and updates focus when focused.
         assert_eq!(
-            apply_visibility(
-                core,
-                &mut app,
-                &shared,
-                &json!({ "kind": "visibility", "visible": true, "focused": true })
-            ),
+            apply_visibility(core, &mut app, &shared, &json!({ "kind": "visibility", "visible": true, "focused": true })),
             VisibilityAction::Show
         );
         assert!(shared.is_visible());
@@ -330,14 +300,23 @@ fn prefers_contrast_more_alone_sets_increased_contrast_and_reruns_view() {
     type Seen = Rc<RefCell<Vec<(Option<crate::SystemContrast>, bool)>>>;
     let seen: Seen = Rc::default();
     let observed = seen.clone();
-    let spec =
-        AppSpec::new("web-prefers-contrast", (390.0, 844.0), Seen::default, |s: &Seen, cx: &mut Cx<Seen>| -> El {
+    let spec = AppSpec::new(
+        "web-prefers-contrast",
+        (390.0, 844.0),
+        Seen::default,
+        |s: &Seen, cx: &mut Cx<Seen>| -> El {
             s.borrow_mut().push((cx.system_contrast(), cx.system_increased_contrast()));
             el().size(100.0, 40.0)
-        });
+        },
+    );
     let app = App::new(spec).init(move || observed.clone());
-    let (mut rt, shared, _, _, _) =
-        super::super::start_web_runtime(app, (390.0, 844.0), Env::default(), Arc::new(|| {}), Arc::new(|| {}));
+    let (mut rt, shared, _, _, _) = super::super::start_web_runtime(
+        app,
+        (390.0, 844.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
     shared.core.set_visible(true);
     rt.frame(0.0);
     assert_eq!(seen.borrow().as_slice(), &[(None, false)]);
@@ -371,3 +350,59 @@ fn prefers_contrast_more_alone_sets_increased_contrast_and_reruns_view() {
     rt.frame(0.0);
     assert_eq!(seen.borrow().as_slice(), &[(None, false), (None, true), (None, false)]);
 }
+
+#[test]
+fn fullscreen_event_updates_cx_and_short_circuits_unchanged_values() {
+    #[derive(Default)]
+    struct FsState(Arc<std::cell::RefCell<Vec<bool>>>);
+    let seen = Arc::new(std::cell::RefCell::new(Vec::<bool>::new()));
+    let seen_init = seen.clone();
+    let spec = AppSpec::new(
+        "web-fullscreen",
+        (390.0, 844.0),
+        FsState::default,
+        |s: &FsState, cx: &mut Cx<FsState>| -> El {
+            s.0.borrow_mut().push(cx.is_full_screen());
+            el().size(100.0, 40.0)
+        },
+    );
+    let (mut rt, _, _, _, _) = super::super::start_web_runtime(
+        App::new(spec).init(move || FsState(seen_init.clone())),
+        (390.0, 844.0),
+        Env::default(),
+        Arc::new(|| {}),
+        Arc::new(|| {}),
+    );
+    rt.frame(0.0);
+    assert_eq!(seen.borrow().as_slice(), &[false]);
+    assert!(!rt.core().is_full_screen());
+
+    // Requesting fullscreen never flips is_full_screen optimistically.
+    rt.update(|_, tx| tx.toggle_full_screen());
+    rt.frame(0.0);
+    assert!(!rt.core().is_full_screen());
+    assert_eq!(seen.borrow().as_slice(), &[false, false]);
+    assert_eq!(rt.core_mut().take_full_screen_request(), Some(crate::el::FullScreenRequest::Toggle));
+
+    // Unchanged false event is a no-op.
+    assert!(!apply_fullscreen(rt.core_mut(), &json!({ "kind": "fullscreen", "active": false })));
+
+    // Confirmed fullscreenchange(true) flips state, marks dirty, and rebuilds view.
+    assert!(apply_fullscreen(rt.core_mut(), &json!({ "kind": "fullscreen", "active": true })));
+    assert!(rt.core().is_full_screen());
+    rt.frame(0.0);
+    assert_eq!(seen.borrow().as_slice(), &[false, false, true]);
+
+    // Duplicate true event short-circuits without rebuilding.
+    assert!(!apply_fullscreen(rt.core_mut(), &json!({ "kind": "fullscreen", "active": true })));
+
+    // Leaving fullscreen flips back to false and rebuilds view.
+    assert!(apply_fullscreen(rt.core_mut(), &json!({ "kind": "fullscreen", "active": false })));
+    assert!(!rt.core().is_full_screen());
+    rt.frame(0.0);
+    assert_eq!(seen.borrow().as_slice(), &[false, false, true, false]);
+
+    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert!(std::mem::size_of::<crate::Tx>() <= 400);
+}
+

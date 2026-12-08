@@ -41,8 +41,5 @@ fn without_the_variable_nothing_is_written() {
     let signal = Signal { pid: 7, bundle_id: "com.example.app".into(), ready_ms: 412 };
     assert!(signal.write_in(None).is_none());
     assert!(signal.write_in(Some(OsStr::new(""))).is_none());
-    assert_eq!(
-        signal.json(),
-        format!(r#"{{"pid":7,"bundle_id":"com.example.app","ready_ms":412,"rune":"{}"}}"#, env!("CARGO_PKG_VERSION"))
-    );
+    assert_eq!(signal.json(), format!(r#"{{"pid":7,"bundle_id":"com.example.app","ready_ms":412,"rune":"{}"}}"#, env!("CARGO_PKG_VERSION")));
 }

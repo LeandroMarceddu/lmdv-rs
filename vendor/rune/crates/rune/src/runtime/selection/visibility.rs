@@ -50,8 +50,8 @@ impl RuntimeCore {
             if let Some(p) = self.scene.presented(n.id) {
                 let mut own = p.opacity;
                 if own <= 0.001 {
-                    let entering =
-                        p.phase == PresencePhase::Entering && self.scene.store().is_moving(n.id, prop::PRESENCE);
+                    let entering = p.phase == PresencePhase::Entering
+                        && self.scene.store().is_moving(n.id, prop::PRESENCE);
                     if !entering {
                         return true;
                     }
@@ -76,35 +76,42 @@ impl RuntimeCore {
                 if opacity <= 0.001 {
                     return true;
                 }
-                let static_k = if n.scale_track {
+                let static_k = if n.scale_track() {
                     self.scene.get(n.id, P_SCALE).unwrap_or(n.static_scale)
                 } else {
                     n.static_scale
                 };
-                if (p.transform.scale.x * static_k).abs() <= 1e-6 || (p.transform.scale.y * static_k).abs() <= 1e-6 {
+                if (p.transform.scale.x * static_k).abs() <= 1e-6
+                    || (p.transform.scale.y * static_k).abs() <= 1e-6
+                {
                     return true;
                 }
+                let [wf, hf] = crate::runtime::paint::build::pose::size_frac(&self.scene, n);
+                let pw = p.rect.w * wf.unwrap_or(1.0);
+                let ph = p.rect.h * hf.unwrap_or(1.0);
                 if !p.mask.is_none() {
-                    let mw = p.rect.w - p.mask.inset.0[0] - p.mask.inset.0[2];
-                    let mh = p.rect.h - p.mask.inset.0[1] - p.mask.inset.0[3];
+                    let mw = pw - p.mask.inset.0[0] - p.mask.inset.0[2];
+                    let mh = ph - p.mask.inset.0[1] - p.mask.inset.0[3];
                     if mw <= 0.0 || mh <= 0.0 {
                         return true;
                     }
                 }
                 if j != i {
-                    let clips =
-                        n.vis.clip.is_some() || n.vis.clip_radius.is_some() || n.collapsing || n.scroll.is_some();
-                    if clips && (p.rect.w <= 0.0 || p.rect.h <= 0.0) {
+                    let clips = n.vis.clip.is_some()
+                        || n.vis.clip_radius.is_some()
+                        || n.collapsing()
+                        || n.scroll.is_some();
+                    if clips && (pw <= 0.0 || ph <= 0.0) {
                         return true;
                     }
                 } else {
                     let self_clips = n.vis.clip_radius.is_some()
-                        || n.collapsing
+                        || n.collapsing()
                         || n.elided.is_some()
                         || n.text.as_ref().is_some_and(|t| t.truncate || t.truncate_fade);
                     if self_clips {
-                        let cw = p.rect.w - n.inset[0] - n.inset[2];
-                        let ch = p.rect.h - n.inset[1] - n.inset[3];
+                        let cw = pw - n.inset[0] - n.inset[2];
+                        let ch = ph - n.inset[1] - n.inset[3];
                         if cw <= 0.0 || ch <= 0.0 {
                             return true;
                         }

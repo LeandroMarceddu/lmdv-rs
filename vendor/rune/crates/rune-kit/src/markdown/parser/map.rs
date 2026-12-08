@@ -2,12 +2,16 @@
 
 use super::super::*;
 
-/// Maps source UTF-8 byte ranges to rendered text UTF-8 byte ranges.
+/// Maps source UTF-8 byte ranges to rendered text UTF-8 byte ranges, plus any inline-image
+/// alt-text byte ranges in the rendered text (empty for almost all blocks).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::markdown) struct SpanMap(pub(in crate::markdown) Vec<(Range<usize>, Range<usize>)>);
+pub(in crate::markdown) struct SpanMap(
+    pub(in crate::markdown) Vec<(Range<usize>, Range<usize>)>,
+    pub(in crate::markdown) Box<[(usize, usize)]>,
+);
 
 impl SpanMap {
-    pub(super) fn push(&mut self, src: Range<usize>, out: Range<usize>) {
+    pub(in crate::markdown) fn push(&mut self, src: Range<usize>, out: Range<usize>) {
         if src.start >= src.end || out.start >= out.end {
             return;
         }
@@ -38,6 +42,17 @@ impl SpanMap {
             }
             src.start < src.end && out.start < out.end
         });
+        if !self.1.is_empty() {
+            let kept: Vec<(usize, usize)> = self
+                .1
+                .iter()
+                .filter_map(|&(a, b)| {
+                    let (a, b) = (a.min(len), b.min(len));
+                    (a < b).then_some((a, b))
+                })
+                .collect();
+            self.1 = kept.into_boxed_slice();
+        }
     }
 
     pub(in crate::markdown) fn shift_src(&mut self, offset: usize) {
@@ -57,20 +72,11 @@ impl SpanMap {
 pub(in crate::markdown) enum BlockMap {
     Inline(SpanMap),
     Code(SpanMap),
-    Diff {
-        open: bool,
-        map: SpanMap,
-    },
-    DeepTail {
-        lines: usize,
-        map: SpanMap,
-    },
+    Diff { open: bool, map: SpanMap },
+    DeepTail { lines: usize, map: SpanMap },
     List(Vec<Vec<BlockMap>>),
     Quote(Vec<BlockMap>),
-    Table {
-        head: Vec<SpanMap>,
-        rows: Vec<Vec<SpanMap>>,
-    },
+    Table { head: Vec<SpanMap>, rows: Vec<Vec<SpanMap>> },
     #[default]
     None,
 }
@@ -81,10 +87,7 @@ impl BlockMap {
             return self;
         }
         match &mut self {
-            BlockMap::Inline(m)
-            | BlockMap::Code(m)
-            | BlockMap::Diff { map: m, .. }
-            | BlockMap::DeepTail { map: m, .. } => m.shift_src(offset),
+            BlockMap::Inline(m) | BlockMap::Code(m) | BlockMap::Diff { map: m, .. } | BlockMap::DeepTail { map: m, .. } => m.shift_src(offset),
             BlockMap::List(items) => {
                 for item in items {
                     for b in item {
@@ -153,21 +156,14 @@ pub(super) fn map_code_span(src: &str, range: Range<usize>, rendered: &str, offs
                     c = next;
                     end = j + c.len_utf8();
                 }
-                if !remaining[consumed..].starts_with(c) {
-                    return None;
-                }
-                pairs.push((
-                    at + skip + i..at + skip + end,
-                    offset + out + consumed..offset + out + consumed + c.len_utf8(),
-                ));
+                if !remaining[consumed..].starts_with(c) { return None; }
+                pairs.push((at + skip + i..at + skip + end, offset + out + consumed..offset + out + consumed + c.len_utf8()));
                 consumed += c.len_utf8();
             }
             Some((consumed, pairs))
         });
         if let Some((consumed, pairs)) = matched {
-            for (src, dest) in pairs {
-                map.push(src, dest);
-            }
+            for (src, dest) in pairs { map.push(src, dest); }
             out += consumed;
         }
         if line.ends_with(['\r', '\n']) && rendered[out..].starts_with(' ') {

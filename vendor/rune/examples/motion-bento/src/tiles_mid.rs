@@ -45,19 +45,16 @@ pub fn mixer(s: &State, k: &Kit) -> El {
                 .items_center()
                 .gap(8.0)
                 .on_press(move |s: &mut State| s.act(Action::Fader(i as u8)))
-                .child(
-                    RollingText::new(format!("level{i}"), format!("{:.0}", v * 100.0))
-                        .value(v as f64)
-                        .font(nums(12.0, 560.0))
-                        .color(c(color::TEXT_2))
-                        .build(k),
-                )
+                .child(RollingText::new(format!("level{i}"), format!("{:.0}", v * 100.0)).value(v as f64).font(nums(12.0, 560.0)).color(c(color::TEXT_2)).build(k))
                 .child(track)
                 .child(caption(*name)),
         );
     }
-    let live =
-        row().gap(6.0).center_y().child(el().size(6.0, 6.0).radius(3.0).fill(c(color::GOOD))).child(caption("Live"));
+    let live = row()
+        .gap(6.0)
+        .center_y()
+        .child(el().size(6.0, 6.0).radius(3.0).fill(c(color::GOOD)))
+        .child(caption("Live"));
     tile("mixer", "Mixer", live, faders).w(tile_w())
 }
 
@@ -67,13 +64,7 @@ fn grid_lines(w: f32, h: f32) -> Shape {
     for i in 1..4 {
         let x = w * i as f32 / 4.0;
         let y = h * i as f32 / 4.0;
-        s = s.line([x, 0.0], [x, h], 1.0, rune::LineCap::Butt, line).line(
-            [0.0, y],
-            [w, y],
-            1.0,
-            rune::LineCap::Butt,
-            line,
-        );
+        s = s.line([x, 0.0], [x, h], 1.0, rune::LineCap::Butt, line).line([0.0, y], [w, y], 1.0, rune::LineCap::Butt, line);
     }
     s
 }
@@ -94,14 +85,7 @@ pub fn xy(s: &State, k: &Kit) -> El {
         .child(canvas(grid_lines(w, h)).size(w, h).absolute(0.0, 0.0))
         .child(el().size(1.0, h).absolute(x, 0.0).fill(c(color::ACCENT.alpha(0.35))).motion(travel))
         .child(el().size(w, 1.0).absolute(0.0, y).fill(c(color::ACCENT.alpha(0.35))).motion(travel))
-        .child(
-            el().size(96.0, 96.0)
-                .absolute(x - 48.0, y - 48.0)
-                .radius(48.0)
-                .fill(c(color::ACCENT.alpha(0.28)))
-                .blur(18.0)
-                .motion(travel),
-        )
+        .child(el().size(96.0, 96.0).absolute(x - 48.0, y - 48.0).radius(48.0).fill(c(color::ACCENT.alpha(0.28))).blur(18.0).motion(travel))
         .child(
             el().size(24.0, 24.0)
                 .absolute(x - 12.0, y - 12.0)
@@ -113,30 +97,17 @@ pub fn xy(s: &State, k: &Kit) -> El {
         );
     let readout = row()
         .gap(10.0)
-        .child(
-            RollingText::new("cutoff", format!("{:.0} Hz", 200.0 + px * 7800.0))
-                .value(px as f64)
-                .font(nums(12.0, 500.0))
-                .color(c(color::TEXT_3))
-                .build(k),
-        )
-        .child(
-            RollingText::new("res", format!("Q {:.1}", 0.5 + (1.0 - py) * 9.5))
-                .value((1.0 - py) as f64)
-                .font(nums(12.0, 500.0))
-                .color(c(color::TEXT_3))
-                .build(k),
-        );
+        .child(RollingText::new("cutoff", format!("{:.0} Hz", 200.0 + px * 7800.0)).value(px as f64).font(nums(12.0, 500.0)).color(c(color::TEXT_3)).build(k))
+        .child(RollingText::new("res", format!("Q {:.1}", 0.5 + (1.0 - py) * 9.5)).value((1.0 - py) as f64).font(nums(12.0, 500.0)).color(c(color::TEXT_3)).build(k));
     tile("xy", "Filter", readout, pad).w(tile_w())
 }
 
 /// The queue's card art: a two-tone gradient per track.
 fn art(track: usize) -> El {
     let hue = (track as f32 * 47.0 + 200.0) % 360.0;
-    el().size(64.0, 64.0).radius(12.0).linear_gradient(
-        135f32.to_radians(),
-        [(0.0, c(lch(0.72, 0.15, hue))), (1.0, c(lch(0.42, 0.14, (hue + 50.0) % 360.0)))],
-    )
+    el().size(64.0, 64.0)
+        .radius(12.0)
+        .linear_gradient(135f32.to_radians(), [(0.0, c(lch(0.72, 0.15, hue))), (1.0, c(lch(0.42, 0.14, (hue + 50.0) % 360.0)))])
 }
 
 pub const CARD_H: f32 = 140.0;
@@ -161,34 +132,24 @@ pub fn queue(s: &State, _k: &Kit) -> El {
             .w_full()
             .opacity(if front { 1.0 } else { 0.0 })
             .child(
-                row().gap(14.0).center_y().child(art(card.track)).child(
-                    col()
-                        .gap(3.0)
-                        .child(text(title).font(font(16.0, 620.0)).color(c(color::TEXT)))
-                        .child(text(artist).font(font(13.0, 460.0)).color(c(color::TEXT_2))),
-                ),
+                row()
+                    .gap(14.0)
+                    .center_y()
+                    .child(art(card.track))
+                    .child(
+                        col()
+                            .gap(3.0)
+                            .child(text(title).font(font(16.0, 620.0)).color(c(color::TEXT)))
+                            .child(text(artist).font(font(13.0, 460.0)).color(c(color::TEXT_2))),
+                    ),
             )
             .child(
                 col()
                     .gap(6.0)
-                    .child(
-                        el().w_full()
-                            .h(4.0)
-                            .radius(2.0)
-                            .fill(c(color::WELL_HI))
-                            .child(el().w_frac(progress).h(4.0).radius(2.0).fill(c(color::TEXT_2))),
-                    )
+                    .child(el().w_full().h(4.0).radius(2.0).fill(c(color::WELL_HI)).child(el().w_frac(progress).h(4.0).radius(2.0).fill(c(color::TEXT_2))))
                     .child(
                         row()
-                            .child(
-                                text(format!(
-                                    "{}:{:02}",
-                                    (progress * 220.0) as u32 / 60,
-                                    (progress * 220.0) as u32 % 60
-                                ))
-                                .font(nums(11.0, 500.0))
-                                .color(c(color::TEXT_3)),
-                            )
+                            .child(text(format!("{}:{:02}", (progress * 220.0) as u32 / 60, (progress * 220.0) as u32 % 60)).font(nums(11.0, 500.0)).color(c(color::TEXT_3)))
                             .child(spacer())
                             .child(text("3:40").font(nums(11.0, 500.0)).color(c(color::TEXT_3))),
                     ),

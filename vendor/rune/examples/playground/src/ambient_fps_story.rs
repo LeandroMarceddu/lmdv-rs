@@ -4,7 +4,7 @@
 //! when both are set).
 
 use rune::tok::{self, radius, type_};
-use rune::{Color, Cx, Cycle, El, Spring, Story, TextStyle, col, el, row, text};
+use rune::{Color, Cycle, Cx, El, Spring, Story, TextStyle, col, el, row, text};
 
 const STREAM_STOPS: &[(f32, f32)] = &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)];
 
@@ -112,20 +112,33 @@ pub(crate) fn view(s: &AmbientFpsDemo, cx: &mut Cx<AmbientFpsDemo>) -> El {
         .child(text("Reset").font(type_::LABEL).color(t.text).a11y_hidden());
 
     let indicator = s.streaming.then(|| {
-        el().key("ambient-pulse-dot").size(10.0, 10.0).radius(5.0).fill(accent).a11y_hidden().cycle(Cycle {
-            period: 1.0,
-            phase: 0.0,
-            stops: STREAM_STOPS,
-            still: 0.5,
-            fps: Cycle::DISPLAY_RATE,
-        })
+        el().key("ambient-pulse-dot")
+            .size(10.0, 10.0)
+            .radius(5.0)
+            .fill(accent)
+            .a11y_hidden()
+            .cycle(Cycle {
+                period: 1.0,
+                phase: 0.0,
+                stops: STREAM_STOPS,
+                still: 0.5,
+                fps: Cycle::DISPLAY_RATE,
+            })
     });
 
     col().w_full().h_full().center().padding(20.0).child(
         col()
             .w(460.0)
             .gap(12.0)
-            .child(row().gap(8.0).center_y().child(stream_btn).child(slide_btn).child(reset_btn).children(indicator))
+            .child(
+                row()
+                    .gap(8.0)
+                    .center_y()
+                    .child(stream_btn)
+                    .child(slide_btn)
+                    .child(reset_btn)
+                    .children(indicator),
+            )
             .child(text(status).key("ambient-status").font(type_::LABEL).color(t.text_secondary).w_full().wrap())
             .child(
                 col()
@@ -162,11 +175,7 @@ mod tests {
         rt.frame(0.0);
 
         let a11y = rt.accessibility_json().to_string();
-        assert!(
-            a11y.contains("Ambient stream")
-                && a11y.contains("Slide steered card")
-                && a11y.contains("Reset ambient demo")
-        );
+        assert!(a11y.contains("Ambient stream") && a11y.contains("Slide steered card") && a11y.contains("Reset ambient demo"));
 
         let (x, y) = rt.find("ambient-stream-toggle").unwrap();
         rt.pointer_down(x, y);

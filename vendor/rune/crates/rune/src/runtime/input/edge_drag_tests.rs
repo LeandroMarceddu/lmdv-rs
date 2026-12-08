@@ -2,39 +2,20 @@ use crate::runtime::touch_input::TouchPhase;
 use crate::{Cx, Drag, El, Env, Phase, Runtime, ScrollSpec, SwipeEdge, col, el, row};
 
 #[derive(Default)]
-struct S {
-    page: bool,
-    drawer: Vec<(Phase, f32, bool)>,
-    back: Vec<Phase>,
-    chart: Vec<(Phase, bool)>,
-    taps: usize,
-}
+struct S { page: bool, drawer: Vec<(Phase, f32, bool)>, back: Vec<Phase>, chart: Vec<(Phase, bool)>, taps: usize }
 
 /// A full-window chart that drags sideways, a horizontal filmstrip under it, and (when `page`
 /// is open) a page over both with its own back swipe.
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let chart = el()
-        .key("chart")
-        .size(300.0, 200.0)
+    let chart = el().key("chart").size(300.0, 200.0)
         .on_press(|s: &mut S| s.taps += 1)
         .on_drag(|s: &mut S, d: &mut Drag, _| s.chart.push((d.phase, d.cancelled())));
-    let strip = row()
-        .key("strip")
-        .w(300.0)
-        .h(100.0)
-        .scroll_x()
+    let strip = row().key("strip").w(300.0).h(100.0).scroll_x()
         .children((0..10).map(|i| el().key(format!("frame{i}")).size(100.0, 100.0)));
-    let page = s.page.then(|| {
-        col()
-            .key("page")
-            .size(300.0, 300.0)
-            .absolute(0.0, 0.0)
-            .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut S, d: &mut Drag, _| s.back.push(d.phase))
-            .child(el().key("page-body").size(300.0, 300.0).on_drag(|_: &mut S, _: &mut Drag, _| {}))
-    });
-    col()
-        .key("root")
-        .size(300.0, 300.0)
+    let page = s.page.then(|| col().key("page").size(300.0, 300.0).absolute(0.0, 0.0)
+        .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut S, d: &mut Drag, _| s.back.push(d.phase))
+        .child(el().key("page-body").size(300.0, 300.0).on_drag(|_: &mut S, _: &mut Drag, _| {})));
+    col().key("root").size(300.0, 300.0)
         .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut S, d: &mut Drag, _| s.drawer.push((d.phase, d.dx, d.cancelled())))
         .child(chart)
         .child(strip)
@@ -118,37 +99,19 @@ fn a_mouse_drag_from_the_edge_is_the_content_s() {
 }
 
 #[derive(Default)]
-struct Z {
-    edge: Vec<(Phase, f32, bool)>,
-    slider: Vec<(Phase, bool)>,
-    taps: usize,
-    menus: usize,
-}
+struct Z { edge: Vec<(Phase, f32, bool)>, slider: Vec<(Phase, bool)>, taps: usize, menus: usize }
 
 /// A root with a left-edge swipe over a `touch_drags_at_once` slider and a vertical list,
 /// both reaching the edge. The edge handler counts its moves in `Drag::data`.
 fn zone_view(_: &Z, _: &mut Cx<Z>) -> El {
-    let slider = el()
-        .key("slider")
-        .size(300.0, 60.0)
-        .touch_drags_at_once()
+    let slider = el().key("slider").size(300.0, 60.0).touch_drags_at_once()
         .on_secondary_press(|s: &mut Z, _, _| s.menus += 1)
         .on_drag(|s: &mut Z, d: &mut Drag, _| s.slider.push((d.phase, d.cancelled())));
-    let list = col()
-        .key("list")
-        .w(300.0)
-        .h(240.0)
-        .scroll(ScrollSpec { stick_bottom: false })
+    let list = col().key("list").w(300.0).h(240.0).scroll(ScrollSpec { stick_bottom: false })
         .children((0..30).map(|i| el().key(format!("row{i}")).w_full().h(40.0).on_press(|s: &mut Z| s.taps += 1)));
-    col()
-        .key("root")
-        .size(300.0, 300.0)
+    col().key("root").size(300.0, 300.0)
         .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut Z, d: &mut Drag, _| {
-            match d.phase {
-                Phase::Down => d.data = 7.0,
-                Phase::Move => d.data += 1.0,
-                Phase::Up => {}
-            }
+            match d.phase { Phase::Down => d.data = 7.0, Phase::Move => d.data += 1.0, Phase::Up => {} }
             s.edge.push((d.phase, d.data, d.cancelled()));
         })
         .child(slider)
@@ -187,13 +150,9 @@ fn an_at_once_drag_in_the_zone_has_no_long_press_and_still_drags_along_the_edge(
 fn an_edge_swipe_over_a_vertical_list_claims_it_and_the_list_stays() {
     let mut rt = zone_rig();
     rt.touch(1, TouchPhase::Started, 5.0, 150.0, 0.0);
-    for i in 1..=4 {
-        rt.touch(1, TouchPhase::Moved, 5.0 + 20.0 * i as f32, 150.0 - 2.0 * i as f32, i as f64 * 0.01);
-    }
+    for i in 1..=4 { rt.touch(1, TouchPhase::Moved, 5.0 + 20.0 * i as f32, 150.0 - 2.0 * i as f32, i as f64 * 0.01); }
     rt.touch(1, TouchPhase::Ended, 85.0, 142.0, 0.05);
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..10 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.state.edge.last().map(|e| (e.0, e.2)), Some((Phase::Up, false)));
     assert_eq!(list_offset(&rt), 0.0, "the list didn't pan or fling");
     assert_eq!(rt.state.taps, 0);
@@ -217,35 +176,19 @@ fn a_cancelled_edge_swipe_hears_one_cancelled_up_and_presses_nothing() {
 fn drag_data_carries_across_an_edge_swipe_s_phases() {
     let mut rt = zone_rig();
     rt.touch(1, TouchPhase::Started, 5.0, 150.0, 0.0);
-    for i in 1..=4 {
-        rt.touch(1, TouchPhase::Moved, 5.0 + 20.0 * i as f32, 150.0, i as f64 * 0.01);
-    }
+    for i in 1..=4 { rt.touch(1, TouchPhase::Moved, 5.0 + 20.0 * i as f32, 150.0, i as f64 * 0.01); }
     rt.touch(1, TouchPhase::Ended, 85.0, 150.0, 0.05);
     rt.frame(1.0 / 60.0);
     let data: Vec<_> = rt.state.edge.iter().map(|e| (e.0, e.1)).collect();
-    assert_eq!(
-        data,
-        [
-            (Phase::Down, 7.0),
-            (Phase::Move, 8.0),
-            (Phase::Move, 9.0),
-            (Phase::Move, 10.0),
-            (Phase::Move, 11.0),
-            (Phase::Up, 11.0)
-        ]
-    );
+    assert_eq!(data, [(Phase::Down, 7.0), (Phase::Move, 8.0), (Phase::Move, 9.0), (Phase::Move, 10.0), (Phase::Move, 11.0), (Phase::Up, 11.0)]);
 }
 
 #[test]
 fn drag_edge_reports_swipe_edge_inside_edge_drag_and_none_inside_on_drag() {
     #[derive(Default)]
-    struct E {
-        edge_seen: Vec<Option<SwipeEdge>>,
-        drag_seen: Vec<Option<SwipeEdge>>,
-    }
+    struct E { edge_seen: Vec<Option<SwipeEdge>>, drag_seen: Vec<Option<SwipeEdge>> }
     fn v(_: &E, _: &mut Cx<E>) -> El {
-        col()
-            .size(300.0, 300.0)
+        col().size(300.0, 300.0)
             .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut E, d: &mut Drag, _| s.edge_seen.push(d.edge()))
             .child(el().size(300.0, 300.0).on_drag(|s: &mut E, d: &mut Drag, _| s.drag_seen.push(d.edge())))
     }
@@ -262,21 +205,13 @@ fn drag_edge_reports_swipe_edge_inside_edge_drag_and_none_inside_on_drag() {
 #[test]
 fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_drag() {
     #[derive(Default)]
-    struct C {
-        show_page: bool,
-        inert_page: bool,
-        modal: bool,
-        events: Vec<(Phase, bool, Option<SwipeEdge>)>,
-    }
+    struct C { show_page: bool, inert_page: bool, modal: bool, events: Vec<(Phase, bool, Option<SwipeEdge>)> }
     fn v(s: &C, _: &mut Cx<C>) -> El {
         let page = s.show_page.then(|| {
-            let e = col().key("page").size(300.0, 300.0).on_edge_drag(
-                SwipeEdge::Left,
-                20.0,
-                |s: &mut C, d: &mut Drag, _| {
+            let e = col().key("page").size(300.0, 300.0)
+                .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut C, d: &mut Drag, _| {
                     s.events.push((d.phase, d.cancelled(), d.edge()));
-                },
-            );
+                });
             if s.inert_page { e.inert() } else { e }
         });
         let sheet = s.modal.then(|| {
@@ -295,11 +230,7 @@ fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_d
     rt.frame(1.0 / 60.0);
     assert!(rt.has_pending_input(), "sync_held_edge_drag queues cancelled Up for next frame");
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.events.last(),
-        Some(&(Phase::Up, true, Some(SwipeEdge::Left))),
-        "unmount delivers cancelled Up"
-    );
+    assert_eq!(rt.state.events.last(), Some(&(Phase::Up, true, Some(SwipeEdge::Left))), "unmount delivers cancelled Up");
     let count = rt.state.events.len();
     assert!(rt.touching(), "finger is still down until lifted");
     rt.touch(1, TouchPhase::Moved, 90.0, 100.0, 0.04);
@@ -316,11 +247,7 @@ fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_d
     rt2.frame(1.0 / 60.0);
     rt2.key(crate::KeyEvent { key: crate::Key::Escape, mods: crate::Mods::default() });
     rt2.frame(1.0 / 60.0);
-    assert_eq!(
-        rt2.state.events.last(),
-        Some(&(Phase::Up, true, Some(SwipeEdge::Left))),
-        "Escape delivers cancelled Up"
-    );
+    assert_eq!(rt2.state.events.last(), Some(&(Phase::Up, true, Some(SwipeEdge::Left))), "Escape delivers cancelled Up");
     rt2.touch(2, TouchPhase::Ended, 40.0, 100.0, 0.05);
     rt2.frame(1.0 / 60.0);
     assert_eq!(rt2.state.events.iter().filter(|e| e.0 == Phase::Up).count(), 1);
@@ -333,11 +260,7 @@ fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_d
     rt3.frame(1.0 / 60.0);
     rt3.cancel_pointer();
     rt3.frame(1.0 / 60.0);
-    assert_eq!(
-        rt3.state.events.last(),
-        Some(&(Phase::Up, true, Some(SwipeEdge::Left))),
-        "cancel_pointer delivers cancelled Up"
-    );
+    assert_eq!(rt3.state.events.last(), Some(&(Phase::Up, true, Some(SwipeEdge::Left))), "cancel_pointer delivers cancelled Up");
     rt3.touch(3, TouchPhase::Ended, 40.0, 100.0, 0.05);
     rt3.frame(1.0 / 60.0);
     assert_eq!(rt3.state.events.iter().filter(|e| e.0 == Phase::Up).count(), 1);
@@ -351,11 +274,7 @@ fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_d
     rt4.update(|s, _| s.modal = true);
     rt4.frame(1.0 / 60.0);
     rt4.frame(1.0 / 60.0);
-    assert_eq!(
-        rt4.state.events.last(),
-        Some(&(Phase::Up, true, Some(SwipeEdge::Left))),
-        "modal open delivers cancelled Up"
-    );
+    assert_eq!(rt4.state.events.last(), Some(&(Phase::Up, true, Some(SwipeEdge::Left))), "modal open delivers cancelled Up");
     rt4.touch(4, TouchPhase::Ended, 40.0, 100.0, 0.05);
     rt4.frame(1.0 / 60.0);
     assert_eq!(rt4.state.events.iter().filter(|e| e.0 == Phase::Up).count(), 1);
@@ -375,28 +294,16 @@ fn unmount_escape_cancel_pointer_and_modal_deliver_cancelled_up_to_active_edge_d
 #[test]
 fn raised_overlay_clipped_out_opacity_zero_and_modal_block_occluded_edge_drag() {
     #[derive(Default)]
-    struct O {
-        bg: Vec<Phase>,
-        modal_edge: Vec<Phase>,
-        modal_open: bool,
-        cover_raised: bool,
-        bg_hidden: bool,
-    }
+    struct O { bg: Vec<Phase>, modal_edge: Vec<Phase>, modal_open: bool, cover_raised: bool, bg_hidden: bool }
     fn v(s: &O, _: &mut Cx<O>) -> El {
-        let mut page =
-            col()
-                .key("page")
-                .size(300.0, 300.0)
-                .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut O, d: &mut Drag, _| s.bg.push(d.phase));
-        if s.bg_hidden {
-            page = page.opacity(0.0);
-        }
-        let cover = s.cover_raised.then(|| el().key("cover").absolute(0.0, 0.0).size(40.0, 300.0).raise());
+        let mut page = col().key("page").size(300.0, 300.0)
+            .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut O, d: &mut Drag, _| s.bg.push(d.phase));
+        if s.bg_hidden { page = page.opacity(0.0); }
+        let cover = s.cover_raised.then(|| {
+            el().key("cover").absolute(0.0, 0.0).size(40.0, 300.0).raise()
+        });
         let modal = s.modal_open.then(|| {
-            col()
-                .key("sheet")
-                .absolute(0.0, 0.0)
-                .size(300.0, 300.0)
+            col().key("sheet").absolute(0.0, 0.0).size(300.0, 300.0)
                 .modal(true, |s: &mut O| s.modal_open = false)
                 .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut O, d: &mut Drag, _| s.modal_edge.push(d.phase))
         });
@@ -449,14 +356,9 @@ fn set_safe_area_expands_edge_band_and_updates_cx_safe_area_and_memos() {
             builds.set(builds.get() + 1);
             el().size(300.0, 300.0)
         });
-        col()
-            .size(300.0, 300.0)
+        col().size(300.0, 300.0)
             .on_edge_drag(SwipeEdge::Left, 20.0, |s: &mut SafeS, d: &mut Drag, _| {
-                if d.phase == Phase::Up
-                    && let Some(e) = d.edge()
-                {
-                    s.edges.push(e);
-                }
+                if d.phase == Phase::Up && let Some(e) = d.edge() { s.edges.push(e); }
             })
             .child(m)
     }
@@ -516,14 +418,9 @@ fn keyboard_inset_updates_cx_and_memos_without_inflating_safe_area_or_bottom_edg
             builds.set(builds.get() + 1);
             el().size(300.0, 600.0)
         });
-        col()
-            .size(300.0, 600.0)
+        col().size(300.0, 600.0)
             .on_edge_drag(SwipeEdge::Bottom, 20.0, |s: &mut KbS, d: &mut Drag, _| {
-                if d.phase == Phase::Up
-                    && let Some(e) = d.edge()
-                {
-                    s.edges.push(e);
-                }
+                if d.phase == Phase::Up && let Some(e) = d.edge() { s.edges.push(e); }
             })
             .child(m)
     }
@@ -582,22 +479,14 @@ fn multi_edge_corner_disambiguation_rtl_live_only_and_vertical_list_fallthrough(
     }
     fn v(_: &M, _: &mut Cx<M>) -> El {
         let handler = |s: &mut M, d: &mut Drag, tx: &mut crate::Tx| {
-            if s.live_only {
-                tx.live_only();
-            }
-            if d.phase == Phase::Up
-                && !d.cancelled()
-                && let Some(e) = d.edge()
-            {
+            if s.live_only { tx.live_only(); }
+            if d.phase == Phase::Up && !d.cancelled() && let Some(e) = d.edge() {
                 s.fired.push((e, d.direction()));
             }
         };
-        let list =
-            col().key("list").size(300.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).children(
-                (0..20).map(|i| el().key(format!("r{i}")).w_full().h(40.0).on_press(|s: &mut M| s.taps += 1)),
-            );
-        col()
-            .size(300.0, 300.0)
+        let list = col().key("list").size(300.0, 300.0).scroll(ScrollSpec { stick_bottom: false })
+            .children((0..20).map(|i| el().key(format!("r{i}")).w_full().h(40.0).on_press(|s: &mut M| s.taps += 1)));
+        col().size(300.0, 300.0)
             .dir(crate::Direction::Rtl)
             .on_edge_drag(SwipeEdge::Left, 20.0, handler)
             .on_edge_drag(SwipeEdge::Right, 20.0, handler)
@@ -651,9 +540,7 @@ fn multi_edge_corner_disambiguation_rtl_live_only_and_vertical_list_fallthrough(
     }
     rt.touch(11, TouchPhase::Ended, 5.0, 100.0, 0.355);
     let lifted = rt.scroll.scrolls[&list_id].offset;
-    for _ in 0..20 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..20 { rt.frame(1.0 / 60.0); }
     assert!(rt.scroll.scrolls[&list_id].offset > lifted + 20.0, "vertical swipe in left band pans and flings list");
     assert!(rt.state.fired.is_empty());
 
@@ -671,3 +558,4 @@ fn multi_edge_corner_disambiguation_rtl_live_only_and_vertical_list_fallthrough(
     assert_eq!(rt_live.stats.commits, commits, "live_only skips view commits during edge drag");
     assert_eq!(rt_live.state.fired, [(SwipeEdge::Left, crate::Direction::Rtl)]);
 }
+

@@ -8,8 +8,7 @@ use super::*;
 use crate::el::{col, el, positioned_text, text};
 use crate::render::{KIND_GLYPH, KIND_RECT};
 use crate::{
-    GrowthSpec, Key, KeyEvent, Link, Live, Mods, PhysicalInput, PositionedText, ScrollSpec, TextHighlight, TextMark,
-    oklch,
+    GrowthSpec, Key, KeyEvent, Link, Live, Mods, PhysicalInput, PositionedText, ScrollSpec, TextHighlight, TextMark, oklch,
 };
 
 fn push_line(s: &mut String, rects: &mut Vec<[f32; 4]>, line: &str, origin: [f32; 2], cell: [f32; 2], br: &str) {
@@ -34,36 +33,20 @@ fn make_pdf_page(tag: &str) -> PositionedText {
     let mut rects = Vec::new();
     push_line(&mut s, &mut rects, &format!("{tag} foo.bar can't"), [20.0, 20.0], [8.0, 14.0], "\n");
     let mut cx = 20.0;
-    for c in "A ".chars() {
-        s.push(c);
-        rects.push([cx, 40.0, 8.0, 14.0]);
-        cx += 8.0;
-    }
+    for c in "A ".chars() { s.push(c); rects.push([cx, 40.0, 8.0, 14.0]); cx += 8.0; }
     let lig_rect = [cx, 40.0, 12.0, 14.0];
-    for c in "fi".chars() {
-        s.push(c);
-        rects.push(lig_rect);
-    }
+    for c in "fi".chars() { s.push(c); rects.push(lig_rect); }
     cx += 12.0;
-    for c in "ne day".chars() {
-        s.push(c);
-        rects.push([cx, 40.0, 8.0, 14.0]);
-        cx += 8.0;
-    }
-    s.push('\n');
-    rects.push([0.0; 4]);
+    for c in "ne day".chars() { s.push(c); rects.push([cx, 40.0, 8.0, 14.0]); cx += 8.0; }
+    s.push('\n'); rects.push([0.0; 4]);
     push_line(&mut s, &mut rects, "Col1 after gap", [20.0, 84.0], [8.0, 14.0], "\n");
     push_line(&mut s, &mut rects, "Col2 top line", [320.0, 20.0], [8.0, 14.0], "\n");
     push_line(&mut s, &mut rects, "Col2 beside gap", [320.0, 62.0], [8.0, 14.0], "");
     PositionedText::new(s, rects).view_box(600.0, 400.0)
 }
 
-fn plain_key(key: Key) -> KeyEvent {
-    KeyEvent { key, mods: Mods::default() }
-}
-fn shift_key(key: Key) -> KeyEvent {
-    KeyEvent { key, mods: Mods { shift: true, ..Mods::default() } }
-}
+fn plain_key(key: Key) -> KeyEvent { KeyEvent { key, mods: Mods::default() } }
+fn shift_key(key: Key) -> KeyEvent { KeyEvent { key, mods: Mods { shift: true, ..Mods::default() } } }
 fn cmd_key(c: char) -> KeyEvent {
     let mods = if cfg!(target_os = "macos") {
         Mods { cmd: true, logo: true, ..Mods::default() }
@@ -99,7 +82,7 @@ fn glyph_quad_count<S: 'static>(rt: &Runtime<S>) -> usize {
 
 #[test]
 fn text_spec_size_unchanged_and_zero_content_copy() {
-    assert_eq!(std::mem::size_of::<crate::el::TextSpec>(), 224);
+    assert_eq!(std::mem::size_of::<crate::el::TextSpec>(), 112);
     let page = make_pdf_page("P1");
     let elem = positioned_text(&page);
     let spec = elem.text.as_deref().expect("positioned_text sets TextSpec");
@@ -171,18 +154,13 @@ fn drag_forward_backward_double_triple_shift_and_select_all() {
 
 #[test]
 fn multi_page_selection_group_mixed_with_normal_text_plain_and_html_copy() {
-    struct Doc {
-        p1: PositionedText,
-        p2: PositionedText,
-    }
+    struct Doc { p1: PositionedText, p2: PositionedText }
     let doc = Doc { p1: make_pdf_page("Page1"), p2: make_pdf_page("Page2") };
     let board = crate::clipboard::memory();
     let mut rt = Runtime::new(
         doc,
         |d: &Doc, _| {
-            col()
-                .size(600.0, 900.0)
-                .selection_group(true)
+            col().size(600.0, 900.0).selection_group(true)
                 .child(text("Document Title").key("hdr").selectable(true).copy_prefix("# "))
                 .child(positioned_text(&d.p1).key("p1").size(600.0, 400.0))
                 .child(positioned_text(&d.p2).key("p2").size(600.0, 400.0))
@@ -206,12 +184,7 @@ fn multi_page_selection_group_mixed_with_normal_text_plain_and_html_copy() {
     assert!(clip.text().contains("Page2 foo.bar"));
     assert!(clip.text().ends_with("End Footer"));
     let html = clip.html().expect("copy_html emitted HTML for mixed selection group");
-    assert!(
-        html.contains("Document Title")
-            && html.contains("Page1 foo.bar")
-            && html.contains("Page2 foo.bar")
-            && html.contains("End Footer")
-    );
+    assert!(html.contains("Document Title") && html.contains("Page1 foo.bar") && html.contains("Page2 foo.bar") && html.contains("End Footer"));
 }
 
 #[test]
@@ -228,8 +201,7 @@ fn virtual_rows_offscreen_anchor_copy_and_rebind() {
                         120.0,
                         |_: &Vec<PositionedText>, i| Cow::Owned(format!("page-{i}")),
                         |s: &Vec<PositionedText>, i| {
-                            el().size(600.0, 120.0)
-                                .child(positioned_text(&s[i]).key(format!("pt-{i}")).w_full().h_full())
+                            el().size(600.0, 120.0).child(positioned_text(&s[i]).key(format!("pt-{i}")).w_full().h_full())
                         },
                     ),
                 ),
@@ -246,14 +218,10 @@ fn virtual_rows_offscreen_anchor_copy_and_rebind() {
     assert!(rt.selected_text().unwrap().starts_with("Pg00"));
 
     // Scroll down far enough that Page 0 unmounts into pinned OffscreenText and Page 15 is mounted.
-    rt.update(|_, tx| {
-        tx.instant();
-        tx.scroll_to("vp", 0.0, 15.0 * 120.0);
-    });
+    rt.update(|_, tx| { tx.instant(); tx.scroll_to("vp", 0.0, 15.0 * 120.0); });
     rt.frame(0.016);
     rt.frame(0.016);
-    let mounted: Vec<String> =
-        rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("pt-")).collect();
+    let mounted: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).filter(|k| k.starts_with("pt-")).collect();
     assert!(!mounted.iter().any(|k| k == "pt-0"), "page 0 unmounted: {mounted:?}");
     assert!(mounted.iter().any(|k| k == "pt-15"), "page 15 mounted: {mounted:?}");
 
@@ -273,10 +241,7 @@ fn virtual_rows_offscreen_anchor_copy_and_rebind() {
     assert!(copied.contains("Pg15"), "reaches mounted Page 15");
 
     // Scroll back to top: Page 0 remounts and selection rebinds cleanly.
-    rt.update(|_, tx| {
-        tx.instant();
-        tx.scroll_to("vp", 0.0, 0.0);
-    });
+    rt.update(|_, tx| { tx.instant(); tx.scroll_to("vp", 0.0, 0.0); });
     rt.frame(0.016);
     rt.frame(0.016);
     assert!(rt.selected_text().unwrap().starts_with("Pg00 foo.bar"));
@@ -284,20 +249,13 @@ fn virtual_rows_offscreen_anchor_copy_and_rebind() {
 
 #[test]
 fn caret_browsing_across_lines_and_pages() {
-    struct TwoPages {
-        p1: PositionedText,
-        p2: PositionedText,
-    }
+    struct TwoPages { p1: PositionedText, p2: PositionedText }
     let state = TwoPages { p1: make_pdf_page("One"), p2: make_pdf_page("Two") };
     let board = crate::clipboard::memory();
     let mut rt = Runtime::new(
         state,
         |s: &TwoPages, _| {
-            col()
-                .key("doc")
-                .size(600.0, 820.0)
-                .selection_group(true)
-                .caret_browsing(true)
+            col().key("doc").size(600.0, 820.0).selection_group(true).caret_browsing(true)
                 .child(positioned_text(&s.p1).key("p1").size(600.0, 400.0))
                 .child(positioned_text(&s.p2).key("p2").size(600.0, 400.0))
         },
@@ -314,15 +272,9 @@ fn caret_browsing_across_lines_and_pages() {
     assert_eq!(glyph_quad_count(&rt), 0);
     assert!(rt.instances.iter().any(|i| i.params[1] == KIND_RECT), "caret bar painted");
 
-    for k in 0..4 {
-        rt.key(plain_key(Key::Right));
-        rt.frame(0.12 + k as f64 * 0.01);
-    }
+    for k in 0..4 { rt.key(plain_key(Key::Right)); rt.frame(0.12 + k as f64 * 0.01); }
     assert_eq!(rt.text_selection().map(|(_, r)| r), Some(4..4));
-    for k in 0..5 {
-        rt.key(plain_key(Key::Down));
-        rt.frame(0.2 + k as f64 * 0.01);
-    }
+    for k in 0..5 { rt.key(plain_key(Key::Down)); rt.frame(0.2 + k as f64 * 0.01); }
     let (sel_path, _) = rt.text_selection().expect("caret crossed onto Page 2");
     assert!(sel_path.ends_with("p2"), "expected caret on p2, got {sel_path}");
 
@@ -335,23 +287,15 @@ fn caret_browsing_across_lines_and_pages() {
     } else {
         (plain_key(Key::Home), shift_key(Key::End))
     };
-    rt.key(line_home);
-    rt.frame(0.3);
-    rt.key(shift_line_end);
-    rt.frame(0.35);
-    rt.key(cmd_key('c'));
-    rt.frame(0.4);
+    rt.key(line_home); rt.frame(0.3);
+    rt.key(shift_line_end); rt.frame(0.35);
+    rt.key(cmd_key('c')); rt.frame(0.4);
     assert_eq!(board.content().unwrap().text(), "Two foo.bar can't");
 }
 
 #[test]
 fn live_scale_zero_commit_and_zero_alloc_zoom_plus_view_box_layout_zoom() {
-    struct ZoomState {
-        page: PositionedText,
-        zoom: Live<f32>,
-        layout_zoom: f32,
-        builds: Arc<AtomicUsize>,
-    }
+    struct ZoomState { page: PositionedText, zoom: Live<f32>, layout_zoom: f32, builds: Arc<AtomicUsize> }
     let builds = Arc::new(AtomicUsize::new(0));
     let zoom = Live::new(1.0f32);
     let state = ZoomState { page: make_pdf_page("Z1"), zoom: zoom.clone(), layout_zoom: 1.0, builds: builds.clone() };
@@ -360,10 +304,7 @@ fn live_scale_zero_commit_and_zero_alloc_zoom_plus_view_box_layout_zoom() {
         |s: &ZoomState, _| {
             s.builds.fetch_add(1, Ordering::Relaxed);
             col().size(900.0, 600.0).child(
-                el().key("page_box")
-                    .size(600.0 * s.layout_zoom, 400.0 * s.layout_zoom)
-                    .origin(0.0, 0.0)
-                    .live_scale(&s.zoom)
+                el().key("page_box").size(600.0 * s.layout_zoom, 400.0 * s.layout_zoom).origin(0.0, 0.0).live_scale(&s.zoom)
                     .child(positioned_text(&s.page).key("pdf").w_full().h_full()),
             )
         },
@@ -417,23 +358,15 @@ fn live_scale_zero_commit_and_zero_alloc_zoom_plus_view_box_layout_zoom() {
 
 #[test]
 fn selection_rects_tx_text_offset_at_highlights_and_marks() {
-    struct S {
-        page: PositionedText,
-        seen_rects: Rc<RefCell<Vec<[f32; 4]>>>,
-        tx_offset: Option<usize>,
-        mark: Option<TextMark>,
-    }
+    struct S { page: PositionedText, seen_rects: Rc<RefCell<Vec<[f32; 4]>>>, tx_offset: Option<usize>, mark: Option<TextMark> }
     let seen_rects = Rc::new(RefCell::new(Vec::new()));
     let page = make_pdf_page("M1");
     let mut rt = Runtime::new(
         S { page, seen_rects: seen_rects.clone(), tx_offset: None, mark: None },
         |s: &S, cx: &mut Cx<S>| {
             *s.seen_rects.borrow_mut() = cx.selection_rects();
-            if let Some(m) = &s.mark {
-                cx.mark_texts([m.clone()]);
-            }
-            col()
-                .size(600.0, 400.0)
+            if let Some(m) = &s.mark { cx.mark_texts([m.clone()]); }
+            col().size(600.0, 400.0)
                 .child(
                     positioned_text(&s.page)
                         .key("pdf")
@@ -442,9 +375,7 @@ fn selection_rects_tx_text_offset_at_highlights_and_marks() {
                         .text_highlight(TextHighlight::new(0..2, oklch(0.85, 0.15, 95.0))),
                 )
                 .highlight_texts(|t| {
-                    t.match_indices("foo")
-                        .map(|(at, m)| TextHighlight::new(at..at + m.len(), oklch(0.8, 0.12, 140.0)))
-                        .collect::<Vec<_>>()
+                    t.match_indices("foo").map(|(at, m)| TextHighlight::new(at..at + m.len(), oklch(0.8, 0.12, 140.0))).collect::<Vec<_>>()
                 })
         },
         (600.0, 400.0),
@@ -463,10 +394,7 @@ fn selection_rects_tx_text_offset_at_highlights_and_marks() {
 
     let sel = rt.selection().unwrap();
     let mark = sel.texts()[0].mark();
-    rt.update(|s, tx| {
-        s.mark = Some(mark.clone());
-        tx.clear_text_selection();
-    });
+    rt.update(|s, tx| { s.mark = Some(mark.clone()); tx.clear_text_selection(); });
     rt.frame(0.2);
     assert!(rt.instances.iter().filter(|i| i.params[1] == KIND_RECT).count() >= 3);
 
@@ -478,11 +406,7 @@ fn selection_rects_tx_text_offset_at_highlights_and_marks() {
 
 #[test]
 fn links_armed_drag_slop_menus_and_selectable_opt_outs() {
-    struct LinkDemo {
-        page: PositionedText,
-        clicked: Vec<String>,
-        allow: bool,
-    }
+    struct LinkDemo { page: PositionedText, clicked: Vec<String>, allow: bool }
     let page = make_pdf_page("L1");
     let mut rt = Runtime::new(
         LinkDemo { page, clicked: Vec::new(), allow: true },
@@ -519,15 +443,7 @@ fn links_armed_drag_slop_menus_and_selectable_opt_outs() {
     rt.secondary_up(52.0, 27.0);
     rt.frame(1.02);
     let link_menu = rt.core().host.popups.front().expect("link context menu queued");
-    let ids: Vec<&str> = link_menu
-        .menu
-        .entries
-        .iter()
-        .filter_map(|e| match e {
-            crate::PopupEntry::Item(it) => Some(it.id.as_str()),
-            _ => None,
-        })
-        .collect();
+    let ids: Vec<&str> = link_menu.menu.entries.iter().filter_map(|e| match e { crate::PopupEntry::Item(it) => Some(it.id.as_str()), _ => None }).collect();
     assert!(ids.contains(&"open-link") && ids.contains(&"copy-link"), "link_menu items: {ids:?}");
     rt.core_mut().host.popups = Default::default();
 
@@ -538,15 +454,7 @@ fn links_armed_drag_slop_menus_and_selectable_opt_outs() {
     rt.secondary_up(25.0, 27.0);
     rt.frame(1.22);
     let sel_menu = rt.core().host.popups.front().expect("selection context menu queued");
-    let sids: Vec<&str> = sel_menu
-        .menu
-        .entries
-        .iter()
-        .filter_map(|e| match e {
-            crate::PopupEntry::Item(it) => Some(it.id.as_str()),
-            _ => None,
-        })
-        .collect();
+    let sids: Vec<&str> = sel_menu.menu.entries.iter().filter_map(|e| match e { crate::PopupEntry::Item(it) => Some(it.id.as_str()), _ => None }).collect();
     assert!(sids.contains(&"copy"), "selection_menu items: {sids:?}");
     rt.core_mut().host.popups = Default::default();
 

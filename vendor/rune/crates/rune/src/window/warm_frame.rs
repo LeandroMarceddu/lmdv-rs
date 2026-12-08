@@ -12,14 +12,7 @@ use crate::render::{Gpu, Renderer};
 /// frame's, or nearly), the staging space and the instance buffer. Its own target goes as soon as
 /// the GPU is done with it. The atlas is an empty one: the glyphs land with the hand-over frame's
 /// own prepare.
-pub(in crate::window) fn warm_frame(
-    gpu: &Gpu,
-    renderer: &mut Renderer,
-    format: wgpu::TextureFormat,
-    srgb: bool,
-    size: (u32, u32),
-    instances: &[crate::render::Instance],
-) {
+pub(crate) fn warm_frame(gpu: &Gpu, renderer: &mut Renderer, format: wgpu::TextureFormat, srgb: bool, size: (u32, u32), instances: &[crate::render::Instance]) {
     renderer.set_format(&gpu.device, format);
     renderer.set_srgb_blend(srgb);
     debug_assert_eq!(renderer.format(), format);
@@ -42,6 +35,7 @@ pub(in crate::window) fn warm_frame(
     rune_gpu::health::poll(&gpu.device, wgpu::PollType::wait_indefinitely()).ok();
     target.destroy();
     rune_gpu::health::poll(&gpu.device, wgpu::PollType::Poll).ok();
+    renderer.clear_layer_cache_tags();
 }
 
 /// A CPU frame's instances as the warm frame draws them: what reads the app's own state (an
@@ -54,11 +48,41 @@ pub(in crate::window) fn warm_instances(instances: &[crate::render::Instance]) -
         .map(|i| {
             let mut i = *i;
             match i.kind() {
-                Some(Kind::Image | Kind::Effect) => i.params[1] = KIND_RECT,
+                Some(Kind::Image) => i.params[1] = KIND_RECT,
+                Some(Kind::Effect) => {
+                    i.params[1] = KIND_RECT;
+                    i.fill = [0.0, 0.0, 0.0, i.fill[3]];
+                    i.border = [0.0; 4];
+                }
                 Some(Kind::Glyph) => i.params[2] = 0.0,
                 _ => {}
             }
             i
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::warm_instances;
+    use crate::Color;
+    use crate::render::{Instance, KIND_EFFECT, KIND_RECT, NO_CLIP};
+    use bytemuck::Zeroable;
+
+    #[test]
+    fn warm_instances_scrubs_effect_fallback_payload() {
+        let (packed, bw) = Instance::pack_effect_fallback(Color::WHITE, 2.0, Color::BLACK);
+        let fx = Instance {
+            rect: [0.0, 0.0, 32.0, 32.0],
+            fill: [packed[0], packed[1], packed[2], 0.75],
+            border: [1.0, 0.0, 0.2, bw],
+            params: [0.0, KIND_EFFECT, 0.0, 1.0],
+            clip: NO_CLIP,
+            ..Instance::zeroed()
+        };
+        let warmed = warm_instances(&[fx]);
+        assert_eq!(warmed[0].params[1], KIND_RECT);
+        assert_eq!(warmed[0].fill, [0.0, 0.0, 0.0, 0.75]);
+        assert_eq!(warmed[0].border, [0.0; 4]);
+    }
 }

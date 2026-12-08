@@ -5,8 +5,7 @@ fn control() -> Control {
 }
 
 fn start(c: &mut Control) -> Attempt {
-    let effects: Vec<_> =
-        c.step(Event::Start { path: PathBuf::from("note.m4a"), virtual_clock: false }, Some(0.0)).into_iter().collect();
+    let effects: Vec<_> = c.step(Event::Start { path: PathBuf::from("note.m4a"), virtual_clock: false }, Some(0.0)).into_iter().collect();
     match effects.as_slice() {
         [Effect::Silence, Effect::Ask { attempt }] => *attempt,
         _ => panic!("a start asks for permission"),
@@ -71,10 +70,7 @@ fn an_interruption_while_the_device_finishes_returns_what_it_saved() {
     assert_eq!(c.status(), RecorderState::Recording);
     c.step(Event::Interrupted { attempt, reason: "the input device changed".into(), duration: 2.0 }, None);
     assert_eq!(c.status(), RecorderState::Interrupted("the input device changed".into()));
-    let reply: Vec<_> = c
-        .step(Event::Stopped { attempt, result: Err("the recording already ended".into()) }, None)
-        .into_iter()
-        .collect();
+    let reply: Vec<_> = c.step(Event::Stopped { attempt, result: Err("the recording already ended".into()) }, None).into_iter().collect();
     assert!(matches!(reply.as_slice(), [Effect::Silence, Effect::Reply(Ok(r))] if r.duration == 2.0));
     assert_eq!(c.status(), RecorderState::Stopped);
 }

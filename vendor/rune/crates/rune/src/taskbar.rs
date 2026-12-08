@@ -36,9 +36,7 @@ pub struct Taskbar {
 }
 
 impl Taskbar {
-    pub fn new() -> Self {
-        Self::default()
-    }
+    pub fn new() -> Self { Self::default() }
 
     pub fn progress(mut self, progress: TaskbarProgress) -> Self {
         self.progress = progress;
@@ -52,10 +50,6 @@ impl Taskbar {
         self
     }
 
-    pub fn count(&self) -> u32 {
-        self.badge.0
-    }
-    pub fn shown_progress(&self) -> TaskbarProgress {
-        self.progress
-    }
+    pub fn count(&self) -> u32 { self.badge.0 }
+    pub fn shown_progress(&self) -> TaskbarProgress { self.progress }
 }

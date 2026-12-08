@@ -6,7 +6,7 @@ use rune::{Align, Color, TextStyle};
 use super::draw::{Edge, Head, Line};
 use super::route::{Ctx, Route};
 use crate::canvas::parts::{Kind, Part};
-use crate::canvas::{Canvas, Measured, arrowhead, diamond_head, ellipse, lerp, rounded_rect, smooth, unit};
+use crate::canvas::{Canvas, Measured, arrowhead, diamond_head, ellipse, lerp, over_color, rounded_rect, smooth, unit};
 use crate::{DiagramStyle, adapt_stroke};
 
 /// An arrowhead's length past its line's width, about Mermaid's 8 px marker.
@@ -36,14 +36,23 @@ pub(crate) fn inset(h: Head) -> f32 {
     }
 }
 
+/// An edge label's text: the diagram's text, a little quieter than a node's.
+fn label_ink(paint: &DiagramStyle) -> Color {
+    paint.text.alpha(paint.text.a * 0.86)
+}
+
+/// The chip under an edge label: `back` (what it sits on) lifted a shade toward the text.
+fn label_chip(back: Color, paint: &DiagramStyle) -> Color {
+    over_color(paint.text.alpha(0.05), back)
+}
+
 /// The colour and width `e` draws in.
 fn pen(e: &Edge, paint: &DiagramStyle) -> (Color, f32) {
     let width = e.style.width.unwrap_or(match e.line {
-        Line::Thick => 2.5,
-        _ => 1.25,
+        Line::Thick => 2.75,
+        _ => 1.5,
     });
-    let color =
-        e.style.stroke.map_or(paint.line, |col| adapt_stroke(paint.line, col, paint.node_fill.to_oklab()[0] < 0.5));
+    let color = e.style.stroke.map_or(paint.line, |col| adapt_stroke(paint.line, col, paint.node_fill.to_oklab()[0] < 0.5));
     (color, width)
 }
 
@@ -53,17 +62,7 @@ fn pen(e: &Edge, paint: &DiagramStyle) -> (Color, f32) {
 /// cross text, another edge's label or a subgraph's title (`titles`), the line breaks around it
 /// the way it does around its own label.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn edges(
-    c: &mut Canvas,
-    ctx: &Ctx,
-    edges: &[Edge],
-    labels: &[Option<Measured>],
-    backs: &[Color],
-    titles: &[[f32; 4]],
-    flip: bool,
-    font: TextStyle,
-    paint: &DiagramStyle,
-) {
+pub(crate) fn edges(c: &mut Canvas, ctx: &Ctx, edges: &[Edge], labels: &[Option<Measured>], backs: &[Color], titles: &[[f32; 4]], flip: bool, font: TextStyle, paint: &DiagramStyle) {
     let routes: Vec<Option<(Route, Option<[f32; 4]>)>> = (0..edges.len())
         .map(|i| {
             let e = &edges[i];
@@ -77,8 +76,11 @@ pub(crate) fn edges(
             })
         })
         .collect();
-    let all_gaps: Vec<(usize, [f32; 4])> =
-        routes.iter().enumerate().filter_map(|(j, o)| o.as_ref().and_then(|o| o.1).map(|g| (j, g))).collect();
+    let all_gaps: Vec<(usize, [f32; 4])> = routes
+        .iter()
+        .enumerate()
+        .filter_map(|(j, o)| o.as_ref().and_then(|o| o.1).map(|g| (j, g)))
+        .collect();
     for (i, e) in edges.iter().enumerate() {
         c.part(Some(Part::Index(Kind::Edge, i)));
         let start = c.ops.len();
@@ -91,9 +93,8 @@ pub(crate) fn edges(
                 let at = self_loop(c, e, ctx.screen(ctx.placed.centers[e.from]), ctx.sizes[e.from], paint);
                 if let Some(m) = &labels[i] {
                     let b = label_box(m);
-                    lit_label =
-                        Some((c.labels.len(), [at[0], at[1] - b[1] / 2.0, at[0] + b[0], at[1] + b[1] / 2.0], back));
-                    c.label(m, [at[0] + s / 2.0, at[1]], font, paint.muted, Align::Center);
+                    lit_label = Some((c.labels.len(), [at[0], at[1] - b[1] / 2.0, at[0] + b[0], at[1] + b[1] / 2.0], back));
+                    c.label(m, [at[0] + s / 2.0, at[1]], font, label_ink(paint), Align::Center);
                 }
             }
             Some((r, gap)) => {
@@ -101,10 +102,7 @@ pub(crate) fn edges(
                     [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
                 });
                 let hits_curve = |rect: [f32; 4]| {
-                    curve_box[2] >= rect[0]
-                        && curve_box[0] <= rect[2]
-                        && curve_box[3] >= rect[1]
-                        && curve_box[1] <= rect[3]
+                    curve_box[2] >= rect[0] && curve_box[0] <= rect[2] && curve_box[3] >= rect[1] && curve_box[1] <= rect[3]
                 };
                 let others = all_gaps.iter().filter(|&&(j, _)| j != i).map(|&(_, g)| g);
                 let mut runs = vec![r.curve.clone()];
@@ -115,12 +113,12 @@ pub(crate) fn edges(
                 }
                 connector(c, &runs, [(r.tip_start, r.dir_start), (r.tip_end, r.dir_end)], e, paint);
                 if let (Some(m), Some(at), Some(g)) = (&labels[i], r.label, *gap) {
-                    // A label left on a subgraph's border hides it, as the line does around it.
-                    if ctx.on_border(g) {
-                        c.fill(rounded_rect(g[0], g[1], g[2], g[3], 4.0), back);
-                    }
+                    // Every label sits on a chip a shade off what's behind it, so it reads as the
+                    // edge's tag (and hides a subgraph's border it lands on, as the line does).
+                    let chip = [g[0] + 1.0, g[1] + 1.0, g[2] - 1.0, g[3] - 1.0];
+                    c.fill(rounded_rect(chip[0], chip[1], chip[2], chip[3], 4.0), label_chip(back, paint));
                     lit_label = Some((c.labels.len(), g, back));
-                    c.label(m, at, font, paint.muted, Align::Center);
+                    c.label(m, at, font, label_ink(paint), Align::Center);
                 }
             }
         }
@@ -177,13 +175,7 @@ fn inside_span(a: [f32; 2], b: [f32; 2], rect: [f32; 4]) -> Option<(f32, f32)> {
 
 /// Draws `e` along `runs` (its curve, broken where a label sits) with its heads at `tips`
 /// (`[start, end]`, each a tip and the unit direction it points).
-pub(crate) fn connector(
-    c: &mut Canvas,
-    runs: &[Vec<[f32; 2]>],
-    tips: [([f32; 2], [f32; 2]); 2],
-    e: &Edge,
-    paint: &DiagramStyle,
-) {
+pub(crate) fn connector(c: &mut Canvas, runs: &[Vec<[f32; 2]>], tips: [([f32; 2], [f32; 2]); 2], e: &Edge, paint: &DiagramStyle) {
     let (color, width) = pen(e, paint);
     for run in runs {
         match e.line {
@@ -209,12 +201,7 @@ fn head(c: &mut Canvas, h: Head, tip: [f32; 2], d: [f32; 2], width: f32, color: 
             let (m, n) = (back(6.0), [-d[1], d[0]]);
             c.shape(ellipse(m, 6.0, 6.0), paint.node_fill, color, width);
             c.stroke(vec![back(0.0), back(12.0)], false, width, color);
-            c.stroke(
-                vec![[m[0] + n[0] * 6.0, m[1] + n[1] * 6.0], [m[0] - n[0] * 6.0, m[1] - n[1] * 6.0]],
-                false,
-                width,
-                color,
-            );
+            c.stroke(vec![[m[0] + n[0] * 6.0, m[1] + n[1] * 6.0], [m[0] - n[0] * 6.0, m[1] - n[1] * 6.0]], false, width, color);
         }
         Head::Cross => {
             let m = back(4.0);
@@ -232,14 +219,7 @@ fn head(c: &mut Canvas, h: Head, tip: [f32; 2], d: [f32; 2], width: f32, color: 
 fn crow(c: &mut Canvas, h: Head, tip: [f32; 2], d: [f32; 2], width: f32, color: Color, paint: &DiagramStyle) {
     let back = |by: f32| [tip[0] - d[0] * by, tip[1] - d[1] * by];
     let n = [-d[1], d[0]];
-    let bar = |c: &mut Canvas, at: [f32; 2]| {
-        c.stroke(
-            vec![[at[0] + n[0] * 6.0, at[1] + n[1] * 6.0], [at[0] - n[0] * 6.0, at[1] - n[1] * 6.0]],
-            false,
-            width,
-            color,
-        )
-    };
+    let bar = |c: &mut Canvas, at: [f32; 2]| c.stroke(vec![[at[0] + n[0] * 6.0, at[1] + n[1] * 6.0], [at[0] - n[0] * 6.0, at[1] - n[1] * 6.0]], false, width, color);
     let many = matches!(h, Head::OneOrMore | Head::ZeroOrMore);
     if many {
         let heel = back(12.0);

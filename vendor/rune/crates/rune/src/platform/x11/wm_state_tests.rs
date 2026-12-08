@@ -74,31 +74,13 @@ fn edge_constraints_decodes_each_tiled_bit_ignores_resizable_bits_and_handles_ab
 
     assert_eq!(decode_edge_constraints(Some(&[MUTTER_UNTILED]), true), Some(TiledEdges::NONE));
     assert_eq!(decode_edge_constraints(Some(&[MUTTER_MAXIMIZED]), true), Some(TiledEdges::ALL));
-    assert_eq!(
-        decode_edge_constraints(Some(&[MUTTER_TILE_LEFT]), true),
-        Some(TiledEdges::new(true, false, true, true))
-    );
-    assert_eq!(
-        decode_edge_constraints(Some(&[MUTTER_TILE_RIGHT]), true),
-        Some(TiledEdges::new(true, true, true, false))
-    );
+    assert_eq!(decode_edge_constraints(Some(&[MUTTER_TILE_LEFT]), true), Some(TiledEdges::new(true, false, true, true)));
+    assert_eq!(decode_edge_constraints(Some(&[MUTTER_TILE_RIGHT]), true), Some(TiledEdges::new(true, true, true, false)));
 
-    assert_eq!(
-        decode_edge_constraints(Some(&[GTK_EDGE_TOP_TILED]), false),
-        Some(TiledEdges::new(true, false, false, false))
-    );
-    assert_eq!(
-        decode_edge_constraints(Some(&[GTK_EDGE_RIGHT_TILED]), false),
-        Some(TiledEdges::new(false, true, false, false))
-    );
-    assert_eq!(
-        decode_edge_constraints(Some(&[GTK_EDGE_BOTTOM_TILED]), false),
-        Some(TiledEdges::new(false, false, true, false))
-    );
-    assert_eq!(
-        decode_edge_constraints(Some(&[GTK_EDGE_LEFT_TILED]), false),
-        Some(TiledEdges::new(false, false, false, true))
-    );
+    assert_eq!(decode_edge_constraints(Some(&[GTK_EDGE_TOP_TILED]), false), Some(TiledEdges::new(true, false, false, false)));
+    assert_eq!(decode_edge_constraints(Some(&[GTK_EDGE_RIGHT_TILED]), false), Some(TiledEdges::new(false, true, false, false)));
+    assert_eq!(decode_edge_constraints(Some(&[GTK_EDGE_BOTTOM_TILED]), false), Some(TiledEdges::new(false, false, true, false)));
+    assert_eq!(decode_edge_constraints(Some(&[GTK_EDGE_LEFT_TILED]), false), Some(TiledEdges::new(false, false, false, true)));
 
     let resizable_only = (1 << 1) | (1 << 3) | (1 << 5) | (1 << 7) | 0xFFFF_FF00;
     assert_eq!(decode_edge_constraints(Some(&[resizable_only]), true), Some(TiledEdges::NONE));
@@ -428,9 +410,9 @@ fn decode_wm_state_never_infers_server_decoration_mode_from_actions_or_supported
 
 #[test]
 fn x11_property_notify_reread_wakes_headless_runtime_from_pre_map_to_framed_and_tiled() {
-    use crate::{Cx, El, Env, Runtime, el, memo, row};
     use std::cell::Cell;
     use std::rc::Rc;
+    use crate::{Cx, El, Env, Runtime, el, memo, row};
 
     struct Counters {
         builds: Rc<Cell<usize>>,

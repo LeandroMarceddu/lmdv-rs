@@ -27,43 +27,26 @@ pub(crate) fn view(s: &MountDemo, cx: &mut Cx<MountDemo>) -> El {
 
     let toggle_label = if s.show_tip { "Hide tooltip" } else { "Show tooltip" };
     let button = |key: &'static str, label: &'static str, on_press: fn(&mut MountDemo)| {
-        row()
-            .key(key)
-            .h(28.0)
-            .px(12.0)
-            .center()
-            .radius(radius::SM)
-            .fill(t.control_track)
-            .hover(t.hover)
-            .role("button")
-            .label(label)
-            .focusable(true)
+        row().key(key).h(28.0).px(12.0).center().radius(radius::SM)
+            .fill(t.control_track).hover(t.hover)
+            .role("button").label(label).focusable(true)
             .child(text(label).font(type_::LABEL).color(t.text))
             .on_press(on_press)
     };
 
     let tip = s.show_tip.then(|| {
         let ready = !s.status.is_empty();
-        col()
-            .key("mount-tip")
-            .w(340.0)
-            .padding(14.0)
-            .gap(8.0)
-            .radius(radius::MD)
+        col().key("mount-tip").w(340.0).padding(14.0).gap(8.0).radius(radius::MD)
             .fill(t.card)
             .border(1.5, if ready { accent } else { t.card_border })
             .transition(Transition::opacity())
-            .role("status")
-            .label("Mounted tooltip")
+            .role("status").label("Mounted tooltip")
             .on_mount(|s: &mut MountDemo, _tx: &mut Tx| {
                 s.mounts += 1;
                 s.status = format!("Mounted (#{}) in same frame", s.mounts);
             })
             .child(
-                row()
-                    .w_full()
-                    .center_y()
-                    .justify_between()
+                row().w_full().center_y().justify_between()
                     .child(
                         text(if ready { s.status.as_str() } else { "Pending mount..." })
                             .key("mount-tip-status")
@@ -71,13 +54,7 @@ pub(crate) fn view(s: &MountDemo, cx: &mut Cx<MountDemo>) -> El {
                             .color(if ready { t.text } else { t.text_secondary }),
                     )
                     .children(ready.then(|| {
-                        row()
-                            .key("mount-chain-badge")
-                            .h(22.0)
-                            .px(8.0)
-                            .center()
-                            .radius(11.0)
-                            .fill(ok)
+                        row().key("mount-chain-badge").h(22.0).px(8.0).center().radius(11.0).fill(ok)
                             .on_mount(|s: &mut MountDemo, _| s.child_mounts += 1)
                             .child(
                                 text(format!("chain #{}", s.child_mounts))
@@ -98,15 +75,9 @@ pub(crate) fn view(s: &MountDemo, cx: &mut Cx<MountDemo>) -> El {
             )
     });
 
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .padding(20.0)
-        .gap(12.0)
+    col().w_full().h_full().center().padding(20.0).gap(12.0)
         .child(
-            row()
-                .gap(8.0)
+            row().gap(8.0)
                 .child(button("toggle-tip", toggle_label, |s| {
                     s.show_tip = !s.show_tip;
                     if !s.show_tip {

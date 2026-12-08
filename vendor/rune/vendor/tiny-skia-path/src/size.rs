@@ -24,7 +24,10 @@ pub struct IntSize {
 impl IntSize {
     /// Creates a new `IntSize` from width and height.
     pub fn from_wh(width: u32, height: u32) -> Option<Self> {
-        Some(IntSize { width: LengthU32::new(width)?, height: LengthU32::new(height)? })
+        Some(IntSize {
+            width: LengthU32::new(width)?,
+            height: LengthU32::new(height)?,
+        })
     }
 
     pub(crate) fn from_wh_safe(width: LengthU32, height: LengthU32) -> Self {
@@ -49,7 +52,10 @@ impl IntSize {
     /// Scales current size by the specified factor.
     #[inline]
     pub fn scale_by(&self, factor: f32) -> Option<Self> {
-        Self::from_wh((self.width() as f32 * factor).round() as u32, (self.height() as f32 * factor).round() as u32)
+        Self::from_wh(
+            (self.width() as f32 * factor).round() as u32,
+            (self.height() as f32 * factor).round() as u32,
+        )
     }
 
     /// Scales current size to the specified size.
@@ -85,7 +91,11 @@ impl IntSize {
 
 fn size_scale(s1: IntSize, s2: IntSize, expand: bool) -> IntSize {
     let rw = (s2.height() as f32 * s1.width() as f32 / s1.height() as f32).ceil() as u32;
-    let with_h = if expand { rw <= s2.width() } else { rw >= s2.width() };
+    let with_h = if expand {
+        rw <= s2.width()
+    } else {
+        rw >= s2.width()
+    };
 
     if !with_h {
         IntSize::from_wh(rw, s2.height()).unwrap()
@@ -106,7 +116,10 @@ mod tests {
         assert_eq!(IntSize::from_wh(0, 1), None);
 
         let size = IntSize::from_wh(3, 4).unwrap();
-        assert_eq!(size.to_int_rect(1, 2), IntRect::from_xywh(1, 2, 3, 4).unwrap());
+        assert_eq!(
+            size.to_int_rect(1, 2),
+            IntRect::from_xywh(1, 2, 3, 4).unwrap()
+        );
     }
 }
 
@@ -124,7 +137,10 @@ pub struct Size {
 impl Size {
     /// Creates a new `Size` from width and height.
     pub fn from_wh(width: f32, height: f32) -> Option<Self> {
-        Some(Size { width: NonZeroPositiveF32::new(width)?, height: NonZeroPositiveF32::new(height)? })
+        Some(Size {
+            width: NonZeroPositiveF32::new(width)?,
+            height: NonZeroPositiveF32::new(height)?,
+        })
     }
 
     /// Returns width.
@@ -169,7 +185,11 @@ impl Size {
 
 fn size_scale_f64(s1: Size, s2: Size, expand: bool) -> Size {
     let rw = s2.height.get() * s1.width.get() / s1.height.get();
-    let with_h = if expand { rw <= s2.width.get() } else { rw >= s2.width.get() };
+    let with_h = if expand {
+        rw <= s2.width.get()
+    } else {
+        rw >= s2.width.get()
+    };
     if !with_h {
         Size::from_wh(rw, s2.height.get()).unwrap()
     } else {

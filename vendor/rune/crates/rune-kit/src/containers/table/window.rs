@@ -17,9 +17,16 @@
 //! [`BandParams`]: offsets staying within the hysteresis band call `Tx::live_only()` so vertical
 //! scrolls and small sideways scrolls trigger zero `view` rebuilds.
 
-use rune::{Color, El, Shadow, Tx, el};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{Color, Direction, El, Key, KeyEvent, Shadow, Tx, el};
 
 use super::{TableColumn, TableState, Width};
+
+/// Horizontal step in points for Left/Right keys on a `scroll_wide` table, matching Rune's
+/// `scroller_key` `LINE` constant and Blink's `kPixelsPerLineStep`.
+const HORIZONTAL_KEY_STEP: f32 = 40.0;
 
 /// Assumed viewport width before `viewport` has laid out on frame 0 so very wide tables avoid
 /// building every column on launch while narrow tables still mount all columns normally.
@@ -38,6 +45,12 @@ pub(super) struct ColumnWindow {
     /// Never read by `Table::build`, so updating it inside a `live_only` callback never causes
     /// stale-view warnings.
     viewport_x: f32,
+    /// Viewport width in window points (updated from `viewport`'s `on_layout_tx`).
+    /// Never read by `Table::build`.
+    viewport_w: f32,
+    /// Live `(offset_x, max_x)` from `viewport`'s `on_scroll_offset`, updated without view
+    /// rebuilds and never read by `Table::build`.
+    live_x: Rc<Cell<(f32, f32)>>,
     /// Committed horizontal scroll offset the current column window was built around.
     /// Only updated when `scroll_x` leaves the active [`BandParams`] (which triggers a commit).
     anchor_x: f32,
@@ -47,8 +60,51 @@ pub(super) struct ColumnWindow {
 }
 
 impl ColumnWindow {
-    pub(super) fn set_viewport_x(&mut self, x: f32) {
+    pub(super) fn set_viewport_bounds(&mut self, x: f32, w: f32) {
         self.viewport_x = x;
+        self.viewport_w = w;
+    }
+
+    pub(super) fn live_x_handle(&self) -> Rc<Cell<(f32, f32)>> {
+        Rc::clone(&self.live_x)
+    }
+
+    /// Scrolls a `scroll_wide` viewport horizontally on plain Left/Right when its columns exceed
+    /// the viewport, respecting RTL direction. Returns `false` when the key is not a plain
+    /// horizontal arrow or when the table does not overflow horizontally.
+    pub(super) fn step_horizontal_key(
+        &self,
+        ev: &KeyEvent,
+        viewport_path: &str,
+        total_width: f32,
+        tx: &mut Tx,
+    ) -> bool {
+        if !matches!(ev.key, Key::Left | Key::Right)
+            || ev.mods.shift
+            || ev.mods.cmd
+            || ev.mods.alt
+            || ev.mods.ctrl
+        {
+            return false;
+        }
+        let (cur_x, live_max) = self.live_x.get();
+        let max_x = if live_max > 0.0 { live_max } else { (total_width - self.viewport_w).max(0.0) };
+        if max_x <= 0.5 {
+            return false;
+        }
+        let forward = match tx.key_direction() {
+            Direction::Rtl => ev.key == Key::Left,
+            Direction::Ltr | Direction::Auto => ev.key == Key::Right,
+        };
+        let next = if forward {
+            (cur_x + HORIZONTAL_KEY_STEP).min(max_x)
+        } else {
+            (cur_x - HORIZONTAL_KEY_STEP).max(0.0)
+        };
+        self.live_x.set((next, max_x));
+        tx.scroll_to_x(viewport_path, next);
+        tx.live_only();
+        true
     }
 
     pub(super) fn anchor_x(&self) -> f32 {
@@ -61,7 +117,13 @@ impl ColumnWindow {
 
     /// Updates the focused column pin from a cell's `on_focus_within_change`.
     /// Calls `tx.live_only()` whenever the change does not alter the set of mounted columns.
-    pub(super) fn set_focused_column(&mut self, id: &str, within: bool, in_base_window: bool, tx: &mut Tx) {
+    pub(super) fn set_focused_column(
+        &mut self,
+        id: &str,
+        within: bool,
+        in_base_window: bool,
+        tx: &mut Tx,
+    ) {
         if within {
             if self.focused_column.as_deref() == Some(id) || in_base_window {
                 self.focused_column = Some(id.to_owned());
@@ -200,9 +262,21 @@ impl ColumnPlan {
     /// Standalone header plan (no `scroll_xy` viewport): mounts every visible column in order.
     pub(super) fn all(columns: &[TableColumn], grid_coords: bool) -> ColumnPlan {
         let items = (0..columns.len())
-            .map(|index| ColumnItem::Col { index, sticky_left: None, frozen_last: false, in_base_window: true })
+            .map(|index| ColumnItem::Col {
+                index,
+                sticky_left: None,
+                frozen_last: false,
+                in_base_window: true,
+            })
             .collect();
-        ColumnPlan { items, total_width: 0.0, frozen_active: false, windowing_active: false, grid_coords, band: None }
+        ColumnPlan {
+            items,
+            total_width: 0.0,
+            frozen_active: false,
+            windowing_active: false,
+            grid_coords,
+            band: None,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -282,10 +356,10 @@ impl ColumnPlan {
         extra.dedup();
 
         let mut items = Vec::with_capacity(frozen + (win_end - win_start) + extra.len() + 4);
-        for index in 0..frozen {
+        for (index, &left) in xs[..frozen].iter().enumerate() {
             items.push(ColumnItem::Col {
                 index,
-                sticky_left: Some(xs[index]),
+                sticky_left: Some(left),
                 frozen_last: index + 1 == frozen,
                 in_base_window: true,
             });
@@ -313,7 +387,12 @@ impl ColumnPlan {
                 items.push(ColumnItem::Spacer { key: format!("__rune_sp_{spacer_n}"), width: gap });
                 spacer_n += 1;
             }
-            items.push(ColumnItem::Col { index, sticky_left: None, frozen_last: false, in_base_window });
+            items.push(ColumnItem::Col {
+                index,
+                sticky_left: None,
+                frozen_last: false,
+                in_base_window,
+            });
             cur_x = xs[index + 1];
         }
         let tail = total - cur_x;
@@ -333,7 +412,14 @@ impl ColumnPlan {
             margin,
         };
 
-        ColumnPlan { items, total_width: total, frozen_active, windowing_active: true, grid_coords, band: Some(band) }
+        ColumnPlan {
+            items,
+            total_width: total,
+            frozen_active,
+            windowing_active: true,
+            grid_coords,
+            band: Some(band),
+        }
     }
 }
 
@@ -342,7 +428,9 @@ mod tests {
     use super::*;
 
     fn fixed_cols(n: usize, w: f32) -> (Vec<TableColumn>, Vec<Width>) {
-        let cols: Vec<_> = (0..n).map(|i| TableColumn::new(format!("c{i}"), format!("C{i}")).width(w)).collect();
+        let cols: Vec<_> = (0..n)
+            .map(|i| TableColumn::new(format!("c{i}"), format!("C{i}")).width(w))
+            .collect();
         let sizes = vec![Width::Fixed(w); n];
         (cols, sizes)
     }

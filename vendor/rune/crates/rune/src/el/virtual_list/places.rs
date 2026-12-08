@@ -13,14 +13,15 @@ pub(super) struct Places {
 
 impl Places {
     pub(super) fn with_capacity(cap: usize) -> Self {
-        Places { by_hash: HashMap::with_capacity_and_hasher(cap, Default::default()), collided: HashMap::default() }
+        Places {
+            by_hash: HashMap::with_capacity_and_hasher(cap, Default::default()),
+            collided: HashMap::default(),
+        }
     }
 
     pub(super) fn hash(key: &str) -> u64 {
-        use std::hash::{BuildHasher, Hash, Hasher};
-        let mut h = rustc_hash::FxBuildHasher.build_hasher();
-        key.hash(&mut h);
-        h.finish()
+        use std::hash::BuildHasher;
+        rustc_hash::FxBuildHasher.hash_one(key)
     }
 
     /// Builds `Places` for `keys` in one pass, renaming any later duplicate `key#dup1`,
@@ -30,10 +31,7 @@ impl Places {
         Self::from_keys_deduping_with(keys, Self::hash)
     }
 
-    pub(super) fn from_keys_deduping_with(
-        keys: &mut [String],
-        hash_fn: impl Fn(&str) -> u64,
-    ) -> (Places, Vec<(usize, String)>) {
+    pub(super) fn from_keys_deduping_with(keys: &mut [String], hash_fn: impl Fn(&str) -> u64) -> (Places, Vec<(usize, String)>) {
         let mut places = Places::with_capacity(keys.len());
         let mut dups = Vec::new();
         for (i, key) in keys.iter().enumerate() {
@@ -41,7 +39,11 @@ impl Places {
                 dups.push(i);
             }
         }
-        let renamed = if dups.is_empty() { Vec::new() } else { places.finish_deduping(keys, &dups, hash_fn) };
+        let renamed = if dups.is_empty() {
+            Vec::new()
+        } else {
+            places.finish_deduping(keys, &dups, hash_fn)
+        };
         (places, renamed)
     }
 

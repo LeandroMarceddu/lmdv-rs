@@ -26,7 +26,10 @@ fn json_by_key<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     if v.get("key").and_then(Value::as_str) == Some(key) {
         return Some(v);
     }
-    v.get("children").and_then(Value::as_array)?.iter().find_map(|c| json_by_key(c, key))
+    v.get("children")
+        .and_then(Value::as_array)?
+        .iter()
+        .find_map(|c| json_by_key(c, key))
 }
 
 #[test]
@@ -77,8 +80,12 @@ fn custom_actions_publish_on_accesskit_node_json_and_dispatch_handlers() {
     // accessibility_json() lists both the action flag and the named custom actions.
     let dump = rt.accessibility_json();
     let row_json = json_by_key(&dump, "row-1").expect("row-1 in accessibility_json()");
-    let actions: Vec<&str> =
-        row_json["actions"].as_array().expect("actions array").iter().filter_map(Value::as_str).collect();
+    let actions: Vec<&str> = row_json["actions"]
+        .as_array()
+        .expect("actions array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
     assert!(actions.contains(&"custom-action"), "actions must contain custom-action: {actions:?}");
     let custom_json = row_json["customActions"].as_array().expect("customActions array");
     assert_eq!(custom_json.len(), 2);
@@ -125,11 +132,11 @@ fn duplicate_id_replaces_blank_ignored_and_ids_stay_stable_across_updates() {
         if s.show_pin {
             item = item.a11y_action("pin", "Pin", |st: &mut Dynamic, _| st.hits.push("pin"));
         }
-        item = item.a11y_action("open", "Old Open", |st: &mut Dynamic, _| st.hits.push("old")).a11y_action(
-            "open",
-            if s.renamed { "Open details" } else { "Open" },
-            |st: &mut Dynamic, _| st.hits.push("open"),
-        );
+        item = item
+            .a11y_action("open", "Old Open", |st: &mut Dynamic, _| st.hits.push("old"))
+            .a11y_action("open", if s.renamed { "Open details" } else { "Open" }, |st: &mut Dynamic, _| {
+                st.hits.push("open")
+            });
         col().w(220.0).h(80.0).child(item)
     }
 
@@ -140,7 +147,7 @@ fn duplicate_id_replaces_blank_ignored_and_ids_stay_stable_across_updates() {
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    let _initial = rt.core_mut().a11y_activate("test");
+    rt.core_mut().a11y_activate("test");
 
     let tree1 = rt.accessibility_tree();
     let row1 = node_by_key(&tree1, "row");
@@ -164,11 +171,7 @@ fn duplicate_id_replaces_blank_ignored_and_ids_stay_stable_across_updates() {
     let updated_row = node_by_key(&update, "row");
     assert_eq!(updated_row.custom_actions().len(), 1);
     assert_eq!(updated_row.custom_actions()[0].description, "Open details");
-    assert_eq!(
-        updated_row.custom_actions()[0].id,
-        open_id_before,
-        "removing a sibling must not shift remaining action ids"
-    );
+    assert_eq!(updated_row.custom_actions()[0].id, open_id_before, "removing a sibling must not shift remaining action ids");
 
     // Removed "pin" id is now rejected.
     assert!(!rt.accessibility_action("row", Ak::CustomAction, Some(ActionData::CustomAction(pin_id))));
@@ -193,16 +196,23 @@ fn custom_actions_blocked_when_disabled_inert_or_modal_occluded_and_do_not_deleg
                 st.delegated += 1;
                 true
             })
-            .child(el().key("ok").role("option").label("Enabled").w_full().h(30.0).a11y_action(
-                "open",
-                "Open",
-                |st: &mut Guard, _| st.hits.push("ok"),
-            ))
-            .child(el().key("disabled").role("option").label("Disabled").w_full().h(30.0).disabled(true).a11y_action(
-                "open",
-                "Open",
-                |st: &mut Guard, _| st.hits.push("disabled"),
-            ))
+            .child(
+                el().key("ok")
+                    .role("option")
+                    .label("Enabled")
+                    .w_full()
+                    .h(30.0)
+                    .a11y_action("open", "Open", |st: &mut Guard, _| st.hits.push("ok")),
+            )
+            .child(
+                el().key("disabled")
+                    .role("option")
+                    .label("Disabled")
+                    .w_full()
+                    .h(30.0)
+                    .disabled(true)
+                    .a11y_action("open", "Open", |st: &mut Guard, _| st.hits.push("disabled")),
+            )
             .child(
                 el().key("aria-disabled")
                     .role("option")
@@ -213,11 +223,15 @@ fn custom_actions_blocked_when_disabled_inert_or_modal_occluded_and_do_not_deleg
                     .aria_disabled(true)
                     .a11y_action("open", "Open", |st: &mut Guard, _| st.hits.push("aria-disabled")),
             )
-            .child(el().key("inert").role("option").label("Inert").w_full().h(30.0).inert().a11y_action(
-                "open",
-                "Open",
-                |st: &mut Guard, _| st.hits.push("inert"),
-            ));
+            .child(
+                el().key("inert")
+                    .role("option")
+                    .label("Inert")
+                    .w_full()
+                    .h(30.0)
+                    .inert()
+                    .a11y_action("open", "Open", |st: &mut Guard, _| st.hits.push("inert")),
+            );
         if s.modal_open {
             root = root.child(
                 el().key("dlg")
@@ -277,29 +291,42 @@ fn web_mirror_exposes_custom_actions_patches_incrementally_and_dispatches() {
     }
 
     fn view(s: &WebState, _: &mut Cx<WebState>) -> El {
-        let mut row = el().key("row-1").role("article").label("Row one").focusable(true).w(240.0).h(40.0).a11y_action(
-            "open",
-            "Open",
-            |st: &mut WebState, _| st.log.push("open"),
-        );
+        let mut row = el()
+            .key("row-1")
+            .role("article")
+            .label("Row one")
+            .focusable(true)
+            .w(240.0)
+            .h(40.0)
+            .a11y_action("open", "Open", |st: &mut WebState, _| st.log.push("open"));
         if s.show_more {
             row = row.a11y_action("more", "More", |st: &mut WebState, _| st.log.push("more"));
         }
-        let option = el().key("opt-1").role("option").label("Option one").focusable(true).w(240.0).h(30.0).a11y_action(
-            "pin",
-            "Pin",
-            |st: &mut WebState, _| st.log.push("pin"),
-        );
-        let disabled =
-            el().key("row-dis").role("article").label("Disabled row").disabled(true).w(240.0).h(30.0).a11y_action(
-                "open",
-                "Open",
-                |st: &mut WebState, _| st.log.push("disabled"),
-            );
+        let option = el()
+            .key("opt-1")
+            .role("option")
+            .label("Option one")
+            .focusable(true)
+            .w(240.0)
+            .h(30.0)
+            .a11y_action("pin", "Pin", |st: &mut WebState, _| st.log.push("pin"));
+        let disabled = el()
+            .key("row-dis")
+            .role("article")
+            .label("Disabled row")
+            .disabled(true)
+            .w(240.0)
+            .h(30.0)
+            .a11y_action("open", "Open", |st: &mut WebState, _| st.log.push("disabled"));
         col().w(260.0).h(140.0).child(row.child(text("Row one"))).child(option).child(disabled)
     }
 
-    let mut rt = Runtime::new(WebState { show_more: true, log: Vec::new() }, view, (280.0, 160.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        WebState { show_more: true, log: Vec::new() },
+        view,
+        (280.0, 160.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
 
     let items: Vec<Value> = serde_json::from_str(&rt.a11y_json()).expect("valid a11y_json()");
@@ -310,17 +337,13 @@ fn web_mirror_exposes_custom_actions_patches_incrementally_and_dispatches() {
     let row_path = items[row_idx]["p"].as_str().unwrap().to_owned();
 
     // Custom action buttons sit inside the article container (parent == row_idx).
-    let row_actions: Vec<&Value> =
-        items.iter().filter(|v| v["k"] == "button" && v["p"] == row_path && v.get("ca").is_some()).collect();
+    let row_actions: Vec<&Value> = items
+        .iter()
+        .filter(|v| v["k"] == "button" && v["p"] == row_path && v.get("ca").is_some())
+        .collect();
     assert_eq!(row_actions.len(), 2);
-    assert_eq!(
-        (row_actions[0]["ca"].as_str(), row_actions[0]["t"].as_str(), row_actions[0]["a"].as_u64()),
-        (Some("open"), Some("Open"), Some(row_idx as u64))
-    );
-    assert_eq!(
-        (row_actions[1]["ca"].as_str(), row_actions[1]["t"].as_str(), row_actions[1]["a"].as_u64()),
-        (Some("more"), Some("More"), Some(row_idx as u64))
-    );
+    assert_eq!((row_actions[0]["ca"].as_str(), row_actions[0]["t"].as_str(), row_actions[0]["a"].as_u64()), (Some("open"), Some("Open"), Some(row_idx as u64)));
+    assert_eq!((row_actions[1]["ca"].as_str(), row_actions[1]["t"].as_str(), row_actions[1]["a"].as_u64()), (Some("more"), Some("More"), Some(row_idx as u64)));
 
     // Control element's custom action button sits as a sibling (not nested inside <button>).
     let opt_idx = items
@@ -332,14 +355,13 @@ fn web_mirror_exposes_custom_actions_patches_incrementally_and_dispatches() {
         .iter()
         .find(|v| v["k"] == "button" && v["p"] == opt_path && v["ca"] == "pin")
         .expect("option custom action button");
-    assert_eq!(
-        opt_action.get("a"),
-        items[opt_idx].get("a"),
-        "control custom action must be sibling, not child of <button>"
-    );
+    assert_eq!(opt_action.get("a"), items[opt_idx].get("a"), "control custom action must be sibling, not child of <button>");
 
     // Disabled row does not emit custom action buttons.
-    let dis_idx = items.iter().position(|v| v["k"] == "group" && v["t"] == "Disabled row").expect("disabled row");
+    let dis_idx = items
+        .iter()
+        .position(|v| v["k"] == "group" && v["t"] == "Disabled row")
+        .expect("disabled row");
     let dis_path = items[dis_idx]["p"].as_str().unwrap().to_owned();
     assert!(!items.iter().any(|v| v["p"] == dis_path && v.get("ca").is_some()));
 
@@ -374,10 +396,7 @@ fn vendored_macos_and_atspi_adapters_expose_custom_actions_and_patches_preserve_
     assert!(MACOS_NODE_RS.contains("selector == sel!(accessibilityCustomActions)"));
     assert!(MACOS_NODE_RS.contains("Action::CustomAction"));
     assert!(MACOS_PATCH.contains("+    \"NSAccessibilityCustomAction\","));
-    assert!(
-        MACOS_PATCH.contains("+#[method_id(accessibilityCustomActions)]")
-            || MACOS_PATCH.contains("+        #[method_id(accessibilityCustomActions)]")
-    );
+    assert!(MACOS_PATCH.contains("+#[method_id(accessibilityCustomActions)]") || MACOS_PATCH.contains("+        #[method_id(accessibilityCustomActions)]"));
 
     assert!(ATSPI_NODE_RS.contains("fn custom_actions(&self)"));
     assert!(ATSPI_NODE_RS.contains("ActionData::CustomAction(ca.id)"));

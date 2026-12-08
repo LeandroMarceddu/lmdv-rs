@@ -1,7 +1,8 @@
 //! macOS Force Touch trackpad haptic feedback via `NSHapticFeedbackManager`.
 
 use objc2_app_kit::{
-    NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer,
+    NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime,
+    NSHapticFeedbackPerformer,
 };
 
 use crate::{Haptic, HapticOutcome, ImpactStrength};
@@ -14,14 +15,23 @@ mod tests;
 /// `PerformanceTime::Now`, silent notification no-ops and visible-vs-covered dispatch without
 /// opening a window or touching trackpad hardware.
 pub(super) trait HapticPerformer {
-    fn perform_pattern(&self, pattern: NSHapticFeedbackPattern, time: NSHapticFeedbackPerformanceTime);
+    fn perform_pattern(
+        &self,
+        pattern: NSHapticFeedbackPattern,
+        time: NSHapticFeedbackPerformanceTime,
+    );
 }
 
 struct DefaultPerformer;
 
 impl HapticPerformer for DefaultPerformer {
-    fn perform_pattern(&self, pattern: NSHapticFeedbackPattern, time: NSHapticFeedbackPerformanceTime) {
-        NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(pattern, time);
+    fn perform_pattern(
+        &self,
+        pattern: NSHapticFeedbackPattern,
+        time: NSHapticFeedbackPerformanceTime,
+    ) {
+        NSHapticFeedbackManager::defaultPerformer()
+            .performFeedbackPattern_performanceTime(pattern, time);
     }
 }
 
@@ -30,11 +40,15 @@ impl HapticPerformer for DefaultPerformer {
 pub(super) fn pattern_for(haptic: Haptic) -> Option<NSHapticFeedbackPattern> {
     match haptic {
         Haptic::Selection => Some(NSHapticFeedbackPattern::LevelChange),
-        Haptic::Impact(ImpactStrength::Light | ImpactStrength::Soft) => Some(NSHapticFeedbackPattern::Alignment),
-        Haptic::Impact(ImpactStrength::Medium | ImpactStrength::Heavy | ImpactStrength::Rigid) => {
-            Some(NSHapticFeedbackPattern::Generic)
+        Haptic::Impact(ImpactStrength::Light | ImpactStrength::Soft) => {
+            Some(NSHapticFeedbackPattern::Alignment)
         }
-        Haptic::Notify(HapticOutcome::Success | HapticOutcome::Warning | HapticOutcome::Error) => None,
+        Haptic::Impact(
+            ImpactStrength::Medium | ImpactStrength::Heavy | ImpactStrength::Rigid,
+        ) => Some(NSHapticFeedbackPattern::Generic),
+        Haptic::Notify(
+            HapticOutcome::Success | HapticOutcome::Warning | HapticOutcome::Error,
+        ) => None,
     }
 }
 

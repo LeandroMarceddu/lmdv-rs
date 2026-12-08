@@ -20,13 +20,7 @@ fn every_snippet_still_cuts() {
     for s in [&HELLO_VIEW, &HELLO_TEST, &RETARGET] {
         let cut = s.cut().unwrap_or_else(|| panic!("{}: a marker stopped matching", s.file));
         assert!(cut.start <= cut.end && cut.code.lines().count() > 3, "{}: {cut:?}", s.file);
-        assert_eq!(
-            cut.code.matches('{').count(),
-            cut.code.matches('}').count(),
-            "{}: braces balance\n{}",
-            s.file,
-            cut.code
-        );
+        assert_eq!(cut.code.matches('{').count(), cut.code.matches('}').count(), "{}: braces balance\n{}", s.file, cut.code);
     }
 }
 
@@ -38,8 +32,7 @@ fn every_breakpoint_builds_the_same_tree() {
     assert!(narrow.len() > 100, "{} elements", narrow.len());
     for w in [400.0, 560.0, 760.0, 860.0, 1000.0, 1400.0] {
         let wide = paths(&page(w));
-        let only: Vec<_> =
-            wide.iter().filter(|p| !narrow.contains(p)).chain(narrow.iter().filter(|p| !wide.contains(p))).collect();
+        let only: Vec<_> = wide.iter().filter(|p| !narrow.contains(p)).chain(narrow.iter().filter(|p| !wide.contains(p))).collect();
         assert!(only.is_empty(), "at {w}: {only:?}");
     }
 }

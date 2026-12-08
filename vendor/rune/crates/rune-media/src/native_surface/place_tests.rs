@@ -35,11 +35,7 @@ fn unscaled_keeps_texels_and_loses_only_the_far_edges() {
     let at = |node| image_rect(node, STALE, SurfaceFit::Fill, TOP_LEFT_1X);
     assert_eq!(at([0.0, 0.0, 120.0, 50.0]), [0.0, 0.0, 100.0, 50.0], "grow: gap at the right");
     assert_eq!(at([0.0, 0.0, 80.0, 60.0]), [0.0, 0.0, 100.0, 50.0], "shrink: node clips the right; gap below");
-    assert_eq!(
-        image_rect([7.0, 9.0, 120.0, 50.0], STALE, SurfaceFit::Fit, TOP_LEFT_1X),
-        [7.0, 9.0, 100.0, 50.0],
-        "fit is ignored"
-    );
+    assert_eq!(image_rect([7.0, 9.0, 120.0, 50.0], STALE, SurfaceFit::Fit, TOP_LEFT_1X), [7.0, 9.0, 100.0, 50.0], "fit is ignored");
     let end = SurfacePlace { anchor: [Align::End, Align::End], unscaled: true };
     assert_eq!(image_rect([0.0, 0.0, 80.0, 60.0], STALE, SurfaceFit::Fit, end), [-20.0, 10.0, 100.0, 50.0]);
 }

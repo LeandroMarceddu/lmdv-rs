@@ -35,8 +35,11 @@ impl Scene {
         let Some(a) = self.slot(from) else { return };
         let (mut start, mut vel) = self.exact_shown(a);
         for k in 0..4 {
-            let (off, anc, anc_to) =
-                if k % 2 == 0 { (offset.x, anchor.x, anchor_to.x) } else { (offset.y, anchor.y, anchor_to.y) };
+            let (off, anc, anc_to) = if k % 2 == 0 {
+                (offset.x, anchor.x, anchor_to.x)
+            } else {
+                (offset.y, anchor.y, anchor_to.y)
+            };
             start[k] = anc_to + (start[k] + off - anc) * scale;
             vel[k] *= scale;
         }
@@ -44,50 +47,40 @@ impl Scene {
     }
 
     /// [`match_geometry`](Self::match_geometry) for a `from` that was mid-flight with renderer
-    /// edge delta `delta` blended by `travel` (moving at `travel_vel`) and drawn radius scale
-    /// `radius_scale`.
-    #[allow(clippy::too_many_arguments)]
+    /// edge delta `delta` blended by its travel progress and drawn radius scale `radius_scale`.
+    /// Samples `prop::TRAVEL` at `now()` alongside `exact_shown` so between-tick re-matches
+    /// keep the path and renderer delta aligned.
     pub fn match_geometry_from_flight(
         &mut self,
         from: NodeId,
         to: NodeId,
         delta: [f32; 4],
-        travel: Vec2,
-        travel_vel: Vec2,
         radius_scale: f32,
         anim: impl Into<LayoutAnim>,
     ) {
         let Some(a) = self.slot(from) else { return };
         let (mut start, mut vel) = self.exact_shown(a);
-        let t = [travel.x, travel.y];
-        let tv = [travel_vel.x, travel_vel.y];
+        let mut travel = [D::c(1.0); 2];
+        self.lanes_dual(a, prop::TRAVEL.id, &mut travel);
         for k in 0..4 {
-            start[k] += delta[k] * t[k % 2];
-            vel[k] += delta[k] * tv[k % 2];
+            start[k] += delta[k] * travel[k % 2].x;
+            vel[k] += delta[k] * travel[k % 2].v;
         }
         self.finish_match(from, to, start, vel, radius_scale, anim.into());
     }
 
-    fn finish_match(
-        &mut self,
-        from: NodeId,
-        to: NodeId,
-        start: [f32; 4],
-        vel: [f32; 4],
-        radius_scale: f32,
-        anim: LayoutAnim,
-    ) {
+    fn finish_match(&mut self, from: NodeId, to: NodeId, start: [f32; 4], vel: [f32; 4], radius_scale: f32, anim: LayoutAnim) {
         let (Some(a), Some(b)) = (self.slot(from), self.slot(to)) else { return };
         if self.store.reduced_motion() && !anim.is_instant() {
             self.remove(from);
-            let entrance = self.enter_anim(b);
+            let mut entrance = self.enter_anim(b);
+            entrance.preserve_reduced_easing = false;
             let acts = self.nodes[b].phase_step(&mut self.exiting, PhaseEvent::FadeIn { entrance });
             self.apply(b, acts);
             return;
         }
         let radius = self.current::<Corners>(a, prop::RADIUS).unwrap_or(self.nodes[a].radius);
-        let radius =
-            if (radius_scale - 1.0).abs() > 1e-5 { Corners(radius.0.map(|r| r * radius_scale)) } else { radius };
+        let radius = if (radius_scale - 1.0).abs() > 1e-5 { Corners(radius.0.map(|r| r * radius_scale)) } else { radius };
         let fill = self.current::<Color>(a, prop::FILL).unwrap_or(self.nodes[a].fill);
         let from_rot = self.shown_rotation(a);
         let (to_radius, to_fill) = (self.nodes[b].radius, self.nodes[b].fill);
@@ -128,9 +121,7 @@ impl Scene {
     /// Under Reduce Motion it keeps its own entrance.
     pub fn launch(&mut self, id: NodeId, start: Rect, anim: impl Into<LayoutAnim>) {
         let Some(i) = self.slot(id) else { return };
-        if self.store.reduced_motion() {
-            return;
-        }
+        if self.store.reduced_motion() { return; }
         let anim = anim.into();
         let acts = self.nodes[i].phase_step(&mut self.exiting, PhaseEvent::Appear);
         self.apply(i, acts);
@@ -142,14 +133,7 @@ impl Scene {
     /// away from its scene rect, moving `velocity` faster (root space), by offsets it applies
     /// outside the scene: the new path starts where the node is drawn, at the speed it's drawn
     /// moving, so a re-aim keeps its speed. The renderer then stops adding them.
-    pub fn retarget_drawn(
-        &mut self,
-        id: NodeId,
-        frame: Rect,
-        anim: impl Into<LayoutAnim>,
-        offset: Vec2,
-        velocity: Vec2,
-    ) {
+    pub fn retarget_drawn(&mut self, id: NodeId, frame: Rect, anim: impl Into<LayoutAnim>, offset: Vec2, velocity: Vec2) {
         self.set_frame_drawn(id, frame, anim.into(), [offset, velocity]);
     }
 
@@ -171,10 +155,9 @@ impl Scene {
         if (0..2).any(|k| (size(on, k) - size(laid, k)).abs() > q) {
             return None;
         }
-        if let Some(sr) = path.start_rotation {
-            let own_rot = self.values(i, prop::ROTATION.id).map_or(0.0, |v| v[0]);
-            let p = self.values(i, prop::TRAVEL.id).map_or([1.0, 1.0], |v| [v[0], v[1]]);
-            let cur_rot = blend_rotation(sr, own_rot, 0.5 * (p[0] + p[1]));
+        if path.start_rotation.is_some() {
+            let own_rot = self.current::<f32>(i, prop::ROTATION).unwrap_or(0.0);
+            let cur_rot = self.shown_rotation(i);
             let rem = shortest_angle_delta(cur_rot, own_rot).abs();
             let radius = 0.5 * (laid[2].x - laid[0].x).hypot(laid[3].x - laid[1].x);
             if rem * radius.max(1.0) > q {
@@ -191,7 +174,7 @@ impl Scene {
         let Some(path) = self.nodes[i].path else { return };
         self.end_path(i);
         self.track_set(i, prop::FRAME, path.end_local);
-        self.nodes[i].dirty = true;
+        self.mark_dirty(i);
     }
 
     /// Node `i`'s root-space edges from its layout under its parent's presented origin, as if
@@ -205,6 +188,7 @@ impl Scene {
         }
         let mut o = self.origin_dual(n.parent as usize);
         o[0] = o[0].add(self.trail_dual(i));
+        o[1] = o[1].add(self.trail_y_dual(i));
         core::array::from_fn(|k| local[k].add(o[k % 2]))
     }
 
@@ -216,12 +200,7 @@ impl Scene {
         // Project the current edge velocity onto each axis' path to keep it moving the same way.
         let px = axis_progress_velocity(start[0], start[2], end[0], end[2], vel[0], vel[2]);
         let py = axis_progress_velocity(start[1], start[3], end[1], end[3], vel[1], vel[3]);
-        self.nodes[i].path = Some(Path {
-            start: Rect::from_edges(start[0], start[1], start[2], start[3]),
-            end_local,
-            origin: po,
-            start_rotation: None,
-        });
+        self.nodes[i].path = Some(Path { start: Rect::from_edges(start[0], start[1], start[2], start[3]), end_local, origin: po, start_rotation: None });
         if !self.travelling.contains(&(i as u32)) {
             self.travelling.push(i as u32);
         }
@@ -231,7 +210,7 @@ impl Scene {
         if self.nodes[i].tracks[prop::FRAME.id.0 as usize].is_some() {
             self.track_set(i, prop::FRAME, end_local);
         }
-        self.nodes[i].dirty = true;
+        self.mark_dirty(i);
     }
 
     pub(super) fn end_path(&mut self, i: usize) {

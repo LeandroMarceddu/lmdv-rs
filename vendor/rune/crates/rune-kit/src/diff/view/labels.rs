@@ -33,7 +33,11 @@ pub enum DiffLabel<'a> {
     List,
     /// Accessible name of a diff line row (English: `"added line 12: ..."`,
     /// `"removed line 12: ..."`, `"unchanged line 12: ..."`).
-    Line { kind: LineKind, number: u32, text: &'a str },
+    Line {
+        kind: LineKind,
+        number: u32,
+        text: &'a str,
+    },
     /// Accessible name of the hover `+` button that triggers [`DiffView::on_comment`]
     /// (English: `"Comment on this line"`).
     ///
@@ -56,7 +60,10 @@ pub enum DiffLabel<'a> {
     /// (English: `"N unchanged lines, then @@ ..."`).
     ///
     /// [`FoldRow::Summary`]: super::FoldRow::Summary
-    UnchangedLinesBefore { count: u32, header: &'a str },
+    UnchangedLinesBefore {
+        count: u32,
+        header: &'a str,
+    },
     /// Accessible name of the expand-all button on a short fold row
     /// (English: `"Show N hidden lines"`).
     ShowHiddenLines(u32),
@@ -82,7 +89,12 @@ pub enum DiffLabel<'a> {
     FileStatus(FileStatus),
     /// Accessible name of a file header (English: `"path, 3 added, 1 removed"` or
     /// `"path, renamed from old, 3 added, 1 removed"`).
-    FileSummary { path: &'a str, renamed_from: Option<&'a str>, additions: usize, deletions: usize },
+    FileSummary {
+        path: &'a str,
+        renamed_from: Option<&'a str>,
+        additions: usize,
+        deletions: usize,
+    },
     /// Visible text and accessible name of the note row for a binary file
     /// (English: `"Binary file not shown"`).
     BinaryFile,
@@ -103,7 +115,10 @@ pub enum DiffLabel<'a> {
 /// Resolves `label` through `namer`, falling back to English when `namer` is absent or returns
 /// `None` or a blank string.
 pub(super) fn resolve(namer: Option<&LabelsFn>, label: DiffLabel<'_>) -> String {
-    namer.and_then(|f| f(label)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| english(label))
+    namer
+        .and_then(|f| f(label))
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| english(label))
 }
 
 /// Deterministic fingerprint of `namer`'s outputs for memoised diff rows (notes, gaps and lines).

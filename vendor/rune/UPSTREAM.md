@@ -1,10 +1,10 @@
 # Vendored Rune
 
 - Repository: https://github.com/anomalyco/rune
-- Pinned rev: `39a8c3fb17ff491ed04912b5b01a3ee3b0c6f329`
-- Vendored: 2026-11-28T16:27:43Z
+- Pinned rev: `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
+- Vendored: 2026-12-08T19:12:40Z
 - Toolchain: 1.99.1
-- Source: `/tmp/opencode/rune-delta-port`
+- Source: `/tmp/opencode/rune-upstream-check`
 
 This tree is managed by `scripts/vendor-rune.sh`. Do not edit it by hand:
 put changes in `vendor/rune/patches/*.patch` and apply them with

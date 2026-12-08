@@ -45,10 +45,8 @@ const FRAGMENT_PINNED: [&[u8]; 3] = [
 ];
 // `FRAGMENT_PINNED` is in `PINNED`'s order and its files are named by kind: the two must agree.
 #[cfg(target_os = "windows")]
-const _: () = assert!(
-    super::variant::PINNED[0] == 0 && super::variant::PINNED[1] == 1 && super::variant::PINNED[2] == 2,
-    "render/variant.rs PINNED changed: name FRAGMENT_PINNED's files after it and run regen_dxbc"
-);
+const _: () = assert!(super::variant::PINNED[0] == 0 && super::variant::PINNED[1] == 1 && super::variant::PINNED[2] == 2,
+    "render/variant.rs PINNED changed: name FRAGMENT_PINNED's files after it and run regen_dxbc");
 
 // The built-in passes besides the uber shader, compiled by regen_dxbc from their WGSL as wgpu
 // would, and the BLAKE3 of the WGSL each came from (`uber/pass_dxbc_hash.rs`).
@@ -122,10 +120,8 @@ impl Layout<true> {
 #[cfg(target_os = "windows")]
 #[allow(dead_code)]
 impl Layout<false> {
-    #[deprecated(
-        note = "the precompiled DX12 uber shader was compiled for another pipeline layout, so it isn't used: \
-        run `cargo run -p rune --example regen_dxbc` on Windows"
-    )]
+    #[deprecated(note = "the precompiled DX12 uber shader was compiled for another pipeline layout, so it isn't used: \
+        run `cargo run -p rune --example regen_dxbc` on Windows")]
     const fn check() {}
 }
 
@@ -146,21 +142,10 @@ pub(super) fn uber_dual<T>(device: &wgpu::Device, make_pipeline: impl FnOnce(&Sh
 /// only while that fragment was compiled from the WGSL `pinned_wgsl(kind)` gives now (`pinned_fresh`). A stale one
 /// isn't used: the general shader draws the kind.
 #[cfg(target_os = "windows")]
-pub(super) fn uber_pinned<T>(
-    device: &wgpu::Device,
-    kind: u32,
-    make_pipeline: impl FnOnce(&Shaders) -> T,
-) -> Option<(Shaders, T)> {
+pub(super) fn uber_pinned<T>(device: &wgpu::Device, kind: u32, make_pipeline: impl FnOnce(&Shaders) -> T) -> Option<(Shaders, T)> {
     let at = super::variant::PINNED.iter().position(|&k| k == kind)?;
     let fragment = Some(FRAGMENT_PINNED[at]).filter(|f| !f.is_empty())?;
-    load(
-        device,
-        (VERTEX, fragment),
-        "pinned uber",
-        || uber_fresh() && pinned_fresh(at, kind),
-        "the general shader draws that kind",
-        make_pipeline,
-    )
+    load(device, (VERTEX, fragment), "pinned uber", || uber_fresh() && pinned_fresh(at, kind), "the general shader draws that kind", make_pipeline)
 }
 
 /// Whether each pinned fragment (`PINNED` order) is the one `regen_dxbc` compiled from this build's WGSL beside this
@@ -190,9 +175,7 @@ fn pinned_fresh(at: usize, kind: u32) -> bool {
         let mut said = STALE.lock().unwrap_or_else(|e| e.into_inner());
         if !said.contains(&kind) {
             said.push(kind);
-            eprintln!(
-                "rune: the precompiled DX12 fragment pinned to kind {kind} (uber.fs-k{kind}.dxbc) wasn't compiled from this shader beside this vertex stage, so the general shader draws that kind (scrolling on the slow path); rebuild it with `cargo run -p rune --example regen_dxbc` on Windows"
-            );
+            eprintln!("rune: the precompiled DX12 fragment pinned to kind {kind} (uber.fs-k{kind}.dxbc) wasn't compiled from this shader beside this vertex stage, so the general shader draws that kind (scrolling on the slow path); rebuild it with `cargo run -p rune --example regen_dxbc` on Windows");
         }
     }
     PINNED_FRESH[at]
@@ -200,19 +183,8 @@ fn pinned_fresh(at: usize, kind: u32) -> bool {
 /// The straight-alpha pass (render/surface_alpha.rs) from its precompiled stages, when they were
 /// compiled from `wgsl` and the driver takes them.
 #[cfg(target_os = "windows")]
-pub(super) fn surface_alpha<T>(
-    device: &wgpu::Device,
-    wgsl: &str,
-    make_pipeline: impl FnOnce(&Shaders) -> T,
-) -> Option<(Shaders, T)> {
-    load(
-        device,
-        (ALPHA_VERTEX, ALPHA_FRAGMENT),
-        "straight alpha",
-        || compiled_from(wgsl, ALPHA_DXBC_WGSL_BLAKE3, "straight alpha"),
-        WGSL,
-        make_pipeline,
-    )
+pub(super) fn surface_alpha<T>(device: &wgpu::Device, wgsl: &str, make_pipeline: impl FnOnce(&Shaders) -> T) -> Option<(Shaders, T)> {
+    load(device, (ALPHA_VERTEX, ALPHA_FRAGMENT), "straight alpha", || compiled_from(wgsl, ALPHA_DXBC_WGSL_BLAKE3, "straight alpha"), WGSL, make_pipeline)
 }
 
 /// Whether a pass's bytecode came from `wgsl` (its `\r\n` read as `\n`, as build.rs reads the
@@ -220,24 +192,14 @@ pub(super) fn surface_alpha<T>(
 #[cfg(target_os = "windows")]
 fn compiled_from(wgsl: &str, recorded: &str, what: &str) -> bool {
     let now = blake3::hash(wgsl.replace("\r\n", "\n").as_bytes()).to_hex();
-    if now.as_str() == recorded {
-        return true;
-    }
-    eprintln!(
-        "rune: the precompiled DX12 {what} shader was built from other WGSL (blake3 {recorded}, now {now}); compiling WGSL. Rebuild it with `cargo run -p rune --example regen_dxbc` on Windows"
-    );
+    if now.as_str() == recorded { return true; }
+    eprintln!("rune: the precompiled DX12 {what} shader was built from other WGSL (blake3 {recorded}, now {now}); compiling WGSL. Rebuild it with `cargo run -p rune --example regen_dxbc` on Windows");
     false
 }
 
 #[cfg(target_os = "windows")]
-fn load<T>(
-    device: &wgpu::Device,
-    (vertex, fragment): (&'static [u8], &'static [u8]),
-    what: &str,
-    fresh: impl FnOnce() -> bool,
-    otherwise: &str,
-    make_pipeline: impl FnOnce(&Shaders) -> T,
-) -> Option<(Shaders, T)> {
+fn load<T>(device: &wgpu::Device, (vertex, fragment): (&'static [u8], &'static [u8]), what: &str, fresh: impl FnOnce() -> bool, otherwise: &str,
+    make_pipeline: impl FnOnce(&Shaders) -> T) -> Option<(Shaders, T)> {
     load_modules(device, &[(vertex, "vs"), (fragment, "fs")], what, fresh, otherwise, |modules| {
         let shaders = Shaders { vertex: modules[0].clone(), fragment: modules[1].clone() };
         let pipeline = make_pipeline(&shaders);
@@ -250,33 +212,19 @@ fn load<T>(
 /// build's; `None` (so the caller does `otherwise`, which a refusal names) when not, or when the driver refuses it.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-fn load_modules<T>(
-    device: &wgpu::Device,
-    blobs: &[(&'static [u8], &'static str)],
-    what: &str,
-    fresh: impl FnOnce() -> bool,
-    otherwise: &str,
-    make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T,
-) -> Option<T> {
-    if device.adapter_info().backend != wgpu::Backend::Dx12
-        || !device.features().contains(wgpu::Features::PASSTHROUGH_SHADERS)
-        || !enabled()
-    {
+fn load_modules<T>(device: &wgpu::Device, blobs: &[(&'static [u8], &'static str)], what: &str, fresh: impl FnOnce() -> bool, otherwise: &str,
+    make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T) -> Option<T> {
+    if device.adapter_info().backend != wgpu::Backend::Dx12 || !device.features().contains(wgpu::Features::PASSTHROUGH_SHADERS) || !enabled() {
         return None;
     }
-    if !fresh() {
-        return None;
-    }
+    if !fresh() { return None; }
     let module = |blob: &'static [u8], entry: &'static str| {
         // SAFETY: the bytecode is FXC's compile of the HLSL wgpu generates for this pass's WGSL with
         // its layout (regen_dxbc; `fresh` checked it's that WGSL), so it binds what the layout declares.
         unsafe {
             device.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
                 label: Some(what),
-                entry_points: std::borrow::Cow::Owned(vec![wgpu::PassthroughShaderEntryPoint {
-                    name: entry.into(),
-                    workgroup_size: (0, 0, 0),
-                }]),
+                entry_points: std::borrow::Cow::Owned(vec![wgpu::PassthroughShaderEntryPoint { name: entry.into(), workgroup_size: (0, 0, 0) }]),
                 dxil: Some(std::borrow::Cow::Borrowed(blob)),
                 ..Default::default()
             })
@@ -306,20 +254,9 @@ pub(super) fn checked<T>(device: &wgpu::Device, what: &str, otherwise: &str, mak
 /// The backdrop blur's down and up passes (render/backdrop_blur.rs): its vertex stage and its
 /// `fs_down` and `fs_up` fragment stages, when they were compiled from `wgsl`.
 #[cfg(target_os = "windows")]
-pub(super) fn backdrop_blur<T>(
-    device: &wgpu::Device,
-    wgsl: &str,
-    make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T,
-) -> Option<T> {
+pub(super) fn backdrop_blur<T>(device: &wgpu::Device, wgsl: &str, make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T) -> Option<T> {
     let blobs = [(BACKDROP_BLUR[0], "vs"), (BACKDROP_BLUR[1], "fs_down"), (BACKDROP_BLUR[2], "fs_up")];
-    load_modules(
-        device,
-        &blobs,
-        "backdrop blur",
-        || compiled_from(wgsl, BACKDROP_BLUR_DXBC_WGSL_BLAKE3, "backdrop blur"),
-        WGSL,
-        make_pipelines,
-    )
+    load_modules(device, &blobs, "backdrop blur", || compiled_from(wgsl, BACKDROP_BLUR_DXBC_WGSL_BLAKE3, "backdrop blur"), WGSL, make_pipelines)
 }
 
 /// The backdrop blur's composite stages, which bind the uber shader's group 0: when they were
@@ -328,47 +265,22 @@ pub(super) fn backdrop_blur<T>(
 #[cfg(target_os = "windows")]
 pub(super) fn backdrop_composite(device: &wgpu::Device, wgsl: &str) -> Option<Shaders> {
     let fresh = || ABI_MATCHES && compiled_from(wgsl, BACKDROP_COMPOSITE_DXBC_WGSL_BLAKE3, "backdrop blur composite");
-    load_modules(
-        device,
-        &[(BACKDROP_COMPOSITE[0], "vs"), (BACKDROP_COMPOSITE[1], "fs")],
-        "backdrop blur composite",
-        fresh,
-        WGSL,
-        |m| Shaders { vertex: m[0].clone(), fragment: m[1].clone() },
-    )
+    load_modules(device, &[(BACKDROP_COMPOSITE[0], "vs"), (BACKDROP_COMPOSITE[1], "fs")], "backdrop blur composite", fresh, WGSL,
+        |m| Shaders { vertex: m[0].clone(), fragment: m[1].clone() })
 }
 
 /// The layer blur's vertex stage and its five fragment variants (render/layer_blur.rs `MODES`, the
 /// WGSL's `MODE` and `ADDITIVE` overrides each compiled in), when they were compiled from `wgsl`.
 #[cfg(target_os = "windows")]
-pub(super) fn layer_blur<T>(
-    device: &wgpu::Device,
-    wgsl: &str,
-    make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T,
-) -> Option<T> {
-    let blobs = [
-        (LAYER_BLUR_VERTEX, "vs"),
-        (LAYER_BLUR_FRAGMENTS[0], "fs"),
-        (LAYER_BLUR_FRAGMENTS[1], "fs"),
-        (LAYER_BLUR_FRAGMENTS[2], "fs"),
-        (LAYER_BLUR_FRAGMENTS[3], "fs"),
-        (LAYER_BLUR_FRAGMENTS[4], "fs"),
-    ];
-    load_modules(
-        device,
-        &blobs,
-        "layer gaussian",
-        || compiled_from(wgsl, LAYER_BLUR_DXBC_WGSL_BLAKE3, "layer gaussian"),
-        WGSL,
-        make_pipelines,
-    )
+pub(super) fn layer_blur<T>(device: &wgpu::Device, wgsl: &str, make_pipelines: impl FnOnce(&[wgpu::ShaderModule]) -> T) -> Option<T> {
+    let blobs = [(LAYER_BLUR_VERTEX, "vs"), (LAYER_BLUR_FRAGMENTS[0], "fs"), (LAYER_BLUR_FRAGMENTS[1], "fs"), (LAYER_BLUR_FRAGMENTS[2], "fs"),
+        (LAYER_BLUR_FRAGMENTS[3], "fs"), (LAYER_BLUR_FRAGMENTS[4], "fs")];
+    load_modules(device, &blobs, "layer gaussian", || compiled_from(wgsl, LAYER_BLUR_DXBC_WGSL_BLAKE3, "layer gaussian"), WGSL, make_pipelines)
 }
 /// Whether the uber bytecode matches this build's Windfoil WGSL and layout; says why once when not.
 #[cfg(target_os = "windows")]
 fn uber_fresh() -> bool {
-    if !WGSL_MATCHES || !ABI_MATCHES {
-        stale();
-    }
+    if !WGSL_MATCHES || !ABI_MATCHES { stale(); }
     WGSL_MATCHES && ABI_MATCHES
 }
 
@@ -394,17 +306,22 @@ std::thread_local! {
 
 /// `RUNE_DISABLE_DXBC=1` compiles the WGSL instead, as before.
 #[cfg(target_os = "windows")]
-fn enabled() -> bool {
+pub(super) fn enabled() -> bool {
     FORCE.with(std::cell::Cell::get).unwrap_or_else(|| !rune_core::env::flag("RUNE_DISABLE_DXBC"))
+}
+
+/// True inside `with_dxbc_enabled(false, ...)` so tests that capture Naga HLSL always compile
+/// WGSL fresh instead of hitting the per-device pipeline cache.
+#[cfg(all(test, target_os = "windows"))]
+pub(super) fn is_forced_off() -> bool {
+    FORCE.with(std::cell::Cell::get) == Some(false)
 }
 
 #[cfg(all(test, target_os = "windows"))]
 pub(super) fn with_dxbc_enabled<R>(enabled: bool, f: impl FnOnce() -> R) -> R {
     struct Restore(Option<bool>);
     impl Drop for Restore {
-        fn drop(&mut self) {
-            FORCE.with(|c| c.set(self.0));
-        }
+        fn drop(&mut self) { FORCE.with(|c| c.set(self.0)); }
     }
     let _restore = Restore(FORCE.with(|c| c.replace(Some(enabled))));
     f()

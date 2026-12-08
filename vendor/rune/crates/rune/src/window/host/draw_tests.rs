@@ -3,7 +3,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::super::render::{finalize_present_retries, should_commit_rebind};
-use super::{LostPresent, MissState, apply_lost_present_core, apply_missed_core};
+use super::{
+    AcquirePrep, LostPresent, MissState, apply_lost_present_core, apply_missed_core,
+    prepare_window_acquire,
+};
 use crate::app::Shared;
 use crate::frame::clock::FrameClock;
 use crate::frame::encoded::FrameReports;
@@ -14,7 +17,7 @@ use crate::runtime::{Env, Runtime, RuntimeCore};
 use crate::time::Instant;
 use crate::window::host::app::{TypedWindowApp, WindowApp};
 use crate::window::surface::{Backoff, Missed, Presented};
-use crate::{Cx, El, FrameOutcome, Tx, el};
+use crate::{Cx, El, FrameOutcome, FrameSkip, Tx, el};
 
 #[derive(Default)]
 struct State {
@@ -69,7 +72,7 @@ struct MockWindowFrame {
 }
 
 impl MockWindowFrame {
-    fn new(now: Instant, outcomes: Rc<RefCell<Vec<FrameOutcome>>>) -> Self {
+    fn new(now: Instant, outcomes: Rc<RefCell<Vec<(FrameOutcome, Option<FrameSkip>)>>>) -> Self {
         let mut rt = Runtime::new(State::default(), view, (40.0, 20.0), Env::default());
         rt.poll = Some(poll);
         rt.wall_start = Some(now);
@@ -80,23 +83,34 @@ impl MockWindowFrame {
         Presented::record(&mut presented, &rt, &config, false);
         let shared = Arc::new(Shared::default());
         let app = TypedWindowApp {
-            rt,
+            rt: rt.into(),
             shared,
+            shared_waker: Arc::new(|| {}),
+            shared_defaults: None,
             comp: None,
             on_frame_drawn: None,
             on_close_request: None,
             on_quit_request: None,
-            on_close: None,
+            on_open_failed: None, on_close: None,
             on_rest: None,
             on_quit: None,
+            on_quit_cleanup: None,
+            keep_visible_during_quit_cleanup: false,
             on_reopen: None,
-            on_geometry: None,
-            on_placement: None,
-            turn_scope: None,
+            on_power: None,
+            on_open_args: None,
+        on_spotlight_open: None, on_services: Default::default(),
+        on_geometry: None, on_placement: None,
+            turn_scope: None, turn_scope_key: None,
             keep_layout: None,
             kept_layout: None,
+            #[cfg(all(debug_assertions, not(target_os = "android")))]
+            dev_state: None,
         };
-        let reports = FrameReports::new(Some(Box::new(move |f| outcomes.borrow_mut().push(f.outcome()))), Some("main"));
+        let reports = FrameReports::new(
+            Some(Box::new(move |f| outcomes.borrow_mut().push((f.outcome(), f.skipped())))),
+            Some("main"),
+        );
         let clipboard_memory = crate::clipboard::memory();
         let mut clipboard = crate::clipboard::Client::default();
         clipboard.use_memory(&clipboard_memory);
@@ -120,9 +134,7 @@ impl FrameHost for MockWindowFrame {
     type Drawable = ();
     type Prepared = ();
 
-    fn gate(&mut self) -> Gate {
-        Gate::Draw
-    }
+    fn gate(&mut self) -> Gate { Gate::Draw }
 
     fn needs_reblend(&self) -> bool {
         self.renderer_srgb != self.app.rt().srgb_blend()
@@ -137,9 +149,7 @@ impl FrameHost for MockWindowFrame {
         }
     }
 
-    fn acquire(&mut self) -> Acquire<()> {
-        Acquire::Ready(())
-    }
+    fn acquire(&mut self) -> Acquire<()> { Acquire::Ready(()) }
 
     fn step_runtime(&mut self) -> StepInfo {
         let (core, mut driver) = self.app.rt.split_mut();
@@ -148,7 +158,11 @@ impl FrameHost for MockWindowFrame {
     }
 
     fn post_step_check(&mut self, _info: &mut StepInfo) -> PostStepCheck {
-        if self.needs_reblend() { PostStepCheck::Reacquire(ReacquireReason::Reblend) } else { PostStepCheck::Keep }
+        if self.needs_reblend() {
+            PostStepCheck::Reacquire(ReacquireReason::Reblend)
+        } else {
+            PostStepCheck::Keep
+        }
     }
 
     fn prepare_reacquire(&mut self, reason: ReacquireReason, _info: &mut StepInfo) -> bool {
@@ -158,6 +172,8 @@ impl FrameHost for MockWindowFrame {
             ReacquireReason::NativeMaterials => true,
             #[cfg(not(target_arch = "wasm32"))]
             ReacquireReason::ContentResize => true,
+            #[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple"))]
+            ReacquireReason::SurfaceUsage => true,
         }
     }
 
@@ -182,13 +198,9 @@ impl FrameHost for MockWindowFrame {
         RenderPrep::Ready(())
     }
 
-    fn render(&mut self, _prepared: &mut (), _info: &StepInfo) -> bool {
-        false
-    }
+    fn render(&mut self, _prepared: &mut (), _info: &StepInfo) -> bool { false }
 
-    fn submit_and_present(&mut self, _prepared: (), _info: &StepInfo) -> Instant {
-        self.now
-    }
+    fn submit_and_present(&mut self, _prepared: (), _info: &StepInfo) -> Instant { self.now }
 
     fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) {
         (Some(&mut self.clock), self.app.rt_mut())
@@ -215,7 +227,7 @@ fn post_step_reblend_failure_runs_missed_frame_cleanup_without_double_stepping()
         Some("copied-before-reblend-miss"),
         "clipboard request from the stepped frame must reach the clipboard"
     );
-    assert_eq!(*outcomes.borrow(), [FrameOutcome::Skipped], "failed reblend reports a skipped frame");
+    assert_eq!(*outcomes.borrow(), [(FrameOutcome::Skipped, Some(FrameSkip::Surface))], "failed reblend reports a skipped frame");
 }
 
 #[test]
@@ -238,7 +250,7 @@ fn pre_step_reblend_failure_runs_covered_wake_once_and_schedules_backoff() {
         Some("copied-before-reblend-miss"),
         "clipboard request from covered_wake must reach the clipboard"
     );
-    assert_eq!(*outcomes.borrow(), [FrameOutcome::Skipped]);
+    assert_eq!(*outcomes.borrow(), [(FrameOutcome::Skipped, Some(FrameSkip::Surface))]);
 }
 
 #[test]
@@ -254,25 +266,24 @@ fn cursor_moved_skips_redraw_within_same_hovered_row_and_keeps_quiet_timer_and_l
         pointer_moves: u32,
     }
     fn hover_view(s: &HoverState, _: &mut Cx<HoverState>) -> El {
-        col()
-            .size(300.0, 260.0)
+        col().size(300.0, 260.0)
             .hover_motion_within(Spring::NONE, Spring::NONE)
             .motion(Spring::NONE)
             // 1000 virtual rows, 24 pt each (y = 0..120).
-            .child(col().key("list").size(300.0, 120.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
-                    1000,
-                    24.0,
-                    |_: &HoverState, i| format!("r{i}").into(),
-                    |_: &HoverState, _| el().size(300.0, 24.0).hover(Color::WHITE.alpha(0.08)),
-                ),
-            ))
+            .child(
+                col().key("list").size(300.0, 120.0).scroll(ScrollSpec { stick_bottom: false })
+                    .child(col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
+                        1000,
+                        24.0,
+                        |_: &HoverState, i| format!("r{i}").into(),
+                        |_: &HoverState, _| el().size(300.0, 24.0).hover(Color::WHITE.alpha(0.08)),
+                    )),
+            )
             // Cursor-only hit target with no hover fill (y = 120..150).
             .child(el().key("cursor-only").size(300.0, 30.0).hit().cursor(Cursor::Pointer))
             // Element asking for pointer positions via on_pointer_move_local + live_only (y = 150..190).
             .child(
-                el().key("live-box")
-                    .size(300.0, 40.0)
+                el().key("live-box").size(300.0, 40.0)
                     .on_pointer_move_local(|s: &mut HoverState, p, tx| {
                         s.pointer_moves += 1;
                         s.live.set([p.x, p.y]);
@@ -281,11 +292,12 @@ fn cursor_moved_skips_redraw_within_same_hovered_row_and_keeps_quiet_timer_and_l
                     .child(el().key("knob").size(8.0, 8.0).fill(Color::WHITE).live_offset(&s.live)),
             )
             // Held drag target (y = 190..230).
-            .child(el().key("drag-box").size(300.0, 40.0).on_drag(|s: &mut HoverState, d, _| {
-                if d.phase == Phase::Move {
-                    s.drag_moves += 1;
-                }
-            }))
+            .child(
+                el().key("drag-box").size(300.0, 40.0)
+                    .on_drag(|s: &mut HoverState, d, _| {
+                        if d.phase == Phase::Move { s.drag_moves += 1; }
+                    }),
+            )
     }
 
     let now = crate::time::now();
@@ -298,21 +310,29 @@ fn cursor_moved_skips_redraw_within_same_hovered_row_and_keeps_quiet_timer_and_l
     );
     rt.frame(0.0);
     let mut app = TypedWindowApp {
-        rt,
+        rt: rt.into(),
         shared: Arc::new(Shared::default()),
+        shared_waker: Arc::new(|| {}),
+        shared_defaults: None,
         comp: None,
         on_frame_drawn: None,
         on_close_request: None,
         on_quit_request: None,
-        on_close: None,
+        on_open_failed: None, on_close: None,
         on_rest: None,
         on_quit: None,
+        on_quit_cleanup: None,
+        keep_visible_during_quit_cleanup: false,
         on_reopen: None,
-        on_geometry: None,
-        on_placement: None,
-        turn_scope: None,
+            on_power: None,
+        on_open_args: None,
+        on_spotlight_open: None, on_services: Default::default(),
+        on_geometry: None, on_placement: None,
+        turn_scope: None, turn_scope_key: None,
         keep_layout: None,
         kept_layout: None,
+        #[cfg(all(debug_assertions, not(target_os = "android")))]
+        dev_state: None,
     };
     let mut timer = TimerFrame::default();
     let mut loops = LoopFrame::default();
@@ -386,10 +406,10 @@ fn cursor_moved_skips_redraw_within_same_hovered_row_and_keeps_quiet_timer_and_l
 /// decay only via `FORGIVE_LOSS` (1 per 5 minutes).
 #[test]
 fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_surface_tries() {
+    use std::time::Duration;
     use crate::gpu::fallback::{FORGIVE_LOSS, GpuMode, Policy};
     use crate::render::Gpu;
     use crate::window::surface::win::{SURFACE_BACKOFF, SURFACE_TRIES, SurfaceRetries, SurfaceStep};
-    use std::time::Duration;
 
     let mut now = crate::time::now();
     let outcomes = Rc::new(RefCell::new(Vec::new()));
@@ -409,19 +429,12 @@ fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_sur
     // 1. Steady-state loss during submit/present: keeps count (0), invalidates surface and
     // presented state, marks idle, reports skipped, and arms a non-zero backoff.
     let lost_gpu = make_lost_gpu();
-    let is_lost = lost_gpu.as_ref().map_or(true, Gpu::is_lost);
+    let is_lost = lost_gpu.as_ref().is_none_or(Gpu::is_lost);
     assert!(!finalize_present_retries(is_lost, &mut retries), "a lost present must return false");
     assert_eq!(
         apply_lost_present_core(
-            &retries,
-            Policy::Automatic,
-            true,
-            &mut host.surface_ok,
-            &mut host.presented,
-            &mut host.backoff,
-            &mut host.reports,
-            &mut idle,
-            now,
+            &mut retries, Policy::Automatic, true,
+            &mut host.surface_ok, &mut host.presented, &mut host.backoff, &mut host.reports, &mut idle, now,
         ),
         LostPresent::Retry,
     );
@@ -429,7 +442,7 @@ fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_sur
     assert!(host.presented.is_none(), "a lost present clears cached presentation");
     assert!(idle, "a lost present stops immediate redraws until backoff lapses");
     assert_eq!(host.backoff.deadline(), Some(now + SURFACE_BACKOFF), "first loss backs off by SURFACE_BACKOFF");
-    assert_eq!(*outcomes.borrow(), [FrameOutcome::Skipped]);
+    assert_eq!(*outcomes.borrow(), [(FrameOutcome::Skipped, Some(FrameSkip::Surface))]);
     drop(lost_gpu);
 
     // 2. Consecutive lost presents walk Hardware (2 retries -> switch to Software on 3rd) ->
@@ -449,18 +462,11 @@ fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_sur
         host.surface_ok = true;
         idle = false;
         let gpu = make_lost_gpu();
-        let is_lost = gpu.as_ref().map_or(true, Gpu::is_lost);
+        let is_lost = gpu.as_ref().is_none_or(Gpu::is_lost);
         assert!(!finalize_present_retries(is_lost, &mut retries));
         match apply_lost_present_core(
-            &retries,
-            Policy::Automatic,
-            true,
-            &mut host.surface_ok,
-            &mut host.presented,
-            &mut host.backoff,
-            &mut host.reports,
-            &mut idle,
-            now,
+            &mut retries, Policy::Automatic, true,
+            &mut host.surface_ok, &mut host.presented, &mut host.backoff, &mut host.reports, &mut idle, now,
         ) {
             LostPresent::Retry => {
                 let at = host.backoff.deadline().expect("retry must set a backoff deadline");
@@ -482,11 +488,7 @@ fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_sur
     assert_eq!(switched, 1, "must switch from Hardware to Software exactly once");
     assert_eq!(hw_waits.len() as u8, SURFACE_TRIES - 1);
     assert!(hw_waits.windows(2).all(|w| w[1] > w[0]), "backoffs must grow across consecutive losses: {hw_waits:?}");
-    assert_eq!(
-        retries.attempt(now, Policy::Automatic, true),
-        SurfaceStep::GiveUp,
-        "subsequent replace_lost_surface must give up"
-    );
+    assert_eq!(retries.attempt(now, Policy::Automatic, true), SurfaceStep::GiveUp, "subsequent replace_lost_surface must give up");
 
     // 3. A single healthy frame does NOT reset losses; only FORGIVE_LOSS (5 min) forgives one.
     let t0 = crate::time::now();
@@ -496,7 +498,9 @@ fn lost_device_during_present_keeps_retry_count_backs_off_and_gives_up_after_sur
         SurfaceStep::Replace { mode: GpuMode::Hardware, switched_to_software: false },
     );
     assert_eq!(recovering.failures(t0), 1);
+    assert!(recovering.recovery_paint_due(false, false), "replacement owes a healthy present");
     assert!(finalize_present_retries(false, &mut recovering));
+    assert!(!recovering.recovery_paint_due(false, false), "healthy present settles recovery");
     assert_eq!(recovering.failures(t0 + Duration::from_secs(10)), 1, "a single healthy frame must not reset losses");
     assert_eq!(recovering.failures(t0 + FORGIVE_LOSS), 0, "one loss is forgiven after 5 minutes");
 }
@@ -513,12 +517,12 @@ fn rebinding_does_not_commit_when_poll_fails_or_device_is_lost() {
 
 #[test]
 fn wheel_scroll_settles_into_coasting_with_zero_idle_draws_and_drops_stale_redraw_requested() {
+    use std::time::Duration;
     use crate::frame::surface_stats::{Pacing, SurfaceMeter, read};
     use crate::machine::Effects;
     use crate::platform::display_link_machine::{DisplayLinkCore, LinkEffect, LinkState, Opportunity, pacing_of};
     use crate::window::surface::{Redraw, RedrawEvent, timer_deadline_core};
     use crate::{ScrollSpec, Spring, WheelEvent, col};
-    use std::time::Duration;
 
     fn list_view(_: &(), _: &mut Cx<()>) -> El {
         col().w_full().h_full().motion(Spring::NONE).child(
@@ -576,10 +580,7 @@ fn wheel_scroll_settles_into_coasting_with_zero_idle_draws_and_drops_stale_redra
     assert!(!core.paced(), "paced() is false while Coasting so wake_deadline still fires timers");
 
     // A timer armed while Coasting must still be exposed by wake_deadline (not suppressed by paced()).
-    rt.update_if(|_, tx| {
-        tx.wake_after(Duration::from_millis(80));
-        false
-    });
+    rt.update_if(|_, tx| { tx.wake_after(Duration::from_millis(80)); false });
     rt.core_mut().schedule_pending_wakes();
     let timer_due = timer_deadline_core(rt.core()).filter(|_| !core.paced());
     assert!(timer_due.is_some(), "wake_deadline must fire timers normally during Coasting");
@@ -615,7 +616,7 @@ fn wheel_scroll_settles_into_coasting_with_zero_idle_draws_and_drops_stale_redra
     redraw = next;
     assert!(satisfied, "stale RedrawRequested after DisplayTick must be recognized as satisfied");
     let skip_stale = satisfied
-        && presented.is_some()
+        && Presented::is_valid(&presented)
         && !rt.core().stale()
         && !rt.core().live_pending()
         && !rt.core().has_pending_input()
@@ -645,9 +646,7 @@ fn wheel_scroll_settles_into_coasting_with_zero_idle_draws_and_drops_stale_redra
                 expiry_wakes += 1;
                 assert!(!core.paced(), "DisplayTick on expiry must not call redraw()");
                 for stop in core.stop_if_expired(true) {
-                    if stop == LinkEffect::StopLink {
-                        hw_stops += 1;
-                    }
+                    if stop == LinkEffect::StopLink { hw_stops += 1; }
                 }
             }
         }
@@ -662,30 +661,22 @@ fn wheel_scroll_settles_into_coasting_with_zero_idle_draws_and_drops_stale_redra
 
 #[test]
 fn window_app_forwards_release_compositor_gpu() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use crate::compose::{Compositor, Frame};
     use crate::window::host::app::{TypedWindowApp, WindowApp};
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct DefaultComp;
     impl Compositor<()> for DefaultComp {
-        fn render(&mut self, f: &mut Frame<'_, ()>) {
-            f.draw_ui();
-        }
+        fn render(&mut self, f: &mut Frame<'_, ()>) { f.draw_ui(); }
     }
 
     struct CountingComp(Arc<AtomicUsize>);
     impl Compositor<()> for CountingComp {
-        fn render(&mut self, f: &mut Frame<'_, ()>) {
-            f.draw_ui();
-        }
-        fn release_gpu(&mut self) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
+        fn render(&mut self, f: &mut Frame<'_, ()>) { f.draw_ui(); }
+        fn release_gpu(&mut self) { self.0.fetch_add(1, Ordering::Relaxed); }
     }
 
-    fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-        crate::col().size(100.0, 100.0)
-    }
+    fn view(_: &(), _: &mut crate::Cx<()>) -> crate::El { crate::col().size(100.0, 100.0) }
 
     // Default body compiles and is a no-op.
     let mut default_comp = DefaultComp;
@@ -693,21 +684,29 @@ fn window_app_forwards_release_compositor_gpu() {
 
     let releases = Arc::new(AtomicUsize::new(0));
     let mut app: Box<dyn WindowApp> = Box::new(TypedWindowApp {
-        rt: crate::runtime::Runtime::new((), view, (100.0, 100.0), crate::Env::default()),
+        rt: crate::runtime::Runtime::new((), view, (100.0, 100.0), crate::Env::default()).into(),
         shared: Arc::new(crate::app::Shared::default()),
+        shared_waker: Arc::new(|| {}),
+        shared_defaults: None,
         comp: Some(Box::new(CountingComp(releases.clone()))),
         on_frame_drawn: None,
         on_close_request: None,
         on_quit_request: None,
-        on_close: None,
+        on_open_failed: None, on_close: None,
         on_rest: None,
         on_quit: None,
+        on_quit_cleanup: None,
+        keep_visible_during_quit_cleanup: false,
         on_reopen: None,
-        on_geometry: None,
-        on_placement: None,
-        turn_scope: None,
+            on_power: None,
+        on_open_args: None,
+        on_spotlight_open: None, on_services: Default::default(),
+        on_geometry: None, on_placement: None,
+        turn_scope: None, turn_scope_key: None,
         keep_layout: None,
         kept_layout: None,
+        #[cfg(all(debug_assertions, not(target_os = "android")))]
+        dev_state: None,
     });
     app.release_compositor_gpu();
     assert_eq!(releases.load(Ordering::Relaxed), 1);
@@ -736,14 +735,9 @@ fn turn_end_guard_requests_redraw_when_user_input_is_queued_at_rest() {
     // End-to-end invariant: a resting timer poll sends a key via Tx::send_key. Even if the
     // window reaches turn end with Redraw::Idle or Redraw::Satisfied and the display link
     // Stopped or Coasting, the turn-end guard requests a redraw until the frame delivers it.
-    let mut rt = Runtime::new(
-        false,
-        |_: &bool, _: &mut Cx<bool>| {
-            crate::col().child(crate::el().key("b").role("button").focusable(true).size(40.0, 20.0))
-        },
-        (200.0, 100.0),
-        Env::default(),
-    );
+    let mut rt = Runtime::new(false, |_: &bool, _: &mut Cx<bool>| {
+        crate::col().child(crate::el().key("b").role("button").focusable(true).size(40.0, 20.0))
+    }, (200.0, 100.0), Env::default());
     rt.set_tab_visits_controls(true);
     rt.poll = Some(|sent, _, tx| {
         if std::mem::take(sent) {
@@ -797,21 +791,29 @@ fn cursor_moved_core_wakes_and_produces_drag_when_deferred_titlebar_press_crosse
     rt.core_mut().set_defer_titlebar_drag(true);
     rt.frame(0.0);
     let mut app = TypedWindowApp {
-        rt,
+        rt: rt.into(),
         shared: Arc::new(Shared::default()),
+        shared_waker: Arc::new(|| {}),
+        shared_defaults: None,
         comp: None,
         on_frame_drawn: None,
         on_close_request: None,
         on_quit_request: None,
-        on_close: None,
+        on_open_failed: None, on_close: None,
         on_rest: None,
         on_quit: None,
+        on_quit_cleanup: None,
+        keep_visible_during_quit_cleanup: false,
         on_reopen: None,
-        on_geometry: None,
-        on_placement: None,
-        turn_scope: None,
+            on_power: None,
+        on_open_args: None,
+        on_spotlight_open: None, on_services: Default::default(),
+        on_geometry: None, on_placement: None,
+        turn_scope: None, turn_scope_key: None,
         keep_layout: None,
         kept_layout: None,
+        #[cfg(all(debug_assertions, not(target_os = "android")))]
+        dev_state: None,
     };
     let mut timer = TimerFrame::default();
     let mut loops = LoopFrame::default();
@@ -832,4 +834,167 @@ fn cursor_moved_core_wakes_and_produces_drag_when_deferred_titlebar_press_crosse
     assert!(drag_out.is_none());
     assert_eq!(app.rt_mut().take_titlebar_action(), Some(TitlebarAction::Drag));
     assert_eq!(app.rt_mut().take_titlebar_action(), None);
+}
+
+#[test]
+fn prepare_window_acquire_guards_minimized_zero_size_and_stale_config() {
+    const MAX_DIM: u32 = 16_384;
+    // Minimized always skips as occluded even if inner_size still reports a non-zero size.
+    assert_eq!(prepare_window_acquire(true, (800, 600), (800, 600), true, MAX_DIM), AcquirePrep::SkipOccluded);
+    assert_eq!(prepare_window_acquire(true, (0, 0), (800, 600), true, MAX_DIM), AcquirePrep::SkipOccluded);
+    // Any zero edge in inner_size skips as occluded without reconfiguring.
+    assert_eq!(prepare_window_acquire(false, (0, 0), (800, 600), true, MAX_DIM), AcquirePrep::SkipOccluded);
+    assert_eq!(prepare_window_acquire(false, (0, 600), (800, 600), true, MAX_DIM), AcquirePrep::SkipOccluded);
+    assert_eq!(prepare_window_acquire(false, (800, 0), (800, 600), true, MAX_DIM), AcquirePrep::SkipOccluded);
+    // Stale config size relative to a valid non-zero inner_size triggers Reconfigure.
+    assert_eq!(prepare_window_acquire(false, (1280, 720), (800, 600), true, MAX_DIM), AcquirePrep::Reconfigure(1280, 720));
+    assert_eq!(prepare_window_acquire(false, (800, 600), (0, 0), true, MAX_DIM), AcquirePrep::Reconfigure(800, 600));
+    // Matching size proceeds directly to acquire.
+    assert_eq!(prepare_window_acquire(false, (800, 600), (800, 600), true, MAX_DIM), AcquirePrep::Ready);
+    // Wrapped negative Windows client extents (> max_dim) keep the previous valid config size.
+    assert_eq!(prepare_window_acquire(false, (65_527, 600), (800, 600), true, MAX_DIM), AcquirePrep::Ready);
+    // An already-unconfigured surface never attempts an inline resize reconfigure.
+    assert_eq!(prepare_window_acquire(false, (1280, 720), (800, 600), false, MAX_DIM), AcquirePrep::Ready);
+}
+
+#[test]
+fn window_frame_acquire_skips_minimized_syncs_stale_size_and_resumes_cleanly_on_restore() {
+    use crate::window::host::events::clear_surface_cover_on_resize;
+    use crate::window::state::{Cover, Life};
+
+    struct AcquireHarness {
+        inner: MockWindowFrame,
+        life: Life,
+        minimized: bool,
+        inner_size: (u32, u32),
+        config_size: (u32, u32),
+        reconfigure_succeeds: bool,
+        configure_calls: u32,
+        acquire_calls: u32,
+    }
+
+    impl FrameHost for AcquireHarness {
+        type Drawable = ();
+        type Prepared = ();
+
+        fn gate(&mut self) -> Gate {
+            if !self.life.uncovered() || self.inner.backoff.waiting(self.inner.now) {
+                return Gate::Skip;
+            }
+            Gate::Draw
+        }
+
+        fn acquire(&mut self) -> Acquire<()> {
+            match prepare_window_acquire(self.minimized, self.inner_size, self.config_size, self.inner.surface_ok, 16_384) {
+                AcquirePrep::SkipOccluded => return Acquire::Missed(Missed::Occluded),
+                AcquirePrep::Reconfigure(w, h) => {
+                    self.configure_calls += 1;
+                    self.config_size = (w, h);
+                    if !self.reconfigure_succeeds {
+                        self.inner.surface_ok = false;
+                        return Acquire::Missed(Missed::Unconfigured);
+                    }
+                }
+                AcquirePrep::Ready => {}
+            }
+            if !self.inner.surface_ok {
+                return Acquire::Missed(Missed::Unconfigured);
+            }
+            self.acquire_calls += 1;
+            Acquire::Ready(())
+        }
+
+        fn step_runtime(&mut self) -> StepInfo { self.inner.step_runtime() }
+        fn on_missed(&mut self, missed: Missed, stepped: bool) {
+            if missed == Missed::Occluded {
+                self.life.cover(Cover::Surface, true);
+            }
+            self.inner.on_missed(missed, stepped);
+        }
+        fn prepare_render(&mut self, d: (), info: &mut StepInfo) -> RenderPrep<()> { self.inner.prepare_render(d, info) }
+        fn render(&mut self, p: &mut (), info: &StepInfo) -> bool { self.inner.render(p, info) }
+        fn submit_and_present(&mut self, p: (), info: &StepInfo) -> Instant { self.inner.submit_and_present(p, info) }
+        fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) { self.inner.present_targets() }
+    }
+
+    let now = crate::time::now();
+    let outcomes = Rc::new(RefCell::new(Vec::new()));
+    let mut life = Life::default();
+    assert!(life.show());
+    let mut host = AcquireHarness {
+        inner: MockWindowFrame::new(now, outcomes.clone()),
+        life,
+        minimized: false,
+        inner_size: (800, 600),
+        config_size: (800, 600),
+        reconfigure_succeeds: true,
+        configure_calls: 0,
+        acquire_calls: 0,
+    };
+
+    // 1. Healthy steady-state frame draws with zero extra reconfigures.
+    assert_eq!(host_step::run(&mut host), Outcome::Presented);
+    assert_eq!((host.configure_calls, host.acquire_calls), (0, 1));
+
+    // 2. Minimizing / transient 0x0 skips acquire cleanly without touching wgpu or marking surface_ok false.
+    host.minimized = true;
+    host.inner_size = (0, 0);
+    assert_eq!(host_step::run(&mut host), Outcome::Missed);
+    assert_eq!((host.configure_calls, host.acquire_calls), (0, 1));
+    assert!(host.inner.surface_ok, "minimized skip must not invalidate surface_ok");
+    assert!(host.life.covered_by(Cover::Surface));
+    assert!(host.inner.backoff.waiting(now));
+
+    // Zero-size resize while minimized does not prematurely clear Cover::Surface or backoff.
+    assert!(!clear_surface_cover_on_resize(&mut host.life, &mut host.inner.backoff, (0, 0), true));
+    assert!(host.life.covered_by(Cover::Surface));
+
+    // 3. Restoring with a non-zero resize clears Cover::Surface and backoff immediately,
+    //    syncs stale config (800x600 -> 1280x720), and resumes drawing on the first frame.
+    host.minimized = false;
+    host.inner_size = (1280, 720);
+    assert!(clear_surface_cover_on_resize(&mut host.life, &mut host.inner.backoff, host.inner_size, false));
+    assert!(host.life.uncovered());
+    assert!(!host.inner.backoff.waiting(now));
+    assert_eq!(host_step::run(&mut host), Outcome::Presented);
+    assert_eq!(host.config_size, (1280, 720));
+    assert_eq!((host.configure_calls, host.acquire_calls), (1, 2));
+    assert!(host.inner.surface_ok);
+
+    // 4. Clearing Cover::Surface on resize preserves an explicit Cover::System cover.
+    host.life.cover(Cover::System, true);
+    host.life.cover(Cover::Surface, true);
+    assert!(clear_surface_cover_on_resize(&mut host.life, &mut host.inner.backoff, (1280, 720), false));
+    assert!(!host.life.covered_by(Cover::Surface));
+    assert!(host.life.covered(), "explicit Cover::System must remain active");
+    host.life.cover(Cover::System, false);
+
+    // 5. A failed stale-size reconfigure inside acquire marks surface_ok false and never calls acquire.
+    host.reconfigure_succeeds = false;
+    host.inner_size = (1440, 900);
+    assert_eq!(host_step::run(&mut host), Outcome::Missed);
+    assert!(!host.inner.surface_ok);
+    assert_eq!((host.configure_calls, host.acquire_calls), (2, 2));
+    assert_eq!(*outcomes.borrow(), [(FrameOutcome::Skipped, Some(FrameSkip::Covered)), (FrameOutcome::Skipped, Some(FrameSkip::Surface))]);
+}
+
+#[test]
+fn quiet_adjusted_timing_excludes_display_link_and_acquire_waits() {
+    use std::time::Duration;
+    let t0 = crate::time::now();
+    // Step took 0.5 ms, then DisplayLink + Acquire waited 12 ms, post-acquire sync took 0.1 ms,
+    // and GPU encode finished 1.0 ms later.
+    let quiet = Duration::from_micros(500);
+    let post_acquire = t0 + Duration::from_micros(12_500);
+    let sync_at = post_acquire + Duration::from_micros(100);
+    let encoded = sync_at + Duration::from_millis(1);
+    let (update_ms, started) = super::quiet_adjusted_timing(post_acquire, sync_at, Some(quiet));
+    let encode_ms = (encoded.saturating_duration_since(started).as_secs_f64() * 1000.0 - update_ms).max(0.0);
+    assert!((update_ms - 0.6).abs() < 1e-6, "update_ms={update_ms}");
+    assert!((encode_ms - 1.0).abs() < 1e-6, "encode_ms={encode_ms}");
+
+    // Normal Gate::Draw frame leaves post_acquire untouched.
+    let (plain_update, plain_started) = super::quiet_adjusted_timing(post_acquire, sync_at, None);
+    assert!((plain_update - 0.1).abs() < 1e-6);
+    assert_eq!(plain_started, post_acquire);
 }

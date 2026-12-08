@@ -1,6 +1,9 @@
 use super::*;
 use crate::params::invert;
 
+/// What a WGSL struct should lay out as in Rust: its name, size, and each field's name and offset.
+type StructLayout<'a> = (&'a str, usize, &'a [(&'a str, usize)]);
+
 #[test]
 fn sparkle_cap_and_tables_reach_64_without_regrowing() {
     let p = SparkleParams { count: 100, burst: Some(0.0), life: 10.0, ..Default::default() };
@@ -26,8 +29,7 @@ fn idle_layers_cost_nothing() {
     assert!(l.pack().is_none());
     let l = Fx::glow(GlowParams { heat: 0.0, ..Default::default() }).on(card());
     assert!(l.pack().is_none(), "a fully cooled light is culled");
-    let ripple =
-        PulseParams { style: PulseStyle::Ripple { at: [150.0, 150.0] }, t0: 1.0, duration: 0.5, ..Default::default() };
+    let ripple = PulseParams { style: PulseStyle::Ripple { at: [150.0, 150.0] }, t0: 1.0, duration: 0.5, ..Default::default() };
     assert!(Fx::pulse(ripple).on(card()).at(0.5).pack().is_none(), "before the tap");
     assert!(Fx::pulse(ripple).on(card()).at(1.2).pack().is_some());
     assert!(Fx::pulse(ripple).on(card()).at(1.6).pack().is_none(), "after the ripple");
@@ -73,12 +75,7 @@ fn layers_that_draw_nothing_never_keep_the_loop_awake() {
 
 #[test]
 fn a_ping_ticks_until_its_shot_has_cooled() {
-    let ping = PulseParams {
-        style: PulseStyle::Ping { from: [0.0, 0.0], dir: [1.0, 0.0], travel: 200.0 },
-        t0: 1.0,
-        duration: 0.5,
-        ..Default::default()
-    };
+    let ping = PulseParams { style: PulseStyle::Ping { from: [0.0, 0.0], dir: [1.0, 0.0], travel: 200.0 }, t0: 1.0, duration: 0.5, ..Default::default() };
     let at = |t: f32| Fx::pulse(ping).on(card()).at(t);
     let cooling = 1.0 + 0.5 * 2.1;
     assert!(at(cooling).pack().is_some(), "still drawn while it cools");
@@ -125,12 +122,7 @@ fn opacity_zero_is_culled() {
 
 #[test]
 fn zaps_and_bursts_live_out_their_window_then_cull() {
-    let zap = Fx::electric(ElectricParams {
-        style: ElectricStyle::Arc { a: [0.0, 0.0], b: [200.0, 40.0] },
-        zap: Some(1.0),
-        ..Default::default()
-    })
-    .on(card());
+    let zap = Fx::electric(ElectricParams { style: ElectricStyle::Arc { a: [0.0, 0.0], b: [200.0, 40.0] }, zap: Some(1.0), ..Default::default() }).on(card());
     assert!(zap.clone().at(0.9).pack().is_none());
     assert!(zap.clone().at(1.2).pack().is_some() && zap.clone().at(1.2).is_animating());
     assert!(zap.clone().at(1.0 + ElectricParams::ZAP_LIFE + 0.01).pack().is_none());
@@ -238,12 +230,7 @@ fn cpu_noise_is_bounded_periodic_and_deterministic() {
 #[test]
 fn electric_tables_have_the_declared_layout() {
     let mut data = Vec::new();
-    let p = ElectricParams {
-        style: ElectricStyle::Arc { a: [0.0, 0.0], b: [300.0, 0.0] },
-        strands: 2,
-        forks: 1.0,
-        ..Default::default()
-    };
+    let p = ElectricParams { style: ElectricStyle::Arc { a: [0.0, 0.0], b: [300.0, 0.0] }, strands: 2, forks: 1.0, ..Default::default() };
     let xf = cpu::electric(&p, card(), 1.7, 3, false, &mut data);
     let (n, forks, strands) = (xf[1] as usize, xf[2] as usize, xf[3] as usize);
     assert_eq!(data.len(), 2 + 2 * strands * n / 4 + forks * 6);
@@ -293,8 +280,7 @@ fn lens_veil_packs_in_c0_alpha_and_clamps_edges() {
         (f32::INFINITY, 0.0),
         (f32::NEG_INFINITY, 0.0),
     ] {
-        let (_, inst, _) =
-            Fx::lens(LensParams { tint: dark, veil: raw, ..Default::default() }).on(card()).pack().unwrap();
+        let (_, inst, _) = Fx::lens(LensParams { tint: dark, veil: raw, ..Default::default() }).on(card()).pack().unwrap();
         assert_eq!(inst.c0[3], want, "veil={raw:?}");
     }
 }
@@ -331,20 +317,24 @@ fn lens_frost_blur_pt_scales_with_frost_sigma_and_clamps_edges() {
     assert_eq!(crate::pack::LENS_FROST_SIGMA, 18.0);
 }
 
+#[test]
+fn a_frosted_lens_costs_more_samples_than_a_clear_one() {
+    let clear = Fx::lens(LensParams::default());
+    let frosted = Fx::lens(LensParams { frost: 1.0, ..Default::default() });
+    assert_eq!(clear.cost().samples, 4, "a clear lens reads only its refracted taps");
+    assert_eq!(frosted.cost().samples, 12, "frost adds a pyramid read per refracted channel");
+    assert!(frosted.cost().samples > clear.cost().samples, "frost costs more than the clear lens it blurs");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn wgsl_uniform_and_storage_layouts_match_rust() {
     use crate::pack::InstRaw;
     use crate::renderer::Globals;
     use crate::sim::SimUniform;
-    use wgpu::naga::{
-        TypeInner,
-        front::wgsl,
-        proc::Layouter,
-        valid::{Capabilities, ValidationFlags, Validator},
-    };
+    use wgpu::naga::{TypeInner, front::wgsl, proc::Layouter, valid::{Capabilities, ValidationFlags, Validator}};
 
-    let check = |label: &str, source: &str, structs: &[(&str, usize, &[(&str, usize)])]| {
+    let check = |label: &str, source: &str, structs: &[StructLayout<'_>]| {
         let module = wgsl::parse_str(source).unwrap_or_else(|e| panic!("{label}: {}", e.emit_to_string(source)));
         Validator::new(ValidationFlags::all(), Capabilities::default())
             .validate(&module)
@@ -461,6 +451,25 @@ fn blur_weight_pool_shares_constant_and_repeated_weights_and_bounds_at_256() {
 }
 
 #[test]
+fn blur_attachments_clear_at_their_first_pass_of_a_frame_and_load_after() {
+    use crate::renderer::blur_load;
+    let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+    let mut cleared = 0;
+    // One layer's passes: down mips 0..=2, then up mips 1, 0.
+    for a in [0, 1, 2, 17, 16] {
+        assert_eq!(blur_load(&mut cleared, a), clear, "attachment {a} starts the frame cleared");
+    }
+    // A second layer blurred before the first is drawn keeps what the first wrote.
+    for a in [0, 1, 2, 3, 18, 17, 16] {
+        let want = if matches!(a, 3 | 18) { clear } else { wgpu::LoadOp::Load };
+        assert_eq!(blur_load(&mut cleared, a), want, "attachment {a}");
+    }
+    // `prepare` resets the mask for the next frame.
+    cleared = 0;
+    assert_eq!(blur_load(&mut cleared, 0), clear);
+}
+
+#[test]
 fn support_needs_vertex_and_fragment_storage_and_two_buffers() {
     let full = wgpu::DownlevelCapabilities::default();
     assert_eq!(fx_support(&full, &wgpu::Limits::default()), Ok(()));
@@ -480,15 +489,9 @@ fn support_needs_vertex_and_fragment_storage_and_two_buffers() {
         fx_support(&full, &wgpu::Limits::downlevel_webgl2_defaults()),
         Err(FxUnsupported::StorageBuffers { needed: 2, allowed: 0 })
     );
-    let fragment_only = wgpu::DownlevelCapabilities {
-        flags: wgpu::DownlevelFlags::all() - wgpu::DownlevelFlags::VERTEX_STORAGE,
-        ..full.clone()
-    };
+    let fragment_only = wgpu::DownlevelCapabilities { flags: wgpu::DownlevelFlags::all() - wgpu::DownlevelFlags::VERTEX_STORAGE, ..full.clone() };
     assert_eq!(fx_support(&fragment_only, &wgpu::Limits::default()), Err(FxUnsupported::VertexStorage));
-    let vertex_only = wgpu::DownlevelCapabilities {
-        flags: wgpu::DownlevelFlags::all() - wgpu::DownlevelFlags::FRAGMENT_STORAGE,
-        ..full.clone()
-    };
+    let vertex_only = wgpu::DownlevelCapabilities { flags: wgpu::DownlevelFlags::all() - wgpu::DownlevelFlags::FRAGMENT_STORAGE, ..full.clone() };
     assert_eq!(fx_support(&vertex_only, &wgpu::Limits::default()), Err(FxUnsupported::FragmentStorage));
     let one = wgpu::Limits { max_storage_buffers_per_shader_stage: 1, ..wgpu::Limits::default() };
     assert_eq!(fx_support(&full, &one), Err(FxUnsupported::StorageBuffers { needed: 2, allowed: 1 }));
@@ -533,4 +536,93 @@ fn motion_blur_in_place_sample_update_packs_identically() {
     assert_eq!(b_reused, b_fresh);
     assert_eq!(bytemuck::bytes_of(&i_reused), bytemuck::bytes_of(&i_fresh));
     assert_eq!(xf_reused, xf_fresh);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn clip_wgsl_matches_rune() {
+    assert_eq!(
+        crate::pipes::CLIP.replace("\r\n", "\n"),
+        rune::render::CLIP_WGSL,
+        "crates/rune-fx/src/shaders/clip.wgsl drifted from crates/rune/src/shaders/clip.wgsl; keep them byte-identical"
+    );
+}
+
+#[test]
+fn src_includes_stay_within_crate_root() {
+    use std::path::{Component, Path, PathBuf};
+
+    fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()))
+            .map(|e| e.expect("dir entry").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn escapes_crate_root(rel_dir: &Path, include_path: &str) -> bool {
+        let mut depth: isize = rel_dir
+            .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
+            .count() as isize;
+        for comp in Path::new(include_path).components() {
+            match comp {
+                Component::Prefix(_) | Component::RootDir => return true,
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    depth -= 1;
+                    if depth < 0 {
+                        return true;
+                    }
+                }
+                Component::Normal(_) => depth += 1,
+            }
+        }
+        false
+    }
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src_dir = manifest_dir.join("src");
+    let mut files = Vec::new();
+    collect_rs_files(&src_dir, &mut files);
+    assert!(!files.is_empty(), "expected Rust sources under {}", src_dir.display());
+
+    let mut violations = Vec::new();
+    for file in files {
+        let rel_file = file.strip_prefix(manifest_dir).expect("inside manifest dir");
+        let rel_dir = rel_file.parent().unwrap_or(Path::new(""));
+        let source = std::fs::read_to_string(&file)
+            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        for macro_name in ["include_str!", "include_bytes!"] {
+            let mut rest = source.as_str();
+            while let Some(idx) = rest.find(macro_name) {
+                rest = &rest[idx + macro_name.len()..];
+                let trimmed = rest.trim_start();
+                let Some(after_open) = trimmed.strip_prefix('(') else { continue };
+                let after_ws = after_open.trim_start();
+                let Some(after_quote) = after_ws.strip_prefix('"') else { continue };
+                let Some(end_quote) = after_quote.find('"') else { continue };
+                let inc_path = &after_quote[..end_quote];
+                if escapes_crate_root(rel_dir, inc_path) {
+                    violations.push(format!(
+                        "{}: {macro_name}(\"{inc_path}\") escapes crate root",
+                        rel_file.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "rune-fx source files must not include files outside the crate root:\n{}",
+        violations.join("\n")
+    );
 }

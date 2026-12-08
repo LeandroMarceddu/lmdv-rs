@@ -18,11 +18,14 @@ use crate::el::motion::MotionIntent;
 pub fn intent_for(kind: &str) -> MotionIntent {
     match kind {
         "overshoot" => MotionIntent::OVERSHOOT,
+        "excursion" => MotionIntent::BOUNCE,
         "reversal" => MotionIntent::RECOIL | MotionIntent::JIGGLE,
         "jiggle" => MotionIntent::JIGGLE,
         "jerk" | "stop-start" => MotionIntent::IMPULSE,
+        "step-snap" => MotionIntent::STEP | MotionIntent::IMPULSE,
         "jump" | "appear-then-jump" | "offset-jump" | "changes-twice" => MotionIntent::STEP,
         "pop-in" | "pop-out" | "cut-exit" | "fade-snap" | "text-swap" => MotionIntent::CUT,
+        "transient-dwell" => MotionIntent::PULSE | MotionIntent::CUT,
         "flicker" | "flash" => MotionIntent::PULSE,
         "snap" => MotionIntent::STEP | MotionIntent::CUT,
         _ => MotionIntent::NONE,
@@ -43,8 +46,7 @@ pub fn tune(hz: f64) -> Tune {
 /// Whether a change on frame `k` of `t` is marked as the design for `kind`.
 pub fn marked(t: &Track, k: usize, kind: &str) -> bool {
     let bits = intent_for(kind);
-    bits != MotionIntent::NONE
-        && [k.saturating_sub(1), k].iter().any(|&j| t.paint_at(j).is_some_and(|p| p.intends(bits)))
+    bits != MotionIntent::NONE && [k.saturating_sub(1), k].iter().any(|&j| t.paint_at(j).is_some_and(|p| p.intends(bits)))
 }
 
 /// Drops findings an element marked with the matching `El::motion_intent` (or sitting in one).
@@ -53,9 +55,7 @@ pub fn intended(rec: &Recording, out: &mut Vec<Finding>) {
     for t in rec.tracks.iter().filter(|t| t.paint.iter().any(|p| p.as_ref().is_some_and(|p| p.intent != 0))) {
         by_name.entry(short(&t.path)).or_default().push(t);
     }
-    if by_name.is_empty() {
-        return;
-    }
+    if by_name.is_empty() { return; }
     out.retain(|f| !by_name.get(&f.element).is_some_and(|ts| ts.iter().any(|t| marked(t, f.frame, f.kind))));
 }
 
@@ -70,75 +70,39 @@ pub fn painted(rec: &Recording, loops: &HashSet<usize>) -> Vec<(usize, Finding)>
     let mut out = Vec::new();
     let input_in = |a: usize, b: usize| rec.inputs.iter().filter(|x| x.0 >= a && x.0 <= b).count();
     for (i, t) in rec.tracks.iter().enumerate() {
-        if loops.contains(&i) || t.paint.is_empty() {
-            continue;
-        }
+        if loops.contains(&i) || t.paint.is_empty() { continue; }
         // Frame → (presented state, paint) where it shows and changes only by animation.
-        let at: Vec<Option<(&Snap, &Paint)>> = (0..n)
-            .map(|k| {
-                let s = t.at(k)?;
-                let p = t.paint_at(k)?;
-                (k >= rec.start && shows(s, rec.size) && !p.instant).then_some((s, p))
-            })
-            .collect();
-        if at.iter().all(Option::is_none) {
-            continue;
-        }
+        let at: Vec<Option<(&Snap, &Paint)>> = (0..n).map(|k| {
+            let s = t.at(k)?;
+            let p = t.paint_at(k)?;
+            (k >= rec.start && shows(s, rec.size) && !p.instant).then_some((s, p))
+        }).collect();
+        if at.iter().all(Option::is_none) { continue; }
         for (c, ch) in CHANNELS.iter().enumerate() {
             // An element's own `motion(Spring::NONE)` lands what it governs at once by design.
-            let vals: Vec<Option<series::V>> =
-                at.iter().map(|x| x.filter(|(_, p)| !p.at_once(c)).map(|(_, p)| (ch.embed)(p))).collect();
+            let vals: Vec<Option<series::V>> = at.iter().map(|x| x.filter(|(_, p)| !p.at_once(c)).map(|(_, p)| (ch.embed)(p))).collect();
             let w = |k: usize| -> f32 {
-                let one = |j: usize| {
-                    at.get(j)
-                        .copied()
-                        .flatten()
-                        .map_or(0.0, |(s, p)| (ch.weight)(p, &on_window(&s.vis, rec.size)) * s.op.min(1.0))
-                };
+                let one = |j: usize| at.get(j).copied().flatten().map_or(0.0, |(s, p)| (ch.weight)(p, &on_window(&s.vis, rec.size)) * s.op.min(1.0));
                 one(k).max(one(k.wrapping_sub(1)))
             };
             // A hover or press highlight landing, even on content that slid under a still pointer:
             // a fill, or text in its hovered group's colour (`El::group_color`).
             let pointer = |a: usize, b: usize| {
-                matches!(ch.name, "fill" | "border" | "gradient" | "text-color")
-                    && (a.max(1)..=b)
-                        .any(|j| at[j].zip(at[j - 1]).is_some_and(|((_, p), (_, q))| p.pointer != q.pointer))
+                matches!(ch.name, "fill" | "border" | "gradient" | "text-color") && (a.max(1)..=b).any(|j| at[j].zip(at[j - 1]).is_some_and(|((_, p), (_, q))| p.pointer != q.pointer))
             };
             for e in series::events(&vals, &tune, &w) {
                 let k = e.k;
                 let skip = match e.kind {
-                    "snap" => {
-                        input_in(k.saturating_sub(1), k) > 0 || rec.instant.get(k) == Some(&true) || pointer(k, k)
-                    }
+                    "snap" => input_in(k.saturating_sub(1), k) > 0 || rec.instant.get(k) == Some(&true) || pointer(k, k),
                     "flash" => input_in(e.span.0 + 1, e.span.1) >= 2 || pointer(e.span.0 + 1, e.span.1),
                     _ => input_in(e.span.0 + 1, e.span.1) > 0 || pointer(e.span.0 + 1, e.span.1),
                 };
-                if skip || marked(t, k, e.kind) || rec.loads.iter().any(|&l| k >= l && k <= l + 2) {
-                    continue;
-                }
-                let v = |j: usize| {
-                    at.get(j).copied().flatten().map_or_else(|| "–".into(), |(_, p)| paint::value(p, ch.name))
-                };
+                if skip || marked(t, k, e.kind) || rec.loads.iter().any(|&l| k >= l && k <= l + 2) { continue; }
+                let v = |j: usize| at.get(j).copied().flatten().map_or_else(|| "–".into(), |(_, p)| paint::value(p, ch.name));
                 let detail = match e.kind {
                     "snap" => format!("{} {} → {} in one frame", ch.name, v(k - 1), v(k)),
-                    "flash" => format!(
-                        "{} {} → {} → {} over frames {}–{}",
-                        ch.name,
-                        v(e.span.0),
-                        v(k),
-                        v(e.span.1),
-                        e.span.0,
-                        e.span.1
-                    ),
-                    _ => format!(
-                        "{} {} → {}, rests, then → {} over frames {}–{}",
-                        ch.name,
-                        v(e.span.0),
-                        v(k - 1),
-                        v(e.span.1),
-                        e.span.0,
-                        e.span.1
-                    ),
+                    "flash" => format!("{} {} → {} → {} over frames {}–{}", ch.name, v(e.span.0), v(k), v(e.span.1), e.span.0, e.span.1),
+                    _ => format!("{} {} → {}, rests, then → {} over frames {}–{}", ch.name, v(e.span.0), v(k - 1), v(e.span.1), e.span.0, e.span.1),
                 };
                 out.push((i, Finding { kind: e.kind, element: short(&t.path), frame: k, detail }));
             }
@@ -157,14 +121,10 @@ fn z_order(rec: &Recording) -> Vec<(usize, Finding)> {
     let inside = |a: &str, b: &str| a.len() > b.len() && a.starts_with(b) && a.as_bytes()[b.len()] == b'/';
     // Frame → the solid surfaces showing, with their rank and visible part.
     let solid = |k: usize| -> Vec<(usize, u32, [f32; 4])> {
-        tr.iter()
-            .enumerate()
-            .filter_map(|(i, t)| {
-                let (s, p) = (t.at(k)?, t.paint_at(k)?);
-                (shows(s, rec.size) && s.flags & GROWING == 0 && s.op >= 0.5 && p.opaque() && area(&s.vis) >= 64.0)
-                    .then_some((i, p.rank, s.vis))
-            })
-            .collect()
+        tr.iter().enumerate().filter_map(|(i, t)| {
+            let (s, p) = (t.at(k)?, t.paint_at(k)?);
+            (shows(s, rec.size) && s.flags & GROWING == 0 && s.op >= 0.5 && p.opaque() && area(&s.vis) >= 64.0).then_some((i, p.rank, s.vis))
+        }).collect()
     };
     let meets = |a: &[f32; 4], b: &[f32; 4]| area(&meet(a, b)) >= 64.0;
     let mut out = Vec::new();
@@ -177,48 +137,23 @@ fn z_order(rec: &Recording) -> Vec<(usize, Finding)> {
             let Some(&(pa, pva)) = before.get(&a) else { continue };
             for &(b, rb, vb) in &cur[x + 1..] {
                 let Some(&(pb, pvb)) = before.get(&b) else { continue };
-                if (ra > rb) == (pa > pb)
-                    || !meets(&va, &vb)
-                    || !meets(&pva, &pvb)
-                    || inside(&tr[a].path, &tr[b].path)
-                    || inside(&tr[b].path, &tr[a].path)
-                {
-                    continue;
-                }
-                if rec.inputs.iter().any(|x| x.0 + 1 >= k && x.0 <= k) || flipped.contains(&(a.min(b), a.max(b))) {
-                    continue;
-                }
+                if (ra > rb) == (pa > pb) || !meets(&va, &vb) || !meets(&pva, &pvb) || inside(&tr[a].path, &tr[b].path) || inside(&tr[b].path, &tr[a].path) { continue; }
+                if rec.inputs.iter().any(|x| x.0 + 1 >= k && x.0 <= k) || flipped.contains(&(a.min(b), a.max(b))) { continue; }
                 // Back within the window: the order it had returns.
                 let back = (k + 1..n.min(k + horizon + 1)).find(|&j| {
                     let (Some(p), Some(q)) = (tr[a].paint_at(j), tr[b].paint_at(j)) else { return false };
                     (p.rank > q.rank) == (pa > pb)
                 });
                 let kind = if back.is_some() { "flash" } else { "snap" };
-                if kind == "snap" && rec.instant.get(k) == Some(&true) {
-                    continue;
-                }
+                if kind == "snap" && rec.instant.get(k) == Some(&true) { continue; }
                 // Reported at the one whose place changed most.
-                let (who, other) =
-                    if (ra as i64 - pa as i64).abs() >= (rb as i64 - pb as i64).abs() { (a, b) } else { (b, a) };
-                if marked(&tr[who], k, kind) {
-                    continue;
-                }
+                let (who, other) = if (ra as i64 - pa as i64).abs() >= (rb as i64 - pb as i64).abs() { (a, b) } else { (b, a) };
+                if marked(&tr[who], k, kind) { continue; }
                 let over = if who == a { ra > rb } else { rb > ra };
                 flipped.insert((a.min(b), a.max(b)));
-                out.push((
-                    who,
-                    Finding {
-                        kind,
-                        element: short(&tr[who].path),
-                        frame: k,
-                        detail: format!(
-                            "z-order: paints {} {} in one frame{}",
-                            if over { "over" } else { "under" },
-                            short(&tr[other].path),
-                            back.map_or(String::new(), |j| format!(", and back at frame {j}"))
-                        ),
-                    },
-                ));
+                out.push((who, Finding { kind, element: short(&tr[who].path), frame: k,
+                    detail: format!("z-order: paints {} {} in one frame{}", if over { "over" } else { "under" }, short(&tr[other].path),
+                        back.map_or(String::new(), |j| format!(", and back at frame {j}"))) }));
             }
         }
         prev = cur;

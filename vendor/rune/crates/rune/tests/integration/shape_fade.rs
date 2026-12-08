@@ -40,11 +40,7 @@ fn px(out: &[u8], x: usize, y: usize) -> [u8; 4] {
 }
 
 fn cross() -> Shape {
-    Shape::new().stroke(vec![[0.0, 20.0], [40.0, 20.0]], 8.0, Color::WHITE).stroke(
-        vec![[20.0, 0.0], [20.0, 40.0]],
-        8.0,
-        Color::WHITE,
-    )
+    Shape::new().stroke(vec![[0.0, 20.0], [40.0, 20.0]], 8.0, Color::WHITE).stroke(vec![[20.0, 0.0], [20.0, 40.0]], 8.0, Color::WHITE)
 }
 
 fn corner() -> Shape {

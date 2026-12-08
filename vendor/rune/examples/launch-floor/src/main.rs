@@ -36,21 +36,9 @@ use rune::time::Instant;
 use rune::tok::{self, Theme, radius, type_};
 use rune::{AppSpec, Cx, El, Icon, col, el, icon, row, text};
 
-static CHAT: Icon = Icon {
-    name: "floor-chat",
-    view: 256.0,
-    body: r#"<path d="M216,48H40A16,16,0,0,0,24,64V224a15.84,15.84,0,0,0,9.25,14.5A16.05,16.05,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216Z" fill="currentColor"/>"#,
-};
-static PLUS: Icon = Icon {
-    name: "floor-plus",
-    view: 256.0,
-    body: r#"<path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z" fill="currentColor"/>"#,
-};
-static SEND: Icon = Icon {
-    name: "floor-send",
-    view: 256.0,
-    body: r#"<path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z" fill="currentColor"/>"#,
-};
+static CHAT: Icon = Icon { name: "floor-chat", view: 256.0, body: r#"<path d="M216,48H40A16,16,0,0,0,24,64V224a15.84,15.84,0,0,0,9.25,14.5A16.05,16.05,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216Z" fill="currentColor"/>"# };
+static PLUS: Icon = Icon { name: "floor-plus", view: 256.0, body: r#"<path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z" fill="currentColor"/>"# };
+static SEND: Icon = Icon { name: "floor-send", view: 256.0, body: r#"<path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z" fill="currentColor"/>"# };
 
 const TITLEBAR_H: f32 = 40.0;
 
@@ -85,9 +73,7 @@ fn init() -> State {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     VIEWS.fetch_add(1, Ordering::Relaxed);
     let t = tok::theme(true);
-    if !s.shell {
-        return bare(t);
-    }
+    if !s.shell { return bare(t); }
     // What a desktop app's view asks layout: a breakpoint, a pane's size, where the composer is.
     let read = s.reads.then(|| Read {
         wide: cx.layout_with("main", |r| r[2] >= 600.0).unwrap_or(false),
@@ -105,12 +91,7 @@ struct Read {
 }
 
 fn bare(t: Theme) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .center()
-        .gap(16.0)
-        .fill(t.bg)
+    col().w_full().h_full().center().gap(16.0).fill(t.bg)
         .child(text("The floor").key("floor").font(type_::TITLE).color(t.text))
         .child(el().key("rect").size(120.0, 40.0).fill(tok::accent(0, true)))
 }
@@ -121,94 +102,45 @@ fn shell(t: Theme, read: Option<Read>, presses: Option<u32>) -> El {
         (_, Some(presses)) => format!("Launch floor, pressed {presses} times"),
         _ => "Launch floor".to_owned(),
     };
-    let titlebar = row()
-        .key("titlebar")
-        .w_full()
-        .h(TITLEBAR_H)
-        .px(16.0)
-        .gap(12.0)
-        .center_y()
+    let titlebar = row().key("titlebar").w_full().h(TITLEBAR_H).px(16.0).gap(12.0).center_y()
         .child(icon(&CHAT, 16.0).color(t.text_secondary))
         .child(text(title).font(type_::LABEL).color(t.text).grow(1.0))
         .child(icon(&PLUS, 16.0).color(t.text_secondary));
     let mut sidebar = col().key("sidebar").w(280.0).h_full().padding(8.0).gap(2.0).fill(t.card);
     for (i, name) in SESSIONS.iter().enumerate() {
-        let session = row()
-            .key(format!("session-{i}"))
-            .h(32.0)
-            .px(8.0)
-            .gap(8.0)
-            .center_y()
-            .radius(radius::SM)
+        let session = row().key(format!("session-{i}")).h(32.0).px(8.0).gap(8.0).center_y().radius(radius::SM)
             .fill(if i == 0 { t.hover } else { tok::theme(true).card })
             .child(icon(&CHAT, 14.0).color(t.text_secondary))
             .child(text(*name).font(type_::BODY).color(t.text).grow(1.0).truncate())
             .child(text(format!("{}m", 3 + i * 7)).font(type_::LABEL).color(t.text_secondary));
         let live = i == 0 && presses.is_some();
-        sidebar = sidebar.child(if live {
-            session.hover(tok::accent(0, true)).on_press(|s: &mut State| s.presses = s.presses.map(|n| n + 1))
-        } else {
-            session
-        });
+        sidebar = sidebar.child(if live { session.hover(tok::accent(0, true)).on_press(|s: &mut State| s.presses = s.presses.map(|n| n + 1)) } else { session });
     }
-    let mut timeline = col()
-        .key("timeline")
-        .grow(1.0)
-        .gap(12.0)
+    let mut timeline = col().key("timeline").grow(1.0).gap(12.0)
         .child(text("Where a launch's time goes").key("floor").font(type_::TITLE).color(t.text));
     for (i, body) in MESSAGES.iter().enumerate() {
         timeline = timeline.child(
-            col()
-                .key(format!("message-{i}"))
-                .w_full()
-                .padding(12.0)
-                .gap(6.0)
-                .radius(radius::SM)
-                .fill(t.card)
-                .border(1.0, t.card_border)
+            col().key(format!("message-{i}")).w_full().padding(12.0).gap(6.0).radius(radius::SM)
+                .fill(t.card).border(1.0, t.card_border)
                 .child(text(if i % 2 == 0 { "You" } else { "Assistant" }).font(type_::LABEL).color(t.text_secondary))
                 .child(text(*body).font(type_::BODY).color(t.text).wrap()),
         );
     }
-    let composer = row()
-        .key("composer")
-        .w_full()
-        .h(56.0)
-        .px(16.0)
-        .gap(12.0)
-        .center_y()
-        .radius(12.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .shadow(4.0, 16.0, t.shadow)
+    let composer = row().key("composer").w_full().h(56.0).px(16.0).gap(12.0).center_y().radius(12.0)
+        .fill(t.card).border(1.0, t.card_border).shadow(4.0, 16.0, t.shadow)
         .child(text("Ask anything").font(type_::BODY).color(t.text_secondary).grow(1.0))
-        .child(
-            row()
-                .size(32.0, 32.0)
-                .center()
-                .radius(16.0)
-                .fill(tok::accent(0, true))
-                .child(icon(&SEND, 16.0).color(t.text)),
-        );
+        .child(row().size(32.0, 32.0).center().radius(16.0).fill(tok::accent(0, true)).child(icon(&SEND, 16.0).color(t.text)));
     let main = col().key("main").grow(1.0).h_full().padding(24.0).gap(16.0).child(timeline).child(composer);
-    col().w_full().h_full().fill(t.bg).child(titlebar).child(row().w_full().grow(1.0).child(sidebar).child(main))
+    col().w_full().h_full().fill(t.bg)
+        .child(titlebar)
+        .child(row().w_full().grow(1.0).child(sidebar).child(main))
 }
 
 const SESSIONS: [&str; 14] = [
-    "Measure the floor",
-    "Cut the first frame's layout",
-    "Fonts off the UI thread",
-    "A cold start's pages",
-    "Window shown with its frame",
-    "The title bar's frame",
-    "Shape the sidebar once",
-    "Paint tiles in parallel",
-    "The loader before main",
-    "Keyboard layout beside the launch",
-    "Accessibility after the frame",
-    "Hand over to the GPU",
-    "Input ready",
-    "Content live",
+    "Measure the floor", "Cut the first frame's layout", "Fonts off the UI thread", "A cold start's pages",
+    "Window shown with its frame", "The title bar's frame", "Shape the sidebar once", "Paint tiles in parallel",
+    "The loader before main", "Keyboard layout beside the launch", "Accessibility after the frame", "Hand over to the GPU",
+    "Input ready", "Content live",
 ];
 
 const MESSAGES: [&str; 4] = [
@@ -221,11 +153,7 @@ const MESSAGES: [&str; 4] = [
 /// The marks so far as lines and one JSON line, on stdout and in `LAUNCH_FLOOR_TRACE`.
 fn report() {
     let Some(&(main_at, age, wall)) = BOOT.get() else { return };
-    let epoch_ms = |at: Instant| {
-        wall.checked_add(at.saturating_duration_since(main_at))
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_millis())
-    };
+    let epoch_ms = |at: Instant| wall.checked_add(at.saturating_duration_since(main_at)).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     let micros = |at: Instant| (age + at.saturating_duration_since(main_at)).as_micros();
     let marks = rune::marks::marks();
     let mut out = String::new();
@@ -235,13 +163,7 @@ fn report() {
     let list = |items: Vec<String>| items.join(",");
     let json = format!(
         "{{\"scene\":\"{}\",\"first_views\":{},\"marks\":{{{}}},\"metrics\":{{{}}},\"notes\":{{{}}}}}",
-        if reads_scene() {
-            "reads"
-        } else if shell_scene() {
-            "shell"
-        } else {
-            "bare"
-        },
+        if reads_scene() { "reads" } else if shell_scene() { "shell" } else { "bare" },
         FIRST_VIEWS.load(Ordering::Relaxed),
         list(marks.iter().map(|(name, at)| format!("\"{name}\":{}", micros(*at))).collect()),
         list(rune::marks::metrics().iter().map(|(name, total)| format!("\"{name}\":{total}")).collect()),
@@ -278,9 +200,7 @@ fn decode(text: &str) -> Option<rune::LayoutSeed> {
     let rects = lines
         .map(|line| {
             let (rect, key) = line.split_once('\t')?;
-            if rect == "-" {
-                return Some((key.to_owned(), None));
-            }
+            if rect == "-" { return Some((key.to_owned(), None)); }
             let &[x, y, w, h] = floats(rect)?.as_slice() else { return None };
             Some((key.to_owned(), Some([x, y, w, h])))
         })
@@ -301,12 +221,7 @@ fn main() {
         }
         let began = rune::time::now();
         let made = rune::warm_gpu_cache();
-        let line = format!(
-            "{{\"scene\":\"warm\",\"ok\":{},\"us\":{},\"why\":\"{}\"}}\n",
-            made.is_ok(),
-            began.elapsed().as_micros(),
-            made.err().unwrap_or_default().replace('"', "'")
-        );
+        let line = format!("{{\"scene\":\"warm\",\"ok\":{},\"us\":{},\"why\":\"{}\"}}\n", made.is_ok(), began.elapsed().as_micros(), made.err().unwrap_or_default().replace('"', "'"));
         print!("launch-floor {line}");
         if let Some(path) = rune::env::var_os("LAUNCH_FLOOR_TRACE")
             && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
@@ -314,8 +229,7 @@ fn main() {
             file.write_all(line.as_bytes()).ok();
         }
         return;
-    }
-    let spec = AppSpec::new("Launch floor", (1280.0, 800.0), init, view);
+    }    let spec = AppSpec::new("Launch floor", (1280.0, 800.0), init, view);
     let shell = shell_scene();
     let cpu_first = rune::env::var("LAUNCH_FLOOR_CPU_FIRST").as_deref().and_then(parse_cpu_first);
     let app = rune::App::new(spec);
@@ -348,18 +262,12 @@ fn main() {
     let app = match rune::env::var_os("LAUNCH_FLOOR_SEED") {
         Some(path) => {
             let seed = std::fs::read_to_string(&path).ok().and_then(|s| decode(&s));
-            app.layout_seed(seed, move |seed| {
-                std::fs::write(&path, encode(&seed)).ok();
-            })
+            app.layout_seed(seed, move |seed| { std::fs::write(&path, encode(&seed)).ok(); })
         }
         None => app,
     };
     let app = if shell {
-        app.titlebar(rune::Titlebar::new(TITLEBAR_H)).chrome(rune::Chrome {
-            full_size_content: true,
-            traffic_lights: Some((20.0, 20.0)),
-            drag_regions: true,
-        })
+        app.titlebar(rune::Titlebar::new(TITLEBAR_H)).chrome(rune::Chrome { full_size_content: true, traffic_lights: Some((20.0, 20.0)), drag_regions: true })
     } else {
         app
     };
@@ -382,7 +290,9 @@ fn parse_memory_policy(raw: &str) -> Option<rune::GpuMemoryPolicy> {
                     (size, size)
                 }
             };
-            Some(rune::GpuMemoryPolicy::Manual { block_size: min.saturating_mul(MIB)..max.saturating_mul(MIB) })
+            Some(rune::GpuMemoryPolicy::Manual {
+                block_size: min.saturating_mul(MIB)..max.saturating_mul(MIB),
+            })
         }
     }
 }
@@ -411,7 +321,10 @@ mod tests {
             parse_memory_policy("manual:4-8"),
             Some(GpuMemoryPolicy::Manual { block_size: (4 * MIB)..(8 * MIB) }),
         );
-        assert_eq!(parse_memory_policy("manual:4"), Some(GpuMemoryPolicy::Manual { block_size: (4 * MIB)..(4 * MIB) }),);
+        assert_eq!(
+            parse_memory_policy("manual:4"),
+            Some(GpuMemoryPolicy::Manual { block_size: (4 * MIB)..(4 * MIB) }),
+        );
         assert_eq!(parse_memory_policy("bogus"), None);
     }
 

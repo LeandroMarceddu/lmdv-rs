@@ -139,14 +139,21 @@ impl BaselineLayoutStore {
     #[inline]
     pub fn can_reuse(&self, key: u64, slot: SlotId) -> bool {
         self.by_key.get(&key) == Some(&slot.0)
-            && self.slots.get(slot.0 as usize).and_then(Option::as_ref).is_some_and(|e| !e.used && !e.mutated)
+            && self
+                .slots
+                .get(slot.0 as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|e| !e.used && !e.mutated)
     }
 
     #[inline]
     pub fn is_used_this_commit(&self, key: u64) -> bool {
-        self.by_key
-            .get(&key)
-            .is_some_and(|&s| self.slots.get(s as usize).and_then(Option::as_ref).is_some_and(|e| e.used))
+        self.by_key.get(&key).is_some_and(|&s| {
+            self.slots
+                .get(s as usize)
+                .and_then(Option::as_ref)
+                .is_some_and(|e| e.used)
+        })
     }
 
     #[inline]
@@ -159,7 +166,10 @@ impl BaselineLayoutStore {
         }
     }
 
-    pub fn rekey_and_reuse_batch(&mut self, items: impl ExactSizeIterator<Item = (u64, u64, SlotId, u32)> + Clone) {
+    pub fn rekey_and_reuse_batch(
+        &mut self,
+        items: impl ExactSizeIterator<Item = (u64, u64, SlotId, u32)> + Clone,
+    ) {
         let mut first = true;
         for (old_key, _, slot, _) in items.clone() {
             if first {
@@ -246,7 +256,14 @@ impl BaselineLayoutStore {
             if measured && self.tree.get_node_context(id).is_none() {
                 self.tree.set_node_context(id, Some(me)).unwrap();
             }
-            let entry = BaselineSlot { taffy_id: id, style, measure, node_idx, used: true, mutated: true };
+            let entry = BaselineSlot {
+                taffy_id: id,
+                style,
+                measure,
+                node_idx,
+                used: true,
+                mutated: true,
+            };
             let s = if let Some(free_s) = self.free.pop() {
                 self.slots[free_s as usize] = Some(entry);
                 free_s
@@ -262,7 +279,13 @@ impl BaselineLayoutStore {
 
     pub fn finish_flatten(&mut self) {
         self.peak_nodes = self.peak_nodes.max(self.by_key.len());
-        let Self { tree, slots, by_key, free, .. } = self;
+        let Self {
+            tree,
+            slots,
+            by_key,
+            free,
+            ..
+        } = self;
         by_key.retain(|_, &mut s| {
             let keep = slots[s as usize].as_ref().is_some_and(|e| e.used);
             if !keep {

@@ -37,11 +37,7 @@ fn header(s: &State, wall: &Wall) -> El {
                 .child(text("Rune").font(font(24.0, 680.0)).color(c(color::ACCENT)))
                 .child(text("stress wall").font(font(24.0, 680.0)).color(c(color::TEXT))),
         )
-        .child(caption(format!(
-            "Seed {} · every control retargets, ticks and reflows at once · t {:.2} s",
-            crate::config().seed,
-            s.t
-        )))
+        .child(caption(format!("Seed {} · every control retargets, ticks and reflows at once · t {:.2} s", crate::config().seed, s.t)))
         .child(
             row()
                 .gap(10.0)
@@ -55,19 +51,12 @@ fn header(s: &State, wall: &Wall) -> El {
 fn control(s: &State, cell: &Cell, m: &Metrics) -> El {
     let [x, y, w, h] = cell.rect;
     let tint = stress::tint(cell.hue);
-    let (fill, edge) =
-        if cell.hot { (stress::hot_fill(cell.hue), stress::hot_edge(cell.hue)) } else { (color::TILE, color::EDGE) };
+    let (fill, edge) = if cell.hot { (stress::hot_fill(cell.hue), stress::hot_edge(cell.hue)) } else { (color::TILE, color::EDGE) };
     let travel = spring(s.springs.travel);
     let snap = spring(s.springs.snap);
     let mut bars = row().w_full().h(m.bars_h).gap(m.bar_gap).items_end();
     for &b in &cell.bars {
-        bars = bars.child(
-            el().grow(1.0)
-                .h(b * m.bars_h)
-                .radius(2.0 * m.u)
-                .gradient(c(stress::tint_hi(cell.hue)), c(stress::tint_lo(cell.hue)))
-                .motion(travel),
-        );
+        bars = bars.child(el().grow(1.0).h(b * m.bars_h).radius(2.0 * m.u).gradient(c(stress::tint_hi(cell.hue)), c(stress::tint_lo(cell.hue))).motion(travel));
     }
     let inset = (m.switch_h - m.knob) / 2.0;
     let switch = el()
@@ -75,13 +64,7 @@ fn control(s: &State, cell: &Cell, m: &Metrics) -> El {
         .radius(m.switch_h / 2.0)
         .fill(c(if cell.on { tint } else { SWITCH_OFF }))
         .motion(snap)
-        .child(
-            el().size(m.knob, m.knob)
-                .absolute(if cell.on { m.switch_w - inset - m.knob } else { inset }, inset)
-                .radius(m.knob / 2.0)
-                .fill(c(KNOB))
-                .motion(snap),
-        );
+        .child(el().size(m.knob, m.knob).absolute(if cell.on { m.switch_w - inset - m.knob } else { inset }, inset).radius(m.knob / 2.0).fill(c(KNOB)).motion(snap));
     let track = el()
         .grow(1.0)
         .h(m.track_h)
@@ -106,11 +89,7 @@ fn control(s: &State, cell: &Cell, m: &Metrics) -> El {
                 .h(lh(m.name))
                 .gap(m.gap)
                 .center_y()
-                .child(el().size(m.dot, m.dot).radius(m.dot / 2.0).fill(c(tint)).shadow(
-                    0.0,
-                    2.0 * m.dot,
-                    c(tint.alpha(0.8)),
-                ))
+                .child(el().size(m.dot, m.dot).radius(m.dot / 2.0).fill(c(tint)).shadow(0.0, 2.0 * m.dot, c(tint.alpha(0.8))))
                 .child(text(cell.name()).font(font(m.name, 520.0)).color(c(color::TEXT_2)))
                 .child(spacer())
                 .child(text(cell.status).font(font(m.small, 600.0)).color(c(tint))),
@@ -133,14 +112,8 @@ fn hud(r: &Readout) -> El {
     for &ms in &r.graph {
         graph = graph.child(el().w(bw).h((ms / GRAPH_MAX).min(1.0) * GRAPH_H).fill(c(grade_color(ms))));
     }
-    let line =
-        |ms: f32, col: Lch| el().size(GRAPH_W, 1.0).absolute(0.0, GRAPH_H - ms / GRAPH_MAX * GRAPH_H).fill(c(col));
-    let label = |ms: f32, s: &str| {
-        text(s.to_owned())
-            .font(nums(10.0, 560.0))
-            .color(c(color::TEXT_2))
-            .absolute(GRAPH_W + 6.0, GRAPH_H - ms / GRAPH_MAX * GRAPH_H - 7.0)
-    };
+    let line = |ms: f32, col: Lch| el().size(GRAPH_W, 1.0).absolute(0.0, GRAPH_H - ms / GRAPH_MAX * GRAPH_H).fill(c(col));
+    let label = |ms: f32, s: &str| text(s.to_owned()).font(nums(10.0, 560.0)).color(c(color::TEXT_2)).absolute(GRAPH_W + 6.0, GRAPH_H - ms / GRAPH_MAX * GRAPH_H - 7.0);
     let graph = el()
         .size(GRAPH_W + 40.0, GRAPH_H)
         .child(el().size(GRAPH_W, GRAPH_H).absolute(0.0, 0.0).radius(4.0).fill(c(color::WELL)))

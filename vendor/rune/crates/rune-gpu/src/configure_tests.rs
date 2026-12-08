@@ -50,10 +50,7 @@ fn a_surface_waits_for_a_submission_under_way() {
         });
         entered.recv().unwrap();
         scope.spawn(move || gate.configuring(|| configured.send(()).unwrap()));
-        assert!(
-            done.recv_timeout(std::time::Duration::from_millis(50)).is_err(),
-            "the configure ran beside a submission"
-        );
+        assert!(done.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "the configure ran beside a submission");
         finish.send(()).unwrap();
         done.recv().unwrap();
     });

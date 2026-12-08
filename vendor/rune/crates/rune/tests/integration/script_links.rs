@@ -9,40 +9,26 @@ fn at(part: &str) -> std::ops::Range<usize> {
     i..i + part.len()
 }
 
+#[allow(clippy::ptr_arg, reason = "the view's state type is the signature's, by reference")]
 fn view(opened: &Vec<String>, _: &mut Cx<Vec<String>>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(10.0)
-        .gap(10.0)
-        .child(
-            rich(TEXT, Vec::new())
-                .key("message")
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .w(120.0)
-                .link(Link::new(at("docs"), "https://docs.dev/a"))
-                .link(Link::new(at("a very long link"), "long"))
-                .on_link(|s: &mut Vec<String>, id, _| s.push(id.to_owned())),
-        )
+    col().w_full().h_full().padding(10.0).gap(10.0)
+        .child(rich(TEXT, Vec::new()).key("message").font(TextStyle::new(14.0, 400.0).lh(20.0)).w(120.0)
+            .link(Link::new(at("docs"), "https://docs.dev/a"))
+            .link(Link::new(at("a very long link"), "long"))
+            .on_link(|s: &mut Vec<String>, id, _| s.push(id.to_owned())))
         .child(text(format!("opened {}", opened.join(","))).key("opened"))
 }
 
 #[test]
 fn script_taps_links_by_id() {
-    if !rune::render::Gpu::test_adapter_available() {
-        return;
-    }
+    if !rune::render::Gpu::test_adapter_available() { return; }
     let dir = std::env::temp_dir().join(format!("rune-script-links-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (script, tree) = (dir.join("script.json"), dir.join("tree.json"));
-    std::fs::write(
-        &script,
-        r#"[
+    std::fs::write(&script, r#"[
         {"t": 0.1, "type": "tap", "key": "https://docs.dev/a"},
         {"t": 0.3, "type": "tap", "key": "long"}
-    ]"#,
-    )
-    .unwrap();
+    ]"#).unwrap();
     App::new(AppSpec::new("links", (300.0, 200.0), Vec::new, view))
         .args(["--script", script.to_str().unwrap(), "--tree", tree.to_str().unwrap()].map(String::from))
         .try_run()

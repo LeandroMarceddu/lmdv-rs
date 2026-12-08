@@ -4,7 +4,7 @@ members = ["crates/lmdv", "crates/lmdv-core", "crates/lmdv-io", "crates/lmdv-app
 exclude = ["vendor/rune"]
 
 [workspace.package]
-version = "0.12.1"
+version = "0.13.0"
 edition = "2024"
 license = "MIT"
 homepage = "https://leandromarceddu.github.io/lmdv-rs/"
@@ -17,6 +17,8 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     "dbus",
     "svg",
     "wayland-csd-title",
+    # Rune f22ab04 gates X11 behind a feature that is off with default-features = false.
+    "x11",
     "native-file-dialog",
     # Release builds keep `--snap`/`--tree`/`--script`; debug builds have it regardless.
     "tooling",

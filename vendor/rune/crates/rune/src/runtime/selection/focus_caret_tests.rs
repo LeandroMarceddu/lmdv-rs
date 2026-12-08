@@ -1,6 +1,6 @@
 use crate::{
-    Cx, Direction, El, Env, GrowthSpec, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, col, el,
-    text_input,
+    Cx, Direction, El, Env, GrowthSpec, Ime, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit,
+    TextStyle, col, el, text_input,
 };
 
 fn lines_text(count: usize) -> String {
@@ -28,9 +28,17 @@ fn focus_view(s: &FocusState, cx: &mut Cx<FocusState>) -> El {
     if s.reduced_motion {
         cx.reduced_motion(true);
     }
-    let mut vp = col().key("viewport").w_full().h(160.0).scroll(ScrollSpec::default()).scroll_margin(s.margin);
-    let mut field =
-        text_input(&s.edit, style()).key("field").label("Notes").w_full().on_edit(|s: &mut FocusState| &mut s.edit);
+    let mut vp = col()
+        .key("viewport")
+        .w_full()
+        .h(160.0)
+        .scroll(ScrollSpec::default())
+        .scroll_margin(s.margin);
+    let mut field = text_input(&s.edit, style())
+        .key("field")
+        .label("Notes")
+        .w_full()
+        .on_edit(|s: &mut FocusState| &mut s.edit);
     if s.reveal {
         field = field.reveal_caret_on_focus(true);
     }
@@ -38,7 +46,11 @@ fn focus_view(s: &FocusState, cx: &mut Cx<FocusState>) -> El {
     if s.extra_below > 0.0 {
         vp = vp.child(el().w_full().h(s.extra_below));
     }
-    col().w_full().h_full().child(el().key("before").label("Before").size(120.0, 24.0).focusable(true)).child(vp)
+    col()
+        .w_full()
+        .h_full()
+        .child(el().key("before").label("Before").size(120.0, 24.0).focusable(true))
+        .child(vp)
 }
 
 fn scroll_y<S: 'static>(rt: &Runtime<S>, key: &str) -> f64 {
@@ -54,8 +66,12 @@ fn scroll_x<S: 'static>(rt: &Runtime<S>, key: &str) -> f64 {
 fn caret_and_viewport<S: 'static>(rt: &Runtime<S>, vp_key: &str, field_key: &str) -> ([f32; 4], [f32; 4]) {
     let els = rt.elements();
     let vp = els.iter().find(|e| e.key.as_deref() == Some(vp_key)).expect(vp_key).rect;
-    let caret =
-        els.iter().find(|e| e.key.as_deref() == Some(field_key)).expect(field_key).caret.expect("focused caret");
+    let caret = els
+        .iter()
+        .find(|e| e.key.as_deref() == Some(field_key))
+        .expect(field_key)
+        .caret
+        .expect("focused caret");
     (vp, caret)
 }
 
@@ -103,13 +119,7 @@ fn default_off_focus_gain_leaves_scroll_unchanged() {
 
     // Tab, Tx::focus, edit.focused = true, and AccessKit Focus all leave scroll at 0 by default.
     let mut rt = Runtime::new(
-        FocusState {
-            edit: TextEdit::new(lines_text(40)),
-            reveal: false,
-            margin: 0.0,
-            reduced_motion: false,
-            extra_below: 0.0,
-        },
+        FocusState { edit: TextEdit::new(lines_text(40)), reveal: false, margin: 0.0, reduced_motion: false, extra_below: 0.0 },
         focus_view,
         (300.0, 240.0),
         Env::new(true, 2.0),
@@ -146,13 +156,7 @@ fn default_off_focus_gain_leaves_scroll_unchanged() {
 #[test]
 fn tab_tx_focus_model_focus_and_a11y_reveal_offscreen_caret() {
     let mut rt = Runtime::new(
-        FocusState {
-            edit: TextEdit::new(lines_text(40)),
-            reveal: true,
-            margin: 16.0,
-            reduced_motion: false,
-            extra_below: 0.0,
-        },
+        FocusState { edit: TextEdit::new(lines_text(40)), reveal: true, margin: 16.0, reduced_motion: false, extra_below: 0.0 },
         focus_view,
         (300.0, 240.0),
         Env::new(true, 2.0),
@@ -172,7 +176,11 @@ fn tab_tx_focus_model_focus_and_a11y_reveal_offscreen_caret() {
 
     // Accessibility tree reflects focused MultilineTextInput.
     let tree = rt.accessibility_tree();
-    let (field_id, field_node) = tree.nodes.iter().find(|(_, n)| n.author_id() == Some("field")).expect("a11y field");
+    let (field_id, field_node) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| n.author_id() == Some("field"))
+        .expect("a11y field");
     assert_eq!(field_node.role(), accesskit::Role::MultilineTextInput);
     assert_eq!(tree.focus, *field_id);
 
@@ -304,14 +312,20 @@ fn edges_empty_huge_rtl_nested_reduced_motion_inert_and_virtual() {
         |e: &TextEdit, cx: &mut Cx<TextEdit>| {
             cx.reduced_motion(true);
             col().w_full().h_full().child(
-                col().key("vp").w_full().h(120.0).scroll(ScrollSpec::default()).child(el().w_full().h(300.0)).child(
-                    text_input(e, style())
-                        .key("empty")
-                        .label("Empty field")
-                        .w_full()
-                        .reveal_caret_on_focus(true)
-                        .on_edit(|s: &mut TextEdit| s),
-                ),
+                col()
+                    .key("vp")
+                    .w_full()
+                    .h(120.0)
+                    .scroll(ScrollSpec::default())
+                    .child(el().w_full().h(300.0))
+                    .child(
+                        text_input(e, style())
+                            .key("empty")
+                            .label("Empty field")
+                            .w_full()
+                            .reveal_caret_on_focus(true)
+                            .on_edit(|s: &mut TextEdit| s),
+                    ),
             )
         },
         (240.0, 160.0),
@@ -329,13 +343,7 @@ fn edges_empty_huge_rtl_nested_reduced_motion_inert_and_virtual() {
 
     // 2. Huge 200-line field with caret at the end.
     let mut rt_huge = Runtime::new(
-        FocusState {
-            edit: TextEdit::new(lines_text(200)),
-            reveal: true,
-            margin: 0.0,
-            reduced_motion: true,
-            extra_below: 0.0,
-        },
+        FocusState { edit: TextEdit::new(lines_text(200)), reveal: true, margin: 0.0, reduced_motion: true, extra_below: 0.0 },
         focus_view,
         (300.0, 240.0),
         Env::new(true, 1.0),
@@ -361,15 +369,20 @@ fn edges_empty_huge_rtl_nested_reduced_motion_inert_and_virtual() {
         rtl_edit,
         |e: &TextEdit, _: &mut Cx<TextEdit>| {
             col().w_full().h_full().dir(Direction::Rtl).child(
-                col().key("vp").size(160.0, 80.0).dir(Direction::Rtl).scroll_xy().child(
-                    text_input(e, style())
-                        .key("rtl")
-                        .label("RTL field")
-                        .dir(Direction::Rtl)
-                        .nowrap()
-                        .reveal_caret_on_focus(true)
-                        .on_edit(|s: &mut TextEdit| s),
-                ),
+                col()
+                    .key("vp")
+                    .size(160.0, 80.0)
+                    .dir(Direction::Rtl)
+                    .scroll_xy()
+                    .child(
+                        text_input(e, style())
+                            .key("rtl")
+                            .label("RTL field")
+                            .dir(Direction::Rtl)
+                            .nowrap()
+                            .reveal_caret_on_focus(true)
+                            .on_edit(|s: &mut TextEdit| s),
+                    ),
             )
         },
         (200.0, 120.0),
@@ -397,14 +410,19 @@ fn edges_empty_huge_rtl_nested_reduced_motion_inert_and_virtual() {
                 .scroll(ScrollSpec::default())
                 .child(el().key("spacer").w_full().h(320.0))
                 .child(
-                    col().key("inner").w_full().h(100.0).scroll(ScrollSpec::default()).child(
-                        text_input(e, style())
-                            .key("nested")
-                            .label("Nested field")
-                            .w_full()
-                            .reveal_caret_on_focus(true)
-                            .on_edit(|s: &mut TextEdit| s),
-                    ),
+                    col()
+                        .key("inner")
+                        .w_full()
+                        .h(100.0)
+                        .scroll(ScrollSpec::default())
+                        .child(
+                            text_input(e, style())
+                                .key("nested")
+                                .label("Nested field")
+                                .w_full()
+                                .reveal_caret_on_focus(true)
+                                .on_edit(|s: &mut TextEdit| s),
+                        ),
                 )
         },
         (280.0, 180.0),
@@ -455,16 +473,19 @@ fn edges_empty_huge_rtl_nested_reduced_motion_inert_and_virtual() {
         blocks,
         |s: &Vec<TextEdit>, _: &mut Cx<Vec<TextEdit>>| {
             col().key("vp").size(280.0, 160.0).scroll(ScrollSpec::default()).child(
-                col().key("rows").w_full().growth(GrowthSpec::default()).virtualize(60.0).children(
-                    s.iter().enumerate().map(|(i, e)| {
+                col()
+                    .key("rows")
+                    .w_full()
+                    .growth(GrowthSpec::default())
+                    .virtualize(60.0)
+                    .children(s.iter().enumerate().map(|(i, e)| {
                         text_input(e, style())
                             .key(format!("r{i}"))
                             .label(format!("Row {i}"))
                             .w_full()
                             .reveal_caret_on_focus(true)
                             .on_edit(move |s: &mut Vec<TextEdit>| &mut s[i])
-                    }),
-                ),
+                    })),
             )
         },
         (280.0, 160.0),
@@ -487,22 +508,14 @@ fn focused_input_survives_viewport_resize_that_squeezes_height_to_zero() {
     let mut rt = Runtime::new(
         TextEdit::new("abc").secure(),
         |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col()
-                .w_full()
-                .h_full()
+            col().w_full().h_full()
                 .child(el().w_full().h(56.0))
                 .child(
-                    col().w_full().grow(1.0).min_h(0.0).padding(16.0).child(el().w_full().h(180.0)).child(
-                        text_input(e, style())
-                            .key("secret")
-                            .label("Secret")
-                            .single_line()
-                            .w_full()
-                            .h(48.0)
-                            .shrink()
-                            .min_h(0.0)
-                            .on_edit(|s: &mut TextEdit| s),
-                    ),
+                    col().w_full().grow(1.0).min_h(0.0).padding(16.0)
+                        .child(el().w_full().h(180.0))
+                        .child(text_input(e, style()).key("secret").label("Secret")
+                            .single_line().w_full().h(48.0).shrink().min_h(0.0)
+                            .on_edit(|s: &mut TextEdit| s)),
                 )
                 .child(el().w_full().h(200.0))
         },
@@ -533,10 +546,7 @@ fn focused_input_survives_viewport_resize_that_squeezes_height_to_zero() {
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(rt.state.focused && rt.has_focus(), "invalidation at squeezed height must not drop focus");
-    assert!(
-        !rt.web_context(&mut mirror) && !mirror.key.is_empty(),
-        "web editing key must remain active across invalidation"
-    );
+    assert!(!rt.web_context(&mut mirror) && !mirror.key.is_empty(), "web editing key must remain active across invalidation");
 
     // Restoring full height leaves the field focused and editable.
     rt.set_viewport((390.0, 699.0), 1.0);
@@ -549,15 +559,10 @@ fn follow_caret_scrolls_focused_field_into_visual_viewport_above_keyboard() {
     let mut rt = Runtime::new(
         TextEdit::new("hello"),
         |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col()
-                .key("vp")
-                .w_full()
-                .h_full()
-                .scroll(ScrollSpec::default())
+            col().key("vp").w_full().h_full().scroll(ScrollSpec::default())
                 .child(el().w_full().h(500.0))
-                .child(
-                    text_input(e, style()).key("lower").label("Lower").w_full().h(48.0).on_edit(|s: &mut TextEdit| s),
-                )
+                .child(text_input(e, style()).key("lower").label("Lower").w_full().h(48.0)
+                    .on_edit(|s: &mut TextEdit| s))
                 .child(el().w_full().h(400.0))
         },
         (390.0, 699.0),
@@ -577,10 +582,7 @@ fn follow_caret_scrolls_focused_field_into_visual_viewport_above_keyboard() {
     rt.frame(1.0 / 60.0);
     let (_, caret) = caret_and_viewport(&rt, "vp", "lower");
     assert!(scroll_y(&rt, "vp") > 100.0, "scroll container moved down to reveal lower field: {}", scroll_y(&rt, "vp"));
-    assert!(
-        caret[1] >= 0.0 && caret[1] + caret[3] <= 362.5,
-        "caret {caret:?} must sit inside visual viewport [0, 362]"
-    );
+    assert!(caret[1] >= 0.0 && caret[1] + caret[3] <= 362.5, "caret {caret:?} must sit inside visual viewport [0, 362]");
 
     // Clearing the visual viewport band keeps focus and normal layout behavior.
     rt.core_mut().set_visual_viewport_y(None);
@@ -593,15 +595,10 @@ fn set_keyboard_inset_reveals_focused_field_above_keyboard_without_viewport_resi
     let mut rt = Runtime::new(
         TextEdit::new("hello"),
         |e: &TextEdit, _: &mut Cx<TextEdit>| {
-            col()
-                .key("vp")
-                .w_full()
-                .h_full()
-                .scroll(ScrollSpec::default())
+            col().key("vp").w_full().h_full().scroll(ScrollSpec::default())
                 .child(el().w_full().h(500.0))
-                .child(
-                    text_input(e, style()).key("lower").label("Lower").w_full().h(48.0).on_edit(|s: &mut TextEdit| s),
-                )
+                .child(text_input(e, style()).key("lower").label("Lower").w_full().h(48.0)
+                    .on_edit(|s: &mut TextEdit| s))
                 .child(el().w_full().h(400.0))
         },
         (390.0, 699.0),

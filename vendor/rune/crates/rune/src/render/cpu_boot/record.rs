@@ -23,12 +23,8 @@ pub struct Recording {
 pub fn encode(scene: &Scene<'_>) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
-    for v in [scene.size.0, scene.size.1] {
-        out.extend_from_slice(&v.to_le_bytes());
-    }
-    for c in scene.clear {
-        out.extend_from_slice(&c.to_le_bytes());
-    }
+    for v in [scene.size.0, scene.size.1] { out.extend_from_slice(&v.to_le_bytes()); }
+    for c in scene.clear { out.extend_from_slice(&c.to_le_bytes()); }
     out.extend_from_slice(&u32::from(scene.lcd).to_le_bytes());
     out.extend_from_slice(&(scene.instances.len() as u32).to_le_bytes());
     out.extend_from_slice(bytemuck::cast_slice(scene.instances));
@@ -37,16 +33,12 @@ pub fn encode(scene: &Scene<'_>) -> Vec<u8> {
     for page in &scene.glyph_pages {
         let n = page.len().min(side);
         out.extend_from_slice(&page[..n]);
-        if n < side {
-            out.resize(out.len() + (side - n), 0);
-        }
+        if n < side { out.resize(out.len() + (side - n), 0); }
     }
     out.extend_from_slice(&(scene.images.len() as u32).to_le_bytes());
     for image in &scene.images {
         let height = image.data.len() as u32 / (image.width * 4).max(1);
-        for v in [image.width, height] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
+        for v in [image.width, height] { out.extend_from_slice(&v.to_le_bytes()); }
         out.extend_from_slice(&image.data);
     }
     out
@@ -55,12 +47,9 @@ pub fn encode(scene: &Scene<'_>) -> Vec<u8> {
 impl Recording {
     pub fn decode(bytes: &[u8]) -> Option<Recording> {
         let mut r = Reader { bytes, at: 0 };
-        if r.take(4)? != MAGIC {
-            return None;
-        }
+        if r.take(4)? != MAGIC { return None; }
         let size = (r.u32()?, r.u32()?);
-        let clear =
-            [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
+        let clear = [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
         let lcd = r.u32()? & 1 != 0;
         let count = r.u32()? as usize;
         let instances = bytemuck::pod_collect_to_vec(r.take(count * std::mem::size_of::<Instance>())?);
@@ -82,11 +71,7 @@ impl Recording {
             instances: &self.instances,
             glyph_pages: self.glyph_pages.iter().map(Vec::as_slice).collect(),
             outlines: None,
-            images: self
-                .images
-                .iter()
-                .map(|(width, data)| Image { width: *width, data: std::borrow::Cow::Borrowed(data), dirty: None })
-                .collect(),
+            images: self.images.iter().map(|(width, data)| Image { width: *width, data: std::borrow::Cow::Borrowed(data), dirty: None }).collect(),
             size: self.size,
             clear: self.clear,
             lcd: self.lcd,
@@ -95,19 +80,14 @@ impl Recording {
             compositor: false,
             smoothing: None,
             atlas_resets: 0,
-            half: super::HalfRounding::default(),
             fade_stops: [0.0; 2],
             degraded: false,
         }
     }
 
-    pub fn instances(&self) -> &[Instance] {
-        &self.instances
-    }
+    pub fn instances(&self) -> &[Instance] { &self.instances }
 
-    pub fn size(&self) -> (u32, u32) {
-        self.size
-    }
+    pub fn size(&self) -> (u32, u32) { self.size }
 }
 
 struct Reader<'b> {

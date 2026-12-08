@@ -56,18 +56,14 @@ fn run_layout(root: &NodeSpec, room: (f32, f32)) -> (LayoutStore, Vec<(u64, Slot
     store.end_commit(&mut root_slot, |me, s| slots[me as usize].1 = s);
     let avail = Size { width: AvailableSpace::Definite(room.0), height: AvailableSpace::Definite(room.1) };
     let mut measure_calls = 0usize;
-    store.compute_layout(
-        root_slot,
-        avail,
-        |inputs: LayoutInput, ctx: Option<usize>, style: &CompactStyle| -> LayoutOutput {
-            compute_leaf_layout(inputs, style, |known, _| {
-                if ctx.is_some() {
-                    measure_calls += 1;
-                }
-                Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }
-            })
-        },
-    );
+    store.compute_layout(root_slot, avail, |inputs: LayoutInput, ctx: Option<usize>, style: &CompactStyle| -> LayoutOutput {
+        compute_leaf_layout(inputs, style, |known, _| {
+            if ctx.is_some() {
+                measure_calls += 1;
+            }
+            Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }
+        })
+    });
     (store, slots, measure_calls)
 }
 
@@ -85,18 +81,12 @@ fn flex_column_and_row_aspect_ratio_clamping_matches_chromium() {
     // Column: w=100%, max_w=64, aspect_ratio=1.0 -> wrap 400x64, child 64x64.
     let col_tree = NodeSpec {
         key: 1,
-        style: Style {
-            size: Size { width: length(500.0), height: length(600.0) },
-            ..rune_style(FlexDirection::Column)
-        },
+        style: Style { size: Size { width: length(500.0), height: length(600.0) }, ..rune_style(FlexDirection::Column) },
         measured: false,
         children: vec![
             NodeSpec {
                 key: 2,
-                style: Style {
-                    size: Size { width: length(400.0), height: auto() },
-                    ..rune_style(FlexDirection::Column)
-                },
+                style: Style { size: Size { width: length(400.0), height: auto() }, ..rune_style(FlexDirection::Column) },
                 measured: false,
                 children: vec![NodeSpec {
                     key: 3,
@@ -112,10 +102,7 @@ fn flex_column_and_row_aspect_ratio_clamping_matches_chromium() {
             },
             NodeSpec {
                 key: 4,
-                style: Style {
-                    size: Size { width: length(40.0), height: length(20.0) },
-                    ..rune_style(FlexDirection::Row)
-                },
+                style: Style { size: Size { width: length(40.0), height: length(20.0) }, ..rune_style(FlexDirection::Row) },
                 measured: false,
                 children: vec![],
             },
@@ -335,10 +322,7 @@ fn no_extra_layout_passes_or_measure_calls_without_aspect_ratio() {
     }
     let tree = NodeSpec {
         key: 1,
-        style: Style {
-            size: Size { width: length(400.0), height: length(600.0) },
-            ..rune_style(FlexDirection::Column)
-        },
+        style: Style { size: Size { width: length(400.0), height: length(600.0) }, ..rune_style(FlexDirection::Column) },
         measured: false,
         children: rows,
     };
@@ -377,17 +361,12 @@ fn no_extra_layout_passes_or_measure_calls_without_aspect_ratio() {
     base.end_commit(&mut base_root, |_, _| {});
     let mut base_measures = 0usize;
     base.compute_layout(base_root, avail, |inputs, ctx, style| {
-        taffy::compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.0,
-            |known, _| {
-                if ctx.is_some() {
-                    base_measures += 1;
-                }
-                Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }
-            },
-        )
+        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| {
+            if ctx.is_some() {
+                base_measures += 1;
+            }
+            Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }
+        })
     });
 
     assert_eq!(compact_measures, base_measures, "non-aspect-ratio tree must add 0 measure calls");

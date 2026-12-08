@@ -11,33 +11,12 @@ fn buttons(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
     col()
         .gap(8.0)
-        .child(
-            Button::new("Save")
-                .help("Write the file to disk")
-                .shortcut("F5")
-                .on_press(|s: &mut App| s.presses += 1)
-                .build(&k)
-                .key("save"),
-        )
-        .child(
-            Button::new("Add")
-                .icon(k.glyph.copy)
-                .variant(ButtonVariant::Ghost)
-                .expanded(s.open)
-                .on_press(|s: &mut App| s.open = !s.open)
-                .build(&k)
-                .key("menu"),
-        )
+        .child(Button::new("Save").help("Write the file to disk").shortcut("F5").on_press(|s: &mut App| s.presses += 1).build(&k).key("save"))
+        .child(Button::new("Add").icon(k.glyph.copy).variant(ButtonVariant::Ghost).expanded(s.open)
+            .on_press(|s: &mut App| s.open = !s.open).build(&k).key("menu"))
         .child(Button::new("Unavailable").disabled(true).on_press(|s: &mut App| s.presses += 100).build(&k).key("off"))
         .child(Button::new("Saving").variant(ButtonVariant::Loading).build(&k).key("busy"))
-        .child(
-            IconButton::new(k.glyph.close)
-                .label("Close")
-                .help("Close the panel")
-                .on_press(|s: &mut App| s.presses += 10)
-                .build(&k)
-                .key("close"),
-        )
+        .child(IconButton::new(k.glyph.close).label("Close").help("Close the panel").on_press(|s: &mut App| s.presses += 10).build(&k).key("close"))
         .child(IconButton::new(k.glyph.copy).help("Copy").build(&k).key("copy"))
         .child(IconButton::new(k.glyph.copy).label("Copy link").disabled(true).build(&k).key("copy-off"))
 }
@@ -76,6 +55,34 @@ fn buttons_read_their_label_tooltip_shortcut_and_state() {
     assert_eq!(rt.state.presses, 12, "assistive click, pointer and Space reach the same handlers");
 }
 
+fn toggle_buttons(s: &App, _: &mut Cx<App>) -> El {
+    let k = kit();
+    col()
+        .gap(8.0)
+        .child(Button::new("Read").variant(ButtonVariant::GhostMuted).pressed(s.on).on_press(|s: &mut App| s.on = !s.on).build(&k).key("read"))
+        .child(IconButton::new(k.glyph.copy).label("Highlight").variant(IconButtonVariant::GhostMuted).pressed(s.on).build(&k).key("highlight"))
+        .child(Button::new("More").variant(ButtonVariant::GhostMuted).expanded(s.open).build(&k).key("more"))
+}
+
+#[test]
+fn toggle_buttons_read_pressed_never_expanded() {
+    let mut rt = mount(App::default(), toggle_buttons);
+    let tree = rt.accessibility_json();
+    for key in ["read", "highlight"] {
+        let b = node(&tree, key);
+        assert_eq!(b["role"], "button", "{b}");
+        assert!(has(b, "unchecked") && !has(b, "checked"), "off reads not pressed: {b}");
+        assert!(!has(b, "expanded") && !has(b, "collapsed") && !can(b, "expand"), "a toggle isn't a disclosure: {b}");
+    }
+    assert!(has(node(&tree, "more"), "collapsed"), "a menu's trigger still reads its menu");
+    assert!(act(&mut rt, "read", Action::Click));
+    let tree = rt.accessibility_json();
+    for key in ["read", "highlight"] {
+        let b = node(&tree, key);
+        assert!(has(b, "checked") && !has(b, "expanded"), "on reads pressed: {b}");
+    }
+}
+
 #[test]
 fn button_with_show_shortcut_keeps_accessibility_tree_clean() {
     fn view(_: &App, _: &mut Cx<App>) -> El {
@@ -91,7 +98,13 @@ fn button_with_show_shortcut_keeps_accessibility_tree_clean() {
                     .build(&k)
                     .key("save-inline"),
             )
-            .child(Button::new("Commit").shortcut("cmd+s").show_shortcut().build(&k).key("commit-inline"))
+            .child(
+                Button::new("Commit")
+                    .shortcut("cmd+s")
+                    .show_shortcut()
+                    .build(&k)
+                    .key("commit-inline"),
+            )
             .child(
                 Button::new("Unavailable")
                     .shortcut("F5")
@@ -133,28 +146,70 @@ fn button_with_show_shortcut_keeps_accessibility_tree_clean() {
     assert_eq!(rt.state.presses, 3);
 }
 
+#[test]
+fn standalone_link_reads_its_role_label_help_and_activates_by_assistive_click_enter_and_space() {
+    fn view(_: &App, _: &mut Cx<App>) -> El {
+        let k = kit();
+        col()
+            .gap(8.0)
+            .child(
+                Link::new("See all")
+                    .trailing_icon(&glyphs::ARROW_RIGHT)
+                    .help("Show every item")
+                    .on_press(|s: &mut App| s.presses += 1)
+                    .build(&k)
+                    .key("see-all"),
+            )
+            .child(
+                Link::new("Docs")
+                    .href("https://example.com/docs")
+                    .build(&k)
+                    .key("docs"),
+            )
+            .child(
+                Link::new("Unavailable")
+                    .disabled(true)
+                    .on_press(|s: &mut App| s.presses += 100)
+                    .build(&k)
+                    .key("link-off"),
+            )
+    }
+
+    let mut rt = mount(App::default(), view);
+    let tree = rt.accessibility_json();
+
+    let see_all = node(&tree, "see-all");
+    assert_eq!(said(see_all), ("link", "See all"));
+    assert_eq!(see_all["description"], "Show every item");
+    assert!(can(see_all, "click") && can(see_all, "focus"));
+    assert!(see_all["children"].is_null(), "link text and icon stay out of children: {see_all}");
+
+    let docs = node(&tree, "docs");
+    assert_eq!(said(docs), ("link", "Docs"));
+    assert!(can(docs, "click") && can(docs, "focus"));
+
+    let off = node(&tree, "link-off");
+    assert_eq!(said(off), ("link", "Unavailable"));
+    assert!(has(off, "disabled") && actions(off).is_empty());
+    assert!(with_role(&tree, "image").is_empty(), "link icons are decoration");
+
+    assert!(act(&mut rt, "see-all", Action::Click));
+    assert!(act(&mut rt, "see-all", Action::Focus));
+    assert_eq!(focused(&rt.accessibility_json()).as_deref(), Some("see-all"));
+    press_key(&mut rt, Key::Enter);
+    press_key(&mut rt, Key::Text(" ".into()));
+    assert!(!act(&mut rt, "link-off", Action::Click), "disabled link rejects click");
+    assert_eq!(rt.state.presses, 3);
+}
+
 fn toggles(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
     col()
         .gap(8.0)
-        .child(
-            Checkbox::new(s.on)
-                .label("Sync")
-                .description("Keep files in step")
-                .on_toggle(|s: &mut App| s.on = !s.on)
-                .build(&k)
-                .key("sync"),
-        )
+        .child(Checkbox::new(s.on).label("Sync").description("Keep files in step").on_toggle(|s: &mut App| s.on = !s.on).build(&k).key("sync"))
         .child(Checkbox::new(false).label("Some").indeterminate(true).build(&k).key("some"))
         .child(Checkbox::new(true).label("Locked").disabled(true).build(&k).key("locked"))
-        .child(
-            Switch::new(s.on)
-                .label("Wi-Fi")
-                .description("Join known networks")
-                .on_toggle(|s: &mut App| s.on = !s.on)
-                .build(&k)
-                .key("wifi"),
-        )
+        .child(Switch::new(s.on).label("Wi-Fi").description("Join known networks").on_toggle(|s: &mut App| s.on = !s.on).build(&k).key("wifi"))
         .child(Switch::new(true).label("Airplane").hide_label().disabled(true).build(&k).key("airplane"))
 }
 
@@ -284,10 +339,7 @@ fn status_and_progress_read_their_text_and_fraction() {
     assert!(count["children"].is_null(), "a rolling label reads whole, not a glyph at a time");
     golden("status", &tree);
 
-    rt.update(|s, _| {
-        s.presses = 12;
-        s.level = 1.0;
-    });
+    rt.update(|s, _| { s.presses = 12; s.level = 1.0; });
     settle(&mut rt);
     let tree = rt.accessibility_json();
     assert_eq!(node(&tree, "count")["name"], "12 files");
@@ -307,7 +359,13 @@ fn sliders(s: &App, _: &mut Cx<App>) -> El {
                 .on_change(|s: &mut App, v, _| s.level = v / 100.0)
                 .build(&k),
         )
-        .child(Slider::new("speed", s.level).label("Speed").hide_label().disabled(true).build(&k))
+        .child(
+            Slider::new("speed", s.level)
+                .label("Speed")
+                .hide_label()
+                .disabled(true)
+                .build(&k),
+        )
 }
 
 #[test]
@@ -343,29 +401,79 @@ fn sliders_read_range_value_and_step_by_any_input() {
     assert!(!act(&mut rt, "speed", Action::Increment), "disabled slider takes no assistive action");
 }
 
+#[test]
+fn range_sliders_read_group_and_per_handle_bounds() {
+    use rune::accesskit::ActionData;
+    struct Clip {
+        low: f32,
+        high: f32,
+    }
+    fn view(s: &Clip, _: &mut Cx<Clip>) -> El {
+        let k = kit();
+        col()
+            .gap(12.0)
+            .child(
+                RangeSlider::new("clip", s.low, s.high)
+                    .range(0.0..=100.0)
+                    .step(1.0)
+                    .min_gap(2.0)
+                    .label("Clip")
+                    .low_label("Low clip")
+                    .high_label("High clip")
+                    .low_value_text(format!("{:.0}%", s.low))
+                    .high_value_text(format!("{:.0}%", s.high))
+                    .on_change(|s: &mut Clip, h, v, _| match h {
+                        RangeHandle::Low => s.low = v,
+                        RangeHandle::High => s.high = v,
+                    })
+                    .build(&k),
+            )
+            .child(RangeSlider::new("locked", 10.0, 90.0).label("Locked").hide_label().disabled(true).build(&k))
+    }
+
+    let mut rt = rune::Runtime::new(Clip { low: 10.0, high: 90.0 }, view, (720.0, 240.0), rune::Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
+
+    let tree = rt.accessibility_json();
+    let clip = node(&tree, "clip");
+    assert_eq!(said(clip), ("group", "Clip"));
+    let lo = node(clip, "clip-low");
+    assert_eq!((said(lo), lo["value"].as_str()), (("slider", "Low clip"), Some("10%")));
+    assert_eq!(lo["range"], serde_json::json!([10.0, 0.0, 88.0, 1.0]));
+    assert!(can(lo, "focus") && can(lo, "increment") && can(lo, "decrement") && can(lo, "set-value"));
+    assert!(lo["children"].is_null());
+
+    let hi = node(clip, "clip-high");
+    assert_eq!((said(hi), hi["value"].as_str()), (("slider", "High clip"), Some("90%")));
+    assert_eq!(hi["range"], serde_json::json!([90.0, 12.0, 100.0, 1.0]));
+    assert!(can(hi, "focus") && can(hi, "increment") && can(hi, "decrement") && can(hi, "set-value"));
+    assert!(hi["children"].is_null());
+
+    let locked = node(&tree, "locked");
+    assert_eq!(said(locked), ("group", "Locked"));
+    assert!(has(node(locked, "locked-low"), "disabled") && actions(node(locked, "locked-low")).is_empty());
+    assert!(has(node(locked, "locked-high"), "disabled") && actions(node(locked, "locked-high")).is_empty());
+    no_echo(&tree);
+
+    assert!(rt.accessibility_action("clip-low", Action::Increment, None));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.low, 11.0);
+    assert!(rt.accessibility_action("clip-high", Action::SetValue, Some(ActionData::NumericValue(12.0))));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.high, 13.0, "SetValue clamps to low + min_gap");
+    assert!(!rt.accessibility_action("locked-low", Action::Increment, None));
+}
+
 fn fields(s: &App, _: &mut Cx<App>) -> El {
     let k = kit();
     col()
         .gap(8.0)
-        .child(
-            TextInput::new(&s.edit)
-                .placeholder("Search files")
-                .clear_button()
-                .on_edit(|s: &mut App| &mut s.edit)
-                .build(&k)
-                .key("search"),
-        )
-        .child(
-            TextInput::new(&s.edit).label("Email").placeholder("you@example.com").disabled(true).build(&k).key("email"),
-        )
+        .child(TextInput::new(&s.edit).placeholder("Search files").clear_button().on_edit(|s: &mut App| &mut s.edit).build(&k).key("search"))
+        .child(TextInput::new(&s.edit).label("Email").placeholder("you@example.com").disabled(true).build(&k).key("email"))
         .child(TextArea::new(&s.edit).label("Notes").on_edit(|s: &mut App| &mut s.edit).build(&k).key("notes"))
-        .child(
-            TextField::new("Name", &s.edit)
-                .error("Name is taken")
-                .on_edit(|s: &mut App| &mut s.edit)
-                .build(&k)
-                .key("name"),
-        )
+        .child(TextField::new("Name", &s.edit).error("Name is taken").on_edit(|s: &mut App| &mut s.edit).build(&k).key("name"))
         .child(
             Field::new()
                 .label("Token")
@@ -394,10 +502,7 @@ fn fields_name_their_editor_and_describe_their_help_and_errors() {
     assert_eq!((said(name), name["description"].as_str()), (("text-input", "Name"), Some("Name is taken")));
     assert!(has(node(&tree, "error"), "live-assertive"), "an error is announced as it appears");
     let token = node(&tree, "token");
-    assert_eq!(
-        (said(token), token["description"].as_str()),
-        (("group", "Token"), Some("From your account page. Kept in the keychain"))
-    );
+    assert_eq!((said(token), token["description"].as_str()), (("group", "Token"), Some("From your account page. Kept in the keychain")));
     golden("fields", &tree);
 
     assert!(rt.accessibility_action("input", Action::SetValue, Some(rune::accesskit::ActionData::Value("Ada".into()))));
@@ -482,10 +587,17 @@ fn kit_fields_attach_description_to_their_inner_editor_node() {
         ("ta-rtl", "multiline-text-input", "أدخل التفاصيل هنا"),
     ] {
         let outer = node(&tree, outer_key);
-        assert!(outer["description"].is_null(), "{outer_key}: description must not land on outer wrapper: {outer}");
+        assert!(
+            outer["description"].is_null(),
+            "{outer_key}: description must not land on outer wrapper: {outer}"
+        );
         let inner = node(outer, "input");
         assert_eq!(inner["role"], expected_role, "{outer_key}: inner role");
-        assert_eq!(inner["description"].as_str(), Some(expected_desc), "{outer_key}: description on inner editor");
+        assert_eq!(
+            inner["description"].as_str(),
+            Some(expected_desc),
+            "{outer_key}: description on inner editor"
+        );
     }
 }
 
@@ -513,9 +625,21 @@ fn textarea_plain_trailing_and_scroll_bar_accessibility() {
                     .build(&k)
                     .key("composer"),
             )
-            .child(TextArea::new(&s.edit).label("Invalid plain").plain().invalid(true).build(&k).key("invalid-plain"))
             .child(
-                TextArea::new(&s.edit).label("Disabled plain").plain().disabled(true).build(&k).key("disabled-plain"),
+                TextArea::new(&s.edit)
+                    .label("Invalid plain")
+                    .plain()
+                    .invalid(true)
+                    .build(&k)
+                    .key("invalid-plain"),
+            )
+            .child(
+                TextArea::new(&s.edit)
+                    .label("Disabled plain")
+                    .plain()
+                    .disabled(true)
+                    .build(&k)
+                    .key("disabled-plain"),
             )
     }
 
@@ -629,14 +753,16 @@ fn segmented_control_tabs_icons_descriptions_and_controls() {
                     .key("quick"),
             )
             .child(
-                rune::row().dir(Direction::Rtl).child(
-                    SegmentedControl::new(&["الأول", "الثاني"], Some(sel.min(1)))
-                        .label("تبويبات")
-                        .as_tabs()
-                        .on_pick(|s: &mut App, i, _| s.picked = Some(i))
-                        .build(&k)
-                        .key("rtl-tabs"),
-                ),
+                rune::row()
+                    .dir(Direction::Rtl)
+                    .child(
+                        SegmentedControl::new(&["الأول", "الثاني"], Some(sel.min(1)))
+                            .label("تبويبات")
+                            .as_tabs()
+                            .on_pick(|s: &mut App, i, _| s.picked = Some(i))
+                            .build(&k)
+                            .key("rtl-tabs"),
+                    ),
             )
     }
 
@@ -691,8 +817,7 @@ fn segmented_control_tabs_icons_descriptions_and_controls() {
 
     // Web accessibility mirror exposes tablist orientation, tab roles, aria-selected, description, and controls.
     let mirror: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-    let m_list =
-        mirror.iter().find(|v| v["o"] == "tablist" && v["t"] == "Settings sections").expect("mirrored tablist");
+    let m_list = mirror.iter().find(|v| v["o"] == "tablist" && v["t"] == "Settings sections").expect("mirrored tablist");
     assert_eq!(m_list["or"], "horizontal");
     let m_tab0 = mirror.iter().find(|v| v["o"] == "tab" && v["t"] == "General").expect("mirrored tab0");
     assert_eq!(m_tab0["se"], true);
@@ -703,8 +828,7 @@ fn segmented_control_tabs_icons_descriptions_and_controls() {
     assert_eq!(m_tab1["ct"], "settings-panel");
     let m_tab2 = mirror.iter().find(|v| v["o"] == "tab" && v["t"] == "Security").expect("mirrored tab2");
     assert_eq!(m_tab2["dis"], true);
-    let m_icon_only =
-        mirror.iter().find(|v| v["o"] == "radio" && v["t"] == "Search").expect("mirrored icon-only radio");
+    let m_icon_only = mirror.iter().find(|v| v["o"] == "radio" && v["t"] == "Search").expect("mirrored icon-only radio");
     assert!(m_icon_only["d"].is_null(), "icon-only radio does not echo help in web mirror: {m_icon_only}");
 
     // Keyboard and assistive navigation in tab mode: arrows move selection and skip disabled tabs.
@@ -719,11 +843,74 @@ fn segmented_control_tabs_icons_descriptions_and_controls() {
     assert_eq!(rt.state.picked, Some(1));
 
     // RTL tablist: Left moves forward from first tab to second tab.
-    rt.update(|s, tx| {
-        s.picked = Some(0);
-        tx.focus("rtl-tabs", true);
-    });
+    rt.update(|s, tx| { s.picked = Some(0); tx.focus("rtl-tabs", true); });
     settle(&mut rt);
     press_key(&mut rt, Key::Left);
     assert_eq!(rt.state.picked, Some(1), "RTL tablist moves forward on Left arrow");
+}
+
+#[test]
+fn segmented_control_icons_only_names_tooltips_and_roving_arrows() {
+    fn view(s: &App, _: &mut Cx<App>) -> El {
+        let k = kit();
+        let sel = s.picked.unwrap_or(0);
+        col()
+            .gap(8.0)
+            .child(
+                SegmentedControl::icons_only(&[("Preview", k.glyph.eye), ("Code", k.glyph.copy)], Some(sel))
+                    .label("View mode")
+                    .segment_size(27.0, 28.0)
+                    .shortcut(0, "cmd+1")
+                    .help(1, "Source code view")
+                    .on_pick(|s: &mut App, i, _| s.picked = Some(i))
+                    .build(&k)
+                    .key("switcher"),
+            )
+            .child(
+                SegmentedControl::new(&["List", "Grid"], Some(sel))
+                    .icons(&[Some(k.glyph.search), Some(k.glyph.lock)])
+                    .icon_only(true)
+                    .as_tabs()
+                    .label("Layout")
+                    .on_pick(|s: &mut App, i, _| s.picked = Some(i))
+                    .build(&k)
+                    .key("icon-tabs"),
+            )
+    }
+
+    let mut rt = mount(App { picked: Some(0), ..App::default() }, view);
+    let tree = rt.accessibility_json();
+
+    let sw = node(&tree, "switcher");
+    assert_eq!(said(sw), ("radio-group", "View mode"));
+    let s0 = node(sw, "segment0");
+    assert_eq!(said(s0), ("radio-button", "Preview"));
+    assert!(has(s0, "checked"));
+    assert!(s0["description"].is_null(), "default icon-only tooltip does not echo as description: {s0}");
+    let cmd1 = if cfg!(target_os = "macos") { "⌘1" } else { "Super+1" };
+    assert_eq!(s0["shortcut"], cmd1);
+
+    let s1 = node(sw, "segment1");
+    assert_eq!(said(s1), ("radio-button", "Code"));
+    assert!(has(s1, "unchecked"));
+    assert_eq!(s1["description"], "Source code view", "distinct help becomes accessible description");
+
+    let tabs = node(&tree, "icon-tabs");
+    assert_eq!(said(tabs), ("tab-list", "Layout"));
+    let t0 = node(tabs, "segment0");
+    assert_eq!(said(t0), ("tab", "List"));
+    assert!(has(t0, "selected"));
+    assert!(t0["description"].is_null());
+
+    assert!(with_role(&tree, "image").is_empty(), "decorative icons stay out of the tree");
+    no_echo(&tree);
+
+    // Roving arrows switch selection inside icon-only radiogroup.
+    rt.update(|_, tx| tx.focus("switcher", true));
+    settle(&mut rt);
+    press_key(&mut rt, Key::Right);
+    assert_eq!(rt.state.picked, Some(1));
+    assert!(has(node(node(&rt.accessibility_json(), "switcher"), "segment1"), "checked"));
+    press_key(&mut rt, Key::Left);
+    assert_eq!(rt.state.picked, Some(0));
 }

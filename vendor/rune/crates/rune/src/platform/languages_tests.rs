@@ -25,19 +25,19 @@ fn posix_languages_follows_priority_normalizes_and_deduplicates() {
 #[test]
 fn posix_languages_returns_empty_for_c_posix_and_missing_vars() {
     assert!(posix_languages(|_| None).is_empty());
-    assert!(
-        posix_languages(|name| match name {
-            "LANGUAGE" => Some("C:POSIX:".to_owned()),
-            "LANG" => Some("C.UTF-8".to_owned()),
-            _ => None,
-        })
-        .is_empty()
-    );
+    assert!(posix_languages(|name| match name {
+        "LANGUAGE" => Some("C:POSIX:".to_owned()),
+        "LANG" => Some("C.UTF-8".to_owned()),
+        _ => None,
+    }).is_empty());
 }
 
 #[test]
 fn normalize_trims_skips_empty_and_preserves_first_occurrence() {
-    assert_eq!(normalize(["  ar-EG  ", "", "   ", "en-US", "ar-EG", "he-IL"]), vec!["ar-EG", "en-US", "he-IL"],);
+    assert_eq!(
+        normalize(["  ar-EG  ", "", "   ", "en-US", "ar-EG", "he-IL"]),
+        vec!["ar-EG", "en-US", "he-IL"],
+    );
     assert!(normalize(["", " \t "]).is_empty());
 }
 
@@ -75,20 +75,42 @@ fn cached_platform_languages_contains_only_non_empty_trimmed_tags() {
     }
 }
 
+#[test]
+fn public_system_languages_returns_normalized_tags_without_cx_or_main_thread() {
+    let langs = crate::system_languages();
+    for (i, tag) in langs.iter().enumerate() {
+        assert!(!tag.is_empty());
+        assert_eq!(tag.trim(), tag);
+        assert!(
+            !langs[..i].iter().any(|prev| prev == tag),
+            "duplicate language tag returned: {tag:?}"
+        );
+    }
+    assert_eq!(langs.as_slice(), cached());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let worker = std::thread::spawn(crate::system_languages).join().unwrap();
+        assert_eq!(worker, langs);
+    }
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_preferred_languages_queries_profile_and_ui_apis() {
     let ui = windows_ui_languages();
     assert!(!ui.is_empty(), "GetUserPreferredUILanguages must return at least one language on Windows");
 
-    let profile = windows_globalization_languages();
-    assert!(
-        profile.as_ref().is_some_and(|langs| !langs.is_empty()),
-        "GlobalizationPreferences.Languages must return Windows preferred languages",
-    );
-    let profile = profile.unwrap();
-    let worker = std::thread::spawn(windows_globalization_languages).join().unwrap();
-    assert_eq!(worker, Some(profile.clone()));
-    assert_eq!(current(), profile);
-    assert_eq!(cached(), profile.as_slice());
+    let profile = windows_profile_languages();
+    if let Some(ref langs) = profile {
+        assert!(!langs.is_empty());
+        for tag in langs {
+            assert!(!tag.is_empty());
+            assert_eq!(tag.trim(), tag);
+        }
+    }
+    let worker = std::thread::spawn(windows_profile_languages).join().unwrap();
+    assert_eq!(worker, profile);
+    let expected = profile.unwrap_or(ui);
+    assert_eq!(system_languages(), expected);
+    assert_eq!(cached(), expected.as_slice());
 }

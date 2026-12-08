@@ -9,7 +9,8 @@ use crate::{PointerPress, Tx};
 
 /// A pop-up or context-menu request handed to [`App::on_popup_menu`](crate::App::on_popup_menu)
 /// on platforms where [`popup_menu_supported`](crate::popup_menu_supported) is `false` and not on
-/// the web (such as Linux).
+/// the web (such as Linux), or on macOS and Windows when
+/// [`App::in_window_popup_menus`](crate::App::in_window_popup_menus) is enabled.
 ///
 /// Covers every menu that flows through Rune's pop-up queue: app [`Tx::popup_menu`] calls,
 /// selectable-text Copy menus, default link/image context menus, and text-field menus when
@@ -95,9 +96,7 @@ impl PopupMenuRequest {
     ///     if req.menu().entries().is_empty() { tx.resolve_popup_menu(None); }
     /// }
     /// ```
-    pub fn menu(&self) -> &PopupMenu {
-        &self.menu
-    }
+    pub fn menu(&self) -> &PopupMenu { &self.menu }
 
     /// Consumes the request and returns its [`PopupMenu`].
     ///
@@ -105,9 +104,7 @@ impl PopupMenuRequest {
     /// # use rune::{PopupMenu, PopupMenuRequest};
     /// fn take_menu(req: PopupMenuRequest) -> PopupMenu { req.into_menu() }
     /// ```
-    pub fn into_menu(self) -> PopupMenu {
-        self.menu
-    }
+    pub fn into_menu(self) -> PopupMenu { self.menu }
 
     /// The anchor originally passed to [`Tx::popup_menu`] (`PopupAnchor::Key` or
     /// `PopupAnchor::Point`).
@@ -118,9 +115,7 @@ impl PopupMenuRequest {
     ///     matches!(req.anchor(), PopupAnchor::Key(_))
     /// }
     /// ```
-    pub fn anchor(&self) -> &PopupAnchor {
-        &self.anchor
-    }
+    pub fn anchor(&self) -> &PopupAnchor { &self.anchor }
 
     /// Where the menu should open, in view points: the press point for [`PopupAnchor::Point`],
     /// the anchor element's top-left when [`Self::positioned`] is set, or its bottom-left
@@ -130,9 +125,7 @@ impl PopupMenuRequest {
     /// # use rune::{PointerPress, PopupMenuRequest};
     /// fn coords(req: &PopupMenuRequest) -> PointerPress { req.point() }
     /// ```
-    pub fn point(&self) -> PointerPress {
-        self.point
-    }
+    pub fn point(&self) -> PointerPress { self.point }
 
     /// The anchor element's drawn rectangle `[x, y, width, height]` in view points when anchored
     /// by [`PopupAnchor::Key`], or `None` for [`PopupAnchor::Point`].
@@ -141,9 +134,7 @@ impl PopupMenuRequest {
     /// # use rune::PopupMenuRequest;
     /// fn trigger_rect(req: &PopupMenuRequest) -> Option<[f32; 4]> { req.anchor_rect() }
     /// ```
-    pub fn anchor_rect(&self) -> Option<[f32; 4]> {
-        self.anchor_rect
-    }
+    pub fn anchor_rect(&self) -> Option<[f32; 4]> { self.anchor_rect }
 
     /// Minimum width for the menu in view points: the anchor element's width when anchored by
     /// [`PopupAnchor::Key`], or `0.0` for [`PopupAnchor::Point`].
@@ -152,9 +143,7 @@ impl PopupMenuRequest {
     /// # use rune::PopupMenuRequest;
     /// fn width_floor(req: &PopupMenuRequest) -> f32 { req.min_width() }
     /// ```
-    pub fn min_width(&self) -> f32 {
-        self.min_width
-    }
+    pub fn min_width(&self) -> f32 { self.min_width }
 
     /// The top-level selected item id set with [`PopupMenu::selected`] or [`PopupMenu::picker`],
     /// if it names a top-level item.
@@ -163,9 +152,7 @@ impl PopupMenuRequest {
     /// # use rune::PopupMenuRequest;
     /// fn selected_item(req: &PopupMenuRequest) -> Option<&str> { req.positioned() }
     /// ```
-    pub fn positioned(&self) -> Option<&str> {
-        self.positioned.as_deref()
-    }
+    pub fn positioned(&self) -> Option<&str> { self.positioned.as_deref() }
 
     /// Shared open-submenu index path for `rune-kit`'s `Menu::from_popup_menu` helper.
     #[doc(hidden)]
@@ -191,6 +178,6 @@ impl Tx {
     /// });
     /// ```
     pub fn resolve_popup_menu(&mut self, id: Option<&str>) {
-        self.popup_menu_resolution = Some(id.map(str::to_owned));
+        self.cold_mut().popup_menu_resolution = Some(id.map(str::to_owned));
     }
 }

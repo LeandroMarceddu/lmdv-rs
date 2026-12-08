@@ -16,7 +16,7 @@ fn label<'a>(t: &'a &'static str) -> &'a str {
 
 /// Types `text` at `now`, as a key handler would, and jumps to the row it selects.
 fn typed(m: &mut TreeModel<&'static str>, text: &str, now: f64) -> Option<usize> {
-    let prefix = m.meta.type_ahead.step(text, now);
+    let prefix = m.meta.type_ahead_mut().step(text, now);
     m.type_select(&prefix, label)
 }
 
@@ -86,8 +86,7 @@ fn row_rect<S>(rt: &Runtime<S>, id: &str) -> [f32; 4] {
 
 #[test]
 fn on_menu_handles_secondary_click_shift_f10_and_context_menu_key() {
-    let app =
-        MenuApp { files: menu_tree_model(), menus: Vec::new(), selected: Vec::new(), inert: false, with_menu: true };
+    let app = MenuApp { files: menu_tree_model(), menus: Vec::new(), selected: Vec::new(), inert: false, with_menu: true };
     let mut rt = Runtime::new(app, menu_view, (300.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
@@ -130,18 +129,14 @@ fn on_menu_handles_secondary_click_shift_f10_and_context_menu_key() {
     assert_eq!(rt.state.menus.len(), 2);
     for (id, p) in &rt.state.menus {
         assert_eq!(id, "c");
-        assert!(
-            (p.x - rc[0]).abs() < 0.5 && (p.y - (rc[1] + rc[3])).abs() < 0.5,
-            "expected bottom-left of row c ({rc:?}), got {p:?}"
-        );
+        assert!((p.x - rc[0]).abs() < 0.5 && (p.y - (rc[1] + rc[3])).abs() < 0.5, "expected bottom-left of row c ({rc:?}), got {p:?}");
     }
 }
 
 #[test]
 fn on_menu_is_a_no_op_without_cursor_on_empty_tree_or_when_inert() {
     // No cursor selected yet: Menu key and Shift+F10 do nothing.
-    let app =
-        MenuApp { files: menu_tree_model(), menus: Vec::new(), selected: Vec::new(), inert: false, with_menu: true };
+    let app = MenuApp { files: menu_tree_model(), menus: Vec::new(), selected: Vec::new(), inert: false, with_menu: true };
     let mut rt = Runtime::new(app, menu_view, (300.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -153,13 +148,7 @@ fn on_menu_is_a_no_op_without_cursor_on_empty_tree_or_when_inert() {
     assert!(rt.state.menus.is_empty());
 
     // Empty tree: no-op and no panic.
-    let empty = MenuApp {
-        files: TreeModel::new().key("files"),
-        menus: Vec::new(),
-        selected: Vec::new(),
-        inert: false,
-        with_menu: true,
-    };
+    let empty = MenuApp { files: TreeModel::new().key("files"), menus: Vec::new(), selected: Vec::new(), inert: false, with_menu: true };
     let mut rt = Runtime::new(empty, menu_view, (300.0, 240.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -292,11 +281,7 @@ fn tree_scroll_bar_renders_drags_wheels_pages_reveals_with_zero_commits() {
     rt.frame(6.0 / 60.0);
     rt.pointer_up(x, y0 + 60.0);
     rt.frame(7.0 / 60.0);
-    assert_eq!(
-        SCROLL_VIEW_RUNS.with(|c| c.get()),
-        runs_before,
-        "dragging the tree scroll bar must not re-run the app view"
-    );
+    assert_eq!(SCROLL_VIEW_RUNS.with(|c| c.get()), runs_before, "dragging the tree scroll bar must not re-run the app view");
     assert!(rt.live_only_warnings().is_empty(), "{:#?}", rt.live_only_warnings());
     let moved_thumb = find_key(&rt, "thumb").unwrap().rect;
     assert!(moved_thumb[1] > thumb.rect[1] + 20.0, "thumb moved down: {:?} -> {:?}", thumb.rect, moved_thumb);
@@ -304,11 +289,7 @@ fn tree_scroll_bar_renders_drags_wheels_pages_reveals_with_zero_commits() {
     // Wheel over the bar scrolls back up without re-running the app's view.
     rt.wheel(bar.rect[0] + bar.rect[2] * 0.5, 60.0, 200.0);
     rt.frame(8.0 / 60.0);
-    assert_eq!(
-        SCROLL_VIEW_RUNS.with(|c| c.get()),
-        runs_before,
-        "wheeling over the scroll bar must not re-run the app view"
-    );
+    assert_eq!(SCROLL_VIEW_RUNS.with(|c| c.get()), runs_before, "wheeling over the scroll bar must not re-run the app view");
     let after_wheel = find_key(&rt, "thumb").unwrap().rect;
     assert!(after_wheel[1] < moved_thumb[1], "wheel over bar scrolled back up: {:?} -> {:?}", moved_thumb, after_wheel);
 
@@ -357,12 +338,7 @@ fn tree_scroll_bar_styled_short_empty_and_rtl_edges() {
         rt.frame(1.0 / 60.0);
         let bar = find_key(&rt, "scroll-bar").expect("track mounted");
         let thumb = find_key(&rt, "thumb").expect("thumb mounted");
-        assert!(
-            bar.opacity == 0.0 || thumb.rect[3] == 0.0,
-            "count={count} bar={:?} thumb={:?}",
-            bar.opacity,
-            thumb.rect
-        );
+        assert!(bar.opacity == 0.0 || thumb.rect[3] == 0.0, "count={count} bar={:?} thumb={:?}", bar.opacity, thumb.rect);
     }
 
     // RTL places the scroll bar on the left edge.
@@ -389,20 +365,8 @@ fn two_trees_with_scroll_bars_scroll_independently() {
         let k = Kit::neutral(true);
         row()
             .size(400.0, 120.0)
-            .child(
-                Tree::new(|s: &Pair| &s.left, |s: &mut Pair| &mut s.left, owned_label)
-                    .scroll_bar(true)
-                    .build(s, &k)
-                    .w(200.0)
-                    .h(120.0),
-            )
-            .child(
-                Tree::new(|s: &Pair| &s.right, |s: &mut Pair| &mut s.right, owned_label)
-                    .scroll_bar(true)
-                    .build(s, &k)
-                    .w(200.0)
-                    .h(120.0),
-            )
+            .child(Tree::new(|s: &Pair| &s.left, |s: &mut Pair| &mut s.left, owned_label).scroll_bar(true).build(s, &k).w(200.0).h(120.0))
+            .child(Tree::new(|s: &Pair| &s.right, |s: &mut Pair| &mut s.right, owned_label).scroll_bar(true).build(s, &k).w(200.0).h(120.0))
     }
     let mut rt = Runtime::new(
         Pair { left: tall_model("left", 40), right: tall_model("right", 40) },
@@ -528,7 +492,7 @@ fn lazy_view(s: &LazyApp, _: &mut Cx<LazyApp>) -> El {
     let tree = Tree::new(|s: &LazyApp| &s.files, |s: &mut LazyApp| &mut s.files, FileNode::label)
         .name("Files")
         .right_to_left(s.rtl)
-        .row(|n, r| TreeItem::file(n, r))
+        .row(TreeItem::file)
         .on_select(|s: &mut LazyApp, id, _| s.selected.push(id.to_owned()))
         .on_open(|s: &mut LazyApp, id, _| s.opened.push(id.to_owned()))
         .on_toggle(|s: &mut LazyApp, id, open, _| {

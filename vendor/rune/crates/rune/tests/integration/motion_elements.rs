@@ -11,18 +11,10 @@ fn secret(_: &S, _: &mut Cx<S>) -> El {
 }
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let rows = (0..30).fold(col().w_full(), |c, i| {
-        c.child(el().key(format!("row{i}")).w_full().h(40.0).child(text(format!("row {i}"))))
-    });
-    col()
-        .w_full()
-        .h_full()
+    let rows = (0..30).fold(col().w_full(), |c, i| c.child(el().key(format!("row{i}")).w_full().h(40.0).child(text(format!("row {i}")))));
+    col().w_full().h_full()
         .child(col().key("scroll").w(300.0).h(400.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
-        .child(if s.words {
-            text("a much longer line of words").key("words")
-        } else {
-            el().key("words").w(10.0).h(10.0).fill(rune::Color::BLACK)
-        })
+        .child(if s.words { text("a much longer line of words").key("words") } else { el().key("words").w(10.0).h(10.0).fill(rune::Color::BLACK) })
 }
 
 fn agree(rt: &Runtime<S>, out: &mut Vec<MotionElement>) {
@@ -32,12 +24,7 @@ fn agree(rt: &Runtime<S>, out: &mut Vec<MotionElement>) {
     for (m, e) in out.iter().zip(&els) {
         assert_eq!(rt.element_path(m.id), Some((e.path.as_str(), e.key.as_deref())));
         assert_eq!((m.rect, m.visible, m.opacity, m.scale), (e.rect, e.visible, e.opacity, e.scale), "{}", e.path);
-        assert_eq!(
-            m.parent.map(|p| els[p as usize].path.as_str()),
-            e.parent.map(|p| els[p].path.as_str()),
-            "{}",
-            e.path
-        );
+        assert_eq!(m.parent.map(|p| els[p as usize].path.as_str()), e.parent.map(|p| els[p].path.as_str()), "{}", e.path);
         let flags = [
             (MotionElement::EXITING, e.exiting),
             (MotionElement::SCROLLING, e.scrolling),
@@ -69,9 +56,7 @@ fn motion_elements_match_elements_through_a_scroll() {
         scrolled |= out.iter().any(|m| m.is(MotionElement::SCROLLING));
     }
     assert!(scrolled, "the rows were marked scrolling while the wheel moved them");
-    let row = |rt: &Runtime<S>, out: &[MotionElement], k: &str| {
-        *out.iter().find(|m| rt.element_path(m.id).and_then(|p| p.1) == Some(k)).unwrap()
-    };
+    let row = |rt: &Runtime<S>, out: &[MotionElement], k: &str| *out.iter().find(|m| rt.element_path(m.id).and_then(|p| p.1) == Some(k)).unwrap();
     let before = row(&rt, &out, "words");
     rt.update(|s, _| s.words = true);
     for _ in 0..30 {
@@ -89,8 +74,7 @@ fn a_glide_marks_the_content_it_carries_scrolling() {
     let mut out = Vec::new();
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to("scroll", 0.0, 400.0));
-    let y =
-        |rt: &Runtime<S>| rt.elements().iter().find(|e| e.key.as_deref() == Some("row3")).map(|e| e.rect[1]).unwrap();
+    let y = |rt: &Runtime<S>| rt.elements().iter().find(|e| e.key.as_deref() == Some("row3")).map(|e| e.rect[1]).unwrap();
     let (mut moved, mut last) = (0, y(&rt));
     for f in 0..120 {
         rt.frame(1.0 / 60.0);
@@ -100,11 +84,7 @@ fn a_glide_marks_the_content_it_carries_scrolling() {
             moved += 1;
             let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("row3")).unwrap();
             // The frame it lands may close the last fraction of a point after the glide ends.
-            assert!(
-                row.scrolling || (now - last).abs() < 0.5,
-                "frame {f}: a row the glide carries {:.2} pt is scrolling",
-                now - last
-            );
+            assert!(row.scrolling || (now - last).abs() < 0.5, "frame {f}: a row the glide carries {:.2} pt is scrolling", now - last);
         }
         last = now;
     }

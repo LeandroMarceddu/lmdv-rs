@@ -66,8 +66,7 @@ fn unique_places_and_set_keys_avoid_duplicate_set_allocations() {
     assert_eq!(places.get(&keys, "row-9999"), Some(9_999));
 
     // Empty -> N initial load: by_hash + born + heights + measured = 4 allocations (no sums build).
-    let mut v = VirtualList::default();
-    v.viewport = 600.0;
+    let mut v = VirtualList { viewport: 600.0, ..Default::default() };
     v.set_estimate(24.0);
     let init_keys: Vec<String> = (0..10_000).map(|i| format!("a-{i}")).collect();
     let before = crate::tooling::test_alloc::allocs();
@@ -99,8 +98,7 @@ fn unique_places_and_set_keys_avoid_duplicate_set_allocations() {
 
 #[test]
 fn set_keys_deduping_preserves_heights_birth_anchor_and_reorder_semantics() {
-    let mut v = VirtualList::default();
-    v.viewport = 100.0;
+    let mut v = VirtualList { viewport: 100.0, ..Default::default() };
     v.set_estimate(20.0);
     let (anchor, renamed) = v.set_keys_deduping((0..50).map(|i| format!("r{i}")).collect(), 1, Some(0.0), false);
     assert_eq!(anchor, None);
@@ -152,8 +150,7 @@ fn set_keys_deduping_preserves_heights_birth_anchor_and_reorder_semantics() {
 
 #[test]
 fn set_keys_deduping_preserves_measured_height_for_persisting_dup_key() {
-    let mut v = VirtualList::default();
-    v.viewport = 200.0;
+    let mut v = VirtualList { viewport: 200.0, ..Default::default() };
     v.set_estimate(20.0);
     let (_, renamed) = v.set_keys_deduping(vec!["a".into(), "a".into(), "b".into()], 1, None, false);
     assert_eq!(renamed, vec![(1, "a".into())]);
@@ -186,7 +183,9 @@ fn runtime_virtual_rows_and_virtualize_report_identical_duplicate_warnings() {
                 )
                 .virtual_rows_version(s.version)
         } else {
-            stack.virtualize(20.0).children(s.keys.iter().map(|k| text(k.clone()).key(k.clone()).h(20.0)))
+            stack.virtualize(20.0).children(
+                s.keys.iter().map(|k| text(k.clone()).key(k.clone()).h(20.0)),
+            )
         };
         col().key("scroll").w_full().h_full().scroll(ScrollSpec::default()).child(stack)
     }
@@ -217,10 +216,7 @@ fn runtime_virtual_rows_rekey_preserves_anchor_and_measured_heights_on_version_b
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().key("scroll").w_full().h_full().scroll(ScrollSpec::default()).child(
-            col()
-                .key("rows")
-                .w_full()
-                .growth(GrowthSpec::default())
+            col().key("rows").w_full().growth(GrowthSpec::default())
                 .virtual_rows(
                     s.keys.len(),
                     20.0,
@@ -234,13 +230,9 @@ fn runtime_virtual_rows_rekey_preserves_anchor_and_measured_heights_on_version_b
     let mut rt = Runtime::new(S { keys, version: 0, height: 32.0 }, view, (300.0, 200.0), Env::default());
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 2_000.0));
-    for _ in 0..8 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..8 { rt.frame(1.0 / 60.0); }
 
-    let visible = rt
-        .elements()
-        .into_iter()
+    let visible = rt.elements().into_iter()
         .find(|e| e.path.starts_with("scroll/rows/r") && e.visible[3] > 0.0)
         .expect("visible row");
     let visible_key = visible.path.rsplit('/').next().unwrap().to_owned();
@@ -254,7 +246,9 @@ fn runtime_virtual_rows_rekey_preserves_anchor_and_measured_heights_on_version_b
         s.version = 1;
     });
     rt.frame(1.0 / 60.0);
-    let after = rt.elements().into_iter().find(|e| e.path == visible.path).expect("anchor row stays mounted");
+    let after = rt.elements().into_iter()
+        .find(|e| e.path == visible.path)
+        .expect("anchor row stays mounted");
     assert!((after.rect[1] - visible_top).abs() < 0.5, "anchor shifted from {visible_top} to {}", after.rect[1]);
     assert_eq!(rt.commit.virtuals()["scroll/rows"].height(&visible_key), 32.0);
 }

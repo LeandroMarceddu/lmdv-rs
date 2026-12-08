@@ -13,8 +13,8 @@ use crate::runtime::RuntimeCore;
 use crate::{Key, KeyEvent};
 
 use super::input::{
-    MAX_DELETE_SURROUNDING, TextInputAction, apply_text_input, clamp_delete_count, commit_text_event,
-    composing_text_event,
+    MAX_DELETE_SURROUNDING, TextInputAction, apply_text_input, clamp_delete_count,
+    commit_text_event, composing_text_event,
 };
 
 /// UTF-16 selection and composing-region offsets in the active paragraph window, matching
@@ -31,15 +31,20 @@ pub(crate) struct SelectionState {
 impl SelectionState {
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     pub(crate) fn to_array(self) -> [i32; 4] {
-        [self.sel_start, self.sel_end, self.composing_start, self.composing_end]
+        [
+            self.sel_start,
+            self.sel_end,
+            self.composing_start,
+            self.composing_end,
+        ]
     }
 }
 
 /// Post-frame synchronization instructions emitted by [`ImeWindow::sync_after_frame`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WindowSync {
-    /// True when the paragraph window's byte origin (`ImeText::start`) moved while IME stayed
-    /// enabled (e.g. caret crossed a newline or slid past the 1 KiB window edge), so Android
+    /// True when the text window's byte origin (`ImeText::start`) moved while IME stayed
+    /// enabled (e.g. caret slid past the 4 KiB window margin on a long document), so Android
     /// must call `InputMethodManager.restartInput(view)` to reset its UTF-16 offset origin.
     pub restart_input: bool,
     /// Updated selection/composing offsets to deliver via `InputMethodManager.updateSelection`.
@@ -48,18 +53,34 @@ pub(crate) struct WindowSync {
 }
 
 impl WindowSync {
-    pub(crate) const NONE: Self = Self { restart_input: false, update_selection: None };
+    pub(crate) const NONE: Self = Self {
+        restart_input: false,
+        update_selection: None,
+    };
 }
 
 /// One `InputConnection` edit request routed through [`ImeWindow`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ImeEdit {
     CommitText(String),
-    SetComposingText { text: String, new_cursor_position: i32 },
+    SetComposingText {
+        text: String,
+        new_cursor_position: i32,
+    },
     FinishComposingText,
-    SetComposingRegion { start: i32, end: i32 },
-    SetSelection { start: i32, end: i32 },
-    DeleteSurrounding { before: i32, after: i32, in_code_points: bool },
+    SetComposingRegion {
+        start: i32,
+        end: i32,
+    },
+    SetSelection {
+        start: i32,
+        end: i32,
+    },
+    DeleteSurrounding {
+        before: i32,
+        after: i32,
+        in_code_points: bool,
+    },
 }
 
 /// Active preedit spliced over `base.selection` while `TextEdit::ime_text()` returns `None`.
@@ -80,7 +101,10 @@ enum WindowPhase {
     /// Open composition: `base` is the pre-composition paragraph window kept because
     /// `TextEdit::ime_text()` returns `None` while composing, and `comp` is spliced over
     /// `base.selection`.
-    Composing { base: ImeText, comp: ActiveComposition },
+    Composing {
+        base: ImeText,
+        comp: ActiveComposition,
+    },
 }
 
 /// Visible paragraph snapshot derived from [`WindowPhase`], with all ranges in UTF-8 bytes.
@@ -90,67 +114,23 @@ struct VisibleWindow {
     composing: Option<Range<usize>>,
 }
 
-/// Host-side Android IME paragraph-window state machine.
+/// Host-side Android IME text-window state machine.
 ///
-/// Tracks the focused field's current paragraph window (`ImeText`, up to 1 KiB either side of the
-/// selection), preserves the pre-composition window while a composition is open, applies
-/// optimistic shadow updates across synchronous `InputConnection` batch edits, and re-anchors to
-/// `RuntimeCore` after every drawn frame.
+/// Tracks the focused field's current bounded multi-line window (`ImeText`, up to 4 KiB around
+/// the selection with sticky origin hysteresis), preserves the pre-composition window while a
+/// composition is open, applies optimistic shadow updates across synchronous `InputConnection`
+/// batch edits, and re-anchors to `RuntimeCore` after every drawn frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ImeWindow {
     phase: WindowPhase,
     last_reported: Option<SelectionState>,
 }
 
-/// Total UTF-16 code units in `s`.
-pub(crate) fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// Converts a UTF-8 byte offset in `s` (clamped and floored to a char boundary) into its
-/// UTF-16 code-unit offset.
-pub(crate) fn byte_to_utf16(s: &str, byte: usize) -> usize {
-    let mut b = byte.min(s.len());
-    while b > 0 && !s.is_char_boundary(b) {
-        b -= 1;
-    }
-    s[..b].encode_utf16().count()
-}
-
-/// Converts a UTF-16 code-unit offset into a UTF-8 byte offset in `s`, rounding DOWN to the
-/// start of any supplementary character whose surrogate pair would be split.
-pub(crate) fn utf16_to_byte_floor(s: &str, utf16: usize) -> usize {
-    let mut acc = 0usize;
-    for (idx, ch) in s.char_indices() {
-        let len16 = ch.len_utf16();
-        if acc + len16 > utf16 {
-            return idx;
-        }
-        acc += len16;
-    }
-    s.len()
-}
-
-/// Converts a UTF-16 code-unit offset into a UTF-8 byte offset in `s`, rounding UP to the
-/// end of any supplementary character whose surrogate pair would be split.
-pub(crate) fn utf16_to_byte_ceil(s: &str, utf16: usize) -> usize {
-    let mut acc = 0usize;
-    for (idx, ch) in s.char_indices() {
-        if acc >= utf16 {
-            return idx;
-        }
-        acc += ch.len_utf16();
-    }
-    s.len()
-}
-
-fn clamp_char_boundary(s: &str, byte: usize) -> usize {
-    let mut b = byte.min(s.len());
-    while b > 0 && !s.is_char_boundary(b) {
-        b -= 1;
-    }
-    b
-}
+// The same UTF-16 <-> UTF-8 conversions the Windows and iOS bridges use
+// (`platform::text_offsets`), re-exported so this module's tests keep their names.
+pub(crate) use crate::platform::text_offsets::{
+    byte_to_utf16, clamp_char_boundary, utf16_len, utf16_to_byte_ceil, utf16_to_byte_floor,
+};
 
 fn step_back_chars(s: &str, from: usize, count: usize) -> (usize, usize) {
     let mut pos = clamp_char_boundary(s, from);
@@ -191,6 +171,15 @@ fn normalize_utf16_bounds(s: &str, start_u16: i32, end_u16: i32) -> (usize, usiz
 }
 
 impl ImeWindow {
+    /// Byte origin (`ImeText::start`) of the cached window, or `None` when inactive.
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn origin(&self) -> Option<usize> {
+        match &self.phase {
+            WindowPhase::Inactive => None,
+            WindowPhase::Committed(base) | WindowPhase::Composing { base, .. } => Some(base.start),
+        }
+    }
+
     /// Clears all cached window and selection state (on blur, pause, or destroy).
     pub(crate) fn clear(&mut self) {
         self.phase = WindowPhase::Inactive;
@@ -213,19 +202,28 @@ impl ImeWindow {
             WindowPhase::Committed(base) => {
                 let a = clamp_char_boundary(&base.text, base.selection.start);
                 let b = clamp_char_boundary(&base.text, base.selection.end).max(a);
-                Some(VisibleWindow { text: base.text.clone(), selection: a..b, composing: None })
+                Some(VisibleWindow {
+                    text: base.text.clone(),
+                    selection: a..b,
+                    composing: None,
+                })
             }
             WindowPhase::Composing { base, comp } => {
                 let a = clamp_char_boundary(&base.text, base.selection.start);
                 let b = clamp_char_boundary(&base.text, base.selection.end).max(a);
-                let mut text = String::with_capacity(base.text.len() - (b - a) + comp.text.len());
+                let mut text =
+                    String::with_capacity(base.text.len() - (b - a) + comp.text.len());
                 text.push_str(&base.text[..a]);
                 text.push_str(&comp.text);
                 text.push_str(&base.text[b..]);
                 let comp_end = a + comp.text.len();
                 let cur_a = clamp_char_boundary(&comp.text, comp.cursor.0);
                 let cur_b = clamp_char_boundary(&comp.text, comp.cursor.1).max(cur_a);
-                Some(VisibleWindow { text, selection: (a + cur_a)..(a + cur_b), composing: Some(a..comp_end) })
+                Some(VisibleWindow {
+                    text,
+                    selection: (a + cur_a)..(a + cur_b),
+                    composing: Some(a..comp_end),
+                })
             }
         }
     }
@@ -284,10 +282,18 @@ impl ImeWindow {
         let sel_start = utf16_to_i32(byte_to_utf16(&v.text, v.selection.start));
         let sel_end = utf16_to_i32(byte_to_utf16(&v.text, v.selection.end));
         let (composing_start, composing_end) = match v.composing {
-            Some(r) => (utf16_to_i32(byte_to_utf16(&v.text, r.start)), utf16_to_i32(byte_to_utf16(&v.text, r.end))),
+            Some(r) => (
+                utf16_to_i32(byte_to_utf16(&v.text, r.start)),
+                utf16_to_i32(byte_to_utf16(&v.text, r.end)),
+            ),
             None => (-1, -1),
         };
-        Some(SelectionState { sel_start, sel_end, composing_start, composing_end })
+        Some(SelectionState {
+            sel_start,
+            sel_end,
+            composing_start,
+            composing_end,
+        })
     }
 
     /// Reconciles the cached window with `RuntimeCore` after a frame completes.
@@ -330,10 +336,17 @@ impl ImeWindow {
                     }
                     None => (text.len(), text.len()),
                 };
-                let comp = ActiveComposition { text: text.to_owned(), cursor: cur };
+                let comp = ActiveComposition {
+                    text: text.to_owned(),
+                    cursor: cur,
+                };
                 let base = match std::mem::take(&mut self.phase) {
                     WindowPhase::Committed(base) | WindowPhase::Composing { base, .. } => base,
-                    WindowPhase::Inactive => ImeText { text: String::new(), start: 0, selection: 0..0 },
+                    WindowPhase::Inactive => ImeText {
+                        text: String::new(),
+                        start: 0,
+                        selection: 0..0,
+                    },
                 };
                 self.phase = WindowPhase::Composing { base, comp };
                 false
@@ -351,12 +364,18 @@ impl ImeWindow {
 
         if host_restarted || origin_changed {
             self.last_reported = Some(sel);
-            return WindowSync { restart_input: origin_changed, update_selection: None };
+            return WindowSync {
+                restart_input: origin_changed,
+                update_selection: None,
+            };
         }
 
         if self.last_reported != Some(sel) {
             self.last_reported = Some(sel);
-            WindowSync { restart_input: false, update_selection: Some(sel) }
+            WindowSync {
+                restart_input: false,
+                update_selection: Some(sel),
+            }
         } else {
             WindowSync::NONE
         }
@@ -394,15 +413,20 @@ impl ImeWindow {
     pub(crate) fn apply_edit(&mut self, edit: ImeEdit) -> Vec<TextInputAction> {
         match edit {
             ImeEdit::CommitText(text) => self.edit_commit_text(text),
-            ImeEdit::SetComposingText { text, new_cursor_position } => {
-                self.edit_set_composing_text(text, new_cursor_position)
-            }
+            ImeEdit::SetComposingText {
+                text,
+                new_cursor_position,
+            } => self.edit_set_composing_text(text, new_cursor_position),
             ImeEdit::FinishComposingText => self.edit_finish_composing_text(),
-            ImeEdit::SetComposingRegion { start, end } => self.edit_set_composing_region(start, end),
-            ImeEdit::SetSelection { start, end } => self.edit_set_selection(start, end),
-            ImeEdit::DeleteSurrounding { before, after, in_code_points } => {
-                self.edit_delete_surrounding(before, after, in_code_points)
+            ImeEdit::SetComposingRegion { start, end } => {
+                self.edit_set_composing_region(start, end)
             }
+            ImeEdit::SetSelection { start, end } => self.edit_set_selection(start, end),
+            ImeEdit::DeleteSurrounding {
+                before,
+                after,
+                in_code_points,
+            } => self.edit_delete_surrounding(before, after, in_code_points),
         }
     }
 
@@ -440,7 +464,11 @@ impl ImeWindow {
         }
     }
 
-    fn edit_set_composing_text(&mut self, text: String, new_cursor_position: i32) -> Vec<TextInputAction> {
+    fn edit_set_composing_text(
+        &mut self,
+        text: String,
+        new_cursor_position: i32,
+    ) -> Vec<TextInputAction> {
         match std::mem::take(&mut self.phase) {
             WindowPhase::Inactive => {
                 vec![TextInputAction::Ime(composing_text_event(text, new_cursor_position))]
@@ -460,13 +488,22 @@ impl ImeWindow {
     }
 
     fn edit_finish_composing_text(&mut self) -> Vec<TextInputAction> {
-        if let WindowPhase::Composing { mut base, comp } = std::mem::take(&mut self.phase) {
-            let a = clamp_char_boundary(&base.text, base.selection.start);
-            let b = clamp_char_boundary(&base.text, base.selection.end).max(a);
-            base.text.replace_range(a..b, &comp.text);
-            let end = a + comp.text.len();
-            base.selection = end..end;
-            self.phase = WindowPhase::Committed(base);
+        match std::mem::take(&mut self.phase) {
+            WindowPhase::Composing { mut base, comp } => {
+                let a = clamp_char_boundary(&base.text, base.selection.start);
+                let b = clamp_char_boundary(&base.text, base.selection.end).max(a);
+                base.text.replace_range(a..b, &comp.text);
+                let end = a + comp.text.len();
+                base.selection = end..end;
+                self.phase = WindowPhase::Committed(base);
+            }
+            WindowPhase::Committed(base) => {
+                // Keep the committed window and its paragraph anchor intact so same-batch edits
+                // that follow (such as `replaceText`'s `finishComposingText -> setSelection ->
+                // commitText` sequence) can still resolve offsets against it.
+                self.phase = WindowPhase::Committed(base);
+            }
+            WindowPhase::Inactive => {}
         }
         vec![TextInputAction::FinishCompositionFromIme]
     }
@@ -510,7 +547,10 @@ impl ImeWindow {
         base.selection = b_start..b_end;
         self.phase = WindowPhase::Composing {
             base,
-            comp: ActiveComposition { text: region_text, cursor: (caret_in_region, caret_in_region) },
+            comp: ActiveComposition {
+                text: region_text,
+                cursor: (caret_in_region, caret_in_region),
+            },
         };
         actions
     }
@@ -551,7 +591,9 @@ impl ImeWindow {
             return Vec::new();
         }
 
-        let Some((was_composing, visible_sel, after_finish_caret)) = self.fold_composing_into_committed() else {
+        let Some((was_composing, visible_sel, after_finish_caret)) =
+            self.fold_composing_into_committed()
+        else {
             return vec![TextInputAction::DeleteSurrounding { before, after }];
         };
 
@@ -589,7 +631,8 @@ impl ImeWindow {
             let sel_end_u16 = byte_to_utf16(&base.text, sel_end);
             let total_u16 = utf16_len(&base.text);
             let after_u16 = total_u16.saturating_sub(sel_end_u16);
-            let ds = utf16_to_byte_floor(&base.text, sel_start_u16.saturating_sub(before)).min(sel_start);
+            let ds = utf16_to_byte_floor(&base.text, sel_start_u16.saturating_sub(before))
+                .min(sel_start);
             let eb = if before <= sel_start_u16 {
                 0
             } else if base.start == 0 {
@@ -597,17 +640,23 @@ impl ImeWindow {
             } else {
                 before - sel_start_u16
             };
-            let de = utf16_to_byte_ceil(&base.text, sel_end_u16.saturating_add(after).min(total_u16)).max(sel_end);
+            let de = utf16_to_byte_ceil(&base.text, sel_end_u16.saturating_add(after).min(total_u16))
+                .max(sel_end);
             let ea = after.saturating_sub(after_u16);
             (ds, eb, de, ea)
         };
 
-        let backspace = || TextInputAction::KeyDown { event: KeyEvent::from(Key::Backspace), repeat: false };
+        let backspace = || TextInputAction::KeyDown {
+            event: KeyEvent::from(Key::Backspace),
+            repeat: false,
+        };
 
         if sel_start == sel_end {
             // Collapsed caret: merge before+after inside the window into one single range delete.
             if del_start < del_end {
-                actions.push(TextInputAction::Ime(Ime::Select((base.start + del_start)..(base.start + del_end))));
+                actions.push(TextInputAction::Ime(Ime::Select(
+                    (base.start + del_start)..(base.start + del_end),
+                )));
                 actions.push(backspace());
                 base.text.replace_range(del_start..del_end, "");
                 base.selection = del_start..del_start;
@@ -629,13 +678,17 @@ impl ImeWindow {
             // `sel_start`/`sel_end` stay valid, then delete before, then restore the selection.
             let sel_len = sel_end - sel_start;
             if sel_end < del_end {
-                actions.push(TextInputAction::Ime(Ime::Select((base.start + sel_end)..(base.start + del_end))));
+                actions.push(TextInputAction::Ime(Ime::Select(
+                    (base.start + sel_end)..(base.start + del_end),
+                )));
                 actions.push(backspace());
                 base.text.replace_range(sel_end..del_end, "");
             }
             if excess_after > 0 {
                 if sel_end == del_end {
-                    actions.push(TextInputAction::Ime(Ime::Select((base.start + sel_end)..(base.start + sel_end))));
+                    actions.push(TextInputAction::Ime(Ime::Select(
+                        (base.start + sel_end)..(base.start + sel_end),
+                    )));
                 }
                 actions.push(TextInputAction::DeleteSurrounding {
                     before: 0,
@@ -643,13 +696,17 @@ impl ImeWindow {
                 });
             }
             if del_start < sel_start {
-                actions.push(TextInputAction::Ime(Ime::Select((base.start + del_start)..(base.start + sel_start))));
+                actions.push(TextInputAction::Ime(Ime::Select(
+                    (base.start + del_start)..(base.start + sel_start),
+                )));
                 actions.push(backspace());
                 base.text.replace_range(del_start..sel_start, "");
             }
             if excess_before > 0 {
                 if del_start == sel_start {
-                    actions.push(TextInputAction::Ime(Ime::Select((base.start + del_start)..(base.start + del_start))));
+                    actions.push(TextInputAction::Ime(Ime::Select(
+                        (base.start + del_start)..(base.start + del_start),
+                    )));
                 }
                 actions.push(TextInputAction::DeleteSurrounding {
                     before: excess_before.min(MAX_DELETE_SURROUNDING),
@@ -659,7 +716,9 @@ impl ImeWindow {
             if excess_before == 0 {
                 let new_start = del_start;
                 let new_end = del_start + sel_len;
-                actions.push(TextInputAction::Ime(Ime::Select((base.start + new_start)..(base.start + new_end))));
+                actions.push(TextInputAction::Ime(Ime::Select(
+                    (base.start + new_start)..(base.start + new_end),
+                )));
                 base.selection = new_start..new_end;
             }
         }
@@ -671,7 +730,11 @@ impl ImeWindow {
 
 /// Applies one Android `InputConnection` edit through `window` and queues the resulting actions
 /// on `rt`. Returns whether any action was accepted and a redraw should be scheduled.
-pub(crate) fn apply_ime_edit(rt: &mut RuntimeCore, window: &mut ImeWindow, edit: ImeEdit) -> bool {
+pub(crate) fn apply_ime_edit(
+    rt: &mut RuntimeCore,
+    window: &mut ImeWindow,
+    edit: ImeEdit,
+) -> bool {
     let actions = window.apply_edit(edit);
     let mut accepted = false;
     for action in actions {

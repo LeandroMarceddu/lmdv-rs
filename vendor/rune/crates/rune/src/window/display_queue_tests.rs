@@ -3,9 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::{
-    DisplayQueueWatch, dispatch_pending, has_pending, has_watches, reset_closed, stop_all, watch_display_queue,
-};
+use super::{DisplayQueueWatch, dispatch_pending, has_pending, has_watches, reset_closed, stop_all, watch_display_queue};
 use crate::{App, AppSpec};
 use crate::{Cx, El, Env, Runtime, el};
 
@@ -104,9 +102,7 @@ fn simulated_display_read_dispatches_once_updates_app_state_and_returns_to_idle(
     // Apply the queued AppHandle::update to the runtime and verify the frame reflects it.
     let updates = app.shared.take_updates();
     assert_eq!(updates.len(), 1);
-    for f in updates {
-        rt.update_if(f);
-    }
+    for f in updates { rt.update_if(f); }
     rt.frame(1.0);
     rt.frame(6.0);
     assert_eq!(rt.presented("box").unwrap().0[2], 30.0);
@@ -291,11 +287,12 @@ fn stop_all_drops_captured_handles_rejects_new_watches_and_reset_closed_preserve
 #[test]
 #[allow(unsafe_code)]
 fn real_libwayland_foreign_queue_dispatches_wl_callback_through_watch_display_queue() -> std::io::Result<()> {
-    use std::io::Write;
     use std::os::unix::net::UnixStream;
     use wayland_backend::client::Backend;
     use wayland_client::protocol::wl_callback::{self, WlCallback};
     use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
+
+    use crate::platform::wayland::wire_test_support::{host_read_once, send_done};
 
     fresh_registry();
 
@@ -316,30 +313,14 @@ fn real_libwayland_foreign_queue_dispatches_wl_callback_through_watch_display_qu
         }
     }
 
-    fn send_done(stream: &mut UnixStream, callback_id: u32, serial: u32) -> std::io::Result<()> {
-        let mut msg = Vec::with_capacity(12);
-        msg.extend_from_slice(&callback_id.to_ne_bytes());
-        msg.extend_from_slice(&(12u32 << 16).to_ne_bytes());
-        msg.extend_from_slice(&serial.to_ne_bytes());
-        stream.write_all(&msg)
-    }
-
-    fn host_read_once(host: &Connection) {
-        let guard = host.prepare_read().or_else(|| {
-            host.backend().dispatch_inner_queue().ok();
-            host.prepare_read()
-        });
-        if let Some(guard) = guard {
-            guard.read().ok();
-        }
-    }
-
     let (client, mut server) = UnixStream::pair()?;
     let Ok(host) = Connection::from_socket(client) else {
         return Ok(());
     };
     // SAFETY: `host` owns the `wl_display` and outlives `guest` and the watch guard below.
-    let guest = Connection::from_backend(unsafe { Backend::from_foreign_display(host.backend().display_ptr()) });
+    let guest = Connection::from_backend(unsafe {
+        Backend::from_foreign_display(host.backend().display_ptr())
+    });
     let mut host_queue = host.new_event_queue::<CbState>();
     let guest_queue = Rc::new(RefCell::new(guest.new_event_queue::<CbState>()));
     let guest_state = Rc::new(RefCell::new(CbState::default()));
@@ -394,3 +375,4 @@ fn dropping_watch_at_thread_exit_after_registry_destroyed_does_not_abort() {
     });
     handle.join().expect("thread with TLS DisplayQueueWatch exited cleanly");
 }
+

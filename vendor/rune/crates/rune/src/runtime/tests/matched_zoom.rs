@@ -21,11 +21,19 @@ fn board_view(s: &BoardApp, _: &mut Cx<BoardApp>) -> El {
     };
     let mut root = el().key("root").size(400.0, 300.0);
     if !s.open || s.keep_board {
-        let mut board = el().key("board").size(400.0, 300.0).live_scale(&s.zoom).live_offset(&s.pan);
+        let mut board = el()
+            .key("board")
+            .size(400.0, 300.0)
+            .live_scale(&s.zoom)
+            .live_offset(&s.pan);
         if !s.open {
             board = board.child(tile(100.0, 50.0).absolute(40.0, 40.0));
         }
-        let body = if s.wrapped { col().key("wrap").size(400.0, 300.0).child(board) } else { board };
+        let body = if s.wrapped {
+            col().key("wrap").size(400.0, 300.0).child(board)
+        } else {
+            board
+        };
         root = root.child(body);
     }
     if s.open {
@@ -57,7 +65,13 @@ fn expected_board_tile(zoom: f32, pan: [f32; 2]) -> [f32; 4] {
 }
 
 fn make_app(open: bool, keep_board: bool, wrapped: bool, zoom: f32, pan: [f32; 2]) -> Runtime<BoardApp> {
-    let state = BoardApp { open, keep_board, wrapped, zoom: Live::new(zoom), pan: Live::new(pan) };
+    let state = BoardApp {
+        open,
+        keep_board,
+        wrapped,
+        zoom: Live::new(zoom),
+        pan: Live::new(pan),
+    };
     let mut rt = Runtime::new(state, board_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     // Let any initial scale settle.
@@ -131,8 +145,7 @@ fn matched_flight_home_onto_zoomed_board_lands_where_it_rests() {
                             assert!(
                                 (w[1] - w[0]) * total.signum() >= -0.25,
                                 "keep={keep_board} wrapped={wrapped} zoom={zoom} axis={axis}: reversed at frame {k}: {} -> {} (total {total})",
-                                w[0],
-                                w[1]
+                                w[0], w[1]
                             );
                         }
                     }
@@ -170,8 +183,7 @@ fn matched_flight_off_zoomed_board_starts_where_it_rested_and_lands_cleanly() {
                 assert!(
                     max_diff(w[0], w[1]) < 20.0,
                     "keep={keep_board} zoom={zoom}: jump between frames {:?} -> {:?}",
-                    w[0],
-                    w[1]
+                    w[0], w[1]
                 );
             }
         }
@@ -193,7 +205,10 @@ fn matched_flight_mid_flight_toggle_on_zoomed_board_does_not_jump() {
         rt.update(|s, _| s.open = true);
         rt.frame(1.0 / 120.0);
         let after = rect_of(&rt, "tile");
-        assert!(max_diff(prev, after) < 15.0, "zoom={zoom}: mid-flight toggle jumped from {prev:?} to {after:?}");
+        assert!(
+            max_diff(prev, after) < 15.0,
+            "zoom={zoom}: mid-flight toggle jumped from {prev:?} to {after:?}"
+        );
         let (_, last_fly, rest, _) = fly_to_rest(&mut rt);
         assert_eq!(rest, [120.0, 20.0, 160.0, 80.0]);
         assert!(max_diff(last_fly, rest) < 0.5, "zoom={zoom}: lands cleanly: {last_fly:?} vs {rest:?}");
@@ -204,7 +219,13 @@ fn matched_flight_mid_flight_toggle_on_zoomed_board_does_not_jump() {
 fn matched_flight_onto_zoomed_board_passes_motion_gate() {
     for keep_board in [false, true] {
         for (zoom, pan) in [(0.5, [60.0, 20.0]), (1.5, [-30.0, 25.0])] {
-            let state = BoardApp { open: true, keep_board, wrapped: false, zoom: Live::new(zoom), pan: Live::new(pan) };
+            let state = BoardApp {
+                open: true,
+                keep_board,
+                wrapped: false,
+                zoom: Live::new(zoom),
+                pan: Live::new(pan),
+            };
             let mut run = crate::motion_gate::Run::new(
                 Runtime::new(state, board_view, (400.0, 300.0), Env::new(true, 1.0)),
                 120.0,
@@ -220,24 +241,15 @@ fn matched_flight_onto_zoomed_board_passes_motion_gate() {
                 .iter()
                 .filter(|f| {
                     f.element.contains("tile")
-                        && [
-                            "pop-out",
-                            "pop-in",
-                            "cut-exit",
-                            "bad-handover",
-                            "jump",
-                            "offset-jump",
-                            "appear-then-jump",
-                            "reversal",
-                            "overshoot",
-                            "never-settles",
-                            "jerk",
-                        ]
-                        .contains(&f.kind)
+                        && ["pop-out", "pop-in", "cut-exit", "bad-handover", "jump", "offset-jump", "appear-then-jump", "reversal", "overshoot", "never-settles", "jerk"]
+                            .contains(&f.kind)
                 })
                 .map(|f| f.to_string())
                 .collect();
-            assert!(bad.is_empty(), "keep={keep_board} zoom={zoom}: motion_gate findings on tile: {bad:#?}");
+            assert!(
+                bad.is_empty(),
+                "keep={keep_board} zoom={zoom}: motion_gate findings on tile: {bad:#?}"
+            );
         }
     }
 }
@@ -257,12 +269,20 @@ fn same_size_matched_flight_passes_motion_gate() {
         root = root.child(left).child(right);
         root
     }
-    let mut run = crate::motion_gate::Run::new(Runtime::new(false, view, (400.0, 300.0), Env::new(true, 1.0)), 120.0);
+    let mut run = crate::motion_gate::Run::new(
+        Runtime::new(false, view, (400.0, 300.0), Env::new(true, 1.0)),
+        120.0,
+    );
     run.idle(0.3);
     run.step();
     run.act("move", |rt| rt.update(|m, _| *m = true));
     run.play(1.2);
-    let bad: Vec<String> = run.finish().iter().filter(|f| f.element.contains("tile")).map(|f| f.to_string()).collect();
+    let bad: Vec<String> = run
+        .finish()
+        .iter()
+        .filter(|f| f.element.contains("tile"))
+        .map(|f| f.to_string())
+        .collect();
     assert!(bad.is_empty(), "same-size matched flight had motion_gate findings: {bad:#?}");
 }
 
@@ -340,33 +360,31 @@ fn record_matched_offset(case: OffsetGateCase) -> crate::motion_gate::Recording 
                 root = root.child(a);
             }
             1 => {
-                let mut b =
-                    el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).radius(6.0).fill(Color::WHITE);
+                let mut b = el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).radius(6.0).fill(Color::WHITE);
                 match s.case {
-                    OffsetGateCase::Target | OffsetGateCase::Both | OffsetGateCase::Rematch => {
-                        b = b.offset(-50.0, 40.0)
-                    }
+                    OffsetGateCase::Target | OffsetGateCase::Both | OffsetGateCase::Rematch => b = b.offset(-50.0, 40.0),
                     OffsetGateCase::Live => b = b.live_offset(&s.dst_live),
                     OffsetGateCase::Source => {}
                 }
                 root = root.child(b);
             }
             _ => {
-                let c = el()
-                    .key("c")
-                    .matched("t")
-                    .size(40.0, 40.0)
-                    .absolute(240.0, 200.0)
-                    .offset(15.0, -25.0)
-                    .radius(6.0)
-                    .fill(Color::WHITE);
+                let c = el().key("c").matched("t").size(40.0, 40.0).absolute(240.0, 200.0).offset(15.0, -25.0).radius(6.0).fill(Color::WHITE);
                 root = root.child(c);
             }
         }
         root
     }
-    let state = App { step: 0, case, src_live: Live::new([30.0, 20.0]), dst_live: Live::new([-50.0, 40.0]) };
-    let mut run = crate::motion_gate::Run::new(Runtime::new(state, view, (400.0, 300.0), Env::new(true, 1.0)), 120.0);
+    let state = App {
+        step: 0,
+        case,
+        src_live: Live::new([30.0, 20.0]),
+        dst_live: Live::new([-50.0, 40.0]),
+    };
+    let mut run = crate::motion_gate::Run::new(
+        Runtime::new(state, view, (400.0, 300.0), Env::new(true, 1.0)),
+        120.0,
+    );
     run.idle(0.3);
     run.step();
     run.act("switch", |rt| rt.update(|s, _| s.step = 1));
@@ -383,15 +401,9 @@ fn matched_offset_motion_gate() {
     use OffsetGateCase::*;
     let cases = [Source, Target, Both, Live, Rematch];
     crate::motion_gate::gate_rows(
-        cases
-            .into_iter()
-            .map(|case| {
-                (
-                    format!("matched-offset/{case:?}"),
-                    Box::new(move || record_matched_offset(case)) as crate::motion_gate::Job,
-                )
-            })
-            .collect(),
+        cases.into_iter().map(|case| {
+            (format!("matched-offset/{case:?}"), Box::new(move || record_matched_offset(case)) as crate::motion_gate::Job)
+        }).collect(),
         &[],
     );
 }
@@ -404,9 +416,7 @@ fn rotated_matched_flight_emits_turned_layer_every_frame() {
         if !*moved {
             root = root.child(el().key("a").matched("t").size(40.0, 40.0).rotate(0.3).fill(Color::WHITE));
         } else {
-            root = root.child(
-                el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).rotate(0.7).fill(Color::WHITE),
-            );
+            root = root.child(el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).rotate(0.7).fill(Color::WHITE));
         }
         root
     }
@@ -425,12 +435,8 @@ fn rotated_matched_flight_emits_turned_layer_every_frame() {
         let drawn = rt.presented("b").unwrap().0;
         let cx = drawn[0] + drawn[2] * 0.5;
         let cy = drawn[1] + drawn[3] * 0.5;
-        assert!(
-            (layer.border[2] - cx).abs() < 1.0 && (layer.border[3] - cy).abs() < 1.0,
-            "frame {frame}: pivot ({}, {}) disagrees with drawn centre ({cx}, {cy})",
-            layer.border[2],
-            layer.border[3]
-        );
+        assert!((layer.border[2] - cx).abs() < 1.0 && (layer.border[3] - cy).abs() < 1.0,
+            "frame {frame}: pivot ({}, {}) disagrees with drawn centre ({cx}, {cy})", layer.border[2], layer.border[3]);
         prev_angle = angle;
         if !rt.motion.flying.is_empty() {
             flew += 1;
@@ -470,8 +476,7 @@ fn record_matched_rotation(case: RotGateCase) -> crate::motion_gate::Recording {
                 root = root.child(a);
             }
             1 => {
-                let mut b =
-                    el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).radius(6.0).fill(Color::WHITE);
+                let mut b = el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).radius(6.0).fill(Color::WHITE);
                 match s.case {
                     RotGateCase::Target => b = b.rotate(0.5),
                     RotGateCase::Both | RotGateCase::Rematch => b = b.rotate(0.6),
@@ -481,21 +486,22 @@ fn record_matched_rotation(case: RotGateCase) -> crate::motion_gate::Recording {
                 root = root.child(b);
             }
             _ => {
-                let c = el()
-                    .key("c")
-                    .matched("t")
-                    .size(40.0, 40.0)
-                    .absolute(260.0, 180.0)
-                    .rotate(0.75)
-                    .radius(6.0)
-                    .fill(Color::WHITE);
+                let c = el().key("c").matched("t").size(40.0, 40.0).absolute(260.0, 180.0).rotate(0.75).radius(6.0).fill(Color::WHITE);
                 root = root.child(c);
             }
         }
         root
     }
-    let state = App { step: 0, case, src_live: Live::new(0.2), dst_live: Live::new(0.6) };
-    let mut run = crate::motion_gate::Run::new(Runtime::new(state, view, (400.0, 300.0), Env::new(true, 1.0)), 120.0);
+    let state = App {
+        step: 0,
+        case,
+        src_live: Live::new(0.2),
+        dst_live: Live::new(0.6),
+    };
+    let mut run = crate::motion_gate::Run::new(
+        Runtime::new(state, view, (400.0, 300.0), Env::new(true, 1.0)),
+        120.0,
+    );
     run.idle(0.3);
     run.step();
     run.act("switch", |rt| rt.update(|s, _| s.step = 1));
@@ -512,15 +518,9 @@ fn matched_rotation_motion_gate() {
     use RotGateCase::*;
     let cases = [Source, Target, Both, Live, Rematch];
     crate::motion_gate::gate_rows(
-        cases
-            .into_iter()
-            .map(|case| {
-                (
-                    format!("matched-rotation/{case:?}"),
-                    Box::new(move || record_matched_rotation(case)) as crate::motion_gate::Job,
-                )
-            })
-            .collect(),
+        cases.into_iter().map(|case| {
+            (format!("matched-rotation/{case:?}"), Box::new(move || record_matched_rotation(case)) as crate::motion_gate::Job)
+        }).collect(),
         &[],
     );
 }

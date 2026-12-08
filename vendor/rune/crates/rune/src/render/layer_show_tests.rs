@@ -1,7 +1,7 @@
 //! How a layer draws (`Disposition`) when the frame finds out more about its parent than the
 //! planning walk knew at the layer's start.
-use super::tests::{near, pixels, rgba};
 use super::*;
+use super::tests::{near, pixels, rgba};
 
 fn rect(bounds: [f32; 4]) -> Instance {
     Instance { rect: bounds, fill: [1.0; 4], clip: NO_CLIP, params: [0.0, KIND_RECT, 0.0, 1.0], ..Instance::zeroed() }
@@ -14,14 +14,8 @@ fn cached_card(bounds: [f32; 4]) -> Vec<Instance> {
     cache.radii = pack_u64_f32(7);
     cache.uv = pack_u64_f32(1);
     let inner = [bounds[0] + 4.0, bounds[1] + 2.0, bounds[2] - 8.0, bounds[3] - 4.0];
-    vec![
-        cache,
-        Instance::begin_layer(inner, NO_CLIP, LayerSpec { opacity: 0.5, ..Default::default() }),
-        rect(inner),
-        rect([inner[0] + 4.0, inner[1], inner[2] - 8.0, inner[3]]),
-        Instance::end_layer(),
-        Instance::end_layer(),
-    ]
+    vec![cache, Instance::begin_layer(inner, NO_CLIP, LayerSpec { opacity: 0.5, ..Default::default() }),
+        rect(inner), rect([inner[0] + 4.0, inner[1], inner[2] - 8.0, inner[3]]), Instance::end_layer(), Instance::end_layer()]
 }
 
 /// A cache hit composites from a texture the miss drew upright, so it must carry the same turn the
@@ -36,9 +30,7 @@ fn a_cache_hit_composites_with_its_layer_turn() {
     let bounds = [16.0, 22.0, 32.0, 12.0];
     let turned = |angle: Option<f32>| {
         let mut cache = Instance::begin_layer(bounds, NO_CLIP, LayerSpec::default());
-        if let Some(angle) = angle {
-            cache = cache.turned(angle, [32.0, 28.0]);
-        }
+        if let Some(angle) = angle { cache = cache.turned(angle, [32.0, 28.0]); }
         cache.params[3] = 1.0;
         cache.radii = pack_u64_f32(31);
         cache.uv = pack_u64_f32(1);
@@ -57,9 +49,7 @@ fn a_cache_hit_composites_with_its_layer_turn() {
     assert_eq!(differing, 0, "a hit composites the turned quad the miss drew");
     // And the turn is what moves them: the same scope upright draws elsewhere.
     let upright = turned(None);
-    for _ in 0..2 {
-        renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &upright, (64, 64));
-    }
+    for _ in 0..2 { renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &upright, (64, 64)); }
     assert_ne!(pixels(&gpu, &renderer, &target), hit, "the turn is in the composite, not only the render");
 }
 

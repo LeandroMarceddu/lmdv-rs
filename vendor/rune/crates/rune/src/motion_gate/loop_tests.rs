@@ -28,12 +28,7 @@ fn a_one_shot_fade_that_settles_is_not_a_loop() {
     r.play(1.0);
     assert!(kinds(&r.rec).is_empty(), "{:?}", check(&r.rec));
     // Nor does it hide what the element does after: a snap is still a jump.
-    r.act("move", |rt| {
-        rt.update(|s, tx| {
-            s.right = true;
-            tx.instant();
-        })
-    });
+    r.act("move", |rt| rt.update(|s, tx| { s.right = true; tx.instant(); }));
     r.play(0.5);
     assert_eq!(kinds(&r.rec), ["jump"], "{:?}", check(&r.rec));
 }
@@ -44,8 +39,7 @@ struct Spinner {
 }
 
 fn spinner(s: &Spinner, _: &mut Cx<Spinner>) -> El {
-    let spin =
-        el().key("spin").size(20.0, 20.0).fill(oklch(0.6, 0.1, 250.0)).looping(rune_motion::LoopSpec::rotation(1.0));
+    let spin = el().key("spin").size(20.0, 20.0).fill(oklch(0.6, 0.1, 250.0)).looping(rune_motion::LoopSpec::rotation(1.0));
     col().w_full().h_full().children(s.on.then_some(spin))
 }
 
@@ -57,18 +51,8 @@ fn spin(restart: bool) -> Recording {
     r.step();
     r.play(0.6);
     if restart {
-        r.act("hide", |rt| {
-            rt.update(|s, tx| {
-                s.on = false;
-                tx.instant();
-            })
-        });
-        r.act("show", |rt| {
-            rt.update(|s, tx| {
-                s.on = true;
-                tx.instant();
-            })
-        });
+        r.act("hide", |rt| rt.update(|s, tx| { s.on = false; tx.instant(); }));
+        r.act("show", |rt| rt.update(|s, tx| { s.on = true; tx.instant(); }));
     }
     r.play(0.6);
     r.rec
@@ -91,36 +75,23 @@ struct Timeline {
 /// open, in a 300 pt viewport.
 fn timeline(s: &Timeline, _: &mut Cx<Timeline>) -> El {
     let open = s.open;
-    let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
-        s.rows,
-        40.0,
+    let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.rows, 40.0,
         |_: &Timeline, i| format!("r{i}").into(),
         move |_: &Timeline, i| {
             let ink = oklch(0.6, 0.1, 250.0);
-            if i != 55 {
-                return el().w_full().h(40.0).fill(ink);
-            }
+            if i != 55 { return el().w_full().h(40.0).fill(ink); }
             let mut group = col().key("group").w_full().child(el().key("hdr").w_full().h(28.0).fill(ink));
             if open {
-                group = group.child(
-                    col()
-                        .key("steps")
-                        .w_full()
-                        .children((0..40).map(|k| el().key(format!("step-{k}")).w_full().h(28.0).fill(ink))),
-                );
+                group = group.child(col().key("steps").w_full().children((0..40).map(|k| el().key(format!("step-{k}")).w_full().h(28.0).fill(ink))));
             }
             col().w_full().fold_glide(crate::Spring::new(0.18, 0.0)).child(group)
-        },
-    );
+        });
     col().key("scroll").size(400.0, 300.0).scroll(ScrollSpec { stick_bottom: true }).child(rows)
 }
 
 /// Taps the fold, holding each state for `toggles[i]` seconds, then runs `last` if any.
 fn fold(toggles: &[f64], last: Option<fn(&mut Timeline, &mut crate::Tx)>) -> Recording {
-    let mut r = Run::new(
-        Runtime::new(Timeline { open: false, rows: 60, tick: 0 }, timeline, (400.0, 300.0), Env::new(true, 1.0)),
-        120.0,
-    );
+    let mut r = Run::new(Runtime::new(Timeline { open: false, rows: 60, tick: 0 }, timeline, (400.0, 300.0), Env::new(true, 1.0)), 120.0);
     r.idle(1.0);
     r.step();
     let play = |r: &mut Run<Timeline>, secs: f64| {
@@ -130,12 +101,7 @@ fn fold(toggles: &[f64], last: Option<fn(&mut Timeline, &mut crate::Tx)>) -> Rec
         }
     };
     for &secs in toggles {
-        r.act("tap", |rt| {
-            rt.update(|s, tx| {
-                s.open = !s.open;
-                tx.keep_on_screen("hdr");
-            })
-        });
+        r.act("tap", |rt| rt.update(|s, tx| { s.open = !s.open; tx.keep_on_screen("hdr"); }));
         play(&mut r, secs);
     }
     if let Some(last) = last {
@@ -156,13 +122,9 @@ fn rows_under_a_fold_gliding_open_stay_mounted_while_they_show() {
 #[test]
 fn a_list_toggled_over_and_over_is_not_a_loop() {
     // Its height turns back at each tap; that answers the taps, so what goes wrong in it shows.
-    let rec = fold(
-        &[0.3, 0.3, 0.3, 0.3, 0.3, 0.06, 0.5, 0.8],
-        Some(|s, tx| {
-            s.rows = 59;
-            tx.instant();
-        }),
-    );
+    let rec = fold(&[0.3, 0.3, 0.3, 0.3, 0.3, 0.06, 0.5, 0.8], Some(|s, tx| { s.rows = 59; tx.instant(); }));
     let found = check(&rec);
     assert!(found.iter().any(|f| f.kind == "pop-out" && f.element.ends_with("r59")), "{found:?}");
 }
+
+

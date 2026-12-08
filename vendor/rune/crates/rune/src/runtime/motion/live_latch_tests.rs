@@ -21,9 +21,7 @@ impl DevWake {
     }
     fn visible(&self, visible: bool) {
         let was = self.visible.swap(visible, Ordering::AcqRel);
-        if visible && !was && self.pending.load(Ordering::Acquire) {
-            self.fired.fetch_add(1, Ordering::SeqCst);
-        }
+        if visible && !was && self.pending.load(Ordering::Acquire) { self.fired.fetch_add(1, Ordering::SeqCst); }
     }
     fn notify(&self) {
         if !self.pending.swap(true, Ordering::AcqRel) && self.visible.load(Ordering::Acquire) {
@@ -48,33 +46,19 @@ impl Dev {
         self.wake.visible(visible);
         self.visible = visible;
     }
-    fn publish(&self) {
-        self.wake.notify();
-    }
-    fn pending(&self) -> bool {
-        self.visible && (self.dirty || self.wake.pending.load(Ordering::Acquire))
-    }
-    fn subscribe(&mut self, sampled: bool) {
-        self.dirty = sampled;
-    }
+    fn publish(&self) { self.wake.notify(); }
+    fn pending(&self) -> bool { self.visible && (self.dirty || self.wake.pending.load(Ordering::Acquire)) }
+    fn subscribe(&mut self, sampled: bool) { self.dirty = sampled; }
     fn prune(&mut self, sampled: bool) {
         let dirty = self.dirty;
         self.subscribe(sampled);
         self.dirty &= dirty;
     }
-    fn set(&mut self) {
-        self.dirty = true;
-    }
-    fn take(&mut self) -> bool {
-        self.visible && self.wake.pending.swap(false, Ordering::AcqRel)
-    }
+    fn set(&mut self) { self.dirty = true; }
+    fn take(&mut self) -> bool { self.visible && self.wake.pending.swap(false, Ordering::AcqRel) }
     fn latch_begin(&mut self, pending: bool) -> bool {
-        if !self.visible || !self.subs {
-            return false;
-        }
-        if !pending && !self.dirty {
-            return false;
-        }
+        if !self.visible || !self.subs { return false; }
+        if !pending && !self.dirty { return false; }
         self.dirty = false;
         true
     }
@@ -104,34 +88,16 @@ fn walk(events: &[Ev]) {
     let mut dev = Dev::new(fired_dev.clone());
     let mut new = LiveLane::new({
         let fired = fired_new.clone();
-        Arc::new(move || {
-            fired.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { fired.fetch_add(1, Ordering::SeqCst); })
     });
     let (mut woke_dev, mut woke_new) = (false, false);
     let (mut reading_dev, mut reading_new) = (false, false);
     for (i, &event) in events.iter().enumerate() {
         let (answer_dev, answer_new) = match event {
-            Ev::Publish => {
-                dev.publish();
-                new.publish();
-                (None, None)
-            }
-            Ev::Show => {
-                dev.set_visible(true);
-                new.set_visible(true);
-                (None, None)
-            }
-            Ev::Hide => {
-                dev.set_visible(false);
-                new.set_visible(false);
-                (None, None)
-            }
-            Ev::Subscribe(sampled) => {
-                dev.subscribe(sampled);
-                new.subscribed(sampled);
-                (None, None)
-            }
+            Ev::Publish => { dev.publish(); new.publish(); (None, None) }
+            Ev::Show => { dev.set_visible(true); new.set_visible(true); (None, None) }
+            Ev::Hide => { dev.set_visible(false); new.set_visible(false); (None, None) }
+            Ev::Subscribe(sampled) => { dev.subscribe(sampled); new.subscribed(sampled); (None, None) }
             Ev::Prune(sampled) => {
                 let keep_dev = dev.dirty;
                 dev.prune(sampled);
@@ -141,11 +107,7 @@ fn walk(events: &[Ev]) {
                 debug_assert_eq!(keep_dev, keep_new);
                 (None, None)
             }
-            Ev::Set => {
-                dev.set();
-                new.set();
-                (None, None)
-            }
+            Ev::Set => { dev.set(); new.set(); (None, None) }
             Ev::Take => {
                 let (a, b) = (dev.take(), new.take());
                 woke_dev |= a;
@@ -232,9 +194,7 @@ fn a_hidden_window_keeps_one_wake_for_show() {
     let fired = Arc::new(AtomicUsize::new(0));
     let mut lane = LiveLane::new({
         let fired = fired.clone();
-        Arc::new(move || {
-            fired.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { fired.fetch_add(1, Ordering::SeqCst); })
     });
     lane.set_visible(false);
     lane.publish();
@@ -256,9 +216,7 @@ fn hiding_and_showing_between_a_publish_and_its_frame_keeps_one_wake() {
     let fired = Arc::new(AtomicUsize::new(0));
     let mut lane = LiveLane::new({
         let fired = fired.clone();
-        Arc::new(move || {
-            fired.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { fired.fetch_add(1, Ordering::SeqCst); })
     });
     lane.publish();
     assert_eq!(fired.load(Ordering::SeqCst), 1);
@@ -276,9 +234,7 @@ fn two_publishes_before_one_frame_coalesce() {
     let fired = Arc::new(AtomicUsize::new(0));
     let mut lane = LiveLane::new({
         let fired = fired.clone();
-        Arc::new(move || {
-            fired.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { fired.fetch_add(1, Ordering::SeqCst); })
     });
     lane.publish();
     lane.publish();
@@ -295,9 +251,7 @@ fn an_app_thread_set_wakes_an_idle_window() {
     let fired = Arc::new(AtomicUsize::new(0));
     let mut lane = LiveLane::new({
         let fired = fired.clone();
-        Arc::new(move || {
-            fired.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { fired.fetch_add(1, Ordering::SeqCst); })
     });
     let value = crate::live::Live::new(0.0f32);
     let _sub = value.source.subscribe(lane.waker());
@@ -402,13 +356,21 @@ fn subscribe_live_scales_linearly_with_bound_sources() {
     fn view(s: &State, _: &mut crate::Cx<State>) -> crate::El {
         let mut root = crate::el().size(400.0, 400.0);
         for (i, src) in s.sources.iter().enumerate() {
-            root = root.child(crate::el().key(format!("n{i}")).size(4.0, 4.0).live_offset(src));
+            root = root.child(
+                crate::el()
+                    .key(format!("n{i}"))
+                    .size(4.0, 4.0)
+                    .live_offset(src),
+            );
         }
         let _ = s.rev;
         root
     }
     let measure = |n: usize| -> (usize, usize) {
-        let state = State { rev: 0, sources: (0..n).map(|i| crate::Live::new([i as f32, 0.0])).collect() };
+        let state = State {
+            rev: 0,
+            sources: (0..n).map(|i| crate::Live::new([i as f32, 0.0])).collect(),
+        };
         let mut rt = crate::Runtime::new(state, view, (400.0, 400.0), crate::Env::new(true, 1.0));
         take_source_key_comparisons();
         rt.frame(0.0);
@@ -504,9 +466,7 @@ fn subscribe_live_reuses_adds_prunes_and_replaces_waker() {
     let woke_1 = Arc::new(AtomicUsize::new(0));
     rt.set_live_waker({
         let woke = woke_1.clone();
-        Arc::new(move || {
-            woke.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { woke.fetch_add(1, Ordering::SeqCst); })
     });
     rt.frame(0.0);
 
@@ -525,10 +485,7 @@ fn subscribe_live_reuses_adds_prunes_and_replaces_waker() {
     assert!(Arc::ptr_eq(&rt.core().frame.live_subscriptions[&SourceKey(b.source.id())], &sub_b));
 
     // Remove b, add c: b's subscription is pruned and deactivated; c is subscribed.
-    rt.update(|s, _| {
-        s.show_b = false;
-        s.show_c = true;
-    });
+    rt.update(|s, _| { s.show_b = false; s.show_c = true; });
     rt.frame(0.0);
     assert_eq!(rt.core().frame.live_subscriptions.len(), 4);
     assert!(!rt.core().frame.live_subscriptions.contains_key(&SourceKey(b.source.id())));
@@ -559,9 +516,7 @@ fn subscribe_live_reuses_adds_prunes_and_replaces_waker() {
     let woke_2 = Arc::new(AtomicUsize::new(0));
     rt.set_live_waker({
         let woke = woke_2.clone();
-        Arc::new(move || {
-            woke.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { woke.fetch_add(1, Ordering::SeqCst); })
     });
     assert!(!sub_a.active.load(Ordering::Acquire));
     assert_eq!(rt.core().frame.live_subscriptions.len(), 5);
@@ -596,9 +551,7 @@ fn subscribe_live_reuses_adds_prunes_and_replaces_waker() {
     rt.frame(0.0);
     assert!(!sub_a_new.active.load(Ordering::Acquire));
     for _ in 0..120 {
-        if !rt.core().frame.has_live_subscriptions() {
-            break;
-        }
+        if !rt.core().frame.has_live_subscriptions() { break; }
         rt.frame(1.0 / 60.0);
     }
     assert!(!rt.core().frame.has_live_subscriptions());
@@ -634,14 +587,10 @@ fn live_rotation_updates_without_view_commit_and_keeps_static_rotate_unchanged()
         if s.bound {
             needle = needle.live_rotation(&s.angle);
         }
-        crate::el().size(300.0, 300.0).child(needle).child(
-            crate::el()
-                .key("static")
-                .absolute(10.0, 10.0)
-                .size(40.0, 20.0)
-                .fill(crate::Color::WHITE)
-                .rotate(s.other_turn),
-        )
+        crate::el()
+            .size(300.0, 300.0)
+            .child(needle)
+            .child(crate::el().key("static").absolute(10.0, 10.0).size(40.0, 20.0).fill(crate::Color::WHITE).rotate(s.other_turn))
     }
 
     let state = State {
@@ -656,8 +605,7 @@ fn live_rotation_updates_without_view_commit_and_keeps_static_rotate_unchanged()
     rt.frame(0.0);
 
     let rot = |rt: &crate::Runtime<State>, k: &str| rt.presented_pose(k).unwrap().rotation();
-    let info =
-        |rt: &crate::Runtime<State>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap();
+    let info = |rt: &crate::Runtime<State>, k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k)).unwrap();
 
     // Live binding overrides authored rotate(0.25) on mount, while sibling static rotate is untouched.
     assert_eq!(rot(&rt, "needle"), 0.0);
@@ -722,16 +670,10 @@ fn live_rotation_updates_without_view_commit_and_keeps_static_rotate_unchanged()
     assert!((rot(&rt, "needle") - 1.2).abs() < 1e-5, "unrelated rebuild keeps live_rotation");
 
     // Unbinding restores the authored static rotate (and 0.0 when none is set).
-    rt.update(|s, tx| {
-        s.bound = false;
-        tx.settle();
-    });
+    rt.update(|s, tx| { s.bound = false; tx.settle(); });
     rt.frame(0.0);
     assert!((rot(&rt, "needle") - 0.25).abs() < 1e-5, "unbinding restores authored El::rotate");
-    rt.update(|s, tx| {
-        s.static_turn = 0.0;
-        tx.settle();
-    });
+    rt.update(|s, tx| { s.static_turn = 0.0; tx.settle(); });
     rt.frame(0.0);
     assert_eq!(rot(&rt, "needle"), 0.0);
 }
@@ -755,11 +697,19 @@ fn live_rotation_supports_smooth_spring_reduced_motion_and_tween() {
                     .fill(crate::Color::WHITE)
                     .live_rotation(s.angle.smooth(crate::Spring::new(0.25, 0.0))),
             )
-            .child(crate::el().key("tween").size(40.0, 10.0).fill(crate::Color::WHITE).live_rotation(&s.tween))
+            .child(
+                crate::el()
+                    .key("tween")
+                    .size(40.0, 10.0)
+                    .fill(crate::Color::WHITE)
+                    .live_rotation(&s.tween),
+            )
     }
 
-    let state =
-        State { angle: crate::Live::new(0.0), tween: crate::Tween::linear(0.0, FRAC_PI_2, Duration::from_secs(1)) };
+    let state = State {
+        angle: crate::Live::new(0.0),
+        tween: crate::Tween::linear(0.0, FRAC_PI_2, Duration::from_secs(1)),
+    };
     let mut rt = crate::Runtime::new(state, view, (200.0, 200.0), crate::Env::new(true, 1.0));
     rt.frame(0.0);
     let rot = |rt: &crate::Runtime<State>, k: &str| rt.presented_pose(k).unwrap().rotation();
@@ -893,7 +843,10 @@ fn live_text_wraps_truncates_and_clamps_in_place_without_reflow_or_cache_growth(
         ak_name("wrapped").as_deref(),
         Some("A long live caption that wraps across several lines inside its fixed box"),
     );
-    assert_eq!(ak_name("trunc").as_deref(), Some("A very long single-line live ticker that overflows seventy points"),);
+    assert_eq!(
+        ak_name("trunc").as_deref(),
+        Some("A very long single-line live ticker that overflows seventy points"),
+    );
     let web_a11y = rt.a11y_json();
     assert!(web_a11y.contains("A long live caption that wraps across several lines inside its fixed box"));
     assert!(web_a11y.contains("A very long single-line live ticker that overflows seventy points"));
@@ -925,9 +878,7 @@ fn live_text_wraps_truncates_and_clamps_in_place_without_reflow_or_cache_growth(
         rt.state.plain.set(format!("00:{tick:02}"));
         rt.state.wrapped.set(format!("Wrapped live counter tick {tick:02} with plenty of words to wrap"));
         rt.state.trunc.set(format!("Truncated live counter tick {tick:02} overflowing seventy points"));
-        rt.state
-            .clamped
-            .set(format!("Clamped live counter tick {tick:02} with many words spanning three lines or more"));
+        rt.state.clamped.set(format!("Clamped live counter tick {tick:02} with many words spanning three lines or more"));
         rt.frame(1.0 / 120.0);
     }
     assert_eq!(rt.stats.commits, commits);
@@ -958,14 +909,15 @@ fn live_text_degrades_safely_on_spans_reveal_redacted_links_input_and_non_text()
             .child(crate::el().key("box").size(20.0, 20.0).live_text(&s.live))
     }
 
-    let state = State { live: crate::LiveText::new("from live"), edit: crate::TextEdit::new("editor authored") };
+    let state = State {
+        live: crate::LiveText::new("from live"),
+        edit: crate::TextEdit::new("editor authored"),
+    };
     let mut rt = crate::Runtime::new(state, view, (300.0, 300.0), crate::Env::new(true, 1.0));
     let wakes = Arc::new(AtomicUsize::new(0));
     rt.set_live_waker({
         let wakes = wakes.clone();
-        Arc::new(move || {
-            wakes.fetch_add(1, Ordering::SeqCst);
-        })
+        Arc::new(move || { wakes.fetch_add(1, Ordering::SeqCst); })
     });
     rt.frame(0.0);
 

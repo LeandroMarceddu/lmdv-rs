@@ -11,14 +11,9 @@ struct S {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     col().size(200.0, 100.0).child(
-        text_input(&s.field, TextStyle::new(14.0, 400.0))
-            .key("field")
-            .w(150.0)
+        text_input(&s.field, TextStyle::new(14.0, 400.0)).key("field").w(150.0)
             .on_edit(|s: &mut S| &mut s.field)
-            .on_submit(|s: &mut S, tx| {
-                s.submits += 1;
-                tx.blur();
-            }),
+            .on_submit(|s: &mut S, tx| { s.submits += 1; tx.blur(); }),
     )
 }
 
@@ -30,10 +25,7 @@ fn runtime() -> Runtime<S> {
     let mut s = S::default();
     s.field.focused = true;
     let mut rt = Runtime::new(s, view, (200.0, 100.0), Env::default());
-    rt.on_key = Some(|s, _, _| {
-        s.keys += 1;
-        true
-    });
+    rt.on_key = Some(|s, _, _| { s.keys += 1; true });
     rt.frame(0.0);
     assert!(focused(&rt), "the model asked for focus");
     rt
@@ -61,22 +53,10 @@ fn a_submit_handler_blurs_its_field() {
 #[test]
 fn an_update_blurs_and_asks_for_a_frame() {
     let mut rt = runtime();
-    assert!(
-        rt.update_if(|_, tx| {
-            tx.blur();
-            false
-        }),
-        "a blur that drops focus is frame work"
-    );
+    assert!(rt.update_if(|_, tx| { tx.blur(); false }), "a blur that drops focus is frame work");
     rt.frame(1.0 / 60.0);
     assert!(!focused(&rt));
-    assert!(
-        !rt.update_if(|_, tx| {
-            tx.blur();
-            false
-        }),
-        "with nothing focused it's nothing"
-    );
+    assert!(!rt.update_if(|_, tx| { tx.blur(); false }), "with nothing focused it's nothing");
 }
 
 struct Inline {
@@ -92,22 +72,15 @@ fn inline_view(s: &Inline, _: &mut Cx<Inline>) -> El {
     let mut root = col().size(200.0, 140.0);
     if let Some(title) = &s.title {
         root = root.child(
-            text_input(title, style)
-                .single_line()
-                .key("title")
-                .size(150.0, 30.0)
+            text_input(title, style).single_line().key("title").size(150.0, 30.0)
                 .on_edit(|s: &mut Inline| s.title.as_mut().expect("removed title's on_edit called"))
-                .on_submit(|s: &mut Inline, tx| {
-                    s.submits += 1;
-                    s.title = None;
-                    tx.blur();
-                }),
+                .on_submit(|s: &mut Inline, tx| { s.submits += 1; s.title = None; tx.blur(); }),
         );
     }
-    root.child(text_input(&s.other, style).single_line().key("other").size(150.0, 30.0).on_edit(|s: &mut Inline| {
-        s.other_accesses += 1;
-        &mut s.other
-    }))
+    root.child(
+        text_input(&s.other, style).single_line().key("other").size(150.0, 30.0)
+            .on_edit(|s: &mut Inline| { s.other_accesses += 1; &mut s.other }),
+    )
 }
 
 fn inline_runtime() -> Runtime<Inline> {
@@ -119,10 +92,7 @@ fn inline_runtime() -> Runtime<Inline> {
         (200.0, 140.0),
         Env::default(),
     );
-    rt.on_key = Some(|s, _, _| {
-        s.keys += 1;
-        true
-    });
+    rt.on_key = Some(|s, _, _| { s.keys += 1; true });
     rt.frame(0.0);
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("title") && e.focused));
     rt.state.other_accesses = 0;
@@ -144,10 +114,7 @@ fn a_submit_that_removes_its_field_and_blurs_skips_removed_and_unrelated_accesso
 #[test]
 fn an_update_that_removes_its_field_and_blurs_skips_removed_and_unrelated_accessors() {
     let mut rt = inline_runtime();
-    rt.update(|s, tx| {
-        s.title = None;
-        tx.blur();
-    });
+    rt.update(|s, tx| { s.title = None; tx.blur(); });
     rt.frame(1.0 / 60.0);
     assert!(rt.state.title.is_none());
     assert!(!rt.elements().iter().any(|e| e.focused));

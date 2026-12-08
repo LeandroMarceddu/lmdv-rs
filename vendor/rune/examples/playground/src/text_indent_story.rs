@@ -18,13 +18,7 @@ impl Default for TextIndentDemo {
 pub(crate) fn story() -> Story<TextIndentDemo> {
     Story::new("Text/Indent & hanging", TextIndentDemo::default, view)
         .trigger('i', "Cycle indent", |s, _| {
-            s.prose_indent = if s.prose_indent < 20.0 {
-                24.0
-            } else if s.prose_indent < 36.0 {
-                40.0
-            } else {
-                0.0
-            };
+            s.prose_indent = if s.prose_indent < 20.0 { 24.0 } else if s.prose_indent < 36.0 { 40.0 } else { 0.0 };
         })
         .trigger('d', "Toggle LTR / RTL", |s, _| s.rtl = !s.rtl)
         .variant("Default", |_| {})
@@ -50,7 +44,10 @@ pub(crate) fn view(s: &TextIndentDemo, cx: &mut Cx<TextIndentDemo>) -> El {
     };
 
     let chat_msg = "10:42 Ada: Shipped hanging text_indent so compact chat rows put timestamp + author on line 0 while wrapped lines align cleanly under the message column.";
-    let chat_spans = vec![Span::new(0, 5).color(t.text_secondary).mono(), Span::new(6, 10).bold().color(accent)];
+    let chat_spans = vec![
+        Span::new(0, 5).color(t.text_secondary).mono(),
+        Span::new(6, 10).bold().color(accent),
+    ];
 
     let mut prose_el = text(prose)
         .key("indent-prose")
@@ -66,15 +63,15 @@ pub(crate) fn view(s: &TextIndentDemo, cx: &mut Cx<TextIndentDemo>) -> El {
     }
 
     let bib_el = text(bib)
-        .pl(28.0)
-        .key("indent-bib")
-        .w_full()
-        .dir(dir)
-        .font(type_::BODY)
-        .color(t.text)
-        .wrap()
-        .selectable(true)
-        .text_indent(-28.0);
+    .pl(28.0)
+    .key("indent-bib")
+    .w_full()
+    .dir(dir)
+    .font(type_::BODY)
+    .color(t.text)
+    .wrap()
+    .selectable(true)
+    .text_indent(-28.0);
 
     let chat_el = rich(chat_msg, chat_spans)
         .key("indent-chat")
@@ -87,68 +84,35 @@ pub(crate) fn view(s: &TextIndentDemo, cx: &mut Cx<TextIndentDemo>) -> El {
         .text_indent(-76.0);
 
     let pill = |key: &'static str, label: &'static str, on: bool, f: fn(&mut TextIndentDemo)| {
-        row()
-            .key(key)
-            .h(26.0)
-            .px(10.0)
-            .center()
-            .radius(radius::SM)
+        row().key(key).h(26.0).px(10.0).center().radius(radius::SM)
             .fill(if on { accent } else { t.control_track })
             .hover(if on { accent } else { t.hover })
             .child(text(label).font(type_::LABEL).color(if on { Color::WHITE } else { t.text }))
-            .focusable(true)
-            .role("button")
-            .label(label)
+            .focusable(true).role("button").label(label)
             .on_press(move |s: &mut TextIndentDemo| f(s))
     };
 
     col().w_full().h_full().center().padding(20.0).child(
-        col()
-            .w(440.0)
-            .gap(12.0)
+        col().w(440.0).gap(12.0)
             .child(
-                row()
-                    .gap(6.0)
-                    .center_y()
+                row().gap(6.0).center_y()
                     .child(pill("indent-0", "0 pt", s.prose_indent == 0.0, |s| s.prose_indent = 0.0))
                     .child(pill("indent-24", "24 pt", (s.prose_indent - 24.0).abs() < 0.1, |s| s.prose_indent = 24.0))
                     .child(pill("indent-40", "40 pt", (s.prose_indent - 40.0).abs() < 0.1, |s| s.prose_indent = 40.0))
                     .child(pill("indent-dir", if s.rtl { "RTL" } else { "LTR" }, s.rtl, |s| s.rtl = !s.rtl)),
             )
             .child(
-                col()
-                    .w_full()
-                    .padding(12.0)
-                    .gap(4.0)
-                    .radius(radius::MD)
-                    .fill(t.card)
-                    .outline(1.0, 0.0, t.card_border)
-                    .child(
-                        text(format!("First-line indent · text_indent({:.0})", s.prose_indent))
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
-                    )
+                col().w_full().padding(12.0).gap(4.0).radius(radius::MD).fill(t.card).outline(1.0, 0.0, t.card_border)
+                    .child(text(format!("First-line indent · text_indent({:.0})", s.prose_indent)).font(type_::LABEL).color(t.text_secondary))
                     .child(prose_el),
             )
             .child(
-                col()
-                    .w_full()
-                    .padding(12.0)
-                    .gap(4.0)
-                    .radius(radius::MD)
-                    .fill(t.card)
-                    .outline(1.0, 0.0, t.card_border)
+                col().w_full().padding(12.0).gap(4.0).radius(radius::MD).fill(t.card).outline(1.0, 0.0, t.card_border)
                     .child(text("Bibliography · pl(28).text_indent(-28)").font(type_::LABEL).color(t.text_secondary))
                     .child(bib_el),
             )
             .child(
-                col()
-                    .w_full()
-                    .padding(12.0)
-                    .gap(4.0)
-                    .radius(radius::MD)
-                    .fill(t.card)
-                    .outline(1.0, 0.0, t.card_border)
+                col().w_full().padding(12.0).gap(4.0).radius(radius::MD).fill(t.card).outline(1.0, 0.0, t.card_border)
                     .child(text("Compact chat · pl(76).text_indent(-76)").font(type_::LABEL).color(t.text_secondary))
                     .child(chat_el),
             ),

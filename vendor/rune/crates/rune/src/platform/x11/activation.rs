@@ -57,7 +57,9 @@ pub(crate) fn remove_message_bytes(token: &str) -> Option<Vec<u8>> {
     if token.is_empty() || token.as_bytes().contains(&0) {
         return None;
     }
-    let needs_quoting = token.bytes().any(|b| b.is_ascii_whitespace() || b == 0x0B || b == b'"' || b == b'\\');
+    let needs_quoting = token.bytes().any(|b| {
+        b.is_ascii_whitespace() || b == 0x0B || b == b'"' || b == b'\\'
+    });
     let mut out = Vec::with_capacity("remove: ID=".len() + token.len() + 3);
     out.extend_from_slice(b"remove: ID=");
     if needs_quoting {
@@ -99,12 +101,13 @@ pub(crate) fn remove_message_chunks(token: &str) -> Option<Vec<StartupChunk>> {
 /// with the token's `_TIME` timestamp and broadcasts `remove: ID=<escaped>` via
 /// `_NET_STARTUP_INFO_BEGIN` / `_NET_STARTUP_INFO`. Returns `false` when the token is invalid,
 /// the window has no X11 handle, or the X server cannot be reached.
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 pub(crate) fn activate(window: &winit::window::Window, token: &str) -> bool {
     use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xproto::{
-        ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, WindowClass, WindowWrapper,
+        ClientMessageEvent, ConnectionExt as _, CreateWindowAux, EventMask, WindowClass,
+        WindowWrapper,
     };
 
     let Some(chunks) = remove_message_chunks(token) else { return false };
@@ -186,7 +189,8 @@ pub(crate) fn activate(window: &winit::window::Window, token: &str) -> bool {
                 // - type_: `_NET_STARTUP_INFO_BEGIN` (first chunk) or `_NET_STARTUP_INFO` (rest)
                 // - data.b[0..20]: 20-byte chunk of the NUL-terminated UTF-8 message
                 let event = ClientMessageEvent::new(8, sender.window(), message_type, chunk.data);
-                conn.send_event(false, screen.root, EventMask::PROPERTY_CHANGE, event)?.ignore_error();
+                conn.send_event(false, screen.root, EventMask::PROPERTY_CHANGE, event)?
+                    .ignore_error();
             }
             // Destroy the temporary window before flushing so DestroyWindow goes out immediately.
             drop(sender);

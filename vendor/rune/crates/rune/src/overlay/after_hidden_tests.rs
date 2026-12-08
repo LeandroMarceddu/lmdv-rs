@@ -23,9 +23,7 @@ fn make_overlay() -> (Overlay<State>, OverlayHandle<State>, Arc<AtomicUsize>) {
     let w = wakes.clone();
     let noop = Arc::new(|| {});
     overlay.connect(
-        Arc::new(move || {
-            w.fetch_add(1, Ordering::Relaxed);
-        }),
+        Arc::new(move || { w.fetch_add(1, Ordering::Relaxed); }),
         noop.clone(),
         noop,
         Default::default(),
@@ -53,7 +51,10 @@ fn state_machine_covers_shown_hidden_sync_next_turn_and_cancel() {
     let mut phase = Phase::Idle;
     assert_eq!(step_vec(&mut phase, Event::Queued { hidden: false, uses_sync: true }), []);
     assert_eq!(phase, Phase::WaitingForHide);
-    assert_eq!(step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }), [Effect::StartSync],);
+    assert_eq!(
+        step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }),
+        [Effect::StartSync],
+    );
     assert_eq!(phase, Phase::WaitingSync);
     // Shown before sync answers: cancel sync and wait for the next hide.
     assert_eq!(step_vec(&mut phase, Event::Shown), [Effect::CancelSync]);
@@ -62,7 +63,10 @@ fn state_machine_covers_shown_hidden_sync_next_turn_and_cancel() {
     assert_eq!(step_vec(&mut phase, Event::SyncAnswered), []);
     assert_eq!(phase, Phase::WaitingForHide);
     // Next hide starts a new sync; answer runs callbacks and returns to Idle.
-    assert_eq!(step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }), [Effect::StartSync],);
+    assert_eq!(
+        step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }),
+        [Effect::StartSync],
+    );
     assert_eq!(step_vec(&mut phase, Event::SyncAnswered), [Effect::RunCallbacks]);
     assert_eq!(phase, Phase::Idle);
 
@@ -92,7 +96,10 @@ fn state_machine_covers_shown_hidden_sync_next_turn_and_cancel() {
     // Wayland: a second hide that actually destroys a live surface replaces the sync.
     assert_eq!(step_vec(&mut phase, Event::Queued { hidden: true, uses_sync: true }), [Effect::StartSync]);
     assert_eq!(step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: false }), []);
-    assert_eq!(step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }), [Effect::StartSync],);
+    assert_eq!(
+        step_vec(&mut phase, Event::Hidden { uses_sync: true, surface_destroyed: true }),
+        [Effect::StartSync],
+    );
     assert_eq!(step_vec(&mut phase, Event::Cancel), [Effect::CancelSync, Effect::DropCallbacks]);
     assert_eq!(phase, Phase::Idle);
 }
@@ -281,7 +288,6 @@ fn after_hidden_callback_queuing_another_runs_on_following_turn() {
 
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
 mod wayland {
-    use std::io::Write;
     use std::os::unix::net::UnixStream;
     use std::ptr::NonNull;
     use std::sync::Arc;
@@ -292,31 +298,17 @@ mod wayland {
 
     use super::{DropFlag, Phase, make_overlay};
     use crate::platform::layer_shell::{HideSync, SyncPoll};
-
-    fn send_done(stream: &mut UnixStream, callback_id: u32, serial: u32) -> std::io::Result<()> {
-        let mut msg = Vec::with_capacity(12);
-        msg.extend_from_slice(&callback_id.to_ne_bytes());
-        msg.extend_from_slice(&(12u32 << 16).to_ne_bytes());
-        msg.extend_from_slice(&serial.to_ne_bytes());
-        stream.write_all(&msg)
-    }
-
-    fn host_read_once(host: &Connection) {
-        let guard = host.prepare_read().or_else(|| {
-            host.backend().dispatch_inner_queue().ok();
-            host.prepare_read()
-        });
-        if let Some(guard) = guard {
-            guard.read().ok();
-        }
-    }
+    use crate::platform::wayland::wire_test_support::{host_read_once, send_done};
 
     fn display_handle_for(host: &Connection) -> WaylandDisplayHandle {
-        WaylandDisplayHandle::new(NonNull::new(host.backend().display_ptr().cast()).expect("non-null wl_display"))
+        WaylandDisplayHandle::new(
+            NonNull::new(host.backend().display_ptr().cast()).expect("non-null wl_display"),
+        )
     }
 
     #[test]
-    fn a_sync_after_a_hide_reads_pending_once_its_answer_is_in_and_answered_once_dispatched() -> std::io::Result<()> {
+    fn a_sync_after_a_hide_reads_pending_once_its_answer_is_in_and_answered_once_dispatched()
+    -> std::io::Result<()> {
         let (client, mut server) = UnixStream::pair()?;
         let Ok(host) = Connection::from_socket(client) else {
             return Ok(());
@@ -362,7 +354,13 @@ mod wayland {
         assert!(overlay.core.has_live_wayland_hide_sync());
 
         // Compositor answers wl_callback.done; host reads the socket.
-        let cb_id = overlay.core.after_hidden.sync.as_ref().and_then(HideSync::callback_id).expect("sync callback id");
+        let cb_id = overlay
+            .core
+            .after_hidden
+            .sync
+            .as_ref()
+            .and_then(HideSync::callback_id)
+            .expect("sync callback id");
         send_done(&mut server, cb_id, 42)?;
         host_read_once(&host);
 
@@ -376,7 +374,8 @@ mod wayland {
     }
 
     #[test]
-    fn after_hidden_waits_for_the_next_hide_when_the_overlay_is_shown_before_the_answer() -> std::io::Result<()> {
+    fn after_hidden_waits_for_the_next_hide_when_the_overlay_is_shown_before_the_answer()
+    -> std::io::Result<()> {
         let (client, mut server) = UnixStream::pair()?;
         let Ok(host) = Connection::from_socket(client) else {
             return Ok(());
@@ -387,8 +386,13 @@ mod wayland {
         // Start a sync while hidden.
         handle.after_hidden(|s, _| s.runs.push("next-hide"));
         overlay.sync_after_hidden();
-        let first_cb =
-            overlay.core.after_hidden.sync.as_ref().and_then(HideSync::callback_id).expect("first sync callback");
+        let first_cb = overlay
+            .core
+            .after_hidden
+            .sync
+            .as_ref()
+            .and_then(HideSync::callback_id)
+            .expect("first sync callback");
         assert!(overlay.core.has_live_wayland_hide_sync());
 
         // Show the overlay before the first sync answers: cancels the sync and waits for next hide.
@@ -406,8 +410,13 @@ mod wayland {
         overlay.hide();
         assert_eq!(overlay.after_hidden.phase, Phase::WaitingSync);
         assert!(overlay.core.has_live_wayland_hide_sync());
-        let second_cb =
-            overlay.core.after_hidden.sync.as_ref().and_then(HideSync::callback_id).expect("second sync callback");
+        let second_cb = overlay
+            .core
+            .after_hidden
+            .sync
+            .as_ref()
+            .and_then(HideSync::callback_id)
+            .expect("second sync callback");
         overlay.poll_after_hidden();
         assert!(overlay.rt.state.runs.is_empty());
 
@@ -452,7 +461,8 @@ mod wayland {
     }
 
     #[test]
-    fn overlay_host_counts_as_live_and_pending_while_hide_sync_is_in_flight() -> std::io::Result<()> {
+    fn overlay_host_counts_as_live_and_pending_while_hide_sync_is_in_flight()
+    -> std::io::Result<()> {
         use crate::overlay::OverlayHost;
         use crate::window::AnyHost;
         use crate::{AppSpec, OverlaySpec};
@@ -463,7 +473,8 @@ mod wayland {
         };
         let app_spec = AppSpec::new("picker", (40.0, 20.0), super::State::default, super::view);
         let spec = OverlaySpec::new("picker", app_spec.size, super::view);
-        let (mut overlay_host, handle) = OverlayHost::new(spec, super::State::default(), &app_spec, Default::default());
+        let (mut overlay_host, handle) =
+            OverlayHost::new(spec, super::State::default(), &app_spec, Default::default());
         overlay_host.core.after_hidden.display = Some(display_handle_for(&host_conn));
 
         assert!(!overlay_host.has_live_wayland_layer());
@@ -482,8 +493,13 @@ mod wayland {
         );
         assert!(!overlay_host.has_pending_platform_events());
 
-        let cb_id =
-            overlay_host.core.after_hidden.sync.as_ref().and_then(HideSync::callback_id).expect("sync callback id");
+        let cb_id = overlay_host
+            .core
+            .after_hidden
+            .sync
+            .as_ref()
+            .and_then(HideSync::callback_id)
+            .expect("sync callback id");
         send_done(&mut server, cb_id, 9)?;
         host_read_once(&host_conn);
 

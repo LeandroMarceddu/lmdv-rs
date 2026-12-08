@@ -73,11 +73,7 @@ mod mac {
                 }
                 mach_port_deallocate(libc::mach_task_self(), thread);
             }
-            libc::vm_deallocate(
-                libc::mach_task_self(),
-                list as usize,
-                count as usize * size_of::<libc::thread_act_t>(),
-            );
+            libc::vm_deallocate(libc::mach_task_self(), list as usize, count as usize * size_of::<libc::thread_act_t>());
         }
         out
     }
@@ -155,8 +151,7 @@ mod mac {
             // SAFETY: -[MTLCommandBuffer label] returns an NSString or nil; UTF8String borrows it.
             let label = unsafe {
                 let send: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const c_void);
-                let utf8: unsafe extern "C" fn(Id, Sel) -> *const c_char =
-                    std::mem::transmute(objc_msgSend as *const c_void);
+                let utf8: unsafe extern "C" fn(Id, Sel) -> *const c_char = std::mem::transmute(objc_msgSend as *const c_void);
                 let label = send(this, sel_registerName(c"label".as_ptr()));
                 if label.is_null() {
                     "(none)".to_string()
@@ -208,11 +203,11 @@ mod mac {
                 assert!(!method.is_null(), "no {name:?}");
                 method_setImplementation(method, imp)
             };
-            COMMIT = std::mem::transmute(swap(c"commit", commit as *const c_void));
-            RENDER = std::mem::transmute(swap(c"renderCommandEncoderWithDescriptor:", render_encoder as *const c_void));
-            BLIT = std::mem::transmute(swap(c"blitCommandEncoder", blit_encoder as *const c_void));
-            PRESENT = std::mem::transmute(swap(c"presentDrawable:", present as *const c_void));
-            HANDLER = std::mem::transmute(swap(c"addCompletedHandler:", completed_handler as *const c_void));
+            COMMIT = std::mem::transmute::<*const c_void, Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>>(swap(c"commit", commit as *const c_void));
+            RENDER = std::mem::transmute::<*const c_void, Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> *mut c_void>>(swap(c"renderCommandEncoderWithDescriptor:", render_encoder as *const c_void));
+            BLIT = std::mem::transmute::<*const c_void, Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void>>(swap(c"blitCommandEncoder", blit_encoder as *const c_void));
+            PRESENT = std::mem::transmute::<*const c_void, Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>>(swap(c"presentDrawable:", present as *const c_void));
+            HANDLER = std::mem::transmute::<*const c_void, Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)>>(swap(c"addCompletedHandler:", completed_handler as *const c_void));
         }
     }
 
@@ -224,10 +219,7 @@ mod mac {
         }
         // SAFETY: replaces -[NSWindow occlusionState] with one of the same signature.
         unsafe {
-            let method = class_getInstanceMethod(
-                objc_getClass(c"NSWindow".as_ptr()),
-                sel_registerName(c"occlusionState".as_ptr()),
-            );
+            let method = class_getInstanceMethod(objc_getClass(c"NSWindow".as_ptr()), sel_registerName(c"occlusionState".as_ptr()));
             assert!(!method.is_null());
             method_setImplementation(method, visible as *const c_void);
         }

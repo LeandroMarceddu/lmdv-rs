@@ -112,19 +112,20 @@ mod error;
 mod graph;
 mod layout;
 mod sequence;
+mod sheet;
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use rune::{Color, El, TextStyle, oklch, oklcha, tok};
 
+use canvas::{Scene, scenes};
+pub(crate) use sheet::{EdgeStyle, NodeStyle, StyleSheet, adapt_fill, adapt_stroke, oklab_mix, parse_color_spec, parse_edge_style_props, parse_px, parse_style_props};
+use error::SourceLine;
 pub use canvas::drawing::DrawingModel;
 pub use canvas::drawing::prepare_drawing;
 pub use canvas::drawing::try_prepare_drawing;
 pub use canvas::hover::Hover;
-use canvas::{Scene, scenes};
 pub use error::MermaidError;
-use error::SourceLine;
 
 /// Colours and type a diagram draws with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,13 +164,7 @@ impl Hash for DiagramStyle {
         ]
         .hash(state);
         self.font.hash(state);
-        let bits = if self.max_width == 0.0 {
-            0
-        } else if self.max_width.is_nan() {
-            f32::NAN.to_bits()
-        } else {
-            self.max_width.to_bits()
-        };
+        let bits = if self.max_width == 0.0 { 0 } else if self.max_width.is_nan() { f32::NAN.to_bits() } else { self.max_width.to_bits() };
         bits.hash(state);
         self.min_scale.to_bits().hash(state);
         self.max_items.hash(state);
@@ -186,19 +181,20 @@ impl DiagramStyle {
             surface: t.bg,
             surface_border: t.separator,
             node_fill: t.card,
-            node_border: t.text.alpha(0.2),
-            line: t.text.alpha(0.42),
-            cluster_fill: t.text.alpha(if dark { 0.04 } else { 0.025 }),
+            node_border: t.text.alpha(if dark { 0.16 } else { 0.18 }),
+            line: t.text.alpha(0.5),
+            cluster_fill: t.text.alpha(if dark { 0.035 } else { 0.03 }),
             note_fill: oklcha(if dark { 0.3 } else { 0.95 }, 0.04, 80.0, 1.0),
             note_border: oklch(if dark { 0.4 } else { 0.85 }, 0.08, 80.0),
             font: TextStyle::new(13.0, 400.0).lh(18.0),
             max_width: 680.0,
-            min_scale: 0.6,
+            min_scale: 0.75,
             max_items: MAX_ITEMS,
         }
     }
 
-    /// The least a diagram wider than [`Self::max_width`] shrinks to (0.6 by default). Past it,
+    /// The least a diagram wider than [`Self::max_width`] shrinks to (0.75 by default, so its
+    /// text stays readable). Past it,
     /// the card shows the middle and fades out at its sides. `0.0` always fits the whole
     /// diagram in.
     pub fn min_scale(mut self, k: f32) -> Self {
@@ -296,12 +292,7 @@ pub fn render_drawing(src: &str, style: &DiagramStyle, hover: Hover, color: Colo
 }
 
 /// Like [`render_drawing`], returning a [`MermaidError`] explaining why `src` produced no diagram.
-pub fn try_render_drawing(
-    src: &str,
-    style: &DiagramStyle,
-    hover: Hover,
-    color: Color,
-) -> Result<Drawing, MermaidError> {
+pub fn try_render_drawing(src: &str, style: &DiagramStyle, hover: Hover, color: Color) -> Result<Drawing, MermaidError> {
     let hover = (hover != Hover::Off).then_some((hover, color));
     let scene = scenes::built(src, style, hover, None).0?;
     let (el, size) = scene.drawing(style, None);
@@ -347,11 +338,7 @@ enum Mode {
 
 fn render_inner(src: &str, style: &DiagramStyle, hover: Hover, color: Color, mode: Mode) -> Result<El, MermaidError> {
     let hover = (hover != Hover::Off).then_some((hover, color));
-    let scene = if mode == Mode::Growing {
-        scenes::growing(src, style, hover)
-    } else {
-        scenes::built(src, style, hover, None).0
-    };
+    let scene = if mode == Mode::Growing { scenes::growing(src, style, hover) } else { scenes::built(src, style, hover, None).0 };
     scene.map(|s| s.el(style, mode != Mode::Still))
 }
 
@@ -415,39 +402,14 @@ pub(crate) const MAX_DEPTH: usize = 8;
 /// this crate draws.
 pub fn may_draw(src: &str) -> bool {
     let (_, mut lines) = cleaned(src);
-    lines.next().is_none_or(|header| {
-        KINDS.contains(&header.text.split_once(|c: char| c.is_whitespace() || c == ';').map_or(header.text, |h| h.0))
-    })
+    lines.next().is_none_or(|header| KINDS.contains(&header.text.split_once(|c: char| c.is_whitespace() || c == ';').map_or(header.text, |h| h.0)))
 }
 
 /// Every diagram type [`parse`] reads, by its header's first word.
 const KINDS: &[&str] = &[
-    "graph",
-    "flowchart",
-    "sequenceDiagram",
-    "stateDiagram",
-    "stateDiagram-v2",
-    "classDiagram",
-    "erDiagram",
-    "gantt",
-    "pie",
-    "mindmap",
-    "timeline",
-    "journey",
-    "gitGraph",
-    "gitGraph:",
-    "quadrantChart",
-    "xychart-beta",
-    "xychart",
-    "sankey-beta",
-    "sankey",
-    "block-beta",
-    "block",
-    "requirementDiagram",
-    "C4Context",
-    "C4Container",
-    "C4Component",
-    "C4Dynamic",
+    "graph", "flowchart", "sequenceDiagram", "stateDiagram", "stateDiagram-v2", "classDiagram", "erDiagram", "gantt", "pie",
+    "mindmap", "timeline", "journey", "gitGraph", "gitGraph:", "quadrantChart", "xychart-beta", "xychart", "sankey-beta",
+    "sankey", "block-beta", "block", "requirementDiagram", "C4Context", "C4Container", "C4Component", "C4Dynamic",
     "C4Deployment",
 ];
 
@@ -455,25 +417,21 @@ const KINDS: &[&str] = &[
 /// comments, directives and front matter.
 fn cleaned(src: &str) -> (Option<String>, impl Iterator<Item = SourceLine<'_>>) {
     let mut in_directive = false;
-    let mut lines = src
-        .lines()
-        .enumerate()
-        .filter_map(move |(idx, raw)| {
-            let line = raw.trim();
-            let (indent, text) = if in_directive || line.starts_with("%%{") {
-                let Some((_, rest)) = line.split_once("}%%") else {
-                    in_directive = true;
-                    return None;
-                };
-                in_directive = false;
-                (0, rest.trim())
-            } else {
-                // Mindmaps nest by indentation.
-                (raw.len() - raw.trim_start().len(), line)
+    let mut lines = src.lines().enumerate().filter_map(move |(idx, raw)| {
+        let line = raw.trim();
+        let (indent, text) = if in_directive || line.starts_with("%%{") {
+            let Some((_, rest)) = line.split_once("}%%") else {
+                in_directive = true;
+                return None;
             };
-            (!text.is_empty() && !text.starts_with("%%")).then_some(SourceLine { line: idx + 1, indent, text })
-        })
-        .peekable();
+            in_directive = false;
+            (0, rest.trim())
+        } else {
+            // Mindmaps nest by indentation.
+            (raw.len() - raw.trim_start().len(), line)
+        };
+        (!text.is_empty() && !text.starts_with("%%")).then_some(SourceLine { line: idx + 1, indent, text })
+    }).peekable();
     let mut fm_title = None;
     // A front-matter block (`---` … `---`) may carry `title: …` and config.
     if lines.peek().map(|l| l.text) == Some("---") {
@@ -502,23 +460,31 @@ pub(crate) fn parse_with(src: &str, max_items: usize) -> Option<Parsed> {
 }
 
 pub(crate) fn try_parse_with(src: &str, max_items: usize) -> Result<Parsed, MermaidError> {
+    // Defensive: a bug in a parser must cost a diagram, not the app. Search asks whether a fence
+    // draws without laying it out, and so outside the layout's own guard, where a panic would
+    // escape into `find`. The `?` carries the barrier's error (a panic) out; its `Ok` is the
+    // parse's own result.
+    guarded(|| parse_inner(src, max_items))?
+}
+
+/// Runs `f`, turning a panic into [`MermaidError::InternalError`].
+fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, MermaidError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| MermaidError::InternalError)
+}
+
+fn parse_inner(src: &str, max_items: usize) -> Result<Parsed, MermaidError> {
     let max_items = max_items.clamp(1, MAX_ITEMS_CEILING);
     let (fm_title, mut lines) = cleaned(src);
     let Some(header_line) = lines.next() else {
         return Err(MermaidError::Empty);
     };
-    let (kind, rest) =
-        header_line.text.split_once(|c: char| c.is_whitespace() || c == ';').unwrap_or((header_line.text, ""));
+    let (kind, rest) = header_line.text.split_once(|c: char| c.is_whitespace() || c == ';').unwrap_or((header_line.text, ""));
     let header = SourceLine { line: header_line.line, indent: 0, text: rest };
     let body: Vec<SourceLine<'_>> = lines.collect();
     let res = match kind {
-        "graph" | "flowchart" => {
-            graph::flowchart::parse(header, &body, max_items).map(|f| (f.title.clone(), Diagram::Flowchart(f)))
-        }
+        "graph" | "flowchart" => graph::flowchart::parse(header, &body, max_items).map(|f| (f.title.clone(), Diagram::Flowchart(f))),
         "sequenceDiagram" => sequence::parse(header, &body, max_items).map(|s| (s.title.clone(), Diagram::Sequence(s))),
-        "stateDiagram" | "stateDiagram-v2" => {
-            graph::state::parse(header, &body, max_items).map(|s| (s.title.clone(), Diagram::State(s)))
-        }
+        "stateDiagram" | "stateDiagram-v2" => graph::state::parse(header, &body, max_items).map(|s| (s.title.clone(), Diagram::State(s))),
         "classDiagram" => graph::class::parse(header, &body, max_items).map(|c| (c.title.clone(), Diagram::Class(c))),
         "erDiagram" => graph::er::parse(header, &body, max_items).map(|e| (e.title.clone(), Diagram::Er(e))),
         "gantt" => chart::gantt::parse(header, &body, max_items).map(|g| (g.title.clone(), Diagram::Gantt(g))),
@@ -528,9 +494,7 @@ pub(crate) fn try_parse_with(src: &str, max_items: usize) -> Result<Parsed, Merm
         "journey" => chart::journey::parse(&body, max_items).map(|j| (j.title.clone(), Diagram::Journey(j))),
         "gitGraph" | "gitGraph:" => chart::git::parse(rest, &body, max_items).map(|g| (None, Diagram::Git(g))),
         "quadrantChart" => chart::quadrant::parse(&body, max_items).map(|q| (q.title.clone(), Diagram::Quadrant(q))),
-        "xychart-beta" | "xychart" => {
-            chart::xychart::parse(rest, &body, max_items).map(|x| (x.title.clone(), Diagram::XyChart(x)))
-        }
+        "xychart-beta" | "xychart" => chart::xychart::parse(rest, &body, max_items).map(|x| (x.title.clone(), Diagram::XyChart(x))),
         "sankey-beta" | "sankey" => chart::sankey::parse(&body, max_items).map(|s| (None, Diagram::Sankey(s))),
         "block-beta" | "block" => graph::block::parse(&body, max_items).map(|b| (None, Diagram::Block(b))),
         "requirementDiagram" => graph::requirement::parse(&body, max_items).map(|r| (None, Diagram::Requirement(r))),
@@ -597,10 +561,23 @@ pub(crate) fn clean_quoted(s: &str) -> String {
     clean(t)
 }
 
+/// The first word of a statement, split at whitespace or `:` (`subgraph` in
+/// `subgraph one[One]`).
+pub(crate) fn keyword(s: &str) -> &str {
+    s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("")
+}
+
+/// A `title` statement's text, cleaned; `None` when it says nothing.
+pub(crate) fn parse_title_rest(s: &str) -> Option<String> {
+    let t = clean_quoted(s["title".len()..].trim());
+    (!t.is_empty()).then_some(t)
+}
+
 /// Mermaid label markup to plain text: `<br>` and `\n` breaks, entity codes, markdown-string backticks.
 pub(crate) fn clean(s: &str) -> String {
     let s = s.trim();
-    let s = s.strip_prefix('`').and_then(|s| s.strip_suffix('`')).unwrap_or(s);
+    // A markdown string's wrapping pair; backticks inside it mark code ([`canvas::code`]).
+    let s = s.strip_prefix('`').and_then(|s| s.strip_suffix('`')).filter(|s| !s.contains('`')).unwrap_or(s);
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find(['<', '#', '&', '\\']) {
@@ -639,231 +616,6 @@ pub(crate) fn clean(s: &str) -> String {
     }
     out.push_str(rest);
     out.lines().map(str::trim).collect::<Vec<_>>().join("\n")
-}
-
-/// Optional CSS-like node colours from `style` or `classDef`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct NodeStyle {
-    pub fill: Option<Color>,
-    pub stroke: Option<Color>,
-    pub color: Option<Color>,
-    /// `stroke-width`, in Mermaid's px (one point each).
-    pub width: Option<f32>,
-}
-
-impl NodeStyle {
-    pub(crate) fn merge(self, over: NodeStyle) -> NodeStyle {
-        NodeStyle {
-            fill: over.fill.or(self.fill),
-            stroke: over.stroke.or(self.stroke),
-            color: over.color.or(self.color),
-            width: over.width.or(self.width),
-        }
-    }
-
-    /// Resolves `(fill, border, text)` against `paint` in Oklab so light-mode Mermaid hex fills
-    /// (like `fill:#dcf5dc`) read cleanly in both dark and light themes without washing out text.
-    pub(crate) fn resolve(self, paint: &DiagramStyle) -> (Color, Color, Color) {
-        let fill = self.fill.map_or(paint.node_fill, |c| adapt_fill(paint.node_fill, c, 0.055, 0.035));
-        let border = self
-            .stroke
-            .or(self.fill)
-            .map_or(paint.node_border, |c| adapt_stroke(paint.node_border, c, paint.node_fill.to_oklab()[0] < 0.5));
-        let text = match self.color {
-            Some(c) if (c.to_oklab()[0] - fill.to_oklab()[0]).abs() > 0.35 => c,
-            _ => paint.text,
-        };
-        (fill, border, text)
-    }
-}
-
-/// Optional edge overrides from `linkStyle`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct EdgeStyle {
-    pub stroke: Option<Color>,
-    pub width: Option<f32>,
-}
-
-impl EdgeStyle {
-    pub(crate) fn merge(self, over: EdgeStyle) -> EdgeStyle {
-        EdgeStyle { stroke: over.stroke.or(self.stroke), width: over.width.or(self.width) }
-    }
-}
-
-/// Accumulates `classDef`, `class` / `:::class`, and `style` rules and resolves a node's [`NodeStyle`].
-#[derive(Default)]
-pub(crate) struct StyleSheet {
-    defs: HashMap<String, NodeStyle>,
-    classes: HashMap<String, Vec<String>>,
-    inline: HashMap<String, NodeStyle>,
-}
-
-impl StyleSheet {
-    pub(crate) fn class_def(&mut self, rest: &str) -> Option<()> {
-        let (names, props) = rest.trim().split_once(char::is_whitespace)?;
-        let st = parse_style_props(props);
-        for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-            self.defs.insert(name.to_owned(), st);
-        }
-        Some(())
-    }
-
-    pub(crate) fn assign_classes(&mut self, rest: &str) -> Option<()> {
-        let (targets, classes) = rest.trim().split_once(char::is_whitespace)?;
-        let cls_list: Vec<&str> = classes.split(',').map(str::trim).filter(|c| !c.is_empty()).collect();
-        for id in targets.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-            for &cls in &cls_list {
-                self.add_class(id, cls);
-            }
-        }
-        Some(())
-    }
-
-    pub(crate) fn style(&mut self, rest: &str) -> Option<()> {
-        let (targets, props) = rest.trim().split_once(char::is_whitespace)?;
-        let st = parse_style_props(props);
-        for id in targets.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-            self.add_style(id, st);
-        }
-        Some(())
-    }
-
-    pub(crate) fn add_class(&mut self, id: &str, class: &str) {
-        if !id.is_empty() && !class.is_empty() {
-            self.classes.entry(id.to_owned()).or_default().push(class.to_owned());
-        }
-    }
-
-    pub(crate) fn add_style(&mut self, id: &str, st: NodeStyle) {
-        if !id.is_empty() {
-            let cur = self.inline.get(id).copied().unwrap_or_default();
-            self.inline.insert(id.to_owned(), cur.merge(st));
-        }
-    }
-
-    /// Strips a trailing `:::class` from `raw`, recording the class assignment.
-    pub(crate) fn strip_inline(&mut self, raw: &str) -> Option<String> {
-        match raw.split_once(":::") {
-            Some((id, cls)) => {
-                let (id, cls) = (id.trim(), cls.trim());
-                if id.is_empty() || cls.is_empty() {
-                    return None;
-                }
-                self.add_class(id, cls);
-                Some(id.to_owned())
-            }
-            None => Some(raw.trim().to_owned()),
-        }
-    }
-
-    pub(crate) fn get(&self, id: &str) -> NodeStyle {
-        let mut st = NodeStyle::default();
-        if let Some(classes) = self.classes.get(id) {
-            for cls in classes {
-                if let Some(&cs) = self.defs.get(cls) {
-                    st = st.merge(cs);
-                }
-            }
-        }
-        if let Some(&inline) = self.inline.get(id) {
-            st = st.merge(inline);
-        }
-        st
-    }
-}
-
-/// Adapts a user colour `c` into a subtle Oklab fill harmonious with `base`.
-pub(crate) fn adapt_fill(base: Color, c: Color, dark_lift: f32, light_drop: f32) -> Color {
-    let base_l = base.to_oklab()[0];
-    let dark = base_l < 0.5;
-    let [_, a, b, _] = c.to_oklab();
-    let chroma = a.hypot(b);
-    if chroma < 0.01 {
-        return oklab_mix(base, c, 0.2);
-    }
-    let scale = (chroma * 0.9).clamp(0.032, 0.075) / chroma;
-    let l = if dark { (base_l + dark_lift).min(0.42) } else { (base_l - light_drop).max(0.82) };
-    Color::from_oklab([l, a * scale, b * scale, base.a])
-}
-
-pub(crate) fn adapt_stroke(base: Color, c: Color, dark: bool) -> Color {
-    let [_, a, b, _] = c.to_oklab();
-    let chroma = a.hypot(b);
-    if chroma < 0.01 {
-        return oklab_mix(base, c, 0.35);
-    }
-    let scale = (chroma * 1.1).clamp(0.07, 0.13) / chroma;
-    Color::from_oklab([if dark { 0.58 } else { 0.60 }, a * scale, b * scale, 1.0])
-}
-
-pub(crate) fn oklab_mix(a: Color, b: Color, t: f32) -> Color {
-    let (a, b) = (a.to_oklab(), b.to_oklab());
-    Color::from_oklab([0, 1, 2, 3].map(|i| if i == 3 { a[3] } else { a[i] + (b[i] - a[i]) * t }))
-}
-
-pub(crate) fn parse_style_props(props: &str) -> NodeStyle {
-    let mut out = NodeStyle::default();
-    for part in props.split([',', ';']) {
-        let Some((k, v)) = part.split_once(':') else { continue };
-        let v = v.trim().trim_end_matches("!important").trim();
-        match k.trim() {
-            "fill" => out.fill = parse_color_spec(v),
-            "stroke" => out.stroke = parse_color_spec(v),
-            "color" => out.color = parse_color_spec(v),
-            "stroke-width" => out.width = px(v).map(|w| w.clamp(0.0, 5.0)),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// A CSS length in px (`2px`, `2`).
-fn px(v: &str) -> Option<f32> {
-    v.trim_end_matches("px").trim().parse::<f32>().ok().filter(|w| w.is_finite())
-}
-
-pub(crate) fn parse_edge_style_props(props: &str) -> EdgeStyle {
-    let mut out = EdgeStyle::default();
-    for part in props.split([',', ';']) {
-        let Some((k, v)) = part.split_once(':') else { continue };
-        let v = v.trim().trim_end_matches("!important").trim();
-        match k.trim() {
-            "stroke" => out.stroke = parse_color_spec(v),
-            "stroke-width" => out.width = px(v).map(|w| w.clamp(0.75, 5.0)),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// `#hex`, `rgb(r, g, b)`, `rgba(r, g, b, a)`, or a common CSS colour word.
-pub(crate) fn parse_color_spec(s: &str) -> Option<Color> {
-    let s = s.trim();
-    if let Some(c) = rune::color::hex(s) {
-        return Some(c);
-    }
-    let lower = s.to_ascii_lowercase();
-    if let Some(inner) =
-        lower.strip_prefix("rgb(").or_else(|| lower.strip_prefix("rgba(")).and_then(|r| r.strip_suffix(')'))
-    {
-        let nums: Vec<f32> = inner.split(',').filter_map(|p| p.trim().parse::<f32>().ok()).collect();
-        if nums.len() >= 3 {
-            let [r, g, b] = [nums[0], nums[1], nums[2]].map(|v| rune::color::srgb_decode((v / 255.0).clamp(0.0, 1.0)));
-            let a = nums.get(3).copied().unwrap_or(1.0).clamp(0.0, 1.0);
-            return Some(Color { r, g, b, a });
-        }
-    }
-    let hex = match lower.as_str() {
-        "red" | "crimson" | "salmon" | "lightcoral" | "pink" => "#ef4444",
-        "green" | "lightgreen" | "palegreen" | "emerald" | "lime" => "#22c55e",
-        "blue" | "lightblue" | "skyblue" | "dodgerblue" => "#3b82f6",
-        "yellow" | "lightyellow" | "gold" | "amber" | "orange" => "#eab308",
-        "purple" | "violet" | "lavender" | "magenta" => "#a855f7",
-        "cyan" | "aqua" | "teal" | "turquoise" => "#06b6d4",
-        "gray" | "grey" | "lightgray" | "lightgrey" | "silver" => "#9ca3af",
-        _ => return None,
-    };
-    rune::color::hex(hex)
 }
 
 /// What follows keyword `w` and a space, trimmed.

@@ -26,15 +26,14 @@ mod export;
 #[cfg(target_arch = "wasm32")]
 mod export {
     use super::*;
+    // On wasm32 the stub builds these and sends nothing, so their fields are never read.
     #[allow(dead_code)]
     pub(crate) enum Message {
         Slow(Box<Slow>),
         Frame(Box<SlowFrame>),
         Rollup { rolls: Vec<rollup::Roll>, from: Instant, to: Instant },
     }
-    pub(crate) fn send(_: Message) -> bool {
-        false
-    }
+    pub(crate) fn send(_: Message) -> bool { false }
     pub(crate) fn flush(_: Duration) {}
 }
 mod frame;
@@ -49,8 +48,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::frame::profile::{PHASES, Phase};
-use crate::machine::Effects;
 use crate::time::Instant;
+use crate::machine::Effects;
 use frame::{Built, Effect, Event, Frame, step};
 
 pub(crate) use cause::Cause;
@@ -67,8 +66,7 @@ const SLOW_PER_SECOND: u32 = 10;
 
 /// The `update` span's attribute for each [`Phase`].
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const PHASE_NAMES: [&str; PHASES] =
-    ["rune.view_ms", "rune.commit_ms", "rune.layout_ms", "rune.text_ms", "rune.paint_ms", "rune.apply_ms"];
+pub(crate) const PHASE_NAMES: [&str; PHASES] = ["rune.view_ms", "rune.commit_ms", "rune.layout_ms", "rune.text_ms", "rune.paint_ms", "rune.apply_ms"];
 
 thread_local! {
     /// A timed frame is underway on this thread: phases time themselves into `TIMES`.
@@ -78,9 +76,7 @@ thread_local! {
 
 /// Whether timing is on in this process.
 #[inline(always)]
-pub(crate) fn on() -> bool {
-    gate::on()
-}
+pub(crate) fn on() -> bool { gate::on() }
 
 /// Whether a timed frame is underway on this thread, so phases should time themselves.
 #[inline(always)]
@@ -108,22 +104,13 @@ thread_local! {
 
 /// Fix the slow threshold for the tests on this thread. Production reads the environment.
 #[cfg(test)]
-pub(super) fn force_slow_ms(ms: f64) {
-    SLOW_MS_OVERRIDE.set(Some(ms));
-}
+pub(super) fn force_slow_ms(ms: f64) { SLOW_MS_OVERRIDE.set(Some(ms)); }
 
 fn slow_ms() -> f64 {
     #[cfg(test)]
-    if let Some(ms) = SLOW_MS_OVERRIDE.get() {
-        return ms;
-    }
+    if let Some(ms) = SLOW_MS_OVERRIDE.get() { return ms; }
     static MS: OnceLock<f64> = OnceLock::new();
-    *MS.get_or_init(|| {
-        rune_core::env::var("RUNE_PERF_SLOW_MS")
-            .and_then(|v| v.trim().parse().ok())
-            .filter(|ms: &f64| *ms > 0.0)
-            .unwrap_or(SLOW_MS)
-    })
+    *MS.get_or_init(|| rune_core::env::var("RUNE_PERF_SLOW_MS").and_then(|v| v.trim().parse().ok()).filter(|ms: &f64| *ms > 0.0).unwrap_or(SLOW_MS))
 }
 
 /// What one input action was, before the frame it lands in is built.
@@ -200,6 +187,7 @@ pub(crate) struct Tracker {
     cpu_mark: Option<crate::frame::profile::ThreadCpuMark>,
 }
 
+
 /// What finishing a timed frame decided.
 pub(crate) struct Finished {
     pub timed: Timed,
@@ -229,19 +217,11 @@ impl Tracker {
             mark.set(crate::frame::profile::thread_cpu_mark());
             mark.get().map(|_| 0.0)
         });
-        if !keep {
-            self.cpu_mark = mark.get();
-        }
+        if !keep { self.cpu_mark = mark.get(); }
         finished
     }
 
-    fn begin_with(
-        &mut self,
-        queued: bool,
-        slow_ms: f64,
-        now: impl FnOnce() -> Instant,
-        cpu: impl FnOnce() -> Option<f64>,
-    ) -> Option<Finished> {
+    fn begin_with(&mut self, queued: bool, slow_ms: f64, now: impl FnOnce() -> Instant, cpu: impl FnOnce() -> Option<f64>) -> Option<Finished> {
         let finished = match &self.frame {
             Frame::Built(b) => self.finish_with(b.at, None, slow_ms),
             _ => None,
@@ -281,19 +261,9 @@ impl Tracker {
         })
     }
 
-    fn build_with(
-        &mut self,
-        shaped: u32,
-        nodes: usize,
-        stacks: Option<Stacks>,
-        slow_ms: f64,
-        now: impl FnOnce() -> Instant,
-        cpu: impl FnOnce() -> Option<f64>,
-    ) -> Option<SlowFrame> {
+    fn build_with(&mut self, shaped: u32, nodes: usize, stacks: Option<Stacks>, slow_ms: f64, now: impl FnOnce() -> Instant, cpu: impl FnOnce() -> Option<f64>) -> Option<SlowFrame> {
         if !matches!(self.frame, Frame::Open { .. }) {
-            let Effects::One(Effect::CheckFrame { start, why }) = step(&mut self.frame, Event::BuildUntimed) else {
-                return None;
-            };
+            let Effects::One(Effect::CheckFrame { start, why }) = step(&mut self.frame, Event::BuildUntimed) else { return None };
             let stacks = stacks?;
             let built = now();
             let work = built.saturating_duration_since(start).as_secs_f64() * 1000.0;
@@ -301,9 +271,7 @@ impl Tracker {
             return (work > slow_ms).then_some(SlowFrame { start, built, why, nodes, cause, stacks });
         }
         let event = Event::BuildTimed { at: now(), phases: TIMES.replace([0.0; PHASES]), shaped, cpu: cpu(), stacks };
-        if let Effects::One(Effect::StopPhases) = step(&mut self.frame, event) {
-            ACTIVE.set(false);
-        }
+        if let Effects::One(Effect::StopPhases) = step(&mut self.frame, event) { ACTIVE.set(false); }
         None
     }
 
@@ -314,11 +282,8 @@ impl Tracker {
     }
 
     fn finish_with(&mut self, submitted: Instant, presents_at: Option<Instant>, slow_ms: f64) -> Option<Finished> {
-        let Effects::One(Effect::Count(Built { timed, at: built, phases, shaped, cpu_ms, stacks })) =
-            step(&mut self.frame, Event::Finish)
-        else {
-            return None;
-        };
+        let Effects::One(Effect::Count(counted)) = step(&mut self.frame, Event::Finish) else { return None };
+        let Built { timed, at: built, phases, shaped, cpu_ms, stacks } = *counted;
         let submitted = submitted.max(built);
         let present = presents_at.map_or(submitted, |p| p.max(submitted));
         let total = present.saturating_duration_since(timed.arrived).as_secs_f64() * 1000.0;
@@ -328,9 +293,7 @@ impl Tracker {
         let contended = cause == Some(Cause::SchedulerWait);
         let note = &timed.note;
         self.rollup.add(&note.route, &note.control, note.action, total, over && !contended, contended);
-        if over && !contended {
-            self.breached.insert(rollup::signature(&note.route, &note.control, note.action));
-        }
+        if over && !contended { self.breached.insert(rollup::signature(&note.route, &note.control, note.action)); }
         let slow = over && self.allow(present);
         self.rolled_since.get_or_insert(timed.arrived);
         Some(Finished { timed, built, phases, shaped, submitted, present, cause, slow, cpu_ms, stacks })
@@ -353,9 +316,7 @@ impl Tracker {
     pub(crate) fn roll(&mut self, force: bool) {
         let Some(from) = self.rolled_since else { return };
         let to = crate::time::now();
-        if self.rollup.is_empty() || (!force && to.saturating_duration_since(from) < ROLLUP_EVERY) {
-            return;
-        }
+        if self.rollup.is_empty() || (!force && to.saturating_duration_since(from) < ROLLUP_EVERY) { return; }
         export::send(export::Message::Rollup { rolls: self.rollup.take(), from, to });
         self.rolled_since = None;
     }
@@ -367,9 +328,7 @@ impl Drop for Tracker {
     /// macOS runs a main thread that just slept on a slower core for its next frames. The app's
     /// event loop [`flush`]es once, as it exits.
     fn drop(&mut self) {
-        if self.rolled_since.is_none() {
-            return;
-        }
+        if self.rolled_since.is_none() { return; }
         self.roll(true);
     }
 }
@@ -401,17 +360,15 @@ pub(crate) fn send(slow: Slow) {
 /// Waits up to a second for everything queued to reach the collector, before the process exits.
 /// Returns at once when nothing was ever sent.
 pub(crate) fn flush() {
-    if on() {
-        export::flush(Duration::from_secs(1));
-    }
+    if on() { export::flush(Duration::from_secs(1)); }
 }
 
 #[cfg(test)]
-#[path = "interaction/sampler_tests.rs"]
-mod sampler_tests;
-#[cfg(test)]
 #[path = "interaction/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "interaction/sampler_tests.rs"]
+mod sampler_tests;
 
 #[cfg(test)]
 #[path = "interaction/frame_tests.rs"]

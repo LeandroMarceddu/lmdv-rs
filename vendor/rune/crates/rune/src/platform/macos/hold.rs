@@ -7,11 +7,8 @@
 //! be lost: the button reads up and winit never dispatches an Up. `Releasing` waits out a grace
 //! for one, then gives up and asks the runtime to end the press ([`Effect::ReleaseLost`]).
 
+use std::{collections::VecDeque, time::{Duration, Instant}};
 use crate::machine::Effects;
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
 
 pub(super) type Point = (f32, f32);
 
@@ -30,9 +27,7 @@ pub(super) struct Click {
 }
 
 impl Click {
-    fn up(at: Point) -> Self {
-        Self { down: false, at, ends: None }
-    }
+    fn up(at: Point) -> Self { Self { down: false, at, ends: None } }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,15 +45,11 @@ pub(super) enum Hold {
 }
 
 impl Default for Hold {
-    fn default() -> Self {
-        Self::Free { ups: VecDeque::new() }
-    }
+    fn default() -> Self { Self::Free { ups: VecDeque::new() } }
 }
 
 impl Hold {
-    pub(super) fn captured(&self) -> bool {
-        !matches!(self, Self::Free { .. })
-    }
+    pub(super) fn captured(&self) -> bool { !matches!(self, Self::Free { .. }) }
 
     /// When a lost release gives up, for the event loop to sample the pointer then even if
     /// nothing else moves.
@@ -78,9 +69,7 @@ impl Hold {
     fn queued_down(&self) -> bool {
         match self {
             Self::Free { .. } => false,
-            Self::Pressed { clicks, .. } | Self::Releasing { clicks, .. } | Self::Rebound { clicks, .. } => {
-                clicks.iter().any(|click| click.down)
-            }
+            Self::Pressed { clicks, .. } | Self::Releasing { clicks, .. } | Self::Rebound { clicks, .. } => clicks.iter().any(|click| click.down),
         }
     }
 
@@ -98,9 +87,7 @@ impl Hold {
     pub(super) fn queued(&self) -> bool {
         match self {
             Self::Free { ups, .. } => !ups.is_empty(),
-            Self::Pressed { clicks, .. } | Self::Releasing { clicks, .. } | Self::Rebound { clicks, .. } => {
-                !clicks.is_empty()
-            }
+            Self::Pressed { clicks, .. } | Self::Releasing { clicks, .. } | Self::Rebound { clicks, .. } => !clicks.is_empty(),
         }
     }
 
@@ -119,9 +106,7 @@ impl Hold {
     fn lost_point(&self) -> Option<Point> {
         let (clicks, rose) = match self {
             Self::Free { .. } => return None,
-            Self::Pressed { clicks, at } | Self::Releasing { clicks, at, .. } | Self::Rebound { clicks, at } => {
-                (clicks, *at)
-            }
+            Self::Pressed { clicks, at } | Self::Releasing { clicks, at, .. } | Self::Rebound { clicks, at } => (clicks, *at),
         };
         clicks.front().and_then(|click| if click.down { click.ends } else { Some(click.at) }).or(Some(rose))
     }
@@ -130,9 +115,7 @@ impl Hold {
     fn lost_before(&self) -> Option<Point> {
         let (clicks, rose) = match self {
             Self::Free { .. } => return None,
-            Self::Pressed { clicks, at } | Self::Releasing { clicks, at, .. } | Self::Rebound { clicks, at } => {
-                (clicks, *at)
-            }
+            Self::Pressed { clicks, at } | Self::Releasing { clicks, at, .. } | Self::Rebound { clicks, at } => (clicks, *at),
         };
         clicks.back().is_none_or(|click| click.down).then_some(rose)
     }
@@ -170,11 +153,7 @@ pub(super) fn step(hold: &mut Hold, event: Event) -> Effects<Effect> {
             match hold {
                 Hold::Free { .. } if !over => {}
                 Hold::Free { ups } if !down => ups.push_back(at),
-                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. }
-                    if !down =>
-                {
-                    clicks.push_back(Click::up(at))
-                }
+                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. } if !down => clicks.push_back(Click::up(at)),
                 _ => {
                     let ends = hold.lost_before();
                     let mut clicks = std::mem::take(hold).into_clicks();
@@ -187,11 +166,8 @@ pub(super) fn step(hold: &mut Hold, event: Event) -> Effects<Effect> {
         Event::Dispatched { down } => {
             let click = match hold {
                 Hold::Free { ups } if !down => ups.pop_front().map(Click::up),
-                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. }
-                    if clicks.front().is_some_and(|click| click.down == down) =>
-                {
-                    clicks.pop_front()
-                }
+                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. } if clicks.front().is_some_and(|click| click.down == down) =>
+                    clicks.pop_front(),
                 _ => None,
             };
             let Some(click) = click else { return Effects::none() };
@@ -203,9 +179,8 @@ pub(super) fn step(hold: &mut Hold, event: Event) -> Effects<Effect> {
         Event::Positioning => {
             let ends = match hold {
                 Hold::Free { .. } => None,
-                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. } => {
-                    clicks.front_mut().and_then(|click| click.ends.take())
-                }
+                Hold::Pressed { clicks, .. } | Hold::Releasing { clicks, .. } | Hold::Rebound { clicks, .. } =>
+                    clicks.front_mut().and_then(|click| click.ends.take()),
             };
             ends.map_or(Effects::none(), |at| Effects::one(Effect::ReleaseLost(at)))
         }
@@ -253,9 +228,7 @@ fn sampled(hold: &mut Hold, button_down: bool, now: Instant, point: Point) -> Ef
             Effects::none()
         }
         Hold::Releasing { .. } => {
-            if due.is_some_and(|due| now < due) {
-                return Effects::none();
-            }
+            if due.is_some_and(|due| now < due) { return Effects::none(); }
             let lost = hold.lost_point();
             *hold = Hold::default();
             lost.map_or(Effects::none(), |at| Effects::one(Effect::ReleaseLost(at)))

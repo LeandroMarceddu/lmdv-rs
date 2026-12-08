@@ -15,9 +15,7 @@ struct S {
 }
 
 fn view(s: &S, cx: &mut Cx<S>) -> El {
-    if s.window_scale > 0.0 {
-        cx.time_scale(s.window_scale);
-    }
+    if s.window_scale > 0.0 { cx.time_scale(s.window_scale); }
     let stagger = Stagger::new(s.delay);
     let rows = (0..s.rows).map(|i| {
         let mut row = el()
@@ -26,9 +24,7 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
             .fill(rune::Color::BLACK)
             .transition(Transition::offset(0.0, RISE).combined(Transition::opacity()))
             .enter_delay(stagger.start(s.delay).delay(i, s.rows));
-        if s.own_scale > 0.0 {
-            row = row.time_scale(s.own_scale);
-        }
+        if s.own_scale > 0.0 { row = row.time_scale(s.own_scale); }
         row
     });
     col().w_full().h_full().children(rows)
@@ -143,12 +139,8 @@ fn reduce_motion_keeps_the_delay_and_only_fades() {
         t += 1.0 / HZ;
         let (offset, opacity) = row(&rt, 0).unwrap();
         assert_eq!(offset, 1.0, "t={t:.3}: nothing travels");
-        if t < 0.3 - 1e-6 {
-            assert_eq!(opacity, 0.0, "t={t:.3}: the fade waits");
-        }
-        if opacity >= 1.0 && shown.is_none() {
-            shown = Some(t);
-        }
+        if t < 0.3 - 1e-6 { assert_eq!(opacity, 0.0, "t={t:.3}: the fade waits"); }
+        if opacity >= 1.0 && shown.is_none() { shown = Some(t); }
     }
     let shown = shown.unwrap();
     assert!(shown > 0.3 && shown < 0.6, "the short fade, after the delay: {shown}");
@@ -166,9 +158,7 @@ fn a_staggered_list_of_five_enters_in_order() {
         for (i, start) in starts.iter_mut().enumerate() {
             let (offset, opacity) = row(&rt, i).unwrap();
             assert!((offset - opacity).abs() < 0.02, "row {i} t={t:.3}: offset {offset}, opacity {opacity}");
-            if opacity > 0.0 && start.is_none() {
-                *start = Some(t);
-            }
+            if opacity > 0.0 && start.is_none() { *start = Some(t); }
         }
     }
     let starts = starts.map(Option::unwrap);

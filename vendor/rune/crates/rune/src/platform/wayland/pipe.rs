@@ -14,7 +14,11 @@ use crate::time::Instant;
 /// rounding sub-millisecond remainders up to 1 ms and clamping to `i32::MAX`.
 pub(crate) fn timeout_ms(remaining: Duration) -> i32 {
     let millis = remaining.as_millis();
-    let rounded = if remaining.subsec_nanos() % 1_000_000 != 0 { millis.saturating_add(1) } else { millis };
+    let rounded = if !remaining.subsec_nanos().is_multiple_of(1_000_000) {
+        millis.saturating_add(1)
+    } else {
+        millis
+    };
     rounded.clamp(1, i32::MAX as u128) as i32
 }
 
@@ -59,7 +63,11 @@ pub(crate) trait Driver {
 /// Reads up to `max_bytes` from `driver` within `timeout`. Returns `None` when cancelled,
 /// `Some(ReadOutcome::TooLarge)` as soon as the peer sends byte `max_bytes + 1`, and
 /// `Some(ReadOutcome::TimedOut)` when `timeout` elapses before EOF.
-pub(crate) fn read_bounded<D: Driver>(driver: &mut D, max_bytes: usize, timeout: Duration) -> Option<ReadOutcome> {
+pub(crate) fn read_bounded<D: Driver>(
+    driver: &mut D,
+    max_bytes: usize,
+    timeout: Duration,
+) -> Option<ReadOutcome> {
     let deadline = driver.now() + timeout;
     let mut out = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -113,12 +121,15 @@ pub(crate) mod unix {
     use super::{Driver, Poll, Read, ReadOutcome, read_bounded};
 
     /// Bound on joining a signalled watch or pipe worker thread during teardown.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
     pub(crate) const THREAD_JOIN_BOUND: Duration = Duration::from_millis(500);
 
     /// Completion signal paired with a `JoinHandle` so teardown can do a real bounded join.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
     #[derive(Clone)]
     pub(crate) struct DoneFlag(Arc<(Mutex<bool>, Condvar)>);
 
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
     impl DoneFlag {
         pub(crate) fn new() -> (Self, Self) {
             let inner = Arc::new((Mutex::new(false), Condvar::new()));
@@ -138,12 +149,15 @@ pub(crate) mod unix {
         pub(crate) fn wait_bound(&self, bound: Duration) -> bool {
             let (lock, cond) = &*self.0;
             let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-            let (guard, _) = cond.wait_timeout_while(guard, bound, |done| !*done).unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = cond
+                .wait_timeout_while(guard, bound, |done| !*done)
+                .unwrap_or_else(|e| e.into_inner());
             *guard
         }
     }
 
     /// Marks `DoneFlag` on drop so the signal fires even if the worker thread unwinds.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
     pub(crate) struct SignalOnDrop(pub(crate) DoneFlag);
 
     impl Drop for SignalOnDrop {
@@ -153,7 +167,12 @@ pub(crate) mod unix {
     }
 
     /// Waits up to `bound` for `done` to fire, then performs a real `JoinHandle::join`.
-    pub(crate) fn join_bounded(handle: std::thread::JoinHandle<()>, done: &DoneFlag, bound: Duration) -> bool {
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
+    pub(crate) fn join_bounded(
+        handle: std::thread::JoinHandle<()>,
+        done: &DoneFlag,
+        bound: Duration,
+    ) -> bool {
         if done.wait_bound(bound) {
             handle.join().ok();
             true
@@ -201,10 +220,22 @@ pub(crate) mod unix {
                     }
                 }
                 // SAFETY: both descriptors are newly created and owned exclusively by `StopSignal`.
-                Some(Self {
-                    read: unsafe { OwnedFd::from_raw_fd(fds[0]) },
-                    write: unsafe { OwnedFd::from_raw_fd(fds[1]) },
-                })
+                let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+                Some(Self { read, write })
+            }
+        }
+
+        #[cfg_attr(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))), allow(dead_code))]
+        #[allow(unsafe_code)]
+        pub(crate) fn drain(&self) {
+            let fd = self.poll_fd();
+            let mut buf = [0u8; 64];
+            loop {
+                // SAFETY: `fd` is an open non-blocking descriptor owned by `self` and `buf` is writable.
+                let ret = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+                if ret <= 0 {
+                    break;
+                }
             }
         }
 
@@ -243,7 +274,10 @@ pub(crate) mod unix {
 
     impl CancelToken {
         pub(crate) fn new() -> Option<Self> {
-            Some(Self { cancelled: AtomicBool::new(false), signal: StopSignal::new()? })
+            Some(Self {
+                cancelled: AtomicBool::new(false),
+                signal: StopSignal::new()?,
+            })
         }
 
         pub(crate) fn cancel(&self) {
@@ -253,6 +287,11 @@ pub(crate) mod unix {
 
         pub(crate) fn is_cancelled(&self) -> bool {
             self.cancelled.load(Ordering::Acquire)
+        }
+
+        /// The descriptor a `poll(2)` waits on to wake promptly when cancelled.
+        pub(crate) fn poll_fd(&self) -> RawFd {
+            self.signal.poll_fd()
         }
     }
 
@@ -369,5 +408,96 @@ pub(crate) mod unix {
         }
         // SAFETY: both descriptors are newly created and owned exclusively here.
         unsafe { Some((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]))) }
+    }
+
+    /// Running bounded pipe-reader worker thread paired with its cancellation token and
+    /// completion signal.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
+    pub(crate) struct ActiveReader {
+        cancel: Arc<CancelToken>,
+        done: DoneFlag,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
+    impl ActiveReader {
+        /// Spawns a named background reader thread reading `read_fd` up to `max_bytes` within
+        /// `timeout`, invoking `on_complete` when the read finishes without being cancelled.
+        pub(crate) fn spawn(
+            name: &str,
+            read_fd: OwnedFd,
+            cancel: Arc<CancelToken>,
+            max_bytes: usize,
+            timeout: Duration,
+            on_complete: impl FnOnce(ReadOutcome) + Send + 'static,
+        ) -> Option<Self> {
+            let (done, signal_done) = DoneFlag::new();
+            let worker_cancel = Arc::clone(&cancel);
+            let thread = std::thread::Builder::new()
+                .name(name.into())
+                .spawn(move || {
+                    let outcome = {
+                        let _signal = SignalOnDrop(signal_done);
+                        read_fd_bounded(read_fd, &worker_cancel, max_bytes, timeout)
+                    };
+                    if let Some(outcome) = outcome {
+                        on_complete(outcome);
+                    }
+                })
+                .ok()?;
+            Some(Self {
+                cancel,
+                done,
+                thread: Some(thread),
+            })
+        }
+
+        pub(crate) fn cancel(&self) {
+            self.cancel.cancel();
+        }
+
+        pub(crate) fn is_done(&self) -> bool {
+            self.done.is_done()
+        }
+
+        pub(crate) fn cancel_and_join(self) {
+            self.cancel.cancel();
+            self.join();
+        }
+
+        pub(crate) fn join(mut self) {
+            if let Some(thread) = self.thread.take() {
+                let _ = join_bounded(thread, &self.done, THREAD_JOIN_BOUND);
+            }
+        }
+
+        pub(crate) fn cancel_and_join_all(readers: impl IntoIterator<Item = Self>) {
+            let readers: Vec<Self> = readers.into_iter().collect();
+            for reader in &readers {
+                reader.cancel.cancel();
+            }
+            for reader in readers {
+                reader.join();
+            }
+        }
+
+        pub(crate) fn reap_done(readers: &mut Vec<Self>) {
+            let mut i = 0;
+            while i < readers.len() {
+                if readers[i].done.is_done() {
+                    readers.swap_remove(i).join();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    impl Drop for ActiveReader {
+        fn drop(&mut self) {
+            if self.thread.is_some() {
+                self.cancel.cancel();
+            }
+        }
     }
 }

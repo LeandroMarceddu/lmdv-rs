@@ -14,11 +14,14 @@ struct ButtonLogState {
 fn button_log_view(s: &ButtonLogState, _: &mut Cx<ButtonLogState>) -> El {
     let z = if s.zoom > 0.0 { s.zoom } else { 1.0 };
     col().key("root").size(300.0, 200.0).child(
-        el().key("observer").absolute(40.0, 25.0).size(100.0, 60.0).origin(0.0, 0.0).scale(z).on_any_press(
-            |s: &mut ButtonLogState, btn, p, tx| {
+        el().key("observer")
+            .absolute(40.0, 25.0)
+            .size(100.0, 60.0)
+            .origin(0.0, 0.0)
+            .scale(z)
+            .on_any_press(|s: &mut ButtonLogState, btn, p, tx| {
                 s.seen.push((btn, tx.button(), p));
-            },
-        ),
+            }),
     )
 }
 
@@ -79,13 +82,11 @@ struct OrderState {
 }
 
 fn order_view(_: &OrderState, _: &mut Cx<OrderState>) -> El {
-    col()
-        .key("root")
+    col().key("root")
         .size(300.0, 200.0)
         .on_any_press(|s: &mut OrderState, _, _, _| s.events.push("obs:root"))
         .child(
-            col()
-                .key("panel")
+            col().key("panel")
                 .size(200.0, 120.0)
                 .on_any_press(|s: &mut OrderState, _, _, _| s.events.push("obs:panel"))
                 .child(
@@ -93,12 +94,8 @@ fn order_view(_: &OrderState, _: &mut Cx<OrderState>) -> El {
                         .size(100.0, 40.0)
                         .press_on_down()
                         .on_drag(|s: &mut OrderState, d, _| {
-                            if d.phase == Phase::Down {
-                                s.events.push("drag:down");
-                            }
-                            if d.phase == Phase::Up {
-                                s.events.push("drag:up");
-                            }
+                            if d.phase == Phase::Down { s.events.push("drag:down"); }
+                            if d.phase == Phase::Up { s.events.push("drag:up"); }
                         })
                         .on_press(|s: &mut OrderState| s.events.push("target:press"))
                         .on_button(|s: &mut OrderState, _, _| {
@@ -165,35 +162,46 @@ impl Default for PopupState {
 
 fn popup_view(s: &PopupState, _: &mut Cx<PopupState>) -> El {
     let style = TextStyle::new(14.0, 400.0);
-    col()
-        .key("root")
-        .size(400.0, 240.0)
-        .gap(8.0)
-        .child(el().key("action-btn").size(120.0, 32.0).on_press(|s: &mut PopupState| s.action_clicks += 1))
+    col().key("root").size(400.0, 240.0).gap(8.0)
+        .child(
+            el().key("action-btn")
+                .size(120.0, 32.0)
+                .on_press(|s: &mut PopupState| s.action_clicks += 1),
+        )
         .child(
             el().key("keep-focus-btn")
                 .size(120.0, 32.0)
                 .preserve_focus_on_press(true)
                 .on_press(|s: &mut PopupState| s.keep_focus_clicks += 1),
         )
-        .child(text_input(&s.field, style).key("field").size(160.0, 28.0).on_edit(|s: &mut PopupState| &mut s.field))
+        .child(
+            text_input(&s.field, style)
+                .key("field")
+                .size(160.0, 28.0)
+                .on_edit(|s: &mut PopupState| &mut s.field),
+        )
         .child(
             text_input(&s.combo, style)
                 .key("combo")
                 .size(160.0, 28.0)
                 .on_edit(|s: &mut PopupState| &mut s.combo)
                 .on_any_press(|s: &mut PopupState, btn, p, _| {
-                    if btn == PointerButton::Primary && p.x >= 0.0 && p.y >= 0.0 && p.x <= 160.0 && p.y <= 28.0 {
+                    if btn == PointerButton::Primary
+                        && p.x >= 0.0 && p.y >= 0.0 && p.x <= 160.0 && p.y <= 28.0
+                    {
                         s.combo_open = true;
                     }
                 }),
         )
         .children(s.popup_open.then(|| {
-            el().key("popup").absolute(220.0, 10.0).size(150.0, 80.0).on_any_press(|s: &mut PopupState, _, p, _| {
-                if p.x < 0.0 || p.y < 0.0 || p.x > 150.0 || p.y > 80.0 {
-                    s.popup_open = false;
-                }
-            })
+            el().key("popup")
+                .absolute(220.0, 10.0)
+                .size(150.0, 80.0)
+                .on_any_press(|s: &mut PopupState, _, p, _| {
+                    if p.x < 0.0 || p.y < 0.0 || p.x > 150.0 || p.y > 80.0 {
+                        s.popup_open = false;
+                    }
+                })
         }))
 }
 
@@ -337,8 +345,7 @@ struct ScopeState {
 }
 
 fn scope_view(s: &ScopeState, _: &mut Cx<ScopeState>) -> El {
-    col()
-        .key("root")
+    col().key("root")
         .size(300.0, 200.0)
         .on_any_press(|s: &mut ScopeState, _, _, _| s.events.push("obs:behind"))
         .child(
@@ -354,8 +361,7 @@ fn scope_view(s: &ScopeState, _: &mut Cx<ScopeState>) -> El {
                 .on_any_press(|s: &mut ScopeState, _, _, _| s.events.push("obs:exiting"))
         }))
         .children(s.show_modal.then(|| {
-            col()
-                .key("modal")
+            col().key("modal")
                 .absolute(80.0, 40.0)
                 .size(140.0, 100.0)
                 .modal(true, |s: &mut ScopeState| {
@@ -439,9 +445,7 @@ fn passive_view(s: &PassiveState, cx: &mut Cx<PassiveState>) -> El {
     cx.press_cursor(Cursor::Pointer);
     s.views.set(s.views.get() + 1);
     let live = s.live_counter.clone();
-    col()
-        .key("root")
-        .size(200.0, 120.0)
+    col().key("root").size(200.0, 120.0)
         .child(
             el().key("under")
                 .absolute(10.0, 10.0)
@@ -450,12 +454,13 @@ fn passive_view(s: &PassiveState, cx: &mut Cx<PassiveState>) -> El {
         )
         .children(s.mount_observer.then(move || {
             let live = live.clone();
-            el().key("passive-cover").absolute(0.0, 0.0).size(200.0, 120.0).on_any_press(
-                move |_: &mut PassiveState, _, _, tx| {
+            el().key("passive-cover")
+                .absolute(0.0, 0.0)
+                .size(200.0, 120.0)
+                .on_any_press(move |_: &mut PassiveState, _, _, tx| {
                     live.set(live.get() + 1.0);
                     tx.live_only();
-                },
-            )
+                })
         }))
 }
 
@@ -527,8 +532,7 @@ impl Default for PressingState {
 }
 
 fn pressing_view(s: &PressingState, _: &mut Cx<PressingState>) -> El {
-    col()
-        .key("area")
+    col().key("area")
         .size(300.0, 200.0)
         .on_pointer_move_local(|s: &mut PressingState, p, _| s.move_pressing.push(p.pressing))
         .on_secondary_press_local(|s: &mut PressingState, p, _| s.secondary_pressing.push(p.pressing))
@@ -580,10 +584,8 @@ fn pointer_event_pressing_tracks_held_buttons_across_text_inputs_unmount_and_can
     rt.pointer_up(25.0, 15.0);
     rt.pointer_move(35.0, 15.0);
     rt.frame(0.0);
-    assert!(
-        rt.state.move_pressing.iter().all(|&p| !p) && !rt.state.move_pressing.is_empty(),
-        "pressing clears to false on release even after target unmounted"
-    );
+    assert!(rt.state.move_pressing.iter().all(|&p| !p) && !rt.state.move_pressing.is_empty(),
+        "pressing clears to false on release even after target unmounted");
 
     // Secondary, Middle, Back, Forward, and Other buttons set pressing == true while held
     // and false after release.
@@ -604,10 +606,8 @@ fn pointer_event_pressing_tracks_held_buttons_across_text_inputs_unmount_and_can
         rt.button_up(185.0, 120.0, btn);
         rt.pointer_move(190.0, 120.0);
         rt.frame(0.0);
-        assert!(
-            rt.state.move_pressing.iter().all(|&p| !p) && !rt.state.move_pressing.is_empty(),
-            "pressing should be false after {btn:?} released"
-        );
+        assert!(rt.state.move_pressing.iter().all(|&p| !p) && !rt.state.move_pressing.is_empty(),
+            "pressing should be false after {btn:?} released");
     }
     assert_eq!(rt.state.secondary_pressing, [false], "secondary release sees pressing == false");
 

@@ -3,12 +3,9 @@
 use rune::{App, AppSpec, Color, Cx, El, Spring, el};
 
 fn view(wide: &bool, _: &mut Cx<bool>) -> El {
-    el().key("root").size(480.0, 120.0).child(
-        el().key("pill")
-            .size(if *wide { 400.0 } else { 100.0 }, 60.0)
-            .fill(Color { r: 0.4, g: 0.65, b: 1.0, a: 1.0 })
-            .motion(Spring::new(0.6, 0.0)),
-    )
+    el().key("root").size(480.0, 120.0).child(el().key("pill")
+        .size(if *wide { 400.0 } else { 100.0 }, 60.0)
+        .fill(Color { r: 0.4, g: 0.65, b: 1.0, a: 1.0 }).motion(Spring::new(0.6, 0.0)))
 }
 
 fn main() {

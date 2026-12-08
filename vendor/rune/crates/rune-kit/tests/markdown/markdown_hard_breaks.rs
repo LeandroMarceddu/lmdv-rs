@@ -10,11 +10,7 @@ fn tick<T: 'static>(rt: &mut Runtime<T>) {
     rt.frame(1.0 / 60.0);
 }
 
-fn copy<T: 'static>(
-    rt: &mut Runtime<T>,
-    clipboard: &rune::clipboard::MemoryClipboard,
-    f: impl FnOnce(&mut rune::Tx),
-) -> String {
+fn copy<T: 'static>(rt: &mut Runtime<T>, clipboard: &rune::clipboard::MemoryClipboard, f: impl FnOnce(&mut rune::Tx)) -> String {
     rt.update(|_, tx| f(tx));
     tick(rt);
     rt.key(KeyEvent { key: Key::Command('c'), mods: Mods { cmd: true, ..Mods::default() } });
@@ -111,10 +107,13 @@ fn selection_geometry_and_drag_across_soft_break_lines() {
         (),
         |_: &(), _: &mut Cx<()>| {
             let k = Kit::neutral(true);
-            col()
-                .w_full()
-                .padding(10.0)
-                .child(Markdown::new("First line\nSecond line").hard_breaks(true).selectable(true).build(&k).key("msg"))
+            col().w_full().padding(10.0).child(
+                Markdown::new("First line\nSecond line")
+                    .hard_breaks(true)
+                    .selectable(true)
+                    .build(&k)
+                    .key("msg"),
+            )
         },
         (480.0, 300.0),
         Env::new(true, 2.0),
@@ -178,7 +177,13 @@ fn accessibility_tree_and_web_mirror_match_hard_break() {
             (src, hard_breaks),
             |&(src, hard_breaks): &(&'static str, bool), _: &mut Cx<(&'static str, bool)>| {
                 let k = Kit::neutral(true);
-                col().w(480.0).child(Markdown::new(src).hard_breaks(hard_breaks).selectable(true).build(&k).key("msg"))
+                col().w(480.0).child(
+                    Markdown::new(src)
+                        .hard_breaks(hard_breaks)
+                        .selectable(true)
+                        .build(&k)
+                        .key("msg"),
+                )
             },
             (480.0, 300.0),
             Env::new(true, 1.0),
@@ -201,9 +206,7 @@ fn accessibility_tree_and_web_mirror_match_hard_break() {
             .nodes
             .into_iter()
             .map(|(_, n)| {
-                let bounds = n
-                    .bounds()
-                    .map(|b| [b.x0.round() as i32, b.y0.round() as i32, b.x1.round() as i32, b.y1.round() as i32]);
+                let bounds = n.bounds().map(|b| [b.x0.round() as i32, b.y0.round() as i32, b.x1.round() as i32, b.y1.round() as i32]);
                 (n.role(), n.label().map(str::to_owned), n.value().map(str::to_owned), bounds)
             })
             .collect();

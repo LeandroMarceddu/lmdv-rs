@@ -67,7 +67,13 @@ impl StrokeDash {
         debug_assert!(first_len >= 0.0);
         debug_assert!(first_index < dash_array.len());
 
-        Some(StrokeDash { array: dash_array, offset: dash_offset, interval_len, first_len, first_index })
+        Some(StrokeDash {
+            array: dash_array,
+            offset: dash_offset,
+            interval_len,
+            first_len,
+            first_index,
+        })
     }
 }
 
@@ -248,7 +254,10 @@ impl<'a> ContourMeasureIter<'a> {
         // so we compare midpoints
         const CHEAP_DIST_LIMIT: f32 = 0.5; // just made this value up
 
-        ContourMeasureIter { iter: path.segments(), tolerance: CHEAP_DIST_LIMIT * res_scale.invert() }
+        ContourMeasureIter {
+            iter: path.segments(),
+            tolerance: CHEAP_DIST_LIMIT * res_scale.invert(),
+        }
     }
 }
 
@@ -350,7 +359,12 @@ impl Iterator for ContourMeasureIter<'_> {
         if have_seen_close {
             let prev_d = distance;
             let first_pt = contour.points[0];
-            distance = contour.compute_line_seg(contour.points[point_index], first_pt, distance, point_index);
+            distance = contour.compute_line_seg(
+                contour.points[point_index],
+                first_pt,
+                distance,
+                point_index,
+            );
 
             if distance > prev_d {
                 contour.points.push(first_pt);
@@ -401,7 +415,13 @@ struct ContourMeasure {
 }
 
 impl ContourMeasure {
-    fn push_segment(&self, mut start_d: f32, mut stop_d: f32, start_with_move_to: bool, pb: &mut PathBuilder) {
+    fn push_segment(
+        &self,
+        mut start_d: f32,
+        mut stop_d: f32,
+        start_with_move_to: bool,
+        pb: &mut PathBuilder,
+    ) {
         if start_d < 0.0 {
             start_d = 0.0;
         }
@@ -434,16 +454,34 @@ impl ContourMeasure {
         debug_assert!(stop_seg_index <= stop_seg_index);
         let mut p = Point::zero();
         if start_with_move_to {
-            compute_pos_tan(&self.points[seg.point_index..], seg.kind, start_t, Some(&mut p), None);
+            compute_pos_tan(
+                &self.points[seg.point_index..],
+                seg.kind,
+                start_t,
+                Some(&mut p),
+                None,
+            );
             pb.move_to(p.x, p.y);
         }
 
         if seg.point_index == stop_seg.point_index {
-            segment_to(&self.points[seg.point_index..], seg.kind, start_t, stop_t, pb);
+            segment_to(
+                &self.points[seg.point_index..],
+                seg.kind,
+                start_t,
+                stop_t,
+                pb,
+            );
         } else {
             let mut new_seg_index = seg_index;
             loop {
-                segment_to(&self.points[seg.point_index..], seg.kind, start_t, NormalizedF32::ONE, pb);
+                segment_to(
+                    &self.points[seg.point_index..],
+                    seg.kind,
+                    start_t,
+                    NormalizedF32::ONE,
+                    pb,
+                );
 
                 let old_point_index = seg.point_index;
                 loop {
@@ -461,7 +499,13 @@ impl ContourMeasure {
                 }
             }
 
-            segment_to(&self.points[seg.point_index..], seg.kind, NormalizedF32::ZERO, stop_t, pb);
+            segment_to(
+                &self.points[seg.point_index..],
+                seg.kind,
+                NormalizedF32::ZERO,
+                stop_t,
+                pb,
+            );
         }
     }
 
@@ -490,19 +534,31 @@ impl ContourMeasure {
         debug_assert!(distance >= start_d);
         debug_assert!(seg.distance > start_d);
 
-        let t = start_t + (seg.scalar_t() - start_t) * (distance - start_d) / (seg.distance - start_d);
+        let t =
+            start_t + (seg.scalar_t() - start_t) * (distance - start_d) / (seg.distance - start_d);
         let t = NormalizedF32::new(t)?;
         Some((index, t))
     }
 
-    fn compute_line_seg(&mut self, p0: Point, p1: Point, mut distance: f32, point_index: usize) -> f32 {
+    fn compute_line_seg(
+        &mut self,
+        p0: Point,
+        p1: Point,
+        mut distance: f32,
+        point_index: usize,
+    ) -> f32 {
         let d = p0.distance(p1);
         debug_assert!(d >= 0.0);
         let prev_d = distance;
         distance += d;
         if distance > prev_d {
             debug_assert!(point_index < self.points.len());
-            self.segments.push(Segment { distance, point_index, t_value: MAX_T_VALUE, kind: SegmentType::Line });
+            self.segments.push(Segment {
+                distance,
+                point_index,
+                t_value: MAX_T_VALUE,
+                kind: SegmentType::Line,
+            });
         }
 
         distance
@@ -524,15 +580,38 @@ impl ContourMeasure {
             let half_t = (min_t + max_t) >> 1;
 
             path_geometry::chop_quad_at(&[p0, p1, p2], NormalizedF32Exclusive::HALF, &mut tmp);
-            distance = self.compute_quad_segs(tmp[0], tmp[1], tmp[2], distance, min_t, half_t, point_index, tolerance);
-            distance = self.compute_quad_segs(tmp[2], tmp[3], tmp[4], distance, half_t, max_t, point_index, tolerance);
+            distance = self.compute_quad_segs(
+                tmp[0],
+                tmp[1],
+                tmp[2],
+                distance,
+                min_t,
+                half_t,
+                point_index,
+                tolerance,
+            );
+            distance = self.compute_quad_segs(
+                tmp[2],
+                tmp[3],
+                tmp[4],
+                distance,
+                half_t,
+                max_t,
+                point_index,
+                tolerance,
+            );
         } else {
             let d = p0.distance(p2);
             let prev_d = distance;
             distance += d;
             if distance > prev_d {
                 debug_assert!(point_index < self.points.len());
-                self.segments.push(Segment { distance, point_index, t_value: max_t, kind: SegmentType::Quad });
+                self.segments.push(Segment {
+                    distance,
+                    point_index,
+                    t_value: max_t,
+                    kind: SegmentType::Quad,
+                });
             }
         }
 
@@ -555,7 +634,11 @@ impl ContourMeasure {
             let mut tmp = [Point::zero(); 7];
             let half_t = (min_t + max_t) >> 1;
 
-            path_geometry::chop_cubic_at2(&[p0, p1, p2, p3], NormalizedF32Exclusive::HALF, &mut tmp);
+            path_geometry::chop_cubic_at2(
+                &[p0, p1, p2, p3],
+                NormalizedF32Exclusive::HALF,
+                &mut tmp,
+            );
             distance = self.compute_cubic_segs(
                 tmp[0],
                 tmp[1],
@@ -584,7 +667,12 @@ impl ContourMeasure {
             distance += d;
             if distance > prev_d {
                 debug_assert!(point_index < self.points.len());
-                self.segments.push(Segment { distance, point_index, t_value: max_t, kind: SegmentType::Cubic });
+                self.segments.push(Segment {
+                    distance,
+                    point_index,
+                    t_value: max_t,
+                    kind: SegmentType::Cubic,
+                });
             }
         }
 
@@ -625,7 +713,10 @@ fn compute_pos_tan(
     match seg_kind {
         SegmentType::Line => {
             if let Some(pos) = pos {
-                *pos = Point::from_xy(interp(points[0].x, points[1].x, t), interp(points[0].y, points[1].y, t));
+                *pos = Point::from_xy(
+                    interp(points[0].x, points[1].x, t),
+                    interp(points[0].y, points[1].y, t),
+                );
             }
 
             if let Some(tangent) = tangent {
@@ -681,7 +772,10 @@ fn segment_to(
             if stop_t == NormalizedF32::ONE {
                 pb.line_to(points[1].x, points[1].y);
             } else {
-                pb.line_to(interp(points[0].x, points[1].x, stop_t), interp(points[0].y, points[1].y, stop_t));
+                pb.line_to(
+                    interp(points[0].x, points[1].x, stop_t),
+                    interp(points[0].y, points[1].y, stop_t),
+                );
             }
         }
         SegmentType::Quad => {
@@ -751,11 +845,19 @@ fn quad_too_curvy(p0: Point, p1: Point, p2: Point, tolerance: f32) -> bool {
 }
 
 fn cubic_too_curvy(p0: Point, p1: Point, p2: Point, p3: Point, tolerance: f32) -> bool {
-    let n0 =
-        cheap_dist_exceeds_limit(p1, interp_safe(p0.x, p3.x, 1.0 / 3.0), interp_safe(p0.y, p3.y, 1.0 / 3.0), tolerance);
+    let n0 = cheap_dist_exceeds_limit(
+        p1,
+        interp_safe(p0.x, p3.x, 1.0 / 3.0),
+        interp_safe(p0.y, p3.y, 1.0 / 3.0),
+        tolerance,
+    );
 
-    let n1 =
-        cheap_dist_exceeds_limit(p2, interp_safe(p0.x, p3.x, 2.0 / 3.0), interp_safe(p0.y, p3.y, 2.0 / 3.0), tolerance);
+    let n1 = cheap_dist_exceeds_limit(
+        p2,
+        interp_safe(p0.x, p3.x, 2.0 / 3.0),
+        interp_safe(p0.y, p3.y, 2.0 / 3.0),
+        tolerance,
+    );
 
     n0 || n1
 }

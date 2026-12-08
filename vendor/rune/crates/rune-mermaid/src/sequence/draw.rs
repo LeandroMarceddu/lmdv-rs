@@ -42,9 +42,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
         .map(|e| match e {
             Event::Message(m) => Some(measure(&m.text, small)),
             Event::Note(_, t) => Some(measure(t, small)),
-            Event::Open { label: t, .. } | Event::Else(t) => {
-                Some(measure(&if t.is_empty() { String::new() } else { format!("[{t}]") }, small))
-            }
+            Event::Open { label: t, .. } | Event::Else(t) => Some(measure(&if t.is_empty() { String::new() } else { format!("[{t}]") }, small)),
             _ => None,
         })
         .collect();
@@ -54,9 +52,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
     let mut need: Vec<(usize, usize, f32)> = Vec::new();
     for (i, e) in s.events.iter().enumerate() {
         match e {
-            Event::Message(m) if m.from != m.to => {
-                need.push((m.from.min(m.to), m.from.max(m.to), width_of(i) + 32.0 + number))
-            }
+            Event::Message(m) if m.from != m.to => need.push((m.from.min(m.to), m.from.max(m.to), width_of(i) + 32.0 + number)),
             Event::Message(m) if m.from + 1 < n => need.push((m.from, m.from + 1, width_of(i) + 48.0)),
             Event::Note(NotePos::Right(a), _) if a + 1 < n => need.push((*a, a + 1, width_of(i) + 40.0)),
             Event::Note(NotePos::Left(a), _) if *a > 0 => need.push((a - 1, *a, width_of(i) + 40.0)),
@@ -101,12 +97,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
             let x = cx[i] + (d - 1) as f32 * 4.0;
             let k = bars.marks.len();
             bars.part(Some(Part::Key(PartKind::Frame, format!("bar{k}"))));
-            bars.shape(
-                rounded_rect(x - BAR / 2.0, top, x + BAR / 2.0, y.max(top + 8.0), 1.0),
-                paint.node_fill,
-                paint.node_border,
-                1.0,
-            );
+            bars.shape(rounded_rect(x - BAR / 2.0, top, x + BAR / 2.0, y.max(top + 8.0), 1.0), paint.node_fill, paint.node_border, 1.0);
         }
     };
     let touch = |frames: &mut [Frame], x0: f32, x1: f32| {
@@ -128,12 +119,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
                     let x = edge_x(&active, m.from, true);
                     front.label_at(t, [x + 8.0, y], small, paint.muted, Align::Start);
                     line_y = y + t.size[1] + 6.0;
-                    let pts = vec![
-                        [x, line_y],
-                        [x + 30.0, line_y],
-                        [x + 30.0, line_y + 18.0],
-                        [x + 2.0 + tip_len(m.tip), line_y + 18.0],
-                    ];
+                    let pts = vec![[x, line_y], [x + 30.0, line_y], [x + 30.0, line_y + 18.0], [x + 2.0 + tip_len(m.tip), line_y + 18.0]];
                     stroke(&mut front, pts, m.dotted, paint);
                     tip(&mut front, m.tip, [x, line_y + 18.0], [-1.0, 0.0], paint);
                     touch(&mut frames, cx[m.from] - BAR, (x + 30.0).max(x + 8.0 + t.size[0]));
@@ -155,18 +141,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
                     }
                     if let Some((k, step)) = &mut number {
                         let m = measure(&k.to_string(), num_font);
-                        front.shape(
-                            rounded_rect(
-                                sx - (m.size[0] / 2.0 + 4.0).max(8.0),
-                                line_y - 8.0,
-                                sx + (m.size[0] / 2.0 + 4.0).max(8.0),
-                                line_y + 8.0,
-                                8.0,
-                            ),
-                            paint.line,
-                            paint.line,
-                            1.0,
-                        );
+                        front.shape(rounded_rect(sx - (m.size[0] / 2.0 + 4.0).max(8.0), line_y - 8.0, sx + (m.size[0] / 2.0 + 4.0).max(8.0), line_y + 8.0, 8.0), paint.line, paint.line, 1.0);
                         front.label(&m, [sx, line_y], num_font, paint.surface, Align::Center);
                         *k = k.saturating_add(*step);
                     }
@@ -224,9 +199,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
             Event::Open { kind, fill, .. } => {
                 let label = texts[i].clone().expect("frames are measured");
                 let kind = kind.as_deref().map(|k| measure(k, bold));
-                let h = kind
-                    .as_ref()
-                    .map_or(if fill.is_some() { 8.0 } else { 0.0 }, |k| k.size[1].max(label.size[1]) + 14.0);
+                let h = kind.as_ref().map_or(if fill.is_some() { 8.0 } else { 0.0 }, |k| k.size[1].max(label.size[1]) + 14.0);
                 frames.push(Frame { kind, label, fill: *fill, top: y, dividers: Vec::new(), x: [f32::MAX, f32::MIN] });
                 y += h;
             }
@@ -252,19 +225,8 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
                 tabs.part(Some(Part::Key(PartKind::Frame, key)));
                 if let Some(kind) = &f.kind {
                     let th = kind.size[1].max(f.label.size[1]) + 6.0;
-                    back.stroke(
-                        vec![[x0, f.top], [x1, f.top], [x1, bottom], [x0, bottom]],
-                        true,
-                        1.0,
-                        paint.node_border,
-                    );
-                    let tab = vec![
-                        [x0, f.top],
-                        [x0 + tab_w, f.top],
-                        [x0 + tab_w, f.top + th - 6.0],
-                        [x0 + tab_w - 6.0, f.top + th],
-                        [x0, f.top + th],
-                    ];
+                    back.stroke(vec![[x0, f.top], [x1, f.top], [x1, bottom], [x0, bottom]], true, 1.0, paint.node_border);
+                    let tab = vec![[x0, f.top], [x0 + tab_w, f.top], [x0 + tab_w, f.top + th - 6.0], [x0 + tab_w - 6.0, f.top + th], [x0, f.top + th]];
                     tabs.shape(tab, paint.node_fill, paint.node_border, 1.0);
                     tabs.label_at(kind, [x0 + 9.0, f.top + 3.0], bold, paint.text, Align::Start);
                     tabs.label_at(&f.label, [x0 + tab_w + 8.0, f.top + 3.0], small, paint.muted, Align::Start);
@@ -307,8 +269,7 @@ pub(crate) fn draw(s: &Sequence, paint: &DiagramStyle) -> Option<Scene> {
         groups_bg.label(title, [(x0 + x1) / 2.0, 7.0 + title.size[1] / 2.0], bold, paint.muted, Align::Center);
     }
 
-    let created: Vec<bool> =
-        (0..n).map(|i| s.events.iter().any(|e| matches!(e, Event::Create(a) if *a == i))).collect();
+    let created: Vec<bool> = (0..n).map(|i| s.events.iter().any(|e| matches!(e, Event::Create(a) if *a == i))).collect();
     for (i, p) in s.participants.iter().enumerate() {
         let size = boxes[i];
         let stop = ends[i].unwrap_or(end);
@@ -374,9 +335,7 @@ fn head(c: &mut Canvas, kind: Kind, label: &Measured, top: [f32; 2], size: [f32;
     let [x, y] = top;
     let (w, h) = (size[0], size[1]);
     let ring = |c: &mut Canvas, at: [f32; 2], r: f32| c.shape(ellipse(at, r, r), paint.node_fill, paint.line, 1.25);
-    let under = |c: &mut Canvas, glyph: f32| {
-        c.label(label, [x, y + glyph + label.size[1] / 2.0], paint.font, paint.text, Align::Center)
-    };
+    let under = |c: &mut Canvas, glyph: f32| c.label(label, [x, y + glyph + label.size[1] / 2.0], paint.font, paint.text, Align::Center);
     let colors = [paint.node_fill, paint.node_border, paint.text];
     match kind {
         Kind::Box => {

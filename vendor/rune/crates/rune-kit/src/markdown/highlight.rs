@@ -86,17 +86,7 @@ impl std::hash::Hash for Highlight {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         let Highlight { current, bg, fg, ring, pad, radius, vpad, key } = self;
         let bits = |v: Option<f32>| v.map(|x| if x == 0.0 { 0 } else { x.to_bits() });
-        (
-            current,
-            bg,
-            fg,
-            ring.map(|(c, w)| (c, if w == 0.0 { 0 } else { w.to_bits() })),
-            bits(*pad),
-            bits(*radius),
-            bits(*vpad),
-            key,
-        )
-            .hash(state);
+        (current, bg, fg, ring.map(|(c, w)| (c, if w == 0.0 { 0 } else { w.to_bits() })), bits(*pad), bits(*radius), bits(*vpad), key).hash(state);
     }
 }
 

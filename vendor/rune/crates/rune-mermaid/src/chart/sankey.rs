@@ -146,13 +146,7 @@ pub(crate) fn draw(s: &Sankey, paint: &DiagramStyle) -> Option<Scene> {
             let mid = |i: usize| {
                 let (mut sum, mut w) = (0.0, 0.0);
                 for &(a, b, v) in &s.links {
-                    let other = if b == i && forward {
-                        a
-                    } else if a == i && !forward {
-                        b
-                    } else {
-                        continue;
-                    };
+                    let other = if b == i && forward { a } else if a == i && !forward { b } else { continue };
                     sum += (y[other] + h[other] / 2.0) * v;
                     w += v;
                 }

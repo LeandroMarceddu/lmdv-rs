@@ -6,10 +6,10 @@
 use std::time::Duration;
 
 use rune::{Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, Spring, col, el};
-use rune_kit::shell::{
-    PaneMotion, PaneState, Reorder, RowStatus, Sidebar, SidebarPeek, SidebarRow, SidebarToggle, SplitView, Toolbar,
-};
+use rune_kit::shell::{PaneMotion, PaneState, Reorder, RowStatus, Sidebar, SidebarPeek, SidebarRow, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{ControlSize, Kit};
+
+use crate::support::{find, settle};
 
 const ROWS: usize = 5;
 
@@ -49,25 +49,14 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
             .status(if id == 0 { RowStatus::Busy } else { RowStatus::Unread })
             .on_close(move |s: &mut S, _| s.closed.push(id))
             .on_select(move |s: &mut S, _| s.picked = id)
-            .reorder(
-                &s.reorder,
-                i,
-                s.order.len(),
-                |s: &mut S| &mut s.reorder,
-                |s: &mut S, from, to| {
-                    let id = s.order.remove(from);
-                    s.order.insert(to, id);
-                },
-            );
+            .reorder(&s.reorder, i, s.order.len(), |s: &mut S| &mut s.reorder, |s: &mut S, from, to| {
+                let id = s.order.remove(from);
+                s.order.insert(to, id);
+            });
         r = r.selected(s.picked == id);
         r.build(&k).key(format!("row{id}"))
     });
-    let sidebar = Sidebar::new()
-        .inset(0.0)
-        .header_gap(4.0)
-        .header_padding(8.0, 16.0)
-        .row_gap(4.0)
-        .header(SidebarRow::new("Home").build(&k).key("home"));
+    let sidebar = Sidebar::new().inset(0.0).header_gap(4.0).header_padding(8.0, 16.0).row_gap(4.0).header(SidebarRow::new("Home").build(&k).key("home"));
     let sidebar = rows.fold(sidebar, |sb, r| sb.child(r));
     SplitView::new(col().key("body").w_full().h_full())
         .sidebar(&s.sidebar, |s: &mut S| &mut s.sidebar, sidebar.build(&k))
@@ -77,24 +66,9 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
         .frame_inset(8.0)
         .toolbar_in_panel()
         .sidebar_padding(18.0, 10.0)
-        .sidebar_toggle(
-            SidebarToggle::new()
-                .size(ControlSize::Large)
-                .past_lights(16.0)
-                .edge(18.0)
-                .gap(4.0)
-                .in_header()
-                .unread(true),
-        )
+        .sidebar_toggle(SidebarToggle::new().size(ControlSize::Large).past_lights(16.0).edge(18.0).gap(4.0).in_header().unread(true))
         .pane_motion(PaneMotion::new().spring(Spring::new(0.3, 0.0)).scale_with_width(480.0, 0.15, 0.3).fade_tail(0.15))
-        .sidebar_peek(
-            SidebarPeek::new()
-                .edge(16.0, ms(40))
-                .toggle_delay(ms(80))
-                .below(56.0)
-                .hold(15.0, ms(100))
-                .spring(Spring::new(0.18, 0.0)),
-        )
+        .sidebar_peek(SidebarPeek::new().edge(16.0, ms(40)).toggle_delay(ms(80)).below(56.0).hold(15.0, ms(100)).spring(Spring::new(0.18, 0.0)))
         .reduced_motion(s.reduced)
         .build(&k)
 }
@@ -105,26 +79,10 @@ fn runtime(s: S) -> Runtime<S> {
     rt
 }
 
-fn settle(rt: &mut Runtime<S>) {
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-fn find(rt: &Runtime<S>, key: &str) -> ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .unwrap_or_else(|| panic!("no {key}"))
-}
-
 /// The first element keyed `key` inside the element keyed `parent`.
 fn inside(rt: &Runtime<S>, parent: &str, key: &str) -> ElementInfo {
     let all = rt.elements();
-    let p = all
-        .iter()
-        .position(|e| e.key.as_deref() == Some(parent) && !e.exiting)
-        .unwrap_or_else(|| panic!("no {parent}"));
+    let p = all.iter().position(|e| e.key.as_deref() == Some(parent) && !e.exiting).unwrap_or_else(|| panic!("no {parent}"));
     let within = |mut i: usize| {
         while let Some(up) = all[i].parent {
             if up == p {
@@ -134,9 +92,7 @@ fn inside(rt: &Runtime<S>, parent: &str, key: &str) -> ElementInfo {
         }
         false
     };
-    let i = (0..all.len())
-        .find(|&i| all[i].key.as_deref() == Some(key) && within(i))
-        .unwrap_or_else(|| panic!("no {key} in {parent}"));
+    let i = (0..all.len()).find(|&i| all[i].key.as_deref() == Some(key) && within(i)).unwrap_or_else(|| panic!("no {key} in {parent}"));
     all[i].clone()
 }
 
@@ -163,11 +119,7 @@ fn the_main_pane_is_framed_and_the_toolbar_sits_inside_it() {
         assert!(rt.take_titlebar_action().is_none());
         rt.pointer_move(x + 10.0, y);
     }
-    assert_eq!(
-        rt.take_titlebar_action(),
-        Some(rune::TitlebarAction::Drag),
-        "the strip above the pane drags the window"
-    );
+    assert_eq!(rt.take_titlebar_action(), Some(rune::TitlebarAction::Drag), "the strip above the pane drags the window");
     rt.pointer_up(x, y);
 
     rt.update(|s, tx| {
@@ -191,10 +143,7 @@ fn the_sidebar_pads_its_contents_and_they_slide_with_its_edge() {
         rt.frame(1.0 / 60.0);
         let pane = find(&rt, "sidebar-pane").rect;
         let content = find(&rt, "pane-content").rect;
-        assert!(
-            (content[0] + content[2] - (pane[0] + pane[2])).abs() < 0.5,
-            "pinned to the moving edge: {content:?} in {pane:?}"
-        );
+        assert!((content[0] + content[2] - (pane[0] + pane[2])).abs() < 0.5, "pinned to the moving edge: {content:?} in {pane:?}");
         assert_eq!(content[2], 276.0, "at full width");
     }
 }
@@ -234,11 +183,7 @@ fn the_toggle_sits_at_the_headers_end_and_floats_past_the_lights_when_closed() {
     rt.set_titlebar_inset(inset);
     rt.frame(1.0 / 60.0);
     let t = find(&rt, "sidebar-toggle").rect;
-    assert_eq!(
-        (t[0], t[1], t[2]),
-        (276.0 - 10.0 - 28.0, 8.0 + 10.0, 28.0),
-        "at the header's end, on the toolbar's centre line"
-    );
+    assert_eq!((t[0], t[1], t[2]), (276.0 - 10.0 - 28.0, 8.0 + 10.0, 28.0), "at the header's end, on the toolbar's centre line");
     assert_eq!(find(&rt, "toolbar").rect[1] + 24.0, t[1] + 14.0);
     rt.set_system_reduced_motion(true);
     rt.update(|s, _| s.sidebar.set_open(false));
@@ -251,7 +196,7 @@ fn the_toggle_sits_at_the_headers_end_and_floats_past_the_lights_when_closed() {
 /// The pointer rests at the window's edge; returns the runtime with the sidebar peeking.
 fn peeked() -> Runtime<S> {
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.pointer_move(500.0, 300.0);
     rt.frame(1.0 / 60.0);
     rt.pointer_move(12.0, 300.0);
@@ -269,7 +214,7 @@ fn resting_at_the_edge_slides_the_sidebar_over_the_content_and_leaving_closes_it
     rt.frame(1.0 / 60.0);
     let x = find(&rt, "pane-content").rect[0];
     assert!(x > -276.0 && x < 0.0, "sliding in: {x}");
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!(find(&rt, "pane-content").rect[0], 0.0, "at the window's edge");
     assert_eq!(find(&rt, "main-pane").rect, card, "over the content, which stays put");
     assert_eq!(find(&rt, "pane-surface").opacity, 1.0);
@@ -292,7 +237,7 @@ fn resting_at_the_edge_slides_the_sidebar_over_the_content_and_leaving_closes_it
     assert!(rt.state.sidebar.is_peeking(), "within the grace");
     rt.frame(0.02);
     assert!(!rt.state.sidebar.is_peeking() && !rt.state.sidebar.is_open());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert!(find(&rt, "pane-content").rect[0] + 276.0 <= 0.5, "slid out");
     assert_eq!(find(&rt, "pane-surface").opacity, 0.0);
 }
@@ -300,7 +245,7 @@ fn resting_at_the_edge_slides_the_sidebar_over_the_content_and_leaving_closes_it
 #[test]
 fn the_title_bar_band_and_a_quick_pass_dont_peek() {
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.pointer_move(12.0, 40.0);
     rt.frame(0.2);
     assert!(!rt.state.sidebar.is_peeking(), "the band holds the lights and the toggle");
@@ -314,14 +259,14 @@ fn the_title_bar_band_and_a_quick_pass_dont_peek() {
 #[test]
 fn resting_on_the_toggle_peeks_and_pressing_it_docks_in_place() {
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     let (x, y) = rt.find("sidebar-toggle").unwrap();
     rt.pointer_move(x, y);
     rt.frame(0.07);
     assert!(!rt.state.sidebar.is_peeking(), "not before 80 ms");
     rt.frame(0.02);
     assert!(rt.state.sidebar.is_peeking());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     for i in 0..40 {
@@ -332,7 +277,7 @@ fn resting_on_the_toggle_peeks_and_pressing_it_docks_in_place() {
         let x = find(&rt, "pane-content").rect[0];
         assert!(x.abs() < 0.5, "the contents hold still while the sidebar docks: {x}");
     }
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!(find(&rt, "main-pane").rect[0], 276.0, "and the main pane made room");
 }
 
@@ -351,7 +296,7 @@ fn escape_and_blur_end_a_peek() {
 fn under_reduce_motion_a_peek_fades_in_place() {
     let mut rt = runtime(S { reduced: true, ..closed() });
     rt.set_system_reduced_motion(true);
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.pointer_move(12.0, 300.0);
     rt.frame(0.05);
     assert!(rt.state.sidebar.is_peeking());
@@ -364,7 +309,7 @@ fn under_reduce_motion_a_peek_fades_in_place() {
 #[test]
 fn tall_rows_lay_out_two_lines_and_swap_status_for_close_on_hover() {
     let mut rt = runtime(state());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     let row = find(&rt, "row1").rect;
     assert_eq!(row[3], 45.0);
     let avatar = inside(&rt, "row1", "avatar").rect;
@@ -391,7 +336,7 @@ fn tall_rows_lay_out_two_lines_and_swap_status_for_close_on_hover() {
 #[test]
 fn dragging_a_row_lifts_it_reflows_the_others_and_escape_puts_it_back() {
     let mut rt = runtime(state());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     let y0 = |rt: &Runtime<S>, k: &str| find(rt, k).rect[1];
     let (r0, r1, r2, r3) = (y0(&rt, "row0"), y0(&rt, "row1"), y0(&rt, "row2"), y0(&rt, "row3"));
     let pitch = r1 - r0;
@@ -406,13 +351,13 @@ fn dragging_a_row_lifts_it_reflows_the_others_and_escape_puts_it_back() {
     rt.frame(1.0 / 60.0);
     let mid = y0(&rt, "row1");
     assert!(mid < r1 && mid > r0, "the others spring aside: {mid}");
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!((y0(&rt, "row1"), y0(&rt, "row2"), y0(&rt, "row3")), (r0, r1, r3));
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.reorder.dragging(), None);
     assert_eq!(rt.state.order, [0, 1, 2, 3, 4], "Escape cancels");
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!((y0(&rt, "row0"), y0(&rt, "row1"), y0(&rt, "row2")), (r0, r1, r2), "back in place");
     rt.pointer_up(x, y);
 
@@ -428,10 +373,7 @@ fn dragging_a_row_lifts_it_reflows_the_others_and_escape_puts_it_back() {
     for _ in 0..60 {
         rt.frame(1.0 / 60.0);
         let now = y0(&rt, "row0");
-        assert!(
-            (now - last).abs() < 20.0 && now <= r2 + 0.5,
-            "it settles into its slot without a jump: {last} -> {now}"
-        );
+        assert!((now - last).abs() < 20.0 && now <= r2 + 0.5, "it settles into its slot without a jump: {last} -> {now}");
         last = now;
     }
     assert_eq!(last, r2);
@@ -441,7 +383,7 @@ fn dragging_a_row_lifts_it_reflows_the_others_and_escape_puts_it_back() {
 #[test]
 fn the_unread_dot_fades_on_a_tween_that_ends_with_it() {
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!(find(&rt, "sidebar-toggle-unread").opacity, 1.0, "shown while the sidebar is closed");
     rt.update(|s, _| s.sidebar.set_open(true));
     for _ in 0..19 {
@@ -450,14 +392,14 @@ fn the_unread_dot_fades_on_a_tween_that_ends_with_it() {
     let dot = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("sidebar-toggle-unread"));
     assert!(dot.as_ref().is_none_or(|d| d.opacity == 0.0), "gone at 0.16 s, while the pane still moves: {dot:?}");
     rt.update(|s, _| s.sidebar.set_open(false));
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert_eq!(find(&rt, "sidebar-toggle-unread").opacity, 1.0, "and back");
 }
 
 #[test]
 fn the_hidden_peek_surface_takes_a_new_width_at_once() {
     let mut rt = runtime(state());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.update(|s, _| s.sidebar.set_width(400.0));
     rt.frame(1.0 / 120.0);
     rt.frame(1.0 / 120.0);
@@ -472,17 +414,13 @@ fn the_hidden_peek_surface_takes_a_new_width_at_once() {
 fn cancelling_a_resize_restores_the_width_and_open_state_without_peeking() {
     for blur in [false, true] {
         let mut rt = runtime(state());
-        settle(&mut rt);
+        settle(&mut rt, 1.0 / 60.0, 90);
         let (x, y) = rt.find("sidebar-grip").unwrap();
         rt.pointer_down(x, y);
         rt.pointer_move(12.0, y);
         rt.frame(0.1);
         assert!(!rt.state.sidebar.is_peeking(), "a held resize never peeks");
-        if blur {
-            rt.window_focus(false);
-        } else {
-            rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-        }
+        if blur { rt.window_focus(false); } else { rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() }); }
         rt.frame(0.0);
         assert_eq!(rt.state.sidebar.width(), 276.0);
         assert!(rt.state.sidebar.is_open(), "blur={blur}");
@@ -493,7 +431,7 @@ fn cancelling_a_resize_restores_the_width_and_open_state_without_peeking() {
 #[test]
 fn a_pending_peek_does_not_open_after_blur() {
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     rt.pointer_move(12.0, 300.0);
     rt.frame(0.02);
     rt.window_focus(false);
@@ -504,7 +442,7 @@ fn a_pending_peek_does_not_open_after_blur() {
 #[test]
 fn resting_on_a_row_or_toggle_in_a_peek_keeps_it_open_until_leaving() {
     let mut rt = peeked();
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     let (rx, ry) = rt.find("row2").unwrap();
     rt.pointer_move(rx, ry);
     rt.frame(0.3);
@@ -517,12 +455,12 @@ fn resting_on_a_row_or_toggle_in_a_peek_keeps_it_open_until_leaving() {
 
     // Peeking from the toggle and moving straight out past the margin also closes after the grace.
     let mut rt = runtime(closed());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     let (tx, ty) = rt.find("sidebar-toggle").unwrap();
     rt.pointer_move(tx, ty);
     rt.frame(0.09);
     assert!(rt.state.sidebar.is_peeking());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert!(rt.state.sidebar.is_peeking(), "resting on the toggle keeps it open");
     rt.pointer_move(600.0, 300.0);
     rt.frame(0.09);
@@ -557,9 +495,7 @@ fn sidebar_peek_with_spring_none_adds_no_fade_under_reduced_motion() {
         rt.set_system_reduced_motion(reduced);
         rt.frame(0.0);
         for _ in 0..30 {
-            if !rt.frame(1.0 / 60.0) {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) { break; }
         }
         rt.update(|s, _| s.sidebar.peek());
         let mut open_frames = 0;
@@ -568,22 +504,16 @@ fn sidebar_peek_with_spring_none_adds_no_fade_under_reduced_motion() {
         for i in 0..60 {
             let animating = rt.frame(1.0 / 60.0);
             if i == 0 {
-                open_content_alpha =
-                    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pane-content")).unwrap().opacity;
-                open_surface_alpha =
-                    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pane-surface")).unwrap().opacity;
+                open_content_alpha = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pane-content")).unwrap().opacity;
+                open_surface_alpha = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pane-surface")).unwrap().opacity;
             }
-            if !animating {
-                break;
-            }
+            if !animating { break; }
             open_frames += 1;
         }
         rt.update(|s, _| s.sidebar.end_peek());
         let mut close_frames = 0;
         for _ in 0..60 {
-            if !rt.frame(1.0 / 60.0) {
-                break;
-            }
+            if !rt.frame(1.0 / 60.0) { break; }
             close_frames += 1;
         }
         (open_frames, close_frames, open_content_alpha, open_surface_alpha)
@@ -595,29 +525,17 @@ fn sidebar_peek_with_spring_none_adds_no_fade_under_reduced_motion() {
     let (red_open, red_close, red_c, red_s) = run_cycle(instant_peek, true);
     assert_eq!(norm_open, 0, "normal Spring::NONE peek opens in zero extra frames");
     assert_eq!(norm_close, 0, "normal Spring::NONE peek closes in zero extra frames");
-    assert_eq!(
-        (red_open, red_close),
-        (0, 0),
-        "reduced motion must not add a fade to Spring::NONE peek (open={red_open}, close={red_close})"
-    );
+    assert_eq!((red_open, red_close), (0, 0), "reduced motion must not add a fade to Spring::NONE peek (open={red_open}, close={red_close})");
     assert_eq!((red_c, red_s), (1.0, 1.0), "Spring::NONE peek lands at full opacity immediately under reduced motion");
 
     // Explicit reduced_motion_fade(0.0) with a real spring snaps both content and surface.
     let (zero_open, zero_close, zero_c, zero_s) = run_cycle(SidebarPeek::new().reduced_motion_fade(0.0), true);
-    assert_eq!(
-        (zero_open, zero_close),
-        (0, 0),
-        "reduced_motion_fade(0.0) must snap both pane-content and pane-surface (open={zero_open}, close={zero_close})"
-    );
+    assert_eq!((zero_open, zero_close), (0, 0), "reduced_motion_fade(0.0) must snap both pane-content and pane-surface (open={zero_open}, close={zero_close})");
     assert_eq!((zero_c, zero_s), (1.0, 1.0));
 
     // Explicit reduced_motion_fade(0.15) stays an override even with Spring::NONE.
-    let (ovr_open, ovr_close, ovr_c, ovr_s) =
-        run_cycle(SidebarPeek::new().spring(Spring::NONE).reduced_motion_fade(0.15), true);
-    assert!(
-        ovr_open > 0 && ovr_close > 0,
-        "explicit reduced_motion_fade override still fades (open={ovr_open}, close={ovr_close})"
-    );
+    let (ovr_open, ovr_close, ovr_c, ovr_s) = run_cycle(SidebarPeek::new().spring(Spring::NONE).reduced_motion_fade(0.15), true);
+    assert!(ovr_open > 0 && ovr_close > 0, "explicit reduced_motion_fade override still fades (open={ovr_open}, close={ovr_close})");
     assert!(ovr_c < 1.0 && ovr_s < 1.0, "override starts fading on first frame (content={ovr_c}, surface={ovr_s})");
 }
 
@@ -625,11 +543,11 @@ fn sidebar_peek_with_spring_none_adds_no_fade_under_reduced_motion() {
 fn pointer_moves_while_sidebar_is_peeking_commit_zero_times() {
     let mut rt = runtime(closed());
     rt.check_live_only(false);
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
 
     // Reveal the peeking sidebar and settle it on screen.
     rt.update(|s, _| s.sidebar.peek());
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
     assert!(rt.state.sidebar.is_peeking(), "sidebar should be peeking");
     assert!(!rt.state.sidebar.is_resizing(), "no resize grip held");
 
@@ -666,7 +584,7 @@ fn no_change_resize_drag_moves_commit_zero_times() {
     s.sidebar.set_width(min_w);
     let mut rt = runtime(s);
     rt.check_live_only(false);
-    settle(&mut rt);
+    settle(&mut rt, 1.0 / 60.0, 90);
 
     let (x0, y0) = rt.find("sidebar-grip").expect("sidebar-grip");
     rt.pointer_move(x0, y0);

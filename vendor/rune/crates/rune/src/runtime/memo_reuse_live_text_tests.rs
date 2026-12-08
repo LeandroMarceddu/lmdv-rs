@@ -44,18 +44,14 @@ fn memo_holding_live_text_reuses_nodes_copies_static_siblings_and_avoids_double_
     fn node_by_key<'a>(rt: &'a Runtime<State>, k: &str) -> &'a crate::runtime::types::Node {
         rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some(k)).unwrap()
     }
-    let tag_epochs: Vec<(crate::NodeId, u32)> = (0..N)
-        .map(|i| {
-            let n = node_by_key(&rt, &format!("tag_{i}"));
-            (n.id, n.epoch)
-        })
-        .collect();
-    let val_epochs: Vec<(crate::NodeId, u32)> = (0..N)
-        .map(|i| {
-            let n = node_by_key(&rt, &format!("val_{i}"));
-            (n.id, n.epoch)
-        })
-        .collect();
+    let tag_epochs: Vec<(crate::NodeId, u32)> = (0..N).map(|i| {
+        let n = node_by_key(&rt, &format!("tag_{i}"));
+        (n.id, n.epoch)
+    }).collect();
+    let val_epochs: Vec<(crate::NodeId, u32)> = (0..N).map(|i| {
+        let n = node_by_key(&rt, &format!("val_{i}"));
+        (n.id, n.epoch)
+    }).collect();
     let layouts_before = rt.core().text.cached_layout_count();
     let elisions_before = rt.core().text.cached_elision_count();
 
@@ -103,16 +99,8 @@ fn memo_holding_live_text_reuses_nodes_copies_static_siblings_and_avoids_double_
     rt.frame(dt);
     assert_eq!(rt.stats.commits, commits0 + 3);
     assert_eq!(rt.stats.shaped, 0, "verified tabular LiveText cells shape 0 times during a commit");
-    assert_eq!(
-        rt.core().text.cached_layout_count(),
-        layouts_before,
-        "LiveText ticks during commit must not grow layout cache"
-    );
-    assert_eq!(
-        rt.core().text.cached_elision_count(),
-        elisions_before,
-        "LiveText ticks during commit must not grow elision cache"
-    );
+    assert_eq!(rt.core().text.cached_layout_count(), layouts_before, "LiveText ticks during commit must not grow layout cache");
+    assert_eq!(rt.core().text.cached_elision_count(), elisions_before, "LiveText ticks during commit must not grow elision cache");
     for (i, &expected_tag) in tag_epochs.iter().enumerate() {
         let tag = node_by_key(&rt, &format!("tag_{i}"));
         assert_eq!((tag.id, tag.epoch), expected_tag, "static tag_{i} must stay reused when LiveText ticks");
@@ -202,10 +190,7 @@ fn memo_holding_wrapped_truncated_clamped_live_text_reuses_and_relayouts_on_widt
 
     // Rebased (!same_path) commit at the same width: inserting a prefix sibling shifts the memo path,
     // keeps latched text intact with 0 reshapes, and later LiveText::set updates immediately.
-    rt.update(|s, _| {
-        s.prefix = true;
-        s.tick += 1;
-    });
+    rt.update(|s, _| { s.prefix = true; s.tick += 1; });
     rt.frame(dt);
     assert_eq!(rt.stats.shaped, 0, "rebased same-width memo reuse must not reshape LiveText");
     assert_eq!(find(&rt, "wrapped").text.as_ref().unwrap().content, w_long);
@@ -213,10 +198,7 @@ fn memo_holding_wrapped_truncated_clamped_live_text_reuses_and_relayouts_on_widt
 
     // Widening the parent container during a commit must re-lay out wrapped/truncated/clamped LiveText
     // at the new width without growing the shared commit caches.
-    rt.update(|s, _| {
-        s.box_w = 500.0;
-        s.tick += 1;
-    });
+    rt.update(|s, _| { s.box_w = 500.0; s.tick += 1; });
     rt.frame(dt);
     assert_eq!(lines_of(&rt, "wrapped"), 1, "widening container must unwrap reused LiveText");
     assert!(find(&rt, "trunc").elided.is_none(), "widening container must clear truncation on reused LiveText");
@@ -261,8 +243,12 @@ fn memo_live_text_keeps_reserved_width_across_window_resize_and_memo_reuse() {
             .gap(4.0)
             .child(memo("label", (), || text("x").self_start().live_text(&s.value)))
             .child(text("0:00:00.0").key("elapsed").self_start().live_text(&s.elapsed))
-            .child(memo("status", (), || text("Compiling…").truncate().self_start().live_text(&s.status)))
-            .child(memo("wrapped_auto", (), || text("Two line placeholder").w_full().wrap().live_text(&s.wrapped_auto)))
+            .child(memo("status", (), || {
+                text("Compiling…").truncate().self_start().live_text(&s.status)
+            }))
+            .child(memo("wrapped_auto", (), || {
+                text("Two line placeholder").w_full().wrap().live_text(&s.wrapped_auto)
+            }))
             .child(memo("cased", (), || {
                 text("abc").self_start().text_case(crate::TextCase::Uppercase).live_text(&s.cased)
             }))
@@ -303,9 +289,7 @@ fn memo_live_text_keeps_reserved_width_across_window_resize_and_memo_reuse() {
     rt.state.value.set("A much longer live label");
     rt.state.elapsed.set("9:58.2");
     rt.state.status.set("Compiling shader_cache.rs");
-    rt.state
-        .wrapped_auto
-        .set("Line one line two line three line four line five line six line seven line eight line nine");
+    rt.state.wrapped_auto.set("Line one line two line three line four line five line six line seven line eight line nine");
     rt.state.cased.set("a much longer cased string");
     rt.frame(dt);
 
@@ -328,20 +312,12 @@ fn memo_live_text_keeps_reserved_width_across_window_resize_and_memo_reuse() {
     assert_eq!(find(&rt, "label").text.as_ref().unwrap().content, "A much longer live label");
     assert_eq!(find(&rt, "zoom").local.w, zoom_w0, "viewport resize must not shrink LiveText to shorter live value");
     assert_eq!(find(&rt, "after_zoom").local.x, after_zoom_x0, "siblings after LiveText must not shift on resize");
-    assert_eq!(
-        find(&rt, "elapsed").local.w,
-        elapsed_w0,
-        "viewport resize must keep non-memoized LiveText reserved width"
-    );
+    assert_eq!(find(&rt, "elapsed").local.w, elapsed_w0, "viewport resize must keep non-memoized LiveText reserved width");
     assert_eq!(find(&rt, "status").local.w, status_w0, "viewport resize must keep truncated LiveText reserved width");
     assert!(find(&rt, "status").elided.is_some(), "truncated LiveText must stay elided after resize");
     assert_eq!(find(&rt, "cased").local.w, cased_w0, "viewport resize must keep cased LiveText reserved width");
     assert_eq!(find(&rt, "cased").text.as_ref().unwrap().content, "A MUCH LONGER CASED STRING");
-    assert_eq!(
-        rt.core().text.cached_layout_count(),
-        layouts_before,
-        "resize with LiveText must not grow shared layout cache"
-    );
+    assert_eq!(rt.core().text.cached_layout_count(), layouts_before, "resize with LiveText must not grow shared layout cache");
 
     // Narrow viewport below reserved truncated width, then widen back: status must clamp while narrow
     // and return to the placeholder's reserved width (not the longer live string's width) when widened.
@@ -352,14 +328,7 @@ fn memo_live_text_keeps_reserved_width_across_window_resize_and_memo_reuse() {
 
     // Compare wrapped_auto height at narrow width against a fresh runtime with the same placeholder.
     let mut fresh_narrow = Runtime::new(
-        make_state(
-            "A much longer live label",
-            "75%",
-            "9:58.2",
-            "Compiling shader_cache.rs",
-            "Line one line two line three line four line five line six line seven line eight line nine",
-            "a much longer cased string",
-        ),
+        make_state("A much longer live label", "75%", "9:58.2", "Compiling shader_cache.rs", "Line one line two line three line four line five line six line seven line eight line nine", "a much longer cased string"),
         view,
         (30.0, 400.0),
         Env::new(true, 1.0),
@@ -390,34 +359,33 @@ fn memo_live_text_keeps_reserved_width_across_window_resize_and_memo_reuse() {
     rt.set_viewport((530.0, 400.0), 2.0);
     rt.frame(dt);
     let mut fresh_2x = Runtime::new(
-        make_state(
-            "A much longer live label",
-            "75%",
-            "9:58.2",
-            "Compiling shader_cache.rs",
-            "Line one",
-            "a much longer cased string",
-        ),
+        make_state("A much longer live label", "75%", "9:58.2", "Compiling shader_cache.rs", "Line one", "a much longer cased string"),
         view,
         (530.0, 400.0),
         Env::new(true, 2.0),
     );
     fresh_2x.frame(0.0);
-    assert_eq!(
-        find(&rt, "label").local.w,
-        find(&fresh_2x, "label").local.w,
-        "scale change must keep placeholder width at 2x"
-    );
+    assert_eq!(find(&rt, "label").local.w, find(&fresh_2x, "label").local.w, "scale change must keep placeholder width at 2x");
     assert_eq!(find(&rt, "label").text.as_ref().unwrap().content, "A much longer live label");
 }
 
 #[test]
 fn memo_single_line_live_text_resize_keeps_reserved_width_with_zero_reshapes() {
     fn view(value: &LiveText, _: &mut Cx<LiveText>) -> El {
-        col().w_full().h_full().child(memo("label", (), || text("x").self_start().live_text(value)))
+        col()
+            .w_full()
+            .h_full()
+            .child(memo("label", (), || text("x").self_start().live_text(value)))
     }
     let width = |rt: &Runtime<LiveText>| {
-        rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some("label")).unwrap().local.w
+        rt.core()
+            .tree
+            .nodes
+            .iter()
+            .find(|n| n.key.as_deref() == Some("label"))
+            .unwrap()
+            .local
+            .w
     };
     let mut rt = Runtime::new(LiveText::new("x"), view, (600.0, 400.0), Env::new(true, 1.0));
     let dt = 1.0 / 60.0;

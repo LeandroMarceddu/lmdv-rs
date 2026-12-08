@@ -43,13 +43,21 @@ impl std::error::Error for UrlSchemeError {}
 
 const MAX_LEN: usize = 256;
 
+/// Whether `scheme` has RFC 3986's scheme characters: a letter first, then letters, digits,
+/// `+`, `-` or `.` (no `:` or `//`).
+pub(crate) fn is_scheme(scheme: &str) -> bool {
+    !scheme.is_empty()
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
 /// `scheme` lowercased, when it's a URL scheme (RFC 3986: `ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`).
 pub(crate) fn check(scheme: &str) -> Result<String, UrlSchemeError> {
-    let valid = !scheme.is_empty()
-        && scheme.len() <= MAX_LEN
-        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    if valid { Ok(scheme.to_ascii_lowercase()) } else { Err(UrlSchemeError::Invalid) }
+    if scheme.len() <= MAX_LEN && is_scheme(scheme) {
+        Ok(scheme.to_ascii_lowercase())
+    } else {
+        Err(UrlSchemeError::Invalid)
+    }
 }
 
 #[derive(Default)]
@@ -66,15 +74,11 @@ impl Reply {
     pub(crate) fn send(&self, result: Result<(), UrlSchemeError>) {
         let waker = {
             let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            if slot.result.is_some() {
-                return;
-            }
+            if slot.result.is_some() { return; }
             slot.result = Some(result);
             slot.waker.take()
         };
-        if let Some(waker) = waker {
-            waker.wake();
-        }
+        if let Some(waker) = waker { waker.wake(); }
     }
 }
 
@@ -168,9 +172,7 @@ impl<S: 'static> crate::AppHandle<S> {
             Ok(scheme) => {
                 let mut pending = Pending(Some(Claim { scheme, reply }));
                 self.update_if(move |_, tx| {
-                    if let Some(claim) = pending.0.take() {
-                        tx.url_schemes.push(claim);
-                    }
+                    if let Some(claim) = pending.0.take() { tx.cold_mut().url_schemes.push(claim); }
                     false
                 });
             }
@@ -207,9 +209,7 @@ fn register(scheme: String, reply: Reply) {
     autoreleasepool(|_| unsafe {
         let unsupported = |why: &str| reply.send(Err(UrlSchemeError::Unsupported(why.into())));
         let bundle: *mut AnyObject = msg_send![class!(NSBundle), mainBundle];
-        if bundle.is_null() {
-            return unsupported("no main bundle");
-        }
+        if bundle.is_null() { return unsupported("no main bundle"); }
         let path: Option<Retained<NSString>> = msg_send![bundle, bundlePath];
         let id: Option<Retained<NSString>> = msg_send![bundle, bundleIdentifier];
         let url: *mut AnyObject = msg_send![bundle, bundleURL];
@@ -217,13 +217,9 @@ fn register(scheme: String, reply: Reply) {
             return unsupported("the app isn't running from an .app bundle with a bundle identifier");
         }
         let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
-        if workspace.is_null() {
-            return unsupported("NSWorkspace unavailable");
-        }
+        if workspace.is_null() { return unsupported("NSWorkspace unavailable"); }
         let responds: Bool = msg_send![workspace, respondsToSelector: sel!(setDefaultApplicationAtURL:toOpenURLsWithScheme:completionHandler:)];
-        if !responds.as_bool() {
-            return unsupported("needs macOS 12 or later");
-        }
+        if !responds.as_bool() { return unsupported("needs macOS 12 or later"); }
         let ns_scheme = NSString::from_str(&scheme);
         let answer = reply.clone();
         let done = block2::RcBlock::new(move |error: *mut NSError| {
@@ -246,26 +242,19 @@ fn register(scheme: String, reply: Reply) {
     // Registry writes go through antivirus filters; keep them off the UI thread.
     let answer = reply.clone();
     let spawned = rune_core::task::spawn("rune url scheme", move || answer.send(write_registry(&scheme)));
-    if let Err(e) = spawned {
-        reply.send(Err(UrlSchemeError::Failed(format!("thread: {e}"))));
-    }
+    if let Err(e) = spawned { reply.send(Err(UrlSchemeError::Failed(format!("thread: {e}")))); }
 }
 
 /// Points `scheme` at this executable for the user, as an installer would.
 #[cfg(target_os = "windows")]
 fn write_registry(scheme: &str) -> Result<(), UrlSchemeError> {
-    fn failed(what: &str, e: impl std::fmt::Display) -> UrlSchemeError {
-        UrlSchemeError::Failed(format!("{what}: {e}"))
-    }
+    fn failed(what: &str, e: impl std::fmt::Display) -> UrlSchemeError { UrlSchemeError::Failed(format!("{what}: {e}")) }
     let exe = std::env::current_exe().map_err(|e| UrlSchemeError::Failed(format!("current exe: {e}")))?;
     let exe = exe.to_string_lossy();
-    let classes =
-        windows_registry::CURRENT_USER.create(format!("Software\\Classes\\{scheme}")).map_err(|e| failed(scheme, e))?;
+    let classes = windows_registry::CURRENT_USER.create(format!("Software\\Classes\\{scheme}")).map_err(|e| failed(scheme, e))?;
     classes.set_string("", format!("URL:{scheme}")).map_err(|e| failed(scheme, e))?;
     classes.set_string("URL Protocol", "").map_err(|e| failed("URL Protocol", e))?;
-    let set = |path: &str, value: String| {
-        classes.create(path).and_then(|k| k.set_string("", value)).map_err(|e| failed(path, e))
-    };
+    let set = |path: &str, value: String| classes.create(path).and_then(|k| k.set_string("", value)).map_err(|e| failed(path, e));
     set("DefaultIcon", format!("\"{exe}\",0"))?;
     set("shell\\open\\command", format!("\"{exe}\" \"%1\""))?;
     Ok(())
@@ -273,9 +262,7 @@ fn write_registry(scheme: &str) -> Result<(), UrlSchemeError> {
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn register(_: String, reply: Reply) {
-    reply.send(Err(UrlSchemeError::Unsupported(
-        "this platform has no per-app default URL scheme handler Rune can set".into(),
-    )));
+    reply.send(Err(UrlSchemeError::Unsupported("this platform has no per-app default URL scheme handler Rune can set".into())));
 }
 
 #[cfg(test)]

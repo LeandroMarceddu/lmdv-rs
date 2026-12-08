@@ -20,7 +20,7 @@ mod tokens;
 mod ui;
 mod wordmark;
 
-use sections::{GLASS, HELLO, HOME, LIGHT, METAL, SESSION, STREAMING, ready};
+use sections::{HELLO, HOME, LIGHT, GLASS, METAL, SESSION, STREAMING, ready};
 use tokens::*;
 use wordmark::{Glints, Glyphs, Which};
 
@@ -29,6 +29,8 @@ pub const REPO: &str = "https://github.com/anomalyco/rune";
 pub const DOCS: &str = "https://github.com/anomalyco/rune/blob/dev/crates/rune/README.md";
 /// The home page, relative to the site's host.
 pub const BRAND: &str = "/rune/";
+/// The live interactive component gallery, relative to the site's host.
+pub const COMPONENTS: &str = "/rune/components/";
 /// The commit the Cargo line pins: the one the site was built from.
 pub const REV: &str = match option_env!("RUNE_REV") {
     Some(rev) => rev,
@@ -123,11 +125,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let gutter = bp.gutter();
     let framed = |e: El| e.w_full().max_w(CONTENT + 2.0 * gutter).px(gutter);
     let main = if s.not_found { col().child(sections::not_found(bp)) } else { home(s, cx, bp, reduced) };
-    col()
-        .key("page")
-        .w_full()
-        .fill(BG)
-        .items_center()
+    col().key("page").w_full().fill(BG).items_center()
         .child(framed(sections::topbar(s, s.glints.glow(Which::Brand, t, reduced))))
         .child(framed(main.key("main").role("main")))
         .child(framed(sections::footer()))
@@ -136,23 +134,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn home(s: &State, cx: &Cx<State>, bp: Bp, reduced: bool) -> El {
     let images = s.images.as_ref();
     let glow = s.glints.glow(Which::Masthead, s.clock.0, reduced);
-    let springs = sections::springs_intro(bp).child(springs::demo(s, cx, bp)).child(memo(
-        "retarget",
-        bp,
-        sections::retarget_code,
-    ));
+    let springs = sections::springs_intro(bp)
+        .child(springs::demo(s, cx, bp))
+        .child(memo("retarget", bp, sections::retarget_code));
     let frame = sections::frame_intro(bp).child(pipeline::pipeline(&s.pipeline, cx.layout_size("pl"), bp, reduced));
     let (hello, _hello) = ready(images, cx, &[&HELLO]);
     // The rest of the page's pictures arrive when their section does; an export outside a browser
     // has every file on disk and writes them all.
     let eager = cfg!(not(target_arch = "wasm32"));
     let shown = |name: &str| eager || s.seen.contains(name);
-    let (gallery, _gallery) =
-        if shown("renderer") { ready(images, cx, &[&METAL, &GLASS, &LIGHT]) } else { (Vec::new(), Vec::new()) };
-    let (shots, _shots) =
-        if shown("opencode") { ready(images, cx, &[&SESSION, &HOME, &STREAMING]) } else { (Vec::new(), Vec::new()) };
-    col()
-        .w_full()
+    let (gallery, _gallery) = if shown("renderer") { ready(images, cx, &[&METAL, &GLASS, &LIGHT]) } else { (Vec::new(), Vec::new()) };
+    let (shots, _shots) = if shown("opencode") { ready(images, cx, &[&SESSION, &HOME, &STREAMING]) } else { (Vec::new(), Vec::new()) };
+    col().w_full()
         .child(hero::hero(s, cx, bp, glow))
         .child(memo("views", (bp, hello), || sections::views(cx, images, bp)))
         .child(springs)

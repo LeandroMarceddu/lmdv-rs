@@ -3,9 +3,7 @@
 use crate::prelude::*;
 use crate::{CompactStyle, LayoutStore, SlotId};
 use taffy::geometry::Size;
-use taffy::style::{
-    AlignItems, AlignSelf, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap, Position, Style,
-};
+use taffy::style::{AlignItems, AlignSelf, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap, Position, Style};
 use taffy::tree::{LayoutInput, LayoutOutput};
 
 #[derive(Clone)]
@@ -17,10 +15,13 @@ struct NodeSpec {
     children: Vec<NodeSpec>,
 }
 
+/// A layout slot's key, id, and the leaf size specs it stands for.
+type Slot = (u64, SlotId, Option<(f32, f32, f32)>);
+
 fn sync_tree(
     spec: &NodeSpec,
     store: &mut LayoutStore,
-    slots: &mut Vec<(u64, SlotId, Option<(f32, f32, f32)>)>,
+    slots: &mut Vec<Slot>,
 ) -> (SlotId, bool) {
     let me = slots.len();
     slots.push((spec.key, SlotId(0), spec.leaf.map(|(_, w, min_w, lh)| (w, min_w, lh))));
@@ -49,34 +50,25 @@ fn run_layout(root: &NodeSpec, room: (f32, f32)) -> (LayoutStore, Vec<(u64, Slot
     let (mut root_slot, _) = sync_tree(root, &mut store, &mut slots);
     store.end_commit(&mut root_slot, |me, s| slots[me as usize].1 = s);
     let avail = Size { width: AvailableSpace::Definite(room.0), height: AvailableSpace::Definite(room.1) };
-    store.compute_layout(
-        root_slot,
-        avail,
-        |inputs: LayoutInput, ctx: Option<usize>, style: &CompactStyle| -> LayoutOutput {
-            taffy::compute_leaf_layout(
-                inputs,
-                style,
-                |_, _| 0.0,
-                |known, avail| {
-                    let Some(i) = ctx else { return Size::ZERO };
-                    let (full_w, min_w, lh) = slots[i].2.expect("measured leaf");
-                    let limit = known.width.or(match avail.width {
-                        AvailableSpace::Definite(w) => Some(w.max(0.0)),
-                        AvailableSpace::MinContent => Some(min_w),
-                        AvailableSpace::MaxContent => None,
-                    });
-                    let (w, lines) = match limit {
-                        Some(l) if full_w > l => {
-                            let used = l.max(min_w);
-                            (used, (full_w / used).ceil().max(1.0))
-                        }
-                        _ => (full_w, 1.0),
-                    };
-                    Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(lines * lh) }
-                },
-            )
-        },
-    );
+    store.compute_layout(root_slot, avail, |inputs: LayoutInput, ctx: Option<usize>, style: &CompactStyle| -> LayoutOutput {
+        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, avail| {
+            let Some(i) = ctx else { return Size::ZERO };
+            let (full_w, min_w, lh) = slots[i].2.expect("measured leaf");
+            let limit = known.width.or(match avail.width {
+                AvailableSpace::Definite(w) => Some(w.max(0.0)),
+                AvailableSpace::MinContent => Some(min_w),
+                AvailableSpace::MaxContent => None,
+            });
+            let (w, lines) = match limit {
+                Some(l) if full_w > l => {
+                    let used = l.max(min_w);
+                    (used, (full_w / used).ceil().max(1.0))
+                }
+                _ => (full_w, 1.0),
+            };
+            Size { width: known.width.unwrap_or(w), height: known.height.unwrap_or(lines * lh) }
+        })
+    });
     (store, slots.into_iter().map(|(k, s, _)| (k, s)).collect())
 }
 
@@ -106,11 +98,7 @@ fn wrapping_row(key: u64, dir: FlexDirection, wrap: FlexWrap, full_w: f32, min_w
             },
             NodeSpec {
                 key: key + 2,
-                style: Style {
-                    size: Size { width: length(40.0), height: length(16.0) },
-                    flex_shrink: 0.0,
-                    ..Style::DEFAULT
-                },
+                style: Style { size: Size { width: length(40.0), height: length(16.0) }, flex_shrink: 0.0, ..Style::DEFAULT },
                 leaf: None,
                 children: vec![],
             },

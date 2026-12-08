@@ -9,11 +9,8 @@ struct S {
 
 /// Twenty 20-point rows in a 100-point scrolling viewport.
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let rows =
-        col().key("rows").w_full().children(s.rows.iter().map(|n| el().key(format!("row-{n}")).w_full().h(20.0)));
-    col()
-        .size(100.0, 100.0)
-        .child(col().key("scroll").size(100.0, 100.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    let rows = col().key("rows").w_full().children(s.rows.iter().map(|n| el().key(format!("row-{n}")).w_full().h(20.0)));
+    col().size(100.0, 100.0).child(col().key("scroll").size(100.0, 100.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
 fn runtime() -> Runtime<S> {
@@ -24,9 +21,7 @@ fn runtime() -> Runtime<S> {
 
 fn read(rt: &mut Runtime<S>, key: &'static str, remove: Option<u32>) {
     rt.update(move |s, tx| {
-        if let Some(n) = remove {
-            s.rows.retain(|&r| r != n);
-        }
+        if let Some(n) = remove { s.rows.retain(|&r| r != n); }
         tx.read_layout(key, |s: &mut S, rect, _| s.layout = Some(rect));
         tx.read_presented(key, |s: &mut S, drawn, _| s.presented = Some(drawn));
     });
@@ -43,14 +38,9 @@ fn a_handler_reads_a_row_it_removes_where_it_stood() {
     assert_eq!(rt.state.presented, Some(before));
     // A removed row is drawn until its exit ends (`Runtime::presented` answers "exiting or not"):
     // after the commit it is on its way out, and gone once the exit is over.
-    assert!(
-        rt.elements().iter().any(|e| e.key.as_deref() == Some("row-3") && e.exiting),
-        "the row is leaving after the commit"
-    );
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("row-3") && e.exiting), "the row is leaving after the commit");
     for _ in 0..180 {
-        if rt.presented("row-3").is_none() {
-            break;
-        }
+        if rt.presented("row-3").is_none() { break; }
         rt.frame(1.0 / 60.0);
     }
     assert!(rt.presented("row-3").is_none(), "the row is gone once its exit ends");

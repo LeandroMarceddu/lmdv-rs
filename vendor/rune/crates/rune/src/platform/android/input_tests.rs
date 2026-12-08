@@ -54,6 +54,8 @@ fn named_navigation_editing_function_and_media_keycodes_map_accurately() {
         (KEYCODE_FORWARD, Key::BrowserForward),
         (KEYCODE_MENU, Key::ContextMenu),
         (KEYCODE_SYSRQ, Key::PrintScreen),
+        (KEYCODE_CAPS_LOCK, Key::CapsLock),
+        (KEYCODE_NUM_LOCK, Key::NumLock),
         (KEYCODE_SCROLL_LOCK, Key::ScrollLock),
         (KEYCODE_BREAK, Key::Pause),
         (KEYCODE_F1, Key::Function(1)),
@@ -142,22 +144,46 @@ fn ctrl_chords_map_to_command_with_layout_and_non_ascii_remapping() {
 fn editor_actions_map_to_enter_and_tab_navigation() {
     assert_eq!(map_editor_action(IME_ACTION_NONE), None);
     assert_eq!(map_editor_action(99), None);
-    for code in [IME_ACTION_UNSPECIFIED, IME_ACTION_GO, IME_ACTION_SEARCH, IME_ACTION_SEND, IME_ACTION_DONE] {
+    for code in [
+        IME_ACTION_UNSPECIFIED,
+        IME_ACTION_GO,
+        IME_ACTION_SEARCH,
+        IME_ACTION_SEND,
+        IME_ACTION_DONE,
+    ] {
         assert_eq!(map_editor_action(code), Some(KeyEvent::from(Key::Enter)));
     }
     assert_eq!(map_editor_action(IME_ACTION_NEXT), Some(KeyEvent::from(Key::Tab)));
     assert_eq!(
         map_editor_action(IME_ACTION_PREVIOUS),
-        Some(KeyEvent { key: Key::Tab, mods: Mods { shift: true, ..Mods::default() } }),
+        Some(KeyEvent {
+            key: Key::Tab,
+            mods: Mods {
+                shift: true,
+                ..Mods::default()
+            },
+        }),
     );
 }
 
 #[test]
 fn composing_commit_and_delete_helpers_handle_boundaries() {
-    assert_eq!(composing_text_event("hello".into(), 1), Ime::Preedit("hello".into(), Some((5, 5)), Vec::new()),);
-    assert_eq!(composing_text_event("hello".into(), 0), Ime::Preedit("hello".into(), Some((0, 0)), Vec::new()),);
-    assert_eq!(composing_text_event("hello".into(), -3), Ime::Preedit("hello".into(), Some((0, 0)), Vec::new()),);
-    assert_eq!(composing_text_event(String::new(), 1), Ime::Preedit(String::new(), None, Vec::new()),);
+    assert_eq!(
+        composing_text_event("hello".into(), 1),
+        Ime::Preedit("hello".into(), Some((5, 5)), Vec::new()),
+    );
+    assert_eq!(
+        composing_text_event("hello".into(), 0),
+        Ime::Preedit("hello".into(), Some((0, 0)), Vec::new()),
+    );
+    assert_eq!(
+        composing_text_event("hello".into(), -3),
+        Ime::Preedit("hello".into(), Some((0, 0)), Vec::new()),
+    );
+    assert_eq!(
+        composing_text_event(String::new(), 1),
+        Ime::Preedit(String::new(), None, Vec::new()),
+    );
     assert_eq!(commit_text_event("👋".into()), Ime::Commit("👋".into()));
 
     assert_eq!(clamp_delete_count(-5), 0);
@@ -196,7 +222,12 @@ fn make_form_runtime() -> Runtime<FormState> {
     first.set_single_line(true);
     let mut second = TextEdit::new("");
     second.set_single_line(true);
-    let state = FormState { first, second, submitted: Vec::new(), media_seen: Vec::new() };
+    let state = FormState {
+        first,
+        second,
+        submitted: Vec::new(),
+        media_seen: Vec::new(),
+    };
     let mut rt = Runtime::new(state, form_view, (320.0, 200.0), Env::new(true, 2.0));
     rt.on_key = Some(|st, ev, _| {
         if let Key::Media(m) = ev.key {
@@ -214,7 +245,15 @@ fn end_to_end_input_connection_flow_and_ime_sync_on_host() {
     let mut rt = make_form_runtime();
     let mut host = State::default();
     let _ = machine::step(&mut host, Event::Resumed);
-    let _ = machine::step(&mut host, Event::SurfaceCreated { width_px: 640, height_px: 400, scale: 2.0, dark: true });
+    let _ = machine::step(
+        &mut host,
+        Event::SurfaceCreated {
+            width_px: 640,
+            height_px: 400,
+            scale: 2.0,
+            dark: true,
+        },
+    );
     let _ = machine::step(&mut host, Event::Frame);
 
     // Before focusing a field, editor sampling keeps IME disabled.
@@ -240,25 +279,43 @@ fn end_to_end_input_connection_flow_and_ime_sync_on_host() {
     )
     .into_iter()
     .collect();
-    assert_eq!(effects, [Effect::SetIme { editor: Some(EditorConfig::default_multiline()), restart: true }],);
+    assert_eq!(
+        effects,
+        [Effect::SetIme {
+            editor: Some(EditorConfig::default_multiline()),
+            restart: true,
+        }],
+    );
     assert!(host.ime_editor.is_some());
 
     // 1. setComposingText -> preedit appears without committing yet.
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::Ime(composing_text_event("hel".into(), 1)),));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::Ime(composing_text_event("hel".into(), 1)),
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.first.text, "");
     assert_eq!(rt.state.first.preedit(), Some(("hel", Some((3, 3)))));
 
     // 2. commitText replaces active preedit with committed text (including emoji).
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::Ime(commit_text_event("hello 👋".into())),));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::Ime(commit_text_event("hello 👋".into())),
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.first.text, "hello 👋");
     assert_eq!(rt.state.first.preedit(), None);
 
     // 3. Same-frame batch: setComposingText followed by finishComposingText commits in order
     //    WITHOUT setting ime_reset (so no spurious restartInput fires).
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::Ime(composing_text_event("!".into(), 1)),));
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::FinishCompositionFromIme,));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::Ime(composing_text_event("!".into(), 1)),
+    ));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::FinishCompositionFromIme,
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.first.text, "hello 👋!");
     assert_eq!(rt.state.first.preedit(), None);
@@ -267,7 +324,10 @@ fn end_to_end_input_connection_flow_and_ime_sync_on_host() {
     assert_eq!(snap.config, Some(EditorConfig::default_multiline()));
 
     // 4. deleteSurroundingText removes characters before and after the caret.
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::DeleteSurrounding { before: 2, after: 0 },));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::DeleteSurrounding { before: 2, after: 0 },
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.first.text, "hello ");
 
@@ -275,7 +335,10 @@ fn end_to_end_input_connection_flow_and_ime_sync_on_host() {
     let left = map_key_event(KEYCODE_DPAD_LEFT, 0, 0, 0).unwrap();
     assert!(apply_text_input(rt.core_mut(), TextInputAction::KeyDown { event: left.clone(), repeat: false }));
     assert!(apply_text_input(rt.core_mut(), TextInputAction::KeyDown { event: left, repeat: false }));
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::DeleteSurrounding { before: 1, after: 1 },));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::DeleteSurrounding { before: 1, after: 1 },
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.first.text, "hel ");
 
@@ -295,7 +358,10 @@ fn end_to_end_input_connection_flow_and_ime_sync_on_host() {
     let next = map_editor_action(IME_ACTION_NEXT).unwrap();
     assert!(apply_text_input(rt.core_mut(), TextInputAction::KeyDown { event: next, repeat: false }));
     rt.frame(0.016);
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::Ime(commit_text_event("second".into())),));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::Ime(commit_text_event("second".into())),
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.second.text, "second");
 
@@ -326,13 +392,25 @@ fn media_keys_respect_runtime_opt_in() {
     let play_pause = map_key_event(KEYCODE_MEDIA_PLAY_PAUSE, 0, 0, 0).unwrap();
 
     // Off by default: unconsumed so Android system media controls still receive it.
-    assert!(!apply_text_input(rt.core_mut(), TextInputAction::KeyDown { event: play_pause.clone(), repeat: false },));
+    assert!(!apply_text_input(
+        rt.core_mut(),
+        TextInputAction::KeyDown {
+            event: play_pause.clone(),
+            repeat: false,
+        },
+    ));
     rt.frame(0.016);
     assert!(rt.state.media_seen.is_empty());
 
     // Opted in: delivered to on_key.
     rt.set_media_keys(true);
-    assert!(apply_text_input(rt.core_mut(), TextInputAction::KeyDown { event: play_pause, repeat: false },));
+    assert!(apply_text_input(
+        rt.core_mut(),
+        TextInputAction::KeyDown {
+            event: play_pause,
+            repeat: false,
+        },
+    ));
     rt.frame(0.016);
     assert_eq!(rt.state.media_seen, [MediaKey::PlayPause]);
 }

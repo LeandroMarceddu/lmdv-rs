@@ -17,19 +17,17 @@ fn wayland_layer_recreates_only_when_target_display_changes() {
     let out_a = DisplayTarget::Native(NativeDisplayId::Wayland(7));
     let out_b = DisplayTarget::Native(NativeDisplayId::Wayland(8));
 
-    // Placement updates (Rect, Edge, FullScreen, and None) stay on the live layer surface.
+    // Placement updates (Rect, Edge, FullScreen, AtPointer, and None) stay on the live layer surface.
     for placement in [
         Some(OverlayPlacement::Rect { x: 24.0, y: 48.0, width: 240.0, height: 64.0 }),
         Some(OverlayPlacement::Edge { edge: ScreenEdge::Bottom, margin: 16.0, align: Align::End, inset: 12.0 }),
         Some(OverlayPlacement::FullScreen),
+        Some(OverlayPlacement::AtPointer { offset: (8.0, 12.0) }),
         None,
     ] {
         let req = requests_after(|h| h.set_placement(placement));
-        assert!(!should_recreate_layer(&primary, &req, true), "placement {placement:?} must update in place");
-        assert!(
-            !should_recreate_layer(&out_a, &req, true),
-            "placement {placement:?} on a targeted output must update in place"
-        );
+        assert!(!should_recreate_layer(&primary, crate::WaylandLayer::Overlay, true, &req, true), "placement {placement:?} must update in place");
+        assert!(!should_recreate_layer(&out_a, crate::WaylandLayer::Overlay, true, &req, true), "placement {placement:?} on a targeted output must update in place");
     }
 
     // Re-specifying the same target display (with or without a new placement) also updates in place.
@@ -37,29 +35,29 @@ fn wayland_layer_recreates_only_when_target_display_changes() {
         h.set_display(out_a.clone());
         h.set_placement(Some(OverlayPlacement::Rect { x: 10.0, y: 10.0, width: 100.0, height: 40.0 }));
     });
-    assert!(!should_recreate_layer(&out_a, &same, true), "same display must not recreate the layer");
+    assert!(!should_recreate_layer(&out_a, crate::WaylandLayer::Overlay, true, &same, true), "same display must not recreate the layer");
 
     // Switching to another display must recreate the layer because wl_output is fixed at creation.
     let to_a = requests_after(|h| h.set_display(out_a.clone()));
-    assert!(should_recreate_layer(&primary, &to_a, true));
-    assert!(!should_recreate_layer(&primary, &to_a, false), "non-layer backings never recreate a layer");
+    assert!(should_recreate_layer(&primary, crate::WaylandLayer::Overlay, true, &to_a, true));
+    assert!(!should_recreate_layer(&primary, crate::WaylandLayer::Overlay, true, &to_a, false), "non-layer backings never recreate a layer");
 
     let to_b_with_placement = requests_after(|h| {
         h.set_display(out_b.clone());
         h.set_placement(Some(OverlayPlacement::FullScreen));
     });
-    assert!(should_recreate_layer(&out_a, &to_b_with_placement, true));
+    assert!(should_recreate_layer(&out_a, crate::WaylandLayer::Overlay, true, &to_b_with_placement, true));
 
     let back_to_primary = requests_after(|h| h.set_display(primary.clone()));
-    assert!(should_recreate_layer(&out_a, &back_to_primary, true));
+    assert!(should_recreate_layer(&out_a, crate::WaylandLayer::Overlay, true, &back_to_primary, true));
 }
 
 #[test]
 fn awaiting_layer_frame_is_frameless_steps_due_timers_and_pauses_ambient_loops() {
+    use std::time::Duration;
     use super::{Overlay, OverlayOptions, OverlaySpec, Presence};
     use crate::tooling::AppSpec;
     use crate::{Cx, El, Tx};
-    use std::time::Duration;
 
     #[derive(Default)]
     struct State {
@@ -69,18 +67,23 @@ fn awaiting_layer_frame_is_frameless_steps_due_timers_and_pauses_ambient_loops()
         ambient: bool,
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
-        let mut root = crate::el().size(100.0, 40.0).hit().on_press(|s: &mut State| s.clicks += 1);
+        let mut root = crate::el()
+            .size(100.0, 40.0)
+            .hit()
+            .on_press(|s: &mut State| s.clicks += 1);
         if s.ambient {
             root = root.child(
-                crate::el().key("pulse").size(8.0, 8.0).fill(crate::Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }).cycle(
-                    crate::Cycle {
+                crate::el()
+                    .key("pulse")
+                    .size(8.0, 8.0)
+                    .fill(crate::Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+                    .cycle(crate::Cycle {
                         period: 1.0,
                         phase: 0.0,
                         stops: &[(0.0, 0.2), (0.5, 1.0), (1.0, 0.2)],
                         still: 0.2,
                         fps: 20.0,
-                    },
-                ),
+                    }),
             );
         }
         root
@@ -93,7 +96,10 @@ fn awaiting_layer_frame_is_frameless_steps_due_timers_and_pauses_ambient_loops()
         false
     }
 
-    let app = AppSpec { poll: Some(poll), ..AppSpec::new("layer-frame-wait", (100.0, 40.0), State::default, view) };
+    let app = AppSpec {
+        poll: Some(poll),
+        ..AppSpec::new("layer-frame-wait", (100.0, 40.0), State::default, view)
+    };
     let spec = OverlaySpec::new("layer-frame-wait", app.size, view).options(OverlayOptions::default());
     let (mut overlay, _) = Overlay::new(spec, State { polls: 0, clicks: 0, rearm: true, ambient: false }, &app);
     overlay.rt.set_system_reduced_motion(false);
@@ -117,13 +123,10 @@ fn awaiting_layer_frame_is_frameless_steps_due_timers_and_pauses_ambient_loops()
     // An update polls without rebuilding the view or laying out (polls_only), and marks dirty for
     // when the callback arrives.
     let (polls_before, commits_before) = (overlay.rt.state.polls, overlay.rt.stats.commits);
-    overlay.apply_wake(
-        false,
-        vec![Box::new(|_: &mut State, tx: &mut Tx| {
-            tx.wake_after(Duration::from_millis(100));
-            true
-        })],
-    );
+    overlay.apply_wake(false, vec![Box::new(|_: &mut State, tx: &mut Tx| {
+        tx.wake_after(Duration::from_millis(100));
+        true
+    })]);
     assert!(overlay.dirty);
     assert_eq!(overlay.rt.state.polls, polls_before + 1, "update while awaiting frame callback runs poll");
     assert_eq!(overlay.rt.stats.commits, commits_before, "update without pending input does not rebuild the view");
@@ -180,40 +183,26 @@ fn drag_bar_overlay(window_backed: bool) -> super::Overlay<DragBarState> {
     use crate::{Cx, El, OverlayInput};
 
     fn view(s: &DragBarState, _: &mut Cx<DragBarState>) -> El {
-        let mut root = crate::col()
-            .size(300.0, 100.0)
+        let mut root = crate::col().size(300.0, 100.0)
             .child(
-                crate::row()
-                    .key("header")
-                    .size(300.0, 40.0)
-                    .hit()
-                    .window_drag()
+                crate::row().key("header").size(300.0, 40.0).hit().window_drag()
                     .child(
-                        crate::el()
-                            .key("btn")
-                            .size(60.0, 40.0)
-                            .hit()
+                        crate::el().key("btn").size(60.0, 40.0).hit()
                             .on_press(|s: &mut DragBarState| s.button_clicks += 1),
                     )
                     .child(
-                        crate::el()
-                            .key("nodrag")
-                            .size(60.0, 40.0)
-                            .hit()
-                            .no_window_drag()
+                        crate::el().key("nodrag").size(60.0, 40.0).hit().no_window_drag()
                             .on_press(|s: &mut DragBarState| s.no_drag_clicks += 1),
                     )
                     .child(crate::el().key("nodrag-bare").size(40.0, 40.0).hit().no_window_drag()),
             )
-            .child(crate::el().key("inert-drag").size(300.0, 30.0).hit().window_drag().inert())
+            .child(
+                crate::el().key("inert-drag").size(300.0, 30.0).hit().window_drag().inert(),
+            )
             .child(crate::el().key("plain").size(300.0, 30.0).hit());
         if s.modal_open {
             root = root.child(
-                crate::el()
-                    .key("modal")
-                    .absolute(0.0, 0.0)
-                    .size(300.0, 100.0)
-                    .hit()
+                crate::el().key("modal").absolute(0.0, 0.0).size(300.0, 100.0).hit()
                     .modal(false, |_: &mut DragBarState| {}),
             );
         }
@@ -286,8 +275,7 @@ fn window_drag_in_window_backed_overlay_starts_drag_and_keeps_children_interacti
 #[test]
 fn window_drag_double_click_is_drained_without_starting_a_second_drag() {
     let mut overlay = drag_bar_overlay(true);
-    let expected_first =
-        u32::from(!cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))));
+    let expected_first = u32::from(!cfg!(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))));
 
     // First press starts the drag immediately off Linux, or stays deferred on Linux.
     overlay.left_button(true, Some((220.0, 20.0)));
@@ -298,10 +286,7 @@ fn window_drag_double_click_is_drained_without_starting_a_second_drag() {
     // drain and ignore (no maximize/minimize and no second drag).
     overlay.left_button(true, Some((220.0, 20.0)));
     assert_eq!(overlay.rt.take_titlebar_action(), None, "TitlebarAction::DoubleClick must be drained");
-    assert_eq!(
-        overlay.core.test_window_drags, expected_first,
-        "double-click on overlay drag region must not start a drag"
-    );
+    assert_eq!(overlay.core.test_window_drags, expected_first, "double-click on overlay drag region must not start a drag");
     overlay.left_button(false, Some((220.0, 20.0)));
 }
 
@@ -335,13 +320,9 @@ fn window_drag_clears_capture_disarms_drag_out_and_applies_pending_input() {
     use crate::{Cx, El, OverlayInput};
 
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        crate::row()
-            .size(200.0, 40.0)
+        crate::row().size(200.0, 40.0)
             .child(
-                crate::el()
-                    .key("drag-out")
-                    .size(100.0, 40.0)
-                    .hit()
+                crate::el().key("drag-out").size(100.0, 40.0).hit()
                     .drag_out(|_: &()| Some(crate::DragItem::new().text("item"))),
             )
             .child(crate::el().key("win-drag").size(100.0, 40.0).hit().window_drag())
@@ -364,11 +345,7 @@ fn window_drag_clears_capture_disarms_drag_out_and_applies_pending_input() {
     assert_eq!(overlay.core.test_window_drags, 1);
     assert!(!overlay.rt.pointer_captured());
     assert!(overlay.rt.core_mut().take_drag_out().is_none(), "drag-out must not remain armed");
-    assert_eq!(
-        overlay.core.options.input,
-        OverlayInput::Regions,
-        "pending input change must apply after window drag starts"
-    );
+    assert_eq!(overlay.core.options.input, OverlayInput::Regions, "pending input change must apply after window drag starts");
 }
 
 #[test]
@@ -466,9 +443,7 @@ fn position_owner_preserves_user_drag_until_explicit_placement_request() {
 
     // Explicit placement requests reclaim Managed and ask sync to re-place even at the same rect.
     for req in [
-        requests_after(|h| {
-            h.set_placement(Some(OverlayPlacement::Rect { x: 10.0, y: 20.0, width: 200.0, height: 60.0 }))
-        }),
+        requests_after(|h| h.set_placement(Some(OverlayPlacement::Rect { x: 10.0, y: 20.0, width: 200.0, height: 60.0 }))),
         requests_after(|h| h.set_placement(None)),
         requests_after(|h| h.set_display(DisplayTarget::Primary)),
         requests_after(|h| h.set_edge(ScreenEdge::Top)),
@@ -505,8 +480,7 @@ fn overlay_without_window_drag_behaves_unchanged() {
     use crate::{Cx, El, OverlayInput};
 
     fn view(_: &u32, _: &mut Cx<u32>) -> El {
-        crate::row()
-            .size(200.0, 40.0)
+        crate::row().size(200.0, 40.0)
             .child(crate::el().key("btn").size(80.0, 40.0).hit().on_press(|n: &mut u32| *n += 1))
             .child(crate::el().key("bg").size(120.0, 40.0).hit())
     }
@@ -579,9 +553,7 @@ fn activation_token_answers_ahead_of_hide_and_returns_none_when_hidden_or_non_la
     use crate::tooling::AppSpec;
     use crate::{Cx, El};
 
-    fn view(_: &(), _: &mut Cx<()>) -> El {
-        crate::el().size(40.0, 20.0)
-    }
+    fn view(_: &(), _: &mut Cx<()>) -> El { crate::el().size(40.0, 20.0) }
     let app = AppSpec::new("launcher", (40.0, 20.0), || (), view);
     let spec = OverlaySpec::new("launcher", app.size, view).options(OverlayOptions::default());
     let (mut overlay, handle) = Overlay::new(spec, (), &app);
@@ -617,7 +589,10 @@ fn activation_token_answers_ahead_of_hide_and_returns_none_when_hidden_or_non_la
     overlay.hide_fading(std::time::Duration::from_millis(150));
     handle.activation_token(push("fading"));
     overlay.start_queued_tokens(now);
-    assert_eq!(*log.lock().unwrap(), [("first", None), ("second", None), ("hidden", None), ("fading", None)]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        [("first", None), ("second", None), ("hidden", None), ("fading", None)]
+    );
 }
 
 #[test]
@@ -630,9 +605,7 @@ fn activation_token_drains_with_none_on_hide_close_refusal_and_drop() {
         handle: Option<OverlayHandle<State>>,
         log: TokenLog,
     }
-    fn view(_: &State, _: &mut Cx<State>) -> El {
-        crate::el().size(40.0, 20.0)
-    }
+    fn view(_: &State, _: &mut Cx<State>) -> El { crate::el().size(40.0, 20.0) }
     let log: TokenLog = Arc::default();
     let app = AppSpec::new("launcher", (40.0, 20.0), || (), |_, _| crate::el());
     let spec = OverlaySpec::new("launcher", app.size, view)
@@ -699,20 +672,18 @@ fn activation_token_drains_with_none_on_hide_close_refusal_and_drop() {
 
 #[test]
 fn activation_token_completes_async_after_same_turn_hide_times_out_and_cancels_on_drop() {
-    use super::requests::TokenSource;
+    use std::time::Duration;
     use super::{KeyPolicy, Overlay, OverlayOptions, OverlaySpec, Presence};
+    use super::requests::TokenSource;
     use crate::platform::layer_shell_machine::activation::{TIMEOUT, TokenPoll};
     use crate::tooling::AppSpec;
     use crate::{Cx, El};
-    use std::time::Duration;
 
     struct State {
         handle: Option<OverlayHandle<State>>,
         log: TokenLog,
     }
-    fn view(_: &State, _: &mut Cx<State>) -> El {
-        crate::el().size(40.0, 20.0)
-    }
+    fn view(_: &State, _: &mut Cx<State>) -> El { crate::el().size(40.0, 20.0) }
     let log: TokenLog = Arc::default();
     let app = AppSpec::new("launcher", (40.0, 20.0), || (), |_, _| crate::el());
     let spec = OverlaySpec::new("launcher", app.size, view)
@@ -826,9 +797,7 @@ fn occluded_and_hidden_overlay_wakes_deliver_poll_keys_once_with_poll_clock_and_
                 .size(80.0, 30.0)
                 .on_press(|s: &mut S| s.clicks += 1)
                 .on_focus_change(move |s: &mut S, focused, tx: &mut Tx| {
-                    if focused {
-                        s.focuses.push((key, tx.clock()));
-                    }
+                    if focused { s.focuses.push((key, tx.clock())); }
                 })
         };
         col().size(120.0, 80.0).children([btn("one"), btn("two")])
@@ -856,11 +825,7 @@ fn occluded_and_hidden_overlay_wakes_deliver_poll_keys_once_with_poll_clock_and_
     overlay.rt.state.send_tab = true;
     overlay.advance();
     let poll_clock = overlay.rt.state.polls[polls_before];
-    assert_eq!(
-        overlay.rt.state.polls[polls_before..],
-        [poll_clock, poll_clock],
-        "hidden overlay runs initial + post-handler follow-up poll at poll_clock"
-    );
+    assert_eq!(overlay.rt.state.polls[polls_before..], [poll_clock, poll_clock], "hidden overlay runs initial + post-handler follow-up poll at poll_clock");
     assert_eq!(overlay.rt.state.focuses, [("one", poll_clock)]);
     assert!(!overlay.rt.has_input_waiting());
 
@@ -872,11 +837,7 @@ fn occluded_and_hidden_overlay_wakes_deliver_poll_keys_once_with_poll_clock_and_
     overlay.rt.state.send_tab = true;
     overlay.advance();
     let poll_clock = overlay.rt.state.polls[polls_before];
-    assert_eq!(
-        overlay.rt.state.polls[polls_before..],
-        [poll_clock, poll_clock],
-        "occluded overlay runs initial + post-handler follow-up poll at poll_clock"
-    );
+    assert_eq!(overlay.rt.state.polls[polls_before..], [poll_clock, poll_clock], "occluded overlay runs initial + post-handler follow-up poll at poll_clock");
     let poll_clock = *overlay.rt.state.polls.last().unwrap();
     assert_eq!(overlay.rt.state.focuses.last().copied(), Some(("two", poll_clock)));
     assert!(!overlay.rt.has_input_waiting());
@@ -954,4 +915,83 @@ fn overlay_immediate_keyboard_dispatch_respects_policy_and_key_policy() {
     let next = crate::time::now() + std::time::Duration::from_millis(16);
     imm.step_frame(next, false);
     assert_eq!(imm.rt.state, vec![Key::Enter]);
+}
+
+#[test]
+fn overlay_immediate_pointer_dispatch_respects_policy_and_input_policy() {
+    use crate::overlay::{Overlay, Presence};
+    use crate::{AppSpec, OverlayInput, OverlayOptions, OverlaySpec, PointerButton, PointerInput, el};
+
+    let app = AppSpec::new("app", (400.0, 200.0), || (), |_, _| el());
+    let view = |_: &Vec<&'static str>, _: &mut crate::Cx<Vec<&'static str>>| {
+        el().key("btn")
+            .size(200.0, 80.0)
+            .on_any_press(|log: &mut Vec<&'static str>, _, _, _| log.push("down"))
+            .on_press(|log: &mut Vec<&'static str>| log.push("up"))
+    };
+
+    // 1. Default Batched policy does not drain immediately.
+    let batched_spec = OverlaySpec::new("ov-ptr-batched", (200.0, 80.0), view)
+        .options(OverlayOptions { input: OverlayInput::All, ..Default::default() });
+    assert_eq!(batched_spec.pointer_dispatch, crate::PointerDispatch::Batched);
+    let (mut batched, _h) = Overlay::new(batched_spec, Vec::new(), &app);
+    batched.presence = Presence::Shown { occluded: false };
+    batched.rt.frame(0.0);
+    batched.left_button(true, Some((20.0, 20.0)));
+    batched.left_button(false, Some((20.0, 20.0)));
+    assert!(!batched.dispatch_immediate_pointer());
+    assert!(batched.rt.state.is_empty());
+    assert!(batched.rt.has_input_waiting());
+
+    // 2. Immediate policy with OverlayInput::None ignores native pointer dispatch.
+    let none_spec = OverlaySpec::new("ov-ptr-none", (200.0, 80.0), view)
+        .options(OverlayOptions { input: OverlayInput::None, ..Default::default() })
+        .pointer_dispatch(crate::PointerDispatch::Immediate);
+    let (mut none_ov, handle_none) = Overlay::new(none_spec, Vec::new(), &app);
+    none_ov.presence = Presence::Shown { occluded: false };
+    none_ov.rt.frame(0.0);
+    none_ov.rt.pointer_move(20.0, 20.0);
+    none_ov.rt.pointer_down(20.0, 20.0);
+    none_ov.rt.pointer_up(20.0, 20.0);
+    assert!(!none_ov.dispatch_immediate_pointer());
+    assert!(none_ov.rt.state.is_empty());
+    // Clear queued native input before testing injected pointer on the same OverlayInput::None overlay.
+    none_ov.rt.frame(0.0);
+    none_ov.rt.state.clear();
+
+    // Injected presses under OverlayInput::None still drain immediately when Immediate is set.
+    handle_none.send_pointer(PointerInput::move_to(20.0, 20.0));
+    handle_none.send_pointer(PointerInput::down(20.0, 20.0, PointerButton::Primary));
+    handle_none.send_pointer(PointerInput::up(20.0, 20.0, PointerButton::Primary));
+    none_ov.drain_injected_pointers();
+    assert_eq!(none_ov.rt.state, vec!["down", "up"]);
+    assert!(!none_ov.rt.has_input_waiting());
+
+    // 3. Immediate policy with OverlayInput::All drains press and release on receipt without
+    //    double delivery and marks the overlay dirty / non-idle for the next paced draw.
+    let imm_spec = OverlaySpec::new("ov-ptr-imm", (200.0, 80.0), view)
+        .options(OverlayOptions { input: OverlayInput::All, ..Default::default() })
+        .pointer_dispatch(crate::PointerDispatch::Immediate);
+    let (mut imm, _h) = Overlay::new(imm_spec, Vec::new(), &app);
+    imm.presence = Presence::Shown { occluded: false };
+    imm.idle = true;
+    imm.dirty = false;
+    imm.rt.frame(0.0);
+    imm.left_button(true, Some((20.0, 20.0)));
+    assert!(imm.dispatch_immediate_pointer());
+    assert_eq!(imm.rt.state, vec!["down"]);
+    assert!(imm.dirty && !imm.idle, "overlay stays dirty so the next paced frame presents");
+
+    imm.idle = true;
+    imm.dirty = false;
+    imm.left_button(false, Some((20.0, 20.0)));
+    assert!(imm.dispatch_immediate_pointer());
+    assert_eq!(imm.rt.state, vec!["down", "up"]);
+    assert!(!imm.rt.has_input_waiting());
+    assert!(imm.dirty && !imm.idle);
+
+    // Next paced frame must not redeliver the press or release.
+    let next = crate::time::now() + std::time::Duration::from_millis(16);
+    imm.step_frame(next, false);
+    assert_eq!(imm.rt.state, vec!["down", "up"]);
 }

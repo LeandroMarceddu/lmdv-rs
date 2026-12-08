@@ -47,9 +47,7 @@ pub(super) fn size(height: f32, scale: f32) -> (f32, f32) {
 /// Points a row of `n` round buttons takes from the window's edge at `scale`: each part a whole
 /// number of pixels, as `round_buttons` lays them out.
 pub(super) fn round_width(n: usize, scale: f32) -> f32 {
-    if n == 0 {
-        return 0.0;
-    }
+    if n == 0 { return 0.0; }
     let snap = |pt: f32| (pt * scale).round().max(1.0) / scale;
     snap(ROUND_PAD) + snap(ROUND_CELL) * n as f32 + snap(ROUND_GAP) * (n - 1) as f32
 }
@@ -65,33 +63,39 @@ pub(super) fn round_width(n: usize, scale: f32) -> f32 {
 pub(crate) fn frame(root: El, caption: &Caption, symbol: Color, (scale, zoom): (f32, f32), fit_height: bool) -> El {
     let root = if fit_height { root.w_full() } else { root.w_full().h_full() };
     let shown = !caption.buttons().is_empty();
-    el().key(FRAME_KEY)
-        .child(root)
-        .children(caption.edges.any().then(|| edges(zoom, caption.edges)))
-        .children(shown.then(|| buttons(caption, symbol, scale, zoom)))
+    el().key(FRAME_KEY).child(root).children(caption.edges.any().then(|| edges(EDGES_KEY, zoom, caption.edges))).children(shown.then(|| buttons(caption, symbol, scale, zoom)))
+}
+
+/// Wraps the view's root in [`FRAME_KEY`] with interior resize bands ([`SERVER_EDGES_KEY`]) over
+/// it for Wayland `DecorationMode::Server` windows. Keeping the frame when `sides` is empty
+/// (for example in full screen or maximized) keeps the view's element paths stable. Unlike
+/// [`EDGES_KEY`], [`SERVER_EDGES_KEY`] stays outside `ModalScope` so a press on an edge while
+/// a modal is open dismisses the modal instead of resizing.
+pub(crate) fn resize_edges_frame(root: El, sides: linux::Sides, zoom: f32, fit_height: bool) -> El {
+    let root = if fit_height { root.w_full() } else { root.w_full().h_full() };
+    el().key(FRAME_KEY).child(root).children(sides.any().then(|| edges(SERVER_EDGES_KEY, zoom, sides)))
 }
 
 /// The frame `frame` puts around the view's root.
 pub(crate) const FRAME_KEY: &str = "rune-frame";
 /// The row of caption buttons in it.
 pub(crate) const BUTTONS_KEY: &str = "rune-caption";
-/// A Linux frame's resize edges in it.
+/// A Linux own-frame's resize edges in it (kept in `ModalScope`).
 pub(crate) const EDGES_KEY: &str = "rune-frame-edges";
+/// Interior resize bands for Wayland `DecorationMode::Server` (kept outside `ModalScope`).
+pub(crate) const SERVER_EDGES_KEY: &str = "rune-resize-edges";
 
 /// The band inside the window's edges that resizes it: `linux::EDGE` window points deep along
 /// each of `sides`, and `linux::CORNER` along both sides of a corner for the diagonals, where
 /// both of them resize. Each part is a `.window_resize()` element, so the pointer shows the
 /// resize cursor over it and a press there goes to the compositor, not to what the view drew
-/// under it. A side the compositor tiled has no band, and the band beside it runs to that end.
-fn edges(zoom: f32, sides: linux::Sides) -> El {
+/// under it. A side omitted from `sides` has no band, and the band beside it runs to that end.
+fn edges(key: &'static str, zoom: f32, sides: linux::Sides) -> El {
     use ResizeEdge::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
     // Window points, drawn in the view's.
     let (e, c) = (linux::EDGE / zoom, linux::CORNER / zoom);
     let near = Some(0.0);
-    let band = |key: &'static str,
-                edge: ResizeEdge,
-                [left, top, right, bottom]: [Option<f32>; 4],
-                (w, h): (Option<f32>, Option<f32>)| {
+    let band = |key: &'static str, edge: ResizeEdge, [left, top, right, bottom]: [Option<f32>; 4], (w, h): (Option<f32>, Option<f32>)| {
         let part = el().key(key).pin(left, top, right, bottom).window_resize(edge).a11y_hidden();
         let part = if let Some(w) = w { part.w(w) } else { part };
         if let Some(h) = h { part.h(h) } else { part }
@@ -105,60 +109,32 @@ fn edges(zoom: f32, sides: linux::Sides) -> El {
     // A side's band stops short of a corner that has arms.
     let inset = |corner: bool| Some(if corner { c } else { 0.0 });
     let mut parts = Vec::with_capacity(12);
-    if sides.top {
-        parts.push(band("n", North, [inset(nw), near, inset(ne), None], (None, Some(e))));
-    }
-    if sides.bottom {
-        parts.push(band("s", South, [inset(sw), None, inset(se), near], (None, Some(e))));
-    }
-    if sides.left {
-        parts.push(band("w", West, [near, inset(nw), None, inset(sw)], (Some(e), None)));
-    }
-    if sides.right {
-        parts.push(band("e", East, [None, inset(ne), near, inset(se)], (Some(e), None)));
-    }
-    if nw {
-        parts.extend(arms("nw-x", "nw-y", NorthWest, [near, near, None, None]));
-    }
-    if ne {
-        parts.extend(arms("ne-x", "ne-y", NorthEast, [None, near, near, None]));
-    }
-    if sw {
-        parts.extend(arms("sw-x", "sw-y", SouthWest, [near, None, None, near]));
-    }
-    if se {
-        parts.extend(arms("se-x", "se-y", SouthEast, [None, None, near, near]));
-    }
-    el().key(EDGES_KEY).dir(crate::Direction::Ltr).pin(near, near, near, near).children(parts)
+    if sides.top { parts.push(band("n", North, [inset(nw), near, inset(ne), None], (None, Some(e)))); }
+    if sides.bottom { parts.push(band("s", South, [inset(sw), None, inset(se), near], (None, Some(e)))); }
+    if sides.left { parts.push(band("w", West, [near, inset(nw), None, inset(sw)], (Some(e), None))); }
+    if sides.right { parts.push(band("e", East, [None, inset(ne), near, inset(se)], (Some(e), None))); }
+    if nw { parts.extend(arms("nw-x", "nw-y", NorthWest, [near, near, None, None])); }
+    if ne { parts.extend(arms("ne-x", "ne-y", NorthEast, [None, near, near, None])); }
+    if sw { parts.extend(arms("sw-x", "sw-y", SouthWest, [near, None, None, near])); }
+    if se { parts.extend(arms("se-x", "se-y", SouthEast, [None, None, near, near])); }
+    el().key(key).dir(crate::Direction::Ltr).pin(near, near, near, near).children(parts)
 }
 /// The buttons pinned to the frame's top-right corner (top-left mirrored), over everything the
 /// view drew.
 fn buttons(caption: &Caption, symbol: Color, scale: f32, zoom: f32) -> El {
-    if caption.layout.is_some() {
-        return round_buttons(caption, symbol, scale, zoom);
-    }
+    if caption.layout.is_some() { return round_buttons(caption, symbol, scale, zoom); }
     // Sized in window points at the window's scale, then drawn in the view's points.
     let window = scale / zoom;
     let (w, h) = size(caption.height, window);
     let (w, h) = (w / zoom, h / zoom);
     // Mirrored, the row sits at the top-left with Close first (`Caption::rects`).
     let (left, right) = if caption.mirrored { (Some(0.0), None) } else { (None, Some(0.0)) };
-    let buttons: Vec<El> = caption
-        .buttons()
-        .iter()
-        .map(|&button| caption_button(caption, button, symbol, (w, h), (scale, window)))
-        .collect();
+    let buttons: Vec<El> = caption.buttons().iter().map(|&button| caption_button(caption, button, symbol, (w, h), (scale, window))).collect();
     let buttons = if caption.mirrored { buttons.into_iter().rev().collect() } else { buttons };
     row().key(BUTTONS_KEY).dir(crate::Direction::Ltr).pin(left, Some(0.0), right, None).children(buttons)
 }
 
-fn caption_button(
-    caption: &Caption,
-    button: CaptionButton,
-    symbol: Color,
-    (w, h): (f32, f32),
-    scales: (f32, f32),
-) -> El {
+fn caption_button(caption: &Caption, button: CaptionButton, symbol: Color, (w, h): (f32, f32), scales: (f32, f32)) -> El {
     let enabled = caption.enabled(button);
     let (hovered, pressed) = match caption.state {
         CaptionState::Pressed { button: b, over: true } if b == button => (true, true),
@@ -173,13 +149,7 @@ fn caption_button(
         _ if hovered => (symbol.alpha(symbol.a * HOVER_ALPHA), symbol),
         _ => (Color::TRANSPARENT, symbol),
     };
-    let e = button_el(caption, button).size(w, h).fill(fill).child(symbol_el(
-        button,
-        caption.maximized,
-        ink,
-        (w, h),
-        scales,
-    ));
+    let e = button_el(caption, button).size(w, h).fill(fill).child(symbol_el(button, caption.maximized, ink, (w, h), scales));
     // The mouse presses them through the window procedure; assistive technology invokes these.
     // A dimmed button has nothing to invoke.
     if enabled { acting(e, button) } else { e }
@@ -194,9 +164,7 @@ fn round_buttons(caption: &Caption, symbol: Color, scale: f32, zoom: f32) -> El 
     // A whole number of pixels in window points, in the view's points.
     let snap = |pt: f32| (pt * window).round().max(1.0) / window / zoom;
     let (cell, d, h) = (snap(ROUND_CELL), snap(ROUND_CIRCLE), snap(caption.height));
-    let cells: Vec<El> = caption
-        .buttons()
-        .iter()
+    let cells: Vec<El> = caption.buttons().iter()
         .map(|&button| row().size(cell, h).center().child(round_button(caption, button, symbol, d, (scale, window))))
         .collect();
     let cells: Vec<El> = if caption.mirrored { cells.into_iter().rev().collect() } else { cells };
@@ -210,18 +178,9 @@ fn round_button(caption: &Caption, button: CaptionButton, symbol: Color, d: f32,
     let enabled = caption.enabled(button);
     let wash = |alpha: f32| symbol.alpha(symbol.a * alpha);
     let ink = if enabled { symbol } else { wash(DISABLED_ALPHA) };
-    let e = button_el(caption, button).size(d, d).radius(d / 2.0).fill(wash(ROUND_ALPHA)).child(symbol_el(
-        button,
-        caption.maximized,
-        ink,
-        (d, d),
-        scales,
-    ));
-    if enabled {
-        acting(e.hover_fill(wash(ROUND_HOVER_ALPHA)).press_fill(wash(ROUND_PRESSED_ALPHA)), button)
-    } else {
-        e
-    }
+    let e = button_el(caption, button).size(d, d).radius(d / 2.0).fill(wash(ROUND_ALPHA))
+        .child(symbol_el(button, caption.maximized, ink, (d, d), scales));
+    if enabled { acting(e.hover_fill(wash(ROUND_HOVER_ALPHA)).press_fill(wash(ROUND_PRESSED_ALPHA)), button) } else { e }
 }
 
 /// A caption button's element, keyed and named for assistive technology: the same on both frames.
@@ -249,18 +208,14 @@ fn acting(mut e: El, button: CaptionButton) -> El {
 /// English if the app returns `None` or a blank string so the button never becomes unnamed in
 /// assistive technology.
 fn caption_label(label: crate::Label<'_>) -> String {
-    crate::labels::named(label).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| crate::labels::english(label))
+    crate::labels::named(label)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| crate::labels::english(label))
 }
 
 /// The symbol, laid out in device pixels so its strokes land on whole pixels: `scale` is device
 /// pixels per view point, `window` per window point, which sizes the glyph.
-fn symbol_el(
-    button: CaptionButton,
-    maximized: bool,
-    ink: Color,
-    (w, h): (f32, f32),
-    (scale, window): (f32, f32),
-) -> El {
+fn symbol_el(button: CaptionButton, maximized: bool, ink: Color, (w, h): (f32, f32), (scale, window): (f32, f32)) -> El {
     let g = (10.0 * window).round();
     let s = window.round().max(1.0);
     let (bw, bh) = ((w * scale).round(), (h * scale).round());
@@ -274,23 +229,13 @@ fn symbol_el(
         CaptionButton::Maximize if maximized => restore(g, s, (scale, window), ink),
         CaptionButton::Maximize => {
             let r = (1.5 * window).floor();
-            Shape::new().stroke_with(
-                rounded([s / 2.0, s / 2.0, g - s / 2.0, g - s / 2.0], [r; 4], pt),
-                true,
-                s * pt,
-                LineCap::Round,
-                ink,
-            )
+            Shape::new().stroke_with(rounded([s / 2.0, s / 2.0, g - s / 2.0, g - s / 2.0], [r; 4], pt), true, s * pt, LineCap::Round, ink)
         }
         CaptionButton::Close => {
             let scaled = |p: [f32; 2]| [p[0] * pt, p[1] * pt];
-            Shape::new().line(scaled([0.0, 0.0]), scaled([g, g]), s * pt * 1.05, LineCap::Butt, ink).line(
-                scaled([g, 0.0]),
-                scaled([0.0, g]),
-                s * pt * 1.05,
-                LineCap::Butt,
-                ink,
-            )
+            Shape::new()
+                .line(scaled([0.0, 0.0]), scaled([g, g]), s * pt * 1.05, LineCap::Butt, ink)
+                .line(scaled([g, 0.0]), scaled([0.0, g]), s * pt * 1.05, LineCap::Butt, ink)
         }
     };
     el().absolute(x * pt, y * pt).size(g * pt, g * pt).shape(shape).a11y_hidden()
@@ -310,13 +255,9 @@ fn restore(g: f32, s: f32, (scale, window): (f32, f32), ink: Color) -> Shape {
     let back = rounded(behind, [r, 2.0 * r, r, r], pt);
     let clear = |p: &[f32; 2]| p[1] < (front[1] - half) * pt || p[0] > (front[2] + half) * pt;
     let visible: Vec<[f32; 2]> = back.into_iter().filter(clear).collect();
-    Shape::new().stroke_with(rounded(front, [r; 4], pt), true, s * pt, LineCap::Round, ink).stroke_with(
-        visible,
-        false,
-        s * pt,
-        LineCap::Round,
-        ink,
-    )
+    Shape::new()
+        .stroke_with(rounded(front, [r; 4], pt), true, s * pt, LineCap::Round, ink)
+        .stroke_with(visible, false, s * pt, LineCap::Round, ink)
 }
 
 /// A filled rectangle at pixel coordinates, as points.
@@ -328,23 +269,14 @@ fn quad(x: f32, y: f32, w: f32, h: f32, pt: f32) -> Vec<[f32; 2]> {
 /// `[top-left, top-right, bottom-right, bottom-left]`, clockwise from the top-left corner's
 /// start, as points.
 fn rounded([l, t, r, b]: [f32; 4], radii: [f32; 4], pt: f32) -> Vec<[f32; 2]> {
-    let corners =
-        [([l, t], radii[0], 180.0), ([r, t], radii[1], 270.0), ([r, b], radii[2], 0.0), ([l, b], radii[3], 90.0)];
-    corners
-        .iter()
-        .flat_map(|&([x, y], radius, start)| {
-            let (dx, dy) = match start as i32 {
-                180 => (1.0, 1.0),
-                270 => (-1.0, 1.0),
-                0 => (-1.0, -1.0),
-                _ => (1.0, -1.0),
-            };
-            let centre = [x + dx * radius, y + dy * radius];
-            let steps = if radius > 0.0 { 4 } else { 0 };
-            (0..=steps).map(move |i| {
-                let a = (start + 90.0 * i as f32 / steps.max(1) as f32).to_radians();
-                [(centre[0] + radius * a.cos()) * pt, (centre[1] + radius * a.sin()) * pt]
-            })
+    let corners = [([l, t], radii[0], 180.0), ([r, t], radii[1], 270.0), ([r, b], radii[2], 0.0), ([l, b], radii[3], 90.0)];
+    corners.iter().flat_map(|&([x, y], radius, start)| {
+        let (dx, dy) = match start as i32 { 180 => (1.0, 1.0), 270 => (-1.0, 1.0), 0 => (-1.0, -1.0), _ => (1.0, -1.0) };
+        let centre = [x + dx * radius, y + dy * radius];
+        let steps = if radius > 0.0 { 4 } else { 0 };
+        (0..=steps).map(move |i| {
+            let a = (start + 90.0 * i as f32 / steps.max(1) as f32).to_radians();
+            [(centre[0] + radius * a.cos()) * pt, (centre[1] + radius * a.sin()) * pt]
         })
-        .collect()
+    }).collect()
 }

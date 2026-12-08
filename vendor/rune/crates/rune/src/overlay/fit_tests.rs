@@ -129,9 +129,7 @@ fn fitting_before_an_animated_reveal_lets_the_new_card_enter() {
     let app = AppSpec::new("stack", (200.0, 300.0), || false, cards);
     for animate in [true, false] {
         let mut spec = OverlaySpec::new("stack", app.size, cards).options(Default::default()).fit_content_height();
-        if animate {
-            spec = spec.animate_reveal();
-        }
+        if animate { spec = spec.animate_reveal(); }
         let (mut overlay, _) = Overlay::new(spec, false, &app);
         overlay.rt.wall_start = None;
         overlay.rt.set_system_reduced_motion(false);
@@ -190,25 +188,11 @@ fn same_frame_live_resize_presents_zero_frames_at_old_height_on_gpu_and_cpu_laye
         assert!((px - px.round()).abs() < 1e-4, "scale {scale}: {h} pt -> {px} px must be whole");
         assert!(h >= 41.1 - 1e-5);
     }
-    assert_eq!(
-        resolve_content_size(cfg, None, (200.0, 0.0), (200.0, 0.0), Some((1920.0, 1080.0)), 1.5, 8192).1,
-        1.0,
-        "zero height clamps to 1 pt floor"
-    );
-    assert_eq!(
-        resolve_content_size(cfg, None, (200.0, 0.0), (200.0, 2000.0), Some((1920.0, 600.0)), 1.0, 8192).1,
-        600.0,
-        "work area clamps height"
-    );
+    assert_eq!(resolve_content_size(cfg, None, (200.0, 0.0), (200.0, 0.0), Some((1920.0, 1080.0)), 1.5, 8192).1, 1.0, "zero height clamps to 1 pt floor");
+    assert_eq!(resolve_content_size(cfg, None, (200.0, 0.0), (200.0, 2000.0), Some((1920.0, 600.0)), 1.0, 8192).1, 600.0, "work area clamps height");
 
     // 3. OverlayPlacement::Rect preserves (x, y) and fixed width while taking fitted height.
-    let at = super::super::Placement {
-        size: (200.0, 88.0),
-        edge: ScreenEdge::Top,
-        margin: 0.0,
-        align: crate::Align::Center,
-        inset: 0.0,
-    };
+    let at = super::super::Placement { size: (200.0, 88.0), edge: ScreenEdge::Top, margin: 0.0, align: crate::Align::Center, inset: 0.0 };
     let rect_p = Some(OverlayPlacement::Rect { x: 30.0, y: 50.0, width: 240.0, height: 10.0 });
     assert_eq!(local_rect_for(at, rect_p, (1920.0, 1080.0), ContentSizing::FitHeight), [30.0, 50.0, 240.0, 88.0]);
     assert_eq!(local_rect_for(at, rect_p, (1920.0, 1080.0), ContentSizing::Fixed), [30.0, 50.0, 240.0, 10.0]);
@@ -236,8 +220,7 @@ fn fit_window_converts_cx_zoom_to_window_points_for_overlays() {
     // Grow to 4 rows: 4 * 20 * 1.5 = 120 window pt (not 80 unzoomed view pt).
     overlay.rt.update(|n, _| *n = 4);
     overlay.rt.frame(0.0);
-    let next =
-        overlay.core.take_live_fit_resize(overlay.rt.core_mut()).expect("zoomed overlay resizes in window points");
+    let next = overlay.core.take_live_fit_resize(overlay.rt.core_mut()).expect("zoomed overlay resizes in window points");
     assert_eq!(next, (300.0, 120.0));
 }
 
@@ -266,15 +249,8 @@ fn cpu_layered_fitted_overlay_resizes_dib_atomically_before_present() {
     use crate::platform::win32_layered::{DibHeaderSpec, LayeredSeam, LayeredUpdate, ULW_ALPHA, bounded_layered_size};
 
     #[derive(Default)]
-    struct Seam {
-        created: Vec<DibHeaderSpec>,
-        updates: Vec<LayeredUpdate>,
-    }
-    struct Surf {
-        w: u32,
-        h: u32,
-        px: Vec<u8>,
-    }
+    struct Seam { created: Vec<DibHeaderSpec>, updates: Vec<LayeredUpdate> }
+    struct Surf { w: u32, h: u32, px: Vec<u8> }
     impl LayeredSeam for Seam {
         type Surface = Surf;
         fn create_surface(&mut self, header: DibHeaderSpec) -> Result<Self::Surface, String> {
@@ -282,17 +258,9 @@ fn cpu_layered_fitted_overlay_resizes_dib_atomically_before_present() {
             let (w, h) = header.dimensions();
             Ok(Surf { w, h, px: vec![0u8; w as usize * h as usize * 4] })
         }
-        fn surface_pixels<'a>(&self, s: &'a mut Self::Surface) -> (&'a mut [u8], usize) {
-            let st = s.w as usize * 4;
-            (&mut s.px, st)
-        }
-        fn surface_size(&self, s: &Self::Surface) -> (u32, u32) {
-            (s.w, s.h)
-        }
-        fn update_layered(&mut self, _: isize, _: &Self::Surface, u: LayeredUpdate) -> Result<(), String> {
-            self.updates.push(u);
-            Ok(())
-        }
+        fn surface_pixels<'a>(&self, s: &'a mut Self::Surface) -> (&'a mut [u8], usize) { let st = s.w as usize * 4; (&mut s.px, st) }
+        fn surface_size(&self, s: &Self::Surface) -> (u32, u32) { (s.w, s.h) }
+        fn update_layered(&mut self, _: isize, _: &Self::Surface, u: LayeredUpdate) -> Result<(), String> { self.updates.push(u); Ok(()) }
     }
 
     let mut overlay = overlay(2);
@@ -321,3 +289,5 @@ fn cpu_layered_fitted_overlay_resizes_dib_atomically_before_present() {
     assert_eq!(engine.presenter().seam().updates[1].size, (300, 150));
     assert_eq!(engine.presenter().seam().updates[1].dirty, None);
 }
+
+

@@ -59,6 +59,10 @@ pub struct Seq(u32);
 impl Seq {
     /// A new attempt, different from every one this sequence issued before (until it wraps
     /// after 2³² attempts).
+    ///
+    /// Not `Iterator::next`: it issues the next fencing token and always has one, so it returns
+    /// an `Attempt` rather than an `Option<Attempt>`.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Attempt {
         self.0 = self.0.wrapping_add(1);
         Attempt(self.0)
@@ -82,17 +86,11 @@ pub enum Effects<E> {
 }
 
 impl<E> Effects<E> {
-    pub const fn none() -> Self {
-        Self::None
-    }
+    pub const fn none() -> Self { Self::None }
 
-    pub const fn one(e: E) -> Self {
-        Self::One(e)
-    }
+    pub const fn one(e: E) -> Self { Self::One(e) }
 
-    pub const fn two(a: E, b: E) -> Self {
-        Self::Two(a, b)
-    }
+    pub const fn two(a: E, b: E) -> Self { Self::Two(a, b) }
 
     pub const fn is_empty(&self) -> bool {
         match self {
@@ -118,9 +116,7 @@ impl<E> Effects<E> {
 
 impl<E> Extend<E> for Effects<E> {
     fn extend<I: IntoIterator<Item = E>>(&mut self, iter: I) {
-        for e in iter {
-            self.push(e);
-        }
+        for e in iter { self.push(e); }
     }
 }
 

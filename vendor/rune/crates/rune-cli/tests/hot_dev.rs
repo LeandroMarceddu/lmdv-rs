@@ -6,11 +6,16 @@ use std::time::Duration;
 
 use rune_cli::args::{Command as CliCommand, DevArgs, DevMode, parse};
 use rune_cli::config::resolve_dev_config;
-use rune_cli::dev::fingerprint::{clear_manifest_fingerprints, is_manifest_change, should_bust_crate};
-use rune_cli::dev::hot::{
-    build_dx_args, build_dx_args_with_tty, format_hot_banner, resolve_interactive, shell_join, shell_quote_arg,
+use rune_cli::dev::fingerprint::{
+    clear_manifest_fingerprints, is_manifest_change, should_bust_crate,
 };
-use rune_cli::dev::mirror::{default_target_dir_for, discover_layout, sync_generated_lockfile, sync_mirror};
+use rune_cli::dev::hot::{
+    build_dx_args, build_dx_args_with_tty, format_hot_banner, resolve_interactive, shell_join,
+    shell_quote_arg,
+};
+use rune_cli::dev::mirror::{
+    default_target_dir_for, discover_layout, sync_generated_lockfile, sync_mirror,
+};
 use rune_cli::dev::proc::ChildGuard;
 use rune_cli::dx::{accepts_version, is_any_dioxus_version, parse_unpinned_flag};
 use rune_cli::watch::{FileCache, scan_sources};
@@ -23,7 +28,8 @@ impl TempDir {
     #[allow(clippy::expect_used)]
     fn new(tag: &str) -> Self {
         let id = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("rune-cli-hot-test-{tag}-{}-{id}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("rune-cli-hot-test-{tag}-{}-{id}", std::process::id()));
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).expect("create temp dir");
         Self(dir)
@@ -165,8 +171,16 @@ hot = []
     // Direct shell_quote_arg / shell_join edge cases.
     assert_eq!(shell_quote_arg(""), "''");
     assert_eq!(shell_quote_arg("--config"), "--config");
-    assert_eq!(shell_quote_arg(r#"profile.rune-hot.inherits="dev""#), r#"'profile.rune-hot.inherits="dev"'"#);
-    let tricky = vec!["--flag".to_string(), "a b".to_string(), "it's".to_string(), "".to_string()];
+    assert_eq!(
+        shell_quote_arg(r#"profile.rune-hot.inherits="dev""#),
+        r#"'profile.rune-hot.inherits="dev"'"#
+    );
+    let tricky = vec![
+        "--flag".to_string(),
+        "a b".to_string(),
+        "it's".to_string(),
+        "".to_string(),
+    ];
     assert_eq!(posix_split(&shell_join(&tricky)), tricky);
 }
 
@@ -214,22 +228,40 @@ fn default_target_dir_uses_workspace_target_for_standalone_and_member_crates() {
     let standalone = tmp.path().join("standalone");
     fs::create_dir_all(&standalone).unwrap();
     let standalone_manifest = standalone.join("Cargo.toml");
-    fs::write(&standalone_manifest, "[package]\nname = \"solo\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(
+        &standalone_manifest,
+        "[package]\nname = \"solo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
     assert_eq!(
         default_target_dir_for(&standalone_manifest),
-        fs::canonicalize(&standalone).map(strip_verbatim).unwrap_or(standalone).join("target")
+        fs::canonicalize(&standalone)
+            .map(strip_verbatim)
+            .unwrap_or(standalone)
+            .join("target")
     );
 
     // Workspace member crate -> <workspace>/target
     let ws = tmp.path().join("ws");
     let member = ws.join("apps/demo");
     fs::create_dir_all(&member).unwrap();
-    fs::write(ws.join("Cargo.toml"), "[workspace]\nmembers = [\"apps/demo\"]\n").unwrap();
+    fs::write(
+        ws.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"apps/demo\"]\n",
+    )
+    .unwrap();
     let member_manifest = member.join("Cargo.toml");
-    fs::write(&member_manifest, "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(
+        &member_manifest,
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
     assert_eq!(
         default_target_dir_for(&member_manifest),
-        fs::canonicalize(&ws).map(strip_verbatim).unwrap_or(ws).join("target")
+        fs::canonicalize(&ws)
+            .map(strip_verbatim)
+            .unwrap_or(ws)
+            .join("target")
     );
 }
 
@@ -237,7 +269,9 @@ fn default_target_dir_uses_workspace_target_for_standalone_and_member_crates() {
 fn manifest_fingerprint_clearing_handles_both_cargo_layouts_and_preserves_third_party() {
     assert!(is_manifest_change(&["external/app/Cargo.toml".to_string()]));
     assert!(is_manifest_change(&["external/Cargo.lock".to_string()]));
-    assert!(is_manifest_change(&["external/.cargo/config.toml".to_string()]));
+    assert!(is_manifest_change(&[
+        "external/.cargo/config.toml".to_string()
+    ]));
     assert!(!is_manifest_change(&["external/app/src/view.rs".to_string()]));
     assert!(!is_manifest_change(&["external/app/rune.toml".to_string()]));
 
@@ -284,13 +318,28 @@ fn manifest_fingerprint_clearing_handles_both_cargo_layouts_and_preserves_third_
 
     assert!(!app_fp.exists(), "app legacy fingerprint must be cleared");
     assert!(!rune_fp.exists(), "rune-text legacy fingerprint must be cleared");
-    assert!(build_script_fp.exists(), "legacy build-script unit must stay cached");
-    assert!(third_party_fp.exists(), "third-party legacy fingerprint must stay cached");
+    assert!(
+        build_script_fp.exists(),
+        "legacy build-script unit must stay cached"
+    );
+    assert!(
+        third_party_fp.exists(),
+        "third-party legacy fingerprint must stay cached"
+    );
 
     assert!(!new_app_fp.exists(), "app build-dir fingerprint must be cleared");
-    assert!(!new_rune_fp.exists(), "rune-core build-dir fingerprint must be cleared");
-    assert!(new_rune_script_unit.join("fingerprint").exists(), "build-dir unit with sibling run/ must stay cached");
-    assert!(new_third_party_fp.exists(), "third-party build-dir fingerprint must stay cached");
+    assert!(
+        !new_rune_fp.exists(),
+        "rune-core build-dir fingerprint must be cleared"
+    );
+    assert!(
+        new_rune_script_unit.join("fingerprint").exists(),
+        "build-dir unit with sibling run/ must stay cached"
+    );
+    assert!(
+        new_third_party_fp.exists(),
+        "third-party build-dir fingerprint must stay cached"
+    );
 }
 
 #[test]
@@ -300,7 +349,11 @@ fn sync_generated_lockfile_persists_standalone_lock_and_skips_pruned_workspace()
     // 1. Standalone crate without Cargo.lock -> copied back from mirror.
     let app = tmp.path().join("app");
     fs::create_dir_all(app.join("src")).unwrap();
-    fs::write(app.join("Cargo.toml"), "[package]\nname = \"solo\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(
+        app.join("Cargo.toml"),
+        "[package]\nname = \"solo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
     fs::write(app.join("src/main.rs"), "fn main() {}").unwrap();
 
     let layout = discover_layout(&app.join("Cargo.toml")).unwrap();
@@ -326,9 +379,17 @@ fn sync_generated_lockfile_persists_standalone_lock_and_skips_pruned_workspace()
     let ws = tmp.path().join("ws");
     let member = ws.join("crates/app");
     fs::create_dir_all(member.join("src")).unwrap();
-    fs::write(ws.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/*\"]\n").unwrap();
+    fs::write(
+        ws.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n",
+    )
+    .unwrap();
     fs::write(ws.join("rune.toml"), "[dev]\nport = 19000\n").unwrap();
-    fs::write(member.join("Cargo.toml"), "[package]\nname = \"ws-app\"\nversion = \"0.1.0\"\n").unwrap();
+    fs::write(
+        member.join("Cargo.toml"),
+        "[package]\nname = \"ws-app\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
     fs::write(member.join("src/main.rs"), "fn main() {}").unwrap();
 
     let ws_layout = discover_layout(&member.join("Cargo.toml")).unwrap();
@@ -361,7 +422,9 @@ fn child_guard_isolates_process_group_and_stops_child_without_affecting_parent()
         c
     };
 
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
 
     let mut guard = ChildGuard::spawn(&mut cmd).expect("spawn child");
     assert!(guard.id().is_some());
@@ -408,7 +471,8 @@ fn doctor_honors_explicit_rune_dx_and_rune_dx_unpinned_end_to_end() {
     assert!(out_patched.status.success());
     let stdout_patched = String::from_utf8_lossy(&out_patched.stdout);
     assert!(
-        stdout_patched.contains("dioxus 0.8.0-patched") && stdout_patched.contains("unpinned; default pin is 0.7.10"),
+        stdout_patched.contains("dioxus 0.8.0-patched")
+            && stdout_patched.contains("unpinned; default pin is 0.7.10"),
         "expected patched RUNE_DX to be accepted as unpinned; stdout:\n{stdout_patched}"
     );
 
@@ -430,7 +494,10 @@ fn doctor_honors_explicit_rune_dx_and_rune_dx_unpinned_end_to_end() {
 }
 
 fn interactive_flag_value(dx_args: &[String]) -> Option<&str> {
-    dx_args.windows(2).find(|w| w[0] == "--interactive").map(|w| w[1].as_str())
+    dx_args
+        .windows(2)
+        .find(|w| w[0] == "--interactive")
+        .map(|w| w[1].as_str())
 }
 
 #[test]
@@ -537,7 +604,10 @@ fn dev_interactive_auto_detects_tty_honors_overrides_and_formats_accurate_banner
     assert_eq!(interactive_flag_value(&build_dx_args_with_tty(&cfg_toml, false, false)), Some("true"));
 
     // CLI --no-interactive overrides rune.toml.
-    let cli_off = DevArgs { interactive: Some(false), ..base_args.clone() };
+    let cli_off = DevArgs {
+        interactive: Some(false),
+        ..base_args.clone()
+    };
     let cfg_cli = resolve_dev_config(&cli_off, app).unwrap();
     assert_eq!(cfg_cli.interactive, Some(false));
     assert_eq!(interactive_flag_value(&build_dx_args_with_tty(&cfg_cli, true, true)), Some("false"));
@@ -545,7 +615,11 @@ fn dev_interactive_auto_detects_tty_honors_overrides_and_formats_accurate_banner
     // Non-boolean interactive value in rune.toml is rejected cleanly.
     fs::write(app.join("rune.toml"), "[dev]\ninteractive = \"yes\"\n").unwrap();
     let err = resolve_dev_config(&base_args, app).unwrap_err();
-    assert!(err.message.contains("`interactive` must be a boolean"), "unexpected error: {}", err.message);
+    assert!(
+        err.message.contains("`interactive` must be a boolean"),
+        "unexpected error: {}",
+        err.message
+    );
 }
 
 #[test]
@@ -563,7 +637,9 @@ fn child_guard_spawn_interactive_stops_and_reaps_cleanly() {
         c
     };
 
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
 
     let mut guard = ChildGuard::spawn_interactive(&mut cmd).expect("spawn interactive child");
     assert!(guard.id().is_some());
@@ -582,7 +658,10 @@ fn child_guard_spawn_interactive_stops_and_reaps_cleanly() {
     };
     #[cfg(not(windows))]
     let mut quick = Command::new("true");
-    quick.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    quick
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     let mut quick_guard = ChildGuard::spawn_interactive(&mut quick).expect("spawn quick child");
     let mut exited = None;
     for _ in 0..100 {
@@ -594,6 +673,63 @@ fn child_guard_spawn_interactive_stops_and_reaps_cleanly() {
     }
     assert!(exited.expect("quick child should exit").success());
     assert!(quick_guard.id().is_none());
+}
+
+#[test]
+fn classify_change_patches_value_only_consts_and_setup_but_restarts_cross_file_layouts() {
+    use rune_cli::dev::hot::{ChangeDecision, classify_change};
+    use rune_cli::watch::Snapshot;
+
+    let globs = vec!["src/**/*.rs".to_string()];
+    let theme_before = "pub const ACCENT: &str = \"#1264A3\"; pub const PAD: f32 = 12.0; pub const ACCENT_HEX: u32 = 0x1264A3; pub const MAX_ITEMS: usize = 8;";
+    let view_rs = "fn setup(s: &mut State, _w: Waker) { s.pad = crate::theme::PAD; } fn view() -> u32 { crate::theme::ACCENT_HEX }";
+    let state_rs = "pub struct State { pub pad: f32, pub items: [u8; crate::theme::MAX_ITEMS] }";
+
+    let mut before = Snapshot::new();
+    before.insert("app/src/theme.rs".into(), theme_before.as_bytes().to_vec());
+    before.insert("app/src/view.rs".into(), view_rs.as_bytes().to_vec());
+    before.insert("app/src/state.rs".into(), state_rs.as_bytes().to_vec());
+
+    // Value-only edits to &str, f32, and pub u32 (unused in layouts) hot-patch.
+    let mut after_theme = before.clone();
+    after_theme.insert(
+        "app/src/theme.rs".into(),
+        theme_before
+            .replace("#1264A3", "#E04F5F")
+            .replace("12.0", "16.0")
+            .replace("0x1264A3", "0xFF5500")
+            .into_bytes(),
+    );
+    assert_eq!(
+        classify_change("app", &globs, &before, &after_theme),
+        Some(ChangeDecision::Patch {
+            files: vec!["app/src/theme.rs".to_string()],
+        })
+    );
+
+    // Editing setup() body hot-patches.
+    let mut after_setup = before.clone();
+    after_setup.insert(
+        "app/src/view.rs".into(),
+        view_rs.replace("s.pad = crate::theme::PAD;", "s.pad = crate::theme::PAD + 4.0;").into_bytes(),
+    );
+    assert_eq!(
+        classify_change("app", &globs, &before, &after_setup),
+        Some(ChangeDecision::Patch {
+            files: vec!["app/src/view.rs".to_string()],
+        })
+    );
+
+    // Editing a pub usize const used in another file's array length triggers a restart.
+    let mut after_layout_const = before.clone();
+    after_layout_const.insert(
+        "app/src/theme.rs".into(),
+        theme_before.replace("= 8;", "= 16;").into_bytes(),
+    );
+    assert!(matches!(
+        classify_change("app", &globs, &before, &after_layout_const),
+        Some(ChangeDecision::Restart { .. })
+    ));
 }
 
 fn strip_verbatim(path: PathBuf) -> PathBuf {

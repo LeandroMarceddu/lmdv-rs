@@ -94,7 +94,12 @@ fn tail_rewind_replays_exact_unheard_frames_ahead_of_ring_with_new_gain() {
     let n2 = buf.peek_scaled(8, 0.5, false, &mut out);
     assert_eq!(n2, 8);
     buf.commit_read(n2);
-    let got: Vec<i16> = out[..16].as_chunks::<2>().0.iter().map(|&c| i16::from_le_bytes(c)).collect();
+    let got: Vec<i16> = out[..16]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| i16::from_le_bytes(c))
+        .collect();
     assert_eq!(got, vec![1_500, 2_000, 2_500, 3_000, 3_500, 4_000, 4_500, 5_000]);
     assert!(buf.is_empty());
 }

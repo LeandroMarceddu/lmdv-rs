@@ -63,30 +63,16 @@ fn startup_batch_binds_all_shortcuts_in_one_session_with_stable_ids() {
     let effects = run(&mut seq, &mut state, Event::Register { items: vec![a.clone(), b.clone()], reply: 1 });
     assert_eq!(effects, vec![Effect::Bind { attempt: Attempt(1), shortcuts: vec![a.clone(), b.clone()] }]);
 
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+c", "quick-panel"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+c", "quick-panel"]) });
     assert_eq!(effects, vec![Effect::ReplyRegister { reply: 1, results: vec![Ok(()), Ok(())] }]);
 
     // Activation matches by session handle and portal_id, mapping back to Rune's ShortcutId.
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::Activated { session: "s1", portal_id: "quick-panel".into(), token: Some("tok".into()) },
-    );
+    let effects = run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "quick-panel".into(), token: Some("tok".into()) });
     assert_eq!(effects, vec![Effect::Activate { id: ShortcutId(20), token: Some("tok".into()) }]);
 
     // Wrong session or unknown portal_id is ignored.
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "other", portal_id: "quick-panel".into(), token: None })
-            .is_empty()
-    );
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "unknown".into(), token: None })
-            .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "other", portal_id: "quick-panel".into(), token: None }).is_empty());
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "unknown".into(), token: None }).is_empty());
 }
 
 #[test]
@@ -99,20 +85,13 @@ fn partial_acceptance_commits_only_accepted_shortcuts_and_empty_closes_session()
     let effects = run(&mut seq, &mut state, Event::Register { items: vec![a.clone(), b.clone()], reply: 1 });
     assert_eq!(effects, vec![Effect::Bind { attempt: Attempt(1), shortcuts: vec![a.clone(), b.clone()] }]);
 
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
-    assert_eq!(
-        effects,
-        vec![Effect::ReplyRegister { reply: 1, results: vec![Ok(()), Err(ShortcutError::PermissionDenied)] }]
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    assert_eq!(effects, vec![Effect::ReplyRegister { reply: 1, results: vec![Ok(()), Err(ShortcutError::PermissionDenied)] }]);
     assert_eq!(
         run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None }),
         vec![Effect::Activate { id: ShortcutId(1), token: None }]
     );
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+b".into(), token: None })
-            .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+b".into(), token: None }).is_empty());
 
     // Starting fresh: portal returns no bound shortcuts -> session is closed and state is Idle.
     let mut seq = Seq::default();
@@ -137,33 +116,25 @@ fn runtime_register_closes_old_session_and_binds_full_set() {
     let b = item(2, "ctrl+alt+b");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
-    let _ =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
 
     let effects = run(&mut seq, &mut state, Event::Register { items: vec![b.clone()], reply: 2 });
     assert_eq!(
         effects,
-        vec![Effect::CloseSession("s1"), Effect::Bind { attempt: Attempt(2), shortcuts: vec![a.clone(), b.clone()] },]
+        vec![
+            Effect::CloseSession("s1"),
+            Effect::Bind { attempt: Attempt(2), shortcuts: vec![a.clone(), b.clone()] },
+        ]
     );
 
     // Activations while rebinding are ignored.
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None })
-            .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None }).is_empty());
 
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b"]) });
     assert_eq!(effects, vec![Effect::ReplyRegister { reply: 2, results: vec![Ok(())] }]);
 
     // Old session cannot fire; new session fires both.
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None })
-            .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None }).is_empty());
     assert_eq!(
         run(&mut seq, &mut state, Event::Activated { session: "s2", portal_id: "ctrl+alt+b".into(), token: None }),
         vec![Effect::Activate { id: ShortcutId(2), token: None }]
@@ -178,16 +149,11 @@ fn failed_runtime_register_restores_previous_shortcuts_without_looping() {
     let b = item(2, "ctrl+alt+b");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
-    let _ =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
 
     // Runtime register of b is cancelled -> replies PermissionDenied and restores [a].
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![b.clone()], reply: 2 });
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(2), result: Err(ShortcutError::PermissionDenied) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: Err(ShortcutError::PermissionDenied) });
     assert_eq!(
         effects,
         vec![
@@ -195,8 +161,7 @@ fn failed_runtime_register_restores_previous_shortcuts_without_looping() {
             Effect::Bind { attempt: Attempt(3), shortcuts: vec![a.clone()] },
         ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+a"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+a"]) });
     assert!(effects.is_empty());
     assert_eq!(
         run(&mut seq, &mut state, Event::Activated { session: "s3", portal_id: "ctrl+alt+a".into(), token: None }),
@@ -205,11 +170,7 @@ fn failed_runtime_register_restores_previous_shortcuts_without_looping() {
 
     // If a restore itself fails, stay Idle with committed intact and do not retry in a loop.
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![b], reply: 3 });
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(4), result: Err(ShortcutError::PermissionDenied) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(4), result: Err(ShortcutError::PermissionDenied) });
     assert_eq!(
         effects,
         vec![
@@ -217,11 +178,7 @@ fn failed_runtime_register_restores_previous_shortcuts_without_looping() {
             Effect::Bind { attempt: Attempt(5), shortcuts: vec![a] },
         ]
     );
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(5), result: Err(ShortcutError::Backend("down".into())) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(5), result: Err(ShortcutError::Backend("down".into())) });
     assert!(effects.is_empty(), "a failed restore must not loop");
     assert!(matches!(state, State::Idle { ref committed } if committed.len() == 1));
 }
@@ -234,11 +191,7 @@ fn unregister_rebinds_remaining_shortcuts_and_last_unregister_only_closes() {
     let b = item(2, "ctrl+alt+b");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone(), b.clone()], reply: 1 });
-    let _ = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a", "ctrl+alt+b"]) },
-    );
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a", "ctrl+alt+b"]) });
 
     // Unknown id does not disturb the active session.
     assert_eq!(
@@ -250,15 +203,23 @@ fn unregister_rebinds_remaining_shortcuts_and_last_unregister_only_closes() {
     let effects = run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(2), reply: 11 });
     assert_eq!(
         effects,
-        vec![Effect::CloseSession("s1"), Effect::Bind { attempt: Attempt(2), shortcuts: vec![a.clone()] },]
+        vec![
+            Effect::CloseSession("s1"),
+            Effect::Bind { attempt: Attempt(2), shortcuts: vec![a.clone()] },
+        ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a"]) });
     assert_eq!(effects, vec![Effect::ReplyUnregister { reply: 11, result: Ok(()) }]);
 
     // Unregistering the last shortcut closes s2 with no BindShortcuts call.
     let effects = run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 12 });
-    assert_eq!(effects, vec![Effect::CloseSession("s2"), Effect::ReplyUnregister { reply: 12, result: Ok(()) },]);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::CloseSession("s2"),
+            Effect::ReplyUnregister { reply: 12, result: Ok(()) },
+        ]
+    );
     assert!(matches!(state, State::Idle { ref committed } if committed.is_empty()));
 }
 
@@ -278,8 +239,7 @@ fn registering_while_bind_is_pending_queues_and_coalesces() {
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![c.clone()], reply: 3 }).is_empty());
 
     // Once attempt 1 succeeds, b and c coalesce into a single rebind with [a, b, c].
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
     assert_eq!(
         effects,
         vec![
@@ -289,11 +249,7 @@ fn registering_while_bind_is_pending_queues_and_coalesces() {
         ]
     );
 
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b", "ctrl+alt+c"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b", "ctrl+alt+c"]) });
     assert_eq!(
         effects,
         vec![
@@ -301,7 +257,7 @@ fn registering_while_bind_is_pending_queues_and_coalesces() {
             Effect::ReplyRegister { reply: 3, results: vec![Ok(())] },
         ]
     );
-    assert!(matches!(state, State::Bound { session: "s2", ref committed } if committed.len() == 3));
+    assert!(matches!(state, State::Bound { session: "s2", ref committed, .. } if committed.len() == 3));
 }
 
 #[test]
@@ -314,8 +270,7 @@ fn unregistering_while_bind_is_pending_waits_and_cleans_up() {
     let mut state = State::default();
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 10 }).is_empty());
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
     assert_eq!(
         effects,
         vec![
@@ -331,11 +286,7 @@ fn unregistering_while_bind_is_pending_waits_and_cleans_up() {
     let mut state = State::default();
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 10 }).is_empty());
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(1), result: Err(ShortcutError::PermissionDenied) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: Err(ShortcutError::PermissionDenied) });
     assert_eq!(
         effects,
         vec![
@@ -348,16 +299,11 @@ fn unregistering_while_bind_is_pending_waits_and_cleans_up() {
     let mut seq = Seq::default();
     let mut state = State::default();
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
-    let _ =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![b.clone()], reply: 2 });
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 11 }).is_empty());
 
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+a", "ctrl+alt+b"]) });
     assert_eq!(
         effects,
         vec![
@@ -366,8 +312,7 @@ fn unregistering_while_bind_is_pending_waits_and_cleans_up() {
             Effect::Bind { attempt: Attempt(3), shortcuts: vec![b] },
         ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+b"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+b"]) });
     assert_eq!(effects, vec![Effect::ReplyUnregister { reply: 11, result: Ok(()) }]);
 }
 
@@ -384,8 +329,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 10 }).is_empty());
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![a2.clone()], reply: 2 }).is_empty());
 
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["toggle"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["toggle"]) });
     assert_eq!(
         effects,
         vec![
@@ -395,8 +339,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
             Effect::Bind { attempt: Attempt(2), shortcuts: vec![a2.clone()] },
         ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["toggle"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["toggle"]) });
     assert_eq!(effects, vec![Effect::ReplyRegister { reply: 2, results: vec![Ok(())] }]);
     assert_eq!(
         run(&mut seq, &mut state, Event::Activated { session: "s2", portal_id: "toggle".into(), token: None }),
@@ -410,11 +353,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 10 }).is_empty());
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![a2.clone()], reply: 2 }).is_empty());
 
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+k", "toggle"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+k", "toggle"]) });
     assert_eq!(
         effects,
         vec![
@@ -423,8 +362,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
             Effect::Bind { attempt: Attempt(2), shortcuts: vec![x.clone()] },
         ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+k"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: outcome("s2", &["ctrl+alt+k"]) });
     assert_eq!(
         effects,
         vec![
@@ -433,11 +371,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
             Effect::Bind { attempt: Attempt(3), shortcuts: vec![x, a2.clone()] },
         ]
     );
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+k", "toggle"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+k", "toggle"]) });
     assert_eq!(effects, vec![Effect::ReplyRegister { reply: 2, results: vec![Ok(())] }]);
 
     // 3. Re-registering the same portal_id without unregistering conflicts if attempt 1 succeeds,
@@ -446,8 +380,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
     let mut state = State::default();
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a1.clone()], reply: 1 });
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![a2.clone()], reply: 2 }).is_empty());
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["toggle"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["toggle"]) });
     assert_eq!(
         effects,
         vec![
@@ -461,11 +394,7 @@ fn reregistering_while_bind_is_pending_handles_same_and_new_portal_id() {
     let mut state = State::default();
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a1], reply: 1 });
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![a2.clone()], reply: 2 }).is_empty());
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(1), result: Err(ShortcutError::PermissionDenied) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: Err(ShortcutError::PermissionDenied) });
     assert_eq!(
         effects,
         vec![
@@ -484,16 +413,11 @@ fn operations_queued_during_restore_run_after_restore_settles() {
     let c = item(3, "ctrl+alt+c");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
-    let _ =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
 
     // Runtime register of b fails -> starts Restore(attempt 3) for [a].
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![b], reply: 2 });
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(2), result: Err(ShortcutError::PermissionDenied) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(2), result: Err(ShortcutError::PermissionDenied) });
     assert_eq!(
         effects,
         vec![
@@ -506,8 +430,7 @@ fn operations_queued_during_restore_run_after_restore_settles() {
     assert!(run(&mut seq, &mut state, Event::Unregister { id: ShortcutId(1), reply: 10 }).is_empty());
     assert!(run(&mut seq, &mut state, Event::Register { items: vec![c.clone()], reply: 3 }).is_empty());
 
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+a"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(3), result: outcome("s3", &["ctrl+alt+a"]) });
     assert_eq!(
         effects,
         vec![
@@ -516,8 +439,7 @@ fn operations_queued_during_restore_run_after_restore_settles() {
             Effect::Bind { attempt: Attempt(4), shortcuts: vec![c] },
         ]
     );
-    let effects =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(4), result: outcome("s4", &["ctrl+alt+c"]) });
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(4), result: outcome("s4", &["ctrl+alt+c"]) });
     assert_eq!(effects, vec![Effect::ReplyRegister { reply: 3, results: vec![Ok(())] }]);
 }
 
@@ -528,23 +450,12 @@ fn stale_bind_completion_is_ignored_and_closes_stray_session() {
     let a = item(1, "ctrl+alt+a");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a], reply: 1 });
-    let effects = run(
-        &mut seq,
-        &mut state,
-        Event::BindFinished { attempt: Attempt(99), result: outcome("stray", &["ctrl+alt+a"]) },
-    );
+    let effects = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(99), result: outcome("stray", &["ctrl+alt+a"]) });
     assert_eq!(effects, vec![Effect::CloseSession("stray")]);
     assert!(matches!(state, State::Binding { attempt: Attempt(1), .. }));
 
     // Stale error changes nothing.
-    assert!(
-        run(
-            &mut seq,
-            &mut state,
-            Event::BindFinished { attempt: Attempt(99), result: Err(ShortcutError::PermissionDenied) }
-        )
-        .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(99), result: Err(ShortcutError::PermissionDenied) }).is_empty());
     assert!(matches!(state, State::Binding { attempt: Attempt(1), .. }));
 }
 
@@ -556,17 +467,13 @@ fn session_closed_and_shutdown_cancel_in_flight_and_fail_all_waiters() {
     let b = item(2, "ctrl+alt+b");
 
     let _ = run(&mut seq, &mut state, Event::Register { items: vec![a.clone()], reply: 1 });
-    let _ =
-        run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["ctrl+alt+a"]) });
 
     // External SessionClosed transitions to Idle while remembering committed shortcuts.
     assert!(run(&mut seq, &mut state, Event::SessionClosed { session: "wrong" }).is_empty());
     assert!(run(&mut seq, &mut state, Event::SessionClosed { session: "s1" }).is_empty());
     assert!(matches!(state, State::Idle { ref committed } if committed.len() == 1));
-    assert!(
-        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None })
-            .is_empty()
-    );
+    assert!(run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "ctrl+alt+a".into(), token: None }).is_empty());
 
     // Registering b from Idle rebinds the full set [a, b].
     let effects = run(&mut seq, &mut state, Event::Register { items: vec![b.clone()], reply: 2 });
@@ -593,5 +500,38 @@ fn session_closed_and_shutdown_cancel_in_flight_and_fail_all_waiters() {
     assert_eq!(
         run(&mut seq, &mut state, Event::Register { items: vec![item(3, "ctrl+alt+c")], reply: 3 }),
         vec![Effect::ReplyRegister { reply: 3, results: vec![Err(ShortcutError::NotRunning)] }]
+    );
+}
+
+#[test]
+fn deactivated_signal_emits_release_and_session_closed_releases_held_shortcuts() {
+    let mut seq = Seq::default();
+    let mut state = State::default();
+    let a = named(10, "ctrl+alt+space", "push-to-talk", "Push to talk");
+    let b = named(20, "ctrl+alt+k", "quick-panel", "Quick panel");
+
+    let _ = run(&mut seq, &mut state, Event::Register { items: vec![a, b], reply: 1 });
+    let _ = run(&mut seq, &mut state, Event::BindFinished { attempt: Attempt(1), result: outcome("s1", &["push-to-talk", "quick-panel"]) });
+
+    assert_eq!(
+        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "push-to-talk".into(), token: None }),
+        vec![Effect::Activate { id: ShortcutId(10), token: None }]
+    );
+    // Wrong session or unknown portal_id on Deactivated is ignored.
+    assert!(run(&mut seq, &mut state, Event::Deactivated { session: "other", portal_id: "push-to-talk".into() }).is_empty());
+    assert!(run(&mut seq, &mut state, Event::Deactivated { session: "s1", portal_id: "unknown".into() }).is_empty());
+    assert_eq!(
+        run(&mut seq, &mut state, Event::Deactivated { session: "s1", portal_id: "push-to-talk".into() }),
+        vec![Effect::Deactivate { id: ShortcutId(10) }]
+    );
+
+    // Activate quick-panel and close the portal session externally: synthesizes Deactivate.
+    assert_eq!(
+        run(&mut seq, &mut state, Event::Activated { session: "s1", portal_id: "quick-panel".into(), token: None }),
+        vec![Effect::Activate { id: ShortcutId(20), token: None }]
+    );
+    assert_eq!(
+        run(&mut seq, &mut state, Event::SessionClosed { session: "s1" }),
+        vec![Effect::Deactivate { id: ShortcutId(20) }]
     );
 }

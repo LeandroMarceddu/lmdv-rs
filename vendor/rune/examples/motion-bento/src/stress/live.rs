@@ -236,21 +236,13 @@ fn inside(springs: &Springs, cell: &Cell, m: &Metrics, b: &Control) -> El {
         .radius(m.switch_h / 2.0)
         .fill(c(SWITCH_OFF))
         .live_fill(b.switch.smooth(snap))
-        .child(
-            el().size(m.knob, m.knob)
-                .absolute(inset, inset)
-                .radius(m.knob / 2.0)
-                .fill(c(KNOB))
-                .live_offset(b.knob.smooth(snap)),
-        );
-    let track = el().grow(1.0).h(m.track_h).radius(m.track_h / 2.0).fill(c(color::WELL)).child(
-        el().absolute(0.0, 0.0)
-            .size(0.0, m.track_h)
-            .radius(m.track_h / 2.0)
-            .fill(ink)
-            .live_fill(&b.tint)
-            .live_rect(&b.progress),
-    );
+        .child(el().size(m.knob, m.knob).absolute(inset, inset).radius(m.knob / 2.0).fill(c(KNOB)).live_offset(b.knob.smooth(snap)));
+    let track = el()
+        .grow(1.0)
+        .h(m.track_h)
+        .radius(m.track_h / 2.0)
+        .fill(c(color::WELL))
+        .child(el().absolute(0.0, 0.0).size(0.0, m.track_h).radius(m.track_h / 2.0).fill(ink).live_fill(&b.tint).live_rect(&b.progress));
     col()
         .w_full()
         .h_full()
@@ -270,14 +262,7 @@ fn inside(springs: &Springs, cell: &Cell, m: &Metrics, b: &Control) -> El {
                 )
                 .child(text(cell.name()).font(font(m.name, 520.0)).color(c(color::TEXT_2)))
                 .child(spacer())
-                .child(
-                    text("Boost")
-                        .font(font(m.small, 600.0))
-                        .color(ink)
-                        .align(Align::End)
-                        .live_text_color(&b.tint)
-                        .live_text(&b.status),
-                ),
+                .child(text("Boost").font(font(m.small, 600.0)).color(ink).align(Align::End).live_text_color(&b.tint).live_text(&b.status)),
         )
         .child(
             row()
@@ -285,13 +270,7 @@ fn inside(springs: &Springs, cell: &Cell, m: &Metrics, b: &Control) -> El {
                 .center_y()
                 .child(text("0000.00").font(nums(m.reading, 640.0)).color(c(color::TEXT)).live_text(&b.reading))
                 .child(spacer())
-                .child(
-                    text("100%")
-                        .font(nums(m.small, 500.0))
-                        .color(c(color::TEXT_3))
-                        .align(Align::End)
-                        .live_text(&b.percent),
-                ),
+                .child(text("100%").font(nums(m.small, 500.0)).color(c(color::TEXT_3)).align(Align::End).live_text(&b.percent)),
         )
         .child(bars)
         .child(row().w_full().h(m.foot_h).gap(2.0 * m.gap).center_y().child(track).child(switch))

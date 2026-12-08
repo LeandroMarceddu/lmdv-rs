@@ -30,10 +30,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     } else {
         el().key("cap").w(40.0).h(s.h)
     };
-    col()
-        .size(800.0, 600.0)
-        .items_center()
-        .justify_center()
+    col().size(800.0, 600.0).items_center().justify_center()
         .child(el().key("target").size(s.w, 100.0))
         .child(cap.anchored("target", s.side, s.align, 10.0))
 }
@@ -45,15 +42,11 @@ fn run(side: Side, align: Align) -> Runtime<S> {
 fn start(s: S) -> Runtime<S> {
     let mut rt = Runtime::new(s, view, (800.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     rt
 }
 
-fn rect(rt: &Runtime<S>, key: &str) -> [f32; 4] {
-    rt.presented(key).unwrap().0
-}
+fn rect(rt: &Runtime<S>, key: &str) -> [f32; 4] { rt.presented(key).unwrap().0 }
 
 /// Steps 1/120 s frames until the box settles, checking `held` (the aligned edge, expected)
 /// each frame, and returns the box's size along the aligned axis per frame.
@@ -78,10 +71,7 @@ fn assert_smooth(sizes: &[f32], from: f32, to: f32) {
     assert!((sizes[0] - from).abs() < step, "first frame size {} is near {from}", sizes[0]);
     assert!((sizes.last().unwrap() - to).abs() < 0.5, "settles at {to}, not {}", sizes.last().unwrap());
     let mid = (from + to) * 0.5;
-    assert!(
-        sizes.iter().any(|w| (w - mid).abs() < (to - from).abs() * 0.25),
-        "the size springs through {mid}: {sizes:?}"
-    );
+    assert!(sizes.iter().any(|w| (w - mid).abs() < (to - from).abs() * 0.25), "the size springs through {mid}: {sizes:?}");
 }
 
 #[test]
@@ -91,10 +81,7 @@ fn an_end_aligned_box_keeps_its_end_edge_while_its_width_springs() {
     assert!((x + w - 700.0).abs() < 0.5, "settled at the anchor's right edge: {x} + {w}");
     let short = w;
     rt.update(|s, _| s.label = LONG);
-    let right = |rt: &Runtime<S>| {
-        let r = rect(rt, "cap");
-        (r[0] + r[2], 700.0)
-    };
+    let right = |rt: &Runtime<S>| { let r = rect(rt, "cap"); (r[0] + r[2], 700.0) };
     let grow = spring(&mut rt, false, right);
     let long = *grow.last().unwrap();
     assert!(long > short + 40.0, "{long} grows from {short}");
@@ -109,10 +96,7 @@ fn an_end_aligned_box_keeps_its_end_edge_while_its_width_springs() {
 fn a_centred_box_keeps_its_centre_and_a_start_aligned_box_its_start() {
     let mut rt = run(Side::Bottom, Align::Center);
     rt.update(|s, _| s.label = LONG);
-    spring(&mut rt, false, |rt| {
-        let r = rect(rt, "cap");
-        (r[0] + r[2] * 0.5, 400.0)
-    });
+    spring(&mut rt, false, |rt| { let r = rect(rt, "cap"); (r[0] + r[2] * 0.5, 400.0) });
 
     let mut rt = run(Side::Top, Align::Start);
     rt.update(|s, _| s.label = LONG);
@@ -121,15 +105,10 @@ fn a_centred_box_keeps_its_centre_and_a_start_aligned_box_its_start() {
 
 #[test]
 fn a_box_beside_its_anchor_keeps_its_vertical_alignment_while_its_height_springs() {
-    for (side, align, held) in
-        [(Side::Right, Align::End, 1.0), (Side::Left, Align::Center, 0.5), (Side::Right, Align::Start, 0.0)]
-    {
+    for (side, align, held) in [(Side::Right, Align::End, 1.0), (Side::Left, Align::Center, 0.5), (Side::Right, Align::Start, 0.0)] {
         let mut rt = run(side, align);
         rt.update(|s, _| s.h = 90.0);
-        let edge = move |rt: &Runtime<S>| {
-            let r = rect(rt, "cap");
-            (r[1] + r[3] * held, 250.0 + 100.0 * held)
-        };
+        let edge = move |rt: &Runtime<S>| { let r = rect(rt, "cap"); (r[1] + r[3] * held, 250.0 + 100.0 * held) };
         let sizes = spring(&mut rt, true, edge);
         assert_smooth(&sizes, 40.0, 90.0);
         rt.update(|s, _| s.h = 20.0);
@@ -147,12 +126,8 @@ fn an_anchored_box_follows_its_resizing_anchor_frame_by_frame() {
         rt.frame(1.0 / 120.0);
         let (cap, target) = (rect(&rt, "cap"), rect(&rt, "target"));
         moved |= (target[0] + target[2] - 700.0).abs() > 1.0 && (target[0] + target[2] - 600.0).abs() > 1.0;
-        assert!(
-            (cap[0] + cap[2] - (target[0] + target[2])).abs() < 0.5,
-            "frame {frame}: box ends at {}, its anchor at {}",
-            cap[0] + cap[2],
-            target[0] + target[2]
-        );
+        assert!((cap[0] + cap[2] - (target[0] + target[2])).abs() < 0.5,
+            "frame {frame}: box ends at {}, its anchor at {}", cap[0] + cap[2], target[0] + target[2]);
     }
     assert!(moved, "the anchor springs to its new width");
     assert!((rect(&rt, "cap")[0] + rect(&rt, "cap")[2] - 600.0).abs() < 0.5);
@@ -194,8 +169,8 @@ fn an_anchored_box_inside_a_moving_or_offset_parent_holds_its_anchor_gap() {
         open: bool,
     }
     fn dock_view(s: &Dock, _: &mut Cx<Dock>) -> El {
-        let mut wrap =
-            col().key("wrap").w(600.0).offset(15.0, -8.0).child(el().key("composer").w_full().h(s.composer_h));
+        let mut wrap = col().key("wrap").w(600.0).offset(15.0, -8.0)
+            .child(el().key("composer").w_full().h(s.composer_h));
         if s.open {
             wrap = wrap.child(
                 el().key("pill")
@@ -210,18 +185,13 @@ fn an_anchored_box_inside_a_moving_or_offset_parent_holds_its_anchor_gap() {
                     .anchored("composer", Side::Top, Align::End, 10.0),
             );
         }
-        col().size(800.0, 600.0).items_center().child(el().w_full().grow(1.0)).child(wrap)
+        col().size(800.0, 600.0).items_center()
+            .child(el().w_full().grow(1.0))
+            .child(wrap)
     }
-    let mut rt = Runtime::new(
-        Dock { composer_h: 40.0, cap_w: 100.0, open: false },
-        dock_view,
-        (800.0, 600.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(Dock { composer_h: 40.0, cap_w: 100.0, open: false }, dock_view, (800.0, 600.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
 
     // Mount with transition (scale_anchor + offset) and El::offset on the anchored box.
     rt.update(|s, _| s.open = true);
@@ -229,24 +199,12 @@ fn an_anchored_box_inside_a_moving_or_offset_parent_holds_its_anchor_gap() {
     let comp0 = rt.presented("composer").unwrap().0;
     let pill0 = rt.presented("pill").unwrap().0;
     assert!(pill0[2] < 98.0 && pill0[2] > 75.0, "entering pill scales from 0.8: {:?}", pill0);
-    assert!(
-        pill0[1] + pill0[3] > comp0[1] - 10.0 - 4.0 + 2.0,
-        "entering pill starts shifted down by transition offset: {:?}",
-        pill0
-    );
-    for _ in 0..240 {
-        rt.frame(1.0 / 120.0);
-    }
+    assert!(pill0[1] + pill0[3] > comp0[1] - 10.0 - 4.0 + 2.0, "entering pill starts shifted down by transition offset: {:?}", pill0);
+    for _ in 0..240 { rt.frame(1.0 / 120.0); }
     let comp = rt.presented("composer").unwrap().0;
     let pill = rt.presented("pill").unwrap().0;
-    assert!(
-        (pill[0] + pill[2] - (comp[0] + comp[2] + 6.0)).abs() < 0.5,
-        "settled x includes pill's own offset(6): {pill:?} vs {comp:?}"
-    );
-    assert!(
-        (pill[1] + pill[3] - (comp[1] - 10.0 - 4.0)).abs() < 0.5,
-        "settled y includes pill's own offset(-4): {pill:?} vs {comp:?}"
-    );
+    assert!((pill[0] + pill[2] - (comp[0] + comp[2] + 6.0)).abs() < 0.5, "settled x includes pill's own offset(6): {pill:?} vs {comp:?}");
+    assert!((pill[1] + pill[3] - (comp[1] - 10.0 - 4.0)).abs() < 0.5, "settled y includes pill's own offset(-4): {pill:?} vs {comp:?}");
 
     // Press hits the raised, offset anchored box and widens it; grow the composer at the same time
     // so the parent wrapper springs upward while the pill widens.
@@ -261,18 +219,10 @@ fn an_anchored_box_inside_a_moving_or_offset_parent_holds_its_anchor_gap() {
         let pill = rt.presented("pill").unwrap().0;
         let info = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("pill")).unwrap();
         assert_eq!(info.rect, pill, "frame {frame}: elements() agrees with presented()");
-        assert!(
-            (pill[0] + pill[2] - (comp[0] + comp[2] + 6.0)).abs() < 0.5,
-            "frame {frame}: pill right {} stays aligned to composer right + 6 ({})",
-            pill[0] + pill[2],
-            comp[0] + comp[2] + 6.0
-        );
-        assert!(
-            (pill[1] + pill[3] - (comp[1] - 10.0 - 4.0)).abs() < 0.5,
-            "frame {frame}: pill bottom {} stays 14pt above composer top {}",
-            pill[1] + pill[3],
-            comp[1]
-        );
+        assert!((pill[0] + pill[2] - (comp[0] + comp[2] + 6.0)).abs() < 0.5,
+            "frame {frame}: pill right {} stays aligned to composer right + 6 ({})", pill[0] + pill[2], comp[0] + comp[2] + 6.0);
+        assert!((pill[1] + pill[3] - (comp[1] - 10.0 - 4.0)).abs() < 0.5,
+            "frame {frame}: pill bottom {} stays 14pt above composer top {}", pill[1] + pill[3], comp[1]);
     }
     assert!((rt.presented("pill").unwrap().0[2] - 180.0).abs() < 0.5);
 }
@@ -288,76 +238,50 @@ fn animate_layout_and_scrolled_sticky_subtree_agree_across_paint_caret_and_layou
     }
     fn sub_view(s: &Sub, cx: &mut Cx<Sub>) -> El {
         let seen = cx.layout("pop");
-        let mut input = text_input(&s.edit, TextStyle::new(13.0, 400.0))
-            .key("field")
-            .size(s.pop_size.0, 22.0)
-            .on_edit(|s: &mut Sub| &mut s.edit);
+        let mut input = text_input(&s.edit, TextStyle::new(13.0, 400.0)).key("field").size(s.pop_size.0, 22.0).on_edit(|s: &mut Sub| &mut s.edit);
         if let Some(r) = seen {
             input = input.label(format!("{:.0},{:.0}", r[0], r[1]));
         }
-        col().size(400.0, 300.0).child(
-            col().key("scroll").size(400.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).scroll_xy().child(
-                col()
-                    .w(900.0)
-                    .growth(GrowthSpec::default())
+        col().size(400.0, 300.0)
+            .child(
+                col().key("scroll").size(400.0, 300.0).scroll(ScrollSpec { stick_bottom: false }).scroll_xy()
                     .child(
-                        row()
-                            .key("hdr")
-                            .w(900.0)
-                            .h(40.0)
-                            .sticky_top(0.0)
-                            .child(el().key("anchor").size(100.0, 30.0).sticky_left(0.0))
+                        col().w(900.0).growth(GrowthSpec::default())
                             .child(
-                                col()
-                                    .key("pop")
-                                    .size(s.pop_size.0, s.pop_size.1)
-                                    .animate_layout()
-                                    .on_layout(|s: &mut Sub, r| s.seen_layout = Some(r))
-                                    .child(input)
-                                    .anchored("anchor", Side::Bottom, Align::End, 6.0),
-                            ),
-                    )
-                    .child(el().size(900.0, 800.0)),
-            ),
-        )
+                                row().key("hdr").w(900.0).h(40.0).sticky_top(0.0)
+                                    .child(el().key("anchor").size(100.0, 30.0).sticky_left(0.0))
+                                    .child(
+                                        col().key("pop").size(s.pop_size.0, s.pop_size.1).animate_layout()
+                                            .on_layout(|s: &mut Sub, r| s.seen_layout = Some(r))
+                                            .child(input)
+                                            .anchored("anchor", Side::Bottom, Align::End, 6.0),
+                                    ),
+                            )
+                            .child(el().size(900.0, 800.0)),
+                    ),
+            )
     }
     let mut edit = TextEdit::new("hi");
     edit.focused = true;
-    let mut rt = Runtime::new(
-        Sub { pop_size: (120.0, 50.0), edit, seen_layout: None },
-        sub_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(Sub { pop_size: (120.0, 50.0), edit, seen_layout: None }, sub_view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..120 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..120 { rt.frame(1.0 / 120.0); }
 
     // Scroll both axes so the header sticks at (0, 0); the anchored popover and its focused field
     // inside the sticky/scrolled subtree must not double-apply scroll or sticky offsets.
     rt.wheel_xy(200.0, 150.0, -200.0, -120.0);
-    for _ in 0..60 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..60 { rt.frame(1.0 / 120.0); }
     let anc = rt.presented("anchor").unwrap().0;
     let pop = rt.presented("pop").unwrap().0;
     assert!((anc[0]).abs() < 0.5 && (anc[1]).abs() < 0.5, "anchor stuck at top-left: {anc:?}");
-    assert!(
-        (pop[0] - 8.0).abs() < 0.5 && (pop[1] - 36.0).abs() < 0.5,
-        "popover sits below stuck anchor (clamped to 8pt left margin): {pop:?}"
-    );
+    assert!((pop[0] - 8.0).abs() < 0.5 && (pop[1] - 36.0).abs() < 0.5, "popover sits below stuck anchor (clamped to 8pt left margin): {pop:?}");
     let field_el = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("field")).unwrap();
     let caret = field_el.caret.expect("focused field inside anchored popover has caret");
-    assert!(
-        caret[0] >= pop[0] && caret[0] <= pop[0] + pop[2] && (caret[1] - pop[1]).abs() < 8.0,
-        "caret {caret:?} sits inside drawn popover {pop:?}"
-    );
+    assert!(caret[0] >= pop[0] && caret[0] <= pop[0] + pop[2] && (caret[1] - pop[1]).abs() < 8.0,
+        "caret {caret:?} sits inside drawn popover {pop:?}");
     let laid = rt.state.seen_layout.expect("on_layout reported");
-    assert!(
-        (laid[0] - pop[0]).abs() < 0.5 && (laid[1] - pop[1]).abs() < 0.5,
-        "on_layout {laid:?} agrees with drawn popover {pop:?}"
-    );
+    assert!((laid[0] - pop[0]).abs() < 0.5 && (laid[1] - pop[1]).abs() < 0.5,
+        "on_layout {laid:?} agrees with drawn popover {pop:?}");
 
     // Inside a growth row, `animate_layout` on the anchored box springs both width and height.
     rt.update(|s, _| s.pop_size = (180.0, 90.0));

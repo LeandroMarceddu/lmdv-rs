@@ -159,24 +159,159 @@ fn try_picked_switches_backend_once_when_initial_instance_fails() {
         return;
     }
     let mut switches = 0usize;
-    let gpu =
-        Gpu::try_picked_with_fallback(empty_instance(), None, wgpu::Features::empty(), false, true, true, |reason| {
+    let gpu = Gpu::try_picked_with_fallback(
+        empty_instance(),
+        None,
+        wgpu::Features::empty(),
+        false,
+        true,
+        true,
+        |reason| {
             assert!(reason.contains("no GPU adapter"), "got reason={reason}");
             switches += 1;
             Gpu::instance()
-        })
-        .expect("try_picked_with_fallback must recover on fallback instance");
+        },
+    )
+    .expect("try_picked_with_fallback must recover on fallback instance");
     assert_eq!(switches, 1);
     drop(gpu);
 
     let mut disabled_switches = 0usize;
-    let err =
-        Gpu::try_picked_with_fallback(empty_instance(), None, wgpu::Features::empty(), false, true, false, |_| {
+    let err = Gpu::try_picked_with_fallback(
+        empty_instance(),
+        None,
+        wgpu::Features::empty(),
+        false,
+        true,
+        false,
+        |_| {
             disabled_switches += 1;
             Gpu::instance()
-        })
-        .err()
-        .expect("disabled switch must return the initial error");
+        },
+    )
+    .err()
+    .expect("disabled switch must return the initial error");
     assert!(err.contains("no GPU adapter"), "got err={err}");
     assert_eq!(disabled_switches, 0);
+}
+
+#[test]
+fn device_and_surface_setup_fallbacks_emit_structured_diagnostics() {
+    use std::sync::{Arc, Mutex};
+
+    let tid = std::thread::current().id();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let _guard = crate::tap_diagnostics(move |diag| {
+        if std::thread::current().id() == tid {
+            sink.lock().unwrap().push(diag.clone());
+        }
+    });
+
+    // Site 6 & 7: device.rs fallback flush helper (runs after dropping GPU_INIT).
+    super::super::device::emit_device_fallbacks(vec![
+        (
+            crate::DiagnosticCode::GpuDirectVulkanFallback,
+            "direct Vulkan driver made no device (vkCreateDevice failed); retrying with all installed Vulkan drivers".into(),
+        ),
+        (
+            crate::DiagnosticCode::GpuAdapterFallback,
+            "Primary (Vulkan) made no device (OOM); falling back to llvmpipe (Vulkan, Cpu)".into(),
+        ),
+    ]);
+
+    // Site 8: surface_setup::widen_to_unlimited_instance.
+    drop(Gpu::widen_to_unlimited_instance("surface unsupported"));
+
+    // Site 9: surface_setup::report_surface_adapter_fallback.
+    let first = wgpu::AdapterInfo {
+        name: "Discrete GPU".into(),
+        ..wgpu::AdapterInfo::new(wgpu::DeviceType::DiscreteGpu, wgpu::Backend::Dx12)
+    };
+    let chosen = wgpu::AdapterInfo {
+        name: "Microsoft Basic Render Driver".into(),
+        ..wgpu::AdapterInfo::new(wgpu::DeviceType::Cpu, wgpu::Backend::Dx12)
+    };
+    super::report_surface_adapter_fallback(&first, "this surface", "configure refused", &chosen);
+
+    let list = seen.lock().unwrap();
+    assert_eq!(list.len(), 4);
+    assert_eq!(list[0].code(), crate::DiagnosticCode::GpuDirectVulkanFallback);
+    assert!(list[0].message().contains("vkCreateDevice failed"));
+    assert_eq!(list[1].code(), crate::DiagnosticCode::GpuAdapterFallback);
+    assert!(list[1].message().contains("llvmpipe"));
+    assert_eq!(list[2].code(), crate::DiagnosticCode::GpuDirectVulkanFallback);
+    assert!(list[2].message().contains("surface unsupported"));
+    assert_eq!(list[3].code(), crate::DiagnosticCode::GpuAdapterFallback);
+    assert!(list[3].message().contains("Microsoft Basic Render Driver"));
+    for d in list.iter() {
+        assert_eq!(d.subsystem(), crate::DiagnosticSubsystem::Gpu);
+        assert_eq!(d.severity(), crate::DiagnosticSeverity::Degraded);
+        assert_eq!(d.window(), None);
+    }
+}
+
+#[test]
+fn should_refresh_stale_instance_retries_once_when_unpinned_and_not_oom() {
+    use super::should_refresh_stale_instance;
+
+    for kind in [
+        Failure::DeviceCreate,
+        Failure::DeviceLost,
+        Failure::SurfaceCreate,
+        Failure::SurfaceUnsupported,
+        Failure::SurfaceRefused,
+        Failure::ShaderRejected,
+    ] {
+        assert!(
+            should_refresh_stale_instance(false, false, kind, false),
+            "stale unpinned instance should refresh once for {kind:?}"
+        );
+    }
+    assert!(!should_refresh_stale_instance(false, false, Failure::OutOfMemory, false));
+    assert!(!should_refresh_stale_instance(true, false, Failure::DeviceCreate, false));
+    assert!(!should_refresh_stale_instance(false, true, Failure::DeviceCreate, false));
+    assert!(!should_refresh_stale_instance(false, false, Failure::DeviceCreate, true));
+}
+
+#[test]
+fn vendored_vulkan_wayland_surface_returns_instance_error_without_panic() {
+    // Regression guard for #4523: a failing vkCreateWaylandSurfaceKHR must return
+    // Err(InstanceError::with_source(...)) so window/overlay callers run their failed-open
+    // paths instead of aborting the process via .expect("WaylandSurface failed").
+    let instance_rs =
+        include_str!("../../../../vendor/wgpu-hal/src/vulkan/instance.rs").replace("\r\n", "\n");
+    let fn_start = instance_rs
+        .find("fn create_surface_from_wayland(")
+        .expect("create_surface_from_wayland present in vendored vulkan/instance.rs");
+    let next_fn_start = instance_rs[fn_start..]
+        .find("fn create_surface_android(")
+        .expect("create_surface_android follows create_surface_from_wayland");
+    let fn_body = &instance_rs[fn_start..fn_start + next_fn_start];
+    assert!(
+        !fn_body.contains(".expect(") && !fn_body.contains(".unwrap("),
+        "create_surface_from_wayland must not panic on Vulkan surface creation errors:\n{fn_body}"
+    );
+    assert!(
+        fn_body.contains("w_loader.create_wayland_surface(&info, None)")
+            && fn_body.contains(".map_err(")
+            && fn_body.contains("crate::InstanceError::with_source(")
+            && fn_body.contains("vkCreateWaylandSurfaceKHR failed")
+            && fn_body.contains("})?"),
+        "create_surface_from_wayland must map vk::Result into InstanceError::with_source:\n{fn_body}"
+    );
+
+    let patch = include_str!("../../../../vendor/wgpu-hal.patch").replace("\r\n", "\n");
+    assert!(
+        patch.contains(
+            "-            unsafe { w_loader.create_wayland_surface(&info, None) }.expect(\"WaylandSurface failed\")"
+        ),
+        "vendor/wgpu-hal.patch must remove the panicking .expect in create_surface_from_wayland"
+    );
+    assert!(
+        patch.contains(
+            "+            unsafe { w_loader.create_wayland_surface(&info, None) }.map_err(|e| {"
+        ) && patch.contains("+                    String::from(\"vkCreateWaylandSurfaceKHR failed\"),"),
+        "vendor/wgpu-hal.patch must map vkCreateWaylandSurfaceKHR failure to InstanceError::with_source"
+    );
 }

@@ -12,20 +12,12 @@ struct List {
     keys: Vec<(Key, Mods)>,
 }
 
+#[allow(clippy::type_complexity)]
 static SCENES: &[(&str, fn(&mut List))] = &[("Keys/Pressed", |_| {}), ("Keys/Stepped", |_| {})];
 
 fn list(s: &List, _: &mut Cx<List>) -> El {
-    let rows = (0..30).map(|i| {
-        el().key(format!("row{i}")).w_full().h(40.0).fill(if i == s.selected { Color::WHITE } else { Color::BLACK })
-    });
-    col().w_full().h_full().child(
-        col()
-            .key("list")
-            .w_full()
-            .h(200.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(col().key("rows").w_full().children(rows)),
-    )
+    let rows = (0..30).map(|i| el().key(format!("row{i}")).w_full().h(40.0).fill(if i == s.selected { Color::WHITE } else { Color::BLACK }));
+    col().w_full().h_full().child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(col().key("rows").w_full().children(rows)))
 }
 
 /// Selects the next row and puts it at the list's bottom: from row 4, a 40 pt scroll that
@@ -40,18 +32,14 @@ fn runtime(scene: &str) -> Runtime<List> {
     spec.scenes = SCENES;
     spec.on_key = Some(|s, ev, tx| {
         s.keys.push((ev.key.clone(), ev.mods));
-        if ev.key != Key::Down {
-            return false;
-        }
+        if ev.key != Key::Down { return false; }
         down(s, tx);
         true
     });
     let playground = Playground::new()
         .enabled(true)
         .trigger("Keys/Pressed", 'r', "Press ↓", |_, play| play.after(0.5, |_, play| play.press(Key::Down)))
-        .trigger("Keys/Pressed", 's', "Press ⇧↓", |_, play| {
-            play.press(KeyEvent { key: Key::Down, mods: Mods { shift: true, ..Mods::default() } })
-        })
+        .trigger("Keys/Pressed", 's', "Press ⇧↓", |_, play| play.press(KeyEvent { key: Key::Down, mods: Mods { shift: true, ..Mods::default() } }))
         .trigger("Keys/Stepped", 'r', "Step down", |_, play| play.after(0.5, |s, play| down(s, play)));
     let mut rt = App::new(spec).playground(playground).headless_runtime(SIZE, Env::new(false, 1.0));
     rt.frame(0.0);
@@ -87,11 +75,7 @@ fn a_step_presses_a_key_the_stage_hears_as_input() {
     let p = r.rt.hooks.playground.as_ref().unwrap();
     assert_eq!((p.selected, p.controls.filter.text.as_str()), (story, ""), "neither the list nor its filter took it");
     r.rt.playground_trigger('s');
-    assert_eq!(
-        stage(&r.rt).keys[1],
-        (Key::Down, Mods { shift: true, ..Mods::default() }),
-        "with its modifiers, on the step's own frame"
-    );
+    assert_eq!(stage(&r.rt).keys[1], (Key::Down, Mods { shift: true, ..Mods::default() }), "with its modifiers, on the step's own frame");
 }
 
 /// The jumps the gate finds in the list when `scene`'s replay moves its selection.
@@ -101,20 +85,13 @@ fn jumps(scene: &str) -> Vec<String> {
     r.step();
     r.play(1.0);
     assert_eq!(stage(&r.rt).selected, 5, "the replay ran");
-    r.finish()
-        .into_iter()
-        .filter(|f| ["jump", "offset-jump", "jerk"].contains(&f.kind) && f.element.contains("row"))
-        .map(|f| f.to_string())
-        .collect()
+    r.finish().into_iter().filter(|f| ["jump", "offset-jump", "jerk"].contains(&f.kind) && f.element.contains("row")).map(|f| f.to_string()).collect()
 }
 
 #[test]
 fn a_scroll_a_pressed_key_asks_for_isnt_reported_as_input_less() {
     let stepped = jumps("Keys/Stepped");
-    assert!(
-        stepped.iter().any(|f| f.starts_with("offset-jump") && f.contains("list/rows")),
-        "a step that scrolls on its own teleports the rows: {stepped:#?}"
-    );
+    assert!(stepped.iter().any(|f| f.starts_with("offset-jump") && f.contains("list/rows")), "a step that scrolls on its own teleports the rows: {stepped:#?}");
     let pressed = jumps("Keys/Pressed");
     assert!(pressed.is_empty(), "{pressed:#?}");
 }
@@ -124,14 +101,7 @@ struct Long;
 
 fn long(_: &Long, _: &mut Cx<Long>) -> El {
     let rows = (0..40).map(|i| el().key(format!("line{i}")).w_full().h(40.0));
-    col().w_full().h_full().child(
-        col()
-            .key("page")
-            .w_full()
-            .h(300.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(col().w_full().children(rows)),
-    )
+    col().w_full().h_full().child(col().key("page").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).child(col().w_full().children(rows)))
 }
 
 /// How far the scroll view keyed `key` has carried its content, from its first child.
@@ -143,23 +113,14 @@ fn scrolled(rt: &Runtime<List>, key: &str) -> f32 {
 
 #[test]
 fn a_pressed_page_key_pages_the_stage_not_the_story_list() {
-    let story = Story::new("Pages/Long", Long::default, long)
-        .trigger('r', "Page down", |_, play| play.after(0.1, |_, play| play.press(Key::PageDown)));
+    let story = Story::new("Pages/Long", Long::default, long).trigger('r', "Page down", |_, play| play.after(0.1, |_, play| play.press(Key::PageDown)));
     // Enough stories that the list overflows too, and comes first in the tree.
-    let playground = (0..60)
-        .fold(Playground::new().enabled(true), |p, i| {
-            p.story(Story::new(Box::leak(format!("Filler/Story {i}").into_boxed_str()), Long::default, long))
-        })
-        .story(story);
-    let mut rt = App::new(AppSpec::new("press", SIZE, List::default, list))
-        .playground(playground)
-        .headless_runtime(SIZE, Env::new(false, 1.0));
+    let playground = (0..60).fold(Playground::new().enabled(true), |p, i| p.story(Story::new(Box::leak(format!("Filler/Story {i}").into_boxed_str()), Long::default, long))).story(story);
+    let mut rt = App::new(AppSpec::new("press", SIZE, List::default, list)).playground(playground).headless_runtime(SIZE, Env::new(false, 1.0));
     rt.frame(0.0);
     rt.open_playground("Pages/Long", None);
     let list_at = scrolled(&rt, "playground-list");
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     assert_eq!(scrolled(&rt, "page"), 270.0, "a page is 90% of the stage's view");
     assert_eq!(scrolled(&rt, "playground-list"), list_at, "the story list stays put");
 }

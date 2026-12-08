@@ -5,20 +5,15 @@
 #![allow(unsafe_code)]
 
 use super::{DragImage, DragItem, DragOperation, DragOutStart, DragOutcome, path_text};
-use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained,
-    runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject},
-    sel,
-};
-use objc2_app_kit::{
-    NSApplication, NSDragOperation, NSDraggingContext, NSDraggingFormation, NSDraggingItem, NSDraggingSession,
-    NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSPasteboardItem, NSPasteboardType,
-    NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeURL, NSView, NSWindow,
-};
+use std::cell::{Cell, RefCell};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained, sel,
+    runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject}};
+use objc2_app_kit::{NSApplication, NSDragOperation, NSDraggingContext, NSDraggingFormation, NSDraggingItem,
+    NSDraggingSession, NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSImage,
+    NSPasteboardItem, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeURL,
+    NSPasteboardType, NSView, NSWindow};
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_foundation::{NSArray, NSData, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL};
-use std::cell::{Cell, RefCell};
 
 type Done = Box<dyn FnOnce(DragOutcome)>;
 type Muted = Vec<(Retained<NSWindow>, Retained<NSArray<NSPasteboardType>>)>;
@@ -45,9 +40,7 @@ impl Drop for Ivars {
     /// reports once, when the next drag replaces its source.
     fn drop(&mut self) {
         unmute(std::mem::take(self.muted.get_mut()));
-        if let Some(done) = self.done.get_mut().take() {
-            report(done, DragOutcome::Cancelled);
-        }
+        if let Some(done) = self.done.get_mut().take() { report(done, DragOutcome::Cancelled); }
     }
 }
 
@@ -71,14 +64,10 @@ define_class!(
         fn ended(&self, _session: &NSDraggingSession, _point: NSPoint, operation: NSDragOperation) {
             unmute(std::mem::take(&mut *self.ivars().muted.borrow_mut()));
             let done = self.ivars().done.borrow_mut().take();
-            if let Some(done) = done {
-                report(done, outcome(operation));
-            }
+            if let Some(done) = done { report(done, outcome(operation)); }
         }
         #[unsafe(method(ignoreModifierKeysForDraggingSession:))]
-        fn ignore_modifiers(&self, _session: &NSDraggingSession) -> bool {
-            single(self.ivars().mask.get())
-        }
+        fn ignore_modifiers(&self, _session: &NSDraggingSession) -> bool { single(self.ivars().mask.get()) }
     }
 );
 
@@ -89,27 +78,17 @@ thread_local! {
 }
 
 fn outcome(operation: NSDragOperation) -> DragOutcome {
-    if operation.contains(NSDragOperation::Copy) {
-        DragOutcome::Copied
-    } else if operation.intersects(NSDragOperation::Move | NSDragOperation::Delete | NSDragOperation::Generic) {
-        DragOutcome::Moved
-    } else if operation.contains(NSDragOperation::Link) {
-        DragOutcome::Linked
-    } else {
-        DragOutcome::Cancelled
-    }
+    if operation.contains(NSDragOperation::Copy) { DragOutcome::Copied }
+    else if operation.intersects(NSDragOperation::Move | NSDragOperation::Delete | NSDragOperation::Generic) { DragOutcome::Moved }
+    else if operation.contains(NSDragOperation::Link) { DragOutcome::Linked }
+    else { DragOutcome::Cancelled }
 }
 
 /// The operations the source offers: what the item allows, ignoring modifier keys.
+/// `DragOperation::Ask` has no AppKit equivalent and is ignored.
 fn mask(item: &DragItem) -> NSDragOperation {
-    [
-        (DragOperation::Copy, NSDragOperation::Copy),
-        (DragOperation::Move, NSDragOperation::Move),
-        (DragOperation::Link, NSDragOperation::Link),
-    ]
-    .into_iter()
-    .filter(|&(op, _)| item.offers(op))
-    .fold(NSDragOperation::None, |m, (_, ns)| m | ns)
+    [(DragOperation::Copy, NSDragOperation::Copy), (DragOperation::Move, NSDragOperation::Move), (DragOperation::Link, NSDragOperation::Link)]
+        .into_iter().filter(|&(op, _)| item.offers(op)).fold(NSDragOperation::None, |m, (_, ns)| m | ns)
 }
 
 /// The app's own windows are offered nothing unless the item lets them take it: Rune windows
@@ -120,9 +99,7 @@ fn mask_in(mask: NSDragOperation, context: NSDraggingContext, within_app: bool) 
 
 /// Modifier keys pick among several offered operations (Cmd+Option for a link in Finder); with
 /// one on offer they'd only turn the drop into a refusal.
-fn single(mask: NSDragOperation) -> bool {
-    mask.bits().count_ones() <= 1
-}
+fn single(mask: NSDragOperation) -> bool { mask.bits().count_ones() <= 1 }
 
 /// winit's windows accept any file drag and answer Copy whatever the source offers, ignoring an
 /// empty mask, so a drag let go over the app would end Copied without sliding back (and hand
@@ -133,19 +110,13 @@ fn mute(mtm: MainThreadMarker) -> Muted {
     // `registeredDraggedTypes` like NSView, though only NSView declares it; without it, the
     // types are winit's.
     unsafe {
-        NSApplication::sharedApplication(mtm)
-            .windows()
-            .into_iter()
+        NSApplication::sharedApplication(mtm).windows().into_iter()
             .filter(|w| w.delegate().is_some_and(|d| d.respondsToSelector(sel!(draggingEntered:))))
             .filter_map(|w| {
                 let types: Retained<NSArray<NSPasteboardType>> = if w.respondsToSelector(sel!(registeredDraggedTypes)) {
                     msg_send![&*w, registeredDraggedTypes]
-                } else {
-                    winit_types()
-                };
-                if types.is_empty() {
-                    return None;
-                }
+                } else { winit_types() };
+                if types.is_empty() { return None; }
                 w.unregisterDraggedTypes();
                 Some((w, types))
             })
@@ -157,58 +128,50 @@ fn mute(mtm: MainThreadMarker) -> Muted {
 fn unmute(windows: Muted) {
     // `muted` is only filled on the main thread, and its owner, a main-thread-only source,
     // drops there.
-    for (w, types) in windows {
-        w.registerForDraggedTypes(&types);
-    }
+    for (w, types) in windows { w.registerForDraggedTypes(&types); }
 }
 
 pub(super) fn begin(window: &winit::window::Window, start: DragOutStart, picture: Option<DragImage>, done: Done) {
+    begin_in(|| crate::platform::macos::content_view(window), start, picture, done);
+}
+
+/// `begin` with the window's content view looked up by `content_view`, on the main thread only.
+/// It runs inside winit's `mouseDragged:`, so every way out reports through `report`: an end
+/// callback that panics must not unwind into AppKit.
+pub(super) fn begin_in(
+    content_view: impl FnOnce() -> Option<Retained<NSView>>,
+    start: DragOutStart,
+    picture: Option<DragImage>,
+    done: Done,
+) {
     // The previous source drops first (reporting if it never ended, and giving back the drag
     // types it took), so this session's muting isn't undone. Outside the borrow: it reports.
     let previous = LIVE.with(|live| live.take());
     drop(previous);
-    let Some(mtm) = MainThreadMarker::new() else { return done(DragOutcome::Cancelled) };
-    let Some(view) = crate::platform::macos::content_view(window) else { return done(DragOutcome::Cancelled) };
-    let Some(event) = drag_event(mtm, &view) else { return done(DragOutcome::Cancelled) };
+    let Some(mtm) = MainThreadMarker::new() else { return report(done, DragOutcome::Cancelled) };
+    let Some(view) = content_view() else { return report(done, DragOutcome::Cancelled) };
+    let Some(event) = drag_event(mtm, &view) else { return report(done, DragOutcome::Cancelled) };
     // SAFETY: AppKit calls on the main thread with live objects; the source outlives the
     // session through LIVE.
     unsafe {
         let (image, frame) = image_and_frame(&start, picture.as_ref());
         let items = pasteboard_items(&start);
-        if items.is_empty() {
-            return done(DragOutcome::Cancelled);
-        }
-        let dragging: Vec<Retained<NSDraggingItem>> = items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| {
-                let d = NSDraggingItem::initWithPasteboardWriter(
-                    NSDraggingItem::alloc(),
-                    ProtocolObject::from_ref(&**item),
-                );
-                // Extra files trail a little behind the first, as Finder stacks them.
-                let offset = (i.min(4) as f64) * 3.0;
-                let f = NSRect::new(NSPoint::new(frame.origin.x + offset, frame.origin.y + offset), frame.size);
-                d.setDraggingFrame_contents(f, image.as_deref().map(|i| &**i as &AnyObject));
-                d
-            })
-            .collect();
+        if items.is_empty() { return report(done, DragOutcome::Cancelled); }
+        let dragging: Vec<Retained<NSDraggingItem>> = items.iter().enumerate().map(|(i, item)| {
+            let d = NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), ProtocolObject::from_ref(&**item));
+            // Extra files trail a little behind the first, as Finder stacks them.
+            let offset = (i.min(4) as f64) * 3.0;
+            let f = NSRect::new(NSPoint::new(frame.origin.x + offset, frame.origin.y + offset), frame.size);
+            d.setDraggingFrame_contents(f, image.as_deref().map(|i| &**i as &AnyObject));
+            d
+        }).collect();
         // A drag the app's windows take leaves their drop registration alone.
         let within_app = start.item.drops_within_app();
         let muted = if within_app { Muted::new() } else { mute(mtm) };
-        let source = mtm.alloc::<Source>().set_ivars(Ivars {
-            done: RefCell::new(Some(done)),
-            mask: Cell::new(mask(&start.item)),
-            within_app: Cell::new(within_app),
-            muted: RefCell::new(muted),
-        });
+        let source = mtm.alloc::<Source>().set_ivars(Ivars { done: RefCell::new(Some(done)), mask: Cell::new(mask(&start.item)), within_app: Cell::new(within_app), muted: RefCell::new(muted) });
         let source: Retained<Source> = msg_send![super(source), init];
         LIVE.with(|live| *live.borrow_mut() = Some(source.clone()));
-        let session = view.beginDraggingSessionWithItems_event_source(
-            &NSArray::from_retained_slice(&dragging),
-            &event,
-            ProtocolObject::from_ref(&*source),
-        );
+        let session = view.beginDraggingSessionWithItems_event_source(&NSArray::from_retained_slice(&dragging), &event, ProtocolObject::from_ref(&*source));
         // A drop nowhere slides the image back over the element.
         session.setAnimatesToStartingPositionsOnCancelOrFail(true);
         session.setDraggingFormation(NSDraggingFormation::None);
@@ -220,29 +183,18 @@ pub(super) fn begin(window: &winit::window::Window, start: DragOutStart, picture
 /// event dispatch).
 fn drag_event(mtm: MainThreadMarker, view: &NSView) -> Option<Retained<NSEvent>> {
     let current = NSApplication::sharedApplication(mtm).currentEvent();
-    if let Some(event) = &current {
-        if matches!(event.r#type(), NSEventType::LeftMouseDragged | NSEventType::LeftMouseDown) {
-            return current;
-        }
+    if let Some(event) = &current
+        && matches!(event.r#type(), NSEventType::LeftMouseDragged | NSEventType::LeftMouseDown)
+    {
+        return current;
     }
     // With the button already up, AppKit would never end the session.
-    if NSEvent::pressedMouseButtons() & 1 == 0 {
-        return None;
-    }
+    if NSEvent::pressedMouseButtons() & 1 == 0 { return None; }
     let window = view.window()?;
     let at = window.mouseLocationOutsideOfEventStream();
     let time = current.as_ref().map_or(0.0, |e| e.timestamp());
     NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-        NSEventType::LeftMouseDragged,
-        at,
-        NSEventModifierFlags::empty(),
-        time,
-        window.windowNumber(),
-        None,
-        0,
-        1,
-        1.0,
-    )
+        NSEventType::LeftMouseDragged, at, NSEventModifierFlags::empty(), time, window.windowNumber(), None, 0, 1, 1.0)
 }
 
 /// The drag image and where it starts, in the view's (flipped, top-left) points.
@@ -259,9 +211,7 @@ fn image_and_frame(start: &DragOutStart, picture: Option<&DragImage>) -> (Option
             image.setSize(NSSize::new(fw as f64, fh as f64));
             Some((image, NSRect::new(NSPoint::new(fx as f64, fy as f64), NSSize::new(fw as f64, fh as f64))))
         });
-        if let Some((image, frame)) = image {
-            return (Some(image), frame);
-        }
+        if let Some((image, frame)) = image { return (Some(image), frame); }
         // No picture: the first file's Finder icon, else the element's outline only.
         let icon = start.item.paths().first().map(|path| {
             let workspace: Retained<AnyObject> = msg_send![objc2::class!(NSWorkspace), sharedWorkspace];
@@ -270,16 +220,8 @@ fn image_and_frame(start: &DragOutStart, picture: Option<&DragImage>) -> (Option
             icon
         });
         match icon {
-            Some(icon) => (
-                Some(icon),
-                NSRect::new(
-                    NSPoint::new(start.press.0 as f64 - 32.0, start.press.1 as f64 - 32.0),
-                    NSSize::new(64.0, 64.0),
-                ),
-            ),
-            None => {
-                (None, NSRect::new(NSPoint::new(x as f64, y as f64), NSSize::new(w.max(1.0) as f64, h.max(1.0) as f64)))
-            }
+            Some(icon) => (Some(icon), NSRect::new(NSPoint::new(start.press.0 as f64 - 32.0, start.press.1 as f64 - 32.0), NSSize::new(64.0, 64.0))),
+            None => (None, NSRect::new(NSPoint::new(x as f64, y as f64), NSSize::new(w.max(1.0) as f64, h.max(1.0) as f64))),
         }
     }
 }
@@ -313,8 +255,7 @@ fn mime_to_uti_uttype(mime: &str) -> Option<Retained<NSPasteboardType>> {
     // an `NSString`.
     unsafe {
         let data_type: Option<Retained<AnyObject>> = msg_send![cls, typeWithIdentifier: &*data_id];
-        let ut: Option<Retained<AnyObject>> =
-            msg_send![cls, typeWithMIMEType: &*ns_mime, conformingToType: data_type.as_deref()];
+        let ut: Option<Retained<AnyObject>> = msg_send![cls, typeWithMIMEType: &*ns_mime, conformingToType: data_type.as_deref()];
         let ut = ut?;
         let id: Retained<NSString> = msg_send![&ut, identifier];
         (id.length() > 0).then_some(id)
@@ -326,7 +267,11 @@ fn mime_to_uti_core_services(mime: &str) -> Option<Retained<NSPasteboardType>> {
     // SAFETY: `UTTypeCreatePreferredIdentifierForTag` follows the Create Rule, returning either
     // null or a +1 retained `CFString` which `CFRetained` releases on drop.
     let uti = unsafe {
-        let raw = UTTypeCreatePreferredIdentifierForTag(kUTTagClassMIMEType, (&*tag) as *const CFString, kUTTypeData);
+        let raw = UTTypeCreatePreferredIdentifierForTag(
+            kUTTagClassMIMEType,
+            (&*tag) as *const CFString,
+            kUTTypeData,
+        );
         CFRetained::from_raw(std::ptr::NonNull::new(raw)?)
     };
     let s = uti.to_string();
@@ -341,8 +286,10 @@ fn pasteboard_items(start: &DragOutStart) -> Vec<Retained<NSPasteboardItem>> {
     // constants are immutable statics.
     unsafe {
         let item = &start.item;
-        let custom: Vec<(Retained<NSPasteboardType>, &[u8])> =
-            item.custom_data().filter_map(|(mime, bytes)| Some((mime_to_uti(mime)?, bytes))).collect();
+        let custom: Vec<(Retained<NSPasteboardType>, &[u8])> = item
+            .custom_data()
+            .filter_map(|(mime, bytes)| Some((mime_to_uti(mime)?, bytes)))
+            .collect();
         let overrides = |builtin: &NSPasteboardType| custom.iter().any(|(uti, _)| **uti == *builtin);
         let mut out = Vec::new();
         for (i, path) in item.paths().iter().enumerate() {
@@ -370,14 +317,10 @@ fn pasteboard_items(start: &DragOutStart) -> Vec<Retained<NSPasteboardItem>> {
                     out[0].clone()
                 }
             };
-            if let Some(png) = item.png_data()
-                && !overrides(NSPasteboardTypePNG)
-            {
+            if let Some(png) = item.png_data() && !overrides(NSPasteboardTypePNG) {
                 p.setData_forType(&NSData::with_bytes(png), NSPasteboardTypePNG);
             }
-            if let Some(text) = item.plain_text()
-                && !overrides(NSPasteboardTypeString)
-            {
+            if let Some(text) = item.plain_text() && !overrides(NSPasteboardTypeString) {
                 p.setString_forType(&NSString::from_str(text), NSPasteboardTypeString);
             }
             for (uti, bytes) in custom {
@@ -397,10 +340,9 @@ mod tests {
         assert_eq!(mask(&DragItem::new()), NSDragOperation::Copy);
         assert_eq!(mask(&DragItem::new().allow_move()), NSDragOperation::Copy | NSDragOperation::Move);
         assert_eq!(mask(&DragItem::new().operation(DragOperation::Move)), NSDragOperation::Move);
-        assert_eq!(
-            mask(&DragItem::new().operation(DragOperation::Link).allow(DragOperation::Copy)),
-            NSDragOperation::Link | NSDragOperation::Copy
-        );
+        assert_eq!(mask(&DragItem::new().operation(DragOperation::Link).allow(DragOperation::Copy)), NSDragOperation::Link | NSDragOperation::Copy);
+        assert_eq!(mask(&DragItem::new().allow(DragOperation::Ask)), NSDragOperation::Copy);
+        assert_eq!(mask(&DragItem::new().operation(DragOperation::Ask)), NSDragOperation::None);
     }
 
     #[test]
@@ -432,12 +374,7 @@ mod tests {
 
     fn ivars(log: &std::rc::Rc<RefCell<Vec<DragOutcome>>>) -> Ivars {
         let log = log.clone();
-        Ivars {
-            done: RefCell::new(Some(Box::new(move |o| log.borrow_mut().push(o)))),
-            mask: Cell::new(NSDragOperation::Copy),
-            within_app: Cell::new(false),
-            muted: RefCell::default(),
-        }
+        Ivars { done: RefCell::new(Some(Box::new(move |o| log.borrow_mut().push(o)))), mask: Cell::new(NSDragOperation::Copy), within_app: Cell::new(false), muted: RefCell::default() }
     }
 
     #[test]
@@ -478,13 +415,7 @@ mod tests {
     }
 
     fn start_for(item: DragItem) -> DragOutStart {
-        DragOutStart {
-            path: "row".into(),
-            item,
-            rect: [0.0, 0.0, 100.0, 24.0],
-            bounds: [0.0, 0.0, 100.0, 24.0],
-            press: (10.0, 10.0),
-        }
+        DragOutStart { path: "row".into(), item, rect: [0.0, 0.0, 100.0, 24.0], bounds: [0.0, 0.0, 100.0, 24.0], press: (10.0, 10.0) }
     }
 
     #[test]

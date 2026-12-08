@@ -18,8 +18,7 @@ impl Lenient for Words {
     }
     fn read_statement(&mut self, s: &str) -> Option<()> {
         self.items.push(s.to_owned());
-        (s.chars().all(|c| c.is_alphanumeric() || c == '{' || c == '}' || c == ' ') && !s.starts_with('!'))
-            .then_some(())
+        (s.chars().all(|c| c.is_alphanumeric() || c == '{' || c == '}' || c == ' ') && !s.starts_with('!')).then_some(())
     }
     fn limit(&self) -> Option<ParseFail> {
         (self.limit > 0 && self.items.len() > self.limit)
@@ -43,5 +42,8 @@ fn an_unreadable_statement_is_undone_with_its_body_and_the_bodies_inside_it() {
 
 #[test]
 fn past_the_bounds_the_whole_diagram_stays_source() {
-    assert_eq!(read(&["a", "b", "!c", "d"], 2), Err(ParseFail::ItemLimit { limit: 2, kind: "items" }));
+    assert_eq!(
+        read(&["a", "b", "!c", "d"], 2),
+        Err(ParseFail::ItemLimit { limit: 2, kind: "items" })
+    );
 }

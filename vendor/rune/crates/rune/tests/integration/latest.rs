@@ -6,17 +6,10 @@ use rune::{Cx, El, Env, Latest, Runtime, el, text};
 /// between them.
 #[test]
 fn poll_changes_state_once_per_answer() {
-    struct Search {
-        hits: String,
-        results: Latest<String>,
-    }
-    fn view(s: &Search, _: &mut Cx<Search>) -> El {
-        el().child(text(s.hits.clone()))
-    }
+    struct Search { hits: String, results: Latest<String> }
+    fn view(s: &Search, _: &mut Cx<Search>) -> El { el().child(text(s.hits.clone())) }
     let (woke_tx, woke_rx) = mpsc::channel();
-    let waker = Arc::new(move || {
-        woke_tx.send(()).ok();
-    });
+    let waker = Arc::new(move || { woke_tx.send(()).ok(); });
     let state = Search { hits: String::new(), results: Latest::new(waker) };
     let mut rt = Runtime::new(state, view, (200.0, 100.0), Env::default());
     rt.poll = Some(|s, _, _| {

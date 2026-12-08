@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::runtime::ElementInfo;
 use crate::{
-    Color, Cx, Direction, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, text,
-    text_input,
+    Color, Cx, Direction, El, Env, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextEdit, TextStyle,
+    col, el, text, text_input,
 };
 
 fn style() -> TextStyle {
@@ -39,7 +39,10 @@ fn line_key(end: bool, extend: bool) -> KeyEvent {
             mods: Mods { cmd: true, shift: extend, ..Mods::default() },
         }
     } else {
-        KeyEvent { key: if end { Key::End } else { Key::Home }, mods: Mods { shift: extend, ..Mods::default() } }
+        KeyEvent {
+            key: if end { Key::End } else { Key::Home },
+            mods: Mods { shift: extend, ..Mods::default() },
+        }
     }
 }
 
@@ -171,7 +174,10 @@ fn caret_browsing_selection_group_navigation_selection_collapse_and_copy() {
                             .key("p1")
                             .font(style())
                             .color(Color::WHITE)
-                            .caret(Color { r: 0.2, g: 0.7, b: 1.0, a: 1.0 }, Color { r: 0.2, g: 0.5, b: 1.0, a: 0.35 })
+                            .caret(
+                                Color { r: 0.2, g: 0.7, b: 1.0, a: 1.0 },
+                                Color { r: 0.2, g: 0.5, b: 1.0, a: 0.35 },
+                            )
                             .selectable(true),
                     )
                     .child(text("hi").key("p2").font(style()).selectable(true))
@@ -188,8 +194,12 @@ fn caret_browsing_selection_group_navigation_selection_collapse_and_copy() {
     }
 
     let board = crate::clipboard::memory();
-    let mut rt =
-        Runtime::new(State { edit: TextEdit::new("input"), app_keys: 0 }, view, (360.0, 260.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        State { edit: TextEdit::new("input"), app_keys: 0 },
+        view,
+        (360.0, 260.0),
+        Env::new(true, 1.0),
+    );
     rt.on_key = Some(|s, ev, _| {
         if ev.key == Key::Tab {
             return false;
@@ -316,7 +326,10 @@ fn caret_browsing_selection_group_navigation_selection_collapse_and_copy() {
 
     rt.key(cmd('c'));
     rt.frame(0.0);
-    assert_eq!(board.content().unwrap().text(), "hello world foo\nhi\nthird paragraph here",);
+    assert_eq!(
+        board.content().unwrap().text(),
+        "hello world foo\nhi\nthird paragraph here",
+    );
 
     // Plain Left collapses cross-node selection back to start edge (p1 byte 0).
     rt.key(plain(Key::Left));
@@ -345,7 +358,11 @@ fn caret_browsing_selection_group_navigation_selection_collapse_and_copy() {
 #[test]
 fn page_up_down_and_scroll_to_caret_reveal_offscreen_lines() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        let mut group = col().key("doc").w_full().selection_group(true).caret_browsing(true);
+        let mut group = col()
+            .key("doc")
+            .w_full()
+            .selection_group(true)
+            .caret_browsing(true);
         for idx in 0..30 {
             group = group.child(
                 text(format!("Line {idx:02}: the quick brown fox jumps over the lazy dog"))
@@ -357,7 +374,14 @@ fn page_up_down_and_scroll_to_caret_reveal_offscreen_lines() {
         col()
             .w_full()
             .h_full()
-            .child(col().key("viewport").w(340.0).h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(group))
+            .child(
+                col()
+                    .key("viewport")
+                    .w(340.0)
+                    .h(120.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(group),
+            )
     }
 
     let mut rt = Runtime::new((), view, (360.0, 140.0), Env::new(true, 1.0));
@@ -427,7 +451,15 @@ fn standalone_wrapped_text_rtl_pill_and_edges() {
                     .selectable(true)
                     .caret_browsing(true),
             )
-            .child(text("").key("empty").w(100.0).h(20.0).font(style()).selectable(true).caret_browsing(true))
+            .child(
+                text("")
+                    .key("empty")
+                    .w(100.0)
+                    .h(20.0)
+                    .font(style())
+                    .selectable(true)
+                    .caret_browsing(true),
+            )
             .child(
                 text("locked text")
                     .key("disabled")
@@ -437,7 +469,15 @@ fn standalone_wrapped_text_rtl_pill_and_edges() {
                     .caret_browsing(true)
                     .disabled(true),
             )
-            .child(text("inert text").key("inert").w(120.0).font(style()).selectable(true).caret_browsing(true).inert())
+            .child(
+                text("inert text")
+                    .key("inert")
+                    .w(120.0)
+                    .font(style())
+                    .selectable(true)
+                    .caret_browsing(true)
+                    .inert(),
+            )
     }
 
     let mut rt = Runtime::new((), view, (320.0, 320.0), Env::new(true, 1.0));
@@ -455,10 +495,7 @@ fn standalone_wrapped_text_rtl_pill_and_edges() {
     rt.key(line_key(true, false));
     rt.frame(0.0);
     let c_line0_end = elem(&rt, "wrapped").caret.unwrap();
-    assert!(
-        (c_line0_end[1] - c_start[1]).abs() < 2.0,
-        "LineEnd stays on visual line 0: {c_start:?} vs {c_line0_end:?}"
-    );
+    assert!((c_line0_end[1] - c_start[1]).abs() < 2.0, "LineEnd stays on visual line 0: {c_start:?} vs {c_line0_end:?}");
     assert!(c_line0_end[0] > c_start[0]);
     rt.key(plain(Key::Down));
     rt.frame(0.0);
@@ -521,16 +558,20 @@ fn standalone_wrapped_text_rtl_pill_and_edges() {
 #[test]
 fn accessibility_tree_and_web_mirror_publish_caret_and_selection() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        col().w_full().h_full().padding(8.0).child(
-            col()
-                .key("doc")
-                .label("Release notes")
-                .w(300.0)
-                .selection_group(true)
-                .caret_browsing(true)
-                .child(text("Alpha beta").key("p1").font(style()).selectable(true))
-                .child(text("Gamma delta").key("p2").font(style()).selectable(true)),
-        )
+        col()
+            .w_full()
+            .h_full()
+            .padding(8.0)
+            .child(
+                col()
+                    .key("doc")
+                    .label("Release notes")
+                    .w(300.0)
+                    .selection_group(true)
+                    .caret_browsing(true)
+                    .child(text("Alpha beta").key("p1").font(style()).selectable(true))
+                    .child(text("Gamma delta").key("p2").font(style()).selectable(true)),
+            )
     }
 
     let mut rt = Runtime::new((), view, (360.0, 200.0), Env::new(true, 1.0));
@@ -593,17 +634,14 @@ fn accessibility_tree_and_web_mirror_publish_caret_and_selection() {
         (Some(Role::TextRun), Some(Role::TextRun)),
     );
 
-    let f1: Value =
-        serde_json::from_str(rt.core().web_a11y_focus(&mut web_mirror).expect("web focus updated")).unwrap();
+    let f1: Value = serde_json::from_str(rt.core().web_a11y_focus(&mut web_mirror).expect("web focus updated")).unwrap();
     assert_eq!(f1["sel"]["a"], Value::from(5));
     assert!(f1["sel"]["ap"].as_str().unwrap().ends_with("/p1"));
     assert!(f1["sel"]["fp"].as_str().unwrap().ends_with("/p2"));
 
     // Assistive tech SetTextSelection moves selection across TextRun nodes.
-    let p1_run =
-        tree2.nodes.iter().find(|(_, n)| n.role() == Role::TextRun && n.value() == Some("Alpha beta")).unwrap().0;
-    let p2_run =
-        tree2.nodes.iter().find(|(_, n)| n.role() == Role::TextRun && n.value() == Some("Gamma delta")).unwrap().0;
+    let p1_run = tree2.nodes.iter().find(|(_, n)| n.role() == Role::TextRun && n.value() == Some("Alpha beta")).unwrap().0;
+    let p2_run = tree2.nodes.iter().find(|(_, n)| n.role() == Role::TextRun && n.value() == Some("Gamma delta")).unwrap().0;
     assert!(rt.accessibility_action(
         "doc",
         Ak::SetTextSelection,

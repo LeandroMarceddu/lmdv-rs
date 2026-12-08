@@ -1,9 +1,12 @@
 use std::sync::atomic::Ordering;
 
-use super::{GpuJob, Pick, PickEffect, PickEvent, PickState, SurfaceMode, defers_software, step_pick};
+use super::{
+    AttachedGpuCheck, BUILD_SLOW, GpuJob, Pick, PickEffect, PickEvent, PickState, SurfaceMode,
+    WatchAction, check_attached_gpu, defers_software, step_pick,
+};
 use crate::gpu::fallback::Policy;
-use crate::platform::cpu_frames::Put;
 use crate::window::CpuFirst;
+use crate::platform::cpu_frames::Put;
 use crate::window::linux::cpu_frame::Cpu;
 
 /// What reaches a window while its GPU is made and around the hand-over, as the host answers
@@ -33,12 +36,8 @@ fn cpu_frame(mode: &mut SurfaceMode, event: Event) -> bool {
         Event::Scale(scale) => (160 * scale, 100 * scale),
         Event::Redraw | Event::Expose | Event::Still => (160, 100),
     };
-    if matches!(event, Event::Scale(_) | Event::Expose) {
-        cpu.frames.forget();
-    }
-    if cpu.frames.begin(size).is_none() {
-        return false;
-    }
+    if matches!(event, Event::Scale(_) | Event::Expose) { cpu.frames.forget(); }
+    if cpu.frames.begin(size).is_none() { return false; }
     cpu.frames.present(if matches!(event, Event::Still) { Put::Rects(&[]) } else { Put::All });
     true
 }
@@ -46,9 +45,7 @@ fn cpu_frame(mode: &mut SurfaceMode, event: Event) -> bool {
 /// Every order of `EVENTS`.
 fn orders() -> Vec<Vec<Event>> {
     fn go(rest: &[Event], order: &mut Vec<Event>, out: &mut Vec<Vec<Event>>) {
-        if rest.is_empty() {
-            return out.push(order.clone());
-        }
+        if rest.is_empty() { return out.push(order.clone()); }
         for i in 0..rest.len() {
             let mut left = rest.to_vec();
             order.push(left.remove(i));
@@ -62,11 +59,15 @@ fn orders() -> Vec<Vec<Event>> {
 }
 
 fn building(explicit_sync: bool) -> (SurfaceMode, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    building_at(explicit_sync, crate::time::now())
+}
+
+fn building_at(explicit_sync: bool, since: crate::time::Instant) -> (SurfaceMode, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     let (cpu, sent) = Cpu::fake(explicit_sync);
     (
         SurfaceMode::Cpu {
             cpu,
-            job: GpuJob::Building { tries: 1, latest: Default::default(), pick: Default::default() },
+            job: GpuJob::Building { tries: 1, latest: Default::default(), pick: Default::default(), since, slow_logged: false },
         },
         sent,
     )
@@ -79,25 +80,15 @@ fn the_cpu_draws_every_event_until_the_switch_and_none_after_it() {
         for at in 0..=order.len() {
             let (mut mode, sent) = building(true);
             let before = order[..at].iter().filter(|event| !matches!(event, Event::Still)).count();
-            for &event in &order[..at] {
-                assert!(cpu_frame(&mut mode, event), "{event:?} before the switch draws on the CPU");
-            }
+            for &event in &order[..at] { assert!(cpu_frame(&mut mode, event), "{event:?} before the switch draws on the CPU"); }
             assert_eq!(sent.load(Ordering::Relaxed), before);
             assert_eq!(mode.switch(), Some(1));
             assert!(!mode.cpu_draws());
-            for &event in &order[at..] {
-                assert!(!cpu_frame(&mut mode, event), "{event:?} after the switch drew on the CPU");
-            }
+            for &event in &order[at..] { assert!(!cpu_frame(&mut mode, event), "{event:?} after the switch drew on the CPU"); }
             // The GPU's first frame presented (`handed`): the CPU's side goes.
             mode = SurfaceMode::Gpu;
-            for &event in &order {
-                assert!(!cpu_frame(&mut mode, event));
-            }
-            assert_eq!(
-                sent.load(Ordering::Relaxed),
-                before,
-                "a CPU frame reached the display after the switch ({order:?}, switch after {at})"
-            );
+            for &event in &order { assert!(!cpu_frame(&mut mode, event)); }
+            assert_eq!(sent.load(Ordering::Relaxed), before, "a CPU frame reached the display after the switch ({order:?}, switch after {at})");
         }
     }
 }
@@ -138,14 +129,10 @@ fn a_failed_surface_leaves_the_window_with_the_gpu_under_explicit_sync() {
         mode.switch();
         assert!(!mode.switch_back(GpuJob::Waiting { tries: 1, retry_at: None }));
         assert!(matches!(mode, SurfaceMode::Handing { tries: 1, .. }));
-        for &event in &order {
-            assert!(!cpu_frame(&mut mode, event));
-        }
+        for &event in &order { assert!(!cpu_frame(&mut mode, event)); }
         // A second failed try changes nothing.
         assert!(!mode.switch_back(GpuJob::Failed));
-        for &event in &order {
-            assert!(!cpu_frame(&mut mode, event));
-        }
+        for &event in &order { assert!(!cpu_frame(&mut mode, event)); }
         assert_eq!(sent.load(Ordering::Relaxed), 1);
     }
 }
@@ -184,34 +171,25 @@ fn a_frame_that_needs_the_gpu_takes_the_software_one_a_thread_found() {
     // Pure state machine checks:
     // 1. Idle software adapter with no NeedsGpu -> SkipWarmFrame then DeferSoftware.
     let mut s = PickState::Pending { defer_software: true };
-    assert_eq!(
-        step_pick(&mut s, PickEvent::AdapterFound { software: true }).into_iter().collect::<Vec<_>>(),
-        vec![PickEffect::SkipWarmFrame]
-    );
+    assert_eq!(step_pick(&mut s, PickEvent::AdapterFound { software: true }).into_iter().collect::<Vec<_>>(), vec![PickEffect::SkipWarmFrame]);
     assert_eq!(step_pick(&mut s, PickEvent::Ready).into_iter().collect::<Vec<_>>(), vec![PickEffect::DeferSoftware]);
 
     // 2. NeedsGpu arrives BEFORE worker inspects the software adapter -> RunWarmFrame then SwitchToGpu.
     let mut s = PickState::Pending { defer_software: true };
     assert!(step_pick(&mut s, PickEvent::NeedsGpu).is_empty());
-    assert_eq!(
-        step_pick(&mut s, PickEvent::AdapterFound { software: true }).into_iter().collect::<Vec<_>>(),
-        vec![PickEffect::RunWarmFrame]
-    );
+    assert_eq!(step_pick(&mut s, PickEvent::AdapterFound { software: true }).into_iter().collect::<Vec<_>>(), vec![PickEffect::RunWarmFrame]);
     assert_eq!(step_pick(&mut s, PickEvent::Ready).into_iter().collect::<Vec<_>>(), vec![PickEffect::SwitchToGpu]);
 
     // 3. Hardware adapter under idle defer -> RunWarmFrame then SwitchToGpu.
     let mut s = PickState::Pending { defer_software: true };
-    assert_eq!(
-        step_pick(&mut s, PickEvent::AdapterFound { software: false }).into_iter().collect::<Vec<_>>(),
-        vec![PickEffect::RunWarmFrame]
-    );
+    assert_eq!(step_pick(&mut s, PickEvent::AdapterFound { software: false }).into_iter().collect::<Vec<_>>(), vec![PickEffect::RunWarmFrame]);
     assert_eq!(step_pick(&mut s, PickEvent::Ready).into_iter().collect::<Vec<_>>(), vec![PickEffect::SwitchToGpu]);
 }
 
 #[test]
 fn needs_gpu_after_skipped_warm_frame_must_not_switch_to_unwarmed_software_gpu() {
-    use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, Barrier};
+    use std::sync::atomic::AtomicUsize;
 
     let pick = Arc::new(Pick::new(true));
     let warm_runs = Arc::new(AtomicUsize::new(0));
@@ -251,36 +229,106 @@ fn needs_gpu_after_skipped_warm_frame_must_not_switch_to_unwarmed_software_gpu()
 
 #[test]
 fn opaque_second_window_ignores_pooled_software_gpu_under_auto_automatic() {
-    use super::super::cpu_frame::linux_opens_on_cpu;
     use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, VirtualGpu};
 
     // Opaque second window when gpu_pool holds a software GPU (from a transparent window or
     // earlier NeedsGpu window): stays on CpuPainter under Auto + Automatic.
-    assert!(linux_opens_on_cpu(CpuFirst::Auto, Policy::Automatic, false, false, Some(Cpu)));
+    assert!(CpuFirst::Auto.opens_on_cpu_with_pool(Policy::Automatic, false, false, Some(Cpu)));
 
     // Pinned adapter (WGPU_ADAPTER_NAME): reuses pooled software GPU (bit-identical).
-    assert!(!linux_opens_on_cpu(CpuFirst::Auto, Policy::Pinned, false, false, Some(Cpu)));
+    assert!(!CpuFirst::Auto.opens_on_cpu_with_pool(Policy::Pinned, false, false, Some(Cpu)));
 
     // Hardware GPUs in gpu_pool: reuses pooled hardware GPU (bit-identical).
     for hw in [IntegratedGpu, DiscreteGpu, VirtualGpu] {
-        assert!(!linux_opens_on_cpu(CpuFirst::Auto, Policy::Automatic, false, false, Some(hw)), "{hw:?}");
-        assert!(!linux_opens_on_cpu(CpuFirst::Auto, Policy::Pinned, false, false, Some(hw)), "{hw:?} pinned");
+        assert!(!CpuFirst::Auto.opens_on_cpu_with_pool(Policy::Automatic, false, false, Some(hw)), "{hw:?}");
+        assert!(!CpuFirst::Auto.opens_on_cpu_with_pool(Policy::Pinned, false, false, Some(hw)), "{hw:?} pinned");
     }
 
     // Transparent windows, own GPU, CpuFirst::Off, and CpuFirst::Only remain unchanged.
     for mode in [CpuFirst::Auto, CpuFirst::Only, CpuFirst::Off] {
         for policy in [Policy::Automatic, Policy::Pinned] {
             for pool in [None, Some(Cpu), Some(DiscreteGpu)] {
-                assert!(
-                    !linux_opens_on_cpu(mode, policy, true, false, pool),
-                    "transparent {mode:?} {policy:?} {pool:?}"
-                );
-                assert!(!linux_opens_on_cpu(mode, policy, false, true, pool), "has_gpu {mode:?} {policy:?} {pool:?}");
+                assert!(!mode.opens_on_cpu_with_pool(policy, true, false, pool), "transparent {mode:?} {policy:?} {pool:?}");
+                assert!(!mode.opens_on_cpu_with_pool(policy, false, true, pool), "has_gpu {mode:?} {policy:?} {pool:?}");
             }
         }
     }
-    assert!(!linux_opens_on_cpu(CpuFirst::Off, Policy::Automatic, false, false, None));
-    assert!(!linux_opens_on_cpu(CpuFirst::Off, Policy::Automatic, false, false, Some(Cpu)));
-    assert!(linux_opens_on_cpu(CpuFirst::Only, Policy::Automatic, false, false, Some(DiscreteGpu)));
-    assert!(linux_opens_on_cpu(CpuFirst::Only, Policy::Automatic, false, false, Some(Cpu)));
+    assert!(!CpuFirst::Off.opens_on_cpu_with_pool(Policy::Automatic, false, false, None));
+    assert!(!CpuFirst::Off.opens_on_cpu_with_pool(Policy::Automatic, false, false, Some(Cpu)));
+    assert!(CpuFirst::Only.opens_on_cpu_with_pool(Policy::Automatic, false, false, Some(DiscreteGpu)));
+    assert!(CpuFirst::Only.opens_on_cpu_with_pool(Policy::Automatic, false, false, Some(Cpu)));
+}
+
+#[test]
+fn building_slow_deadline_fires_once_and_never_spins() {
+    use std::time::Duration;
+
+    let t0 = crate::time::now();
+    let (mut mode, _) = building_at(false, t0);
+
+    // Before BUILD_SLOW: deadline schedules a wake at t0 + BUILD_SLOW and watch_step does nothing.
+    assert_eq!(mode.handover_deadline(t0), Some(t0 + BUILD_SLOW));
+    let just_before = t0 + BUILD_SLOW - Duration::from_millis(1);
+    assert_eq!(mode.handover_deadline(just_before), Some(t0 + BUILD_SLOW));
+    assert_eq!(mode.watch_step(just_before, true, false), WatchAction::None);
+
+    // At BUILD_SLOW: watch_step emits MarkBuildSlow once, and deadline stops waking the loop.
+    let at_limit = t0 + BUILD_SLOW;
+    assert_eq!(mode.handover_deadline(at_limit), None);
+    assert_eq!(mode.watch_step(at_limit, true, false), WatchAction::MarkBuildSlow);
+    assert_eq!(mode.handover_deadline(t0), None, "once slow is logged, no further deadline is armed");
+    assert_eq!(
+        mode.watch_step(at_limit + Duration::from_secs(30), true, false),
+        WatchAction::None,
+        "slow mark must fire only once",
+    );
+}
+
+#[test]
+fn waiting_retry_and_idle_modes_preserve_deadlines_and_watch_actions() {
+    use std::time::Duration;
+
+    let t0 = crate::time::now();
+    let retry_at = t0 + Duration::from_secs(30);
+    let (cpu, _) = Cpu::fake(false);
+    let mut waiting = SurfaceMode::Cpu { cpu, job: GpuJob::Waiting { tries: 1, retry_at: Some(retry_at) } };
+
+    // Before retry_at: deadline is retry_at; watch_step waits.
+    assert_eq!(waiting.handover_deadline(t0), Some(retry_at));
+    assert_eq!(waiting.watch_step(t0, true, false), WatchAction::None);
+
+    // At retry_at: starts retry only once frame 1 is ready.
+    assert_eq!(waiting.handover_deadline(retry_at), None);
+    assert_eq!(waiting.watch_step(retry_at, false, false), WatchAction::None);
+    assert_eq!(waiting.watch_step(retry_at, true, false), WatchAction::StartRetry);
+
+    // Waiting with no retry_at, SoftwareDeferred, Failed, and Gpu have no deadline or action.
+    for job in [GpuJob::Waiting { tries: 0, retry_at: None }, GpuJob::SoftwareDeferred, GpuJob::Failed] {
+        let (cpu, _) = Cpu::fake(false);
+        let mut mode = SurfaceMode::Cpu { cpu, job };
+        assert_eq!(mode.handover_deadline(t0), None);
+        assert_eq!(mode.watch_step(t0, true, true), WatchAction::None);
+    }
+    let mut gpu = SurfaceMode::Gpu;
+    assert_eq!(gpu.handover_deadline(t0), None);
+    assert_eq!(gpu.watch_step(t0, true, true), WatchAction::None);
+}
+
+#[test]
+fn handing_lost_gpu_triggers_failure_while_healthy_handing_stays_quiet() {
+    let t0 = crate::time::now();
+    let (mut mode, _) = building_at(false, t0);
+    assert_eq!(mode.switch(), Some(1));
+    assert_eq!(mode.handover_deadline(t0), None);
+
+    // Healthy GPU during SurfaceMode::Handing does not interrupt handover.
+    assert_eq!(mode.watch_step(t0, true, false), WatchAction::None);
+    // Lost GPU during SurfaceMode::Handing triggers FailLostHanding with the try count.
+    assert_eq!(mode.watch_step(t0, true, true), WatchAction::FailLostHanding { tries: 1 });
+
+    // Post-reattach check respects Terminal vs Recover policies.
+    assert_eq!(check_attached_gpu(false, false), AttachedGpuCheck::Healthy);
+    assert_eq!(check_attached_gpu(false, true), AttachedGpuCheck::Healthy);
+    assert_eq!(check_attached_gpu(true, false), AttachedGpuCheck::LostRecover);
+    assert_eq!(check_attached_gpu(true, true), AttachedGpuCheck::LostTerminal);
 }

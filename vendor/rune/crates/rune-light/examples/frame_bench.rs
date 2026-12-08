@@ -13,8 +13,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 fn main() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("adapter");
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).expect("device");
     let view = |format| {
         device
@@ -30,18 +29,14 @@ fn main() {
             })
             .create_view(&Default::default())
     };
-    let (base, text, target, out) =
-        (view(wgpu::TextureFormat::Rgba16Float), view(wgpu::TextureFormat::Rgba16Float), view(FORMAT), view(FORMAT));
+    let (base, text, target, out) = (view(wgpu::TextureFormat::Rgba16Float), view(wgpu::TextureFormat::Rgba16Float), view(FORMAT), view(FORMAT));
     let lights = [Light::point(400.0, 300.0, 200.0), Light::point(1800.0, 900.0, 160.0)];
     let prims = |n: usize| -> Vec<Prim> {
-        (0..n)
-            .map(|i| Prim::rect((i % 20) as f32 * 120.0, (i / 20) as f32 * 60.0, 100.0, 44.0).radius(10.0).raised(6.0))
-            .collect()
+        (0..n).map(|i| Prim::rect((i % 20) as f32 * 120.0, (i / 20) as f32 * 60.0, 100.0, 44.0).radius(10.0).raised(6.0)).collect()
     };
     let small = prims(16);
     let big = prims(300);
-    let scene =
-        |prims, gi| Scene { prims, lights: &lights, settings: Settings { gi, ..Settings::default() }, emission: None };
+    let scene = |prims, gi| Scene { prims, lights: &lights, settings: Settings { gi, ..Settings::default() }, emission: None };
     let finish = |encoder: wgpu::CommandEncoder| {
         queue.submit([encoder.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
@@ -99,13 +94,8 @@ fn main() {
     let mut fx = FxRenderer::new(&device, FORMAT, FxOptions::default());
     let layers: Vec<_> = (0..16)
         .map(|i| {
-            let shape =
-                Shape::rounded(100.0 + (i % 4) as f32 * 300.0, 100.0 + (i / 4) as f32 * 200.0, 200.0, 120.0, 20.0);
-            let fx = if i % 4 == 0 {
-                Fx::lens(LensParams { frost: 0.6, ..Default::default() })
-            } else {
-                Fx::glow(GlowParams { radius: 12.0, intensity: 0.8, ..Default::default() })
-            };
+            let shape = Shape::rounded(100.0 + (i % 4) as f32 * 300.0, 100.0 + (i / 4) as f32 * 200.0, 200.0, 120.0, 20.0);
+            let fx = if i % 4 == 0 { Fx::lens(LensParams { frost: 0.6, ..Default::default() }) } else { Fx::glow(GlowParams { radius: 12.0, intensity: 0.8, ..Default::default() }) };
             fx.on(shape).at(0.5)
         })
         .collect();
@@ -113,11 +103,7 @@ fn main() {
     for frame in 0..320 {
         let mut encoder = device.create_command_encoder(&Default::default());
         let t = rune::time::now();
-        fx.prepare(
-            &device,
-            &queue,
-            &FxFrame { viewport: [W, H], scale: 1.0, layers: &layers, backdrop: Some(&base), sources: &[] },
-        );
+        fx.prepare(&device, &queue, &FxFrame { viewport: [W, H], scale: 1.0, layers: &layers, backdrop: Some(&base), sources: &[] });
         for i in (0..layers.len()).step_by(4) {
             fx.blur_backdrop(&device, &queue, &mut encoder, &base, i);
         }

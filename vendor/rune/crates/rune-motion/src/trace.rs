@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 use std::io::{self, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::props::{NodeId, PropId, prop};
 use crate::scene::Presented;
@@ -29,47 +29,28 @@ struct Channel {
 impl TraceChannels {
     /// `kind` is motion-lint's `position`, `level`, or `phase`. Non-finite samples are ignored.
     pub fn sample(&mut self, name: &str, kind: &str, value: f32) {
-        if !value.is_finite() {
-            return;
-        }
+        if !value.is_finite() { return; }
         assert!(matches!(kind, "position" | "level" | "phase"), "unknown trace channel kind");
-        let i = if let Some(&i) = self.ids.get(name) {
-            i
-        } else {
+        let i = if let Some(&i) = self.ids.get(name) { i } else {
             let i = self.channels.len();
             self.ids.insert(name.to_owned(), i);
-            self.channels.push(Channel {
-                name: name.to_owned(),
-                kind: kind.to_owned(),
-                value: None,
-                previous: None,
-                described: false,
-                owner: None,
-            });
+            self.channels.push(Channel { name: name.to_owned(), kind: kind.to_owned(), value: None, previous: None, described: false, owner: None });
             i
         };
         let channel = &mut self.channels[i];
-        if channel.kind != kind {
-            channel.kind = kind.to_owned();
-            channel.described = false;
-        }
+        if channel.kind != kind { channel.kind = kind.to_owned(); channel.described = false; }
         channel.value = Some((f64::from(value) * 1e4).round() / 1e4);
     }
 
     pub fn remove(&mut self, name: &str) {
-        if let Some(&i) = self.ids.get(name) {
-            self.channels[i].value = None;
-        }
+        if let Some(&i) = self.ids.get(name) { self.channels[i].value = None; }
     }
 
     /// Associates an effect channel with its element for visibility gating.
     pub fn owner(&mut self, name: &str, owner: u32, unit: &'static str) {
         if let Some(&i) = self.ids.get(name) {
             let channel = &mut self.channels[i];
-            if channel.owner != Some((owner, unit)) {
-                channel.owner = Some((owner, unit));
-                channel.described = false;
-            }
+            if channel.owner != Some((owner, unit)) { channel.owner = Some((owner, unit)); channel.described = false; }
         }
     }
 
@@ -82,40 +63,24 @@ impl TraceChannels {
             let id = i + 1;
             if let Some(value) = channel.value {
                 if !channel.described {
-                    if !metas.is_empty() {
-                        metas.push(',');
-                    }
-                    write!(
-                        metas,
-                        r#"{{"id":{id},"name":{},"kind":{}"#,
-                        json_str(&channel.name),
-                        json_str(&channel.kind)
-                    )
-                    .ok();
-                    if let Some((owner, unit)) = channel.owner {
-                        write!(metas, r#", "owner":{owner},"unit":{}"#, json_str(unit)).ok();
-                    }
+                    if !metas.is_empty() { metas.push(','); }
+                    write!(metas, r#"{{"id":{id},"name":{},"kind":{}"#, json_str(&channel.name), json_str(&channel.kind)).ok();
+                    if let Some((owner, unit)) = channel.owner { write!(metas, r#", "owner":{owner},"unit":{}"#, json_str(unit)).ok(); }
                     metas.push('}');
                     channel.described = true;
                 }
                 if channel.previous != Some(value) {
-                    if !values.is_empty() {
-                        values.push(',');
-                    }
+                    if !values.is_empty() { values.push(','); }
                     write!(values, "[{id},{value}]").ok();
                 }
             } else if channel.previous.is_some() {
-                if !gone.is_empty() {
-                    gone.push(',');
-                }
+                if !gone.is_empty() { gone.push(','); }
                 write!(gone, "{id}").ok();
             }
             channel.previous = channel.value;
         }
         for (key, values) in [("cm", metas), ("c", values), ("cg", gone)] {
-            if !values.is_empty() {
-                write!(line, r#",{key:?}:[{values}]"#).ok();
-            }
+            if !values.is_empty() { write!(line, r#",{key:?}:[{values}]"#).ok(); }
         }
     }
 }
@@ -132,6 +97,8 @@ pub mod flags {
     pub const LOOPING: u32 = 32;
     /// Draws nothing and holds nothing: a hit or hover zone, a spacer.
     pub const BLANK: u32 = 64;
+    /// Airborne launch or unclipped matched flight.
+    pub const FLYING: u32 = 128;
 }
 
 /// motion-lint intent classes (motion-lint's `Intent`): in flags at `<< 8` (own) and `<< 16`
@@ -174,25 +141,34 @@ pub struct TraceHeader {
     pub scale: f32,
 }
 
+/// Locks `m`, taking back the data a panicking writer left behind instead of panicking on it.
+/// A private two-liner rather than a Rune dependency, which `rune-motion` must not take.
+fn unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// A `Write` that keeps everything in shared memory, for tests (`trace.contents()`).
 #[derive(Clone, Default)]
 pub struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
 
 impl SharedBuffer {
     pub fn contents(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+        String::from_utf8_lossy(&unpoisoned(&self.0)).into_owned()
     }
 }
 
 impl Write for SharedBuffer {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        unpoisoned(&self.0).extend_from_slice(buf);
         Ok(buf.len())
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
+
+/// A traced element's name and namespace, both optional and static.
+type Described = (Option<&'static str>, Option<(&'static str, &'static str)>);
 
 /// Writes one JSONL line per frame. Only elements whose presented state changed are written;
 /// unmounted ones go in `g`.
@@ -206,7 +182,7 @@ pub struct MotionTrace {
     time_scale: f32,
     line: String,
     names: FxMap<u64, &'static str>,
-    described: FxMap<u64, (Option<&'static str>, Option<(&'static str, &'static str)>)>,
+    described: FxMap<u64, Described>,
     namespaces: FxMap<u64, (&'static str, &'static str)>,
     class: String,
     host: String,
@@ -278,34 +254,24 @@ impl MotionTrace {
 
     /// Overrides this node's class and host; None restores the writer's defaults.
     pub fn namespace(&mut self, node: NodeId, namespace: Option<(&'static str, &'static str)>) -> bool {
-        if let Some(namespace) = namespace {
-            self.namespaces.insert(node.0, namespace) != Some(namespace)
-        } else {
-            self.namespaces.remove(&node.0).is_some()
-        }
+        if let Some(namespace) = namespace { self.namespaces.insert(node.0, namespace) != Some(namespace) }
+        else { self.namespaces.remove(&node.0).is_some() }
     }
 
     /// Stable display name, independent of reconciliation identity. None restores the NodeId.
     pub fn name(&mut self, node: NodeId, name: Option<&'static str>) -> bool {
-        if let Some(name) = name {
-            self.names.insert(node.0, name) != Some(name)
-        } else {
-            self.names.remove(&node.0).is_some()
-        }
+        if let Some(name) = name { self.names.insert(node.0, name) != Some(name) }
+        else { self.names.remove(&node.0).is_some() }
     }
 
     pub fn channel(&mut self, name: &str, kind: &str, value: f32) {
         self.channels.sample(name, kind, value);
     }
 
-    pub fn remove_channel(&mut self, name: &str) {
-        self.channels.remove(name);
-    }
+    pub fn remove_channel(&mut self, name: &str) { self.channels.remove(name); }
 
     /// Recorded once, on the next frame. `format_args!` avoids eager string allocation.
-    pub fn event(&mut self, event: impl std::fmt::Display) {
-        self.events.push(event.to_string());
-    }
+    pub fn event(&mut self, event: impl std::fmt::Display) { self.events.push(event.to_string()); }
 
     fn id(&mut self, node: NodeId) -> u32 {
         if let Some(&id) = self.ids.get(&node.0) {
@@ -347,9 +313,7 @@ impl MotionTrace {
                 line.push_str(&json_str(&s));
             }
             for (k, event) in self.events.drain(..).enumerate() {
-                if k > 0 || !events.is_empty() {
-                    line.push(',');
-                }
+                if k > 0 || !events.is_empty() { line.push(','); }
                 line.push_str(&json_str(&event));
             }
             line.push(']');
@@ -366,14 +330,7 @@ impl MotionTrace {
                 }
                 let name = name.map_or_else(|| p.node.0.to_string(), str::to_owned);
                 let (class, host) = namespace.unwrap_or((&self.class, &self.host));
-                write!(
-                    metas,
-                    r#"{{"id":{id},"cls":{},"nm":{},"host":{}"#,
-                    json_str(class),
-                    json_str(&name),
-                    json_str(host)
-                )
-                .ok();
+                write!(metas, r#"{{"id":{id},"cls":{},"nm":{},"host":{}"#, json_str(class), json_str(&name), json_str(host)).ok();
                 if let Some(parent) = p.parent {
                     let pv = self.id(parent);
                     write!(metas, r#","pv":{pv}"#).ok();
@@ -407,8 +364,7 @@ impl MotionTrace {
                 r3(p.opacity as f64),
                 r2(p.radius.0[0]),
                 p.flags
-            )
-            .ok();
+            ).ok();
             if !s[7].is_nan() {
                 write!(elems, ",{},{},{},{}", r2(s[7]), r2(s[8]), r2(s[9]), r2(s[10])).ok();
             }
@@ -430,8 +386,7 @@ impl MotionTrace {
                     r2(rect.w),
                     r2(rect.h),
                     (secs * 1000.0).round()
-                )
-                .ok();
+                ).ok();
             }
             line.push(']');
         }

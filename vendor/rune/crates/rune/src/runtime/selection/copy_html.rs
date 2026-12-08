@@ -20,13 +20,9 @@ impl RuntimeCore {
     /// aren't built). Each selected text sits in its block; its spans are `<strong>`, `<em>` and
     /// `<code>`, its links `<a href>` and its strikes `<s>`.
     pub(crate) fn copy_html(&self) -> Option<String> {
-        if self.selection_spans_unmounted() {
-            return None;
-        }
+        if self.selection_spans_unmounted() { return None; }
         let ranges = self.selection_ranges();
-        if ranges.is_empty() {
-            return None;
-        }
+        if ranges.is_empty() { return None; }
         let mut out = String::new();
         let mut prev: Option<(Block, usize)> = None;
         // The lists open around the last item, outermost first: (list, item, ordered).
@@ -55,29 +51,18 @@ impl RuntimeCore {
                 block = Block::Paragraph(i);
             }
             let inline = inline_html(spec, a, b);
-            if inline.trim().is_empty() {
-                continue;
-            }
+            if inline.trim().is_empty() { continue; }
             match prev {
                 Some((p, last)) if p == block => {
-                    if self.beside(last, i) && !out.ends_with(' ') && !inline.starts_with(' ') {
-                        out.push(' ');
-                    } else if !self.beside(last, i) {
-                        out.push_str("<br>");
-                    }
+                    if self.beside(last, i) && !out.ends_with(' ') && !inline.starts_with(' ') { out.push(' '); } else if !self.beside(last, i) { out.push_str("<br>"); }
                 }
                 _ => {
-                    if let Some((p, _)) = prev.filter(|(p, _)| !matches!(p, Block::Item { .. })) {
-                        close(&mut out, p, Some(block));
-                    }
+                    if let Some((p, _)) = prev.filter(|(p, _)| !matches!(p, Block::Item { .. })) { close(&mut out, p, Some(block)); }
                     match block {
                         // A list nested in an item opens inside it; a later item of an outer
                         // list closes the lists inside first.
                         Block::Item { list, item, ordered } => {
-                            let keep = lists
-                                .iter()
-                                .rposition(|&(l, it, _)| l == list || self.within(list, it))
-                                .map_or(0, |k| k + 1);
+                            let keep = lists.iter().rposition(|&(l, it, _)| l == list || self.within(list, it)).map_or(0, |k| k + 1);
                             close_lists(&mut out, &mut lists, keep);
                             match lists.last_mut() {
                                 Some(top) if top.0 == list => {
@@ -101,9 +86,7 @@ impl RuntimeCore {
             prev = Some((block, i));
         }
         let (p, _) = prev?;
-        if !matches!(p, Block::Item { .. }) {
-            close(&mut out, p, None);
-        }
+        if !matches!(p, Block::Item { .. }) { close(&mut out, p, None); }
         close_lists(&mut out, &mut lists, 0);
         Some(out)
     }
@@ -114,32 +97,24 @@ impl RuntimeCore {
     }
 
     fn block_of(&self, i: usize) -> Block {
-        let mono = self.tree.nodes[i]
-            .text
-            .as_ref()
-            .is_some_and(|t| matches!(t.style.family, crate::tok::Family::Mono | crate::tok::Family::SystemMono));
+        let mono = self.tree.nodes[i].text.as_ref().is_some_and(|t| matches!(t.style.family, crate::tok::Family::Mono | crate::tok::Family::SystemMono));
         let up = || std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent);
         let role = |j: usize| self.tree.nodes[j].role;
         for j in up() {
             match role(j) {
                 "heading" => return Block::Heading(j, self.tree.nodes[j].a11y.level.unwrap_or(2).clamp(1, 6) as u8),
                 "listitem" => {
-                    let list = std::iter::successors(self.tree.nodes[j].parent, |&p| self.tree.nodes[p].parent)
-                        .find(|&p| role(p) == "list")
-                        .unwrap_or(j);
+                    let list = std::iter::successors(self.tree.nodes[j].parent, |&p| self.tree.nodes[p].parent).find(|&p| role(p) == "list").unwrap_or(j);
                     // Ordered when the list sets `list_start`, or its first item's marker is a number.
                     let ordered = self.tree.nodes[list].a11y.more.as_deref().is_some_and(|m| m.list_start.is_some())
-                        || self.tree.nodes.get(j + 1).and_then(|n| n.text.as_ref()).is_some_and(|t| {
-                            let c = t.content_str();
-                            c.trim_end_matches('.').chars().all(|ch| ch.is_ascii_digit()) && !c.is_empty()
-                        });
+                        || self.tree.nodes.get(j + 1).and_then(|n| n.text.as_ref()).is_some_and(|t| { let c = t.content_str(); c.trim_end_matches('.').chars().all(|ch| ch.is_ascii_digit()) && !c.is_empty() });
                     return Block::Item { list, item: j, ordered };
                 }
-                "cell" | "columnheader" | "rowheader" => {
+                "cell" | "gridcell" | "columnheader" | "rowheader" => {
                     let ancestors = || std::iter::successors(self.tree.nodes[j].parent, |&p| self.tree.nodes[p].parent);
                     let row = ancestors().find(|&p| role(p) == "row").unwrap_or(j);
-                    let table = ancestors().find(|&p| role(p) == "table").unwrap_or(row);
-                    return Block::Cell { table, row, cell: j, head: role(j) != "cell" };
+                    let table = ancestors().find(|&p| matches!(role(p), "table" | "grid")).unwrap_or(row);
+                    return Block::Cell { table, row, cell: j, head: !matches!(role(j), "cell" | "gridcell") };
                 }
                 _ => {}
             }
@@ -151,9 +126,7 @@ impl RuntimeCore {
 /// Opens `block`'s elements after `prev`'s closed: a list or table already open stays open.
 fn open(out: &mut String, prev: Option<Block>, block: Block) {
     match block {
-        Block::Heading(_, level) => {
-            write!(out, "<h{level}>").ok();
-        }
+        Block::Heading(_, level) => { write!(out, "<h{level}>").ok(); }
         // Lists open and close in `copy_html`, which nests them.
         Block::Item { .. } => {}
         Block::Cell { table, row, head, .. } => {
@@ -161,12 +134,8 @@ fn open(out: &mut String, prev: Option<Block>, block: Block) {
                 Some(Block::Cell { table: t, row: r, .. }) => (t == table, t == table && r == row),
                 _ => (false, false),
             };
-            if !same_table {
-                out.push_str("<table>");
-            }
-            if !same_row {
-                out.push_str("<tr>");
-            }
+            if !same_table { out.push_str("<table>"); }
+            if !same_row { out.push_str("<tr>"); }
             out.push_str(if head { "<th>" } else { "<td>" });
         }
         Block::Code(_) => out.push_str("<pre><code>"),
@@ -177,9 +146,7 @@ fn open(out: &mut String, prev: Option<Block>, block: Block) {
 /// Closes `block`'s elements before `next`'s open: a list or table `next` continues stays open.
 fn close(out: &mut String, block: Block, next: Option<Block>) {
     match block {
-        Block::Heading(_, level) => {
-            write!(out, "</h{level}>").ok();
-        }
+        Block::Heading(_, level) => { write!(out, "</h{level}>").ok(); }
         Block::Item { .. } => {}
         Block::Cell { table, row, head, .. } => {
             out.push_str(if head { "</th>" } else { "</td>" });
@@ -187,12 +154,8 @@ fn close(out: &mut String, block: Block, next: Option<Block>) {
                 Some(Block::Cell { table: t, row: r, .. }) => (t == table, t == table && r == row),
                 _ => (false, false),
             };
-            if !same_row {
-                out.push_str("</tr>");
-            }
-            if !same_table {
-                out.push_str("</table>");
-            }
+            if !same_row { out.push_str("</tr>"); }
+            if !same_table { out.push_str("</table>"); }
         }
         Block::Code(_) => out.push_str("</code></pre>"),
         Block::Paragraph(_) => out.push_str("</p>"),
@@ -210,17 +173,13 @@ const MARK_STRIKE: u8 = 1 << 3;
 
 fn add_marks(counts: &mut [usize; 4], bits: u8) {
     for (i, count) in counts.iter_mut().enumerate() {
-        if bits & (1 << i) != 0 {
-            *count += 1;
-        }
+        if bits & (1 << i) != 0 { *count += 1; }
     }
 }
 
 fn sub_marks(counts: &mut [usize; 4], bits: u8) {
     for (i, count) in counts.iter_mut().enumerate() {
-        if bits & (1 << i) != 0 {
-            *count -= 1;
-        }
+        if bits & (1 << i) != 0 { *count -= 1; }
     }
 }
 
@@ -231,9 +190,7 @@ fn inline_html(spec: &crate::el::TextSpec, a: usize, b: usize) -> String {
     let content = spec.content_str();
     let len = content.len();
     let (a, b) = (a.min(len), b.min(len));
-    if spec.redacted || a >= b {
-        return String::new();
-    }
+    if spec.redacted || a >= b { return String::new(); }
     let links = &spec.cold.links;
     let strikes = &spec.cold.strikes;
     // A heading's own weight and an italic base style aren't inline markup.
@@ -246,31 +203,19 @@ fn inline_html(spec: &crate::el::TextSpec, a: usize, b: usize) -> String {
         #[cfg(test)]
         note_span_visit();
         let mut bits = 0u8;
-        if emit_bold && sp.weight.is_some_and(|w| w >= 600.0) {
-            bits |= MARK_BOLD;
-        }
-        if emit_italic && sp.italic {
-            bits |= MARK_ITALIC;
-        }
-        if sp.mono {
-            bits |= MARK_CODE;
-        }
-        if bits == 0 {
-            continue;
-        }
+        if emit_bold && sp.weight.is_some_and(|w| w >= 600.0) { bits |= MARK_BOLD; }
+        if emit_italic && sp.italic { bits |= MARK_ITALIC; }
+        if sp.mono { bits |= MARK_CODE; }
+        if bits == 0 { continue; }
         let (start, end) = (sp.start as usize, sp.end as usize);
-        if start >= end || end <= a || start >= b {
-            continue;
-        }
+        if start >= end || end <= a || start >= b { continue; }
         marks.push((start, end, bits));
         cuts.push(start);
         cuts.push(end);
     }
-    for &(start, end, _) in strikes {
+    for &(start, end, _) in strikes.iter().chain(&spec.cold.double_strikes) {
         let (start, end) = (start as usize, end as usize);
-        if start >= end || end <= a || start >= b {
-            continue;
-        }
+        if start >= end || end <= a || start >= b { continue; }
         marks.push((start, end, MARK_STRIKE));
         cuts.push(start);
         cuts.push(end);
@@ -278,9 +223,7 @@ fn inline_html(spec: &crate::el::TextSpec, a: usize, b: usize) -> String {
     let mut link_ranges: Vec<(usize, usize, usize)> = Vec::new();
     for (idx, l) in links.iter().enumerate() {
         let (start, end) = (l.start as usize, l.end as usize);
-        if start >= end || end <= a || start >= b {
-            continue;
-        }
+        if start >= end || end <= a || start >= b { continue; }
         link_ranges.push((start, end, idx));
         cuts.push(start);
         cuts.push(end);
@@ -301,7 +244,7 @@ fn inline_html(spec: &crate::el::TextSpec, a: usize, b: usize) -> String {
     let mut link_idx = 0usize;
 
     let mut out = String::new();
-    let mut href: Option<&str> = None;
+    let mut href: Option<String> = None;
     for w in cuts.windows(2) {
         let (s, e) = (w[0], w[1]);
         while mark_idx < marks.len() && marks[mark_idx].0 <= s {
@@ -341,44 +284,26 @@ fn inline_html(spec: &crate::el::TextSpec, a: usize, b: usize) -> String {
             }
         }
         let Some(text) = spec.copy_slice(s as u32, e as u32) else { continue };
-        if text.is_empty() {
-            continue;
-        }
+        if text.is_empty() { continue; }
         let bold = mark_counts[0] > 0;
         let italic = mark_counts[1] > 0;
         let code = mark_counts[2] > 0;
         let struck = mark_counts[3] > 0;
-        let link = active_link_ids
-            .first()
-            .map(|&idx| links[idx].id.as_str())
-            .filter(|id| id.contains("://") || id.starts_with("mailto:"));
+        // The first-listed link here, where its `Link::href` (or a web or mail id) goes.
+        let link = active_link_ids.first().and_then(|&idx| spec.resolved_link_href(&links[idx], crate::el::LinkIds::Absolute));
         if href != link {
-            if href.is_some() {
-                out.push_str("</a>");
-            }
-            if let Some(h) = link {
-                write!(out, "<a href=\"{}\">", escape(h)).ok();
-            }
+            if href.is_some() { out.push_str("</a>"); }
+            if let Some(h) = &link { write!(out, "<a href=\"{}\">", escape(h)).ok(); }
             href = link;
         }
         let mut piece = escape(&text).replace('\n', "<br>");
-        if code {
-            piece = format!("<code>{piece}</code>");
-        }
-        if struck {
-            piece = format!("<s>{piece}</s>");
-        }
-        if italic {
-            piece = format!("<em>{piece}</em>");
-        }
-        if bold {
-            piece = format!("<strong>{piece}</strong>");
-        }
+        if code { piece = format!("<code>{piece}</code>"); }
+        if struck { piece = format!("<s>{piece}</s>"); }
+        if italic { piece = format!("<em>{piece}</em>"); }
+        if bold { piece = format!("<strong>{piece}</strong>"); }
         out.push_str(&piece);
     }
-    if href.is_some() {
-        out.push_str("</a>");
-    }
+    if href.is_some() { out.push_str("</a>"); }
     out
 }
 

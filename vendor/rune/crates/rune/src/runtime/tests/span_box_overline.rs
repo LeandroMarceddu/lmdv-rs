@@ -40,12 +40,22 @@ fn span_box_grows_layout_emits_per_corner_radii_and_keeps_copy_bytes() {
         let k0 = BODY.find("from:").unwrap();
         let k1 = k0 + "from:".len();
         let v1 = k1 + "ada".len();
-        let mut t =
-            text(BODY).key("chips").font(TextStyle::new(14.0, 400.0).lh(20.0)).color(Color::WHITE).selectable(true);
+        let mut t = text(BODY)
+            .key("chips")
+            .font(TextStyle::new(14.0, 400.0).lh(20.0))
+            .color(Color::WHITE)
+            .selectable(true);
         if s.boxed {
-            t = t.span_box(k0..k1, SpanBox::new().bg(KEY_BG).pad_x(6.0, 4.0).corners([5.0, 0.0, 0.0, 5.0])).span_boxes(
-                [(k1..v1, SpanBox::new().bg(VAL_BG).pad_x(4.0, 6.0).corners([0.0, 5.0, 5.0, 0.0]).border(RING_C, 1.0))],
-            );
+            t = t
+                .span_box(k0..k1, SpanBox::new().bg(KEY_BG).pad_x(6.0, 4.0).corners([5.0, 0.0, 0.0, 5.0]))
+                .span_boxes([(
+                    k1..v1,
+                    SpanBox::new()
+                        .bg(VAL_BG)
+                        .pad_x(4.0, 6.0)
+                        .corners([0.0, 5.0, 5.0, 0.0])
+                        .border(RING_C, 1.0),
+                )]);
         }
         crate::el::row().key("root").padding(12.0).child(t)
     }
@@ -130,12 +140,12 @@ fn span_box_validation_text_case_isolates_paragraphs_and_field_ignore() {
     // Invalid ranges (empty, out-of-bounds, non-char-boundary, overlapping, no-op style) are skipped.
     let utf8 = "é from:ada";
     let e = text(utf8).span_boxes([
-        (0..1, SpanBox::new().bg(KEY_BG)),                   // non-char boundary inside 'é'
-        (3..3, SpanBox::new().bg(KEY_BG)),                   // empty
-        (3..100, SpanBox::new().bg(KEY_BG)),                 // out of bounds
-        (3..8, SpanBox::new()),                              // no fill, no border, no pad -> no-op
-        (3..8, SpanBox::new().bg(KEY_BG).pad(4.0)),          // valid
-        (6..10, SpanBox::new().bg(VAL_BG).pad(4.0)),         // overlaps 3..8 -> skipped
+        (0..1, SpanBox::new().bg(KEY_BG)),                  // non-char boundary inside 'é'
+        (3..3, SpanBox::new().bg(KEY_BG)),                  // empty
+        (3..100, SpanBox::new().bg(KEY_BG)),                // out of bounds
+        (3..8, SpanBox::new()),                             // no fill, no border, no pad -> no-op
+        (3..8, SpanBox::new().bg(KEY_BG).pad(4.0)),         // valid
+        (6..10, SpanBox::new().bg(VAL_BG).pad(4.0)),        // overlaps 3..8 -> skipped
         (8..utf8.len(), SpanBox::new().bg(VAL_BG).pad(4.0)), // adjacent -> valid
     ]);
     let boxes = &e.text.as_ref().unwrap().cold.span_boxes;
@@ -180,16 +190,8 @@ fn span_box_validation_text_case_isolates_paragraphs_and_field_ignore() {
     };
     let mut rt = Runtime::new((), view, (320.0, 220.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    let key_rects = rt
-        .instances
-        .iter()
-        .filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, KEY_BG))
-        .count();
-    let val_rects = rt
-        .instances
-        .iter()
-        .filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, VAL_BG))
-        .count();
+    let key_rects = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, KEY_BG)).count();
+    let val_rects = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, VAL_BG)).count();
     assert_eq!(key_rects, 3, "cased + bidi + trunc all emit KEY_BG rects");
     assert_eq!(val_rects, 1, "by_line emits VAL_BG rect");
 }
@@ -213,21 +215,9 @@ fn overline_paints_above_strike_and_underline_wraps_and_renders_pixels() {
     let mut rt = Runtime::new((), view, (240.0, 140.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
-    let overs: Vec<_> = rt
-        .instances
-        .iter()
-        .filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, OVER_C))
-        .collect();
-    let strikes: Vec<_> = rt
-        .instances
-        .iter()
-        .filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, STRIKE_C))
-        .collect();
-    let unders: Vec<_> = rt
-        .instances
-        .iter()
-        .filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, UNDER_C))
-        .collect();
+    let overs: Vec<_> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, OVER_C)).collect();
+    let strikes: Vec<_> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, STRIKE_C)).collect();
+    let unders: Vec<_> = rt.instances.iter().filter(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, UNDER_C)).collect();
 
     assert!(overs.len() >= 3, "OVER + >=2 wrapped overline segments, got {}", overs.len());
     assert_eq!(strikes.len(), 1);
@@ -279,17 +269,8 @@ fn text_input_overlines_persist_across_rebuilds_and_shift_across_ime_preedit() {
     rt.frame(0.0);
 
     let overlines_of = |rt: &Runtime<App>| {
-        rt.tree
-            .nodes
-            .iter()
-            .find(|n| n.key.as_deref() == Some("field"))
-            .unwrap()
-            .text
-            .as_ref()
-            .unwrap()
-            .cold
-            .overlines
-            .clone()
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap()
+            .text.as_ref().unwrap().cold.overlines.clone()
     };
     assert_eq!(overlines_of(&rt), vec![(2, 8, Some(OVER_C)), (8, 11, None)]);
     assert!(rt.instances.iter().any(|q| q.params[1] == crate::render::KIND_RECT && approx_color(&q.fill, OVER_C)));

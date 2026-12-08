@@ -18,7 +18,10 @@ fn default_uppercases_reversible_single_characters() {
             .child(Keybind::new(&["Space", "Esc"]).build(&k))
             .child(Keybind::new(&["é", "α", "ı", "ß"]).build(&k))
     }
-    assert_eq!(texts_of(view), vec!["G", "Shift", "G", "Ctrl", "K", "Space", "Esc", "É", "Α", "ı", "ß"],);
+    assert_eq!(
+        texts_of(view),
+        vec!["G", "Shift", "G", "Ctrl", "K", "Space", "Esc", "É", "Α", "ı", "ß"],
+    );
 }
 
 #[test]
@@ -34,7 +37,10 @@ fn keep_case_preserves_authored_single_character_case() {
             .child(Keybind::new(&["é", "α", "ı", "ß"]).keep_case().build(&k))
             .child(Keybind::new(&["ج", "א"]).keep_case().build(&k))
     }
-    assert_eq!(texts_of(view), vec!["g", "G", "g", "g", "Shift", "G", "Shift", "g", "é", "α", "ı", "ß", "ج", "א"],);
+    assert_eq!(
+        texts_of(view),
+        vec!["g", "G", "g", "g", "Shift", "G", "Shift", "g", "é", "α", "ı", "ß", "ج", "א"],
+    );
 }
 
 #[test]
@@ -105,9 +111,12 @@ fn keep_case_preserves_accessibility_group_and_hides_keycaps() {
             .unwrap_or_else(|| panic!("no a11y node {key}: {tree}"))
     };
 
-    for (key, expected_name) in
-        [("default-lower", "g"), ("keep-lower", "g"), ("keep-shift-upper", "Shift G"), ("keep-shift-lower", "Shift g")]
-    {
+    for (key, expected_name) in [
+        ("default-lower", "g"),
+        ("keep-lower", "g"),
+        ("keep-shift-upper", "Shift G"),
+        ("keep-shift-lower", "Shift g"),
+    ] {
         let n = find(key);
         assert_eq!(n["role"], "group", "{key}: {n}");
         assert_eq!(n["name"], expected_name, "{key}: {n}");
@@ -138,8 +147,11 @@ fn keybind_metrics_apply_border_and_label_style_with_unchanged_defaults() {
         });
 
         let mut transparent_rim = base.clone();
-        transparent_rim.metrics.keybind =
-            Some(KeybindMetrics { border_width: 2.0, border_color: Color::TRANSPARENT, ..KeybindMetrics::kit(&base) });
+        transparent_rim.metrics.keybind = Some(KeybindMetrics {
+            border_width: 2.0,
+            border_color: Color::TRANSPARENT,
+            ..KeybindMetrics::kit(&base)
+        });
 
         let mut custom_ty = base.clone();
         custom_ty.ty.small_medium = TextStyle::new(13.0, 700.0).lh(16.0);
@@ -158,7 +170,9 @@ fn keybind_metrics_apply_border_and_label_style_with_unchanged_defaults() {
     rt.frame(0.0);
     let els = rt.elements();
     let find = |suffix: &str| {
-        els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no element ending with {suffix}"))
+        els.iter()
+            .find(|e| e.path.ends_with(suffix))
+            .unwrap_or_else(|| panic!("no element ending with {suffix}"))
     };
     let text_in = |parent_suffix: &str| {
         let parent_path = &find(parent_suffix).path;

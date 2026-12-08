@@ -27,10 +27,7 @@ pub(crate) fn now_ns() -> u64 {
     #[cfg(target_vendor = "apple")]
     {
         #[repr(C)]
-        struct Timebase {
-            numer: u32,
-            denom: u32,
-        }
+        struct Timebase { numer: u32, denom: u32 }
         unsafe extern "C" {
             fn mach_timebase_info(info: *mut Timebase) -> i32;
             fn mach_absolute_time() -> u64;

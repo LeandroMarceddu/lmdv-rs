@@ -19,7 +19,11 @@ pub(crate) fn parse_primary_pointer(event: &serde_json::Value) -> PrimaryPointer
 
 pub(crate) fn parse_visual_viewport(value: &serde_json::Value) -> Option<[f32; 3]> {
     let v = value.as_array()?;
-    let (top, bottom, layout_h) = (v.first()?.as_f64()? as f32, v.get(1)?.as_f64()? as f32, v.get(2)?.as_f64()? as f32);
+    let (top, bottom, layout_h) = (
+        v.first()?.as_f64()? as f32,
+        v.get(1)?.as_f64()? as f32,
+        v.get(2)?.as_f64()? as f32,
+    );
     (layout_h > 0.0 && bottom > top).then_some([top, bottom, layout_h])
 }
 
@@ -47,7 +51,10 @@ pub(crate) fn parse_contrast(value: &serde_json::Value) -> Option<crate::SystemC
 }
 
 pub(crate) fn parse_languages(value: &serde_json::Value) -> Vec<String> {
-    value.as_array().map(|list| list.iter().filter_map(|v| v.as_str()).map(str::to_owned).collect()).unwrap_or_default()
+    value
+        .as_array()
+        .map(|list| list.iter().filter_map(|v| v.as_str()).map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 pub(crate) fn apply_motion(rt: &mut RuntimeCore, event: &serde_json::Value) -> bool {
@@ -56,6 +63,15 @@ pub(crate) fn apply_motion(rt: &mut RuntimeCore, event: &serde_json::Value) -> b
 
 pub(crate) fn apply_transparency(rt: &mut RuntimeCore, event: &serde_json::Value) -> bool {
     rt.set_system_reduced_transparency(event["reduced"].as_bool().unwrap_or(false))
+}
+
+pub(crate) fn apply_fullscreen(rt: &mut RuntimeCore, event: &serde_json::Value) -> bool {
+    let active = event["active"].as_bool().unwrap_or(false);
+    if rt.is_full_screen() == active {
+        return false;
+    }
+    rt.set_full_screen(active);
+    true
 }
 
 pub(crate) fn apply_contrast(rt: &mut RuntimeCore, event: &serde_json::Value) -> bool {
@@ -67,7 +83,10 @@ pub(crate) fn apply_contrast(rt: &mut RuntimeCore, event: &serde_json::Value) ->
 }
 
 pub(crate) fn parse_text_scale(value: &serde_json::Value) -> f32 {
-    value.as_f64().and_then(crate::platform::text_scale::from_f64).unwrap_or(crate::platform::text_scale::DEFAULT)
+    value
+        .as_f64()
+        .and_then(crate::platform::text_scale::from_f64)
+        .unwrap_or(crate::platform::text_scale::DEFAULT)
 }
 
 pub(crate) fn apply_text_scale(rt: &mut RuntimeCore, event: &serde_json::Value) -> bool {
@@ -84,7 +103,11 @@ pub(crate) struct FocusChange {
     pub changed: bool,
 }
 
-pub(crate) fn apply_focus(rt: &mut RuntimeCore, app: &mut dyn AppDriver, event: &serde_json::Value) -> FocusChange {
+pub(crate) fn apply_focus(
+    rt: &mut RuntimeCore,
+    app: &mut dyn AppDriver,
+    event: &serde_json::Value,
+) -> FocusChange {
     let focused = event["focused"].as_bool().unwrap_or(false);
     let changed = rt.window_focus(app, focused);
     FocusChange { focused, changed }
@@ -124,7 +147,7 @@ pub(crate) fn apply_visibility(
     if !visible {
         return VisibilityAction::Hide;
     }
-    rt.settle_all();
+    rt.settle_reveal();
     if focused {
         rt.window_focus(app, true);
     }
@@ -162,7 +185,9 @@ pub(crate) fn apply_init(
 ) -> InitOutcome {
     let mut needs_frame = viewport_changed || pointer_changed;
     needs_frame |= apply_motion(rt, event);
-    needs_frame |= rt.set_system_reduced_transparency(event["reducedTransparency"].as_bool().unwrap_or(false));
+    needs_frame |= rt.set_system_reduced_transparency(
+        event["reducedTransparency"].as_bool().unwrap_or(false),
+    );
     needs_frame |= apply_contrast(rt, event);
     needs_frame |= rt.set_system_text_scale(parse_text_scale(&event["textScale"]));
     let focus = apply_focus(rt, app, event);
@@ -171,7 +196,10 @@ pub(crate) fn apply_init(
         VisibilityAction::Hide => (InitAction::CommitHidden, true),
         VisibilityAction::Show => (InitAction::CommitFrame, true),
         VisibilityAction::Redraw => (InitAction::CommitFrame, false),
-        VisibilityAction::NoOp => (if needs_frame { InitAction::CommitFrame } else { InitAction::NoOp }, false),
+        VisibilityAction::NoOp => (
+            if needs_frame { InitAction::CommitFrame } else { InitAction::NoOp },
+            false,
+        ),
     };
     InitOutcome { action, focus, clear_presented }
 }

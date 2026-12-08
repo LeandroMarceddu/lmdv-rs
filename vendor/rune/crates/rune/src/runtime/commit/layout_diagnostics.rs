@@ -21,7 +21,7 @@ fn mark_warned(key: String) -> bool {
     if let Some(inserted) = SCOPED_WARNED.with(|slot| slot.borrow_mut().as_mut().map(|set| set.insert(key.clone()))) {
         return inserted;
     }
-    WARNED.lock().unwrap().insert(key)
+    crate::sync::lock_unpoisoned(&WARNED).insert(key)
 }
 
 pub(in crate::runtime) fn collapsed_scrolls(taffy: &LayoutEngine, nodes: &[Node]) {
@@ -43,11 +43,8 @@ pub(in crate::runtime) fn collapsed_scrolls(taffy: &LayoutEngine, nodes: &[Node]
                 n.path,
             );
         }
-        if n.scroll.is_none() {
-            continue;
-        }
-        let direct =
-            || (i + 1..nodes.len()).take_while(|&j| nodes[j].parent >= Some(i)).filter(|&j| nodes[j].parent == Some(i));
+        if n.scroll.is_none() { continue; }
+        let direct = || (i + 1..nodes.len()).take_while(|&j| nodes[j].parent >= Some(i)).filter(|&j| nodes[j].parent == Some(i));
         if n.growth.is_some() {
             let site = n.scroll_source.map_or_else(|| n.path.clone(), |s| s.to_string());
             if mark_warned(format!("growth:{site}")) {
@@ -73,29 +70,18 @@ pub(in crate::runtime) fn collapsed_scrolls(taffy: &LayoutEngine, nodes: &[Node]
                 );
             }
         }
-        if !n.scroll_axes.y() || height(i) >= 0.5 {
-            continue;
-        }
+        if !n.scroll_axes.y() || height(i) >= 0.5 { continue; }
         let content = direct().map(bottom).fold(0.0_f32, f32::max);
-        if content < 0.5 {
-            continue;
-        }
+        if content < 0.5 { continue; }
         let mut up = Some(i);
         let mut collapsed = false;
         while let Some(j) = up {
-            if grown(j) && height(j) < 0.5 {
-                collapsed = true;
-                break;
-            }
+            if grown(j) && height(j) < 0.5 { collapsed = true; break; }
             up = nodes[j].parent;
         }
-        if !collapsed {
-            continue;
-        }
+        if !collapsed { continue; }
         let site = n.scroll_source.map_or_else(|| n.path.clone(), |s| s.to_string());
-        if !mark_warned(site.clone()) {
-            continue;
-        }
+        if !mark_warned(site.clone()) { continue; }
         eprintln!(
             "rune: scroll viewport {:?} (.scroll at {site}) is 0 pt tall inside a .grow() container \
              while its content is {content} pt. .grow() sets flex-basis 0, so it only fills space a \
@@ -125,12 +111,10 @@ pub(in crate::runtime) fn scope() -> WarningScope {
 
 #[cfg(test)]
 pub(in crate::runtime) fn warned_at(needle: &str) -> bool {
-    if let Some(found) =
-        SCOPED_WARNED.with(|slot| slot.borrow().as_ref().map(|set| set.iter().any(|site| site.contains(needle))))
-    {
+    if let Some(found) = SCOPED_WARNED.with(|slot| slot.borrow().as_ref().map(|set| set.iter().any(|site| site.contains(needle)))) {
         return found;
     }
-    WARNED.lock().unwrap().iter().any(|site| site.contains(needle))
+    crate::sync::lock_unpoisoned(&WARNED).iter().any(|site| site.contains(needle))
 }
 
 #[cfg(test)]
@@ -138,10 +122,7 @@ mod tests {
     use crate::{Env, GrowthSpec, Runtime, ScrollSpec, col, el};
 
     fn view(bounded: &bool, _: &mut crate::Cx<bool>) -> crate::El {
-        let list = col()
-            .key("list")
-            .scroll(ScrollSpec { stick_bottom: false })
-            .grow(1.0)
+        let list = col().key("list").scroll(ScrollSpec { stick_bottom: false }).grow(1.0)
             .child(col().key("rows").child(el().h(400.0)));
         let page = col().key("page").child(list);
         col().child(if *bounded { page.h_full() } else { page })
@@ -162,10 +143,7 @@ mod tests {
     #[test]
     fn warning_scope_isolates_tests_from_prior_process_warnings() {
         fn bad_growth_sibling(_: &(), _: &mut crate::Cx<()>) -> crate::El {
-            col()
-                .key("scroll")
-                .size(200.0, 200.0)
-                .scroll(ScrollSpec { stick_bottom: false })
+            col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: false })
                 .child(col().key("stack").w_full().growth(GrowthSpec::default()).child(el().h(40.0)))
                 .child(el().key("after").w_full().h(40.0))
         }
@@ -185,5 +163,21 @@ mod tests {
             let _warnings = super::scope();
             assert!(!super::warned_at("growth-sibling:"));
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn poisoned_warned_mutex_recovers_without_panicking() {
+        let err = std::thread::spawn(|| {
+            let mut guard = super::WARNED.lock().unwrap();
+            guard.remove("poison-recovery-probe");
+            panic!("poison WARNED");
+        })
+        .join();
+        assert!(err.is_err());
+        assert!(super::WARNED.is_poisoned());
+        assert!(super::mark_warned("poison-recovery-probe".to_owned()));
+        assert!(!super::mark_warned("poison-recovery-probe".to_owned()));
+        assert!(super::warned_at("poison-recovery-probe"));
     }
 }

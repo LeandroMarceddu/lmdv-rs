@@ -15,9 +15,7 @@ type ResolveFn<S> = Rc<dyn Fn(&mut S, Option<&str>, &mut Tx)>;
 fn path_slug(path: &[usize]) -> String {
     let mut out = String::new();
     for (i, idx) in path.iter().enumerate() {
-        if i > 0 {
-            out.push('-');
-        }
+        if i > 0 { out.push('-'); }
         out.push_str(&idx.to_string());
     }
     out
@@ -38,8 +36,12 @@ fn map_entries<S: 'static>(
             PopupEntry::Separator => MenuEntry::Separator,
             PopupEntry::Item(item) => {
                 let id = item.id().to_owned();
-                let mut row =
-                    MenuItem::new(item.title()).key(format!("{menu_key}-item-{id}")).disabled(!item.is_enabled());
+                let mut row = MenuItem::new(item.title())
+                    .key(format!("{menu_key}-item-{id}"))
+                    .disabled(!item.is_enabled());
+                if let Some(key) = item.access_key_char() {
+                    row = row.access_key(key);
+                }
                 if item.is_checked() {
                     row = row.checked(true);
                 }
@@ -64,9 +66,13 @@ fn map_entries<S: 'static>(
                 let toggle_path = path.clone();
                 let click_open = Rc::clone(open_path);
                 let click_path = path;
-                let row = MenuItem::new(title)
+                let mut row = MenuItem::new(title)
                     .key(sub_key)
-                    .disabled(!*enabled)
+                    .disabled(!*enabled);
+                if let Some(key) = menu.access_key_char() {
+                    row = row.access_key(key);
+                }
+                let row = row
                     .submenu(sub_entries, is_open)
                     .on_submenu(move |_: &mut S, open: bool| {
                         let mut cur = toggle_open.borrow_mut();
@@ -157,6 +163,7 @@ impl Menu {
                 MenuEntry::Item(i) => menu.item(*i),
                 MenuEntry::Separator => menu.separator(),
                 MenuEntry::Label(l) => menu.group_label(l),
+                MenuEntry::Custom(e) => menu.custom(e),
             };
         }
         menu

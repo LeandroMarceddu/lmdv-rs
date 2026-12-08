@@ -17,9 +17,7 @@ impl types::TreeState {
         loop {
             let n = &self.nodes[i];
             let [x0, y0, x1, y1] = n.target;
-            if n.key.is_some() && (x1 - x0) * (y1 - y0) >= area {
-                return Some(i);
-            }
+            if n.key.is_some() && (x1 - x0) * (y1 - y0) >= area { return Some(i); }
             i = n.parent?;
         }
     }
@@ -27,25 +25,17 @@ impl types::TreeState {
     /// The keyed subtrees with the most nodes the last commit rebuilt rather than reused from a
     /// `memo`, largest first; each the most specific keyed element holding nearly all of its
     /// count. Runs only for a slow interaction.
-    fn rebuilt_subtrees(
-        &self,
-        reused_spans: &[(usize, usize)],
-        mut label: impl FnMut(&str) -> Arc<str>,
-    ) -> Vec<(Arc<str>, usize)> {
+    fn rebuilt_subtrees(&self, reused_spans: &[(usize, usize)], mut label: impl FnMut(&str) -> Arc<str>) -> Vec<(Arc<str>, usize)> {
         let n = self.nodes.len();
         let mut reused = vec![false; n];
         for &(start, len) in reused_spans {
-            for r in reused.iter_mut().skip(start).take(len) {
-                *r = true;
-            }
+            for r in reused.iter_mut().skip(start).take(len) { *r = true; }
         }
         let mut count = vec![0usize; n];
         for i in (0..n).filter(|&i| !reused[i]) {
             let mut at = Some(i);
             while let Some(j) = at {
-                if self.nodes[j].key.is_some() {
-                    count[j] += 1;
-                }
+                if self.nodes[j].key.is_some() { count[j] += 1; }
                 at = self.nodes[j].parent;
             }
         }
@@ -54,16 +44,11 @@ impl types::TreeState {
         for i in (0..n).filter(|&i| count[i] > 0 && self.nodes[i].key.is_some()) {
             let mut at = self.nodes[i].parent;
             while let Some(j) = at {
-                if self.nodes[j].key.is_some() {
-                    inner[j] = inner[j].max(count[i]);
-                    break;
-                }
+                if self.nodes[j].key.is_some() { inner[j] = inner[j].max(count[i]); break; }
                 at = self.nodes[j].parent;
             }
         }
-        let mut top: Vec<usize> = (0..n)
-            .filter(|&i| count[i] > 0 && self.nodes[i].key.is_some() && (inner[i] as f64) < 0.9 * count[i] as f64)
-            .collect();
+        let mut top: Vec<usize> = (0..n).filter(|&i| count[i] > 0 && self.nodes[i].key.is_some() && (inner[i] as f64) < 0.9 * count[i] as f64).collect();
         top.sort_by_key(|&i| Reverse(count[i]));
         top.truncate(3);
         top.into_iter().map(|i| (label(&self.nodes[i].path), count[i])).collect()
@@ -74,12 +59,9 @@ impl RuntimeCore {
     /// What `action` was, when timing is on and a person caused it; `None` for everything else
     /// (layout reports, timers, clipboard and dialog answers).
     pub(super) fn interaction_note(&mut self, action: &Action) -> Option<Note> {
-        if !interaction::on() {
-            return None;
-        }
+        if !interaction::on() { return None; }
         let focused = self.kbd.focus.path();
-        let editing =
-            || focused.and_then(|p| self.tree.index_of_path(p)).is_some_and(|i| self.tree.nodes[i].input.is_some());
+        let editing = || focused.and_then(|p| self.tree.index_of_path(p)).is_some_and(|i| self.tree.nodes[i].input.is_some());
         let (name, rank, path): (&'static str, u8, Option<&str>) = match action {
             Action::Press(p, ..) => ("on_press", 3, Some(p)),
             Action::DoublePress(p, ..) => ("on_double_press", 3, Some(p)),
@@ -89,18 +71,16 @@ impl RuntimeCore {
             Action::AnyPress(p, ..) => ("on_any_press", 2, Some(p)),
             Action::Link(p, ..) => ("on_link", 3, Some(p)),
             Action::LinkSecondary(p, ..) => ("on_link_secondary", 3, Some(p)),
-            Action::Dismiss(p) => ("dismiss", 3, Some(p)),
+            Action::Dismiss(p) | Action::ScrimWheelDismiss(p) => ("dismiss", 3, Some(p)),
             Action::Key { .. } | Action::Physical(..) => (if editing() { "key_edit" } else { "key" }, 3, focused),
-            Action::Ime(_) | Action::FinishIme { .. } => ("key_edit", 3, focused),
+            Action::Ime(_) | Action::FinishIme { .. } | Action::KeyboardEdit { .. } | Action::KeyboardClosed(_) => ("key_edit", 3, focused),
             Action::Paste(..) => ("paste", 3, focused),
             Action::Files(_) => ("on_drop_files", 3, None),
             Action::DragStart(p) => ("on_drag_start", 2, Some(p)),
             Action::Drag(p, ..) | Action::DragRepeat(p, ..) => ("on_drag", 2, Some(p)),
             Action::DragEnd(p, _) => ("on_drag_end", 2, Some(p)),
             Action::EdgeDrag(p, _) => ("on_edge_drag", 2, Some(p)),
-            Action::Wheel { chain, .. } => {
-                ("on_wheel", 2, chain.as_deref().and_then(|c| c.first()).map(String::as_str))
-            }
+            Action::Wheel { chain, .. } => ("on_wheel", 2, chain.as_deref().and_then(|c| c.first()).map(String::as_str)),
             Action::WheelRepost(_) => ("on_wheel", 2, None),
             Action::Gesture(chain, _) => ("gesture", 2, chain.first().map(String::as_str)),
             Action::Hover(p) => ("on_hover", 1, Some(p)),
@@ -120,21 +100,15 @@ impl RuntimeCore {
         };
         let route = names.route(page, modal);
         let note = Note { route, control, action: name, rank };
-        if self.commit.watch.interaction.breached(&note) {
-            interaction::hurry();
-        }
+        if self.commit.watch.interaction.breached(&note) { interaction::hurry(); }
         Some(note)
     }
 
     /// A frame starts.
     pub(super) fn interaction_frame_begins(&mut self) {
-        if !interaction::on() {
-            return;
-        }
+        if !interaction::on() { return; }
         let queued = !self.frame.queue.is_empty();
-        if let Some(finished) = self.commit.watch.interaction.frame_begins(queued) {
-            self.interaction_finished(finished);
-        }
+        if let Some(finished) = self.commit.watch.interaction.frame_begins(queued) { self.interaction_finished(finished); }
     }
 
     /// An action that `interaction_note` named ran its handlers from `started`.
@@ -152,45 +126,27 @@ impl RuntimeCore {
 
     /// The frame is built, ready for its host to draw.
     pub(super) fn interaction_built(&mut self) {
-        if !interaction::on() {
-            return;
-        }
-        if let Some(frame) = self.commit.watch.interaction.built(self.stats.shaped, self.tree.nodes.len()) {
-            interaction::send_frame(frame);
-        }
+        if !interaction::on() { return; }
+        if let Some(frame) = self.commit.watch.interaction.built(self.stats.shaped, self.tree.nodes.len()) { interaction::send_frame(frame); }
     }
 
     /// The host submitted the frame's commands at `submitted`, to show at `presents_at` when a
     /// display link paces it.
-    pub(crate) fn interaction_presented(
-        &mut self,
-        submitted: crate::time::Instant,
-        presents_at: Option<crate::time::Instant>,
-    ) {
-        if !interaction::on() {
-            return;
-        }
-        if let Some(finished) = self.commit.watch.interaction.finish(submitted, presents_at) {
-            self.interaction_finished(finished);
-        }
+    pub(crate) fn interaction_presented(&mut self, submitted: crate::time::Instant, presents_at: Option<crate::time::Instant>) {
+        if !interaction::on() { return; }
+        if let Some(finished) = self.commit.watch.interaction.finish(submitted, presents_at) { self.interaction_finished(finished); }
     }
 
     /// The process is about to exit: sends what's counted and waits briefly for it to go.
     pub(crate) fn interaction_flush(&mut self) {
-        if !interaction::on() {
-            return;
-        }
-        if let Some(finished) = self.commit.watch.interaction.frame_begins(false) {
-            self.interaction_finished(finished);
-        }
+        if !interaction::on() { return; }
+        if let Some(finished) = self.commit.watch.interaction.frame_begins(false) { self.interaction_finished(finished); }
         self.commit.watch.interaction.roll(true);
         interaction::flush();
     }
 
     #[cfg(test)]
-    pub(crate) fn interaction_tracker(&mut self) -> &mut interaction::Tracker {
-        &mut self.commit.watch.interaction
-    }
+    pub(crate) fn interaction_tracker(&mut self) -> &mut interaction::Tracker { &mut self.commit.watch.interaction }
 
     fn interaction_finished(&mut self, f: Finished) {
         if f.slow {
@@ -199,25 +155,11 @@ impl RuntimeCore {
             let reused = interaction.reused.iter().map(|r| r.1).sum();
             let Finished { timed, built, phases, shaped, submitted, present, cause, .. } = f;
             interaction::send(Slow {
-                route: timed.note.route.text,
-                control: timed.note.control.text,
-                action: timed.note.action,
-                arrived: timed.arrived,
-                frame_start: timed.frame_start,
-                built,
-                submitted,
-                present,
-                handler_ms: timed.handler_ms,
-                phases,
-                why: timed.why,
-                commits: timed.commits,
-                shaped,
-                nodes: self.tree.nodes.len(),
-                reused,
-                rebuilt,
-                cpu_ms: f.cpu_ms,
-                cause: cause.unwrap_or(interaction::Cause::Queued),
-                stacks: f.stacks,
+                route: timed.note.route.text, control: timed.note.control.text, action: timed.note.action,
+                arrived: timed.arrived, frame_start: timed.frame_start, built, submitted, present,
+                handler_ms: timed.handler_ms, phases, why: timed.why, commits: timed.commits, shaped,
+                nodes: self.tree.nodes.len(), reused, rebuilt,
+                cpu_ms: f.cpu_ms, cause: cause.unwrap_or(interaction::Cause::Queued), stacks: f.stacks,
             });
         }
         self.commit.watch.interaction.reused.clear();

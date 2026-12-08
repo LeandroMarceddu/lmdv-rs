@@ -15,7 +15,13 @@ pub(crate) struct InlineBoxDemo {
 
 impl Default for InlineBoxDemo {
     fn default() -> Self {
-        Self { align: InlineAlign::TextCenter, narrow: false, rtl: false, opens: 0, edits: 0 }
+        Self {
+            align: InlineAlign::TextCenter,
+            narrow: false,
+            rtl: false,
+            opens: 0,
+            edits: 0,
+        }
     }
 }
 
@@ -140,40 +146,27 @@ pub(crate) fn view(s: &InlineBoxDemo, cx: &mut Cx<InlineBoxDemo>) -> El {
     };
 
     col().w_full().h_full().center().padding(20.0).child(
-        col()
-            .w(440.0)
-            .gap(12.0)
+        col().w(440.0).gap(12.0)
             .child(
-                row()
-                    .gap(6.0)
-                    .center_y()
-                    .child(pill("align-tc", "TextCenter", s.align == InlineAlign::TextCenter, |s| {
-                        s.align = InlineAlign::TextCenter
-                    }))
-                    .child(pill("align-base", "Baseline", s.align == InlineAlign::Baseline, |s| {
-                        s.align = InlineAlign::Baseline
-                    }))
-                    .child(pill("align-mid", "Middle", s.align == InlineAlign::Middle, |s| {
-                        s.align = InlineAlign::Middle
-                    }))
-                    .child(pill("wrap-toggle", if s.narrow { "Narrow" } else { "Wide" }, s.narrow, |s| {
-                        s.narrow = !s.narrow
-                    }))
+                row().gap(6.0).center_y()
+                    .child(pill("align-tc", "TextCenter", s.align == InlineAlign::TextCenter, |s| s.align = InlineAlign::TextCenter))
+                    .child(pill("align-base", "Baseline", s.align == InlineAlign::Baseline, |s| s.align = InlineAlign::Baseline))
+                    .child(pill("align-mid", "Middle", s.align == InlineAlign::Middle, |s| s.align = InlineAlign::Middle))
+                    .child(pill("wrap-toggle", if s.narrow { "Narrow" } else { "Wide" }, s.narrow, |s| s.narrow = !s.narrow))
                     .child(pill("dir-toggle", if s.rtl { "RTL" } else { "LTR" }, s.rtl, |s| s.rtl = !s.rtl)),
             )
             .child(
-                col()
-                    .w(card_w)
-                    .padding(14.0)
-                    .gap(8.0)
-                    .radius(radius::MD)
-                    .fill(t.card)
-                    .outline(1.0, 0.0, t.card_border)
+                col().w(card_w).padding(14.0).gap(8.0).radius(radius::MD).fill(t.card).outline(1.0, 0.0, t.card_border)
                     .child(
-                        text(format!("InlineAlign::{} · opens {} · edits {}", align_name(s.align), s.opens, s.edits,))
-                            .key("inline-status")
-                            .font(type_::LABEL)
-                            .color(t.text_secondary),
+                        text(format!(
+                            "InlineAlign::{} · opens {} · edits {}",
+                            align_name(s.align),
+                            s.opens,
+                            s.edits,
+                        ))
+                        .key("inline-status")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
                     )
                     .child(prose_el),
             ),

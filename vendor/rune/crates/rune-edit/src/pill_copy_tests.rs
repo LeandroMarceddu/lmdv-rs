@@ -51,7 +51,10 @@ fn selected_with_pills_handles_adjacent_multiline_utf8_and_rtl_pills() {
         "u:3" => Some("https://rtl.example/שלום".into()),
         _ => None,
     });
-    assert_eq!(out, "héllo <https://example.com/1><https://example.com/2>\nمرحبا https://rtl.example/שלום 🦀");
+    assert_eq!(
+        out,
+        "héllo <https://example.com/1><https://example.com/2>\nمرحبا https://rtl.example/שלום 🦀"
+    );
 
     // Selection covering only a subset of pills does not invoke callback for unselected pills.
     let second_line = e.text.find('\n').unwrap() + 1;

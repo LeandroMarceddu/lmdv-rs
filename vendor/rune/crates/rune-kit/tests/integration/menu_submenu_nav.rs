@@ -1,9 +1,7 @@
 use rune::{Cx, Direction, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row};
 use rune_kit::{Button, Kit, Menu, MenuEntry, MenuItem, root};
 
-fn find<S>(rt: &Runtime<S>, key: &str) -> Option<rune::runtime::ElementInfo> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))
-}
+use crate::support::find_key as find;
 
 fn focused<S>(rt: &Runtime<S>) -> Option<String> {
     rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
@@ -39,7 +37,10 @@ struct S {
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let k = Kit::neutral(true);
     let mut layer = Vec::new();
-    let sub = vec![MenuEntry::item(MenuItem::new("PDF").key("pdf")), MenuEntry::item(MenuItem::new("PNG").key("png"))];
+    let sub = vec![
+        MenuEntry::item(MenuItem::new("PDF").key("pdf")),
+        MenuEntry::item(MenuItem::new("PNG").key("png")),
+    ];
     let export = MenuItem::new("Export")
         .key("export")
         .submenu(sub, s.export_open)
@@ -68,8 +69,7 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         menu = menu.placement(rune_kit::Placement::BottomEnd);
     }
     let trigger = menu.build(&k, &mut layer);
-    let bar =
-        if s.right_edge { row().w_full().child(el().grow(1.0)).child(trigger) } else { row().w_full().child(trigger) };
+    let bar = if s.right_edge { row().w_full().child(el().grow(1.0)).child(trigger) } else { row().w_full().child(trigger) };
     let r = root(col().w_full().h_full().padding(16.0).child(bar), layer);
     if s.rtl { r.dir(Direction::Rtl) } else { r }
 }

@@ -32,10 +32,14 @@ fn bubble_view(s: &BubbleState, _: &mut Cx<BubbleState>) -> El {
                     s.log.push(("mid", btn, tx.button()));
                     mid_takes
                 })
-                .child(el().key("leaf").size(100.0, 80.0).on_button(move |s: &mut BubbleState, btn, tx| {
-                    s.log.push(("leaf", btn, tx.button()));
-                    leaf_takes
-                })),
+                .child(
+                    el().key("leaf")
+                        .size(100.0, 80.0)
+                        .on_button(move |s: &mut BubbleState, btn, tx| {
+                            s.log.push(("leaf", btn, tx.button()));
+                            leaf_takes
+                        }),
+                ),
         )
 }
 
@@ -107,8 +111,7 @@ fn on_button_yields_to_pointer_buttons_on_middle_press_and_middle_links() {
         log: Vec<&'static str>,
     }
     fn view(_: &PriorityState, _: &mut Cx<PriorityState>) -> El {
-        col()
-            .key("root")
+        col().key("root")
             .size(300.0, 240.0)
             .on_button(|s: &mut PriorityState, btn, _| {
                 s.log.push(match btn {
@@ -135,9 +138,7 @@ fn on_button_yields_to_pointer_buttons_on_middle_press_and_middle_links() {
                     .size(200.0, 20.0)
                     .link(crate::Link::new(0..9, "https://example.com"))
                     .on_link(|s: &mut PriorityState, _, tx| {
-                        if tx.button() == PointerButton::Middle {
-                            s.log.push("link:middle");
-                        }
+                        if tx.button() == PointerButton::Middle { s.log.push("link:middle"); }
                     }),
             )
             .child(el().key("plain").size(200.0, 50.0))
@@ -204,8 +205,7 @@ fn on_button_middle_starts_autoscroll_only_when_declined() {
                 false
             })
             .child(
-                col()
-                    .key("list")
+                col().key("list")
                     .size(200.0, 200.0)
                     .scroll(ScrollSpec { stick_bottom: false })
                     .child(el().w_full().h(1000.0)),
@@ -213,8 +213,7 @@ fn on_button_middle_starts_autoscroll_only_when_declined() {
     }
 
     // Consumed: autoscroll never starts.
-    let mut rt =
-        Runtime::new(ScrollState { consume_middle: true, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(ScrollState { consume_middle: true, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.button_down(100.0, 100.0, PointerButton::Middle);
     rt.frame(0.0);
@@ -222,8 +221,7 @@ fn on_button_middle_starts_autoscroll_only_when_declined() {
     assert!(rt.core().autoscroll_cursor().is_none(), "consumed Middle must not start autoscroll");
 
     // Declined (down -> frame): falls back to autoscroll on platforms that enable it.
-    let mut rt2 =
-        Runtime::new(ScrollState { consume_middle: false, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt2 = Runtime::new(ScrollState { consume_middle: false, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
     rt2.frame(0.0);
     rt2.button_down(100.0, 100.0, PointerButton::Middle);
     rt2.frame(0.0);
@@ -231,8 +229,7 @@ fn on_button_middle_starts_autoscroll_only_when_declined() {
     assert_eq!(rt2.core().autoscroll_cursor().is_some(), crate::runtime::autoscroll::ENABLED);
 
     // Declined (same-frame down + drag-away + up -> frame): release stops autoscroll rather than sticking.
-    let mut rt3 =
-        Runtime::new(ScrollState { consume_middle: false, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
+    let mut rt3 = Runtime::new(ScrollState { consume_middle: false, heard: 0 }, view, (200.0, 200.0), Env::new(true, 1.0));
     rt3.frame(0.0);
     rt3.button_down(100.0, 100.0, PointerButton::Middle);
     rt3.button_up(100.0, 160.0, PointerButton::Middle);
@@ -249,38 +246,33 @@ fn on_button_respects_modal_isolation_and_inert() {
         modal_open: bool,
     }
     fn view(s: &ScopeState, _: &mut Cx<ScopeState>) -> El {
-        let mut root = el()
-            .key("root")
+        let mut root = el().key("root")
             .size(300.0, 200.0)
-            .on_button(|s: &mut ScopeState, _, _| {
-                s.log.push("root");
-                true
-            })
-            .child(el().key("inert-box").size(100.0, 100.0).inert().on_button(|s: &mut ScopeState, _, _| {
-                s.log.push("inert");
-                true
-            }));
+            .on_button(|s: &mut ScopeState, _, _| { s.log.push("root"); true })
+            .child(
+                el().key("inert-box")
+                    .size(100.0, 100.0)
+                    .inert()
+                    .on_button(|s: &mut ScopeState, _, _| { s.log.push("inert"); true }),
+            );
         if s.modal_open {
             root = root.child(
                 el().key("sheet")
                     .absolute(150.0, 20.0)
                     .size(120.0, 120.0)
                     .modal(true, |s: &mut ScopeState| s.modal_open = false)
-                    .on_button(|s: &mut ScopeState, _, _| {
-                        s.log.push("sheet");
-                        false
-                    })
-                    .child(el().key("sheet-inner").size(80.0, 80.0).on_button(|s: &mut ScopeState, _, _| {
-                        s.log.push("sheet-inner");
-                        false
-                    })),
+                    .on_button(|s: &mut ScopeState, _, _| { s.log.push("sheet"); false })
+                    .child(
+                        el().key("sheet-inner")
+                            .size(80.0, 80.0)
+                            .on_button(|s: &mut ScopeState, _, _| { s.log.push("sheet-inner"); false }),
+                    ),
             );
         }
         root
     }
 
-    let mut rt =
-        Runtime::new(ScopeState { log: Vec::new(), modal_open: false }, view, (300.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(ScopeState { log: Vec::new(), modal_open: false }, view, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     // Inert child is skipped; root hears the button instead.
@@ -290,11 +282,7 @@ fn on_button_respects_modal_isolation_and_inert() {
     assert_eq!(rt.state.log, ["root"]);
 
     // With modal open: outside click does not reach root; inside click bubbles to modal boundary only.
-    rt.update(|s, tx| {
-        s.modal_open = true;
-        s.log.clear();
-        tx.instant();
-    });
+    rt.update(|s, tx| { s.modal_open = true; s.log.clear(); tx.instant(); });
     rt.frame(0.0);
     rt.button_down(50.0, 50.0, PointerButton::Back);
     rt.button_up(50.0, 50.0, PointerButton::Back);
@@ -316,18 +304,11 @@ fn on_button_on_root_preserves_blur_press_cursor_text_selection_and_a11y() {
     }
     fn view(s: &RootState, cx: &mut Cx<RootState>) -> El {
         cx.press_cursor(Cursor::Pointer);
-        col()
-            .key("root")
+        col().key("root")
             .size(300.0, 260.0)
             .on_button(|s: &mut RootState, btn, _| match btn {
-                PointerButton::Back => {
-                    s.nav -= 1;
-                    true
-                }
-                PointerButton::Forward => {
-                    s.nav += 1;
-                    true
-                }
+                PointerButton::Back => { s.nav -= 1; true }
+                PointerButton::Forward => { s.nav += 1; true }
                 _ => false,
             })
             .child(
@@ -337,7 +318,11 @@ fn on_button_on_root_preserves_blur_press_cursor_text_selection_and_a11y() {
                     .size(200.0, 32.0)
                     .on_edit(|s: &mut RootState| &mut s.field),
             )
-            .child(el().key("btn").size(100.0, 32.0).on_press(|s: &mut RootState| s.btn_clicks += 1))
+            .child(
+                el().key("btn")
+                    .size(100.0, 32.0)
+                    .on_press(|s: &mut RootState| s.btn_clicks += 1),
+            )
             .child(text("selectable copy").key("sel").selectable(true))
             .child(text("plain page text").key("plain"))
     }
@@ -410,14 +395,17 @@ fn on_button_live_only_skips_view_rebuild() {
     }
     fn view(s: &LiveState, _: &mut Cx<LiveState>) -> El {
         s.builds.set(s.builds.get() + 1);
-        el().key("root").size(200.0, 200.0).live_opacity(&s.live).on_button(|s: &mut LiveState, btn, tx| {
-            if btn == PointerButton::Back {
-                s.live.set(0.5);
-                tx.live_only();
-                return true;
-            }
-            false
-        })
+        el().key("root")
+            .size(200.0, 200.0)
+            .live_opacity(&s.live)
+            .on_button(|s: &mut LiveState, btn, tx| {
+                if btn == PointerButton::Back {
+                    s.live.set(0.5);
+                    tx.live_only();
+                    return true;
+                }
+                false
+            })
     }
     let builds = Rc::new(Cell::new(0));
     let mut rt = Runtime::new(
@@ -444,19 +432,12 @@ fn synthetic_back_forward_press_release_pair_reaches_on_button_and_pointer_butto
         any_press_log: Vec<PointerButton>,
     }
     fn view(_: &NavState, _: &mut Cx<NavState>) -> El {
-        col()
-            .key("root")
+        col().key("root")
             .size(300.0, 200.0)
             .on_any_press(|s: &mut NavState, btn, _, _| s.any_press_log.push(btn))
             .on_button(|s: &mut NavState, btn, _| match btn {
-                PointerButton::Back => {
-                    s.page -= 1;
-                    true
-                }
-                PointerButton::Forward => {
-                    s.page += 1;
-                    true
-                }
+                PointerButton::Back => { s.page -= 1; true }
+                PointerButton::Forward => { s.page += 1; true }
                 _ => false,
             })
             .child(

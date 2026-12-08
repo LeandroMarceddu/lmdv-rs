@@ -18,6 +18,8 @@ pub(in crate::window) struct Native {
     pub(in crate::window) present_log: Option<Arc<crate::frame::present_time::metal::Log>>,
     /// Re-samples a transparent window's system shadow once its new pixels land.
     pub(in crate::window) shadow: Option<crate::platform::macos::window_shape::Shadow>,
+    /// Holds `NSWindow.contentAspectRatio` across AppKit live-resize notifications.
+    pub(in crate::window) aspect_ratio: crate::platform::macos::AspectRatio,
     pub(in crate::window) panel: Option<crate::platform::macos::Panel>,
     /// `El::system_material` views behind the Metal layer.
     pub(in crate::window) materials: crate::system_material::macos::Materials,
@@ -30,9 +32,16 @@ pub(in crate::window) struct Native {
     pub(in crate::window) media_keys: Option<crate::input::media_keys::MediaKeys>,
     /// The new window's first frames, which may draw before AppKit reports it on screen.
     pub(in crate::window) prime: Prime,
+    /// Tracks whether the launch window's first drawable has reached the display, triggering one
+    /// immediate uncover redraw if a pre-order-in drawable was skipped or has not displayed yet.
+    pub(in crate::window) launch_display: super::LaunchDisplay,
     pub(in crate::window) launch_drawables: super::LaunchDrawables,
     /// Whether the layer's `drawableSize` was shrunk to `1×1` while hidden.
     pub(in crate::window) hidden_drawable: super::HiddenDrawable,
+    /// Lazy `COPY_SRC` upgrade state preserving `CAMetalLayer.framebufferOnly` (AFBC) at rest.
+    pub(in crate::window) copy_src: super::MetalCopySrc,
+    /// Whether the GPU or the CPU renderer draws this window's frames (`window::macos`).
+    pub(in crate::window) mode: crate::window::macos::SurfaceMode,
     /// Forgets the window's traffic-light spot.
     pub(in crate::window) _spot: crate::platform::macos::traffic_lights::Spot,
     /// Forgets the window's drag-destination state.
@@ -52,18 +61,12 @@ pub(crate) enum Prime {
 
 #[cfg(target_os = "macos")]
 impl Prime {
-    pub(in crate::window) fn launching() -> Self {
-        Prime::Launching { left: 2 }
-    }
+    pub(in crate::window) fn launching() -> Self { Prime::Launching { left: 2 } }
 
     /// Presumes the window shown for the next two frames (used when ordering a panel in).
-    pub(crate) fn arm(&mut self) {
-        *self = Self::launching();
-    }
+    pub(crate) fn arm(&mut self) { *self = Self::launching(); }
 
-    pub(crate) fn presumes(self) -> bool {
-        matches!(self, Prime::Launching { .. })
-    }
+    pub(crate) fn presumes(self) -> bool { matches!(self, Prime::Launching { .. }) }
 
     /// A frame drew presuming it shown.
     pub(crate) fn spend(&mut self) {
@@ -72,9 +75,7 @@ impl Prime {
         }
     }
 
-    pub(crate) fn stop(&mut self) {
-        *self = Prime::Steady;
-    }
+    pub(crate) fn stop(&mut self) { *self = Prime::Steady; }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -84,7 +85,9 @@ mod tests;
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
 #[derive(Default)]
 pub(in crate::window) struct Native {
-    pub(in crate::window) activator: Option<crate::platform::activation::Activator>,
+    pub(in crate::window) activator: crate::platform::activation::ActivatorSlot,
+    /// Unwatched Wayland seat input serial listener guard kept after frame 1 for self-activation.
+    pub(in crate::window) wayland_serial: Option<crate::platform::wayland::serial::wire::SerialGuard>,
     /// Whether the CPU renderer or the GPU draws its frames (`linux::cpu_frame`).
     #[cfg(target_os = "linux")]
     pub(in crate::window) mode: crate::window::linux::handover::SurfaceMode,
@@ -93,14 +96,49 @@ pub(in crate::window) struct Native {
     pub(in crate::window) drop_seq: crate::machine::Seq,
     /// Unregisters the window's Wayland drop target before the window's `wl_surface` drops.
     pub(in crate::window) drop_target: Option<crate::platform::wayland::drop::DropTarget>,
+    /// The display's `wl_data_device` held for the clipboard where it has no data-control (GNOME).
+    pub(in crate::window) clipboard_hold: Option<crate::platform::wayland::drop::ClipboardHold>,
     /// Unwatched Wayland press/touch serial listener guard kept while `drag_out` is mounted or active.
     pub(in crate::window) drag_serial: Option<crate::platform::wayland::serial::wire::SerialGuard>,
+    /// Registers an X11 window for `DragItem::within_app` muting and origin-close drag cancel.
+    /// Held for its `Drop` implementation.
+    #[cfg(x11)]
+    #[allow(dead_code)]
+    pub(in crate::window) x11_drag_window: Option<crate::platform::x11::drag_source::WindowGuard>,
     /// Per-surface Wayland behind-window blur controller, dropped strictly before `wl_surface`.
     pub(in crate::window) wayland_backdrop: Option<crate::platform::wayland::backdrop::SurfaceBlur>,
     /// Per-surface Wayland `wp_presentation` feedback handle, dropped strictly before `wl_surface`.
     pub(in crate::window) wayland_present: Option<crate::platform::wayland::presentation::SurfacePresentation>,
+    pub(in crate::window) wayland_present_probed: bool,
+    /// Per-window Wayland `zxdg_imported_v2` / `xdg_dialog_v1` proxies, dropped strictly before
+    /// the window's `xdg_toplevel` and `wl_surface`. Held for its `Drop` implementation.
+    #[allow(dead_code)]
+    pub(in crate::window) wayland_transient: Option<crate::platform::wayland::transient::TransientGuard>,
     /// Paces sub-frame `poll` wakes onto the display's refresh grid (`poll_pace`).
     pub(in crate::window) poll_pace: crate::window::poll_pace::PollPace,
+    /// Enforces opt-in `App::ambient_fps` and `App::unfocused_fps` redraw caps (`frame_cap`).
+    pub(in crate::window) frame_cap: std::cell::Cell<crate::window::frame_cap::FrameCap>,
+    /// `App::float_on_open`: holds fixed size limits until the first paint after the first
+    /// frame's compositor callback (`chrome::float_on_open`).
+    pub(in crate::window) float_on_open: crate::window::chrome::float_on_open::State,
+    /// Whether this window opened without native decorations so Rune draws its caption buttons
+    /// and interior resize bands (`titlebar::linux::choose`), decided once at window creation.
+    pub(in crate::window) own_frame: bool,
+    /// Last `titlebar::linux::desktop_layout_generation()` synced into this window's caption.
+    pub(in crate::window) desktop_layout_gen: std::cell::Cell<u64>,
+    /// X11: keeps a replacement window created for runtime transparency switching unmapped until
+    /// its first frame lands (or `deadline` passes) so no blank frame flashes on screen.
+    #[cfg(x11)]
+    pub(in crate::window) x11_pending_show: std::cell::Cell<Option<X11PendingShow>>,
+}
+
+/// Deferred X11 map state applied once a recreated window's first frame presents.
+#[cfg(x11)]
+#[derive(Clone, Copy)]
+pub(in crate::window) struct X11PendingShow {
+    pub(in crate::window) open_as: crate::windows::OpenAs,
+    pub(in crate::window) focus: bool,
+    pub(in crate::window) deadline: crate::time::Instant,
 }
 
 #[cfg(target_os = "windows")]
@@ -110,6 +148,8 @@ pub(in crate::window) struct Native {
     pub(in crate::window) cloak: crate::platform::win32::Cloak,
     /// The frame without a title bar a window with `App::titlebar` has.
     pub(in crate::window) frame: Option<crate::platform::win32::CustomFrame>,
+    /// `WM_SIZING` subclass enforcing a requested content aspect ratio during user drags.
+    pub(in crate::window) aspect_ratio: Option<crate::platform::win32::AspectRatio>,
     /// Lightweight `WM_NCHITTEST` subclass for windows without `frame` that have `.window_drag()`.
     pub(in crate::window) drag_regions: Option<crate::platform::win32::DragRegions>,
     /// Tracks the last commit/zoom/fullscreen/motion state synced into Win32 drag hit-testing so
@@ -123,18 +163,21 @@ pub(in crate::window) struct Native {
     pub(in crate::window) dxgi_present: crate::window::win32::present_time::DxgiPresentTracker,
     /// Paces sub-frame `poll` wakes onto the display's vblank grid (`poll_pace`).
     pub(in crate::window) poll_pace: crate::window::poll_pace::PollPace,
+    /// Enforces opt-in `App::ambient_fps` and `App::unfocused_fps` redraw caps (`frame_cap`).
+    pub(in crate::window) frame_cap: std::cell::Cell<crate::window::frame_cap::FrameCap>,
     /// Opt-in Windows 11 `El::system_material` visuals behind the swap chain. Declared before
     /// `mode` so `DesktopWindowTarget` closes before `Handover` drops.
     #[cfg(feature = "windows-system-material")]
     pub(in crate::window) materials: crate::system_material::windows::Materials,
+    /// Playing clips shown on their own layer under the UI (`video_layer`). Declared before
+    /// `mode` so child `IDCompositionVisual` handles drop before `Handover` drops.
+    pub(in crate::window) video_layers: crate::window::win32::video_layer::VideoLayers,
     /// Whether the CPU renderer or the GPU draws its frames (`cpu_frame`).
     pub(in crate::window) mode: crate::window::win32::handover::SurfaceMode,
     /// Whether its accessibility adapter waits for the first frame (`Host::a11y_after_frame`).
     pub(in crate::window) a11y_start: A11yStart,
     /// Opt-in synchronized drag resize state and D3D11 copy-model resources (`resize_sync`).
     pub(in crate::window) resize_sync: crate::window::win32::resize_sync::DragResizeSync,
-    /// Playing clips shown on their own layer under the UI (`video_layer`).
-    pub(in crate::window) video_layers: crate::window::win32::video_layer::VideoLayers,
     /// Revokes the window's OLE drop target and prunes its registry entry when the window goes.
     pub(in crate::window) drop_target: Option<crate::platform::win32::drop_target::DropTarget>,
     /// Cached DWM system backdrop state for this live `HWND` (`platform::win32::backdrop`).
@@ -154,10 +197,6 @@ pub(in crate::window) enum A11yStart {
     AfterFirstFrame,
 }
 
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "windows",
-    all(unix, not(target_os = "ios"), not(target_os = "android"))
-)))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "ios"), not(target_os = "android")))))]
 #[derive(Default)]
 pub(in crate::window) struct Native;

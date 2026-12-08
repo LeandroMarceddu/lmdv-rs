@@ -43,7 +43,10 @@ impl FileStamp {
         }
         #[cfg(not(unix))]
         {
-            Self { len: meta.len(), modified: meta.modified().ok() }
+            Self {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+            }
         }
     }
 }
@@ -71,7 +74,12 @@ impl SnapshotDiff {
 
     pub fn all_changed(&self) -> Vec<String> {
         let mut all = BTreeSet::new();
-        for k in self.added.iter().chain(self.removed.iter()).chain(self.modified.iter()) {
+        for k in self
+            .added
+            .iter()
+            .chain(self.removed.iter())
+            .chain(self.modified.iter())
+        {
             all.insert(k.clone());
         }
         all.into_iter().collect()
@@ -96,20 +104,29 @@ pub fn diff_snapshots(before: &Snapshot, after: &Snapshot) -> SnapshotDiff {
             removed.push(k.clone());
         }
     }
-    SnapshotDiff { added, removed, modified }
+    SnapshotDiff {
+        added,
+        removed,
+        modified,
+    }
 }
 
-/// Returns `true` if a file path should be ignored for security or build-noise reasons.
+/// Returns `true` if a file path should be ignored for security or build-noise reasons
+/// (`.git` pointer files, `.env*`, and `*.pem` / `*.key`).
 pub fn is_ignored_file(path: &Path) -> bool {
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    if name.starts_with(".env") {
+    if name == ".git" || name.starts_with(".env") {
         return true;
     }
-    matches!(path.extension().and_then(|s| s.to_str()), Some("pem" | "key"))
+    matches!(
+        path.extension().and_then(|s| s.to_str()),
+        Some("pem" | "key")
+    )
 }
 
 /// Walks `root` recursively, collecting relative POSIX paths for every non-ignored file while
-/// skipping `target`, `.git`, `__pycache__`, and `node_modules`.
+/// skipping `target`, `.git` (directories and submodule/worktree pointer files), `__pycache__`,
+/// and `node_modules`.
 pub fn walk_files(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     walk_recursive(root, root, &mut out);
@@ -150,7 +167,10 @@ fn walk_recursive(root: &Path, dir: &Path, out: &mut Vec<String>) {
 
 /// Scans `sources` (`(key, host_path)` pairs), reading bytes only when metadata changed.
 /// If any file changes while being read, returns `Err` without mutating `cache`.
-pub fn scan_sources(cache: &mut FileCache, sources: &[(String, PathBuf)]) -> io::Result<Snapshot> {
+pub fn scan_sources(
+    cache: &mut FileCache,
+    sources: &[(String, PathBuf)],
+) -> io::Result<Snapshot> {
     let mut next_entries: BTreeMap<String, (FileStamp, Vec<u8>)> = BTreeMap::new();
 
     for (key, path) in sources {
@@ -173,12 +193,21 @@ pub fn scan_sources(cache: &mut FileCache, sources: &[(String, PathBuf)]) -> io:
         let data = fs::read(path)?;
         let after = FileStamp::from_path(path)?;
         if after != before {
-            return Err(io::Error::other(format!("input changed while reading: {key}")));
+            return Err(io::Error::other(format!(
+                "input changed while reading: {key}"
+            )));
         }
         next_entries.insert(key.clone(), (before, data));
     }
 
-    let snapshot = next_entries.iter().map(|(k, (_, bytes))| (k.clone(), bytes.clone())).collect();
+    let snapshot = next_entries
+        .iter()
+        .map(|(k, (_, bytes))| (k.clone(), bytes.clone()))
+        .collect();
     cache.entries = next_entries;
     Ok(snapshot)
 }
+
+#[cfg(test)]
+#[path = "watch_tests.rs"]
+mod tests;

@@ -1,22 +1,8 @@
-use crate::{
-    Config, LARGE_BYTES, SLOW_MS, Sample,
-    incident::{Detector, Finding},
-    now, now_ms,
-    recorder::Health,
-    stats::Stats,
-};
-use procwatch::Usage;
+use std::{fs::{File, OpenOptions, TryLockError}, io::{self, Write}, path::Path,
+    sync::{atomic::Ordering::Relaxed, mpsc::{Receiver, RecvTimeoutError}}, time::{Duration, Instant}};
 use serde_json::{Value, json};
-use std::{
-    fs::{File, OpenOptions, TryLockError},
-    io::{self, Write},
-    path::Path,
-    sync::{
-        atomic::Ordering::Relaxed,
-        mpsc::{Receiver, RecvTimeoutError},
-    },
-    time::{Duration, Instant},
-};
+use procwatch::Usage;
+use crate::{Config, LARGE_BYTES, SLOW_MS, Sample, incident::{Detector, Finding}, now, now_ms, recorder::Health, stats::Stats};
 
 const LOG_BYTES: u64 = 4 << 20;
 const INCIDENT_BYTES: usize = 256 << 10;
@@ -28,6 +14,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(2);
 const QUIET: Duration = Duration::from_secs(2);
 /// Memory lines kept while nothing else is to be written; they go out only beside a finding.
 const MEMORY_LINES: usize = 20;
+/// Log lines held at most while a burst goes on: a full backlog is written then, so a burst that
+/// never goes quiet holds bounded memory and still reaches the log.
+const MAX_LINES: usize = 256;
 
 #[derive(Clone, Copy)]
 enum IdleTidy {
@@ -67,15 +56,9 @@ impl IdleTidy {
 
 pub(crate) fn run(config: Config, rx: Receiver<Sample>, start: Instant, health: &Health) -> io::Result<()> {
     std::fs::create_dir_all(&config.directory)?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
+    let lock = OpenOptions::new().create(true).truncate(false).read(true).write(true)
         .open(config.directory.join(".perf.lock"))?;
-    if !acquire(&lock, health)? {
-        return Ok(());
-    }
+    if !acquire(&lock, health)? { return Ok(()); }
     let mut writer = Writer::new(&config, start, health);
     let mut checked: Option<Instant> = None;
     let mut tidy = IdleTidy::Parked { last: None };
@@ -109,9 +92,7 @@ pub(crate) fn run(config: Config, rx: Receiver<Sample>, start: Instant, health: 
             Err(RecvTimeoutError::Disconnected) => {
                 writer.check();
                 writer.flush();
-                if writer.wrote {
-                    writer.snapshot();
-                }
+                if writer.wrote { writer.snapshot(); }
                 break;
             }
             Err(RecvTimeoutError::Timeout) => writer.flush(),
@@ -122,9 +103,7 @@ pub(crate) fn run(config: Config, rx: Receiver<Sample>, start: Instant, health: 
 
 fn acquire(lock: &File, health: &Health) -> io::Result<bool> {
     loop {
-        if health.stop.load(Relaxed) {
-            return Ok(false);
-        }
+        if health.stop.load(Relaxed) { return Ok(false); }
         match lock.try_lock() {
             Ok(()) => return Ok(true),
             Err(TryLockError::WouldBlock) => std::thread::park_timeout(Duration::from_millis(100)),
@@ -157,39 +136,23 @@ struct Writer<'a> {
 impl<'a> Writer<'a> {
     fn new(config: &'a Config, start: Instant, health: &'a Health) -> Self {
         let started_at = now_ms().saturating_sub(start.elapsed().as_millis() as u64);
-        Self {
-            config,
-            health,
-            start,
-            launch: format!("{}-{started_at}", std::process::id()),
-            started_at,
-            stats: Stats::default(),
-            detector: Detector::default(),
-            memory_at: 0,
-            incidents: 0,
-            hook_dropped: 0,
+        Self { config, health, start, launch: format!("{}-{started_at}", std::process::id()), started_at,
+            stats: Stats::default(), detector: Detector::default(), memory_at: 0, incidents: 0, hook_dropped: 0,
             log: Log { dir: &config.directory, file: None, size: 0, limit: LOG_BYTES },
-            lines: Vec::new(),
-            found: Vec::new(),
-            due: None,
-            wrote: false,
-        }
+            lines: Vec::new(), found: Vec::new(), due: None, wrote: false }
     }
 
     fn accept(&mut self, s: Sample) {
         if self.stats.accept(s) {
             self.lines.push(json!({"kind": "frame", "launch": self.launch, "frame": s.json()}));
             self.due = Some(crate::now() + QUIET);
+            if self.lines.len() >= MAX_LINES { self.flush(); }
         }
-        if let Some(f) = self.detector.frame(s, &self.stats) {
-            self.incident(s.at_ms, f);
-        }
+        if let Some(f) = self.detector.frame(s, &self.stats) { self.incident(s.at_ms, f); }
     }
 
     fn incident(&mut self, now: u64, f: Finding) {
-        if !self.detector.admit(now, &f) {
-            return;
-        }
+        if !self.detector.admit(now, &f) { return; }
         let value = json!({"schema": 1, "app": self.config.app, "build": self.config.build,
             "launch": self.launch, "pid": std::process::id(), "created_at_ms": now_ms(),
             "rule": f.rule.id(), "window": f.window, "source": f.source, "evidence": f.evidence,
@@ -201,9 +164,7 @@ impl<'a> Writer<'a> {
         // notification is lost, as a full receiver's is.
         let before = self.found.len();
         self.found.retain(|(n, _)| *n != name);
-        if self.found.len() < before && self.config.incidents.is_some() {
-            self.hook_dropped += 1;
-        }
+        if self.found.len() < before && self.config.incidents.is_some() { self.hook_dropped += 1; }
         self.found.push((name, value));
         self.due = Some(crate::now() + QUIET);
     }
@@ -213,9 +174,7 @@ impl<'a> Writer<'a> {
     fn flush(&mut self) {
         self.due = None;
         let findings = self.lines.iter().any(|l| l["kind"] != "memory") || !self.found.is_empty();
-        if !findings {
-            return;
-        }
+        if !findings { return; }
         self.wrote = true;
         for line in std::mem::take(&mut self.lines) {
             let result = self.log.append(&line);
@@ -227,17 +186,12 @@ impl<'a> Writer<'a> {
             match atomic_json(&self.config.directory, &name, &value, INCIDENT_BYTES) {
                 Ok(()) => {
                     if let Some(hook) = &self.config.incidents
-                        && hook.try_send(self.config.directory.join(name)).is_err()
-                    {
-                        self.hook_dropped += 1;
-                    }
+                        && hook.try_send(self.config.directory.join(name)).is_err() { self.hook_dropped += 1; }
                 }
                 Err(e) => self.error(Err(e)),
             }
         }
-        if any {
-            self.write_snapshot();
-        }
+        if any { self.write_snapshot(); }
     }
 
     /// Writes what is still in memory, then `perf.json`.
@@ -252,18 +206,11 @@ impl<'a> Writer<'a> {
         let now = self.start.elapsed().as_millis() as u64;
         self.stats.prune(now);
         let memory = procwatch::usage();
-        for f in self.detector.process(now, memory) {
-            self.incident(now, f);
-        }
+        for f in self.detector.process(now, memory) { self.incident(now, f); }
         if now >= self.memory_at {
             let memory_lines = self.lines.iter().filter(|l| l["kind"] == "memory").count();
-            if memory_lines >= MEMORY_LINES
-                && let Some(i) = self.lines.iter().position(|l| l["kind"] == "memory")
-            {
-                self.lines.remove(i);
-            }
-            self.lines
-                .push(json!({"kind": "memory", "at_ms": now, "launch": self.launch, "memory": usage_json(memory)}));
+            if memory_lines >= MEMORY_LINES && let Some(i) = self.lines.iter().position(|l| l["kind"] == "memory") { self.lines.remove(i); }
+            self.lines.push(json!({"kind": "memory", "at_ms": now, "launch": self.launch, "memory": usage_json(memory)}));
             self.memory_at = now + 30_000;
         }
     }
@@ -290,10 +237,7 @@ impl<'a> Writer<'a> {
 
     fn error(&self, result: io::Result<()>) {
         if let Err(e) = result
-            && self.health.errors.fetch_add(1, Relaxed) == 0
-        {
-            eprintln!("rune-perf: write failed: {e}");
-        }
+            && self.health.errors.fetch_add(1, Relaxed) == 0 { eprintln!("rune-perf: write failed: {e}"); }
     }
 }
 
@@ -304,28 +248,19 @@ fn usage_json(u: Usage) -> Value {
 
 fn atomic_json(dir: &Path, name: &str, value: &Value, limit: usize) -> io::Result<()> {
     let bytes = serde_json::to_vec(value)?;
-    if bytes.len() > limit {
-        return Err(io::Error::other("performance record exceeds byte cap"));
-    }
+    if bytes.len() > limit { return Err(io::Error::other("performance record exceeds byte cap")); }
     let tmp = dir.join(format!(".{name}.tmp"));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, dir.join(name))
 }
 
 /// `perf.log`, kept open for appending: a line costs one write, not an open, a stat and a close.
-struct Log<'a> {
-    dir: &'a Path,
-    file: Option<File>,
-    size: u64,
-    limit: u64,
-}
+struct Log<'a> { dir: &'a Path, file: Option<File>, size: u64, limit: u64 }
 impl Log<'_> {
     fn append(&mut self, value: &Value) -> io::Result<()> {
         let mut line = serde_json::to_vec(value)?;
         line.push(b'\n');
-        if line.len() as u64 > self.limit {
-            return Err(io::Error::other("performance record exceeds log limit"));
-        }
+        if line.len() as u64 > self.limit { return Err(io::Error::other("performance record exceeds log limit")); }
         let path = self.dir.join("perf.log");
         if self.file.is_none() {
             let file = OpenOptions::new().create(true).append(true).open(&path)?;

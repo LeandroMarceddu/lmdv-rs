@@ -6,9 +6,9 @@ use std::sync::OnceLock;
 use rune::tok::motion;
 use rune::{Align, Color, Cx, Drag, El, Phase, Spring, TextStyle, Theme, col, el, row, spacer, text};
 
-use crate::Lab;
 use crate::knobs::{ALL, Kind, KnobSpec, Scene, specs};
 use crate::stage;
+use crate::Lab;
 
 const SIDEBAR_W: f32 = 212.0;
 const PANEL_W: f32 = 272.0;
@@ -150,15 +150,7 @@ fn sidebar(s: &Lab, hair: f32) -> El {
                 .w(SIDEBAR_W)
                 .h_full()
                 .fill(p.base)
-                .child(
-                    row()
-                        .key("brand")
-                        .h(52.0)
-                        .w_full()
-                        .pl(86.0)
-                        .center_y()
-                        .child(text("Rune Lab").key("title").font(TextStyle::new(13.0, 600.0)).color(p.text)),
-                )
+                .child(row().key("brand").h(52.0).w_full().pl(86.0).center_y().child(text("Rune Lab").key("title").font(TextStyle::new(13.0, 600.0)).color(p.text)))
                 .child(list)
                 .child(spacer())
                 .child(
@@ -198,32 +190,28 @@ fn panel(s: &Lab, hair: f32) -> El {
     for (i, k) in specs(sc).iter().enumerate() {
         knobs = knobs.child(knob(s, sc, i, k));
     }
-    row().key("panel-wrap").h_full().child(el().key("panel-edge").w(hair).h_full().fill(p.border)).child(
-        col()
-            .key("panel")
-            .w(PANEL_W)
-            .h_full()
-            .fill(p.base)
-            .px(20.0)
-            .pt(48.0)
-            .pb(20.0)
-            .child(text(sc.title()).key("scene-title").font(TITLE).color(p.text))
-            .child(
-                text(sc.hint())
-                    .key("scene-hint")
-                    .w(PANEL_W - 40.0)
-                    .wrap()
-                    .font(TextStyle::new(12.5, 400.0).lh(18.0))
-                    .color(p.muted)
-                    .mt(8.0),
-            )
-            .child(el().key("sep").h(hair).w_full().fill(p.border).mt(20.0).mb(20.0))
-            .child(knobs)
-            .child(spacer())
-            .child(el().key("sep2").h(hair).w_full().fill(p.border).mb(14.0))
-            .child(toggle_row("reduced", "Reduce motion", s.reduced, |s: &mut Lab| s.reduced = !s.reduced))
-            .child(readout(s)),
-    )
+    row()
+        .key("panel-wrap")
+        .h_full()
+        .child(el().key("panel-edge").w(hair).h_full().fill(p.border))
+        .child(
+            col()
+                .key("panel")
+                .w(PANEL_W)
+                .h_full()
+                .fill(p.base)
+                .px(20.0)
+                .pt(48.0)
+                .pb(20.0)
+                .child(text(sc.title()).key("scene-title").font(TITLE).color(p.text))
+                .child(text(sc.hint()).key("scene-hint").w(PANEL_W - 40.0).wrap().font(TextStyle::new(12.5, 400.0).lh(18.0)).color(p.muted).mt(8.0))
+                .child(el().key("sep").h(hair).w_full().fill(p.border).mt(20.0).mb(20.0))
+                .child(knobs)
+                .child(spacer())
+                .child(el().key("sep2").h(hair).w_full().fill(p.border).mb(14.0))
+                .child(toggle_row("reduced", "Reduce motion", s.reduced, |s: &mut Lab| s.reduced = !s.reduced))
+                .child(readout(s)),
+        )
 }
 
 fn readout(s: &Lab) -> El {
@@ -305,21 +293,11 @@ fn slider(sc: Scene, i: usize, k: &KnobSpec, v: f32, dec: u8) -> El {
                             s.vals[sc.idx()][i] = to_value(d.x - grab);
                             tx.instant();
                         }
-                        Phase::Up => {
-                            if d.cancelled() {
-                                s.vals[sc.idx()][i] = d.data;
-                            }
-                        }
+                        Phase::Up => { if d.cancelled() { s.vals[sc.idx()][i] = d.data; } }
                     }
                 })
                 .child(el().key("track").size(w, bar).absolute(0.0, (h - bar) / 2.0).radius(bar / 2.0).fill(p.track))
-                .child(
-                    el().key("fill")
-                        .size(kd / 2.0 + u * travel, bar)
-                        .absolute(0.0, (h - bar) / 2.0)
-                        .radius(bar / 2.0)
-                        .fill(p.accent),
-                )
+                .child(el().key("fill").size(kd / 2.0 + u * travel, bar).absolute(0.0, (h - bar) / 2.0).radius(bar / 2.0).fill(p.accent))
                 .child(
                     el().key("knob")
                         .size(kd, kd)
@@ -351,14 +329,7 @@ fn toggle_row(key: &'static str, label: &str, on: bool, flip: impl Fn(&mut Lab) 
                 .radius(h / 2.0)
                 .fill(if on { p.accent } else { p.track })
                 .motion(motion::SNAPPY)
-                .child(
-                    el().key("knob")
-                        .size(k, k)
-                        .absolute(if on { w - k - inset } else { inset }, inset)
-                        .radius(k / 2.0)
-                        .fill(p.knob)
-                        .shadow(1.0, 2.0, p.shadow),
-                ),
+                .child(el().key("knob").size(k, k).absolute(if on { w - k - inset } else { inset }, inset).radius(k / 2.0).fill(p.knob).shadow(1.0, 2.0, p.shadow)),
         )
 }
 

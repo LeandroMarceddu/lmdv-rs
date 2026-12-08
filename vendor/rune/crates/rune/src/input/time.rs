@@ -15,14 +15,10 @@ thread_local! {
 /// a file drag/drop or a gesture) from the platform: the moment it was dispatched, not its
 /// `Tx::input_time`, so input dispatched after a frame is always later than that frame. `None`
 /// before any.
-pub fn last_input() -> Option<Instant> {
-    LAST.with(Cell::get)
-}
+pub fn last_input() -> Option<Instant> { LAST.with(Cell::get) }
 
 /// Records `at` as the latest live input dispatch time for [`last_input`].
-pub(crate) fn record_last(at: Instant) {
-    LAST.with(|c| c.set(Some(at)));
-}
+pub(crate) fn record_last(at: Instant) { LAST.with(|c| c.set(Some(at))); }
 
 /// A scope for live host input delivered outside a winit [`WindowEvent`](winit::event::WindowEvent)
 /// (native file drag-and-drop steps, Wayland layer-shell input, browser DOM input), stamped now
@@ -39,42 +35,24 @@ pub(crate) fn arrived_now() -> Scope {
 pub(crate) fn is_web_dom_input(kind: &str) -> bool {
     matches!(
         kind,
-        "edit"
-            | "preedit"
-            | "selection"
-            | "secure"
-            | "secure_replace"
-            | "autofill"
-            | "key"
-            | "paste"
-            | "a11y_press"
-            | "a11y_link"
-            | "a11y_custom"
-            | "leave"
-            | "wheel_page"
-            | "hover"
-            | "pointer_motion"
+        "edit" | "preedit" | "selection" | "ime" | "secure" | "secure_replace" | "autofill"
+            | "key" | "paste" | "a11y_press" | "a11y_link" | "a11y_custom" | "a11y_value" | "leave" | "wheel_page" | "hover" | "pointer_motion"
+            | "file_drag_over" | "file_drag_leave" | "file_drop"
     )
 }
 
 /// The arrival time of the input being dispatched on this thread, if any.
-pub(crate) fn current() -> Option<Instant> {
-    CURRENT.with(Cell::get)
-}
+pub(crate) fn current() -> Option<Instant> { CURRENT.with(Cell::get) }
 
 /// Holds an arrival time until dropped, then restores the one before it.
 #[must_use]
 pub(crate) struct Scope(Option<Instant>);
 
 /// Dispatch with `at` as the input's arrival time (`None` for work no input caused).
-pub(crate) fn scope(at: Option<Instant>) -> Scope {
-    Scope(CURRENT.with(|c| c.replace(at)))
-}
+pub(crate) fn scope(at: Option<Instant>) -> Scope { Scope(CURRENT.with(|c| c.replace(at))) }
 
 impl Drop for Scope {
-    fn drop(&mut self) {
-        CURRENT.with(|c| c.set(self.0));
-    }
+    fn drop(&mut self) { CURRENT.with(|c| c.set(self.0)); }
 }
 
 /// The input events whose handlers see an arrival time.
@@ -125,20 +103,9 @@ fn native(kind: Kind) -> Option<Instant> {
     let (ty, timestamp) = (event.r#type(), event.timestamp());
     let matches = match kind {
         Kind::Key => matches!(ty, T::KeyDown | T::KeyUp | T::FlagsChanged),
-        Kind::Mouse => matches!(
-            ty,
-            T::LeftMouseDown
-                | T::LeftMouseUp
-                | T::RightMouseDown
-                | T::RightMouseUp
-                | T::OtherMouseDown
-                | T::OtherMouseUp
-                | T::MouseMoved
-                | T::LeftMouseDragged
-                | T::RightMouseDragged
-                | T::OtherMouseDragged
-                | T::MouseExited
-        ),
+        Kind::Mouse => matches!(ty, T::LeftMouseDown | T::LeftMouseUp | T::RightMouseDown | T::RightMouseUp
+            | T::OtherMouseDown | T::OtherMouseUp | T::MouseMoved | T::LeftMouseDragged | T::RightMouseDragged
+            | T::OtherMouseDragged | T::MouseExited),
         Kind::Wheel => ty == T::ScrollWheel,
         Kind::Magnify => ty == T::Magnify,
         Kind::Rotate => ty == T::Rotate,
@@ -150,9 +117,7 @@ fn native(kind: Kind) -> Option<Instant> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn native(_: Kind) -> Option<Instant> {
-    None
-}
+fn native(_: Kind) -> Option<Instant> { None }
 
 /// The `Instant` of an `NSEvent` timestamp, in seconds since boot like `uptime`, the system
 /// uptime read at `now`. Both count `mach_absolute_time`, as `Instant` does on macOS. An
@@ -160,9 +125,7 @@ fn native(_: Kind) -> Option<Instant> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn since_boot(now: Instant, uptime: f64, timestamp: f64) -> Instant {
     let age = uptime - timestamp;
-    if !age.is_finite() || age <= 0.0 {
-        return now;
-    }
+    if !age.is_finite() || age <= 0.0 { return now; }
     now.checked_sub(std::time::Duration::from_secs_f64(age)).unwrap_or(now)
 }
 

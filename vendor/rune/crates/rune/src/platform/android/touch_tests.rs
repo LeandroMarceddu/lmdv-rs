@@ -2,9 +2,10 @@
 //! and end-to-end touch tap/scroll/fling/long-press/cancel behavior on a Rune `Runtime`.
 
 use super::touch::{
-    ACTION_CANCEL, ACTION_DOWN, ACTION_HOVER_ENTER, ACTION_HOVER_EXIT, ACTION_HOVER_MOVE, ACTION_MOVE, ACTION_OUTSIDE,
-    ACTION_POINTER_DOWN, ACTION_POINTER_UP, ACTION_SCROLL, ACTION_UP, FLAG_CANCELED, action_to_phase,
-    event_time_ms_to_secs, long_press_ms_to_secs, pointer_id_to_u64, px_to_dp_point,
+    ACTION_CANCEL, ACTION_DOWN, ACTION_HOVER_ENTER, ACTION_HOVER_EXIT, ACTION_HOVER_MOVE,
+    ACTION_MOVE, ACTION_OUTSIDE, ACTION_POINTER_DOWN, ACTION_POINTER_UP, ACTION_SCROLL, ACTION_UP,
+    FLAG_CANCELED, action_to_phase, event_time_ms_to_secs, long_press_ms_to_secs,
+    pointer_id_to_u64, px_to_dp_point,
 };
 use crate::{Cx, El, Env, Runtime, ScrollSpec, TouchPhase, col, el};
 
@@ -27,7 +28,15 @@ fn action_to_phase_maps_every_android_touch_action_and_flag_canceled() {
     assert_eq!(action_to_phase(ACTION_CANCEL, 0), Some(TouchPhase::Cancelled));
 
     // Non-touch actions are ignored.
-    for ignored in [ACTION_OUTSIDE, ACTION_HOVER_MOVE, ACTION_SCROLL, ACTION_HOVER_ENTER, ACTION_HOVER_EXIT, 99, -1] {
+    for ignored in [
+        ACTION_OUTSIDE,
+        ACTION_HOVER_MOVE,
+        ACTION_SCROLL,
+        ACTION_HOVER_ENTER,
+        ACTION_HOVER_EXIT,
+        99,
+        -1,
+    ] {
         assert_eq!(action_to_phase(ignored, 0), None, "action {ignored} must not map to TouchPhase");
     }
 }
@@ -66,8 +75,7 @@ fn android_touch_pipeline_drives_tap_batched_fling_and_400ms_long_press() {
         let _ = (s.touch_controls, s.hover_none);
         let tc = cx.touch_controls();
         let hn = cx.hover_none();
-        col()
-            .size(360.0, 640.0)
+        col().size(360.0, 640.0)
             .child(
                 el().key("btn")
                     .size(360.0, 60.0)
@@ -79,8 +87,7 @@ fn android_touch_pipeline_drives_tap_batched_fling_and_400ms_long_press() {
                     .on_secondary_press(|s: &mut S, _, _| s.holds += 1),
             )
             .child(
-                col()
-                    .key("list")
+                col().key("list")
                     .w_full()
                     .h(400.0)
                     .scroll(ScrollSpec { stick_bottom: false })

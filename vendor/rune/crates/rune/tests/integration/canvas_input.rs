@@ -1,10 +1,7 @@
 //! Canvas input: `on_wheel` ahead of scroll views, pinch, rotation and smart magnify in the
 //! handler's own points, the middle button pressing and dragging elements that opt in, and key
 //! releases.
-use rune::{
-    Cx, El, Env, GesturePhase, Ime, Key, KeyEvent, MagnifyEvent, Mods, Phase, PointerButton, RotateEvent, Runtime,
-    ScrollSpec, TextEdit, TextStyle, WheelEvent, col, el, text_input,
-};
+use rune::{Cx, El, Env, GesturePhase, Ime, Key, KeyEvent, MagnifyEvent, Mods, Phase, PointerButton, RotateEvent, Runtime, ScrollSpec, TextEdit, TextStyle, WheelEvent, col, el, text_input};
 
 #[derive(Default)]
 struct S {
@@ -26,64 +23,31 @@ struct S {
 
 /// A 300 pt page that scrolls, holding a 200 pt canvas at (50, 50) and 600 pt of rows below.
 fn view(s: &S, _: &mut Cx<S>) -> El {
-    let canvas = el()
-        .key("canvas")
-        .w(200.0)
-        .h(200.0)
-        .ml(50.0)
-        .mt(50.0)
+    let canvas = el().key("canvas").w(200.0).h(200.0).ml(50.0).mt(50.0)
         .on_wheel(|s: &mut S, e, _| {
             s.wheels.push(e);
-            if s.takes {
-                s.pan.0 += e.dx;
-                s.pan.1 += e.dy;
-            }
+            if s.takes { s.pan.0 += e.dx; s.pan.1 += e.dy; }
             s.takes
         })
-        .on_magnify(|s: &mut S, e, _| {
-            s.zoom.push((e.delta, e.x, e.y));
-            true
-        })
-        .on_rotate(|s: &mut S, e, _| {
-            s.turns.push(e.degrees);
-            true
-        })
-        .on_smart_magnify(|s: &mut S, x, y, _| {
-            s.smart.push((x, y));
-            true
-        })
+        .on_magnify(|s: &mut S, e, _| { s.zoom.push((e.delta, e.x, e.y)); true })
+        .on_rotate(|s: &mut S, e, _| { s.turns.push(e.degrees); true })
+        .on_smart_magnify(|s: &mut S, x, y, _| { s.smart.push((x, y)); true })
         .pointer_buttons([PointerButton::Middle, PointerButton::Back, PointerButton::Forward])
         .on_drag(|s: &mut S, d, tx| s.drags.push((d.phase, tx.button(), d.dx, d.dy)))
         .on_press_tx(|s: &mut S, tx| s.presses.push(tx.button()))
-        .child(el().key("shape").w(40.0).h(40.0).focusable(true).on_key_up(|s: &mut S, e, _| {
-            s.ups.push(("shape", e.key.clone(), e.mods));
-            false
-        }))
-        .child(
-            text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                .single_line()
-                .key("field")
-                .w(100.0)
-                .h(32.0)
-                .on_edit(|s: &mut S| &mut s.edit),
-        );
-    let plain = el()
-        .key("plain")
-        .w(100.0)
-        .h(40.0)
+        .child(el().key("shape").w(40.0).h(40.0).focusable(true)
+            .on_key_up(|s: &mut S, e, _| { s.ups.push(("shape", e.key.clone(), e.mods)); false }))
+        .child(text_input(&s.edit, TextStyle::new(14.0, 400.0)).single_line().key("field").w(100.0).h(32.0)
+            .on_edit(|s: &mut S| &mut s.edit));
+    let plain = el().key("plain").w(100.0).h(40.0)
         .on_drag(|s: &mut S, _, _| s.plain_drags += 1)
         .on_press(|s: &mut S| s.plain_presses += 1);
-    let rows = (0..15)
-        .fold(col().w_full().child(canvas).child(plain), |c, i| c.child(el().key(format!("row{i}")).w_full().h(40.0)));
-    col()
-        .w_full()
-        .h_full()
+    let rows = (0..15).fold(col().w_full().child(canvas).child(plain), |c, i| c.child(el().key(format!("row{i}")).w_full().h(40.0)));
+    col().w_full().h_full()
         .on_key_up(|s: &mut S, e, _| {
             s.ups.push(("root", e.key.clone(), e.mods));
             let space = e.key == Key::Text(" ".into());
-            if space {
-                s.space = false;
-            }
+            if space { s.space = false; }
             space
         })
         .child(col().key("page").w_full().h(300.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
@@ -100,9 +64,7 @@ fn y_of(rt: &Runtime<S>, key: &str) -> f32 {
 }
 
 /// A pause long enough that the next delta starts a new gesture.
-fn new_gesture(rt: &mut Runtime<S>) {
-    rt.frame(0.15);
-}
+fn new_gesture(rt: &mut Runtime<S>) { rt.frame(0.15); }
 
 #[test]
 fn a_wheel_handler_hears_deltas_before_the_scroll_view_around_it() {
@@ -156,10 +118,7 @@ fn momentum_follows_the_handler_that_took_the_gesture() {
     rt.wheel_event(WheelEvent::new(0.0, -5.0).at(150.0, 280.0).phase(GesturePhase::Began));
     rt.frame(1.0 / 60.0);
     let phases: Vec<_> = rt.state.wheels.iter().map(|e| (e.phase, e.momentum, e.dy)).collect();
-    assert_eq!(
-        phases,
-        [(GesturePhase::Began, false, -10.0), (GesturePhase::Ended, false, 0.0), (GesturePhase::Began, true, -5.0)]
-    );
+    assert_eq!(phases, [(GesturePhase::Began, false, -10.0), (GesturePhase::Ended, false, 0.0), (GesturePhase::Began, true, -5.0)]);
     assert_eq!((rt.state.pan.1, y_of(&rt, "canvas")), (-15.0, 50.0));
 }
 
@@ -234,10 +193,7 @@ fn the_middle_button_drags_only_elements_that_take_it() {
         rt.button_up(150.0, 150.0, button);
     }
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.presses,
-        [PointerButton::Middle, PointerButton::Primary, PointerButton::Back, PointerButton::Forward]
-    );
+    assert_eq!(rt.state.presses, [PointerButton::Middle, PointerButton::Primary, PointerButton::Back, PointerButton::Forward]);
 }
 
 #[test]
@@ -247,11 +203,7 @@ fn a_key_release_goes_to_the_focused_element_then_up_to_the_root() {
     rt.state.space = true;
     assert!(rt.key_up(space.clone()));
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.ups,
-        [("shape", Key::Text(" ".into()), Mods::default()), ("root", Key::Text(" ".into()), Mods::default())],
-        "with nothing focused, every handler hears it, the deepest first"
-    );
+    assert_eq!(rt.state.ups, [("shape", Key::Text(" ".into()), Mods::default()), ("root", Key::Text(" ".into()), Mods::default())], "with nothing focused, every handler hears it, the deepest first");
     assert!(!rt.state.space);
 
     let (x, y) = rt.find("shape").unwrap();
@@ -262,11 +214,7 @@ fn a_key_release_goes_to_the_focused_element_then_up_to_the_root() {
     let shift = Mods { shift: true, ..Mods::default() };
     rt.key_up(KeyEvent { key: Key::Escape, mods: shift });
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.ups,
-        [("shape", Key::Escape, shift), ("root", Key::Escape, shift)],
-        "the focused element first, then its ancestors"
-    );
+    assert_eq!(rt.state.ups, [("shape", Key::Escape, shift), ("root", Key::Escape, shift)], "the focused element first, then its ancestors");
 
     // A key pressed while `shape` had focus still delivers its release to `shape` after a
     // canvas click blurs `shape`.
@@ -276,10 +224,7 @@ fn a_key_release_goes_to_the_focused_element_then_up_to_the_root() {
     rt.pointer_up(150.0, 150.0);
     rt.key_up(space.clone());
     rt.frame(1.0 / 60.0);
-    assert_eq!(
-        rt.state.ups,
-        [("shape", Key::Text(" ".into()), Mods::default()), ("root", Key::Text(" ".into()), Mods::default())]
-    );
+    assert_eq!(rt.state.ups, [("shape", Key::Text(" ".into()), Mods::default()), ("root", Key::Text(" ".into()), Mods::default())]);
 
     // IME composition (and the Enter or Escape release that ends it) never leaks to `on_key_up`.
     let (fx, fy) = rt.find("field").unwrap();

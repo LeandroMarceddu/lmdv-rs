@@ -8,6 +8,8 @@
 //! the newest buffer what it missed (`Slots`). winit keeps the surface's scale and viewport; a
 //! frame is always the window's size in device pixels, so every buffer attached is.
 
+#![allow(unsafe_code)]
+
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 
 use wayland_backend::client::{Backend, ObjectId};
@@ -61,6 +63,8 @@ struct Pool {
     slots: Slots,
     /// The slot `begin` handed out, until `present`.
     painting: Option<usize>,
+    /// Set by `Frames::drop` when the foreign display connection has already failed.
+    dead: bool,
 }
 
 /// Which of a pool's buffers the compositor holds, and what each lacks of the newest frame.
@@ -141,27 +145,19 @@ impl Slots {
     }
 
     /// Slot `at` was painted but nothing of it was sent: it's the newest all the same.
-    pub(super) fn painted(&mut self, at: usize) {
-        self.latest = Some(at);
-    }
+    pub(super) fn painted(&mut self, at: usize) { self.latest = Some(at); }
 
     pub(super) fn released(&mut self, at: usize) {
-        if let Some(slot) = self.slots.get_mut(at) {
-            slot.busy = false;
-        }
+        if let Some(slot) = self.slots.get_mut(at) { slot.busy = false; }
     }
 
     /// No slot's pixels count as a frame any more.
     pub(super) fn forget(&mut self) {
         self.latest = None;
-        for slot in &mut self.slots {
-            slot.stale = Stale::All;
-        }
+        for slot in &mut self.slots { slot.stale = Stale::All; }
     }
 
-    pub(super) fn latest(&self) -> Option<usize> {
-        self.latest
-    }
+    pub(super) fn latest(&self) -> Option<usize> { self.latest }
 }
 
 /// `wl_shm` buffer format for a Wayland CPU-painted window: premultiplied ARGB8888 when alpha
@@ -170,17 +166,28 @@ pub(super) const fn shm_format(alpha: bool) -> wl_shm::Format {
     if alpha { wl_shm::Format::Argb8888 } else { wl_shm::Format::Xrgb8888 }
 }
 
-impl Frames {
-    pub(super) fn has_alpha(&self) -> bool {
-        self.format == wl_shm::Format::Argb8888
-    }
+/// Validated dimensions and byte sizes for a `wl_shm` 3-slot pool, checked before `memfd_create`
+/// and `mmap` so an oversized frame exceeding `i32::MAX` bytes fails without leaking an `mmap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PoolLayout {
+    pub(super) size: (u32, u32),
+    pub(super) stride: usize,
+    pub(super) len: usize,
+    pub(super) pool_size: i32,
+}
 
-    pub(super) fn new(
-        display: *mut std::ffi::c_void,
-        surface: *mut std::ffi::c_void,
-        size: (u32, u32),
-        alpha: bool,
-    ) -> Option<Frames> {
+pub(super) fn pool_layout(size: (u32, u32)) -> Option<PoolLayout> {
+    let (width, height) = (size.0.max(1), size.1.max(1));
+    let stride = (width as usize).checked_mul(4)?;
+    let len = stride.checked_mul(height as usize)?.checked_mul(SLOTS)?;
+    let pool_size = i32::try_from(len).ok()?;
+    Some(PoolLayout { size: (width, height), stride, len, pool_size })
+}
+
+impl Frames {
+    pub(super) fn has_alpha(&self) -> bool { self.format == wl_shm::Format::Argb8888 }
+
+    pub(super) fn new(display: *mut std::ffi::c_void, surface: *mut std::ffi::c_void, size: (u32, u32), alpha: bool) -> Option<Frames> {
         // SAFETY: winit owns this `wl_display` and keeps it alive for the event loop, which
         // outlives every window; a foreign backend never closes it.
         let backend = unsafe { Backend::from_foreign_display(display.cast()) };
@@ -194,23 +201,20 @@ impl Frames {
         let surface = WlSurface::from_id(&conn, id).ok()?;
         // Both formats are ones every compositor takes.
         let format = shm_format(alpha);
-        let mut frames =
-            Frames { conn, queue, state: State::default(), shm, surface, format, pool: None, made: 0, explicit_sync };
+        let mut frames = Frames { conn, queue, state: State::default(), shm, surface, format, pool: None, made: 0, explicit_sync };
         frames.pool = frames.new_pool(size);
         frames.pool.as_ref()?.touch_first();
         Some(frames)
     }
 
     fn new_pool(&mut self, size: (u32, u32)) -> Option<Pool> {
-        let (width, height) = (size.0.max(1), size.1.max(1));
-        let stride = width as usize * 4;
-        let len = stride.checked_mul(height as usize)?.checked_mul(SLOTS)?;
-        let fd = memory_file(len)?;
+        let layout = pool_layout(size)?;
+        let fd = memory_file(layout.len)?;
         // SAFETY: a shared mapping of the whole file just made; unmapped in `Pool::drop`.
         let map = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
-                len,
+                layout.len,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_SHARED,
                 std::os::fd::AsRawFd::as_raw_fd(&fd),
@@ -220,18 +224,19 @@ impl Frames {
         if map == libc::MAP_FAILED {
             return None;
         }
-        let pool = self.shm.create_pool(fd.as_fd(), i32::try_from(len).ok()?, &self.queue.handle(), ());
+        let pool = self.shm.create_pool(fd.as_fd(), layout.pool_size, &self.queue.handle(), ());
         self.made += 1;
         Some(Pool {
             id: self.made,
             pool,
             map: map.cast(),
-            len,
-            size: (width, height),
-            stride,
+            len: layout.len,
+            size: layout.size,
+            stride: layout.stride,
             buffers: Vec::new(),
             slots: Slots::default(),
             painting: None,
+            dead: false,
         })
     }
 
@@ -246,56 +251,28 @@ impl Frames {
         let (format, handle) = (self.format, self.queue.handle());
         let pool = self.pool.as_mut()?;
         for (id, slot) in self.state.released.drain(..) {
-            if id == pool.id {
-                pool.slots.released(slot);
-            }
+            if id == pool.id { pool.slots.released(slot); }
         }
         let (at, fill) = pool.slots.pick()?;
         let frame = pool.stride * pool.size.1 as usize;
         if at == pool.buffers.len() {
             let offset = i32::try_from(frame * at).ok()?;
-            pool.buffers.push(pool.pool.create_buffer(
-                offset,
-                pool.size.0 as i32,
-                pool.size.1 as i32,
-                pool.stride as i32,
-                format,
-                &handle,
-                (pool.id, at),
-            ));
+            pool.buffers.push(pool.pool.create_buffer(offset, pool.size.0 as i32, pool.size.1 as i32, pool.stride as i32, format, &handle, (pool.id, at)));
         }
-        let rows = |r: &[u32; 4]| {
-            (
-                r[1].min(pool.size.1) as usize..r[3].min(pool.size.1) as usize,
-                r[0].min(pool.size.0) as usize * 4,
-                r[2].min(pool.size.0) as usize * 4,
-            )
-        };
+        let rows = |r: &[u32; 4]| (r[1].min(pool.size.1) as usize..r[3].min(pool.size.1) as usize, r[0].min(pool.size.0) as usize * 4, r[2].min(pool.size.0) as usize * 4);
         // SAFETY: both slots lie inside the mapping, a frame each, and don't overlap.
         let copy = |from: usize, rect: &[u32; 4]| unsafe {
             let (ys, x0, x1) = rows(rect);
-            if x1 <= x0 {
-                return;
-            }
+            if x1 <= x0 { return; }
             for y in ys {
                 let row = y * pool.stride + x0;
-                std::ptr::copy_nonoverlapping(
-                    pool.map.add(frame * from + row),
-                    pool.map.add(frame * at + row),
-                    x1 - x0,
-                );
+                std::ptr::copy_nonoverlapping(pool.map.add(frame * from + row), pool.map.add(frame * at + row), x1 - x0);
             }
         };
         let kept = match &fill {
             Fill::Kept => true,
-            Fill::Rects { from, rects } => {
-                rects.iter().for_each(|r| copy(*from, r));
-                true
-            }
-            Fill::All { from } => {
-                copy(*from, &[0, 0, pool.size.0, pool.size.1]);
-                true
-            }
+            Fill::Rects { from, rects } => { rects.iter().for_each(|r| copy(*from, r)); true }
+            Fill::All { from } => { copy(*from, &[0, 0, pool.size.0, pool.size.1]); true }
             Fill::Unknown => false,
         };
         pool.painting = Some(at);
@@ -314,20 +291,12 @@ impl Frames {
         }
         self.surface.attach(Some(&pool.buffers[at]), 0, 0);
         let whole = [0, 0, pool.size.0, pool.size.1];
-        let rects = match put {
-            Put::Rects(rects) => rects,
-            Put::All => std::slice::from_ref(&whole),
-        };
+        let rects = match put { Put::Rects(rects) => rects, Put::All => std::slice::from_ref(&whole) };
         for r in rects {
-            let (x, y, w, h) =
-                (r[0] as i32, r[1] as i32, r[2].saturating_sub(r[0]) as i32, r[3].saturating_sub(r[1]) as i32);
+            let (x, y, w, h) = (r[0] as i32, r[1] as i32, r[2].saturating_sub(r[0]) as i32, r[3].saturating_sub(r[1]) as i32);
             // In buffer pixels where the surface can say so (version 4); before, in surface
             // units, so all of it.
-            if self.surface.version() >= 4 {
-                self.surface.damage_buffer(x, y, w, h);
-            } else {
-                self.surface.damage(0, 0, i32::MAX, i32::MAX);
-            }
+            if self.surface.version() >= 4 { self.surface.damage_buffer(x, y, w, h); } else { self.surface.damage(0, 0, i32::MAX, i32::MAX); }
         }
         self.surface.commit();
         self.conn.flush().ok();
@@ -335,15 +304,16 @@ impl Frames {
         true
     }
 
-    pub(super) fn forget(&mut self) {
-        if let Some(pool) = &mut self.pool {
-            pool.slots.forget();
-        }
+    pub(super) fn commit(&self) {
+        self.surface.commit();
+        self.conn.flush().ok();
     }
 
-    pub(super) fn explicit_sync(&self) -> bool {
-        self.explicit_sync
+    pub(super) fn forget(&mut self) {
+        if let Some(pool) = &mut self.pool { pool.slots.forget(); }
     }
+
+    pub(super) fn explicit_sync(&self) -> bool { self.explicit_sync }
 
     pub(super) fn last(&self) -> Option<(Vec<u8>, (u32, u32))> {
         let pool = self.pool.as_ref()?;
@@ -360,25 +330,22 @@ impl Pool {
     /// asks the kernel for the pages; if the mapping goes first, the kernel refuses.
     fn touch_first(&self) {
         let (map, len) = (self.map as usize, self.stride * self.size.1 as usize);
-        std::thread::Builder::new()
-            .name("rune-frame-touch".into())
-            .spawn(move || {
-                // SAFETY: only makes pages present in a range that is this pool's mapping, or by
-                // then nobody's (the call fails) or another mapping's (its pages become present).
-                unsafe { libc::madvise(map as *mut libc::c_void, len, libc::MADV_POPULATE_WRITE) };
-            })
-            .ok();
+        std::thread::Builder::new().name("rune-frame-touch".into()).spawn(move || {
+            // SAFETY: only makes pages present in a range that is this pool's mapping, or by
+            // then nobody's (the call fails) or another mapping's (its pages become present).
+            unsafe { libc::madvise(map as *mut libc::c_void, len, libc::MADV_POPULATE_WRITE) };
+        }).ok();
     }
 }
 
 impl Drop for Pool {
     fn drop(&mut self) {
-        // A buffer the compositor still shows may go: its memory is the compositor's own
-        // mapping of the file, which nothing writes again.
-        for buffer in &self.buffers {
-            buffer.destroy();
+        if !self.dead {
+            // A buffer the compositor still shows may go: its memory is the compositor's own
+            // mapping of the file, which nothing writes again.
+            for buffer in &self.buffers { buffer.destroy(); }
+            self.pool.destroy();
         }
-        self.pool.destroy();
         // SAFETY: the mapping made in `new_pool`; no slice of it outlives a `&mut Frames`.
         unsafe { libc::munmap(self.map.cast(), self.len) };
     }
@@ -386,6 +353,12 @@ impl Drop for Pool {
 
 impl Drop for Frames {
     fn drop(&mut self) {
+        if crate::platform::wayland::foreign_connection_is_dead(&self.conn) {
+            if let Some(pool) = self.pool.as_mut() { pool.dead = true; }
+            self.pool = None;
+            crate::platform::wayland::forget_foreign_connection(&self.conn);
+            return;
+        }
         self.pool = None;
         self.conn.flush().ok();
     }
@@ -399,26 +372,15 @@ unsafe impl Send for Pool {}
 fn memory_file(len: usize) -> Option<OwnedFd> {
     // SAFETY: a new descriptor, owned from here on.
     let fd = unsafe { libc::memfd_create(c"rune-frame".as_ptr(), libc::MFD_CLOEXEC) };
-    if fd < 0 {
-        return None;
-    }
+    if fd < 0 { return None; }
     // SAFETY: `fd` was just made and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     // SAFETY: sets the length of the file `fd` names.
-    (unsafe { libc::ftruncate(std::os::fd::AsRawFd::as_raw_fd(&fd), libc::off_t::try_from(len).ok()?) } == 0)
-        .then_some(fd)
+    (unsafe { libc::ftruncate(std::os::fd::AsRawFd::as_raw_fd(&fd), libc::off_t::try_from(len).ok()?) } == 0).then_some(fd)
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
-    fn event(
-        _: &mut Self,
-        _: &WlRegistry,
-        _: <WlRegistry as Proxy>::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlRegistry, _: <WlRegistry as Proxy>::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 impl Dispatch<WlShm, ()> for State {
@@ -426,28 +388,11 @@ impl Dispatch<WlShm, ()> for State {
 }
 
 impl Dispatch<WlShmPool, ()> for State {
-    fn event(
-        _: &mut Self,
-        _: &WlShmPool,
-        _: <WlShmPool as Proxy>::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
+    fn event(_: &mut Self, _: &WlShmPool, _: <WlShmPool as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 impl Dispatch<WlBuffer, (u32, usize)> for State {
-    fn event(
-        state: &mut Self,
-        _: &WlBuffer,
-        event: wl_buffer::Event,
-        slot: &(u32, usize),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_buffer::Event::Release = event {
-            state.released.push(*slot);
-        }
+    fn event(state: &mut Self, _: &WlBuffer, event: wl_buffer::Event, slot: &(u32, usize), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_buffer::Event::Release = event { state.released.push(*slot); }
     }
 }

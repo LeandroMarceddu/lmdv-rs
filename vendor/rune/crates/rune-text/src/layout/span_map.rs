@@ -178,10 +178,7 @@ pub(crate) fn flatten_into<K: Ord + Copy, T: Copy>(input: &[(K, K, T)], out: &mu
             active.pop();
         }
         if let Some(&(i, _)) = active.peek() {
-            if last_idx == Some(i)
-                && let Some(last) = out.last_mut()
-                && last.1 == a
-            {
+            if last_idx == Some(i) && let Some(last) = out.last_mut() && last.1 == a {
                 last.1 = b;
             } else {
                 out.push((a, b, input[i].2));

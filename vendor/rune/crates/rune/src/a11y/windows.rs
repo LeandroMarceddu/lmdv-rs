@@ -11,8 +11,8 @@ use accesskit_windows::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_GETOBJECT, WM_KILLFOCUS, WM_NCDESTROY,
-    WM_SETFOCUS, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    GetForegroundWindow, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_GETOBJECT, WM_KILLFOCUS,
+    WM_NCDESTROY, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -33,7 +33,10 @@ struct NativeFocus {
 
 impl NativeFocus {
     const fn from_handles(hwnd: isize, foreground: isize, focus: isize) -> Self {
-        Self { foreground: hwnd != 0 && foreground == hwnd, thread_focus: hwnd != 0 && focus == hwnd }
+        Self {
+            foreground: hwnd != 0 && foreground == hwnd,
+            thread_focus: hwnd != 0 && focus == hwnd,
+        }
     }
 
     const fn is_focused(self) -> bool {
@@ -97,9 +100,7 @@ fn step(state: &mut HostFocus, event: FocusEvent) -> Effects<FocusEffect> {
         | FocusEvent::Activate(native)
         | FocusEvent::Reconcile(native) => HostFocus::from_native(native),
     };
-    if *state == next {
-        return Effects::none();
-    }
+    if *state == next { return Effects::none(); }
     *state = next;
     Effects::one(FocusEffect::UpdateAdapter(next.is_focused()))
 }
@@ -143,7 +144,10 @@ impl SharedState {
     fn new(hwnd: isize, native: NativeFocus, activation: Activation, actions: Actions) -> Self {
         let focus = HostFocus::from_native(native);
         let adapter = accesskit_windows::Adapter::new(HWND(hwnd as *mut _), focus.is_focused(), actions);
-        Self { state: RefCell::new(State { adapter, activation, focus }), reconcile_pending: Cell::new(false) }
+        Self {
+            state: RefCell::new(State { adapter, activation, focus }),
+            reconcile_pending: Cell::new(false),
+        }
     }
 }
 
@@ -173,9 +177,7 @@ fn apply_focus_event(
             return;
         }
     };
-    if let Some(events) = events {
-        raise(events);
-    }
+    if let Some(events) = events { raise(events); }
     flush_pending_focus(shared, hwnd, sample, raise);
 }
 
@@ -194,9 +196,7 @@ fn flush_pending_focus(
                 return;
             }
         };
-        if let Some(events) = events {
-            raise(events);
-        }
+        if let Some(events) = events { raise(events); }
     }
 }
 
@@ -225,9 +225,7 @@ fn update_with(
     apply_focus_event(shared, hwnd, FocusEvent::Reconcile(sample(hwnd)), sample, raise);
     // Raised after the borrow ends: raising may bring a nested WM_GETOBJECT or focus message.
     let events = shared.state.try_borrow_mut().ok().and_then(|mut s| s.adapter.update_if_active(|| update));
-    if let Some(events) = events {
-        raise(events);
-    }
+    if let Some(events) = events { raise(events); }
     flush_pending_focus(shared, hwnd, sample, raise);
 }
 
@@ -236,14 +234,7 @@ pub(super) struct Adapter {
     shared: Rc<SharedState>,
 }
 
-unsafe extern "system" fn subclass(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    message: u32,
-    wparam: usize,
-    lparam: isize,
-    _: usize,
-    data: usize,
-) -> isize {
+unsafe extern "system" fn subclass(hwnd: windows_sys::Win32::Foundation::HWND, message: u32, wparam: usize, lparam: isize, _: usize, data: usize) -> isize {
     let ptr = data as *const SharedState;
     if message == WM_NCDESTROY {
         // SAFETY: removes this subclass; if it was still installed, reclaims the ref `new` gave it.
@@ -280,9 +271,7 @@ unsafe extern "system" fn subclass(
         // Reduced motion, a contrast theme or the system colours changed: the runtime reads them
         // again, without waiting for the window's next activation.
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
-            if let Ok(s) = shared.state.try_borrow() {
-                s.activation.0.push(|i| i.settings = true);
-            }
+            if let Ok(s) = shared.state.try_borrow() { s.activation.0.push(|i| i.settings = true); }
         }
         WM_SETFOCUS | WM_KILLFOCUS | WM_ACTIVATEAPP | WM_ACTIVATE => {
             handle_focus_message(&shared, hwnd as isize, message, wparam, &sample_focus, &mut raise_events);
@@ -305,9 +294,7 @@ impl Adapter {
         if ok == 0 {
             // SAFETY: `SetWindowSubclass` failed so the subclass never took ownership of `data`;
             // reclaim the `Rc` ref created by `Rc::into_raw` above.
-            unsafe {
-                drop(Rc::from_raw(data));
-            }
+            unsafe { drop(Rc::from_raw(data)); }
             return None;
         }
         Some(Adapter { hwnd, shared })
@@ -318,17 +305,11 @@ impl Adapter {
     /// the window's client object, as Win32 controls do.
     pub(super) fn notify(&self, changes: super::tree::Changes) {
         use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, OBJID_CLIENT,
-        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_REORDER, OBJID_CLIENT};
         // SAFETY: plain notifications about a live window this thread owns.
         unsafe {
-            if changes.structure {
-                NotifyWinEvent(EVENT_OBJECT_REORDER, self.hwnd as _, OBJID_CLIENT, CHILDID_SELF as i32);
-            }
-            if changes.moved {
-                NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, self.hwnd as _, OBJID_CLIENT, CHILDID_SELF as i32);
-            }
+            if changes.structure { NotifyWinEvent(EVENT_OBJECT_REORDER, self.hwnd as _, OBJID_CLIENT, CHILDID_SELF as i32); }
+            if changes.moved { NotifyWinEvent(EVENT_OBJECT_LOCATIONCHANGE, self.hwnd as _, OBJID_CLIENT, CHILDID_SELF as i32); }
         }
     }
 

@@ -4,21 +4,18 @@
 //! dropping the link's pressed look, suppressing `on_link` on release (even if the pointer
 //! returns to the start), and starting text selection when `selectable(true)`.
 
-use crate::support::{centre, click, find, tick, wait};
 use rune::{
-    Color, Cursor, Cx, El, Env, Key, KeyEvent, Link, LinkPaint, Mark, MarkRange, Mods, PillStyle, PointerButton,
-    Runtime, ScrollSpec, TextEdit, TextStyle, TouchPhase, col, text, text_input,
+    Color, Cursor, Cx, El, Env, Key, KeyEvent, Link, LinkPaint, Mark, MarkRange, Mods,
+    PillStyle, PointerButton, Runtime, ScrollSpec, TextEdit, TextStyle, TouchPhase, col, text,
+    text_input,
 };
+use crate::support::{centre, click, find, tick, wait};
 
 const BODY: &str = "see open the full report now";
 const RANGE: std::ops::Range<usize> = 4..24;
 
-fn pressed_bg() -> Color {
-    rune::color::hex("#00ff55").unwrap()
-}
-fn pill_bg() -> Color {
-    rune::color::hex("#223344").unwrap()
-}
+fn pressed_bg() -> Color { rune::color::hex("#00ff55").unwrap() }
+fn pill_bg() -> Color { rune::color::hex("#223344").unwrap() }
 
 fn painted(rt: &Runtime<S>, c: Color) -> bool {
     let want = c.premul(1.0);
@@ -48,19 +45,29 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
         .font(style)
         .w(260.0)
         .selectable(s.selectable)
-        .link(Link::new(RANGE.clone(), "https://example.com/report").pressed(LinkPaint::new().bg(pressed_bg())))
+        .link(
+            Link::new(RANGE.clone(), "https://example.com/report")
+                .pressed(LinkPaint::new().bg(pressed_bg())),
+        )
         .on_link(|s: &mut S, id, tx| s.clicks.push((id.to_owned(), tx.button())));
     if s.with_pill {
         t = t.pill(RANGE.clone(), PillStyle::new().bg(pill_bg()));
     }
-    col().w_full().h_full().padding(10.0).gap(12.0).on_press(|s: &mut S| s.ancestor_presses += 1).child(t).child(
-        text_input(&s.edit, style)
-            .key("field")
-            .label("Field")
-            .w(260.0)
-            .on_edit(|s: &mut S| &mut s.edit)
-            .on_link(|s: &mut S, id, tx| s.clicks.push((id.to_owned(), tx.button()))),
-    )
+    col()
+        .w_full()
+        .h_full()
+        .padding(10.0)
+        .gap(12.0)
+        .on_press(|s: &mut S| s.ancestor_presses += 1)
+        .child(t)
+        .child(
+            text_input(&s.edit, style)
+                .key("field")
+                .label("Field")
+                .w(260.0)
+                .on_edit(|s: &mut S| &mut s.edit)
+                .on_link(|s: &mut S, id, tx| s.clicks.push((id.to_owned(), tx.button()))),
+        )
 }
 
 fn rig(selectable: bool, with_pill: bool) -> Runtime<S> {
@@ -167,10 +174,7 @@ fn trembling_click_round_trip_drag_pressed_look_double_click_middle_right_and_to
         assert!(painted(&rt, pressed_bg()) && find(&rt, "https://example.com/report").press == 1.0);
         rt.pointer_move(x + 3.0, y + 2.0);
         tick(&mut rt);
-        assert!(
-            painted(&rt, pressed_bg()) && find(&rt, "https://example.com/report").press == 1.0,
-            "still pressed within CLICK_SLOP"
-        );
+        assert!(painted(&rt, pressed_bg()) && find(&rt, "https://example.com/report").press == 1.0, "still pressed within CLICK_SLOP");
         rt.pointer_up(x + 3.0, y + 2.0);
         tick(&mut rt);
         assert_eq!(rt.state.clicks.len(), 1, "trembling click (selectable={selectable}) must fire on_link");
@@ -185,20 +189,14 @@ fn trembling_click_round_trip_drag_pressed_look_double_click_middle_right_and_to
         assert_eq!(find(&rt, "https://example.com/report").press, 1.0);
         rt.pointer_move(x + 6.0, y);
         tick(&mut rt);
-        assert!(
-            !painted(&rt, pressed_bg()) && find(&rt, "https://example.com/report").press == 0.0,
-            "pressed look ends when drag starts (selectable={selectable})"
-        );
+        assert!(!painted(&rt, pressed_bg()) && find(&rt, "https://example.com/report").press == 0.0, "pressed look ends when drag starts (selectable={selectable})");
         if selectable {
             assert_eq!(rt.cursor(), Cursor::Text, "cursor switches to Text while drag-selecting inside link");
         }
         rt.pointer_move(x, y);
         rt.pointer_up(x, y);
         tick(&mut rt);
-        assert!(
-            rt.state.clicks.is_empty(),
-            "out-and-back past CLICK_SLOP must not fire on_link (selectable={selectable})"
-        );
+        assert!(rt.state.clicks.is_empty(), "out-and-back past CLICK_SLOP must not fire on_link (selectable={selectable})");
     }
 
     // 2. Middle click opens link; middle drag past slop inside link does not.
@@ -293,9 +291,7 @@ fn trembling_click_round_trip_drag_pressed_look_double_click_middle_right_and_to
 #[test]
 fn touch_scroll_starting_on_a_link_in_a_scroll_view_scrolls_without_firing_on_link() {
     #[derive(Default)]
-    struct Sc {
-        clicks: Vec<String>,
-    }
+    struct Sc { clicks: Vec<String> }
     fn sc_view(_: &Sc, _: &mut Cx<Sc>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         let mut inner = col().w_full().gap(8.0);
@@ -327,9 +323,7 @@ fn touch_scroll_starting_on_a_link_in_a_scroll_view_scrolls_without_firing_on_li
 #[test]
 fn link_to_link_drag_and_shift_click_on_selectable_link() {
     #[derive(Default)]
-    struct Two {
-        clicks: Vec<String>,
-    }
+    struct Two { clicks: Vec<String> }
     fn two_view(_: &Two, _: &mut Cx<Two>) -> El {
         let style = TextStyle::new(14.0, 400.0).lh(20.0);
         col().w_full().h_full().padding(10.0).child(
@@ -360,11 +354,7 @@ fn link_to_link_drag_and_shift_click_on_selectable_link() {
     rt.pointer_up(bx, by);
     rt.frame(1.0 / 60.0);
     assert!(rt.state.clicks.is_empty(), "drag from one link to another must open neither");
-    assert!(
-        rt.selected_text().is_some_and(|s| s.contains("and")),
-        "drag across two links selects text: {:?}",
-        rt.selected_text()
-    );
+    assert!(rt.selected_text().is_some_and(|s| s.contains("and")), "drag across two links selects text: {:?}", rt.selected_text());
 
     // Shift+click on a link extends selection from plain text without firing on_link.
     rt.frame(1.0);
@@ -380,11 +370,7 @@ fn link_to_link_drag_and_shift_click_on_selectable_link() {
     rt.frame(1.0 / 60.0);
     rt.physical_input(rune::PhysicalInput::Modifiers(Mods::default()));
     assert!(rt.state.clicks.is_empty(), "Shift+click extending selection into link must not open it");
-    assert!(
-        rt.selected_text().is_some_and(|s| s.starts_with("lead")),
-        "Shift+click extends selection: {:?}",
-        rt.selected_text()
-    );
+    assert!(rt.selected_text().is_some_and(|s| s.starts_with("lead")), "Shift+click extends selection: {:?}", rt.selected_text());
 }
 
 #[test]
@@ -455,9 +441,5 @@ fn threshold_boundaries_touch_out_and_back_and_text_input_touch_tap() {
     rt.touch(4, TouchPhase::Moved, fx + 6.0, fy, 40.02);
     rt.touch(4, TouchPhase::Ended, fx + 6.0, fy, 40.04);
     tick(&mut rt);
-    assert_eq!(
-        rt.state.clicks,
-        [("field-target".into(), PointerButton::Primary)],
-        "6 pt touch tap on text_input link must open it"
-    );
+    assert_eq!(rt.state.clicks, [("field-target".into(), PointerButton::Primary)], "6 pt touch tap on text_input link must open it");
 }

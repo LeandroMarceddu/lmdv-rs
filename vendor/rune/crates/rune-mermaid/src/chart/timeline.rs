@@ -3,7 +3,7 @@
 
 use rune::Align;
 
-use super::{bold, hue, ink, small, soft, solid, strong};
+use super::{bold, hue, ink, section_bands, small, soft, solid, strong};
 use crate::canvas::{Canvas, Measured, Scene, arrowhead, measure_wrap, room, rounded_rect};
 use crate::error::{ParseFail, Skipped, SourceLine};
 use crate::{DiagramStyle, clean, word};
@@ -25,12 +25,7 @@ pub(crate) struct Timeline {
 }
 
 pub(crate) fn parse(header: &str, body: &[SourceLine<'_>], max_items: usize) -> Result<Timeline, ParseFail> {
-    let mut t = Timeline {
-        title: None,
-        sections: Vec::new(),
-        periods: Vec::new(),
-        down: header.trim() == "TD" || header.trim() == "TB",
-    };
+    let mut t = Timeline { title: None, sections: Vec::new(), periods: Vec::new(), down: header.trim() == "TD" || header.trim() == "TB" };
     let mut items = 0;
     let mut skipped = Skipped::default();
     for &line in body {
@@ -90,8 +85,7 @@ pub(crate) fn draw(t: &Timeline, paint: &DiagramStyle) -> Option<Scene> {
     let note = small(paint);
     let inner = COL - 2.0 * PAD[0];
     let times: Vec<Measured> = t.periods.iter().map(|p| measure_wrap(&p.time, head, inner)).collect();
-    let events: Vec<Vec<Measured>> =
-        t.periods.iter().map(|p| p.events.iter().map(|e| measure_wrap(e, note, inner)).collect()).collect();
+    let events: Vec<Vec<Measured>> = t.periods.iter().map(|p| p.events.iter().map(|e| measure_wrap(e, note, inner)).collect()).collect();
     let titles: Vec<Measured> = t.sections.iter().map(|s| measure_wrap(s, head, 4.0 * COL)).collect();
     let x_of = |i: usize| i as f32 * (COL + GAP);
 
@@ -99,13 +93,7 @@ pub(crate) fn draw(t: &Timeline, paint: &DiagramStyle) -> Option<Scene> {
     let mut y = 0.0;
     if !t.sections.is_empty() {
         let band = titles.iter().map(|m| m.size[1]).fold(0.0, f32::max) + 2.0 * PAD[1];
-        for (s, m) in titles.iter().enumerate() {
-            let cols: Vec<usize> = (0..t.periods.len()).filter(|&i| t.periods[i].section == Some(s)).collect();
-            let (Some(&a), Some(&b)) = (cols.first(), cols.last()) else { continue };
-            let fill = solid(paint, hue(s));
-            c.fill(rounded_rect(x_of(a), 0.0, x_of(b) + COL, band, 6.0), fill);
-            c.label(m, [(x_of(a) + x_of(b) + COL) / 2.0, band / 2.0], head, ink(fill), Align::Center);
-        }
+        section_bands(&mut c, &titles, t.periods.len(), |i| t.periods[i].section, x_of, COL, 0.0, band, head, paint);
         y = band + 10.0;
     }
     let box_h = times.iter().map(|m| m.size[1]).fold(0.0, f32::max) + 2.0 * PAD[1];
@@ -128,12 +116,7 @@ pub(crate) fn draw(t: &Timeline, paint: &DiagramStyle) -> Option<Scene> {
         c.shape(rounded_rect(x, y, x + COL, y + box_h, 6.0), soft(paint, h), strong(paint, h), 1.0);
         c.label(m, [x + COL / 2.0, y + box_h / 2.0], head, paint.text, Align::Center);
         for (e, (top, eh)) in events[i].iter().zip(boxes) {
-            c.shape(
-                rounded_rect(x + 6.0, top, x + COL - 6.0, top + eh, 5.0),
-                paint.node_fill,
-                strong(paint, h).alpha(0.55),
-                1.0,
-            );
+            c.shape(rounded_rect(x + 6.0, top, x + COL - 6.0, top + eh, 5.0), paint.node_fill, strong(paint, h).alpha(0.55), 1.0);
             c.label(e, [x + COL / 2.0, top + eh / 2.0], note, paint.text, Align::Center);
             bottom = bottom.max(top + eh);
         }
@@ -191,12 +174,7 @@ fn draw_down(t: &Timeline, paint: &DiagramStyle) -> Option<Scene> {
         for (chip, a) in chips.iter().zip(at) {
             let w = chip.size[0] + 2.0 * PAD[0];
             let ch = chip.size[1] + 2.0 * PAD[1];
-            c.shape(
-                rounded_rect(a[0], a[1], a[0] + w, a[1] + ch, 5.0),
-                soft(paint, h),
-                strong(paint, h).alpha(0.6),
-                1.0,
-            );
+            c.shape(rounded_rect(a[0], a[1], a[0] + w, a[1] + ch, 5.0), soft(paint, h), strong(paint, h).alpha(0.6), 1.0);
             c.label_at(chip, [a[0] + PAD[0], a[1] + PAD[1]], note, paint.text, Align::Start);
         }
         y = row_bottom + 10.0;

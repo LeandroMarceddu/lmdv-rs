@@ -3,20 +3,33 @@
 use super::*;
 
 impl<S: 'static> Live<S> {
+    /// Whether the app's own appearance (and the playground chrome) is dark.
+    pub(super) fn app_dark(&self, app: &S, system_dark: bool) -> bool {
+        self.stage.app_dark.map_or(system_dark, |dark| dark(app))
+    }
+
+    /// The `Env` the open stage's view is built with (a scene's, a story's, or a page's), or
+    /// `None` while the playground is closed.
+    pub(super) fn stage_env(&self, app: &S, env: crate::Env) -> Option<crate::Env> {
+        if !self.core.open { return None; }
+        let dark = self.app_dark(app, env.system_dark);
+        Some(self.core.stage_env(env, dark))
+    }
+
     /// The window's root: the app's view above the bar, or the playground around its stage.
     /// Reached through `Live::view`.
     pub(super) fn compose(&self, app: &S, view: fn(&S, &mut Cx<S>) -> El, cx: &mut Cx<S>, viewport: (f32, f32)) -> El {
-        let dark = self.stage.app_dark.map_or_else(|| cx.system_dark(), |dark| dark(app));
+        let dark = self.app_dark(app, cx.system_dark());
         if !self.core.open {
-            if !self.core.bar {
-                return call(view, app, cx);
-            }
+            if !self.core.bar { return call(view, app, cx); }
             let root = call(view, app, cx);
             return self.core.closed_view(root, dark, viewport);
         }
         let env = self.core.stage_env(cx.env(), dark);
-        let content = self.stage_content(app, view, cx, env);
+        let stage_size = self.core.stage_size(viewport);
+        let content = self.stage_content(app, view, cx, env, stage_size);
         let side_slot = self.side_slot(app, cx);
+        cx.time_scale(self.core.time.composed_scale());
         let chrome = Chrome {
             accent: cx.accent(),
             focus_color: cx.focus_color(),
@@ -26,16 +39,16 @@ impl<S: 'static> Live<S> {
         self.core.open_view(content, side_slot, chrome, dark, viewport)
     }
 
-    fn stage_content(&self, app: &S, view: fn(&S, &mut Cx<S>) -> El, cx: &mut Cx<S>, env: crate::Env) -> Option<El> {
+    fn stage_content(&self, app: &S, view: fn(&S, &mut Cx<S>) -> El, cx: &mut Cx<S>, env: crate::Env, stage_size: (f32, f32)) -> Option<El> {
         if let Some(scene) = self.scene() {
-            return Some(self.nested(cx, env, |c| call(view, &scene.state, c)));
+            return Some(self.nested(cx, env, stage_size, |c| call(view, &scene.state, c)));
         }
         if let Some(page) = self.live_page() {
-            return Some(self.nested(cx, env, |c| page(app, c)));
+            return Some(self.nested(cx, env, stage_size, |c| page(app, c)));
         }
         if self.core.own().is_some() {
             let mut unit = cx.retype::<()>();
-            let root = self.core.own_stage_view(env, &mut unit);
+            let root = self.core.own_stage_view(env, stage_size, &mut unit);
             cx.absorb(unit);
             return root;
         }
@@ -48,11 +61,13 @@ impl<S: 'static> Live<S> {
         if let Some(scene) = self.scene() {
             let (_, view) = self.stage.sides.iter().find(|(s, _)| *s == self.core.selected)?;
             let mut stage = cx.retype::<S>();
+            stage.time_scale(self.core.time.story_scale());
             let root = match view {
                 Side::Stage(view) => view(&scene.state, &mut stage),
                 Side::Real(view) => view(&scene.state, app, &mut stage),
                 Side::Keys(view, _) => view(&scene.state, self.core.side_active(), &mut stage),
             };
+            self.core.time.set_story_scale(stage.core.time_scale);
             cx.absorb(stage);
             return Some(root);
         }
@@ -66,14 +81,15 @@ impl<S: 'static> Live<S> {
     }
 
     /// Runs a stage view of the app's own type with the stage's appearance and motion.
-    fn nested(&self, cx: &mut Cx<S>, env: crate::Env, f: impl FnOnce(&mut Cx<S>) -> El) -> El {
+    fn nested(&self, cx: &mut Cx<S>, env: crate::Env, stage_size: (f32, f32), f: impl FnOnce(&mut Cx<S>) -> El) -> El {
         let mut stage = cx.retype::<S>();
         stage.set_env(env);
+        stage.set_window_size(stage_size);
         stage.clear_chrome();
-        if self.core.reduce_motion {
-            stage.reduced_motion(true);
-        }
+        if self.core.reduce_motion { stage.reduced_motion(true); }
+        stage.time_scale(self.core.time.story_scale());
         let root = f(&mut stage);
+        self.core.time.set_story_scale(stage.core.time_scale);
         cx.absorb(stage);
         root
     }
@@ -93,10 +109,7 @@ impl LiveCore {
         let t = tok::theme(dark);
         // Laid out as the root of a window BAR shorter, as the runtime sizes a root. The
         // runtime finds the root's handlers on it here (`Runtime::app_root`).
-        col()
-            .key("playground-closed")
-            .w(viewport.0)
-            .h(viewport.1)
+        col().key("playground-closed").w(viewport.0).h(viewport.1)
             .child(root.w(viewport.0).h((viewport.1 - BAR).max(0.0)))
             .child(self.bar_view(t))
     }
@@ -106,29 +119,37 @@ impl LiveCore {
         env
     }
 
-    pub(super) fn own_stage_view(&self, env: crate::Env, unit: &mut Cx<()>) -> Option<El> {
+    pub(super) fn stage_size(&self, viewport: (f32, f32)) -> (f32, f32) {
+        let (sidebar_w, side_w) = self.widths(viewport.0);
+        let area = ((viewport.0 - sidebar_w - side_w - 2.0).max(0.0), viewport.1);
+        let frame = self.frame();
+        let preset = self.size.checked_sub(1).and_then(|i| self.sizes.get(i)).map(|(_, size)| *size);
+        let layout = self.layout();
+        let (w, h) = if layout == Stage::Fill { area } else { frame.or(preset).unwrap_or(area) };
+        if layout == Stage::Scroll { ((w - 2.0 * SCROLL_MARGIN).max(0.0), h) } else { (w, h) }
+    }
+
+    pub(super) fn own_stage_view(&self, env: crate::Env, stage_size: (f32, f32), unit: &mut Cx<()>) -> Option<El> {
         let (own, stage) = self.own()?;
         unit.set_env(env);
+        unit.set_window_size(stage_size);
         unit.clear_chrome();
-        if self.reduce_motion {
-            unit.reduced_motion(true);
-        }
-        Some(own.view(stage, unit))
+        if self.reduce_motion { unit.reduced_motion(true); }
+        unit.time_scale(self.time.story_scale());
+        let root = own.view(stage, unit);
+        self.time.set_story_scale(unit.core.time_scale);
+        Some(root)
     }
 
     pub(super) fn own_side_view(&self, unit: &mut Cx<()>) -> Option<El> {
         let (own, stage) = self.own()?;
-        own.side(stage, self.side_active(), unit)
+        unit.time_scale(self.time.story_scale());
+        let root = own.side(stage, self.side_active(), unit);
+        self.time.set_story_scale(unit.core.time_scale);
+        root
     }
 
-    pub(super) fn open_view(
-        &self,
-        content: Option<El>,
-        side_slot: Option<El>,
-        chrome: Chrome,
-        dark: bool,
-        viewport: (f32, f32),
-    ) -> El {
+    pub(super) fn open_view(&self, content: Option<El>, side_slot: Option<El>, chrome: Chrome, dark: bool, viewport: (f32, f32)) -> El {
         let t = tok::theme(dark);
         let (sidebar_w, side_w) = self.widths(viewport.0);
         let stage_w = (viewport.0 - sidebar_w - side_w - 2.0).max(0.0);
@@ -136,19 +157,11 @@ impl LiveCore {
         let stage = match self.region() {
             // The stage has no selection to colour, so a ring inside its edge shows it has the
             // keyboard. It takes no input, so presses reach the story under it.
-            Region::Stage => stage.child(
-                el().key("playground-stage-ring")
-                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                    .border(2.0, chrome.focus_color),
-            ),
+            Region::Stage => stage.child(el().key("playground-stage-ring").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).border(2.0, chrome.focus_color)),
             _ => stage,
         };
         let side = self.side(side_slot, chrome, t, dark, side_w, viewport.1);
-        row()
-            .key("playground")
-            .w(viewport.0)
-            .h(viewport.1)
-            .fill(t.bg)
+        row().key("playground").w(viewport.0).h(viewport.1).fill(t.bg)
             .child(self.sidebar(t, dark, chrome.accent, chrome.titlebar_inset, sidebar_w, viewport.1))
             .child(el().w(1.0).h(viewport.1).fill(t.separator))
             .child(stage)
@@ -159,38 +172,22 @@ impl LiveCore {
     }
 
     fn bar_view(&self, t: Theme) -> El {
-        let stories = match self.order.len() {
-            0 => String::new(),
-            1 => "1 story".into(),
-            n => format!("{n} stories"),
-        };
+        let stories = match self.order.len() { 0 => String::new(), 1 => "1 story".into(), n => format!("{n} stories") };
         let hint = self.shortcut.as_ref().map(keycaps);
-        let summary =
-            [Some(stories).filter(|s| !s.is_empty()), hint].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let open = row()
-            .key("playground-open")
-            .h(20.0)
-            .ml(4.0)
-            .px(6.0)
-            .gap(6.0)
-            .center_y()
-            .radius(radius::SM - 1.0)
-            .hover(t.hover)
-            .press(t.press)
+        let summary = [Some(stories).filter(|s| !s.is_empty()), hint].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let open = row().key("playground-open").h(20.0).ml(4.0).px(6.0).gap(6.0).center_y().radius(radius::SM - 1.0)
+            .hover(t.hover).press(t.press)
             .child(icon(&GRID, 12.0).color(t.text_secondary))
             .child(text("Playground").font(type_::LABEL).color(t.text_secondary))
-            .role("button")
-            .label("Open the playground")
+            .role("button").label("Open the playground")
             .on_press_tx(|_: &mut Controls, tx: &mut Tx| tx.open_playground());
-        col().w_full().h(BAR).fill(t.bg).child(el().w_full().h(1.0).fill(t.separator)).child(
-            row()
-                .w_full()
-                .h(BAR - 1.0)
-                .center_y()
-                .justify_between()
-                .child(open)
-                .child(text(summary).font(type_::LABEL).color(t.text_secondary).pr(10.0)),
-        )
+        col().w_full().h(BAR).fill(t.bg)
+            .child(el().w_full().h(1.0).fill(t.separator))
+            .child(
+                row().w_full().h(BAR - 1.0).center_y().justify_between()
+                    .child(open)
+                    .child(text(summary).font(type_::LABEL).color(t.text_secondary).pr(10.0)),
+            )
     }
 
     /// Along the sidebar's foot: the stage's size, motion and appearance.
@@ -198,25 +195,12 @@ impl LiveCore {
         let dark = self.dark.unwrap_or(window_dark);
         let (glyph, appearance) = if dark { (&MOON, "Dark appearance") } else { (&SUN, "Light appearance") };
         let theme = icon_button(t, "playground-theme", glyph, appearance, false, window_dark, Request::Dark(!dark));
-        let reduce = icon_button(
-            t,
-            "playground-reduce-motion",
-            &MOTION,
-            "Reduce Motion",
-            self.reduce_motion,
-            window_dark,
-            Request::ReduceMotion(!self.reduce_motion),
-        );
+        let reduce = icon_button(t, "playground-reduce-motion", &MOTION, "Reduce Motion", self.reduce_motion, window_dark, Request::ReduceMotion(!self.reduce_motion));
         let sizes = (!self.sizes.is_empty()).then(|| self.size_menu(t));
-        row()
-            .key("playground-stage-controls")
-            .w(sidebar_w)
-            .h(HEADER)
-            .px(8.0)
-            .gap(2.0)
-            .center_y()
+        row().key("playground-stage-controls").w(sidebar_w).h(HEADER).px(8.0).gap(2.0).center_y()
             .children(sizes)
             .child(spacer())
+            .children(self.time_controls(t, window_dark))
             .child(reduce)
             .child(theme)
     }
@@ -229,30 +213,19 @@ impl LiveCore {
             .chain(self.sizes.iter().enumerate().map(|(i, (n, (w, h)))| ((i + 1).to_string(), format!("{n}  {w}×{h}"))))
             .collect();
         let (size, count) = (self.size, self.sizes.len() + 1);
-        row()
-            .key("playground-size")
-            .h(CONTROL)
-            .pl(8.0)
-            .pr(4.0)
-            .gap(2.0)
-            .center_y()
-            .radius(radius::SM)
-            .hover(t.hover)
-            .press(t.press)
-            .child(text(current).font(type_::LABEL).color(t.text))
+        row().key("playground-size").h(CONTROL).pl(8.0).pr(4.0).gap(2.0).center_y().radius(radius::SM).shrink()
+            .hover(t.hover).press(t.press)
+            .child(text(current).font(type_::LABEL).color(t.text).truncate())
             .child(icon(&CHEVRON_DOWN, 16.0).color(t.text_secondary))
-            .role("button")
-            .label("Stage size")
+            .role("button").label("Stage size")
             .on_press_tx(move |_: &mut Controls, tx: &mut Tx| {
                 if !crate::popup_menu_supported() {
-                    tx.playground.push(Request::Size((size + 1) % count));
+                    tx.cold_mut().playground.push(Request::Size((size + 1) % count));
                     return;
                 }
                 let menu = crate::PopupMenu::picker(options.clone(), &size.to_string());
                 tx.popup_menu(menu, "playground-size", |_: &mut Controls, picked, tx| {
-                    if let Some(i) = picked.and_then(|id| id.parse().ok()) {
-                        tx.playground.push(Request::Size(i));
-                    }
+                    if let Some(i) = picked.and_then(|id| id.parse().ok()) { tx.cold_mut().playground.push(Request::Size(i)); }
                 });
             })
     }
@@ -262,10 +235,7 @@ impl LiveCore {
     fn side(&self, side_slot: Option<El>, chrome: Chrome, t: Theme, dark: bool, side_w: f32, height: f32) -> El {
         let i = self.selected;
         let title = (i < self.count()).then(|| {
-            col()
-                .key("playground-title")
-                .px(4.0)
-                .gap(2.0)
+            col().key("playground-title").px(4.0).gap(2.0)
                 .child(text(self.group(i).replace('/', " › ")).font(type_::SECTION).color(t.text_secondary).truncate())
                 .child(text(self.name(i)).font(type_::TITLE).color(t.text).truncate())
         });
@@ -281,79 +251,36 @@ impl LiveCore {
         // the list has it; the picked variant stays grey.
         let on_fill = super::list::focused(chrome.accent);
         let picker = (!variants.is_empty()).then(|| {
-            col()
-                .key("playground-variants")
-                .w_full()
-                .padding(4.0)
-                .gap(2.0)
-                .radius(radius::LG)
-                .fill(t.card)
-                .outline(1.0, 0.0, t.card_border)
+            col().key("playground-variants").w_full().padding(4.0).gap(2.0).radius(radius::LG).fill(t.card).outline(1.0, 0.0, t.card_border)
                 .children(variants.iter().enumerate().take(9).map(|(n, &name)| {
                     let on = n == at;
-                    row()
-                        .key(format!("playground-variant-{n}"))
-                        .w_full()
-                        .h(ROW)
-                        .px(4.0)
-                        .gap(8.0)
-                        .center_y()
-                        .radius(radius::MD)
+                    row().key(format!("playground-variant-{n}")).w_full().h(ROW).px(4.0).gap(8.0).center_y().radius(radius::MD)
                         .fill(if on { selected(t, dark) } else { Color::TRANSPARENT })
-                        .focusable(true)
-                        .focus_highlight(on_fill)
-                        .press(t.press)
+                        .focusable(true).focus_highlight(on_fill).press(t.press)
                         .child(keycap(t, &(n + 1).to_string()))
-                        .child(
-                            text(name).font(type_::BODY).color(if on { t.text } else { t.text_secondary }).truncate(),
-                        )
-                        .role("button")
-                        .label(name)
-                        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.playground.push(Request::Variant(n)))
+                        .child(text(name).font(type_::BODY).color(if on { t.text } else { t.text_secondary }).truncate())
+                        .role("button").label(name)
+                        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.cold_mut().playground.push(Request::Variant(n)))
                 }))
         });
         let triggers = self.triggers();
         let card = (!triggers.is_empty()).then(|| {
-            col()
-                .key("playground-triggers")
-                .w_full()
-                .padding(4.0)
-                .gap(2.0)
-                .radius(radius::LG)
-                .fill(t.card)
-                .outline(1.0, 0.0, t.card_border)
+            col().key("playground-triggers").w_full().padding(4.0).gap(2.0).radius(radius::LG).fill(t.card).outline(1.0, 0.0, t.card_border)
                 .children(triggers.iter().map(|&(key, label)| {
                     let request = if key == 'r' { Request::Replay } else { Request::Trigger(key) };
-                    row()
-                        .key(format!("playground-trigger-{key}"))
-                        .w_full()
-                        .h(ROW)
-                        .px(4.0)
-                        .gap(8.0)
-                        .center_y()
-                        .radius(radius::MD)
-                        .focusable(true)
-                        .focus_highlight(on_fill)
-                        .press(t.press)
+                    row().key(format!("playground-trigger-{key}")).w_full().h(ROW).px(4.0).gap(8.0).center_y().radius(radius::MD)
+                        .focusable(true).focus_highlight(on_fill).press(t.press)
                         .child(keycap(t, &cap(key)))
                         .child(text(label).font(type_::BODY).color(t.text).truncate())
-                        .role("button")
-                        .label(label)
-                        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.playground.push(request.clone()))
+                        .role("button").label(label)
+                        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.cold_mut().playground.push(request.clone()))
                 }))
         });
         let hint = self.hint(variants.len(), slot.is_some() || !variants.is_empty() || !triggers.is_empty());
         // The Windows caption buttons sit over the column's top.
         let insets = chrome.chrome_insets;
         let under_caption = if insets.trailing > 0.0 { insets.height } else { 0.0 };
-        col()
-            .key("playground-side")
-            .w(side_w)
-            .h(height)
-            .px(12.0)
-            .pt(12.0 + under_caption)
-            .pb(12.0)
-            .gap(12.0)
+        col().key("playground-side").w(side_w).h(height).px(12.0).pt(12.0 + under_caption).pb(12.0).gap(12.0)
             .children(title)
             .children(slot)
             .children(picker)
@@ -364,11 +291,7 @@ impl LiveCore {
 
     /// The keys of the column that has the keyboard, under the side column.
     fn hint(&self, variants: usize, controls: bool) -> String {
-        let variants = match variants.min(9) {
-            0 => None,
-            1 => Some("1\u{a0}variant".into()),
-            n => Some(format!("1–{n}\u{a0}variants")),
-        };
+        let variants = match variants.min(9) { 0 => None, 1 => Some("1\u{a0}variant".into()), n => Some(format!("1–{n}\u{a0}variants")) };
         let parts: Vec<Option<String>> = match self.region() {
             Region::List => vec![
                 Some("↑↓\u{a0}stories".into()),
@@ -392,22 +315,13 @@ impl LiveCore {
         let (w, h) = if layout == Stage::Fill { area } else { frame.or(preset).unwrap_or(area) };
         let inner = tok::theme(stage_dark);
         let content = content.unwrap_or_else(|| {
-            col().center().child(
-                text("Add scenes to AppSpec::scenes, or stories to the playground")
-                    .font(type_::BODY)
-                    .color(inner.text_secondary),
-            )
+            col().center().child(text("Add scenes to AppSpec::scenes, or stories to the playground").font(type_::BODY).color(inner.text_secondary))
         });
         let key = format!("playground-stage-{}", self.generation);
         let stage = match layout {
             // A scroll measures its first child, so the margin goes on a column around the content.
-            Stage::Scroll => col().key(key).w(w).h(h).scroll(ScrollSpec { stick_bottom: false }).child(
-                col()
-                    .key("playground-margin")
-                    .w(w)
-                    .padding(SCROLL_MARGIN)
-                    .child(content.w((w - 2.0 * SCROLL_MARGIN).max(0.0))),
-            ),
+            Stage::Scroll => col().key(key).w(w).h(h).scroll(ScrollSpec { stick_bottom: false })
+                .child(col().key("playground-margin").w(w).padding(SCROLL_MARGIN).child(content.w((w - 2.0 * SCROLL_MARGIN).max(0.0)))),
             // Sized as a window sizes its root.
             _ => el().key(key).w(w).h(h).child(content.w(w).h(h)),
         };
@@ -434,14 +348,7 @@ pub(super) fn tertiary(t: Theme) -> Color {
 
 /// A key's cap beside its control in the side column.
 fn keycap(t: Theme, key: &str) -> El {
-    row()
-        .key("cap")
-        .h(20.0)
-        .min_w(22.0)
-        .px(6.0)
-        .center()
-        .radius(radius::SM - 2.0)
-        .fill(t.control_track)
+    row().key("cap").h(20.0).min_w(22.0).px(6.0).center().radius(radius::SM - 2.0).fill(t.control_track)
         .child(text(key.to_owned()).font(type_::LABEL).color(t.text))
 }
 
@@ -458,20 +365,13 @@ fn keycaps(shortcut: &Shortcut) -> String {
 
 /// A quiet square button showing `glyph`, named by `label` in its tooltip; `on` fills it as the
 /// list's selection is filled.
-fn icon_button(t: Theme, key: &str, glyph: &'static Icon, label: &str, on: bool, dark: bool, request: Request) -> El {
-    row()
-        .key(key.to_owned())
-        .size(CONTROL, CONTROL)
-        .center()
-        .radius(radius::SM)
+pub(super) fn icon_button(t: Theme, key: &str, glyph: &'static Icon, label: &str, on: bool, dark: bool, request: Request) -> El {
+    row().key(key.to_owned()).size(CONTROL, CONTROL).center().radius(radius::SM)
         .fill(if on { selected(t, dark) } else { Color::TRANSPARENT })
-        .hover(if on { selected(t, dark) } else { t.hover })
-        .press(t.press)
+        .hover(if on { selected(t, dark) } else { t.hover }).press(t.press)
         .child(icon(glyph, 16.0).color(if on { t.text } else { t.text_secondary }))
-        .role("button")
-        .label(label.to_owned())
-        .help(label.to_owned())
-        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.playground.push(request.clone()))
+        .role("button").label(label.to_owned()).help(label.to_owned())
+        .on_press_tx(move |_: &mut Controls, tx: &mut Tx| tx.cold_mut().playground.push(request.clone()))
 }
 
 pub(super) static CHEVRON_LEFT: Icon = Icon {

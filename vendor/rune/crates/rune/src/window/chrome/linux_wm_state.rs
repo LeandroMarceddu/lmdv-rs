@@ -57,8 +57,14 @@ pub(crate) fn decode_wayland_wm_state(raw: Option<WaylandConfigureState>) -> Win
     let Some(raw) = raw else {
         return WindowManagerState::default();
     };
-    let decoration_mode = if raw.server_decorations { DecorationMode::Server } else { DecorationMode::Client };
-    let tiled_edges = raw.tiled_edges.map(|[top, right, bottom, left]| TiledEdges::new(top, right, bottom, left));
+    let decoration_mode = if raw.server_decorations {
+        DecorationMode::Server
+    } else {
+        DecorationMode::Client
+    };
+    let tiled_edges = raw
+        .tiled_edges
+        .map(|[top, right, bottom, left]| TiledEdges::new(top, right, bottom, left));
     let (window_menu, cap_maximize, minimize, fullscreen) = match raw.capabilities {
         Some(bits) => (
             Some((bits & WAYLAND_CAP_WINDOW_MENU) != 0),
@@ -69,7 +75,13 @@ pub(crate) fn decode_wayland_wm_state(raw: Option<WaylandConfigureState>) -> Win
         None => (None, None, None, None),
     };
     let maximize = if !raw.resizable { Some(false) } else { cap_maximize };
-    let actions = WindowActions { window_menu, maximize, minimize, fullscreen, close: Some(raw.closeable) };
+    let actions = WindowActions {
+        window_menu,
+        maximize,
+        minimize,
+        fullscreen,
+        close: Some(raw.closeable),
+    };
     WindowManagerState { decoration_mode, tiled_edges, actions }
 }
 
@@ -100,12 +112,14 @@ pub(crate) fn read_wayland(window: &winit::window::Window) -> WindowManagerState
     let buttons = window.enabled_buttons();
     let resizable = window.is_resizable() && buttons.contains(WindowButtons::MAXIMIZE);
     let closeable = buttons.contains(WindowButtons::CLOSE);
-    let raw = window.wayland_wm_state().map(|(server_decorations, tiled_edges, capabilities)| WaylandConfigureState {
-        server_decorations,
-        tiled_edges,
-        capabilities,
-        resizable,
-        closeable,
+    let raw = window.wayland_wm_state().map(|(server_decorations, tiled_edges, capabilities)| {
+        WaylandConfigureState {
+            server_decorations,
+            tiled_edges,
+            capabilities,
+            resizable,
+            closeable,
+        }
     });
     decode_wayland_wm_state(raw)
 }

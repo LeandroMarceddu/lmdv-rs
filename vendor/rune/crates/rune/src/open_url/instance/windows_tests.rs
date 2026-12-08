@@ -14,10 +14,14 @@ use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
 use crate::machine::{Attempt, Seq};
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+use super::super::frame::encode_v3;
+use super::super::handoff::DecodedMessage;
 use super::session::{self, Effect, Event, State};
-use super::{
-    ACCEPTED, ANSWER_WITHIN, Listener, MAGIC, MAGIC_V1, MAX_MESSAGE, MAX_V1_WIRE, QUITTING, create, io, io_result, wide,
-};
+use super::{ACCEPTED, ANSWER_WITHIN, Listener, MAGIC, MAGIC_V1, MAGIC_V3, MAX_MESSAGE, MAX_V1_WIRE, QUITTING, create, io, io_result, wide};
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(0);
 
@@ -47,11 +51,36 @@ fn test_pipe_name(label: &str) -> Vec<u16> {
     wide(&format!(r"\\.\pipe\rune-instance-test-{pid}-{seq}-{label}"))
 }
 
-fn start_listener(name: &[u16], timeout: Duration) -> (Listener, mpsc::Receiver<Vec<String>>) {
+fn start_listener(name: &[u16], timeout: Duration) -> (Listener, mpsc::Receiver<DecodedMessage>) {
     let pipe = create(name).expect("create test pipe");
     let (tx, rx) = mpsc::channel();
-    let listener = Listener::start(pipe, timeout, move |args| tx.send(args).is_ok()).expect("start listener");
+    let listener = Listener::start(pipe, timeout, move |msg| {
+        tx.send(msg).is_ok()
+    })
+    .expect("start listener");
     (listener, rx)
+}
+
+fn msg_args(list: &[&str]) -> DecodedMessage {
+    DecodedMessage { id: None, token: None, cwd: None, args: list.iter().map(OsString::from).collect() }
+}
+
+fn send_wire(name: &[u16], msg: &[u8], within: Duration) -> bool {
+    let deadline = crate::time::now() + within;
+    let Some(client) = open_client(name, within) else { return false };
+    let mut ans = [0u8; 1];
+    let wrote = io(client.0, deadline, |o| {
+        // SAFETY: writes `msg`, which outlives the wait in `io`.
+        unsafe { WriteFile(client.0, msg.as_ptr(), msg.len() as u32, std::ptr::null_mut(), o) }
+    });
+    if wrote != Some(msg.len() as u32) {
+        return false;
+    }
+    let read = io(client.0, deadline, |o| {
+        // SAFETY: reads one byte into `ans`, which outlives the wait in `io`.
+        unsafe { ReadFile(client.0, ans.as_mut_ptr(), 1, std::ptr::null_mut(), o) }
+    });
+    read == Some(1) && ans[0] == ACCEPTED
 }
 
 fn open_client(name: &[u16], within: Duration) -> Option<PipeHandle> {
@@ -59,15 +88,7 @@ fn open_client(name: &[u16], within: Duration) -> Option<PipeHandle> {
     loop {
         // SAFETY: `name` is NUL-terminated; opens the client end overlapped.
         let h = unsafe {
-            CreateFileW(
-                name.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                0,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED,
-                std::ptr::null_mut(),
-            )
+            CreateFileW(name.as_ptr(), GENERIC_READ | GENERIC_WRITE, 0, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OVERLAPPED, std::ptr::null_mut())
         };
         if h != INVALID_HANDLE_VALUE {
             return Some(PipeHandle(h));
@@ -139,12 +160,7 @@ fn step_vec(seq: &mut Seq, state: &mut State, timeout: Duration, event: Event<'_
     session::step(seq, state, timeout, event).into_iter().collect()
 }
 
-fn connect_read(
-    seq: &mut Seq,
-    state: &mut State,
-    timeout: Duration,
-    now: std::time::Instant,
-) -> (Attempt, std::time::Instant) {
+fn connect_read(seq: &mut Seq, state: &mut State, timeout: Duration, now: std::time::Instant) -> (Attempt, std::time::Instant) {
     let effects = step_vec(seq, state, timeout, Event::Connected { now });
     match effects.as_slice() {
         [Effect::Read { attempt, deadline, .. }] => (*attempt, *deadline),
@@ -168,10 +184,7 @@ fn session_silent_client_times_out_and_keeps_serving() {
     // Next client is served normally.
     let t1 = t0 + timeout;
     let (a2, _) = connect_read(&mut seq, &mut state, timeout, t1);
-    assert_eq!(
-        step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt: a2, bytes: &v2_message("test://ok") }),
-        vec![Effect::Hold]
-    );
+    assert_eq!(step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt: a2, bytes: &v2_message("test://ok") }), vec![Effect::Hold]);
     let effects = step_vec(&mut seq, &mut state, timeout, Event::Held { now: t1, stopping: false, quitting: false });
     let [Effect::WriteAnswer { attempt: a3, byte: ACCEPTED, cancellable: true, .. }] = effects.as_slice() else {
         panic!("expected WriteAnswer, got {effects:?}")
@@ -180,7 +193,7 @@ fn session_silent_client_times_out_and_keeps_serving() {
     let effects = step_vec(&mut seq, &mut state, timeout, Event::WroteAnswer { attempt: a3, bytes: 1 });
     assert!(matches!(effects.as_slice(), [Effect::DrainAnswer { attempt, .. }] if *attempt == a3));
     let effects = step_vec(&mut seq, &mut state, timeout, Event::DrainEof { attempt: a3 });
-    assert_eq!(effects, vec![Effect::Deliver(vec!["test://ok".into()]), Effect::Disconnect, Effect::Connect]);
+    assert_eq!(effects, vec![Effect::Deliver(msg_args(&["test://ok"])), Effect::Disconnect, Effect::Connect]);
 }
 
 #[test]
@@ -197,10 +210,7 @@ fn session_stale_attempt_changes_nothing() {
     // A stale timeout or read from the earlier connection is ignored.
     assert!(step_vec(&mut seq, &mut state, timeout, Event::TimedOut { attempt: first, err: WAIT_TIMEOUT }).is_empty());
     assert!(step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt: first, bytes: b"garbage" }).is_empty());
-    assert!(
-        step_vec(&mut seq, &mut state, timeout, Event::TimedOut { attempt: Attempt(999), err: WAIT_TIMEOUT })
-            .is_empty()
-    );
+    assert!(step_vec(&mut seq, &mut state, timeout, Event::TimedOut { attempt: Attempt(999), err: WAIT_TIMEOUT }).is_empty());
     assert!(matches!(state, State::Reading { attempt, .. } if attempt == second));
 }
 
@@ -283,10 +293,7 @@ fn session_unanswered_v2_drain_times_out_without_delivering() {
     let (mut seq, mut state) = (Seq::default(), State::default());
 
     let (attempt, _) = connect_read(&mut seq, &mut state, timeout, t0);
-    assert_eq!(
-        step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt, bytes: &v2_message("test://unanswered") }),
-        vec![Effect::Hold]
-    );
+    assert_eq!(step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt, bytes: &v2_message("test://unanswered") }), vec![Effect::Hold]);
     let effects = step_vec(&mut seq, &mut state, timeout, Event::Held { now: t0, stopping: false, quitting: false });
     let [Effect::WriteAnswer { attempt: ans, byte: ACCEPTED, deadline, cancellable: true }] = effects.as_slice() else {
         panic!("expected WriteAnswer, got {effects:?}")
@@ -298,10 +305,7 @@ fn session_unanswered_v2_drain_times_out_without_delivering() {
         vec![Effect::DrainAnswer { attempt: ans, deadline, cancellable: true }]
     );
     let effects = step_vec(&mut seq, &mut state, timeout, Event::TimedOut { attempt: ans, err: WAIT_TIMEOUT });
-    assert_eq!(
-        effects,
-        vec![Effect::AnswerFailed { phase: "flush", err: WAIT_TIMEOUT }, Effect::Disconnect, Effect::Connect]
-    );
+    assert_eq!(effects, vec![Effect::AnswerFailed { phase: "flush", err: WAIT_TIMEOUT }, Effect::Disconnect, Effect::Connect]);
 }
 
 #[test]
@@ -318,13 +322,9 @@ fn session_stop_aborts_silent_read_and_answers_arrived_launch_with_quitting() {
     // A launch that already arrived before stop receives QUITTING with a bounded deadline, then closes.
     let mut state = State::default();
     let (attempt, _) = connect_read(&mut seq, &mut state, timeout, t0);
-    assert_eq!(
-        step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt, bytes: &v2_message("test://quitting") }),
-        vec![Effect::Hold]
-    );
+    assert_eq!(step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt, bytes: &v2_message("test://quitting") }), vec![Effect::Hold]);
     let effects = step_vec(&mut seq, &mut state, timeout, Event::Held { now: t0, stopping: true, quitting: true });
-    let [Effect::WriteAnswer { attempt: ans, byte: QUITTING, deadline, cancellable: false }] = effects.as_slice()
-    else {
+    let [Effect::WriteAnswer { attempt: ans, byte: QUITTING, deadline, cancellable: false }] = effects.as_slice() else {
         panic!("expected non-cancellable QUITTING WriteAnswer, got {effects:?}")
     };
     let (ans, deadline) = (*ans, *deadline);
@@ -332,10 +332,7 @@ fn session_stop_aborts_silent_read_and_answers_arrived_launch_with_quitting() {
     // Repeated Stopped while sending QUITTING is ignored; DrainEof finishes and closes without delivering.
     assert!(step_vec(&mut seq, &mut state, timeout, Event::Stopped).is_empty());
     let _ = step_vec(&mut seq, &mut state, timeout, Event::WroteAnswer { attempt: ans, bytes: 1 });
-    assert_eq!(
-        step_vec(&mut seq, &mut state, timeout, Event::DrainEof { attempt: ans }),
-        vec![Effect::Disconnect, Effect::Close]
-    );
+    assert_eq!(step_vec(&mut seq, &mut state, timeout, Event::DrainEof { attempt: ans }), vec![Effect::Disconnect, Effect::Close]);
     assert_eq!(state, State::Stopped);
 }
 
@@ -353,7 +350,7 @@ fn silent_client_does_not_wedge_pipe() {
     let start = crate::time::now();
     assert!(send_v2(&name, "test://after-silent", WAIT), "real client must be served despite an open silent client");
     assert!(start.elapsed() < WAIT, "real client must be served within the bound");
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-silent".to_owned()]));
+    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-silent"])));
 
     listener.stop();
 }
@@ -365,15 +362,20 @@ fn stop_aborts_connected_silent_client_promptly() {
     let (tx, _rx) = mpsc::channel();
     let (reading_tx, reading_rx) = mpsc::channel();
     // Long client timeout: `stop()` must cancel immediately instead of waiting for it.
-    let listener = Listener::start_notifying_read(pipe, LONG_TIMEOUT, reading_tx, move |args| tx.send(args).is_ok())
-        .expect("start listener");
+    let listener = Listener::start_notifying_read(pipe, LONG_TIMEOUT, reading_tx, move |args| {
+        tx.send(args).is_ok()
+    })
+    .expect("start listener");
 
     let _silent = open_client(&name, WAIT).expect("silent client connects");
     reading_rx.recv_timeout(WAIT).expect("server enters ReadFile on silent client");
 
     let start = crate::time::now();
     listener.stop();
-    assert!(start.elapsed() < LONG_TIMEOUT / 2, "stop must abort a silent client without waiting for the read timeout");
+    assert!(
+        start.elapsed() < LONG_TIMEOUT / 2,
+        "stop must abort a silent client without waiting for the read timeout"
+    );
 
     // Pipe handle must have been closed so the name can be claimed again immediately.
     let reopened = create(&name).expect("pipe name must be free after stop");
@@ -390,11 +392,8 @@ fn silent_client_after_valid_message_does_not_wedge_answer() {
     let hostile = open_client(&name, WAIT).expect("hostile client connects");
     assert!(write_all(&hostile, &v2_message("test://unanswered"), WAIT));
 
-    assert!(
-        send_v2(&name, "test://after-unanswered", WAIT),
-        "real client must be served after a client ignores its answer"
-    );
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-unanswered".to_owned()]));
+    assert!(send_v2(&name, "test://after-unanswered", WAIT), "real client must be served after a client ignores its answer");
+    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-unanswered"])));
 
     drop(hostile);
     listener.stop();
@@ -414,8 +413,11 @@ fn oversized_v2_length_rejected_immediately() {
 
         let start = crate::time::now();
         assert!(send_v2(&name, "test://after-bad-len", WAIT), "pipe must keep serving after oversized length");
-        assert!(start.elapsed() < LONG_TIMEOUT / 2, "oversized length must be rejected before the client timeout");
-        assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-bad-len".to_owned()]));
+        assert!(
+            start.elapsed() < LONG_TIMEOUT / 2,
+            "oversized length must be rejected before the client timeout"
+        );
+        assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-bad-len"])));
         drop(client);
     }
 
@@ -446,7 +448,7 @@ fn endless_v1_message_is_bounded_and_pipe_keeps_serving() {
     drop(client);
 
     assert!(send_v2(&name, "test://after-flood", WAIT));
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-flood".to_owned()]));
+    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-flood"])));
 
     listener.stop();
 }
@@ -461,8 +463,11 @@ fn garbage_prefix_rejected_immediately() {
 
     let start = crate::time::now();
     assert!(send_v2(&name, "test://after-garbage", WAIT));
-    assert!(start.elapsed() < LONG_TIMEOUT / 2, "non-magic prefix must be rejected before the timeout");
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-garbage".to_owned()]));
+    assert!(
+        start.elapsed() < LONG_TIMEOUT / 2,
+        "non-magic prefix must be rejected before the timeout"
+    );
+    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-garbage"])));
 
     listener.stop();
 }
@@ -492,7 +497,7 @@ fn slowloris_client_dropped_at_total_deadline() {
     });
 
     assert!(send_v2(&name, "test://after-slowloris", WAIT));
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://after-slowloris".to_owned()]));
+    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(msg_args(&["test://after-slowloris"])));
 
     done.store(true, Ordering::Release);
     trickle.join().ok();
@@ -510,7 +515,10 @@ fn v1_client_message_is_delivered() {
     assert!(write_all(&client, &msg, WAIT));
     drop(client);
 
-    assert_eq!(rx.recv_timeout(WAIT).ok(), Some(vec!["test://legacy".to_owned(), "second-arg".to_owned()]));
+    assert_eq!(
+        rx.recv_timeout(WAIT).ok(),
+        Some(msg_args(&["test://legacy", "second-arg"]))
+    );
 
     listener.stop();
 }
@@ -529,4 +537,58 @@ fn session_stop_while_writing_or_draining_cancellable_answer_closes() {
         vec![Effect::AnswerFailed { phase: "write", err: ERROR_OPERATION_ABORTED }, Effect::Disconnect, Effect::Close]
     );
     assert_eq!(state, State::Stopped);
+}
+
+#[test]
+fn session_v3_preserves_cwd_and_unpaired_surrogates() {
+    let t0 = crate::time::now();
+    let timeout = Duration::from_secs(1);
+    let (mut seq, mut state) = (Seq::default(), State::default());
+
+    let cwd = PathBuf::from(r"C:\work\project");
+    let raw_arg = OsString::from_wide(&[0xD800, b'x' as u16]);
+    let args = vec![OsString::from("--new-window"), raw_arg];
+    let wire = encode_v3("launch-v3", None, Some(&cwd), &args);
+    assert!(wire.starts_with(MAGIC_V3));
+
+    let (attempt, _) = connect_read(&mut seq, &mut state, timeout, t0);
+    assert_eq!(step_vec(&mut seq, &mut state, timeout, Event::ReadBytes { attempt, bytes: &wire }), vec![Effect::Hold]);
+    let effects = step_vec(&mut seq, &mut state, timeout, Event::Held { now: t0, stopping: false, quitting: false });
+    let [Effect::WriteAnswer { attempt: ans, byte: ACCEPTED, .. }] = effects.as_slice() else {
+        panic!("expected ACCEPTED WriteAnswer, got {effects:?}");
+    };
+    let ans = *ans;
+    let _ = step_vec(&mut seq, &mut state, timeout, Event::WroteAnswer { attempt: ans, bytes: 1 });
+    let effects = step_vec(&mut seq, &mut state, timeout, Event::DrainEof { attempt: ans });
+    assert_eq!(
+        effects,
+        vec![
+            Effect::Deliver(DecodedMessage {
+                id: Some("launch-v3".into()),
+                token: None,
+                cwd: Some(cwd),
+                args,
+            }),
+            Effect::Disconnect,
+            Effect::Connect,
+        ]
+    );
+}
+
+#[test]
+fn v3_client_preserves_cwd_and_os_args_over_named_pipe() {
+    let name = test_pipe_name("v3-os");
+    let (listener, rx) = start_listener(&name, WAIT);
+
+    let cwd = Path::new(r"C:\Users\example\docs");
+    let raw_arg = OsString::from_wide(&[0xD83D, b'f' as u16]);
+    let args = vec![OsString::from("--new-window"), OsString::from("./notes"), raw_arg];
+    let wire = encode_v3("pipe-v3", None, Some(cwd), &args);
+    assert!(send_wire(&name, &wire, WAIT), "v3 client should be accepted over named pipe");
+    let got = rx.recv_timeout(WAIT).expect("receive v3 payload");
+    assert_eq!(got.id.as_deref(), Some("pipe-v3"));
+    assert_eq!(got.cwd.as_deref(), Some(cwd));
+    assert_eq!(got.args, args);
+
+    listener.stop();
 }

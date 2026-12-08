@@ -36,14 +36,8 @@ fn build_baseline_list(rows: usize) -> (BaselineTaffyTree<usize>, NodeId, Vec<[N
     let mut tree = BaselineTaffyTree::new();
     tree.disable_rounding();
     let icon_s = Style { size: Size { width: length(22.0), height: length(22.0) }, ..Style::DEFAULT };
-    let title_s =
-        Style { flex_shrink: 1.0, size: Size { width: length(140.0), height: length(18.0) }, ..Style::DEFAULT };
-    let sub_s = Style {
-        flex_grow: 1.0,
-        flex_shrink: 1.0,
-        size: Size { width: length(220.0), height: length(18.0) },
-        ..Style::DEFAULT
-    };
+    let title_s = Style { flex_shrink: 1.0, size: Size { width: length(140.0), height: length(18.0) }, ..Style::DEFAULT };
+    let sub_s = Style { flex_grow: 1.0, flex_shrink: 1.0, size: Size { width: length(220.0), height: length(18.0) }, ..Style::DEFAULT };
     let copy_s = Style {
         display: Display::Flex,
         flex_direction: FlexDirection::Row,
@@ -162,17 +156,18 @@ fn sync_store_list(store: &mut LayoutStore, rows: usize, key_base: u64, dirty_ro
 
 fn solve_store(store: &mut LayoutStore, root: SlotId, room: Size<AvailableSpace>) {
     store.compute_layout(root, room, |inputs, _ctx, style| {
-        taffy::compute_leaf_layout(
-            inputs,
-            style,
-            |_, _| 0.0,
-            |known, _| Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) },
-        )
+        taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, _| Size {
+            width: known.width.unwrap_or(0.0),
+            height: known.height.unwrap_or(0.0),
+        })
     });
 }
 
 fn run_isolated_paired_bench(samples: usize) {
-    let room = Size { width: AvailableSpace::Definite(SIZE.0), height: AvailableSpace::Definite(SIZE.1) };
+    let room = Size {
+        width: AvailableSpace::Definite(SIZE.0),
+        height: AvailableSpace::Definite(SIZE.1),
+    };
 
     let mut base_mem_500 = Vec::with_capacity(samples);
     let mut comp_mem_500 = Vec::with_capacity(samples);
@@ -390,7 +385,9 @@ fn kitchen_sink_view(s: &AppState) -> El {
         .font(TextStyle::new(fs, 500.0))
         .min_w(60.0)
         .max_w(180.0);
-    let b = text("Second baseline item").key("txt_b").font(TextStyle::new(fs + 4.0, 400.0));
+    let b = text("Second baseline item")
+        .key("txt_b")
+        .font(TextStyle::new(fs + 4.0, 400.0));
     if s.reordered {
         top_row = top_row.child(b).child(a);
     } else {
@@ -409,8 +406,10 @@ fn kitchen_sink_view(s: &AppState) -> El {
     }
 
     let anchor_btn = el().key("anchor_target").size(120.0, 34.0).fill(Color::WHITE);
-    let anchored_pop =
-        el().key("anchored_pop").anchored("anchor_target", Side::Bottom, Align::Start, 6.0).size(160.0, 48.0);
+    let anchored_pop = el()
+        .key("anchored_pop")
+        .anchored("anchor_target", Side::Bottom, Align::Start, 6.0)
+        .size(160.0, 48.0);
     let anchored_fit_pop = col()
         .key("anchored_fit_pop")
         .anchored_fit("anchor_target", Side::Bottom, Align::Start, 6.0)
@@ -463,9 +462,11 @@ fn app_view(s: &AppState, _: &mut Cx<AppState>) -> El {
             } else {
                 rows.virtual_rows(s.titles.len(), ROW, |s: &AppState, i| Cow::Borrowed(s.keys[i].as_str()), list_row)
             };
-            col().key("root").w_full().h_full().child(
-                col().key("list").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows),
-            )
+            col()
+                .key("root")
+                .w_full()
+                .h_full()
+                .child(col().key("list").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
         }
         Mode::Grid => {
             let cell = (SIZE.0 - 16.0) / COLUMNS as f32;
@@ -477,9 +478,11 @@ fn app_view(s: &AppState, _: &mut Cx<AppState>) -> El {
                 .growth(GrowthSpec::default())
                 .virtualize(cell)
                 .children((0..s.row_keys.len()).map(|r| grid_row(s, r).key(s.row_keys[r].clone())));
-            col().key("root").w_full().h_full().child(
-                col().key("grid").w_full().grow(1.0).shrink().scroll(ScrollSpec { stick_bottom: false }).child(rows),
-            )
+            col()
+                .key("root")
+                .w_full()
+                .h_full()
+                .child(col().key("grid").w_full().grow(1.0).shrink().scroll(ScrollSpec { stick_bottom: false }).child(rows))
         }
         Mode::KitchenSink => kitchen_sink_view(s),
     }
@@ -510,8 +513,7 @@ fn run_runtime_suite(samples: usize) {
 
     // 1. Kitchen-sink layout digest across initial frame + reorder/scale/remove mutation frame.
     let text = TextSystem::default();
-    let mut rt =
-        Runtime::with_text(AppState::new(Mode::KitchenSink, false, 1800), app_view, SIZE, Env::new(true, 2.0), text);
+    let mut rt = Runtime::with_text(AppState::new(Mode::KitchenSink, false, 1800), app_view, SIZE, Env::new(true, 2.0), text);
     rt.on_key = Some(on_key);
     rt.frame(0.0);
     let keys = [
@@ -636,7 +638,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let samples: usize = value("--samples").map_or(25, |s| s.parse().expect("--samples N"));
-    if !args.iter().any(|a| a == "--runtime-only") {
+    if ! args.iter().any(|a| a == "--runtime-only") {
         run_isolated_paired_bench(samples);
     }
     run_runtime_suite(samples);

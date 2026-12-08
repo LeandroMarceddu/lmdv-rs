@@ -135,7 +135,11 @@ pub(crate) enum State {
 impl State {
     pub(crate) fn new(shape: Shape) -> Self {
         let count = shape.count();
-        if count == 0 { Self::Initialized } else { Self::Uninitialized { shape, uninit: UninitBits::all_set(count) } }
+        if count == 0 {
+            Self::Initialized
+        } else {
+            Self::Uninitialized { shape, uninit: UninitBits::all_set(count) }
+        }
     }
 
     #[cfg(test)]
@@ -176,9 +180,7 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
     let mut effects = Effects::none();
     match event {
         Event::Attach { sub, load, store } => {
-            if let Some(idx) = shape.index(sub)
-                && uninit.get(idx)
-            {
+            if let Some(idx) = shape.index(sub) && uninit.get(idx) {
                 if load != LoadKind::Clear {
                     effects.push(Effect::PromoteLoadToClear);
                 }
@@ -193,9 +195,7 @@ pub(crate) fn step(state: &mut State, event: Event) -> Effects<Effect> {
             for layer in range.base_layer..end_layer {
                 for mip in range.base_mip..end_mip {
                     let sub = Subresource { mip, layer };
-                    if let Some(idx) = shape.index(sub)
-                        && uninit.get(idx)
-                    {
+                    if let Some(idx) = shape.index(sub) && uninit.get(idx) {
                         uninit.clear(idx);
                         effects.push(Effect::ClearSubresource(sub));
                     }

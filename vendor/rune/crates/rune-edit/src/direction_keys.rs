@@ -36,26 +36,14 @@ pub enum DirChord {
 /// One modifier key going down or up (`ctrl` and `shift` the flags after it): the next state,
 /// and the direction a release sets. Active on Windows only, matching Chrome.
 #[doc(hidden)]
-pub fn step_dir_chord(
-    state: DirChord,
-    modifier: Modifier,
-    pressed: bool,
-    ctrl: bool,
-    shift: bool,
-) -> (DirChord, Option<Flow>) {
+pub fn step_dir_chord(state: DirChord, modifier: Modifier, pressed: bool, ctrl: bool, shift: bool) -> (DirChord, Option<Flow>) {
     if !cfg!(target_os = "windows") {
         return (DirChord::Idle, None);
     }
     step_dir_chord_win(state, modifier, pressed, ctrl, shift)
 }
 
-fn step_dir_chord_win(
-    state: DirChord,
-    modifier: Modifier,
-    pressed: bool,
-    ctrl: bool,
-    shift: bool,
-) -> (DirChord, Option<Flow>) {
+fn step_dir_chord_win(state: DirChord, modifier: Modifier, pressed: bool, ctrl: bool, shift: bool) -> (DirChord, Option<Flow>) {
     use Modifier::*;
     match (state, modifier, pressed) {
         (DirChord::Idle, ControlLeft | ControlRight, true) if !shift => (DirChord::Ctrl, None),

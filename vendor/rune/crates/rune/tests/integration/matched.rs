@@ -5,11 +5,7 @@ fn view(zoomed: &bool, _: &mut Cx<bool>) -> El {
     let tile = |size: f32| el().key("tile").matched("tile").size(size, size).fill(Color::WHITE).radius(4.0);
     let mut left = el().key("left").size(100.0, 200.0);
     let mut right = el().key("right").size(200.0, 200.0);
-    if *zoomed {
-        right = right.child(tile(160.0))
-    } else {
-        left = left.child(tile(40.0))
-    }
+    if *zoomed { right = right.child(tile(160.0)) } else { left = left.child(tile(40.0)) }
     row().size(300.0, 200.0).child(left).child(right)
 }
 
@@ -92,20 +88,11 @@ fn reduced_motion_swaps_in_place() {
 #[test]
 fn children_scale_with_the_flight() {
     fn view(zoomed: &bool, _: &mut Cx<bool>) -> El {
-        let tile = |size: f32| {
-            el().key("tile")
-                .matched("tile")
-                .size(size, size)
-                .fill(Color::WHITE)
-                .child(el().key("dot").size(size / 4.0, size / 4.0).fill(Color::BLACK))
-        };
+        let tile = |size: f32| el().key("tile").matched("tile").size(size, size).fill(Color::WHITE)
+            .child(el().key("dot").size(size / 4.0, size / 4.0).fill(Color::BLACK));
         let mut left = el().key("left").size(100.0, 200.0);
         let mut right = el().key("right").size(200.0, 200.0);
-        if *zoomed {
-            right = right.child(tile(160.0))
-        } else {
-            left = left.child(tile(40.0))
-        }
+        if *zoomed { right = right.child(tile(160.0)) } else { left = left.child(tile(40.0)) }
         row().size(300.0, 200.0).child(left).child(right)
     }
     let mut rt = Runtime::new(false, view, (300.0, 200.0), Env::new(true, 1.0));
@@ -127,11 +114,7 @@ fn unmatched_elements_are_untouched() {
         let tile = |size: f32| el().key("tile").size(size, size).fill(Color::WHITE);
         let mut left = el().key("left").size(100.0, 200.0);
         let mut right = el().key("right").size(200.0, 200.0);
-        if *zoomed {
-            right = right.child(tile(160.0))
-        } else {
-            left = left.child(tile(40.0))
-        }
+        if *zoomed { right = right.child(tile(160.0)) } else { left = left.child(tile(40.0)) }
         row().size(300.0, 200.0).child(left).child(right)
     }
     let mut rt = Runtime::new(false, plain, (300.0, 200.0), Env::new(true, 1.0));
@@ -155,15 +138,8 @@ fn a_matched_element_inside_a_matched_one_flies_its_own_straight_path() {
         let mut left = el().key("left").size(100.0, 200.0);
         let mut right = el().key("right").size(200.0, 200.0);
         if *zoomed {
-            right = right.child(
-                col()
-                    .key("card")
-                    .matched("card")
-                    .size(160.0, 80.0)
-                    .fill(Color::WHITE)
-                    .child(el().key("gap").size(10.0, 40.0))
-                    .child(badge(40.0)),
-            );
+            right = right.child(col().key("card").matched("card").size(160.0, 80.0).fill(Color::WHITE)
+                .child(el().key("gap").size(10.0, 40.0)).child(badge(40.0)));
         } else {
             left = left.child(col().key("card").matched("card").size(40.0, 40.0).fill(Color::WHITE).child(badge(10.0)));
         }
@@ -194,13 +170,8 @@ fn a_matched_element_inside_a_matched_one_flies_its_own_straight_path() {
 
 /// 0: the tile in the left box, 1: in the right box, 2: gone, 3: the right box gone with it.
 fn removable(state: &u8, _: &mut Cx<u8>) -> El {
-    let tile = |size: f32| {
-        el().key("tile")
-            .matched("tile")
-            .size(size, size)
-            .fill(Color::WHITE)
-            .child(el().key("dot").size(size / 4.0, size / 4.0).fill(Color::BLACK))
-    };
+    let tile = |size: f32| el().key("tile").matched("tile").size(size, size).fill(Color::WHITE)
+        .child(el().key("dot").size(size / 4.0, size / 4.0).fill(Color::BLACK));
     let mut left = el().key("left").size(100.0, 200.0);
     let mut right = el().key("right").size(200.0, 200.0);
     match state {
@@ -229,10 +200,7 @@ fn a_flight_removed_mid_way_exits_without_a_pop() {
             rt.frame(1.0 / 120.0);
             let Some(now) = rt.presented("tile") else { break };
             let dot = rt.presented("dot").unwrap().0;
-            assert!(
-                (dot[2] - now.0[2] / 4.0).abs() < 1.5,
-                "children stay scaled with the flight ({gone}): {now:?} {dot:?}"
-            );
+            assert!((dot[2] - now.0[2] / 4.0).abs() < 1.5, "children stay scaled with the flight ({gone}): {now:?} {dot:?}");
             assert!(jump(now.0, last.0) < 12.0, "continuous ({gone}): {last:?} -> {now:?}");
             assert!(now.1 <= last.1 + 1e-3, "fades out ({gone}): {} -> {}", last.1, now.1);
             faded |= now.1 > 0.2 && now.1 < 0.8;
@@ -247,9 +215,8 @@ fn a_flight_removed_mid_way_exits_without_a_pop() {
 fn a_fast_flight_waits_for_its_entering_parent() {
     // The flight lands well before the right box finishes entering with a scale and fade.
     fn view(zoomed: &bool, _: &mut Cx<bool>) -> El {
-        let tile = |size: f32| {
-            el().key("tile").matched("tile").size(size, size).fill(Color::WHITE).motion(Spring::new(0.08, 0.0))
-        };
+        let tile = |size: f32| el().key("tile").matched("tile").size(size, size).fill(Color::WHITE)
+            .motion(Spring::new(0.08, 0.0));
         let r = row().size(300.0, 200.0);
         if *zoomed {
             r.child(el().key("left").size(100.0, 200.0))
@@ -281,19 +248,12 @@ fn reduced_motion_fades_the_old_one_with_the_parent_it_leaves_with() {
     fn view(zoomed: &bool, _: &mut Cx<bool>) -> El {
         let r = row().size(300.0, 200.0);
         if *zoomed {
-            r.child(el().key("spacer").size(100.0, 200.0)).child(
-                el().key("right")
-                    .size(200.0, 200.0)
-                    .child(el().key("new").matched("tile").size(160.0, 160.0).fill(Color::WHITE)),
-            )
+            r.child(el().key("spacer").size(100.0, 200.0)).child(el().key("right").size(200.0, 200.0)
+                .child(el().key("new").matched("tile").size(160.0, 160.0).fill(Color::WHITE)))
         } else {
-            r.child(
-                col()
-                    .key("left")
-                    .size(100.0, 200.0)
-                    .child(el().key("old").matched("tile").size(40.0, 40.0).fill(Color::WHITE))
-                    .child(el().key("peer").size(40.0, 40.0).fill(Color::WHITE)),
-            )
+            r.child(col().key("left").size(100.0, 200.0)
+                .child(el().key("old").matched("tile").size(40.0, 40.0).fill(Color::WHITE))
+                .child(el().key("peer").size(40.0, 40.0).fill(Color::WHITE)))
         }
     }
     let mut rt = Runtime::new(false, view, (300.0, 200.0), Env::new(true, 1.0));
@@ -314,21 +274,12 @@ fn reduced_motion_fades_the_old_one_with_the_parent_it_leaves_with() {
 /// A tile two parents deep in content, in the left box or, zoomed, in the right box.
 fn nested(zoomed: &bool, _: &mut Cx<bool>) -> El {
     let tile = |size: f32| {
-        el().key("tile").matched("tile").size(size, size).fill(Color::WHITE).child(
-            row()
-                .key("pill")
-                .w_full()
-                .h(20.0)
-                .child(el().key("mark").size(8.0, 8.0).child(el().key("dot").size(4.0, 4.0).fill(Color::BLACK))),
-        )
+        el().key("tile").matched("tile").size(size, size).fill(Color::WHITE)
+            .child(row().key("pill").w_full().h(20.0).child(el().key("mark").size(8.0, 8.0).child(el().key("dot").size(4.0, 4.0).fill(Color::BLACK))))
     };
     let mut left = el().key("left").size(100.0, 200.0);
     let mut right = el().key("right").size(200.0, 200.0);
-    if *zoomed {
-        right = right.child(tile(160.0))
-    } else {
-        left = left.child(tile(40.0))
-    }
+    if *zoomed { right = right.child(tile(160.0)) } else { left = left.child(tile(40.0)) }
     row().size(300.0, 200.0).child(left).child(right)
 }
 
@@ -368,21 +319,11 @@ fn offset_view(s: &OffsetState, _: &mut Cx<OffsetState>) -> El {
     let mut root = el().key("root").size(400.0, 300.0);
     if s.step == 0 {
         let mut a = el().key("a").matched("t").size(40.0, 40.0).fill(Color::WHITE).radius(4.0);
-        if let Some([x, y]) = s.src_off {
-            a = a.offset(x, y);
-        }
-        if let Some(l) = &s.src_live {
-            a = a.live_offset(l);
-        }
-        if let Some(k) = s.src_scale {
-            a = a.scale(k);
-        }
-        if let Some(l) = &s.src_live_scale {
-            a = a.live_scale(l);
-        }
-        if let Some(r) = s.src_rot {
-            a = a.rotate(r);
-        }
+        if let Some([x, y]) = s.src_off { a = a.offset(x, y); }
+        if let Some(l) = &s.src_live { a = a.live_offset(l); }
+        if let Some(k) = s.src_scale { a = a.scale(k); }
+        if let Some(l) = &s.src_live_scale { a = a.live_scale(l); }
+        if let Some(r) = s.src_rot { a = a.rotate(r); }
         if let Some([ax, ay]) = s.anc_src_off {
             root = root.child(el().key("anc-a").size(400.0, 300.0).offset(ax, ay).child(a));
         } else {
@@ -390,35 +331,18 @@ fn offset_view(s: &OffsetState, _: &mut Cx<OffsetState>) -> El {
         }
     } else if s.step == 1 {
         let mut b = el().key("b").matched("t").size(40.0, 40.0).absolute(200.0, 100.0).fill(Color::WHITE).radius(4.0);
-        if let Some([x, y]) = s.dst_off {
-            b = b.offset(x, y);
-        }
-        if let Some(l) = &s.dst_live {
-            b = b.live_offset(l);
-        }
-        if let Some(k) = s.dst_scale {
-            b = b.scale(k);
-        }
-        if let Some(l) = &s.dst_live_scale {
-            b = b.live_scale(l);
-        }
-        if let Some(r) = s.dst_rot {
-            b = b.rotate(r);
-        }
+        if let Some([x, y]) = s.dst_off { b = b.offset(x, y); }
+        if let Some(l) = &s.dst_live { b = b.live_offset(l); }
+        if let Some(k) = s.dst_scale { b = b.scale(k); }
+        if let Some(l) = &s.dst_live_scale { b = b.live_scale(l); }
+        if let Some(r) = s.dst_rot { b = b.rotate(r); }
         if let Some([ax, ay]) = s.anc_dst_off {
             root = root.child(el().key("anc-b").size(400.0, 300.0).offset(ax, ay).child(b));
         } else {
             root = root.child(b);
         }
     } else {
-        let c = el()
-            .key("c")
-            .matched("t")
-            .size(40.0, 40.0)
-            .absolute(100.0, 200.0)
-            .offset(15.0, -25.0)
-            .fill(Color::WHITE)
-            .radius(4.0);
+        let c = el().key("c").matched("t").size(40.0, 40.0).absolute(100.0, 200.0).offset(15.0, -25.0).fill(Color::WHITE).radius(4.0);
         root = root.child(c);
     }
     root
@@ -426,9 +350,7 @@ fn offset_view(s: &OffsetState, _: &mut Cx<OffsetState>) -> El {
 
 fn settle_offset(rt: &mut Runtime<OffsetState>) {
     rt.frame(0.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 120.0); }
 }
 
 fn fly_offset(rt: &mut Runtime<OffsetState>, key: &str) -> ([f32; 4], [f32; 4], f32) {
@@ -449,9 +371,7 @@ fn fly_offset(rt: &mut Runtime<OffsetState>, key: &str) -> ([f32; 4], [f32; 4], 
 fn matched_own_offset_source_starts_at_source_presented_rect() {
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -467,9 +387,7 @@ fn matched_own_offset_source_starts_at_source_presented_rect() {
 fn matched_own_offset_target_starts_at_source_and_lands_with_target_offset() {
     let mut rt = Runtime::new(
         OffsetState { dst_off: Some([-50.0, 40.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -485,9 +403,7 @@ fn matched_own_offset_target_starts_at_source_and_lands_with_target_offset() {
 fn matched_own_offset_both_flies_between_presented_rects() {
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), dst_off: Some([-50.0, 40.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -505,9 +421,7 @@ fn matched_own_live_offset_source_target_and_moving() {
     let src_live = Live::new([30.0, 20.0]);
     let mut rt = Runtime::new(
         OffsetState { src_live: Some(src_live.clone()), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -522,9 +436,7 @@ fn matched_own_live_offset_source_target_and_moving() {
     let src_live = Live::new([10.0, 5.0]);
     let mut rt = Runtime::new(
         OffsetState { src_live: Some(src_live.clone()), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     src_live.set([45.0, 35.0]);
@@ -535,19 +447,14 @@ fn matched_own_live_offset_source_target_and_moving() {
     src_live.set([90.0, 80.0]);
     rt.update(|s, _| s.step = 1);
     let (first, rest, _) = fly_offset(&mut rt, "b");
-    assert!(
-        jump(first, drawn) < 1.0,
-        "moving live_offset must start from last drawn rect: drawn={drawn:?}, first={first:?}"
-    );
+    assert!(jump(first, drawn) < 1.0, "moving live_offset must start from last drawn rect: drawn={drawn:?}, first={first:?}");
     assert_eq!(rest, [200.0, 100.0, 40.0, 40.0]);
 
     // 3. Target live_offset (settled and mutated mid-flight)
     let dst_live = Live::new([-50.0, 40.0]);
     let mut rt = Runtime::new(
         OffsetState { dst_live: Some(dst_live.clone()), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -557,13 +464,9 @@ fn matched_own_live_offset_source_target_and_moving() {
     let first = rt.presented("b").unwrap().0;
     assert!(jump(first, src) < 1.0, "target live_offset applied early: src={src:?}, first={first:?}");
     // Step part way, then shift target live_offset mid-flight.
-    for _ in 0..10 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..10 { rt.frame(1.0 / 120.0); }
     dst_live.set([-20.0, 60.0]);
-    for _ in 0..360 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..360 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.presented("b").unwrap().0, [180.0, 160.0, 40.0, 40.0]);
 
     // 4. Both live_offset
@@ -571,9 +474,7 @@ fn matched_own_live_offset_source_target_and_moving() {
     let dst_live = Live::new([-50.0, 40.0]);
     let mut rt = Runtime::new(
         OffsetState { src_live: Some(src_live), dst_live: Some(dst_live), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -589,9 +490,7 @@ fn matched_own_live_offset_source_target_and_moving() {
 fn matched_ancestor_offset_guard() {
     let mut rt = Runtime::new(
         OffsetState { anc_src_off: Some([30.0, 20.0]), anc_dst_off: Some([-50.0, 40.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -607,15 +506,11 @@ fn matched_ancestor_offset_guard() {
 fn matched_own_offset_mid_flight_rematch_continues_from_presented_rect() {
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), dst_off: Some([-50.0, 40.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     rt.update(|s, _| s.step = 1);
-    for _ in 0..15 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..15 { rt.frame(1.0 / 120.0); }
     let mid = rt.presented("b").unwrap().0;
     assert!(mid[0] > 45.0 && mid[0] < 135.0, "mid-flight before rematch: {mid:?}");
     rt.update(|s, _| s.step = 2);
@@ -638,9 +533,7 @@ fn matched_own_offset_mid_flight_rematch_continues_from_presented_rect() {
 fn matched_own_offset_reduced_motion_swaps_at_target_presented_rect() {
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), dst_off: Some([-50.0, 40.0]), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     rt.set_system_reduced_motion(true);
     settle_offset(&mut rt);
@@ -653,7 +546,8 @@ fn matched_own_offset_reduced_motion_swaps_at_target_presented_rect() {
 #[test]
 fn matched_own_offset_inside_scroll_view() {
     fn view(switched: &bool, _: &mut Cx<bool>) -> El {
-        let mut inner = col().key("inner").w_full().child(el().w_full().h(200.0));
+        let mut inner = col().key("inner").w_full()
+            .child(el().w_full().h(200.0));
         if !*switched {
             inner = inner.child(el().key("a").matched("t").size(40.0, 40.0).offset(25.0, 15.0).fill(Color::WHITE));
         } else {
@@ -663,32 +557,21 @@ fn matched_own_offset_inside_scroll_view() {
         let scroller = col().key("list").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).child(inner);
         let mut root = el().key("root").size(400.0, 300.0).child(scroller);
         if *switched {
-            root = root.child(
-                el().key("b")
-                    .matched("t")
-                    .size(40.0, 40.0)
-                    .absolute(220.0, 80.0)
-                    .offset(-30.0, 20.0)
-                    .fill(Color::WHITE),
-            );
+            root = root.child(el().key("b").matched("t").size(40.0, 40.0).absolute(220.0, 80.0).offset(-30.0, 20.0).fill(Color::WHITE));
         }
         root
     }
     let mut rt = Runtime::new(false, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.wheel(150.0, 100.0, -150.0);
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    for _ in 0..30 { rt.frame(1.0 / 60.0); }
     let src = rt.presented("a").unwrap().0;
     assert_eq!(src, [25.0, 65.0, 40.0, 40.0]);
     rt.update(|s, _| *s = true);
     rt.frame(0.001);
     let first = rt.presented("b").unwrap().0;
     assert!(jump(first, src) < 1.0, "scrolled source own offset: src={src:?}, first={first:?}");
-    for _ in 0..360 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..360 { rt.frame(1.0 / 120.0); }
     assert_eq!(rt.presented("b").unwrap().0, [190.0, 100.0, 40.0, 40.0]);
 }
 
@@ -697,9 +580,7 @@ fn matched_own_scale_with_and_without_own_offset() {
     // Source scale(2.0) + offset(30, 20)
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), src_scale: Some(2.0), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -714,9 +595,7 @@ fn matched_own_scale_with_and_without_own_offset() {
     // Target scale(2.0) + offset(-50, 40)
     let mut rt = Runtime::new(
         OffsetState { dst_off: Some([-50.0, 40.0]), dst_scale: Some(2.0), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -731,15 +610,11 @@ fn matched_own_scale_with_and_without_own_offset() {
     // Mid-flight rematch when target has own scale(2.0)
     let mut rt = Runtime::new(
         OffsetState { dst_scale: Some(2.0), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     rt.update(|s, _| s.step = 1);
-    for _ in 0..15 {
-        rt.frame(1.0 / 120.0);
-    }
+    for _ in 0..15 { rt.frame(1.0 / 120.0); }
     let mid = rt.presented("b").unwrap().0;
     rt.update(|s, _| s.step = 2);
     rt.frame(0.001);
@@ -756,9 +631,7 @@ fn matched_own_live_scale_and_rotated_source_offset() {
             src_live_scale: Some(Live::new(2.0)),
             ..Default::default()
         },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -775,9 +648,7 @@ fn matched_own_live_scale_and_rotated_source_offset() {
             dst_live_scale: Some(Live::new(2.0)),
             ..Default::default()
         },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;
@@ -789,9 +660,7 @@ fn matched_own_live_scale_and_rotated_source_offset() {
     // Rotated source with own offset: flight starts at the rotated, offset presented rect.
     let mut rt = Runtime::new(
         OffsetState { src_off: Some([30.0, 20.0]), src_rot: Some(0.5), ..Default::default() },
-        offset_view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
+        offset_view, (400.0, 300.0), Env::new(true, 1.0),
     );
     settle_offset(&mut rt);
     let src = rt.presented("a").unwrap().0;

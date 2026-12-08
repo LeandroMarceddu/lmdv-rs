@@ -1,7 +1,7 @@
 use std::ops::Range;
 use std::sync::Mutex;
 
-use super::{GpuMemoryPolicy, choose, current, to_wgpu_hints, wgpu_hints};
+use super::{GpuMemoryPolicy, MEMORY_USAGE_BLOCK_SIZE, choose, current, to_wgpu_hints, wgpu_hints};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -28,12 +28,24 @@ fn assert_manual_range(hints: wgpu::MemoryHints, expected: Range<u64>) {
 #[test]
 fn default_policy_is_memory_usage() {
     assert_eq!(GpuMemoryPolicy::default(), GpuMemoryPolicy::MemoryUsage);
-    assert!(matches!(to_wgpu_hints(&GpuMemoryPolicy::default()), wgpu::MemoryHints::MemoryUsage));
+    assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::default()), MEMORY_USAGE_BLOCK_SIZE);
+    // Keep device and derived host bounds (half device, clamped to 4..=256 MiB) aligned to 4 MiB
+    // so gpu-allocator neither rounds up nor logs alignment warnings.
+    assert_eq!(MEMORY_USAGE_BLOCK_SIZE, (4 * MIB)..(16 * MIB));
+    for bound in [
+        MEMORY_USAGE_BLOCK_SIZE.start,
+        MEMORY_USAGE_BLOCK_SIZE.end,
+        (MEMORY_USAGE_BLOCK_SIZE.start / 2).clamp(4 * MIB, 256 * MIB),
+        (MEMORY_USAGE_BLOCK_SIZE.end / 2).clamp(4 * MIB, 256 * MIB),
+    ] {
+        assert_eq!(bound % (4 * MIB), 0, "bound {bound} must be a 4 MiB multiple");
+        assert!((4 * MIB..=256 * MIB).contains(&bound));
+    }
 }
 
 #[test]
 fn converts_performance_memory_usage_and_manual_ranges() {
-    assert!(matches!(to_wgpu_hints(&GpuMemoryPolicy::MemoryUsage), wgpu::MemoryHints::MemoryUsage));
+    assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::MemoryUsage), MEMORY_USAGE_BLOCK_SIZE);
     assert!(matches!(to_wgpu_hints(&GpuMemoryPolicy::Performance), wgpu::MemoryHints::Performance));
     assert_manual_range(
         to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: (4 * MIB)..(8 * MIB) }),
@@ -49,14 +61,23 @@ fn converts_performance_memory_usage_and_manual_ranges() {
 #[test]
 fn manual_range_normalizes_zero_inverted_and_huge_bounds() {
     assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: 0..0 }), 1..1);
-    assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: 0..(8 * MIB) }), 1..(8 * MIB));
+    assert_manual_range(
+        to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: 0..(8 * MIB) }),
+        1..(8 * MIB),
+    );
     let range = |start, end| Range { start, end };
     assert_manual_range(
         to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: range(16 * MIB, 4 * MIB) }),
         (16 * MIB)..(16 * MIB),
     );
-    assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: range(u64::MAX, 0) }), u64::MAX..u64::MAX);
-    assert_manual_range(to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: 1..u64::MAX }), 1..u64::MAX);
+    assert_manual_range(
+        to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: range(u64::MAX, 0) }),
+        u64::MAX..u64::MAX,
+    );
+    assert_manual_range(
+        to_wgpu_hints(&GpuMemoryPolicy::Manual { block_size: 1..u64::MAX }),
+        1..u64::MAX,
+    );
 }
 
 #[test]
@@ -66,8 +87,14 @@ fn choose_updates_current_and_reports_effective_changes() {
 
     let _ = choose(GpuMemoryPolicy::MemoryUsage);
     assert_eq!(current(), GpuMemoryPolicy::MemoryUsage);
-    assert!(matches!(wgpu_hints(), wgpu::MemoryHints::MemoryUsage));
+    assert_manual_range(wgpu_hints(), MEMORY_USAGE_BLOCK_SIZE);
     assert!(!choose(GpuMemoryPolicy::MemoryUsage), "repeating active policy is a no-op");
+    assert!(
+        !choose(GpuMemoryPolicy::Manual { block_size: MEMORY_USAGE_BLOCK_SIZE }),
+        "explicit Manual matching MemoryUsage produces identical effective hints",
+    );
+    assert_eq!(current(), GpuMemoryPolicy::Manual { block_size: MEMORY_USAGE_BLOCK_SIZE });
+    assert!(!choose(GpuMemoryPolicy::MemoryUsage));
 
     assert!(choose(GpuMemoryPolicy::Performance));
     assert_eq!(current(), GpuMemoryPolicy::Performance);

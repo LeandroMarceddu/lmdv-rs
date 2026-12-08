@@ -3,23 +3,18 @@
 //! from its start along with other texts or covers the element's whole copied text. A partial copy
 //! of one text alone goes without its prefix.
 
-use crate::support::{command, drag, glyphs, wait};
 use rune::{Cx, El, Env, Runtime, TextStyle, col, text};
+use crate::support::{command, drag, glyphs, wait};
 
 fn view(_: &(), _: &mut Cx<()>) -> El {
     let style = TextStyle::new(14.0, 400.0).lh(20.0);
     let t = |content: &str, key: &str| text(content.to_owned()).key(key).font(style).w_full().selectable(true);
-    col().w_full().h_full().padding(10.0).child(
-        col()
-            .key("group")
-            .w(400.0)
-            .gap(12.0)
-            .selection_group(true)
+    col().w_full().h_full().padding(10.0)
+        .child(col().key("group").w(400.0).gap(12.0).selection_group(true)
             .child(t("first para", "a").copy_breaks(2, 2))
             .child(t("one", "i0").copy_prefix("- "))
             .child(t("two", "i1").copy_prefix("- "))
-            .child(t("plain", "p")),
-    )
+            .child(t("plain", "p")))
 }
 
 fn runtime() -> (Runtime<()>, rune::clipboard::MemoryClipboard) {
@@ -30,12 +25,8 @@ fn runtime() -> (Runtime<()>, rune::clipboard::MemoryClipboard) {
     (rt, clipboard)
 }
 
-fn before(g: (f32, f32)) -> (f32, f32) {
-    (g.0 - 3.0, g.1)
-}
-fn after(g: (f32, f32)) -> (f32, f32) {
-    (g.0 + 3.0, g.1)
-}
+fn before(g: (f32, f32)) -> (f32, f32) { (g.0 - 3.0, g.1) }
+fn after(g: (f32, f32)) -> (f32, f32) { (g.0 + 3.0, g.1) }
 
 #[test]
 fn copy_leaves_the_breaks_and_prefixes_texts_ask_for() {
@@ -69,3 +60,4 @@ fn a_whole_single_text_keeps_its_prefix_and_partial_goes_without() {
     drag(&mut rt, before(one[1]), after(two[2]));
     assert_eq!(rt.selected_text().as_deref(), Some("ne\n- two"));
 }
+

@@ -1,9 +1,7 @@
 //! `El::on_key`, `El::icon_rotation`, `El::level` and `El::expanded`, `El::help_when_truncated`
 //! and `Tx::mods`: what a virtualised tree or table needs from the core.
 use super::*;
-use crate::{
-    Cx, El, Env, Icon, Key, KeyEvent, Mods, PhysicalInput, TextEdit, TextStyle, col, el, icon, row, text_input,
-};
+use crate::{Cx, El, Env, Icon, Key, KeyEvent, Mods, PhysicalInput, TextEdit, TextStyle, col, el, icon, row, text_input};
 
 #[derive(Default)]
 struct Keys {
@@ -17,11 +15,7 @@ struct Keys {
 /// arrows), inside an outer handler, beside a text field.
 fn keyed(s: &Keys, _: &mut Cx<Keys>) -> El {
     let rows = col().key("rows").role("listbox").focus_group().children((0..3).map(|i| {
-        row()
-            .key(format!("row{i}"))
-            .size(100.0, 20.0)
-            .focusable(true)
-            .on_press(move |s: &mut Keys| s.log.push(format!("press {i}")))
+        row().key(format!("row{i}")).size(100.0, 20.0).focusable(true).on_press(move |s: &mut Keys| s.log.push(format!("press {i}")))
     }));
     let list = col()
         .key("list")
@@ -46,12 +40,7 @@ fn keyed(s: &Keys, _: &mut Cx<Keys>) -> El {
             hit
         })
         .child(list)
-        .child(
-            text_input(&s.field, TextStyle::new(14.0, 400.0))
-                .key("field")
-                .size(200.0, 30.0)
-                .on_edit(|s: &mut Keys| &mut s.field),
-        );
+        .child(text_input(&s.field, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 30.0).on_edit(|s: &mut Keys| &mut s.field));
     col().size(300.0, 200.0).child(el().key("pad").size(300.0, 10.0)).child(outer)
 }
 
@@ -80,19 +69,11 @@ fn a_keyed_control_takes_its_keys_before_focus_navigation_innermost_first() {
     let mut rt = Runtime::new(Keys::default(), keyed, (300.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     press(&mut rt, Key::Tab);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("list"),
-        "Tab reaches a control that owns its keys, without Full Keyboard Access"
-    );
+    assert_eq!(focused(&rt).as_deref(), Some("list"), "Tab reaches a control that owns its keys, without Full Keyboard Access");
     rt.state.outer_down = true;
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Left);
-    assert_eq!(
-        rt.state.log,
-        ["list Down", "outer Left"],
-        "the list answers Down before the outer handler; Left falls through to it"
-    );
+    assert_eq!(rt.state.log, ["list Down", "outer Left"], "the list answers Down before the outer handler; Left falls through to it");
     assert_eq!(focused(&rt).as_deref(), Some("list"), "focus navigation never saw the arrow");
 }
 
@@ -139,9 +120,7 @@ fn a_press_sees_the_modifiers_held() {
         seen: Vec<Mods>,
     }
     fn view(_: &S, _: &mut Cx<S>) -> El {
-        col()
-            .size(100.0, 100.0)
-            .child(el().key("b").size(100.0, 100.0).on_press_tx(|s: &mut S, tx: &mut Tx| s.seen.push(tx.mods())))
+        col().size(100.0, 100.0).child(el().key("b").size(100.0, 100.0).on_press_tx(|s: &mut S, tx: &mut Tx| s.seen.push(tx.mods())))
     }
     let mut rt = Runtime::new(S::default(), view, (100.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -162,8 +141,7 @@ fn icon_rotation_springs_and_jumps_under_reduced_motion() {
         open: bool,
     }
     fn view(s: &S, _: &mut Cx<S>) -> El {
-        static CHEVRON: Icon =
-            Icon { name: "test-chevron", view: 16.0, body: r#"<path d="M5 6.5L8 9.5L11 6.5" stroke="currentColor"/>"# };
+        static CHEVRON: Icon = Icon { name: "test-chevron", view: 16.0, body: r#"<path d="M5 6.5L8 9.5L11 6.5" stroke="currentColor"/>"# };
         col().size(100.0, 100.0).child(
             icon(&CHEVRON, 16.0)
                 .key("chevron")
@@ -270,12 +248,7 @@ fn a_truncation_tooltip_shows_only_while_the_text_is_cut() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().size(400.0, 100.0).child(
             row().size(s.w, 20.0).child(
-                crate::text("A rather long file name.rs")
-                    .key("cell")
-                    .font(TextStyle::new(13.0, 400.0))
-                    .truncate()
-                    .shrink()
-                    .help_when_truncated("A rather long file name.rs"),
+                crate::text("A rather long file name.rs").key("cell").font(TextStyle::new(13.0, 400.0)).truncate().shrink().help_when_truncated("A rather long file name.rs"),
             ),
         )
     }
@@ -283,10 +256,7 @@ fn a_truncation_tooltip_shows_only_while_the_text_is_cut() {
     rt.set_native_help(true);
     rt.frame(0.0);
     assert_eq!(rt.help_regions().len(), 1, "cut short, the cell offers its whole text");
-    assert_eq!(
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cell")).unwrap().help.as_deref(),
-        Some("A rather long file name.rs")
-    );
+    assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cell")).unwrap().help.as_deref(), Some("A rather long file name.rs"));
     rt.update(|s, _| s.w = 380.0);
     rt.frame(0.0);
     assert!(rt.help_regions().is_empty(), "the whole text shows, so no tooltip");
@@ -302,12 +272,7 @@ fn a_faded_text_that_runs_past_its_box_reads_as_cut() {
     fn view(s: &S, _: &mut Cx<S>) -> El {
         col().size(400.0, 100.0).child(
             row().size(s.w, 20.0).child(
-                crate::text("A rather long file name.rs")
-                    .key("cell")
-                    .font(TextStyle::new(13.0, 400.0))
-                    .truncate_fade()
-                    .shrink()
-                    .help_when_truncated("A rather long file name.rs"),
+                crate::text("A rather long file name.rs").key("cell").font(TextStyle::new(13.0, 400.0)).truncate_fade().shrink().help_when_truncated("A rather long file name.rs"),
             ),
         )
     }
@@ -315,15 +280,9 @@ fn a_faded_text_that_runs_past_its_box_reads_as_cut() {
     rt.set_native_help(true);
     rt.frame(0.0);
     let i = rt.tree.nodes.iter().position(|n| n.key.as_deref() == Some("cell")).unwrap();
-    assert!(
-        rt.tree.nodes[i].text_cut(2.0) && rt.tree.nodes[i].elided.is_none(),
-        "a fade cuts nothing out of the layout"
-    );
+    assert!(rt.tree.nodes[i].text_cut(2.0) && rt.tree.nodes[i].elided.is_none(), "a fade cuts nothing out of the layout");
     assert_eq!(rt.help_regions().len(), 1, "faded out, the cell offers its whole text");
-    assert_eq!(
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cell")).unwrap().help.as_deref(),
-        Some("A rather long file name.rs")
-    );
+    assert_eq!(rt.elements().into_iter().find(|e| e.key.as_deref() == Some("cell")).unwrap().help.as_deref(), Some("A rather long file name.rs"));
     rt.update(|s, _| s.w = 380.0);
     rt.frame(0.0);
     assert!(rt.help_regions().is_empty(), "the whole text shows, so no tooltip");
@@ -335,12 +294,9 @@ fn twins(_: &(), _: &mut Cx<()>) -> El {
     let list = |scope: &str| {
         col().key(scope.to_owned()).w(100.0).h(200.0).child(
             col().key("viewport").w_full().h_full().scroll(crate::ScrollSpec { stick_bottom: false }).child(
-                col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
-                    1000,
-                    20.0,
+                col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(1000, 20.0,
                     |_: &(), i| std::borrow::Cow::Owned(format!("r{i}")),
-                    |_: &(), _| el().w_full().h(20.0),
-                ),
+                    |_: &(), _| el().w_full().h(20.0)),
             ),
         )
     };
@@ -368,33 +324,24 @@ fn scroll_into_view_in_reveals_only_inside_its_scope() {
 fn scroll_into_view_in_does_not_scroll_viewports_outside_its_scope() {
     // Vertical columns inside a horizontal strip: revealing inside column 3 must not jump the strip.
     fn columns(_: &(), _: &mut Cx<()>) -> El {
-        col().w_full().h_full().child(row().key("strip").size(900.0, 400.0).scroll_x().children((0..4).map(|c| {
-            col().key(format!("c{c}")).size(300.0, 400.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
-                col().key(format!("list{c}")).w_full().growth(crate::GrowthSpec::default()).virtual_rows(
-                    100,
-                    20.0,
-                    move |_: &(), i| std::borrow::Cow::Owned(format!("row-{c}-{i}")),
-                    |_: &(), _| el().w_full().h(20.0),
-                ),
-            )
-        })))
+        col().w_full().h_full().child(
+            row().key("strip").size(900.0, 400.0).scroll_x().children((0..4).map(|c| {
+                col().key(format!("c{c}")).size(300.0, 400.0).scroll(crate::ScrollSpec { stick_bottom: false }).child(
+                    col().key(format!("list{c}")).w_full().growth(crate::GrowthSpec::default())
+                        .virtual_rows(100, 20.0, move |_: &(), i| std::borrow::Cow::Owned(format!("row-{c}-{i}")), |_: &(), _| el().w_full().h(20.0)),
+                )
+            })),
+        )
     }
     let mut rt = Runtime::new((), columns, (900.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    for _ in 0..5 {
-        rt.frame(0.016);
-    }
-    let x_of = |rt: &Runtime<()>, key: &str| {
-        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect[0])
-    };
+    for _ in 0..5 { rt.frame(0.016); }
+    let x_of = |rt: &Runtime<()>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect[0]);
     let scroll_x = |rt: &Runtime<()>, path: &str| rt.scroll.scrolls[&rt.tree.path_ids[path]].x.offset;
     let scroll_y = |rt: &Runtime<()>, path: &str| rt.scroll.scrolls[&rt.tree.path_ids[path]].offset;
 
     assert_eq!(x_of(&rt, "c3"), Some(900.0));
-    rt.update_if(|_, tx| {
-        tx.scroll_into_view_in("c3", "row-3-2");
-        false
-    });
+    rt.update_if(|_, tx| { tx.scroll_into_view_in("c3", "row-3-2"); false });
     rt.frame(0.016);
     assert_eq!(scroll_x(&rt, "#0/strip"), 0.0, "strip outside scope c3 must stay put");
     assert_eq!(x_of(&rt, "c3"), Some(900.0), "column 3 stays where it was horizontally");
@@ -407,64 +354,38 @@ fn scroll_into_view_in_does_not_scroll_viewports_outside_its_scope() {
         false
     });
     rt.frame(0.016);
-    assert!(
-        scroll_y(&rt, "#0/strip/c3") > 1000.0,
-        "c3 still revealed row-3-80 vertically: {}",
-        scroll_y(&rt, "#0/strip/c3")
-    );
+    assert!(scroll_y(&rt, "#0/strip/c3") > 1000.0, "c3 still revealed row-3-80 vertically: {}", scroll_y(&rt, "#0/strip/c3"));
     let mid_x = scroll_x(&rt, "#0/strip");
     assert!(mid_x > 0.0 && mid_x < 250.0, "strip glides instead of jumping at once: {mid_x}");
 
     // Scoping to the strip itself still reveals horizontally through it.
     let mut rt2 = Runtime::new((), columns, (900.0, 400.0), Env::new(true, 1.0));
     rt2.frame(0.0);
-    rt2.update_if(|_, tx| {
-        tx.scroll_into_view_in("strip", "row-3-2");
-        false
-    });
+    rt2.update_if(|_, tx| { tx.scroll_into_view_in("strip", "row-3-2"); false });
     rt2.frame(0.016);
     assert_eq!(scroll_x(&rt2, "#0/strip"), 300.0, "scoping to strip reveals c3 horizontally");
 
     // Symmetric vertical case: a horizontal strip and a virtual list inside an outer vertical
     // scroll viewport must not scroll that outer viewport when scoped inside it.
     fn nested_y(_: &(), _: &mut Cx<()>) -> El {
-        let tabs = row()
-            .key("tabs")
-            .size(300.0, 40.0)
-            .scroll_x()
-            .children((0..10).map(|i| el().key(format!("t{i}")).size(100.0, 40.0)));
-        let inner_list = col().key("inner_list").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
-            100,
-            20.0,
-            |_: &(), i| std::borrow::Cow::Owned(format!("v{i}")),
-            |_: &(), _| el().w_full().h(20.0),
-        );
-        col()
-            .key("page")
-            .size(300.0, 200.0)
-            .scroll(crate::ScrollSpec { stick_bottom: false })
+        let tabs = row().key("tabs").size(300.0, 40.0).scroll_x().children((0..10).map(|i| {
+            el().key(format!("t{i}")).size(100.0, 40.0)
+        }));
+        let inner_list = col().key("inner_list").w_full().growth(crate::GrowthSpec::default())
+            .virtual_rows(100, 20.0, |_: &(), i| std::borrow::Cow::Owned(format!("v{i}")), |_: &(), _| el().w_full().h(20.0));
+        col().key("page").size(300.0, 200.0).scroll(crate::ScrollSpec { stick_bottom: false })
             .child(el().w_full().h(300.0))
             .child(tabs)
             .child(inner_list)
     }
     let mut rt3 = Runtime::new((), nested_y, (300.0, 200.0), Env::new(true, 1.0));
     rt3.frame(0.0);
-    rt3.update_if(|_, tx| {
-        tx.scroll_into_view_in("tabs", "t8");
-        false
-    });
+    rt3.update_if(|_, tx| { tx.scroll_into_view_in("tabs", "t8"); false });
     rt3.frame(0.016);
-    assert!(
-        scroll_x(&rt3, "page/tabs") > 500.0,
-        "tabs still scrolls horizontally inside its scope: {}",
-        scroll_x(&rt3, "page/tabs")
-    );
+    assert!(scroll_x(&rt3, "page/tabs") > 500.0, "tabs still scrolls horizontally inside its scope: {}", scroll_x(&rt3, "page/tabs"));
     assert_eq!(scroll_y(&rt3, "page"), 0.0, "outer vertical viewport outside scope tabs must stay put");
 
-    rt3.update_if(|_, tx| {
-        tx.scroll_into_view_in("inner_list", "v50");
-        false
-    });
+    rt3.update_if(|_, tx| { tx.scroll_into_view_in("inner_list", "v50"); false });
     rt3.frame(0.016);
     assert_eq!(scroll_y(&rt3, "page"), 0.0, "outer vertical viewport outside virtual list scope must stay put");
 }
@@ -511,5 +432,8 @@ fn key_handler_removals_fade_by_default_and_unmount_at_once_with_tx_instant() {
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     assert!(!rt.frame(1.0 / 60.0), "tx.instant() unmounts with no exit fade");
-    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("banner")), "banner is gone in the commit frame");
+    assert!(
+        !rt.elements().iter().any(|e| e.key.as_deref() == Some("banner")),
+        "banner is gone in the commit frame"
+    );
 }

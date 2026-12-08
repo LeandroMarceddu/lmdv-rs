@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    Cx, Env, Live, Runtime,
-    el::{El, el},
-};
+use crate::{Cx, Env, Live, Runtime, el::{El, el}};
 
 #[test]
 fn headless_runs_record_haptics_in_order_until_taken() {
@@ -23,23 +20,21 @@ fn headless_runs_record_haptics_in_order_until_taken() {
     rt.pointer_up(5.0, 5.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state, 1);
-    assert_eq!(
-        rt.take_haptics(),
-        [Haptic::Selection, Haptic::Notify(HapticOutcome::Success), Haptic::Impact(ImpactStrength::Medium),]
-    );
+    assert_eq!(rt.take_haptics(), [
+        Haptic::Selection,
+        Haptic::Notify(HapticOutcome::Success),
+        Haptic::Impact(ImpactStrength::Medium),
+    ]);
     assert!(rt.take_haptics().is_empty(), "taking drains them");
 }
 
 #[test]
 fn same_handler_and_same_frame_bursts_coalesce_identical_haptics() {
     fn view(_: &u32, _: &mut Cx<u32>) -> El {
-        el().key("a")
-            .size(20.0, 20.0)
+        el().key("a").size(20.0, 20.0)
             .on_press_tx(|n: &mut u32, tx| {
                 *n += 1;
-                for _ in 0..10 {
-                    tx.haptic(Haptic::Selection);
-                }
+                for _ in 0..10 { tx.haptic(Haptic::Selection); }
             })
             .on_any_press(|_: &mut u32, _, _, tx| {
                 tx.haptic(Haptic::Selection);
@@ -62,20 +57,14 @@ fn same_handler_and_same_frame_bursts_coalesce_identical_haptics() {
 fn cooldown_machine_and_runtime_clock_rate_limit_same_kind_but_never_delay_different_kind() {
     // Pure state-machine checks.
     let mut state = CooldownState::Idle;
-    let e1: Vec<_> =
-        step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Selection, now: 1.0 }).into_iter().collect();
+    let e1: Vec<_> = step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Selection, now: 1.0 }).into_iter().collect();
     assert_eq!(e1, [CooldownEffect::Emit(Haptic::Selection)]);
     assert!(matches!(state, CooldownState::Cooling { last: Haptic::Selection, .. }));
 
-    let e2: Vec<_> = step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Selection, now: 1.029 })
-        .into_iter()
-        .collect();
+    let e2: Vec<_> = step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Selection, now: 1.029 }).into_iter().collect();
     assert!(e2.is_empty(), "same kind < 30 ms must be suppressed");
 
-    let e3: Vec<_> =
-        step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Impact(ImpactStrength::Light), now: 1.008 })
-            .into_iter()
-            .collect();
+    let e3: Vec<_> = step_cooldown(&mut state, CooldownEvent::Request { haptic: Haptic::Impact(ImpactStrength::Light), now: 1.008 }).into_iter().collect();
     assert_eq!(e3, [CooldownEffect::Emit(Haptic::Impact(ImpactStrength::Light))], "different kind fires immediately");
 
     let tick = step_cooldown(&mut state, CooldownEvent::Tick { now: 1.038 });
@@ -107,28 +96,25 @@ fn cooldown_machine_and_runtime_clock_rate_limit_same_kind_but_never_delay_diffe
     rt.frame(0.008);
     // t = 0.056 (+8 ms): different kind Error fires immediately
     rt.frame(0.008);
-    assert_eq!(
-        rt.take_haptics(),
-        [
-            Haptic::Selection,
-            Haptic::Selection,
-            Haptic::Impact(ImpactStrength::Light),
-            Haptic::Notify(HapticOutcome::Error),
-        ]
-    );
+    assert_eq!(rt.take_haptics(), [
+        Haptic::Selection,
+        Haptic::Selection,
+        Haptic::Impact(ImpactStrength::Light),
+        Haptic::Notify(HapticOutcome::Error),
+    ]);
 }
 
 #[test]
 fn live_only_and_update_if_haptic_trigger_zero_view_commits_and_return_to_idle() {
-    struct App {
-        offset: Live<[f32; 2]>,
-    }
+    struct App { offset: Live<[f32; 2]> }
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        el().key("knob").size(20.0, 20.0).live_offset(&s.offset).on_press_tx(|s: &mut App, tx| {
-            tx.live_only();
-            s.offset.set([12.0, 0.0]);
-            tx.haptic(Haptic::Selection);
-        })
+        el().key("knob").size(20.0, 20.0)
+            .live_offset(&s.offset)
+            .on_press_tx(|s: &mut App, tx| {
+                tx.live_only();
+                s.offset.set([12.0, 0.0]);
+                tx.haptic(Haptic::Selection);
+            })
     }
     let mut rt = Runtime::new(App { offset: Live::new([0.0, 0.0]) }, view, (60.0, 60.0), Env::default());
     rt.frame(0.0);
@@ -162,17 +148,24 @@ fn live_only_and_update_if_haptic_trigger_zero_view_commits_and_return_to_idle()
 #[test]
 fn disabled_inert_and_unused_elements_emit_nothing_and_stay_idle() {
     fn view(_: &u32, _: &mut Cx<u32>) -> El {
-        crate::row()
-            .size(80.0, 40.0)
-            .child(el().key("disabled").size(20.0, 20.0).role("button").disabled(true))
-            .child(el().key("inert").size(20.0, 20.0).inert().on_press_tx(|n: &mut u32, tx| {
-                *n += 1;
-                tx.haptic(Haptic::Impact(ImpactStrength::Heavy));
-            }))
-            .child(el().key("uninvoked").size(20.0, 20.0).on_press_tx(|n: &mut u32, tx| {
-                *n += 1;
-                tx.haptic(Haptic::Selection);
-            }))
+        crate::row().size(80.0, 40.0)
+            .child(
+                el().key("disabled").size(20.0, 20.0).role("button").disabled(true),
+            )
+            .child(
+                el().key("inert").size(20.0, 20.0).inert()
+                    .on_press_tx(|n: &mut u32, tx| {
+                        *n += 1;
+                        tx.haptic(Haptic::Impact(ImpactStrength::Heavy));
+                    }),
+            )
+            .child(
+                el().key("uninvoked").size(20.0, 20.0)
+                    .on_press_tx(|n: &mut u32, tx| {
+                        *n += 1;
+                        tx.haptic(Haptic::Selection);
+                    }),
+            )
     }
     let mut rt = Runtime::new(0u32, view, (80.0, 40.0), Env::default());
     rt.frame(0.0);
@@ -194,11 +187,13 @@ fn inline_ring_buffer_stays_bounded_dropping_oldest_and_flush_with_respects_visi
     let mut rt = Runtime::new((), |_, _| el().size(10.0, 10.0), (50.0, 50.0), Env::new(true, 1.0));
     rt.frame(0.0);
     // Alternate distinct variants so cooldown does not suppress them, overflowing MAX_PENDING.
-    let seq = [Haptic::Selection, Haptic::Impact(ImpactStrength::Light), Haptic::Impact(ImpactStrength::Medium)];
+    let seq = [
+        Haptic::Selection,
+        Haptic::Impact(ImpactStrength::Light),
+        Haptic::Impact(ImpactStrength::Medium),
+    ];
     rt.update(|_, tx| {
-        for i in 0..MAX_PENDING {
-            tx.haptic(seq[i % seq.len()]);
-        }
+        for i in 0..MAX_PENDING { tx.haptic(seq[i % seq.len()]); }
         tx.haptic(Haptic::Impact(ImpactStrength::Heavy));
     });
     rt.frame(1.0 / 60.0);

@@ -13,11 +13,13 @@
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct3D11::{D3D11_BOX, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
+    DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+    DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
-    DXGI_SWAP_EFFECT_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGISwapChain1,
+    DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+    DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    IDXGISwapChain1,
 };
 use windows::core::BOOL;
 
@@ -33,7 +35,12 @@ pub(super) struct DxgiDragSwapChain {
 }
 
 impl DxgiDragSwapChain {
-    fn new(drag: &DragDevice, hwnd: HWND, size: (u32, u32), wgpu_format: wgpu::TextureFormat) -> Result<Self, String> {
+    fn new(
+        drag: &DragDevice,
+        hwnd: HWND,
+        size: (u32, u32),
+        wgpu_format: wgpu::TextureFormat,
+    ) -> Result<Self, String> {
         let format = swap_chain_format(wgpu_format);
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: size.0,
@@ -61,7 +68,11 @@ impl DxgiDragSwapChain {
         Ok(Self { swap_chain, size, format })
     }
 
-    fn ensure_size(&mut self, size: (u32, u32), wgpu_format: wgpu::TextureFormat) -> Result<(), String> {
+    fn ensure_size(
+        &mut self,
+        size: (u32, u32),
+        wgpu_format: wgpu::TextureFormat,
+    ) -> Result<(), String> {
         let format = swap_chain_format(wgpu_format);
         if self.size == size && self.format == format {
             return Ok(());
@@ -85,15 +96,27 @@ impl DxgiDragSwapChain {
         ready_value: u64,
         wait_for_present: bool,
     ) -> Result<(u64, Option<u64>), String> {
-        let src_box = D3D11_BOX { left: 0, top: 0, front: 0, right: copy_size.0, bottom: copy_size.1, back: 1 };
+        let src_box = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: copy_size.0,
+            bottom: copy_size.1,
+            back: 1,
+        };
         let release_value = drag.next_release_value();
         // SAFETY: waits on the shared ready fence, copies the `(0, 0)..copy_size` sub-rectangle
         // from the capacited shared D3D12 texture into buffer 0 of the DISCARD swap chain, drops
         // buffer 0 immediately, signals release, and presents with sync interval 0.
         unsafe {
-            drag.d3d11.context.Wait(&drag.ready.d3d11, ready_value).map_err(|e| format!("D3D11 context Wait: {e}"))?;
-            let back_buffer: ID3D11Texture2D =
-                self.swap_chain.GetBuffer(0).map_err(|e| format!("drag swap chain GetBuffer(0): {e}"))?;
+            drag.d3d11
+                .context
+                .Wait(&drag.ready.d3d11, ready_value)
+                .map_err(|e| format!("D3D11 context Wait: {e}"))?;
+            let back_buffer: ID3D11Texture2D = self
+                .swap_chain
+                .GetBuffer(0)
+                .map_err(|e| format!("drag swap chain GetBuffer(0): {e}"))?;
             drag.d3d11.context.CopySubresourceRegion(
                 &back_buffer,
                 0,
@@ -109,7 +132,10 @@ impl DxgiDragSwapChain {
                 .context
                 .Signal(&drag.release.d3d11, release_value)
                 .map_err(|e| format!("D3D11 context Signal: {e}"))?;
-            self.swap_chain.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| format!("drag swap chain Present: {e}"))?;
+            self.swap_chain
+                .Present(0, DXGI_PRESENT(0))
+                .ok()
+                .map_err(|e| format!("drag swap chain Present: {e}"))?;
         }
         let present_done = if wait_for_present { Some(drag.signal_post_present()?) } else { None };
         Ok((release_value, present_done))
@@ -119,9 +145,13 @@ impl DxgiDragSwapChain {
 /// DXGI swap chains always take a non-sRGB UNORM back-buffer format; `CopySubresourceRegion`
 /// copies raw bytes from either the UNORM or SRGB shared texture in the same typeless family
 /// without re-encoding.
-fn swap_chain_format(format: wgpu::TextureFormat) -> windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT {
+fn swap_chain_format(
+    format: wgpu::TextureFormat,
+) -> windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT {
     match format {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => DXGI_FORMAT_R8G8B8A8_UNORM,
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
+            DXGI_FORMAT_R8G8B8A8_UNORM
+        }
         _ => DXGI_FORMAT_B8G8R8A8_UNORM,
     }
 }
@@ -154,7 +184,13 @@ impl DragSeam for Win32DragSeam<'_> {
         sc.ensure_size(copy_size, target.format)?;
         let mut present_result: Option<Result<(u64, Option<u64>), String>> = None;
         let ran = crate::platform::win32::run_in_paint(self.hwnd, || {
-            present_result = Some(sc.copy_and_present(drag, target, copy_size, ready_value, wait_for_present));
+            present_result = Some(sc.copy_and_present(
+                drag,
+                target,
+                copy_size,
+                ready_value,
+                wait_for_present,
+            ));
         });
         let (release_value, present_done) = match present_result {
             Some(result) => result?,

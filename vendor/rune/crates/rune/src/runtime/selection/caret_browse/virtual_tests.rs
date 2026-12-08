@@ -7,7 +7,9 @@ use accesskit::{Action as Ak, Role};
 use serde_json::Value;
 
 use crate::runtime::ElementInfo;
-use crate::{Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextStyle, col, row, text};
+use crate::{
+    Color, Cx, El, Env, GrowthSpec, Key, KeyEvent, Mods, Runtime, ScrollSpec, TextStyle, col, row, text,
+};
 
 fn style() -> TextStyle {
     TextStyle::new(14.0, 400.0).lh(20.0)
@@ -38,7 +40,10 @@ fn line_key(end: bool, extend: bool) -> KeyEvent {
             mods: Mods { cmd: true, shift: extend, ..Mods::default() },
         }
     } else {
-        KeyEvent { key: if end { Key::End } else { Key::Home }, mods: Mods { shift: extend, ..Mods::default() } }
+        KeyEvent {
+            key: if end { Key::End } else { Key::Home },
+            mods: Mods { shift: extend, ..Mods::default() },
+        }
     }
 }
 
@@ -83,36 +88,47 @@ struct BigDoc {
 
 fn build_big_doc(s: &BigDoc, _: &mut Cx<BigDoc>) -> El {
     let divider_every = s.divider_every;
-    let mut list = col().key("list").w_full().growth(GrowthSpec::default()).virtual_rows(
-        s.rows,
-        20.0,
-        |_: &BigDoc, i| format!("r{i}").into(),
-        move |_: &BigDoc, i| {
-            if divider_every > 0 && i > 0 && i % divider_every == 0 {
-                // Non-selectable divider row to exercise scan skipping.
-                row().w_full().h(20.0).child(text("--- divider ---").font(style()).color(Color::WHITE))
-            } else {
-                row()
-                    .w_full()
-                    .h(20.0)
-                    .gap(8.0)
-                    .child(text(format!("{i:>5}")).w(44.0).font(style()).color(Color::WHITE))
-                    .child(
-                        text(format!("row {i:05} alpha beta gamma delta"))
-                            .key(format!("t{i}"))
-                            .font(style())
-                            .color(Color::WHITE)
-                            .selectable(true),
-                    )
-            }
-        },
-    );
+    let mut list = col()
+        .key("list")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            s.rows,
+            20.0,
+            |_: &BigDoc, i| format!("r{i}").into(),
+            move |_: &BigDoc, i| {
+                if divider_every > 0 && i > 0 && i % divider_every == 0 {
+                    // Non-selectable divider row to exercise scan skipping.
+                    row()
+                        .w_full()
+                        .h(20.0)
+                        .child(text("--- divider ---").font(style()).color(Color::WHITE))
+                } else {
+                    row()
+                        .w_full()
+                        .h(20.0)
+                        .gap(8.0)
+                        .child(text(format!("{i:>5}")).w(44.0).font(style()).color(Color::WHITE))
+                        .child(
+                            text(format!("row {i:05} alpha beta gamma delta"))
+                                .key(format!("t{i}"))
+                                .font(style())
+                                .color(Color::WHITE)
+                                .selectable(true),
+                        )
+                }
+            },
+        );
     if let Some(ov) = s.overscan {
         list = list.virtual_overscan(ov, ov);
     }
 
-    let mut group =
-        col().key("doc").label("Virtual source preview").w_full().selection_group(true).caret_browsing(true);
+    let mut group = col()
+        .key("doc")
+        .label("Virtual source preview")
+        .w_full()
+        .selection_group(true)
+        .caret_browsing(true);
     if s.header_footer {
         group = group.child(text("HEADER LINE").key("hdr").font(style()).selectable(true));
     }
@@ -124,7 +140,14 @@ fn build_big_doc(s: &BigDoc, _: &mut Cx<BigDoc>) -> El {
     col()
         .w_full()
         .h_full()
-        .child(col().key("viewport").w(420.0).h(120.0).scroll(ScrollSpec { stick_bottom: false }).child(group))
+        .child(
+            col()
+                .key("viewport")
+                .w(420.0)
+                .h(120.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(group),
+        )
 }
 
 #[test]
@@ -171,11 +194,7 @@ fn virtual_rows_10k_doc_ends_paging_pinning_copy_and_offscreen_collapse() {
     rt.frame(0.0);
     let copied = board.content().expect("Cmd/Ctrl+C copied virtual selection").text().to_owned();
     assert!(copied.starts_with("alpha beta gamma delta\nrow 00001"), "starts at row 0 byte 10: {:?}", &copied[..60]);
-    assert!(
-        copied.ends_with("row 09999 alpha beta gamma delta"),
-        "ends at row 9999: {:?}",
-        &copied[copied.len().saturating_sub(60)..]
-    );
+    assert!(copied.ends_with("row 09999 alpha beta gamma delta"), "ends at row 9999: {:?}", &copied[copied.len().saturating_sub(60)..]);
     assert_eq!(copied.lines().count(), 10_000, "copied all 10,000 lines");
     assert!(!rt.selection().unwrap().truncated(), "10,000 rows fits within MAX_VIRTUAL_COPY_ROWS");
 
@@ -260,10 +279,7 @@ fn zero_overscan_boundary_down_up_left_right_and_shift_selection_land_cleanly() 
         let key = format!("t{step}");
         let el = find_elem(&rt, &key).unwrap_or_else(|| panic!("row {step} must mount and show caret after Down"));
         let cx = el.caret.unwrap_or_else(|| panic!("caret must land on {key}"))[0];
-        assert!(
-            (cx - goal_x).abs() < 12.0,
-            "sticky goal_x kept across unmounted boundary at row {step}: {goal_x} vs {cx}"
-        );
+        assert!((cx - goal_x).abs() < 12.0, "sticky goal_x kept across unmounted boundary at row {step}: {goal_x} vs {cx}");
     }
     // Row 0 is now unmounted (zero overscan!), verify Up back across unmounted rows 6 -> 0!
     assert!(!vrange(&rt, "list").contains(&0), "row 0 unmounted with zero overscan");
@@ -345,15 +361,13 @@ fn accessibility_tree_and_web_mirror_follow_virtual_selection_with_offscreen_anc
     let role_of = |id| tree.nodes.iter().find(|(nid, _)| *nid == id).map(|(_, n)| n.role());
     assert_eq!((role_of(sel.anchor.node), role_of(sel.focus.node)), (Some(Role::TextRun), Some(Role::TextRun)));
     assert_eq!(sel.anchor.character_index, 0, "projected offscreen-above anchor starts at first mounted run char 0");
-    let focus_run_text =
-        tree.nodes.iter().find(|(nid, _)| *nid == sel.focus.node).and_then(|(_, n)| n.value()).unwrap();
+    let focus_run_text = tree.nodes.iter().find(|(nid, _)| *nid == sel.focus.node).and_then(|(_, n)| n.value()).unwrap();
     assert!(focus_run_text.contains("row 00999"), "focus TextRun is row 999: {focus_run_text:?}");
 
     // Web mirror focus proxy also updates with ro=true and mounted sel endpoints ending at t999.
     let focus_json: Value = serde_json::from_str(
         rt.core().web_a11y_focus(&mut web_mirror).expect("web focus proxy updated after virtual Shift+DocEnd"),
-    )
-    .unwrap();
+    ).unwrap();
     assert_eq!(focus_json["ro"], Value::Bool(true));
     assert!(focus_json["sel"]["fp"].as_str().unwrap().ends_with("/t999"));
     assert_eq!(focus_json["sel"]["a"], Value::from(0));

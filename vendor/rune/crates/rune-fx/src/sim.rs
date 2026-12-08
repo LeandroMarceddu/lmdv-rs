@@ -57,11 +57,7 @@ impl Claim {
 /// the nearest to where it was, so identical fires each keep their own state. None: make one.
 fn pick(claims: impl Iterator<Item = Claim>, key: (u32, u32, u32, u32), origin: [f32; 2], frame: u64) -> Option<usize> {
     let dist = |c: &Claim| (c.origin[0] - origin[0]).powi(2) + (c.origin[1] - origin[1]).powi(2);
-    claims
-        .enumerate()
-        .filter(|(_, c)| c.key == key && c.used != frame)
-        .min_by(|a, b| dist(&a.1).total_cmp(&dist(&b.1)))
-        .map(|(i, _)| i)
+    claims.enumerate().filter(|(_, c)| c.key == key && c.used != frame).min_by(|a, b| dist(&a.1).total_cmp(&dist(&b.1))).map(|(i, _)| i)
 }
 
 /// Steps to run for a grid last stepped to `prev` (None: never), to reach `target`: how many, and
@@ -136,8 +132,10 @@ struct Plan {
     u: SimUniform,
 }
 
+pub(crate) const PIPELINE_COUNT: usize = 6;
+
 pub(crate) struct Sims {
-    pipes: [wgpu::ComputePipeline; 6],
+    pipes: [wgpu::ComputePipeline; PIPELINE_COUNT],
     bgl: wgpu::BindGroupLayout,
     grids: Vec<Grid>,
     frame: u64,
@@ -153,7 +151,7 @@ const PROJECT: usize = 4;
 const ADVECT: usize = 5;
 
 impl Sims {
-    pub fn new(device: &wgpu::Device) -> Sims {
+    pub fn new(device: &wgpu::Device, cache: Option<&wgpu::PipelineCache>) -> Sims {
         let cs = wgpu::ShaderStages::COMPUTE;
         let e = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: cs, ty, count: None };
         let tex = wgpu::BindingType::Texture {
@@ -169,14 +167,7 @@ impl Sims {
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx firesim"),
             entries: &[
-                e(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: None,
-                    },
-                ),
+                e(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: true, min_binding_size: None }),
                 e(1, tex),
                 e(3, store(wgpu::TextureFormat::Rgba16Float)),
                 e(4, tex),
@@ -200,7 +191,7 @@ impl Sims {
                 module: &module,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                cache: None,
+                cache,
             })
         };
         Sims {
@@ -225,14 +216,7 @@ impl Sims {
     /// Call once per fire per frame, after `begin_frame`.
     /// Returns the grid index (see `final_view`) and the grid's extent in pt (whole cells, so a
     /// little larger than `domain`).
-    pub fn plan(
-        &mut self,
-        device: &wgpu::Device,
-        layer: &FxLayer,
-        p: &FireParams,
-        domain: Rect,
-        frozen: bool,
-    ) -> (usize, [f32; 2]) {
+    pub fn plan(&mut self, device: &wgpu::Device, layer: &FxLayer, p: &FireParams, domain: Rect, frozen: bool) -> (usize, [f32; 2]) {
         let area = (domain.w * domain.h).max(1.0);
         let cell = (area / 16_000.0).sqrt().clamp(1.0, 3.0);
         let n = [((domain.w / cell).ceil() as u32).max(8), ((domain.h / cell).ceil() as u32).max(8)];
@@ -284,13 +268,7 @@ impl Sims {
         self.grids.iter().any(|g| matches!(g.phase, Phase::Planned(_)))
     }
 
-    pub fn record(
-        &mut self,
-        staging: Option<&rune_staging::Staging>,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
-    ) -> bool {
+    pub fn record(&mut self, staging: Option<&rune_staging::Staging>, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>) -> bool {
         if !self.pending() {
             return false;
         }
@@ -310,13 +288,8 @@ impl Sims {
                 None => queue.write_buffer(&g.uniforms, 0, bytes),
             }
         }
-        if let Some(s) = staging {
-            s.flush(encoder);
-        }
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("fx firesim"),
-            timestamp_writes: timestamps,
-        });
+        if let Some(s) = staging { s.flush(encoder); }
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("fx firesim"), timestamp_writes: timestamps });
         for g in &mut self.grids {
             let Phase::Planned(plan) = g.phase else { continue };
             let wg = [g.n[0].div_ceil(8), g.n[1].div_ceil(8)];
@@ -373,22 +346,14 @@ impl Sims {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind = |s_in: &wgpu::TextureView,
-                    s_out: &wgpu::TextureView,
-                    a: &wgpu::TextureView,
-                    b: &wgpu::TextureView,
-                    out: &wgpu::TextureView| {
+        let bind = |s_in: &wgpu::TextureView, s_out: &wgpu::TextureView, a: &wgpu::TextureView, b: &wgpu::TextureView, out: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("fx firesim"),
                 layout: &self.bgl,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &uniforms,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(std::mem::size_of::<SimUniform>() as u64),
-                        }),
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<SimUniform>() as u64) }),
                     },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(s_in) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(s_out) },
@@ -455,10 +420,7 @@ mod tests {
         let (n, start) = schedule(Some(1.0), 1.0 + 2.5 * DT, false);
         assert!(!start.is_reset() && n == 2 && (start.t0() - (1.0 + 0.5 * DT)).abs() < 1e-5);
         let (n, start) = schedule(Some(1.0), 3.0, false);
-        assert!(
-            !start.is_reset() && n == MAX_STEPS && (start.t0() + MAX_STEPS as f32 * DT - 3.0).abs() < 1e-5,
-            "a 2 s hitch: {n} steps"
-        );
+        assert!(!start.is_reset() && n == MAX_STEPS && (start.t0() + MAX_STEPS as f32 * DT - 3.0).abs() < 1e-5, "a 2 s hitch: {n} steps");
         assert!(schedule(Some(2.0), 1.0, false).1.is_reset(), "back in time starts over");
         assert_eq!(schedule(Some(1.0), 3.0, true).0, 0, "frozen");
     }

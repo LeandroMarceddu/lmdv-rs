@@ -8,23 +8,18 @@ use super::*;
 use crate::el::{TextFlags, TextSpec};
 
 /// Semantic URL for inline link `l` on `spec`: `None` when redacted or not `role("link")`;
-/// otherwise `l.href` if set (trimmed, non-empty, free of whitespace and control characters),
-/// else `l.id` when it passes [`crate::open_url::check`] (`http:`, `https:`, `mailto:`).
-pub(crate) fn link_url<'a>(spec: &'a TextSpec, l: &'a crate::Link) -> Option<&'a str> {
-    if spec.redacted || l.role != "link" {
+/// otherwise [`TextSpec::resolved_link_href`] with [`crate::el::LinkIds::Absolute`] (`l.href`
+/// checked by [`crate::open_url::check_href`], else `l.id` checked by [`crate::open_url::check`]).
+pub(crate) fn link_url(spec: &TextSpec, l: &crate::Link) -> Option<String> {
+    if l.role != "link" {
         return None;
     }
-    if let Some(href) = l.href.as_deref() {
-        let trimmed = href.trim();
-        return (!trimmed.is_empty() && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control()))
-            .then_some(trimmed);
-    }
-    crate::open_url::check(&l.id).is_ok().then(|| l.id.trim())
+    spec.resolved_link_href(l, crate::el::LinkIds::Absolute)
 }
 
 /// Resolved address eligible for Rune's default link context menu: [`link_url`] unless the text
 /// opted out with [`El::link_menu`](crate::El::link_menu)`(false)`.
-pub(crate) fn link_address<'a>(spec: &'a TextSpec, l: &'a crate::Link) -> Option<&'a str> {
+pub(crate) fn link_address(spec: &TextSpec, l: &crate::Link) -> Option<String> {
     if spec.flags.has(TextFlags::NO_LINK_MENU) {
         return None;
     }
@@ -99,8 +94,8 @@ pub(crate) fn build_context_menu(target: ContextMenuTarget) -> Option<crate::Pop
         if any {
             menu = menu.separator();
         }
-        let mut copy =
-            crate::PopupItem::new("copy", crate::labels::label(crate::Label::Copy)).enabled(target.copy_enabled);
+        let mut copy = crate::PopupItem::new("copy", crate::labels::label(crate::Label::Copy))
+            .enabled(target.copy_enabled);
         // The primary modifier, as the copy key handler takes it: ⌘C on macOS, Ctrl+C elsewhere.
         if let Ok(shortcut) = "mod+c".parse::<crate::Shortcut>() {
             copy = copy.key_equivalent(shortcut);
@@ -114,12 +109,12 @@ pub(crate) fn build_context_menu(target: ContextMenuTarget) -> Option<crate::Pop
 impl RuntimeCore {
     /// Whether node `i` or any allowed ancestor has an active `on_secondary_press` handler.
     pub(crate) fn ancestor_has_secondary_press(&self, i: usize) -> bool {
-        std::iter::successors(Some(i), |&idx| self.tree.nodes[idx].parent).take_while(|&idx| self.allowed(idx)).any(
-            |idx| {
+        std::iter::successors(Some(i), |&idx| self.tree.nodes[idx].parent)
+            .take_while(|&idx| self.allowed(idx))
+            .any(|idx| {
                 let n = &self.tree.nodes[idx];
                 !(n.input.is_some() && self.node_disabled(idx)) && n.handlers.on_secondary_press.is_some()
-            },
-        )
+            })
     }
 
     /// Link of node `i` under `(x, y)` eligible for Rune's default link menu (no explicit
@@ -134,12 +129,7 @@ impl RuntimeCore {
     }
 
     /// Which secondary link target (if any) lies on node `i` under `(x, y)`.
-    pub(in crate::runtime) fn secondary_link_kind_at(
-        &self,
-        i: usize,
-        x: f32,
-        y: f32,
-    ) -> Option<capture::SecondaryLink> {
+    pub(in crate::runtime) fn secondary_link_kind_at(&self, i: usize, x: f32, y: f32) -> Option<capture::SecondaryLink> {
         if let Some(k) = self.secondary_link_at(i, x, y) {
             return Some(capture::SecondaryLink::Explicit(k));
         }
@@ -164,29 +154,22 @@ impl RuntimeCore {
         at: Option<(f32, f32)>,
     ) -> bool {
         let Some(i) = self.live(path) else { return false };
-        if self.node_disabled(i) {
-            return false;
-        }
+        if self.node_disabled(i) { return false; }
         let Some((address, on_link, id)) = self.tree.nodes[i].text.as_deref().and_then(|spec| {
             let l = spec.cold.links.get(k)?;
-            let address = link_address(spec, l)?.to_owned();
+            let address = link_address(spec, l)?;
             Some((address, spec.cold.on_link.clone(), l.id.clone()))
-        }) else {
-            return false;
-        };
+        }) else { return false };
         let link_rect = self.link_drawn_rect(i, k, at);
         let selectable = self.is_selectable(i);
-        let text = selectable.then(|| self.copy_text(app)).flatten();
-        let html = text.as_ref().and_then(|_| self.copy_html());
+        let (text, html) = selectable.then(|| self.copy_content(app)).flatten().map_or((None, None), |(t, h)| (Some(t), h));
         let Some(menu) = build_context_menu(ContextMenuTarget {
             has_link: true,
             has_on_link: on_link.is_some(),
             image: None,
             selectable,
             copy_enabled: text.is_some(),
-        }) else {
-            return false;
-        };
+        }) else { return false };
         log_event!(self, "link menu {path} {id}");
         self.host.popups.push_back(crate::popup_menu::Request {
             menu,
@@ -194,18 +177,15 @@ impl RuntimeCore {
             on_pick: Box::new(move |states, picked, tx| match picked {
                 Some("open-link") => {
                     if let Some(f) = on_link {
-                        let prev = std::mem::replace(&mut tx.link_rect, link_rect);
+                        let prev = tx.replace_link_rect(link_rect);
                         (f.0)(states, &id, tx);
-                        tx.link_rect = prev;
+                        tx.replace_link_rect(prev);
                     }
                 }
                 Some("copy-link") => tx.copy(address),
                 Some("copy") => {
                     if let Some(text) = text {
-                        match html {
-                            Some(html) => tx.copy_rich(crate::ClipboardContent::new(text).with_html(html)),
-                            None => tx.copy(text),
-                        }
+                        tx.copy_text_or_html(text, html);
                     }
                 }
                 _ => {}
@@ -246,9 +226,7 @@ impl RuntimeCore {
         let Some(k) = self.edit.link_focus().filter(|&k| k < links::link_count(&self.tree.nodes[i])) else {
             return false;
         };
-        let has_addr = self.tree.nodes[i]
-            .text
-            .as_deref()
+        let has_addr = self.tree.nodes[i].text.as_deref()
             .and_then(|spec| spec.cold.links.get(k).and_then(|l| link_address(spec, l)))
             .is_some();
         if !has_addr {

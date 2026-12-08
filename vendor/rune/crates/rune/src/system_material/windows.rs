@@ -40,7 +40,10 @@ pub(crate) enum PowerSettingUpdate {
 }
 
 /// Pure parser for `POWERBROADCAST_SETTING` payloads delivered by `PowerSettingRegisterNotification`.
-pub(crate) fn parse_power_setting(guid: (u32, u16, u16, [u8; 8]), data: &[u8]) -> Option<PowerSettingUpdate> {
+pub(crate) fn parse_power_setting(
+    guid: (u32, u16, u16, [u8; 8]),
+    data: &[u8],
+) -> Option<PowerSettingUpdate> {
     if data.len() < 4 {
         return None;
     }
@@ -136,6 +139,10 @@ pub(crate) struct MaterialInputs {
     pub mode: Mode,
     /// Whether the window or overlay holds a live Rune-owned DirectComposition `Handover`.
     pub has_handover: bool,
+    /// Whether the window opted into `WindowsWindowOptions::composition_topmost(true)`, reserving
+    /// the `topmost = false` target slot for an external compositor and disabling Rune's built-in
+    /// `windows-system-material` target on this window.
+    pub composition_topmost: bool,
     /// Live Windows effects policy (Transparency effects, Energy/Battery Saver,
     /// `CompositionCapabilities`, High Contrast, Remote Desktop).
     pub effects: EffectsPolicy,
@@ -145,17 +152,19 @@ pub(crate) struct MaterialInputs {
 ///
 /// Returns `true` only when every precondition holds:
 /// 1. window is transparent;
-/// 2. Windows build >= 22000 (`DWMWA_USE_HOSTBACKDROPBRUSH`);
-/// 3. DX12 DirectComposition swap chain (`DxgiFromVisual`, never `DxgiFromHwnd`);
-/// 4. surface composite alpha is `PreMultiplied`;
-/// 5. not drawing on the CPU painter;
-/// 6. a hardware/non-CPU GPU adapter is attached (`device_type != DeviceType::Cpu`, excluding WARP);
-/// 7. no whole-window `WindowBackdrop` is active (mutually exclusive with `DWMWA_SYSTEMBACKDROP_TYPE`);
-/// 8. `RUNE_SYSTEM_MATERIAL` is not `off`;
-/// 9. the window or overlay holds a live DirectComposition `Handover`;
-/// 10. Windows system effects policy permits host backdrop blur (`effects.allows_blur()`).
+/// 2. `WindowsWindowOptions::composition_topmost` is `false` (otherwise the caller owns the
+///    `topmost = false` DirectComposition slot);
+/// 3. Windows build >= 22000 (`DWMWA_USE_HOSTBACKDROPBRUSH`);
+/// 4. DX12 DirectComposition swap chain (`DxgiFromVisual`, never `DxgiFromHwnd`);
+/// 5. surface composite alpha is `PreMultiplied`;
+/// 6. not drawing on the CPU painter;
+/// 7. a hardware/non-CPU GPU adapter is attached (`device_type != DeviceType::Cpu`, excluding WARP);
+/// 8. no whole-window `WindowBackdrop` is active (mutually exclusive with `DWMWA_SYSTEMBACKDROP_TYPE`);
+/// 9. `RUNE_SYSTEM_MATERIAL` is not `off`;
+/// 10. the window or overlay holds a live DirectComposition `Handover`;
+/// 11. Windows system effects policy permits host backdrop blur (`effects.allows_blur()`).
 pub(crate) const fn eligible(inputs: MaterialInputs) -> bool {
-    if !inputs.transparent {
+    if !inputs.transparent || inputs.composition_topmost {
         return false;
     }
     let Some(build) = inputs.build else {
@@ -279,7 +288,12 @@ pub(crate) struct VisualSpec {
 
 impl VisualSpec {
     /// Converts one `MaterialDraw` (already in physical pixels) into a `VisualSpec`.
-    pub(crate) fn from_draw(draw: MaterialDraw, clip: ClipKind, tint_mode: TintMode, dark: bool) -> Self {
+    pub(crate) fn from_draw(
+        draw: MaterialDraw,
+        clip: ClipKind,
+        tint_mode: TintMode,
+        dark: bool,
+    ) -> Self {
         let w = draw.rect[2].max(0.0);
         let h = draw.rect[3].max(0.0);
         let max_r = w.min(h) * 0.5;
@@ -322,15 +336,27 @@ pub(crate) enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
     /// A frame finished layout/paint and evaluated material eligibility.
-    Frame { hwnd: Option<isize>, inputs: MaterialInputs, found: bool },
+    Frame {
+        hwnd: Option<isize>,
+        inputs: MaterialInputs,
+        found: bool,
+    },
     /// The OS system effects policy changed (Transparency effects, Energy/Battery Saver,
     /// `CompositionCapabilities`, High Contrast, or Remote Desktop session).
-    PolicyChanged { policy: EffectsPolicy, had_materials: bool },
+    PolicyChanged {
+        policy: EffectsPolicy,
+        had_materials: bool,
+    },
     /// Activation failed on `hwnd`: latch failed for this HWND and rebuild fallback if mounted.
-    ActivationFailed { hwnd: isize, found: bool },
+    ActivationFailed {
+        hwnd: isize,
+        found: bool,
+    },
     /// The single host-availability probe returned `Unavailable`: latch permanently for this
     /// controller so later frames never retry the probe or touch `Handover`.
-    HostProbeUnavailable { found: bool },
+    HostProbeUnavailable {
+        found: bool,
+    },
     /// GPU device loss: tear down active visuals and clear any failure latch.
     DeviceLoss,
     /// Window or overlay teardown on close.
@@ -528,21 +554,27 @@ impl Controller {
                     if self.host_availability.is_none() {
                         self.host_availability = Some(seam.probe_host());
                     }
-                    if let Some(avail @ probe::HostAvailability::Unavailable { .. }) = self.host_availability.as_ref() {
+                    if let Some(avail @ probe::HostAvailability::Unavailable { .. }) =
+                        self.host_availability.as_ref()
+                    {
                         eprintln!(
                             "rune: Windows system material unavailable ({}); using fallback fill",
                             avail.summary()
                         );
-                        let fail_effects =
-                            step(&mut self.state, Event::HostProbeUnavailable { found: was_active && found });
+                        let fail_effects = step(
+                            &mut self.state,
+                            Event::HostProbeUnavailable { found: was_active && found },
+                        );
                         return fail_effects.into_iter().any(|e| e == Effect::RebuildFrame);
                     }
                     if let Err(err) = self.activate(hwnd, seam) {
                         eprintln!("rune: Windows system material activation failed: {err}");
                         // Only request a fallback rebuild when we were previously active (switching
                         // HWNDs); a first-time failure from Idle already painted its fallback fill.
-                        let fail_effects =
-                            step(&mut self.state, Event::ActivationFailed { hwnd, found: was_active && found });
+                        let fail_effects = step(
+                            &mut self.state,
+                            Event::ActivationFailed { hwnd, found: was_active && found },
+                        );
                         return fail_effects.into_iter().any(|e| e == Effect::RebuildFrame);
                     }
                 }
@@ -559,8 +591,15 @@ impl Controller {
     ///
     /// Returns `true` when the host must redraw (either an active material host just tore down to
     /// draw fallback fills, or effects came back while material elements are mounted).
-    pub(crate) fn on_policy_changed(&mut self, policy: EffectsPolicy, seam: &mut impl WindowsMaterialSeam) -> bool {
-        let effects = step(&mut self.state, Event::PolicyChanged { policy, had_materials: self.had_materials });
+    pub(crate) fn on_policy_changed(
+        &mut self,
+        policy: EffectsPolicy,
+        seam: &mut impl WindowsMaterialSeam,
+    ) -> bool {
+        let effects = step(
+            &mut self.state,
+            Event::PolicyChanged { policy, had_materials: self.had_materials },
+        );
         let mut redraw = false;
         for effect in effects {
             match effect {
@@ -614,7 +653,12 @@ impl Controller {
                         self.rollback_and_latch(hwnd, &err, seam);
                         return false;
                     }
-                    self.slots.push(PooledSlot { id: slot_id, material, owner: None, last_spec: None });
+                    self.slots.push(PooledSlot {
+                        id: slot_id,
+                        material,
+                        owner: None,
+                        last_spec: None,
+                    });
                     taken.push(false);
                     self.slots.len() - 1
                 }

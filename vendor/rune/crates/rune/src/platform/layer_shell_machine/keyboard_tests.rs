@@ -3,14 +3,20 @@ fn keyboard_focus_emits_focus_edges_and_releases_on_seat_loss_or_other_surface()
     use super::keyboard::{FocusEffect, FocusEvent, FocusState, step};
     let mut state = FocusState::default();
     assert!(step(&mut state, FocusEvent::LeaveOurs).is_empty(), "leave while unfocused is a no-op");
-    assert_eq!(step(&mut state, FocusEvent::EnterOurs).into_iter().collect::<Vec<_>>(), [FocusEffect::Focus(true)]);
+    assert_eq!(
+        step(&mut state, FocusEvent::EnterOurs).into_iter().collect::<Vec<_>>(),
+        [FocusEffect::Focus(true)]
+    );
     assert!(step(&mut state, FocusEvent::EnterOurs).is_empty(), "duplicate enter emits nothing");
     assert_eq!(
         step(&mut state, FocusEvent::EnterOther).into_iter().collect::<Vec<_>>(),
         [FocusEffect::Focus(false)],
         "entering another surface loses focus on ours"
     );
-    assert_eq!(step(&mut state, FocusEvent::EnterOurs).into_iter().collect::<Vec<_>>(), [FocusEffect::Focus(true)]);
+    assert_eq!(
+        step(&mut state, FocusEvent::EnterOurs).into_iter().collect::<Vec<_>>(),
+        [FocusEffect::Focus(true)]
+    );
     assert_eq!(
         step(&mut state, FocusEvent::KeyboardGone).into_iter().collect::<Vec<_>>(),
         [FocusEffect::Focus(false)],
@@ -81,21 +87,29 @@ fn layer_shell_initial_interactivity_honors_hold_keys_policy_and_protocol_versio
     use super::keyboard::{Interactivity, interactivity};
     use crate::KeyPolicy;
 
-    // When not holding keys, every policy and layer-shell version starts at None.
-    for policy in [KeyPolicy::None, KeyPolicy::OnDemand, KeyPolicy::Exclusive] {
-        for version in [1, 3, 4] {
-            assert_eq!(interactivity(policy, version, false), Interactivity::None);
-        }
+    // KeyPolicy::None never requests keyboard interactivity on any version.
+    for version in [1, 3, 4, 5] {
+        assert_eq!(interactivity(KeyPolicy::None, version, false), Interactivity::None);
+        assert_eq!(interactivity(KeyPolicy::None, version, true), Interactivity::None);
     }
 
-    // Holding keys picks the policy's interactivity only when the layer-shell version supports it.
-    assert_eq!(interactivity(KeyPolicy::None, 4, true), Interactivity::None);
-    assert_eq!(interactivity(KeyPolicy::Exclusive, 1, true), Interactivity::Exclusive);
-    assert_eq!(interactivity(KeyPolicy::Exclusive, 3, true), Interactivity::Exclusive);
-    assert_eq!(interactivity(KeyPolicy::Exclusive, 4, true), Interactivity::Exclusive);
+    // KeyPolicy::OnDemand commits OnDemand on layer-shell v4+ even when hold_keys is false so
+    // clicks can focus the surface without stealing focus on map; v1-3 lack the enum value.
+    assert_eq!(interactivity(KeyPolicy::OnDemand, 1, false), Interactivity::None);
+    assert_eq!(interactivity(KeyPolicy::OnDemand, 3, false), Interactivity::None);
+    assert_eq!(interactivity(KeyPolicy::OnDemand, 4, false), Interactivity::OnDemand);
+    assert_eq!(interactivity(KeyPolicy::OnDemand, 5, false), Interactivity::OnDemand);
     assert_eq!(interactivity(KeyPolicy::OnDemand, 1, true), Interactivity::None);
     assert_eq!(interactivity(KeyPolicy::OnDemand, 3, true), Interactivity::None);
     assert_eq!(interactivity(KeyPolicy::OnDemand, 4, true), Interactivity::OnDemand);
+    assert_eq!(interactivity(KeyPolicy::OnDemand, 5, true), Interactivity::OnDemand);
+
+    // KeyPolicy::Exclusive stays None until hold_keys is true so showing alone never grabs
+    // exclusive focus, and uses Exclusive across every layer-shell version once held.
+    for version in [1, 3, 4, 5] {
+        assert_eq!(interactivity(KeyPolicy::Exclusive, version, false), Interactivity::None);
+        assert_eq!(interactivity(KeyPolicy::Exclusive, version, true), Interactivity::Exclusive);
+    }
 }
 
 #[test]
@@ -135,21 +149,9 @@ fn keymap_decode_reads_at_offset_zero_strips_nul_and_enforces_cap() {
     assert_eq!(decode_keymap(MAX_KEYMAP_BYTES + 1, |_, _| panic!("must not allocate over cap")), None);
 
     // All-NUL payloads, read errors, and invalid UTF-8 return None.
-    assert_eq!(
-        decode_keymap(4, |buf, _| {
-            buf.fill(0);
-            Ok(())
-        }),
-        None
-    );
+    assert_eq!(decode_keymap(4, |buf, _| { buf.fill(0); Ok(()) }), None);
     assert_eq!(decode_keymap(8, |_, _| Err(Error::from(ErrorKind::UnexpectedEof))), None);
-    assert_eq!(
-        decode_keymap(2, |buf, _| {
-            buf.copy_from_slice(&[0xff, 0xfe]);
-            Ok(())
-        }),
-        None
-    );
+    assert_eq!(decode_keymap(2, |buf, _| { buf.copy_from_slice(&[0xff, 0xfe]); Ok(()) }), None);
 }
 
 #[test]
@@ -166,8 +168,7 @@ fn key_repeat_uses_default_delay_and_rate_until_repeat_info_and_ignores_stale_or
     assert_eq!(state.key(), None);
 
     // Default policy before wl_keyboard.repeat_info arrives: 200 ms delay, 25 Hz (40 ms).
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t0 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t0 }).into_iter().collect();
     let first_due = t0 + Duration::from_millis(200);
     assert_eq!(effects, [Effect::WakeAt(first_due)]);
     assert_eq!(state.deadline(), Some(first_due));
@@ -199,8 +200,7 @@ fn key_repeat_uses_default_delay_and_rate_until_repeat_info_and_ignores_stale_or
 
     // A stall (wake way past due) emits one repeat without bursting and schedules strictly in the future.
     let stalled_now = t0 + Duration::from_secs(2);
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Due { attempt: a3, now: stalled_now }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Due { attempt: a3, now: stalled_now }).into_iter().collect();
     assert_eq!(effects, [Effect::Repeat { key: 14 }, Effect::WakeAt(stalled_now + Duration::from_millis(40))]);
 }
 
@@ -216,8 +216,7 @@ fn key_repeat_applies_compositor_repeat_info_and_disables_on_rate_zero() {
 
     // Custom compositor rate (10 Hz -> 100 ms) and delay (500 ms).
     assert!(step(&mut seq, &mut state, Event::RepeatInfo { rate: 10, delay_ms: 500 }).is_empty());
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 105, repeats: true, now: t0 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 105, repeats: true, now: t0 }).into_iter().collect();
     let first_due = t0 + Duration::from_millis(500);
     assert_eq!(effects, [Effect::WakeAt(first_due)]);
     let a1 = state.attempt().unwrap();
@@ -233,28 +232,18 @@ fn key_repeat_applies_compositor_repeat_info_and_disables_on_rate_zero() {
     assert_eq!(state.deadline(), None);
     assert_eq!(state.attempt(), None);
     assert!(step(&mut seq, &mut state, Event::Due { attempt: a2, now: first_due + Duration::from_secs(1) }).is_empty());
-    assert!(
-        step(&mut seq, &mut state, Event::Press { key: 105, repeats: true, now: t0 + Duration::from_secs(2) })
-            .is_empty()
-    );
+    assert!(step(&mut seq, &mut state, Event::Press { key: 105, repeats: true, now: t0 + Duration::from_secs(2) }).is_empty());
     assert_eq!(state.deadline(), None);
 
     // Re-enabling repeat restores repeating with the new values; negative delay clamps to zero
     // and negative rate disables cleanly.
     assert_eq!(Policy::from_wayland(-1, 200), Policy::Disabled);
-    assert_eq!(
-        Policy::from_wayland(25, -50),
-        Policy::Repeat { delay: Duration::ZERO, interval: Duration::from_millis(40) }
-    );
-    assert_eq!(
-        Policy::from_wayland(i32::MAX, 100),
-        Policy::Repeat { delay: Duration::from_millis(100), interval: Duration::from_nanos(1) }
-    );
+    assert_eq!(Policy::from_wayland(25, -50), Policy::Repeat { delay: Duration::ZERO, interval: Duration::from_millis(40) });
+    assert_eq!(Policy::from_wayland(i32::MAX, 100), Policy::Repeat { delay: Duration::from_millis(100), interval: Duration::from_nanos(1) });
 
     assert!(step(&mut seq, &mut state, Event::RepeatInfo { rate: 50, delay_ms: 300 }).is_empty());
     let t3 = t0 + Duration::from_secs(3);
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 106, repeats: true, now: t3 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 106, repeats: true, now: t3 }).into_iter().collect();
     assert_eq!(effects, [Effect::WakeAt(t3 + Duration::from_millis(300))]);
 }
 
@@ -277,18 +266,14 @@ fn key_repeat_filters_non_repeating_keys_and_stops_on_release_leave_or_keyboard_
     step(&mut seq, &mut state, Event::Press { key: 30, repeats: true, now: t0 });
     let a_attempt = state.attempt().unwrap();
     let a_due = t0 + Duration::from_millis(250);
-    assert!(
-        step(&mut seq, &mut state, Event::Press { key: 42, repeats: false, now: t0 + Duration::from_millis(50) })
-            .is_empty()
-    );
+    assert!(step(&mut seq, &mut state, Event::Press { key: 42, repeats: false, now: t0 + Duration::from_millis(50) }).is_empty());
     assert!(step(&mut seq, &mut state, Event::Release { key: 42 }).is_empty());
     assert_eq!(state.attempt(), Some(a_attempt));
     assert_eq!(state.deadline(), Some(a_due));
 
     // Pressing another repeating key B replaces A and invalidates A's attempt; releasing A keeps B repeating.
     let t1 = t0 + Duration::from_millis(100);
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 48, repeats: true, now: t1 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 48, repeats: true, now: t1 }).into_iter().collect();
     let b_due = t1 + Duration::from_millis(250);
     assert_eq!(effects, [Effect::WakeAt(b_due)]);
     let b_attempt = state.attempt().unwrap();
@@ -296,8 +281,7 @@ fn key_repeat_filters_non_repeating_keys_and_stops_on_release_leave_or_keyboard_
     assert!(step(&mut seq, &mut state, Event::Due { attempt: a_attempt, now: b_due }).is_empty());
     assert!(step(&mut seq, &mut state, Event::Release { key: 30 }).is_empty());
     assert_eq!(state.key(), Some(48));
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Due { attempt: b_attempt, now: b_due }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Due { attempt: b_attempt, now: b_due }).into_iter().collect();
     assert_eq!(effects, [Effect::Repeat { key: 48 }, Effect::WakeAt(b_due + Duration::from_millis(50))]);
 
     // Releasing B stops repeating.
@@ -313,16 +297,14 @@ fn key_repeat_filters_non_repeating_keys_and_stops_on_release_leave_or_keyboard_
     assert!(step(&mut seq, &mut state, Event::Stop).is_empty());
     assert_eq!(state.deadline(), None);
     assert!(step(&mut seq, &mut state, Event::Due { attempt: c_attempt, now: t2 + Duration::from_secs(1) }).is_empty());
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t2 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t2 }).into_iter().collect();
     assert_eq!(effects, [Effect::WakeAt(t2 + Duration::from_millis(250))]);
 
     // KeyboardGone cancels repeat and resets RepeatInfo back to default (200 ms / 40 ms) for the next wl_keyboard.
     step(&mut seq, &mut state, Event::RepeatInfo { rate: 0, delay_ms: 999 });
     step(&mut seq, &mut state, Event::KeyboardGone);
     assert_eq!(state.deadline(), None);
-    let effects: Vec<_> =
-        step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t2 }).into_iter().collect();
+    let effects: Vec<_> = step(&mut seq, &mut state, Event::Press { key: 14, repeats: true, now: t2 }).into_iter().collect();
     assert_eq!(effects, [Effect::WakeAt(t2 + Duration::from_millis(200))]);
 }
 
@@ -349,197 +331,59 @@ fn dead_key_compose_emits_composed_text_and_suppresses_composing_and_cancelled()
     assert_eq!(compose_action(false, false, ctrl), ComposeAction::Bypass);
 
     // Dead key press (Composing) suppresses both bare dead keys and mid-sequence Multi_key letters.
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composing,
-            None,
-            0,
-            String::new(),
-            none,
-            Some(PhysicalKeyCode::BracketLeft)
-        ),
-        None
-    );
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composing,
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
-        None
-    );
+    assert_eq!(key_event_with_compose(ComposeOutcome::Composing, None, 0, String::new(), none, Some(PhysicalKeyCode::BracketLeft)), None);
+    assert_eq!(key_event_with_compose(ComposeOutcome::Composing, None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)), None);
 
     // Completing dead_acute + a emits "á" instead of uncomposed "a".
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some("á".into())),
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
+        key_event_with_compose(ComposeOutcome::Composed(Some("á".into())), None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)),
         Some(KeyEvent { key: Key::Text("á".into()), mods: none })
     );
     // Completing dead_acute + Shift+A preserves Shift in mods and emits "Á".
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some("Á".into())),
-            None,
-            'A' as u32,
-            "A".into(),
-            shift,
-            Some(PhysicalKeyCode::KeyA)
-        ),
+        key_event_with_compose(ComposeOutcome::Composed(Some("Á".into())), None, 'A' as u32, "A".into(), shift, Some(PhysicalKeyCode::KeyA)),
         Some(KeyEvent { key: Key::Text("Á".into()), mods: shift })
     );
     // Double dead key (dead_acute + dead_acute) emits "´" even though raw xkb utf8 is empty.
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some("´".into())),
-            None,
-            0,
-            String::new(),
-            none,
-            Some(PhysicalKeyCode::BracketLeft)
-        ),
+        key_event_with_compose(ComposeOutcome::Composed(Some("´".into())), None, 0, String::new(), none, Some(PhysicalKeyCode::BracketLeft)),
         Some(KeyEvent { key: Key::Text("´".into()), mods: none })
     );
     // Multi-character compose results emit verbatim; empty, missing, or control results emit None.
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some("ff".into())),
-            None,
-            'f' as u32,
-            "f".into(),
-            none,
-            Some(PhysicalKeyCode::KeyF)
-        ),
+        key_event_with_compose(ComposeOutcome::Composed(Some("ff".into())), None, 'f' as u32, "f".into(), none, Some(PhysicalKeyCode::KeyF)),
         Some(KeyEvent { key: Key::Text("ff".into()), mods: none })
     );
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(None),
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
-        None
-    );
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some(String::new())),
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
-        None
-    );
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Composed(Some("\x07".into())),
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
-        None
-    );
+    assert_eq!(key_event_with_compose(ComposeOutcome::Composed(None), None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)), None);
+    assert_eq!(key_event_with_compose(ComposeOutcome::Composed(Some(String::new())), None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)), None);
+    assert_eq!(key_event_with_compose(ComposeOutcome::Composed(Some("\x07".into())), None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)), None);
 
-    // Cancelled compose suppresses uncomposed letters (e.g. dead_acute + q) but still delivers named keys (Escape/Backspace).
+    // Cancelled compose suppresses uncomposed letters (e.g. dead_acute + q) and Escape (which only
+    // cancels the pending dead key), while still delivering other named keys such as Backspace.
+    assert_eq!(key_event_with_compose(ComposeOutcome::Cancelled, None, 'q' as u32, "q".into(), none, Some(PhysicalKeyCode::KeyQ)), None);
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Cancelled,
-            None,
-            'q' as u32,
-            "q".into(),
-            none,
-            Some(PhysicalKeyCode::KeyQ)
-        ),
+        key_event_with_compose(ComposeOutcome::Cancelled, Some(Key::Escape), 0x1b, "\x1b".into(), none, Some(PhysicalKeyCode::Escape)),
         None
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Cancelled,
-            Some(Key::Escape),
-            0x1b,
-            "\x1b".into(),
-            none,
-            Some(PhysicalKeyCode::Escape)
-        ),
-        Some(KeyEvent { key: Key::Escape, mods: none })
-    );
-    assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Cancelled,
-            Some(Key::Backspace),
-            0x08,
-            "\x08".into(),
-            none,
-            Some(PhysicalKeyCode::Backspace)
-        ),
+        key_event_with_compose(ComposeOutcome::Cancelled, Some(Key::Backspace), 0x08, "\x08".into(), none, Some(PhysicalKeyCode::Backspace)),
         Some(KeyEvent { key: Key::Backspace, mods: none })
     );
 
     // Nothing falls back to uncomposed key_event_from (plain text, named keys, and command chords).
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            None,
-            'a' as u32,
-            "a".into(),
-            none,
-            Some(PhysicalKeyCode::KeyA)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, None, 'a' as u32, "a".into(), none, Some(PhysicalKeyCode::KeyA)),
         Some(KeyEvent { key: Key::Text("a".into()), mods: none })
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            None,
-            'v' as u32,
-            "v".into(),
-            ctrl,
-            Some(PhysicalKeyCode::KeyV)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, None, 'v' as u32, "v".into(), ctrl, Some(PhysicalKeyCode::KeyV)),
         Some(KeyEvent { key: Key::Command('v'), mods: ctrl })
     );
 
     // Locale precedence: LC_ALL > LC_CTYPE > LANG > "C", skipping empty or NUL-containing values.
-    assert_eq!(
-        compose_locale(|k| match k {
-            "LC_ALL" => Some("es_AR.UTF-8".into()),
-            "LC_CTYPE" => Some("fr_FR.UTF-8".into()),
-            "LANG" => Some("en_US.UTF-8".into()),
-            _ => None,
-        }),
-        "es_AR.UTF-8"
-    );
-    assert_eq!(
-        compose_locale(|k| match k {
-            "LC_ALL" => Some(String::new()),
-            "LC_CTYPE" => Some("es_ES.UTF-8".into()),
-            "LANG" => Some("en_US.UTF-8".into()),
-            _ => None,
-        }),
-        "es_ES.UTF-8"
-    );
-    assert_eq!(
-        compose_locale(|k| match k {
-            "LC_ALL" => Some("bad\0loc".into()),
-            "LANG" => Some("en_US.UTF-8".into()),
-            _ => None,
-        }),
-        "en_US.UTF-8"
-    );
+    assert_eq!(compose_locale(|k| match k { "LC_ALL" => Some("es_AR.UTF-8".into()), "LC_CTYPE" => Some("fr_FR.UTF-8".into()), "LANG" => Some("en_US.UTF-8".into()), _ => None }), "es_AR.UTF-8");
+    assert_eq!(compose_locale(|k| match k { "LC_ALL" => Some(String::new()), "LC_CTYPE" => Some("es_ES.UTF-8".into()), "LANG" => Some("en_US.UTF-8".into()), _ => None }), "es_ES.UTF-8");
+    assert_eq!(compose_locale(|k| match k { "LC_ALL" => Some("bad\0loc".into()), "LANG" => Some("en_US.UTF-8".into()), _ => None }), "en_US.UTF-8");
     assert_eq!(compose_locale(|_| None), "C");
 }
 
@@ -591,58 +435,23 @@ fn physical_text_matches_window_host_for_chords_control_keys_and_compose() {
     // Logical fallback stays unchanged: Ctrl+c is Command('c'), Alt+Enter is Enter, Escape is Escape,
     // and Russian Ctrl+м remaps to Command('v') while physical_text keeps "м".
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            None,
-            'c' as u32,
-            "\x03".into(),
-            ctrl,
-            Some(PhysicalKeyCode::KeyC)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, None, 'c' as u32, "\x03".into(), ctrl, Some(PhysicalKeyCode::KeyC)),
         Some(KeyEvent { key: Key::Command('c'), mods: ctrl })
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            None,
-            'C' as u32,
-            "\x03".into(),
-            ctrl_shift,
-            Some(PhysicalKeyCode::KeyC)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, None, 'C' as u32, "\x03".into(), ctrl_shift, Some(PhysicalKeyCode::KeyC)),
         Some(KeyEvent { key: Key::Command('c'), mods: ctrl_shift })
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            Some(Key::Enter),
-            '\r' as u32,
-            "\r".into(),
-            alt,
-            Some(PhysicalKeyCode::Enter)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, Some(Key::Enter), '\r' as u32, "\r".into(), alt, Some(PhysicalKeyCode::Enter)),
         Some(KeyEvent { key: Key::Enter, mods: alt })
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            Some(Key::Escape),
-            0x1b,
-            "\u{1b}".into(),
-            none,
-            Some(PhysicalKeyCode::Escape)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, Some(Key::Escape), 0x1b, "\u{1b}".into(), none, Some(PhysicalKeyCode::Escape)),
         Some(KeyEvent { key: Key::Escape, mods: none })
     );
     assert_eq!(
-        key_event_with_compose(
-            ComposeOutcome::Nothing,
-            None,
-            'м' as u32,
-            "м".into(),
-            ctrl,
-            Some(PhysicalKeyCode::KeyV)
-        ),
+        key_event_with_compose(ComposeOutcome::Nothing, None, 'м' as u32, "м".into(), ctrl, Some(PhysicalKeyCode::KeyV)),
         Some(KeyEvent { key: Key::Command('v'), mods: ctrl })
     );
 
@@ -660,4 +469,20 @@ fn physical_text_matches_window_host_for_chords_control_keys_and_compose() {
     assert_eq!(composed_shift.as_deref(), Some("É"));
     assert_eq!(consumed_from(false, shift, composed_shift.as_deref(), Some("e")), shift);
     assert_eq!(physical_text(false, &ComposeOutcome::Composed(Some("é".into())), "e", "e"), None);
+}
+
+#[test]
+fn a_wire_key_that_overflows_the_xkb_offset_is_dropped() {
+    use super::keyboard::xkb_keycode;
+
+    // Wire keys are evdev codes, offset by 8 into XKB's keycode space.
+    assert_eq!(xkb_keycode(0), Some(8));
+    assert_eq!(xkb_keycode(1), Some(9));
+    assert_eq!(xkb_keycode(30), Some(38));
+
+    // The last eight values would overflow and alias keycode 7 (or panic on the addition).
+    assert_eq!(xkb_keycode(u32::MAX), None);
+    assert_eq!(xkb_keycode(u32::MAX - 7), None);
+    assert_eq!(xkb_keycode(u32::MAX - 8), Some(u32::MAX));
+    assert_eq!(xkb_keycode(u32::MAX - 9), Some(u32::MAX - 1));
 }

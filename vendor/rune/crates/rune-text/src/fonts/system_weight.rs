@@ -14,8 +14,8 @@ use std::rc::Rc;
 use parley::fontique::{Blob, FamilyId, FontStyle, FontWidth};
 use parley::{FontContext, Layout};
 
-use super::system_fonts::LoadedFiles;
 use crate::Ink;
+use super::system_fonts::LoadedFiles;
 use rune_core::HashMap as FxHashMap;
 
 /// A face of a system family.
@@ -26,12 +26,14 @@ pub(super) struct Sibling {
     width: FontWidth,
 }
 
+type CachedSiblings = Option<(Rc<[Sibling]>, Sibling)>;
+
 /// Each system face's family, by blob and face index, for the system families loaded so far.
 #[derive(Default)]
 pub(crate) struct Faces {
     /// The faces of each face's family, and the face itself among them; None for faces of no
     /// system family (the app's own fonts).
-    map: FxHashMap<(u64, u32), Option<(Rc<[Sibling]>, Sibling)>>,
+    map: FxHashMap<(u64, u32), CachedSiblings>,
     /// How many files `map` knew of; a file loaded since can add faces to a family.
     files: usize,
 }
@@ -59,10 +61,7 @@ pub(crate) fn corrections(
             let font = run.font();
             let Some((siblings, face)) = family_of(faces, fcx, files, &font.data, font.index) else { continue };
             let wanted = wanted(range.start);
-            let near = nearest(
-                wanted,
-                siblings.iter().filter(|s| s.style == face.style && s.width == face.width).map(|s| s.weight),
-            );
+            let near = nearest(wanted, siblings.iter().filter(|s| s.style == face.style && s.width == face.width).map(|s| s.weight));
             let Some(weight) = near.filter(|&w| w != face.weight) else { continue };
             match out.last_mut() {
                 Some((last, w)) if last.end == range.start && *w == weight => last.end = range.end,
@@ -115,32 +114,19 @@ fn nearest(wanted: f32, weights: impl Iterator<Item = f32>) -> Option<f32> {
 
 /// The family of the face `index` of `data` among the loaded system families, with that face.
 /// Families with a `wght` axis are left out: the weight asked for sets the axis.
-fn family_of(
-    faces: &mut Faces,
-    fcx: &mut FontContext,
-    files: &LoadedFiles,
-    data: &Blob<u8>,
-    index: u32,
-) -> Option<(Rc<[Sibling]>, Sibling)> {
+fn family_of(faces: &mut Faces, fcx: &mut FontContext, files: &LoadedFiles, data: &Blob<u8>, index: u32) -> Option<(Rc<[Sibling]>, Sibling)> {
     let key = (data.id(), index);
     if let Some(found) = faces.map.get(&key) {
         return found.clone();
     }
-    let mut ids: Vec<FamilyId> = files.values().flatten().copied().collect();
-    ids.sort_unstable();
-    ids.dedup();
+    let ids: Vec<FamilyId> = files.family_ids();
     for id in ids {
         let Some(family) = fcx.collection.family(id) else { continue };
         if family.fonts().iter().any(|f| f.has_weight_axis()) {
             continue;
         }
-        let siblings: Rc<[Sibling]> = family
-            .fonts()
-            .iter()
-            .map(|f| Sibling { weight: f.weight().value(), style: f.style(), width: f.width() })
-            .collect();
-        let keys: Vec<Option<(u64, u32)>> =
-            family.fonts().iter().map(|f| f.load(Some(&mut fcx.source_cache)).map(|b| (b.id(), f.index()))).collect();
+        let siblings: Rc<[Sibling]> = family.fonts().iter().map(|f| Sibling { weight: f.weight().value(), style: f.style(), width: f.width() }).collect();
+        let keys: Vec<Option<(u64, u32)>> = family.fonts().iter().map(|f| f.load(Some(&mut fcx.source_cache)).map(|b| (b.id(), f.index()))).collect();
         if !keys.contains(&Some(key)) {
             continue;
         }

@@ -6,6 +6,7 @@
 //! encoder, `draw`, `submit`). Run with `--profile perf`; it leaves out presentation, and the GPU
 //! copy is counted only in `frame_us`.
 
+
 use bytemuck::Zeroable;
 use rune::render::{Gpu, Instance, NO_CLIP, Offscreen, Renderer};
 
@@ -15,9 +16,7 @@ const FRAMES: usize = 600;
 const WARMUP: usize = 60;
 
 /// `UPLOAD_FRAMES` frames, default `FRAMES`: more to profile a run.
-fn frames() -> usize {
-    rune::env::var("UPLOAD_FRAMES").and_then(|s| s.parse().ok()).unwrap_or(FRAMES)
-}
+fn frames() -> usize { rune::env::var("UPLOAD_FRAMES").and_then(|s| s.parse().ok()).unwrap_or(FRAMES) }
 
 fn scene(frame: usize, scroll: bool) -> Vec<Instance> {
     (0..COUNT)
@@ -28,13 +27,7 @@ fn scene(frame: usize, scroll: bool) -> Vec<Instance> {
             } else if i % 700 == 0 {
                 x += (frame % 100) as f32;
             }
-            Instance {
-                rect: [x, y, 20.0, 14.0],
-                fill: [0.2, 0.4, 0.8, 1.0],
-                radii: [3.0; 4],
-                clip: NO_CLIP,
-                ..Zeroable::zeroed()
-            }
+            Instance { rect: [x, y, 20.0, 14.0], fill: [0.2, 0.4, 0.8, 1.0], radii: [3.0; 4], clip: NO_CLIP, ..Zeroable::zeroed() }
         })
         .collect()
 }
@@ -79,9 +72,7 @@ fn main() {
             let k3 = kinstr();
             let made = device.get_internal_counters().hal.buffers.read() - buffers;
             renderer.submit(queue, encoder);
-            if i >= WARMUP {
-                phases.push([k1 - start_kinstr, k2 - k1, k3 - k2, kinstr() - k3]);
-            }
+            if i >= WARMUP { phases.push([k1 - start_kinstr, k2 - k1, k3 - k2, kinstr() - k3]); }
             let (recorded, recorded_kinstr) = (start.elapsed(), kinstr() - start_kinstr);
             device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             if i >= WARMUP {

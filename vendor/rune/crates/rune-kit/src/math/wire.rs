@@ -22,10 +22,36 @@ pub(super) struct DisplayList {
 
 #[derive(Debug, Clone)]
 pub(super) enum DisplayItem {
-    Glyph { x: f32, y: f32, scale: f32, char_code: u32, color: [u8; 4], font: String },
-    Line { x: f32, y: f32, width: f32, thickness: f32, color: [u8; 4], dashed: bool },
-    Rect { x: f32, y: f32, width: f32, height: f32, color: [u8; 4] },
-    Path { x: f32, y: f32, fill: bool, color: [u8; 4], commands: Vec<PathCmd> },
+    Glyph {
+        x: f32,
+        y: f32,
+        scale: f32,
+        char_code: u32,
+        color: [u8; 4],
+        font: String,
+    },
+    Line {
+        x: f32,
+        y: f32,
+        width: f32,
+        thickness: f32,
+        color: [u8; 4],
+        dashed: bool,
+    },
+    Rect {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        color: [u8; 4],
+    },
+    Path {
+        x: f32,
+        y: f32,
+        fill: bool,
+        color: [u8; 4],
+        commands: Vec<PathCmd>,
+    },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -173,12 +199,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<DisplayList> {
                         1 => commands.push(PathCmd::LineTo(c.coord()?, c.coord()?)),
                         2 => commands.push(PathCmd::QuadTo(c.coord()?, c.coord()?, c.coord()?, c.coord()?)),
                         3 => commands.push(PathCmd::CubicTo(
-                            c.coord()?,
-                            c.coord()?,
-                            c.coord()?,
-                            c.coord()?,
-                            c.coord()?,
-                            c.coord()?,
+                            c.coord()?, c.coord()?, c.coord()?, c.coord()?, c.coord()?, c.coord()?,
                         )),
                         4 => commands.push(PathCmd::Close),
                         _ => return None,

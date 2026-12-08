@@ -2,22 +2,29 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    NID_EXTERNAL_PEN, NID_EXTERNAL_TOUCH, NID_INTEGRATED_PEN, NID_INTEGRATED_TOUCH, NID_MULTI_INPUT, NID_READY,
-    PT_MOUSE, PT_PEN, PT_TOUCH, PT_TOUCHPAD, WM_MOUSEMOVE, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_TOUCH,
+    NID_EXTERNAL_PEN, NID_EXTERNAL_TOUCH, NID_INTEGRATED_PEN, NID_INTEGRATED_TOUCH, NID_MULTI_INPUT,
+    NID_READY, PT_MOUSE, PT_PEN, PT_TOUCH, PT_TOUCHPAD, WM_MOUSEMOVE, WM_POINTERDOWN, WM_POINTERUP,
+    WM_POINTERUPDATE, WM_TOUCH,
 };
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceId, Touch, TouchPhase as WinitTouchPhase};
 
 use super::{
-    MessagePointerKind, PromotedSource, SystemTouchMetrics, classify_extra_info, classify_win32_message,
-    has_touch_digitizer, is_tablet_posture, is_tablet_setting_change_area, with_current_pointer_for_test,
+    MessagePointerKind, PromotedSource, SystemTouchMetrics, classify_extra_info,
+    classify_win32_message, has_touch_digitizer, is_tablet_posture, is_tablet_setting_change_area,
+    with_current_pointer_for_test,
 };
 use crate::runtime::PrimaryPointer;
 use crate::{Cx, El, Env, Runtime, col, el, text};
 
 #[test]
 fn system_touch_metrics_classify_digitizer_and_tablet_posture() {
-    let desktop_no_touch = SystemTouchMetrics { max_touches: 0, digitizer: 0, slate_mode: 1, mouse_present: 1 };
+    let desktop_no_touch = SystemTouchMetrics {
+        max_touches: 0,
+        digitizer: 0,
+        slate_mode: 1,
+        mouse_present: 1,
+    };
     assert!(!has_touch_digitizer(desktop_no_touch));
     assert!(!is_tablet_posture(desktop_no_touch));
 
@@ -120,16 +127,22 @@ fn win32_message_classifies_wm_touch_and_wm_pointer_sources() {
         let wparam = 0x1234_0042usize;
         let mut seen_id = 0u32;
         assert_eq!(
-            classify_win32_message(msg, wparam, |id| {
-                seen_id = id;
-                Some(PT_TOUCH)
-            }),
+            classify_win32_message(msg, wparam, |id| { seen_id = id; Some(PT_TOUCH) }),
             Some(MessagePointerKind::Touch),
         );
         assert_eq!(seen_id, 0x0042);
-        assert_eq!(classify_win32_message(msg, wparam, |_| Some(PT_PEN)), Some(MessagePointerKind::Pen),);
-        assert_eq!(classify_win32_message(msg, wparam, |_| Some(PT_MOUSE)), Some(MessagePointerKind::Hover),);
-        assert_eq!(classify_win32_message(msg, wparam, |_| Some(PT_TOUCHPAD)), Some(MessagePointerKind::Hover),);
+        assert_eq!(
+            classify_win32_message(msg, wparam, |_| Some(PT_PEN)),
+            Some(MessagePointerKind::Pen),
+        );
+        assert_eq!(
+            classify_win32_message(msg, wparam, |_| Some(PT_MOUSE)),
+            Some(MessagePointerKind::Hover),
+        );
+        assert_eq!(
+            classify_win32_message(msg, wparam, |_| Some(PT_TOUCHPAD)),
+            Some(MessagePointerKind::Hover),
+        );
         assert_eq!(classify_win32_message(msg, wparam, |_| None), None);
     }
 
@@ -163,11 +176,10 @@ fn windows_touch_core_distinguishes_finger_touch_from_pen_without_breaking_click
         s.seen_touch.set(touch);
         s.seen_hover_none.set(hover_none);
         col().size(200.0, 100.0).child(
-            el().key("btn").size(120.0, 60.0).on_press(|s: &mut State| s.clicks += 1).child(text(if touch {
-                "Touch targets"
-            } else {
-                "Mouse targets"
-            })),
+            el().key("btn")
+                .size(120.0, 60.0)
+                .on_press(|s: &mut State| s.clicks += 1)
+                .child(text(if touch { "Touch targets" } else { "Mouse targets" })),
         )
     }
 

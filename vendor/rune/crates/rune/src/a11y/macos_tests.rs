@@ -11,7 +11,9 @@ const MACOS_PATCH: &str = include_str!("../../../../vendor/accesskit_macos.patch
 const SYSTEM_MATERIAL_MACOS_RS: &str = include_str!("../system_material/macos.rs");
 
 fn ns_role_body() -> &'static str {
-    let start = MACOS_NODE_RS.find("fn ns_role(").expect("fn ns_role present in vendor/accesskit_macos/src/node.rs");
+    let start = MACOS_NODE_RS
+        .find("fn ns_role(")
+        .expect("fn ns_role present in vendor/accesskit_macos/src/node.rs");
     let end = MACOS_NODE_RS[start..]
         .find("fn label_is_exposed_in_value(")
         .expect("fn label_is_exposed_in_value follows fn ns_role");
@@ -30,18 +32,19 @@ fn ns_role_arm(role_variant: &str) -> &'static str {
 #[test]
 fn scroll_viewports_emit_scroll_view_and_map_to_ax_scroll_area_on_macos() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
-        row()
-            .size(900.0, 320.0)
+        row().size(900.0, 320.0)
             .child(
-                col()
-                    .key("pane")
-                    .w(300.0)
-                    .h(300.0)
-                    .scroll(ScrollSpec::default())
+                col().key("pane").w(300.0).h(300.0).scroll(ScrollSpec::default())
                     .children((0..50).map(|i| text(format!("Row {i}")))),
             )
-            .child(row().key("strip").w(300.0).h(300.0).scroll_x().child(el().size(900.0, 200.0)))
-            .child(col().key("board").w(300.0).h(300.0).scroll_xy().child(el().size(900.0, 900.0)))
+            .child(
+                row().key("strip").w(300.0).h(300.0).scroll_x()
+                    .child(el().size(900.0, 200.0)),
+            )
+            .child(
+                col().key("board").w(300.0).h(300.0).scroll_xy()
+                    .child(el().size(900.0, 900.0)),
+            )
     }
 
     let mut rt = Runtime::new((), view, (900.0, 320.0), Env::new(true, 1.0));
@@ -113,7 +116,10 @@ fn vendored_accesskit_macos_exposes_ax_aria_current_and_patch_preserves_it() {
         "vendor/accesskit_macos/src/node.rs must expose AXARIACurrent via accessibilityAttributeValue:"
     );
     for token in ["\"page\"", "\"step\"", "\"location\"", "\"date\"", "\"time\"", "\"true\""] {
-        assert!(MACOS_NODE_RS.contains(token), "vendor/accesskit_macos/src/node.rs must map AriaCurrent token {token}");
+        assert!(
+            MACOS_NODE_RS.contains(token),
+            "vendor/accesskit_macos/src/node.rs must map AriaCurrent token {token}"
+        );
     }
     assert!(
         MACOS_PATCH.contains("+                } else if attr == ns_string!(\"AXARIACurrent\") {")
@@ -150,8 +156,7 @@ fn vendored_accesskit_macos_exposes_native_child_views_and_patch_preserves_it() 
     assert!(
         MACOS_PATCH.contains("+unsafe fn is_self_or_ancestor(")
             && MACOS_PATCH.contains("+unsafe fn focused_native_subview(")
-            && MACOS_PATCH
-                .contains("+    unsafe { msg_send![ak_children, arrayByAddingObjectsFromArray: native_children] }"),
+            && MACOS_PATCH.contains("+    unsafe { msg_send![ak_children, arrayByAddingObjectsFromArray: native_children] }"),
         "vendor/accesskit_macos.patch must carry the native child view accessibility hooks"
     );
 }

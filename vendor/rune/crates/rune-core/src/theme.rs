@@ -23,7 +23,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-pub use crate::color::{Color, hex, srgb_decode, srgb_encode};
+pub use crate::color::{ Color, hex, srgb_decode, srgb_encode };
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -120,10 +120,7 @@ impl Theme {
             if let Some(c) = hex(val) {
                 return Ok(c);
             }
-            let p = palette
-                .and_then(|p| p.get(val))
-                .and_then(Value::as_str)
-                .ok_or(format!("theme: unknown colour {val:?}"))?;
+            let p = palette.and_then(|p| p.get(val)).and_then(Value::as_str).ok_or(format!("theme: unknown colour {val:?}"))?;
             hex(p).ok_or(format!("theme: bad hex {p:?} for {val:?}"))
         };
         let mut colors = HashMap::new();

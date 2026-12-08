@@ -27,13 +27,18 @@ pub(crate) fn validate_dispatch(
         ));
     }
     let end = offset.checked_add(DISPATCH_ARGS_SIZE).ok_or_else(|| {
-        format!("dispatch_workgroups_indirect offset {offset} overflows {DISPATCH_ARGS_SIZE}-byte DispatchIndirectArgs")
+        format!(
+            "dispatch_workgroups_indirect offset {offset} overflows {DISPATCH_ARGS_SIZE}-byte DispatchIndirectArgs"
+        )
     })?;
     if end > buffer_size {
-        return Err(format!("dispatch_workgroups_indirect range {offset}..{end} exceeds buffer size {buffer_size}"));
+        return Err(format!(
+            "dispatch_workgroups_indirect range {offset}..{end} exceeds buffer size {buffer_size}"
+        ));
     }
-    usize::try_from(offset)
-        .map_err(|_| format!("dispatch_workgroups_indirect offset {offset} exceeds platform pointer width"))
+    usize::try_from(offset).map_err(|_| {
+        format!("dispatch_workgroups_indirect offset {offset} exceeds platform pointer width")
+    })
 }
 
 #[cfg(test)]

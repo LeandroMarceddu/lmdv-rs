@@ -39,11 +39,7 @@ fn what_a_scroll_carries_is_measured_in_the_window_through_a_zoom() {
             rt.frame(1.0 / 120.0);
             let e = row(&rt);
             let [x, y] = own(&e);
-            assert!(
-                (x - start[0]).abs() <= 1.0 && (y - start[1]).abs() <= 1.0,
-                "{z:?}: the row rides the scroll alone, {start:?} → {:?}",
-                [x, y]
-            );
+            assert!((x - start[0]).abs() <= 1.0 && (y - start[1]).abs() <= 1.0, "{z:?}: the row rides the scroll alone, {start:?} → {:?}", [x, y]);
             carried = carried.max(e.scrolled[0].hypot(e.scrolled[1]));
         }
         // A zoom inside the viewport scales about a centre the scroll carries too.

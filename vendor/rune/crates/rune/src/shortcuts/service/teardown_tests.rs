@@ -10,21 +10,14 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const STILL_WAITING: Duration = Duration::from_millis(200);
 
 /// Holds a backend's `Drop` open while armed.
-struct Gate {
-    state: Mutex<(bool, bool)>,
-    changed: Condvar,
-}
+struct Gate { state: Mutex<(bool, bool)>, changed: Condvar }
 
 static GATES: [Gate; 3] = [Gate::new(), Gate::new(), Gate::new()];
 
 impl Gate {
-    const fn new() -> Self {
-        Self { state: Mutex::new((false, false)), changed: Condvar::new() }
-    }
+    const fn new() -> Self { Self { state: Mutex::new((false, false)), changed: Condvar::new() } }
 
-    fn arm(&self) {
-        self.state.lock().unwrap().0 = true;
-    }
+    fn arm(&self) { self.state.lock().unwrap().0 = true; }
 
     fn open(&self) {
         self.state.lock().unwrap().0 = false;
@@ -33,14 +26,10 @@ impl Gate {
 
     fn pause(&self) {
         let mut state = self.state.lock().unwrap();
-        if !state.0 {
-            return;
-        }
+        if !state.0 { return; }
         state.1 = true;
         self.changed.notify_all();
-        while state.0 {
-            state = self.changed.wait(state).unwrap();
-        }
+        while state.0 { state = self.changed.wait(state).unwrap(); }
     }
 
     fn wait_until_paused(&self) {
@@ -54,27 +43,19 @@ impl Gate {
 struct Pausing(&'static Gate);
 
 impl Backend for Pausing {
-    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> {
-        Ok(())
-    }
-    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> {
-        Ok(())
-    }
+    fn register(&mut self, _: ShortcutId, _: &Shortcut) -> Result<(), ShortcutError> { Ok(()) }
+    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> { Ok(()) }
 }
 
 impl Drop for Pausing {
-    fn drop(&mut self) {
-        self.0.pause();
-    }
+    fn drop(&mut self) { self.0.pause(); }
 }
 
 fn connect<const GATE: usize>(_: bool, _: Sink) -> Result<NativeBackend, ShortcutError> {
     Ok(Box::new(Pausing(&GATES[GATE])))
 }
 
-fn app(title: &'static str) -> App<()> {
-    App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el()))
-}
+fn app(title: &'static str) -> App<()> { App::new(AppSpec::new(title, (10.0, 10.0), || (), |_, _| el())) }
 
 #[test]
 fn a_new_host_waits_for_the_closing_hosts_backend() {
@@ -187,31 +168,21 @@ struct Exclusive(Vec<Shortcut>);
 
 impl Backend for Exclusive {
     fn register(&mut self, _: ShortcutId, shortcut: &Shortcut) -> Result<(), ShortcutError> {
-        if *shortcut == BUSY_CHORD.parse().unwrap() {
-            GATES[2].pause();
-        }
+        if *shortcut == BUSY_CHORD.parse().unwrap() { GATES[2].pause(); }
         let mut grabs = GRABS.lock().unwrap();
-        if grabs.contains(shortcut) {
-            return Err(ShortcutError::Conflict);
-        }
+        if grabs.contains(shortcut) { return Err(ShortcutError::Conflict); }
         grabs.push(shortcut.clone());
         self.0.push(shortcut.clone());
         Ok(())
     }
-    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> {
-        Ok(())
-    }
+    fn unregister(&mut self, _: ShortcutId) -> Result<(), ShortcutError> { Ok(()) }
 }
 
 impl Drop for Exclusive {
-    fn drop(&mut self) {
-        GRABS.lock().unwrap().retain(|grab| !self.0.contains(grab));
-    }
+    fn drop(&mut self) { GRABS.lock().unwrap().retain(|grab| !self.0.contains(grab)); }
 }
 
-fn connect_exclusive(_: bool, _: Sink) -> Result<NativeBackend, ShortcutError> {
-    Ok(Box::<Exclusive>::default())
-}
+fn connect_exclusive(_: bool, _: Sink) -> Result<NativeBackend, ShortcutError> { Ok(Box::<Exclusive>::default()) }
 
 /// A second App in this process, to ask who holds a chord.
 fn witness() -> (App<()>, Guard) {
@@ -245,10 +216,7 @@ fn a_call_in_its_wake_does_not_keep_a_replaced_backends_grab() {
     handle.register_shortcut(chord.clone(), |_, _| {}).unwrap();
 
     STOPPED.arm();
-    let holder = {
-        let (handle, chord) = (handle.clone(), chord.clone());
-        std::thread::spawn(move || handle.shortcut_owner(&chord))
-    };
+    let holder = { let (handle, chord) = (handle.clone(), chord.clone()); std::thread::spawn(move || handle.shortcut_owner(&chord)) };
     STOPPED.wait_until_paused();
 
     let (finish_second, second) = host(&app, Arc::new(|| {}));
@@ -278,10 +246,7 @@ fn a_busy_replaced_engine_keeps_its_grab_and_owner_without_holding_up_the_new_ho
 
     // A consent prompt keeps this call inside the engine, holding its lock.
     inside_gate.arm();
-    let inside = {
-        let handle = handle.clone();
-        std::thread::spawn(move || handle.register_shortcut(BUSY_CHORD.parse().unwrap(), |_, _| {}))
-    };
+    let inside = { let handle = handle.clone(); std::thread::spawn(move || handle.register_shortcut(BUSY_CHORD.parse().unwrap(), |_, _| {})) };
     inside_gate.wait_until_paused();
 
     let shared = app.shared.clone();
@@ -332,33 +297,17 @@ fn a_call_that_reaches_the_new_engine_wakes_its_host_and_lets_the_old_one_go() {
     let alive = Arc::new(());
     let old = Arc::downgrade(&alive);
     let token = alive.clone();
-    let guard = Guard::attach_with(
-        &app.shared,
-        Arc::new(move || {
-            let _ = &token;
-        }),
-        false,
-        false,
-        connect_exclusive,
-    );
+    let guard = Guard::attach_with(&app.shared, Arc::new(move || { let _ = &token; }), false, false, connect_exclusive);
     drop(alive);
 
     // A second host installs its engine, as `attach` does before it takes routing, and its own
     // wake. Routing still names the first host until that attach finishes.
-    let engine = Engine {
-        title: "Rerouted",
-        wayland: false,
-        sink: Arc::new(|_, _| {}),
-        connect: connect_exclusive,
-        bindings: Bindings::Disconnected,
-    };
+    let engine = Engine { title: "Rerouted", wayland: false, sink: Arc::new(|_, _, _| {}), connect: connect_exclusive, bindings: Bindings::Disconnected };
     let second = Arc::new(Mutex::new(engine));
     let seen = Arc::new(Mutex::new(None));
     let b_wake: Waker = {
         let (old, seen) = (old.clone(), seen.clone());
-        Arc::new(move || {
-            *seen.lock().unwrap() = Some(old.upgrade().is_some());
-        })
+        Arc::new(move || { *seen.lock().unwrap() = Some(old.upgrade().is_some()); })
     };
     let generation = next_generation();
     {
@@ -372,29 +321,16 @@ fn a_call_that_reaches_the_new_engine_wakes_its_host_and_lets_the_old_one_go() {
     let (finish, finished) = mpsc::channel::<()>();
     let caller = {
         let control = control.clone();
-        std::thread::spawn(move || {
-            control.call(move |_| {
-                entered.send(()).unwrap();
-                finished.recv().unwrap();
-                Ok(())
-            })
-        })
+        std::thread::spawn(move || control.call(move |_| { entered.send(()).unwrap(); finished.recv().unwrap(); Ok(()) }))
     };
     enter.recv_timeout(PATIENCE).unwrap();
     // The newer host finishes its attach, so routing lets the first host's wake go; the call still
     // holds the copy it captured.
-    step_attachment(
-        &mut control.attachment.lock().unwrap(),
-        AttachEvent::Attach { owner: std::thread::current().id(), wake: b_wake, host: generation },
-    );
+    step_attachment(&mut control.attachment.lock().unwrap(), AttachEvent::Attach { owner: std::thread::current().id(), wake: b_wake, host: generation });
     finish.send(()).unwrap();
     caller.join().unwrap().unwrap();
 
-    assert_eq!(
-        *seen.lock().unwrap(),
-        Some(false),
-        "the first host's wake must be gone before the new host's callback runs"
-    );
+    assert_eq!(*seen.lock().unwrap(), Some(false), "the first host's wake must be gone before the new host's callback runs");
     drop(guard);
     drop(second);
 }
@@ -407,15 +343,7 @@ fn a_call_parked_on_a_replaced_engine_still_runs_on_it_and_wakes_its_host() {
     let app = app("Parked");
     let handle = app.handle();
     let chord: Shortcut = "ctrl+alt+shift+f13".parse().unwrap();
-    let guard = Guard::attach_with(
-        &app.shared,
-        Arc::new(|| {
-            FIRST_WAKES.fetch_add(1, Ordering::Relaxed);
-        }),
-        false,
-        false,
-        connect_exclusive,
-    );
+    let guard = Guard::attach_with(&app.shared, Arc::new(|| { FIRST_WAKES.fetch_add(1, Ordering::Relaxed); }), false, false, connect_exclusive);
     let id = handle.register_shortcut(chord, |_, _| {}).unwrap();
     let wakes_before = FIRST_WAKES.load(Ordering::Relaxed);
     let control = app.shared.shortcuts.control.clone();
@@ -423,35 +351,19 @@ fn a_call_parked_on_a_replaced_engine_still_runs_on_it_and_wakes_its_host() {
     // Holding the engine's lock parks the call on it. Its own clone of the Arc shows it got there.
     let old = control.engine.lock().unwrap().as_ref().map(|slot| slot.engine.clone()).unwrap();
     let locked = old.lock().unwrap();
-    let caller = {
-        let handle = handle.clone();
-        std::thread::spawn(move || handle.unregister_shortcut(id))
-    };
+    let caller = { let handle = handle.clone(); std::thread::spawn(move || handle.unregister_shortcut(id)) };
     wait_until(|| Arc::strong_count(&old) == 3);
 
     let (finish_second, second_finishes) = mpsc::channel::<()>();
     let second = {
         let shared = app.shared.clone();
         std::thread::spawn(move || {
-            let guard = Guard::attach_with(
-                &shared,
-                Arc::new(|| {
-                    SECOND_WAKES.fetch_add(1, Ordering::Relaxed);
-                }),
-                false,
-                false,
-                connect_exclusive,
-            );
+            let guard = Guard::attach_with(&shared, Arc::new(|| { SECOND_WAKES.fetch_add(1, Ordering::Relaxed); }), false, false, connect_exclusive);
             second_finishes.recv().unwrap();
             drop(guard);
         })
     };
-    wait_until(|| {
-        control
-            .engine
-            .try_lock()
-            .is_ok_and(|slot| slot.as_ref().is_some_and(|current| !Arc::ptr_eq(&current.engine, &old)))
-    });
+    wait_until(|| control.engine.try_lock().is_ok_and(|slot| slot.as_ref().is_some_and(|current| !Arc::ptr_eq(&current.engine, &old))));
     drop(locked);
 
     let answer = caller.join().unwrap();

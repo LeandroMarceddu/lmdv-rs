@@ -61,8 +61,9 @@ fn drops_and_reconnects_once_when_cached_connection_breaks() {
     assert_eq!(cache.query(connect, |c| QueryOutcome::Answer(c.id)), Some(1));
     // Connection 1 breaks (for instance, the X server restarted); the query drops it and
     // reconnects once so the caller gets an answer from connection 2.
-    let answer =
-        cache.query(connect, |c| if c.id == 1 { QueryOutcome::Disconnected } else { QueryOutcome::Answer(c.id) });
+    let answer = cache.query(connect, |c| {
+        if c.id == 1 { QueryOutcome::Disconnected } else { QueryOutcome::Answer(c.id) }
+    });
     assert_eq!(answer, Some(2));
     assert_eq!(connects.get(), 2);
     assert_eq!(dropped.get(), 1);
@@ -108,7 +109,7 @@ fn recovers_once_server_returns_after_disconnect() {
     assert_eq!(connects.get(), 3);
 }
 
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 #[test]
 fn classify_reply_distinguishes_protocol_errors_from_disconnects() {
     use x11rb::errors::{ConnectionError, ReplyError};
@@ -143,7 +144,7 @@ fn classify_reply_distinguishes_protocol_errors_from_disconnects() {
     );
 }
 
-#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
+#[cfg(x11)]
 #[test]
 fn classify_reply_or_id_distinguishes_protocol_errors_from_disconnects() {
     use x11rb::errors::{ConnectionError, ReplyOrIdError};

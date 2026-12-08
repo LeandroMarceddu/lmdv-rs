@@ -14,14 +14,7 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     fn CFNumberCreate(alloc: Ref, kind: isize, value: *const c_void) -> Ref;
-    fn CFDictionaryCreate(
-        alloc: Ref,
-        keys: *const Ref,
-        values: *const Ref,
-        count: isize,
-        kc: *const c_void,
-        vc: *const c_void,
-    ) -> Ref;
+    fn CFDictionaryCreate(alloc: Ref, keys: *const Ref, values: *const Ref, count: isize, kc: *const c_void, vc: *const c_void) -> Ref;
     fn CFStringCreateWithBytes(alloc: Ref, bytes: *const u8, len: isize, encoding: u32, external: u8) -> Ref;
     fn CFAttributedStringCreate(alloc: Ref, string: Ref, attributes: Ref) -> Ref;
     fn CFRelease(value: Ref);
@@ -42,14 +35,8 @@ unsafe fn dictionary(keys: &[Ref], values: &[Ref]) -> Ref {
     // SAFETY: Callers pass equal-length slices of valid CFType pointers, and CoreFoundation
     // retains keys and values using the standard CFType callbacks.
     unsafe {
-        CFDictionaryCreate(
-            std::ptr::null(),
-            keys.as_ptr(),
-            values.as_ptr(),
-            keys.len() as isize,
-            &kCFTypeDictionaryKeyCallBacks,
-            &kCFTypeDictionaryValueCallBacks,
-        )
+        CFDictionaryCreate(std::ptr::null(), keys.as_ptr(), values.as_ptr(), keys.len() as isize,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
     }
 }
 
@@ -70,10 +57,7 @@ fn system_font_opsz(size: f32, weight: f32, opsz: f32) -> Ref {
     // equal-length slices of valid CFType handles, and null parameters use CoreText defaults.
     unsafe {
         let base = CTFontCreateUIFontForLanguage(2, size as f64, std::ptr::null());
-        let tag = |t: &[u8; 4]| {
-            let v = i32::from_be_bytes(*t);
-            CFNumberCreate(std::ptr::null(), 3, (&v as *const i32).cast())
-        };
+        let tag = |t: &[u8; 4]| { let v = i32::from_be_bytes(*t); CFNumberCreate(std::ptr::null(), 3, (&v as *const i32).cast()) };
         let axes = dictionary(&[tag(b"wght"), tag(b"opsz")], &[number(weight as f64), number(opsz as f64)]);
         let descriptor = CTFontDescriptorCreateWithAttributes(dictionary(&[kCTFontVariationAttribute], &[axes]));
         CTFontCreateCopyWithAttributes(base, size as f64, std::ptr::null(), descriptor)
@@ -101,8 +85,7 @@ fn core_text_width(text: &str, font: Ref) -> f64 {
     // CoreFoundation object created here is released once before returning.
     unsafe {
         let string = CFStringCreateWithBytes(std::ptr::null(), text.as_ptr(), text.len() as isize, 0x0800_0100, 0);
-        let attributed =
-            CFAttributedStringCreate(std::ptr::null(), string, dictionary(&[kCTFontAttributeName], &[font]));
+        let attributed = CFAttributedStringCreate(std::ptr::null(), string, dictionary(&[kCTFontAttributeName], &[font]));
         let line = CTLineCreateWithAttributedString(attributed);
         let width = CTLineGetTypographicBounds(line, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
         CFRelease(line);
@@ -123,8 +106,7 @@ const STRINGS: [&str; 7] = [
 ];
 /// Fractional sizes check the rounding of interpolated tracking (16.3 and 33 pt fall between
 /// the system font's listed sizes).
-const SIZES: [f32; 17] =
-    [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 16.3, 17.0, 20.0, 22.0, 24.0, 28.0, 33.0, 34.0];
+const SIZES: [f32; 17] = [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 16.3, 17.0, 20.0, 22.0, 24.0, 28.0, 33.0, 34.0];
 
 /// Rune's unrounded width of `text` in points.
 fn rune_width(ts: &mut TextSystem, text: &str, style: TextStyle, scale: f32) -> f64 {
@@ -142,10 +124,7 @@ fn system_font_advances_match_core_text_at_every_scale() {
         return;
     }
     let example = STRINGS[0];
-    println!(
-        "{:>5} {:>4} | {:>8} {:>8} {:>8} {:>8} | per glyph, worst string: {:>6} {:>6} {:>6}",
-        "pt", "wght", "CT", "1x", "2x", "3x", "1x", "2x", "3x"
-    );
+    println!("{:>5} {:>4} | {:>8} {:>8} {:>8} {:>8} | per glyph, worst string: {:>6} {:>6} {:>6}", "pt", "wght", "CT", "1x", "2x", "3x", "1x", "2x", "3x");
     let mut worst = 0.0f64;
     for weight in [400.0, 600.0] {
         for size in SIZES {
@@ -159,21 +138,14 @@ fn system_font_advances_match_core_text_at_every_scale() {
                 for (i, scale) in [1.0, 2.0, 3.0].into_iter().enumerate() {
                     let rune = rune_width(&mut ts, text, style, scale);
                     let error = (rune - ct) / glyphs;
-                    if error.abs() > per_glyph[i].abs() {
-                        per_glyph[i] = error;
-                    }
-                    if text == example {
-                        row[0] = ct;
-                        row[i + 1] = rune;
-                    }
+                    if error.abs() > per_glyph[i].abs() { per_glyph[i] = error; }
+                    if text == example { row[0] = ct; row[i + 1] = rune; }
                 }
             }
             // SAFETY: `font` is an owned `CTFontRef` from `system_font` and is released once.
             unsafe { CFRelease(font) };
-            println!(
-                "{size:>5} {weight:>4} | {:>8.2} {:>8.2} {:>8.2} {:>8.2} | {:>+27.3} {:>+6.3} {:>+6.3}",
-                row[0], row[1], row[2], row[3], per_glyph[0], per_glyph[1], per_glyph[2]
-            );
+            println!("{size:>5} {weight:>4} | {:>8.2} {:>8.2} {:>8.2} {:>8.2} | {:>+27.3} {:>+6.3} {:>+6.3}",
+                row[0], row[1], row[2], row[3], per_glyph[0], per_glyph[1], per_glyph[2]);
             worst = per_glyph.iter().fold(worst, |w, e| w.max(e.abs()));
         }
     }
@@ -263,7 +235,7 @@ fn trak_opts_out_per_style_and_tracking_adds_to_it() {
 #[test]
 fn spans_and_fallback_runs_track_at_their_own_point_size() {
     const PLEX: &[u8] = include_bytes!("../../../themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf");
-    let mut ts = TextSystem::new(&[PLEX], ("IBM Plex Mono", "IBM Plex Mono"));
+    let mut ts = TextSystem::new_local(&[PLEX], ("IBM Plex Mono", "IBM Plex Mono"));
     if ts.font_cx.collection.family_id("System Font").is_none() {
         eprintln!("skipping: no macOS system font");
         return;
@@ -276,10 +248,7 @@ fn spans_and_fallback_runs_track_at_their_own_point_size() {
         Span { mono: true, ..Span::new(14, 22) },
     ];
     assert_scale_free(widths(&mut ts, text, &spans, system), "spans");
-    assert_scale_free(
-        widths(&mut ts, "Copy \u{2318}\u{21e7}K \u{2325}\u{2303}", &[], TextStyle::new(13.0, 400.0)),
-        "fallback",
-    );
+    assert_scale_free(widths(&mut ts, "Copy \u{2318}\u{21e7}K \u{2325}\u{2303}", &[], TextStyle::new(13.0, 400.0)), "fallback");
 }
 
 /// Carets sit on the drawn glyphs' pens when tracking is corrected.
@@ -305,8 +274,7 @@ fn carets_follow_corrected_glyph_positions() {
     }
     assert_eq!(pens.len(), text.len());
     for (i, pen) in pens.iter().enumerate() {
-        let caret = parley::editing::Cursor::from_byte_index(&layout, i, parley::layout::Affinity::Downstream)
-            .geometry(&layout, 1.0);
+        let caret = parley::editing::Cursor::from_byte_index(&layout, i, parley::layout::Affinity::Downstream).geometry(&layout, 1.0);
         assert!((caret.x0 as f32 - pen).abs() < 1e-3, "byte {i}: caret {} vs pen {pen}", caret.x0);
     }
 }
@@ -335,18 +303,14 @@ fn explicit_optical_size_picks_the_trak_entry() {
     let style = TextStyle::new(28.0, 400.0).family(family).optical_size(14.0);
     // HarfRust tracks by a different amount at each device size; all of it comes off.
     assert_scale_free(widths(&mut ts, text, &[], style.features("'trak' 0")), "untracked");
-    let [plain, optical, axis] =
-        [system_font(14.0, 400.0), system_font_optical(28.0, 14.0), system_font_opsz(28.0, 400.0, 14.0)].map(|font| {
+    let [plain, optical, axis] = [system_font(14.0, 400.0), system_font_optical(28.0, 14.0), system_font_opsz(28.0, 400.0, 14.0)]
+        .map(|font| {
             let width = core_text_width(text, font) as f32;
             // SAFETY: `font` is an owned `CTFontRef` created above and is released once.
             unsafe { CFRelease(font) };
             width
         });
-    assert!(
-        (optical - 2.0 * plain).abs() < 0.01,
-        "Core Text: optical size 14 at 28 pt {optical} vs 14 pt scaled {}",
-        2.0 * plain
-    );
+    assert!((optical - 2.0 * plain).abs() < 0.01, "Core Text: optical size 14 at 28 pt {optical} vs 14 pt scaled {}", 2.0 * plain);
     let opsz_axis = TextStyle::new(28.0, 400.0).family(family).variations("'opsz' 14");
     for scale in [1.0, 2.0] {
         let tracked = trak_points(&mut ts, text, &[], style, scale);

@@ -6,8 +6,10 @@
 //!
 //! Neither message waits in the queue: Windows sends it and waits for the answer, and once every
 //! window answered `WM_ENDSESSION` it may end the process at any moment. So the window starts
-//! the quit (`quitting` holds from then on), wakes the loop and runs it here, as a modal loop
-//! does, until `Windows` has run the hooks, for at most `WAIT`.
+//! the quit (`quitting` and `session_ending` hold from then on), wakes the loop and runs it here,
+//! as a modal loop does, until `Windows` has run the hooks, for at most `WAIT`. If another app or
+//! the user cancels the shutdown, Windows sends `WM_ENDSESSION` with `wParam == 0`, which sends
+//! `Event::Cancel` and clears both `quitting()` and `quit_reason()`.
 //!
 //! A message can also come while one of the loop's handlers runs, from a modal loop inside it
 //! or a synchronous send. winit then holds the wake until the handler returns, and a paint run
@@ -22,12 +24,12 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, TRUE, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, MSG, MsgWaitForMultipleObjects, PM_REMOVE,
-    PeekMessageW, PostQuitMessage, QS_ALLINPUT, RegisterClassW, TranslateMessage, WM_ENDSESSION, WM_QUERYENDSESSION,
-    WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
+    PostQuitMessage, QS_ALLINPUT, RegisterClassW, TranslateMessage, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW,
 };
 
-use super::{Event, Hooks, Loop, State};
+use super::win32_session::{SessionMessage, classify_message};
+use super::{Event, Hooks, Loop, QuitReason, State};
 
 /// How long the window runs the loop for the hooks before it answers anyway: Windows shows
 /// that the app is preventing shutdown after five seconds.
@@ -51,29 +53,11 @@ pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
     // long as the process, on this (the UI) thread, and keeps no pointer to Rust state.
     let window = unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(procedure),
-            hInstance: instance,
-            lpszClassName: class.as_ptr(),
-            ..std::mem::zeroed()
-        };
+        let wc = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
         // Never shown, and a tool window, so nothing lists it: not the taskbar, Alt+Tab or a
         // relaunch looking for the app's front window.
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            class.as_ptr(),
-            std::ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            instance,
-            std::ptr::null(),
-        )
+        CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null())
     };
     if window.is_null() {
         eprintln!("rune: could not create the session window; a logoff won't run App::on_quit");
@@ -82,29 +66,29 @@ pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    match message {
-        WM_QUERYENDSESSION => {
-            answer(false);
+    match classify_message(message, w, l) {
+        SessionMessage::Query(reason) => {
+            answer(false, reason);
             TRUE as LRESULT
         }
-        WM_ENDSESSION => {
-            if w != 0 {
-                answer(true);
-            } else {
-                // Another app refused, or the user cancelled: the app runs on.
-                super::send(Event::Cancel);
-            }
+        SessionMessage::End(reason) => {
+            answer(true, reason);
+            0
+        }
+        SessionMessage::Cancel => {
+            // Another app refused, or the user cancelled: the app runs on.
+            super::send(Event::Cancel);
             0
         }
         // SAFETY: the parameters are the ones Windows passed.
-        _ => unsafe { DefWindowProcW(hwnd, message, w, l) },
+        SessionMessage::Other => unsafe { DefWindowProcW(hwnd, message, w, l) },
     }
 }
 
 /// Starts the quit and has the loop run the hooks, before the answer when the loop can run.
-fn answer(ending: bool) {
+fn answer(ending: bool, reason: QuitReason) {
     // The loop carries out the effects when the quit reaches it.
-    let _ = super::send(Event::Start { ending, after: super::After::Exit });
+    let _ = super::send(Event::Start { ending, after: super::After::Exit, reason });
     let sent = DELIVER.with(|d| d.try_borrow().ok().and_then(|d| d.as_ref().map(|d| d(ending)))).unwrap_or(false);
     match super::loop_state() {
         Loop::Handling => {
@@ -123,9 +107,9 @@ fn answer(ending: bool) {
 /// windows too. A cancelled or finished quit asks nothing more.
 fn answered(ending: bool) -> bool {
     match super::state() {
-        State::Quitting(Hooks::Ran, _) => !ending,
-        State::Quitting(Hooks::Owed, _) => false,
-        State::Running | State::Closed | State::Done => true,
+        State::Quitting { hooks: Hooks::Ran, .. } => !ending,
+        State::Quitting { hooks: Hooks::Owed, .. } => false,
+        State::Running | State::Closed { .. } | State::Done { .. } => true,
     }
 }
 

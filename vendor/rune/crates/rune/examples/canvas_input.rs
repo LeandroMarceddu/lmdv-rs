@@ -13,10 +13,7 @@
 //!   the view.
 //!
 //! cargo run -p rune --example canvas_input
-use rune::{
-    Color, Cx, Drag, El, Env, Key, KeyEvent, Live, MagnifyEvent, Mods, Phase, PointerButton, RotateEvent, Runtime,
-    ScrollSpec, Tx, WheelEvent, col, el, row,
-};
+use rune::{Color, Cx, Drag, El, Env, Key, KeyEvent, Live, MagnifyEvent, Mods, Phase, PointerButton, RotateEvent, Runtime, ScrollSpec, Tx, WheelEvent, col, el, row};
 
 const CANVAS: f32 = 400.0;
 const NODES: usize = 30;
@@ -54,11 +51,8 @@ impl Canvas {
         [c + (p[0] - c) * self.zoom + self.pan[0], c + (p[1] - c) * self.zoom + self.pan[1]]
     }
     fn drag_pan(&mut self, d: &Drag) {
-        if d.phase == Phase::Down {
-            self.pan_at_press = self.pan;
-        }
-        let pan =
-            if d.cancelled() { self.pan_at_press } else { [self.pan_at_press[0] + d.dx, self.pan_at_press[1] + d.dy] };
+        if d.phase == Phase::Down { self.pan_at_press = self.pan; }
+        let pan = if d.cancelled() { self.pan_at_press } else { [self.pan_at_press[0] + d.dx, self.pan_at_press[1] + d.dy] };
         self.set_camera(pan, self.zoom);
     }
 }
@@ -68,28 +62,17 @@ fn node_at(i: usize) -> [f32; 2] {
 }
 
 fn view(s: &Canvas, _: &mut Cx<Canvas>) -> El {
-    let nodes = (0..NODES).fold(
-        el().key("world").size(CANVAS, CANVAS).live_offset(&s.live_pan).live_scale(&s.live_zoom),
-        |w, i| {
-            let [x, y] = node_at(i);
-            let node = el()
-                .key(format!("node{i}"))
-                .pin(Some(x), Some(y), None, None)
-                .size(80.0, 60.0)
-                .radius(8.0)
-                .fill(if i == s.selected { Color::WHITE } else { Color::WHITE.alpha(0.3) })
-                .on_press(move |s: &mut Canvas| s.selected = i);
-            w.child(if i == s.selected { node.on_drawn_layout(|s: &mut Canvas, r| s.toolbar = Some(r)) } else { node })
-        },
-    );
+    let nodes = (0..NODES).fold(el().key("world").size(CANVAS, CANVAS).live_offset(&s.live_pan).live_scale(&s.live_zoom), |w, i| {
+        let [x, y] = node_at(i);
+        let node = el().key(format!("node{i}")).pin(Some(x), Some(y), None, None).size(80.0, 60.0).radius(8.0)
+            .fill(if i == s.selected { Color::WHITE } else { Color::WHITE.alpha(0.3) })
+            .on_press(move |s: &mut Canvas| s.selected = i);
+        w.child(if i == s.selected { node.on_drawn_layout(|s: &mut Canvas, r| s.toolbar = Some(r)) } else { node })
+    });
     // Scaling does not clip to the parent, and a clip on `world` itself would scale with its
     // drawn rect. Clip the unscaled viewport so the zoomed world cannot paint over `side` or
     // take its presses.
-    let canvas = el()
-        .key("canvas")
-        .size(CANVAS, CANVAS)
-        .clip_soft(0.0)
-        .child(nodes)
+    let canvas = el().key("canvas").size(CANVAS, CANVAS).clip_soft(0.0).child(nodes)
         // The camera is all these handlers change, and the view reads none of it: they say
         // `live_only`, and a pan or pinch draws without re-running the view.
         .on_wheel(|s: &mut Canvas, e: WheelEvent, tx| {
@@ -112,80 +95,53 @@ fn view(s: &Canvas, _: &mut Cx<Canvas>) -> El {
         })
         .pointer_buttons([PointerButton::Middle])
         .on_drag(|s: &mut Canvas, d: &mut Drag, tx: &mut Tx| {
-            if tx.button() == PointerButton::Middle || s.space {
-                s.drag_pan(d);
-                tx.live_only();
-            }
+            if tx.button() == PointerButton::Middle || s.space { s.drag_pan(d); tx.live_only(); }
         });
-    let focus = el().key("focus").h(ROW).w_full().fill(Color::WHITE.alpha(0.1)).on_press_tx(|s: &mut Canvas, tx| {
-        let [x, y] = node_at(s.selected);
-        let c = CANVAS / 2.0;
-        let centre = [x + 40.0, y + 30.0];
-        s.set_camera([-(centre[0] - c) * s.zoom, -(centre[1] - c) * s.zoom], s.zoom);
-        tx.scroll_to("layers", 0.0, s.selected as f32 * ROW);
-    });
-    let rows = (0..NODES).fold(col().w_full(), |c, i| {
-        c.child(el().key(format!("layer{i}")).w_full().h(ROW).on_press(move |s: &mut Canvas| s.selected = i))
-    });
-    let side = col()
-        .w(200.0)
-        .h_full()
-        .child(focus)
+    let focus = el().key("focus").h(ROW).w_full().fill(Color::WHITE.alpha(0.1))
+        .on_press_tx(|s: &mut Canvas, tx| {
+            let [x, y] = node_at(s.selected);
+            let c = CANVAS / 2.0;
+            let centre = [x + 40.0, y + 30.0];
+            s.set_camera([-(centre[0] - c) * s.zoom, -(centre[1] - c) * s.zoom], s.zoom);
+            tx.scroll_to("layers", 0.0, s.selected as f32 * ROW);
+        });
+    let rows = (0..NODES).fold(col().w_full(), |c, i| c.child(el().key(format!("layer{i}")).w_full().h(ROW)
+        .on_press(move |s: &mut Canvas| s.selected = i)));
+    let side = col().w(200.0).h_full().child(focus)
         .child(col().key("layers").w_full().h(CANVAS - ROW).scroll(ScrollSpec { stick_bottom: false }).child(rows));
-    row()
-        .w_full()
-        .h_full()
+    row().w_full().h_full()
         .on_edge_drag(rune::SwipeEdge::Left, 20.0, |s: &mut Canvas, d: &mut Drag, tx| {
             s.drawer_x = if d.phase == Phase::Up && d.cancelled() { 0.0 } else { d.dx.max(0.0) };
             tx.live_only();
         })
         .on_key_up(|s: &mut Canvas, e: &KeyEvent, _| {
             let space = e.key == Key::Text(" ".into());
-            if space {
-                s.space = false;
-            }
+            if space { s.space = false; }
             space
         })
-        .child(canvas)
-        .child(side)
+        .child(canvas).child(side)
 }
 
 fn rect(rt: &Runtime<Canvas>, key: &str) -> [f32; 4] {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect
 }
 
-fn near(a: f32, b: f32) -> bool {
-    (a - b).abs() <= 1.0
-}
+fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 1.0 }
 
 fn settle(rt: &mut Runtime<Canvas>) {
-    for _ in 0..600 {
-        if !rt.frame(1.0 / 60.0) && !rt.has_pending_input() {
-            return;
-        }
-    }
+    for _ in 0..600 { if !rt.frame(1.0 / 60.0) && !rt.has_pending_input() { return; } }
     panic!("never settled");
 }
 
 fn main() {
     let state = Canvas {
-        pan: [0.0, 0.0],
-        zoom: 1.0,
-        angle_deg: 0.0,
-        drawer_x: 0.0,
-        live_pan: Live::new([0.0, 0.0]),
-        live_zoom: Live::new(1.0),
-        space: false,
-        pan_at_press: [0.0, 0.0],
-        selected: 7,
-        toolbar: None,
+        pan: [0.0, 0.0], zoom: 1.0, angle_deg: 0.0, drawer_x: 0.0, live_pan: Live::new([0.0, 0.0]), live_zoom: Live::new(1.0),
+        space: false, pan_at_press: [0.0, 0.0], selected: 7, toolbar: None,
     };
     let mut rt = Runtime::new(state, view, (600.0, CANVAS), Env::new(true, 1.0));
     rt.on_key = Some(|s, e, _| {
         let space = e.key == Key::Text(" ".into());
-        if space {
-            s.space = true;
-        }
+        if space { s.space = true; }
         space
     });
     settle(&mut rt);
@@ -257,10 +213,7 @@ fn main() {
     settle(&mut rt);
     let focused = rect(&rt, "node13");
     let row = rect(&rt, "layer13");
-    assert!(
-        near(focused[0] + focused[2] / 2.0, CANVAS / 2.0) && near(focused[1] + focused[3] / 2.0, CANVAS / 2.0),
-        "centred: {focused:?}"
-    );
+    assert!(near(focused[0] + focused[2] / 2.0, CANVAS / 2.0) && near(focused[1] + focused[3] / 2.0, CANVAS / 2.0), "centred: {focused:?}");
     assert!(gliding > row[1] && near(row[1], ROW), "the row glided to the top of the list: {gliding} then {row:?}");
     assert_eq!(rt.state.toolbar, Some(focused));
     println!("focus        -> node13 at {focused:?}, layer13 row at y {}", row[1]);
@@ -285,12 +238,7 @@ fn main() {
     rt.touch(4, rune::TouchPhase::Ended, 280.0, 200.0, 0.14);
     rt.touch(3, rune::TouchPhase::Ended, 180.0, 200.0, 0.15);
     settle(&mut rt);
-    assert!(
-        rt.state.pan[0] > pan_before[0] && !rt.touching(),
-        "touch pan moved: {:?} -> {:?}",
-        pan_before,
-        rt.state.pan
-    );
+    assert!(rt.state.pan[0] > pan_before[0] && !rt.touching(), "touch pan moved: {:?} -> {:?}", pan_before, rt.state.pan);
     println!("touch pan    -> pan {:?} -> {:?}", pan_before, rt.state.pan);
 
     // Touchscreen two-finger twist rotates via `on_rotate` after the 8 deg angular slop.

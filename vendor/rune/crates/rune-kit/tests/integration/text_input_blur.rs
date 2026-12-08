@@ -1,9 +1,7 @@
 //! `on_blur` on `TextInput`, `TextArea` and `TextField`: window focus loss and focus moving
 //! off the field commit, Return does not, and a disabled field never hears it.
 
-use rune::{
-    Cx, El, Env, Key, KeyEvent, Modifier, Mods, PhysicalInput, PhysicalKeyCode, Runtime, TextEdit, col, el, text,
-};
+use rune::{Cx, El, Env, Key, KeyEvent, Modifier, Mods, PhysicalInput, PhysicalKeyCode, Runtime, TextEdit, col, el, text};
 use rune_kit::{Kit, TextArea, TextField, TextInput};
 
 #[derive(Default)]
@@ -220,11 +218,7 @@ fn read_only_field_blurs_and_disabling_while_focused_does_not_blur() {
     }
     fn v(s: &S, _: &mut Cx<S>) -> El {
         let k = Kit::neutral(true);
-        col()
-            .w_full()
-            .h_full()
-            .padding(12.0)
-            .gap(8.0)
+        col().w_full().h_full().padding(12.0).gap(8.0)
             .child(
                 TextInput::new(&s.ro)
                     .label("Endpoint")
@@ -247,12 +241,7 @@ fn read_only_field_blurs_and_disabling_while_focused_does_not_blur() {
             )
             .child(el().key("other").size(80.0, 24.0).focusable(true))
     }
-    let mut rt = Runtime::new(
-        S { ro: TextEdit::new("https://example.com"), ..S::default() },
-        v,
-        (400.0, 200.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(S { ro: TextEdit::new("https://example.com"), ..S::default() }, v, (400.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     // Read-only field focuses and fires on_blur on Tab, click elsewhere, and window deactivation.
@@ -307,11 +296,7 @@ fn opening_a_modal_blurs_the_focused_field_and_rebuilds_the_view() {
     }
     fn v(s: &S, _: &mut Cx<S>) -> El {
         let k = Kit::neutral(true);
-        let mut root = col()
-            .w_full()
-            .h_full()
-            .padding(12.0)
-            .gap(8.0)
+        let mut root = col().w_full().h_full().padding(12.0).gap(8.0)
             .child(
                 TextInput::new(&s.edit)
                     .label("Field")
@@ -323,10 +308,7 @@ fn opening_a_modal_blurs_the_focused_field_and_rebuilds_the_view() {
             .child(text(format!("saved: {}", s.saved)).key("saved"));
         if s.modal_open {
             root = root.child(
-                col()
-                    .key("dlg")
-                    .role("dialog")
-                    .modal(true, |s: &mut S| s.modal_open = false)
+                col().key("dlg").role("dialog").modal(true, |s: &mut S| s.modal_open = false)
                     .child(el().key("dlg-ok").size(60.0, 24.0).focusable(true)),
             );
         }
@@ -353,9 +335,7 @@ fn a_held_modifier_still_releases_when_the_window_loses_focus() {
     let mut rt = runtime();
     rt.set_modifier_keys(true);
     rt.on_key = Some(|s, ev, _| {
-        if matches!(ev.key, Key::Modifier { .. }) {
-            s.keys.push(ev.clone());
-        }
+        if matches!(ev.key, Key::Modifier { .. }) { s.keys.push(ev.clone()); }
         false
     });
     focus(&mut rt, |s| &mut s.input);

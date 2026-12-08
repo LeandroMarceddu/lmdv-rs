@@ -33,25 +33,16 @@ fn knob_key(c: &mut Card, ev: &KeyEvent, _: &mut Tx) -> bool {
 
 fn playground() -> Playground<Real> {
     Playground::<Real>::new()
-        .story(
-            Story::new("Sidebar/Rows/Plain", Card::default, card)
-                .variant("One", |c| c.variant = 1)
-                .variant("Two", |c| c.variant = 2),
-        )
+        .story(Story::new("Sidebar/Rows/Plain", Card::default, card).variant("One", |c| c.variant = 1).variant("Two", |c| c.variant = 2))
         .story(Story::new("Sidebar/Rows/Pinned", Card::default, card))
         .story(Story::new("Sidebar/Filter buttons/Compact", Card::default, card))
         .story(Story::new("Sidebar/Filter buttons/Wide", Card::default, card))
         .story(Story::new("Sidebar/Header", Card::default, card))
-        .story(Story::new("Dock/Icons", Card::default, card).side_keys(
-            |c, active, _| text(format!("{} {}", if active { "on" } else { "off" }, c.knob)).key("knob"),
-            knob_key,
-        ))
+        .story(Story::new("Dock/Icons", Card::default, card).side_keys(|c, active, _| text(format!("{} {}", if active { "on" } else { "off" }, c.knob)).key("knob"), knob_key))
 }
 
 fn runtime(playground: Playground<Real>, open: &str) -> Runtime<Real> {
-    let mut rt = App::new(AppSpec::new("tree", (900.0, 600.0), Real::default, real))
-        .playground(playground)
-        .headless_runtime((900.0, 600.0), Env::new(false, 1.0));
+    let mut rt = App::new(AppSpec::new("tree", (900.0, 600.0), Real::default, real)).playground(playground).headless_runtime((900.0, 600.0), Env::new(false, 1.0));
     rt.open_playground(open, None);
     rt
 }
@@ -118,39 +109,14 @@ const LIST_HINT: &str = "↑↓ stories · ←→ groups · / filter · Tab cont
 #[test]
 fn a_path_nests_groups_one_level_per_slash() {
     let rt = runtime(playground(), "Sidebar/Filter buttons/Compact");
-    let order = [
-        "playground-group-0",
-        "playground-group-0-1",
-        "playground-item-0",
-        "playground-item-1",
-        "playground-group-2-1",
-        "playground-item-2",
-        "playground-item-3",
-        "playground-item-4",
-        "playground-group-5",
-        "playground-item-5",
-    ];
+    let order = ["playground-group-0", "playground-group-0-1", "playground-item-0", "playground-item-1", "playground-group-2-1", "playground-item-2", "playground-item-3", "playground-item-4", "playground-group-5", "playground-item-5"];
     let ys: Vec<f32> = order.iter().map(|k| element(&rt, k).unwrap_or_else(|| panic!("no {k}")).rect[1]).collect();
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "rows in tree order: {ys:?}");
     assert_eq!(label(&rt, "playground-group-2-1").0, "Filter buttons", "a group inside another shows its own name");
-    let (sidebar, rows, compact, header) = (
-        label(&rt, "playground-group-0").1,
-        label(&rt, "playground-group-0-1").1,
-        label(&rt, "playground-item-2").1,
-        label(&rt, "playground-item-4").1,
-    );
+    let (sidebar, rows, compact, header) = (label(&rt, "playground-group-0").1, label(&rt, "playground-group-0-1").1, label(&rt, "playground-item-2").1, label(&rt, "playground-item-4").1);
     assert_eq!(header, sidebar, "a story lines up with its group's name");
     assert_eq!((rows - sidebar, compact - header), (12.0, 12.0), "each level indents 12 pt");
-    assert_eq!(
-        [
-            says(&rt, "playground-count-0"),
-            says(&rt, "playground-count-0-1"),
-            says(&rt, "playground-count-2-1"),
-            says(&rt, "playground-count-5")
-        ],
-        ["5", "2", "2", "1"],
-        "a header counts every story inside it"
-    );
+    assert_eq!([says(&rt, "playground-count-0"), says(&rt, "playground-count-0-1"), says(&rt, "playground-count-2-1"), says(&rt, "playground-count-5")], ["5", "2", "2", "1"], "a header counts every story inside it");
     assert_eq!(label(&rt, "playground-title").0, "Sidebar › Filter buttons");
     assert_eq!(title(&rt), "Compact");
 }
@@ -162,10 +128,7 @@ fn every_level_folds_and_a_fold_inside_one_outlasts_its_parents() {
     assert!(!shown(&rt, "playground-item-2") && !shown(&rt, "playground-item-3"), "Filter buttons folds");
     assert!(shown(&rt, "playground-item-0") && shown(&rt, "playground-item-4"), "the rest of Sidebar doesn't");
     tap(&mut rt, "playground-group-0");
-    assert!(
-        !shown(&rt, "playground-group-0-1") && !shown(&rt, "playground-group-2-1") && !shown(&rt, "playground-item-4"),
-        "Sidebar folds what's inside it"
-    );
+    assert!(!shown(&rt, "playground-group-0-1") && !shown(&rt, "playground-group-2-1") && !shown(&rt, "playground-item-4"), "Sidebar folds what's inside it");
     assert!(shown(&rt, "playground-item-5"), "Dock stays");
     tap(&mut rt, "playground-group-0");
     assert!(shown(&rt, "playground-item-0") && shown(&rt, "playground-group-2-1"));
@@ -176,18 +139,12 @@ fn every_level_folds_and_a_fold_inside_one_outlasts_its_parents() {
 fn folds_keep_groups_at_any_level_by_their_path() {
     let saved: Rc<RefCell<Vec<Vec<String>>>> = Rc::default();
     let saves = saved.clone();
-    let playground = playground().folds(
-        || vec!["Sidebar/Filter buttons".to_owned(), "Dock".to_owned()],
-        move |groups| saves.borrow_mut().push(groups.to_vec()),
-    );
+    let playground = playground().folds(|| vec!["Sidebar/Filter buttons".to_owned(), "Dock".to_owned()], move |groups| saves.borrow_mut().push(groups.to_vec()));
     let mut rt = runtime(playground, "Sidebar/Header");
     assert!(!shown(&rt, "playground-item-2") && shown(&rt, "playground-group-2-1"), "a nested group loads folded");
     assert!(!shown(&rt, "playground-item-5"), "and a top one, by name as before");
     tap(&mut rt, "playground-group-0-1");
-    assert_eq!(
-        saved.borrow().last().cloned(),
-        Some(vec!["Sidebar/Filter buttons".to_owned(), "Dock".to_owned(), "Sidebar/Rows".to_owned()])
-    );
+    assert_eq!(saved.borrow().last().cloned(), Some(vec!["Sidebar/Filter buttons".to_owned(), "Dock".to_owned(), "Sidebar/Rows".to_owned()]));
     rt.open_playground("Sidebar/Filter buttons/Wide", None);
     assert!(shown(&rt, "playground-item-3"), "opening a story unfolds the groups around it");
     assert_eq!(saved.borrow().last().cloned(), Some(vec!["Dock".to_owned(), "Sidebar/Rows".to_owned()]));
@@ -227,17 +184,10 @@ fn the_filter_keeps_matches_and_the_groups_above_them() {
     assert_eq!(focused(&rt).as_deref(), Some("playground-filter"), "/ focuses the filter");
     typed(&mut rt, "filter wi");
     assert!(shown(&rt, "playground-group-0") && shown(&rt, "playground-group-2-1") && shown(&rt, "playground-item-3"));
-    assert!(
-        !shown(&rt, "playground-item-0") && !shown(&rt, "playground-item-2") && !shown(&rt, "playground-group-5"),
-        "the rest goes"
-    );
+    assert!(!shown(&rt, "playground-item-0") && !shown(&rt, "playground-item-2") && !shown(&rt, "playground-group-5"), "the rest goes");
     assert_eq!(says(&rt, "playground-count-0"), "1", "counts count matches");
     press(&mut rt, Key::Enter);
-    assert_eq!(
-        (title(&rt), focused(&rt)),
-        ("Wide".to_owned(), None),
-        "Return opens the first match and gives the list the keyboard"
-    );
+    assert_eq!((title(&rt), focused(&rt)), ("Wide".to_owned(), None), "Return opens the first match and gives the list the keyboard");
     typed(&mut rt, "/");
     press(&mut rt, Key::Escape);
     assert!(shown(&rt, "playground-item-0"), "Esc empties it");
@@ -286,10 +236,7 @@ fn a_click_gives_its_column_the_keyboard() {
     assert_eq!(title(&rt), "Plain", "the list's keys aren't the stage's");
     let side = element(&rt, "playground-side").unwrap().rect;
     tap_at(&mut rt, side[0] + side[2] * 0.5, side[1] + side[3] * 0.6);
-    assert!(
-        says(&rt, "playground-hint").starts_with("↑↓ controls"),
-        "a click on the side column's background takes it there"
-    );
+    assert!(says(&rt, "playground-hint").starts_with("↑↓ controls"), "a click on the side column's background takes it there");
     assert!(!shown(&rt, "playground-stage-ring"));
     typed(&mut rt, "2");
     assert_eq!(card_state(&rt).0, 2);

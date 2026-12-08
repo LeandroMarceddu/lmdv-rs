@@ -125,7 +125,10 @@ fn set_ink_spans_overlap_path_scales_linearly() {
 
     let s200 = measure(200);
     let s400 = measure(400);
-    assert!(s400 <= 400 * 12, "expected linear sweep steps for 400 overlapping ink spans, got {s400} (s200={s200})");
+    assert!(
+        s400 <= 400 * 12,
+        "expected linear sweep steps for 400 overlapping ink spans, got {s400} (s200={s200})"
+    );
     assert!(
         s400 * 10 <= s200 * 25,
         "doubling overlapping ink spans should scale ~2x, not ~4x (s200={s200}, s400={s400})"

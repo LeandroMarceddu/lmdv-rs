@@ -1,26 +1,9 @@
-use rune::{
-    Family, OpticalSize, TextStyle,
-    text::{Span, TextSystem},
-};
 use std::hash::{Hash, Hasher};
+use rune::{Family, TextStyle, text::{Span, TextSystem}};
 
 const INTER: &[u8] = include_bytes!("../../assets/Inter-Regular.ttf");
 const PLEX: &[u8] = include_bytes!("../../../../themes/opencode/assets/fonts/IBMPlexMono-Regular.ttf");
 const DISPLAY: TextStyle = TextStyle::new(13.0, 400.0).family(Family::Named("IBM Plex Mono"));
-
-// Exactly TextStyle's public fields. Deliberately exhaustive: alignment is an element builder,
-// not a style field. Consumers build styles with `TextStyle::new` and `..` (checked for `italic`).
-const _: TextStyle = TextStyle {
-    size: 13.0,
-    weight: 400.0,
-    family: Family::Sans,
-    line_height: 0.0,
-    tracking: 0.0,
-    variations: "",
-    features: "",
-    optical_size: OpticalSize::Auto,
-    italic: false,
-};
 
 #[test]
 fn registered_family_is_independent_of_slots_and_cache_entries() {
@@ -47,10 +30,8 @@ fn registered_family_is_independent_of_slots_and_cache_entries() {
     let spans = [Span { mono: true, ..Span::new(6, 10) }];
     let rich = system.layout_rich("Hello 0123", &spans, DISPLAY, 2.0, None);
     assert!(rich.lines().flat_map(|l| l.runs()).any(|r| r.font().data.as_ref() == PLEX));
-    assert!(
-        rich.lines().flat_map(|l| l.runs()).any(|r| r.font().data.as_ref() == INTER),
-        "mono spans still select the mono slot"
-    );
+    assert!(rich.lines().flat_map(|l| l.runs()).any(|r| r.font().data.as_ref() == INTER),
+        "mono spans still select the mono slot");
 }
 
 #[test]
@@ -60,14 +41,11 @@ fn missing_named_family_falls_back_to_sans_pixels() {
         let mut sans = TextSystem::new(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
         let mut missing = TextSystem::new(&[INTER, PLEX], ("Inter", "IBM Plex Mono"));
         let style = TextStyle::new(13.0, 400.0);
-        let mut a = Vec::new();
-        let mut b = Vec::new();
+        let mut a = Vec::new(); let mut b = Vec::new();
         sans.glyphs("Hello 0123 ffi", style, scale, [0.0, 0.0], &mut a);
-        missing.glyphs("Hello 0123 ffi", style.family(Family::Named("Rune Missing Family")), scale, [0.0, 0.0], &mut b);
-        assert_eq!(
-            a.iter().map(|q| (q.rect, q.uv)).collect::<Vec<_>>(),
-            b.iter().map(|q| (q.rect, q.uv)).collect::<Vec<_>>()
-        );
+        missing.glyphs("Hello 0123 ffi", style.family(Family::Named("Rune Missing Family")),
+            scale, [0.0, 0.0], &mut b);
+        assert_eq!(a.iter().map(|q| (q.rect, q.uv)).collect::<Vec<_>>(), b.iter().map(|q| (q.rect, q.uv)).collect::<Vec<_>>());
         assert_eq!(sans.atlas.data, missing.atlas.data);
     }
 }

@@ -34,8 +34,7 @@ pub(crate) fn first_frame_presented() {
     wake.notify_all();
 }
 
-static FIRST_FRAME: std::sync::LazyLock<(std::sync::Mutex<bool>, std::sync::Condvar)> =
-    std::sync::LazyLock::new(Default::default);
+static FIRST_FRAME: std::sync::LazyLock<(std::sync::Mutex<bool>, std::sync::Condvar)> = std::sync::LazyLock::new(Default::default);
 
 /// Loads `icu.dll` and opens a word iterator in each dictionary language on a thread of its own,
 /// once, after the first frame is presented (or a second on, in a run that presents none): loading
@@ -44,64 +43,38 @@ static FIRST_FRAME: std::sync::LazyLock<(std::sync::Mutex<bool>, std::sync::Cond
 /// reads its dictionary), later ones ~20 µs. Nothing waits for it.
 fn warm() {
     static STARTED: AtomicBool = AtomicBool::new(false);
-    if STARTED.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    std::thread::Builder::new()
-        .name("rune-icu".into())
-        .spawn(|| {
-            let (shown, wake) = &*FIRST_FRAME;
-            let shown = shown.lock().unwrap_or_else(|e| e.into_inner());
-            drop(wake.wait_timeout_while(shown, std::time::Duration::from_secs(1), |shown| !*shown));
-            for (sample, language) in [
-                ("\u{0E20}\u{0E32}\u{0E29}\u{0E32}\u{0E44}\u{0E17}\u{0E22}", "th"),
-                ("\u{0E9E}\u{0EB2}\u{0EAA}\u{0EB2}", "lo"),
-                ("\u{1797}\u{17B6}\u{179F}\u{17B6}", "km"),
-                ("\u{1018}\u{102C}\u{101E}\u{102C}", "my"),
-                ("\u{65E5}\u{672C}\u{8A9E}", "ja"),
-            ] {
-                let _ = word_bounds(sample, language);
-            }
-            READY.store(true, Ordering::Release);
-        })
-        .ok();
+    if STARTED.swap(true, Ordering::Relaxed) { return; }
+    std::thread::Builder::new().name("rune-icu".into()).spawn(|| {
+        let (shown, wake) = &*FIRST_FRAME;
+        let shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+        drop(wake.wait_timeout_while(shown, std::time::Duration::from_secs(1), |shown| !*shown));
+        for (sample, language) in [("\u{0E20}\u{0E32}\u{0E29}\u{0E32}\u{0E44}\u{0E17}\u{0E22}", "th"), ("\u{0E9E}\u{0EB2}\u{0EAA}\u{0EB2}", "lo"),
+            ("\u{1797}\u{17B6}\u{179F}\u{17B6}", "km"), ("\u{1018}\u{102C}\u{101E}\u{102C}", "my"), ("\u{65E5}\u{672C}\u{8A9E}", "ja")] {
+            let _ = word_bounds(sample, language);
+        }
+        READY.store(true, Ordering::Release);
+    }).ok();
 }
 
 /// The word boundaries strictly inside `text` (byte offsets, ascending) for one dictionary
 /// language, once `icu.dll` is ready; none before, so Parley's rule-based words stand.
 fn dictionary_words(text: &str, language: &str, out: &mut Vec<usize>) {
-    if !READY.load(Ordering::Acquire) {
-        return;
-    }
+    if !READY.load(Ordering::Acquire) { return; }
     let Some(bounds) = word_bounds(text, language) else { return };
     // ICU's word iterator ends a `word` where UAX #14 never breaks: after marks with no letter
     // under them (U+0E31 U+0308; LineBreakTest 17.0.0, case 14571), and before a non-starter or a
     // combining mark (LB9, LB21: U+17D6 U+17D6; 16.0.0, cases 16121 and 16123).
-    out.extend(
-        bounds
-            .into_iter()
-            .filter(|&b| b > 0 && b < text.len() && !marks_only(&text[..b]) && !no_break_before(&text[b..])),
-    );
+    out.extend(bounds.into_iter().filter(|&b| b > 0 && b < text.len() && !marks_only(&text[..b]) && !no_break_before(&text[b..])));
 }
 fn no_break_before(rest: &str) -> bool {
     use icu_properties::{CodePointMapData, props::LineBreak};
-    rest.chars().next().is_some_and(|c| {
-        matches!(
-            CodePointMapData::<LineBreak>::new().get(c),
-            LineBreak::Nonstarter | LineBreak::CombiningMark | LineBreak::ZWJ
-        )
-    })
+    rest.chars().next().is_some_and(|c| matches!(CodePointMapData::<LineBreak>::new().get(c), LineBreak::Nonstarter | LineBreak::CombiningMark | LineBreak::ZWJ))
 }
 
 fn marks_only(s: &str) -> bool {
     use icu_properties::{CodePointMapData, props::GeneralCategory};
     let category = CodePointMapData::<GeneralCategory>::new();
-    s.chars().all(|c| {
-        matches!(
-            category.get(c),
-            GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark | GeneralCategory::EnclosingMark
-        )
-    })
+    s.chars().all(|c| matches!(category.get(c), GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark | GeneralCategory::EnclosingMark))
 }
 
 /// `text`'s word boundaries by ICU's rules and dictionaries, as byte offsets, ascending, ending
@@ -111,29 +84,23 @@ pub(crate) fn words(text: &str) -> Vec<usize> {
     let icu = READY.load(Ordering::Acquire).then(|| word_bounds(text, "")).flatten();
     let Some(bounds) = icu else {
         use icu_segmenter::{WordSegmenter, options::WordBreakInvariantOptions};
-        return WordSegmenter::new_for_non_complex_scripts(WordBreakInvariantOptions::default())
-            .segment_str(text)
-            .filter(|&b| b > 0)
-            .collect();
+        return WordSegmenter::new_for_non_complex_scripts(WordBreakInvariantOptions::default()).segment_str(text).filter(|&b| b > 0).collect();
     };
     let mut out: Vec<usize> = bounds.into_iter().filter(|&b| b > 0).collect();
-    if out.last() != Some(&text.len()) {
-        out.push(text.len());
-    }
+    if out.last() != Some(&text.len()) { out.push(text.len()); }
     out
 }
 
 type UBreakIterator = c_void;
+type RawProc = unsafe extern "system" fn() -> isize;
+type UbrkOpenFn = unsafe extern "C" fn(kind: i32, locale: *const u8, text: *const u16, len: i32, status: *mut i32) -> *mut UBreakIterator;
+type UbrkNextFn = unsafe extern "C" fn(*mut UBreakIterator) -> i32;
+type UbrkCloseFn = unsafe extern "C" fn(*mut UBreakIterator);
+
 struct Icu {
-    open: unsafe extern "C" fn(
-        kind: i32,
-        locale: *const u8,
-        text: *const u16,
-        len: i32,
-        status: *mut i32,
-    ) -> *mut UBreakIterator,
-    next: unsafe extern "C" fn(*mut UBreakIterator) -> i32,
-    close: unsafe extern "C" fn(*mut UBreakIterator),
+    open: UbrkOpenFn,
+    next: UbrkNextFn,
+    close: UbrkCloseFn,
 }
 
 /// `icu.dll`'s break iterator functions, looked up once from System32.
@@ -144,9 +111,7 @@ fn icu() -> Option<&'static Icu> {
         let name: Vec<u16> = "icu.dll\0".encode_utf16().collect();
         // SAFETY: a NUL-terminated name; System32 only, so no other icu.dll can stand in.
         let module = unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
-        if module.is_null() {
-            return None;
-        }
+        if module.is_null() { return None; }
         // SAFETY: each name is NUL-terminated, and each export has the C signature ICU documents
         // for it (unicode/ubrk.h), which the transmutes give it.
         unsafe {
@@ -154,9 +119,9 @@ fn icu() -> Option<&'static Icu> {
             let next = GetProcAddress(module, c"ubrk_next".as_ptr().cast())?;
             let close = GetProcAddress(module, c"ubrk_close".as_ptr().cast())?;
             Some(Icu {
-                open: std::mem::transmute(open),
-                next: std::mem::transmute(next),
-                close: std::mem::transmute(close),
+                open: std::mem::transmute::<RawProc, UbrkOpenFn>(open),
+                next: std::mem::transmute::<RawProc, UbrkNextFn>(next),
+                close: std::mem::transmute::<RawProc, UbrkCloseFn>(close),
             })
         }
     })
@@ -178,18 +143,14 @@ fn word_bounds(text: &str, language: &str) -> Option<Vec<usize>> {
     // language) and its failures positive (`U_FAILURE`).
     if it.is_null() || status > 0 {
         // SAFETY: an iterator ICU made despite the failure is still its to close.
-        if !it.is_null() {
-            unsafe { (icu.close)(it) };
-        }
+        if !it.is_null() { unsafe { (icu.close)(it) }; }
         return None;
     }
     let mut units = Vec::new();
     loop {
         // SAFETY: `it` is a live iterator over `utf16`.
         let at = unsafe { (icu.next)(it) };
-        if at == UBRK_DONE {
-            break;
-        }
+        if at == UBRK_DONE { break; }
         units.push(at as usize);
     }
     // SAFETY: opened above, closed once.
@@ -203,9 +164,7 @@ fn bytes(text: &str, units: &[usize]) -> Vec<usize> {
     let (mut unit, mut wanted) = (0usize, units.iter().peekable());
     for (at, c) in text.char_indices().chain([(text.len(), '\0')]) {
         while wanted.peek().is_some_and(|&&w| w <= unit) {
-            if wanted.next() == Some(&unit) {
-                out.push(at);
-            }
+            if wanted.next() == Some(&unit) { out.push(at); }
         }
         unit += c.len_utf16();
     }

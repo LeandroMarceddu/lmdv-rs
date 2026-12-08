@@ -116,19 +116,11 @@ fn a_cylinder_has_mermaids_rims_and_its_label_under_the_front_one() {
     let (top, bottom) = (-size[1] / 2.0, size[1] / 2.0);
     // Past the outline, all a cylinder draws is its top rim, however it's painted.
     let body = outline(S::Cylinder, [0.0, 0.0], size);
-    let rims: Vec<&Vec<[f32; 2]>> = c
-        .ops
-        .iter()
-        .map(|op| match op {
-            Op::Fill(points, _) | Op::Stroke { points, .. } => points,
-        })
-        .filter(|p| **p != body)
-        .collect();
+    let rims: Vec<&Vec<[f32; 2]>> = c.ops.iter().map(|op| match op {
+        Op::Fill(points, _) | Op::Stroke { points, .. } => points,
+    }).filter(|p| **p != body).collect();
     assert!(!rims.is_empty(), "a front rim on top");
-    assert!(
-        rims.iter().flat_map(|p| p.iter()).all(|p| p[1] >= top - 0.01 && p[1] <= top + 2.0 * ry + 0.01),
-        "nothing but the top rim inside the body"
-    );
+    assert!(rims.iter().flat_map(|p| p.iter()).all(|p| p[1] >= top - 0.01 && p[1] <= top + 2.0 * ry + 0.01), "nothing but the top rim inside the body");
     let l = &c.labels[0];
     assert!(l.at[1] >= top + 2.0 * ry, "the label clears the front rim: {} vs {}", l.at[1], top + 2.0 * ry);
     assert!(l.at[1] + l.size[1] <= bottom - ry, "and the bottom rim");

@@ -22,27 +22,18 @@ fn view(s: &S, cx: &mut Cx<S>) -> El {
             .text_highlight(TextHighlight::new(18..22, Color::WHITE).key("mark"));
         c.child(col().key(format!("row{i}")).w_full().h(40.0).py(10.0).child(body))
     });
-    col()
-        .w_full()
-        .h_full()
-        .child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    col().w_full().h_full().child(col().key("list").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(rows))
 }
 
 fn settle(rt: &mut Runtime<S>) {
-    for _ in 0..600 {
-        if !rt.frame(1.0 / 60.0) {
-            return;
-        }
-    }
+    for _ in 0..600 { if !rt.frame(1.0 / 60.0) { return; } }
     panic!("never settled");
 }
 
 /// The highlight `mark` in row `row` as `[x, y, w, h]`, and row `i`s rect, from the tree.
 fn mark_of(rt: &Runtime<S>, row: usize) -> [f32; 4] {
     let scope = format!("/row{row}/");
-    let e = rt
-        .elements()
-        .into_iter()
+    let e = rt.elements().into_iter()
         .find(|e| e.key.as_deref() == Some("mark") && e.path.contains(&scope))
         .unwrap_or_else(|| panic!("mark in row {row}"));
     e.rect
@@ -122,9 +113,7 @@ fn a_read_answers_its_own_highlights_among_many_in_one_text() {
     let mut body = String::new();
     let mut spans = Vec::new();
     for i in 0..32 {
-        if i > 0 {
-            body.push(' ');
-        }
+        if i > 0 { body.push(' '); }
         let a = body.len();
         body.push_str(&format!("term{i:02}"));
         let b = body.len();
@@ -139,19 +128,14 @@ fn a_read_answers_its_own_highlights_among_many_in_one_text() {
         Env::new(true, 1.0),
     );
     rt.frame(0.0);
-    for _ in 0..60 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
-    }
+    for _ in 0..60 { if !rt.frame(1.0 / 60.0) { break; } }
 
     let els = rt.elements();
     let seen = rt.state.seen.borrow().clone();
     for (key, got) in reads.iter().zip(seen) {
         let got = got.unwrap_or_else(|| panic!("{key}: read saw nothing"));
         let leaf = key.rsplit('/').next().unwrap();
-        let u = els
-            .iter()
+        let u = els.iter()
             .filter(|e| e.role == "mark" && e.key.as_deref() == Some(leaf))
             .map(|e| [e.rect[0], e.rect[1], e.rect[0] + e.rect[2], e.rect[1] + e.rect[3]])
             .fold(None, |u: Option<[f32; 4]>, r| {

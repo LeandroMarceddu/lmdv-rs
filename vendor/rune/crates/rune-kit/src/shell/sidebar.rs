@@ -3,10 +3,7 @@
 
 use std::borrow::Cow;
 
-use rune::{
-    Anim, Color, Drag, El, GrowthSpec, Icon, Key, Phase, PointerEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el,
-    icon, row, text, text_input,
-};
+use rune::{Anim, Color, Drag, El, GrowthSpec, Icon, Key, Phase, PointerEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
 
 use super::reorder::Reorder;
 use crate::{ControlSize, IconButton, IconButtonVariant, Kit, Spinner};
@@ -43,7 +40,7 @@ pub struct Sidebar {
     header_gap: f32,
     header_pad: [f32; 2],
     row_gap: f32,
-    row_height: f32,
+    row_height: Option<f32>,
 }
 
 impl Sidebar {
@@ -57,7 +54,7 @@ impl Sidebar {
             header_gap: 2.0,
             header_pad: [0.0, INSET],
             row_gap: 0.0,
-            row_height: ROW_HEIGHT,
+            row_height: None,
         }
     }
     /// Points between the sidebar's sides and its rows, header and footer (default 8).
@@ -84,7 +81,7 @@ impl Sidebar {
     /// The height of [`Self::virtual_rows`]' rows (default [`ROW_HEIGHT`]). Give the rows the
     /// same height with [`SidebarRow::height`].
     pub fn row_height(mut self, points: f32) -> Self {
-        self.row_height = points.max(1.0);
+        self.row_height = Some(points.max(1.0));
         self
     }
     /// The list's accessible name.
@@ -133,25 +130,15 @@ impl Sidebar {
 
     pub fn build(self, k: &Kit) -> El {
         let inset = self.inset;
-        let list =
-            col().key("sidebar-list").role("list").label(self.label).focus_group().focus_follows().w_full().px(inset);
+        let list = col().key("sidebar-list").role("list").label(self.label).focus_group().focus_follows().w_full().px(inset);
         let list = match self.body {
             Body::Items(items) => list.pb(INSET).gap(self.row_gap).children(items.into_iter().map(|f| f(k))),
-            Body::Virtual(rows) => rows(list.growth(GrowthSpec::default()), self.row_height),
+            Body::Virtual(rows) => rows(list.growth(GrowthSpec::default()), self.row_height.unwrap_or_else(|| k.text_size(ROW_HEIGHT))),
         };
         let mut root = col().key("sidebar").w_full().h_full().min_h(0.0);
         if !self.header.is_empty() {
             let [top, bottom] = self.header_pad;
-            root = root.child(
-                col()
-                    .key("sidebar-header")
-                    .w_full()
-                    .px(inset)
-                    .pt(top)
-                    .pb(bottom)
-                    .gap(self.header_gap)
-                    .children(self.header),
-            );
+            root = root.child(col().key("sidebar-header").w_full().px(inset).pt(top).pb(bottom).gap(self.header_gap).children(self.header));
         }
         root = root.child(
             col()
@@ -164,9 +151,7 @@ impl Sidebar {
                 .child(list),
         );
         if !self.footer.is_empty() {
-            root = root.child(
-                col().key("sidebar-footer").w_full().px(inset).py(INSET).gap(self.header_gap).children(self.footer),
-            );
+            root = root.child(col().key("sidebar-footer").w_full().px(inset).py(INSET).gap(self.header_gap).children(self.footer));
         }
         root
     }
@@ -229,7 +214,7 @@ impl SidebarHeader {
         }
         if let Some(collapsed) = self.collapsed {
             let glyph = if collapsed { k.glyph.triangle_right } else { k.glyph.triangle_down };
-            title = title.child(icon(glyph, 12.0).key("disclosure").color(c.icon_faint));
+            title = title.child(icon(glyph, k.text_size(12.0)).key("disclosure").color(c.icon_faint));
         }
         // Its title names it, the count describes it, and a reader hears it expanded or collapsed.
         let mut header = row()
@@ -237,7 +222,7 @@ impl SidebarHeader {
             .label(self.title)
             .description(counted)
             .w_full()
-            .h(ROW_HEIGHT)
+            .h(k.text_size(ROW_HEIGHT))
             .pt(4.0)
             .px(INSET)
             .center_y()
@@ -250,12 +235,8 @@ impl SidebarHeader {
         match self.toggle {
             // Pointer only: in the list's focus group the arrows step through rows, and with
             // selection following focus they would toggle the section as they passed.
-            Some(toggle) => k
-                .interactive(toggle(header))
-                .role("button")
-                .expanded(!self.collapsed.unwrap_or(false))
-                .hover_motion(Anim::INSTANT, Anim::INSTANT)
-                .focusable(false),
+            Some(toggle) => k.interactive(toggle(header)).role("button").expanded(!self.collapsed.unwrap_or(false))
+                .hover_motion(Anim::INSTANT, Anim::INSTANT).focusable(false),
             None => header.role("heading"),
         }
     }
@@ -309,14 +290,7 @@ impl SidebarSection {
 
     pub fn build(self, k: &Kit) -> El {
         let title = self.header.title.clone();
-        let mut s = col()
-            .key(self.key)
-            .role("group")
-            .label(title)
-            .w_full()
-            .gap(2.0)
-            .motion(k.motion.disclosure)
-            .child(self.header.build(k));
+        let mut s = col().key(self.key).role("group").label(title).w_full().gap(2.0).motion(k.motion.disclosure).child(self.header.build(k));
         if !self.collapsed {
             s = s.children(self.rows);
         }
@@ -577,9 +551,7 @@ impl SidebarRow {
         let bind: Apply = Box::new(move |e: El| {
             e.on_edit(access).on_submit(commit).on_input_key(move |s: &mut S, ev, tx| {
                 let esc = ev.key == Key::Escape;
-                if esc {
-                    cancel(s, tx);
-                }
+                if esc { cancel(s, tx); }
                 esc
             })
         });
@@ -601,13 +573,14 @@ impl SidebarRow {
         let renaming = self.rename.is_some();
         let (ink, glyph) = if self.selected { (c.text_base, c.icon_base) } else { (c.text_muted, c.icon_muted) };
         let two_lines = self.subtitle.is_some();
-        let height = self.height.unwrap_or(if two_lines { TWO_LINE_ROW_HEIGHT } else { ROW_HEIGHT });
+        let height = self.height.unwrap_or_else(|| k.text_size(if two_lines { TWO_LINE_ROW_HEIGHT } else { ROW_HEIGHT }));
+        let lead_side = k.text_size(16.0);
         let font = self.title_style.unwrap_or(if two_lines {
             TextStyle { weight: 500.0, ..k.ty.ui_compact }
         } else {
             k.ty.ui
         });
-        let sub_font = self.subtitle_style.unwrap_or_else(|| k.ty.caption());
+        let sub_font = self.subtitle_style.unwrap_or_else(|| k.caption());
         let name = match &self.subtitle {
             Some(sub) if !sub.is_empty() => format!("{}, {sub}", self.label),
             _ => self.label.clone(),
@@ -620,8 +593,7 @@ impl SidebarRow {
             Some(RowStatus::Unread) => Some(rune::labels::label(rune::Label::Unread)),
             _ => None,
         };
-        let said: Vec<&str> =
-            [self.detail.as_deref(), self.badge.as_deref(), status_words.as_deref()].into_iter().flatten().collect();
+        let said: Vec<&str> = [self.detail.as_deref(), self.badge.as_deref(), status_words.as_deref()].into_iter().flatten().collect();
         let mut r = row()
             .label(name)
             .description(said.join(", "))
@@ -645,8 +617,8 @@ impl SidebarRow {
             r = r.fill(c.pressed);
         }
         let lead = match (self.avatar, self.icon) {
-            (Some(a), _) => Some(row().key("avatar").size(16.0, 16.0).center().child(a).a11y_hidden()),
-            (None, Some(i)) => Some(icon(i, 16.0).key("icon").color(glyph).a11y_hidden()),
+            (Some(a), _) => Some(row().key("avatar").size(lead_side, lead_side).center().child(a).a11y_hidden()),
+            (None, Some(i)) => Some(icon(i, lead_side).key("icon").color(glyph).a11y_hidden()),
             _ => None,
         };
         let has_lead = lead.is_some();
@@ -669,14 +641,8 @@ impl SidebarRow {
             // Two lines: the lead and the label, then the subtitle under the label.
             Some(sub) => {
                 let first = row().key("line1").w_full().gap(6.0).center_y().children(lead).child(label);
-                let second = text(sub)
-                    .key("subtitle")
-                    .font(sub_font)
-                    .color(self.subtitle_color.unwrap_or(c.text_faint))
-                    .truncate()
-                    .w_full()
-                    .a11y_hidden();
-                let second = row().key("line2").w_full().pl(if has_lead { 16.0 + 6.0 } else { 0.0 }).child(second);
+                let second = text(sub).key("subtitle").font(sub_font).color(self.subtitle_color.unwrap_or(c.text_faint)).truncate().w_full().a11y_hidden();
+                let second = row().key("line2").w_full().pl(if has_lead { lead_side + 6.0 } else { 0.0 }).child(second);
                 r.child(col().key("lines").grow(1.0).shrink().min_w(0.0).child(first).child(second))
             }
             None => r.children(lead).child(label),
@@ -689,10 +655,10 @@ impl SidebarRow {
                 row()
                     .a11y_hidden()
                     .key("badge")
-                    .h(16.0)
+                    .h(k.text_size(16.0))
                     .px(5.0)
                     .center()
-                    .radius(8.0)
+                    .radius(k.text_size(8.0))
                     .fill(c.layer_03)
                     .child(text(b).font(k.ty.small_medium).color(c.text_muted)),
             );
@@ -703,22 +669,19 @@ impl SidebarRow {
         if self.status.is_some() || self.close.is_some() {
             let dot = |color| el().size(7.0, 7.0).radius(3.5).fill(color);
             let status = self.status.map(|s| match s {
-                RowStatus::Busy => Spinner::new().size(12.0).color(c.icon_muted).build(k),
+                RowStatus::Busy => Spinner::new().size(k.text_size(12.0)).color(c.icon_muted).build(k),
                 RowStatus::Attention => dot(c.warning.icon),
                 RowStatus::Unread => dot(c.bg_accent),
                 RowStatus::Other(e) => e,
             });
-            let mut slot = row().key("status").size(20.0, 20.0).center();
+            let side = k.icon_slot(ControlSize::Small, 20.0);
+            let mut slot = row().key("status").size(side, side).center();
             if let Some(st) = status {
-                let st = row().key("status-mark").size(20.0, 20.0).center().child(st).a11y_hidden();
+                let st = row().key("status-mark").size(side, side).center().child(st).a11y_hidden();
                 slot = slot.child(if self.close.is_some() { st.group_opacity(1.0, 0.0) } else { st });
             }
             if let Some(bind) = self.close {
-                let close = IconButton::new(k.glyph.close)
-                    .control_size(ControlSize::Small)
-                    .variant(IconButtonVariant::GhostMuted)
-                    .label(rune::labels::label(rune::Label::Close))
-                    .build(k);
+                let close = IconButton::new(k.glyph.close).control_size(ControlSize::Small).variant(IconButtonVariant::GhostMuted).label(rune::labels::label(rune::Label::Close)).build(k);
                 // Pointer only, like the row's other hover controls: the list's arrows step rows.
                 slot = slot.child(bind(close).key("close").absolute(0.0, 0.0).group_opacity(0.0, 1.0).focusable(false));
             }
@@ -733,10 +696,7 @@ impl SidebarRow {
             if lifted {
                 // Follows the pointer exactly; the rest of the list springs around it.
                 // Opaque, on the window's deep background, so the rows it passes don't show through.
-                r = k.elevate(
-                    r.raise().offset_motion(Anim::INSTANT).fill(crate::over(c.pressed, c.bg_deep)),
-                    &k.elevation.raised,
-                );
+                r = k.elevate(r.raise().offset_motion(Anim::INSTANT).fill(crate::over(c.pressed, c.bg_deep)), &k.elevation.raised);
             }
             r = (re.bind)(r);
         }
@@ -755,10 +715,7 @@ fn reorder_pointer(r: &mut Reorder, p: PointerEvent, tx: &mut Tx) {
 
 fn reorder_drag(r: &mut Reorder, index: usize, count: usize, d: &Drag, tx: &mut Tx) -> Option<(usize, usize)> {
     match d.phase {
-        Phase::Down => {
-            r.press(index, d.window_point());
-            None
-        }
+        Phase::Down => { r.press(index, d.window_point()); None }
         Phase::Move => {
             // The rows it passes spring aside; it follows the pointer exactly.
             tx.animated();

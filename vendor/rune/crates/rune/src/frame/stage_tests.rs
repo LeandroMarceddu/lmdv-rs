@@ -109,10 +109,7 @@ fn window_key_and_focus_report_non_sensitive_metadata_and_timestamps() {
     assert_eq!(keys[0].input_time(), Some(os_time));
     assert!(keys[0].at() >= os_time);
     assert_eq!((keys[1].pressed(), keys[1].repeat(), keys[1].has_focus()), (true, true, true));
-    assert_eq!(
-        (keys[2].pressed(), keys[2].repeat(), keys[2].has_focus(), keys[2].input_time()),
-        (false, false, false, None)
-    );
+    assert_eq!((keys[2].pressed(), keys[2].repeat(), keys[2].has_focus(), keys[2].input_time()), (false, false, false, None));
 
     let focuses = focuses.borrow();
     assert_eq!(focuses.len(), 2);
@@ -201,9 +198,7 @@ fn stage_seq_correlates_with_frame_encoded_and_closes_before_encoded_fires() {
         let seq = reports.next_seq();
         let _scope = obs.scope_stages(seq);
         let mut redraw = StageGuard::enter(FrameStage::Redraw);
-        {
-            let _rt = StageGuard::enter(FrameStage::Runtime);
-        }
+        { let _rt = StageGuard::enter(FrameStage::Runtime); }
         let stamp = reports.stamp();
         redraw.end();
         let drawn_seq = reports.drawn(stamp, None, crate::time::now(), 1.0);
@@ -223,7 +218,7 @@ fn stage_seq_correlates_with_frame_encoded_and_closes_before_encoded_fires() {
         let _scope = obs.scope_stages(seq);
         let mut redraw = StageGuard::enter(FrameStage::Redraw);
         redraw.end();
-        reports.skipped();
+        reports.skipped(crate::FrameSkip::Covered);
     }
     assert_eq!(
         *timeline.borrow(),
@@ -251,7 +246,7 @@ fn stage_seq_correlates_with_frame_encoded_and_closes_before_encoded_fires() {
     assert_eq!(stage_only_reports.next_seq(), Some(1));
     stage_only_reports.unchanged(None);
     assert_eq!(stage_only_reports.next_seq(), Some(2));
-    stage_only_reports.skipped();
+    stage_only_reports.skipped(crate::FrameSkip::Covered);
     assert_eq!(stage_only_reports.next_seq(), Some(3));
 }
 
@@ -267,9 +262,7 @@ fn runtime_frame_text_warm_glyph_atlas_and_system_fallback_emit_balanced_stages(
         let _startup = obs.scope_stages(None);
         Runtime::new(0u32, |count, _| el().child(text(format!("hello {count}"))), (200.0, 80.0), Env::new(true, 1.0))
     };
-    let startup_warm: Vec<_> = events
-        .borrow()
-        .iter()
+    let startup_warm: Vec<_> = events.borrow().iter()
         .filter(|e| e.stage() == FrameStage::TextWarm)
         .map(|e| (e.boundary(), e.seq(), e.window().map(str::to_owned)))
         .collect();
@@ -366,15 +359,9 @@ fn headless_run_emits_correlated_frame_stages_and_frame_encoded() {
     let snap = std::env::temp_dir().join(format!("rune-stage-headless-{}.png", std::process::id()));
     crate::tooling::headless(
         app,
-        crate::tooling::Args {
-            snap: Some(snap.clone()),
-            at: Some(0.05),
-            fps: 30.0,
-            scale: Some(1.0),
-            ..Default::default()
-        },
+        crate::tooling::Args { snap: Some(snap.clone()), at: Some(0.05), fps: 30.0, scale: Some(1.0), ..Default::default() },
     );
-    let _ = std::fs::remove_file(snap);
+    std::fs::remove_file(snap).ok();
 
     let encoded = encoded.borrow();
     assert!(!encoded.is_empty());
@@ -384,9 +371,7 @@ fn headless_run_emits_correlated_frame_stages_and_frame_encoded() {
         assert_eq!(outcome, FrameOutcome::Drawn);
         let frame_events: Vec<_> = stages.iter().filter(|e| e.seq() == Some(seq)).cloned().collect();
         assert_balanced(&frame_events, Some(seq));
-        for required in
-            [FrameStage::Redraw, FrameStage::Runtime, FrameStage::Upload, FrameStage::Encode, FrameStage::Submit]
-        {
+        for required in [FrameStage::Redraw, FrameStage::Runtime, FrameStage::Upload, FrameStage::Encode, FrameStage::Submit] {
             assert!(
                 frame_events.iter().any(|e| e.stage() == required && e.boundary() == StageBoundary::Begin),
                 "headless frame {seq} missing {required:?}: {frame_events:?}"
@@ -408,4 +393,303 @@ fn assert_balanced(events: &[FrameStageEvent], expected_seq: Option<u64>) {
         }
     }
     assert!(stack.is_empty(), "unclosed stages: {stack:?}");
+}
+
+#[test]
+fn frame_gate_samples_once_per_attempt_and_never_splits_begin_end_pairs() {
+    let gate = crate::FrameGate::new(true);
+    let gate_in_cb = gate.clone();
+    let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = seen.clone();
+
+    let mut app = App::new(spec()).on_frame_observation_when(gate.clone(), move |obs| match obs {
+        crate::FrameObservation::Stage(e) => {
+            if e.stage() == FrameStage::Runtime && e.boundary() == StageBoundary::Begin {
+                // Toggle gate OFF mid-frame: must NOT cut off Runtime::End, Redraw::End, or Encoded!
+                gate_in_cb.set_enabled(false);
+            }
+            sink.borrow_mut().push(format!("S:{:?}:{:?}:{:?}", e.stage(), e.boundary(), e.seq()));
+        }
+        crate::FrameObservation::Encoded(f) => {
+            sink.borrow_mut().push(format!("E:{:?}:{}", f.outcome(), f.seq()));
+        }
+        crate::FrameObservation::Interrupted => {
+            sink.borrow_mut().push("I".into());
+        }
+    });
+
+    let obs = HostObservability::new(app.observability.take(), Some("main"));
+    let mut reports = FrameReports::with_observability(None, obs.wants_stages(), obs.observation_slot(), Some("main"));
+
+    // Frame 0 starts enabled; gate flips OFF inside Runtime::Begin, yet Frame 0 finishes whole.
+    {
+        let mut scope = obs.enter_frame(&mut reports);
+        let started = crate::time::now();
+        {
+            let _rt = StageGuard::enter(FrameStage::Runtime);
+        }
+        let stamp = reports.stamp();
+        scope.end();
+        reports.drawn(stamp, None, started, 0.5);
+        reports.end_attempt(scope.saved_attempt());
+    }
+    assert!(!gate.enabled());
+
+    // Frame 1 starts disabled; gate flips ON mid-frame, yet Frame 1 stays completely silent and seq still advances!
+    {
+        let mut scope = obs.enter_frame(&mut reports);
+        assert!(!active(), "disabled frame must keep TLS ACTIVE false");
+        assert_eq!(reports.stamp(), None);
+        gate.set_enabled(true);
+        {
+            let _rt = StageGuard::enter(FrameStage::Runtime);
+        }
+        scope.end();
+        reports.drawn(None, None, crate::time::now(), 0.5);
+        reports.end_attempt(scope.saved_attempt());
+    }
+    assert_eq!(reports.next_seq(), Some(2), "seq must advance continuously across disabled frames");
+
+    // Frame 2 starts enabled again and receives seq 2.
+    {
+        let mut scope = obs.enter_frame(&mut reports);
+        let started = crate::time::now();
+        let stamp = reports.stamp();
+        scope.end();
+        reports.drawn(stamp, None, started, 0.2);
+        reports.end_attempt(scope.saved_attempt());
+    }
+
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            "S:Redraw:Begin:Some(0)",
+            "S:Runtime:Begin:Some(0)",
+            "S:Runtime:End:Some(0)",
+            "S:Redraw:End:Some(0)",
+            "E:Drawn:0",
+            "S:Redraw:Begin:Some(2)",
+            "S:Redraw:End:Some(2)",
+            "E:Drawn:2",
+        ]
+    );
+}
+
+#[test]
+fn nested_disabled_window_masks_outer_sink_notifies_interrupted_once_and_restores_on_panic() {
+    let outer_gate = crate::FrameGate::new(true);
+    let inner_gate = crate::FrameGate::new(false);
+    let outer_seen = Rc::new(RefCell::new(Vec::<String>::new()));
+    let inner_seen = Rc::new(RefCell::new(Vec::<String>::new()));
+
+    let o_sink = outer_seen.clone();
+    let mut outer_app = App::new(spec()).on_frame_observation_when(outer_gate, move |obs| match obs {
+        crate::FrameObservation::Stage(e) => o_sink.borrow_mut().push(format!("{:?}:{:?}", e.stage(), e.boundary())),
+        crate::FrameObservation::Interrupted => o_sink.borrow_mut().push("Interrupted".into()),
+        crate::FrameObservation::Encoded(_) => {}
+    });
+    let i_sink = inner_seen.clone();
+    let mut inner_app = App::new(spec()).on_frame_stage_when(inner_gate.clone(), move |e| {
+        i_sink.borrow_mut().push(format!("{:?}:{:?}", e.stage(), e.boundary()));
+    });
+
+    let outer_obs = HostObservability::new(outer_app.observability.take(), Some("win"));
+    let inner_obs = HostObservability::new(inner_app.observability.take(), Some("win"));
+    let mut outer_reports = FrameReports::with_observability(None, outer_obs.wants_stages(), outer_obs.observation_slot(), Some("win"));
+    let mut inner_reports = FrameReports::with_observability(None, inner_obs.wants_stages(), None, Some("win"));
+
+    // Active outer -> nested disabled inner (panics) -> outer still restores cleanly!
+    {
+        let mut outer_scope = outer_obs.enter_frame(&mut outer_reports);
+        let panic_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _inner_scope = inner_obs.enter_frame(&mut inner_reports);
+            assert!(!active(), "disabled nested window must mask outer TLS sink");
+            let _leaked = StageGuard::enter(FrameStage::Paint);
+            panic!("inner unwind");
+        }));
+        assert!(panic_res.is_err());
+        assert!(active(), "outer TLS sink must restore after inner panic unwind");
+        // Second nested window does NOT emit duplicate Interrupted for the same outer attempt.
+        {
+            let _inner_scope2 = inner_obs.enter_frame(&mut inner_reports);
+            let _leaked2 = StageGuard::enter(FrameStage::Layout);
+        }
+        let _outer_after = StageGuard::enter(FrameStage::Encode);
+        drop(_outer_after);
+        outer_scope.end();
+    }
+
+    assert!(inner_seen.borrow().is_empty());
+    assert_eq!(
+        *outer_seen.borrow(),
+        vec!["Redraw:Begin", "Interrupted", "Encode:Begin", "Encode:End", "Redraw:End"]
+    );
+
+    // Disabled outer -> enabled inner works cleanly without leaking.
+    inner_gate.set_enabled(true);
+    let disabled_outer = HostObservability::new(WindowObservability::default(), Some("plain"));
+    {
+        let _outer = disabled_outer.scope_stages(Some(0));
+        assert!(!active());
+        {
+            let _inner = inner_obs.scope_stages(Some(5));
+            assert!(active());
+            let _p = StageGuard::enter(FrameStage::Paint);
+        }
+        assert!(!active());
+    }
+    assert_eq!(*inner_seen.borrow(), vec!["Paint:Begin", "Paint:End"]);
+}
+
+#[test]
+fn same_window_redraw_inside_none_event_turn_rebinds_seq_and_shares_single_timestamp() {
+    let stage_times = Rc::new(RefCell::new(Vec::<(Option<u64>, crate::time::Instant)>::new()));
+    let obs_times = Rc::new(RefCell::new(Vec::<(Option<u64>, crate::time::Instant)>::new()));
+    let s_ref = stage_times.clone();
+    let o_ref = obs_times.clone();
+
+    let gate = crate::FrameGate::new(true);
+    let mut app = App::new(spec())
+        .on_frame_stage(move |e| s_ref.borrow_mut().push((e.seq(), e.at())))
+        .on_frame_observation_when(gate, move |obs| {
+            if let crate::FrameObservation::Stage(e) = obs {
+                o_ref.borrow_mut().push((e.seq(), e.at()));
+            }
+        });
+
+    let obs = HostObservability::new(app.observability.take(), Some("main"));
+    let mut reports = FrameReports::with_observability(None, obs.wants_stages(), obs.observation_slot(), Some("main"));
+
+    {
+        let _event_turn = obs.scope_stages(None);
+        {
+            let _warm = StageGuard::enter(FrameStage::TextWarm);
+        }
+        // Reentrant same-window redraw inside `seq == None` event turn must bind `Some(0)`!
+        {
+            let mut redraw = obs.enter_frame(&mut reports);
+            let _rt = StageGuard::enter(FrameStage::Runtime);
+            drop(_rt);
+            redraw.end();
+        }
+        // Returning to outer `seq == None` turn restores `None` seq!
+        {
+            let _warm2 = StageGuard::enter(FrameStage::TextWarm);
+        }
+    }
+
+    let s = stage_times.borrow();
+    let o = obs_times.borrow();
+    assert_eq!(*s, *o, "both hooks on the same boundary must receive identical seq and single timestamp");
+    let seqs: Vec<_> = s.iter().map(|(seq, _)| *seq).collect();
+    assert_eq!(seqs, vec![None, None, Some(0), Some(0), Some(0), Some(0), None, None]);
+}
+
+#[test]
+fn legacy_encoded_stays_active_when_observation_gate_is_off_and_shared_spec_is_send() {
+    let legacy = Rc::new(RefCell::new(Vec::<u64>::new()));
+    let obs_seen = Rc::new(RefCell::new(Vec::<u64>::new()));
+    let l_ref = legacy.clone();
+    let o_ref = obs_seen.clone();
+
+    let gate = crate::FrameGate::new(false);
+    let mut app = App::new(spec())
+        .on_frame_encoded(move |f| l_ref.borrow_mut().push(f.seq()))
+        .on_frame_observation_when(gate.clone(), move |obs| {
+            if let crate::FrameObservation::Encoded(f) = obs {
+                o_ref.borrow_mut().push(f.seq());
+            }
+        });
+    let obs = HostObservability::new(app.observability.take(), Some("main"));
+    let mut reports = FrameReports::with_observability(
+        app.on_frame_encoded.take(),
+        obs.wants_stages(),
+        obs.observation_slot(),
+        Some("main"),
+    );
+
+    // Frame 0 with obs gate OFF: legacy still runs and receives seq 0!
+    let mut scope0 = obs.enter_frame(&mut reports);
+    assert!(reports.wanted(), "legacy encoded consumer stays wanted when obs gate is off");
+    let s0 = reports.stamp();
+    scope0.end();
+    reports.drawn(s0, None, crate::time::now(), 0.2);
+
+    // Frame 1 with obs gate ON: both legacy and obs receive seq 1!
+    gate.set_enabled(true);
+    let mut scope1 = obs.enter_frame(&mut reports);
+    let s1 = reports.stamp();
+    scope1.end();
+    reports.drawn(s1, None, crate::time::now(), 0.2);
+
+    assert_eq!(*legacy.borrow(), vec![0, 1]);
+    assert_eq!(*obs_seen.borrow(), vec![1]);
+
+    // Verify SharedWindowSpec gated builders enforce + Send.
+    fn assert_send<T: Send>(_v: &T) {}
+    let shared_gate = crate::FrameGate::new(false);
+    let shared = crate::SharedWindowSpec::new("sec", "Secondary", (300.0, 200.0), |_: &(), _| el())
+        .on_frame_stage_when(shared_gate.clone(), |_| {})
+        .on_frame_observation_when(shared_gate, |_| {});
+    assert_send(&shared.on_frame_stage);
+    assert_send(&shared.on_frame_observation);
+}
+#[test]
+fn synchronous_redraw_nested_inside_none_scope_delivers_both_stages_and_encoded() {
+    let gate = crate::FrameGate::new(true);
+    let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+    let sink = seen.clone();
+
+    let mut app = App::new(spec()).on_frame_observation_when(gate, move |obs| match obs {
+        crate::FrameObservation::Stage(e) => {
+            sink.borrow_mut().push(format!("S:{:?}:{:?}:{:?}", e.stage(), e.boundary(), e.seq()));
+        }
+        crate::FrameObservation::Encoded(f) => {
+            sink.borrow_mut().push(format!("E:{:?}:{}", f.outcome(), f.seq()));
+        }
+        crate::FrameObservation::Interrupted => {
+            sink.borrow_mut().push("I".into());
+        }
+    });
+
+    let obs = HostObservability::new(app.observability.take(), Some("main"));
+    let mut reports = FrameReports::with_observability(None, obs.wants_stages(), obs.observation_slot(), Some("main"));
+
+    // Outer event-turn scope (`seq == None`) encloses a synchronous resize redraw (`seq == Some(0)`).
+    {
+        let _event_turn = obs.scope_stages(None);
+        {
+            let _warm = StageGuard::enter(FrameStage::TextWarm);
+        }
+        {
+            let mut scope = obs.enter_frame(&mut reports);
+            let started = crate::time::now();
+            {
+                let _rt = StageGuard::enter(FrameStage::Runtime);
+            }
+            let stamp = reports.stamp();
+            scope.end();
+            reports.drawn(stamp, None, started, 0.4);
+            reports.end_attempt(scope.saved_attempt());
+        }
+        // Outer `seq == None` scope must remain intact after the synchronous redraw finishes.
+        {
+            let _warm2 = StageGuard::enter(FrameStage::TextWarm);
+        }
+    }
+
+    assert_eq!(
+        *seen.borrow(),
+        vec![
+            "S:TextWarm:Begin:None",
+            "S:TextWarm:End:None",
+            "S:Redraw:Begin:Some(0)",
+            "S:Runtime:Begin:Some(0)",
+            "S:Runtime:End:Some(0)",
+            "S:Redraw:End:Some(0)",
+            "E:Drawn:0",
+            "S:TextWarm:Begin:None",
+            "S:TextWarm:End:None",
+        ]
+    );
 }

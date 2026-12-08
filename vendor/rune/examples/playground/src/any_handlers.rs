@@ -87,19 +87,29 @@ pub(crate) fn timeline_strip(model: &Rc<StripModel>, width: f32, t: Theme, accen
                 .justify_between()
                 .child(text("Reusable timeline (click or Tab, then ← / →)").font(type_::LABEL).color(t.text))
                 .child(
-                    el().key("any-vis-dot").size(10.0, 10.0).radius(5.0).fill(accent).live_opacity(&model.vis_opacity),
+                    el()
+                        .key("any-vis-dot")
+                        .size(10.0, 10.0)
+                        .radius(5.0)
+                        .fill(accent)
+                        .live_opacity(&model.vis_opacity),
                 ),
         )
-        .child(row().w_full().gap(6.0).children(TICKS.iter().enumerate().map(|(idx, tick)| {
+        .child(
             row()
-                .key(format!("any-tick-{idx}"))
-                .grow(1.0)
-                .h(26.0)
-                .center()
-                .radius(radius::SM)
-                .fill(t.control_track)
-                .child(text(*tick).font(type_::LABEL).color(t.text_secondary))
-        })))
+                .w_full()
+                .gap(6.0)
+                .children(TICKS.iter().enumerate().map(|(idx, tick)| {
+                    row()
+                        .key(format!("any-tick-{idx}"))
+                        .grow(1.0)
+                        .h(26.0)
+                        .center()
+                        .radius(radius::SM)
+                        .fill(t.control_track)
+                        .child(text(*tick).font(type_::LABEL).color(t.text_secondary))
+                })),
+        )
 }
 
 pub(crate) struct AnyHandlersDemo {
@@ -158,9 +168,11 @@ pub(crate) fn view(s: &AnyHandlersDemo, cx: &mut Cx<AnyHandlersDemo>) -> El {
         .child(
             row()
                 .gap(8.0)
-                .child(btn("any-toggle-width", if s.wide { "Compact 296pt" } else { "Wide 396pt" }, |s| {
-                    s.wide = !s.wide
-                }))
+                .child(btn(
+                    "any-toggle-width",
+                    if s.wide { "Compact 296pt" } else { "Wide 396pt" },
+                    |s| s.wide = !s.wide,
+                ))
                 .child(btn(
                     "any-toggle-spacer",
                     if s.top_spacer { "Bring on screen" } else { "Push offscreen" },
@@ -177,39 +189,29 @@ pub(crate) fn view(s: &AnyHandlersDemo, cx: &mut Cx<AnyHandlersDemo>) -> El {
                 .fill(t.card)
                 .border(1.0, t.card_border)
                 .child(
-                    row().gap(6.0).child(text("on_layout_any:").font(type_::LABEL).color(t.text_secondary)).child(
-                        text("Waiting...")
-                            .key("any-bounds-text")
-                            .w(220.0)
-                            .h(16.0)
-                            .font(type_::LABEL)
-                            .color(t.text)
-                            .live_text(&s.model.bounds),
-                    ),
+                    row()
+                        .gap(6.0)
+                        .child(text("on_layout_any:").font(type_::LABEL).color(t.text_secondary))
+                        .child(text("Waiting...").key("any-bounds-text").w(220.0).h(16.0).font(type_::LABEL).color(t.text).live_text(&s.model.bounds)),
                 )
                 .child(
-                    row().gap(6.0).child(text("on_visible_any:").font(type_::LABEL).color(t.text_secondary)).child(
-                        text("Offscreen")
-                            .key("any-vis-text")
-                            .w(220.0)
-                            .h(16.0)
-                            .font(type_::LABEL)
-                            .color(t.text)
-                            .live_text(&s.model.visibility),
-                    ),
+                    row()
+                        .gap(6.0)
+                        .child(text("on_visible_any:").font(type_::LABEL).color(t.text_secondary))
+                        .child(text("Offscreen").key("any-vis-text").w(220.0).h(16.0).font(type_::LABEL).color(t.text).live_text(&s.model.visibility)),
                 )
                 .child(
-                    row().gap(6.0).child(text("on_key_any:").font(type_::LABEL).color(t.text_secondary)).child(
-                        text("Tick 1 / 4 (00:00)")
-                            .key("any-sel-text")
-                            .w(220.0)
-                            .h(16.0)
-                            .font(type_::LABEL)
-                            .color(accent)
-                            .live_text(&s.model.selection),
-                    ),
+                    row()
+                        .gap(6.0)
+                        .child(text("on_key_any:").font(type_::LABEL).color(t.text_secondary))
+                        .child(text("Tick 1 / 4 (00:00)").key("any-sel-text").w(220.0).h(16.0).font(type_::LABEL).color(accent).live_text(&s.model.selection)),
                 )
-                .child(text(s.outer_key.clone()).key("any-outer-key").font(type_::LABEL).color(t.text_secondary)),
+                .child(
+                    text(s.outer_key.clone())
+                        .key("any-outer-key")
+                        .font(type_::LABEL)
+                        .color(t.text_secondary),
+                ),
         )
         .child(
             col()

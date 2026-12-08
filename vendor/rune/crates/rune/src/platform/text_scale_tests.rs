@@ -115,7 +115,12 @@ fn cx_system_text_scale_defaults_to_one_rebuilds_view_and_memos_and_short_circui
     let seen = Rc::new(Cell::new(0.0));
     let memo_seen = Rc::new(Cell::new(0.0));
 
-    let state = State { views: views.clone(), memos: memos.clone(), seen: seen.clone(), memo_seen: memo_seen.clone() };
+    let state = State {
+        views: views.clone(),
+        memos: memos.clone(),
+        seen: seen.clone(),
+        memo_seen: memo_seen.clone(),
+    };
 
     let mut rt = Runtime::new(
         state,

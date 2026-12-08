@@ -22,30 +22,20 @@ pub(crate) enum Life {
 }
 
 impl Life {
-    pub(crate) fn shown(self) -> bool {
-        matches!(self, Life::Shown { .. })
-    }
+    pub(crate) fn shown(self) -> bool { matches!(self, Life::Shown { .. }) }
 
     /// Shown, and on screen as far as anything says.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn uncovered(self) -> bool {
-        self == Life::Shown { sight: Sight::Seen }
-    }
+    pub(crate) fn uncovered(self) -> bool { self == Life::Shown { sight: Sight::Seen } }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn covered(self) -> bool {
-        matches!(self, Life::Shown { sight: Sight::Covered(_) })
-    }
+    pub(crate) fn covered(self) -> bool { matches!(self, Life::Shown { sight: Sight::Covered(_) }) }
 
     /// Shown, and `cover` says none of it shows.
-    #[cfg(target_os = "windows")]
-    pub(crate) fn covered_by(self, cover: Cover) -> bool {
-        matches!(self, Life::Shown { sight } if sight.has(cover))
-    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn covered_by(self, cover: Cover) -> bool { matches!(self, Life::Shown { sight } if sight.has(cover)) }
 
-    pub(crate) fn finished(self) -> bool {
-        self == Life::Finished
-    }
+    pub(crate) fn finished(self) -> bool { self == Life::Finished }
 
     /// When it last hid, for reopening.
     pub(crate) fn hidden_at(self) -> Option<u64> {
@@ -57,18 +47,30 @@ impl Life {
 
     /// Comes on screen, uncovered. False for a window closed for good, which stays closed.
     pub(crate) fn show(&mut self) -> bool {
-        if self.finished() {
-            return false;
-        }
+        if self.finished() { return false; }
         *self = Life::Shown { sight: Sight::Seen };
+        true
+    }
+
+    /// Comes on screen, keeping confirmed `Cover::System` on an already-shown window (Wayland
+    /// `xdg_toplevel` v6 `SUSPENDED` across reveal/activation until the compositor clears it).
+    /// Clears any speculative `Cover::Surface` and resets visibility fresh from `Unopened` or
+    /// `Hidden`. False for a window closed for good.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn show_preserving_system_cover(&mut self) -> bool {
+        if self.finished() { return false; }
+        let sight = if self.covered_by(Cover::System) {
+            Sight::Seen.step(Cover::System, true)
+        } else {
+            Sight::Seen
+        };
+        *self = Life::Shown { sight };
         true
     }
 
     /// Leaves the screen; a window that wasn't shown keeps its state and stamp.
     pub(crate) fn hide(&mut self, stamp: impl FnOnce() -> u64) {
-        if self.shown() {
-            *self = Life::Hidden { at: stamp() };
-        }
+        if self.shown() { *self = Life::Hidden { at: stamp() }; }
     }
 
     /// `cover` starts or stops saying a shown window can't be seen. Returns whether it was
@@ -81,9 +83,7 @@ impl Life {
         was
     }
 
-    pub(crate) fn finish(&mut self) {
-        *self = Life::Finished;
-    }
+    pub(crate) fn finish(&mut self) { *self = Life::Finished; }
 
     /// What a failed window creation does to a host's life: an app that didn't ask to stay alive
     /// without a window (`!keep_running`) and has never created one (`!shown`) finishes so the

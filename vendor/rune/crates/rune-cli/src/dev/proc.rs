@@ -27,7 +27,10 @@ impl ChildGuard {
     pub fn spawn(cmd: &mut Command) -> io::Result<Self> {
         isolate_process_group(cmd);
         let child = cmd.spawn()?;
-        Ok(Self { child: Some(child), terminal: None })
+        Ok(Self {
+            child: Some(child),
+            terminal: None,
+        })
     }
 
     /// Spawns a child that may own the interactive terminal (raw mode, alternate screen, key
@@ -39,7 +42,10 @@ impl ChildGuard {
         isolate_process_group(cmd);
         let child = cmd.spawn()?;
         terminal.hand_off_foreground(child.id());
-        Ok(Self { child: Some(child), terminal: Some(terminal) })
+        Ok(Self {
+            child: Some(child),
+            terminal: Some(terminal),
+        })
     }
 
     pub fn id(&self) -> Option<u32> {
@@ -192,7 +198,9 @@ fn terminate_tree(child: &mut Child, grace: Duration) {
     let pid = child.id();
     if !grace.is_zero() {
         send_unix_group_signal(pid, libc::SIGINT);
-        let first_wait = grace.saturating_sub(Duration::from_millis(500)).max(grace / 2);
+        let first_wait = grace
+            .saturating_sub(Duration::from_millis(500))
+            .max(grace / 2);
         if wait_for_exit(child, first_wait) {
             return;
         }
@@ -283,7 +291,11 @@ mod win_console {
                 return None;
             }
             let mut mode = 0u32;
-            if GetConsoleMode(handle, &mut mode) != 0 { Some(mode) } else { None }
+            if GetConsoleMode(handle, &mut mode) != 0 {
+                Some(mode)
+            } else {
+                None
+            }
         }
     }
 
@@ -328,7 +340,10 @@ impl TerminalState {
             let our_pgid = libc::getpgrp();
             let fg_pgid = libc::tcgetpgrp(libc::STDIN_FILENO);
             let parent_pgid = (our_pgid > 0 && fg_pgid == our_pgid).then_some(our_pgid);
-            Self { termios, parent_pgid }
+            Self {
+                termios,
+                parent_pgid,
+            }
         }
     }
 

@@ -53,7 +53,11 @@ pub(crate) const fn ext_capabilities_has_blur(raw_bits: u32) -> bool {
 /// Blur desktop effect) — and falls back to `org_kde_kwin_blur_manager` only when
 /// `ext_background_effect_manager_v1` is absent.
 #[inline]
-pub(crate) const fn choose_protocol(has_ext: bool, ext_blur_capable: bool, has_kde: bool) -> CompositorProtocol {
+pub(crate) const fn choose_protocol(
+    has_ext: bool,
+    ext_blur_capable: bool,
+    has_kde: bool,
+) -> CompositorProtocol {
     if has_ext {
         CompositorProtocol::ExtBackgroundEffect { blur_capable: ext_blur_capable }
     } else if has_kde {
@@ -81,32 +85,50 @@ pub(crate) struct WaylandBackdropInputs {
     pub protocol: CompositorProtocol,
 }
 
-/// Whether the surface and Wayland compositor can currently activate `WindowBackdrop::Blur`,
-/// independent of `inputs.requested`.
+/// Whether the Wayland compositor and active GPU path support `WindowBackdrop::Blur`, independent
+/// of whether the window is currently opaque.
 ///
-/// Powers `Cx::window_backdrop_supported(WindowBackdrop::Blur)` even while
-/// `WindowBackdrop::None` is selected so settings UIs and `El::system_material` views can
-/// query blur capability accurately.
+/// Powers `Cx::window_backdrop_supported(WindowBackdrop::Blur)` even on opaque windows and while
+/// `WindowBackdrop::None` is selected so settings UIs can offer blur before switching transparency.
+/// While opaque (`!inputs.transparent`), any configured GPU surface (`alpha_mode.is_some()`)
+/// qualifies; once transparent, the live surface must hold a translucent composite alpha mode.
 #[inline]
-pub(crate) const fn surface_supports_blur(inputs: WaylandBackdropInputs) -> bool {
-    if !inputs.is_wayland || !inputs.transparent || inputs.cpu_painter {
+pub(crate) const fn host_supports_blur(inputs: WaylandBackdropInputs) -> bool {
+    if !inputs.is_wayland || inputs.cpu_painter {
         return false;
     }
-    let has_translucent_alpha = matches!(
-        inputs.alpha_mode,
-        Some(
-            wgpu::CompositeAlphaMode::PreMultiplied
-                | wgpu::CompositeAlphaMode::PostMultiplied
-                | wgpu::CompositeAlphaMode::Inherit
+    let alpha_ok = if inputs.transparent {
+        matches!(
+            inputs.alpha_mode,
+            Some(
+                wgpu::CompositeAlphaMode::PreMultiplied
+                    | wgpu::CompositeAlphaMode::PostMultiplied
+                    | wgpu::CompositeAlphaMode::Inherit
+            )
         )
-    );
-    has_translucent_alpha && inputs.protocol.supports_blur()
+    } else {
+        inputs.alpha_mode.is_some()
+    };
+    alpha_ok && inputs.protocol.supports_blur()
 }
 
-/// Returns the `WindowBackdrop` support bitmask for `inputs` (`Blur` bit when supported, else 0).
+/// Whether the live transparent surface and Wayland compositor can currently activate
+/// `WindowBackdrop::Blur` (or per-element `El::system_material` blur), independent of
+/// `inputs.requested`.
+#[inline]
+pub(crate) const fn surface_supports_blur(inputs: WaylandBackdropInputs) -> bool {
+    inputs.transparent && host_supports_blur(inputs)
+}
+
+/// Returns the `WindowBackdrop` support bitmask for `inputs` (`Blur` bit when supported by the
+/// Wayland compositor and GPU path, independent of current transparency; else 0).
 #[inline]
 pub(crate) const fn supported_mask(inputs: WaylandBackdropInputs) -> u8 {
-    if surface_supports_blur(inputs) { WindowBackdrop::Blur.support_bit() } else { 0 }
+    if host_supports_blur(inputs) {
+        WindowBackdrop::Blur.support_bit()
+    } else {
+        0
+    }
 }
 
 /// Pure eligibility rule for Linux Wayland whole-surface blur (`WindowBackdrop::Blur`).
@@ -188,7 +210,11 @@ pub(crate) trait WaylandBlurSeam {
 ///
 /// Guarantees:
 /// - In `Inactive`, no per-surface blur object exists on `wl_surface` (so `WindowBackdrop::None`
-///   with no active material blurs never overrides Hyprland global blur rules).
+///   on surfaces without `El::system_material` never overrides compositor global blur rules).
+/// - While a surface has `El::system_material` elements under `ext_background_effect_v1`,
+///   `ActiveExt` stays live across zero-blur frames (`applied: BlurRegion::Elements(vec![])`) by
+///   sending an explicit empty `wl_region` (never `NULL`), preventing compositor namespace blur
+///   rules from blurring the whole surface during fade-ins, fade-outs, or clips.
 /// - In `ActiveExt`, `get_background_effect` is never called a second time (preventing the
 ///   fatal `background_effect_exists` protocol error across resize, springing animations, and
 ///   seamless `WindowBackdrop::Blur` <-> `El::system_material` transitions).
@@ -198,12 +224,8 @@ pub(crate) trait WaylandBlurSeam {
 pub(crate) enum BlurState {
     #[default]
     Inactive,
-    ActiveExt {
-        applied: BlurRegion,
-    },
-    ActiveKde {
-        applied: BlurRegion,
-    },
+    ActiveExt { applied: BlurRegion },
+    ActiveKde { applied: BlurRegion },
     Closed,
 }
 
@@ -223,11 +245,27 @@ pub(crate) struct BlurSync {
     pub needs_commit: bool,
 }
 
+/// Lifecycle phase of a `wl_surface` with respect to per-element material blur.
+///
+/// Until the surface presents its first frame, non-present backdrop syncs (`sync_backdrop`)
+/// sync only compositor capability and whole-surface `WindowBackdrop::Blur`, ignoring any
+/// `PaintState` material records that could be left over from a released surface or a hidden
+/// build. The first frame's pre-present sync (`sync_frame_materials` / `note_frame_presented`)
+/// transitions to `Presented` and brings that surface's real material state atomically with
+/// `queue.present()`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SurfacePhase {
+    #[default]
+    AwaitingFirstFrame,
+    Presented,
+}
+
 /// Per-`wl_surface` state machine driving `ext_background_effect_v1` and
 /// `org_kde_kwin_blur_manager` through [`WaylandBlurSeam`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SurfaceBlurTracker {
     state: BlurState,
+    phase: SurfacePhase,
 }
 
 impl SurfaceBlurTracker {
@@ -236,14 +274,30 @@ impl SurfaceBlurTracker {
         &self.state
     }
 
+    #[cfg(test)]
+    pub(crate) fn phase(&self) -> SurfacePhase {
+        self.phase
+    }
+
     /// True when a per-surface blur object is currently live on the compositor.
-    #[cfg_attr(
-        not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
     #[inline]
     pub(crate) fn is_active(&self) -> bool {
         matches!(self.state, BlurState::ActiveExt { .. } | BlurState::ActiveKde { .. })
+    }
+
+    /// True once this surface has presented at least one frame and non-present backdrop syncs
+    /// may read `PaintState` material records belonging to it.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))), allow(dead_code))]
+    #[inline]
+    pub(crate) fn accepts_backdrop_materials(&self) -> bool {
+        matches!(self.phase, SurfacePhase::Presented)
+    }
+
+    /// Records that this surface is presenting (or has presented) a frame built for it.
+    #[inline]
+    pub(crate) fn note_frame_presented(&mut self) {
+        self.phase = SurfacePhase::Presented;
     }
 
     /// Synchronizes whole-surface blur protocol state without per-element materials.
@@ -263,6 +317,64 @@ impl SurfaceBlurTracker {
             MaterialMode::Synced,
             is_overlay,
             force_reapply,
+            seam,
+        )
+    }
+
+    /// Synchronizes capability, whole-surface `WindowBackdrop::Blur`, and—once this surface has
+    /// presented its first frame—per-element `material_region`.
+    ///
+    /// While `SurfacePhase::AwaitingFirstFrame`, per-element `material_region` is ignored so
+    /// stale or hidden-build material state never creates or updates a blur proxy ahead of the
+    /// new surface's first presented frame.
+    #[cfg_attr(not(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sync_backdrop<S: WaylandBlurSeam>(
+        &mut self,
+        inputs: WaylandBackdropInputs,
+        whole_surface_spec: RegionSpec,
+        material_region: BlurRegion,
+        env_mode: MaterialMode,
+        is_overlay: bool,
+        force_reapply: bool,
+        seam: &mut S,
+    ) -> BlurSync {
+        let materials = match self.phase {
+            SurfacePhase::AwaitingFirstFrame => BlurRegion::Empty,
+            SurfacePhase::Presented => material_region,
+        };
+        self.sync_with_materials(
+            inputs,
+            whole_surface_spec,
+            materials,
+            env_mode,
+            is_overlay,
+            force_reapply,
+            seam,
+        )
+    }
+
+    /// Pre-present frame sync on this surface: marks the surface `Presented` and applies
+    /// `material_region` when `WindowBackdrop::None` is active.
+    #[cfg_attr(not(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))), allow(dead_code))]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sync_frame_materials<S: WaylandBlurSeam>(
+        &mut self,
+        inputs: WaylandBackdropInputs,
+        whole_surface_spec: RegionSpec,
+        material_region: BlurRegion,
+        env_mode: MaterialMode,
+        is_overlay: bool,
+        seam: &mut S,
+    ) -> BlurSync {
+        self.note_frame_presented();
+        self.sync_with_materials(
+            inputs,
+            whole_surface_spec,
+            material_region,
+            env_mode,
+            is_overlay,
+            false,
             seam,
         )
     }
@@ -306,7 +418,9 @@ impl SurfaceBlurTracker {
                     // whole-surface blur untouched until a valid size arrives.
                     match &self.state {
                         BlurState::ActiveExt { applied: BlurRegion::WholeSurface(_) }
-                        | BlurState::ActiveKde { applied: BlurRegion::WholeSurface(_) } => WindowBackdrop::Blur,
+                        | BlurState::ActiveKde { applied: BlurRegion::WholeSurface(_) } => {
+                            WindowBackdrop::Blur
+                        }
                         _ => WindowBackdrop::None,
                     }
                 } else {
@@ -321,9 +435,19 @@ impl SurfaceBlurTracker {
                 }
             }
             _ => {
-                let mat_enabled = should_enable_wayland_blur_materials(inputs, WindowBackdrop::None, env_mode);
-                if mat_enabled && !material_region.is_empty() {
-                    let _ = self.apply_region(inputs.protocol, material_region, force_reapply, seam, &mut needs_commit);
+                let mat_enabled = should_enable_wayland_blur_materials(
+                    inputs,
+                    WindowBackdrop::None,
+                    env_mode,
+                );
+                if mat_enabled && !matches!(material_region, BlurRegion::Empty) {
+                    let _ = self.apply_region(
+                        inputs.protocol,
+                        material_region,
+                        force_reapply,
+                        seam,
+                        &mut needs_commit,
+                    );
                 } else {
                     needs_commit = self.deactivate(seam);
                 }
@@ -331,9 +455,17 @@ impl SurfaceBlurTracker {
             }
         };
 
-        let material_blur_enabled = should_enable_wayland_blur_materials(inputs, active, env_mode);
-        let opaque_fallback = needs_opaque_fallback(is_overlay, inputs.transparent, inputs.requested, active);
-        BlurSync { active, supported_mask: supported, material_blur_enabled, opaque_fallback, needs_commit }
+        let material_blur_enabled =
+            should_enable_wayland_blur_materials(inputs, active, env_mode);
+        let opaque_fallback =
+            needs_opaque_fallback(is_overlay, inputs.transparent, inputs.requested, active);
+        BlurSync {
+            active,
+            supported_mask: supported,
+            material_blur_enabled,
+            opaque_fallback,
+            needs_commit,
+        }
     }
 
     /// Destroys any active per-surface blur object and marks the surface closed so later calls
@@ -360,8 +492,11 @@ impl SurfaceBlurTracker {
             CompositorProtocol::ExtBackgroundEffect { blur_capable: true } => {
                 self.sync_ext(region, force_reapply, seam, needs_commit)
             }
-            CompositorProtocol::KdeKwinBlur => self.sync_kde(region, force_reapply, seam, needs_commit),
-            CompositorProtocol::ExtBackgroundEffect { blur_capable: false } | CompositorProtocol::None => {
+            CompositorProtocol::KdeKwinBlur => {
+                self.sync_kde(region, force_reapply, seam, needs_commit)
+            }
+            CompositorProtocol::ExtBackgroundEffect { blur_capable: false }
+            | CompositorProtocol::None => {
                 *needs_commit |= self.deactivate(seam);
                 false
             }
@@ -403,9 +538,18 @@ impl SurfaceBlurTracker {
         }
 
         let rects = build_blur_region_rects(&desired);
-        if rects.is_empty() {
-            *needs_commit |= self.deactivate(seam);
-            return false;
+        let effective = match desired {
+            BlurRegion::Elements(_) if rects.is_empty() => BlurRegion::Elements(Vec::new()),
+            BlurRegion::WholeSurface(_) | BlurRegion::Empty if rects.is_empty() => {
+                *needs_commit |= self.deactivate(seam);
+                return false;
+            }
+            other => other,
+        };
+        if !force_reapply
+            && matches!(&self.state, BlurState::ActiveExt { applied } if *applied == effective)
+        {
+            return true;
         }
         let Some(region) = seam.create_region() else {
             return matches!(self.state, BlurState::ActiveExt { .. });
@@ -419,7 +563,7 @@ impl SurfaceBlurTracker {
         }
         seam.ext_set_blur_region(Some(&region));
         seam.region_destroy(region);
-        self.state = BlurState::ActiveExt { applied: desired };
+        self.state = BlurState::ActiveExt { applied: effective };
         *needs_commit = true;
         true
     }

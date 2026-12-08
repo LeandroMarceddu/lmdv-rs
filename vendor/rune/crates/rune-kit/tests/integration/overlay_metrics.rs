@@ -1,17 +1,17 @@
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextStyle, col, el, text};
 use rune_kit::{
-    Button, Combobox, ComboboxEvent, ComboboxOption, ComboboxState, Dialog, DialogMetrics, Kit, Menu, MenuEntry,
-    MenuItem, MenuMetrics, Metrics, Popover, PopoverMetrics, PopupItem, PopupList, PopupRowMetrics, Radius, Select,
-    SelectAppearance, SelectMetrics, root,
+    Button, Combobox, ComboboxEvent, ComboboxOption, ComboboxState, Dialog, DialogMetrics, Kit, Menu,
+    MenuEntry, MenuItem, MenuMetrics, Metrics, Popover, PopoverMetrics, PopupItem, PopupList,
+    PopupRowMetrics, Radius, Select, SelectAppearance, SelectMetrics, root,
 };
 
-fn find<S>(rt: &Runtime<S>, key: &str) -> Option<rune::runtime::ElementInfo> {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key))
-}
+use crate::support::find_key as find;
 
 fn find_under<S>(rt: &Runtime<S>, root_key: &str, key: &str) -> Option<rune::runtime::ElementInfo> {
     let prefix = format!("{}/", find(rt, root_key)?.path);
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&prefix))
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&prefix))
 }
 
 fn settled<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, size: (f32, f32)) -> Runtime<S> {
@@ -122,8 +122,13 @@ fn radius_scale_flows_into_overlay_defaults() {
             .item(MenuItem::new("Item"))
             .open(true)
             .build(&k, &mut layer);
-        let select = Select::new("sel", &["One", "Two"]).label("Select").open(true).build(&k, &mut layer);
-        let list = PopupList::<()>::new("pl", "").items([PopupItem::new("a", "Alpha")]).build_list(&k);
+        let select = Select::new("sel", &["One", "Two"])
+            .label("Select")
+            .open(true)
+            .build(&k, &mut layer);
+        let list = PopupList::<()>::new("pl", "")
+            .items([PopupItem::new("a", "Alpha")])
+            .build_list(&k);
         root(col().gap(8.0).child(menu).child(select).child(list), layer)
     }
 
@@ -169,13 +174,11 @@ fn dialog_metrics_apply_radius_padding_title_and_keep_viewport_margin() {
     assert!((panel.rect[3] - (260.0 - 32.0)).abs() < 0.5, "16 pt viewport edge margin preserved: {:?}", panel.rect);
 
     let with_desc = settled(State { with_desc: true, custom_title: false }, view, (500.0, 400.0));
-    let ts_desc =
-        with_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
+    let ts_desc = with_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
     assert_eq!((ts_desc.size, ts_desc.line_height), (15.0, 20.0));
 
     let no_desc = settled(State { with_desc: false, custom_title: false }, view, (500.0, 400.0));
-    let ts_plain =
-        no_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
+    let ts_plain = no_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
     assert_eq!((ts_plain.size, ts_plain.line_height), (13.0, 16.0));
 }
 
@@ -259,10 +262,7 @@ fn select_follows_popup_row_and_chevron_metrics_including_scroll_into_view() {
             .open(s.open)
             .on_toggle(|s: &mut State| s.open = !s.open)
             .on_close(|s: &mut State| s.open = false)
-            .on_choose(|s: &mut State, v, _| {
-                s.current = v.into();
-                s.open = false;
-            })
+            .on_choose(|s: &mut State, v, _| { s.current = v.into(); s.open = false; })
             .build(&k, &mut layer);
         let inline = Select::new("inl", &["Alpha", "Beta"]).label("Inline").current(Some("Alpha")).trigger(&k);
         root(col().padding(24.0).gap(12.0).child(field).child(inline), layer)
@@ -270,14 +270,7 @@ fn select_follows_popup_row_and_chevron_metrics_including_scroll_into_view() {
 
     for (h, r, chev, chev_box) in [(20.0, 2.0, 12.0, 16.0), (40.0, 8.0, 18.0, 24.0)] {
         let mut rt = settled(
-            State {
-                open: false,
-                row_h: h,
-                row_r: r,
-                chevron: chev,
-                chevron_box: chev_box,
-                current: "Option 00".into(),
-            },
+            State { open: false, row_h: h, row_r: r, chevron: chev, chevron_box: chev_box, current: "Option 00".into() },
             view,
             (600.0, 500.0),
         );
@@ -353,21 +346,12 @@ fn popup_list_and_combobox_share_one_virtual_row_height_and_row_radius_override(
         pl.build(&k, &mut layer);
 
         let opts: Vec<_> = (0..25).map(|i| ComboboxOption::new(format!("c-{i}"), format!("Choice {i:02}"))).collect();
-        let cb =
-            Combobox::new("cb", &s.combo, &opts, |s: &mut State| &mut s.combo).label("Choices").build(&k, &mut layer);
+        let cb = Combobox::new("cb", &s.combo, &opts, |s: &mut State| &mut s.combo).label("Choices").build(&k, &mut layer);
         root(col().padding(20.0).gap(12.0).child(el().key("anchor").size(100.0, 24.0)).child(cb), layer)
     }
 
     let mut rt = settled(
-        State {
-            row_h: 22.0,
-            row_r: 3.0,
-            override_r: None,
-            count: 40,
-            active: Some(0),
-            chosen: Vec::new(),
-            combo: ComboboxState::default(),
-        },
+        State { row_h: 22.0, row_r: 3.0, override_r: None, count: 40, active: Some(0), chosen: Vec::new(), combo: ComboboxState::default() },
         view,
         (600.0, 500.0),
     );
@@ -396,25 +380,15 @@ fn popup_list_and_combobox_share_one_virtual_row_height_and_row_radius_override(
         vp.rect,
     );
 
-    rt.update(|s, _| {
-        s.count = 3;
-        s.active = Some(0);
-    });
+    rt.update(|s, _| { s.count = 3; s.active = Some(0); });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "viewport").unwrap().rect[3], 66.0);
 
-    rt.update(|s, _| {
-        s.count = 0;
-        s.active = None;
-    });
+    rt.update(|s, _| { s.count = 0; s.active = None; });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "empty").unwrap().rect[3], 22.0);
 
-    rt.update(|s, _| {
-        s.count = 2;
-        s.active = Some(0);
-        s.override_r = Some(9.0);
-    });
+    rt.update(|s, _| { s.count = 2; s.active = Some(0); s.override_r = Some(9.0); });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "pl-option-id-0").unwrap().radius, 9.0);
 
@@ -581,8 +555,12 @@ fn menu_metrics_builders_padding_zero_border_zero_submenu_inheritance_and_clampi
     // 5. Point-anchored menu still clamps cleanly inside a small window under roomy padding.
     fn clamped_view(_: &(), _: &mut Cx<()>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.menu =
-            Some(MenuMetrics { padding: 12.0, separator_above: 8.0, separator_below: 8.0, ..MenuMetrics::kit(&k) });
+        k.metrics.menu = Some(MenuMetrics {
+            padding: 12.0,
+            separator_above: 8.0,
+            separator_below: 8.0,
+            ..MenuMetrics::kit(&k)
+        });
         let mut layer = Vec::new();
         let mut menu = Menu::new("pm").at(260.0, 200.0).open(true);
         for i in 0..10 {

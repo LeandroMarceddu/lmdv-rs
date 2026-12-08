@@ -3,24 +3,12 @@ use super::{pack_cf_html, sanitize_html as clean, unpack_cf_html};
 #[test]
 fn formatting_survives() {
     let html = r#"<p class="p1"><b>Bold</b> <i>it</i> <a href="https://example.com/a?b=1">link</a><br/><span style="font-weight: 700; color: #333">x</span></p>"#;
-    assert_eq!(
-        clean(html),
-        r#"<p class="p1"><b>Bold</b> <i>it</i> <a href="https://example.com/a?b=1">link</a><br /><span style="font-weight: 700; color: #333">x</span></p>"#
-    );
+    assert_eq!(clean(html), r#"<p class="p1"><b>Bold</b> <i>it</i> <a href="https://example.com/a?b=1">link</a><br /><span style="font-weight: 700; color: #333">x</span></p>"#);
     assert_eq!(clean("<ul><li>1 &lt; 2 &amp; 3 > 0</li></ul>"), "<ul><li>1 &lt; 2 &amp; 3 > 0</li></ul>");
-    assert_eq!(
-        clean("<style>p.p1 {margin: 0; font: 12px Helvetica}</style><p>a</p>"),
-        "<style>p.p1 {margin: 0; font: 12px Helvetica}</style><p>a</p>"
-    );
+    assert_eq!(clean("<style>p.p1 {margin: 0; font: 12px Helvetica}</style><p>a</p>"), "<style>p.p1 {margin: 0; font: 12px Helvetica}</style><p>a</p>");
     assert_eq!(clean("a < b"), "a &lt; b");
-    assert_eq!(
-        clean(r#"<img src="data:image/png;base64,AAAA" alt='a "q"'>"#),
-        r#"<img src="data:image/png;base64,AAAA" alt="a &quot;q&quot;">"#
-    );
-    assert_eq!(
-        clean(r#"<img srcset="data:image/png;base64,AAAA 1x, https://example.com/a.png 2x">"#),
-        r#"<img srcset="data:image/png;base64,AAAA 1x, https://example.com/a.png 2x">"#
-    );
+    assert_eq!(clean(r#"<img src="data:image/png;base64,AAAA" alt='a "q"'>"#), r#"<img src="data:image/png;base64,AAAA" alt="a &quot;q&quot;">"#);
+    assert_eq!(clean(r#"<img srcset="data:image/png;base64,AAAA 1x, https://example.com/a.png 2x">"#), r#"<img srcset="data:image/png;base64,AAAA 1x, https://example.com/a.png 2x">"#);
 }
 
 #[test]
@@ -70,10 +58,7 @@ fn active_content_goes() {
         ("<![if !supportLists]>t<![endif]>", "t"),
         ("<!DOCTYPE html><html><body>t</body></html>", "<html><body>t</body></html>"),
         ("<title><!--</title><script>x</script>-->t", "t"),
-        (
-            "<textarea><div title=\"</textarea><script>x</script>\"></div></textarea>t",
-            "<div title=\"&lt;/textarea&gt;&lt;script&gt;x&lt;/script&gt;\"></div>t",
-        ),
+        ("<textarea><div title=\"</textarea><script>x</script>\"></div></textarea>t", "<div title=\"&lt;/textarea&gt;&lt;script&gt;x&lt;/script&gt;\"></div>t"),
         ("<xmp><script>x</script></xmp>t", "t"),
         ("<plaintext><script>x</script>", ""),
         ("<form action=https://evil.example><button formaction=javascript:y>b</button></form>", "<button>b</button>"),
@@ -85,9 +70,7 @@ fn active_content_goes() {
         ("t<a href=\"unterminated>", "t"),
         ("a\0b", "ab"),
     ];
-    for (dirty, want) in cases {
-        assert_eq!(clean(dirty), want, "{dirty}");
-    }
+    for (dirty, want) in cases { assert_eq!(clean(dirty), want, "{dirty}"); }
 }
 
 #[test]
