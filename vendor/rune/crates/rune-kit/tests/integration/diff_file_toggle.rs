@@ -48,17 +48,12 @@ fn mount(app: App, size: (f32, f32)) -> Runtime<App> {
 
 fn find(rt: &Runtime<App>, end: &str) -> ElementInfo {
     let suffix = format!("/{end}");
-    rt.elements()
-        .into_iter()
-        .find(|e| e.path.ends_with(&suffix) && !e.exiting)
-        .unwrap_or_else(|| panic!("no {end}"))
+    rt.elements().into_iter().find(|e| e.path.ends_with(&suffix) && !e.exiting).unwrap_or_else(|| panic!("no {end}"))
 }
 
 fn find_opt(rt: &Runtime<App>, end: &str) -> Option<ElementInfo> {
     let suffix = format!("/{end}");
-    rt.elements()
-        .into_iter()
-        .find(|e| e.path.ends_with(&suffix) && !e.exiting)
+    rt.elements().into_iter().find(|e| e.path.ends_with(&suffix) && !e.exiting)
 }
 
 fn press(rt: &mut Runtime<App>, end: &str) {
@@ -73,9 +68,7 @@ fn press(rt: &mut Runtime<App>, end: &str) {
 
 fn long_file(path: &str) -> FileDiff {
     let old: String = (1..=35).map(|i| format!("let line_{i} = {i};\n")).collect();
-    let new = old
-        .replace("let line_2 = 2;", "let line_2 = 200;")
-        .replace("let line_30 = 30;", "let line_30 = 300;");
+    let new = old.replace("let line_2 = 2;", "let line_2 = 200;").replace("let line_30 = 30;", "let line_30 = 300;");
     FileDiff::from_texts(path, &old, &new)
 }
 
@@ -83,10 +76,7 @@ fn long_file(path: &str) -> FileDiff {
 fn inline_and_sticky_toggles_fire_on_file_toggle_and_keep_sticky_scroll() {
     let mut diff = DiffState::new(vec![long_file("src/first.rs"), FileDiff::from_texts("src/second.rs", "a\n", "b\n")]);
     diff.set_collapsed(1, true);
-    let mut rt = mount(
-        App { diff, toggles: Vec::new(), hook: true, web_focus: false },
-        (600.0, 320.0),
-    );
+    let mut rt = mount(App { diff, toggles: Vec::new(), hook: true, web_focus: false }, (600.0, 320.0));
 
     // Programmatic collapse before mount never fired on_file_toggle.
     assert!(rt.state.toggles.is_empty());
@@ -125,12 +115,18 @@ fn inline_and_sticky_toggles_fire_on_file_toggle_and_keep_sticky_scroll() {
         rt.wheel_xy(300.0, 160.0, 0.0, -80.0);
         settle(&mut rt);
     }
-    assert!(find_opt(&rt, "sticky/inner/toggle").is_some(), "sticky header should be visible after scrolling into file 0");
+    assert!(
+        find_opt(&rt, "sticky/inner/toggle").is_some(),
+        "sticky header should be visible after scrolling into file 0"
+    );
 
     press(&mut rt, "sticky/inner/toggle");
     assert!(rt.state.diff.collapsed(0));
     assert_eq!(rt.state.toggles.last(), Some(&(0, false, true)));
-    assert!(find_opt(&rt, "sticky/inner/toggle").is_none(), "sticky header hides once collapsed and scrolled to header");
+    assert!(
+        find_opt(&rt, "sticky/inner/toggle").is_none(),
+        "sticky header hides once collapsed and scrolled to header"
+    );
     let header = find(&rt, "df0");
     assert!(header.rect[1].abs() < 4.0, "sticky toggle keeps scroll-to-header behavior: {:?}", header.rect);
 }
@@ -139,10 +135,7 @@ fn inline_and_sticky_toggles_fire_on_file_toggle_and_keep_sticky_scroll() {
 fn keyboard_and_a11y_actions_fire_on_file_toggle_while_programmatic_methods_stay_silent() {
     let mut diff = DiffState::new(vec![FileDiff::from_texts("src/a.rs", "old\n", "new\n")]);
     diff.set_collapsed(0, true);
-    let mut rt = mount(
-        App { diff, toggles: Vec::new(), hook: true, web_focus: true },
-        (600.0, 320.0),
-    );
+    let mut rt = mount(App { diff, toggles: Vec::new(), hook: true, web_focus: true }, (600.0, 320.0));
 
     // Keyboard activation (Tab to focus, then Space and Enter) under web_focus.
     rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
@@ -194,16 +187,17 @@ fn keyboard_and_a11y_actions_fire_on_file_toggle_while_programmatic_methods_stay
     rt.update(|s, tx| s.diff.scroll_to_line(0, LineRef::new(Side::New, 1), tx));
     settle(&mut rt);
     assert!(!rt.state.diff.collapsed(0));
-    assert_eq!(rt.state.toggles.len(), count, "scroll_to_line expanding a file programmatically must not fire on_file_toggle");
+    assert_eq!(
+        rt.state.toggles.len(),
+        count,
+        "scroll_to_line expanding a file programmatically must not fire on_file_toggle"
+    );
 }
 
 #[test]
 fn unset_on_file_toggle_preserves_default_toggle_behavior() {
     let diff = DiffState::new(vec![long_file("src/default.rs")]);
-    let mut rt = mount(
-        App { diff, toggles: Vec::new(), hook: false, web_focus: false },
-        (600.0, 320.0),
-    );
+    let mut rt = mount(App { diff, toggles: Vec::new(), hook: false, web_focus: false }, (600.0, 320.0));
 
     press(&mut rt, "df0/inner/toggle");
     assert!(rt.state.diff.collapsed(0));

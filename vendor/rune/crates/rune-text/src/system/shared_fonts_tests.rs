@@ -305,6 +305,7 @@ fn shared_async_fallbacks_bump_text_epoch_on_every_window_without_duplicating_fa
 #[test]
 fn shared_runtime_add_font_swaps_once_and_invalidates_every_window() {
     let shared = SharedDefaultFonts::new();
+    let registry = crate::fonts::full_faces::TestFaceRegistry::new();
     let mut w1 = TextSystem::new_with_shared_default(&shared, ("Inter", "ui-monospace"));
     let mut w2 = TextSystem::new_with_shared_default(&shared, ("Inter", "ui-monospace"));
 
@@ -313,23 +314,143 @@ fn shared_runtime_add_font_swaps_once_and_invalidates_every_window() {
     let e1 = w1.text_epoch();
     let e2 = w2.text_epoch();
 
-    let registered = crate::add_font(bytes);
+    let registered = registry.add_font(bytes);
     assert_eq!(registered, vec![unique_name.to_owned()]);
-    assert!(w1.full_faces_behind());
-    assert!(w2.full_faces_behind());
+    assert!(registry.behind(&w1));
+    assert!(registry.behind(&w2));
 
-    assert!(w1.follow_full_faces());
+    assert!(registry.follow(&mut w1));
     assert!(w1.text_epoch() > e1);
-    assert!(!w1.full_faces_behind());
+    assert!(!registry.behind(&w1));
 
-    assert!(w2.follow_full_faces());
+    assert!(registry.follow(&mut w2));
     assert!(w2.text_epoch() > e2);
-    assert!(!w2.full_faces_behind());
+    assert!(!registry.behind(&w2));
+
+    // A third window opened from the same shared store after w1 swapped must also adopt
+    // `own_families` without re-swapping or duplicating faces.
+    let mut w3 = TextSystem::new_with_shared_default(&shared, ("Inter", "ui-monospace"));
+    assert!(registry.behind(&w3));
+    assert!(registry.follow(&mut w3));
+    assert!(!registry.behind(&w3));
 
     let id = w2.font_cx.collection.family_id(unique_name).expect("runtime font visible in w2");
     assert_eq!(
-        w2.font_cx.collection.family(id).unwrap().fonts().len(),
+        w3.font_cx.collection.family(id).unwrap().fonts().len(),
         1,
         "shared runtime font swap must not duplicate faces across windows"
     );
+    assert!(
+        w1.fallbacks.own_families.contains(&id),
+        "window performing shared swap must record family in fallbacks.own_families"
+    );
+    assert!(
+        w2.fallbacks.own_families.contains(&id),
+        "sibling window following shared swap must also record family in fallbacks.own_families"
+    );
+    assert!(
+        w3.fallbacks.own_families.contains(&id),
+        "newly opened window following shared swap must also record family in fallbacks.own_families"
+    );
+}
+
+const INTER_REG: &[u8] = include_bytes!("../../../rune/assets/Inter-Regular.ttf");
+
+#[test]
+fn custom_font_cache_shares_collection_across_windows_and_isolates_distinct_sets() {
+    let cache = super::CustomFontCache::new();
+    let s1 = cache.get_or_init(&[PLEX]).expect("first custom set caches");
+    let s2 = cache.get_or_init(&[PLEX]).expect("repeat custom set hits cache");
+    assert!(Arc::ptr_eq(&s1, &s2));
+    assert_eq!(cache.len(), 1);
+
+    let mut w1 = TextSystem::new_with_shared_custom(&s1, ("IBM Plex Mono", "IBM Plex Mono"));
+    let mut w2 = TextSystem::new_with_shared_custom(&s2, ("IBM Plex Mono", "IBM Plex Mono"));
+    assert!(w1.font_files.is_shared_with(&w2.font_files));
+    assert!(w1.family_aliases.is_shared_with(&w2.family_aliases));
+
+    let plex_w1 = w1.font_cx.collection.family_id("IBM Plex Mono").expect("Plex in w1");
+    let plex_w2 = w2.font_cx.collection.family_id("IBM Plex Mono").expect("Plex in w2");
+    assert_eq!(plex_w1, plex_w2);
+    assert_eq!(w1.font_cx.collection.family(plex_w1).unwrap().fonts().len(), 1);
+
+    // Distinct custom set and reordered slices get separate shared stores isolated from `s1` and default.
+    let s_pair = cache.get_or_init(&[PLEX, INTER_REG]).expect("pair caches");
+    let s_rev = cache.get_or_init(&[INTER_REG, PLEX]).expect("reordered pair caches");
+    assert!(!Arc::ptr_eq(&s1, &s_pair));
+    assert!(!Arc::ptr_eq(&s_pair, &s_rev));
+    assert_eq!(cache.len(), 3);
+
+    let default_store = SharedDefaultFonts::new();
+    let mut w_def = TextSystem::new_with_shared_default(&default_store, ("Inter", "ui-monospace"));
+    let w_pair = TextSystem::new_with_shared_custom(&s_pair, ("Inter", "IBM Plex Mono"));
+    assert!(!w1.font_files.is_shared_with(&w_pair.font_files));
+    assert!(!w1.font_files.is_shared_with(&w_def.font_files));
+
+    // Loading a font file in w1 propagates to w2 without leaking to w_pair or w_def.
+    let inter_path = bundled_font("Inter-Medium.ttf");
+    w1.add_symbol_files(vec![inter_path.clone()]);
+    assert!(w2.font_files.contains_key(&inter_path));
+    assert!(!w_pair.font_files.contains_key(&inter_path));
+    assert!(!w_def.font_files.contains_key(&inter_path));
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    assert!(w_def.font_cx.collection.family_id("IBM Plex Mono").is_none());
+}
+
+#[test]
+fn custom_font_cache_initializes_once_under_concurrent_first_access() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cache = Arc::new(super::CustomFontCache::new());
+    let builds = Arc::new(AtomicUsize::new(0));
+    let threads = 8;
+    let barrier = Arc::new(Barrier::new(threads));
+
+    let handles: Vec<_> = (0..threads)
+        .map(|_| {
+            let cache = Arc::clone(&cache);
+            let builds = Arc::clone(&builds);
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                cache
+                    .get_or_init_with(&[PLEX], || {
+                        builds.fetch_add(1, Ordering::Relaxed);
+                        SharedDefaultFonts::with_fonts(&[PLEX])
+                    })
+                    .expect("fits in cache")
+            })
+        })
+        .collect();
+
+    let stores: Vec<_> = handles.into_iter().map(|h| h.join().expect("worker")).collect();
+    assert_eq!(builds.load(Ordering::Relaxed), 1, "font set must be parsed and registered once");
+    assert_eq!(cache.len(), 1);
+    for store in &stores[1..] {
+        assert!(Arc::ptr_eq(&stores[0], store));
+    }
+}
+
+#[test]
+fn custom_font_cache_bounds_entries_at_max_custom_font_sets() {
+    static DUMMY: [u8; 16] = [0; 16];
+    let cache = super::CustomFontCache::new();
+    let mut kept = Vec::new();
+    for i in 0..super::MAX_CUSTOM_FONT_SETS {
+        let slice: &'static [u8] = &DUMMY[i..i + 1];
+        let store = cache.get_or_init_with(&[slice], || SharedDefaultFonts::with_fonts(&[PLEX]));
+        kept.push(store.expect("within MAX_CUSTOM_FONT_SETS"));
+    }
+    assert_eq!(cache.len(), super::MAX_CUSTOM_FONT_SETS);
+
+    // Distinct key past the bound returns None without evicting existing entries.
+    let overflow: &'static [u8] = &DUMMY[super::MAX_CUSTOM_FONT_SETS..super::MAX_CUSTOM_FONT_SETS + 1];
+    assert!(cache.get_or_init(&[overflow]).is_none());
+    assert_eq!(cache.len(), super::MAX_CUSTOM_FONT_SETS);
+
+    for (i, prev) in kept.iter().enumerate() {
+        let slice: &'static [u8] = &DUMMY[i..i + 1];
+        let hit = cache.get_or_init(&[slice]).expect("existing entry stays cached");
+        assert!(Arc::ptr_eq(prev, &hit));
+    }
 }

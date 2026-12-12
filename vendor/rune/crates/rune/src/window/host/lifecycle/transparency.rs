@@ -6,7 +6,7 @@ use super::*;
 use crate::WindowBackdrop;
 use crate::window::host::create::set_window_alpha;
 use crate::window::surface::{
-    alpha_pass, configure_checked, is_wide_color_config, surface_config_with,
+    alpha_pass, configure_checked, effective_srgb_blend_for_config, surface_config_with_blend,
 };
 
 /// Native desktop platform family deciding how a live window switches surface transparency.
@@ -348,69 +348,104 @@ impl Host {
         let was_transparent = self.options.transparent;
         let srgb_blend = self.app.rt().srgb_blend();
         let wide_color = self.wide_color;
+        let wide_color_blend = self.wide_color_blend;
         let vsync = self.vsync;
         let wayland = self.wayland;
         let key = self.native_handle.key().to_owned();
         let Some(client_frame) = self.win.as_ref().map(|w| self.client_frame(&w.window)) else {
             return;
         };
-        let (Some((gpu, _)), Some(w)) = (self.gpu.as_ref(), self.win.as_mut()) else {
-            return;
-        };
-        let Some(surface) = w.surface.as_ref() else {
-            return;
-        };
-
-        let mut next_config = w.config.clone();
-        if next_config.width > 0 && next_config.height > 0 {
-            let Some((_, translucent)) = surface_config_with(
-                surface,
-                &gpu.adapter,
-                (next_config.width, next_config.height),
-                srgb_blend,
-                wayland,
-                wide_color,
-                vsync,
-            ) else {
+        let actual_transparent = {
+            let (Some((gpu, _)), Some(w)) = (self.gpu.as_ref(), self.win.as_mut()) else {
                 return;
             };
-            next_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
-            set_window_alpha(&mut next_config, gpu, transparent, client_frame, translucent);
-        } else if !transparent && !client_frame {
-            next_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
-        }
-
-        if !w.is_panel() {
-            w.window.set_transparent(transparent);
-        }
-
-        if next_config.alpha_mode != w.config.alpha_mode
-            && next_config.width > 0
-            && next_config.height > 0
-        {
-            if let Err(err) = configure_checked(surface, gpu, &next_config) {
-                if !w.is_panel() {
-                    w.window.set_transparent(was_transparent);
-                }
-                eprintln!("rune: could not switch transparency for {key}: {}", err.message);
+            let Some(surface) = w.surface.as_ref() else {
                 return;
-            }
-            w.config.alpha_mode = next_config.alpha_mode;
-        }
+            };
 
-        let effective_srgb = if is_wide_color_config(&w.config) { false } else { srgb_blend };
-        let target_format = crate::window::blend_target(w.config.format, effective_srgb);
-        w.alpha = alpha_pass(gpu, transparent, &w.config, target_format);
-        w.damage.reset();
-        w.presented = None;
-        let actual_transparent =
-            transparent && w.config.alpha_mode != wgpu::CompositeAlphaMode::Opaque;
+            let mut next_config = w.config.clone();
+            if next_config.width > 0 && next_config.height > 0 {
+                let Some((_, translucent)) = surface_config_with_blend(
+                    surface,
+                    &gpu.adapter,
+                    (next_config.width, next_config.height),
+                    srgb_blend,
+                    wayland,
+                    wide_color,
+                    wide_color_blend,
+                    vsync,
+                ) else {
+                    return;
+                };
+                next_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+                set_window_alpha(&mut next_config, gpu, transparent, client_frame, translucent);
+            } else if !transparent && !client_frame {
+                next_config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+            }
+
+            if !w.is_panel() {
+                w.window.set_transparent(transparent);
+                #[cfg(target_os = "macos")]
+                w.native.background_color.reset();
+            }
+
+            let mut configure_ok = true;
+            if next_config.alpha_mode != w.config.alpha_mode
+                && next_config.width > 0
+                && next_config.height > 0
+            {
+                if let Err(err) = configure_checked(surface, gpu, &next_config) {
+                    if !w.is_panel() {
+                        w.window.set_transparent(was_transparent);
+                        #[cfg(target_os = "macos")]
+                        w.native.background_color.reset();
+                    }
+                    eprintln!("rune: could not switch transparency for {key}: {}", err.message);
+                    rune_core::diagnostic::emit(
+                        rune_core::diagnostic::DiagnosticSubsystem::Surface,
+                        rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                        rune_core::diagnostic::DiagnosticCode::SurfaceTransparencyUnavailable,
+                        Some(key.as_str()),
+                        format!("could not switch transparency: {}", err.message),
+                    );
+                    configure_ok = false;
+                } else {
+                    w.config.alpha_mode = next_config.alpha_mode;
+                    w.bump_swap_generation();
+                }
+            }
+
+            if configure_ok {
+                let effective_srgb = effective_srgb_blend_for_config(&w.config, srgb_blend);
+                let target_format = crate::window::blend_target(w.config.format, effective_srgb);
+                w.alpha = alpha_pass(gpu, transparent, &w.config, target_format);
+                w.damage.reset();
+                w.presented = None;
+                Some(transparent && w.config.alpha_mode != wgpu::CompositeAlphaMode::Opaque)
+            } else {
+                None
+            }
+        };
+        let Some(actual_transparent) = actual_transparent else {
+            #[cfg(target_os = "macos")]
+            self.sync_macos_window_background();
+            return;
+        };
         if transparent && !actual_transparent {
             eprintln!("transparency unavailable for {key}; using an opaque window");
+            rune_core::diagnostic::emit(
+                rune_core::diagnostic::DiagnosticSubsystem::Surface,
+                rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                rune_core::diagnostic::DiagnosticCode::SurfaceTransparencyUnavailable,
+                Some(key.as_str()),
+                "transparency unavailable; using an opaque window",
+            );
         }
         self.options.transparent = transparent;
         self.app.rt_mut().set_transparent(actual_transparent);
         self.sync_window_backdrop(false);
+        #[cfg(target_os = "macos")]
+        self.sync_macos_window_background();
         if self.life.shown() && let Some(w) = &self.win {
             w.request_redraw();
         }
@@ -428,7 +463,7 @@ impl Host {
         let was_minimized = self.win.as_ref().is_some_and(Win::is_minimized_native);
         let had_focus = !was_minimized && self.win.as_ref().is_some_and(|w| w.window.has_focus());
         let was_concealed = self.native_handle.is_concealed();
-        let old_gpu_ptr = self.gpu.as_ref().map(|(gpu, _)| std::sync::Arc::as_ptr(gpu) as usize);
+        let old_gpu_ptr = self.gpu.as_ref().map(|(gpu, _)| std::sync::Arc::as_ptr(gpu).addr());
 
         self.teardown_native_window_keeping_gpu(true);
         self.options.transparent = transparent;
@@ -441,10 +476,10 @@ impl Host {
         self.recreating_for_transparency = false;
         self.finish_create(result);
 
-        let new_gpu_ptr = self.gpu.as_ref().map(|(gpu, _)| std::sync::Arc::as_ptr(gpu) as usize);
+        let new_gpu_ptr = self.gpu.as_ref().map(|(gpu, _)| std::sync::Arc::as_ptr(gpu).addr());
         if old_gpu_ptr.is_some() && new_gpu_ptr != old_gpu_ptr {
             let rt = self.app.rt_mut();
-            rt.text.atlas.invalidate();
+            rt.invalidate_text_atlas();
             rt.images.invalidate();
         }
 
@@ -472,9 +507,12 @@ impl Host {
             self.rest_step(RestEvent::Unseen);
             self.recover_wake.disconnect();
             self.life.hide(crate::platform::reopen::stamp);
+            self.shared.set_visible(false);
             self.app.rt_mut().minimize_step(MinimizeEvent::Lost);
             self.land_frame();
+            self.land_opacity();
         }
+        self.native_handle.clear_minimized_state();
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         {
             if let Some(w) = &self.win {
@@ -485,7 +523,7 @@ impl Host {
         }
         // Clear held physical keys so a key pressed on the old window cannot stick, without
         // disturbing in-view element keyboard focus (`kbd.focus`).
-        self.app.rt_mut().keys_lost();
+        self.app.keys_lost();
         if let Some(w) = &mut self.win {
             w.first_frame.hide();
         }
@@ -508,7 +546,7 @@ impl Host {
         self.files = FileDrop::default();
         if let Some(w) = &mut self.win {
             w.apply_pointer_lock_core(self.app.rt_mut(), false);
-            w.apply_cursor_core(self.app.rt(), false);
+            w.reset_cursor_core(self.app.rt());
         }
         self.mods = ModifiersState::empty();
         if let Some(w) = &self.win {
@@ -526,8 +564,13 @@ impl Host {
         }
         self.reset_frame_presented();
         #[cfg(target_os = "windows")]
-        self.menus.detach_window();
+        {
+            self.menus.detach_window();
+            self.app.rt_mut().set_has_native_menubar(false);
+        }
         self.win = None;
+        #[cfg(target_os = "macos")]
+        self.app.rt_mut().paint.set_native_materials(false);
         #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
         self.app.rt_mut().paint.set_windows_acrylic_materials(false);
         self.clear_native_handle();

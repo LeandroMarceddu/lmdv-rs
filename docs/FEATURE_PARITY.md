@@ -62,7 +62,7 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | Math | Not in Rune. RaTeX (pure Rust, KaTeX-compatible) → cached rasters; inline needs a Rune inline-box patch (see §3). |
 | Mermaid | Reuse `rune-mermaid` (17 diagram families, much broader than the kit README says). Unsupported types fall back to a code block. |
 
-**Media:** `ImageCache` handles PNG/JPEG/WebP/SVG (feature `svg`); relative path resolution and network-path refusal are app code. Rune's `Player` works on macOS/Windows only, so Linux shows a media placeholder + “Open externally” (`L-MEDIA`). GitHub light/dark image variants are app-side (`<picture>`/`#gh-dark-mode-only`).
+**Media:** `ImageCache` handles PNG/JPEG/WebP/SVG (feature `svg`); relative path resolution and network-path refusal are app code. Rune's `Player` now has a Linux backend (#5324), so local video/audio play inline; a failed or non-local source keeps the placeholder + “Open externally” (`L-MEDIA`). `<track>` subtitles are still a gap. GitHub light/dark image variants are app-side (`<picture>`/`#gh-dark-mode-only`).
 
 **Selection/copy:** Rune's `selectable` + `copy_source` already covers cross-block selection, list markers, table tabs and source copy. Rich selection copy (HTML) may need an app-side serializer based on the block model; whole-document rich copy is straightforward.
 
@@ -167,7 +167,7 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | R-20/X-03 | Rich copy of a selection | `Ctrl+C` on an article selection maps its top-level blocks to the source range and exports the rich fragment + selected text; block-granular. `Ctrl+Shift+C` stays whole-document | **done** |
 | R-07 | Space pages the article even with a control focused | Keyboard focus on an interactive control keeps Space activation (accessibility-first); PageDown always pages and Space pages with the article/block focused | **substitute** (OI-161, user 2026-11-20) |
 | R-19 | Find reveal centring and landing flash | Find reveal centres from painted highlight boxes (including exact inner-scroller x); the static 1.2 s landing band and the outline list wrapper remain accepted substitutes | **substitute** (OI-163, geometry halves fixed) |
-| T-17 | Tab strip wheel translation and overflow timing | Plain vertical wheel scrolls the strip horizontally; the ⌄ is predicted on the first eligible frame. T-09's keyCode fallback stays upstream | **done** (OI-166 wheel half) |
+| T-17 | Tab strip wheel translation and overflow timing | Plain vertical wheel scrolls the strip horizontally; the ⌄ is predicted on the first eligible frame. T-09's digit fallback uses `tx.physical_key()` | **done** (OI-166 wheel half) |
 | E-32 / S-16 | Native spelling suggestions menu | Underlines and engine suggestions appended to Rune's built-in field menu in source and block fields | **done** (OI-174) |
 | P-11 | Flat `editor-spell` key | Stored as `prefs.json` `editor.spellcheck`; off survives restart | **substitute** (OI-175) |
 | Section line / sticky table | Per-frame focus query and measured header height | Poll-time focus tracking for keyed focusables; the sticky band uses the measured header bottom | **substitute** (OI-141 focus half only) |
@@ -177,7 +177,7 @@ Counts are generated from the behavior spec by `scripts/gen-parity-checklist.py`
 | T-28 | No tab restoration across a full restart (only window geometry) | Session restore is an intentional extension; editor text comes from drafts | **extension** |
 | E-MULTI | Multi-cursor (`Ctrl+D`, add cursor above/below) | Single selection in v1; `Ctrl+D` selects next occurrence; full model needs a Rune caret-rect patch | **gap until P7** |
 | E-SPELL | WebView2 spellcheck follows the UI language | Spellbook (Hunspell) engine in `lmdv-edit`, system/user dictionaries, underline spans in both editor modes, toggle hidden without a dictionary; the right-click suggestion menu is still open (OI-174) | **implemented (Linux)** |
-| L-MEDIA | Video/audio playback in the document | Rune's `Player` fails on Linux; show a placeholder + “Open externally” | **substitute** |
+| L-MEDIA | Video/audio playback in the document | Local relative video/audio play inline through Rune's Linux `Player`; failure or a non-local source keeps the placeholder + “Open externally”. `<track>` subtitles remain a gap | **done** (subtitles separate) |
 | X-SVG | Copy/save diagram SVG | Upstream `rune_mermaid::render_svg` / `Drawing::to_svg` (Rune `07bf8c5d3`) provide static SVG; the lightbox rasterizes 2×/4×/Save PNG and export embeds SVG/PNG | **implemented** |
 | S-RECENT | Windows Recent items + jump list | In-app recents; optional XDG recent-manager integration later | **substitute/gap** |
 | H-RATE | Store rating prompt | Not applicable on Linux | **n/a** |

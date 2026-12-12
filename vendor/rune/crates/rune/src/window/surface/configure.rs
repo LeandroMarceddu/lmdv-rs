@@ -1,5 +1,8 @@
 //! Configuring a window's or overlay's surface, and saying so when it can't.
 
+use std::collections::VecDeque;
+use std::fmt::Write;
+
 use crate::render::Gpu;
 
 /// Why `Surface::configure` failed, separating transient resource pressure and device loss from
@@ -125,23 +128,32 @@ pub(crate) fn configure(surface: &wgpu::Surface, gpu: &Gpu, config: &wgpu::Surfa
 /// new swap chain (new back buffers), so a frame that drew partly into the last one must draw
 /// whole into this one (`Damage`). Wherever the configure came from: a resize, a blend switch,
 /// a frame-latency change, or `acquire` retrying an outdated surface inside a frame.
-static CONFIGURED: std::sync::Mutex<Vec<(usize, u64)>> = std::sync::Mutex::new(Vec::new());
+static CONFIGURED: std::sync::Mutex<VecDeque<(usize, u64)>> = std::sync::Mutex::new(VecDeque::new());
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// Allocates the next monotonic non-zero swap-chain configuration generation.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[inline]
+pub(crate) fn next_generation() -> u64 {
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn configured_key(key: usize) -> u64 {
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let n = next_generation();
     let mut all = crate::sync::lock_unpoisoned(&CONFIGURED);
     match all.iter_mut().find(|(k, _)| *k == key) {
         Some(e) => e.1 = n,
-        None => all.push((key, n)),
+        None => all.push_back((key, n)),
     }
     // Surfaces long gone: their numbers are never read again.
-    if all.len() > 64 { all.remove(0); }
+    if all.len() > 64 {
+        all.pop_front();
+    }
     n
 }
 
 fn configured(surface: &wgpu::Surface) {
-    configured_key(std::ptr::from_ref(surface) as usize);
+    configured_key(std::ptr::from_ref(surface).addr());
 }
 
 #[cfg(test)]
@@ -153,20 +165,33 @@ pub(crate) fn generation_for_key(key: usize) -> u64 {
 /// another made at its address configures before it draws, so it never reads the old number.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn generation(surface: &wgpu::Surface) -> u64 {
-    let key = std::ptr::from_ref(surface) as usize;
+    let key = std::ptr::from_ref(surface).addr();
     crate::sync::lock_unpoisoned(&CONFIGURED).iter().find(|(k, _)| *k == key).map_or(0, |e| e.1)
 }
 
 /// A configuration that never reached the surface because its device is gone.
 #[cfg(not(target_arch = "wasm32"))]
+#[cold]
+#[inline(never)]
 fn lost_device(config: &wgpu::SurfaceConfiguration) -> String {
     format!("the GPU device was lost ({}x{}, {:?}, {:?}, {:?})", config.width, config.height, config.format, config.alpha_mode, config.present_mode)
 }
 
 /// wgpu's error text on one line, with the configuration it refused.
+#[cold]
+#[inline(never)]
 fn format_error(text: &str, width: u32, height: u32, format: wgpu::TextureFormat, alpha: wgpu::CompositeAlphaMode, present: wgpu::PresentMode) -> String {
-    let cause = text.lines().map(str::trim).filter(|line| !line.is_empty() && *line != "Caused by:").collect::<Vec<_>>().join(": ");
-    format!("{cause} ({width}x{height}, {format:?}, {alpha:?}, {present:?})")
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut first = true;
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && *line != "Caused by:") {
+        if !first {
+            out.push_str(": ");
+        }
+        first = false;
+        out.push_str(line);
+    }
+    write!(out, " ({width}x{height}, {format:?}, {alpha:?}, {present:?})").ok();
+    out
 }
 
 /// Configures `surface` on WebGL2, whose `wgpu-core` error scopes answer at once. A WebGPU
@@ -203,7 +228,7 @@ pub(crate) fn configure_then(
     }
     if let Some(scopes) = crate::platform::web::health::Scopes::push(&gpu.device) {
         let (w, h, fmt, alpha, present) = (config.width, config.height, config.format, config.alpha_mode, config.present_mode);
-        let key = std::ptr::from_ref(surface) as usize;
+        let key = std::ptr::from_ref(surface).addr();
         surface.configure(&gpu.device, config);
         scopes.pop(move |error| {
             let res = match error {
@@ -218,6 +243,73 @@ pub(crate) fn configure_then(
         return;
     }
     on_result(configure(surface, gpu, config));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl super::Win {
+    /// Updates the window's target drawable size, returning `(changed, (width, height))`.
+    ///
+    /// On GPU-backed X11 windows when `defer_x11` is `true` (asynchronous resize handlers that
+    /// call `request_redraw` instead of drawing synchronously), validates and coalesces the size
+    /// into `x11_pending_resize` so `wgpu::Surface::configure` (`vkCreateSwapchainKHR`) runs once
+    /// inside `WindowFrame::acquire` rather than per queued `ConfigureNotify`. Elsewhere delegates
+    /// directly to [`Self::resize_surface`].
+    pub(in crate::window) fn resize_or_stage_surface(
+        &mut self,
+        gpu: Option<&Gpu>,
+        size: winit::dpi::PhysicalSize<u32>,
+        defer_x11: bool,
+        meter: &mut crate::frame::surface_stats::SurfaceMeter,
+    ) -> (bool, (u32, u32)) {
+        #[cfg(x11)]
+        if crate::platform::x11::resize_sync::should_defer_surface_configure(
+            defer_x11,
+            self.surface.is_some(),
+            gpu.is_some(),
+        ) {
+            let configured = (self.config.width, self.config.height);
+            let prev = self.native.x11_pending_resize.effective(configured);
+            let next = super::drawable_size(
+                Some(prev),
+                (size.width, size.height),
+                super::max_surface_dim(gpu),
+            );
+            let (changed, target) = self.native.x11_pending_resize.stage(configured, next);
+            if changed {
+                self.damage.reset();
+                super::Presented::invalidate(&mut self.presented);
+                self.timer_frame.no_longer_quiet();
+                self.loop_frame.touched();
+                self.arm_frame_cap_urgent();
+            }
+            return (changed, target);
+        }
+        #[cfg(not(x11))]
+        let _defer_x11 = defer_x11;
+        let changed = self.resize_surface(gpu, size, meter);
+        (changed, (self.config.width, self.config.height))
+    }
+
+    /// Whether an X11 resize has been staged and not yet applied to `self.config`.
+    #[cfg(x11)]
+    #[inline]
+    pub(in crate::window) fn has_pending_surface_resize(&self) -> bool {
+        self.native.x11_pending_resize.is_pending()
+    }
+
+    /// Consumes any staged X11 resize extent once `WindowFrame::acquire` inspects live geometry.
+    #[cfg(x11)]
+    #[inline]
+    pub(in crate::window) fn take_pending_surface_resize(&mut self) -> Option<(u32, u32)> {
+        self.native.x11_pending_resize.take()
+    }
+
+    /// Clears any staged X11 resize after a surface replacement or zero-size minimize.
+    #[cfg(x11)]
+    #[inline]
+    pub(in crate::window) fn clear_pending_surface_resize(&mut self) {
+        self.native.x11_pending_resize.clear();
+    }
 }
 
 #[cfg(test)]

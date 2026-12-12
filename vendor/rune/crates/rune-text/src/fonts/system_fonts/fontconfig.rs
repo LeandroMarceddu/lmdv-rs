@@ -9,12 +9,16 @@
 //! preloads the common fallback families (symbols, emoji, CJK, monospace) on the same background
 //! worker so warmed apps hit memory with zero UI-thread fontconfig or file I/O.
 
-use std::collections::{HashMap, VecDeque};
+use std::borrow::Borrow;
+use std::collections::VecDeque;
 use std::hash::Hash;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use parley::fontique::{Collection, CollectionOptions, FallbackKey, FamilyId, GenericFamily, Language, Script, SourceKind};
+use rustc_hash::FxHashMap;
+
+use crate::fonts::aliases::{to_lowercase_owned, with_lowercase};
 
 use super::blobs;
 use super::coverage::{canonical_script_cache_key, script_tags};
@@ -29,7 +33,7 @@ const MAX_SCRIPT_CACHE_ENTRIES: usize = 128;
 const MAX_PATH_CACHE_BYTES: usize = 256 * 1024;
 
 struct PathCache<K> {
-    map: HashMap<K, Vec<PathBuf>>,
+    map: FxHashMap<K, Vec<PathBuf>>,
     order: VecDeque<K>,
     bytes: usize,
     max_entries: usize,
@@ -39,7 +43,7 @@ struct PathCache<K> {
 impl<K: Eq + Hash + Clone> PathCache<K> {
     fn new(max_entries: usize, max_bytes: usize) -> Self {
         Self {
-            map: HashMap::new(),
+            map: FxHashMap::default(),
             order: VecDeque::new(),
             bytes: 0,
             max_entries,
@@ -51,7 +55,10 @@ impl<K: Eq + Hash + Clone> PathCache<K> {
         paths.iter().map(|p| p.as_os_str().len()).sum()
     }
 
-    fn get(&self, key: &K) -> Option<Vec<PathBuf>> {
+    fn get<Q: ?Sized + Eq + Hash>(&self, key: &Q) -> Option<Vec<PathBuf>>
+    where
+        K: Borrow<Q>,
+    {
         self.map.get(key).cloned()
     }
 
@@ -90,12 +97,39 @@ fn script_cache() -> &'static Mutex<PathCache<([u8; 4], Option<Language>)>> {
 static EMOJI_CACHE: OnceLock<Option<(String, Vec<PathBuf>)>> = OnceLock::new();
 static MONO_CACHE: OnceLock<Option<(String, Vec<PathBuf>)>> = OnceLock::new();
 
+static SYSTEM_GAUGE: Mutex<procwatch::Lease> =
+    Mutex::new(procwatch::Lease::empty(&crate::fonts::FONTS_GAUGE));
+
+fn set_system_gauge(bytes: usize) {
+    if procwatch::gauges_enabled() {
+        SYSTEM_GAUGE.lock().unwrap_or_else(|e| e.into_inner()).set(bytes);
+    }
+}
+
 fn build_system() -> Collection {
-    Collection::new(CollectionOptions { shared: false, system_fonts: true })
+    let mut col = Collection::new(CollectionOptions { shared: false, system_fonts: true });
+    if procwatch::gauges_enabled() {
+        // Estimate the system fontconfig collection's family-name and metadata heap footprint
+        // without forcing lazy per-family fontconfig resolution for unqueried families.
+        let families = col.family_ids().count();
+        set_system_gauge(families * 512);
+    }
+    col
 }
 
 fn with_system<R>(f: impl FnOnce(&mut Collection) -> R) -> R {
     SYSTEM.with(build_system, f)
+}
+
+/// Drops the process-wide fontconfig system `Collection` on idle rest once prewarming is no longer
+/// running; resolved family, script, emoji, and monospace paths stay in their small caches and
+/// `SYSTEM` rebuilds lazily only on a rare uncached fallback query.
+fn clear_system_gauge() {
+    set_system_gauge(0);
+}
+
+pub(super) fn rest() {
+    SYSTEM.evict(clear_system_gauge);
 }
 
 /// Starts building fontconfig's process-wide system collection and preloading common fallback
@@ -106,6 +140,7 @@ pub(super) fn prewarm() {
         super::system_fonts_enabled,
         build_system,
         preload_common_fallbacks,
+        clear_system_gauge,
     );
 }
 
@@ -194,7 +229,7 @@ pub(super) fn try_cached_family_files(names: &[&str]) -> Option<Vec<PathBuf>> {
     let cache = family_cache().lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Vec::new();
     for name in names {
-        let paths = cache.get(&name.to_lowercase())?;
+        let paths = with_lowercase(name, |key| cache.get(key))?;
         push_unique(&mut out, paths);
     }
     Some(out)
@@ -210,11 +245,12 @@ pub(super) fn family_files(names: &[&str]) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for name in names {
-        let key = name.to_lowercase();
-        let cached = family_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key);
+        let cached = with_lowercase(name, |key| {
+            family_cache()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(key)
+        });
         let paths = match cached {
             Some(paths) => paths,
             None => {
@@ -228,13 +264,19 @@ pub(super) fn family_files(names: &[&str]) -> Vec<PathBuf> {
                 family_cache()
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(key, resolved.clone());
+                    .insert(to_lowercase_owned(name), resolved.clone());
                 resolved
             }
         };
         push_unique(&mut out, paths);
     }
     out
+}
+
+/// The default (regular, or first available) face of the installed family `name` from the shared
+/// process-wide fontconfig collection (`SYSTEM`), releasing the lock before any file is mapped.
+pub(super) fn default_face(name: &str) -> Option<super::installed::FamilyFace> {
+    with_system(|system| super::installed::default_face_in_collection(system, name))
 }
 
 /// Every installed font family from fontconfig's system collection, without walking font folders.
@@ -251,7 +293,8 @@ pub(super) fn installed_families_from_collection(system: &mut Collection) -> Vec
         if name.is_empty() || name.starts_with('.') {
             continue;
         }
-        let mut weights = Vec::new();
+        // Every face pushes at least its own weight; a `wght` axis may add a few more.
+        let mut weights = Vec::with_capacity(family.fonts().len());
         for font in family.fonts() {
             weights.push(super::installed::clamp_weight(font.weight().value()));
             if let Some(axis) = font.axes().iter().find(|a| a.tag.to_be_bytes() == *b"wght") {

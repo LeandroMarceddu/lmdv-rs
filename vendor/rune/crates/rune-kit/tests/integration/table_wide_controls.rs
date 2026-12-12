@@ -306,14 +306,8 @@ fn selectable_cells_drag_copies_substring_and_html_while_click_selects_row() {
     frames(&mut rt, 4);
 
     // Find row 0's c1 cell ("val-0-c1") and c2 cell ("val-0-c2").
-    let c1_text = find_all(&rt, |e| e.text.as_deref() == Some("val-0-c1"))
-        .into_iter()
-        .next()
-        .expect("val-0-c1 text");
-    let c2_text = find_all(&rt, |e| e.text.as_deref() == Some("val-0-c2"))
-        .into_iter()
-        .next()
-        .expect("val-0-c2 text");
+    let c1_text = find_all(&rt, |e| e.text.as_deref() == Some("val-0-c1")).into_iter().next().expect("val-0-c1 text");
+    let c2_text = find_all(&rt, |e| e.text.as_deref() == Some("val-0-c2")).into_iter().next().expect("val-0-c2 text");
     let [x, y, w, h] = c1_text.rect;
     let cy = y + h / 2.0;
 
@@ -338,8 +332,11 @@ fn selectable_cells_drag_copies_substring_and_html_while_click_selects_row() {
     rt.key(KeyEvent { key: Key::Command('c'), mods: Mods { cmd: true, ..Mods::default() } });
     rt.frame(1.0 / 60.0);
     let copied = clipboard.text().expect("Cmd/Ctrl+C copies dragged cell text");
-    assert!(!copied.is_empty() && "val-0-c1".starts_with(copied.as_str()) && copied.len() < "val-0-c1".len(),
-        "expected substring of val-0-c1, got {:?}", copied.as_str());
+    assert!(
+        !copied.is_empty() && "val-0-c1".starts_with(copied.as_str()) && copied.len() < "val-0-c1".len(),
+        "expected substring of val-0-c1, got {:?}",
+        copied.as_str()
+    );
 
     // 3. Drag across c1 into c2: copies tab-separated plain text and HTML table cells.
     rt.pointer_move(x + 1.0, cy);

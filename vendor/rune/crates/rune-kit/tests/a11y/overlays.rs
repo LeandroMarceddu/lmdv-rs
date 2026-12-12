@@ -25,7 +25,13 @@ fn dialog(s: &App, _: &mut Cx<App>) -> El {
         .open(s.open)
         .on_close(close)
         .fit()
-        .child(Button::new("Delete").variant(ButtonVariant::Danger).on_press(|s: &mut App| s.presses += 1).build(&k).key("confirm-delete"))
+        .child(
+            Button::new("Delete")
+                .variant(ButtonVariant::Danger)
+                .on_press(|s: &mut App| s.presses += 1)
+                .build(&k)
+                .key("confirm-delete"),
+        )
         .build(&k, &mut layer);
     root(col().child(behind), layer)
 }
@@ -36,7 +42,10 @@ fn a_dialog_is_modal_named_and_described() {
     assert!(act(&mut rt, "delete", Action::Click));
     let tree = rt.accessibility_json();
     let panel = node(&tree, "confirm-dialog");
-    assert_eq!((said(panel), panel["description"].as_str()), (("dialog", "Delete file?"), Some("This can't be undone.")));
+    assert_eq!(
+        (said(panel), panel["description"].as_str()),
+        (("dialog", "Delete file?"), Some("This can't be undone."))
+    );
     assert!(has(panel, "modal"));
     assert!(find(&tree, "delete").is_none(), "the page behind a modal leaves the tree");
     assert_eq!(said(node(&tree, "close")), ("button", "Close"));
@@ -53,7 +62,12 @@ fn a_dialog_is_modal_named_and_described() {
 #[test]
 fn dialog_close_label_and_close_disabled_reach_accessibility_tree_and_web_mirror() {
     #[derive(Default)]
-    struct Local { open: bool, saving: bool, label: Option<String>, closes: usize }
+    struct Local {
+        open: bool,
+        saving: bool,
+        label: Option<String>,
+        closes: usize,
+    }
 
     fn view(s: &Local, _: &mut Cx<Local>) -> El {
         let k = kit();
@@ -62,9 +76,14 @@ fn dialog_close_label_and_close_disabled_reach_accessibility_tree_and_web_mirror
             .description("Enregistrement en cours.")
             .open(s.open)
             .close_disabled(s.saving)
-            .on_close(|s: &mut Local| { s.closes += 1; s.open = false; })
+            .on_close(|s: &mut Local| {
+                s.closes += 1;
+                s.open = false;
+            })
             .fit()
-            .child(Button::new("Basculer").on_press(|s: &mut Local| s.saving = !s.saving).build(&k).key("toggle-saving"));
+            .child(
+                Button::new("Basculer").on_press(|s: &mut Local| s.saving = !s.saving).build(&k).key("toggle-saving"),
+            );
         if let Some(label) = &s.label {
             dlg = dlg.close_label(label.clone());
         }
@@ -88,7 +107,10 @@ fn dialog_close_label_and_close_disabled_reach_accessibility_tree_and_web_mirror
     assert!(!has(node(&tree, "close"), "disabled"));
     assert!(can(node(&tree, "close"), "click"));
     let mirror: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-    assert!(mirror.iter().any(|v| v["k"] == "button" && v["t"] == "Fermer"), "custom close_label reaches web mirror: {mirror:?}");
+    assert!(
+        mirror.iter().any(|v| v["k"] == "button" && v["t"] == "Fermer"),
+        "custom close_label reaches web mirror: {mirror:?}"
+    );
     assert!(rt.accessibility_action("close", Action::Click, None));
     rt.frame(0.0);
     assert!(!rt.state.open && rt.state.closes == 1);
@@ -148,7 +170,10 @@ fn a_dialog_without_on_close_is_modal_and_omits_close_button() {
     assert!(act(&mut rt, "delete", Action::Click));
     let tree = rt.accessibility_json();
     let panel = node(&tree, "confirm-dialog");
-    assert_eq!((said(panel), panel["description"].as_str()), (("dialog", "Delete file?"), Some("This can't be undone.")));
+    assert_eq!(
+        (said(panel), panel["description"].as_str()),
+        (("dialog", "Delete file?"), Some("This can't be undone."))
+    );
     assert!(has(panel, "modal"));
     assert!(find(&tree, "delete").is_none(), "the page behind a modal leaves the tree");
     assert!(find(&tree, "close").is_none(), "no close button without on_close");
@@ -165,7 +190,10 @@ fn menu(s: &App, _: &mut Cx<App>) -> El {
     let mut layer = Vec::new();
     let trigger = Menu::new("file")
         .trigger(Button::new("File").on_press(toggle).build(&k).key("file-button"))
-        .item(MenuItem::new("New").shortcut("Ctrl+N").on_select(|s: &mut App| { s.presses += 1; s.open = false; }))
+        .item(MenuItem::new("New").shortcut("Ctrl+N").on_select(|s: &mut App| {
+            s.presses += 1;
+            s.open = false;
+        }))
         .item(MenuItem::new("Word wrap").checked(s.on).on_select(|s: &mut App| s.on = !s.on))
         .item(MenuItem::new("Revert").disabled(true))
         .separator()
@@ -187,7 +215,10 @@ fn menus_read_items_checks_shortcuts_and_submenus() {
     assert!(act(&mut rt, "file-button", Action::Expand));
     let tree = rt.accessibility_json();
     let open_button = node(&tree, "file-button");
-    assert!(has(open_button, "expanded") && !has(open_button, "disabled"), "trigger reads expanded while menu is open: {open_button}");
+    assert!(
+        has(open_button, "expanded") && !has(open_button, "disabled"),
+        "trigger reads expanded while menu is open: {open_button}"
+    );
     assert_eq!(open_button["hasPopup"], "menu");
     assert_eq!(open_button["controls"], serde_json::json!(["file-menu"]));
     assert!(actions(open_button).is_empty(), "kept menu trigger is inert to actions: {open_button}");
@@ -227,7 +258,11 @@ fn popover(s: &App, _: &mut Cx<App>) -> El {
         .open(s.open)
         .on_close(close)
         .build(&k, &mut layer);
-    let tip = Tooltip::new("tip").trigger(Button::new("Save").build(&k).key("save")).label("Saves to disk").open(true).build(&k, &mut layer);
+    let tip = Tooltip::new("tip")
+        .trigger(Button::new("Save").build(&k).key("save"))
+        .label("Saves to disk")
+        .open(true)
+        .build(&k, &mut layer);
     root(col().gap(8.0).child(share).child(tip), layer)
 }
 
@@ -244,7 +279,10 @@ fn popovers_and_tooltips_name_describe_and_open() {
     let tree = rt.accessibility_json();
     assert!(has(node(&tree, "share-button"), "expanded"));
     let panel = node(&tree, "share-content");
-    assert_eq!((said(panel), panel["description"].as_str()), (("dialog", "Share"), Some("Anyone with the link can view")));
+    assert_eq!(
+        (said(panel), panel["description"].as_str()),
+        (("dialog", "Share"), Some("Anyone with the link can view"))
+    );
     assert_eq!(said(node(panel, "link")), ("label", "example.com/f/1"));
     golden("popover", &tree);
     assert!(act(&mut rt, "close", Action::Click));
@@ -263,7 +301,10 @@ fn select(s: &App, _: &mut Cx<App>) -> El {
         .open(s.open)
         .on_toggle(toggle)
         .on_close(close)
-        .on_choose(|s: &mut App, v: &str, _| { s.chosen = Some(v.to_owned()); s.open = false; })
+        .on_choose(|s: &mut App, v: &str, _| {
+            s.chosen = Some(v.to_owned());
+            s.open = false;
+        })
         .build(&k, &mut layer);
     let off = Select::new("size", &FRUIT).placeholder("Size").disabled(true).build(&k, &mut layer);
     root(col().gap(8.0).child(fruit).child(off), layer)
@@ -284,7 +325,10 @@ fn a_select_reads_its_name_choice_and_options() {
     assert!(act(&mut rt, "fruit-trigger", Action::Expand));
     let tree = rt.accessibility_json();
     let open_trigger = node(&tree, "fruit-trigger");
-    assert!(has(open_trigger, "expanded") && !has(open_trigger, "disabled"), "select trigger reads expanded while listbox is open: {open_trigger}");
+    assert!(
+        has(open_trigger, "expanded") && !has(open_trigger, "disabled"),
+        "select trigger reads expanded while listbox is open: {open_trigger}"
+    );
     assert_eq!(open_trigger["hasPopup"], "listbox");
     assert_eq!(open_trigger["controls"], serde_json::json!(["fruit-content"]));
     assert!(actions(open_trigger).is_empty(), "kept select trigger is inert to actions: {open_trigger}");
@@ -316,8 +360,10 @@ fn a_select_exposes_its_selected_value_in_the_web_mirror() {
     let mut rt = mount(App { chosen: Some("Balanced".into()), ..App::default() }, view);
     let items: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
     let combo = items.iter().find(|v| v["t"] == "Message content preset").expect("select mirrored");
-    assert_eq!((combo.get("o"), combo.get("x"), combo.get("v")),
-        (Some(&serde_json::json!("combobox")), Some(&serde_json::json!(false)), Some(&serde_json::json!("Balanced"))));
+    assert_eq!(
+        (combo.get("o"), combo.get("x"), combo.get("v")),
+        (Some(&serde_json::json!("combobox")), Some(&serde_json::json!(false)), Some(&serde_json::json!("Balanced")))
+    );
 
     rt.update(|s, _| s.chosen = Some("Everything".into()));
     rt.frame(0.0);
@@ -365,7 +411,11 @@ fn a_combobox_reads_its_choice_search_and_results() {
     press_key(&mut rt, Key::Down);
     let tree = rt.accessibility_json();
     assert!(has(node(&tree, "model-option-smart"), "selected"), "arrows move the active result");
-    assert_eq!(node(node(&tree, "search"), "input")["activeDescendant"], "model-option-smart", "focus stays in the search field");
+    assert_eq!(
+        node(node(&tree, "search"), "input")["activeDescendant"],
+        "model-option-smart",
+        "focus stays in the search field"
+    );
     press_key(&mut rt, Key::Enter);
     assert_eq!((rt.state.chosen.as_deref(), rt.state.combo.is_open()), (Some("smart"), false));
 }
@@ -382,14 +432,17 @@ fn combobox_search_label_overrides_default_and_handles_edges() {
     fn view(s: &Local, _: &mut Cx<Local>) -> El {
         let k = kit();
         let mut layer = Vec::new();
-        let options = [
-            ComboboxOption::new("fast", "Rapide"),
-            ComboboxOption::new("smart", "Précis"),
-        ];
+        let options = [ComboboxOption::new("fast", "Rapide"), ComboboxOption::new("smart", "Précis")];
         let mut picker = Combobox::new("models", &s.combo, &options, |s: &mut Local| &mut s.combo);
-        if let Some(label) = &s.outer_label { picker = picker.label(label.clone()); }
-        if let Some(ph) = &s.search_placeholder { picker = picker.search_placeholder(ph.clone()); }
-        if let Some(sl) = &s.search_label { picker = picker.search_label(sl.clone()); }
+        if let Some(label) = &s.outer_label {
+            picker = picker.label(label.clone());
+        }
+        if let Some(ph) = &s.search_placeholder {
+            picker = picker.search_placeholder(ph.clone());
+        }
+        if let Some(sl) = &s.search_label {
+            picker = picker.search_label(sl.clone());
+        }
         let trigger = picker.build(&k, &mut layer);
         root(col().child(trigger), layer)
     }
@@ -499,12 +552,8 @@ fn toast_alert_role_live_override_and_custom_children_reach_a11y_and_web_mirror(
         root(col(), [ToastRegion::new().toast(toast.build(&k)).build(&k)])
     }
     let mount_local = |role: Option<&'static str>, live: Option<rune::LiveRegion>| {
-        let mut rt = rune::Runtime::new(
-            Local { role, live, copies: 0 },
-            view,
-            (720.0, 480.0),
-            rune::Env::new(false, 1.0),
-        );
+        let mut rt =
+            rune::Runtime::new(Local { role, live, copies: 0 }, view, (720.0, 480.0), rune::Env::new(false, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
@@ -726,9 +775,7 @@ fn menu_label_and_item_a11y_label_reach_accessibility_tree_and_web_mirror() {
     fn view(s: &Local, _: &mut Cx<Local>) -> El {
         let k = kit();
         let mut layer = Vec::new();
-        let mut path_item = MenuItem::new("…/menu.rs")
-            .key("menu-rs")
-            .on_select(|_: &mut Local| {});
+        let mut path_item = MenuItem::new("…/menu.rs").key("menu-rs").on_select(|_: &mut Local| {});
         if let Some(l) = &s.item_a11y {
             path_item = path_item.a11y_label(l.clone());
         }
@@ -757,11 +804,7 @@ fn menu_label_and_item_a11y_label_reach_accessibility_tree_and_web_mirror() {
 
     let mount_local = |menu_label: Option<&str>, item_a11y: Option<&str>, sub_open: bool| {
         let mut rt = rune::Runtime::new(
-            Local {
-                menu_label: menu_label.map(str::to_owned),
-                item_a11y: item_a11y.map(str::to_owned),
-                sub_open,
-            },
+            Local { menu_label: menu_label.map(str::to_owned), item_a11y: item_a11y.map(str::to_owned), sub_open },
             view,
             (720.0, 480.0),
             rune::Env::new(false, 1.0),
@@ -823,12 +866,8 @@ fn menu_label_and_item_a11y_label_reach_accessibility_tree_and_web_mirror() {
 fn popup_item_label_with_and_build_list_reach_accessibility_tree_and_web_mirror() {
     fn view(_: &App, _: &mut Cx<App>) -> El {
         let k = kit();
-        let rich = rune::row()
-            .child(text("/rev").font(k.ty.ui_medium))
-            .child(text("iew").font(k.ty.ui_compact));
-        let rtl = rune::row()
-            .child(text("بحث").font(k.ty.ui_medium))
-            .child(text(" الملفات").font(k.ty.ui_compact));
+        let rich = rune::row().child(text("/rev").font(k.ty.ui_medium)).child(text("iew").font(k.ty.ui_compact));
+        let rtl = rune::row().child(text("بحث").font(k.ty.ui_medium)).child(text(" الملفات").font(k.ty.ui_compact));
         let list = PopupList::<App>::new("completions", "")
             .label("Command completions")
             .items([

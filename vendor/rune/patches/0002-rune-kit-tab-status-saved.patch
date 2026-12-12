@@ -1,6 +1,6 @@
---- a/crates/rune-kit/src/shell/tab_strip.rs
-+++ b/crates/rune-kit/src/shell/tab_strip.rs
-@@ -58,9 +58,10 @@
+--- a/crates/rune-kit-core/src/shell/tab_strip.rs
++++ b/crates/rune-kit-core/src/shell/tab_strip.rs
+@@ -61,9 +61,10 @@
  pub enum TabOverflow {
      /// Horizontal tabs share the strip equally, from `max_width` down to `min_width`, then the
      /// strip scrolls sideways with a `fade_width` linear fade at each edge while anything is
@@ -14,7 +14,7 @@
      ShrinkThenScroll { min_width: f32, max_width: f32, pinned_width: f32, fade_width: f32 },
      /// Vertically, full-width rows that scroll with top and bottom edges feathering up to
      /// `fade_width` (Desktop's `--vertical-tabs-fade-*`). Horizontally, unpinned tabs size to
-@@ -109,6 +110,9 @@
+@@ -128,6 +129,9 @@
  pub enum TabItemStatus {
      /// Working: the busy indicator ([`TabStrip::busy_indicator`]), shown on the active tab too.
      Busy,
@@ -24,7 +24,7 @@
      /// Waiting on the user: a warning dot.
      Attention,
      /// Something new: an accent dot.
-@@ -175,6 +179,8 @@
+@@ -194,6 +198,8 @@
  pub struct TabWords {
      pub close: &'static str,
      pub busy: &'static str,
@@ -33,7 +33,7 @@
      pub attention: &'static str,
      pub unread: &'static str,
      pub failed: &'static str,
-@@ -182,7 +188,7 @@
+@@ -201,7 +207,7 @@
  
  impl Default for TabWords {
      fn default() -> Self {
@@ -42,7 +42,7 @@
      }
  }
  
-@@ -588,7 +594,7 @@
+@@ -601,7 +607,7 @@
  ///
  /// A press selects a tab as the button goes down, so a drag carries the selected tab and the
  /// release draws nothing ([`Self::select_on_drag_start`]); a press on the selected tab and a
@@ -51,20 +51,17 @@
  /// the strip reorders, Escape puts the tab back, and with [`Self::tear_out`] dragging it off
  /// the strip tears it out. A middle click closes a tab.
  ///
-@@ -656,6 +662,16 @@
-     /// width (the strip's root grows into the space it's given). It sets the tabs' shared
-     /// width and density; without it they take their widest.
-     pub fn viewport_width(mut self, width: Option<f32>) -> Self { self.core.viewport = width; self }
-+    /// Sizes horizontal tabs from their titles instead of equal shares (default `false`): each
-+    /// unpinned tab starts at its measured width plus the pill's furniture, clamped to
-+    /// [`TabOverflow::ShrinkThenScroll`]'s bounds, then loses width in proportion to how much it
-+    /// has above the minimum until they all fit, scrolling past that minimum. Pinned tabs keep
-+    /// `pinned_width`; without [`Self::viewport_width`] each tab takes its measured width.
-+    /// Lazy strips (`Self::lazy_tabs`) have no titles to measure and keep equal shares.
-+    pub fn intrinsic_width(mut self, on: bool) -> Self {
-+        self.core.intrinsic_width = on;
-+        self
-+    }
-     /// The overflow policy (default [`TabOverflow::HORIZONTAL_DEFAULT`] or
-     /// [`TabOverflow::VERTICAL_DEFAULT`]).
-     pub fn overflow(mut self, policy: TabOverflow) -> Self { self.core.overflow = Some(policy); self }
+@@ -670,6 +676,13 @@
+         /// width (the strip's root grows into the space it's given). It sets the tabs' shared
+         /// width and density; without it they take their widest.
+         [set] viewport_width(width: Option<f32>) => core.viewport;
++        /// Sizes horizontal tabs from their titles instead of equal shares (default `false`): each
++        /// unpinned tab starts at its measured width plus the pill's furniture, clamped to
++        /// [`TabOverflow::ShrinkThenScroll`]'s bounds, then loses width in proportion to how much it
++        /// has above the minimum until they all fit, scrolling past that minimum. Pinned tabs keep
++        /// `pinned_width`; without [`Self::viewport_width`] each tab takes its measured width.
++        /// Lazy strips (`Self::lazy_tabs`) have no titles to measure and keep equal shares.
++        [set] intrinsic_width(on: bool) => core.intrinsic_width;
+         /// The overflow policy (default [`TabOverflow::HORIZONTAL_DEFAULT`] or
+         /// [`TabOverflow::VERTICAL_DEFAULT`]).
+         [some] overflow(policy: TabOverflow) => core.overflow;

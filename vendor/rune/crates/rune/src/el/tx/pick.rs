@@ -11,8 +11,9 @@ impl Tx {
     /// Pick from the last presented frame, with the geometry and visibility rules of
     /// [`Runtime::element_at`](crate::Runtime::element_at). Runs `f` after this handler,
     /// before its view commit. Pass `PointerEvent::window_x` and `window_y`, not local points.
-    /// No picking data is copied or maintained when this is unused. Queries made by `f`
-    /// itself wait until the next frame.
+    /// No picking data is copied or maintained when this is unused. Call [`Tx::live_only`]
+    /// inside `f` when nothing the view reads changed so the read does not trigger a view commit.
+    /// Queries made by `f` itself wait until the next frame.
     pub fn element_at<S: 'static>(&mut self, x: f32, y: f32, f: impl FnOnce(&mut S, Option<crate::Picked>, &mut Tx) + 'static) {
         self.pick_read(None, x, y, crate::Pick::default(), f);
     }
@@ -90,13 +91,13 @@ impl Tx {
     /// not appear in the result. A missing scope yields an empty `Vec`.
     ///
     /// ```
-    /// # use rune::{Cx, El, Env, Runtime, col, el};
+    /// # use rune::{Cx, El, Env, Runtime, Tx, col, el};
     /// # #[derive(Default)] struct S { keys: Vec<String> }
     /// # fn view(_: &S, _: &mut Cx<S>) -> El {
     /// col().key("board").size(200.0, 100.0)
     ///     .child(el().key("slot").size(100.0, 50.0))
     ///     .child(el().key("card").pin(Some(0.0), Some(0.0), None, None).size(100.0, 50.0)
-    ///         .on_press_tx(|_: &mut S, tx| {
+    ///         .on_press(|_: &mut S, tx: &mut Tx| {
     ///             tx.elements_at_in("board", 25.0, 25.0, |s: &mut S, stack, _| {
     ///                 s.keys = stack.into_iter().filter_map(|p| p.key().map(str::to_owned)).collect();
     ///             });
@@ -395,3 +396,7 @@ impl Tx {
 #[cfg(test)]
 #[path = "pick_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "pick_live_only_tests.rs"]
+mod live_only_tests;

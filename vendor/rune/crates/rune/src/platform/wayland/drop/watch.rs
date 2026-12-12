@@ -71,7 +71,12 @@ impl WakePool {
     }
 
     pub(in crate::platform::wayland) fn remove(&self, token: WindowToken) {
-        self.wakers.lock().unwrap_or_else(|e| e.into_inner()).retain(|(t, _)| *t != token);
+        // Pull matches out in one compacting pass, and drop the wakers after the lock is released.
+        let removed: Vec<_> = {
+            let mut wakers = self.wakers.lock().unwrap_or_else(|e| e.into_inner());
+            wakers.extract_if(.., |(t, _)| *t == token).collect()
+        };
+        drop(removed);
     }
 
     pub(in crate::platform::wayland) fn wake(&self) {

@@ -155,7 +155,7 @@ fn linux_discrete_wheel_notches_glide_and_respect_reduced_motion() {
     assert!(notch, "whole Linux LineDelta must be classified as a notch");
     wheel_core(rt.core_mut(), WheelInput {
         dx: 0.0, dy: -120.0, ticks: Some(-1.0), unrouted_dy: None, page: false, mods: Mods::default(),
-        phase: GesturePhase::Moved, precise: false, notch, pinch: true,
+        phase: GesturePhase::Moved, cancelled: false, precise: false, notch, pinch: true,
     });
     assert!(rt.frame(DT), "first frame after notch starts glide");
     assert_eq!(scroll_offset(&rt, "list").0, 0.0, "Chromium curve begins from rest on frame 0");
@@ -184,7 +184,7 @@ fn linux_discrete_wheel_notches_glide_and_respect_reduced_motion() {
     rt.set_system_reduced_motion(true);
     wheel_core(rt.core_mut(), WheelInput {
         dx: 0.0, dy: -120.0, ticks: Some(-1.0), unrouted_dy: None, page: false, mods: Mods::default(),
-        phase: GesturePhase::Moved, precise: false, notch: true, pinch: true,
+        phase: GesturePhase::Moved, cancelled: false, precise: false, notch: true, pinch: true,
     });
     assert!(!rt.frame(DT), "reduced motion must not animate wheel glide");
     assert!((scroll_offset(&rt, "list").0 - 360.0).abs() < 1e-3);
@@ -377,7 +377,7 @@ fn coasting_interrupts_immediately_on_next_trackpad_pointer_wheel_or_touch() {
     let at_click = scroll_offset(&rt, "list").0;
     rt.pointer_down(150.0, 150.0);
     rt.pointer_up(150.0, 150.0);
-    assert!(!rt.frame(DT), "pointer press must stop coasting immediately");
+    assert!(settle(&mut rt, 10) <= 8, "pointer press halts coast and eases sub-pixel settle");
     assert!((scroll_offset(&rt, "list").0 - at_click).abs() < 1e-6);
 
     // 2. Next trackpad Began catches coast without jumping, and Ended releases cleanly.
@@ -388,7 +388,7 @@ fn coasting_interrupts_immediately_on_next_trackpad_pointer_wheel_or_touch() {
     assert!(!rt.frame(DT), "Began must catch and hold coasting");
     assert!((scroll_offset(&rt, "list").0 - at_catch).abs() < 1e-6);
     rt.wheel_event(WheelEvent::new(0.0, 0.0).at(150.0, 150.0).phase(GesturePhase::Ended).precise(true));
-    assert!(!rt.frame(DT));
+    assert!(settle(&mut rt, 10) <= 8);
 
     // 3. Mouse wheel notch mid-coast cancels coast and hands off cleanly to WheelCurve.
     let mut rt = trackpad_rt();
@@ -396,7 +396,7 @@ fn coasting_interrupts_immediately_on_next_trackpad_pointer_wheel_or_touch() {
     let before_notch = scroll_offset(&rt, "list").0;
     wheel_core(rt.core_mut(), WheelInput {
         dx: 0.0, dy: -120.0, ticks: Some(-1.0), unrouted_dy: None, page: false, mods: Mods::default(),
-        phase: GesturePhase::Moved, precise: false, notch: true, pinch: true,
+        phase: GesturePhase::Moved, cancelled: false, precise: false, notch: true, pinch: true,
     });
     settle(&mut rt, 40);
     assert!((scroll_offset(&rt, "list").0 - (before_notch + 120.0)).abs() < 1.0,

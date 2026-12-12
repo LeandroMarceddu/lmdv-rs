@@ -52,11 +52,8 @@ fn external_filter_preserves_caller_order_and_navigates_and_keeps_current_label(
         } else {
             catalog.to_vec()
         };
-        let current_label = s
-            .chosen
-            .as_deref()
-            .and_then(|id| catalog.iter().find(|o| o.id == id))
-            .map(|o| o.label.as_str());
+        let current_label =
+            s.chosen.as_deref().and_then(|id| catalog.iter().find(|o| o.id == id)).map(|o| o.label.as_str());
         let mut layer = Vec::new();
         let trigger = Combobox::new("crs", &s.combo, &shown, |s: &mut App| &mut s.combo)
             .label("CRS")
@@ -225,9 +222,8 @@ fn custom_row_renderers_are_lazy_virtualized_and_preserve_a11y_label() {
     }
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        let options: Vec<_> = (0..300)
-            .map(|i| ComboboxOption::new(format!("lt-{i}"), format!("Dashed {i:03}")).detail("ISO"))
-            .collect();
+        let options: Vec<_> =
+            (0..300).map(|i| ComboboxOption::new(format!("lt-{i}"), format!("Dashed {i:03}")).detail("ISO")).collect();
         let rendered = s.rendered.clone();
         let mut layer = Vec::new();
         let trigger = Combobox::new("lt", &s.combo, &options, |s: &mut App| &mut s.combo)
@@ -235,9 +231,7 @@ fn custom_row_renderers_are_lazy_virtualized_and_preserve_a11y_label() {
             .current(s.chosen.as_deref())
             .show_check(s.show_check)
             .option_leading(|opt| Some(el().key(format!("lead-{}", opt.id)).size(16.0, 4.0)))
-            .option_trailing(|opt, selected| {
-                selected.then(|| text("ACTIVE").key(format!("tag-{}", opt.id)))
-            })
+            .option_trailing(|opt, selected| selected.then(|| text("ACTIVE").key(format!("tag-{}", opt.id))))
             .render_option(move |opt, _selected| {
                 rendered.set(rendered.get() + 1);
                 row()
@@ -294,16 +288,10 @@ fn footer_slot_stays_pinned_below_scrolling_results_and_empty_state() {
     }
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
-        let options: Vec<_> = (0..100)
-            .map(|i| ComboboxOption::new(format!("id-{i}"), format!("Entry {i:03}")))
-            .collect();
+        let options: Vec<_> =
+            (0..100).map(|i| ComboboxOption::new(format!("id-{i}"), format!("Entry {i:03}"))).collect();
         let mut layer = Vec::new();
-        let footer = row()
-            .key("status-banner")
-            .h(26.0)
-            .px(8.0)
-            .center_y()
-            .child(text("Partial catalog loaded"));
+        let footer = row().key("status-banner").h(26.0).px(8.0).center_y().child(text("Partial catalog loaded"));
         let trigger = Combobox::new("cat", &s.combo, &options, |s: &mut App| &mut s.combo)
             .max_height(2000.0)
             .footer(footer)
@@ -352,11 +340,8 @@ fn decoupled_trigger_inside_memo_pairs_with_root_overlay() {
             ComboboxOption::new("nad83", "NAD 83"),
             ComboboxOption::new("etrs89", "ETRS 89"),
         ];
-        let current_label = s
-            .chosen
-            .as_deref()
-            .and_then(|id| options.iter().find(|o| o.id == id))
-            .map(|o| o.label.as_str());
+        let current_label =
+            s.chosen.as_deref().and_then(|id| options.iter().find(|o| o.id == id)).map(|o| o.label.as_str());
         let memo_key = (s.chosen.clone(), s.combo.is_open(), s.disabled);
         let builds = s.memo_builds.clone();
         let combo_snapshot = s.combo.clone();
@@ -390,7 +375,12 @@ fn decoupled_trigger_inside_memo_pairs_with_root_overlay() {
 
     let memo_builds = Rc::new(Cell::new(0));
     let mut rt = Runtime::new(
-        App { combo: ComboboxState::default(), chosen: Some("wgs84".into()), disabled: false, memo_builds: memo_builds.clone() },
+        App {
+            combo: ComboboxState::default(),
+            chosen: Some("wgs84".into()),
+            disabled: false,
+            memo_builds: memo_builds.clone(),
+        },
         view,
         (420.0, 420.0),
         Env::new(true, 1.0),
@@ -444,14 +434,12 @@ fn decoupled_trigger_inside_memo_pairs_with_root_overlay() {
 
 #[test]
 fn combobox_option_struct_literal_remains_compatible() {
-    let lit = ComboboxOption {
-        id: "id".into(),
-        label: "Label".into(),
-        detail: "Detail".into(),
-        disabled: false,
-    };
+    let lit = ComboboxOption { id: "id".into(), label: "Label".into(), detail: "Detail".into(), disabled: false };
     let fluent = ComboboxOption::new("id", "Label").detail("Detail").disabled(false);
-    assert_eq!((&lit.id, &lit.label, &lit.detail, lit.disabled), (&fluent.id, &fluent.label, &fluent.detail, fluent.disabled));
+    assert_eq!(
+        (&lit.id, &lit.label, &lit.detail, lit.disabled),
+        (&fluent.id, &fluent.label, &fluent.detail, fluent.disabled)
+    );
 }
 
 fn find_a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {

@@ -684,7 +684,7 @@ fn any_variants_live_only_wake_after_and_idle_zero_work() {
 
 #[test]
 fn tx_focused_path_unfocused_and_root_single_key() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
     assert_eq!(Tx::default().focused_path(), None);
     assert_eq!(Tx::default().focused(), None);
@@ -756,7 +756,7 @@ fn tx_focused_path_disambiguates_shared_leaf_keys_and_matches_lifecycle() {
                     )
                     .child(
                         el().role("button").label("Unkeyed").focusable(true).size(160.0, 20.0)
-                            .on_press_tx(|s: &mut S, tx| {
+                            .on_press(|s: &mut S, tx: &mut Tx| {
                                 s.press_seen = Some((tx.focused().map(str::to_owned), tx.focused_path().map(str::to_owned)));
                             }),
                     ),

@@ -80,14 +80,7 @@ fn text_area_line_home_end_navigation_selection_and_accessibility() {
     native.set_caret(2);
     let disabled = TextEdit::new("locked\nline");
     let mut rt = Runtime::new(
-        CodeApp {
-            code,
-            native,
-            disabled,
-            single: TextEdit::default(),
-            line_home_end: true,
-            intercepted: Vec::new(),
-        },
+        CodeApp { code, native, disabled, single: TextEdit::default(), line_home_end: true, intercepted: Vec::new() },
         view,
         (320.0, 360.0),
         Env::new(true, 1.0),
@@ -228,17 +221,42 @@ fn disabled_kit_text_fields_refuse_focus_edits_and_text_cursor() {
             .h_full()
             .padding(8.0)
             .gap(8.0)
-            .child(TextInput::new(&s.enabled).label("Enabled").on_edit(|s: &mut App| &mut s.enabled).build(&k).key("enabled"))
-            .child(TextInput::new(&s.ti).label("TI").disabled(true).on_edit(|s: &mut App| &mut s.ti).build(&k).key("ti"))
+            .child(
+                TextInput::new(&s.enabled)
+                    .label("Enabled")
+                    .on_edit(|s: &mut App| &mut s.enabled)
+                    .build(&k)
+                    .key("enabled"),
+            )
+            .child(
+                TextInput::new(&s.ti).label("TI").disabled(true).on_edit(|s: &mut App| &mut s.ti).build(&k).key("ti"),
+            )
             .child(TextArea::new(&s.ta).label("TA").disabled(true).on_edit(|s: &mut App| &mut s.ta).build(&k).key("ta"))
             .child(TextField::new("TF", &s.tf).disabled(true).on_edit(|s: &mut App| &mut s.tf).build(&k).key("tf"))
             .child(
                 col()
                     .disabled(true)
                     .gap(8.0)
-                    .child(TextInput::new(&s.anc_ti).label("Anc TI").on_edit(|s: &mut App| &mut s.anc_ti).build(&k).key("anc-ti"))
-                    .child(TextArea::new(&s.anc_ta).label("Anc TA").on_edit(|s: &mut App| &mut s.anc_ta).build(&k).key("anc-ta"))
-                    .child(TextField::new("Anc TF", &s.anc_tf).on_edit(|s: &mut App| &mut s.anc_tf).build(&k).key("anc-tf")),
+                    .child(
+                        TextInput::new(&s.anc_ti)
+                            .label("Anc TI")
+                            .on_edit(|s: &mut App| &mut s.anc_ti)
+                            .build(&k)
+                            .key("anc-ti"),
+                    )
+                    .child(
+                        TextArea::new(&s.anc_ta)
+                            .label("Anc TA")
+                            .on_edit(|s: &mut App| &mut s.anc_ta)
+                            .build(&k)
+                            .key("anc-ta"),
+                    )
+                    .child(
+                        TextField::new("Anc TF", &s.anc_tf)
+                            .on_edit(|s: &mut App| &mut s.anc_tf)
+                            .build(&k)
+                            .key("anc-tf"),
+                    ),
             )
     }
 
@@ -259,11 +277,7 @@ fn disabled_kit_text_fields_refuse_focus_edits_and_text_cursor() {
     rt.frame(0.0);
 
     let rect_of = |rt: &Runtime<App>, suffix: &str| {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.path.ends_with(suffix))
-            .unwrap_or_else(|| panic!("missing {suffix}"))
-            .rect
+        rt.elements().into_iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("missing {suffix}")).rect
     };
 
     // Enabled TextInput keeps text cursor.
@@ -439,9 +453,7 @@ fn text_area_on_key_preview_intercepts_before_on_key_and_editor_and_skips_when_d
     assert_eq!(rt.state.events, ["preview", "input_key", "submit"]);
     assert_eq!(rt.state.sent, 1);
 
-    let focused_key = |rt: &Runtime<ComposerApp>| {
-        rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key)
-    };
+    let focused_key = |rt: &Runtime<ComposerApp>| rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
 
     rt.state.events.clear();
     rt.key(KeyEvent::from(Key::Tab));

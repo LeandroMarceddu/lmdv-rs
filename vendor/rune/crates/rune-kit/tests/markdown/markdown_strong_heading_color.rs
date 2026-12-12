@@ -210,7 +210,10 @@ fn strong_color_applies_to_strong_text_and_respects_heading_link_and_code_preced
     let rt_code = render_doc(DOC, styled.inline_code_text(INLINE_CODE), Some(CODE_LINK));
     let b6_code = by_key(&rt_code, "b6");
     assert!(glyph_count_in(&rt_code, b6_code.rect, STRONG) > 0);
-    assert!(glyph_count_in(&rt_code, b6_code.rect, INLINE_CODE) > 0, "inline_code_text overrides strong_color on code span");
+    assert!(
+        glyph_count_in(&rt_code, b6_code.rect, INLINE_CODE) > 0,
+        "inline_code_text overrides strong_color on code span"
+    );
     assert!(glyph_count_in(&rt_code, b6_code.rect, CODE_LINK) > 0, "code_link still wins on code_link span");
 }
 

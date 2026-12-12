@@ -92,14 +92,14 @@ pub(crate) struct LaidRow {
 impl GridRow {
     /// A row whose narrow cells read `text` (a space for each empty or pinned cell), styled by
     /// `spans` (colour, weight, italic, single underline) over `style`.
-    pub fn new(text: impl Into<String>, spans: Vec<Span>, style: TextStyle) -> GridRow {
+    pub fn new(text: impl super::IntoTextStr, spans: Vec<Span>, style: TextStyle) -> GridRow {
         let line = super::rich(text, spans).font(style).truncate_fade_width(0.0);
         GridRow { line: spec_of(line, false), cells: Vec::new(), fills: Vec::new(), over: None, laid: RefCell::new(None), drawn: RefCell::new(None), wraps: false, byte_order: false }
     }
 
     /// A cell drawn on its own at column `col`, `width` columns wide: a wide or fallback glyph
     /// that mustn't move the columns after it. The line holds a space for each of its columns.
-    pub fn cell(mut self, col: u16, width: u16, text: impl Into<String>, style: TextStyle, color: Color) -> GridRow {
+    pub fn cell(mut self, col: u16, width: u16, text: impl super::IntoTextStr, style: TextStyle, color: Color) -> GridRow {
         let bo = self.byte_order;
         self.cells.push(GridCell { col, width: width.max(1), spec: spec_of(super::text(text).font(style).color(color), bo) });
         self
@@ -197,6 +197,53 @@ pub(crate) struct Grid {
 impl std::fmt::Debug for Grid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Grid").field("cell", &self.cell).field("rows", &self.rows.len()).finish()
+    }
+}
+
+impl GridRow {
+    fn retained_bytes(&self, seen: &mut crate::runtime::HashSet<usize>) -> usize {
+        let mut bytes = std::mem::size_of::<Self>()
+            .saturating_add(self.line.retained_bytes(seen))
+            .saturating_add(self.cells.capacity().saturating_mul(std::mem::size_of::<GridCell>()))
+            .saturating_add(self.fills.capacity().saturating_mul(std::mem::size_of::<GridFill>()));
+        for cell in &self.cells {
+            bytes = bytes.saturating_add(cell.spec.retained_bytes(seen));
+        }
+        if let Some(shape) = &self.over {
+            bytes = bytes.saturating_add(shape.retained_bytes());
+        }
+        if let Ok(drawn) = self.drawn.try_borrow()
+            && let Some(d) = drawn.as_ref()
+        {
+            bytes = bytes
+                .saturating_add(d.instances.capacity().saturating_mul(std::mem::size_of::<crate::render::Instance>()))
+                .saturating_add(d.pages.capacity().saturating_mul(std::mem::size_of::<(u16, u32)>()));
+        }
+        if let Ok(laid) = self.laid.try_borrow()
+            && let Some(l) = laid.as_ref()
+        {
+            bytes = bytes.saturating_add(l.cells.capacity().saturating_mul(std::mem::size_of::<Rc<Layout<Ink>>>()));
+        }
+        bytes
+    }
+}
+
+impl Grid {
+    /// Approximate heap bytes owned by this [`Grid`] and its distinct [`GridRow`] entries
+    /// (excluding the enclosing `Rc` header).
+    pub(crate) fn retained_bytes(&self) -> usize {
+        let rc_hdr = 2 * std::mem::size_of::<usize>();
+        let mut seen = crate::runtime::HashSet::default();
+        let mut bytes = std::mem::size_of::<Self>()
+            .saturating_add(self.rows.capacity().saturating_mul(std::mem::size_of::<Rc<GridRow>>()));
+        for row in &self.rows {
+            if seen.insert(Rc::as_ptr(row).addr()) {
+                bytes = bytes
+                    .saturating_add(rc_hdr)
+                    .saturating_add(row.retained_bytes(&mut seen));
+            }
+        }
+        bytes
     }
 }
 

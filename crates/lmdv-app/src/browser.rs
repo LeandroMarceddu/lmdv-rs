@@ -1975,7 +1975,7 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
             Some(
                 Button::new(lmdv_i18n::t!("browser.openFolder"))
                     .variant(ButtonVariant::Outline)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| {
                         state.run_command("file.open-folder", tx);
                     })
                     .build(kit)
@@ -2138,7 +2138,7 @@ fn browser_row(state: &WindowState, index: usize, kit: &Kit) -> El {
         line = line.current(Current::True);
     }
     line.cursor(Cursor::Pointer)
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             tx.focus(BROWSER_TREE_KEY, false);
             let mods = tx.mods();
             state.browser_row_pressed(&path, dir, mods, tx);
@@ -2192,7 +2192,7 @@ fn results(state: &WindowState, kit: &Kit) -> El {
             .focusable(false)
             .focus_selected(selected)
             .cursor(Cursor::Pointer)
-            .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+            .on_press(move |state: &mut WindowState, tx: &mut Tx| {
                 let mods = tx.mods();
                 state.open_search_row(row_index, mods, tx);
             });

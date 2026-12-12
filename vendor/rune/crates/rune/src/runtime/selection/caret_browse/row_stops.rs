@@ -7,7 +7,8 @@
 //! `Shift+Tab`). Unmounted `virtual_rows` / `virtualize` rows are scrolled in and mounted through
 //! [`super::pending::step`], skipping non-selectable rows that have no focusable controls.
 
-use super::pending::{self, Effect, Event, Landing, Scope, Target};
+mod scan;
+
 use crate::runtime::selectable::phase;
 use crate::runtime::selectable::virtual_selection::EndRef;
 use crate::runtime::{AppDriver, RuntimeCore, Tx, focus_machine};
@@ -19,14 +20,6 @@ pub(in crate::runtime) struct TabFilterCtx {
     pub trap_modal_path: Option<String>,
     pub layer_scope_path: Option<String>,
     pub option_tab: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Segment {
-    /// Non-virtual mounted row container holding at least one selectable text or Tab-order control.
-    Mounted(usize),
-    /// Top-level non-empty virtual list belonging to the host, covering logical rows `0..len`.
-    Virtual { list_node: usize, list_path: String, len: usize },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +40,7 @@ impl RuntimeCore {
             {
                 return Some(idx);
             }
-            cur = self.tree.nodes[idx].parent;
+            cur = self.tree.nodes[idx].parent();
         }
         None
     }
@@ -85,7 +78,7 @@ impl RuntimeCore {
             let lend = self.tree.subtree_end(ln);
             if node > ln && node <= lend {
                 let mut cur = node;
-                while let Some(p) = self.tree.nodes[cur].parent {
+                while let Some(p) = self.tree.nodes[cur].parent() {
                     if p == ln {
                         return Some(cur);
                     }
@@ -95,7 +88,7 @@ impl RuntimeCore {
             }
         }
         let mut cur = node;
-        while let Some(p) = self.tree.nodes[cur].parent {
+        while let Some(p) = self.tree.nodes[cur].parent() {
             if p == host {
                 return Some(cur);
             }
@@ -106,53 +99,6 @@ impl RuntimeCore {
             cur = p;
         }
         None
-    }
-
-    /// Ordered document segments inside `host` (non-virtual row containers interleaved with
-    /// top-level virtual lists). Skips over virtual list subtrees in O(1) so large lists never
-    /// allocate per-row entries.
-    fn host_segments(&self, host: usize, order: &[usize]) -> Vec<Segment> {
-        let host_end = self.tree.subtree_end(host);
-        let lists = self.top_level_virtual_lists(host);
-        let mut out = Vec::new();
-        let mut li = 0usize;
-        let mut j = host + 1;
-        let mut last_mounted: Option<usize> = None;
-
-        // If `host` itself is a virtual list, it is the sole segment.
-        if let Some((ln, lp)) = lists.first()
-            && *ln == host
-        {
-            if let Some(len) = self.commit.virtuals.get(lp).map(|v| v.keys.len()).filter(|&n| n > 0) {
-                out.push(Segment::Virtual { list_node: *ln, list_path: lp.clone(), len });
-            }
-            return out;
-        }
-
-        while j <= host_end {
-            if li < lists.len() && j == lists[li].0 {
-                let (ln, ref lp) = lists[li];
-                if let Some(len) = self.commit.virtuals.get(lp).map(|v| v.keys.len()).filter(|&n| n > 0) {
-                    out.push(Segment::Virtual { list_node: ln, list_path: lp.clone(), len });
-                    last_mounted = None;
-                }
-                j = self.tree.subtree_end(ln) + 1;
-                li += 1;
-                continue;
-            }
-            let interesting = self.caret_browsing_contains(host, j) || order.contains(&j);
-            if interesting
-                && let Some(owner) = self.caret_row_owner(host, j)
-                && last_mounted != Some(owner)
-            {
-                out.push(Segment::Mounted(owner));
-                last_mounted = Some(owner);
-                j = self.tree.subtree_end(owner) + 1;
-                continue;
-            }
-            j += 1;
-        }
-        out
     }
 
     /// Logical row position for selection endpoint `end` inside `host` (works for both mounted
@@ -177,7 +123,7 @@ impl RuntimeCore {
             let lend = self.tree.subtree_end(ln);
             if node > ln && node <= lend {
                 let mut cur = node;
-                while let Some(p) = self.tree.nodes[cur].parent {
+                while let Some(p) = self.tree.nodes[cur].parent() {
                     if p == ln {
                         let key = self.tree.nodes[cur].key.as_deref()?;
                         let idx = self.commit.virtuals.get(&lp)?.index_of(key)?;
@@ -234,7 +180,7 @@ impl RuntimeCore {
                     let content = self.content_of(mi).to_owned();
                     let b = content.floor_char_boundary(chosen_byte.min(content.len()));
                     self.select_step(phase::Event::Select(phase::Selection::new(
-                        path,
+                        path.to_string(),
                         content,
                         (b, b),
                         (b, b),
@@ -253,7 +199,7 @@ impl RuntimeCore {
     fn focus_host_at_row_start(&mut self, app: &mut dyn AppDriver, host: usize, first_text: usize) {
         let host_path = self.tree.nodes[host].path.clone();
         if self.kbd.focus.path() != Some(host_path.as_str()) {
-            self.set_focus(app, Some(host_path), true);
+            self.set_focus(app, Some(host_path.to_string()), true);
         } else {
             self.kbd.focus.step(focus_machine::FocusEvent::Navigated);
         }
@@ -263,12 +209,9 @@ impl RuntimeCore {
 
     /// Focuses and reveals inner control `ctrl`, entering its inline links at the appropriate end.
     fn focus_row_control(&mut self, app: &mut dyn AppDriver, ctrl: usize, back: bool, tx: &mut Tx) {
-        self.focus_and_reveal(app, ctrl, tx);
-        self.edit.enter_links(&self.tree.nodes[ctrl], back);
+        self.focus_and_reveal_links(app, ctrl, back, tx);
     }
 
-    /// Attempts to land on mounted `row_node` entering forward (`!back`) or backward (`back`).
-    /// Returns `false` if `row_node` has neither selectable text nor Tab-order controls.
     fn focus_control_or_nested(
         &mut self,
         app: &mut dyn AppDriver,
@@ -285,299 +228,10 @@ impl RuntimeCore {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn enter_mounted_row(
-        &mut self,
-        app: &mut dyn AppDriver,
-        host: usize,
-        row_node: usize,
-        back: bool,
-        order: &[usize],
-        ctx: &TabFilterCtx,
-        tx: &mut Tx,
-    ) -> bool {
-        let first_text = self.first_row_text(host, row_node);
-        let controls = self.row_controls(row_node, order);
-        if back {
-            if let Some(&last_ctrl) = controls.last() {
-                self.focus_control_or_nested(app, host, last_ctrl, true, ctx, tx);
-                return true;
-            }
-            if let Some(ft) = first_text {
-                self.focus_host_at_row_start(app, host, ft);
-                return true;
-            }
-        } else {
-            if let Some(ft) = first_text {
-                self.focus_host_at_row_start(app, host, ft);
-                return true;
-            }
-            if let Some(&first_ctrl) = controls.first() {
-                self.focus_control_or_nested(app, host, first_ctrl, false, ctx, tx);
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Scrolls and mounts unmounted virtual row `(row_index, row_key)` through
-    /// [`super::pending::step`], returning freshly resolved `(host_idx, row_node_idx, current_row_index)`
-    /// once mounted. Always leaves `pending_move` in `State::Idle`.
-    fn mount_virtual_row_for_tab(
-        &mut self,
-        app: &mut dyn AppDriver,
-        host_path: &str,
-        list_path: &str,
-        row_index: usize,
-        row_key: &str,
-        back: bool,
-    ) -> Option<(usize, usize, usize)> {
-        self.cancel_pending_caret();
-        let target = Target {
-            scope: Scope::FocusedCaretHost,
-            host_path: host_path.to_owned(),
-            list_path: list_path.to_owned(),
-            row_index,
-            row_key: row_key.to_owned(),
-            rel_path: None,
-            landing: Landing::Start,
-            shift: false,
-            goal_x: None,
-            scan_dir: if back { -1 } else { 1 },
-        };
-        let initial = pending::step(&mut self.edit.selectable.pending_move, Event::Request(target));
-        for eff in initial {
-            if let Effect::ScrollAndMount { list_path: lp, row_index: ri, row_key: rk, page_y, down } = eff {
-                self.scroll_and_mount_virtual_row(app, &lp, ri, &rk, page_y, down);
-            }
-        }
-        for _ in 0..=pending::MAX_SEEK_HOPS + 1 {
-            let Some(cur) = self.edit.selectable.pending_move.target().cloned() else {
-                return None;
-            };
-            let host_valid = self
-                .live(&cur.host_path)
-                .is_some_and(|h| self.is_caret_row_stops_host(&self.tree.nodes[h]) && self.can_focus(h) && !self.node_disabled(h));
-            let current_index = self
-                .commit
-                .virtuals
-                .get(&cur.list_path)
-                .filter(|_| self.virtual_list_allowed(&cur.list_path))
-                .and_then(|v| v.index_of(&cur.row_key));
-            let mounted = current_index.is_some_and(|idx| {
-                self.commit.virtuals.get(&cur.list_path).is_some_and(|v| v.range.contains(&idx))
-                    && self.mounted_row_node(&cur.list_path, &cur.row_key).is_some()
-            });
-            let ev = Event::Check {
-                host_valid,
-                current_index,
-                mounted,
-                // Treat any mounted row as ready so `enter_mounted_row` can inspect both
-                // selectable texts and focusable controls (e.g. a button on a divider row).
-                has_selectable: mounted,
-                next_in_scan: None,
-            };
-            let effects = pending::step(&mut self.edit.selectable.pending_move, ev);
-            if effects.is_empty() {
-                return None;
-            }
-            for eff in effects {
-                match eff {
-                    Effect::ScrollAndMount { list_path: lp, row_index: ri, row_key: rk, page_y, down } => {
-                        self.scroll_and_mount_virtual_row(app, &lp, ri, &rk, page_y, down);
-                    }
-                    Effect::Land(landed) => {
-                        let host = self.live(&landed.host_path)?;
-                        let row_node = self.mounted_row_node(&landed.list_path, &landed.row_key)?;
-                        return Some((host, row_node, landed.row_index));
-                    }
-                }
-            }
-        }
-        self.cancel_pending_caret();
-        None
-    }
-
-    /// Scans logical rows inside `host_path` starting from `start` (inclusive when
-    /// `include_start`) in direction `!back` (forward) or `back` (backward). Returns `true` if a
-    /// caret stop or inner control took focus, or `false` when the end of `host` was reached.
-    #[allow(clippy::too_many_arguments)]
-    fn scan_caret_rows(
-        &mut self,
-        app: &mut dyn AppDriver,
-        host_path: &str,
-        start: Option<RowPos>,
-        include_start: bool,
-        back: bool,
-        ctx: &TabFilterCtx,
-        tx: &mut Tx,
-    ) -> bool {
-        let Some(mut host) = self.live(host_path) else { return false };
-        let mut order = self.filtered_tab_order(ctx);
-        let mut segments = self.host_segments(host, &order);
-        if segments.is_empty() {
-            return false;
-        }
-        let (mut seg_idx, mut vrow) = match start {
-            None if back => {
-                let s = segments.len() - 1;
-                let vr = match &segments[s] {
-                    Segment::Mounted(_) => 0,
-                    Segment::Virtual { len, .. } => len.saturating_sub(1),
-                };
-                (s, vr)
-            }
-            None => (0, 0),
-            Some(RowPos::Mounted(m)) => {
-                let Some(s) = segments.iter().position(|seg| matches!(seg, Segment::Mounted(x) if *x == m)) else {
-                    return false;
-                };
-                if include_start {
-                    (s, 0)
-                } else if back {
-                    let Some(ps) = s.checked_sub(1) else { return false };
-                    let vr = match &segments[ps] {
-                        Segment::Mounted(_) => 0,
-                        Segment::Virtual { len, .. } => len.saturating_sub(1),
-                    };
-                    (ps, vr)
-                } else {
-                    if s + 1 >= segments.len() { return false; }
-                    (s + 1, 0)
-                }
-            }
-            Some(RowPos::Virtual { list_path, row_index }) => {
-                let Some(s) = segments.iter().position(|seg| matches!(seg, Segment::Virtual { list_path: lp, .. } if lp == &list_path)) else {
-                    return false;
-                };
-                let len = match &segments[s] {
-                    Segment::Virtual { len, .. } => *len,
-                    Segment::Mounted(_) => unreachable!(),
-                };
-                if include_start {
-                    if row_index >= len { return false; }
-                    (s, row_index)
-                } else if back {
-                    if let Some(prev) = row_index.checked_sub(1) {
-                        (s, prev.min(len.saturating_sub(1)))
-                    } else {
-                        let Some(ps) = s.checked_sub(1) else { return false };
-                        let vr = match &segments[ps] {
-                            Segment::Mounted(_) => 0,
-                            Segment::Virtual { len: plen, .. } => plen.saturating_sub(1),
-                        };
-                        (ps, vr)
-                    }
-                } else if row_index + 1 < len {
-                    (s, row_index + 1)
-                } else {
-                    if s + 1 >= segments.len() { return false; }
-                    (s + 1, 0)
-                }
-            }
-        };
-
-        let mut remount_hops = 0u8;
-        loop {
-            match segments.get(seg_idx).cloned() {
-                None => return false,
-                Some(Segment::Mounted(row_node)) => {
-                    if self.enter_mounted_row(app, host, row_node, back, &order, ctx, tx) {
-                        return true;
-                    }
-                    if back {
-                        let Some(ps) = seg_idx.checked_sub(1) else { return false };
-                        seg_idx = ps;
-                        vrow = match &segments[seg_idx] {
-                            Segment::Mounted(_) => 0,
-                            Segment::Virtual { len, .. } => len.saturating_sub(1),
-                        };
-                    } else {
-                        seg_idx += 1;
-                        vrow = 0;
-                    }
-                }
-                Some(Segment::Virtual { list_path, .. }) => {
-                    let row_key = self
-                        .commit
-                        .virtuals
-                        .get(&list_path)
-                        .and_then(|v| v.keys.get(vrow).cloned());
-                    let Some(row_key) = row_key else {
-                        if back {
-                            let Some(ps) = seg_idx.checked_sub(1) else { return false };
-                            seg_idx = ps;
-                            vrow = match &segments[seg_idx] {
-                                Segment::Mounted(_) => 0,
-                                Segment::Virtual { len, .. } => len.saturating_sub(1),
-                            };
-                        } else {
-                            seg_idx += 1;
-                            vrow = 0;
-                        }
-                        continue;
-                    };
-                    let mounted_node = self
-                        .commit
-                        .virtuals
-                        .get(&list_path)
-                        .filter(|v| v.range.contains(&vrow))
-                        .and_then(|_| self.mounted_row_node(&list_path, &row_key));
-                    let row_node = match mounted_node {
-                        Some(rn) => rn,
-                        None => {
-                            if remount_hops >= pending::MAX_SEEK_HOPS {
-                                return false;
-                            }
-                            remount_hops += 1;
-                            let Some((new_host, rn, cur_idx)) =
-                                self.mount_virtual_row_for_tab(app, host_path, &list_path, vrow, &row_key, back)
-                            else {
-                                return false;
-                            };
-                            host = new_host;
-                            vrow = cur_idx;
-                            order = self.filtered_tab_order(ctx);
-                            segments = self.host_segments(host, &order);
-                            let Some(new_s) = segments
-                                .iter()
-                                .position(|seg| matches!(seg, Segment::Virtual { list_path: lp, .. } if lp == &list_path))
-                            else {
-                                return false;
-                            };
-                            seg_idx = new_s;
-                            rn
-                        }
-                    };
-                    if self.enter_mounted_row(app, host, row_node, back, &order, ctx, tx) {
-                        return true;
-                    }
-                    let cur_len = self.commit.virtuals.get(&list_path).map_or(0, |v| v.keys.len());
-                    if back {
-                        if let Some(prev) = vrow.checked_sub(1) {
-                            vrow = prev.min(cur_len.saturating_sub(1));
-                        } else {
-                            let Some(ps) = seg_idx.checked_sub(1) else { return false };
-                            seg_idx = ps;
-                            vrow = match &segments[seg_idx] {
-                                Segment::Mounted(_) => 0,
-                                Segment::Virtual { len, .. } => len.saturating_sub(1),
-                            };
-                        }
-                    } else if vrow + 1 < cur_len {
-                        vrow += 1;
-                    } else {
-                        seg_idx += 1;
-                        vrow = 0;
-                    }
-                }
-            }
-        }
-    }
-
     /// Moves focus out of `caret_row_stops` host `host_path` to the next (`!back`) or previous
     /// (`back`) Tab stop outside its subtree, supporting nested and adjacent `caret_row_stops`
-    /// hosts and wrap-around when no outside stop exists.
+    /// hosts, host-boundary exit under `preserve_host_focus(true)`, and wrap-around when no
+    /// outside stop exists.
     fn exit_caret_row_stops_host(
         &mut self,
         app: &mut dyn AppDriver,
@@ -585,14 +239,15 @@ impl RuntimeCore {
         back: bool,
         ctx: &TabFilterCtx,
         tx: &mut Tx,
-    ) {
-        let Some(host) = self.live(host_path) else { return };
+    ) -> crate::runtime::input::focus::FocusKeyOutcome {
+        use crate::runtime::input::focus::FocusKeyOutcome;
+        let Some(host) = self.live(host_path) else { return FocusKeyOutcome::Handled };
         // If nested inside an outer `caret_row_stops` host, continue stepping inside the outer one
         // from `host`'s own position as an inner control.
-        if let Some(outer) = self.tree.nodes[host].parent.and_then(|p| self.caret_row_stops_host_of(p)) {
-            self.step_from_inner_control(app, outer, host, back, ctx, tx);
-            return;
+        if let Some(outer) = self.tree.nodes[host].parent().and_then(|p| self.caret_row_stops_host_of(p)) {
+            return self.step_from_inner_control(app, outer, host, back, ctx, tx);
         }
+        let exit_at_boundary = self.tab_ctx_exits_host(ctx);
         let order = self.filtered_tab_order(ctx);
         let host_end = self.tree.subtree_end(host);
         let outside = |&j: &usize| !(j >= host && j <= host_end);
@@ -602,12 +257,18 @@ impl RuntimeCore {
             .position(|&j| j == host)
             .unwrap_or_else(|| order.iter().position(|&j| crate::runtime::input::focus::tab_sort_key(&self.tree.nodes, j) > host_key).unwrap_or(order.len()));
         let picked = if back {
-            order[..host_pos]
-                .iter()
-                .rev()
-                .chain(order[host_pos..].iter().rev())
-                .copied()
-                .find(outside)
+            if exit_at_boundary {
+                order[..host_pos].iter().rev().copied().find(outside)
+            } else {
+                order[..host_pos]
+                    .iter()
+                    .rev()
+                    .chain(order[host_pos..].iter().rev())
+                    .copied()
+                    .find(outside)
+            }
+        } else if exit_at_boundary {
+            order[host_pos..].iter().copied().find(outside)
         } else {
             order[host_pos..]
                 .iter()
@@ -622,9 +283,21 @@ impl RuntimeCore {
                 } else {
                     self.focus_row_control(app, next, back, tx);
                 }
+                tx.local_only = true;
+                FocusKeyOutcome::Handled
+            }
+            None if exit_at_boundary => {
+                let exit = if back { crate::FocusExit::Backward } else { crate::FocusExit::Forward };
+                if self.exit_host_focus(app, exit, tx) {
+                    FocusKeyOutcome::Handled
+                } else {
+                    FocusKeyOutcome::FocusExited
+                }
             }
             None => {
                 self.enter_caret_row_stops_host(app, host, back, ctx, tx);
+                tx.local_only = true;
+                FocusKeyOutcome::Handled
             }
         }
     }
@@ -638,14 +311,14 @@ impl RuntimeCore {
         back: bool,
         ctx: &TabFilterCtx,
         tx: &mut Tx,
-    ) {
+    ) -> crate::runtime::input::focus::FocusKeyOutcome {
+        use crate::runtime::input::focus::FocusKeyOutcome;
         let host_path = self.tree.nodes[host].path.clone();
         // Collapse any lingering non-empty selection inside `host` before moving.
         self.collapse_selection_for_tab(host, back);
         let order = self.filtered_tab_order(ctx);
         let Some(row_node) = self.caret_row_owner(host, ctrl) else {
-            self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
-            return;
+            return self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
         };
         let controls = self.row_controls(row_node, &order);
         let ctrl_pos = controls.iter().position(|&j| j == ctrl);
@@ -670,17 +343,21 @@ impl RuntimeCore {
         };
         if let Some(nc) = next_ctrl {
             self.focus_control_or_nested(app, host, nc, back, ctx, tx);
-            return;
+            tx.local_only = true;
+            return FocusKeyOutcome::Handled;
         }
         // Shift+Tab before the row's first inner control returns to that row's caret stop (if any).
         if back && let Some(ft) = self.first_row_text(host, row_node) {
             self.focus_host_at_row_start(app, host, ft);
-            return;
+            tx.local_only = true;
+            return FocusKeyOutcome::Handled;
         }
         let start = self.row_pos_of_node(host, ctrl);
         if !self.scan_caret_rows(app, &host_path, start, false, back, ctx, tx) {
-            self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
+            return self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
         }
+        tx.local_only = true;
+        FocusKeyOutcome::Handled
     }
 
     /// Enters `caret_row_stops` host `host` from outside (`!back`: first row's caret stop or
@@ -702,36 +379,37 @@ impl RuntimeCore {
     }
 
     /// Handles `Tab` (`!back`) or `Shift+Tab` (`back`) when keyboard focus is currently on or
-    /// inside a `caret_row_stops(true)` host. Returns `false` when focus is outside all such hosts.
+    /// inside a `caret_row_stops(true)` host. Returns `Ignored` when focus is outside all such hosts.
     pub(in crate::runtime) fn caret_row_tab(
         &mut self,
         app: &mut dyn AppDriver,
         back: bool,
         ctx: &TabFilterCtx,
         tx: &mut Tx,
-    ) -> bool {
-        let Some(focused) = self.focused_index() else { return false };
-        let Some(host) = self.caret_row_stops_host_of(focused) else { return false };
+    ) -> crate::runtime::input::focus::FocusKeyOutcome {
+        use crate::runtime::input::focus::FocusKeyOutcome;
+        let Some(focused) = self.focused_index() else { return FocusKeyOutcome::Ignored };
+        let Some(host) = self.caret_row_stops_host_of(focused) else { return FocusKeyOutcome::Ignored };
         if let Some(lp) = ctx.layer_scope_path.as_deref()
             && let Some(layer) = self.live(lp)
             && !crate::runtime::input::focus::path_inside(&self.tree.nodes, host, layer)
         {
-            return false;
+            return FocusKeyOutcome::Ignored;
         }
         let host_path = self.tree.nodes[host].path.clone();
 
         if focused != host {
-            self.step_from_inner_control(app, host, focused, back, ctx, tx);
-            return true;
+            return self.step_from_inner_control(app, host, focused, back, ctx, tx);
         }
 
         // Focus is on `host` at a message caret stop (possibly with an active selection).
         let current_row = self.collapse_selection_for_tab(host, back);
         let Some(cur_pos) = current_row else {
             if !self.scan_caret_rows(app, &host_path, None, true, back, ctx, tx) {
-                self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
+                return self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
             }
-            return true;
+            tx.local_only = true;
+            return FocusKeyOutcome::Handled;
         };
 
         // Forward Tab from a row's caret stop visits that row's mounted inner controls first.
@@ -750,14 +428,16 @@ impl RuntimeCore {
                 let order = self.filtered_tab_order(ctx);
                 if let Some(&first_ctrl) = self.row_controls(rn, &order).first() {
                     self.focus_control_or_nested(app, host, first_ctrl, false, ctx, tx);
-                    return true;
+                    tx.local_only = true;
+                    return FocusKeyOutcome::Handled;
                 }
             }
         }
 
         if !self.scan_caret_rows(app, &host_path, Some(cur_pos), false, back, ctx, tx) {
-            self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
+            return self.exit_caret_row_stops_host(app, &host_path, back, ctx, tx);
         }
-        true
+        tx.local_only = true;
+        FocusKeyOutcome::Handled
     }
 }

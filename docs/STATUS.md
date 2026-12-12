@@ -1,7 +1,7 @@
 # Status
 
 **Updated:** 2026-11-25
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (280 done, 44 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.13.0 is released. Remaining: the OI-155 Windows manual checklist, OI-201 wheel-tick cost, reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.13.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 44 substitutes remain accepted.
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
@@ -11,7 +11,7 @@
 - Rune `f22ab04` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764). The root manifest enables Rune's new `x11` feature. Seven local rune-kit patches are rebased onto this pin for T-01/T-03/D-04; `scripts/apply-rune-patches.sh --check` reports them applied.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
-- `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. Vendor patch proof tests are separate (`scripts/test-rune-patches.sh`, after a vendor bump or patch edit) so the gate does not rebuild `vendor/rune/target` every time.
+- `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. The old separate patch-proof script was removed after it OOM'd by rebuilding `vendor/rune/target`; patches are checked with `apply-rune-patches.sh --check` and targeted kit tests.
 - macOS is compile-checked with the Zig `cc` probe (docs/TESTING.md): `cargo check --workspace --all-targets` passes for both `aarch64-apple-darwin` and `x86_64-apple-darwin`. `lmdv-io::instance` uses `xucred`/`LOCAL_PEERCRED` on macOS, `ucred`/`SO_PEERCRED` elsewhere. Linking and runtime still need a Mac.
 - User-level handler scripts tested end-to-end in a temporary HOME: install, MIME default, wrapper launching the real binary, uninstall restore.
 - Proof snapshots: `/tmp/opencode/lmdv-p0.png`, `/tmp/opencode/lmdv-p0-math.png`.
@@ -528,7 +528,7 @@
 - Windows runtime (bounded): named-mutex + named-pipe single instance, `ShellExecuteW` external open, volume-serial/file-index identity, current-user DACLs; compile-checked only. OI-155 remains open for the manual Windows checklist.
 - UI: reader drag-to-scroll with autoscroll, toolbar breakpoints + Save/Aa, background-tab pulse, localized palette keycaps, right-click link menu. D-06/R-28/T-34/W-10/T-15/I-07/OI-195 menu closed; L-12 keeps only inline SVG vector shape drawing.
 - Table preview floors now grow past 360 and scroll; A-01 four-theme contrast (Light accent darkened); I-08 palette keyword test. OI-194 fixed.
-- Audit: **280 done, 44 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 2 open OIs. v0.13.0.
+- Audit: **282 done, 42 substitute, 0 partial, 0 missing, 18 n/a; 0 P0 gaps**; 1 open OI. v0.13.0.
 
 ## Rune f4ec14e — ported (v0.11.0)
 
@@ -649,6 +649,40 @@
   `HighlightLayout{Batch,Query}` (upstream #3764/#3598) make R-19's exact
   painted-highlight centring possible; the static landing flash stays a
   separate accepted substitute.
+
+## Rune 015f500 bump — in progress (2026-12-12)
+
+- Moving from `f22ab04` to `015f500` (1,463 commits) for the Linux `Player`
+  backend merged in #5324; issue #30 is closed completed.
+- PR #5485 moved kit sources to `rune-kit-core`, so all seven local patches are
+  being regenerated at the new paths. Rune PR #2360 (rounded CSD corners) is
+  still draft; no bump value there.
+- T-09's missing host key-code fallback is reported upstream as
+  anomalyco/rune#6676; no local API exists yet.
+- The six remaining kit patches are all still needed at dev `59912dfd`; no
+  upstream equivalent exists. Filed rune#6727 (flex Toolbar centre + label)
+  and rune#6728 (Saved status, ShrinkThenScroll widths, 5 pt slop), citing
+  the adjacent #3694 and #3751 work. No tests were added to Rune.
+- Upstream merged #6729 / closed #6727 (flex `Toolbar` centre + `label`) on
+  2026-12-12; patch 0001 can be retired at the next Rune bump. Keeping the
+  current pin through the 15-item feature batch to avoid two bumps.
+- CSD corners remain a draft upstream; KDE keeps KWin's native frame.
+
+## 15-item feature wave — complete
+
+- OI-202–OI-216 are fixed: task inbox, structure minimap, copy anchor link,
+  templates, reading queue, local backlinks, content search, link peek, named
+  workspaces, table tools, compare two tabs, annotation sidecar, presentation
+  mode, focus/typewriter mode and paste/drop asset manager.
+- Headless scenes added: `backlinks`, `content-search`, `workspaces`,
+  `link-peek`, `table-tools`, `compare`, `annotations`, `presentation`,
+  `focus-mode`. All commands are palette-discoverable; only `view.backlinks`
+  and `view.content-search` have default chords.
+- Residuals recorded, not blocking the wave: asset cleanup has no in-app
+  document-deletion hook and repeated identical asset names are refused rather
+  than uniquified; presentation slides draw plain source text; link peek is
+  anchored to the article scroller; content search indexes file-backed open
+  documents only.
 
 ## Next up
 

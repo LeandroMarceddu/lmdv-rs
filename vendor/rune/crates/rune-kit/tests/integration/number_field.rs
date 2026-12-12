@@ -234,7 +234,10 @@ fn bounded_integer_allows_in_progress_out_of_range_typing_and_clamps_on_enter_an
     assert_eq!(rt.state.interval.text(), "999");
     assert!(rt.state.interval.is_invalid());
     press(&mut rt, Key::Enter);
-    assert_eq!((rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()), ("60", Some(60), false));
+    assert_eq!(
+        (rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()),
+        ("60", Some(60), false)
+    );
     assert_eq!(rt.state.interval_commits.last(), Some(&Some(60.0)));
 
     // Typing "3.7" in integer mode and blurring rounds and clamps to 10.
@@ -244,7 +247,10 @@ fn bounded_integer_allows_in_progress_out_of_range_typing_and_clamps_on_enter_an
     assert!(rt.state.interval.is_invalid());
     rt.update(|_, tx| tx.focus("other", false));
     rt.frame(0.0);
-    assert_eq!((rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()), ("10", Some(10), false));
+    assert_eq!(
+        (rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()),
+        ("10", Some(10), false)
+    );
     assert_eq!(rt.state.interval_commits.last(), Some(&Some(10.0)));
 
     // Typing garbage on a required field reverts on blur; clearing reverts to last valid value.
@@ -254,7 +260,10 @@ fn bounded_integer_allows_in_progress_out_of_range_typing_and_clamps_on_enter_an
     type_str(&mut rt, "abc");
     assert!(rt.state.interval.is_invalid());
     press(&mut rt, Key::Enter);
-    assert_eq!((rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()), ("10", Some(10), false));
+    assert_eq!(
+        (rt.state.interval.text(), rt.state.interval.as_i64(), rt.state.interval.is_invalid()),
+        ("10", Some(10), false)
+    );
 
     rt.update(|s, _| s.interval.edit_mut().set_selection(0, 2));
     rt.frame(0.0);

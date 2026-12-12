@@ -67,7 +67,7 @@ impl El {
     /// not in the slot's record: under `El::rotate` the slot draws upright inside a turned
     /// isolated layer (`EffectSite::in_layer`), and Rune turns what the hook painted.
     pub fn effect(mut self, mark: u32) -> Self {
-        if mark != 0 || !self.vis.cold.is_empty() {
+        if mark != 0 || self.vis.cold.mark != 0 {
             self.vis.cold_mut().mark = mark;
         }
         self.vis.cold_mut().effect.get_or_insert_with(EffectSlot::default);
@@ -161,5 +161,12 @@ impl El {
         fb.border_width = if width.is_finite() { width.max(0.0) } else { 0.0 };
         fb.border_color = color;
         self
+    }
+    /// Applies a non-generic effect decorator (`fn(El) -> El`) to this element without generic
+    /// monomorphization, so lazily loaded GPU effect modules can configure `El::effect` slots,
+    /// data payloads, shaders, or fallbacks through a plain function pointer.
+    #[inline]
+    pub fn fx_dyn(self, f: fn(El) -> El) -> El {
+        f(self)
     }
 }

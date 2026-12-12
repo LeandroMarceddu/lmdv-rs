@@ -8,6 +8,15 @@
 
 #![allow(unsafe_code)]
 
+use super::coreaudio::{
+    AudioObjectAddPropertyListener, AudioObjectPropertyAddress, AudioObjectRemovePropertyListener,
+    AudioQueueAllocateBuffer, AudioQueueBuffer, AudioQueueDispose, AudioQueueEnqueueBuffer,
+    AudioQueueNewOutput, AudioQueueReset, AudioQueueStart, AudioQueueStop,
+    AudioStreamBasicDescription, K_AUDIO_FORMAT_FLAG_IS_FLOAT, K_AUDIO_FORMAT_FLAG_IS_PACKED,
+    K_AUDIO_FORMAT_FLAG_IS_SIGNED_INTEGER, K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE,
+    K_AUDIO_OBJECT_PROPERTY_SCOPE_OUTPUT, K_AUDIO_OBJECT_SYSTEM_OBJECT, NUM_AUDIO_QUEUE_BUFFERS,
+    default_device_id, read_nominal_sample_rate, read_stream_channels,
+};
 use super::{
     AudioBackend, AudioOutputError, MAX_CHANNELS, MAX_SAMPLE_RATE, MIN_CHANNELS, MIN_SAMPLE_RATE,
     OpenedSink, ReopenSpec, SampleFormat, SinkDevice, SinkError,
@@ -17,25 +26,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-const K_AUDIO_OBJECT_SYSTEM_OBJECT: u32 = 1;
-const K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL: u32 = u32::from_be_bytes(*b"glob");
-const K_AUDIO_OBJECT_PROPERTY_SCOPE_OUTPUT: u32 = u32::from_be_bytes(*b"outp");
-const K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN: u32 = 0;
-const K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE: u32 = u32::from_be_bytes(*b"dOut");
-const K_AUDIO_DEVICE_PROPERTY_NOMINAL_SAMPLE_RATE: u32 = u32::from_be_bytes(*b"nsrt");
-const K_AUDIO_DEVICE_PROPERTY_STREAM_CONFIGURATION: u32 = u32::from_be_bytes(*b"slay");
-
-const K_AUDIO_FORMAT_LINEAR_PCM: u32 = u32::from_be_bytes(*b"lpcm");
-const K_AUDIO_FORMAT_FLAG_IS_FLOAT: u32 = 1 << 0;
-const K_AUDIO_FORMAT_FLAG_IS_SIGNED_INTEGER: u32 = 1 << 2;
-const K_AUDIO_FORMAT_FLAG_IS_PACKED: u32 = 1 << 3;
-
 const K_AUDIO_HARDWARE_BAD_DEVICE_ERROR: i32 = i32::from_be_bytes(*b"!dev");
 const K_AUDIO_HARDWARE_BAD_OBJECT_ERROR: i32 = i32::from_be_bytes(*b"!obj");
 const K_AUDIO_QUEUE_ERR_INVALID_DEVICE: i32 = -66673;
 
-/// Number of pre-allocated `AudioQueueBuffer`s in rotation.
-const NUM_AUDIO_QUEUE_BUFFERS: usize = 3;
 /// Default total queue buffer duration in push mode (ms; split across 3 buffers).
 const DEFAULT_PUSH_BUFFER_MS: u64 = 36;
 /// Maximum wait for a recycled `AudioQueueBuffer` before returning `0` so control ops stay prompt.
@@ -43,202 +37,6 @@ const WAIT_TIMEOUT: Duration = Duration::from_millis(5);
 
 /// Whether this backend can open real OS audio devices.
 pub(super) const IS_SUPPORTED: bool = true;
-
-#[repr(C)]
-struct AudioObjectPropertyAddress {
-    selector: u32,
-    scope: u32,
-    element: u32,
-}
-
-#[repr(C)]
-struct AudioBuffer {
-    number_channels: u32,
-    data_byte_size: u32,
-    data: *mut c_void,
-}
-
-#[repr(C)]
-struct AudioBufferList {
-    number_buffers: u32,
-    buffers: [AudioBuffer; 1],
-}
-
-#[repr(C)]
-struct AudioStreamBasicDescription {
-    sample_rate: f64,
-    format_id: u32,
-    format_flags: u32,
-    bytes_per_packet: u32,
-    frames_per_packet: u32,
-    bytes_per_frame: u32,
-    channels_per_frame: u32,
-    bits_per_channel: u32,
-    reserved: u32,
-}
-
-#[repr(C)]
-struct AudioQueueBuffer {
-    audio_data_bytes_capacity: u32,
-    audio_data: *mut c_void,
-    audio_data_byte_size: u32,
-    user_data: *mut c_void,
-    packet_description_capacity: u32,
-    packet_descriptions: *mut c_void,
-    packet_description_count: u32,
-}
-
-type AudioQueueOutputCallback = unsafe extern "C" fn(
-    in_user_data: *mut c_void,
-    in_aq: *mut c_void,
-    in_buffer: *mut AudioQueueBuffer,
-);
-
-type AudioObjectPropertyListenerProc = unsafe extern "C" fn(
-    in_object_id: u32,
-    in_number_addresses: u32,
-    in_addresses: *const AudioObjectPropertyAddress,
-    in_client_data: *mut c_void,
-) -> i32;
-
-#[link(name = "CoreAudio", kind = "framework")]
-unsafe extern "C" {
-    fn AudioObjectGetPropertyDataSize(
-        object: u32,
-        address: *const AudioObjectPropertyAddress,
-        qualifier_size: u32,
-        qualifier: *const c_void,
-        out_size: *mut u32,
-    ) -> i32;
-    fn AudioObjectGetPropertyData(
-        object: u32,
-        address: *const AudioObjectPropertyAddress,
-        qualifier_size: u32,
-        qualifier: *const c_void,
-        io_size: *mut u32,
-        out_data: *mut c_void,
-    ) -> i32;
-    fn AudioObjectAddPropertyListener(
-        object: u32,
-        address: *const AudioObjectPropertyAddress,
-        listener: AudioObjectPropertyListenerProc,
-        client_data: *mut c_void,
-    ) -> i32;
-    fn AudioObjectRemovePropertyListener(
-        object: u32,
-        address: *const AudioObjectPropertyAddress,
-        listener: AudioObjectPropertyListenerProc,
-        client_data: *mut c_void,
-    ) -> i32;
-}
-
-#[link(name = "AudioToolbox", kind = "framework")]
-unsafe extern "C" {
-    fn AudioQueueNewOutput(
-        in_format: *const AudioStreamBasicDescription,
-        in_callback_proc: AudioQueueOutputCallback,
-        in_user_data: *mut c_void,
-        in_callback_run_loop: *mut c_void,
-        in_callback_run_loop_mode: *const c_void,
-        in_flags: u32,
-        out_aq: *mut *mut c_void,
-    ) -> i32;
-    fn AudioQueueAllocateBuffer(
-        in_aq: *mut c_void,
-        in_buffer_byte_size: u32,
-        out_buffer: *mut *mut AudioQueueBuffer,
-    ) -> i32;
-    fn AudioQueueEnqueueBuffer(
-        in_aq: *mut c_void,
-        in_buffer: *mut AudioQueueBuffer,
-        in_num_packet_descs: u32,
-        in_packet_descs: *const c_void,
-    ) -> i32;
-    fn AudioQueueStart(in_aq: *mut c_void, in_start_time: *const c_void) -> i32;
-    fn AudioQueueStop(in_aq: *mut c_void, in_immediate: u8) -> i32;
-    fn AudioQueueReset(in_aq: *mut c_void) -> i32;
-    fn AudioQueueDispose(in_aq: *mut c_void, in_immediate: u8) -> i32;
-}
-
-fn default_output_device_id() -> Option<u32> {
-    let address = AudioObjectPropertyAddress {
-        selector: K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE,
-        scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
-        element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
-    };
-    let mut device = 0u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: Queries the 4-byte default output `AudioDeviceID` on the system object.
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            K_AUDIO_OBJECT_SYSTEM_OBJECT,
-            &address,
-            0,
-            std::ptr::null(),
-            &mut size,
-            (&raw mut device).cast(),
-        )
-    };
-    (status == 0 && device != 0).then_some(device)
-}
-
-fn read_nominal_sample_rate(device: u32) -> u32 {
-    let address = AudioObjectPropertyAddress {
-        selector: K_AUDIO_DEVICE_PROPERTY_NOMINAL_SAMPLE_RATE,
-        scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
-        element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
-    };
-    let mut rate = 0.0f64;
-    let mut size = size_of::<f64>() as u32;
-    // SAFETY: `size` matches the 8-byte `f64` out-buffer.
-    let status = unsafe {
-        AudioObjectGetPropertyData(device, &address, 0, std::ptr::null(), &mut size, (&raw mut rate).cast())
-    };
-    if status == 0 && rate.is_finite() && rate > 0.0 {
-        rate.round() as u32
-    } else {
-        0
-    }
-}
-
-fn read_output_channels(device: u32) -> u16 {
-    let address = AudioObjectPropertyAddress {
-        selector: K_AUDIO_DEVICE_PROPERTY_STREAM_CONFIGURATION,
-        scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_OUTPUT,
-        element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
-    };
-    let mut size = 0u32;
-    // SAFETY: Queries byte size of the device's output `AudioBufferList`.
-    let status = unsafe { AudioObjectGetPropertyDataSize(device, &address, 0, std::ptr::null(), &mut size) };
-    let header_offset = std::mem::offset_of!(AudioBufferList, buffers);
-    if status != 0 || (size as usize) < header_offset {
-        return 0;
-    }
-    let mut storage = vec![0u64; (size as usize).div_ceil(size_of::<u64>())];
-    // SAFETY: `storage` is 8-byte aligned and at least `size` bytes long.
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            device,
-            &address,
-            0,
-            std::ptr::null(),
-            &mut size,
-            storage.as_mut_ptr().cast::<c_void>(),
-        )
-    };
-    if status != 0 || (size as usize) < header_offset {
-        return 0;
-    }
-    // SAFETY: `storage` contains a valid `AudioBufferList` of `size` bytes.
-    unsafe {
-        let list = &*(storage.as_ptr().cast::<AudioBufferList>());
-        let max_buffers = (size as usize - header_offset) / size_of::<AudioBuffer>();
-        let count = (list.number_buffers as usize).min(max_buffers);
-        let buffers = std::slice::from_raw_parts(list.buffers.as_ptr(), count);
-        let total: u32 = buffers.iter().map(|b| b.number_channels).sum();
-        total.min(u32::from(u16::MAX)) as u16
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SendBuf(*mut AudioQueueBuffer);
@@ -305,10 +103,11 @@ unsafe extern "C" fn output_callback(
         if pool.stopping.load(Ordering::Acquire) {
             return;
         }
-        // SAFETY: AudioToolbox returned ownership of `in_buffer` to this callback.
+        // SAFETY: AudioToolbox returned ownership of `in_buffer` to this callback; raw field
+        // projections read and clear `user_data` without forming `&mut AudioQueueBuffer`.
         let played_frames = unsafe {
-            let frames = (*in_buffer).user_data as usize as u64;
-            (*in_buffer).user_data = std::ptr::null_mut();
+            let frames = (&raw const (*in_buffer).user_data).read().addr() as u64;
+            (&raw mut (*in_buffer).user_data).write(std::ptr::null_mut());
             frames
         };
         let mut g = pool.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -370,11 +169,9 @@ impl Drop for CoreAudioSink {
         self.pool.stopping.store(true, Ordering::Release);
         self.pool.ready.notify_all();
         if let Some(listener_ptr) = self.listener_ctx.take() {
-            let address = AudioObjectPropertyAddress {
-                selector: K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE,
-                scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
-                element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
-            };
+            let address = AudioObjectPropertyAddress::global(
+                K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE,
+            );
             // SAFETY: Removes the listener registered in `open` before dropping its `Arc` clone.
             unsafe {
                 let _ = AudioObjectRemovePropertyListener(
@@ -465,17 +262,20 @@ impl SinkDevice for CoreAudioSink {
         let to_write = want_frames.min(self.frames_per_buf);
         let byte_len = to_write * self.frame_bytes;
         // SAFETY: `send_buf.0` was popped exclusively from `pool.free` and has capacity for at
-        // least `self.frames_per_buf * self.frame_bytes` bytes.
+        // least `self.frames_per_buf * self.frame_bytes` bytes; raw field projections avoid
+        // forming `&mut AudioQueueBuffer` over AudioToolbox's C allocation, and `user_data`
+        // stores an integer frame count via `without_provenance_mut` (never dereferenced).
         unsafe {
-            let aq_buf = &mut *send_buf.0;
-            if aq_buf.audio_data.is_null() || (aq_buf.audio_data_bytes_capacity as usize) < byte_len {
+            let audio_data = (&raw const (*send_buf.0).audio_data).read();
+            let capacity = (&raw const (*send_buf.0).audio_data_bytes_capacity).read() as usize;
+            if audio_data.is_null() || capacity < byte_len {
                 let mut g = self.pool.state.lock().unwrap_or_else(PoisonError::into_inner);
                 g.push_unique(send_buf);
                 return Err(SinkError::Lost("AudioQueue buffer capacity too small".to_owned()));
             }
-            std::ptr::copy_nonoverlapping(pcm.as_ptr(), aq_buf.audio_data.cast::<u8>(), byte_len);
-            aq_buf.audio_data_byte_size = byte_len as u32;
-            aq_buf.user_data = to_write as *mut c_void;
+            std::ptr::copy_nonoverlapping(pcm.as_ptr(), audio_data.cast::<u8>(), byte_len);
+            (&raw mut (*send_buf.0).audio_data_byte_size).write(byte_len as u32);
+            (&raw mut (*send_buf.0).user_data).write(std::ptr::without_provenance_mut(to_write));
         }
         {
             let mut g = self.pool.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -489,7 +289,7 @@ impl SinkDevice for CoreAudioSink {
             let mut g = self.pool.state.lock().unwrap_or_else(PoisonError::into_inner);
             g.in_flight_frames = g.in_flight_frames.saturating_sub(to_write as u64);
             // SAFETY: Enqueue failed so we still retain exclusive ownership of `send_buf.0`.
-            unsafe { (*send_buf.0).user_data = std::ptr::null_mut() };
+            unsafe { (&raw mut (*send_buf.0).user_data).write(std::ptr::null_mut()) };
             g.push_unique(send_buf);
             return Err(classify_osstatus(enq_status, "AudioQueueEnqueueBuffer"));
         }
@@ -543,7 +343,7 @@ impl SinkDevice for CoreAudioSink {
 
 /// Opens a Core Audio / AudioToolbox output queue on the system default output device.
 pub(super) fn open(spec: &ReopenSpec) -> Result<OpenedSink, AudioOutputError> {
-    let device_id = default_output_device_id()
+    let device_id = default_device_id(K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE)
         .ok_or_else(|| AudioOutputError::OpenFailed("no default audio output device".to_owned()))?;
 
     let (mut rate, mut channels) = (spec.sample_rate, spec.channels);
@@ -552,7 +352,7 @@ pub(super) fn open(spec: &ReopenSpec) -> Result<OpenedSink, AudioOutputError> {
         if (MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&native_rate) {
             rate = native_rate;
         }
-        let native_channels = read_output_channels(device_id);
+        let native_channels = read_stream_channels(device_id, K_AUDIO_OBJECT_PROPERTY_SCOPE_OUTPUT);
         if (MIN_CHANNELS..=MAX_CHANNELS).contains(&native_channels) {
             channels = native_channels;
         } else if native_channels > MAX_CHANNELS {
@@ -565,17 +365,13 @@ pub(super) fn open(spec: &ReopenSpec) -> Result<OpenedSink, AudioOutputError> {
         SampleFormat::F32 => (K_AUDIO_FORMAT_FLAG_IS_FLOAT | K_AUDIO_FORMAT_FLAG_IS_PACKED, 32),
         SampleFormat::I16 => (K_AUDIO_FORMAT_FLAG_IS_SIGNED_INTEGER | K_AUDIO_FORMAT_FLAG_IS_PACKED, 16),
     };
-    let asbd = AudioStreamBasicDescription {
-        sample_rate: f64::from(rate),
-        format_id: K_AUDIO_FORMAT_LINEAR_PCM,
+    let asbd = AudioStreamBasicDescription::linear_pcm(
+        f64::from(rate),
+        channels,
         format_flags,
-        bytes_per_packet: frame_bytes as u32,
-        frames_per_packet: 1,
-        bytes_per_frame: frame_bytes as u32,
-        channels_per_frame: u32::from(channels),
         bits_per_channel,
-        reserved: 0,
-    };
+        frame_bytes as u32,
+    );
 
     let total_ms = spec.target_latency_ms(DEFAULT_PUSH_BUFFER_MS);
     let total_frames = ((u64::from(rate) * total_ms) / 1_000) as usize;
@@ -632,7 +428,7 @@ pub(super) fn open(spec: &ReopenSpec) -> Result<OpenedSink, AudioOutputError> {
             )));
         }
         // SAFETY: `buf` is freshly allocated and exclusively owned by `sink`.
-        unsafe { (*buf).user_data = std::ptr::null_mut() };
+        unsafe { (&raw mut (*buf).user_data).write(std::ptr::null_mut()) };
         sink.pool
             .state
             .lock()
@@ -641,11 +437,8 @@ pub(super) fn open(spec: &ReopenSpec) -> Result<OpenedSink, AudioOutputError> {
     }
 
     let listener_ptr = Arc::into_raw(pool);
-    let address = AudioObjectPropertyAddress {
-        selector: K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE,
-        scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
-        element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
-    };
+    let address =
+        AudioObjectPropertyAddress::global(K_AUDIO_HARDWARE_PROPERTY_DEFAULT_OUTPUT_DEVICE);
     // SAFETY: Registers a listener on the CoreAudio system object; removed in `CoreAudioSink::drop`.
     let listener_status = unsafe {
         AudioObjectAddPropertyListener(

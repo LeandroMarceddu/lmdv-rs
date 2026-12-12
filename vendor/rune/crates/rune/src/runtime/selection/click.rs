@@ -70,6 +70,18 @@ impl InputClick {
         self.presses.clear();
     }
 
+    /// Holds an input press without arming selection-extension dragging (used while a press inside
+    /// a non-empty selection waits for drag-threshold travel or plain-click release).
+    pub(in crate::runtime) fn hold_for_text_drag(&mut self) {
+        self.capture = Capture::Held { dragging: None };
+    }
+
+    /// Enqueues a single-click `Step::Down` paired with an `Action::Focus` (used when a plain
+    /// click inside a selection releases without dragging past threshold).
+    pub(in crate::runtime) fn push_down_step(&mut self, path: String, clicks: u8, mods: crate::Mods, direct: bool, touch: bool) {
+        self.steps.push_back((path, Step::Down { clicks, mods, direct, touch }));
+    }
+
     /// The field stops following the press: queued drag steps do nothing, and the press keeps
     /// the pointer until it releases.
     pub(in crate::runtime) fn drop_drag(&mut self) {
@@ -160,16 +172,60 @@ pub(in crate::runtime) struct ViewEditOverrides {
     pub(in crate::runtime) byte_order: Option<bool>,
     pub(in crate::runtime) input_budget: Option<crate::edit::InputBudget>,
     pub(in crate::runtime) return_inserts_newline: Option<bool>,
+    pub(in crate::runtime) substitutions: Option<crate::edit::TextSubstitutions>,
+    pub(in crate::runtime) text_replacements: Option<std::sync::Arc<[crate::edit::TextReplacement]>>,
+    pub(in crate::runtime) quote_style: Option<std::sync::Arc<crate::edit::QuoteStyle>>,
 }
 
 impl ViewEditOverrides {
     pub(in crate::runtime) fn from_input(inp: &crate::el::InputSpec) -> Self {
+        let suppressed = inp.edit.is_secure()
+            || !matches!(inp.input_mode, crate::InputMode::Text | crate::InputMode::Search);
+        let substitutions = if suppressed {
+            Some(crate::edit::TextSubstitutions::NONE)
+        } else {
+            inp.substitutions_override
+        };
+        let active_subs = inp.effective_substitutions(inp.edit.substitutions());
+        let text_replacements = if active_subs.text_replacement {
+            let sys = crate::spell::user_replacements();
+            match (&inp.text_replacements, sys.is_empty()) {
+                (Some(custom), true) => Some(std::sync::Arc::clone(custom)),
+                (None, false) => Some(
+                    sys.into_iter()
+                        .map(crate::edit::TextReplacement::from)
+                        .collect(),
+                ),
+                (Some(custom), false) => {
+                    let mut merged: Vec<crate::edit::TextReplacement> = custom.to_vec();
+                    for (replace, with) in sys {
+                        if !merged.iter().any(|e| e.replace == replace) {
+                            merged.push(crate::edit::TextReplacement::new(replace, with));
+                        }
+                    }
+                    Some(std::sync::Arc::from(merged))
+                }
+                (None, true) => None,
+            }
+        } else {
+            None
+        };
+        let quote_style = if active_subs.smart_quotes && inp.edit.quote_style().is_none() {
+            let locale = crate::labels::locale();
+            crate::spell::user_quotes(locale.as_deref().unwrap_or("en"))
+                .map(|q| std::sync::Arc::new(crate::edit::QuoteStyle::from_quad(q)))
+        } else {
+            None
+        };
         Self {
             concealed: inp.concealed_override.clone(),
             replacements: inp.replacements_override.clone(),
             byte_order: inp.byte_order_override,
             input_budget: inp.input_budget,
             return_inserts_newline: inp.return_inserts_newline_override,
+            substitutions,
+            text_replacements,
+            quote_style,
         }
     }
 }
@@ -180,6 +236,9 @@ pub(in crate::runtime) struct SavedEditOverrides {
     byte_order: Option<bool>,
     input_budget: Option<Option<crate::edit::InputBudget>>,
     return_inserts_newline: Option<bool>,
+    substitutions: Option<crate::edit::TextSubstitutions>,
+    text_replacements: Option<Option<std::sync::Arc<[crate::edit::TextReplacement]>>>,
+    quote_style: Option<Option<std::sync::Arc<crate::edit::QuoteStyle>>>,
 }
 
 impl SavedEditOverrides {
@@ -209,7 +268,32 @@ impl SavedEditOverrides {
             edit.set_return_inserts_newline(on);
             prev
         });
-        Self { concealed, replacements, byte_order, input_budget, return_inserts_newline }
+        let substitutions = overrides.substitutions.map(|subs| {
+            let prev = edit.substitutions();
+            edit.set_substitutions(subs);
+            prev
+        });
+        let text_replacements = overrides.text_replacements.map(|table| {
+            let prev_slice = edit.text_replacements();
+            let prev = (!prev_slice.is_empty()).then(|| std::sync::Arc::from(prev_slice));
+            edit.set_text_replacements(Some(table));
+            prev
+        });
+        let quote_style = overrides.quote_style.map(|style| {
+            let prev = edit.quote_style().cloned().map(std::sync::Arc::new);
+            edit.set_quote_style(Some(style));
+            prev
+        });
+        Self {
+            concealed,
+            replacements,
+            byte_order,
+            input_budget,
+            return_inserts_newline,
+            substitutions,
+            text_replacements,
+            quote_style,
+        }
     }
 
     pub(in crate::runtime) fn is_empty(&self) -> bool {
@@ -218,6 +302,9 @@ impl SavedEditOverrides {
             && self.byte_order.is_none()
             && self.input_budget.is_none()
             && self.return_inserts_newline.is_none()
+            && self.substitutions.is_none()
+            && self.text_replacements.is_none()
+            && self.quote_style.is_none()
     }
 
     pub(in crate::runtime) fn restore(&mut self, edit: &mut crate::edit::TextEdit) {
@@ -235,6 +322,15 @@ impl SavedEditOverrides {
         }
         if let Some(prev) = self.return_inserts_newline.take() {
             edit.set_return_inserts_newline(prev);
+        }
+        if let Some(prev) = self.substitutions.take() {
+            edit.set_substitutions(prev);
+        }
+        if let Some(prev) = self.text_replacements.take() {
+            edit.set_text_replacements(prev);
+        }
+        if let Some(prev) = self.quote_style.take() {
+            edit.set_quote_style(prev);
         }
     }
 }
@@ -296,10 +392,12 @@ impl Drop for StateOverrideGuard<'_> {
         }
         if std::thread::panicking() {
             drop(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.saved.restore((self.access)(self.app.states()));
+                if let Some(edit) = (self.access)(self.app.states()) {
+                    self.saved.restore(edit);
+                }
             })));
-        } else {
-            self.saved.restore((self.access)(self.app.states()));
+        } else if let Some(edit) = (self.access)(self.app.states()) {
+            self.saved.restore(edit);
         }
     }
 }
@@ -309,13 +407,13 @@ impl RuntimeCore {
     /// single-line horizontal scroll rule as paint (`links::origin`).
     pub(in crate::runtime) fn input_text_point(&self, i: usize, x: f32, y: f32) -> Option<[f32; 2]> {
         let n = &self.tree.nodes[i];
-        let (inp, spec, laid) = (n.input.as_deref()?, n.text.as_deref()?, n.text_layout.as_ref()?);
+        let (inp, spec, laid) = (n.input.as_deref()?, n.text_spec()?, n.text_layout()?);
         let flow = laid.view();
         let s = self.env.scale;
         let valid = self.tree.built && self.paint.drawn.len() == self.tree.nodes.len();
         let (rect, ux, uy) = if valid { self.unturned_box_and_point(i, x, y) } else { (n.target, x, y) };
         let z = if valid { self.paint.drawn_scale.get(i).copied().unwrap_or(1.0).max(1e-4) } else { 1.0 };
-        let [mut ox, oy] = links::origin(n, spec, flow, rect, s, z);
+        let [mut ox, oy] = links::origin(self.tree.tables.node_inset(n), spec, flow, rect, s, z);
         if inp.single_line {
             ox -= self.edit.single_line_scroll(&n.path) * z;
         }
@@ -328,7 +426,7 @@ impl RuntimeCore {
             return false;
         }
         let n = &self.tree.nodes[i];
-        let (Some(inp), Some(laid)) = (n.input.as_deref(), n.text_layout.as_ref()) else { return false };
+        let (Some(inp), Some(laid)) = (n.input.as_deref(), n.text_layout()) else { return false };
         let (Some([x0, y0]), Some([x1, y1])) = (self.input_text_point(i, from.0, from.1), self.input_text_point(i, to.0, to.1)) else { return false };
         let flow = laid.view();
         let s = self.env.scale;
@@ -341,7 +439,7 @@ impl RuntimeCore {
     /// `on_link` link or an `on_pill_press` pill chip when not dragging a selection).
     pub(in crate::runtime) fn input_pointer_cursor(&self, i: usize, x: f32, y: f32) -> bool {
         let Some(inp) = self.tree.nodes[i].input.as_deref() else { return false };
-        let input_link = self.tree.nodes[i].text.as_ref().is_some_and(|t| t.cold.on_link.is_some())
+        let input_link = self.tree.nodes[i].text().is_some_and(|t| t.cold.on_link.is_some())
             && (!self.edit.input_click.captured()
                 || self.pointer.press_held().is_some_and(|h| !h.moved && h.link.is_some()))
             && self.link_at(i, x, y).is_some();
@@ -362,7 +460,16 @@ impl RuntimeCore {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) fn input_down(&mut self, ji: usize, (x, y): (f32, f32), down_at: f64, second: bool, link: Option<usize>, direct: bool, activation: Option<crate::PressActivation>) {
         let shift = self.kbd.held_mods.shift;
-        let clicks = self.queue_input_focus_step(ji, (x, y), direct, false);
+        let clicks = self.record_input_clicks(ji, (x, y), shift, false);
+        if self.try_arm_text_drag(ji, (x, y), direct, clicks, shift) {
+            self.edit.input_click.hold_for_text_drag();
+            self.edit.caret_blink.activity();
+            let link = link.filter(|_| !shift && clicks == 1);
+            self.hold_input_press(ji, (x, y), down_at, second, link, u32::from(clicks), false, activation);
+            return;
+        }
+        self.edit.text_drag.cancel();
+        self.queue_input_focus_step_with(ji, (x, y), direct, false, clicks);
         let link = link.filter(|_| !shift && clicks == 1);
         self.hold_input_press(ji, (x, y), down_at, second, link, u32::from(clicks), false, activation);
     }
@@ -383,22 +490,31 @@ impl RuntimeCore {
         }
     }
 
-    fn queue_input_focus_step(&mut self, ji: usize, (x, y): (f32, f32), direct: bool, touch: bool) -> u8 {
+    fn record_input_clicks(&mut self, ji: usize, (x, y): (f32, f32), shift: bool, touch: bool) -> u8 {
         let now = self.now_clock();
-        let mods = self.kbd.held_mods;
-        let shift = mods.shift;
         let path = self.tree.nodes[ji].path.clone();
-        let clicks = if shift {
+        if shift {
             self.edit.input_click.presses.clear();
             1
         } else {
             self.edit.input_click.presses.press(&path, now, (x, y), self.double_click_interval, touch).min(3) as u8
-        };
-        self.edit.input_click.capture = Capture::Held { dragging: Some(path.clone()) };
-        self.edit.caret_blink.activity();
-        self.edit.input_click.steps.push_back((path.clone(), Step::Down { clicks, mods, direct, touch }));
-        self.frame.queue.push(Action::Focus(path, x, y));
+        }
+    }
+
+    fn queue_input_focus_step(&mut self, ji: usize, (x, y): (f32, f32), direct: bool, touch: bool) -> u8 {
+        let shift = self.kbd.held_mods.shift;
+        let clicks = self.record_input_clicks(ji, (x, y), shift, touch);
+        self.queue_input_focus_step_with(ji, (x, y), direct, touch, clicks);
         clicks
+    }
+
+    fn queue_input_focus_step_with(&mut self, ji: usize, (x, y): (f32, f32), direct: bool, touch: bool, clicks: u8) {
+        let mods = self.kbd.held_mods;
+        let path = self.tree.nodes[ji].path.clone();
+        self.edit.input_click.capture = Capture::Held { dragging: Some(path.to_string()) };
+        self.edit.caret_blink.activity();
+        self.edit.input_click.steps.push_back((path.to_string(), Step::Down { clicks, mods, direct, touch }));
+        self.frame.queue.push(Action::Focus(path.to_string(), x, y));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -407,10 +523,13 @@ impl RuntimeCore {
         // rest layout.
         let jn = &self.tree.nodes[ji];
         let path = jn.path.clone();
+        let click_slop = jn.handlers.click_slop.filter(|_| !touch);
         let d = self.down_drag(ji, x, y, clicks, touch);
-        let mut held = capture::Held::new(path, d, crate::PointerButton::Primary, (x, y), down_at, second, None).on_link(link).activation(activation).velocity(self.start_drag_velocity(touch));
+        let mut held = capture::Held::new(path.to_string(), d, crate::PointerButton::Primary, (x, y), down_at, second, None).on_link(link).activation(activation).velocity(self.start_drag_velocity(touch));
+        held.click_slop = click_slop;
         held.touch = touch;
         self.pointer.hold_press(held);
+        self.begin_pressing_observer();
     }
 
     /// Focuses text field `ji` with its caret at (x, y), as a single click does, but holds no
@@ -419,8 +538,8 @@ impl RuntimeCore {
     pub(in crate::runtime) fn place_caret(&mut self, ji: usize, x: f32, y: f32) {
         let path = self.tree.nodes[ji].path.clone();
         self.edit.input_click.presses.clear();
-        self.edit.input_click.steps.push_back((path.clone(), Step::Down { clicks: 1, mods: crate::Mods::default(), direct: false, touch: false }));
-        self.frame.queue.push(Action::Focus(path, x, y));
+        self.edit.input_click.steps.push_back((path.to_string(), Step::Down { clicks: 1, mods: crate::Mods::default(), direct: false, touch: false }));
+        self.frame.queue.push(Action::Focus(path.to_string(), x, y));
     }
 
     pub(in crate::runtime) fn input_drag(&mut self, x: f32, y: f32, drag_move: bool) {
@@ -428,7 +547,7 @@ impl RuntimeCore {
             return;
         }
         let Some(path) = self.edit.input_click.dragging_path().map(str::to_owned) else { return };
-        if self.pointer.press_held().is_some_and(|h| !press_run::within_drag_slop(h.at, (x, y), h.touch)) {
+        if self.pointer.press_held().is_some_and(|h| !h.within_slop((x, y))) {
             self.edit.input_click.presses.clear();
         }
         if self.tree.find_path(&path, |i| !self.subtree_exiting(i) && self.tree.nodes[i].input.is_some()).is_none() {
@@ -446,16 +565,15 @@ impl RuntimeCore {
             (None, None)
         } else if let (Some(inp), Some(laid), Some([tx, ty])) = (
             n.input.as_deref(),
-            n.text_layout.as_ref(),
+            n.text_layout(),
             self.input_text_point(i, x, y),
         ) {
             let flow = laid.view();
             let s = self.env.scale;
             let h = hit(&inp.edit, flow, tx, ty, s, inp.single_line);
             let glyph = n
-                .text
-                .as_deref()
-                .and_then(|spec| input_glyph_offset(&inp.edit, &spec.content, flow, h, tx, ty, s));
+                .text()
+                .and_then(|spec| input_glyph_offset(&inp.edit, spec.display_str(Some(inp)), flow, h, tx, ty, s));
             (Some(h.caret), glyph)
         } else {
             (None, None)
@@ -503,10 +621,14 @@ impl RuntimeCore {
             && self.allowed(i)
             && let Some(f) = self.tree.nodes[i].input.as_deref().and_then(|inp| inp.on_input_press.clone())
         {
-            let composing = self.tree.nodes[i].input.as_deref().is_some_and(|inp| {
-                inp.edit.preedit().is_some()
-                    || inp.access.as_ref().is_some_and(|access| access(app.states()).preedit().is_some())
-            });
+            let live = match self.tree.nodes[i].input.as_deref().and_then(|inp| inp.access.clone()) {
+                Some(access) => match access(app.states()) {
+                    Some(e) => e.preedit().is_some(),
+                    None => { self.edit.drop_input_drag(); return false; }
+                },
+                None => false,
+            };
+            let composing = live || self.tree.nodes[i].input.as_deref().is_some_and(|inp| inp.edit.preedit().is_some());
             if !composing {
                 let press = self.build_input_press(i, x, y, mods, u32::from(clicks), touch);
                 let prev_mods = std::mem::replace(&mut one.mods, mods);
@@ -528,11 +650,15 @@ impl RuntimeCore {
         };
         let single = self.tree.nodes[i].input.as_ref().is_some_and(|inp| inp.single_line);
         let overrides = self.tree.nodes[i].input.as_deref().map(ViewEditOverrides::from_input).unwrap_or_default();
-        let layout = self.tree.nodes[i].text_layout.clone();
+        let layout = self.tree.nodes[i].text_layout().cloned();
         let point = self.input_text_point(i, x, y);
         let s = self.env.scale;
         match step {
             Step::Down { clicks, mods, touch, .. } => {
+                if access(app.states()).is_none() {
+                    self.edit.drop_input_drag();
+                    return false;
+                }
                 let shift = mods.shift;
                 self.set_focus(app, Some(path), false);
                 if touch
@@ -546,7 +672,10 @@ impl RuntimeCore {
                 // the composition in place.
                 self.finish_ime(app, one, true);
                 let changed_sel = {
-                    let e = access(app.states());
+                    let Some(e) = access(app.states()) else {
+                        self.edit.drop_input_drag();
+                        return false;
+                    };
                     e.set_single_line(single);
                     e.break_history_group();
                     e.clear_typing_style();
@@ -602,7 +731,10 @@ impl RuntimeCore {
                     return false;
                 }
                 let changed_sel = {
-                    let e = access(app.states());
+                    let Some(e) = access(app.states()) else {
+                        self.edit.drop_input_drag();
+                        return false;
+                    };
                     e.set_single_line(single);
                     if e.preedit().is_some() {
                         self.edit.clear_input_click();

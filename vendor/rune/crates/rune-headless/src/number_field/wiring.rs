@@ -197,7 +197,7 @@ impl NumberFieldWiring {
         let cbs = self.callbacks();
         if let Some(codec) = &self.codec {
             let (lens, codec) = (synced, Rc::clone(codec));
-            return e.on_press_handler(TxHandler::from_erased(move |mut s, tx| {
+            return e.on_press(TxHandler::from_erased(move |mut s, tx| {
                 let (changed, committed, approx) =
                     codec::step_codec_by(codec.as_ref(), lens.call(s.reborrow()), delta);
                 if let Some(t) = changed {
@@ -207,7 +207,7 @@ impl NumberFieldWiring {
             }));
         }
         let (lens, spec) = (synced, self.spec);
-        e.on_press_handler(TxHandler::from_erased(move |mut s, tx| {
+        e.on_press(TxHandler::from_erased(move |mut s, tx| {
             let (changed, committed, text) = {
                 let nf = lens.call(s.reborrow());
                 let (ch, com) = spec.step_by(nf, delta);
@@ -241,7 +241,7 @@ impl NumberFieldWiring {
             let (lens, codec, ctrl, spec) =
                 (lens.clone(), Rc::clone(codec), self.controlled.clone(), self.spec);
             return base.on_drag_handler(DragHandler::from_erased(move |mut s, d, tx| {
-                let event = drag_to_scrub_event(&d, tx);
+                let event = drag_to_scrub_event(d, tx);
                 let effects = {
                     let nf = lens.call(s.reborrow());
                     if matches!(d.phase, Phase::Down)
@@ -263,7 +263,7 @@ impl NumberFieldWiring {
         }
         let (lens, spec, ctrl) = (lens.clone(), self.spec, self.controlled.clone());
         base.on_drag_handler(DragHandler::from_erased(move |mut s, d, tx| {
-            let event = drag_to_scrub_event(&d, tx);
+            let event = drag_to_scrub_event(d, tx);
             let effects = {
                 let nf = lens.call(s.reborrow());
                 if matches!(d.phase, Phase::Down)

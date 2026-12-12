@@ -10,7 +10,7 @@ impl RuntimeCore {
     pub(crate) fn help_target_truncated(&self, i: usize, target: Option<&str>) -> bool {
         let s = self.env.scale;
         let Some(target) = target else {
-            return self.tree.nodes[i].text_cut(s);
+            return self.tree.nodes[i].text_cut(&self.tree.tables, s);
         };
         if target.is_empty() {
             return false;
@@ -18,7 +18,7 @@ impl RuntimeCore {
         let nodes = &self.tree.nodes;
         let slot_path = nodes[i].path.as_str();
         let in_subtree = |root: usize, j: usize| {
-            std::iter::successors(nodes[j].parent, |&p| nodes[p].parent).any(|p| p == root)
+            std::iter::successors(nodes[j].parent(), |&p| nodes[p].parent()).any(|p| p == root)
         };
         let Some(root) = (i + 1..nodes.len())
             .take_while(|&j| in_subtree(i, j))
@@ -40,7 +40,7 @@ impl RuntimeCore {
             if j != root && !in_subtree(root, j) {
                 break;
             }
-            if nodes[j].text.is_none() || self.subtree_exiting(j) || self.subtree_unmounted(j) {
+            if nodes[j].text().is_none() || self.subtree_exiting(j) || self.subtree_unmounted(j) {
                 continue;
             }
             let opacity = self.paint.inh_scratch.get(j).map_or(1.0, |h| h.opacity);
@@ -51,7 +51,7 @@ impl RuntimeCore {
                 best = Some((j, opacity));
             }
         }
-        best.is_some_and(|(j, _)| nodes[j].text_cut(s))
+        best.is_some_and(|(j, _)| nodes[j].text_cut(&self.tree.tables, s))
     }
 
     /// Resolved node-level tooltip text for `i` after applying `help_cut`, `help_cut_target`, and

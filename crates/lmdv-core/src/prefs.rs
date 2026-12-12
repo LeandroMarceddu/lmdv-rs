@@ -1,5 +1,7 @@
 //! Persisted preferences: reader, theme, panels and editor.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The current preferences schema version.
@@ -198,6 +200,11 @@ pub struct ReaderPrefs {
     pub line_height: LineHeight,
     pub width: ColumnWidth,
     pub side_size: SideSize,
+    /// Typewriter/focus reading mode: dim everything outside the active line
+    /// and keep that line in the comfort band (OI-215). Off by default; an
+    /// older `prefs.json` needs no schema bump.
+    #[serde(default)]
+    pub focus_mode: bool,
 }
 
 impl Default for ReaderPrefs {
@@ -208,6 +215,7 @@ impl Default for ReaderPrefs {
             line_height: LineHeight::default(),
             width: ColumnWidth::default(),
             side_size: SideSize::default(),
+            focus_mode: false,
         }
     }
 }
@@ -271,6 +279,29 @@ impl Default for EditorPrefs {
     }
 }
 
+/// One saved tab set, in the on-disk shape shared with the app's workspace
+/// model (OI-210). Kept here so `Prefs` can carry workspaces without the core
+/// crate depending on `lmdv-app`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspacePref {
+    pub name: String,
+    pub paths: Vec<PathBuf>,
+}
+
+/// Named workspaces stored inside `prefs.json`, never in a separate store file.
+///
+/// Both fields carry `#[serde(default)]`: an older `prefs.json` loads as an
+/// empty set. `schema` mirrors the app's `workspace` schema and is normalized
+/// to 1 by the next save through the app's helpers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkspacePrefs {
+    #[serde(default)]
+    pub schema: u32,
+    #[serde(default)]
+    pub workspaces: Vec<WorkspacePref>,
+}
+
 /// The application preferences stored in `prefs.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -295,6 +326,15 @@ pub struct Prefs {
     /// `None` means no check has ever been recorded. A failed check stamps the
     /// day too, so a daily launch costs at most one request.
     pub last_update_check_day: Option<u64>,
+    /// Document paths awaiting a read (OI-206). Stored as plain paths so the
+    /// core crate stays independent of the app's `ReadingQueue`; the app folds
+    /// them into its ordered set when it loads preferences. Additive: an older
+    /// `prefs.json` without the field deserializes to an empty queue.
+    #[serde(default)]
+    pub reading_queue: Vec<PathBuf>,
+    /// Named tab sets (OI-210). Additive: an older `prefs.json` has none.
+    #[serde(default)]
+    pub workspaces: WorkspacePrefs,
 }
 
 impl Default for Prefs {
@@ -310,11 +350,35 @@ impl Default for Prefs {
             toolbar_buttons: ToolbarButtonSize::Small,
             editor: EditorPrefs::default(),
             last_update_check_day: None,
+            reading_queue: Vec::new(),
+            workspaces: WorkspacePrefs::default(),
         }
     }
 }
 
 impl Prefs {
+    /// The stored workspaces as plain `(name, paths)` pairs (OI-210).
+    ///
+    /// The app's pure workspace helpers live in `lmdv-app`, which the core
+    /// crate cannot depend on. These accessors let it read and replace the
+    /// stored set without either crate naming the other's types.
+    pub fn workspace_entries(&self) -> Vec<(String, Vec<PathBuf>)> {
+        self.workspaces.workspaces.iter().map(|entry| (entry.name.clone(), entry.paths.clone())).collect()
+    }
+
+    /// The schema carried by the stored workspace data.
+    pub fn workspace_schema(&self) -> u32 {
+        self.workspaces.schema
+    }
+
+    /// Replaces the stored workspaces from plain pairs.
+    pub fn set_workspace_entries(&mut self, schema: u32, entries: Vec<(String, Vec<PathBuf>)>) {
+        self.workspaces = WorkspacePrefs {
+            schema,
+            workspaces: entries.into_iter().map(|(name, paths)| WorkspacePref { name, paths }).collect(),
+        };
+    }
+
     /// Normalizes everything a hand-edited or older file could get wrong.
     pub fn sanitize(&mut self) {
         if self.schema == 0 {
@@ -348,6 +412,7 @@ mod tests {
         assert_eq!(prefs.reader.line_height, LineHeight::Normal);
         assert_eq!(prefs.reader.width, ColumnWidth::Normal);
         assert_eq!(prefs.reader.side_size, SideSize::Normal);
+        assert!(!prefs.reader.focus_mode, "focus mode is opt-in");
         assert_eq!(prefs.panels.left_width, 260);
         assert_eq!(prefs.panels.right_width, 240);
         assert!(!prefs.panels.left_hidden);
@@ -360,6 +425,7 @@ mod tests {
         assert!(prefs.editor.spellcheck);
         assert_eq!(prefs.editor.large_file_mode, LargeFileMode::Auto);
         assert!(prefs.editor.format_bar);
+        assert!(prefs.reading_queue.is_empty());
     }
 
     #[test]
@@ -378,6 +444,7 @@ mod tests {
                 line_height: LineHeight::Relaxed,
                 width: ColumnWidth::Wide,
                 side_size: SideSize::Large,
+                focus_mode: true,
             },
             panels: PanelPrefs { left_width: 400, right_hidden: true, ..PanelPrefs::default() },
             print_break_h1: true,
@@ -396,6 +463,7 @@ mod tests {
         assert_eq!(value["schema"], json!(PREFS_SCHEMA));
         assert_eq!(value["theme"], json!("sepia"));
         assert_eq!(value["reader"]["size"], json!(20));
+        assert_eq!(value["reader"]["focus_mode"], json!(true));
         assert_eq!(value["toolbar_buttons"], json!("large"));
         assert_eq!(value["editor"]["large_file_mode"], json!("auto"));
     }
@@ -481,6 +549,49 @@ mod tests {
     }
 
     #[test]
+    fn the_reading_queue_defaults_to_empty_and_round_trips() {
+        // An older prefs.json needs no schema bump: the field's serde default
+        // keeps it valid (OI-206).
+        let parsed: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert!(parsed.reading_queue.is_empty());
+
+        let prefs =
+            Prefs { reading_queue: vec![PathBuf::from("a.md"), PathBuf::from("docs/b.md")], ..Prefs::default() };
+        let text = serde_json::to_string(&prefs).unwrap();
+        let parsed: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.reading_queue, prefs.reading_queue);
+        assert_eq!(parsed, prefs);
+
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["reading_queue"], json!(["a.md", "docs/b.md"]));
+    }
+
+    #[test]
+    fn workspaces_default_to_empty_and_round_trip() {
+        // OI-210: an older prefs.json has no workspaces at all.
+        let parsed: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(parsed.workspaces, WorkspacePrefs::default());
+        assert!(parsed.workspaces.workspaces.is_empty());
+
+        let prefs = Prefs {
+            workspaces: WorkspacePrefs {
+                schema: 1,
+                workspaces: vec![WorkspacePref {
+                    name: "Docs".into(),
+                    paths: vec![PathBuf::from("a.md"), PathBuf::from("docs/b.md")],
+                }],
+            },
+            ..Prefs::default()
+        };
+        let text = serde_json::to_string(&prefs).unwrap();
+        let parsed: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed, prefs);
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["workspaces"]["schema"], json!(1));
+        assert_eq!(value["workspaces"]["workspaces"][0]["name"], json!("Docs"));
+    }
+
+    #[test]
     fn the_update_stamp_defaults_to_never_and_round_trips() {
         let parsed: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
         assert_eq!(parsed.last_update_check_day, None, "an older prefs.json needs no schema bump");
@@ -498,6 +609,19 @@ mod tests {
         assert_eq!(prefs.reader.size, 20);
         assert_eq!(prefs.reader.font, ReaderFont::Sans);
         assert_eq!(prefs.reader.line_height, LineHeight::Normal);
+        assert!(!prefs.reader.focus_mode, "an older reader block has focus mode off");
+    }
+
+    #[test]
+    fn focus_mode_defaults_to_off_and_round_trips() {
+        // OI-215: the flag is additive; old files stay valid without a bump.
+        let old: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert!(!old.reader.focus_mode);
+
+        let prefs = Prefs { reader: ReaderPrefs { focus_mode: true, ..ReaderPrefs::default() }, ..Prefs::default() };
+        let parsed: Prefs = serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(parsed, prefs);
+        assert!(parsed.reader.focus_mode);
     }
 
     #[test]

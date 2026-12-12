@@ -59,8 +59,10 @@ fn kit_text_input_and_text_area_read_only_forward_full_readonly_semantics() {
     let mut rt = Runtime::new(
         State {
             single: TextEdit::new("https://example.com/api"),
-            multi: TextEdit::new("line one
-line two"),
+            multi: TextEdit::new(
+                "line one
+line two",
+            ),
             sel_events: 0,
             changes: 0,
         },
@@ -110,14 +112,20 @@ line two"),
     rt.frame(0.0);
     rt.key(cmd('c'));
     rt.frame(0.0);
-    assert_eq!(board.content().unwrap().text(), "line one
-line two");
+    assert_eq!(
+        board.content().unwrap().text(),
+        "line one
+line two"
+    );
     rt.key(plain(Key::Enter));
     rt.frame(0.0);
     rt.key(plain(Key::Delete));
     rt.frame(0.0);
-    assert_eq!(rt.state.multi.text, "line one
-line two");
+    assert_eq!(
+        rt.state.multi.text,
+        "line one
+line two"
+    );
 
     // Field context menu on read-only TextArea has Copy enabled and Cut/Paste disabled.
     rt.key(plain(Key::ContextMenu));
@@ -126,19 +134,20 @@ line two");
     assert!(menu.find("copy").is_some_and(|i| i.is_enabled()));
     assert!(menu.find("cut").is_some_and(|i| !i.is_enabled()));
     assert!(menu.find("paste").is_some_and(|i| !i.is_enabled()));
-    let ids: Vec<&str> = menu.entries().iter().filter_map(|e| match e {
-        PopupEntry::Item(i) => Some(i.id()),
-        _ => None,
-    }).collect();
+    let ids: Vec<&str> = menu
+        .entries()
+        .iter()
+        .filter_map(|e| match e {
+            PopupEntry::Item(i) => Some(i.id()),
+            _ => None,
+        })
+        .collect();
     assert!(!ids.contains(&"spellcheck"));
 
     // AccessKit reports read-only and refuses SetValue on both kit controls.
     let tree = rt.accessibility_tree();
-    let ro_inputs: Vec<_> = tree
-        .nodes
-        .iter()
-        .filter(|(_, n)| matches!(n.label(), Some("Endpoint" | "Preview")))
-        .collect();
+    let ro_inputs: Vec<_> =
+        tree.nodes.iter().filter(|(_, n)| matches!(n.label(), Some("Endpoint" | "Preview"))).collect();
     assert_eq!(ro_inputs.len(), 2);
     for (_, node) in ro_inputs {
         assert!(node.is_read_only());

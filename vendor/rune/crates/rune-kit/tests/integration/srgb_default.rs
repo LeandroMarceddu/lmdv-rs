@@ -13,21 +13,14 @@ fn gallery_card(_: &(), cx: &mut Cx<()>) -> El {
         .child(Button::new("Save").variant(ButtonVariant::Contrast).build(k))
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).build(k))
         .child(Button::new("Disabled").variant(ButtonVariant::Contrast).disabled(true).build(k));
-    col()
-        .w_full()
-        .h_full()
-        .fill(k.c.bg_base)
-        .padding(16.0)
-        .gap(12.0)
-        .child(controls)
-        .child(
-            col()
-                .padding(12.0)
-                .radius(8.0)
-                .fill(k.c.layer_01)
-                .border(1.0, k.c.border_muted)
-                .child(Badge::new("sRGB default").build(k)),
-        )
+    col().w_full().h_full().fill(k.c.bg_base).padding(16.0).gap(12.0).child(controls).child(
+        col()
+            .padding(12.0)
+            .radius(8.0)
+            .fill(k.c.layer_01)
+            .border(1.0, k.c.border_muted)
+            .child(Badge::new("sRGB default").build(k)),
+    )
 }
 
 #[test]

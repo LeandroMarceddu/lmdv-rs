@@ -26,41 +26,66 @@
 //! On Windows, Media Foundation decodes on a thread per clip, on the GPU where it can, into
 //! shared NV12 textures Rune samples in place; WASAPI plays the sound (`windows`).
 //!
+//! On Linux, GStreamer 1.0 (`playbin3`/`playbin` + `appsink`, loaded at runtime via `dlopen`)
+//! decodes video into NV12 or BGRA frames pushed to [`NativeSurface`] and plays audio through the
+//! system audio sink (`linux`). No GStreamer development headers are needed at build time;
+//! install `gstreamer1.0` and `gst-plugins-base`/`good`/`bad`/`libav` at runtime for codec
+//! support. Missing runtime libraries fail cleanly with [`PlayerState::Failed`].
+//!
+//! On Android, `MediaExtractor` + hardware `MediaCodec` + `ImageReader` (`YUV_420_888`) decode
+//! video frames into [`NativeSurface`] and `AudioTrack` plays audio (`android`), bridged through
+//! `dev.rune.RuneMediaPlayer`.
+//!
 //! On the web, with `web-video`, the browser handles decoding and audio output, and a detached
 //! `<video>` feeds decoded pictures to the GPU. Same-origin or CORS-enabled URLs are supported;
 //! custom headers are not, and audible playback typically needs a user gesture.
 //!
 //! Other platforms report [`PlayerState::Failed`] and draw a neutral placeholder for video.
 
+#[cfg(any(target_os = "android", test))]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+mod android;
+#[cfg(target_os = "android")]
+use self::android as backend;
 mod control;
-#[cfg(all(target_os = "macos", feature = "ogg-audio"))]
+#[cfg(all(target_os = "macos", feature = "macos-media", feature = "ogg-audio"))]
 mod foreign;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod linux;
+#[cfg(target_os = "linux")]
+use self::linux as backend;
+#[cfg(all(target_os = "macos", feature = "macos-media"))]
 mod macos;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "macos-media"))]
 use macos as backend;
 #[cfg(any(target_os = "windows", test))]
-mod nv12;
+pub(crate) mod nv12;
 #[cfg(any(target_os = "windows", test))]
 mod pcm;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "windows", test))]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod playout;
+#[cfg_attr(not(all(target_os = "macos", feature = "macos-media")), allow(dead_code))]
 mod phases;
 mod player;
 mod probe;
 mod source;
 mod thumbnails;
-#[cfg(any(target_os = "macos", test))]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(all(target_os = "macos", feature = "macos-media"), test))]
+#[cfg_attr(not(all(target_os = "macos", feature = "macos-media")), allow(dead_code))]
 mod turn;
-#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_arch = "wasm32", feature = "web-video"))))]
+#[cfg_attr(not(all(target_os = "macos", feature = "macos-media")), allow(dead_code))]
+mod virtual_plan;
+#[cfg(not(any(all(target_os = "macos", feature = "macos-media"), target_os = "windows", target_os = "linux", target_os = "android", all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"))))]
 mod unsupported;
-#[cfg(not(any(target_os = "macos", target_os = "windows", all(target_arch = "wasm32", feature = "web-video"))))]
+#[cfg(not(any(all(target_os = "macos", feature = "macos-media"), target_os = "windows", target_os = "linux", target_os = "android", all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"))))]
 use unsupported as backend;
 mod waker;
-#[cfg(any(all(target_arch = "wasm32", feature = "web-video"), test))]
-#[cfg_attr(not(all(target_arch = "wasm32", feature = "web-video")), allow(dead_code))]
+#[cfg(any(all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"), test))]
+#[cfg_attr(not(all(target_arch = "wasm32", target_os = "unknown", feature = "web-video")), allow(dead_code))]
 mod web;
-#[cfg(all(target_arch = "wasm32", feature = "web-video"))]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "web-video"))]
 use self::web as backend;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -83,19 +108,24 @@ pub use player::PlayerState;
 pub use player::Video;
 pub use probe::MediaInfo;
 pub use probe::probe_media;
+pub use source::ByteStream;
 pub use source::MediaRequest;
 pub use source::MediaSource;
+pub use source::MediaStream;
 pub use thumbnails::Thumbnail;
 pub use thumbnails::ThumbnailPrecision;
 pub use thumbnails::ThumbnailRequest;
 pub use thumbnails::Thumbnails;
 pub(crate) use waker::WakerSlot;
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub use self::android::bridge as android_bridge;
 #[cfg(target_os = "windows")]
 #[doc(hidden)]
 pub use self::windows::{LayerStatus, LayerSurface};
 #[cfg(target_os = "windows")]
 pub(crate) use self::windows::release_removed_device;
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, target_os = "macos", feature = "macos-media"))]
 pub(crate) use macos::test_frames;
 
 use crate::native_surface::{ByteFrame, NativeSurface};
@@ -111,11 +141,63 @@ pub(crate) const DEFAULT_FRAME: f64 = 1.0 / 30.0;
 #[doc(hidden)]
 pub const WAKE_MIN: f64 = 0.002;
 
+/// Parameters for one virtual-clock video frame decode.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(all(target_os = "macos", feature = "macos-media")), allow(dead_code))]
+pub(crate) struct VirtualFrameRequest {
+    /// Target presentation timestamp in seconds (the middle of the requested frame).
+    pub at: f64,
+    /// Nominal seconds per frame from clip metadata.
+    pub frame_step: f64,
+    /// Surface drawn pixel bounds `(width, height)`, or `None` for uncapped natural resolution.
+    pub drawn_px: Option<(u32, u32)>,
+}
+
+/// Decoded virtual-clock picture returned by a platform backend.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", feature = "macos-media"),
+        target_os = "windows",
+        target_os = "linux",
+        target_os = "android"
+    )),
+    allow(dead_code)
+)]
+pub(crate) enum VirtualPicture {
+    Bytes {
+        frame: ByteFrame,
+        orient: crate::native_surface::Orient,
+    },
+    #[cfg(all(target_os = "macos", feature = "macos-media"))]
+    PixelBuffer {
+        buffer: crate::native_surface::macos::PixelBuffer,
+        orient: crate::native_surface::Orient,
+    },
+}
+
+impl VirtualPicture {
+    pub(crate) fn max_side(&self) -> u32 {
+        match self {
+            Self::Bytes { frame, .. } => frame.width.max(frame.height),
+            #[cfg(all(target_os = "macos", feature = "macos-media"))]
+            Self::PixelBuffer { buffer, .. } => buffer.size().map_or(0, |[w, h]| w.max(h)),
+        }
+    }
+
+    pub(crate) fn push_to(self, surface: &NativeSurface, id: u64) -> Result<(), String> {
+        match self {
+            Self::Bytes { frame, orient } => surface.push_bytes_oriented(frame, id, orient),
+            #[cfg(all(target_os = "macos", feature = "macos-media"))]
+            Self::PixelBuffer { buffer, orient } => surface.push_oriented(buffer, id, orient),
+        }
+    }
+}
+
 /// Opens a source into the facts a player needs, or says why it can't.
 type Probe = fn(&mut backend::Native, &MediaSource, &[(String, String)], Kind) -> Result<Meta, String>;
 
-/// Decodes the picture at a time, with its media presentation timestamp.
-type Decode = fn(&mut backend::Native, &MediaSource, &[(String, String)], f64) -> Result<(ByteFrame, f64), String>;
+/// Decodes the picture at a virtual-clock request, with its media presentation timestamp.
+type Decode = fn(&mut backend::Native, &MediaSource, &[(String, String)], VirtualFrameRequest) -> Result<(VirtualPicture, f64), String>;
 
 /// Windows: shows a clip's video in a compositor layer, or (None) asks for none.
 #[cfg(target_os = "windows")]
@@ -224,16 +306,19 @@ mod clock_tests;
 #[cfg(test)]
 mod probe_tests;
 #[cfg(test)]
+#[path = "source_tests.rs"]
+mod source_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod thumbnails_tests;
 #[cfg(test)]
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(all(target_os = "macos", feature = "macos-media")))]
 #[path = "macos/pip_state.rs"]
 #[allow(dead_code)]
 mod mac_pip_state;
 #[cfg(test)]
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(all(target_os = "macos", feature = "macos-media")))]
 #[path = "macos/playback.rs"]
 #[allow(dead_code)]
 mod mac_playback;
@@ -242,3 +327,8 @@ mod mac_playback;
 #[path = "windows/machine.rs"]
 #[allow(dead_code)]
 mod win_machine;
+#[cfg(test)]
+#[cfg(not(target_os = "windows"))]
+#[path = "windows/audio/endpoint.rs"]
+#[allow(dead_code)]
+mod win_audio_endpoint;

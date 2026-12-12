@@ -1,5 +1,5 @@
 //! Opt-in permanent CPU presentation path for transparent overlays on Windows
-//! (`ConfiguredOverlay::renderer(RendererKind::Cpu)`).
+//! (`OverlaySpec::renderer(RendererKind::Cpu)`).
 //!
 //! Keeps the default `RendererKind::Gpu` overlay path untouched (`overlay/draw.rs` and
 //! `overlay/surface.rs` take zero new branches for GPU overlays). On Windows, a CPU overlay creates
@@ -106,7 +106,6 @@ pub(crate) const fn select_overlay_backend(
     cpu_layered_failed: bool,
 ) -> OverlayBackendChoice {
     match requested {
-        RendererKind::Gpu => OverlayBackendChoice::Gpu,
         RendererKind::Cpu => {
             if !matches!(target, OverlayTarget::Windows) {
                 OverlayBackendChoice::GpuPlatformUnsupported
@@ -118,6 +117,8 @@ pub(crate) const fn select_overlay_backend(
                 OverlayBackendChoice::WindowsCpuLayered
             }
         }
+        RendererKind::Gpu => OverlayBackendChoice::Gpu,
+        _ => OverlayBackendChoice::Gpu,
     }
 }
 
@@ -166,6 +167,10 @@ const fn needs_gpu_bit(reason: NeedsGpu) -> u16 {
         NeedsGpu::SlugText => 1 << 2,
         NeedsGpu::LayerBlur => 1 << 3,
         NeedsGpu::ElementShader => 1 << 10,
+        NeedsGpu::LayerMask => 1 << 11,
+        NeedsGpu::LayerMotionBlur => 1 << 12,
+        NeedsGpu::ScrollFadeBlur => 1 << 13,
+        NeedsGpu::LayerDropShadow => 1 << 14,
         NeedsGpu::TurnedLayer => 1 << 4,
         NeedsGpu::BackdropBlur => 1 << 5,
         NeedsGpu::Effect => 1 << 6,
@@ -299,6 +304,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
             .lcd(false)
             .srgb_blend(rt.srgb_blend())
             .fade_stops(rt.fade_stops())
+            .backdrop_filters(rt.backdrop_filters())
             .native_surfaces(!rt.surfaces.is_empty())
             .compositor(false)
             .font_smoothing(rt.font_smoothing());
@@ -317,9 +323,17 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
                     NeedsGpuAction::DegradedPaint(reason) => {
                         let first = Self::note_logged_bit(&mut self.logged_needs_gpu, reason);
                         if first {
-                            eprintln!(
-                                "rune: overlay {name} on CPU renderer degraded GPU-only feature {reason:?}; \
+                            let msg = format!(
+                                "overlay {name} on CPU renderer degraded GPU-only feature {reason:?}; \
                                  check Cx::renderer_kind() to adapt or use RendererKind::Gpu"
+                            );
+                            eprintln!("rune: {msg}");
+                            rune_core::diagnostic::emit(
+                                rune_core::diagnostic::DiagnosticSubsystem::Overlay,
+                                rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                                rune_core::diagnostic::DiagnosticCode::OverlayFeatureFallback,
+                                Some(name),
+                                &msg,
                             );
                         }
                         let degraded_scene = scene.degraded(true);
@@ -366,9 +380,17 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
     fn handle_non_degradable(&mut self, name: &str, reason: NeedsGpu) -> CpuPaintOutcome {
         let first = Self::note_logged_bit(&mut self.logged_needs_gpu, reason);
         if first {
-            eprintln!(
-                "rune: overlay {name} on CPU renderer hit non-degradable GPU-only feature {reason:?}; \
+            let msg = format!(
+                "overlay {name} on CPU renderer hit non-degradable GPU-only feature {reason:?}; \
                  switch to RendererKind::Gpu or avoid {reason:?} on CPU overlays"
+            );
+            eprintln!("rune: {msg}");
+            rune_core::diagnostic::emit(
+                rune_core::diagnostic::DiagnosticSubsystem::Overlay,
+                rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                rune_core::diagnostic::DiagnosticCode::OverlayFeatureFallback,
+                Some(name),
+                &msg,
             );
         }
         if self.presenter.has_presented() {

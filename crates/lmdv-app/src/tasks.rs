@@ -170,7 +170,7 @@ pub fn task_control_wire() -> TaskControlWire {
         let keyed = task.clone();
         control
             .key(task_hit_key(task))
-            .on_press_tx(move |state: &mut WindowState, _tx: &mut Tx| state.toggle_task(&pressed))
+            .on_press(move |state: &mut WindowState, _tx: &mut Tx| state.toggle_task(&pressed))
             .on_key(move |state: &mut WindowState, event: &KeyEvent, _tx: &mut Tx| {
                 let activate = event.key == Key::Enter || matches!(&event.key, Key::Text(text) if text == " ");
                 if activate {

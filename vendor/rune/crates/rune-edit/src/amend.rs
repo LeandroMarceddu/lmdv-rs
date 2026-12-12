@@ -53,8 +53,12 @@ impl TextEdit {
     /// e.undo();
     /// assert_eq!(e.text, "");
     /// ```
+    #[inline]
     pub fn amend_text(&mut self, text: impl Into<String>) {
-        let mut next = text.into();
+        self.amend_text_inner(text.into());
+    }
+
+    fn amend_text_inner(&mut self, mut next: String) {
         if next == self.text {
             if self.secure {
                 wipe(&mut next);
@@ -70,6 +74,7 @@ impl TextEdit {
             self.focus = map_offset(&self.text, &next, pre, old_mid, new_mid, self.focus);
             let mut old = std::mem::replace(&mut self.text, next);
             wipe(&mut old);
+            self.content_rev.bump();
             self.column = Column::Free;
             self.affinity = parley::Affinity::Downstream;
             self.sync_invariants();
@@ -81,6 +86,7 @@ impl TextEdit {
         let recorded = self.recording().then(|| (self.meta_now(), self.prior(&self.text, all_collapsed)));
 
         let old = std::mem::replace(&mut self.text, next);
+        self.content_rev.bump();
 
         // Remap primary and secondary carets.
         self.anchor = map_offset(&old, &self.text, pre, old_mid, new_mid, self.anchor);
@@ -279,8 +285,12 @@ impl TextEdit {
     /// e.redo();
     /// assert_eq!(e.text, "previous command");
     /// ```
+    #[inline]
     pub fn replace_text_recorded(&mut self, text: impl Into<String>) {
-        let next = text.into();
+        self.replace_text_recorded_inner(text.into());
+    }
+
+    fn replace_text_recorded_inner(&mut self, next: String) {
         if self.secure {
             self.replace_text(next);
             return;
@@ -304,6 +314,7 @@ impl TextEdit {
         let new_len = next.len();
         wipe(&mut self.text);
         self.text = next;
+        self.content_rev.bump();
         self.anchor = new_len;
         self.focus = new_len;
         self.secondary.clear();

@@ -262,7 +262,7 @@ fn tween_survives_unrelated_commit_and_smooth_spring_does_not_jump_or_warn() {
                     .h(20.0)
                     .live_width(s.spring_w.smooth(Spring::new(0.4, 0.0)))
                     .fill(PANEL)
-                    .on_press_tx(|st: &mut S, tx: &mut Tx| {
+                    .on_press(|st: &mut S, tx: &mut Tx| {
                         st.spring_w.set(300.0);
                         tx.live_only();
                     }),
@@ -373,7 +373,7 @@ fn layout_size_reader_updates_after_live_width_and_smoothed_virtual_rows_remount
         .nodes
         .iter()
         .find(|n| n.key.as_deref() == Some("readout"))
-        .and_then(|n| n.text.as_deref())
+        .and_then(|n| n.text_spec())
         .map(|t| t.content.clone());
     assert_eq!(readout.as_deref(), Some("w=245"), "Cx::layout_size reader updated to new live_width");
 

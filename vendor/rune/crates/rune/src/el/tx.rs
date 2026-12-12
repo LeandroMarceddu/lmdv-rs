@@ -19,11 +19,14 @@ mod commit;
 mod elements;
 mod focus;
 mod hover;
+mod keymap;
 mod keys;
 mod pick;
 mod press;
 mod rects;
 mod scroll;
+#[cfg(any(test, feature = "test-support"))]
+mod test_support;
 mod wake;
 mod window;
 
@@ -32,18 +35,25 @@ pub(crate) use appearance::PreparedRequest;
 pub(crate) use capture::{SubtreeCaptureFn, SubtreeCaptureRequest};
 pub(crate) use cold::{SharedWindowRequest, TraceCalls, TxCold};
 pub(crate) use commit::{Commit, MotionSource};
+pub(crate) use elements::GpuResourcesRead;
 pub(crate) use focus::{FocusAsk, MenuReturnFocusOp, SelectRequest};
 pub(crate) use hover::{HoverSnapshot, innermost_key as innermost_hover_key};
+pub(crate) use keymap::{KeymapSnapshot, KeymapTxOp};
 pub(crate) use keys::{InputVisualSnapshot, InputVisualSource};
 pub use press::PressActivation;
 pub use scroll::ScrollGlide;
 pub use wake::WakeKey;
 pub(crate) use wake::{KeyedWake, KeyedWakeOp, normalize_wake_deadline};
 pub(crate) use window::FullScreenRequest;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{FocusKind, FocusRequest, KeyedWakeKind, KeyedWakeRequest, Requested, RevealRequest};
 pub use window::Shell;
 
 #[cfg(test)]
 mod cold_tests;
+
+#[cfg(test)]
+mod test_support_tests;
 
 #[cfg(test)]
 #[path = "tx/wake_tests.rs"]
@@ -99,6 +109,9 @@ pub struct Tx {
     pub(crate) polled_change: bool,
     pub(crate) color_motion: Option<Spring>,
     pub(crate) relayout: bool,
+    /// Internal bookkeeping commit (virtual-window remount, stale-extent pass, focus follow-up)
+    /// that snaps newly mounted layout without landing active stick-to-bottom scroll `Slack`.
+    pub(crate) preserve_scroll_slack: bool,
     /// The viewport moved only because the window's own resize animation stepped it.
     pub(crate) window_step: bool,
     pub(crate) wakes: Vec<std::time::Duration>,
@@ -108,7 +121,7 @@ pub struct Tx {
     /// `Tx::drag_id`.
     pub(crate) drag_id: Option<FileDragId>,
     /// `Tx::drop_point`.
-    pub(crate) drop_point: Option<PointerEvent>,
+    pub(crate) drop_point: Option<Box<PointerEvent>>,
     /// `Tx::drag_paths`.
     pub(crate) drag_paths: Option<Rc<[std::path::PathBuf]>>,
     /// `Tx::drag_mods`.
@@ -125,11 +138,13 @@ pub struct Tx {
     /// [`Tx::press_activation`].
     pub(crate) press_activation: Option<PressActivation>,
     /// `Tx::press_point`.
-    pub(crate) press_point: Option<PointerEvent>,
+    pub(crate) press_point: Option<Box<PointerEvent>>,
     /// Modifier keys held as the handler runs.
     pub(crate) mods: crate::Mods,
     /// Extended lock and modifier state as the handler runs (`Tx::key_modifier_state`).
     pub(crate) key_modifier_state: crate::KeyModifierState,
+    /// Per-runtime [`KeyPlatform`](crate::KeyPlatform) override (`Tx::key_platform`).
+    pub(crate) key_platform: Option<crate::KeyPlatform>,
     pub(crate) blur: bool,
     /// `Tx::focus_visible`.
     pub(crate) focus_visible: bool,
@@ -164,6 +179,9 @@ pub struct Tx {
     pub(crate) local_only: bool,
     /// `Tx::clock`.
     pub(crate) clock: f64,
+    /// Current wall-clock timestamp in nanoseconds since `UNIX_EPOCH` when constructed by a
+    /// runtime (`Tx::wall_time`, `Tx::unix_ms`). `None` falls back to `crate::time::system_now`.
+    pub(crate) wall_time_ns: Option<i128>,
     /// `Tx::t`.
     pub(crate) t: f64,
     /// `Tx::scale` (0 when unset on `Tx::default()`, which reads as 1.0).
@@ -198,6 +216,23 @@ impl Tx {
         self.cold_mut().evict_memos.push(prefix.into());
     }
 
+    /// Queues an isolated invalidation of a [`RetainedRegion`](crate::RetainedRegion) in call
+    /// order. Rolls back automatically if this handler panics under panic recovery.
+    pub fn invalidate_region(&mut self, token: crate::memo::retained::RegionToken) {
+        self.cold_mut().retained_invalidations.push(token);
+    }
+
+    /// Marks that this handler mutated state read only by the targeted
+    /// [`RetainedRegion`](crate::RetainedRegion), skipping a full root `view()` rebuild unless
+    /// another handler, environment change, focus/IME constraint, or layout-bounds escape requires
+    /// fallback. Call alongside additional [`invalidate_region`](Self::invalidate_region) calls
+    /// when one handler updates multiple retained regions.
+    pub fn retained_only(&mut self, token: crate::memo::retained::RegionToken) {
+        let cold = self.cold_mut();
+        cold.retained_invalidations.push(token);
+        cold.retained_only = true;
+    }
+
     /// Whether this runtime has an attached motion or tooling trace.
     pub fn tracing(&self) -> bool { self.cold().is_some_and(|cold| cold.trace.is_some()) }
 
@@ -207,7 +242,7 @@ impl Tx {
         self.cold().is_some_and(|cold| {
             cold.scrolls()
                 || !cold.keep_on_screen.is_empty() || !cold.text_flights.is_empty() || !cold.launches.is_empty()
-                || !cold.pick_reads.is_empty() || !cold.highlight_reads.is_empty() || !cold.subtree_captures.is_empty() || !cold.haptics.is_empty() || !cold.frame_captures.is_empty() || !cold.after_presented.is_empty() || cold.select.is_some() || cold.field_menu_resolution.is_some() || cold.popup_menu_resolution.is_some() || !cold.drop_finishes.is_empty() || cold.recover_panic
+                || !cold.pick_reads.is_empty() || !cold.highlight_reads.is_empty() || !cold.subtree_captures.is_empty() || !cold.haptics.is_empty() || !cold.frame_captures.is_empty() || !cold.after_presented.is_empty() || cold.select.is_some() || cold.field_menu_resolution.is_some() || cold.popup_menu_resolution.is_some() || !cold.drop_finishes.is_empty() || cold.recover_panic || !cold.retained_invalidations.is_empty()
         })
     }
 
@@ -356,6 +391,26 @@ impl Tx {
         self.clock
     }
 
+    /// The current wall-clock time as this handler or `poll` runs (from the runtime's virtual
+    /// wall clock in headless tests when configured via
+    /// [`Runtime::set_wall_time`](crate::Runtime::set_wall_time), or
+    /// [`rune::time::system_now`](crate::time::system_now) live).
+    pub fn wall_time(&self) -> crate::time::SystemTime {
+        match self.wall_time_ns {
+            Some(ns) => crate::clock::unix_ns_to_system_time(ns),
+            None => crate::time::system_now(),
+        }
+    }
+
+    /// The current wall-clock time in milliseconds since `UNIX_EPOCH` (matching
+    /// [`LocalTime::at`](crate::time::LocalTime::at)).
+    pub fn unix_ms(&self) -> i64 {
+        let ns = self
+            .wall_time_ns
+            .unwrap_or_else(|| crate::clock::system_time_to_unix_ns(crate::time::system_now()));
+        crate::clock::unix_ns_to_unix_ms(ns)
+    }
+
     /// The window's scaled animation time in seconds (`Runtime::t`) as this handler or `poll`
     /// runs, slowed or paused by [`Cx::time_scale`](crate::Cx::time_scale) and the playground's
     /// stage time controls. Use this beside [`Self::clock`] for app-stepped motion so it slows,
@@ -409,8 +464,9 @@ impl Tx {
     /// re-run the view or lay it out. The frame still draws the new live values, hit tests
     /// against where they put elements, and reports [`El::on_drawn_layout`]. Whatever else the
     /// handler asked of its `Tx` (a scroll, a copy, `wake_after`) still happens. It works in
-    /// pointer, gesture, key, press and hover handlers and in [`El::on_layout_tx`] and
-    /// [`El::on_drawn_layout_tx`].
+    /// pointer, gesture, key, press and hover handlers, in [`El::on_layout_tx`] and
+    /// [`El::on_drawn_layout_tx`], and in pick and read callbacks such as [`Tx::element_at`] and
+    /// [`Tx::read_layout`].
     /// Editing, paste and file-drop actions still commit Rune's own changes. A handler that
     /// declines its event (returns false) takes it back, and an event several handlers take is
     /// live-only only if each says so. It's the handler form of
@@ -538,6 +594,12 @@ impl Tx {
     /// follow-the-end (opening or returning to a session, guarantee 8).
     pub fn settle(&mut self) {
         self.commit = Commit::Settle;
+    }
+
+    /// Apply this change with no animation and land every running track without re-pinning
+    /// scrolled-up stick-to-bottom viewports to their end (returning to a scrolled-up session).
+    pub fn settle_keep_scroll(&mut self) {
+        self.commit = Commit::SettleKeepScroll;
     }
 
     /// Animate this change's colours with `spring` (a theme change uses `tok::motion::CALM`).

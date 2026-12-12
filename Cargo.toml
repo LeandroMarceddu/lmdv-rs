@@ -16,6 +16,7 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     "accessibility",
     "dbus",
     "svg",
+    "media",
     "wayland-csd-title",
     # Rune f22ab04 gates X11 behind a feature that is off with default-features = false.
     "x11",
@@ -35,9 +36,6 @@ naga = { path = "vendor/rune/vendor/naga" }
 winit = { path = "vendor/rune/vendor/winit" }
 sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
 parley_engine = { path = "vendor/rune/vendor/parley_engine" }
-accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
-accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }
-accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
 
 [profile.dev]
 # Full debug info makes the app and test binaries ~1.3 GB each; line tables

@@ -28,7 +28,8 @@ pub(super) struct Uniform {
     /// Blur sigma in mask texels.
     pub(super) sigma: f32,
     pub(super) opacity: f32,
-    pub(super) _unused: [f32; 2],
+    pub(super) window_opacity: f32,
+    pub(super) _unused: f32,
 }
 
 const _: () = {
@@ -43,7 +44,8 @@ const _: () = {
     assert!(offset_of!(Uniform, pad) == 44);
     assert!(offset_of!(Uniform, sigma) == 48);
     assert!(offset_of!(Uniform, opacity) == 52);
-    assert!(offset_of!(Uniform, _unused) == 56);
+    assert!(offset_of!(Uniform, window_opacity) == 56);
+    assert!(offset_of!(Uniform, _unused) == 60);
 };
 
 pub(super) const SHADER: &str = r#"
@@ -57,7 +59,8 @@ struct W {
     pad: f32,
     sigma: f32,
     opacity: f32,
-    unused: vec2<f32>,
+    window_opacity: f32,
+    unused: f32,
 };
 @group(0) @binding(0) var<uniform> w: W;
 @group(0) @binding(1) var tex: texture_2d<f32>;
@@ -99,7 +102,7 @@ fn rounded(p: vec2<f32>) -> f32 {
 @fragment fn fs_window(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let local = p.xy - w.origin;
     let color = textureLoad(tex, vec2<i32>(floor(local)), 0);
-    return color * clamp(0.5 - rounded(local), 0.0, 1.0);
+    return color * (clamp(0.5 - rounded(local), 0.0, 1.0) * w.window_opacity);
 }
 
 // The window's alpha inside its corners, DOWN x DOWN pixels to a texel.
@@ -146,6 +149,50 @@ fn blur(p: vec2<f32>, axis: vec2<i32>) -> vec4<f32> {
 
 const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
+/// Output texture for `--desktop` compositing, exposing both linear (`Rgba8UnormSrgb`) and
+/// non-sRGB (`Rgba8Unorm`) views over the same underlying sRGB-encoded bytes so each window
+/// composites in the blend space it was rendered into.
+pub(super) struct Target {
+    texture: wgpu::Texture,
+    /// Linear-light `Rgba8UnormSrgb` view (backdrop, shadows, linear windows, and overlays).
+    pub(super) view: wgpu::TextureView,
+    /// Non-sRGB `Rgba8Unorm` alias view for premultiplied sRGB window compositing.
+    pub(super) srgb_view: wgpu::TextureView,
+}
+
+impl Target {
+    pub(super) fn new(device: &wgpu::Device, width: u32, height: u32) -> Target {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("desktop target"),
+            size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT_LINEAR,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[OFFSCREEN_FORMAT],
+        });
+        let view = texture.create_view(&Default::default());
+        let srgb_view = texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(OFFSCREEN_FORMAT),
+            ..Default::default()
+        });
+        Target { texture, view, srgb_view }
+    }
+
+    pub(super) fn texture(&self) -> &wgpu::Texture { &self.texture }
+}
+
+#[derive(Clone, Copy)]
+enum DrawOp<'a> {
+    Backdrop,
+    Shadow(&'a wgpu::BindGroup),
+    Window(&'a Slot, bool),
+}
+
+impl DrawOp<'_> {
+    #[inline]
+    fn is_srgb(self) -> bool { matches!(self, Self::Window(_, true)) }
+}
+
 /// The backdrop and the pipelines that draw windows and their shadows over it.
 pub(super) struct Composite {
     layout: wgpu::BindGroupLayout,
@@ -153,6 +200,7 @@ pub(super) struct Composite {
     backdrop: wgpu::BindGroup,
     full: wgpu::RenderPipeline,
     window: wgpu::RenderPipeline,
+    window_srgb: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     blur: [wgpu::RenderPipeline; 2],
@@ -210,6 +258,7 @@ impl Composite {
         Ok(Composite {
             full: pipeline("vs_full", "fs_backdrop", OFFSCREEN_FORMAT_LINEAR, None),
             window: pipeline("vs_window", "fs_window", OFFSCREEN_FORMAT_LINEAR, over),
+            window_srgb: pipeline("vs_window", "fs_window", OFFSCREEN_FORMAT, over),
             shadow: pipeline("vs_shadow", "fs_shadow", OFFSCREEN_FORMAT_LINEAR, over),
             mask: pipeline("vs_full", "fs_mask", MASK_FORMAT, None),
             blur: [pipeline("vs_full", "fs_blur_x", MASK_FORMAT, None), pipeline("vs_full", "fs_blur_y", MASK_FORMAT, None)],
@@ -218,9 +267,19 @@ impl Composite {
     }
 
     /// The backdrop, then each window's shadow and pixels, bottom first.
-    pub(super) fn draw<'a>(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, windows: impl Iterator<Item = (&'a Slot, bool)> + Clone) {
-        for (slot, _) in windows.clone().filter(|(_, shadow)| *shadow) {
-            let passes = [(&self.mask, &slot.window, 0), (&self.blur[0], &slot.masks[0].2, 1), (&self.blur[1], &slot.masks[1].2, 0)];
+    ///
+    /// Windows rendered with `srgb_blend == true` hold gamma-encoded premultiplied texels, so they
+    /// read through `slot.window_srgb` (`Rgba8Unorm`) and blend directly into `target.srgb_view`.
+    /// Linear windows (`srgb_blend == false`) stay on the `Rgba8UnormSrgb` view and target.
+    pub(super) fn draw<'a>(
+        &self,
+        enc: &mut wgpu::CommandEncoder,
+        target: &Target,
+        windows: impl Iterator<Item = (&'a Slot, bool, bool)> + Clone,
+    ) {
+        for (slot, _, srgb) in windows.clone().filter(|(_, shadow, _)| *shadow) {
+            let source = if srgb { &slot.window_srgb } else { &slot.window };
+            let passes = [(&self.mask, source, 0), (&self.blur[0], &slot.masks[0].2, 1), (&self.blur[1], &slot.masks[1].2, 0)];
             for (pipeline, source, into) in passes {
                 let mut pass = begin(enc, &slot.masks[into].1, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT));
                 pass.set_pipeline(pipeline);
@@ -228,19 +287,45 @@ impl Composite {
                 pass.draw(0..3, 0..1);
             }
         }
-        let mut pass = begin(enc, target, wgpu::LoadOp::Clear(wgpu::Color::BLACK));
-        pass.set_pipeline(&self.full);
-        pass.set_bind_group(0, &self.backdrop, &[]);
-        pass.draw(0..3, 0..1);
-        for (slot, shadow) in windows {
+        let mut ops = Vec::with_capacity(1 + windows.size_hint().0 * 2);
+        ops.push(DrawOp::Backdrop);
+        for (slot, shadow, srgb) in windows {
             if shadow {
-                pass.set_pipeline(&self.shadow);
-                pass.set_bind_group(0, &slot.masks[0].2, &[]);
-                pass.draw(0..6, 0..1);
+                ops.push(DrawOp::Shadow(&slot.masks[0].2));
             }
-            pass.set_pipeline(&self.window);
-            pass.set_bind_group(0, &slot.window, &[]);
-            pass.draw(0..6, 0..1);
+            ops.push(DrawOp::Window(slot, srgb));
+        }
+        let mut i = 0;
+        while i < ops.len() {
+            let srgb = ops[i].is_srgb();
+            let load = if i == 0 { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+            let view = if srgb { &target.srgb_view } else { &target.view };
+            let mut pass = begin(enc, view, load);
+            while i < ops.len() && ops[i].is_srgb() == srgb {
+                match ops[i] {
+                    DrawOp::Backdrop => {
+                        pass.set_pipeline(&self.full);
+                        pass.set_bind_group(0, &self.backdrop, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                    DrawOp::Shadow(mask) => {
+                        pass.set_pipeline(&self.shadow);
+                        pass.set_bind_group(0, mask, &[]);
+                        pass.draw(0..6, 0..1);
+                    }
+                    DrawOp::Window(slot, false) => {
+                        pass.set_pipeline(&self.window);
+                        pass.set_bind_group(0, &slot.window, &[]);
+                        pass.draw(0..6, 0..1);
+                    }
+                    DrawOp::Window(slot, true) => {
+                        pass.set_pipeline(&self.window_srgb);
+                        pass.set_bind_group(0, &slot.window_srgb, &[]);
+                        pass.draw(0..6, 0..1);
+                    }
+                }
+                i += 1;
+            }
         }
     }
 }
@@ -257,6 +342,7 @@ pub(crate) struct Slot {
     pub(super) pad: u32,
     uniform: wgpu::Buffer,
     window: wgpu::BindGroup,
+    window_srgb: wgpu::BindGroup,
 }
 
 impl Slot {
@@ -284,7 +370,8 @@ impl Slot {
             (t, v, b)
         });
         let window = bind(device, &comp.layout, &uniform, &view, &comp.sampler);
-        Slot { px, view, srgb_blend_view, texture, masks, mask, pad, uniform, window }
+        let window_srgb = bind(device, &comp.layout, &uniform, &srgb_blend_view, &comp.sampler);
+        Slot { px, view, srgb_blend_view, texture, masks, mask, pad, uniform, window, window_srgb }
     }
 
     pub(super) fn texture(&self) -> &wgpu::Texture { &self.texture }
@@ -334,16 +421,24 @@ fn bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::B
 /// The backdrop scaled to cover `size` pixels, centred and cropped, as opaque sRGB RGBA.
 #[cfg(all(target_arch = "wasm32", not(feature = "png")))]
 pub(super) fn fit_backdrop(path: &Path, _size: (u32, u32)) -> Result<Vec<u8>, String> {
-    Err(format!("{}: desktop backdrop images require native or the `png` feature", path.display()))
+    Err(backdrop_error(path, &"desktop backdrop images require native or the `png` feature"))
+}
+
+/// `"<path>: <detail>"` for a backdrop that can't be used, outlined off `fit_backdrop`'s
+/// success path.
+#[cold]
+#[inline(never)]
+fn backdrop_error(path: &Path, detail: &dyn std::fmt::Display) -> String {
+    format!("{}: {detail}", path.display())
 }
 
 /// The backdrop scaled to cover `size` pixels, centred and cropped, as opaque sRGB RGBA.
 #[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
 pub(super) fn fit_backdrop(path: &Path, (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
-    let fail = |e: ::image::ImageError| format!("{}: {e}", path.display());
+    let fail = |e: ::image::ImageError| backdrop_error(path, &e);
     let (iw, ih) = ::image::image_dimensions(path).map_err(fail)?;
     if iw.max(ih) > MAX_BACKDROP {
-        return Err(format!("{}: {iw}x{ih} pixels; a backdrop is at most {MAX_BACKDROP} pixels a side", path.display()));
+        return Err(backdrop_error(path, &format_args!("{iw}x{ih} pixels; a backdrop is at most {MAX_BACKDROP} pixels a side")));
     }
     let image = ::image::open(path).map_err(fail)?.into_rgba8();
     let (iw, ih) = image.dimensions();

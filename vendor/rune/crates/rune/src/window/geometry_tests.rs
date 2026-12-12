@@ -158,11 +158,11 @@ fn every_window_open_path_announces_creation_and_samples_geometry() {
     for path in files {
         let rel = path.strip_prefix(&window_dir).unwrap().to_string_lossy().replace('\\', "/");
         let src = std::fs::read_to_string(&path).unwrap();
-        if src.contains("self.win = Some(") {
+        if src.contains("self.win = Some(") || src.contains("install_cpu_win(self,") {
             open_paths.push(rel.clone());
             assert!(
                 src.contains("self.announce_created("),
-                "src/window/{rel} creates a native window (`self.win = Some(...)`) without calling `self.announce_created(...)`",
+                "src/window/{rel} creates a native window without calling `self.announce_created(...)`",
             );
         }
         if rel != "geometry.rs" {
@@ -449,12 +449,13 @@ fn windows_window_options_composition_topmost_defaults_false_and_forwards() {
     assert!(enabled.composition_topmost);
     assert!(!enabled.clone().composition_topmost(false).composition_topmost);
 
-    let configured = crate::WindowOptions { transparent: true, ..Default::default() }
-        .windows(enabled.clone());
-    assert!(configured.windows.composition_topmost);
+    let configured = crate::WindowOptions::default()
+        .transparent(true)
+        .windows(|_| enabled.clone());
+    assert!(configured.windows_options().composition_topmost);
 
     let spec = || crate::AppSpec::new("Shell", (320.0, 200.0), || (), |_, _| crate::el());
-    let app = crate::App::new(spec()).configured_options(configured);
+    let app = crate::App::new(spec()).window_options(configured);
     assert!(app.windows_window.composition_topmost);
 
     let via_spec = crate::WindowSpec::new("dock", spec()).windows_window(enabled);

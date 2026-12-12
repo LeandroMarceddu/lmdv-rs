@@ -1,5 +1,5 @@
-use rune::{Cursor, Cx, Direction, El, Env, Key, KeyEvent, Mods, Runtime, col, el, row, text};
 use rune::color::hex;
+use rune::{Cursor, Cx, Direction, El, Env, Key, KeyEvent, Mods, Runtime, Tx, col, el, row, text};
 use rune_kit::{
     Button, Callout, CalloutVariant, ControlSize, Kit, Link, LinkUnderline, LinkVariant, PaletteSeed, State, glyphs,
 };
@@ -9,9 +9,9 @@ fn elem<'a>(els: &'a [rune::ElementInfo], key: &str) -> &'a rune::ElementInfo {
 }
 
 fn by_path<'a>(els: &'a [rune::ElementInfo], suffix: &str) -> &'a rune::ElementInfo {
-    els.iter()
-        .find(|e| e.path.ends_with(suffix))
-        .unwrap_or_else(|| panic!("missing path ending with {suffix:?} in {:?}", els.iter().map(|e| &e.path).collect::<Vec<_>>()))
+    els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| {
+        panic!("missing path ending with {suffix:?} in {:?}", els.iter().map(|e| &e.path).collect::<Vec<_>>())
+    })
 }
 
 fn send_key<S: 'static>(rt: &mut Runtime<S>, key: Key) {
@@ -63,7 +63,7 @@ fn link_defaults_cursor_hover_underline_keyboard_and_href() {
             .child(
                 Link::new("Override")
                     .href("https://example.com/ignored")
-                    .on_press_tx(|s: &mut App, _| s.override_presses += 1)
+                    .on_press(|s: &mut App, _: &mut Tx| s.override_presses += 1)
                     .build(&k)
                     .key("override"),
             )
@@ -72,7 +72,7 @@ fn link_defaults_cursor_hover_underline_keyboard_and_href() {
                     .variant(LinkVariant::Muted)
                     .underline(LinkUnderline::Always)
                     .control_size(ControlSize::Small)
-                    .on_press_tx(|s: &mut App, _| s.tx_presses += 1)
+                    .on_press(|s: &mut App, _: &mut Tx| s.tx_presses += 1)
                     .build(&k)
                     .key("tx-link"),
             )
@@ -84,11 +84,7 @@ fn link_defaults_cursor_hover_underline_keyboard_and_href() {
                     .key("no-line"),
             )
             .child(
-                Link::new("Forced hover")
-                    .variant(LinkVariant::Muted)
-                    .state(State::Hover)
-                    .build(&k)
-                    .key("forced-hover"),
+                Link::new("Forced hover").variant(LinkVariant::Muted).state(State::Hover).build(&k).key("forced-hover"),
             )
             .child(
                 Link::new("Disabled")
@@ -229,11 +225,7 @@ fn callout_variants_read_state_colors_and_support_slots_and_dismiss() {
     }
 
     fn seed() -> PaletteSeed {
-        PaletteSeed {
-            bg: hex("#14171c").unwrap(),
-            fg: hex("#f2f5fa").unwrap(),
-            accent: hex("#408cf2").unwrap(),
-        }
+        PaletteSeed { bg: hex("#14171c").unwrap(), fg: hex("#f2f5fa").unwrap(), accent: hex("#408cf2").unwrap() }
     }
 
     fn view(_: &App, _: &mut Cx<App>) -> El {
@@ -246,7 +238,9 @@ fn callout_variants_read_state_colors_and_support_slots_and_dismiss() {
                 .child(
                     Callout::info()
                         .title("Heads up")
-                        .description("A longer informational banner body that wraps cleanly inside narrow inspector panes.")
+                        .description(
+                            "A longer informational banner body that wraps cleanly inside narrow inspector panes.",
+                        )
                         .build(&k)
                         .key("c-info"),
                 )
@@ -357,7 +351,8 @@ fn callout_variants_read_state_colors_and_support_slots_and_dismiss() {
     assert_eq!(rt.state.closed, 1);
 
     let danger_close = by_path(&els, "c-danger/close");
-    let (dx, dy) = (danger_close.rect[0] + danger_close.rect[2] * 0.5, danger_close.rect[1] + danger_close.rect[3] * 0.5);
+    let (dx, dy) =
+        (danger_close.rect[0] + danger_close.rect[2] * 0.5, danger_close.rect[1] + danger_close.rect[3] * 0.5);
     rt.pointer_down(dx, dy);
     rt.pointer_up(dx, dy);
     rt.frame(0.0);
@@ -368,14 +363,10 @@ fn callout_variants_read_state_colors_and_support_slots_and_dismiss() {
 fn callout_rtl_places_icon_on_start_and_close_on_end() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(false);
-        col().w(300.0).dir(Direction::Rtl).child(
-            Callout::info()
-                .title("ملاحظة")
-                .description("نص التنبيه")
-                .closable()
-                .build(&k)
-                .key("rtl-callout"),
-        )
+        col()
+            .w(300.0)
+            .dir(Direction::Rtl)
+            .child(Callout::info().title("ملاحظة").description("نص التنبيه").closable().build(&k).key("rtl-callout"))
     }
 
     let mut rt = Runtime::new((), view, (320.0, 120.0), Env::new(false, 1.0));

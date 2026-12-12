@@ -23,22 +23,21 @@ struct ResolvedVirtualEnds {
     inner_selection_copy: bool,
 }
 
-fn relative_path(path: &str, base: Option<&str>) -> String {
-    match base {
-        Some(b) if b == path => String::new(),
-        Some(b) => path
-            .strip_prefix(b)
-            .and_then(|p| p.strip_prefix('/'))
-            .unwrap_or(path)
-            .to_owned(),
-        None => path.to_owned(),
+fn strip_relative_path(mut path: String, base: Option<&str>) -> Box<str> {
+    if let Some(b) = base {
+        if path == b {
+            path.clear();
+        } else if path.as_bytes().get(b.len()) == Some(&b'/') && path.starts_with(b) {
+            path.drain(..=b.len());
+        }
     }
+    path.into_boxed_str()
 }
 
 impl TreeState {
     /// Nearest `virtual_document_copy` provider on `list_node` or an ancestor wrapping it.
     pub(in crate::runtime::selection) fn virtual_document_copy_provider(&self, list_node: usize) -> Option<(usize, VirtualDocumentCopy)> {
-        let p = std::iter::successors(Some(list_node), |&p| self.nodes[p].parent)
+        let p = std::iter::successors(Some(list_node), |&p| self.nodes[p].parent())
             .find(|&p| self.nodes[p].handlers.virtual_document_copy.is_some())?;
         Some((p, self.nodes[p].handlers.virtual_document_copy.clone()?))
     }
@@ -73,19 +72,19 @@ impl RuntimeCore {
             let va = self.virtual_end_of(h, a)?;
             let list_node = self.selection_live(&va.list_path)?;
             let inner_selection_copy = matches!(h, EndRef::Mounted(i)
-                if std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent)
+                if std::iter::successors(Some(i), |&p| self.tree.nodes[p].parent())
                     .take_while(|&p| p != list_node)
                     .any(|p| self.tree.nodes[p].handlers.selection_copy.is_some()));
             let start = VirtualDocumentEndpoint {
                 row_index: va.row_index,
-                row_key: va.row_key.clone(),
-                child_path: va.rel_path.clone(),
+                row_key: va.row_key.as_str().into(),
+                child_path: va.rel_path.as_str().into(),
                 byte_offset: a,
             };
             let end = VirtualDocumentEndpoint {
                 row_index: va.row_index,
-                row_key: va.row_key,
-                child_path: va.rel_path,
+                row_key: va.row_key.into_boxed_str(),
+                child_path: va.rel_path.into_boxed_str(),
                 byte_offset: b,
             };
             return Some(ResolvedVirtualEnds {
@@ -117,19 +116,19 @@ impl RuntimeCore {
         }
         let list_node = self.selection_live(&va.list_path)?;
         let inner_selection_copy = matches!((first_end, last_end), (EndRef::Mounted(i0), EndRef::Mounted(i1))
-            if std::iter::successors(Some(i0), |&p| self.tree.nodes[p].parent)
+            if std::iter::successors(Some(i0), |&p| self.tree.nodes[p].parent())
                 .take_while(|&p| p != list_node)
                 .any(|p| self.tree.nodes[p].handlers.selection_copy.is_some() && self.tree.is_descendant(i1, p)));
         let start = VirtualDocumentEndpoint {
             row_index: va.row_index,
-            row_key: va.row_key,
-            child_path: va.rel_path,
+            row_key: va.row_key.into_boxed_str(),
+            child_path: va.rel_path.into_boxed_str(),
             byte_offset: first_byte,
         };
         let end = VirtualDocumentEndpoint {
             row_index: vb.row_index,
-            row_key: vb.row_key,
-            child_path: vb.rel_path,
+            row_key: vb.row_key.into_boxed_str(),
+            child_path: vb.rel_path.into_boxed_str(),
             byte_offset: last_byte,
         };
         Some(ResolvedVirtualEnds {
@@ -168,7 +167,7 @@ impl RuntimeCore {
                 EndRef::Mounted(i) => {
                     let Some(g) = self.selection_live(g_path) else { return false };
                     let mut row_node = i;
-                    while let Some(p) = self.tree.nodes[row_node].parent {
+                    while let Some(p) = self.tree.nodes[row_node].parent() {
                         if p == list_node {
                             break;
                         }
@@ -221,6 +220,7 @@ impl RuntimeCore {
     }
 
     /// Enclosing `El::virtual_document_copy` revision for the active selection, if any.
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub(in crate::runtime) fn virtual_document_copy_revision(&self) -> Option<u64> {
         let resolved = self.resolve_virtual_document_ends()?;
         if resolved.inner_selection_copy {
@@ -233,6 +233,7 @@ impl RuntimeCore {
 
     /// True when the active non-empty selection is covered by an `El::virtual_document_copy`
     /// provider (not shadowed by a closer inside-row `El::selection_copy`).
+    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
     pub(in crate::runtime) fn has_virtual_document_copy_selection(&self) -> bool {
         self.virtual_document_copy_revision().is_some()
     }
@@ -254,7 +255,7 @@ impl RuntimeCore {
             start: resolved.start,
             end: resolved.end,
             backward: resolved.backward,
-            list_path: relative_path(&resolved.list_path, base_path),
+            list_path: strip_relative_path(resolved.list_path, base_path),
         })
     }
 
@@ -273,7 +274,7 @@ impl RuntimeCore {
             start: resolved.start,
             end: resolved.end,
             backward: resolved.backward,
-            list_path: relative_path(&resolved.list_path, Some(self.tree.nodes[p].path.as_str())),
+            list_path: strip_relative_path(resolved.list_path, Some(self.tree.nodes[p].path.as_str())),
         };
         (provider.call)(&range)
     }
@@ -323,7 +324,7 @@ impl RuntimeCore {
                 start: resolved.start,
                 end: resolved.end,
                 backward: resolved.backward,
-                list_path: relative_path(&resolved.list_path, Some(self.tree.nodes[p].path.as_str())),
+                list_path: strip_relative_path(resolved.list_path, Some(self.tree.nodes[p].path.as_str())),
             };
             return Some(LazyVirtualSelection::with_provider(range, provider, endpoints, has_middle));
         }
@@ -332,7 +333,7 @@ impl RuntimeCore {
             start: resolved.start,
             end: resolved.end,
             backward: resolved.backward,
-            list_path: resolved.list_path,
+            list_path: resolved.list_path.into_boxed_str(),
         }))
     }
 }

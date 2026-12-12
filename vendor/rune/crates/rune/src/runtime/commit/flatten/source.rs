@@ -117,7 +117,7 @@ pub(super) fn apply_scroll_x_child(style: &mut CompactStyle, sx: ScrollXChild) {
 
 #[cold]
 #[inline(never)]
-fn take_cold_input(cold: &mut crate::cold::Cold<crate::el::ElCold>) -> Option<Box<InputSpec>> {
+fn take_cold_input(cold: &mut crate::el::ElColdSlot) -> Option<Box<InputSpec>> {
     cold.get_mut_if_some().and_then(|c| c.input.take())
 }
 
@@ -269,18 +269,26 @@ pub(super) struct RefScratch<'a> {
 }
 
 pub(super) struct ColdMeta {
+    pub(super) custom_role: Option<&'static str>,
     pub(super) trace_namespace: Option<(&'static str, &'static str)>,
+    pub(super) memo: Option<(Rc<str>, u64)>,
+    pub(super) window_drag: crate::el::WindowDrag,
+    pub(super) ime_purpose: crate::ImePurpose,
+    pub(super) motion_overflow: Option<Spring>,
+    pub(super) hover_within_overflow: Option<Box<(Anim, Anim)>>,
     pub(super) mirror: bool,
+    pub(super) mirror_shadows: bool,
     pub(super) pixel_aspect: Option<f32>,
     pub(super) aspect_fit: Option<Box<(f32, CompactStyle)>>,
     pub(super) input: Option<Box<InputSpec>>,
     pub(super) focus: crate::cold::Cold<crate::el::FocusSpec>,
     pub(super) static_scale: f32,
     pub(super) time_scale: f32,
+    pub(super) scroll_chrome: Option<Rc<dyn crate::present::ScrollChromeDriver>>,
 }
 
 pub(super) type FinishedWork<S, C, K> = (
-    Option<String>,
+    Option<Rc<str>>,
     crate::cold::Cold<crate::el::Handlers>,
     Option<crate::cold::SharedBox<TextSpec>>,
     Visual,
@@ -308,14 +316,146 @@ pub(super) trait FlattenEl: sealed::Sealed {
     fn finish(self, s: Self::Scratch) -> FinishedWork<Self::Style, Self::Cold, Self::Children>;
     fn cold_is_empty(cold: &Self::Cold) -> bool;
     fn pack_cold(cold: Self::Cold, meta: ColdMeta) -> crate::cold::Cold<NodeCold>;
-    fn flatten_children(children: Self::Children, env: ChildEnv, t: &mut FlattenTarget<'_, '_>) -> bool;
+    fn flatten_children(
+        children: Self::Children,
+        env: ChildEnv,
+        t: &mut FlattenTarget<'_, '_>,
+        retained_siblings: Option<crate::memo::BuiltRc>,
+    ) -> bool;
+}
+
+fn flatten_plain_children(children: Vec<El>, env: ChildEnv, t: &mut FlattenTarget<'_, '_>) -> bool {
+    let mut children_dirty = false;
+    for (j, c) in children.into_iter().enumerate() {
+        let (kid, kid_dirty) = flatten_owned(c, env.place(j), t);
+        if env.attach_taffy {
+            t.taffy.push_child(kid);
+        }
+        children_dirty |= kid_dirty;
+    }
+    children_dirty
+}
+
+fn flatten_children_with_retained_siblings(
+    children: Vec<El>,
+    env: ChildEnv,
+    t: &mut FlattenTarget<'_, '_>,
+    built: &crate::memo::Built,
+    plan: &crate::memo::RetainedSiblingPlan,
+) -> bool {
+    let Some(reg) = t.memo_ctx.retained else {
+        return flatten_plain_children(children, env, t);
+    };
+    if reg.is_staged_duplicate(plan.retained_id) {
+        return flatten_plain_children(children, env, t);
+    }
+    let (child_inherited, child_hover_within) = memo_reuse::inherited_for(
+        Some(env.me),
+        t.nodes,
+        t.memo_ctx.tables,
+        env.motion,
+        env.in_row,
+        t.scale,
+        t.memo_ctx.foreground,
+    );
+    if child_inherited.in_secure {
+        return flatten_plain_children(children, env, t);
+    }
+    let r_idx = plan.retained_idx as usize;
+    let Some(r_key) = children.get(r_idx).and_then(|c| c.key.as_deref()) else {
+        return flatten_plain_children(children, env, t);
+    };
+    let retained_path = node_path(t.path_buf, Some(r_key), r_idx);
+    if reg.has_staged_under(&retained_path) {
+        return flatten_plain_children(children, env, t);
+    }
+    let frozen_clear = t.memo_ctx.frozen_texts.is_none_or(|m| m.is_empty());
+    let same_live_path = reg.is_staged_same_path(plan.retained_id, &retained_path);
+    let can_reuse_live = same_live_path && t.memo_ctx.committed_siblings.is_some() && frozen_clear;
+    let can_reuse_parked = !same_live_path
+        && reg.is_staged_at_path(plan.retained_id, &retained_path)
+        && t.memo_ctx.parked.is_some()
+        && frozen_clear;
+
+    let ranges = plan.ranges();
+    let mut children_dirty = false;
+    let mut it = children.into_iter();
+    let mut idx = 0usize;
+    let mut next_range = 0usize;
+    while !it.as_slice().is_empty() {
+        if let Some(range) = ranges.get(next_range)
+            && idx == range.start as usize
+        {
+            let count = (range.end - range.start) as usize;
+            let key = memo_reuse::SiblingSpanKey {
+                built_id: built.id,
+                range_idx: next_range as u8,
+            };
+            let reuse = if can_reuse_live || can_reuse_parked {
+                memo_reuse::try_reuse_sibling_range(
+                    key,
+                    &it.as_slice()[..count],
+                    idx,
+                    env.me,
+                    t.path_buf,
+                    child_inherited,
+                    child_hover_within,
+                    can_reuse_live,
+                    t.taffy,
+                    t.nodes,
+                    t.memo_ctx,
+                )
+            } else {
+                memo_reuse::SiblingReuse::Miss
+            };
+            if reuse != memo_reuse::SiblingReuse::Miss {
+                if reuse == memo_reuse::SiblingReuse::Parked {
+                    children_dirty = true;
+                }
+                for _ in 0..count {
+                    let _ = it.next();
+                }
+            } else {
+                let node_start = t.nodes.len();
+                let frozen_before = t.memo_ctx.frozen_applied;
+                for offset in 0..count {
+                    let c = it.next().expect("range within children");
+                    let (kid, kid_dirty) = flatten_owned(c, env.place(idx + offset), t);
+                    t.taffy.push_child(kid);
+                    children_dirty |= kid_dirty;
+                }
+                if t.memo_ctx.frozen_applied == frozen_before
+                    && t.nodes.len() > node_start
+                    && memo_reuse::nodes_reusable(&t.nodes[node_start..])
+                    && t.nodes[node_start..].iter().all(|n| n.input.is_none())
+                {
+                    t.memo_ctx.pending.push(memo_reuse::PendingFlat {
+                        target: memo_reuse::FlatTarget::Sibling(key),
+                        start: node_start,
+                        len: t.nodes.len() - node_start,
+                        inherited: child_inherited,
+                        hover_within: child_hover_within,
+                    });
+                }
+            }
+            idx += count;
+            next_range += 1;
+        } else {
+            let c = it.next().expect("iterator non-empty");
+            let (kid, kid_dirty) = flatten_owned(c, env.place(idx), t);
+            t.taffy.push_child(kid);
+            children_dirty |= kid_dirty;
+            idx += 1;
+        }
+    }
+    children_dirty
 }
 
 impl FlattenEl for El {
     type Scratch = ();
     type Style = CompactStyle;
-    type Cold = crate::cold::Cold<crate::el::ElCold>;
-    type Children = (Option<Rc<crate::memo::Built>>, Vec<El>);
+    type Cold = crate::el::ElColdSlot;
+    type Children = (Option<crate::memo::BuiltRc>, Vec<El>);
 
     #[inline(always)] fn as_el(&self) -> &El { self }
     #[inline(always)] fn new_scratch(&mut self) -> ((), Option<Box<InputSpec>>) {
@@ -332,14 +472,29 @@ impl FlattenEl for El {
     #[inline(always)] fn text_and_vis_mut<'a>(&'a mut self, _: &'a mut ()) -> (&'a mut Option<crate::cold::SharedBox<TextSpec>>, &'a mut Visual) { (&mut self.text, &mut self.vis) }
     #[inline(always)] fn style_mut_and_vis<'a>(&'a mut self, _: &'a mut ()) -> (&'a mut CompactStyle, &'a Visual) { (&mut self.style, &self.vis) }
     #[inline(always)] fn finish(self, _: ()) -> FinishedWork<Self::Style, Self::Cold, Self::Children> {
-        let El { key, handlers, text, vis, cold, style, memo, children, .. } = self;
-        (key.into_string(), handlers, text, vis, cold, style, (memo, children))
+        let El { key, handlers, text, vis, mut cold, style, children, .. } = self;
+        let memo = cold.take_memo();
+        (key.into_rc(), handlers, text, vis, cold, style, (memo, children))
     }
     #[inline(always)] fn cold_is_empty(cold: &Self::Cold) -> bool { cold.is_empty() }
     #[inline(always)] fn pack_cold(cold: Self::Cold, meta: ColdMeta) -> crate::cold::Cold<NodeCold> { pack_cold_owned(cold, meta) }
 
     #[inline(always)]
-    fn flatten_children((memo, children): Self::Children, env: ChildEnv, t: &mut FlattenTarget<'_, '_>) -> bool {
+    fn flatten_children(
+        (memo, children): Self::Children,
+        env: ChildEnv,
+        t: &mut FlattenTarget<'_, '_>,
+        retained_siblings: Option<crate::memo::BuiltRc>,
+    ) -> bool {
+        if memo.is_none()
+            && env.attach_taffy
+            && env.sx.is_none()
+            && let Some(built) = retained_siblings
+            && let Some(plan) = built.retained_siblings.as_deref()
+            && children.len() == built.children.children.len()
+        {
+            return flatten_children_with_retained_siblings(children, env, t, &built, plan);
+        }
         let mut children_dirty = false;
         let shared_len = memo.as_ref().map_or(0, |b| b.children.children.len());
         if let Some(built) = &memo {
@@ -380,13 +535,18 @@ impl<'e> FlattenEl for &'e El {
     #[inline(always)] fn text_and_vis_mut<'a>(&'a mut self, s: &'a mut RefScratch<'e>) -> (&'a mut Option<crate::cold::SharedBox<TextSpec>>, &'a mut Visual) { (&mut s.text, &mut s.vis) }
     #[inline(always)] fn style_mut_and_vis<'a>(&'a mut self, s: &'a mut RefScratch<'e>) -> (&'a mut CompactStyle, &'a Visual) { (s.style.to_mut(), &s.vis) }
     #[inline(always)] fn finish(self, s: RefScratch<'e>) -> FinishedWork<Self::Style, Self::Cold, Self::Children> {
-        (self.key.to_string_opt(), self.handlers.clone(), s.text, s.vis, self.cold.get(), s.style, self)
+        (self.key.clone_rc(), self.handlers.clone(), s.text, s.vis, self.cold.get(), s.style, self)
     }
     #[inline(always)] fn cold_is_empty(cold: &Self::Cold) -> bool { cold.is_none() }
     #[inline(always)] fn pack_cold(cold: Self::Cold, meta: ColdMeta) -> crate::cold::Cold<NodeCold> { pack_cold_ref(cold, meta) }
 
     #[inline(always)]
-    fn flatten_children(el: Self::Children, env: ChildEnv, t: &mut FlattenTarget<'_, '_>) -> bool {
+    fn flatten_children(
+        el: Self::Children,
+        env: ChildEnv,
+        t: &mut FlattenTarget<'_, '_>,
+        _retained_siblings: Option<crate::memo::BuiltRc>,
+    ) -> bool {
         let mut children_dirty = false;
         for (i, c) in el.all_children().enumerate() {
             let (kid, kid_dirty) = flatten_ref(c, env.place(i), t);

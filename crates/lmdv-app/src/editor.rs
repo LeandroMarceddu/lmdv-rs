@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lmdv_core::{DocStatus, Document, DocumentId, DocumentKey, Draft, EditLease, FileMeta, TabId, hash_text};
+use lmdv_core::{DocStatus, Document, DocumentId, DocumentKey, Draft, EditLease, FileMeta, JobId, TabId, hash_text};
 use lmdv_edit::EditorSession;
 use lmdv_edit::spell::{Availability, compose_underlines};
 use lmdv_io::store::StorePatch;
@@ -33,6 +33,13 @@ use crate::windows::{CloseDoc, close_title};
 pub(crate) mod scroll_sync;
 
 use scroll_sync::{ENTRY_SUPPRESS, EditorTop, PreviewGeometry, PreviewSync, RowLayout, RowProbe, VisualCache};
+
+/// The sanitized `assets/<name>` file name a plan resolved to (OI-216).
+/// `store_bytes` sanitizes it again idempotently, so the link the worker
+/// returns is exactly the one the planner built.
+fn asset_name(plan: &crate::asset_manager::AssetPlan) -> String {
+    plan.target.file_name().and_then(|name| name.to_str()).unwrap_or("pasted.png").to_owned()
+}
 
 /// How long after the last keystroke the preview parses (E-05).
 pub const PREVIEW_DEBOUNCE: f64 = 0.2;
@@ -345,6 +352,19 @@ impl lmdv_render::MermaidCache for MermaidCache {
     }
 }
 
+/// One asset write in flight: only its tab and document are remembered. The
+/// link is inserted at that tab's *current* caret when the worker answers, so
+/// typing between the paste and the completion is never overwritten (OI-216).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PendingAssetInsert {
+    pub(crate) tab: TabId,
+    pub(crate) doc: DocumentId,
+    /// The source field's selection anchor when the asset was requested. A
+    /// later answer restores the caret there before inserting when the field
+    /// has not moved; otherwise the current caret wins.
+    pub(crate) caret: usize,
+}
+
 pub struct EditorState {
     pub scratch: TextEdit,
     /// Source pane share of the split (`0.2..=0.8`).
@@ -452,6 +472,8 @@ pub struct EditorState {
     pub preview_point: Cell<Option<[f32; 2]>>,
     /// E-35: the block index under that pointer, for the padding fallback.
     pub preview_block: Cell<Option<usize>>,
+    /// OI-216: asset writes in flight, keyed by job id.
+    pub asset_inserts: HashMap<JobId, PendingAssetInsert>,
 }
 
 impl Default for EditorState {
@@ -501,6 +523,7 @@ impl Default for EditorState {
             mermaid: MermaidCache::default(),
             preview_point: Cell::new(None),
             preview_block: Cell::new(None),
+            asset_inserts: HashMap::new(),
         }
     }
 }
@@ -870,10 +893,10 @@ impl WindowState {
 
     /// A paste with a picture on the clipboard, in edit mode (E-36).
     ///
-    /// The PNG is saved as `assets/pasted-<ms>.png` beside the document and its
-    /// Markdown link is inserted at the caret. A paste with only text returns
-    /// `false`, so Rune's own field paste runs unchanged. A pasted document has
-    /// no folder yet: it asks for Save as first, like a relative link does.
+    /// Retained for API and test stability: the source field now uses the
+    /// worker-backed [`Self::editor_paste_asset_content`] (OI-216), but this
+    /// synchronous adapter is still part of the crate's interface.
+    #[allow(dead_code)]
     pub(crate) fn editor_paste_content(&mut self, content: &rune::ClipboardContent, tx: &mut Tx) -> bool {
         let Some(image) = content.image() else { return false };
         let Some(doc) = self.active_tab().and_then(Tab::document).cloned() else { return true };
@@ -900,10 +923,9 @@ impl WindowState {
 
     /// A file drop with images over the source, in edit mode (E-36).
     ///
-    /// Every supported image is copied into the document's `assets/` folder as
-    /// `<stem>.<ext>` (`-1`, `-2` … when taken) and its link is inserted at the
-    /// caret in drop order. `false` leaves a non-image drop to the window root's
-    /// Markdown handling.
+    /// Retained for API and test stability; the source field now uses the
+    /// worker-backed [`Self::editor_drop_asset_images`] (OI-216).
+    #[allow(dead_code)]
     pub(crate) fn editor_drop_images(&mut self, files: &[PathBuf], tx: &mut Tx) -> bool {
         let images: Vec<PathBuf> =
             files.iter().filter(|path| lmdv_io::assets::is_supported_image(path)).cloned().collect();
@@ -948,6 +970,135 @@ impl WindowState {
     fn pasted_image_notice(&mut self) {
         let action = self.active_document_id().map(NoticeAction::SaveAs);
         self.show_notice(lmdv_i18n::t!("msg.pastedLink").to_owned(), NoticeKind::Info, action, NOTICE_SECONDS);
+    }
+
+    /// OI-216: the asynchronous paste path used by the source field.
+    ///
+    /// The destination and Markdown link are planned in the handler (pure),
+    /// the bytes are written by [`crate::jobs::JobHub::store_asset`] on a
+    /// worker, and the link is inserted only when that job succeeds. A paste
+    /// with no picture returns `false` so Rune's own field paste runs.
+    pub(crate) fn editor_paste_asset_content(&mut self, content: &rune::ClipboardContent, _tx: &mut Tx) -> bool {
+        let Some(image) = content.image() else { return false };
+        let Some(tab) = self.active_tab().map(|tab| tab.id) else { return true };
+        let Some(doc) = self.active_tab().and_then(Tab::document).cloned() else { return true };
+        let path = match doc.key.borrow().path() {
+            Some(path) => path.to_path_buf(),
+            None => {
+                self.pasted_image_notice();
+                return true;
+            }
+        };
+        let caret =
+            self.active_tab().and_then(|tab| tab.view.editor.as_ref()).map_or(0, |editor| editor.selection().end);
+        let plan = crate::asset_manager::plan(&path, "pasted", "png");
+        let name = asset_name(&plan);
+        let job = self.shared.jobs().store_asset(
+            self.worker().clone(),
+            doc.id,
+            tab,
+            path,
+            name,
+            crate::jobs::AssetSource::Bytes(image.png().to_vec()),
+        );
+        self.editor.asset_inserts.insert(job, PendingAssetInsert { tab, doc: doc.id, caret });
+        true
+    }
+
+    /// OI-216: the asynchronous drop path used by the source field.
+    ///
+    /// Each supported image is planned on the UI thread and handed to one
+    /// worker, which reads it through `PathPolicy` and stores it. `false`
+    /// leaves a non-image drop to the window root's Markdown handling.
+    pub(crate) fn editor_drop_asset_images(&mut self, files: &[PathBuf], _tx: &mut Tx) -> bool {
+        let images: Vec<PathBuf> =
+            files.iter().filter(|path| lmdv_io::assets::is_supported_image(path)).cloned().collect();
+        if images.is_empty() {
+            return false;
+        }
+        let Some(tab) = self.active_tab().map(|tab| tab.id) else { return true };
+        let Some(doc) = self.active_tab().and_then(Tab::document).cloned() else { return true };
+        let path = match doc.key.borrow().path() {
+            Some(path) => path.to_path_buf(),
+            None => {
+                self.pasted_image_notice();
+                return true;
+            }
+        };
+        let caret =
+            self.active_tab().and_then(|tab| tab.view.editor.as_ref()).map_or(0, |editor| editor.selection().end);
+        for file in images {
+            let stem = file.file_stem().and_then(|stem| stem.to_str()).unwrap_or("image");
+            let extension = file.extension().and_then(|extension| extension.to_str()).unwrap_or("png");
+            let plan = crate::asset_manager::plan(&path, stem, extension);
+            let job = self.shared.jobs().store_asset(
+                self.worker().clone(),
+                doc.id,
+                tab,
+                path.clone(),
+                asset_name(&plan),
+                crate::jobs::AssetSource::File(file),
+            );
+            self.editor.asset_inserts.insert(job, PendingAssetInsert { tab, doc: doc.id, caret });
+        }
+        true
+    }
+
+    /// Applies one asset-store completion: insert its link at the caret of the
+    /// tab that asked for it, or show a notice if the store failed (OI-216).
+    pub(crate) fn finish_asset_insert(
+        &mut self,
+        job: JobId,
+        doc: DocumentId,
+        tab: TabId,
+        result: Result<String, String>,
+        _tx: &mut Tx,
+    ) -> bool {
+        let Some(pending) = self.editor.asset_inserts.remove(&job) else { return false };
+        let markdown = match result {
+            Ok(markdown) => markdown,
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("msg.assetStoreFailed", "err" => error), NoticeKind::Error);
+                return true;
+            }
+        };
+        if pending.doc != doc || pending.tab != tab {
+            return true;
+        }
+        let Some(index) =
+            self.tabs.iter().position(|candidate| candidate.id == tab && candidate.document_id() == Some(doc))
+        else {
+            return true;
+        };
+        if self.tabs[index].view.mode != Mode::Editor || self.tabs[index].view.editor.is_none() {
+            return true;
+        }
+        // Restore the captured caret when the field has not moved since the
+        // paste; if the user typed meanwhile, keep their caret and insert there.
+        if let Some(editor) =
+            self.tabs[index].view.editor.as_mut().filter(|editor| editor.selection().end == pending.caret)
+        {
+            editor.set_selection(pending.caret..pending.caret);
+        }
+        let previous = self.active;
+        self.active = index;
+        let inserted = self.insert_image_markdown_text(&markdown);
+        if inserted {
+            self.editor_changed();
+        }
+        self.active = previous;
+        inserted
+    }
+
+    /// Insert raw Markdown at the active source caret, generic over the link's
+    /// origin (`insert_image_markdown` keeps the `SavedAsset` adapter).
+    fn insert_image_markdown_text(&mut self, markdown: &str) -> bool {
+        let Some(editor) = self.active_tab().and_then(|tab| tab.view.editor.as_ref()) else { return false };
+        if editor.block_mode_active() && editor.active_block().is_none() {
+            return false;
+        }
+        self.active_editor_edit().insert(markdown);
+        true
     }
 
     /// Editor-local chords win over the editor (6.2).

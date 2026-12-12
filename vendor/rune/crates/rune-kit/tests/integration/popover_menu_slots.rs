@@ -67,7 +67,10 @@ fn popover_width_min_width_and_max_width_override_default_clamp() {
     assert!((measure(Case { body_w: 80.0, min_w: None, max_w: None, width: Some(150.0) }) - 150.0).abs() < 0.5);
     assert!((measure(Case { body_w: 80.0, min_w: None, max_w: None, width: Some(340.0) }) - 340.0).abs() < 0.5);
     // width overrides min_width and max_width.
-    assert!((measure(Case { body_w: 80.0, min_w: Some(120.0), max_w: Some(400.0), width: Some(260.0) }) - 260.0).abs() < 0.5);
+    assert!(
+        (measure(Case { body_w: 80.0, min_w: Some(120.0), max_w: Some(400.0), width: Some(260.0) }) - 260.0).abs()
+            < 0.5
+    );
 
     // min_width lets compact swatch popovers shrink below 200 pt and expand past 320 pt when higher.
     assert!((measure(Case { body_w: 140.0, min_w: Some(120.0), max_w: None, width: None }) - 140.0).abs() < 0.5);
@@ -89,7 +92,8 @@ fn menu_max_width_clamps_long_descriptions_and_preserves_default_unbounded() {
         context: bool,
     }
 
-    const LONG_DESC: &str = "Synchronise every workspace index, cached symbol table, and background task across devices";
+    const LONG_DESC: &str =
+        "Synchronise every workspace index, cached symbol table, and background task across devices";
 
     fn view(c: &Case, _: &mut Cx<Case>) -> El {
         let k = Kit::neutral(true);
@@ -113,7 +117,8 @@ fn menu_max_width_clamps_long_descriptions_and_preserves_default_unbounded() {
     }
 
     // Default (no max_width) grows past 220 pt to fit the long description.
-    let mut rt_unbounded = Runtime::new(Case { max_w: None, standard: false, context: false }, view, (900.0, 400.0), Env::new(true, 1.0));
+    let mut rt_unbounded =
+        Runtime::new(Case { max_w: None, standard: false, context: false }, view, (900.0, 400.0), Env::new(true, 1.0));
     settle(&mut rt_unbounded);
     let unbounded_w = find(&rt_unbounded, "m-menu").rect[2];
     assert!(unbounded_w > 300.0, "default menu should grow to fit long description, got {unbounded_w}");
@@ -143,7 +148,12 @@ fn menu_max_width_clamps_long_descriptions_and_preserves_default_unbounded() {
     }
 
     // max_width narrower than the 160 pt default min_width is honored without also setting min_width.
-    let mut rt_narrow = Runtime::new(Case { max_w: Some(120.0), standard: false, context: false }, view, (900.0, 400.0), Env::new(true, 1.0));
+    let mut rt_narrow = Runtime::new(
+        Case { max_w: Some(120.0), standard: false, context: false },
+        view,
+        (900.0, 400.0),
+        Env::new(true, 1.0),
+    );
     settle(&mut rt_narrow);
     let narrow_w = find(&rt_narrow, "m-menu").rect[2];
     assert!((narrow_w - 120.0).abs() < 0.5, "max_width(120) should not be trapped at 160, got {narrow_w}");
@@ -201,12 +211,18 @@ fn menu_entry_custom_renders_in_root_and_submenu_and_keyboard_skips_non_focusabl
     let custom = find(&rt, "custom-progress").rect;
     let second = find(&rt, "sync-sub").rect;
     assert!(custom[3] > 0.0, "custom row should lay out with positive height: {custom:?}");
-    assert!(custom[1] >= first[1] + first[3] - 0.5 && second[1] >= custom[1] + custom[3] - 0.5, "custom row sits between items");
+    assert!(
+        custom[1] >= first[1] + first[3] - 0.5 && second[1] >= custom[1] + custom[3] - 0.5,
+        "custom row sits between items"
+    );
     assert!((custom[2] - first[2]).abs() < 0.5, "custom row stretches to match item width: {custom:?} vs {first:?}");
 
     let sub_custom = find(&rt, "sub-custom-status").rect;
     let sub_item = find(&rt, "sync-now").rect;
-    assert!(sub_custom[3] > 0.0 && sub_item[1] >= sub_custom[1] + sub_custom[3] - 0.5, "MenuEntry::Custom lays out inside submenu");
+    assert!(
+        sub_custom[3] > 0.0 && sub_item[1] >= sub_custom[1] + sub_custom[3] - 0.5,
+        "MenuEntry::Custom lays out inside submenu"
+    );
 
     // Arrow Down skips the non-focusable custom row and lands on `sync-sub`.
     rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });

@@ -907,7 +907,7 @@ fn a_direct_text_assignment_invalidates_a_warm_plain_map() {
 }
 
 #[test]
-fn display_map_cow_borrows_the_frame_cache_and_takes_a_preedit_copy() {
+fn display_map_cow_borrows_plain_and_preedit_caches() {
     let mut e = TextEdit::new("one two");
     e.set_replacements([(0..3, "1")]);
     assert_eq!(e.display_map_plain().display_len(), 5);
@@ -917,11 +917,11 @@ fn display_map_cow_borrows_the_frame_cache_and_takes_a_preedit_copy() {
     assert!(matches!(&borrowed, std::borrow::Cow::Borrowed(_)));
     assert!(std::ptr::eq(&*borrowed, &*e.display_map_plain()));
 
-    // A composition splices its own preedit span, so it needs a map of its own.
+    // A composition caches its own preedit-adjusted map and borrows it on repeated reads.
     e.ime(&Ime::Preedit("か".into(), None, Vec::new()));
     let spliced = e.display_map_cow();
-    assert!(matches!(&spliced, std::borrow::Cow::Owned(_)));
-    assert!(spliced.display_len() > e.display_map_plain().display_len());
+    assert!(matches!(&spliced, std::borrow::Cow::Borrowed(_)) && std::ptr::eq(&*spliced, &*e.display_map_cow()));
+    assert!(!std::ptr::eq(&*spliced, &*e.display_map_plain()) && spliced.display_len() > e.display_map_plain().display_len());
 
     // Which goes back to the cached map once the composition ends.
     e.ime(&Ime::Commit("か".into()));
@@ -949,7 +949,7 @@ fn concealed_offsets_map_through_the_display_map_like_pills_do() {
 #[test]
 fn a_warm_display_map_does_not_change_equality() {
     let cold = TextEdit::new("one two").with_replacements([(0..3, "1")]);
-    let mut warm = cold.clone();
+    let warm = cold.clone();
     let _ = warm.display_map_plain();
     assert!(!warm.display_map_plain().is_identity(), "the pill's map is warm");
     assert_eq!(cold, warm, "the cached map is derived state, not part of the field's value");

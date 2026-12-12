@@ -237,10 +237,12 @@ impl Lightbox {
             MediaKind::Image if !media.alt.trim().is_empty() => media.alt.trim().to_owned(),
             MediaKind::Image => lmdv_i18n::t!("zoom.image").to_owned(),
             MediaKind::Diagram => lmdv_i18n::t!("zoom.diagram").to_owned(),
+            MediaKind::Video | MediaKind::Audio => media.source.clone(),
         };
         let title = match media.kind {
             MediaKind::Image => image_name(&media.source),
             MediaKind::Diagram => lmdv_i18n::t!("zoom.diagram").to_owned(),
+            MediaKind::Video | MediaKind::Audio => media.source.clone(),
         };
         Self {
             tab,
@@ -349,6 +351,7 @@ impl Lightbox {
                 DiagramRaster::Empty | DiagramRaster::Rendering => PngLookup::Loading,
                 DiagramRaster::Unavailable(reason) => PngLookup::Unavailable(reason),
             },
+            MediaKind::Video | MediaKind::Audio => PngLookup::Unavailable("media has no PNG".to_owned()),
         }
     }
 
@@ -964,6 +967,7 @@ impl WindowState {
                 }
                 None
             }
+            MediaKind::Video | MediaKind::Audio => return,
         };
         let lightbox = Lightbox::new(tab, doc, revision, media, image, opener);
         if let Some(root) = root {
@@ -1260,6 +1264,7 @@ fn media_button(element: El, media: &MediaRef, tab: TabId, doc: DocumentId, revi
             lmdv_i18n::t!("zoom.imageOpen", "alt" => alt)
         }
         MediaKind::Diagram => lmdv_i18n::t!("zoom.diagramOpen").to_owned(),
+        MediaKind::Video | MediaKind::Audio => lmdv_i18n::t!("render.openExternally").to_owned(),
     };
     let key = format!("media-{}", media.block);
     let hint_key = format!("media-hint-{}", media.block);
@@ -1271,7 +1276,7 @@ fn media_button(element: El, media: &MediaRef, tab: TabId, doc: DocumentId, revi
         .control_size(ControlSize::Small)
         .label(lmdv_i18n::t!("zoom.open"))
         .help(lmdv_i18n::t!("zoom.open"))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             state.open_media(tab, doc, revision, hint_media.clone(), tx);
         })
         .build(kit)
@@ -1286,7 +1291,7 @@ fn media_button(element: El, media: &MediaRef, tab: TabId, doc: DocumentId, revi
         .cursor(Cursor::Pointer)
         .hover_group()
         .child(hint.pin(None, Some(6.0), Some(6.0), None).group_opacity(0.0, 1.0))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             state.open_media(tab, doc, revision, press_media.clone(), tx);
         })
         .on_key(move |state: &mut WindowState, event: &KeyEvent, tx: &mut Tx| {
@@ -1333,6 +1338,7 @@ pub(crate) fn overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, 
                 None => [lightbox.media.width.max(1.0), lightbox.media.height.max(1.0)],
             }
         }
+        MediaKind::Video | MediaKind::Audio => [lightbox.media.width.max(1.0), lightbox.media.height.max(1.0)],
     };
     lightbox.natural.set(natural);
     lightbox.settle();
@@ -1365,6 +1371,7 @@ pub(crate) fn overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, 
                 );
             }
         }
+        MediaKind::Video | MediaKind::Audio => {}
     }
 
     let cursor = if lightbox.dragged {
@@ -1475,7 +1482,7 @@ fn copy_menu(lightbox: &Lightbox, kit: &Kit) -> (Option<El>, Vec<El>) {
         .expanded(lightbox.menu_open())
         .label(lmdv_i18n::t!("zoom.copy"))
         .help(lmdv_i18n::t!("zoom.copy"))
-        .on_press_tx(|state: &mut WindowState, _: &mut Tx| state.open_lightbox_menu())
+        .on_press(|state: &mut WindowState, _: &mut Tx| state.open_lightbox_menu())
         .build(kit)
         .key(LIGHTBOX_COPY);
     let mut menu = Menu::new(LIGHTBOX_MENU)
@@ -1528,7 +1535,7 @@ fn zoom_bar(lightbox: &Lightbox, kit: &Kit) -> El {
                 .color(ink)
                 .live_region(LiveRegion::Polite)
         })
-        .on_press_tx(|state: &mut WindowState, _: &mut Tx| {
+        .on_press(|state: &mut WindowState, _: &mut Tx| {
             if let Some(lightbox) = state.lightbox.as_mut() {
                 lightbox.fit();
             }
@@ -1542,7 +1549,7 @@ fn zoom_bar(lightbox: &Lightbox, kit: &Kit) -> El {
             .variant(ButtonVariant::GhostMuted)
             .control_size(ControlSize::Small)
             .help(title)
-            .on_press_tx(move |state: &mut WindowState, _: &mut Tx| {
+            .on_press(move |state: &mut WindowState, _: &mut Tx| {
                 if let Some(lightbox) = state.lightbox.as_mut() {
                     action(lightbox);
                 }
@@ -1568,7 +1575,7 @@ fn zoom_bar(lightbox: &Lightbox, kit: &Kit) -> El {
                 .label(lmdv_i18n::t!("zoom.out"))
                 .help(lmdv_i18n::t!("zoom.out"))
                 .disabled(scale <= min + 0.001)
-                .on_press_tx(|state: &mut WindowState, _: &mut Tx| {
+                .on_press(|state: &mut WindowState, _: &mut Tx| {
                     if let Some(lightbox) = state.lightbox.as_mut() {
                         lightbox.zoom_out();
                     }
@@ -1584,7 +1591,7 @@ fn zoom_bar(lightbox: &Lightbox, kit: &Kit) -> El {
                 .label(lmdv_i18n::t!("zoom.in"))
                 .help(lmdv_i18n::t!("zoom.in"))
                 .disabled(scale >= SCALE_MAX - 0.001)
-                .on_press_tx(|state: &mut WindowState, _: &mut Tx| {
+                .on_press(|state: &mut WindowState, _: &mut Tx| {
                     if let Some(lightbox) = state.lightbox.as_mut() {
                         lightbox.zoom_in();
                     }
@@ -1648,6 +1655,7 @@ pub(crate) fn media_refs(state: &WindowState) -> Vec<MediaRef> {
         style: &look.style,
         math: &math,
         images: &images,
+        media: &lmdv_render::NoMedia,
         wires: RenderWires { media: Some(wire), ..RenderWires::default() },
         mermaid: None,
         details: None,

@@ -119,14 +119,19 @@ pub(super) struct OuterKeepMeta<'a> {
 /// leaves every `VirtualList` untouched before `window_tree` expands and re-windows it.
 pub(super) struct NestedSnapshot {
     path: String,
-    raw_offset: f32,
+    raw_offset: f64,
     held: bool,
     range: std::ops::Range<usize>,
     before: f32,
     after: f32,
+    before_f64: f64,
+    after_f64: f64,
+    layout_origin: f64,
+    tail_omitted: f64,
     pinned_header: Option<usize>,
-    anchor: Option<(String, f32)>,
-    anchor_offset: Option<f32>,
+    overscan_fill: crate::el::virtual_list::OverscanFill,
+    anchor: Option<(String, f64)>,
+    anchor_offset: Option<f64>,
 }
 
 impl NestedSnapshot {
@@ -134,7 +139,12 @@ impl NestedSnapshot {
         v.range = self.range;
         v.before = self.before;
         v.after = self.after;
+        v.before_f64 = self.before_f64;
+        v.after_f64 = self.after_f64;
+        v.layout_origin = self.layout_origin;
+        v.tail_omitted = self.tail_omitted;
         v.pinned_header = self.pinned_header;
+        v.set_overscan_fill(self.overscan_fill);
         v.anchor = self.anchor;
         v.anchor_offset = self.anchor_offset;
     }
@@ -270,16 +280,25 @@ pub(super) fn verify_nested_lists(
             range: v.range.clone(),
             before: v.before,
             after: v.after,
+            before_f64: v.before_f64,
+            after_f64: v.after_f64,
+            layout_origin: v.layout_origin,
+            tail_omitted: v.tail_omitted,
             pinned_header: v.pinned_header,
+            overscan_fill: v.overscan_fill(),
             anchor: v.anchor.take(),
             anchor_offset: v.anchor_offset,
         };
-        let budget = v.indexed && m.pass.spreads_rows() && !tx.commit.lands();
         let shown = std::mem::take(&mut v.shown);
+        let budget = if v.indexed && m.pass.spreads_rows() && !tx.commit.lands() {
+            crate::el::virtual_list::SelectBudget::Scroll(&shown)
+        } else {
+            crate::el::virtual_list::SelectBudget::None
+        };
         if m.hold_windows && m.pass.spreads_rows() && !v.needs_window(list_offset, list_pinned) {
             v.hold(list_offset, list_pinned);
         } else {
-            v.select(list_offset, list_pinned, budget.then_some(&shown));
+            v.select_with(list_offset, list_pinned, budget, false);
         }
         v.shown = shown;
         let same_window = v.mounted == Some(crate::el::virtual_list::Mounted::of(v));
@@ -299,7 +318,7 @@ fn precheck_nested(
     outer: &OuterKeepMeta<'_>,
     env: crate::el::virtual_list::VirtualParkEnv,
     tx: &super::Tx,
-) -> Option<(f32, bool)> {
+) -> Option<(f64, bool)> {
     if m.windowed.contains_key(inner_path) {
         return None;
     }
@@ -328,6 +347,7 @@ fn precheck_nested(
     if !v.indexed
         || v.mounted.is_none()
         || v.is_restored_pending()
+        || v.has_deferred_overscan_fill()
         || v.reveal_selected.is_some()
         || v.set_pos.is_some()
         || v.eager_set_items.is_some()
@@ -359,6 +379,9 @@ fn precheck_nested(
             cols: v.grid_fixed_cols,
         };
         if spec.cols_for_width(inner_node.local.w, v.pad_left, v.pad_right, v.grid_col_gap) != v.grid_cols {
+            return None;
+        }
+        if v.has_grid_full_rows() && (inner_node.local.w - v.grid_avail_w).abs() > 0.5 {
             return None;
         }
     }
@@ -405,7 +428,7 @@ fn precheck_nested(
     }
     if !m.state_unchanged && v.keys_version.is_none() {
         let state = m.app.states_ref();
-        if !(0..rows.count).all(|i| (rows.key)(state, i) == v.keys[i]) {
+        if !rows.all_keys_match(state, &v.keys) {
             return None;
         }
     }
@@ -413,11 +436,11 @@ fn precheck_nested(
     let kept_req = m.scroll_requests.keeps().any(|k| k.viewport == v.scroll_path);
     let held = !v.horizontal
         && scroll_spec.stick_bottom
-        && (tx.commit.pins_bottom() || (!kept_req && old_scroll.map_or(true, |s| s.pinned())));
+        && (tx.commit.pins_bottom() || (!kept_req && old_scroll.is_none_or(|s| s.pinned())));
     let raw_offset = if v.horizontal {
-        old_scroll.map_or(0.0, |s| s.x.offset as f32)
+        old_scroll.map_or(0.0, |s| s.x.offset)
     } else {
-        old_scroll.map_or(0.0, |s| s.offset as f32)
+        old_scroll.map_or(0.0, |s| s.offset)
     };
     if !raw_offset.is_finite() {
         return None;
@@ -448,7 +471,7 @@ fn ancestor_chain_valid(
         if steps > m.nodes.len() {
             return None;
         }
-        let p = m.nodes[child].parent?;
+        let p = m.nodes[child].parent()?;
         let pn = m.nodes.get(p)?;
         if pn.is_moved_stub()
             || pn.virtual_items()
@@ -463,7 +486,7 @@ fn ancestor_chain_valid(
         }
         if pn.virtual_list() {
             let row_key = m.nodes[child].key.as_deref()?;
-            let pv = m.virtuals.get(&pn.path)?;
+            let pv = m.virtuals.get(pn.path.as_str())?;
             if !pv.shown.contains(row_key)
                 || !pv.index_of(row_key).is_some_and(|i| pv.is_mounted(i))
                 || !pv.selection.pins.source().and_then(|s| s.rebuild()).is_some_and(|r| r.is_tracked())

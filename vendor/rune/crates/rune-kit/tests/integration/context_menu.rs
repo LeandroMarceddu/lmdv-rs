@@ -2,7 +2,9 @@ use rune::{Cx, El, Env, PointerPress, Runtime, el};
 use rune_kit::{Kit, MenuItem, context_menu, root};
 
 #[derive(Default)]
-struct State { point: Option<PointerPress> }
+struct State {
+    point: Option<PointerPress>,
+}
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
@@ -22,7 +24,9 @@ fn context_menu_opens_at_pointer_and_stays_inside_viewport() {
     rt.secondary_down(290.0, 190.0);
     rt.secondary_up(290.0, 190.0);
     rt.frame(0.0);
-    for _ in 0..120 { rt.frame(1.0 / 120.0); }
+    for _ in 0..120 {
+        rt.frame(1.0 / 120.0);
+    }
     let menu = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("context-menu")).unwrap();
     assert!(menu.rect[0] >= 0.0 && menu.rect[1] >= 0.0);
     assert!(menu.rect[0] + menu.rect[2] <= 300.01);
@@ -39,11 +43,17 @@ mod keyboard {
     use rune_kit::{Kit, MenuItem, context_menu, root};
 
     #[derive(Default)]
-    struct State { point: Option<PointerPress>, row_keys: bool }
+    struct State {
+        point: Option<PointerPress>,
+        row_keys: bool,
+    }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
-        let row = el().key("row").size(200.0, 40.0).focusable(true)
+        let row = el()
+            .key("row")
+            .size(200.0, 40.0)
+            .focusable(true)
             .on_key(|s: &mut State, ev, _| s.row_keys && ev.key == Key::Function(10))
             .on_secondary_press(|s: &mut State, p, _| s.point = Some(p));
         let mut layer = Vec::new();
@@ -56,7 +66,9 @@ mod keyboard {
 
     fn settle(rt: &mut Runtime<State>) {
         rt.frame(0.0);
-        for _ in 0..60 { rt.frame(1.0 / 60.0); }
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
     }
 
     fn press(rt: &mut Runtime<State>, key: Key, shift: bool) {
@@ -119,16 +131,24 @@ mod outside_secondary {
 
     fn settle<S: 'static>(rt: &mut Runtime<S>) {
         rt.frame(0.0);
-        for _ in 0..30 { rt.frame(0.016); }
+        for _ in 0..30 {
+            rt.frame(0.016);
+        }
     }
 
     #[test]
     fn outside_secondary_press_on_context_menu_dismisses_and_follows_os_repost_policy() {
         #[derive(Default)]
-        struct S { point: Option<PointerPress>, on: Option<&'static str>, closes: usize }
+        struct S {
+            point: Option<PointerPress>,
+            on: Option<&'static str>,
+            closes: usize,
+        }
         fn row(key: &'static str, y: f32) -> El {
-            el().key(key).absolute(0.0, y).size(400.0, 40.0)
-                .on_secondary_press(move |s: &mut S, p, _| { s.point = Some(p); s.on = Some(key); })
+            el().key(key).absolute(0.0, y).size(400.0, 40.0).on_secondary_press(move |s: &mut S, p, _| {
+                s.point = Some(p);
+                s.on = Some(key);
+            })
         }
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
@@ -136,7 +156,10 @@ mod outside_secondary {
             let body = col().w_full().h_full().child(
                 context_menu("menu", el().w_full().h_full().child(row("a", 0.0)).child(row("b", 200.0)), s.point)
                     .item(MenuItem::new("Open"))
-                    .on_close(|s: &mut S| { s.point = None; s.closes += 1; })
+                    .on_close(|s: &mut S| {
+                        s.point = None;
+                        s.closes += 1;
+                    })
                     .build(&k, &mut layer),
             );
             root(body, layer)
@@ -188,35 +211,64 @@ mod outside_secondary {
     #[test]
     fn outside_secondary_press_on_dialog_and_select_never_reaches_background() {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        enum Kind { DialogOutside, DialogLocked, DialogNoClose, Select }
-        struct S { kind: Kind, open: bool, closes: usize, bg_secondary: usize }
+        enum Kind {
+            DialogOutside,
+            DialogLocked,
+            DialogNoClose,
+            Select,
+        }
+        struct S {
+            kind: Kind,
+            open: bool,
+            closes: usize,
+            bg_secondary: usize,
+        }
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
             let mut layer = Vec::new();
-            let bg = el().key("bg").absolute(0.0, 0.0).size(400.0, 300.0)
+            let bg = el()
+                .key("bg")
+                .absolute(0.0, 0.0)
+                .size(400.0, 300.0)
                 .on_secondary_press(|s: &mut S, _, _| s.bg_secondary += 1);
             let body = match s.kind {
                 Kind::DialogOutside => {
-                    Dialog::new("dlg", "Confirm").open(s.open).width(160.0).fit().click_outside(true)
-                        .on_close(|s: &mut S| { s.open = false; s.closes += 1; })
+                    Dialog::new("dlg", "Confirm")
+                        .open(s.open)
+                        .width(160.0)
+                        .fit()
+                        .click_outside(true)
+                        .on_close(|s: &mut S| {
+                            s.open = false;
+                            s.closes += 1;
+                        })
                         .build(&k, &mut layer);
                     bg
                 }
                 Kind::DialogLocked => {
-                    Dialog::new("dlg", "Confirm").open(s.open).width(160.0).fit().click_outside(false)
-                        .on_close(|s: &mut S| { s.open = false; s.closes += 1; })
+                    Dialog::new("dlg", "Confirm")
+                        .open(s.open)
+                        .width(160.0)
+                        .fit()
+                        .click_outside(false)
+                        .on_close(|s: &mut S| {
+                            s.open = false;
+                            s.closes += 1;
+                        })
                         .build(&k, &mut layer);
                     bg
                 }
                 Kind::DialogNoClose => {
-                    Dialog::new("dlg", "Confirm").open(s.open).width(160.0).fit()
-                        .build(&k, &mut layer);
+                    Dialog::new("dlg", "Confirm").open(s.open).width(160.0).fit().build(&k, &mut layer);
                     bg
                 }
                 Kind::Select => {
                     let sel = Select::new("sel", &["One", "Two"])
                         .open(s.open)
-                        .on_close(|s: &mut S| { s.open = false; s.closes += 1; })
+                        .on_close(|s: &mut S| {
+                            s.open = false;
+                            s.closes += 1;
+                        })
                         .build(&k, &mut layer);
                     el().w_full().h_full().child(bg).child(el().absolute(120.0, 100.0).child(sel))
                 }
@@ -230,7 +282,12 @@ mod outside_secondary {
             (Kind::DialogNoClose, false),
             (Kind::Select, true),
         ] {
-            let mut rt = Runtime::new(S { kind, open: true, closes: 0, bg_secondary: 0 }, view, (400.0, 300.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(
+                S { kind, open: true, closes: 0, bg_secondary: 0 },
+                view,
+                (400.0, 300.0),
+                Env::new(true, 1.0),
+            );
             settle(&mut rt);
             rt.secondary_down(10.0, 10.0);
             rt.secondary_up(10.0, 10.0);
@@ -243,23 +300,47 @@ mod outside_secondary {
 
     #[test]
     fn outside_secondary_press_on_menu_nested_in_dialog_respects_outer_dialog_inertness() {
-        struct S { dialog: bool, menu: Option<PointerPress>, menu_on: Option<&'static str>, menu_closes: usize, bg_secondary: usize }
+        struct S {
+            dialog: bool,
+            menu: Option<PointerPress>,
+            menu_on: Option<&'static str>,
+            menu_closes: usize,
+            bg_secondary: usize,
+        }
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
             let mut layer = Vec::new();
-            let bg = el().key("bg").absolute(0.0, 0.0).size(400.0, 300.0)
+            let bg = el()
+                .key("bg")
+                .absolute(0.0, 0.0)
+                .size(400.0, 300.0)
                 .on_secondary_press(|s: &mut S, _, _| s.bg_secondary += 1);
-            let inside = col().w_full().gap(8.0)
-                .child(el().key("row-a").size(140.0, 32.0).on_secondary_press(|s: &mut S, p, _| { s.menu = Some(p); s.menu_on = Some("row-a"); }))
-                .child(el().key("row-b").size(140.0, 32.0).on_secondary_press(|s: &mut S, p, _| { s.menu = Some(p); s.menu_on = Some("row-b"); }));
-            Dialog::new("dlg", "Nested").open(s.dialog).width(200.0).fit().click_outside(false)
+            let inside = col()
+                .w_full()
+                .gap(8.0)
+                .child(el().key("row-a").size(140.0, 32.0).on_secondary_press(|s: &mut S, p, _| {
+                    s.menu = Some(p);
+                    s.menu_on = Some("row-a");
+                }))
+                .child(el().key("row-b").size(140.0, 32.0).on_secondary_press(|s: &mut S, p, _| {
+                    s.menu = Some(p);
+                    s.menu_on = Some("row-b");
+                }));
+            Dialog::new("dlg", "Nested")
+                .open(s.dialog)
+                .width(200.0)
+                .fit()
+                .click_outside(false)
                 .on_close(|s: &mut S| s.dialog = false)
                 .child(inside)
                 .build(&k, &mut layer);
             // Menu mounts after Dialog in the overlay layer so it is the active modal while open.
             let _ = context_menu("nested", el().size(0.0, 0.0), s.menu)
                 .item(MenuItem::new("Action"))
-                .on_close(|s: &mut S| { s.menu = None; s.menu_closes += 1; })
+                .on_close(|s: &mut S| {
+                    s.menu = None;
+                    s.menu_closes += 1;
+                })
                 .build(&k, &mut layer);
             root(bg, layer)
         }
@@ -299,7 +380,10 @@ mod outside_secondary {
         assert!(rt.state.dialog);
         assert_eq!(rt.state.menu_closes, 2);
         if cfg!(target_os = "windows") {
-            assert!(rt.state.menu.is_some() && rt.state.menu_on == Some("row-b"), "Windows reposts to sibling row inside outer dialog");
+            assert!(
+                rt.state.menu.is_some() && rt.state.menu_on == Some("row-b"),
+                "Windows reposts to sibling row inside outer dialog"
+            );
         } else {
             assert!(rt.state.menu.is_none());
         }
@@ -308,12 +392,23 @@ mod outside_secondary {
     #[test]
     fn outside_secondary_press_on_non_modal_scrim_dismisses_and_consumes() {
         #[derive(Clone, Copy)]
-        enum Kind { Popover, PopupList }
-        struct S { kind: Kind, open: bool, closes: usize, bg_secondary: usize }
+        enum Kind {
+            Popover,
+            PopupList,
+        }
+        struct S {
+            kind: Kind,
+            open: bool,
+            closes: usize,
+            bg_secondary: usize,
+        }
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
             let mut layer = Vec::new();
-            let bg = el().key("bg").absolute(0.0, 0.0).size(400.0, 300.0)
+            let bg = el()
+                .key("bg")
+                .absolute(0.0, 0.0)
+                .size(400.0, 300.0)
                 .on_secondary_press(|s: &mut S, _, _| s.bg_secondary += 1);
             let body = match s.kind {
                 Kind::Popover => {
@@ -321,7 +416,10 @@ mod outside_secondary {
                         .trigger(el().key("trig").size(60.0, 24.0))
                         .title("Info")
                         .open(s.open)
-                        .on_close(|s: &mut S| { s.open = false; s.closes += 1; })
+                        .on_close(|s: &mut S| {
+                            s.open = false;
+                            s.closes += 1;
+                        })
                         .build(&k, &mut layer);
                     el().w_full().h_full().child(bg).child(el().absolute(120.0, 100.0).child(pop))
                 }
@@ -329,7 +427,10 @@ mod outside_secondary {
                     PopupList::new("list", "anchor")
                         .open(s.open)
                         .items(vec![PopupItem::new("one", "One")])
-                        .on_close(|s: &mut S| { s.open = false; s.closes += 1; })
+                        .on_close(|s: &mut S| {
+                            s.open = false;
+                            s.closes += 1;
+                        })
                         .build(&k, &mut layer);
                     el().w_full().h_full().child(bg).child(el().key("anchor").absolute(120.0, 200.0).size(80.0, 24.0))
                 }
@@ -338,7 +439,12 @@ mod outside_secondary {
         }
 
         for kind in [Kind::Popover, Kind::PopupList] {
-            let mut rt = Runtime::new(S { kind, open: true, closes: 0, bg_secondary: 0 }, view, (400.0, 300.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(
+                S { kind, open: true, closes: 0, bg_secondary: 0 },
+                view,
+                (400.0, 300.0),
+                Env::new(true, 1.0),
+            );
             settle(&mut rt);
             rt.secondary_down(10.0, 10.0);
             rt.secondary_up(10.0, 10.0);
@@ -355,31 +461,60 @@ mod outside_secondary {
         use rune_kit::Button;
 
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        enum DialogKind { Default, FocusedField, NoOnClose }
-        struct S { kind: DialogKind, point: Option<PointerPress>, dialog: bool, field: TextEdit }
+        enum DialogKind {
+            Default,
+            FocusedField,
+            NoOnClose,
+        }
+        struct S {
+            kind: DialogKind,
+            point: Option<PointerPress>,
+            dialog: bool,
+            field: TextEdit,
+        }
 
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
             let mut layer = Vec::new();
-            let row = el().key("row").size(200.0, 40.0).focusable(true)
+            let row = el()
+                .key("row")
+                .size(200.0, 40.0)
+                .focusable(true)
                 .on_secondary_press(|s: &mut S, p, _| s.point = Some(p));
             let body = context_menu("context", row, s.point)
                 .item(MenuItem::new("Customize").on_select(|s: &mut S| {
                     s.point = None;
                     s.dialog = true;
-                    if s.kind == DialogKind::FocusedField { s.field.focused = true; }
+                    if s.kind == DialogKind::FocusedField {
+                        s.field.focused = true;
+                    }
                 }))
                 .on_close(|s: &mut S| s.point = None)
                 .build(&k, &mut layer);
             let mut dlg = Dialog::new("custom", "Customize").fit().open(s.dialog);
             if s.kind != DialogKind::NoOnClose {
-                dlg = dlg.on_close(|s: &mut S| { s.dialog = false; s.field.focused = false; });
+                dlg = dlg.on_close(|s: &mut S| {
+                    s.dialog = false;
+                    s.field.focused = false;
+                });
             }
             if s.kind == DialogKind::FocusedField {
-                dlg = dlg.child(text_input(&s.field, TextStyle::new(14.0, 400.0)).key("dlg-input").size(180.0, 28.0)
-                    .on_edit(|s: &mut S| &mut s.field));
+                dlg = dlg.child(
+                    text_input(&s.field, TextStyle::new(14.0, 400.0))
+                        .key("dlg-input")
+                        .size(180.0, 28.0)
+                        .on_edit(|s: &mut S| &mut s.field),
+                );
             }
-            dlg = dlg.child(Button::new("Done").on_press(|s: &mut S| { s.dialog = false; s.field.focused = false; }).build(&k).key("done"));
+            dlg = dlg.child(
+                Button::new("Done")
+                    .on_press(|s: &mut S| {
+                        s.dialog = false;
+                        s.field.focused = false;
+                    })
+                    .build(&k)
+                    .key("done"),
+            );
             dlg.build(&k, &mut layer);
             root(col().padding(20.0).child(body).child(el().key("other").size(200.0, 40.0).focusable(true)), layer)
         }
@@ -429,7 +564,11 @@ mod outside_secondary {
     fn context_menu_modal_secondary_repost_overrides_platform_default_in_any_builder_order() {
         #[allow(clippy::enum_variant_names)]
         #[derive(Clone, Copy, Debug)]
-        enum Mode { RepostTrueAfterClose, RepostTrueBeforeClose, RepostFalse }
+        enum Mode {
+            RepostTrueAfterClose,
+            RepostTrueBeforeClose,
+            RepostFalse,
+        }
 
         struct S {
             mode: Mode,
@@ -460,24 +599,29 @@ mod outside_secondary {
             .item(MenuItem::new("Open"));
             let menu = match s.mode {
                 Mode::RepostTrueAfterClose => base
-                    .on_close(|s: &mut S| { s.point = None; s.closes += 1; })
+                    .on_close(|s: &mut S| {
+                        s.point = None;
+                        s.closes += 1;
+                    })
                     .modal_secondary_repost(true),
-                Mode::RepostTrueBeforeClose => base
-                    .modal_secondary_repost(true)
-                    .on_close(|s: &mut S| { s.point = None; s.closes += 1; }),
+                Mode::RepostTrueBeforeClose => base.modal_secondary_repost(true).on_close(|s: &mut S| {
+                    s.point = None;
+                    s.closes += 1;
+                }),
                 Mode::RepostFalse => base
-                    .on_close(|s: &mut S| { s.point = None; s.closes += 1; })
+                    .on_close(|s: &mut S| {
+                        s.point = None;
+                        s.closes += 1;
+                    })
                     .modal_secondary_repost(false),
             };
             let body = col().w_full().h_full().child(menu.build(&k, &mut layer));
             root(body, layer)
         }
 
-        for (mode, expect_repost) in [
-            (Mode::RepostTrueAfterClose, true),
-            (Mode::RepostTrueBeforeClose, true),
-            (Mode::RepostFalse, false),
-        ] {
+        for (mode, expect_repost) in
+            [(Mode::RepostTrueAfterClose, true), (Mode::RepostTrueBeforeClose, true), (Mode::RepostFalse, false)]
+        {
             let mut rt = Runtime::new(
                 S { mode, point: None, on: None, closes: 0, b_hits: 0 },
                 view,

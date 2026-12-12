@@ -9,6 +9,7 @@ use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClas
 use objc2_app_kit::{
     NSApplication, NSCursor, NSEvent, NSEventPhase, NSEventType, NSResponder, NSTextInputClient,
     NSTextInputContext, NSTrackingRectTag, NSView, NSViewFrameDidChangeNotification,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSCopying,
@@ -24,7 +25,7 @@ use super::event::{
 };
 use super::window::WinitWindow;
 use super::DEVICE_ID;
-use crate::dpi::{LogicalPosition, LogicalSize};
+use crate::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use crate::event::{
     DeviceEvent, ElementState, Ime, KeyEvent, Modifiers, MouseButton, MouseScrollDelta, TouchPhase,
     WindowEvent,
@@ -99,6 +100,10 @@ pub struct ViewState {
     app_delegate: Retained<ApplicationDelegate>,
 
     cursor_state: RefCell<CursorState>,
+    /// Last converted physical cursor position (as `f64` bit patterns) emitted via `CursorMoved`.
+    /// Cleared on cursor enter/exit and view geometry or backing scale changes so stationary
+    /// scroll, momentum, and gesture ticks can skip redundant synthetic `CursorMoved` events.
+    last_mouse_location: Cell<Option<(u64, u64)>>,
     ime_position: Cell<NSPoint>,
     ime_size: Cell<NSSize>,
     modifiers: Cell<Modifiers>,
@@ -114,6 +119,9 @@ pub struct ViewState {
     input_context: Cell<LazyInputContext>,
 
     marked_text: RefCell<Retained<NSMutableAttributedString>>,
+    /// Rune: non-`noop:` selector names AppKit sent to `doCommandBySelector:` during the
+    /// active `keyDown:`'s `interpretKeyEvents:` pass.
+    key_commands: RefCell<Vec<String>>,
     accepts_first_mouse: bool,
 
     // Weak reference because the window keeps a strong reference to the view
@@ -147,6 +155,7 @@ declare_class!(
         #[method(viewDidMoveToWindow)]
         fn view_did_move_to_window(&self) {
             trace_scope!("viewDidMoveToWindow");
+            self.ivars().last_mouse_location.set(None);
             if let Some(tracking_rect) = self.ivars().tracking_rect.take() {
                 self.removeTrackingRect(tracking_rect);
             }
@@ -162,6 +171,7 @@ declare_class!(
         #[method(frameDidChange:)]
         fn frame_did_change(&self, _event: &NSEvent) {
             trace_scope!("frameDidChange:");
+            self.ivars().last_mouse_location.set(None);
             if let Some(tracking_rect) = self.ivars().tracking_rect.take() {
                 self.removeTrackingRect(tracking_rect);
             }
@@ -179,6 +189,15 @@ declare_class!(
             let logical_size = LogicalSize::new(rect.size.width as f64, rect.size.height as f64);
             let size = logical_size.to_physical::<u32>(self.scale_factor());
             self.queue_event(WindowEvent::Resized(size));
+        }
+
+        #[method(viewDidChangeBackingProperties)]
+        fn view_did_change_backing_properties(&self) {
+            trace_scope!("viewDidChangeBackingProperties");
+            self.ivars().last_mouse_location.set(None);
+            // SAFETY: `WinitView` inherits from `NSView`; forward to `super` so AppKit
+            // keeps the view's backing properties (such as layer `contentsScale`) updated.
+            let _: () = unsafe { objc2::msg_send![super(self), viewDidChangeBackingProperties] };
         }
 
         #[method(drawRect:)]
@@ -232,11 +251,32 @@ declare_class!(
             trace_scope!("resetCursorRects");
             let bounds = self.bounds();
             let cursor_state = self.ivars().cursor_state.borrow();
-            // We correctly invoke `addCursorRect` only from inside `resetCursorRects`
-            if cursor_state.visible {
-                self.addCursorRect_cursor(bounds, &cursor_state.cursor);
+            let is_default_arrow = cursor_state.visible && cursor_state.cursor == default_cursor();
+            let (inset_edges, inset_top) = if cursor_state.visible && !is_default_arrow {
+                NSView::window(self).map_or((false, false), |window| {
+                    cursor_rect_inset_flags(window.styleMask())
+                })
             } else {
-                self.addCursorRect_cursor(bounds, &invisible_cursor());
+                (false, false)
+            };
+            // Rune: omit `addCursorRect` for the default visible `arrowCursor` and inset custom
+            // visible cursor rects inside titled resizable windows so `WinitView` does not
+            // override `NSThemeFrame`'s inner edge-resize hit zone when the window is key.
+            // We correctly invoke `addCursorRect` only from inside `resetCursorRects`.
+            match cursor_rect_action(
+                cursor_state.visible,
+                is_default_arrow,
+                bounds,
+                inset_edges,
+                inset_top,
+            ) {
+                None => {},
+                Some((CursorRectKind::Invisible, rect)) => {
+                    self.addCursorRect_cursor(rect, &invisible_cursor());
+                },
+                Some((CursorRectKind::Custom, rect)) => {
+                    self.addCursorRect_cursor(rect, &cursor_state.cursor);
+                },
             }
         }
     }
@@ -469,7 +509,9 @@ declare_class!(
         fn do_command_by_selector(&self, command: Sel) {
             trace_scope!("doCommandBySelector:");
             let has_marked_text = unsafe { self.hasMarkedText() };
-            self.with_ime(|ime| ime.do_command_by_selector(has_marked_text, command == sel!(noop:)));
+            if self.with_ime(|ime| ime.do_command_by_selector(has_marked_text, command == sel!(noop:))) {
+                self.ivars().key_commands.borrow_mut().push(command.name().to_owned());
+            }
         }
     }
 
@@ -494,6 +536,8 @@ declare_class!(
 
             // Get the characters from the event.
             let old_ime_state = self.with_ime(MacosIme::begin_key_down);
+            self.ivars().key_commands.borrow_mut().clear();
+            super::ime_text::KEY_COMMANDS.with_borrow_mut(|slot| *slot = None);
             let event = replace_event(event, self.option_as_alt());
 
             // The `interpretKeyEvents` function might call
@@ -515,7 +559,13 @@ declare_class!(
 
             self.update_modifiers(&event, false);
 
+            let key_commands = std::mem::take(&mut *self.ivars().key_commands.borrow_mut());
             if self.with_ime(|ime| ime.finish_key_down(old_ime_state)) {
+                if !key_commands.is_empty() {
+                    let id = self.window().id();
+                    super::ime_text::KEY_COMMANDS
+                        .with_borrow_mut(|slot| *slot = Some((id, key_commands)));
+                }
                 let key_event = create_key_event(&event, true, unsafe { event.isARepeat() });
                 self.queue_event(WindowEvent::KeyboardInput {
                     device_id: DEVICE_ID,
@@ -546,6 +596,7 @@ declare_class!(
         fn flags_changed(&self, event: &NSEvent) {
             trace_scope!("flagsChanged:");
 
+            super::ime_text::KEY_COMMANDS.with_borrow_mut(|slot| *slot = None);
             self.update_modifiers(event, true);
         }
 
@@ -673,6 +724,7 @@ declare_class!(
         #[method(mouseEntered:)]
         fn mouse_entered(&self, _event: &NSEvent) {
             trace_scope!("mouseEntered:");
+            self.ivars().last_mouse_location.set(None);
             self.queue_event(WindowEvent::CursorEntered {
                 device_id: DEVICE_ID,
             });
@@ -681,6 +733,7 @@ declare_class!(
         #[method(mouseExited:)]
         fn mouse_exited(&self, _event: &NSEvent) {
             trace_scope!("mouseExited:");
+            self.ivars().last_mouse_location.set(None);
 
             self.queue_event(WindowEvent::CursorLeft {
                 device_id: DEVICE_ID,
@@ -691,7 +744,7 @@ declare_class!(
         fn scroll_wheel(&self, event: &NSEvent) {
             trace_scope!("scrollWheel:");
 
-            self.mouse_motion(event);
+            self.mouse_motion_if_changed(event);
 
             let delta = {
                 let (x, y) = unsafe { (event.scrollingDeltaX(), event.scrollingDeltaY()) };
@@ -705,22 +758,21 @@ declare_class!(
 
             // The "momentum phase," if any, has higher priority than touch phase (the two should
             // be mutually exclusive anyhow, which is why the API is rather incoherent). If no momentum
-            // phase is recorded (or rather, the started/ended cases of the momentum phase) then we
-            // report the touch phase.
-            #[allow(non_upper_case_globals)]
-            let phase = match unsafe { event.momentumPhase() } {
-                NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
-                NSEventPhase::Ended | NSEventPhase::Cancelled => TouchPhase::Ended,
-                _ => match unsafe { event.phase() } {
-                    NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
-                    NSEventPhase::Ended | NSEventPhase::Cancelled => TouchPhase::Ended,
-                    _ => TouchPhase::Moved,
-                },
-            };
+            // phase is recorded (or rather, the started/ended/cancelled cases of the momentum phase)
+            // then we report the touch phase. Rune: preserve `NSEventPhase::Cancelled` as
+            // `TouchPhase::Cancelled` instead of folding it into `TouchPhase::Ended`.
+            let phase = scroll_wheel_phase(
+                unsafe { event.momentumPhase() },
+                unsafe { event.phase() },
+            );
 
             self.update_modifiers(event, false);
 
-            self.ivars().app_delegate.maybe_queue_device_event(DeviceEvent::MouseWheel { delta });
+            if self.ivars().app_delegate.allows_device_events() {
+                self.ivars()
+                    .app_delegate
+                    .maybe_queue_device_event(DeviceEvent::MouseWheel { delta });
+            }
             self.queue_event(WindowEvent::MouseWheel {
                 device_id: DEVICE_ID,
                 delta,
@@ -732,7 +784,8 @@ declare_class!(
         fn magnify_with_event(&self, event: &NSEvent) {
             trace_scope!("magnifyWithEvent:");
 
-            self.mouse_motion(event);
+            self.mouse_motion_if_changed(event);
+            self.update_modifiers(event, false);
 
             #[allow(non_upper_case_globals)]
             let phase = match unsafe { event.phase() } {
@@ -754,7 +807,8 @@ declare_class!(
         fn smart_magnify_with_event(&self, event: &NSEvent) {
             trace_scope!("smartMagnifyWithEvent:");
 
-            self.mouse_motion(event);
+            self.mouse_motion_if_changed(event);
+            self.update_modifiers(event, false);
 
             self.queue_event(WindowEvent::DoubleTapGesture {
                 device_id: DEVICE_ID,
@@ -765,7 +819,8 @@ declare_class!(
         fn rotate_with_event(&self, event: &NSEvent) {
             trace_scope!("rotateWithEvent:");
 
-            self.mouse_motion(event);
+            self.mouse_motion_if_changed(event);
+            self.update_modifiers(event, false);
 
             #[allow(non_upper_case_globals)]
             let phase = match unsafe { event.phase() } {
@@ -807,7 +862,7 @@ declare_class!(
                 return;
             };
 
-            self.mouse_motion(event);
+            self.mouse_motion_if_changed(event);
             self.update_modifiers(event, false);
 
             self.queue_event(WindowEvent::MouseInput {
@@ -849,6 +904,49 @@ declare_class!(
             FIRST_MOUSE.set(if accepts { event.and_then(first_mouse_key) } else { None });
             accepts
         }
+
+        #[method(quickLookWithEvent:)]
+        fn quick_look_with_event(&self, event: &NSEvent) {
+            trace_scope!("quickLookWithEvent:");
+
+            // Rune: three-finger tap, force click, and AppKit-routed `Ctrl+Cmd+D` invoke
+            // `quickLookWithEvent:` on `WinitView`. Record the top-down logical view point and
+            // emit `CursorMoved` so the host presents `showDefinitionForAttributedString:atPoint:`
+            // synchronously while this `NSEvent` is current.
+            // SAFETY: `event` is a live `NSEvent` on the main thread; for key-triggered Look Up,
+            // `locationInWindow` can be `(0, 0)`, so query the hosting `NSWindow`'s live pointer.
+            let window_point: NSPoint = if unsafe { event.r#type() } == NSEventType::KeyDown {
+                NSView::window(self)
+                    .map(|w| unsafe { objc2::msg_send![&*w, mouseLocationOutsideOfEventStream] })
+                    .unwrap_or_else(|| unsafe { event.locationInWindow() })
+            } else {
+                unsafe { event.locationInWindow() }
+            };
+            let view_point = self.convertPoint_fromView(window_point, None);
+            let bounds = self.bounds();
+            if !view_point.x.is_finite()
+                || !view_point.y.is_finite()
+                || view_point.x < bounds.origin.x
+                || view_point.y < bounds.origin.y
+                || view_point.x > bounds.origin.x + bounds.size.width
+                || view_point.y > bounds.origin.y + bounds.size.height
+            {
+                return;
+            }
+
+            let id = self.window().id();
+            QUICK_LOOK.set(Some((id, view_point.x as f64, view_point.y as f64)));
+            let logical = LogicalPosition::new(view_point.x as f64, view_point.y as f64);
+            let position: PhysicalPosition<f64> = logical.to_physical(self.scale_factor());
+            self.update_modifiers(event, false);
+            self.ivars()
+                .last_mouse_location
+                .set(Some(physical_position_key(position)));
+            self.queue_event(WindowEvent::CursorMoved {
+                device_id: DEVICE_ID,
+                position,
+            });
+        }
     }
 );
 
@@ -857,6 +955,9 @@ thread_local! {
     /// accepted, so `winit::platform::macos::current_event_is_first_mouse` can distinguish a click
     /// that brought an inactive window forward from an ordinary click after Cmd+Tab.
     static FIRST_MOUSE: Cell<Option<(NSEventType, isize, u64)>> = const { Cell::new(None) };
+    /// Rune: pending macOS `quickLookWithEvent:` request `(window_id, x_pt, y_pt)` in `WinitView`
+    /// top-down logical points, consumed once by `winit::platform::macos::take_quick_look`.
+    static QUICK_LOOK: Cell<Option<(super::WindowId, f64, f64)>> = const { Cell::new(None) };
 }
 
 fn first_mouse_key(event: &NSEvent) -> Option<(NSEventType, isize, u64)> {
@@ -885,6 +986,19 @@ pub(crate) fn current_event_is_first_mouse() -> bool {
     FIRST_MOUSE.get() == Some(key)
 }
 
+pub(crate) fn take_quick_look(window_id: super::WindowId) -> Option<(f64, f64)> {
+    if MainThreadMarker::new().is_none() {
+        return None;
+    }
+    match QUICK_LOOK.get() {
+        Some((id, x, y)) if id == window_id => {
+            QUICK_LOOK.set(None);
+            Some((x, y))
+        },
+        _ => None,
+    }
+}
+
 impl WinitView {
     pub(super) fn new(
         app_delegate: &ApplicationDelegate,
@@ -896,6 +1010,7 @@ impl WinitView {
         let this = mtm.alloc().set_ivars(ViewState {
             app_delegate: app_delegate.retain(),
             cursor_state: Default::default(),
+            last_mouse_location: Cell::new(None),
             ime_position: Default::default(),
             ime_size: Default::default(),
             modifiers: Default::default(),
@@ -906,6 +1021,7 @@ impl WinitView {
             ime_allowed: Default::default(),
             input_context: Default::default(),
             marked_text: Default::default(),
+            key_commands: Default::default(),
             accepts_first_mouse,
             _ns_window: WeakId::new(&window.retain()),
             option_as_alt: Cell::new(option_as_alt),
@@ -1271,6 +1387,14 @@ impl WinitView {
     }
 
     fn mouse_motion(&self, event: &NSEvent) {
+        self.mouse_motion_inner(event, false);
+    }
+
+    fn mouse_motion_if_changed(&self, event: &NSEvent) {
+        self.mouse_motion_inner(event, true);
+    }
+
+    fn mouse_motion_inner(&self, event: &NSEvent, dedup: bool) {
         let window_point = unsafe { event.locationInWindow() };
         let view_point = self.convertPoint_fromView(window_point, None);
         let frame = self.frame();
@@ -1287,13 +1411,23 @@ impl WinitView {
             }
         }
 
-        let view_point = LogicalPosition::new(view_point.x, view_point.y);
+        let position: PhysicalPosition<f64> =
+            LogicalPosition::new(view_point.x, view_point.y).to_physical(self.scale_factor());
+        if dedup
+            && !should_emit_synthetic_mouse_motion(self.ivars().last_mouse_location.get(), position)
+        {
+            return;
+        }
 
         self.update_modifiers(event, false);
 
+        self.ivars()
+            .last_mouse_location
+            .set(Some(physical_position_key(position)));
+
         self.queue_event(WindowEvent::CursorMoved {
             device_id: DEVICE_ID,
-            position: view_point.to_physical(self.scale_factor()),
+            position,
         });
     }
 }
@@ -1380,4 +1514,216 @@ fn marked_clauses(string: &NSAttributedString) -> Vec<(std::ops::Range<usize>, b
         at = end;
     }
     out
+}
+
+/// Width (in points) of AppKit's inner `NSThemeFrame` edge-resize hit zone on titled, resizable
+/// macOS windows. Non-default visible cursor rects are inset by this margin so a flush-edge
+/// cursor (`IBeam`, `Pointer`, divider, etc.) does not mask `NSThemeFrame`'s resize cursor.
+const MACOS_RESIZE_EDGE_INSET: f64 = 4.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CursorRectKind {
+    Invisible,
+    Custom,
+}
+
+/// Returns `(inset_edges, inset_top)` for a hosting `NSWindow`'s style mask.
+///
+/// Only titled, resizable windows outside native full screen have `NSThemeFrame` inner
+/// edge-resize cursor rects, and the content view meets the outer top edge only when
+/// `FullSizeContentView` is set.
+fn cursor_rect_inset_flags(mask: NSWindowStyleMask) -> (bool, bool) {
+    let resizable_frame = mask.contains(NSWindowStyleMask::Titled)
+        && mask.contains(NSWindowStyleMask::Resizable)
+        && !mask.contains(NSWindowStyleMask::FullScreen);
+    (resizable_frame, resizable_frame && mask.contains(NSWindowStyleMask::FullSizeContentView))
+}
+
+/// Computes the cursor rect (if any) `WinitView::reset_cursor_rects` should register.
+///
+/// `WinitView::isFlipped` returns `true`, so `bounds.origin.y` is the top edge and
+/// `bounds.origin.y + bounds.size.height` is the bottom edge.
+fn cursor_rect_action(
+    visible: bool,
+    is_default_arrow: bool,
+    bounds: NSRect,
+    inset_edges: bool,
+    inset_top: bool,
+) -> Option<(CursorRectKind, NSRect)> {
+    if !visible {
+        return Some((CursorRectKind::Invisible, bounds));
+    }
+    if is_default_arrow {
+        return None;
+    }
+    let rect = if inset_edges {
+        let inset = MACOS_RESIZE_EDGE_INSET;
+        let top = if inset_top { inset } else { 0.0 };
+        let width = bounds.size.width - inset * 2.0;
+        let height = bounds.size.height - top - inset;
+        if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+            return None;
+        }
+        NSRect::new(
+            NSPoint::new(bounds.origin.x + inset, bounds.origin.y + top),
+            NSSize::new(width, height),
+        )
+    } else {
+        bounds
+    };
+    Some((CursorRectKind::Custom, rect))
+}
+
+#[inline]
+fn physical_position_key(position: PhysicalPosition<f64>) -> (u64, u64) {
+    (position.x.to_bits(), position.y.to_bits())
+}
+
+#[inline]
+fn should_emit_synthetic_mouse_motion(
+    last_location: Option<(u64, u64)>,
+    position: PhysicalPosition<f64>,
+) -> bool {
+    last_location != Some(physical_position_key(position))
+}
+
+#[allow(non_upper_case_globals)]
+fn scroll_wheel_phase(momentum_phase: NSEventPhase, phase: NSEventPhase) -> TouchPhase {
+    match momentum_phase {
+        NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
+        NSEventPhase::Ended => TouchPhase::Ended,
+        NSEventPhase::Cancelled => TouchPhase::Cancelled,
+        _ => match phase {
+            NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
+            NSEventPhase::Ended => TouchPhase::Ended,
+            NSEventPhase::Cancelled => TouchPhase::Cancelled,
+            _ => TouchPhase::Moved,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
+        NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
+    }
+
+    #[test]
+    fn default_visible_arrow_omits_cursor_rect() {
+        let bounds = rect(0.0, 0.0, 800.0, 600.0);
+        assert_eq!(cursor_rect_action(true, true, bounds, false, false), None);
+        assert_eq!(cursor_rect_action(true, true, bounds, true, false), None);
+        assert_eq!(cursor_rect_action(true, true, bounds, true, true), None);
+    }
+
+    #[test]
+    fn hidden_cursor_keeps_full_bounds_even_for_arrow_or_resizable_frame() {
+        let bounds = rect(0.0, 0.0, 800.0, 600.0);
+        assert_eq!(
+            cursor_rect_action(false, true, bounds, true, true),
+            Some((CursorRectKind::Invisible, bounds)),
+        );
+        assert_eq!(
+            cursor_rect_action(false, false, bounds, true, true),
+            Some((CursorRectKind::Invisible, bounds)),
+        );
+    }
+
+    #[test]
+    fn custom_visible_cursor_respects_resize_edge_insets() {
+        let bounds = rect(0.0, 0.0, 800.0, 600.0);
+        assert_eq!(
+            cursor_rect_action(true, false, bounds, false, false),
+            Some((CursorRectKind::Custom, bounds)),
+        );
+        // Standard titled resizable window (content below titlebar): inset left/right/bottom.
+        assert_eq!(
+            cursor_rect_action(true, false, bounds, true, false),
+            Some((CursorRectKind::Custom, rect(4.0, 0.0, 792.0, 596.0))),
+        );
+        // FullSizeContentView titled resizable window (flipped y=0 at top): inset all four sides.
+        assert_eq!(
+            cursor_rect_action(true, false, bounds, true, true),
+            Some((CursorRectKind::Custom, rect(4.0, 4.0, 792.0, 592.0))),
+        );
+        assert_eq!(
+            cursor_rect_action(true, false, rect(10.0, 20.0, 200.0, 100.0), true, true),
+            Some((CursorRectKind::Custom, rect(14.0, 24.0, 192.0, 92.0))),
+        );
+        // Too-small or non-finite bounds omit the cursor rect rather than registering a negative one.
+        assert_eq!(cursor_rect_action(true, false, rect(0.0, 0.0, 8.0, 100.0), true, true), None);
+        assert_eq!(cursor_rect_action(true, false, rect(0.0, 0.0, 100.0, 8.0), true, true), None);
+        assert_eq!(cursor_rect_action(true, false, rect(0.0, 0.0, 100.0, 4.0), true, false), None);
+        assert_eq!(
+            cursor_rect_action(true, false, rect(0.0, 0.0, f64::NAN, 100.0), true, true),
+            None,
+        );
+        assert_eq!(
+            cursor_rect_action(true, false, rect(0.0, 0.0, f64::INFINITY, 100.0), true, true),
+            None,
+        );
+    }
+
+    #[test]
+    fn inset_flags_match_ns_window_style_mask() {
+        let titled_resizable = NSWindowStyleMask::Titled | NSWindowStyleMask::Resizable;
+        assert_eq!(cursor_rect_inset_flags(titled_resizable), (true, false));
+        assert_eq!(
+            cursor_rect_inset_flags(titled_resizable | NSWindowStyleMask::FullSizeContentView),
+            (true, true),
+        );
+        assert_eq!(
+            cursor_rect_inset_flags(
+                titled_resizable
+                    | NSWindowStyleMask::FullSizeContentView
+                    | NSWindowStyleMask::FullScreen
+            ),
+            (false, false),
+        );
+        assert_eq!(
+            cursor_rect_inset_flags(
+                NSWindowStyleMask::Titled | NSWindowStyleMask::FullSizeContentView
+            ),
+            (false, false),
+        );
+        assert_eq!(
+            cursor_rect_inset_flags(NSWindowStyleMask::Borderless | NSWindowStyleMask::Resizable),
+            (false, false),
+        );
+    }
+
+    #[test]
+    fn scroll_wheel_phase_preserves_cancelled_for_touch_and_momentum() {
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::MayBegin), TouchPhase::Started);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::Began), TouchPhase::Started);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::Changed), TouchPhase::Moved);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::Stationary), TouchPhase::Moved);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::None), TouchPhase::Moved);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::Ended), TouchPhase::Ended);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::None, NSEventPhase::Cancelled), TouchPhase::Cancelled);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Began, NSEventPhase::None), TouchPhase::Started);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::MayBegin, NSEventPhase::None), TouchPhase::Started);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Changed, NSEventPhase::None), TouchPhase::Moved);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Ended, NSEventPhase::None), TouchPhase::Ended);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Cancelled, NSEventPhase::None), TouchPhase::Cancelled);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Cancelled, NSEventPhase::Ended), TouchPhase::Cancelled);
+        assert_eq!(scroll_wheel_phase(NSEventPhase::Ended, NSEventPhase::Cancelled), TouchPhase::Ended);
+    }
+
+    #[test]
+    fn synthetic_mouse_motion_skips_only_exact_cached_location() {
+        let p0 = PhysicalPosition::new(241.0, 680.5);
+        let p1 = PhysicalPosition::new(242.0, 680.5);
+        let p2 = PhysicalPosition::new(241.0, 681.0);
+
+        assert!(should_emit_synthetic_mouse_motion(None, p0));
+        let cached = Some(physical_position_key(p0));
+        assert!(!should_emit_synthetic_mouse_motion(cached, p0));
+        assert!(should_emit_synthetic_mouse_motion(cached, p1));
+        assert!(should_emit_synthetic_mouse_motion(cached, p2));
+        // Clearing on cursor enter/exit, frame resize, or backing scale change re-enables emit.
+        assert!(should_emit_synthetic_mouse_motion(None, p0));
+    }
 }

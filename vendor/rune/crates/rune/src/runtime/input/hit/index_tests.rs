@@ -15,7 +15,7 @@ fn brute_authored_opaque(core: &RuntimeCore, mut j: usize) -> bool {
         if core.tree.nodes[j].vis.opacity <= 0.001 {
             return false;
         }
-        let Some(p) = core.tree.nodes[j].parent else {
+        let Some(p) = core.tree.nodes[j].parent() else {
             return true;
         };
         j = p;
@@ -47,6 +47,7 @@ fn brute_point_in_modal_layer(
             && !core.subtree_exiting(j)
             && (j == layer.index
                 || core.tree.nodes[j].above.is_some()
+                || core.tree.nodes[j].is_portal_surface()
                 || core.tree.nodes[j].handlers.get().is_some_and(crate::el::Handlers::takes_hit)
                 || core.tree.nodes[j].focus.get().is_some_and(|f| f.enabled))
             && brute_authored_opaque(core, j)
@@ -138,13 +139,13 @@ fn brute_textbox_input(core: &RuntimeCore, i: usize) -> Option<usize> {
     if core.tree.nodes[i].input.is_some() {
         return core.can_focus(i).then_some(i);
     }
-    if core.tree.nodes[i].role != "textbox" {
+    if core.tree.nodes[i].role() != "textbox" {
         return None;
     }
     let mut inputs = (0..core.tree.nodes.len()).filter(|&j| {
         core.tree.nodes[j].input.is_some()
             && core.can_focus(j)
-            && std::iter::successors(core.tree.nodes[j].parent, |&p| core.tree.nodes[p].parent)
+            && std::iter::successors(core.tree.nodes[j].parent(), |&p| core.tree.nodes[p].parent())
                 .any(|p| p == i)
     });
     let first = inputs.next()?;
@@ -305,7 +306,7 @@ fn sample_points(w: f32, h: f32, cols: usize, rows: usize) -> Vec<(f32, f32)> {
 
 #[test]
 fn el_and_tx_sizes_and_below_threshold_allocates_no_grid() {
-    assert_eq!(std::mem::size_of::<El>(), 192, "El must remain strictly 192 bytes");
+    assert_eq!(std::mem::size_of::<El>(), 160, "El must remain strictly 160 bytes");
     assert!(std::mem::size_of::<Tx>() <= 400, "Tx must remain <= 400 bytes");
 
     // Empty / tiny tree stays below GRID_THRESHOLD and allocates zero grids.

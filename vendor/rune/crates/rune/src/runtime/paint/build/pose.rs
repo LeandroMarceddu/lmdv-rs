@@ -21,47 +21,66 @@ pub(super) fn step_static_scale(
 }
 
 #[inline(always)]
-pub(super) fn update_sticky_frame(sticky_frame: &mut [[f32; 8]], i: usize, n: &Node, raw_edges: [f32; 4]) {
-    let up = n.parent.map_or(sticky::UNBOUNDED, |pr| sticky_frame[pr]);
-    // Content scrolls without end on a viewport's scrolling axes; non-scrolling axes
-    // bound sticky children to this node's content box.
+pub(super) fn update_sticky_frame(
+    sticky_frame: &mut inh::StickyFrameTable,
+    i: usize,
+    n: &Node,
+    inset: [f32; 4],
+    raw_edges: [f32; 4],
+) {
     let sc_y = n.scroll.is_some() && n.scroll_axes.y();
     let sc_x = n.scroll.is_some() && n.scroll_axes.x();
+    let is_anc = sticky_frame.is_ancestor(i);
+    if !sc_y && !sc_x && !is_anc {
+        sticky_frame.set_from_parent_band(i, n.parent());
+        return;
+    }
+    let up = n.parent().map_or(sticky::UNBOUNDED, |pr| sticky_frame[pr]);
+    // Content scrolls without end on a viewport's scrolling axes; non-scrolling axes
+    // bound sticky children to this node's content box (needed only on sticky ancestors).
     let v = if sc_y {
         [raw_edges[1], raw_edges[3], f32::NEG_INFINITY, f32::INFINITY]
+    } else if is_anc {
+        [up[0], up[1], raw_edges[1] + inset[1], raw_edges[3] - inset[3]]
     } else {
-        [up[0], up[1], raw_edges[1] + n.inset[1], raw_edges[3] - n.inset[3]]
+        [up[0], up[1], f32::NEG_INFINITY, f32::INFINITY]
     };
     let x = if sc_x {
         [raw_edges[0], raw_edges[2], f32::NEG_INFINITY, f32::INFINITY]
+    } else if is_anc {
+        [up[4], up[5], raw_edges[0] + inset[0], raw_edges[2] - inset[2]]
     } else {
-        [up[4], up[5], raw_edges[0] + n.inset[0], raw_edges[2] - n.inset[2]]
+        [up[4], up[5], f32::NEG_INFINITY, f32::INFINITY]
     };
-    sticky_frame[i] = [v[0], v[1], v[2], v[3], x[0], x[1], x[2], x[3]];
+    sticky_frame.set(i, [v[0], v[1], v[2], v[3], x[0], x[1], x[2], x[3]]);
 }
 
 /// Presented `[w_frac, h_frac]` from `El::live_w_frac` / `El::live_h_frac`, clamped `>= 0.0`.
-/// Returns `[None, None]` in O(1) without touching the animation store when `n` has no live
-/// bindings.
+/// Returns `[None, None]` in O(1) without touching the animation store when `n` has neither live
+/// bindings nor retired size-fraction tracks.
 #[inline(always)]
 pub(in crate::runtime) fn size_frac(scene: &Scene, n: &Node) -> [Option<f32>; 2] {
-    let Some(cold) = n.cold.get() else { return [None, None] };
-    if cold.live.is_empty() {
+    let Some(rare) = n.cold.get().and_then(|c| c.rare.get()) else { return [None, None] };
+    if rare.live.is_empty() && rare.retired_size_frac == 0 {
         return [None, None];
     }
-    let mut out = [None, None];
-    for b in &cold.live {
+    let mut mask = rare.retired_size_frac;
+    for b in &rare.live {
         match b.property {
-            crate::live::Property::WidthFrac => {
-                out[0] = Some(scene.get(n.id, P_W_FRAC).unwrap_or(1.0).max(0.0));
-            }
-            crate::live::Property::HeightFrac => {
-                out[1] = Some(scene.get(n.id, P_H_FRAC).unwrap_or(1.0).max(0.0));
-            }
+            crate::live::Property::WidthFrac => mask |= types::NodeRare::RETIRED_W_FRAC,
+            crate::live::Property::HeightFrac => mask |= types::NodeRare::RETIRED_H_FRAC,
             _ => {}
         }
     }
-    out
+    if mask == 0 {
+        return [None, None];
+    }
+    [
+        ((mask & types::NodeRare::RETIRED_W_FRAC) != 0)
+            .then(|| scene.get(n.id, P_W_FRAC).unwrap_or(1.0).max(0.0)),
+        ((mask & types::NodeRare::RETIRED_H_FRAC) != 0)
+            .then(|| scene.get(n.id, P_H_FRAC).unwrap_or(1.0).max(0.0)),
+    ]
 }
 
 /// Target `[w_frac, h_frac]` at rest for `pixel_snap` gliding while a smoothed `live_w_frac` /
@@ -161,7 +180,7 @@ pub(in crate::runtime) fn ancestor_scene_offset(nodes: &[Node], scene: &Scene, p
             off[0] += o.x;
             off[1] += o.y;
         }
-        cur = nodes[pi].parent;
+        cur = nodes[pi].parent();
     }
     off
 }
@@ -236,7 +255,8 @@ pub(in crate::runtime) fn flight_rest_delta(
 }
 
 /// Screen-space edges of a lifted matched flight, blending straight from its take-off rect at
-/// `travel = 0` to its resting rect under `dest` at `travel = 1`.
+/// `travel = 0` to its resting rect under `dest` at `travel = 1`. When `rests` is `Some`,
+/// records the flight's resting landing edges in screen points.
 #[inline(always)]
 pub(super) fn flight_frame(
     scene: &Scene,
@@ -245,6 +265,7 @@ pub(super) fn flight_frame(
     own_sc: f32,
     row_h: f32,
     dest: FlightDest,
+    rests: Option<&mut Vec<(NodeId, [f32; 4])>>,
 ) -> [f32; 4] {
     let mut cur = p.rect.edges();
     if row_h >= 0.0 {
@@ -253,6 +274,16 @@ pub(super) fn flight_frame(
     cur[1] += dest.root_dy;
     cur[3] += dest.root_dy;
     let delta = flight_rest_delta(scene, n, p.rect, own_sc, row_h, dest.held, dest.dxy, dest.anc_off, dest.root_dy);
+    if let Some(rests) = rests
+        && let Some(end) = scene.path_end(n.id)
+    {
+        let own_off = scene.get(n.id, prop::OFFSET).unwrap_or(rune_motion::Vec2::ZERO);
+        let mut e = end.translated(own_off).edges();
+        if row_h >= 0.0 {
+            e[3] = e[1] + row_h;
+        }
+        rests.push((n.id, [e[0] + delta[0], e[1] + dest.root_dy + delta[1], e[2] + delta[2], e[3] + dest.root_dy + delta[3]]));
+    }
     if delta == [0.0; 4] {
         return cur;
     }
@@ -299,62 +330,28 @@ pub(super) fn flight_cover(
 }
 
 impl RuntimeCore {
-    #[inline(always)]
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_sticky_inh(
         &mut self,
         i: usize,
         node_parent: Option<usize>,
         p: &rune_motion::Presented,
         pinh: &mut Inh,
+        pinh_clips: &mut ([f32; 4], [f32; 4]),
         pcold_buf: &mut Option<InhCold>,
+        layers: &[(usize, usize, usize)],
     ) -> f32 {
-        // `El::stuck_fade`: how much of a stuck header's title shows.
-        let mut kids_fade = 1.0f32;
-        if let Some((edge, inset, tail)) = self.sticky_of(i) {
-            let n = &self.tree.nodes[i];
-            let (frame, viewport) = self.sticky_frame_of(i, edge);
-            let own_off = self.scene.get(n.id, prop::OFFSET).unwrap_or(rune_motion::Vec2::ZERO);
-            let (top, left) = (p.rect.y - own_off.y + pinh.dy, p.rect.x - own_off.x + pinh.dx);
-            let h = if self.paint.row_h[i] >= 0.0 { self.paint.row_h[i] } else { p.rect.h };
-            let shift = sticky::shift(edge, if tail { inset - h } else { inset }, [top, top + h, left, left + p.rect.w], frame);
-            self.scroll.stuck[i] = shift;
-            if edge == crate::el::StickyEdge::Top { kids_fade = self.stuck_fade(i, top + shift, pinh.dy); }
-            if let Some(&(_, top)) = self.scroll.sticky_bands.iter().find(|b| Some(b.0) == node_parent) {
-                pinh.paint_clip[1] = top;
-            }
-            if edge == crate::el::StickyEdge::Left { pinh.dx += shift } else { pinh.dy += shift }
-            pinh.scroll_rigid((edge != crate::el::StickyEdge::Left) as usize, shift);
-            // A header stuck vertically cancels the viewport scroll offset and pins to the
-            // viewport edge; drop any inherited content-reflow phase so it stays flush with it.
-            let cur_cold = self.paint.inh_cold_of(pinh);
-            if edge != crate::el::StickyEdge::Left
-                && shift != 0.0
-                && (cur_cold.in_scroll || cur_cold.snap_phase != 0.0 || cur_cold.snap_phase_err != 0.0 || cur_cold.snap_phase_exact != 0.0)
-            {
-                let pc = pcold_buf.get_or_insert_with(|| *cur_cold);
-                pc.clear_scroll_snap();
-            }
-            let slot = match edge {
-                crate::el::StickyEdge::Left => 0,
-                crate::el::StickyEdge::Top => 1,
-                crate::el::StickyEdge::Bottom => 3,
-            };
-            if let Some(viewport) = viewport.filter(|&v| self.tree.nodes[v].scroll_edges.fade > 0.0) {
-                let (w0, o0) = self.sticky_fade(n.parent.unwrap(), viewport, slot, false);
-                let (w1, o1) = self.sticky_fade(n.parent.unwrap(), viewport, slot, true);
-                let pcold = pcold_buf.get_or_insert_with(|| *self.paint.inh_cold_of(pinh));
-                pcold.fade[slot] = w0;
-                pcold.fade_origin[slot] = o0;
-                pcold.paint_fade[slot] = w1;
-                pcold.paint_fade_origin[slot] = o1;
-            }
+        let sticky_y = self.sticky_y_of(i);
+        let sticky_x = self.sticky_x_of(i);
+        if sticky_y.is_none() && sticky_x.is_none() {
+            return 1.0;
         }
-        kids_fade
+        self.apply_sticky_inh_active(i, node_parent, p, sticky_y, sticky_x, pinh, pinh_clips, pcold_buf, layers)
     }
 }
 
 impl crate::runtime::tracks::MotionState {
-    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn settle_lifted(
         &self,
@@ -362,6 +359,7 @@ impl crate::runtime::tracks::MotionState {
         node_parent: Option<usize>,
         paint: &paint_state::PaintState,
         pinh: &mut Inh,
+        pinh_clips: &mut ([f32; 4], [f32; 4]),
         pcold: &mut InhCold,
         scale: f32,
         dxy: [f32; 2],
@@ -372,15 +370,14 @@ impl crate::runtime::tracks::MotionState {
             [crate::render::NO_CLIP, [0.0; 4], pcold.fade_origin]
         } else {
             pcold.outer.unwrap_or_else(|| {
-                let clip = if pinh.turn != 0 { screen_clip_of(node_parent, &paint.inh_scratch, &paint.turn_scratch) } else { pinh.clip };
+                let clip = if pinh.turn != 0 { screen_clip_of(node_parent, &paint.inh_scratch, &paint.inh_clips, &paint.inh_cold, &paint.turn_scratch) } else { pinh_clips.0 };
                 [clip, pcold.fade, pcold.fade_origin]
             })
         };
         pinh.opacity = 1.0;
         pinh.paint_opacity = 1.0;
         pinh.hit_opacity = 1.0;
-        pinh.clip = clip;
-        pinh.paint_clip = clip;
+        *pinh_clips = (clip, clip);
         pinh.scale = scale;
         pinh.dx = dxy[0];
         pinh.dy = dxy[1];
@@ -399,6 +396,7 @@ impl crate::runtime::tracks::MotionState {
         pcold.anchor_to = anchor_to;
         pcold.blur = 0.0;
         pcold.brightness = 1.0;
+        pcold.color_matrix = None;
         pcold.cover = [0.0; 2];
         pcold.outer = None;
         pcold.scale_target = scale;
@@ -408,7 +406,6 @@ impl crate::runtime::tracks::MotionState {
         pcold.snap_parent = None;
     }
 
-    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn flight_inh(
         &mut self,
@@ -423,23 +420,26 @@ impl crate::runtime::tracks::MotionState {
         target_y: f32,
         root_dy: f32,
         env_scale: f32,
+        clip_scale: f32,
+        viewport: (f32, f32),
         live: bool,
         pinh: &mut Inh,
+        pinh_clips: &mut ([f32; 4], [f32; 4]),
         pcold: &mut InhCold,
     ) -> Option<FlightDest> {
         let dxy = [pinh.dx - pcold.cover[0], pinh.dy - pcold.cover[1]];
         if lifted && self.launches().launched(node_id) {
             let orig_clip_top = if pinh.turn != 0 {
-                screen_clip_of(node_parent, &paint.inh_scratch, &paint.turn_scratch)[1]
+                screen_clip_of(node_parent, &paint.inh_scratch, &paint.inh_clips, &paint.inh_cold, &paint.turn_scratch)[1]
             } else {
-                pinh.clip[1]
+                pinh_clips.0[1]
             };
             // An ancestor paint layer folds `paint_clip` / `paint_fade` into `clip` / `fade` and
             // resets them, so keep hit-test and paint top fades distinct while falling back cleanly.
-            let dest_paint_top = pinh.paint_clip[1].max(orig_clip_top);
+            let dest_paint_top = pinh_clips.1[1].max(orig_clip_top);
             let orig_hit_top_fade = (pcold.fade[1], pcold.fade_origin[1]);
             let orig_paint_top_fade = if pcold.paint_fade[1] != 0.0
-                && (pinh.paint_clip[1] >= orig_clip_top
+                && (pinh_clips.1[1] >= orig_clip_top
                     || pcold.paint_fade_origin[1] + super::super::soft_edges::fade_extent(pcold.paint_fade[1]) > dest_paint_top)
             {
                 (pcold.paint_fade[1], pcold.paint_fade_origin[1])
@@ -447,7 +447,7 @@ impl crate::runtime::tracks::MotionState {
                 orig_hit_top_fade
             };
             let (scale, anchor, anchor_to) = pcold.still;
-            self.settle_lifted(node_id, node_parent, paint, pinh, pcold, scale, dxy, anchor, anchor_to);
+            self.settle_lifted(node_id, node_parent, paint, pinh, pinh_clips, pcold, scale, dxy, anchor, anchor_to);
             let raw_dy = pinh.dy;
             let fix = self.launches_mut().offset_fix(scene, node_id, [pinh.dx, pinh.dy], commit_gen, live);
             (pinh.dx, pinh.dy) = (pinh.dx + fix[0], pinh.dy + fix[1]);
@@ -512,8 +512,7 @@ impl crate::runtime::tracks::MotionState {
                     pcold.fade_origin[3] = clip[3];
                 }
             }
-            pinh.clip = clip;
-            pinh.paint_clip = paint_clip;
+            *pinh_clips = (clip, paint_clip);
             return None;
         }
         let held = pcold.held;
@@ -522,7 +521,8 @@ impl crate::runtime::tracks::MotionState {
         let scale = 1.0 + (held.0 - 1.0) * k_t;
         let anc_off = ancestor_scene_offset(nodes, scene, node_parent);
         if lifted {
-            self.settle_lifted(node_id, node_parent, paint, pinh, pcold, scale, dxy, [0.0; 2], [0.0; 2]);
+            self.settle_lifted(node_id, node_parent, paint, pinh, pinh_clips, pcold, scale, dxy, [0.0; 2], [0.0; 2]);
+            self.flight_clips_mut().apply(node_id, travel, clip_scale, viewport, live, pinh_clips, pcold);
         } else {
             pinh.scale = scale;
             pinh.dx = dxy[0];
@@ -541,7 +541,7 @@ impl crate::runtime::tracks::MotionState {
         Some(FlightDest { held, dxy, anc_off, travel, root_dy })
     }
 
-    #[inline(always)]
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn schedule_loop_wake(
         &mut self,
@@ -595,6 +595,50 @@ impl crate::runtime::tracks::MotionState {
     }
 }
 
+/// Product of node `n`'s active element-state scales (`El::press_scale`, `El::hover_scale`, and
+/// `El::group_scale`). Returns `1.0` with zero store lookups when none are set.
+#[inline]
+pub(in crate::runtime) fn interaction_scale(scene: &Scene, n: &Node) -> f32 {
+    let has_press = n.handlers.get().is_some_and(|h| h.press_scale.is_some());
+    let (has_hover, has_group) = n.vis.cold.get().map_or((false, false), |c| {
+        (c.hover_scale.is_some(), c.group_scale.is_some())
+    });
+    if !has_press && !has_hover && !has_group {
+        return 1.0;
+    }
+    let pk = if has_press { scene.get(n.id, P_PRESS_SCALE).unwrap_or(1.0) } else { 1.0 };
+    let hk = if has_hover { scene.get(n.id, P_HOVER_SCALE).unwrap_or(1.0) } else { 1.0 };
+    let gk = if has_group { scene.get(n.id, P_GROUP_SCALE).unwrap_or(1.0) } else { 1.0 };
+    pk * hk * gk
+}
+
+/// Returns `(current, target, animating)` for node `n`'s composed element-state scales
+/// (`press_scale` × `hover_scale` × `group_scale`), skipping all store lookups when none are set.
+#[inline]
+pub(super) fn interaction_scales(scene: &Scene, n: &Node) -> (f32, f32, bool) {
+    let has_press = n.handlers.get().is_some_and(|h| h.press_scale.is_some());
+    let (has_hover, has_group) = n.vis.cold.get().map_or((false, false), |c| {
+        (c.hover_scale.is_some(), c.group_scale.is_some())
+    });
+    if !has_press && !has_hover && !has_group {
+        return (1.0, 1.0, false);
+    }
+    let store = scene.store();
+    let sample = |on: bool, prop: rune_motion::Prop<f32>| -> (f32, f32, bool) {
+        if !on {
+            return (1.0, 1.0, false);
+        }
+        let cur = scene.get(n.id, prop).unwrap_or(1.0);
+        let anim = store.is_animating(n.id, prop);
+        let end = if anim { store.target(n.id, prop).unwrap_or(cur) } else { cur };
+        (cur, end, anim)
+    };
+    let (pk, pe, pa) = sample(has_press, P_PRESS_SCALE);
+    let (hk, he, ha) = sample(has_hover, P_HOVER_SCALE);
+    let (gk, ge, ga) = sample(has_group, P_GROUP_SCALE);
+    (pk * hk * gk, pe * he * ge, pa || ha || ga)
+}
+
 /// Whether this node's composed resting scale lands at `1.0` (excluding looping/settling scales
 /// and exiting presence scales), so transient `ScaleMotion::Moving` animations settling to `1.0`
 /// can hold resting grid alignment without jumping on `|sc - 1| <= 1e-5` or `Moving -> Still`.
@@ -605,8 +649,7 @@ pub(super) fn own_scale_lands_at_one(
     phase: rune_motion::Phase,
     own_loop_scaling: bool,
     scale_settling: bool,
-    press_scale_anim: bool,
-    press_k: f32,
+    state_scale_end: f32,
     static_target: f32,
     loop_scale: Option<f32>,
     presence_scales: bool,
@@ -616,7 +659,6 @@ pub(super) fn own_scale_lands_at_one(
     if own_loop_scaling || scale_settling || (presence_scales && matches!(phase, rune_motion::Phase::Exiting { .. })) {
         return false;
     }
-    let press_end = if press_scale_anim { store.target(id, P_PRESS_SCALE).unwrap_or(press_k) } else { press_k };
     let prop_end = if prop_scale_anim {
         store.target(id, prop::SCALE).unwrap_or(presented_scale)
     } else if presence_scales {
@@ -624,7 +666,132 @@ pub(super) fn own_scale_lands_at_one(
     } else {
         presented_scale
     };
-    let rest_k = static_target * press_end * prop_end * loop_scale.unwrap_or(1.0);
+    let rest_k = static_target * state_scale_end * prop_end * loop_scale.unwrap_or(1.0);
     (rest_k - 1.0).abs() <= 1e-5
+}
+
+/// How a node's effective scale relates to inherited ancestor user scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScreenFit { Scaled, Text, Box }
+
+/// Resolves per-node screen-unit scaling for [`El::screen_box`] and inherited `screen_text`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_screen_scale(
+    n: &Node,
+    screen_units: crate::el::ScreenScale,
+    is_flight: bool,
+    pinh_scale: f32,
+    own_sc: f32,
+    scale_motion: ScaleMotion,
+    own_scale_motion: ScaleMotion,
+) -> (ScreenFit, f32, f32, ScaleMotion) {
+    resolve_screen_scale_at(n, screen_units, is_flight, pinh_scale, own_sc, scale_motion, own_scale_motion, 1.0)
+}
+
+/// Variant of [`resolve_screen_scale`] for scaled paint passes whose inherited scale includes
+/// `target_ratio = target_scale / env.scale`. Cancels only user zoom (`pinh_scale / target_ratio`).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_screen_scale_at(
+    n: &Node,
+    screen_units: crate::el::ScreenScale,
+    is_flight: bool,
+    pinh_scale: f32,
+    own_sc: f32,
+    scale_motion: ScaleMotion,
+    own_scale_motion: ScaleMotion,
+    target_ratio: f32,
+) -> (ScreenFit, f32, f32, ScaleMotion) {
+    let sc = pinh_scale * own_sc;
+    let eps = 1e-6 * target_ratio;
+    if is_flight || target_ratio <= 0.0 || sc <= eps || pinh_scale <= eps {
+        (ScreenFit::Scaled, own_sc, sc, scale_motion)
+    } else if n.vis.screen_box() {
+        (ScreenFit::Box, own_sc * target_ratio / pinh_scale, own_sc * target_ratio, own_scale_motion)
+    } else if screen_units.screen_text && n.text().is_some() {
+        (ScreenFit::Text, target_ratio / pinh_scale, target_ratio, ScaleMotion::Still)
+    } else {
+        (ScreenFit::Scaled, own_sc, sc, scale_motion)
+    }
+}
+
+/// Rebases a [`ScreenFit::Box`] node's cancelled ancestor scale into a pure translation so it and
+/// its subtree snap and paint in screen units without inheriting an ancestor's settling snap layer.
+#[inline]
+pub(super) fn rebase_screen_box(
+    pinh: &mut Inh,
+    pcold: &mut InhCold,
+    centre: [f32; 2],
+    centre_to: [f32; 2],
+    sc: f32,
+    target_ratio: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let shift = [centre_to[0] - centre[0], centre_to[1] - centre[1]];
+    if shift != [0.0; 2] {
+        pinh.dx += shift[0];
+        pinh.dy += shift[1];
+        pcold.snap_parent = None;
+    }
+    pinh.scale = target_ratio;
+    pinh.set_held_moving(false);
+    pcold.snap_layer = 0;
+    pcold.has_exact_anchor = false;
+    let anchor = if (sc - 1.0).abs() > 1e-5 { centre_to } else { [0.0; 2] };
+    (pcold.anchor, pcold.anchor_to) = (anchor, anchor);
+    pcold.still = (target_ratio, anchor, anchor);
+    pcold.held = (target_ratio, anchor, anchor);
+    (anchor, anchor)
+}
+
+/// Whether a looping node's resting box is visible under its clip and viewport (`loop_vis`).
+/// A slide may sweep wholly outside its clip, so visibility is judged at its resting place; a
+/// counter-sliding child's resting rect already cancels its parent's slide, so we remove only
+/// the net (self + parent) offset and test against the parent window's outer clip.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(in crate::runtime) fn loop_visible(
+    nodes: &[Node],
+    scene: &Scene,
+    i: usize,
+    counter_parent: Option<usize>,
+    r: [f32; 4],
+    clip: [f32; 4],
+    pinh_clip: [f32; 4],
+    vp: [f32; 4],
+    filter_margin: f32,
+    s: f32,
+    node_turn: Option<Turn>,
+    direct_shape_turn: bool,
+) -> bool {
+    let n = &nodes[i];
+    let home = match n.looping.as_ref().map(|l| l.kind) {
+        Some(rune_motion::LoopKind::Slide { .. } | rune_motion::LoopKind::SlideEased { .. } | rune_motion::LoopKind::SlidePaced { .. }) => {
+            let mut o = scene.get(n.id, prop::OFFSET).unwrap_or(rune_motion::Vec2::ZERO);
+            if let Some(p) = counter_parent {
+                let po = scene.get(nodes[p].id, prop::OFFSET).unwrap_or(rune_motion::Vec2::ZERO);
+                o.x += po.x;
+                o.y += po.y;
+            }
+            [r[0] - o.x * s, r[1] - o.y * s, r[2] - o.x * s, r[3] - o.y * s]
+        }
+        _ => r,
+    };
+    match node_turn {
+        None => clip[2] > clip[0] && clip[3] > clip[1]
+            && home[2] > clip[0].max(vp[0] - filter_margin) && home[0] < clip[2].min(vp[2] + filter_margin)
+            && home[3] > clip[1].max(vp[1] - filter_margin) && home[1] < clip[3].min(vp[3] + filter_margin),
+        Some(t) if !t.is_singular() => {
+            let lc = if direct_shape_turn { NO_CLIP } else { intersect(pinh_clip, clip) };
+            let sh = t.bbox(home);
+            let oc = t.outer_clip;
+            lc[2] > lc[0] && lc[3] > lc[1] && oc[2] > oc[0] && oc[3] > oc[1]
+                && home[2] > lc[0] - filter_margin && home[0] < lc[2] + filter_margin
+                && home[3] > lc[1] - filter_margin && home[1] < lc[3] + filter_margin
+                && sh[2] > oc[0].max(vp[0] - filter_margin) && sh[0] < oc[2].min(vp[2] + filter_margin)
+                && sh[3] > oc[1].max(vp[1] - filter_margin) && sh[1] < oc[3].min(vp[3] + filter_margin)
+        }
+        Some(_) => false,
+    }
 }
 

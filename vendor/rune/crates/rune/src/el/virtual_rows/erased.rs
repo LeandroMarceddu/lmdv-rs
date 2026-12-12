@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use super::{RowHeights, RowSource, key_fn};
+use super::{RowHeights, RowKeyFn, RowLabels, RowSource, key_fn};
 use crate::El;
 use crate::states::StateRef;
 
@@ -130,6 +130,17 @@ impl El {
         self.cold_mut().virtual_row_estimates = Some(RowHeights::new_erased(estimate));
         self
     }
+
+    /// Type-erased counterpart to [`El::virtual_row_labels`], delivering the window's active state
+    /// via [`StateRef`] so non-generic component builders can supply per-row type-select labels
+    /// without naming `S`.
+    pub fn virtual_row_labels_erased(
+        mut self,
+        label: impl for<'a> Fn(StateRef<'a>, usize) -> Cow<'a, str> + 'static,
+    ) -> Self {
+        self.cold_mut().virtual_row_labels = Some(RowLabels::new_erased(label));
+        self
+    }
 }
 
 impl RowHeights {
@@ -148,7 +159,7 @@ impl RowSource {
     ) -> Self {
         Self::from_parts(
             count,
-            Box::new(key_fn(move |s, i| key(StateRef::new(s), i))),
+            RowKeyFn::Cow(Box::new(key_fn(move |s, i| key(StateRef::new(s), i)))),
             Box::new(move |s, i| build(StateRef::new(s), i)),
         )
     }

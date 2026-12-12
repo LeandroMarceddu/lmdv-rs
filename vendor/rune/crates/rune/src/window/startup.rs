@@ -1,7 +1,10 @@
-//! The event loop hosts: building every window and overlay, their slots and proxies, the
-//! startup errors a launch reports, and the loop cleanup turn.
+//! The event loop hosts: building every window and overlay, their slots and proxies, and the
+//! startup errors a launch reports. The loop cleanup turn lives in `cleanup`.
 
 use super::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod cleanup;
 
 /// Admits `spec` when its key is non-empty and not held by any live (`!finished`) host.
 /// Otherwise rejects it by closing its returned [`WindowHandle`] (and independent `AppHandle`
@@ -134,6 +137,9 @@ pub(super) struct Windows {
     pub(super) hosts: Vec<Option<Box<dyn AnyHost>>>,
     // Weak pool preserves release_gpu_when_closed when the last GPU owner closes.
     pub(super) gpu: Rc<RefCell<Weak<Gpu>>>,
+    /// Deferred non-blocking retirements handed off by closed windows whose last GPU submission
+    /// was still in flight when their `Host` dropped.
+    pub(super) retired_gpus: retire::RetireSet,
     /// True once any loop-keeping host has created a native window.
     pub(super) any_shown: bool,
     /// First startup window creation error when no loop-keeping host stays alive or ever showed.
@@ -153,6 +159,15 @@ pub(super) struct Windows {
     pub(super) display_watch: displays::DisplayWatch,
     /// Platform system sleep/wake and screen-lock watcher for `App::on_power`.
     pub(super) power_watch: crate::power::PowerWatch,
+    /// Opt-in platform clipboard change watcher for `App::on_clipboard_change`.
+    pub(super) clipboard_watch: crate::clipboard::watch::ClipboardWatch,
+    /// Desktop OS memory-pressure monitor driving `rest::low_memory()` and `App::on_memory_warning`.
+    pub(super) memory_pressure: crate::platform::memory_pressure::MemoryPressureWatch,
+    /// Lazy desktop OS network reachability monitor driving `Cx::network_status` and `App::on_network_change`.
+    pub(super) network_watch: crate::platform::network::NetworkWatch,
+    /// Zero-polling OS wall-clock and time-zone watcher driving `App::on_clock_change` and
+    /// wall-clock deadline re-evaluation.
+    pub(super) clock_watch: crate::clock::ClockWatch,
     /// Wayland `ext_session_lock_v1` lifecycle controller (reports `Unsupported` off Wayland).
     pub(super) session_lock: session_lock::SessionLockController,
     /// Front-to-back host focus/open order for cross-window in-app drag z-order fallback.
@@ -167,7 +182,8 @@ pub(super) struct Windows {
     /// Desktop dev-restart state handoff (`App::dev_state` + `RUNE_DEV_STATE_FILE`).
     #[cfg(all(debug_assertions, not(target_os = "android")))]
     pub(super) dev_state: Option<dev_state::DevStateBridge>,
-    /// Optional live inspector and synthetic input socket (`--inspect-socket`, Unix v1).
+    /// Optional live inspector and synthetic input socket (`--inspect-socket`).
+    #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
     pub(super) inspect: Option<host::inspect::InspectBridge>,
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -225,7 +241,7 @@ impl Windows {
                 #[cfg(all(debug_assertions, not(target_os = "android")))]
                 let mut empty_dev_states = std::collections::HashMap::new();
                 let slot = self.hosts.len();
-                let host = spec.start(args, Start { proxy: self.proxy.clone(), slot, gpu: self.gpu.clone(), wayland, traced: false, dynamic: true, overlays: &mut overlays, on_display_close: &mut self.on_display_close, on_displays: &mut on_displays, #[cfg(all(debug_assertions, not(target_os = "android")))] dev_states: &mut empty_dev_states });
+                let host = spec.start(args, Start { proxy: self.proxy.clone(), slot, gpu: self.gpu.clone(), wayland, traced: false, dynamic: true, #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))] inspect_socket: self.inspect.is_some(), overlays: &mut overlays, on_display_close: &mut self.on_display_close, on_displays: &mut on_displays, #[cfg(all(debug_assertions, not(target_os = "android")))] dev_states: &mut empty_dev_states });
                 self.hosts.push(host);
                 let mut live = false;
                 if let Some(Some(host)) = self.hosts.get_mut(slot) {
@@ -242,6 +258,11 @@ impl Windows {
             }
             app_events::sync_quit_request_hooks(&self.hosts);
             self.power_watch.sync(&self.hosts, &self.proxy);
+            self.clipboard_watch.sync(&self.hosts, &self.proxy);
+            self.network_watch.sync(&self.hosts, &self.proxy);
+            if let Some(status) = self.network_watch.latest() {
+                self.network_status(event_loop, status);
+            }
         }
     }
 
@@ -278,13 +299,29 @@ impl Windows {
             let slot = reused.unwrap_or(self.hosts.len());
             let proxy = self.proxy.clone();
             let frame_proxy = proxy.clone();
-            let slot_proxy = proxy.clone();
+            #[cfg(target_os = "windows")]
+            let ticket_proxy = proxy.clone();
             let app_woken = WakeGate::new();
             let wake = app_woken.waker(move || proxy.send_event(WakeEvent::App(slot)).is_ok());
+            #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+            let inspect_active = self.inspect.is_some() || self.args.inspect_socket.is_some();
+            #[cfg(not(any(feature = "tooling", feature = "hot", debug_assertions, test)))]
+            let inspect_active = false;
+            overlay.set_virtual_file_dialogs(crate::file_dialog::Presenter::virtual_dialogs_for(
+                crate::tooling::dev_tooling_enabled(),
+                inspect_active,
+            ));
             overlay.set_app_wake_gate(app_woken);
+            #[cfg(target_os = "windows")]
+            overlay.set_slot_wake_ticketed(Arc::new(move |ticket| {
+                ticket_proxy.send_event(WakeEvent::FrameSlot(slot, ticket)).ok();
+            }));
             overlay.connect(wake,
                 Arc::new(move || { frame_proxy.send_event(WakeEvent::DisplayTick(slot)).ok(); }),
-                Arc::new(move || { slot_proxy.send_event(WakeEvent::FrameSlot(slot)).ok(); }), self.gpu.clone());
+                Arc::new(|| {}), self.gpu.clone());
+            if self.hosts.iter().flatten().any(|host| host.has_active_file_dialog()) {
+                overlay.sync_file_dialog_suspension(event_loop, true);
+            }
             if overlay.prepare_session_lock_app_wake() {
                 self.session_lock.poll(event_loop);
             }
@@ -311,236 +348,6 @@ impl Windows {
             self.focus_order.promote(slot);
         }
     }
-
-    pub(super) fn cleanup(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(target_os = "macos")]
-        if self.panic.is_panicking() {
-            return;
-        }
-        if !event_loop.exiting() {
-            self.session_lock.poll(event_loop);
-            if !self.quit_cleanup.is_active() {
-                self.open_requested(event_loop);
-                self.connect_requested_overlays(event_loop);
-            }
-            self.focus_requested(event_loop);
-        }
-        let _ = collect_startup_errors(&mut self.hosts, &mut self.any_shown, &mut self.startup_error);
-        let ok = self.startup_error.is_none();
-        self.reconcile_wayland_flash_quit(event_loop, ok);
-        if let Some(pending) = crate::quit::cleanup::take_pending_quit()
-            && !event_loop.exiting()
-            && ok
-        {
-            self.begin_quit_cleanup(event_loop, pending.after, pending.reason, pending.terminate_open);
-        }
-        if self.quit_cleanup.is_active() {
-            self.focus_order.retain(|slot| {
-                self.hosts
-                    .get(slot)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|h| !h.finished())
-            });
-            app_events::sync_quit_request_hooks(&self.hosts);
-            return;
-        }
-        if matches!(self.quit_cleanup.state, crate::quit::cleanup::CleanupState::Done { .. }) {
-            self.focus_order.retain(|slot| {
-                self.hosts
-                    .get(slot)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|h| !h.finished())
-            });
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let fast_exit = ok && crate::quit::fast_exit_hook().is_some();
-        #[cfg(target_arch = "wasm32")]
-        let fast_exit = false;
-        let exiting = event_loop.exiting();
-        let no_main = !self.hosts.iter().flatten().any(|h| h.keeps_loop() && !h.finished());
-        if no_main && !exiting && ok && !app_events::collect_quit_cleanup_hooks(&self.hosts).0.is_empty() {
-            self.begin_quit_cleanup(event_loop, crate::quit::After::Exit, crate::QuitReason::User, true);
-            self.focus_order.retain(|slot| {
-                self.hosts
-                    .get(slot)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|h| !h.finished())
-            });
-            app_events::sync_quit_request_hooks(&self.hosts);
-            return;
-        }
-        if no_main && !exiting {
-            #[cfg(all(debug_assertions, not(target_os = "android")))]
-            if ok && self.dev_state.as_ref().is_some_and(|b| !b.saved_for_restart()) {
-                let entries = self.collect_dev_states();
-                if let Some(bridge) = self.dev_state.as_mut() {
-                    let _ = bridge.save_sync(entries, dev_state::SAVE_TIMEOUT);
-                }
-            }
-            self.display_watch.shutdown();
-            self.power_watch.shutdown();
-        }
-        let closed_overlays: Vec<usize> = if !(no_main && fast_exit) {
-            self.hosts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, h)| {
-                    h.as_ref()
-                        .filter(|h| h.finished() && !h.keeps_loop() && h.key().is_none())
-                        .map(|_| i)
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let should_exit = app_events::cleanup_hosts(&mut self.hosts, &mut self.on_display_close, !exiting && ok, exiting, fast_exit, crate::quit::send);
-        self.focus_order.retain(|slot| {
-            self.hosts
-                .get(slot)
-                .and_then(Option::as_ref)
-                .is_some_and(|h| !h.finished())
-        });
-        self.free_overlay_slots.extend(closed_overlays);
-        #[cfg(not(target_os = "macos"))]
-        if !should_exit {
-            self.reconcile_parked_gpus();
-        }
-        // Another window's quit: a menu still tracking would hold the loop open.
-        if exiting || should_exit {
-            for host in self.hosts.iter_mut().flatten() { host.cancel_menus(); }
-        }
-        if !exiting && !should_exit {
-            self.power_watch.sync(&self.hosts, &self.proxy);
-        }
-        if should_exit && !(ok && crate::quit::programmatic_quit()) {
-            event_loop.exit();
-        }
-    }
-
-    #[cfg(all(debug_assertions, not(target_os = "android")))]
-    pub(super) fn collect_dev_states(&mut self) -> Vec<(String, Vec<u8>)> {
-        let mut out = Vec::new();
-        for host in self.hosts.iter_mut().flatten() {
-            if let Some(key) = host.key().map(str::to_owned)
-                && let Some(bytes) = host.save_dev_state()
-            {
-                out.push((key, bytes));
-            }
-        }
-        out
-    }
-
-    /// Drops any parked `(Arc<Gpu>, Renderer)` across hosts when the device is lost, `gpu_pool`
-    /// rotated or cleared, or no live non-parked owner still holds that `Gpu`.
-    #[cfg(not(target_os = "macos"))]
-    pub(super) fn reconcile_parked_gpus(&mut self) {
-        let pool_gpu_id = self
-            .gpu
-            .borrow()
-            .upgrade()
-            .filter(|gpu| !gpu.is_lost())
-            .map(|gpu| Arc::as_ptr(&gpu) as usize);
-        reconcile_parked_hosts(
-            &mut self.hosts,
-            pool_gpu_id,
-            |h| h.parked_gpu_info(),
-            |h| h.drop_parked_gpu(),
-        );
-    }
-
-    pub(super) fn needs_wayland_flash_cleanup(&self) -> bool {
-        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-        {
-            self.deferred_flash_quit.is_pending()
-                || crate::platform::wayland::flash::has_queued_quit()
-                || crate::platform::wayland::flash::any_blocking()
-        }
-        #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-        {
-            false
-        }
-    }
-
-    pub(super) fn reconcile_wayland_flash_quit(&mut self, event_loop: &ActiveEventLoop, ok: bool) {
-        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-        {
-            use crate::platform::wayland::flash::{self, FlashReconcile};
-            if !self.deferred_flash_quit.is_pending()
-                && !flash::has_queued_quit()
-                && !flash::any_blocking()
-            {
-                return;
-            }
-            let mode = if self.display_error.is_some() || flash::has_display_error(event_loop) {
-                FlashReconcile::CancelForDisplayError
-            } else {
-                FlashReconcile::Poll
-            };
-            let mut any_blocking = false;
-            for host in self.hosts.iter_mut().flatten() {
-                any_blocking |= host.reconcile_wayland_flash(event_loop, mode);
-            }
-            if let Some(queued) = flash::take_queued_quit() {
-                self.deferred_flash_quit.record(queued);
-            }
-            flash::set_any_blocking(any_blocking);
-            if let Some(after) = self.deferred_flash_quit.take_if_ready(any_blocking) {
-                flash::set_deferred_quit_active(false);
-                if !event_loop.exiting() && ok && crate::quit::request_programmatic_quit(after) {
-                    event_loop.exit();
-                }
-            } else {
-                flash::set_deferred_quit_active(self.deferred_flash_quit.is_pending());
-            }
-        }
-        #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-        let _ = (event_loop, ok);
-    }
-
-    pub(super) fn cancel_wayland_flash_for_session_end(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-        {
-            for host in self.hosts.iter_mut().flatten() {
-                let _ = host.reconcile_wayland_flash(
-                    event_loop,
-                    crate::platform::wayland::flash::FlashReconcile::CancelForSessionEnd,
-                );
-            }
-            self.deferred_flash_quit.clear();
-            crate::platform::wayland::flash::reset_thread_state();
-        }
-        #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-        let _ = event_loop;
-    }
-
-    pub(super) fn reset_wayland_flash_wait(&mut self) {
-        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-        {
-            self.deferred_flash_quit.clear();
-            crate::platform::wayland::flash::reset_thread_state();
-        }
-    }
-
-    pub(super) fn apply_wayland_wake(
-        &self,
-        event_loop: &ActiveEventLoop,
-        effects: crate::machine::Effects<wayland_wake::Effect>,
-    ) {
-        for effect in effects {
-            match effect {
-                wayland_wake::Effect::SetWakeOnRead(on) => {
-                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                    winit::platform::wayland::ActiveEventLoopExtWayland::set_wake_on_wayland_read(event_loop, on);
-                    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-                    let _ = (event_loop, on);
-                }
-                wayland_wake::Effect::SendWake => {
-                    self.proxy.send_event(WakeEvent::LayerPending).ok();
-                }
-            }
-        }
-    }
 }
 
 /// What a window needs from the shell to start, whatever its state type.
@@ -554,6 +361,9 @@ pub(crate) struct Start<'a> {
     pub(super) traced: bool,
     /// True for windows opened dynamically (`open_window` / `open_shared_window`).
     pub(super) dynamic: bool,
+    /// True when the event loop has an active `--inspect-socket` bridge.
+    #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+    pub(super) inspect_socket: bool,
     pub(super) overlays: &'a mut Vec<Box<dyn crate::overlay::PendingOverlay>>,
     pub(super) on_display_close: &'a mut Vec<crate::app::OnDisplayClose>,
     pub(super) on_displays: &'a mut Vec<crate::app::OnDisplays>,

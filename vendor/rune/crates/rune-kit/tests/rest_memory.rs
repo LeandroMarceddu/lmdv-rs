@@ -183,12 +183,7 @@ fn large_markdown_close_and_rest_returns_near_start_page_baseline() {
     rt.frame(1.0 / 60.0);
     let reopen_ms = t_reopen.elapsed().as_secs_f64() * 1000.0;
     let reopened = heap();
-    eprintln!(
-        "reopened: live={:.2} MiB inst={} reopen={:.1}ms",
-        mb(reopened.live),
-        rt.instances.len(),
-        reopen_ms
-    );
+    eprintln!("reopened: live={:.2} MiB inst={} reopen={:.1}ms", mb(reopened.live), rt.instances.len(), reopen_ms);
 
     // Post-rest live heap must be within 2 MiB of the start-page baseline and layouts <= 4.
     let delta = rested.live - baseline.live;
@@ -242,13 +237,14 @@ fn rest_is_idempotent_with_zero_allocations_on_repeat() {
 }
 
 #[test]
-fn active_tab_flip_without_rest_keeps_two_commit_grace_and_avoids_reshaping() {
+fn active_tab_flip_without_rest_keeps_within_stale_budget_and_avoids_reshaping() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let doc = generate_medium_guide();
+    // Fit comfortably inside the desktop 2 MiB STALE_BYTES LRU ceiling.
+    let doc = generate_guide_scaled(32_000, 6, 16);
     let mut rt = Runtime::new(AppState { doc: Some(doc.clone()) }, view, (900.0, 700.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let layouts_open = rt.text.cached_layout_count();
-    assert!(layouts_open > 500, "guide shaped layouts: {layouts_open}");
+    assert!(layouts_open > 60, "guide shaped layouts: {layouts_open}");
 
     // Flip to start page (1 commit, no rest).
     rt.update(|s, tx| {
@@ -258,7 +254,7 @@ fn active_tab_flip_without_rest_keeps_two_commit_grace_and_avoids_reshaping() {
     rt.frame(1.0 / 60.0);
     let shaped_before_flip_back = rt.text.shaped;
 
-    // Flip back to the guide without resting: two-commit grace must reuse cached layouts.
+    // Flip back to the guide without resting: active stale LRU must reuse cached layouts.
     rt.update(|s, tx| {
         tx.instant();
         s.doc = Some(doc);

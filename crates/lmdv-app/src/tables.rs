@@ -30,9 +30,10 @@ use std::rc::Rc;
 use lmdv_core::{DocumentId, TabId};
 use lmdv_export::{ExportRun, ExportTable, RunStyle, table_tsv};
 use lmdv_render::TableRef;
-use rune::{Key, KeyEvent, TextEdit, TextStyle, Tx};
+use rune::{FileDialogOptions, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::SortDir;
 
+use crate::jobs::TextWriteKind;
 use crate::window::WindowState;
 
 /// The preview's filter field key; `Ctrl+F` focuses it (V-13).
@@ -394,6 +395,26 @@ impl TablePreview {
     }
 }
 
+/// One pending transformation of a drawn table (OI-211).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TableTool {
+    /// Reorder the body rows by `column`; `descending` reverses the comparison.
+    Sort { column: usize, descending: bool },
+    /// Flip rows and columns, keeping the old header column as the new header.
+    Transpose,
+    /// Replace the whole table with pasted spreadsheet rows.
+    Paste(Vec<Vec<String>>),
+}
+
+/// The open table-tools dialog: a captured table and the chosen transformation.
+#[derive(Clone, Debug)]
+pub struct TableToolsState {
+    pub target: TableTarget,
+    pub tool: Option<TableTool>,
+    /// The TSV text field's live text.
+    pub tsv: TextEdit,
+}
+
 /// The window's transient table state; never persisted.
 #[derive(Debug)]
 pub struct TableState {
@@ -401,6 +422,8 @@ pub struct TableState {
     pub target: Option<TableTarget>,
     /// The open preview.
     pub preview: Option<TablePreview>,
+    /// The open table-tools dialog (OI-211).
+    pub tools: Option<TableToolsState>,
     /// The bar's copy check: the block key and the time it disappears.
     ///
     /// The wire draws from this cell, so a successful copy needs no rebuild of
@@ -417,6 +440,7 @@ impl Default for TableState {
         Self {
             target: None,
             preview: None,
+            tools: None,
             flash: Rc::new(RefCell::new(None)),
             flash_armed: false,
             viewport: Rc::new(Cell::new([1100.0, 760.0])),
@@ -447,6 +471,14 @@ impl WindowState {
     /// The open preview.
     pub fn table_preview(&self) -> Option<&TablePreview> {
         self.tables.preview.as_ref()
+    }
+
+    /// The `on_edit` accessor for the tools dialog's TSV field.
+    pub(crate) fn active_table_tools_tsv_edit(&mut self) -> &mut TextEdit {
+        if let Some(tools) = self.tables.tools.as_mut() {
+            return &mut tools.tsv;
+        }
+        &mut self.editor.scratch
     }
 
     /// The `on_edit` accessor for the preview's filter field.
@@ -659,6 +691,17 @@ impl WindowState {
     /// expires the bar's copy check (X-16, V-13).
     pub(crate) fn poll_tables(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
+        let tools_stale = self.tables.tools.as_ref().is_some_and(|tools| {
+            let Some(tab) = self.active_tab() else { return true };
+            let revision = tab.view.reader.as_ref().map_or(0, |model| model.revision);
+            tab.id != tools.target.tab
+                || tab.document_id() != Some(tools.target.doc)
+                || revision != tools.target.revision
+        });
+        if tools_stale {
+            self.tables.tools = None;
+            changed = true;
+        }
         let stale = self.tables.preview.as_ref().is_some_and(|preview| {
             let Some(tab) = self.active_tab() else { return true };
             let revision = tab.view.reader.as_ref().map_or(0, |model| model.revision);
@@ -692,6 +735,214 @@ impl WindowState {
             }
         }
         changed
+    }
+}
+
+// ---- table tools (OI-211) --------------------------------------------------
+
+/// The drawn table as plain strings: header first, then each body row.
+pub fn plain_matrix(table: &TableRef) -> Vec<Vec<String>> {
+    let mut rows = Vec::with_capacity(table.rows.len() + 1);
+    rows.push(table.head.iter().map(|cell| cell.text.clone()).collect());
+    rows.extend(table.rows.iter().map(|row| row.iter().map(|cell| cell.text.clone()).collect()));
+    rows
+}
+
+/// The matrix after `tool`: sort, transpose or a pasted replacement.
+///
+/// The helper functions in [`crate::table_tools`] are pure and locale-free, so
+/// the same drawn table always transforms the same way.
+pub fn tool_matrix(table: &TableRef, tool: Option<&TableTool>) -> Vec<Vec<String>> {
+    let mut rows = plain_matrix(table);
+    match tool {
+        None => rows,
+        Some(TableTool::Sort { column, descending }) => {
+            if rows.is_empty() {
+                return rows;
+            }
+            let head = rows.remove(0);
+            let order = crate::table_tools::sort_rows(&rows, *column, *descending);
+            let mut out = Vec::with_capacity(order.len() + 1);
+            out.push(head);
+            out.extend(order.into_iter().filter_map(|index| rows.get(index).cloned()));
+            out
+        }
+        Some(TableTool::Transpose) => crate::table_tools::transpose(&rows),
+        Some(TableTool::Paste(pasted)) => pasted.clone(),
+    }
+}
+
+/// Escapes one cell for a GFM Markdown table cell.
+fn markdown_cell(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+/// Serializes a matrix as a GFM table, keeping the drawn column alignments.
+pub fn markdown_table(head: &[String], rows: &[Vec<String>], align: &[lmdv_md::Align]) -> String {
+    let columns = head.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
+    if columns == 0 {
+        return String::new();
+    }
+    let delimiter: Vec<String> = (0..columns)
+        .map(|column| match align.get(column).copied().unwrap_or(lmdv_md::Align::None) {
+            lmdv_md::Align::Left => ":---".to_owned(),
+            lmdv_md::Align::Center => ":---:".to_owned(),
+            lmdv_md::Align::Right => "---:".to_owned(),
+            lmdv_md::Align::None => "---".to_owned(),
+        })
+        .collect();
+    let mut out = String::new();
+    let write_row = |out: &mut String, cells: &[String]| {
+        out.push('|');
+        for column in 0..columns {
+            out.push(' ');
+            out.push_str(&markdown_cell(cells.get(column).map_or("", String::as_str)));
+            out.push_str(" |");
+        }
+        out.push('\n');
+    };
+    write_row(&mut out, head);
+    out.push('|');
+    for cell in &delimiter {
+        out.push(' ');
+        out.push_str(cell);
+        out.push_str(" |");
+    }
+    out.push('\n');
+    for row in rows {
+        write_row(&mut out, row);
+    }
+    out
+}
+
+impl WindowState {
+    /// Opens the tools dialog on the last table the action bar pointed at.
+    pub(crate) fn open_table_tools(&mut self) {
+        let Some(target) = self.table_target().cloned() else {
+            self.notice(lmdv_i18n::t!("table.noTarget"));
+            return;
+        };
+        self.tables.tools = Some(TableToolsState { target, tool: None, tsv: TextEdit::default() });
+    }
+
+    pub(crate) fn close_table_tools(&mut self) {
+        self.tables.tools = None;
+    }
+
+    pub(crate) fn table_tools(&self) -> Option<&TableToolsState> {
+        self.tables.tools.as_ref()
+    }
+
+    /// A header click cycles ascending → descending → original order.
+    pub(crate) fn table_tools_cycle_sort(&mut self, column: usize) {
+        let Some(state) = self.tables.tools.as_mut() else { return };
+        if column >= state.target.table.columns {
+            return;
+        }
+        state.tool = match state.tool.clone() {
+            Some(TableTool::Sort { column: sorted, descending: false }) if sorted == column => {
+                Some(TableTool::Sort { column, descending: true })
+            }
+            Some(TableTool::Sort { column: sorted, descending: true }) if sorted == column => None,
+            _ => Some(TableTool::Sort { column, descending: false }),
+        };
+    }
+
+    pub(crate) fn table_tools_reset(&mut self) {
+        if let Some(state) = self.tables.tools.as_mut() {
+            state.tool = None;
+        }
+    }
+
+    pub(crate) fn table_tools_transpose(&mut self) {
+        let Some(state) = self.tables.tools.as_mut() else { return };
+        state.tool = if state.tool == Some(TableTool::Transpose) { None } else { Some(TableTool::Transpose) };
+    }
+
+    /// Parses the TSV field and previews it as the table's replacement.
+    pub(crate) fn table_tools_paste(&mut self) {
+        let Some(state) = self.tables.tools.as_mut() else { return };
+        let pasted = crate::table_tools::from_tsv(&state.tsv.text);
+        if pasted.is_empty() {
+            self.notice(lmdv_i18n::t!("table.nothingToCopy"));
+            return;
+        }
+        state.tool = Some(TableTool::Paste(pasted));
+    }
+
+    /// The matrix the tools dialog currently shows.
+    pub(crate) fn table_tools_matrix(&self) -> Option<Vec<Vec<String>>> {
+        let state = self.table_tools()?;
+        Some(tool_matrix(&state.target.table, state.tool.as_ref()))
+    }
+
+    /// Writes the transformed table through the document-edit/save path.
+    ///
+    /// The drawn cells are the source of truth; the table's own source range is
+    /// spliced into the shared buffer, reparsed and saved with the ordinary
+    /// metadata guard. No file is touched by this handler.
+    pub(crate) fn apply_table_tools(&mut self, tx: &mut Tx) {
+        let Some(state) = self.table_tools().cloned() else {
+            self.notice(lmdv_i18n::t!("table.noTarget"));
+            return;
+        };
+        let matrix = tool_matrix(&state.target.table, state.tool.as_ref());
+        if matrix.is_empty() {
+            self.notice(lmdv_i18n::t!("table.noRows"));
+            return;
+        }
+        let head = matrix[0].clone();
+        let rows = matrix[1..].to_vec();
+        let markdown = markdown_table(&head, &rows, &state.target.table.align);
+        let Some(document) = self.shared.docs().get(state.target.doc) else { return };
+        if state.target.table.source.start > document.text().text().len() {
+            self.notice(lmdv_i18n::t!("table.noTarget"));
+            return;
+        }
+        document.apply(state.target.table.source.clone(), &markdown);
+        for tab in self.tabs.iter_mut().filter(|tab| tab.document_id() == Some(state.target.doc)) {
+            tab.view.dirty = true;
+        }
+        self.tables.tools = None;
+        self.tables.preview = None;
+        self.drive_parse();
+        self.request_save(state.target.doc, crate::editor::AfterSave::Dismiss, tx);
+        self.notice(lmdv_i18n::t!("table.updated"));
+    }
+
+    /// Exports the transformed table as CSV through a save dialog and a worker.
+    pub(crate) fn export_table_csv(&mut self, tx: &mut Tx) {
+        let Some(state) = self.table_tools().cloned() else {
+            self.notice(lmdv_i18n::t!("table.noTarget"));
+            return;
+        };
+        let matrix = tool_matrix(&state.target.table, state.tool.as_ref());
+        let csv = crate::table_tools::to_csv(&matrix);
+        if csv.is_empty() {
+            self.notice(lmdv_i18n::t!("table.nothingToCopy"));
+            return;
+        }
+        let name = self
+            .shared
+            .docs()
+            .get(state.target.doc)
+            .and_then(|document| document.key.borrow().path().and_then(|path| path.file_stem().map(|s| s.to_owned())))
+            .map(|stem| format!("{}.csv", stem.to_string_lossy()))
+            .unwrap_or_else(|| "table.csv".to_owned());
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("table.exportCsv").to_owned(),
+            file_name: Some(name),
+            ..FileDialogOptions::default()
+        };
+        tx.save_file(options, move |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => {
+                state.shared.jobs().write_text(state.worker().clone(), path, csv.clone(), TextWriteKind::Csv);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                state.notice_kind(lmdv_i18n::t!("table.csvFailed", "err" => error), crate::window::NoticeKind::Error);
+            }
+        });
     }
 }
 
@@ -1256,4 +1507,123 @@ fn civil_days(year: i64, month: u32, day: u32) -> Option<i64> {
     let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     Some(era * 146_097 + doe - 719_468)
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use lmdv_md::Align;
+    use lmdv_render::TableCell;
+
+    use super::*;
+
+    fn table() -> TableRef {
+        TableRef {
+            block: "b1".to_owned(),
+            index: 0,
+            source: 0..40,
+            line: 0,
+            end_line: 3,
+            align: vec![Align::None, Align::Right],
+            head: vec![TableCell::plain("Name"), TableCell::plain("Amount")],
+            rows: vec![
+                vec![TableCell::plain("Beta"), TableCell::plain("2")],
+                vec![TableCell::plain("Alpha"), TableCell::plain("10")],
+            ],
+            columns: 2,
+        }
+    }
+
+    #[test]
+    fn the_matrix_is_the_header_followed_by_the_body() {
+        let matrix = plain_matrix(&table());
+        assert_eq!(matrix, [["Name", "Amount"], ["Beta", "2"], ["Alpha", "10"]]);
+    }
+
+    #[test]
+    fn sorting_a_column_keeps_the_header_and_uses_the_helper_order() {
+        let table = table();
+        let asc = tool_matrix(&table, Some(&TableTool::Sort { column: 0, descending: false }));
+        assert_eq!(asc[0], ["Name", "Amount"]);
+        assert_eq!(asc[1][0], "Alpha");
+        let desc = tool_matrix(&table, Some(&TableTool::Sort { column: 0, descending: true }));
+        assert_eq!(desc[1][0], "Beta");
+    }
+
+    #[test]
+    fn transposing_keeps_the_old_header_column_as_the_new_header() {
+        let flipped = tool_matrix(&table(), Some(&TableTool::Transpose));
+        assert_eq!(flipped, [["Name", "Beta", "Alpha"], ["Amount", "2", "10"]]);
+    }
+
+    #[test]
+    fn pasted_tsv_replaces_the_whole_table() {
+        let pasted = crate::table_tools::from_tsv("A\tB\nx\ty\n");
+        let matrix = tool_matrix(&table(), Some(&TableTool::Paste(pasted)));
+        assert_eq!(matrix, [["A", "B"], ["x", "y"]]);
+    }
+
+    #[test]
+    fn markdown_keeps_alignment_and_escapes_pipes() {
+        let text = markdown_table(
+            &["a|b".to_owned(), "n".to_owned()],
+            &[vec!["x".to_owned(), "1".to_owned()]],
+            &[Align::None, Align::Right],
+        );
+        assert!(text.contains("a\\|b"), "a pipe in a cell is escaped: {text}");
+        assert!(text.contains(":---") || text.contains("---"), "a delimiter row is written: {text}");
+        assert!(text.contains("---:"), "right alignment is kept: {text}");
+        assert!(text.trim_end().ends_with('|'));
+    }
+
+    #[test]
+    fn an_empty_matrix_has_no_markdown() {
+        assert_eq!(markdown_table(&[], &[], &[]), "");
+    }
+
+    #[test]
+    fn applying_a_sort_rewrites_the_drawn_table_through_the_document_path() {
+        use std::time::{Duration, Instant};
+
+        use tempfile::TempDir;
+
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("table.md");
+        let source = "| Name | Amount |\n| --- | --- |\n| Beta | 2 |\n| Alpha | 10 |\n";
+        std::fs::write(&path, source).unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        let mut tx = rune::Tx::default();
+        state.open_path(path.clone());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while state.active_tab().and_then(|tab| tab.view.reader.clone()).is_none() && Instant::now() < deadline {
+            state.poll(0.0, &mut tx);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let model = state.active_tab().and_then(|tab| tab.view.reader.clone()).expect("the parsed model");
+        let table = lmdv_render::table_refs(&model).into_iter().next().expect("a drawn table");
+        state.select_table(table);
+        state.open_table_tools();
+        state.table_tools_cycle_sort(0);
+
+        state.apply_table_tools(&mut tx);
+        assert!(state.table_tools().is_none(), "the dialog closes on apply");
+
+        let document = state.active_tab().and_then(|tab| tab.document().cloned()).expect("the document");
+        let text = document.text().text().to_owned();
+        let alpha = text.find("Alpha").expect("Alpha is still in the buffer");
+        let beta = text.find("Beta").expect("Beta is still in the buffer");
+        assert!(alpha < beta, "the header stays and the body rows were sorted: {text}");
+        assert!(text.contains("| Name | Amount |"), "the original header is kept: {text}");
+
+        // Let the save worker finish before the temp directory is dropped.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            state.poll(0.0, &mut tx);
+            if state.worker().is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let written = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(written.contains("Alpha"), "the rewrite was saved: {written}");
+    }
 }

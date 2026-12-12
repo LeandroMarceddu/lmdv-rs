@@ -92,8 +92,8 @@ Two P0 rows are wholly missing: **L-03** (wiki resolution) and **L-11** (link cl
 | M-24 | P0 | done | The image/media resolver drops the query and keeps the fragment as a hint across src/srcset/picture/video/audio; the 512-entry per-folder cache is unchanged. Poster/track remain the accepted media gap (OI-046). |
 | M-25 | P1 | done | Block and inline missing images now fall back to the source address when alt is empty; inline `<img>`/`<picture>` and the localized “Image” label keep the block behavior (`lmdv-render::a_missing_inline_image_uses_its_source_when_alt_is_empty`). |
 | M-26 | P2 | done | `srcset` candidates are filtered at parse time: network (`//host`), UNC/`\\` and Windows-drive candidates are dropped while local spellings and descriptors survive, in `<img>` and `<picture><source>` (`lmdv-md` mixed-candidate tests, renderer srcset-scale test). |
-| M-27 | P1 | substitute | No Linux media backend: OI-046 and `FEATURE_PARITY.md` L-MEDIA — video/audio are a placeholder plus “Open externally”, so playback continuity cannot exist. |
-| M-28 | P2 | substitute | Same accepted gap: no `<track>`/subtitle path on Linux (OI-046, L-MEDIA). |
+| M-27 | P1 | done | Rune #5324 supplies a Linux `Player` backend; local video/audio play inline through `AppMedia`, with a placeholder plus “Open externally” on failure or a non-local source. |
+| M-28 | P2 | substitute | `<track>` subtitles are still not rendered; playback itself is done under M-27 (OI-065). |
 | M-29 | P1 | done | `lmdv-render/src/tests.rs::a_picture_chooses_its_source_by_scheme`, `::scheme_only_images_hide_in_the_other_theme`; `image_visible`/`source_matches` recompute per theme, so no `data-media` rewrite is needed. |
 | M-30 | P0 | done | A network path is refused unless it is on the document's own share; images from another share stay missing and links use the other-computer wording; absolute web URLs are unchanged. |
 | M-31 | P0 | done | `lmdv-io/src/path_policy.rs::system_network_and_device_spellings_are_rejected`, `::outside_paths_need_the_opt_in`; `read_document` re-checks the canonical path (`read.rs:87-90`). Local `../` document links are permitted. |
@@ -164,6 +164,6 @@ Each bullet is one row; the decision line says whether to fix it or record it.
 - **E-14** — OI-072 / `FEATURE_PARITY.md` §4, accepted 2026-11-18: per-tab editor sessions remove the discard prompt.
 - **E-32** — `FEATURE_PARITY.md` E-SPELL; OI-174/175 accepted: Linux Spellbook replaces WebView2, suggestions menu pending.
 - **M-14** — OI-045 accepted: generic invalid-Mermaid text; native diagram family coverage is a substitute.
-- **M-27/M-28** — OI-046 / `FEATURE_PARITY.md` L-MEDIA accepted: no Linux media backend.
+- **M-27** done via Rune #5324; **M-28** (`<track>` subtitles, OI-065) remains accepted.
 - **E-38** — n/a: no lazy editor chunk exists.
 - **L-14** — n/a: no browsing context exists to navigate away.

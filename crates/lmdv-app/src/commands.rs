@@ -167,6 +167,16 @@ fn toggle_preview(state: &mut WindowState, _: &mut Tx) {
     state.toggle_preview();
 }
 
+/// OI-214: open the full-window slide presentation of the active document.
+fn present(state: &mut WindowState, tx: &mut Tx) {
+    state.open_presentation(tx);
+}
+
+/// OI-215: flip the persisted typewriter/focus-mode preference.
+fn toggle_focus_mode(state: &mut WindowState, _: &mut Tx) {
+    state.toggle_focus_mode();
+}
+
 fn find(state: &mut WindowState, tx: &mut Tx) {
     state.open_find(false, tx);
 }
@@ -445,8 +455,93 @@ fn theme_black(state: &mut WindowState, _: &mut Tx) {
     state.set_theme(lmdv_core::ThemePref::Black);
 }
 
+/// OI-205: opens the four built-in templates as a modal picker.
+fn new_from_template(state: &mut WindowState, _: &mut Tx) {
+    state.open_template_picker();
+}
+
+/// OI-202: collects every task in the open documents into the inbox panel.
+fn task_inbox(state: &mut WindowState, _: &mut Tx) {
+    state.open_task_inbox();
+}
+
+/// OI-204: copies a `file.md#section` link for the heading in view.
+fn copy_anchor_link(state: &mut WindowState, tx: &mut Tx) {
+    state.copy_current_heading_link(tx);
+}
+
+/// OI-206: the active file's reading-queue commands.
+fn queue_add(state: &mut WindowState, _: &mut Tx) {
+    state.reading_queue_add();
+}
+
+fn queue_remove(state: &mut WindowState, _: &mut Tx) {
+    state.reading_queue_remove();
+}
+
+fn queue_next(state: &mut WindowState, tx: &mut Tx) {
+    state.reading_queue_next(tx);
+}
+
+// ---- OI-207/OI-208/OI-210: document navigation commands -------------------
+
+fn backlinks(state: &mut WindowState, _: &mut Tx) {
+    state.open_backlinks();
+}
+
+fn content_search(state: &mut WindowState, _: &mut Tx) {
+    state.open_content_search(None);
+}
+
+fn workspace_save(state: &mut WindowState, _: &mut Tx) {
+    state.open_workspaces(crate::window::WorkspaceAction::Save);
+}
+
+fn workspace_restore(state: &mut WindowState, _: &mut Tx) {
+    state.open_workspaces(crate::window::WorkspaceAction::Restore);
+}
+
+fn workspace_delete(state: &mut WindowState, _: &mut Tx) {
+    state.open_workspaces(crate::window::WorkspaceAction::Delete);
+}
+
+/// OI-211: opens the selected table's tools dialog.
+fn table_tools(state: &mut WindowState, _: &mut Tx) {
+    state.open_table_tools();
+}
+
+/// OI-212: opens the compare-two-tabs picker.
+fn compare_tabs(state: &mut WindowState, _: &mut Tx) {
+    state.open_compare();
+}
+
+/// OI-213: annotates the current reading block or source selection.
+fn annotate(state: &mut WindowState, _: &mut Tx) {
+    state.open_annotation();
+}
+
+/// OI-213: writes the active document's notes as a Markdown report.
+fn export_annotations(state: &mut WindowState, _: &mut Tx) {
+    state.export_annotations();
+}
+
 fn always(_: &WindowState) -> bool {
     true
+}
+
+/// OI-212: at least two file-backed tabs can be compared.
+fn can_compare(state: &WindowState) -> bool {
+    state.compare_documents().len() >= 2
+}
+
+/// OI-213: only a file-backed document has a sidecar to annotate.
+fn can_annotate(state: &WindowState) -> bool {
+    state.active_path().is_some() && reading_document(state)
+}
+
+/// OI-213: the export needs at least one stored note.
+fn has_annotations(state: &WindowState) -> bool {
+    state.active_path().is_some_and(|path| !state.annotations.for_document(&path).is_empty())
 }
 
 /// Back has a place in this tab's history (O-13).
@@ -492,6 +587,16 @@ fn viewer_mode(state: &WindowState) -> bool {
 /// The command has a file path to copy or reveal.
 fn has_path_target(state: &WindowState) -> bool {
     state.copy_path_target().is_some()
+}
+
+/// OI-206: the active document is file-backed, so it can be enqueued.
+fn queue_can_add(state: &WindowState) -> bool {
+    state.reading_queue_target().is_some()
+}
+
+/// OI-206: the active document's path is already queued.
+fn queue_can_remove(state: &WindowState) -> bool {
+    state.reading_queue_target().is_some_and(|path| state.reading_queue_contains(&path))
 }
 
 /// More than one tab: stepping wraps among them (C-11).
@@ -803,6 +908,26 @@ pub static COMMANDS: &[CommandSpec] = &[
         run: toggle_preview,
         enabled: editor_open,
         checked: Some(|state: &WindowState| state.editor.preview_visible),
+    },
+    CommandSpec {
+        id: "view.present",
+        title: "Present slides",
+        category: CommandCategory::View,
+        keywords: &["present", "presentation", "slides", "fullscreen", "full screen"],
+        default_keys: &[],
+        run: present,
+        enabled: reader_ready,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.focus-mode",
+        title: "Typewriter / focus mode",
+        category: CommandCategory::View,
+        keywords: &["focus", "typewriter", "dim", "distraction", "reading", "centre"],
+        default_keys: &[],
+        run: toggle_focus_mode,
+        enabled: always,
+        checked: Some(|state: &WindowState| state.focus_enabled()),
     },
     CommandSpec {
         id: "edit.find",
@@ -1620,6 +1745,156 @@ pub static COMMANDS: &[CommandSpec] = &[
         enabled: table_sorted,
         checked: None,
     },
+    CommandSpec {
+        id: "file.new-from-template",
+        title: "New from template…",
+        category: CommandCategory::File,
+        keywords: &["new", "template", "blank", "meeting", "journal", "brief"],
+        default_keys: &[],
+        run: new_from_template,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.task-inbox",
+        title: "Task inbox",
+        category: CommandCategory::View,
+        keywords: &["task", "todo", "checkbox", "checklist", "inbox", "all"],
+        default_keys: &[],
+        run: task_inbox,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.copy-anchor-link",
+        title: "Copy link to this section",
+        category: CommandCategory::View,
+        keywords: &["copy", "link", "anchor", "heading", "section"],
+        default_keys: &[],
+        run: copy_anchor_link,
+        enabled: reading_document,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.queue-add",
+        title: "Add to reading queue",
+        category: CommandCategory::View,
+        keywords: &["queue", "reading", "list", "add", "later"],
+        default_keys: &[],
+        run: queue_add,
+        enabled: queue_can_add,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.queue-remove",
+        title: "Remove from reading queue",
+        category: CommandCategory::View,
+        keywords: &["queue", "reading", "list", "remove", "later"],
+        default_keys: &[],
+        run: queue_remove,
+        enabled: queue_can_remove,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.queue-next",
+        title: "Open next unread",
+        category: CommandCategory::View,
+        keywords: &["queue", "reading", "next", "unread", "open"],
+        default_keys: &[],
+        run: queue_next,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.backlinks",
+        title: "Backlinks",
+        category: CommandCategory::View,
+        keywords: &["backlinks", "references", "links", "incoming", "who links here"],
+        default_keys: &["Ctrl+Shift+B"],
+        run: backlinks,
+        enabled: reader_ready,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.content-search",
+        title: "Search in open documents…",
+        category: CommandCategory::View,
+        keywords: &["search", "find", "all", "open", "documents", "tabs", "text"],
+        default_keys: &["Ctrl+Shift+J"],
+        run: content_search,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "workspace.save",
+        title: "Save workspace…",
+        category: CommandCategory::File,
+        keywords: &["workspace", "save", "tabs", "set", "name"],
+        default_keys: &[],
+        run: workspace_save,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "workspace.restore",
+        title: "Restore workspace…",
+        category: CommandCategory::File,
+        keywords: &["workspace", "restore", "open", "tabs", "set"],
+        default_keys: &[],
+        run: workspace_restore,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "workspace.delete",
+        title: "Delete workspace…",
+        category: CommandCategory::File,
+        keywords: &["workspace", "delete", "remove", "tabs", "set"],
+        default_keys: &[],
+        run: workspace_delete,
+        enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "table.tools",
+        title: "Table tools…",
+        category: CommandCategory::View,
+        keywords: &["table", "tools", "sort", "column", "transpose", "tsv", "csv", "export"],
+        default_keys: &[],
+        run: table_tools,
+        enabled: table_selected,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.compare",
+        title: "Compare two tabs…",
+        category: CommandCategory::View,
+        keywords: &["compare", "diff", "tabs", "documents", "side by side", "changes"],
+        default_keys: &[],
+        run: compare_tabs,
+        enabled: can_compare,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.annotate",
+        title: "Annotate selection",
+        category: CommandCategory::View,
+        keywords: &["annotate", "note", "comment", "selection", "highlight", "sidecar"],
+        default_keys: &[],
+        run: annotate,
+        enabled: can_annotate,
+        checked: None,
+    },
+    CommandSpec {
+        id: "view.export-annotations",
+        title: "Export annotations as Markdown",
+        category: CommandCategory::Export,
+        keywords: &["export", "annotations", "notes", "markdown", "sidecar"],
+        default_keys: &[],
+        run: export_annotations,
+        enabled: has_annotations,
+        checked: None,
+    },
 ];
 
 /// Looks a command up by id.
@@ -1766,6 +2041,8 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "edit.delete-line" => lmdv_i18n::t!("cmd.deleteLine"),
         "edit.select-line" => lmdv_i18n::t!("cmd.selectLine"),
         "view.toggle-preview" => lmdv_i18n::t!("toolbar.preview"),
+        "view.present" => lmdv_i18n::t!("cmd.present"),
+        "view.focus-mode" => lmdv_i18n::t!("cmd.focusMode"),
         "view.toggle-browser" => lmdv_i18n::t!("toolbar.tree"),
         "view.toggle-outline" => lmdv_i18n::t!("toolbar.toc"),
         "view.browser-wider" => lmdv_i18n::t!("cmd.pane.browserWider"),
@@ -1798,6 +2075,21 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "table.preview" => lmdv_i18n::t!("zoom.open"),
         "table.filter-reset" => lmdv_i18n::t!("cmd.clearTableFilter"),
         "table.sort-reset" => lmdv_i18n::t!("cmd.restoreTableOrder"),
+        "file.new-from-template" => lmdv_i18n::t!("cmd.newFromTemplate"),
+        "view.task-inbox" => lmdv_i18n::t!("cmd.taskInbox"),
+        "view.copy-anchor-link" => lmdv_i18n::t!("ctx.copySectionLink"),
+        "view.queue-add" => lmdv_i18n::t!("cmd.queueAdd"),
+        "view.queue-remove" => lmdv_i18n::t!("cmd.queueRemove"),
+        "view.queue-next" => lmdv_i18n::t!("cmd.queueNext"),
+        "view.backlinks" => lmdv_i18n::t!("cmd.backlinks"),
+        "view.content-search" => lmdv_i18n::t!("cmd.contentSearch"),
+        "workspace.save" => lmdv_i18n::t!("cmd.workspaceSave"),
+        "workspace.restore" => lmdv_i18n::t!("cmd.workspaceRestore"),
+        "workspace.delete" => lmdv_i18n::t!("cmd.workspaceDelete"),
+        "table.tools" => lmdv_i18n::t!("cmd.tableTools"),
+        "view.compare" => lmdv_i18n::t!("cmd.compareTabs"),
+        "view.annotate" => lmdv_i18n::t!("cmd.annotate"),
+        "view.export-annotations" => lmdv_i18n::t!("cmd.exportAnnotations"),
         _ => return command.title.to_owned(),
     };
     open_string(command, message)
@@ -2000,6 +2292,22 @@ mod tests {
             }
         }
         assert!(lookup_command("file.nope").is_none());
+    }
+
+    #[test]
+    fn presentation_and_focus_commands_are_dispatchable() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let present = lookup_command("view.present").expect("view.present");
+        let focus = lookup_command("view.focus-mode").expect("view.focus-mode");
+        assert_eq!(command_title(&state, present), "Present slides");
+        assert_eq!(command_title(&state, focus), "Typewriter / focus mode");
+        assert!(!(focus.checked.expect("a toggle"))(&state));
+        let mut tx = Tx::default();
+        assert!(dispatch_command(&mut state, "view.focus-mode", &mut tx));
+        assert!(state.focus_enabled());
+        assert!((focus.checked.expect("a toggle"))(&state));
+        assert_eq!(state.ui.last_command.as_deref(), Some("view.focus-mode"));
     }
 
     #[test]

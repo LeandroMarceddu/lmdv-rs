@@ -176,6 +176,44 @@ impl WindowState {
         self.ui.link_menu = None;
     }
 
+    // ---- OI-209: peek at a local link on hover -----------------------------
+
+    /// The open link-hover peek, if the pointer is over a local document link.
+    pub fn link_peek(&self) -> Option<&crate::window::LinkPeek> {
+        self.ui.link_peek.as_ref()
+    }
+
+    /// Updates the hover peek. `None` means the pointer left the link.
+    ///
+    /// Only a local Markdown link whose target is already open (and parsed)
+    /// produces a card: no tab is opened and no file is read here. Activation
+    /// still travels through [`Self::open_link`].
+    pub(crate) fn show_link_peek(&mut self, dest: Option<&str>) {
+        self.ui.link_peek = dest.and_then(|dest| self.link_peek_for(dest));
+    }
+
+    /// Clears the hover peek.
+    pub(crate) fn clear_link_peek(&mut self) {
+        self.ui.link_peek = None;
+    }
+
+    /// Builds a peek from the in-memory registry and parse cache.
+    fn link_peek_for(&self, dest: &str) -> Option<crate::window::LinkPeek> {
+        let LinkTarget::Local { path, markdown: true, .. } = self.classify_link(dest) else { return None };
+        let doc = {
+            let docs = self.shared.docs();
+            docs.find_path(&path)?
+        };
+        let model = self.shared.latest_parsed(doc.id)?.result.ok()?;
+        let preview = crate::peek::from_doc(&model);
+        Some(crate::window::LinkPeek {
+            dest: dest.to_owned(),
+            title: preview.title,
+            summary: preview.summary,
+            line: preview.line,
+        })
+    }
+
     /// Classifies a rendered link destination for the active document.
     pub fn classify_link(&self, dest: &str) -> LinkTarget {
         if let Some(fragment) = dest.strip_prefix('#') {
@@ -1815,5 +1853,33 @@ mod tests {
         state.show_link_menu("next.md", PointerPress { x: 30.0, y: 30.0 });
         assert!(state.block_menu().is_none(), "a link's menu closes the block's");
         assert!(state.link_menu().is_some());
+    }
+
+    // ---- OI-209: hovering a local link previews its parsed target ----------
+
+    #[test]
+    fn hovering_a_local_link_shows_a_peek_without_opening_a_tab() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let index = state.open_synthetic_file(temp.path().join("index.md"), "See [the target](./target.md) here.\n");
+        let before = state.tabs().len();
+        state.open_synthetic_file(temp.path().join("target.md"), "# Target\n\nA short preview paragraph.\n");
+        state.activate_tab(index);
+
+        state.show_link_peek(Some("./target.md"));
+        let peek = state.link_peek().expect("the hover card");
+        assert_eq!(peek.dest, "./target.md");
+        assert_eq!(peek.title, "Target");
+        assert_eq!(peek.summary, "A short preview paragraph.");
+        assert_eq!(peek.line, 1);
+        assert_eq!(state.tabs().len(), before + 1, "hovering never opens a tab");
+
+        // Only local Markdown links with a parsed target produce a card.
+        state.show_link_peek(Some("https://example.com/a.md"));
+        assert!(state.link_peek().is_none(), "an external URL has no peek");
+        state.show_link_peek(Some("./missing.md"));
+        assert!(state.link_peek().is_none(), "an unopened document has no peek");
+        state.show_link_peek(None);
+        assert!(state.link_peek().is_none(), "leaving the link clears it");
     }
 }

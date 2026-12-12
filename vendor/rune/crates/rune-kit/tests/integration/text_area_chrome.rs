@@ -85,21 +85,16 @@ fn plain_omits_chrome_keeps_padding_auto_grow_and_press_focus() {
                     .key("plain"),
             )
             .child(
-                col()
-                    .key("composer-box")
-                    .role("textbox")
-                    .w(280.0)
-                    .padding(6.0)
-                    .child(
-                        TextArea::new(&s.composer)
-                            .plain()
-                            .width(None)
-                            .auto_grow(1, 3)
-                            .placeholder("Message…")
-                            .on_edit(|s: &mut S| &mut s.composer)
-                            .build(&k)
-                            .key("composer"),
-                    ),
+                col().key("composer-box").role("textbox").w(280.0).padding(6.0).child(
+                    TextArea::new(&s.composer)
+                        .plain()
+                        .width(None)
+                        .auto_grow(1, 3)
+                        .placeholder("Message…")
+                        .on_edit(|s: &mut S| &mut s.composer)
+                        .build(&k)
+                        .key("composer"),
+                ),
             )
     }
 
@@ -170,7 +165,9 @@ fn plain_invalid_disabled_and_forced_colors() {
         col()
             .padding(12.0)
             .gap(12.0)
-            .child(TextArea::new(&s.valid).label("Valid").plain().on_edit(|s: &mut S| &mut s.valid).build(&k).key("valid"))
+            .child(
+                TextArea::new(&s.valid).label("Valid").plain().on_edit(|s: &mut S| &mut s.valid).build(&k).key("valid"),
+            )
             .child(
                 TextArea::new(&s.invalid)
                     .label("Invalid")
@@ -705,7 +702,9 @@ fn trailing_combines_with_plain_scroll_bar_and_rtl() {
                     .width(None)
                     .auto_grow(1, 3)
                     .scroll_bar(true)
-                    .trailing(Button::new("Send").control_size(ControlSize::Small).disabled(true).build(&k).key("send-off"))
+                    .trailing(
+                        Button::new("Send").control_size(ControlSize::Small).disabled(true).build(&k).key("send-off"),
+                    )
                     .on_edit(|s: &mut S| &mut s.empty)
                     .build(&k)
                     .key("empty"),

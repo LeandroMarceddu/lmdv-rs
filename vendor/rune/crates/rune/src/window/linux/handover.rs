@@ -108,6 +108,9 @@ pub(super) enum PickEvent {
     NeedsGpu,
     /// The GPU thread obtained a device and asks whether to run `warm_frame`.
     AdapterFound { software: bool },
+    /// The idle `hardware_only` probe rejected software-only adapters before `request_device`
+    /// and shader compilation (so no device was created or parked in the warm slot).
+    NoHardwareAdapter,
     /// The UI thread's `gpu_ready` consumes the finished worker's outcome.
     Ready,
 }
@@ -155,6 +158,17 @@ pub(super) fn step_pick(state: &mut PickState, event: PickEvent) -> Effects<Pick
         (PickState::Warmed, PickEvent::AdapterFound { .. }) => {
             Effects::one(PickEffect::RunWarmFrame)
         }
+        (PickState::Pending { defer_software: true }, PickEvent::NoHardwareAdapter) => {
+            *state = PickState::Deferred { needs_gpu_arrived: false };
+            Effects::none()
+        }
+        (PickState::Pending { defer_software: false }, PickEvent::NoHardwareAdapter) => {
+            *state = PickState::Deferred { needs_gpu_arrived: true };
+            Effects::none()
+        }
+        (PickState::Deferred { .. } | PickState::Warmed, PickEvent::NoHardwareAdapter) => {
+            Effects::none()
+        }
         (PickState::Deferred { needs_gpu_arrived: false }, PickEvent::Ready) => {
             Effects::one(PickEffect::DeferSoftware)
         }
@@ -188,8 +202,9 @@ impl Pick {
 }
 
 /// Whether an idle hand-over leaves a software GPU (`wgpu::DeviceType::Cpu`) alone: under
-/// `CpuFirst::Auto` with the adapter Rune's own choice. A named adapter (`Policy::Pinned`) is
-/// what was asked for, and `Only` starts no idle hand-over at all.
+/// `CpuFirst::Auto` with the adapter Rune's own choice. `CpuFirst::Gpu` always hands over to
+/// software adapters once ready, a named adapter (`Policy::Pinned`) is what was asked for, and
+/// `Only` starts no idle hand-over at all.
 pub(super) fn defers_software(mode: CpuFirst, policy: Policy) -> bool {
     mode == CpuFirst::Auto && policy == Policy::Automatic
 }
@@ -350,7 +365,26 @@ impl Host {
         defers_software(self.effective_cpu_first(), crate::gpu::pick::env_policy())
     }
 
-    /// A frame needs what only the GPU draws: the GPU starts now if it hasn't, software or not.
+    /// A cosmetic-only `NeedsGpu` frame arrived while no GPU decision is settled yet: start a
+    /// hardware-only probe (`defer = true`) if `Waiting` (respecting retry backoff mid-session),
+    /// and leave an in-flight `Building` probe untouched so hardware GPUs still promote while
+    /// software adapters defer cleanly into `GpuJob::SoftwareDeferred`.
+    pub(super) fn start_gpu_probe_hardware_only(&mut self, first_frame_ready: bool) {
+        if self.poll_gpu_loss() { return; }
+        let now = crate::time::now();
+        let should_start = self.win.as_ref().is_some_and(|w| {
+            matches!(
+                w.native.mode,
+                SurfaceMode::Cpu { job: GpuJob::Waiting { retry_at, .. }, .. }
+                    if !first_frame_ready || retry_at.is_none_or(|at| at <= now)
+            )
+        });
+        if should_start {
+            self.start_gpu(self.idle_defers_software());
+        }
+    }
+
+    /// A frame needs hard GPU content: the GPU starts now if it hasn't, software or not.
     /// A window left on the CPU by a software GPU starts again; a thread at work keeps the GPU it
     /// finds.
     pub(super) fn start_gpu_for_needs_gpu(&mut self) {
@@ -395,9 +429,11 @@ impl Host {
         let drawn = latest.clone();
         let pick = Arc::new(Pick::new(defer));
         let found = pick.clone();
+        let finished = pick.clone();
         let frame = move |gpu: &Gpu, renderer: &mut Renderer| {
             if gpu.is_lost() || gpu.sample_removal() { return; }
-            let software = gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+            let info = gpu.adapter.get_info();
+            let software = crate::gpu::pick::is_software_info(&info);
             let run_warm = found
                 .step(PickEvent::AdapterFound { software })
                 .into_iter()
@@ -405,13 +441,27 @@ impl Host {
             // A GPU the window won't take draws nothing for it.
             if !run_warm { return; }
             let Latest { instances, size } = std::mem::take(&mut *drawn.lock().unwrap_or_else(|e| e.into_inner()));
-            // The format a window's swap chain has here (`surface_config`); in another one the
-            // hand-over frame makes its pipelines itself, as it did.
-            let format = if srgb { wgpu::TextureFormat::Bgra8Unorm } else { wgpu::TextureFormat::Bgra8UnormSrgb };
+            // The format a window's swap chain has here (`surface_config`); GLES uses RGBA8.
+            let format = match (info.backend, srgb) {
+                (wgpu::Backend::Gl, true) => wgpu::TextureFormat::Rgba8Unorm,
+                (wgpu::Backend::Gl, false) => wgpu::TextureFormat::Rgba8UnormSrgb,
+                (_, true) => wgpu::TextureFormat::Bgra8Unorm,
+                (_, false) => wgpu::TextureFormat::Bgra8UnormSrgb,
+            };
             warm_frame(gpu, renderer, format, srgb, size, &instances);
             crate::marks::mark("gpu.window.warmed");
         };
-        let started = crate::render::warm_gpu_then(self.app.compositor_features(), frame, move || handle.send(WakeEvent::GpuReady));
+        let started = crate::render::warm_gpu_then(
+            self.app.compositor_features(),
+            defer,
+            frame,
+            move |outcome| {
+                if outcome == crate::render::WarmOutcome::NoHardwareAdapter {
+                    for _ in finished.step(PickEvent::NoHardwareAdapter) {}
+                }
+                handle.send(WakeEvent::GpuReady);
+            },
+        );
         let Some(w) = self.win.as_mut() else { return };
         let SurfaceMode::Cpu { job, .. } = &mut w.native.mode else { return };
         match started {
@@ -433,25 +483,28 @@ impl Host {
         let GpuJob::Building { tries, pick, .. } = job else { return };
         let (tries, pick) = (*tries, pick.clone());
         crate::marks::mark("gpu.window.ready");
-        // Every adapter refused a device: a surface made now would only ask them again, on this
-        // thread, and would put a driver on a window the CPU keeps drawing.
-        if !crate::render::warm_gpu_made() { return self.fail_gpu("no GPU gave a device".into(), tries); }
         for effect in pick.step(PickEvent::Ready) {
             match effect {
                 PickEffect::DeferSoftware => {
-                    // The only GPU is a software one: the CPU renderer goes on drawing the window,
-                    // and the device waits in the warm slot until it lapses or a frame needs it.
+                    // Only software adapters qualified: the CPU renderer goes on drawing the
+                    // window without creating a software device or compiling shaders on idle.
                     if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
                         *job = GpuJob::SoftwareDeferred;
                     }
+                    if self.app.rt_mut().set_render_tier(Some(crate::RenderTier::SoftwareCpu)) {
+                        w.request_redraw();
+                    }
                     crate::marks::mark("gpu.window.software_deferred");
                     if std::env::var_os("RUNE_GPU_LOG").is_some_and(|v| v != "0") { eprintln!("rune: the GPU is a software one: the window stays on the CPU renderer until a frame needs the GPU"); }
+                    if !w.first_frame.ready() {
+                        w.request_redraw();
+                    }
                     return;
                 }
                 PickEffect::RestartForWarmFrame => {
-                    // NeedsGpu arrived after the worker skipped warm_frame and before gpu_ready
-                    // ran: restart with software allowed so warm_frame compiles layer/effect
-                    // shaders off-thread (reusing the warmed device) before switching.
+                    // NeedsGpu arrived while the idle hardware-only probe rejected software (or
+                    // skipped warm_frame on a parked software GPU): restart with software allowed
+                    // so the worker builds and warms layer/effect shaders off-thread before switching.
                     if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
                         *job = GpuJob::Waiting { tries: 0, retry_at: None };
                     }
@@ -461,6 +514,9 @@ impl Host {
                 PickEffect::SwitchToGpu | PickEffect::RunWarmFrame | PickEffect::SkipWarmFrame => {}
             }
         }
+        // Every adapter refused a device: a surface made now would only ask them again, on this
+        // thread, and would put a driver on a window the CPU keeps drawing.
+        if !crate::render::warm_gpu_made() { return self.fail_gpu("no GPU gave a device".into(), tries); }
         // The switch comes before the Vulkan surface, not after it: a driver may put its own
         // objects on the window as soon as its surface or swap chain exists.
         if w.native.mode.switch().is_none() { return; }
@@ -482,9 +538,13 @@ impl Host {
                 return self.fail_surface("the GPU device was lost before handover".into(), tries);
             }
         }
-        let on_software = self.gpu.as_ref().is_some_and(|(gpu, _)| gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu);
-        if on_software && let Some(w) = self.win.as_mut() { w.surface_retries.note_software(); }
-        self.app.rt_mut().set_renderer_kind(crate::RendererKind::Gpu);
+        let gpu_tier = self.gpu.as_ref().map(|(gpu, _)| crate::render::render_tier_for_adapter(&gpu.adapter.get_info()));
+        if gpu_tier == Some(crate::RenderTier::SoftwareGpu) && let Some(w) = self.win.as_mut() { w.surface_retries.note_software(); }
+        {
+            let rt = self.app.rt_mut();
+            rt.set_renderer_kind(crate::RendererKind::Gpu);
+            rt.set_render_tier(gpu_tier);
+        }
         self.wayland_backdrop_ready();
         self.sync_window_backdrop(false);
         crate::marks::mark("gpu.window.attached");
@@ -504,10 +564,19 @@ impl Host {
         }
         let Some(w) = self.win.as_mut() else { return };
         if w.native.mode.switch_back(GpuJob::Waiting { tries, retry_at: None }) { return self.fail_gpu(why, tries); }
-        eprintln!("rune: the window's GPU surface couldn't be made; it is tried again (the compositor takes no CPU frame once a GPU surface was tried): {why}");
+        let msg = format!("the window's GPU surface couldn't be made; it is tried again (the compositor takes no CPU frame once a GPU surface was tried): {why}");
+        eprintln!("rune: {msg}");
+        rune_core::diagnostic::emit(
+            rune_core::diagnostic::DiagnosticSubsystem::Surface,
+            rune_core::diagnostic::DiagnosticSeverity::Degraded,
+            rune_core::diagnostic::DiagnosticCode::SurfaceCpuFallback,
+            Some(self.native_handle.key()),
+            &msg,
+        );
         crate::marks::mark("gpu.window.failed");
         if !crate::marks::noted("gpu.window.why") { crate::marks::note("gpu.window.why", Box::leak(why.into_boxed_str())); }
         w.surface = None;
+        w.swap_generation = 0;
         w.surface_ok = false;
         self.recover_wake.disconnect();
         let old_gpu = self.gpu.take().map(|(gpu, renderer)| {
@@ -517,6 +586,8 @@ impl Host {
         crate::window::host::create::evict_stale_gpu_pool(&self.gpu_pool, old_gpu.as_ref());
         self.app.release_compositor_gpu();
         drop(old_gpu);
+        self.app.rt_mut().reset_shader_statuses();
+        crate::window::host::create::apply_reattach_failure_render_tier(self.app.rt_mut(), false);
         w.request_redraw();
     }
 
@@ -531,24 +602,32 @@ impl Host {
             self.latch_loss_latch(crate::render::loss_latch::GpuFailureKind::InitFailed, why);
             return;
         }
-        eprintln!("rune: the window stays on the CPU renderer for now (try {tries} of {TRIES}): {why}");
+        let msg = format!("the window stays on the CPU renderer for now (try {tries} of {TRIES}): {why}");
+        eprintln!("rune: {msg}");
+        rune_core::diagnostic::emit(
+            rune_core::diagnostic::DiagnosticSubsystem::Surface,
+            rune_core::diagnostic::DiagnosticSeverity::Degraded,
+            rune_core::diagnostic::DiagnosticCode::SurfaceCpuFallback,
+            Some(self.native_handle.key()),
+            &msg,
+        );
         crate::marks::mark("gpu.window.failed");
         if !crate::marks::noted("gpu.window.why") { crate::marks::note("gpu.window.why", Box::leak(why.into_boxed_str())); }
+        let permanently_failed = tries >= TRIES;
         let Some(w) = self.win.as_mut() else { return };
         if let SurfaceMode::Cpu { job, .. } = &mut w.native.mode {
-            *job = if tries < TRIES { GpuJob::Waiting { tries, retry_at: Some(crate::time::now() + RETRY_AFTER) } } else { GpuJob::Failed };
+            *job = if !permanently_failed { GpuJob::Waiting { tries, retry_at: Some(crate::time::now() + RETRY_AFTER) } } else { GpuJob::Failed };
         }
-        // A window whose frames only the GPU draws never showed one, and now never will: it's
-        // given up, as one whose surface can't be made is.
-        if tries >= TRIES && !w.first_frame.ready() {
-            self.give_up_surface("the window needs a GPU to draw, and none could be made".into());
-            return;
-        }
+        // If `tries >= TRIES` while `!w.first_frame.ready()`, the redraw requested below lets
+        // `draw_cpu` paint degraded frame 1 when allowed, or call `give_up_surface` if frame 1
+        // requires unavailable GPU-only content (such as `NativeSurface` or a non-degradable
+        // blocker).
         // Whatever the try made of a surface and device goes; the display kept the CPU's frame.
         // If `reattach` already ran `rebuild_renderer_core` before a lost-device `switch_back`,
         // restore CPU glyph fills and invalidate both atlases so the CPU painter keeps drawing
         // and the next GPU try uploads everything cleanly.
         w.surface = None;
+        w.swap_generation = 0;
         self.recover_wake.disconnect();
         let old_gpu = self.gpu.take().map(|(gpu, renderer)| {
             drop(renderer);
@@ -558,7 +637,12 @@ impl Host {
         self.app.release_compositor_gpu();
         drop(old_gpu);
         crate::window::cpu_takes_atlases_back(self.app.rt_mut());
-        self.app.rt_mut().set_renderer_kind(crate::RendererKind::Cpu);
+        {
+            let rt = self.app.rt_mut();
+            rt.set_renderer_kind(crate::RendererKind::Cpu);
+            rt.reset_shader_statuses();
+            crate::window::host::create::apply_reattach_failure_render_tier(rt, permanently_failed);
+        }
         w.request_redraw();
     }
 

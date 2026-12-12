@@ -18,11 +18,8 @@ fn hover_card_defaults_stay_unchanged_and_closed_mounts_no_card() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let body = if s.wide_body {
-            el().key("body-box").size(500.0, 24.0)
-        } else {
-            el().key("body-box").size(40.0, 24.0)
-        };
+        let body =
+            if s.wide_body { el().key("body-box").size(500.0, 24.0) } else { el().key("body-box").size(40.0, 24.0) };
         let trigger = HoverCard::new("preview")
             .trigger(el().key("anchor-box").size(60.0, 24.0))
             .child(body)
@@ -104,15 +101,24 @@ fn hover_card_left_start_left_end_right_end_and_gutter_layout() {
             assert!((c[2] - 120.0).abs() < 0.5, "fixed width 120, got {}", c[2]);
             match placement {
                 Placement::LeftStart => {
-                    assert!((c[0] + c[2] + gutter - t[0]).abs() < 0.5, "LeftStart x: card={c:?} trigger={t:?} gutter={gutter}");
+                    assert!(
+                        (c[0] + c[2] + gutter - t[0]).abs() < 0.5,
+                        "LeftStart x: card={c:?} trigger={t:?} gutter={gutter}"
+                    );
                     assert!((c[1] - t[1]).abs() < 0.5, "LeftStart y: card={c:?} trigger={t:?}");
                 }
                 Placement::LeftEnd => {
-                    assert!((c[0] + c[2] + gutter - t[0]).abs() < 0.5, "LeftEnd x: card={c:?} trigger={t:?} gutter={gutter}");
+                    assert!(
+                        (c[0] + c[2] + gutter - t[0]).abs() < 0.5,
+                        "LeftEnd x: card={c:?} trigger={t:?} gutter={gutter}"
+                    );
                     assert!((c[1] + c[3] - (t[1] + t[3])).abs() < 0.5, "LeftEnd y: card={c:?} trigger={t:?}");
                 }
                 Placement::RightEnd => {
-                    assert!((c[0] - (t[0] + t[2] + gutter)).abs() < 0.5, "RightEnd x: card={c:?} trigger={t:?} gutter={gutter}");
+                    assert!(
+                        (c[0] - (t[0] + t[2] + gutter)).abs() < 0.5,
+                        "RightEnd x: card={c:?} trigger={t:?} gutter={gutter}"
+                    );
                     assert!((c[1] + c[3] - (t[1] + t[3])).abs() < 0.5, "RightEnd y: card={c:?} trigger={t:?}");
                 }
                 _ => unreachable!(),
@@ -132,10 +138,8 @@ fn hover_card_custom_min_max_and_fixed_widths() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let mut card = HoverCard::new("sized")
-            .trigger(el().size(60.0, 24.0))
-            .child(el().size(s.body_w, 24.0))
-            .open(true);
+        let mut card =
+            HoverCard::new("sized").trigger(el().size(60.0, 24.0)).child(el().size(s.body_w, 24.0)).open(true);
         if let Some(w) = s.min_w {
             card = card.min_width(w);
         }
@@ -156,12 +160,22 @@ fn hover_card_custom_min_max_and_fixed_widths() {
     };
 
     // Custom min_width/max_width clamp narrow and wide content.
-    assert!((width_of(State { min_w: Some(120.0), max_w: Some(180.0), fixed_w: None, body_w: 40.0 }) - 120.0).abs() < 0.5);
-    assert!((width_of(State { min_w: Some(120.0), max_w: Some(180.0), fixed_w: None, body_w: 400.0 }) - 180.0).abs() < 0.5);
+    assert!(
+        (width_of(State { min_w: Some(120.0), max_w: Some(180.0), fixed_w: None, body_w: 40.0 }) - 120.0).abs() < 0.5
+    );
+    assert!(
+        (width_of(State { min_w: Some(120.0), max_w: Some(180.0), fixed_w: None, body_w: 400.0 }) - 180.0).abs() < 0.5
+    );
 
     // Fixed width overrides both min_width and max_width (both narrower and wider than defaults).
-    assert!((width_of(State { min_w: Some(200.0), max_w: Some(320.0), fixed_w: Some(140.0), body_w: 400.0 }) - 140.0).abs() < 0.5);
-    assert!((width_of(State { min_w: Some(200.0), max_w: Some(320.0), fixed_w: Some(440.0), body_w: 40.0 }) - 440.0).abs() < 0.5);
+    assert!(
+        (width_of(State { min_w: Some(200.0), max_w: Some(320.0), fixed_w: Some(140.0), body_w: 400.0 }) - 140.0).abs()
+            < 0.5
+    );
+    assert!(
+        (width_of(State { min_w: Some(200.0), max_w: Some(320.0), fixed_w: Some(440.0), body_w: 40.0 }) - 440.0).abs()
+            < 0.5
+    );
 
     // Edge cases: zero, negative (clamped to 0), and huge widths do not panic.
     assert!(width_of(State { min_w: None, max_w: None, fixed_w: Some(0.0), body_w: 40.0 }) <= 1.0);
@@ -180,21 +194,20 @@ fn hover_card_on_hover_fires_on_surface_keeps_descendants_active_and_leaves_on_e
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let trigger = HoverCard::new("info")
-            .trigger(el().key("trig").size(80.0, 28.0))
-            .placement(Placement::RightStart)
-            .gutter(6.0)
-            .width(200.0)
-            .role("dialog")
-            .label("Details")
-            .child(
-                col().gap(6.0)
-                    .child(text("Summary"))
-                    .child(Button::new("Inspect").on_press(|s: &mut State| s.action_clicks += 1).build(&k).key("inspect")),
-            )
-            .open(s.open)
-            .on_hover(|s: &mut State, over| s.events.push(over))
-            .build(&k, &mut layer);
+        let trigger =
+            HoverCard::new("info")
+                .trigger(el().key("trig").size(80.0, 28.0))
+                .placement(Placement::RightStart)
+                .gutter(6.0)
+                .width(200.0)
+                .role("dialog")
+                .label("Details")
+                .child(col().gap(6.0).child(text("Summary")).child(
+                    Button::new("Inspect").on_press(|s: &mut State| s.action_clicks += 1).build(&k).key("inspect"),
+                ))
+                .open(s.open)
+                .on_hover(|s: &mut State, over| s.events.push(over))
+                .build(&k, &mut layer);
         root(el().w_full().h_full().child(el().absolute(40.0, 80.0).w(80.0).child(trigger)), layer)
     }
 
@@ -248,10 +261,8 @@ fn hover_card_on_hover_tx_keeps_card_open_and_receives_tx() {
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let trigger_el = el()
-            .key("trig")
-            .size(80.0, 28.0)
-            .on_hover_change(|s: &mut State, over, _| s.trigger_over = over);
+        let trigger_el =
+            el().key("trig").size(80.0, 28.0).on_hover_change(|s: &mut State, over, _| s.trigger_over = over);
         let open = s.trigger_over || s.card_over;
         let card = HoverCard::new("stay")
             .trigger(trigger_el)

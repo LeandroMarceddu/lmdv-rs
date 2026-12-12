@@ -27,6 +27,20 @@ pub(in crate::window) fn resolve_window_key_fallback(
     None
 }
 
+/// Marks `timer_frame` non-quiet and `loop_frame` touched when `outcome.redraw` is true.
+/// Leaves both untouched on idle no-op IME repeats.
+pub(super) fn note_ime_pacing(
+    timer_frame: &mut crate::window::surface::TimerFrame,
+    loop_frame: &mut crate::window::surface::LoopFrame,
+    outcome: host_events::ImeOutcome,
+) -> bool {
+    if outcome.redraw {
+        timer_frame.no_longer_quiet();
+        loop_frame.touched();
+    }
+    outcome.redraw
+}
+
 /// Resolves the platform window-level keyboard fallback for `window` on the current OS.
 pub(in crate::window) fn window_key_fallback(
     logical: Option<&crate::KeyEvent>,
@@ -59,6 +73,9 @@ impl Host {
         if let Some(w) = &self.win { crate::file_dialog::window_focus(&w.window, focused && self.life.shown()); }
         #[cfg(target_os = "macos")]
         {
+            if focused {
+                crate::spell::refresh_user_replacements();
+            }
             self.pacing_config.focused = focused;
             if let Some(w) = &mut self.win
                 && let Some(pacing) = &mut w.native.pacing
@@ -68,7 +85,12 @@ impl Host {
         }
         #[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
         self.set_desktop_frame_cap_focused(focused);
+        if let Some((_, renderer)) = &mut self.gpu {
+            renderer.core.on_window_focus(focused);
+        }
         self.observability.report_focus(focused);
+        #[cfg(target_os = "windows")]
+        if !focused { self.cancel_direct_manipulation(); }
         // Deliver independently of drawable availability, including hide/occlusion.
         self.app.window_focus(focused);
         // The key window's App takes the menu bar, so its items act in this window.
@@ -104,6 +126,8 @@ impl Host {
             if crate::platform::wayland::serial::wire::has_listeners() {
                 crate::platform::wayland::serial::wire::note_window_focus(&l.window, focused);
             }
+        } else {
+            l.native.native_views.on_host_focus_change(focused);
         }
         let rt = app.rt_mut();
         host_events::refresh_focus_preferences(rt, self.args.scroll_bars);
@@ -118,6 +142,7 @@ impl Host {
         if !focused {
             // `window_focus` wrote the composition into its field: the input method drops its copy.
             crate::platform::ime::cancel(&l.window);
+            crate::platform::ime::sync_cursor_area(&l.window, None);
             l.window.set_ime_allowed(false);
             self.ime.clear();
             // A minimized or occluded window skips redraw.
@@ -135,11 +160,31 @@ impl Host {
             l.request_redraw();
             let _ = crate::window::frame_hold::step(&mut self.frame_hold, crate::window::FrameHoldEvent::Reset);
         }
+        #[cfg(target_os = "windows")]
+        self.sync_windows_input_pane_focus();
     }
 
     pub(super) fn on_keyboard_input(&mut self, event_loop: &ActiveEventLoop, event: winit::event::KeyEvent) {
+        #[cfg(target_os = "macos")]
+        if (matches!(event.physical_key, winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape))
+            || matches!(event.logical_key, winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)))
+            && rune_transfer::drag_out::macos::consume_escape(
+                event.state == ElementState::Pressed,
+                event.repeat,
+            )
+        {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        if event.state == ElementState::Pressed {
+            self.note_windows_hardware_key();
+        }
         let Some(l) = self.win.as_mut() else { return };
         let app = &mut *self.app;
+        #[cfg(target_os = "windows")]
+        if crate::platform::ime::take_layout_changed(&l.window) && !self.ime_waits {
+            host_events::sync_ime(&l.window, app.rt_mut(), &mut self.ime, l.window.has_focus());
+        }
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         if self.wayland && crate::platform::wayland::serial::wire::has_listeners() {
             crate::platform::wayland::serial::wire::drain_window(&l.window);
@@ -152,9 +197,23 @@ impl Host {
             crate::input::time::current(),
         );
         if pressed { crate::marks::input_arrived(true); }
+        let key_commands = if pressed {
+            crate::platform::ime::take_key_commands(&l.window)
+        } else {
+            Vec::new()
+        };
         if pressed && let Some(text) = crate::platform::ime::take_direct_commit(&l.window) {
-            host_events::ime(app.rt_mut(), &l.window, &mut self.ime, winit::event::Ime::Commit(text));
-            if !self.dispatch_immediate_keyboard(event_loop) {
+            let has_on_ime = app.has_on_ime();
+            let mut redraw = host_events::ime(app.rt_mut(), has_on_ime, &l.window, &mut self.ime, winit::event::Ime::Commit(text)).redraw;
+            // Multi-action `DefaultKeyBinding.dict` macros (such as `("insertText:", "()", "moveBackward:")`)
+            // emit both a direct insert and follow-up selectors in one `keyDown:`; queue any
+            // recognized commands behind `Ime::Commit` so they run in FIFO order.
+            let follow_up = crate::edit::KeyCommands::from_macos_selectors(&key_commands);
+            if !follow_up.cmds.is_empty() {
+                app.rt_mut().queue_edit_commands(follow_up);
+                redraw = true;
+            }
+            if redraw && !self.dispatch_immediate_keyboard(event_loop) {
                 self.reset_frame_hold();
                 if let Some(l) = &self.win { l.request_redraw(); }
             }
@@ -163,6 +222,11 @@ impl Host {
         // A menu item handing Rune its key: it acts after, if no handler takes it. So do
         // Windows' Alt+F4 close shortcut and the window menu's Alt+Space.
         let suppress = self.ime.step_dead_key(&event);
+        let commands = if pressed && !suppress {
+            crate::edit::KeyCommands::from_macos_selectors(&key_commands)
+        } else {
+            crate::edit::KeyCommands::default()
+        };
         let logical = (pressed && !suppress).then(|| map_key_event(&event, self.mods)).flatten();
         #[cfg(target_os = "windows")]
         let win_menu_accel = if pressed && !suppress && !event.repeat {
@@ -183,22 +247,48 @@ impl Host {
         };
         #[cfg(not(target_os = "windows"))]
         let win_menu_accel: Option<crate::runtime::Unhandled> = None;
+        #[cfg(target_os = "macos")]
+        let macos_lookup = (pressed
+            && !suppress
+            && !event.repeat
+            && logical.as_ref().is_some_and(crate::platform::macos::lookup::is_lookup_chord))
+            .then(|| {
+                let id = l.window.id();
+                crate::runtime::Unhandled::Menu(std::sync::Arc::new(move || {
+                    crate::platform::macos::lookup::request_keyboard_lookup(id);
+                }))
+            });
+        #[cfg(not(target_os = "macos"))]
+        let macos_lookup: Option<crate::runtime::Unhandled> = None;
         let unhandled = win_menu_accel
             .or_else(|| crate::native_menu::take_unhandled(logical.as_ref()))
-            .or_else(|| window_key_fallback(logical.as_ref(), &l.window));
-        if app.keyboard(&event, self.mods, unhandled, suppress)
+            .or_else(|| window_key_fallback(logical.as_ref(), &l.window))
+            .or(macos_lookup);
+        if app.keyboard_with_commands(&event, self.mods, unhandled, suppress, commands)
             && !self.dispatch_immediate_keyboard(event_loop)
         {
             self.reset_frame_hold();
             if let Some(l) = &self.win { l.request_redraw(); }
         }
+        #[cfg(target_os = "macos")]
+        self.drain_macos_keyboard_lookup();
     }
 
     pub(super) fn on_ime(&mut self, event_loop: &ActiveEventLoop, ime: winit::event::Ime) {
         let Some(l) = self.win.as_mut() else { return };
         let app = &mut *self.app;
         let is_commit = matches!(ime, winit::event::Ime::Commit(_));
-        host_events::ime(app.rt_mut(), &l.window, &mut self.ime, ime);
+        let has_on_ime = app.has_on_ime();
+        let outcome = host_events::ime(app.rt_mut(), has_on_ime, &l.window, &mut self.ime, ime);
+        if !note_ime_pacing(&mut l.timer_frame, &mut l.loop_frame, outcome) {
+            if outcome.sync_area && !self.ime_waits && l.window.has_focus() {
+                host_events::sync_ime(&l.window, app.rt_mut(), &mut self.ime, true);
+            }
+            return;
+        }
+        if crate::input::time::current().is_some() {
+            self.note_input_now();
+        }
         if !(is_commit && self.dispatch_immediate_keyboard(event_loop)) {
             self.reset_frame_hold();
             if let Some(l) = &self.win { l.request_redraw(); }

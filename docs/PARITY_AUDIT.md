@@ -18,14 +18,14 @@ matches this audit.
 
 ## Totals
 
-**342 rows:** 280 done, 44 substitute, 0 partial, 0 missing, 18 n/a.
+**342 rows:** 282 done, 42 substitute, 0 partial, 0 missing, 18 n/a.
 
 | Area | Rows | Done | Substitute | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|---:|
 | Reading and viewer | 30 | 27 | 3 | 0 | 0 | 0 |
-| Tabs and windows | 35 | 30 | 5 | 0 | 0 | 0 |
+| Tabs and windows | 35 | 31 | 4 | 0 | 0 | 0 |
 | Editor | 40 | 37 | 2 | 0 | 0 | 1 |
-| Markdown rendering | 34 | 32 | 2 | 0 | 0 | 0 |
+| Markdown rendering | 34 | 33 | 1 | 0 | 0 | 0 |
 | Full-window preview | 18 | 18 | 0 | 0 | 0 | 0 |
 | Share, print and export | 16 | 14 | 2 | 0 | 0 | 0 |
 | File browser and folder search | 22 | 20 | 2 | 0 | 0 | 0 |
@@ -39,7 +39,7 @@ matches this audit.
 | Accessibility | 15 | 14 | 1 | 0 | 0 | 0 |
 | Internationalization | 11 | 8 | 2 | 0 | 0 | 1 |
 | Persistence | 20 | 1 | 16 | 0 | 0 | 3 |
-| **All** | **342** | **280** | **44** | **0** | **0** | **18** |
+| **All** | **342** | **282** | **42** | **0** | **0** | **18** |
 
 ## P0 gaps (0)
 

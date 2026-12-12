@@ -34,13 +34,13 @@ fn find_elem<S: 'static>(rt: &Runtime<S>, key: &str) -> Option<ElementInfo> {
 fn caret_target_key_and_byte<S: 'static>(rt: &Runtime<S>) -> Option<(String, usize)> {
     let core = rt.core();
     let (fi, byte, _) = core.caret_browse_focus_in(&core.tree.nodes)?;
-    let key = core.tree.nodes[fi].key.clone().unwrap_or_else(|| core.tree.nodes[fi].path.clone());
+    let key = core.tree.nodes[fi].key.as_deref().unwrap_or(core.tree.nodes[fi].path.as_str()).to_owned();
     Some((key, byte))
 }
 
 fn vrange<S: 'static>(rt: &Runtime<S>, list_key: &str) -> std::ops::Range<usize> {
     let path = rt.core().tree.nodes.iter().find(|n| n.key.as_deref() == Some(list_key)).unwrap().path.clone();
-    rt.core().commit.virtuals[&path].range.clone()
+    rt.core().commit.virtuals[path.as_str()].range.clone()
 }
 
 fn button_el(label: &str, key: &str) -> El {
@@ -181,7 +181,7 @@ fn build_transcript(s: &Transcript, _: &mut Cx<Transcript>) -> El {
 
 #[test]
 fn sizes_and_false_does_not_allocate_focus_spec() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
     let bare = col().caret_row_stops(false);
     assert!(bare.cold.focus.is_empty(), "caret_row_stops(false) on fresh El must not allocate FocusSpec");

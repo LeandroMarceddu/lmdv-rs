@@ -29,12 +29,19 @@ const SOFTWARE_ADAPTER_TOKENS: &[&str] = &[
 /// `CpuCanvas`.
 ///
 /// Mirrors native `CpuFirst::Auto` on Windows and Linux: full-window `CpuFirst::Auto` pages
-/// already render live on `CpuCanvas`, so upgrading onto SwiftShader / `llvmpipe` is slower and
-/// uses more memory. `CpuFirst::Off`, `GpuLossPolicy::Terminal`, `App::web_document`, and inline
+/// (`WebStart::CpuFirst`) already render live on `CpuCanvas`, so upgrading onto SwiftShader /
+/// `llvmpipe` is slower and uses more memory. Full-window `CpuFirst::Gpu` pages
+/// (`WebStart::CpuFirstGpu`) explicitly want GPU handover even on software/fallback adapters,
+/// while `CpuFirst::Off`, `GpuLossPolicy::Terminal`, `App::web_document`, and inline
 /// `App::canvas_id` pages (`WebStart::GpuFirst`) have no CPU canvas and keep accepting software
 /// adapters so headless/VM hosts still render.
 pub(crate) const fn reject_software_adapters(start: WebStart) -> bool {
     matches!(start, WebStart::CpuFirst)
+}
+
+fn contains_ignore_ascii_case(haystack: &str, needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// Returns `true` if `text` names a known software rasterizer (case-insensitive).
@@ -42,8 +49,9 @@ pub(crate) fn is_software_adapter_name(text: &str) -> bool {
     if text.is_empty() {
         return false;
     }
-    let lower = text.to_ascii_lowercase();
-    SOFTWARE_ADAPTER_TOKENS.iter().any(|token| lower.contains(token))
+    SOFTWARE_ADAPTER_TOKENS
+        .iter()
+        .any(|token| contains_ignore_ascii_case(text, token.as_bytes()))
 }
 
 /// Returns `true` if `info` describes a software/fallback adapter (`DeviceType::Cpu`, which wgpu

@@ -73,10 +73,10 @@ impl FocusOrder {
     /// Moves `slot` to the front of the z-order stack (index `0`), deduplicating any prior entry.
     pub(in crate::window) fn promote(&mut self, slot: usize) {
         if let Some(pos) = self.slots.iter().position(|&s| s == slot) {
-            if pos == 0 {
-                return;
+            if pos > 0 {
+                self.slots[..=pos].rotate_right(1);
             }
-            self.slots.remove(pos);
+            return;
         }
         self.slots.insert(0, slot);
     }
@@ -150,7 +150,7 @@ fn pick_by_focus_order(
         }
     }
     // Safety net for any live window not yet recorded in `focus_order`: prefer later-created slots.
-    candidates.iter().rev().find(matches).map(|c| c.slot)
+    candidates.iter().rfind(matches).map(|c| c.slot)
 }
 
 /// Drag event kind routed by [`route_cross_window_app_drag`].
@@ -220,6 +220,7 @@ pub(in crate::window) fn route_cross_window_app_drag(
                 .and_then(Option::as_mut)
                 .is_some_and(|h| h.deliver_cross_window_app_drag(sx, sy, false));
             if let Some(Some(source)) = hosts.get_mut(source_slot) {
+                source.note_app_drag_in_app();
                 source.track_covered_app_drag_move(pos);
             }
             DragRouteOutcome { skip_source_event: true, wake_pending: delivered }
@@ -234,11 +235,21 @@ pub(in crate::window) fn route_cross_window_app_drag(
             }
             DragRouteOutcome { skip_source_event: true, wake_pending: true }
         }
-        (DragTarget::OwnWindowChrome | DragTarget::Outside, DragRouteEvent::Move(pos)) => {
+        (DragTarget::OwnWindowChrome, DragRouteEvent::Move(pos)) => {
             if let Some(Some(source)) = hosts.get_mut(source_slot) {
                 source.track_covered_app_drag_move(pos);
             }
             DragRouteOutcome { skip_source_event: true, wake_pending: false }
+        }
+        (DragTarget::Outside, DragRouteEvent::Move(pos)) => {
+            let handed_off = hosts
+                .get_mut(source_slot)
+                .and_then(Option::as_mut)
+                .is_some_and(|s| s.handoff_app_drag_to_os(pos));
+            if !handed_off && let Some(Some(source)) = hosts.get_mut(source_slot) {
+                source.track_covered_app_drag_move(pos);
+            }
+            DragRouteOutcome { skip_source_event: true, wake_pending: handed_off }
         }
         (DragTarget::OwnWindowChrome, DragRouteEvent::Release) => {
             let finished = hosts

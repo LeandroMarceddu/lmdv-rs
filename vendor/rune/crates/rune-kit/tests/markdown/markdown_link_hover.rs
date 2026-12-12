@@ -25,12 +25,7 @@ fn markdown_on_link_hover_works_without_on_link_across_blocks_and_wrapped_links(
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
         if let Some((url, rect)) = &s.hovered {
-            layer.push(
-                el().key("hover-anchor")
-                    .absolute(rect[0], rect[1])
-                    .size(rect[2], rect[3])
-                    .a11y_hidden(),
-            );
+            layer.push(el().key("hover-anchor").absolute(rect[0], rect[1]).size(rect[2], rect[3]).a11y_hidden());
             let card = popover::raised(
                 &k,
                 col().w(200.0).padding(8.0).child(text(url.clone()).key("hover-card-url")),
@@ -70,11 +65,8 @@ fn markdown_on_link_hover_works_without_on_link_across_blocks_and_wrapped_links(
     for axis in 0..4 {
         assert!((rect[axis] - alpha.rect[axis]).abs() < 0.5, "alpha axis {axis}: {rect:?} vs {:?}", alpha.rect);
     }
-    let card = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("hover-card"))
-        .expect("hover preview card mounted");
+    let card =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("hover-card")).expect("hover preview card mounted");
     assert!((card.rect[1] - (rect[1] + rect[3] + 6.0)).abs() < 1.5);
 
     // 2. Moving directly from paragraph 1's link to paragraph 2's link leaves p1 before entering p2
@@ -91,23 +83,14 @@ fn markdown_on_link_hover_works_without_on_link_across_blocks_and_wrapped_links(
     assert_eq!(rt.state.events.len(), 2, "cross-paragraph switch fires leave then enter");
     assert_eq!(rt.state.events[0], (None, None));
     assert_eq!(rt.state.events[1].0.as_deref(), Some("https://example.com/beta"));
-    assert_eq!(
-        rt.state.hovered.as_ref().map(|(u, _)| u.as_str()),
-        Some("https://example.com/beta")
-    );
+    assert_eq!(rt.state.hovered.as_ref().map(|(u, _)| u.as_str()), Some("https://example.com/beta"));
 
     // 3. Code links also report hover.
-    let code_link = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("file://src/lib.rs"))
-        .expect("code_link element");
+    let code_link =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("file://src/lib.rs")).expect("code_link element");
     rt.pointer_move(code_link.rect[0] + code_link.rect[2] * 0.5, code_link.rect[1] + code_link.rect[3] * 0.5);
     settle(&mut rt);
-    assert_eq!(
-        rt.state.hovered.as_ref().map(|(u, _)| u.as_str()),
-        Some("file://src/lib.rs")
-    );
+    assert_eq!(rt.state.hovered.as_ref().map(|(u, _)| u.as_str()), Some("file://src/lib.rs"));
 
     // 4. Wrapped link in Markdown reports a single line box (height < union height).
     let wrapped = rt
@@ -120,7 +103,11 @@ fn markdown_on_link_hover_works_without_on_link_across_blocks_and_wrapped_links(
     settle(&mut rt);
     let (wurl, wrect) = rt.state.hovered.as_ref().expect("hovered wrapped");
     assert_eq!(wurl, "https://example.com/wrapped");
-    assert!(wrect[3] < wrapped.rect[3] * 0.7, "wrapped hover rect must be single hit line box: {wrect:?} vs union {:?}", wrapped.rect);
+    assert!(
+        wrect[3] < wrapped.rect[3] * 0.7,
+        "wrapped hover rect must be single hit line box: {wrect:?} vs union {:?}",
+        wrapped.rect
+    );
 
     // 5. Pointer leave clears hovered state and unmounts card.
     rt.pointer_leave();

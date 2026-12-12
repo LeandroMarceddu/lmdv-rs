@@ -197,8 +197,9 @@ The vendor patch proof tests are separate and build `vendor/rune/target`. Run th
 # full gate — orchestrator only
 scripts/run-gates.sh
 
-# vendor patch proof — after a vendor bump or patch edit
-scripts/test-rune-patches.sh
+# vendor patch proof — after a vendor bump or patch edit: no separate script.
+# `scripts/apply-rune-patches.sh --check` plus targeted rune-kit-core tests.
+# The old script built a second 18 GB vendor target and was removed after OOM.
 
 # visual / structural
 cargo run -p lmdv -- --snap /tmp/opencode/snap.png --scene viewer-dark --size 1280x900 --scale 2

@@ -48,10 +48,10 @@ fn has_stationary_clip_ancestor(nodes: &[Node], mut cur: Option<usize>) -> bool 
         if pn.looping.is_some() {
             return false;
         }
-        if pn.vis.clip.is_some() {
+        if pn.vis.clip.is_some() && pn.vis.clip_axes.x() {
             return true;
         }
-        cur = pn.parent;
+        cur = pn.parent();
     }
     false
 }
@@ -71,7 +71,7 @@ fn has_anchored_overlay_targeting(
             if matches!(scene.phase(nodes[c].id), Some(rune_motion::Phase::Exiting { .. })) {
                 return true;
             }
-            cur = nodes[c].parent;
+            cur = nodes[c].parent();
         }
         false
     };
@@ -155,6 +155,78 @@ pub(super) fn pose(
     Ok(target_snap)
 }
 
+pub(super) struct MarqueeDrawn<'a> {
+    pub(super) drawn: &'a mut [[f32; 4]],
+    pub(super) inh_scratch: &'a [Inh],
+    pub(super) seen: &'a paint_state::BitVec,
+}
+
+/// Applies a validated marquee pose in place into `instances`, invalidates `PaintKeep` recs on
+/// shift, and keeps `drawn` synchronized for `Rewind` and inspection tools.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply(
+    nodes_range: std::ops::Range<usize>,
+    inst_range: std::ops::Range<usize>,
+    s: f32,
+    (target_snap, ow_x, scene_offset_current): (f32, f32, bool),
+    applied_snap: &mut f32,
+    scene_x: &mut f32,
+    nodes: &[Node],
+    scene: &Scene,
+    instances: &mut [Instance],
+    recs: &mut [PaintRec],
+    drawn_ctx: Option<MarqueeDrawn<'_>>,
+    patched: &mut Vec<u32>,
+) {
+    if scene_offset_current {
+        *scene_x = ow_x;
+    }
+    let step_dx = target_snap - *applied_snap;
+    if step_dx != 0.0 {
+        for at in inst_range {
+            instances[at].translate_geometry(step_dx, 0.0);
+            patched.push(at as u32);
+        }
+        *applied_snap = target_snap;
+        // Prevent the next ordinary frame's `PaintKeep` from copying instances that `loop_step`
+        // shifted in place if the marquee wraps back to the painted pose.
+        if let Some(recs) = recs.get_mut(nodes_range.clone()) {
+            for rec in recs {
+                rec.keep = false;
+            }
+        }
+    }
+    if let Some(MarqueeDrawn { drawn, inh_scratch, seen }) = drawn_ctx {
+        for j in nodes_range {
+            if nodes[j].hidden() || !seen.get(j).copied().unwrap_or(false) {
+                continue;
+            }
+            let (Some(ex_x64), Some(ex)) =
+                (scene.exact_x_f64(nodes[j].id), scene.exact_rect(nodes[j].id))
+            else {
+                continue;
+            };
+            let base_x64 = ex_x64 - f64::from(*scene_x);
+            let parent_dx = nodes[j].parent().map_or(0.0, |p| inh_scratch[p].dx);
+            let [dx0, dw] = slide_drawn_x(
+                base_x64,
+                ex.w,
+                ow_x,
+                parent_dx,
+                1.0,
+                0.0,
+                0.0,
+                true,
+                false,
+                nodes[j].local.w,
+                s,
+            );
+            drawn[j][0] = dx0;
+            drawn[j][2] = dw;
+        }
+    }
+}
+
 /// Verifies once per paint that every emitted instance of marquee `sl` shares the stationary
 /// viewport clip/fade, has a translatable non-layer kind, contains no outline glyphs
 /// (`radii[3] > 0.0`), stays within `MAX_MARQUEE_PX`, and matches the recorded drawn glyph count.
@@ -187,15 +259,15 @@ impl paint_state::PaintState {
         reduced_motion: bool,
         i: usize,
     ) -> bool {
-        if cfg!(target_arch = "wasm32") || reduced_motion { return false; }
+        if cfg!(target_arch = "wasm32") { return false; }
         let n = &nodes[i];
-        if !sideways(n.looping.as_deref()) || !motion.has_loop(n.id) { return false; }
+        if !sideways(n.looping.as_deref()) || !motion.has_loop(n.id) || motion.loop_held(n.id, reduced_motion) { return false; }
         if Self::slide_pair(nodes, motion, i)
-            || n.parent.is_some_and(|p| p + 1 == i && Self::slide_pair(nodes, motion, p))
+            || n.parent().is_some_and(|p| p + 1 == i && Self::slide_pair(nodes, motion, p))
         {
             return false;
         }
-        has_stationary_clip_ancestor(nodes, n.parent)
+        has_stationary_clip_ancestor(nodes, n.parent())
     }
 
     /// Opens a translating marquee record right before node `i` paints its own primitives so
@@ -234,6 +306,7 @@ impl paint_state::PaintState {
         let vp = [0.0, 0.0, viewport.0 * s, viewport.1 * s];
         let fade_exact = crate::render::pack_fade(fade, fade_origin, clip);
         let fade_text = crate::render::pack_fade(fade, clip, clip);
+        let has_rewind_target = nodes[i..end].iter().any(|m| m.key.is_some() || m.trace_name.is_some());
         let c = &mut self.keep.cycles;
         let glyph_start = c.slide_glyphs.len();
         let shown_start = c.slide_shown.len();
@@ -249,7 +322,8 @@ impl paint_state::PaintState {
             shown: shown_start..shown_start,
             glyphs: glyph_start..glyph_start,
             checked: None,
-            kind: SlideKind::Marquee { painted_snap, applied_snap: painted_snap, fade_exact, fade_text },
+            has_rewind_target,
+            kind: SlideKind::Marquee { painted_snap, applied_snap: painted_snap, scene_x: ow.x, fade_exact, fade_text },
         });
     }
 
@@ -288,43 +362,44 @@ impl paint_state::PaintState {
         }
         for (j, m) in nodes.iter().enumerate().take(end).skip(i) {
             if m.handlers.get().is_some() || m.focus.get().is_some() || m.vis_flags.hit()
-                || m.vis_flags.hover_group() || m.vis.tracks_hover_paint() || m.vis.tracks_press()
+                || m.vis_flags.hover_group() || m.vis.tracks_hover_paint() || m.vis.tracks_hover_scale() || m.vis.tracks_press()
                 || m.input.is_some() || m.sticky.is_some() || m.help.is_some()
                 || m.ime_cursor() || m.window_drag() != crate::el::WindowDrag::None
             {
                 return Err("a marquee over input");
             }
             if m.vis_flags.cache() || m.vis_flags.no_pixel_snap() || m.vis.effect.is_some()
-                || m.vis.backdrop_blur > 0.0 || m.material.is_some() || m.vis.surface.is_some()
+                || m.vis.backdrop_blur > 0.0 || m.material.is_some() || m.native_view.is_some() || m.vis.has_surface()
                 || m.vis.web_image.is_some() || m.vis.pixels.is_some() || m.vis.pixels_wrap.is_some()
-                || m.vis.icon.is_some() || !m.vis.shadows.is_empty()
+                || m.vis.icon.is_some() || !m.vis.shadows.is_empty() || motion.has_retreating_shadows(m.id)
                 || m.vis.outline.is_some() || m.vis.has_shape() || m.vis.grid.is_some()
                 || !m.vis.cutouts.is_empty() || m.vis.clip_radius.is_some() || m.vis.clip_corners.is_some()
                 || m.vis.layer_opacity != 1.0 || m.vis.group_opacity.is_some() || m.group_fade() || m.collapsing()
                 || m.vis.cold.get().is_some_and(|vc| {
-                    vc.shader.is_some() || vc.hairline || vc.paint_contain.is_some()
-                        || vc.motion_snaps || vc.clip_in_scroll || vc.slant != 0.0
+                    vc.shader.is_some() || vc.mask.is_some() || vc.motion_blur.is_some() || vc.hairline || vc.paint_contain.is_some()
+                        || vc.motion_snaps || vc.clip_in_scroll || vc.clip_fade_while_moving || vc.slant != 0.0 || vc.affine.is_some() || vc.rotate_y != 0.0 || vc.rotate_x != 0.0 || vc.transform_3d.is_some()
                 })
             {
                 return Err("a marquee over unsupported layer or surface");
             }
             if m.above.is_some() || m.matched.is_some() || m.vis_flags.raise() || self.is_lifted_anchor(j)
-                || m.vis.clip.is_some() || m.scroll.is_some() || self.row_h[j] >= 0.0 || self.row_mask[j] >= 0.0
+                || m.vis.clip.is_some() || m.scroll.is_some() || self.row_h_at(j) >= 0.0 || self.row_mask_at(j) >= 0.0
                 || (j != i && (m.looping.is_some() || motion.has_loop(m.id)))
                 || m.cold.get().is_some_and(|nc| !nc.live.is_empty() || nc.help_open)
                 || m.elided.is_some() || motion.reveal_fading(m.id)
             {
                 return Err("a marquee over clips or nested motion");
             }
-            if let Some(t) = m.text.as_deref()
+            if let Some(t) = m.text_spec()
                 && (t.selectable || t.truncate || t.truncate_fade || t.has_text_gradient() || t.has_glyph_effects()
                     || t.spans.iter().any(|sp| sp.bg.is_some() || sp.underline.is_some())
                     || t.cold.get().is_some_and(|tc| {
                         !tc.helps.is_empty() || !tc.links.is_empty() || !tc.line_layouts.is_empty()
                             || tc.live.is_some() || tc.advance_in.is_some() || !tc.highlights.is_empty()
-                            || !tc.pills.is_empty() || !tc.inline_boxes.is_empty() || tc.text_gradient.is_some()
+                            || !tc.pills.is_empty() || !tc.inline_boxes.is_empty() || tc.text_gradient.is_some() || tc.text_path.is_some()
                             || !tc.strikes.is_empty() || !tc.double_strikes.is_empty()
                             || !tc.double_underlines.is_empty() || !tc.overlines.is_empty()
+                            || !tc.text_decorations.is_empty()
                             || !tc.span_boxes.is_empty() || !tc.rings.is_empty() || !tc.line_fills.is_empty()
                             || tc.blocks.iter().any(|&b| b != crate::edit::Block::Paragraph)
                     }))
@@ -332,8 +407,12 @@ impl paint_state::PaintState {
                 return Err("a marquee over dynamic or clipped text");
             }
             let Some(p) = scene.presented(m.id) else { return Err("a marquee missing presented state") };
-            if p.blur != 0.0 || !p.mask.is_none() || p.transform.rotate != 0.0
+            if p.blur != 0.0 || !p.mask.is_none() || p.transform.rotate != 0.0 || has_presented_3d(scene, m)
                 || m.static_scale != 1.0 || m.scale_track()
+                || crate::runtime::paint::build::pose::size_frac(scene, m)[0].is_some()
+                || m.vis.resolve_screen_units(pcold.screen_units).screen_text
+                || m.vis.screen_box()
+                || (!m.hidden() && scene.exact_x_f64(m.id).is_none())
                 || (p.transform.scale.x - 1.0).abs() > 1e-5 || (p.transform.scale.y - 1.0).abs() > 1e-5
                 || (j == i && p.opacity != 1.0)
                 || (j != i && scene.get(m.id, prop::OFFSET).is_some_and(|o| o != rune_motion::Vec2::ZERO))

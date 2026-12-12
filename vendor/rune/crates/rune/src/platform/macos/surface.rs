@@ -15,12 +15,16 @@ pub(crate) fn present_with_transaction(surface: &wgpu::Surface, on: bool) {
     crate::gpu::with_layer(surface, |layer| unsafe { let _: () = msg_send![layer, setPresentsWithTransaction: Bool::new(on)]; });
 }
 
-/// A first frame drawn before AppKit has finished launching (the first window is made in
-/// `applicationWillFinishLaunching:`): Core Animation's transaction, which holds the window's
-/// layers and the drawable presented in it, goes to the window server now. The run loop turn
-/// that would commit it comes only after AppKit's own launch work.
-pub(crate) fn flush_while_launching() {
-    if !launching() { return; }
+/// Flushes the current Core Animation transaction immediately after a window's first frame
+/// presents inside the launch transaction (`presentsWithTransaction = YES`), committing the
+/// window's order-in and first Metal drawable to WindowServer before deferred startup work
+/// (`sync_ime`, menu bar setup, `DisplayLink`, `a11y_adapter`, `drop::install`, and
+/// `App::on_ready`).
+///
+/// Runs unconditionally (including under `applicationDidFinishLaunching:`, where
+/// `NSRunningApplication.isFinishedLaunching` is already `true` and gating on `launching()`
+/// previously skipped the flush).
+pub(crate) fn flush_launch_transaction() {
     // SAFETY: a class method on the main thread.
     unsafe {
         if let Some(transaction) = objc2::runtime::AnyClass::get(c"CATransaction") {
@@ -145,9 +149,53 @@ pub(crate) fn apply_window_color_space(
 pub(crate) fn pin_contents_top_left(
     surface: &wgpu::Surface,
     color_space: crate::MacColorSpace,
-    wide_color: bool,
+    wide_color_space: Option<wgpu::SurfaceColorSpace>,
 ) {
-    pin_contents(surface, color_space, wide_color, crate::ResizeAnchor::TopLeft);
+    pin_contents(surface, color_space, wide_color_space, crate::ResizeAnchor::TopLeft);
+}
+
+/// Tags `CAMetalLayer` with the wide-color CoreGraphics color space matching `color_space`
+/// (`kCGColorSpaceExtendedSRGB` for `ExtendedSrgb`, `kCGColorSpaceExtendedLinearSRGB` otherwise)
+/// and enables `wantsExtendedDynamicRangeContent`.
+pub(crate) fn apply_wide_color_layer(
+    surface: &wgpu::Surface,
+    color_space: wgpu::SurfaceColorSpace,
+) {
+    // SAFETY: `layer` is a live `CAMetalLayer` on the main thread under wgpu's lock.
+    crate::gpu::with_layer(surface, |layer| unsafe {
+        set_wide_color_layer(layer, color_space);
+    });
+}
+
+/// # Safety
+/// `layer` must be a live `CAMetalLayer` accessed on the AppKit main thread.
+unsafe fn set_wide_color_layer(
+    layer: &objc2::runtime::AnyObject,
+    color_space: wgpu::SurfaceColorSpace,
+) {
+    use objc2::runtime::Bool;
+    use objc2_core_graphics::{
+        CGColorSpace, kCGColorSpaceExtendedLinearSRGB, kCGColorSpaceExtendedSRGB,
+    };
+    // SAFETY: caller guarantees `layer` is a live `CAMetalLayer` on the main thread, and the
+    // CoreGraphics color-space symbols are immutable static constants.
+    unsafe {
+        // Compact 10-bit extended-range formats (`MTLPixelFormatBGR10_XR` = 554 and
+        // `MTLPixelFormatBGR10_XR_sRGB` = 555) always store extended-sRGB gamma-encoded pixels.
+        const MTL_PIXEL_FORMAT_BGR10_XR: usize = 554;
+        const MTL_PIXEL_FORMAT_BGR10_XR_SRGB: usize = 555;
+        let pixel_format: usize = msg_send![layer, pixelFormat];
+        let is_xr = matches!(pixel_format, MTL_PIXEL_FORMAT_BGR10_XR | MTL_PIXEL_FORMAT_BGR10_XR_SRGB);
+        let name = if is_xr || color_space == wgpu::SurfaceColorSpace::ExtendedSrgb {
+            kCGColorSpaceExtendedSRGB
+        } else {
+            kCGColorSpaceExtendedLinearSRGB
+        };
+        let _: () = msg_send![layer, setWantsExtendedDynamicRangeContent: Bool::new(true)];
+        if let Some(ext) = CGColorSpace::with_name(Some(name)) {
+            let _: () = msg_send![layer, setColorspace: &*ext];
+        }
+    }
 }
 
 /// Whether this Mac exposes at least one Metal device.
@@ -218,20 +266,16 @@ pub(crate) fn set_contents_gravity(surface: &wgpu::Surface, anchor: crate::Resiz
 pub(crate) fn pin_contents(
     surface: &wgpu::Surface,
     color_space: crate::MacColorSpace,
-    wide_color: bool,
+    wide_color_space: Option<wgpu::SurfaceColorSpace>,
     anchor: crate::ResizeAnchor,
 ) {
-    use objc2::runtime::Bool;
-    use objc2_core_graphics::{CGColorSpace, kCGColorSpaceExtendedLinearSRGB, kCGColorSpaceSRGB};
+    use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
     // SAFETY: `layer` is a live `CAMetalLayer` on the main thread under wgpu's lock.
     crate::gpu::with_layer(surface, |layer| unsafe {
         set_layer_contents_gravity(layer, anchor);
         disable_layer_actions(layer);
-        if wide_color {
-            let _: () = msg_send![layer, setWantsExtendedDynamicRangeContent: Bool::new(true)];
-            if let Some(ext) = CGColorSpace::with_name(Some(kCGColorSpaceExtendedLinearSRGB)) {
-                let _: () = msg_send![layer, setColorspace: &*ext];
-            }
+        if let Some(space) = wide_color_space {
+            set_wide_color_layer(layer, space);
             return;
         }
         match color_space {

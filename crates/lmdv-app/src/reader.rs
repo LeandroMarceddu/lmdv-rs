@@ -22,7 +22,8 @@ use std::rc::Rc;
 
 use lmdv_md::{Block, HtmlChild, HtmlNode, HtmlTag, Inline, InlineObjectKind, MdDoc};
 use lmdv_render::{
-    DocTheme, Highlight, ImageResolver, MathResolver, RenderOptions, RenderWires, TableRef, heading_key, render,
+    DocTheme, Highlight, ImageResolver, MathResolver, MediaResolver, RenderOptions, RenderWires, TableRef, heading_key,
+    render,
 };
 use rune::{Color, Cursor, Cx, Drag, El, KeyEvent, Live, Phase, PointerButton, ScrollPos, ScrollSpec, Tx, col, el};
 use rune_kit::markdown::MarkdownStyle;
@@ -852,6 +853,7 @@ pub struct ReaderView<'a> {
     style: &'a MarkdownStyle,
     math: &'a dyn MathResolver,
     images: &'a dyn ImageResolver,
+    media: &'a dyn MediaResolver,
     wires: RenderWires,
     details: Option<&'a dyn lmdv_render::DetailsState>,
     /// E-06: the app's rendered-diagram cache, when the preview should reuse
@@ -873,6 +875,9 @@ pub struct ReaderView<'a> {
     /// The app state the article's handlers capture, when it may be reused
     /// ([`ReaderView::memo`]).
     memo: Option<u64>,
+    /// OI-215: the focus-mode dim bands, in viewport points. Empty leaves the
+    /// article untouched.
+    focus_regions: Vec<crate::focus_mode::FocusRegion>,
 }
 
 impl<'a> ReaderView<'a> {
@@ -889,6 +894,7 @@ impl<'a> ReaderView<'a> {
             style,
             math: &lmdv_render::NoMath,
             images: &lmdv_render::NoImages,
+            media: &lmdv_render::NoMedia,
             wires: RenderWires::default(),
             details: None,
             mermaid: None,
@@ -902,6 +908,7 @@ impl<'a> ReaderView<'a> {
             scroll_margin: 0.0,
             cursor: Cursor::Default,
             memo: None,
+            focus_regions: Vec::new(),
         }
     }
 
@@ -936,6 +943,12 @@ impl<'a> ReaderView<'a> {
     /// The image resolver (`rune::ImageCache` through the window cache).
     pub fn images(mut self, images: &'a dyn ImageResolver) -> Self {
         self.images = images;
+        self
+    }
+
+    /// The local media resolver (L-MEDIA); [`lmdv_render::NoMedia`] keeps the placeholder.
+    pub fn media(mut self, media: &'a dyn MediaResolver) -> Self {
+        self.media = media;
         self
     }
 
@@ -1015,6 +1028,13 @@ impl<'a> ReaderView<'a> {
         self
     }
 
+    /// OI-215: dim everything outside these viewport bands. The overlay is
+    /// decorative and passes hover/link hit testing through to the article.
+    pub fn focus_regions(mut self, regions: Vec<crate::focus_mode::FocusRegion>) -> Self {
+        self.focus_regions = regions;
+        self
+    }
+
     /// The device scale, for `srcset` and fixed-size pictures (M-26).
     pub fn scale(mut self, scale: f32) -> Self {
         if scale.is_finite() {
@@ -1080,6 +1100,7 @@ impl<'a> ReaderView<'a> {
             style: self.style,
             math: self.math,
             images: self.images,
+            media: self.media,
             wires,
             mermaid: self.mermaid,
             details: self.details,
@@ -1173,6 +1194,23 @@ impl<'a> ReaderView<'a> {
         // reading position when the table enters and leaves the screen.
         if viewer && proxy.active.get().is_some() {
             scroll = scroll.child(table_proxy_bar(&proxy, self.theme));
+        }
+        // OI-215: pinned inside the viewport, like the proxy bar, so the dim
+        // bands stay put while the article scrolls under them. No handlers and
+        // `hover_passes_below` leave links and selection underneath clickable.
+        if !self.focus_regions.is_empty() {
+            let dim = Color { r: 0.0, g: 0.0, b: 0.0, a: 0.42 };
+            for (index, region) in self.focus_regions.iter().enumerate() {
+                scroll = scroll.child(
+                    el().key(format!("focus-dim-{index}"))
+                        .pin(None, Some(region.top), None, None)
+                        .w_full()
+                        .h((region.bottom - region.top).max(0.0))
+                        .fill(dim)
+                        .hover_passes_below()
+                        .a11y_hidden(),
+                );
+            }
         }
         scroll
     }

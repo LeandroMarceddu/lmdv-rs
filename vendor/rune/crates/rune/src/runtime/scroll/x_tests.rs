@@ -223,8 +223,8 @@ fn the_phase_carries_when_the_gesture_last_moved_and_when_it_ended() {
     assert_ne!(lock.gesture, gesture, "a longer pause starts another");
     assert_eq!(lock.phase, WheelPhase::Unphased { at: Some(1.05 + WHEEL_IDLE + 0.01) }, "timed from the new delta");
     lock.set_owner(lock.gesture, WheelOwner::Vertical);
-    lock.ended_at(2.0);
-    assert_eq!(lock.phase, WheelPhase::Ended { at: 2.0, from: GestureKind::Unphased }, "an unphased end keeps its phase");
+    lock.ended_at(2.0, false);
+    assert_eq!(lock.phase, WheelPhase::Ended { at: 2.0, from: GestureKind::Unphased, cancelled: false }, "an unphased end keeps its phase");
     let ended = lock.gesture;
     lock.delta(2.001, 0.0, -10.0, plain, None);
     assert_ne!(lock.gesture, ended, "a delta after the end starts another gesture at once");
@@ -238,15 +238,15 @@ fn an_ended_gestures_momentum_has_the_gap_its_end_time_measures() {
     let mut lock = WheelLock::default();
     lock.delta(0.0, 0.0, -10.0, plain, None);
     lock.set_owner(lock.gesture, WheelOwner::Vertical);
-    lock.ended_at(1.0);
+    lock.ended_at(1.0, false);
     let gesture = lock.gesture;
     let soon = 1.0 + MOMENTUM_GAP * 0.5;
     lock.began(soon, true, false, None, true);
     assert_eq!(lock.phase, WheelPhase::Momentum { at: soon }, "within the gap: its momentum");
     assert_eq!(lock.gesture, gesture, "keeping the gesture");
     assert!(lock.momentum());
-    lock.ended_at(2.0);
-    assert_eq!(lock.phase, WheelPhase::Ended { at: 2.0, from: GestureKind::Momentum });
+    lock.ended_at(2.0, false);
+    assert_eq!(lock.phase, WheelPhase::Ended { at: 2.0, from: GestureKind::Momentum, cancelled: false });
     lock.began(2.0 + MOMENTUM_GAP * 0.5, true, false, None, true);
     assert!(matches!(lock.phase, WheelPhase::Phased { .. }), "one that ended as momentum is a new touch");
     assert!(!lock.momentum());
@@ -254,7 +254,7 @@ fn an_ended_gestures_momentum_has_the_gap_its_end_time_measures() {
     let mut lock = WheelLock::default();
     lock.delta(0.0, 0.0, -10.0, plain, None);
     lock.set_owner(lock.gesture, WheelOwner::Vertical);
-    lock.ended_at(1.0);
+    lock.ended_at(1.0, false);
     let gesture = lock.gesture;
     lock.began(1.0 + MOMENTUM_GAP + 0.01, true, false, None, true);
     assert_ne!(lock.gesture, gesture, "after the gap it is its own gesture");
@@ -445,7 +445,7 @@ fn wheel_walk(acts: &[WAct]) {
             }
             WAct::Ended { gap } => {
                 now += gap;
-                lock.ended_at(now);
+                lock.ended_at(now, false);
                 dev.ended = Some(now);
             }
             WAct::Lost { queued } => {
@@ -742,4 +742,61 @@ fn scroll_x_wheel_ignores_precise_ctrl_two_axis_and_consumed_on_wheel() {
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.seen, [(0.0, -50.0), (0.0, -50.0)]);
     assert!((rt.scroll.scrolls[&strip].x.offset - 50.0).abs() < 0.1);
+}
+
+#[test]
+fn phased_hover_hold_slack_releases_within_one_microsecond_of_due() {
+    let vid = NodeId(7);
+    let hid = NodeId(11);
+    let plain = crate::Mods::default();
+
+    // 1. Vertical phased trackpad gesture + finger-lift MOMENTUM_GAP bridge.
+    let mut vlock = WheelLock::default();
+    vlock.began(1.0, false, false, None, true);
+    vlock.delta(1.0, 0.0, -12.0, plain, None);
+    vlock.set_owner(vlock.gesture, WheelOwner::Vertical);
+    vlock.ran_vertical(vid, 1.0, 50.0, 50.0, -12.0, plain, true, true, false);
+    let active_due = vlock
+        .phased_hover_hold_due(1.0)
+        .expect("active phased vertical scroll arms hold deadline");
+    assert_eq!(
+        vlock.phased_hover_hold_due(active_due - 2e-6),
+        Some(active_due),
+        "2 us before due stays outside 1e-6 slack"
+    );
+    assert!(vlock.phased_carrying(active_due - 2e-6));
+    assert!(vlock.phased_carries_viewport(vid, active_due - 2e-6));
+    assert_eq!(
+        vlock.phased_hover_hold_due(active_due - 1e-9),
+        None,
+        "1 ns before due (within 1e-6 slack) must release cleanly"
+    );
+    assert!(!vlock.phased_carrying(active_due - 1e-9));
+    assert!(!vlock.phased_carries_viewport(vid, active_due - 1e-9));
+
+    // Normal finger lift arms MOMENTUM_GAP bridge with the same 1e-6 slack.
+    vlock.ended_at(1.05, false);
+    let gap_due = vlock
+        .phased_hover_hold_due(1.05)
+        .expect("finger lift arms MOMENTUM_GAP bridge");
+    assert_eq!(vlock.phased_hover_hold_due(gap_due - 2e-6), Some(gap_due));
+    assert!(vlock.phased_carrying(gap_due - 2e-6));
+    assert_eq!(vlock.phased_hover_hold_due(gap_due - 1e-9), None);
+    assert!(!vlock.phased_carrying(gap_due - 1e-9));
+    assert!(!vlock.phased_carries_viewport(vid, gap_due - 1e-9));
+
+    // 2. Horizontal phased trackpad gesture.
+    let mut hlock = WheelLock::default();
+    hlock.began(3.3, false, false, None, true);
+    hlock.delta(3.3, -16.0, 0.0, plain, None);
+    hlock.set_owner(hlock.gesture, WheelOwner::Horizontal(hid));
+    let h_due = hlock
+        .phased_hover_hold_due(3.3)
+        .expect("active phased horizontal scroll arms hold deadline");
+    assert_eq!(hlock.phased_hover_hold_due(h_due - 2e-6), Some(h_due));
+    assert!(hlock.phased_carrying(h_due - 2e-6));
+    assert!(hlock.phased_carries_viewport(hid, h_due - 2e-6));
+    assert_eq!(hlock.phased_hover_hold_due(h_due - 1e-9), None);
+    assert!(!hlock.phased_carrying(h_due - 1e-9));
+    assert!(!hlock.phased_carries_viewport(hid, h_due - 1e-9));
 }

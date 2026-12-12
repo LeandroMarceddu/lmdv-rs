@@ -17,9 +17,6 @@ fail() { echo "FAIL: $*" >&2; rc=1; }
 [ -f "$DEST/vendor/winit/Cargo.toml" ] || fail "vendor/rune/vendor/winit is missing"
 [ -f "$DEST/vendor/sctk-adwaita/Cargo.toml" ] || fail "vendor/rune/vendor/sctk-adwaita is missing"
 [ -f "$DEST/vendor/parley_engine/Cargo.toml" ] || fail "vendor/rune/vendor/parley_engine is missing"
-[ -f "$DEST/vendor/accesskit_windows/Cargo.toml" ] || fail "vendor/rune/vendor/accesskit_windows is missing"
-[ -f "$DEST/vendor/accesskit_atspi_common/Cargo.toml" ] || fail "vendor/rune/vendor/accesskit_atspi_common is missing"
-[ -f "$DEST/vendor/accesskit_macos/Cargo.toml" ] || fail "vendor/rune/vendor/accesskit_macos is missing"
 [ -f "$DEST/vendor/tiny-skia-path/Cargo.toml" ] || fail "vendor/rune/vendor/tiny-skia-path is missing"
 
 want="$(sed -n 's/^- Snapshot commit: `\([0-9a-f]*\)`.*/\1/p' "$REF" | head -1)"
@@ -28,7 +25,7 @@ if [ -n "$want" ] && [ "$have" != "$want" ]; then
     fail "vendored rev '$have' != reference rev '$want'"
 fi
 
-for crate in wgpu-hal naga winit sctk-adwaita parley_engine accesskit_windows accesskit_atspi_common accesskit_macos; do
+for crate in wgpu-hal naga winit sctk-adwaita parley_engine; do
     grep -q "path = \"vendor/rune/vendor/$crate\"" "$ROOT/Cargo.toml" \
         || fail "root Cargo.toml does not patch $crate to vendor/rune/vendor/$crate"
 done

@@ -17,6 +17,7 @@ mod sync;
 mod text;
 mod tree;
 
+pub(crate) use sync::CopyRevision;
 pub(crate) use text::clean_slice;
 
 /// Per-frame scroll/commit snapshot used to detect whether scroll or virtual-window movement
@@ -33,10 +34,20 @@ pub(crate) struct A11yMirror {
     commits: u64,
     non_virtual_commits: u64,
     live_text_gen: u64,
+    live_layout_gen: u64,
     viewport: (u32, u32),
     zoom: u32,
     scroll_digest: u64,
     positioned_digest: u64,
+    /// Commit/tree stamp for `positioned_nodes` and `loop_nodes` so per-rAF checks stay O(1) when empty.
+    positioned_nodes_stamp: Option<(u64, u64, usize)>,
+    positioned_nodes: Vec<usize>,
+    loop_nodes: Vec<usize>,
+    /// Last observed `Scene::mutation_gen()` and monotonic counter bumped when a direct spatial
+    /// scene property (e.g. zero-spring `live_offset`, `live_rect`, `live_scale`) is touched.
+    scene_mutation_gen: u64,
+    spatial_rev: u64,
+    built_spatial_rev: u64,
     /// Scroll/commit stamp observed on the previous frame (`web_a11y_frame_event`).
     last_frame: Option<FrameStamp>,
     /// Whether motion ran at the last build, and when (clock seconds) it was.
@@ -105,7 +116,8 @@ pub(crate) struct A11yItem {
     /// App-mode scroll viewport offset `[tx, ty]` in CSS pixels (`translate3d(-tx, -ty, 0)`).
     pub scroll: Option<[f32; 2]>,
     /// Extra WAI-ARIA states and relations (`aria-haspopup`, `aria-orientation`,
-    /// `aria-autocomplete`, `aria-multiselectable`, `aria-required`, `aria-controls`, `aria-owns`).
+    /// `aria-autocomplete`, `aria-multiselectable`, `aria-required`, `aria-controls`, `aria-owns`,
+    /// `aria-sort`, `aria-keyshortcuts`, `aria-rowspan`, `aria-colspan`).
     pub aria: MirrorAria,
     /// Explicit HTML `dir` (`"rtl"` or `"ltr"`) when this item's resolved `Flow` flips from its
     /// mirror parent's; `None` when inherited.
@@ -118,29 +130,119 @@ pub(crate) struct A11yItem {
     pub secure: bool,
 }
 
+/// Bit-packed WAI-ARIA boolean flags stored on [`MirrorAria`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MirrorAriaFlags(u8);
+
+impl MirrorAriaFlags {
+    pub(crate) const MULTISELECTABLE: u8 = 1 << 0;
+    pub(crate) const REQUIRED: u8 = 1 << 1;
+    pub(crate) const MULTILINE: u8 = 1 << 2;
+    pub(crate) const READ_ONLY: u8 = 1 << 3;
+    pub(crate) const INVALID: u8 = 1 << 4;
+
+    #[inline]
+    pub(crate) const fn has(self, bit: u8) -> bool {
+        (self.0 & bit) != 0
+    }
+
+    #[inline]
+    pub(crate) fn set(&mut self, bit: u8, on: bool) {
+        if on {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+}
+
 /// Extra WAI-ARIA states and relations mirrored onto a web DOM item.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MirrorAria {
-    pub multiselectable: bool,
-    pub required: bool,
-    pub multiline: bool,
-    pub read_only: bool,
-    pub invalid: bool,
+    pub flags: MirrorAriaFlags,
+    pub sorted: Option<bool>,
+    pub has_popup: Option<crate::HasPopup>,
+    pub orientation: Option<crate::Orientation>,
+    pub auto_complete: Option<crate::AutoComplete>,
+    pub current: Option<crate::Current>,
     pub role_description: Option<String>,
     pub placeholder: Option<String>,
-    pub has_popup: Option<&'static str>,
-    pub orientation: Option<&'static str>,
-    pub auto_complete: Option<&'static str>,
-    pub current: Option<&'static str>,
+    pub shortcut: Option<String>,
     pub controls: Option<String>,
     pub owns: Option<String>,
-    pub row_count: Option<usize>,
-    pub column_count: Option<usize>,
-    pub row_index: Option<usize>,
-    pub column_index: Option<usize>,
+    pub row_count: Option<u32>,
+    pub column_count: Option<u32>,
+    pub row_index: Option<u32>,
+    pub column_index: Option<u32>,
+    pub row_span: Option<std::num::NonZeroU32>,
+    pub column_span: Option<std::num::NonZeroU32>,
     /// Starting ordinal for an ordered `<ol>` when `start != 1` (HTML `start` attribute).
     pub list_start: Option<u64>,
 }
+
+impl MirrorAria {
+    #[inline]
+    pub(crate) const fn multiselectable(&self) -> bool {
+        self.flags.has(MirrorAriaFlags::MULTISELECTABLE)
+    }
+
+    #[inline]
+    pub(crate) fn set_multiselectable(&mut self, on: bool) {
+        self.flags.set(MirrorAriaFlags::MULTISELECTABLE, on);
+    }
+
+    #[inline]
+    pub(crate) const fn required(&self) -> bool {
+        self.flags.has(MirrorAriaFlags::REQUIRED)
+    }
+
+    #[inline]
+    pub(crate) fn set_required(&mut self, on: bool) {
+        self.flags.set(MirrorAriaFlags::REQUIRED, on);
+    }
+
+    #[inline]
+    pub(crate) const fn multiline(&self) -> bool {
+        self.flags.has(MirrorAriaFlags::MULTILINE)
+    }
+
+    #[inline]
+    pub(crate) fn set_multiline(&mut self, on: bool) {
+        self.flags.set(MirrorAriaFlags::MULTILINE, on);
+    }
+
+    #[inline]
+    pub(crate) const fn read_only(&self) -> bool {
+        self.flags.has(MirrorAriaFlags::READ_ONLY)
+    }
+
+    #[inline]
+    pub(crate) fn set_read_only(&mut self, on: bool) {
+        self.flags.set(MirrorAriaFlags::READ_ONLY, on);
+    }
+
+    #[inline]
+    pub(crate) const fn invalid(&self) -> bool {
+        self.flags.has(MirrorAriaFlags::INVALID)
+    }
+
+    #[inline]
+    pub(crate) fn set_invalid(&mut self, on: bool) {
+        self.flags.set(MirrorAriaFlags::INVALID, on);
+    }
+
+    #[inline]
+    pub(crate) const fn sorted_aria(&self) -> Option<&'static str> {
+        match self.sorted {
+            Some(true) => Some("ascending"),
+            Some(false) => Some("descending"),
+            None => None,
+        }
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<MirrorAria>() <= 216);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct A11yFont {
@@ -197,23 +299,61 @@ impl A11yItem {
     }
 }
 
+const ANCHOR_ID_BYTE_LUT: [bool; 256] = {
+    let mut lut = [false; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let b = i as u8;
+        lut[i] = b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+        i += 1;
+    }
+    lut
+};
+
+/// ASCII bytes permitted in a sanitized CSS font family name (non-ASCII bytes `>= 0x80` are
+/// `false` so the fast byte loop falls through to Unicode `char::is_control` handling).
+const FONT_FAMILY_SAFE_ASCII: [bool; 256] = {
+    let mut lut = [false; 256];
+    let mut i = 0x20usize;
+    while i < 0x7f {
+        let b = i as u8;
+        lut[i] = !matches!(b, b'"' | b'\'' | b'\\' | b';' | b'{' | b'}' | b'<' | b'>');
+        i += 1;
+    }
+    lut
+};
+
 /// An element id from a key, for anchors: non-empty ASCII letters, digits, `-` and `_`.
 /// Leading digits are valid HTML5 ids (fragment links match verbatim; CSS selectors escape them).
 pub(crate) fn anchor_id(key: Option<&str>) -> Option<String> {
     let key = key?;
-    let ok = !key.is_empty()
-        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let ok = !key.is_empty() && key.bytes().all(|b| ANCHOR_ID_BYTE_LUT[b as usize]);
     ok.then(|| key.to_owned())
 }
 
 /// Strips control characters and CSS/HTML syntax characters from a font family name so it
 /// stays inside a CSS double-quoted string and cannot break out of `<style>` or `cssText`.
 pub(crate) fn sanitize_font_family(name: &str) -> String {
-    name.chars()
-        .filter(|&c| !c.is_control() && !matches!(c, '"' | '\'' | '\\' | ';' | '{' | '}' | '<' | '>'))
-        .collect::<String>()
-        .trim()
-        .to_owned()
+    if name.bytes().all(|b| FONT_FAMILY_SAFE_ASCII[b as usize]) {
+        return name.trim().to_owned();
+    }
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars() {
+        let ok = if c.is_ascii() {
+            FONT_FAMILY_SAFE_ASCII[c as usize]
+        } else {
+            !c.is_control()
+        };
+        if ok {
+            out.push(c);
+        }
+    }
+    let trimmed = out.trim();
+    if trimmed.len() == out.len() {
+        out
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 pub(crate) fn family_name(family: crate::tok::Family) -> String {
@@ -251,7 +391,7 @@ pub(crate) fn takes_pointer(n: &Node) -> bool {
         || h.gestures.as_ref().is_some_and(|g| g.takes_pointer_gestures())
         || n.input.is_some() || matches!(n.window_drag(), crate::el::WindowDrag::Drag | crate::el::WindowDrag::Resize(_))
         || n.a11y.more.as_ref().is_some_and(|m| m.href.is_some())
-        || roles::takes_pointer(n.role)
+        || roles::takes_pointer(n.role())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -280,7 +420,7 @@ fn live_str(live: crate::LiveRegion) -> &'static str {
 }
 
 fn effective_live(n: &Node) -> Option<&'static str> {
-    n.a11y.live.or_else(|| roles::default_live(n.role)).map(live_str)
+    n.a11y.live.or_else(|| roles::default_live(n.role())).map(live_str)
 }
 
 fn finite_range(n: &Node) -> Option<[f64; 3]> {
@@ -322,3 +462,6 @@ mod automation_tests;
 #[cfg(test)]
 #[path = "a11y/positioned_tests.rs"]
 mod positioned_tests;
+#[cfg(test)]
+#[path = "a11y/focus_tests.rs"]
+mod focus_tests;

@@ -5,7 +5,9 @@ impl AnimationStore {
     /// Sets a value immediately: direct manipulation, no animation, cancels anything running.
     /// The first `set` or `animate` of a property creates its track.
     pub fn set<T: Animatable>(&mut self, node: NodeId, prop: Prop<T>, value: T) -> TrackId {
-        self.set_changed(node, prop, value).0
+        let id = self.set_changed(node, prop, value).0;
+        self.set_scene_owned(id, false);
+        id
     }
 
     /// [`set`](Self::set), and whether it changed anything: setting a track already at rest on
@@ -19,7 +21,7 @@ impl AnimationStore {
                 return (self.id_of(t as usize), false);
             }
         }
-        let t = self.ensure(node, prop.id, prop.class, v);
+        let (t, _) = self.ensure(node, prop.id, prop.class, v);
         self.set_raw(t, v);
         (self.id_of(t as usize), true)
     }
@@ -34,6 +36,39 @@ impl AnimationStore {
         })
     }
 
+    /// True when `id` is live, dormant, holds no completion token, and every lane's target and
+    /// presented value match `base` bit-for-bit with zero velocity and no extra/pending layers.
+    pub(crate) fn is_track_at_rest_on_bits(&self, id: TrackId, base: &[f32]) -> bool {
+        if !self.contains(id) {
+            return false;
+        }
+        let t = id.index as usize;
+        if self.t_slot[t] != NONE || self.t_meta[t].token != 0 || self.t_n[t] as usize != base.len() {
+            return false;
+        }
+        let l0 = self.t_lane0[t] as usize;
+        base.iter().enumerate().all(|(i, &x)| {
+            let l = l0 + i;
+            self.l_target[l].to_bits() == x.to_bits()
+                && self.l_value[l].to_bits() == x.to_bits()
+                && self.l_vel[l] == 0.0
+                && self.l_pending[l] == NONE
+                && self.l_more[l] == NONE
+                && self.l_layer[l].kind == Kind::Rest
+        })
+    }
+
+    /// Removes a live track directly by its generational [`TrackId`].
+    pub(crate) fn remove_track_id(&mut self, id: TrackId) {
+        if !self.contains(id) {
+            return;
+        }
+        let t = id.index;
+        let node = self.t_meta[t as usize].node;
+        self.unlink_node(node, t);
+        self.free_track(t as usize);
+    }
+
     /// Animates a property to `target`. Retargets from the exact current position and velocity.
     /// The first time a property is seen it is *set* instead: nothing animates on first mount.
     /// An unchanged target is a no-op (the running trajectory is kept).
@@ -44,7 +79,9 @@ impl AnimationStore {
         target: T,
         anim: impl Into<Anim>,
     ) -> TrackId {
-        self.animate_changed(node, prop, target, anim.into()).0
+        let id = self.animate_changed(node, prop, target, anim.into()).0;
+        self.set_scene_owned(id, false);
+        id
     }
 
     /// [`animate`](Self::animate), and whether it changed anything (an unchanged target doesn't).
@@ -71,9 +108,15 @@ impl AnimationStore {
     ) -> TrackId {
         let v = lanes(&target);
         let vel = lanes(&velocity);
-        let t = self.ensure(node, prop.id, prop.class, &v[..T::LANES]) as usize;
-        self.animate_raw(t, &v[..T::LANES], anim.into(), Some(&vel[..T::LANES]));
-        self.id_of(t)
+        let (t, created) = self.ensure(node, prop.id, prop.class, &v[..T::LANES]);
+        let t = t as usize;
+        let changed = self.animate_raw(t, &v[..T::LANES], anim.into(), Some(&vel[..T::LANES]));
+        if created && !changed {
+            self.mark_set_touched(t);
+        }
+        let id = self.id_of(t);
+        self.set_scene_owned(id, false);
+        id
     }
 
     /// Hands a released gesture to physics, from its current value and the given velocity.
@@ -119,6 +162,7 @@ impl AnimationStore {
                             velocity: f32::NAN,
                             curve: Curve::Spring(spring),
                             blend: Blend::Merge,
+                            rest_within: None,
                             next: NONE,
                         });
                     }
@@ -179,6 +223,20 @@ impl AnimationStore {
     #[inline]
     pub fn has_pending_sets(&self) -> bool { !self.set_touched.is_empty() }
 
+    /// True when `set_touched` still holds at least one live track (ignoring tracks of nodes that
+    /// were unmounted before the next `tick`).
+    #[inline]
+    pub(crate) fn has_live_pending_sets(&self) -> bool {
+        self.set_touched.iter().any(|&id| self.contains(id))
+    }
+
+    /// Emits an immediate `MotionEvent::Completed { finished: true }` for a no-op animation that
+    /// already rests at its target without allocating a track.
+    #[inline]
+    pub(crate) fn push_completed(&mut self, node: NodeId, prop: PropId, token: u64) {
+        self.events.push(MotionEvent::Completed { token, node, prop, finished: true });
+    }
+
     /// The exact value at the current `now()` (may be between ticks).
     pub fn sample<T: Animatable>(&self, node: NodeId, prop: Prop<T>) -> Option<T> {
         let t = *self.index.get(&(node.0, prop.id.0))? as usize;
@@ -201,6 +259,13 @@ impl AnimationStore {
             *slot = self.sample_lane(l0 + i, now).1;
         }
         Some(T::read_lanes(&out[..T::LANES]))
+    }
+
+    /// Where the property's current segment started (`l_origin`).
+    pub fn origin<T: Animatable>(&self, node: NodeId, prop: Prop<T>) -> Option<T> {
+        let t = *self.index.get(&(node.0, prop.id.0))? as usize;
+        let l0 = self.t_lane0[t] as usize;
+        Some(T::read_lanes(&self.l_origin[l0..l0 + T::LANES]))
     }
 
     /// Where the property is going (the latest target, including delayed ones).
@@ -275,7 +340,7 @@ impl AnimationStore {
 
     /// Is this exact track (not a reused slot) alive?
     pub fn contains(&self, id: TrackId) -> bool {
-        self.t_meta.get(id.index as usize).is_some_and(|m| m.alive && m.generation == id.generation)
+        self.t_meta.get(id.index as usize).is_some_and(|m| m.is_alive() && m.generation == id.generation)
     }
 
     /// True once the track is at rest (or gone).

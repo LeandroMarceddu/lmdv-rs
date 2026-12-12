@@ -31,7 +31,7 @@ pub(in crate::overlay) fn to_view(point: Option<(f32, f32)>, zoom: f32) -> Optio
 }
 
 /// Maps a macOS overlay panel window point into logical view points, respecting any opt-in
-/// [`ConfiguredOverlay::map_pointer`](crate::ConfiguredOverlay::map_pointer) callback and
+/// [`OverlaySpec::map_pointer`](crate::OverlaySpec::map_pointer) callback and
 /// otherwise dividing by `rt.zoom()` via [`to_view`].
 #[cfg(any(target_os = "macos", test))]
 fn panel_point_to_view(app: &mut dyn OverlayApp, point: Option<(f32, f32)>) -> Option<(f32, f32)> {
@@ -79,6 +79,9 @@ impl OverlayCore {
 
     #[cfg_attr(any(target_os = "ios", target_os = "android", wayland_only), allow(dead_code))]
     pub(in crate::overlay) fn observe_pointer(&mut self, app: &mut dyn OverlayApp, x: f32, y: f32) {
+        if self.options.input.resolved(self.interactive) == OverlayInput::None {
+            return;
+        }
         if self.pointer_owner.step(pointer_inject::OwnershipEvent::Move(pointer_inject::InputSource::Native)).is_empty() {
             return;
         }
@@ -109,7 +112,10 @@ impl OverlayCore {
         let wake = crate::sync::lock_unpoisoned(&self.shared.wake).clone();
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         if matches!(self.surface.live().map(|l| &l.backing), Some(Backing::Layer(_))) {
-            let image = crate::drag_out::capture_and_notify(&start.item, rt.clear_color(), start.rect, source);
+            let mut image = crate::drag_out::capture_and_notify(&start.item, rt.clear_color(), start.rect, source);
+            if let Some(img) = image.as_mut() {
+                img.align_snapshot_to_bounds(start.rect, start.bounds, start.press);
+            }
             let (sink, path) = (rt.drag_end_sink(), start.path.clone());
             let done: Box<dyn FnOnce(crate::DragOutcome)> = Box::new(move |outcome| {
                 sink.borrow_mut().push((path, outcome));
@@ -232,7 +238,7 @@ impl OverlayCore {
         #[cfg(target_os = "macos")]
         if let Some(panel) = &self.panel {
             if panel.drag_window() {
-                self.position_owner.step(PositionEvent::DragMoved);
+                self.step_position_owner(PositionEvent::DragMoved);
                 self.sync_live_origin(app.rt_mut());
                 let scale = crate::window::backing_scale(window);
                 if let Some(live) = self.surface.live()
@@ -247,7 +253,7 @@ impl OverlayCore {
         #[cfg(not(target_os = "macos"))]
         let _ = app;
         if window.drag_window().is_ok() {
-            self.position_owner.step(PositionEvent::DragStarted);
+            self.step_position_owner(PositionEvent::DragStarted);
         }
     }
 
@@ -332,7 +338,7 @@ impl OverlayCore {
                     if app.release_off_plane(crate::PointerButton::Primary) {
                         self.dirty = true;
                     }
-                    self.position_owner.step(PositionEvent::LeftReleased);
+                    self.step_position_owner(PositionEvent::LeftReleased);
                 }
             }
             return;

@@ -12,7 +12,11 @@ struct App {
 fn view(s: &App, _: &mut Cx<App>) -> El {
     s.builds.set(s.builds.get() + 1);
     let content = el().key("content").fill(rune::Color::WHITE);
-    el().w_full().h_full().child(Canvas::new(|s: &mut App| &mut s.zoom, [800.0, 600.0], content).min_scale(s.min_scale).build(&s.zoom, [400.0, 300.0]))
+    el().w_full().h_full().child(
+        Canvas::new(|s: &mut App| &mut s.zoom, [800.0, 600.0], content)
+            .min_scale(s.min_scale)
+            .build(&s.zoom, [400.0, 300.0]),
+    )
 }
 
 /// An 800 × 600 content at its own size in a 400 × 300 pane: it pans 200 points each way across
@@ -27,7 +31,12 @@ fn held() -> Runtime<App> {
 }
 
 fn runtime(min_scale: f32) -> Runtime<App> {
-    let mut rt = Runtime::new(App { zoom: ZoomPan::new(), min_scale, builds: Cell::new(0) }, view, (400.0, 300.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        App { zoom: ZoomPan::new(), min_scale, builds: Cell::new(0) },
+        view,
+        (400.0, 300.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt
 }
@@ -114,7 +123,11 @@ fn canvas_accepts_phased_pinch_magnify_on_every_platform() {
     rt.magnify_event(MagnifyEvent::new(0.5).at(200.0, 150.0).phase(GesturePhase::Moved));
     rt.magnify_event(MagnifyEvent::new(0.0).at(200.0, 150.0).phase(GesturePhase::Ended));
     rt.frame(0.2);
-    assert!((rt.state.zoom.scale() - 1.5).abs() < 1e-4, "Canvas must zoom on phased MagnifyEvent: {}", rt.state.zoom.scale());
+    assert!(
+        (rt.state.zoom.scale() - 1.5).abs() < 1e-4,
+        "Canvas must zoom on phased MagnifyEvent: {}",
+        rt.state.zoom.scale()
+    );
 }
 
 #[test]
@@ -197,21 +210,20 @@ fn canvas_touch_pan_survives_zero_delta_began_pinch_and_clamped_edges() {
 
 #[test]
 fn mouse_wheel_on_fitted_canvas_still_scrolls_outer_scroll_view() {
-    struct ScrollApp { zoom: ZoomPan }
+    struct ScrollApp {
+        zoom: ZoomPan,
+    }
     fn scroll_view(s: &ScrollApp, _: &mut Cx<ScrollApp>) -> El {
-        let canvas = Canvas::new(|s: &mut ScrollApp| &mut s.zoom, [800.0, 600.0], el().key("content").fill(rune::Color::WHITE))
-            .build(&s.zoom, [400.0, 300.0]);
-        col()
-            .key("scroller")
-            .size(400.0, 300.0)
-            .scroll(ScrollSpec::default())
-            .child(
-                col()
-                    .key("tall")
-                    .size(400.0, 900.0)
-                    .child(col().size(400.0, 300.0).child(canvas))
-                    .child(el().size(400.0, 600.0)),
-            )
+        let canvas =
+            Canvas::new(|s: &mut ScrollApp| &mut s.zoom, [800.0, 600.0], el().key("content").fill(rune::Color::WHITE))
+                .build(&s.zoom, [400.0, 300.0]);
+        col().key("scroller").size(400.0, 300.0).scroll(ScrollSpec::default()).child(
+            col()
+                .key("tall")
+                .size(400.0, 900.0)
+                .child(col().size(400.0, 300.0).child(canvas))
+                .child(el().size(400.0, 600.0)),
+        )
     }
     let scroll_y = |rt: &Runtime<ScrollApp>| {
         rt.elements().into_iter().find(|e| e.key.as_deref() == Some("tall")).map_or(-1.0, |e| e.scrolled[1])
@@ -222,10 +234,18 @@ fn mouse_wheel_on_fitted_canvas_still_scrolls_outer_scroll_view() {
     rt.wheel_event(WheelEvent::new(0.0, 0.0).at(200.0, 150.0).phase(GesturePhase::Began).touch(true));
     rt.wheel_event(WheelEvent::new(0.0, -60.0).at(200.0, 150.0).phase(GesturePhase::Moved).touch(true));
     rt.wheel_event(WheelEvent::new(0.0, 0.0).at(200.0, 150.0).phase(GesturePhase::Ended).touch(true));
-    for _ in 0..5 { rt.frame(1.0 / 60.0); }
+    for _ in 0..5 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(scroll_y(&rt), 0.0, "touch wheel must not scroll outer scroll view");
 
     rt.wheel_event(WheelEvent::new(0.0, -60.0).at(200.0, 150.0).precise(true));
-    for _ in 0..30 { rt.frame(1.0 / 60.0); }
-    assert!((scroll_y(&rt) - 60.0).abs() < 0.5, "mouse wheel on fitted Canvas must scroll outer view: {}", scroll_y(&rt));
+    for _ in 0..30 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(
+        (scroll_y(&rt) - 60.0).abs() < 0.5,
+        "mouse wheel on fitted Canvas must scroll outer view: {}",
+        scroll_y(&rt)
+    );
 }

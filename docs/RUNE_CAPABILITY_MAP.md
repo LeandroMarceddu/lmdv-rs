@@ -645,10 +645,10 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
   `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
   `crates/rune-kit/Cargo.toml:16`).
 - Patching Rune itself: the four core patches are retired upstream (#2743), but
-  seven small rune-kit patches are carried locally at `f22ab04` for T-01/T-03/D-04
+  six small rune-kit patches are carried locally at `f22ab04` for T-01/T-03/D-04
   (flex toolbar centre, measured tab widths, Saved status, 5 pt slop).
-  `scripts/apply-rune-patches.sh --check` verifies them and
-  `scripts/test-rune-patches.sh` runs the upstream feature tests.
+  `scripts/apply-rune-patches.sh --check` verifies them; targeted
+  `rune-kit-core` shell tests cover the patched behavior.
 - **Do not** `[patch]` `rune` to a local copy and also consume it from crates.io; pick one source for all four
   Rune crates (git rev) and patch with path overrides in the same table.
 

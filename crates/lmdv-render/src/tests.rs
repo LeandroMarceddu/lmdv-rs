@@ -620,6 +620,103 @@ fn html_subset_renders_kbd_sup_br_and_media_placeholders() {
 }
 
 #[test]
+fn no_media_keeps_the_placeholder_card_and_external_chip() {
+    let tree = Scene::new("<div><video src=\"./clip.mp4\"></video></div>\n").render();
+    assert!(tree.has_text("video: ./clip.mp4"), "the placeholder still names the source");
+    assert!(tree.has_key("media:./clip.mp4"), "the external-open chip stays prominent");
+    assert!(!tree.has_key("media-player:./clip.mp4"), "no native player was resolved");
+    let card = tree.by_key("media").expect("the placeholder card");
+    assert_eq!(card.role, "group");
+}
+
+#[test]
+fn playback_decision_guards_failed_and_missing_and_plays_the_rest() {
+    use rune::PlayerState;
+
+    use crate::html::{PlaybackDecision, playback_decision};
+
+    // No player, and an explicit failure, both fall back to the chip.
+    assert_eq!(playback_decision(None), PlaybackDecision::Fallback);
+    assert_eq!(playback_decision(Some(PlayerState::Failed("no codec".into()))), PlaybackDecision::Fallback);
+
+    // Every other state is a healthy, drawable player — no GStreamer needed.
+    for state in [PlayerState::Loading, PlayerState::Ready, PlayerState::Playing, PlayerState::Ended] {
+        assert_eq!(playback_decision(Some(state.clone())), PlaybackDecision::Play, "{state:?}");
+    }
+}
+
+#[test]
+fn media_box_defaults_to_sixteen_by_nine_and_caps_to_the_column() {
+    use crate::html::media_box;
+
+    // Unknown size fills the column at Rune's 16:9 default.
+    let (width, height) = media_box(None, 760.0);
+    assert!((width - 760.0).abs() < 0.01 && (height - 760.0 * 9.0 / 16.0).abs() < 0.01, "{width} x {height}");
+
+    // A known size keeps its aspect ratio and is capped to the column.
+    let (width, height) = media_box(Some((1920, 1080)), 760.0);
+    assert!((width - 760.0).abs() < 0.01 && (height - 427.5).abs() < 0.01, "{width} x {height}");
+    let (width, height) = media_box(Some((320, 240)), 760.0);
+    assert!((width - 320.0).abs() < 0.01 && (height - 240.0).abs() < 0.01, "{width} x {height}");
+}
+
+#[test]
+fn a_resolved_media_card_is_keyed_from_src_and_keeps_the_open_chip() {
+    use std::cell::RefCell;
+
+    use crate::block::Renderer;
+
+    struct NativeScene {
+        doc: MdDoc,
+        theme: DocTheme,
+        style: MarkdownStyle,
+    }
+
+    let state = NativeScene {
+        doc: lmdv_md::parse("<video src=\"./clip.mp4\"></video>\n"),
+        theme: DocTheme::neutral(false),
+        style: MarkdownStyle::neutral(false),
+    };
+    let mut runtime = rune::Runtime::new(
+        state,
+        |scene: &NativeScene, _: &mut Cx<NativeScene>| {
+            let opts = RenderOptions::new(760.0, &scene.style, &NoMath, &NoImages);
+            let renderer = Renderer {
+                doc: &scene.doc,
+                theme: &scene.theme,
+                opts: &opts,
+                source_hash: 0,
+                theme_hash: 0,
+                current_block: Cell::new(0),
+                list_depth: Cell::new(0),
+                code_base: Cell::new(0),
+                preview: RefCell::new(Default::default()),
+                html_maps: RefCell::new((usize::MAX, Vec::new())),
+            };
+            // The production call site attaches the player with
+            // `.video(&player, SurfaceFit::Fit)`. This test exercises the same
+            // box/key/chip with an identity attach, so it constructs no Player
+            // and needs no GStreamer or codecs.
+            renderer.native_media_card("./clip.mp4", "video", "./clip.mp4", "", None, |frame| frame)
+        },
+        (760.0, 400.0),
+        rune::Env::new(true, 1.0),
+    );
+    runtime.frame(0.0);
+    let elements = runtime.elements();
+    let frame = elements
+        .iter()
+        .find(|element| element.key.as_deref() == Some("media-player:./clip.mp4"))
+        .expect("the video box is keyed stably from its source");
+    assert!((frame.rect[2] - 760.0).abs() < 0.6, "the default 16:9 box fills the column: {:?}", frame.rect);
+    assert!((frame.rect[3] - 760.0 * 9.0 / 16.0).abs() < 0.6, "the default 16:9 height: {:?}", frame.rect);
+    assert!(
+        elements.iter().any(|element| element.key.as_deref() == Some("media:./clip.mp4")),
+        "the external-open chip survives the success branch"
+    );
+}
+
+#[test]
 fn a_task_list_renders_checkboxes_with_item_labels() {
     let scene = Scene::new("- [x] done item\n- [ ] open item\n");
     let tree = scene.render();

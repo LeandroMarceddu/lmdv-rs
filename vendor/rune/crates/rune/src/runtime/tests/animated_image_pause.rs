@@ -49,7 +49,7 @@ fn image_quad_colors<S>(rt: &Runtime<S>) -> Vec<[u8; 4]> {
             let x = i.uv[0] as u32;
             let y = i.uv[1] as u32;
             let off = ((y * page.width + x) * 4) as usize;
-            [page.data[off], page.data[off + 1], page.data[off + 2], page.data[off + 3]]
+            [page.data()[off], page.data()[off + 1], page.data()[off + 2], page.data()[off + 3]]
         })
         .collect()
 }
@@ -328,7 +328,7 @@ fn inline_pill_and_per_image_control_independence_and_update_if_staleness() {
 
 #[test]
 fn animated_image_pause_tx_later_wins_and_sizes_preserved() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
 
     let mut a = Tx::default();

@@ -14,6 +14,7 @@ use rune_kit::shell::{SidebarPeek, SplitView, TabItem, TabItemStatus, TabOrienta
 use rune_kit::syntax::SyntaxTheme;
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, Menu, MenuItem, Placement, State,
+    popover,
 };
 
 use crate::commands::lookup_command;
@@ -21,9 +22,12 @@ use crate::edit_ui::{FindField, FormatMenu, FormatMenuRow, GotoLine, SOURCE_FIEL
 use crate::editor::{NARROW_SPLIT_WIDTH, SPLIT_DEFAULT};
 use crate::images::WindowImages;
 use crate::math::WindowMath;
+use crate::minimap::{MinimapKind, MinimapMark};
 use crate::reader_find::{READER_FIND_BAND, READER_FIND_QUERY_KEY};
 use crate::reading_meta::{TAB_META_GAP, TAB_META_TRAILING};
-use crate::window::{HelpView, Mode, Notice, NoticeKind, Tab, TabSource, WindowState, parse_tab_key, tab_key};
+use crate::window::{
+    HelpView, Mode, Notice, NoticeKind, Tab, TabSource, WindowState, WorkspaceAction, parse_tab_key, tab_key,
+};
 use crate::{icons, outline, reader};
 
 /// Source lines drawn before the preview stops. The real renderer virtualizes
@@ -46,6 +50,22 @@ pub const TOOLBAR_CORE_MIN: f32 = 640.0;
 pub const TAB_PLUS_MIN: f32 = 560.0;
 /// The window's content shell, named by each tab's `aria-controls` (A-05).
 pub const SHELL_KEY: &str = "shell";
+
+/// OI-214: the full-window slide presentation's keys, used by headless trees
+/// and by the command that focuses the modal.
+pub const PRESENTATION_KEY: &str = "presentation";
+pub const PRESENTATION_SLIDE_KEY: &str = "presentation-slide";
+pub const PRESENTATION_SOURCE_KEY: &str = "presentation-source";
+pub const PRESENTATION_CLOSE_KEY: &str = "presentation-close";
+
+/// OI-203: the structure minimap's strip, pinned over the article's own
+/// scrollbar. It lives in the empty right margin, so text selection and links
+/// keep their own clicks.
+pub const MINIMAP_KEY: &str = "article-minimap";
+pub const MINIMAP_TICK_PREFIX: &str = "article-minimap-tick-";
+const MINIMAP_WIDTH: f32 = 8.0;
+const MINIMAP_TICK_W: f32 = 6.0;
+const MINIMAP_TICK_H: f32 = 2.0;
 
 /// The editor header's line count and block count are catalog plurals.
 const EDITOR_LINES: lmdv_i18n::PluralKey = lmdv_i18n::plural_key("editor.lines");
@@ -111,7 +131,7 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
         // puts back the role a press handler would otherwise turn into
         // `button`.
         .pointer_buttons([PointerButton::Back, PointerButton::Forward])
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             // F-19: a click outside the peek closes it before it navigates.
             if state.left.is_peeking() {
                 state.left.end_peek();
@@ -126,15 +146,26 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
 
     // T-16's card floats under its tab, below every menu and dialog.
     crate::tab_card::card(state, &kit, &mut layer);
+    // OI-209: the link-hover card, over the article but under every dialog.
+    link_peek_popover(state, &kit, &mut layer);
     crate::browser::context_menu(state, &kit, &mut layer);
     crate::help::full_help_dialog(state, cx, &kit, &mut layer);
     help_dialog(state, cx, &kit, &mut layer);
+    task_inbox_dialog(state, cx, &kit, &mut layer);
+    template_picker_dialog(state, &kit, &mut layer);
+    backlinks_dialog(state, cx, &kit, &mut layer);
+    content_search_dialog(state, cx, &kit, &mut layer);
+    workspaces_dialog(state, &kit, &mut layer);
+    crate::table_ui::tools_overlay(state, &kit, &mut layer);
+    compare_dialog(state, cx, &kit, &mut layer);
+    annotation_dialog(state, &kit, &mut layer);
     editor_dialog(state, &kit, &mut layer);
     block_context_menu(state, &kit, &mut layer);
     link_context_menu(state, &kit, &mut layer);
     tab_context_menu(state, &kit, &mut layer);
     crate::table_ui::preview_overlay(state, cx, &kit, &mut layer);
     crate::lightbox::overlay(state, cx, &kit, &mut layer);
+    presentation_overlay(state, cx, &kit, &mut layer);
     crate::palette_ui::overlay(state, cx, &kit, &mut layer);
     crate::settings_ui::overlay(state, cx, &kit, &mut layer);
     drop_overlay(state, &kit, &mut layer);
@@ -156,6 +187,16 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
                 state.left.end_peek();
                 return true;
             }
+            // OI-213: annotate the block owning the reader's current text
+            // selection. The command covers the caret/block case; this chord
+            // is the selection path and never acts on an editor field.
+            if event.is_command('m')
+                && event.mods.shift
+                && !event.mods.alt
+                && state.active_tab().is_some_and(|tab| tab.view.mode == Mode::Viewer)
+            {
+                return state.annotate_selection(tx);
+            }
             if state.browser_menu().is_some() && matches!(event.key, rune::Key::Escape | rune::Key::Tab) {
                 state.close_browser_menu();
                 tx.focus(crate::browser::BROWSER_TREE_KEY, false);
@@ -175,6 +216,103 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
             }
             false
         })
+}
+
+/// OI-214: the native, full-window slide presentation.
+///
+/// The modal owns the keyboard: arrows and Page Up/Down step through the
+/// slides built by [`crate::presentation::split`], Enter opens the source at
+/// the slide's first heading, Escape closes. It draws the slide's source slice
+/// as text — there is no webview and no document mutation — and every key is
+/// trapped so the article behind it never scrolls.
+fn presentation_overlay(state: &WindowState, _cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    if !state.presentation.open {
+        return;
+    }
+    let c = &kit.c;
+    let slides = &state.presentation.slides;
+    let index = state.presentation.index.min(slides.len().saturating_sub(1));
+    let slide = slides.get(index);
+    let body = slide
+        .and_then(|slide| {
+            let model = state.active_tab().and_then(|tab| tab.view.reader.as_ref())?;
+            let mut source = model.source.get(slide.source.clone()).unwrap_or("").to_owned();
+            if source.len() > 24_000 {
+                source.truncate(24_000);
+                source.push('\n');
+            }
+            Some(source)
+        })
+        .unwrap_or_default();
+    let title = state
+        .presentation
+        .doc
+        .and_then(|id| state.tabs.iter().find(|tab| tab.document_id() == Some(id)))
+        .map(Tab::title)
+        .unwrap_or_else(|| lmdv_i18n::t!("pres.title").to_owned());
+    let counter = lmdv_i18n::format(
+        lmdv_i18n::key("pres.slide"),
+        &[("n", &(index.saturating_add(1))), ("total", &slides.len().max(1))],
+    );
+    let hint = lmdv_i18n::t!("pres.hint");
+
+    let source = Button::new(lmdv_i18n::t!("pres.source").to_owned())
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
+            state.presentation_to_source(tx);
+        })
+        .build(kit)
+        .key(PRESENTATION_SOURCE_KEY);
+    let close = Button::new(lmdv_i18n::t!("pres.close").to_owned())
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.close_presentation(tx))
+        .build(kit)
+        .key(PRESENTATION_CLOSE_KEY);
+
+    let card = col()
+        .key("presentation-card")
+        .pin(Some(48.0), Some(48.0), Some(48.0), Some(48.0))
+        .gap(12.0)
+        .fill(c.bg_base)
+        .border(1.0, c.border_base)
+        .radius(10.0)
+        .px(28.0)
+        .py(20.0)
+        .child(
+            row()
+                .key("presentation-heading")
+                .gap(12.0)
+                .items_center()
+                .child(text(title).key("presentation-title").font(kit.ty.ui_medium).color(c.text_base).grow(1.0))
+                .child(text(counter).key("presentation-counter").font(kit.ty.small).color(c.text_muted)),
+        )
+        .child(
+            col().key(PRESENTATION_SLIDE_KEY).min_h(0.0).grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
+                text(slide.map_or_else(|| lmdv_i18n::t!("pres.empty").to_owned(), |_| body))
+                    .font(TextStyle::new(21.0, 400.0))
+                    .color(c.text_base),
+            ),
+        )
+        .child(text(hint).key("presentation-hint").font(kit.ty.small).color(c.text_faint))
+        .child(row().key("presentation-actions").gap(8.0).justify_end().child(source).child(close));
+
+    let scrim = el().key("presentation-scrim").absolute(0.0, 0.0).w_full().h_full().fill(c.bg_base).a11y_hidden();
+    layer.push(
+        el().key(PRESENTATION_KEY)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .role("dialog")
+            .label(lmdv_i18n::t!("pres.title"))
+            .focusable(true)
+            .no_focus_ring()
+            .modal_tx(false, |state: &mut WindowState, tx: &mut Tx| state.close_presentation(tx))
+            .on_key(|state: &mut WindowState, event, tx| state.presentation_key(event, tx))
+            .child(scrim)
+            .child(card),
+    );
 }
 
 /// The preview block menu (E-04): “Edit from here” at the pointer, plus
@@ -198,10 +336,11 @@ fn block_context_menu(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             ));
         }
         let copy = block.clone();
+        let edit_block = block.clone();
         menu = menu.item(MenuItem::new(lmdv_i18n::t!("ctx.editHere")).on_select_tx(
             move |state: &mut WindowState, tx: &mut Tx| {
                 state.close_block_menu();
-                state.edit_from_here(&block, tx);
+                state.edit_from_here(&edit_block, tx);
             },
         ));
         // OI-096: copy the block's drawn text and its rich source range.
@@ -212,6 +351,27 @@ fn block_context_menu(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                     if let Some((plain, source)) = state.block_selection_copy(&copy) {
                         state.start_rich_selection_copy(plain, source);
                     }
+                },
+            ));
+        }
+        // OI-204: a heading offers to copy its `file.md#section` link. The
+        // block key identifies the heading in the parsed model; the pure
+        // `anchor_link` helper builds the destination.
+        let is_heading = state
+            .active_tab()
+            .filter(|tab| tab.view.mode == Mode::Viewer)
+            .and_then(|tab| tab.view.reader.as_ref())
+            .and_then(|model| {
+                let index = model.block_spans.iter().position(|span| span.key == block.key)?;
+                model.blocks.get(index).map(|entry| matches!(entry, lmdv_md::Block::Heading { .. }))
+            })
+            .unwrap_or(false);
+        if is_heading {
+            let heading_block = block.key.clone();
+            menu = menu.item(MenuItem::new(lmdv_i18n::t!("ctx.copySectionLink")).on_select_tx(
+                move |state: &mut WindowState, tx: &mut Tx| {
+                    state.close_block_menu();
+                    state.copy_block_heading_link(&heading_block, tx);
                 },
             ));
         }
@@ -458,7 +618,7 @@ fn share_menu(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) -> El {
         .label(lmdv_i18n::t!("toolbar.share"))
         .help(lmdv_i18n::t!("keys.share"))
         .shortcut("Ctrl+Shift+E")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("share.menu", tx);
         })
         .build(kit)
@@ -521,7 +681,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.open")))
         .help(lmdv_i18n::t!("toolbar.openHint"))
         .shortcut("Ctrl+O")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("file.open", tx);
         })
         .build(kit)
@@ -533,7 +693,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.tree")))
         .help(lmdv_i18n::t!("toolbar.treeHint"))
         .shortcut("Ctrl+B")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("view.toggle-browser", tx);
         })
         .build(kit)
@@ -545,7 +705,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.toc")))
         .help(lmdv_i18n::t!("toolbar.tocHint"))
         .shortcut("Ctrl+I")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("view.toggle-outline", tx);
         })
         .build(kit)
@@ -556,7 +716,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.help")))
         .help(lmdv_i18n::t!("cmd.keys"))
         .shortcut("F1")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("app.help", tx);
         })
         .build(kit)
@@ -568,7 +728,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .label(crate::commands::strip_trailing_keys(lmdv_i18n::t!("toolbar.settings")))
         .help(lmdv_i18n::t!("toolbar.settingsHint"))
         .shortcut("Ctrl+,")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("app.settings", tx);
         })
         .build(kit)
@@ -586,7 +746,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         }))
         .help(if editing { lmdv_i18n::t!("toolbar.readHint") } else { lmdv_i18n::t!("toolbar.editHint") })
         .shortcut("Ctrl+E")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("edit.toggle", tx);
         })
         .build(kit)
@@ -597,7 +757,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .expanded(state.editor.preview_visible)
         .label(lmdv_i18n::t!("toolbar.preview"))
         .help(lmdv_i18n::t!("toolbar.previewHint"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             let _ = state.run_command("view.toggle-preview", tx);
         })
         .build(kit)
@@ -612,7 +772,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .disabled(state.active_document_id().is_none())
         .help(save_label)
         .shortcut("Ctrl+S")
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("file.save", tx);
         })
         .build(kit)
@@ -626,7 +786,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .control_size(button_size)
         .label_with(|font, ink| text("Aa").font(font).color(ink))
         .help(reading)
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("app.reading-settings", tx);
         })
         .build(kit)
@@ -640,7 +800,7 @@ fn toolbar(state: &WindowState, cx: &Cx<WindowState>, share: El, kit: &Kit) -> T
         .expanded(state.pinned)
         .label(lmdv_i18n::t!("toolbar.pin"))
         .help(lmdv_i18n::t!("toolbar.pin"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("view.pin", tx);
         })
         .build(kit)
@@ -874,7 +1034,7 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             .label(lmdv_i18n::t!("tab.newTabHint"))
             .help(lmdv_i18n::t!("tab.newTab"))
             .shortcut("Ctrl+T")
-            .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+            .on_press(|state: &mut WindowState, tx: &mut Tx| {
                 state.run_command("file.new-tab", tx);
             })
             .build(kit)
@@ -1068,7 +1228,7 @@ fn start_page(state: &WindowState, kit: &Kit) -> El {
     let open = Button::new(lmdv_i18n::t!("empty.open"))
         .icon(&icons::FOLDER)
         .variant(ButtonVariant::Outline)
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.run_command("file.open", tx);
         })
         .build(kit)
@@ -1078,7 +1238,7 @@ fn start_page(state: &WindowState, kit: &Kit) -> El {
         .icon(&icons::CLIPBOARD)
         .variant(ButtonVariant::Ghost)
         .help(lmdv_i18n::t!("empty.pasteHint"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             let _ = state.run_command("file.paste", tx);
         })
         .build(kit)
@@ -1196,7 +1356,7 @@ fn recents_panel(state: &WindowState, kit: &Kit) -> El {
             .label(accessible)
             .focusable(true)
             .cursor(rune::Cursor::Pointer)
-            .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+            .on_press(move |state: &mut WindowState, tx: &mut Tx| {
                 // T-12: the same four placements as every other clickable
                 // document: plain in front, Ctrl or middle behind,
                 // Ctrl+Shift in front, Shift in a new window.
@@ -1474,14 +1634,15 @@ fn source_editor(
                     state.pick_spell_field_menu(id, ctx.hit_offset().unwrap_or(ctx.caret()), tx);
                 },
             )
-            // E-36: a picture on the clipboard saves into `assets/`; text
+            // OI-216: a picture on the clipboard is planned here, stored on a
+            // worker and inserted at the caret when the write succeeds; text
             // falls through to the field's own paste.
-            .on_input_paste(|state: &mut WindowState, content, tx| state.editor_paste_content(content, tx))
-            // E-36: an image dropped on the source copies into `assets/`. The
-            // window root keeps Markdown drops; this field only takes images.
+            .on_input_paste(|state: &mut WindowState, content, tx| state.editor_paste_asset_content(content, tx))
+            // OI-216: an image dropped on the source is copied into `assets/`
+            // on a worker. The window root keeps Markdown drops.
             .accepts_extensions(&lmdv_io::assets::IMAGE_EXTENSIONS)
             .on_drop_files(|state: &mut WindowState, files, tx| {
-                state.editor_drop_images(files, tx);
+                state.editor_drop_asset_images(files, tx);
             })
             .on_submit(|state: &mut WindowState, _| state.editor_insert_newline())
     };
@@ -1528,7 +1689,7 @@ fn source_editor(
             .label(lmdv_i18n::t!("cm.find"))
             .help(lmdv_i18n::t!("cmd.find"))
             .shortcut("Ctrl+F")
-            .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+            .on_press(|state: &mut WindowState, tx: &mut Tx| {
                 state.run_command("edit.find", tx);
             })
             .build(kit)
@@ -1551,7 +1712,7 @@ fn source_editor(
                 .control_size(ControlSize::Small)
                 .expanded(state.editor.preview_visible)
                 .label(lmdv_i18n::t!("toolbar.preview"))
-                .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+                .on_press(|state: &mut WindowState, tx: &mut Tx| {
                     let _ = state.run_command("view.toggle-preview", tx);
                 })
                 .build(kit)
@@ -1693,11 +1854,12 @@ fn block_field_row(
         .on_input_key(move |state: &mut WindowState, event, tx| {
             state.block_key(index, event, tx) || state.editor_key(event, tx)
         })
-        // E-36: the same picture paste and image drop as the single field.
-        .on_input_paste(|state: &mut WindowState, content, tx| state.editor_paste_content(content, tx))
+        // OI-216: the same worker-backed picture paste and image drop as the
+        // single field.
+        .on_input_paste(|state: &mut WindowState, content, tx| state.editor_paste_asset_content(content, tx))
         .accepts_extensions(&lmdv_io::assets::IMAGE_EXTENSIONS)
         .on_drop_files(|state: &mut WindowState, files, tx| {
-            state.editor_drop_images(files, tx);
+            state.editor_drop_asset_images(files, tx);
         })
         // A plain Return is consumed by `block_key`; this is the safety net
         // if a platform path reaches submit instead, so it never presses the
@@ -1880,7 +2042,7 @@ fn format_button(
         .expanded(active)
         .help(label)
         .label_with(move |font, ink| text(visible.clone()).font(font).color(ink))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             let _ = state.run_command(command, tx);
         });
     if !shortcut.is_empty() {
@@ -1958,7 +2120,7 @@ fn find_bar(tab: &Tab, state: &WindowState, kit: &Kit) -> El {
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
         .help(lmdv_i18n::t!("find.close"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.close_find(tx))
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.close_find(tx))
         .build(kit)
         .key("find-close");
 
@@ -1994,14 +2156,14 @@ fn find_bar(tab: &Tab, state: &WindowState, kit: &Kit) -> El {
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Small)
             .disabled(find.matches.is_empty())
-            .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.replace_current_cmd(tx))
+            .on_press(|state: &mut WindowState, tx: &mut Tx| state.replace_current_cmd(tx))
             .build(kit)
             .key("find-replace-one");
         let replace_all = rune_kit::Button::new(lmdv_i18n::t!("cm.replaceAll"))
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Small)
             .disabled(find.matches.is_empty())
-            .on_press_tx(|state: &mut WindowState, _| state.replace_all_cmd())
+            .on_press(|state: &mut WindowState, _tx: &mut Tx| state.replace_all_cmd())
             .build(kit)
             .key("find-replace-all");
         stack = stack.child(
@@ -2038,7 +2200,7 @@ fn find_toggle_button(
         .expanded(active)
         .help(label)
         .label_with(move |font, ink| text(visible.clone()).font(font).color(ink))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| action(state, tx))
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| action(state, tx))
         .build(kit)
         .key(key)
 }
@@ -2061,7 +2223,7 @@ fn find_option_button(
         .help(label)
         .shortcut(shortcut)
         .label_with(move |font, ink| text(visible.clone()).font(font).color(ink))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| action(state, tx))
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| action(state, tx))
         .build(kit)
         .key(key)
 }
@@ -2091,7 +2253,7 @@ fn goto_line_bar(goto: &GotoLine, kit: &Kit) -> El {
             rune_kit::Button::new(lmdv_i18n::t!("cm.go"))
                 .variant(ButtonVariant::Submit)
                 .control_size(ControlSize::Small)
-                .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.submit_goto_line(tx))
+                .on_press(|state: &mut WindowState, tx: &mut Tx| state.submit_goto_line(tx))
                 .build(kit)
                 .key("goto-line-go"),
         )
@@ -2136,7 +2298,7 @@ fn slash_menu_view(kit: &Kit, menu: &SlashMenu) -> El {
                 .expanded(selected)
                 .help(label)
                 .label_with(move |font, ink| text(visible.clone()).font(font).color(ink))
-                .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| state.pick_slash_item(index, tx))
+                .on_press(move |state: &mut WindowState, tx: &mut Tx| state.pick_slash_item(index, tx))
                 .build(kit)
                 .w_full()
                 .role("menuitem")
@@ -2188,7 +2350,7 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("msg.discard"))
                     .variant(ButtonVariant::Outline)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_discard_edit(tx))
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_discard_edit(tx))
                     .build(kit)
                     .key("prompt-primary"),
             );
@@ -2198,14 +2360,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.save"))
                         .variant(ButtonVariant::Contrast)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("msg.dontSave"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2215,14 +2377,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.saveAll"))
                         .variant(ButtonVariant::Contrast)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("msg.dontSave"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2232,14 +2394,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.overwrite"))
                         .variant(ButtonVariant::Danger)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("msg.keepTheirs"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2249,14 +2411,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.overwrite"))
                         .variant(ButtonVariant::Danger)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("msg.keepTheirs"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2265,7 +2427,7 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("msg.saveAgain"))
                     .variant(ButtonVariant::Contrast)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                     .build(kit)
                     .key("prompt-primary"),
             );
@@ -2275,14 +2437,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.reload"))
                         .variant(ButtonVariant::Danger)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("prompt.keepMine"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2292,14 +2454,14 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(
                     Button::new(lmdv_i18n::t!("msg.restore"))
                         .variant(ButtonVariant::Contrast)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                         .build(kit)
                         .key("prompt-primary"),
                 )
                 .child(
                     Button::new(lmdv_i18n::t!("msg.discard"))
                         .variant(ButtonVariant::Outline)
-                        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
+                        .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_secondary(tx))
                         .build(kit)
                         .key("prompt-secondary"),
                 );
@@ -2308,7 +2470,7 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("prompt.ok"))
                     .variant(ButtonVariant::Contrast)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                     .build(kit)
                     .key("prompt-primary"),
             );
@@ -2319,7 +2481,7 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("msg.openFile"))
                     .variant(ButtonVariant::Contrast)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                     .build(kit)
                     .key("prompt-primary"),
             );
@@ -2329,7 +2491,7 @@ fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             actions = actions.child(
                 Button::new(lmdv_i18n::t!("prompt.updateOpen"))
                     .variant(ButtonVariant::Contrast)
-                    .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
+                    .on_press(|state: &mut WindowState, tx: &mut Tx| state.prompt_primary(tx))
                     .build(kit)
                     .key("prompt-primary"),
             );
@@ -2377,6 +2539,7 @@ fn reader_pane(
     // to the reading view; the editor's preview never shows them.
     let viewer = tab.view.mode == Mode::Viewer;
     let reader_width = cx.layout_size(reader::ARTICLE_SCROLL_KEY).map_or(reader::READER_MAX_WIDTH, |size| size[0]);
+    let strip_height = cx.layout_size(reader::ARTICLE_SCROLL_KEY).map_or(0.0, |size| size[1]);
     let line = if viewer { state.section_line_overlay(kit, reader_width) } else { None };
     let progress = if viewer { state.progress_overlay(kit) } else { None };
     let shield = if viewer { state.section_swallow_shield(state.ui.last_now) } else { None };
@@ -2390,7 +2553,66 @@ fn reader_pane(
     if let Some(shield) = shield {
         pane = pane.child(shield);
     }
+    // OI-203: publish this frame's ticks in strip pixels, then draw the
+    // strip over the article's right margin. Find hits are appended here —
+    // not in the pure model — so the ticks follow the reader's own find bar.
+    if viewer {
+        let mut marks = crate::minimap::marks(model, strip_height);
+        if tab.view.reader_find.open {
+            let lines = model.line_count().max(1) as f32;
+            for range in &tab.view.reader_find.matches {
+                let y = ((model.line_of(range.start) as f32 / lines) * strip_height).clamp(0.0, strip_height);
+                marks.push(MinimapMark { kind: MinimapKind::Find, block_key: String::new(), y, source: range.clone() });
+            }
+        }
+        marks
+            .sort_by(|left, right| left.y.total_cmp(&right.y).then_with(|| left.source.start.cmp(&right.source.start)));
+        state.minimap_height.set(strip_height);
+        *state.minimap_marks.borrow_mut() = marks;
+        pane = pane.child(minimap_strip(state, kit));
+    } else {
+        state.minimap_height.set(0.0);
+        state.minimap_marks.borrow_mut().clear();
+    }
     pane
+}
+
+/// OI-203: the article's structure strip. It is a narrow, out-of-flow layer
+/// in the empty scrollbar margin: it takes a press/drag to scrub but never
+/// covers the text band, so selection and links keep their own gestures.
+fn minimap_strip(state: &WindowState, kit: &Kit) -> El {
+    let c = &kit.c;
+    let mut strip = el()
+        .key(MINIMAP_KEY)
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
+        .w(MINIMAP_WIDTH)
+        .h_full()
+        .a11y_hidden()
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
+            if let Some(point) = tx.press_point() {
+                state.minimap_jump(point.y);
+            }
+        })
+        .on_drag(|state: &mut WindowState, drag: &mut rune::Drag, _: &mut Tx| state.minimap_jump(drag.y));
+    let marks = state.minimap_marks.borrow();
+    for (index, mark) in marks.iter().enumerate() {
+        let color = match mark.kind {
+            MinimapKind::Heading(_) => c.bg_accent,
+            MinimapKind::Task => c.success.fg,
+            MinimapKind::Table => c.border_focus,
+            MinimapKind::Code => c.text_muted,
+            MinimapKind::Find => c.warning.icon,
+        };
+        strip = strip.child(
+            el().key(format!("{MINIMAP_TICK_PREFIX}{index}"))
+                .absolute(1.0, mark.y)
+                .w(MINIMAP_TICK_W)
+                .h(MINIMAP_TICK_H)
+                .radius(1.0)
+                .fill(color),
+        );
+    }
+    strip
 }
 
 /// The floating reading find bar: query, `current/total`, previous, next and
@@ -2432,7 +2654,7 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
         .control_size(ControlSize::Small)
         .label(lmdv_i18n::t!("find.close"))
         .help(lmdv_i18n::t!("find.close"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| {
+        .on_press(|state: &mut WindowState, tx: &mut Tx| {
             state.close_reader_find(tx);
         })
         .build(kit)
@@ -2532,7 +2754,20 @@ fn reader_article(
         reader::column_padding(width).0,
     );
 
+    // L-MEDIA: the reader gets the document's persistent player cache in viewer
+    // mode; the editor preview and headless scenes keep the placeholder.
+    let no_media = lmdv_render::NoMedia;
+    let media: &dyn lmdv_render::MediaResolver =
+        match (tab.view.mode == Mode::Viewer).then_some(tab.view.media.as_ref()).flatten() {
+            Some(cache) => {
+                cache.set_waker(state.window_waker());
+                &**cache
+            }
+            None => &no_media,
+        };
+
     reader::ReaderView::new(model, &look.theme, &look.style, state.scroll_cell())
+        .focus_regions(if tab.view.mode == Mode::Viewer { state.focus_dim_regions() } else { Vec::new() })
         .width(width)
         .max_width(column_width)
         .memo(article_state_version(state, tab))
@@ -2540,6 +2775,7 @@ fn reader_article(
         .article_cursor(state.reader_pan.cursor())
         .math(&math)
         .images(&images)
+        .media(media)
         .mermaid(state.mermaid_cache())
         .wires(RenderWires {
             // OI-195: the reader's links carry their context menu; the editor
@@ -2553,7 +2789,9 @@ fn reader_article(
             // E-35/E-04: a block maps a preview double-click or right-click to
             // its source line in both modes (the double-click acts only while
             // editing).
-            block: Some(state.cached_block_wire().clone()),
+            // OI-213: compose the note's margin mark with the existing block
+            // handlers; with no sidecar notes the tree is unchanged.
+            block: Some(state.annotation_block_wire(state.cached_block_wire().clone(), kit)),
             // M-06/X-16: every table gets the hover action bar, copy and preview.
             table: Some(state.table_wire(kit)),
             // V-01: every drawn image and diagram opens the full-window preview.
@@ -2646,7 +2884,7 @@ fn error_card(doc: &Document, message: &str, kit: &Kit) -> El {
         actions = actions.child(
             Button::new(lmdv_i18n::t!("msg.tryAgain"))
                 .variant(ButtonVariant::Outline)
-                .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+                .on_press(move |state: &mut WindowState, tx: &mut Tx| {
                     state.open_path(path.clone());
                     state.apply_pending_scroll(tx);
                 })
@@ -2862,6 +3100,576 @@ fn notice_bar(notice: &Notice, kit: &Kit) -> El {
             .build(kit)
             .key("dismiss-notice"),
     )
+}
+
+/// OI-202: the workspace task inbox. A compact modal over the article; a
+/// row's box toggles through the reader's own task write (same file save and
+/// Undo), and its label focuses the owning tab and source line.
+fn task_inbox_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(items) = state.ui.task_inbox.as_ref() else { return };
+    let mut rows = col().key("task-inbox-rows").w_full().gap(2.0);
+    if items.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("task.inboxEmpty"))
+                .key("task-inbox-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, item) in items.iter().enumerate() {
+        let mut line = row()
+            .key(format!("task-inbox-row-{index}"))
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .px(8.0)
+            .py(5.0)
+            .radius(kit.radius.md)
+            .fill(c.layer_01)
+            .border(1.0, c.border_muted);
+        let toggle = index;
+        line = line.child(
+            el().key(format!("task-inbox-toggle-{index}"))
+                .role("button")
+                .label(format!("[{}] {}", if item.checked { "x" } else { " " }, item.text))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.toggle_task_inbox_item(toggle))
+                .child(text(if item.checked { "☑" } else { "☐" }).font(kit.ty.ui).color(if item.checked {
+                    c.text_muted
+                } else {
+                    c.bg_accent
+                })),
+        );
+        let focus = index;
+        let mut name = row()
+            .key(format!("task-inbox-label-{index}"))
+            .role("button")
+            .label(item.text.clone())
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .grow(1.0)
+            .min_w(0.0)
+            .on_press(move |state: &mut WindowState| state.focus_task_inbox_item(focus))
+            .child(text(item.text.clone()).font(kit.ty.ui_medium).color(c.text_base).truncate().grow(1.0));
+        if let Some(file) = item.path.file_name().and_then(|name| name.to_str()) {
+            name = name.child(text(file.to_owned()).font(kit.ty.small).color(c.text_faint).shrink());
+        }
+        rows = rows.child(line.child(name));
+    }
+    let max_h = cx.layout_size("window-body").map_or(420.0, |[_, height]| (height - 180.0).clamp(160.0, 520.0));
+    Dialog::new("task-inbox", lmdv_i18n::t!("cmd.taskInbox"))
+        .open(state.ui.task_inbox.is_some())
+        .width(560.0)
+        .on_close(|state: &mut WindowState| state.close_task_inbox())
+        .child(
+            text(lmdv_i18n::t!("task.inboxHint"))
+                .key("task-inbox-hint")
+                .font(kit.ty.small)
+                .color(c.text_muted)
+                .w_full(),
+        )
+        .child(
+            el().key("task-inbox-scroll")
+                .w_full()
+                .max_h(max_h)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
+        .build(kit, layer);
+}
+
+/// OI-205: the “New from template” picker, one localized row per built-in
+/// skeleton. Choosing a row makes an untitled document; nothing is written to
+/// disk.
+fn template_picker_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let mut rows = col().key("template-rows").w_full().gap(6.0);
+    for (index, template) in crate::templates::BUILTIN.iter().enumerate() {
+        let label = lmdv_i18n::text(lmdv_i18n::key(template.label_key)).to_owned();
+        let id = template.id;
+        rows = rows.child(
+            row()
+                .key(format!("template-row-{index}"))
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .px(12.0)
+                .py(10.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.new_from_template(id))
+                .child(icon(&icons::DOCUMENT, 16.0).color(c.icon_muted))
+                .child(text(label).font(kit.ty.ui_medium).color(c.text_base).grow(1.0)),
+        );
+    }
+    Dialog::new("new-from-template", lmdv_i18n::t!("cmd.newFromTemplate"))
+        .open(state.ui.template_picker)
+        .width(420.0)
+        .fit()
+        .on_close(|state: &mut WindowState| state.close_template_picker())
+        .child(rows)
+        .build(kit, layer);
+}
+
+/// OI-207: the local backlinks panel. Each row names the linking document and
+/// the destination as written; pressing one activates that tab at the source
+/// line through the same path a task-inbox row uses.
+fn backlinks_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.backlinks.as_ref() else { return };
+    let mut rows = col().key("backlinks-rows").w_full().gap(2.0);
+    if panel.rows.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("backlinks.empty"))
+                .key("backlinks-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, link) in panel.rows.iter().enumerate() {
+        let file = link
+            .from_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| link.from_path.to_string_lossy().into_owned());
+        let label = format!("{file}: {}", link.target);
+        rows = rows.child(
+            row()
+                .key(format!("backlinks-row-{index}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.focus_backlink(index))
+                .child(text(file).font(kit.ty.ui_medium).color(c.text_base).truncate().shrink())
+                .child(text(link.target.clone()).font(kit.ty.small).color(c.text_faint).truncate().grow(1.0)),
+        );
+    }
+    let max_h = cx.layout_size("window-body").map_or(420.0, |[_, height]| (height - 180.0).clamp(160.0, 520.0));
+    Dialog::new("backlinks", lmdv_i18n::t!("cmd.backlinks"))
+        .open(true)
+        .width(560.0)
+        .on_close(|state: &mut WindowState| state.close_backlinks())
+        .child(
+            text(lmdv_i18n::t!("backlinks.hint")).key("backlinks-hint").font(kit.ty.small).color(c.text_muted).w_full(),
+        )
+        .child(
+            el().key("backlinks-scroll")
+                .w_full()
+                .max_h(max_h)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
+        .build(kit, layer);
+}
+
+/// OI-208: content search across the documents already parsed in this window.
+/// The field's change handler refreshes hits; a repeated query over unchanged
+/// model revisions reuses the cache instead of scanning again.
+fn content_search_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.content_search.as_ref() else { return };
+    let field = text_input(&state.content_search_query, kit.ty.ui)
+        .key("content-search-input")
+        .single_line()
+        .label(lmdv_i18n::t!("content.title"))
+        .placeholder(lmdv_i18n::t!("content.placeholder"), c.text_faint)
+        .w_full()
+        .on_edit(|state: &mut WindowState| &mut state.content_search_query)
+        .on_input_change(|state: &mut WindowState, _| state.content_search_query_changed())
+        .on_input_key(|state: &mut WindowState, event, tx| state.content_search_key(event, tx));
+    let count = lmdv_i18n::t!("content.results", "n" => panel.hits.len(), "total" => panel.total);
+    let mut rows = col().key("content-search-rows").w_full().gap(2.0);
+    if panel.hits.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("content.empty"))
+                .key("content-search-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, hit) in panel.hits.iter().enumerate() {
+        let file = hit
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| hit.path.to_string_lossy().into_owned());
+        let label = format!("{file}:{} {}", hit.line, hit.snippet);
+        rows = rows.child(
+            row()
+                .key(format!("content-search-hit-{index}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(label)
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.open_content_hit(index))
+                .child(text(format!("{file}:{}", hit.line)).font(kit.ty.small).color(c.text_muted).shrink())
+                .child(text(hit.snippet.clone()).font(kit.ty.ui).color(c.text_base).truncate().grow(1.0)),
+        );
+    }
+    let max_h = cx.layout_size("window-body").map_or(420.0, |[_, height]| (height - 220.0).clamp(160.0, 520.0));
+    Dialog::new("content-search", lmdv_i18n::t!("content.title"))
+        .open(true)
+        .width(640.0)
+        .on_close(|state: &mut WindowState| state.close_content_search())
+        .child(field)
+        .child(text(count).key("content-search-count").font(kit.ty.small).color(c.text_muted).w_full())
+        .child(
+            el().key("content-search-scroll")
+                .w_full()
+                .max_h(max_h)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
+        .build(kit, layer);
+}
+
+/// OI-212: the compare picker and the read-only side-by-side diff.
+fn compare_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.compare.as_ref() else { return };
+    if !panel.diff_open {
+        let docs = state.compare_documents();
+        let mut rows = col().key("compare-rows").w_full().gap(2.0);
+        for (index, doc) in docs.iter().enumerate() {
+            let is_left = panel.left.as_ref().is_some_and(|entry| entry.doc == doc.doc);
+            let is_right = panel.right.as_ref().is_some_and(|entry| entry.doc == doc.doc);
+            let label =
+                if doc.path.as_os_str().is_empty() { doc.title.clone() } else { doc.path.display().to_string() };
+            let left = Button::new(lmdv_i18n::t!("compare.chooseLeft"))
+                .variant(if is_left { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+                .control_size(ControlSize::Small)
+                .on_press(move |state: &mut WindowState| state.compare_choose(index, false))
+                .build(kit)
+                .key(format!("compare-left-{index}"));
+            let right = Button::new(lmdv_i18n::t!("compare.chooseRight"))
+                .variant(if is_right { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+                .control_size(ControlSize::Small)
+                .on_press(move |state: &mut WindowState| state.compare_choose(index, true))
+                .build(kit)
+                .key(format!("compare-right-{index}"));
+            rows = rows.child(
+                row()
+                    .key(format!("compare-doc-{index}"))
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .px(8.0)
+                    .py(5.0)
+                    .radius(kit.radius.md)
+                    .fill(c.layer_01)
+                    .border(1.0, c.border_muted)
+                    .child(text(label).font(kit.ty.ui).color(c.text_base).truncate().grow(1.0))
+                    .child(left)
+                    .child(right),
+            );
+        }
+        let left = panel.left.as_ref().map(|entry| entry.title.clone()).unwrap_or_default();
+        let right = panel.right.as_ref().map(|entry| entry.title.clone()).unwrap_or_default();
+        let go = Button::new(lmdv_i18n::t!("compare.go"))
+            .variant(ButtonVariant::Contrast)
+            .disabled(panel.left.is_none() || panel.right.is_none())
+            .on_press(|state: &mut WindowState| state.run_compare())
+            .build(kit)
+            .key("compare-go");
+        let max_h = cx.layout_size("window-body").map_or(420.0, |[_, height]| (height - 200.0).clamp(160.0, 520.0));
+        Dialog::new("compare-pick", lmdv_i18n::t!("compare.pick"))
+            .open(true)
+            .width(600.0)
+            .on_close(|state: &mut WindowState| state.close_compare())
+            .child(
+                row()
+                    .key("compare-selection")
+                    .w_full()
+                    .gap(10.0)
+                    .child(
+                        text(format!("{}: {left}", lmdv_i18n::t!("compare.left")))
+                            .font(kit.ty.small)
+                            .color(c.text_muted)
+                            .truncate()
+                            .grow(1.0),
+                    )
+                    .child(
+                        text(format!("{}: {right}", lmdv_i18n::t!("compare.right")))
+                            .font(kit.ty.small)
+                            .color(c.text_muted)
+                            .truncate()
+                            .grow(1.0),
+                    ),
+            )
+            .child(
+                el().key("compare-pick-scroll")
+                    .w_full()
+                    .max_h(max_h)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(rows),
+            )
+            .child(go)
+            .build(kit, layer);
+        return;
+    }
+
+    let title = lmdv_i18n::t!(
+        "compare.title",
+        "old" => panel.left.as_ref().map_or("", |entry| entry.title.as_str()),
+        "new" => panel.right.as_ref().map_or("", |entry| entry.title.as_str()),
+    );
+    let mut grid = col().key("compare-grid").w_full().gap(0.0);
+    for (index, diff) in panel.rows.iter().enumerate() {
+        let left = diff.left_line.as_ref().map(|line| {
+            let at = diff.left.unwrap_or(0);
+            let removed = diff.right_line.is_none();
+            row()
+                .key(format!("compare-left-line-{index}"))
+                .role("button")
+                .label(format!("{}: {line}", lmdv_i18n::t!("ann.line", "n" => at + 1)))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.compare_source(true, at))
+                .w_full()
+                .px(6.0)
+                .py(1.0)
+                .fill(if removed { c.warning.bg.alpha(0.3) } else { c.bg_base })
+                .child(
+                    text(format!("{:>4}  {}", at + 1, line))
+                        .font(kit.ty.small)
+                        .color(if removed { c.warning.fg } else { c.text_base })
+                        .w_full()
+                        .truncate(),
+                )
+        });
+        let right = diff.right_line.as_ref().map(|line| {
+            let at = diff.right.unwrap_or(0);
+            let added = diff.left_line.is_none();
+            row()
+                .key(format!("compare-right-line-{index}"))
+                .role("button")
+                .label(format!("{}: {line}", lmdv_i18n::t!("ann.line", "n" => at + 1)))
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.compare_source(false, at))
+                .w_full()
+                .px(6.0)
+                .py(1.0)
+                .fill(if added { c.success.bg.alpha(0.3) } else { c.bg_base })
+                .child(
+                    text(format!("{:>4}  {}", at + 1, line))
+                        .font(kit.ty.small)
+                        .color(if added { c.success.fg } else { c.text_base })
+                        .w_full()
+                        .truncate(),
+                )
+        });
+        grid = grid.child(
+            row()
+                .key(format!("compare-row-{index}"))
+                .w_full()
+                .gap(0.0)
+                .child(el().w_full().grow(1.0).min_w(0.0).child(left.unwrap_or_else(|| el().w_full().h(1.0))))
+                .child(el().w(1.0).fill(c.border_muted))
+                .child(el().w_full().grow(1.0).min_w(0.0).child(right.unwrap_or_else(|| el().w_full().h(1.0)))),
+        );
+    }
+    let max_h = cx.layout_size("window-body").map_or(520.0, |[_, height]| (height - 160.0).clamp(200.0, 620.0));
+    let back = Button::new(lmdv_i18n::t!("compare.pick"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState| state.compare_back())
+        .build(kit)
+        .key("compare-back");
+    Dialog::new("compare-diff", title)
+        .open(true)
+        .width(920.0)
+        .on_close(|state: &mut WindowState| state.close_compare())
+        .child(text(lmdv_i18n::t!("compare.hint")).key("compare-hint").font(kit.ty.small).color(c.text_muted).w_full())
+        .child(
+            el().key("compare-scroll")
+                .w_full()
+                .max_h(max_h)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(grid),
+        )
+        .child(back)
+        .build(kit, layer);
+}
+
+/// OI-213: the note dialog. The note is a sidecar annotation; the Markdown
+/// document itself is never edited here.
+fn annotation_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(target) = state.ui.annotation.as_ref() else { return };
+    let note = text_input(&state.annotation_note, kit.ty.ui)
+        .key("annotation-note")
+        .label(lmdv_i18n::t!("ann.note"))
+        .placeholder(lmdv_i18n::t!("ann.hint"), c.text_faint)
+        .return_inserts_newline(true)
+        .min_h(120.0)
+        .w_full()
+        .on_edit(|state: &mut WindowState| &mut state.annotation_note)
+        .on_input_key(|state: &mut WindowState, event, tx| state.annotation_note_key(event, tx));
+    let save = Button::new(lmdv_i18n::t!("ann.save"))
+        .variant(ButtonVariant::Contrast)
+        .on_press(|state: &mut WindowState| state.save_annotation())
+        .build(kit)
+        .key("annotation-save");
+    Dialog::new("annotation", lmdv_i18n::t!("ann.title"))
+        .open(true)
+        .width(460.0)
+        .on_close(|state: &mut WindowState| state.close_annotation())
+        .child(text(lmdv_i18n::t!("ann.hint")).key("annotation-hint").font(kit.ty.small).color(c.text_muted).w_full())
+        .child(
+            text(format!("{} · byte {}", target.block_key, target.range.start))
+                .key("annotation-target")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full(),
+        )
+        .child(note)
+        .child(save)
+        .build(kit, layer);
+}
+
+/// OI-210: the named-workspace dialog. A row fills the name field; the three
+/// buttons save the current tab set, reopen a saved one, or delete it. All
+/// mutations go through `Prefs` and the pure helpers in `workspaces.rs`.
+fn workspaces_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.workspaces.as_ref() else { return };
+    let title = match panel.action {
+        WorkspaceAction::Save => lmdv_i18n::t!("workspace.saveTitle"),
+        WorkspaceAction::Restore => lmdv_i18n::t!("workspace.restoreTitle"),
+        WorkspaceAction::Delete => lmdv_i18n::t!("workspace.deleteTitle"),
+    };
+    let name = text_input(&state.workspace_name, kit.ty.ui)
+        .key("workspace-name-input")
+        .single_line()
+        .label(lmdv_i18n::t!("workspace.name"))
+        .w_full()
+        .on_edit(|state: &mut WindowState| &mut state.workspace_name)
+        .on_input_key(|state: &mut WindowState, event, tx| state.workspace_name_key(event, tx));
+    let mut rows = col().key("workspace-rows").w_full().gap(2.0);
+    if panel.names.is_empty() {
+        rows = rows.child(
+            text(lmdv_i18n::t!("workspace.empty"))
+                .key("workspace-empty")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full()
+                .align(Align::Center),
+        );
+    }
+    for (index, workspace) in panel.names.iter().enumerate() {
+        rows = rows.child(
+            row()
+                .key(format!("workspace-row-{index}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("button")
+                .label(workspace.clone())
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .on_press(move |state: &mut WindowState| state.select_workspace(index))
+                .child(text(workspace.clone()).font(kit.ty.ui).color(c.text_base).truncate()),
+        );
+    }
+    let save = Button::new(lmdv_i18n::t!("cmd.workspaceSave"))
+        .variant(if panel.action == WorkspaceAction::Save { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+        .on_press(|state: &mut WindowState| state.save_workspace())
+        .build(kit)
+        .key("workspace-save");
+    let restore = Button::new(lmdv_i18n::t!("cmd.workspaceRestore"))
+        .variant(if panel.action == WorkspaceAction::Restore {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Outline
+        })
+        .on_press(|state: &mut WindowState| state.restore_workspace())
+        .build(kit)
+        .key("workspace-restore");
+    let delete = Button::new(lmdv_i18n::t!("cmd.workspaceDelete"))
+        .variant(ButtonVariant::Danger)
+        .on_press(|state: &mut WindowState| state.delete_workspace())
+        .build(kit)
+        .key("workspace-delete");
+    Dialog::new("workspaces", title)
+        .open(true)
+        .width(460.0)
+        .on_close(|state: &mut WindowState| state.close_workspaces())
+        .child(name)
+        .child(
+            el().key("workspace-list-scroll")
+                .w_full()
+                .max_h(240.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        )
+        .child(row().key("workspace-buttons").w_full().gap(8.0).child(save).child(restore).child(delete))
+        .build(kit, layer);
+}
+
+/// OI-209: a small raised card over the article for the link under the pointer.
+/// The target is read from the in-memory parse cache by the hover handler; this
+/// view only draws the text the handler already collected.
+fn link_peek_popover(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(peek) = state.link_peek() else { return };
+    let mut body = col().key("link-peek").padding(10.0).gap(3.0).max_w(340.0).a11y_hidden();
+    if !peek.title.is_empty() {
+        body = body
+            .child(text(peek.title.clone()).key("link-peek-title").font(kit.ty.ui_medium).color(c.text_base).wrap());
+    }
+    if !peek.summary.is_empty() {
+        body = body
+            .child(text(peek.summary.clone()).key("link-peek-summary").font(kit.ty.small).color(c.text_muted).wrap());
+    }
+    body = body.child(
+        text(lmdv_i18n::t!("pane.lineN", "n" => peek.line))
+            .key("link-peek-line")
+            .font(kit.ty.small)
+            .color(c.text_faint),
+    );
+    let surface = popover::raised(kit, body, kit.radius.md);
+    layer.push(popover::anchored(kit, surface, crate::reader::ARTICLE_SCROLL_KEY, Placement::TopStart, 6.0));
 }
 
 /// The compact `?` key list (H-05): four groups — Reading, App, Editing, Tabs —
@@ -3167,6 +3975,134 @@ pub fn scene_reader(state: &mut WindowState) {
         tab.view.outline_hidden = true;
     }
     state.outline_filter.replace_text("");
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-214: the slide presentation of a synthetic, multi-slide document.
+pub fn scene_presentation(state: &mut WindowState) {
+    scene_reader(state);
+    let Some(tab) = state.active_tab() else { return };
+    let (Some(doc), Some(model)) = (tab.document_id(), tab.view.reader.clone()) else { return };
+    state.presentation = crate::window::PresentationState {
+        open: true,
+        slides: crate::presentation::split(&model),
+        index: 0,
+        doc: Some(doc),
+        opener: None,
+    };
+}
+
+/// OI-215: the reader with focus mode on and a known caret, so the two dim
+/// bands appear in the headless tree without waiting for a scroll report.
+pub fn scene_focus_mode(state: &mut WindowState) {
+    scene_reader(state);
+    let mut prefs = state.shared().prefs().clone();
+    prefs.reader.focus_mode = true;
+    state.shared().preview_prefs(prefs);
+    state.focus.scroll = crate::reader::ScrollSnapshot { offset: 300.0, max: 1200.0, viewport: 700.0 };
+    state.focus.caret_y = Some(650.0);
+}
+
+/// OI-207: one synthetic document links to another, and the target's
+/// backlinks panel is open. No disk I/O: both documents are ready in memory.
+pub fn scene_backlinks(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    state.open_synthetic_file(root.join("index.md"), "Before [the target](./target.md) after.\n");
+    let target = state.open_synthetic_file(root.join("target.md"), "# Target\n\nThe linked page.\n");
+    state.activate_tab(target);
+    state.open_backlinks();
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-208: two ready documents, a typed query and the result panel open.
+pub fn scene_content_search(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    state.open_synthetic_file(root.join("notes.md"), "# Notes\n\nAkeneo and akeneo.\n");
+    state.open_synthetic_file(root.join("other.md"), "# Other\n\nAkeneo elsewhere.\n");
+    state.content_search_query.replace_text("akeneo");
+    state.open_content_search(None);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-212: two in-memory documents with the read-only diff open.
+pub fn scene_compare(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    state.open_synthetic_file(root.join("old.md"), "# Old\n\nThe same line.\nA removed line.\n");
+    state.open_synthetic_file(root.join("new.md"), "# New\n\nThe same line.\nAn added line.\n");
+    state.open_compare();
+    state.run_compare();
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-213: a sidecar note on a paragraph, with its margin mark and note dialog.
+pub fn scene_annotations(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    let path = root.join("notes.md");
+    let tab = state.open_synthetic_file(path.clone(), "# Notes\n\nA paragraph to annotate.\n");
+    state.activate_tab(tab);
+    let model = state.active_tab().and_then(|tab| tab.view.reader.clone());
+    if let Some(model) = model
+        && let Some(span) = model.block_spans.get(1)
+    {
+        state.annotations.add(lmdv_io::annotations::Annotation {
+            document: path.to_string_lossy().into_owned(),
+            block_key: span.key.clone(),
+            range: span.source.clone(),
+            note: "Check this paragraph".to_owned(),
+        });
+        state.annotation_note.replace_text("Another note for this paragraph");
+        state.ui.annotation = Some(crate::window::AnnotationTarget {
+            doc: state.active_document_id().unwrap_or(lmdv_core::DocumentId(0)),
+            path,
+            block_key: span.key.clone(),
+            range: span.source.clone(),
+        });
+    }
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-210: a saved workspace and its restore dialog, both built in memory.
+pub fn scene_workspaces(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    state.open_synthetic_file(root.join("one.md"), "# One\n\nFirst.\n");
+    state.open_synthetic_file(root.join("two.md"), "# Two\n\nSecond.\n");
+    state.workspace_name.replace_text("Reading");
+    state.save_workspace();
+    state.open_workspaces(crate::window::WorkspaceAction::Restore);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-209: the pointer over a local link whose target is already parsed.
+pub fn scene_link_peek(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = lmdv_io::absolute_lexical(&browser_root());
+    let index = state.open_synthetic_file(root.join("index.md"), "See [the target](./target.md) here.\n");
+    state.open_synthetic_file(root.join("target.md"), "# Target\n\nA short preview paragraph.\n");
+    state.activate_tab(index);
+    state.show_link_peek(Some("./target.md"));
+    state.left.set_open(false);
+    state.right.set_open(false);
     state.ui.notice = None;
     state.ui.help = None;
 }
@@ -3620,6 +4556,34 @@ mod tests {
     }
 
     #[test]
+    fn a_presentation_draws_a_modal_slide_and_its_source_action() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_presentation(&mut state);
+        let elements = render(state);
+        assert!(has_key(&elements, PRESENTATION_KEY), "the full-window dialog is drawn");
+        assert!(has_key(&elements, PRESENTATION_SLIDE_KEY), "the current slide is drawn");
+        assert!(has_key(&elements, PRESENTATION_SOURCE_KEY), "the source action is drawn");
+        let dialog = elements.iter().find(|element| element.key.as_deref() == Some(PRESENTATION_KEY)).unwrap();
+        assert_eq!(dialog.role, "dialog");
+    }
+
+    #[test]
+    fn focus_mode_draws_two_dim_bands_that_are_not_focus_stops() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_focus_mode(&mut state);
+        let elements = render(state);
+        assert!(has_key(&elements, "focus-dim-0"), "the band above the caret is drawn");
+        assert!(has_key(&elements, "focus-dim-1"), "the band below the caret is drawn");
+        for band in
+            elements.iter().filter(|element| element.key.as_deref().is_some_and(|key| key.starts_with("focus-dim-")))
+        {
+            assert!(!band.focusable, "the dim layer is decoration, not a Tab stop");
+        }
+    }
+
+    #[test]
     fn an_image_dropped_on_the_source_copies_into_assets_and_inserts_the_link() {
         let temp = TempDir::new().unwrap();
         let path = temp.path().join("drop-target.md");
@@ -3644,8 +4608,18 @@ mod tests {
         runtime.drag_files(vec![source.clone()], Some((x, y)));
         runtime.frame(0.016);
         runtime.drop_files(vec![source], Some((x, y)));
-        runtime.frame(0.033);
-        runtime.frame(0.050);
+        // The asset store runs on a worker; let its completion land.
+        for _ in 0..30 {
+            runtime.frame(0.016);
+            let ready = runtime
+                .state
+                .active_tab()
+                .and_then(Tab::document)
+                .is_some_and(|doc| doc.text().text().contains("assets/shot.png"));
+            if ready {
+                break;
+            }
+        }
 
         let text = runtime
             .state

@@ -59,11 +59,7 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
         let refs: Vec<Option<&str>> = s.details.iter().map(|d| d.as_deref()).collect();
         select = select.details(&refs);
     }
-    let trigger = if s.trigger_only {
-        select.trigger(&k)
-    } else {
-        select.build(&k, &mut layer)
-    };
+    let trigger = if s.trigger_only { select.trigger(&k) } else { select.build(&k, &mut layer) };
     root(col().w_full().h_full().child(trigger), layer)
 }
 
@@ -72,10 +68,7 @@ fn focused_key(rt: &Runtime<App>) -> Option<String> {
 }
 
 fn find_el(rt: &Runtime<App>, key: &str) -> rune::ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing element {key}"))
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("missing element {key}"))
 }
 
 fn check_opacity(rt: &Runtime<App>, option_key: &str) -> f32 {
@@ -91,9 +84,7 @@ fn find_a11y<'a>(node: &'a Value, key: &str) -> Option<&'a Value> {
     if node.get("key").and_then(Value::as_str) == Some(key) {
         return Some(node);
     }
-    node.get("children")
-        .and_then(Value::as_array)
-        .and_then(|kids| kids.iter().find_map(|k| find_a11y(k, key)))
+    node.get("children").and_then(Value::as_array).and_then(|kids| kids.iter().find_map(|k| find_a11y(k, key)))
 }
 
 fn a11y_states(node: &Value) -> Vec<&str> {
@@ -113,12 +104,7 @@ fn click_key(rt: &mut Runtime<App>, key: &str) {
 
 #[test]
 fn select_options_distinguish_duplicate_labels_by_id() {
-    let mut rt = Runtime::new(
-        App { open: true, ..App::default() },
-        view,
-        (400.0, 300.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new(App { open: true, ..App::default() }, view, (400.0, 300.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
     let row_a = find_el(&rt, "storage-option-pool-a");
@@ -195,12 +181,7 @@ fn select_options_unknown_current_id_falls_back_to_placeholder_without_a11y_valu
         (SelectAppearance::Field, true),
     ] {
         let mut rt = Runtime::new(
-            App {
-                appearance,
-                trigger_only,
-                current: Some("missing".into()),
-                ..App::default()
-            },
+            App { appearance, trigger_only, current: Some("missing".into()), ..App::default() },
             view,
             (400.0, 300.0),
             Env::new(true, 1.0),
@@ -230,14 +211,11 @@ fn select_options_unknown_current_id_falls_back_to_placeholder_without_a11y_valu
     fn icon_view(current: &Option<String>, _: &mut Cx<Option<String>>) -> El {
         let k = Kit::neutral(true);
         let mut layer = Vec::new();
-        let trigger = Select::options(
-            "storage",
-            [SelectOption::new("pool-a", "Fast")],
-        )
-        .placeholder("Choose pool")
-        .icon(k.glyph.search)
-        .current(current.as_deref())
-        .build(&k, &mut layer);
+        let trigger = Select::options("storage", [SelectOption::new("pool-a", "Fast")])
+            .placeholder("Choose pool")
+            .icon(k.glyph.search)
+            .current(current.as_deref())
+            .build(&k, &mut layer);
         root(col().w_full().h_full().child(trigger), layer)
     }
     let paint = |cur: Option<&str>| {
@@ -254,10 +232,8 @@ fn select_options_unknown_current_id_falls_back_to_placeholder_without_a11y_valu
     // Select::new keeps its raw fallback (relied on by Combobox's empty-options trigger).
     fn plain_fallback_view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
-        let trigger = Select::new::<&str>("model", &[])
-            .placeholder("Choose model")
-            .current(Some("Parakeet"))
-            .trigger(&k);
+        let trigger =
+            Select::new::<&str>("model", &[]).placeholder("Choose model").current(Some("Parakeet")).trigger(&k);
         col().w_full().h_full().child(trigger)
     }
     let mut rt = Runtime::new((), plain_fallback_view, (400.0, 300.0), Env::new(true, 1.0));
@@ -276,12 +252,7 @@ fn select_options_unknown_current_id_falls_back_to_placeholder_without_a11y_valu
 fn select_options_highlight_matches_id_only() {
     let k = Kit::neutral(true);
     let mut rt = Runtime::new(
-        App {
-            open: true,
-            current: Some("pool-a".into()),
-            highlighted: Some("pool-b".into()),
-            ..App::default()
-        },
+        App { open: true, current: Some("pool-a".into()), highlighted: Some("pool-b".into()), ..App::default() },
         view,
         (400.0, 300.0),
         Env::new(true, 1.0),
@@ -373,18 +344,9 @@ fn select_options_support_groups_and_details_override() {
     assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("group2")));
 
     let tree = rt.accessibility_json();
-    assert_eq!(
-        find_a11y(&tree, "storage-option-nvme-a").unwrap()["description"].as_str(),
-        Some("Override A"),
-    );
-    assert_eq!(
-        find_a11y(&tree, "storage-option-nvme-b").unwrap()["description"].as_str(),
-        Some("Pool B"),
-    );
-    assert_eq!(
-        find_a11y(&tree, "storage-option-hdd-a").unwrap()["description"].as_str(),
-        Some("Cold"),
-    );
+    assert_eq!(find_a11y(&tree, "storage-option-nvme-a").unwrap()["description"].as_str(), Some("Override A"),);
+    assert_eq!(find_a11y(&tree, "storage-option-nvme-b").unwrap()["description"].as_str(), Some("Pool B"),);
+    assert_eq!(find_a11y(&tree, "storage-option-hdd-a").unwrap()["description"].as_str(), Some("Cold"),);
 }
 
 #[test]
@@ -397,18 +359,12 @@ fn select_options_accept_owned_iterators_blank_metadata_and_keep_new_defaults() 
         let mut layer = Vec::new();
         let keyed = Select::options(
             "iter",
-            [
-                SelectOption::new("", "None").group("   ").detail("   "),
-                SelectOption::new("fast", "Fast"),
-            ],
+            [SelectOption::new("", "None").group("   ").detail("   "), SelectOption::new("fast", "Fast")],
         )
         .current(Some(""))
         .open(true)
         .build(&k, &mut layer);
-        let plain = Select::new("plain", &["Alpha", "Beta"])
-            .current(Some("Beta"))
-            .open(true)
-            .build(&k, &mut layer);
+        let plain = Select::new("plain", &["Alpha", "Beta"]).current(Some("Beta")).open(true).build(&k, &mut layer);
         root(col().w_full().h_full().child(keyed).child(plain), layer)
     }
 
@@ -417,11 +373,8 @@ fn select_options_accept_owned_iterators_blank_metadata_and_keep_new_defaults() 
 
     // Blank group emits no header; empty ID is still uniquely keyed and selected.
     assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("group0")));
-    let empty_row = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("iter-option-"))
-        .expect("empty-ID row keyed");
+    let empty_row =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("iter-option-")).expect("empty-ID row keyed");
     assert!(empty_row.item_selected);
     let tree = rt.accessibility_json();
     let iter_trigger = find_a11y(&tree, "iter-trigger").expect("iter trigger");

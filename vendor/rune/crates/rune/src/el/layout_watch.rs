@@ -69,7 +69,8 @@ pub struct ScrollPos {
 ///
 /// Defaults to observing against the outer window viewport (`root: None`), zero margin
 /// (`root_margin: [0.0; 4]`), and a single threshold (`thresholds: vec![0.0]`, firing as soon as
-/// any positive area intersects and again when it leaves).
+/// the element intersects and again when it leaves, including zero-area sentinels such as
+/// `el().w_full().h(0.0)`).
 ///
 /// ```
 /// use rune::{El, IntersectionEntry, IntersectionSpec, ScrollSpec, Tx, col, el};
@@ -81,7 +82,7 @@ pub struct ScrollPos {
 ///
 /// let _sentinel: El = col().key("feed").child(
 ///     col().key("scroller").scroll(ScrollSpec::default()).child(
-///         el().h(1.0).on_intersection_any(spec, |entry: IntersectionEntry, tx: &mut Tx| {
+///         el().w_full().h(0.0).on_intersection_any(spec, |entry: IntersectionEntry, tx: &mut Tx| {
 ///             if entry.is_intersecting && entry.intersection_ratio >= 0.5 {
 ///                 tx.live_only();
 ///             }
@@ -178,12 +179,13 @@ impl IntersectionSpec {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct IntersectionEntry {
-    /// Whether the element currently overlaps the effective root (and any clipping ancestors
-    /// inside that root) with positive area and non-zero effective opacity.
+    /// Whether the element currently intersects the effective root (and any clipping ancestors
+    /// inside that root) with non-zero effective opacity. Zero-area sentinels (`w == 0.0` or
+    /// `h == 0.0`) intersect when their line or point lies within the clipped root rect.
     pub is_intersecting: bool,
     /// Visible fraction of the target element's area in `0.0..=1.0`.
-    /// Always `0.0` when clipped out, non-intersecting, zero-sized, or when effective opacity is
-    /// `<= 0.0`.
+    /// Reports `1.0` for an intersecting zero-area sentinel (`w == 0.0` or `h == 0.0`), and
+    /// `0.0` when clipped out, non-intersecting, or when effective opacity is `<= 0.0`.
     pub intersection_ratio: f32,
     /// Visible intersection rect `[x, y, w, h]` in window points, or `[0.0; 4]` when not
     /// intersecting.
@@ -210,20 +212,18 @@ pub(crate) fn normalize_margin(raw: [f32; 4]) -> [f32; 4] {
 }
 
 pub(crate) fn normalize_thresholds(raw: &[f32]) -> Vec<f32> {
-    let mut out: Vec<f32> = raw
-        .iter()
-        .copied()
-        .filter(|t| t.is_finite())
-        .map(|t| {
+    let mut out: Vec<f32> = Vec::with_capacity(raw.len().max(1));
+    for &t in raw {
+        if t.is_finite() {
             let c = t.clamp(0.0, 1.0);
-            if c == 0.0 { 0.0 } else { c }
-        })
-        .collect();
+            out.push(if c == 0.0 { 0.0 } else { c });
+        }
+    }
     if out.is_empty() {
         out.push(0.0);
         return out;
     }
-    out.sort_by(f32::total_cmp);
+    out.sort_unstable_by(f32::total_cmp);
     out.dedup_by(|a, b| a.to_bits() == b.to_bits());
     out
 }
@@ -239,9 +239,11 @@ impl El {
     /// view runs again, unless the handler says [`Tx::live_only`] (see [`El::on_layout_tx`]).
     #[track_caller]
     pub fn on_layout<S: 'static>(mut self, f: impl Fn(&mut S, [f32; 4]) + 'static) -> Self {
-        self.handlers.on_layout = Some(Rc::new(move |s, r, _| f(downcast::<S>(s), r)));
+        let h = &mut *self.handlers;
+        h.on_layout = Some(Rc::new(move |s, r, _| f(downcast::<S>(s), r)));
+        h.on_layout_exact = false;
         #[cfg(debug_assertions)]
-        { self.handlers.sites.layout = Some(std::panic::Location::caller()); }
+        { h.sites.layout = Some(std::panic::Location::caller()); }
         self
     }
     /// [`El::on_layout`] with a [`Tx`]. Read [`Tx::scale`] for backing-pixel sizing when the
@@ -261,9 +263,11 @@ impl El {
     /// ```
     #[track_caller]
     pub fn on_layout_tx<S: 'static>(mut self, f: impl Fn(&mut S, [f32; 4], &mut Tx) + 'static) -> Self {
-        self.handlers.on_layout = Some(Rc::new(move |s, r, tx| f(downcast::<S>(s), r, tx)));
+        let h = &mut *self.handlers;
+        h.on_layout = Some(Rc::new(move |s, r, tx| f(downcast::<S>(s), r, tx)));
+        h.on_layout_exact = false;
         #[cfg(debug_assertions)]
-        { self.handlers.sites.layout = Some(std::panic::Location::caller()); }
+        { h.sites.layout = Some(std::panic::Location::caller()); }
         self
     }
     /// Like [`El::on_layout_tx`], but preserves any previously installed layout handler on this
@@ -313,9 +317,26 @@ impl El {
     /// ```
     #[track_caller]
     pub fn on_layout_any(mut self, f: impl Fn([f32; 4], &mut Tx) + 'static) -> Self {
-        self.handlers.on_layout = Some(Rc::new(move |_, r, tx| f(r, tx)));
+        let h = &mut *self.handlers;
+        h.on_layout = Some(Rc::new(move |_, r, tx| f(r, tx)));
+        h.on_layout_exact = false;
         #[cfg(debug_assertions)]
-        { self.handlers.sites.layout = Some(std::panic::Location::caller()); }
+        { h.sites.layout = Some(std::panic::Location::caller()); }
+        self
+    }
+    /// Like [`El::on_layout_any`], but reports any laid-out rect change without the half-point
+    /// deadband (matching [`Cx::layout_size`](crate::Cx::layout_size)'s exact checks).
+    ///
+    /// Use this when sub-half-point resizes can cross a discrete layout boundary, such as soft-wrap
+    /// width driving a line-number gutter. Call [`Tx::live_only`] when the observed dimension did
+    /// not change so unrelated moves or scrolls trigger no commit.
+    #[track_caller]
+    pub fn on_layout_any_exact(mut self, f: impl Fn([f32; 4], &mut Tx) + 'static) -> Self {
+        let h = &mut *self.handlers;
+        h.on_layout = Some(Rc::new(move |_, r, tx| f(r, tx)));
+        h.on_layout_exact = true;
+        #[cfg(debug_assertions)]
+        { h.sites.layout = Some(std::panic::Location::caller()); }
         self
     }
     /// [`El::on_layout`] in global screen points: `[x, y, w, h]` from the top-left of the
@@ -521,6 +542,21 @@ impl El {
     /// ```
     pub fn drawn_rect_into(mut self, rect: &crate::Live<[f32; 4]>) -> Self {
         self.handlers.drawn_rect = Some(rect.clone());
+        self
+    }
+    /// Writes the trailing visual caret rect `[x, y, w, h]` in window points of the last
+    /// grapheme that has started to appear inside this text element or container subtree (such as
+    /// a multi-paragraph document) into `rect` on every frame it moves, with no handler and no
+    /// view commit.
+    ///
+    /// `x` sits at the exact trailing edge of that grapheme (following soft wraps, styled runs,
+    /// combining marks, joined emoji, RTL/BiDi runs, and paragraph boundaries), `y` and `h` span
+    /// its visual line, and `w` is the caret width (`CaretStyle::DEFAULT_WIDTH`, or the text's
+    /// `El::caret_style` width). Advances frame-by-frame while streaming reveal plays (even when
+    /// no new text chunk arrives) and settles at the end of the text once reveal completes or
+    /// under reduced motion.
+    pub fn reveal_caret_into(mut self, rect: &crate::Live<[f32; 4]>) -> Self {
+        self.handlers.reveal_caret = Some(rect.clone());
         self
     }
     /// On a scroll viewport: called with where it's scrolled to once it's first laid out, in

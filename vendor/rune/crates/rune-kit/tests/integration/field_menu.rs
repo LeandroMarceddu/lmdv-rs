@@ -95,11 +95,9 @@ fn kit_text_fields_forward_field_menu_hook_and_skip_when_disabled() {
     );
     rt.frame(0.0);
 
-    for (suffix, item_id, tag) in [
-        ("ti/value/input", "kit:ti", "ti"),
-        ("ta/input", "kit:ta", "ta"),
-        ("tf/wrapper/input", "kit:tf", "tf"),
-    ] {
+    for (suffix, item_id, tag) in
+        [("ti/value/input", "kit:ti", "ti"), ("ta/input", "kit:ta", "ta"), ("tf/wrapper/input", "kit:tf", "tf")]
+    {
         let r = find_path_rect(&rt, suffix);
         rclick(&mut rt, r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
         assert!(rt.popup_menu().and_then(|m| m.find(item_id)).is_some(), "{tag} custom item missing");

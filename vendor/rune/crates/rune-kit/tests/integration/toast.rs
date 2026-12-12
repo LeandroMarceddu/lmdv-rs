@@ -29,8 +29,7 @@ fn tab<S: 'static>(rt: &mut Runtime<S>) {
 fn toast_and_region_defaults_stay_unchanged() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let k = Kit::neutral(true);
-        let long_title =
-            "A deliberately long toast title that must stay on a single truncated line by default";
+        let long_title = "A deliberately long toast title that must stay on a single truncated line by default";
         let t1 = Toast::new("first", long_title).closable().build(&k);
         let t2 = Toast::new("second", "Second").build(&k);
         root(col(), [ToastRegion::new().toast(t1).toast(t2).build(&k)])
@@ -45,19 +44,9 @@ fn toast_and_region_defaults_stay_unchanged() {
     let region = find_rect(&rt, "toast-region");
 
     assert!((first[2] - 320.0).abs() < 0.5, "default Toast width is 320 pt, got {}", first[2]);
-    assert!(
-        (title[3] - 20.0).abs() < 0.5,
-        "default truncated title stays one 20 pt line, got {}",
-        title[3]
-    );
-    assert!(
-        ((region[0] + region[2]) - (800.0 - 32.0)).abs() < 0.5,
-        "default right inset is 32 pt: region={region:?}"
-    );
-    assert!(
-        ((region[1] + region[3]) - (600.0 - 48.0)).abs() < 0.5,
-        "default bottom inset is 48 pt: region={region:?}"
-    );
+    assert!((title[3] - 20.0).abs() < 0.5, "default truncated title stays one 20 pt line, got {}", title[3]);
+    assert!(((region[0] + region[2]) - (800.0 - 32.0)).abs() < 0.5, "default right inset is 32 pt: region={region:?}");
+    assert!(((region[1] + region[3]) - (600.0 - 48.0)).abs() < 0.5, "default bottom inset is 48 pt: region={region:?}");
     let gap = second[1] - (first[1] + first[3]);
     assert!((gap - 12.0).abs() < 0.5, "default ToastRegion gap is 12 pt, got {gap}");
 }
@@ -70,8 +59,7 @@ fn toast_width_wrap_title_and_custom_children_layout() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let k = Kit::neutral(true);
-        let long_title =
-            "Background export encountered three validation warnings across multiple workspace files";
+        let long_title = "Background export encountered three validation warnings across multiple workspace files";
         let toast = Toast::new("job", long_title)
             .width(s.width)
             .wrap_title(s.wrap)

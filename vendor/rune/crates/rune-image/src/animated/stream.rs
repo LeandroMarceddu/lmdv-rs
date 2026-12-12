@@ -18,7 +18,7 @@ use crate::{ImageLimits, Mip, icc};
 #[derive(Clone)]
 pub(crate) struct DecodedFrame {
     pub index: usize,
-    pub mips: Arc<Vec<Mip>>,
+    pub mips: Arc<[Mip]>,
 }
 
 /// Request waiting behind an in-flight decode turn.
@@ -47,7 +47,7 @@ pub(crate) enum Phase {
 pub(crate) enum FinishOutcome {
     Frame {
         index: usize,
-        mips: Arc<Vec<Mip>>,
+        mips: Arc<[Mip]>,
         reached_target: bool,
     },
     Failed {
@@ -82,16 +82,16 @@ pub(crate) enum SelectedFrame {
     /// Show frame 0 from `Decoded::mips`.
     First,
     /// Show a decoded streamed frame (`index > 0`).
-    Streamed { index: usize, mips: Arc<Vec<Mip>> },
+    Streamed { index: usize, mips: Arc<[Mip]> },
 }
 
 /// Result of looking up a previously uploaded frame during `Backing::Gpu` slot reconstruction.
 pub(crate) enum Snapshot {
     /// The exact requested frame is still held.
-    Exact(Arc<Vec<Mip>>),
+    Exact(Arc<[Mip]>),
     /// The requested frame was trimmed or superseded; falls back to the currently held frame
     /// (`Some`) or frame 0 (`None`).
-    Fallback { actual_frame: usize, mips: Option<Arc<Vec<Mip>>> },
+    Fallback { actual_frame: usize, mips: Option<Arc<[Mip]>> },
 }
 
 /// Returns whether `cand` lies strictly between `shown` and `target` in forward cyclic
@@ -112,6 +112,7 @@ pub(crate) struct SlotState {
     shown: Option<DecodedFrame>,
     next: Option<DecodedFrame>,
     phase: Phase,
+    gauge: procwatch::Lease,
 }
 
 impl SlotState {
@@ -122,6 +123,14 @@ impl SlotState {
             shown: None,
             next: None,
             phase: Phase::Idle,
+            gauge: procwatch::Lease::empty(&crate::IMAGE_CACHES_GAUGE),
+        }
+    }
+
+    #[inline]
+    fn sync_gauge(&mut self) {
+        if procwatch::gauges_enabled() {
+            self.gauge.set(self.decoded_bytes());
         }
     }
 
@@ -142,7 +151,7 @@ impl SlotState {
 
     /// Transitions the slot on `Request`, `Finish`, or `Trim`, returning effects for the caller.
     pub(crate) fn step(&mut self, event: SlotEvent) -> Effects<SlotEffect> {
-        match event {
+        let fx = match event {
             SlotEvent::Request { target, wake } => {
                 if target == 0 || target >= self.valid_frames || self.has_frame(target) {
                     return Effects::none();
@@ -259,7 +268,9 @@ impl SlotState {
                 self.phase = Phase::Idle;
                 Effects::one(SlotEffect::Release { before_generation: self.generation })
             }
-        }
+        };
+        self.sync_gauge();
+        fx
     }
 
     /// Worker transition when picking up a queued `Decode` command for `generation`.
@@ -297,6 +308,7 @@ impl SlotState {
                 Some(nf) if nf > 0 => self.step(SlotEvent::Request { target: nf, wake: false }),
                 _ => Effects::none(),
             };
+            self.sync_gauge();
             return (SelectedFrame::First, fx);
         }
         if let Some(shown) = &self.shown && shown.index == target {
@@ -314,6 +326,7 @@ impl SlotState {
                 Some(nf) if nf > 0 => self.step(SlotEvent::Request { target: nf, wake: false }),
                 _ => Effects::none(),
             };
+            self.sync_gauge();
             return (SelectedFrame::Streamed { index: target, mips }, fx);
         }
         let shown_idx = self.shown.as_ref().map_or(0, |f| f.index);
@@ -325,6 +338,7 @@ impl SlotState {
             Some(f) => SelectedFrame::Streamed { index: f.index, mips: Arc::clone(&f.mips) },
             None => SelectedFrame::First,
         };
+        self.sync_gauge();
         (selected, fx)
     }
 
@@ -335,7 +349,7 @@ impl SlotState {
         frame_bytes(&self.shown).saturating_add(frame_bytes(&self.next))
     }
 
-    pub(crate) fn cached_frame(&self, frame: usize) -> Option<Arc<Vec<Mip>>> {
+    pub(crate) fn cached_frame(&self, frame: usize) -> Option<Arc<[Mip]>> {
         if let Some(f) = &self.shown && f.index == frame {
             return Some(Arc::clone(&f.mips));
         }
@@ -385,6 +399,7 @@ pub(crate) struct StreamMotion {
     plays: Option<u32>,
     source: OnceLock<Weak<rune_core::live::Source>>,
     slot: Mutex<LockedSlot>,
+    _bytes_lease: procwatch::Lease,
 }
 
 impl StreamMotion {
@@ -399,6 +414,7 @@ impl StreamMotion {
     ) -> Arc<Self> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let total_frames = ends.len();
+        let bytes_lease = crate::IMAGE_CACHES_GAUGE.track(bytes.len());
         Arc::new(Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             kind,
@@ -416,6 +432,7 @@ impl StreamMotion {
                 waiters: Vec::new(),
                 extra_sources: Vec::new(),
             }),
+            _bytes_lease: bytes_lease,
         })
     }
 
@@ -498,7 +515,7 @@ impl StreamMotion {
     }
 
     /// Selects the frame to show at animation time `t` and dispatches any prefetch/decode request.
-    pub(crate) fn select(self: &Arc<Self>, t: f64) -> (usize, Option<f64>, Option<Arc<Vec<Mip>>>) {
+    pub(crate) fn select(self: &Arc<Self>, t: f64) -> (usize, Option<f64>, Option<Arc<[Mip]>>) {
         let (selected, change, effects) = {
             let mut locked = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             let valid = locked.state.valid_frames().min(self.ends.len());
@@ -533,7 +550,7 @@ impl StreamMotion {
         target: usize,
         next_frame: Option<usize>,
         wake_source: &Arc<rune_core::live::Source>,
-    ) -> (usize, Option<Arc<Vec<Mip>>>, bool) {
+    ) -> (usize, Option<Arc<[Mip]>>, bool) {
         let (selected, exact, effects) = {
             let mut locked = self.slot.lock().unwrap_or_else(|e| e.into_inner());
             let valid = locked.state.valid_frames().min(self.ends.len());

@@ -16,6 +16,42 @@ use zeno::Placement;
 /// Maximum bitmap glyph dimension (px) returned after scaling.
 const MAX_DIM: u32 = 1024;
 
+/// Horizontal ink bounds `(x_min, x_max)` in px for an embedded colour bitmap glyph
+/// (`sbix` or `CBDT`), reading only header dimensions without decoding pixels.
+pub(crate) fn color_bounds_x(font: &skrifa::FontRef<'_>, glyph: u32, size: f32) -> Option<(f32, f32)> {
+    if !size.is_finite() || size <= 0.0 {
+        return None;
+    }
+    let gid = GlyphId::new(glyph);
+    let bitmap = [BitmapFormat::Sbix, BitmapFormat::Cbdt]
+        .into_iter()
+        .filter_map(|fmt| BitmapStrikes::with_format(font, fmt))
+        .find_map(|strikes| strikes.glyph_for_size(Size::new(size), gid))?;
+    if bitmap.ppem_x <= 0.0 {
+        return None;
+    }
+    let src_w = match &bitmap.data {
+        BitmapData::Png(bytes) if bytes.len() >= 24 && &bytes[..8] == b"\x89PNG\r\n\x1a\n" => {
+            u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]])
+        }
+        BitmapData::Bgra(_) => bitmap.width,
+        _ => return None,
+    };
+    if src_w == 0 {
+        return None;
+    }
+    let scale_x = size / bitmap.ppem_x;
+    let left = match bitmap.placement_origin {
+        Origin::TopLeft => bitmap.inner_bearing_x * scale_x,
+        Origin::BottomLeft => {
+            let upem = font.head().ok().map(|h| h.units_per_em()).unwrap_or(0);
+            let outer_x = if upem > 0 { bitmap.bearing_x * bitmap.ppem_x / upem as f32 } else { 0.0 };
+            (outer_x + bitmap.inner_bearing_x) * scale_x
+        }
+    };
+    Some((left, left + src_w as f32 * scale_x))
+}
+
 /// Colour bitmap image (`sbix` or `CBDT`) of `glyph` scaled to `size` px, wrapped in
 /// `Pixels` with its placement (`top` = rows above the baseline).
 pub(crate) fn rasterize_color(
@@ -97,12 +133,12 @@ pub(crate) fn rasterize_alpha(
     Some((alpha, Placement { left, top, width: dst_w, height: dst_h }))
 }
 
-#[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
+#[cfg(any(not(all(target_arch = "wasm32", target_os = "unknown")), feature = "png"))]
 fn decode_png(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     rune_image::png_rgba_bytes(bytes)
 }
 
-#[cfg(all(target_arch = "wasm32", not(feature = "png")))]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", not(feature = "png")))]
 fn decode_png(_bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
     None
 }
@@ -152,31 +188,41 @@ fn decode_mask(mask: &MaskData<'_>, w: u32, h: u32) -> Option<Vec<u8>> {
         }
     } else {
         let row_bytes = (wu.checked_mul(mask.bpp as usize)?).div_ceil(8);
-        if src.len() < row_bytes.checked_mul(hu)? {
+        let total_src = row_bytes.checked_mul(hu)?;
+        if src.len() < total_src {
             return None;
         }
-        for y in 0..hu {
-            let srow = &src[y * row_bytes..(y + 1) * row_bytes];
-            let drow = &mut out[y * wu..(y + 1) * wu];
-            match mask.bpp {
-                1 => {
+        match mask.bpp {
+            1 if len > 0 => {
+                for (srow, drow) in
+                    src[..total_src].chunks_exact(row_bytes).zip(out.chunks_exact_mut(wu))
+                {
                     for (x, dst) in drow.iter_mut().enumerate() {
                         *dst = ((srow[x >> 3] >> (7 - (x & 7))) & 1) * 255;
                     }
                 }
-                2 => {
+            }
+            2 if len > 0 => {
+                for (srow, drow) in
+                    src[..total_src].chunks_exact(row_bytes).zip(out.chunks_exact_mut(wu))
+                {
                     for (x, dst) in drow.iter_mut().enumerate() {
                         *dst = ((srow[x >> 2] >> (6 - ((x & 3) * 2))) & 3) * 85;
                     }
                 }
-                4 => {
+            }
+            4 if len > 0 => {
+                for (srow, drow) in
+                    src[..total_src].chunks_exact(row_bytes).zip(out.chunks_exact_mut(wu))
+                {
                     for (x, dst) in drow.iter_mut().enumerate() {
                         *dst = ((srow[x >> 1] >> (4 - ((x & 1) * 4))) & 0xF) * 17;
                     }
                 }
-                8 => drow.copy_from_slice(&srow[..wu]),
-                _ => return None,
             }
+            8 => out.copy_from_slice(&src[..len]),
+            1 | 2 | 4 => {}
+            _ => return None,
         }
     }
     Some(out)

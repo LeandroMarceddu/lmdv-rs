@@ -461,6 +461,79 @@ fn process_sampler_generation_rejects_stale_inflight_completion() {
     assert_eq!(sampler.latest(), Some(stale_sample));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn stale_worker_exit_guard_preserves_newer_worker_state_and_current_resets() {
+    use crate::process::native::WorkerState;
+
+    let sampler = ProcessSampler::default();
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Stopped);
+
+    // Spawn worker A and hold its exit guard past the point where it transitions to Stopped.
+    let lease_a = sampler.subscribe();
+    let Some(gen_a) = sampler.step_request_for_test() else {
+        panic!("initial request must spawn worker A");
+    };
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Requested);
+    let guard_a = sampler.exit_guard_for_test(gen_a);
+    let read_gen_a = sampler.generation();
+    sampler.set_worker_state_for_test(WorkerState::Reading { queued: false });
+
+    // Last lease drops and worker A marks itself Stopped via complete_read before guard_a drops.
+    drop(lease_a);
+    let sample = MemorySample {
+        at: rune::time::now(),
+        usage: Usage::default(),
+        heap_live_bytes: None,
+    };
+    sampler.complete_read_for_test(read_gen_a, sample);
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Stopped);
+
+    // UI re-subscribes and spawns worker B in the gap before worker A's guard runs Drop.
+    let lease_b = sampler.subscribe();
+    let Some(gen_b) = sampler.step_request_for_test() else {
+        panic!("re-subscribe request must spawn worker B");
+    };
+    assert_eq!(gen_b, gen_a.wrapping_add(1));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Requested);
+    let guard_b = sampler.exit_guard_for_test(gen_b);
+
+    // Dropping stale guard_a must leave worker B's Requested state intact and prevent a 3rd spawn.
+    drop(guard_a);
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Requested);
+    assert_eq!(sampler.step_request_for_test(), None);
+
+    // Stale worker guards must also leave Reading (unqueued/queued) and Idle states untouched.
+    sampler.set_worker_state_for_test(WorkerState::Reading { queued: false });
+    drop(sampler.exit_guard_for_test(gen_a));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Reading { queued: false });
+    assert_eq!(sampler.step_request_for_test(), None);
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Reading { queued: true });
+    drop(sampler.exit_guard_for_test(gen_a));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Reading { queued: true });
+    sampler.set_worker_state_for_test(WorkerState::Idle);
+    drop(sampler.exit_guard_for_test(gen_a));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Idle);
+
+    // Current worker B's guard still resets to Stopped even after a subscriber generation bump.
+    sampler.set_worker_state_for_test(WorkerState::Reading { queued: false });
+    let prev_sub_gen = sampler.generation();
+    drop(lease_b);
+    let _lease_c = sampler.subscribe();
+    assert_ne!(sampler.generation(), prev_sub_gen);
+    drop(guard_b);
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Stopped);
+
+    // Subsequent request spawns a fresh worker C with the next monotonic generation.
+    let Some(gen_c) = sampler.step_request_for_test() else {
+        panic!("request after current worker exit must spawn worker C");
+    };
+    assert_eq!(gen_c, gen_b.wrapping_add(1));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Requested);
+    drop(sampler.exit_guard_for_test(gen_c));
+    assert_eq!(sampler.worker_state_for_test(), WorkerState::Stopped);
+}
+
 #[test]
 fn record_cache_is_noop_while_hidden() {
     let mut mon = WindowMonitor::new(MonitorConfig::default()).unwrap();
@@ -506,4 +579,103 @@ fn latest_frame_tracks_drawn_samples_wraps_and_clears() {
     // Control::Clear resets latest_frame to None.
     mon.control(Control::Clear, t(base, 201_000));
     assert_eq!(mon.latest_frame(), None);
+}
+
+#[test]
+fn stage_times_80b_saturation_and_roundtrip_parity() {
+    assert_eq!(std::mem::size_of::<StageTimes>(), 80);
+
+    let mut st = StageTimes::default();
+    st.add_stage(FrameStage::View, Duration::from_nanos(123_456));
+    st.add_stage(FrameStage::Layout, Duration::from_nanos(987_654));
+    st.add_stage(FrameStage::Present, Duration::from_micros(2_500));
+    st.add_stage(FrameStage::Acquire, Duration::from_micros(400));
+    assert_eq!(st.get(FrameStage::View), Duration::from_nanos(123_456));
+    assert_eq!(st.get(FrameStage::Layout), Duration::from_nanos(987_654));
+    assert_eq!(st.pacing_calls(), Duration::from_micros(2_900));
+    assert_eq!(st.largest_non_pacing_stage(), Some(FrameStage::Layout));
+    assert_eq!(st.group(StageGroup::View), Duration::from_nanos(123_456));
+    assert_eq!(st.group(StageGroup::Pacing), Duration::from_micros(2_900));
+    assert_eq!(st.largest_in(StageGroup::Pacing), Some(FrameStage::Present));
+    let collected: Vec<_> = st.iter().collect();
+    assert_eq!(collected.len(), 4);
+
+    // Saturates cleanly at u32::MAX ns (~4.295 s) on single oversized adds and cumulative adds.
+    let sat = Duration::from_nanos(u64::from(u32::MAX));
+    st.add_stage(FrameStage::Paint, Duration::from_secs(10));
+    assert_eq!(st.get(FrameStage::Paint), sat);
+    st.add_stage(FrameStage::Encode, Duration::from_secs(3));
+    st.add_stage(FrameStage::Encode, Duration::from_secs(3));
+    assert_eq!(st.get(FrameStage::Encode), sat);
+    assert_eq!(st.largest_non_pacing_stage(), Some(FrameStage::Paint));
+
+    // StatsWindow input_to_frame packs Option<Duration> as u32 ns with u32::MAX sentinel without
+    // colliding when an oversized Some(Duration) saturates at u32::MAX - 1.
+    let mut mon = WindowMonitor::new(MonitorConfig::default()).unwrap();
+    mon.set_visible(true);
+    let base = rune::time::now();
+    mon.observe_encoded_parts(t(base, 1_000), 1, FrameOutcome::Drawn, Some(1.0), Some(0.5), None, None);
+    assert_eq!(mon.input_to_frame_p95(), None);
+    mon.observe_encoded_parts(
+        t(base, 2_000),
+        2,
+        FrameOutcome::Drawn,
+        Some(1.0),
+        Some(0.5),
+        Some(Duration::from_secs(10)),
+        None,
+    );
+    assert_eq!(
+        mon.input_to_frame_p95(),
+        Some(Duration::from_nanos(u64::from(u32::MAX - 1)))
+    );
+}
+
+#[test]
+fn input_and_motion_stages_group_under_host_and_nest_text_without_double_count() {
+    assert_eq!(EXPORT_STAGE_COUNT, 20);
+    assert_eq!(STAGE_NAMES[17], "input");
+    assert_eq!(STAGE_NAMES[18], "motion");
+    assert_eq!(STAGE_NAMES[19], "other");
+    assert_eq!(default_stage_group(FrameStage::Input), StageGroup::Host);
+    assert_eq!(default_stage_group(FrameStage::Motion), StageGroup::Host);
+
+    let mut reducer = crate::stages::AttemptReducer::default();
+    let base = rune::time::now();
+    // Redraw (0..5000 us)
+    //   Runtime (100..4900 us)
+    //     Input (200..1500 us)
+    //       Text (400..1000 us) -> 600 us exclusive Text; 700 us exclusive Input
+    //     Motion (2000..4500 us)
+    //       Text (2100..2600 us) -> 500 us exclusive Text
+    //       Paint (3000..4000 us) -> 1000 us exclusive Paint; 1000 us exclusive Motion
+    let events = [
+        (0, FrameStage::Redraw, StageBoundary::Begin),
+        (100, FrameStage::Runtime, StageBoundary::Begin),
+        (200, FrameStage::Input, StageBoundary::Begin),
+        (400, FrameStage::Text, StageBoundary::Begin),
+        (1_000, FrameStage::Text, StageBoundary::End),
+        (1_500, FrameStage::Input, StageBoundary::End),
+        (2_000, FrameStage::Motion, StageBoundary::Begin),
+        (2_100, FrameStage::Text, StageBoundary::Begin),
+        (2_600, FrameStage::Text, StageBoundary::End),
+        (3_000, FrameStage::Paint, StageBoundary::Begin),
+        (4_000, FrameStage::Paint, StageBoundary::End),
+        (4_500, FrameStage::Motion, StageBoundary::End),
+        (4_900, FrameStage::Runtime, StageBoundary::End),
+        (5_000, FrameStage::Redraw, StageBoundary::End),
+    ];
+    for (us, stage, boundary) in events {
+        reducer.on_stage_parts(t(base, us), stage, boundary, Some(7));
+    }
+    let (stages, _) = reducer.take_for_encoded(7);
+    let stages = stages.expect("balanced nested Input/Motion/Text attempt");
+    assert_eq!(stages.get(FrameStage::Redraw), Duration::from_micros(200));
+    assert_eq!(stages.get(FrameStage::Runtime), Duration::from_micros(1_000));
+    assert_eq!(stages.get(FrameStage::Input), Duration::from_micros(700));
+    assert_eq!(stages.get(FrameStage::Motion), Duration::from_micros(1_000));
+    assert_eq!(stages.get(FrameStage::Text), Duration::from_micros(1_100));
+    assert_eq!(stages.get(FrameStage::Paint), Duration::from_micros(1_000));
+    assert_eq!(stages.group(StageGroup::Host), Duration::from_micros(2_900));
+    assert_eq!(stages.total_exclusive_nanos(), 5_000_000);
 }

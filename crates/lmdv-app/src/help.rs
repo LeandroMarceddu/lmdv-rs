@@ -693,7 +693,7 @@ fn help_link(label: impl Into<String>, key: &str, url: &str, kit: &Kit) -> El {
     Button::new(label.into())
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Small)
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             if let Err(error) = tx.open_url(&target) {
                 state.notice(lmdv_i18n::t!("msg.openFailed", "name" => notice_url.clone(), "err" => error));
             }

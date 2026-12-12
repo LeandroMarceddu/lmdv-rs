@@ -89,9 +89,7 @@ pub fn block_wire() -> BlockWire {
                 state.editor.preview_point.set(Some([point.window_x, point.window_y]));
                 state.editor.preview_block.set(block_index(&hovered.key));
             })
-            .on_double_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
-                state.preview_double_press_head(&pressed, tx)
-            })
+            .on_double_press(move |state: &mut WindowState, tx: &mut Tx| state.preview_double_press_head(&pressed, tx))
             .on_secondary_press(move |state: &mut WindowState, point, _| state.show_block_menu_head(&menu, point))
     })
 }

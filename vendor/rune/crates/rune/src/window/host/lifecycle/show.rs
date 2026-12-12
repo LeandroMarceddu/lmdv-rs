@@ -3,15 +3,18 @@
 use super::*;
 use crate::window::DriverBridge;
 
-/// Whether a live native window in `life` should receive a `flash(on)` OS attention call.
+/// Whether a live native window in `life` should receive an OS user-attention call.
 ///
-/// Starting attention (`on == true`) requires `Life::Shown` (including minimized and occluded
-/// windows). Clearing (`on == false`) also runs on `Life::Hidden` while the native window is
-/// still alive so stale OS urgency hints (e.g. X11 `WM_HINTS.urgent`) can be cleared.
-pub(in crate::window) const fn flash_applies_in_life(life: Life, on: bool) -> bool {
+/// Starting attention (`Some(_)`) requires `Life::Shown` (including minimized and occluded
+/// windows). Clearing (`None`) also runs on `Life::Hidden` while the native window is still alive
+/// so stale OS urgency hints (e.g. X11 `WM_HINTS.urgent`) can be cleared.
+pub(in crate::window) const fn flash_applies_in_life(
+    life: Life,
+    attention: Option<crate::window::Attention>,
+) -> bool {
     match life {
         Life::Shown { .. } => true,
-        Life::Hidden { .. } => !on,
+        Life::Hidden { .. } => attention.is_none(),
         Life::Unopened | Life::Finished => false,
     }
 }
@@ -51,11 +54,13 @@ impl Host {
     }
 
     pub(in crate::window) fn show(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(t) = self.gpu_telemetry.as_deref_mut() { t.invalidate_gpu_meta(); }
         if self.launcher() { self.reveal_launcher(event_loop); return; }
         self.reveal(event_loop, Reveal::Show, None);
     }
 
     pub(in crate::window) fn open(&mut self, event_loop: &ActiveEventLoop, token: Option<String>) {
+        if let Some(t) = self.gpu_telemetry.as_deref_mut() { t.invalidate_gpu_meta(); }
         if self.launcher() { self.reveal_launcher(event_loop); return; }
         // Always read and clear the process's initial startup token env on the first window so
         // child processes and later windows never inherit it, while letting an explicit token win.
@@ -66,6 +71,22 @@ impl Host {
 
     /// The window shown, or not, so far: the shown one, and nothing while it's hidden.
     pub(in crate::window) fn shown_win(&self) -> Option<&Win> { self.win.as_ref().filter(|_| self.life.shown()) }
+
+    /// Marks the currently shown window active (clearing `idle` and any cached resting snapshot),
+    /// non-quiet and touched, drops any active frame hold, and requests a redraw.
+    pub(super) fn request_active_redraw(&mut self) {
+        if !self.life.shown() || self.win.is_none() {
+            return;
+        }
+        self.reset_frame_hold();
+        self.idle = false;
+        if let Some(w) = self.win.as_mut() {
+            crate::window::Presented::invalidate(&mut w.presented);
+            w.timer_frame.no_longer_quiet();
+            w.loop_frame.touched();
+            w.request_redraw();
+        }
+    }
 
     /// The window as a reveal finds it.
     fn found(&self) -> Found {
@@ -120,6 +141,8 @@ impl Host {
                 }
                 RevealEffect::Unminimize => if let Some(w) = &self.win {
                     unminimize_window(w, true, restore_maximized);
+                    #[cfg(target_os = "macos")]
+                    self.native_handle.refresh_macos_minimized(&w.window);
                 },
                 RevealEffect::Settle => {
                     if !built { self.app.rt_mut().settle_reveal(); }
@@ -129,6 +152,13 @@ impl Host {
                     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
                     let was_shown = self.life.shown();
                     self.life.show();
+                    self.native_handle.set_shown(true);
+                    #[cfg(target_os = "macos")]
+                    if let Some(w) = &self.win {
+                        self.native_handle.refresh_macos_minimized(&w.window);
+                    }
+                    #[cfg(target_os = "macos")]
+                    self.sync_display_frame_latency();
                     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
                     if !was_shown {
                         self.note_wayland_flash_shown();
@@ -137,13 +167,20 @@ impl Host {
                     self.app.set_live_visible(live);
                     self.placement_watch.mark_dirty();
                     self.sync_keep_awake();
+                    self.sync_window_opacity_on_show();
                 }
                 RevealEffect::KeepSystemCover => {
                     self.life.show_preserving_system_cover();
+                    self.native_handle.set_shown(true);
+                    #[cfg(target_os = "macos")]
+                    if let Some(w) = &self.win {
+                        self.native_handle.refresh_macos_minimized(&w.window);
+                    }
                     self.sync_recover_wake();
                     self.app.set_live_visible(false);
                     self.placement_watch.mark_dirty();
                     self.sync_keep_awake();
+                    self.sync_window_opacity_on_show();
                 }
                 RevealEffect::CancelTimerFrame => self.app.rt_mut().cancel_timer_frame(),
                 RevealEffect::Number => if let Some(w) = &self.win {
@@ -206,7 +243,23 @@ impl Host {
         true
     }
 
+    /// Whether `--inspect-background` currently locks this window out of foreground activation.
+    #[inline]
+    pub(in crate::window) fn inspect_background_locked(&self) -> bool {
+        #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+        {
+            self.inspect.background_lock
+        }
+        #[cfg(not(any(feature = "tooling", feature = "hot", debug_assertions, test)))]
+        {
+            false
+        }
+    }
+
     pub(in crate::window) fn focus(&mut self, event_loop: &ActiveEventLoop) {
+        if self.inspect_background_locked() {
+            return;
+        }
         let Some(w) = self.shown_win() else { return };
         unminimize_window(w, w.is_minimized_native(), false);
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
@@ -221,17 +274,17 @@ impl Host {
         }
     }
 
-    /// Requests (`true`) or clears (`false`) non-focus-stealing user attention without raising,
+    /// Requests (`Some(_)`) or clears (`None`) non-focus-stealing user attention without raising,
     /// unminimizing, requesting focus, or scheduling a redraw.
-    pub(in crate::window) fn flash(&mut self, on: bool) {
-        if !flash_applies_in_life(self.life, on) { return; }
+    pub(in crate::window) fn flash(&mut self, attention: Option<crate::window::Attention>) {
+        if !flash_applies_in_life(self.life, attention) { return; }
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         if self.wayland && self.flash_wait.is_some() {
-            self.wayland_flash(on);
+            self.wayland_flash(attention);
             return;
         }
         let Some(w) = self.win.as_ref() else { return };
-        w.flash(on);
+        w.flash(attention);
     }
 
     /// Wayland: activates this window with an explicit token, or requests an `xdg_activation_v1`
@@ -426,11 +479,11 @@ impl Host {
     }
 
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-    fn wayland_flash(&mut self, on: bool) {
-        if !on {
+    fn wayland_flash(&mut self, attention: Option<crate::window::Attention>) {
+        if attention.is_none() {
             self.cancel_wayland_flash();
             if let Some(w) = self.win.as_ref() {
-                w.flash(false);
+                w.flash(None);
             }
             return;
         }

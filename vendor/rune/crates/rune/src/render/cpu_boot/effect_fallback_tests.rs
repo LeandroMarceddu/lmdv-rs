@@ -54,7 +54,7 @@ fn render_cpu_el<F: Fn() -> El + 'static>(build: F, size: (u32, u32), scale: f32
 
 #[test]
 fn layout_sizes_and_abi_packing_invariants() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
     assert_eq!(std::mem::size_of::<Instance>(), 128);
 
@@ -493,7 +493,10 @@ fn subtree_capture_paints_fallback_even_while_window_is_on_gpu() {
     rt.set_renderer_kind(RendererKind::Gpu);
     rt.frame(0.0);
 
-    let captured = subtree::paint_subtree_pixels(rt.core_mut(), "card", None).expect("subtree capture");
+    let core = rt.core_mut();
+    let capture = core.prepare_subtree_capture("card").expect("prepare subtree capture");
+    let captured = subtree::paint_prepared_subtree_pixels(&capture, "card", &mut core.text.atlas, &core.images, None)
+        .expect("subtree capture");
     let (w, h, data) = captured.to_rgba().expect("snapshot pixels");
     assert_eq!((w, h), (40, 24));
     // Subtree capture returns straight RGBA bytes.

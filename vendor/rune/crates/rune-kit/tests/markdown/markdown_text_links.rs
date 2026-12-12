@@ -37,11 +37,8 @@ fn view(s: &App, _: &mut Cx<App>) -> El {
     let hl_bg = Color { r: 0.9, g: 0.7, b: 0.1, a: 0.35 };
     let link_bg = Color { r: 0.2, g: 0.4, b: 0.9, a: 0.2 };
     let matches = find(&s.src, "@410/8", Case::Sensitive);
-    let highlights: Vec<_> = matches
-        .into_iter()
-        .enumerate()
-        .map(|(i, r)| (r, Highlight::new().bg(hl_bg).key(format!("hl-{i}"))))
-        .collect();
+    let highlights: Vec<_> =
+        matches.into_iter().enumerate().map(|(i, r)| (r, Highlight::new().bg(hl_bg).key(format!("hl-{i}")))).collect();
     col().w(560.0).padding(8.0).child(
         Markdown::new(s.src.clone())
             .selectable(true)
@@ -75,22 +72,13 @@ fn text_links_end_to_end_across_blocks_code_links_highlights_and_copy() {
         "~~~\n@410/8 in fence\n~~~\n\n",
         "    @410/8 in indented code\n",
     );
-    let mut rt = Runtime::new(
-        App { src: src.into(), rev: 1, ..App::default() },
-        view,
-        (560.0, 900.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt =
+        Runtime::new(App { src: src.into(), rev: 1, ..App::default() }, view, (560.0, 900.0), Env::new(true, 1.0));
     rt.frame(0.0);
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
 
-    let link_keys: Vec<String> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "link")
-        .filter_map(|e| e.key)
-        .collect();
+    let link_keys: Vec<String> = rt.elements().into_iter().filter(|e| e.role == "link").filter_map(|e| e.key).collect();
     assert_eq!(
         link_keys,
         [

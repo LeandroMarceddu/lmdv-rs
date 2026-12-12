@@ -1,6 +1,6 @@
 //! Cross-platform, race-free file scanning and change detection for `rune dev`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -73,16 +73,18 @@ impl SnapshotDiff {
     }
 
     pub fn all_changed(&self) -> Vec<String> {
-        let mut all = BTreeSet::new();
-        for k in self
-            .added
-            .iter()
-            .chain(self.removed.iter())
-            .chain(self.modified.iter())
-        {
-            all.insert(k.clone());
-        }
-        all.into_iter().collect()
+        let mut all =
+            Vec::with_capacity(self.added.len() + self.removed.len() + self.modified.len());
+        all.extend(
+            self.added
+                .iter()
+                .chain(self.removed.iter())
+                .chain(self.modified.iter())
+                .cloned(),
+        );
+        all.sort_unstable();
+        all.dedup();
+        all
     }
 }
 
@@ -130,7 +132,7 @@ pub fn is_ignored_file(path: &Path) -> bool {
 pub fn walk_files(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     walk_recursive(root, root, &mut out);
-    out.sort();
+    out.sort_unstable();
     out
 }
 
@@ -139,27 +141,29 @@ fn walk_recursive(root: &Path, dir: &Path, out: &mut Vec<String>) {
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
         if file_type.is_symlink() {
             continue;
         }
+        // Build the joined `PathBuf` only for entries that are walked or kept. A non-UTF-8 name
+        // never equals an ASCII skip name, so `to_str` matches the lossy comparison.
         if file_type.is_dir() {
             let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if SKIP_DIRS.iter().any(|skip| *skip == name_str) {
+            if name.to_str().is_some_and(|n| SKIP_DIRS.contains(&n)) {
                 continue;
             }
-            walk_recursive(root, &path, out);
-        } else if file_type.is_file()
-            && !is_ignored_file(&path)
-            && let Ok(rel) = path.strip_prefix(root)
-        {
-            let posix = crate::glob::normalize_rel(&rel.to_string_lossy());
-            if !posix.is_empty() {
-                out.push(posix);
+            walk_recursive(root, &entry.path(), out);
+        } else if file_type.is_file() {
+            let path = entry.path();
+            if !is_ignored_file(&path)
+                && let Ok(rel) = path.strip_prefix(root)
+            {
+                let posix = crate::glob::normalize_rel(&rel.to_string_lossy());
+                if !posix.is_empty() {
+                    out.push(posix);
+                }
             }
         }
     }

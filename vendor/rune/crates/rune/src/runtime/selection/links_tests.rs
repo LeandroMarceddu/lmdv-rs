@@ -70,7 +70,7 @@ fn close(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 fn text_node_index(rt: &Runtime<Doc>) -> usize {
-    rt.tree.nodes.iter().position(|n| n.text.is_some()).expect("text node")
+    rt.tree.nodes.iter().position(|n| n.text().is_some()).expect("text node")
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn keyed_highlight_target_lays_out_only_matching_highlights() {
     let i = text_node_index(&rt);
     let all_boxes = core.highlight_boxes_in(&core.tree.nodes, i, core.tree.nodes[i].target, 1.0);
     let expected_for = |key: &str| {
-        let spec = core.tree.nodes[i].text.as_ref().unwrap();
+        let spec = core.tree.nodes[i].text().unwrap();
         let wanted: Vec<usize> = spec.cold.highlights.iter().enumerate()
             .filter_map(|(k, h)| (h.key.as_deref() == Some(key)).then_some(k))
             .collect();
@@ -117,7 +117,7 @@ fn keyed_highlight_inline_target_lays_out_only_matching_highlights() {
     let core = rt.core();
     let i = text_node_index(&rt);
     let n = &core.tree.nodes[i];
-    let spec = n.text.as_ref().unwrap();
+    let spec = n.text().unwrap();
     let all_inline = core.span_inline_boxes(n, n.target, 1.0, spec.cold.highlights.iter().map(|h| (h.start, h.end)));
     let expected_for = |key: &str| {
         let wanted: Vec<usize> = spec.cold.highlights.iter().enumerate()
@@ -153,7 +153,7 @@ fn find_highlight_lays_out_only_first_matching_highlight() {
     let i = text_node_index(&rt);
     let drawn_boxes = core.highlight_boxes(i, core.drawn_box(i));
     let expected_center = |key: &str| {
-        let spec = core.tree.nodes[i].text.as_ref().unwrap();
+        let spec = core.tree.nodes[i].text().unwrap();
         let k = spec.cold.highlights.iter().position(|h| h.key.as_deref() == Some(key)).unwrap();
         let (_, r) = drawn_boxes.iter().find(|(j, _)| *j == k).unwrap();
         ((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5)
@@ -273,7 +273,7 @@ fn settle_link_doc(rt: &mut Runtime<LinkDoc>) {
 }
 
 fn link_text_node_index(rt: &Runtime<LinkDoc>) -> usize {
-    rt.tree.nodes.iter().position(|n| n.text.is_some()).expect("text node")
+    rt.tree.nodes.iter().position(|n| n.text().is_some()).expect("text node")
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn find_link_lays_out_only_first_matching_link() {
     let i = link_text_node_index(&rt);
     let drawn_boxes = core.link_boxes(i, core.drawn_box(i));
     let link_index = |id: &str| {
-        core.tree.nodes[i].text.as_ref().unwrap().cold.links.iter().position(|l| l.id == id).unwrap()
+        core.tree.nodes[i].text().unwrap().cold.links.iter().position(|l| l.id == id).unwrap()
     };
     let expected_center = |id: &str| {
         let k = link_index(id);
@@ -330,7 +330,7 @@ fn focused_link_menu_lays_out_only_focused_link() {
     let i = link_text_node_index(&rt);
     let drawn_boxes = rt.core().link_boxes(i, rt.core().drawn_box(i));
     let expected_bottom_left = |rt: &Runtime<LinkDoc>, id: &str| {
-        let k = rt.core().tree.nodes[i].text.as_ref().unwrap().cold.links.iter().position(|l| l.id == id).unwrap();
+        let k = rt.core().tree.nodes[i].text().unwrap().cold.links.iter().position(|l| l.id == id).unwrap();
         let (_, r) = drawn_boxes.iter().find(|(j, _)| *j == k).unwrap();
         (r[0], r[3])
     };
@@ -440,10 +440,12 @@ fn reference_link_decos(
     for &(a, b, p, bg_pad, has_rings) in &fx.0 {
         for (bb, line) in boxes(layout, len, a, b) {
             let (x0, w) = (origin[0] + bb.x0 as f32, (bb.x1 - bb.x0) as f32);
+            let l = layout.get(line);
+            let byte = l.as_ref().map_or(b, |l| (l.text_range().end as u32).min(b)).saturating_sub(1);
             if p.bg.is_some() || p.ring.is_some() {
                 let pad = bg_pad * s;
                 let (mut y0, mut y1) = ((origin[1] + bb.y0 as f32).round(), (origin[1] + bb.y1 as f32).round());
-                if let Some(l) = layout.get(line) {
+                if let Some(l) = &l {
                     let base = origin[1] + l.metrics().baseline;
                     let (mut asc, mut desc) = (0.0f32, 0.0f32);
                     for run in l.runs() {
@@ -492,14 +494,16 @@ fn reference_link_decos(
                     out.push(PaintedDeco {
                         deco: Deco { rect, color: p.bg.unwrap_or(Color::TRANSPARENT), radius: 4.0 * s },
                         ring,
+                        ring_sides: None,
                         corners: None,
-                        byte: b.saturating_sub(1),
+                        pattern: None,
+                        byte, line_index: line as u32,
                     });
                 }
             }
-            if let (Some(c), Some(l)) = (p.underline, layout.get(line)) {
+            if let (Some(c), Some(l)) = (p.underline, &l) {
                 let y = (origin[1] + l.metrics().baseline + 2.0 * s).round();
-                let (x0, x1) = crate::text::underline_edges(&l, origin[0], bb.x0 as f32, bb.x1 as f32);
+                let (x0, x1) = crate::text::underline_edges(l, origin[0], bb.x0 as f32, bb.x1 as f32);
                 let w = x1 - x0;
                 if let Some(d) = out.iter_mut().find(|d| {
                     d.radius == 0.0
@@ -512,8 +516,10 @@ fn reference_link_decos(
                     out.push(PaintedDeco {
                         deco: Deco { rect: [x0, y, w, s.max(1.0)], color: c, radius: 0.0 },
                         ring: None,
+                        ring_sides: None,
                         corners: None,
-                        byte: 0,
+                        pattern: None,
+                        byte, line_index: line as u32,
                     });
                 }
             }
@@ -527,7 +533,7 @@ fn deco_snapshot(out: &[PaintedDeco]) -> Vec<([f32; 4], Color, f32, Option<(Colo
 }
 
 fn clone_decos(out: &[PaintedDeco]) -> Vec<PaintedDeco> {
-    out.iter().map(|d| PaintedDeco { deco: d.deco, ring: d.ring, corners: d.corners, byte: d.byte }).collect()
+    out.iter().map(|d| PaintedDeco { deco: d.deco, ring: d.ring, ring_sides: d.ring_sides, corners: d.corners, pattern: d.pattern, byte: d.byte, line_index: d.line_index }).collect()
 }
 
 #[test]
@@ -737,7 +743,7 @@ fn link_fx_decos_matches_reference_for_split_rings_inline_code_and_overlaps() {
     }
 }
 fn reference_link_at(core: &RuntimeCore, i: usize, x: f32, y: f32) -> Option<usize> {
-    if core.tree.nodes[i].text.as_ref().is_none_or(|t| t.cold.links.is_empty()) { return None; }
+    if core.tree.nodes[i].text().is_none_or(|t| t.cold.links.is_empty()) { return None; }
     let (rect, ux, uy) = core.unturned_box_and_point(i, x, y);
     core.link_boxes(i, rect).into_iter()
         .find(|(_, r)| contains(*r, ux, uy)).map(|(k, _)| k)
@@ -877,7 +883,7 @@ fn link_at_matches_reference_for_clip_edges_overlaps_elided_and_paragraphs() {
     }
     let mut ort = Runtime::new((), overlap_view, (240.0, 60.0), Env::new(true, 1.0));
     ort.frame(0.0);
-    let oi = ort.tree.nodes.iter().position(|n| n.text.is_some()).unwrap();
+    let oi = ort.tree.nodes.iter().position(|n| n.text().is_some()).unwrap();
     let oboxes = ort.core().link_boxes(oi, ort.core().drawn_box(oi));
     for (_, r) in &oboxes {
         let (mx, my) = ((r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5);

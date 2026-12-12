@@ -57,8 +57,11 @@
 //!   and supported diagram to [`RenderWires::media`] as a [`MediaRef`]; the app
 //!   adds the open affordance, the modal stage and its pan/zoom (V-01–V-10).
 //!   The media's own markup stays this renderer's.
-//! * **Media playback and subtitle tracks** — Rune has no Linux media backend;
-//!   video/audio are placeholder cards with `media:<src>` (M-27/M-28 gap).
+//! * **Media playback and subtitle tracks** — a caller-supplied
+//!   [`MediaResolver`] may return a native Rune [`rune::Player`] for a block
+//!   `<video>`/`<audio>`, which the renderer draws with `El::video`; without one
+//!   (or when the player fails) video/audio stay placeholder cards with
+//!   `media:<src>`. `<track>` subtitles remain a substitute (M-27/M-28 gap).
 //! * **Link policy and opening** — the tree only reports destinations; the app
 //!   resolves relative paths, fragments and refused network paths (M-30/M-31).
 //!   An HTML image map's `<area>` hit boxes come through
@@ -168,6 +171,29 @@ pub struct NoImages;
 
 impl ImageResolver for NoImages {
     fn resolve(&self, _src: &str, _alt: &str, _title: &str) -> Option<rune::Image> {
+        None
+    }
+}
+
+/// Hands the renderer a native player for a block `<video>`/`<audio>` source.
+///
+/// The app resolves `src` against the document folder and its path policy
+/// (M-24–M-31) and returns a [`rune::Player`] it owns (so playback state lives
+/// with the window, not the renderer). The renderer only reads the player's
+/// state and natural size to decide whether to draw it. `None` means no player
+/// is available: the renderer keeps the existing placeholder card and its
+/// “Open externally” chip.
+pub trait MediaResolver {
+    /// The player for `src`, or `None` to keep the placeholder card.
+    fn player(&self, src: &str, kind: MediaKind) -> Option<rune::Player>;
+}
+
+/// A [`MediaResolver`] with no players: every video/audio is its placeholder.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoMedia;
+
+impl MediaResolver for NoMedia {
+    fn player(&self, _src: &str, _kind: MediaKind) -> Option<rune::Player> {
         None
     }
 }
@@ -322,13 +348,18 @@ pub struct AreaRef {
     pub hit_box: [f32; 4],
 }
 
-/// What kind of media a [`MediaRef`] names.
+/// What kind of media a [`MediaRef`] names, or what a [`MediaResolver`] is
+/// asked to play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MediaKind {
     /// A block image, resolved through [`ImageResolver`].
     Image,
     /// A supported Mermaid diagram.
     Diagram,
+    /// A block `<video>`, played through [`MediaResolver`].
+    Video,
+    /// A block `<audio>`, played through [`MediaResolver`].
+    Audio,
 }
 
 /// One drawn image or Mermaid diagram, for the app's full-window preview
@@ -561,6 +592,8 @@ pub struct RenderOptions<'a> {
     pub math: &'a dyn MathResolver,
     /// Document images; [`NoImages`] shows the missing-image placeholder.
     pub images: &'a dyn ImageResolver,
+    /// Native block media players; [`NoMedia`] keeps the placeholder cards.
+    pub media: &'a dyn MediaResolver,
     /// App handlers (links, task checkboxes, block source mapping).
     pub wires: RenderWires,
     /// E-06: rendered diagrams reused while their source and theme are
@@ -599,6 +632,7 @@ impl<'a> RenderOptions<'a> {
             style,
             math,
             images,
+            media: &NoMedia,
             wires: RenderWires::default(),
             mermaid: None,
             details: None,
@@ -649,6 +683,15 @@ impl<'a> RenderOptions<'a> {
     /// headless gate) is unchanged by image maps.
     pub fn area_wire(mut self, wire: AreaWire) -> Self {
         self.wires.area = Some(wire);
+        self
+    }
+
+    /// Attaches the app's native block-media resolver.
+    ///
+    /// Without one the default [`NoMedia`] keeps every `<video>`/`<audio>` as
+    /// the placeholder card with its “Open externally” chip.
+    pub fn media(mut self, media: &'a dyn MediaResolver) -> Self {
+        self.media = media;
         self
     }
 

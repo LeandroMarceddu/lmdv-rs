@@ -14,7 +14,10 @@ fn view(s: &S, _: &mut Cx<S>) -> El {
     if s.more {
         menu = menu.item(MenuItem::new("New").key("new"));
     }
-    menu = menu.item(MenuItem::new("Add").key("add")).separator_keyed("edit-sep").item(MenuItem::new("Arrange").key("arrange"));
+    menu = menu
+        .item(MenuItem::new("Add").key("add"))
+        .separator_keyed("edit-sep")
+        .item(MenuItem::new("Arrange").key("arrange"));
     if s.custom {
         menu = menu.padding(6.0).separator_spacing(3.0, 9.0).inner_border(0.0);
     }

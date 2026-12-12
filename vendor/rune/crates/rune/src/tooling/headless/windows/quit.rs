@@ -62,8 +62,12 @@ impl HostedWindow {
         self.app.cancel_file_dialogs();
         self.app.cancel_shares();
         self.app.cancel_user_presence();
+        self.app.cancel_frame_captures(crate::CaptureError::WindowClosed);
         self.app.rt_mut().shell_request = None;
         let _ = self.app.rt_mut().take_user_close_request();
+        if !self.life.finished() {
+            self.app.release_compositor_gpu();
+        }
         self.life.finish();
     }
 }
@@ -86,7 +90,7 @@ impl WindowPool {
 
     /// Virtual-time deadline (`seconds`) of an active `on_quit_cleanup` wait, if any.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn cleanup_deadline(&self) -> Option<f64> {
+    pub(in crate::tooling::headless) fn cleanup_deadline(&self) -> Option<f64> {
         match self.quit {
             PoolQuit::WaitingCleanup { deadline, .. } => Some(deadline),
             PoolQuit::Running | PoolQuit::Exited => None,
@@ -199,18 +203,21 @@ impl WindowPool {
 
     /// Dispatches a scripted `Kind::QuitRequest` across live windows while respecting an active
     /// `on_quit_cleanup` phase and any `Tx::quit()` called inside `on_quit_request` / `on_quit`.
+    /// Returns `true` when all live windows accepted the quit (or a hook issued `Tx::quit()`),
+    /// and `false` when a window deferred or a quit was already in progress.
     pub(in crate::tooling::headless) fn handle_quit_request(
         &mut self,
         reason: QuitReason,
         now_t: f64,
-    ) {
+    ) -> bool {
         if self.quitting() {
             if reason.is_session_end() {
                 self.begin_quit(reason, now_t);
             }
-            return;
+            return false;
         }
         let mut quit_triggered = false;
+        let mut deferred = false;
         for w in &mut self.windows {
             if w.finished() {
                 continue;
@@ -225,12 +232,15 @@ impl WindowPool {
             }
             w.app.rt_mut().shell_request = prev_shell.max(hook_shell);
             if resp == QuitResponse::Defer {
+                deferred = true;
                 break;
             }
         }
         if quit_triggered {
             self.begin_quit(reason, now_t);
+            return true;
         }
+        !deferred
     }
 
     /// Waits on the wall clock for `--realtime` frame `k`, waking early to drain updates/requests

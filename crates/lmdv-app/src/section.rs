@@ -376,7 +376,7 @@ impl WindowState {
                     .shrink()
                     .min_w(0.0)
                     .hover(c.hover)
-                    .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+                    .on_press(move |state: &mut WindowState, tx: &mut Tx| {
                         section_pressed(state, heading, tx);
                     })
                     // A double click's second press is the one the guard swallows;

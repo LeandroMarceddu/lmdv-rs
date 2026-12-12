@@ -12,10 +12,7 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self {
-            interval: NumberFieldState::new(Some(15.0)),
-            threshold: NumberFieldState::empty(),
-        }
+        Self { interval: NumberFieldState::new(Some(15.0)), threshold: NumberFieldState::empty() }
     }
 }
 

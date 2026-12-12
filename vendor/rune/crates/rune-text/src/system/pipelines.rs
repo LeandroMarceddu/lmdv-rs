@@ -39,6 +39,32 @@ impl TextSystem {
         glyph_emit::set_ink_spans(&mut self.ink_spans, spans);
     }
 
+    /// Like [`Self::set_glyph_inks`], taking compact 24-byte [`ColorSpan`]s directly without
+    /// materializing 92-byte [`Span`]s.
+    pub fn set_glyph_color_inks(&mut self, element: Color, spans: &[ColorSpan]) {
+        self.apple.set_color_inks(element, spans);
+        self.windows.set_color_inks(element, spans);
+        self.ink_spans.clear();
+        let mut disjoint = true;
+        let mut last_end = 0u32;
+        for (i, s) in spans.iter().enumerate() {
+            if s.start < s.end {
+                let Some(ink) = i.checked_add(1).and_then(|n| u32::try_from(n).ok()) else {
+                    break;
+                };
+                if s.start < last_end {
+                    disjoint = false;
+                }
+                last_end = last_end.max(s.end);
+                self.ink_spans.push((s.start, s.end, ink));
+            }
+        }
+        if !disjoint && self.ink_spans.len() > 1 {
+            let input = std::mem::take(&mut self.ink_spans);
+            crate::layout::span_map::flatten_into(&input, &mut self.ink_spans);
+        }
+    }
+
     /// Whether glyphs rasterise with DirectWrite: `FontSmoothing::DirectWrite` where it exists.
     #[doc(hidden)]
     pub fn direct_write(&mut self) -> bool {
@@ -47,6 +73,31 @@ impl TextSystem {
 
     /// How glyphs rasterise and place ([`FontSmoothing`]).
     pub fn font_smoothing(&self) -> FontSmoothing { self.requested }
+
+    /// Whether fixed-scale translation/scroll glides may switch Windfoil text to per-pixel
+    /// outlines (`true` by default; `false` on low-fill-rate GPUs).
+    #[doc(hidden)]
+    #[inline]
+    pub fn outline_gliding(&self) -> bool { self.outline_gliding }
+
+    /// Controls whether fixed-scale translation/scroll glides may switch Windfoil text to
+    /// per-pixel outlines. Returns `true` if the setting changed.
+    #[doc(hidden)]
+    #[inline]
+    pub fn set_outline_gliding(&mut self, enabled: bool) -> bool {
+        if self.outline_gliding == enabled {
+            return false;
+        }
+        self.outline_gliding = enabled;
+        true
+    }
+
+    /// Whether fixed-scale translation/scroll glides currently emit per-pixel Windfoil outlines.
+    #[doc(hidden)]
+    #[inline]
+    pub fn draws_outline_glides(&self) -> bool {
+        self.outline_gliding && self.draws_outlines()
+    }
 
     /// Whether the next `begin_frame_pinned` will switch `smoothing` to match `requested` and `lcd_ok()`.
     #[doc(hidden)]
@@ -63,7 +114,7 @@ impl TextSystem {
     pub fn emit_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = rune_motion::Fx::default();
-        (self.atlas.clock, self.color_epoch, self.shaped_epoch, self.smoothing, self.apple.pipeline(), self.atlas.lcd, self.subpixel_order()).hash(&mut h);
+        (self.atlas.clock, self.color_epoch, self.shaped_epoch, self.smoothing, self.apple.pipeline(), self.atlas.lcd, self.subpixel_order(), self.outline_gliding).hash(&mut h);
         self.glide.map(f32::to_bits).hash(&mut h);
         self.glyph_effect.map(GlyphEffect::key_bits).hash(&mut h);
         h.finish()
@@ -107,8 +158,8 @@ impl TextSystem {
     #[doc(hidden)]
     pub fn glyph_shifts(&self) -> std::collections::HashMap<[u32; 3], f32> {
         self.atlas.map.iter()
-            .filter(|(k, _)| k.subpy != 0 && k.apple & (glyph_emit::DIRECT_WRITE_KEY | glyph_emit::WINDFOIL_KEY) != 0)
-            .filter_map(|(k, a)| a.mask().map(|a| ([(a.x as f32).to_bits(), (a.y as f32).to_bits(), (a.page as f32).to_bits()], k.subpy as f32 / glyph_emit::GLIDE_PHASES as f32)))
+            .filter(|(k, _)| k.subpy() != 0 && k.apple() & (glyph_emit::DIRECT_WRITE_KEY | glyph_emit::WINDFOIL_KEY) != 0)
+            .filter_map(|(k, a)| a.mask().map(|a| ([f32::from(a.x).to_bits(), f32::from(a.y).to_bits(), f32::from(a.page).to_bits()], k.subpy() as f32 / glyph_emit::GLIDE_PHASES as f32)))
             .collect()
     }
 

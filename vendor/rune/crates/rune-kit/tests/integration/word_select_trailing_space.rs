@@ -12,11 +12,7 @@ const SCALE: f32 = 1.0;
 const LINE: &str = "var config = ParseConfig(path) ?? Default;";
 
 fn win_word(word: &str) -> String {
-    if cfg!(target_os = "windows") {
-        format!("{word} ")
-    } else {
-        word.to_owned()
-    }
+    if cfg!(target_os = "windows") { format!("{word} ") } else { word.to_owned() }
 }
 
 fn find_suffix<S>(rt: &Runtime<S>, suffix: &str) -> ElementInfo {
@@ -33,12 +29,7 @@ fn line_glyphs<S>(rt: &Runtime<S>, e: &ElementInfo) -> Vec<(f32, f32)> {
         .iter()
         .filter(|i| i.params[1] == rune::render::KIND_GLYPH)
         .map(|i| ((i.rect[0] + i.rect[2] * 0.5) / SCALE, (i.rect[1] + i.rect[3] * 0.5) / SCALE))
-        .filter(|&(x, y)| {
-            x >= e.rect[0]
-                && x <= e.rect[0] + e.rect[2]
-                && y >= e.rect[1]
-                && y <= e.rect[1] + e.rect[3]
-        })
+        .filter(|&(x, y)| x >= e.rect[0] && x <= e.rect[0] + e.rect[2] && y >= e.rect[1] && y <= e.rect[1] + e.rect[3])
         .collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
@@ -93,11 +84,7 @@ fn diff_view_double_click_excludes_trailing_space_by_default_and_allows_opt_in()
     diff.set_annotations(vec![Annotation::new(0, LineRef::new(Side::New, 2), "c1")]);
 
     let mut rt = Runtime::new(
-        App {
-            diff,
-            note: TextEdit::new("prose comment here"),
-            trailing: false,
-        },
+        App { diff, note: TextEdit::new("prose comment here"), trailing: false },
         view,
         (1000.0, 420.0),
         Env::new(true, SCALE),

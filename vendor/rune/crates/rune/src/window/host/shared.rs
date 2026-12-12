@@ -53,7 +53,7 @@ pub(super) fn take_shared_frame_config<S: 'static>(
             hook: Box::new(move |e: crate::FrameObservation<'_>| f(e)),
         }
     });
-    let observability = crate::frame::stage::HostObservability::new(
+    let observability = crate::frame::stage::new_host_observability(
         crate::frame::stage::WindowObservability {
             on_frame_stage,
             on_frame_observation,
@@ -83,6 +83,8 @@ impl Host {
         let defaults = shared_state.defaults();
         let mut empty_overlays = Vec::new();
         let dynamic = cx.dynamic;
+        #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+        let inspect_socket = cx.inspect_socket;
         let (prepared, native_handle, slot, gpu_pool, wayland) = HostWaker::prepare(
             &spec.key,
             Some(handle),
@@ -126,14 +128,18 @@ impl Host {
         shared_rt.core.set_resize_edges_config(spec.resize_edges, spec.options.borderless);
         shared_rt.core.set_trackpad_momentum(defaults.trackpad_momentum.unwrap_or(crate::runtime::NATIVE_TRACKPAD_MOMENTUM));
 
+        let comp = spec.take_compositor();
         let SharedWindowSpec {
             size,
             min_size,
+            on_window_event,
             on_close_request,
             on_open_failed,
             on_close,
+            on_active_trim,
             options,
             placement,
+            on_edr_headroom,
             open_as,
             macos_window,
             windows_window,
@@ -147,6 +153,7 @@ impl Host {
             fit_content_height,
             open_inactive,
             keep_running,
+            prewarm_shaders,
             on_created,
             on_ready,
             ..
@@ -178,8 +185,10 @@ impl Host {
             },
             emoji_family: defaults.emoji_family.clone(),
             prewarm_effects: defaults.prewarm_effects,
+            prewarm_shaders: defaults.prewarm_shaders.clone(),
             gpu_loss_latch: defaults.gpu_loss_latch.clone(),
         };
+        let prewarm_shaders = prewarm_shaders.unwrap_or_else(|| defaults.prewarm_shaders.clone());
         let geometry = SpecGeometry {
             title: "",
             size,
@@ -191,23 +200,29 @@ impl Host {
             shared,
             shared_waker: prepared.waker.clone(),
             shared_defaults: Some(defaults.clone()),
-            comp: None,
+            comp,
             on_frame_drawn,
             on_close_request,
             on_quit_request: None,
             on_open_failed,
             on_close,
             on_rest: None,
+            on_memory_warning: None,
+            on_active_trim,
             on_quit: None,
             on_quit_cleanup: None,
             keep_visible_during_quit_cleanup: false,
             on_reopen: None,
             on_power: None,
+            on_clipboard_change: None,
             on_open_args: None,
             on_spotlight_open: None,
+            on_share: None,
             on_services: Default::default(),
+            on_window_event,
             on_geometry: None,
             on_placement,
+            on_edr: on_edr_headroom,
             turn_scope,
             turn_scope_key: None,
             keep_layout: None,
@@ -231,12 +246,15 @@ impl Host {
                 windows_window,
                 exclude_from_capture: None,
                 keep_awake: false,
+                system_chrome: crate::SystemChrome::default(),
                 color_scheme,
                 window_backdrop,
                 resize_anchor,
                 aspect_ratio,
                 frame_latency: None,
                 wide_color: false,
+                wide_color_blend: crate::WideColorBlend::Linear,
+                wide_color_depth: crate::WideColorDepth::Float16,
                 vsync,
                 native_handle,
                 hooks,
@@ -251,6 +269,8 @@ impl Host {
                 args,
                 keep_running,
                 dynamic,
+                #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+                inspect_socket,
                 release_gpu: false,
                 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
                 cpu_first: crate::CpuFirst::Auto,
@@ -261,6 +281,7 @@ impl Host {
                 gpu_loss_policy: defaults.gpu_loss_policy,
                 gpu_loss_latch: defaults.gpu_loss_latch,
                 prewarm_effects: defaults.prewarm_effects,
+                prewarm_shaders,
                 open_at_start: true,
                 fit_height: fit_content_height,
                 float_on_open: false,
@@ -285,3 +306,7 @@ impl Host {
 #[cfg(test)]
 #[path = "shared_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "shared_compositor_tests.rs"]
+mod compositor_tests;

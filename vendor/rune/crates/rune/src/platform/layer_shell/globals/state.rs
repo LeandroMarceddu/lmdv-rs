@@ -1,8 +1,9 @@
 //! Wayland registry state, protocol dispatchers, and queue drain helpers for `SharedGlobals`.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use rustc_hash::FxHashMap;
 use wayland_client::globals::{GlobalList, GlobalListContents};
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager;
@@ -10,6 +11,9 @@ use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_shm::WlShm;
+use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
+use wayland_client::protocol::wl_subsurface::WlSubsurface;
+use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_manager_v1::{
     self, ExtBackgroundEffectManagerV1,
@@ -84,14 +88,15 @@ pub(in crate::platform::layer_shell) struct OutputGlobal(pub(in crate::platform:
 
 #[derive(Default)]
 pub(super) struct GlobalsState {
-    pub(super) outputs: HashMap<u32, WlOutput>,
+    pub(super) outputs: FxHashMap<u32, WlOutput>,
     /// Current `wl_output.mode` refresh rate in millihertz per bound `wl_output` global name.
-    pub(super) output_refresh_mhz: HashMap<u32, u32>,
+    pub(super) output_refresh_mhz: FxHashMap<u32, u32>,
     pub(super) released_outputs: Arc<ReleasedOutputs>,
     /// Set once a surface created with no explicit output asks to follow `wl_surface.enter` /
     /// `wl_surface.leave`, so hot-plugged `wl_output` globals are bound automatically.
     pub(super) bind_all_outputs: bool,
     pub(super) shell: Option<(u32, ZwlrLayerShellV1)>,
+    pub(super) subcompositor: Option<(u32, WlSubcompositor)>,
     pub(super) cursor_shapes: Option<(u32, WpCursorShapeManagerV1)>,
     pub(super) pointer_gestures: Option<(u32, ZwpPointerGesturesV1)>,
     pub(super) fractional_scale_manager: Option<(u32, WpFractionalScaleManagerV1)>,
@@ -148,6 +153,9 @@ impl Dispatch<WlRegistry, GlobalListContents> for GlobalsState {
                 }
                 if let Some(shell) = take_bound(&mut state.shell, name) {
                     destroy_shell(conn, shell);
+                }
+                if let Some(sub) = take_bound(&mut state.subcompositor, name) {
+                    sub.destroy();
                 }
                 if let Some(shapes) = take_bound(&mut state.cursor_shapes, name) {
                     shapes.destroy();
@@ -208,6 +216,18 @@ impl Dispatch<WlCompositor, ()> for GlobalsState {
 
 impl Dispatch<WlRegion, ()> for GlobalsState {
     fn event(_: &mut Self, _: &WlRegion, _: <WlRegion as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlSurface, ()> for GlobalsState {
+    fn event(_: &mut Self, _: &WlSurface, _: <WlSurface as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlSubcompositor, ()> for GlobalsState {
+    fn event(_: &mut Self, _: &WlSubcompositor, _: <WlSubcompositor as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WlSubsurface, ()> for GlobalsState {
+    fn event(_: &mut Self, _: &WlSubsurface, _: <WlSubsurface as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 impl Dispatch<ZwlrLayerShellV1, ()> for GlobalsState {

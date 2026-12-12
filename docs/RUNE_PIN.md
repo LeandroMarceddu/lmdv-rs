@@ -1,12 +1,12 @@
 # Rune pin
 
 - Repository: https://github.com/anomalyco/rune
-- Snapshot commit: `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
+- Snapshot commit: `015f50049ba6a7fcfcb4fc5c68cd21e541b8ed51`
 - Branch: `dev`
-- Snapshot date: 2026-12-08
-- Upstream head checked 2026-12-08: `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
-  (same as the pin; 1,169 commits past the previous pin, including batched
-  post-layout highlight geometry in #3764)
+- Snapshot date: 2026-12-12
+- Upstream head checked 2026-12-12: `015f50049ba6a7fcfcb4fc5c68cd21e541b8ed51`
+  (same as the pin; 1,463 commits past the previous pin, including the Linux
+  Player backend #5324 and the rune-kit-core split #5485)
 - License: MIT
 - Toolchain pinned by upstream: Rust `1.99.1` (`rust-toolchain.toml`)
 

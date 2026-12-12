@@ -22,6 +22,7 @@ use std::time::Duration;
 use lmdv_core::{DocumentId, Draft, Eol, FileMeta, JobId, Prefs, TabId, WindowId};
 use lmdv_edit::spell::{Availability, DictionaryFiles, Spell};
 use lmdv_io::AppDirs;
+use lmdv_io::annotations::AnnotationFile;
 use lmdv_io::store::{
     DraftIssue, PositionTable, Recent, StoreHandle, StoreIssue, UiPrefs, load_draft_reported, load_positions_reported,
     load_prefs_reported, load_recents_reported, load_ui_reported,
@@ -78,6 +79,19 @@ pub enum JobMsg {
     TreeChanged { root: PathBuf },
     /// The recursive folder watch could not be installed.
     TreeWatchFailed { root: PathBuf, error: String },
+    /// An annotation sidecar read finished (OI-213). `NotFound` is a normal
+    /// empty sidecar; the UI keeps reading either way.
+    AnnotationsLoaded { job: JobId, doc: DocumentId, result: Result<AnnotationFile, ReadError> },
+    /// An annotation sidecar write finished (OI-213).
+    AnnotationsSaved { job: JobId, doc: DocumentId, result: Result<(), WriteError> },
+    /// A one-off text write (annotation Markdown, table CSV) finished.
+    TextWritten { job: JobId, path: PathBuf, kind: TextWriteKind, result: Result<(), WriteError> },
+    /// A pasted or dropped asset was stored beside the document (OI-216).
+    ///
+    /// `markdown` is the ready-to-insert image link; an error is a notice to
+    /// show. `tab` and `doc` carry the caret's context so a late answer cannot
+    /// insert into a tab the user has since switched away from.
+    AssetStored { job: JobId, doc: DocumentId, tab: TabId, result: Result<String, String> },
     /// A wiki-style local link probe finished (L-03/L-11).
     ///
     /// `tab`, `doc`, `dest`, `fragment` and `placement` are the click's own
@@ -92,6 +106,26 @@ pub enum JobMsg {
         placement: crate::links::LinkPlacement,
         result: Result<Option<lmdv_io::LinkResolution>, String>,
     },
+}
+
+/// What the asset worker reads before storing a pasted/dropped picture
+/// (OI-216). The handler never opens a file itself.
+#[derive(Clone, Debug)]
+pub enum AssetSource {
+    /// Clipboard bytes, already decoded by Rune.
+    Bytes(Vec<u8>),
+    /// A dropped file: the worker reads it through `PathPolicy` with its
+    /// regular-file, size and device-path checks.
+    File(PathBuf),
+}
+
+/// What a one-off text write produced, for the completion's notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextWriteKind {
+    /// The Markdown annotation report (OI-213).
+    Annotations,
+    /// A table exported as CSV (OI-211).
+    Csv,
 }
 
 /// The four state files read once at startup, on a worker (OI-001).
@@ -524,6 +558,126 @@ impl JobHub {
         });
         if spawned.is_err() {
             mailbox.post(JobMsg::DraftLoaded { doc, key, draft: None, issue: None });
+        }
+        job
+    }
+
+    /// Reads one annotation sidecar on a worker and posts
+    /// [`JobMsg::AnnotationsLoaded`] (OI-213).
+    ///
+    /// A missing sidecar is a normal `ReadError::NotFound`; the UI turns it
+    /// into an empty annotation set and never blocks reading.
+    pub fn load_annotations(&self, mailbox: Arc<WorkerMailbox>, doc: DocumentId, path: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_path = path.clone();
+        let spawned = rune::task::spawn("lmdv-annotations-load", move || {
+            let result = lmdv_io::annotations::load(&worker_path);
+            worker_mailbox.post(JobMsg::AnnotationsLoaded { job, doc, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::AnnotationsLoaded { job, doc, result: Err(ReadError::Io { path, source: error }) });
+        }
+        job
+    }
+
+    /// Writes one annotation sidecar on a worker and posts
+    /// [`JobMsg::AnnotationsSaved`] (OI-213).
+    pub fn save_annotations(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        doc: DocumentId,
+        path: PathBuf,
+        file: AnnotationFile,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_path = path.clone();
+        let spawned = rune::task::spawn("lmdv-annotations-save", move || {
+            let result = lmdv_io::annotations::save(&worker_path, &file);
+            worker_mailbox.post(JobMsg::AnnotationsSaved { job, doc, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::AnnotationsSaved { job, doc, result: Err(WriteError::Io { path, source: error }) });
+        }
+        job
+    }
+
+    /// Writes one derived text file on a worker and posts
+    /// [`JobMsg::TextWritten`].
+    ///
+    /// Used by the annotation Markdown report (OI-213) and the table CSV
+    /// export (OI-211). The write goes through `lmdv-io`'s atomic writer, like
+    /// every other file this app produces; no handler touches the filesystem.
+    pub fn write_text(&self, mailbox: Arc<WorkerMailbox>, path: PathBuf, text: String, kind: TextWriteKind) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_path = path.clone();
+        let error_path = path.clone();
+        let spawned = rune::task::spawn("lmdv-text-write", move || {
+            let result = lmdv_io::save_document(&worker_path, &text, Eol::Lf, None, true).map(|_| ());
+            worker_mailbox.post(JobMsg::TextWritten { job, path: worker_path, kind, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::TextWritten {
+                job,
+                path,
+                kind,
+                result: Err(WriteError::Io { path: error_path, source: error }),
+            });
+        }
+        job
+    }
+
+    /// Stores a pasted or dropped picture into the document's `assets/` folder
+    /// and posts [`JobMsg::AssetStored`] with the Markdown link to insert
+    /// (OI-216).
+    ///
+    /// The handler only plans the destination; the bytes are read (for a drop)
+    /// and written here, through `lmdv-io`'s policy-checked assets API. The
+    /// link is inserted by the UI only after the write has succeeded.
+    pub fn store_asset(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        doc: DocumentId,
+        tab: TabId,
+        document: PathBuf,
+        name: String,
+        source: AssetSource,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_document = document.clone();
+        let spawned = rune::task::spawn("lmdv-asset-store", move || {
+            let result = (|| -> Result<String, String> {
+                let bytes = match source {
+                    AssetSource::Bytes(bytes) => bytes,
+                    AssetSource::File(path) => {
+                        let root = worker_document
+                            .parent()
+                            .filter(|parent| !parent.as_os_str().is_empty())
+                            .unwrap_or(Path::new("."));
+                        let (_, bytes) = PathPolicy::new(root)
+                            .with_allow_outside(true)
+                            .read_asset(&path)
+                            .map_err(|error| error.to_string())?;
+                        bytes
+                    }
+                };
+                let stored =
+                    lmdv_io::assets::store_bytes(&worker_document, &name, &bytes).map_err(|error| error.to_string())?;
+                let relative = stored.relative.to_string_lossy();
+                Ok(format!("![]({})", lmdv_io::assets::markdown_destination(&relative)))
+            })();
+            worker_mailbox.post(JobMsg::AssetStored { job, doc, tab, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::AssetStored {
+                job,
+                doc,
+                tab,
+                result: Err(format!("the asset worker could not start: {error}")),
+            });
         }
         job
     }
@@ -994,6 +1148,34 @@ mod tests {
         assert!(mailbox.is_empty());
     }
 
+    #[test]
+    fn an_asset_job_stores_bytes_and_reports_the_markdown_link() {
+        let temp = TempDir::new().unwrap();
+        let document = temp.path().join("note.md");
+        let mailbox = Arc::new(WorkerMailbox::new(WindowId(1)));
+        let hub = JobHub::new();
+        hub.store_asset(
+            mailbox.clone(),
+            DocumentId(7),
+            2,
+            document.clone(),
+            "My Picture.png".to_owned(),
+            AssetSource::Bytes(b"png".to_vec()),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while mailbox.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let drained = mailbox.drain();
+        let Some(JobMsg::AssetStored { doc, tab, result, .. }) = drained.into_iter().next() else {
+            panic!("the asset job never reported");
+        };
+        assert_eq!(doc, DocumentId(7));
+        assert_eq!(tab, 2);
+        assert_eq!(result.expect("the store succeeds"), "![](assets/mypicture.png)");
+        assert_eq!(std::fs::read(temp.path().join("assets/mypicture.png")).unwrap(), b"png");
+    }
+
     /// Waits for one spellcheck completion.
     fn wait_spell(mailbox: &SpellMailbox) -> SpellMsg {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1064,6 +1246,71 @@ mod tests {
         }));
         mailbox.post(JobMsg::Stored { job: 1, ok: true });
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn annotation_sidecar_jobs_round_trip_off_the_ui_thread() {
+        use lmdv_io::annotations::ANNOTATION_SCHEMA;
+
+        let temp = TempDir::new().unwrap();
+        let sidecar = lmdv_io::annotations::sidecar_path(&temp.path().join("note.md"));
+        let mailbox = Arc::new(WorkerMailbox::new(WindowId(1)));
+        let hub = JobHub::new();
+        let doc = DocumentId(7);
+
+        hub.load_annotations(mailbox.clone(), doc, sidecar.clone());
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut missing = false;
+        while !missing && std::time::Instant::now() < deadline {
+            for message in mailbox.drain() {
+                if let JobMsg::AnnotationsLoaded { result, .. } = message {
+                    missing = matches!(result, Err(ReadError::NotFound(_)));
+                }
+            }
+            if !missing {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert!(missing, "a missing sidecar reports NotFound, not an error the UI must block on");
+
+        let file = AnnotationFile {
+            schema: ANNOTATION_SCHEMA,
+            annotations: vec![lmdv_io::annotations::Annotation {
+                document: "/notes/note.md".to_owned(),
+                block_key: "b1".to_owned(),
+                range: 3..9,
+                note: "a note".to_owned(),
+            }],
+        };
+        hub.save_annotations(mailbox.clone(), doc, sidecar.clone(), file.clone());
+        let mut saved = false;
+        while !saved && std::time::Instant::now() < deadline {
+            for message in mailbox.drain() {
+                if let JobMsg::AnnotationsSaved { result, .. } = message {
+                    saved = result.is_ok();
+                }
+            }
+            if !saved {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert!(saved, "the sidecar was written on the worker");
+
+        hub.load_annotations(mailbox.clone(), doc, sidecar);
+        let mut loaded = None;
+        while loaded.is_none() && std::time::Instant::now() < deadline {
+            for message in mailbox.drain() {
+                if let JobMsg::AnnotationsLoaded { result, .. } = message {
+                    loaded = result.ok();
+                }
+            }
+            if loaded.is_none() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        let loaded = loaded.expect("the sidecar read back");
+        assert_eq!(loaded.schema, file.schema);
+        assert_eq!(loaded.annotations, file.annotations);
     }
 
     #[test]

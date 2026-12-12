@@ -204,7 +204,12 @@ fn wide_10k_by_200_table_windows_columns_aligns_headers_keeps_frozen_pinned_and_
     // Frozen columns 0 and 1 stay pinned at left edge (0 and 100 pt) with opaque fills.
     let h0 = header(&rt, "c0");
     let h1 = header(&rt, "c1");
-    assert!(h0.rect[0].abs() < 0.5 && (h1.rect[0] - COL_W).abs() < 0.5, "frozen headers stay pinned: {:?}, {:?}", h0.rect, h1.rect);
+    assert!(
+        h0.rect[0].abs() < 0.5 && (h1.rect[0] - COL_W).abs() < 0.5,
+        "frozen headers stay pinned: {:?}, {:?}",
+        h0.rect,
+        h1.rect
+    );
     assert!(h0.fill.a >= 0.99 && h1.fill.a >= 0.99, "frozen headers have opaque fills");
     for fc in ["c0", "c1"] {
         let fh = header(&rt, fc);
@@ -233,7 +238,11 @@ fn wide_10k_by_200_table_windows_columns_aligns_headers_keeps_frozen_pinned_and_
     let hdr_row = find(&rt, |e| e.role == "row" && e.key.as_deref() == Some("header")).remove(0);
     assert!(hdr_row.rect[1].abs() < 0.5, "header stays sticky at top: {:?}", hdr_row.rect);
     let h0_v = header(&rt, "c0");
-    assert!(h0_v.rect[0].abs() < 0.5 && h0_v.rect[1].abs() < 0.5, "frozen header corner stays pinned in both axes: {:?}", h0_v.rect);
+    assert!(
+        h0_v.rect[0].abs() < 0.5 && h0_v.rect[1].abs() < 0.5,
+        "frozen header corner stays pinned in both axes: {:?}",
+        h0_v.rect
+    );
     let h83_v = header(&rt, "c83");
     for cell in cells_for(&rt, "c83") {
         assert!((cell.rect[0] - h83_v.rect[0]).abs() < 0.5, "body cells stay aligned after vertical scroll");
@@ -264,7 +273,10 @@ fn wide_10k_by_200_table_windows_columns_aligns_headers_keeps_frozen_pinned_and_
     let web_grid = web_items.iter().find(|v| v.get("o").and_then(Value::as_str) == Some("grid")).expect("web grid");
     assert_eq!(web_grid["rc"], 10_000);
     assert_eq!(web_grid["cc"], 200);
-    let web_h83 = web_items.iter().find(|v| v.get("o").and_then(Value::as_str) == Some("columnheader") && v["t"] == "Col 83").expect("web c83 header");
+    let web_h83 = web_items
+        .iter()
+        .find(|v| v.get("o").and_then(Value::as_str) == Some("columnheader") && v["t"] == "Col 83")
+        .expect("web c83 header");
     assert_eq!(web_h83["ci"], 84);
 
     // 6. Settled idle check: requests no further frames and produces zero live_only warnings.
@@ -275,7 +287,9 @@ fn wide_10k_by_200_table_windows_columns_aligns_headers_keeps_frozen_pinned_and_
 
 #[test]
 fn frozen_columns_work_standalone_without_virtual_columns() {
-    struct App { table: TableState }
+    struct App {
+        table: TableState,
+    }
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let k = Kit::neutral(true);
         let mut t = Table::new(
@@ -410,7 +424,11 @@ fn keyboard_focus_and_caret_browsing_survive_horizontal_scroll_out_of_view() {
     // Extending selection by one more character still works while scrolled out of view.
     crt.key(KeyEvent { key: Key::Right, mods: shift });
     crt.frame(0.0);
-    assert_eq!(crt.selected_text().as_deref(), Some("alpha "), "caret navigation still works while scrolled out of view");
+    assert_eq!(
+        crt.selected_text().as_deref(),
+        Some("alpha "),
+        "caret navigation still works while scrolled out of view"
+    );
 }
 
 #[test]
@@ -710,16 +728,30 @@ fn wide_table_time() {
 
     println!(
         "SUMMARY OFF (virtual_columns=false, frozen=0): rows={} cols={} mounted_cells={} cells_built={} | rebuild_med={:.2}ms (min={:.2} max={:.2}) | v_remount_med={:.2}ms (v_views={}) | h_jump_med={:.2}ms (h_views={})",
-        off_meta.0, off_meta.1, off_meta.2, off_meta.3,
-        median(&mut off_rebuild.clone()), off_rebuild.iter().copied().fold(f64::INFINITY, f64::min), off_rebuild.iter().copied().fold(0.0, f64::max),
-        median(&mut off_v.clone()), off_meta.4,
-        median(&mut off_h.clone()), off_meta.5,
+        off_meta.0,
+        off_meta.1,
+        off_meta.2,
+        off_meta.3,
+        median(&mut off_rebuild.clone()),
+        off_rebuild.iter().copied().fold(f64::INFINITY, f64::min),
+        off_rebuild.iter().copied().fold(0.0, f64::max),
+        median(&mut off_v.clone()),
+        off_meta.4,
+        median(&mut off_h.clone()),
+        off_meta.5,
     );
     println!(
         "SUMMARY ON  (virtual_columns=true,  frozen=2): rows={} cols={} mounted_cells={} cells_built={} | rebuild_med={:.2}ms (min={:.2} max={:.2}) | v_remount_med={:.2}ms (v_views={}) | h_jump_med={:.2}ms (h_views={})",
-        on_meta.0, on_meta.1, on_meta.2, on_meta.3,
-        median(&mut on_rebuild.clone()), on_rebuild.iter().copied().fold(f64::INFINITY, f64::min), on_rebuild.iter().copied().fold(0.0, f64::max),
-        median(&mut on_v.clone()), on_meta.4,
-        median(&mut on_h.clone()), on_meta.5,
+        on_meta.0,
+        on_meta.1,
+        on_meta.2,
+        on_meta.3,
+        median(&mut on_rebuild.clone()),
+        on_rebuild.iter().copied().fold(f64::INFINITY, f64::min),
+        on_rebuild.iter().copied().fold(0.0, f64::max),
+        median(&mut on_v.clone()),
+        on_meta.4,
+        median(&mut on_h.clone()),
+        on_meta.5,
     );
 }

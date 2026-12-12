@@ -132,7 +132,8 @@ fn tx_view(s: &TxState, cx: &mut Cx<TxState>) -> El {
 }
 
 fn tx_runtime(reorder: Reorder) -> Runtime<TxState> {
-    let state = TxState { reorder, ids: vec![0, 1, 2], dropped: Vec::new(), tx_drops: 0, inert: false, reduced_motion: false };
+    let state =
+        TxState { reorder, ids: vec![0, 1, 2], dropped: Vec::new(), tx_drops: 0, inert: false, reduced_motion: false };
     let mut rt = Runtime::new(state, tx_view, (400.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);

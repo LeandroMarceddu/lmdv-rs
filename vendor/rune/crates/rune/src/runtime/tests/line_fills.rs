@@ -135,7 +135,7 @@ fn line_fills_shift_cleanly_across_ime_preedit_and_ignore_empty_or_secure_fields
     rt.frame(0.0);
 
     let fills_of = |rt: &Runtime<S>| -> Vec<LineFill> {
-        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap().text.as_ref().unwrap().cold.line_fills.clone()
+        rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("field")).unwrap().text().unwrap().cold.line_fills.clone()
     };
     assert_eq!(fills_of(&rt).len(), 1, "only the valid visible LineFill is kept");
     assert_eq!(fills_of(&rt)[0].range(), code_start..code_end);
@@ -206,7 +206,7 @@ fn line_fill_outset_clamping_equality_hash_and_el_sizes() {
         h.finish()
     };
 
-    assert_eq!(std::mem::size_of::<crate::El>(), 192);
+    assert_eq!(std::mem::size_of::<crate::El>(), 160);
     assert!(std::mem::size_of::<crate::Tx>() <= 400);
 
     let base = LineFill::new(2, 10).bg(CODE_BG).left_bar(2.0, QUOTE_BAR).radius(4.0);
@@ -422,7 +422,7 @@ fn line_fill_outset_rtl_ime_preservation_and_offscreen_bleed_culling() {
         .iter()
         .find(|n| n.key.as_deref() == Some("f"))
         .unwrap()
-        .text
+        .text()
         .as_ref()
         .unwrap()
         .cold
@@ -453,8 +453,8 @@ fn line_fill_outset_rtl_ime_preservation_and_offscreen_bleed_culling() {
     );
     rt_edge.frame(0.0);
     let edge_node = rt_edge.tree.nodes.iter().find(|n| n.key.as_deref() == Some("edge")).unwrap();
-    assert_eq!(edge_node.text.as_ref().unwrap().line_fill_outset_pt(), 16.0);
-    assert_eq!(edge_node.text.as_ref().unwrap().paint_bleed_pt(), 16.0);
+    assert_eq!(edge_node.text().unwrap().line_fill_outset_pt(), 16.0);
+    assert_eq!(edge_node.text().unwrap().paint_bleed_pt(), 16.0);
     let edge_bg = rt_edge
         .instances
         .iter()

@@ -41,34 +41,25 @@ impl Default for App {
 
 fn view(s: &App, _: &mut Cx<App>) -> El {
     let k = Kit::neutral(true);
-    let pane_a = el()
-        .key("pane-a")
-        .hit()
-        .cursor(Cursor::Pointer)
-        .fill(Color::TRANSPARENT)
-        .on_pointer_move_local(|s: &mut App, _, tx| {
+    let pane_a = el().key("pane-a").hit().cursor(Cursor::Pointer).fill(Color::TRANSPARENT).on_pointer_move_local(
+        |s: &mut App, _, tx| {
             s.pane_a_moves += 1;
             tx.live_only();
-        });
+        },
+    );
     let right = if s.show_inner {
-        let pane_b = el()
-            .key("pane-b")
-            .hit()
-            .cursor(Cursor::Pointer)
-            .fill(Color::TRANSPARENT)
-            .on_pointer_move_local(|s: &mut App, _, tx| {
+        let pane_b = el().key("pane-b").hit().cursor(Cursor::Pointer).fill(Color::TRANSPARENT).on_pointer_move_local(
+            |s: &mut App, _, tx| {
                 s.pane_b_moves += 1;
                 tx.live_only();
-            });
-        let pane_c = el()
-            .key("pane-c")
-            .hit()
-            .cursor(Cursor::Pointer)
-            .fill(Color::TRANSPARENT)
-            .on_pointer_move_local(|s: &mut App, _, tx| {
+            },
+        );
+        let pane_c = el().key("pane-c").hit().cursor(Cursor::Pointer).fill(Color::TRANSPARENT).on_pointer_move_local(
+            |s: &mut App, _, tx| {
                 s.pane_c_moves += 1;
                 tx.live_only();
-            });
+            },
+        );
         SplitPane::vertical(s.inner, pane_b, pane_c)
             .key("inner-split")
             .min_sizes(80.0, 90.0)
@@ -111,11 +102,7 @@ fn find_a11y<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_jso
     if node.get("key").and_then(|v| v.as_str()) == Some(key) {
         return Some(node);
     }
-    node.get("children")
-        .and_then(|c| c.as_array())
-        .into_iter()
-        .flatten()
-        .find_map(|child| find_a11y(child, key))
+    node.get("children").and_then(|c| c.as_array()).into_iter().flatten().find_map(|child| find_a11y(child, key))
 }
 
 fn press_key(rt: &mut Runtime<App>, key: Key, shift: bool) {
@@ -510,14 +497,8 @@ fn overlay_view(s: &OverlayApp, _: &mut Cx<OverlayApp>) -> El {
         .on_change(|s: &mut OverlayApp, r| s.inner_ratio = r)
         .build(&k)
     } else {
-        el()
-            .key("ov-second")
-            .child(
-                el().key("ov-second-btn")
-                    .w(60.0)
-                    .h(30.0)
-                    .on_press(|s: &mut OverlayApp| s.second_clicks += 1),
-            )
+        el().key("ov-second")
+            .child(el().key("ov-second-btn").w(60.0).h(30.0).on_press(|s: &mut OverlayApp| s.second_clicks += 1))
     };
     let mut split = SplitPane::new(s.axis, s.ratio, first, second)
         .key("ov-split")
@@ -570,14 +551,20 @@ fn overlay_below_switches_between_inline_and_trailing_drawer_preserving_ratio_an
     assert_eq!(rt.state.dismisses, 0, "Escape in inline mode must not dismiss");
 
     // Exact breakpoint (1024 == 1024) stays inline.
-    rt.update(|st, tx| { st.width = 1024.0; tx.instant(); });
+    rt.update(|st, tx| {
+        st.width = 1024.0;
+        tx.instant();
+    });
     rt.frame(0.0);
     assert!(find(&rt, "ov-first").rect[2] < 1024.0, "exact breakpoint stays inline");
     assert!(rt.find("ov-split-scrim").is_none());
 
     // Below breakpoint (701 < 1024, where min_first 480 + min_second 320 = 800 > 700):
     // `first` occupies full 701 pt, `second` floats on trailing edge at min_second = 320 pt.
-    rt.update(|st, tx| { st.width = 701.0; tx.instant(); });
+    rt.update(|st, tx| {
+        st.width = 701.0;
+        tx.instant();
+    });
     rt.frame(0.0);
     let f = find(&rt, "ov-first").rect;
     let s = find(&rt, "ov-second").rect;
@@ -589,14 +576,20 @@ fn overlay_below_switches_between_inline_and_trailing_drawer_preserving_ratio_an
     assert!(find(&rt, "ov-first").focused, "focus survives inline -> overlay transition");
 
     // Narrower than min_second (241 < 320): drawer clamps cleanly to available (240 pt).
-    rt.update(|st, tx| { st.width = 241.0; tx.instant(); });
+    rt.update(|st, tx| {
+        st.width = 241.0;
+        tx.instant();
+    });
     rt.frame(0.0);
     let s = find(&rt, "ov-second").rect;
     assert!((s[0] - 1.0).abs() < 0.5, "clamped drawer starts right after 1pt divider: {}", s[0]);
     assert!((s[2] - 240.0).abs() < 0.5, "clamped drawer width={}", s[2]);
 
     // Widen back above breakpoint (1201): restores original stored ratio 0.70 inline and keeps focus.
-    rt.update(|st, tx| { st.width = 1201.0; tx.instant(); });
+    rt.update(|st, tx| {
+        st.width = 1201.0;
+        tx.instant();
+    });
     rt.frame(0.0);
     assert!((rt.state.ratio - 0.70).abs() < 1e-6, "stored ratio untouched across overlay");
     assert!((find(&rt, "ov-first").rect[2] - 840.0).abs() < 0.5);
@@ -751,7 +744,7 @@ fn overlay_drawer_supports_rtl_vertical_keyless_and_nested_drag_cursor() {
     assert!((rt.state.ratio - 0.50).abs() < 1e-3, "RTL drag right widens trailing drawer: {}", rt.state.ratio);
 
     // Vertical: collapses when height < breakpoint, anchoring `second` to the bottom edge.
-    let mut rt = mount_overlay(OverlayApp {
+    let rt = mount_overlay(OverlayApp {
         axis: SplitAxis::Vertical,
         width: 500.0,
         height: 601.0,
@@ -766,13 +759,8 @@ fn overlay_drawer_supports_rtl_vertical_keyless_and_nested_drag_cursor() {
     assert!((s[3] - 320.0).abs() < 0.5, "vertical overlay second h={}", s[3]);
 
     // Nested split drag inside overlay drawer holds ResizeNs cursor over scrim.
-    let mut rt = mount_overlay(OverlayApp {
-        width: 801.0,
-        ratio: 0.50,
-        scrim: true,
-        nested: true,
-        ..OverlayApp::default()
-    });
+    let mut rt =
+        mount_overlay(OverlayApp { width: 801.0, ratio: 0.50, scrim: true, nested: true, ..OverlayApp::default() });
     let (ix, iy) = rt.find("ov-inner-handle").expect("inner handle");
     rt.pointer_down(ix, iy);
     rt.frame(0.0);

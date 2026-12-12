@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 use crate::el::{El, col, el, icon, row, text};
 use crate::render::KIND_LAYER;
-use crate::{Color, Cx, Env, Live, LiveText, Runtime, ScrollFade, ScrollSpec, Spring, TextStyle, Tween};
+use crate::{Align, Color, Cx, Env, Live, LiveText, Runtime, ScrollFade, ScrollSpec, Side, Spring, TextStyle, Tween};
 
 static FAST_ARC: crate::Icon = crate::Icon {
     name: "cycle-fast-arc",
@@ -457,4 +457,405 @@ fn loop_step_refuses_unsupported_tracks_raised_children_live_and_scroll_guards()
     rt_hit.update(|_, tx| tx.scroll_to("vp", 0.0, 30.0));
     rt_hit.frame(DT);
     assert_eq!(rt_hit.core_mut().loop_step(DT), Err("motion: a scroll"), "hovered El::hit() child inside scroll must refuse");
+}
+
+#[test]
+fn loop_step_rigid_scroll_works_alongside_sibling_sticky_and_unrelated_above_overlays() {
+    const DT: f64 = 1.0 / 120.0;
+    fn build_view(lifted: bool) -> El {
+        let sidebar = col().key("sidebar").size(220.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full()
+                .child(el().key("hdr").size(200.0, 28.0).fill(rgb(0.5, 0.2, 0.3)).sticky_top(0.0))
+                .child(el().key("sidebar-btn").size(120.0, 28.0).fill(rgb(0.2, 0.5, 0.6)))
+                .child(el().size(200.0, 600.0).fill(rgb(0.15, 0.15, 0.2))),
+        );
+        let main = col().key("main").size(320.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full().pt(80.0).gap(12.0)
+                .child(el().key("card-1").size(260.0, 36.0).fill(rgb(0.2, 0.3, 0.45)))
+                .child(
+                    el().key("card-2").size(260.0, 36.0).clip_rounded(8.0).fill(rgb(0.25, 0.22, 0.35))
+                        .child(el().size(60.0, 18.0).fill(rgb(0.85, 0.7, 0.2))),
+                )
+                .child(el().key("spacer").size(10.0, 260.0))
+                .child(el().key("off-1").size(260.0, 40.0).fill(rgb(0.4, 0.2, 0.2)))
+                .child(el().key("off-2").size(260.0, 120.0).fill(rgb(0.2, 0.2, 0.4))),
+        );
+        let pop = el().key("pop").size(80.0, 24.0).fill(rgb(0.9, 0.7, 0.2)).above("sidebar-btn", 6.0);
+        if lifted {
+            // Wrap `pop` in an earlier `place = 0` sibling so `pop` stays before `sidebar-btn`
+            // in base rank even while `has_sticky` is true, forcing `lifted_anchors` non-empty.
+            row().size(640.0, 380.0).child(el().child(pop)).child(sidebar).child(main)
+        } else {
+            row().size(640.0, 380.0).child(sidebar).child(main).child(pop)
+        }
+    }
+    fn view(lifted: &bool, _: &mut Cx<bool>) -> El {
+        build_view(*lifted)
+    }
+
+    for lifted in [false, true] {
+        for scale in [1.0f32, 1.5f32] {
+            let pow2 = super::super::shift::is_pow2_scale(scale);
+            let eq_f32 = |a: f32, b: f32| if pow2 { a == b } else { (a - b).abs() <= 1e-4 };
+
+            // 1. Checked mode: scrolling unrelated "main" takes loop_step bit-exact even with
+            //    sibling sticky header + external anchored overlay (lifted or non-lifted).
+            let mut checked = Runtime::new(lifted, view, (640.0, 380.0), Env::new(true, scale));
+            checked.set_system_reduced_motion(false);
+            checked.frame(0.0);
+            assert!(checked.core().tree.has_sticky, "tree must have sticky header");
+            assert!(checked.core().tree.has_above, "tree must have anchored overlay");
+            assert_eq!(checked.core().paint.has_lifted_anchors(), lifted, "lifted={lifted}: expected lifted anchor state");
+            checked.update(|_, tx| tx.scroll_to("main", 0.0, 36.0));
+            checked.frame(DT);
+            let mut checked_hits = 0usize;
+            for step in 0..30 {
+                let res = checked.core_mut().loop_step_checked(DT);
+                checked.frame(DT);
+                if res == Err("checked against an ordinary frame") {
+                    assert_eq!(checked.core_mut().loop_checked(), Some((0, 0.0)), "lifted={lifted} scale={scale} step={step}");
+                    checked_hits += 1;
+                }
+            }
+            assert!(checked_hits >= 10, "lifted={lifted} scale={scale}: expected rigid scroll loop_step hits, got {checked_hits}");
+
+            // 2. Multi-tick real loop_step through rigid band and across clip edge into fallback,
+            //    verifying byte-exact instances, drawn rects, and sticky_frame parity.
+            let mut fast = Runtime::new(lifted, view, (640.0, 380.0), Env::new(true, scale));
+            let mut ref_rt = Runtime::new(lifted, view, (640.0, 380.0), Env::new(true, scale));
+            enable_virtual_loop_step(&mut fast);
+            ref_rt.set_system_reduced_motion(false);
+            fast.frame(0.0);
+            ref_rt.frame(0.0);
+            fast.update(|_, tx| tx.scroll_to("main", 0.0, 180.0));
+            ref_rt.update(|_, tx| tx.scroll_to("main", 0.0, 180.0));
+            fast.frame(DT);
+            ref_rt.frame(DT);
+            let (mut fast_hits, mut fell_back) = (0usize, false);
+            for step in 0..60 {
+                match fast.core_mut().loop_step(DT) {
+                    Ok(_) => { fast_hits += 1; }
+                    Err(_) => {
+                        if fast_hits > 0 { fell_back = true; }
+                        fast.frame(DT);
+                    }
+                }
+                ref_rt.frame(DT);
+                assert_instances_byte_eq(&fast, &ref_rt, &format!("lifted={lifted} scale={scale} step={step}"));
+                for (&a, &b) in fast.paint.drawn.iter().zip(&ref_rt.paint.drawn) {
+                    assert!((0..4).all(|k| eq_f32(a[k], b[k])), "lifted={lifted} scale={scale} step={step}: drawn {a:?} vs {b:?}");
+                }
+                assert_eq!(fast.scroll.sticky_frame.len(), ref_rt.scroll.sticky_frame.len());
+                for (&a, &b) in fast.scroll.sticky_frame.iter().zip(&ref_rt.scroll.sticky_frame) {
+                    assert!((0..8).all(|k| a[k] == b[k] || eq_f32(a[k], b[k])), "lifted={lifted} scale={scale} step={step}: sticky_frame {a:?} vs {b:?}");
+                }
+            }
+            assert!(fast_hits >= 3, "lifted={lifted} scale={scale}: expected real loop_step hits, got {fast_hits}");
+            assert!(fell_back, "lifted={lifted} scale={scale}: expected clip-edge fallback");
+        }
+
+        // 3. Scrolling "sidebar" (which owns the sticky header) must still disqualify cleanly
+        //    and keep the sticky header pinned at y == 0.0.
+        let mut sticky_rt = Runtime::new(lifted, view, (640.0, 380.0), Env::new(true, 1.0));
+        let mut ref_sticky = Runtime::new(lifted, view, (640.0, 380.0), Env::new(true, 1.0));
+        enable_virtual_loop_step(&mut sticky_rt);
+        ref_sticky.set_system_reduced_motion(false);
+        sticky_rt.frame(0.0);
+        ref_sticky.frame(0.0);
+        sticky_rt.update(|_, tx| tx.scroll_to("sidebar", 0.0, 120.0));
+        ref_sticky.update(|_, tx| tx.scroll_to("sidebar", 0.0, 120.0));
+        sticky_rt.frame(DT);
+        ref_sticky.frame(DT);
+        assert_eq!(sticky_rt.core_mut().loop_step(DT), Err("motion: a scroll"), "lifted={lifted}: sticky viewport must refuse loop_step");
+        for step in 0..60 {
+            let scrolling = (sticky_rt.motion.anim_sources() & AnimSource::SCROLL) != 0;
+            let res = sticky_rt.core_mut().loop_step(DT);
+            if scrolling {
+                assert_eq!(res, Err("motion: a scroll"), "lifted={lifted} step={step}");
+            } else {
+                assert!(res.is_err(), "lifted={lifted} step={step}: sticky sidebar must never take loop_step");
+            }
+            sticky_rt.frame(DT);
+            ref_sticky.frame(DT);
+            assert_instances_byte_eq(&sticky_rt, &ref_sticky, &format!("sticky sidebar lifted={lifted} step={step}"));
+        }
+        let hdr_idx = sticky_rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some("hdr")).unwrap();
+        assert!(sticky_rt.paint.drawn[hdr_idx][1].abs() < 0.5, "lifted={lifted}: sticky header must stay pinned at top, got y={}", sticky_rt.paint.drawn[hdr_idx][1]);
+    }
+}
+
+#[test]
+fn loop_step_scroll_disqualifies_viewport_owning_external_above_anchor_or_boundary() {
+    const DT: f64 = 1.0 / 120.0;
+
+    // 1. External El::above anchored to a node inside "vp" (both after and lifted before "vp")
+    //    must disqualify "vp" and keep the overlay moving with its anchor.
+    fn anchored_inside_view(lifted: &bool, _: &mut Cx<bool>) -> El {
+        let vp = col().key("vp").size(320.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full().pt(80.0).gap(12.0)
+                .child(el().key("anchor-row").size(260.0, 36.0).fill(rgb(0.2, 0.3, 0.45)))
+                .child(el().key("spacer").size(10.0, 260.0))
+                .child(el().key("off").size(260.0, 160.0).fill(rgb(0.2, 0.2, 0.4))),
+        );
+        let pop = el().key("pop").size(80.0, 24.0).fill(rgb(0.9, 0.7, 0.2)).above("anchor-row", 6.0);
+        if *lifted {
+            col().size(360.0, 380.0).child(pop).child(vp)
+        } else {
+            col().size(360.0, 380.0).child(vp).child(pop)
+        }
+    }
+    for lifted in [false, true] {
+        let mut rt = Runtime::new(lifted, anchored_inside_view, (360.0, 380.0), Env::new(true, 1.0));
+        let mut ref_rt = Runtime::new(lifted, anchored_inside_view, (360.0, 380.0), Env::new(true, 1.0));
+        enable_virtual_loop_step(&mut rt);
+        ref_rt.set_system_reduced_motion(false);
+        rt.frame(0.0);
+        ref_rt.frame(0.0);
+        let pop_idx = rt.core().tree.nodes.iter().position(|n| n.key.as_deref() == Some("pop")).unwrap();
+        let pop_y_before = rt.paint.drawn[pop_idx][1];
+        rt.update(|_, tx| tx.scroll_to("vp", 0.0, 40.0));
+        ref_rt.update(|_, tx| tx.scroll_to("vp", 0.0, 40.0));
+        rt.frame(DT);
+        ref_rt.frame(DT);
+        assert_eq!(rt.core().paint.has_lifted_anchors(), lifted, "lifted={lifted}: expected lifted anchor state");
+        assert_eq!(rt.core_mut().loop_step(DT), Err("motion: a scroll"), "lifted={lifted}: anchored target inside vp must refuse");
+        for step in 0..60 {
+            let scrolling = (rt.motion.anim_sources() & AnimSource::SCROLL) != 0;
+            let res = rt.core_mut().loop_step(DT);
+            if scrolling {
+                assert_eq!(res, Err("motion: a scroll"), "lifted={lifted} step={step}: anchored target inside vp must refuse");
+            } else {
+                assert!(res.is_err(), "lifted={lifted} step={step}: must never take loop_step");
+            }
+            rt.frame(DT);
+            ref_rt.frame(DT);
+            assert_instances_byte_eq(&rt, &ref_rt, &format!("anchored inside lifted={lifted} step={step}"));
+        }
+        let pop_y_after = rt.paint.drawn[pop_idx][1];
+        assert!(pop_y_after < pop_y_before - 20.0, "lifted={lifted}: overlay must scroll with anchor ({pop_y_before} -> {pop_y_after})");
+    }
+
+    // 2. External El::anchored with anchor outside "vp" but El::anchored_in boundary inside "vp"
+    //    must also disqualify "vp".
+    fn boundary_inside_view(backdrop: &bool, _: &mut Cx<bool>) -> El {
+        let vp = col().key("vp").size(320.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full().pt(80.0).gap(12.0)
+                .child(el().key("inner-bound").size(260.0, 120.0).fill(rgb(0.2, 0.3, 0.45)))
+                .child(el().key("spacer").size(10.0, 260.0))
+                .child(el().key("off").size(260.0, 160.0).fill(rgb(0.2, 0.2, 0.4))),
+        );
+        let pop = if *backdrop {
+            el().key("pop").size(80.0, 24.0).fill(rgb(0.9, 0.7, 0.2))
+                .anchored_backdrop("outside-btn")
+                .anchored_in("inner-bound")
+        } else {
+            el().key("pop").size(80.0, 24.0).fill(rgb(0.9, 0.7, 0.2))
+                .anchored("outside-btn", Side::Right, Align::Start, 6.0)
+                .anchored_in("inner-bound")
+        };
+        row().size(500.0, 380.0)
+            .child(el().key("outside-btn").size(80.0, 28.0).fill(rgb(0.3, 0.5, 0.7)))
+            .child(vp)
+            .child(pop)
+    }
+    for backdrop in [false, true] {
+        let mut rt = Runtime::new(backdrop, boundary_inside_view, (500.0, 380.0), Env::new(true, 1.0));
+        enable_virtual_loop_step(&mut rt);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.scroll_to("vp", 0.0, 40.0));
+        rt.frame(DT);
+        assert_eq!(rt.core_mut().loop_step(DT), Err("motion: a scroll"), "backdrop={backdrop}: anchored_in boundary inside vp must refuse");
+    }
+
+    // 3. A scroll viewport that itself carries sticky or above must refuse loop_step.
+    fn self_sticky_vp(_: &(), _: &mut Cx<()>) -> El {
+        col().size(360.0, 380.0).child(
+            col().key("vp").size(320.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).sticky_top(0.0).child(
+                col().w_full().pt(80.0)
+                    .child(el().size(260.0, 36.0).fill(rgb(0.2, 0.3, 0.45)))
+                    .child(el().size(10.0, 420.0)),
+            ),
+        )
+    }
+    let mut rt_ss = Runtime::new((), self_sticky_vp, (360.0, 380.0), Env::new(true, 1.0));
+    enable_virtual_loop_step(&mut rt_ss);
+    rt_ss.frame(0.0);
+    rt_ss.update(|_, tx| tx.scroll_to("vp", 0.0, 40.0));
+    rt_ss.frame(DT);
+    assert_eq!(rt_ss.core_mut().loop_step(DT), Err("motion: a scroll"), "sticky viewport itself must refuse");
+
+    fn self_above_vp(_: &(), _: &mut Cx<()>) -> El {
+        col().size(480.0, 480.0)
+            .child(el().key("trig").size(80.0, 28.0).fill(rgb(0.3, 0.5, 0.7)))
+            .child(
+                col().key("vp").size(320.0, 340.0).scroll(ScrollSpec { stick_bottom: false })
+                    .anchored("trig", Side::Bottom, Align::Start, 6.0)
+                    .child(
+                        col().w_full().pt(80.0)
+                            .child(el().size(260.0, 36.0).fill(rgb(0.2, 0.3, 0.45)))
+                            .child(el().size(10.0, 420.0)),
+                    ),
+            )
+    }
+    let mut rt_sa = Runtime::new((), self_above_vp, (480.0, 480.0), Env::new(true, 1.0));
+    enable_virtual_loop_step(&mut rt_sa);
+    rt_sa.frame(0.0);
+    rt_sa.update(|_, tx| tx.scroll_to("vp", 0.0, 40.0));
+    rt_sa.frame(DT);
+    assert_eq!(rt_sa.core_mut().loop_step(DT), Err("motion: a scroll"), "above viewport itself must refuse");
+}
+
+#[test]
+fn scroll_slot_pool_reuses_capacities_across_builds_and_releases_on_rest() {
+    const DT: f64 = 1.0 / 60.0;
+
+    fn view(tick: &u32, _: &mut Cx<u32>) -> El {
+        let sidebar = col().key("sidebar").size(100.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full()
+                .child(el().key("hdr-sticky").size(80.0, 24.0).fill(rgb(0.4, 0.2, 0.3)).sticky_top(0.0))
+                .child(el().size(80.0, 500.0).fill(rgb(0.15, 0.15, 0.2))),
+        );
+        // Viewport A exercises hits + INNER_CLIP + INNER_ROUND + INNER_HOVER (group_rects).
+        let vp_a = col().key("vp-a").size(240.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full().pt(80.0).gap(10.0)
+                .child(
+                    el().key("card-1")
+                        .size(200.0, 30.0)
+                        .fill(rgb(0.2, 0.3, 0.45))
+                        .on_press(|_: &mut u32| {}),
+                )
+                .child(
+                    el().key("card-2")
+                        .size(200.0, 30.0)
+                        .clip_rounded(8.0)
+                        .hover_fill(rgb(0.35, 0.3, 0.5))
+                        .fill(rgb(0.25, 0.22, 0.35))
+                        .child(el().size(60.0, 14.0).fill(rgb(0.85, 0.7, 0.2))),
+                )
+                .child(el().key("card-3").size(200.0, 30.0).fill(rgb(0.2, 0.35, 0.3)))
+                .child(el().key("spacer-a").size(10.0, 260.0))
+                .child(el().key("off-a1").size(200.0, 40.0).fill(rgb(0.4, 0.2, 0.2)))
+                .child(el().key("off-a2").size(200.0, 120.0).fill(rgb(0.2, 0.2, 0.4))),
+        );
+        // Viewport B is a distinct viewport with different flags (plain rects only: no clip/hover/hits).
+        let vp_b = col().key("vp-b").size(180.0, 340.0).scroll(ScrollSpec { stick_bottom: false }).child(
+            col().w_full().pt(80.0).gap(10.0)
+                .child(el().key("plain-1").size(140.0, 30.0).fill(rgb(0.2, 0.4, 0.3)))
+                .child(el().key("spacer-b").size(10.0, 280.0))
+                .child(el().key("off-b1").size(140.0, 160.0).fill(rgb(0.3, 0.2, 0.4))),
+        );
+        row()
+            .size(620.0, 360.0)
+            .child(
+                el().key("tick-box")
+                    .size(40.0 + (*tick as f32), 20.0)
+                    .fill(rgb(0.3, 0.3, 0.3)),
+            )
+            .child(sidebar)
+            .child(vp_a)
+            .child(vp_b)
+    }
+
+    // Non-power-of-two scale (1.5x) exercises PaintedScrollBase + base_clip_ids + base_cold_ids.
+    let mut rt = Runtime::new(0u32, view, (620.0, 360.0), Env::new(true, 1.5));
+    rt.set_system_reduced_motion(false);
+    rt.frame(0.0);
+    rt.update(|_, tx| tx.scroll_to("vp-a", 0.0, 40.0));
+    rt.frame(DT);
+
+    let (paints1, scrolls_ptr1, scrolls_cap1, caps1) = {
+        let cyc = &rt.core().paint.keep.cycles;
+        assert_eq!(cyc.scrolls.len(), 1, "active non-pow2 scroll must record a ScrollSlot");
+        assert!(cyc.scroll_pool.is_empty());
+        assert!(cyc.retained_bytes() > 0);
+        let c = cyc.scrolls[0].pool_caps();
+        assert!(c.0 > 0, "PaintedScrollBase::drawn capacity must be > 0");
+        assert!(c.1 > 0, "PaintedScrollBase::inh capacity must be > 0");
+        assert!(c.2 > 0, "PaintedScrollBase::hits capacity must be > 0");
+        assert!(c.3 > 0, "PaintedScrollBase::group_rects capacity must be > 0");
+        assert!(c.4 > 0, "base_clip_ids capacity must be > 0");
+        assert!(c.5 > 0, "base_cold_ids capacity must be > 0");
+        assert_ne!(c.6, 0, "PaintedScrollBase::drawn pointer must be non-null");
+        (rt.core().paint_count(), cyc.scrolls.as_ptr().addr(), cyc.scrolls.capacity(), c)
+    };
+
+    // Two consecutive forced full build() frames on vp-a reuse outer + inner Vec capacities in place.
+    let mut bytes_after_build2 = 0usize;
+    for pass in 1..=2u32 {
+        rt.update(|t, _| *t += 1);
+        rt.frame(DT);
+        let cyc = &rt.core().paint.keep.cycles;
+        assert_eq!(rt.core().paint_count(), paints1 + u64::from(pass));
+        assert_eq!(cyc.scrolls.len(), 1, "pass {pass}: active scroll must keep 1 ScrollSlot");
+        assert!(cyc.scroll_pool.is_empty(), "pass {pass}: recycled slot must be popped back into scrolls");
+        assert_eq!(cyc.scrolls.as_ptr().addr(), scrolls_ptr1, "pass {pass}: outer scrolls Vec must reuse allocation");
+        assert!(cyc.scrolls.capacity() >= scrolls_cap1 && cyc.scrolls.capacity() == scrolls_cap1);
+        assert_eq!(
+            cyc.scrolls[0].pool_caps(),
+            caps1,
+            "pass {pass}: inner ScrollSlot & PaintedScrollBase Vec capacities/pointers must reuse in place"
+        );
+        if pass == 1 {
+            bytes_after_build2 = cyc.retained_bytes();
+        } else {
+            assert_eq!(cyc.retained_bytes(), bytes_after_build2, "sticky_frame capacity must stabilize after first reuse");
+        }
+    }
+
+    // Settle vp-a so its cleared slot parks in scroll_pool, then scroll vp-b (different viewport & flags).
+    for _ in 0..180 {
+        if !rt.frame(DT) {
+            break;
+        }
+    }
+    rt.update(|t, _| *t += 1);
+    rt.frame(DT);
+    assert!(rt.core().paint.keep.cycles.scrolls.is_empty());
+    assert_eq!(rt.core().paint.keep.cycles.scroll_pool.len(), 1);
+
+    rt.update(|_, tx| tx.scroll_to("vp-b", 0.0, 40.0));
+    rt.frame(DT);
+    {
+        let cyc = &rt.core().paint.keep.cycles;
+        assert_eq!(cyc.scrolls.len(), 1, "scrolling vp-b must record a ScrollSlot");
+        assert!(cyc.scroll_pool.is_empty(), "vp-b must recycle vp-a's parked ScrollSlot");
+        let cb = cyc.scrolls[0].pool_caps();
+        assert!(cb.0 >= caps1.0, "drawn capacity must carry over across viewports ({} >= {})", cb.0, caps1.0);
+        assert!(cb.1 >= caps1.1, "inh capacity must carry over across viewports");
+        assert!(cb.2 >= caps1.2, "hits capacity must be preserved even when vp-b has 0 hits");
+        assert!(cb.3 >= caps1.3, "group_rects capacity must be preserved even when vp-b has no hover");
+        assert!(cb.4 >= caps1.4, "base_clip_ids capacity must be preserved even when vp-b has no inner clips");
+        assert!(cb.5 >= caps1.5, "base_cold_ids capacity must be preserved even when vp-b has no cold flags");
+        assert_eq!(cb.6, caps1.6, "vp-b must reuse vp-a's PaintedScrollBase::drawn heap allocation");
+    }
+
+    // Settle vp-b, park slot in scroll_pool, verify retained_bytes, then release on rest().
+    for _ in 0..180 {
+        if !rt.frame(DT) {
+            break;
+        }
+    }
+    rt.update(|t, _| *t += 1);
+    rt.frame(DT);
+    let pooled_bytes = {
+        let cyc = &rt.core().paint.keep.cycles;
+        assert!(cyc.scrolls.is_empty(), "settled scroll must record 0 active ScrollSlots");
+        assert_eq!(cyc.scroll_pool.len(), 1, "cleared ScrollSlot must stay parked in scroll_pool until rest");
+        let b = cyc.retained_bytes();
+        assert!(b > std::mem::size_of::<scroll::ScrollSlot>(), "retained_bytes must include pooled inner Vecs");
+        b
+    };
+
+    rt.core_mut().rest();
+    let cyc = &rt.core().paint.keep.cycles;
+    assert!(cyc.scroll_pool.is_empty(), "rest() must clear scroll_pool");
+    assert_eq!(cyc.scroll_pool.capacity(), 0, "rest() must release scroll_pool backing allocation");
+    assert!(
+        cyc.retained_bytes() < pooled_bytes,
+        "retained_bytes must drop after rest() releases pooled ScrollSlot buffers"
+    );
+    assert_eq!(
+        cyc.retained_bytes(),
+        cyc.scrolls.capacity() * std::mem::size_of::<scroll::ScrollSlot>()
+    );
 }

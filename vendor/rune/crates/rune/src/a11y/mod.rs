@@ -8,9 +8,13 @@
 
 use std::sync::{Arc, Mutex};
 
-use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate};
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android"))))]
+use accesskit::{ActionHandler, ActivationHandler};
+use accesskit::{ActionRequest, DeactivationHandler, TreeUpdate};
 
 use crate::runtime::Runtime;
+
+pub(crate) use semantic::{SemanticActionFence, SemanticActionRejection, SemanticRevision};
 
 pub(crate) mod actions;
 #[cfg(test)]
@@ -36,7 +40,7 @@ mod help_name_tests;
 pub(crate) mod ios;
 #[cfg(test)]
 mod ios_tests;
-mod key_index;
+pub(crate) mod key_index;
 #[cfg(test)]
 mod macos_tests;
 pub(crate) mod node;
@@ -47,6 +51,9 @@ mod proxy_tests;
 #[cfg(test)]
 mod role_description_tests;
 pub(crate) mod roles;
+pub(crate) mod semantic;
+#[cfg(test)]
+mod semantic_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -57,14 +64,31 @@ pub(crate) mod tree;
 #[cfg(test)]
 mod tree_tests;
 #[cfg(test)]
+mod unix_tests;
+#[cfg(test)]
 mod virtual_set_pos_tests;
 
-#[cfg(all(feature = "accessibility", target_os = "macos"))]
+#[cfg(any(all(feature = "accessibility", target_os = "macos"), test))]
 mod macos;
+
+/// Installs the macOS `NSApplication` hooks for `AXManualAccessibility` and
+/// `AXEnhancedUserInterface` once per process so assistive and window-management clients
+/// can activate Rune's accessibility tree before querying any window's `NSView`.
+#[cfg(all(feature = "accessibility", target_os = "macos"))]
+pub(crate) fn install_macos_app_accessibility() {
+    macos::install_app_accessibility();
+}
+/// Whether macOS reports an active assistive client (VoiceOver, Switch Control, or app-level AX).
+#[cfg(all(feature = "accessibility", target_os = "macos"))]
+pub(crate) fn macos_assistive_client_active() -> bool { macos::assistive_client_active() }
+#[cfg(all(not(feature = "accessibility"), target_os = "macos"))]
+pub(crate) fn macos_assistive_client_active() -> bool { false }
 #[cfg(all(feature = "accessibility", target_os = "linux"))]
 mod unix;
 #[cfg(all(feature = "accessibility", target_os = "windows"))]
 mod windows;
+
+pub use roles::intern_role;
 
 /// Maximum pending announcements retained per politeness lane behind the active slot.
 /// Bounding each lane independently keeps memory `O(1)` under bursty handlers while ensuring
@@ -238,18 +262,42 @@ impl Announcement {
     pub(crate) fn words(&self) -> Option<(String, crate::LiveRegion)> {
         if self.text.trim().is_empty() { return None; }
         let mark = if self.said.is_multiple_of(2) { "\u{200B}" } else { "" };
-        Some((format!("{}{mark}", self.text), self.how))
+        Some(([self.text.as_str(), mark].concat(), self.how))
     }
+}
+
+/// An action queued by an adapter handler: a standard AccessKit [`ActionRequest`] or a per-axis
+/// scroll-offset update (`None` leaves that axis untouched at its live runtime offset).
+enum InboxAction {
+    Request(ActionRequest),
+    #[cfg_attr(not(any(all(feature = "accessibility", target_os = "windows"), test)), allow(dead_code))]
+    SetScrollOffset { target_tree: accesskit::TreeId, target_node: accesskit::NodeId, x: Option<f64>, y: Option<f64> },
+}
+
+/// An action request queued by an adapter handler paired with its runtime staleness fence.
+struct QueuedAction {
+    action: InboxAction,
+    fence: SemanticActionFence,
+}
+
+/// Pending inbox items drained by [`AccessibilityLink::take`], preserving `published_revision`.
+#[derive(Default)]
+struct PendingInbox {
+    asked: Asked,
+    actions: Vec<QueuedAction>,
+    settings: bool,
 }
 
 /// What the adapter's handlers heard since the host last looked.
 #[derive(Default)]
 pub(crate) struct Inbox {
     asked: Asked,
-    actions: Vec<ActionRequest>,
+    actions: Vec<QueuedAction>,
     /// The system's accessibility settings or colours changed (reduced motion, a contrast
     /// theme): the runtime reads them again.
     settings: bool,
+    /// Latest [`SemanticRevision`] emitted through this link, used to tag async adapter actions.
+    published_revision: SemanticRevision,
 }
 
 impl Inbox {
@@ -260,16 +308,36 @@ impl Inbox {
         };
     }
 
-    #[cfg_attr(not(all(feature = "accessibility", any(target_os = "linux", target_os = "ios"))), allow(dead_code))]
+    #[cfg_attr(not(any(all(feature = "accessibility", any(target_os = "windows", target_os = "linux", target_os = "ios", target_os = "macos")), test)), allow(dead_code))]
     fn deactivate(&mut self) {
         self.asked = Asked::Deactivate;
         self.actions.clear();
+        self.published_revision = SemanticRevision::NONE;
+    }
+
+    fn push_action(&mut self, request: ActionRequest) {
+        let fence = SemanticActionFence::Generation(self.published_revision);
+        self.actions.push(QueuedAction { action: InboxAction::Request(request), fence });
+    }
+
+    #[cfg_attr(not(any(all(feature = "accessibility", target_os = "windows"), test)), allow(dead_code))]
+    fn push_partial_scroll_offset(&mut self, target_tree: accesskit::TreeId, target_node: accesskit::NodeId, x: Option<f64>, y: Option<f64>) {
+        let fence = SemanticActionFence::Generation(self.published_revision);
+        self.actions.push(QueuedAction { action: InboxAction::SetScrollOffset { target_tree, target_node, x, y }, fence });
+    }
+
+    fn take_pending(&mut self) -> PendingInbox {
+        PendingInbox {
+            asked: std::mem::take(&mut self.asked),
+            actions: std::mem::take(&mut self.actions),
+            settings: std::mem::take(&mut self.settings),
+        }
     }
 }
 
 /// What a client asked of the runtime's tree in this turn.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(not(all(feature = "accessibility", any(target_os = "linux", target_os = "ios"))), allow(dead_code))]
+#[cfg_attr(not(any(all(feature = "accessibility", any(target_os = "windows", target_os = "linux", target_os = "ios", target_os = "macos")), test)), allow(dead_code))]
 enum Asked {
     #[default]
     Nothing,
@@ -287,12 +355,24 @@ pub(crate) struct Shared {
 
 impl Shared {
     fn push(&self, f: impl FnOnce(&mut Inbox)) {
-        if let Ok(mut inbox) = self.inbox.lock() { f(&mut inbox); }
+        self.enqueue(f);
+        self.wake();
+    }
+
+    fn enqueue(&self, f: impl FnOnce(&mut Inbox)) {
+        if let Ok(mut inbox) = self.inbox.lock() {
+            f(&mut inbox);
+        }
+    }
+
+    fn wake(&self) {
         (self.wake)();
     }
 }
 
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android"))))]
 pub(super) struct Activation(pub(super) Arc<Shared>);
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android"))))]
 impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         // The host's thread builds the tree on the wake; the adapter answers with a
@@ -302,10 +382,12 @@ impl ActivationHandler for Activation {
     }
 }
 
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android"))))]
 pub(super) struct Actions(pub(super) Arc<Shared>);
+#[cfg(any(test, all(feature = "accessibility", any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "android"))))]
 impl ActionHandler for Actions {
     fn do_action(&mut self, request: ActionRequest) {
-        self.0.push(|i| i.actions.push(request));
+        self.0.push(|i| i.push_action(request));
     }
 }
 
@@ -347,10 +429,39 @@ impl AccessibilityLink {
     #[cfg_attr(not(any(all(feature = "accessibility", target_os = "ios"), test)), allow(dead_code))]
     pub(crate) fn deactivate(&self) { self.shared.push(Inbox::deactivate); }
 
-    /// Queues one AccessKit action request and wakes the host to run it on the next frame.
+    /// Queues one AccessKit action request tagged with the link's latest published
+    /// [`SemanticRevision`] generation (`Generation`) and wakes the host to run it on the next frame.
     #[cfg_attr(not(any(all(feature = "accessibility", target_os = "ios"), test)), allow(dead_code))]
     pub(crate) fn queue_action(&self, request: ActionRequest) {
-        self.shared.push(|i| i.actions.push(request));
+        self.shared.push(|i| i.push_action(request));
+    }
+
+    /// Queues a batch of AccessKit action requests under one lock with a single host wake.
+    #[cfg(test)]
+    pub(crate) fn queue_actions(&self, requests: impl IntoIterator<Item = ActionRequest>) {
+        self.shared.push(|i| { for req in requests { i.push_action(req); } });
+    }
+
+    /// Queues one per-axis scroll-offset update (`None` leaves that axis untouched) tagged with
+    /// the link's latest published [`SemanticRevision`] generation.
+    #[cfg(test)]
+    pub(crate) fn queue_partial_scroll_offset(&self, target_tree: accesskit::TreeId, target_node: accesskit::NodeId, x: Option<f64>, y: Option<f64>) {
+        self.shared.push(|i| i.push_partial_scroll_offset(target_tree, target_node, x, y));
+    }
+
+    /// Queues one AccessKit action request tagged with an explicit [`SemanticRevision`] generation.
+    #[cfg(test)]
+    pub(crate) fn queue_action_at_revision(&self, request: ActionRequest, revision: SemanticRevision) {
+        self.shared.push(|i| {
+            i.actions.push(QueuedAction { action: InboxAction::Request(request), fence: SemanticActionFence::Generation(revision) });
+        });
+    }
+
+    /// Latest [`SemanticRevision`] published through this link (`NONE` before initial sync or
+    /// after deactivation).
+    #[cfg(test)]
+    pub(crate) fn published_revision(&self) -> SemanticRevision {
+        self.shared.inbox.lock().map_or(SemanticRevision::NONE, |i| i.published_revision)
     }
 
     /// Marks OS accessibility settings dirty so the runtime re-samples them on the next turn.
@@ -374,11 +485,24 @@ impl AccessibilityLink {
     /// The runtime's tree belonged to an earlier adapter: drop it before this link reads or
     /// writes it.
     fn adopt(&mut self, rt: &mut crate::runtime::RuntimeCore) {
-        if !std::mem::replace(&mut self.adopted, true) { rt.a11y_deactivate(); }
+        if !std::mem::replace(&mut self.adopted, true) {
+            if let Ok(mut inbox) = self.shared.inbox.lock() {
+                inbox.published_revision = SemanticRevision::NONE;
+            }
+            rt.a11y_deactivate();
+        }
     }
 
-    fn take(&self) -> Inbox {
-        self.shared.inbox.lock().map(|mut i| std::mem::take(&mut *i)).unwrap_or_default()
+    fn record_published_revision(&self, rev: SemanticRevision) {
+        if let Ok(mut inbox) = self.shared.inbox.lock()
+            && inbox.asked == Asked::Nothing
+        {
+            inbox.published_revision = rev;
+        }
+    }
+
+    fn take(&self) -> PendingInbox {
+        self.shared.inbox.lock().map(|mut i| i.take_pending()).unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -391,25 +515,21 @@ impl AccessibilityLink {
         let view_was_current = (!self.adopted || inbox.asked != Asked::Nothing)
             && !rt.a11y_view_changed();
         self.adopt(rt);
+        let mut host = rt.semantic_host();
         let mut queued = false;
         if inbox.settings {
-            let was_dirty = rt.commit.dirty;
-            rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());
-            rt.set_system_caret_blink(crate::platform::caret_blink::current());
-            let contrast = crate::platform::preferences::contrast();
-            rt.set_system_contrast(contrast);
-            rt.set_system_increased_contrast(crate::platform::preferences::increased_contrast_with(contrast.is_some()));
-            rt.set_system_text_scale(crate::platform::text_scale::current());
-            rt.set_system_reduced_transparency(crate::platform::preferences::reduced_transparency());
-            queued |= !was_dirty && rt.commit.dirty;
+            queued |= host.refresh_system_preferences();
         }
         match inbox.asked {
             Asked::Activate | Asked::Reactivate => {
-                if inbox.asked == Asked::Reactivate { rt.clear_a11y_proxy_actions(); }
-                rt.a11y_activate(name);
-                queued |= rt.a11y_activation_build_pending();
+                if inbox.asked == Asked::Reactivate {
+                    host.clear_a11y_proxy_actions();
+                    host.clear_revisioned_a11y_actions();
+                }
+                tree::activate(&mut host, name);
+                queued |= tree::activation_build_pending(host.view());
             }
-            Asked::Deactivate => rt.a11y_deactivate(),
+            Asked::Deactivate => tree::deactivate(&mut host),
             Asked::Nothing => {}
         }
         if log() && inbox.asked != Asked::Nothing {
@@ -417,27 +537,61 @@ impl AccessibilityLink {
             eprintln!("rune: a11y {name:?}: {said}");
         }
         // Hidden surfaces can keep an outdated view until shown. Wake only on the change.
-        queued |= view_was_current && rt.a11y_view_changed();
-        for request in &inbox.actions {
-            let ran = rt.host.a11y().is_some() && rt.a11y_action(request);
-            if log() { eprintln!("rune: a11y {name:?}: {:?} on {:?} {}", request.action, request.target_node, if ran { "queued" } else { "refused" }); }
+        queued |= view_was_current && tree::view_changed(host.view());
+        for item in &inbox.actions {
+            let result = if host.a11y().is_some() {
+                match &item.action {
+                    InboxAction::Request(req) => actions::action_fenced(&mut host, req, item.fence),
+                    InboxAction::SetScrollOffset { target_tree, target_node, x, y } => {
+                        actions::set_scroll_offset_fenced(&mut host, *target_tree, *target_node, *x, *y, item.fence)
+                    }
+                }
+            } else {
+                Err(SemanticActionRejection::InactiveTree)
+            };
+            let ran = result.is_ok();
+            if log() {
+                let (ak, target_node) = match &item.action {
+                    InboxAction::Request(req) => (req.action, req.target_node),
+                    InboxAction::SetScrollOffset { target_node, .. } => (accesskit::Action::SetScrollOffset, *target_node),
+                };
+                match result {
+                    Ok(()) => eprintln!("rune: a11y {name:?}: {ak:?} on {target_node:?} queued"),
+                    Err(reason) => eprintln!("rune: a11y {name:?}: {ak:?} on {target_node:?} refused ({reason:?})"),
+                }
+            }
             queued |= ran;
         }
         queued
     }
 
+    /// True while an unprocessed deactivation or reactivation waits in `inbox`, so `update` and
+    /// `update_paced` do not emit an incremental delta (`tree: None`) to a deactivated or freshly
+    /// re-created `Placeholder` adapter before `receive` runs.
+    fn has_pending_reset(&self) -> bool {
+        self.shared
+            .inbox
+            .lock()
+            .is_ok_and(|i| matches!(i.asked, Asked::Deactivate | Asked::Reactivate))
+    }
+
     pub(super) fn update(&mut self, rt: &mut crate::runtime::RuntimeCore) -> Option<TreeUpdate> {
         self.adopt(rt);
+        if self.has_pending_reset() {
+            return None;
+        }
         let started = log().then(crate::time::now);
-        let update = rt.a11y_update()?;
-        if let Some(t) = started { eprintln!("rune: a11y update: {} nodes in {:.0} us", update.nodes.len(), t.elapsed().as_secs_f64() * 1e6); }
+        let (update, revision) = tree::update_with_revision(&mut rt.semantic_host())?;
+        self.record_published_revision(revision);
+        if let Some(t) = started { eprintln!("rune: a11y update ({revision}): {} nodes in {:.0} us", update.nodes.len(), t.elapsed().as_secs_f64() * 1e6); }
         Some(update)
     }
 
-    /// Paced variant of [`Self::update`] for desktop window turns: during active scroll or drag,
-    /// non-urgent updates wait up to [`throttle::SYNC_INTERVAL`] (80 ms), while urgent changes
-    /// (activation, held announcements, commits, live-text updates, focus/caret moves,
-    /// `Tx::announce`) and settling flush immediately.
+    /// Paced variant of [`Self::update`] for desktop window turns: during active scroll, drag,
+    /// streaming, or back-to-back background poll commits, non-urgent updates wait up to
+    /// [`throttle::SYNC_INTERVAL`] (80 ms), while urgent changes (activation, held announcements,
+    /// user input commits, live-text updates, focus/proxy-focus/caret moves, modal/`a11y_modal`
+    /// toggles, live-region updates, `Tx::announce`) and motion/streaming settling flush at once.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) fn update_paced(
         &mut self,
@@ -446,14 +600,32 @@ impl AccessibilityLink {
         now: crate::time::Instant,
     ) -> Option<TreeUpdate> {
         self.adopt(rt);
-        if !rt.a11y_active() {
+        if !rt.a11y_active() || self.has_pending_reset() {
             throttle.reset();
             return None;
         }
         let motion = rt.a11y_motion_active();
-        let urgent = motion && *throttle != throttle::State::Rest && rt.a11y_urgent();
+        let streaming = rt.a11y_streaming_active();
+        let view = rt.semantic_view();
+        let settling_motion = !motion
+            && !streaming
+            && matches!(
+                *throttle,
+                throttle::State::Cooldown { .. } | throttle::State::Holding { .. }
+            );
+        let event = if !motion
+            && !streaming
+            && !settling_motion
+            && tree::is_background_poll_commit(view)
+        {
+            let urgent = tree::poll_commit_urgent(view);
+            throttle::Event::PollCommit { now, urgent }
+        } else {
+            let urgent = *throttle != throttle::State::Rest && rt.a11y_urgent();
+            throttle::Event::Turn { now, motion, streaming, urgent }
+        };
         let mut sync = false;
-        for throttle::Effect::SyncNow in throttle::step(throttle, throttle::Event::Turn { now, motion, urgent }) {
+        for throttle::Effect::SyncNow in throttle::step(throttle, event) {
             sync = true;
         }
         if !sync {
@@ -548,6 +720,11 @@ impl Adapter {
         let queued = self.link.receive(rt, name);
         if !rt.a11y_active() {
             self.throttle.reset();
+            #[cfg(all(feature = "accessibility", target_os = "macos"))]
+            self.inner.deactivate();
+        } else {
+            #[cfg(all(feature = "accessibility", target_os = "macos"))]
+            self.inner.ensure_active();
         }
         queued
     }
@@ -560,21 +737,41 @@ impl Adapter {
         self.inner.notify(tree::Changes { structure: true, moved: false });
     }
 
-    /// Wake deadline for a deferred scroll/drag tree update, so `Host::wake_deadline` flushes
-    /// even when redraws stop arriving while motion stays active.
+    /// Wake deadline for a deferred scroll/drag/poll tree update (or Windows/macOS idle
+    /// deactivation lease), so `Host::wake_deadline` flushes even when redraws stop arriving.
     pub(crate) fn sync_deadline(&self) -> Option<crate::time::Instant> {
-        self.throttle.deadline()
+        let throttle = self.throttle.deadline();
+        #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos")))]
+        {
+            match (throttle, self.inner.idle_deadline()) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            }
+        }
+        #[cfg(not(all(feature = "accessibility", any(target_os = "windows", target_os = "macos"))))]
+        throttle
     }
 
     /// Sends the tree's changes since the last update, pacing non-urgent updates during active
-    /// scroll or drag to [`throttle::SYNC_INTERVAL`].
+    /// scroll, drag, streaming, or back-to-back poll commits to [`throttle::SYNC_INTERVAL`].
     pub(crate) fn sync_core(&mut self, rt: &mut crate::runtime::RuntimeCore) {
-        if let Some(update) = self.link.update_paced(rt, &mut self.throttle, crate::time::now()) {
+        let now = crate::time::now();
+        #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos")))]
+        if self.inner.try_deactivate_idle(now) {
+            self.throttle.reset();
+            return;
+        }
+        if let Some(update) = self.link.update_paced(rt, &mut self.throttle, now) {
             self.dispatch(rt, update);
         }
     }
 
     fn sync_immediate(&mut self, rt: &mut crate::runtime::RuntimeCore) {
+        #[cfg(all(feature = "accessibility", any(target_os = "windows", target_os = "macos")))]
+        if self.inner.try_deactivate_idle(crate::time::now()) {
+            self.throttle.reset();
+            return;
+        }
         self.throttle.reset();
         if let Some(update) = self.link.update(rt) {
             self.dispatch(rt, update);
@@ -590,7 +787,7 @@ impl Adapter {
 }
 
 /// `RUNE_A11Y_LOG=1`: log activations, actions and updates to stderr.
-fn log() -> bool {
+pub(super) fn log() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RUNE_A11Y_LOG").is_some_and(|v| v != "0"))
 }

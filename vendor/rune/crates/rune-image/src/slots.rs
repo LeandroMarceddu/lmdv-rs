@@ -15,6 +15,10 @@ pub(crate) struct Slot {
     pub(crate) w: u32,
     pub(crate) h: u32,
     pub(crate) generation: u64,
+    /// Monotonic GPU head allocation identity bound to this slot (`0` for shelves/tails/unbudgeted).
+    pub(crate) gpu_alloc_id: u64,
+    /// Monotonic revision assigned on every slot pixel write so upload gating is lossless.
+    pub(crate) upload_rev: u64,
     /// The animation frame copied in.
     pub(crate) frame: usize,
     /// Weak reference to the `Pixels` backing storage; once dropped and not drawn this frame,
@@ -128,8 +132,14 @@ impl Slots {
         debug_assert_eq!(pages[index].live_slots, 0);
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.map.clear();
+    pub(crate) fn clear_and_shrink(&mut self) {
+        self.map = HashMap::default();
+    }
+
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.map
+            .capacity()
+            .saturating_mul(std::mem::size_of::<(SlotKey, Slot)>() + 1)
     }
 
     /// Releases excess bucket capacity after a burst of evicted slots while keeping 2x headroom.
@@ -174,7 +184,7 @@ impl Slots {
     }
 
     /// Slots visited by scans since the table was made, so tests can bound the work per call.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn visits(&self) -> usize {
         self.visits.0.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -188,12 +198,12 @@ impl Slots {
 
 /// Counts slots visited by `Slots` scans in tests; nothing otherwise.
 #[derive(Default)]
-struct Visits(#[cfg(test)] std::sync::atomic::AtomicUsize);
+struct Visits(#[cfg(any(test, feature = "test-hooks"))] std::sync::atomic::AtomicUsize);
 
 impl Visits {
     #[inline]
     fn tick(&self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-hooks"))]
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 

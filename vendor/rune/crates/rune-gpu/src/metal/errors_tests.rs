@@ -30,10 +30,10 @@ fn an_unsupported_command_goes_to_the_error_scope_and_is_skipped() {
     let (device, queue) = gpu();
     let (texture, args) = (target(&device), indirect_args(&device));
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    draw(&device, &queue, &texture, |pass| pass.draw_indirect(&args, 0));
-    let error = pollster::block_on(scope.pop()).expect("the indirect draw is an error");
+    draw(&device, &queue, &texture, |pass| pass.multi_draw_indirect_count(&args, 0, &args, 0, 1));
+    let error = pollster::block_on(scope.pop()).expect("multi_draw_indirect_count is an error");
     let message = error.to_string();
-    assert!(message.contains("indirect draws") && message.contains("GpuBackend::Wgpu"), "names the call and the way back: {message}");
+    assert!(message.contains("indirect count draws") && message.contains("GpuBackend::Wgpu"), "names the call and the way back: {message}");
     // The queue keeps working after the skipped call.
     draw(&device, &queue, &texture, |_| {});
 }
@@ -43,19 +43,18 @@ fn the_uncaptured_error_handler_hears_unsupported_calls_and_shader_errors() {
     let (device, queue) = gpu();
     let heard = Arc::new(Mutex::new(Vec::new()));
     device.on_uncaptured_error(Arc::new({ let heard = Arc::clone(&heard); move |e: wgpu::Error| heard.lock().unwrap().push(e.to_string()) }));
-    let texture = target(&device);
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.clear_texture(&texture, &Default::default());
-    queue.submit([encoder.finish()]);
+    let (texture, args) = (target(&device), indirect_args(&device));
+    draw(&device, &queue, &texture, |pass| pass.multi_draw_indirect_count(&args, 0, &args, 0, 1));
     let _broken = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("broken"), source: wgpu::ShaderSource::Wgsl("fn (".into()) });
     let heard = heard.lock().unwrap();
     assert_eq!(heard.len(), 2, "{heard:?}");
-    assert!(heard[0].contains("CommandEncoder::clear_texture"), "{}", heard[0]);
+    assert!(heard[0].contains("indirect count draws"), "{}", heard[0]);
 }
 
 #[test]
-fn a_pipeline_past_four_color_targets_is_an_invalid_pipeline_that_draws_nothing() {
+fn a_pipeline_past_max_color_targets_is_an_invalid_pipeline_that_draws_nothing() {
     let (device, queue) = gpu();
+    let max = device.limits().max_color_attachments as usize;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(r#"
         @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
             return vec4<f32>(vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 4.0 - 1.0, 0.0, 1.0);
@@ -63,18 +62,18 @@ fn a_pipeline_past_four_color_targets_is_an_invalid_pipeline_that_draws_nothing(
         @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
     "#.into()) });
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let color = Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::Rgba8Unorm));
+    let targets = vec![Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::Rgba8Unorm)); max + 1];
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("five targets"), layout: None,
+        label: Some("too many targets"), layout: None,
         vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(),
-            targets: &[color.clone(), color.clone(), color.clone(), color.clone(), color] }),
+            targets: &targets }),
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(), multiview_mask: None, cache: None,
     });
-    let error = pollster::block_on(scope.pop()).expect("five color targets is an error");
-    assert!(error.to_string().contains("more than four color targets"), "{error}");
+    let error = pollster::block_on(scope.pop()).expect("exceeding max_color_attachments is an error");
+    assert!(error.to_string().contains(&format!("more than {max} color targets")), "{error}");
     let texture = target(&device);
     draw(&device, &queue, &texture, |pass| { pass.set_pipeline(&pipeline); pass.draw(0..3, 0..1); });
     let out = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 1024, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
@@ -92,36 +91,96 @@ fn with_no_scope_or_handler_an_unsupported_call_panics_naming_it() {
     let (device, queue) = gpu();
     let (texture, args) = (target(&device), indirect_args(&device));
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        draw(&device, &queue, &texture, |pass| pass.multi_draw_indirect(&args, 0, 1));
+        draw(&device, &queue, &texture, |pass| pass.multi_draw_indirect_count(&args, 0, &args, 0, 1));
     }));
     let payload = panicked.expect_err("wgpu's default handler panics");
     let message = payload.downcast_ref::<String>().cloned().unwrap_or_default();
-    assert!(message.contains("indirect draws"), "{message}");
+    assert!(message.contains("indirect count draws"), "{message}");
 }
 
-/// Too many colour targets is a validation error, as wgpu reports it: an Internal scope around
-/// a Validation one doesn't take it.
+/// Too many colour targets (and too many pass attachments, unsupported vertex formats, and
+/// unmapped texture formats) are validation errors, as wgpu reports them: an Internal scope around
+/// a Validation one doesn't take them.
 #[test]
 fn too_many_color_targets_go_to_the_validation_scope_not_an_internal_one() {
-    let (device, _queue) = gpu();
+    let (device, queue) = gpu();
+    let max = device.limits().max_color_attachments as usize;
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(r#"
         @vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }
         @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
     "#.into()) });
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let color = Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::Rgba8Unorm));
+    let targets = vec![Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::Rgba8Unorm)); max + 1];
     let _pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("five targets"), layout: None,
+        label: Some("too many targets"), layout: None,
         vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
         fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("fs"), compilation_options: Default::default(),
-            targets: &[color.clone(), color.clone(), color.clone(), color.clone(), color] }),
+            targets: &targets }),
         primitive: Default::default(),
         depth_stencil: None,
         multisample: Default::default(), multiview_mask: None, cache: None,
     });
     assert!(matches!(pollster::block_on(validation.pop()), Some(wgpu::Error::Validation { .. })), "a validation error");
     assert!(pollster::block_on(internal.pop()).is_none(), "not an internal one");
+
+    // Render pass past max_color_attachments reports Validation instead of panicking.
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let mut enc = device.create_command_encoder(&Default::default());
+    let empty_attachments: Vec<Option<wgpu::RenderPassColorAttachment<'_>>> = vec![None; max + 1];
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("too many attachments"),
+            color_attachments: &empty_attachments,
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.draw(0..3, 0..1);
+    }
+    let err = pollster::block_on(scope.pop()).expect("too many pass attachments is a validation error");
+    assert!(err.to_string().contains(&format!("more than {max} color attachments")), "{err}");
+    queue.submit([enc.finish()]);
+
+    // Unsupported vertex format (Float64) and unmapped target format (NV12) report Validation, not Internal.
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let attrs = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float64, offset: 0, shader_location: 0 }];
+    let _bad_vf = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("float64 vertex"), layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::Rgba8Unorm))],
+        }),
+        primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
+    });
+    assert!(pollster::block_on(validation.pop()).is_some_and(|e| e.to_string().contains("Float64")));
+    assert!(pollster::block_on(internal.pop()).is_none());
+
+    let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _bad_tf = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("nv12 target"), layout: None,
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState::from(wgpu::TextureFormat::NV12))],
+        }),
+        primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview_mask: None, cache: None,
+    });
+    assert!(pollster::block_on(validation.pop()).is_some_and(|e| e.to_string().contains("NV12")));
+    assert!(pollster::block_on(internal.pop()).is_none());
 }
 fn shared(device: &wgpu::Device) -> Arc<super::Shared> {
     device.as_custom::<super::MetalDevice>().unwrap().shared.clone()
@@ -381,13 +440,13 @@ fn query_set_failures_report_into_error_scopes() {
         sh.set_faults(fault::COUNTER_BUFFER_OOM);
         let oom = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let oom_set = device.create_query_set(&desc);
-        assert!(oom_set.as_custom::<super::query::QuerySet>().unwrap().raw.0.is_none());
+        assert!(!oom_set.as_custom::<super::query::QuerySet>().unwrap().raw.is_valid());
         assert!(matches!(pollster::block_on(oom.pop()), Some(wgpu::Error::OutOfMemory { .. })));
 
         sh.set_faults(fault::COUNTER_BUFFER_INVALID);
         let val = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let bad_set = device.create_query_set(&desc);
-        assert!(bad_set.as_custom::<super::query::QuerySet>().unwrap().raw.0.is_none());
+        assert!(!bad_set.as_custom::<super::query::QuerySet>().unwrap().raw.is_valid());
         assert!(matches!(pollster::block_on(val.pop()), Some(wgpu::Error::Validation { .. })));
     }
     assert!(lost.lock().unwrap().is_empty());
@@ -616,7 +675,7 @@ fn validation_and_unsupported_sites_honor_error_scopes() {
     draw(&device, &queue, &tex, |pass| pass.set_vertex_buffer(8, vb.slice(..)));
     assert!(pollster::block_on(s.pop()).is_some_and(|e| e.to_string().contains("vertex buffer slot 8")));
 
-    // 6a. derive::layout unsupported binding type (texture_external) reports Validation (not Internal).
+    // 6a. derive::layout with texture_external without Features::EXTERNAL_TEXTURE reports Validation (not Internal).
     let ext_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ext"),
         source: wgpu::ShaderSource::Wgsl(

@@ -3,25 +3,21 @@
 //! and the multi-window virtual desktop.
 
 use std::cell::{Cell, RefCell};
-use std::io::Write;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use crate::app::SharedCore;
-use crate::frame::clock::FrameClock;
-use crate::frame::host_step::{
-    Acquire, FrameHost, Gate, PostStepCheck, ReacquireReason, RenderPrep, StepInfo,
-    draw_ui, prepare_gpu_resources,
-};
-use crate::render::{Gpu, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer};
+
+use crate::render::{Gpu, Offscreen, Renderer};
 use crate::runtime::RuntimeCore;
 use crate::time::Instant;
-use crate::tooling::{
-    Args, Chrome, FrameTiming, Shot, Trace, crop, loop_check, tree_json_core,
-};
+use crate::tooling::{Args, Chrome, Shot, Trace, loop_check};
 
-use super::app::{HeadlessApp, HeadlessRenderArgs};
-use super::report_traffic_light_overlaps;
+use super::app::HeadlessApp;
+
+#[path = "frame/host.rs"]
+mod host;
 
 /// Bound on extra zero-dt layout-callback passes `--settle` runs at the capture frame.
 pub(in crate::tooling) const SETTLE_PASSES: usize = 3;
@@ -145,10 +141,104 @@ pub(super) struct FrameShot {
     pub(super) time_s: f64,
 }
 
-pub(super) struct PreparedHeadlessFrame {
+/// Offscreen GPU device, renderer, target, readback, and overlay resources.
+///
+/// Created upfront when pixel output, a sink, a compositor, or an explicit `App::gpu` is
+/// requested, or lazily on demand if a dynamically opened window or `Tx::capture_frame*`
+/// needs GPU rendering mid-run. Left `None` for `--tree`-only structure runs.
+pub(super) struct HeadlessGpu {
+    pub(super) gpu: Arc<Gpu>,
+    pub(super) target_format: wgpu::TextureFormat,
+    pub(super) renderer: Renderer,
+    pub(super) target: Offscreen,
+    pub(super) readback: Option<crate::tooling::record::Readback<FrameShot>>,
+    pub(super) gpu_sink: Option<super::gpu_sink::GpuSinkDriver>,
+    pub(super) in_flight: crate::tooling::record::InFlight,
+    pub(super) alpha: Option<crate::render::surface_alpha::AlphaSurface>,
+    pub(super) overlay: Option<(crate::input::keycaps::Overlay, Renderer)>,
+}
+
+impl HeadlessGpu {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn try_new(
+        initial_gpu: Option<Arc<Gpu>>,
+        features: wgpu::Features,
+        gpu_sink: Option<super::gpu_sink::GpuSinkDriver>,
+        rt_srgb_blend: bool,
+        size: (f32, f32),
+        scale: f32,
+        transparent: bool,
+        args: &Args,
+    ) -> Result<(Self, bool, (u32, u32)), String> {
+        #[cfg(test)]
+        super::run_pool::note_headless_gpu_init();
+
+        let plan = super::gpu_sink::resolve_driver_plan(gpu_sink.as_ref(), rt_srgb_blend);
+        let (target_format, srgb_blend) = (plan.render_format, plan.srgb_blend);
+        let (gpu, mut renderer) = match initial_gpu {
+            Some(gpu) => {
+                if gpu.is_lost() {
+                    return Err("the provided GPU device was lost before headless rendering started".into());
+                }
+                let renderer = Renderer::try_new_classified(&gpu.device, target_format)
+                    .map_err(|e| e.message)?;
+                (gpu, renderer)
+            }
+            None => {
+                let (gpu, renderer) = Gpu::for_headless_setup(features, |gpu| {
+                    Renderer::try_new_classified(&gpu.device, target_format)
+                        .map_err(crate::render::SurfaceSetupError::from_shader)
+                })
+                .map_err(|e| e.message)?;
+                (Arc::new(gpu), renderer)
+            }
+        };
+        renderer.attach_gpu(&gpu);
+        renderer.set_srgb_blend(srgb_blend);
+        let max_dim = gpu.device.limits().max_texture_dimension_2d;
+        let (wp, hp) = super::capture::clamped_dims_px(size, scale, max_dim);
+        let target = super::gpu_sink::make_initial_target(&gpu.device, wp, hp, plan, args);
+        let alpha = transparent.then(|| {
+            crate::render::surface_alpha::AlphaSurface::new(&gpu.device, target_format, (wp, hp))
+        });
+        let overlay = if args.keys.is_some() || args.pointer {
+            let mut ov = crate::input::keycaps::Overlay::try_new(size, scale, args.keys, args.keys_theme, args.pointer)?;
+            ov.set_srgb_blend(srgb_blend);
+            let mut ui = Renderer::try_new(&gpu.device, target_format)?;
+            ui.set_srgb_blend(srgb_blend);
+            Some((ov, ui))
+        } else {
+            None
+        };
+        Ok((
+            Self {
+                gpu,
+                target_format,
+                renderer,
+                target,
+                readback: None,
+                gpu_sink,
+                in_flight: crate::tooling::record::InFlight::new(crate::tooling::record::DEPTH),
+                alpha,
+                overlay,
+            },
+            srgb_blend,
+            (wp, hp),
+        ))
+    }
+}
+
+pub(super) struct PreparedGpuFrame {
     encoder: wgpu::CommandEncoder,
     shot: FrameShot,
     capture: Option<crate::frame::capture::GpuCaptureBatch>,
+    gpu_frame: Option<super::gpu_sink::AcquiredGpuFrame>,
+    copy_for_implicit_snap: bool,
+}
+
+pub(super) enum PreparedHeadlessFrame {
+    NoGpu,
+    Gpu(PreparedGpuFrame),
 }
 
 /// Persistent offscreen rendering resources and frame-to-frame state owned by `run_headless`.
@@ -163,6 +253,7 @@ pub(super) struct HeadlessLoop<'a> {
     pub(super) size: (f32, f32),
     pub(super) wp: u32,
     pub(super) hp: u32,
+    pub(super) transparent: bool,
     pub(super) limits: ((f32, f32), Option<(f32, f32)>),
     pub(super) has_comp: bool,
     pub(super) has_video: bool,
@@ -172,15 +263,11 @@ pub(super) struct HeadlessLoop<'a> {
     pub(super) snap_frame: usize,
     pub(super) tree_frames: Vec<(usize, usize)>,
     pub(super) dt: f64,
+    pub(super) virtual_clock_s: f64,
+    pub(super) shutter_accum: super::shutter::ShutterAccumulator,
     pub(super) desktop: &'a crate::desktop::displays::VirtualDesktop,
-    pub(super) gpu: &'a Gpu,
-    pub(super) target_format: wgpu::TextureFormat,
-    pub(super) renderer: Renderer,
-    pub(super) target: Offscreen,
-    pub(super) readback: crate::tooling::record::Readback<FrameShot>,
-    pub(super) in_flight: crate::tooling::record::InFlight,
-    pub(super) alpha: Option<crate::render::surface_alpha::AlphaSurface>,
-    pub(super) overlay: Option<(crate::input::keycaps::Overlay, Renderer)>,
+    pub(super) gpu: Option<HeadlessGpu>,
+    pub(super) gpu_only_frames: usize,
     pub(super) reports: crate::frame::encoded::FrameReports,
     pub(super) trace: Option<Trace>,
     pub(super) gate: Option<crate::motion_gate::Sampler>,
@@ -205,30 +292,45 @@ pub(super) struct HeadlessLoop<'a> {
 }
 
 impl HeadlessLoop<'_> {
-    fn record_error(&mut self, err: String) {
+    pub(super) fn record_error(&mut self, err: String) {
         self.error.get_or_insert(err);
     }
     #[inline]
-    fn frame_shot(&self, k: usize) -> Shot {
+    pub(super) fn frame_shot(&self, k: usize) -> Shot {
         shot_for(k, self.start_frame, self.frames, self.snap_frame, self.args, self.has_video, self.has_sink)
     }
     #[inline]
-    fn is_settle_frame(&self, k: usize) -> bool {
-        should_settle_frame(k, self.start_frame, self.frames, self.snap_frame, &self.tree_frames, self.args, self.has_video, self.has_sink)
+    pub(super) fn is_settle_frame(&self, k: usize) -> bool {
+        should_settle_frame(k, self.start_frame, self.frames, self.snap_frame, &self.tree_frames, self.args, self.has_video, self.has_sink || self.has_gpu_sink())
     }
-    #[inline]
-    fn reblend_offscreen(&mut self, rt: &mut RuntimeCore) {
-        let rt_srgb = rt.srgb_blend();
-        self.target_format = if rt_srgb { OFFSCREEN_FORMAT } else { OFFSCREEN_FORMAT_LINEAR };
-        crate::window::rebuild_renderer_core(&self.gpu.device, &mut self.renderer, self.target_format, rt);
-        self.target = Offscreen::with_format(&self.gpu.device, self.wp, self.hp, self.target_format);
-        if self.alpha.is_some() {
-            self.alpha = Some(crate::render::surface_alpha::AlphaSurface::new(&self.gpu.device, self.target_format, (self.wp, self.hp)));
+    pub(super) fn ensure_gpu(
+        &mut self,
+        app: &mut dyn HeadlessApp,
+        initial_gpu: Option<Arc<Gpu>>,
+        gpu_sink: Option<super::gpu_sink::GpuSinkDriver>,
+    ) -> Result<(), String> {
+        if self.gpu.is_some() {
+            return Ok(());
         }
-        if let Some((ov, ui)) = self.overlay.as_mut() {
-            ov.set_srgb_blend(rt_srgb);
-            ui.set_format(&self.gpu.device, self.target_format);
-        }
+        let t0 = crate::time::now();
+        let (g, srgb_blend, (wp, hp)) = HeadlessGpu::try_new(
+            initial_gpu,
+            app.compositor_features(),
+            gpu_sink,
+            app.rt().srgb_blend(),
+            self.size,
+            self.scale,
+            self.transparent,
+            self.args,
+        )?;
+        self.wp = wp;
+        self.hp = hp;
+        let rt = app.rt_mut();
+        rt.set_srgb_blend(srgb_blend);
+        g.renderer.attach_text(&mut rt.text.atlas);
+        self.init_ms += t0.elapsed().as_secs_f64() * 1000.0;
+        self.gpu = Some(g);
+        Ok(())
     }
 }
 
@@ -317,364 +419,6 @@ impl<F> HeadlessFrame<'_, '_, F> {
     }
 }
 
-impl<F: FnMut(FrameShot, Vec<u8>) -> Result<(), String>> FrameHost for HeadlessFrame<'_, '_, F> {
-    type Drawable = ();
-    type Prepared = PreparedHeadlessFrame;
-
-    #[inline]
-    fn gate(&mut self) -> Gate { Gate::Draw }
-
-    #[inline]
-    fn before_acquire(&mut self) {
-        let s = &mut *self.state;
-        take_window_frame(self.app.rt_mut(), &mut s.frame_anim, self.real_t, &mut s.limits);
-        if !s.idle {
-            step_window_frame(self.app.rt_mut(), &mut s.frame_anim, self.real_t, s.scale);
-        }
-        {
-            let rt = self.app.rt_mut();
-            rt.host.window_resting = s.frame_anim.is_none() && rt.host.window_frame.is_none();
-        }
-        if let Some(g) = s.gate.as_mut() { self.app.gate_before(g); }
-    }
-
-    #[inline]
-    fn needs_reblend(&self) -> bool {
-        self.state.renderer.srgb_blend() != self.app.rt().srgb_blend()
-    }
-
-    #[inline]
-    fn reblend(&mut self) -> bool {
-        self.state.reblend_offscreen(self.app.rt_mut());
-        true
-    }
-
-    #[inline]
-    fn acquire(&mut self) -> Acquire<()> { Acquire::Ready(()) }
-
-    #[inline]
-    fn step_runtime(&mut self) -> StepInfo {
-        let _runtime = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Runtime);
-        let s = &mut *self.state;
-        let step = if self.first_frame { 0.0 } else { s.dt };
-        // `RUNE_LOOP_CHECK=1`: every frame asks for a loop-only step first, and the step is
-        // compared with the ordinary frame that runs instead, or says why it wouldn't run. A
-        // window never asks after a script's kind of event (`LoopFrame::touched`); here the
-        // step's own refusal shows for those too, counted apart.
-        let asked = (self.app.rt().loop_check_on() && self.k > 0 && s.frame_anim.is_none())
-            .then(|| self.app.rt_mut().loop_step(step));
-        let mut animating = self.app.frame(step);
-        if let Some(asked) = asked {
-            s.loop_check.add(self.real_t, self.script_had_events, asked, self.app.rt_mut().loop_checked());
-        }
-        s.settle_outcome = None;
-        if s.args.settle && s.is_settle_frame(self.k) {
-            if let (_, Some(settled)) = self.app.settle_layout_passes(SETTLE_PASSES) {
-                animating = settled;
-            }
-            if let Some(timeout) = self.app.settle_ready_timeout() {
-                let outcome = self.wait_settle_ready(timeout, &mut animating);
-                self.state.settle_outcome = Some(outcome);
-                self.state.settle_summary.record(outcome);
-            }
-        }
-        StepInfo {
-            runtime_animating: animating,
-            animating,
-            dt: step,
-            update_ms: 0.0,
-            presents_at: None,
-        }
-    }
-
-    #[inline]
-    fn post_step_check(&mut self, _info: &mut StepInfo) -> PostStepCheck {
-        if self.state.renderer.srgb_blend() != self.app.rt().srgb_blend() {
-            PostStepCheck::Reacquire(ReacquireReason::Reblend)
-        } else {
-            PostStepCheck::Keep
-        }
-    }
-
-    #[inline]
-    fn prepare_reacquire(&mut self, reason: ReacquireReason, _info: &mut StepInfo) -> bool {
-        match reason {
-            ReacquireReason::Reblend => {
-                // `Tx::set_srgb_blend`: the same bytes (sRGB-encoded) reach the readback either way.
-                self.state.reblend_offscreen(self.app.rt_mut());
-                true
-            }
-            #[cfg(any(test, target_os = "macos", all(target_os = "windows", feature = "windows-system-material")))]
-            ReacquireReason::NativeMaterials => true,
-            #[cfg(not(target_arch = "wasm32"))]
-            ReacquireReason::ContentResize => true,
-            #[cfg(any(all(test, not(target_arch = "wasm32")), target_vendor = "apple"))]
-            ReacquireReason::SurfaceUsage => true,
-        }
-    }
-
-    #[inline]
-    fn sync_after_step(&mut self, info: &mut StepInfo) {
-        let s = &mut *self.state;
-        self.app.open_popup_headless();
-        // As on macOS, a frame change this commit asked for starts with the springs it
-        // started, which have shown a step unless they held for the window.
-        if let Some(limits) = self.app.rt_mut().host.window_size_limits.take() {
-            s.limits = limits.as_tuple();
-        }
-        if self.app.rt().host.window_frame.is_some() {
-            let shown = if self.app.rt_mut().host.fit.take_held() { 0.0 } else { info.dt };
-            take_window_frame(self.app.rt_mut(), &mut s.frame_anim, self.real_t - shown, &mut s.limits);
-        }
-        s.idle = !info.runtime_animating && s.frame_anim.is_none();
-        // Updates, poll and input handlers place too; the latest request this frame wins.
-        if let Some(place) = self.shared_core.take_place().or(self.requested_place.take()).or(s.early_place.take()) {
-            let (display, frame) = s.desktop.place(&place, s.size);
-            self.app.rt_mut().set_window_origin((frame[0], frame[1]));
-            let record = json!({ "t": self.real_t, "display": display, "frame": frame });
-            println!("rune-placed {record}");
-            s.placed = Some(record);
-        }
-        info.update_ms = self.frame_start.elapsed().as_secs_f64() * 1000.0;
-        if let Some(tool) = s.cpu_boot.borrow_mut().as_mut() {
-            tool.frame(self.app.rt_mut(), (s.wp, s.hp), self.k, (info.update_ms * 1e6) as u64, self.k == s.snap_frame);
-        }
-    }
-
-    #[inline]
-    fn prepare_render(&mut self, _drawable: (), _info: &mut StepInfo) -> RenderPrep<PreparedHeadlessFrame> {
-        let _upload = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Upload);
-        let s = &mut *self.state;
-        prepare_gpu_resources(&mut s.renderer, s.gpu, self.app.rt_mut(), (s.wp, s.hp), false);
-        let encoder = s.gpu.device.create_command_encoder(&Default::default());
-        let shot = s.frame_shot(self.k);
-        let first_pixels = s.args.first_pixels && self.k == 0;
-        let want_pixels = shot.dump || shot.video || shot.sink || shot.snap || first_pixels;
-        let chrome = (want_pixels && s.args.chrome_overlay).then(|| self.app.rt().headless_chrome_current());
-        self.want_pixels = want_pixels;
-        self.first_pixels = first_pixels;
-        RenderPrep::Ready(PreparedHeadlessFrame {
-            encoder,
-            shot: FrameShot { shot, chrome, size: s.size, wp: s.wp, hp: s.hp, time_s: self.real_t },
-            capture: None,
-        })
-    }
-
-    #[inline]
-    fn render(&mut self, prepared: &mut PreparedHeadlessFrame, info: &StepInfo) -> bool {
-        let _encode = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Encode);
-        let s = &mut *self.state;
-        let view = s.alpha.as_ref().map_or(&s.target.view, |a| &a.view);
-        let comp_animating = if s.has_comp {
-            self.app.render_compositor(HeadlessRenderArgs {
-                device: &s.gpu.device,
-                queue: &s.gpu.queue,
-                encoder: &mut prepared.encoder,
-                target: view,
-                format: s.target_format,
-                size: (s.wp, s.hp),
-                dt: info.dt,
-                update_ms: info.update_ms,
-                ui: &mut s.renderer,
-            })
-        } else {
-            let rt = self.app.rt_mut();
-            let clear = rt.clear_color();
-            draw_ui(&mut s.renderer, s.gpu, &mut prepared.encoder, view, rt, (s.wp, s.hp), clear);
-            false
-        };
-        if let Some((ov, ui)) = s.overlay.as_mut() {
-            let _mask = crate::frame::stage::mask_outer_scope();
-            let rt = self.app.rt();
-            let ort = ov.frame(self.real_t, info.dt, rt.effective_color_scheme().surface_dark(rt.backdrop_dark(), s.dark));
-            if !ort.instances.is_empty() {
-                ui.set_fade_stops(ort.fade_stops());
-                ui.set_element_shaders(ort.element_shaders());
-                ui.prepare_ui(&s.gpu.device, &s.gpu.queue, &mut ort.text.atlas, &ort.instances, (s.wp, s.hp));
-                ui.draw_over(&mut prepared.encoder, view);
-            }
-        }
-        let captures = self.app.rt_mut().take_frame_captures();
-        if !captures.is_empty() {
-            let src_texture = s.alpha.as_ref().map_or(s.target.texture(), |a| a.texture());
-            prepared.capture = crate::frame::capture::encode_gpu_captures(
-                &s.gpu.device,
-                &mut prepared.encoder,
-                src_texture,
-                true,
-                s.target_format,
-                (s.wp, s.hp),
-                s.scale,
-                captures,
-                &mut |id, res| self.app.rt_mut().answer_frame_capture(id, res),
-            );
-        }
-        if let Some(alpha) = &s.alpha {
-            alpha.draw(&mut prepared.encoder, &s.target.view);
-        }
-        if !s.crop_locked && self.k >= s.start_frame {
-            match crop::clip_rect_for(self.app.rt(), s.args, s.scale, (s.wp, s.hp), s.has_sink) {
-                Ok(rect) => {
-                    s.clip_crop.set(rect);
-                    if let Some(trace) = &mut s.trace { trace.crop(rect, s.scale); }
-                }
-                Err(err) => s.record_error(err),
-            }
-            s.crop_locked = true;
-        }
-        if prepared.shot.shot.snap {
-            match crop::snap_rect(self.app.rt(), s.args, s.scale, (s.wp, s.hp)) {
-                Ok(rect) => s.snap_crop.set(rect),
-                Err(err) => s.record_error(err),
-            }
-        }
-        if self.want_pixels {
-            match s.readback.try_make_room(&s.gpu.device) {
-                Ok(done) => {
-                    for (shot, px) in done {
-                        if let Err(err) = (self.deliver)(shot, px) { s.record_error(err); }
-                    }
-                    if s.error.is_none() {
-                        s.readback.copy(&mut prepared.encoder, &s.target, prepared.shot);
-                    }
-                }
-                Err(err) => s.record_error(err),
-            }
-        }
-        comp_animating
-    }
-
-    #[inline]
-    fn submit_and_present(&mut self, prepared: PreparedHeadlessFrame, _info: &StepInfo) -> Instant {
-        let s = &mut *self.state;
-        let submission = {
-            let _submit = crate::frame::stage::StageGuard::enter(crate::frame::stage::FrameStage::Submit);
-            s.renderer.submit(&s.gpu.queue, prepared.encoder)
-        };
-        s.in_flight.push(submission);
-        self.encoded_stamp = s.reports.stamp();
-        if self.want_pixels { s.readback.submitted(); }
-        if let Some(batch) = prepared.capture {
-            for (id, res) in batch.finish_blocking(&s.gpu.device) {
-                self.app.rt_mut().answer_frame_capture(id, res);
-            }
-        }
-        let rt = self.app.rt_mut();
-        for id in rt.take_after_presented() {
-            rt.answer_after_presented(id, crate::PresentedOutcome::Presented(None));
-        }
-        crate::time::now()
-    }
-
-    #[inline]
-    fn present_targets(&mut self) -> (Option<&mut FrameClock>, &mut RuntimeCore) {
-        (None, self.app.rt_mut())
-    }
-
-    #[inline]
-    fn settle(&mut self, _submitted: Instant, info: &StepInfo) {
-        let s = &mut *self.state;
-        self.frame_scope.end();
-        s.reports.set_cache_counts(self.app.rt().cache_counts());
-        s.reports.drawn(self.encoded_stamp, None, self.frame_start, info.update_ms);
-        let ms = self.frame_start.elapsed().as_secs_f64() * 1000.0;
-        #[cfg(feature = "frame-profile")]
-        {
-            // Convert the frame's raw CPU mark before taking phase deltas so that once Windows'
-            // cycle rate is known here, `take()` sees the cached rate for every phase too.
-            let cpu_ms = frame_cpu_ms(self.fp_cpu0, crate::frame::profile::thread_cpu_since);
-            let phases = crate::frame::profile::take();
-            let rt = self.app.rt_mut();
-            s.profile.push(crate::frame::profile::Row {
-                phases,
-                update_ms: info.update_ms,
-                encode_ms: ms - info.update_ms,
-                events: self.fp_events,
-                allocations: procwatch::alloc::thread_allocations() - self.fp_alloc0,
-                commits: rt.stats.commits - self.fp_commits0,
-                why: rt.commit.take_commit_why(),
-                shaped: rt.stats.shaped,
-                animating: info.animating,
-                cpu_ms,
-            });
-        }
-        s.idle &= !info.animating;
-        s.cpu_ms.push(ms);
-        if self.k > 0 {
-            if info.animating { s.anim_ms.push(ms) } else { s.rest_ms.push(ms) }
-        }
-        if s.has_comp {
-            // Pace like a display link so a compositor's async readbacks (GPU timers) land between frames.
-            rune_gpu::health::poll(&s.gpu.device, wgpu::PollType::wait_indefinitely()).ok();
-            s.in_flight.clear();
-        }
-        // Cropped traces begin with the captured range so their header has the locked crop.
-        if let Some(tr) = s.trace.as_mut() && (!s.args.capture_crop_requested() || s.crop_locked) {
-            tr.frame_timed_core(self.app.rt_mut(), self.real_t * 1000.0, ms, FrameTiming::default());
-        }
-        if let Some(g) = s.gate.as_mut() { self.app.gate_frame(g, info.animating); }
-        if self.first_pixels {
-            let wait = crate::time::now();
-            match s.readback.try_finish(&s.gpu.device) {
-                Ok(done) => {
-                    s.in_flight.clear();
-                    let marker = json!({
-                        "headless_ms": s.launched.elapsed().as_secs_f64() * 1000.0,
-                        "state_ms": s.state_ms, "runtime_ms": s.runtime_ms, "gpu_init_ms": s.init_ms,
-                        "frame_cpu_ms": ms, "readback_ms": wait.elapsed().as_secs_f64() * 1000.0,
-                        "pixel_bytes": done.last().map_or(0, |(_, px)| px.len()),
-                    });
-                    println!("rune-first-pixels {marker}");
-                    std::io::stdout().flush().unwrap();
-                    for (shot, px) in done {
-                        if let Err(err) = (self.deliver)(shot, px) { s.record_error(err); }
-                    }
-                }
-                Err(err) => s.record_error(err),
-            }
-        } else if self.want_pixels {
-            match s.readback.try_ready(&s.gpu.device) {
-                Ok(done) => {
-                    for (shot, px) in done {
-                        if let Err(err) = (self.deliver)(shot, px) { s.record_error(err); }
-                    }
-                }
-                Err(err) => s.record_error(err),
-            }
-        }
-        s.in_flight.pace(&s.gpu.device);
-        if self.k == s.snap_frame
-            && s.args.chrome_overlay
-            && let Some(lights) = self.app.rt().headless_chrome_current().traffic_light_rects_in(s.size.0, crate::labels::rtl())
-        {
-            report_traffic_light_overlaps(self.app.rt(), &lights);
-        }
-        if let Some(base) = &s.args.tree {
-            let at_snap = self.k == s.snap_frame;
-            let has_extra = s.tree_frames.iter().any(|&(f, _)| f == self.k);
-            if at_snap || has_extra {
-                let mut tree = tree_json_core(self.app.rt(), self.real_t);
-                if let Some(placed) = &s.placed { tree["placed"] = placed.clone(); }
-                if let Some(outcome) = s.settle_outcome {
-                    tree["settle"] = outcome.to_json();
-                }
-                crate::tooling::apply_tree_hook(&mut tree);
-                let text = serde_json::to_string_pretty(&tree).unwrap();
-                if at_snap && let Err(err) = crate::tooling::try_write_tree_file(base, &text) {
-                    s.record_error(err);
-                }
-                for &(frame, idx) in &s.tree_frames {
-                    if frame == self.k
-                        && let Err(err) = crate::tooling::try_write_tree_file(&crate::tooling::tree_at_path(base, idx), &text)
-                    {
-                        s.error.get_or_insert(err);
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// Takes the size handlers asked for a headless window, inside the limits the app set; its
 /// viewport moves there on the virtual clock from `start`. Centring has nothing to centre on.
 pub(super) fn take_window_frame(
@@ -687,12 +431,30 @@ pub(super) fn take_window_frame(
     if let Some(next) = rt.host.window_size_limits.take() {
         *limits = next.as_tuple();
     }
+    rt.host.window_opacity = None;
     rt.host.fit.take_held();
     let Some(request) = rt.host.window_frame.take() else { return };
-    let Some(size) = request.size else { return };
-    let (w, h) = clamp_size(size, limits.0, limits.1);
-    let from = [0.0, 0.0, rt.window_viewport().0, rt.window_viewport().1];
-    *anim = Some(FrameAnim::retarget(anim.as_ref(), request.spring, start, from, [0.0, 0.0, w, h]));
+    if !request.has_frame_change() { return; }
+    let (ox, oy) = rt.host.window_origin();
+    let (vw, vh) = rt.window_viewport();
+    let from = [ox, oy, vw, vh];
+    if request.origin.is_none() && request.size.is_none() {
+        if request.notifies() {
+            rt.push_frame_landed(crate::FrameLanded { frame: from, superseded: false });
+        }
+        return;
+    }
+    let explicit_origin = request.origin.is_some() && !request.center;
+    let (tx, ty) = request.origin.filter(|_| !request.center).unwrap_or((ox, oy));
+    let (tw, th) = request.size.map_or((vw, vh), |s| clamp_size(s, limits.0, limits.1));
+    if let Some(prev) = anim.as_ref().filter(|p| p.notify) {
+        let cur = prev.sample(start).0;
+        rt.push_frame_landed(crate::FrameLanded { frame: cur, superseded: true });
+    }
+    *anim = Some(
+        FrameAnim::retarget(anim.as_ref(), request.spring, start, from, [tx, ty, tw, th])
+            .with_meta(request.notifies(), explicit_origin),
+    );
 }
 
 #[cfg(feature = "frame-profile")]
@@ -711,9 +473,21 @@ pub(super) fn step_window_frame(
     scale: f32,
 ) {
     let Some(moving) = *anim else { return };
-    let [_, _, w, h] = crate::window::frame::snap(moving.sample(now).0, scale);
-    rt.step_viewport((w, h), scale);
-    if moving.done(now) { *anim = None; }
+    let rect = if moving.explicit_origin {
+        crate::window::frame::snap_edges(moving.sample(now).0, scale)
+    } else {
+        crate::window::frame::snap(moving.sample(now).0, scale)
+    };
+    rt.step_viewport((rect[2], rect[3]), scale);
+    if moving.explicit_origin {
+        rt.set_window_origin((rect[0], rect[1]));
+    }
+    if moving.done(now) {
+        *anim = None;
+        if moving.notify {
+            rt.push_frame_landed(crate::FrameLanded { frame: rect, superseded: false });
+        }
+    }
 }
 
 #[cfg(all(test, feature = "frame-profile"))]

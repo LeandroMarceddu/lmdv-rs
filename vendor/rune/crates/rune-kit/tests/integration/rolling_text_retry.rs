@@ -27,7 +27,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 #[test]
 fn layout_read_retries_keep_the_roll_and_its_direction() {
     for reads in [true, false] {
-        let mut rt = Runtime::new(State { value: 9, reads, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0));
+        let mut rt =
+            Runtime::new(State { value: 9, reads, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0));
         rt.frame(0.0);
         for value in [8, 9] {
             let start = roll(&rt, &columns(&rt, "retry-count")[0]);
@@ -36,9 +37,14 @@ fn layout_read_retries_keep_the_roll_and_its_direction() {
             rt.frame(1.0 / 60.0);
             assert!(rt.state.views.get() >= before + 2, "the layout read retried the view");
             let moved = roll(&rt, &columns(&rt, "retry-count")[0]) - start;
-            assert!(if value == 8 { moved < -0.02 } else { moved > 0.02 }, "the wheel rolls the value's way, even after a retry: {moved}");
+            assert!(
+                if value == 8 { moved < -0.02 } else { moved > 0.02 },
+                "the wheel rolls the value's way, even after a retry: {moved}"
+            );
             assert!(moved.abs() < 0.9, "and doesn't jump: {moved}");
-            for _ in 0..120 { rt.frame(1.0 / 120.0); }
+            for _ in 0..120 {
+                rt.frame(1.0 / 120.0);
+            }
         }
     }
 }
@@ -47,14 +53,28 @@ fn layout_read_retries_keep_the_roll_and_its_direction() {
 fn rolling_text_retry_motion_gate() {
     use rune::motion_gate::{self, Run};
 
-    motion_gate::gate_rows(vec![("rolling-text/layout-read-retry".into(), Box::new(|| {
-        let mut r = Run::new(Runtime::new(State { value: 9, reads: true, views: Cell::new(0) }, view, (400.0, 120.0), Env::new(true, 2.0)), 120.0);
-        r.idle(0.5);
-        r.step();
-        r.act("down", |rt| rt.update(|s, _| s.value = 8));
-        r.play(0.8);
-        r.act("up", |rt| rt.update(|s, _| s.value = 9));
-        r.play(1.0);
-        r.rec
-    }))], &[]);
+    motion_gate::gate_rows(
+        vec![(
+            "rolling-text/layout-read-retry".into(),
+            Box::new(|| {
+                let mut r = Run::new(
+                    Runtime::new(
+                        State { value: 9, reads: true, views: Cell::new(0) },
+                        view,
+                        (400.0, 120.0),
+                        Env::new(true, 2.0),
+                    ),
+                    120.0,
+                );
+                r.idle(0.5);
+                r.step();
+                r.act("down", |rt| rt.update(|s, _| s.value = 8));
+                r.play(0.8);
+                r.act("up", |rt| rt.update(|s, _| s.value = 9));
+                r.play(1.0);
+                r.rec
+            }),
+        )],
+        &[],
+    );
 }

@@ -1,7 +1,7 @@
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextStyle, col, el, text};
 use rune_kit::{
     Button, Combobox, ComboboxEvent, ComboboxOption, ComboboxState, Dialog, DialogMetrics, Kit, Menu,
-    MenuEntry, MenuItem, MenuMetrics, Metrics, Popover, PopoverMetrics, PopupItem, PopupList,
+    MenuCheckPlacement, MenuEntry, MenuItem, MenuMetrics, Metrics, Popover, PopoverMetrics, PopupItem, PopupList,
     PopupRowMetrics, Radius, Select, SelectAppearance, SelectMetrics, root,
 };
 
@@ -9,9 +9,7 @@ use crate::support::find_key as find;
 
 fn find_under<S>(rt: &Runtime<S>, root_key: &str, key: &str) -> Option<rune::runtime::ElementInfo> {
     let prefix = format!("{}/", find(rt, root_key)?.path);
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&prefix))
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&prefix))
 }
 
 fn settled<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, size: (f32, f32)) -> Runtime<S> {
@@ -26,10 +24,24 @@ fn settled<S: 'static>(state: S, view: fn(&S, &mut Cx<S>) -> El, size: (f32, f32
 fn overlay_metrics_defaults_follow_radius_scale_and_sanitize_bad_floats() {
     let mut k = Kit::neutral(true);
     assert_eq!(k.metrics, Metrics::default());
-    assert_eq!(DialogMetrics::kit(&k), DialogMetrics { radius: 6.0, padding: 16.0, title: None });
-    assert_eq!(PopupRowMetrics::kit(&k), PopupRowMetrics { height: 28.0, radius: 4.0 });
+    assert_eq!(
+        DialogMetrics::kit(&k),
+        DialogMetrics {
+            radius: 6.0,
+            padding: 16.0,
+            title: None,
+            fill: None,
+            border_width: 0.0,
+            border_color: None,
+            close_button_size: None
+        }
+    );
+    assert_eq!(PopupRowMetrics::kit(&k), PopupRowMetrics { height: 28.0, radius: 4.0, selected_fill: None });
     assert_eq!(SelectMetrics::kit(&k), SelectMetrics { chevron: 16.0, chevron_box: 20.0 });
-    assert_eq!(PopoverMetrics::kit(&k), PopoverMetrics { min_width: 200.0, max_width: 320.0 });
+    assert_eq!(
+        PopoverMetrics::kit(&k),
+        PopoverMetrics { min_width: 200.0, max_width: 320.0, border_width: 1.0, border_color: None }
+    );
     assert_eq!(
         MenuMetrics::kit(&k),
         MenuMetrics {
@@ -40,6 +52,12 @@ fn overlay_metrics_defaults_follow_radius_scale_and_sanitize_bad_floats() {
             standard_separator_above: 4.0,
             standard_separator_below: 4.0,
             standard_inner_border: 1.0,
+            border_width: 0.0,
+            border_color: None,
+            fill: None,
+            check_placement: MenuCheckPlacement::Trailing,
+            check_color: None,
+            selected_fill: None,
         },
     );
 
@@ -52,10 +70,12 @@ fn overlay_metrics_defaults_follow_radius_scale_and_sanitize_bad_floats() {
         fn bad_view(bad: &f32, _: &mut Cx<f32>) -> El {
             let mut k = Kit::neutral(true);
             k.radius = Radius { xs: *bad, sm: *bad, md: *bad, lg: *bad, xl: *bad };
-            k.metrics.dialog = Some(DialogMetrics { radius: *bad, padding: *bad, title: None });
-            k.metrics.popup_row = Some(PopupRowMetrics { height: *bad, radius: *bad });
+            k.metrics.dialog =
+                Some(DialogMetrics { radius: *bad, padding: *bad, border_width: *bad, ..DialogMetrics::kit(&k) });
+            k.metrics.popup_row = Some(PopupRowMetrics { height: *bad, radius: *bad, selected_fill: None });
             k.metrics.select = Some(SelectMetrics { chevron: *bad, chevron_box: *bad });
-            k.metrics.popover = Some(PopoverMetrics { min_width: *bad, max_width: *bad });
+            k.metrics.popover =
+                Some(PopoverMetrics { min_width: *bad, max_width: *bad, border_width: *bad, border_color: None });
             k.metrics.menu = Some(MenuMetrics {
                 padding: *bad,
                 standard_padding: *bad,
@@ -64,6 +84,12 @@ fn overlay_metrics_defaults_follow_radius_scale_and_sanitize_bad_floats() {
                 standard_separator_above: *bad,
                 standard_separator_below: *bad,
                 standard_inner_border: *bad,
+                border_width: *bad,
+                border_color: None,
+                fill: None,
+                check_placement: MenuCheckPlacement::Trailing,
+                check_color: None,
+                selected_fill: None,
             });
             let mut layer = Vec::new();
             Dialog::new("d", "Title").open(true).fit().build(&k, &mut layer);
@@ -122,13 +148,8 @@ fn radius_scale_flows_into_overlay_defaults() {
             .item(MenuItem::new("Item"))
             .open(true)
             .build(&k, &mut layer);
-        let select = Select::new("sel", &["One", "Two"])
-            .label("Select")
-            .open(true)
-            .build(&k, &mut layer);
-        let list = PopupList::<()>::new("pl", "")
-            .items([PopupItem::new("a", "Alpha")])
-            .build_list(&k);
+        let select = Select::new("sel", &["One", "Two"]).label("Select").open(true).build(&k, &mut layer);
+        let list = PopupList::<()>::new("pl", "").items([PopupItem::new("a", "Alpha")]).build_list(&k);
         root(col().gap(8.0).child(menu).child(select).child(list), layer)
     }
 
@@ -153,6 +174,7 @@ fn dialog_metrics_apply_radius_padding_title_and_keep_viewport_margin() {
             radius: 14.0,
             padding: 10.0,
             title: s.custom_title.then(|| TextStyle::new(20.0, 600.0).lh(26.0)),
+            ..DialogMetrics::kit(&k)
         });
         let mut layer = Vec::new();
         let mut dlg = Dialog::new("dlg", "Confirm").open(true).fit();
@@ -174,11 +196,13 @@ fn dialog_metrics_apply_radius_padding_title_and_keep_viewport_margin() {
     assert!((panel.rect[3] - (260.0 - 32.0)).abs() < 0.5, "16 pt viewport edge margin preserved: {:?}", panel.rect);
 
     let with_desc = settled(State { with_desc: true, custom_title: false }, view, (500.0, 400.0));
-    let ts_desc = with_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
+    let ts_desc =
+        with_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
     assert_eq!((ts_desc.size, ts_desc.line_height), (15.0, 20.0));
 
     let no_desc = settled(State { with_desc: false, custom_title: false }, view, (500.0, 400.0));
-    let ts_plain = no_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
+    let ts_plain =
+        no_desc.elements().into_iter().find(|e| e.text.as_deref() == Some("Confirm")).unwrap().text_style.unwrap();
     assert_eq!((ts_plain.size, ts_plain.line_height), (13.0, 16.0));
 }
 
@@ -192,7 +216,7 @@ fn compact_menu_follows_popup_row_metrics_for_hit_area_highlight_and_keys() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r });
+        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r, selected_fill: None });
         let mut layer = Vec::new();
         let trigger = Menu::new("m")
             .trigger(Button::new("Open").on_press(|s: &mut State| s.open = true).build(&k))
@@ -251,7 +275,7 @@ fn select_follows_popup_row_and_chevron_metrics_including_scroll_into_view() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r });
+        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r, selected_fill: None });
         k.metrics.select = Some(SelectMetrics { chevron: s.chevron, chevron_box: s.chevron_box });
         let mut layer = Vec::new();
         let options: Vec<String> = (0..20).map(|i| format!("Option {i:02}")).collect();
@@ -262,7 +286,10 @@ fn select_follows_popup_row_and_chevron_metrics_including_scroll_into_view() {
             .open(s.open)
             .on_toggle(|s: &mut State| s.open = !s.open)
             .on_close(|s: &mut State| s.open = false)
-            .on_choose(|s: &mut State, v, _| { s.current = v.into(); s.open = false; })
+            .on_choose(|s: &mut State, v, _| {
+                s.current = v.into();
+                s.open = false;
+            })
             .build(&k, &mut layer);
         let inline = Select::new("inl", &["Alpha", "Beta"]).label("Inline").current(Some("Alpha")).trigger(&k);
         root(col().padding(24.0).gap(12.0).child(field).child(inline), layer)
@@ -270,7 +297,14 @@ fn select_follows_popup_row_and_chevron_metrics_including_scroll_into_view() {
 
     for (h, r, chev, chev_box) in [(20.0, 2.0, 12.0, 16.0), (40.0, 8.0, 18.0, 24.0)] {
         let mut rt = settled(
-            State { open: false, row_h: h, row_r: r, chevron: chev, chevron_box: chev_box, current: "Option 00".into() },
+            State {
+                open: false,
+                row_h: h,
+                row_r: r,
+                chevron: chev,
+                chevron_box: chev_box,
+                current: "Option 00".into(),
+            },
             view,
             (600.0, 500.0),
         );
@@ -331,7 +365,7 @@ fn popup_list_and_combobox_share_one_virtual_row_height_and_row_radius_override(
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r });
+        k.metrics.popup_row = Some(PopupRowMetrics { height: s.row_h, radius: s.row_r, selected_fill: None });
         let mut layer = Vec::new();
         let items: Vec<_> = (0..s.count).map(|i| PopupItem::new(format!("id-{i}"), format!("Item {i:02}"))).collect();
         let mut pl = PopupList::<State>::new("pl", "anchor")
@@ -346,12 +380,21 @@ fn popup_list_and_combobox_share_one_virtual_row_height_and_row_radius_override(
         pl.build(&k, &mut layer);
 
         let opts: Vec<_> = (0..25).map(|i| ComboboxOption::new(format!("c-{i}"), format!("Choice {i:02}"))).collect();
-        let cb = Combobox::new("cb", &s.combo, &opts, |s: &mut State| &mut s.combo).label("Choices").build(&k, &mut layer);
+        let cb =
+            Combobox::new("cb", &s.combo, &opts, |s: &mut State| &mut s.combo).label("Choices").build(&k, &mut layer);
         root(col().padding(20.0).gap(12.0).child(el().key("anchor").size(100.0, 24.0)).child(cb), layer)
     }
 
     let mut rt = settled(
-        State { row_h: 22.0, row_r: 3.0, override_r: None, count: 40, active: Some(0), chosen: Vec::new(), combo: ComboboxState::default() },
+        State {
+            row_h: 22.0,
+            row_r: 3.0,
+            override_r: None,
+            count: 40,
+            active: Some(0),
+            chosen: Vec::new(),
+            combo: ComboboxState::default(),
+        },
         view,
         (600.0, 500.0),
     );
@@ -380,15 +423,25 @@ fn popup_list_and_combobox_share_one_virtual_row_height_and_row_radius_override(
         vp.rect,
     );
 
-    rt.update(|s, _| { s.count = 3; s.active = Some(0); });
+    rt.update(|s, _| {
+        s.count = 3;
+        s.active = Some(0);
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "viewport").unwrap().rect[3], 66.0);
 
-    rt.update(|s, _| { s.count = 0; s.active = None; });
+    rt.update(|s, _| {
+        s.count = 0;
+        s.active = None;
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "empty").unwrap().rect[3], 22.0);
 
-    rt.update(|s, _| { s.count = 2; s.active = Some(0); s.override_r = Some(9.0); });
+    rt.update(|s, _| {
+        s.count = 2;
+        s.active = Some(0);
+        s.override_r = Some(9.0);
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!(find(&rt, "pl-option-id-0").unwrap().radius, 9.0);
 
@@ -411,7 +464,7 @@ fn popover_width_limits_respect_content_and_clamp_inversions() {
     }
     fn view(s: &State, _: &mut Cx<State>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.popover = Some(PopoverMetrics { min_width: s.min_w, max_width: s.max_w });
+        k.metrics.popover = Some(PopoverMetrics { min_width: s.min_w, max_width: s.max_w, ..PopoverMetrics::kit(&k) });
         let mut layer = Vec::new();
         let trigger = Popover::new("pop")
             .trigger(Button::new("Open").build(&k))
@@ -453,6 +506,7 @@ fn menu_metrics_builders_padding_zero_border_zero_submenu_inheritance_and_clampi
             standard_separator_above: 5.0,
             standard_separator_below: 9.0,
             standard_inner_border: 0.0,
+            ..MenuMetrics::kit(&k)
         });
         let mut layer = Vec::new();
         let sub = vec![
@@ -555,12 +609,8 @@ fn menu_metrics_builders_padding_zero_border_zero_submenu_inheritance_and_clampi
     // 5. Point-anchored menu still clamps cleanly inside a small window under roomy padding.
     fn clamped_view(_: &(), _: &mut Cx<()>) -> El {
         let mut k = Kit::neutral(true);
-        k.metrics.menu = Some(MenuMetrics {
-            padding: 12.0,
-            separator_above: 8.0,
-            separator_below: 8.0,
-            ..MenuMetrics::kit(&k)
-        });
+        k.metrics.menu =
+            Some(MenuMetrics { padding: 12.0, separator_above: 8.0, separator_below: 8.0, ..MenuMetrics::kit(&k) });
         let mut layer = Vec::new();
         let mut menu = Menu::new("pm").at(260.0, 200.0).open(true);
         for i in 0..10 {

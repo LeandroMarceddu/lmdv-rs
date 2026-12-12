@@ -21,6 +21,7 @@
 //!   registry registration with the Default apps hand-off, and the Linux XDG
 //!   desktop entry plus `mimeapps.list` defaults.
 
+pub mod annotations;
 pub mod assets;
 pub mod assoc;
 pub mod atomic;

@@ -122,6 +122,7 @@ impl TextDoc {
     /// Inverse of [`Self::field_byte`]: maps a full-field UTF-8 byte offset within this document's
     /// active window (`base_start..=base_start + text.len()`) into its UTF-16 code-unit offset.
     /// Returns `None` outside the active window or for `SecureField` / `AppEditor`.
+    #[cfg(test)]
     #[inline]
     pub(crate) fn offset_of(&self, field_byte: usize) -> Option<usize> {
         if self.kind != DocKind::PlainField {
@@ -322,18 +323,15 @@ impl TextDoc {
                 self.text.replace_range(mr.clone(), "");
                 let pos = mr.start;
                 self.selection = pos..pos;
-                let mut edits = vec![KeyboardEdit::Ime(Ime::Preedit(
-                    String::new(),
-                    None,
-                    Vec::new(),
-                ))];
                 if pos > 0 && self.kind == DocKind::PlainField {
                     let from = prev_backspace_byte(&self.text, pos);
                     self.text.replace_range(from..pos, "");
                     self.selection = from..from;
                 }
-                edits.push(KeyboardEdit::Key(KeyEvent::from(Key::Backspace)));
-                return edits;
+                return vec![
+                    KeyboardEdit::Ime(Ime::Preedit(String::new(), None, Vec::new())),
+                    KeyboardEdit::Key(KeyEvent::from(Key::Backspace)),
+                ];
             }
 
             if mr.is_empty() {
@@ -418,13 +416,14 @@ impl TextDoc {
         ))]
     }
 
-    /// `UITextInput.unmarkText`.
-    pub(crate) fn unmark_text(&mut self) -> Vec<KeyboardEdit> {
+    /// Clears active marked text in-place without allocating edits; returns `true` if marked text
+    /// was active.
+    pub(crate) fn clear_marked(&mut self) -> bool {
         if self.kind == DocKind::SecureField {
-            return Vec::new();
+            return false;
         }
         let Some(mr) = self.marked.take() else {
-            return Vec::new();
+            return false;
         };
         match self.kind {
             DocKind::PlainField => {
@@ -436,7 +435,16 @@ impl TextDoc {
             }
             DocKind::SecureField => unreachable!(),
         }
-        vec![KeyboardEdit::FinishComposition]
+        true
+    }
+
+    /// `UITextInput.unmarkText`.
+    pub(crate) fn unmark_text(&mut self) -> Vec<KeyboardEdit> {
+        if self.clear_marked() {
+            vec![KeyboardEdit::FinishComposition]
+        } else {
+            Vec::new()
+        }
     }
 
     /// `UITextInput.replaceRange:withText:` (autocorrection, predictive bar, dictation revision).
@@ -578,12 +586,16 @@ impl TextDoc {
                     Vec::new(),
                 ))];
             }
-            let mut edits = self.unmark_text();
+            let unmarked = self.clear_marked();
             self.selection = a..b;
-            edits.push(KeyboardEdit::Ime(Ime::Select(
+            let select = KeyboardEdit::Ime(Ime::Select(
                 (self.base_start + a)..(self.base_start + b),
-            )));
-            return edits;
+            ));
+            return if unmarked {
+                vec![KeyboardEdit::FinishComposition, select]
+            } else {
+                vec![select]
+            };
         }
 
         if self.selection == (a..b) {

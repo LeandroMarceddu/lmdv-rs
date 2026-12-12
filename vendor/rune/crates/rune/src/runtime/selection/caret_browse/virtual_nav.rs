@@ -115,10 +115,10 @@ impl RuntimeCore {
             if v.range.contains(&next_row) {
                 return None;
             }
-            let row_key = v.keys.get(next_row)?.clone();
+            let row_key = v.keys.get(next_row)?.as_str().to_owned();
             return Some(Target {
                 scope: Scope::default(),
-                host_path,
+                host_path: host_path.to_string(),
                 list_path: ve.list_path,
                 row_index: next_row,
                 row_key,
@@ -149,10 +149,10 @@ impl RuntimeCore {
                 if !v.keys.is_empty() && !v.range.contains(&0) {
                     return Some(Target {
                         scope: Scope::default(),
-                        host_path,
+                        host_path: host_path.to_string(),
                         list_path,
                         row_index: 0,
-                        row_key: v.keys[0].clone(),
+                        row_key: v.keys[0].as_str().to_owned(),
                         rel_path: None,
                         landing,
                         shift,
@@ -177,10 +177,10 @@ impl RuntimeCore {
                 if !v.range.contains(&last) {
                     return Some(Target {
                         scope: Scope::default(),
-                        host_path,
+                        host_path: host_path.to_string(),
                         list_path,
                         row_index: last,
-                        row_key: v.keys[last].clone(),
+                        row_key: v.keys[last].as_str().to_owned(),
                         rel_path: None,
                         landing,
                         shift,
@@ -213,10 +213,10 @@ impl RuntimeCore {
             }
             Some(Target {
                 scope: Scope::default(),
-                host_path,
+                host_path: host_path.to_string(),
                 list_path: list_path.clone(),
                 row_index: 0,
-                row_key: v.keys[0].clone(),
+                row_key: v.keys[0].as_str().to_owned(),
                 rel_path: None,
                 landing: Landing::Start,
                 shift,
@@ -236,10 +236,10 @@ impl RuntimeCore {
             }
             Some(Target {
                 scope: Scope::default(),
-                host_path,
+                host_path: host_path.to_string(),
                 list_path: list_path.clone(),
                 row_index: last,
-                row_key: v.keys[last].clone(),
+                row_key: v.keys[last].as_str().to_owned(),
                 rel_path: None,
                 landing: Landing::End,
                 shift,
@@ -289,11 +289,11 @@ impl RuntimeCore {
             .map_or_else(|| (self.tree.nodes[focus_node].target[1] + self.tree.nodes[focus_node].target[3]) * 0.5, |p| p[1]);
         let list_top = self.tree.nodes[list_node].target[1];
         let target_y = cur_y + if down { vp_h } else { -vp_h };
-        let target_in_list = target_y - list_top;
+        let target_in_list = f64::from(target_y - list_top) + v.layout_origin;
 
         // If paging past the list's ends into a mounted header/footer, let mounted paging handle it.
-        let total_h = v.pad_top + v.prefix(v.keys.len());
-        if !down && target_in_list < v.pad_top && texts.first().is_some_and(|&t| t < list_node) {
+        let total_h = f64::from(v.pad_top) + v.prefix(v.keys.len());
+        if !down && target_in_list < f64::from(v.pad_top) && texts.first().is_some_and(|&t| t < list_node) {
             return None;
         }
         if down && target_in_list > total_h && texts.last().is_some_and(|&t| t > self.tree.subtree_end(list_node)) {
@@ -311,10 +311,10 @@ impl RuntimeCore {
         if v.range.contains(&target_row) {
             return None;
         }
-        let row_key = v.keys.get(target_row)?.clone();
+        let row_key = v.keys.get(target_row)?.as_str().to_owned();
         Some(Target {
             scope: Scope::default(),
-            host_path: self.tree.nodes[host].path.clone(),
+            host_path: self.tree.nodes[host].path.to_string(),
             list_path,
             row_index: target_row,
             row_key,
@@ -333,7 +333,7 @@ impl RuntimeCore {
         let row_index = v.index_of(&t.row_key)?;
         Some(Target {
             scope: Scope::default(),
-            host_path: self.tree.nodes[host].path.clone(),
+            host_path: self.tree.nodes[host].path.to_string(),
             list_path: t.list_path.clone(),
             row_index,
             row_key: t.row_key.clone(),
@@ -382,8 +382,8 @@ impl RuntimeCore {
                 let down = mov == CaretMove::PageDown;
                 let vp_h = self.live(&v.scroll_path)
                     .map_or(v.viewport.max(1.0), |vp| (self.tree.nodes[vp].target[3] - self.tree.nodes[vp].target[1]).max(1.0));
-                let cur_y = v.pad_top + v.prefix(cur_row) + v.height(&t.row_key) * 0.5;
-                let target_y = cur_y + if down { vp_h } else { -vp_h };
+                let cur_y = f64::from(v.pad_top) + v.prefix(cur_row) + f64::from(v.height(&t.row_key)) * 0.5;
+                let target_y = cur_y + if down { f64::from(vp_h) } else { -f64::from(vp_h) };
                 let r = v.row_at(target_y).unwrap_or(cur_row);
                 (r, Landing::PageAt { goal_x: 0.0, list_y: target_y, down }, if down { 1 } else { -1 })
             }
@@ -391,10 +391,10 @@ impl RuntimeCore {
             CaretMove::LineEnd => (cur_row, Landing::End, 0),
             CaretMove::DocStart | CaretMove::DocEnd => unreachable!(),
         };
-        let row_key = v.keys.get(row_index)?.clone();
+        let row_key = v.keys.get(row_index)?.as_str().to_owned();
         Some(Target {
             scope: Scope::default(),
-            host_path,
+            host_path: host_path.to_string(),
             list_path,
             row_index,
             row_key,
@@ -495,7 +495,7 @@ impl RuntimeCore {
             } else {
                 idx.checked_sub(1)
             };
-            ni.and_then(|r| v.keys.get(r).map(|k| (r, k.clone())))
+            ni.and_then(|r| v.keys.get(r).map(|k| (r, k.as_str().to_owned())))
         } else {
             None
         };
@@ -525,14 +525,14 @@ impl RuntimeCore {
         list_path: &str,
         row_index: usize,
         row_key: &str,
-        page_y: Option<f32>,
+        page_y: Option<f64>,
         down: bool,
     ) {
         let Some((scroll_path, row_top, row_h, viewport, already_mounted, list_top_in_scroll)) =
             self.commit.virtuals.get(list_path).map(|v| {
                 (
                     v.scroll_path.clone(),
-                    f64::from(v.top + v.pad_top + v.prefix(row_index)),
+                    f64::from(v.top) + f64::from(v.pad_top) + v.prefix(row_index),
                     f64::from(v.height(row_key)).max(1.0),
                     f64::from(v.viewport).max(1.0),
                     v.range.contains(&row_index),
@@ -546,6 +546,7 @@ impl RuntimeCore {
             return;
         };
         let id = self.tree.nodes[s_idx].id;
+        self.cancel_glide_reveal_for(id);
         let margin = f64::from(self.tree.nodes[s_idx].scroll_edges.margin);
         let stick = self.tree.nodes[s_idx].scroll.is_some_and(|s| s.stick_bottom);
         let actual_vp = f64::from(self.tree.nodes[s_idx].local.h).max(viewport);
@@ -560,7 +561,7 @@ impl RuntimeCore {
                 } else {
                     (scroll.offset - actual_vp).clamp(0.0, max)
                 };
-                let target_in_vp = list_top_in_scroll + f64::from(ly);
+                let target_in_vp = list_top_in_scroll + ly;
                 let candidate = scroll_edge::reveal(shifted, row_top, row_h, actual_vp, margin).clamp(0.0, max);
                 if (candidate - shifted).abs() > actual_vp {
                     (target_in_vp - actual_vp * 0.5).clamp(0.0, max)
@@ -638,18 +639,18 @@ impl RuntimeCore {
             Landing::Start => (first, 0, parley::Affinity::Downstream),
             Landing::End => (last, self.content_of(last).len(), parley::Affinity::Downstream),
             Landing::WordForward => {
-                let byte = if cfg!(any(target_os = "macos", target_os = "ios"))
-                    && let Some(spec) = self.tree.nodes[first].text.as_ref()
+                let byte = if self.kbd.key_platform == crate::KeyPlatform::Mac
+                    && let Some(spec) = self.tree.nodes[first].text()
                 {
                     let pills = pill_ranges(spec);
-                    crate::edit::next_word_in(spec.content_str(), 0, &pills)
+                    crate::edit::next_word_in_on(spec.content_str(), 0, &pills, self.kbd.key_platform)
                 } else {
                     0
                 };
                 (first, byte, parley::Affinity::Downstream)
             }
             Landing::WordBackward => {
-                let byte = self.tree.nodes[last].text.as_ref().map_or(0, |spec| {
+                let byte = self.tree.nodes[last].text().map_or(0, |spec| {
                     let pills = pill_ranges(spec);
                     crate::edit::prev_word_in(spec.content_str(), spec.content_str().len(), &pills)
                 });
@@ -658,18 +659,19 @@ impl RuntimeCore {
             Landing::TopAtX(gx) => {
                 let chosen = nearest_band(true, gx);
                 let (b, aff) = self.edge_hit_unscrolled(chosen, gx, true);
-                let pills = self.tree.nodes[chosen].text.as_deref().map(pill_ranges).unwrap_or_default();
+                let pills = self.tree.nodes[chosen].text_spec().map(pill_ranges).unwrap_or_default();
                 (chosen, snap_out_of_pill(&pills, b, true), aff)
             }
             Landing::BottomAtX(gx) => {
                 let chosen = nearest_band(false, gx);
                 let (b, aff) = self.edge_hit_unscrolled(chosen, gx, false);
-                let pills = self.tree.nodes[chosen].text.as_deref().map(pill_ranges).unwrap_or_default();
+                let pills = self.tree.nodes[chosen].text_spec().map(pill_ranges).unwrap_or_default();
                 (chosen, snap_out_of_pill(&pills, b, false), aff)
             }
             Landing::PageAt { goal_x, list_y, down } => {
                 let list_top = self.live(&target.list_path).map_or(0.0, |ln| self.tree.nodes[ln].target[1]);
-                let target_y = list_top + list_y;
+                let origin = self.commit.virtuals.get(&target.list_path).map_or(0.0, |v| v.layout_origin);
+                let target_y = (f64::from(list_top) + (list_y - origin)) as f32;
                 let chosen = row_texts
                     .iter()
                     .copied()
@@ -689,7 +691,7 @@ impl RuntimeCore {
                 } else {
                     self.hit_unscrolled(chosen, goal_x, target_y)
                 };
-                let pills = self.tree.nodes[chosen].text.as_deref().map(pill_ranges).unwrap_or_default();
+                let pills = self.tree.nodes[chosen].text_spec().map(pill_ranges).unwrap_or_default();
                 (chosen, snap_out_of_pill(&pills, b, down), aff)
             }
             Landing::ExactOffset { offset } => {

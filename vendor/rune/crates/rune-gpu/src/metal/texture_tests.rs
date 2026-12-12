@@ -331,7 +331,7 @@ fn busy_shared_texture_falls_back_to_staged_blit_preserving_order() {
     harness.draw_into(&mut enc1, &view1, &group, true, None, 1);
     let cb1 = enc1.finish();
 
-    let uses = tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().load(Ordering::Acquire);
+    let uses = tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().active();
     assert!(uses > 0, "unsubmitted command buffer must hold a texture usage guard");
 
     staging.write_texture_rows(&tex, 0, &green);
@@ -363,7 +363,7 @@ fn busy_shared_texture_falls_back_to_staged_blit_preserving_order() {
     // Drop hold and wait for GPU so texture becomes idle while RED is still pending in staging.
     drop(hold);
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    assert_eq!(tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().load(Ordering::Acquire), 0);
+    assert_eq!(tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().active(), 0);
 
     staging.write_texture_rows(&tex, 0, &blue);
     assert_eq!(staging.stats().direct, direct_before, "second write must not bypass earlier pending write");
@@ -416,6 +416,7 @@ fn inflight_shared_texture_stress_loop_never_writes_in_place_while_gpu_reads() {
         [((i * 37 + 13) & 255) as u8, ((i * 73 + 59) & 255) as u8, (255 - ((i * 19) & 255)) as u8, 255]
     };
 
+    let blits_before = shared_of(&device).blit_encoders();
     for i in 0..FRAMES {
         let rows = fill_rgba(128, 128, color_for(i));
         staging.write_texture_rows(&tex, 0, &rows);
@@ -429,6 +430,16 @@ fn inflight_shared_texture_stress_loop_never_writes_in_place_while_gpu_reads() {
         queue.submit([enc.finish()]);
     }
 
+    assert_eq!(
+        shared_of(&device).blit_encoders(),
+        blits_before,
+        "committed in-flight shared texture uploads must wait and replaceRegion with zero blit encoders",
+    );
+    let stats = staging.stats();
+    assert_eq!(stats.writes, u64::from(FRAMES));
+    assert_eq!(stats.direct, u64::from(FRAMES), "every committed in-flight write went direct via replaceRegion");
+    assert_eq!(stats.chunks, 0, "no staging chunks allocated for Apple Silicon shared texture uploads");
+
     let pixels = read_texture(&device, &queue, &target);
     for i in 0..FRAMES {
         let x = (i % COLS) * TILE + TILE / 2;
@@ -438,14 +449,6 @@ fn inflight_shared_texture_stress_loop_never_writes_in_place_while_gpu_reads() {
         let want = color_for(i);
         assert_eq!(got, want, "frame {i}: expected {want:?}, got {got:?} (CPU/GPU race!)");
     }
-
-    let stats = staging.stats();
-    assert_eq!(stats.writes, u64::from(FRAMES));
-    assert!(
-        stats.direct < u64::from(FRAMES),
-        "stress loop should exercise the busy-texture blit fallback (direct={} of {FRAMES})",
-        stats.direct,
-    );
 }
 
 fn make_layered_texture(
@@ -887,7 +890,7 @@ fn texture_writes_reap_completed_work_without_running_its_callbacks() {
     let target = make_texture(&device, (32, 32), U::RENDER_ATTACHMENT | U::COPY_SRC);
     let view = target.create_view(&Default::default());
     let staging = rune_staging::Staging::new(&device, &queue);
-    let uses = || tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().load(Ordering::Acquire);
+    let uses = || tex.as_custom::<MetalTexture>().unwrap().raw.uses.as_ref().unwrap().active();
     for (through_staging, px) in [(false, [0, 255, 0, 255]), (true, [0, 0, 255, 255])] {
         let mut encoder = device.create_command_encoder(&Default::default());
         harness.draw_into(&mut encoder, &view, &group, true, None, 1);

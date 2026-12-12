@@ -354,7 +354,7 @@ fn window_handle_close_focus_hide_open_and_tx_close_window_work() {
                     col().w_full().h_full().child(
                         el().key("done")
                             .size(100.0, 44.0)
-                            .on_press_tx(|_: &mut PageB, tx: &mut Tx| tx.close_window()),
+                            .on_press(|_: &mut PageB, tx: &mut Tx| tx.close_window()),
                     )
                 },
             ),
@@ -808,7 +808,7 @@ fn lifecycle_reaches_on_focus_el_window_focus_and_on_visibility_once_per_transit
     drive_lifecycle(
         &mut machine,
         &mut stack,
-        Event::FrameDone { animating: false, wake_after_secs: None, editor: None, ime_restart: false, field_tap: false },
+        Event::FrameDone { drew: true, animating: false, wake_after_secs: None, editor: None, ime_restart: false, field_tap: false },
     );
     assert_eq!(*log.lock().unwrap(), ["app:focus(true)", "el:focus(true)"]);
     log.lock().unwrap().clear();
@@ -823,7 +823,7 @@ fn lifecycle_reaches_on_focus_el_window_focus_and_on_visibility_once_per_transit
     drive_lifecycle(
         &mut machine,
         &mut stack,
-        Event::FrameDone { animating: false, wake_after_secs: None, editor: None, ime_restart: false, field_tap: false },
+        Event::FrameDone { drew: true, animating: false, wake_after_secs: None, editor: None, ime_restart: false, field_tap: false },
     );
     assert_eq!(
         *log.lock().unwrap(),
@@ -958,4 +958,21 @@ fn accent_and_reduced_transparency_sync_into_top_page_runtime() {
     let core = stack.top_runtime_core().unwrap();
     assert_eq!(core.system_accent(), custom);
     assert!(core.host.system_reduced_transparency());
+}
+
+#[test]
+fn touch_controls_defaults_true_and_syncs_tv_mode_without_stomping_touch() {
+    clear_thread_opened();
+    assert!(super::page::StackEnv::default().touch_controls);
+    let app = App::new(AppSpec::new("TV", (960.0, 540.0), || (), |_, _| el().w_full().h_full()));
+    let (mut stack, _) = make_stack();
+    stack.set_touch_controls(false);
+    stack.set_initial(vec![WindowSpec::from_app("main", app).into()]);
+    assert!(!stack.top_runtime_core().unwrap().touch_controls());
+
+    // Actual touch event flips modality dynamically; unrelated dark-mode sync preserves it.
+    stack.touch(1, TouchPhase::Started, 20.0, 20.0, 0.0);
+    assert!(stack.top_runtime_core().unwrap().touch_controls());
+    stack.set_dark(false);
+    assert!(stack.top_runtime_core().unwrap().touch_controls());
 }

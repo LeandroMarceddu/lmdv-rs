@@ -7,6 +7,9 @@
 //!   submenus, separators, checked/enabled states, `WM_COMMAND` dispatch, and keyboard
 //!   accelerators. Custom-titlebar (`App::titlebar`) and borderless windows keep the Win32 menu
 //!   bar unattached so Rune's custom chrome is not clobbered.
+//! - **iOS / iPadOS:** publishes the active App's menu tree and hardware-keyboard shortcuts into
+//!   `UIMenuSystem.mainSystem` via `UIMenuBuilder`, `UIMenu`, `UIKeyCommand`, and `UICommand`
+//!   (rebuilding on menu changes and validating live enabled/checked state in `validateCommand:`).
 //! - **Other native platforms** return `MenuError::Unsupported`; headless scripts use the same
 //!   item lookup and action dispatch on every platform.
 use std::sync::{Arc, Mutex};
@@ -16,13 +19,18 @@ use crate::{App, AppHandle, Shortcut, Tx, app::Shared};
 mod about_panel;
 #[cfg(any(test, target_os = "macos"))]
 mod bar_wait;
+mod edit_actions;
 mod guard;
+#[cfg(any(test, target_os = "ios"))]
+pub(crate) mod ios;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 mod default_macos;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod key_equivalent;
+#[cfg(test)]
+mod fallback_tests;
 #[cfg(test)]
 mod key_equivalent_tests;
 #[cfg(test)]
@@ -37,8 +45,10 @@ mod repeat_macos;
 pub(crate) mod win32;
 
 pub use about_panel::AboutPanel;
+pub use edit_actions::StandardEditAction;
 
-const NATIVE_SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "windows"));
+const NATIVE_SUPPORTED: bool =
+    cfg!(any(target_os = "macos", target_os = "windows", target_os = "ios"));
 pub(crate) use guard::MenuGuard;
 #[cfg(target_os = "macos")]
 pub(crate) use guard::{
@@ -53,8 +63,19 @@ pub(crate) use standard_macos::{adopt as adopt_standard_view, install as install
 #[cfg(target_os = "macos")]
 pub(crate) use key_equivalent::set_key_equivalent;
 
+/// Where a [`MenuItem`] appears in a native menu bar.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Location { App, Named(String), Dock }
+#[non_exhaustive]
+pub enum MenuLocation {
+    /// The macOS application menu (the leftmost bold app-name menu).
+    App,
+    /// A named top-level menu (for example `"File"`, `"Edit"`, `"View"`).
+    Named(String),
+    /// The macOS Dock context menu.
+    Dock,
+}
+
+type Location = MenuLocation;
 
 /// Normalizes an explicit menu access key, rejecting control characters, whitespace, and `&`
 /// (which cannot serve as a Win32 mnemonic prefix).
@@ -69,13 +90,12 @@ struct ItemMeta {
     location: Location,
     after: Option<String>,
     equivalent: Option<Shortcut>,
-    #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     access_key: Option<char>,
-    #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     menu_access_key: Option<char>,
     keys_first: bool,
     enabled: bool,
     checked: bool,
+    checkable: bool,
     alternate: bool,
     replaces_about: bool,
 }
@@ -93,6 +113,7 @@ impl ItemMeta {
             keys_first: false,
             enabled: true,
             checked: false,
+            checkable: false,
             alternate: false,
             replaces_about: false,
         }
@@ -134,6 +155,21 @@ impl<S> MenuAction<S> {
             Self::Shared(f) => f(state, tx),
         }
     }
+}
+
+/// Cheaply cloneable action handle extracted from a [`MenuItem`] via [`MenuItem::action`].
+///
+/// Allows in-window menu bars (such as `rune_kit::Menubar::from_menu_items`) to invoke the exact
+/// same callback as a native menu pick without duplicating handlers.
+pub struct MenuItemAction<S>(MenuAction<S>);
+
+impl<S> Clone for MenuItemAction<S> {
+    fn clone(&self) -> Self { Self(self.0.clone()) }
+}
+
+impl<S> MenuItemAction<S> {
+    /// Runs the menu item's action callback on `state` and `tx`.
+    pub fn call(&self, state: &mut S, tx: &mut Tx) { self.0.call(state, tx); }
 }
 
 enum ItemKind<S> {
@@ -291,12 +327,76 @@ impl<S> MenuItem<S> {
     /// item runs only if no handler takes it. Picking the item in the menu always runs it.
     pub fn keys_first(mut self) -> Self { self.meta.keys_first = true; self }
     pub fn enabled(mut self, enabled: bool) -> Self { self.meta.enabled = enabled; self }
-    pub fn checked(mut self, checked: bool) -> Self { self.meta.checked = checked; self }
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.meta.checked = checked;
+        self.meta.checkable = true;
+        self
+    }
     /// macOS: the item before it in its menu shows this one in its place while the modifier this
     /// one's key equivalent adds is held (Option, mostly), as AppKit's Close All stands behind
     /// Close Window. Give it the same key with that modifier more. Elsewhere it is an item like
     /// any other.
     pub fn alternate(mut self) -> Self { self.meta.alternate = true; self }
+
+    /// The item's identifier (defaults to its title unless overridden with [`Self::id`]).
+    pub fn item_id(&self) -> &str { &self.meta.id }
+    /// The item's display title (empty for separators).
+    pub fn title(&self) -> &str { &self.meta.title }
+    /// Where this item is placed in the menu bar ([`MenuLocation::App`] by default).
+    pub fn location(&self) -> &MenuLocation { &self.meta.location }
+    /// Anchor id set via [`Self::after`], if any.
+    pub fn after_anchor(&self) -> Option<&str> { self.meta.after.as_deref() }
+    /// Keyboard shortcut set via [`Self::key_equivalent`], if any.
+    pub fn key_equivalent_shortcut(&self) -> Option<&Shortcut> { self.meta.equivalent.as_ref() }
+    /// Explicit item mnemonic access key set via [`Self::access_key`], if any.
+    pub fn access_key_char(&self) -> Option<char> { self.meta.access_key }
+    /// Explicit top-level menu mnemonic access key set via [`Self::menu_access_key`], if any.
+    pub fn menu_access_key_char(&self) -> Option<char> { self.meta.menu_access_key }
+    /// Whether [`Self::keys_first`] was enabled on this item.
+    pub fn is_keys_first(&self) -> bool { self.meta.keys_first }
+    /// Whether this item or submenu is enabled.
+    pub fn is_enabled(&self) -> bool { self.meta.enabled }
+    /// Whether this item currently shows a checkmark.
+    pub fn is_checked(&self) -> bool { self.meta.checked }
+    /// Explicit checkbox state set with [`Self::checked`], or `None` for non-checkable items.
+    pub fn checked_state(&self) -> Option<bool> { self.meta.checkable.then_some(self.meta.checked) }
+    /// Whether [`Self::alternate`] was set on this item.
+    pub fn is_alternate(&self) -> bool { self.meta.alternate }
+    /// Whether this item was constructed with [`Self::about`].
+    pub fn is_about(&self) -> bool { self.meta.replaces_about }
+    /// Whether this entry is a separator line ([`Self::separator`]).
+    pub fn is_separator(&self) -> bool { matches!(self.kind, ItemKind::Separator) }
+    /// Whether this entry is a submenu ([`Self::submenu`]).
+    pub fn is_submenu(&self) -> bool { matches!(self.kind, ItemKind::Submenu(_)) }
+    /// Child entries when this item is a submenu, or `None` for actions and separators.
+    pub fn children(&self) -> Option<&[MenuItem<S>]> {
+        match &self.kind {
+            ItemKind::Submenu(children) => Some(children.as_slice()),
+            ItemKind::Action(_) | ItemKind::Separator => None,
+        }
+    }
+    /// Clones this item's action handle when it is an action item, or `None` for separators and
+    /// submenus.
+    pub fn action(&self) -> Option<MenuItemAction<S>> {
+        match &self.kind {
+            ItemKind::Action(action) => Some(MenuItemAction(action.clone())),
+            ItemKind::Separator | ItemKind::Submenu(_) => None,
+        }
+    }
+    /// Runs this item's action on `state` and `tx` when it is an enabled action item.
+    /// Returns `true` if the action ran, or `false` for disabled items, separators, and submenus.
+    pub fn invoke(&self, state: &mut S, tx: &mut Tx) -> bool {
+        if !self.meta.enabled {
+            return false;
+        }
+        match &self.kind {
+            ItemKind::Action(action) => {
+                action.call(state, tx);
+                true
+            }
+            ItemKind::Separator | ItemKind::Submenu(_) => false,
+        }
+    }
 
     /// Splits the tree into a non-generic `Description` and pre-order leaf actions matching
     /// [`walk_leaves`].
@@ -419,24 +519,34 @@ impl<S> Hub<S> {
     fn push(&self, item: MenuItem<S>) {
         let mut new_actions = Vec::new();
         let description = item.split(&mut new_actions);
-        let mut state = crate::sync::lock_unpoisoned(&self.core.state);
-        let mut actions = crate::sync::lock_unpoisoned(&self.actions);
-        if actions.0 != state.clear_gen {
-            actions.1.clear();
-            actions.0 = state.clear_gen;
-        }
-        state.descriptions.push(description);
-        actions.1.extend(new_actions);
-        state.revision.next();
+        let dropped_actions = {
+            let mut state = crate::sync::lock_unpoisoned(&self.core.state);
+            let mut actions = crate::sync::lock_unpoisoned(&self.actions);
+            let cleared = if actions.0 != state.clear_gen {
+                actions.0 = state.clear_gen;
+                std::mem::take(&mut actions.1)
+            } else {
+                Vec::new()
+            };
+            state.descriptions.push(description);
+            actions.1.extend(new_actions);
+            state.revision.next();
+            cleared
+        };
+        drop(dropped_actions);
     }
 
     fn set(&self, descriptions: Vec<Description>, new_actions: Vec<MenuAction<S>>) -> Result<(), MenuError> {
-        let mut state = crate::sync::lock_unpoisoned(&self.core.state);
-        state.check_set(&descriptions)?;
-        let mut actions = crate::sync::lock_unpoisoned(&self.actions);
-        state.descriptions = descriptions;
-        *actions = (state.clear_gen, new_actions);
-        state.revision.next();
+        let (old_descriptions, old_actions) = {
+            let mut state = crate::sync::lock_unpoisoned(&self.core.state);
+            state.check_set(&descriptions)?;
+            let mut actions = crate::sync::lock_unpoisoned(&self.actions);
+            let old_descriptions = std::mem::replace(&mut state.descriptions, descriptions);
+            let old_actions = std::mem::replace(&mut *actions, (state.clear_gen, new_actions)).1;
+            state.revision.next();
+            (old_descriptions, old_actions)
+        };
+        drop((old_descriptions, old_actions));
         Ok(())
     }
 
@@ -450,7 +560,9 @@ impl<S> Hub<S> {
 }
 
 fn validate(descriptions: &[Description]) -> Result<(), MenuError> {
-    let mut ids = std::collections::HashSet::new();
+    // App-defined menu item ids (trusted internal keys): Fx hashing, membership only.
+    let mut ids =
+        rustc_hash::FxHashSet::with_capacity_and_hasher(descriptions.len(), Default::default());
     let mut has_about = false;
     validate_entries(descriptions, false, &mut ids, &mut has_about)
 }
@@ -458,7 +570,7 @@ fn validate(descriptions: &[Description]) -> Result<(), MenuError> {
 fn validate_entries<'a>(
     descriptions: &'a [Description],
     nested: bool,
-    ids: &mut std::collections::HashSet<&'a str>,
+    ids: &mut rustc_hash::FxHashSet<&'a str>,
     has_about: &mut bool,
 ) -> Result<(), MenuError> {
     for d in descriptions {
@@ -514,16 +626,18 @@ impl<S: 'static> App<S> {
     }
 }
 impl<S: 'static> AppHandle<S> {
-    /// Replace all this App's custom items, preserving native defaults on macOS and rebuilding
-    /// the attached Win32 menu bar on standard OS-decorated Windows windows. Validates and queues
-    /// the new snapshot; enabled/checked changes reach the native menu bar on the next event-loop
-    /// drain. Native installation failures are retained by take_menu_errors(). On unsupported
-    /// platforms (Linux, web, mobile) this returns Unsupported without changing anything (except
-    /// inside a headless run). Named top-level menus also take the app's current labels
+    /// Replace all this App's custom items, preserving native defaults on macOS, rebuilding
+    /// the attached Win32 menu bar on standard OS-decorated Windows windows, and rebuilding
+    /// `UIMenuSystem.mainSystem` on iOS / iPadOS. Validates and queues the new snapshot;
+    /// enabled/checked changes reach the native menu bar on the next event-loop drain. Native
+    /// installation failures are retained by take_menu_errors(). On unsupported platforms
+    /// (Linux, web, Android) this returns Unsupported without changing anything (except inside a
+    /// headless run). Named top-level menus also take the app's current labels
     /// (`rune::set_labels`), so an app calls this again after its language changes.
     pub fn set_menu(&self, items: impl IntoIterator<Item = MenuItem<S>>) -> Result<(), MenuError> {
-        let mut actions = Vec::new();
-        let descriptions: Vec<_> = items.into_iter().map(|i| i.split(&mut actions)).collect();
+        let items = items.into_iter();
+        let mut actions = Vec::with_capacity(items.size_hint().0);
+        let descriptions: Vec<_> = items.map(|i| i.split(&mut actions)).collect();
         self.shared.menus.set(descriptions, actions)?;
         self.shared.core.wake();
         Ok(())

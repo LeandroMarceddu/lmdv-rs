@@ -1,5 +1,5 @@
 //! Content-addressed image decoding, embedded RGB ICC-to-sRGB colour management, linear-light mip
-//! generation, dynamic pixel buffers (`pixels`), SVG, AVIF and JPEG XL codecs, OS app icon rasterization
+//! generation, dynamic pixel buffers (`pixels`), SVG, AVIF, JPEG XL and OpenEXR codecs, OS app icon rasterization
 //! and surface placement math. Decode, ICC conversion and mip generation run off the UI thread on
 //! shared decoder workers, never in a view or a render frame. Apps normally reach this crate
 //! through `rune` (`rune::image`, `rune::Pixels`).
@@ -10,33 +10,55 @@ pub(crate) mod animated;
 mod app_icon;
 mod atlas;
 mod avif;
+mod blocks;
 mod cache;
+#[doc(hidden)]
+pub mod color_info;
+mod cover;
 mod decode;
+mod decoded;
 #[cfg(test)]
 mod decode_tests;
+mod exr;
 mod freedesktop;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod freedesktop_tests;
 mod from_url;
-#[cfg(feature = "svg")]
+mod gpu_only;
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+mod gpu_only_tests;
+mod gpu_upload;
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+mod gpu_upload_tests;
+#[cfg(any(test, feature = "svg", all(target_arch = "wasm32", target_os = "unknown")))]
 mod gzip;
-#[cfg_attr(not(any(test, target_arch = "wasm32", feature = "svg")), allow(dead_code))]
+#[cfg_attr(not(any(test, all(target_arch = "wasm32", target_os = "unknown"), feature = "svg")), allow(dead_code))]
 mod header;
-#[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
+mod heif;
+#[cfg(any(not(all(target_arch = "wasm32", target_os = "unknown")), feature = "png"))]
 mod icc;
 #[cfg(test)]
 mod icc_tests;
 mod image;
 mod jxl;
+pub(crate) mod ktx2;
 mod limits;
+mod lottie;
 #[cfg(test)]
 mod mip_tests;
 mod mips;
+mod pdf;
 #[doc(hidden)]
 pub mod pixels;
 #[doc(hidden)]
 pub mod place;
+mod probe;
 mod readback;
+mod residency;
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+mod residency_ready_tests;
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+mod residency_tests;
 mod scaled;
 #[cfg(test)]
 mod scaled_tests;
@@ -48,47 +70,96 @@ mod tests;
 
 pub use animated::AnimationControl;
 pub use app_icon::app_icon_rgba;
-pub use cache::ImageCache;
-pub use cache::RgbaError;
-#[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
+#[doc(hidden)]
+pub use blocks::BlockPageMeta;
+pub use blocks::{BlockFormat, Blocks};
+pub use cache::{ImageCache, RgbaError};
+pub use color_info::{
+    ColorInfo, DEFAULT_HDR_PEAK_NITS, Matrix, PQ_PEAK_NITS, SDR_REFERENCE_WHITE_NITS, Transfer,
+    pq_eotf, pq_inv_eotf,
+};
+pub use cover::raster_rgba_cover;
+#[cfg(any(not(all(target_arch = "wasm32", target_os = "unknown")), feature = "png"))]
 #[doc(hidden)]
 pub use decode::png_rgba_bytes;
-#[cfg(any(not(target_arch = "wasm32"), feature = "png"))]
+#[cfg(any(not(all(target_arch = "wasm32", target_os = "unknown")), feature = "png"))]
 pub use decode::png_rgba8;
 pub use freedesktop::themed_icon_rgba;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[doc(hidden)]
 pub use from_url::font_file;
+#[doc(hidden)]
+pub use gpu_upload::{
+    BlockUploadInfo, GpuImageHandle, GpuImageUploader, GpuResidentSlot, GpuUploadPayload,
+    PublishedTail, STANDALONE_IMAGE_THRESHOLD, StandalonePageMeta, register_gpu_uploader,
+    unregister_gpu_uploader,
+};
+pub use heif::HeifError;
 pub use image::Image;
 pub use limits::ImageLimits;
+pub use lottie::{Lottie, LottieCache, LottieCacheConfig, LottieCacheStats, LottieId, LottieStatus, LottieUrlPolicy};
 #[doc(hidden)]
 pub use mips::downsample_rgba_to as downsample_rgba;
 #[doc(hidden)]
 pub use mips::scaled_dimensions;
+#[cfg(any(test, feature = "test-hooks"))]
+#[doc(hidden)]
+pub use ktx2::{ktx2_body_decodes, take_fs_ops_on_current_thread};
+#[cfg(any(test, feature = "test-hooks"))]
+#[doc(hidden)]
+pub use mips::take_sub_mip_builds_on_current_thread;
+pub use pdf::{PageImage, PdfPreview, PdfPreviewError};
 pub use pixels::Pixels;
-pub use place::Align;
-pub use place::ImageFilter;
-pub use place::PixelsWrap;
-pub use place::SurfaceFit;
-pub use place::SurfacePlace;
+pub use place::{Align, ImageFilter, PixelsWrap, SurfaceFit, SurfacePlace};
+pub use probe::{RasterInfo, probe_raster};
 #[doc(hidden)]
 pub use readback::CopyPixels;
 pub use readback::FrameRgba;
+pub use residency::{BUDGET_HEAD_THRESHOLD, GpuBudget, GpuStats};
+#[doc(hidden)]
+pub use residency::{
+    GpuHeadControl, HeadLookup, HeadRegistration, HeadState, block_head_bytes, device_scope,
+    evict_device as evict_budget_device, evict_device_tails, first_tail_level, gpu_budget_active,
+    head_mip_count, is_budget_head_level, is_budget_tail_level, pin_atlas_for_submit,
+    register_device_tail_page, rgba_head_bytes, unpin_atlas_after_submit,
+    unregister_device_tail_page,
+};
+#[cfg(any(test, feature = "test-hooks"))]
+#[doc(hidden)]
+pub use residency::{
+    head_state_for_test, purge_all_volatile_for_test, reset_residency_for_test,
+    set_mock_purgeable_for_test,
+};
+#[doc(hidden)]
+pub use shelf::{
+    SharedTailPageRef, TailPageMeta, TailShelfAllocator, tail_page_dimensions,
+    tail_page_logical_bytes,
+};
+pub use svg::sanitize::{
+    SanitizedSvg, SvgDiagnostic, SvgDiagnosticKind, SvgLimits, admit_icon_svg, sanitize_svg,
+};
 #[doc(hidden)]
 pub use svg::svg_rgba;
 pub use svg::svg_rgba_cover;
 
 // Sibling modules and the crate's tests still reach these through the crate root.
 pub(crate) use decode::icon_pixels;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(crate) use decode::read_regular_file;
 #[cfg(test)]
 pub(crate) use decode::{DECODERS, browser_decodes, decode, decode_scaled, wanted};
+pub(crate) use gpu_only::{GpuOnlyImage, ReloadSpec};
 pub(crate) use image::Input;
 #[cfg(test)]
 use mips::byte;
 #[cfg(test)]
 use mips::mip_chain;
+#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+use mips::mip_chain_eager;
+
+/// Rust-heap breakdown gauge tracking `ImageAtlas` CPU slot/page tables, `ImageCache` index
+/// storage, and `Decoded` pixel/mip heap bytes (strictly disjoint from `rune.image.lottie`).
+pub(crate) static IMAGE_CACHES_GAUGE: procwatch::Gauge = procwatch::Gauge::heap("rune.image.caches");
 
 /// Largest image side Rune decodes or accepts on native and web: 8192 pixels, so 8-bit RGBA
 /// stays within [`MAX_ALLOC`] before mips.
@@ -113,6 +184,8 @@ pub enum ColorGamut {
     Srgb,
     /// Apple Display P3 primaries with the sRGB transfer curve (D65 white point).
     DisplayP3,
+    /// ITU-R BT.2020 (Rec. 2020) primaries (D65 white point).
+    Bt2020,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,29 +196,7 @@ impl std::fmt::Display for ImageError {
 }
 impl std::error::Error for ImageError {}
 
-/// Pixels are sRGB-encoded *linear-premultiplied* RGB plus linear alpha. Sampling with
-/// Rgba8UnormSrgb yields linear-premultiplied RGBA, including between mip levels.
-pub(crate) struct Mip {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
-}
-pub(crate) struct Decoded {
-    /// The image, or an animation's first frame.
-    pub mips: Vec<Mip>,
-    /// An animation's other frames and timing.
-    pub motion: Option<Box<animated::Motion>>,
-    /// Intrinsic logical dimensions in CSS pixels when distinct from mip 0 (SVG documents).
-    pub intrinsic: Option<[f32; 2]>,
-    /// Colour gamut of the stored 8-bit pixels (`Srgb` or `DisplayP3`).
-    pub gamut: ColorGamut,
-}
-impl Decoded {
-    pub(crate) fn decoded_bytes(&self) -> usize {
-        let first: usize = self.mips.iter().map(|m| m.pixels.len()).sum();
-        first.saturating_add(self.motion.as_deref().map_or(0, animated::Motion::decoded_bytes))
-    }
-}
+pub(crate) use decoded::{Decoded, Mip, MipChain};
 pub(crate) struct DecodeFailure {
     pub error: ImageError,
     pub not_found: bool,
@@ -159,8 +210,158 @@ impl From<ImageError> for DecodeFailure {
     fn from(error: ImageError) -> Self { Self { error, not_found: false } }
 }
 
-struct State {
+pub(crate) enum DecodedSlot {
+    Retained(Arc<Decoded>),
+    GpuOnly(Arc<GpuOnlyImage>),
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub(crate) enum Followers {
+    /// Canonical has not finished CPU decode yet.
+    Decoding(Vec<(std::sync::Weak<State>, rune_core::Waker)>),
+    /// Canonical finished CPU decode (`pixels` & `decoded` set) and populated followers'
+    /// `pixels`/`decoded` so pure-CPU `wait()` never deadlocks, while awaiting GPU tail publish.
+    AwaitingTail(Vec<(std::sync::Weak<State>, rune_core::Waker)>),
+    /// Canonical is ready and all followers have been finalized.
+    Done,
+}
+
+pub(crate) struct State {
     id: ImageId,
     pixels: Pixels,
-    decoded: OnceLock<Result<Arc<Decoded>, DecodeFailure>>,
+    decoded: OnceLock<Result<DecodedSlot, DecodeFailure>>,
+    ready: std::sync::atomic::AtomicBool,
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    ready_wait: (std::sync::Mutex<()>, std::sync::Condvar),
+    reload: std::sync::Mutex<Option<ReloadSpec>>,
+    gpu: Arc<gpu_upload::GpuResidentSlot>,
+    waker: Option<rune_core::Waker>,
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    followers: std::sync::Mutex<Followers>,
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    following: std::sync::Mutex<Option<Arc<State>>>,
+    #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+    test_gpu_epoch: u64,
+    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+    pub(crate) fetch_cancel: std::sync::atomic::AtomicU32,
+}
+
+impl State {
+    #[cfg(test)]
+    pub(crate) fn new(id: ImageId, pixels: Pixels) -> Self {
+        Self::new_with_reload_and_waker(id, pixels, None, None)
+    }
+
+    pub(crate) fn new_with_reload_and_waker(
+        id: ImageId,
+        pixels: Pixels,
+        reload: Option<ReloadSpec>,
+        waker: Option<rune_core::Waker>,
+    ) -> Self {
+        Self {
+            id,
+            pixels,
+            decoded: OnceLock::new(),
+            ready: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+            ready_wait: (std::sync::Mutex::new(()), std::sync::Condvar::new()),
+            reload: std::sync::Mutex::new(reload),
+            gpu: Arc::new(gpu_upload::GpuResidentSlot::new()),
+            waker,
+            #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+            followers: std::sync::Mutex::new(Followers::Decoding(Vec::new())),
+            #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+            following: std::sync::Mutex::new(None),
+            #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+            test_gpu_epoch: 0,
+            #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+            fetch_cancel: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+    pub(crate) fn with_test_gpu_epoch(mut self, epoch: u64) -> Self {
+        self.test_gpu_epoch = epoch;
+        self
+    }
+
+    #[inline]
+    pub(crate) fn gpu_budget_active(&self) -> bool {
+        #[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+        {
+            crate::residency::gpu_budget_active()
+                && gpu_upload::test_scope::is_epoch_active(self.test_gpu_epoch)
+        }
+        #[cfg(not(all(test, not(all(target_arch = "wasm32", target_os = "unknown")))))]
+        {
+            crate::residency::gpu_budget_active()
+        }
+    }
+
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    #[inline]
+    pub(crate) fn has_any_live_uploader(&self) -> bool {
+        #[cfg(test)]
+        {
+            gpu_upload::test_scope::is_epoch_active(self.test_gpu_epoch)
+                && gpu_upload::has_any_live_uploader()
+        }
+        #[cfg(not(test))]
+        {
+            gpu_upload::has_any_live_uploader()
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_ready(&self) -> bool {
+        self.ready.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Atomically flips `ready` from `false` to `true` and wakes any `Image::wait` threads.
+    /// Returns `true` only for the winning transition so callers wake once.
+    pub(crate) fn mark_ready(&self) -> bool {
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        let _guard = self.ready_wait.0.lock().unwrap_or_else(|e| e.into_inner());
+        let won = !self.ready.swap(true, std::sync::atomic::Ordering::AcqRel);
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        if won {
+            self.ready_wait.1.notify_all();
+        }
+        won
+    }
+
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub(crate) fn wait_ready(&self) {
+        if self.is_ready() || !self.has_any_live_uploader() {
+            return;
+        }
+        let mut guard = self.ready_wait.0.lock().unwrap_or_else(|e| e.into_inner());
+        while !self.is_ready() && self.has_any_live_uploader() {
+            let (next, _) = self
+                .ready_wait
+                .1
+                .wait_timeout(guard, std::time::Duration::from_millis(5))
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next;
+        }
+    }
+
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+    pub(crate) fn set_following(&self, canonical: Option<Arc<State>>) {
+        let old = std::mem::replace(
+            &mut *self.following.lock().unwrap_or_else(|e| e.into_inner()),
+            canonical,
+        );
+        drop(old);
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+impl Drop for State {
+    fn drop(&mut self) {
+        let cancel_id = self.fetch_cancel.swap(0, std::sync::atomic::Ordering::AcqRel);
+        if cancel_id != 0 {
+            from_url::cancel_fetch(cancel_id);
+        }
+    }
 }

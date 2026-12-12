@@ -30,8 +30,16 @@
 mod actions;
 #[cfg(test)]
 mod actions_tests;
+mod anchor_link;
+#[cfg(test)]
+mod anchor_link_tests;
+mod annotations;
 mod app;
 mod appearance;
+mod asset_manager;
+mod backlinks;
+#[cfg(test)]
+mod backlinks_tests;
 mod block_ui;
 #[cfg(test)]
 mod block_ui_tests;
@@ -39,6 +47,12 @@ mod browser;
 #[cfg(test)]
 mod browser_tests;
 mod commands;
+mod content_search;
+#[cfg(test)]
+mod content_search_tests;
+mod diff_view;
+#[cfg(test)]
+mod diff_view_tests;
 mod edit_ui;
 #[cfg(test)]
 mod edit_ui_tests;
@@ -46,6 +60,9 @@ mod editor;
 #[cfg(test)]
 mod editor_tests;
 mod export_io;
+mod focus_mode;
+#[cfg(test)]
+mod focus_mode_tests;
 mod fuzzy;
 mod help;
 #[cfg(test)]
@@ -59,6 +76,12 @@ mod lightbox;
 mod lightbox_tests;
 mod links;
 mod math;
+mod media;
+#[cfg(test)]
+mod media_tests;
+mod minimap;
+#[cfg(test)]
+mod minimap_tests;
 mod nav;
 #[cfg(test)]
 mod nav_tests;
@@ -69,6 +92,12 @@ mod palette;
 #[cfg(test)]
 mod palette_tests;
 mod palette_ui;
+mod peek;
+#[cfg(test)]
+mod peek_tests;
+mod presentation;
+#[cfg(test)]
+mod presentation_tests;
 mod preview_nav;
 #[cfg(test)]
 mod preview_nav_tests;
@@ -81,6 +110,9 @@ mod reading_keys;
 #[cfg(test)]
 mod reading_keys_tests;
 mod reading_meta;
+mod reading_queue;
+#[cfg(test)]
+mod reading_queue_tests;
 mod section;
 #[cfg(test)]
 mod section_tests;
@@ -100,16 +132,28 @@ mod tab_keys;
 #[cfg(test)]
 mod tab_keys_tests;
 mod tab_list;
+mod table_tools;
+#[cfg(test)]
+mod table_tools_tests;
 mod table_ui;
 mod tables;
 #[cfg(test)]
 mod tables_tests;
+mod task_inbox;
+#[cfg(test)]
+mod task_inbox_tests;
+
+pub use backlinks::{Backlink, BacklinkIndex};
+pub use task_inbox::{TaskInboxItem, collect};
 mod tasks;
 #[cfg(test)]
 mod tasks_tests;
 mod tear_out;
 #[cfg(test)]
 mod tear_out_tests;
+mod templates;
+#[cfg(test)]
+mod templates_tests;
 #[cfg(test)]
 mod test_support;
 mod transfer;
@@ -119,6 +163,9 @@ mod view;
 mod window;
 mod windows;
 mod word_boundary;
+mod workspaces;
+#[cfg(test)]
+mod workspaces_tests;
 
 pub use actions::{ClosedTab, MAX_CLOSED_TABS, TabActionsState, pasted_text, pasted_title};
 pub use app::{SCENES, Scene, run, run_with_dirs};
@@ -132,7 +179,7 @@ pub use commands::{
 };
 pub use edit_ui::{FindBar, GotoLine, SlashItem, SlashMenu};
 pub use images::{ImageCacheState, WindowImages};
-pub use jobs::{GenerationTracker, JobHub, JobMsg, WorkerMailbox};
+pub use jobs::{AssetSource, GenerationTracker, JobHub, JobMsg, TextWriteKind, WorkerMailbox};
 pub use lightbox::{Lightbox, LightboxMode, scene_lightbox};
 pub use links::{LinkTarget, is_markdown};
 pub use math::{MathCache, WindowMath};
@@ -155,20 +202,23 @@ pub use share::{
 pub use shared::{AppShared, ParsedDoc, UiMailbox, UiMsg, unix_millis};
 pub use tab_card::{TAB_CARD_DELAY, TAB_CARD_KEY, TabCardContent, TabCardState, card_content};
 pub use tab_list::{STRIP_OVERFLOW_SLACK, TAB_LIST_BUTTON_KEY, TAB_LIST_MENU_KEY, TabListState, strip_overflows};
-pub use table_ui::scene_table_preview;
+pub use table_ui::{scene_table_preview, scene_table_tools};
 pub use tables::{
-    TablePreview, TableState, TableTarget, export_table, fold, highlight_ranges, minimum_widths, plan_widths,
+    TablePreview, TableState, TableTarget, TableTool, TableToolsState, export_table, fold, highlight_ranges,
+    markdown_table, minimum_widths, plain_matrix, plan_widths, tool_matrix,
 };
 pub use transfer::{IncomingHover, Outgoing, ReturnReason, TabMenu, TransferMsg, TransferToken, WindowTarget};
 pub use view::{
-    scene_browser, scene_browser_menu, scene_editor, scene_editor_block, scene_editor_size, scene_help,
-    scene_help_full, scene_reader, scene_reader_black, scene_reader_find, scene_reader_line, scene_reader_outline,
-    scene_reader_progress, scene_reader_section, scene_reader_sepia, scene_share, scene_start, scene_tab_card,
-    scene_tab_menu, scene_tab_menu_file, scene_tab_overflow, scene_tab_window_menu, scene_tabs,
+    PRESENTATION_KEY, PRESENTATION_SLIDE_KEY, PRESENTATION_SOURCE_KEY, scene_annotations, scene_browser,
+    scene_browser_menu, scene_compare, scene_editor, scene_editor_block, scene_editor_size, scene_focus_mode,
+    scene_help, scene_help_full, scene_presentation, scene_reader, scene_reader_black, scene_reader_find,
+    scene_reader_line, scene_reader_outline, scene_reader_progress, scene_reader_section, scene_reader_sepia,
+    scene_share, scene_start, scene_tab_card, scene_tab_menu, scene_tab_menu_file, scene_tab_overflow,
+    scene_tab_window_menu, scene_tabs,
 };
 pub use window::{
-    CloseOutcome, HelpView, Mode, Notice, Tab, TabSource, TabView, UiState, WindowState, parse_tab_key, tab_key,
-    title_for_path,
+    AnnotationTarget, CloseOutcome, CompareDoc, CompareState, FocusState, HelpView, Mode, Notice, PresentationState,
+    Tab, TabSource, TabView, UiState, WindowState, parse_tab_key, tab_key, title_for_path,
 };
 pub use windows::{
     OpenedWindow, RouteAction, RouteDecision, RouteQuery, RouteReason, WakeSet, WindowEntry, WindowHandles, WindowKind,

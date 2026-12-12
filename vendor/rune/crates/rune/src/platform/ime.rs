@@ -12,13 +12,35 @@ mod windows;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{sync, take_clauses, take_direct_commit, take_select};
 #[cfg(target_os = "windows")]
-pub(crate) use windows::{sync, take_clauses, take_select};
+pub(crate) use windows::{
+    install, sync, sync_cursor_area, take_clauses, take_layout_changed, take_os_detached,
+    take_select,
+};
+
+/// Publishes the focused field's logical cursor area and fallback scale factor for Windows
+/// `IMR_QUERYCHARPOSITION` screen-coordinate queries. No-op on other platforms.
+#[cfg(not(target_os = "windows"))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn sync_cursor_area(_window: &winit::window::Window, _area: Option<([f32; 4], f64)>) {}
 
 /// Text an input method inserted directly without marked text during the current key press,
 /// when the platform drops it and emits the raw key instead (macOS).
 #[cfg(not(target_os = "macos"))]
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn take_direct_commit(_window: &winit::window::Window) -> Option<String> { None }
+
+/// Non-`noop:` AppKit `doCommandBySelector:` selector names recorded during the current
+/// `keyDown:`'s `interpretKeyEvents:` pass for `window`, once. Empty off macOS.
+#[cfg(target_os = "macos")]
+pub(crate) fn take_key_commands(window: &winit::window::Window) -> Vec<String> {
+    winit::platform::macos::take_key_commands(window.id())
+}
+
+/// Non-`noop:` AppKit `doCommandBySelector:` selector names recorded during the current
+/// `keyDown:`'s `interpretKeyEvents:` pass for `window`, once. Empty off macOS.
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(any(target_arch = "wasm32", target_os = "ios", target_os = "android"), allow(dead_code))]
+pub(crate) fn take_key_commands(_window: &winit::window::Window) -> Vec<String> { Vec::new() }
 
 /// macOS device-dependent modifier masks from IOKit's `IOLLEvent.h` (`NX_DEVICELALTKEYMASK` and
 /// `NX_DEVICERALTKEYMASK`), matching winit's `lalt_pressed` / `ralt_pressed`.
@@ -261,6 +283,105 @@ pub(crate) const fn windows_should_cancel_ime(focused_hwnd: isize, window_hwnd: 
     window_hwnd != 0 && focused_hwnd == window_hwnd
 }
 
+/// Win32 `WM_IME_COMPOSITION` `lParam` bit flags matching `windows_sys::Win32::UI::Input::Ime`.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_GCS_COMPSTR: u32 = 0x0008;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_GCS_COMPATTR: u32 = 0x0010;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_GCS_COMPCLAUSE: u32 = 0x0020;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_GCS_CURSORPOS: u32 = 0x0080;
+
+/// Whether a Win32 `WM_IME_COMPOSITION` `lParam` carries any preedit text, caret, attribute, or
+/// clause update (`GCS_COMPSTR | GCS_CURSORPOS | GCS_COMPATTR | GCS_COMPCLAUSE`).
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const fn windows_composition_has_preedit_update(lparam: isize) -> bool {
+    const MASK: u32 = WINDOWS_GCS_COMPSTR
+        | WINDOWS_GCS_CURSORPOS
+        | WINDOWS_GCS_COMPATTR
+        | WINDOWS_GCS_COMPCLAUSE;
+    (lparam as u32 & MASK) != 0
+}
+
+/// Win32 `WM_IME_NOTIFY` candidate notification commands and `WM_IME_REQUEST`
+/// `IMR_QUERYCHARPOSITION` matching `windows_sys::Win32::UI::Input::Ime`.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_IMN_CHANGECANDIDATE: u32 = 0x0003;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_IMN_CLOSECANDIDATE: u32 = 0x0004;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_IMN_OPENCANDIDATE: u32 = 0x0005;
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) const WINDOWS_IMR_QUERYCHARPOSITION: u32 = 0x0006;
+
+/// Screen-pixel geometry written into Win32 `IMECHARPOSITION` in response to
+/// `WM_IME_REQUEST` (`IMR_QUERYCHARPOSITION`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) struct WindowsImeCharPosition {
+    /// Top-left corner of the active character/caret in screen pixels (`IMECHARPOSITION::pt`).
+    pub(crate) pt: [i32; 2],
+    /// Active line height in physical pixels (`IMECHARPOSITION::cLineHeight`, at least `1`).
+    pub(crate) line_height: u32,
+    /// Editable client area in screen pixels (`IMECHARPOSITION::rcDocument`: `[left, top, right, bottom]`).
+    pub(crate) document: [i32; 4],
+}
+
+/// Resolves the live DPI scale factor for a Win32 window from `GetDpiForWindow(hwnd)` (`96` = `1.0`),
+/// falling back to `fallback_scale` when `dpi == 0` and to `1.0` if the fallback is invalid.
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) fn windows_dpi_scale(dpi: u32, fallback_scale: f64) -> f64 {
+    if dpi > 0 {
+        dpi as f64 / 96.0
+    } else if fallback_scale.is_finite() && fallback_scale > 0.0 {
+        fallback_scale
+    } else {
+        1.0
+    }
+}
+
+/// Maps a synced logical IME caret/clause rectangle `[x, y, width, height]` (window points),
+/// DPI `scale_factor`, physical `client_rect` (`[left, top, right, bottom]` from `GetClientRect`),
+/// and `client_origin_screen` (`[x, y]` from `ClientToScreen(hwnd, (0, 0))`) to screen-pixel
+/// `IMECHARPOSITION` coordinates. Returns `None` when inputs are non-finite or the client rect
+/// is empty (for example while minimized).
+#[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+pub(crate) fn windows_ime_char_position(
+    area: [f32; 4],
+    scale_factor: f64,
+    client_rect: [i32; 4],
+    client_origin_screen: [i32; 2],
+) -> Option<WindowsImeCharPosition> {
+    if !area.iter().all(|v| v.is_finite()) || !scale_factor.is_finite() || scale_factor <= 0.0 {
+        return None;
+    }
+    let cl = client_rect[0].min(client_rect[2]);
+    let ct = client_rect[1].min(client_rect[3]);
+    let cr = client_rect[0].max(client_rect[2]);
+    let cb = client_rect[1].max(client_rect[3]);
+    if cl == cr || ct == cb {
+        return None;
+    }
+    let phys_x = (area[0] as f64 * scale_factor).round() as i32;
+    let phys_y = (area[1] as f64 * scale_factor).round() as i32;
+    let phys_h = (area[3].max(0.0) as f64 * scale_factor).round() as i32;
+    let line_height = phys_h.max(1) as u32;
+    let clamped_x = phys_x.clamp(cl, cr);
+    let clamped_y = phys_y.clamp(ct, cb);
+    let [ox, oy] = client_origin_screen;
+    Some(WindowsImeCharPosition {
+        pt: [ox.saturating_add(clamped_x), oy.saturating_add(clamped_y)],
+        line_height,
+        document: [
+            ox.saturating_add(cl),
+            oy.saturating_add(ct),
+            ox.saturating_add(cr),
+            oy.saturating_add(cb),
+        ],
+    })
+}
+
 /// Drops the window's open composition, if any.
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
@@ -428,3 +549,9 @@ mod tests;
 #[cfg(test)]
 #[path = "ime/isolation_tests.rs"]
 mod isolation_tests;
+#[cfg(test)]
+#[path = "ime/windows_composition_tests.rs"]
+mod windows_composition_tests;
+#[cfg(test)]
+#[path = "ime/windows_candidate_tests.rs"]
+mod windows_candidate_tests;

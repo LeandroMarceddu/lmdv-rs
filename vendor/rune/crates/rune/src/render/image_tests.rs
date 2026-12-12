@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::pixels::Pixels;
 
-#[test]
-fn gpu_pages_interleave_with_video_and_retained_springs() {
+#[cfg(feature = "media")] #[test]
+fn gpu_pages_interleave_with_video() {
     use crate::native_surface::{ByteFrame, ColorInfo, Format, NativeSurface, SurfaceFit};
     use crate::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
     use crate::{Cx, El, Env, Runtime, el};
@@ -31,9 +31,7 @@ fn gpu_pages_interleave_with_video_and_retained_springs() {
     rt.frame(0.0);
     assert_eq!(rt.images.pages.len(), 2);
     let Some(gpu) = Gpu::test_headless() else { return };
-    let zero = crate::gpu::springs::Track::constant(0.0);
-    let node = crate::gpu::springs::Node { x: zero, y: zero, opacity: crate::gpu::springs::Track::constant(1.0) };
-    let mut renderer = Renderer::with_springs(&gpu.device, OFFSCREEN_FORMAT, &[node], &vec![0; rt.instances.len()]);
+    let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
     renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, (8, 8));
     renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
     renderer.prepare_surfaces(&gpu.device, &gpu.queue, &rt.surfaces, (8, 8));
@@ -592,8 +590,8 @@ fn gpu_image_filter_nearest_keeps_crisp_blocks_and_mip_zero() {
     assert_eq!(imgs.len(), 2);
     assert_eq!([imgs[0].uv[2], imgs[0].uv[3]], [16.0, 16.0], "Linear uses 16x16 mip");
     assert_eq!([imgs[1].uv[2], imgs[1].uv[3]], [64.0, 64.0], "Nearest requests 64x64 mip 0");
-    assert_eq!(imgs[0].params[2] as u32, sc::IMAGE_FLAG_PREMULTIPLIED);
-    assert_eq!(imgs[1].params[2] as u32, sc::IMAGE_FLAG_PREMULTIPLIED | sc::IMAGE_FLAG_NEAREST);
+    assert_eq!(imgs[0].params[2] as u32, sc::IMAGE_FLAG_PREMULTIPLIED | sc::IMAGE_FLAG_OPAQUE);
+    assert_eq!(imgs[1].params[2] as u32, sc::IMAGE_FLAG_PREMULTIPLIED | sc::IMAGE_FLAG_OPAQUE | sc::IMAGE_FLAG_NEAREST);
     assert!(rt.images.has_slot(big.pixels(), 0));
     assert!(rt.images.has_slot(big.pixels(), 2));
 }

@@ -1,10 +1,10 @@
 # Vendored Rune
 
 - Repository: https://github.com/anomalyco/rune
-- Pinned rev: `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
-- Vendored: 2026-12-08T19:12:40Z
+- Pinned rev: `015f50049ba6a7fcfcb4fc5c68cd21e541b8ed51`
+- Vendored: 2026-12-12T13:43:23Z
 - Toolchain: 1.99.1
-- Source: `/tmp/opencode/rune-upstream-check`
+- Source: `/home/leandro/.cache/lmdv-rune/upstream`
 
 This tree is managed by `scripts/vendor-rune.sh`. Do not edit it by hand:
 put changes in `vendor/rune/patches/*.patch` and apply them with

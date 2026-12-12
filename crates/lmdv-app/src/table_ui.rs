@@ -23,8 +23,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use lmdv_render::{TableRef, TableWire};
-use rune::{Cursor, Cx, El, Key, KeyEvent, Link, Span, TextStyle, Tx, col, el, rich, row, text, text_input};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, SortDir};
+use rune::{
+    Cursor, Cx, El, Key, KeyEvent, Link, ScrollSpec, Span, TextStyle, Tx, col, el, rich, row, text, text_input,
+};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Dialog, IconButton, IconButtonVariant, Kit, ScrollBar, ScrollBarStyle, SortDir,
+};
 
 use crate::icons;
 use crate::tables::{
@@ -58,7 +62,7 @@ fn table_bar(table: El, reference: &TableRef, kit: &Kit, flash: &Rc<RefCell<Opti
         .control_size(ControlSize::Small)
         .label(lmdv_i18n::t!("render.copyTable"))
         .help(lmdv_i18n::t!("render.copyTable"))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             state.select_table(copy_ref.clone());
             let _ = state.run_command("table.copy", tx);
         })
@@ -70,12 +74,26 @@ fn table_bar(table: El, reference: &TableRef, kit: &Kit, flash: &Rc<RefCell<Opti
         .control_size(ControlSize::Small)
         .label(lmdv_i18n::t!("zoom.open"))
         .help(lmdv_i18n::t!("zoom.open"))
-        .on_press_tx(move |state: &mut WindowState, tx: &mut Tx| {
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
             state.select_table(preview_ref.clone());
             let _ = state.run_command("table.preview", tx);
         })
         .build(kit)
         .key(format!("table-preview-{block}"));
+    // OI-211: the same captured table feeds the tools dialog, so sort,
+    // transpose, TSV paste and CSV export always operate on the drawn model.
+    let tools_ref = reference.clone();
+    let tools = IconButton::new(&icons::SETTINGS)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(lmdv_i18n::t!("cmd.tableTools"))
+        .help(lmdv_i18n::t!("cmd.tableTools"))
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
+            state.select_table(tools_ref.clone());
+            let _ = state.run_command("table.tools", tx);
+        })
+        .build(kit)
+        .key(format!("table-tools-{block}"));
     let actions = row()
         .key(format!("table-actions-{block}"))
         .gap(2.0)
@@ -86,7 +104,8 @@ fn table_bar(table: El, reference: &TableRef, kit: &Kit, flash: &Rc<RefCell<Opti
         .pin(None, Some(4.0), Some(4.0), None)
         .group_opacity(0.0, 1.0)
         .child(copy)
-        .child(preview);
+        .child(preview)
+        .child(tools);
     col().key(format!("table-block-{block}")).w_full().hover_group().child(table).child(actions)
 }
 
@@ -141,7 +160,7 @@ fn preview_panel(preview: &TablePreview, kit: &Kit, width: f32, height: f32, sor
         .control_size(ControlSize::Small)
         .label(lmdv_i18n::t!("render.copyTable"))
         .help(lmdv_i18n::t!("render.copyTable"))
-        .on_press_tx(|state: &mut WindowState, tx: &mut Tx| state.copy_table(tx))
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.copy_table(tx))
         .build(kit)
         .key(TABLE_PREVIEW_COPY);
     let zoom_out = IconButton::new(&icons::MINUS)
@@ -424,6 +443,128 @@ fn body_cell(preview: &TablePreview, kit: &Kit, words: &[Vec<char>], source: usi
     cell.child(content)
 }
 
+// ---- OI-211: table tools ---------------------------------------------------
+
+/// The table-tools dialog over the window: sort a column, transpose, paste TSV
+/// and export CSV. Every action operates on the captured, drawn table; the
+/// **Apply** button writes back through the document-edit/save path.
+pub(crate) fn tools_overlay(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let Some(tools) = state.table_tools() else { return };
+    let c = &kit.c;
+    let title = lmdv_i18n::t!("cmd.tableTools");
+
+    let mut columns = row().key("table-tools-columns").w_full().gap(4.0).wrap();
+    for (index, header) in tools.target.table.head.iter().enumerate() {
+        let name = header.text.clone();
+        let active = matches!(tools.tool, Some(crate::tables::TableTool::Sort { column, .. }) if column == index);
+        let help = match tools.tool {
+            Some(crate::tables::TableTool::Sort { column, descending: false }) if column == index => {
+                lmdv_i18n::t!("table.sortDesc")
+            }
+            Some(crate::tables::TableTool::Sort { column, descending: true }) if column == index => {
+                lmdv_i18n::t!("table.originalOrder")
+            }
+            _ => lmdv_i18n::t!("table.sortAsc"),
+        };
+        columns = columns.child(
+            Button::new(if name.trim().is_empty() { format!("{} {index}", lmdv_i18n::t!("zoom.table")) } else { name })
+                .variant(if active { ButtonVariant::Contrast } else { ButtonVariant::Outline })
+                .control_size(ControlSize::Small)
+                .help(help)
+                .on_press(move |state: &mut WindowState| state.table_tools_cycle_sort(index))
+                .build(kit)
+                .key(format!("table-tools-column-{index}")),
+        );
+    }
+
+    let transpose = Button::new(lmdv_i18n::t!("table.transpose"))
+        .variant(if tools.tool == Some(crate::tables::TableTool::Transpose) {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Outline
+        })
+        .on_press(|state: &mut WindowState| state.table_tools_transpose())
+        .build(kit)
+        .key("table-tools-transpose");
+    let reset = Button::new(lmdv_i18n::t!("table.originalOrder"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState| state.table_tools_reset())
+        .build(kit)
+        .key("table-tools-reset");
+    let tsv = text_input(&tools.tsv, kit.ty.ui)
+        .key("table-tools-tsv")
+        .label(lmdv_i18n::t!("table.pasteTsv"))
+        .placeholder(lmdv_i18n::t!("table.tsvHint"), c.text_faint)
+        .return_inserts_newline(true)
+        .min_h(64.0)
+        .w_full()
+        .on_edit(|state: &mut WindowState| state.active_table_tools_tsv_edit());
+    let paste = Button::new(lmdv_i18n::t!("table.pasteTsv"))
+        .variant(if matches!(tools.tool, Some(crate::tables::TableTool::Paste(_))) {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Outline
+        })
+        .on_press(|state: &mut WindowState| state.table_tools_paste())
+        .build(kit)
+        .key("table-tools-paste");
+
+    let apply = Button::new(lmdv_i18n::t!("table.apply"))
+        .variant(ButtonVariant::Contrast)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.apply_table_tools(tx))
+        .build(kit)
+        .key("table-tools-apply");
+    let export = Button::new(lmdv_i18n::t!("table.exportCsv"))
+        .variant(ButtonVariant::Outline)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.export_table_csv(tx))
+        .build(kit)
+        .key("table-tools-export");
+
+    Dialog::new("table-tools", title)
+        .open(true)
+        .width(620.0)
+        .on_close(|state: &mut WindowState| state.close_table_tools())
+        .child(
+            text(lmdv_i18n::t!("table.toolsHint"))
+                .key("table-tools-hint")
+                .font(kit.ty.small)
+                .color(c.text_muted)
+                .w_full(),
+        )
+        .child(columns)
+        .child(row().key("table-tools-actions").w_full().gap(8.0).wrap().child(transpose).child(reset))
+        .child(tsv)
+        .child(row().key("table-tools-paste-row").w_full().gap(8.0).child(paste))
+        .child(
+            el().key("table-tools-preview-scroll")
+                .w_full()
+                .max_h(220.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(tools_preview(state, kit)),
+        )
+        .child(row().key("table-tools-buttons").w_full().gap(8.0).child(apply).child(export))
+        .build(kit, layer);
+}
+
+/// A compact read-only preview of the transformation, so the user sees what
+/// the document will look like before applying it.
+fn tools_preview(state: &WindowState, kit: &Kit) -> El {
+    let Some(matrix) = state.table_tools_matrix() else { return el().key("table-tools-preview-empty") };
+    let mut body = col().key("table-tools-preview").w_full().gap(2.0);
+    for (index, row_cells) in matrix.iter().take(12).enumerate() {
+        let cells = row_cells.iter().map(String::as_str).collect::<Vec<_>>().join("  |  ");
+        body = body.child(
+            text(cells)
+                .key(format!("table-tools-preview-row-{index}"))
+                .font(kit.ty.small)
+                .color(kit.c.text_base)
+                .w_full(),
+        );
+    }
+    body
+}
+
 // ---- the headless scene ---------------------------------------------------
 
 /// The `table-preview` scene: a wide table with its grammar preview open,
@@ -446,6 +587,26 @@ pub fn scene_table_preview(state: &mut WindowState) {
     state.cycle_table_sort(0);
     // V-12: the scene shows a 125% text zoom over the wide, filtered table.
     state.table_preview_zoom(1);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// The `table-tools` scene: a table with the tools dialog open on its second
+/// column, sorted ascending.
+pub fn scene_table_tools(state: &mut WindowState) {
+    state.reset_to_start_page();
+    state.open_synthetic("Tables", TABLE_SCENE_MARKDOWN);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    state.sync_outline();
+    let Some(model) = state.active_tab().and_then(|tab| tab.view.reader.clone()) else { return };
+    let Some(table) = lmdv_render::table_refs(&model).into_iter().next() else { return };
+    state.select_table(table);
+    state.open_table_tools();
+    state.table_tools_cycle_sort(1);
     state.ui.notice = None;
     state.ui.help = None;
 }

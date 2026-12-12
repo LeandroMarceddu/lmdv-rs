@@ -40,7 +40,7 @@ fn active_runtime() -> Runtime<()> {
 
 #[test]
 fn sizes_stay_within_budget() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
 }
 
@@ -274,7 +274,7 @@ fn runtime_multiple_handlers_and_repeated_same_frame_announcements() {
                         .role("button")
                         .label("Go")
                         .size(100.0, 40.0)
-                        .on_press_tx(|s: &mut App, tx| {
+                        .on_press(|s: &mut App, tx: &mut Tx| {
                             s.poll_announce = true;
                             tx.request_poll();
                             tx.announce("Error one", LiveRegion::Assertive);

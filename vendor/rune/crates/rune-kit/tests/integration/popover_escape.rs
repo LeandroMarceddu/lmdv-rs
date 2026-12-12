@@ -2,13 +2,17 @@ use rune::{Cx, El, Env, Key, KeyEvent, Runtime};
 use rune_kit::{Button, Kit, Popover, root};
 
 #[derive(Default)]
-struct State { open: bool }
+struct State {
+    open: bool,
+}
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = escaping();
     let mut layer = Vec::new();
     let trigger = Button::new("Open").on_press(|s: &mut State| s.open = true).build(&k).key("open");
-    let body = Popover::new("details").trigger(trigger).open(s.open)
+    let body = Popover::new("details")
+        .trigger(trigger)
+        .open(s.open)
         .on_close(|s: &mut State| s.open = false)
         .child(Button::new("Close").on_press(|s: &mut State| s.open = false).build(&k).key("close"))
         .build(&k, &mut layer);
@@ -53,20 +57,33 @@ fn escape_closes_a_popover_wherever_focus_is() {
     assert_eq!(focused(&rt).as_deref(), Some("close"));
     press(&mut rt, Key::Escape);
     assert!(!rt.state.open, "Escape closes a popover with focus inside");
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(focused(&rt).as_deref(), Some("open"));
 }
 
 #[derive(Default)]
-struct Note { open: bool, note: rune::TextEdit, closed: Vec<String> }
+struct Note {
+    open: bool,
+    note: rune::TextEdit,
+    closed: Vec<String>,
+}
 
 fn note_view(s: &Note, _: &mut Cx<Note>) -> El {
     let k = escaping();
     let mut layer = Vec::new();
-    let field = rune::text_input(&s.note, rune::TextStyle::new(14.0, 400.0)).key("note").size(160.0, 24.0).on_edit(|s: &mut Note| &mut s.note);
-    let body = Popover::new("note-pop").open(s.open)
+    let field = rune::text_input(&s.note, rune::TextStyle::new(14.0, 400.0))
+        .key("note")
+        .size(160.0, 24.0)
+        .on_edit(|s: &mut Note| &mut s.note);
+    let body = Popover::new("note-pop")
+        .open(s.open)
         .trigger(Button::new("Note").on_press(|s: &mut Note| s.open = true).build(&k).key("note-button"))
-        .on_close(|s: &mut Note| { s.open = false; s.closed.push(s.note.text.clone()); })
+        .on_close(|s: &mut Note| {
+            s.open = false;
+            s.closed.push(s.note.text.clone());
+        })
         .child(field)
         .build(&k, &mut layer);
     root(body, layer)
@@ -89,20 +106,29 @@ fn escape_in_a_popovers_field_closes_the_popover_at_once() {
 }
 
 #[derive(Default)]
-struct Search { open: bool, query: rune::TextEdit, cleared: usize }
+struct Search {
+    open: bool,
+    query: rune::TextEdit,
+    cleared: usize,
+}
 
 fn search_view(s: &Search, _: &mut Cx<Search>) -> El {
     let k = escaping();
     let mut layer = Vec::new();
     // The field's own Escape (clearing a search) comes before the popover's.
-    let field = rune::text_input(&s.query, rune::TextStyle::new(14.0, 400.0)).key("query").size(160.0, 24.0)
+    let field = rune::text_input(&s.query, rune::TextStyle::new(14.0, 400.0))
+        .key("query")
+        .size(160.0, 24.0)
         .on_edit(|s: &mut Search| &mut s.query)
         .on_input_key(|s: &mut Search, ev: &KeyEvent, _: &mut rune::Tx| {
-            if ev.key != Key::Escape || s.cleared > 0 { return false; }
+            if ev.key != Key::Escape || s.cleared > 0 {
+                return false;
+            }
             s.cleared += 1;
             true
         });
-    let body = Popover::new("search-pop").open(s.open)
+    let body = Popover::new("search-pop")
+        .open(s.open)
         .trigger(Button::new("Search").on_press(|s: &mut Search| s.open = true).build(&k).key("search-button"))
         .on_close(|s: &mut Search| s.open = false)
         .child(field)
@@ -112,7 +138,8 @@ fn search_view(s: &Search, _: &mut Cx<Search>) -> El {
 
 #[test]
 fn escape_a_focused_field_takes_itself_stays_in_the_popover() {
-    let mut rt = Runtime::new(Search { open: true, ..Search::default() }, search_view, (400.0, 400.0), Env::new(true, 1.0));
+    let mut rt =
+        Runtime::new(Search { open: true, ..Search::default() }, search_view, (400.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     rt.update(|_, tx| tx.focus("query", true));
     rt.frame(0.0);
@@ -125,18 +152,37 @@ fn escape_a_focused_field_takes_itself_stays_in_the_popover() {
 }
 
 #[derive(Default)]
-struct Modal { modal: bool, inside: bool, behind: bool }
+struct Modal {
+    modal: bool,
+    inside: bool,
+    behind: bool,
+}
 
 fn modal_view(s: &Modal, _: &mut Cx<Modal>) -> El {
     let mut page = rune::col().size(400.0, 400.0);
     if s.behind {
-        page = page.child(rune::col().key("behind").role("dialog").size(60.0, 60.0).on_escape(|s: &mut Modal, _: &mut rune::Tx| s.behind = false));
+        page = page.child(
+            rune::col()
+                .key("behind")
+                .role("dialog")
+                .size(60.0, 60.0)
+                .on_escape(|s: &mut Modal, _: &mut rune::Tx| s.behind = false),
+        );
     }
     if s.modal {
-        let mut dialog = rune::col().key("dialog").size(200.0, 200.0).modal(false, |s: &mut Modal| s.modal = false)
+        let mut dialog = rune::col()
+            .key("dialog")
+            .size(200.0, 200.0)
+            .modal(false, |s: &mut Modal| s.modal = false)
             .child(rune::el().key("in-dialog").focusable(true).size(20.0, 20.0));
         if s.inside {
-            dialog = dialog.child(rune::col().key("inside").role("dialog").size(60.0, 60.0).on_escape(|s: &mut Modal, _: &mut rune::Tx| s.inside = false));
+            dialog = dialog.child(
+                rune::col()
+                    .key("inside")
+                    .role("dialog")
+                    .size(60.0, 60.0)
+                    .on_escape(|s: &mut Modal, _: &mut rune::Tx| s.inside = false),
+            );
         }
         page = page.child(dialog);
     }
@@ -145,13 +191,22 @@ fn modal_view(s: &Modal, _: &mut Cx<Modal>) -> El {
 
 #[test]
 fn escape_closes_a_surface_inside_an_open_modal_first_and_leaves_one_behind_it() {
-    let mut rt = Runtime::new(Modal { modal: true, inside: true, behind: true }, modal_view, (400.0, 400.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        Modal { modal: true, inside: true, behind: true },
+        modal_view,
+        (400.0, 400.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     rt.update(|_, tx| tx.focus("in-dialog", true));
     rt.frame(0.0);
     rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
     rt.frame(0.0);
-    assert_eq!((rt.state.inside, rt.state.modal, rt.state.behind), (false, true, true), "the surface in the modal closes first");
+    assert_eq!(
+        (rt.state.inside, rt.state.modal, rt.state.behind),
+        (false, true, true),
+        "the surface in the modal closes first"
+    );
     rt.key(KeyEvent { key: Key::Escape, mods: Default::default() });
     rt.frame(0.0);
     assert_eq!((rt.state.modal, rt.state.behind), (false, true), "then the modal; the surface behind it waits");
@@ -161,7 +216,9 @@ fn default_view(s: &State, _: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
     let mut layer = Vec::new();
     let trigger = Button::new("Open").on_press(|s: &mut State| s.open = true).build(&k).key("open");
-    let body = Popover::new("details").trigger(trigger).open(s.open)
+    let body = Popover::new("details")
+        .trigger(trigger)
+        .open(s.open)
         .on_close(|s: &mut State| s.open = false)
         .child(Button::new("Close").on_press(|s: &mut State| s.open = false).build(&k).key("close"))
         .build(&k, &mut layer);
@@ -190,7 +247,9 @@ fn window_keys_view(s: &WindowKeys, _: &mut Cx<WindowKeys>) -> El {
     k.popover_escape = s.popover_escape;
     let mut layer = Vec::new();
     let trigger = Button::new("Open").on_press(|s: &mut WindowKeys| s.open = true).build(&k).key("open");
-    let body = Popover::new("details").trigger(trigger).open(s.open)
+    let body = Popover::new("details")
+        .trigger(trigger)
+        .open(s.open)
         .on_close(|s: &mut WindowKeys| s.open = false)
         .child(Button::new("Close").on_press(|s: &mut WindowKeys| s.open = false).build(&k).key("close"))
         .build(&k, &mut layer);
@@ -250,7 +309,12 @@ fn default_kit_still_sends_unfocused_escape_to_window_on_key() {
         Env::new(true, 1.0),
     );
     rt.on_key = Some(|s, ev, _| {
-        if ev.key == Key::Escape { s.window_escapes += 1; true } else { false }
+        if ev.key == Key::Escape {
+            s.window_escapes += 1;
+            true
+        } else {
+            false
+        }
     });
     rt.frame(0.0);
     assert!(!rt.has_focus());

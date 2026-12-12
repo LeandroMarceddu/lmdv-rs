@@ -3,7 +3,64 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use crate::shape::Shape;
+use crate::shape::{Op, Shape};
+
+/// Returns `true` when `shape` contains operations that cannot be translated bit-exactly by a
+/// 1/64-px fractional scroll/pose shift: unboxed window-snapped `Op::Rect` / `Op::RectGradient`,
+/// expanded (square-cap, dashed, non-round styled, or translucent multi-segment) strokes,
+/// diagram paths, or sliced gradient meshes.
+pub(crate) fn shape_has_unshiftable_ops(shape: &Shape) -> bool {
+    shape.ops.iter().any(|op| match op {
+        Op::Hidden => false,
+        Op::Rect { .. } => shape.view_box.is_none(),
+        Op::RectGradient { gradient, .. } => {
+            shape.view_box.is_none()
+                || !match gradient.kind() {
+                    crate::shape::GradientKind::LinearAngle { .. } => true,
+                    crate::shape::GradientKind::Radial { rotation, .. } => rotation.abs() <= 1e-6,
+                    _ => false,
+                }
+        }
+        Op::Stroke { points, closed, cap, color, .. } => {
+            let count = if *closed { points.len() } else { points.len().saturating_sub(1) };
+            *cap == crate::LineCap::Square || (color.a < 0.9995 && count > 1)
+        }
+        Op::Segment { cap, .. } => *cap == crate::LineCap::Square,
+        Op::StrokeStyled { points, closed, style, color, .. } => {
+            let single_open = !*closed && points.len() == 2;
+            let round_solid = style.cap() == crate::LineCap::Round
+                && style.join() == crate::shape::LineJoin::Round;
+            style.is_dashed()
+                || style.cap() == crate::LineCap::Square
+                || !(single_open || (color.a >= 0.9995 && round_solid))
+        }
+        Op::Fill { .. } | Op::FillCompound { .. } | Op::FillArea { .. } | Op::Tris { .. } => false,
+        Op::FillDiagram { .. }
+        | Op::FillGradient { .. }
+        | Op::FillCompoundGradient { .. }
+        | Op::FillAreaGradient { .. } => true,
+    })
+}
+
+/// Returns `true` when `shape` contains operations that can emit non-quantized / expanded-stroke
+/// or gradient triangles whose `f32` vertices are not associative under `Instance::translate`.
+pub(crate) fn shape_has_unquantized_op(shape: &Shape) -> bool {
+    use crate::shape::LineCap;
+    shape.ops.iter().any(|op| match op {
+        Op::Stroke { points, closed, cap, .. } => {
+            *cap == LineCap::Square || *closed || points.len() > 2
+        }
+        Op::Segment { cap, .. } => *cap == LineCap::Square,
+        Op::StrokeStyled { points, closed, style, .. } => {
+            style.is_dashed() || style.cap() == LineCap::Square || *closed || points.len() != 2
+        }
+        Op::FillGradient { .. }
+        | Op::FillCompoundGradient { .. }
+        | Op::FillAreaGradient { .. }
+        | Op::RectGradient { .. } => true,
+        _ => false,
+    })
+}
 
 /// How passive revisioned shapes (`El::shape_with_rev`) sample their revision cell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,6 +139,33 @@ impl ShapeBuilder {
         Self::from_source(ShapeSource::LiveShape(shape))
     }
 
+    /// Approximate heap bytes owned by this [`ShapeBuilder`] (cached resolved [`Shape`] and
+    /// source storage, excluding the enclosing `Rc` header).
+    pub(crate) fn retained_bytes(&self) -> usize {
+        let rc_hdr = 2 * std::mem::size_of::<usize>();
+        let mut bytes = std::mem::size_of::<Self>();
+        match &self.source {
+            ShapeSource::Static(_) | ShapeSource::LiveRev { .. } => {}
+            ShapeSource::PassiveRev { .. } => {
+                bytes = bytes
+                    .saturating_add(rc_hdr)
+                    .saturating_add(std::mem::size_of::<Cell<u64>>());
+            }
+            ShapeSource::LiveShape(live) => {
+                bytes = bytes.saturating_add(live.retained_bytes());
+            }
+        }
+        if let Ok(guard) = self.cached.try_borrow()
+            && let Some((_, shape)) = guard.as_ref()
+        {
+            bytes = bytes
+                .saturating_add(rc_hdr)
+                .saturating_add(std::mem::size_of::<Shape>())
+                .saturating_add(shape.retained_bytes());
+        }
+        bytes
+    }
+
     #[inline]
     pub(crate) fn is_versioned(&self) -> bool {
         !matches!(self.source, ShapeSource::Static(_))
@@ -90,6 +174,20 @@ impl ShapeBuilder {
     #[inline]
     pub(crate) fn is_active(&self) -> bool {
         matches!(self.source, ShapeSource::LiveRev { .. } | ShapeSource::LiveShape(_))
+    }
+
+    /// Inspects the cached [`Shape`] (if already resolved) without invoking the builder closure,
+    /// returning whether it contains unshiftable shape operations.
+    #[inline]
+    pub(crate) fn cached_has_unshiftable_ops(&self) -> Option<bool> {
+        self.cached.borrow().as_ref().map(|(_, sh)| shape_has_unshiftable_ops(sh))
+    }
+
+    /// Inspects the cached [`Shape`] (if already resolved) without invoking the builder closure,
+    /// returning whether it contains non-quantized / expanded-stroke or gradient triangle ops.
+    #[inline]
+    pub(crate) fn cached_has_unquantized_ops(&self) -> Option<bool> {
+        self.cached.borrow().as_ref().map(|(_, sh)| shape_has_unquantized_op(sh))
     }
 
     #[inline]
@@ -116,7 +214,8 @@ impl ShapeBuilder {
         match &self.source {
             ShapeSource::Static(_) => 0,
             ShapeSource::PassiveRev { rev, .. } => match mode {
-                PassiveShapeMode::Live | PassiveShapeMode::Peek => rev.get(),
+                PassiveShapeMode::Live => self.frame_rev.get().unwrap_or_else(|| rev.get()),
+                PassiveShapeMode::Peek => rev.get(),
                 PassiveShapeMode::Hold => self.last_painted_rev.get().unwrap_or_else(|| rev.get()),
             },
             ShapeSource::LiveRev { .. } | ShapeSource::LiveShape(_) => match mode {
@@ -128,21 +227,29 @@ impl ShapeBuilder {
         }
     }
 
+    #[cfg(test)]
     #[inline]
     pub(crate) fn is_dirty(&self) -> bool {
         self.is_versioned() && self.last_painted_rev.get() != Some(self.current_rev())
     }
 
     #[inline]
-    pub(crate) fn is_dirty_active(&self) -> bool {
-        self.is_active() && self.last_painted_rev.get() != Some(self.current_rev())
+    pub(crate) fn frame_rev(&self) -> Option<u64> {
+        self.frame_rev.get()
     }
 
     #[inline]
-    pub(crate) fn begin_paint_frame(&self) {
+    pub(crate) fn resolved_rev(&self) -> Option<u64> {
+        self.resolved_rev.get()
+    }
+
+    #[inline]
+    pub(crate) fn begin_paint_frame(&self, mode: PassiveShapeMode) {
         self.resolved_rev.set(None);
-        if self.is_active() {
+        if self.is_active() || (self.is_versioned() && mode == PassiveShapeMode::Live) {
             self.frame_rev.set(Some(self.current_rev()));
+        } else {
+            self.frame_rev.set(None);
         }
     }
 
@@ -182,16 +289,20 @@ impl ShapeBuilder {
         let resolved = self.resolved_rev.take();
         match &self.source {
             ShapeSource::Static(_) => {}
-            ShapeSource::PassiveRev { rev, .. } => {
-                if mode == PassiveShapeMode::Live {
-                    self.last_painted_rev.set(Some(resolved.unwrap_or_else(|| rev.get())));
+            ShapeSource::PassiveRev { .. } => {
+                if mode == PassiveShapeMode::Live
+                    && let Some(r) = resolved.or(snapped)
+                {
+                    self.last_painted_rev.set(Some(r));
                 }
             }
             ShapeSource::LiveRev { .. } | ShapeSource::LiveShape(_) => {
-                if matches!(mode, PassiveShapeMode::Live | PassiveShapeMode::Hold) {
+                if matches!(mode, PassiveShapeMode::Live | PassiveShapeMode::Hold)
+                    && let Some(r) = snapped.or(resolved)
+                {
                     // Use the frame snapshot so `last_painted_rev` stays aligned with `keep_begin`'s
                     // `own_key` and never swallows a concurrent background-thread bump.
-                    self.last_painted_rev.set(Some(snapped.or(resolved).unwrap_or_else(|| self.current_rev())));
+                    self.last_painted_rev.set(Some(r));
                 }
             }
         }
@@ -208,10 +319,10 @@ impl ShapeBuilder {
     }
 
     /// Carries `last_painted_rev` from `old` when a view rebuild swaps in a fresh builder bound
-    /// to the same revision handle (`Rc<Cell<u64>>`, `LiveRev`, or `LiveShape`), so a quiet no-op
-    /// rebuild does not drop the held revision.
+    /// to the same revision handle (`Rc<Cell<u64>>`, `LiveRev`, or `LiveShape`), returning whether
+    /// both builders share that revision source.
     #[inline]
-    pub(crate) fn carry_last_painted_from(&self, old: &Self) {
+    pub(crate) fn carry_last_painted_from(&self, old: &Self) -> bool {
         let same = match (&self.source, &old.source) {
             (ShapeSource::PassiveRev { rev: a, .. }, ShapeSource::PassiveRev { rev: b, .. }) => Rc::ptr_eq(a, b),
             (ShapeSource::LiveRev { rev: a, .. }, ShapeSource::LiveRev { rev: b, .. }) => {
@@ -223,6 +334,12 @@ impl ShapeBuilder {
         if self.last_painted_rev.get().is_none() && same {
             self.last_painted_rev.set(old.last_painted_rev.get());
         }
+        same
+    }
+
+    #[inline]
+    pub(crate) fn sync_carried_painted_rev(&self, local_rev: Option<u64>) {
+        self.last_painted_rev.set(local_rev);
     }
 
     /// Resolves the cached shape for `(size, scale, rev)`. Intentionally does **not** update
@@ -305,5 +422,53 @@ impl ShapeBuilder {
             *self.cached.borrow_mut() = Some(((geom_key, actual_rev), rc));
         }
         out
+    }
+
+    /// Resolves `(size, scale, mode)` into a staged candidate without mutating `cached`,
+    /// `resolved_rev`, or `last_painted_rev` so a declined speculative splice leaves `Hold` cache
+    /// entries completely untouched.
+    pub(crate) fn resolve_staged(
+        &self,
+        size: [f32; 2],
+        scale: f32,
+        mode: PassiveShapeMode,
+    ) -> (u64, Option<Rc<Shape>>) {
+        let is_live_shape = matches!(self.source, ShapeSource::LiveShape(_));
+        let geom_key = if is_live_shape { [0; 3] } else { [size[0].to_bits(), size[1].to_bits(), scale.to_bits()] };
+        let rev = self.effective_rev(mode);
+        let key = (geom_key, rev);
+        if let Some((k, sh)) = self.cached.borrow().as_ref()
+            && *k == key
+        {
+            return (rev, (!sh.is_empty()).then(|| Rc::clone(sh)));
+        }
+        let (actual_rev, built) = match &self.source {
+            ShapeSource::Static(build)
+            | ShapeSource::PassiveRev { build, .. }
+            | ShapeSource::LiveRev { build, .. } => (rev, build(size, scale, Shape::new())),
+            ShapeSource::LiveShape(live) => {
+                let mut s = Shape::new();
+                let r = live.read_into(&mut s);
+                (r, s)
+            }
+        };
+        let out = (!built.is_empty()).then(|| Rc::new(built));
+        (actual_rev, out)
+    }
+
+    /// Publishes an accepted staged candidate from [`Self::resolve_staged`] into `cached` and
+    /// advances `last_painted_rev` to `rev`.
+    pub(crate) fn commit_staged(
+        &self,
+        size: [f32; 2],
+        scale: f32,
+        rev: u64,
+        shape: Option<Rc<Shape>>,
+    ) {
+        let is_live_shape = matches!(self.source, ShapeSource::LiveShape(_));
+        let geom_key = if is_live_shape { [0; 3] } else { [size[0].to_bits(), size[1].to_bits(), scale.to_bits()] };
+        let rc = shape.unwrap_or_else(|| Rc::new(Shape::new()));
+        *self.cached.borrow_mut() = Some(((geom_key, rev), rc));
+        self.mark_live_painted_at(rev);
     }
 }

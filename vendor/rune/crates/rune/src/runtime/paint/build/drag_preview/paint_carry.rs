@@ -13,9 +13,10 @@ use crate::runtime::paint::cache_layer::AnotherFrame;
 /// guard borrows the core for the whole pass and derefs to it, so every write the nested walk makes
 /// goes through the same `&mut RuntimeCore`; it also turns the native-material modes off for the
 /// duration so an isolated pass never asks the shell to show material views.
-pub(in crate::runtime) struct PaintCarry<'a> {
+pub(crate) struct PaintCarry<'a> {
     core: &'a mut RuntimeCore,
     native_materials: bool,
+    native_dot_cycles: bool,
     wayland_blur_materials: bool,
     #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
     windows_acrylic_materials: bool,
@@ -25,7 +26,17 @@ pub(in crate::runtime) struct PaintCarry<'a> {
     #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
     windows_material_draws_len: usize,
     web_images_len: usize,
+    native_views_len: usize,
+    ca_dot_candidates_len: usize,
+    host_dot_cycles_len: usize,
+    dot_cycle_ambient: Option<f32>,
     element_shaders_len: usize,
+    layer_masks_len: usize,
+    layer_motion_blurs_len: usize,
+    layer_scroll_fade_blurs_len: usize,
+    layer_drop_shadows_len: usize,
+    backdrop_filters_len: usize,
+    open_sfb_exempt: Vec<(usize, usize, u32, u8)>,
     shader_clocks_active: bool,
     icon_aprons_len: usize,
     scale_frame: Option<AnotherFrame>,
@@ -40,11 +51,13 @@ pub(in crate::runtime) struct PaintCarry<'a> {
     animated_icons_shown: bool,
     node_animated_icon: bool,
     icon_anim_wake: Option<f64>,
+    inh_clips_len: usize,
     inh_cold_len: usize,
     turn_scratch_len: usize,
-    offset_snap_now: Vec<Option<[f32; 2]>>,
+    offset_snap_now: Vec<Option<([f32; 2], [f32; 2])>>,
     unturned_drawn: Vec<([f32; 4], [f32; 4])>,
     self_origin_delta: Vec<([f32; 2], [f32; 2])>,
+    pixel_probes: Vec<Option<crate::runtime::paint_probe::PixelProbe>>,
 }
 
 impl Deref for PaintCarry<'_> {
@@ -67,6 +80,7 @@ impl Drop for PaintCarry<'_> {
     fn drop(&mut self) {
         let paint = &mut self.core.paint;
         paint.native_materials = self.native_materials;
+        paint.native_dot_cycles = self.native_dot_cycles;
         paint.wayland_blur_materials = self.wayland_blur_materials;
         #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
         {
@@ -77,6 +91,10 @@ impl Drop for PaintCarry<'_> {
         paint.material_fallbacks.truncate(self.material_fallbacks_len);
         paint.wayland_material_blurs.truncate(self.wayland_material_blurs_len);
         paint.web_images.truncate(self.web_images_len);
+        paint.native_views.truncate(self.native_views_len);
+        paint.ca_dot_candidates.truncate(self.ca_dot_candidates_len);
+        paint.host_dot_cycles.truncate(self.host_dot_cycles_len);
+        paint.dot_cycle_ambient = self.dot_cycle_ambient;
         // A drag preview's layers stay in `instances`, so its element shaders, shader-clock wake,
         // icon aprons and compositor markers stay paired with them, and a preview still settling a
         // scale keeps the frame it asked for. An isolated capture's instances are gone, so the
@@ -85,6 +103,11 @@ impl Drop for PaintCarry<'_> {
         // and no offscreen icon or scale settle keeps a wake or an apron.
         if !self.keep_live_instances {
             paint.element_shaders.truncate(self.element_shaders_len);
+            paint.layer_masks.truncate(self.layer_masks_len);
+            paint.layer_motion_blurs.truncate(self.layer_motion_blurs_len);
+            paint.layer_scroll_fade_blurs.truncate(self.layer_scroll_fade_blurs_len);
+            paint.layer_drop_shadows.truncate(self.layer_drop_shadows_len);
+            paint.backdrop_filters.truncate(self.backdrop_filters_len);
             paint.shader_clocks_active = self.shader_clocks_active;
             paint.icon_aprons.truncate(self.icon_aprons_len);
             paint.scale_frame = self.scale_frame;
@@ -96,11 +119,14 @@ impl Drop for PaintCarry<'_> {
         paint.animated_icons_shown = self.animated_icons_shown;
         paint.node_animated_icon = self.node_animated_icon;
         paint.icon_anim_wake = self.icon_anim_wake;
+        paint.inh_clips.truncate(self.inh_clips_len);
         paint.inh_cold.truncate(self.inh_cold_len);
         paint.turn_scratch.truncate(self.turn_scratch_len);
         paint.offset_snap_now = std::mem::take(&mut self.offset_snap_now);
         paint.unturned_drawn = std::mem::take(&mut self.unturned_drawn);
         paint.self_origin_delta = std::mem::take(&mut self.self_origin_delta);
+        paint.pixel_probes = std::mem::take(&mut self.pixel_probes);
+        paint.open_sfb_exempt = std::mem::take(&mut self.open_sfb_exempt);
     }
 }
 
@@ -113,9 +139,10 @@ impl RuntimeCore {
     /// compositor markers they justify stay too; an isolated subtree capture's are swapped out
     /// (`false`), so all of that comes back with the live frame's own.
     #[inline]
-    pub(in crate::runtime) fn carry_paint(&mut self, keep_live_instances: bool) -> PaintCarry<'_> {
+    pub(crate) fn carry_paint(&mut self, keep_live_instances: bool) -> PaintCarry<'_> {
         PaintCarry {
             native_materials: std::mem::replace(&mut self.paint.native_materials, false),
+            native_dot_cycles: std::mem::replace(&mut self.paint.native_dot_cycles, false),
             wayland_blur_materials: std::mem::replace(&mut self.paint.wayland_blur_materials, false),
             #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
             windows_acrylic_materials: std::mem::replace(&mut self.paint.windows_acrylic_materials, false),
@@ -125,7 +152,17 @@ impl RuntimeCore {
             #[cfg(any(test, all(target_os = "windows", feature = "windows-system-material")))]
             windows_material_draws_len: self.paint.windows_material_draws.len(),
             web_images_len: self.paint.web_images.len(),
+            native_views_len: self.paint.native_views.len(),
+            ca_dot_candidates_len: self.paint.ca_dot_candidates.len(),
+            host_dot_cycles_len: self.paint.host_dot_cycles.len(),
+            dot_cycle_ambient: self.paint.dot_cycle_ambient,
             element_shaders_len: self.paint.element_shaders.len(),
+            layer_masks_len: self.paint.layer_masks.len(),
+            layer_motion_blurs_len: self.paint.layer_motion_blurs.len(),
+            layer_scroll_fade_blurs_len: self.paint.layer_scroll_fade_blurs.len(),
+            layer_drop_shadows_len: self.paint.layer_drop_shadows.len(),
+            backdrop_filters_len: self.paint.backdrop_filters.len(),
+            open_sfb_exempt: std::mem::take(&mut self.paint.open_sfb_exempt),
             shader_clocks_active: self.paint.shader_clocks_active,
             icon_aprons_len: self.paint.icon_aprons.len(),
             scale_frame: self.paint.scale_frame,
@@ -137,11 +174,13 @@ impl RuntimeCore {
             animated_icons_shown: self.paint.animated_icons_shown,
             node_animated_icon: self.paint.node_animated_icon,
             icon_anim_wake: self.paint.icon_anim_wake,
+            inh_clips_len: self.paint.inh_clips.len(),
             inh_cold_len: self.paint.inh_cold.len(),
             turn_scratch_len: self.paint.turn_scratch.len(),
             offset_snap_now: std::mem::take(&mut self.paint.offset_snap_now),
             unturned_drawn: std::mem::take(&mut self.paint.unturned_drawn),
             self_origin_delta: std::mem::take(&mut self.paint.self_origin_delta),
+            pixel_probes: std::mem::take(&mut self.paint.pixel_probes),
             core: self,
         }
     }

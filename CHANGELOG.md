@@ -5,6 +5,20 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Added
+
+- Fifteen new local features (OI-202–OI-216): workspace task inbox, structure
+  minimap, copy anchor link, document templates, reading queue, local
+  backlinks, full-text content search, link peek, named workspaces, table
+  tools, compare two tabs, annotation sidecar, presentation mode,
+  focus/typewriter mode and paste/drop asset manager.
+
+### Changed
+
+- Vendored Rune moved to `015f500` with the Linux Player backend; all seven
+  rune-kit patches rebased into `rune-kit-core`. Local tests were removed from
+  the vendored tree; upstream requests filed as rune#6727/#6728.
+
 ## [0.13.0] — 2026-12-08
 
 ### Added

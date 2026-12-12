@@ -64,10 +64,7 @@ fn find(rt: &Runtime<App>, end: &str) -> ElementInfo {
 }
 
 fn diff_rows(rt: &Runtime<App>) -> Vec<ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df")) && !e.exiting)
-        .collect()
+    rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("df")) && !e.exiting).collect()
 }
 
 #[test]
@@ -105,7 +102,11 @@ fn split_unwrapped_keeps_single_line_height_aligns_panes_and_reaches_horizontal_
     assert!(old_half.rect[0].abs() < 0.5 && (old_half.rect[0] + old_half.rect[2] - divider.rect[0]).abs() < 0.5);
     assert!((divider.rect[2] - 1.0).abs() < 0.5);
     assert!((divider.rect[0] + divider.rect[2] - new_half.rect[0]).abs() < 0.5);
-    assert!((new_half.rect[0] + new_half.rect[2] - 400.0).abs() < 0.5, "new half ends at viewport right: {:?}", new_half.rect);
+    assert!(
+        (new_half.rect[0] + new_half.rect[2] - 400.0).abs() < 0.5,
+        "new half ends at viewport right: {:?}",
+        new_half.rect
+    );
 
     let old_x0 = old_text.rect[0];
     let new_x0 = new_text.rect[0];
@@ -129,7 +130,10 @@ fn split_unwrapped_keeps_single_line_height_aligns_panes_and_reaches_horizontal_
     assert!((find(&rt, "df0.o1/old/n").rect[0] - old_num_x0).abs() < 0.5, "old gutter stays pinned");
     assert!((find(&rt, "df0.o1/new/n").rect[0] - new_num_x0).abs() < 0.5, "new gutter stays pinned");
     assert!((find(&rt, "df0.o1/divider").rect[0] - div_x0).abs() < 0.5, "divider stays pinned");
-    assert!(find(&rt, "df0").rect[0].abs() < 0.5 && (find(&rt, "df0").rect[2] - header.rect[2]).abs() < 0.5, "header stays pinned");
+    assert!(
+        find(&rt, "df0").rect[0].abs() < 0.5 && (find(&rt, "df0").rect[2] - header.rect[2]).abs() < 0.5,
+        "header stays pinned"
+    );
     assert_eq!(rt.state.runs.load(Ordering::Relaxed), runs_before, "horizontal scroll runs zero view commits");
 
     // Scroll all the way to the right end: the end of the long line (trailing "!") enters the pane.
@@ -153,7 +157,8 @@ fn split_unwrapped_keeps_single_line_height_aligns_panes_and_reaches_horizontal_
 #[test]
 fn split_unwrapped_toggles_wrap_and_resizes_cleanly() {
     let long = "token_alpha.token_beta(token_gamma, token_delta) ".repeat(6);
-    let mut s = DiffState::new(vec![FileDiff::from_texts("toggle.rs", &format!("{long}\n"), &format!("{long}// end\n"))]);
+    let mut s =
+        DiffState::new(vec![FileDiff::from_texts("toggle.rs", &format!("{long}\n"), &format!("{long}// end\n"))]);
     s.set_mode(DiffMode::Split);
     s.set_wrap(false);
 
@@ -225,9 +230,7 @@ fn split_unwrapped_toggles_wrap_and_resizes_cleanly() {
 #[test]
 fn split_unwrapped_preserves_virtual_rows_alignment_and_scroll_x_across_vertical_scroll() {
     let pad = "a".repeat(120);
-    let old: String = (1..=300)
-        .map(|i| format!("let line_{i:03} = \"{pad}_OLD_{i:03}\";\n"))
-        .collect();
+    let old: String = (1..=300).map(|i| format!("let line_{i:03} = \"{pad}_OLD_{i:03}\";\n")).collect();
     let new: String = (1..=300)
         .map(|i| {
             if i % 5 == 0 {
@@ -291,10 +294,8 @@ fn split_unwrapped_selects_copies_and_pins_annotations_and_single_column_files()
     let new = format!("fn f() {{\n\t{prefix}\"NEW_MARK\";\n}}\n");
     let added = format!("const ADDED_LINE: &str = \"{}\";\n", "z".repeat(120));
 
-    let mut s = DiffState::new(vec![
-        FileDiff::from_texts("pair.rs", &old, &new),
-        FileDiff::from_texts("added.rs", "", &added),
-    ]);
+    let mut s =
+        DiffState::new(vec![FileDiff::from_texts("pair.rs", &old, &new), FileDiff::from_texts("added.rs", "", &added)]);
     s.set_mode(DiffMode::Split);
     s.set_wrap(false);
     s.set_annotations(vec![
@@ -332,10 +333,9 @@ fn split_unwrapped_selects_copies_and_pins_annotations_and_single_column_files()
 
     // Drag-select visible scrolled text in the old half, then the new half: each copies only its own side.
     let copy_key = KeyEvent { key: Key::Command('c'), mods: Mods { cmd: true, ..Mods::default() } };
-    for (pane_key, expected_sub, forbidden_sub) in [
-        ("df0.o2/line/old/code", "OLD_MARK", "NEW_MARK"),
-        ("df0.o2/line/new/code", "NEW_MARK", "OLD_MARK"),
-    ] {
+    for (pane_key, expected_sub, forbidden_sub) in
+        [("df0.o2/line/old/code", "OLD_MARK", "NEW_MARK"), ("df0.o2/line/new/code", "NEW_MARK", "OLD_MARK")]
+    {
         let pane = find(&rt, pane_key).rect;
         let y = pane[1] + 10.0;
         let x0 = pane[0] + 6.0;

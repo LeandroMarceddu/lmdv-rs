@@ -6,9 +6,12 @@
 //!
 //! A window drawing continuously past [`SUSTAINED_TRIM_AFTER`] issues a periodic soft
 //! [`RestEffect::TrimUnused`] on active wakes: it releases unused runtime caches and oversized
-//! scratch buffers (`RuntimeCore::trim_unused`), drops unshown `El::cache` textures past a short
-//! frame grace, prunes emptied GPU image atlas pages, and trims spare layer targets down to
-//! a 4 MiB warm pool so menus and hovers stay instant without hoarding 16 MiB forever.
+//! scratch buffers (`RuntimeCore::trim_unused`), runs the window's opt-in `App::on_active_trim`
+//! callback (if registered), drops unshown `El::cache` textures past a short
+//! frame grace, prunes emptied GPU image atlas pages, expires retained partial-damage textures
+//! after 360 non-partial frames (`RetainedEvent::ActiveTrim`), and trims spare layer targets past
+//! a 120-frame TTL down to a 4-target / 1 MiB SDR (2 MiB HDR) warm pool so menus and hovers stay
+//! instant without hoarding stale targets forever.
 //!
 //! A window that has drawn nothing for [`REST_AFTER`] (or [`PRESSED_AFTER`] while the system says
 //! memory is low) gives back all of the first kind (including every spare target).
@@ -62,10 +65,10 @@ pub(crate) enum RestEvent {
 /// What a transition asks for (`Host::trim_unused` / `Host::give_back` and `OverlayCore::trim_unused` / `OverlayCore::give_back`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RestEffect {
-    /// Periodic soft trim during sustained active drawing (`RuntimeCore::trim_unused`,
-    /// `Renderer::trim_unused` keeping a 4 MiB warm spare layer pool, and guarded heap trim);
-    /// preserves warm-switch caches, skips thread-local rest hooks, rewind-tape compaction, and
-    /// `App::on_rest` so animations keep running smoothly.
+    /// Periodic soft trim during sustained active drawing (`RuntimeCore::trim_unused`, opt-in
+    /// `App::on_active_trim`, `Renderer::trim_unused` keeping a 4-target / 1 MiB SDR (2 MiB HDR) warm spare layer pool and expiring stale retained damage, and
+    /// guarded heap trim); preserves warm-switch caches, skips thread-local rest hooks,
+    /// rewind-tape compaction, and `App::on_rest` so animations keep running smoothly.
     TrimUnused,
     /// What the screen on show doesn't use (runtime caches, `App::on_rest`, and renderer pools).
     GiveBackUnused,
@@ -75,11 +78,55 @@ pub(crate) enum RestEffect {
 
 impl Rest {
     /// When the loop must wake to give back.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn deadline(self) -> Option<Instant> {
         match self {
             Rest::Drawing { due, .. } => Some(due),
             Rest::Rested | Rest::Idle => None,
         }
+    }
+
+    /// Event-loop wake deadline for idle rest, omitted while an external pacer (display link or
+    /// swap-chain slot wait) is already waking the loop every frame, and quantized upward to
+    /// 1-second steps anchored at `soft_due` while unpaced (except when the remaining wait is at
+    /// most [`PRESSED_AFTER`], so low-memory rest never waits an extra second).
+    ///
+    /// While `paced` is true, active frames still step `RestEvent::Woke` each turn so
+    /// [`RestEffect::TrimUnused`] (`SUSTAINED_TRIM_AFTER`) continues firing on schedule, and the
+    /// remaining idle deadline arms automatically the turn pacing stops. While unpaced, 1-second
+    /// quantization keeps `ControlFlow::WaitUntil` constant across up to a full second of frames
+    /// instead of reprogramming the OS wait timer (`CFRunLoopTimerSetNextFireDate` / Win32 timer)
+    /// on every draw.
+    pub(crate) fn wake_deadline(self, paced: bool, now: Instant) -> Option<Instant> {
+        if paced {
+            return None;
+        }
+        match self {
+            Rest::Drawing { due, soft_due } => {
+                if due.saturating_duration_since(now) <= PRESSED_AFTER {
+                    Some(due)
+                } else {
+                    Some(quantize_due(due, soft_due))
+                }
+            }
+            Rest::Rested | Rest::Idle => None,
+        }
+    }
+}
+
+/// Rounds `due` upward to the next whole-second grid point anchored at `anchor`, preserving
+/// `due <= result < due + 1s`.
+fn quantize_due(due: Instant, anchor: Instant) -> Instant {
+    if due <= anchor {
+        let d = anchor.saturating_duration_since(due);
+        let floored = Duration::from_secs(d.as_secs());
+        anchor.checked_sub(floored).unwrap_or(due)
+    } else {
+        let d = due.saturating_duration_since(anchor);
+        let ceiled = Duration::from_secs(
+            d.as_secs().saturating_add(u64::from(d.subsec_nanos() != 0)),
+        );
+        anchor + ceiled
     }
 }
 
@@ -115,21 +162,13 @@ pub(crate) fn step(state: &mut Rest, event: RestEvent) -> Effects<RestEffect> {
     }
 }
 
-/// Whether the system says memory is low (Windows' low-memory resource notification).
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
+/// Whether the operating system currently reports low memory or memory pressure (macOS
+/// `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE`, Linux `/proc/pressure/memory` & `/proc/meminfo` /
+/// cgroup v2 limits, and Windows `LowMemoryResourceNotification`).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn low_memory() -> bool {
-    use windows_sys::Win32::System::Memory::{CreateMemoryResourceNotification, LowMemoryResourceNotification, QueryMemoryResourceNotification};
-    static EVENT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    // SAFETY: the notification handle is made once and never closed; the query writes one BOOL.
-    let event = *EVENT.get_or_init(|| unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) } as usize);
-    let mut low = 0;
-    // SAFETY: as above.
-    event != 0 && unsafe { QueryMemoryResourceNotification(event as _, &mut low) } != 0 && low != 0
+    crate::platform::memory_pressure::low_memory()
 }
-
-#[cfg(not(target_os = "windows"))]
-pub(crate) fn low_memory() -> bool { false }
 /// Whether `give_back(false)` (visible idle rest after [`REST_AFTER`]) should issue one
 /// non-blocking `Device::poll(Poll)` before trimming renderer caches.
 ///
@@ -138,10 +177,28 @@ pub(crate) fn low_memory() -> bool { false }
 /// until the next submit or poll, and polling on macOS is a non-blocking shared-event read
 /// with no DX12 post-poll penalty. Elsewhere, poll only when recyclable oversized staging
 /// chunks are in flight (avoiding the 4–9 ms Intel Iris Xe DX12 post-poll cost).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const fn should_poll_on_idle_rest(is_macos: bool, oversized_in_flight: bool) -> bool {
     is_macos || oversized_in_flight
 }
 
+/// Whether `give_back(false)` or `trim_unused` should issue one non-blocking
+/// `Device::poll(Poll)` *after* trimming renderer caches so dropped GPU textures and buffers
+/// enter `wgpu-core`'s `LifetimeTracker::triage_submissions` immediately on Intel DX12 (where
+/// `EncoderPoll::Periodic` leaves drops unpolled between periodic ticks) without adding polls
+/// on Vulkan, non-Intel DX12, or empty rests / no-op trims.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const fn should_poll_after_resource_drop(
+    backend: wgpu::Backend,
+    vendor: u32,
+    dropped_resources: bool,
+) -> bool {
+    matches!(backend, wgpu::Backend::Dx12)
+        && vendor == rune_gpu::present_policy::INTEL_VENDOR_ID
+        && dropped_resources
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use super::heap_trim::{
     maybe_trim_heap, maybe_trim_heap_post_compile, set_trim_c_heap as set_c_heap_trim_enabled,
     set_trim_enabled as set_heap_trim_enabled,
@@ -303,5 +360,134 @@ mod tests {
         );
         assert_eq!(state, Rest::Idle);
         assert_eq!(state.deadline(), None);
+    }
+
+    #[test]
+    fn wake_deadline_suppressed_while_paced_and_restored_when_unpaced_with_sustained_trim() {
+        let t0 = crate::time::now();
+        let mut state = Rest::default();
+        assert_eq!(state.wake_deadline(false, t0), None);
+        assert_eq!(state.wake_deadline(true, t0), None);
+
+        assert!(step(&mut state, RestEvent::Drew { now: t0, low: false }).is_empty());
+        assert_eq!(state.wake_deadline(true, t0), None, "paced window omits sliding rest timer");
+        assert_eq!(state.wake_deadline(false, t0), Some(t0 + REST_AFTER));
+
+        // 35 s of 120 Hz paced drawing keeps wake_deadline(true) == None while still firing
+        // TrimUnused at SUSTAINED_TRIM_AFTER via active Woke turns.
+        let frame_step = Duration::from_micros(8_333);
+        let mut elapsed = Duration::ZERO;
+        let mut trims = 0usize;
+        while elapsed < Duration::from_secs(35) {
+            elapsed += frame_step;
+            let now = t0 + elapsed;
+            let eff: Vec<_> = step(&mut state, RestEvent::Woke { now }).into_iter().collect();
+            if !eff.is_empty() {
+                assert_eq!(eff, vec![RestEffect::TrimUnused]);
+                trims += 1;
+            }
+            assert!(step(&mut state, RestEvent::Drew { now, low: false }).is_empty());
+            assert_eq!(state.wake_deadline(true, now), None);
+        }
+        assert_eq!(trims, 1, "sustained TrimUnused still fires while paced");
+
+        // The instant pacing stops, wake_deadline(false) arms the remaining idle rest deadline.
+        let stop = t0 + elapsed;
+        let exact_due = state.deadline().expect("drawing deadline");
+        let armed = state.wake_deadline(false, stop).expect("unpaced wake deadline");
+        assert!(armed >= exact_due, "quantized deadline must never fire early");
+        assert!(
+            armed.saturating_duration_since(exact_due) < Duration::from_secs(1),
+            "quantized deadline must stay within 1 s of exact due",
+        );
+
+        // Waking at the armed deadline transitions directly to Idle in one wake.
+        assert_eq!(
+            step(&mut state, RestEvent::Woke { now: armed }).into_iter().collect::<Vec<_>>(),
+            vec![RestEffect::GiveBackUnused],
+        );
+        assert_eq!(state, Rest::Idle);
+        assert_eq!(state.wake_deadline(false, armed), None);
+        assert_eq!(state.wake_deadline(true, armed), None);
+    }
+
+    #[test]
+    fn unpaced_wake_deadline_quantizes_to_stable_one_second_steps_and_keeps_low_memory_exact() {
+        use super::PRESSED_AFTER;
+
+        let t0 = crate::time::now();
+        let mut state = Rest::default();
+        assert!(step(&mut state, RestEvent::Drew { now: t0, low: false }).is_empty());
+
+        // Across 120 frames in (t0, t0 + 1s], wake_deadline(false) stays constant instead of
+        // reprogramming the OS wait timer every frame.
+        let mut distinct = Vec::new();
+        for frame in 1..=120u64 {
+            let now = t0 + Duration::from_millis(frame * 8);
+            assert!(step(&mut state, RestEvent::Drew { now, low: false }).is_empty());
+            let exact = state.deadline().expect("drawing deadline");
+            let wake = state.wake_deadline(false, now).expect("unpaced wake deadline");
+            assert!(wake >= exact);
+            assert!(wake.saturating_duration_since(exact) < Duration::from_secs(1));
+            if distinct.last() != Some(&wake) {
+                distinct.push(wake);
+            }
+        }
+        assert_eq!(
+            distinct.len(),
+            1,
+            "all frames within one second must share one WaitUntil deadline",
+        );
+
+        // Also exercise the due > soft_due branch (22 s of drawing pushes due past 30 s anchor).
+        let late = t0 + Duration::from_secs(22);
+        let mut late_distinct = Vec::new();
+        for frame in 1..=60u64 {
+            let now = late + Duration::from_millis(frame * 16);
+            assert!(step(&mut state, RestEvent::Drew { now, low: false }).is_empty());
+            let exact = state.deadline().expect("late drawing deadline");
+            let wake = state.wake_deadline(false, now).expect("late unpaced wake deadline");
+            assert!(wake >= exact);
+            assert!(wake.saturating_duration_since(exact) < Duration::from_secs(1));
+            if late_distinct.last() != Some(&wake) {
+                late_distinct.push(wake);
+            }
+        }
+        assert_eq!(
+            late_distinct.len(),
+            1,
+            "frames past soft_due within one second must also share one deadline",
+        );
+
+        // Under low-memory pressure (PRESSED_AFTER), wake_deadline skips upward quantization so
+        // memory reclamation never waits an extra second.
+        let pressed_at = late + Duration::from_millis(1234);
+        assert!(step(&mut state, RestEvent::Drew { now: pressed_at, low: true }).is_empty());
+        assert_eq!(
+            state.wake_deadline(false, pressed_at),
+            Some(pressed_at + PRESSED_AFTER),
+            "low-memory deadline must remain exact",
+        );
+    }
+
+    #[test]
+    fn should_poll_after_resource_drop_polls_only_when_intel_dx12_dropped_gpu_resources() {
+        use super::should_poll_after_resource_drop;
+        let intel = rune_gpu::present_policy::INTEL_VENDOR_ID;
+        assert!(should_poll_after_resource_drop(wgpu::Backend::Dx12, intel, true));
+        assert!(!should_poll_after_resource_drop(wgpu::Backend::Dx12, intel, false));
+        for vendor in [0x10DE_u32, 0x1002, 0x1414, 0] {
+            assert!(!should_poll_after_resource_drop(wgpu::Backend::Dx12, vendor, true));
+        }
+        for backend in [
+            wgpu::Backend::Vulkan,
+            wgpu::Backend::Metal,
+            wgpu::Backend::Gl,
+            wgpu::Backend::BrowserWebGpu,
+            wgpu::Backend::Noop,
+        ] {
+            assert!(!should_poll_after_resource_drop(backend, intel, true));
+            assert!(!should_poll_after_resource_drop(backend, 0x10DE, true));
+        }
     }
 }

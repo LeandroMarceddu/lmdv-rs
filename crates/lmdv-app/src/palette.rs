@@ -220,6 +220,8 @@ pub enum EntryAction {
     FindInDocument(String),
     /// Search the folder for the query.
     SearchFolder(String),
+    /// Search the text of every open parsed document (OI-208).
+    SearchContent(String),
 }
 
 /// Where a chosen file opens (C-06).
@@ -1144,6 +1146,18 @@ impl WindowState {
                 entry.order = 1;
                 search.push(entry);
             }
+            // OI-208: the palette's search group also reaches the pure search
+            // over every open parsed document, not just the current one.
+            if self.browser.root().is_some() {
+                let mut content = PaletteEntry::new(
+                    EntryKind::FindInDocument,
+                    "s:content".to_owned(),
+                    lmdv_i18n::t!("pal.searchContent", "q" => query.clone()),
+                    EntryAction::SearchContent(query.clone()),
+                );
+                content.order = 2;
+                search.push(content);
+            }
             if !search.is_empty() {
                 self.palette.search = search;
                 let rows: Vec<usize> = (0..self.palette.search.len()).collect();
@@ -1339,6 +1353,7 @@ impl WindowState {
             EntryAction::File(path) => self.open_browser_file(path, None, where_.mods(), tx),
             EntryAction::FindInDocument(query) => self.palette_find_in_document(&query, tx),
             EntryAction::SearchFolder(query) => self.search_folder_for(&query, tx),
+            EntryAction::SearchContent(query) => self.open_content_search(Some(query)),
         }
     }
 

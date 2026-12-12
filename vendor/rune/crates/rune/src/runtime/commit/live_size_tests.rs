@@ -49,7 +49,7 @@ fn render_cpu<S: 'static>(rt: &Runtime<S>, w: u32, h: u32) -> Vec<u8> {
 
 #[test]
 fn el_and_tx_size_invariants_hold() {
-    assert_eq!(std::mem::size_of::<El>(), 192, "El must remain 192 bytes (3 cache lines)");
+    assert_eq!(std::mem::size_of::<El>(), 160, "El must remain 160 bytes");
     assert!(std::mem::size_of::<Tx>() <= 400, "Tx grew past 400 bytes: {}", std::mem::size_of::<Tx>());
 }
 
@@ -189,7 +189,7 @@ fn live_width_hit_testing_and_on_layout_tx_stay_zero_commit() {
                 row().key("right").grow(1.0).h_full().padding(10.0)
                     .child(
                         el().key("btn").size(60.0, 30.0).fill(ACCENT)
-                            .on_press_tx(|st: &mut S, tx: &mut Tx| {
+                            .on_press(|st: &mut S, tx: &mut Tx| {
                                 st.clicks += 1;
                                 tx.live_only();
                             }),
@@ -502,7 +502,7 @@ fn debug_live_only_check_stays_quiet_for_live_width_and_catches_real_state_drift
         row().w_full().h_full()
             .child(
                 el().key("handle").w(120.0).h_full().live_width(&s.w).fill(PANEL)
-                    .on_press_tx(|st: &mut S, tx: &mut Tx| {
+                    .on_press(|st: &mut S, tx: &mut Tx| {
                         st.w.set(st.w.get() + 10.0);
                         tx.live_only();
                     }),
@@ -510,7 +510,7 @@ fn debug_live_only_check_stays_quiet_for_live_width_and_catches_real_state_drift
             .child(
                 el().key("cheat").grow(1.0).h_full().fill(BG)
                     .child(text(s.label.clone()).key("lbl"))
-                    .on_press_tx(|st: &mut S, tx: &mut Tx| {
+                    .on_press(|st: &mut S, tx: &mut Tx| {
                         st.w.set(st.w.get() + 5.0);
                         st.label = "mutated".into();
                         tx.live_only();

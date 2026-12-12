@@ -121,11 +121,8 @@ impl App {
         fn push_all(nodes: &[Node], depth: u32, open: &HashSet<String>, out: &mut Vec<FlatRow>) {
             for n in nodes {
                 let is_open = open.contains(&n.id);
-                let mut nesting = if n.branch {
-                    TableRowNesting::branch(depth, is_open)
-                } else {
-                    TableRowNesting::leaf(depth)
-                };
+                let mut nesting =
+                    if n.branch { TableRowNesting::branch(depth, is_open) } else { TableRowNesting::leaf(depth) };
                 if n.spanned {
                     nesting = nesting.span_columns(true);
                 }
@@ -255,9 +252,7 @@ fn find_a11y<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 fn has_state(node: &Value, state: &str) -> bool {
-    node.get("states")
-        .and_then(Value::as_array)
-        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(state)))
+    node.get("states").and_then(Value::as_array).is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(state)))
 }
 
 fn row_el(rt: &Runtime<App>, id: &str) -> ElementInfo {
@@ -405,10 +400,7 @@ fn chevron_click_and_double_click_toggle_independently_of_select_and_open() {
     click_at(&mut rt, cx, cy, 0.04);
     click_at(&mut rt, cx, cy, 0.04);
     settle(&mut rt, 1.0 / 60.0, 60);
-    assert_eq!(
-        rt.state.toggled,
-        vec![("g0".into(), true), ("g0".into(), false), ("g0".into(), true)]
-    );
+    assert_eq!(rt.state.toggled, vec![("g0".into(), true), ("g0".into(), false), ("g0".into(), true)]);
     assert!(rt.state.selected.is_empty());
     assert!(rt.state.opened.is_empty());
 
@@ -479,14 +471,8 @@ fn indent_steps_per_level_and_mirrors_in_rtl() {
     let g0_rx = chevron_el(&rtl_rt, "g0", "name").unwrap().rect[0];
     let sub_rx = chevron_el(&rtl_rt, "sub", "name").unwrap().rect[0];
     let vm_sub_rx = chevron_el(&rtl_rt, "vm-sub", "name").unwrap().rect[0];
-    assert!(
-        ((g0_rx - sub_rx) - 20.0).abs() < 0.5,
-        "RTL depth-1 shifts left by 20pt: {g0_rx} -> {sub_rx}"
-    );
-    assert!(
-        ((g0_rx - vm_sub_rx) - 40.0).abs() < 0.5,
-        "RTL depth-2 shifts left by 40pt: {g0_rx} -> {vm_sub_rx}"
-    );
+    assert!(((g0_rx - sub_rx) - 20.0).abs() < 0.5, "RTL depth-1 shifts left by 20pt: {g0_rx} -> {sub_rx}");
+    assert!(((g0_rx - vm_sub_rx) - 40.0).abs() < 0.5, "RTL depth-2 shifts left by 40pt: {g0_rx} -> {vm_sub_rx}");
 }
 
 #[test]
@@ -565,9 +551,27 @@ fn keyboard_navigation_ltr_and_rtl_with_sideways_scroll_fallback() {
     // Explicit parent override jumps straight to the declared parent index.
     let mut custom = App::new(vec![], &[]);
     custom.visible = vec![
-        FlatRow { id: "p0".into(), name: "P0".into(), cpu: "".into(), ram: "".into(), nesting: TableRowNesting::branch(0, true) },
-        FlatRow { id: "mid".into(), name: "Mid".into(), cpu: "".into(), ram: "".into(), nesting: TableRowNesting::branch(1, true) },
-        FlatRow { id: "leaf".into(), name: "Leaf".into(), cpu: "".into(), ram: "".into(), nesting: TableRowNesting::leaf(2).parent(0) },
+        FlatRow {
+            id: "p0".into(),
+            name: "P0".into(),
+            cpu: "".into(),
+            ram: "".into(),
+            nesting: TableRowNesting::branch(0, true),
+        },
+        FlatRow {
+            id: "mid".into(),
+            name: "Mid".into(),
+            cpu: "".into(),
+            ram: "".into(),
+            nesting: TableRowNesting::branch(1, true),
+        },
+        FlatRow {
+            id: "leaf".into(),
+            name: "Leaf".into(),
+            cpu: "".into(),
+            ram: "".into(),
+            nesting: TableRowNesting::leaf(2).parent(0),
+        },
     ];
     let mut rt_p = mount(custom);
     focus_table(&mut rt_p);
@@ -596,8 +600,18 @@ fn keyboard_navigation_ltr_and_rtl_with_sideways_scroll_fallback() {
 #[test]
 fn group_rows_align_column_totals_and_span_columns_sets_column_span() {
     let roots = vec![
-        Node::group("totals", "Cluster Totals", "16 vCPU", "64 GB", vec![Node::leaf("vm1", "app-1", "8 vCPU", "32 GB")]),
-        Node::spanned_group("banner", "Full-Width Group Header (2 nodes)", vec![Node::leaf("vm2", "app-2", "8 vCPU", "32 GB")]),
+        Node::group(
+            "totals",
+            "Cluster Totals",
+            "16 vCPU",
+            "64 GB",
+            vec![Node::leaf("vm1", "app-1", "8 vCPU", "32 GB")],
+        ),
+        Node::spanned_group(
+            "banner",
+            "Full-Width Group Header (2 nodes)",
+            vec![Node::leaf("vm2", "app-2", "8 vCPU", "32 GB")],
+        ),
     ];
     let mut rt = mount(App::new(roots, &["totals", "banner"]));
 
@@ -640,10 +654,8 @@ fn group_rows_align_column_totals_and_span_columns_sets_column_span() {
     assert_eq!(banner_cell_a11y2["columnSpan"], 2);
 
     // Spanned row with scroll_wide + virtual_columns + frozen_columns carries columnIndex 1 and full span.
-    let mut wide = App::new(
-        vec![Node::spanned_group("sp", "Wide Banner", vec![Node::leaf("l", "vm", "1", "2")])],
-        &["sp"],
-    );
+    let mut wide =
+        App::new(vec![Node::spanned_group("sp", "Wide Banner", vec![Node::leaf("l", "vm", "1", "2")])], &["sp"]);
     wide.scroll_wide = true;
     wide.virtual_columns = true;
     wide.frozen_columns = 1;
@@ -681,9 +693,8 @@ fn custom_tree_column_follows_reorder_and_falls_back_when_hidden() {
 fn virtualized_nested_table_mounts_only_visible_rows_and_navigates_large_tree() {
     let roots: Vec<Node> = (0..200)
         .map(|g| {
-            let kids = (0..9)
-                .map(|c| Node::leaf(&format!("g{g}-c{c}"), &format!("vm-{g}-{c}"), "2 vCPU", "8 GB"))
-                .collect();
+            let kids =
+                (0..9).map(|c| Node::leaf(&format!("g{g}-c{c}"), &format!("vm-{g}-{c}"), "2 vCPU", "8 GB")).collect();
             Node::group(&format!("g{g}"), &format!("Cluster {g}"), "18 vCPU", "72 GB", kids)
         })
         .collect();
@@ -693,11 +704,7 @@ fn virtualized_nested_table_mounts_only_visible_rows_and_navigates_large_tree() 
     assert_eq!(rt.state.visible.len(), 2000);
 
     let mounted_rows = find_all(&rt, |e| e.role == "row" && e.key.as_deref() != Some("header"));
-    assert!(
-        mounted_rows.len() < 100,
-        "virtual_rows should mount only the visible window, got {}",
-        mounted_rows.len()
-    );
+    assert!(mounted_rows.len() < 100, "virtual_rows should mount only the visible window, got {}", mounted_rows.len());
 
     // Jump to the end (g199-c8) and press Left -> jumps to parent g199, then collapses g199.
     focus_table(&mut rt);

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::render::{Gpu, OFFSCREEN_FORMAT, OFFSCREEN_FORMAT_LINEAR, Offscreen, Renderer};
 use crate::runtime::{AppDriver, Env, RuntimeCore, Waker};
-use crate::tooling::{AppSpec, Args, runtime_for_configured, tree_json_core};
+use crate::tooling::{AppSpec, Args, path_error, runtime_for_configured, tree_json_core};
 
 thread_local! {
     static ORIGINAL_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -281,16 +281,17 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// removed) is reported, not a panic: the app keeps running and the next request retries.
 fn publish_snapshot(png: &Path, pixels: &[u8], tree: &Value, (w, h): (u32, u32)) -> Result<(), String> {
     let temp = png.with_extension("tmp.png");
-    if let Some(parent) = temp.parent() { std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?; }
-    let file = std::fs::File::create(&temp).map_err(|e| format!("{}: {e}", temp.display()))?;
+    if let Some(parent) = temp.parent() { std::fs::create_dir_all(parent).map_err(|e| path_error(parent, &e))?; }
+    let file = std::fs::File::create(&temp).map_err(|e| path_error(&temp, &e))?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fastest);
-    encoder.write_header().map_err(|e| format!("{}: {e}", temp.display()))?.write_image_data(pixels).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, png).map_err(|e| format!("{}: {e}", png.display()))?;
-    let json = serde_json::to_vec_pretty(tree).map_err(|e| format!("{}: {e}", png.display()))?;
-    atomic_write(&png.with_extension("json"), &json).map_err(|e| format!("{}: {e}", png.with_extension("json").display()))
+    encoder.write_header().map_err(|e| path_error(&temp, &e))?.write_image_data(pixels).map_err(|e| path_error(&temp, &e))?;
+    std::fs::rename(&temp, png).map_err(|e| path_error(png, &e))?;
+    let json = serde_json::to_vec_pretty(tree).map_err(|e| path_error(png, &e))?;
+    let json_path = png.with_extension("json");
+    atomic_write(&json_path, &json).map_err(|e| path_error(&json_path, &e))
 }
 
 #[cfg(test)]
@@ -346,6 +347,7 @@ fn headless_core(
     sleep: std::sync::mpsc::Receiver<()>,
 ) {
     if let Some(bars) = args.scroll_bars { core.set_system_scroll_bars(bars); }
+    args.apply_accessibility_preferences(core);
     let srgb_blend = core.srgb_blend();
     let target_format = if srgb_blend { OFFSCREEN_FORMAT } else { OFFSCREEN_FORMAT_LINEAR };
     let (gpu, mut renderer) = Gpu::for_headless_setup(wgpu::Features::empty(), |gpu| {
@@ -401,18 +403,24 @@ fn headless_core(
                 target = Offscreen::with_format(&gpu.device, w, h, format);
             }
             renderer.upload_images(&gpu.device, &gpu.queue, &mut core.images);
+            #[cfg(feature = "media")]
             renderer.prepare_surfaces(&gpu.device, &gpu.queue, &core.surfaces, (w, h));
             renderer.set_fade_stops(core.fade_stops());
             renderer.set_element_shaders(core.element_shaders());
+            renderer.set_layer_masks(core.layer_masks());
+            renderer.set_layer_motion_blurs(core.layer_motion_blurs());
+            renderer.set_layer_scroll_fade_blurs(core.layer_scroll_fade_blurs());
+            renderer.set_layer_drop_shadows(core.layer_drop_shadows());
+            renderer.set_backdrop_filters(core.backdrop_filters());
             renderer.prepare_ui(&gpu.device, &gpu.queue, &mut core.text.atlas, &core.instances, (w, h));
             let mut enc = gpu.device.create_command_encoder(&Default::default());
-            renderer.draw(&mut enc, &target.view, core.clear_color());
+            renderer.draw(&mut enc, &target.view, core.clear_color_for([w as f32, h as f32]));
             target.copy(&mut enc);
             gpu.queue.submit([enc.finish()]);
             let pixels = target.read(&gpu.device);
             let pixels_ns = crate::time::system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
             let mut tree = tree_json_core(core, core.clock);
-            tree["hot"] = json!({"generation": generation, "pid": std::process::id(), "state": state_addr, "request": command["id"], "pixels_ns": pixels_ns, "scrolls": core.hot_scrolls(), "motion": core.tree.hot_motion(&core.scene)});
+            tree["hot"] = json!({"generation": generation, "pid": std::process::id(), "state": state_addr, "request": command["id"], "pixels_ns": pixels_ns, "scrolls": core.hot_scrolls(), "motion": core.hot_motion()});
             crate::tooling::apply_tree_hook(&mut tree);
             match publish_snapshot(png, &pixels, &tree, (w, h)) {
                 Ok(()) => {

@@ -5,7 +5,10 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 /// The live (not exiting) element keyed `key`; panics when there is none.
 pub fn find<S>(rt: &Runtime<S>, key: &str) -> ElementInfo {
-    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("no {key}"))
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("no {key}"))
 }
 
 /// The first element keyed `key`, exiting ones included.

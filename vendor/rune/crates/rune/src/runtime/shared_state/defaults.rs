@@ -25,10 +25,13 @@ pub(crate) struct SharedWindowDefaults {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) prewarm_effects: crate::PrewarmEffects,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) prewarm_shaders: Vec<crate::ShaderSpec>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) gpu_loss_policy: crate::GpuLossPolicy,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) gpu_loss_latch: Option<std::sync::Arc<crate::render::loss_latch::GpuLossLatch>>,
     pub(crate) recover_panics: bool,
+    pub(crate) capture_panic_location: bool,
 }
 
 impl Default for SharedWindowDefaults {
@@ -51,10 +54,12 @@ impl Default for SharedWindowDefaults {
             ambient_period: None,
             unfocused_period: None,
             prewarm_effects: crate::PrewarmEffects::NONE,
+            prewarm_shaders: Vec::new(),
             gpu_loss_policy: crate::GpuLossPolicy::Recover,
             #[cfg(not(target_arch = "wasm32"))]
             gpu_loss_latch: None,
             recover_panics: false,
+            capture_panic_location: false,
         }
     }
 }
@@ -79,10 +84,12 @@ impl SharedWindowDefaults {
             ambient_period: app.ambient_period,
             unfocused_period: app.unfocused_period,
             prewarm_effects: app.prewarm_effects,
+            prewarm_shaders: app.prewarm_shaders.clone(),
             gpu_loss_policy: app.gpu_loss_policy,
             #[cfg(not(target_arch = "wasm32"))]
             gpu_loss_latch: app.gpu_loss_latch.clone(),
             recover_panics: app.runtime.recover_panics,
+            capture_panic_location: app.runtime.capture_panic_location,
         }
     }
 }

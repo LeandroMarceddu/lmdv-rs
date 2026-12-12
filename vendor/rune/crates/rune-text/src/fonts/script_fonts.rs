@@ -236,9 +236,13 @@ impl TextSystem {
     /// assert!(!text.set_script_fallback(*b"Hebr", "SBL Hebrew"));
     /// assert_eq!(text.script_fallback(*b"Hebr"), &["SBL Hebrew"]);
     /// ```
+    #[inline]
     pub fn set_script_fallback(&mut self, script: impl Into<ScriptTag>, family: impl AsRef<str>) -> bool {
-        let key = script.into().as_bytes();
-        let names = parse_script_families(family.as_ref());
+        self.set_script_fallback_inner(script.into().as_bytes(), family.as_ref())
+    }
+
+    fn set_script_fallback_inner(&mut self, key: [u8; 4], family: &str) -> bool {
+        let names = parse_script_families(family);
         let changed = if names.is_empty() {
             self.script_fallbacks.remove(&key).is_some()
         } else if self.script_fallbacks.get(&key).is_some_and(|cur| *cur == names) {
@@ -250,7 +254,9 @@ impl TextSystem {
         if !changed {
             return false;
         }
-        measure::note_script_fallbacks(&self.script_fallbacks);
+        if !self.isolated {
+            measure::note_script_fallbacks(&self.script_fallbacks);
+        }
         self.drop_shaped();
         true
     }
@@ -258,9 +264,13 @@ impl TextSystem {
     /// Appends `family` (or comma-separated CSS family list, deduplicated) to the fallback list
     /// for ISO 15924 `script` on this text system without removing earlier fallbacks for that
     /// script. Returns `true` if any new family was added.
+    #[inline]
     pub fn add_script_fallback(&mut self, script: impl Into<ScriptTag>, family: impl AsRef<str>) -> bool {
-        let key = script.into().as_bytes();
-        let names = parse_script_families(family.as_ref());
+        self.add_script_fallback_inner(script.into().as_bytes(), family.as_ref())
+    }
+
+    fn add_script_fallback_inner(&mut self, key: [u8; 4], family: &str) -> bool {
+        let names = parse_script_families(family);
         if names.is_empty() {
             return false;
         }
@@ -274,19 +284,27 @@ impl TextSystem {
         if slot.len() == before {
             return false;
         }
-        measure::note_script_fallbacks(&self.script_fallbacks);
+        if !self.isolated {
+            measure::note_script_fallbacks(&self.script_fallbacks);
+        }
         self.drop_shaped();
         true
     }
 
     /// Removes any registered fallback families for `script` on this text system. Returns
     /// `true` if an entry was removed.
+    #[inline]
     pub fn clear_script_fallback(&mut self, script: impl Into<ScriptTag>) -> bool {
-        let key = script.into().as_bytes();
+        self.clear_script_fallback_inner(script.into().as_bytes())
+    }
+
+    fn clear_script_fallback_inner(&mut self, key: [u8; 4]) -> bool {
         if self.script_fallbacks.remove(&key).is_none() {
             return false;
         }
-        measure::note_script_fallbacks(&self.script_fallbacks);
+        if !self.isolated {
+            measure::note_script_fallbacks(&self.script_fallbacks);
+        }
         self.drop_shaped();
         true
     }
@@ -303,7 +321,9 @@ impl TextSystem {
             return false;
         }
         self.script_fallbacks = next;
-        measure::note_script_fallbacks(&self.script_fallbacks);
+        if !self.isolated {
+            measure::note_script_fallbacks(&self.script_fallbacks);
+        }
         self.drop_shaped();
         true
     }
@@ -334,12 +354,15 @@ impl TextSystem {
     /// Whether the thread-local script fallback map ([`set_script_fonts`]) changed since this
     /// text system last followed it.
     pub(crate) fn script_fonts_behind(&self) -> bool {
-        chosen_epoch() != self.script_fonts_epoch
+        !self.isolated && chosen_epoch() != self.script_fonts_epoch
     }
 
     /// Follows any change made via [`set_script_fonts`] / [`choose_script_fallback`] since this
     /// text system last checked; returns `true` when its map changed.
     pub(crate) fn follow_script_fonts(&mut self) -> bool {
+        if self.isolated {
+            return false;
+        }
         let epoch = chosen_epoch();
         if epoch == self.script_fonts_epoch {
             return false;
@@ -367,7 +390,7 @@ pub(crate) fn char_script_tag(ch: char, registered: &ScriptFallbackMap) -> Optio
     if registered.is_empty() {
         return None;
     }
-    if registered.contains_key(b"Zmth") && fallback::is_math_alphanumeric(ch) {
+    if registered.contains_key(b"Zmth") && fallback::is_math_symbol(ch) {
         return Some(*b"Zmth");
     }
     let script = CodePointMapData::<UScript>::new().get(ch);
@@ -408,7 +431,7 @@ pub(crate) fn script_runs(text: &str, registered: &ScriptFallbackMap) -> Vec<(Ra
 
     for (i, ch) in text.char_indices() {
         let end = i + ch.len_utf8();
-        if has_math && fallback::is_math_alphanumeric(ch) {
+        if has_math && fallback::is_math_symbol(ch) {
             active = Some((UScript::Common, *b"Zmth"));
             push(i..end, *b"Zmth");
             continue;

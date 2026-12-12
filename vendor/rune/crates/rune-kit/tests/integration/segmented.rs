@@ -13,7 +13,12 @@ fn rect(rt: &Runtime<usize>, key: &str) -> [f32; 4] {
 }
 
 fn fitted(selected: &usize, _: &mut Cx<usize>) -> El {
-    rune::row().child(SegmentedControl::new(&["A", "Much longer label", "日本語"], Some(*selected)).fit().build(&Kit::neutral(true)).key("seg"))
+    rune::row().child(
+        SegmentedControl::new(&["A", "Much longer label", "日本語"], Some(*selected))
+            .fit()
+            .build(&Kit::neutral(true))
+            .key("seg"),
+    )
 }
 
 #[test]
@@ -22,13 +27,21 @@ fn fitted_segments_share_the_widest_labels_width_and_the_indicator_slides_betwee
     rt.frame(0.0);
     let widths: Vec<f32> = (0..3).map(|i| rect(&rt, &format!("segment{i}"))[2]).collect();
     assert!(widths.iter().all(|w| (w - widths[0]).abs() < 0.01), "equal segments: {widths:?}");
-    let label = rt.elements().into_iter().filter(|e| e.text.as_deref() == Some("Much longer label")).map(|e| e.rect[2]).next().unwrap();
+    let label = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.text.as_deref() == Some("Much longer label"))
+        .map(|e| e.rect[2])
+        .next()
+        .unwrap();
     assert!(widths[1] >= label + 24.0 - 0.01, "the widest label fits with its padding: {widths:?} vs {label}");
     assert!((rect(&rt, "seg")[2] - widths.iter().sum::<f32>()).abs() < 0.01);
     assert_eq!(rect(&rt, "indicator")[0], rect(&rt, "segment0")[0]);
     rt.state = 2;
     rt.invalidate();
-    for _ in 0..120 { rt.frame(1.0 / 60.0); }
+    for _ in 0..120 {
+        rt.frame(1.0 / 60.0);
+    }
     let (indicator, target) = (rect(&rt, "indicator"), rect(&rt, "segment2"));
     assert!((indicator[0] - target[0]).abs() < 0.01 && (indicator[2] - target[2]).abs() < 0.01);
 }
@@ -50,7 +63,9 @@ fn a_long_label_takes_the_room_short_ones_leave_and_the_indicator_follows() {
     assert!(SegmentedControl::new(&labels, None).width(Some(392.0)).labels_fit(&k));
     assert!(!SegmentedControl::new(&labels, None).width(Some(240.0)).labels_fit(&k), "too narrow for all three");
     let mut rt = Runtime::new(1usize, translated, (600.0, 100.0), Env::new(true, 1.0));
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     let els = rt.elements();
     for l in labels {
         let label = els.iter().find(|e| e.text.as_deref() == Some(l)).unwrap();
@@ -60,13 +75,21 @@ fn a_long_label_takes_the_room_short_ones_leave_and_the_indicator_follows() {
     assert!(widths[1] > widths[0] && widths[1] > widths[2], "the long label's segment is the widest: {widths:?}");
     assert!((widths.iter().sum::<f32>() - 392.0).abs() < 0.05, "they fill the width: {widths:?}");
     let (indicator, target) = (rect(&rt, "indicator"), rect(&rt, "segment1"));
-    assert!((indicator[0] - target[0]).abs() < 0.05 && (indicator[2] - target[2]).abs() < 0.05, "{indicator:?} vs {target:?}");
+    assert!(
+        (indicator[0] - target[0]).abs() < 0.05 && (indicator[2] - target[2]).abs() < 0.05,
+        "{indicator:?} vs {target:?}"
+    );
 }
 
 #[test]
 fn labels_that_fit_equal_shares_keep_equal_segments() {
     fn view(_: &usize, _: &mut Cx<usize>) -> El {
-        rune::row().child(SegmentedControl::new(&["A", "Longer", "C"], Some(0)).width(Some(300.0)).build(&Kit::neutral(true)).key("seg"))
+        rune::row().child(
+            SegmentedControl::new(&["A", "Longer", "C"], Some(0))
+                .width(Some(300.0))
+                .build(&Kit::neutral(true))
+                .key("seg"),
+        )
     }
     let mut rt = Runtime::new(0usize, view, (600.0, 100.0), Env::new(true, 1.0));
     rt.frame(0.0);
@@ -107,7 +130,14 @@ fn an_unselected_segment_hovers_on_the_first_frame_and_fades_as_the_pointer_leav
 }
 
 fn field(_: &usize, _: &mut Cx<usize>) -> El {
-    rune::row().child(Select::new::<&str>("model", &[]).appearance(SelectAppearance::Field).width(200.0).current(Some("Parakeet")).open(true).trigger(&Kit::neutral(true)))
+    rune::row().child(
+        Select::new::<&str>("model", &[])
+            .appearance(SelectAppearance::Field)
+            .width(200.0)
+            .current(Some("Parakeet"))
+            .open(true)
+            .trigger(&Kit::neutral(true)),
+    )
 }
 
 #[test]
@@ -143,11 +173,7 @@ fn segments_render_icons_trailing_elements_and_tooltips_with_shortcuts() {
                     .build(&k)
                     .key("rich"),
             )
-            .child(
-                SegmentedControl::new(&["Plain", "Default"], Some(0))
-                    .build(&k)
-                    .key("plain"),
-            )
+            .child(SegmentedControl::new(&["Plain", "Default"], Some(0)).build(&k).key("plain"))
     }
 
     let mut rt = Runtime::new(0usize, view, (640.0, 160.0), Env::new(true, 1.0));
@@ -196,16 +222,14 @@ fn fitted_segments_size_to_widest_icon_label_and_trailing_and_follow_rtl() {
 
     fn view(rtl: &bool, _: &mut Cx<bool>) -> El {
         let k = Kit::neutral(true);
-        rune::row()
-            .dir(if *rtl { Direction::Rtl } else { Direction::Ltr })
-            .child(
-                SegmentedControl::new(&["A", "Comments", ""], Some(0))
-                    .icons(&[None, Some(&glyphs::CHECK), Some(&glyphs::STAR)])
-                    .trailing(1, el().key("badge").size(22.0, 16.0).fill(k.c.layer_02))
-                    .fit()
-                    .build(&k)
-                    .key("seg"),
-            )
+        rune::row().dir(if *rtl { Direction::Rtl } else { Direction::Ltr }).child(
+            SegmentedControl::new(&["A", "Comments", ""], Some(0))
+                .icons(&[None, Some(&glyphs::CHECK), Some(&glyphs::STAR)])
+                .trailing(1, el().key("badge").size(22.0, 16.0).fill(k.c.layer_02))
+                .fit()
+                .build(&k)
+                .key("seg"),
+        )
     }
 
     let mut rt = Runtime::new(false, view, (640.0, 100.0), Env::new(true, 1.0));
@@ -218,13 +242,17 @@ fn fitted_segments_size_to_widest_icon_label_and_trailing_and_follow_rtl() {
     let label1 = find("seg/segment1/label").rect;
     let badge1 = find("seg/segment1/badge").rect;
     let needed = 24.0 + icon1[2] + 6.0 + label1[2] + 6.0 + badge1[2];
-    assert!(widths[1] >= needed - 0.5, "widest segment fits icon + label + trailing + gaps + padding: {widths:?} vs {needed}");
+    assert!(
+        widths[1] >= needed - 0.5,
+        "widest segment fits icon + label + trailing + gaps + padding: {widths:?} vs {needed}"
+    );
 
     // RTL flips inline order: trailing on the left, label in the middle, icon on the right.
     let mut rtl_rt = Runtime::new(true, view, (640.0, 100.0), Env::new(true, 1.0));
     rtl_rt.frame(0.0);
     let rtl_els = rtl_rt.elements();
-    let rtl_find = |suffix: &str| rtl_els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
+    let rtl_find =
+        |suffix: &str| rtl_els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
     let r_icon = rtl_find("seg/segment1/icon").rect;
     let r_label = rtl_find("seg/segment1/label").rect;
     let r_badge = rtl_find("seg/segment1/badge").rect;
@@ -307,11 +335,15 @@ fn segmented_control_handles_empty_out_of_bounds_disabled_and_huge_labels() {
 
 fn grooved(selected: &usize, _: &mut Cx<usize>) -> El {
     let mut k = Kit::neutral(true);
-    k.metrics.segmented = Some(rune_kit::SegmentedMetrics { height: 24.0, inset: 2.0, gap: 2.0, ..rune_kit::SegmentedMetrics::kit(&k) });
+    k.metrics.segmented =
+        Some(rune_kit::SegmentedMetrics { height: 24.0, inset: 2.0, gap: 2.0, ..rune_kit::SegmentedMetrics::kit(&k) });
     let labels = ["Edit", "Color", "Export"];
     rune::col()
         .child(rune::row().child(SegmentedControl::new(&labels, Some(*selected)).fit().build(&k).key("fit")))
-        .child(rune::row().child(SegmentedControl::new(&labels, Some(*selected)).width(Some(300.0)).build(&k).key("points")))
+        .child(
+            rune::row()
+                .child(SegmentedControl::new(&labels, Some(*selected)).width(Some(300.0)).build(&k).key("points")),
+        )
 }
 
 #[test]
@@ -324,7 +356,9 @@ fn an_inset_leaves_a_groove_around_the_pill_and_a_gap_between_segments() {
     for sel in [0usize, 2] {
         rt.state = sel;
         rt.invalidate();
-        for _ in 0..120 { rt.frame(1.0 / 60.0); }
+        for _ in 0..120 {
+            rt.frame(1.0 / 60.0);
+        }
         for ctl in ["fit", "points"] {
             let (root, _) = by_path(&rt, &format!("/{ctl}"));
             let (pill, pill_r) = by_path(&rt, &format!("/{ctl}/indicator"));
@@ -338,7 +372,10 @@ fn an_inset_leaves_a_groove_around_the_pill_and_a_gap_between_segments() {
             assert!((s0[0] - root[0] - 2.0).abs() < 0.01, "{ctl}: 2pt groove before the first segment");
             assert!((root[0] + root[2] - s2[0] - s2[2] - 2.0).abs() < 0.01, "{ctl}: 2pt groove after the last");
             assert!((s1[0] - s0[0] - s0[2] - 2.0).abs() < 0.01, "{ctl}: 2pt gap between segments");
-            assert!((0..4).all(|i| (pill[i] - target[i]).abs() < 0.01), "{ctl}: pill {pill:?} sits on segment {target:?}");
+            assert!(
+                (0..4).all(|i| (pill[i] - target[i]).abs() < 0.01),
+                "{ctl}: pill {pill:?} sits on segment {target:?}"
+            );
         }
     }
 }
@@ -375,7 +412,9 @@ fn by_default_segments_stay_equal_and_a_long_label_is_cut() {
     let labels = ["Без потерь", "Сбалансированное", "Максимум"];
     assert!(!SegmentedControl::new(&labels, None).width(Some(392.0)).labels_fit(&Kit::neutral(true)));
     let mut rt = Runtime::new(1usize, translated_default, (600.0, 100.0), Env::new(true, 1.0));
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     let widths: Vec<f32> = (0..3).map(|i| rect(&rt, &format!("segment{i}"))[2]).collect();
     assert!(widths.iter().all(|w| (w - widths[0]).abs() < 0.01), "equal segments: {widths:?}");
 }
@@ -439,25 +478,27 @@ fn icons_only_supports_explicit_segment_size_and_compact_defaults() {
             )
             .child(
                 rune::row().dir(Direction::Rtl).child(
-                    SegmentedControl::icons_only(&[("Preview", &glyphs::EYE), ("Code", &glyphs::STAR)], Some(*selected))
-                        .segment_size(27.0, 28.0)
-                        .build(&k)
-                        .key("rtl"),
+                    SegmentedControl::icons_only(
+                        &[("Preview", &glyphs::EYE), ("Code", &glyphs::STAR)],
+                        Some(*selected),
+                    )
+                    .segment_size(27.0, 28.0)
+                    .build(&k)
+                    .key("rtl"),
                 ),
             )
             .child(
                 rune::row().dir(Direction::Rtl).child(
-                    SegmentedControl::icons_only(&[("Preview", &glyphs::EYE), ("Code", &glyphs::STAR)], Some(*selected))
-                        .width(Some(54.0))
-                        .build(&k)
-                        .key("rtl-width"),
+                    SegmentedControl::icons_only(
+                        &[("Preview", &glyphs::EYE), ("Code", &glyphs::STAR)],
+                        Some(*selected),
+                    )
+                    .width(Some(54.0))
+                    .build(&k)
+                    .key("rtl-width"),
                 ),
             )
-            .child(
-                SegmentedControl::new(&["Text", "Default"], Some(0))
-                    .build(&k)
-                    .key("text-default"),
-            )
+            .child(SegmentedControl::new(&["Text", "Default"], Some(0)).build(&k).key("text-default"))
     }
 
     let mut rt = Runtime::new(0usize, view, (640.0, 320.0), Env::new(true, 1.0));
@@ -476,8 +517,14 @@ fn icons_only_supports_explicit_segment_size_and_compact_defaults() {
     assert!(!has("/exact/segment0/label") && !has("/exact/segment1/label"), "no text label rendered");
     let ic0 = find("/exact/segment0/icon").rect;
     assert_eq!((ic0[2], ic0[3]), (14.0, 14.0));
-    assert!(((ic0[0] + ic0[2] * 0.5) - (s0[0] + s0[2] * 0.5)).abs() < 0.05, "icon0 centred horizontally: {ic0:?} in {s0:?}");
-    assert!(((ic0[1] + ic0[3] * 0.5) - (s0[1] + s0[3] * 0.5)).abs() < 0.05, "icon0 centred vertically: {ic0:?} in {s0:?}");
+    assert!(
+        ((ic0[0] + ic0[2] * 0.5) - (s0[0] + s0[2] * 0.5)).abs() < 0.05,
+        "icon0 centred horizontally: {ic0:?} in {s0:?}"
+    );
+    assert!(
+        ((ic0[1] + ic0[3] * 0.5) - (s0[1] + s0[3] * 0.5)).abs() < 0.05,
+        "icon0 centred vertically: {ic0:?} in {s0:?}"
+    );
 
     // Default tooltips come from labels (with optional shortcut); explicit help overrides or suppresses.
     let cmd1 = if cfg!(target_os = "macos") { "⌘1" } else { "Super+1" };
@@ -497,10 +544,16 @@ fn icons_only_supports_explicit_segment_size_and_compact_defaults() {
     assert_eq!((fw[2], fw[3]), (54.0, 28.0));
     let fw0 = find("/fixed-width/segment0").rect;
     let fw1 = find("/fixed-width/segment1").rect;
-    assert!((fw0[2] - 27.0).abs() < 0.01 && (fw1[2] - 27.0).abs() < 0.01, "hidden labels do not skew icon widths: {fw0:?} {fw1:?}");
+    assert!(
+        (fw0[2] - 27.0).abs() < 0.01 && (fw1[2] - 27.0).abs() < 0.01,
+        "hidden labels do not skew icon widths: {fw0:?} {fw1:?}"
+    );
     let fw_ic = find("/fixed-width/segment0/icon").rect;
     assert_eq!((fw_ic[2], fw_ic[3]), (16.0, 16.0));
-    assert!(((fw_ic[0] + fw_ic[2] * 0.5) - (fw0[0] + fw0[2] * 0.5)).abs() < 0.05, "16pt icon centred in 27pt segment: {fw_ic:?} in {fw0:?}");
+    assert!(
+        ((fw_ic[0] + fw_ic[2] * 0.5) - (fw0[0] + fw0[2] * 0.5)).abs() < 0.05,
+        "16pt icon centred in 27pt segment: {fw_ic:?} in {fw0:?}"
+    );
     assert!(
         SegmentedControl::new(&["A", "Very long hidden label"], Some(0))
             .icons(&[Some(&glyphs::EYE), Some(&glyphs::STAR)])
@@ -535,7 +588,9 @@ fn icons_only_supports_explicit_segment_size_and_compact_defaults() {
     rt.pointer_up(x, y);
     rt.frame(0.0);
     rt.key(KeyEvent::from(Key::Right));
-    for _ in 0..120 { rt.frame(1.0 / 60.0); }
+    for _ in 0..120 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(rt.state, 1, "Right arrow selects segment1");
     let els = rt.elements();
     let find = |suffix: &str| els.iter().find(|e| e.path.ends_with(suffix)).unwrap_or_else(|| panic!("no {suffix}"));
@@ -544,10 +599,16 @@ fn icons_only_supports_explicit_segment_size_and_compact_defaults() {
     assert!((0..4).all(|i| (pill[i] - target[i]).abs() < 0.05), "LTR indicator {pill:?} vs segment1 {target:?}");
     let rtl_pill = find("/rtl/indicator").rect;
     let rtl_target = find("/rtl/segment1").rect;
-    assert!((0..4).all(|i| (rtl_pill[i] - rtl_target[i]).abs() < 0.05), "RTL indicator {rtl_pill:?} vs segment1 {rtl_target:?}");
+    assert!(
+        (0..4).all(|i| (rtl_pill[i] - rtl_target[i]).abs() < 0.05),
+        "RTL indicator {rtl_pill:?} vs segment1 {rtl_target:?}"
+    );
     let rtl_w_pill = find("/rtl-width/indicator").rect;
     let rtl_w_target = find("/rtl-width/segment1").rect;
-    assert!((0..4).all(|i| (rtl_w_pill[i] - rtl_w_target[i]).abs() < 0.05), "RTL fixed-width indicator {rtl_w_pill:?} vs segment1 {rtl_w_target:?}");
+    assert!(
+        (0..4).all(|i| (rtl_w_pill[i] - rtl_w_target[i]).abs() < 0.05),
+        "RTL fixed-width indicator {rtl_w_pill:?} vs segment1 {rtl_w_target:?}"
+    );
 }
 
 #[test]
@@ -557,7 +618,8 @@ fn segment_size_metrics_grooves_fallback_and_edge_cases_work_cleanly() {
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let base = Kit::neutral(true);
         let mut compact = base.clone();
-        compact.metrics.segmented = Some(SegmentedMetrics { height: 24.0, radius: 5.0, ..SegmentedMetrics::kit(&base) });
+        compact.metrics.segmented =
+            Some(SegmentedMetrics { height: 24.0, radius: 5.0, ..SegmentedMetrics::kit(&base) });
         let mut grooved = base.clone();
         grooved.metrics.segmented = Some(SegmentedMetrics { inset: 2.0, gap: 2.0, ..SegmentedMetrics::kit(&base) });
 
@@ -642,4 +704,80 @@ fn segment_size_metrics_grooves_fallback_and_edge_cases_work_cleanly() {
     let san = find("/sanitized").rect;
     assert!(san.iter().all(|v| v.is_finite()) && san[2] >= 1.0 && san[3] >= 1.0, "sanitized: {san:?}");
     assert!(!has("/sanitized/indicator"), "out-of-range selection omits grid indicator");
+}
+
+const SECTIONS: [&str; 6] = ["General", "Appearance", "Notifications", "Privacy", "Accounts", "Advanced"];
+
+#[derive(Clone, Copy)]
+struct ScrollCfg {
+    tabs: bool,
+    scrolls: Option<bool>,
+}
+
+fn sections(cfg: &ScrollCfg, _: &mut Cx<ScrollCfg>) -> El {
+    let k = Kit::neutral(true).with_text_scale(2.5);
+    let mut control = SegmentedControl::new(&SECTIONS, Some(0)).fit();
+    if cfg.tabs {
+        control = control.as_tabs();
+    }
+    if let Some(on) = cfg.scrolls {
+        control = control.scrolls(on);
+    }
+    rune::col().size(600.0, 200.0).child(rune::col().w(400.0).child(control.build(&k)))
+}
+
+fn at(rt: &Runtime<ScrollCfg>, key: &str) -> [f32; 4] {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect
+}
+
+#[test]
+fn tabs_that_overflow_at_large_text_scroll_with_their_titles_whole() {
+    let mut rt = Runtime::new(ScrollCfg { tabs: true, scrolls: None }, sections, (600.0, 200.0), Env::new(true, 1.0));
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    let viewport = at(&rt, "segments");
+    assert!(viewport[2] <= 400.5, "tab row stays inside 400 pt pane: {viewport:?}");
+    let label = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.text.as_deref() == Some("Notifications"))
+        .map(|e| e.rect[2])
+        .next()
+        .unwrap();
+    assert!(at(&rt, "segment2")[2] >= label, "segment title shows whole");
+    assert_eq!(rt.presented("overflow-start").unwrap().1, 0.0);
+    assert!(rt.presented("overflow-end").unwrap().1 > 0.99, "trailing chevron visible");
+    let before = at(&rt, "segment5")[0];
+    let (x, y) = rt.find("overflow-end").unwrap();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(at(&rt, "segment5")[0] < before - 100.0, "pressing chevron pages the row");
+}
+
+#[test]
+fn segmented_scrolls_defaults_and_overrides() {
+    // Radio groups stay unscrolled unless explicitly opted in.
+    let mut radio =
+        Runtime::new(ScrollCfg { tabs: false, scrolls: None }, sections, (600.0, 200.0), Env::new(true, 1.0));
+    radio.frame(0.0);
+    assert!(radio.elements().into_iter().all(|e| e.key.as_deref() != Some("segments")));
+
+    let mut radio_on =
+        Runtime::new(ScrollCfg { tabs: false, scrolls: Some(true) }, sections, (600.0, 200.0), Env::new(true, 1.0));
+    for _ in 0..90 {
+        radio_on.frame(1.0 / 60.0);
+    }
+    assert!(at(&radio_on, "segments")[2] <= 400.5);
+    assert!(radio_on.presented("overflow-end").unwrap().1 > 0.99);
+
+    // Tab rows can opt out via scrolls(false).
+    let mut tabs_off =
+        Runtime::new(ScrollCfg { tabs: true, scrolls: Some(false) }, sections, (600.0, 200.0), Env::new(true, 1.0));
+    tabs_off.frame(0.0);
+    assert!(tabs_off.elements().into_iter().all(|e| e.key.as_deref() != Some("segments")));
 }

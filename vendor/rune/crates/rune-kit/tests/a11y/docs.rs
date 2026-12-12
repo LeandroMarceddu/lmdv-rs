@@ -45,7 +45,12 @@ fn markdown(_: &App, _: &mut Cx<App>) -> El {
 }
 
 fn in_progress(_: &App, _: &mut Cx<App>) -> El {
-    col().w(600.0).child(Markdown::new("- [~] building\n- [x] tests pass").on_task(|s: &mut App, _, _, checked| s.on = checked).build(&kit()).key("doc"))
+    col().w(600.0).child(
+        Markdown::new("- [~] building\n- [x] tests pass")
+            .on_task(|s: &mut App, _, _, checked| s.on = checked)
+            .build(&kit())
+            .key("doc"),
+    )
 }
 
 #[test]
@@ -53,7 +58,10 @@ fn an_in_progress_task_reads_as_a_mixed_checkbox() {
     let rt = mount(App::default(), in_progress);
     let tree = rt.accessibility_json();
     let tasks = with_role(&tree, "check-box");
-    assert_eq!(tasks.iter().map(|t| (said(t).1, has(t, "mixed"), has(t, "checked"))).collect::<Vec<_>>(), [("building", true, false), ("tests pass", false, true)]);
+    assert_eq!(
+        tasks.iter().map(|t| (said(t).1, has(t, "mixed"), has(t, "checked"))).collect::<Vec<_>>(),
+        [("building", true, false), ("tests pass", false, true)]
+    );
     assert_eq!(tasks[0]["description"].as_str(), Some("In progress"));
     assert!(can(tasks[0], "click"));
 }
@@ -63,8 +71,10 @@ fn markdown_reads_as_a_document() {
     let mut rt = mount(App::default(), markdown);
     let tree = rt.accessibility_json();
     let headings = with_role(&tree, "heading");
-    assert_eq!(headings.iter().map(|h| (h["name"].as_str().unwrap(), h["level"].as_u64().unwrap())).collect::<Vec<_>>(),
-        [("Release notes", 1), ("Changes", 2)]);
+    assert_eq!(
+        headings.iter().map(|h| (h["name"].as_str().unwrap(), h["level"].as_u64().unwrap())).collect::<Vec<_>>(),
+        [("Release notes", 1), ("Changes", 2)]
+    );
     let link = node(&tree, "https://example.com/guide");
     assert_eq!((said(link), link["url"].as_str()), (("link", "the guide"), Some("https://example.com/guide")));
     assert!(can(link, "click"));
@@ -81,10 +91,19 @@ fn markdown_reads_as_a_document() {
     assert_eq!(ordered.len(), 2);
     assert_eq!(ordered[0]["listStyle"], "numeric");
     assert_eq!(ordered[1]["listStyle"], "numeric");
-    assert_eq!(with_role(ordered[0], "list-marker").iter().map(|m| m["name"].as_str()).collect::<Vec<_>>(), [Some("1.")]);
-    assert_eq!(with_role(ordered[1], "list-marker").iter().map(|m| m["name"].as_str()).collect::<Vec<_>>(), [Some("2.")]);
+    assert_eq!(
+        with_role(ordered[0], "list-marker").iter().map(|m| m["name"].as_str()).collect::<Vec<_>>(),
+        [Some("1.")]
+    );
+    assert_eq!(
+        with_role(ordered[1], "list-marker").iter().map(|m| m["name"].as_str()).collect::<Vec<_>>(),
+        [Some("2.")]
+    );
     let tasks = with_role(&tree, "check-box");
-    assert_eq!(tasks.iter().map(|t| (said(t).1, has(t, "checked"))).collect::<Vec<_>>(), [("tests pass", true), ("docs", false)]);
+    assert_eq!(
+        tasks.iter().map(|t| (said(t).1, has(t, "checked"))).collect::<Vec<_>>(),
+        [("tests pass", true), ("docs", false)]
+    );
     assert!(can(tasks[1], "click") && can(tasks[1], "focus"));
     assert_eq!(with_role(&tree, "code").len(), 1);
     assert_eq!(with_role(&tree, "blockquote").len(), 1);
@@ -133,10 +152,7 @@ fn markdown_headings_expose_all_six_a11y_levels() {
         .filter(|v| v["k"] == "heading")
         .map(|v| (v["t"].as_str().unwrap(), v["l"].as_u64().unwrap()))
         .collect();
-    assert_eq!(
-        mirror_headings,
-        [("One", 1), ("Two", 2), ("Three", 3), ("Four", 4), ("Five", 5), ("Six", 6)],
-    );
+    assert_eq!(mirror_headings, [("One", 1), ("Two", 2), ("Three", 3), ("Four", 4), ("Five", 5), ("Six", 6)],);
 
     let k = kit();
     let elems = rt.elements();
@@ -237,42 +253,41 @@ Between
     // 6. Web accessibility mirror JSON: ordered lists use g="ol" (with st when start != 1),
     //    unordered & task lists use g="ul", list items use g="li", and no stray marker text appears.
     let mirror: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).expect("valid a11y_json");
-    let list_groups: Vec<_> = mirror
-        .iter()
-        .filter(|v| v["k"] == "group" && matches!(v["g"].as_str(), Some("ol" | "ul")))
-        .collect();
+    let list_groups: Vec<_> =
+        mirror.iter().filter(|v| v["k"] == "group" && matches!(v["g"].as_str(), Some("ol" | "ul"))).collect();
     let tags_and_starts: Vec<_> = list_groups
         .iter()
         .map(|v| (v["g"].as_str().unwrap(), v.get("st").and_then(serde_json::Value::as_u64)))
         .collect();
     assert_eq!(
         tags_and_starts,
-        vec![
-            ("ol", None),
-            ("ol", Some(3)),
-            ("ul", None),
-            ("ol", Some(5)),
-            ("ol", None),
-            ("ul", None),
-            ("ul", None),
-        ],
+        vec![("ol", None), ("ol", Some(3)), ("ul", None), ("ol", Some(5)), ("ol", None), ("ul", None), ("ul", None),],
         "web mirror list tags and starts must match Markdown list semantics: {mirror:?}"
     );
     assert!(
-        mirror.iter().all(|v| !matches!(v.get("t").and_then(serde_json::Value::as_str), Some("1." | "2." | "3." | "4." | "5."))),
+        mirror
+            .iter()
+            .all(|v| !matches!(v.get("t").and_then(serde_json::Value::as_str), Some("1." | "2." | "3." | "4." | "5."))),
         "web mirror must not duplicate list-marker strings beside native <ol>"
     );
 
     // 7. Ordered task list uses <ol> with checkbox children.
     fn ordered_task_view(_: &App, _: &mut Cx<App>) -> El {
         let k = kit();
-        col().w(600.0).child(Markdown::new("1. [x] First step
+        col().w(600.0).child(
+            Markdown::new(
+                "1. [x] First step
 2. [ ] Second step
-").build(&k).key("md"))
+",
+            )
+            .build(&k)
+            .key("md"),
+        )
     }
     let rt_ot = mount(App::default(), ordered_task_view);
     let ot_mirror: Vec<serde_json::Value> = serde_json::from_str(&rt_ot.a11y_json()).expect("valid a11y_json");
-    let ot_list = ot_mirror.iter().find(|v| v["k"] == "group" && v["g"] == "ol").expect("ordered task list mirrors as <ol>");
+    let ot_list =
+        ot_mirror.iter().find(|v| v["k"] == "group" && v["g"] == "ol").expect("ordered task list mirrors as <ol>");
     assert_eq!(ot_list.get("st"), None);
     assert_eq!(with_role(&rt_ot.accessibility_json(), "check-box").len(), 2);
 }

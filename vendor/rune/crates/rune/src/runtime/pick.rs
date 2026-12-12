@@ -253,7 +253,7 @@ impl RuntimeCore {
         } else {
             let n = self.tree.nodes.len();
             let order = self.paint.layer_paint_order();
-            let at = |k: usize| if order.is_empty() { k } else { order[k] };
+            let at = |k: usize| if order.is_empty() { k } else { order[k] as usize };
             let count = if order.is_empty() { n } else { order.len() };
             (0..count).rev().map(at).find(|&i| {
                 scope.is_none_or(|scope| self.tree.is_descendant(i, scope))
@@ -316,7 +316,7 @@ impl RuntimeCore {
         } else {
             let n = self.tree.nodes.len();
             let order = self.paint.layer_paint_order();
-            let at = |k: usize| if order.is_empty() { k } else { order[k] };
+            let at = |k: usize| if order.is_empty() { k } else { order[k] as usize };
             let count = if order.is_empty() { n } else { order.len() };
             for i in (0..count).rev().map(at) {
                 if scope.is_none_or(|scope| self.tree.is_descendant(i, scope))
@@ -359,10 +359,10 @@ impl RuntimeCore {
     }
 
     fn picked(&self, i: usize, x: f32, y: f32) -> Picked {
-        let rect = self.paint.drawn.get(i).copied().unwrap_or_else(|| self.target_rect_in_window(i));
+        let rect = self.offset_xywh_for_presented(i, self.paint.drawn.get(i).copied().unwrap_or_else(|| self.target_rect_in_window(i)));
         Picked {
-            path: self.tree.nodes[i].path.clone(),
-            key: self.tree.nodes[i].key.clone(),
+            path: self.tree.nodes[i].path.to_string(),
+            key: self.tree.nodes[i].key.as_deref().map(str::to_owned),
             rect,
             local: self.to_local(i, x, y),
             data: self.data_path(i),
@@ -375,8 +375,8 @@ impl RuntimeCore {
         let mut at = Some(i);
         while let Some(j) = at {
             let n = &self.tree.nodes[j];
-            if let Some(c) = n.cold.get() { data.extend(c.data.iter().cloned()); }
-            at = n.parent;
+            if let Some(c) = n.cold.get() { data.extend_from_slice(&c.data); }
+            at = n.parent();
         }
         data
     }
@@ -452,8 +452,8 @@ impl RuntimeCore {
     fn hovered_link_at(&self, i: usize, x: f32, y: f32) -> Option<(String, String)> {
         if self.node_disabled(i) { return None; }
         let k = self.link_at(i, x, y)?;
-        let id = self.tree.nodes[i].text.as_deref()?.cold.links.get(k)?.id.clone();
-        Some((self.tree.nodes[i].path.clone(), id))
+        let id = self.tree.nodes[i].text_spec()?.cold.links.get(k)?.id.clone();
+        Some((self.tree.nodes[i].path.to_string(), id))
     }
 
     fn push_hover_leaf(paths: &mut Vec<String>, path: &str) {
@@ -469,24 +469,32 @@ impl RuntimeCore {
         leaves.push(j);
     }
 
-    fn collect_keyed_descendants(&self, root: usize, x: f32, y: f32, paths: &mut Vec<String>) {
-        let end = (root + 1..self.tree.nodes.len())
-            .take_while(|&j| self.tree.is_descendant(j, root))
-            .last();
-        let Some(end) = end else { return };
-        let mut found: Vec<usize> = (root + 1..=end)
+    pub(in crate::runtime) fn collect_keyed_descendants(&self, root: usize, x: f32, y: f32, paths: &mut Vec<String>) {
+        let nodes = &self.tree.nodes;
+        if root >= nodes.len() { return; }
+        let mut found: Vec<usize> = (0..nodes.len())
             .rev()
-            .filter(|&j| self.tree.nodes[j].key.is_some() && self.node_visually_contains(j, x, y))
+            .filter(|&j| {
+                j != root
+                    && nodes[j].key.is_some()
+                    && self.node_holds(root, j)
+                    && self.node_visually_contains(j, x, y)
+            })
             .collect();
+        if found.is_empty() { return; }
+        if found.len() == 1 {
+            paths.push(nodes[found[0]].path.to_string());
+            return;
+        }
         let order = self.paint.layer_paint_order();
-        if found.len() > 1 && !order.is_empty() {
+        if !order.is_empty() {
             let n_nodes = self.tree.nodes.len();
             let mut cache = self.pointer.hover_cache.borrow_mut();
             let rank = &mut cache.rank_scratch;
             rank.clear();
             rank.resize(n_nodes, 0);
             for (pos, &node_i) in order.iter().enumerate() {
-                if let Some(slot) = rank.get_mut(node_i) {
+                if let Some(slot) = rank.get_mut(node_i as usize) {
                     *slot = pos as u32;
                 }
             }
@@ -500,7 +508,7 @@ impl RuntimeCore {
         for j in found {
             self.push_hover_leaf_index(&mut leaves, j);
         }
-        paths.extend(leaves.into_iter().map(|j| self.tree.nodes[j].path.clone()));
+        paths.extend(leaves.into_iter().map(|j| self.tree.nodes[j].path.to_string()));
     }
 
     fn compute_hover_snapshot(&self, x: f32, y: f32) -> Option<crate::el::HoverSnapshot> {
@@ -519,32 +527,32 @@ impl RuntimeCore {
                 link = self.hovered_link_at(cap_i, x, y);
                 self.collect_keyed_descendants(cap_i, x, y, &mut paths);
                 if paths.is_empty() {
-                    paths.push(self.tree.nodes[cap_i].path.clone());
+                    paths.push(self.tree.nodes[cap_i].path.to_string());
                 }
-            } else if let Some(a) = std::iter::successors(self.tree.nodes[cap_i].parent, |&p| self.tree.nodes[p].parent)
+            } else if let Some(a) = std::iter::successors(self.tree.nodes[cap_i].parent(), |&p| self.tree.nodes[p].parent())
                 .find(|&a| self.node_visually_contains(a, x, y))
                 && crate::el::innermost_hover_key(&self.tree.nodes[a].path).is_some()
             {
-                paths.push(self.tree.nodes[a].path.clone());
+                paths.push(self.tree.nodes[a].path.to_string());
             }
         } else if let Some(t) = self.top_hover_hit(x, y) {
             hit = true;
             link = self.hovered_link_at(t, x, y);
             self.collect_keyed_descendants(t, x, y, &mut paths);
             if paths.is_empty() {
-                paths.push(self.tree.nodes[t].path.clone());
+                paths.push(self.tree.nodes[t].path.to_string());
             }
         } else {
             let order = self.paint.layer_paint_order();
             let count = if order.is_empty() { self.tree.nodes.len() } else { order.len() };
             let mut leaves = Vec::new();
             for rev in (0..count).rev() {
-                let i = if order.is_empty() { rev } else { order[rev] };
+                let i = if order.is_empty() { rev } else { order[rev] as usize };
                 if self.tree.nodes[i].key.is_some() && self.node_visually_contains(i, x, y) {
                     self.push_hover_leaf_index(&mut leaves, i);
                 }
             }
-            paths.extend(leaves.into_iter().map(|j| self.tree.nodes[j].path.clone()));
+            paths.extend(leaves.into_iter().map(|j| self.tree.nodes[j].path.to_string()));
         }
         if paths.is_empty() && link.is_none() { return None; }
         let key = link.as_ref().map(|(_, id)| id.clone())

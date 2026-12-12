@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// xdg-foreign handle, else none.
 pub(super) fn parent_window(xid: u32, wayland: Option<&str>) -> String {
     match (xid, wayland) {
-        (0, Some(handle)) if !handle.is_empty() => format!("wayland:{handle}"),
+        (0, Some(handle)) if !handle.is_empty() => ["wayland:", handle].concat(),
         (0, _) => String::new(),
         (xid, _) => format!("x11:{xid:x}"),
     }
@@ -72,33 +72,49 @@ pub(super) type Filter = (String, Vec<(u32, String)>);
 /// The portal rejects filters with an empty name or an empty pattern list.
 pub(super) fn filters_indexed(options: &FileDialogOptions) -> Vec<(usize, Filter)> {
     options.filters.iter().enumerate().filter_map(|(original_index, (name, extensions))| {
-        let mut patterns = Vec::new();
-        let mut labels = Vec::new();
+        let mut patterns = Vec::with_capacity(extensions.len());
+        let mut auto_label = String::new();
+        let push_label = |out: &mut String, prefix: &str, part: &str| {
+            if !out.is_empty() {
+                out.push_str(", ");
+            }
+            out.push_str(prefix);
+            out.push_str(part);
+        };
         for ext in extensions {
             let Some(parsed) = parse_filter_pattern(ext) else { continue };
             match parsed {
                 FilterPattern::Wildcard => {
                     patterns.push((0, "*".into()));
-                    if name.is_empty() { labels.push("*".into()); }
+                    if name.is_empty() { push_label(&mut auto_label, "", "*"); }
                 }
                 FilterPattern::Mime(mime) => {
-                    if name.is_empty() { labels.push(mime.clone()); }
+                    if name.is_empty() { push_label(&mut auto_label, "", &mime); }
                     patterns.push((1, mime));
                 }
                 FilterPattern::Extension(e) => {
-                    if name.is_empty() { labels.push(format!("*.{e}")); }
+                    if name.is_empty() { push_label(&mut auto_label, "*.", &e); }
                     patterns.push((0, extension_glob(&e)));
                 }
             }
         }
         if patterns.is_empty() { return None; }
-        let label = if name.is_empty() { labels.join(", ") } else { name.clone() };
+        let label = if name.is_empty() { auto_label } else { name.clone() };
         Some((original_index, (label, patterns)))
     }).collect()
 }
 
 pub(super) fn filters(options: &FileDialogOptions) -> Vec<Filter> {
     filters_indexed(options).into_iter().map(|(_, filter)| filter).collect()
+}
+
+/// Returns the XDG Desktop Portal `accept_label` option value when
+/// [`FileDialogOptions::confirm_label`] is non-blank and free of interior NUL bytes.
+pub(super) fn accept_label(options: &FileDialogOptions) -> Option<&str> {
+    options
+        .confirm_label
+        .as_deref()
+        .filter(|s| !s.trim().is_empty() && !s.contains('\0'))
 }
 
 /// Matches the XDG Desktop Portal `current_filter` reply `(label, patterns)` against the indexed
@@ -128,7 +144,7 @@ pub(super) fn outcome(status: u32, uris: &[String]) -> Result<Option<PathBuf>, F
     match status {
         0 => uris.first().map(|uri| uri_path(uri)).transpose(),
         1 | 2 => Ok(None),
-        n => Err(FileDialogError(format!("file dialog portal response {n}"))),
+        n => Err(bad_response(n)),
     }
 }
 
@@ -156,21 +172,37 @@ pub(super) fn outcome_many(status: u32, uris: &[String]) -> Result<Option<Vec<Pa
         0 if uris.is_empty() => Ok(None),
         0 => uris.iter().map(|uri| uri_path(uri)).collect::<Result<Vec<_>, _>>().map(Some),
         1 | 2 => Ok(None),
-        n => Err(FileDialogError(format!("file dialog portal response {n}"))),
+        n => Err(bad_response(n)),
     }
+}
+
+/// A `Response` status the portal doesn't define.
+#[cfg(unix)]
+#[cold]
+#[inline(never)]
+fn bad_response(status: u32) -> FileDialogError {
+    FileDialogError(format!("file dialog portal response {status}"))
+}
+
+/// The dialog's choice is not a local `file://` URI.
+#[cfg(unix)]
+#[cold]
+#[inline(never)]
+fn non_local(uri: &str) -> FileDialogError {
+    FileDialogError(["file dialog returned a non-local URI: ", uri].concat())
 }
 
 /// A local `file://` URI as a path, percent-decoded to raw bytes.
 #[cfg(unix)]
 pub(super) fn uri_path(uri: &str) -> Result<PathBuf, FileDialogError> {
-    let invalid = || FileDialogError(format!("file dialog returned a non-local URI: {uri}"));
+    let invalid = || non_local(uri);
     let rest = uri.strip_prefix("file://").ok_or_else(invalid)?;
     let path = match rest.find('/') {
         Some(0) => rest,
         Some(at) if rest[..at].eq_ignore_ascii_case("localhost") => &rest[at..],
         _ => return Err(invalid()),
     };
-    let bytes = path.split(['?', '#']).next().unwrap_or_default().as_bytes();
+    let bytes = path.split_once(['?', '#']).map_or(path, |(p, _)| p).as_bytes();
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -397,5 +429,20 @@ mod tests {
         assert_eq!(outcome_save(2, &[], Some(&dxf), &sent).unwrap(), None);
         assert!(outcome_save(3, &[], Some(&dxf), &sent).is_err());
         assert!(outcome_save(0, &uris(&["https://example.com/a.dxf"]), Some(&dxf), &sent).is_err());
+    }
+    #[test]
+    fn accept_label_forwards_non_blank_and_rejects_empty_whitespace_or_nul() {
+        assert_eq!(accept_label(&FileDialogOptions::default()), None);
+        assert_eq!(accept_label(&FileDialogOptions::new().confirm_label("")), None);
+        assert_eq!(accept_label(&FileDialogOptions::new().confirm_label("   \t\n")), None);
+        assert_eq!(accept_label(&FileDialogOptions::new().confirm_label("bad\0label")), None);
+        assert_eq!(
+            accept_label(&FileDialogOptions::new().confirm_label("Öffnen")),
+            Some("Öffnen")
+        );
+        assert_eq!(
+            accept_label(&FileDialogOptions::new().confirm_label("_Export")),
+            Some("_Export")
+        );
     }
 }

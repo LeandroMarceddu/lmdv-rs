@@ -577,7 +577,7 @@ fn segmented<S: 'static>(
         let pick = pick.clone();
         segment = segment
             .child(text(label.clone()).font(font).color(if on { c.text_base } else { c.text_muted }).a11y_hidden())
-            .on_press_tx(move |state: &mut S, _: &mut Tx| pick(state, index));
+            .on_press(move |state: &mut S, _: &mut Tx| pick(state, index));
         root = root.child(segment);
     }
     root

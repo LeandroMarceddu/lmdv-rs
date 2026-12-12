@@ -22,11 +22,7 @@ struct State {
 
 fn view(s: &State, _: &mut Cx<State>) -> El {
     let k = Kit::neutral(true);
-    let last = s
-        .events
-        .last()
-        .map(|(who, f, kv)| format!("{who}:{f}:{kv}"))
-        .unwrap_or_default();
+    let last = s.events.last().map(|(who, f, kv)| format!("{who}:{f}:{kv}")).unwrap_or_default();
     let mut root = col().w_full().h_full().padding(12.0).gap(10.0);
     if s.input_shown {
         root = root.child(
@@ -69,8 +65,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .key("field"),
         );
     }
-    root.child(el().key("other").size(80.0, 24.0).focusable(true))
-        .child(text(format!("last: {last}")).key("last"))
+    root.child(el().key("other").size(80.0, 24.0).focusable(true)).child(text(format!("last: {last}")).key("last"))
 }
 
 fn runtime() -> Runtime<State> {
@@ -379,9 +374,5 @@ fn read_only_fields_modal_steal_and_trailing_action_button_transitions() {
     );
     let mut focused_after = None;
     rt.update(|_, tx| focused_after = tx.focused().map(str::to_owned));
-    assert_eq!(
-        focused_after.as_deref(),
-        Some("trail-btn"),
-        "focus landed on clear-field's own trailing button",
-    );
+    assert_eq!(focused_after.as_deref(), Some("trail-btn"), "focus landed on clear-field's own trailing button",);
 }

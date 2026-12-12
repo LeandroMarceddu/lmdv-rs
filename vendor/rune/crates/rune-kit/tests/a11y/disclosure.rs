@@ -13,12 +13,23 @@ fn disclosures(s: &App, _: &mut Cx<App>) -> El {
         .gap(8.0)
         .child(
             Accordion::new()
-                .item(AccordionItem::new("General").expanded(s.open).on_toggle(|s: &mut App| s.open = !s.open).child(text("Name and icon")))
+                .item(
+                    AccordionItem::new("General")
+                        .expanded(s.open)
+                        .on_toggle(|s: &mut App| s.open = !s.open)
+                        .child(text("Name and icon")),
+                )
                 .item(AccordionItem::new("Advanced").disabled(true))
                 .build(&k)
                 .key("accordion"),
         )
-        .child(Collapsible::new("Details", s.on).on_toggle(|s: &mut App| s.on = !s.on).child(text("More words")).build(&k).key("details"))
+        .child(
+            Collapsible::new("Details", s.on)
+                .on_toggle(|s: &mut App| s.on = !s.on)
+                .child(text("More words"))
+                .build(&k)
+                .key("details"),
+        )
 }
 
 #[test]
@@ -109,7 +120,11 @@ fn a_file_tree_reads_level_open_state_and_selection() {
     press_key(&mut rt, Key::Down);
     let tree = rt.accessibility_json();
     assert!(has(node(&tree, "src/lib.rs"), "selected"), "keys move the selection the tree reads");
-    assert_eq!(node(&tree, "files")["activeDescendant"], "src/lib.rs", "focus stays on the tree; a reader follows the cursor row");
+    assert_eq!(
+        node(&tree, "files")["activeDescendant"],
+        "src/lib.rs",
+        "focus stays on the tree; a reader follows the cursor row"
+    );
     press_key(&mut rt, Key::Left);
     press_key(&mut rt, Key::Left);
     assert!(!rt.state.files.is_expanded("src"));
@@ -140,7 +155,10 @@ fn a_tree_with_on_menu_and_scroll_bar_exposes_row_context_menu_and_hides_the_bar
     assert!(!can(outline, "context-menu"), "tree container itself does not advertise a row menu");
     let readme = node(&tree, "README.md");
     assert!(can(readme, "context-menu"), "rows with on_menu advertise ShowContextMenu: {readme}");
-    assert!(find(&tree, "scroll-bar").is_none() && find(&tree, "thumb").is_none(), "scroll bar stays out of the accessibility tree");
+    assert!(
+        find(&tree, "scroll-bar").is_none() && find(&tree, "thumb").is_none(),
+        "scroll bar stays out of the accessibility tree"
+    );
     no_echo(&tree);
 
     assert!(act(&mut rt, "README.md", Action::ShowContextMenu));
@@ -154,9 +172,17 @@ fn a_tree_with_on_menu_and_scroll_bar_exposes_row_context_menu_and_hides_the_bar
 
 fn lazy_branch_files() -> rune_kit::TreeModel<FileNode<(u32, u32)>> {
     let mut m = TreeModel::new().key("files");
-    m.insert_branch(None, "unloaded", FileNode { name: "unloaded".into(), path: "unloaded".into(), dir: true, data: None });
+    m.insert_branch(
+        None,
+        "unloaded",
+        FileNode { name: "unloaded".into(), path: "unloaded".into(), dir: true, data: None },
+    );
     m.insert_branch(None, "empty", FileNode { name: "empty".into(), path: "empty".into(), dir: true, data: None });
-    m.insert(None, "README.md", FileNode { name: "README.md".into(), path: "README.md".into(), dir: false, data: Some((0, 0)) });
+    m.insert(
+        None,
+        "README.md",
+        FileNode { name: "README.md".into(), path: "README.md".into(), dir: false, data: Some((0, 0)) },
+    );
     m
 }
 
@@ -173,7 +199,12 @@ fn lazy_branch_tree(s: &App, _: &mut Cx<App>) -> El {
                     s.files.insert(
                         Some("unloaded"),
                         "unloaded/mod.rs",
-                        FileNode { name: "mod.rs".into(), path: "unloaded/mod.rs".into(), dir: false, data: Some((0, 0)) },
+                        FileNode {
+                            name: "mod.rs".into(),
+                            path: "unloaded/mod.rs".into(),
+                            dir: false,
+                            data: Some((0, 0)),
+                        },
                     );
                 }
             })
@@ -193,7 +224,9 @@ fn unloaded_and_empty_branches_expose_expanded_state_and_actions() {
     assert_eq!(said(empty), ("tree-item", "empty"));
     assert!(has(empty, "collapsed") && can(empty, "expand") && !can(empty, "collapse"));
     let readme = node(&tree, "README.md");
-    assert!(!has(readme, "collapsed") && !has(readme, "expanded") && !can(readme, "expand") && !can(readme, "collapse"));
+    assert!(
+        !has(readme, "collapsed") && !has(readme, "expanded") && !can(readme, "expand") && !can(readme, "collapse")
+    );
     no_echo(&tree);
 
     // Assistive Expand on an unloaded branch fires on_toggle(..., true) and mounts lazy children.
@@ -214,7 +247,12 @@ fn unloaded_and_empty_branches_expose_expanded_state_and_actions() {
 
     // Web accessibility mirror reflects expanded state on empty and loaded branches, and omits it on leaves.
     let mirror: Vec<serde_json::Value> = serde_json::from_str(&rt.a11y_json()).unwrap();
-    let web_row = |name: &str| mirror.iter().find(|e| e["o"] == "treeitem" && e["t"] == name).unwrap_or_else(|| panic!("web mirror missing {name:?}: {mirror:?}"));
+    let web_row = |name: &str| {
+        mirror
+            .iter()
+            .find(|e| e["o"] == "treeitem" && e["t"] == name)
+            .unwrap_or_else(|| panic!("web mirror missing {name:?}: {mirror:?}"))
+    };
     assert_eq!(web_row("unloaded")["x"], serde_json::json!(true));
     assert_eq!(web_row("empty")["x"], serde_json::json!(true));
     assert!(web_row("README.md").get("x").is_none());

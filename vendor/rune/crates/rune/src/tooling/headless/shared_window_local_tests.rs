@@ -65,11 +65,11 @@ fn tx_local_only_commits_active_window_without_waking_or_rebuilding_peer() {
     fn view_a(s: &State, _: &mut Cx<State>) -> El {
         s.views_a.set(s.views_a.get() + 1);
         col().size(320.0, 240.0).children([
-            el().key("local-btn").size(100.0, 30.0).on_press_tx(|s: &mut State, tx| {
+            el().key("local-btn").size(100.0, 30.0).on_press(|s: &mut State, tx: &mut Tx| {
                 s.menu_open = !s.menu_open;
                 tx.local_only();
             }),
-            el().key("shared-btn").size(100.0, 30.0).on_press_tx(|s: &mut State, _| {
+            el().key("shared-btn").size(100.0, 30.0).on_press(|s: &mut State, _: &mut Tx| {
                 s.shared_count += 1;
             }),
             el().key(if s.menu_open { "menu-open" } else { "menu-closed" }).size(80.0, 20.0),
@@ -256,7 +256,7 @@ fn pure_local_focus_hover_focus_and_blur_do_not_wake_peers() {
         core.pointer_up(app, c1x, c1y);
         core.frame(app, 1.0 / 60.0);
     });
-    assert!(host_a.core().kbd.focus.path().is_some_and(|p| p.ends_with("ctrl-1")));
+    assert!(host_a.core().semantic_view().focus_path().is_some_and(|p| p.ends_with("ctrl-1")));
     assert_eq!(wakes_b.load(Ordering::Relaxed), 0, "FocusControl must not wake peer");
     assert!(!host_b.is_shared_stale());
 
@@ -278,7 +278,7 @@ fn pure_local_focus_hover_focus_and_blur_do_not_wake_peers() {
         core.pointer_up(app, ex, ey);
         core.frame(app, 1.0 / 60.0);
     });
-    assert!(host_a.core().kbd.focus.path().is_none());
+    assert!(host_a.core().semantic_view().focus_path().is_none());
     assert_eq!(wakes_b.load(Ordering::Relaxed), 0, "Blur must not wake peer");
     assert!(!host_b.is_shared_stale());
 

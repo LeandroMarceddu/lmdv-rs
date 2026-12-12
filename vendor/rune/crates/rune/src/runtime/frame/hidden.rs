@@ -8,11 +8,12 @@ mod app_wake_tests;
 impl RuntimeCore {
     /// Poll an app wake before asking for pixels. Existing frame work still takes the ordinary
     /// path; motion may continue independently when this poll changes nothing.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn app_wake(&mut self, app: &mut dyn AppDriver) -> Option<bool> {
         if !self.rests_but_motion() { return None; }
         let stale = self.poll_alone(app);
-        let frame = stale || self.stale() || self.host.window_frame.is_some()
-            || self.frame.pending.has_immediate_wake(self.clock)
+        let frame = stale || self.stale() || self.host.window_frame.is_some() || self.host.window_opacity.is_some()
+            || self.frame.pending.has_immediate_wake_at(self.clock, self.frame.wall_now_ns(self.clock))
             || self.commit.virtual_fill.resuming(self.clock)
             || self.commit.virtual_items.fill_resuming(self.clock);
         self.resting_wake_frame(frame);
@@ -121,6 +122,7 @@ impl RuntimeCore {
     /// used by `--script`'s `focus_key` event and `rune::scene_focus`.
     pub(crate) fn script_focus_key(&mut self, key: String, ring: bool) {
         self.kbd.focus_request = Some(focus_machine::FocusRequest::Focus(
+            None,
             key,
             ring,
             crate::el::FocusAsk::Focus,
@@ -169,7 +171,7 @@ impl RuntimeCore {
         }
         let mut repaint = self.update_interaction(None);
         for n in &self.tree.nodes {
-            for prop in [P_HOVER, P_GROUP_LIT] {
+            for prop in [P_HOVER, P_GROUP_LIT, P_HOVER_SCALE, P_GROUP_SCALE] {
                 if let Some(target) = self.scene.store().target(n.id, prop)
                     && (self.scene.get(n.id, prop) != Some(target)
                         || self.scene.store().is_animating(n.id, prop))

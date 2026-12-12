@@ -106,12 +106,24 @@ impl Tx {
     /// chord matching and `Mods` remains literal-constructible.
     pub fn key_modifier_state(&self) -> crate::KeyModifierState { self.key_modifier_state }
 
+    /// The [`KeyPlatform`](crate::KeyPlatform) active on the runtime that created this
+    /// transaction (set via [`Runtime::set_key_platform`](crate::Runtime::set_key_platform),
+    /// defaulting to [`KeyPlatform::current()`](crate::KeyPlatform::current)).
+    #[inline]
+    pub fn key_platform(&self) -> crate::KeyPlatform {
+        self.key_platform.unwrap_or_else(crate::KeyPlatform::current)
+    }
+
     /// When the input this handler runs for arrived, to measure input-to-photon latency
     /// against [`FrameEncoded`](crate::FrameEncoded): on macOS the timestamp of the `NSEvent`
     /// AppKit dispatched it in, elsewhere when the window took it from winit. Input that piles
-    /// up between frames keeps each event's own time. `None` in handlers no input caused
-    /// (timers, polls, updates, layout callbacks) and for input fed to a `Runtime` directly
-    /// (`Runtime::key` and kin, headless scripts).
+    /// up between frames keeps each event's own time; `--window-script` stamps each replayed user
+    /// input step with its scheduled wall-clock instant (`first_frame + t`) so burst gaps stay
+    /// accurate even across slow frames. `None` in handlers no input caused (timers, polls,
+    /// updates, layout callbacks) and for input fed to a `Runtime` directly (`Runtime::key` and
+    /// kin, headless scripts). For deterministic per-event timestamps in seconds across both live
+    /// and headless runs (including coalesced moves in one frame), read
+    /// [`Drag::time`](crate::Drag::time) or `WheelEvent::time`.
     pub fn input_time(&self) -> Option<crate::time::Instant> { self.input_time }
 
     /// In `poll`: whether the user's input (a key, a press, the pointer, the wheel, text) is

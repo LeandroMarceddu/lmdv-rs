@@ -74,7 +74,6 @@ impl GradientGlyphCache {
     }
 
     /// Drops every cached shaded glyph image and scratch buffer, freeing their heap storage.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::runtime) fn clear(&mut self) {
         self.entries = HashMap::default();
         self.bytes = 0;
@@ -150,7 +149,7 @@ impl GradientGlyphCache {
             entry.last_frame = self.frame;
             return Some(entry.pixels.clone());
         }
-        let (w, h) = text.atlas.copy_glyph_mask(q, &mut self.mask_scratch)?;
+        let (w, h) = text.copy_glyph_mask(q, &mut self.mask_scratch)?;
         let rgba = sampler.shade_glyph_rgba(&self.mask_scratch, w, h, rel_x, rel_y, gamma);
         let pixel_bytes = rgba.len();
         let pixels = crate::pixels::Pixels::new();

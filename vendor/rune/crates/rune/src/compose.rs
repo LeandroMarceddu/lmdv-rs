@@ -11,7 +11,14 @@ use std::sync::{Arc, Weak};
 
 use crate::render::{EffectBackdropHook, Instance, Kind, Renderer};
 use crate::runtime::Runtime;
-pub use crate::runtime::ScaledPaint;
+pub use crate::runtime::{PaintBuffers, ScaledPaint};
+
+mod effect;
+mod paint;
+pub use effect::{
+    EffectCompositor, EffectPainter, EffectRegistry, PaintFrame, StatelessCompositor,
+};
+pub(crate) use paint::draw_default_ui;
 
 /// Draws a frame in place of Rune's default.
 ///
@@ -35,7 +42,7 @@ pub use crate::runtime::ScaledPaint;
 /// impl Compositor<App> for Hud {
 ///     fn render(&mut self, f: &mut Frame<'_, App>) {
 ///         let (device, queue, clear) = (f.device, f.queue, f.rt.clear_color());
-///         f.ui.prepare(device, queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
+///         f.prepare_ui();
 ///         self.seen.clear();
 ///         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
 ///             self.seen.insert(site.mark);
@@ -49,11 +56,13 @@ pub use crate::runtime::ScaledPaint;
 pub trait Compositor<S: 'static>: 'static {
     /// Device features to request when the adapter has them (e.g. `TIMESTAMP_QUERY`).
     /// `IMMEDIATES` also raises `max_immediate_size` to the adapter's (4 KB on Metal): per-draw
-    /// values set with `RenderPass::set_immediates` travel inside the pass, where a uniform
-    /// written through the queue or `Frame::write_buffer` costs the frame another command buffer.
-    fn features(&self) -> wgpu::Features {
-        wgpu::Features::empty()
-    }
+    /// values set with `RenderPass::set_immediates` travel inside the pass without another command
+    /// buffer. Experimental bits (`wgpu::Features::all_experimental_mask()`, e.g.
+    /// `EXPERIMENTAL_RAY_QUERY`) are dropped unless the app opts in via
+    /// [`crate::App::gpu_experimental_features`] or [`crate::set_gpu_experimental_features`] with
+    /// `unsafe { wgpu::ExperimentalFeatures::enabled() }`; always check `f.device.features()`, and
+    /// raise feature-gated limits with [`crate::App::gpu_limits`].
+    fn features(&self) -> wgpu::Features { wgpu::Features::empty() }
 
     /// Draws the frame into `f.target`. Runs after `Runtime::frame` built the instances, in the
     /// window and headless alike. Nothing has been recorded yet; `El::pixels` images are uploaded.
@@ -106,9 +115,7 @@ pub trait Compositor<S: 'static>: 'static {
     /// true while waiting: wait on a worker with a [`GpuHandle`] (`Queue::on_submitted_work_done`
     /// and `Device::poll`), then wake the window once with the app's `Waker` (`AppSpec::setup`)
     /// or `AppHandle::wake`, so it stays idle meanwhile.
-    fn animating(&self) -> bool {
-        false
-    }
+    fn animating(&self) -> bool { false }
 
     /// Whether the last frame drew anything of the compositor's own, besides `Frame::draw_ui`.
     /// False lets the window treat it as Rune's default frame: a due timer whose frame would
@@ -122,9 +129,7 @@ pub trait Compositor<S: 'static>: 'static {
     /// Compositors returning `false` should either trigger custom passes via `El::effect` or
     /// `El::mark`, or scope custom render passes and attachments to `(0, 0)..Frame::size`;
     /// otherwise keep the default `true`.
-    fn draws_own(&self) -> bool {
-        true
-    }
+    fn draws_own(&self) -> bool { true }
 
     /// Opts in to partial frames: a frame where only small regions change redraws only them into
     /// the frame the window keeps, and on Windows presents only them, as a window without a
@@ -238,18 +243,7 @@ pub struct Frame<'a, S: 'static> {
     pub ui: &'a mut Renderer,
 }
 
-/// Which device a frame draws on, unique for the process: a new device never has an earlier
-/// key, as a `wgpu::Device` can have an earlier id. Keep it beside resources made with
-/// `Frame::device`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct DeviceKey(u64);
-
-impl DeviceKey {
-    pub(crate) fn next() -> DeviceKey {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        DeviceKey(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-    }
-}
+pub use rune_render::DeviceKey;
 
 /// What a [`GpuHandle`] lends: a Rune GPU's device and queue. The GPU holds the only strong
 /// reference, so no handle keeps a device alive after Rune lets it go.
@@ -357,6 +351,8 @@ impl std::fmt::Debug for GpuHandle {
 }
 
 impl<S: 'static> Frame<'_, S> {
+    /// Key of the window rendering this frame ([`Runtime::window_key`], [`Cx::window_key`](crate::Cx::window_key), [`Tx::window_key`](crate::Tx::window_key)).
+    pub fn window_key(&self) -> Option<&str> { self.rt.window_key() }
     /// The device `device` is, as a key that changes whenever the frame moves to another one.
     pub fn device_key(&self) -> DeviceKey {
         self.ui.device_key()
@@ -574,11 +570,11 @@ impl<S: 'static> Frame<'_, S> {
     ///     }
     /// }
     /// ```
-    pub fn surface_texture(
-        &mut self,
-        surface: &crate::NativeSurface,
-    ) -> Result<Option<crate::native_surface::ImportedSurface>, String> {
-        self.ui.surface_texture(self.device, self.queue, surface)
+    #[cfg(feature = "media")]
+    pub fn surface_texture(&mut self, surface: &crate::NativeSurface) -> Result<Option<crate::native_surface::ImportedSurface>, String> {
+        let imported = self.ui.surface_texture(self.device, self.queue, surface)?;
+        if let Some(s) = &imported { let _ = s.encode_wait(self.encoder); }
+        Ok(imported)
     }
 
     /// Every effect slot of this frame paints what it painted in the last: with
@@ -606,15 +602,6 @@ impl<S: 'static> Frame<'_, S> {
         self.rt.core_mut().frame.request_compositor_redraw();
     }
 
-    /// The default frame: every instance into the target, cleared to the window colour.
-    pub fn draw_ui(&mut self) {
-        let clear = self.rt.clear_color();
-        self.ui.set_fade_stops(self.rt.fade_stops());
-        self.ui.set_element_shaders(self.rt.element_shaders());
-        self.ui.prepare_ui(self.device, self.queue, &mut self.rt.text.atlas, &self.rt.instances, self.size);
-        self.ui.draw(self.encoder, self.target, clear);
-    }
-
     /// Repaints the window's live UI into an isolated [`ScaledPaint`] at `scale` device pixels per
     /// view point (with grayscale text smoothing for off-window / 3D-plane textures) without
     /// changing the window's `env.scale` or live frame state.
@@ -624,6 +611,16 @@ impl<S: 'static> Frame<'_, S> {
     /// scopes into an app-owned texture.
     pub fn paint_at_scale(&mut self, scale: f32) -> Result<ScaledPaint, String> {
         self.rt.paint_at_scale(scale)
+    }
+
+    /// Repaints the window-point rectangle `rect` (`[x, y, width, height]`) of the window's live
+    /// UI into an isolated, origin-translated [`ScaledPaint`] at `scale` device pixels per view
+    /// point without modifying the live frame.
+    ///
+    /// Capture limits apply only to `rect`'s scaled pixel size while preserving ancestor clips,
+    /// siblings, and overlays and culling elements outside `rect`.
+    pub fn paint_rect_at_scale(&mut self, rect: [f32; 4], scale: f32) -> Result<ScaledPaint, String> {
+        self.rt.paint_rect_at_scale(rect, scale)
     }
 
     /// Repaints the mounted element subtree named `key` into an isolated, origin-translated
@@ -652,6 +649,24 @@ impl<S: 'static> Frame<'_, S> {
         Ok(size)
     }
 
+    /// Repaints the window-point rectangle `rect` (`[x, y, width, height]`) of the window's UI at
+    /// `scale` device pixels per view point and encodes it directly into `view` on this frame's
+    /// `encoder`, returning the painted `(width, height)` in device pixels.
+    pub fn draw_ui_rect_at_scale(
+        &mut self,
+        view: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        load: wgpu::LoadOp<wgpu::Color>,
+        rect: [f32; 4],
+        scale: f32,
+    ) -> Result<(u32, u32), String> {
+        let scaled = self.rt.paint_rect_at_scale(rect, scale)?;
+        let size = scaled.size;
+        let range = scaled.instance_range();
+        self.draw_scaled_range_with(&scaled, view, format, load, range, &mut |_, _| {});
+        Ok(size)
+    }
+
     /// Draws `range` of a [`ScaledPaint`] into an app-owned `view` on this frame's `encoder` with
     /// grayscale text blending (`lcd_frame = false`), calling `hook` at each `El::effect` slot.
     ///
@@ -667,26 +682,26 @@ impl<S: 'static> Frame<'_, S> {
         range: std::ops::Range<u32>,
         hook: &mut EffectBackdropHook<'_>,
     ) {
-        let had_live_surfaces = !self.rt.surfaces.is_empty();
-        let had_scaled_surfaces = !scaled.surfaces.is_empty();
-        {
-            let core = self.rt.core_mut();
-            self.ui.draw_scaled_target_range_with(
-                self.device,
-                self.queue,
-                self.encoder,
-                &mut core.images,
-                &mut core.text.atlas,
-                scaled,
-                view,
-                format,
-                load,
-                range,
-                hook,
-            );
-        }
-        if had_live_surfaces || had_scaled_surfaces {
-            self.ui.prepare_surfaces(self.device, self.queue, &self.rt.surfaces, self.size);
+        self.rt.core_mut().frame.clear_default_ui_prepared();
+        let paint = self.rt.paint_buffers_mut();
+        #[cfg(feature = "media")]
+        let had_live_surfaces = !paint.surfaces.is_empty();
+        self.ui.draw_scaled_target_range_with(
+            self.device,
+            self.queue,
+            self.encoder,
+            paint.images,
+            paint.atlas,
+            scaled,
+            view,
+            format,
+            load,
+            range,
+            hook,
+        );
+        #[cfg(feature = "media")]
+        if had_live_surfaces || !scaled.surfaces.is_empty() {
+            self.ui.prepare_surfaces(self.device, self.queue, paint.surfaces, self.size);
         }
     }
 }
@@ -717,7 +732,7 @@ impl<S: 'static> Frame<'_, S> {
 ///             self.render_offscreen(f.device, f.queue, f.encoder, rect, scale);
 ///         }
 ///         let clear = f.rt.clear_color();
-///         f.ui.prepare(f.device, f.queue, &mut f.rt.text.atlas, &f.rt.instances, f.size);
+///         f.prepare_ui();
 ///         f.ui.draw_with(f.encoder, f.target, clear, &mut |pass, site| {
 ///             if site.mark == VIEWPORT {
 ///                 self.blit(pass, site);
@@ -726,69 +741,17 @@ impl<S: 'static> Frame<'_, S> {
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug)]
-pub struct EffectSlot<'a> {
-    /// The slot's position in `Runtime::instances` (matches `EffectSite::index`).
-    pub index: u32,
-    /// The slot's `KIND_EFFECT` record: `rect`, `radii`, `clip` and `fade`.
-    pub instance: &'a Instance,
-    /// The slot's `El::effect` tag (`Instance::effect_mark`, matches `EffectSite::mark`).
-    pub mark: u32,
-    /// The slot's `El::effect_data` payload, bit for bit (matches `EffectSite::data`).
-    pub data: [f32; 4],
-    /// The slot's device-pixel rectangle `[x, y, width, height]` (`instance.rect`).
-    pub rect: [f32; 4],
-    /// Device pixels per point at this slot (`instance.params[3]`, matches `EffectSite::scale`).
-    pub scale: f32,
-    /// Paint opacity this slot's compositor should apply (`0.0..=1.0`, `instance.fill[3]`,
-    /// matches `EffectSite::opacity`). Always `1.0` unless `El::effect_applies_opacity(true)`
-    /// was set on a self-fading slot.
-    pub opacity: f32,
-    /// Tangent of the slot's horizontal box slant (`El::slant(radians).tan()`,
-    /// `instance.border[2]`, matches `EffectSite::slant`), positive leaning the top edge right
-    /// and `0.0` when upright. Pass directly to `sd_slanted` in [`CLIP_WGSL`](crate::render::CLIP_WGSL).
-    pub slant: f32,
-    /// Bleed past `rect` in device pixels (`El::effect_bleed`, `instance.params[2]`).
-    pub bleed: f32,
-    /// Whether the slot requested a backdrop copy (`El::effect_backdrop(true)`).
-    pub backdrop: bool,
-}
+pub use rune_render::EffectSlot;
+pub(crate) use rune_render::effect_slots_in;
 
 impl<S: 'static> Runtime<S> {
-    /// Iterates every `El::effect` slot in `self.instances`, in painter order.
-    ///
-    /// Decodes each slot's tag from its `KIND_EFFECT` record (`Instance::effect_mark`), so it
-    /// works even when `Runtime::track_marks` is false. Inside `Compositor::render`, calling
-    /// `f.rt.effect_slots()` borrows only `f.rt`, leaving `f.device`, `f.queue`, `f.encoder` and
-    /// `f.ui` available for encoding compositor passes in the loop.
     pub fn effect_slots(&self) -> impl Iterator<Item = EffectSlot<'_>> {
         effect_slots_in(&self.instances)
     }
 
-    /// Finds the first `El::effect` slot in `self.instances` tagged `mark`, in painter order.
     pub fn effect_slot(&self, mark: u32) -> Option<EffectSlot<'_>> {
         self.effect_slots().find(|slot| slot.mark == mark)
     }
-}
-
-/// Iterates every `El::effect` slot in `instances`, in painter order.
-pub(crate) fn effect_slots_in(instances: &[Instance]) -> impl Iterator<Item = EffectSlot<'_>> {
-    instances.iter().enumerate().filter_map(|(index, instance)| {
-        let mark = instance.effect_mark()?;
-        Some(EffectSlot {
-            index: index as u32,
-            instance,
-            mark,
-            data: instance.uv,
-            rect: instance.rect,
-            scale: instance.params[3],
-            opacity: instance.fill[3],
-            slant: instance.border[2],
-            bleed: instance.params[2],
-            backdrop: instance.params[0] != 0.0,
-        })
-    })
 }
 
 pub fn is_glyph(i: &Instance) -> bool {

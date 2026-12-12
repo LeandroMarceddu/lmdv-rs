@@ -37,7 +37,7 @@ struct Entry {
     old_offset: f64,
     old_max: f64,
     proportion: f64,
-    predicted_anchor_delta: f32,
+    predicted_anchor_delta: f64,
     anchor_shifted: f64,
     last_measured_max: Option<f64>,
     phase: Phase,
@@ -73,7 +73,8 @@ pub(super) fn finish_measured(
     input: ConfirmInput<'_>,
 ) -> bool {
     let scroll_id = input.nodes[input.scroll_idx].id;
-    let (held, owned) = (input.held, input.owned);
+    let overscroll = input.nodes[input.scroll_idx].scroll_edges.overscroll(v.horizontal);
+    let (held, anchor_owned) = (input.held, input.anchor_owned);
     let outcome = if proportions.is_empty() {
         AfterLayout::Inactive
     } else {
@@ -81,21 +82,21 @@ pub(super) fn finish_measured(
     };
     match outcome {
         AfterLayout::Inactive => {
-            if !held && !owned {
+            if !held && !anchor_owned {
                 let before = scrolls.get(&scroll_id).map_or(0.0, |st| st.offset);
-                scroll_offset::shift_scroll_anchor(scrolls, touch_scroll, scroll_id, v.horizontal, v.anchor_delta());
+                scroll_offset::shift_scroll_anchor(scrolls, touch_scroll, scroll_id, v.horizontal, v.anchor_delta(), overscroll);
                 if !v.horizontal && let Some(st) = scrolls.get(&scroll_id) {
                     proportions.note_anchor_shift(scroll_id, st.offset - before);
                 }
             }
             let off = scrolls.get(&scroll_id).map_or(0.0, |st| {
-                if v.horizontal { st.x.offset as f32 } else { st.offset as f32 }
+                if v.horizontal { st.x.offset } else { st.offset }
             });
             let (off, pinned) = v.locate(off, held);
             v.viewport_uncovered(off, pinned)
         }
         AfterLayout::Applied => {
-            let off = scrolls.get(&scroll_id).map_or(0.0, |st| st.offset as f32);
+            let off = scrolls.get(&scroll_id).map_or(0.0, |st| st.offset);
             let (off, pinned) = v.locate(off, false);
             v.viewport_uncovered(off, pinned) || (!forced && v.needs_window(off, pinned))
         }
@@ -130,13 +131,14 @@ pub(super) struct ConfirmInput<'a> {
     pub list_path: &'a str,
     pub held: bool,
     pub owned: bool,
+    pub anchor_owned: bool,
     pub tx: Option<&'a Tx>,
     pub touch_scroll: Option<scroll_touch::TouchScroll>,
 }
 
 impl ResizeProportions {
     #[inline]
-    pub(super) fn is_empty(&self) -> bool {
+    pub(in crate::runtime) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
@@ -164,7 +166,7 @@ impl ResizeProportions {
         input: PredictInput<'_>,
         v: &mut VirtualList,
         scrolls: &mut HashMap<NodeId, ScrollState>,
-    ) -> Option<f32> {
+    ) -> Option<f64> {
         if self.entries.is_empty() || !input.committing || input.hold_windows {
             return None;
         }
@@ -249,16 +251,16 @@ impl ResizeProportions {
         } else {
             let old_extra = if entry.old_max > 0.0 {
                 let old_content_h = entry.old_max + f64::from(old_h);
-                input.old_list_h.map_or(0.0, |lh| (old_content_h - f64::from(lh)).max(0.0))
+                input.old_list_h.map_or(0.0, |lh| (old_content_h - (f64::from(lh) + v.layout_extent_correction())).max(0.0))
             } else {
                 0.0
             };
-            (f64::from(v.extent()) + old_extra - f64::from(v.viewport)).max(0.0)
+            (v.extent() + old_extra - f64::from(v.viewport)).max(0.0)
         };
         let target = scaled_offset(entry.old_max, entry.proportion, predicted_max);
         let st = scrolls.get_mut(&input.scroll_id)?;
         st.offset = target;
-        Some(target as f32)
+        Some(target)
     }
 
     /// After layout solves a pass inside `Measurement::measure_virtuals`: verifies the viewport's
@@ -323,7 +325,7 @@ impl ResizeProportions {
         if !resized {
             if entry.phase == Phase::Predicted {
                 if let Some(st) = scrolls.get_mut(&scroll.id) {
-                    st.offset = (entry.old_offset + f64::from(entry.predicted_anchor_delta)).max(0.0);
+                    st.offset = (entry.old_offset + entry.predicted_anchor_delta).max(0.0);
                 }
                 entry.phase = Phase::Disproved;
                 return AfterLayout::Retry;
@@ -331,7 +333,7 @@ impl ResizeProportions {
             return AfterLayout::Inactive;
         }
         entry.phase = Phase::Resized;
-        let actual_max = measured_scroll_max(input.nodes, input.scroll_idx);
+        let actual_max = measured_scroll_max(input.nodes, input.scroll_idx, input.list_path, v.layout_extent_correction());
         entry.last_measured_max = Some(actual_max);
         let target = scaled_offset(entry.old_max, entry.proportion, actual_max);
         if let Some(st) = scrolls.get_mut(&scroll.id) {
@@ -450,12 +452,22 @@ fn scaled_offset(old_max: f64, proportion: f64, new_max: f64) -> f64 {
     }
 }
 
-fn measured_scroll_max(nodes: &[Node], si: usize) -> f64 {
+fn measured_scroll_max(nodes: &[Node], si: usize, list_path: &str, omitted: f64) -> f64 {
     let view = nodes[si].target;
     let content_h = children(nodes, si)
         .map(|c| {
             let n = &nodes[c];
-            f64::from(n.target[1] - view[1]) + f64::from(n.target[3] - n.target[1])
+            let extra = if omitted != 0.0
+                && (list_path == n.path
+                    || (list_path.len() > n.path.len()
+                        && list_path.starts_with(n.path.as_str())
+                        && list_path.as_bytes()[n.path.len()] == b'/'))
+            {
+                omitted
+            } else {
+                0.0
+            };
+            f64::from(n.target[1] - view[1]) + f64::from(n.target[3] - n.target[1]) + extra
         })
         .fold(0.0f64, f64::max);
     (content_h - f64::from(view[3] - view[1])).max(0.0)
@@ -478,7 +490,7 @@ fn tx_targets_viewport_direct(tx: &Tx, scroll_path: &str) -> bool {
         || cold.scroll_pages.iter().any(|(k, _, _)| path_matches_selector(scroll_path, k))
         || cold.scroll_offsets.iter().any(|r| {
             r.y.is_some()
-                && r.anchor == ScrollAnchor::None
+                && r.anchor == ScrollKeyAnchor::None
                 && path_matches_selector(scroll_path, &r.key)
         })
 }
@@ -499,7 +511,7 @@ fn tx_targets_list_or_descendant(
         target_in_viewport(nodes, scroll_path, list_path, v, r.scope.as_deref(), &r.key)
     }) || cold.scroll_offsets.iter().any(|r| {
         r.y.is_some()
-            && r.anchor != ScrollAnchor::None
+            && r.anchor != ScrollKeyAnchor::None
             && target_in_viewport(nodes, scroll_path, list_path, v, None, &r.key)
     })
 }
@@ -550,7 +562,7 @@ fn target_in_viewport(
         under
             && element_path::in_scope(&n.path, scope)
             && (path_matches_selector(&n.path, key)
-                || n.text
+                || n.text()
                     .as_ref()
                     .is_some_and(|t| t.cold.highlights.iter().any(|h| h.key.as_deref() == Some(key))))
     })

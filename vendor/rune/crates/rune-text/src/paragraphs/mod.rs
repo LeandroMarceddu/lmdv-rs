@@ -18,10 +18,16 @@ use super::*;
 use crate::Block;
 use crate::{Direction, Flow, TextInput};
 
+#[cfg(test)]
+mod certified_tests;
 mod flow;
 mod keying;
 mod layout;
 mod lazy;
+#[cfg(test)]
+mod nowrap_tests;
+#[cfg(test)]
+mod piece_tests;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -32,7 +38,7 @@ pub use keying::{common_end, common_start};
 pub use lazy::AsciiLine;
 pub(crate) use lazy::Lazy;
 pub use types::*;
-use types::{inside, no_wrap_ranges_in, pills_in, span_boxes_in, spans_in};
+use types::{inside, move_line_columns, no_wrap_ranges_in, pills_in, span_boxes_in, spans_in};
 
 /// The bytes U+2068 and U+2069 each take.
 const ISOLATE: usize = 3;

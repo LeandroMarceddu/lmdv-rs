@@ -1,7 +1,10 @@
 //! One window: its tabs, transient UI state, mailboxes and job completions.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -14,12 +17,12 @@ use lmdv_core::{
 use lmdv_io::Launch;
 use lmdv_md::MdDoc;
 use lmdv_render::{AreaWire, BlockWire, LinkWire, TaskControlWire};
-use rune::{TextEdit, Tx, Waker};
+use rune::{Key, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::{PaneState, TabDragState};
 
 use crate::appearance::{Appearance, AppearanceKey, appearance};
 use crate::images::{ImageCacheState, quiet_waker};
-use crate::jobs::{GenerationTracker, JobMsg, WorkerMailbox};
+use crate::jobs::{GenerationTracker, JobMsg, TextWriteKind, WorkerMailbox};
 use crate::math::MathCache;
 use crate::reader;
 use crate::reading::ReadingState;
@@ -173,6 +176,8 @@ pub struct TabView {
     pub reading_meta: std::cell::Cell<bool>,
     /// A tab opened behind lights up briefly (T-15); activation clears it.
     pub pulse: Option<TabPulse>,
+    /// Local media players for this document, shared across frames (L-MEDIA).
+    pub media: Option<Rc<crate::media::AppMedia>>,
 }
 
 /// One tab in a window.
@@ -200,6 +205,12 @@ impl Tab {
     pub fn for_document(id: TabId, doc: Rc<Document>) -> Self {
         let mut tab =
             Self { id, source: TabSource::Document(doc.clone()), view: TabView::default(), title_cache: String::new() };
+        tab.view.media = doc
+            .key
+            .borrow()
+            .path()
+            .and_then(Path::parent)
+            .map(|folder| Rc::new(crate::media::AppMedia::new(folder.to_path_buf())));
         tab.refresh_title();
         tab
     }
@@ -357,6 +368,88 @@ pub enum HelpView {
     Full,
 }
 
+/// OI-207: one backlink row, owned so the panel can outlive the index borrow.
+#[derive(Clone, Debug)]
+pub struct BacklinkRow {
+    pub from_doc: DocumentId,
+    pub from_path: PathBuf,
+    pub target: String,
+    pub source: Range<usize>,
+}
+
+/// OI-207: the open backlinks panel.
+#[derive(Clone, Debug, Default)]
+pub struct BacklinksPanel {
+    pub rows: Vec<BacklinkRow>,
+}
+
+/// OI-208: the open content-search panel and its revision-keyed cache.
+#[derive(Clone, Debug, Default)]
+pub struct ContentSearchPanel {
+    pub query: String,
+    /// Hash of the open documents' `(id, revision)` pairs. A repeated open or
+    /// keystroke with the same signature reuses `hits` instead of rescanning.
+    pub signature: u64,
+    /// All matches before the display cap, for the `n of total` counter.
+    pub total: usize,
+    pub hits: Vec<crate::content_search::SearchHit>,
+}
+
+/// OI-210: which action the workspace dialog offers first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceAction {
+    #[default]
+    Save,
+    Restore,
+    Delete,
+}
+
+/// OI-210: the open workspace dialog and the names it last read from `Prefs`.
+#[derive(Clone, Debug, Default)]
+pub struct WorkspacePanel {
+    pub action: WorkspaceAction,
+    pub names: Vec<String>,
+}
+
+/// OI-212: one open document in the compare picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompareDoc {
+    pub doc: DocumentId,
+    pub path: PathBuf,
+    pub title: String,
+}
+
+/// OI-212: the compare picker and the read-only side-by-side view.
+///
+/// `rows` is built once when **Compare** is pressed from the in-memory buffers
+/// of the two chosen tabs; the view never re-reads a file. `diff_open` selects
+/// the picker (false) or the diff (true) inside the same dialog.
+#[derive(Clone, Debug, Default)]
+pub struct CompareState {
+    pub left: Option<CompareDoc>,
+    pub right: Option<CompareDoc>,
+    pub rows: Vec<crate::diff_view::DiffRow>,
+    pub diff_open: bool,
+}
+
+/// OI-213: the block a pending annotation note is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnnotationTarget {
+    pub doc: DocumentId,
+    pub path: PathBuf,
+    pub block_key: String,
+    pub range: Range<usize>,
+}
+
+/// OI-209: the hover card for a local Markdown link's target.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkPeek {
+    pub dest: String,
+    pub title: String,
+    pub summary: String,
+    pub line: usize,
+}
+
 /// Transient per-window UI state. It is not persisted.
 #[derive(Debug, Default)]
 pub struct UiState {
@@ -392,6 +485,24 @@ pub struct UiState {
     /// A notice's **Save as…** action was pressed; the next poll opens the
     /// dialog for that pasted document, where a `Tx` exists (L-09).
     pub(crate) save_as_requested: Option<DocumentId>,
+    /// OI-202: the open workspace task inbox, `None` when its panel is closed.
+    /// The items are a snapshot built by `task_inbox::collect` when the panel
+    /// opens; every row addresses a live document by id and source range.
+    pub(crate) task_inbox: Option<Vec<crate::task_inbox::TaskInboxItem>>,
+    /// OI-205: whether the “New from template” picker is showing.
+    pub(crate) template_picker: bool,
+    /// OI-207: the open backlinks panel, `None` when it is closed.
+    pub(crate) backlinks: Option<BacklinksPanel>,
+    /// OI-208: the open content-search panel, `None` when it is closed.
+    pub(crate) content_search: Option<ContentSearchPanel>,
+    /// OI-210: the open workspace dialog, `None` when it is closed.
+    pub(crate) workspaces: Option<WorkspacePanel>,
+    /// OI-209: the link currently under the pointer, when a peek is available.
+    pub(crate) link_peek: Option<LinkPeek>,
+    /// OI-212: the open compare-two-tabs dialog, `None` when it is closed.
+    pub(crate) compare: Option<CompareState>,
+    /// OI-213: the target of the annotation note dialog, `None` when closed.
+    pub(crate) annotation: Option<AnnotationTarget>,
 }
 
 /// A file drag from another app over this window (D-01, D-02, H-12).
@@ -508,6 +619,95 @@ fn aim_editor_caret(editor: &mut lmdv_edit::EditorSession, line: usize) -> bool 
     true
 }
 
+/// Renders a document's sidecar notes as a portable Markdown report (OI-213).
+///
+/// Pure and locale-aware: line numbers are 1-based and notes keep their
+/// paragraphs as block quotes, so the report is readable on its own.
+fn annotations_markdown(path: &Path, items: &[lmdv_io::annotations::Annotation], source: &str) -> String {
+    let name =
+        path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+    let mut out = format!("# {} — {name}\n\n", lmdv_i18n::t!("ann.margin"));
+    for item in items {
+        let start = item.range.start.min(source.len());
+        let line = source[..start].bytes().filter(|byte| *byte == b'\n').count() + 1;
+        out.push_str(&format!("## {} · {}\n\n", item.block_key, lmdv_i18n::t!("ann.line", "n" => line)));
+        out.push_str("> ");
+        out.push_str(&item.note.trim().replace('\n', "\n> "));
+        out.push_str("\n\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod annotation_markdown_tests {
+    use super::*;
+
+    fn note(range: std::ops::Range<usize>, text: &str) -> lmdv_io::annotations::Annotation {
+        lmdv_io::annotations::Annotation {
+            document: "/notes/a.md".to_owned(),
+            block_key: "b2".to_owned(),
+            range,
+            note: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_report_names_the_document_and_keeps_each_note_with_its_line() {
+        let source = "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n";
+        let start = source.find("Second").unwrap();
+        let text = annotations_markdown(Path::new("/notes/a.md"), &[note(start..start + 6, "check this")], source);
+        assert!(text.starts_with("# "), "the report is Markdown");
+        assert!(text.contains("a.md"), "the document name is in the heading");
+        assert!(text.contains("b2"), "the block key is kept");
+        assert!(text.contains("Line 5") || text.contains("line 5") || text.contains('5'), "the line is shown");
+        assert!(text.contains("> check this"), "the note is a block quote");
+    }
+
+    #[test]
+    fn multiline_notes_keep_their_paragraphs_quoted() {
+        let text = annotations_markdown(Path::new("/notes/a.md"), &[note(0..1, "one\ntwo")], "x\n");
+        assert!(text.contains("> one\n> two"), "each note line is quoted: {text}");
+    }
+
+    #[test]
+    fn an_empty_note_list_still_produces_a_valid_report() {
+        let text = annotations_markdown(Path::new("/notes/a.md"), &[], "x");
+        assert!(text.contains("a.md"));
+        assert!(!text.contains("b2"));
+    }
+}
+
+/// OI-214: the transient state of the full-window slide presentation.
+///
+/// The slides are built once from the active document's parsed model when the
+/// modal opens; a tab or document change closes it so a late key never jumps a
+/// different file's source.
+#[derive(Clone, Debug, Default)]
+pub struct PresentationState {
+    /// The modal is showing.
+    pub open: bool,
+    /// Slides built by [`crate::presentation::split`] when it opened.
+    pub slides: Vec<crate::presentation::Slide>,
+    /// The current slide, clamped by `next`/`previous`.
+    pub index: usize,
+    /// The document the slides came from.
+    pub doc: Option<DocumentId>,
+    /// The element that held focus before the modal, for focus return.
+    pub opener: Option<String>,
+}
+
+/// OI-215: the reader's typewriter/focus-mode geometry for one window.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FocusState {
+    /// The active line's content-y, in the article's scroll coordinates.
+    /// `None` until the first scroll report after the mode turns on.
+    pub caret_y: Option<f32>,
+    /// The last article scroll snapshot, used to clamp and place the dim bands.
+    pub scroll: crate::reader::ScrollSnapshot,
+    /// A caret move asked to be centred on the next poll.
+    pub reveal: bool,
+}
+
 /// The application state of one window.
 ///
 /// This is the `S` Rune's `AppSpec` runs. It is also the interface later slices
@@ -525,6 +725,14 @@ pub struct WindowState {
     pub browser: crate::browser::BrowserState,
     /// The folder-search field (its text is the query while typing).
     pub browser_search: TextEdit,
+    /// OI-208: the content-search field, kept even while the panel is closed.
+    pub content_search_query: TextEdit,
+    /// OI-210: the workspace-name field, kept even while the dialog is closed.
+    pub workspace_name: TextEdit,
+    /// OI-213: the annotation note field, kept even while the dialog is closed.
+    pub annotation_note: TextEdit,
+    /// OI-213: sidecar notes for the documents opened in this window.
+    pub(crate) annotations: crate::annotations::Annotations,
     /// The outline pane, built from the parsed headings.
     pub right: PaneState,
     /// Tab-strip gestures.
@@ -545,6 +753,12 @@ pub struct WindowState {
     pub(crate) reading_keys: crate::reading_keys::ReadingKeys,
     /// Middle-drag and empty-margin drag-to-scroll (D-06/R-28).
     pub(crate) reader_pan: crate::reader::ScrollPan,
+    /// OI-203: the structure ticks drawn on the last article frame, in strip
+    /// pixels. The view publishes them each frame and the strip's own handlers
+    /// read them on a click/drag; no state is shared with other windows.
+    pub(crate) minimap_marks: RefCell<Vec<crate::minimap::MinimapMark>>,
+    /// The article viewport height the ticks were scaled to.
+    pub(crate) minimap_height: Cell<f32>,
     /// The section line's path, timers and double-press guard (O-07–O-10).
     pub(crate) section_line: crate::section::SectionLineState,
     /// The outline's filter field; its text mirrors the active tab's `toc_filter`.
@@ -598,6 +812,10 @@ pub struct WindowState {
     pub(crate) tab_recent: Vec<TabId>,
     /// The open full-window media preview (V-01–V-10); one per window.
     pub(crate) lightbox: Option<crate::lightbox::Lightbox>,
+    /// OI-214: the full-window slide presentation, when it is showing.
+    pub presentation: PresentationState,
+    /// OI-215: the reader's typewriter/focus-mode state.
+    pub focus: FocusState,
     /// The settings dialog's transient state (P6-PREF).
     pub settings: crate::settings::SettingsState,
     /// This window is kept on top of other windows (`view.pin`, X11).
@@ -678,6 +896,10 @@ impl WindowState {
                 .collapsed(),
             browser: crate::browser::BrowserState::default(),
             browser_search: TextEdit::default(),
+            content_search_query: TextEdit::default(),
+            workspace_name: TextEdit::default(),
+            annotation_note: TextEdit::default(),
+            annotations: crate::annotations::Annotations::default(),
             right: PaneState::new(f32::from(RIGHT_WIDTH_DEFAULT))
                 .range(f32::from(RIGHT_WIDTH_DEFAULT), f32::from(RIGHT_WIDTH_MAX))
                 .collapsed(),
@@ -689,6 +911,8 @@ impl WindowState {
             reader_magnify: 0.0,
             reading_keys: crate::reading_keys::ReadingKeys::default(),
             reader_pan: crate::reader::ScrollPan::default(),
+            minimap_marks: RefCell::new(Vec::new()),
+            minimap_height: Cell::new(0.0),
             section_line: crate::section::SectionLineState::default(),
             outline_filter: TextEdit::default(),
             worker,
@@ -704,6 +928,9 @@ impl WindowState {
                     .on_link_secondary(|state: &mut WindowState, dest: &str, press: rune::PointerPress, _: &mut Tx| {
                         state.show_link_menu(dest, press);
                     })
+                    // OI-209: hovering a local Markdown link previews its target
+                    // from the in-memory parse cache. Only a click opens a tab.
+                    .on_link_hover(|state: &mut WindowState, dest, _, _| state.show_link_peek(dest))
             }),
             preview_link_wire: Rc::new(|e: rune::El| {
                 e.on_link(|state: &mut WindowState, dest: &str, tx: &mut Tx| state.open_link(dest, tx))
@@ -713,7 +940,7 @@ impl WindowState {
             block_wire: crate::preview_nav::block_wire(),
             area_wire: Rc::new(|element: rune::El, area: &lmdv_render::AreaRef| {
                 let dest = area.dest.clone();
-                element.on_press_tx(move |state: &mut WindowState, tx: &mut Tx| state.open_link(&dest, tx))
+                element.on_press(move |state: &mut WindowState, tx: &mut Tx| state.open_link(&dest, tx))
             }),
             tasks: crate::tasks::TaskState::default(),
             editor: crate::editor::EditorState::default(),
@@ -725,6 +952,8 @@ impl WindowState {
             navigation: crate::nav::NavigationState::default(),
             tab_recent: Vec::new(),
             lightbox: None,
+            presentation: PresentationState::default(),
+            focus: FocusState::default(),
             settings: crate::settings::SettingsState::default(),
             pinned: false,
             tab_actions: crate::actions::TabActionsState::default(),
@@ -797,6 +1026,202 @@ impl WindowState {
     /// The window identity.
     pub fn id(&self) -> WindowId {
         self.id
+    }
+
+    // ---- OI-214: the full-window slide presentation -----------------------
+
+    /// Whether a presentation is showing.
+    pub fn presentation_open(&self) -> bool {
+        self.presentation.open
+    }
+
+    /// Opens a presentation of the active document's parsed model (OI-214).
+    /// No I/O and no document mutation: the slides are source slices.
+    pub fn open_presentation(&mut self, tx: &mut Tx) -> bool {
+        if self.presentation.open {
+            return true;
+        }
+        let Some(tab) = self.active_tab() else { return false };
+        let Some(doc) = tab.document().cloned() else { return false };
+        let Some(model) = tab.view.reader.clone() else { return false };
+        let slides = crate::presentation::split(&model);
+        let opener = tx.focused().map(str::to_owned);
+        self.presentation = PresentationState { open: true, slides, index: 0, doc: Some(doc.id), opener };
+        tx.focus(crate::view::PRESENTATION_KEY, false);
+        true
+    }
+
+    /// Closes the presentation and returns focus to its opener (OI-214).
+    pub fn close_presentation(&mut self, tx: &mut Tx) {
+        if !self.presentation.open {
+            return;
+        }
+        let opener = self.presentation.opener.take();
+        self.presentation.open = false;
+        self.presentation.slides.clear();
+        self.presentation.index = 0;
+        if let Some(opener) = opener {
+            tx.focus(opener, false);
+        }
+    }
+
+    /// Moves to the next or previous slide, clamped without wrapping (OI-214).
+    pub fn presentation_step(&mut self, forward: bool) -> bool {
+        if !self.presentation.open {
+            return false;
+        }
+        let count = self.presentation.slides.len();
+        let index = if forward {
+            crate::presentation::next(self.presentation.index, count)
+        } else {
+            crate::presentation::previous(self.presentation.index, count)
+        };
+        if index == self.presentation.index {
+            return false;
+        }
+        self.presentation.index = index;
+        true
+    }
+
+    /// Jumps to the first or last slide (OI-214).
+    pub fn presentation_edge(&mut self, last: bool) -> bool {
+        if !self.presentation.open {
+            return false;
+        }
+        let index = if last { self.presentation.slides.len().saturating_sub(1) } else { 0 };
+        if index == self.presentation.index {
+            return false;
+        }
+        self.presentation.index = index;
+        true
+    }
+
+    /// “Go to source”: closes the presentation, activates its document and
+    /// puts the caret at the slide's first heading (or its source start when
+    /// there is no heading) through the normal edit-mode path (OI-214).
+    pub fn presentation_to_source(&mut self, tx: &mut Tx) -> bool {
+        let Some(slide) = self.presentation.slides.get(self.presentation.index).cloned() else { return false };
+        let doc = self.presentation.doc;
+        self.close_presentation(tx);
+        let Some(doc) = doc else { return false };
+        let Some(index) = self.tabs.iter().position(|tab| tab.document_id() == Some(doc)) else {
+            // The document may have been moved to another window while the
+            // modal was up: ask that window to activate it.
+            self.ui_inbox.post(UiMsg::ActivateDocument(doc));
+            return true;
+        };
+        self.active = index;
+        let byte = slide.heading_source.as_ref().map_or(slide.source.start, |range| range.start);
+        if self.tabs[index].view.mode != Mode::Editor && !self.enter_editor(None, tx) {
+            return false;
+        }
+        let len = self.tabs[index].document().map_or(byte, |document| document.buf.borrow().text().len());
+        let byte = byte.min(len);
+        if let Some(editor) = self.tabs[index].view.editor.as_mut() {
+            editor.set_selection(byte..byte);
+        }
+        tx.focus(crate::edit_ui::SOURCE_FIELD_KEY.to_owned(), false);
+        tx.scroll_into_view(crate::edit_ui::SOURCE_FIELD_KEY);
+        true
+    }
+
+    /// Presentation keys: arrows and Page Up/Down step, Home/End jump, Enter
+    /// opens the source and Escape closes. Every handled key is trapped so the
+    /// article behind the modal never scrolls (OI-214).
+    pub fn presentation_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if !self.presentation.open {
+            return false;
+        }
+        match event.key {
+            Key::Escape => {
+                self.close_presentation(tx);
+                true
+            }
+            Key::Right | Key::Down | Key::PageDown => self.presentation_step(true),
+            Key::Text(ref text) if text == " " => self.presentation_step(true),
+            Key::Left | Key::Up | Key::PageUp => self.presentation_step(false),
+            Key::Home => self.presentation_edge(false),
+            Key::End => self.presentation_edge(true),
+            Key::Enter => self.presentation_to_source(tx),
+            _ => true,
+        }
+    }
+
+    // ---- OI-215: the typewriter/focus reader ------------------------------
+
+    /// Whether focus mode is on. The preference is the single source of truth;
+    /// the cached state only holds geometry.
+    pub fn focus_enabled(&self) -> bool {
+        crate::focus_mode::is_enabled(Some(self.shared.prefs().reader.focus_mode))
+    }
+
+    /// Flips the focus-mode preference and announces the change (OI-215).
+    pub fn toggle_focus_mode(&mut self) {
+        let mut prefs = self.shared().prefs().clone();
+        prefs.reader.focus_mode = !prefs.reader.focus_mode;
+        let on = prefs.reader.focus_mode;
+        self.shared().set_prefs(prefs);
+        self.focus = FocusState::default();
+        let message = if on { lmdv_i18n::t!("focus.on").to_owned() } else { lmdv_i18n::t!("focus.off").to_owned() };
+        self.notice_kind(message, NoticeKind::Info);
+    }
+
+    /// The scroll target that keeps the active line in the comfort band,
+    /// clamped to the article's scrollable range (OI-215).
+    pub fn focus_scroll_target(&self, caret_y: f32) -> f32 {
+        let scroll = self.focus.scroll;
+        let target = crate::focus_mode::caret_scroll_target(scroll.offset, scroll.viewport, caret_y, 0.5);
+        target.min(scroll.max.max(0.0)).max(0.0)
+    }
+
+    /// The dim bands around the active line, in viewport points (OI-215).
+    pub fn focus_dim_regions(&self) -> Vec<crate::focus_mode::FocusRegion> {
+        if !self.focus_enabled() {
+            return Vec::new();
+        }
+        let scroll = self.focus.scroll;
+        let caret_y = self.focus.caret_y.unwrap_or(scroll.offset + scroll.viewport * 0.5);
+        let centre = caret_y - scroll.offset;
+        let band = (self.shared.prefs().reader.size as f32) * 1.6;
+        crate::focus_mode::dim_regions(
+            scroll.viewport,
+            crate::focus_mode::FocusRegion { top: centre - band, bottom: centre + band },
+        )
+    }
+
+    /// Tracks the article scroll for focus mode (OI-215). The caret starts at
+    /// the viewport centre and follows a hand scroll, so the comfort band stays
+    /// under the line being read; a pending reveal re-centres it through
+    /// `caret_scroll_target`, clamped to the article's scroll range.
+    pub(crate) fn poll_focus(&mut self, tx: &mut Tx) -> bool {
+        if !self.focus_enabled() {
+            return self.focus.caret_y.take().is_some();
+        }
+        if self.active_tab().is_none_or(|tab| tab.view.mode != Mode::Viewer || tab.view.reader.is_none()) {
+            return false;
+        }
+        let scroll = self.scroll_snapshot();
+        // A headless first frame (or a viewport that has not reported yet) has
+        // no geometry; keep the seeded snapshot so the overlay still draws.
+        if scroll.viewport <= 0.0 {
+            return false;
+        }
+        let previous = self.focus.scroll;
+        self.focus.scroll = scroll;
+        let mut changed = previous.offset != scroll.offset || previous.viewport != scroll.viewport;
+        if self.focus.caret_y.is_none() || self.scroll_signal().by_hand {
+            self.focus.caret_y = Some(scroll.offset + scroll.viewport * 0.5);
+            changed = true;
+        }
+        if self.focus.reveal {
+            self.focus.reveal = false;
+            let target = self.focus_scroll_target(self.focus.caret_y.unwrap_or(0.0));
+            if (target - scroll.offset).abs() > 0.5 {
+                tx.scroll_to_y(crate::reader::ARTICLE_SCROLL_KEY, target);
+            }
+            changed = true;
+        }
+        changed
     }
 
     /// Applies a launch in this window: open the file with its pending line and
@@ -1047,6 +1472,8 @@ impl WindowState {
         self.ui.notice = None;
         self.ui.block_menu = None;
         self.ui.link_menu = None;
+        self.ui.task_inbox = None;
+        self.ui.template_picker = false;
         self.ui.reveal_tab = None;
         self.close_palette();
         self.close_tab_list();
@@ -1241,6 +1668,23 @@ impl WindowState {
         tab
     }
 
+    /// Like [`Self::open_synthetic`] but with a real file key, so link
+    /// resolution and backlinks can be exercised without any disk I/O.
+    pub(crate) fn open_synthetic_file(&mut self, path: PathBuf, text: &str) -> TabId {
+        let id = self.shared.docs_mut().allocate_id();
+        let doc = Rc::new(Document::ready(
+            id,
+            DocumentKey::File(path.clone()),
+            title_for_path(&path),
+            SourceBuffer::new(text),
+        ));
+        self.shared.docs_mut().insert_ready(doc.clone());
+        let revision = doc.revision();
+        let model = Arc::new(lmdv_md::parse_with_revision(text, revision));
+        self.shared.store_parsed(id, revision, Ok(model));
+        self.attach_document(doc)
+    }
+
     pub(crate) fn attach_document(&mut self, doc: Rc<Document>) -> TabId {
         self.attach_document_at(doc, None, None)
     }
@@ -1432,6 +1876,10 @@ impl WindowState {
         self.editor.format_menu = None;
         self.ui.block_menu = None;
         self.ui.link_menu = None;
+        // OI-209: a tab change drops the hovered link's preview with it.
+        self.clear_link_peek();
+        // The task inbox is window-wide (it lists every tab), so a tab change
+        // must not close it: a row may activate its owning tab to toggle there.
         self.share.menu_open = false;
         self.tables.preview = None;
         self.tables.target = None;
@@ -1495,6 +1943,800 @@ impl WindowState {
         };
         if aimed {
             self.editor.line_reveal = Some(id);
+        }
+    }
+
+    // ---- OI-202: workspace task inbox -------------------------------------
+
+    /// Opens the task inbox, collecting tasks from every open document that
+    /// has a parsed model. The items borrow the documents' current models and
+    /// paths only for the duration of `collect`; no file I/O happens here.
+    pub(crate) fn open_task_inbox(&mut self) {
+        let mut inputs: Vec<(DocumentId, PathBuf, Arc<MdDoc>)> = Vec::new();
+        for tab in &self.tabs {
+            let Some(document) = tab.document() else { continue };
+            let Some(model) = tab.view.reader.as_ref() else { continue };
+            let path = document.key.borrow().path().map(Path::to_path_buf).unwrap_or_default();
+            inputs.push((document.id, path, Arc::clone(model)));
+        }
+        let items =
+            crate::task_inbox::collect(inputs.iter().map(|(id, path, model)| (*id, path.as_path(), model.as_ref())));
+        self.ui.task_inbox = Some(items);
+    }
+
+    /// Closes the task inbox panel.
+    pub(crate) fn close_task_inbox(&mut self) {
+        self.ui.task_inbox = None;
+    }
+
+    /// Brings a task's owning tab forward. `toggle_task` always acts on the
+    /// active document, so a row from another tab must activate it first.
+    fn activate_task_doc(&mut self, doc: DocumentId) -> bool {
+        self.index_of_document(doc).is_some_and(|index| self.activate_index(index))
+    }
+
+    /// Focuses a task's tab and source line (the label half of an inbox row).
+    pub(crate) fn focus_task_inbox_item(&mut self, index: usize) {
+        let Some(item) = self.ui.task_inbox.as_ref().and_then(|items| items.get(index)).cloned() else { return };
+        let Some(model) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.document_id() == Some(item.doc))
+            .and_then(|tab| tab.view.reader.as_ref())
+            .cloned()
+        else {
+            return;
+        };
+        if !self.activate_task_doc(item.doc) {
+            return;
+        }
+        self.ui.task_inbox = None;
+        self.set_pending_line(model.line_of(item.source.start) + 1);
+    }
+
+    /// Toggles a task through the reader's own `TaskRef`/`toggle_task` path,
+    /// so the file write, dirty flag and Undo notice are unchanged. The
+    /// marker's exact source range disambiguates the item; `item`/`label` are
+    /// only the fallback when a source map is missing.
+    pub(crate) fn toggle_task_inbox_item(&mut self, index: usize) {
+        let Some(item) = self.ui.task_inbox.as_ref().and_then(|items| items.get(index)).cloned() else { return };
+        if !self.activate_task_doc(item.doc) {
+            return;
+        }
+        let task = lmdv_render::TaskRef {
+            block: item.block_key,
+            item: 0,
+            checked: item.checked,
+            label: item.text,
+            source: item.source,
+        };
+        self.toggle_task(&task);
+    }
+
+    // ---- OI-207/OI-208: documents already parsed in this window -----------
+
+    /// The open documents' parsed models, with their paths and the revision
+    /// each model came from. Backlinks, content search and link peeks all read
+    /// these; none of them touches the filesystem.
+    fn open_parsed_models(&self) -> Vec<(DocumentId, PathBuf, u64, Arc<MdDoc>)> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| {
+                let document = tab.document()?;
+                let model = tab.view.reader.as_ref()?;
+                let path = document.key.borrow().path().map(Path::to_path_buf)?;
+                Some((document.id, path, tab.view.reader_revision.unwrap_or(0), Arc::clone(model)))
+            })
+            .collect()
+    }
+
+    /// A stable signature of the parsed models behind a search: the same query
+    /// over the same revisions never scans the documents twice.
+    fn models_signature(models: &[(DocumentId, PathBuf, u64, Arc<MdDoc>)]) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for (id, path, revision, _) in models {
+            id.0.hash(&mut hasher);
+            revision.hash(&mut hasher);
+            path.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    // ---- OI-207: local backlinks ------------------------------------------
+
+    /// Opens the backlinks panel for the document in front. The index is built
+    /// from this window's already-parsed tabs; clicking a row activates its tab
+    /// and source line through the ordinary activation/`set_pending_line` path.
+    pub(crate) fn open_backlinks(&mut self) {
+        let models = self.open_parsed_models();
+        let index = crate::backlinks::BacklinkIndex::build(
+            models.iter().map(|(id, path, _, model)| (*id, path.as_path(), model.as_ref())),
+        );
+        let target = self.active_path().unwrap_or_default();
+        let aliases: Vec<String> = self
+            .active_tab()
+            .into_iter()
+            .flat_map(|tab| {
+                let stem = target.file_stem().map(|stem| stem.to_string_lossy().into_owned());
+                stem.into_iter().chain(std::iter::once(tab.title()))
+            })
+            .collect();
+        let rows = index
+            .for_target(&target, &aliases)
+            .into_iter()
+            .map(|link| BacklinkRow {
+                from_doc: link.from_doc,
+                from_path: link.from_path.clone(),
+                target: link.target.clone(),
+                source: link.source.clone(),
+            })
+            .collect();
+        self.ui.backlinks = Some(BacklinksPanel { rows });
+    }
+
+    /// Closes the backlinks panel.
+    pub(crate) fn close_backlinks(&mut self) {
+        self.ui.backlinks = None;
+    }
+
+    /// Brings a backlink's source tab forward at the linking line.
+    pub(crate) fn focus_backlink(&mut self, index: usize) {
+        let Some(row) = self.ui.backlinks.as_ref().and_then(|panel| panel.rows.get(index)).cloned() else { return };
+        let found = self.index_of_document(row.from_doc).is_some_and(|tab_index| self.activate_index(tab_index));
+        self.ui.backlinks = None;
+        if !found {
+            return;
+        }
+        let line = self.tabs[self.active].view.reader.as_ref().map(|model| model.line_of(row.source.start) + 1);
+        if let Some(line) = line {
+            self.set_pending_line(line);
+        }
+    }
+
+    // ---- OI-208: content search over open documents ------------------------
+
+    /// The cap on a content-search result list, so one common word in many
+    /// open documents cannot build an unbounded panel.
+    pub const CONTENT_HITS_CAP: usize = 200;
+
+    /// Opens the content-search panel, optionally with a query from the palette.
+    pub(crate) fn open_content_search(&mut self, query: Option<String>) {
+        if let Some(query) = query {
+            self.content_search_query.replace_text(query);
+        }
+        self.ui.content_search.get_or_insert_with(ContentSearchPanel::default);
+        self.refresh_content_search();
+    }
+
+    /// Recomputes hits only when the query or a parsed model's revision changed.
+    pub(crate) fn content_search_query_changed(&mut self) {
+        self.refresh_content_search();
+    }
+
+    fn refresh_content_search(&mut self) {
+        let models = self.open_parsed_models();
+        let signature = Self::models_signature(&models);
+        let query = self.content_search_query.text.clone();
+        let Some(panel) = self.ui.content_search.as_mut() else { return };
+        if panel.query == query && panel.signature == signature {
+            return;
+        }
+        panel.query = query.clone();
+        panel.signature = signature;
+        let mut all = if query.trim().is_empty() {
+            Vec::new()
+        } else {
+            crate::content_search::search(
+                models.iter().map(|(id, path, _, model)| (*id, path.as_path(), model.as_ref())),
+                &query,
+                0,
+            )
+        };
+        panel.total = all.len();
+        all.truncate(Self::CONTENT_HITS_CAP);
+        panel.hits = all;
+    }
+
+    /// Closes the content-search panel.
+    pub(crate) fn close_content_search(&mut self) {
+        self.ui.content_search = None;
+    }
+
+    /// Checks the open documents' signature once per poll: a newly parsed
+    /// revision refreshes the hits, while a quiet window never scans.
+    pub(crate) fn poll_content_search(&mut self) -> bool {
+        if self.ui.content_search.is_none() {
+            return false;
+        }
+        let signature = Self::models_signature(&self.open_parsed_models());
+        if self.ui.content_search.as_ref().is_some_and(|panel| panel.signature == signature) {
+            return false;
+        }
+        self.refresh_content_search();
+        true
+    }
+
+    /// Escape closes the panel and hands the keyboard back.
+    pub(crate) fn content_search_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if event.key != Key::Escape {
+            return false;
+        }
+        self.close_content_search();
+        tx.blur();
+        true
+    }
+
+    /// Opens a hit at its source line, activating its tab or opening its file.
+    pub(crate) fn open_content_hit(&mut self, index: usize) {
+        let Some(hit) = self.ui.content_search.as_ref().and_then(|panel| panel.hits.get(index)).cloned() else {
+            return;
+        };
+        self.ui.content_search = None;
+        match self.index_of_document(hit.doc) {
+            Some(tab_index) => {
+                self.activate_index(tab_index);
+            }
+            None => {
+                self.open_path(hit.path);
+            }
+        }
+        self.set_pending_line(hit.line);
+    }
+
+    // ---- OI-210: named workspaces -----------------------------------------
+
+    /// The stored names, read from `Prefs` through the pure workspace helpers.
+    fn workspace_names(&self) -> Vec<String> {
+        let file = crate::settings::workspace_file_from_prefs(&self.shared().prefs());
+        crate::workspaces::names(&file)
+    }
+
+    /// Opens the workspace dialog with one action highlighted.
+    pub(crate) fn open_workspaces(&mut self, action: WorkspaceAction) {
+        let names = self.workspace_names();
+        self.ui.workspaces = Some(WorkspacePanel { action, names });
+    }
+
+    /// Closes the workspace dialog.
+    pub(crate) fn close_workspaces(&mut self) {
+        self.ui.workspaces = None;
+    }
+
+    /// Enter in the name field runs the action the command opened the dialog
+    /// for; Escape closes it. The buttons remain available for the other two.
+    pub(crate) fn workspace_name_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        match event.key {
+            Key::Enter => {
+                match self.ui.workspaces.as_ref().map(|panel| panel.action).unwrap_or_default() {
+                    WorkspaceAction::Save => self.save_workspace(),
+                    WorkspaceAction::Restore => self.restore_workspace(),
+                    WorkspaceAction::Delete => self.delete_workspace(),
+                }
+                true
+            }
+            Key::Escape => {
+                self.close_workspaces();
+                tx.blur();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Copies a listed workspace's name into the name field.
+    pub(crate) fn select_workspace(&mut self, index: usize) {
+        let Some(name) = self.ui.workspaces.as_ref().and_then(|panel| panel.names.get(index)).cloned() else { return };
+        self.workspace_name.replace_text(name);
+    }
+
+    fn refresh_workspace_names(&mut self) {
+        let names = self.workspace_names();
+        if let Some(panel) = self.ui.workspaces.as_mut() {
+            panel.names = names;
+        }
+    }
+
+    /// Saves the current tabs' file paths under the name in the field.
+    pub(crate) fn save_workspace(&mut self) {
+        let name = self.workspace_name.text.trim().to_owned();
+        if name.is_empty() {
+            self.notice(lmdv_i18n::t!("workspace.name"));
+            return;
+        }
+        let paths: Vec<PathBuf> =
+            self.tabs.iter().filter_map(|tab| tab.document()?.key.borrow().path().map(Path::to_path_buf)).collect();
+        let prefs = self.shared().prefs().clone();
+        let mut file = crate::settings::workspace_file_from_prefs(&prefs);
+        crate::workspaces::upsert(&mut file, name.clone(), paths);
+        self.shared().set_prefs(crate::settings::prefs_with_workspace_file(&prefs, &file));
+        self.refresh_workspace_names();
+        self.notice(lmdv_i18n::t!("workspace.saved", "name" => name));
+    }
+
+    /// Reopens a saved workspace's paths through the normal open flow.
+    pub(crate) fn restore_workspace(&mut self) {
+        let name = self.workspace_name.text.trim().to_owned();
+        let prefs = self.shared().prefs().clone();
+        let file = crate::settings::workspace_file_from_prefs(&prefs);
+        let Some(workspace) = crate::workspaces::find(&file, &name).cloned() else {
+            self.notice(lmdv_i18n::t!("workspace.notFound", "name" => name));
+            return;
+        };
+        let restored = workspace.name.clone();
+        self.ui.workspaces = None;
+        for path in workspace.paths {
+            self.open_path(path);
+        }
+        self.notice(lmdv_i18n::t!("workspace.restored", "name" => restored));
+    }
+
+    /// Deletes the named workspace from `Prefs`.
+    pub(crate) fn delete_workspace(&mut self) {
+        let name = self.workspace_name.text.trim().to_owned();
+        let prefs = self.shared().prefs().clone();
+        let mut file = crate::settings::workspace_file_from_prefs(&prefs);
+        if !crate::workspaces::remove(&mut file, &name) {
+            self.notice(lmdv_i18n::t!("workspace.notFound", "name" => name));
+            return;
+        }
+        self.shared().set_prefs(crate::settings::prefs_with_workspace_file(&prefs, &file));
+        self.refresh_workspace_names();
+        self.notice(lmdv_i18n::t!("workspace.deleted", "name" => name));
+    }
+
+    // ---- OI-212: compare two open tabs ------------------------------------
+
+    /// The file-backed tabs in this window, in tab order, for the picker.
+    pub(crate) fn compare_documents(&self) -> Vec<CompareDoc> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| {
+                let document = tab.document()?;
+                let path = document.key.borrow().path().map(Path::to_path_buf).unwrap_or_default();
+                Some(CompareDoc { doc: document.id, path, title: tab.full_title() })
+            })
+            .collect()
+    }
+
+    /// Opens the picker. The active document is preselected on the left and the
+    /// first other one on the right; both can be changed.
+    pub(crate) fn open_compare(&mut self) {
+        let docs = self.compare_documents();
+        if docs.len() < 2 {
+            self.notice(lmdv_i18n::t!("compare.needTwo"));
+            return;
+        }
+        let active = self.active_document_id();
+        let left = active.and_then(|doc| docs.iter().find(|entry| entry.doc == doc).cloned());
+        let right = docs.iter().find(|entry| Some(entry.doc) != active).cloned();
+        self.ui.compare = Some(CompareState { left, right, rows: Vec::new(), diff_open: false });
+    }
+
+    pub(crate) fn close_compare(&mut self) {
+        self.ui.compare = None;
+    }
+
+    /// Chooses `index` as the left (old) or right (new) side and returns to the
+    /// picker so a new comparison can be built.
+    pub(crate) fn compare_choose(&mut self, index: usize, right: bool) {
+        let Some(entry) = self.compare_documents().get(index).cloned() else { return };
+        let Some(panel) = self.ui.compare.as_mut() else { return };
+        if right {
+            panel.right = Some(entry);
+        } else {
+            panel.left = Some(entry);
+        }
+        panel.diff_open = false;
+        panel.rows.clear();
+    }
+
+    /// Builds the side-by-side rows from the two in-memory buffers. No file is
+    /// read: both documents are already open, and the diff engine is pure.
+    pub(crate) fn run_compare(&mut self) {
+        let (left, right) = {
+            let Some(panel) = self.ui.compare.as_ref() else { return };
+            let (Some(left), Some(right)) = (panel.left.clone(), panel.right.clone()) else { return };
+            (left, right)
+        };
+        let old = self.document_text(left.doc);
+        let new = self.document_text(right.doc);
+        let rows = crate::diff_view::rows(&old, &new);
+        if let Some(panel) = self.ui.compare.as_mut() {
+            panel.rows = rows;
+            panel.diff_open = true;
+        }
+    }
+
+    /// The LF-normalized text of an open document, for the diff view.
+    fn document_text(&self, doc: DocumentId) -> String {
+        self.shared.docs().get(doc).map(|document| document.text().text().to_owned()).unwrap_or_default()
+    }
+
+    pub(crate) fn compare_back(&mut self) {
+        if let Some(panel) = self.ui.compare.as_mut() {
+            panel.diff_open = false;
+            panel.rows.clear();
+        }
+    }
+
+    /// A diff row's line on either side is a real source line: activate that
+    /// tab and reveal it. The modal closes first; the diff stays read-only.
+    pub(crate) fn compare_source(&mut self, from_left: bool, line: usize) {
+        let doc = {
+            let Some(panel) = self.ui.compare.as_ref() else { return };
+            let side = if from_left { &panel.left } else { &panel.right };
+            let Some(entry) = side else { return };
+            entry.doc
+        };
+        self.ui.compare = None;
+        let found = self.index_of_document(doc).is_some_and(|index| self.activate_index(index));
+        if found {
+            self.set_pending_line(line + 1);
+        }
+    }
+
+    // ---- OI-213: annotation sidecars --------------------------------------
+
+    /// The current reading block's key and source range, used when there is no
+    /// text selection to annotate.
+    fn annotation_block(&self) -> Option<(DocumentId, PathBuf, String, Range<usize>)> {
+        let tab = self.active_tab()?;
+        let document = tab.document()?;
+        let path = document.key.borrow().path().map(Path::to_path_buf)?;
+        let model = tab.view.reader.as_ref()?;
+        if model.block_spans.is_empty() {
+            return None;
+        }
+        let index = self.reading.reader_block.get().unwrap_or(0).min(model.block_spans.len() - 1);
+        let span = model.block_spans.get(index)?;
+        Some((document.id, path, span.key.clone(), span.source.clone()))
+    }
+
+    /// Opens the note dialog for the current reading block, or for an explicit
+    /// selection mapped back to its source bytes.
+    pub(crate) fn open_annotation(&mut self) {
+        let Some((doc, path, block_key, range)) = self.annotation_block() else {
+            self.notice(lmdv_i18n::t!("ann.none"));
+            return;
+        };
+        self.annotation_note.replace_text(String::new());
+        self.ui.annotation = Some(AnnotationTarget { doc, path, block_key, range });
+    }
+
+    /// Ctrl+Shift+M over a reader selection: annotate the block that owns the
+    /// selected text. Falls back to the block at the selection's source offset
+    /// when the selection has no block key of its own.
+    pub(crate) fn annotate_selection(&mut self, tx: &mut rune::Tx) -> bool {
+        let Some(selection) = tx.text_selection().cloned() else { return false };
+        let Some(tab) = self.active_tab() else { return false };
+        let (Some(document), Some(model)) = (tab.document().cloned(), tab.view.reader.as_ref().cloned()) else {
+            return false;
+        };
+        let Some(path) = document.key.borrow().path().map(Path::to_path_buf) else { return false };
+        let first = selection.texts().first();
+        let key = first.and_then(|text| text.key()).unwrap_or_default();
+        let at = first.map(|text| text.range().start).unwrap_or(0);
+        let index = model
+            .block_spans
+            .iter()
+            .position(|span| span.key == key)
+            .or_else(|| model.block_spans.iter().position(|span| span.source.contains(&at)));
+        let Some(span) = index.and_then(|index| model.block_spans.get(index)) else { return false };
+        self.open_annotation_at(document.id, path, span.key.clone(), span.source.clone());
+        true
+    }
+
+    pub(crate) fn open_annotation_at(
+        &mut self,
+        doc: DocumentId,
+        path: PathBuf,
+        block_key: String,
+        range: Range<usize>,
+    ) {
+        self.annotation_note.replace_text(String::new());
+        self.ui.annotation = Some(AnnotationTarget { doc, path, block_key, range });
+    }
+
+    pub(crate) fn close_annotation(&mut self) {
+        self.ui.annotation = None;
+    }
+
+    /// Enter saves the note; Escape closes the dialog. Shift+Return inserts a
+    /// newline in the (multi-line) note field.
+    pub(crate) fn annotation_note_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        match event.key {
+            Key::Escape => {
+                self.close_annotation();
+                tx.blur();
+                true
+            }
+            Key::Enter if !event.mods.shift && !event.mods.ctrl && !event.mods.cmd => {
+                self.save_annotation();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Adds the note to the in-memory sidecar and writes it on a worker. The
+    /// document is never touched; a failure is a notice, not a blocked read.
+    pub(crate) fn save_annotation(&mut self) {
+        let Some(target) = self.ui.annotation.clone() else { return };
+        let note = self.annotation_note.text.trim().to_owned();
+        if note.is_empty() {
+            return;
+        }
+        let document = target.path.to_string_lossy().into_owned();
+        self.annotations.add(lmdv_io::annotations::Annotation {
+            document: document.clone(),
+            block_key: target.block_key.clone(),
+            range: target.range.clone(),
+            note,
+        });
+        let file = lmdv_io::annotations::AnnotationFile {
+            schema: lmdv_io::annotations::ANNOTATION_SCHEMA,
+            annotations: self.annotations.for_document(&target.path).into_iter().cloned().collect(),
+        };
+        self.ui.annotation = None;
+        let sidecar = lmdv_io::annotations::sidecar_path(&target.path);
+        self.shared.jobs().save_annotations(self.worker.clone(), target.doc, sidecar, file);
+    }
+
+    /// Accepts a sidecar read. A missing file is an empty set; an unreadable one
+    /// is a warning notice only — reading the Markdown never waits on it.
+    pub(crate) fn finish_annotations_loaded(
+        &mut self,
+        doc: DocumentId,
+        result: Result<lmdv_io::annotations::AnnotationFile, lmdv_io::ReadError>,
+    ) -> bool {
+        let Some(document) = self.shared.docs().get(doc) else { return false };
+        let Some(path) = document.key.borrow().path().map(Path::to_path_buf) else { return false };
+        match result {
+            Ok(file) => {
+                self.annotations.replace(&path, file.annotations);
+                false
+            }
+            Err(lmdv_io::ReadError::NotFound(_)) => {
+                self.annotations.replace(&path, Vec::new());
+                false
+            }
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("ann.loadFailed", "err" => error), NoticeKind::Warning);
+                true
+            }
+        }
+    }
+
+    pub(crate) fn finish_annotations_saved(&mut self, result: Result<(), lmdv_io::WriteError>) -> bool {
+        match result {
+            Ok(()) => self.notice(lmdv_i18n::t!("ann.saved")),
+            Err(error) => {
+                self.notice_kind(lmdv_i18n::t!("ann.saveFailed", "err" => error), NoticeKind::Error);
+            }
+        }
+        true
+    }
+
+    pub(crate) fn finish_text_written(&mut self, kind: TextWriteKind, result: Result<(), lmdv_io::WriteError>) -> bool {
+        match (kind, result) {
+            (TextWriteKind::Annotations, Ok(())) => self.notice(lmdv_i18n::t!("ann.exported")),
+            (TextWriteKind::Annotations, Err(error)) => {
+                self.notice_kind(lmdv_i18n::t!("ann.exportFailed", "err" => error), NoticeKind::Error);
+            }
+            (TextWriteKind::Csv, Ok(())) => self.notice(lmdv_i18n::t!("table.exported")),
+            (TextWriteKind::Csv, Err(error)) => {
+                self.notice_kind(lmdv_i18n::t!("table.csvFailed", "err" => error), NoticeKind::Error);
+            }
+        }
+        true
+    }
+
+    /// Writes the active document's notes as a Markdown report beside it. The
+    /// write runs on a worker through `lmdv-io`'s atomic writer.
+    pub(crate) fn export_annotations(&mut self) {
+        let Some(path) = self.active_path() else { return };
+        let items = self.annotations.for_document(&path).into_iter().cloned().collect::<Vec<_>>();
+        if items.is_empty() {
+            self.notice(lmdv_i18n::t!("ann.none"));
+            return;
+        }
+        let source = self.document_text(self.active_document_id().unwrap_or(lmdv_core::DocumentId(0)));
+        let markdown = annotations_markdown(&path, &items, &source);
+        let target = path.with_extension("annotations.md");
+        self.shared.jobs().write_text(self.worker.clone(), target, markdown, TextWriteKind::Annotations);
+    }
+
+    /// The block wire that adds a margin mark to annotated blocks. It composes
+    /// with the existing block wire so double-click and context menu still work.
+    pub(crate) fn annotation_block_wire(
+        &self,
+        base: lmdv_render::BlockWire,
+        kit: &rune_kit::Kit,
+    ) -> lmdv_render::BlockWire {
+        let keys: Rc<Vec<String>> = Rc::new(
+            self.active_tab()
+                .and_then(|tab| tab.document())
+                .and_then(|doc| doc.key.borrow().path().map(Path::to_path_buf))
+                .map(|path| {
+                    self.annotations.for_document(&path).iter().map(|item| item.block_key.clone()).collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+        );
+        let accent = kit.c.text_accent;
+        Rc::new(move |element: rune::El, block: &lmdv_render::BlockRef| {
+            let element = base(element, block);
+            if keys.iter().any(|key| key == &block.key) {
+                element.child(
+                    rune::el()
+                        .key(format!("annotation-mark-{}", block.key))
+                        .pin(Some(0.0), Some(3.0), None, None)
+                        .w(5.0)
+                        .h(5.0)
+                        .radius(3.0)
+                        .fill(accent)
+                        .a11y_hidden(),
+                )
+            } else {
+                element
+            }
+        })
+    }
+
+    // ---- OI-203: structure minimap ----------------------------------------
+
+    /// Maps a pointer y on the article's minimap strip to its nearest tick and
+    /// reveals that source line. The marks are the ones this frame drew, so
+    /// the hit is exactly what the user sees.
+    pub(crate) fn minimap_jump(&mut self, y: f32) {
+        let (marks, height) = {
+            let marks = self.minimap_marks.borrow().clone();
+            (marks, self.minimap_height.get())
+        };
+        let Some(index) = crate::minimap::hit_test(&marks, y, height) else { return };
+        let Some(start) = marks.get(index).map(|mark| mark.source.start) else { return };
+        let line = self.active_tab().and_then(|tab| tab.view.reader.as_ref()).map(|model| model.line_of(start) + 1);
+        if let Some(line) = line {
+            self.set_pending_line(line);
+        }
+    }
+
+    // ---- OI-204: copy a heading's anchor link -----------------------------
+
+    /// Puts `file.md#section` on the clipboard, reporting the write's ack with
+    /// the same notice style every other copy in the app uses.
+    fn copy_heading_link(&mut self, heading_text: &str, tx: &mut Tx) {
+        let path = self
+            .active_tab()
+            .and_then(|tab| tab.document())
+            .and_then(|doc| doc.key.borrow().path().map(Path::to_path_buf))
+            .unwrap_or_default();
+        let link = crate::anchor_link::anchor_link(&path, heading_text);
+        tx.copy_then(link, |state: &mut WindowState, result, _| match result {
+            Ok(()) => state.notice(lmdv_i18n::t!("msg.linkCopied")),
+            Err(error) => {
+                state.notice_kind(lmdv_i18n::t!("msg.copyFailed", "err" => error.to_string()), NoticeKind::Error)
+            }
+        });
+    }
+
+    /// The palette/command action: the heading at the top of the reader, or
+    /// the nearest preceding one, or the document's first heading.
+    pub(crate) fn copy_current_heading_link(&mut self, tx: &mut Tx) {
+        let (model, at) = {
+            let Some(tab) = self.active_tab() else { return };
+            (tab.view.reader.clone(), self.reading.reader_block.get())
+        };
+        let Some(model) = model else {
+            self.notice(lmdv_i18n::t!("task.notReady"));
+            return;
+        };
+        let heading = match at {
+            Some(at) => model
+                .headings
+                .iter()
+                .find(|heading| heading.block == at)
+                .or_else(|| model.headings.iter().rfind(|heading| heading.block <= at)),
+            None => None,
+        }
+        .or_else(|| model.headings.first());
+        if let Some(heading) = heading {
+            let text = heading.text.clone();
+            self.copy_heading_link(&text, tx);
+        }
+    }
+
+    /// The block-menu action: the heading whose top-level block was clicked.
+    pub(crate) fn copy_block_heading_link(&mut self, block_key: &str, tx: &mut Tx) {
+        let model = {
+            let Some(tab) = self.active_tab() else { return };
+            tab.view.reader.clone()
+        };
+        let Some(model) = model else { return };
+        let Some(index) = model.block_spans.iter().position(|span| span.key == block_key) else { return };
+        if let Some(heading) = model.headings.iter().find(|heading| heading.block == index) {
+            let text = heading.text.clone();
+            self.copy_heading_link(&text, tx);
+        }
+    }
+
+    // ---- OI-205: new from template ----------------------------------------
+
+    pub(crate) fn open_template_picker(&mut self) {
+        self.ui.template_picker = true;
+    }
+
+    pub(crate) fn close_template_picker(&mut self) {
+        self.ui.template_picker = false;
+    }
+
+    /// Creates an untitled, ready document from a built-in template. The
+    /// leading YAML front matter is stripped: there is no file to name yet,
+    /// so only the Markdown skeleton is useful. No disk I/O takes place.
+    pub(crate) fn new_from_template(&mut self, id: &str) {
+        let Some(template) = crate::templates::BUILTIN.iter().find(|template| template.id == id) else { return };
+        let body = crate::templates::after_front_matter(template.body);
+        let title = lmdv_i18n::text(lmdv_i18n::key(template.label_key)).to_owned();
+        self.ui.template_picker = false;
+        self.open_synthetic(&title, body);
+    }
+
+    // ---- OI-206: reading queue --------------------------------------------
+
+    /// The active document's file path, when it can be queued.
+    pub(crate) fn reading_queue_target(&self) -> Option<PathBuf> {
+        self.active_tab().and_then(|tab| tab.document()).and_then(|doc| doc.key.borrow().path().map(Path::to_path_buf))
+    }
+
+    /// Rebuilds the app's ordered queue from the persisted path list.
+    fn reading_queue(&self) -> crate::reading_queue::ReadingQueue {
+        let prefs = self.shared.prefs();
+        let mut queue = crate::reading_queue::ReadingQueue::default();
+        for path in &prefs.reading_queue {
+            queue.enqueue(path.clone());
+        }
+        queue
+    }
+
+    /// Persists a queue through the one preference writer (a coalesced
+    /// `prefs.json` patch), with no new store file.
+    fn save_reading_queue(&self, queue: &crate::reading_queue::ReadingQueue) {
+        let mut prefs = self.shared.prefs().clone();
+        prefs.reading_queue = queue.paths();
+        self.shared.set_prefs(prefs);
+    }
+
+    pub(crate) fn reading_queue_contains(&self, path: &Path) -> bool {
+        self.reading_queue().contains(path)
+    }
+
+    pub(crate) fn reading_queue_add(&mut self) {
+        let Some(path) = self.reading_queue_target() else { return };
+        let mut queue = self.reading_queue();
+        queue.enqueue(path);
+        self.save_reading_queue(&queue);
+        self.notice(lmdv_i18n::t!("msg.queueAdded"));
+    }
+
+    pub(crate) fn reading_queue_remove(&mut self) {
+        let Some(path) = self.reading_queue_target() else { return };
+        let mut queue = self.reading_queue();
+        queue.dequeue(&path);
+        self.save_reading_queue(&queue);
+        self.notice(lmdv_i18n::t!("msg.queueRemoved"));
+    }
+
+    /// Opens the first queued path with no stored reading position. The
+    /// predicate is the store's existing position table: a document with a
+    /// remembered place counts as read, one without as unread.
+    pub(crate) fn reading_queue_next(&mut self, _tx: &mut Tx) {
+        let queue = self.reading_queue();
+        let next = queue.next_unread(&|path: &Path| self.shared.position_for(path).is_some());
+        match next {
+            Some(path) => {
+                self.open_path(path);
+            }
+            None if queue.paths().is_empty() => self.notice(lmdv_i18n::t!("msg.queueEmpty")),
+            None => self.notice(lmdv_i18n::t!("msg.queueAllRead")),
         }
     }
 
@@ -1698,6 +2940,9 @@ impl WindowState {
     /// Releases a tab's document references. The caller has already removed it
     /// from `tabs`.
     fn release_tab(&mut self, tab: Tab) {
+        if let Some(media) = &tab.view.media {
+            media.release();
+        }
         let closing = tab.document_id();
         if let TabSource::Document(doc) = &tab.source {
             self.loads.forget(doc.id);
@@ -2090,10 +3335,12 @@ impl WindowState {
         changed |= self.apply_line_target(now, tx);
         changed |= self.poll_line_reveal(tx);
         changed |= self.poll_reader_find(now, tx);
+        changed |= self.poll_content_search();
         changed |= self.poll_palette(now, tx);
         changed |= self.poll_tables(now, tx);
         changed |= self.poll_lightbox();
         changed |= self.poll_reading(now, tx);
+        changed |= self.poll_focus(tx);
         changed |= self.poll_reading_keys(now);
         // One context menu at a time: a right-click that reaches a block after a
         // link's menu was open replaces it (OI-195).
@@ -2103,6 +3350,13 @@ impl WindowState {
         // The link menu is the reader's; leaving reading mode drops it.
         if self.ui.link_menu.is_some() && self.active_tab().is_none_or(|tab| tab.view.mode != Mode::Viewer) {
             self.ui.link_menu = None;
+            changed = true;
+        }
+        // OI-214: a presentation belongs to the document that opened it. A tab
+        // or document change while the modal is up closes it rather than paging
+        // another file's slides.
+        if self.presentation.open && self.active_tab().and_then(Tab::document_id) != self.presentation.doc {
+            self.close_presentation(tx);
             changed = true;
         }
         changed |= self.poll_tab_pulses(now, tx);
@@ -2326,6 +3580,14 @@ impl WindowState {
                         if !self.restored_docs.remove(&doc) {
                             self.shared.record_recent(path.clone(), unix_millis());
                         }
+                        // OI-213: load the note sidecar off the UI thread. A
+                        // missing sidecar completes as an empty set; reading the
+                        // document never waits for it.
+                        self.shared.jobs().load_annotations(
+                            self.worker.clone(),
+                            doc,
+                            lmdv_io::annotations::sidecar_path(&path),
+                        );
                         // A reload may reset the buffer revision to zero; forget
                         // the old model so the parse job cannot look current.
                         self.shared.forget_parsed(doc);
@@ -2406,6 +3668,10 @@ impl WindowState {
             JobMsg::LinkResolved { tab, doc, dest, fragment, placement, result, .. } => {
                 self.finish_link_resolve(tab, doc, dest, fragment, placement, result, tx)
             }
+            JobMsg::AssetStored { job, doc, tab, result } => self.finish_asset_insert(job, doc, tab, result, tx),
+            JobMsg::AnnotationsLoaded { doc, result, .. } => self.finish_annotations_loaded(doc, result),
+            JobMsg::AnnotationsSaved { result, .. } => self.finish_annotations_saved(result),
+            JobMsg::TextWritten { kind, result, .. } => self.finish_text_written(kind, result),
             JobMsg::Stored { ok, .. } => {
                 if ok {
                     false
@@ -2868,7 +4134,7 @@ impl WindowState {
     /// second job for the same revision, and a newer revision makes the old
     /// completion stale. Oversized documents never reach the parser and keep
     /// the source preview.
-    fn drive_parse(&mut self) -> bool {
+    pub(crate) fn drive_parse(&mut self) -> bool {
         let Some(tab) = self.active_tab() else { return false };
         let Some(document) = tab.document().cloned() else { return false };
         if !matches!(*document.status.borrow(), DocStatus::Ready) {
@@ -3125,6 +4391,68 @@ mod tests {
         let doc = Rc::new(Document::ready(id, key, title_for_path(Path::new(path)), SourceBuffer::new(text)));
         shared.docs_mut().insert_ready(doc.clone());
         doc
+    }
+
+    #[test]
+    fn a_presentation_steps_slides_and_closes_on_escape() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Slides", "# One\n\nFirst.\n\n---\n\n# Two\n\nSecond.\n");
+        let mut tx = Tx::default();
+        assert!(state.open_presentation(&mut tx));
+        assert!(state.presentation_open());
+        assert_eq!(state.presentation.slides.len(), 2);
+        assert_eq!(state.presentation.index, 0);
+        assert!(state.presentation_step(true));
+        assert_eq!(state.presentation.index, 1);
+        assert!(!state.presentation_step(true), "the last slide stays put");
+        assert!(state.presentation_step(false));
+        assert_eq!(state.presentation.index, 0);
+        assert!(!state.presentation_step(false), "the first slide stays put");
+        let escape = KeyEvent { key: Key::Escape, mods: rune::Mods::default() };
+        assert!(state.presentation_key(&escape, &mut tx));
+        assert!(!state.presentation_open());
+    }
+
+    #[test]
+    fn a_presentation_source_action_opens_the_editor_at_the_slide_heading() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let source = "# One\n\nFirst.\n\n---\n\n# Two\n\nSecond.\n";
+        state.open_synthetic("Slides", source);
+        let mut tx = Tx::default();
+        assert!(state.open_presentation(&mut tx));
+        assert!(state.presentation_step(true), "move to the second slide");
+        assert!(state.presentation_to_source(&mut tx));
+        assert!(!state.presentation_open());
+        let tab = state.active_tab().expect("the document is active");
+        assert_eq!(tab.view.mode, Mode::Editor, "the source action enters edit mode");
+        let caret = tab.view.editor.as_ref().expect("an editor session").selection().start;
+        assert_eq!(caret, source.find("# Two").expect("the second heading"), "the caret lands on the heading");
+    }
+
+    #[test]
+    fn focus_mode_toggles_and_dims_the_bands_around_the_caret() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        assert!(!state.focus_enabled(), "focus mode is off until enabled");
+        state.toggle_focus_mode();
+        assert!(state.focus_enabled());
+        assert!(state.shared.prefs().reader.focus_mode);
+
+        state.focus.scroll = ScrollSnapshot { offset: 200.0, max: 1000.0, viewport: 600.0 };
+        state.focus.caret_y = Some(500.0);
+        let regions = state.focus_dim_regions();
+        assert_eq!(regions.len(), 2);
+        let band = f32::from(state.shared.prefs().reader.size) * 1.6;
+        assert!((regions[0].bottom - (300.0 - band)).abs() < 1e-3);
+        assert!((regions[1].top - (300.0 + band)).abs() < 1e-3);
+        // The reveal target is clamped to the article's scrollable range.
+        assert!((state.focus_scroll_target(50_000.0) - 1000.0).abs() < 1e-3);
+
+        state.toggle_focus_mode();
+        assert!(!state.focus_enabled());
+        assert!(state.focus_dim_regions().is_empty());
     }
 
     #[test]
@@ -4499,7 +5827,9 @@ mod tests {
             .iter()
             .find(|element| element.path.ends_with(&title_path))
             .unwrap_or_else(|| panic!("no title element at {title_path}"));
-        assert_eq!(tab_title.text.as_deref(), Some(title.as_str()), "the tab shows its name only, no time");
+        // Rune wraps bidi contexts in U+2068/U+2069 in the laid-out text.
+        let drawn = tab_title.text.as_deref().unwrap_or("").replace(['\u{2068}', '\u{2069}'], "");
+        assert_eq!(drawn.as_str(), title, "the tab shows its name only, no time");
     }
 
     #[test]
@@ -4689,5 +6019,147 @@ mod tests {
             .iter()
             .find(|element| element.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("no element keyed {key}"))
+    }
+
+    // ---- OI-202/203/205/206 integration smoke tests ------------------------
+
+    #[test]
+    fn the_task_inbox_collects_open_documents_and_activates_the_owner() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let _first = state.open_synthetic("One", "- [ ] alpha\n- [x] beta\n");
+        let second = state.open_synthetic("Two", "- [ ] gamma\n");
+        state.open_task_inbox();
+        let items = state.ui.task_inbox.as_ref().expect("the inbox is open").clone();
+        assert_eq!(items.iter().map(|item| item.text.as_str()).collect::<Vec<_>>(), ["alpha", "beta", "gamma"]);
+        // Toggling a row from another document brings that tab forward; the
+        // window-wide inbox stays open for the next row.
+        state.toggle_task_inbox_item(2);
+        assert_eq!(state.active_tab().map(|tab| tab.id), Some(second));
+        assert!(state.ui.task_inbox.is_some());
+    }
+
+    #[test]
+    fn the_minimap_jump_maps_a_tick_to_its_source_line() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Doc", "# A\n\ntext\n\n## B\n\nmore\n");
+        let model = state.active_tab().and_then(|tab| tab.view.reader.clone()).expect("a parsed model");
+        let ticks = crate::minimap::marks(&model, 100.0);
+        assert!(!ticks.is_empty());
+        state.minimap_height.set(100.0);
+        *state.minimap_marks.borrow_mut() = ticks;
+        state.minimap_jump(0.0);
+        assert_eq!(state.active_tab().and_then(|tab| tab.view.line), Some(1));
+    }
+
+    #[test]
+    fn a_template_creates_an_untitled_document_without_front_matter() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_template_picker();
+        assert!(state.ui.template_picker);
+        state.new_from_template("meeting-notes");
+        assert!(!state.ui.template_picker);
+        let tab = state.active_tab().expect("the new tab is in front");
+        let doc = tab.document().expect("an untitled document tab");
+        assert!(matches!(*doc.key.borrow(), DocumentKey::Untitled(_)));
+        let text = doc.text();
+        assert!(!text.text().starts_with("---"), "the YAML front matter is stripped");
+        assert!(text.text().contains("## Attendees"), "the Markdown skeleton remains");
+    }
+
+    #[test]
+    fn the_reading_queue_persists_in_prefs() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        assert!(state.reading_queue_target().is_none(), "the start page has no path");
+        let path = PathBuf::from("/docs/queue.md");
+        let doc = ready_doc(&state.shared, "/docs/queue.md", "# Hi\n");
+        state.attach_document(doc);
+        assert_eq!(state.reading_queue_target(), Some(path.clone()));
+
+        state.reading_queue_add();
+        assert!(state.reading_queue_contains(&path));
+        assert_eq!(state.shared.prefs().reading_queue, vec![path.clone()]);
+
+        state.reading_queue_remove();
+        assert!(!state.reading_queue_contains(&path));
+        assert!(state.shared.prefs().reading_queue.is_empty());
+    }
+
+    // ---- OI-207/208/210 integration smoke tests ---------------------------
+
+    #[test]
+    fn backlinks_index_open_documents_and_activate_the_linking_line() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("index.md"), "Before [the target](./target.md) after.\n");
+        let source = state.active_tab().unwrap().document_id().expect("a file tab");
+        let target = state.open_synthetic_file(temp.path().join("target.md"), "# Target\n\nThe linked page.\n");
+        state.activate_tab(target);
+        state.open_backlinks();
+
+        let panel = state.ui.backlinks.as_ref().expect("the backlinks panel");
+        assert_eq!(panel.rows.len(), 1, "the index sees the already-parsed source document");
+        assert_eq!(panel.rows[0].from_doc, source);
+        assert_eq!(panel.rows[0].from_path, temp.path().join("index.md"));
+        assert_eq!(panel.rows[0].target, "./target.md");
+
+        state.focus_backlink(0);
+        assert!(state.ui.backlinks.is_none(), "choosing a row closes the panel");
+        assert_eq!(state.active_tab().and_then(Tab::document_id), Some(source));
+        assert_eq!(state.active_tab().unwrap().view.line, Some(1), "the linking line is pending");
+    }
+
+    #[test]
+    fn content_search_reuses_a_revision_cache_and_opens_hits_at_their_line() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("first.md"), "# First\n\nAkeneo here.\n");
+        state.open_synthetic_file(temp.path().join("second.md"), "# Second\n\nNothing.\n");
+        state.content_search_query.replace_text("akeneo");
+        state.open_content_search(None);
+
+        let panel = state.ui.content_search.as_ref().expect("the content-search panel");
+        assert_eq!(panel.hits.len(), 1, "only the parsed article text matches");
+        assert_eq!(panel.hits[0].line, 3);
+        let signature = panel.signature;
+        state.content_search_query_changed();
+        assert_eq!(state.ui.content_search.as_ref().unwrap().signature, signature, "the revision cache holds");
+
+        state.open_content_hit(0);
+        assert!(state.ui.content_search.is_none());
+        assert_eq!(state.active_tab().unwrap().view.line, Some(3), "the hit lands on its source line");
+    }
+
+    #[test]
+    fn workspaces_save_restore_and_delete_through_prefs() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic_file(temp.path().join("a.md"), "# A\n");
+        state.open_synthetic_file(temp.path().join("b.md"), "# B\n");
+        state.workspace_name.replace_text("  Work  ");
+        state.save_workspace();
+
+        let entries = state.shared().prefs().workspace_entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "Work", "the name is trimmed on save");
+        assert_eq!(entries[0].1, vec![temp.path().join("a.md"), temp.path().join("b.md")]);
+
+        state.reset_to_start_page();
+        state.open_synthetic("Unrelated", "# Unrelated\n");
+        state.workspace_name.replace_text("work");
+        state.restore_workspace();
+        let restored: Vec<PathBuf> =
+            state.tabs().iter().filter_map(|tab| tab.document()?.key.borrow().path().map(Path::to_path_buf)).collect();
+        assert!(restored.contains(&temp.path().join("a.md")), "the first saved path reopened");
+        assert!(restored.contains(&temp.path().join("b.md")), "the second saved path reopened");
+
+        state.open_workspaces(WorkspaceAction::Delete);
+        state.workspace_name.replace_text("WORK");
+        state.delete_workspace();
+        assert!(state.shared().prefs().workspace_entries().is_empty(), "delete matches without regard to case");
+        assert!(state.ui.workspaces.as_ref().is_some_and(|panel| panel.names.is_empty()));
     }
 }

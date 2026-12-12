@@ -5,8 +5,10 @@
 //! to native elements. It is not a browser: there is no CSS engine, and a tag
 //! with no native equivalent keeps its children as text.
 //!
-//! Media is a Linux placeholder (M-27): a card naming the source, with an
-//! “Open externally” action, because Rune has no media backend at this rev.
+//! Block media uses an optional caller-supplied player ([`crate::MediaResolver`]):
+//! a resolved, non-failed player draws as a native Rune `Player`; without one,
+//! or on `PlayerState::Failed`, a card naming the source keeps the
+//! “Open externally” action (M-27). `<track>` subtitles stay a substitute.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -361,11 +363,25 @@ impl Renderer<'_> {
         Some((name.to_owned(), areas))
     }
 
-    /// A video/audio placeholder card with an “Open externally” action.
+    /// A block `<video>`/`<audio>`: a native player when one resolves and is
+    /// healthy, otherwise the existing placeholder card with its prominent
+    /// “Open externally” chip.
     fn html_media(&self, node: &HtmlNode, kind: &str) -> El {
         let src = node_src(node).unwrap_or_default();
         let poster = node.attr("poster").unwrap_or_default();
         let label = if src.is_empty() { format!("<{kind}>") } else { src.to_owned() };
+        let media_kind = if kind == "video" { crate::MediaKind::Video } else { crate::MediaKind::Audio };
+        let player = self.opts.media.player(src, media_kind);
+        let decision = playback_decision(player.as_ref().map(|player| player.state()));
+        if decision == PlaybackDecision::Play
+            && let Some(player) = player
+        {
+            return self.native_media_card(src, kind, &label, poster, player.natural_size(), |frame| {
+                frame.video(&player, rune::SurfaceFit::Fit)
+            });
+        }
+        // A missing player, or one in `PlayerState::Failed`: the placeholder
+        // card exactly as it was before players existed, with the chip first.
         let mut card = col()
             .key("media")
             .role("group")
@@ -385,6 +401,44 @@ impl Renderer<'_> {
                     .child(text(format!("{kind}: {label}")).font(self.theme.body).color(self.theme.text).grow(1.0))
                     .child(self.action_chip(&self.theme.labels.open_externally, crate::media_link(src))),
             );
+        if !src.is_empty() {
+            card = card.child(self.action_chip(&self.theme.labels.open_externally, crate::media_link(src)).mt(6.0));
+        }
+        if !poster.is_empty() {
+            card = card.child(text(format!("Poster: {poster}")).font(self.theme.small).color(self.theme.faint).pt(4.0));
+        }
+        card
+    }
+
+    /// The native-player branch: an aspect-ratio box keyed stably from `src`,
+    /// with the same external-open chip and poster note as the placeholder.
+    ///
+    /// `attach` places the player into the sized box (`El::video` in
+    /// [`Self::html_media`]); keeping it a closure lets the box, key and chip
+    /// be tested without constructing a `rune::Player`.
+    pub(crate) fn native_media_card(
+        &self,
+        src: &str,
+        kind: &str,
+        label: &str,
+        poster: &str,
+        natural: Option<(u32, u32)>,
+        attach: impl FnOnce(El) -> El,
+    ) -> El {
+        let (width, height) = media_box(natural, self.opts.width);
+        let frame = attach(el().key(format!("media-player:{src}")).w(width).h(height));
+        let mut card = col()
+            .key("media")
+            .role("group")
+            .label(format!("{kind}: {label}"))
+            .w_full()
+            .radius(self.theme.radius)
+            .fill(self.theme.code_fill)
+            .border(0.5, self.theme.code_border)
+            .border_layout()
+            .px(12.0)
+            .py(10.0)
+            .child(frame);
         if !src.is_empty() {
             card = card.child(self.action_chip(&self.theme.labels.open_externally, crate::media_link(src)).mt(6.0));
         }
@@ -421,6 +475,44 @@ impl Renderer<'_> {
         let mut stack = Vec::new();
         push_node(&mut inline, node, &mut stack);
         inline
+    }
+}
+
+/// What the renderer does with a resolved media player's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlaybackDecision {
+    /// Draw the native Rune player.
+    Play,
+    /// Draw the placeholder card with its external-open chip.
+    Fallback,
+}
+
+/// Pure decision from a player's state, so the success and failure branches
+/// are testable without a `rune::Player`, a codec or GStreamer.
+///
+/// A missing player and `PlayerState::Failed` both fall back to the chip;
+/// every other state draws the native player. `PlayerState` is
+/// `#[non_exhaustive]`, so the last arm is a wildcard — a future state is
+/// treated as playable, which keeps an existing player visible.
+pub(crate) fn playback_decision(state: Option<rune::PlayerState>) -> PlaybackDecision {
+    match state {
+        None => PlaybackDecision::Fallback,
+        Some(rune::PlayerState::Failed(_)) => PlaybackDecision::Fallback,
+        Some(_) => PlaybackDecision::Play,
+    }
+}
+
+/// The player's box: its natural size capped to the reading column while it
+/// keeps its aspect ratio. An unknown size defaults to Rune's 16:9 at the full
+/// column width, so an unloaded video still reserves a usable frame.
+pub(crate) fn media_box(natural: Option<(u32, u32)>, column: f32) -> (f32, f32) {
+    let column = column.max(1.0);
+    match natural {
+        Some((natural_w, natural_h)) if natural_w > 0 && natural_h > 0 => {
+            let width = (natural_w as f32).min(column);
+            (width, width * (natural_h as f32) / (natural_w as f32))
+        }
+        _ => (column, column * 9.0 / 16.0),
     }
 }
 

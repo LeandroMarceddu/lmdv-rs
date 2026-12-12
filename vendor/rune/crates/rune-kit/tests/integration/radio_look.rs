@@ -72,7 +72,8 @@ fn a_radio_is_flat_on_its_surface_and_an_invalid_one_rings_in_the_danger_foregro
     let ring = |group: &str, item: usize| {
         let control = part(&els, group, item, "control").expect("control");
         let pose = rt.presented_pose(&format!("{group}/items/item{item}/stack/control")).expect("the control's pose");
-        let rings: Vec<Color> = pose.shadows().iter().filter(|s| s.inset && s.spread == 0.5 && s.blur == 0.0).map(|s| s.color).collect();
+        let rings: Vec<Color> =
+            pose.shadows().iter().filter(|s| s.inset && s.spread == 0.5 && s.blur == 0.0).map(|s| s.color).collect();
         assert_eq!(rings.len(), 1, "{group} item {item} has one inset ring: {:?}", pose.shadows());
         (control.fill, rings[0])
     };
@@ -91,7 +92,10 @@ fn a_radio_is_flat_on_its_surface_and_an_invalid_one_rings_in_the_danger_foregro
         assert_eq!(dot.fill, k.c.knob_on);
         let pose = rt.presented_pose(&format!("{group}/items/item1/stack/control/dot")).expect("the dot's pose");
         let shadows = pose.shadows();
-        assert!(shadows.iter().any(|s| s.inset && s.spread == 0.5 && s.color == CONTRAST), "{group}: the dot's ring: {shadows:?}");
+        assert!(
+            shadows.iter().any(|s| s.inset && s.spread == 0.5 && s.color == CONTRAST),
+            "{group}: the dot's ring: {shadows:?}"
+        );
         assert!(!k.elevation.elements.is_empty());
         for drop in k.shadow_layers(&k.elevation.elements) {
             assert!(shadows.contains(&drop), "{group}: the dot's drop {drop:?} in {shadows:?}");

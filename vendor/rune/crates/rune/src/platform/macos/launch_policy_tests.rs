@@ -88,6 +88,27 @@ fn defaults_to_plain_launch_for_both_bundles_and_bare_executables() {
     assert!(!should_parallel_launch(true, true, true));
     assert!(!should_parallel_launch(false, true, false));
     assert!(!should_parallel_launch(false, true, true));
+
+    // Windowless or accessory launches suppress parallel warm-up threads even with `RUNE_LAUNCH_PARALLEL`.
+    assert!(should_parallel_launch_for(true, false, true, true));
+    assert!(!should_parallel_launch_for(true, false, true, false));
+    assert!(!should_parallel_launch_for(true, false, false, true));
+    assert!(!should_parallel_launch_for(true, true, true, true));
+    assert!(!should_parallel_launch_for(false, false, true, true));
+}
+
+#[test]
+fn promotes_foreground_for_activating_bundles_even_without_parallel_launch() {
+    // Plain launch keeps off-thread warm-up disabled by default, while bundled activating
+    // launches still promote main-thread foreground scheduling.
+    assert!(!should_parallel_launch(true, false, false));
+    assert!(!should_parallel_launch_for(true, false, false, true));
+    assert!(should_promote_foreground(true, true));
+
+    // Bare executables and inactive/accessory launches never promote foreground scheduling.
+    assert!(!should_promote_foreground(false, true));
+    assert!(!should_promote_foreground(true, false));
+    assert!(!should_promote_foreground(false, false));
 }
 
 #[test]

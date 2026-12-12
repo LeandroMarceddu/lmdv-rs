@@ -31,7 +31,7 @@ pub fn syntax_spans(edit: &TextEdit, theme: &SyntaxTheme, visible_range: Option<
         return Vec::new();
     }
     if text.len() <= SYNTAX_MAX_BYTES {
-        let found = rune_kit::syntax::highlight(Some(LANGUAGE), text);
+        let found = rune_kit::syntax::Highlighter::builtin().highlight(Some(LANGUAGE), text);
         return theme.spans(&found, 0);
     }
     let Some(visible) = visible_range else {
@@ -41,7 +41,7 @@ pub fn syntax_spans(edit: &TextEdit, theme: &SyntaxTheme, visible_range: Option<
     if start >= end {
         return Vec::new();
     }
-    let found = rune_kit::syntax::highlight(Some(LANGUAGE), &text[start..end]);
+    let found = rune_kit::syntax::Highlighter::builtin().highlight(Some(LANGUAGE), &text[start..end]);
     theme.spans(&found, start)
 }
 

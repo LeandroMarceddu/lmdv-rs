@@ -76,6 +76,9 @@ pub(in crate::runtime) struct VelocityTrack {
     dir: i8,
 }
 
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<VelocityTrack>() == 200);
+
 impl VelocityTrack {
     const EMPTY: Self = Self {
         t: [0.0; SAMPLES],
@@ -417,7 +420,7 @@ impl RuntimeCore {
             if let Some(t) = self.pointer.touch_scroll() {
                 self.interrupt_scroll_coast(Some((t.id(), t.horizontal())));
             }
-        } else if let Some(scroll_touch::TouchScroll::Coasting { id, horizontal }) = self.pointer.touch_scroll() {
+        } else if let Some(scroll_touch::TouchScroll::Coasting { id, horizontal, .. }) = self.pointer.touch_scroll() {
             self.interrupt_scroll_coast(Some((id, horizontal)));
         }
     }
@@ -447,6 +450,7 @@ impl RuntimeCore {
                 };
                 if in_bounds {
                     *self.pointer.touch_scroll_mut() = None;
+                    self.paint.pixel_snap.settle_rigid(id);
                 }
             }
             Some((id, horizontal)) => {
@@ -461,6 +465,15 @@ impl RuntimeCore {
                         }
                     }
                     *self.pointer.touch_scroll_mut() = None;
+                    if self.reduced_motion || self.settled || !self.scroll.trackpad_momentum() {
+                        if horizontal {
+                            self.paint.pixel_snap.snap_rigid_x(id);
+                        } else {
+                            self.paint.pixel_snap.snap_rigid_y(id);
+                        }
+                    } else {
+                        self.paint.pixel_snap.settle_rigid(id);
+                    }
                 }
                 if self.scroll.trackpad_state().panning() == Some((id, horizontal)) {
                     *self.scroll.trackpad_mut() = State::Idle;
@@ -488,7 +501,7 @@ impl RuntimeCore {
         if delta == 0.0 {
             return;
         }
-        self.scroll_input_begins();
+        self.wheel_input_begins();
         let now = self.now_clock();
         let live_id = |rt: &Self, id: NodeId, h: bool| {
             rt.tree.node_index.get(&id).is_some_and(|&i| rt.is_scroll_viewport(i, h))
@@ -522,7 +535,13 @@ impl RuntimeCore {
             };
             (id, held)
         };
+        if !horizontal { self.cancel_glide_reveal_for(id); }
 
+        let before_offset = self
+            .scroll
+            .scrolls
+            .get(&id)
+            .map(|s| (s.x.offset, s.offset));
         let effects = step(
             self.scroll.trackpad_mut(),
             Event::Delta { id, horizontal, delta, now },
@@ -533,6 +552,19 @@ impl RuntimeCore {
         } else {
             log_event!(self, "trackpad {dy:.1}");
             self.scroll.ran_wheel_vertical(id, now, x, y, dy, mods, true, true, held);
+        }
+        if self.paint.has_active_retained_layers()
+            && let Some(st) = self.scroll.scrolls.get(&id)
+        {
+            let (nx, ny, max_x, max_y) = (st.x.offset, st.offset, st.x.max, st.max);
+            let moved = before_offset.is_some_and(|(bx, by)| (nx - bx).abs() > 1e-6 || (ny - by).abs() > 1e-6);
+            let in_bounds = nx >= 0.0 && nx <= max_x && ny >= 0.0 && ny <= max_y;
+            if in_bounds {
+                let residual = if horizontal { rune_motion::Vec2::new(-dx, 0.0) } else { rune_motion::Vec2::new(0.0, -dy) };
+                let _ = self.route_wheel_to_retained_pose(id, rune_motion::Vec2::new(nx as f32, ny as f32), residual, moved);
+            } else {
+                self.note_wheel_rejected_for_pose(crate::present::PoseRejectReason::OutsidePaintedCoverage);
+            }
         }
     }
 
@@ -549,7 +581,7 @@ impl RuntimeCore {
     }
 
     fn trackpad_catch(&mut self) {
-        if let Some(scroll_touch::TouchScroll::Coasting { id, horizontal }) = self.pointer.touch_scroll() {
+        if let Some(scroll_touch::TouchScroll::Coasting { id, horizontal, .. }) = self.pointer.touch_scroll() {
             if let Some(st) = self.scroll.scrolls.get_mut(&id) {
                 let origin = if horizontal {
                     st.x.motion = XMotion::Rest;
@@ -575,8 +607,13 @@ impl RuntimeCore {
                     st.offset < 0.0 || st.offset > st.max
                 }
             });
-            if overscrolled && self.scroll.trackpad_momentum() && !self.reduced_motion && !self.settled {
-                *self.pointer.touch_scroll_mut() = Some(scroll_touch::TouchScroll::Coasting { id, horizontal });
+            if overscrolled
+                && self.scroll.trackpad_momentum()
+                && self.allows_rubber_band(id, horizontal)
+                && !self.reduced_motion
+                && !self.settled
+            {
+                *self.pointer.touch_scroll_mut() = Some(scroll_touch::TouchScroll::Coasting { id, horizontal, touch_origin: false });
             } else {
                 if let Some(st) = self.scroll.scrolls.get_mut(&id) {
                     if horizontal {
@@ -588,6 +625,7 @@ impl RuntimeCore {
                     }
                 }
                 *self.pointer.touch_scroll_mut() = None;
+                self.snap_at_rest(id, horizontal);
             }
         }
     }
@@ -623,6 +661,7 @@ impl RuntimeCore {
     fn trackpad_end_pan(&mut self, id: NodeId, horizontal: bool, velocity: f32) {
         if self.reduced_motion || self.settled {
             self.interrupt_scroll_coast(Some((id, horizontal)));
+            self.snap_at_rest(id, horizontal);
             return;
         }
         let overscrolled = self.scroll.scrolls.get(&id).is_some_and(|st| {
@@ -646,9 +685,10 @@ impl RuntimeCore {
             if self.pointer.touch_scroll().is_some_and(|t| t.id() == id && t.horizontal() == horizontal) {
                 *self.pointer.touch_scroll_mut() = None;
             }
+            self.snap_at_rest(id, horizontal);
             return;
         }
-        self.touch_scroll_end(Some(id), velocity);
+        self.trackpad_scroll_end(Some(id), velocity);
     }
 }
 

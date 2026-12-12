@@ -41,7 +41,9 @@ fn runtime(src: &str, copy_source: bool, caret_browsing: bool) -> (Runtime<Doc>,
     (rt, clip)
 }
 
-fn tick(rt: &mut Runtime<Doc>) { rt.frame(1.0 / 60.0); }
+fn tick(rt: &mut Runtime<Doc>) {
+    rt.frame(1.0 / 60.0);
+}
 
 fn cmd_c(rt: &mut Runtime<Doc>, clip: &rune::clipboard::MemoryClipboard) -> (String, Option<String>) {
     rt.key(KeyEvent { key: Key::Command('c'), mods: Mods { cmd: true, ..Mods::default() } });
@@ -52,7 +54,7 @@ fn cmd_c(rt: &mut Runtime<Doc>, clip: &rune::clipboard::MemoryClipboard) -> (Str
     (plain, html)
 }
 
-fn elem(rt: &Runtime<Doc>, suffix: &str) -> rune::ElementInfo {
+fn elem<S: 'static>(rt: &Runtime<S>, suffix: &str) -> rune::ElementInfo {
     rt.elements()
         .into_iter()
         .find(|e| e.path.ends_with(suffix))
@@ -88,14 +90,22 @@ fn single_whole_list_item_keeps_marker_and_partial_drops_it_across_plain_html_an
             tick(&mut rt);
             let (plain, html) = cmd_c(&mut rt, &clip);
             assert_eq!(plain, whole_one, "src={src:?} copy_source={copy_source}");
-            assert_eq!(html.as_deref(), Some(format!("<{tag}><li>{word}</li></{tag}>").as_str()), "html whole item copy_source={copy_source}");
+            assert_eq!(
+                html.as_deref(),
+                Some(format!("<{tag}><li>{word}</li></{tag}>").as_str()),
+                "html whole item copy_source={copy_source}"
+            );
 
             // 2. Partial selection inside one item drops its marker and <li> wrapper.
             rt.update(|_, tx| tx.select_text(item0.clone(), 0..3));
             tick(&mut rt);
             let (plain, html) = cmd_c(&mut rt, &clip);
             assert_eq!(plain, partial, "partial src={src:?} copy_source={copy_source}");
-            assert_eq!(html.as_deref(), Some(format!("<p>{partial}</p>").as_str()), "html partial item copy_source={copy_source}");
+            assert_eq!(
+                html.as_deref(),
+                Some(format!("<p>{partial}</p>").as_str()),
+                "html partial item copy_source={copy_source}"
+            );
 
             // 3. Two whole items (guard): keeps both markers and wraps in <ol>/<ul>.
             let r0 = elem(&rt, "note/b0/i0/#1/b0").rect;
@@ -103,13 +113,19 @@ fn single_whole_list_item_keeps_marker_and_partial_drops_it_across_plain_html_an
             drag(&mut rt, (r0[0] + 0.5, r0[1] + r0[3] / 2.0), (r1[0] + r1[2] - 1.0, r1[1] + r1[3] / 2.0));
             let (plain, html) = cmd_c(&mut rt, &clip);
             assert_eq!(plain, whole_two, "two items src={src:?} copy_source={copy_source}");
-            assert!(html.as_deref().is_some_and(|h| h.starts_with(&format!("<{tag}><li>")) && h.contains("</li><li>")), "html two items: {html:?}");
+            assert!(
+                html.as_deref().is_some_and(|h| h.starts_with(&format!("<{tag}><li>")) && h.contains("</li><li>")),
+                "html two items: {html:?}"
+            );
 
             // 4. Drag starting one character into item 1 through item 2: item 1 drops its marker, item 2 keeps its.
             let item0_len = word.len();
             drag(&mut rt, (r0[0] + 10.0, r0[1] + r0[3] / 2.0), (r1[0] + r1[2] - 1.0, r1[1] + r1[3] / 2.0));
             let (plain, _) = cmd_c(&mut rt, &clip);
-            assert!(!plain.starts_with("1. ") && !plain.starts_with("- "), "partial first item must not prepend marker: {plain:?}");
+            assert!(
+                !plain.starts_with("1. ") && !plain.starts_with("- "),
+                "partial first item must not prepend marker: {plain:?}"
+            );
             assert!(plain.len() > item0_len, "selected across both items: {plain:?}");
         }
     }
@@ -258,7 +274,8 @@ fn drag_from_list_marker_anchors_at_item_start_click_selects_nothing_and_support
     assert_eq!(cmd_c(&mut rt, &clip).0, "  - Sub one\n  - Sub two");
 
     // 4. Right-to-left list: marker sits on the right side, dragging left/down selects from item 1.
-    let (mut rt, clip) = runtime("1. \u{0645}\u{0631}\u{062d}\u{0628}\u{0627}\n2. \u{0639}\u{0627}\u{0644}\u{0645}", true, false);
+    let (mut rt, clip) =
+        runtime("1. \u{0645}\u{0631}\u{062d}\u{0628}\u{0627}\n2. \u{0639}\u{0627}\u{0644}\u{0645}", true, false);
     let rtl_li0 = elem(&rt, "note/b0/i0").rect;
     let rtl_b0 = elem(&rt, "note/b0/i0/#1/b0").rect;
     let rtl_b1 = elem(&rt, "note/b0/i1/#1/b0").rect;
@@ -267,14 +284,18 @@ fn drag_from_list_marker_anchors_at_item_start_click_selects_nothing_and_support
     assert!(rtl_right > text_right + 1.0, "RTL marker sits on the right of item text: li={rtl_li0:?} text={rtl_b0:?}");
     let rtl_marker = (text_right + (rtl_right - text_right) * 0.5, rtl_b0[1] + rtl_b0[3] * 0.5);
     drag(&mut rt, rtl_marker, (rtl_b1[0] + 1.0, rtl_b1[1] + rtl_b1[3] * 0.5));
-    assert_eq!(cmd_c(&mut rt, &clip).0, "1. \u{0645}\u{0631}\u{062d}\u{0628}\u{0627}\n2. \u{0639}\u{0627}\u{0644}\u{0645}");
+    assert_eq!(
+        cmd_c(&mut rt, &clip).0,
+        "1. \u{0645}\u{0631}\u{062d}\u{0628}\u{0627}\n2. \u{0639}\u{0627}\u{0644}\u{0645}"
+    );
 }
 
 #[test]
 fn link_context_menu_keyboard_selection_and_interactive_task_checkbox_stay_intact() {
     // 1. Right-clicking a link inside a list item still opens the link context menu.
     let (mut rt, clip) = runtime("1. [Rune](https://example.com/rune) here\n2. Next", true, false);
-    let link = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("https://example.com/rune")).expect("link element");
+    let link =
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some("https://example.com/rune")).expect("link element");
     let link_pt = (link.rect[0] + link.rect[2] * 0.5, link.rect[1] + link.rect[3] * 0.5);
     rt.secondary_down(link_pt.0, link_pt.1);
     rt.secondary_up(link_pt.0, link_pt.1);
@@ -296,7 +317,9 @@ fn link_context_menu_keyboard_selection_and_interactive_task_checkbox_stay_intac
 
     // 3. Interactive task list checkbox keeps toggling on click (never hijacked by marker drag).
     #[derive(Default)]
-    struct TaskState { toggled: Vec<(usize, bool)> }
+    struct TaskState {
+        toggled: Vec<(usize, bool)>,
+    }
     fn task_view(_: &TaskState, _: &mut Cx<TaskState>) -> El {
         let k = Kit::neutral(true);
         col().w_full().padding(10.0).child(
@@ -309,7 +332,8 @@ fn link_context_menu_keyboard_selection_and_interactive_task_checkbox_stay_intac
     }
     let mut trt = Runtime::new(TaskState::default(), task_view, (480.0, 300.0), Env::new(true, 2.0));
     trt.frame(0.0);
-    let ctrl = trt.elements().into_iter().find(|e| e.path.ends_with("note/b0/i0/control")).expect("checkbox control").rect;
+    let ctrl =
+        trt.elements().into_iter().find(|e| e.path.ends_with("note/b0/i0/control")).expect("checkbox control").rect;
     let pt = (ctrl[0] + ctrl[2] * 0.5, ctrl[1] + ctrl[3] * 0.5);
     trt.pointer_move(pt.0, pt.1);
     trt.pointer_down(pt.0, pt.1);
@@ -336,4 +360,70 @@ fn copying_an_in_progress_item_keeps_its_box() {
         tick(&mut rt);
         assert_eq!(cmd_c(&mut rt, &clip).0, nested, "copy_source {copy_source}");
     }
+}
+
+#[test]
+fn mixed_direction_markdown_lists_place_each_item_marker_beside_its_own_text() {
+    struct State {
+        src: String,
+        dir: rune::Direction,
+    }
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let k = Kit::neutral(true);
+        col().w_full().padding(10.0).dir(s.dir).child(Markdown::new(&s.src).build(&k).key("note"))
+    }
+    fn run_dir(src: &str, rtl_ui: bool) -> Runtime<State> {
+        let dir = if rtl_ui { rune::Direction::Rtl } else { rune::Direction::Ltr };
+        let mut rt = Runtime::new(State { src: src.to_owned(), dir }, view, (520.0, 400.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    let mixed_bullets = concat!(
+        "- عنصر عربي مع `inline_code()`\n",
+        "- English bullet with Arabic \"مرحباً بالعالم (اختبار)\" inside\n",
+        "- 12345\n",
+        "- التحقق من (الإصدار 2.0)",
+    );
+    for rtl_ui in [false, true] {
+        let rt = run_dir(mixed_bullets, rtl_ui);
+        // Item 0 (Arabic): RTL row -> marker on physical right of body.
+        let li0 = elem(&rt, "note/b0/i0").rect;
+        let b0 = elem(&rt, "note/b0/i0/#1/b0").rect;
+        assert!(
+            (li0[0] + li0[2]) > (b0[0] + b0[2]) + 1.0 && (b0[0] - li0[0]).abs() < 1.0,
+            "rtl_ui={rtl_ui}: Arabic item marker must sit on right: li={li0:?} body={b0:?}"
+        );
+        // Item 1 (English): LTR row -> marker on physical left beside English text, NOT stranded on right.
+        let li1 = elem(&rt, "note/b0/i1").rect;
+        let b1 = elem(&rt, "note/b0/i1/#1/b0").rect;
+        assert!(
+            b1[0] > li1[0] + 1.0 && ((li1[0] + li1[2]) - (b1[0] + b1[2])).abs() < 1.0,
+            "rtl_ui={rtl_ui}: English item marker must sit on left beside English text: li={li1:?} body={b1:?}"
+        );
+        // Item 2 (neutral digits): inherits the list's RTL direction -> marker on physical right.
+        let li2 = elem(&rt, "note/b0/i2").rect;
+        let b2 = elem(&rt, "note/b0/i2/#1/b0").rect;
+        assert!(
+            (li2[0] + li2[2]) > (b2[0] + b2[2]) + 1.0,
+            "rtl_ui={rtl_ui}: neutral item inherits list RTL direction: li={li2:?} body={b2:?}"
+        );
+        // Item 3 (Arabic): RTL row -> marker on physical right.
+        let li3 = elem(&rt, "note/b0/i3").rect;
+        let b3 = elem(&rt, "note/b0/i3/#1/b0").rect;
+        assert!(
+            (li3[0] + li3[2]) > (b3[0] + b3[2]) + 1.0,
+            "rtl_ui={rtl_ui}: trailing Arabic item marker must sit on right: li={li3:?} body={b3:?}"
+        );
+    }
+
+    // Mixed ordered list & task list in RTL UI also keep English item markers/checkboxes on the left.
+    let mixed_tasks = "- [ ] مهمة عربية\n- [x] English task item";
+    let rt_task = run_dir(mixed_tasks, true);
+    let ctrl0 = elem(&rt_task, "note/b0/i0/control").rect;
+    let body0 = elem(&rt_task, "note/b0/i0/#1/b0").rect;
+    let ctrl1 = elem(&rt_task, "note/b0/i1/control").rect;
+    let body1 = elem(&rt_task, "note/b0/i1/#1/b0").rect;
+    assert!(ctrl0[0] > body0[0] + body0[2] - 1.0, "Arabic task checkbox sits on right: ctrl={ctrl0:?} body={body0:?}");
+    assert!(ctrl1[0] + ctrl1[2] <= body1[0] + 1.0, "English task checkbox sits on left: ctrl={ctrl1:?} body={body1:?}");
 }

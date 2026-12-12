@@ -6,6 +6,8 @@ use crate::window::DriverBridge;
 
 #[path = "pacing.rs"]
 mod pacing;
+#[path = "any_host/window_event.rs"]
+mod window_event;
 
 impl OverlayCore {
     /// Answers what assistive clients asked of the overlay and sends its tree's changes. An
@@ -50,6 +52,21 @@ impl AnyHost for OverlayHost {
         self.core.wake_deadline(self.app.rt())
     }
 
+    fn clock_change(&mut self, _event_loop: &ActiveEventLoop, kind: crate::ClockChangeKind) {
+        if self.core.shared.is_closed() || self.core.poll_terminal_gpu_loss(&mut *self.app) {
+            return;
+        }
+        self.app.with_driver(&mut |core, driver| {
+            core.notify_clock_change_with_driver(driver, kind);
+        });
+        self.core.dirty = true;
+        if self.core.presence.shown()
+            && let Some(w) = self.core.live_window()
+        {
+            w.request_redraw();
+        }
+    }
+
     #[cfg(any(
         target_os = "windows",
         all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")),
@@ -86,11 +103,13 @@ impl AnyHost for OverlayHost {
             self.core.after_hidden.sync = None;
             let _ = self.core.surface.take_live();
             let _ = self.core.surface.take_parked();
+            crate::overlay::surface::clear_detached_render_tier(self.app.rt_mut());
             self.core.wayland_globals = None;
         }
     }
 
     fn terminate(&mut self) {
+        self.core.on_explicit_hide(&mut *self.app);
         self.core.close_tokens();
         self.app.close_updates();
         self.core.close_after_hidden(&mut *self.app);
@@ -150,13 +169,16 @@ impl AnyHost for OverlayHost {
         }
         self.core.meter.waited();
         #[cfg(target_os = "windows")]
-        if matches!(event, WakeEvent::FrameSlot(_)) {
+        if let WakeEvent::FrameSlot(_, ticket) = event
+            && let Some(live) = self.core.surface.live_mut()
+        {
             // The frame that waited for room in the swap chain draws when signalled, or re-checks
             // swap-chain and GPU liveness on the next `about_to_wait` turn after a timeout. It
             // waited from a turn `frame::turn` said had a frame to draw, and that turn left
             // `dirty` and `idle` as they were, so the gate still does.
-            if let Some(live) = self.core.surface.live_mut() {
-                let _ = live.slot.came_back();
+            let outcome = live.slot.came_back(ticket);
+            if outcome == crate::window::slot::CameBack::RecreateSurface {
+                self.core.recreate_stalled_surface(&mut *self.app);
             }
         }
         #[cfg(target_os = "macos")]
@@ -288,8 +310,15 @@ impl AnyHost for OverlayHost {
             return core.theme_changed(app.rt_mut(), dark);
         }
         // Hidden too: the queued rects are delivered with the next shown frame.
-        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
-            core.sync_live_origin(app.rt_mut());
+        match &event {
+            #[cfg(not(target_os = "macos"))]
+            WindowEvent::Moved(pos) => core.sync_live_origin_at(app.rt_mut(), (pos.x, pos.y)),
+            #[cfg(target_os = "macos")]
+            WindowEvent::Moved(_) => core.sync_live_origin(app.rt_mut()),
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                core.sync_live_origin(app.rt_mut());
+            }
+            _ => {}
         }
         if !core.presence.shown() { return; }
         #[cfg(x11)]
@@ -323,262 +352,7 @@ impl AnyHost for OverlayHost {
         {
             host_events::reset_dead_keys_on_pointer_press(&window, &mut core.ime, app.rt().has_focus());
         }
-        match event {
-            WindowEvent::Moved(_) => {
-                core.position_owner.step(input::PositionEvent::WindowMoved);
-                if core.sizing.mode.fits_any() {
-                    let (area, _) = core.target_metrics(event_loop);
-                    if area.is_some() { core.last_work_area = area; }
-                }
-                if let Some(live) = core.surface.live() && let Some(w) = live.backing.window() {
-                    let scale = crate::window::backing_scale(w);
-                    if (scale - live.scale).abs() > f32::EPSILON && let Some(gpu) = core.gpu.clone() {
-                        core.rescale(app, &gpu, scale);
-                    }
-                }
-                #[cfg(target_os = "windows")]
-                if let Some(window) = core.cpu.as_ref().map(|c| c.window.clone()) {
-                    let scale = crate::window::backing_scale(&window);
-                    core.rescale_cpu(app, scale);
-                    core.dirty = true;
-                }
-            }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                core.release_frame_hold();
-                if core.sizing.mode.fits_any() {
-                    let (area, _) = core.target_metrics(event_loop);
-                    if area.is_some() { core.last_work_area = area; }
-                    core.dirty = true;
-                }
-                if let Some(gpu) = core.gpu.clone() {
-                    core.rescale(app, &gpu, scale_factor as f32);
-                }
-                #[cfg(target_os = "windows")]
-                if core.has_cpu() {
-                    core.rescale_cpu(app, scale_factor as f32);
-                }
-            }
-            WindowEvent::RedrawRequested | WindowEvent::Resized(_) => {
-                // A new accent, scroller style or Linux portal preference asks every window to redraw.
-                core.accent_changed(app.rt_mut(), crate::system_accent());
-                core.scroll_bars_changed(app.rt_mut(), crate::platform::scroll_bars::current());
-                app.rt_mut().set_system_text_scale(crate::platform::text_scale::cached());
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                if let Some(dark) = crate::platform::preferences::dark() && dark != core.dark {
-                    core.theme_changed(app.rt_mut(), dark);
-                }
-                #[cfg(target_os = "windows")]
-                {
-                    let rt = app.rt_mut();
-                    rt.sync_windows_tablet_mode_if_changed();
-                    rt.sync_windows_languages_if_changed();
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    let rt = app.rt_mut();
-                    rt.set_system_reduced_motion(crate::platform::preferences::reduced_motion());
-                    rt.set_system_reduced_transparency(crate::platform::preferences::reduced_transparency());
-                    let has_contrast = rt.system_contrast().is_some();
-                    rt.set_system_increased_contrast(crate::platform::preferences::increased_contrast_with(has_contrast));
-                    rt.double_click_interval = crate::platform::preferences::double_click_interval();
-                    rt.set_system_caret_blink(crate::platform::caret_blink::current());
-                }
-                core.dirty = true;
-                core.release_frame_hold();
-            }
-            WindowEvent::CursorEntered { .. } if input_enabled => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if let Some(window) = core.live_window() {
-                    crate::platform::wayland::pointer::note_window_enter(window);
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } if input_enabled => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if let Some(window) = core.live_window() {
-                    crate::platform::wayland::pointer::note_window_motion(window, position.x, position.y);
-                }
-                let Some((x, y)) = app.map_physical_point(position.x, position.y) else {
-                    core.native_pointer_leave(app);
-                    return;
-                };
-                #[cfg(target_os = "macos")]
-                if let Some(pointer) = core.native_pointer() { return core.native_moved(app, &pointer, x, y); }
-                core.cursor_moved(app, x, y);
-            }
-            WindowEvent::CursorLeft { .. } if input_enabled => {
-                core.native_pointer_leave(app);
-            }
-            WindowEvent::MouseWheel { delta, phase, .. } if input_enabled => {
-                core.native_mouse_wheel(app, delta, phase);
-            }
-            WindowEvent::PinchGesture { delta, phase, .. } if input_enabled => {
-                if host_events::magnify(app.rt_mut(), delta, host_events::gesture_phase(phase)) {
-                    core.dirty = true;
-                    core.release_frame_hold();
-                }
-            }
-            WindowEvent::RotationGesture { delta, phase, .. } if input_enabled => {
-                if host_events::rotate(app.rt_mut(), delta, host_events::gesture_phase(phase)) {
-                    core.dirty = true;
-                    core.release_frame_hold();
-                }
-            }
-            WindowEvent::DoubleTapGesture { .. } if input_enabled => {
-                if host_events::smart_magnify(app.rt_mut()) {
-                    core.dirty = true;
-                    core.release_frame_hold();
-                }
-            }
-            WindowEvent::Touch(touch) if input_enabled => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if matches!(touch.phase, winit::event::TouchPhase::Started | winit::event::TouchPhase::Moved)
-                    && let Some(window) = core.live_window()
-                {
-                    crate::platform::wayland::pointer::note_window_motion(window, touch.location.x, touch.location.y);
-                }
-                let is_edge = matches!(
-                    touch.phase,
-                    winit::event::TouchPhase::Started
-                        | winit::event::TouchPhase::Ended
-                        | winit::event::TouchPhase::Cancelled
-                );
-                app.touch(&touch);
-                core.take_titlebar_action(app);
-                if matches!(touch.phase, winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled) {
-                    core.position_owner.step(input::PositionEvent::LeftReleased);
-                }
-                core.dirty = true;
-                if !(is_edge && core.dispatch_immediate_pointer(app)) {
-                    core.release_frame_hold();
-                }
-            }
-            WindowEvent::ModifiersChanged(m) => {
-                if app.modifiers(&mut core.mods, m.state()) {
-                    core.dirty = true;
-                    core.release_frame_hold();
-                }
-            }
-            WindowEvent::Focused(focused) => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if let Some(window) = core.live_window() {
-                    crate::platform::wayland::pointer::note_window_focus(window, focused);
-                }
-                #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
-                let _ = focused;
-                host_events::refresh_focus_preferences(app.rt_mut(), None);
-                core.dirty = true;
-                core.release_frame_hold();
-            }
-            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if core.options.keys.takes_keys() => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if crate::platform::wayland::serial::wire::has_listeners() {
-                    crate::platform::wayland::serial::wire::drain_all();
-                }
-                let queued = if event.state == winit::event::ElementState::Pressed
-                    && let Some(window) = core.live_window().cloned()
-                    && let Some(text) = crate::platform::ime::take_direct_commit(&window)
-                {
-                    host_events::ime(app.rt_mut(), &window, &mut core.ime, winit::event::Ime::Commit(text));
-                    true
-                } else {
-                    let suppress = core.ime.step_dead_key(&event);
-                    app.keyboard(&event, core.mods, None, suppress)
-                };
-                if queued {
-                    core.dirty = true;
-                    if !core.dispatch_immediate_keyboard(app) {
-                        core.release_frame_hold();
-                    }
-                }
-            }
-            WindowEvent::Ime(ime) if core.options.keys.takes_keys() => {
-                let is_commit = matches!(ime, winit::event::Ime::Commit(_));
-                if let Some(window) = core.live_window().cloned() {
-                    host_events::ime(app.rt_mut(), &window, &mut core.ime, ime);
-                    core.dirty = true;
-                    if !(is_commit && core.dispatch_immediate_keyboard(app)) {
-                        core.release_frame_hold();
-                    }
-                }
-            }
-            WindowEvent::MouseInput { state, button: winit::event::MouseButton::Left, .. } => {
-                #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
-                if crate::platform::wayland::serial::wire::has_listeners() {
-                    crate::platform::wayland::serial::wire::drain_all();
-                }
-                let pressed = state.is_pressed();
-                let _activation = pressed
-                    .then(|| core.live_window().map(|w| crate::input::press_activation::for_window(w)))
-                    .flatten()
-                    .map(crate::input::press_activation::scope);
-                if pressed {
-                    core.control_click = host_events::is_control_click(
-                        app.rt(),
-                        app.rt().pointer(),
-                        core.mods.control_key(),
-                        cfg!(target_os = "macos"),
-                    );
-                }
-                if core.control_click {
-                    if !pressed { core.control_click = false; }
-                    if input_enabled {
-                        core.native_button(app, crate::PointerButton::Secondary, pressed);
-                        if !core.dispatch_immediate_pointer(app) { core.release_frame_hold(); }
-                    }
-                    core.apply_input(app.rt());
-                    return;
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    match core.native_pointer() {
-                        Some(pointer) => core.native_left(app, &pointer, pressed),
-                        None => core.left_edge(app, None, pressed, None),
-                    }
-                    if !pressed && let Some(panel) = &core.panel { panel.pointer_released(); }
-                }
-                #[cfg(not(target_os = "macos"))]
-                if input_enabled {
-                    #[cfg(target_os = "windows")]
-                    let point = core.native.as_ref().and_then(|p| p.take_click(pressed));
-                    #[cfg(not(target_os = "windows"))]
-                    let point: Option<(f32, f32)> = None;
-                    core.left_button(app, pressed, point);
-                }
-                if input_enabled && !core.dispatch_immediate_pointer(app) {
-                    core.release_frame_hold();
-                }
-                core.apply_input(app.rt());
-            }
-            WindowEvent::MouseInput { state, button: winit::event::MouseButton::Right, .. } if input_enabled => {
-                let _activation = state.is_pressed()
-                    .then(|| core.live_window().map(|w| crate::input::press_activation::for_window(w)))
-                    .flatten()
-                    .map(crate::input::press_activation::scope);
-                core.native_button(app, crate::PointerButton::Secondary, state.is_pressed());
-                if !core.dispatch_immediate_pointer(app) { core.release_frame_hold(); }
-                core.apply_input(app.rt());
-            }
-            WindowEvent::MouseInput { state, button, .. } if input_enabled => {
-                let _activation = state.is_pressed()
-                    .then(|| core.live_window().map(|w| crate::input::press_activation::for_window(w)))
-                    .flatten()
-                    .map(crate::input::press_activation::scope);
-                let button = crate::window::pointer_button(button);
-                core.native_button(app, button, state.is_pressed());
-                if !core.dispatch_immediate_pointer(app) { core.release_frame_hold(); }
-                core.apply_input(app.rt());
-            }
-            WindowEvent::HoveredFile(path) if input_enabled => {
-                core.files.file(path, false);
-            }
-            WindowEvent::DroppedFile(path) if input_enabled => {
-                core.files.file(path, true);
-            }
-            WindowEvent::HoveredFileCancelled if input_enabled => {
-                core.files.steps.push(crate::window::FileStep::Leave);
-            }
-            _ => {}
-        }
+        core.route_window_input(app, event_loop, event, input_enabled);
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) -> bool {
@@ -599,10 +373,14 @@ impl AnyHost for OverlayHost {
         }
         // A window switched the font families (`Tx::set_font_families`).
         core.dirty |= app.rt_mut().follow_font_families();
-        // Pump completed X11 drag-out outcomes whether the overlay is shown or hidden.
+        // Pump completed X11 drag-out outcomes and standalone file dialogs whether shown or hidden.
         core.drag_ends_due(app);
+        let _ = core.file_dialog_due(app);
         // A fading-out overlay takes no input; it only draws its exit.
         if !core.presence.shown() {
+            if !core.dialog_suspend.is_suspended() {
+                core.refuse_hidden_file_dialog(app);
+            }
             core.poll_after_presented(app);
             core.hidden_input(app);
             #[cfg(target_os = "windows")]
@@ -614,14 +392,25 @@ impl AnyHost for OverlayHost {
             return core.a11y_turn(app.rt_mut()) || more;
         }
         #[cfg(x11)]
-        if let Some(live) = core.surface.live() && let Some(x11) = &core.x11 && let Some((point, desktop)) = x11.take_pointer(live.scale) {
-            core.observe_pointer(app, point.0, point.1);
+        if let Some(live) = core.surface.live()
+            && let Some(x11) = &core.x11
+            && let Some((point, desktop)) = x11.take_pointer(live.scale)
+        {
+            if let Some(point) = point {
+                core.observe_pointer(app, point.0, point.1);
+            }
             core.follow_pointer(app, _event_loop, desktop);
         }
         #[cfg(target_os = "windows")]
-        if core.is_live() && let Some(point) = core.native.as_ref().and_then(|p| p.take_pointer()) && app.rt().pointer() != Some(point) {
-            core.observe_pointer(app, point.0, point.1);
-            if let Some(point) = crate::platform::win32::pointer_position() { core.follow_pointer(app, _event_loop, point); }
+        if core.is_live()
+            && let Some((point, desktop)) = core.native.as_ref().and_then(|p| p.take_pointer())
+        {
+            if let Some(point) = point
+                && app.rt().pointer() != Some(point)
+            {
+                core.observe_pointer(app, point.0, point.1);
+            }
+            core.follow_pointer(app, _event_loop, desktop);
         }
         // Covering or sleeping displays can come without an event the overlay sees.
         #[cfg(target_os = "macos")]
@@ -631,15 +420,43 @@ impl AnyHost for OverlayHost {
             // Covered or asleep, the 120 Hz regions poll rests; input events still sample.
             panel.observe_pointer(crate::time::now(), !core.presence.occluded());
             let pointer = panel.pointer_state();
-            if let Some((x, y)) = core.turn_position(app, &pointer) && app.rt().pointer() != Some((x, y)) {
+            let origin_moved = panel.take_origin_dirty();
+            let display_changed = panel.take_display_changed();
+            let turned = core.turn_position(app, &pointer);
+            if let Some((x, y)) = turned
+                && app.rt().pointer() != Some((x, y))
+            {
                 core.observe_pointer(app, x, y);
-                if core.position_owner.is_managed() && core.options.follow_pointer && core.options.display == DisplayTarget::UnderPointer {
-                    let size = core.at.size;
-                    core.resolve_size(_event_loop);
-                    if size != core.at.size { core.resized(app, _event_loop); }
-                    else if let Some(panel) = &core.panel { panel.place(core.at, &core.options); }
-                    core.sync_live_origin(app.rt_mut());
+            }
+            let is_follow_placement = core
+                .options
+                .placement
+                .is_some_and(OverlayPlacement::is_follow_pointer);
+            if core.position_owner.is_managed()
+                && core.options.follow_pointer
+                && core.options.display == DisplayTarget::UnderPointer
+                && (display_changed || (!is_follow_placement && turned.is_some()))
+            {
+                let size = core.at.size;
+                core.resolve_size(_event_loop);
+                if size != core.at.size {
+                    core.resized(app, _event_loop);
+                } else if let Some(panel) = &core.panel {
+                    panel.place_sized(core.at, &core.options, core.sizing.mode, core.pointer_edge);
                 }
+                core.sync_live_origin(app.rt_mut());
+            } else if core.position_owner.is_managed()
+                && is_follow_placement
+                && (origin_moved || turned.is_some())
+            {
+                if !origin_moved
+                    && let Some(panel) = &core.panel
+                {
+                    panel.place_follow(core.at, &core.options, core.sizing.mode, core.pointer_edge);
+                }
+                core.sync_live_origin(app.rt_mut());
+            } else if origin_moved {
+                core.sync_live_origin(app.rt_mut());
             }
         }
         core.flush_files(app);
@@ -706,22 +523,44 @@ impl AnyHost for OverlayHost {
         false
     }
 
-    fn cancel_menus(&mut self) { self.app.popup_cancel(&mut self.core.popup); }
+    fn cancel_menus(&mut self) {
+        self.app.popup_cancel(&mut self.core.popup);
+        self.app.file_dialog_cancel(&mut self.core.file_dialog);
+    }
+
+    fn poll_file_dialog(&mut self) {
+        let _ = self.core.file_dialog_due(&mut *self.app);
+    }
+
+    fn has_active_file_dialog(&self) -> bool {
+        self.core.has_active_file_dialog(self.app.rt())
+    }
+
+    fn sync_file_dialog_suspension(&mut self, event_loop: &ActiveEventLoop, active: bool) {
+        self.core.sync_file_dialog_suspension(&mut *self.app, event_loop, active);
+    }
+
+    #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+    fn as_inspect_overlay(&mut self) -> Option<&mut OverlayHost> {
+        Some(self)
+    }
+
+    #[cfg(any(feature = "tooling", feature = "hot", debug_assertions, test))]
+    fn as_inspect_overlay_ref(&self) -> Option<&OverlayHost> {
+        Some(self)
+    }
 }
 
 impl PendingOverlay for OverlayHost {
-    fn set_app_wake_gate(&mut self, gate: crate::window::WakeGate) {
-        self.core.app_woken = Some(gate);
-    }
+    fn set_app_wake_gate(&mut self, gate: crate::window::WakeGate) { self.core.app_woken = Some(gate); }
+    fn set_virtual_file_dialogs(&mut self, enabled: bool) { self.core.file_dialog.set_virtual_dialogs(enabled); }
+    #[cfg(target_os = "windows")]
+    fn set_slot_wake_ticketed(&mut self, wake: SlotWake) { self.core.set_slot_wake_ticketed(wake); }
     fn connect(&mut self, wake: Waker, frame_wake: Waker, slot_wake: Waker, gpu: Rc<RefCell<Weak<Gpu>>>) {
         self.core.connect(&mut *self.app, wake, frame_wake, slot_wake, gpu);
     }
-    fn inherit_font_smoothing(&mut self, mode: crate::FontSmoothing) {
-        OverlayHost::inherit_font_smoothing(self, mode);
-    }
-    fn inherit_wheel_glide(&mut self, on: bool) {
-        OverlayHost::inherit_wheel_glide(self, on);
-    }
+    fn inherit_font_smoothing(&mut self, mode: crate::FontSmoothing) { OverlayHost::inherit_font_smoothing(self, mode); }
+    fn inherit_wheel_glide(&mut self, on: bool) { OverlayHost::inherit_wheel_glide(self, on); }
     fn inherit_wheel_curve(&mut self, curve: crate::WheelCurve) {
         OverlayHost::inherit_wheel_curve(self, curve);
     }
@@ -737,9 +576,20 @@ impl PendingOverlay for OverlayHost {
     fn set_prewarm_effects(&mut self, effects: crate::PrewarmEffects) {
         OverlayHost::set_prewarm_effects(self, effects);
     }
+    fn inherit_prewarm_shaders(&mut self, specs: &[crate::ShaderSpec]) {
+        OverlayHost::inherit_prewarm_shaders(self, specs);
+    }
     fn set_gpu_loss_latch(&mut self, latch: Option<Arc<crate::render::loss_latch::GpuLossLatch>>) {
         OverlayHost::set_gpu_loss_latch(self, latch);
     }
+    fn opens_at_launch(&self) -> bool {
+        self.core.options.prewarm
+            || matches!(
+                crate::sync::lock_unpoisoned(&self.core.shared.requests).visibility,
+                Some(super::requests::Visibility::Show(_))
+            )
+    }
+    fn into_overlay_host(self: Box<Self>) -> OverlayHost { *self }
     #[cfg(test)]
     fn font_smoothing(&self) -> crate::FontSmoothing {
         self.app.rt().font_smoothing()
@@ -763,6 +613,10 @@ impl PendingOverlay for OverlayHost {
     #[cfg(test)]
     fn in_window_popup_menus(&self) -> bool {
         self.app.rt().in_window_popup_menus()
+    }
+    #[cfg(test)]
+    fn prewarm_shaders(&self) -> &[crate::ShaderSpec] {
+        &self.core.prewarm_shaders
     }
     #[cfg(test)]
     fn gpu_loss_latch(&self) -> Option<Arc<crate::render::loss_latch::GpuLossLatch>> {

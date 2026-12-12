@@ -1,6 +1,5 @@
 use super::*;
 
-pub(super) const NO_CLIP: [f32; 4] = [-1e6, -1e6, 1e6, 1e6];
 pub(super) const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 static GPU_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -213,16 +212,7 @@ fn a_replaced_callback_is_dropped_outside_the_surfaces_lock() {
 }
 
 pub(super) fn draw(surface: &NativeSurface, rect: [f32; 4]) -> SurfaceDraw {
-    SurfaceDraw {
-        surface: surface.clone(),
-        fit: SurfaceFit::Fit,
-        before_instance: 0,
-        rect,
-        radii: [0.0; 4],
-        clip: NO_CLIP,
-        fade: [0; 4],
-        opacity: 1.0,
-    }
+    SurfaceDraw::new(surface.clone(), rect)
 }
 pub(super) fn render(gpu: &Gpu, renderer: &mut SurfaceRenderer, draws: &[SurfaceDraw], size: (u32, u32)) -> Vec<u8> {
     let (completed, completion) = std::sync::mpsc::channel();
@@ -240,6 +230,7 @@ pub(super) fn render(gpu: &Gpu, renderer: &mut SurfaceRenderer, draws: &[Surface
     }
     let target = Offscreen::new(&gpu.device, size.0, size.1);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    renderer.encode_waits(&mut encoder);
     {
         let mut pass = clear_pass(&mut encoder, &target.view, wgpu::Color::TRANSPARENT, renderer.timestamp_writes());
         for i in 0..renderer.len() {

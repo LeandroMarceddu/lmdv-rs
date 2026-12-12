@@ -90,7 +90,12 @@ fn missing_image_glyph_is_default_and_alt_text_drops_glyph_and_zoom_cursor() {
         .expect("alt text rendered");
     assert!((alt_text.rect[0] - img_a.rect[0]).abs() < 0.5, "alt text starts at left edge with no glyph offset");
     // Preserves image block vertical margins identically to Glyph mode.
-    assert!((img_a.rect[1] - img_g.rect[1]).abs() < 0.5, "image top margin preserved: {} vs {}", img_a.rect[1], img_g.rect[1]);
+    assert!(
+        (img_a.rect[1] - img_g.rect[1]).abs() < 0.5,
+        "image top margin preserved: {} vs {}",
+        img_a.rect[1],
+        img_g.rect[1]
+    );
     let [ax, ay, aw, ah] = alt_text.rect;
     rt_alt.pointer_move(ax + aw / 2.0, ay + ah / 2.0);
     rt_alt.frame(1.0 / 60.0);
@@ -114,7 +119,11 @@ fn missing_image_hidden_omits_fallback_while_ready_picture_still_renders() {
         st.provide_image = true;
         let rt = run(st);
         let img = rt.elements().into_iter().find(|e| e.role == "image").expect("ready image renders");
-        assert!((img.rect[2] - 64.0).abs() < 0.5 && (img.rect[3] - 32.0).abs() < 0.5, "ready image size: {:?}", img.rect);
+        assert!(
+            (img.rect[2] - 64.0).abs() < 0.5 && (img.rect[3] - 32.0).abs() < 0.5,
+            "ready image size: {:?}",
+            img.rect
+        );
     }
 }
 
@@ -127,11 +136,7 @@ fn missing_image_alt_text_supports_selectable_wrap_anywhere_and_memo_invalidatio
     let mut rt = run(st);
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
-    let alt_el = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref() == Some("ScreenshotAlt"))
-        .expect("alt text");
+    let alt_el = rt.elements().into_iter().find(|e| e.text.as_deref() == Some("ScreenshotAlt")).expect("alt text");
     let [x, y, w, h] = alt_el.rect;
     rt.pointer_move(x + 1.0, y + h / 2.0);
     rt.pointer_down(x + 1.0, y + h / 2.0);
@@ -157,7 +162,10 @@ fn missing_image_alt_text_supports_selectable_wrap_anywhere_and_memo_invalidatio
         });
         rt.frame(1.0 / 60.0);
         let img_a = rt.elements().into_iter().find(|e| e.role == "image").expect("alt image");
-        assert!(glyph_children(&rt, &img_a.path).is_empty(), "streaming={streaming}: Glyph -> AltText must invalidate memo");
+        assert!(
+            glyph_children(&rt, &img_a.path).is_empty(),
+            "streaming={streaming}: Glyph -> AltText must invalidate memo"
+        );
 
         rt.update(|s, tx| {
             tx.instant();

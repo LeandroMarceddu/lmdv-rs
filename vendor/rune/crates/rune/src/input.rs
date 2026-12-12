@@ -11,14 +11,16 @@ pub(crate) mod host_events;
 pub(crate) mod key_diagnostics;
 pub(crate) mod key_table;
 pub(crate) mod keycaps;
+pub(crate) mod keymap;
 pub(crate) mod media_keys;
 pub(crate) mod physical_input;
 pub(crate) mod pointer_input;
-#[cfg(any(test, target_os = "windows", x11))]
+#[cfg(any(test, target_os = "macos", target_os = "windows", x11))]
 pub(crate) mod pointer_observer;
 pub(crate) mod press_activation;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod secure_input;
 pub(crate) mod time;
+pub(crate) mod window_event;
 #[cfg(any(test, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
 pub(crate) mod xkb_mods;

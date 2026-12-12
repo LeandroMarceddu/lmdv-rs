@@ -93,7 +93,10 @@ fn scroll_wide_scrolls_wide_columns_horizontally_and_keeps_header_sticky_and_ali
     let c7_cells = find(&rt, |e| e.role == "gridcell" && e.key.as_deref() == Some("c7"));
     assert!(!c7_cells.is_empty());
     for cell in &c7_cells {
-        assert!((cell.rect[0] - c7.rect[0]).abs() < 0.5 && (cell.rect[2] - c7.rect[2]).abs() < 0.5, "body cell aligns with scrolled header");
+        assert!(
+            (cell.rect[0] - c7.rect[0]).abs() < 0.5 && (cell.rect[2] - c7.rect[2]).abs() < 0.5,
+            "body cell aligns with scrolled header"
+        );
     }
 
     // Vertical wheel keeps header sticky at the top with an opaque fill and keeps x alignment.
@@ -134,7 +137,11 @@ fn scroll_wide_scrolls_wide_columns_horizontally_and_keeps_header_sticky_and_ali
     assert_eq!(headers(&rt_default).last().unwrap().visible[2], 0.0);
     rt_default.wheel_xy(250.0, 150.0, -600.0, 0.0);
     settle(&mut rt_default, 1.0 / 60.0, 90);
-    assert_eq!(headers(&rt_default).last().unwrap().visible[2], 0.0, "default scroll_wide(false) does not scroll sideways");
+    assert_eq!(
+        headers(&rt_default).last().unwrap().visible[2],
+        0.0,
+        "default scroll_wide(false) does not scroll sideways"
+    );
 }
 
 #[test]
@@ -161,12 +168,15 @@ fn scroll_wide_fills_viewport_when_columns_fit_and_handles_empty_table_and_resiz
         }
         let cell_text = |i: usize, c: &str| {
             if i == 0 && c == "c0" {
-                "a very long cell string that should truncate rather than widen scroll_wide content beyond min_total".to_owned()
+                "a very long cell string that should truncate rather than widen scroll_wide content beyond min_total"
+                    .to_owned()
             } else {
                 format!("{i}:{c}")
             }
         };
-        col().size(800.0, H).child(col().size(s.w, H).child(t.cell(move |_: &FitApp, i, c| Cell::text(cell_text(i, c))).build(s, &k).h(H)))
+        col().size(800.0, H).child(
+            col().size(s.w, H).child(t.cell(move |_: &FitApp, i, c| Cell::text(cell_text(i, c))).build(s, &k).h(H)),
+        )
     }
 
     // 3 flex columns (min 360) in an 800 pt viewport fill all 800 pt (long cell text does not blow out width).
@@ -263,7 +273,11 @@ fn scroll_wide_expands_on_resized_column_and_skips_hidden_columns_in_min_total()
     rt.wheel_xy(300.0, 150.0, -400.0, 0.0);
     settle(&mut rt, 1.0 / 60.0, 90);
     let text_hdr = header(&rt, "text");
-    assert!((text_hdr.rect[0] + text_hdr.rect[2] - 600.0).abs() < 1.0, "scrolled right edge of widened column into view: {:?}", text_hdr.rect);
+    assert!(
+        (text_hdr.rect[0] + text_hdr.rect[2] - 600.0).abs() < 1.0,
+        "scrolled right edge of widened column into view: {:?}",
+        text_hdr.rect
+    );
 
     // Hiding "date" (104) and "dt" (140) drops visible total to 80+72+400 = 552 <= 600:
     // scroll_wide skips hidden columns, so all remaining columns fit with x starting at 0.
@@ -275,7 +289,11 @@ fn scroll_wide_expands_on_resized_column_and_skips_hidden_columns_in_min_total()
     rt.frame(0.0);
     rt.frame(0.0);
     assert_eq!(headers(&rt).len(), 3);
-    assert!(header(&rt, "num").rect[0].abs() < 0.5, "hidden columns excluded from scrollable width: {:?}", header(&rt, "num").rect);
+    assert!(
+        header(&rt, "num").rect[0].abs() < 0.5,
+        "hidden columns excluded from scrollable width: {:?}",
+        header(&rt, "num").rect
+    );
     let text_after = header(&rt, "text");
     assert!((text_after.rect[0] - 152.0).abs() < 0.5 && (text_after.rect[2] - 400.0).abs() < 0.5);
 }
@@ -300,7 +318,9 @@ fn column_size_el_matches_table_column_layout_with_and_without_override() {
         let pad = TableStyle::from_kit(&k).cell_pad;
         let mut custom = row().key("custom").w_full().h(28.0);
         for c in &cols {
-            custom = custom.child(c.size_el(row().key(format!("custom-{}", c.id())).h_full().px(pad), s.table.column_width(c.id())));
+            custom = custom.child(
+                c.size_el(row().key(format!("custom-{}", c.id())).h_full().px(pad), s.table.column_width(c.id())),
+            );
         }
         let mut t = Table::new(
             |s: &SizeApp| &s.table,
@@ -319,7 +339,10 @@ fn column_size_el_matches_table_column_layout_with_and_without_override() {
     for id in ["name", "kind", "size"] {
         let th = header(&rt, id).rect;
         let ch = find(&rt, |e| e.key.as_deref() == Some(&format!("custom-{id}"))).remove(0).rect;
-        assert!((th[0] - ch[0]).abs() < 0.5 && (th[2] - ch[2]).abs() < 0.5, "default {id}: table {th:?} vs size_el {ch:?}");
+        assert!(
+            (th[0] - ch[0]).abs() < 0.5 && (th[2] - ch[2]).abs() < 0.5,
+            "default {id}: table {th:?} vs size_el {ch:?}"
+        );
     }
 
     // Override width beyond max clamps identically in Table and TableColumn::size_el.
@@ -331,7 +354,10 @@ fn column_size_el_matches_table_column_layout_with_and_without_override() {
     for id in ["name", "kind", "size"] {
         let th = header(&rt, id).rect;
         let ch = find(&rt, |e| e.key.as_deref() == Some(&format!("custom-{id}"))).remove(0).rect;
-        assert!((th[0] - ch[0]).abs() < 0.5 && (th[2] - ch[2]).abs() < 0.5, "override {id}: table {th:?} vs size_el {ch:?}");
+        assert!(
+            (th[0] - ch[0]).abs() < 0.5 && (th[2] - ch[2]).abs() < 0.5,
+            "override {id}: table {th:?} vs size_el {ch:?}"
+        );
     }
     assert_eq!(header(&rt, "size").rect[2], 160.0);
 }
@@ -436,10 +462,7 @@ fn header_secondary_press_delivers_column_id_and_point_and_exposes_a11y_action()
                 s.header_menus.push((col.to_owned(), press));
             });
         }
-        col()
-            .size(W, H)
-            .on_secondary_press(|s: &mut MenuApp, _, _| s.outer_menus += 1)
-            .child(t.build(s, &k).h(H))
+        col().size(W, H).on_secondary_press(|s: &mut MenuApp, _, _| s.outer_menus += 1).child(t.build(s, &k).h(H))
     }
 
     let mut rt = Runtime::new(
@@ -542,7 +565,8 @@ fn on_column_fit_overrides_edge_double_click_and_unset_resets_width() {
     // 1. Default (on_column_fit unset): double-clicking edge resets column width.
     let mut table = TableState::new();
     table.set_column_width("size", 140.0);
-    let mut rt = Runtime::new(FitHookApp { table, use_fit: false, fitted: Vec::new() }, view, (W, H), Env::new(true, 1.0));
+    let mut rt =
+        Runtime::new(FitHookApp { table, use_fit: false, fitted: Vec::new() }, view, (W, H), Env::new(true, 1.0));
     rt.frame(0.0);
     assert_eq!(header(&rt, "size").rect[2], 140.0);
     double_click_resize(&mut rt);
@@ -584,7 +608,12 @@ fn scroll_wide_preserves_virtualization_and_stick_bottom_on_large_table() {
         col().size(W, H).child(t.cell(|_: &BigWideApp, i, c| Cell::text(format!("{i}:{c}"))).build(s, &k).h(H))
     }
 
-    let mut rt = Runtime::new(BigWideApp { count: 10_000, table: TableState::new().key("big-wide") }, view, (W, H), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        BigWideApp { count: 10_000, table: TableState::new().key("big-wide") },
+        view,
+        (W, H),
+        Env::new(true, 1.0),
+    );
     for f in 0..10 {
         rt.frame(f as f64 / 60.0);
     }

@@ -256,7 +256,7 @@ fn palette_row(palette: &PaletteState, kit: &Kit, index: usize) -> El {
         .cursor(Cursor::Pointer)
         .hit()
         .hover(c.hover)
-        .on_press_tx(move |state: &mut WindowState, tx: &mut rune::Tx| state.palette_row_pressed(index, tx))
+        .on_press(move |state: &mut WindowState, tx: &mut rune::Tx| state.palette_row_pressed(index, tx))
         .on_pointer_move(move |state: &mut WindowState, point| state.palette_pointer_moved(index, point.x, point.y));
     // C-06/OI-147: a middle click on a file opens it in a tab behind, as the
     // original's `auxclick` does (`src/palette.ts:960-965`);

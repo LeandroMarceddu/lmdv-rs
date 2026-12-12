@@ -2,7 +2,9 @@ use rune::{Cx, El, Env, Key, KeyEvent, Runtime};
 use rune_kit::{Button, Kit, Popover, root};
 
 #[derive(Default)]
-struct State { open: bool }
+struct State {
+    open: bool,
+}
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     cx.focus_into_popovers();
@@ -13,7 +15,9 @@ fn plain_view(s: &State) -> El {
     let k = Kit::neutral(true);
     let mut layer = Vec::new();
     let trigger = Button::new("Open").on_press(|s: &mut State| s.open = true).build(&k).key("open");
-    let body = Popover::new("details").trigger(trigger).open(s.open)
+    let body = Popover::new("details")
+        .trigger(trigger)
+        .open(s.open)
         .on_close(|s: &mut State| s.open = false)
         .child(Button::new("Close").on_press(|s: &mut State| s.open = false).build(&k).key("close"))
         .build(&k, &mut layer);
@@ -30,13 +34,17 @@ fn popover_close_restores_its_trigger_before_exit_finishes() {
     rt.frame(0.0);
     // Space on the trigger opens it, and focus goes in (its content is last in the Tab order).
     for key in [Key::Tab, Key::Text(" ".into())] {
-        rt.key(KeyEvent { key, mods: Default::default() }); rt.frame(0.0);
+        rt.key(KeyEvent { key, mods: Default::default() });
+        rt.frame(0.0);
     }
     assert_eq!(focused(&rt).as_deref(), Some("close"));
-    rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Default::default() }); rt.frame(0.0);
+    rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Default::default() });
+    rt.frame(0.0);
     assert!(!rt.state.open);
     assert_eq!(rt.elements().into_iter().find(|e| e.focused).unwrap().key.as_deref(), Some("open"));
-    for _ in 0..60 { rt.frame(1.0 / 60.0); }
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
     assert_eq!(rt.elements().into_iter().find(|e| e.focused).unwrap().key.as_deref(), Some("open"));
 }
 
@@ -63,7 +71,8 @@ fn by_default_a_popover_the_keys_open_leaves_focus_on_its_trigger() {
     let mut rt = Runtime::new(State::default(), default_view, (400.0, 400.0), Env::new(true, 1.0));
     rt.frame(0.0);
     for key in [Key::Tab, Key::Text(" ".into())] {
-        rt.key(KeyEvent { key, mods: Default::default() }); rt.frame(0.0);
+        rt.key(KeyEvent { key, mods: Default::default() });
+        rt.frame(0.0);
     }
     assert!(rt.state.open);
     assert_eq!(focused(&rt).as_deref(), Some("open"));

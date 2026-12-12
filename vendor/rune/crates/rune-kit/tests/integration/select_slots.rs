@@ -1,5 +1,5 @@
-use rune::{Cx, El, Env, Runtime, col, el, text};
-use rune_kit::{Badge, Kit, Select, SelectAppearance, root};
+use rune::{Cx, El, Env, Runtime, col, el, icon, text};
+use rune_kit::{Badge, Kit, Select, SelectAppearance, SelectOption, SelectOptionState, root};
 
 #[derive(Clone, Copy)]
 struct SlotSpec {
@@ -55,13 +55,7 @@ fn view(spec: &SlotSpec, _: &mut Cx<SlotSpec>) -> El {
         s = s.fill();
     }
     if spec.leading {
-        s = s.leading(
-            el().key("swatch")
-                .size(12.0, 12.0)
-                .radius(6.0)
-                .fill(k.c.bg_accent)
-                .child(text("SW")),
-        );
+        s = s.leading(el().key("swatch").size(12.0, 12.0).radius(6.0).fill(k.c.bg_accent).child(text("SW")));
     }
     if spec.icon {
         s = s.icon(k.glyph.search);
@@ -69,11 +63,7 @@ fn view(spec: &SlotSpec, _: &mut Cx<SlotSpec>) -> El {
     if spec.trailing {
         s = s.trailing(Badge::new("Layer").build(&k));
     }
-    let trigger = if spec.trigger_only {
-        s.trigger(&k)
-    } else {
-        s.build(&k, &mut layer)
-    };
+    let trigger = if spec.trigger_only { s.trigger(&k) } else { s.build(&k, &mut layer) };
     let container_w = if spec.fill { spec.width.unwrap_or(160.0) } else { 420.0 };
     let body = col().w(container_w).items_start().child(trigger);
     root(el().w_full().h_full().child(body), layer)
@@ -108,7 +98,10 @@ fn plain_select_leaves_default_geometry_and_omits_slot_wrappers() {
         match appearance {
             SelectAppearance::Inline => {
                 assert_eq!(trig[3], 24.0);
-                assert!((val[0] - (trig[0] + 8.0)).abs() < 0.5, "inline value starts 8pt in: val={val:?} trig={trig:?}");
+                assert!(
+                    (val[0] - (trig[0] + 8.0)).abs() < 0.5,
+                    "inline value starts 8pt in: val={val:?} trig={trig:?}"
+                );
             }
             SelectAppearance::Field => {
                 assert_eq!(trig[2], 280.0);
@@ -117,7 +110,10 @@ fn plain_select_leaves_default_geometry_and_omits_slot_wrappers() {
             }
         }
         assert!(val[0] + val[2] <= chev[0] + 0.5, "value stays left of chevron: val={val:?} chev={chev:?}");
-        assert!(chev[0] + chev[2] <= trig[0] + trig[2] + 0.5, "chevron stays inside trigger: chev={chev:?} trig={trig:?}");
+        assert!(
+            chev[0] + chev[2] <= trig[0] + trig[2] + 0.5,
+            "chevron stays inside trigger: chev={chev:?} trig={trig:?}"
+        );
     }
 }
 
@@ -145,7 +141,10 @@ fn slots_lay_out_in_order_for_inline_field_and_trigger_only() {
         let trail = rect(&rt, "trailing");
         let chev = rect(&rt, "chevron");
 
-        assert!((lead[0] - (trig[0] + 8.0)).abs() < 0.5, "leading inset 8pt ({appearance:?}): lead={lead:?} trig={trig:?}");
+        assert!(
+            (lead[0] - (trig[0] + 8.0)).abs() < 0.5,
+            "leading inset 8pt ({appearance:?}): lead={lead:?} trig={trig:?}"
+        );
         assert_eq!(lead[2], 12.0, "leading keeps custom width");
         assert_eq!(icon[2], 14.0, "icon uses 14pt size");
         assert_eq!(icon[3], 14.0, "icon uses 14pt size");
@@ -264,4 +263,75 @@ fn slots_are_hidden_from_accessibility_and_presses_toggle_the_select() {
     rt.frame(1.0 / 60.0);
     assert!(rt.state.open, "pressing icon slot toggles select open");
     assert_eq!(rt.state.toggles, 3);
+}
+
+#[test]
+fn select_option_leading_renders_per_option_visuals_through_rune_kit_facade() {
+    struct App {
+        current: String,
+        open: bool,
+    }
+
+    fn leading_for(opt: SelectOptionState<'_>, k: &Kit) -> Option<El> {
+        match opt.id {
+            "ocean" => Some(el().key("opt-swatch").size(10.0, 10.0).radius(5.0).fill(k.c.bg_accent)),
+            "plain" => None,
+            "search" => Some(icon(k.glyph.search, 14.0).key("opt-icon").color(k.c.icon_base)),
+            _ => None,
+        }
+    }
+
+    fn opt_view(s: &App, _: &mut Cx<App>) -> El {
+        let k = Kit::neutral(true);
+        let options = [
+            SelectOption::new("ocean", "Ocean"),
+            SelectOption::new("plain", "Plain"),
+            SelectOption::new("search", "Search"),
+        ];
+        let k_cb = k.clone();
+        let mut layer = Vec::new();
+        let trigger = Select::options("theme", &options)
+            .label("Theme")
+            .current(Some(&s.current))
+            .open(s.open)
+            .on_choose(|s: &mut App, id, _| {
+                s.current = id.to_owned();
+                s.open = false;
+            })
+            .option_leading(move |opt| leading_for(opt, &k_cb))
+            .build(&k, &mut layer);
+        root(col().w_full().h_full().child(trigger), layer)
+    }
+
+    let mut rt =
+        Runtime::new(App { current: "ocean".into(), open: true }, opt_view, (420.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+
+    let find_under = |rt: &Runtime<App>, parent: &str, key: &str| {
+        let p = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(parent) && !e.exiting)
+            .unwrap_or_else(|| panic!("missing {parent}"));
+        let prefix = format!("{}/", p.path);
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && e.path.starts_with(&prefix) && !e.exiting)
+    };
+
+    let swatch = find_under(&rt, "theme-option-ocean", "opt-swatch").expect("swatch mounted");
+    let ocean_label = find_under(&rt, "theme-option-ocean", "label").expect("ocean label");
+    assert!(swatch.rect[0] + swatch.rect[2] < ocean_label.rect[0]);
+
+    assert!(find_under(&rt, "theme-option-plain", "leading").is_none(), "None callback omits leading slot",);
+
+    let ic = find_under(&rt, "theme-option-search", "opt-icon").expect("icon mounted");
+    let search_label = find_under(&rt, "theme-option-search", "label").expect("search label");
+    assert!(ic.rect[0] + ic.rect[2] < search_label.rect[0]);
+
+    let (x, y) = (ic.rect[0] + ic.rect[2] * 0.5, ic.rect[1] + ic.rect[3] * 0.5);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.current, "search");
+    assert!(!rt.state.open);
 }

@@ -15,7 +15,10 @@ impl OverlayFrame<'_> {
         ) else {
             return false;
         };
-        let ok = crate::window::reblend_core(&live.surface, gpu, &mut live.config, renderer, &mut live.alpha, self.app.rt_mut(), Some(&mut self.core.meter));
+        let ok = crate::window::reblend_core(&live.surface, gpu, &mut live.config, renderer, &mut live.alpha, self.app.rt_mut(), &mut self.core.wide_color_depth, Some(&mut self.core.meter));
+        if ok && crate::window::is_wide_color_config(&live.config) {
+            self.core.wide_color_blend = if self.app.rt().srgb_blend() { crate::WideColorBlend::Srgb } else { crate::WideColorBlend::Linear };
+        }
         live.reset_damage();
         #[cfg(target_os = "windows")]
         live.slot.reconfigured(ok);
@@ -61,7 +64,15 @@ impl OverlayFrame<'_> {
             }
             Ok(false) => true,
             Err(error) => {
-                eprintln!("rune: could not reconfigure an overlay Metal surface for COPY_SRC: {error}");
+                let msg = format!("could not reconfigure an overlay Metal surface for COPY_SRC: {error}");
+                eprintln!("rune: {msg}");
+                rune_core::diagnostic::emit(
+                    rune_core::diagnostic::DiagnosticSubsystem::Overlay,
+                    rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                    rune_core::diagnostic::DiagnosticCode::OverlayFeatureFallback,
+                    Some(self.core.name),
+                    &msg,
+                );
                 false
             }
         }
@@ -88,7 +99,15 @@ impl OverlayFrame<'_> {
             }
             Ok(false) => true,
             Err(error) => {
-                eprintln!("rune: could not upgrade an overlay Metal surface for COPY_SRC: {error}");
+                let msg = format!("could not upgrade an overlay Metal surface for COPY_SRC: {error}");
+                eprintln!("rune: {msg}");
+                rune_core::diagnostic::emit(
+                    rune_core::diagnostic::DiagnosticSubsystem::Overlay,
+                    rune_core::diagnostic::DiagnosticSeverity::Degraded,
+                    rune_core::diagnostic::DiagnosticCode::OverlayFeatureFallback,
+                    Some(self.core.name),
+                    &msg,
+                );
                 false
             }
         }
@@ -289,10 +308,10 @@ fn gate(overlay: &mut OverlayFrame<'_>) -> Gate {
     // has room, built from what changed by then (`slot`). A lost GPU never signals its waitable
     // object, so clear any wait and let `acquire` drop the dead surface.
     #[cfg(target_os = "windows")]
-    if let Some(wake) = overlay.core.slot_wake.clone() && let Some(live) = overlay.core.surface.live_mut() {
+    if overlay.core.slot_wake.is_some() && let Some(live) = overlay.core.surface.live_mut() {
         if overlay.core.gpu.as_ref().is_some_and(|gpu| gpu.is_lost()) {
             live.slot.reset();
-        } else if live.slot.take_surface(&live.surface, move || wake()) == Take::Later {
+        } else if live.slot.take_surface(&live.surface) == Take::Later {
             // The registered wait asks for this frame (`WakeEvent::FrameSlot`): not a miss,
             // and no timer of its own to turn the loop with (`waits_for_slot`).
             return Gate::Skip;
@@ -315,7 +334,9 @@ fn gate(overlay: &mut OverlayFrame<'_>) -> Gate {
         && timer && !overlay.prewarm && !overlay.app.has_compositor()
         && !overlay.app.rt().has_pending_input()
         && !overlay.app.rt().has_pending_after_presented()
-        && renderer.srgb_blend() == overlay.app.rt().srgb_blend();
+        && renderer.srgb_blend() == overlay.app.rt().srgb_blend()
+        && !(overlay.core.wide_color_depth != overlay.app.rt().wide_color_depth()
+            && crate::window::is_wide_color_config(&live.config));
     #[cfg(target_os = "macos")]
     let quiet = quiet && live.pacing.as_ref().is_none_or(|p| p.defers_start(crate::time::now()));
     #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
@@ -344,7 +365,7 @@ fn gate(overlay: &mut OverlayFrame<'_>) -> Gate {
     }
     let first_surface_frame = !live.presented_once;
     #[cfg(target_os = "macos")]
-    let native_blocking = overlay.presume || live.materials.native();
+    let native_blocking = overlay.presume || live.materials.native() || live.native_views.requires_sync();
     #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
     let native_blocking = live.materials.native();
     #[cfg(not(any(target_os = "macos", all(target_os = "windows", feature = "windows-system-material"))))]
@@ -359,7 +380,11 @@ fn gate(overlay: &mut OverlayFrame<'_>) -> Gate {
 
 #[inline]
 fn needs_reblend(overlay: &OverlayFrame<'_>) -> bool {
-    overlay.core.renderer.as_ref().is_some_and(|r| r.srgb_blend() != overlay.app.rt().srgb_blend())
+    let rt = overlay.app.rt();
+    let srgb = overlay.core.renderer.as_ref().is_some_and(|r| r.srgb_blend() != rt.srgb_blend());
+    let depth = overlay.core.wide_color_depth != rt.wide_color_depth()
+        && overlay.core.surface.live().is_some_and(|live| crate::window::is_wide_color_config(&live.config));
+    srgb || depth
 }
 
 
@@ -371,6 +396,11 @@ fn reblend(overlay: &mut OverlayFrame<'_>) -> bool { overlay.reblend_surface() }
 fn step_quiet(overlay: &mut OverlayFrame<'_>) -> StepInfo {
     let now = crate::time::now();
     overlay.now = Some(now);
+    if let (Some(gpu), Some(renderer)) = (overlay.core.gpu.as_ref(), overlay.core.renderer.as_mut())
+        && crate::frame::host_step::flush_element_shader_statuses(renderer, gpu, overlay.app.rt_mut())
+    {
+        overlay.core.dirty = true;
+    }
     #[cfg(target_os = "macos")]
     if let Some(live) = overlay.core.surface.live() {
         overlay.app.rt_mut().paint.set_native_materials(live.materials.native());
@@ -505,6 +535,12 @@ fn step_runtime(overlay: &mut OverlayFrame<'_>) -> StepInfo {
     #[cfg(all(target_os = "windows", feature = "windows-system-material"))]
     if let Some(live) = overlay.core.surface.live() {
         overlay.app.rt_mut().paint.set_windows_acrylic_materials(live.materials.native());
+    }
+    if let (Some(gpu), Some(renderer)) = (overlay.core.gpu.as_ref(), overlay.core.renderer.as_mut())
+        && crate::frame::host_step::flush_element_shader_statuses(renderer, gpu, overlay.app.rt_mut())
+    {
+        overlay.only_loops = false;
+        overlay.core.dirty = true;
     }
     let stepped = frame::step_runtime_core(
         overlay.app,

@@ -7,8 +7,10 @@
 //! edges and linear gradients swap left and right with it, as CSS's logical `start` and `end`
 //! resolve: in this model `left` means start (`El::unmirrored` keeps an element physical).
 //! An `El::anchored` overlay's `Left` and `Right` sides and a `Top` or `Bottom` overlay's
-//! `Start` and `End` alignment swap too. Shadows, `El::offset` and other visual transforms
-//! stay physical, as CSS's do. Text lays out with a right-to-left paragraph
+//! `Start` and `End` alignment swap too, and horizontal shadow offsets (`Shadow.x`, including
+//! `El::stuck_shadow`) negate unless `El::unmirrored` keeps them physical. `El::offset` and
+//! other visual transforms stay physical, as CSS's do. Text lays out with a right-to-left
+//! paragraph
 //! direction (bidi base level), so its `Start` alignment is its right edge.
 //!
 //! Each element's direction resolves as one step down the tree ([`step`]), from its parent's
@@ -66,7 +68,7 @@ impl El {
     /// macOS's traffic lights on the left), or a pin that must not swap sides. Its own subtree
     /// still lays out in its direction.
     pub fn unmirrored(mut self) -> Self {
-        self.flags.set(ElFlags::UNMIRRORED, true);
+        self.cold_mut().unmirrored = true;
         self
     }
 
@@ -93,7 +95,7 @@ pub(crate) enum Pin {
 
 impl Pin {
     pub(crate) fn of(el: &El) -> Pin {
-        if el.flags.has(ElFlags::UNMIRRORED) { Pin::Physical } else { Pin::Flowing }
+        if el.cold.get().is_some_and(|c| c.unmirrored) { Pin::Physical } else { Pin::Flowing }
     }
 }
 
@@ -165,12 +167,13 @@ fn first_strong(el: &El) -> Option<Direction> {
     // A by-paragraph field reads as a `contenteditable` with `dir="auto"`: its text across its
     // lines, each mention pill (a `dir="auto"` span) skipped, and none while it's empty (its
     // placeholder is another element).
-    if let (Some(t), Some(_)) = (&el.text, el.cold.input.as_ref())
+    if let (Some(t), Some(inp)) = (&el.text, el.cold.input.as_deref())
         && matches!(t.dir(), TextDir::Plaintext(_))
     {
+        let content = t.display_str(Some(inp));
         let mut at = 0;
-        for p in t.cold.pills.iter().map(|p| (p.start as usize, p.end as usize)).chain([(t.content.len(), t.content.len())]) {
-            if let Some(d) = t.content.get(at..p.0).and_then(|s| first_strong_char(s, true)) {
+        for p in t.cold.pills.iter().map(|p| (p.start as usize, p.end as usize)).chain([(content.len(), content.len())]) {
+            if let Some(d) = content.get(at..p.0).and_then(|s| first_strong_char(s, true)) {
                 return Some(d);
             }
             at = at.max(p.1);
@@ -178,7 +181,7 @@ fn first_strong(el: &El) -> Option<Direction> {
         return None;
     }
     if let Some(t) = &el.text
-        && let Some(d) = Direction::of(&t.content)
+        && let Some(d) = Direction::of(t.display_str(el.cold.input.as_deref()))
     {
         return Some(d);
     }
@@ -191,9 +194,21 @@ fn first_strong(el: &El) -> Option<Direction> {
     el.all_children().filter(|c| c.flags.dir().is_none()).find_map(first_strong)
 }
 
+/// Negates the horizontal offset (`x`) of each shadow in `shadows` for right-to-left layout,
+/// preserving `0.0` so zero-offset shadows never pick up `-0.0`.
+#[inline]
+pub(crate) fn mirror_shadows(shadows: &mut [Shadow]) {
+    for sh in shadows {
+        if sh.x != 0.0 {
+            sh.x = -sh.x;
+        }
+    }
+}
+
 /// Mirrors what a right-to-left element draws on its own left and right: corner radii, border
-/// sides, soft clip edges and an angled linear gradient's run.
-pub(crate) fn mirror_visual(vis: &mut Visual) {
+/// sides, soft clip edges, an angled linear gradient's run, and (unless `El::unmirrored` keeps
+/// it physical) horizontal box-shadow offsets.
+pub(crate) fn mirror_visual(vis: &mut Visual, pin: Pin) {
     // Uniform corners (most boxes) and no extras: nothing to mirror, nothing touched.
     if vis.radius.is_nan() {
         let [tl, tr, br, bl] = vis.radii();
@@ -201,7 +216,9 @@ pub(crate) fn mirror_visual(vis: &mut Visual) {
     }
     let Some(cold) = vis.cold.get() else { return };
     let turns = cold.mirror_rtl && (cold.rotate != 0.0 || cold.icon_turn != 0.0);
-    let flips = turns || cold.border_sides.is_some() || cold.clip.is_some() || cold.clip_corners.is_some()
+    let shadows = pin == Pin::Flowing && cold.shadows.iter().any(|sh| sh.x != 0.0);
+    let flips = turns || shadows || cold.border_sides.is_some() || cold.clip.is_some() || cold.clip_corners.is_some()
+        || cold.mask.is_some()
         || cold.radial.as_ref().is_some_and(|r| matches!(r.geometry, GradientGeometry::Linear { .. }));
     if !flips {
         return;
@@ -212,11 +229,17 @@ pub(crate) fn mirror_visual(vis: &mut Visual) {
         cold.rotate = -cold.rotate;
         cold.icon_turn = -cold.icon_turn;
     }
+    if shadows {
+        mirror_shadows(&mut cold.shadows);
+    }
     if let Some(r) = &mut cold.radial
         && let GradientGeometry::Linear { angle } = &mut r.geometry
     {
         // CSS angles run clockwise from up: a left-to-right ramp runs right to left.
         *angle = -*angle;
+    }
+    if let Some(mask) = &mut cold.mask && mask.angle != 0.0 {
+        mask.angle = -mask.angle;
     }
     if let Some([t, r, b, l]) = cold.border_sides {
         cold.border_sides = Some([t, l, b, r]);

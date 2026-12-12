@@ -4,9 +4,9 @@ use core::fmt::Display;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use fixed_decimal::Decimal;
 use rune_core::{Tracked, TrackedToken};
 
+use crate::Decimal;
 use crate::catalog::{Catalog, Key, LocaleInfo, PluralKey};
 use crate::format::{Formats, PluralCategory};
 
@@ -17,16 +17,15 @@ const ROOT_LOCALE: LocaleInfo = LocaleInfo::new("und", "und", "und", false);
 /// compile time.
 ///
 /// Locale 0 is the source locale: every key has a message there, and a lookup the current locale
-/// lacks falls back to it.
+/// lacks walks its BCP 47 parent locales in the catalog before falling back to locale 0.
 ///
 /// Reading any locale-dependent method (`locale`, `info`, `text`, `format`, `plural*`, `integer`,
-/// `decimal`, `format_decimal`, `list`, `list_or`) inside a `region`, [`rune_core::Derived`], or
+/// `decimal`, `format_decimal`, `list`, `list_or`) inside a `region`, [`rune_core::Selector`], or
 /// [`rune_core::tracked_reads`] scope automatically records a reactive dependency on the active
-/// locale. Calling [`I18n::set_locale`] with a new valid index bumps the dependency on the calling
-/// thread so those scopes invalidate on the next build. As with [`Tracked`], versions are
-/// thread-local to the UI thread; use [`I18n::invalidate`] to mark scopes dirty on the current
-/// thread after loading runtime catalog messages or changing the locale from another thread, and
-/// [`I18n::locale_revision`] for cross-thread revision checks.
+/// locale. Calling [`I18n::set_locale`] with a new valid index atomically bumps the dependency so
+/// those scopes invalidate on every thread on the next build. Use [`I18n::invalidate`] to mark
+/// scopes dirty after loading runtime catalog messages, and [`I18n::locale_revision`] for direct
+/// revision checks.
 pub struct I18n {
     catalog: &'static Catalog,
     current: AtomicUsize,
@@ -55,7 +54,7 @@ impl I18n {
     }
 
     /// The current locale's index into [`I18n::locales`], recording a reactive read when called
-    /// inside a `region`, [`rune_core::Derived`], or [`rune_core::tracked_reads`] scope.
+    /// inside a `region`, [`rune_core::Selector`], or [`rune_core::tracked_reads`] scope.
     pub fn locale(&self) -> usize {
         self.record_read();
         self.locale_untracked()
@@ -80,12 +79,11 @@ impl I18n {
         Tracked::token(self.tracked.get_or_init(|| Tracked::new(())))
     }
 
-    /// Increments [`I18n::locale_revision`] and marks this translator's locale cell changed on the
-    /// calling thread without altering the active locale index.
+    /// Increments [`I18n::locale_revision`] and atomically marks this translator's locale cell
+    /// changed across all threads without altering the active locale index.
     ///
-    /// Call this on the UI thread after loading runtime messages for the current locale
-    /// ([`Catalog::load_json`] or [`Catalog::load_blob`]), or to propagate a [`I18n::set_locale`]
-    /// call made on another thread into this thread's reactive scopes.
+    /// Call this after loading runtime messages for the current locale ([`Catalog::load_json`] or
+    /// [`Catalog::load_blob`]) so reading scopes rebuild on the next frame.
     pub fn invalidate(&self) {
         self.revision.fetch_add(1, Ordering::Release);
         if let Some(cell) = self.tracked.get() {
@@ -103,8 +101,8 @@ impl I18n {
     }
 
     /// Makes `locale` current for every later lookup. Returns whether it changed; an index past the
-    /// locales is ignored. When the locale changes, increments [`I18n::locale_revision`] and bumps
-    /// the reactive locale cell on the calling thread.
+    /// locales is ignored. When the locale changes, increments [`I18n::locale_revision`] and
+    /// atomically bumps the reactive locale cell across all threads.
     pub fn set_locale(&self, locale: usize) -> bool {
         if locale >= self.locales().len() {
             return false;
@@ -123,7 +121,8 @@ impl I18n {
         crate::negotiate(preferred, &tags).unwrap_or(0)
     }
 
-    /// The current locale's message for `key`, else the source locale's.
+    /// The current locale's message for `key`, walking its BCP 47 parent locales to the source
+    /// locale.
     pub fn text(&self, key: Key) -> &'static str {
         self.text_in(self.locale(), key)
     }
@@ -137,10 +136,10 @@ impl I18n {
         crate::render(self.text(key), args)
     }
 
-    /// The message of plural base `key` for `count`'s CLDR category in the current locale, falling
-    /// back through `(current, category)` -> `(current, other)` -> `(source, category)` ->
-    /// `(source, other)` -> plural base name. Its placeholders are left for the caller, which
-    /// usually passes `count` too.
+    /// The message of plural base `key` for `count`'s CLDR category in the current locale, walking
+    /// its BCP 47 parent chain to the source locale and trying `(locale, category)` ->
+    /// `(locale, other)` at each step before falling back to the plural base name. Its
+    /// placeholders are left for the caller, which usually passes `count` too.
     pub fn plural(&self, key: PluralKey, count: u64) -> &'static str {
         let locale = self.locale();
         let category = self.formats_for(locale).plural(count);
@@ -164,8 +163,9 @@ impl I18n {
         self.plural_form_in(locale, key, category)
     }
 
-    /// Resolves `category` for plural base `key` in order: `(current, category)` ->
-    /// `(current, other)` -> `(source, category)` -> `(source, other)` -> plural base name.
+    /// Resolves `category` for plural base `key`, walking the current locale's BCP 47 parent
+    /// chain to the source locale and checking `(locale, category)` -> `(locale, other)` at each
+    /// step before falling back to the plural base name.
     pub fn plural_form(&self, key: PluralKey, category: PluralCategory) -> &'static str {
         self.plural_form_in(self.locale(), key, category)
     }
@@ -244,8 +244,9 @@ impl I18n {
             pick(locale, category)
                 .or_else(|| (category != PluralCategory::Other).then(|| pick(locale, PluralCategory::Other)).flatten())
         };
-        in_locale(locale)
-            .or_else(|| (locale != 0).then(|| in_locale(0)).flatten())
+        self.catalog
+            .fallback_chain(locale)
+            .find_map(in_locale)
             .unwrap_or_else(|| self.catalog.plural_name(key))
     }
 
@@ -254,7 +255,7 @@ impl I18n {
     }
 
     fn get(&self, locale: usize, key: usize) -> Option<&'static str> {
-        self.get_in(locale, key).or_else(|| (locale != 0).then(|| self.get_in(0, key)).flatten())
+        self.catalog.fallback_chain(locale).find_map(|loc| self.get_in(loc, key))
     }
 
     fn formats(&self) -> &Formats {
@@ -269,13 +270,7 @@ impl I18n {
 }
 
 fn render_plural(template: &str, count: &dyn Display, args: &[(&str, &dyn Display)]) -> String {
-    if args.is_empty() {
-        return crate::render(template, &[("count", count)]);
-    }
-    let mut all: Vec<(&str, &dyn Display)> = Vec::with_capacity(args.len() + 1);
-    all.extend_from_slice(args);
-    all.push(("count", count));
-    crate::render(template, &all)
+    crate::template::render_with_fallback(template, args, Some(("count", count)))
 }
 
 #[cfg(test)]

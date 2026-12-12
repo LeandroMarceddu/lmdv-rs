@@ -17,7 +17,8 @@ fn text_input_forwards_auto_complete_and_omits_when_unset() {
     }
     fn view(s: &Local, _: &mut Cx<Local>) -> El {
         let k = kit();
-        col().gap(8.0)
+        col()
+            .gap(8.0)
             .child(TextInput::new(&s.a).label("Inline").auto_complete(AutoComplete::Inline).build(&k).key("f-inline"))
             .child(TextInput::new(&s.b).label("List").auto_complete(AutoComplete::List).build(&k).key("f-list"))
             .child(TextInput::new(&s.c).label("Both").auto_complete(AutoComplete::Both).build(&k).key("f-both"))
@@ -42,10 +43,7 @@ fn combobox_search_reports_list_autocomplete_while_triggers_and_select_omit_it()
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let k = kit();
         let mut layer = Vec::new();
-        let options = [
-            ComboboxOption::new("fast", "Fast"),
-            ComboboxOption::new("smart", "Smart"),
-        ];
+        let options = [ComboboxOption::new("fast", "Fast"), ComboboxOption::new("smart", "Smart")];
         let combo = Combobox::new("model", &s.combo, &options, |s: &mut App| &mut s.combo)
             .label("Model")
             .current(s.chosen.as_deref())

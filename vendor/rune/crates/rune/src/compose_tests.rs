@@ -425,7 +425,7 @@ fn frame_effect_slots_before_prepare_match_draw_with_sites() {
     assert!(draw_sites[1].5, "faded slot draws inside isolated layer");
 }
 
-#[test]
+#[cfg(feature = "media")] #[test]
 fn compositor_samples_native_surface_in_effect_slot_and_reuses_cache_across_adopt() {
     use crate::native_surface::{ByteFrame, ColorInfo, Format, NativeSurface, SurfaceDraw, SurfaceFit};
     use crate::render::NO_CLIP;
@@ -583,6 +583,8 @@ fn compositor_samples_native_surface_in_effect_slot_and_reuses_cache_across_adop
     let draw = SurfaceDraw {
         surface: surface.clone(),
         fit: SurfaceFit::Fit,
+        place: crate::native_surface::SurfacePlace::CENTRED,
+        filter: crate::native_surface::ImageFilter::Linear,
         before_instance: 0,
         rect: [0.0, 0.0, 32.0, 32.0],
         radii: [0.0; 4],
@@ -851,7 +853,7 @@ fn compositor_sees_playground_stage_appearance_override() {
                 ui: renderer,
             },
         ));
-        drop(renderer.submit(&gpu.queue, encoder));
+        let _ = renderer.submit(&gpu.queue, encoder);
     };
 
     let click_theme = |rt: &mut Runtime<()>| {

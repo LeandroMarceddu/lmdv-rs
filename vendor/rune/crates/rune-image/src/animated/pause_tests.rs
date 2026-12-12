@@ -1,6 +1,6 @@
 //! Deterministic tests for atlas-level animated image pause/resume (`ImageAtlas::set_animated_images_paused`).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use super::{AnimationControl, Motion};
 use crate::pixels::{Backing, ImageAtlas, Pixels, Placed};
@@ -18,15 +18,13 @@ fn eager_image(seed: u8, colors: &[[u8; 4]], ends: Vec<f64>) -> Image {
     let first = chains.next().unwrap();
     let decoded = Decoded {
         mips: first,
+        blocks: None,
         motion: Some(Box::new(Motion::eager(chains.collect(), ends, None))),
         intrinsic: None,
         gamut: ColorGamut::Srgb,
+        opaque: false,
     };
-    let state = Arc::new(State {
-        id: [seed; 32],
-        pixels: Pixels::new(),
-        decoded: OnceLock::new(),
-    });
+    let state = Arc::new(State::new([seed; 32], Pixels::new()));
     let img = Image::new(state);
     img.finish(Ok::<_, ImageError>(decoded));
     img
@@ -35,7 +33,7 @@ fn eager_image(seed: u8, colors: &[[u8; 4]], ends: Vec<f64>) -> Image {
 fn pixel_at(atlas: &ImageAtlas, placed: Placed) -> [u8; 4] {
     let page = &atlas.pages[placed.page];
     let off = ((placed.rect[1] * page.width + placed.rect[0]) * 4) as usize;
-    [page.data[off], page.data[off + 1], page.data[off + 2], page.data[off + 3]]
+    [page.data()[off], page.data()[off + 1], page.data()[off + 2], page.data()[off + 3]]
 }
 
 fn encode_solid_gif(w: u32, h: u32, frames: &[([u8; 4], u32)]) -> Vec<u8> {

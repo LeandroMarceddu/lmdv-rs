@@ -5,8 +5,9 @@ use std::time::Duration;
 #[cfg(not(target_os = "macos"))]
 use super::{Redraw, RedrawEffect, RedrawEvent};
 use super::{
-    ALLOW_NO_VSYNC, pacing_for_present_mode, present_mode, present_mode_tracks_fifo_drain,
-    present_mode_with,
+    ALLOW_NO_VSYNC, WideColorBlend, effective_frame_latency, pacing_for_present_mode, present_mode,
+    present_mode_tracks_fifo_drain, present_mode_with, present_mode_with_latency,
+    surface_config_from_caps,
 };
 
 #[test]
@@ -136,6 +137,224 @@ fn unpaced_surfaces_keep_auto_vsync_even_when_mailbox_is_offered() {
     assert_eq!(present_mode(&[Immediate, Mailbox, Fifo, FifoRelaxed], false), AutoVsync);
     assert_eq!(present_mode(&[Fifo], false), AutoVsync);
     assert_eq!(present_mode(&[], false), AutoVsync);
+}
+
+#[test]
+fn frame_callback_paced_wayland_frame_latency_one_prefers_fifo_over_mailbox() {
+    use wgpu::PresentMode::{AutoNoVsync, AutoVsync, Fifo, FifoRelaxed, Immediate, Mailbox};
+
+    // Default unset latency (2) keeps Mailbox on Wayland frame-callback-paced surfaces.
+    for modes in [
+        &[Mailbox, Fifo][..],
+        &[Fifo, Mailbox][..],
+        &[Immediate, Mailbox, Fifo, FifoRelaxed][..],
+    ] {
+        assert_eq!(present_mode_with_latency(modes, true, true, true, 2), Mailbox);
+        // Explicit `.frame_latency(1)` pairs with Fifo so Vulkan drivers do not allocate 3+
+        // swapchain images under Mailbox.
+        assert_eq!(present_mode_with_latency(modes, true, true, true, 1), Fifo);
+        assert_eq!(present_mode_with_latency(modes, true, true, true, 0), Fifo);
+        // Explicit `vsync(false)` on desktop still picks AutoNoVsync even with frame_latency(1).
+        assert_eq!(present_mode_with_latency(modes, true, false, true, 1), AutoNoVsync);
+        // Unpaced surfaces (X11, Windows, macOS, window/XWayland overlays) keep AutoVsync.
+        assert_eq!(present_mode_with_latency(modes, false, true, true, 1), AutoVsync);
+        assert_eq!(present_mode_with_latency(modes, false, true, true, 2), AutoVsync);
+    }
+
+    // Fifo-only surface picks Fifo for frame_latency(1), and missing Fifo falls back to AutoVsync
+    // without ever selecting Mailbox.
+    assert_eq!(present_mode_with_latency(&[Fifo], true, true, true, 1), Fifo);
+    assert_eq!(present_mode_with_latency(&[Mailbox], true, true, true, 1), AutoVsync);
+    assert_eq!(present_mode_with_latency(&[], true, true, true, 1), AutoVsync);
+}
+
+#[test]
+fn wayland_vulkan_surface_config_honours_explicit_frame_latency_one_and_preserves_default() {
+    use wgpu::PresentMode::{AutoVsync, Fifo, Mailbox};
+    use wgpu::TextureFormat as F;
+
+    let caps = wgpu::SurfaceCapabilities {
+        formats: vec![F::Bgra8UnormSrgb, F::Bgra8Unorm],
+        format_capabilities: vec![
+            wgpu::SurfaceFormatCapabilities {
+                format: F::Bgra8UnormSrgb,
+                color_spaces: wgpu::SurfaceColorSpaces::SRGB,
+            },
+            wgpu::SurfaceFormatCapabilities {
+                format: F::Bgra8Unorm,
+                color_spaces: wgpu::SurfaceColorSpaces::SRGB,
+            },
+        ],
+        present_modes: vec![Mailbox, Fifo],
+        alpha_modes: vec![
+            wgpu::CompositeAlphaMode::Opaque,
+            wgpu::CompositeAlphaMode::PreMultiplied,
+        ],
+        usages: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+    };
+
+    // Unset (default) on Linux/Wayland Vulkan: keeps desired_maximum_frame_latency = 2 and Mailbox.
+    let default_latency = effective_frame_latency(None, true, 2, None);
+    assert_eq!(default_latency, 2);
+    let default_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Vulkan,
+        (1920, 1080),
+        true,
+        true,
+        false,
+        WideColorBlend::Linear,
+        true,
+        default_latency,
+    )
+    .expect("default Wayland Vulkan config");
+    assert_eq!(default_cfg.desired_maximum_frame_latency, 2);
+    assert_eq!(default_cfg.present_mode, Mailbox);
+
+    // Explicit `.frame_latency(1)` on Wayland Vulkan: configures latency 1 and Fifo.
+    let low_latency = effective_frame_latency(Some(1), true, 2, None);
+    assert_eq!(low_latency, 1);
+    let low_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Vulkan,
+        (1920, 1080),
+        true,
+        true,
+        false,
+        WideColorBlend::Linear,
+        true,
+        low_latency,
+    )
+    .expect("frame_latency(1) Wayland Vulkan config");
+    assert_eq!(low_cfg.desired_maximum_frame_latency, 1);
+    assert_eq!(low_cfg.present_mode, Fifo);
+
+    // Explicit `.frame_latency(2)` on Wayland Vulkan keeps latency 2 and Mailbox.
+    let explicit_two = effective_frame_latency(Some(2), true, 2, None);
+    let two_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Vulkan,
+        (1920, 1080),
+        true,
+        true,
+        false,
+        WideColorBlend::Linear,
+        true,
+        explicit_two,
+    )
+    .expect("frame_latency(2) Wayland Vulkan config");
+    assert_eq!(two_cfg.desired_maximum_frame_latency, 2);
+    assert_eq!(two_cfg.present_mode, Mailbox);
+
+    // Non-frame-callback-paced Linux surface (X11/XWayland) with `.frame_latency(1)` keeps
+    // AutoVsync with desired_maximum_frame_latency = 1.
+    let x11_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Vulkan,
+        (1920, 1080),
+        true,
+        false,
+        false,
+        WideColorBlend::Linear,
+        true,
+        low_latency,
+    )
+    .expect("frame_latency(1) X11 Vulkan config");
+    assert_eq!(x11_cfg.desired_maximum_frame_latency, 1);
+    assert_eq!(x11_cfg.present_mode, AutoVsync);
+}
+
+#[test]
+fn windows_dx12_surface_config_defaults_to_latency_two_and_honours_opt_in_one() {
+    use wgpu::PresentMode::{AutoNoVsync, AutoVsync, Fifo, Immediate};
+    use wgpu::TextureFormat as F;
+
+    let caps = wgpu::SurfaceCapabilities {
+        formats: vec![F::Bgra8UnormSrgb, F::Bgra8Unorm],
+        format_capabilities: vec![
+            wgpu::SurfaceFormatCapabilities {
+                format: F::Bgra8UnormSrgb,
+                color_spaces: wgpu::SurfaceColorSpaces::SRGB,
+            },
+            wgpu::SurfaceFormatCapabilities {
+                format: F::Bgra8Unorm,
+                color_spaces: wgpu::SurfaceColorSpaces::SRGB,
+            },
+        ],
+        present_modes: vec![Fifo, Immediate],
+        alpha_modes: vec![
+            wgpu::CompositeAlphaMode::Opaque,
+            wgpu::CompositeAlphaMode::PreMultiplied,
+        ],
+        usages: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
+    };
+
+    // Unset (default) on Windows DX12: latency 2 (BufferCount = 3 in wgpu-hal) and AutoVsync.
+    let default_latency = effective_frame_latency(None, true, super::FRAME_LATENCY, None);
+    assert_eq!(default_latency, 2);
+    let default_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Dx12,
+        (1920, 1080),
+        true,
+        false,
+        false,
+        WideColorBlend::Linear,
+        true,
+        default_latency,
+    )
+    .expect("default Windows DX12 config");
+    assert_eq!(default_cfg.desired_maximum_frame_latency, 2);
+    assert_eq!(default_cfg.present_mode, AutoVsync);
+
+    // Explicit `.frame_latency(1)` on Windows DX12: latency 1 (BufferCount = 2) and AutoVsync.
+    let opt_in_one = effective_frame_latency(Some(1), true, super::FRAME_LATENCY, None);
+    assert_eq!(opt_in_one, 1);
+    let one_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Dx12,
+        (1920, 1080),
+        true,
+        false,
+        false,
+        WideColorBlend::Linear,
+        true,
+        opt_in_one,
+    )
+    .expect("frame_latency(1) Windows DX12 config");
+    assert_eq!(one_cfg.desired_maximum_frame_latency, 1);
+    assert_eq!(one_cfg.present_mode, AutoVsync);
+
+    // Explicit `vsync(false)` keeps AutoNoVsync alongside the requested latency on desktop hosts.
+    let no_vsync_cfg = surface_config_from_caps(
+        &caps,
+        wgpu::Backend::Dx12,
+        (1920, 1080),
+        true,
+        false,
+        false,
+        WideColorBlend::Linear,
+        false,
+        default_latency,
+    )
+    .expect("vsync(false) Windows DX12 config");
+    assert_eq!(no_vsync_cfg.desired_maximum_frame_latency, 2);
+    if ALLOW_NO_VSYNC {
+        assert_eq!(no_vsync_cfg.present_mode, AutoNoVsync);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        assert_eq!(super::FRAME_LATENCY, 2);
+        assert!(super::ALLOW_FRAME_LATENCY);
+        assert_eq!(super::frame_latency(None), 2);
+        assert_eq!(super::frame_latency(Some(1)), 1);
+        assert_eq!(super::frame_latency(Some(2)), 2);
+    }
 }
 
 #[cfg(not(target_os = "macos"))]

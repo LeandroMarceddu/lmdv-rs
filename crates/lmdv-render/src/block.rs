@@ -364,7 +364,7 @@ impl<'a> Renderer<'a> {
         // A code block's text is the whole block's body; noted for the block
         // wire so a double-click inside one maps back to its source word.
         let identity = self.note_text(None, code);
-        let highlighted = rune_kit::syntax::highlight(lang, code);
+        let highlighted = rune_kit::syntax::Highlighter::builtin().highlight(lang, code);
         let spans: Vec<Span> = self.theme.syntax.spans(&highlighted, 0);
         let mut head = row().w_full().items_center().pb(6.0);
         if let Some(lang) = lang.filter(|l| !l.is_empty()) {

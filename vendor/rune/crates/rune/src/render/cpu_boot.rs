@@ -33,6 +33,7 @@ mod cache;
 mod damage;
 mod drift;
 mod fill;
+mod image_stamps;
 mod painter;
 mod pool;
 mod raster;
@@ -48,14 +49,21 @@ mod cache_tests;
 #[cfg(test)]
 mod conic_tests;
 #[cfg(test)]
+mod edge_coverage_tests;
+#[cfg(test)]
 mod effect_fallback_tests;
+#[cfg(test)]
+mod image_stamps_tests;
 #[cfg(test)]
 mod tests;
 
 pub use drift::{Drift, Pixels, drift, drift_wanted, last_drift};
 pub use fill::{FillReport, attach_text, fill_masks};
-#[cfg(test)]
-pub(crate) use painter::UploadPlan;
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(unused_imports)
+)]
+pub(crate) use scroll::{ScrollBlit, UploadPlan};
 pub use painter::{CpuPainter, Painted};
 
 /// Inline storage for up to `N` atlas pages so steady-frame `Scene::new` performs zero heap
@@ -112,7 +120,7 @@ impl<T: Clone + Default, const N: usize> FromIterator<T> for SmallPages<T, N> {
 /// One frame's draw data, borrowed from the runtime that built it.
 pub struct Scene<'a> {
     instances: &'a [Instance],
-    glyph_pages: SmallPages<&'a [u8], 4>,
+    glyph_pages: SmallPages<std::borrow::Cow<'a, [u8]>, 4>,
     /// The outline store, for glyphs drawn from their outlines (text whose scale moves).
     outlines: Option<&'a crate::text::outline::OutlineStore>,
     images: SmallPages<Image<'a>, 4>,
@@ -129,6 +137,10 @@ pub struct Scene<'a> {
     atlas_resets: u64,
     /// Packed explicit scroll-fade stops (`Runtime::fade_stops`), matching `Globals::flags[2..4]`.
     fade_stops: [f32; 2],
+    /// Non-identity 5×4 sRGB colour matrices attached to `Kind::BackdropBlur` records.
+    backdrop_filters: &'a [super::BackdropFilterDraw],
+    /// Instance-index offset added before looking up `backdrop_filters` (non-zero in `Scene::part`).
+    backdrop_filter_offset: u32,
     /// When true, degradable GPU-only features paint live without their GPU-only modifier while a
     /// mid-session GPU handover builds off the UI thread (`NeedsGpu::is_degradable`).
     degraded: bool,
@@ -151,8 +163,23 @@ struct Flags {
 pub struct Image<'a> {
     width: u32,
     data: std::borrow::Cow<'a, [u8]>,
-    /// Rows written since the renderer last uploaded the page (`ImagePage::dirty`).
-    dirty: Option<(u32, u32)>,
+    /// Unique monotonic identity of the originating [`ImagePage`] (`0` when synthetic/untracked).
+    page_id: u64,
+    /// Monotonic content epoch of the originating [`ImagePage`] (`0` when synthetic/untracked).
+    content_gen: u64,
+}
+
+impl<'a> Image<'a> {
+    /// Synthetic or recorded page without an [`ImageAtlas`] content epoch (always hashed on demand).
+    #[inline]
+    fn untracked(width: u32, data: std::borrow::Cow<'a, [u8]>) -> Self {
+        Self { width, data, page_id: 0, content_gen: 0 }
+    }
+
+    #[inline]
+    fn is_tracked(&self) -> bool {
+        self.page_id != 0 && self.content_gen != 0
+    }
 }
 
 impl<'a> Scene<'a> {
@@ -160,24 +187,63 @@ impl<'a> Scene<'a> {
     /// `size` (device pixels) target cleared to `clear` (`Runtime::clear_color`), blending in
     /// sRGB encoding as windows do by default.
     pub fn new(instances: &'a [Instance], atlas: &'a Atlas, images: &'a ImageAtlas, size: (u32, u32), clear: [f32; 4]) -> Self {
-        let glyph_pages = (0..atlas.page_count()).filter_map(|p| atlas.page_data(p)).collect();
-        let images = images.pages.iter().enumerate().map(|(index, p)| {
-            let data = if !p.data.is_empty() {
-                std::borrow::Cow::Borrowed(p.data.as_slice())
-            } else if p.is_active() {
-                std::borrow::Cow::Owned(images.read_page_rgba(index))
-            } else {
-                std::borrow::Cow::Borrowed(&[][..])
-            };
-            Image { width: p.width, data, dirty: p.dirty }
+        let glyph_pages = (0..atlas.page_count()).map(|p| {
+            match atlas.page_data(p) {
+                Some(data) if !data.is_empty() => std::borrow::Cow::Borrowed(data),
+                _ if atlas.has_sparse_masks(p) => std::borrow::Cow::Owned(atlas.read_page_alpha(p)),
+                _ => std::borrow::Cow::Borrowed(&[][..]),
+            }
         }).collect();
-        Scene { instances, glyph_pages, outlines: Some(&atlas.outlines), images, size, clear, lcd: atlas.lcd, srgb_blend: true, native_surfaces: false, compositor: false, smoothing: None, atlas_resets: atlas.resets(), fade_stops: [0.0; 2], degraded: false }
+        let images = images.pages.iter().enumerate().map(|(index, p)| {
+            if !p.data().is_empty() {
+                Image {
+                    width: p.width,
+                    data: std::borrow::Cow::Borrowed(p.data()),
+                    page_id: p.page_id(),
+                    content_gen: p.content_gen(),
+                }
+            } else if p.is_active() {
+                // Reconstructed via `read_page_rgba` from live `Pixels` / streamed sources that can
+                // advance without bumping `ImagePage::content_gen`: keep untracked so CPU damage
+                // and layer caches always hash the live texels directly.
+                Image::untracked(p.width, std::borrow::Cow::Owned(images.read_page_rgba(index)))
+            } else {
+                Image {
+                    width: p.width,
+                    data: std::borrow::Cow::Borrowed(&[][..]),
+                    page_id: p.page_id(),
+                    content_gen: p.content_gen(),
+                }
+            }
+        }).collect();
+        Scene { instances, glyph_pages, outlines: Some(&atlas.outlines), images, size, clear, lcd: atlas.lcd, srgb_blend: true, native_surfaces: false, compositor: false, smoothing: None, atlas_resets: atlas.resets(), fade_stops: [0.0; 2], backdrop_filters: &[], backdrop_filter_offset: 0, degraded: false }
     }
 
     /// Packed explicit scroll-fade stops (`Runtime::fade_stops`).
     pub fn fade_stops(mut self, stops: [f32; 2]) -> Self {
         self.fade_stops = stops;
         self
+    }
+
+    /// Non-identity 5×4 sRGB colour matrices attached to `Kind::BackdropBlur` records.
+    pub fn backdrop_filters(mut self, filters: &'a [super::BackdropFilterDraw]) -> Self {
+        self.backdrop_filters = filters;
+        self.backdrop_filter_offset = 0;
+        self
+    }
+
+    pub(super) fn backdrop_filter_at(&self, instance: u32) -> Option<crate::color_matrix::ColorMatrix> {
+        if self.backdrop_filters.is_empty() {
+            return None;
+        }
+        let target = self.backdrop_filter_offset.checked_add(instance)?;
+        let idx = self
+            .backdrop_filters
+            .binary_search_by_key(&target, |f| f.instance)
+            .ok()
+            .or_else(|| self.backdrop_filters.iter().position(|f| f.instance == target))?;
+        let m = self.backdrop_filters[idx].matrix;
+        (m.is_finite() && !m.is_identity()).then_some(m)
     }
 
     /// Whether the frame blends in sRGB encoding (`Runtime::srgb_blend`). Linear blending needs
@@ -234,9 +300,10 @@ impl<'a> Scene<'a> {
         self
     }
 
-    /// The same frame's `instances` in a `size` target cleared to nothing, with no subpixel text
-    /// (it blends by channel only over the window): a turned layer's contents (`raster::turn`).
-    fn part<'b>(&self, instances: &'b [Instance], size: (u32, u32)) -> Scene<'b>
+    /// The same frame's `instances` (starting at `index_offset` inside `self.instances`) in a
+    /// `size` target cleared to nothing, with no subpixel text (it blends by channel only over the
+    /// window): a turned or cached layer's contents (`raster::turn`, `cache`).
+    fn part<'b>(&self, instances: &'b [Instance], size: (u32, u32), index_offset: u32) -> Scene<'b>
     where
         'a: 'b,
     {
@@ -254,6 +321,8 @@ impl<'a> Scene<'a> {
             smoothing: self.smoothing,
             atlas_resets: self.atlas_resets,
             fade_stops: self.fade_stops,
+            backdrop_filters: self.backdrop_filters,
+            backdrop_filter_offset: self.backdrop_filter_offset.saturating_add(index_offset),
             degraded: self.degraded,
         }
     }
@@ -274,27 +343,74 @@ impl<'a> Scene<'a> {
         self.needs_gpu_cause().map(|(why, _)| why)
     }
 
+    /// Whether a `Kind::Glyph` instance cannot be rasterized on the CPU:
+    /// - an outline glyph (`radii[3] > 0`) using Slug coverage or with no outline store, or
+    /// - a bitmap glyph (`radii[3] <= 0`) whose atlas page is absent or empty (fewer than one
+    ///   `ATLAS_SIZE`-wide row, where `raster::glyph` would otherwise omit the glyph silently).
+    #[inline]
+    fn glyph_needs_gpu(&self, i: &Instance) -> bool {
+        if i.radii[3] > 0.0 {
+            return self.outlines.is_none()
+                || i.border[3] == super::instance::shader_consts::OUTLINE_MODE_SLUG as f32;
+        }
+        let page = i.params[2];
+        if !page.is_finite() || page < 0.0 {
+            return true;
+        }
+        self.glyph_pages
+            .get(page as usize)
+            .is_none_or(|mask| mask.len() < crate::text::ATLAS_SIZE as usize)
+    }
+
+    /// Unrepresentable instance-level hard blockers (`ElementShader`, `LayerMask`, compositor
+    /// `Effect`, `OutlineGlyph` including absent/empty bitmap glyph pages, or `UnknownKind`).
+    fn hard_instance_needs_gpu_cause(&self) -> Option<(NeedsGpu, Option<usize>)> {
+        self.instances.iter().enumerate().find_map(|(idx, i)| {
+            let why = match i.kind() {
+                Some(Kind::Layer) if i.params[3] == super::LAYER_SHADER_PARAM => NeedsGpu::ElementShader,
+                Some(Kind::Layer) if i.params[3] == super::LAYER_MASK_PARAM => NeedsGpu::LayerMask,
+                Some(Kind::Effect) if self.compositor => NeedsGpu::Effect,
+                Some(Kind::Glyph) if self.glyph_needs_gpu(i) => NeedsGpu::OutlineGlyph,
+                Some(_) => return None,
+                None => NeedsGpu::UnknownKind,
+            };
+            Some((why, Some(idx)))
+        })
+    }
+
     /// The first thing in this frame only the GPU can draw, together with the offending index in
     /// `self.instances` when the cause is a specific instance (and `None` for scene-wide switches
-    /// like [`NeedsGpu::LinearBlend`], [`NeedsGpu::NativeSurface`], and [`NeedsGpu::SlugText`]).
+    /// like [`NeedsGpu::NativeSurface`], [`NeedsGpu::SlugText`], and [`NeedsGpu::LinearBlend`]).
+    ///
+    /// Unrepresentable hard blockers (`NativeSurface`, `SlugText`, and instance-level hard
+    /// blockers when `!self.srgb_blend`) take priority over [`NeedsGpu::LinearBlend`] so a mixed
+    /// frame containing e.g. `NativeSurface` + `LinearBlend` never degrades as `LinearBlend`.
     pub(crate) fn needs_gpu_cause(&self) -> Option<(NeedsGpu, Option<usize>)> {
-        if !self.srgb_blend { return Some((NeedsGpu::LinearBlend, None)); }
         if self.native_surfaces { return Some((NeedsGpu::NativeSurface, None)); }
         if self.smoothing == Some(FontSmoothing::Slug) { return Some((NeedsGpu::SlugText, None)); }
+        if !self.srgb_blend {
+            return self
+                .hard_instance_needs_gpu_cause()
+                .or(Some((NeedsGpu::LinearBlend, None)));
+        }
         // How many layer scopes are open: a backdrop blur inside one reads that layer's target.
         let mut depth = 0u32;
         self.instances.iter().enumerate().find_map(|(idx, i)| {
             let why = match i.kind() {
                 Some(Kind::Layer) if i.params[2] != 0.0 => NeedsGpu::LayerBlur,
                 Some(Kind::Layer) if i.params[3] == super::LAYER_SHADER_PARAM => NeedsGpu::ElementShader,
-                // A quarter turn paints (`bin::quarter`); any other needs the GPU's resampling.
-                Some(Kind::Layer) if i.border[1] != 0.0 && bin::quarter(i).is_none() => NeedsGpu::TurnedLayer,
+                Some(Kind::Layer) if i.params[3] == super::LAYER_MASK_PARAM => NeedsGpu::LayerMask,
+                Some(Kind::Layer) if i.params[3] == super::LAYER_MOTION_BLUR_PARAM => NeedsGpu::LayerMotionBlur,
+                Some(Kind::Layer) if i.params[3] == super::LAYER_SCROLL_FADE_BLUR_PARAM => NeedsGpu::ScrollFadeBlur,
+                Some(Kind::Layer) if i.params[3] == super::LAYER_DROP_SHADOW_PARAM => NeedsGpu::LayerDropShadow,
+                // A general affine, perspective, or non-quarter turn needs the GPU's resampling.
+                Some(Kind::Layer) if i.is_affine_layer() || i.is_perspective_layer() || (i.border[1] != 0.0 && bin::quarter(i).is_none()) => NeedsGpu::TurnedLayer,
                 Some(Kind::Layer) => { depth += 1; return None; }
                 Some(Kind::LayerEnd) => { depth = depth.saturating_sub(1); return None; }
                 Some(Kind::BackdropBlur) if depth > 0 => NeedsGpu::BackdropBlur,
                 Some(Kind::Effect) if self.compositor => NeedsGpu::Effect,
-                // Slug's rays (coverage 1) have no CPU form; Windfoil's box does (outline::coverage).
-                Some(Kind::Glyph) if i.radii[3] > 0.0 && (self.outlines.is_none() || i.border[3] == super::instance::shader_consts::OUTLINE_MODE_SLUG as f32) => NeedsGpu::OutlineGlyph,
+                // Slug's rays (coverage 1), missing outline store, or absent/empty bitmap glyph pages.
+                Some(Kind::Glyph) if self.glyph_needs_gpu(i) => NeedsGpu::OutlineGlyph,
                 Some(
                     Kind::Rect | Kind::Shadow | Kind::Glyph | Kind::Inset | Kind::Gradient
                     | Kind::Segment | Kind::Triangle | Kind::Image | Kind::Dashed | Kind::Radial
@@ -313,6 +429,28 @@ impl<'a> Scene<'a> {
         self.blocking_needs_gpu_cause().map(|(why, _)| why)
     }
 
+    /// The first non-cosmetic (`!NeedsGpu::is_cosmetic_modifier`) reason this scene needs the GPU,
+    /// together with its offending instance index when the cause is a specific instance.
+    ///
+    /// Checks unrepresentable hard blockers (`NativeSurface`, `SlugText`, `ElementShader`,
+    /// `LayerMask`, `Effect`, `OutlineGlyph` including absent/empty bitmap glyph pages, and
+    /// `UnknownKind`) before [`NeedsGpu::LinearBlend`]. Called when [`Scene::needs_gpu_cause`]
+    /// reports a cosmetic modifier first so a later hard blocker in the same frame is never
+    /// misclassified as cosmetic-only.
+    #[cfg_attr(
+        not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+        allow(dead_code)
+    )]
+    pub(crate) fn hard_needs_gpu_cause(&self) -> Option<(NeedsGpu, Option<usize>)> {
+        if self.native_surfaces { return Some((NeedsGpu::NativeSurface, None)); }
+        if self.smoothing == Some(FontSmoothing::Slug) { return Some((NeedsGpu::SlugText, None)); }
+        if let Some(hard) = self.hard_instance_needs_gpu_cause() {
+            return Some(hard);
+        }
+        if !self.srgb_blend { return Some((NeedsGpu::LinearBlend, None)); }
+        None
+    }
+
     /// Like [`Scene::needs_gpu_cause`], returning only non-degradable reasons and their offending
     /// instance index when `self.degraded` is true.
     pub(crate) fn blocking_needs_gpu_cause(&self) -> Option<(NeedsGpu, Option<usize>)> {
@@ -323,11 +461,7 @@ impl<'a> Scene<'a> {
             return Some((NeedsGpu::SlugText, None));
         }
         self.instances.iter().enumerate().find_map(|(idx, i)| match i.kind() {
-            Some(Kind::Glyph)
-                if i.radii[3] > 0.0
-                    && (self.outlines.is_none()
-                        || i.border[3] == super::instance::shader_consts::OUTLINE_MODE_SLUG as f32) =>
-            {
+            Some(Kind::Glyph) if self.glyph_needs_gpu(i) => {
                 Some((NeedsGpu::OutlineGlyph, Some(idx)))
             }
             Some(_) => None,
@@ -349,6 +483,14 @@ pub enum NeedsGpu {
     LayerBlur,
     /// A layer shaded with a custom WGSL fragment shader (`El::shader`).
     ElementShader,
+    /// A layer masked by a linear alpha gradient (`El::mask_linear`).
+    LayerMask,
+    /// A layer blurred along its shutter motion vector (`El::motion_blur` / `El::live_motion_blur`).
+    LayerMotionBlur,
+    /// Progressive blur coupled to a scroll viewport's edge fade (`ScrollFade::blur`).
+    ScrollFadeBlur,
+    /// Alpha-cast drop shadow beneath an element (`El::drop_shadow`).
+    LayerDropShadow,
     /// A layer turned as a whole (`Instance::turned`) by anything but a multiple of 90°, or a
     /// turned layer that is cached or plus-lighter.
     TurnedLayer,
@@ -356,7 +498,8 @@ pub enum NeedsGpu {
     BackdropBlur,
     /// An effect slot a compositor draws into.
     Effect,
-    /// A glyph drawn from its outline with Slug's coverage, or with no outline store at hand.
+    /// A glyph drawn from its outline with Slug's coverage, with no outline store at hand, or a
+    /// bitmap glyph whose CPU atlas page is absent or empty.
     OutlineGlyph,
     /// An instance kind this painter doesn't know.
     UnknownKind,
@@ -374,6 +517,10 @@ impl NeedsGpu {
             Self::SlugText => "SlugText",
             Self::LayerBlur => "LayerBlur",
             Self::ElementShader => "ElementShader",
+            Self::LayerMask => "LayerMask",
+            Self::LayerMotionBlur => "LayerMotionBlur",
+            Self::ScrollFadeBlur => "ScrollFadeBlur",
+            Self::LayerDropShadow => "LayerDropShadow",
             Self::TurnedLayer => "TurnedLayer",
             Self::BackdropBlur => "BackdropBlur",
             Self::Effect => "Effect",
@@ -408,9 +555,35 @@ impl NeedsGpu {
                 | Self::NativeSurface
                 | Self::LayerBlur
                 | Self::ElementShader
+                | Self::LayerMask
+                | Self::LayerMotionBlur
+                | Self::ScrollFadeBlur
+                | Self::LayerDropShadow
                 | Self::TurnedLayer
                 | Self::BackdropBlur
                 | Self::Effect
+        )
+    }
+
+    /// Whether this `NeedsGpu` reason is a purely cosmetic visual modifier whose degraded
+    /// `CpuPainter` rendering preserves the underlying content cleanly (`LayerBlur` unblurred,
+    /// `TurnedLayer` unrotated, `ScrollFadeBlur` and `LayerMotionBlur` unblurred, nested
+    /// `BackdropBlur` unblurred).
+    ///
+    /// Hard content features (`NativeSurface`, semantic `LayerMask`, custom `ElementShader`,
+    /// compositor `Effect`, `LinearBlend`) and non-degradable blockers (`SlugText`,
+    /// `OutlineGlyph`, `UnknownKind`, `Target`) return `false` so software-only windows still
+    /// escalate rather than silently drawing blank or semantically wrong content.
+    #[doc(hidden)]
+    pub const fn is_cosmetic_modifier(self) -> bool {
+        matches!(
+            self,
+            Self::LayerBlur
+                | Self::LayerMotionBlur
+                | Self::ScrollFadeBlur
+                | Self::LayerDropShadow
+                | Self::TurnedLayer
+                | Self::BackdropBlur
         )
     }
 }
@@ -460,6 +633,10 @@ pub struct Report {
     pub slowest_tile_ns: u64,
     /// Taking backdrop blurs, on the calling thread between phases.
     pub blur_ns: u64,
+    /// Isolated scratch-tile layers (`Show::Render`) planned for this frame.
+    pub isolated_layers: usize,
+    /// Single-leaf circular cutout scopes evaluated inline (`Show::InlineCutout`).
+    pub inline_cutout_layers: usize,
 }
 
 /// Paints `scene` into `target` on `threads` threads (the calling one among them), or says why
@@ -479,6 +656,9 @@ pub fn paint(scene: &Scene<'_>, target: &mut Target<'_>, threads: usize) -> Resu
     report.tiles = bins.tile_count();
     report.binned = bins.len();
     report.culled = bins.culled;
+    let (isolated_layers, inline_cutout_layers) = bin::layer_counts(&bins.layers);
+    report.isolated_layers = isolated_layers;
+    report.inline_cutout_layers = inline_cutout_layers;
     Ok(report)
 }
 
@@ -492,4 +672,38 @@ fn check_target(scene: &Scene<'_>, target: &Target<'_>) -> Result<(), NeedsGpu> 
 
 fn ns(d: std::time::Duration) -> u64 {
     u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Clears `v` and shrinks its allocation to `peak` when capacity exceeds `2 × peak`.
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+#[inline]
+fn shrink_hysteresis<T>(v: &mut Vec<T>, peak: usize) {
+    v.clear();
+    if v.capacity() > peak.saturating_mul(2) {
+        v.shrink_to(peak);
+    }
+}
+
+/// Shrinks `v` to `v.len()` while preserving live contents when capacity exceeds `2 × len`.
+#[cfg_attr(
+    not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)),
+    allow(dead_code)
+)]
+#[inline]
+fn shrink_live<T>(v: &mut Vec<T>) {
+    if v.capacity() > v.len().saturating_mul(2) {
+        v.shrink_to(v.len());
+    }
+}
+
+/// Clears `v` and releases its backing allocation to zero capacity.
+#[inline]
+fn clear_and_release<T>(v: &mut Vec<T>) {
+    v.clear();
+    if v.capacity() > 0 {
+        v.shrink_to_fit();
+    }
 }

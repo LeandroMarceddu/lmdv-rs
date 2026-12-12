@@ -24,9 +24,7 @@ fn kit_menu_and_disabled_button_mirror_roles_and_disabled_state() {
     fn view(s: &MenuState, _: &mut Cx<MenuState>) -> El {
         let k = kit();
         let mut layers = Vec::new();
-        let trigger = Button::new("Actions")
-            .on_press(|s: &mut MenuState| s.open = true)
-            .build(&k);
+        let trigger = Button::new("Actions").on_press(|s: &mut MenuState| s.open = true).build(&k);
         let menu = Menu::new("actions")
             .trigger(trigger)
             .open(s.open)
@@ -38,11 +36,7 @@ fn kit_menu_and_disabled_button_mirror_roles_and_disabled_state() {
             .on_close(|s: &mut MenuState| s.open = false)
             .build(&k, &mut layers);
         rune_kit::root(
-            col()
-                .w_full()
-                .h_full()
-                .child(menu)
-                .child(Button::new("Disabled button").disabled(true).build(&k)),
+            col().w_full().h_full().child(menu).child(Button::new("Disabled button").disabled(true).build(&k)),
             layers,
         )
     }
@@ -115,17 +109,10 @@ fn kit_slider_table_and_tree_mirror_range_and_container_roles() {
 
     fn view(s: &ViewState, _: &mut Cx<ViewState>) -> El {
         let k = kit();
-        let slider = Slider::new("volume", 40.0)
-            .range(0.0..=100.0)
-            .step(10.0)
-            .label("Volume")
-            .value_text("40%")
-            .build(&k);
-        let disabled_slider = Slider::new("locked", 20.0)
-            .range(0.0..=100.0)
-            .label("Locked")
-            .state(State::Disabled)
-            .build(&k);
+        let slider =
+            Slider::new("volume", 40.0).range(0.0..=100.0).step(10.0).label("Volume").value_text("40%").build(&k);
+        let disabled_slider =
+            Slider::new("locked", 20.0).range(0.0..=100.0).label("Locked").state(State::Disabled).build(&k);
         let table = Table::new(
             |s: &ViewState| &s.app.table,
             |s: &mut ViewState| &mut s.app.table,
@@ -141,14 +128,10 @@ fn kit_slider_table_and_tree_mirror_range_and_container_roles() {
         })
         .build(s, &k)
         .h(120.0);
-        let tree = Tree::new(
-            |s: &ViewState| &s.files,
-            |s: &mut ViewState| &mut s.files,
-            |n| *n,
-        )
-        .name("Workspace")
-        .build(s, &k)
-        .h(120.0);
+        let tree = Tree::new(|s: &ViewState| &s.files, |s: &mut ViewState| &mut s.files, |n| *n)
+            .name("Workspace")
+            .build(s, &k)
+            .h(120.0);
         col().w_full().h_full().gap(8.0).child(slider).child(disabled_slider).child(table).child(tree)
     }
 
@@ -156,12 +139,7 @@ fn kit_slider_table_and_tree_mirror_range_and_container_roles() {
     files.insert(None, "src", "src");
     files.insert(Some("src"), "main", "main.rs");
     files.expand_to("main");
-    let mut rt = Runtime::new(
-        ViewState { app: App::default(), files },
-        view,
-        (480.0, 480.0),
-        Env::new(false, 1.0),
-    );
+    let mut rt = Runtime::new(ViewState { app: App::default(), files }, view, (480.0, 480.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.frame(0.0);
     let items = items_json(&rt);

@@ -3,8 +3,8 @@
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, PointerPress, Runtime, ScrollSpec, WheelEvent, col, el, text};
 use rune_kit::{
-    Combobox, ComboboxEvent, ComboboxOption, ComboboxState, Kit, Menu, MenuEntry, MenuItem,
-    Popover, PopupItem, PopupList, Select, root,
+    Combobox, ComboboxEvent, ComboboxOption, ComboboxState, Kit, Menu, MenuEntry, MenuItem, Popover, PopupItem,
+    PopupList, Select, root,
 };
 
 fn settle<S: 'static>(rt: &mut Runtime<S>) {
@@ -15,18 +15,11 @@ fn settle<S: 'static>(rt: &mut Runtime<S>) {
 }
 
 fn scroll_y<S: 'static>(rt: &Runtime<S>, child_key: &str) -> f32 {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(child_key))
-        .map_or(-1.0, |e| e.scrolled[1])
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(child_key)).map_or(-1.0, |e| e.scrolled[1])
 }
 
 fn scrollable_bg() -> El {
-    col()
-        .key("scroller")
-        .size(400.0, 300.0)
-        .scroll(ScrollSpec::default())
-        .child(el().key("tall").size(400.0, 1200.0))
+    col().key("scroller").size(400.0, 300.0).scroll(ScrollSpec::default()).child(el().key("tall").size(400.0, 1200.0))
 }
 
 #[test]
@@ -61,15 +54,11 @@ fn menu_and_context_menu_modal_wheel_outside_dismiss_and_scroll_beneath() {
                 })
                 .build(&k, &mut layer),
             Variant::MenuWheelOutside => {
-                let mut m = Menu::new("ctx")
-                    .trigger(list)
-                    .at(10.0, 10.0)
-                    .open(s.open)
-                    .item(
-                        MenuItem::new("Share")
-                            .submenu(vec![MenuEntry::item(MenuItem::new("Mail"))], s.sub_open)
-                            .on_submenu(|s: &mut S, open| s.sub_open = open),
-                    );
+                let mut m = Menu::new("ctx").trigger(list).at(10.0, 10.0).open(s.open).item(
+                    MenuItem::new("Share")
+                        .submenu(vec![MenuEntry::item(MenuItem::new("Mail"))], s.sub_open)
+                        .on_submenu(|s: &mut S, open| s.sub_open = open),
+                );
                 for i in 0..20 {
                     m = m.item(MenuItem::new(format!("Item {i}")));
                 }
@@ -210,14 +199,10 @@ fn popover_modal_wheel_outside_dismisses_and_scrolls_while_inside_wheel_stays_op
             })
         };
         let trig = pop.build(&k, &mut layer);
-        let canvas = el()
-            .key("canvas")
-            .absolute(260.0, 200.0)
-            .size(120.0, 80.0)
-            .on_wheel(|s: &mut S, _, _| {
-                s.canvas_wheels += 1;
-                true
-            });
+        let canvas = el().key("canvas").absolute(260.0, 200.0).size(120.0, 80.0).on_wheel(|s: &mut S, _, _| {
+            s.canvas_wheels += 1;
+            true
+        });
         root(el().w_full().h_full().child(list).child(canvas).child(el().absolute(10.0, 10.0).child(trig)), layer)
     }
 
@@ -305,21 +290,11 @@ fn select_popup_list_and_combobox_modal_wheel_outside() {
                     s.closes += 1;
                 })
                 .build(&k, &mut layer);
-            root(
-                el().w_full()
-                    .h_full()
-                    .child(scrollable_bg())
-                    .child(el().absolute(10.0, 10.0).child(sel)),
-                layer,
-            )
+            root(el().w_full().h_full().child(scrollable_bg()).child(el().absolute(10.0, 10.0).child(sel)), layer)
         }
 
-        let mut rt = Runtime::new(
-            S { open: true, wheel_outside: false, closes: 0 },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt =
+            Runtime::new(S { open: true, wheel_outside: false, closes: 0 }, view, (400.0, 300.0), Env::new(true, 1.0));
         settle(&mut rt);
         rt.wheel(320.0, 220.0, -80.0);
         settle(&mut rt);
@@ -350,7 +325,8 @@ fn select_popup_list_and_combobox_modal_wheel_outside() {
         fn view(s: &S, _: &mut Cx<S>) -> El {
             let k = Kit::neutral(true);
             let mut layer = Vec::new();
-            let items: Vec<PopupItem> = (0..15).map(|i| PopupItem::new(format!("id{i}"), format!("Item {i}"))).collect();
+            let items: Vec<PopupItem> =
+                (0..15).map(|i| PopupItem::new(format!("id{i}"), format!("Item {i}"))).collect();
             PopupList::<S>::new("mentions", "composer")
                 .open(s.open)
                 .width(160.0)
@@ -373,20 +349,13 @@ fn select_popup_list_and_combobox_modal_wheel_outside() {
             root(el().w_full().h_full().child(scrollable_bg()).child(composer), layer)
         }
 
-        let mut rt = Runtime::new(
-            S { open: true, wheel_outside: false, closes: 0 },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt =
+            Runtime::new(S { open: true, wheel_outside: false, closes: 0 }, view, (400.0, 300.0), Env::new(true, 1.0));
         rt.set_full_keyboard_access(true);
         settle(&mut rt);
         rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
         settle(&mut rt);
-        assert_eq!(
-            rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key),
-            Some("composer".into()),
-        );
+        assert_eq!(rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key), Some("composer".into()),);
 
         rt.wheel(320.0, 100.0, -70.0);
         settle(&mut rt);
@@ -425,23 +394,12 @@ fn select_popup_list_and_combobox_modal_wheel_outside() {
                 .width(160.0)
                 .modal_wheel_outside(s.wheel_outside)
                 .build(&k, &mut layer);
-            root(
-                el().w_full()
-                    .h_full()
-                    .child(scrollable_bg())
-                    .child(el().absolute(10.0, 10.0).child(picker)),
-                layer,
-            )
+            root(el().w_full().h_full().child(scrollable_bg()).child(el().absolute(10.0, 10.0).child(picker)), layer)
         }
 
         let mut combo = ComboboxState::default();
         combo.step(ComboboxEvent::Toggle { current: None });
-        let mut rt = Runtime::new(
-            S { combo, wheel_outside: false },
-            view,
-            (400.0, 300.0),
-            Env::new(true, 1.0),
-        );
+        let mut rt = Runtime::new(S { combo, wheel_outside: false }, view, (400.0, 300.0), Env::new(true, 1.0));
         settle(&mut rt);
         rt.wheel(320.0, 220.0, -60.0);
         settle(&mut rt);

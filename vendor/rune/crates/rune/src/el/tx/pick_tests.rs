@@ -12,14 +12,14 @@ fn scroll_y<S>(rt: &Runtime<S>, key: &str) -> f64 {
     let core = rt.core();
     let i = core.live_named(None, key).expect("live scroll viewport");
     let id = core.tree.nodes[i].id;
-    core.scroll.scrolls.get(&id).map_or(0.0, |st| st.offset)
+    core.semantic_view().scroll_state(id).map_or(0.0, |st| st.offset)
 }
 
 fn scroll_x<S>(rt: &Runtime<S>, key: &str) -> f64 {
     let core = rt.core();
     let i = core.live_named(None, key).expect("live scroll viewport");
     let id = core.tree.nodes[i].id;
-    core.scroll.scrolls.get(&id).map_or(0.0, |st| st.x.offset)
+    core.semantic_view().scroll_state(id).map_or(0.0, |st| st.x.offset)
 }
 
 #[derive(Default)]
@@ -106,7 +106,7 @@ fn read_anchor_now(rt: &mut Runtime<ListState>, key: &str) -> Option<(String, f3
 
 #[test]
 fn size_guards_unchanged() {
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
     assert!(std::mem::size_of::<Tx>() <= 400);
 }
 

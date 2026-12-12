@@ -769,10 +769,40 @@ impl WindowState {
     pub fn reset_settings(&mut self) {
         self.settings.confirm_reset = false;
         let keep_break_h1 = self.shared().prefs().print_break_h1;
-        let prefs = Prefs { print_break_h1: keep_break_h1, ..Prefs::default() };
+        // Workspaces are the user's saved tab sets, not reading settings (OI-210).
+        let keep_workspaces = self.shared().prefs().workspaces.clone();
+        let prefs = Prefs { print_break_h1: keep_break_h1, workspaces: keep_workspaces, ..Prefs::default() };
         self.shared().set_prefs(prefs);
         self.invalidate_appearance();
     }
+}
+
+// ---- OI-210: workspace persistence adapters --------------------------------
+
+/// Copies the app's pure workspace model into the prefs shape.
+///
+/// The core crate cannot depend on `lmdv-app`, so `Prefs` holds a plain,
+/// serde-tagged mirror; the helpers in [`crate::workspaces`] operate on their
+/// own `WorkspaceFile` and these two functions bridge them without any I/O.
+pub(crate) fn workspace_file_from_prefs(prefs: &Prefs) -> crate::workspaces::WorkspaceFile {
+    crate::workspaces::WorkspaceFile {
+        schema: prefs.workspace_schema(),
+        workspaces: prefs
+            .workspace_entries()
+            .into_iter()
+            .map(|(name, paths)| crate::workspaces::Workspace { name, paths })
+            .collect(),
+    }
+}
+
+/// Writes the app's workspace model back into a fresh `Prefs` value.
+pub(crate) fn prefs_with_workspace_file(prefs: &Prefs, file: &crate::workspaces::WorkspaceFile) -> Prefs {
+    let mut result = prefs.clone();
+    result.set_workspace_entries(
+        file.schema,
+        file.workspaces.iter().map(|entry| (entry.name.clone(), entry.paths.clone())).collect(),
+    );
+    result
 }
 
 #[cfg(test)]

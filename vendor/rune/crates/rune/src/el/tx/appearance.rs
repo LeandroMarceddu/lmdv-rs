@@ -14,6 +14,16 @@ impl Tx {
         self.cold_mut().srgb_blend = Some(enabled);
     }
 
+    /// Switch this window's wide-color drawable depth between
+    /// [`WideColorDepth::Float16`](crate::WideColorDepth::Float16) (8 bytes/px, full EDR/HDR) and
+    /// [`WideColorDepth::Compact`](crate::WideColorDepth::Compact) (4 bytes/px `BGR10_XR*` on
+    /// opaque native Metal `Apple3+` windows) from the next frame, reconfiguring the surface
+    /// before acquiring the next drawable so no undefined frame is ever presented. No-op when the
+    /// window is already in `depth`, is not wide-color, is transparent, or runs off native Metal.
+    pub fn set_wide_color_depth(&mut self, depth: crate::WideColorDepth) {
+        self.cold_mut().wide_color_depth = Some(depth);
+    }
+
     /// Pause (`true`) or resume (`false`) every animated image (`GIF`, `WebP`, `APNG`) drawn in
     /// this window, without rebuilding the view or attaching per-image
     /// [`AnimationControl`](crate::AnimationControl) handles.
@@ -112,6 +122,38 @@ impl Tx {
         cold.script_fallbacks = Some(crate::text::build_script_map(entries));
     }
 
+    /// Sets (or clears when `css` parses to no features) the default OpenType features for
+    /// `family` across every window and overlay on this thread, invalidating shaped layouts and
+    /// updating [`rune::text::measure`](crate::text::measure) and
+    /// [`rune::text::font_epoch`](crate::text::font_epoch).
+    ///
+    /// Features apply **only** to runs shaped with a face of `family`, layered under explicit
+    /// `TextStyle::features`, `El::font_features`, and `SpanStyle` features, so stylistic sets
+    /// never leak onto fallback fonts or a user-selected system font.
+    pub fn set_family_features(&mut self, family: impl AsRef<str>, css: impl AsRef<str>) {
+        let feats = crate::text::parse_css_features(css.as_ref());
+        self.set_family_feature_list(family, feats);
+    }
+
+    /// Sets (or clears when `features` is empty) the default OpenType `(tag, value)` features for
+    /// `family` across every window and overlay on this thread.
+    pub fn set_family_feature_list(
+        &mut self,
+        family: impl AsRef<str>,
+        features: impl IntoIterator<Item = ([u8; 4], u16)>,
+    ) {
+        if let Some(key) = crate::text::normalize_family_feature_key(family.as_ref()) {
+            let feats = crate::text::normalize_feature_list(features);
+            self.cold_mut().family_feature_updates.push((key, feats));
+        }
+    }
+
+    /// Clears any default OpenType features registered for `family` across every window and
+    /// overlay on this thread.
+    pub fn clear_family_features(&mut self, family: impl AsRef<str>) {
+        self.set_family_feature_list(family, std::iter::empty());
+    }
+
     /// Registers font bytes (TTF, OTF, TTC, or variable font) into the process-wide font
     /// collection at runtime, returning the registered family names in registration order.
     ///
@@ -136,6 +178,20 @@ impl Tx {
     /// ```
     pub fn add_font(&mut self, bytes: impl Into<std::sync::Arc<[u8]>>) -> Vec<String> {
         let (families, added) = crate::text::full_faces::add_font_checked(bytes.into());
+        if added { self.cold_mut().fonts_added = true; }
+        families
+    }
+
+    /// Registers static embedded font bytes (`&'static [u8]`) into the process-wide font
+    /// collection at runtime with zero heap copy for raw SFNT (TTF, OTF, TTC, or variable font)
+    /// slices, returning the registered family names in registration order.
+    ///
+    /// Identical to [`Self::add_font`], but wraps raw SFNT `&'static [u8]` slices directly
+    /// without copying bytes into a heap `Arc<[u8]>`. WOFF2 slices are still decoded on demand
+    /// when WOFF2 support is enabled. Duplicate slices deduplicate without rehashing raw SFNT
+    /// bytes, invalidating layouts, or advancing [`rune::text::font_epoch`](crate::text::font_epoch).
+    pub fn add_static_font(&mut self, bytes: &'static [u8]) -> Vec<String> {
+        let (families, added) = crate::text::full_faces::add_static_font_checked(bytes);
         if added { self.cold_mut().fonts_added = true; }
         families
     }

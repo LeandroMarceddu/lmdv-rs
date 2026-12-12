@@ -75,20 +75,30 @@ impl Scene {
             self.remove(from);
             let mut entrance = self.enter_anim(b);
             entrance.preserve_reduced_easing = false;
-            let acts = self.nodes[b].phase_step(&mut self.exiting, PhaseEvent::FadeIn { entrance });
+            let fx_entrance = self
+                .enter_opacity_anim(b)
+                .or_else(|| self.presence_opacity_track(b).map(|_| entrance))
+                .map(|mut a| {
+                    a.preserve_reduced_easing = false;
+                    a
+                });
+            // Reduce Motion's `FadeIn` plays only an opacity fade and strips transient blur.
+            let allow_blur = !self.store.reduced_motion();
+            let acts = self.phase_step(b, PhaseEvent::FadeIn { entrance, fx_entrance, allow_blur });
             self.apply(b, acts);
             return;
         }
-        let radius = self.current::<Corners>(a, prop::RADIUS).unwrap_or(self.nodes[a].radius);
+        let (from_base_radius, from_base_fill) = self.node_visual(a);
+        let radius = self.current::<Corners>(a, prop::RADIUS).unwrap_or(from_base_radius);
         let radius = if (radius_scale - 1.0).abs() > 1e-5 { Corners(radius.0.map(|r| r * radius_scale)) } else { radius };
-        let fill = self.current::<Color>(a, prop::FILL).unwrap_or(self.nodes[a].fill);
+        let fill = self.current::<Color>(a, prop::FILL).unwrap_or(from_base_fill);
         let from_rot = self.shown_rotation(a);
-        let (to_radius, to_fill) = (self.nodes[b].radius, self.nodes[b].fill);
+        let (to_radius, to_fill) = self.node_visual(b);
         // `to` is the one surface from now on: fully present, no presence effect.
-        let acts = self.nodes[b].phase_step(&mut self.exiting, PhaseEvent::Appear);
+        let acts = self.phase_step(b, PhaseEvent::Appear);
         self.apply(b, acts);
         self.start_path(b, start, vel, anim);
-        if let Some(path) = &mut self.nodes[b].path {
+        if let Some(path) = self.node_path_mut(b) {
             path.start_rotation = Some(from_rot);
         }
         self.track_set(b, prop::RADIUS, radius);
@@ -112,7 +122,7 @@ impl Scene {
     /// or `None` when `id` is not on a screen path.
     pub fn path_end(&self, id: NodeId) -> Option<Rect> {
         let i = self.slot(id)?;
-        let path = self.nodes[i].path?;
+        let path = self.node_path(i)?;
         Some(path.end_local.translated(self.parent_target_origin(i)))
     }
 
@@ -123,7 +133,7 @@ impl Scene {
         let Some(i) = self.slot(id) else { return };
         if self.store.reduced_motion() { return; }
         let anim = anim.into();
-        let acts = self.nodes[i].phase_step(&mut self.exiting, PhaseEvent::Appear);
+        let acts = self.phase_step(i, PhaseEvent::Appear);
         self.apply(i, acts);
         self.start_path(i, start.edges(), [0.0; 4], anim);
         self.intent(id, Intent::POSITION, anim.y.curve.logical_duration());
@@ -142,7 +152,7 @@ impl Scene {
     /// without a path, or while the path still draws it at another size.
     pub fn path_lead(&self, id: NodeId) -> Option<[Vec2; 2]> {
         let i = self.slot(id)?;
-        let path = self.nodes[i].path?;
+        let path = self.node_path(i)?;
         let (on, mut laid) = (self.path_dual(i, path, path.origin), self.laid_dual(i));
         let mut off = [D::c(0.0); 2];
         self.lanes_dual(i, prop::OFFSET.id, &mut off);
@@ -171,7 +181,7 @@ impl Scene {
     /// shows under its parent's presented origin.
     pub fn land_path(&mut self, id: NodeId) {
         let Some(i) = self.slot(id) else { return };
-        let Some(path) = self.nodes[i].path else { return };
+        let Some(path) = self.node_path(i) else { return };
         self.end_path(i);
         self.track_set(i, prop::FRAME, path.end_local);
         self.mark_dirty(i);
@@ -200,25 +210,57 @@ impl Scene {
         // Project the current edge velocity onto each axis' path to keep it moving the same way.
         let px = axis_progress_velocity(start[0], start[2], end[0], end[2], vel[0], vel[2]);
         let py = axis_progress_velocity(start[1], start[3], end[1], end[3], vel[1], vel[3]);
-        self.nodes[i].path = Some(Path { start: Rect::from_edges(start[0], start[1], start[2], start[3]), end_local, origin: po, start_rotation: None });
+        self.set_node_path(i, Path { start: Rect::from_edges(start[0], start[1], start[2], start[3]), end_local, origin: po, start_rotation: None });
         if !self.travelling.contains(&(i as u32)) {
             self.travelling.push(i as u32);
         }
         self.track_set(i, prop::TRAVEL, Vec2::ZERO);
-        let t = self.nodes[i].tracks[prop::TRAVEL.id.0 as usize].unwrap().index_usize();
+        let t = self.node_track(i, prop::TRAVEL.id).unwrap().index_usize();
         self.store.animate_axes_2(t, [1.0, 1.0], [anim.x, anim.y], [px, py]);
-        if self.nodes[i].tracks[prop::FRAME.id.0 as usize].is_some() {
+        if self.node_track(i, prop::FRAME.id).is_some() {
             self.track_set(i, prop::FRAME, end_local);
         }
         self.mark_dirty(i);
     }
 
     pub(super) fn end_path(&mut self, i: usize) {
-        self.nodes[i].path = None;
+        self.clear_node_path(i);
         self.travelling.retain(|&x| x as usize != i);
         let id = self.nodes[i].id;
         self.store.remove(id, prop::TRAVEL);
-        self.nodes[i].tracks[prop::TRAVEL.id.0 as usize] = None;
+        self.clear_node_track(i, prop::TRAVEL.id);
+    }
+
+    #[inline]
+    pub(super) fn node_path(&self, i: usize) -> Option<Path> {
+        if self.nodes[i].has_path() {
+            self.paths.get(&(i as u32)).copied()
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub(super) fn node_path_mut(&mut self, i: usize) -> Option<&mut Path> {
+        if self.nodes[i].has_path() {
+            self.paths.get_mut(&(i as u32))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub(super) fn set_node_path(&mut self, i: usize, path: Path) {
+        self.nodes[i].set_has_path(true);
+        self.paths.insert(i as u32, path);
+    }
+
+    #[inline]
+    pub(super) fn clear_node_path(&mut self, i: usize) {
+        if self.nodes[i].has_path() {
+            self.nodes[i].set_has_path(false);
+            self.paths.remove(&(i as u32));
+        }
     }
 }
 
@@ -226,7 +268,7 @@ impl Scene {
     /// Node `i`'s presented rotation (radians) at `now()`, including any active matched-flight blend.
     pub(super) fn shown_rotation(&self, i: usize) -> f32 {
         let own = self.current::<f32>(i, prop::ROTATION).unwrap_or(0.0);
-        match self.nodes[i].path {
+        match self.node_path(i) {
             Some(Path { start_rotation: Some(sr), .. }) => {
                 let p = self.current::<Vec2>(i, prop::TRAVEL).unwrap_or(Vec2::new(1.0, 1.0));
                 blend_rotation(sr, own, 0.5 * (p.x + p.y))

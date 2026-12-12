@@ -50,10 +50,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
     }
     if s.leading_w > 0.0 {
         bar = bar.leading(
-            el().key("lead-item")
-                .size(s.leading_w, 24.0)
-                .role("button")
-                .on_press(|s: &mut State| s.lead_clicks += 1),
+            el().key("lead-item").size(s.leading_w, 24.0).role("button").on_press(|s: &mut State| s.lead_clicks += 1),
         );
     }
     if s.trailing_w > 0.0 {
@@ -78,10 +75,7 @@ fn view(s: &State, _: &mut Cx<State>) -> El {
                 .child(text(t.clone()).key("center-label").font(k.ty.ui_medium).color(k.c.text_base).truncate()),
         ),
         Mode::CenterButton => bar.center(
-            Button::new("Workspace")
-                .on_press(|s: &mut State| s.center_clicks += 1)
-                .build(&k)
-                .key("center-btn"),
+            Button::new("Workspace").on_press(|s: &mut State| s.center_clicks += 1).build(&k).key("center-btn"),
         ),
         Mode::Tabs => bar.tabs(el().key("tab-strip").size(120.0, 24.0)),
     };
@@ -289,10 +283,7 @@ fn rtl_keeps_center_geometric_and_chrome_insets_on_their_physical_sides() {
         "RTL leading clears right chrome inset + leading_pad: {lead:?}"
     );
     // Trailing sits on physical left clearing leading_inset (78) + trailing_pad (12).
-    assert!(
-        (trail[0] - (78.0 + 12.0)).abs() <= 0.5,
-        "RTL trailing clears left chrome inset + trailing_pad: {trail:?}"
-    );
+    assert!((trail[0] - (78.0 + 12.0)).abs() <= 0.5, "RTL trailing clears left chrome inset + trailing_pad: {trail:?}");
 }
 
 #[test]
@@ -426,7 +417,12 @@ fn real_menu_buttons_and_empty_sides_and_top_padding_align_without_overlap() {
     }
 
     // Wide window: title centered geometrically, all three slots vertically aligned with top_padding.
-    let mut rt = Runtime::new(MenuState { tabs_then_center: true, ..MenuState::default() }, menu_view, (1100.0, 200.0), Env::new(true, 1.0));
+    let mut rt = Runtime::new(
+        MenuState { tabs_then_center: true, ..MenuState::default() },
+        menu_view,
+        (1100.0, 200.0),
+        Env::new(true, 1.0),
+    );
     rt.frame(0.0);
     assert!(
         rt.elements().iter().all(|e| e.key.as_deref() != Some("dropped-tabs")),
@@ -438,7 +434,10 @@ fn real_menu_buttons_and_empty_sides_and_top_padding_align_without_overlap() {
     assert!((mid_x(title) - 550.0).abs() <= 0.5, "menu titlebar centres title at 550.0: {title:?}");
     let mid_y = |r: [f32; 4]| r[1] + r[3] * 0.5;
     assert!((mid_y(title) - 22.0).abs() <= 1.0, "title centres in 28pt band below 8pt top_padding: {title:?}");
-    assert!((mid_y(help) - mid_y(bell)).abs() <= 1.0, "leading and trailing share vertical midpoint: help={help:?} bell={bell:?}");
+    assert!(
+        (mid_y(help) - mid_y(bell)).abs() <= 1.0,
+        "leading and trailing share vertical midpoint: help={help:?} bell={bell:?}"
+    );
 
     // Narrow window with long title: menu buttons keep full width and never collide with title or bell.
     let help_w = help[2];

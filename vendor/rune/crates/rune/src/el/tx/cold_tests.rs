@@ -48,6 +48,7 @@ fn hot_requests_and_reads_box_nothing() {
     assert_eq!(tx.take_cold(|cold| &mut cold.title), None);
     assert!(tx.take_cold(|cold| &mut cold.scroll_to).is_empty());
     assert_eq!(tx.take_cold(|cold| &mut cold.drop_op_set), None);
+    assert_eq!(tx.take_cold(|cold| &mut cold.wheel_route), None);
     tx.clear_commit_asks();
     assert!(tx.cold.is_none(), "hot requests and reads must not box the cold requests");
 }
@@ -55,7 +56,7 @@ fn hot_requests_and_reads_box_nothing() {
 #[test]
 fn drag_context_stays_inline() {
     let tx = Tx {
-        drop_point: Some(PointerEvent { x: 1.0, y: 2.0, w: 3.0, h: 4.0, window_x: 1.0, window_y: 2.0, pressing: false, touch: false }),
+        drop_point: Some(Box::new(PointerEvent { x: 1.0, y: 2.0, w: 3.0, h: 4.0, window_x: 1.0, window_y: 2.0, ..PointerEvent::default() })),
         drag_mods: crate::Mods { shift: true, ..crate::Mods::default() },
         drop_operation: Some(crate::DragOperation::Copy),
         ..Tx::default()
@@ -98,8 +99,11 @@ fn scroll_flight_growth_appearance_and_drop_requests_box() {
         assert!(tx.cold.is_some(), "{name} boxes");
         assert!(tx.frame_work(), "{name} is frame work");
     }
-    let others: [(&str, Ask); 17] = [
+    let others: [(&str, Ask); 20] = [
         ("drag_repeat_after", |tx| tx.drag_repeat_after(std::time::Duration::from_millis(60))),
+        ("defer_hover_enter", |tx| tx.defer_hover_enter(std::time::Duration::from_millis(50))),
+        ("forward_wheel_to", |tx| tx.forward_wheel_to("list")),
+        ("release_wheel_owner", |tx| tx.release_wheel_owner()),
         ("drag_repeat_next_frame", |tx| tx.drag_repeat_next_frame()),
         ("recheck_held_drag", |tx| tx.recheck_held_drag("track")),
         ("grow_visible_tail", |tx| tx.grow_visible_tail("rows")),
@@ -151,7 +155,7 @@ fn return_focus_keeps_a_focus_already_asked() {
     assert!(tx.cold.is_some());
     tx.focus("picked", true);
     tx.return_focus("trigger", false);
-    assert_eq!(tx.cold().and_then(|cold| cold.focus_to.clone()), Some(("picked".into(), true, FocusAsk::Focus)));
+    assert_eq!(tx.cold().and_then(|cold| cold.focus_to.clone()), Some((None, "picked".into(), true, FocusAsk::Focus)));
 }
 
 #[test]
