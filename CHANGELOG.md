@@ -5,6 +5,8 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-12
+
 ### Added
 
 - Fifteen new local features (OI-202–OI-216): workspace task inbox, structure
