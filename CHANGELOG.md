@@ -20,7 +20,7 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 - Vendored Rune moved to `015f500` with the Linux Player backend; all seven
   rune-kit patches rebased into `rune-kit-core`. Local tests were removed from
   the vendored tree; upstream requests filed as rune#6727/#6728.
-- Vendored Rune moved again to `ca93d062` with **no local patches**: upstream
+- Vendored Rune moved again to `6ddd9948` with **no local patches**: upstream
   #6729/#6728 replaced the last toolbar/tab-strip patches. The app uses
   `intrinsic_widths(true)` and `drag_threshold(5.0)` directly and enables Rune's
   raster-decoder features explicitly.

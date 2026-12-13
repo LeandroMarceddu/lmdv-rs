@@ -4,7 +4,7 @@
 > implemented the exact APIs below. `docs/STATUS.md` records the migration.
 
 > **Addendum 2026-12-13:** the six rune-kit patches that followed this bump were
-> retired too, at `ca93d062` — #6729 (flexible `Toolbar::center` +
+> retired too, at `6ddd9948` — #6729 (flexible `Toolbar::center` +
 > `Toolbar::label`) and #6781 (`TabItemStatus::Saved`, Saved check in the close
 > slot, `ShrinkThenScroll` intrinsic widths, configurable drag slop). There are
 > now no local Rune patches; see `vendor/rune/patches/README.md`.

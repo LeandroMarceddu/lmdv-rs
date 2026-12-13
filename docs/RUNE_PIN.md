@@ -1,10 +1,10 @@
 # Rune pin
 
 - Repository: https://github.com/anomalyco/rune
-- Snapshot commit: `ca93d0620cf49be11f15b929434df92d7a34903e`
+- Snapshot commit: `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
 - Branch: `dev`
 - Snapshot date: 2026-12-13
-- Upstream head checked 2026-12-13: `ca93d0620cf49be11f15b929434df92d7a34903e`
+- Upstream head checked 2026-12-13: `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
   (same as the pin; includes the merged kit changes #6729 — flexible
   `Toolbar::center` + `Toolbar::label` — and #6781 — `TabItemStatus::Saved`,
   `ShrinkThenScroll` intrinsic widths and configurable drag slop)

@@ -1,14 +1,14 @@
 # Status
 
 **Updated:** 2026-12-13
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.14.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `ca93d062` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781).
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.14.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `6ddd9948` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781).
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`ca93d062`, 2026-12-13, Rust 1.99.1); root repeats Rune's `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `ca93d062` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764), and now the kit behaviors for T-01/T-03/D-04 (#6729/#6781). The root manifest enables Rune's `x11` feature. There are no local patches; `scripts/apply-rune-patches.sh --check` is a clean no-op.
+- Full pinned Rune vendored at `vendor/rune/` (`6ddd9948`, 2026-12-13, Rust 1.99.1); root repeats Rune's `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
+- Rune `6ddd9948` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764), and now the kit behaviors for T-01/T-03/D-04 (#6729/#6781). The root manifest enables Rune's `x11` feature. There are no local patches; `scripts/apply-rune-patches.sh --check` is a clean no-op.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
 - `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. There is no patch-proof build: `apply-rune-patches.sh --check` is a no-op and upstream `rune-kit-core` tests cover the former patch behaviors.
@@ -650,7 +650,7 @@
   painted-highlight centring possible; the static landing flash stays a
   separate accepted substitute.
 
-## Rune 015f500 bump — superseded by ca93d062 (2026-12-12)
+## Rune 015f500 bump — superseded by 6ddd9948 (2026-12-12)
 
 - Moving from `f22ab04` to `015f500` (1,463 commits) for the Linux `Player`
   backend merged in #5324; issue #30 is closed completed.
@@ -668,9 +668,9 @@
   pin was held through the 15-item feature batch to avoid two bumps.
 - CSD corners remain a draft upstream; KDE keeps KWin's native frame.
 
-## Rune ca93d062 — local patches retired (2026-12-13)
+## Rune 6ddd9948 — local patches retired (2026-12-13)
 
-- Pin moved to `ca93d0620cf49be11f15b929434df92d7a34903e`; re-vendored with
+- Pin moved to `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`; re-vendored with
   `scripts/vendor-rune.sh --rev ... --from ... --force` and `UPSTREAM.md` records
   the new rev. `docs/RUNE_PIN.md` and the pin/patch sections of AGENTS.md,
   DECISIONS.md, TESTING.md, RUNE_CAPABILITY_MAP.md and

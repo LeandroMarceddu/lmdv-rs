@@ -633,7 +633,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `ca93d0620cf49be11f15b929434df92d7a34903e`
+- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `6ddd99482b2b8de6685d345b96dbc9b3ed99d6be`
   (2026-12-13), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
 - Rune's workspace patches eight crates: `wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`,
   `accesskit_windows`, `accesskit_atspi_common`, `accesskit_macos` (with `vendor/*.patch`). **A
@@ -645,7 +645,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
   `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
   `crates/rune-kit/Cargo.toml:16`).
 - Patching Rune itself: no local patches remain. The four core patches were
-  retired at `07bf8c5d3` (#2743) and the six rune-kit patches at `ca93d062`:
+  retired at `07bf8c5d3` (#2743) and the six rune-kit patches at `6ddd9948`:
   #6729 gives the flexible toolbar centre and `Toolbar::label`; #6781 gives
   `TabItemStatus::Saved`, the Saved check in the close slot, `ShrinkThenScroll`
   intrinsic widths and configurable drag slop. The app opts in with
@@ -659,7 +659,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "ca93d0620cf49be11f15b929434df92d7a34903e",
+rune = { git = "https://github.com/anomalyco/rune", rev = "6ddd99482b2b8de6685d345b96dbc9b3ed99d6be",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }
