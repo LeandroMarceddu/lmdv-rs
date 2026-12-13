@@ -96,6 +96,7 @@ use pass::{ActivePass, Backdrop};
 
 pub use Renderer as RendererCore;
 pub use backdrop_blur::{BACKDROP_FILTER_PARAM, BackdropCompositeUniform, BackdropFilterDraw, MAX_BACKDROP_BLURS};
+pub use layers::blur_atlas::BlurCohortSlot;
 pub use blend::{blend_mode_state, blend_state};
 pub use damaged::KeptDraw;
 pub use damaged::MAX_RECTS;
@@ -368,6 +369,7 @@ macro_rules! def_renderer {
             $vis uploads: upload::Uploads,
             $vis fills: std::sync::Mutex<Option<fill::PendingFills>>,
             $vis device_key: DeviceKey,
+            $vis is_software_adapter: bool,
             $vis prefer_backdrop_blit: bool,
             $vis host_hooks: Option<Arc<dyn host::HostDeviceHooks>>,
             $vis max_texture_dim: u32,
@@ -398,6 +400,20 @@ impl Renderer {
         self.device_key = key;
     }
 
+    /// Whether this renderer runs on a software GPU adapter (`wgpu::DeviceType::Cpu`, e.g. WARP).
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_software_adapter(&self) -> bool {
+        self.is_software_adapter
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    #[inline]
+    pub fn set_software_adapter_for_test(&mut self, software: bool) {
+        self.is_software_adapter = software;
+    }
+
     #[doc(hidden)]
     #[inline]
     pub fn set_prefer_backdrop_blit(&mut self, prefer: bool) {
@@ -417,6 +433,11 @@ impl Renderer {
     pub(crate) fn forget_instances(&mut self) {
         self.uploads.forget_instances();
         self.forget_compact_glyphs();
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn set_hoist_disjoint_runs(&mut self, enabled: bool) {
+        self.uploads.hoist_disjoint_runs = enabled;
     }
 
     #[cfg(any(test, feature = "test-hooks"))]
@@ -509,6 +530,12 @@ impl Renderer {
         self.layers.pending_drop_shadows.clear(); self.layers.pending_drop_shadows.extend_from_slice(shadows);
     }
 
+    #[doc(hidden)]
+    pub fn set_presence_blur_cohort(&mut self, cohort: &[layers::blur_atlas::BlurCohortSlot]) {
+        self.layers.blur_atlas.cohort.clear();
+        self.layers.blur_atlas.cohort.extend_from_slice(cohort);
+    }
+
     pub fn fade_stops(&self) -> [f32; 2] {
         self.fade_stops
     }
@@ -524,6 +551,82 @@ impl Renderer {
         format: wgpu::TextureFormat,
     ) -> Result<Renderer, String> {
         Self::try_create(device, format, true).map_err(Into::into)
+    }
+
+    /// Makes and drops the unfaded SIMD32 compact gray-glyph pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_compact_glyph_unfaded(&self, device: &wgpu::Device) {
+        drop(draw::compact_glyph::pipeline::compile_unfaded_wgsl_now(
+            device,
+            &self.bind_layout,
+            self.format,
+        ));
+    }
+
+    /// Makes and drops the unfaded SIMD32 compact LCD-glyph pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_compact_glyph_lcd_unfaded(&self, device: &wgpu::Device) {
+        drop(draw::compact_glyph::pipeline::compile_lcd_unfaded_wgsl_now(
+            device,
+            &self.bind_layout,
+            self.format,
+        ));
+    }
+
+    /// Makes and drops the single-source grayscale LCD fallback pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_compact_glyph_lcd_gray(&self, device: &wgpu::Device) {
+        drop(draw::compact_glyph::pipeline::compile_lcd_gray_wgsl_now(
+            device,
+            &self.bind_layout,
+            self.format,
+        ));
+    }
+
+    /// Makes and drops the fast clamped premultiplied `Kind::Image` pipeline from WGSL, for `regen_dxbc`.
+    #[cfg(target_os = "windows")]
+    #[doc(hidden)]
+    pub fn make_image_fast(&self, device: &wgpu::Device) {
+        let shader = dxbc::Shaders::from_wgsl(device, Some("image fast"), uber_wgsl::IMAGE_FAST);
+        drop(Self::pipeline_with(
+            device,
+            &self.layout,
+            &shader,
+            self.format,
+            "vs",
+            "uber pinned image fast",
+            blend_state(Blend::SourceOver),
+        ));
+    }
+
+    /// Makes and drops the 5x4 color-matrix filtered backdrop composite pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_backdrop_filter_composite(&self, device: &wgpu::Device) {
+        backdrop_blur::filter::compile_wgsl_now(device, &self.bind_layout, self.format);
+    }
+
+    /// Makes and drops the affine/perspective layer composite pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_affine_layer(&self, device: &wgpu::Device) {
+        layers::affine::compile_wgsl_now(device, &self.bind_layout, self.format);
+    }
+
+    /// Makes and drops the linear-mask layer composite pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_layer_mask(&self, device: &wgpu::Device) {
+        layers::mask::compile_wgsl_now(device, &self.bind_layout, self.format);
+    }
+
+    /// Makes and drops the `ScrollFade::blur` Pass 1 pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_scroll_fade_blur_pass1(&self, device: &wgpu::Device) {
+        layers::scroll_fade_blur::compile_pass1_wgsl_now(device, self.layer_format());
+    }
+
+    /// Makes and drops the `ScrollFade::blur` Pass 2 composite pipeline from WGSL, for `regen_dxbc`.
+    #[doc(hidden)]
+    pub fn make_scroll_fade_blur_composite(&self, device: &wgpu::Device) {
+        layers::scroll_fade_blur::compile_composite_wgsl_now(device, &self.bind_layout, self.format);
     }
 }
 

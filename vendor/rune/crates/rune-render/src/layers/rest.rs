@@ -117,6 +117,9 @@ impl Renderer {
         self.layers.scroll_fade_blur.pipelines = None;
         self.layers.drop_shadow.pipelines = None;
         self.layers.blur_atlas.pipelines = None;
+        if self.breakers.blur_atlas.working() {
+            self.breakers.blur_atlas = breaker::Health::Untried;
+        }
         if targets {
             self.layers.targets.clear();
             self.layers.retained.clear();
@@ -150,6 +153,9 @@ impl Renderer {
     pub fn drop_layer_blur(&mut self) {
         self.layers.blur = None;
         self.layers.blur_atlas.clear_all();
+        if self.breakers.blur_atlas.working() {
+            self.breakers.blur_atlas = breaker::Health::Untried;
+        }
         self.layers.release_blur_pool();
         for t in self.layers.targets.iter_mut().flatten().chain(&mut self.layers.retained).chain(&mut self.layers.spare)
         {
@@ -504,6 +510,7 @@ impl Renderer {
         } else {
             self.prune_images(images);
             self.uploads.shrink_idle();
+            self.layers.blur_atlas.scratch.clear_and_shrink();
             #[cfg(not(target_arch = "wasm32"))]
             self.clear_damage_loop_units();
         }
@@ -651,7 +658,12 @@ impl Renderer {
         let now = rune_core::time::now();
         let bpp = self.layer_format().block_copy_size(None).map_or(4, u64::from);
         if !self.trim_unfocused_resources(now) {
-            self.layers.trim_spare_aged(stamp, SPARE_TRIM_GRACE_FRAMES, WARM_SPARE_TARGETS, warm_spare_bytes(bpp));
+            self.layers.trim_spare_aged(
+                stamp,
+                self.layers.spare_policy.trim_grace_frames,
+                WARM_SPARE_TARGETS,
+                warm_spare_bytes(bpp),
+            );
         }
         self.prune_images(images);
         self.trim_layer_slabs();

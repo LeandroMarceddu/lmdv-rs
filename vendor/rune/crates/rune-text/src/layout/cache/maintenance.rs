@@ -8,13 +8,13 @@ use super::LAYOUT_CX_RESETS;
 use super::LayoutCxScratch;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 use super::evict::{
-    COLD_TRIM_ELISION_BYTES, COLD_TRIM_PARAGRAPH_BYTES, COLD_TRIM_RUN_BYTES, COLD_TRIM_STALE_BYTES,
-    TRIM_MAX_AGE_COMMITS, evict_stale_to,
+    COLD_TRIM_ELISION_BYTES, COLD_TRIM_RUN_BYTES, COLD_TRIM_STALE_BYTES, TRIM_MAX_AGE_COMMITS,
+    evict_stale_to,
 };
 use super::{
     Cache, CachedElision, Entry, LayoutCxScratchEffect, LayoutCxScratchEvent, PREPARED_MASK,
-    STALE_BYTES, STALE_ELISION_BYTES, STALE_PARAGRAPH_BYTES, STALE_RUN_BYTES, evict_to,
-    retain_shapes,
+    SHAPES_RETAIN_DEBT, STALE_BYTES, STALE_ELISION_BYTES, STALE_RUN_BYTES, evict_shared_slru,
+    evict_to, retain_shapes,
 };
 use crate::layout::shaper_gauge;
 use crate::{Ink, Layout, TextStyle, TextSystem, shape_key};
@@ -61,30 +61,45 @@ impl TextSystem {
         self.line_scan = None;
     }
 
-    /// commits, and older ones, most recently used first, within each cache's stale byte budget
-    /// (`STALE_BYTES`, `STALE_PARAGRAPH_BYTES`, `STALE_ELISION_BYTES`, `STALE_RUN_BYTES`).
+    /// commits, and older ones via 2-segment scan-resistant SLRU within the shared
+    /// `layouts + paragraphs` budget (`STALE_BYTES`) and secondary budgets
+    /// (`STALE_ELISION_BYTES`, `STALE_RUN_BYTES`).
     pub fn end_commit(&mut self) {
         let g = self.generation;
-        let layouts_before = self.layouts.len();
-        if !self.superseded.is_empty() {
-            let gone = &self.superseded;
-            self.layouts
-                .retain(|_, e| e.used == g || !gone.contains(&e.shape));
-            self.elisions
-                .retain(|_, e| e.used == g || !gone.contains(&e.shape));
-            self.paragraphs
-                .retain(|_, e| e.used == g || !gone.contains(&e.shape));
-            self.superseded.clear();
-        }
-        evict_to(&mut self.layouts, g, STALE_BYTES);
-        evict_to(&mut self.paragraphs, g, STALE_PARAGRAPH_BYTES);
+        // Release per-commit paragraph cross-width helper before eviction so evicted
+        // `ParagraphLayout`s have `Rc::strong_count == 1` and recycle their inner `Layout<Ink>`s.
         self.last_paragraphs = None;
         self.last_diff = None;
         self.line_scan = None;
-        // `superseded` and `evict_to` only remove entries; every mid-commit removal keeps `shapes`
-        // consistent (`layout_live` checks `prev` still exists, and in-place re-break updates
-        // `shape_key` to its new `key`), so skip scanning `shapes` when no layout left.
-        if self.layouts.len() < layouts_before {
+        if !self.superseded.is_empty() {
+            let gone = &self.superseded;
+            self.layouts
+                .retain_evicting(&mut self.shapes, &mut self.layout_ids, true, |_, e| {
+                    e.used == g || !gone.contains(&e.shape)
+                });
+            self.elisions
+                .retain(|_, e| e.used == g || !gone.contains(&e.shape));
+            self.paragraphs.retain_evicting(
+                &mut self.layouts,
+                &mut self.layout_ids,
+                true,
+                |_, e| e.used == g || !gone.contains(&e.shape),
+            );
+            self.superseded.clear();
+        }
+        evict_shared_slru(
+            &mut self.layouts,
+            &mut self.paragraphs,
+            &mut self.shapes,
+            &mut self.layout_ids,
+            g,
+            STALE_BYTES,
+            None,
+            true,
+        );
+        // Individual streaming evictions remove their own `shapes` entry in O(1); amortise the
+        // full `retain_shapes` repointing sweep behind `SHAPES_RETAIN_DEBT`.
+        if self.shapes.evict_debt() >= SHAPES_RETAIN_DEBT {
             retain_shapes(&mut self.shapes, &self.layouts);
         }
         evict_to(&mut self.elisions, g, STALE_ELISION_BYTES);
@@ -123,8 +138,8 @@ impl TextSystem {
     }
 
     #[doc(hidden)]
-    pub fn rest(&mut self) {
-        self.trim_caches(TrimMode::IdleRest);
+    pub fn rest(&mut self) -> bool {
+        self.trim_caches(TrimMode::IdleRest)
     }
 
     /// Periodic soft trim during sustained continuous drawing (`RestEffect::TrimUnused`): on native
@@ -137,7 +152,7 @@ impl TextSystem {
     /// fallback measurer.
     #[doc(hidden)]
     pub fn trim_unused(&mut self) {
-        self.trim_caches(TrimMode::ActiveSoft);
+        let _ = self.trim_caches(TrimMode::ActiveSoft);
     }
 
     /// Explicit post-close cold trim (`Tx::request_cold_trim` / `RuntimeCore::trim_after_view_close`):
@@ -146,17 +161,17 @@ impl TextSystem {
     /// intact, resets oversized `parley::LayoutContext` scratch, and trims sparse tables and glyph
     /// caches without waiting for `REST_AFTER` or hitting `STALE_BYTES`.
     #[doc(hidden)]
-    pub fn trim_after_view_close(&mut self) {
-        self.trim_caches(TrimMode::ColdTrim);
+    pub fn trim_after_view_close(&mut self) -> bool {
+        self.trim_caches(TrimMode::ColdTrim)
     }
 
     /// Like [`Self::trim_unused`], without invoking `crate::measure::rest()` so the thread-local
     /// fallback `Measurer` can trim itself while its `RefCell` is borrowed.
     pub(crate) fn trim_unused_local(&mut self) {
-        self.trim_caches(TrimMode::LocalMeasurer);
+        let _ = self.trim_caches(TrimMode::LocalMeasurer);
     }
 
-    fn trim_caches(&mut self, mode: TrimMode) {
+    fn trim_caches(&mut self, mode: TrimMode) -> bool {
         fn shrink_map<K: Eq + std::hash::Hash, V, S: std::hash::BuildHasher>(
             m: &mut std::collections::HashMap<K, V, S>,
             floor: usize,
@@ -175,9 +190,18 @@ impl TextSystem {
         let idle_rest = mode == TrimMode::IdleRest;
         let keep_held = !idle_rest;
         let trim_measurer = mode != TrimMode::LocalMeasurer;
-        // Probe buffers live outside the display map. Release them on every trim (including
-        // desktop `ActiveSoft`) even before the first commit and when displayed layouts survive.
-        self.layouts.clear_hints();
+        // Probe and recycled layout buffers live outside the display map. Keep `LayoutHints` and
+        // the bounded `LayoutPool` warm across desktop `ActiveSoft` so switching tabs does not
+        // re-run intrinsic probe shapes or re-allocate Parley backing `Vec`s; clear them on
+        // `IdleRest`, `ColdTrim`, `LocalMeasurer`, and always on mobile/web.
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        let clear_probe_and_pool = mode != TrimMode::ActiveSoft;
+        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        let clear_probe_and_pool = true;
+        if clear_probe_and_pool {
+            self.layouts.clear_hints();
+            self.layouts.clear_recycled();
+        }
         let layouts_before = self.layouts.len();
         if self.generation > 0 {
             // `end_commit` moved the generation on after the last commit.
@@ -205,35 +229,32 @@ impl TextSystem {
                 }
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 TrimMode::ActiveSoft | TrimMode::ColdTrim => {
-                    let (layout_budget, para_budget, elision_budget, run_budget) =
+                    let (shared_budget, elision_budget, run_budget, recycle) =
                         if mode == TrimMode::ColdTrim {
                             (
                                 COLD_TRIM_STALE_BYTES,
-                                COLD_TRIM_PARAGRAPH_BYTES,
                                 COLD_TRIM_ELISION_BYTES,
                                 COLD_TRIM_RUN_BYTES,
+                                false,
                             )
                         } else {
                             (
                                 STALE_BYTES,
-                                STALE_PARAGRAPH_BYTES,
                                 STALE_ELISION_BYTES,
                                 STALE_RUN_BYTES,
+                                true,
                             )
                         };
-                    evict_stale_to(
+                    self.last_paragraphs = None;
+                    evict_shared_slru(
                         &mut self.layouts,
-                        g,
-                        layout_budget,
-                        TRIM_MAX_AGE_COMMITS,
-                        |e| e.used == g || Rc::strong_count(&e.value) > 1,
-                    );
-                    evict_stale_to(
                         &mut self.paragraphs,
+                        &mut self.shapes,
+                        &mut self.layout_ids,
                         g,
-                        para_budget,
-                        TRIM_MAX_AGE_COMMITS,
-                        |e| e.used == g || Rc::strong_count(&e.value) > 1,
+                        shared_budget,
+                        Some(TRIM_MAX_AGE_COMMITS),
+                        recycle,
                     );
                     evict_stale_to(
                         &mut self.elisions,
@@ -269,7 +290,7 @@ impl TextSystem {
                 c.shrink_to(cap);
             }
         }
-        if self.layouts.len() < layouts_before {
+        if self.layouts.len() < layouts_before || self.shapes.evict_debt() > 0 {
             retain_shapes(&mut self.shapes, &self.layouts);
         }
         self.superseded.clear();
@@ -325,9 +346,11 @@ impl TextSystem {
         shrink_vec(&mut self.cluster_scratch, 64);
         shrink_vec(&mut self.ink_spans, 64);
         shrink_vec(&mut self.coords_scratch, 32);
-        if matches!(mode, TrimMode::IdleRest | TrimMode::ColdTrim) {
-            self.atlas.reclaim_idle_pages();
-        }
+        let reclaimed_atlas_pages = if matches!(mode, TrimMode::IdleRest | TrimMode::ColdTrim) {
+            self.atlas.reclaim_idle_pages()
+        } else {
+            false
+        };
         self.atlas.trim_unused();
         if idle_rest && self.color_bytes > crate::atlas::COLOR_GLYPH_IDLE_BUDGET {
             self.evict_unused_color_glyphs(true);
@@ -375,6 +398,7 @@ impl TextSystem {
         if trim_measurer {
             crate::measure::rest();
         }
+        reclaimed_atlas_pages
     }
 
     /// The keys of the layouts held now, for [`Self::keep_prepared`].
@@ -421,15 +445,15 @@ impl TextSystem {
         let mut total: usize = loose.iter().map(|l| l.2).sum();
         // Oldest pass first: the largest age.
         loose.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.2.cmp(&a.2)));
-        let layouts_before = self.layouts.len();
         for (_, k, cost) in loose {
             if total <= budget {
                 break;
             }
-            self.layouts.remove(&k);
+            self.layouts
+                .remove_recycling(&k, &mut self.shapes, &mut self.layout_ids);
             total -= cost;
         }
-        if self.layouts.len() < layouts_before {
+        if self.shapes.evict_debt() >= SHAPES_RETAIN_DEBT {
             retain_shapes(&mut self.shapes, &self.layouts);
         }
         added
@@ -440,7 +464,7 @@ impl TextSystem {
     pub fn get_elision(&mut self, key: u64) -> Option<CachedElision> {
         let g = self.generation;
         let e = self.elisions.get_mut(&key)?;
-        e.used = g;
+        e.touch(g);
         Some(e.value.clone())
     }
 
@@ -483,22 +507,22 @@ impl TextSystem {
         let g = self.generation;
         for (_, e) in self.layouts.iter_mut() {
             if Rc::strong_count(&e.value) > 1 {
-                e.used = g;
+                e.touch(g);
             }
         }
         for (_, e) in self.paragraphs.iter_mut() {
             if Rc::strong_count(&e.value) > 1 {
-                e.used = g;
+                e.touch(g);
             }
         }
         for (_, e) in self.elisions.iter_mut() {
             if Rc::strong_count(&e.value.layout) > 1 {
-                e.used = g;
+                e.touch(g);
             }
         }
         for (_, e) in self.runs.iter_mut() {
             if Rc::strong_count(&e.value) > 1 {
-                e.used = g;
+                e.touch(g);
             }
         }
     }

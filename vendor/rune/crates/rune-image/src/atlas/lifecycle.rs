@@ -2,17 +2,18 @@
 //! animation-start bookkeeping and the slot/byte/page bounds.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::{
     IMAGE_ATLAS_MAX_BYTES, IMAGE_ATLAS_MAX_PAGES, IMAGE_ATLAS_MAX_SLOTS, IMAGE_PAGE_START_ROWS,
-    ImageAtlas, ImagePage, PAGE0_UNSHOWN_GRACE_FRAMES, RelocatedSlot,
+    ImageAtlas, ImagePage, RelocatedSlot, UNSHOWN_GRACE_FRAMES,
 };
 
 impl ImageAtlas {
-    /// Forgets dropped images everywhere, unshown slots on shelf page 0 past
-    /// `PAGE0_UNSHOWN_GRACE_FRAMES`, images on untouched pages above page 0, and oldest
-    /// unshown slots past `IMAGE_ATLAS_MAX_SLOTS` / `IMAGE_ATLAS_MAX_BYTES` / `IMAGE_ATLAS_MAX_PAGES`,
-    /// freeing their shelf spans and emptying pages left with zero slots.
+    /// Forgets dropped images everywhere, unshown live slots on pages `0..IMAGE_ATLAS_MAX_PAGES`
+    /// past `UNSHOWN_GRACE_FRAMES`, images on untouched overflow pages `>= IMAGE_ATLAS_MAX_PAGES`,
+    /// and oldest unshown slots past `IMAGE_ATLAS_MAX_SLOTS` / `IMAGE_ATLAS_MAX_BYTES` /
+    /// `IMAGE_ATLAS_MAX_PAGES`, freeing their shelf spans and emptying pages left with zero slots.
     pub fn end_frame(&mut self) {
         if self.gpu_budget_active() {
             self.end_frame_budgeted();
@@ -25,20 +26,23 @@ impl ImageAtlas {
                 if let Some(p) = self.pages.get_mut(page) { p.free_rect(x, y, w); }
             }
         }
-        let first_kept = self.pages.first().is_some_and(ImagePage::is_shelf);
+        let mut reloads = Vec::new();
         let Self { pages, slots, .. } = self;
         slots.retain(pages, |_, s, pages| {
             let keep = s.touched
                 || (s.live.strong_count() > 0
-                    && if s.page == 0 {
-                        first_kept && frame.saturating_sub(s.last_frame) < PAGE0_UNSHOWN_GRACE_FRAMES
+                    && if s.page < IMAGE_ATLAS_MAX_PAGES {
+                        frame.saturating_sub(s.last_frame) < UNSHOWN_GRACE_FRAMES
                     } else {
                         pages[s.page].touched
                     });
-            if !keep { pages[s.page].free_rect(s.x, s.y, s.w); }
+            if !keep {
+                pages[s.page].free_rect(s.x, s.y, s.w);
+                Self::collect_gpu_only_reload(s, &mut reloads);
+            }
             keep
         });
-        self.enforce_bounds();
+        self.enforce_bounds(&mut reloads);
         self.retain_starts();
         for slot in self.slots.values_mut() {
             slot.shown = std::mem::take(&mut slot.touched);
@@ -69,6 +73,7 @@ impl ImageAtlas {
         self.sync_gauge();
         #[cfg(test)]
         self.slots.check_live_slots(&self.pages);
+        Self::notify_gpu_only_reloads(reloads);
     }
 
     /// A window at rest (`window::rest`): forgets the images no element showed in the last
@@ -89,14 +94,18 @@ impl ImageAtlas {
         for (page, x, y, w) in self.deferred_prev_frame.drain(..).chain(self.deferred_this_frame.drain(..)) {
             if let Some(p) = self.pages.get_mut(page) { p.free_rect(x, y, w); }
         }
+        let mut reloads = Vec::new();
         let Self { pages, slots, .. } = self;
         slots.retain(pages, |_, s, pages| {
             let keep = s.shown && s.live.strong_count() > 0;
-            if !keep { pages[s.page].free_rect(s.x, s.y, s.w); }
+            if !keep {
+                pages[s.page].free_rect(s.x, s.y, s.w);
+                Self::collect_gpu_only_reload(s, &mut reloads);
+            }
             keep
         });
         self.retain_starts();
-        let moved = self.compact_shelf_pages_at_rest();
+        let moved = self.compact_shelf_pages_at_rest(&mut reloads);
         if !moved.is_empty() {
             self.layout_gen = self.layout_gen.wrapping_add(1);
         }
@@ -113,6 +122,9 @@ impl ImageAtlas {
                 self.pages[i].shrink_to_fit_rows();
                 if self.pages[i].height != prev_h {
                     self.mark_page_dirty(i);
+                    if self.pages[i].data().is_empty() {
+                        self.collect_page_gpu_only_reloads(i, true, &mut reloads);
+                    }
                 }
             }
         }
@@ -123,6 +135,7 @@ impl ImageAtlas {
         self.sync_gauge();
         #[cfg(test)]
         self.slots.check_live_slots(&self.pages);
+        Self::notify_gpu_only_reloads(reloads);
         moved
     }
 
@@ -131,7 +144,10 @@ impl ImageAtlas {
     /// it already achieves the minimum power-of-two height (leaving untouched upper bands in
     /// place), and falls back to deterministic height-sorted shelf repacking when coalescing
     /// fragmented bands achieves a smaller height.
-    pub(super) fn compact_shelf_pages_at_rest(&mut self) -> Vec<RelocatedSlot> {
+    pub(super) fn compact_shelf_pages_at_rest(
+        &mut self,
+        reloads: &mut Vec<Arc<crate::pixels::FrameInner>>,
+    ) -> Vec<RelocatedSlot> {
         let mut candidates = Vec::new();
         for (i, page) in self.pages.iter().enumerate() {
             if page.is_shelf() && page.live_slots > 0 && page.height > IMAGE_PAGE_START_ROWS {
@@ -173,18 +189,23 @@ impl ImageAtlas {
 
             if min_target < band_target
                 && min_target < cur_target
-                && self.try_repack_shelf_page(page_idx, band_target.min(cur_target), &mut moved)
+                && self.try_repack_shelf_page(page_idx, band_target.min(cur_target), &mut moved, reloads)
             {
                 continue;
             }
             if band_target < cur_target {
-                self.compact_shelf_page_bands(page_idx, &mut moved);
+                self.compact_shelf_page_bands(page_idx, &mut moved, reloads);
             }
         }
         moved
     }
 
-    fn compact_shelf_page_bands(&mut self, page_idx: usize, moved: &mut Vec<RelocatedSlot>) {
+    fn compact_shelf_page_bands(
+        &mut self,
+        page_idx: usize,
+        moved: &mut Vec<RelocatedSlot>,
+        reloads: &mut Vec<Arc<crate::pixels::FrameInner>>,
+    ) {
         let shifts = self.pages[page_idx].shelves.compact_bands();
         if shifts.is_empty() {
             return;
@@ -208,6 +229,9 @@ impl ImageAtlas {
                 });
             }
         }
+        if self.pages[page_idx].data().is_empty() {
+            self.collect_page_gpu_only_reloads(page_idx, true, reloads);
+        }
     }
 
     fn try_repack_shelf_page(
@@ -215,6 +239,7 @@ impl ImageAtlas {
         page_idx: usize,
         beat_target: u32,
         moved: &mut Vec<RelocatedSlot>,
+        reloads: &mut Vec<Arc<crate::pixels::FrameInner>>,
     ) -> bool {
         let mut page_slots: Vec<(crate::slots::SlotKey, [u32; 4])> = self
             .slots
@@ -259,6 +284,9 @@ impl ImageAtlas {
                 moved.push(RelocatedSlot { page: page_idx, old, new });
             }
         }
+        if self.pages[page_idx].data().is_empty() {
+            self.collect_page_gpu_only_reloads(page_idx, true, reloads);
+        }
         true
     }
 
@@ -278,11 +306,13 @@ impl ImageAtlas {
             return;
         }
         let mut unrecoverable: Vec<bool> = Vec::new();
+        let mut reloads = Vec::new();
         let Self { pages, slots, .. } = self;
         slots.retain(pages, |_, s, pages| {
             let keep = s.shown || s.touched;
             if !keep {
                 pages[s.page].free_rect(s.x, s.y, s.w);
+                Self::collect_gpu_only_reload(s, &mut reloads);
             } else if s.live.strong_count() == 0 {
                 if unrecoverable.is_empty() {
                     unrecoverable.resize(pages.len(), false);
@@ -315,6 +345,9 @@ impl ImageAtlas {
                 self.pages[i].shrink_if_oversized();
                 if self.pages[i].height != prev_h {
                     self.mark_page_dirty(i);
+                    if self.pages[i].data().is_empty() {
+                        self.collect_page_gpu_only_reloads(i, true, &mut reloads);
+                    }
                 }
             }
         }
@@ -328,6 +361,7 @@ impl ImageAtlas {
         self.sync_gauge();
         #[cfg(test)]
         self.slots.check_live_slots(&self.pages);
+        Self::notify_gpu_only_reloads(reloads);
     }
 
     /// Per page, whether either deferred-free list still references a rect on it.
@@ -374,7 +408,7 @@ impl ImageAtlas {
         deferred
     }
 
-    fn enforce_bounds(&mut self) {
+    fn enforce_bounds(&mut self, reloads: &mut Vec<Arc<crate::pixels::FrameInner>>) {
         // Emptying a page is the only change here to the page bytes and active count, so both
         // are tracked as slots go instead of summed over every page per eviction.
         let (mut bytes, mut active) = (self.total_bytes(), self.active_pages());
@@ -391,6 +425,7 @@ impl ImageAtlas {
         for (key, _) in evictable {
             if !over(self.slots.len(), bytes, active) { break; }
             if let Some(s) = self.slots.remove(&mut self.pages, &key) {
+                Self::collect_gpu_only_reload(&s, reloads);
                 let page = &mut self.pages[s.page];
                 page.free_rect(s.x, s.y, s.w);
                 if !deferred.get(s.page).copied().unwrap_or(false) && page.live_slots == 0 {
@@ -406,6 +441,9 @@ impl ImageAtlas {
                 self.pages[i].shrink_to_fit_rows();
                 if self.pages[i].height != prev_h {
                     self.mark_page_dirty(i);
+                    if self.pages[i].data().is_empty() {
+                        self.collect_page_gpu_only_reloads(i, true, reloads);
+                    }
                 }
             }
         }

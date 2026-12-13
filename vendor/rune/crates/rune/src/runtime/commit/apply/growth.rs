@@ -141,6 +141,13 @@ impl RuntimeCore {
         let mut order = std::mem::take(&mut scratch.order);
         let mut order_seen = std::mem::take(&mut scratch.order_seen);
         merge_growth_order(&stack.order, new_ids, new_set, &mut order, &mut order_seen, |old| {
+            // A refresh may cut new removals, but an exit already owns its space through
+            // the last closing sample, even when the remaining ink has faded out.
+            if existed && !replaced && !concealing && !self.reduced_motion && pinned_id != Some(old)
+                && stack.closing.contains_key(&old) && self.motion.grows.contains_key(&old)
+            {
+                return true;
+            }
             if let Some(g) = self.motion.grows.get(&old).filter(|g| g.h > 0.01) && existed && (!cut || live_rows.is_some()) && !replaced && pinned_id != Some(old) && !(is_virtual && unseen_ids.contains(&old)) {
                 // A row fades in place before its space closes, except a fold, which shuts
                 // at once on its own spring under its feather, as it would fold shut in place.
@@ -167,6 +174,13 @@ impl RuntimeCore {
         let pad_top = rows.first().map_or(stack.pad_top, |&j| nodes[j].target[1] - ctop);
         stack.pad_bottom = rows.last().map_or(nodes[c].target[3] - ctop - pad_top, |&j| nodes[c].target[3] - nodes[j].target[3]);
         stack.pad_top = pad_top;
+        let in_active_fold = std::iter::successors(nodes[c].parent(), |&p| nodes[p].parent())
+            .take_while(|&p| nodes[p].scroll.is_none())
+            .any(|p| self.motion.grows.get(&nodes[p].id).is_some_and(|g| g.glide().is_some() && g.moving()));
+        let explicit_instant = (tx.commit.snaps() && tx.commit != Commit::Unprompted)
+            || first
+            || concealing
+            || nodes[c].instant_changes();
         let (mut hidden_cut, mut reopened, mut held_folds) = (0.0, apply_scratch::take_cleared(&mut scratch.reopened), apply_scratch::take_cleared(&mut scratch.held_folds));
         for &j in rows {
             let id = nodes[j].id;
@@ -206,18 +220,33 @@ impl RuntimeCore {
                     h = (h - laid.view().stream_height_lag(width, scale)).max(0.0);
                 }
             }
-            let (duration, glide) = (tx.motion.map_or(0.0, |m| m.spring().duration * 1.15), nodes[j].glide.map(|s| (s, self.fold_limit(id, j, &mut scratch.old_finder))));
-            let hidden = if glide.is_some() { self.fold_hidden_above(nodes, j, h) } else { None };
+            let duration = tx.motion.map_or(0.0, |m| m.spring().duration * 1.15);
+            let hidden = nodes[j].glide.and_then(|_| self.fold_hidden_above(nodes, j, h));
+            let glide = nodes[j].glide.map(|s| (s, self.fold_limit(id, j, hidden.is_some(), &mut scratch.old_finder)));
             if existed && !cut && !nodes[j].virtual_mount() && nodes[j].glide.is_some() && !self.motion.grows.contains_key(&id) { opened.push(id); }
             let node_k = if self.motion.time_scaled() { f64::from(self.scene.store().node_time_scale(id).max(0.0)) } else { 1.0 };
             let eff_k = f64::from(self.time_scale.max(0.0)) * node_k;
             let loop_lead = self.motion.loop_lead();
+            let is_new = !self.motion.grows.contains_key(&id);
+            let grow_new_in_fold = is_new && in_active_fold && !explicit_instant && !resized && !row_reading;
             let g = self.motion.grows.entry(id).or_insert_with(|| {
-                if existed && (!cut || live) && !nodes[j].virtual_mount() { GrowTrack::settled(0.0).with_duration(duration) } else { GrowTrack::settled(h) }
+                if existed && (!cut || live || grow_new_in_fold) && !nodes[j].virtual_mount() {
+                    GrowTrack::settled(0.0).with_duration(duration)
+                } else {
+                    GrowTrack::settled(h)
+                }
             });
             g.set_kind(streaming, whole, glide);
-            let snap_change = ((instant && !live) || resized) && !streaming && (h - g.target).abs() > 1e-4;
-            if tx.commit.lands() || !existed || first || self.reduced_motion || snap_change || row_reading {
+            // Keep an active fold (and newly appended/moving rows inside its nested stacks) gliding
+            // across unprompted background updates and detached-scroll virtual remounts
+            // (`row_reading`), while explicit `Commit::Instant`, `Commit::Settle`, window resizes
+            // (even at unchanged target height), concealing, and `reduced_motion` snap immediately.
+            let active_fold = g.glide().is_some() && g.moving();
+            let preserve_unprompted = active_fold || grow_new_in_fold || (in_active_fold && g.moving());
+            let row_instant = if preserve_unprompted { explicit_instant } else { instant };
+            let snap_change = ((row_instant && !live) || resized) && !streaming && (h - g.target).abs() > 1e-4;
+            let snap_resized_fold = resized && active_fold;
+            if tx.commit.lands() || !existed || first || self.reduced_motion || snap_change || snap_resized_fold || (row_reading && !active_fold) {
                 *g = g.restarted(h);
                 g.rested_at = (!g.moving() && g.paced()).then_some(self.clock);
                 stack.pending_heights.remove(&id);
@@ -271,8 +300,11 @@ impl RuntimeCore {
             stack.handoff.sync_row_heights(&self.motion.grows);
         }
         if !tx.commit.lands() && !first && !self.reduced_motion { self.motion.link_growth_runs(&mut stack, &order, &opened, &shut); } else { stack.runs.clear(); }
+        // Below the viewport only extent changes. Above it both extent and offset
+        // change. Propagate both to containing folds before computing the end slack.
+        let below: f32 = held_folds.iter().map(|&(_, cut)| cut).sum();
+        self.cut_enclosing_shutting_folds(nodes, c, hidden_cut + below);
         if hidden_cut > 0.0 {
-            self.cut_enclosing_shutting_folds(nodes, c, hidden_cut);
             self.scroll_by_cut(nodes, c, hidden_cut);
         }
         if !held_folds.is_empty() { self.give_way(nodes, c, &held_folds); }

@@ -1,6 +1,8 @@
 //! The shaped-layout caches' eviction: what stale text stays shaped between commits.
 
 mod maintenance;
+mod pool;
+use pool::LayoutPool;
 
 use std::rc::Rc;
 
@@ -34,6 +36,9 @@ impl CacheLease {
     }
 }
 
+/// Evicted-layout debt threshold before amortised `retain_shapes` sweeps `ShapeIndex`.
+pub(super) const SHAPES_RETAIN_DEBT: usize = 64;
+
 /// Shaped text by hash, tracking the running sum of [`Entry::cost`] across every mutation so
 /// [`evict_to`] can skip scanning buckets while the whole cache fits inside its byte budget.
 pub(crate) struct Cache<T> {
@@ -41,12 +46,16 @@ pub(crate) struct Cache<T> {
     bytes: u64,
     gauge: procwatch::Lease,
     hints: Option<Box<LayoutHints>>,
+    recycle: Option<Box<LayoutPool>>,
+    ghost: Option<Box<evict::ShapeGhostRing>>,
 }
 
 impl<T> Default for Cache<T> {
     fn default() -> Self {
         Self {
             hints: None,
+            recycle: None,
+            ghost: None,
             map: HashMap::default(),
             bytes: 0,
             gauge: procwatch::Lease::empty(&LAYOUTS_GAUGE),
@@ -77,6 +86,7 @@ pub(crate) fn hashbrown_map_bytes(cap: usize, entry_size: usize) -> usize {
 pub(crate) struct ShapeIndex {
     map: HashMap<u64, u64>,
     lease: CacheLease,
+    evict_debt: usize,
 }
 
 pub(crate) struct ShapeEntry<'a> {
@@ -133,8 +143,22 @@ impl ShapeIndex {
     }
 
     #[inline]
+    pub(super) fn note_evicted(&mut self, shape: u64, key: u64) {
+        if self.map.get(&shape) == Some(&key) {
+            self.map.remove(&shape);
+        }
+        self.evict_debt = self.evict_debt.saturating_add(1);
+    }
+
+    #[inline]
+    pub(super) fn evict_debt(&self) -> usize {
+        self.evict_debt
+    }
+
+    #[inline]
     pub(crate) fn clear(&mut self) {
         self.map.clear();
+        self.evict_debt = 0;
         self.sync_gauge();
     }
 
@@ -168,6 +192,12 @@ impl<T> Cache<T> {
     #[inline]
     pub(crate) fn heap_bytes(&self) -> usize {
         (self.bytes.min(usize::MAX as u64) as usize).saturating_add(self.map_bytes())
+    }
+
+    /// Recycled `parley::Layout` pool capacity currently held by this cache.
+    #[inline]
+    pub(crate) fn recycled_bytes(&self) -> usize {
+        self.recycle.as_ref().map_or(0, |p| p.bytes())
     }
 
     #[inline]
@@ -212,7 +242,13 @@ impl<T> Cache<T> {
     }
 
     #[inline]
-    pub(crate) fn insert(&mut self, k: u64, v: Entry<T>) -> Option<Entry<T>> {
+    pub(crate) fn insert(&mut self, k: u64, mut v: Entry<T>) -> Option<Entry<T>> {
+        if !v.is_promoted()
+            && v.shape != 0
+            && self.ghost.as_deref().is_some_and(|g| g.contains(v.shape))
+        {
+            v.prepared |= PROMOTED_BIT;
+        }
         let added = v.cost as u64;
         let prev = self.map.insert(k, v);
         if let Some(old) = &prev {
@@ -248,6 +284,8 @@ impl<T> Cache<T> {
     #[inline]
     pub(crate) fn clear(&mut self) {
         self.hints = None;
+        self.recycle = None;
+        self.ghost = None;
         self.map.clear();
         self.bytes = 0;
         self.sync_gauge();
@@ -302,8 +340,9 @@ fn retain_shapes(shapes: &mut ShapeIndex, layouts: &Cache<Rc<Layout<Ink>>>) {
     SHAPES_RETAINS.with(|c| c.set(c.get() + 1));
     let before = shapes.map.len();
     shapes.map.retain(|_, key| layouts.contains_key(key));
-    // Repoint any evicted `shapes[shape]` to a surviving layout (preferring definite over repeat probe).
-    if shapes.map.len() < before && layouts.len() > 0 {
+    // Repoint any evicted `shapes[shape]` to a surviving layout (preferring definite over repeat probe),
+    // including entries already removed in O(1) via `ShapeIndex::note_evicted` (`evict_debt > 0`).
+    if (shapes.map.len() < before || shapes.evict_debt > 0) && layouts.len() > 0 {
         for (&key, entry) in layouts.iter() {
             match shapes.map.entry(entry.shape) {
                 std::collections::hash_map::Entry::Vacant(slot) => {
@@ -319,6 +358,7 @@ fn retain_shapes(shapes: &mut ShapeIndex, layouts: &Cache<Rc<Layout<Ink>>>) {
             }
         }
     }
+    shapes.evict_debt = 0;
     shapes.sync_gauge();
 }
 
@@ -358,6 +398,29 @@ impl LayoutHints {
 impl Cache<Rc<Layout<Ink>>> {
     fn clear_hints(&mut self) {
         self.hints = None;
+        self.ghost = None;
+    }
+
+    pub(super) fn clear_recycled(&mut self) {
+        self.recycle = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recycled_count(&self) -> usize {
+        self.recycle.as_ref().map_or(0, |p| p.len())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recycled_gauge_bytes(&self) -> usize {
+        self.recycle.as_ref().map_or(0, |p| p.gauge_bytes())
+    }
+
+    pub(super) fn take_recycled(&mut self, text_len: usize) -> (Layout<Ink>, usize) {
+        let want = text_len.saturating_mul(LAYOUT_PER_BYTE).saturating_add(LAYOUT_BASE);
+        self.recycle
+            .as_mut()
+            .and_then(|p| p.take(want))
+            .unwrap_or_else(|| (Layout::default(), 0))
     }
 
     #[cfg(test)]
@@ -472,10 +535,11 @@ pub(crate) struct Entry<T> {
     pub(crate) cost: u32,
     /// The [`shape_key`](crate::shape_key) it lays out, or 0 for a run.
     shape: u64,
-    /// Low 30 bits: the `Tx::prepare_text` pass that made it, numbered from 1 (0 when a view
+    /// Low 29 bits: the `Tx::prepare_text` pass that made it, numbered from 1 (0 when a view
     /// made it). Bit 31 (`UNCONSTRAINED_BIT`): broken with `max_width == None` and not yet used
     /// to satisfy a definite-width single-line hit. Bit 30 (`REPEAT_PROBE_BIT`): unconstrained
     /// entry recreated by re-breaking an existing layout, kept cached across future commits.
+    /// Bit 29 (`PROMOTED_BIT`): re-hit in a later commit (scan-resistant SLRU protected segment).
     prepared: u32,
     /// For plain, start-aligned, LTR, single-line layouts with no hard breaks or indents:
     /// the line's full advance in device px; `NaN` when not reusable across wider `max_width`s.
@@ -490,9 +554,11 @@ const _: () = assert!(std::mem::size_of::<Entry<Rc<Layout<Ink>>>>() == 32);
 const UNCONSTRAINED_BIT: u32 = 1 << 31;
 /// Bit 30 of `Entry::prepared`: marks a repeat unconstrained probe kept alongside definite widths.
 const REPEAT_PROBE_BIT: u32 = 1 << 30;
+/// Bit 29 of `Entry::prepared`: marks an entry re-hit across commits (SLRU protected segment).
+const PROMOTED_BIT: u32 = 1 << 29;
 /// Flag bits preserved across `keep_prepared` pass updates.
-const ENTRY_FLAGS_MASK: u32 = UNCONSTRAINED_BIT | REPEAT_PROBE_BIT;
-/// Low 30 bits of `Entry::prepared`: the `Tx::prepare_text` pass counter (`1..=PREPARED_MASK`).
+const ENTRY_FLAGS_MASK: u32 = UNCONSTRAINED_BIT | REPEAT_PROBE_BIT | PROMOTED_BIT;
+/// Low 29 bits of `Entry::prepared`: the `Tx::prepare_text` pass counter (`1..=PREPARED_MASK`).
 const PREPARED_MASK: u32 = !ENTRY_FLAGS_MASK;
 
 /// Safety margin (device px) above a single line's full advance before reusing across widths,
@@ -513,6 +579,15 @@ impl<T> Entry<T> {
             prepared: 0,
             single_line_adv: f32::NAN,
         }
+    }
+
+    #[inline]
+    pub(crate) fn with_min_cost(mut self, min_cost: usize) -> Self {
+        let min_u32 = min_cost.min(u32::MAX as usize) as u32;
+        if min_u32 > self.cost {
+            self.cost = min_u32;
+        }
+        self
     }
 
     #[inline]
@@ -549,6 +624,34 @@ impl<T> Entry<T> {
     #[inline]
     pub(crate) fn set_repeat_probe(&mut self) {
         self.prepared |= REPEAT_PROBE_BIT;
+    }
+
+    /// Records a cache hit in commit `g`. Re-hitting in a later commit promotes this entry into
+    /// the scan-resistant SLRU protected segment.
+    #[inline]
+    pub(crate) fn touch(&mut self, g: u32) {
+        if self.used != g {
+            self.used = g;
+            self.prepared |= PROMOTED_BIT;
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_promoted(&self) -> bool {
+        (self.prepared & PROMOTED_BIT) != 0
+    }
+
+    #[inline]
+    pub(crate) fn with_promoted(mut self, promoted: bool) -> Self {
+        if promoted {
+            self.prepared |= PROMOTED_BIT;
+        }
+        self
+    }
+
+    #[inline]
+    pub(crate) fn demote(&mut self) {
+        self.prepared &= !PROMOTED_BIT;
     }
 
     #[inline]
@@ -605,10 +708,14 @@ impl Entry<Rc<Layout<Ink>>> {
         adv: f32,
         max_width: Option<f32>,
         moved_prepared: u32,
+        promoted: bool,
+        min_cost: usize,
     ) -> Self {
         let mut entry = Entry::new(value, used, text_len, shape)
+            .with_min_cost(min_cost)
             .with_single_line_adv(adv)
-            .with_unconstrained(max_width.is_none());
+            .with_unconstrained(max_width.is_none())
+            .with_promoted(promoted);
         if moved_prepared != 0 {
             entry.set_prepared_pass(moved_prepared);
         }
@@ -633,7 +740,11 @@ pub(crate) fn single_line_advance(layout: &Layout<Ink>, text: &str, eligible: bo
         return f32::NAN;
     };
     let m = line.metrics();
-    if line.text_range() != (0..text.len()) || m.offset != 0.0 || m.indent != 0.0 {
+    if line.text_range() != (0..text.len())
+        || m.offset != 0.0
+        || m.indent != 0.0
+        || m.hanging_advance > 0.0
+    {
         return f32::NAN;
     }
     let adv = layout.full_width().max(layout.width()).max(m.advance);
@@ -652,10 +763,10 @@ const LAYOUT_BASE: usize = 1280;
 
 #[path = "cache_evict.rs"]
 mod evict;
-use evict::evict_to;
+use evict::{evict_shared_slru, evict_to};
 pub(crate) use evict::{
     LAYOUT_CX_RESET_TEXT_BYTES, LayoutCxScratch, LayoutCxScratchEffect, LayoutCxScratchEvent,
-    STALE_BYTES, STALE_ELISION_BYTES, STALE_PARAGRAPH_BYTES, STALE_RUN_BYTES,
+    STALE_BYTES, STALE_ELISION_BYTES, STALE_RUN_BYTES,
 };
 
 #[cfg(test)]

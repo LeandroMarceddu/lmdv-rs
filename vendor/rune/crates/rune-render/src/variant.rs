@@ -146,7 +146,7 @@ const _: () = {
 };
 
 /// Specialized fast-path `Kind::Image` WGSL (`src/shaders/image_fast.wgsl`).
-#[cfg(any(target_os = "android", target_os = "linux", any(test, feature = "test-hooks")))]
+#[cfg(any(target_os = "windows", target_os = "android", target_os = "linux", any(test, feature = "test-hooks")))]
 pub fn image_fast_wgsl() -> &'static str { super::uber_wgsl::IMAGE_FAST }
 
 /// Write-only flat opaque `Kind::Rect` WGSL (`src/shaders/rect_opaque.wgsl`).
@@ -393,6 +393,9 @@ impl Renderer {
     /// first draws, so the first frame's glyph masks are queued for the GPU fill rather than
     /// filled on the CPU. `prepare` tells it again every frame.
     pub fn attach_text(&self, atlas: &mut Atlas) {
+        if self.is_software_adapter {
+            atlas.ensure_cpu_outlines();
+        }
         atlas
             .outlines
             .set_support(self.effective_outline_support(self.uploads.retain_cpu_for_handover));

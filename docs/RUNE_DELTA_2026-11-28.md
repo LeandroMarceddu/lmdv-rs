@@ -3,6 +3,12 @@
 > All four patches were retired at Rune `07bf8c5d3` (#2743) — upstream
 > implemented the exact APIs below. `docs/STATUS.md` records the migration.
 
+> **Addendum 2026-12-13:** the six rune-kit patches that followed this bump were
+> retired too, at `ca93d062` — #6729 (flexible `Toolbar::center` +
+> `Toolbar::label`) and #6781 (`TabItemStatus::Saved`, Saved check in the close
+> slot, `ShrinkThenScroll` intrinsic widths, configurable drag slop). There are
+> now no local Rune patches; see `vendor/rune/patches/README.md`.
+
 Supersedes [`RUNE_DELTA_2026-11-25.md`](RUNE_DELTA_2026-11-25.md). Two
 read-only probes compared the current `dev` head with our pin; this file is the
 merged result and the record of the second port.

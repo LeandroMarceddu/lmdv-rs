@@ -12,6 +12,8 @@
 //! a word is a run of letters, digits, `_`, apostrophes or hyphens.
 
 use lmdv_md::{Block, FmValue, HtmlNode, Inline, InlineObjectKind, MdDoc};
+use rune::TextStyle;
+use rune_kit::shell::TabOverflow;
 
 /// Words a minute (R-04).
 pub const WORDS_PER_MIN: usize = 220;
@@ -65,6 +67,37 @@ pub fn fit_tab_label(title: &str, meta: &str, title_space: f32, font: rune::Text
         }
     }
     None
+}
+
+/// Points the kit reserves around a tab's title row: the leading kind mark and
+/// the trailing close/status slot. Measured from the laid-out pill and title
+/// rects so it follows the kit's text scale and density, not a hard-coded size.
+pub fn tab_title_furniture(pill_width: f32, title_width: f32) -> f32 {
+    (pill_width - title_width).max(0.0)
+}
+
+/// The title-slot width the kit lays out for a tab whose drawn label is `label`.
+///
+/// With `TabStrip::intrinsic_widths(true)` (upstream #6781) horizontal tabs take
+/// the kit's content-width title path: the pill is `furniture + ceil(measure(label))`,
+/// clamped to `TabOverflow::HORIZONTAL_DEFAULT`, and the title row is the pill
+/// minus that same furniture. Predicting the slot from the label gives the same
+/// width as the drawn rect while the time is shown, and the width it will have
+/// when the time comes back after a T-35 freeze (the last frame's slot is then
+/// sized for the bare name, so reusing it loses the label permanently).
+pub fn predicted_title_space(label: &str, font: TextStyle, furniture: f32) -> f32 {
+    let measured = rune::text::measure(label, &[], font, None).0;
+    let natural = if measured.is_finite() { measured.ceil().max(0.0) } else { 0.0 } + furniture;
+    match TabOverflow::HORIZONTAL_DEFAULT {
+        TabOverflow::ShrinkThenScroll { min_width, max_width, .. } => {
+            let low = min_width.min(max_width);
+            let high = min_width.max(max_width);
+            (natural.clamp(low, high) - furniture).max(0.0)
+        }
+        // The app never overrides the overflow policy; if a future kit changes
+        // the default, fall back to the uncapped natural width.
+        _ => (natural - furniture).max(0.0),
+    }
 }
 
 /// What a document takes to read.
@@ -279,6 +312,34 @@ mod tests {
         let mut stats = ReadingStats::default();
         count_text(text, &mut stats);
         (stats.words, stats.cjk)
+    }
+
+    #[test]
+    fn an_intrinsic_title_slot_is_predicted_from_the_label_with_its_time() {
+        let font = TextStyle::new(13.0, 500.0);
+        // Measured headless rects for a two-tab strip: the bare "Doc" pill is 84
+        // with a 26 title; with its time the pill is 129 with a 71 title. The
+        // furniture the kit reserves around the title is the same in both.
+        let furniture = tab_title_furniture(84.0, 26.0);
+        assert_eq!(furniture, 58.0);
+        assert_eq!(tab_title_furniture(129.0, 71.0), furniture);
+        let bare = predicted_title_space("Doc", font, furniture);
+        let timed = predicted_title_space("Doc  1 min", font, furniture);
+        assert!(timed > bare + 30.0, "the time grows the predicted slot: {bare} -> {timed}");
+        assert!(
+            (timed - rune::text::measure("Doc  1 min", &[], font, None).0.ceil()).abs() <= 1.0,
+            "the prediction is the laid-out title slot: {timed}"
+        );
+    }
+
+    #[test]
+    fn a_long_intrinsic_label_is_capped_at_the_kits_maximum_tab_width() {
+        let font = TextStyle::new(13.0, 500.0);
+        let furniture = 58.0;
+        let capped =
+            predicted_title_space("An extremely long document name that will not fit one tab", font, furniture);
+        let TabOverflow::ShrinkThenScroll { max_width, .. } = TabOverflow::HORIZONTAL_DEFAULT else { unreachable!() };
+        assert!(capped > 0.0 && capped <= max_width - furniture + 0.001, "capped slot: {capped}");
     }
 
     #[test]

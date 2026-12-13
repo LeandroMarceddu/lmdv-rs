@@ -24,11 +24,13 @@ Format: **Status** · **Context** · **Decision** · **Consequences**.
 
 **Context:** Rune is pre-release, `dev` moves, upstream does not accept pull requests, and the app needs five things at the text/window layer. Rune's crates depend on siblings by path; patching the text system means owning the tree. A dependency's `[patch]` does not apply to the dependent workspace.
 
-**Decision:** Vendor the full pinned Rune workspace under `vendor/rune/`, depend on it by path, and repeat Rune's five `[patch.crates-io]` entries in our root (the accesskit adapters are now `rune-accesskit-*` path dependencies inside Rune). The four core patches are retired: `0002` was superseded by upstream `CloseResponse`, and `0001`/`0003`/`0004`/`0005` by Rune `07bf8c5d3` (#2743). Seven small rune-kit patches are carried locally at `39a8c3fb` for T-01/T-03/D-04.
+**Decision:** Vendor the full pinned Rune workspace under `vendor/rune/`, depend on it by path, and repeat Rune's `[patch.crates-io]` entries in our root (the accesskit adapters are now `rune-accesskit-*` path dependencies inside Rune). All local patches are retired: close veto by upstream `CloseResponse`, the four core patches by Rune `07bf8c5d3` (#2743), and the last six rune-kit patches by #6729 and #6781 at `ca93d062`. T-01/T-03/D-04 are upstream behaviors now, not local divergence.
 
-**Consequences:** Reproducible offline builds with only the six small local kit patches. Rev bumps are upstream copies plus regenerated patches and goldens; record checksums and a bump runbook.
+**Consequences:** Reproducible offline builds with no local patches. Rev bumps are upstream copies plus app-side adaptations to renamed APIs and regenerated goldens; record the pin and a bump runbook.
 
 **Update 2026-11-17:** the vendor pin moved from `d6d04d3` to `cca5df6`; Rune now patches five crates (`accesskit_macos` added) and `tiny-skia-path` is a path dependency of `crates/rune`. Patches 0001/0002 were rebased and the full gate is green. See `docs/STATUS.md` P7-RUNE and OI-164 for the visual/manual re-baseline still due.
+
+**Update 2026-12-13:** pin moved to `ca93d062`. The six remaining kit patches were retired upstream (#6729 flexible `Toolbar::center` + `Toolbar::label`; #6781 `TabItemStatus::Saved`, Saved check in the close slot, `ShrinkThenScroll` intrinsic widths and configurable drag slop). The app now uses `TabStrip::intrinsic_widths(true)` and `.drag_threshold(5.0)`; `apply-rune-patches.sh` and `check-vendor.sh` are safe no-ops that still verify the pin and the vendored crates.
 
 ---
 

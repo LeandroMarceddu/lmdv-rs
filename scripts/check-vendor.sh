@@ -43,5 +43,8 @@ grep -q '"tooling"' "$ROOT/Cargo.toml" \
     || fail "root Cargo.toml does not enable Rune's tooling feature for release headless runs"
 
 patches="$(find "$DEST/patches" -maxdepth 1 -name '*.patch' -type f 2>/dev/null | wc -l)"
-echo "vendor: ${have:-unknown} (reference: ${want:-unknown}), patches: $patches"
+if (( patches != 0 )); then
+    fail "unexpected local Rune patches: $patches (retired upstream #6729/#6781)"
+fi
+echo "vendor: ${have:-unknown} (reference: ${want:-unknown}), local patches: 0 (retired upstream)"
 if (( rc == 0 )); then echo "vendor check: OK"; else exit 1; fi

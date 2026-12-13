@@ -4,9 +4,17 @@
 use accesskit::Role;
 
 use super::super::super::key_index::{NodeIx, Relations};
-use super::super::super::node::A11yModalMask;
+use super::super::super::node::{self, A11yModalMask};
+use super::super::super::roles;
+use super::super::scroll;
 use super::super::walk::{self, WalkCtx, WalkOut, merge_set_size};
 use super::super::{ROOT, Walk, element_id, link_id, mix};
+
+const S1_GONE: u8 = 1 << 0;
+const S1_MODAL_GONE: u8 = 1 << 1;
+const S1_IN_STICKY: u8 = 1 << 2;
+const S1_IN_CLIP: u8 = 1 << 3;
+const S1_IN_LEAF_CONTROL: u8 = 1 << 4;
 #[cfg(test)]
 use super::A11yWalkStats;
 use super::buf::{CachedNode, Span, propagate_proxy_focus, propagate_set_size};
@@ -14,8 +22,8 @@ use super::hash::{
     InhState, input_focus_hash, live_geom_hash, node_geom_hash, node_has_relation, step_child_inh,
 };
 use super::{
-    A11yWalkOutcome, F_CARET_BROWSE, F_DYNAMIC, F_EMITTED, F_HAD_TAIL_CHILD, F_HAS_RELATION, F_VIRTUAL_LIST,
-    F_VIRTUAL_ROW, NONE, WalkCache,
+    A11yWalkOutcome, F_CARET_BROWSE, F_DYNAMIC, F_EMITTED, F_HAD_TAIL_CHILD, F_HAS_RELATION,
+    F_SUBTREE_GONE, F_VIRTUAL_LIST, F_VIRTUAL_ROW, NONE, WalkCache,
 };
 use crate::runtime::semantic::SemanticView;
 
@@ -58,6 +66,8 @@ pub(in crate::a11y::tree) fn walk_cached(
     // Step 1: Match `old[i]`, compute contiguous subtree `end[i]`, scalar `geom_hash[i]`, and node flags.
     cache.reset_scan_scratch(n_nodes);
     let (mut cursor, mut has_any_exiting, mut has_non_contiguous) = (0usize, false, false);
+    #[cfg(test)]
+    let mut geom_hashed = 0usize;
     for (i, n) in nodes.iter().enumerate() {
         let parent = n.parent();
         while let Some(&r) = cache.open.last()
@@ -117,7 +127,93 @@ pub(in crate::a11y::tree) fn walk_cached(
                 flags |= F_VIRTUAL_ROW;
             }
         }
-        let geom = node_geom_hash(view, i, n, modal_mask, has_sticky, is_exiting);
+        let anc_gone = parent.is_some_and(|p| (cache.node_flags[p] & F_SUBTREE_GONE) != 0);
+        let subtree_gone = anc_gone || n.a11y.hidden || n.hidden() || n.vis.opacity <= 0.01;
+        if subtree_gone {
+            flags |= F_SUBTREE_GONE;
+        }
+        let anc_s1 = parent.map_or(0u8, |p| cache.step1_flags[p]);
+        let gone = (anc_s1 & S1_GONE) != 0
+            || n.is_moved_stub()
+            || subtree_gone
+            || is_exiting
+            || !view.scene_contains(n.id)
+            || crate::runtime::is_elided_inline_child(nodes, i);
+        let modal_gone = (anc_s1 & S1_MODAL_GONE) != 0
+            || (!gone && modal_mask.is_some_and(|m| !m.visible(i)));
+        let in_sticky = (anc_s1 & S1_IN_STICKY) != 0
+            || view.has_anchor(i)
+            || (has_sticky && view.has_sticky_at(i));
+        let anc_in_clip = (anc_s1 & S1_IN_CLIP) != 0;
+        let anc_in_leaf = (anc_s1 & S1_IN_LEAF_CONTROL) != 0;
+        let has_children = nodes.get(i + 1).is_some_and(|c| c.parent() == Some(i));
+        let p_role = if !gone && !modal_gone && has_children && !anc_in_leaf {
+            node::role_without_text(view, i)
+        } else {
+            None
+        };
+        let is_tf = !gone
+            && !modal_gone
+            && !in_sticky
+            && !anc_in_leaf
+            && !anc_in_clip
+            && has_children
+            && !n.is_secure()
+            && n.text_spec().is_none()
+            && n.input.is_none()
+            && n.vis.grid.is_none()
+            && !n.a11y.more.as_deref().is_some_and(|m| {
+                m.proxy.clip || m.proxy.scroll_y.is_some() || m.proxy.omit_bounds
+            })
+            && p_role.is_some_and(scroll::is_transform_container_role);
+        let entering_shift = parent.map_or([0.0, 0.0], |p| cache.child_shift[p]);
+        let mut child_shift = if is_tf {
+            let d = view.drawn()[i];
+            [-f64::from(d[0]), -f64::from(d[1])]
+        } else {
+            entering_shift
+        };
+        if let Some([sx, sy]) = scroll::scroll_shift(view, i) {
+            child_shift = [child_shift[0] + sx, child_shift[1] + sy];
+        }
+        let mut child_s1 = 0u8;
+        if gone || n.is_secure() {
+            child_s1 |= S1_GONE;
+        }
+        if modal_gone {
+            child_s1 |= S1_MODAL_GONE;
+        }
+        if in_sticky {
+            child_s1 |= S1_IN_STICKY;
+        }
+        if anc_in_clip || n.a11y.more.as_deref().is_some_and(|m| m.proxy.clip) {
+            child_s1 |= S1_IN_CLIP;
+        }
+        if anc_in_leaf || p_role.is_some_and(roles::leaf_control) {
+            child_s1 |= S1_IN_LEAF_CONTROL;
+        }
+        cache.child_shift.push(child_shift);
+        cache.step1_flags.push(child_s1);
+
+        let geom = if subtree_gone {
+            0
+        } else {
+            #[cfg(test)]
+            {
+                geom_hashed += 1;
+            }
+            node_geom_hash(
+                view,
+                i,
+                n,
+                modal_mask,
+                has_sticky,
+                is_exiting,
+                entering_shift,
+                is_tf,
+                in_sticky,
+            )
+        };
         cache.geom_hashes.push(geom);
         cache.node_flags.push(flags);
 
@@ -153,6 +249,7 @@ pub(in crate::a11y::tree) fn walk_cached(
         }
         let combined = flags | r.flags;
         if same_epoch
+            && (flags & F_SUBTREE_GONE) == (r.flags & F_SUBTREE_GONE)
             && r.geom_hash == geom
             && (combined & F_DYNAMIC) == 0
             && !(relations_dirty && (combined & F_HAS_RELATION) != 0)
@@ -196,7 +293,7 @@ pub(in crate::a11y::tree) fn walk_cached(
 
     // Step 3: Incremental `content_prints` (hashes only `!own_clean[i]`).
     #[cfg(test)]
-    let mut stats = A11yWalkStats::default();
+    let mut stats = A11yWalkStats { geom_hashed, ..Default::default() };
     cache.compute_content_prints(
         nodes,
         has_non_contiguous,
@@ -245,7 +342,7 @@ pub(in crate::a11y::tree) fn walk_cached(
             let (o, end, cur_slot) = (o as usize, cache.end[i] as usize, entering.walk.slot);
             let len = end - i;
             let root_up = n.parent().map_or(0, |p| (i - p) as u32);
-            let r = cache.copy_subtree(i, o, len, cur_slot, root_up);
+            let r = cache.copy_subtree(i, o, len, cur_slot, root_up, entering.walk.shift);
             if let Some((sz, level)) = r.top_set_size {
                 let incoming = (sz.get(), level);
                 merge_set_size(&mut cache.next.slots[cur_slot].set_size, incoming);
@@ -338,6 +435,7 @@ pub(in crate::a11y::tree) fn walk_cached(
             top_set_size: None,
             first_proxy_focus: None,
         };
+        cache.next.node_shift[i] = entering.walk.shift;
         cache.open.push(i);
         if let Some((target, size, level)) = res.set_size_for_parent {
             propagate_set_size(&cache.open, &mut cache.next.nodes, target, (size, level));

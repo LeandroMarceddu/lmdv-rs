@@ -61,7 +61,7 @@ macro_rules! measurement {
             defaults: $core.commit.defaults.clone(),
             titlebar: $core.titlebar_set(),
             commits: $core.commit.commits,
-            clock: $core.clock, live_clock: &$core.frame.live_clock,
+            clock: $core.clock, live_clock: &$core.frame.live_clock, splice_undo: None,
             $($rest)*
         }
     };
@@ -207,6 +207,11 @@ pub(crate) struct CommitState {
     feedback: layout_read::Feedback,
     /// Opt-in per-window panic recovery state (`App::recover_panics`).
     pub(crate) panic: panic_recovery::PanicRecovery,
+    /// When true, each committing root `view()` records its `Tracked` / `Selector` reads into
+    /// `view_reads` so shared-state web islands skip unrelated mutations automatically.
+    pub(in crate::runtime) record_view_reads: bool,
+    /// `Tracked` / `Selector` reads recorded during the last committing root `view()` rebuild.
+    pub(in crate::runtime) view_reads: Option<crate::memo::Reads>,
 }
 
 impl CommitState {
@@ -257,6 +262,8 @@ impl CommitState {
             mounted_gen: 0,
             feedback: Default::default(),
             panic: Default::default(),
+            record_view_reads: false,
+            view_reads: None,
             #[cfg(debug_assertions)]
             last_commit_clock: f64::NEG_INFINITY,
         }
@@ -361,17 +368,36 @@ impl CommitState {
         self.sync_layout_gauge();
     }
 
+    /// Estimated retained CPU heap bytes across Taffy layout storage, apply scratch, and
+    /// layout-read tables.
+    #[inline]
+    fn layout_estimated_bytes(&self) -> usize {
+        self.layout
+            .storage_stats()
+            .total_retained_bytes
+            .saturating_add(self.apply_scratch.estimated_bytes())
+            .saturating_add(self.layout_seen.estimated_bytes())
+    }
+
+    /// Estimated retained CPU heap bytes across layout arenas and mounted/parked virtual lists.
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    #[inline]
+    pub(in crate::runtime) fn layout_and_virtuals_bytes(&self) -> usize {
+        self.layout_estimated_bytes().saturating_add(
+            parked_virtuals::virtuals_estimated_bytes(
+                &self.virtuals,
+                &self.recent_virtuals,
+                &self.virtual_culled,
+                &self.virtual_inputs,
+            ),
+        )
+    }
+
     /// Syncs `rune.runtime.layout` and `rune.runtime.virtuals` (exact on `trim_unused`/`rest`, commit-sampled otherwise).
     #[inline]
     pub(in crate::runtime) fn sync_layout_gauge(&mut self) {
         if procwatch::gauges_enabled() {
-            self.gauges.set_layout(
-                self.layout
-                    .storage_stats()
-                    .total_retained_bytes
-                    .saturating_add(self.apply_scratch.estimated_bytes())
-                    .saturating_add(self.layout_seen.estimated_bytes()),
-            );
+            self.gauges.set_layout(self.layout_estimated_bytes());
         }
         self.sync_virtuals_gauge();
     }
@@ -432,12 +458,12 @@ impl CommitState {
     }
 
     #[inline]
-    pub(in crate::runtime) fn window_size_read(&self) -> bool {
-        self.reuse.window_size_read
+    pub(in crate::runtime) fn window_size_read(&self) -> cx::WindowSizeRead {
+        self.reuse.window_size_read.merge(self.retained.window_size_read())
     }
 
     #[inline]
-    pub(in crate::runtime) fn set_window_size_read(&mut self, read: bool) {
+    pub(in crate::runtime) fn set_window_size_read(&mut self, read: cx::WindowSizeRead) {
         self.reuse.window_size_read = read;
     }
 
@@ -498,10 +524,13 @@ impl CommitState {
 
     /// Restores any nodes moved out of `old_nodes` and recycles `measured`'s buffers before a
     /// commit pass re-measures.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::runtime) fn discard_measured(
         &mut self,
         old_nodes: &mut [Node],
         spare_nodes: &mut Vec<Node>,
+        scrolls: &mut HashMap<NodeId, ScrollState>,
+        touch_scroll: &mut Option<scroll_touch::TouchScroll>,
         mut measured: Measured,
         retained_reason: crate::memo::retained::RetainedFallbackReason,
     ) {
@@ -514,6 +543,18 @@ impl CommitState {
         }
         measured.memo_reused.clear();
         self.memo.reused_scratch = measured.memo_reused;
+        if let Some(checkpoint) = measured.virtual_splice_rollback.take() {
+            checkpoint.rollback(
+                &mut self.virtuals,
+                &mut self.recent_virtuals,
+                &mut self.virtual_items,
+                scrolls,
+                touch_scroll,
+                &mut self.resize_proportions,
+                &mut self.virtual_inputs,
+                &mut self.virtual_culled,
+            );
+        }
         self.recent_virtuals.rollback_probes(&mut self.virtuals);
         self.virtual_items.clear_staged();
         self.retained.clear_staged();
@@ -673,7 +714,14 @@ impl RuntimeCore {
     pub(super) fn discard_measured_for(&mut self, measured: Measured, reason: crate::memo::retained::RetainedFallbackReason) {
         let was_retained = measured.kind == relayout::CommitKind::Retained;
         self.tree.nodes_changed();
-        self.commit.discard_measured(&mut self.tree.nodes, &mut self.tree.spare_nodes, measured, reason);
+        self.commit.discard_measured(
+            &mut self.tree.nodes,
+            &mut self.tree.spare_nodes,
+            &mut self.scroll.scrolls,
+            self.pointer.touch_scroll_mut(),
+            measured,
+            reason,
+        );
         if was_retained {
             self.tree.node_index.rebuild(self.tree.nodes.len());
             for (i, n) in self.tree.nodes.iter().enumerate() {

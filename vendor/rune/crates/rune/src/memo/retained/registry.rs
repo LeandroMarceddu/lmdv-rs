@@ -59,6 +59,7 @@ pub(crate) struct StagedRegion {
     pub(crate) duplicate_in_pass: bool,
     pub(crate) had_static_children: bool,
     pub(crate) had_on_path: bool,
+    pub(crate) window_size_read: crate::runtime::WindowSizeRead,
     #[cfg(debug_assertions)]
     pub(crate) snapshot: Vec<String>,
 }
@@ -73,6 +74,7 @@ pub(crate) struct MountedRegion {
     pub(crate) duplicate_in_pass: bool,
     pub(crate) had_static_children: bool,
     pub(crate) had_on_path: bool,
+    pub(crate) window_size_read: crate::runtime::WindowSizeRead,
     #[cfg(debug_assertions)]
     pub(crate) snapshot: Vec<String>,
 }
@@ -86,10 +88,14 @@ pub(crate) struct RetainedRegistry {
     pub(crate) mounted: HashMap<u64, MountedRegion>,
     pub(crate) path_to_id: HashMap<String, u64>,
     staged: Vec<StagedRegion>,
+    staged_path_to_id: HashMap<String, u64>,
+    staging_pass: bool,
     env_stamp: Option<EnvStamp>,
     /// True when the committed tree contains any `aspect_fit` or `anchored_fit` node.
     pub(crate) has_non_reusable_global: bool,
     pub(crate) has_redacted: bool,
+    window_size_read: crate::runtime::WindowSizeRead,
+    unmounted_window_size_read: crate::runtime::WindowSizeRead,
     pub(crate) stats: RetainedStats,
     gauge: procwatch::Lease,
     #[cfg(test)]
@@ -104,9 +110,13 @@ impl Default for RetainedRegistry {
             mounted: HashMap::default(),
             path_to_id: HashMap::default(),
             staged: Vec::new(),
+            staged_path_to_id: HashMap::default(),
+            staging_pass: false,
             env_stamp: None,
             has_non_reusable_global: false,
             has_redacted: false,
+            window_size_read: crate::runtime::WindowSizeRead::NONE,
+            unmounted_window_size_read: crate::runtime::WindowSizeRead::NONE,
             stats: RetainedStats::default(),
             gauge: procwatch::Lease::empty(&RETAINED_GAUGE),
             #[cfg(test)]
@@ -124,6 +134,8 @@ impl Drop for RetainedRegistry {
             .collect();
         self.path_to_id.clear();
         self.staged.clear();
+        self.staged_path_to_id.clear();
+        self.staging_pass = false;
         self.ingress.clear();
         self.gauge.set(0);
         for hub in hubs {
@@ -135,19 +147,43 @@ impl Drop for RetainedRegistry {
 impl RetainedRegistry {
     #[inline]
     pub(crate) fn is_active(&self) -> bool {
-        !self.mounted.is_empty() || !self.staged.is_empty()
+        !self.mounted.is_empty()
+            || !self.staged.is_empty()
+            || self.window_size_read != crate::runtime::WindowSizeRead::NONE
+    }
+
+    #[inline]
+    pub(crate) fn window_size_read(&self) -> crate::runtime::WindowSizeRead {
+        self.window_size_read
+    }
+
+    fn recompute_window_size_read(&mut self) {
+        let mut mask = self.unmounted_window_size_read;
+        for entry in self.mounted.values() {
+            mask = mask.merge(entry.window_size_read);
+        }
+        self.window_size_read = mask;
+    }
+
+    #[inline]
+    pub(crate) fn begin_staging(&mut self) {
+        self.staging_pass = true;
     }
 
     #[inline]
     pub(crate) fn clear_staged(&mut self) {
         self.staged.clear();
+        self.staged_path_to_id.clear();
+        self.staging_pass = false;
     }
 
     pub(crate) fn stage(&mut self, staged: StagedRegion) {
+        self.staging_pass = true;
         if let Some(existing) = self.staged.iter_mut().find(|s| s.id == staged.id) {
             existing.duplicate_in_pass = true;
             return;
         }
+        self.staged_path_to_id.insert(staged.path.clone(), staged.id);
         self.staged.push(staged);
     }
 
@@ -290,6 +326,29 @@ impl RetainedRegistry {
         self.path_to_id.contains_key(path)
     }
 
+    /// Returns the innermost staged or mounted [`RetainedRegion`](super::RetainedRegion) ID at or
+    /// enclosing `path`, walking path prefixes from longest to shortest in `O(depth)`.
+    pub(crate) fn enclosing_id(&self, path: &str) -> Option<u64> {
+        let map = if self.staging_pass || !self.staged_path_to_id.is_empty() {
+            &self.staged_path_to_id
+        } else {
+            &self.path_to_id
+        };
+        if map.is_empty() {
+            return None;
+        }
+        let mut cur = path;
+        loop {
+            if let Some(&id) = map.get(cur) {
+                return Some(id);
+            }
+            let Some((parent, _)) = cur.rsplit_once('/') else {
+                return None;
+            };
+            cur = parent;
+        }
+    }
+
     /// Whether any currently mounted region sits at or under `prefix` (`O(1)` when empty).
     #[inline]
     pub(crate) fn has_under(&self, prefix: &str) -> bool {
@@ -347,6 +406,8 @@ impl RetainedRegistry {
         env_stamp: EnvStamp,
     ) {
         let staged = std::mem::take(&mut self.staged);
+        self.staged_path_to_id.clear();
+        self.staging_pass = false;
         let mut prev = std::mem::take(&mut self.mounted);
         self.path_to_id.clear();
 
@@ -354,9 +415,12 @@ impl RetainedRegistry {
             self.mounted.reserve(staged.len());
             self.path_to_id.reserve(staged.len());
         }
+        self.unmounted_window_size_read = crate::runtime::WindowSizeRead::NONE;
 
         for item in staged {
             let Some(hub) = item.hub.upgrade() else {
+                self.unmounted_window_size_read =
+                    self.unmounted_window_size_read.merge(item.window_size_read);
                 continue;
             };
             let prev_entry = prev.remove(&item.id);
@@ -365,6 +429,8 @@ impl RetainedRegistry {
                 .is_some_and(|old| old.path == item.path);
             let Some(generation) = hub.mount(self.window_id, same_path, &self.ingress, wake) else {
                 // Already mounted in another live window: keep first window's mount intact.
+                self.unmounted_window_size_read =
+                    self.unmounted_window_size_read.merge(item.window_size_read);
                 continue;
             };
             self.path_to_id.insert(item.path.clone(), item.id);
@@ -380,6 +446,7 @@ impl RetainedRegistry {
                     duplicate_in_pass: item.duplicate_in_pass,
                     had_static_children: item.had_static_children,
                     had_on_path: item.had_on_path,
+                    window_size_read: item.window_size_read,
                     #[cfg(debug_assertions)]
                     snapshot: item.snapshot,
                 },
@@ -394,6 +461,7 @@ impl RetainedRegistry {
             }
         }
 
+        self.recompute_window_size_read();
         self.env_stamp = Some(env_stamp);
         self.cache_global_node_flags(present_nodes);
         self.sync_gauge();
@@ -405,14 +473,21 @@ impl RetainedRegistry {
         &mut self,
         present_nodes: &[Node],
         env_stamp: EnvStamp,
+        updated_window_reads: Vec<(u64, crate::runtime::WindowSizeRead)>,
         #[cfg(debug_assertions)] updated_snapshots: Vec<(u64, Vec<String>)>,
     ) {
+        for (id, read) in updated_window_reads {
+            if let Some(entry) = self.mounted.get_mut(&id) {
+                entry.window_size_read = read;
+            }
+        }
         #[cfg(debug_assertions)]
         for (id, snap) in updated_snapshots {
             if let Some(entry) = self.mounted.get_mut(&id) {
                 entry.snapshot = snap;
             }
         }
+        self.recompute_window_size_read();
         self.env_stamp = Some(env_stamp);
         self.cache_global_node_flags(present_nodes);
         self.sync_gauge();
@@ -446,6 +521,7 @@ impl RetainedRegistry {
                 .is_some_and(|hub| hub.current_generation() == entry.generation)
         });
         self.path_to_id.retain(|_, id| self.mounted.contains_key(id));
+        self.recompute_window_size_read();
         self.sync_gauge();
     }
 
@@ -454,6 +530,7 @@ impl RetainedRegistry {
         self.ingress.rest();
         shrink_map(&mut self.mounted, 16);
         shrink_map(&mut self.path_to_id, 16);
+        shrink_map(&mut self.staged_path_to_id, 8);
         let staged_cap = (self.staged.len().saturating_mul(2)).max(8);
         if self.staged.capacity() > staged_cap {
             self.staged.shrink_to(staged_cap);
@@ -481,7 +558,15 @@ impl RetainedRegistry {
                 self.staged
                     .capacity()
                     .saturating_mul(std::mem::size_of::<StagedRegion>()),
+            )
+            .saturating_add(
+                self.staged_path_to_id
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<(String, u64)>()),
             );
+        for path_key in self.staged_path_to_id.keys() {
+            bytes = bytes.saturating_add(path_key.capacity());
+        }
         for path_key in self.path_to_id.keys() {
             bytes = bytes.saturating_add(path_key.capacity());
         }

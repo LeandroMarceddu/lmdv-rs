@@ -239,7 +239,7 @@ impl Renderer {
             count: 0,
             span_run_policy: crate::draw::SpanRunPolicy::for_backend(adapter_info.backend),
             layers: super::layers::Layers::with_spare_policy(
-                super::layers::SparePolicy::for_device_type(adapter_info.device_type),
+                super::layers::SparePolicy::for_adapter_info(&adapter_info),
             ),
             srgb_blend: default_srgb_blend(format),
             effects: Vec::new(),
@@ -254,6 +254,7 @@ impl Renderer {
             uploads: Default::default(),
             fills: Default::default(),
             device_key: crate::DeviceKey::next(),
+            is_software_adapter: crate::upload::is_software_device_type(adapter_info.device_type),
             max_texture_dim: {
                 let max = limits.max_texture_dimension_2d;
                 rune_image::pixels::limit_side(max);

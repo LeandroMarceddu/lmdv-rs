@@ -31,6 +31,8 @@ mod pose;
 #[cfg(test)]
 mod pose_focus_hold_tests;
 #[cfg(test)]
+mod sticky_pose_tests;
+#[cfg(test)]
 mod timeline_pose_tests;
 mod touch_pose;
 #[cfg(test)]
@@ -377,16 +379,10 @@ impl RuntimeCore {
         let early_fallback = detected
             .first_unsupported()
             .or_else(|| baked.and_then(|b| b.reason_override));
-        if early_fallback.is_none()
-            && self.try_passthrough_ineligible_scrollport_open(
-                i,
-                &spec,
-                stationary_scrollport,
-                has_pose_blocking_descendants,
-                args.layer_depth,
-                duplicate_id,
-            )
-        {
+        if self.try_passthrough_ineligible_scrollport_open(
+            i, &spec, stationary_scrollport, has_pose_blocking_descendants,
+            args.layer_depth, duplicate_id, detected, early_fallback, baked.is_some(),
+        ) {
             return;
         }
         // Keep a stationary scroll viewport's own background, border, shadows, and root wheel/hit
@@ -420,6 +416,9 @@ impl RuntimeCore {
                     *visible = true;
                     self.paint.seen.set(i, true);
                 }
+            }
+            if early_fallback.is_none() {
+                self.paint.keep.retained.begin_open_capture();
             }
             self.paint.keep.cycles.begin_retained_capture();
         }
@@ -544,14 +543,10 @@ impl RuntimeCore {
     /// Finalizes the open retained capture right after its own inner `Kind::Layer` scopes closed
     /// and right before any enclosing ancestor `Kind::Layer` closes.
     pub(in crate::runtime::paint) fn close_open_retained_capture(&mut self) {
-        let Some(cap) = self
-            .paint
-            .present
-            .as_deref_mut()
-            .and_then(|p| p.open_capture.take())
-        else {
+        let Some(cap) = self.paint.present.as_deref_mut().and_then(|p| p.open_capture.take()) else {
             return;
         };
+        self.close_retained_capture_slide(&cap);
         let mut traits = cap.early_traits;
         if let Some(reason) = cap.early_fallback {
             if cap.cycles_active {

@@ -94,6 +94,9 @@ impl AnyHost for Host {
     fn take_startup_error(&mut self) -> Option<String> { self.startup_error.take() }
     fn keeps_loop(&self) -> bool { self.keeps_loop }
     fn closing_ends_app(&mut self) { self.ends_app = true; }
+    fn close_after_quit_consent(&mut self, event_loop: &ActiveEventLoop) {
+        self.in_turn(|h| h.close(event_loop));
+    }
     fn key(&self) -> Option<&str> { Some(self.native_handle.key()) }
     fn reopen_candidate(&self) -> crate::platform::reopen::Candidate {
         let shown = self.shown_win();
@@ -190,6 +193,11 @@ impl AnyHost for Host {
             self.flush_wayland_external_links(None);
             self.frame_reports.clear_input();
             self.notify_window_released();
+            #[cfg(all(target_os = "linux", feature = "dbus"))]
+            {
+                self.menus.detach_window();
+                self.app.rt_mut().set_has_native_menubar(false);
+            }
             self.win = None;
         }
     }

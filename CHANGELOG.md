@@ -5,6 +5,13 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Changed
+
+- Vendored Rune moved to `ca93d062` with no local patches: upstream #6729 and
+  #6781 replace the last toolbar/tab-strip patches. The app uses
+  `intrinsic_widths(true)` and `drag_threshold(5.0)` directly; raster-decoder
+  features are enabled explicitly for PNG/JPEG/WebP/GIF/BMP/ICO.
+
 ## [0.14.0] — 2026-12-12
 
 ### Added

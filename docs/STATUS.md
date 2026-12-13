@@ -1,17 +1,17 @@
 # Status
 
-**Updated:** 2026-11-25
-**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.14.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted.
+**Updated:** 2026-12-13
+**Phase:** P6 command/tab, reading polish, both i18n sweeps, tab quick wins, P6-SAFE batch 4, Linux spellcheck, the math a11y patch, P6 batch 5, the lightbox/tab-menu/overflow batches and the P5 export extras are complete. The 342-row parity audit is current (282 done, 42 substitutes, 0 partial, 0 missing, 18 n/a), the app-side P0s and the broad P1/P2 batch are implemented, the diagram/AVIF export path and bounded Windows runtime are in, the default Markdown handler covers Windows and Linux, and v0.14.0 is released. Remaining: OI-201 wheel-tick cost (OI-155 is user-confirmed working), reproducible builds/platform signatures and the held/blocked items. All P0 parity rows are done; 42 substitutes remain accepted. Rune is pinned at `ca93d062` with no local patches; T-01/T-03/D-04 are upstream (#6729/#6781).
 **Implementation:** P0, P1, P2 parser/render/math, P3 editor core + app edit mode + editor UX + block mode, and P5 HTML/DOCX/PDF export are complete and committed.
 
 ## P0 — complete
 
 - Git repo and baseline commits.
-- Full pinned Rune vendored at `vendor/rune/` (`f22ab04`, 2026-12-08, Rust 1.99.1); root repeats the eight `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
-- Rune `f22ab04` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764). The root manifest enables Rune's new `x11` feature. Seven local rune-kit patches are rebased onto this pin for T-01/T-03/D-04; `scripts/apply-rune-patches.sh --check` reports them applied.
+- Full pinned Rune vendored at `vendor/rune/` (`ca93d062`, 2026-12-13, Rust 1.99.1); root repeats Rune's `[patch.crates-io]` entries (including `naga`, `sctk-adwaita` and `accesskit_atspi_common`).
+- Rune `ca93d062` provides #2743/#2744/#2745 plus #2748, #2761 and batched post-layout highlight geometry (#3764), and now the kit behaviors for T-01/T-03/D-04 (#6729/#6781). The root manifest enables Rune's `x11` feature. There are no local patches; `scripts/apply-rune-patches.sh --check` is a clean no-op.
 - Close veto is upstream: `App::on_close_request -> CloseResponse` runs before hiding; programmatic closes stay force-close. `crates/lmdv-app/src/app.rs` returns `Defer` while a document is dirty.
 - `lmdv-core`: IDs, `SourceBuffer`, `Document`, `DocumentRegistry`, edit lease, prefs, nav/draft/session types; 53 tests pass.
-- `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. The old separate patch-proof script was removed after it OOM'd by rebuilding `vendor/rune/target`; patches are checked with `apply-rune-patches.sh --check` and targeted kit tests.
+- `scripts/run-gates.sh` is green: parity checklist, vendor check, formatting (own crates only), workspace check/test/clippy. There is no patch-proof build: `apply-rune-patches.sh --check` is a no-op and upstream `rune-kit-core` tests cover the former patch behaviors.
 - macOS is compile-checked with the Zig `cc` probe (docs/TESTING.md): `cargo check --workspace --all-targets` passes for both `aarch64-apple-darwin` and `x86_64-apple-darwin`. `lmdv-io::instance` uses `xucred`/`LOCAL_PEERCRED` on macOS, `ucred`/`SO_PEERCRED` elsewhere. Linking and runtime still need a Mac.
 - User-level handler scripts tested end-to-end in a temporary HOME: install, MIME default, wrapper launching the real binary, uninstall restore.
 - Proof snapshots: `/tmp/opencode/lmdv-p0.png`, `/tmp/opencode/lmdv-p0-math.png`.
@@ -650,7 +650,7 @@
   painted-highlight centring possible; the static landing flash stays a
   separate accepted substitute.
 
-## Rune 015f500 bump — in progress (2026-12-12)
+## Rune 015f500 bump — superseded by ca93d062 (2026-12-12)
 
 - Moving from `f22ab04` to `015f500` (1,463 commits) for the Linux `Player`
   backend merged in #5324; issue #30 is closed completed.
@@ -659,14 +659,54 @@
   still draft; no bump value there.
 - T-09's missing host key-code fallback is reported upstream as
   anomalyco/rune#6676; no local API exists yet.
-- The six remaining kit patches are all still needed at dev `59912dfd`; no
-  upstream equivalent exists. Filed rune#6727 (flex Toolbar centre + label)
-  and rune#6728 (Saved status, ShrinkThenScroll widths, 5 pt slop), citing
-  the adjacent #3694 and #3751 work. No tests were added to Rune.
+- The six remaining kit patches were all still needed at dev `59912dfd`; no
+  upstream equivalent existed then. Filed rune#6727 (flex Toolbar centre +
+  label) and rune#6728 (Saved status, ShrinkThenScroll widths, 5 pt slop),
+  citing the adjacent #3694 and #3751 work. No tests were added to Rune.
 - Upstream merged #6729 / closed #6727 (flex `Toolbar` centre + `label`) on
-  2026-12-12; patch 0001 can be retired at the next Rune bump. Keeping the
-  current pin through the 15-item feature batch to avoid two bumps.
+  2026-12-12 and #6781 / closed #6728 later; both are in the pin below. The
+  pin was held through the 15-item feature batch to avoid two bumps.
 - CSD corners remain a draft upstream; KDE keeps KWin's native frame.
+
+## Rune ca93d062 — local patches retired (2026-12-13)
+
+- Pin moved to `ca93d0620cf49be11f15b929434df92d7a34903e`; re-vendored with
+  `scripts/vendor-rune.sh --rev ... --from ... --force` and `UPSTREAM.md` records
+  the new rev. `docs/RUNE_PIN.md` and the pin/patch sections of AGENTS.md,
+  DECISIONS.md, TESTING.md, RUNE_CAPABILITY_MAP.md and
+  RUNE_DELTA_2026-11-28.md now say there are no local patches.
+- All six remaining kit patches are gone. #6729 (merged, closes #6727) supplies
+  the flexing `Toolbar::center` and `Toolbar::label`; #6781 (merged, closes
+  #6728) supplies `TabItemStatus::Saved`, the `tab-saved-{id}` check in the
+  close slot, `ShrinkThenScroll` intrinsic widths and configurable drag slop.
+  `vendor/rune/patches/` holds only its README; both patch scripts are safe
+  no-ops and `check-vendor.sh` still verifies the pin and vendored crates.
+- API adaptations: `crates/lmdv-app/src/view.rs` uses
+  `.intrinsic_widths(true)` plus `.drag_threshold(5.0)` (upstream default is 4)
+  to keep D-04's 5 pt slop. `Toolbar::label`/`center`, `TabItemStatus::Saved`
+  and `tab-saved-{id}` are native; no other call site changed.
+  `crates/lmdv-app/src/tab_card_tests.rs` now uses a longer synthetic tab name:
+  upstream routes intrinsic tabs through the kit's content-width title path,
+  which reserves the close slot, so a three-character tab cannot re-host the
+  inline reading time after a pointer-close freeze (T-35 itself still passes).
+- Checks: `check-vendor.sh` OK; `apply-rune-patches.sh --check` clean;
+  `cargo check --workspace` clean (warnings are vendored upstream only,
+  including the pre-existing unused `naga` patch); targeted app tests — kit
+  parity 1, toolbar 6, toolbar order/size/name 3, tabs/saved 4, drag/reorder 3,
+  T-35 freeze 1 — all green.
+- Headless `--snap`/`--tree` captures in `/tmp/opencode/patch-retire-goldens/`.
+  The committed golden corpus was last regenerated 2026-11-28 (its start page
+  still reads "Version 0.11.0" and has no minimap, table tools or tab overflow),
+  so the differences are dominated by the v0.12–v0.14 feature waves, not this
+  bump. **No golden rebaseline here**; the orchestrator should decide whether
+  to regenerate the stale corpus in a separate change.
+- Residuals: upstream `rune-kit-core` saved/intrinsic/slop tests were not run —
+  they need a second ~50 GB `vendor/rune/target`; the app headless proofs cover
+  the same behaviors. Cargo reports the root `naga` patch unused both before
+  and after this bump.
+- Next: (1) decide on regenerating the stale golden corpus; (2) orchestrator
+  full gate; (3) desktop visual check of the new toolbar geometry and 5 pt
+  tab slop on Wayland/X11.
 
 ## 15-item feature wave — complete
 

@@ -79,6 +79,9 @@ impl CachedNode {
 #[derive(Default)]
 pub(super) struct WalkBuf {
     pub(super) nodes: Vec<CachedNode>,
+    /// Entering `Walk::shift` recorded per node so clean subtrees copied under a translated
+    /// transform-origin container can rebase `walk.shift` in place without re-visiting leaves.
+    pub(super) node_shift: Vec<[f64; 2]>,
     pub(super) slots: Vec<Slot>,
     pub(super) kids: Vec<(usize, AkId)>,
     pub(super) scrollers: Vec<(usize, Walk)>,
@@ -100,6 +103,8 @@ impl WalkBuf {
     pub(super) fn clear_for_walk(&mut self, n_nodes: usize, root_walk: Walk) {
         self.nodes.clear();
         self.nodes.resize(n_nodes, CachedNode::EMPTY);
+        self.node_shift.clear();
+        self.node_shift.resize(n_nodes, [0.0, 0.0]);
         self.slots.clear();
         self.slots.push(Slot {
             id: ROOT,
@@ -118,6 +123,7 @@ impl WalkBuf {
 
     pub(super) fn heap_bytes(&self) -> usize {
         vec_bytes(&self.nodes)
+            + vec_bytes(&self.node_shift)
             + vec_bytes(&self.slots)
             + vec_bytes(&self.kids)
             + vec_bytes(&self.scrollers)
@@ -127,11 +133,15 @@ impl WalkBuf {
 
     pub(super) fn shrink(&mut self, clear: bool, n_cap: usize, s_cap: usize) {
         trim_vec(&mut self.nodes, clear, n_cap, 64);
+        trim_vec(&mut self.node_shift, clear, n_cap, 64);
         trim_vec(&mut self.slots, clear, s_cap, 64);
         trim_vec(&mut self.kids, clear, s_cap, 64);
-        trim_vec(&mut self.scrollers, clear, 16, 16);
-        trim_vec(&mut self.sticky, clear, 16, 16);
-        trim_vec(&mut self.modal_live, clear, 16, 16);
+        let aux_cap = if clear { n_cap.min(16) } else { super::hash::target_cap(self.scrollers.len(), 16) };
+        trim_vec(&mut self.scrollers, clear, aux_cap, 16);
+        let sticky_cap = if clear { n_cap.min(16) } else { super::hash::target_cap(self.sticky.len(), 16) };
+        trim_vec(&mut self.sticky, clear, sticky_cap, 16);
+        let modal_cap = if clear { n_cap.min(16) } else { super::hash::target_cap(self.modal_live.len(), 16) };
+        trim_vec(&mut self.modal_live, clear, modal_cap, 16);
     }
 }
 

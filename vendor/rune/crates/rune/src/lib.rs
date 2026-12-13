@@ -43,6 +43,7 @@ pub mod desktop_pointer;
 pub mod drag_out;
 pub mod el;
 pub mod file_dialog;
+pub mod handoff;
 #[cfg(feature = "hot")]
 pub mod hot;
 pub mod jump_list;
@@ -90,8 +91,9 @@ pub use a11y::AccessibilityLink;
 pub use accesskit;
 pub use app::{
     App, AppHandle, CloseResponse, FocusExit, GpuFallback, GpuFallbackStage, IslandHandle,
-    MAX_SAVED_STATE_BYTES, QuitResponse, RemoteNotificationCompletion,
-    RemoteNotificationFetchResult, SavedState, SavedStateRuntime, ServiceInput, WebIsland,
+    IslandMemory, IslandMemorySharing, MAX_SAVED_STATE_BYTES, QuitResponse,
+    RemoteNotificationCompletion, RemoteNotificationFetchResult, RuntimeMemory, SavedState,
+    SavedStateRuntime, ServiceInput, SharedIslandMemory, SurfaceConfigSummary, WebIsland,
 };
 pub use app_drag::{
     ActiveAppDragInfo, AppDragId, AppDragPreview, DEFAULT_DRAG_PREVIEW_OPACITY, DragPayload,
@@ -203,9 +205,9 @@ pub use image::{
     AnimationControl, BUDGET_HEAD_THRESHOLD, BlockFormat, Blocks, ColorGamut, ColorInfo, FrameRgba,
     GpuBudget, GpuStats, HeifError, Image, ImageCache, ImageError, ImageFilter, ImageId,
     ImageLimits, Lottie, LottieCache, LottieCacheConfig, LottieCacheStats, LottieId, LottieStatus,
-    LottieUrlPolicy, PageImage, PdfPreview, PdfPreviewError, PixelsWrap, RasterInfo, RgbaError,
-    SanitizedSvg, SurfaceFit, SurfacePlace, SvgDiagnostic, SvgDiagnosticKind, SvgLimits,
-    admit_icon_svg, probe_raster, raster_rgba_cover, sanitize_svg,
+    LottieUrlPolicy, PageImage, PdfPreview, PdfPreviewError, PixelsWrap, RasterFormat, RasterInfo,
+    RgbaError, SanitizedSvg, SurfaceFit, SurfacePlace, SvgDiagnostic, SvgDiagnosticKind, SvgLimits,
+    admit_icon_svg, probe_raster, probe_raster_with_format, raster_rgba_cover, sanitize_svg,
 };
 pub use input::canvas_input::{
     GesturePhase, MagnifyEvent, PointerButton, RotateEvent, TouchEvent, WheelEvent,
@@ -379,6 +381,15 @@ pub use rune_motion::{
     ShadowBeat, ShadowSequence, Spring, SpringPair, Stagger, StaggerFrom, StepPosition, TrackId,
     Transition, Travel, Vec2, Velocity,
 };
+#[cfg(feature = "speech")]
+pub mod speech {
+    pub use rune_speech::*;
+}
+#[cfg(feature = "speech")]
+pub use rune_speech::{
+    FakeSpeech, FakeUtterance, MAX_UTTERANCE_BYTES, Speech, SpeechError, SpeechEvent,
+    SpeechOptions, SpeechState, SpeechVoice, SpeechVoiceQuality, UtteranceId,
+};
 pub use rune_spell as spell;
 pub use runtime::elements::inspect::{
     FlexAlign, FlexDirection, FlexInfo, FlexJustify, FlexWrap, FrameDamage, PresentedDamage,
@@ -395,7 +406,8 @@ pub use runtime::{
     DisplayFeatureKind, DisplayFeatureOcclusion, DisplayFeatureOrientation, DisplayFeatureState,
     DuplicateKey, EdrHeadroom, ElementInfo, Env, FrameSnapshot, HelpLook, HighlightAnchor,
     HighlightLayout, HighlightLayoutBatch, HighlightLayoutQuery, ImageMenu, KeyboardCurve,
-    LargeContentItem, LayoutSeed, MatchedHandover, MotionElement, Occluder, PaintCluster,
+    LargeContentItem, LayoutSeed, MatchedHandover, MotionElement, Occluder, OverflowKind,
+    OverflowWarning, PaintCluster,
     PaintCommand, PaintTextRun, PanicPhase, PanicReport, PasteRequest, Pick, Picked, Pose,
     Provided, ResolvedTextStyle, RoundedBox, Runtime, SceneClock, SelectedText, SelectionChange,
     SelectionCopyBudget, SelectionCopyInvalidated, SelectionCopyJob, SelectionCopyProgress,
@@ -431,7 +443,8 @@ pub use spotlight::{
 };
 pub use states::{StateAccess, StateRef};
 pub use system_material::{
-    MAX_NATIVE_MATERIALS, MaterialDraw, MaterialFrame, MaterialParams, SystemMaterial,
+    MAX_NATIVE_MATERIALS, MacVisualEffectMaterial, MaterialDraw, MaterialFrame, MaterialParams,
+    SystemMaterial,
 };
 pub use taskbar::{Taskbar, TaskbarProgress};
 pub use text::{

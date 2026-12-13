@@ -18,8 +18,11 @@ mod hash;
 mod incremental;
 
 use buf::{CachedNode, WalkBuf, remap_slot};
-pub(super) use hash::A11yGauge;
+pub(super) use hash::{A11yGauge, target_cap};
 use hash::{InhState, clear_cap, input_focus_hash, live_geom_hash, shrink_vec, vec_bytes};
+
+/// Minimum node/slot floor before 2x hysteresis or transient scratch release trims buffers.
+const OVERSIZED_FLOOR: usize = 512;
 pub(super) use incremental::walk_cached;
 
 const NONE: u32 = u32::MAX;
@@ -30,6 +33,7 @@ const F_CARET_BROWSE: u16 = 1 << 3;
 const F_VIRTUAL_LIST: u16 = 1 << 4;
 const F_VIRTUAL_ROW: u16 = 1 << 5;
 const F_HAD_TAIL_CHILD: u16 = 1 << 6;
+const F_SUBTREE_GONE: u16 = 1 << 7;
 
 /// Deterministic walk counters for unit tests verifying clean-subtree skipping.
 #[cfg(test)]
@@ -37,6 +41,8 @@ const F_HAD_TAIL_CHILD: u16 = 1 << 6;
 pub(crate) struct A11yWalkStats {
     /// Nodes whose `spoken_text` / `label` own-content hash was recomputed.
     pub(crate) content_hashed: usize,
+    /// Nodes whose geometry hash (`node_geom_hash`) was evaluated during Step 1.
+    pub(crate) geom_hashed: usize,
     /// Nodes evaluated via `a11y_visit_node` (not skipped inside a clean subtree).
     pub(crate) nodes_visited: usize,
     /// Nodes skipped inside reused clean subtrees.
@@ -81,6 +87,8 @@ pub(super) struct WalkCache {
     tail_anc: Vec<bool>,
     geom_hashes: Vec<u64>,
     node_flags: Vec<u16>,
+    child_shift: Vec<[f64; 2]>,
+    step1_flags: Vec<u8>,
     open: Vec<usize>,
     by_id: HashMap<NodeId, u32>,
     content: Vec<u64>,
@@ -153,6 +161,8 @@ impl WalkCache {
             + vec_bytes(&self.tail_anc)
             + vec_bytes(&self.geom_hashes)
             + vec_bytes(&self.node_flags)
+            + vec_bytes(&self.child_shift)
+            + vec_bytes(&self.step1_flags)
             + vec_bytes(&self.open)
             + self.by_id.capacity() * std::mem::size_of::<(NodeId, u32)>()
             + vec_bytes(&self.content)
@@ -171,17 +181,28 @@ impl WalkCache {
                 .sum::<usize>()
     }
 
-    pub(super) fn rest(&mut self) {
-        let n_cap = self.prev.nodes.len().saturating_mul(2).max(64);
-        let s_cap = self.prev.slots.len().saturating_mul(2).max(64);
-        self.prev.shrink(false, n_cap, s_cap);
-        self.next.shrink(true, n_cap, s_cap);
-        shrink_vec(&mut self.long_fields, 16);
-        shrink_vec(&mut self.input_watch, 16);
-        shrink_vec(&mut self.help_cut_watch, 16);
-        shrink_vec(&mut self.live_geom_watch, 16);
+    #[inline]
+    pub(super) fn is_oversized(&self) -> bool {
+        let n_thresh = self.prev.nodes.len().saturating_mul(2).max(OVERSIZED_FLOOR);
+        let s_thresh = self.prev.slots.len().saturating_mul(2).max(OVERSIZED_FLOOR);
+        self.prev.nodes.capacity() > n_thresh
+            || self.prev.slots.capacity() > s_thresh
+            || self.next.nodes.capacity() > n_thresh
+            || self.next.slots.capacity() > s_thresh
+            || self.child_inh.capacity() > n_thresh
+            || self.geom_hashes.capacity() > n_thresh
+            || self.by_id.capacity() > n_thresh
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(super) fn nodes_capacity(&self) -> usize {
+        self.prev.nodes.capacity()
+    }
+
+    fn release_scan_scratch(&mut self, max_n_cap: usize, max_s_cap: usize) {
         for v in [&mut self.old, &mut self.end] {
-            clear_cap(v, n_cap);
+            clear_cap(v, max_n_cap);
         }
         for v in [
             &mut self.own_clean,
@@ -189,30 +210,62 @@ impl WalkCache {
             &mut self.walk_clean,
             &mut self.tail_anc,
         ] {
-            clear_cap(v, n_cap);
+            clear_cap(v, max_n_cap);
         }
         for v in [
             &mut self.geom_hashes,
             &mut self.content,
             &mut self.own_content,
         ] {
-            clear_cap(v, n_cap);
+            clear_cap(v, max_n_cap);
         }
-        clear_cap(&mut self.node_flags, n_cap);
-        clear_cap(&mut self.child_inh, n_cap);
+        clear_cap(&mut self.node_flags, max_n_cap);
+        clear_cap(&mut self.child_shift, max_n_cap);
+        clear_cap(&mut self.step1_flags, max_n_cap);
+        clear_cap(&mut self.child_inh, max_n_cap);
         clear_cap(&mut self.open, 32);
         clear_cap(&mut self.content_stack, 32);
         clear_cap(&mut self.kids_tmp, 32);
-        clear_cap(&mut self.kid_prints, s_cap);
-        clear_cap(&mut self.slot_is_new, s_cap);
+        clear_cap(&mut self.kid_prints, max_s_cap);
+        clear_cap(&mut self.slot_is_new, max_s_cap);
         self.by_id.clear();
-        if self.by_id.capacity() > n_cap {
-            self.by_id.shrink_to(n_cap);
+        if self.by_id.capacity() > max_n_cap {
+            self.by_id.shrink_to(max_n_cap);
         }
         self.spoken.clear();
         if self.spoken.capacity() > 32 {
             self.spoken.shrink_to(32);
         }
+    }
+
+    /// Releases transient post-swap buffers (`next` and per-walk scan scratch) when oversized
+    /// above [`OVERSIZED_FLOOR`] so idle `rune.runtime.a11y` retains only live `prev` state.
+    pub(super) fn release_oversized_scratch(&mut self) {
+        if self.next.nodes.capacity() > OVERSIZED_FLOOR
+            || self.next.slots.capacity() > OVERSIZED_FLOOR
+            || self.next.kids.capacity() > OVERSIZED_FLOOR
+        {
+            self.next.shrink(true, 0, 0);
+        }
+        if self.child_inh.capacity() > OVERSIZED_FLOOR
+            || self.geom_hashes.capacity() > OVERSIZED_FLOOR
+            || self.by_id.capacity() > OVERSIZED_FLOOR
+            || self.kid_prints.capacity() > OVERSIZED_FLOOR
+        {
+            self.release_scan_scratch(0, 0);
+        }
+    }
+
+    pub(super) fn rest(&mut self) {
+        let n_cap = target_cap(self.prev.nodes.len(), 64);
+        let s_cap = target_cap(self.prev.slots.len(), 64);
+        self.prev.shrink(false, n_cap, s_cap);
+        self.next.shrink(true, 0, 0);
+        shrink_vec(&mut self.long_fields, 16);
+        shrink_vec(&mut self.input_watch, 16);
+        shrink_vec(&mut self.help_cut_watch, 16);
+        shrink_vec(&mut self.live_geom_watch, 16);
+        self.release_scan_scratch(0, 0);
     }
 
     fn reset_scan_scratch(&mut self, n: usize) {
@@ -233,6 +286,10 @@ impl WalkCache {
         self.geom_hashes.reserve(n);
         self.node_flags.clear();
         self.node_flags.reserve(n);
+        self.child_shift.clear();
+        self.child_shift.reserve(n);
+        self.step1_flags.clear();
+        self.step1_flags.reserve(n);
         self.open.clear();
         self.by_id.clear();
         self.input_watch.clear();
@@ -249,8 +306,11 @@ impl WalkCache {
         len: usize,
         cur_slot: usize,
         root_up: u32,
+        new_shift: [f64; 2],
     ) -> CachedNode {
         let r = self.prev.nodes[o];
+        let old_shift = self.prev.node_shift[o];
+        let shift_delta = [new_shift[0] - old_shift[0], new_shift[1] - old_shift[1]];
         let (outer, old_ss, new_ss) = (
             r.outer_slot as usize,
             r.slots.0 as usize,
@@ -266,6 +326,10 @@ impl WalkCache {
             let mut copied = *s;
             copied.element = copied.element.map(|oe| i + (oe - o));
             copied.walk.slot = remap_slot(copied.walk.slot, outer, old_ss, new_ss, cur_slot);
+            copied.walk.shift = [
+                copied.walk.shift[0] + shift_delta[0],
+                copied.walk.shift[1] + shift_delta[1],
+            ];
             self.next.slots.push(copied);
             self.kid_prints.push(0);
             self.slot_is_new.push(false);
@@ -282,6 +346,10 @@ impl WalkCache {
         for &(old_elem, old_w) in &self.prev.scrollers[r.scrollers.range()] {
             let mut copied_w = old_w;
             copied_w.slot = remap_slot(copied_w.slot, outer, old_ss, new_ss, cur_slot);
+            copied_w.shift = [
+                copied_w.shift[0] + shift_delta[0],
+                copied_w.shift[1] + shift_delta[1],
+            ];
             self.next.scrollers.push((i + (old_elem - o), copied_w));
         }
         for &(old_elem, origin) in &self.prev.sticky[r.sticky.range()] {
@@ -305,6 +373,8 @@ impl WalkCache {
             rec.outer_slot =
                 remap_slot(rec.outer_slot as usize, outer, old_ss, new_ss, cur_slot) as u32;
             self.next.nodes[i + rel] = rec;
+            let os = self.prev.node_shift[o + rel];
+            self.next.node_shift[i + rel] = [os[0] + shift_delta[0], os[1] + shift_delta[1]];
         }
         r
     }

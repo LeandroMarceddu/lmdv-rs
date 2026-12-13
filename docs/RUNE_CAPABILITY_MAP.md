@@ -633,8 +633,8 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ### 9.3 Pin and patch (critical wiring)
 
-- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `f22ab04cad8ea08f2fd7641c376a8e48e7aa1989`
-  (2026-11-28), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
+- Pin `rune`, `rune-kit`, `rune-mermaid`, `rune-i18n` to rev `ca93d0620cf49be11f15b929434df92d7a34903e`
+  (2026-12-13), toolchain `1.99.1` (`rust-toolchain.toml`), edition 2024.
 - Rune's workspace patches eight crates: `wgpu-hal`, `naga`, `winit`, `sctk-adwaita`, `parley_engine`,
   `accesskit_windows`, `accesskit_atspi_common`, `accesskit_macos` (with `vendor/*.patch`). **A
   dependency's `[patch]` does not apply to the dependent workspace**, so lmdv vendors those dirs and
@@ -644,11 +644,14 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 - Keep the `Cargo.lock`; Rune depends on pre-release-ish ranges: `wgpu ~30.0.1`, `winit 0.30.13`, `taffy 0.15`,
   `parley 0.12`, `accesskit 0.25.2`, `resvg 0.45`, `pulldown-cmark 0.13` (`crates/rune/Cargo.toml:60-130`;
   `crates/rune-kit/Cargo.toml:16`).
-- Patching Rune itself: the four core patches are retired upstream (#2743), but
-  six small rune-kit patches are carried locally at `f22ab04` for T-01/T-03/D-04
-  (flex toolbar centre, measured tab widths, Saved status, 5 pt slop).
-  `scripts/apply-rune-patches.sh --check` verifies them; targeted
-  `rune-kit-core` shell tests cover the patched behavior.
+- Patching Rune itself: no local patches remain. The four core patches were
+  retired at `07bf8c5d3` (#2743) and the six rune-kit patches at `ca93d062`:
+  #6729 gives the flexible toolbar centre and `Toolbar::label`; #6781 gives
+  `TabItemStatus::Saved`, the Saved check in the close slot, `ShrinkThenScroll`
+  intrinsic widths and configurable drag slop. The app opts in with
+  `TabStrip::intrinsic_widths(true)` and `.drag_threshold(5.0)`.
+  `scripts/apply-rune-patches.sh --check` is a clean no-op; upstream
+  `rune-kit-core` shell tests cover the behavior.
 - **Do not** `[patch]` `rune` to a local copy and also consume it from crates.io; pick one source for all four
   Rune crates (git rev) and patch with path overrides in the same table.
 
@@ -656,7 +659,7 @@ this is **not** a display list you can serialise to SVG text/shapes. Use it only
 
 ```toml
 [workspace.dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "f22ab04cad8ea08f2fd7641c376a8e48e7aa1989",
+rune = { git = "https://github.com/anomalyco/rune", rev = "ca93d0620cf49be11f15b929434df92d7a34903e",
          default-features = false,
          features = ["accessibility", "dbus", "svg", "native-file-dialog", "tooling"] }
 rune-kit = { git = "…", rev = "…", features = ["markdown", "mermaid"] }

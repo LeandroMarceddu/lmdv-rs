@@ -936,13 +936,31 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
             let drawn = match (meta, strip_fits) {
                 (Some(meta), true) => {
                     let title = tab.title();
-                    let space = cx.layout_size(&format!("t-{}/pill/title", tab_key(tab.id))).map(|size| size[0]);
-                    // T-01: with measured tab widths the last frame's title slot
-                    // was sized for a shorter label (no time, or a name cut for
-                    // it). Predict the room the label with its time will get, or
-                    // a tab shrinks as soon as the time comes in and the next
-                    // frame hides it again.
-                    let space = space.map(|space| space + meta_width.unwrap_or(0.0));
+                    let key = tab_key(tab.id);
+                    // T-01/#6781: intrinsic-width tabs take the kit's content-width
+                    // title path, so the pill is sized from the drawn label and the
+                    // title row gets the pill minus its fixed furniture. Predict that
+                    // slot from the label *with* the time rather than reusing the
+                    // last frame's slot: after a T-35 pointer close the time is off,
+                    // the tab shrinks to the bare name, and slot + meta width no
+                    // longer fits the full label, so it never comes back.
+                    let space =
+                        match (cx.layout_size(&format!("t-{key}")), cx.layout_size(&format!("t-{key}/pill/title"))) {
+                            (Some(pill), Some(title_rect)) => {
+                                let furniture = crate::reading_meta::tab_title_furniture(pill[0], title_rect[0]);
+                                let predicted = crate::reading_meta::predicted_title_space(
+                                    &format!("{title}  {meta}"),
+                                    font,
+                                    furniture,
+                                );
+                                // Keep the fit function's contract (slot plus the meta
+                                // width), so a label drawn while the time is already
+                                // shown is byte-for-byte unchanged.
+                                Some(predicted + meta_width.unwrap_or(0.0))
+                            }
+                            // No layout yet: the time comes with the next frame's width.
+                            _ => None,
+                        };
                     let label = match space {
                         Some(space) => crate::reading_meta::fit_tab_label(&title, &meta, space, font),
                         // No layout yet: the time comes with the next frame's width.
@@ -1071,7 +1089,10 @@ fn tab_band(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Ve
         .tabs(items)
         .active(active.as_deref())
         .viewport_width(cx.layout_size("tabs").map(|size| size[0]))
-        .intrinsic_width(true)
+        .intrinsic_widths(true)
+        // D-04: keep the 5 pt reorder/click slop that was a patched constant;
+        // upstream makes it an explicit `TabStrip` setting (default 4 pt).
+        .drag_threshold(5.0)
         .close_icon(kit.glyph.close)
         .trailing_action(trailing)
         .label(lmdv_i18n::t!("tab.list"))

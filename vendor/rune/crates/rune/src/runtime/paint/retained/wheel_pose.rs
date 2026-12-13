@@ -12,6 +12,10 @@ use crate::runtime::scroll_nudge::Nudge;
 use crate::runtime::scroll_touch::TouchScroll;
 use crate::runtime::{AnimSource, RuntimeCore, XMotion, scroll_wheel};
 
+/// Trailing settle window (seconds) after an unphased direct-wheel `PoseOnly` frame before
+/// scheduling one non-`view()` `build()` pass to resync an active `Rewind` tape.
+pub(super) const DIRECT_WHEEL_REWIND_SETTLE: f64 = 0.15;
+
 pub(super) struct WheelEasePoseRollback {
     id: NodeId,
     layer_id: RetainedLayerId,
@@ -28,6 +32,7 @@ pub(super) struct WheelEasePoseRollback {
 pub(super) struct WheelEasePoseStep {
     pub(super) rollback: WheelEasePoseRollback,
     pub(super) deferred_hand: Option<(NodeId, f64)>,
+    pub(super) landed: bool,
 }
 
 struct PreviewedWheelEase {
@@ -54,6 +59,9 @@ impl RuntimeCore {
             return false;
         };
         if !bridge.has_active_layers() {
+            if moved {
+                self.request_lazy_pose_arm_for_passthrough_wheel_at(viewport_id, Some(aim_y));
+            }
             return false;
         }
         let (sx, sy) = self
@@ -65,7 +73,13 @@ impl RuntimeCore {
         let aim_offset = Vec2::new(sx as f32, aim_y as f32);
 
         let Some(armed) = bridge.armed_pose_layer().copied() else {
-            let can_lazy_arm = bridge.contents.len() == 1
+            if !bridge.contents.iter().any(|c| c.root_node == viewport_id)
+                && !self.node_declares_retained_layer(viewport_id)
+            {
+                return false;
+            }
+            let can_lazy_arm = !self.has_continuous_pose_blocker()
+                && bridge.contents.len() == 1
                 && bridge.contents[0].root_node == viewport_id
                 && (self.viewport_allows_lazy_pose_arm(
                     viewport_id,
@@ -73,6 +87,11 @@ impl RuntimeCore {
                     &bridge.contents[0],
                 ) || self.viewport_allows_lazy_pose_arm(
                     viewport_id,
+                    aim_offset,
+                    &bridge.contents[0],
+                ) || self.viewport_allows_scroll_chrome_prearm(
+                    viewport_id,
+                    cur_offset,
                     aim_offset,
                     &bridge.contents[0],
                 ));
@@ -142,6 +161,132 @@ impl RuntimeCore {
         true
     }
 
+    /// Requests lazy GPU pose arming immediately on the first wheel/notch event targeting a
+    /// retained scrollport currently in pass-through (e.g. an unrevealed `Phase::Hidden` or
+    /// fading overlay `.hover_target()` scrollbar), so `PoseOnly` arms on the first settled frame
+    /// instead of waiting through an entire fade-in / glide without an arm request.
+    pub(in crate::runtime) fn request_lazy_pose_arm_for_passthrough_wheel(
+        &mut self,
+        viewport_id: NodeId,
+    ) {
+        self.request_lazy_pose_arm_for_passthrough_wheel_at(viewport_id, None);
+    }
+
+    fn request_lazy_pose_arm_for_passthrough_wheel_at(
+        &mut self,
+        viewport_id: NodeId,
+        target_y: Option<f64>,
+    ) {
+        if self.has_continuous_pose_blocker()
+            || !self.viewport_allows_passthrough_pose_prearm(viewport_id, target_y)
+        {
+            return;
+        }
+        let Some(bridge) = self.paint.present.as_deref_mut() else {
+            return;
+        };
+        if bridge.armed_pose_layer().is_some() || !bridge.contents.is_empty() {
+            return;
+        }
+        bridge.record_pose_wheel_frame();
+        bridge.request_lazy_pose_arm();
+        bridge.record_pose_rejection(PoseRejectReason::NoArmedLayer);
+    }
+
+    fn viewport_allows_passthrough_pose_prearm(
+        &self,
+        viewport_id: NodeId,
+        target_y: Option<f64>,
+    ) -> bool {
+        let Some(&vi) = self.tree.node_index.get(&viewport_id) else {
+            return false;
+        };
+        let n = &self.tree.nodes[vi];
+        if n.hidden()
+            || n.inert()
+            || self.subtree_exiting(vi)
+            || n.virtual_list()
+            || n.virtual_items()
+            || n.scroll_snap.is_some()
+        {
+            return false;
+        }
+        let has_retained = n
+            .cold
+            .get()
+            .and_then(|c| c.retained_layer.as_deref())
+            .is_some();
+        if !has_retained {
+            return false;
+        }
+        let Some(sc) = n.scroll else {
+            return false;
+        };
+        let Some(st) = self.scroll.scrolls.get(&viewport_id) else {
+            return false;
+        };
+        let eval_y = target_y.unwrap_or(st.offset);
+        if st.laid().is_some()
+            || (sc.stick_bottom
+                && (st.pinned()
+                    || st.slack.height() != 0.0
+                    || st.slack.moving()
+                    || eval_y >= st.max - crate::runtime::scroll::bottom::AT_BOTTOM))
+        {
+            return false;
+        }
+        if let Some(h) = n.handlers.get()
+            && super::virtual_window::has_blocking_viewport_root_observer(h)
+        {
+            return false;
+        }
+        true
+    }
+
+    fn viewport_allows_scroll_chrome_prearm(
+        &self,
+        viewport_id: NodeId,
+        cur_offset: Vec2,
+        aim_offset: Vec2,
+        content: &crate::present::RetainedLayerContent,
+    ) -> bool {
+        let Some(&vi) = self.tree.node_index.get(&viewport_id) else {
+            return false;
+        };
+        let has_chrome = self.tree.nodes[vi]
+            .cold
+            .get()
+            .and_then(|c| c.rare.get())
+            .and_then(|r| r.scroll_chrome.as_ref())
+            .is_some();
+        if !has_chrome
+            || !self.viewport_allows_passthrough_pose_prearm(
+                viewport_id,
+                Some(f64::from(aim_offset.y)),
+            )
+        {
+            return false;
+        }
+        match self.structural_virtual_list_for_viewport_at(vi, Some(aim_offset.y)) {
+            Ok(None) => {
+                super::virtual_window::coverage_allows_refill_arm(
+                    &content.painted_coverage,
+                    content.instances.len(),
+                ) && (content
+                    .painted_coverage
+                    .covers_scroll_offset(cur_offset, content.base_bounds.size())
+                    || content
+                        .painted_coverage
+                        .covers_scroll_offset(aim_offset, content.base_bounds.size()))
+            }
+            Ok(Some(_)) => super::virtual_window::coverage_allows_refill_arm(
+                &content.painted_coverage,
+                content.instances.len(),
+            ),
+            Err(()) => false,
+        }
+    }
+
     /// Returns `true` when any scroll viewport currently holds an active `WheelEase` curve.
     #[inline]
     pub(super) fn any_wheel_ease_active(&self) -> bool {
@@ -184,8 +329,7 @@ impl RuntimeCore {
         if (self.motion.anim_sources() & !AnimSource::SCROLL) != 0 {
             return Err(PoseRejectReason::UnrelatedDirtyOrCommit);
         }
-        if self.motion.rewind().is_some()
-            || !self.scroll.requests.is_empty()
+        if !self.scroll.requests.is_empty()
             || self.scroll.drag_edge.active()
             || self.autoscroll_cursor().is_some()
             || matches!(
@@ -422,6 +566,7 @@ impl RuntimeCore {
                 Ok(Some(WheelEasePoseStep {
                     rollback,
                     deferred_hand,
+                    landed: preview.lands,
                 }))
             }
             Err(reason) => {
@@ -459,14 +604,19 @@ impl RuntimeCore {
                         now_s,
                     );
                 }
-                if reason == PoseRejectReason::OutsidePaintedCoverage {
-                    bridge.request_same_gesture_rearm();
-                } else {
-                    bridge.clear_lazy_pose_arm();
-                }
                 if invalidate_bridge {
                     let _ =
                         bridge.invalidate_pose(reason, Some(rb.prev_presenter_offset), Vec2::ZERO);
+                }
+                if matches!(
+                    reason,
+                    PoseRejectReason::OutsidePaintedCoverage
+                        | PoseRejectReason::AtlasOrBindingChanged
+                        | PoseRejectReason::SubmitFailed
+                ) {
+                    bridge.request_same_gesture_rearm();
+                } else {
+                    bridge.clear_lazy_pose_arm();
                 }
             }
         }
@@ -476,20 +626,58 @@ impl RuntimeCore {
     /// mounted `scroll_chrome` drivers without clobbering unrelated loop or caret wakes.
     pub(super) fn sync_retained_scroll_hold_wake(&mut self) {
         let now = self.now_clock();
+        let earliest_hold_due = self.earliest_retained_scroll_hold_due(now);
+        self.wake_for_scroll_hold(earliest_hold_due);
+    }
+
+    pub(super) fn earliest_retained_scroll_hold_due(&mut self, now: f64) -> Option<f64> {
         let phased_hold_due = (self.pointer.hover_held() && self.tracks_hand_scroll_hover())
             .then(|| self.scroll.wheel_phased_hover_hold_due(now))
             .flatten();
         let chrome_hold_due = self.earliest_chrome_hold_wake_at(now);
-        let earliest_hold_due = self
-            .scroll
+        self.scroll
             .scrolls
             .values()
             .flat_map(|st| [st.nudge.due(), st.hand.due()])
             .flatten()
             .chain(phased_hold_due)
             .chain(chrome_hold_due)
-            .min_by(f64::total_cmp);
-        self.wake_for_scroll_hold(earliest_hold_due);
+            .min_by(f64::total_cmp)
+    }
+
+    /// Arms `scroll_hold_wake` at `due` (preserving any earlier scroll/chrome hold wake and
+    /// independent of distant unrelated `loop_wake`s) so an active unpaused `Rewind` resyncs via
+    /// one trailing non-`view()` `build()` pass.
+    #[inline]
+    pub(super) fn schedule_rewind_resync_at(&mut self, due: f64) {
+        if self.motion.rewind().is_some_and(|r| !r.is_paused()) && !self.needs_commit() {
+            let now = self.now_clock();
+            let target = self
+                .earliest_retained_scroll_hold_due(now)
+                .map_or(due, |existing| existing.min(due));
+            self.wake_for_scroll_hold(Some(target));
+        }
+    }
+
+    /// Returns `true` when a persistent per-frame blocker is active that would immediately reject
+    /// `PoseOnly` again on the very next frame, preventing `ArmAndDraw -> Disarm` thrashing.
+    #[inline]
+    pub(crate) fn has_continuous_pose_blocker(&self) -> bool {
+        self.reduced_motion
+            || self.settled
+            || self.time_scale <= 0.0
+            || self.has_dirty_active_shape()
+            || self.live_pending()
+            || (self.motion.anim_sources() & !AnimSource::SCROLL) != 0
+            || self.edit.caret_blink.is_pulsing()
+            || !self.surfaces.is_empty()
+            || !self.paint.element_shaders.is_empty()
+            || !self.paint.layer_masks.is_empty()
+            || !self.paint.layer_scroll_fade_blurs.is_empty()
+            || !self.paint.layer_drop_shadows.is_empty()
+            || !self.paint.backdrop_filters.is_empty()
+            || !self.paint.materials.is_empty()
+            || self.has_post_composite_overlays()
     }
 
     /// Records the exact host/runtime gate rejection reason in telemetry when a pose-eligible
@@ -503,10 +691,12 @@ impl RuntimeCore {
         comp_or_srgb: bool,
     ) {
         let active_runtime_glide = self.wheel_ease_pose_active() || self.touch_coast_animating();
+        let continuous_blocker = self.has_continuous_pose_blocker();
         let Some(bridge) = self.paint.present.as_deref_mut() else {
             return;
         };
-        if !bridge.can_take_pose_only_frame() && !wheel_only && !active_runtime_glide {
+        let can_take_pose = bridge.can_take_pose_only_frame();
+        if !can_take_pose && !wheel_only && !active_runtime_glide {
             return;
         }
         let reason = match runtime_pose {
@@ -525,18 +715,85 @@ impl RuntimeCore {
             // Already counted during wheel dispatch by `route_wheel_*` / `note_wheel_rejected_for_pose`.
             return;
         }
-        if reason == PoseRejectReason::OutsidePaintedCoverage {
-            bridge.request_same_gesture_rearm();
-        }
-        if active_runtime_glide
-            && matches!(
-                bridge.pose_state(),
-                crate::present::PoseFastPathState::Armed(_)
-            )
-        {
-            let _ = bridge.invalidate_pose(reason, None, Vec2::ZERO);
-        } else {
-            bridge.record_pose_rejection(reason);
+        let was_armed = matches!(
+            bridge.pose_state(),
+            crate::present::PoseFastPathState::Armed(_)
+        );
+        let active_wheel_gesture = active_runtime_glide || wheel_only || can_take_pose;
+        match classify_pose_gate_rejection(PoseGateRejectInput {
+            reason,
+            was_armed,
+            active_wheel_gesture,
+            continuous_blocker,
+        }) {
+            PoseGateRejectAction::DisarmAndRearm => {
+                let _ = bridge.invalidate_pose(reason, None, Vec2::ZERO);
+                bridge.request_same_gesture_rearm();
+            }
+            PoseGateRejectAction::Disarm => {
+                bridge.clear_lazy_pose_arm();
+                let _ = bridge.invalidate_pose(reason, None, Vec2::ZERO);
+            }
+            PoseGateRejectAction::RecordOnly { rearm } => {
+                if rearm {
+                    bridge.request_same_gesture_rearm();
+                }
+                bridge.record_pose_rejection(reason);
+            }
         }
     }
 }
+
+/// Explicit gate-rejection disposition for an armed retained pose layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PoseGateRejectAction {
+    /// No armed layer to disarm; record rejection telemetry (and keep coverage re-arm when needed).
+    RecordOnly { rearm: bool },
+    /// Structural or continuous-blocker rejection while armed: disarm without requesting
+    /// same-gesture re-arm so persistent blockers never thrash `ArmAndDraw -> Disarm`.
+    Disarm,
+    /// Transient non-structural or painted-coverage rejection while armed during an active
+    /// scroll gesture: disarm and request bounded same-gesture re-arm (`POSE_MAX_REARM_COMMITS`)
+    /// so the next eligible commit resumes `PoseOnly`.
+    DisarmAndRearm,
+}
+
+/// Inputs to [`classify_pose_gate_rejection`].
+#[derive(Clone, Copy, Debug)]
+struct PoseGateRejectInput {
+    reason: PoseRejectReason,
+    was_armed: bool,
+    active_wheel_gesture: bool,
+    continuous_blocker: bool,
+}
+
+#[inline]
+fn classify_pose_gate_rejection(input: PoseGateRejectInput) -> PoseGateRejectAction {
+    if input.reason == PoseRejectReason::OutsidePaintedCoverage {
+        return if input.was_armed && input.active_wheel_gesture {
+            PoseGateRejectAction::DisarmAndRearm
+        } else {
+            PoseGateRejectAction::RecordOnly { rearm: true }
+        };
+    }
+    if !input.was_armed {
+        return PoseGateRejectAction::RecordOnly { rearm: false };
+    }
+    let transient = matches!(
+        input.reason,
+        PoseRejectReason::UnrelatedDirtyOrCommit
+            | PoseRejectReason::PostCompositeOverlay
+            | PoseRejectReason::CompositorOrEffectPass
+            | PoseRejectReason::AtlasOrBindingChanged
+    );
+    if input.active_wheel_gesture && transient && !input.continuous_blocker {
+        PoseGateRejectAction::DisarmAndRearm
+    } else if input.active_wheel_gesture {
+        PoseGateRejectAction::Disarm
+    } else {
+        PoseGateRejectAction::RecordOnly { rearm: false }
+    }
+}
+
+#[cfg(test)]
+mod tests;

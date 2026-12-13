@@ -13,6 +13,7 @@ use crate::runtime::semantic::{SemanticHost, SemanticView};
 pub(super) struct Stamp {
     pub(super) commits: u64,
     pub(super) live_texts: u64,
+    pub(super) live_layout: u64,
     pub(super) scrolls: u64,
     pub(super) clip_geometry: Option<u64>,
     pub(super) text_fills: u64,
@@ -20,6 +21,7 @@ pub(super) struct Stamp {
     pub(super) focus: u64,
     pub(super) modal: u64,
     pub(super) caret_sel: u64,
+    pub(super) input_edit: u64,
     pub(super) urgent_props: u64,
     pub(super) animating: bool,
     pub(super) viewport: (u32, u32, u32),
@@ -30,6 +32,32 @@ pub(super) struct Stamp {
     pub(super) spell_pause: u64,
 }
 
+impl Stamp {
+    /// True when every accessibility-visible stamp field matches except `animating`.
+    #[inline]
+    pub(super) fn matches_ignoring_animating(&self, other: &Self) -> bool {
+        Self { animating: other.animating, ..self.clone() } == *other
+    }
+}
+
+/// Compact signature of every node's drawn bounds, scale, zero-opacity visibility, and exiting
+/// state. Evaluated on emissions and when `Stamp::animating` flips with all other stamp fields
+/// equal, so paint-only animations flipping `animating: true -> false` never trigger a full walk.
+pub(super) fn drawn_geometry_sig(view: SemanticView<'_>) -> u64 {
+    let nodes = view.nodes();
+    let drawn = view.drawn();
+    let drawn_scale = view.drawn_scale();
+    let mut h = mix(drawn.len() as u64, u64::from(view.has_exiting()));
+    for (i, (d, n)) in drawn.iter().zip(nodes.iter()).enumerate() {
+        let xy = u64::from(d[0].to_bits()) | (u64::from(d[1].to_bits()) << 32);
+        let wh = u64::from(d[2].to_bits()) | (u64::from(d[3].to_bits()) << 32);
+        let scale_bits = drawn_scale.get(i).copied().unwrap_or(1.0).to_bits();
+        let flags = u64::from(n.vis.opacity <= 0.01) | (u64::from(view.is_exiting(n.id)) << 1);
+        h = mix(mix(mix(h, xy), wh), u64::from(scale_bits) ^ (flags << 32));
+    }
+    h
+}
+
 /// Identifies the node slice `A11yTree::stamp_nodes` and cached `El::a11y_clip` ranges were
 /// collected from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,6 +65,7 @@ struct StampKeyId {
     commits: u64,
     nodes_gen: u64,
     live_texts: u64,
+    live_layout: u64,
     len: usize,
     at: usize,
 }
@@ -81,9 +110,12 @@ fn last_stamp_stats() -> StampStats {
 }
 
 /// Compact signature of node-authored urgent accessibility states (`El::a11y_focused`,
-/// `El::a11y_modal`, and active live regions from `El::live_region` or implicit live roles
-/// such as `alert`/`status`/`log`) so background `poll()` commits that change proxy focus,
-/// caller-owned modals, or live-region text flush immediately (0 ms).
+/// `El::a11y_modal`, active live regions from `El::live_region` or implicit live roles such as
+/// `alert`/`status`/`log`, and interactive control state/value properties: `expanded`, `checked`,
+/// `selected`/`a11y_selected`, `disabled`, `a11y_value`, slider/numeric `range`,
+/// `active_descendant`, `aria-current`, `busy`, `invalid`, `required`, `multiselectable`) so
+/// commits updating interactive controls or live regions flush immediately (0 ms) even during
+/// active motion or background poll bursts.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(super) fn urgent_a11y_props_hash(view: SemanticView<'_>) -> u64 {
     urgent_a11y_props_hash_nodes(view.nodes())
@@ -92,17 +124,56 @@ pub(super) fn urgent_a11y_props_hash(view: SemanticView<'_>) -> u64 {
 fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
     let mut h = 0u64;
     for (idx, n) in nodes.iter().enumerate() {
-        let (proxy_focused, proxy_modal) = n
-            .a11y
-            .more
-            .as_deref()
-            .map_or((false, false), |m| (m.proxy.focused, m.proxy.modal));
+        let more = n.a11y.more.as_deref();
+        let (
+            proxy_focused,
+            proxy_modal,
+            proxy_selected,
+            has_value,
+            has_range,
+            has_active,
+            has_current,
+            busy,
+            invalid,
+            required,
+            multiselectable,
+        ) = more.map_or(
+            (false, false, None, false, false, false, false, false, false, false, false),
+            |m| {
+                (
+                    m.proxy.focused,
+                    m.proxy.modal,
+                    m.proxy.selected,
+                    m.value.is_some(),
+                    m.range.is_some(),
+                    m.active.is_some(),
+                    m.current.is_some(),
+                    m.busy,
+                    m.invalid(),
+                    m.required(),
+                    m.multiselectable(),
+                )
+            },
+        );
         let live = n
             .a11y
             .live
             .or_else(|| super::super::roles::default_live(n.role()))
             .filter(|&l| l != crate::LiveRegion::Off);
-        if !proxy_focused && !proxy_modal && live.is_none() {
+        let has_interactive_state = n.a11y.expanded.is_some()
+            || n.a11y.checked.is_some()
+            || n.focus.selected
+            || n.a11y.disabled
+            || proxy_selected.is_some()
+            || has_value
+            || has_range
+            || has_active
+            || has_current
+            || busy
+            || invalid
+            || required
+            || multiselectable;
+        if !proxy_focused && !proxy_modal && live.is_none() && !has_interactive_state {
             continue;
         }
         let live_bits = match live {
@@ -110,8 +181,60 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
             Some(crate::LiveRegion::Polite) => 1 << 2,
             Some(crate::LiveRegion::Assertive) => 2 << 2,
         };
-        let flags = u64::from(proxy_focused) | (u64::from(proxy_modal) << 1) | live_bits;
+        let exp_bits = match n.a11y.expanded {
+            None => 0u64,
+            Some(false) => 1 << 4,
+            Some(true) => 2 << 4,
+        };
+        let chk_bits = match n.a11y.checked {
+            None => 0u64,
+            Some(crate::el::Checked::False) => 1 << 6,
+            Some(crate::el::Checked::True) => 2 << 6,
+            Some(crate::el::Checked::Mixed) => 3 << 6,
+        };
+        let psel_bits = match proxy_selected {
+            None => 0u64,
+            Some(false) => 1 << 8,
+            Some(true) => 2 << 8,
+        };
+        let flags = u64::from(proxy_focused)
+            | (u64::from(proxy_modal) << 1)
+            | live_bits
+            | exp_bits
+            | chk_bits
+            | psel_bits
+            | (u64::from(n.focus.selected) << 10)
+            | (u64::from(n.a11y.disabled) << 11)
+            | (u64::from(busy) << 12)
+            | (u64::from(invalid) << 13)
+            | (u64::from(required) << 14)
+            | (u64::from(multiselectable) << 15);
         h = mix(mix(h, n.id.0), flags);
+        if let Some(m) = more {
+            if let Some(v) = m.value.as_deref() {
+                h = mix(h, hash_str(v));
+            }
+            if let Some(r) = m.range {
+                h = mix(
+                    mix(mix(h, r.value.to_bits()), r.min.to_bits()),
+                    r.max.to_bits(),
+                );
+            }
+            if let Some(a) = m.active.as_deref() {
+                h = mix(h, hash_str(a));
+            }
+            if let Some(c) = m.current {
+                let c_tag = match c {
+                    crate::Current::Page => 1u64,
+                    crate::Current::Step => 2,
+                    crate::Current::Location => 3,
+                    crate::Current::Date => 4,
+                    crate::Current::Time => 5,
+                    crate::Current::True => 6,
+                };
+                h = mix(h, c_tag);
+            }
+        }
         if live.is_some() {
             let mut j = idx;
             while j < nodes.len() {
@@ -132,6 +255,38 @@ fn urgent_a11y_props_hash_nodes(nodes: &[Node]) -> u64 {
 #[inline]
 pub(super) fn focus_hash(view: SemanticView<'_>) -> u64 {
     view.focus_path().map_or(0, hash_str) ^ view.link_focus().map_or(0, |k| k as u64 + 1) << 48
+}
+
+/// Compact O(1) hash of the focused editable input's text, caret, selection, affinity, and
+/// IME preedit so typing or moving the caret/selection inside a `TextInput` / `TextArea`
+/// flushes immediately (0 ms) even while layout or spring animations run.
+#[inline]
+pub(super) fn focused_input_hash(view: SemanticView<'_>) -> u64 {
+    let Some(i) = view.focused_index() else {
+        return 0;
+    };
+    let n = &view.nodes()[i];
+    let Some(input) = n.input.as_deref() else {
+        return 0;
+    };
+    let e = &input.edit;
+    let mut h = mix(mix(n.id.0, n.text_epoch()), e.anchor as u64);
+    h = mix(h, e.focus as u64);
+    h = mix(h, u64::from(e.affinity == parley::Affinity::Upstream));
+    h = mix(h, e.text.len() as u64);
+    if !e.is_secure() && e.text.len() <= 4096 {
+        h = mix(h, hash_str(&e.text));
+    }
+    if let Some((pre, cursor)) = e.preedit() {
+        h = mix(h, hash_str(pre));
+        if let Some((a, b)) = cursor {
+            h = mix(mix(h, a as u64), b as u64);
+        }
+    }
+    if let Some(tl) = n.text_layout() {
+        h = mix(h, tl.address() as u64);
+    }
+    h
 }
 
 #[inline]
@@ -255,6 +410,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
             commits: view.commits(),
             nodes_gen: view.nodes_gen(),
             live_texts: view.live_text_gen(),
+            live_layout: view.live_layout_gen(),
             len: nodes.len(),
             at: nodes.as_ptr() as usize,
         };
@@ -326,6 +482,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
     let view = host.view();
     let focus = focus_hash(view);
     let caret_sel = caret_sel_hash(view);
+    let input_edit = focused_input_hash(view);
     let clip_geom = if has_clip {
         let ranges = view
             .a11y()
@@ -377,6 +534,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
     Stamp {
         commits: view.commits(),
         live_texts: view.live_text_gen(),
+        live_layout: view.live_layout_gen(),
         scrolls,
         clip_geometry: clip_geom,
         text_fills,
@@ -384,6 +542,7 @@ pub(super) fn compute(host: &mut SemanticHost<'_>) -> Stamp {
         focus,
         modal: view.modal_signature(),
         caret_sel,
+        input_edit,
         urgent_props,
         animating: view.animating(),
         viewport: (vp.0.to_bits(), vp.1.to_bits(), view.scale().to_bits()),

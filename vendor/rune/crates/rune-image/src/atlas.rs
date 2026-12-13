@@ -61,11 +61,12 @@ pub fn max_side() -> u32 {
 /// Rows a shelf page starts with (`ImagePage::new`).
 #[doc(hidden)]
 pub const IMAGE_PAGE_START_ROWS: u32 = 64;
-/// Unshown frames a live (`strong_count > 0`) slot on shelf page 0 stays resident before
-/// [`ImageAtlas::end_frame`] evicts it (scales with frame rate: ~3.6 s at 165 Hz, ~10 s at
-/// 60 Hz), stopping offscreen/closed-tab icons from fragmenting page 0 indefinitely while keeping
-/// brief flickers warm.
-pub(crate) const PAGE0_UNSHOWN_GRACE_FRAMES: u64 = 600;
+/// Unshown frames a live (`strong_count > 0`) slot on pages `0..IMAGE_ATLAS_MAX_PAGES` stays
+/// resident before [`ImageAtlas::end_frame`] evicts it (scales with frame rate: ~3.6 s at 165 Hz,
+/// ~10 s at 60 Hz), keeping brief tab switches and flickers warm across pages without letting
+/// offscreen assets fragment pages indefinitely (still bounded by page/byte/slot caps and released
+/// immediately on [`ImageAtlas::rest`]).
+pub(crate) const UNSHOWN_GRACE_FRAMES: u64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
@@ -363,7 +364,7 @@ impl ImageAtlas {
         let mut animated = false;
         let mut stream_frame: Option<Arc<[crate::Mip]>> = None;
         let premultiplied = matches!(data, FrameData::Mips(_) | FrameData::GpuOnly { .. });
-        let static_rgba = matches!(data, FrameData::Rgba(..) | FrameData::SharedRgba(..));
+        let static_rgba = matches!(data, FrameData::Rgba(..) | FrameData::SharedRgba(..) | FrameData::RgbaGpuOnly { .. });
         let gamut = data.gamut();
         let opaque = data.opaque();
         enum MipSource<'a> {
@@ -633,6 +634,31 @@ impl ImageAtlas {
             },
             FrameData::Rgba(rgba, _) => MipSource::Raw(rgba),
             FrameData::SharedRgba(rgba, _) => MipSource::Raw(rgba),
+            FrameData::RgbaGpuOnly { bytes, .. } => match bytes {
+                Some(rgba) => MipSource::Raw(rgba.as_slice()),
+                None => {
+                    if w > limit || h > limit { return None; }
+                    let key = (pixels.id, 0);
+                    if let Some(slot) = self.slots.get_mut(&key)
+                        .filter(|s| s.w == w && s.h == h && s.generation == generation && s.frame == 0)
+                    {
+                        let need_relocate = slot.relocate && !slot.touched;
+                        let was_touched = slot.touched;
+                        slot.touched = true;
+                        slot.last_frame = self.frame;
+                        let page_idx = slot.page;
+                        let placed = Placed { rect: [slot.x, slot.y, w, h], page: page_idx, premultiplied: false, gamut, linear: false, opaque };
+                        let held = (!slot.relocate).then_some(Held { id: pixels.id, level: 0, generation, gpu_alloc_id: 0, limit, placed });
+                        if !was_touched { self.touched_slots.push(key); }
+                        self.touch_page(page_idx);
+                        self.sync_gauge();
+                        if need_relocate { pixels.inner.request_gpu_only_reload(); }
+                        return Some((placed, None, held));
+                    }
+                    pixels.inner.request_gpu_only_reload();
+                    return None;
+                }
+            },
             FrameData::Empty => return None,
         };
         if w > limit || h > limit { return None; }
@@ -706,6 +732,8 @@ impl ImageAtlas {
                 }
                 if let FrameData::GpuOnly { handle, decoded: Some(decoded) } = &data {
                     page.record_cpu_gpu_only_write(slot_rect, handle, decoded);
+                } else if let FrameData::RgbaGpuOnly { bytes: Some(rgba), .. } = &data {
+                    page.record_cpu_gpu_only_pixels_write(slot_rect, rgba);
                 }
             } else if let Some(rects) = partial {
                 let bytes: &[u8] = match source {

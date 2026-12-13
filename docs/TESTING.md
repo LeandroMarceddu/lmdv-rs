@@ -189,7 +189,7 @@ Use Rune's `frame-profile` and `long_note`-style benches; a regression opens a p
 
 The gate is build-I/O heavy, not test-I/O heavy: linking one debug test binary writes hundreds of megabytes. `Cargo.toml` sets `debug = 1` for the dev and test profiles, which keeps useful backtraces without the full-debug 1.3 GB binaries. `RUST_TEST_THREADS` only limits test execution and does not reduce the build write burst.
 
-The vendor patch proof tests are separate and build `vendor/rune/target`. Run them after a vendor bump or patch edit, or set `LMDV_RUNE_PATCH_TESTS=1` for a gate that includes them.
+There are no local Rune patches; upstream `rune-kit-core` tests cover the behaviors the six kit patches used to add. Run those upstream shell tests after a vendor bump; no separate patch-proof build is needed.
 
 **CI** (`.github/workflows/ci.yml`) runs the full gate on `ubuntu-latest` for pushes to `main` and pull requests, with the native winit/wgpu/fontconfig packages installed. `windows-latest` runs only `cargo check --workspace --all-targets`; Windows is compile-checked, never expected to pass Linux-only scripts or GUI tests.
 
@@ -197,9 +197,9 @@ The vendor patch proof tests are separate and build `vendor/rune/target`. Run th
 # full gate — orchestrator only
 scripts/run-gates.sh
 
-# vendor patch proof — after a vendor bump or patch edit: no separate script.
-# `scripts/apply-rune-patches.sh --check` plus targeted rune-kit-core tests.
-# The old script built a second 18 GB vendor target and was removed after OOM.
+# vendor check — after a vendor bump: no local patches, no patch-proof build.
+# `scripts/check-vendor.sh` + `scripts/apply-rune-patches.sh --check` (clean no-op)
+# plus upstream rune-kit-core shell tests for the former patch behaviors.
 
 # visual / structural
 cargo run -p lmdv -- --snap /tmp/opencode/snap.png --scene viewer-dark --size 1280x900 --scale 2

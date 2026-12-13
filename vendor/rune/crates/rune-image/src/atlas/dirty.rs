@@ -49,11 +49,15 @@ impl DirtyImages {
 impl ImageAtlas {
     /// Summarizes dirty image atlas writes pending upload for partial-damage planning.
     ///
-    /// Active pages that require a full upload, grew in height, or overflowed the per-page
-    /// dirty-rect bound emit a page-scoped [`DirtyAtlasRect`] covering `[0, 0, width, height]` on
-    /// `page_idx` so only `KIND_IMAGE` instances sampling that page are invalidated while already-
-    /// resident pages remain untouched. Evicted, dropped, reset, or invalidated pages still return
-    /// [`DirtyImages::Whole`].
+    /// Active pages that require a full upload, pre-uploaded adoption, shelf height growth
+    /// (`resized` — conservative because GPU row-copy preservation can fall back to full page
+    /// reconstruction when `COPY_SRC` is unavailable or a shared texture is busy), or overflowed
+    /// the per-page dirty-rect bound emit a page-scoped [`DirtyAtlasRect`] covering
+    /// `[0, 0, width, height]` on `page_idx` so only `KIND_IMAGE` instances sampling that page are
+    /// invalidated while already-resident pages remain untouched. Retired empty pages
+    /// (`live_slots == 0`, inactive or truncated) are skipped because no live quad samples them
+    /// and `Damage::plan` already diffs unmounted quads; full resets, clears, and in-place page
+    /// reclaims (`dirty_whole`) still return [`DirtyImages::Whole`].
     #[doc(hidden)]
     pub fn dirty_images(&self) -> DirtyImages {
         if self.dirty_whole {
@@ -62,10 +66,10 @@ impl ImageAtlas {
         let mut rects: Option<Vec<DirtyAtlasRect>> = None;
         for &page_idx in &self.dirty_pages {
             let Some(page) = self.pages.get(page_idx) else {
-                return DirtyImages::Whole;
+                continue;
             };
             if !page.is_active() {
-                return DirtyImages::Whole;
+                continue;
             }
             if page.dirty.is_none() && !page.pending_adopt {
                 continue;
@@ -139,7 +143,10 @@ impl ImageAtlas {
                 }
                 let same_format = matches!(
                     &frame.data,
-                    FrameData::Rgba(_, g) | FrameData::SharedRgba(_, g) if *g == slot.gamut
+                    FrameData::Rgba(_, g)
+                        | FrameData::SharedRgba(_, g)
+                        | FrameData::RgbaGpuOnly { bytes: Some(_), gamut: g, .. }
+                        if *g == slot.gamut
                 );
                 if !same_format || frame.data.slice(0, 0, slot.w, slot.h).is_none() {
                     return None;
@@ -168,6 +175,10 @@ impl ImageAtlas {
                     }
                 } else {
                     page.copy_subrect_cpu(slot_rect, [0, 0, sw, sh], bytes, |_| {});
+                }
+                if let FrameData::RgbaGpuOnly { bytes: Some(rgba), .. } = &data {
+                    page.record_cpu_gpu_only_pixels_write(slot_rect, rgba);
+                    self.has_cpu_page_data = true;
                 }
             } else if let Some(rects) = dirty_rects {
                 let Some(bytes) = data.slice(0, 0, sw, sh) else { continue };

@@ -18,10 +18,10 @@ use crate::present::{
 use crate::runtime::RuntimeCore;
 use crate::runtime::rect::intersect;
 
-/// Minimum and maximum vertical overscan (in viewports) captured around a `virtual_rows` viewport.
-/// Clamping virtual lists to their mounted window prevents `POSE_MAX_CAPTURE_OVERSCAN_VP` (`8.0`)
-/// from rasterizing multi-screen off-screen content beyond the virtual window.
-const POSE_VIRTUAL_MIN_CAPTURE_OVERSCAN_VP: f32 = 0.5;
+/// Maximum vertical overscan (in viewports) and floor (in points) captured around a `virtual_rows`
+/// viewport. Clamping virtual lists to their own mounted overscan (`<= 1.0` vp) prevents
+/// `POSE_MAX_CAPTURE_OVERSCAN_VP` (`8.0`) from rasterizing multi-screen off-screen content beyond
+/// the virtual window and avoids per-frame `cull_rect_px` thrash when virtual overscan `< 0.5` vp.
 const POSE_VIRTUAL_MAX_CAPTURE_OVERSCAN_VP: f32 = 1.0;
 const POSE_VIRTUAL_MIN_CAPTURE_OVERSCAN_PT: f32 = 64.0;
 
@@ -100,10 +100,7 @@ impl RuntimeCore {
         let Ok(Some((_, v))) = self.structural_virtual_list_for_viewport(node_index) else {
             return None;
         };
-        let overscan_vp = v.overscan_vp().clamp(
-            POSE_VIRTUAL_MIN_CAPTURE_OVERSCAN_VP,
-            POSE_VIRTUAL_MAX_CAPTURE_OVERSCAN_VP,
-        );
+        let overscan_vp = v.overscan_vp().clamp(0.0, POSE_VIRTUAL_MAX_CAPTURE_OVERSCAN_VP);
         let cur = v.mounted_row_range();
         let rows = v.row_count();
         let pad = v.pad_start_f64();
@@ -196,10 +193,21 @@ impl RuntimeCore {
             )
         };
         let (cull_y0, cull_y1) = if pop_scrolls_y {
-            (
-                (oy + win_min_y.min(baked_offset.y)) * scale,
-                (oy + win_max_y.max(baked_offset.y + vh)) * scale,
-            )
+            if virtual_window_y.is_some() {
+                // Keep virtual-list screen-space cull bounds anchored to the viewport + bounded
+                // overscan rather than mounted content edges (`mounted_lo`/`mounted_hi`), which
+                // shift in screen pixels on every scroll frame and thrash `cull_same == false`.
+                // `proven_interval` above remains strictly clamped to mounted rows.
+                (
+                    (base_bounds.y - overscan_y) * scale,
+                    (base_bounds.y + vh + overscan_y) * scale,
+                )
+            } else {
+                (
+                    (oy + win_min_y.min(baked_offset.y)) * scale,
+                    (oy + win_max_y.max(baked_offset.y + vh)) * scale,
+                )
+            }
         } else {
             (
                 (oy + win_min_y) * scale - non_scroll_pad,
@@ -280,6 +288,9 @@ impl RuntimeCore {
         } else {
             return;
         };
+        if open_child_clip {
+            self.paint.keep.retained.begin_open_capture();
+        }
         self.paint.keep.cycles.begin_retained_capture();
         if open_child_clip && let Some(mut inh) = self.paint.inh_scratch.get(node_index).copied() {
             self.paint.set_inh_clips(
@@ -361,12 +372,60 @@ impl RuntimeCore {
                 continue;
             }
             // Strip unmounted virtual leading/trailing spacer padding so estimated document
-            // lengths never extend proven coverage past measured mounted rows.
+            // lengths never extend proven coverage past measured mounted rows. For a nested
+            // `.virtual_rows` enclosed by an inner scrollport, intersect its unmounted spacers
+            // with the enclosing inner scrollport clip so spacers strictly outside the inner
+            // viewport never truncate outer `PoseOnly` coverage.
             if node.virtual_list()
                 && let Some(v) = self.commit.virtuals.get(node.path.as_str())
                 && let Some(&d) = self.paint.drawn.get(j)
                 && (d[2] > 0.0 || d[3] > 0.0)
             {
+                let nested_clip_local = (j > cap.node_index)
+                    .then(|| self.inner_scroll_ancestor(cap.node_index, j))
+                    .flatten()
+                    .map(|_| {
+                        let mut clip_local = node
+                            .parent()
+                            .and_then(|p| self.paint.inh_scratch.get(p))
+                            .map_or(NO_CLIP, |inh| self.paint.inh_paint_clip_of(inh));
+                        if clip_local != NO_CLIP {
+                            clip_local = [
+                                clip_local[0] / s - cap.base_bounds.x + base_scroll_offset.x,
+                                clip_local[1] / s - cap.base_bounds.y + base_scroll_offset.y,
+                                clip_local[2] / s - cap.base_bounds.x + base_scroll_offset.x,
+                                clip_local[3] / s - cap.base_bounds.y + base_scroll_offset.y,
+                            ];
+                        }
+                        let mut cur = node.parent();
+                        while let Some(p) = cur {
+                            if p == cap.node_index {
+                                break;
+                            }
+                            if self.tree.nodes[p].scroll.is_some()
+                                && let Some(&sd) = self.paint.drawn.get(p)
+                            {
+                                let s_local = [
+                                    sd[0] - cap.base_bounds.x + base_scroll_offset.x,
+                                    sd[1] - cap.base_bounds.y + base_scroll_offset.y,
+                                    sd[0] + sd[2] - cap.base_bounds.x + base_scroll_offset.x,
+                                    sd[1] + sd[3] - cap.base_bounds.y + base_scroll_offset.y,
+                                ];
+                                clip_local = intersect(clip_local, s_local);
+                            }
+                            cur = self.tree.nodes[p].parent();
+                        }
+                        clip_local
+                    });
+                let note_spacer = |tracker: &mut OpenRetainedCapture, local: [f32; 4]| {
+                    let eff = match nested_clip_local {
+                        Some(clip_local) => intersect(local, clip_local),
+                        None => local,
+                    };
+                    if eff[2] > eff[0] && eff[3] > eff[1] {
+                        tracker.note_unpainted_local(eff);
+                    }
+                };
                 let lx = d[0] - cap.base_bounds.x + base_scroll_offset.x;
                 let ly = d[1] - cap.base_bounds.y + base_scroll_offset.y;
                 if v.horizontal {
@@ -375,7 +434,7 @@ impl RuntimeCore {
                             .min(tracker.proven_interval.min_x);
                         let mounted_x =
                             lx + v.pad_left + (v.before_f64 - v.layout_origin).max(0.0) as f32;
-                        tracker.note_unpainted_local([start_x, ly, mounted_x, ly + d[3].max(1.0)]);
+                        note_spacer(&mut tracker, [start_x, ly, mounted_x, ly + d[3].max(1.0)]);
                     }
                     if v.after_f64 > 0.0 {
                         let mounted_end_x = lx + d[2]
@@ -383,12 +442,10 @@ impl RuntimeCore {
                             - (v.after_f64 - v.tail_omitted).max(0.0) as f32;
                         let end_x = (lx + d[2] + v.tail_omitted.max(0.0) as f32)
                             .max(tracker.proven_interval.max_x);
-                        tracker.note_unpainted_local([
-                            mounted_end_x,
-                            ly,
-                            end_x,
-                            ly + d[3].max(1.0),
-                        ]);
+                        note_spacer(
+                            &mut tracker,
+                            [mounted_end_x, ly, end_x, ly + d[3].max(1.0)],
+                        );
                     }
                 } else {
                     let cur = v.mounted_row_range();
@@ -401,7 +458,7 @@ impl RuntimeCore {
                             .min(tracker.proven_interval.min_y);
                         let mounted_y =
                             ly + v.pad_top + (prev_end - v.layout_origin).max(0.0) as f32;
-                        tracker.note_unpainted_local([span_x0, start_y, span_x1, mounted_y]);
+                        note_spacer(&mut tracker, [span_x0, start_y, span_x1, mounted_y]);
                     }
                     if cur.end < rows && v.after_f64 > 0.0 {
                         let missing_after = (v.after_f64 - f64::from(v.gap_pt())).max(0.0);
@@ -410,7 +467,7 @@ impl RuntimeCore {
                             - (missing_after - v.tail_omitted).max(0.0) as f32;
                         let end_y = (ly + d[3] + v.tail_omitted.max(0.0) as f32)
                             .max(tracker.proven_interval.max_y);
-                        tracker.note_unpainted_local([span_x0, mounted_end_y, span_x1, end_y]);
+                        note_spacer(&mut tracker, [span_x0, mounted_end_y, span_x1, end_y]);
                     }
                 }
             }

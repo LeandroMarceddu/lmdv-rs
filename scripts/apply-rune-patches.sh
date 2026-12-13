@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Apply (or check) the numbered patches in vendor/rune/patches/.
+# Apply (or check) any numbered patches in vendor/rune/patches/.
+#
+# The local patch set is empty: upstream #6729 and #6781 implemented the last
+# six rune-kit behaviors. This script is kept as a safe no-op and still supports
+# --check / --reverse if a future patch is ever added.
 #
 # Usage:
 #   scripts/apply-rune-patches.sh [--check] [--reverse]
 #
-# Patches are `diff -ruN`/git-style with paths relative to vendor/rune
-# (e.g. a/crates/rune/src/text/span.rs). The script is idempotent: a patch
-# already applied is skipped.
+# Patches, when present, are `diff -ruN`/git-style with paths relative to
+# vendor/rune (e.g. a/crates/rune-kit-core/src/shell/toolbar.rs). The script is
+# idempotent: a patch already applied is skipped.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"

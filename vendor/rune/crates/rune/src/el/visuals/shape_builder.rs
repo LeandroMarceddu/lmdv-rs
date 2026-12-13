@@ -12,7 +12,7 @@ use crate::shape::{Op, Shape};
 pub(crate) fn shape_has_unshiftable_ops(shape: &Shape) -> bool {
     shape.ops.iter().any(|op| match op {
         Op::Hidden => false,
-        Op::Rect { .. } => shape.view_box.is_none(),
+        Op::Rect { .. } | Op::RectCorners(..) => shape.view_box.is_none(),
         Op::RectGradient { gradient, .. } => {
             shape.view_box.is_none()
                 || !match gradient.kind() {
@@ -26,15 +26,15 @@ pub(crate) fn shape_has_unshiftable_ops(shape: &Shape) -> bool {
             *cap == crate::LineCap::Square || (color.a < 0.9995 && count > 1)
         }
         Op::Segment { cap, .. } => *cap == crate::LineCap::Square,
-        Op::StrokeStyled { points, closed, style, color, .. } => {
-            let single_open = !*closed && points.len() == 2;
-            let round_solid = style.cap() == crate::LineCap::Round
-                && style.join() == crate::shape::LineJoin::Round;
-            style.is_dashed()
-                || style.cap() == crate::LineCap::Square
-                || !(single_open || (color.a >= 0.9995 && round_solid))
+        Op::StrokeStyled(styled) => {
+            let single_open = !styled.closed && styled.points.len() == 2;
+            let round_solid = styled.style.cap() == crate::LineCap::Round
+                && styled.style.join() == crate::shape::LineJoin::Round;
+            styled.style.is_dashed()
+                || styled.style.cap() == crate::LineCap::Square
+                || !(single_open || (styled.color.a >= 0.9995 && round_solid))
         }
-        Op::Fill { .. } | Op::FillCompound { .. } | Op::FillArea { .. } | Op::Tris { .. } => false,
+        Op::Fill { .. } | Op::FillCompound { .. } | Op::FillArea { .. } | Op::Tris(..) => false,
         Op::FillDiagram { .. }
         | Op::FillGradient { .. }
         | Op::FillCompoundGradient { .. }
@@ -51,8 +51,11 @@ pub(crate) fn shape_has_unquantized_op(shape: &Shape) -> bool {
             *cap == LineCap::Square || *closed || points.len() > 2
         }
         Op::Segment { cap, .. } => *cap == LineCap::Square,
-        Op::StrokeStyled { points, closed, style, .. } => {
-            style.is_dashed() || style.cap() == LineCap::Square || *closed || points.len() != 2
+        Op::StrokeStyled(styled) => {
+            styled.style.is_dashed()
+                || styled.style.cap() == LineCap::Square
+                || styled.closed
+                || styled.points.len() != 2
         }
         Op::FillGradient { .. }
         | Op::FillCompoundGradient { .. }
@@ -93,6 +96,7 @@ enum ShapeSource {
 }
 
 pub(crate) struct ShapeBuilder {
+    pub(crate) link: Option<Box<ShapeLink>>,
     source: ShapeSource,
     /// Last revision observed by a main-window paint pass (`Live` for passive, `Live` or `Hold`
     /// for active).
@@ -112,10 +116,35 @@ impl std::fmt::Debug for ShapeBuilder {
     }
 }
 
+/// Relative frames of two keyed siblings, sampled together before paint.
+pub(crate) struct ShapeLink {
+    pub(crate) keys: [String; 2],
+    frames: Rc<Cell<Option<[[f32; 4]; 2]>>>,
+    rev: Rc<Cell<u64>>,
+}
+
+impl ShapeLink {
+    pub(crate) fn update(&self, frames: Option<[[f32; 4]; 2]>) {
+        if self.frames.replace(frames) != frames {
+            self.rev.set(self.rev.get().wrapping_add(1));
+        }
+    }
+}
+
 impl ShapeBuilder {
+    pub(crate) fn between(keys: [String; 2], build: impl Fn(Option<[[f32; 4]; 2]>, Shape) -> Shape + 'static) -> Self {
+        let rev = Rc::new(Cell::new(0));
+        let frames = Rc::new(Cell::new(None));
+        let sample = frames.clone();
+        let mut out = Self::new_rev(rev.clone(), move |_, _, shape| build(sample.get(), shape));
+        out.link = Some(Box::new(ShapeLink { keys, frames, rev }));
+        out
+    }
+
     fn from_source(source: ShapeSource) -> Self {
         Self {
             source,
+            link: None,
             last_painted_rev: Cell::new(None),
             frame_rev: Cell::new(None),
             resolved_rev: Cell::new(None),
@@ -144,6 +173,10 @@ impl ShapeBuilder {
     pub(crate) fn retained_bytes(&self) -> usize {
         let rc_hdr = 2 * std::mem::size_of::<usize>();
         let mut bytes = std::mem::size_of::<Self>();
+        if let Some(link) = &self.link {
+            bytes += std::mem::size_of::<ShapeLink>() + link.keys.iter().map(String::capacity).sum::<usize>()
+                + rc_hdr + std::mem::size_of_val(link.frames.as_ref());
+        }
         match &self.source {
             ShapeSource::Static(_) | ShapeSource::LiveRev { .. } => {}
             ShapeSource::PassiveRev { .. } => {

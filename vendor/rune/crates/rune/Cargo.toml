@@ -7,7 +7,7 @@ description = "GPU-rendered Rust UI framework (wgpu, winit) with keyed element t
 autotests = false
 
 [features]
-default = ["accessibility", "dbus", "embedded-fonts", "hunspell", "jspi", "macos-media", "media", "metal-backend", "pdf-preview", "png", "svg", "wayland-csd-frame", "wayland-csd-title", "web-video", "x11", "rune-core/default", "rune-gpu/default", "rune-image/default", "rune-media?/default", "rune-render/default", "rune-text/default", "rune-transfer/default"]
+default = ["accessibility", "bmp", "dbus", "embedded-fonts", "gif", "hunspell", "icc", "ico", "jpeg", "jspi", "macos-media", "media", "metal-backend", "pdf-preview", "png", "svg", "wayland-csd-frame", "wayland-csd-title", "web-video", "webp", "x11", "rune-core/default", "rune-gpu/default", "rune-image/default", "rune-media?/default", "rune-render/default", "rune-text/default", "rune-transfer/default"]
 # Bundle Inter (Regular, Medium, SemiBold; on web also IBM Plex Mono) as the fonts text falls back
 # to when the app registers none. Disable when AppSpec::fonts supplies the app's own fonts to omit
 # the bytes (about 1.25 MB native).
@@ -101,13 +101,34 @@ woff2 = ["rune-text/woff2"]
 # example with `default-features = false`), `SurfaceRenderer`, `video.wgsl` and the web media
 # backend are omitted so size-constrained web builds pay zero bytes. No effect on native targets.
 web-video = ["media", "rune-media?/web-video"]
-# Web (`wasm32`): decode PNG, APNG and ICNS bytes and convert embedded ICC profiles in Rust
-# (`image/png`, `png`, `moxcms`). Off (for example with `default-features = false`), `wasm32`
-# decodes PNG and ICNS through the browser's `createImageBitmap` (with native ICC conversion),
-# encodes `ClipboardImage::from_rgba` / `DragImage::from_rgba` with a tiny stored-block PNG
-# writer, and omits `image`, `png`, `fdeflate`/`flate2`/`miniz_oxide` and `moxcms`. No effect
-# on native targets, which always link the Rust raster codecs.
+# PNG, APNG, and ICNS PNG decoding/encoding (`image/png`, `png`), plus PNG-backed desktop
+# helpers (`TrayIcon::from_png`, `Cursor::Image`, `set_app_icon`, `rune-text` bitmap strikes,
+# and desktop `arboard/image-data` / `ClipboardImage::to_rgba`). Off (for example with
+# `default-features = false`), `ClipboardImage::from_rgba`, `DragImage::from_rgba`, and 8-bit
+# `write_png` keep working via the dependency-free stored-block PNG writer, browser `wasm32`
+# decodes PNG/ICNS through `createImageBitmap`, and native PNG decode paths return unsupported.
 png = ["rune-image/png", "rune-text/png", "rune-transfer/png", "dep:image", "dep:png"]
+# Native JPEG decoding (`image/jpeg`, `jpeg-decoder`). Off on native targets, JPEG bytes resolve
+# to `Image::error` naming `jpeg`. No effect on web, where the browser decodes JPEG.
+jpeg = ["rune-image/jpeg"]
+# Native GIF (still and animated) decoding (`image/gif`). Off on native targets, GIF bytes
+# resolve to `Image::error` naming `gif`. No effect on web, where the browser decodes GIF.
+gif = ["rune-image/gif"]
+# Native WebP (still and animated) decoding (`image/webp`). Off on native targets, WebP bytes
+# resolve to `Image::error` naming `webp`. No effect on web, where the browser decodes WebP.
+webp = ["rune-image/webp"]
+# Native BMP decoding (`image/bmp`). Off on native targets, BMP bytes resolve to `Image::error`
+# naming `bmp`. No effect on web, where the browser decodes BMP.
+bmp = ["rune-image/bmp"]
+# Native ICO/CUR decoding (`image/ico`). Off on native targets, ICO/CUR bytes resolve to
+# `Image::error` naming `ico`. No effect on web, where the browser decodes ICO/CUR.
+ico = ["rune-image/ico"]
+# Embedded RGB ICC colour-profile classification and conversion to sRGB via `moxcms`. Pure-Rust
+# PNG3 `cICP` and HEIF `nclx` gamut tagging stay enabled even when `icc` is off; disabling `icc`
+# skips `rune-image`'s own ICC transforms and drops its direct `moxcms` dependency (`moxcms`/`pxfm`
+# leave the dependency graph completely when `image`-backed raster codecs and `jxl` are also off;
+# `image 0.25` itself depends on `moxcms` unconditionally when enabled).
+icc = ["rune-image/icc"]
 # macOS: bounded off-UI-thread PDF page rasterization (`PdfPreview`) backed by system CoreGraphics
 # (`CGPDFDocument` / `CGBitmapContext`). Off or on non-macOS targets, `PdfPreview` returns
 # `PdfPreviewError::Unsupported`.
@@ -133,6 +154,11 @@ exr = ["rune-image/exr"]
 # system `libheif` (`libheif.so.1` / `libheif.1.dylib` / `heif.dll`) with no compile-time C
 # headers required. Off, HEIF/HEIC bytes resolve to `Image::error`. No effect on web.
 heif = ["rune-image/heif"]
+# Platform text-to-speech synthesis (`rune::speech`): AVSpeechSynthesizer on macOS/iOS,
+# SAPI 5 on Windows, pure-Rust SSIP (`speech-dispatcher`) on Linux, Web Speech API on
+# browser `wasm32`, and deterministic `FakeSpeech` everywhere. Off by default so apps
+# that do not synthesize speech pay zero compile and link overhead.
+speech = ["dep:rune-speech"]
 # Linux and web (`wasm32`): spell check text fields (`El::spellcheck`) against Hunspell
 # dictionaries via `spellbook` (MPL-2.0) and `unicode-segmentation` (installed system dictionaries
 # on Linux, fetched `spell/<tag>.aff`/`.dic` files on web). Off (for example with
@@ -197,7 +223,7 @@ test-gpu-counters = ["wgpu/counters", "rune-render/test-gpu-counters"]
 test-gpu-noop = ["wgpu/noop", "rune-render/test-gpu-noop"]
 # The CoreText pixel comparison harness (`text::pixel_compare`) and its
 # `--example coretext_compare`: a development tool, off in every app build.
-text-compare = []
+text-compare = ["png"]
 
 [dependencies]
 # The accessibility tree's types; the platform adapters below come with `accessibility`.
@@ -215,6 +241,7 @@ rune-paint = { workspace = true }
 rune-present = { workspace = true }
 rune-preview = { workspace = true }
 rune-render = { workspace = true }
+rune-speech = { workspace = true, optional = true }
 rune-spell = { workspace = true, default-features = false }
 rune-staging = { workspace = true }
 rune-taffy = { workspace = true }
@@ -233,6 +260,8 @@ serde_json = { workspace = true }
 blake3 = { workspace = true }
 rustc-hash = { workspace = true }
 zeroize = { workspace = true }
+image = { workspace = true, features = ["png"], optional = true }
+png = { workspace = true, optional = true }
 unicode-segmentation = { workspace = true }
 
 [target.'cfg(all(unix, not(target_os = "linux")))'.dependencies]
@@ -240,13 +269,9 @@ unicode-segmentation = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-image = { workspace = true, features = ["png"] }
-png = { workspace = true }
 pollster = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-image = { workspace = true, features = ["png"], optional = true }
-png = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 js-sys = { workspace = true }
@@ -287,7 +312,7 @@ rfd = { version = "0.17", optional = true, default-features = false }
 # Names for the interaction watchdog's stack samples (`tooling::interaction::stack`).
 rustc-demangle = "0.1"
 objc2-foundation = { workspace = true, features = ["std", "NSArray", "NSAttributedString", "NSCoder", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSGeometry", "NSKeyedArchiver", "NSNotification", "NSOperation", "block2", "NSObject", "NSRange", "NSValue", "NSProcessInfo", "NSString", "NSThread", "NSURL", "NSUserDefaults", "objc2-core-foundation"] }
-objc2-app-kit = { workspace = true, features = ["std", "bitflags", "objc2-core-foundation", "block2", "NSAccessibility", "NSAccessibilityProtocols", "NSAlert", "NSAnimation", "NSAnimationContext", "NSAppearance", "NSApplication", "NSButton", "NSCell", "NSColorSpace", "NSControl", "NSCursor", "NSDockTile", "NSEvent", "NSFont", "NSFontDescriptor", "NSHapticFeedback", "NSImageView", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPopUpButton", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScroller", "NSSharingService", "NSStackView", "NSText", "NSTextField", "NSTextStorage", "NSTextView", "NSUserInterfaceLayout", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "NSWindowRestoration", "NSWorkspace", "NSColor", "NSGraphics", "NSPanel", "NSScreen", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSFilePromiseProvider", "NSGraphicsContext", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSAttributedString"] }
+objc2-app-kit = { workspace = true, features = ["std", "bitflags", "objc2-core-foundation", "objc2-core-graphics", "block2", "NSAccessibility", "NSAccessibilityProtocols", "NSAlert", "NSAnimation", "NSAnimationContext", "NSAppearance", "NSApplication", "NSButton", "NSCell", "NSColorSpace", "NSControl", "NSCursor", "NSDockTile", "NSEvent", "NSFont", "NSFontDescriptor", "NSHapticFeedback", "NSImageView", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPopUpButton", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSScroller", "NSSharingService", "NSStackView", "NSText", "NSTextField", "NSTextStorage", "NSTextView", "NSUserInterfaceLayout", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSView", "NSVisualEffectView", "NSWindow", "NSWindowRestoration", "NSWorkspace", "NSColor", "NSGraphics", "NSPanel", "NSScreen", "NSPasteboard", "NSPasteboardItem", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSFilePromiseProvider", "NSGraphicsContext", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSAttributedString"] }
 objc2-core-video = { workspace = true, features = ["std", "CVBase", "CVDisplayLink", "CVHostTime", "CVReturn", "objc2-core-graphics"] }
 objc2-core-graphics = { workspace = true, features = ["std", "CGColor", "CGColorSpace", "CGDataProvider", "CGImage", "objc2"] }
 objc2-metal = { workspace = true, features = ["MTLDevice"] }
@@ -380,6 +405,11 @@ rune-render = { workspace = true, features = ["test-hooks"] }
 # Experimental skrifa/zeno oracle in `examples/text_quality.rs`.
 skrifa = { workspace = true }
 zeno = { workspace = true }
+
+# Test fixtures and snapshot assertions when running `--no-default-features --tests`.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+image = { workspace = true, features = ["png"] }
+png = { workspace = true }
 
 # A UI Automation client for `tests/gui_harness/accessibility_windows.rs`.
 [target.'cfg(target_os = "windows")'.dev-dependencies]

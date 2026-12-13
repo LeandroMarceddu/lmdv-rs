@@ -15,7 +15,7 @@ This is the first file every agent (and every future, context-pruned orchestrato
 3. **Completeness over shortcuts.** Do not silently drop a behavior. Every row in `docs/BEHAVIOR_SPEC.md` is in scope; a substitute/gap needs the user's explicit acceptance and a row in `docs/FEATURE_PARITY.md`.
 4. **Personal project; licensing is not a constraint.** Port/copy freely; keep Rune provenance in `vendor/rune/`.
 5. **The behavior spec is the contract.** Cite `docs/BEHAVIOR_SPEC.md` rows and the `file:line` references they record. README/CHANGELOG state intent; the implementation states edge cases.
-6. **Rune is pinned and vendored.** Rev in `docs/RUNE_PIN.md`; the full workspace lives in `vendor/rune/`. Seven local rune-kit patches carry T-01/T-03/D-04; the four former core patches are upstream (#2743).
+6. **Rune is pinned and vendored.** Rev in `docs/RUNE_PIN.md`; the full workspace lives in `vendor/rune/`. There are no local patches: T-01/T-03/D-04 are upstream (#6729, #6781), as are the four former core patches (#2743).
 7. **Do not set `CARGO_TARGET_DIR`.** Build in the repository `target/`.
 8. **No telemetry.** The only automatic runtime network call is the read-only GitHub `releases/latest` check for the update notice (ADR-029); all other network access is user-initiated links/opens.
 9. **Never delete/rewrite user files outside the repository.** No “cleanup” of unrelated files.
@@ -69,7 +69,7 @@ lmdv-rs/
     apply-rune-patches.sh    (planned P0)
     check-vendor.sh          (planned P0)
     run-gates.sh             (planned P0)
-  vendor/rune/               full pinned Rune workspace + patches/ (P0)
+  vendor/rune/               full pinned Rune workspace, no local patches (P0)
   crates/
     lmdv/ lmdv-app/ lmdv-core/ lmdv-io/ lmdv-md/ lmdv-render/
     lmdv-math/ lmdv-edit/ lmdv-export/ lmdv-i18n/ lmdv-testkit/
@@ -279,10 +279,10 @@ Update OpenChamber Project knowledge too: plan step, notes, phase todos. If the 
 
 See `docs/RISKS_AND_SPIKES.md`.
 
-- Inline math needs Rune patch 0001; P0 proves baseline/aspect.
-- Native close veto needs patch 0002.
+- Inline math metrics/labels are upstream (#2743); P0 proved baseline/aspect.
+- Native close veto is upstream (`CloseResponse`); no local patch.
 - Whole-document editor performance forces two editor modes.
 - Cross-window tab drag has no clean Wayland path.
 - PDF/DOCX fidelity beyond Rune needs Typst/OOXML.
 - Multi-cursor and Linux spellcheck are staged; gaps need acceptance.
-- Rune pre-release: vendor bumps are upstream copies plus seven rebased rune-kit patches; rerun patches and goldens.
+- Rune pre-release: vendor bumps are upstream copies with no local patches; adapt app call sites to upstream APIs and rerun goldens.

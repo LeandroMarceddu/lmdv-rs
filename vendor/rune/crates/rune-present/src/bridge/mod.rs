@@ -277,6 +277,8 @@ pub struct PresentBridge {
     pending_pose_wheel: bool,
     /// Set lazily when a wheel/trackpad gesture targets an unarmed pose-eligible retained viewport.
     lazy_pose_arm: pose::LazyPoseArmRequest,
+    /// Tracks consecutive arm-then-reject cycles with zero admitted `PoseOnly` frames.
+    pose_arm_yield: pose::PoseArmYield,
     /// Monotonic revision bumped whenever `base_instances` is saved on a normal commit.
     base_stream_rev: u64,
     /// Last `base_stream_rev` for which host arming was already attempted (prevents re-arming on
@@ -390,6 +392,7 @@ impl PresentBridge {
             pose_telemetry: PoseTelemetry::default(),
             pending_pose_wheel: false,
             lazy_pose_arm: pose::LazyPoseArmRequest::Idle,
+            pose_arm_yield: pose::PoseArmYield::Healthy,
             base_stream_rev: 0,
             last_arm_attempted_rev: 0,
             pose_burst_needs_hover_refresh: false,
@@ -444,6 +447,29 @@ impl PresentBridge {
         !self.has_base_stream
             || self.last_composited_frame_id.is_none()
             || self.is_animating()
+            || self.has_uncomposited_frame()
+    }
+
+    /// Returns `true` when retained presentation state prevents certifying an `UploadPrefixProof`
+    /// over stationary non-retained chrome prefixes, suffixes, or interior clean spans.
+    ///
+    /// Unlike [`Self::has_busy_layers`], active presenter animation (`is_animating()`) alone does
+    /// not invalidate stationary base-stream prefixes, suffixes, or interior clean spans:
+    /// `single_retained_sig_for_frame` records moving retained layers with
+    /// `stationary_direct = false` so `compute_retained_certified_upload_prefix` leaves the moving
+    /// retained slice itself uncertified while still certifying stationary chrome before and after
+    /// it, and GPU `PoseOnly` bursts clear the renderer's `shadow_stamp` fail-closed in
+    /// `arm_pose_ui` / `disarm_pose`.
+    #[inline]
+    pub fn has_upload_prefix_blocker(&self) -> bool {
+        if self.manual_active || self.open_capture.is_some() || self.needs_snapshot {
+            return true;
+        }
+        if self.contents.is_empty() {
+            return false;
+        }
+        !self.has_base_stream
+            || self.last_composited_frame_id.is_none()
             || self.has_uncomposited_frame()
     }
 

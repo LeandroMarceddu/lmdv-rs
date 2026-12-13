@@ -1,33 +1,26 @@
 # Rune patches
 
-Local patches against pin `015f500` (`docs/RUNE_PIN.md`), one file per patch,
-generated with `diff -uN --label a/<rel> --label b/<rel>` from a pristine vendored
-tree. Apply/check with `scripts/apply-rune-patches.sh`; patches are idempotent.
+There are **no local Rune patches**. The last six rune-kit patches were
+retired at Rune `ca93d0620cf49be11f15b929434df92d7a34903e` (2026-12-13):
+upstream implemented every behavior they carried.
 
-Upstream #5485 moved the kit's shell sources from `crates/rune-kit/src/shell/`
-to `crates/rune-kit-core/src/shell/`; `rune-kit/src/lib.rs` is now
-`pub use rune_kit_core::*`. Every patch below therefore carries the new
-`crates/rune-kit-core/...` paths, and the public APIs stay re-exported by
-`rune-kit`. The Saved slot moved into `tab_strip/tab/slot.rs` (0004).
+- **#6729** (merged PR, closes #6727): flexible `Toolbar::center` — the centre
+  is a real flex child, so a custom centre title stays geometrically centred at
+  every width and truncates instead of running under a side control — plus
+  `Toolbar::label`, which keeps the accessible name on the toolbar landmark.
+- **#6781** (merged PR, closes #6728): `TabItemStatus::Saved`, the Saved check
+  drawn in the close slot as `tab-saved-{id}`, `ShrinkThenScroll` intrinsic
+  widths (`TabStrip::intrinsic_widths(bool)`), and configurable slop
+  (`TabStrip::drag_threshold(f32)`, `Reorder::drag_threshold(f32)`) so 5 pt is
+  an app setting rather than a patched constant.
 
-| Patch | File | Why |
-|---|---|---|
-| 0001 | `crates/rune-kit-core/src/shell/toolbar.rs` | `Toolbar::center` flexes between the leading and trailing slots instead of pinning a fixed overlay; adds `Toolbar::label` so a custom centre keeps the band's accessible name. A spacer is kept when there is no centre. |
-| 0002 | `crates/rune-kit-core/src/shell/tab_strip.rs` | Adds `TabItemStatus::Saved`, `TabWords::saved`, `TabStrip::intrinsic_width` and the 5 pt drag-slop doc. |
-| 0003 | `crates/rune-kit-core/src/shell/tab_strip/layout.rs` | For `ShrinkThenScroll`, measures each tab's title with the upstream `tab::intrinsic_width` helper and clamps with `clamp_tab_width`, then shrinks widths together to the policy's floor before scrolling. No duplicated measurement or nested chrome constant. |
-| 0004 | `crates/rune-kit-core/src/shell/tab_strip/tab/slot.rs` | Draws the Saved check in the close slot (`tab-saved-{id}`) and names it for assistive technology. |
-| 0005 | `crates/rune-kit-core/src/shell/tab_strip/drag.rs` | Tab reorder slop 4 pt → 5 pt. |
-| 0006 | `crates/rune-kit-core/src/shell/reorder.rs` | Sidebar/list reorder slop 4 pt → 5 pt. |
+The four original core patches were retired earlier: close veto by upstream
+`CloseResponse` at `f4ec14e`, and inline objects/a11y/highlight/Mermaid SVG by
+Rune `07bf8c5d3` (#2743). See `docs/RUNE_DELTA_2026-11-28.md`.
 
-No tests are added to Rune: the patch proof test file was removed. lmdv's own tests cover the patched behavior.
+`scripts/apply-rune-patches.sh` is a safe no-op and
+`scripts/apply-rune-patches.sh --check` is clean. `scripts/check-vendor.sh`
+still verifies the pin and the vendored `[patch.crates-io]` crates.
 
-Regenerate from a pristine `015f500` tree (no `.git`) with the commands in
-`scripts/apply-rune-patches.sh`'s header; verify each with `patch -p1 --dry-run`
-against that tree and then `scripts/apply-rune-patches.sh --check` against
-`vendor/rune`. The pinned upstream tree is not rustfmt-clean with the local
-1.99.1 toolchain, so do not run crate-wide `cargo fmt` here: it reformats
-unrelated upstream files and bloats these patches.
-
-Upstream requests: anomalyco/rune#6727 (Toolbar centre/label) and
-#6728 (Saved status, ShrinkThenScroll widths, slop). Adjacent but not
-equivalent: #3694 (WindowTitlebar only) and #3751 (TabOverflow::Scroll only).
+Do not add a patch here without a `docs/DECISIONS.md` record and a parity ID;
+report Rune bugs upstream as issues instead.

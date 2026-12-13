@@ -257,6 +257,7 @@ fn same_el_rare_other(a: &crate::el::ElRare, b: &crate::el::ElRare) -> bool {
         virtual_grid_full_rows,
         virtual_rows: _,
         virtual_rows_version,
+        virtual_rows_prefix_version,
         virtual_rows_append_only,
         virtual_selection_skip_eager,
         virtual_overscan,
@@ -326,6 +327,7 @@ fn same_el_rare_other(a: &crate::el::ElRare, b: &crate::el::ElRare) -> bool {
         && a.virtual_grid == *virtual_grid
         && a.virtual_grid_full_rows == *virtual_grid_full_rows
         && a.virtual_rows_version == *virtual_rows_version
+        && a.virtual_rows_prefix_version == *virtual_rows_prefix_version
         && a.virtual_rows_append_only == *virtual_rows_append_only
         && a.virtual_selection_skip_eager == *virtual_selection_skip_eager
         && a.virtual_overscan == *virtual_overscan
@@ -427,6 +429,7 @@ fn diff_handlers_rare(
         hover_delay,
         hover_tracks_bounds,
         wheel_passes_below,
+        secondary_repost,
         on_pointer_move,
         pointer_lock,
         gestures,
@@ -478,6 +481,7 @@ fn diff_handlers_rare(
         && a.hover_delay == *hover_delay
         && a.hover_tracks_bounds == *hover_tracks_bounds
         && a.wheel_passes_below == *wheel_passes_below
+        && a.secondary_repost == *secondary_repost
         && a.drag_threshold == *drag_threshold
         && opt_f32_eq(a.click_slop, *click_slop)
         && a.touch_at_once == *touch_at_once
@@ -535,6 +539,13 @@ fn diff_handlers_rare(
         }
         && a.gestures.as_ref().map(|g| &g.buttons) == gestures.as_ref().map(|g| &g.buttons)
         && a.app_drag.as_ref().map(|d| &d.preview) == app_drag.as_ref().map(|d| &d.preview)
+        && match (&a.long_press, long_press) {
+            (Some(la), Some(lb)) => {
+                la.delay.map(f64::to_bits) == lb.delay.map(f64::to_bits)
+                    && la.pointer_kinds == lb.pointer_kinds
+            }
+            _ => true,
+        }
         && match (&a.app_drop, app_drop) {
             (None, None) => true,
             (Some(da), Some(db)) => da.drops.same_shape(&db.drops),

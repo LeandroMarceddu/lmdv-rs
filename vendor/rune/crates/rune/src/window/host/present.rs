@@ -9,6 +9,7 @@
 
 use super::Host;
 use crate::PresentedOutcome;
+use crate::compose::precheck_pose_arm_stream;
 use crate::present::{FrameId, PosePlan, PoseRejectReason};
 use crate::render::pose::StagedPoseOp;
 use crate::time::Instant;
@@ -167,11 +168,7 @@ impl Host {
         if rt.has_pending_input()
             || rt.stale()
             || !rt.retained_scroll_observers_settled()
-            || !rt.surfaces.is_empty()
-            || !rt.paint.element_shaders().is_empty()
-            || !rt.paint.layer_masks().is_empty()
-            || !rt.paint.backdrop_filters().is_empty()
-            || !rt.paint.materials().is_empty()
+            || rt.has_continuous_pose_blocker()
             || rt.has_pending_frame_captures()
         {
             return false;
@@ -200,6 +197,17 @@ impl Host {
                     return None;
                 }
             };
+            if let Some(content) = bridge.contents.first() {
+                let z_slot = content.z_slot.min(bridge.base_instances.len());
+                if let Err(reason) = precheck_pose_arm_stream(
+                    &bridge.base_instances[..z_slot],
+                    &content.instances,
+                    &bridge.base_instances[z_slot..],
+                ) {
+                    deferred_reason = Some(reason);
+                    return None;
+                }
+            }
             let rev = bridge.base_stream_rev();
             if renderer.is_armed_for(plan.layer_id, plan.content_key, rev, size)
                 && bridge.armed_pose_layer().is_some()
@@ -262,9 +270,19 @@ impl Host {
         if let Some((_, renderer)) = self.gpu.as_mut() {
             renderer.disarm_pose();
         }
+        let transient_rearm = pose_only
+            && matches!(
+                reason,
+                PoseRejectReason::SubmitFailed | PoseRejectReason::AtlasOrBindingChanged
+            );
         if let Some(bridge) = self.app.rt_mut().paint.present.as_deref_mut() {
             if pose_only {
                 bridge.note_pose_submit_failed(encoded_frame_id, reason);
+                if transient_rearm {
+                    bridge.request_same_gesture_rearm();
+                } else {
+                    bridge.clear_lazy_pose_arm();
+                }
             } else {
                 let _ = bridge.mark_discarded(encoded_frame_id);
                 bridge.retire_gpu_frame(encoded_frame_id);

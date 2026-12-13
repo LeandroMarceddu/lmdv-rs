@@ -624,6 +624,12 @@ mod primitive_clusters_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "damage/scroll_tests.rs"]
 mod scroll_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "damage/scroll_horizontal_tests.rs"]
+mod scroll_horizontal_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "damage/scroll_nested_tests.rs"]
+mod scroll_nested_tests;
 #[cfg(test)]
 #[path = "damage_tests.rs"]
 mod tests;

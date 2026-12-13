@@ -55,21 +55,33 @@ impl Renderer {
             self.uploads.block_images.page_rings.clear();
             self.uploads.block_images.retry_pages.clear();
             self.uploads.block_images.needs_full_sync = true;
+            self.layers.bump_image_structural_gen_only();
             images.invalidate();
         }
 
         let atlas_id = images.atlas_id();
         let full_sync_epoch = images.full_sync_epoch();
         let dirty_epoch = images.dirty_epoch();
+        let layout_gen = images.layout_gen();
         let old_len = self.images.len();
         let new_len = images.pages.len();
 
+        let atlas_switched = self
+            .uploads
+            .block_images
+            .last_atlas_id
+            .is_some_and(|prev| prev != atlas_id)
+            || (self.uploads.block_images.last_atlas_id == Some(atlas_id)
+                && self.uploads.block_images.last_full_sync_epoch != full_sync_epoch);
+        let layout_changed = self.uploads.block_images.last_atlas_id == Some(atlas_id)
+            && self.uploads.block_images.last_layout_gen != layout_gen;
         let full_sync = self.uploads.block_images.needs_full_sync
             || self.uploads.block_images.last_atlas_id != Some(atlas_id)
             || self.uploads.block_images.last_full_sync_epoch != full_sync_epoch;
 
         // Fast O(1) steady-state exit when nothing changed since the previous frame.
         if !full_sync
+            && !layout_changed
             && old_len == new_len
             && self.uploads.block_images.last_dirty_epoch == dirty_epoch
             && self.uploads.block_images.retry_pages.is_empty()
@@ -80,11 +92,16 @@ impl Renderer {
             return self.refresh_layer_bindings(device);
         }
 
+        if atlas_switched || layout_changed {
+            self.layers.bump_image_structural_gen_only();
+        }
+
         let mut dropped_or_replaced = false;
         if new_len < old_len {
             for index in new_len..old_len {
                 if self.unbind_image_page(index) {
                     self.layers.invalidate_caches_for_image_page(index);
+                    self.layers.bump_image_structural_gen_only();
                     self.layers.bump_image_page_content(index);
                     dropped_or_replaced = true;
                 }
@@ -150,6 +167,7 @@ impl Renderer {
                 images.clear_page_uploads(index);
                 continue;
             }
+            let is_new_append = index >= old_len;
             if let Some(meta) = block_meta {
                 let retry = self.upload_block_page(
                     device,
@@ -159,6 +177,7 @@ impl Renderer {
                     meta,
                     #[cfg(not(target_arch = "wasm32"))]
                     uploader_key,
+                    is_new_append,
                     &mut dropped_or_replaced,
                 );
                 if retry {
@@ -175,6 +194,7 @@ impl Renderer {
                     meta,
                     #[cfg(not(target_arch = "wasm32"))]
                     uploader_key,
+                    is_new_append,
                     &mut dropped_or_replaced,
                 );
                 if retry {
@@ -189,6 +209,7 @@ impl Renderer {
                     images,
                     index,
                     &shared,
+                    is_new_append,
                     &mut dropped_or_replaced,
                 );
                 continue;
@@ -203,6 +224,7 @@ impl Renderer {
                     index,
                     format,
                     srgb,
+                    is_new_append,
                     &mut dropped_or_replaced,
                 );
                 continue;
@@ -220,12 +242,14 @@ impl Renderer {
                 self.uploads.block_images.page_rings[index] = None;
                 let prev = self.images[index].take();
                 dropped_or_replaced |= prev.is_some();
+                let is_append_only_grow = prev.as_ref().is_some_and(|(old, _)| {
+                    old.width() == width
+                        && height > old.height()
+                        && old.format() == wgpu::TextureFormat::Rgba8UnormSrgb
+                }) && images.can_copy_rows_on_grow(index);
                 let texture = Self::image_texture(device, width, height);
                 if let Some((old, _)) = &prev
-                    && old.width() == width
-                    && height > old.height()
-                    && old.format() == wgpu::TextureFormat::Rgba8UnormSrgb
-                    && images.can_copy_rows_on_grow(index)
+                    && is_append_only_grow
                     && staging.try_copy_texture_rows(old, &texture, old.height())
                 {
                     #[cfg(any(test, feature = "test-hooks"))]
@@ -237,7 +261,11 @@ impl Renderer {
                 self.uploads.block_images.mip_levels[index] = 0;
                 self.uploads.block_images.keys[index] = None;
                 self.uploads.block_images.page_kinds[index] = None;
-                self.layers.bump_image_version(index);
+                if is_new_append || is_append_only_grow {
+                    self.layers.bump_image_version_preserving_uvs(index);
+                } else {
+                    self.layers.bump_image_version(index);
+                }
             }
             let uploaded = if rune_gpu::uses_shared_textures(device) {
                 self.upload_shared_shelf_page(
@@ -274,6 +302,7 @@ impl Renderer {
         self.uploads.block_images.last_atlas_id = Some(atlas_id);
         self.uploads.block_images.last_full_sync_epoch = images.full_sync_epoch();
         self.uploads.block_images.last_dirty_epoch = images.dirty_epoch();
+        self.uploads.block_images.last_layout_gen = images.layout_gen();
         self.uploads.block_images.needs_full_sync = false;
 
         if !retain_cpu {
@@ -370,7 +399,7 @@ impl Renderer {
             self.uploads.block_images.retry_pages.clear();
             self.uploads.block_images.needs_full_sync = true;
             self.layers.clear_images();
-            if had { self.layers.bump_image_content_gen(); }
+            if had { self.layers.bump_image_structural_gen(); }
         }
         #[cfg(all(feature = "alloc-sites", not(target_arch = "wasm32")))]
         if had_slots || had || shrunk {
@@ -460,7 +489,7 @@ impl Renderer {
         if changed {
             self.uploads.block_images.needs_full_sync = true;
             self.layers.prune_stale_image_bindings();
-            self.layers.bump_image_content_gen();
+            self.layers.bump_image_structural_gen();
         }
         #[cfg(all(feature = "alloc-sites", not(target_arch = "wasm32")))]
         if changed || shrunk {

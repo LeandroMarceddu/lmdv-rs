@@ -16,6 +16,14 @@ rune = { path = "vendor/rune/crates/rune", default-features = false, features = 
     "accessibility",
     "dbus",
     "svg",
+    # Current Rune gates raster decoders behind features; lmdv's image paths
+    # handle PNG/JPEG/WebP/GIF/BMP/ICO as well as SVG.
+    "png",
+    "jpeg",
+    "webp",
+    "gif",
+    "bmp",
+    "ico",
     "media",
     "wayland-csd-title",
     # Rune f22ab04 gates X11 behind a feature that is off with default-features = false.
