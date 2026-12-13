@@ -80,3 +80,14 @@ fn an_empty_document_has_no_title_or_summary() {
     let blank = lmdv_md::parse("   \n\n\t\n");
     assert_eq!(from_doc(&blank), Peek { title: String::new(), summary: String::new(), line: 1 });
 }
+
+#[test]
+fn the_anchor_key_is_stable_per_link_and_differs_between_link_positions() {
+    use crate::peek::anchor_key;
+
+    let first = anchor_key(Some([40.0, 100.0, 90.0, 18.0]));
+    assert_eq!(first, anchor_key(Some([40.0, 100.0, 90.0, 18.0])), "one link box keeps one key");
+    assert_ne!(first, anchor_key(Some([40.0, 140.0, 90.0, 18.0])), "another line is another anchor");
+    assert_ne!(first, anchor_key(Some([180.0, 100.0, 60.0, 18.0])), "another link on the same line is another anchor");
+    assert_eq!(anchor_key(None), "link-peek-anchor", "the first frame has a stable fallback");
+}

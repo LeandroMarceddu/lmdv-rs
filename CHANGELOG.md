@@ -5,6 +5,12 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+### Fixed
+
+- Asset cleanup follows watcher/load deletions and repeated paste/drop asset
+  names are uniquified; presentation slides render Markdown; link peek anchors
+  at the hovered link; content search includes untitled documents.
+
 ## [0.14.0] — 2026-12-12
 
 ### Added

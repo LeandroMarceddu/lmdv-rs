@@ -448,6 +448,14 @@ pub struct LinkPeek {
     pub title: String,
     pub summary: String,
     pub line: usize,
+    /// The hovered link's hit line box in window points, as Rune reported it
+    /// (OI-219). The view puts a zero-size anchor there; `None` is the first
+    /// frame before a box has been measured.
+    pub rect: Option<[f32; 4]>,
+    /// The element key of that hidden anchor. It changes when the pointer
+    /// moves to another link, so the card follows the link instead of the
+    /// article viewport.
+    pub anchor_key: String,
 }
 
 /// Transient per-window UI state. It is not persisted.
@@ -930,7 +938,8 @@ impl WindowState {
                     })
                     // OI-209: hovering a local Markdown link previews its target
                     // from the in-memory parse cache. Only a click opens a tab.
-                    .on_link_hover(|state: &mut WindowState, dest, _, _| state.show_link_peek(dest))
+                    // OI-219: the reported hit box anchors the popover to the link.
+                    .on_link_hover(|state: &mut WindowState, dest, rect, _| state.show_link_peek(dest, rect))
             }),
             preview_link_wire: Rc::new(|e: rune::El| {
                 e.on_link(|state: &mut WindowState, dest: &str, tx: &mut Tx| state.open_link(dest, tx))
@@ -2016,15 +2025,17 @@ impl WindowState {
     // ---- OI-207/OI-208: documents already parsed in this window -----------
 
     /// The open documents' parsed models, with their paths and the revision
-    /// each model came from. Backlinks, content search and link peeks all read
-    /// these; none of them touches the filesystem.
-    fn open_parsed_models(&self) -> Vec<(DocumentId, PathBuf, u64, Arc<MdDoc>)> {
+    /// each model came from. The path is `None` for pasted/untitled documents:
+    /// they are still parsed and searchable, but cannot be reopened from disk.
+    /// Backlinks, content search and link peeks all read these; none of them
+    /// touches the filesystem.
+    fn open_parsed_models(&self) -> Vec<(DocumentId, Option<PathBuf>, u64, Arc<MdDoc>)> {
         self.tabs
             .iter()
             .filter_map(|tab| {
                 let document = tab.document()?;
                 let model = tab.view.reader.as_ref()?;
-                let path = document.key.borrow().path().map(Path::to_path_buf)?;
+                let path = document.key.borrow().path().map(Path::to_path_buf);
                 Some((document.id, path, tab.view.reader_revision.unwrap_or(0), Arc::clone(model)))
             })
             .collect()
@@ -2032,7 +2043,7 @@ impl WindowState {
 
     /// A stable signature of the parsed models behind a search: the same query
     /// over the same revisions never scans the documents twice.
-    fn models_signature(models: &[(DocumentId, PathBuf, u64, Arc<MdDoc>)]) -> u64 {
+    fn models_signature(models: &[(DocumentId, Option<PathBuf>, u64, Arc<MdDoc>)]) -> u64 {
         let mut hasher = DefaultHasher::new();
         for (id, path, revision, _) in models {
             id.0.hash(&mut hasher);
@@ -2049,9 +2060,10 @@ impl WindowState {
     /// and source line through the ordinary activation/`set_pending_line` path.
     pub(crate) fn open_backlinks(&mut self) {
         let models = self.open_parsed_models();
-        let index = crate::backlinks::BacklinkIndex::build(
-            models.iter().map(|(id, path, _, model)| (*id, path.as_path(), model.as_ref())),
-        );
+        let index = crate::backlinks::BacklinkIndex::build(models.iter().filter_map(|(id, path, _, model)| {
+            let path = path.as_ref()?;
+            Some((*id, path.as_path(), model.as_ref()))
+        }));
         let target = self.active_path().unwrap_or_default();
         let aliases: Vec<String> = self
             .active_tab()
@@ -2126,8 +2138,8 @@ impl WindowState {
         let mut all = if query.trim().is_empty() {
             Vec::new()
         } else {
-            crate::content_search::search(
-                models.iter().map(|(id, path, _, model)| (*id, path.as_path(), model.as_ref())),
+            crate::content_search::search_any(
+                models.iter().map(|(id, path, _, model)| (*id, path.as_deref(), model.as_ref())),
                 &query,
                 0,
             )
@@ -2166,7 +2178,10 @@ impl WindowState {
         true
     }
 
-    /// Opens a hit at its source line, activating its tab or opening its file.
+    /// Opens a hit at its source line, activating its owning tab by document
+    /// id. A file-backed document that is not open in this window falls back to
+    /// reopening its path; an untitled document has no path, so a hit whose tab
+    /// has gone away is simply ignored.
     pub(crate) fn open_content_hit(&mut self, index: usize) {
         let Some(hit) = self.ui.content_search.as_ref().and_then(|panel| panel.hits.get(index)).cloned() else {
             return;
@@ -2177,7 +2192,10 @@ impl WindowState {
                 self.activate_index(tab_index);
             }
             None => {
-                self.open_path(hit.path);
+                let Some(path) = hit.path_opt.as_deref().filter(|path| !path.as_os_str().is_empty()) else {
+                    return;
+                };
+                self.open_path(path.to_path_buf());
             }
         }
         self.set_pending_line(hit.line);
@@ -3609,6 +3627,12 @@ impl WindowState {
                         self.editor.compare_reloads.remove(&doc);
                         self.editor.reopen_checks.remove(&doc);
                         self.restored_docs.remove(&doc);
+                        // OI-217: a genuinely missing file (not a permission,
+                        // path-policy or size error) also prunes its assets
+                        // folder on a worker; other read errors leave it alone.
+                        if let lmdv_io::ReadError::NotFound(missing) = &error {
+                            self.shared.jobs().cleanup_assets(self.worker().clone(), missing.clone());
+                        }
                         let travel = self.navigation.pending.as_ref().is_some_and(|pending| pending.doc == Some(doc));
                         *document.status.borrow_mut() = DocStatus::Error(error.to_string());
                         let name = document.title.borrow().clone();
@@ -3669,6 +3693,10 @@ impl WindowState {
                 self.finish_link_resolve(tab, doc, dest, fragment, placement, result, tx)
             }
             JobMsg::AssetStored { job, doc, tab, result } => self.finish_asset_insert(job, doc, tab, result, tx),
+            // OI-217: pruning a deleted document's assets is silent. A failed
+            // cleanup must not speak over the document in front; the next
+            // explicit open/save still owns any error the user needs to see.
+            JobMsg::AssetsCleaned { .. } => false,
             JobMsg::AnnotationsLoaded { doc, result, .. } => self.finish_annotations_loaded(doc, result),
             JobMsg::AnnotationsSaved { result, .. } => self.finish_annotations_saved(result),
             JobMsg::TextWritten { kind, result, .. } => self.finish_text_written(kind, result),
@@ -6130,6 +6158,34 @@ mod tests {
 
         state.open_content_hit(0);
         assert!(state.ui.content_search.is_none());
+        assert_eq!(state.active_tab().unwrap().view.line, Some(3), "the hit lands on its source line");
+    }
+
+    #[test]
+    fn content_search_indexes_pasted_documents_and_activates_them_by_id() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let pasted = state.open_synthetic("Pasted", "# Pasted\n\nAkeneo in the clipboard.\n");
+        let pasted_doc = state.tabs().iter().find(|tab| tab.id == pasted).and_then(Tab::document_id).unwrap();
+        // The pasted tab is covered by a file tab, so activation must switch
+        // back to it by document id rather than reopen anything on disk.
+        state.open_synthetic_file(temp.path().join("other.md"), "# Other\n\nNothing here.\n");
+        assert_ne!(state.active_tab().and_then(Tab::document_id), Some(pasted_doc));
+
+        state.content_search_query.replace_text("AKENEO");
+        state.open_content_search(None);
+        let panel = state.ui.content_search.as_ref().expect("the content-search panel");
+        assert_eq!(panel.hits.len(), 1, "the untitled document is indexed too: {:?}", panel.hits);
+        let hit = &panel.hits[0];
+        assert_eq!(hit.doc, pasted_doc);
+        assert!(hit.path.as_os_str().is_empty());
+        assert_eq!(hit.path_opt, None, "no reopenable path for a pasted hit");
+        assert_eq!(hit.line, 3);
+        assert!(hit.snippet.contains("Akeneo"), "the snippet keeps the match");
+
+        state.open_content_hit(0);
+        assert!(state.ui.content_search.is_none());
+        assert_eq!(state.active_tab().and_then(Tab::document_id), Some(pasted_doc), "activated by document id");
         assert_eq!(state.active_tab().unwrap().view.line, Some(3), "the hit lands on its source line");
     }
 

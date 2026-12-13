@@ -8,7 +8,7 @@ use std::path::Path;
 
 use lmdv_core::DocumentId;
 
-use crate::content_search::search;
+use crate::content_search::{search, search_any};
 
 #[test]
 fn case_insensitive_hits_point_at_the_exact_source_bytes() {
@@ -139,4 +139,46 @@ fn snippet_respects_utf8_boundaries() {
     assert_eq!(hits.len(), 1);
     assert_eq!(&doc.source[hits[0].source.clone()], "needle");
     assert!(hits[0].snippet.contains("needle"), "no panic on a multibyte source");
+}
+
+#[test]
+fn an_untitled_document_is_searchable_by_id_without_a_path() {
+    let pasted = lmdv_md::parse("# Akeneo\n\nAkeneo in the clipboard.\n");
+    let hits = search_any([(DocumentId(42), None, &pasted)], "AKENEO", 0);
+
+    assert_eq!(hits.len(), 2, "the heading and the prose match case-insensitively");
+    for hit in &hits {
+        assert_eq!(hit.doc, DocumentId(42), "the stable document id identifies the hit");
+        assert!(hit.path.as_os_str().is_empty(), "an untitled hit has no path");
+        assert_eq!(hit.path_opt, None, "no path is distinguishable from a file hit");
+        assert!(hit.snippet.contains(&pasted.source[hit.source.clone()]), "the snippet keeps the match");
+    }
+    assert_eq!(hits.iter().map(|hit| hit.line).collect::<Vec<_>>(), vec![1, 3]);
+}
+
+#[test]
+fn search_any_keeps_file_hits_mixed_with_untitled_ones_and_the_cap() {
+    let file = lmdv_md::parse("Akeneo on disk.\n");
+    let pasted = lmdv_md::parse("Akeneo pasted.\nAkeneo again.\n");
+
+    let all =
+        search_any([(DocumentId(9), Some(Path::new("z.md")), &file), (DocumentId(2), None, &pasted)], "akeneo", 0);
+    assert_eq!(all.len(), 3);
+    assert_eq!(all.iter().map(|hit| hit.doc.0).collect::<Vec<_>>(), vec![2, 2, 9]);
+    assert_eq!(all[0].path_opt, None);
+    assert_eq!(all[2].path_opt.as_deref(), Some(Path::new("z.md")));
+    assert_eq!(all[2].path.as_path(), Path::new("z.md"));
+
+    let capped =
+        search_any([(DocumentId(9), Some(Path::new("z.md")), &file), (DocumentId(2), None, &pasted)], "akeneo", 2);
+    assert_eq!(capped, all[..2].to_vec(), "the cap keeps the first hits in sorted order");
+}
+
+#[test]
+fn search_delegates_to_search_any_with_a_path() {
+    let doc = lmdv_md::parse("Akeneo here.\n");
+    let expected = search([(DocumentId(3), Path::new("a.md"), &doc)], "akeneo", 0);
+    let actual = search_any([(DocumentId(3), Some(Path::new("a.md")), &doc)], "akeneo", 0);
+    assert_eq!(actual, expected, "the file-backed entry point keeps its output");
+    assert_eq!(actual[0].path_opt.as_deref(), Some(Path::new("a.md")));
 }

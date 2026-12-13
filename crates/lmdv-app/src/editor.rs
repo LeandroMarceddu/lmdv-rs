@@ -2330,6 +2330,10 @@ impl WindowState {
             if self.editor.prompt.is_none() {
                 self.editor.prompt = Some(Prompt::FileDeleted { doc: doc_id, after: AfterSave::Dismiss });
             }
+            // OI-217: prune the deleted document's `assets/` folder through a
+            // job (no `std::fs` in handlers/views). A missing folder or sidecar
+            // is a no-op and nothing outside `assets/` is touched.
+            self.shared.jobs().cleanup_assets(self.worker().clone(), path.to_path_buf());
         }
         true
     }

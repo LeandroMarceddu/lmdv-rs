@@ -185,11 +185,13 @@ impl WindowState {
 
     /// Updates the hover peek. `None` means the pointer left the link.
     ///
-    /// Only a local Markdown link whose target is already open (and parsed)
-    /// produces a card: no tab is opened and no file is read here. Activation
-    /// still travels through [`Self::open_link`].
-    pub(crate) fn show_link_peek(&mut self, dest: Option<&str>) {
-        self.ui.link_peek = dest.and_then(|dest| self.link_peek_for(dest));
+    /// `rect` is the link's hit line box in window points, as Rune reported it;
+    /// it keys the zero-size element the card is anchored to (OI-219). Only a
+    /// local Markdown link whose target is already open (and parsed) produces a
+    /// card: no tab is opened and no file is read here. Activation still
+    /// travels through [`Self::open_link`].
+    pub(crate) fn show_link_peek(&mut self, dest: Option<&str>, rect: Option<[f32; 4]>) {
+        self.ui.link_peek = dest.and_then(|dest| self.link_peek_for(dest, rect));
     }
 
     /// Clears the hover peek.
@@ -198,7 +200,7 @@ impl WindowState {
     }
 
     /// Builds a peek from the in-memory registry and parse cache.
-    fn link_peek_for(&self, dest: &str) -> Option<crate::window::LinkPeek> {
+    fn link_peek_for(&self, dest: &str, rect: Option<[f32; 4]>) -> Option<crate::window::LinkPeek> {
         let LinkTarget::Local { path, markdown: true, .. } = self.classify_link(dest) else { return None };
         let doc = {
             let docs = self.shared.docs();
@@ -211,6 +213,8 @@ impl WindowState {
             title: preview.title,
             summary: preview.summary,
             line: preview.line,
+            anchor_key: crate::peek::anchor_key(rect),
+            rect,
         })
     }
 
@@ -1866,20 +1870,63 @@ mod tests {
         state.open_synthetic_file(temp.path().join("target.md"), "# Target\n\nA short preview paragraph.\n");
         state.activate_tab(index);
 
-        state.show_link_peek(Some("./target.md"));
+        let rect = [40.0, 100.0, 90.0, 18.0];
+        state.show_link_peek(Some("./target.md"), Some(rect));
         let peek = state.link_peek().expect("the hover card");
         assert_eq!(peek.dest, "./target.md");
         assert_eq!(peek.title, "Target");
         assert_eq!(peek.summary, "A short preview paragraph.");
         assert_eq!(peek.line, 1);
+        assert_eq!(peek.rect, Some(rect));
+        assert_eq!(peek.anchor_key, crate::peek::anchor_key(Some(rect)));
         assert_eq!(state.tabs().len(), before + 1, "hovering never opens a tab");
 
         // Only local Markdown links with a parsed target produce a card.
-        state.show_link_peek(Some("https://example.com/a.md"));
+        state.show_link_peek(Some("https://example.com/a.md"), Some(rect));
         assert!(state.link_peek().is_none(), "an external URL has no peek");
-        state.show_link_peek(Some("./missing.md"));
+        state.show_link_peek(Some("./missing.md"), Some(rect));
         assert!(state.link_peek().is_none(), "an unopened document has no peek");
-        state.show_link_peek(None);
+        state.show_link_peek(None, None);
         assert!(state.link_peek().is_none(), "leaving the link clears it");
+    }
+
+    #[test]
+    fn the_peek_anchor_follows_the_hovered_link_in_the_view_tree() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let index =
+            state.open_synthetic_file(temp.path().join("index.md"), "See [one](./target.md) and [two](./target.md).\n");
+        state.open_synthetic_file(temp.path().join("target.md"), "# Target\n\nA short preview paragraph.\n");
+        state.activate_tab(index);
+        let first_rect = [40.0, 100.0, 90.0, 18.0];
+        state.show_link_peek(Some("./target.md"), Some(first_rect));
+        let first_key = state.link_peek().expect("the first hover card").anchor_key.clone();
+
+        fn anchor_rect(runtime: &rune::Runtime<WindowState>, key: &str) -> [f32; 4] {
+            runtime
+                .elements()
+                .into_iter()
+                .find(|element| element.key.as_deref() == Some(key))
+                .expect("the hidden anchor is a real element in the headless view tree")
+                .rect
+        }
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 2.0));
+        runtime.frame(0.0);
+        assert_eq!(
+            anchor_rect(&runtime, &first_key),
+            [first_rect[0], first_rect[1] + first_rect[3], 0.0, 0.0],
+            "the anchor sits at the first link's bottom-left, not the article edge"
+        );
+
+        let second_rect = [180.0, 100.0, 60.0, 18.0];
+        runtime.update(|state, _| state.show_link_peek(Some("./target.md"), Some(second_rect)));
+        runtime.frame(1.0 / 60.0);
+        let second_key = runtime.state.link_peek().expect("the second hover card").anchor_key.clone();
+        assert_ne!(first_key, second_key, "moving to another link swaps the anchor key");
+        assert_eq!(
+            anchor_rect(&runtime, &second_key),
+            [second_rect[0], second_rect[1] + second_rect[3], 0.0, 0.0],
+            "the popover is anchored to the new link's position"
+        );
     }
 }

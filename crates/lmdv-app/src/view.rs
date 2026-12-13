@@ -57,6 +57,9 @@ pub const PRESENTATION_KEY: &str = "presentation";
 pub const PRESENTATION_SLIDE_KEY: &str = "presentation-slide";
 pub const PRESENTATION_SOURCE_KEY: &str = "presentation-source";
 pub const PRESENTATION_CLOSE_KEY: &str = "presentation-close";
+/// OI-218: a slide's source slice is bounded so a pathological document cannot
+/// stall a frame while its Markdown is re-parsed and rendered.
+pub const PRESENTATION_MAX_BYTES: usize = 24_000;
 
 /// OI-203: the structure minimap's strip, pinned over the article's own
 /// scrollbar. It lives in the empty right margin, so text selection and links
@@ -222,10 +225,11 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
 ///
 /// The modal owns the keyboard: arrows and Page Up/Down step through the
 /// slides built by [`crate::presentation::split`], Enter opens the source at
-/// the slide's first heading, Escape closes. It draws the slide's source slice
-/// as text — there is no webview and no document mutation — and every key is
-/// trapped so the article behind it never scrolls.
-fn presentation_overlay(state: &WindowState, _cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+/// the slide's first heading, Escape closes. It renders the slide's source
+/// slice through the normal `lmdv_md`/`lmdv_render` pipeline (OI-218) — there is
+/// no webview and no document mutation — and every key is trapped so the
+/// article behind it never scrolls.
+fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
     if !state.presentation.open {
         return;
     }
@@ -233,17 +237,55 @@ fn presentation_overlay(state: &WindowState, _cx: &Cx<WindowState>, kit: &Kit, l
     let slides = &state.presentation.slides;
     let index = state.presentation.index.min(slides.len().saturating_sub(1));
     let slide = slides.get(index);
-    let body = slide
-        .and_then(|slide| {
-            let model = state.active_tab().and_then(|tab| tab.view.reader.as_ref())?;
-            let mut source = model.source.get(slide.source.clone()).unwrap_or("").to_owned();
-            if source.len() > 24_000 {
-                source.truncate(24_000);
-                source.push('\n');
-            }
-            Some(source)
-        })
-        .unwrap_or_default();
+    // OI-218: draw the slide with the app's normal Markdown pipeline instead of
+    // dumping its source text. The slice comes from the active tab's parsed
+    // model, so headings, tables, code, math and callouts get the same roles,
+    // theme and typography as the reader. Each slide begins at a block boundary
+    // (a rule or an H1), so it is a standalone document; re-parsing the bounded
+    // slice is safe and never touches the network or a webview. Wires stay at
+    // their defaults: a slide is read-only, and navigation/"Go to source"
+    // remain the only interactions.
+    let slide_view = match slide {
+        Some(slide) => {
+            let source = state
+                .active_tab()
+                .and_then(|tab| tab.view.reader.as_ref())
+                .and_then(|model| model.source.get(slide.source.clone()))
+                .unwrap_or("");
+            let mut clipped;
+            let source = if source.len() > PRESENTATION_MAX_BYTES {
+                clipped = source[..PRESENTATION_MAX_BYTES].to_owned();
+                clipped.push('\n');
+                clipped.as_str()
+            } else {
+                source
+            };
+            let doc = lmdv_md::parse(source);
+            let look = state.current_appearance(cx.system_dark());
+            let scale = cx.env().scale;
+            let width = crate::settings::column_max_width(state.shared().prefs().reader.width)
+                .unwrap_or(reader::READER_MAX_WIDTH);
+            let math = crate::math::WindowMath::new(&state.math, look.theme.text, scale);
+            let doc_root = state
+                .presentation
+                .doc
+                .and_then(|id| state.shared.docs().get(id))
+                .and_then(|doc| state.document_root(&doc));
+            let images = crate::images::WindowImages::new(
+                state.image_cell(),
+                state.window_waker(),
+                state.shared().is_headless(),
+                doc_root,
+                width.min(look.theme.image_max_width),
+                scale,
+            );
+            let mut options = lmdv_render::RenderOptions::new(width, &look.style, &math, &images);
+            options.selectable = false;
+            options.sticky_tables = false;
+            lmdv_render::render(&doc, &look.theme, &options)
+        }
+        None => text(lmdv_i18n::t!("pres.empty").to_owned()).font(TextStyle::new(21.0, 400.0)).color(c.text_base),
+    };
     let title = state
         .presentation
         .doc
@@ -289,11 +331,12 @@ fn presentation_overlay(state: &WindowState, _cx: &Cx<WindowState>, kit: &Kit, l
                 .child(text(counter).key("presentation-counter").font(kit.ty.small).color(c.text_muted)),
         )
         .child(
-            col().key(PRESENTATION_SLIDE_KEY).min_h(0.0).grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(
-                text(slide.map_or_else(|| lmdv_i18n::t!("pres.empty").to_owned(), |_| body))
-                    .font(TextStyle::new(21.0, 400.0))
-                    .color(c.text_base),
-            ),
+            col()
+                .key(PRESENTATION_SLIDE_KEY)
+                .min_h(0.0)
+                .grow(1.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(slide_view),
         )
         .child(text(hint).key("presentation-hint").font(kit.ty.small).color(c.text_faint))
         .child(row().key("presentation-actions").gap(8.0).justify_end().child(source).child(close));
@@ -3333,11 +3376,17 @@ fn content_search_dialog(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Ki
         );
     }
     for (index, hit) in panel.hits.iter().enumerate() {
-        let file = hit
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| hit.path.to_string_lossy().into_owned());
+        // OI-220: an untitled/pasted hit has no file path. Show its tab's title
+        // instead so the row still says which open document matched.
+        let file = match hit.path_opt.as_deref() {
+            Some(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned()),
+            None => {
+                state.tabs().iter().find(|tab| tab.document_id() == Some(hit.doc)).map(Tab::title).unwrap_or_default()
+            }
+        };
         let label = format!("{file}:{} {}", hit.line, hit.snippet);
         rows = rows.child(
             row()
@@ -3690,7 +3739,13 @@ fn link_peek_popover(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             .color(c.text_faint),
     );
     let surface = popover::raised(kit, body, kit.radius.md);
-    layer.push(popover::anchored(kit, surface, crate::reader::ARTICLE_SCROLL_KEY, Placement::TopStart, 6.0));
+    // OI-219: anchor to a hidden zero-size element at the hovered link's hit
+    // box, not to the article viewport. The key changes as the pointer moves
+    // between links, so the card follows the link. The box is window points;
+    // the bottom-left is the same point the slash panel anchors at.
+    let (x, y) = peek.rect.map_or((0.0, 0.0), |[x, y, _, h]| (x, y + h));
+    layer.push(el().key(peek.anchor_key.clone()).absolute(x, y).size(0.0, 0.0));
+    layer.push(popover::anchored(kit, surface, &peek.anchor_key, Placement::TopStart, 6.0));
 }
 
 /// The compact `?` key list (H-05): four groups — Reading, App, Editing, Tabs —
@@ -4121,7 +4176,9 @@ pub fn scene_link_peek(state: &mut WindowState) {
     let index = state.open_synthetic_file(root.join("index.md"), "See [the target](./target.md) here.\n");
     state.open_synthetic_file(root.join("target.md"), "# Target\n\nA short preview paragraph.\n");
     state.activate_tab(index);
-    state.show_link_peek(Some("./target.md"));
+    // OI-219: a measured link box, so the card is anchored to the link in the
+    // headless tree rather than to the article viewport.
+    state.show_link_peek(Some("./target.md"), Some([140.0, 220.0, 120.0, 18.0]));
     state.left.set_open(false);
     state.right.set_open(false);
     state.ui.notice = None;
@@ -4587,6 +4644,30 @@ mod tests {
         assert!(has_key(&elements, PRESENTATION_SOURCE_KEY), "the source action is drawn");
         let dialog = elements.iter().find(|element| element.key.as_deref() == Some(PRESENTATION_KEY)).unwrap();
         assert_eq!(dialog.role, "dialog");
+    }
+
+    #[test]
+    fn a_presentation_renders_markdown_blocks_not_raw_source() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        scene_presentation(&mut state);
+        let elements = render(state);
+
+        // OI-218: the slide body is drawn by lmdv-render, so its heading, table
+        // and code carry the same roles as the reader instead of being one
+        // plain source-text element.
+        let headings: Vec<&ElementInfo> = elements.iter().filter(|element| element.role == "heading").collect();
+        assert!(
+            headings.iter().any(|heading| heading.text.as_deref() == Some("The quiet page")),
+            "the slide's h1 renders as a heading"
+        );
+        assert!(elements.iter().any(|element| element.role == "table"), "a GFM table renders in the slide");
+        assert!(elements.iter().any(|element| element.role == "code"), "fenced code renders in the slide");
+        assert!(elements.iter().any(|element| element.role == "math"), "display math renders in the slide");
+        assert!(
+            !elements.iter().any(|element| element.text.as_deref().is_some_and(|text| text.contains("```rust"))),
+            "no raw Markdown fence is dumped as slide text"
+        );
     }
 
     #[test]

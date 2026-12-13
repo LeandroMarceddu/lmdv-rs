@@ -12,6 +12,7 @@
 //! typing-adjacent work; the mailbox contract does not change.
 
 use std::collections::{HashMap, VecDeque};
+use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -92,6 +93,10 @@ pub enum JobMsg {
     /// show. `tab` and `doc` carry the caret's context so a late answer cannot
     /// insert into a tab the user has since switched away from.
     AssetStored { job: JobId, doc: DocumentId, tab: TabId, result: Result<String, String> },
+    /// A deleted or missing document's `assets/` folder was pruned on a worker
+    /// (OI-217). A missing folder is a successful no-op; nothing outside that
+    /// folder is ever touched. The result is informational only.
+    AssetsCleaned { job: JobId, path: PathBuf, result: Result<usize, String> },
     /// A wiki-style local link probe finished (L-03/L-11).
     ///
     /// `tab`, `doc`, `dest`, `fragment` and `placement` are the click's own
@@ -664,8 +669,25 @@ impl JobHub {
                         bytes
                     }
                 };
-                let stored =
-                    lmdv_io::assets::store_bytes(&worker_document, &name, &bytes).map_err(|error| error.to_string())?;
+                // OI-217: a repeated paste/drop name is never returned as
+                // AlreadyExists. Retry with `name-1`, `name-2`, … while keeping
+                // the no-overwrite guarantee (`store_bytes` opens with
+                // `create_new`), so a race with another writer cannot clobber
+                // an asset either.
+                let mut suffix = 0u32;
+                let stored = loop {
+                    let candidate = lmdv_io::assets::unique_asset_name(&name, suffix);
+                    match lmdv_io::assets::store_bytes(&worker_document, &candidate, &bytes) {
+                        Ok(stored) => break stored,
+                        Err(WriteError::Io { source, .. }) if source.kind() == io::ErrorKind::AlreadyExists => {
+                            suffix = suffix.saturating_add(1);
+                            if suffix == u32::MAX {
+                                return Err("too many assets share this name".to_owned());
+                            }
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    }
+                };
                 let relative = stored.relative.to_string_lossy();
                 Ok(format!("![]({})", lmdv_io::assets::markdown_destination(&relative)))
             })();
@@ -677,6 +699,32 @@ impl JobHub {
                 doc,
                 tab,
                 result: Err(format!("the asset worker could not start: {error}")),
+            });
+        }
+        job
+    }
+
+    /// Prunes a deleted or missing document's `assets/` folder on a worker
+    /// (OI-217).
+    ///
+    /// The caller (a watcher `Removed` event or a `NotFound` load) supplies only
+    /// the path; all filesystem access stays in `lmdv_io::assets::cleanup`.
+    /// With no references, every loose file directly inside that folder is
+    /// removed; a missing folder or sidecar is a no-op. The completion is
+    /// informational and deliberately silent in the UI.
+    pub fn cleanup_assets(&self, mailbox: Arc<WorkerMailbox>, path: PathBuf) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_path = path.clone();
+        let spawned = rune::task::spawn("lmdv-assets-cleanup", move || {
+            let result = lmdv_io::assets::cleanup(&worker_path, &[]).map_err(|error| error.to_string());
+            worker_mailbox.post(JobMsg::AssetsCleaned { job, path: worker_path, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::AssetsCleaned {
+                job,
+                path,
+                result: Err(format!("the asset cleanup worker could not start: {error}")),
             });
         }
         job
@@ -1174,6 +1222,108 @@ mod tests {
         assert_eq!(tab, 2);
         assert_eq!(result.expect("the store succeeds"), "![](assets/mypicture.png)");
         assert_eq!(std::fs::read(temp.path().join("assets/mypicture.png")).unwrap(), b"png");
+    }
+
+    /// Waits for one asset job and returns its link.
+    fn wait_asset(mailbox: &WorkerMailbox) -> Result<String, String> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            for message in mailbox.drain() {
+                let JobMsg::AssetStored { result, .. } = message else { continue };
+                return result;
+            }
+            assert!(Instant::now() < deadline, "the asset job never reported");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn repeated_asset_jobs_uniquify_names_instead_of_failing() {
+        let temp = TempDir::new().unwrap();
+        let document = temp.path().join("note.md");
+        let mailbox = Arc::new(WorkerMailbox::new(WindowId(1)));
+        let hub = JobHub::new();
+        for _ in 0..3 {
+            hub.store_asset(
+                mailbox.clone(),
+                DocumentId(7),
+                2,
+                document.clone(),
+                "My Picture.png".to_owned(),
+                AssetSource::Bytes(b"png".to_vec()),
+            );
+            let link = wait_asset(&mailbox).expect("each repeated paste stores a picture");
+            assert!(link.starts_with("![](assets/") && link.ends_with(".png)"), "{link}");
+        }
+        assert_eq!(std::fs::read(temp.path().join("assets/mypicture.png")).unwrap(), b"png");
+        assert_eq!(std::fs::read(temp.path().join("assets/mypicture-1.png")).unwrap(), b"png");
+        assert_eq!(std::fs::read(temp.path().join("assets/mypicture-2.png")).unwrap(), b"png");
+    }
+
+    #[test]
+    fn a_cleanup_job_prunes_a_deleted_document_s_assets_and_a_missing_folder_is_a_no_op() {
+        let temp = TempDir::new().unwrap();
+        let document = temp.path().join("note.md");
+        let mailbox = Arc::new(WorkerMailbox::new(WindowId(1)));
+        let hub = JobHub::new();
+
+        // Nothing to clean when the folder was never created.
+        hub.cleanup_assets(mailbox.clone(), document.clone());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut cleaned = None;
+        while cleaned.is_none() && Instant::now() < deadline {
+            for message in mailbox.drain() {
+                if let JobMsg::AssetsCleaned { result, .. } = message {
+                    cleaned = Some(result);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(cleaned.expect("the cleanup job reported").expect("a missing folder is a no-op"), 0);
+
+        let first = lmdv_io::assets::store_bytes(&document, "gone.png", b"orphan").expect("a loose asset");
+        let second = lmdv_io::assets::store_bytes(&document, "orphan.png", b"orphan").expect("another loose asset");
+        assert!(first.absolute.exists() && second.absolute.exists());
+        hub.cleanup_assets(mailbox.clone(), document);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut cleaned = None;
+        while cleaned.is_none() && Instant::now() < deadline {
+            for message in mailbox.drain() {
+                if let JobMsg::AssetsCleaned { result, .. } = message {
+                    cleaned = Some(result);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(cleaned.expect("the cleanup job reported").expect("the cleanup succeeds"), 2);
+        assert!(!first.absolute.exists(), "both loose files are pruned with an empty reference set");
+        assert!(!second.absolute.exists());
+    }
+
+    #[test]
+    fn a_watcher_delete_queues_the_document_asset_cleanup() {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("gone.md");
+        std::fs::write(&path, "before\n").unwrap();
+        let loose = lmdv_io::assets::store_bytes(&path, "orphan.png", b"orphan").expect("a loose asset");
+        assert!(loose.absolute.exists());
+
+        let mut state = WindowState::new(test_support::shared(&temp));
+        state.open_path(path.clone());
+        wait_for_load(&mut state, |state| {
+            state
+                .active_tab()
+                .and_then(|tab| tab.document())
+                .is_some_and(|doc| matches!(*doc.status.borrow(), lmdv_core::DocStatus::Ready))
+        });
+        std::fs::remove_file(&path).unwrap();
+        assert!(state.apply_file_event(lmdv_io::watch::FileEvent::Removed { path: path.clone() }));
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while loose.absolute.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!loose.absolute.exists(), "the watcher's delete pruned the loose asset on a worker");
     }
 
     /// Waits for one spellcheck completion.

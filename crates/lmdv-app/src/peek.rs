@@ -60,3 +60,21 @@ pub fn from_doc(doc: &MdDoc) -> Peek {
 fn plain(text: &str) -> String {
     text.chars().filter(|ch| *ch != OBJECT_CHAR).collect()
 }
+
+/// The element key of the hidden, zero-size popover anchor for the hovered link
+/// (OI-219).
+///
+/// Rune reports the hovered link's hit line box as `[left, top, width, height]`
+/// in window points. Quantising that rect to tenths of a point gives a key that
+/// stays put while the pointer remains on one link, and changes when it moves
+/// to another line or another link. The view mounts a zero-size element under
+/// that key and anchors the card to it, so the card follows the link instead of
+/// sitting at the article viewport's edge. `None` is the first frame, before a
+/// link box has been measured.
+pub fn anchor_key(rect: Option<[f32; 4]>) -> String {
+    let Some([x, y, w, h]) = rect else {
+        return "link-peek-anchor".to_owned();
+    };
+    let tenths = |value: f32| (value * 10.0).round() as i64;
+    format!("link-peek-anchor-{}-{}-{}-{}", tenths(x), tenths(y), tenths(w), tenths(h))
+}

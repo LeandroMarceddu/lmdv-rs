@@ -209,6 +209,27 @@ pub fn asset_file_name(name: &str, extension: &str) -> String {
     if extension.is_empty() { slug } else { format!("{slug}.{extension}") }
 }
 
+/// The `suffix`th spelling of an asset `name` (OI-217).
+///
+/// Suffix 0 is `name` unchanged; suffix 1 is `stem-1.ext`, suffix 2 is
+/// `stem-2.ext`, and so on. A name without an extension gets `-n` appended.
+/// The policy lives here as a pure helper so both the app's planner and the
+/// worker's retry loop agree on the spelling; the no-overwrite guarantee stays
+/// with [`store_bytes`]'s `create_new(true)` write. A worker advances `suffix`
+/// only when that write reports `AlreadyExists`, so a race with another writer
+/// cannot clobber a file.
+pub fn unique_asset_name(name: &str, suffix: u32) -> String {
+    if suffix == 0 {
+        return name.to_owned();
+    }
+    match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => {
+            format!("{stem}-{suffix}.{extension}")
+        }
+        _ => format!("{name}-{suffix}"),
+    }
+}
+
 /// A byte payload written into a document's `assets/` folder (OI-216).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredAsset {
@@ -420,6 +441,34 @@ mod tests {
         assert_eq!(asset_extension(".PNG/../x"), "pngx");
         assert_eq!(asset_file_name("", "png"), "pasted.png");
         assert_eq!(asset_file_name("Photo", "PNG"), "photo.png");
+    }
+
+    #[test]
+    fn unique_asset_names_add_a_number_before_the_extension() {
+        assert_eq!(unique_asset_name("photo.png", 0), "photo.png");
+        assert_eq!(unique_asset_name("photo.png", 1), "photo-1.png");
+        assert_eq!(unique_asset_name("photo.png", 2), "photo-2.png");
+        assert_eq!(unique_asset_name("a.tar.gz", 3), "a.tar-3.gz", "only the last extension gets the suffix");
+        assert_eq!(unique_asset_name("noext", 1), "noext-1");
+        assert_eq!(unique_asset_name(".hidden", 1), ".hidden-1", "a leading dot is not an extension");
+        assert_eq!(unique_asset_name("pasted.png", u32::MAX), "pasted-4294967295.png");
+    }
+
+    #[test]
+    fn repeated_stores_take_the_next_free_unique_name_without_overwriting() {
+        let temp = temp();
+        let root = fs::canonicalize(temp.path()).unwrap();
+        let document = root.join("note.md");
+        let mut stored = Vec::new();
+        for suffix in 0..4 {
+            let name = unique_asset_name("photo.png", suffix);
+            stored.push(store_bytes(&document, &name, format!("bytes-{suffix}").as_bytes()).expect("a unique store"));
+        }
+        let names: Vec<_> = stored.iter().map(|asset| asset.relative.to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["assets/photo.png", "assets/photo-1.png", "assets/photo-2.png", "assets/photo-3.png"]);
+        for (suffix, asset) in stored.iter().enumerate() {
+            assert_eq!(fs::read(&asset.absolute).unwrap(), format!("bytes-{suffix}").as_bytes());
+        }
     }
 
     #[test]

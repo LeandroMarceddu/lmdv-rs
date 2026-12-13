@@ -718,11 +718,13 @@
   `link-peek`, `table-tools`, `compare`, `annotations`, `presentation`,
   `focus-mode`. All commands are palette-discoverable; only `view.backlinks`
   and `view.content-search` have default chords.
-- Residuals recorded, not blocking the wave: asset cleanup has no in-app
-  document-deletion hook and repeated identical asset names are refused rather
-  than uniquified; presentation slides draw plain source text; link peek is
-  anchored to the article scroller; content search indexes file-backed open
-  documents only.
+- The four recorded residuals are fixed in a follow-up: watcher/load deletions
+  clean the document's `assets/` folder and repeated names are uniquified;
+  presentation slides render Markdown blocks; link peek anchors at the hovered
+  link box; content search indexes untitled documents and activates by tab id.
+- Minor accepted limits: a footnote defined in another slide does not resolve
+  inside the current slide; a first-frame hover with no Rune rect uses the
+  generic peek anchor; failed asset cleanup is silent.
 
 ## Next up
 

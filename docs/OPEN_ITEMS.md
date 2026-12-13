@@ -260,6 +260,10 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-214 | P8 feature | Presentation mode: `---` or H1 boundaries become full-screen slides |New modal mode with keyboard navigation Implemented in the 15-item feature wave; see docs/STATUS.md.| P8 | fixed |
 | OI-215 | P8 feature | Typewriter/focus mode: keep active line centred and dim surrounding blocks |Reader overlay + preference; no document mutation Implemented in the 15-item feature wave; see docs/STATUS.md.| P8 | fixed |
 | OI-216 | P8 feature | Paste/drop asset manager: save images under `assets/`, insert relative links, clean up on delete |IO job + editor links; no telemetry or network Implemented in the 15-item feature wave; see docs/STATUS.md.| P8 | fixed |
+| OI-217 | P8 feature | Asset cleanup has no in-app document-deletion hook; repeated identical asset names are refused rather than uniquified |Hook cleanup into external-deletion/watcher flow and uniquify stored asset names Implemented and verified by worker tests.| P8 | fixed |
+| OI-218 | P8 feature | Presentation slides draw plain source text instead of the rendered document |Render the slide source slice through lmdv-render Implemented and verified by worker tests.| P8 | fixed |
+| OI-219 | P8 feature | Link peek is anchored to article-scroll rather than the hovered link |Attach a positioned anchor at the link/pointer and anchor the popover to it Implemented and verified by worker tests.| P8 | fixed |
+| OI-220 | P8 feature | Content search indexes file-backed open documents only; untitled/pasted docs are skipped |Index all open parsed documents and activate by document id on hit Implemented and verified by worker tests.| P8 | fixed |
 
 ## 2. Resolved actions (examples)
 
