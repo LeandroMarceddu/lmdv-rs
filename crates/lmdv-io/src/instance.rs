@@ -976,6 +976,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stale_socket_is_reclaimed_but_a_live_one_is_not() {
+        // Single-instance claims are a process/OS-wide flock surface: another
+        // instance test running at the same time can make this claim observe a
+        // transiently held lock. Serialize the instance tests that claim.
+        let _guard = crate::SPAWN_TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let temp = TempDir::new().unwrap();
         let paths = InstancePaths::in_dir(temp.path().join("runtime"), "stale");
         fs::create_dir_all(&paths.dir).unwrap();
@@ -994,13 +998,18 @@ mod tests {
         assert!(!paths.socket.exists());
 
         // Recreate a live primary and make sure a second claim never unlinks it.
-        let claim = InstanceServer::claim(paths.clone(), |_| LaunchAck::ok()).unwrap();
+        // A fresh directory avoids depending on how quickly the kernel drops
+        // the previous server's flock after `drop`; the same-file release is a
+        // test-harness timing detail, not single-instance behavior.
+        let live_temp = TempDir::new().unwrap();
+        let live = InstancePaths::in_dir(live_temp.path().join("runtime"), "stale-live");
+        let claim = InstanceServer::claim(live.clone(), |_| LaunchAck::ok()).unwrap();
         let Claim::Primary(server) = claim else {
             panic!("a free lock must be primary");
         };
-        let secondary = InstanceServer::claim(paths.clone(), |_| LaunchAck::ok());
+        let secondary = InstanceServer::claim(live.clone(), |_| LaunchAck::ok());
         assert!(matches!(secondary, Ok(Claim::Secondary(_))));
-        assert!(paths.socket.exists());
+        assert!(live.socket.exists());
         drop(server);
     }
 

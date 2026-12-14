@@ -740,6 +740,19 @@
   keep a plain byte metric; shortcut conflicts are refused rather than stolen;
   EPUB nav labels are plain text per EPUB 3.
 
+## Test flake fixes (2026-12-15)
+
+- `images::tests::a_local_picture_resolves_and_decodes` built its cache in the
+  non-waiting (interactive) mode, so a slow decode could flip readiness after
+  `Image::wait()` returned and make the `refresh` assertion race. The test now
+  uses the waiting cache the headless path uses; 8/8 runs green.
+- `instance::tests::a_stale_socket_is_reclaimed_but_a_live_one_is_not` could
+  observe a single-instance `flock` as held while a `git` test's `Command::spawn`
+  briefly forked the process with the lock descriptor inherited. Git-spawning
+  tests and the claim test now share `SPAWN_TESTS` (test-only); 20/20 runs green
+  at 12 and 20 test threads. Product code is unchanged: no claim and spawn
+  happen in the same instant in one process.
+
 ## Next up
 
 **Next when work resumes:**

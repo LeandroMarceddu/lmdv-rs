@@ -416,7 +416,11 @@ mod tests {
         let temp = TempDir::new().unwrap();
         let root = temp.path();
         fs::write(root.join("a.png"), PNG).unwrap();
-        let images = state();
+        // `wait = true` makes `resolve` block on the decode before it stores
+        // the handle. With the interactive (non-waiting) state the readiness
+        // flip can land after `image.wait()` returns, which made the
+        // `refresh` assertion below flaky on slow CI machines.
+        let images = ImageCacheState::new(quiet_waker(), true);
         let image = images.resolve(root, "a.png", 32.0, 2.0).expect("a picture handle");
         image.wait().expect("decodes");
         assert_eq!(image.size(), Some([1, 1]));

@@ -359,6 +359,9 @@ mod tests {
 
     #[test]
     fn a_temp_repo_reports_modified_staged_and_untracked_files() {
+        // Spawning a child forks the test process; keep single-instance
+        // claims from observing that fork window (see SPAWN_TESTS).
+        let _spawn = crate::SPAWN_TESTS.lock().unwrap_or_else(|p| p.into_inner());
         if git_or_skip().is_none() {
             return;
         }
@@ -408,6 +411,9 @@ mod tests {
 
     #[test]
     fn a_name_with_spaces_and_a_dash_is_still_one_path() {
+        // Spawning a child forks the test process; keep single-instance
+        // claims from observing that fork window (see SPAWN_TESTS).
+        let _spawn = crate::SPAWN_TESTS.lock().unwrap_or_else(|p| p.into_inner());
         let raw = b"?? - odd name.md\0";
         let status = parse_porcelain_v1_z(raw);
         assert_eq!(status.get(Path::new("- odd name.md")), Some(GitFileStatus::Untracked));
@@ -415,6 +421,9 @@ mod tests {
 
     #[test]
     fn a_nested_document_resolves_its_root_without_a_prior_status_request() {
+        // Spawning a child forks the test process; keep single-instance
+        // claims from observing that fork window (see SPAWN_TESTS).
+        let _spawn = crate::SPAWN_TESTS.lock().unwrap_or_else(|p| p.into_inner());
         if git_or_skip().is_none() {
             return;
         }
@@ -441,6 +450,9 @@ mod tests {
 
     #[test]
     fn a_document_outside_a_worktree_is_a_clear_refusal() {
+        // Spawning a child forks the test process; keep single-instance
+        // claims from observing that fork window (see SPAWN_TESTS).
+        let _spawn = crate::SPAWN_TESTS.lock().unwrap_or_else(|p| p.into_inner());
         if git_or_skip().is_none() {
             return;
         }

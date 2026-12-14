@@ -25,6 +25,15 @@
 //!   registry registration with the Default apps hand-off, and the Linux XDG
 //!   desktop entry plus `mimeapps.list` defaults.
 
+/// Serializes tests that fork a child process with tests that hold a single-
+/// instance lock. `Command::spawn` forks before exec, so a child briefly
+/// inherits every open descriptor, including an `flock`ed lock file; under a
+/// highly parallel test run that can make an unrelated claim observe the lock
+/// as still held. Production code never claims and spawns at the same instant
+/// in the same process, so this guard exists only for the test binary.
+#[cfg(test)]
+pub(crate) static SPAWN_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub mod annotations;
 pub mod assets;
 pub mod assoc;
