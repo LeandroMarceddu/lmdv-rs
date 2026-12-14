@@ -1,8 +1,10 @@
-//! OI-237 regressions for the pure diagnostics engine.
+//! OI-237/OI-240/OI-241 regressions for the pure diagnostics engine.
 //!
 //! Wired from `diagnostics.rs` with `#[path]` so no shared crate-root module
-//! declaration is needed. Every test here is pure: an in-memory inventory, a
-//! parsed `MdDoc` and no filesystem, Rune or window state.
+//! declaration is needed. The spelling and metric tests are pure (an in-memory
+//! inventory and a parsed `MdDoc`); the OI-240/OI-241 end-to-end cases use a
+//! temp folder through the real worker inventory so the formats and symlinks
+//! are exercised without Rune or window state.
 
 use super::*;
 
@@ -116,21 +118,115 @@ fn a_tiny_file_with_huge_dimensions_is_oversized_by_pixels() {
 }
 
 #[test]
-fn undecodable_images_fall_back_to_file_size_and_say_unverified() {
-    let doc = lmdv_md::parse("![x](assets/huge.png)\n");
-    let files = inv(&[("assets/huge.png", MAX_IMAGE_BYTES + 1)]);
+fn malformed_images_are_a_real_finding_not_an_unverified_size_guess() {
+    let doc = lmdv_md::parse("![x](assets/broken.png)\n");
+    let size = 7u64;
+    let files = inv(&[(
+        "assets/broken.png",
+        size | lmdv_io::diagnostics::IMAGE_MALFORMED_FLAG | lmdv_io::diagnostics::IMAGE_PIXELS_FLAG,
+    )]);
     let findings = collect(&doc, Some(&files), MAX_IMAGE_BYTES);
-    let over = findings
+    let malformed = findings
         .iter()
-        .find(|finding| finding.kind == FindingKind::OversizedImage)
-        .expect("the untagged size still trips the byte cap");
-    assert!(over.detail.starts_with("assets/huge.png"));
-    assert!(over.detail.contains("unverified"));
-    assert!(over.detail.contains(&format!("{} bytes", MAX_IMAGE_BYTES + 1)));
+        .find(|finding| finding.kind == FindingKind::MalformedImage)
+        .expect("a truncated/malformed image is a real finding");
+    assert!(malformed.detail.starts_with("assets/broken.png"));
+    assert!(malformed.detail.contains("malformed"));
+    assert!(!malformed.detail.contains("unverified"));
+    assert_eq!(malformed.detail, format!("assets/broken.png ({size} bytes, malformed image)"));
 
-    let within = inv(&[("assets/huge.png", MAX_IMAGE_BYTES)]);
+    let huge_plain = inv(&[("assets/broken.png", MAX_IMAGE_BYTES + 1)]);
     assert!(
-        collect(&doc, Some(&within), MAX_IMAGE_BYTES).iter().all(|finding| finding.kind != FindingKind::OversizedImage)
+        collect(&doc, Some(&huge_plain), MAX_IMAGE_BYTES)
+            .iter()
+            .all(|finding| finding.kind != FindingKind::OversizedImage && finding.kind != FindingKind::MalformedImage),
+        "an unverified byte size is never reported as an image diagnostic"
+    );
+}
+
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut header = vec![0u8; 24];
+    header[..8].copy_from_slice(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    header[12..16].copy_from_slice(b"IHDR");
+    header[16..20].copy_from_slice(&width.to_be_bytes());
+    header[20..24].copy_from_slice(&height.to_be_bytes());
+    header
+}
+
+fn ico_header(width: u8, height: u8) -> Vec<u8> {
+    let mut header = vec![0u8; 22];
+    header[2..4].copy_from_slice(&1u16.to_le_bytes());
+    header[4..6].copy_from_slice(&1u16.to_le_bytes());
+    header[6] = width;
+    header[7] = height;
+    header
+}
+
+#[test]
+fn truncated_png_malformed_svg_ico_and_tiny_large_png_are_verified_end_to_end() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let mut truncated_png = png_header(100, 100);
+    truncated_png.truncate(12);
+    std::fs::write(temp.path().join("truncated.png"), &truncated_png).unwrap();
+    std::fs::write(temp.path().join("bad.svg"), b"<svg width=\"100\"").unwrap();
+    std::fs::write(temp.path().join("app.ico"), ico_header(32, 16)).unwrap();
+    std::fs::write(temp.path().join("huge.png"), png_header(10_000, 10_000)).unwrap();
+
+    let files = Inventory::new(lmdv_io::diagnostics::inventory(temp.path()).unwrap());
+    assert_eq!(files.size("app.ico"), Some((32u64 * 16) | lmdv_io::diagnostics::IMAGE_PIXELS_FLAG));
+    assert_eq!(files.size("huge.png"), Some(100_000_000 | lmdv_io::diagnostics::IMAGE_PIXELS_FLAG));
+    assert_eq!(
+        files.size("truncated.png"),
+        Some((truncated_png.len() as u64) | lmdv_io::diagnostics::IMAGE_MALFORMED_FLAG)
+    );
+
+    let doc = lmdv_md::parse("![a](truncated.png)\n\n![b](bad.svg)\n\n![c](app.ico)\n\n![d](huge.png)\n");
+    let findings = collect_with_limits(&doc, Some(&files), MAX_IMAGE_BYTES, 500);
+    let malformed: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::MalformedImage)
+        .map(|finding| finding.detail.as_str())
+        .collect();
+    assert_eq!(malformed.len(), 2, "truncated PNG and malformed SVG are malformed findings: {malformed:?}");
+    assert!(malformed.iter().any(|detail| detail.starts_with("truncated.png")));
+    assert!(malformed.iter().any(|detail| detail.starts_with("bad.svg")));
+    let oversized: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::OversizedImage)
+        .map(|finding| finding.detail.as_str())
+        .collect();
+    assert!(oversized.contains(&"app.ico (512 pixels)"), "{oversized:?}");
+    assert!(oversized.contains(&"huge.png (100000000 pixels)"), "{oversized:?}");
+    assert!(findings.iter().all(|finding| !finding.detail.contains("unverified")));
+}
+
+#[cfg(unix)]
+#[test]
+fn links_through_symlinked_files_and_directories_are_not_broken() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::TempDir::new().unwrap();
+    let root = temp.path();
+    let outside = tempfile::TempDir::new().unwrap();
+    std::fs::write(outside.path().join("note.md"), b"# Note\n").unwrap();
+    std::fs::create_dir_all(outside.path().join("pics")).unwrap();
+    std::fs::write(outside.path().join("pics/pic.png"), png_header(10, 10)).unwrap();
+    symlink(outside.path().join("note.md"), root.join("linked.md")).unwrap();
+    symlink(outside.path().join("pics"), root.join("linked-dir")).unwrap();
+    symlink(root.join("missing.md"), root.join("broken.md")).unwrap();
+
+    let doc = lmdv_md::parse("[ok](linked.md) [missing](broken.md)\n\n![pic](linked-dir/pic.png)\n");
+    let files = Inventory::new(lmdv_io::diagnostics::inventory(root).unwrap());
+    let findings = collect(&doc, Some(&files), MAX_IMAGE_BYTES);
+    let broken: Vec<_> = findings
+        .iter()
+        .filter(|finding| finding.kind == FindingKind::BrokenLink)
+        .map(|finding| finding.detail.as_str())
+        .collect();
+    assert_eq!(broken, ["broken.md"], "only the genuinely missing symlink target is broken");
+    assert!(
+        findings.iter().all(|finding| finding.kind != FindingKind::OversizedImage),
+        "the linked 10x10 image verifies as small"
     );
 }
 

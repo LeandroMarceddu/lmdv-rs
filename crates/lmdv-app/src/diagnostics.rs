@@ -7,27 +7,30 @@
 //! line then kind then message, so a panel, a test and a golden all see the
 //! same order. With no inventory, only the checks that need no files run.
 //!
-//! Five families are reported:
+//! Six families are reported:
 //!
 //! * a relative link/image destination that is not in the folder inventory;
 //! * a heading id used more than once;
 //! * a footnote reference with no definition (already recorded by the parser);
 //! * a file under `assets/` that no link or image references;
-//! * a referenced image whose decoded dimensions exceed the pixel budget, or
-//!   whose byte size exceeds the cap when the header could not be decoded
-//!   (that row says "unverified").
+//! * a referenced image whose verified dimensions exceed the pixel budget;
+//! * a referenced image whose bounded header is genuinely truncated or
+//!   malformed (OI-241), reported as a real finding rather than a byte-size
+//!   guess.
 //!
 //! OI-237: link spelling is shared with the real resolver in [`crate::links`],
 //! and oversized images use a bounded header probe from the worker inventory
-//! rather than file size alone.
+//! rather than file size alone. OI-240 follows symlinks in that inventory the
+//! way the real resolver does; OI-241 verifies every renderable image format.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use lmdv_md::{Block, DiagnosticCode, Inline, MdDoc};
 
-/// Referenced images larger than this are reported when their dimensions
-/// could not be verified (32 MiB, the reader's cap).
+/// The reader's asset byte cap (32 MiB), kept as a public limit for callers.
+/// Image diagnostics no longer guess from bytes: they use verified dimensions
+/// or a malformed-header verdict (OI-241).
 pub const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 /// Decoded images with more pixels than this are reported (64 megapixels,
 /// `lmdv_io::path_policy::MAX_IMAGE_PIXELS`).
@@ -41,6 +44,7 @@ pub enum FindingKind {
     UndefinedFootnote,
     OrphanAsset,
     OversizedImage,
+    MalformedImage,
 }
 
 impl FindingKind {
@@ -52,6 +56,7 @@ impl FindingKind {
             Self::UndefinedFootnote => "diag.undefinedFootnote",
             Self::OrphanAsset => "diag.orphanAsset",
             Self::OversizedImage => "diag.oversizedImage",
+            Self::MalformedImage => "diag.malformedImage",
         }
     }
 }
@@ -108,8 +113,10 @@ impl Inventory {
 /// Computes every finding for `doc`, using the default pixel budget
 /// ([`MAX_IMAGE_PIXELS`]).
 ///
-/// `inventory` gates the three file-backed checks; `max_image_bytes` bounds the
-/// unverified fallback and is a parameter so tests need no large real file.
+/// `inventory` gates the three file-backed checks. `max_image_bytes` is kept
+/// in the signature for compatibility; image findings now come only from
+/// verified dimensions or an explicit malformed-header verdict (OI-241), never
+/// from an unverified byte-size guess.
 pub fn collect(doc: &MdDoc, inventory: Option<&Inventory>, max_image_bytes: u64) -> Vec<Finding> {
     collect_with_limits(doc, inventory, max_image_bytes, MAX_IMAGE_PIXELS)
 }
@@ -119,7 +126,7 @@ pub fn collect(doc: &MdDoc, inventory: Option<&Inventory>, max_image_bytes: u64)
 pub fn collect_with_limits(
     doc: &MdDoc,
     inventory: Option<&Inventory>,
-    max_image_bytes: u64,
+    _max_image_bytes: u64,
     max_pixels: u64,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -210,9 +217,9 @@ pub fn collect_with_limits(
     if let Some(files) = inventory {
         for (destination, line, source) in images {
             if let Some(metric) = files.size(&destination)
-                && let Some(detail) = oversized_detail(&destination, metric, max_image_bytes, max_pixels)
+                && let Some((kind, detail)) = image_finding(&destination, metric, max_pixels)
             {
-                findings.push(Finding { kind: FindingKind::OversizedImage, detail, line, source });
+                findings.push(Finding { kind, detail, line, source });
             }
         }
         for (path, _) in files.assets() {
@@ -228,7 +235,12 @@ pub fn collect_with_limits(
     }
 
     findings.sort_by(|left, right| (left.line, left.kind, &left.detail).cmp(&(right.line, right.kind, &right.detail)));
-    findings.dedup();
+    // Block images and the inline-image source scan can name the same picture
+    // with slightly different source ranges; one finding per line/kind/detail
+    // is what the panel and goldens expect.
+    findings.dedup_by(|later, earlier| {
+        later.line == earlier.line && later.kind == earlier.kind && later.detail == earlier.detail
+    });
     findings
 }
 
@@ -276,17 +288,23 @@ fn normalize(destination: &str) -> Option<String> {
     crate::links::local_destination_spelling(destination).map(|(relative, _)| relative)
 }
 
-/// The detail line for an oversized image, or `None` when the file is within
-/// budget. A tagged metric is a verified pixel count from the worker's bounded
-/// header probe; an untagged metric is a byte size and the detail says so
-/// explicitly, because the dimensions could not be checked.
-fn oversized_detail(destination: &str, metric: u64, max_bytes: u64, max_pixels: u64) -> Option<String> {
+/// The finding for one inventoried image metric, or `None` when it is healthy.
+///
+/// A malformed flag is a real diagnostic regardless of size (OI-241). A
+/// tagged pixel count is checked against the pixel budget. A plain byte metric
+/// belongs to a format or probe the worker could not verify and is never
+/// turned into a byte-size guess.
+fn image_finding(destination: &str, metric: u64, max_pixels: u64) -> Option<(FindingKind, String)> {
+    if metric & lmdv_io::diagnostics::IMAGE_MALFORMED_FLAG != 0 {
+        let bytes = metric & !(lmdv_io::diagnostics::IMAGE_MALFORMED_FLAG | lmdv_io::diagnostics::IMAGE_PIXELS_FLAG);
+        return Some((FindingKind::MalformedImage, format!("{destination} ({bytes} bytes, malformed image)")));
+    }
     if metric & lmdv_io::diagnostics::IMAGE_PIXELS_FLAG != 0 {
         let pixels = metric & !lmdv_io::diagnostics::IMAGE_PIXELS_FLAG;
-        (pixels > max_pixels).then(|| format!("{destination} ({pixels} pixels)"))
-    } else {
-        (metric > max_bytes).then(|| format!("{destination} ({metric} bytes, unverified)"))
+        return (pixels > max_pixels)
+            .then(|| (FindingKind::OversizedImage, format!("{destination} ({pixels} pixels)")));
     }
+    None
 }
 
 /// Finds inline image destinations from the raw source.
@@ -368,11 +386,15 @@ mod tests {
     #[test]
     fn orphan_assets_and_oversized_images_are_found_without_any_files_on_disk() {
         let doc = lmdv_md::parse("![big](assets/big.png)\n");
-        let files = inventory(&[("assets/big.png", MAX_IMAGE_BYTES + 1), ("assets/unused.png", 3)]);
+        let pixels = MAX_IMAGE_PIXELS + 1;
+        let files = inventory(&[
+            ("assets/big.png", pixels | lmdv_io::diagnostics::IMAGE_PIXELS_FLAG),
+            ("assets/unused.png", 3),
+        ]);
         let findings = collect(&doc, Some(&files), MAX_IMAGE_BYTES);
         assert!(findings.iter().any(|finding| finding.kind == FindingKind::OversizedImage
             && finding.detail.starts_with("assets/big.png")
-            && finding.detail.contains("unverified")));
+            && finding.detail.contains(&format!("{pixels} pixels"))));
         assert!(
             findings
                 .iter()

@@ -729,6 +729,7 @@
   "focus.on": "Fokusmodus an",
   "focus.off": "Fokusmodus aus",
   "msg.assetStoreFailed": "Das Bild konnte nicht gespeichert werden: {err}",
+  "msg.assetCleanupFailed": "Assets für {path} konnten nicht bereinigt werden: {err}",
   "sel.words": "Wörter: {n}",
   "sel.chars": "Zeichen: {n}",
   "sel.lines": "Zeilen: {n}",
@@ -744,6 +745,7 @@
   "diag.undefinedFootnote": "Undefinierte Fußnote",
   "diag.orphanAsset": "Ungenutztes Asset",
   "diag.oversizedImage": "Zu großes Bild",
+  "diag.malformedImage": "Fehlerhaftes Bild",
   "diag.count": "{n} Befunde",
   "cmd.snapshotHistory": "Versionsverlauf…",
   "snap.title": "Versionsverlauf",
@@ -765,6 +767,8 @@
   "set.shortcutSet": "Tastenkürzel geändert zu {chord}",
   "set.shortcutResetNotice": "Tastenkürzel auf Standard zurückgesetzt",
   "set.shortcutUnbound": "Keines",
+  "set.shortcutUnbind": "Bindung lösen",
+  "set.shortcutUnboundNotice": "Tastenkürzel entfernt; {cmd} verwendet wieder die Standardbelegung",
   "set.pageTheme": "Design-Editor",
   "set.themeDetail": "Bearbeite eine Kopie des aktiven Designs; die vier integrierten Designs bleiben unverändert. Änderungen werden sofort angezeigt.",
   "set.themeColors": "Farben",
@@ -802,5 +806,6 @@
   "share.epub": "Als EPUB speichern",
   "share.epubHint": "Offline-EPUB 3 mit eingebetteten Ressourcen",
   "filter.epub": "EPUB",
-  "msg.epubFailed": "Die EPUB konnte nicht geschrieben werden: {err}"
+  "msg.epubFailed": "Die EPUB konnte nicht geschrieben werden: {err}",
+  "pres.truncated": "Folie nach {kb} KB abgeschnitten."
 }

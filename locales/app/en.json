@@ -729,6 +729,7 @@
   "focus.on": "Focus mode on",
   "focus.off": "Focus mode off",
   "msg.assetStoreFailed": "The image could not be saved: {err}",
+  "msg.assetCleanupFailed": "Could not clean up assets for {path}: {err}",
   "sel.words": "Words: {n}",
   "sel.chars": "Characters: {n}",
   "sel.lines": "Lines: {n}",
@@ -744,6 +745,7 @@
   "diag.undefinedFootnote": "Undefined footnote",
   "diag.orphanAsset": "Unused asset",
   "diag.oversizedImage": "Oversized image",
+  "diag.malformedImage": "Malformed image",
   "diag.count": "{n} findings",
   "cmd.snapshotHistory": "Version history…",
   "snap.title": "Version history",
@@ -765,6 +767,8 @@
   "set.shortcutSet": "Shortcut changed to {chord}",
   "set.shortcutResetNotice": "Shortcuts reset to defaults",
   "set.shortcutUnbound": "None",
+  "set.shortcutUnbind": "Unbind",
+  "set.shortcutUnboundNotice": "Shortcut removed; {cmd} uses its default again",
   "set.pageTheme": "Theme editor",
   "set.themeDetail": "Edit a copy of the active theme; the four built-in themes stay unchanged. Changes preview at once.",
   "set.themeColors": "Colors",
@@ -802,5 +806,6 @@
   "share.epub": "Save as EPUB",
   "share.epubHint": "Offline EPUB 3 with embedded assets",
   "filter.epub": "EPUB",
-  "msg.epubFailed": "The EPUB could not be written: {err}"
+  "msg.epubFailed": "The EPUB could not be written: {err}",
+  "pres.truncated": "Slide truncated at {kb} KB."
 }

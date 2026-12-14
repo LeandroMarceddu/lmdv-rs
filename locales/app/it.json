@@ -729,6 +729,7 @@
   "focus.on": "Modalità concentrazione attiva",
   "focus.off": "Modalità concentrazione disattivata",
   "msg.assetStoreFailed": "Impossibile salvare l'immagine: {err}",
+  "msg.assetCleanupFailed": "Impossibile pulire le risorse di {path}: {err}",
   "sel.words": "Parole: {n}",
   "sel.chars": "Caratteri: {n}",
   "sel.lines": "Righe: {n}",
@@ -744,6 +745,7 @@
   "diag.undefinedFootnote": "Nota a piè di pagina non definita",
   "diag.orphanAsset": "Risorsa inutilizzata",
   "diag.oversizedImage": "Immagine troppo grande",
+  "diag.malformedImage": "Immagine malformata",
   "diag.count": "{n} problemi rilevati",
   "cmd.snapshotHistory": "Cronologia versioni…",
   "snap.title": "Cronologia versioni",
@@ -765,6 +767,8 @@
   "set.shortcutSet": "Scorciatoia cambiata in {chord}",
   "set.shortcutResetNotice": "Scorciatoie ripristinate alle predefinite",
   "set.shortcutUnbound": "Nessuna",
+  "set.shortcutUnbind": "Rimuovi scorciatoia",
+  "set.shortcutUnboundNotice": "Scorciatoia rimossa; {cmd} usa di nuovo quella predefinita",
   "set.pageTheme": "Editor del tema",
   "set.themeDetail": "Modifica una copia del tema attivo; i quattro temi predefiniti restano invariati. Le modifiche sono visibili subito.",
   "set.themeColors": "Colori",
@@ -802,5 +806,6 @@
   "share.epub": "Salva come EPUB",
   "share.epubHint": "EPUB 3 offline con risorse incorporate",
   "filter.epub": "EPUB",
-  "msg.epubFailed": "Impossibile scrivere l'EPUB: {err}"
+  "msg.epubFailed": "Impossibile scrivere l'EPUB: {err}",
+  "pres.truncated": "Diapositiva troncata a {kb} KB."
 }

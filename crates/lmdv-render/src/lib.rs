@@ -84,6 +84,7 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use lmdv_md::MdDoc;
@@ -740,24 +741,73 @@ impl<'a> RenderOptions<'a> {
 /// and the highlights that touch the block, and wires disable memoisation so app
 /// handlers never go stale.
 pub fn render(doc: &MdDoc, theme: &DocTheme, opts: &RenderOptions<'_>) -> El {
-    render_with(doc, theme, opts, None)
+    render_with(doc, theme, opts, None, None)
 }
 
 /// Renders only the top-level blocks in `range` from the **whole** `doc` model.
 ///
 /// Additive to [`render`]: existing callers and `RenderOptions` are unchanged,
-/// and `render` is exactly `render_bounded` with no bound. The generated
-/// footnote section is still drawn even when its block is outside `range`, so a
-/// reference in a shown block resolves against definitions elsewhere in the
-/// document (OI-235: a presentation slide whose footnote is on another slide).
-/// Code copy destinations still count every block, not just the shown ones.
+/// and `render` is exactly `render_bounded` with no bound. Footnote definitions
+/// resolve against the whole model even when they live outside `range`
+/// (OI-235), but the generated section only draws the footnotes referenced by
+/// the shown blocks (OI-242); a slide with no references has no footnote
+/// section. Code copy destinations still count every block, not just the shown
+/// ones.
 pub fn render_bounded(
     doc: &MdDoc,
     theme: &DocTheme,
     opts: &RenderOptions<'_>,
     range: impl Into<std::ops::Range<usize>>,
 ) -> El {
-    render_with(doc, theme, opts, Some(range.into()))
+    render_with(doc, theme, opts, Some(range.into()), None)
+}
+
+/// Renders top-level blocks in `range` with a real source-byte bound (OI-243).
+///
+/// Additive to [`render_bounded`]: blocks whose source span starts at or after
+/// `max_source` are omitted, and the boundary block whose span crosses
+/// `max_source` has its rendered content truncated at a safe UTF-8 and inline
+/// boundary. `max_source` is an absolute byte offset in [`MdDoc::source`].
+/// Footnotes still resolve against the full model (OI-235) and are limited to
+/// the notes referenced by the shown blocks (OI-242).
+pub fn render_bounded_bytes(
+    doc: &MdDoc,
+    theme: &DocTheme,
+    opts: &RenderOptions<'_>,
+    range: impl Into<std::ops::Range<usize>>,
+    max_source: usize,
+) -> El {
+    render_with(doc, theme, opts, Some(range.into()), Some(max_source))
+}
+
+/// The footnotes referenced by a bounded range's blocks (OI-242), including
+/// notes referenced transitively inside a shown definition.
+fn bounded_footnotes(doc: &MdDoc, range: &std::ops::Range<usize>) -> BTreeSet<String> {
+    let mut labels = BTreeSet::new();
+    let len = doc.blocks.len();
+    let start = range.start.min(len);
+    let end = range.end.min(len).max(start);
+    for block in &doc.blocks[start..end] {
+        if !matches!(block, lmdv_md::Block::FootnoteDefs) {
+            block::collect_footnote_labels(block, &mut labels);
+        }
+    }
+    let mut pending: Vec<String> = labels.iter().cloned().collect();
+    while let Some(label) = pending.pop() {
+        let Some(footnote) = doc.footnotes.iter().find(|footnote| footnote.label == label) else {
+            continue;
+        };
+        let mut nested = BTreeSet::new();
+        for block in &footnote.blocks {
+            block::collect_footnote_labels(block, &mut nested);
+        }
+        for label in nested {
+            if labels.insert(label.clone()) {
+                pending.push(label);
+            }
+        }
+    }
+    labels
 }
 
 fn render_with(
@@ -765,6 +815,7 @@ fn render_with(
     theme: &DocTheme,
     opts: &RenderOptions<'_>,
     block_range: Option<std::ops::Range<usize>>,
+    source_limit: Option<usize>,
 ) -> El {
     use std::hash::{Hash, Hasher};
     // One pass over the source per view build identifies the document to the
@@ -773,6 +824,7 @@ fn render_with(
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     doc.source.as_ref().hash(&mut hasher);
     let source_hash = hasher.finish();
+    let footnote_filter = block_range.as_ref().map(|range| bounded_footnotes(doc, range));
     let r = block::Renderer {
         doc,
         theme,
@@ -784,6 +836,8 @@ fn render_with(
         code_base: std::cell::Cell::new(0),
         preview: std::cell::RefCell::new(PreviewBlock::default()),
         html_maps: std::cell::RefCell::new((usize::MAX, Vec::new())),
+        footnote_filter,
+        source_limit,
     };
     r.article(block_range.as_ref())
 }

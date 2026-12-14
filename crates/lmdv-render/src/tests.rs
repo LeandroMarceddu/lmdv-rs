@@ -12,7 +12,7 @@ use rune_kit::markdown::MarkdownStyle;
 
 use crate::{
     AllClosed, DocLabels, DocTheme, Highlight, HighlightKind, LinkWire, MathImage, MathResolver, NoImages, NoMath,
-    RenderOptions, render, render_bounded,
+    RenderOptions, render, render_bounded, render_bounded_bytes,
 };
 
 const FEATURES: &str = include_str!("../../../tests/fixtures/test-features.md");
@@ -692,6 +692,8 @@ fn a_resolved_media_card_is_keyed_from_src_and_keeps_the_open_chip() {
                 code_base: Cell::new(0),
                 preview: RefCell::new(Default::default()),
                 html_maps: RefCell::new((usize::MAX, Vec::new())),
+                footnote_filter: None,
+                source_limit: None,
             };
             // The production call site attaches the player with
             // `.video(&player, SurfaceFit::Fit)`. This test exercises the same
@@ -984,22 +986,33 @@ struct RangeScene {
     theme: DocTheme,
     style: MarkdownStyle,
     range: Option<std::ops::Range<usize>>,
+    limit: Option<usize>,
 }
 
 fn range_tree(source: &str, range: Option<std::ops::Range<usize>>) -> Vec<rune::runtime::ElementInfo> {
+    range_tree_limited(source, range, None)
+}
+
+fn range_tree_limited(
+    source: &str,
+    range: Option<std::ops::Range<usize>>,
+    limit: Option<usize>,
+) -> Vec<rune::runtime::ElementInfo> {
     let state = RangeScene {
         doc: lmdv_md::parse(source),
         theme: DocTheme::neutral(false),
         style: MarkdownStyle::neutral(false),
         range,
+        limit,
     };
     let mut runtime = rune::Runtime::new(
         state,
         |scene: &RangeScene, _: &mut Cx<RangeScene>| {
             let opts = RenderOptions::new(760.0, &scene.style, &NoMath, &NoImages);
-            match scene.range.clone() {
-                Some(range) => render_bounded(&scene.doc, &scene.theme, &opts, range),
-                None => render(&scene.doc, &scene.theme, &opts),
+            match (scene.range.clone(), scene.limit) {
+                (Some(range), Some(limit)) => render_bounded_bytes(&scene.doc, &scene.theme, &opts, range, limit),
+                (Some(range), None) => render_bounded(&scene.doc, &scene.theme, &opts, range),
+                (None, _) => render(&scene.doc, &scene.theme, &opts),
             }
         },
         (760.0, 4000.0),
@@ -1049,6 +1062,109 @@ fn a_missing_footnote_stays_literal_in_a_bounded_view() {
     let one = range_tree(source, Some(0..first_rule(source)));
     assert!(tree_has(&one, "[^gone]"), "an undefined reference keeps its literal text");
     assert!(!one.iter().any(|element| element.key.as_deref() == Some("fn-gone")), "no entry is invented");
+}
+
+#[test]
+fn a_bounded_slide_shows_a_footnote_defined_on_the_same_slide() {
+    let source = "# One\n\nA claim.[^same]\n\n[^same]: The same-slide note.\n";
+    let doc = lmdv_md::parse(source);
+    let full = range_tree(source, Some(0..doc.blocks.len()));
+    assert!(tree_has(&full, "The same-slide note"), "the same-slide definition draws");
+    assert!(full.iter().any(|element| element.key.as_deref() == Some("fn-same")));
+    assert!(full.iter().any(|element| element.key.as_deref() == Some("fn:same")), "the reference links to its entry");
+}
+
+#[test]
+fn two_bounded_slides_each_show_only_their_own_footnote() {
+    let source = concat!(
+        "# One\n\nFirst claim.[^a]\n\n---\n\n",
+        "# Two\n\nSecond claim.[^b]\n\n",
+        "[^a]: Note A.\n[^b]: Note B.\n",
+    );
+    let doc = lmdv_md::parse(source);
+    let rule = first_rule(source);
+    let one = range_tree(source, Some(0..rule));
+    let two = range_tree(source, Some(rule + 1..doc.blocks.len()));
+
+    assert!(tree_has(&one, "First claim"), "slide one prose renders");
+    assert!(tree_has(&one, "Note A"), "slide one draws its own note");
+    assert!(!tree_has(&one, "Note B"), "slide one does not draw slide two's note");
+    assert!(one.iter().any(|element| element.key.as_deref() == Some("fn-a")));
+    assert!(!one.iter().any(|element| element.key.as_deref() == Some("fn-b")));
+
+    assert!(tree_has(&two, "Second claim"), "slide two prose renders");
+    assert!(tree_has(&two, "Note B"), "slide two draws its own note");
+    assert!(!tree_has(&two, "Note A"), "slide two does not draw slide one's note");
+    assert!(two.iter().any(|element| element.key.as_deref() == Some("fn-b")));
+    assert!(!two.iter().any(|element| element.key.as_deref() == Some("fn-a")));
+}
+
+#[test]
+fn a_bounded_slide_with_no_footnote_references_has_no_footnote_section() {
+    let source =
+        concat!("# One\n\nA claim.[^note]\n\n---\n\n", "# Two\n\nPlain prose.\n\n", "[^note]: The note text.\n",);
+    let doc = lmdv_md::parse(source);
+    let rule = first_rule(source);
+    let two = range_tree(source, Some(rule + 1..doc.blocks.len()));
+    assert!(tree_has(&two, "Plain prose"));
+    assert!(!tree_has(&two, "The note text"), "no definition text on a slide with no references");
+    assert!(
+        !two.iter().any(|element| element.key.as_deref() == Some(crate::FOOTNOTES_KEY)),
+        "no footnote section is drawn"
+    );
+    assert!(!two.iter().any(|element| element.key.as_deref() == Some("fn-note")));
+}
+
+#[test]
+fn a_bounded_slide_with_only_a_missing_definition_draws_no_footnote_section() {
+    let source =
+        concat!("# One\n\nA claim.[^gone]\n\n---\n\n", "# Two\n\nA real note.[^ok]\n\n", "[^ok]: The real note.\n",);
+    let rule = first_rule(source);
+    let one = range_tree(source, Some(0..rule));
+    assert!(tree_has(&one, "[^gone]"), "the missing reference stays literal");
+    assert!(!one.iter().any(|element| element.key.as_deref() == Some("fn-gone")));
+    assert!(
+        !one.iter().any(|element| element.key.as_deref() == Some(crate::FOOTNOTES_KEY)),
+        "a slide whose only reference has no definition draws no footnote section"
+    );
+    assert!(!tree_has(&one, "The real note"), "another slide's note is not shown");
+}
+
+#[test]
+fn a_single_oversized_block_is_truncated_at_a_safe_byte_boundary() {
+    let mut source = String::from("# Big\n\n");
+    for _ in 0..600 {
+        source.push('é');
+    }
+    source.push_str("TAILMARKER\n");
+    let doc = lmdv_md::parse(&source);
+    let limit = 121usize;
+    let tree = range_tree_limited(&source, Some(0..doc.blocks.len()), Some(limit));
+    let text = tree
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .find(|text| text.starts_with("é"))
+        .expect("the paragraph is drawn");
+    assert!(text.len() <= limit, "the drawn text is bounded by the byte cap: {}", text.len());
+    assert!(text.len() % 2 == 0, "the cut stayed on a UTF-8 character boundary");
+    assert!(text.is_char_boundary(text.len()));
+    assert!(!text.contains("TAILMARKER"), "the content past the cap is not drawn");
+    assert!(!tree_has(&tree, "TAILMARKER"));
+}
+
+#[test]
+fn truncating_an_inline_block_keeps_spans_links_and_formulas_valid() {
+    let source = "**[bold](https://example.com) and `code` and $x+y$ tail** tail tail tail tail tail tail tail tail\n";
+    let doc = lmdv_md::parse(source);
+    let limit = 22usize;
+    let tree = range_tree_limited(source, Some(0..doc.blocks.len()), Some(limit));
+    let text = tree
+        .iter()
+        .filter_map(|element| element.text.as_deref())
+        .find(|text| text.contains("bold"))
+        .expect("some paragraph text is drawn");
+    assert!(text.len() <= limit, "the drawn inline text respects the cap: {text:?}");
+    assert!(!tree_has(&tree, "tail tail tail tail"));
 }
 
 #[test]

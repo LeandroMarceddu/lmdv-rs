@@ -18,11 +18,11 @@ use crate::settings::{
     SETTINGS_FONT, SETTINGS_FORMAT_BAR, SETTINGS_GENERAL, SETTINGS_KEY, SETTINGS_LANGUAGE, SETTINGS_LANGUAGE_TRIGGER,
     SETTINGS_LARGE_FILE, SETTINGS_PAGE, SETTINGS_PANEL, SETTINGS_PANELS, SETTINGS_RESET, SETTINGS_RESET_CANCEL,
     SETTINGS_RESET_CONFIRM, SETTINGS_RESTORE, SETTINGS_SCRIM, SETTINGS_SHORTCUT_RESET, SETTINGS_SHORTCUT_ROW,
-    SETTINGS_SHORTCUTS, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK, SETTINGS_THEME, SETTINGS_THEME_EDITOR,
-    SETTINGS_THEME_EXPORT, SETTINGS_THEME_IMPORT, SETTINGS_THEME_INPUT, SETTINGS_THEME_RESET, SETTINGS_THEME_TOKEN,
-    SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, SettingsPage, THEMES, TOOLBAR_BUTTON_SIZES,
-    column_width_label, default_markdown_detail, default_markdown_supported, font_label, large_file_label,
-    line_height_label, side_size_label, theme_index, theme_label, toolbar_button_size_label,
+    SETTINGS_SHORTCUT_UNBIND, SETTINGS_SHORTCUTS, SETTINGS_SIZE, SETTINGS_SPACING, SETTINGS_SPELLCHECK, SETTINGS_THEME,
+    SETTINGS_THEME_EDITOR, SETTINGS_THEME_EXPORT, SETTINGS_THEME_IMPORT, SETTINGS_THEME_INPUT, SETTINGS_THEME_RESET,
+    SETTINGS_THEME_TOKEN, SETTINGS_TITLE, SETTINGS_TOOLBAR_SIZE, SETTINGS_WIDTH, SIDE_SIZES, SettingsPage, THEMES,
+    TOOLBAR_BUTTON_SIZES, column_width_label, default_markdown_detail, default_markdown_supported, font_label,
+    large_file_label, line_height_label, side_size_label, theme_index, theme_label, toolbar_button_size_label,
 };
 use crate::theme_editor::{COLOR_TOKENS, SPACING_TOKENS, token_label};
 use crate::window::WindowState;
@@ -181,7 +181,23 @@ fn shortcuts_page(state: &WindowState, kit: &Kit) -> El {
             .on_press(move |state: &mut WindowState, _: &mut Tx| state.start_shortcut_recording(id.to_owned()))
             .build(kit)
             .key(format!("{SETTINGS_SHORTCUT_ROW}{id}"));
-        rows = rows.child(setting_row(&format!("settings-shortcut-item-{id}"), &label, None, chord, kit));
+        // OI-239: only a command with an override gets an Unbind control.
+        // Clearing it restores the shipped caption in Help, the palette and
+        // the compact `?` overlay on the next frame, since each resolves its
+        // keycaps from the overrides it reads while drawing.
+        let mut controls = row().gap(8.0).center_y().child(chord);
+        if state.shared().prefs().shortcut(id).is_some() {
+            controls = controls.child(
+                Button::new(lmdv_i18n::t!("set.shortcutUnbind"))
+                    .variant(ButtonVariant::Outline)
+                    .on_press(move |state: &mut WindowState| {
+                        state.unbind_shortcut(id);
+                    })
+                    .build(kit)
+                    .key(format!("{SETTINGS_SHORTCUT_UNBIND}{id}")),
+            );
+        }
+        rows = rows.child(setting_row(&format!("settings-shortcut-item-{id}"), &label, None, controls, kit));
     }
     if let Some(conflict) = &state.settings.last_conflict {
         let title = crate::commands::lookup_command(&conflict.command)
@@ -787,10 +803,14 @@ pub fn scene_settings(state: &mut WindowState) {
 }
 
 /// The `settings-shortcuts` headless scene: the command list with the shipped
-/// chords and an armed recording button.
+/// chords, one override (so an Unbind row is visible, OI-239) and an armed
+/// recording button.
 pub fn scene_settings_shortcuts(state: &mut WindowState) {
     scene_settings(state);
     state.set_settings_page(SettingsPage::Shortcuts);
+    state.scene_prefs(|prefs| {
+        prefs.set_shortcut("file.new-tab", "Ctrl+F6");
+    });
     state.start_shortcut_recording("file.save".into());
 }
 
@@ -887,9 +907,56 @@ mod tests {
             "every command has a chord button"
         );
         assert!(node(&tree, SETTINGS_SHORTCUT_RESET).is_some(), "Reset defaults is present");
+        assert!(
+            node(&tree, &format!("{SETTINGS_SHORTCUT_UNBIND}file.new-tab")).is_some(),
+            "the seeded override row carries an Unbind button"
+        );
         assert!(node(&tree, "settings-page-1").is_some(), "the page selector is present");
         let save = node(&tree, &format!("{SETTINGS_SHORTCUT_ROW}file.save")).unwrap();
         assert_eq!(save.get("name").and_then(|value| value.as_str()), Some(lmdv_i18n::t!("set.shortcutRecording")));
+    }
+
+    #[test]
+    fn oi239_unbind_button_disappears_and_the_default_chord_returns_after_redraw() {
+        lmdv_i18n::with_locale("en", || {
+            let temp = TempDir::new().unwrap();
+            let mut state = WindowState::new(crate::test_support::shared(&temp));
+            scene_settings(&mut state);
+            state.set_settings_page(SettingsPage::Shortcuts);
+            state.assign_shortcut("file.save", "Ctrl+Alt+S".to_owned()).expect("a test override");
+
+            let unbind = format!("{SETTINGS_SHORTCUT_UNBIND}file.save");
+            let chord = format!("{SETTINGS_SHORTCUT_ROW}file.save");
+            let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(true, 1.0));
+
+            runtime.frame(0.0);
+            let before = runtime.accessibility_json();
+            assert_eq!(
+                node(&before, &unbind).and_then(|row| row.get("name")).and_then(|value| value.as_str()),
+                Some(lmdv_i18n::t!("set.shortcutUnbind")),
+                "only an override row carries an Unbind button"
+            );
+            assert_eq!(
+                node(&before, &chord).and_then(|row| row.get("name")).and_then(|value| value.as_str()),
+                Some("Ctrl+Alt+S"),
+                "the override chord is shown before unbinding"
+            );
+
+            // Pressing Unbind calls the model action, which clears the override
+            // and broadcasts a redraw to every window.
+            runtime.update(|state, _| {
+                assert!(state.unbind_shortcut("file.save"));
+            });
+            runtime.frame(1.0 / 60.0);
+            let after = runtime.accessibility_json();
+            assert!(node(&after, &unbind).is_none(), "Unbind disappears once the override is gone");
+            assert_eq!(
+                node(&after, &chord).and_then(|row| row.get("name")).and_then(|value| value.as_str()),
+                Some("Ctrl+S"),
+                "the shipped default chord is redrawn"
+            );
+            assert!(runtime.state.shared().prefs().shortcut("file.save").is_none(), "the override is persisted away");
+        });
     }
 
     #[test]

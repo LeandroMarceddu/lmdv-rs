@@ -92,6 +92,8 @@ pub const SETTINGS_PAGE: &str = "settings-page";
 pub const SETTINGS_SHORTCUTS: &str = "settings-shortcuts";
 /// One command's shortcut button, suffixed with its index in the list.
 pub const SETTINGS_SHORTCUT_ROW: &str = "settings-shortcut-row-";
+/// An override row's “Unbind” button, suffixed with the command id (OI-239).
+pub const SETTINGS_SHORTCUT_UNBIND: &str = "settings-shortcut-unbind-";
 /// The shortcut list's “Reset defaults” button.
 pub const SETTINGS_SHORTCUT_RESET: &str = "settings-shortcut-reset";
 /// The live theme editor section.
@@ -764,6 +766,32 @@ impl WindowState {
         Ok(())
     }
 
+    /// Drops one command's override so it answers to its shipped chord again
+    /// (OI-239). This is the per-command form of [`Self::reset_shortcuts`]: it
+    /// uses the same `Prefs::clear_shortcut` model path, persists and broadcasts
+    /// through `patch_prefs`, and redraws every window. Help, the palette and
+    /// the compact `?` overlay resolve their captions from the overrides each
+    /// frame, so removing this command's override restores its default chord in
+    /// all three without any extra wiring.
+    ///
+    /// Returns whether an override was actually removed; a command with no
+    /// override is a no-op.
+    pub fn unbind_shortcut(&mut self, id: &str) -> bool {
+        if crate::commands::lookup_command(id).is_none() || self.shared().prefs().shortcut(id).is_none() {
+            return false;
+        }
+        self.patch_prefs(|prefs| {
+            prefs.clear_shortcut(id);
+        });
+        self.settings.recording = None;
+        self.settings.last_conflict = None;
+        let title = crate::commands::lookup_command(id)
+            .map(|command| crate::commands::command_title(self, command))
+            .unwrap_or_else(|| id.to_owned());
+        self.notice(lmdv_i18n::t!("set.shortcutUnboundNotice", "cmd" => title));
+        true
+    }
+
     /// Returns every command to its shipped chord, leaving all other settings.
     pub fn reset_shortcuts(&mut self) {
         self.patch_prefs(|prefs| {
@@ -1267,6 +1295,52 @@ mod tests {
         assert!(state.settings_key(&KeyEvent { key: Key::Escape, mods: rune::Mods::default() }, &mut tx));
         assert_eq!(state.settings.recording, None);
         assert_eq!(state.shared().prefs().shortcut("file.new-tab"), None);
+    }
+
+    #[test]
+    fn oi239_unbind_drops_one_override_and_restores_the_shipped_chord() {
+        let temp = TempDir::new().unwrap();
+        let shared = crate::test_support::shared(&temp);
+        let mut state = WindowState::new(shared.clone());
+        let mut other = WindowState::new(shared.clone());
+        other.ui_inbox().drain();
+
+        // No override to remove yet.
+        assert!(!state.unbind_shortcut("file.new-tab"));
+
+        assert!(state.assign_shortcut("file.new-tab", "Ctrl+F6".into()).is_ok());
+        assert_eq!(state.shortcut_display("file.new-tab"), "Ctrl+F6");
+        assert_eq!(state.shared().prefs().shortcut("file.new-tab"), Some("Ctrl+F6"));
+        let f6 =
+            KeyEvent { key: Key::Function(6), mods: rune::Mods { cmd: true, ctrl: true, ..rune::Mods::default() } };
+        other.ui_inbox().drain();
+
+        // Unbind goes through Prefs::clear_shortcut, persists and broadcasts a
+        // redraw to the other window, and the shipped caption is back.
+        assert!(state.unbind_shortcut("file.new-tab"));
+        assert_eq!(state.shared().prefs().shortcut("file.new-tab"), None);
+        assert_eq!(state.shortcut_display("file.new-tab"), "Ctrl+T");
+        assert!(matches!(other.ui_inbox().drain().as_slice(), [crate::shared::UiMsg::PrefsChanged]));
+        let mut tx = Tx::default();
+        assert!(other.poll(0.0, &mut tx), "the broadcast asks the other window for a frame");
+        assert_eq!(other.shared().prefs().shortcut("file.new-tab"), None);
+
+        // The live lookup listens to Ctrl+T again, not to the old override.
+        assert_eq!(
+            crate::commands::command_for_key_in(&state, &ctrl('t')).map(|command| command.id),
+            Some("file.new-tab")
+        );
+        assert_eq!(crate::commands::command_for_key_in(&state, &f6).map(|command| command.id), None);
+
+        // A repeated unbind is a no-op and does not broadcast again.
+        other.ui_inbox().drain();
+        assert!(!state.unbind_shortcut("file.new-tab"));
+        assert!(other.ui_inbox().is_empty());
+
+        assert!(
+            state.ui.notice.as_ref().is_some_and(|notice| notice.text.contains("New tab")),
+            "the confirmation names the command whose default came back"
+        );
     }
 
     #[test]

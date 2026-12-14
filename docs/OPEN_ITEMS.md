@@ -281,6 +281,12 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-235 | P9 polish | Footnote defined in another presentation slide does not resolve |Render slides from the full model with a slide range/view Full-model bounded rendering with resolved cross-slide footnotes; implemented and verified by worker tests.| P9 | fixed |
 | OI-236 | P9 polish | First-frame link hover with no Rune rect uses generic peek anchor |Defer the peek until a rect arrives, or reject no-rect hovers Implemented and verified by worker tests.| P9 | fixed |
 | OI-237 | P9 polish | Diagnostics link check used a simplified four-spelling inventory and image size only | Shared pure spelling helper with links.rs and bounded header pixel checks; implemented and verified by worker tests | P9 | fixed |
+| OI-238 | P9 polish | Asset cleanup failures are silent; no notice reaches the user |Add a localized error notice on AssetsCleaned failure Implemented and verified by worker tests.| P9 | fixed |
+| OI-239 | P9 polish | Shortcut unbinding exists in the model but has no Settings row |Add an Unbind action per override row Implemented and verified by worker tests.| P9 | fixed |
+| OI-240 | P9 polish | Diagnostics can falsely report links resolved through symlinks |Follow/canonicalize symlinks in the worker inventory or check via IO Implemented and verified by worker tests.| P9 | fixed |
+| OI-241 | P9 polish | Diagnostics uses an unverified byte-size fallback when image headers cannot be decoded |Make verification complete for supported formats and report undecodable files explicitly Implemented and verified by worker tests.| P9 | fixed |
+| OI-242 | P9 polish | Every presentation slide shows the full footnote list |Render only footnotes referenced by the slide while resolving definitions from the full model Implemented and verified by worker tests.| P9 | fixed |
+| OI-243 | P9 polish | Presentation 24 KB cap bounds whole blocks, so one oversized block is drawn fully |Bound rendered source by bytes within a block Implemented and verified by worker tests.| P9 | fixed |
 
 
 ## 2. Resolved actions (examples)

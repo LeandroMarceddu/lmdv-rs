@@ -4059,10 +4059,20 @@ impl WindowState {
             JobMsg::GitHead { job, doc, result } => self.finish_git_head(job, doc, result),
             JobMsg::EpubExported { job, doc, result } => self.handle_epub_exported(job, doc, result),
             JobMsg::AssetStored { job, doc, tab, result } => self.finish_asset_insert(job, doc, tab, result, tx),
-            // OI-217: pruning a deleted document's assets is silent. A failed
-            // cleanup must not speak over the document in front; the next
-            // explicit open/save still owns any error the user needs to see.
-            JobMsg::AssetsCleaned { .. } => false,
+            // OI-217: a successful cleanup stays silent — pruning a deleted
+            // document's loose assets is bookkeeping, not something to announce.
+            // OI-238: a failure is no longer swallowed: the notice names the
+            // folder and the reason so the user knows which cleanup to retry.
+            JobMsg::AssetsCleaned { path, result, .. } => match result {
+                Ok(_) => false,
+                Err(error) => {
+                    self.notice_kind(
+                        lmdv_i18n::t!("msg.assetCleanupFailed", "path" => path.display().to_string(), "err" => error),
+                        NoticeKind::Error,
+                    );
+                    true
+                }
+            },
             JobMsg::AnnotationsLoaded { doc, result, .. } => self.finish_annotations_loaded(doc, result),
             JobMsg::AnnotationsSaved { result, .. } => self.finish_annotations_saved(result),
             JobMsg::TextWritten { kind, result, .. } => self.finish_text_written(kind, result),
@@ -4845,6 +4855,35 @@ mod tests {
                 .iter()
                 .any(|finding| finding.kind == crate::diagnostics::FindingKind::BrokenLink)
         );
+    }
+
+    #[test]
+    fn oi238_a_failed_asset_cleanup_shows_an_error_notice_but_success_is_silent() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let mut tx = Tx::default();
+        let folder = temp.path().join("gone").join("assets");
+        let shown_folder = folder.display().to_string();
+
+        // Pruning loose assets is bookkeeping: success says nothing and needs
+        // no redraw.
+        assert!(!state.handle_job(JobMsg::AssetsCleaned { job: 1, path: folder.clone(), result: Ok(3) }, &mut tx));
+        assert!(state.ui.notice.is_none(), "a successful cleanup stays silent");
+
+        // A failure is no longer swallowed: it names the folder and the reason.
+        assert!(state.handle_job(
+            JobMsg::AssetsCleaned { job: 2, path: folder, result: Err("permission denied".to_owned()) },
+            &mut tx
+        ));
+        let notice = state.ui.notice.as_ref().expect("a failed cleanup reaches the user");
+        assert_eq!(notice.kind, NoticeKind::Error, "a cleanup failure is an error, not a neutral notice");
+        let expected = lmdv_i18n::format(
+            lmdv_i18n::key("msg.assetCleanupFailed"),
+            &[("path", &shown_folder), ("err", &"permission denied")],
+        );
+        assert_eq!(notice.text, expected, "the notice is the localized message with both arguments filled");
+        assert!(notice.text.contains(&shown_folder), "the notice names the folder that failed");
+        assert!(notice.text.contains("permission denied"), "the notice keeps the worker's reason");
     }
 
     #[test]

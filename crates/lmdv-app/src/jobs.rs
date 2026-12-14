@@ -96,7 +96,8 @@ pub enum JobMsg {
     AssetStored { job: JobId, doc: DocumentId, tab: TabId, result: Result<String, String> },
     /// A deleted or missing document's `assets/` folder was pruned on a worker
     /// (OI-217). A missing folder is a successful no-op; nothing outside that
-    /// folder is ever touched. The result is informational only.
+    /// folder is ever touched. Success is silent; an error is shown as a
+    /// localized notice naming the folder and the reason (OI-238).
     AssetsCleaned { job: JobId, path: PathBuf, result: Result<usize, String> },
     /// A wiki-style local link probe finished (L-03/L-11).
     ///
@@ -799,8 +800,9 @@ impl JobHub {
     /// The caller (a watcher `Removed` event or a `NotFound` load) supplies only
     /// the path; all filesystem access stays in `lmdv_io::assets::cleanup`.
     /// With no references, every loose file directly inside that folder is
-    /// removed; a missing folder or sidecar is a no-op. The completion is
-    /// informational and deliberately silent in the UI.
+    /// removed; a missing folder or sidecar is a no-op. A successful completion
+    /// is silent; a failure reaches the user as a localized error notice
+    /// naming the folder and the reason (OI-238).
     pub fn cleanup_assets(&self, mailbox: Arc<WorkerMailbox>, path: PathBuf) -> JobId {
         let job = self.allocate();
         let worker_mailbox = mailbox.clone();

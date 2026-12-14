@@ -729,6 +729,7 @@
   "focus.on": "Mode concentration activé",
   "focus.off": "Mode concentration désactivé",
   "msg.assetStoreFailed": "L'image n'a pas pu être enregistrée : {err}",
+  "msg.assetCleanupFailed": "Impossible de nettoyer les ressources de {path} : {err}",
   "sel.words": "Mots : {n}",
   "sel.chars": "Caractères : {n}",
   "sel.lines": "Lignes : {n}",
@@ -744,6 +745,7 @@
   "diag.undefinedFootnote": "Note de bas de page non définie",
   "diag.orphanAsset": "Ressource inutilisée",
   "diag.oversizedImage": "Image trop volumineuse",
+  "diag.malformedImage": "Image mal formée",
   "diag.count": "{n} résultats",
   "cmd.snapshotHistory": "Historique des versions…",
   "snap.title": "Historique des versions",
@@ -765,6 +767,8 @@
   "set.shortcutSet": "Raccourci remplacé par {chord}",
   "set.shortcutResetNotice": "Raccourcis réinitialisés",
   "set.shortcutUnbound": "Aucun",
+  "set.shortcutUnbind": "Dissocier",
+  "set.shortcutUnboundNotice": "Raccourci supprimé ; {cmd} utilise à nouveau le raccourci par défaut",
   "set.pageTheme": "Éditeur de thème",
   "set.themeDetail": "Modifiez une copie du thème actif ; les quatre thèmes intégrés restent inchangés. Les modifications sont visibles immédiatement.",
   "set.themeColors": "Couleurs",
@@ -802,5 +806,6 @@
   "share.epub": "Enregistrer en EPUB",
   "share.epubHint": "EPUB 3 hors ligne avec ressources intégrées",
   "filter.epub": "EPUB",
-  "msg.epubFailed": "Impossible d'écrire l'EPUB : {err}"
+  "msg.epubFailed": "Impossible d'écrire l'EPUB : {err}",
+  "pres.truncated": "Diapositive tronquée à {kb} Ko."
 }

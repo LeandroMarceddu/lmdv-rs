@@ -729,6 +729,7 @@
   "focus.on": "专注模式已开启",
   "focus.off": "专注模式已关闭",
   "msg.assetStoreFailed": "无法保存图片：{err}",
+  "msg.assetCleanupFailed": "无法清理 {path} 的资源：{err}",
   "sel.words": "词数：{n}",
   "sel.chars": "字符数：{n}",
   "sel.lines": "行数：{n}",
@@ -744,6 +745,7 @@
   "diag.undefinedFootnote": "未定义的脚注",
   "diag.orphanAsset": "未使用的资源",
   "diag.oversizedImage": "图片过大",
+  "diag.malformedImage": "图片格式错误",
   "diag.count": "{n} 项问题",
   "cmd.snapshotHistory": "版本历史…",
   "snap.title": "版本历史",
@@ -765,6 +767,8 @@
   "set.shortcutSet": "快捷键已更改为 {chord}",
   "set.shortcutResetNotice": "快捷键已恢复默认",
   "set.shortcutUnbound": "无",
+  "set.shortcutUnbind": "解除绑定",
+  "set.shortcutUnboundNotice": "快捷键已移除；{cmd} 恢复使用默认快捷键",
   "set.pageTheme": "主题编辑器",
   "set.themeDetail": "编辑当前主题的副本；四个内置主题保持不变。修改会立即预览。",
   "set.themeColors": "颜色",
@@ -802,5 +806,6 @@
   "share.epub": "保存为 EPUB",
   "share.epubHint": "离线 EPUB 3，包含嵌入资源",
   "filter.epub": "EPUB",
-  "msg.epubFailed": "无法写入 EPUB：{err}"
+  "msg.epubFailed": "无法写入 EPUB：{err}",
+  "pres.truncated": "幻灯片已在 {kb} KB 处截断。"
 }

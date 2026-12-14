@@ -730,12 +730,15 @@
   keycaps, full kit palette, git HEAD diff from nested folders, nested EPUB nav,
   cross-slide footnotes via bounded full-model rendering, no-rect peek hovers,
   and diagnostics sharing the real link resolver plus a bounded pixel check.
-- Remaining accepted limits: failed asset cleanup is silent; shortcut conflicts
-  are refused and unbinding exists only in the model; diagnostics may still
-  mis-report a link resolved through a symlink and uses a byte-size `unverified`
-  fallback when a header cannot be decoded; EPUB nav labels are plain text;
-  every slide shows the complete footnote list and the 24 KB slide cap bounds
-  whole blocks.
+- Six more items (OI-238–OI-243) are fixed: asset-cleanup failures show a
+  localized notice; Settings has a real Unbind action; diagnostics follows
+  symlinked files and directories and verifies PNG/JPEG/WebP/GIF/BMP/ICO/SVG
+  dimensions, reporting malformed images as findings; presentation slides show
+  only their referenced footnotes (definitions may live in another slide) and
+  the 24 KB cap now truncates at a safe byte boundary with a localized notice.
+- Remaining accepted limits: unsupported image formats (AVIF/TIFF/HEIC/SVGZ)
+  keep a plain byte metric; shortcut conflicts are refused rather than stolen;
+  EPUB nav labels are plain text per EPUB 3.
 
 ## Next up
 

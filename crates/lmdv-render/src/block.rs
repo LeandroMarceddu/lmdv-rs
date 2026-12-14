@@ -8,8 +8,11 @@
 //! outline jumps to.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
-use lmdv_md::{Block, ImageBlock};
+use lmdv_md::{
+    Block, HtmlChild, HtmlNode, ImageBlock, Inline, InlineLink, InlineMath, InlineObject, InlineSpan, SourceMap, Table,
+};
 use rune::{Align, Color, El, Span, col, el, icon, rich, row, text};
 use rune_kit::glyphs::CHECK;
 
@@ -52,6 +55,14 @@ pub(crate) struct Renderer<'a> {
     /// The HTML image maps of the block being drawn (L-12): the block index
     /// they were collected for, and every `<map>` node in that block.
     pub(crate) html_maps: RefCell<(usize, Vec<lmdv_md::HtmlNode>)>,
+    /// OI-242: in a bounded slide view, the footnote labels referenced by the
+    /// shown blocks (and transitively by their definitions). `None` keeps the
+    /// whole document's footnote list for ordinary renders.
+    pub(crate) footnote_filter: Option<BTreeSet<String>>,
+    /// OI-243: an absolute source byte cap for a bounded slide view. Blocks
+    /// starting at or after it are omitted and a block crossing it is
+    /// truncated at a safe boundary.
+    pub(crate) source_limit: Option<usize>,
 }
 
 impl<'a> Renderer<'a> {
@@ -89,16 +100,41 @@ impl<'a> Renderer<'a> {
         // with a bounded range, stays aligned with `MdDoc::code_texts`.
         let mut code_base = 0;
         for (index, block) in self.doc.blocks.iter().enumerate() {
-            if range.contains(&index) {
-                c = c.child(self.block_at(index, block, first, code_base));
+            let mut limited = None;
+            let mut show = range.contains(&index);
+            if show && matches!(block, Block::FootnoteDefs) && !self.has_visible_footnotes() {
+                // OI-242: no references on this slide means no footnote section.
+                show = false;
+            }
+            if show && let Some(limit) = self.source_limit {
+                if matches!(block, Block::FootnoteDefs) {
+                    // Generated footnotes resolve the slide's references even
+                    // when their generated block sits past the content cap.
+                } else if let Some(span) = self.doc.block_spans.get(index) {
+                    if span.source.start >= limit {
+                        show = false;
+                    } else if span.source.end > limit {
+                        let mut budget = limit.saturating_sub(span.source.start);
+                        let (truncated, _) = truncate_block(block, &mut budget);
+                        limited = Some(truncated);
+                    }
+                }
+            }
+            if show {
+                let shown = limited.as_ref().unwrap_or(block);
+                c = c.child(self.block_at(index, shown, first, code_base));
                 first = false;
             }
             code_base += self.doc.code_count_in(index);
         }
-        // OI-235: draw the generated footnote section even when a bounded range
-        // excludes its block, so every definition resolves for the shown blocks.
+        // OI-235/OI-242: draw the generated footnote section even when a
+        // bounded range excludes its block, limited to the footnotes the shown
+        // blocks reference.
         for (index, block) in self.doc.blocks.iter().enumerate() {
             if matches!(block, Block::FootnoteDefs) && !range.contains(&index) {
+                if !self.has_visible_footnotes() {
+                    continue;
+                }
                 c = c.child(self.block_at(index, block, false, code_base));
             }
         }
@@ -163,6 +199,8 @@ impl<'a> Renderer<'a> {
                 self.opts.sticky_inset.to_bits(),
                 self.opts.scale.to_bits(),
                 self.highlight_version(index),
+                self.source_limit,
+                self.footnote_version(),
                 index,
             );
             let id = format!("lmdv/{:x}-{:x}/b{index}", self.doc.revision, self.source_hash);
@@ -353,9 +391,74 @@ impl<'a> Renderer<'a> {
             Block::MathBlock { tex, .. } => self.math_block(tex),
             Block::HtmlBlock(node) => self.html_block(node, index),
             Block::Image(image) => self.image_block(image),
-            Block::FootnoteDefs => parts::footnotes(self),
+            Block::FootnoteDefs => match &self.footnote_filter {
+                Some(labels) => self.filtered_footnotes(labels),
+                None => parts::footnotes(self),
+            },
             Block::Toc => parts::toc(self, index),
         }
+    }
+
+    /// Whether the bounded footnote filter leaves any definition to draw.
+    fn has_visible_footnotes(&self) -> bool {
+        match &self.footnote_filter {
+            Some(labels) => self.doc.footnotes.iter().any(|footnote| labels.contains(&footnote.label)),
+            None => true,
+        }
+    }
+
+    /// A stable fingerprint of the bounded footnote filter for the block memo.
+    fn footnote_version(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.footnote_filter.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// OI-242: the generated footnote section for a bounded view, drawing only
+    /// the definitions referenced by the shown blocks. Mirrors
+    /// [`parts::footnotes`] (which stays the unbounded path) so labels, keys
+    /// and backlinks are identical.
+    fn filtered_footnotes(&self, labels: &BTreeSet<String>) -> El {
+        let mut section =
+            col().key(crate::FOOTNOTES_KEY).role("region").label(self.theme.labels.footnotes.clone()).w_full();
+        let shown: Vec<_> = self.doc.footnotes.iter().filter(|footnote| labels.contains(&footnote.label)).collect();
+        if shown.is_empty() {
+            return section;
+        }
+        section = section.child(crate::horizontal_rule(self.theme.rule).mt(8.0).mb(10.0));
+        let mut list = col().key("list").role("list").w_full();
+        for footnote in shown {
+            let label = crate::footnote_key(&footnote.label);
+            let mut body = col().key("body").grow(1.0).shrink();
+            for (i, block) in footnote.blocks.iter().enumerate() {
+                let (top, bottom) = self.margins(block);
+                let top = if i == 0 { 0.0 } else { top.max(6.0) };
+                body = body.child(col().w_full().mt(top).mb(bottom).child(self.draw_block(block, self.nested_block())));
+            }
+            let back = self.action_chip(&self.theme.labels.footnote_back, format!("fnref:{}", footnote.label));
+            let entry_label = lmdv_i18n::render(&self.theme.labels.footnote, &[("n", &footnote.number)]);
+            list = list.child(
+                row()
+                    .key(label)
+                    .role("listitem")
+                    .label(entry_label)
+                    .w_full()
+                    .gap(6.0)
+                    .items_start()
+                    .pt(6.0)
+                    .child(
+                        text(format!("{}.", footnote.number))
+                            .font(self.theme.small)
+                            .color(self.theme.muted)
+                            .pt(4.0)
+                            .a11y_hidden(),
+                    )
+                    .child(body)
+                    .child(back.mt(2.0)),
+            );
+        }
+        section.child(list)
     }
 
     /// A block quote: a left rule with the body's margins passing through it.
@@ -854,4 +957,267 @@ fn code_segments(
         drawn += line.len() + 1;
     }
     segments
+}
+
+/// OI-242: every footnote label referenced by footnotes inside `block`.
+pub(crate) fn collect_footnote_labels(block: &Block, out: &mut BTreeSet<String>) {
+    match block {
+        Block::Para(inline) => collect_inline_labels(inline, out),
+        Block::Heading { inline, .. } => collect_inline_labels(inline, out),
+        Block::List { items, .. } => {
+            for item in items {
+                for block in item {
+                    collect_footnote_labels(block, out);
+                }
+            }
+        }
+        Block::Quote { blocks, .. } => {
+            for block in blocks {
+                collect_footnote_labels(block, out);
+            }
+        }
+        Block::Table(table) => {
+            for inline in table.head.iter().chain(table.rows.iter().flatten()) {
+                collect_inline_labels(inline, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_inline_labels(inline: &Inline, out: &mut BTreeSet<String>) {
+    for link in &inline.links {
+        if let Some(label) = link.dest.strip_prefix("fn:") {
+            out.insert(label.to_owned());
+        }
+    }
+}
+
+/// OI-243: truncate a block's rendered content to `*budget` UTF-8 bytes.
+///
+/// Returns the limited block and whether anything was cut. Every cut lands on
+/// a UTF-8 character boundary; inline spans, links, formulas, objects and
+/// source-map segments are clipped or dropped together so the renderer never
+/// sees a range past the text or half an inline object.
+fn truncate_block(block: &Block, budget: &mut usize) -> (Block, bool) {
+    let mut truncated = false;
+    let out = match block {
+        Block::Para(inline) => {
+            let (inline, cut) = truncate_inline(inline, budget);
+            truncated |= cut;
+            Block::Para(inline)
+        }
+        Block::Heading { heading, inline } => {
+            let (inline, cut) = truncate_inline(inline, budget);
+            truncated |= cut;
+            Block::Heading { heading: *heading, inline }
+        }
+        Block::Code { lang, text, source } => {
+            let (text, cut) = take_text(text, budget);
+            truncated |= cut;
+            Block::Code { lang: lang.clone(), text, source: source.clone() }
+        }
+        Block::List { ordered, start, tight, items } => {
+            let mut limited = Vec::new();
+            for item in items {
+                if *budget == 0 && item.iter().any(block_has_content) {
+                    truncated = true;
+                    break;
+                }
+                let (item_blocks, cut) = truncate_blocks(item, budget);
+                truncated |= cut;
+                if item_blocks.is_empty() && !item.is_empty() && *budget == 0 {
+                    truncated = true;
+                    continue;
+                }
+                limited.push(item_blocks);
+            }
+            Block::List { ordered: *ordered, start: *start, tight: *tight, items: limited }
+        }
+        Block::Quote { blocks, callout } => {
+            let (blocks, cut) = truncate_blocks(blocks, budget);
+            truncated |= cut;
+            Block::Quote { blocks, callout: callout.clone() }
+        }
+        Block::Table(table) => {
+            let mut head = Vec::with_capacity(table.head.len());
+            for cell in &table.head {
+                let (cell, cut) = truncate_inline(cell, budget);
+                truncated |= cut;
+                head.push(cell);
+            }
+            let mut rows = Vec::new();
+            for row in &table.rows {
+                if *budget == 0 && row.iter().any(inline_has_content) {
+                    truncated = true;
+                    break;
+                }
+                let mut limited = Vec::with_capacity(row.len());
+                for cell in row {
+                    let (cell, cut) = truncate_inline(cell, budget);
+                    truncated |= cut;
+                    limited.push(cell);
+                }
+                rows.push(limited);
+            }
+            Block::Table(Table {
+                align: table.align.clone(),
+                head,
+                rows,
+                source: table.source.clone(),
+                line: table.line,
+            })
+        }
+        Block::Mermaid { source, line } => {
+            let (source, cut) = take_text(source, budget);
+            truncated |= cut;
+            Block::Mermaid { source, line: *line }
+        }
+        Block::MathBlock { tex, line } => {
+            let (tex, cut) = take_text(tex, budget);
+            truncated |= cut;
+            Block::MathBlock { tex, line: *line }
+        }
+        Block::HtmlBlock(node) => {
+            let (node, cut) = truncate_html_node(node, budget);
+            truncated |= cut;
+            Block::HtmlBlock(node)
+        }
+        Block::Rule | Block::Image(_) | Block::FootnoteDefs | Block::Toc => block.clone(),
+    };
+    (out, truncated)
+}
+
+fn truncate_blocks(blocks: &[Block], budget: &mut usize) -> (Vec<Block>, bool) {
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut truncated = false;
+    for block in blocks {
+        if *budget == 0 && block_has_content(block) {
+            truncated = true;
+            continue;
+        }
+        let (limited, cut) = truncate_block(block, budget);
+        truncated |= cut;
+        out.push(limited);
+    }
+    (out, truncated)
+}
+
+fn take_text(text: &str, budget: &mut usize) -> (String, bool) {
+    if *budget >= text.len() {
+        *budget -= text.len();
+        (text.to_owned(), false)
+    } else {
+        let cut = floor_char_boundary(text, *budget);
+        *budget = 0;
+        (text[..cut].to_owned(), true)
+    }
+}
+
+fn floor_char_boundary(text: &str, mut at: usize) -> usize {
+    at = at.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
+fn inline_has_content(inline: &Inline) -> bool {
+    !inline.text.is_empty() || !inline.math.is_empty() || !inline.objects.is_empty()
+}
+
+fn block_has_content(block: &Block) -> bool {
+    match block {
+        Block::Para(inline) | Block::Heading { inline, .. } => inline_has_content(inline),
+        Block::Code { text, .. } => !text.is_empty(),
+        Block::List { items, .. } => items.iter().flatten().any(block_has_content),
+        Block::Quote { blocks, .. } => blocks.iter().any(block_has_content),
+        Block::Table(table) => table.head.iter().chain(table.rows.iter().flatten()).any(inline_has_content),
+        Block::Mermaid { source, .. } => !source.is_empty(),
+        Block::MathBlock { tex, .. } => !tex.is_empty(),
+        Block::HtmlBlock(node) => html_has_text(node),
+        Block::Rule | Block::Image(_) | Block::FootnoteDefs | Block::Toc => false,
+    }
+}
+
+fn truncate_inline(inline: &Inline, budget: &mut usize) -> (Inline, bool) {
+    let truncated = inline.text.len() > *budget;
+    if !truncated {
+        *budget -= inline.text.len();
+        return (inline.clone(), false);
+    }
+    let cut = floor_char_boundary(&inline.text, *budget);
+    *budget = 0;
+    let text = inline.text[..cut].to_owned();
+    let spans = inline
+        .spans
+        .iter()
+        .filter_map(|span| {
+            if span.range.start >= cut {
+                return None;
+            }
+            let end = span.range.end.min(cut);
+            (span.range.start < end).then_some(InlineSpan { range: span.range.start..end, style: span.style })
+        })
+        .collect();
+    let links = inline
+        .links
+        .iter()
+        .filter_map(|link| {
+            if link.range.start >= cut {
+                return None;
+            }
+            let end = link.range.end.min(cut);
+            (link.range.start < end).then_some(InlineLink {
+                range: link.range.start..end,
+                dest: link.dest.clone(),
+                title: link.title.clone(),
+            })
+        })
+        .collect();
+    let math = inline.math.iter().filter(|math| math.range.end <= cut).cloned().collect::<Vec<InlineMath>>();
+    let objects =
+        inline.objects.iter().filter(|object| object.range.end <= cut).cloned().collect::<Vec<InlineObject>>();
+    let mut source_map = SourceMap::new();
+    for segment in &inline.source_map.segments {
+        if segment.rendered.start >= cut {
+            break;
+        }
+        let end = segment.rendered.end.min(cut);
+        if segment.rendered.start < end {
+            source_map.push(segment.rendered.start..end, segment.source);
+        }
+    }
+    (Inline { text, spans, links, math, objects, source_map }, true)
+}
+
+fn truncate_html_node(node: &HtmlNode, budget: &mut usize) -> (HtmlNode, bool) {
+    let mut truncated = false;
+    let mut children = Vec::with_capacity(node.children.len());
+    for child in &node.children {
+        match child {
+            HtmlChild::Text(text) => {
+                let (text, cut) = take_text(text, budget);
+                truncated |= cut;
+                children.push(HtmlChild::Text(text));
+            }
+            HtmlChild::Node(child) => {
+                if *budget == 0 && html_has_text(child) {
+                    truncated = true;
+                    continue;
+                }
+                let (child, cut) = truncate_html_node(child, budget);
+                truncated |= cut;
+                children.push(HtmlChild::Node(child));
+            }
+        }
+    }
+    (HtmlNode { tag: node.tag, attrs: node.attrs.clone(), children, srcset: node.srcset.clone() }, truncated)
+}
+
+fn html_has_text(node: &HtmlNode) -> bool {
+    node.children.iter().any(|child| match child {
+        HtmlChild::Text(text) => !text.is_empty(),
+        HtmlChild::Node(child) => html_has_text(child),
+    })
 }

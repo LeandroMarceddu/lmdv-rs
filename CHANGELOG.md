@@ -22,6 +22,10 @@ release has them. "Unreleased" is on `main` but not yet tagged.
   HEAD from nested folders, nested EPUB navigation, cross-slide footnotes,
   no-rect hover peeks suppressed, and diagnostics using the real link resolver
   with bounded image-header pixel checks.
+- Asset-cleanup failures now surface a notice; Settings can unbind shortcut
+  overrides; diagnostics follows symlinks and verifies image dimensions;
+  presentation shows only its referenced footnotes and truncates oversized
+  slides at a safe byte boundary with a localized notice.
 
 ## [0.14.0] — 2026-12-12
 

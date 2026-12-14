@@ -44,7 +44,7 @@ pub mod update;
 pub mod watch;
 pub mod write;
 
-pub use diagnostics::IMAGE_PIXELS_FLAG;
+pub use diagnostics::{IMAGE_MALFORMED_FLAG, IMAGE_PIXELS_FLAG};
 pub use dirs::{AppDirs, DirsIssue, ResolvedDirs, documents_dir};
 pub use git::{
     GIT_TIMEOUT, GitError, GitFileStatus, GitStatus, git_head_file, git_head_file_from_path, git_status,

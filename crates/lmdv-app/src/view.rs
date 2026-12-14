@@ -57,10 +57,12 @@ pub const PRESENTATION_KEY: &str = "presentation";
 pub const PRESENTATION_SLIDE_KEY: &str = "presentation-slide";
 pub const PRESENTATION_SOURCE_KEY: &str = "presentation-source";
 pub const PRESENTATION_CLOSE_KEY: &str = "presentation-close";
-/// OI-218: a slide's drawn source is bounded so a pathological document cannot
-/// stall a frame. Slides are now drawn from the already-parsed document model
-/// (OI-235), so the cap narrows how many whole blocks are drawn instead of
-/// re-parsing a clipped slice.
+/// OI-243: the localized notice shown when a slide is cut by the byte cap.
+pub const PRESENTATION_TRUNCATED_KEY: &str = "presentation-truncated";
+/// OI-218/OI-243: a slide's drawn content is bounded by source bytes so a
+/// pathological document cannot stall a frame. Slides are drawn from the
+/// already-parsed document model (OI-235); the cap narrows the drawn block
+/// range and truncates the boundary block's rendered content.
 pub const PRESENTATION_MAX_BYTES: usize = 24_000;
 
 /// OI-203: the structure minimap's strip, pinned over the article's own
@@ -231,21 +233,55 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
         })
 }
 
-/// OI-218/OI-235: the top-level blocks a slide draws, capped at
+/// OI-218/OI-235/OI-243: the top-level blocks a slide draws, capped at
 /// `PRESENTATION_MAX_BYTES` of the slide's own source.
 ///
 /// The cap used to clip and re-parse the slice, which lost footnote definitions
 /// that lived on other slides. A slide is now drawn from the whole parsed
-/// model, so the cap only narrows how many whole blocks starting inside the
-/// bound are drawn; footnotes are added by the renderer from the full model.
+/// model, so the cap narrows the block range here and the renderer truncates
+/// the boundary block inside the byte bound (`render_bounded_bytes`).
 fn presentation_block_range(model: &lmdv_md::MdDoc, slide: &crate::presentation::Slide) -> std::ops::Range<usize> {
     let blocks = slide.blocks.clone();
-    let cap_end = slide.source.start.saturating_add(PRESENTATION_MAX_BYTES);
+    let cap_end = presentation_byte_limit(slide);
     let end = blocks
         .clone()
         .find(|index| model.block_spans.get(*index).is_some_and(|span| span.source.start >= cap_end))
         .unwrap_or(blocks.end);
     blocks.start..end.max(blocks.start)
+}
+
+/// The absolute source byte where a slide's content cap ends.
+fn presentation_byte_limit(slide: &crate::presentation::Slide) -> usize {
+    slide.source.start.saturating_add(PRESENTATION_MAX_BYTES)
+}
+
+/// Whether the slide's drawn content is cut by the byte cap: either a shown
+/// block crosses the limit or a content block past the range was omitted.
+fn presentation_truncated(
+    model: &lmdv_md::MdDoc,
+    slide: &crate::presentation::Slide,
+    drawn: &std::ops::Range<usize>,
+) -> bool {
+    let limit = presentation_byte_limit(slide);
+    for index in slide.blocks.clone() {
+        let Some(block) = model.blocks.get(index) else { continue };
+        if matches!(block, lmdv_md::Block::FootnoteDefs) {
+            continue;
+        }
+        if !drawn.contains(&index) {
+            return true;
+        }
+        if model.block_spans.get(index).is_some_and(|span| span.source.end > limit) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The localized notice for a slide cut by `PRESENTATION_MAX_BYTES`.
+fn presentation_truncated_notice() -> String {
+    let kb = PRESENTATION_MAX_BYTES / 1000;
+    lmdv_i18n::t!("pres.truncated", "kb" => kb)
 }
 
 /// OI-214: the native, full-window slide presentation.
@@ -296,10 +332,16 @@ fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, la
                 let mut options = lmdv_render::RenderOptions::new(width, &look.style, &math, &images);
                 options.selectable = false;
                 options.sticky_tables = false;
-                lmdv_render::render_bounded(model, &look.theme, &options, blocks)
+                let limit = presentation_byte_limit(slide);
+                lmdv_render::render_bounded_bytes(model, &look.theme, &options, blocks, limit)
             }
             None => text(lmdv_i18n::t!("pres.empty").to_owned()).font(TextStyle::new(21.0, 400.0)).color(c.text_base),
         };
+    let truncated = slide.is_some_and(|slide| {
+        owner
+            .and_then(|tab| tab.view.reader.as_ref())
+            .is_some_and(|model| presentation_truncated(model, slide, &presentation_block_range(model, slide)))
+    });
     let title = owner.map(Tab::title).unwrap_or_else(|| lmdv_i18n::t!("pres.title").to_owned());
     let counter = lmdv_i18n::format(
         lmdv_i18n::key("pres.slide"),
@@ -322,7 +364,7 @@ fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, la
         .build(kit)
         .key(PRESENTATION_CLOSE_KEY);
 
-    let card = col()
+    let mut card = col()
         .key("presentation-card")
         .pin(Some(48.0), Some(48.0), Some(48.0), Some(48.0))
         .gap(12.0)
@@ -346,7 +388,16 @@ fn presentation_overlay(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit, la
                 .grow(1.0)
                 .scroll(ScrollSpec { stick_bottom: false })
                 .child(slide_view),
-        )
+        );
+    if truncated {
+        card = card.child(
+            text(presentation_truncated_notice())
+                .key(PRESENTATION_TRUNCATED_KEY)
+                .font(kit.ty.small)
+                .color(c.text_muted),
+        );
+    }
+    let card = card
         .child(text(hint).key("presentation-hint").font(kit.ty.small).color(c.text_faint))
         .child(row().key("presentation-actions").gap(8.0).justify_end().child(source).child(close));
 
@@ -3657,6 +3708,7 @@ fn diagnostics_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
             FindingKind::UndefinedFootnote => lmdv_i18n::t!("diag.undefinedFootnote"),
             FindingKind::OrphanAsset => lmdv_i18n::t!("diag.orphanAsset"),
             FindingKind::OversizedImage => lmdv_i18n::t!("diag.oversizedImage"),
+            FindingKind::MalformedImage => lmdv_i18n::t!("diag.malformedImage"),
         };
         rows = rows.child(
             row()
@@ -5275,6 +5327,35 @@ mod tests {
         );
     }
 
+    /// Renders presentation slide `index` of `source` and returns only the
+    /// dialog's own subtree (the article behind the modal stays in the tree).
+    fn presentation_slide_elements(source: &str, index: usize) -> Vec<ElementInfo> {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let tab_id = state.open_synthetic("Slides", source);
+        let (doc_id, model) = state
+            .tabs
+            .iter()
+            .find(|tab| tab.id == tab_id)
+            .and_then(|tab| Some((tab.document_id()?, tab.view.reader.clone()?)))
+            .expect("the synthetic document parsed synchronously");
+        let slides = crate::presentation::split(&model);
+        state.presentation =
+            crate::window::PresentationState { open: true, slides, index, doc: Some(doc_id), opener: None };
+        let elements = render(state);
+        let dialog_path = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some(PRESENTATION_KEY))
+            .expect("the presentation dialog is drawn")
+            .path
+            .clone();
+        elements.into_iter().filter(|element| element.path.starts_with(&dialog_path)).collect()
+    }
+
+    fn slide_has_text(slide: &[ElementInfo], needle: &str) -> bool {
+        slide.iter().any(|element| element.text.as_deref().is_some_and(|text| text.contains(needle)))
+    }
+
     #[test]
     fn a_presentation_draws_a_modal_slide_and_its_source_action() {
         let temp = TempDir::new().unwrap();
@@ -5414,6 +5495,170 @@ mod tests {
             doc.block_spans[range.end].source.start >= slides[0].source.start + PRESENTATION_MAX_BYTES,
             "the first omitted block starts past the cap"
         );
+    }
+
+    #[test]
+    fn a_presentation_shows_a_footnote_defined_on_the_same_slide() {
+        lmdv_i18n::with_locale("en", || {
+            let source = "# One\n\nA claim.[^same]\n\n[^same]: The same-slide note.\n";
+            let slide = presentation_slide_elements(source, 0);
+            assert!(has_key(&slide, "fn-same"), "the footnote entry is drawn");
+            assert!(slide_has_text(&slide, "The same-slide note"), "its definition text is drawn");
+            assert!(has_key(&slide, "fn:same"), "the inline reference links to the entry");
+        });
+    }
+
+    #[test]
+    fn a_presentation_resolves_a_footnote_defined_on_the_next_slide_and_hides_it_there() {
+        lmdv_i18n::with_locale("en", || {
+            let source = concat!(
+                "# Slide one\n\nA claim with a note.[^shared]\n\n---\n\n",
+                "# Slide two\n\nSlide two prose.\n\n[^shared]: The resolved note text.\n",
+            );
+            let one = presentation_slide_elements(source, 0);
+            assert!(slide_has_text(&one, "A claim with a note"), "slide one prose renders");
+            assert!(has_key(&one, "fn-shared"), "slide one draws the referenced entry");
+            assert!(slide_has_text(&one, "The resolved note text"), "the definition on slide two resolves");
+            assert!(!slide_has_text(&one, "Slide two prose"), "slide two's prose is not drawn");
+
+            let two = presentation_slide_elements(source, 1);
+            assert!(slide_has_text(&two, "Slide two prose"), "slide two prose renders");
+            assert!(!has_key(&two, "fn-shared"), "slide two does not draw a note it never references");
+            assert!(!slide_has_text(&two, "The resolved note text"), "nor its definition text");
+            assert!(!has_key(&two, "footnotes"), "nor a footnote section");
+
+            let keys = |slide: &[ElementInfo]| -> Vec<String> {
+                slide.iter().filter_map(|element| element.key.clone()).collect()
+            };
+            let json = serde_json::json!({
+                "case": "reference on slide 1, definition on slide 2, no reference on slide 2",
+                "slide1_keys": keys(&one),
+                "slide2_keys": keys(&two),
+            });
+            let dir = std::path::Path::new("/tmp/opencode/oi-242");
+            std::fs::create_dir_all(dir).unwrap();
+            let mut file = std::fs::File::create(dir.join("cross-slide.json")).unwrap();
+            serde_json::to_writer_pretty(&mut file, &json).unwrap();
+            let _ = file.flush();
+        });
+    }
+
+    #[test]
+    fn two_presentation_slides_each_show_only_their_own_footnote() {
+        lmdv_i18n::with_locale("en", || {
+            let source = concat!(
+                "# One\n\nFirst claim.[^a]\n\n---\n\n",
+                "# Two\n\nSecond claim.[^b]\n\n",
+                "[^a]: Note A.\n[^b]: Note B.\n",
+            );
+            let one = presentation_slide_elements(source, 0);
+            assert!(has_key(&one, "fn-a") && slide_has_text(&one, "Note A"));
+            assert!(!has_key(&one, "fn-b"), "slide one does not show slide two's note");
+            assert!(!slide_has_text(&one, "Note B"));
+
+            let two = presentation_slide_elements(source, 1);
+            assert!(has_key(&two, "fn-b") && slide_has_text(&two, "Note B"));
+            assert!(!has_key(&two, "fn-a"), "slide two does not show slide one's note");
+            assert!(!slide_has_text(&two, "Note A"));
+
+            let footnote_keys = |slide: &[ElementInfo]| -> Vec<String> {
+                slide
+                    .iter()
+                    .filter_map(|element| element.key.clone())
+                    .filter(|key| key.starts_with("fn-") && key != "fn-")
+                    .collect()
+            };
+            let json = serde_json::json!({
+                "case": "two slides each with their own footnote",
+                "slide1_footnotes": footnote_keys(&one),
+                "slide2_footnotes": footnote_keys(&two),
+            });
+            let dir = std::path::Path::new("/tmp/opencode/oi-242");
+            std::fs::create_dir_all(dir).unwrap();
+            let mut file = std::fs::File::create(dir.join("two-slides.json")).unwrap();
+            serde_json::to_writer_pretty(&mut file, &json).unwrap();
+            let _ = file.flush();
+        });
+    }
+
+    #[test]
+    fn a_presentation_slide_with_no_footnote_references_shows_no_footnote_section() {
+        lmdv_i18n::with_locale("en", || {
+            let source =
+                concat!("# One\n\nPlain prose.\n\n---\n\n", "# Two\n\nA claim.[^note]\n\n[^note]: The note text.\n",);
+            let one = presentation_slide_elements(source, 0);
+            assert!(slide_has_text(&one, "Plain prose"));
+            assert!(!has_key(&one, "footnotes"), "no footnote section on a slide with no references");
+            assert!(!has_key(&one, "fn-note"));
+            assert!(!slide_has_text(&one, "The note text"), "no other slide's note is drawn");
+        });
+    }
+
+    #[test]
+    fn a_presentation_keeps_a_missing_footnote_definition_literal() {
+        lmdv_i18n::with_locale("en", || {
+            let source = concat!(
+                "# One\n\nA claim.[^gone]\n\n---\n\n",
+                "# Two\n\nA real note.[^ok]\n\n[^ok]: The real note.\n",
+            );
+            let one = presentation_slide_elements(source, 0);
+            assert!(slide_has_text(&one, "[^gone]"), "an undefined reference stays literal");
+            assert!(!has_key(&one, "fn-gone"), "no footnote entry is invented");
+            assert!(!has_key(&one, "footnotes"), "the missing definition draws no footnote section");
+            assert!(!slide_has_text(&one, "The real note"), "another slide's note is not shown");
+        });
+    }
+
+    #[test]
+    fn a_presentation_truncates_one_oversized_block_and_shows_a_localized_notice() {
+        lmdv_i18n::with_locale("en", || {
+            let source = format!("# Big\n\n{}TAILMARKER\n", "word ".repeat(7000));
+            let slide = presentation_slide_elements(&source, 0);
+            let notice = slide
+                .iter()
+                .find(|element| element.key.as_deref() == Some(PRESENTATION_TRUNCATED_KEY))
+                .expect("the truncation notice is drawn");
+            assert_eq!(notice.text.as_deref(), Some("Slide truncated at 24 KB."));
+            let body = slide
+                .iter()
+                .filter_map(|element| element.text.as_deref())
+                .find(|text| text.starts_with("word "))
+                .expect("the oversized paragraph is drawn");
+            assert!(!body.contains("TAILMARKER"), "content past the cap is not drawn");
+            assert!(body.starts_with("word word"), "the beginning of the slide stays visible");
+            assert!(body.len() <= PRESENTATION_MAX_BYTES, "drawn block text is bounded: {}", body.len());
+
+            let json = serde_json::json!({
+                "notice": notice.text,
+                "drawn_bytes": body.len(),
+                "cap_bytes": PRESENTATION_MAX_BYTES,
+                "tail_drawn": body.contains("TAILMARKER"),
+            });
+            let dir = std::path::Path::new("/tmp/opencode/oi-243");
+            std::fs::create_dir_all(dir).unwrap();
+            let mut file = std::fs::File::create(dir.join("proof.json")).unwrap();
+            serde_json::to_writer_pretty(&mut file, &json).unwrap();
+            let _ = file.flush();
+        });
+
+        lmdv_i18n::with_locale("it", || {
+            let source = format!("# Grande\n\n{}\n", "parola ".repeat(7000));
+            let slide = presentation_slide_elements(&source, 0);
+            let notice = slide
+                .iter()
+                .find(|element| element.key.as_deref() == Some(PRESENTATION_TRUNCATED_KEY))
+                .expect("the truncation notice is drawn");
+            assert_eq!(notice.text.as_deref(), Some("Diapositiva troncata a 24 KB."));
+        });
+    }
+
+    #[test]
+    fn a_presentation_without_truncation_has_no_truncation_notice() {
+        lmdv_i18n::with_locale("en", || {
+            let source = "# One\n\nShort slide.\n";
+            let slide = presentation_slide_elements(source, 0);
+            assert!(!has_key(&slide, PRESENTATION_TRUNCATED_KEY), "a small slide has no truncation notice");
+        });
     }
 
     #[test]

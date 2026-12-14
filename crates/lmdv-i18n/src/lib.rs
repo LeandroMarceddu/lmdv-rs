@@ -2,7 +2,7 @@
 //!
 //! The six catalogs are the original app's dictionaries plus the document
 //! labels the native reader and exporters draw, in `locales/app/<id>.json`
-//! (804 keys each, `en` is the source locale). The build
+//! (809 keys each, `en` is the source locale). The build
 //! script turns them into a [`rune_i18n::Catalog`] embedded in the binary;
 //! nothing is parsed or allocated at launch.
 //!
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(ids, EXPECTED_LOCALES);
         assert!(locales().iter().all(|locale| !locale.rtl()));
         assert_eq!(locale_info().id(), "en", "English is the source and starts current");
-        assert_eq!(KEYS.len(), 804);
+        assert_eq!(KEYS.len(), 809);
         assert_eq!(
             PLURALS,
             ["editor.blocks", "editor.lines", "rel.days", "rel.hours", "rel.minutes"],
@@ -556,6 +556,29 @@ mod tests {
         assert_eq!(text_in(0, key("set.pageShortcuts")), "Keyboard shortcuts");
         assert_eq!(text_in(0, key("set.pageTheme")), "Theme editor");
         assert_eq!(text_in(0, key("filter.json")), "JSON files");
+    }
+
+    /// OI-238/OI-239: the asset-cleanup failure notice and the per-command
+    /// unbind strings join the same six-catalog contract, placeholders intact.
+    #[test]
+    fn cleanup_failure_and_unbind_messages_are_translated_in_every_catalog() {
+        const NAMES: [&str; 3] = ["msg.assetCleanupFailed", "set.shortcutUnbind", "set.shortcutUnboundNotice"];
+        const PLACEHOLDERS: [(&str, &str); 3] = [
+            ("msg.assetCleanupFailed", "{path}"),
+            ("msg.assetCleanupFailed", "{err}"),
+            ("set.shortcutUnboundNotice", "{cmd}"),
+        ];
+        for (index, locale) in locales().iter().enumerate() {
+            for name in NAMES {
+                assert!(!text_in(index, key(name)).is_empty(), "{}: {name} is empty", locale.id());
+            }
+            for (name, placeholder) in PLACEHOLDERS {
+                assert!(text_in(index, key(name)).contains(placeholder), "{}: {name} lacks {placeholder}", locale.id());
+            }
+        }
+        assert_eq!(text_in(0, key("msg.assetCleanupFailed")), "Could not clean up assets for {path}: {err}");
+        assert_eq!(text_in(0, key("set.shortcutUnbind")), "Unbind");
+        assert_eq!(text_in(0, key("set.shortcutUnboundNotice")), "Shortcut removed; {cmd} uses its default again");
     }
 
     #[test]
