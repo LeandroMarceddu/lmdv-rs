@@ -125,6 +125,12 @@ pref_enum! {
     }
 }
 
+/// The most named bookmarks stored for one document (OI-245).
+pub const BOOKMARKS_PER_DOCUMENT_MAX: usize = 64;
+
+/// The longest bookmark label kept, in characters (OI-245).
+pub const BOOKMARK_LABEL_MAX: usize = 120;
+
 /// The allowed reader text sizes, in CSS pixels.
 pub const SIZE_STEPS: [u16; 8] = [13, 14, 15, 16, 17, 18, 20, 22];
 
@@ -347,6 +353,43 @@ pub struct WorkspacePrefs {
     pub workspaces: Vec<WorkspacePref>,
 }
 
+/// One named position inside a document (OI-245).
+///
+/// The position is stored separately from reading positions and is anchored to
+/// the top-level block key plus the source byte range it had when created. The
+/// app lowers title text and caps the label length.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bookmark {
+    /// The user's name for the position.
+    pub label: String,
+    /// The top-level block key the bookmark points at (`b0`, `b1`, …).
+    pub block_key: String,
+    /// Start byte of the block's source range.
+    pub start: usize,
+    /// Exclusive end byte of the block's source range.
+    pub end: usize,
+}
+
+impl Bookmark {
+    /// Trims the label and drops control characters; empty labels are invalid.
+    pub fn sanitize(&mut self) {
+        self.label = self
+            .label
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(BOOKMARK_LABEL_MAX)
+            .collect();
+    }
+}
+
+/// Named bookmarks per document, keyed by the document's place key (file path
+/// or `pasted:<id>`). Additive: an older `prefs.json` has none.
+pub type BookmarkTable = BTreeMap<String, Vec<Bookmark>>;
+
 /// The application preferences stored in `prefs.json`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -388,6 +431,10 @@ pub struct Prefs {
     /// built-in theme; editing creates this derived set without touching it.
     #[serde(default)]
     pub theme_edit: Option<ThemeEdit>,
+    /// Named positions per document (OI-245). Independent of the reading
+    /// position table; bounded and additive, so old files stay valid.
+    #[serde(default, deserialize_with = "deserialize_or_default")]
+    pub bookmarks: BookmarkTable,
 }
 
 impl Default for Prefs {
@@ -407,6 +454,7 @@ impl Default for Prefs {
             workspaces: WorkspacePrefs::default(),
             key_overrides: ShortcutOverrides::new(),
             theme_edit: None,
+            bookmarks: BookmarkTable::new(),
         }
     }
 }
@@ -471,6 +519,53 @@ impl Prefs {
                 self.locale = Some(trimmed.to_owned());
             }
         }
+        self.sanitize_bookmarks();
+    }
+
+    /// The most bookmarks one document may hold (OI-245).
+    pub const fn bookmark_limit() -> usize {
+        BOOKMARKS_PER_DOCUMENT_MAX
+    }
+
+    /// One document's bookmarks as plain tuples, so the app crate can read
+    /// them without exporting the stored record type (OI-245).
+    pub fn bookmark_entries(&self, key: &str) -> Vec<(String, String, usize, usize)> {
+        self.bookmarks
+            .get(key)
+            .map(|list| {
+                list.iter()
+                    .map(|bookmark| (bookmark.label.clone(), bookmark.block_key.clone(), bookmark.start, bookmark.end))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Replaces one document's bookmarks from plain tuples and sanitizes them.
+    pub fn set_bookmark_entries(&mut self, key: &str, entries: Vec<(String, String, usize, usize)>) {
+        if entries.is_empty() {
+            self.bookmarks.remove(key);
+            return;
+        }
+        self.bookmarks.insert(
+            key.to_owned(),
+            entries
+                .into_iter()
+                .map(|(label, block_key, start, end)| Bookmark { label, block_key, start, end })
+                .collect(),
+        );
+        self.sanitize_bookmarks();
+    }
+
+    /// Trims labels, drops invalid entries and limits each document's list.
+    pub fn sanitize_bookmarks(&mut self) {
+        for list in self.bookmarks.values_mut() {
+            for bookmark in list.iter_mut() {
+                bookmark.sanitize();
+            }
+            list.retain(|bookmark| !bookmark.label.is_empty() && !bookmark.block_key.is_empty());
+            list.truncate(BOOKMARKS_PER_DOCUMENT_MAX);
+        }
+        self.bookmarks.retain(|key, list| !key.is_empty() && !list.is_empty());
     }
 }
 
@@ -775,6 +870,31 @@ mod tests {
         assert!(!edit.is_empty());
         assert_eq!(edit.colors.get("text").map(String::as_str), Some("#123456"));
         assert_eq!(edit.spacing.get("block_gap"), Some(&18.0));
+    }
+
+    #[test]
+    fn bookmarks_are_additive_bounded_and_sanitize_labels() {
+        // OI-245: an older prefs.json has no bookmarks and needs no schema bump.
+        let old: Prefs = serde_json::from_str(r#"{"theme":"light"}"#).unwrap();
+        assert!(old.bookmark_entries("a.md").is_empty());
+        let nulls: Prefs = serde_json::from_str(r#"{"bookmarks":null}"#).unwrap();
+        assert!(nulls.bookmark_entries("a.md").is_empty());
+
+        let mut prefs = Prefs::default();
+        let entries: Vec<(String, String, usize, usize)> =
+            (0..70).map(|i| (format!("  note {i}\u{7}  "), "b0".to_owned(), i, i + 1)).collect();
+        prefs.set_bookmark_entries("a.md", entries);
+        let stored = prefs.bookmark_entries("a.md");
+        assert_eq!(stored.len(), BOOKMARKS_PER_DOCUMENT_MAX, "the per-document list is bounded");
+        assert_eq!(stored[0].0, "note 0", "the label is trimmed and control characters are dropped");
+        assert_eq!((stored[0].2, stored[0].3), (0, 1), "the source range is kept");
+
+        let text = serde_json::to_string(&prefs).unwrap();
+        let parsed: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.bookmark_entries("a.md"), stored, "bookmarks round-trip through prefs.json");
+
+        prefs.set_bookmark_entries("a.md", Vec::new());
+        assert!(prefs.bookmark_entries("a.md").is_empty(), "an empty list drops the document entry");
     }
 
     #[test]

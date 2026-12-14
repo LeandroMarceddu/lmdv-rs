@@ -31,7 +31,8 @@ use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 use lmdv_core::TabId;
-use lmdv_md::MdDoc;
+use lmdv_edit::{FindOptions, find as find_text, find_error as find_regex_error};
+use lmdv_md::{Block, MdDoc};
 use lmdv_render::{Highlight, HighlightKind, highlight_key};
 use rune::{HighlightLayout, HighlightLayoutBatch, Key, KeyEvent, TextEdit, Tx};
 
@@ -136,6 +137,13 @@ pub struct ReaderFind {
     pub open: bool,
     /// The input's text, as the text field binds it.
     pub query: TextEdit,
+    /// Match only whole words (OI-246), with the editor's word-boundary rule.
+    pub whole_word: bool,
+    /// Treat the query as a regular expression (OI-246), with the editor's
+    /// compile options and error message.
+    pub regex: bool,
+    /// The regex compile error shown beside the query instead of a count.
+    pub error: Option<String>,
     /// Source byte ranges of the hits, in document (drawn) order.
     pub matches: Vec<Range<usize>>,
     /// Index into [`ReaderFind::matches`]; 0 when there are none.
@@ -159,7 +167,13 @@ pub struct ReaderFind {
 }
 
 impl ReaderFind {
-    /// Closes the bar and forgets its hits; the query stays for the next open.
+    /// The find options the matcher uses (OI-246).
+    pub fn options(&self) -> FindOptions {
+        FindOptions { case_sensitive: false, whole_word: self.whole_word, regex: self.regex }
+    }
+
+    /// Closes the bar and forgets its hits; the query, options and any error
+    /// stay for the next open.
     pub fn close(&mut self) {
         self.open = false;
         self.matches.clear();
@@ -194,17 +208,25 @@ impl ReaderFind {
 
     /// Recomputes the hits for the input's current text, selecting the first.
     fn refresh(&mut self, doc: &MdDoc) {
-        self.matches = find_in_document(doc, &self.query.text);
+        self.recompute(doc);
         self.current = 0;
     }
 
     /// Recomputes the hits but keeps the current index where it can, for a
     /// reparse that landed while the bar was open.
     fn refresh_keep_current(&mut self, doc: &MdDoc) {
-        self.matches = find_in_document(doc, &self.query.text);
+        self.recompute(doc);
         if self.current >= self.matches.len() {
             self.current = 0;
         }
+    }
+
+    /// Recomputes the error and hit ranges from the current query and options.
+    fn recompute(&mut self, doc: &MdDoc) {
+        let options = self.options();
+        self.error = find_regex_error(&self.query.text, &options);
+        self.matches =
+            if self.error.is_some() { Vec::new() } else { find_in_document_with(doc, &self.query.text, &options) };
     }
 
     /// Sets the query and recomputes the hits from the first one.
@@ -337,6 +359,35 @@ impl WindowState {
         find.refresh(&model);
         find.revision = Some(model.revision);
         self.reveal_reader_current(tx);
+    }
+
+    /// Toggles one reading-find option and recomputes the hits (OI-246).
+    pub(crate) fn toggle_reader_find_whole_word(&mut self, tx: &mut Tx) -> bool {
+        self.toggle_reader_find_option(true, tx)
+    }
+
+    /// Toggles regular-expression matching in the reading find bar (OI-246).
+    pub(crate) fn toggle_reader_find_regex(&mut self, tx: &mut Tx) -> bool {
+        self.toggle_reader_find_option(false, tx)
+    }
+
+    fn toggle_reader_find_option(&mut self, whole_word: bool, tx: &mut Tx) -> bool {
+        let Some(tab) = self.active_tab() else { return false };
+        if tab.view.mode != Mode::Viewer || !tab.view.reader_find.open {
+            return false;
+        }
+        let Some(model) = self.active_reader() else { return false };
+        let Some(tab) = self.active_tab_mut() else { return false };
+        let find = &mut tab.view.reader_find;
+        if whole_word {
+            find.whole_word = !find.whole_word;
+        } else {
+            find.regex = !find.regex;
+        }
+        find.refresh(&model);
+        find.revision = Some(model.revision);
+        self.reveal_reader_current(tx);
+        true
     }
 
     /// `Enter` in the query field, the bar's next button and `n`.
@@ -863,6 +914,120 @@ pub fn reader_find_prefill(text: &str) -> String {
 /// This free function keeps the app-local name used by the find tests.
 pub fn find_in_document(doc: &MdDoc, query: &str) -> Vec<Range<usize>> {
     doc.find(query)
+}
+
+/// [`find_in_document`] with the editor's whole-word and regex options
+/// (OI-246).
+///
+/// The drawn-text surface is the same as [`MdDoc::find`]: inline text maps
+/// back through its source map, code bodies map line by line. With no options
+/// set the parser's own plain search is used unchanged, so R-18 behaviour is
+/// identical; whole-word and regex use [`lmdv_edit::find`], the editor's
+/// matcher, on each drawn run.
+pub fn find_in_document_with(doc: &MdDoc, query: &str, options: &FindOptions) -> Vec<Range<usize>> {
+    if !options.whole_word && !options.regex {
+        return doc.find(query);
+    }
+    if query.is_empty() || find_regex_error(query, options).is_some() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    find_in_blocks(&doc.blocks, &doc.footnotes, doc.source.as_ref(), query, options, &mut out);
+    out
+}
+
+fn find_in_blocks(
+    blocks: &[Block],
+    footnotes: &[lmdv_md::Footnote],
+    source: &str,
+    query: &str,
+    options: &FindOptions,
+    out: &mut Vec<Range<usize>>,
+) {
+    for block in blocks {
+        match block {
+            Block::Para(inline) | Block::Heading { inline, .. } => {
+                for hit in find_text(&inline.text, query, options) {
+                    if let Some(mapped) = inline.source_map.source_range(hit)
+                        && !mapped.is_empty()
+                    {
+                        out.push(mapped);
+                    }
+                }
+            }
+            Block::Code { text, source: span, .. } => {
+                for (drawn, mapped) in code_segments(source, text, span) {
+                    for hit in find_text(&text[drawn.clone()], query, options) {
+                        out.push(mapped.start + hit.start..mapped.start + hit.end);
+                    }
+                }
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    find_in_blocks(item, footnotes, source, query, options, out);
+                }
+            }
+            Block::Quote { blocks, .. } => find_in_blocks(blocks, footnotes, source, query, options, out),
+            Block::Table(table) => {
+                for cell in &table.head {
+                    for hit in find_text(&cell.text, query, options) {
+                        if let Some(mapped) = cell.source_map.source_range(hit)
+                            && !mapped.is_empty()
+                        {
+                            out.push(mapped);
+                        }
+                    }
+                }
+                for row in &table.rows {
+                    for cell in row {
+                        for hit in find_text(&cell.text, query, options) {
+                            if let Some(mapped) = cell.source_map.source_range(hit)
+                                && !mapped.is_empty()
+                            {
+                                out.push(mapped);
+                            }
+                        }
+                    }
+                }
+            }
+            Block::FootnoteDefs => {
+                for footnote in footnotes {
+                    find_in_blocks(&footnote.blocks, footnotes, source, query, options, out);
+                }
+            }
+            Block::Rule
+            | Block::Mermaid { .. }
+            | Block::MathBlock { .. }
+            | Block::HtmlBlock(_)
+            | Block::Image(_)
+            | Block::Toc => {}
+        }
+    }
+}
+
+/// The source and drawn byte ranges of each line of a code block's text,
+/// mirroring `lmdv-md`'s private helper for the same drawn surface.
+fn code_segments(source: &str, code: &str, span: &Range<usize>) -> Vec<(Range<usize>, Range<usize>)> {
+    let Some(block) = source.get(span.clone()) else { return Vec::new() };
+    let indent = block.len() - block.trim_start_matches(' ').len();
+    let fenced = indent <= 3 && {
+        let rest = &block[indent..];
+        rest.starts_with("```") || rest.starts_with("~~~")
+    };
+    let mut cursor = if fenced { block.find('\n').map_or(block.len(), |at| at + 1) } else { 0 };
+    let mut drawn = 0usize;
+    let mut segments = Vec::new();
+    for line in code.split('\n') {
+        if !line.is_empty()
+            && let Some(at) = block[cursor..].find(line)
+        {
+            let start = span.start + cursor + at;
+            segments.push((drawn..drawn + line.len(), start..start + line.len()));
+            cursor += at + line.len();
+        }
+        drawn += line.len() + 1;
+    }
+    segments
 }
 
 /// `n` steps forward, `N` (or Shift+n) backward, with no command modifier.

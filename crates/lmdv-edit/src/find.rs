@@ -33,9 +33,11 @@ impl FindOptions {
 /// One hit with its capture groups (group 0 is the whole match); captures are
 /// only filled in regex mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Match {
-    pub(crate) range: Range<usize>,
-    pub(crate) groups: Vec<Option<String>>,
+pub struct Match {
+    /// Byte range of the whole match.
+    pub range: Range<usize>,
+    /// Capture groups (0 is the whole match); empty in literal mode.
+    pub groups: Vec<Option<String>>,
 }
 
 /// All matches of `query` in `text`, in source order and without overlap.
@@ -53,7 +55,7 @@ pub fn find_error(query: &str, opts: &FindOptions) -> Option<String> {
     build(query, opts).err().map(|error| error.to_string())
 }
 
-pub(crate) fn matches_in(text: &str, query: &str, opts: &FindOptions) -> Vec<Match> {
+pub fn matches_in(text: &str, query: &str, opts: &FindOptions) -> Vec<Match> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -82,7 +84,7 @@ pub(crate) fn matches_in(text: &str, query: &str, opts: &FindOptions) -> Vec<Mat
 }
 
 /// Expands `$1`–`$9`, `$0`, `$&`, `${n}` and `$$` in a regex replacement.
-pub(crate) fn expand_replacement(template: &str, groups: &[Option<String>]) -> String {
+pub fn expand_replacement(template: &str, groups: &[Option<String>]) -> String {
     let mut out = String::new();
     let mut chars = template.chars().peekable();
     while let Some(ch) = chars.next() {

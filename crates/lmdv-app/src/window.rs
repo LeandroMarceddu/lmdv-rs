@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lmdv_core::{
-    DocStatus, Document, DocumentId, DocumentKey, FileMeta, FindState, LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX, NavHistory,
-    RIGHT_WIDTH_DEFAULT, RIGHT_WIDTH_MAX, ScrollAnchor, SourceBuffer, TabId, WindowId,
+    DocStatus, Document, DocumentId, DocumentKey, FileMeta, FindState, JobId, LEFT_WIDTH_DEFAULT, LEFT_WIDTH_MAX,
+    NavHistory, RIGHT_WIDTH_DEFAULT, RIGHT_WIDTH_MAX, ScrollAnchor, SourceBuffer, TabId, WindowId,
 };
 use lmdv_io::Launch;
 use lmdv_md::MdDoc;
 use lmdv_render::{AreaWire, BlockWire, LinkWire, TaskControlWire};
-use rune::{Key, KeyEvent, TextEdit, Tx, Waker};
+use rune::{FileDialogOptions, Key, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::{PaneState, TabDragState};
 
 use crate::appearance::{Appearance, AppearanceKey};
@@ -147,6 +147,8 @@ pub struct TabView {
     pub find_bar: crate::edit_ui::FindBar,
     /// The `/` block menu, kept per tab (E-28).
     pub slash_menu: crate::edit_ui::SlashMenu,
+    /// The `[[` wiki-link autocomplete, kept per tab (OI-248).
+    pub wiki_menu: crate::edit_ui::WikiMenu,
     /// The text the buffer was loaded with when editing started (E-13).
     pub edit_base: Option<String>,
     /// Pasted text as it was pasted, for T-07's reopen: “Don't save” must not
@@ -411,6 +413,38 @@ pub struct WorkspacePanel {
     pub names: Vec<String>,
 }
 
+/// OI-245: one named position in a document, as the app holds it: a label, its
+/// top-level block key and the block's source byte range.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DocumentBookmark {
+    pub label: String,
+    pub block_key: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// OI-245: which action the bookmark dialog offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BookmarkAction {
+    /// Name and add a bookmark at the current block.
+    #[default]
+    Add,
+    /// Jump to a listed bookmark.
+    Jump,
+    /// Delete a listed bookmark.
+    Delete,
+    /// List this document's bookmarks.
+    List,
+}
+
+/// OI-245: the open bookmark dialog and its snapshot of the active document's
+/// bookmarks.
+#[derive(Clone, Debug, Default)]
+pub struct BookmarkPanel {
+    pub action: BookmarkAction,
+    pub bookmarks: Vec<DocumentBookmark>,
+}
+
 /// OI-212: one open document in the compare picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompareDoc {
@@ -462,6 +496,59 @@ pub struct SnapshotPanel {
     pub doc: DocumentId,
     pub path: PathBuf,
     pub entries: Vec<lmdv_io::SnapshotMeta>,
+}
+
+/// OI-244: one document or folder file that links to the document being moved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenameAffected {
+    pub path: PathBuf,
+    pub doc: Option<DocumentId>,
+    pub links: usize,
+    pub dirty: bool,
+}
+
+/// OI-244: the first rename dialog: the name and folder fields and the
+/// validation/link-scan job.
+#[derive(Clone, Debug)]
+pub struct RenameForm {
+    pub doc: DocumentId,
+    pub old_path: PathBuf,
+    pub scanning: bool,
+    pub scan_job: Option<JobId>,
+    pub error: Option<String>,
+}
+
+/// OI-244: the mandatory confirmation listing affected files and link counts.
+#[derive(Clone, Debug)]
+pub struct RenameConfirm {
+    pub doc: DocumentId,
+    pub old_path: PathBuf,
+    pub new_path: PathBuf,
+    pub affected: Vec<RenameAffected>,
+    pub error: Option<String>,
+}
+
+/// OI-244: which of the two rename dialogs is open.
+#[derive(Clone, Debug)]
+pub enum RenameDialog {
+    Form(RenameForm),
+    Confirm(RenameConfirm),
+}
+
+/// OI-244: the move-and-rewrite operation in flight, so every completion can be
+/// reported exactly (updated files and files that were not updated).
+#[derive(Clone, Debug)]
+pub struct RenameProgress {
+    pub doc: DocumentId,
+    pub old_path: PathBuf,
+    pub new_path: PathBuf,
+    pub open_docs: Vec<(DocumentId, PathBuf)>,
+    pub folder_files: Vec<PathBuf>,
+    pub awaiting_move: bool,
+    pub folder_pending: bool,
+    pub pending_docs: Vec<(DocumentId, PathBuf)>,
+    pub updated: Vec<PathBuf>,
+    pub failed: Vec<(PathBuf, String)>,
 }
 
 /// OI-213: the block a pending annotation note is about.
@@ -539,6 +626,8 @@ pub struct UiState {
     pub(crate) content_search: Option<ContentSearchPanel>,
     /// OI-210: the open workspace dialog, `None` when it is closed.
     pub(crate) workspaces: Option<WorkspacePanel>,
+    /// OI-245: the open bookmark dialog, `None` when it is closed.
+    pub(crate) bookmark: Option<BookmarkPanel>,
     /// OI-209: the link currently under the pointer, when a peek is available.
     pub(crate) link_peek: Option<LinkPeek>,
     /// OI-212: the open compare-two-tabs dialog, `None` when it is closed.
@@ -552,6 +641,10 @@ pub struct UiState {
     /// OI-224: a restore save is in flight for this document; its completion
     /// says “restored” instead of the ordinary “saved”.
     pub(crate) restore_pending: Option<DocumentId>,
+    /// OI-244: the open rename form or its link-confirmation dialog.
+    pub(crate) rename: Option<RenameDialog>,
+    /// OI-244: the move/link rewrite in flight.
+    pub(crate) rename_progress: Option<RenameProgress>,
 }
 
 /// A file drag from another app over this window (D-01, D-02, H-12).
@@ -778,8 +871,17 @@ pub struct WindowState {
     pub content_search_query: TextEdit,
     /// OI-210: the workspace-name field, kept even while the dialog is closed.
     pub workspace_name: TextEdit,
+    /// OI-245: the bookmark-name field, kept even while the dialog is closed.
+    pub bookmark_name: TextEdit,
     /// OI-213: the annotation note field, kept even while the dialog is closed.
     pub annotation_note: TextEdit,
+    /// OI-244: the rename dialog's file-name and folder fields.
+    pub rename_name: TextEdit,
+    pub rename_folder: TextEdit,
+    /// OI-249: the bulk-replace dialog's find and replace fields and state.
+    pub bulk_query: TextEdit,
+    pub bulk_replace: TextEdit,
+    pub bulk: crate::bulk_replace::BulkState,
     /// OI-213: sidecar notes for the documents opened in this window.
     pub(crate) annotations: crate::annotations::Annotations,
     /// The outline pane, built from the parsed headings.
@@ -967,7 +1069,13 @@ impl WindowState {
             browser_search: TextEdit::default(),
             content_search_query: TextEdit::default(),
             workspace_name: TextEdit::default(),
+            bookmark_name: TextEdit::default(),
             annotation_note: TextEdit::default(),
+            rename_name: TextEdit::default(),
+            rename_folder: TextEdit::default(),
+            bulk_query: TextEdit::default(),
+            bulk_replace: TextEdit::default(),
+            bulk: crate::bulk_replace::BulkState::default(),
             annotations: crate::annotations::Annotations::default(),
             right: PaneState::new(f32::from(RIGHT_WIDTH_DEFAULT))
                 .range(f32::from(RIGHT_WIDTH_DEFAULT), f32::from(RIGHT_WIDTH_MAX))
@@ -1557,6 +1665,7 @@ impl WindowState {
         self.editor.format_menu = None;
         self.tables.preview = None;
         self.tables.target = None;
+        self.tables.grid = None;
         self.lightbox = None;
         self.reading.line_flash = None;
         self.reading.landing = None;
@@ -1802,6 +1911,7 @@ impl WindowState {
             self.cancel_travel_for(previous.id);
             self.tables.preview = None;
             self.tables.target = None;
+            self.tables.grid = None;
             self.lightbox = None;
             self.release_tab(previous);
             self.active = at;
@@ -1872,6 +1982,7 @@ impl WindowState {
             // preview belonged to the tab that was showing (P6-T, V-01).
             self.tables.preview = None;
             self.tables.target = None;
+            self.tables.grid = None;
             self.lightbox = None;
         }
         if self.shared.docs().get(doc.id).is_some_and(|document| {
@@ -1959,6 +2070,7 @@ impl WindowState {
         self.share.menu_open = false;
         self.tables.preview = None;
         self.tables.target = None;
+        self.tables.grid = None;
         self.lightbox = None;
         self.active = index;
         self.load_active_notice();
@@ -2367,6 +2479,983 @@ impl WindowState {
         self.shared().set_prefs(crate::settings::prefs_with_workspace_file(&prefs, &file));
         self.refresh_workspace_names();
         self.notice(lmdv_i18n::t!("workspace.deleted", "name" => name));
+    }
+
+    // ---- OI-249: bulk find and replace across the browser root -------------
+
+    /// Whether the bulk-replace dialog is open.
+    pub(crate) fn bulk_dialog_open(&self) -> bool {
+        self.bulk.open
+    }
+
+    /// Opens the bulk-replace dialog for the browser's current folder root.
+    /// Without a folder root the command is disabled and this is a no-op.
+    pub(crate) fn open_bulk_replace_dialog(&mut self) {
+        let Some(root) = self.browser.root().map(Path::to_path_buf) else { return };
+        let root = lmdv_io::absolute_lexical(&root);
+        if !self.bulk.open || self.bulk.root.as_deref() != Some(root.as_path()) {
+            self.bulk.preview = None;
+            self.bulk.request = None;
+            self.bulk.error = None;
+            self.bulk.report = None;
+            self.bulk.preview_job = None;
+            self.bulk.scanning = false;
+            self.bulk.root = Some(root);
+        }
+        self.bulk.open = true;
+    }
+
+    /// Closes the dialog and ignores a preview scan still in flight. A write
+    /// job already running keeps running and still reports its exact outcome.
+    pub(crate) fn close_bulk_dialog(&mut self) {
+        self.bulk.open = false;
+        self.bulk.preview = None;
+        self.bulk.preview_job = None;
+        self.bulk.scanning = false;
+        self.bulk.error = None;
+        if !self.bulk.writing {
+            self.bulk.write_job = None;
+            self.bulk.report = None;
+        }
+    }
+
+    /// Editing Find/Replace invalidates the old preview; nothing stale can be
+    /// replaced by accident.
+    pub(crate) fn bulk_fields_changed(&mut self) {
+        if self.bulk.writing {
+            return;
+        }
+        self.invalidate_bulk_preview();
+    }
+
+    fn invalidate_bulk_preview(&mut self) {
+        if self.bulk.writing {
+            return;
+        }
+        self.bulk.preview = None;
+        self.bulk.preview_job = None;
+        self.bulk.scanning = false;
+        self.bulk.error = None;
+    }
+
+    /// Toggles the case-sensitive option and invalidates the preview.
+    pub(crate) fn toggle_bulk_case(&mut self) {
+        if self.bulk.writing {
+            return;
+        }
+        self.bulk.options.case_sensitive = !self.bulk.options.case_sensitive;
+        self.invalidate_bulk_preview();
+    }
+
+    /// Toggles the whole-word option and invalidates the preview.
+    pub(crate) fn toggle_bulk_whole_word(&mut self) {
+        if self.bulk.writing {
+            return;
+        }
+        self.bulk.options.whole_word = !self.bulk.options.whole_word;
+        self.invalidate_bulk_preview();
+    }
+
+    /// Toggles the regex option and invalidates the preview.
+    pub(crate) fn toggle_bulk_regex(&mut self) {
+        if self.bulk.writing {
+            return;
+        }
+        self.bulk.options.regex = !self.bulk.options.regex;
+        self.invalidate_bulk_preview();
+    }
+
+    /// Keys in the Find/Replace fields: Enter starts Preview, Escape closes.
+    pub(crate) fn bulk_input_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        match event.key {
+            Key::Enter if !event.mods.shift && !event.mods.ctrl && !event.mods.cmd && !event.mods.alt => {
+                self.start_bulk_preview();
+                true
+            }
+            Key::Escape => {
+                self.close_bulk_dialog();
+                tx.blur();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Starts the read-only worker preview. Invalid regexes and empty queries
+    /// report an error in the dialog without starting any scan.
+    pub(crate) fn start_bulk_preview(&mut self) {
+        if !self.bulk.open || self.bulk.writing {
+            return;
+        }
+        let root = self
+            .browser
+            .root()
+            .map(Path::to_path_buf)
+            .or_else(|| self.bulk.root.clone())
+            .map(|root| lmdv_io::absolute_lexical(&root));
+        let Some(root) = root else {
+            self.bulk.error = Some(lmdv_i18n::t!("bulk.errNoRoot").to_owned());
+            self.bulk.preview = None;
+            self.bulk.scanning = false;
+            self.bulk.preview_job = None;
+            return;
+        };
+        let query = self.bulk_query.text.clone();
+        let replacement = self.bulk_replace.text.clone();
+        let options = self.bulk.options;
+        self.bulk.preview = None;
+        self.bulk.preview_job = None;
+        self.bulk.scanning = false;
+        self.bulk.error = None;
+        if query.is_empty() {
+            self.bulk.error = Some(lmdv_i18n::t!("bulk.errEmpty").to_owned());
+            return;
+        }
+        if let Some(error) = lmdv_edit::find_error(&query, &options) {
+            self.bulk.error = Some(lmdv_i18n::t!("bulk.errRegex", "err" => error));
+            return;
+        }
+        self.bulk.root = Some(root.clone());
+        self.bulk.request = Some(crate::bulk_replace::BulkRequest {
+            root: root.clone(),
+            query: query.clone(),
+            replacement: replacement.clone(),
+            options,
+        });
+        self.bulk.scanning = true;
+        self.bulk.preview_job =
+            Some(self.shared.jobs().preview_bulk_replace(self.worker.clone(), root, query, replacement, options));
+    }
+
+    /// Starts Replace all for the files currently in the preview. Open dirty
+    /// files across every window are passed as skipped paths so the worker
+    /// never touches them; nothing is written without a preview.
+    pub(crate) fn start_bulk_replace(&mut self) {
+        if self.bulk.writing || self.bulk.scanning {
+            return;
+        }
+        let Some(preview) = self.bulk.preview.clone() else { return };
+        if preview.truncated {
+            self.bulk.error = Some(lmdv_i18n::t!("bulk.errTruncated").to_owned());
+            return;
+        }
+        if preview.files.is_empty() {
+            self.notice(lmdv_i18n::t!("bulk.noMatches"));
+            return;
+        }
+        let (dirty_paths, dirty_identities) = self.open_dirty_files();
+        let dirty_targets: BTreeSet<PathBuf> = preview
+            .files
+            .iter()
+            .filter(|file| {
+                let abs = lmdv_io::absolute_lexical(&file.path);
+                if dirty_paths.contains(&abs)
+                    || (file.meta.identity_known() && dirty_identities.contains(&(file.meta.dev, file.meta.ino)))
+                {
+                    return true;
+                }
+                let docs = self.shared.docs();
+                let doc = docs
+                    .find_path(&abs)
+                    .or_else(|| if file.meta.identity_known() { docs.find_identity(&file.meta) } else { None });
+                doc.is_some_and(|doc| doc.is_dirty())
+            })
+            .map(|file| lmdv_io::absolute_lexical(&file.path))
+            .collect();
+        let targets: Vec<crate::bulk_replace::BulkWriteTarget> = preview
+            .files
+            .iter()
+            .map(|file| crate::bulk_replace::BulkWriteTarget {
+                path: file.path.clone(),
+                meta: file.meta,
+                hash: file.hash,
+                matches: file.matches.len(),
+            })
+            .collect();
+        let request = crate::bulk_replace::BulkRequest {
+            root: preview.root.clone(),
+            query: preview.query.clone(),
+            replacement: preview.replacement.clone(),
+            options: preview.options,
+        };
+        self.bulk.request = Some(request.clone());
+        self.bulk.writing = true;
+        self.bulk.error = None;
+        self.bulk.write_job = Some(self.shared.jobs().write_bulk_replace(
+            self.worker.clone(),
+            request.query,
+            request.replacement,
+            request.options,
+            targets,
+            dirty_targets,
+        ));
+    }
+
+    /// Files open and dirty in this or any other window: normalized paths and
+    /// known `(dev, ino)` identities of their saved versions.
+    fn open_dirty_files(&self) -> (BTreeSet<PathBuf>, BTreeSet<(u64, u64)>) {
+        let mut paths = BTreeSet::new();
+        let mut identities = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut consider = |doc: &Rc<Document>, dirty: bool| {
+            if !seen.insert(doc.id) || !(dirty || doc.is_dirty()) {
+                return;
+            }
+            let path = doc.key.borrow().path().map(Path::to_path_buf);
+            if let Some(path) = path {
+                paths.insert(lmdv_io::absolute_lexical(&path));
+            }
+            let meta = doc.saved.borrow().meta;
+            if meta.identity_known() {
+                identities.insert((meta.dev, meta.ino));
+            }
+        };
+        for tab in &self.tabs {
+            if let Some(doc) = tab.document() {
+                consider(doc, tab.view.dirty);
+            }
+        }
+        let other: Vec<(DocumentId, bool)> = {
+            let windows = self.shared.windows();
+            windows
+                .iter()
+                .flat_map(|entry| entry.documents.iter().map(move |id| (*id, entry.dirty.contains(id))))
+                .collect()
+        };
+        for (id, dirty) in other {
+            if let Some(doc) = self.shared.docs().get(id) {
+                consider(&doc, dirty);
+            }
+        }
+        (paths, identities)
+    }
+
+    fn finish_bulk_preview(&mut self, job: JobId, result: Result<crate::bulk_replace::BulkPreview, String>) -> bool {
+        if self.bulk.preview_job != Some(job) {
+            return false;
+        }
+        self.bulk.preview_job = None;
+        self.bulk.scanning = false;
+        if !self.bulk.open {
+            return false;
+        }
+        match result {
+            Ok(preview) => {
+                self.bulk.error = None;
+                self.bulk.preview = Some(preview);
+            }
+            Err(error) => {
+                self.bulk.preview = None;
+                self.bulk.error = Some(lmdv_i18n::t!("bulk.errScan", "err" => error));
+            }
+        }
+        true
+    }
+
+    fn finish_bulk_written(&mut self, job: JobId, outcomes: Vec<crate::bulk_replace::BulkWriteOutcome>) -> bool {
+        if self.bulk.write_job != Some(job) {
+            return false;
+        }
+        self.bulk.write_job = None;
+        self.bulk.writing = false;
+        let mut report = crate::bulk_replace::BulkReport::default();
+        for outcome in outcomes {
+            match outcome {
+                crate::bulk_replace::BulkWriteOutcome::Updated { path, text, meta, old_meta, eol, matches } => {
+                    report.updated.push(path.clone());
+                    report.updated_matches += matches;
+                    self.apply_bulk_updated_document(&path, old_meta, &text, eol, meta);
+                }
+                crate::bulk_replace::BulkWriteOutcome::Skipped { path, reason, detail, matches } => {
+                    report.skipped.push(crate::bulk_replace::BulkSkippedFile { path, reason, detail, matches });
+                }
+            }
+        }
+        self.bulk.report = Some(report.clone());
+        self.publish_bulk_report(&report);
+        self.refresh_browser();
+        if self.bulk.open
+            && let Some(request) = self.bulk.request.clone()
+        {
+            self.bulk.preview = None;
+            self.bulk.scanning = true;
+            self.bulk.error = None;
+            self.bulk.preview_job = Some(self.shared.jobs().preview_bulk_replace(
+                self.worker.clone(),
+                request.root,
+                request.query,
+                request.replacement,
+                request.options,
+            ));
+        }
+        true
+    }
+
+    fn publish_bulk_report(&mut self, report: &crate::bulk_replace::BulkReport) {
+        let updated = if report.updated.is_empty() {
+            lmdv_i18n::t!("bulk.none").to_owned()
+        } else {
+            report.updated.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ")
+        };
+        let skipped = if report.skipped.is_empty() {
+            lmdv_i18n::t!("bulk.none").to_owned()
+        } else {
+            report
+                .skipped
+                .iter()
+                .map(|entry| {
+                    let reason = bulk_skip_reason_text(entry.reason);
+                    match &entry.detail {
+                        Some(detail) => format!("{} ({reason}: {detail})", entry.path.display()),
+                        None => format!("{} ({reason})", entry.path.display()),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let message = lmdv_i18n::t!(
+            "bulk.notice",
+            "changed" => report.updated.len(),
+            "skipped" => report.skipped.len(),
+            "updated" => updated,
+            "skippedList" => skipped
+        );
+        if report.skipped.is_empty() {
+            self.notice(message);
+        } else {
+            self.notice_kind(message, NoticeKind::Warning);
+        }
+    }
+
+    /// Applies a written file to any open Document through the shared model,
+    /// refreshes this window's views and tells the other windows to refresh.
+    fn apply_bulk_updated_document(
+        &mut self,
+        path: &Path,
+        old_meta: FileMeta,
+        text: &str,
+        eol: lmdv_core::Eol,
+        meta: FileMeta,
+    ) -> bool {
+        let doc = {
+            let docs = self.shared.docs();
+            docs.find_path(&lmdv_io::absolute_lexical(path)).or_else(|| docs.find_identity(&old_meta))
+        };
+        let Some(doc) = doc else { return false };
+        if doc.is_dirty() {
+            // The user typed while the write job ran: keep those edits and mark
+            // the dirty views that disk moved underneath them.
+            for tab in self.tabs.iter_mut().filter(|tab| tab.document_id() == Some(doc.id)) {
+                tab.view.disk_changed = true;
+            }
+            return false;
+        }
+        let saved_path = doc.key.borrow().path().map(Path::to_path_buf).unwrap_or_else(|| path.to_path_buf());
+        if doc.text().text() != text {
+            doc.replace_all(text, eol);
+        }
+        doc.set_saved(meta, doc.hash(), saved_path);
+        *doc.status.borrow_mut() = DocStatus::Ready;
+        doc.ignore_writes_until.set(Some(std::time::Instant::now() + crate::editor::OWN_WRITE_SUPPRESS));
+        doc.last_local_write.set(Some(meta));
+        let doc_id = doc.id;
+        self.shared.docs_mut().insert_ready(doc.clone());
+        self.shared.mark_draft_checked(doc_id);
+        self.reset_views_after_load(doc_id);
+        self.sync_editor_titles();
+        self.refresh_titles();
+        self.refresh_find_hits();
+        self.drive_parse();
+        self.sync_outline();
+        self.broadcast_document_refresh(doc_id, false);
+        true
+    }
+
+    // ---- OI-244: rename/move a document and rewrite incoming links --------
+
+    /// Whether either rename dialog is open.
+    pub(crate) fn rename_dialog_open(&self) -> bool {
+        self.ui.rename.is_some()
+    }
+
+    /// Opens the rename/move form for the active file-backed document.
+    pub(crate) fn open_rename_dialog(&mut self) {
+        let Some(doc) = self.active_document_id() else { return };
+        let Some(old_path) =
+            self.shared.docs().get(doc).and_then(|document| document.key.borrow().path().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        let name = old_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = old_path.parent().map(|parent| parent.display().to_string()).unwrap_or_else(|| ".".to_owned());
+        self.rename_name.replace_text(name);
+        self.rename_folder.replace_text(folder);
+        self.ui.block_menu = None;
+        self.ui.link_menu = None;
+        self.ui.rename =
+            Some(RenameDialog::Form(RenameForm { doc, old_path, scanning: false, scan_job: None, error: None }));
+    }
+
+    /// Closes either rename dialog without changing anything.
+    pub(crate) fn close_rename_dialog(&mut self) {
+        self.ui.rename = None;
+    }
+
+    /// The keyboard fallback while a rename dialog is open: Escape closes it;
+    /// Enter from a field is handled by the field's own input handler, and
+    /// global shortcuts are blocked by the caller.
+    pub(crate) fn rename_dialog_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.ui.rename.is_none() {
+            return false;
+        }
+        if event.key == Key::Escape {
+            self.close_rename_dialog();
+            tx.blur();
+            return true;
+        }
+        false
+    }
+
+    /// Keys in the name or folder field: Enter submits the form, Escape closes
+    /// the dialog.
+    pub(crate) fn rename_input_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        match event.key {
+            Key::Enter if !event.mods.shift && !event.mods.ctrl && !event.mods.cmd && !event.mods.alt => {
+                self.submit_rename_form();
+                true
+            }
+            Key::Escape => {
+                self.close_rename_dialog();
+                tx.blur();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Opens the native folder picker for the move-to-folder field.
+    pub(crate) fn choose_rename_folder(&mut self, tx: &mut Tx) {
+        let directory = {
+            let text = self.rename_folder.text.trim();
+            if text.is_empty() {
+                self.ui.rename.as_ref().and_then(|dialog| match dialog {
+                    RenameDialog::Form(form) => form.old_path.parent().map(Path::to_path_buf),
+                    RenameDialog::Confirm(confirm) => confirm.old_path.parent().map(Path::to_path_buf),
+                })
+            } else {
+                let raw = PathBuf::from(text);
+                if raw.is_absolute() {
+                    Some(raw)
+                } else {
+                    self.ui.rename.as_ref().map(|dialog| match dialog {
+                        RenameDialog::Form(form) => form.old_path.parent().unwrap_or(Path::new(".")).join(&raw),
+                        RenameDialog::Confirm(confirm) => {
+                            confirm.old_path.parent().unwrap_or(Path::new(".")).join(&raw)
+                        }
+                    })
+                }
+            }
+        };
+        let options = FileDialogOptions {
+            title: lmdv_i18n::t!("rename.chooseFolder").to_owned(),
+            directory,
+            ..FileDialogOptions::default()
+        };
+        tx.open_folder(options, |state: &mut WindowState, result, _| match result {
+            Ok(Some(path)) => {
+                state.rename_folder.replace_text(path.display().to_string());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                state.notice_kind(lmdv_i18n::t!("msg.folderDialogFailed", "err" => error), NoticeKind::Error);
+            }
+        });
+    }
+
+    /// Validates the name and target path and starts the worker link scan.
+    pub(crate) fn submit_rename_form(&mut self) {
+        let Some(RenameDialog::Form(form)) = self.ui.rename.as_ref() else { return };
+        if form.scanning {
+            return;
+        }
+        let doc = form.doc;
+        let old_path = form.old_path.clone();
+        let target = match lmdv_io::rename::compute_target(&old_path, &self.rename_name.text, &self.rename_folder.text)
+        {
+            Ok(target) => target,
+            Err(error) => {
+                let message = rename_error_text(&error);
+                if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
+                    form.error = Some(message.clone());
+                }
+                self.notice_kind(message, NoticeKind::Error);
+                return;
+            }
+        };
+        let open_paths = self.rename_open_documents().into_iter().map(|(_, path)| path).collect();
+        let aliases = rename_wiki_aliases(&old_path);
+        let job = self.shared.jobs().prepare_rename(self.worker.clone(), doc, old_path, target, open_paths, aliases);
+        if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
+            form.scanning = true;
+            form.scan_job = Some(job);
+            form.error = None;
+        }
+    }
+
+    /// The open document paths visible to this process (all windows' tabs),
+    /// canonicalized lexically and in path order.
+    fn rename_open_documents(&self) -> Vec<(DocumentId, PathBuf)> {
+        let mut ids = BTreeSet::new();
+        {
+            let windows = self.shared.windows();
+            for entry in windows.iter() {
+                ids.extend(entry.documents.iter().copied());
+            }
+        }
+        ids.extend(self.tabs.iter().filter_map(Tab::document_id));
+        let mut out = Vec::new();
+        for id in ids {
+            let Some(document) = self.shared.docs().get(id) else { continue };
+            if let Some(path) = document.key.borrow().path().map(Path::to_path_buf) {
+                out.push((id, lmdv_io::absolute_lexical(&path)));
+            }
+        }
+        out.sort_by(|a, b| a.1.cmp(&b.1));
+        out
+    }
+
+    /// The display name of a document when another window holds its edit
+    /// lease, so a rename rewrite refuses before it can leave that session's
+    /// buffer stale.
+    fn rename_foreign_editor_name(&self, doc: DocumentId) -> Option<String> {
+        let document = {
+            let docs = self.shared.docs();
+            docs.get(doc)
+        }?;
+        let holder = document.lease_holder()?;
+        if holder.window == self.id() {
+            return None;
+        }
+        let path_name = document.key.borrow().path().map(title_for_path);
+        Some(path_name.unwrap_or_else(|| document.title.borrow().clone()))
+    }
+
+    /// The open documents affected by moving `old_path` to `new_path`,
+    /// including the moved document itself when its own relative links change.
+    /// Returns the offending document's name when another window is editing an
+    /// affected buffer.
+    fn rename_open_affected(
+        &self,
+        old_path: &Path,
+        new_path: &Path,
+        moved_doc: DocumentId,
+    ) -> Result<Vec<RenameAffected>, String> {
+        let old_abs = lmdv_io::absolute_lexical(old_path);
+        let new_abs = lmdv_io::absolute_lexical(new_path);
+        let aliases = rename_wiki_aliases(&old_abs);
+        let mut out = Vec::new();
+        for (id, path) in self.rename_open_documents() {
+            let Some(document) = self.shared.docs().get(id) else { continue };
+            let text = document.text().text().to_owned();
+            let (links, moved_self) = if id == moved_doc && path == old_abs {
+                let rewrite = crate::backlinks::rewrite_moved_document_links(&text, &old_abs, &new_abs);
+                (rewrite.replacements, true)
+            } else if path == old_abs {
+                continue;
+            } else {
+                let rewrite = crate::backlinks::rewrite_links_for_move(&text, &path, &old_abs, &new_abs, &aliases);
+                if rewrite.replacements == 0 {
+                    continue;
+                }
+                (rewrite.replacements, false)
+            };
+            if links > 0
+                && let Some(name) = self.rename_foreign_editor_name(id)
+            {
+                return Err(name);
+            }
+            if moved_self {
+                out.push(RenameAffected { path: old_abs.clone(), doc: Some(id), links, dirty: document.is_dirty() });
+            } else {
+                out.push(RenameAffected { path, doc: Some(id), links, dirty: document.is_dirty() });
+            }
+        }
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(out)
+    }
+
+    /// Accepts the preparation job: shows the mandatory confirmation dialog.
+    fn finish_rename_prepared(
+        &mut self,
+        job: JobId,
+        doc: DocumentId,
+        old_path: &Path,
+        result: Result<(PathBuf, Vec<crate::backlinks::LinkFileReport>), lmdv_io::RenameError>,
+    ) -> bool {
+        let current = matches!(
+            self.ui.rename.as_ref(),
+            Some(RenameDialog::Form(form))
+                if form.doc == doc && form.old_path.as_path() == old_path && form.scan_job == Some(job)
+        );
+        if !current {
+            return false;
+        }
+        if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
+            form.scanning = false;
+            form.scan_job = None;
+        }
+        match result {
+            Ok((target, hits)) => match self.rename_open_affected(old_path, &target, doc) {
+                Ok(mut affected) => {
+                    affected.extend(hits.into_iter().map(|hit| RenameAffected {
+                        path: hit.path,
+                        doc: None,
+                        links: hit.links,
+                        dirty: false,
+                    }));
+                    affected.sort_by(|a, b| a.path.cmp(&b.path));
+                    self.ui.rename = Some(RenameDialog::Confirm(RenameConfirm {
+                        doc,
+                        old_path: old_path.to_path_buf(),
+                        new_path: target,
+                        affected,
+                        error: None,
+                    }));
+                }
+                Err(name) => {
+                    let message = lmdv_i18n::t!("rename.errEditingElsewhere", "name" => name);
+                    if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
+                        form.error = Some(message.clone());
+                    }
+                    self.notice_kind(message, NoticeKind::Error);
+                }
+            },
+            Err(error) => {
+                let message = rename_error_text(&error);
+                if let Some(RenameDialog::Form(form)) = self.ui.rename.as_mut() {
+                    form.error = Some(message.clone());
+                }
+                self.notice_kind(message, NoticeKind::Error);
+            }
+        }
+        true
+    }
+
+    /// Confirms the move: starts the worker move, and only then the rewrites.
+    pub(crate) fn confirm_rename(&mut self) {
+        let Some(RenameDialog::Confirm(confirm)) = self.ui.rename.clone() else { return };
+        if let Some(name) = confirm
+            .affected
+            .iter()
+            .filter(|entry| entry.links > 0)
+            .filter_map(|entry| entry.doc)
+            .find_map(|doc| self.rename_foreign_editor_name(doc))
+        {
+            let message = lmdv_i18n::t!("rename.errEditingElsewhere", "name" => name);
+            if let Some(RenameDialog::Confirm(panel)) = self.ui.rename.as_mut() {
+                panel.error = Some(message.clone());
+            }
+            self.notice_kind(message, NoticeKind::Error);
+            return;
+        }
+        let other_open = self.shared.docs().find_path(&confirm.new_path).is_some_and(|other| other.id != confirm.doc);
+        if other_open {
+            let error = lmdv_io::RenameError::TargetExists(confirm.new_path.clone());
+            let message = rename_error_text(&error);
+            if let Some(RenameDialog::Confirm(panel)) = self.ui.rename.as_mut() {
+                panel.error = Some(message.clone());
+            }
+            self.notice_kind(message, NoticeKind::Error);
+            return;
+        }
+        self.ui.rename = None;
+        let open_docs =
+            confirm.affected.iter().filter_map(|entry| entry.doc.map(|doc| (doc, entry.path.clone()))).collect();
+        let folder_files =
+            confirm.affected.iter().filter(|entry| entry.doc.is_none()).map(|entry| entry.path.clone()).collect();
+        self.ui.rename_progress = Some(RenameProgress {
+            doc: confirm.doc,
+            old_path: confirm.old_path.clone(),
+            new_path: confirm.new_path.clone(),
+            open_docs,
+            folder_files,
+            awaiting_move: true,
+            folder_pending: false,
+            pending_docs: Vec::new(),
+            updated: Vec::new(),
+            failed: Vec::new(),
+        });
+        self.shared.jobs().move_document(self.worker.clone(), confirm.doc, confirm.old_path, confirm.new_path);
+    }
+
+    /// Accepts the move completion, relocates the open document, and starts
+    /// the link rewrites through the normal save path.
+    fn finish_rename_moved(
+        &mut self,
+        doc: DocumentId,
+        old_path: &Path,
+        result: Result<PathBuf, lmdv_io::RenameError>,
+    ) -> bool {
+        let Some(progress) = self
+            .ui
+            .rename_progress
+            .as_ref()
+            .filter(|progress| progress.doc == doc && progress.old_path.as_path() == old_path)
+            .cloned()
+        else {
+            return false;
+        };
+        let moved_path = match result {
+            Ok(path) => path,
+            Err(error) => {
+                let message = rename_error_text(&error);
+                self.ui.rename_progress = None;
+                self.ui.rename = Some(RenameDialog::Form(RenameForm {
+                    doc,
+                    old_path: progress.old_path,
+                    scanning: false,
+                    scan_job: None,
+                    error: Some(message.clone()),
+                }));
+                self.notice_kind(message, NoticeKind::Error);
+                return true;
+            }
+        };
+        if let Some(progress) = self.ui.rename_progress.as_mut() {
+            progress.new_path = moved_path.clone();
+            progress.awaiting_move = false;
+        }
+        self.relocate_moved_document(doc, &progress.old_path, &moved_path);
+
+        // The moved document's own relative links must now resolve from its
+        // new folder. Rewrite its buffer in place and save it through the
+        // normal save job at its new path.
+        let moved_self = {
+            let document = {
+                let docs = self.shared.docs();
+                docs.get(doc)
+            };
+            document.and_then(|document| {
+                let text = document.text().text().to_owned();
+                let rewrite = crate::backlinks::rewrite_moved_document_links(&text, &progress.old_path, &moved_path);
+                (rewrite.replacements > 0).then_some(rewrite)
+            })
+        };
+        if let Some(rewrite) = moved_self {
+            if let Some(name) = self.rename_foreign_editor_name(doc) {
+                let message = lmdv_i18n::t!("rename.errEditingElsewhere", "name" => name);
+                if let Some(progress) = self.ui.rename_progress.as_mut() {
+                    progress.failed.push((moved_path.clone(), message));
+                }
+            } else if self.apply_rename_rewrite(doc, &rewrite.text) {
+                if let Some(progress) = self.ui.rename_progress.as_mut() {
+                    progress.pending_docs.push((doc, moved_path.clone()));
+                }
+                // The move just changed the file's location; an unknown
+                // expected meta avoids a false conflict after a cross-device
+                // copy fallback while still writing through the normal save path.
+                self.start_save(
+                    doc,
+                    moved_path.clone(),
+                    Some(lmdv_core::FileMeta::default()),
+                    false,
+                    crate::editor::AfterSave::Dismiss,
+                );
+            }
+        }
+
+        let aliases = rename_wiki_aliases(&progress.old_path);
+        let mut to_save = Vec::new();
+        for (link_doc, link_path) in &progress.open_docs {
+            if *link_doc == doc {
+                continue;
+            }
+            let Some(document) = self.shared.docs().get(*link_doc) else { continue };
+            let Some(path) = document.key.borrow().path().map(Path::to_path_buf) else { continue };
+            if let Some(name) = self.rename_foreign_editor_name(*link_doc) {
+                let message = lmdv_i18n::t!("rename.errEditingElsewhere", "name" => name);
+                if let Some(progress) = self.ui.rename_progress.as_mut() {
+                    progress.failed.push((link_path.clone(), message));
+                }
+                continue;
+            }
+            let text = document.text().text().to_owned();
+            let rewrite =
+                crate::backlinks::rewrite_links_for_move(&text, &path, &progress.old_path, &moved_path, &aliases);
+            if rewrite.replacements == 0 {
+                continue;
+            }
+            let expected = document.saved.borrow().meta;
+            if self.apply_rename_rewrite(*link_doc, &rewrite.text) {
+                to_save.push((*link_doc, link_path.clone(), expected));
+            }
+        }
+        for (link_doc, path, expected) in to_save {
+            if let Some(progress) = self.ui.rename_progress.as_mut() {
+                progress.pending_docs.push((link_doc, path.clone()));
+            }
+            self.start_save(link_doc, path, Some(expected), false, crate::editor::AfterSave::Dismiss);
+        }
+
+        let open_paths: BTreeSet<PathBuf> = self.rename_open_documents().into_iter().map(|(_, path)| path).collect();
+        let folder_files: Vec<PathBuf> =
+            progress.folder_files.iter().filter(|path| !open_paths.contains(*path)).cloned().collect();
+        if !folder_files.is_empty() {
+            if let Some(progress) = self.ui.rename_progress.as_mut() {
+                progress.folder_pending = true;
+            }
+            self.shared.jobs().rewrite_rename_links(
+                self.worker.clone(),
+                doc,
+                progress.old_path.clone(),
+                moved_path,
+                folder_files,
+                aliases,
+            );
+        }
+        self.finish_rename_if_done();
+        true
+    }
+
+    /// Accepts the unopened folder rewrite outcomes.
+    fn finish_rename_rewritten(
+        &mut self,
+        doc: DocumentId,
+        old_path: &Path,
+        outcomes: Vec<(PathBuf, Result<usize, String>)>,
+    ) -> bool {
+        let matches = self
+            .ui
+            .rename_progress
+            .as_ref()
+            .is_some_and(|progress| progress.doc == doc && progress.old_path.as_path() == old_path);
+        if !matches {
+            return false;
+        }
+        if let Some(progress) = self.ui.rename_progress.as_mut() {
+            progress.folder_pending = false;
+            for (path, result) in outcomes {
+                match result {
+                    Ok(0) => {}
+                    Ok(_) => progress.updated.push(path),
+                    Err(error) => progress.failed.push((path, error)),
+                }
+            }
+        }
+        self.finish_rename_if_done();
+        true
+    }
+
+    /// Records one open document's save completion for the rename report.
+    fn finish_rename_doc_saved(&mut self, doc: DocumentId, path: PathBuf, result: bool, error: Option<String>) {
+        let Some(progress) = self.ui.rename_progress.as_mut() else { return };
+        progress.pending_docs.retain(|(id, _)| *id != doc);
+        if result {
+            progress.updated.push(path);
+        } else {
+            progress.failed.push((path, error.unwrap_or_else(|| "save failed".to_owned())));
+        }
+        self.finish_rename_if_done();
+    }
+
+    /// Shows the final notice once every move and rewrite has answered.
+    fn finish_rename_if_done(&mut self) {
+        let done = self.ui.rename_progress.as_ref().is_some_and(|progress| {
+            !progress.awaiting_move && !progress.folder_pending && progress.pending_docs.is_empty()
+        });
+        if !done {
+            return;
+        }
+        let Some(progress) = self.ui.rename_progress.take() else { return };
+        let name = title_for_path(&progress.new_path);
+        let list_paths = |paths: &[PathBuf]| -> String {
+            let joined = paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
+            if joined.is_empty() { lmdv_i18n::t!("rename.none").to_owned() } else { joined }
+        };
+        if progress.failed.is_empty() {
+            if progress.updated.is_empty() {
+                self.notice(lmdv_i18n::t!("rename.doneNoLinks", "name" => name));
+            } else {
+                let files = list_paths(&progress.updated);
+                self.notice(lmdv_i18n::t!("rename.done", "name" => name, "files" => files));
+            }
+        } else {
+            let updated = list_paths(&progress.updated);
+            let failed = progress
+                .failed
+                .iter()
+                .map(|(path, error)| format!("{}: {error}", path.display()))
+                .collect::<Vec<_>>()
+                .join("; ");
+            self.notice_kind(
+                lmdv_i18n::t!("rename.partial", "name" => name, "updated" => updated, "failed" => failed),
+                NoticeKind::Error,
+            );
+        }
+        self.refresh_browser();
+    }
+
+    /// Rewrites a moved document's open text in place, preserving its EOL and
+    /// updating any editor session this window shows for it.
+    fn apply_rename_rewrite(&mut self, doc: DocumentId, rewritten: &str) -> bool {
+        let Some(document) = self.shared.docs().get(doc) else { return false };
+        let eol = document.text().eol();
+        let old_len = document.text().text().len();
+        document.apply(0..old_len, rewritten);
+        let revision = document.revision();
+        for tab in self.tabs.iter_mut().filter(|tab| tab.document_id() == Some(doc)) {
+            if let Some(editor) = tab.view.editor.as_mut() {
+                let was_block = editor.block_mode_active();
+                let caret = editor.selection().start.min(rewritten.len());
+                editor.set_text(rewritten);
+                if was_block {
+                    editor.enable_block_mode();
+                    editor.set_selection(caret..caret);
+                }
+                crate::block_ui::prime_editor_focus(editor);
+                editor.set_eol(eol);
+                editor.set_doc_revision(revision);
+            }
+        }
+        true
+    }
+
+    /// Moves the open document's key, title, watch, position, recent and
+    /// history entries to the new path, keeping its tab and dirty state.
+    fn relocate_moved_document(&mut self, doc: DocumentId, old_path: &Path, new_path: &Path) {
+        let old_abs = lmdv_io::absolute_lexical(old_path);
+        let new_abs = lmdv_io::absolute_lexical(new_path);
+        let document = {
+            let docs = self.shared.docs();
+            docs.get(doc)
+        };
+        if let Some(document) = document {
+            let (meta, hash) = {
+                let saved = document.saved.borrow();
+                (saved.meta, saved.hash)
+            };
+            document.set_saved(meta, hash, new_abs.clone());
+            *document.title.borrow_mut() = title_for_path(&new_abs);
+            self.shared.docs_mut().rekey(doc, DocumentKey::File(new_abs.clone()));
+            self.shared.watch_path(&new_abs);
+            self.shared.unwatch_path(&old_abs);
+            self.shared.rename_position(&old_abs, &new_abs);
+            self.shared.rename_recent(&old_abs, &new_abs);
+            self.rename_bookmarks(&old_abs, &new_abs);
+            self.rename_history_paths(&old_abs, &new_abs);
+            self.broadcast_window_rename(doc, &old_abs, &new_abs);
+            for tab in self.tabs.iter_mut().filter(|tab| tab.document_id() == Some(doc)) {
+                tab.refresh_title();
+                tab.view.media =
+                    new_abs.parent().map(|folder| Rc::new(crate::media::AppMedia::new(folder.to_path_buf())));
+            }
+        } else {
+            self.shared.rename_position(&old_abs, &new_abs);
+            self.shared.rename_recent(&old_abs, &new_abs);
+        }
+        self.sync_editor_titles();
+        self.refresh_titles();
+        self.refresh_browser();
     }
 
     // ---- OI-212: compare two open tabs ------------------------------------
@@ -3015,6 +4104,9 @@ impl WindowState {
         }
         if self.tables.target.as_ref().is_some_and(|target| target.tab == id) {
             self.tables.target = None;
+        }
+        if self.tables.grid.as_ref().is_some_and(|grid| grid.target.tab == id) {
+            self.tables.grid = None;
         }
         if self.lightbox.as_ref().is_some_and(|lightbox| lightbox.tab == id) {
             self.lightbox = None;
@@ -3964,6 +5056,10 @@ impl WindowState {
             }
             JobMsg::Parsed { doc, revision, result } => self.finish_parse(doc, revision, result, tx),
             JobMsg::Saved { job, doc, generation, result } => {
+                // OI-244: a rename link rewrite is one of this window's normal
+                // save jobs; remember its path and outcome before `handle_saved`
+                // consumes the save state.
+                let rename_path = self.target_rename_rewritten_path(doc);
                 // OI-224: capture the exact text written before `handle_saved`
                 // consumes the editor's save state, then leave a bounded copy
                 // on a worker. A snapshot failure never changes the save.
@@ -3978,10 +5074,11 @@ impl WindowState {
                 } else {
                     None
                 };
-                let restoring = self.ui.restore_pending == Some(doc);
+                let restore = self.ui.restore_pending == Some(doc);
                 let saved = result.is_ok();
+                let rename_error = result.as_ref().err().map(ToString::to_string);
                 let changed = self.handle_saved(job, doc, generation, result, tx);
-                if restoring {
+                if restore {
                     self.ui.restore_pending = None;
                     if saved {
                         self.notice(lmdv_i18n::t!("snap.restored"));
@@ -3990,6 +5087,9 @@ impl WindowState {
                 if let Some((path, text)) = snapshot {
                     let dirs = self.shared.dirs().clone();
                     self.shared.jobs().save_snapshot(self.worker.clone(), dirs, path, text);
+                }
+                if let Some(path) = rename_path {
+                    self.finish_rename_doc_saved(doc, path, saved, rename_error);
                 }
                 changed
             }
@@ -4058,6 +5158,15 @@ impl WindowState {
             JobMsg::GitStatus { generation, root, result, .. } => self.finish_git_status(generation, root, result),
             JobMsg::GitHead { job, doc, result } => self.finish_git_head(job, doc, result),
             JobMsg::EpubExported { job, doc, result } => self.handle_epub_exported(job, doc, result),
+            JobMsg::RenamePrepared { job, doc, old_path, result } => {
+                self.finish_rename_prepared(job, doc, &old_path, result)
+            }
+            JobMsg::RenameMoved { doc, old_path, result, .. } => self.finish_rename_moved(doc, &old_path, result),
+            JobMsg::RenameRewritten { doc, old_path, outcomes, .. } => {
+                self.finish_rename_rewritten(doc, &old_path, outcomes)
+            }
+            JobMsg::BulkPreview { job, result } => self.finish_bulk_preview(job, result),
+            JobMsg::BulkWritten { job, outcomes } => self.finish_bulk_written(job, outcomes),
             JobMsg::AssetStored { job, doc, tab, result } => self.finish_asset_insert(job, doc, tab, result, tx),
             // OI-217: a successful cleanup stays silent — pruning a deleted
             // document's loose assets is bookkeeping, not something to announce.
@@ -4179,6 +5288,7 @@ impl WindowState {
             self.shared.unwatch_path(old);
             self.shared.rename_position(old, path);
             self.shared.rename_recent(old, path);
+            self.rename_bookmarks(old, path);
             self.rename_history_paths(old, path);
         }
     }
@@ -4513,6 +5623,12 @@ impl WindowState {
             false
         }
     }
+    /// The pending rename rewrite path for `doc`, when a normal save for it
+    /// belongs to the rename operation.
+    fn target_rename_rewritten_path(&self, doc: DocumentId) -> Option<PathBuf> {
+        self.ui.rename_progress.as_ref()?.pending_docs.iter().find(|(id, _)| *id == doc).map(|(_, path)| path.clone())
+    }
+
     fn refresh_titles(&mut self) {
         for tab in &mut self.tabs {
             tab.refresh_title();
@@ -4738,6 +5854,47 @@ pub fn tab_key(id: TabId) -> String {
 /// Parses a strip key back to a tab id.
 pub fn parse_tab_key(key: &str) -> Option<TabId> {
     key.strip_prefix("tab-")?.parse().ok()
+}
+
+/// OI-244: the localized sentence for a rename/move refusal.
+/// OI-249: the localized reason a bulk-replace target was skipped.
+fn bulk_skip_reason_text(reason: crate::bulk_replace::BulkSkipReason) -> String {
+    match reason {
+        crate::bulk_replace::BulkSkipReason::ChangedSincePreview => lmdv_i18n::t!("bulk.reasonChanged").to_owned(),
+        crate::bulk_replace::BulkSkipReason::DirtyBuffer => lmdv_i18n::t!("bulk.reasonDirty").to_owned(),
+        crate::bulk_replace::BulkSkipReason::Failed => lmdv_i18n::t!("bulk.reasonFailed").to_owned(),
+    }
+}
+
+fn rename_error_text(error: &lmdv_io::RenameError) -> String {
+    match error {
+        lmdv_io::RenameError::EmptyName => lmdv_i18n::t!("rename.errEmpty").to_owned(),
+        lmdv_io::RenameError::InvalidName(name) => lmdv_i18n::t!("rename.errInvalid", "name" => name),
+        lmdv_io::RenameError::MissingParent(path) => {
+            lmdv_i18n::t!("rename.errMissingParent", "path" => path.display().to_string())
+        }
+        lmdv_io::RenameError::TargetExists(path) => {
+            lmdv_i18n::t!("rename.errExists", "path" => path.display().to_string())
+        }
+        lmdv_io::RenameError::SourceMissing(path) => {
+            lmdv_i18n::t!("rename.errMissingSource", "path" => path.display().to_string())
+        }
+        lmdv_io::RenameError::NotRegular(path) => {
+            lmdv_i18n::t!("rename.errNotRegular", "path" => path.display().to_string())
+        }
+        lmdv_io::RenameError::SamePath => lmdv_i18n::t!("rename.errSame").to_owned(),
+        lmdv_io::RenameError::Io { source, .. } => lmdv_i18n::t!("rename.errIo", "err" => source.to_string()),
+    }
+}
+
+/// The bare wiki names that answer to a file: its stem.
+fn rename_wiki_aliases(old_path: &Path) -> Vec<String> {
+    old_path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .filter(|stem| !stem.is_empty())
+        .into_iter()
+        .collect()
 }
 
 /// The display title for a path: its final component.
@@ -6790,5 +7947,275 @@ mod tests {
         state.delete_workspace();
         assert!(state.shared().prefs().workspace_entries().is_empty(), "delete matches without regard to case");
         assert!(state.ui.workspaces.as_ref().is_some_and(|panel| panel.names.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod reader_feature_tests {
+    use super::*;
+    use crate::test_support;
+    use crate::view::view;
+    use rune::{Env, Key, KeyEvent, Mods, Runtime, Tx};
+    use tempfile::TempDir;
+
+    fn window(temp: &TempDir) -> WindowState {
+        WindowState::new(test_support::shared(temp))
+    }
+
+    fn seed_wiki_listing(state: &mut WindowState, root: PathBuf) {
+        state.browser.root = Some(root.clone());
+        state.browser.listing = Some(lmdv_io::tree::TreeListing {
+            root: root.clone(),
+            name: "docs".to_owned(),
+            rows: vec![
+                lmdv_io::tree::TreeEntry {
+                    path: root.join("README.md"),
+                    name: "README.md".to_owned(),
+                    depth: 0,
+                    dir: false,
+                },
+                lmdv_io::tree::TreeEntry {
+                    path: root.join("reading-list.md"),
+                    name: "reading-list.md".to_owned(),
+                    depth: 0,
+                    dir: false,
+                },
+                lmdv_io::tree::TreeEntry {
+                    path: root.join("notes.md"),
+                    name: "notes.md".to_owned(),
+                    depth: 0,
+                    dir: false,
+                },
+            ],
+        });
+    }
+
+    #[test]
+    fn bookmarks_persist_per_document_and_stay_independent_of_reading_positions() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let first_path = temp.path().join("first.md");
+        state.open_synthetic_file(first_path.clone(), "# First\n\nOne.\n\n## Second\n\nTwo.\n");
+        let model = state.active_reader().expect("parsed model");
+        assert!(model.block_spans.len() >= 3);
+
+        state.reading.reader_block.set(Some(1));
+        assert!(state.add_bookmark("  Chapter one  "));
+        state.reading.reader_block.set(Some(2));
+        assert!(state.add_bookmark("Two"));
+
+        let key = state.active_bookmark_key().expect("file key");
+        let entries = state.shared().prefs().bookmark_entries(&key);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].0, "Chapter one", "the label is trimmed");
+        assert_eq!(entries[0].1, model.block_key(1).unwrap(), "the block key is stored");
+        assert_eq!((entries[0].2, entries[0].3), (model.block_spans[1].source.start, model.block_spans[1].source.end));
+        assert!(state.shared().positions().iter().next().is_none(), "reading positions are untouched");
+
+        state.open_synthetic_file(temp.path().join("second.md"), "# Second file\n\nBody.\n");
+        assert!(state.active_bookmarks().is_empty(), "bookmarks are per document");
+        assert!(state.add_bookmark("Only here"));
+        assert_eq!(state.active_bookmarks().len(), 1);
+
+        state.open_synthetic_file(first_path, "# First\n\nOne.\n\n## Second\n\nTwo.\n");
+        let listed = state.active_bookmarks();
+        assert_eq!(listed.iter().map(|bookmark| bookmark.label.as_str()).collect::<Vec<_>>(), ["Chapter one", "Two"]);
+        assert!(state.has_outline_content(), "bookmarks keep the outline pane available");
+        state.right.set_open(false);
+        assert!(state.sync_outline(), "a document with bookmarks opens the outline");
+
+        assert!(state.delete_bookmark(0));
+        let entries = state.shared().prefs().bookmark_entries(&state.active_bookmark_key().unwrap());
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "Two");
+    }
+
+    #[test]
+    fn a_document_stops_adding_bookmarks_at_the_bound() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Bounded", "# Title\n\nBody\n");
+        for index in 0..lmdv_core::Prefs::bookmark_limit() {
+            assert!(state.add_bookmark(&format!("Bookmark {index}")));
+        }
+        assert_eq!(state.active_bookmarks().len(), lmdv_core::Prefs::bookmark_limit());
+        assert!(!state.add_bookmark("One too many"));
+        assert_eq!(state.active_bookmarks().len(), lmdv_core::Prefs::bookmark_limit());
+        assert!(state.ui.notice.as_ref().is_some_and(|notice| notice.text.contains("64")));
+    }
+
+    #[test]
+    fn jumping_to_a_bookmark_scrolls_to_its_block() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let mut source = String::from("# Top\n\nOpening paragraph.\n\n");
+        for index in 0..40 {
+            source.push_str(&format!("## Section {index}\n\nParagraph {index}.\n\n"));
+        }
+        state.open_synthetic("Long", &source);
+        let model = state.active_reader().expect("model");
+        let target = model.headings.iter().find(|heading| heading.text == "Section 35").expect("heading").block;
+        state.reading.reader_block.set(Some(target));
+        assert!(state.add_bookmark("Far down"));
+        state.reading.reader_block.set(Some(0));
+
+        let mut runtime = Runtime::new(state, view, (1100.0, 760.0), Env::new(false, 2.0));
+        runtime.poll = Some(|state: &mut WindowState, now, tx| state.poll(now, tx));
+        for _ in 0..4 {
+            runtime.frame(1.0 / 60.0);
+        }
+        runtime.update(|state, tx| assert!(state.jump_to_bookmark(0, tx)));
+        for _ in 0..30 {
+            runtime.frame(1.0 / 60.0);
+        }
+        let article = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(crate::reader::ARTICLE_KEY))
+            .expect("article");
+        assert!(article.scrolled[1] > 100.0, "the jump moved the article: {}", article.scrolled[1]);
+    }
+
+    #[test]
+    fn extract_selection_creates_an_untitled_document_and_links_a_file_backed_source() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let path = temp.path().join("notes.md");
+        state.open_synthetic_file(path.clone(), "Before body after.\n");
+        let original = state.active_tab().map(|tab| tab.id).unwrap();
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        {
+            let editor = state.active_tab_mut().unwrap().view.editor.as_mut().unwrap();
+            let at = editor.text().find("body").unwrap();
+            editor.set_selection(at..at + 4);
+        }
+        assert!(state.extract_selection_to_new_document(&mut tx));
+        assert_eq!(state.tabs().len(), 2);
+        let extracted = state.active_tab().expect("the new document");
+        assert!(matches!(*extracted.document().unwrap().key.borrow(), DocumentKey::Untitled(_)));
+        assert_eq!(extracted.document().unwrap().text().text(), "body");
+        let original_doc = state.tab(original).unwrap().document().unwrap();
+        assert_eq!(original_doc.text().text(), "Before [[body]] after.\n", "the file-backed source gets a link");
+
+        assert!(state.activate_tab(original));
+        let editor = state.active_tab_mut().unwrap().view.editor.as_mut().expect("editor");
+        assert!(editor.undo(), "the replacement is one undo step");
+        assert_eq!(editor.text(), "Before body after.\n");
+    }
+
+    #[test]
+    fn extracting_from_an_untitled_document_leaves_the_source_unchanged() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Draft", "Keep body here\n");
+        let original = state.active_tab().map(|tab| tab.id).unwrap();
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        {
+            let editor = state.active_tab_mut().unwrap().view.editor.as_mut().unwrap();
+            let at = editor.text().find("body").unwrap();
+            editor.set_selection(at..at + 4);
+        }
+        assert!(state.extract_selection_to_new_document(&mut tx));
+        assert_eq!(state.tabs().len(), 2);
+        assert_eq!(state.active_tab().unwrap().document().unwrap().text().text(), "body");
+        assert_eq!(state.tab(original).unwrap().document().unwrap().text().text(), "Keep body here\n");
+    }
+
+    #[test]
+    fn transforms_go_through_the_edit_path_and_undo() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Transforms", "c\na\nb\n");
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        {
+            let editor = state.active_tab_mut().unwrap().view.editor.as_mut().unwrap();
+            editor.set_selection(0..editor.text().len());
+        }
+        assert!(state.apply_text_transform(crate::edit_ui::TextTransform::SortLines));
+        assert_eq!(state.active_tab().unwrap().document().unwrap().text().text(), "a\nb\nc\n");
+        let editor = state.active_tab_mut().unwrap().view.editor.as_mut().unwrap();
+        assert!(editor.undo());
+        assert_eq!(editor.text(), "c\na\nb\n");
+    }
+
+    #[test]
+    fn wiki_autocomplete_suggests_folder_stems_and_inserts_the_choice() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        seed_wiki_listing(&mut state, temp.path().join("docs"));
+        state.open_synthetic("Draft", "# Draft\n\nSee ");
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        let len = state.active_tab().unwrap().view.editor.as_ref().unwrap().text().len();
+        {
+            let edit = state.active_editor_edit();
+            edit.set_caret(len);
+            edit.insert("[[re");
+        }
+        state.editor_changed();
+        let menu = state.wiki_menu().expect("the wiki menu is open").clone();
+        assert_eq!(menu.query, "re");
+        assert_eq!(menu.items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["README", "reading-list"]);
+        assert!(state.wiki_menu_key(&KeyEvent { key: Key::Down, mods: Mods::default() }, &mut tx));
+        assert!(state.wiki_menu_key(&KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut tx));
+        assert!(state.wiki_menu().is_none(), "Enter inserts and closes the menu");
+        let text = state.active_tab().unwrap().view.editor.as_ref().unwrap().text().to_owned();
+        assert!(text.ends_with("See [[reading-list]]"), "{text:?}");
+
+        // Escape closes without inserting, and typing `[[no` matches notes only.
+        {
+            let editor = state.active_tab_mut().unwrap().view.editor.as_mut().unwrap();
+            let end = editor.text().len();
+            editor.edit.set_caret(end);
+            editor.insert("\n[[no");
+        }
+        state.editor_changed();
+        let menu = state.wiki_menu().expect("menu for notes");
+        assert_eq!(menu.items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["notes"]);
+        let before = state.active_tab().unwrap().view.editor.as_ref().unwrap().text().to_owned();
+        assert!(state.wiki_menu_key(&KeyEvent { key: Key::Escape, mods: Mods::default() }, &mut tx));
+        assert!(state.wiki_menu().is_none());
+        assert_eq!(state.active_tab().unwrap().view.editor.as_ref().unwrap().text(), before);
+    }
+
+    #[test]
+    fn wiki_autocomplete_works_in_block_mode_and_enter_does_not_insert_a_newline() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        let mut prefs = state.shared().prefs().clone();
+        prefs.editor.large_file_mode = lmdv_core::LargeFileMode::Block;
+        assert!(state.shared().set_prefs(prefs));
+        seed_wiki_listing(&mut state, temp.path().join("docs"));
+        state.open_synthetic("Draft", "# Draft\n\nSee ");
+        let mut tx = Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        assert!(
+            state
+                .active_tab()
+                .and_then(|tab| tab.view.editor.as_ref())
+                .is_some_and(|editor| editor.block_mode_active())
+        );
+        let len = state
+            .active_tab()
+            .and_then(|tab| tab.view.editor.as_ref())
+            .and_then(|editor| editor.block_editor())
+            .and_then(|blocks| blocks.block(0))
+            .map(|block| block.edit.text.len())
+            .unwrap_or(0);
+        {
+            let edit = state.active_editor_edit();
+            edit.set_caret(len);
+            edit.insert("[[re");
+        }
+        state.editor_changed();
+        assert!(state.wiki_menu().is_some(), "the menu opens from a block field");
+        let newlines = state.active_tab().unwrap().view.editor.as_ref().unwrap().text().matches('\n').count();
+        assert!(state.wiki_menu_key(&KeyEvent { key: Key::Enter, mods: Mods::default() }, &mut tx));
+        let text = state.active_tab().unwrap().view.editor.as_ref().unwrap().text().to_owned();
+        assert!(text.contains("[[README]]"), "{text:?}");
+        assert_eq!(text.matches('\n').count(), newlines, "Enter chose the suggestion instead of splitting the block");
     }
 }

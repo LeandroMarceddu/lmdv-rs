@@ -137,6 +137,7 @@ pub fn palette_open_chord(state: &WindowState, event: &KeyEvent) -> Option<Palet
         || state.share.menu_open
         || state.tables.preview.is_some()
         || state.lightbox.is_some()
+        || state.rename_dialog_open()
     {
         return None;
     }
@@ -749,6 +750,7 @@ impl WindowState {
             || self.lightbox.is_some()
             || self.ui.block_menu.is_some()
             || self.tab_menu().is_some()
+            || self.rename_dialog_open()
         {
             self.close_palette();
             return true;

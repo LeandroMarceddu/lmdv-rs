@@ -79,6 +79,26 @@ pub fn from_tsv(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+/// Serializes rows as TSV: tabs between cells, LF between rows.
+///
+/// Cell text is written verbatim (the grid's cells cannot contain tabs or
+/// line breaks); empty input gives an empty string.
+pub fn to_tsv(rows: &[Vec<String>]) -> String {
+    let mut out = String::new();
+    for (index, row) in rows.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        for (cell_index, cell) in row.iter().enumerate() {
+            if cell_index > 0 {
+                out.push('\t');
+            }
+            out.push_str(&cell.replace(['\t', '\n', '\r'], " "));
+        }
+    }
+    out
+}
+
 /// Serializes rows as CSV: commas between cells, LF between rows.
 ///
 /// A field containing a comma, double quote, LF or CR is wrapped in double

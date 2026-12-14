@@ -5,12 +5,23 @@ release has them. "Unreleased" is on `main` but not yet tagged.
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-15
+
 ### Added
 
 - Eight more local features (OI-221–OI-228): selection stats, modified-on tab
   badge, Markdown diagnostics, bounded save snapshots with restore, custom
   shortcut editor, live theme editor, git-aware browser badges/diff against
   HEAD, and offline EPUB export.
+- Rename/move documents with link rewriting after a mandatory confirmation that
+  lists every affected link; the moved document's own relative links follow it.
+- Document bookmarks in the outline, regex and whole-word find in the reader,
+  text transforms (case, sort/dedupe, renumber, extract selection) and
+  wiki-link autocomplete.
+- Folder-wide find and replace with a mandatory preview, regex capture
+  expansion and conflict/dirty skips.
+- Table grid editor: edit Markdown table cells directly on a grid with one
+  active cell, TSV paste/copy and a grid undo journal.
 
 ### Fixed
 

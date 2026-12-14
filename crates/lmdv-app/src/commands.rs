@@ -169,6 +169,15 @@ fn save_as(state: &mut WindowState, tx: &mut Tx) {
     state.request_save_as_active(tx);
 }
 
+/// OI-244: rename or move the active file-backed document; links are only
+/// rewritten after the confirmation dialog.
+fn rename_document(state: &mut WindowState, tx: &mut Tx) {
+    state.open_rename_dialog();
+    if state.rename_dialog_open() {
+        tx.focus(crate::view::RENAME_NAME_KEY, false);
+    }
+}
+
 fn reload(state: &mut WindowState, tx: &mut Tx) {
     state.request_reload(tx);
 }
@@ -195,6 +204,14 @@ fn replace(state: &mut WindowState, tx: &mut Tx) {
     state.open_find(true, tx);
 }
 
+/// OI-249: opens the folder-wide replace dialog with its mandatory preview.
+fn bulk_replace(state: &mut WindowState, tx: &mut Tx) {
+    state.open_bulk_replace_dialog();
+    if state.bulk_dialog_open() {
+        tx.focus(crate::view::BULK_FIND_KEY, false);
+    }
+}
+
 fn find_next(state: &mut WindowState, tx: &mut Tx) {
     state.find_next_cmd(tx);
 }
@@ -217,6 +234,14 @@ fn reader_find_previous(state: &mut WindowState, tx: &mut Tx) {
 
 fn reader_find_close(state: &mut WindowState, tx: &mut Tx) {
     state.close_reader_find(tx);
+}
+
+fn reader_find_whole_word(state: &mut WindowState, tx: &mut Tx) {
+    state.toggle_reader_find_whole_word(tx);
+}
+
+fn reader_find_regex(state: &mut WindowState, tx: &mut Tx) {
+    state.toggle_reader_find_regex(tx);
 }
 
 fn replace_current(state: &mut WindowState, tx: &mut Tx) {
@@ -249,6 +274,26 @@ macro_rules! format_command {
             state.apply_format($action);
         }
     };
+}
+
+macro_rules! transform_command {
+    ($name:ident, $transform:expr) => {
+        fn $name(state: &mut WindowState, _: &mut Tx) {
+            state.apply_text_transform($transform);
+        }
+    };
+}
+
+transform_command!(text_title_case, crate::edit_ui::TextTransform::TitleCase);
+transform_command!(text_uppercase, crate::edit_ui::TextTransform::Uppercase);
+transform_command!(text_lowercase, crate::edit_ui::TextTransform::Lowercase);
+transform_command!(text_sort_lines, crate::edit_ui::TextTransform::SortLines);
+transform_command!(text_dedupe_lines, crate::edit_ui::TextTransform::DedupeLines);
+transform_command!(text_toggle_task, crate::edit_ui::TextTransform::ToggleTask);
+transform_command!(text_renumber_list, crate::edit_ui::TextTransform::RenumberList);
+
+fn extract_selection(state: &mut WindowState, tx: &mut Tx) {
+    state.extract_selection_to_new_document(tx);
 }
 
 format_command!(bold, crate::edit_ui::FormatAction::Wrap("**"));
@@ -397,6 +442,11 @@ fn table_preview(state: &mut WindowState, tx: &mut Tx) {
     state.open_table_preview(tx);
 }
 
+/// OI-250: opens the table grid editor on the selected table.
+fn table_edit(state: &mut WindowState, tx: &mut Tx) {
+    state.open_table_grid(tx);
+}
+
 fn table_filter_reset(state: &mut WindowState, _: &mut Tx) {
     state.clear_table_filter();
 }
@@ -495,6 +545,24 @@ fn queue_remove(state: &mut WindowState, _: &mut Tx) {
 
 fn queue_next(state: &mut WindowState, tx: &mut Tx) {
     state.reading_queue_next(tx);
+}
+
+// ---- OI-245: named document bookmarks -------------------------------------
+
+fn bookmark_add(state: &mut WindowState, tx: &mut Tx) {
+    state.open_bookmark_dialog(crate::window::BookmarkAction::Add, tx);
+}
+
+fn bookmark_jump(state: &mut WindowState, tx: &mut Tx) {
+    state.open_bookmark_dialog(crate::window::BookmarkAction::Jump, tx);
+}
+
+fn bookmark_delete(state: &mut WindowState, tx: &mut Tx) {
+    state.open_bookmark_dialog(crate::window::BookmarkAction::Delete, tx);
+}
+
+fn bookmark_list(state: &mut WindowState, tx: &mut Tx) {
+    state.open_bookmark_dialog(crate::window::BookmarkAction::List, tx);
 }
 
 // ---- OI-207/OI-208/OI-210: document navigation commands -------------------
@@ -601,6 +669,16 @@ fn document_open(state: &WindowState) -> bool {
     state.active_document_id().is_some()
 }
 
+/// OI-244: a file-backed document is in front, so it can be renamed or moved.
+fn file_backed_document(state: &WindowState) -> bool {
+    state.active_tab().and_then(|tab| tab.document()).is_some_and(|document| document.key.borrow().path().is_some())
+}
+
+/// OI-249: folder-wide replace only exists while a browser folder root exists.
+fn has_browser_root(state: &WindowState) -> bool {
+    state.browser.root().is_some()
+}
+
 fn editor_open(state: &WindowState) -> bool {
     state.active_tab().is_some_and(|tab| tab.view.mode == crate::window::Mode::Editor)
 }
@@ -632,6 +710,11 @@ fn queue_can_add(state: &WindowState) -> bool {
 /// OI-206: the active document's path is already queued.
 fn queue_can_remove(state: &WindowState) -> bool {
     state.reading_queue_target().is_some_and(|path| state.reading_queue_contains(&path))
+}
+
+/// OI-245: the active document can hold named bookmarks.
+fn bookmark_document(state: &WindowState) -> bool {
+    state.active_bookmark_key().is_some() && state.active_reader().is_some()
 }
 
 /// More than one tab: stepping wraps among them (C-11).
@@ -698,6 +781,11 @@ fn table_can_preview(state: &WindowState) -> bool {
 /// A table preview is open.
 fn table_preview_open(state: &WindowState) -> bool {
     state.table_preview().is_some()
+}
+
+/// The table grid editor is open.
+fn table_grid_open(state: &WindowState) -> bool {
+    state.table_grid().is_some()
 }
 
 /// The open preview shows a filter, applied or still in its debounce.
@@ -865,6 +953,16 @@ pub static COMMANDS: &[CommandSpec] = &[
         checked: None,
     },
     CommandSpec {
+        id: "file.rename",
+        title: "Rename or move…",
+        category: CommandCategory::File,
+        keywords: &["rename", "move", "file", "name", "folder", "links", "rewrite"],
+        default_keys: &[],
+        run: rename_document,
+        enabled: file_backed_document,
+        checked: None,
+    },
+    CommandSpec {
         id: "file.reload",
         title: "Reload from disk",
         category: CommandCategory::File,
@@ -987,6 +1085,16 @@ pub static COMMANDS: &[CommandSpec] = &[
                 tab.view.find_bar.open && tab.view.editor.as_ref().is_some_and(|e| e.find.replace_open)
             })
         }),
+    },
+    CommandSpec {
+        id: "edit.bulk-replace",
+        title: "Replace in folder…",
+        category: CommandCategory::Edit,
+        keywords: &["bulk", "replace", "folder", "files", "preview", "all"],
+        default_keys: &[],
+        run: bulk_replace,
+        enabled: has_browser_root,
+        checked: Some(|state: &WindowState| state.bulk_dialog_open()),
     },
     CommandSpec {
         id: "edit.find-next",
@@ -1115,6 +1223,34 @@ pub static COMMANDS: &[CommandSpec] = &[
         run: reader_find_close,
         enabled: reader_bar_open,
         checked: None,
+    },
+    CommandSpec {
+        id: "find.whole-word",
+        title: "Whole word in document",
+        category: CommandCategory::Edit,
+        keywords: &["find", "whole", "word", "reading", "viewer", "match"],
+        default_keys: &[],
+        run: reader_find_whole_word,
+        enabled: reader_bar_open,
+        checked: Some(|state: &WindowState| {
+            state
+                .active_tab()
+                .is_some_and(|tab| tab.view.mode == crate::window::Mode::Viewer && tab.view.reader_find.whole_word)
+        }),
+    },
+    CommandSpec {
+        id: "find.regex",
+        title: "Regular expression in document",
+        category: CommandCategory::Edit,
+        keywords: &["find", "regex", "regular", "expression", "reading", "viewer"],
+        default_keys: &[],
+        run: reader_find_regex,
+        enabled: reader_bar_open,
+        checked: Some(|state: &WindowState| {
+            state
+                .active_tab()
+                .is_some_and(|tab| tab.view.mode == crate::window::Mode::Viewer && tab.view.reader_find.regex)
+        }),
     },
     CommandSpec {
         id: "edit.bold",
@@ -1407,6 +1543,86 @@ pub static COMMANDS: &[CommandSpec] = &[
         keywords: &["select", "line"],
         default_keys: &[],
         run: select_line,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.title-case",
+        title: "Title Case",
+        category: CommandCategory::Edit,
+        keywords: &["title", "case", "capitalize", "transform", "selection"],
+        default_keys: &[],
+        run: text_title_case,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.uppercase",
+        title: "UPPERCASE",
+        category: CommandCategory::Edit,
+        keywords: &["upper", "case", "capital", "transform", "selection"],
+        default_keys: &[],
+        run: text_uppercase,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.lowercase",
+        title: "lowercase",
+        category: CommandCategory::Edit,
+        keywords: &["lower", "case", "transform", "selection"],
+        default_keys: &[],
+        run: text_lowercase,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.sort-lines",
+        title: "Sort lines",
+        category: CommandCategory::Edit,
+        keywords: &["sort", "lines", "order", "transform", "selection"],
+        default_keys: &[],
+        run: text_sort_lines,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.dedupe-lines",
+        title: "Remove duplicate lines",
+        category: CommandCategory::Edit,
+        keywords: &["dedupe", "duplicate", "unique", "lines", "transform", "selection"],
+        default_keys: &[],
+        run: text_dedupe_lines,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.toggle-task",
+        title: "Toggle task checkbox",
+        category: CommandCategory::Edit,
+        keywords: &["task", "checkbox", "todo", "toggle", "transform", "selection"],
+        default_keys: &[],
+        run: text_toggle_task,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.renumber-list",
+        title: "Renumber ordered list",
+        category: CommandCategory::Edit,
+        keywords: &["renumber", "ordered", "list", "number", "transform", "selection"],
+        default_keys: &[],
+        run: text_renumber_list,
+        enabled: editor_open,
+        checked: None,
+    },
+    CommandSpec {
+        id: "edit.extract-selection",
+        title: "Extract selection to new document",
+        category: CommandCategory::Edit,
+        keywords: &["extract", "selection", "new", "document", "link", "transform"],
+        default_keys: &[],
+        run: extract_selection,
         enabled: editor_open,
         checked: None,
     },
@@ -1791,6 +2007,16 @@ pub static COMMANDS: &[CommandSpec] = &[
         checked: Some(table_preview_open),
     },
     CommandSpec {
+        id: "table.edit",
+        title: "Edit table",
+        category: CommandCategory::View,
+        keywords: &["table", "edit", "grid", "cells", "spreadsheet", "markdown"],
+        default_keys: &[],
+        run: table_edit,
+        enabled: table_selected,
+        checked: Some(table_grid_open),
+    },
+    CommandSpec {
         id: "table.filter-reset",
         title: "Clear the table filter",
         category: CommandCategory::View,
@@ -1868,6 +2094,46 @@ pub static COMMANDS: &[CommandSpec] = &[
         default_keys: &[],
         run: queue_next,
         enabled: always,
+        checked: None,
+    },
+    CommandSpec {
+        id: "bookmark.add",
+        title: "Add bookmark…",
+        category: CommandCategory::View,
+        keywords: &["bookmark", "mark", "position", "name", "remember", "document"],
+        default_keys: &[],
+        run: bookmark_add,
+        enabled: bookmark_document,
+        checked: None,
+    },
+    CommandSpec {
+        id: "bookmark.jump",
+        title: "Go to bookmark…",
+        category: CommandCategory::View,
+        keywords: &["bookmark", "jump", "go", "position", "navigation"],
+        default_keys: &[],
+        run: bookmark_jump,
+        enabled: bookmark_document,
+        checked: None,
+    },
+    CommandSpec {
+        id: "bookmark.delete",
+        title: "Delete bookmark…",
+        category: CommandCategory::View,
+        keywords: &["bookmark", "delete", "remove", "position"],
+        default_keys: &[],
+        run: bookmark_delete,
+        enabled: bookmark_document,
+        checked: None,
+    },
+    CommandSpec {
+        id: "bookmark.list",
+        title: "Bookmarks",
+        category: CommandCategory::View,
+        keywords: &["bookmark", "list", "positions", "outline", "document"],
+        default_keys: &[],
+        run: bookmark_list,
+        enabled: bookmark_document,
         checked: None,
     },
     CommandSpec {
@@ -2029,6 +2295,14 @@ pub fn is_editor_command(id: &str) -> bool {
             | "edit.duplicate-line"
             | "edit.delete-line"
             | "edit.select-line"
+            | "edit.title-case"
+            | "edit.uppercase"
+            | "edit.lowercase"
+            | "edit.sort-lines"
+            | "edit.dedupe-lines"
+            | "edit.toggle-task"
+            | "edit.renumber-list"
+            | "edit.extract-selection"
     )
 }
 
@@ -2073,6 +2347,7 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "file.close-tab" => lmdv_i18n::t!("tab.closeTab"),
         "file.save" => lmdv_i18n::t!("toolbar.save"),
         "file.save-as" => lmdv_i18n::t!("tab.saveAs"),
+        "file.rename" => lmdv_i18n::t!("cmd.rename"),
         "file.reload" => lmdv_i18n::t!("keys.reload"),
         "file.close-window" => lmdv_i18n::t!("keys.closeWindow"),
         // The command's label follows the mode it switches to (E-01).
@@ -2086,6 +2361,7 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "edit.find" => lmdv_i18n::t!("keys.find"),
         "edit.from-here" => lmdv_i18n::t!("ctx.editHere"),
         "edit.replace" => lmdv_i18n::t!("cmd.find"),
+        "edit.bulk-replace" => lmdv_i18n::t!("cmd.bulkReplace"),
         "edit.find-next" => lmdv_i18n::t!("cmd.findNext"),
         "edit.find-previous" => lmdv_i18n::t!("cmd.findPrev"),
         "edit.replace-current" => lmdv_i18n::t!("cm.replaceOne"),
@@ -2096,6 +2372,8 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "find.next" => lmdv_i18n::t!("cmd.findNextDocument"),
         "find.prev" => lmdv_i18n::t!("cmd.findPrevDocument"),
         "find.close" => lmdv_i18n::t!("cmd.closeFind"),
+        "find.whole-word" => lmdv_i18n::t!("cmd.findWholeWordDocument"),
+        "find.regex" => lmdv_i18n::t!("cmd.findRegexDocument"),
         "edit.goto-line" => lmdv_i18n::t!("keys.gotoLine"),
         "find.open" => lmdv_i18n::t!("ctx.findInDoc"),
         "edit.bold" => lmdv_i18n::t!("cmd.bold"),
@@ -2125,6 +2403,14 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "edit.duplicate-line" => lmdv_i18n::t!("cmd.copyLineDown"),
         "edit.delete-line" => lmdv_i18n::t!("cmd.deleteLine"),
         "edit.select-line" => lmdv_i18n::t!("cmd.selectLine"),
+        "edit.title-case" => lmdv_i18n::t!("cmd.textTitleCase"),
+        "edit.uppercase" => lmdv_i18n::t!("cmd.textUppercase"),
+        "edit.lowercase" => lmdv_i18n::t!("cmd.textLowercase"),
+        "edit.sort-lines" => lmdv_i18n::t!("cmd.textSortLines"),
+        "edit.dedupe-lines" => lmdv_i18n::t!("cmd.textDedupeLines"),
+        "edit.toggle-task" => lmdv_i18n::t!("cmd.textToggleTask"),
+        "edit.renumber-list" => lmdv_i18n::t!("cmd.textRenumberList"),
+        "edit.extract-selection" => lmdv_i18n::t!("cmd.extractSelection"),
         "view.toggle-preview" => lmdv_i18n::t!("toolbar.preview"),
         "view.present" => lmdv_i18n::t!("cmd.present"),
         "view.focus-mode" => lmdv_i18n::t!("cmd.focusMode"),
@@ -2158,6 +2444,7 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "share.export-docx" => lmdv_i18n::t!("share.docx"),
         "table.copy" => lmdv_i18n::t!("render.copyTable"),
         "table.preview" => lmdv_i18n::t!("zoom.open"),
+        "table.edit" => lmdv_i18n::t!("cmd.tableEdit"),
         "table.filter-reset" => lmdv_i18n::t!("cmd.clearTableFilter"),
         "table.sort-reset" => lmdv_i18n::t!("cmd.restoreTableOrder"),
         "file.new-from-template" => lmdv_i18n::t!("cmd.newFromTemplate"),
@@ -2166,6 +2453,10 @@ pub fn command_title(state: &WindowState, command: &CommandSpec) -> String {
         "view.queue-add" => lmdv_i18n::t!("cmd.queueAdd"),
         "view.queue-remove" => lmdv_i18n::t!("cmd.queueRemove"),
         "view.queue-next" => lmdv_i18n::t!("cmd.queueNext"),
+        "bookmark.add" => lmdv_i18n::t!("cmd.bookmarkAdd"),
+        "bookmark.jump" => lmdv_i18n::t!("cmd.bookmarkJump"),
+        "bookmark.delete" => lmdv_i18n::t!("cmd.bookmarkDelete"),
+        "bookmark.list" => lmdv_i18n::t!("cmd.bookmarkList"),
         "view.backlinks" => lmdv_i18n::t!("cmd.backlinks"),
         "view.content-search" => lmdv_i18n::t!("cmd.contentSearch"),
         "workspace.save" => lmdv_i18n::t!("cmd.workspaceSave"),
@@ -2915,5 +3206,82 @@ mod tests {
         let mut unbound = ShortcutOverrides::new();
         unbound.insert("file.save".into(), String::new());
         assert_eq!(effective_chord("Ctrl+S", &unbound), None);
+    }
+}
+
+#[cfg(test)]
+mod feature_command_tests {
+    use super::*;
+    use crate::test_support;
+    use rune::Tx;
+    use tempfile::TempDir;
+
+    fn window(temp: &TempDir) -> WindowState {
+        WindowState::new(test_support::shared(temp))
+    }
+
+    #[test]
+    fn reader_feature_commands_are_registered_localized_and_enabled_in_context() {
+        let temp = TempDir::new().unwrap();
+        let state = window(&temp);
+        for id in [
+            "bookmark.add",
+            "bookmark.jump",
+            "bookmark.delete",
+            "bookmark.list",
+            "find.regex",
+            "find.whole-word",
+            "edit.title-case",
+            "edit.uppercase",
+            "edit.lowercase",
+            "edit.sort-lines",
+            "edit.dedupe-lines",
+            "edit.toggle-task",
+            "edit.renumber-list",
+            "edit.extract-selection",
+        ] {
+            let command = lookup_command(id).unwrap_or_else(|| panic!("{id} is missing"));
+            assert!(!command.title.is_empty());
+        }
+        let bookmark_add = lookup_command("bookmark.add").unwrap();
+        assert!(!(bookmark_add.enabled)(&state), "no document open");
+        let regex = lookup_command("find.regex").unwrap();
+        let word = lookup_command("find.whole-word").unwrap();
+        assert!(!(regex.enabled)(&state));
+        assert!(!(word.enabled)(&state));
+
+        let mut state = state;
+        state.open_synthetic("Commands", "# One\n\nBody.\n");
+        assert!((bookmark_add.enabled)(&state), "a parsed document can hold bookmarks");
+        assert_eq!(command_title(&state, bookmark_add), lmdv_i18n::t!("cmd.bookmarkAdd"));
+        assert_eq!(
+            command_title(&state, lookup_command("edit.extract-selection").unwrap()),
+            lmdv_i18n::t!("cmd.extractSelection")
+        );
+        for id in [
+            "edit.title-case",
+            "edit.uppercase",
+            "edit.lowercase",
+            "edit.sort-lines",
+            "edit.dedupe-lines",
+            "edit.toggle-task",
+            "edit.renumber-list",
+            "edit.extract-selection",
+        ] {
+            assert!(is_editor_command(id), "{id} carries the Editor palette tag");
+        }
+
+        let mut tx = Tx::default();
+        state.show_reader_find("One");
+        let regex = lookup_command("find.regex").unwrap();
+        assert!((regex.enabled)(&state));
+        assert!(dispatch_command(&mut state, "find.regex", &mut tx));
+        assert!(state.active_tab().is_some_and(|tab| tab.view.reader_find.regex));
+
+        state.open_bookmark_dialog(crate::window::BookmarkAction::Add, &mut tx);
+        assert!(state.ui.bookmark.is_some());
+        state.bookmark_name.replace_text("Here");
+        state.submit_bookmark_add();
+        assert_eq!(state.active_bookmarks().len(), 1);
     }
 }

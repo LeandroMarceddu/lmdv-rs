@@ -18,7 +18,9 @@ use rune_kit::{
 };
 
 use crate::commands::lookup_command;
-use crate::edit_ui::{FindField, FormatMenu, FormatMenuRow, GotoLine, SOURCE_FIELD_KEY, SOURCE_SCROLL_KEY, SlashMenu};
+use crate::edit_ui::{
+    FindField, FormatMenu, FormatMenuRow, GotoLine, SOURCE_FIELD_KEY, SOURCE_SCROLL_KEY, SlashMenu, WikiMenu,
+};
 use crate::editor::{NARROW_SPLIT_WIDTH, SPLIT_DEFAULT};
 use crate::images::WindowImages;
 use crate::math::WindowMath;
@@ -50,6 +52,14 @@ pub const TOOLBAR_CORE_MIN: f32 = 640.0;
 pub const TAB_PLUS_MIN: f32 = 560.0;
 /// The window's content shell, named by each tab's `aria-controls` (A-05).
 pub const SHELL_KEY: &str = "shell";
+
+/// OI-244: the rename dialog's field keys, shared by the dialog and command.
+pub const RENAME_NAME_KEY: &str = "rename-name-input";
+pub const RENAME_FOLDER_KEY: &str = "rename-folder-input";
+
+/// OI-249: the bulk-replace dialog's field keys, shared by the dialog and command.
+pub const BULK_FIND_KEY: &str = "bulk-find-input";
+pub const BULK_REPLACE_KEY: &str = "bulk-replace-input";
 
 /// OI-214: the full-window slide presentation's keys, used by headless trees
 /// and by the command that focuses the modal.
@@ -169,6 +179,9 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     backlinks_dialog(state, cx, &kit, &mut layer);
     content_search_dialog(state, cx, &kit, &mut layer);
     workspaces_dialog(state, &kit, &mut layer);
+    bookmark_dialog(state, &kit, &mut layer);
+    rename_dialog(state, &kit, &mut layer);
+    bulk_replace_dialog(state, &kit, &mut layer);
     crate::table_ui::tools_overlay(state, &kit, &mut layer);
     compare_dialog(state, cx, &kit, &mut layer);
     diagnostics_dialog(state, &kit, &mut layer);
@@ -179,6 +192,7 @@ pub(crate) fn view(state: &WindowState, cx: &mut Cx<WindowState>) -> El {
     link_context_menu(state, &kit, &mut layer);
     tab_context_menu(state, &kit, &mut layer);
     crate::table_ui::preview_overlay(state, cx, &kit, &mut layer);
+    crate::table_ui::grid_overlay(state, cx, &kit, &mut layer);
     crate::lightbox::overlay(state, cx, &kit, &mut layer);
     presentation_overlay(state, cx, &kit, &mut layer);
     crate::palette_ui::overlay(state, cx, &kit, &mut layer);
@@ -1896,6 +1910,23 @@ fn source_editor(
             None => pane = pane.child(slash_menu_view(kit, menu)),
         }
     }
+    if let Some(menu) = state.wiki_menu() {
+        let field_key = if block_mode {
+            editor.active_block().map(crate::block_ui::block_field_key)
+        } else {
+            Some(SOURCE_FIELD_KEY.to_owned())
+        };
+        let caret_rect = field_key.as_deref().and_then(|key| cx.caret(key));
+        match caret_rect {
+            Some(caret) => {
+                const WIKI_ANCHOR: &str = "wiki-menu-anchor";
+                layer.push(el().key(WIKI_ANCHOR).absolute(caret[0], caret[1] + caret[3]).size(0.0, 0.0));
+                let panel = wiki_menu_view(kit, menu).w(280.0);
+                layer.push(rune_kit::popover::anchored(kit, panel, WIKI_ANCHOR, Placement::BottomStart, 2.0));
+            }
+            None => pane = pane.child(wiki_menu_view(kit, menu)),
+        }
+    }
     let body = if block_mode {
         // One virtualized field per blank-line block (ADR-016): the mounted
         // window is all that builds, so a 100k-block document types like a
@@ -1994,7 +2025,7 @@ fn block_field_row(
             },
         )
         .on_input_key(move |state: &mut WindowState, event, tx| {
-            state.block_key(index, event, tx) || state.editor_key(event, tx)
+            state.wiki_menu_key(event, tx) || state.block_key(index, event, tx) || state.editor_key(event, tx)
         })
         // OI-216: the same worker-backed picture paste and image drop as the
         // single field.
@@ -2450,6 +2481,45 @@ fn slash_menu_view(kit: &Kit, menu: &SlashMenu) -> El {
     list
 }
 
+/// The bounded wiki-link completion list (OI-248). The popup reuses the `/`
+/// menu's anchored panel pattern and keeps arrows, Enter and Escape for its
+/// own highlight while open.
+fn wiki_menu_view(kit: &Kit, menu: &WikiMenu) -> El {
+    let c = &kit.c;
+    let mut list = col()
+        .key("wiki-menu")
+        .w_full()
+        .mx(10.0)
+        .mb(4.0)
+        .padding(4.0)
+        .gap(1.0)
+        .radius(kit.radius.md)
+        .fill(c.layer_01)
+        .border(1.0, c.border_muted)
+        .role("menu")
+        .label(lmdv_i18n::t!("wiki.menuLabel"));
+    for (index, item) in menu.items.iter().enumerate() {
+        let selected = index == menu.selected;
+        let label = format!("[[{}]]", item.name);
+        let detail = if item.detail.is_empty() { label.clone() } else { format!("{label} · {}", item.detail) };
+        let visible = format!("[[{}]]", item.name);
+        list = list.child(
+            rune_kit::Button::new(label.clone())
+                .variant(if selected { ButtonVariant::Contrast } else { ButtonVariant::Ghost })
+                .control_size(ControlSize::Small)
+                .expanded(selected)
+                .help(detail)
+                .label_with(move |font, ink| text(visible.clone()).font(font).color(ink))
+                .on_press(move |state: &mut WindowState, tx: &mut Tx| state.pick_wiki_item(index, tx))
+                .build(kit)
+                .w_full()
+                .role("menuitem")
+                .key(format!("wiki-item-{index}")),
+        );
+    }
+    list
+}
+
 /// The Save / Discard / conflict / draft dialogs (E-10/E-13/E-17).
 fn editor_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
@@ -2771,11 +2841,32 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
         .on_edit(|state: &mut WindowState| state.active_reader_find_edit())
         .on_input_change(|state: &mut WindowState, tx| state.reader_find_changed(tx))
         .on_input_key(|state: &mut WindowState, event, tx| state.reader_find_key(event, tx));
-    let count = text(find.counter())
-        .key("reader-find-count")
-        .font(kit.ty.small)
-        .color(if find.matches.is_empty() { c.text_faint } else { c.text_muted })
-        .min_w(38.0);
+    let count: El = if let Some(error) = find.error.as_ref() {
+        row()
+            .key("reader-find-count")
+            .min_w(38.0)
+            .child(text(error.clone()).key("reader-find-error").font(kit.ty.small).color(c.danger.fg).truncate())
+    } else {
+        text(find.counter())
+            .key("reader-find-count")
+            .font(kit.ty.small)
+            .color(if find.matches.is_empty() { c.text_faint } else { c.text_muted })
+            .min_w(38.0)
+    };
+    let whole = find_toggle_button(
+        "reader-find-whole-word",
+        "W",
+        lmdv_i18n::t!("cm.byWord"),
+        find.whole_word,
+        kit,
+        |state, tx| {
+            state.toggle_reader_find_whole_word(tx);
+        },
+    );
+    let regex =
+        find_toggle_button("reader-find-regex", ".*", lmdv_i18n::t!("cm.regexp"), find.regex, kit, |state, tx| {
+            state.toggle_reader_find_regex(tx);
+        });
     let previous = find_option_button(
         "↑",
         lmdv_i18n::t!("find.prev"),
@@ -2817,6 +2908,8 @@ fn reader_find_bar(tab: &Tab, kit: &Kit) -> El {
         .child(count)
         .child(previous)
         .child(next)
+        .child(whole)
+        .child(regex)
         .child(close)
 }
 
@@ -3875,6 +3968,93 @@ fn annotation_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
 /// OI-210: the named-workspace dialog. A row fills the name field; the three
 /// buttons save the current tab set, reopen a saved one, or delete it. All
 /// mutations go through `Prefs` and the pure helpers in `workspaces.rs`.
+/// OI-245: the bookmark add/list/jump/delete dialog. Adding asks for a name;
+/// the list panels reuse rows that jump or delete.
+fn bookmark_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(panel) = state.ui.bookmark.as_ref() else { return };
+    let title = match panel.action {
+        crate::window::BookmarkAction::Add => lmdv_i18n::t!("bookmark.addTitle"),
+        crate::window::BookmarkAction::Jump => lmdv_i18n::t!("bookmark.jumpTitle"),
+        crate::window::BookmarkAction::Delete => lmdv_i18n::t!("bookmark.deleteTitle"),
+        crate::window::BookmarkAction::List => lmdv_i18n::t!("bookmark.listTitle"),
+    };
+    let mut dialog = Dialog::new("bookmarks", title)
+        .open(true)
+        .width(460.0)
+        .on_close(|state: &mut WindowState| state.close_bookmark_dialog());
+    if panel.action == crate::window::BookmarkAction::Add {
+        let name = text_input(&state.bookmark_name, kit.ty.ui)
+            .key("bookmark-name-input")
+            .single_line()
+            .label(lmdv_i18n::t!("bookmark.name"))
+            .w_full()
+            .on_edit(|state: &mut WindowState| &mut state.bookmark_name)
+            .on_input_key(|state: &mut WindowState, event, tx| state.bookmark_name_key(event, tx));
+        let add = Button::new(lmdv_i18n::t!("bookmark.add"))
+            .variant(ButtonVariant::Contrast)
+            .on_press(|state: &mut WindowState| state.submit_bookmark_add())
+            .build(kit)
+            .key("bookmark-add");
+        let cancel = Button::new(lmdv_i18n::t!("msg.cancel"))
+            .variant(ButtonVariant::Ghost)
+            .on_press(|state: &mut WindowState| state.close_bookmark_dialog())
+            .build(kit)
+            .key("bookmark-cancel");
+        dialog = dialog.child(name).child(row().key("bookmark-buttons").w_full().gap(8.0).child(add).child(cancel));
+    } else {
+        let hint = if panel.action == crate::window::BookmarkAction::Delete {
+            lmdv_i18n::t!("bookmark.deleteHint")
+        } else {
+            lmdv_i18n::t!("bookmark.hint")
+        };
+        dialog = dialog.child(text(hint).key("bookmark-hint").font(kit.ty.small).color(c.text_muted).w_full());
+        let mut rows = col().key("bookmark-rows").w_full().gap(2.0);
+        if panel.bookmarks.is_empty() {
+            rows = rows.child(
+                text(lmdv_i18n::t!("bookmark.empty"))
+                    .key("bookmark-empty")
+                    .font(kit.ty.small)
+                    .color(c.text_faint)
+                    .w_full()
+                    .align(Align::Center),
+            );
+        }
+        for (index, bookmark) in panel.bookmarks.iter().enumerate() {
+            let label = bookmark.label.clone();
+            rows = rows.child(
+                row()
+                    .key(format!("bookmark-row-{index}"))
+                    .w_full()
+                    .gap(8.0)
+                    .center_y()
+                    .px(8.0)
+                    .py(5.0)
+                    .radius(kit.radius.md)
+                    .fill(c.layer_01)
+                    .border(1.0, c.border_muted)
+                    .role("button")
+                    .label(label.clone())
+                    .focusable(true)
+                    .cursor(Cursor::Pointer)
+                    .on_press(move |state: &mut WindowState, tx: &mut Tx| {
+                        state.activate_bookmark_row(index, tx);
+                    })
+                    .child(text(label).font(kit.ty.ui).color(c.text_base).truncate()),
+            );
+        }
+        dialog = dialog.child(
+            el().key("bookmark-list-scroll")
+                .w_full()
+                .max_h(240.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(rows),
+        );
+    }
+    dialog.build(kit, layer);
+}
+
 fn workspaces_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
     let c = &kit.c;
     let Some(panel) = state.ui.workspaces.as_ref() else { return };
@@ -3954,6 +4134,454 @@ fn workspaces_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
                 .child(rows),
         )
         .child(row().key("workspace-buttons").w_full().gap(8.0).child(save).child(restore).child(delete))
+        .build(kit, layer);
+}
+
+/// OI-244: the rename form and its mandatory link-rewrite confirmation.
+fn rename_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    let c = &kit.c;
+    let Some(dialog) = state.ui.rename.as_ref() else { return };
+    match dialog {
+        crate::window::RenameDialog::Form(form) => {
+            let name = text_input(&state.rename_name, kit.ty.ui)
+                .key(RENAME_NAME_KEY)
+                .single_line()
+                .label(lmdv_i18n::t!("rename.name"))
+                .w_full()
+                .on_edit(|state: &mut WindowState| &mut state.rename_name)
+                .on_input_key(|state: &mut WindowState, event, tx| state.rename_input_key(event, tx));
+            let folder = text_input(&state.rename_folder, kit.ty.ui)
+                .key(RENAME_FOLDER_KEY)
+                .single_line()
+                .label(lmdv_i18n::t!("rename.folder"))
+                .w_full()
+                .grow(1.0)
+                .on_edit(|state: &mut WindowState| &mut state.rename_folder)
+                .on_input_key(|state: &mut WindowState, event, tx| state.rename_input_key(event, tx));
+            let browse = Button::new(lmdv_i18n::t!("rename.browse"))
+                .variant(ButtonVariant::Outline)
+                .on_press(|state: &mut WindowState, tx: &mut Tx| state.choose_rename_folder(tx))
+                .build(kit)
+                .key("rename-browse");
+            let submit = Button::new(lmdv_i18n::t!("rename.rename"))
+                .variant(ButtonVariant::Contrast)
+                .on_press(|state: &mut WindowState| state.submit_rename_form())
+                .build(kit)
+                .key("rename-submit");
+            let cancel = Button::new(lmdv_i18n::t!("msg.cancel"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(|state: &mut WindowState| state.close_rename_dialog())
+                .build(kit)
+                .key("rename-cancel");
+            let mut body = col()
+                .key("rename-body")
+                .w_full()
+                .gap(10.0)
+                .child(
+                    text(lmdv_i18n::t!("rename.hint"))
+                        .key("rename-hint")
+                        .font(kit.ty.small)
+                        .color(c.text_muted)
+                        .w_full(),
+                )
+                .child(
+                    text(form.old_path.display().to_string())
+                        .key("rename-old-path")
+                        .font(kit.ty.small)
+                        .color(c.text_faint)
+                        .w_full(),
+                )
+                .child(name)
+                .child(row().key("rename-folder-row").w_full().gap(8.0).child(folder).child(browse));
+            if form.scanning {
+                body = body.child(
+                    text(lmdv_i18n::t!("rename.scanning"))
+                        .key("rename-scanning")
+                        .font(kit.ty.small)
+                        .color(c.text_muted)
+                        .w_full(),
+                );
+            }
+            if let Some(error) = &form.error {
+                body =
+                    body.child(text(error.clone()).key("rename-error").font(kit.ty.small).color(c.danger.fg).w_full());
+            }
+            body = body.child(row().key("rename-actions").w_full().gap(8.0).justify_end().child(submit).child(cancel));
+            Dialog::new("rename", lmdv_i18n::t!("rename.title"))
+                .open(true)
+                .width(520.0)
+                .fit()
+                .on_close(|state: &mut WindowState| state.close_rename_dialog())
+                .child(body)
+                .build(kit, layer);
+        }
+        crate::window::RenameDialog::Confirm(confirm) => {
+            let old = confirm.old_path.display().to_string();
+            let new = confirm.new_path.display().to_string();
+            let mut body = col().key("rename-confirm-body").w_full().gap(8.0).child(
+                text(lmdv_i18n::t!("rename.confirmBody", "old" => old, "new" => new))
+                    .key("rename-confirm-text")
+                    .font(kit.ty.ui)
+                    .color(c.text_base)
+                    .w_full(),
+            );
+            let mut rows = col().key("rename-affected-rows").w_full().gap(2.0);
+            let mut dirty_names = Vec::new();
+            if confirm.affected.is_empty() {
+                rows = rows.child(
+                    text(lmdv_i18n::t!("rename.noLinks"))
+                        .key("rename-no-links")
+                        .font(kit.ty.small)
+                        .color(c.text_faint)
+                        .w_full(),
+                );
+            }
+            for (index, entry) in confirm.affected.iter().enumerate() {
+                let path = entry.path.display().to_string();
+                let count = lmdv_i18n::t!("rename.linkCount", "n" => entry.links);
+                let detail = if entry.dirty {
+                    dirty_names.push(path.clone());
+                    format!("{count} · {}", lmdv_i18n::t!("rename.dirtyMark"))
+                } else {
+                    count
+                };
+                let label = format!("{path} — {detail}");
+                rows = rows.child(
+                    row()
+                        .key(format!("rename-affected-{index}"))
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .px(8.0)
+                        .py(5.0)
+                        .radius(kit.radius.md)
+                        .fill(c.layer_01)
+                        .border(1.0, c.border_muted)
+                        .role("listitem")
+                        .label(label)
+                        .child(text(path).font(kit.ty.ui_medium).color(c.text_base).truncate().grow(1.0))
+                        .child(text(detail).font(kit.ty.small).color(c.text_muted).shrink()),
+                );
+            }
+            body = body.child(
+                el().key("rename-affected-scroll")
+                    .w_full()
+                    .max_h(240.0)
+                    .min_h(0.0)
+                    .scroll(ScrollSpec { stick_bottom: false })
+                    .child(rows),
+            );
+            if !dirty_names.is_empty() {
+                let names = dirty_names.join(", ");
+                body = body.child(
+                    text(lmdv_i18n::t!("rename.dirtyWarning", "names" => names))
+                        .key("rename-dirty-warning")
+                        .font(kit.ty.small)
+                        .color(c.danger.fg)
+                        .w_full(),
+                );
+            }
+            if let Some(error) = &confirm.error {
+                body = body.child(
+                    text(error.clone()).key("rename-confirm-error").font(kit.ty.small).color(c.danger.fg).w_full(),
+                );
+            }
+            let proceed = Button::new(lmdv_i18n::t!("rename.continue"))
+                .variant(ButtonVariant::Contrast)
+                .on_press(|state: &mut WindowState| state.confirm_rename())
+                .build(kit)
+                .key("rename-continue");
+            let cancel = Button::new(lmdv_i18n::t!("msg.cancel"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(|state: &mut WindowState| state.close_rename_dialog())
+                .build(kit)
+                .key("rename-cancel");
+            body = body.child(row().key("rename-actions").w_full().gap(8.0).justify_end().child(proceed).child(cancel));
+            Dialog::new("rename-confirm", lmdv_i18n::t!("rename.confirmTitle"))
+                .open(true)
+                .width(600.0)
+                .fit()
+                .on_close(|state: &mut WindowState| state.close_rename_dialog())
+                .child(body)
+                .build(kit, layer);
+        }
+    }
+}
+
+/// OI-249: the folder-wide find/replace dialog. Nothing is written until the
+/// user presses Replace all on a completed preview.
+fn bulk_replace_dialog(state: &WindowState, kit: &Kit, layer: &mut Vec<El>) {
+    if !state.bulk.open {
+        return;
+    }
+    let Some(root) = state.bulk.root.as_deref().or_else(|| state.browser.root()) else { return };
+    let c = &kit.c;
+    let busy = state.bulk.writing;
+    let find = text_input(&state.bulk_query, kit.ty.ui)
+        .key(BULK_FIND_KEY)
+        .single_line()
+        .label(lmdv_i18n::t!("bulk.find"))
+        .placeholder(lmdv_i18n::t!("bulk.findPlaceholder"), c.text_faint)
+        .w_full()
+        .disabled(busy)
+        .on_edit(|state: &mut WindowState| &mut state.bulk_query)
+        .on_input_change(|state: &mut WindowState, _| state.bulk_fields_changed())
+        .on_input_key(|state: &mut WindowState, event, tx| state.bulk_input_key(event, tx));
+    let replace = text_input(&state.bulk_replace, kit.ty.ui)
+        .key(BULK_REPLACE_KEY)
+        .single_line()
+        .label(lmdv_i18n::t!("bulk.replace"))
+        .placeholder(lmdv_i18n::t!("bulk.replace"), c.text_faint)
+        .w_full()
+        .disabled(busy)
+        .on_edit(|state: &mut WindowState| &mut state.bulk_replace)
+        .on_input_change(|state: &mut WindowState, _| state.bulk_fields_changed())
+        .on_input_key(|state: &mut WindowState, event, tx| state.bulk_input_key(event, tx));
+    let case = find_toggle_button(
+        "bulk-case",
+        "Aa",
+        lmdv_i18n::t!("cm.matchCase"),
+        state.bulk.options.case_sensitive,
+        kit,
+        |state, _| state.toggle_bulk_case(),
+    );
+    let whole = find_toggle_button(
+        "bulk-whole-word",
+        "W",
+        lmdv_i18n::t!("cm.byWord"),
+        state.bulk.options.whole_word,
+        kit,
+        |state, _| state.toggle_bulk_whole_word(),
+    );
+    let regex = find_toggle_button(
+        "bulk-regex",
+        ".*",
+        lmdv_i18n::t!("cm.regexp"),
+        state.bulk.options.regex,
+        kit,
+        |state, _| state.toggle_bulk_regex(),
+    );
+
+    let mut results = col().key("bulk-results").w_full().gap(6.0);
+    if state.bulk.scanning {
+        results = results.child(
+            text(lmdv_i18n::t!("bulk.scanning")).key("bulk-scanning").font(kit.ty.small).color(c.text_muted).w_full(),
+        );
+    }
+    if state.bulk.writing {
+        results = results.child(
+            text(lmdv_i18n::t!("bulk.writing")).key("bulk-writing").font(kit.ty.small).color(c.text_muted).w_full(),
+        );
+    }
+    if let Some(error) = &state.bulk.error {
+        results = results.child(text(error.clone()).key("bulk-error").font(kit.ty.small).color(c.danger.fg).w_full());
+    }
+    if let Some(preview) = &state.bulk.preview {
+        if preview.truncated {
+            results = results.child(
+                text(lmdv_i18n::t!("bulk.truncated"))
+                    .key("bulk-truncated")
+                    .font(kit.ty.small)
+                    .color(c.warning.fg)
+                    .w_full(),
+            );
+        }
+        let scanned = lmdv_i18n::t!("bulk.scannedFiles", "n" => preview.scanned_files);
+        let mut meta_row = row()
+            .key("bulk-preview-meta")
+            .w_full()
+            .gap(8.0)
+            .child(text(scanned).key("bulk-scanned-files").font(kit.ty.small).color(c.text_faint).grow(1.0));
+        if preview.skipped_oversize > 0 {
+            meta_row = meta_row.child(
+                text(lmdv_i18n::t!("bulk.tooLarge", "n" => preview.skipped_oversize))
+                    .key("bulk-too-large")
+                    .font(kit.ty.small)
+                    .color(c.text_faint),
+            );
+        }
+        results = results.child(meta_row);
+        if preview.files.is_empty() {
+            results = results.child(
+                text(lmdv_i18n::t!("bulk.noMatches"))
+                    .key("bulk-no-matches")
+                    .font(kit.ty.small)
+                    .color(c.text_faint)
+                    .w_full(),
+            );
+        }
+        for (file_index, file) in preview.files.iter().enumerate() {
+            let count = lmdv_i18n::t!("bulk.matchCount", "n" => file.matches.len());
+            let mut block = col()
+                .key(format!("bulk-file-{file_index}"))
+                .w_full()
+                .gap(2.0)
+                .px(8.0)
+                .py(5.0)
+                .radius(kit.radius.md)
+                .fill(c.layer_01)
+                .border(1.0, c.border_muted)
+                .role("listitem")
+                .label(format!("{} — {count}", file.relative))
+                .child(
+                    row()
+                        .key(format!("bulk-file-head-{file_index}"))
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(
+                            text(file.relative.clone())
+                                .key(format!("bulk-file-name-{file_index}"))
+                                .font(kit.ty.ui_medium)
+                                .color(c.text_base)
+                                .truncate()
+                                .grow(1.0),
+                        )
+                        .child(
+                            text(count)
+                                .key(format!("bulk-file-count-{file_index}"))
+                                .font(kit.ty.small)
+                                .color(c.text_muted)
+                                .shrink(),
+                        ),
+                );
+            for (match_index, found) in file.matches.iter().enumerate() {
+                let line = lmdv_i18n::t!("bulk.line", "line" => found.line);
+                let old = lmdv_i18n::t!("bulk.oldSnippet", "text" => found.old_snippet);
+                let new = lmdv_i18n::t!("bulk.newSnippet", "text" => found.new_snippet);
+                block = block.child(
+                    row()
+                        .key(format!("bulk-match-{file_index}-{match_index}"))
+                        .w_full()
+                        .gap(6.0)
+                        .child(
+                            text(line)
+                                .key(format!("bulk-line-{file_index}-{match_index}"))
+                                .font(kit.ty.small)
+                                .color(c.text_muted)
+                                .shrink(),
+                        )
+                        .child(
+                            text(old)
+                                .key(format!("bulk-old-{file_index}-{match_index}"))
+                                .font(kit.ty.small)
+                                .color(c.text_base)
+                                .truncate()
+                                .grow(1.0),
+                        )
+                        .child(text("→").font(kit.ty.small).color(c.text_faint).shrink())
+                        .child(
+                            text(new)
+                                .key(format!("bulk-new-{file_index}-{match_index}"))
+                                .font(kit.ty.small)
+                                .color(c.text_base)
+                                .truncate()
+                                .grow(1.0),
+                        ),
+                );
+            }
+            results = results.child(block);
+        }
+    }
+    if let Some(report) = &state.bulk.report {
+        let updated = if report.updated.is_empty() {
+            lmdv_i18n::t!("bulk.none").to_owned()
+        } else {
+            report.updated.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ")
+        };
+        let skipped = if report.skipped.is_empty() {
+            lmdv_i18n::t!("bulk.none").to_owned()
+        } else {
+            report
+                .skipped
+                .iter()
+                .map(|entry| {
+                    let reason = match entry.reason {
+                        crate::bulk_replace::BulkSkipReason::ChangedSincePreview => {
+                            lmdv_i18n::t!("bulk.reasonChanged")
+                        }
+                        crate::bulk_replace::BulkSkipReason::DirtyBuffer => lmdv_i18n::t!("bulk.reasonDirty"),
+                        crate::bulk_replace::BulkSkipReason::Failed => lmdv_i18n::t!("bulk.reasonFailed"),
+                    };
+                    match &entry.detail {
+                        Some(detail) => format!("{} ({reason}: {detail})", entry.path.display()),
+                        None => format!("{} ({reason})", entry.path.display()),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        results = results.child(
+            text(lmdv_i18n::t!("bulk.report", "updated" => updated, "skippedList" => skipped))
+                .key("bulk-report")
+                .font(kit.ty.small)
+                .color(c.text_muted)
+                .w_full(),
+        );
+    }
+
+    let can_replace =
+        state.bulk.preview.as_ref().is_some_and(|preview| !preview.files.is_empty() && !preview.truncated)
+            && !state.bulk.scanning
+            && !state.bulk.writing;
+    let preview_button = Button::new(lmdv_i18n::t!("bulk.preview"))
+        .variant(ButtonVariant::Outline)
+        .disabled(state.bulk.scanning || busy)
+        .on_press(|state: &mut WindowState| state.start_bulk_preview())
+        .build(kit)
+        .key("bulk-preview");
+    let replace_all = Button::new(lmdv_i18n::t!("bulk.replaceAll"))
+        .variant(ButtonVariant::Contrast)
+        .disabled(!can_replace)
+        .on_press(|state: &mut WindowState| state.start_bulk_replace())
+        .build(kit)
+        .key("bulk-replace-all");
+    let cancel = Button::new(lmdv_i18n::t!("msg.cancel"))
+        .variant(ButtonVariant::Ghost)
+        .disabled(busy)
+        .on_press(|state: &mut WindowState| state.close_bulk_dialog())
+        .build(kit)
+        .key("bulk-cancel");
+
+    let body = col()
+        .key("bulk-body")
+        .w_full()
+        .gap(10.0)
+        .child(text(lmdv_i18n::t!("bulk.hint")).key("bulk-hint").font(kit.ty.small).color(c.text_muted).w_full())
+        .child(
+            text(lmdv_i18n::t!("bulk.scope", "path" => root.display().to_string()))
+                .key("bulk-scope")
+                .font(kit.ty.small)
+                .color(c.text_faint)
+                .w_full(),
+        )
+        .child(find)
+        .child(replace)
+        .child(row().key("bulk-options").w_full().gap(4.0).center_y().child(case).child(whole).child(regex))
+        .child(
+            el().key("bulk-results-scroll")
+                .w_full()
+                .max_h(280.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(results),
+        )
+        .child(
+            row()
+                .key("bulk-actions")
+                .w_full()
+                .gap(8.0)
+                .justify_end()
+                .child(preview_button)
+                .child(replace_all)
+                .child(cancel),
+        );
+    Dialog::new("bulk-replace", lmdv_i18n::t!("bulk.title"))
+        .open(true)
+        .width(680.0)
+        .fit()
+        .on_close(|state: &mut WindowState| state.close_bulk_dialog())
+        .child(body)
         .build(kit, layer);
 }
 
@@ -4658,6 +5286,132 @@ pub fn scene_workspaces(state: &mut WindowState) {
     state.ui.help = None;
 }
 
+/// OI-244: the rename form with the current name and folder fields, no I/O.
+pub fn scene_rename_form(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    let target = state.open_synthetic_file(root.join("target.md"), "# Target\n\nThe linked page.\n");
+    state.activate_tab(target);
+    state.open_rename_dialog();
+    state.rename_name.replace_text("renamed.md");
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-244: the link-rewrite confirmation with an in-memory open document and
+/// an unopened folder row, matching the mandatory Continue/Cancel dialog.
+pub fn scene_rename_confirm(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = browser_root();
+    let index_path = root.join("index.md");
+    let index = state.open_synthetic_file(
+        index_path.clone(),
+        "# Index\n\nSee [the target](./target.md), [a second](./target.md#part) and [[target]].\n",
+    );
+    let target_path = root.join("target.md");
+    let target = state
+        .open_synthetic_file(target_path.clone(), "# Target\n\n[back](./index.md)\n[[index]]\n\nThe linked page.\n");
+    state.activate_tab(target);
+    let target_doc = state.active_document_id().unwrap_or(lmdv_core::DocumentId(0));
+    let index_doc = state.tab(index).and_then(Tab::document).map(|document| document.id);
+    if let Some(document) = state.tab(index).and_then(|tab| tab.document()) {
+        let len = document.text().text().len();
+        document.apply(len..len, "\nEdited in memory.\n");
+    }
+    state.ui.rename = Some(crate::window::RenameDialog::Confirm(crate::window::RenameConfirm {
+        doc: target_doc,
+        old_path: target_path.clone(),
+        new_path: root.join("archive/renamed.md"),
+        affected: vec![
+            crate::window::RenameAffected { path: index_path, doc: index_doc, links: 3, dirty: true },
+            crate::window::RenameAffected { path: target_path, doc: Some(target_doc), links: 2, dirty: false },
+            crate::window::RenameAffected { path: root.join("notes/other.md"), doc: None, links: 1, dirty: false },
+        ],
+        error: None,
+    }));
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-249: the folder-wide replace dialog with a deterministic preview result
+/// (two grouped files and their old/new snippets), no disk I/O.
+pub fn scene_bulk_replace(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let root = lmdv_io::absolute_lexical(&browser_root());
+    let notes = root.join("notes.md");
+    let nested = root.join("nested/deeper.md");
+    state.open_synthetic_file(notes.clone(), "# Notes\n\nThe quick brown fox.\nAnother quick note.\n");
+    state.bulk.root = Some(root.clone());
+    state.bulk.open = true;
+    state.bulk_query.replace_text("quick");
+    state.bulk_replace.replace_text("fast");
+    state.bulk.request = Some(crate::bulk_replace::BulkRequest {
+        root: root.clone(),
+        query: "quick".to_owned(),
+        replacement: "fast".to_owned(),
+        options: lmdv_edit::FindOptions::default(),
+    });
+    state.bulk.preview = Some(crate::bulk_replace::BulkPreview {
+        root: root.clone(),
+        query: "quick".to_owned(),
+        replacement: "fast".to_owned(),
+        options: lmdv_edit::FindOptions::default(),
+        files: vec![
+            crate::bulk_replace::BulkFilePreview {
+                path: nested.clone(),
+                relative: "nested/deeper.md".to_owned(),
+                meta: lmdv_core::FileMeta::default(),
+                hash: [0; 32],
+                eol: lmdv_core::Eol::Lf,
+                had_bom: false,
+                matches: vec![crate::bulk_replace::BulkMatch {
+                    line: 5,
+                    old: "quick".to_owned(),
+                    old_snippet: "A quick example.".to_owned(),
+                    new_snippet: "A fast example.".to_owned(),
+                    range: 2..7,
+                }],
+            },
+            crate::bulk_replace::BulkFilePreview {
+                path: notes.clone(),
+                relative: "notes.md".to_owned(),
+                meta: lmdv_core::FileMeta::default(),
+                hash: [0; 32],
+                eol: lmdv_core::Eol::CrLf,
+                had_bom: false,
+                matches: vec![
+                    crate::bulk_replace::BulkMatch {
+                        line: 3,
+                        old: "quick".to_owned(),
+                        old_snippet: "The quick brown fox.".to_owned(),
+                        new_snippet: "The fast brown fox.".to_owned(),
+                        range: 4..9,
+                    },
+                    crate::bulk_replace::BulkMatch {
+                        line: 4,
+                        old: "quick".to_owned(),
+                        old_snippet: "Another quick note.".to_owned(),
+                        new_snippet: "Another fast note.".to_owned(),
+                        range: 8..13,
+                    },
+                ],
+            },
+        ],
+        scanned_files: 3,
+        total_matches: 3,
+        skipped_oversize: 0,
+        truncated: false,
+    });
+    state.left.set_open(false);
+    state.right.set_open(false);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
 /// OI-209: the pointer over a local link whose target is already parsed.
 pub fn scene_link_peek(state: &mut WindowState) {
     state.reset_to_start_page();
@@ -4714,6 +5468,58 @@ pub fn scene_reader_black(state: &mut WindowState) {
 pub fn scene_reader_find(state: &mut WindowState) {
     scene_reader(state);
     state.show_reader_find("native");
+}
+
+/// OI-246: the reading find bar in regular-expression mode with a query that
+/// hits several drawn runs and a whole-word toggle beside it.
+pub fn scene_reader_find_regex(state: &mut WindowState) {
+    scene_reader(state);
+    state.show_reader_find(r"(?i)\b(native|markdown)\b");
+    let mut tx = Tx::default();
+    state.toggle_reader_find_regex(&mut tx);
+    state.ui.notice = None;
+}
+
+/// Seeds two named bookmarks in memory for the OI-245 headless scenes.
+fn seed_bookmark_scene(state: &mut WindowState) {
+    scene_reader_outline(state);
+    let Some(model) = state.active_reader() else { return };
+    let Some(first) = model.block_spans.first() else { return };
+    let second = model
+        .headings
+        .iter()
+        .find(|heading| heading.text.contains("table"))
+        .and_then(|heading| model.block_spans.get(heading.block))
+        .or_else(|| model.block_spans.get(2));
+    let mut entries = vec![("Opening".to_owned(), first.key.clone(), first.source.start, first.source.end)];
+    if let Some(second) = second {
+        entries.push(("Table".to_owned(), second.key.clone(), second.source.start, second.source.end));
+    }
+    let Some(key) = state.active_bookmark_key() else { return };
+    state.scene_prefs(|prefs| prefs.set_bookmark_entries(&key, entries));
+    state.ui.notice = None;
+}
+
+/// OI-245: the outline pane with the Bookmarks section under the headings.
+pub fn scene_reader_bookmarks(state: &mut WindowState) {
+    seed_bookmark_scene(state);
+}
+
+/// OI-245: the bookmark list dialog with both named positions.
+pub fn scene_bookmark_dialog(state: &mut WindowState) {
+    seed_bookmark_scene(state);
+    let mut tx = Tx::default();
+    state.open_bookmark_dialog(crate::window::BookmarkAction::List, &mut tx);
+    state.ui.notice = None;
+}
+
+/// OI-245: the add-bookmark dialog with its name field focused.
+pub fn scene_bookmark_add(state: &mut WindowState) {
+    seed_bookmark_scene(state);
+    let mut tx = Tx::default();
+    state.open_bookmark_dialog(crate::window::BookmarkAction::Add, &mut tx);
+    state.bookmark_name.replace_text("Section note");
+    state.ui.notice = None;
 }
 
 /// H-06: a warning with its action over the reader, stacked above the reading
@@ -4954,6 +5760,103 @@ pub fn scene_editor(state: &mut WindowState) {
     state.open_find(true, &mut tx);
     state.set_find_query("source");
     state.set_find_replace("buffer");
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-248: edit mode with `[[re` typed and the wiki-link autocomplete popup
+/// open over the cached folder listing.
+pub fn scene_editor_wiki(state: &mut WindowState) {
+    state.reset_to_start_page();
+    state.open_synthetic("Wiki note", "# Wiki note\n\nSee ");
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    state.sync_outline();
+    let root = std::path::PathBuf::from("/docs");
+    state.browser.root = Some(root.clone());
+    state.browser.listing = Some(lmdv_io::tree::TreeListing {
+        root: root.clone(),
+        name: "docs".to_owned(),
+        rows: vec![
+            lmdv_io::tree::TreeEntry {
+                path: root.join("README.md"),
+                name: "README.md".to_owned(),
+                depth: 0,
+                dir: false,
+            },
+            lmdv_io::tree::TreeEntry {
+                path: root.join("reading-list.md"),
+                name: "reading-list.md".to_owned(),
+                depth: 0,
+                dir: false,
+            },
+            lmdv_io::tree::TreeEntry { path: root.join("notes.md"), name: "notes.md".to_owned(), depth: 0, dir: false },
+            lmdv_io::tree::TreeEntry {
+                path: root.join("project-notes.md"),
+                name: "project-notes.md".to_owned(),
+                depth: 0,
+                dir: false,
+            },
+        ],
+    });
+    let mut tx = Tx::default();
+    state.enter_editor(None, &mut tx);
+    let len = state.active_tab().and_then(|tab| tab.view.editor.as_ref()).map_or(0, |editor| editor.text().len());
+    {
+        let edit = state.active_editor_edit();
+        edit.set_caret(len);
+        edit.insert("[[re");
+    }
+    state.editor_changed();
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// OI-247: edit mode after text transforms (title case, task toggle, list
+/// renumbering), so the tree and snapshot show the transformed source.
+pub fn scene_editor_transforms(state: &mut WindowState) {
+    state.reset_to_start_page();
+    let source =
+        "# Transform demo\n\nhello world\n\n- [ ] first task\n- [x] done task\n\n3. alpha\n7. beta\n9. gamma\n";
+    state.open_synthetic("Transforms", source);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    state.sync_outline();
+    let mut tx = Tx::default();
+    state.enter_editor(None, &mut tx);
+    if let Some(tab) = state.active_tab_mut()
+        && let Some(editor) = tab.view.editor.as_mut()
+    {
+        let text = editor.text().to_owned();
+        if let Some(at) = text.find("hello world") {
+            editor.set_selection(at..at + "hello world".len());
+        }
+    }
+    state.apply_text_transform(crate::edit_ui::TextTransform::TitleCase);
+    if let Some(tab) = state.active_tab_mut()
+        && let Some(editor) = tab.view.editor.as_mut()
+    {
+        let text = editor.text().to_owned();
+        if let Some(at) = text.find("- [ ] first task") {
+            editor.set_selection(at..at + "- [ ] first task\n- [x] done task".len());
+        }
+    }
+    state.apply_text_transform(crate::edit_ui::TextTransform::ToggleTask);
+    if let Some(tab) = state.active_tab_mut()
+        && let Some(editor) = tab.view.editor.as_mut()
+    {
+        let text = editor.text().to_owned();
+        if let Some(at) = text.find("3. alpha") {
+            editor.set_selection(at..at + "3. alpha\n7. beta\n9. gamma".len());
+        }
+    }
+    state.apply_text_transform(crate::edit_ui::TextTransform::RenumberList);
     state.ui.notice = None;
     state.ui.help = None;
 }
@@ -6986,5 +7889,107 @@ mod tests {
         runtime.frame(0.0);
         assert_eq!(runtime.take_url_requests(), vec![expected], "only the press opens the page");
         assert!(runtime.state.prompt().is_none(), "the dialog closes after the choice");
+    }
+}
+
+#[cfg(test)]
+mod feature_scene_tests {
+    use super::*;
+    use crate::test_support;
+    use rune::ElementInfo;
+    use tempfile::TempDir;
+
+    fn render(state: WindowState) -> Vec<ElementInfo> {
+        let mut runtime = rune::Runtime::new(state, view, (1100.0, 760.0), rune::Env::new(true, 2.0));
+        runtime.frame(0.0);
+        runtime.frame(0.0);
+        runtime.elements()
+    }
+
+    fn has_key(elements: &[ElementInfo], key: &str) -> bool {
+        elements.iter().any(|element| element.key.as_deref() == Some(key))
+    }
+
+    fn text_at(elements: &[ElementInfo], key: &str) -> Option<String> {
+        elements.iter().find(|element| element.key.as_deref() == Some(key)).and_then(|element| element.text.clone())
+    }
+
+    #[test]
+    fn bookmark_scenes_draw_the_outline_section_and_both_dialogs() {
+        let temp = TempDir::new().unwrap();
+        let mut outline = WindowState::new(test_support::shared(&temp));
+        scene_reader_bookmarks(&mut outline);
+        let elements = render(outline);
+        assert!(has_key(&elements, "outline-bookmarks-header"));
+        assert!(has_key(&elements, "outline-bookmark-0"));
+        assert!(has_key(&elements, "outline-bookmark-1"));
+
+        let mut dialog = WindowState::new(test_support::shared(&temp));
+        scene_bookmark_dialog(&mut dialog);
+        let elements = render(dialog);
+        assert!(has_key(&elements, "bookmark-row-0"));
+        assert!(has_key(&elements, "bookmark-row-1"));
+        assert!(has_key(&elements, "bookmark-hint"));
+
+        let mut add = WindowState::new(test_support::shared(&temp));
+        scene_bookmark_add(&mut add);
+        let elements = render(add);
+        assert!(has_key(&elements, "bookmark-name-input"));
+        assert!(has_key(&elements, "bookmark-add"));
+    }
+
+    #[test]
+    fn the_reader_regex_scene_draws_the_toggles_and_a_real_count() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(test_support::shared(&temp));
+        scene_reader_find_regex(&mut state);
+        let elements = render(state);
+        assert!(has_key(&elements, "reader-find-bar"));
+        assert!(has_key(&elements, "reader-find-whole-word"));
+        assert!(has_key(&elements, "reader-find-regex"));
+        let regex = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("reader-find-regex"))
+            .expect("the regex toggle");
+        assert_eq!(regex.expanded, Some(true), "the toggle shows that regex mode is on");
+        let count = text_at(&elements, "reader-find-count").expect("the counter");
+        assert!(count != "0/0", "the regex query matched: {count}");
+    }
+
+    #[test]
+    fn the_editor_wiki_scene_draws_the_suggestion_popup() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(test_support::shared(&temp));
+        scene_editor_wiki(&mut state);
+        assert!(state.wiki_menu().is_some());
+        let elements = render(state);
+        assert!(has_key(&elements, "wiki-menu"), "the completion popup is drawn");
+        assert!(has_key(&elements, "wiki-item-0"));
+        assert!(has_key(&elements, "wiki-item-1"));
+        let labels: Vec<String> = elements
+            .iter()
+            .filter(|element| element.role == "menuitem")
+            .filter_map(|element| element.label.clone())
+            .collect();
+        assert!(labels.contains(&"[[README]]".to_owned()), "{labels:?}");
+        assert!(labels.contains(&"[[reading-list]]".to_owned()), "{labels:?}");
+    }
+
+    #[test]
+    fn the_editor_transforms_scene_shows_the_transformed_source() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(test_support::shared(&temp));
+        scene_editor_transforms(&mut state);
+        let text = state
+            .active_tab()
+            .and_then(|tab| tab.view.editor.as_ref())
+            .map(|editor| editor.text().to_owned())
+            .expect("the editor");
+        assert!(text.contains("Hello World"), "{text:?}");
+        assert!(text.contains("- [x] first task"), "{text:?}");
+        assert!(text.contains("- [ ] done task"), "{text:?}");
+        assert!(text.contains("3. alpha\n4. beta\n5. gamma"), "{text:?}");
+        let elements = render(state);
+        assert!(has_key(&elements, "editor-source"));
     }
 }

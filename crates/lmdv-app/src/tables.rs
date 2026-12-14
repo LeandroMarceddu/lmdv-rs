@@ -424,6 +424,8 @@ pub struct TableState {
     pub preview: Option<TablePreview>,
     /// The open table-tools dialog (OI-211).
     pub tools: Option<TableToolsState>,
+    /// The open table grid editor (OI-250).
+    pub grid: Option<crate::table_grid::TableGrid>,
     /// The bar's copy check: the block key and the time it disappears.
     ///
     /// The wire draws from this cell, so a successful copy needs no rebuild of
@@ -441,6 +443,7 @@ impl Default for TableState {
             target: None,
             preview: None,
             tools: None,
+            grid: None,
             flash: Rc::new(RefCell::new(None)),
             flash_armed: false,
             viewport: Rc::new(Cell::new([1100.0, 760.0])),
@@ -723,6 +726,7 @@ impl WindowState {
                 changed = true;
             }
         }
+        changed |= self.poll_table_grid(now, tx);
         let flash = self.tables.flash.borrow().clone();
         if let Some((_, until)) = flash {
             if now >= until {

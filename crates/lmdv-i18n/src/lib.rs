@@ -2,7 +2,7 @@
 //!
 //! The six catalogs are the original app's dictionaries plus the document
 //! labels the native reader and exporters draw, in `locales/app/<id>.json`
-//! (809 keys each, `en` is the source locale). The build
+//! (910 keys each, `en` is the source locale). The build
 //! script turns them into a [`rune_i18n::Catalog`] embedded in the binary;
 //! nothing is parsed or allocated at launch.
 //!
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(ids, EXPECTED_LOCALES);
         assert!(locales().iter().all(|locale| !locale.rtl()));
         assert_eq!(locale_info().id(), "en", "English is the source and starts current");
-        assert_eq!(KEYS.len(), 809);
+        assert_eq!(KEYS.len(), 910);
         assert_eq!(
             PLURALS,
             ["editor.blocks", "editor.lines", "rel.days", "rel.hours", "rel.minutes"],
@@ -579,6 +579,63 @@ mod tests {
         assert_eq!(text_in(0, key("msg.assetCleanupFailed")), "Could not clean up assets for {path}: {err}");
         assert_eq!(text_in(0, key("set.shortcutUnbind")), "Unbind");
         assert_eq!(text_in(0, key("set.shortcutUnboundNotice")), "Shortcut removed; {cmd} uses its default again");
+    }
+
+    /// OI-245–OI-248: the bookmark, reader-regex, text-transform and wiki-link
+    /// strings are translated in every catalog, with their placeholders intact.
+    #[test]
+    fn reader_feature_labels_are_translated_in_every_catalog() {
+        const NAMES: [&str; 9] = [
+            "cmd.bookmarkAdd",
+            "cmd.findRegexDocument",
+            "cmd.textTitleCase",
+            "cmd.extractSelection",
+            "bookmark.nameRequired",
+            "outline.bookmarks",
+            "wiki.menuLabel",
+            "extract.empty",
+            "bookmark.deleted",
+        ];
+        const PLACEHOLDERS: [(&str, &str); 3] =
+            [("bookmark.saved", "{name}"), ("bookmark.deleted", "{name}"), ("bookmark.limit", "{max}")];
+        for (index, locale) in locales().iter().enumerate() {
+            for name in NAMES {
+                assert!(!text_in(index, key(name)).is_empty(), "{}: {name} is empty", locale.id());
+            }
+            for (name, placeholder) in PLACEHOLDERS {
+                assert!(text_in(index, key(name)).contains(placeholder), "{}: {name} lacks {placeholder}", locale.id());
+            }
+        }
+    }
+
+    /// OI-249: the bulk-replace dialog and report strings join the same
+    /// six-catalog contract, with every placeholder intact.
+    #[test]
+    fn bulk_replace_labels_are_translated_in_every_catalog() {
+        const NAMES: [&str; 6] =
+            ["cmd.bulkReplace", "bulk.title", "bulk.preview", "bulk.replaceAll", "bulk.noMatches", "bulk.errEmpty"];
+        const PLACEHOLDERS: [(&str, &str); 10] = [
+            ("bulk.scope", "{path}"),
+            ("bulk.matchCount", "{n}"),
+            ("bulk.line", "{line}"),
+            ("bulk.oldSnippet", "{text}"),
+            ("bulk.newSnippet", "{text}"),
+            ("bulk.errRegex", "{err}"),
+            ("bulk.scannedFiles", "{n}"),
+            ("bulk.tooLarge", "{n}"),
+            ("bulk.notice", "{changed}"),
+            ("bulk.notice", "{skippedList}"),
+        ];
+        for (index, locale) in locales().iter().enumerate() {
+            for name in NAMES {
+                assert!(!text_in(index, key(name)).is_empty(), "{}: {name} is empty", locale.id());
+            }
+            for (name, placeholder) in PLACEHOLDERS {
+                assert!(text_in(index, key(name)).contains(placeholder), "{}: {name} lacks {placeholder}", locale.id());
+            }
+        }
+        assert_eq!(text_in(0, key("bulk.title")), "Replace in folder");
+        assert_eq!(text_in(0, key("bulk.reasonChanged")), "changed since preview");
     }
 
     #[test]

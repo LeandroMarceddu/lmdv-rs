@@ -37,7 +37,7 @@ pub use block::{
     BLOCK_MODE_MAX_BYTES, BLOCK_MODE_MAX_LINES, BlockEditKind, BlockEditor, EditBlock, JOURNAL_MAX_BYTES,
     JOURNAL_MAX_ENTRIES, block_ranges, should_use_block_mode,
 };
-pub use find::{FindOptions, find, find_error};
+pub use find::{FindOptions, Match, expand_replacement, find, find_error, matches_in};
 pub use format::{
     BlockKind, LinePrefix, delete_line, duplicate_line, goto_line, goto_target_offset, insert_block, insert_link,
     move_line_down, move_line_up, select_line, select_next_occurrence, set_heading, toggle_comment, toggle_line_prefix,

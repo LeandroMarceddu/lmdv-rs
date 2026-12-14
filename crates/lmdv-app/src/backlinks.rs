@@ -20,11 +20,12 @@
 //! Markdown parser does not expose bracket spellings as links.
 
 use std::collections::{BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use lmdv_core::DocumentId;
-use lmdv_md::{Block, Inline, MdDoc};
+use lmdv_md::{Block, Inline, InlineStyle, MdDoc};
 
 /// One document that links to a target document.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +191,481 @@ fn collect_inlines<'a>(blocks: &'a [Block], out: &mut Vec<&'a Inline>) {
             _ => {}
         }
     }
+}
+
+// ---- OI-244: pure link rewriting for rename/move -------------------------
+
+/// One document's rewritten source and how many link spellings changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkRewrite {
+    pub text: String,
+    pub replacements: usize,
+}
+
+/// One unopened folder file that links to the document being moved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkFileReport {
+    pub path: PathBuf,
+    pub links: usize,
+}
+
+/// Rewrites every relative Markdown destination and `[[wiki]]` spelling in
+/// `source` that points at `old_path` so it points at `new_path` instead.
+///
+/// The linking document lives at `from_path`: relative spellings are resolved
+/// from its folder and rewritten relative to it again, preserving a `?query`,
+/// a `#fragment` and a `[[name|alias]]` suffix as written. `aliases` are extra
+/// bare wiki names that answer to the target (its stem is always included).
+/// Destinations inside fenced, indented and inline code are left literal.
+pub fn rewrite_links_for_move(
+    source: &str,
+    from_path: &Path,
+    old_path: &Path,
+    new_path: &Path,
+    aliases: &[String],
+) -> LinkRewrite {
+    let from_abs = lmdv_io::absolute_lexical(from_path);
+    let old_abs = lmdv_io::absolute_lexical(old_path);
+    let new_abs = lmdv_io::absolute_lexical(new_path);
+    let from_dir = from_abs.parent().unwrap_or_else(|| Path::new("/"));
+    let doc = lmdv_md::parse(source);
+    let excluded = excluded_ranges_with_inline(&doc);
+    let mut replacements: Vec<(Range<usize>, String)> = Vec::new();
+    let mut count = 0usize;
+
+    for range in markdown_destinations(source, &excluded) {
+        let raw = &source[range.clone()];
+        if let Some(rewritten) = rewrite_markdown_destination(raw, from_dir, &old_abs, &new_abs)
+            && rewritten != raw
+        {
+            replacements.push((range, rewritten));
+            count += 1;
+        }
+    }
+
+    let mut wiki_aliases: Vec<String> = aliases.to_vec();
+    if let Some(stem) = old_abs.file_stem().map(|stem| stem.to_string_lossy().into_owned())
+        && !wiki_aliases.iter().any(|alias| alias == &stem)
+    {
+        wiki_aliases.push(stem);
+    }
+    for (target, range) in wiki_links(source, &excluded) {
+        let inner = target.strip_prefix("[[").and_then(|rest| rest.strip_suffix("]]")).unwrap_or(&target);
+        if let Some(rewritten) = rewrite_wiki_inner(inner, from_dir, &old_abs, &new_abs, &wiki_aliases)
+            && rewritten != target
+        {
+            replacements.push((range, rewritten));
+            count += 1;
+        }
+    }
+
+    if count == 0 {
+        return LinkRewrite { text: source.to_owned(), replacements: 0 };
+    }
+    replacements.sort_by_key(|(range, _)| range.start);
+    let mut out = String::with_capacity(source.len() + 16);
+    let mut cursor = 0usize;
+    let mut applied = 0usize;
+    for (range, replacement) in replacements {
+        if range.start < cursor || range.end > source.len() {
+            continue;
+        }
+        out.push_str(&source[cursor..range.start]);
+        out.push_str(&replacement);
+        cursor = range.end;
+        applied += 1;
+    }
+    out.push_str(&source[cursor..]);
+    LinkRewrite { text: out, replacements: applied }
+}
+
+/// Rewrites the moved document's own relative links and `[[wiki]]` names so
+/// they keep resolving to the same targets from `new_path`'s folder.
+///
+/// Internal `#fragment` links, absolute paths and external destinations are
+/// left untouched. A self-link that pointed at `old_path` follows the file to
+/// `new_path`. The count is the number of spellings that actually changed.
+pub fn rewrite_moved_document_links(source: &str, old_path: &Path, new_path: &Path) -> LinkRewrite {
+    let old_abs = lmdv_io::absolute_lexical(old_path);
+    let new_abs = lmdv_io::absolute_lexical(new_path);
+    let old_dir = old_abs.parent().unwrap_or_else(|| Path::new("/"));
+    let new_dir = new_abs.parent().unwrap_or_else(|| Path::new("/"));
+    let doc = lmdv_md::parse(source);
+    let excluded = excluded_ranges_with_inline(&doc);
+    let mut replacements: Vec<(Range<usize>, String)> = Vec::new();
+    let mut count = 0usize;
+
+    for range in markdown_destinations(source, &excluded) {
+        let raw = &source[range.clone()];
+        if let Some(rewritten) = rewrite_moved_markdown_destination(raw, old_dir, new_dir, &old_abs, &new_abs)
+            && rewritten != raw
+        {
+            replacements.push((range, rewritten));
+            count += 1;
+        }
+    }
+    for (target, range) in wiki_links(source, &excluded) {
+        let inner = target.strip_prefix("[[").and_then(|rest| rest.strip_suffix("]]")).unwrap_or(&target);
+        if let Some(rewritten) = rewrite_moved_wiki_inner(inner, old_dir, new_dir, &old_abs, &new_abs)
+            && rewritten != target
+        {
+            replacements.push((range, rewritten));
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return LinkRewrite { text: source.to_owned(), replacements: 0 };
+    }
+    replacements.sort_by_key(|(range, _)| range.start);
+    let mut out = String::with_capacity(source.len() + 16);
+    let mut cursor = 0usize;
+    let mut applied = 0usize;
+    for (range, replacement) in replacements {
+        if range.start < cursor || range.end > source.len() {
+            continue;
+        }
+        out.push_str(&source[cursor..range.start]);
+        out.push_str(&replacement);
+        cursor = range.end;
+        applied += 1;
+    }
+    out.push_str(&source[cursor..]);
+    LinkRewrite { text: out, replacements: applied }
+}
+
+fn rewrite_moved_markdown_destination(
+    raw: &str,
+    old_dir: &Path,
+    new_dir: &Path,
+    old_abs: &Path,
+    new_abs: &Path,
+) -> Option<String> {
+    if raw.is_empty() || raw.starts_with('#') || !is_document_destination(raw) {
+        return None;
+    }
+    let cut = raw.find(['?', '#']).unwrap_or(raw.len());
+    let path_part = &raw[..cut];
+    let suffix = &raw[cut..];
+    if path_part.is_empty() {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(path_part);
+    let decoded = decoded.as_ref();
+    if decoded.is_empty() || decoded.starts_with('/') || decoded.starts_with('\\') || decoded.contains('\0') {
+        return None;
+    }
+    let bytes = decoded.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return None;
+    }
+    let resolved = lmdv_io::absolute_lexical(&old_dir.join(decoded));
+    let target = if resolved == old_abs { new_abs.to_path_buf() } else { resolved };
+    let mut spelled = relative_path(new_dir, &target);
+    if path_part.starts_with("./") && !spelled.starts_with("../") && !spelled.starts_with("./") {
+        spelled.insert_str(0, "./");
+    }
+    Some(format!("{}{}", encode_link_path(&spelled), suffix))
+}
+
+fn rewrite_moved_wiki_inner(
+    inner: &str,
+    old_dir: &Path,
+    new_dir: &Path,
+    old_abs: &Path,
+    new_abs: &Path,
+) -> Option<String> {
+    let cut = inner.find(['|', '#']).unwrap_or(inner.len());
+    let name = inner[..cut].trim();
+    let suffix = &inner[cut..];
+    if name.is_empty()
+        || name.starts_with('/')
+        || name.starts_with('\\')
+        || name.contains('\0')
+        || name.contains("://")
+        || name.starts_with("mailto:")
+        || name.starts_with("file:")
+    {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(name);
+    let decoded = decoded.as_ref();
+    if decoded.is_empty() || decoded.starts_with('/') || decoded.starts_with('\\') || decoded.contains('\0') {
+        return None;
+    }
+    let resolved = lmdv_io::absolute_lexical(&old_dir.join(decoded));
+    let target = if resolved == old_abs { new_abs.to_path_buf() } else { resolved };
+    let mut spelled = relative_path(new_dir, &target);
+    if name.starts_with("./") && !spelled.starts_with("../") && !spelled.starts_with("./") {
+        spelled.insert_str(0, "./");
+    }
+    Some(format!("[[{}{}]]", encode_link_path(&spelled), suffix))
+}
+
+/// Rewrites one Markdown destination spelling (without `<`/`>`), or returns
+/// `None` when it does not point at the old path.
+fn rewrite_markdown_destination(raw: &str, from_dir: &Path, old_abs: &Path, new_abs: &Path) -> Option<String> {
+    if raw.is_empty() || raw.starts_with('#') || !is_document_destination(raw) {
+        return None;
+    }
+    let cut = raw.find(['?', '#']).unwrap_or(raw.len());
+    let path_part = &raw[..cut];
+    let suffix = &raw[cut..];
+    if path_part.is_empty() {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(path_part);
+    let decoded = decoded.as_ref();
+    if decoded.is_empty() || decoded.starts_with('/') || decoded.starts_with('\\') || decoded.contains('\0') {
+        return None;
+    }
+    let resolved = lmdv_io::absolute_lexical(&from_dir.join(decoded));
+    if resolved != old_abs {
+        return None;
+    }
+    let mut spelled = relative_path(from_dir, new_abs);
+    if path_part.starts_with("./") && !spelled.starts_with("../") && !spelled.starts_with("./") {
+        spelled.insert_str(0, "./");
+    }
+    Some(format!("{}{}", encode_link_path(&spelled), suffix))
+}
+
+/// Rewrites one `[[inner]]` spelling, preserving `#fragment` and `|alias`.
+fn rewrite_wiki_inner(
+    inner: &str,
+    from_dir: &Path,
+    old_abs: &Path,
+    new_abs: &Path,
+    aliases: &[String],
+) -> Option<String> {
+    let cut = inner.find(['|', '#']).unwrap_or(inner.len());
+    let name = inner[..cut].trim();
+    let suffix = &inner[cut..];
+    if name.is_empty() {
+        return None;
+    }
+    let decoded = lmdv_md::decode_url_path(name);
+    let decoded = decoded.as_ref();
+    let resolved = (!decoded.is_empty() && !decoded.starts_with('/') && !decoded.starts_with('\\'))
+        .then(|| lmdv_io::absolute_lexical(&from_dir.join(decoded)));
+    let path_match = resolved.as_deref() == Some(old_abs);
+    let alias_match = aliases.iter().any(|alias| alias == name);
+    if !path_match && !alias_match {
+        return None;
+    }
+    let path_style = path_match && (name.contains('/') || Path::new(name).extension().is_some());
+    let new_name = if path_style {
+        let mut relative = relative_path(from_dir, new_abs);
+        if Path::new(name).extension().is_none() {
+            relative = strip_markdown_extension(&relative);
+        }
+        if name.starts_with("./") && !relative.starts_with("../") && !relative.starts_with("./") {
+            relative.insert_str(0, "./");
+        }
+        encode_link_path(&relative)
+    } else {
+        new_abs.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    if new_name.is_empty() {
+        return None;
+    }
+    Some(format!("[[{new_name}{suffix}]]"))
+}
+
+fn strip_markdown_extension(path: &str) -> String {
+    match path.rsplit_once('.') {
+        Some((stem, extension))
+            if !stem.is_empty()
+                && lmdv_io::tree::MARKDOWN_EXTENSIONS.iter().any(|known| extension.eq_ignore_ascii_case(known)) =>
+        {
+            stem.to_owned()
+        }
+        _ => path.to_owned(),
+    }
+}
+
+/// The slash-separated relative spelling from `from_dir` to `target`.
+fn relative_path(from_dir: &Path, target: &Path) -> String {
+    let from: Vec<Component<'_>> = from_dir.components().collect();
+    let to: Vec<Component<'_>> = target.components().collect();
+    let mut common = 0usize;
+    while common < from.len() && common < to.len() && from[common] == to[common] {
+        common += 1;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for component in &from[common..] {
+        if matches!(component, Component::Normal(_)) {
+            parts.push("..".to_owned());
+        }
+    }
+    for component in &to[common..] {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+            Component::ParentDir => parts.push("..".to_owned()),
+            _ => {}
+        }
+    }
+    parts.join("/")
+}
+
+/// Percent-encodes a link path while keeping `/` separators readable.
+fn encode_link_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for &byte in path.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(byte as char);
+        } else {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// The source ranges of every inline and reference Markdown destination,
+/// excluding code regions. A destination inside `<…>` excludes the angles.
+fn markdown_destinations(source: &str, excluded: &[Range<usize>]) -> Vec<Range<usize>> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut index = 0usize;
+    while index < len {
+        if let Some(end) = excluded_containing(excluded, index) {
+            index = end;
+            continue;
+        }
+        if bytes[index] == b'[' {
+            if let Some((range, after)) = reference_definition_destination(source, index) {
+                out.push(range);
+                index = after.max(index + 1);
+                continue;
+            }
+            if let Some(close) = label_end(source, index + 1)
+                && close + 1 < len
+                && bytes[close + 1] == b'('
+                && let Some((range, after)) = inline_destination(source, close + 2)
+            {
+                out.push(range);
+                index = after.max(close + 2);
+                continue;
+            }
+        }
+        index += 1;
+    }
+    out
+}
+
+fn excluded_containing(excluded: &[Range<usize>], index: usize) -> Option<usize> {
+    excluded.iter().find(|range| range.start <= index && index < range.end).map(|range| range.end)
+}
+
+fn label_end(source: &str, start: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut index = start;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index = (index + 2).min(bytes.len()),
+            b'[' => {
+                depth += 1;
+                index += 1;
+            }
+            b']' => {
+                if depth == 0 {
+                    return Some(index);
+                }
+                depth -= 1;
+                index += 1;
+            }
+            b'\n' => return None,
+            _ => index += 1,
+        }
+    }
+    None
+}
+
+fn inline_destination(source: &str, start: usize) -> Option<(Range<usize>, usize)> {
+    let bytes = source.as_bytes();
+    let mut index = start;
+    while index < bytes.len() && matches!(bytes[index], b' ' | b'\t' | b'\r' | b'\n') {
+        index += 1;
+    }
+    if index >= bytes.len() || bytes[index] == b')' {
+        return None;
+    }
+    if bytes[index] == b'<' {
+        let dest_start = index + 1;
+        let mut cursor = dest_start;
+        while cursor < bytes.len() {
+            match bytes[cursor] {
+                b'\\' => cursor = (cursor + 2).min(bytes.len()),
+                b'>' => return Some((dest_start..cursor, cursor + 1)),
+                b'\n' | b'\r' => return None,
+                _ => cursor += 1,
+            }
+        }
+        return None;
+    }
+    let dest_start = index;
+    let mut depth = 0usize;
+    let mut cursor = index;
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'\\' => cursor = (cursor + 2).min(bytes.len()),
+            b'(' => {
+                depth += 1;
+                cursor += 1;
+            }
+            b')' if depth == 0 => break,
+            b')' => {
+                depth -= 1;
+                cursor += 1;
+            }
+            b' ' | b'\t' | b'\r' | b'\n' => break,
+            _ => cursor += 1,
+        }
+    }
+    (cursor > dest_start).then_some((dest_start..cursor, cursor))
+}
+
+fn reference_definition_destination(source: &str, index: usize) -> Option<(Range<usize>, usize)> {
+    let bytes = source.as_bytes();
+    let line_start = source[..index].rfind('\n').map_or(0, |newline| newline + 1);
+    let prefix = &source[line_start..index];
+    if prefix.len() > 3 || !prefix.bytes().all(|byte| byte == b' ') {
+        return None;
+    }
+    let close = label_end(source, index + 1)?;
+    let mut cursor = close + 1;
+    while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
+        cursor += 1;
+    }
+    if cursor >= bytes.len() || bytes[cursor] != b':' {
+        return None;
+    }
+    cursor += 1;
+    while cursor < bytes.len() && matches!(bytes[cursor], b' ' | b'\t') {
+        cursor += 1;
+    }
+    inline_destination(source, cursor)
+}
+
+/// The existing code-block ranges plus the parser's inline code spans.
+fn excluded_ranges_with_inline(doc: &MdDoc) -> Vec<Range<usize>> {
+    let mut out = excluded_ranges(doc);
+    let mut inlines = Vec::new();
+    collect_inlines(&doc.blocks, &mut inlines);
+    for footnote in &doc.footnotes {
+        collect_inlines(&footnote.blocks, &mut inlines);
+    }
+    for inline in inlines {
+        for span in &inline.spans {
+            if span.style == InlineStyle::Code
+                && let Some(range) = inline.source_map.source_range(span.range.clone())
+            {
+                out.push(range);
+            }
+        }
+    }
+    out
 }
 
 /// Scans `source` for `[[…]]` spellings, returning each destination as written

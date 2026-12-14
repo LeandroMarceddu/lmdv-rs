@@ -56,6 +56,10 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("reader-sepia", view::scene_reader_sepia),
     ("reader-black", view::scene_reader_black),
     ("reader-find", view::scene_reader_find),
+    ("reader-find-regex", view::scene_reader_find_regex),
+    ("reader-bookmarks", view::scene_reader_bookmarks),
+    ("bookmark-dialog", view::scene_bookmark_dialog),
+    ("bookmark-add", view::scene_bookmark_add),
     ("reader-line", view::scene_reader_line),
     ("reader-progress", view::scene_reader_progress),
     ("reader-section", view::scene_reader_section),
@@ -67,6 +71,8 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("browser-menu", view::scene_browser_menu),
     ("share", view::scene_share),
     ("editor", view::scene_editor),
+    ("editor-wiki", view::scene_editor_wiki),
+    ("editor-transforms", view::scene_editor_transforms),
     ("editor-sepia", view::scene_editor_sepia),
     ("editor-menus", view::scene_editor_menus),
     ("notice-stack", view::scene_notice_stack),
@@ -80,6 +86,7 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("selection-stats", view::scene_selection_stats),
     ("table-preview", crate::table_ui::scene_table_preview),
     ("table-tools", crate::table_ui::scene_table_tools),
+    ("table-grid", crate::table_ui::scene_table_grid),
     ("compare", view::scene_compare),
     ("diagnostics", view::scene_diagnostics),
     ("snapshot-history", view::scene_snapshot_history),
@@ -93,6 +100,9 @@ pub const SCENES: &[(&str, Scene)] = &[
     ("backlinks", view::scene_backlinks),
     ("content-search", view::scene_content_search),
     ("workspaces", view::scene_workspaces),
+    ("rename-form", view::scene_rename_form),
+    ("rename-confirm", view::scene_rename_confirm),
+    ("bulk-replace", view::scene_bulk_replace),
     ("link-peek", view::scene_link_peek),
     ("tab-notice", scene_tab_notice),
     ("version", scene_version),
@@ -566,6 +576,22 @@ pub(crate) fn on_key(state: &mut WindowState, event: &KeyEvent, tx: &mut Tx) -> 
         }
         // The dialog's buttons take the keyboard through Rune's modal focus.
         return false;
+    }
+    // OI-250: the table grid editor is modal: its keys, then the app's
+    // shortcuts are held back while focus sits anywhere inside it.
+    if state.table_grid().is_some() {
+        if state.table_grid_key(event, tx) {
+            return true;
+        }
+        return event.mods.ctrl || event.mods.cmd || matches!(event.key, Key::Function(_) | Key::Tab);
+    }
+    // OI-244: the rename form/confirmation is modal: Escape closes it and
+    // command chords behind it are held back; fields and buttons keep keys.
+    if state.rename_dialog_open() {
+        if state.rename_dialog_key(event, tx) {
+            return true;
+        }
+        return command_for_key_in(state, event).is_some();
     }
     // The settings dialog is modal: Escape backs out of it (or out of its
     // language list / reset question first), and a chord that would run a

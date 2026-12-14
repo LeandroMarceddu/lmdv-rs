@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lmdv_core::{DocumentId, Draft, Eol, FileMeta, JobId, Prefs, TabId, WindowId};
+use lmdv_edit::FindOptions;
 use lmdv_edit::spell::{Availability, DictionaryFiles, Spell};
 use lmdv_export::{AssetResolver, ExportDoc, ExportedAsset};
 use lmdv_io::AppDirs;
@@ -133,6 +134,50 @@ pub enum JobMsg {
     /// OI-228: one EPUB 3 package was written atomically. The outcome carries
     /// the canonical path and byte count for the usual export notice.
     EpubExported { job: JobId, doc: DocumentId, result: Result<crate::share::EpubOutcome, String> },
+    /// OI-244: the rename dialog's target validation and folder link scan.
+    RenamePrepared {
+        job: JobId,
+        doc: DocumentId,
+        old_path: PathBuf,
+        result: Result<(PathBuf, Vec<crate::backlinks::LinkFileReport>), lmdv_io::RenameError>,
+    },
+    /// OI-244: the document file was moved with no overwrite.
+    RenameMoved { job: JobId, doc: DocumentId, old_path: PathBuf, result: Result<PathBuf, lmdv_io::RenameError> },
+    /// OI-244: unopened folder files were rewritten after a move.
+    RenameRewritten { job: JobId, doc: DocumentId, old_path: PathBuf, outcomes: Vec<(PathBuf, Result<usize, String>)> },
+    /// OI-249: the bounded read-only folder preview for bulk replace.
+    BulkPreview { job: JobId, result: Result<crate::bulk_replace::BulkPreview, String> },
+    /// OI-249: the per-file outcomes of a Replace all write job.
+    BulkWritten { job: JobId, outcomes: Vec<crate::bulk_replace::BulkWriteOutcome> },
+}
+
+/// Validates `old_path` -> `new_path` and scans the document folder for
+/// unopened Markdown files whose links point at the old path.
+fn prepare_rename_worker(
+    old_abs: &Path,
+    new_path: &Path,
+    open_paths: &[PathBuf],
+    aliases: &[String],
+) -> Result<(PathBuf, Vec<crate::backlinks::LinkFileReport>), lmdv_io::RenameError> {
+    let target = lmdv_io::rename::prepare_move(old_abs, new_path)?;
+    let root = old_abs.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+    let open_abs: Vec<PathBuf> = open_paths.iter().map(|path| lmdv_io::absolute_lexical(path)).collect();
+    let mut hits = Vec::new();
+    if let Ok(listing) = lmdv_io::tree::list_tree(&root) {
+        for entry in listing.files() {
+            let path = lmdv_io::absolute_lexical(&entry.path);
+            if path == old_abs || open_abs.iter().any(|open| open == &path) {
+                continue;
+            }
+            let Ok(loaded) = read_document(&path) else { continue };
+            let rewrite =
+                crate::backlinks::rewrite_links_for_move(loaded.buffer.text(), &path, old_abs, &target, aliases);
+            if rewrite.replacements > 0 {
+                hits.push(crate::backlinks::LinkFileReport { path, links: rewrite.replacements });
+            }
+        }
+    }
+    Ok((target, hits))
 }
 
 /// What the asset worker reads before storing a pasted/dropped picture
@@ -831,6 +876,210 @@ impl JobHub {
         });
         if spawned.is_err() {
             mailbox.post(JobMsg::Stored { job, ok: false });
+        }
+        job
+    }
+
+    /// OI-244: validates a rename target and scans the document's folder for
+    /// unopened files linking to the old path.
+    ///
+    /// The scan is bounded by `list_tree`; unreadable files are skipped, and a
+    /// listing error leaves the open-document analysis intact.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_rename(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        doc: DocumentId,
+        old_path: PathBuf,
+        new_path: PathBuf,
+        open_paths: Vec<PathBuf>,
+        aliases: Vec<String>,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_old = old_path.clone();
+        let worker_new = new_path.clone();
+        let worker_open = open_paths.clone();
+        let worker_aliases = aliases.clone();
+        let fallback_old = old_path.clone();
+        let fallback_new = new_path.clone();
+        let spawned = rune::task::spawn("lmdv-rename-prepare", move || {
+            let old_abs = lmdv_io::absolute_lexical(&worker_old);
+            let result = prepare_rename_worker(&old_abs, &worker_new, &worker_open, &worker_aliases);
+            worker_mailbox.post(JobMsg::RenamePrepared { job, doc, old_path: worker_old, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::RenamePrepared {
+                job,
+                doc,
+                old_path: fallback_old.clone(),
+                result: Err(lmdv_io::RenameError::Io {
+                    from: fallback_old,
+                    to: fallback_new,
+                    source: io::Error::other(error.to_string()),
+                }),
+            });
+        }
+        job
+    }
+
+    /// OI-244: moves one document file with no overwrite on a worker.
+    pub fn move_document(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        doc: DocumentId,
+        old_path: PathBuf,
+        new_path: PathBuf,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_old = old_path.clone();
+        let worker_new = new_path.clone();
+        let fallback_old = old_path.clone();
+        let fallback_new = new_path.clone();
+        let spawned = rune::task::spawn("lmdv-rename-move", move || {
+            let result = lmdv_io::rename::move_file(&worker_old, &worker_new);
+            worker_mailbox.post(JobMsg::RenameMoved { job, doc, old_path: worker_old, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::RenameMoved {
+                job,
+                doc,
+                old_path: fallback_old.clone(),
+                result: Err(lmdv_io::RenameError::Io {
+                    from: fallback_old,
+                    to: fallback_new,
+                    source: io::Error::other(error.to_string()),
+                }),
+            });
+        }
+        job
+    }
+
+    /// OI-244: rewrites link references in unopened folder files on a worker,
+    /// saving each through `save_document` with the file's own EOL and expected
+    /// metadata. Every file outcome is reported, even after an earlier failure.
+    pub fn rewrite_rename_links(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        doc: DocumentId,
+        old_path: PathBuf,
+        new_path: PathBuf,
+        files: Vec<PathBuf>,
+        aliases: Vec<String>,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_old = old_path.clone();
+        let worker_new = new_path.clone();
+        let worker_files = files.clone();
+        let worker_aliases = aliases.clone();
+        let fallback_old = old_path.clone();
+        let fallback_files = files.clone();
+        let spawned = rune::task::spawn("lmdv-rename-rewrite", move || {
+            let old_abs = lmdv_io::absolute_lexical(&worker_old);
+            let new_abs = lmdv_io::absolute_lexical(&worker_new);
+            let outcomes: Vec<(PathBuf, Result<usize, String>)> = worker_files
+                .iter()
+                .map(|path| {
+                    let result = (|| -> Result<usize, String> {
+                        let loaded = read_document(path).map_err(|error| error.to_string())?;
+                        let rewrite = crate::backlinks::rewrite_links_for_move(
+                            loaded.buffer.text(),
+                            path,
+                            &old_abs,
+                            &new_abs,
+                            &worker_aliases,
+                        );
+                        if rewrite.replacements == 0 {
+                            return Ok(0);
+                        }
+                        save_document(path, &rewrite.text, loaded.buffer.eol(), Some(loaded.meta), false)
+                            .map_err(|error| error.to_string())?;
+                        Ok(rewrite.replacements)
+                    })();
+                    (path.clone(), result)
+                })
+                .collect();
+            worker_mailbox.post(JobMsg::RenameRewritten { job, doc, old_path: worker_old, outcomes });
+        });
+        if let Err(error) = spawned {
+            let message = error.to_string();
+            mailbox.post(JobMsg::RenameRewritten {
+                job,
+                doc,
+                old_path: fallback_old,
+                outcomes: fallback_files.into_iter().map(|path| (path, Err(message.clone()))).collect(),
+            });
+        }
+        job
+    }
+
+    /// OI-249: scans the browser folder root on a worker for bulk-replace
+    /// matches. Nothing is written; the scan uses the bounded tree walk and
+    /// size/match caps from [`crate::bulk_replace`].
+    pub fn preview_bulk_replace(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        root: PathBuf,
+        query: String,
+        replacement: String,
+        options: FindOptions,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let worker_root = root.clone();
+        let worker_query = query.clone();
+        let worker_replacement = replacement.clone();
+        let spawned = rune::task::spawn("lmdv-bulk-preview", move || {
+            let result = crate::bulk_replace::scan_folder(
+                &worker_root,
+                &worker_query,
+                &worker_replacement,
+                &options,
+                &crate::bulk_replace::BulkLimits::default(),
+            );
+            worker_mailbox.post(JobMsg::BulkPreview { job, result });
+        });
+        if let Err(error) = spawned {
+            mailbox.post(JobMsg::BulkPreview {
+                job,
+                result: Err(format!("the bulk preview worker could not start: {error}")),
+            });
+        }
+        job
+    }
+
+    /// OI-249: writes the previewed files on a worker through the normal save
+    /// path, skipping files that changed on disk or are open and dirty.
+    pub fn write_bulk_replace(
+        &self,
+        mailbox: Arc<WorkerMailbox>,
+        query: String,
+        replacement: String,
+        options: FindOptions,
+        targets: Vec<crate::bulk_replace::BulkWriteTarget>,
+        dirty_paths: std::collections::BTreeSet<PathBuf>,
+    ) -> JobId {
+        let job = self.allocate();
+        let worker_mailbox = mailbox.clone();
+        let fallback_targets = targets.clone();
+        let spawned = rune::task::spawn("lmdv-bulk-write", move || {
+            let outcomes = crate::bulk_replace::write_targets(&query, &replacement, &options, &targets, &dirty_paths);
+            worker_mailbox.post(JobMsg::BulkWritten { job, outcomes });
+        });
+        if let Err(error) = spawned {
+            let message = format!("the bulk replace worker could not start: {error}");
+            let outcomes = fallback_targets
+                .into_iter()
+                .map(|target| crate::bulk_replace::BulkWriteOutcome::Skipped {
+                    path: target.path,
+                    reason: crate::bulk_replace::BulkSkipReason::Failed,
+                    detail: Some(message.clone()),
+                    matches: target.matches,
+                })
+                .collect();
+            mailbox.post(JobMsg::BulkWritten { job, outcomes });
         }
         job
     }

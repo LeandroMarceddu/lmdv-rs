@@ -5,7 +5,7 @@ A native, cross-platform Markdown viewer and editor written in Rust with
 
 <img src="site/assets/reader-sepia.png" alt="lmdv reading a Markdown document in the sepia theme" width="860">
 
-**Latest release: v0.14.0** ·
+**Latest release: v0.15.0** ·
 [Download](https://github.com/LeandroMarceddu/lmdv-rs/releases/latest) ·
 [Website](https://leandromarceddu.github.io/lmdv-rs/)
 
@@ -20,13 +20,19 @@ neither is claimed as fully supported yet.
   folder browser.
 - Reads GitHub-flavored Markdown: tables, task lists, footnotes, callouts,
   front matter, syntax-highlighted code, Mermaid diagrams, math, images and
-  video/audio (external player on Linux).
+  video/audio playback (inline on Linux).
 - Remembers reading positions, recent files, themes and text settings.
 - Edits with a source editor and live preview: explicit save, crash-recovery
   drafts, file watching and conflict guards.
-- Finds and replaces, with a command palette, outline, folder search, table
-  preview and filtering.
-- Exports self-contained HTML, DOCX and PDF, prints, and copies rich text.
+- Finds and replaces, with a command palette, outline, folder search, reader
+  regex/whole-word find, folder-wide replace with preview, and filtering.
+- Edits tables on a grid, renames or moves documents with link rewriting after
+  a confirmation, keeps named bookmarks, text transforms, `[[wiki]]`
+  autocomplete, local backlinks, link peek, save snapshots, task inbox,
+  structure minimap, diagnostics, presentation mode, focus mode and a full
+  kit-palette theme editor.
+- Exports self-contained HTML, EPUB, DOCX and PDF, prints, and copies rich
+  text.
 - Speaks six interface languages, exposes an accessible tree, and ships four
   themes: light, sepia, dark and black.
 - Checks once a day for a newer release and shows a popup with a link; it never
@@ -40,20 +46,20 @@ Download the latest release:
 
 | Platform | Assets |
 |---|---|
-| Linux | `lmdv-0.14.0-x86_64.AppImage` or the raw `lmdv-0.14.0-x86_64` binary |
-| Windows | `lmdv-0.14.0-installer.exe` or the raw `lmdv-0.14.0-windows-x86_64.exe` |
-| macOS | `lmdv-0.14.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.14.0-macos-x86_64.tar.gz` (Intel) |
+| Linux | `lmdv-0.15.0-x86_64.AppImage` or the raw `lmdv-0.15.0-x86_64` binary |
+| Windows | `lmdv-0.15.0-installer.exe` or the raw `lmdv-0.15.0-windows-x86_64.exe` |
+| macOS | `lmdv-0.15.0-macos-aarch64.tar.gz` (Apple silicon) or `lmdv-0.15.0-macos-x86_64.tar.gz` (Intel) |
 
 ```bash
-chmod +x lmdv-0.14.0-x86_64.AppImage
-./lmdv-0.14.0-x86_64.AppImage path/to/file.md
+chmod +x lmdv-0.15.0-x86_64.AppImage
+./lmdv-0.15.0-x86_64.AppImage path/to/file.md
 ```
 
 On macOS, unpack the tarball for your chip and run the binary (Apple silicon
 shown; use the `x86_64` tarball on Intel):
 
 ```bash
-tar -xzf lmdv-0.14.0-macos-aarch64.tar.gz
+tar -xzf lmdv-0.15.0-macos-aarch64.tar.gz
 ./lmdv path/to/file.md
 ```
 

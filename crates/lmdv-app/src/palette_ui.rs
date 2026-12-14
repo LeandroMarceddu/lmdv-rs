@@ -422,3 +422,54 @@ mod tests {
         assert!(behind.is_some_and(|button| button.inert), "the window behind the palette is inert");
     }
 }
+
+#[cfg(test)]
+mod reader_feature_palette_tests {
+    use super::*;
+    use crate::palette::{EntryAction, PalettePool};
+    use tempfile::TempDir;
+
+    fn palette_command_ids(state: &WindowState) -> Vec<String> {
+        (0..state.palette.len())
+            .filter_map(|index| state.palette.entry(index))
+            .filter_map(|entry| match &entry.action {
+                EntryAction::Command(id) => Some((*id).to_owned()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn bookmark_commands_are_enabled_for_a_document_and_findable_by_query() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        state.open_synthetic("Doc", "# Doc\n\nBody.\n");
+        let mut tx = rune::Tx::default();
+        state.open_palette(None, &mut tx);
+        state.set_palette_query("> bookmark", &mut tx);
+        let mut ids = palette_command_ids(&state);
+        ids.sort();
+        assert_eq!(
+            ids,
+            vec!["bookmark.add", "bookmark.delete", "bookmark.jump", "bookmark.list"],
+            "all four bookmark commands are listed"
+        );
+        assert!(state.palette().pool(PalettePool::Commands).iter().any(|entry| entry.label.contains("bookmark")));
+    }
+
+    #[test]
+    fn transform_commands_are_listed_while_editing() {
+        let temp = TempDir::new().unwrap();
+        let mut state = WindowState::new(crate::test_support::shared(&temp));
+        state.open_synthetic("Doc", "hello world\n");
+        let mut tx = rune::Tx::default();
+        assert!(state.enter_editor(None, &mut tx));
+        state.open_palette(None, &mut tx);
+        state.set_palette_query("> extract selection", &mut tx);
+        let ids = palette_command_ids(&state);
+        assert_eq!(ids, vec!["edit.extract-selection"]);
+        state.set_palette_query("> sort lines", &mut tx);
+        let ids = palette_command_ids(&state);
+        assert_eq!(ids, vec!["edit.sort-lines"]);
+    }
+}

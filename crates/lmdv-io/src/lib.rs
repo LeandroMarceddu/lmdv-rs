@@ -45,6 +45,7 @@ pub mod instance;
 pub mod launch;
 pub mod path_policy;
 pub mod read;
+pub mod rename;
 pub mod snapshots;
 pub mod store;
 pub mod time;
@@ -65,6 +66,7 @@ pub use path_policy::{
     reject_network_or_device_within, resolve_document_link,
 };
 pub use read::{LARGE_DOC_BYTES, LoadedFile, MAX_DOC_BYTES, ReadError, is_large_document, probe, read_document};
+pub use rename::{RenameError, compute_target as compute_rename_target, move_file, prepare_move};
 pub use snapshots::{
     MAX_SNAPSHOT_BYTES, MAX_SNAPSHOT_TOTAL_BYTES, MAX_SNAPSHOTS, Snapshot, SnapshotError, SnapshotMeta, key_for,
     list as list_snapshots, load as load_snapshot, record as record_snapshot, snapshot_dir,

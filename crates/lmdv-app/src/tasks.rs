@@ -613,6 +613,7 @@ impl WindowState {
                 self.shared.unwatch_path(old);
                 self.shared.rename_position(old, &new_path);
                 self.shared.rename_recent(old, &new_path);
+                self.rename_bookmarks(old, &new_path);
                 self.rename_history_paths(old, &new_path);
             }
         }

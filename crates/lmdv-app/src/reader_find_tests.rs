@@ -1,14 +1,15 @@
 //! Reading find: matching, prefill, the per-tab bar, `--line` paint and the
 //! renderer reveal key (R-10, R-16–R-19, F-16).
 
+use lmdv_edit::FindOptions;
 use lmdv_md::match_ranges;
 use lmdv_render::{HighlightKind, highlight_key};
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime, Tx};
 use tempfile::TempDir;
 
 use crate::reader_find::{
-    FindBand, FindReveal, READER_FIND_BAND, ReaderFind, find_in_document, find_reveal, reader_find_prefill,
-    refresh_tab, selection_in_article,
+    FindBand, FindReveal, READER_FIND_BAND, ReaderFind, find_in_document, find_in_document_with, find_reveal,
+    reader_find_prefill, refresh_tab, selection_in_article,
 };
 use crate::section::{SECTION_LINE_HEIGHT, SectionLineFrame, SectionSegment};
 use crate::test_support;
@@ -826,4 +827,88 @@ fn a_question_mark_typed_in_the_find_field_does_not_open_help() {
     let find = &active_tab(&runtime.state).view.reader_find;
     assert!(runtime.state.help_view().is_none(), "R-11: a text field keeps `?`");
     assert_eq!(find.query.text, "?", "the field typed the character");
+}
+
+#[test]
+fn regex_reader_find_reuses_editor_semantics_and_maps_source_ranges() {
+    let source = "# Alpha 12\n\nAlpha 345 and **alpha 6**.\n\n```rust\nlet alpha = 99;\n```\n";
+    let doc = lmdv_md::parse(source);
+    let options = FindOptions { case_sensitive: false, whole_word: false, regex: true };
+    let hits = find_in_document_with(&doc, r"alpha \d+", &options);
+    assert_eq!(hits.len(), 3, "heading, paragraph strongly-styled run and code body: {hits:?}");
+    for hit in &hits {
+        let slice = &source[hit.clone()];
+        assert!(slice.to_lowercase().starts_with("alpha "), "the drawn text, not markers: {slice:?}");
+        assert!(!slice.contains('*') && !slice.contains('`'), "markers stay out: {slice:?}");
+    }
+    assert!(find_in_document_with(&doc, r"(", &options).is_empty(), "an invalid regex yields no hits");
+    assert!(find_in_document_with(&doc, r"alpha (\d+)", &options).len() == 3);
+
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Regex", source);
+    state.show_reader_find(r"alpha \d+");
+    let mut tx = Tx::default();
+    assert!(state.toggle_reader_find_regex(&mut tx));
+    let find = &active_tab(&state).view.reader_find;
+    assert!(find.regex && find.error.is_none());
+    assert_eq!(find.matches.len(), 3);
+    assert_eq!(find.counter(), "1/3");
+    assert_eq!(state.reader_highlights(active_tab(&state)).len(), 4, "three Find paints and Current");
+    assert!(state.reader_find_next(&mut tx));
+    assert_eq!(active_tab(&state).view.reader_find.counter(), "2/3");
+    assert!(state.reader_find_prev(&mut tx));
+    assert_eq!(active_tab(&state).view.reader_find.counter(), "1/3");
+
+    // An invalid pattern sets the existing find error state, empties the hits
+    // and does not panic or paint.
+    state.show_reader_find("(");
+    let find = &active_tab(&state).view.reader_find;
+    assert!(find.error.is_some(), "the regex error is exposed beside the query");
+    assert!(find.matches.is_empty());
+    assert_eq!(find.counter(), "0/0");
+    assert!(state.reader_highlights(active_tab(&state)).is_empty());
+    // Turning regex off returns to literal matching with no error.
+    assert!(state.toggle_reader_find_regex(&mut tx));
+    let find = &active_tab(&state).view.reader_find;
+    assert!(!find.regex);
+    assert!(find.error.is_none());
+}
+
+#[test]
+fn whole_word_reader_find_uses_the_editor_boundary_rule() {
+    let doc = lmdv_md::parse("Cat scatter cat_cat Cat.\n");
+    let options = FindOptions { case_sensitive: false, whole_word: true, regex: false };
+    let hits = find_in_document_with(&doc, "cat", &options);
+    assert_eq!(hits.len(), 2, "Cat and the final Cat; scatter and cat_cat are not whole words");
+    assert_eq!(&doc.source[hits[0].clone()], "Cat");
+    assert_eq!(&doc.source[hits[1].clone()], "Cat");
+
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Words", "Cat scatter cat_cat Cat.\n");
+    state.show_reader_find("cat");
+    assert_eq!(active_tab(&state).view.reader_find.matches.len(), 5, "plain find hits embedded words");
+    let mut tx = Tx::default();
+    assert!(state.toggle_reader_find_whole_word(&mut tx));
+    let find = &active_tab(&state).view.reader_find;
+    assert!(find.whole_word && find.error.is_none());
+    assert_eq!(find.matches.len(), 2);
+    assert_eq!(state.reader_highlights(active_tab(&state)).len(), 3, "two hits plus the current duplicate");
+}
+
+#[test]
+fn the_reader_bar_draws_the_regex_and_whole_word_toggles_and_the_error() {
+    let temp = TempDir::new().unwrap();
+    let mut state = window(&temp);
+    state.open_synthetic("Find UI", "# Alpha\n\nAlpha beta.\n");
+    state.show_reader_find("(");
+    let mut tx = Tx::default();
+    assert!(state.toggle_reader_find_regex(&mut tx));
+    let elements = render(state);
+    assert!(has_key(&elements, "reader-find-whole-word"));
+    assert!(has_key(&elements, "reader-find-regex"));
+    assert!(has_key(&elements, "reader-find-error"));
+    let error = text_at(&elements, "reader-find-error").expect("the find error text");
+    assert!(!error.is_empty(), "the invalid regex shows its error state");
 }

@@ -46,6 +46,9 @@ mod block_ui_tests;
 mod browser;
 #[cfg(test)]
 mod browser_tests;
+mod bulk_replace;
+#[cfg(test)]
+mod bulk_replace_tests;
 mod commands;
 mod content_search;
 #[cfg(test)]
@@ -114,6 +117,8 @@ mod reading_meta;
 mod reading_queue;
 #[cfg(test)]
 mod reading_queue_tests;
+#[cfg(test)]
+mod rename_tests;
 mod section;
 #[cfg(test)]
 mod section_tests;
@@ -133,6 +138,9 @@ mod tab_keys;
 #[cfg(test)]
 mod tab_keys_tests;
 mod tab_list;
+mod table_grid;
+#[cfg(test)]
+mod table_grid_tests;
 mod table_tools;
 #[cfg(test)]
 mod table_tools_tests;
@@ -177,13 +185,19 @@ pub use browser::{
     BrowserMenu, BrowserMenuAction, BrowserMenuEntry, BrowserRow, BrowserState, SEARCH_DEBOUNCE, SearchRow,
     browser_menu_entries, collapse_key, markdown_link, relative_path, search_prefill,
 };
+pub use bulk_replace::{
+    BULK_SKIP_FOLDERS, BULK_SNIPPET_CHARS, BulkFilePreview, BulkLimits, BulkMatch, BulkPreview, BulkReport,
+    BulkRequest, BulkSkipReason, BulkSkippedFile, BulkState, BulkWriteOutcome, BulkWriteTarget, MAX_BULK_DEPTH,
+    MAX_BULK_FILE_BYTES, MAX_BULK_FILES, MAX_BULK_MATCHES, MAX_BULK_TOTAL_BYTES, Rewrite, preserve_case, rewrite,
+    scan_folder, write_targets,
+};
 pub use commands::{
     COMMANDS, CommandCategory, CommandSpec, command_for_default_chord, command_for_key, command_for_key_with,
     dispatch_command, effective_chord, effective_chord_text, effective_keys, key_event_to_chord, key_matches,
     lookup_command,
 };
 pub use diagnostics::{Finding, FindingKind, Inventory, MAX_IMAGE_BYTES, collect as collect_diagnostics};
-pub use edit_ui::{FindBar, GotoLine, SlashItem, SlashMenu};
+pub use edit_ui::{FindBar, GotoLine, SlashItem, SlashMenu, TextTransform, WIKI_SUGGEST_MAX, WikiItem, WikiMenu};
 pub use images::{ImageCacheState, WindowImages};
 pub use jobs::{AssetSource, GenerationTracker, JobHub, JobMsg, TextWriteKind, WorkerMailbox};
 pub use lightbox::{Lightbox, LightboxMode, scene_lightbox};
@@ -192,7 +206,7 @@ pub use math::{MathCache, WindowMath};
 pub use nav::{JUMP_INSET, MIN_JUMP_DISTANCE, PASTED_PREFIX};
 pub use preview_nav::{BlockMenu, locate_word};
 pub use reader::{ReaderView, ScrollSignal, ScrollSnapshot, ViewportAnchor};
-pub use reader_find::{ReaderFind, find_in_document, reader_find_prefill};
+pub use reader_find::{ReaderFind, find_in_document, find_in_document_with, reader_find_prefill};
 pub use reading::LineFlash;
 pub use reading_meta::{ReadingStats, reading_stats};
 pub use section::{SectionLineFrame, SectionLineState, SectionSegment, progress_width};
@@ -208,7 +222,11 @@ pub use share::{
 pub use shared::{AppShared, ParsedDoc, UiMailbox, UiMsg, unix_millis};
 pub use tab_card::{TAB_CARD_DELAY, TAB_CARD_KEY, TabCardContent, TabCardState, card_content};
 pub use tab_list::{STRIP_OVERFLOW_SLACK, TAB_LIST_BUTTON_KEY, TAB_LIST_MENU_KEY, TabListState, strip_overflows};
-pub use table_ui::{scene_table_preview, scene_table_tools};
+pub use table_grid::{
+    GRID_JOURNAL_MAX, GridChange, GridOpenError, GridRange, GridSource, GridStep, TableGrid, parse_grid_source,
+    split_row_cells, table_grid_cell_key, table_grid_input_key, table_grid_row_key,
+};
+pub use table_ui::{scene_table_grid, scene_table_preview, scene_table_tools};
 pub use tables::{
     TablePreview, TableState, TableTarget, TableTool, TableToolsState, export_table, fold, highlight_ranges,
     markdown_table, minimum_widths, plain_matrix, plan_widths, tool_matrix,
@@ -217,17 +235,19 @@ pub use theme_editor::{is_color, is_spacing, snapshot as snapshot_theme, validat
 pub use theme_io::{ThemeIo, ThemeIoResult};
 pub use transfer::{IncomingHover, Outgoing, ReturnReason, TabMenu, TransferMsg, TransferToken, WindowTarget};
 pub use view::{
-    PRESENTATION_KEY, PRESENTATION_SLIDE_KEY, PRESENTATION_SOURCE_KEY, scene_annotations, scene_browser,
-    scene_browser_git, scene_browser_menu, scene_compare, scene_diagnostics, scene_editor, scene_editor_block,
-    scene_editor_size, scene_focus_mode, scene_help, scene_help_full, scene_presentation, scene_reader,
-    scene_reader_black, scene_reader_find, scene_reader_line, scene_reader_outline, scene_reader_progress,
-    scene_reader_section, scene_reader_sepia, scene_share, scene_snapshot_history, scene_snapshot_restore, scene_start,
-    scene_tab_card, scene_tab_menu, scene_tab_menu_file, scene_tab_overflow, scene_tab_window_menu, scene_tabs,
+    PRESENTATION_KEY, PRESENTATION_SLIDE_KEY, PRESENTATION_SOURCE_KEY, scene_annotations, scene_bookmark_add,
+    scene_bookmark_dialog, scene_browser, scene_browser_git, scene_browser_menu, scene_bulk_replace, scene_compare,
+    scene_diagnostics, scene_editor, scene_editor_block, scene_editor_size, scene_editor_transforms, scene_editor_wiki,
+    scene_focus_mode, scene_help, scene_help_full, scene_presentation, scene_reader, scene_reader_black,
+    scene_reader_bookmarks, scene_reader_find, scene_reader_find_regex, scene_reader_line, scene_reader_outline,
+    scene_reader_progress, scene_reader_section, scene_reader_sepia, scene_share, scene_snapshot_history,
+    scene_snapshot_restore, scene_start, scene_tab_card, scene_tab_menu, scene_tab_menu_file, scene_tab_overflow,
+    scene_tab_window_menu, scene_tabs,
 };
 pub use window::{
-    AnnotationTarget, CloseOutcome, CompareDoc, CompareState, DiagnosticsPanel, FocusState, HelpView, Mode, Notice,
-    PresentationState, SnapshotPanel, SnapshotRestore, Tab, TabSource, TabView, UiState, WindowState, parse_tab_key,
-    tab_key, title_for_path,
+    AnnotationTarget, BookmarkAction, BookmarkPanel, CloseOutcome, CompareDoc, CompareState, DiagnosticsPanel,
+    DocumentBookmark, FocusState, HelpView, Mode, Notice, PresentationState, SnapshotPanel, SnapshotRestore, Tab,
+    TabSource, TabView, UiState, WindowState, parse_tab_key, tab_key, title_for_path,
 };
 pub use windows::{
     OpenedWindow, RouteAction, RouteDecision, RouteQuery, RouteReason, WakeSet, WindowEntry, WindowHandles, WindowKind,

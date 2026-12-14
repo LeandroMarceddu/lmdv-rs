@@ -31,6 +31,10 @@ use rune_kit::{
 };
 
 use crate::icons;
+use crate::table_grid::{
+    TABLE_GRID_CLOSE, TABLE_GRID_DONE, TABLE_GRID_GRID, TABLE_GRID_KEY, TABLE_GRID_PANEL, TABLE_GRID_SCROLL, TableGrid,
+    table_grid_cell_key, table_grid_input_key, table_grid_row_key,
+};
 use crate::tables::{
     CELL_PAD, PREVIEW_MARGIN, PREVIEW_PAD, TABLE_PREVIEW_CLOSE, TABLE_PREVIEW_COPY, TABLE_PREVIEW_FILTER_KEY,
     TABLE_PREVIEW_KEY, TABLE_PREVIEW_PANEL, TABLE_PREVIEW_SCROLL, TABLE_PREVIEW_ZOOM_IN, TABLE_PREVIEW_ZOOM_OUT,
@@ -68,6 +72,18 @@ fn table_bar(table: El, reference: &TableRef, kit: &Kit, flash: &Rc<RefCell<Opti
         })
         .build(kit)
         .key(format!("table-copy-{block}"));
+    let edit_ref = reference.clone();
+    let edit = IconButton::new(&icons::PENCIL)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(lmdv_i18n::t!("cmd.tableEdit"))
+        .help(lmdv_i18n::t!("cmd.tableEdit"))
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| {
+            state.select_table(edit_ref.clone());
+            let _ = state.run_command("table.edit", tx);
+        })
+        .build(kit)
+        .key(format!("table-edit-{block}"));
     let preview_ref = reference.clone();
     let preview = IconButton::new(&icons::EXPAND)
         .variant(IconButtonVariant::GhostMuted)
@@ -104,6 +120,7 @@ fn table_bar(table: El, reference: &TableRef, kit: &Kit, flash: &Rc<RefCell<Opti
         .pin(None, Some(4.0), Some(4.0), None)
         .group_opacity(0.0, 1.0)
         .child(copy)
+        .child(edit)
         .child(preview)
         .child(tools);
     col().key(format!("table-block-{block}")).w_full().hover_group().child(table).child(actions)
@@ -443,6 +460,244 @@ fn body_cell(preview: &TablePreview, kit: &Kit, words: &[Vec<char>], source: usi
     cell.child(content)
 }
 
+// ---- OI-250: table grid editor --------------------------------------------
+
+/// The grid editor's modal layer, over the whole window (OI-250).
+pub(crate) fn grid_overlay(state: &WindowState, cx: &mut Cx<WindowState>, kit: &Kit, layer: &mut Vec<El>) {
+    if state.table_grid().is_none() {
+        return;
+    }
+    let [width, height] = cx.layout_size("window-body").unwrap_or([1100.0, 760.0]);
+    let panel_width = (width - 2.0 * PREVIEW_MARGIN).max(320.0);
+    let panel_height = (height - 2.0 * PREVIEW_MARGIN).max(220.0);
+
+    let scrim = el()
+        .key("table-grid-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(kit.c.scrim.mix(rune::Color::BLACK, 0.6))
+        .a11y_hidden()
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.finish_table_grid(tx));
+    let panel = grid_panel(state, kit, panel_width, panel_height);
+    let centered = el().absolute(0.0, 0.0).w_full().h_full().padding(PREVIEW_MARGIN).center().child(panel);
+    let root = el()
+        .key(TABLE_GRID_KEY)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .label(lmdv_i18n::t!("table.editTitle"))
+        .focusable(true)
+        .no_focus_ring()
+        .modal_tx(false, |state: &mut WindowState, tx: &mut Tx| state.table_grid_escape(tx))
+        .on_key(|state: &mut WindowState, event: &KeyEvent, tx: &mut Tx| state.table_grid_key(event, tx))
+        .child(scrim)
+        .child(centered);
+    layer.push(root);
+}
+
+/// The grid editor's panel: header, hint and the editable grid.
+fn grid_panel(state: &WindowState, kit: &Kit, width: f32, height: f32) -> El {
+    let Some(grid) = state.table_grid() else { return el().key(TABLE_GRID_PANEL) };
+    let c = &kit.c;
+    let title = grid.title();
+    let panel_title = title.clone();
+    let done = Button::new(lmdv_i18n::t!("table.gridDone"))
+        .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Small)
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.finish_table_grid(tx))
+        .build(kit)
+        .key(TABLE_GRID_DONE);
+    let close = IconButton::new(kit.glyph.close)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(lmdv_i18n::t!("zoom.close"))
+        .help(lmdv_i18n::t!("zoom.close"))
+        .on_press(|state: &mut WindowState, tx: &mut Tx| state.finish_table_grid(tx))
+        .build(kit)
+        .key(TABLE_GRID_CLOSE);
+    let header = row()
+        .key("table-grid-header")
+        .w_full()
+        .px(16.0)
+        .py(10.0)
+        .gap(8.0)
+        .center_y()
+        .child(text(title).key("table-grid-title").font(kit.ty.ui_medium).color(c.text_base).truncate().grow(1.0))
+        .child(done)
+        .child(close);
+    let hint = row().key("table-grid-hint-row").w_full().px(16.0).pb(10.0).child(
+        text(lmdv_i18n::t!("table.gridHint"))
+            .key("table-grid-hint")
+            .font(kit.ty.small)
+            .color(c.text_muted)
+            .truncate()
+            .grow(1.0),
+    );
+    let grid_el = grid_view(grid, kit);
+    col()
+        .key(TABLE_GRID_PANEL)
+        .role("dialog")
+        .label(panel_title)
+        .w(width)
+        .h(height)
+        .hit()
+        .radius(10.0)
+        .fill(c.bg_base)
+        .border(1.0, c.border_base)
+        .shadow(8.0, 32.0, rune::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.28 })
+        .child(header)
+        .child(hint)
+        .child(el().w_full().h(1.0).fill(c.border_muted))
+        .child(
+            col().key("table-grid-body").w_full().grow(1.0).min_h(0.0).px(PREVIEW_PAD).pb(PREVIEW_PAD).child(grid_el),
+        )
+}
+
+/// The scrolling editable grid: one sticky header row, virtual body rows and
+/// the active cell's single `text_input`.
+fn grid_view(grid: &TableGrid, kit: &Kit) -> El {
+    let c = &kit.c;
+    let columns = grid.columns.max(1);
+    let width = grid.drawn_width().max(1.0);
+    let label = grid.title();
+    let region_label = format!("{}. {}", label, lmdv_i18n::t!("table.gridHint"));
+    let mut header = row()
+        .key(table_grid_row_key(0))
+        .role("row")
+        .row_index(1)
+        .w(width)
+        .h(grid.header_height())
+        .items_stretch()
+        .sticky_top(0.0)
+        .fill(c.layer_02);
+    for column in 0..columns {
+        header = header.child(grid_cell(grid, kit, 0, column));
+    }
+    let mut content = col()
+        .key(TABLE_GRID_GRID)
+        .role("grid")
+        .label(label)
+        .row_count(grid.rows.len())
+        .column_count(columns)
+        .w(width)
+        .focusable(true)
+        .no_focus_ring()
+        .child(header);
+    let rows = grid.rows.len().saturating_sub(1);
+    let row_height = grid.row_height();
+    let bar = ScrollBarStyle::from_kit(kit).always_visible().width(8.0).hover_width(12.0).track_inset(6.0);
+    let (vertical, horizontal) = (bar, bar.horizontal());
+    let kit = kit.clone();
+    content = content.child(col().key("table-grid-rows").w(width).growth(rune::GrowthSpec::default()).virtual_rows(
+        rows,
+        row_height,
+        |_: &WindowState, index| table_grid_row_key(index + 1).into(),
+        move |state: &WindowState, index| grid_body_row(state, &kit, index + 1),
+    ));
+    col()
+        .key(TABLE_GRID_SCROLL)
+        .role("region")
+        .label(region_label)
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .focusable(true)
+        .no_focus_ring()
+        .scroll_xy()
+        .scroll_edge_fade(12.0)
+        .child(content)
+        .scroll_bars_xy_styled(vertical, horizontal)
+}
+
+/// One virtual body row of the grid.
+fn grid_body_row(state: &WindowState, kit: &Kit, row_index: usize) -> El {
+    let Some(grid) = state.table_grid() else { return el().h(0.0) };
+    if row_index >= grid.rows.len() {
+        return el().h(0.0);
+    }
+    let mut line = row()
+        .key(table_grid_row_key(row_index))
+        .role("row")
+        .row_index(row_index + 1)
+        .w(grid.drawn_width().max(1.0))
+        .h(grid.row_height())
+        .items_stretch()
+        .border_sides([0.0, 0.0, 0.5, 0.0], kit.c.border_weak)
+        .border_layout();
+    for column in 0..grid.columns.max(1) {
+        line = line.child(grid_cell(grid, kit, row_index, column));
+    }
+    line
+}
+
+/// One editable grid cell. The active cell carries the nested `text_input`;
+/// every other cell is plain text, so a large table mounts one field only.
+fn grid_cell(grid: &TableGrid, kit: &Kit, row_index: usize, column: usize) -> El {
+    let c = &kit.c;
+    let width = grid.column_width(column);
+    let selected = grid.is_selected(row_index, column);
+    let active = grid.is_active(row_index, column);
+    let label = TableGrid::cell_label(row_index, column);
+    let header = row_index == 0;
+    let mut cell = row()
+        .key(table_grid_cell_key(row_index, column))
+        .role("gridcell")
+        .label(label.clone())
+        .row_index(row_index + 1)
+        .column_index(column + 1)
+        .focus_selected(selected)
+        .w(width)
+        .h_full()
+        .px(CELL_PAD)
+        .center_y()
+        .clip_soft(0.0);
+    if active {
+        cell = cell.current(rune::Current::True);
+    }
+    match grid.align.get(column).copied().unwrap_or(lmdv_md::Align::None) {
+        lmdv_md::Align::Right => cell = cell.justify_end(),
+        lmdv_md::Align::Center => cell = cell.justify_center(),
+        lmdv_md::Align::None | lmdv_md::Align::Left => {}
+    }
+    if grid.frozen && column == 0 {
+        cell = cell.sticky_left(0.0).fill(if header { c.layer_02 } else { c.bg_base });
+    }
+    if active {
+        cell = cell.fill(kit.alpha(c.text_accent, if kit.dark { 0.24 } else { 0.14 }));
+    } else if selected {
+        cell = cell.fill(kit.alpha(c.text_accent, if kit.dark { 0.16 } else { 0.09 }));
+    }
+    if column + 1 < grid.columns {
+        cell = cell.border_sides([0.0, 0.5, 0.0, 0.0], c.border_weak).border_layout();
+    }
+    if active {
+        cell = cell.border(1.0, c.border_focus).border_layout();
+    }
+    let content = if active {
+        text_input(&grid.edit, scaled(kit.ty.text_small, grid.zoom()))
+            .key(table_grid_input_key(row_index, column))
+            .single_line()
+            .label(label)
+            .w_full()
+            .without_field_menu()
+            .on_edit(|state: &mut WindowState| state.active_grid_edit())
+            .on_input_press(|state: &mut WindowState, _press, _tx| {
+                state.grid_input_pressed();
+                false
+            })
+            .on_input_key(|state: &mut WindowState, event, tx| state.grid_cell_key(event, tx))
+            .on_input_paste(|state: &mut WindowState, content, tx| state.grid_paste(content, tx))
+            .on_input_copy(|state: &mut WindowState, cut, tx| state.grid_copy(cut, tx))
+    } else {
+        let value = grid.rows.get(row_index).and_then(|cells| cells.get(column)).cloned().unwrap_or_default();
+        text(value).font(scaled(kit.ty.text_small, grid.zoom())).color(c.text_base).truncate().shrink().min_w(0.0)
+    };
+    cell.child(content)
+        .on_press(move |state: &mut WindowState, tx: &mut Tx| state.grid_click(row_index, column, tx))
+        .on_double_press(move |state: &mut WindowState, tx: &mut Tx| state.grid_double_click(row_index, column, tx))
+}
+
 // ---- OI-211: table tools ---------------------------------------------------
 
 /// The table-tools dialog over the window: sort a column, transpose, paste TSV
@@ -590,6 +845,47 @@ pub fn scene_table_preview(state: &mut WindowState) {
     state.ui.notice = None;
     state.ui.help = None;
 }
+
+/// The `table-grid` scene: the grid editor open on a small table after one
+/// cell has been edited and committed back into the document.
+pub fn scene_table_grid(state: &mut WindowState) {
+    state.reset_to_start_page();
+    state.open_synthetic("Tables", GRID_SCENE_MARKDOWN);
+    state.left.set_open(false);
+    state.right.set_open(false);
+    if let Some(tab) = state.active_tab_mut() {
+        tab.view.outline_hidden = true;
+    }
+    state.sync_outline();
+    let Some(model) = state.active_tab().and_then(|tab| tab.view.reader.clone()) else { return };
+    let Some(table) = lmdv_render::table_refs(&model).into_iter().next() else { return };
+    state.select_table(table);
+    let mut tx = Tx::default();
+    state.open_table_grid(&mut tx);
+    if let Some(grid) = state.tables.grid.as_mut() {
+        grid.active = (1, 1);
+        grid.editing = true;
+        grid.load_active_edit();
+        grid.edit.replace_text("**Edited**".to_owned());
+        grid.edit.set_caret(grid.edit.text.len());
+        grid.edit.focused = true;
+    }
+    state.grid_commit_edit(&mut tx);
+    state.ui.notice = None;
+    state.ui.help = None;
+}
+
+/// The grid scene's page: inline markup, an escaped pipe and alignment.
+pub const GRID_SCENE_MARKDOWN: &str = r#"# Editable table
+
+A table whose cells keep their inline markup and alignment.
+
+| Name | Role | Notes |
+| :--- | :---: | ---: |
+| Alpha | **Owner** | a \| b |
+| Beta | Member | `code \| pipe` |
+| Gamma | Guest | plain |
+"#;
 
 /// The `table-tools` scene: a table with the tools dialog open on its second
 /// column, sorted ascending.

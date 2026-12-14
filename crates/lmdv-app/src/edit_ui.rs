@@ -125,6 +125,55 @@ pub struct SlashItem {
     pub keywords: String,
 }
 
+/// The most wiki-link suggestions listed at once (OI-248).
+pub const WIKI_SUGGEST_MAX: usize = 12;
+
+/// One document suggested by the `[[` wiki-link autocomplete.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WikiItem {
+    /// The file stem inserted inside `[[…]]`.
+    pub name: String,
+    /// The folder the document lives in, for the secondary label.
+    pub detail: String,
+}
+
+/// Per-tab `[[` wiki-link autocomplete state (OI-248). Computing suggestions
+/// reads only the file browser's existing listing cache; no handler touches
+/// disk.
+#[derive(Clone, Debug, Default)]
+pub struct WikiMenu {
+    /// The menu is showing.
+    pub open: bool,
+    /// Byte offset of the opening `[[` in the editor text.
+    pub start: usize,
+    /// The text typed after `[[` before the caret.
+    pub query: String,
+    /// The highlighted suggestion.
+    pub selected: usize,
+    /// The bounded, ranked suggestions.
+    pub items: Vec<WikiItem>,
+}
+
+/// A text transform command over the editor selection (OI-247). When the
+/// selection is collapsed, the whole current line is the target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextTransform {
+    /// Capitalise the first letter of each word and lowercase the rest.
+    TitleCase,
+    /// Convert the selection to uppercase.
+    Uppercase,
+    /// Convert the selection to lowercase.
+    Lowercase,
+    /// Sort the selected lines.
+    SortLines,
+    /// Remove duplicate selected lines, keeping the first occurrence.
+    DedupeLines,
+    /// Toggle existing `- [ ]` / `- [x]` task checkboxes on the selected lines.
+    ToggleTask,
+    /// Renumber ordered list items on the selected lines.
+    RenumberList,
+}
+
 /// A formatting, line or block command. The format bar, the editor keymap and
 /// the `/` menu all map onto one of these and then onto a command id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -465,6 +514,257 @@ fn format_context(editor: &EditorSession) -> Option<(&TextEdit, Range<usize>)> {
 /// to probe the last byte, which still belongs to the block it just left.
 fn syntax_probe(caret: usize, len: usize) -> usize {
     if caret >= len { len.saturating_sub(1) } else { caret }
+}
+
+/// Applies a text transform to the editor selection, or to the whole line when
+/// the selection is collapsed (OI-247). One undo step; false when nothing
+/// changed.
+pub fn run_text_transform(transform: TextTransform, edit: &mut TextEdit) -> bool {
+    let text = edit.text.clone();
+    let (from, to) = edit.range();
+    let (from, to) = if from <= to { (from, to) } else { (to, from) };
+    let len = text.len();
+    let (from, to) = (from.min(len), to.min(len));
+    match transform {
+        TextTransform::TitleCase | TextTransform::Uppercase | TextTransform::Lowercase => {
+            let (start, end) = if from == to { line_target(&text, from) } else { (from, to) };
+            let source = &text[start..end];
+            let changed = match transform {
+                TextTransform::TitleCase => title_case(source),
+                TextTransform::Uppercase => source.to_uppercase(),
+                TextTransform::Lowercase => source.to_lowercase(),
+                _ => unreachable!(),
+            };
+            if changed == source {
+                return false;
+            }
+            let caret_end = start + changed.len();
+            replace_edit_range(edit, start..end, &changed, start, caret_end, from != to)
+        }
+        TextTransform::SortLines
+        | TextTransform::DedupeLines
+        | TextTransform::ToggleTask
+        | TextTransform::RenumberList => {
+            let (start, end) = line_block(&text, from, to);
+            if start >= end {
+                return false;
+            }
+            let source = &text[start..end];
+            let lines: Vec<&str> = source.split('\n').collect();
+            let replaced = match transform {
+                TextTransform::SortLines => {
+                    let mut sorted = lines.clone();
+                    sorted.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+                    sorted.join("\n")
+                }
+                TextTransform::DedupeLines => {
+                    let mut seen = std::collections::HashSet::new();
+                    let mut kept = Vec::new();
+                    for line in lines {
+                        if seen.insert(line) {
+                            kept.push(line);
+                        }
+                    }
+                    kept.join("\n")
+                }
+                TextTransform::ToggleTask => toggle_task_lines(&lines).unwrap_or_else(|| source.to_owned()),
+                TextTransform::RenumberList => renumber_ordered_lines(&lines).unwrap_or_else(|| source.to_owned()),
+                _ => unreachable!(),
+            };
+            if replaced == source {
+                return false;
+            }
+            let caret_end = start + replaced.len();
+            replace_edit_range(edit, start..end, &replaced, start, caret_end, true)
+        }
+    }
+}
+
+/// Replaces one range in a field as a single undo step and sets the selection.
+fn replace_edit_range(
+    edit: &mut TextEdit,
+    range: Range<usize>,
+    insert: &str,
+    from: usize,
+    to: usize,
+    select: bool,
+) -> bool {
+    if edit.text.get(range.clone()) == Some(insert) {
+        return false;
+    }
+    edit.undo_group(|edit| {
+        edit.set_selection(range.start, range.end);
+        edit.insert(insert);
+        if select {
+            edit.set_selection(from, to);
+        } else {
+            edit.set_caret(to);
+        }
+    });
+    true
+}
+
+/// The whole line containing `byte`, excluding its newline.
+fn line_target(text: &str, byte: usize) -> (usize, usize) {
+    let byte = byte.min(text.len());
+    let start = text[..byte].rfind('\n').map_or(0, |at| at + 1);
+    let end = text[byte..].find('\n').map_or(text.len(), |at| byte + at);
+    (start, end)
+}
+
+/// The full lines touched by `from..to` (expanded to line boundaries, without a
+/// trailing newline after the last touched line).
+fn line_block(text: &str, from: usize, to: usize) -> (usize, usize) {
+    let len = text.len();
+    let from = from.min(len);
+    let to = to.min(len);
+    if from == to {
+        return line_target(text, from);
+    }
+    let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
+    let last_byte = if to > 0 && text.as_bytes().get(to - 1) == Some(&b'\n') { to - 1 } else { to };
+    let last_byte = last_byte.min(len.saturating_sub(1));
+    let end = text[last_byte..].find('\n').map_or(len, |at| last_byte + at);
+    (start, end)
+}
+
+/// Title-cases each word, keeping apostrophes inside a word.
+fn title_case(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word_start = true;
+    for ch in text.chars() {
+        if ch.is_alphabetic() {
+            if word_start {
+                out.extend(ch.to_uppercase());
+                word_start = false;
+            } else {
+                out.extend(ch.to_lowercase());
+            }
+        } else {
+            out.push(ch);
+            if !((ch == '\'' || ch == '\u{2019}') && !word_start) {
+                word_start = !ch.is_numeric();
+            }
+            if ch.is_numeric() {
+                word_start = false;
+            }
+        }
+    }
+    out
+}
+
+/// Toggles task checkboxes on every line that has one; `None` when no line
+/// changes.
+fn toggle_task_lines(lines: &[&str]) -> Option<String> {
+    let mut changed = false;
+    let mut out = Vec::with_capacity(lines.len());
+    for line in lines {
+        if let Some(box_at) = task_box_at(line) {
+            let mut bytes = line.as_bytes().to_vec();
+            bytes[box_at] = if bytes[box_at] == b' ' { b'x' } else { b' ' };
+            let replaced = String::from_utf8(bytes).ok()?;
+            out.push(replaced);
+            changed = true;
+        } else {
+            out.push((*line).to_owned());
+        }
+    }
+    changed.then(|| out.join("\n"))
+}
+
+/// Byte index of the checkbox state character (` ` or `x`) in a task item.
+fn task_box_at(line: &str) -> Option<usize> {
+    let bytes = line.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() && matches!(bytes[at], b' ' | b'\t') {
+        at += 1;
+    }
+    if at + 1 < bytes.len() && matches!(bytes[at], b'-' | b'*' | b'+') && bytes[at + 1] == b' ' {
+        at += 2;
+    } else {
+        let digits = bytes[at..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+        if digits == 0
+            || !matches!(bytes.get(at + digits), Some(b'.') | Some(b')'))
+            || bytes.get(at + digits + 1) != Some(&b' ')
+        {
+            return None;
+        }
+        at += digits + 2;
+    }
+    if at + 3 < bytes.len()
+        && bytes[at] == b'['
+        && bytes[at + 2] == b']'
+        && bytes[at + 3] == b' '
+        && matches!(bytes[at + 1], b' ' | b'x' | b'X')
+    {
+        Some(at + 1)
+    } else {
+        None
+    }
+}
+
+/// Renumbers consecutive ordered-list items, preserving indentation, delimiter
+/// and each nesting level's starting number. `None` when no line changes.
+fn renumber_ordered_lines(lines: &[&str]) -> Option<String> {
+    let mut counters: Vec<(usize, u64)> = Vec::new();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut changed = false;
+    for line in lines {
+        if line.trim().is_empty() {
+            out.push((*line).to_owned());
+            continue;
+        }
+        let Some((indent, digits_start, digits_end, number, delim)) = ordered_item(line) else {
+            counters.clear();
+            out.push((*line).to_owned());
+            continue;
+        };
+        while counters.last().is_some_and(|(level, _)| *level > indent) {
+            counters.pop();
+        }
+        let expected = match counters.last_mut() {
+            Some((level, next)) if *level == indent => {
+                let value = *next;
+                *next += 1;
+                value
+            }
+            _ => {
+                counters.push((indent, number + 1));
+                number
+            }
+        };
+        let _ = delim;
+        let replaced = format!("{}{}{}", &line[..digits_start], expected, &line[digits_end..]);
+        if replaced != *line {
+            changed = true;
+        }
+        out.push(replaced);
+    }
+    changed.then(|| out.join("\n"))
+}
+
+/// `(indent, digits_start, digits_end, number, delimiter)` of an ordered list
+/// item line.
+fn ordered_item(line: &str) -> Option<(usize, usize, usize, u64, u8)> {
+    let bytes = line.as_bytes();
+    let mut at = 0usize;
+    while at < bytes.len() && matches!(bytes[at], b' ' | b'\t') {
+        at += 1;
+    }
+    let digits_start = at;
+    while at < bytes.len() && bytes[at].is_ascii_digit() {
+        at += 1;
+    }
+    if at == digits_start {
+        return None;
+    }
+    let digits_end = at;
+    let delim = *bytes.get(at)?;
+    if !matches!(delim, b'.' | b')') || bytes.get(at + 1) != Some(&b' ') {
+        return None;
+    }
+    let number = line[digits_start..digits_end].parse::<u64>().ok()?;
+    Some((digits_start, digits_start, digits_end, number.max(1), delim))
 }
 
 /// Runs one format action on a field.
@@ -963,6 +1263,90 @@ impl WindowState {
         true
     }
 
+    /// Applies one text transform (OI-247) and syncs the document.
+    pub(crate) fn apply_text_transform(&mut self, transform: TextTransform) -> bool {
+        let Some(tab) = self.active_tab_mut() else { return false };
+        let Some(editor) = tab.view.editor.as_mut() else { return false };
+        let changed = if editor.block_mode_active() {
+            let Some(index) = editor.active_block() else { return false };
+            editor
+                .apply_block(index, BlockEditKind::Discrete, |edit| run_text_transform(transform, edit))
+                .unwrap_or(false)
+        } else {
+            run_text_transform(transform, &mut editor.edit)
+        };
+        if changed {
+            self.editor_changed();
+        }
+        changed
+    }
+
+    /// Extracts the editor selection (or current line) into a new untitled
+    /// document (OI-247), replacing it with a `[[wiki]]` link when the source is
+    /// file-backed. The source edit goes through the normal edit/undo path.
+    pub(crate) fn extract_selection_to_new_document(&mut self, tx: &mut Tx) -> bool {
+        let (range, selected, file_backed) = {
+            let Some(tab) = self.active_tab() else { return false };
+            if tab.view.mode != Mode::Editor {
+                return false;
+            }
+            let Some(editor) = tab.view.editor.as_ref() else { return false };
+            let text = editor.text();
+            let selection = editor.selection();
+            let range = if selection.is_empty() {
+                let (start, end) = line_target(text, selection.start);
+                start..end
+            } else {
+                selection
+            };
+            let selected = text.get(range.clone()).unwrap_or("").to_owned();
+            let file_backed = tab.document().is_some_and(|doc| doc.key.borrow().path().is_some());
+            (range, selected, file_backed)
+        };
+        if selected.trim().is_empty() {
+            self.notice(lmdv_i18n::t!("extract.empty"));
+            return false;
+        }
+        let title = extracted_title(&selected);
+        if file_backed {
+            let replacement = format!("[[{}]]", title.replace(['[', ']'], ""));
+            let changed = {
+                let Some(tab) = self.active_tab_mut() else { return false };
+                let Some(editor) = tab.view.editor.as_mut() else { return false };
+                let caret = range.start + replacement.len();
+                if editor.block_mode_active() {
+                    let changed = editor.replace_range(range.clone(), &replacement);
+                    if changed {
+                        editor.set_selection(caret..caret);
+                    }
+                    changed
+                } else {
+                    let len = editor.edit.text.len();
+                    let start = range.start.min(len);
+                    let end = range.end.min(len);
+                    if editor.edit.text.get(start..end) == Some(replacement.as_str()) {
+                        false
+                    } else {
+                        editor.edit.undo_group(|edit| {
+                            edit.set_selection(start, end);
+                            edit.insert(&replacement);
+                            edit.set_selection(caret, caret);
+                        });
+                        editor.edit.break_history_group();
+                        true
+                    }
+                }
+            };
+            if changed {
+                self.editor_changed();
+            }
+        }
+        self.open_synthetic(&title, &selected);
+        let _ = tx;
+        self.notice(lmdv_i18n::t!("extract.done"));
+        true
+    }
+
     /// Applies one format action and syncs the document.
     pub(crate) fn apply_format(&mut self, action: FormatAction) -> bool {
         let Some(tab) = self.active_tab_mut() else { return false };
@@ -1009,6 +1393,178 @@ impl WindowState {
                 tab.view.slash_menu.open = false;
             }
         }
+        if tab.view.slash_menu.open {
+            tab.view.wiki_menu = WikiMenu::default();
+        }
+    }
+
+    /// Recomputes the `[[` wiki-link menu from the caret and text, using the
+    /// file browser's existing folder listing (OI-248). Called after edits.
+    pub(crate) fn refresh_wiki_menu(&mut self) {
+        let Some(tab) = self.active_tab() else { return };
+        let Some(editor) = tab.view.editor.as_ref() else { return };
+        let selection = editor.selection();
+        let found = if selection.is_empty() {
+            let text = editor.text();
+            let context = cached_markdown_context(editor.revision(), text, selection.end);
+            wiki_query_at_in(text, selection.end, &context)
+        } else {
+            None
+        };
+        let Some((start, query)) = found else {
+            if let Some(tab) = self.active_tab_mut() {
+                tab.view.wiki_menu = WikiMenu::default();
+            }
+            return;
+        };
+        let items = self.wiki_suggestions(&query);
+        let Some(tab) = self.active_tab_mut() else { return };
+        if !tab.view.wiki_menu.open || tab.view.wiki_menu.start != start {
+            tab.view.wiki_menu = WikiMenu { open: !items.is_empty(), start, query, selected: 0, items };
+        } else {
+            tab.view.wiki_menu.query = query;
+            tab.view.wiki_menu.items = items;
+            tab.view.wiki_menu.open = !tab.view.wiki_menu.items.is_empty();
+            tab.view.wiki_menu.selected =
+                tab.view.wiki_menu.selected.min(tab.view.wiki_menu.items.len().saturating_sub(1));
+        }
+        if tab.view.wiki_menu.open {
+            tab.view.slash_menu = SlashMenu::default();
+        }
+    }
+
+    /// Fuzzy file-stem suggestions from the browser's cached folder listing.
+    fn wiki_suggestions(&self, query: &str) -> Vec<WikiItem> {
+        let folder = query.trim();
+        let words = if folder.is_empty() { Vec::new() } else { crate::fuzzy::words(folder) };
+        let Some(listing) = self.browser.listing.as_ref() else { return Vec::new() };
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ranked: Vec<(f64, usize, WikiItem)> = Vec::new();
+        for (order, file) in listing.files().enumerate() {
+            let stem = std::path::Path::new(&file.name)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .filter(|stem| !stem.is_empty())
+                .unwrap_or(file.name.as_str());
+            if !seen.insert(stem.to_lowercase()) {
+                continue;
+            }
+            let score = if words.is_empty() {
+                0.0
+            } else {
+                let target = crate::fuzzy::target(stem, None);
+                match crate::fuzzy::score(&words, &target) {
+                    Some(found) => found.score,
+                    None => continue,
+                }
+            };
+            let detail = crate::palette::folder_detail(&file.path, self.browser.root.as_deref());
+            ranked.push((score, order, WikiItem { name: stem.to_owned(), detail }));
+        }
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        ranked.into_iter().take(WIKI_SUGGEST_MAX).map(|(_, _, item)| item).collect()
+    }
+
+    /// The wiki-link menu is open on the active tab.
+    pub fn wiki_menu(&self) -> Option<&WikiMenu> {
+        self.active_tab().map(|tab| &tab.view.wiki_menu).filter(|menu| menu.open)
+    }
+
+    /// Moves the wiki-link menu's highlight, wrapping.
+    pub(crate) fn move_wiki_selection(&mut self, delta: isize) {
+        let Some(tab) = self.active_tab_mut() else { return };
+        let count = tab.view.wiki_menu.items.len();
+        if count == 0 {
+            return;
+        }
+        let selected = tab.view.wiki_menu.selected as isize + delta;
+        tab.view.wiki_menu.selected = selected.rem_euclid(count as isize) as usize;
+    }
+
+    /// Closes the wiki-link menu.
+    pub(crate) fn close_wiki_menu(&mut self) {
+        if let Some(tab) = self.active_tab_mut() {
+            tab.view.wiki_menu = WikiMenu::default();
+        }
+    }
+
+    /// Keys the wiki-link menu owns while open: arrows move, Enter inserts
+    /// `[[name]]`, Escape closes. Returning true keeps them out of the field.
+    pub(crate) fn wiki_menu_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.wiki_menu().is_none() {
+            return false;
+        }
+        match event.key {
+            Key::Escape => {
+                self.close_wiki_menu();
+                true
+            }
+            Key::Enter if !event.mods.ctrl && !event.mods.alt && !event.mods.shift => {
+                self.submit_wiki_menu(tx);
+                true
+            }
+            Key::Up => {
+                self.move_wiki_selection(-1);
+                true
+            }
+            Key::Down => {
+                self.move_wiki_selection(1);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Inserts the highlighted suggestion, replacing `[[query` with `[[name]]`
+    /// in one undo step.
+    pub(crate) fn submit_wiki_menu(&mut self, tx: &mut Tx) {
+        let Some(tab) = self.active_tab() else { return };
+        let menu = tab.view.wiki_menu.clone();
+        if !menu.open {
+            return;
+        }
+        let Some(item) = menu.items.get(menu.selected).cloned() else {
+            self.close_wiki_menu();
+            return;
+        };
+        let range = menu.start..menu.start + 2 + menu.query.len();
+        let replacement = format!("[[{}]]", item.name);
+        let caret = range.start + replacement.len();
+        let changed = {
+            let Some(tab) = self.active_tab_mut() else { return };
+            let Some(editor) = tab.view.editor.as_mut() else { return };
+            if editor.block_mode_active() {
+                let changed = editor.replace_range(range.clone(), &replacement);
+                if changed {
+                    editor.set_selection(caret..caret);
+                }
+                changed
+            } else {
+                let len = editor.edit.text.len();
+                let start = range.start.min(len);
+                let end = range.end.min(len);
+                editor.edit.undo_group(|edit| {
+                    edit.set_selection(start, end);
+                    edit.insert(&replacement);
+                    edit.set_selection(caret, caret);
+                });
+                editor.note_edit();
+                true
+            }
+        };
+        if changed {
+            self.editor_changed();
+        }
+        self.close_wiki_menu();
+        self.focus_editor_field(tx);
+    }
+
+    /// A wiki-link suggestion clicked with the pointer.
+    pub(crate) fn pick_wiki_item(&mut self, index: usize, tx: &mut Tx) {
+        if let Some(tab) = self.active_tab_mut() {
+            tab.view.wiki_menu.selected = index;
+        }
+        self.submit_wiki_menu(tx);
     }
 
     /// The `/` menu is open on the active tab.
@@ -1247,6 +1803,9 @@ impl WindowState {
     /// source field first, and from the global `on_key` when the focus is in
     /// the preview or a toolbar, so `Ctrl+F` always finds in edit mode (E-21).
     pub(crate) fn editor_ui_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.wiki_menu_key(event, tx) {
+            return true;
+        }
         if self.slash_menu().is_some() {
             match event.key {
                 Key::Escape => {
@@ -1503,6 +2062,53 @@ fn slash_query_at_in(text: &str, caret: usize, context: &MarkdownContext) -> Opt
         return None;
     }
     Some((line_start + indent, query.to_owned()))
+}
+
+/// A title for an extracted document: the first non-empty line with common
+/// Markdown block markers stripped, capped at 60 characters.
+pub fn extracted_title(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+    let mut line = line.trim_start_matches(['#', '>', ' ']).trim();
+    for prefix in ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "+ [ ] ", "- ", "* ", "+ "] {
+        if let Some(rest) = line.strip_prefix(prefix) {
+            line = rest.trim();
+            break;
+        }
+    }
+    let digits = line.bytes().take_while(|byte| byte.is_ascii_digit()).count();
+    if digits > 0
+        && matches!(line.as_bytes().get(digits), Some(b'.') | Some(b')'))
+        && line.as_bytes().get(digits + 1) == Some(&b' ')
+    {
+        line = line[digits + 2..].trim();
+    }
+    let title: String = line
+        .trim_matches(['*', '_', '`'])
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(60)
+        .collect::<String>()
+        .trim()
+        .replace(['[', ']'], "");
+    if title.is_empty() { lmdv_i18n::t!("extract.titleFallback").to_owned() } else { title }
+}
+
+/// The `[[…` query before `caret`, when the caret is inside an unclosed wiki
+/// link on the current line and not inside code or raw HTML (OI-248).
+fn wiki_query_at_in(text: &str, caret: usize, context: &MarkdownContext) -> Option<(usize, String)> {
+    let caret = caret.min(text.len());
+    let line_start = text[..caret].rfind('\n').map_or(0, |offset| offset + 1);
+    let before = &text[line_start..caret];
+    let open = before.rfind("[[")?;
+    let query = &before[open + 2..];
+    if query.contains("]]") || query.contains('[') || query.contains(']') {
+        return None;
+    }
+    let probe = syntax_probe(caret, text.len());
+    if context.in_code(probe) || context.in_html(probe) {
+        return None;
+    }
+    Some((line_start + open, query.to_owned()))
 }
 
 fn plain_line_number(spec: &str) -> Option<usize> {
@@ -1815,5 +2421,91 @@ mod tests {
         assert_eq!(style.weight, kit.ty.mono.weight);
         assert_eq!(style.line_height, 22.4);
         assert_ne!(style.size, kit.ty.mono.size, "the kit's 12 pt control size is not the editor's");
+    }
+}
+
+#[cfg(test)]
+mod transform_and_wiki_tests {
+    use super::*;
+
+    fn edit_with(text: &str, from: usize, to: usize) -> TextEdit {
+        let mut edit = TextEdit::new(text);
+        edit.set_selection(from, to);
+        edit
+    }
+
+    #[test]
+    fn case_transforms_use_the_selection_or_the_whole_line_when_collapsed() {
+        let mut edit = edit_with("hello wORLD again", 0, 5);
+        assert!(run_text_transform(TextTransform::Uppercase, &mut edit));
+        assert_eq!(edit.text, "HELLO wORLD again");
+        edit.undo();
+        assert_eq!(edit.text, "hello wORLD again", "one undo step");
+
+        let mut lower = edit_with("Hello WORLD", 0, 5);
+        assert!(run_text_transform(TextTransform::Lowercase, &mut lower));
+        assert_eq!(lower.text, "hello WORLD");
+
+        let mut caret = TextEdit::new("hello wORLD\ndon't STOP\n");
+        caret.set_caret(2);
+        assert!(run_text_transform(TextTransform::TitleCase, &mut caret));
+        assert_eq!(caret.text, "Hello World\ndon't STOP\n", "only the caret's line changes");
+
+        let mut title = edit_with("don't stop HERE", 0, 17);
+        assert!(run_text_transform(TextTransform::TitleCase, &mut title));
+        assert_eq!(title.text, "Don't Stop Here");
+        assert!(!run_text_transform(TextTransform::TitleCase, &mut title), "a second press is a no-op");
+    }
+
+    #[test]
+    fn line_transforms_sort_dedupe_toggle_and_renumber_selected_lines() {
+        let mut sort = edit_with("c\na\nb\nd\n", 0, 5);
+        assert!(run_text_transform(TextTransform::SortLines, &mut sort));
+        assert_eq!(sort.text, "a\nb\nc\nd\n");
+        assert_eq!(&sort.text[sort.range().0..sort.range().1], "a\nb\nc");
+
+        let mut dedupe = TextEdit::new("b\na\nb\nc\na\n");
+        dedupe.set_selection(0, dedupe.text.len());
+        assert!(run_text_transform(TextTransform::DedupeLines, &mut dedupe));
+        assert_eq!(dedupe.text, "b\na\nc\n");
+
+        let mut tasks = TextEdit::new("- [ ] one\n  - [x] two\nplain\n1. [ ] ordered\n");
+        tasks.set_selection(0, tasks.text.len());
+        assert!(run_text_transform(TextTransform::ToggleTask, &mut tasks));
+        assert_eq!(tasks.text, "- [x] one\n  - [ ] two\nplain\n1. [x] ordered\n");
+        tasks.undo();
+        assert_eq!(tasks.text, "- [ ] one\n  - [x] two\nplain\n1. [ ] ordered\n");
+
+        let mut renumber = TextEdit::new("3. alpha\n7. beta\n   5. x\n   9. y\n9. gamma\n");
+        renumber.set_selection(0, renumber.text.len());
+        assert!(run_text_transform(TextTransform::RenumberList, &mut renumber));
+        assert_eq!(renumber.text, "3. alpha\n4. beta\n   5. x\n   6. y\n5. gamma\n");
+
+        let mut no_task = edit_with("plain line", 0, 0);
+        assert!(!run_text_transform(TextTransform::ToggleTask, &mut no_task), "no checkbox means no change");
+    }
+
+    #[test]
+    fn wiki_queries_need_an_unclosed_bracket_outside_code() {
+        let context =
+            |text: &str, caret: usize| lmdv_edit::markdown_context(text, caret, lmdv_edit::CONTEXT_WINDOW_BYTES);
+        let text = "See [[re";
+        assert_eq!(wiki_query_at_in(text, text.len(), &context(text, text.len())), Some((4, "re".to_owned())));
+        let closed = "See [[readme]] after";
+        assert_eq!(wiki_query_at_in(closed, 12, &context(closed, 12)), Some((4, "readme".to_owned())));
+        assert_eq!(wiki_query_at_in(closed, closed.len(), &context(closed, closed.len())), None);
+        let code = "```\n[[re";
+        assert_eq!(wiki_query_at_in(code, code.len(), &context(code, code.len())), None);
+        let empty = "See [[";
+        assert_eq!(wiki_query_at_in(empty, empty.len(), &context(empty, empty.len())), Some((4, String::new())));
+    }
+
+    #[test]
+    fn extracted_titles_strip_common_markdown_markers() {
+        assert_eq!(extracted_title("## My note\n\nBody"), "My note");
+        assert_eq!(extracted_title("\n\n- [ ] Task item\nmore"), "Task item");
+        assert_eq!(extracted_title("3. Third item"), "Third item");
+        assert_eq!(extracted_title("`code` title"), "code` title");
+        lmdv_i18n::with_locale("en", || assert_eq!(extracted_title("   \n  "), "Extracted note"));
     }
 }

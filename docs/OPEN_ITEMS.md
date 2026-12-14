@@ -287,6 +287,13 @@ At a phase gate, no item scheduled for that phase may remain `open`. `accepted` 
 | OI-241 | P9 polish | Diagnostics uses an unverified byte-size fallback when image headers cannot be decoded |Make verification complete for supported formats and report undecodable files explicitly Implemented and verified by worker tests.| P9 | fixed |
 | OI-242 | P9 polish | Every presentation slide shows the full footnote list |Render only footnotes referenced by the slide while resolving definitions from the full model Implemented and verified by worker tests.| P9 | fixed |
 | OI-243 | P9 polish | Presentation 24 KB cap bounds whole blocks, so one oversized block is drawn fully |Bound rendered source by bytes within a block Implemented and verified by worker tests.| P9 | fixed |
+| OI-244 | P10 feature | Rename/move a document and rewrite every link pointing at it |Ask the user first: list affected links in a confirmation dialog, then rewrite through IO jobs + backlink index Confirmation lists files/links; includes the moved file's own links; foreign editor sessions are refused with a notice. Verified by worker tests.| P10 | fixed |
+| OI-245 | P10 feature | Named document bookmarks |Per-document named positions, listed in the outline and reachable from the palette Implemented and verified by worker tests.| P10 | fixed |
+| OI-246 | P10 feature | Regex find in the reader |Reuse the editor find regex engine and options for reader find Implemented and verified by worker tests.| P10 | fixed |
+| OI-247 | P10 feature | Text transforms |Title case, sort/dedupe lines, toggle/renumber lists, extract selection to a new document Implemented and verified by worker tests.| P10 | fixed |
+| OI-248 | P10 feature | Wiki-link autocomplete |Typing `[[` suggests matching documents in the open folder Implemented and verified by worker tests.| P10 | fixed |
+| OI-249 | P10 feature | Bulk find and replace across the folder with a preview before writing |Worker scan + review modal + per-file writes through the save path Mandatory preview; regex captures expand via lmdv-edit; skips changed-on-disk/dirty files. Verified by worker tests.| P10 | fixed |
+| OI-250 | P10 feature | Table grid editor: edit cells directly in a grid |Researched: feasible app-side with `rune::text_input` + one active cell, virtual rows, `on_input_key`/`on_input_paste`, app-owned undo; no Rune patch needed. Main risk is per-cell raw Markdown source mapping (TableRef is drawn text). Implemented app-side: raw cell parsing, one active-cell text_input, journal, TSV, a11y grid roles; verified by worker tests.| P10 | fixed |
 
 
 ## 2. Resolved actions (examples)

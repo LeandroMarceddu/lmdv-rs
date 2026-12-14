@@ -668,6 +668,8 @@ impl WindowState {
         if let Some(tab) = self.active_tab_mut() {
             tab.view.mode = Mode::Editor;
             tab.view.reader_find.close();
+            tab.view.slash_menu = crate::edit_ui::SlashMenu::default();
+            tab.view.wiki_menu = crate::edit_ui::WikiMenu::default();
             tab.view.editor = Some(session);
             tab.view.edit_base = Some(base);
             tab.view.dirty = dirty;
@@ -766,6 +768,7 @@ impl WindowState {
             tab.view.dirty = doc.is_dirty();
             tab.view.find_bar.open = false;
             tab.view.slash_menu = crate::edit_ui::SlashMenu::default();
+            tab.view.wiki_menu = crate::edit_ui::WikiMenu::default();
         }
         self.editor.goto_line = None;
         self.editor.format_menu = None;
@@ -881,6 +884,7 @@ impl WindowState {
         tab.view.disk_changed = false;
         self.refresh_find_hits();
         self.refresh_slash_menu();
+        self.refresh_wiki_menu();
     }
 
     /// `Return` in the source field: a paragraph break, not a submit (6.2).
@@ -1563,6 +1567,7 @@ impl WindowState {
                             self.shared.unwatch_path(old);
                             self.shared.rename_position(old, &new_path);
                             self.shared.rename_recent(old, &new_path);
+                            self.rename_bookmarks(old, &new_path);
                             self.rename_history_paths(old, &new_path);
                             // OI-173: another window may show the same document
                             // and still name the old spelling in its places.
@@ -2299,6 +2304,7 @@ impl WindowState {
             self.shared.unwatch_path(from);
             self.shared.rename_position(from, to);
             self.shared.rename_recent(from, to);
+            self.rename_bookmarks(from, to);
             self.rename_history_paths(from, to);
             if let Some(key) = old_key {
                 self.shared.queue_store(StorePatch::RemoveDraft(key));

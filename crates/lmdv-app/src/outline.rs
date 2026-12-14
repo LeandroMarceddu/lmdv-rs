@@ -35,14 +35,22 @@ impl WindowState {
         self.active_reader().is_some_and(|doc| has_toc_headings(&doc))
     }
 
+    /// Whether the outline pane has anything to show: rendered headings or
+    /// bookmarks (OI-245).
+    pub(crate) fn has_outline_content(&self) -> bool {
+        self.has_active_headings() || !self.active_bookmarks().is_empty()
+    }
+
     /// Shows or hides the outline for the active tab.
     ///
-    /// A document without headings hides the pane and says why. The start page
-    /// accepts the toggle; the next sync closes the empty pane.
+    /// A document without headings (or bookmarks) hides the pane and says why.
+    /// The start page accepts the toggle; the next sync closes the empty pane.
     pub(crate) fn toggle_outline(&mut self) -> bool {
-        let Some(tab) = self.active_tab() else { return false };
-        let has_headings = tab.view.reader.as_ref().is_some_and(|doc| has_toc_headings(doc));
-        if !tab.is_start() && !has_headings {
+        let (is_start, has_content) = {
+            let Some(tab) = self.active_tab() else { return false };
+            (tab.is_start(), self.has_outline_content())
+        };
+        if !is_start && !has_content {
             if self.right.is_open() {
                 self.right.set_open(false);
                 return true;
@@ -58,15 +66,232 @@ impl WindowState {
         true
     }
 
-    /// Makes the pane follow the active tab's headings and its own last choice.
+    /// Makes the pane follow the active tab's headings/bookmarks and its own
+    /// last choice.
     pub(crate) fn sync_outline(&mut self) -> bool {
-        let want = self.active_tab().is_some_and(|tab| {
-            tab.view.reader.as_ref().is_some_and(|doc| has_toc_headings(doc)) && !tab.view.outline_hidden
-        });
+        let want = self.active_tab().is_some_and(|tab| !tab.view.outline_hidden) && self.has_outline_content();
         if self.right.is_open() == want {
             return false;
         }
         self.right.set_open(want);
+        true
+    }
+
+    // ---- OI-245: named document bookmarks ---------------------------------
+
+    /// The document key bookmarks are stored under: the file path or
+    /// `pasted:<id>`.
+    pub(crate) fn active_bookmark_key(&self) -> Option<String> {
+        let document = self.active_tab()?.document()?;
+        Self::place_key(document)
+    }
+
+    /// The active document's bookmarks, in creation order.
+    pub fn active_bookmarks(&self) -> Vec<crate::window::DocumentBookmark> {
+        let Some(key) = self.active_bookmark_key() else { return Vec::new() };
+        self.shared()
+            .prefs()
+            .bookmark_entries(&key)
+            .into_iter()
+            .map(|(label, block_key, start, end)| crate::window::DocumentBookmark { label, block_key, start, end })
+            .collect()
+    }
+
+    /// Moves a document's saved bookmarks when its path changes (rename,
+    /// move, Save As, canonical adoption). Block keys are stable, so the
+    /// entries follow the file; the old key is dropped only after the new
+    /// one is written.
+    pub(crate) fn rename_bookmarks(&self, old: &std::path::Path, new: &std::path::Path) {
+        let old_key = old.to_string_lossy().into_owned();
+        let new_key = new.to_string_lossy().into_owned();
+        if old_key == new_key {
+            return;
+        }
+        let entries = self.shared().prefs().bookmark_entries(&old_key);
+        if entries.is_empty() {
+            return;
+        }
+        let mut prefs = self.shared().prefs().clone();
+        prefs.set_bookmark_entries(&new_key, entries);
+        prefs.set_bookmark_entries(&old_key, Vec::new());
+        self.shared().set_prefs(prefs);
+    }
+
+    fn save_active_bookmarks(&self, list: Vec<crate::window::DocumentBookmark>) {
+        let Some(key) = self.active_bookmark_key() else { return };
+        let mut prefs = self.shared().prefs().clone();
+        let entries = list
+            .into_iter()
+            .map(|bookmark| (bookmark.label, bookmark.block_key, bookmark.start, bookmark.end))
+            .collect();
+        prefs.set_bookmark_entries(&key, entries);
+        self.shared().set_prefs(prefs);
+    }
+
+    /// The top-level block under the reading position (or editor line),
+    /// with its key, source range and 0-based line (OI-245).
+    pub(crate) fn bookmark_target(&self) -> Option<(String, std::ops::Range<usize>, usize)> {
+        let tab = self.active_tab()?;
+        let model = tab.view.reader.clone()?;
+        if model.block_spans.is_empty() {
+            return None;
+        }
+        let heading_block = || {
+            self.reading
+                .viewport_anchor
+                .get()
+                .and_then(|anchor| anchor.heading)
+                .and_then(|index| model.headings.get(index))
+                .map(|heading| heading.block)
+        };
+        let index = if tab.view.mode == crate::window::Mode::Viewer {
+            self.reading.reader_block.get().or_else(heading_block)
+        } else {
+            let line = tab
+                .view
+                .editor
+                .as_ref()
+                .map(|editor| {
+                    let text = editor.text();
+                    let byte = editor.selection().start.min(text.len());
+                    text[..byte].bytes().filter(|byte| *byte == b'\n').count()
+                })
+                .unwrap_or(0);
+            model
+                .block_spans
+                .iter()
+                .position(|span| span.line <= line && line < span.end_line.max(span.line + 1))
+                .or_else(heading_block)
+        }
+        .unwrap_or(0)
+        .min(model.block_spans.len().saturating_sub(1));
+        let span = model.block_spans.get(index)?;
+        Some((span.key.clone(), span.source.clone(), span.line))
+    }
+
+    /// Adds a named bookmark at the current block. Empty names and a full
+    /// per-document list are refused with a notice.
+    pub(crate) fn add_bookmark(&mut self, label: &str) -> bool {
+        let name: String =
+            label.chars().filter(|ch| !ch.is_control()).collect::<String>().trim().chars().take(120).collect();
+        if name.is_empty() {
+            self.notice(lmdv_i18n::t!("bookmark.nameRequired"));
+            return false;
+        }
+        let Some((block_key, source, _)) = self.bookmark_target() else { return false };
+        let mut bookmarks = self.active_bookmarks();
+        if bookmarks.len() >= lmdv_core::Prefs::bookmark_limit() {
+            self.notice(lmdv_i18n::t!(
+                "bookmark.limit",
+                "max" => lmdv_core::Prefs::bookmark_limit()
+            ));
+            return false;
+        }
+        bookmarks.push(crate::window::DocumentBookmark {
+            label: name.clone(),
+            block_key,
+            start: source.start,
+            end: source.end,
+        });
+        self.save_active_bookmarks(bookmarks.clone());
+        if let Some(panel) = self.ui.bookmark.as_mut() {
+            panel.bookmarks = bookmarks;
+        }
+        self.notice(lmdv_i18n::t!("bookmark.saved", "name" => name));
+        true
+    }
+
+    /// Opens the bookmark dialog for `action`, refreshing its list.
+    pub(crate) fn open_bookmark_dialog(&mut self, action: crate::window::BookmarkAction, tx: &mut rune::Tx) {
+        if self.active_bookmark_key().is_none() {
+            return;
+        }
+        if action == crate::window::BookmarkAction::Add && self.bookmark_target().is_none() {
+            return;
+        }
+        let bookmarks = self.active_bookmarks();
+        self.ui.bookmark = Some(crate::window::BookmarkPanel { action, bookmarks });
+        if action == crate::window::BookmarkAction::Add {
+            self.bookmark_name.replace_text(String::new());
+            tx.focus("bookmark-name-input", false);
+        }
+    }
+
+    /// Closes the bookmark dialog.
+    pub(crate) fn close_bookmark_dialog(&mut self) {
+        self.ui.bookmark = None;
+    }
+
+    /// Enter in the bookmark-name field adds; Escape closes the dialog.
+    pub(crate) fn bookmark_name_key(&mut self, event: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+        match event.key {
+            rune::Key::Enter => {
+                self.submit_bookmark_add();
+                true
+            }
+            rune::Key::Escape => {
+                self.close_bookmark_dialog();
+                tx.blur();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Saves the name field as a bookmark at the current block and closes the
+    /// dialog on success.
+    pub(crate) fn submit_bookmark_add(&mut self) {
+        let label = self.bookmark_name.text.clone();
+        if self.add_bookmark(&label) {
+            self.close_bookmark_dialog();
+        }
+    }
+
+    /// A row in the bookmark dialog was chosen: jump or delete according to the
+    /// open action.
+    pub(crate) fn activate_bookmark_row(&mut self, index: usize, tx: &mut rune::Tx) -> bool {
+        let action = self.ui.bookmark.as_ref().map(|panel| panel.action).unwrap_or_default();
+        match action {
+            crate::window::BookmarkAction::Delete => self.delete_bookmark(index),
+            _ => {
+                let jumped = self.jump_to_bookmark(index, tx);
+                if jumped {
+                    self.close_bookmark_dialog();
+                }
+                jumped
+            }
+        }
+    }
+
+    /// Scrolls to a bookmarked block and returns whether the target exists.
+    pub(crate) fn jump_to_bookmark(&mut self, index: usize, tx: &mut rune::Tx) -> bool {
+        let Some(bookmark) = self.active_bookmarks().get(index).cloned() else { return false };
+        let Some(model) = self.active_reader() else { return false };
+        let block = model
+            .block_spans
+            .iter()
+            .position(|span| span.key == bookmark.block_key)
+            .or_else(|| model.block_index_at(bookmark.start));
+        let Some(block) = block else { return false };
+        let Some(key) = model.block_key(block).map(str::to_owned) else { return false };
+        let inset = self.jump_reserve(0.0);
+        tx.scroll_key_to(key, inset);
+        tx.scroll_into_view(format!("outline-bookmark-{index}"));
+        true
+    }
+
+    /// Deletes a bookmark from the active document.
+    pub(crate) fn delete_bookmark(&mut self, index: usize) -> bool {
+        let mut bookmarks = self.active_bookmarks();
+        if index >= bookmarks.len() {
+            return false;
+        }
+        let removed = bookmarks.remove(index).label;
+        self.save_active_bookmarks(bookmarks.clone());
+        if let Some(panel) = self.ui.bookmark.as_mut() {
+            panel.bookmarks = bookmarks;
+        }
+        self.notice(lmdv_i18n::t!("bookmark.deleted", "name" => removed));
         true
     }
 
@@ -317,7 +542,8 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
         return Sidebar::new().label(lmdv_i18n::t!("pane.outline")).build(kit);
     }
     let Some(tab) = state.active_tab() else { return empty(kit) };
-    if !state.has_active_headings() {
+    let bookmarks = state.active_bookmarks();
+    if !state.has_active_headings() && bookmarks.is_empty() {
         return empty(kit);
     }
     let Some(doc) = state.active_reader() else { return empty(kit) };
@@ -364,6 +590,18 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
         .label(lmdv_i18n::t!("pane.outline"))
         .header(SidebarHeader::new(lmdv_i18n::t!("pane.outline")).count(total).build(kit));
 
+    if total == 0 {
+        sidebar = sidebar.child(
+            text(lmdv_i18n::t!("outline.empty"))
+                .key("outline-empty-headings")
+                .font(kit.ty.small)
+                .color(kit.c.text_faint)
+                .px(8.0)
+                .py(8.0)
+                .w_full(),
+        );
+    }
+
     if filtered {
         sidebar = sidebar.header(
             TextInput::new(&state.outline_filter)
@@ -402,7 +640,7 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
         );
     }
 
-    if visible.is_empty() {
+    if visible.is_empty() && total > 0 {
         sidebar = sidebar.child(
             text(lmdv_i18n::t!("outline.noMatches"))
                 .key("outline-empty")
@@ -412,7 +650,6 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
                 .py(8.0)
                 .w_full(),
         );
-        return sidebar.build(kit);
     }
 
     for row in visible {
@@ -441,6 +678,27 @@ pub(crate) fn pane(state: &WindowState, cx: &Cx<WindowState>, kit: &Kit) -> El {
             // press handler made it. The list wrapper stays (rune-kit's shape).
             .role("button");
         sidebar = sidebar.child(sidebar_row);
+    }
+    if !bookmarks.is_empty() {
+        sidebar = sidebar.child(
+            SidebarHeader::new(lmdv_i18n::t!("outline.bookmarks"))
+                .count(bookmarks.len())
+                .build(kit)
+                .key("outline-bookmarks-header"),
+        );
+        for (index, bookmark) in bookmarks.iter().enumerate() {
+            let label = bookmark.label.clone();
+            let row = SidebarRow::new(label.clone())
+                .selected(false)
+                .on_select(move |state: &mut WindowState, tx: &mut Tx| {
+                    let _ = state.jump_to_bookmark(index, tx);
+                })
+                .build(kit)
+                .key(format!("outline-bookmark-{index}"))
+                .role("button")
+                .label(label);
+            sidebar = sidebar.child(row);
+        }
     }
     if total > OUTLINE_MAX_ROWS {
         sidebar = sidebar.footer(
@@ -836,5 +1094,86 @@ mod tests {
         assert!(row.item_selected, "OI-017: the end of the document selects the last reachable heading");
         let scroll = runtime.state.scroll_snapshot();
         assert!((scroll.offset - scroll.max).abs() < 1.0, "the page really is at the end: {scroll:?}");
+    }
+}
+
+#[cfg(test)]
+mod bookmark_outline_tests {
+    use super::*;
+    use crate::test_support;
+    use tempfile::TempDir;
+
+    fn window(temp: &TempDir) -> WindowState {
+        WindowState::new(test_support::shared(temp))
+    }
+
+    fn draw(state: WindowState) -> Vec<rune::ElementInfo> {
+        let mut runtime = rune::Runtime::new(state, crate::view::view, (1100.0, 760.0), rune::Env::new(false, 2.0));
+        runtime.frame(0.0);
+        runtime.elements()
+    }
+
+    fn has_key(elements: &[rune::ElementInfo], key: &str) -> bool {
+        elements.iter().any(|element| element.key.as_deref() == Some(key))
+    }
+
+    #[test]
+    fn renaming_a_document_moves_its_saved_bookmarks() {
+        let temp = TempDir::new().unwrap();
+        let state = window(&temp);
+        let old = temp.path().join("old.md");
+        let new = temp.path().join("sub").join("new.md");
+        let mut prefs = state.shared().prefs().clone();
+        prefs.set_bookmark_entries(&old.to_string_lossy(), vec![("Middle".to_owned(), "b1".to_owned(), 4, 9)]);
+        state.shared().set_prefs(prefs);
+        state.rename_bookmarks(&old, &new);
+        assert!(state.shared().prefs().bookmark_entries(&old.to_string_lossy()).is_empty());
+        assert_eq!(state.shared().prefs().bookmark_entries(&new.to_string_lossy()).len(), 1);
+    }
+
+    #[test]
+    fn bookmarks_render_in_the_outline_pane_under_their_header() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Outline bookmarks", "# One\n\nBody.\n\n## Two\n\nMore.\n");
+        state.right.set_open(true);
+        if let Some(tab) = state.active_tab_mut() {
+            tab.view.outline_hidden = false;
+        }
+        state.reading.reader_block.set(Some(1));
+        assert!(state.add_bookmark("Middle"));
+        let elements = draw(state);
+        assert!(has_key(&elements, "outline-bookmarks-header"));
+        assert!(has_key(&elements, "outline-bookmark-0"));
+        let row = elements
+            .iter()
+            .find(|element| element.key.as_deref() == Some("outline-bookmark-0"))
+            .expect("the bookmark row");
+        assert_eq!(row.label.as_deref(), Some("Middle"));
+        assert_eq!(row.role, "button");
+    }
+
+    #[test]
+    fn a_headingless_document_with_bookmarks_can_open_the_outline() {
+        let temp = TempDir::new().unwrap();
+        let mut state = window(&temp);
+        state.open_synthetic("Plain", "No headings here.\n");
+        state.reading.reader_block.set(Some(0));
+        assert!(state.add_bookmark("Start"));
+        state.right.set_open(false);
+        assert!(state.sync_outline(), "bookmarks make the outline worth opening");
+        let elements = draw(state);
+        assert!(has_key(&elements, "outline-empty-headings"));
+        assert!(has_key(&elements, "outline-bookmark-0"));
+
+        // Without any bookmark the old no-headings behaviour stays.
+        let plain_temp = TempDir::new().unwrap();
+        let mut plain = window(&plain_temp);
+        plain.open_synthetic("Plain", "No headings here.\n");
+        plain.right.set_open(false);
+        assert!(!plain.sync_outline());
+        assert!(plain.toggle_outline(), "the toggle reports why it cannot open");
+        assert!(!plain.right.is_open());
+        assert!(plain.ui.notice.is_some());
     }
 }
